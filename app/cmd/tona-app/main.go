@@ -90,7 +90,7 @@ func parseFlags(args []string) (options, error) {
 	var o options
 	fl := flag.NewFlagSet("tona-app", flag.ContinueOnError)
 	fl.StringVar(&o.port, "port", server.DefaultPort, "port on 127.0.0.1")
-	fl.StringVar(&o.engineURL, "engine", engine.DefaultURL, "address of the Tona engine")
+	fl.StringVar(&o.engineURL, "engine", engine.DefaultEngineURL(), "address of the Tona engine")
 	fl.StringVar(&o.keyFile, "engine-key-file", defaultKeyFile(), "file with the engine key (none: no key is sent)")
 	fl.StringVar(&o.dataDir, "data-dir", defaultDataDir(), "folder for the chats and notes")
 	fl.StringVar(&o.tokenFile, "token-file", configPath("app-token"), "file with the sign-in token (mode 0600)")

@@ -8,6 +8,7 @@
 #include "core/config.h"
 #include "core/context_plan.h"
 #include "core/exit_codes.h"
+#include "core/port.h"
 #include "core/room.h"
 #include "core/setup/recommend.h"
 #include "core/sys.h"
@@ -79,6 +80,7 @@ bool make_start(const Options& o, const Target& t, bool interactive, Start& out,
     }
     resolve_context(st.module, st.settings);
     apply_options(o, interactive, st.settings);
+    if (o.port.empty() && !st.had_conf) st.settings.port = next_free_port(st.settings.port);
     out = std::move(st);
     return true;
 }

@@ -10,6 +10,11 @@ import (
 )
 
 func TestParseFlagsDefaultsAndValidation(t *testing.T) {
+	isolated := t.TempDir()
+	t.Setenv("TONA_PORT", "")
+	t.Setenv("HOME", isolated)
+	t.Setenv("XDG_CONFIG_HOME", isolated)
+	t.Setenv("LocalAppData", isolated)
 	o, err := parseFlags(nil)
 	if err != nil {
 		t.Fatalf("default parseFlags: %v", err)
@@ -32,5 +37,26 @@ func TestParseFlagsDefaultsAndValidation(t *testing.T) {
 	}
 	if !filepath.IsAbs(o2.dataDir) || filepath.Base(o2.dataDir) != "rel-agent" {
 		t.Fatalf("--data-dir not normalized to abs path: %q", o2.dataDir)
+	}
+}
+
+func TestParseFlagsEngineFromEnv(t *testing.T) {
+	isolated := t.TempDir()
+	t.Setenv("HOME", isolated)
+	t.Setenv("XDG_CONFIG_HOME", isolated)
+	t.Setenv("LocalAppData", isolated)
+	t.Setenv("TONA_PORT", "")
+	oDef, err := parseFlags(nil)
+	if err != nil || oDef.engineURL != "http://127.0.0.1:8662" {
+		t.Fatalf("default engine: %+v, %v", oDef, err)
+	}
+	t.Setenv("TONA_PORT", "8664")
+	oPort, err := parseFlags(nil)
+	if err != nil || oPort.engineURL != "http://127.0.0.1:8664" {
+		t.Fatalf("TONA_PORT default engine: %+v, %v", oPort, err)
+	}
+	oExplicit, err := parseFlags([]string{"--engine", "http://127.0.0.1:9002"})
+	if err != nil || oExplicit.engineURL != "http://127.0.0.1:9002" {
+		t.Fatalf("explicit --engine override: %+v, %v", oExplicit, err)
 	}
 }

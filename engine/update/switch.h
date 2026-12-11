@@ -5,8 +5,10 @@
 #pragma once
 
 #include <atomic>
+#include <filesystem>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "update/layout.h"
@@ -38,6 +40,13 @@ struct SwitchOutcome {
 bool restart_with_systemctl(std::string& why);
 // `systemctl --user is-active tona-server`: false while the unit failed or waits to restart after a crash
 bool systemd_unit_active();
+// True when a live `systemd --user` session is available on Linux (/run/systemd/system and user bus reachable).
+// Always false on macOS and Windows.
+bool systemd_user_available();
+// Testable core of systemd_user_available(): checks whether `systemd_dir` exists and either `dbus_addr` is non-empty
+// or `<xdg_runtime_dir>/bus` exists.
+bool systemd_user_available(const std::filesystem::path& systemd_dir, std::string_view dbus_addr,
+                            std::string_view xdg_runtime_dir);
 
 // Runs argv (no shell) and waits at most `seconds`
 bool run_command(const std::vector<std::string>& argv, int seconds, std::string& why);

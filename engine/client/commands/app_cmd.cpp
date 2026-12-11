@@ -27,6 +27,14 @@ bool is_print_url_flag(std::string_view arg) {
            arg.starts_with("-print-url=");
 }
 
+bool is_engine_flag(std::string_view arg) {
+    return arg == "--engine" || arg == "-engine" || arg.starts_with("--engine=") || arg.starts_with("-engine=");
+}
+
+bool skip_for_mode(std::string_view arg, window::LaunchMode mode) {
+    return is_no_open_flag(arg) || is_browser_flag(arg) || (mode == window::LaunchMode::Native && is_open_flag(arg));
+}
+
 }  // namespace
 
 std::optional<fs::path> find_app_binary(const Env& env, const fs::path& self_exe) {
@@ -51,19 +59,22 @@ std::optional<fs::path> find_app_binary(const Env& env, const fs::path& self_exe
     return std::nullopt;
 }
 
-std::vector<std::string> build_app_args(const std::vector<std::string>& args, window::LaunchMode mode) {
+std::vector<std::string> build_app_args(const std::vector<std::string>& args, window::LaunchMode mode,
+                                        std::string_view engine_url) {
     if (mode == window::LaunchMode::UrlOnly || mode == window::LaunchMode::Passthrough) return args;
     std::vector<std::string> forwarded;
-    forwarded.reserve(args.size() + 1);
+    forwarded.reserve(args.size() + 3);
     bool has_open = false;
     bool has_print_url = false;
+    bool has_engine = false;
     for (const std::string& arg : args) {
-        if (is_no_open_flag(arg) || is_browser_flag(arg)) continue;
-        if (mode == window::LaunchMode::Native && is_open_flag(arg)) continue;
-        if (is_open_flag(arg)) has_open = true;
-        if (is_print_url_flag(arg)) has_print_url = true;
+        if (skip_for_mode(arg, mode)) continue;
+        has_open = has_open || is_open_flag(arg);
+        has_print_url = has_print_url || is_print_url_flag(arg);
+        has_engine = has_engine || is_engine_flag(arg);
         forwarded.push_back(arg);
     }
+    if (!engine_url.empty() && !has_engine) forwarded.insert(forwarded.begin(), {"--engine", std::string(engine_url)});
     if (mode == window::LaunchMode::Browser && !has_open) forwarded.insert(forwarded.begin(), "--open");
     if (mode == window::LaunchMode::Native && !has_print_url) forwarded.insert(forwarded.begin(), "--print-url");
     return forwarded;
@@ -87,7 +98,8 @@ int run_app_command_with(const Env& env, const std::vector<std::string>& args, s
         return 1;
     }
     const window::LaunchMode mode = window::select_launch_mode(args, runtime.display);
-    const std::vector<std::string> forwarded = build_app_args(args, mode);
+    const std::string engine_url = (env.port > 0 && env.port != tona::kDefaultPort) ? env.url() : std::string{};
+    const std::vector<std::string> forwarded = build_app_args(args, mode, engine_url);
     if (mode == window::LaunchMode::Native) {
 #ifdef _WIN32
         return detail::run_native_win32(*binary, forwarded, err, runtime);

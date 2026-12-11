@@ -244,6 +244,19 @@ std::string install_failure_message(const InstallOutcome& in) {
     return "install failed, nothing changed: " + in.error;
 }
 
+SwitchConfig default_switch_config(const Layout& layout, const std::string& status_url, bool use_systemd) {
+    SwitchConfig sw;
+    sw.status_url = status_url;
+    if (!use_systemd) {
+        const ScriptService service = release_script_service(layout, status_url);
+        sw.restart = [service](std::string& why) { return restart_script_service(service, why); };
+        sw.alive = [service] { return script_service_alive(service); };
+    } else {
+        sw.alive = [] { return systemd_unit_active(); };
+    }
+    return sw;
+}
+
 std::unique_ptr<Updater> make_default_updater(const std::string& status_url, std::string& note) {
     UpdateEnv env;
     env.layout.root = install_root();
@@ -258,15 +271,12 @@ std::unique_ptr<Updater> make_default_updater(const std::string& status_url, std
     }
     env.base = *base;
     env.fetch.allow_http_loopback = base->allow_http_loopback;
-    SwitchConfig sw;
-    sw.status_url = status_url;
 #if defined(__APPLE__) || defined(_WIN32)
-    const ScriptService service = release_script_service(env.layout, status_url);
-    sw.restart = [service](std::string& why) { return restart_script_service(service, why); };
-    sw.alive = [service] { return script_service_alive(service); };
+    constexpr bool use_systemd = false;
 #else
-    sw.alive = [] { return systemd_unit_active(); };
+    const bool use_systemd = systemd_user_available();
 #endif
+    SwitchConfig sw = default_switch_config(env.layout, status_url, use_systemd);
     const std::string exe = self_exe();
     const bool release = !exe.empty() && !env.layout.root.empty() && Updater::runs_from_release(env.layout, exe);
     return std::make_unique<Updater>(std::move(env), std::move(sw), release);

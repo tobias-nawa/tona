@@ -10,6 +10,8 @@
 
 #include <chrono>
 #include <csignal>
+#include <cstdlib>
+#include <filesystem>
 #include <thread>
 
 #include "base/io/httplib_include.h"
@@ -128,6 +130,24 @@ bool restart_with_systemctl(std::string& why) {
 bool systemd_unit_active() {
     std::string why;
     return run_command({"systemctl", "--user", "is-active", "--quiet", "tona-server"}, 10, why);
+}
+
+bool systemd_user_available(const std::filesystem::path& systemd_dir, std::string_view dbus_addr,
+                            std::string_view xdg_runtime_dir) {
+    std::error_code ec;
+    if (systemd_dir.empty() || !std::filesystem::is_directory(systemd_dir, ec)) return false;
+    if (!dbus_addr.empty()) return true;
+    return !xdg_runtime_dir.empty() && std::filesystem::exists(std::filesystem::path(xdg_runtime_dir) / "bus", ec);
+}
+
+bool systemd_user_available() {
+#if defined(__linux__)
+    const char* dbus = std::getenv("DBUS_SESSION_BUS_ADDRESS");
+    const char* xdg = std::getenv("XDG_RUNTIME_DIR");
+    return systemd_user_available("/run/systemd/system", dbus ? dbus : "", xdg ? xdg : "");
+#else
+    return false;
+#endif
 }
 
 SwitchOutcome switch_to_current(const Layout& layout, const SwitchConfig& cfg) {

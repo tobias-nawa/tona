@@ -15,6 +15,7 @@
 #include "core/sys.h"
 #include "core/unit.h"
 #include "update/config.h"
+#include "update/switch.h"
 #include "update/updater.h"
 
 namespace fs = std::filesystem;
@@ -90,9 +91,10 @@ Env Env::for_release(const std::string& root) {
     e.release = true;
 #ifdef __APPLE__
     e.macos = true;
-#endif
-#ifdef _WIN32
+#elif defined(_WIN32)
     e.windows = true;
+#else
+    e.no_systemd = !update::systemd_user_available();
 #endif
     e.root = root;
     e.conf = install::config_dir() + "/tona.conf";
@@ -142,7 +144,7 @@ std::string macos_start(const Env& e) {
 
 std::string Env::start_command() const {
     if (const char* c = tona::env::text("TONA_START_CMD")) return c;
-    if (release && windows) return install::shell_arg(launcher()) + " start --detach";
+    if (release && (windows || no_systemd)) return install::shell_arg(launcher()) + " start --detach";
     if (release && macos) return macos_start(*this);
     if (release) return "systemctl --user reset-failed tona-server 2>/dev/null; systemctl --user start tona-server";
     return std::format("just -f {} port={} start", install::quote(repo + "/justfile"), port);
@@ -153,7 +155,7 @@ std::string Env::restart_command() const {
 }
 
 std::string Env::stop_command() const {
-    if (release && windows) return install::shell_arg(launcher()) + " stop --detach";
+    if (release && (windows || no_systemd)) return install::shell_arg(launcher()) + " stop --detach";
     // Only a process that is still a tona-server (or the tona that is about to become one) is ended, and the command
     // returns when it is gone (at most 30 s, then SIGKILL): a pid file left over from before a reboot may name another
     // program by now. Nothing of ours running is not an error: it says "not running" and exits 0.

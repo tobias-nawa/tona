@@ -199,17 +199,7 @@ Step unit_step(const Settings& s, const Target& t) {
     const std::string title = s.service ? "Write the service and enable autostart (starts now and at every login)"
                                         : "Write the service (no autostart: start it with tona start)";
     return {title, "(" + file + ", then systemctl --user daemon-reload" + (s.service ? ", enable --now)" : ")"), false,
-            [s = s, t = t, file = file](const LineFn& out) {
-                const std::string err = write_unit_file(t.root, t.unit_dir);
-                if (!err.empty()) {
-                    out("Failed: " + err);
-                    return 1;
-                }
-                out("written: " + file);
-                const std::string enable =
-                    s.service ? std::string(" && systemctl --user enable --now ") + kUnitName : "";
-                return run("systemctl --user daemon-reload" + enable, out).status;
-            }};
+            [s = s, t = t](const LineFn& out) { return install_systemd_unit(t.root, t.unit_dir, s.service, out); }};
 }
 
 // Windows: no service manager. With "At login" a value of the Run key starts `tona start` at every login

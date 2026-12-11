@@ -100,6 +100,24 @@ void test_build_app_args() {
             std::vector<std::string>{"--print-url", "--port", "8668"}));
     EXPECT((build_app_args({"--print-url", "--port", "8668"}, window::LaunchMode::Native) ==
             std::vector<std::string>{"--print-url", "--port", "8668"}));
+
+    // Non-default engine URL is forwarded unless the user explicitly specified --engine / -engine
+    const std::string custom = "http://127.0.0.1:8665";
+    EXPECT((build_app_args({}, window::LaunchMode::Browser, custom) ==
+            std::vector<std::string>{"--open", "--engine", custom}));
+    EXPECT((build_app_args({"--port", "8668"}, window::LaunchMode::Native, custom) ==
+            std::vector<std::string>{"--print-url", "--engine", custom, "--port", "8668"}));
+    EXPECT((build_app_args({"--no-open"}, window::LaunchMode::Headless, custom) ==
+            std::vector<std::string>{"--engine", custom}));
+    EXPECT((build_app_args({"--engine", "http://127.0.0.1:9000"}, window::LaunchMode::Browser, custom) ==
+            std::vector<std::string>{"--open", "--engine", "http://127.0.0.1:9000"}));
+    EXPECT((build_app_args({"--engine=http://127.0.0.1:9000"}, window::LaunchMode::Browser, custom) ==
+            std::vector<std::string>{"--open", "--engine=http://127.0.0.1:9000"}));
+    EXPECT((build_app_args({"-engine", "http://127.0.0.1:9000"}, window::LaunchMode::Native, custom) ==
+            std::vector<std::string>{"--print-url", "-engine", "http://127.0.0.1:9000"}));
+    EXPECT((build_app_args({"url"}, window::LaunchMode::UrlOnly, custom) == std::vector<std::string>{"url"}));
+    EXPECT((build_app_args({"backup", "verify", "a.zip"}, window::LaunchMode::Passthrough, custom) ==
+            std::vector<std::string>{"backup", "verify", "a.zip"}));
 }
 
 void test_run_app_command_missing() {
@@ -151,6 +169,14 @@ void test_run_app_command_posix_exec() {
 
     EXPECT(run_app_command_with(env, {"backup", "verify", "a.zip"}, err, self_exe, headless) == 0);
     EXPECT(read_text(log_file.string()) == "backup verify a.zip\n");
+
+    // Non-default env.port forwards --engine <env.url()> unless already passed
+    Env custom_port_env = env;
+    custom_port_env.port = 8665;
+    EXPECT(run_app_command_with(custom_port_env, {"--port", "8668"}, err, self_exe, headless) == 0);
+    EXPECT(read_text(log_file.string()) == "--open --engine http://127.0.0.1:8665 --port 8668\n");
+    EXPECT(run_app_command_with(custom_port_env, {"--engine", "http://127.0.0.1:9000"}, err, self_exe, headless) == 0);
+    EXPECT(read_text(log_file.string()) == "--open --engine http://127.0.0.1:9000\n");
 
     // Propagates non-zero exit code from tona-app
     touch_file(app_exe, "#!/bin/sh\nexit 42\n");

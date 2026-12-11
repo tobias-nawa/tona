@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MIT
 // Unit tests for WSL2 GPU detection fallback (nvidia-smi and rocminfo without /sys/bus/pci), support level, preflight
 // checks, release platform selection, and speed estimates.
+#include <cstdlib>
+#include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -16,7 +19,9 @@
 #include "core/release_steps.h"
 #include "core/report.h"
 #include "testing/test_support.h"
+#include "update/switch.h"
 
+namespace fs = std::filesystem;
 namespace in = tona::install;
 using namespace tona::test;
 
@@ -131,12 +136,71 @@ void test_wsl_rocm_fallback() {
     EXPECT(sup.level == in::SupportLevel::Experimental && sup.label == "experimental");
 }
 
+#ifndef _WIN32
+void test_wsl_unit_step_without_systemd() {
+    struct EnvGuard {
+        const char* name;
+        std::optional<std::string> old;
+        explicit EnvGuard(const char* n) : name(n) {
+            if (const char* v = std::getenv(n)) old = v;
+            ::unsetenv(n);
+        }
+        ~EnvGuard() {
+            if (old)
+                ::setenv(name, old->c_str(), 1);
+            else
+                ::unsetenv(name);
+        }
+        EnvGuard(const EnvGuard&) = delete;
+        EnvGuard& operator=(const EnvGuard&) = delete;
+    };
+    const EnvGuard dbus_guard("DBUS_SESSION_BUS_ADDRESS");
+    const EnvGuard xdg_guard("XDG_RUNTIME_DIR");
+    EXPECT(!tona::update::systemd_user_available());
+
+    TempDir dir("wsl-no-systemd");
+    in::Target t;
+    t.release = true;
+    t.root = (dir.path() / "root").string();
+    t.unit_dir = (dir.path() / "units").string();
+    t.bin_dir = (dir.path() / "bin").string();
+    t.models_dir = (dir.path() / "models").string();
+    t.cache_dir = (dir.path() / "cache").string();
+
+    auto find_unit_step = [&](const in::Settings& s) {
+        for (const in::Step& st : in::plan_release_steps({}, s, t, {}))
+            if (st.title.contains("service")) return st;
+        return in::Step{};
+    };
+
+    // Default setup (service == false): writes unit files, warns, and returns 0 instead of aborting setup
+    in::Settings off;
+    off.service = false;
+    std::string log;
+    const int rc_off = find_unit_step(off).action([&](const std::string& l) { log += l + "\n"; });
+    EXPECT(rc_off == 0);
+    EXPECT(fs::exists(fs::path(t.unit_dir) / "tona-server.service"));
+    EXPECT(fs::exists(fs::path(t.unit_dir) / "tona-agent.service"));
+    EXPECT(log.contains("systemd --user is not available") && log.contains("tona start"));
+
+    // Explicit --autostart (service == true): fails with an actionable hint
+    in::Settings on;
+    on.service = true;
+    log.clear();
+    const int rc_on = find_unit_step(on).action([&](const std::string& l) { log += l + "\n"; });
+    EXPECT(rc_on == 1 && log.contains("systemd --user is not available"));
+}
+#endif
+
 }  // namespace
 
 int main() {
     return run("wsl", [] {
         test_wsl_nvidia_fallback();
         test_wsl_rocm_fallback();
+#ifndef _WIN32
+        test_wsl_unit_step_without_systemd();
+#endif
         return 0;
     });
 }

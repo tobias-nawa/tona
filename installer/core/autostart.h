@@ -42,4 +42,8 @@ bool autostart_on(bool macos);
 // Whether tona-agent starts at login
 bool agent_autostart_on(bool macos);
 
+// Writes the systemd user unit files and runs daemon-reload (and enable --now when `enable` is true).
+// When `systemd --user` is unavailable and `enable` is false, writes the files, warns, and returns 0.
+int install_systemd_unit(const std::string& root, const std::string& unit_dir, bool enable, const LineFn& out);
+
 }  // namespace tona::install

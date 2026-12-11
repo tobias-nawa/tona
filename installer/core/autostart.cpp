@@ -15,6 +15,7 @@
 #include "core/sys.h"
 #include "core/unit.h"
 #include "update/config.h"
+#include "update/switch.h"
 
 namespace fs = std::filesystem;
 
@@ -257,6 +258,28 @@ bool agent_autostart_on(bool macos) {
     if (macos) return fs::exists(agent_launch_agent_path());
     return run(std::string("systemctl --user -q is-enabled ") + kAgentUnitName + " 2>/dev/null").status == 0;
 #endif
+}
+
+int install_systemd_unit(const std::string& root, const std::string& unit_dir, bool enable, const LineFn& out) {
+    const std::string file = unit_dir + "/" + kUnitName + ".service";
+    const std::string err = write_unit_file(root, unit_dir);
+    if (!err.empty()) {
+        if (out) out("Failed: " + err);
+        return 1;
+    }
+    if (out) out("written: " + file);
+    if (!update::systemd_user_available()) {
+        if (!enable) {
+            if (out)
+                out("warning: systemd --user is not available (skipping systemctl --user daemon-reload; "
+                    "start the server with tona start)");
+            return 0;
+        }
+        if (out) out("Failed: systemd --user is not available; enable systemd or rerun without --autostart");
+        return 1;
+    }
+    const std::string suffix = enable ? std::string(" && systemctl --user enable --now ") + kUnitName : "";
+    return run("systemctl --user daemon-reload" + suffix, out).status;
 }
 
 }  // namespace tona::install
