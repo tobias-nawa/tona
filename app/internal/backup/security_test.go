@@ -361,3 +361,83 @@ func readEpochFromDB(t *testing.T, dbPath string) string {
 	}
 	return ep
 }
+
+func TestVerifyRejectsWindowsNTFSBypassAndADS(t *testing.T) {
+	dir := t.TempDir()
+	zipSlipCases := []string{
+		"devices.db.",
+		"backup-config.json ",
+		"notes/foo:bar.md",
+		"devices.db:$DATA",
+		"CON",
+		"notes/nul.txt",
+		"notes/COM1.md",
+		"notes/LPT9.txt",
+		"folder./note.md",
+	}
+	for i, bad := range zipSlipCases {
+		zp := filepath.Join(dir, "ntfs-"+string(rune('a'+i))+".zip")
+		writeCustomZip(t, zp, map[string][]byte{bad: []byte("bad")}, true)
+		if _, err := Verify(zp, ""); !errors.Is(err, ErrZipSlip) {
+			t.Errorf("NTFS bypass entry %q: err = %v; want ErrZipSlip", bad, err)
+		}
+	}
+	// Defense-in-depth: isForbiddenArchiveEntry also strips trailing dots/spaces.
+	for _, forbidden := range []string{"devices.db.", "backup-config.json ", "Backup-Config.json", "devices.db-wal."} {
+		if !isForbiddenArchiveEntry(forbidden) {
+			t.Errorf("isForbiddenArchiveEntry(%q) = false; want true", forbidden)
+		}
+	}
+	// Case-variant forbidden entry in archive must be rejected by Verify.
+	zp := filepath.Join(dir, "case-config.zip")
+	writeCustomZip(t, zp, map[string][]byte{"Backup-Config.json": []byte(`{}`)}, true)
+	if _, err := Verify(zp, ""); !errors.Is(err, ErrCorruptArchive) {
+		t.Errorf("Backup-Config.json: err = %v; want ErrCorruptArchive", err)
+	}
+}
+
+func TestCreateSkipsCaseVariantConfigAndPreserveScrubsExtractDir(t *testing.T) {
+	parent := t.TempDir()
+	dataDir := filepath.Join(parent, "data")
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "Backup-Config.json"), []byte(`{"secret":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "settings.json"), []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outPath := filepath.Join(parent, "snap.zip")
+	res, err := Create(CreateOptions{DataDir: dataDir, OutPath: outPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.FileCount != 1 {
+		t.Fatalf("FileCount = %d; want 1 (Backup-Config.json must be excluded)", res.FileCount)
+	}
+
+	// preserveMachineLocalFiles must scrub any stale machine-local files in extractDir even if absent in live dataDir.
+	extractDir := filepath.Join(parent, "extract")
+	emptyLive := filepath.Join(parent, "empty-live")
+	if err := os.MkdirAll(extractDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(emptyLive, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	scrubbed := []string{"devices.db", "devices.db-wal", "devices.db-shm", ConfigFilename, PassphraseFilename, RemoteSecretsFilename}
+	for _, name := range scrubbed {
+		if err := os.WriteFile(filepath.Join(extractDir, name), []byte("injected"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := preserveMachineLocalFiles(emptyLive, extractDir); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range scrubbed {
+		if _, err := os.Stat(filepath.Join(extractDir, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("preserveMachineLocalFiles left %s in extractDir", name)
+		}
+	}
+}

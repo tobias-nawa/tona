@@ -279,15 +279,16 @@ func filterExtractedTags(tags []string) []string {
 }
 
 var (
-	reMDInlineCode  = regexp.MustCompile("`([^`\\r\\n]+)`")
-	reMDBoldStar    = regexp.MustCompile(`\*\*(\S(?:[^\r\n]*?\S)?)\*\*`)
-	reMDBoldUnder   = regexp.MustCompile(`(^|[^\p{L}\p{N}])__(\S(?:[^\r\n]*?\S)?)__($|[^\p{L}\p{N}])`)
-	reMDItalicStar  = regexp.MustCompile(`(^|[^\p{L}\p{N}*])\*([^\s*\r\n](?:[^*\r\n]*?[^\s*\r\n])?)\*($|[^\p{L}\p{N}*])`)
-	reMDItalicUnder = regexp.MustCompile(`(^|[^\p{L}\p{N}_])_([^\s_\r\n](?:[^_\r\n]*?[^\s_\r\n])?)_($|[^\p{L}\p{N}_])`)
+	reMDInlineCode     = regexp.MustCompile("`([^`\\r\\n]+)`")
+	reMDBoldItalicStar = regexp.MustCompile(`(^|[^\p{L}\p{N}*])\*\*\*([^\s*\r\n](?:[^\r\n]*?[^\s*\r\n])?)\*\*\*($|[^\p{L}\p{N}*])`)
+	reMDBoldStar       = regexp.MustCompile(`(^|[^\p{L}\p{N}*])\*\*([^\s*\r\n](?:[^\r\n]*?[^\s*\r\n])?)\*\*($|[^\p{L}\p{N}*])`)
+	reMDBoldUnder      = regexp.MustCompile(`(^|[^\p{L}\p{N}])__(\S(?:[^\r\n]*?\S)?)__($|[^\p{L}\p{N}])`)
+	reMDItalicStar     = regexp.MustCompile(`(^|[^\p{L}\p{N}*])\*([^\s*\r\n](?:[^*\r\n]*?[^\s*\r\n])?)\*($|[^\p{L}\p{N}*])`)
+	reMDItalicUnder    = regexp.MustCompile(`(^|[^\p{L}\p{N}_])_([^\s_\r\n](?:[^_\r\n]*?[^\s_\r\n])?)_($|[^\p{L}\p{N}_])`)
 )
 
 // cleanExtractedValue strips balanced Markdown emphasis and inline code markers while preserving
-// infix punctuation such as AT&T, A*B, and foo_bar.
+// infix punctuation such as AT&T, A*B, x**2 + y**2, masked IDs like ****1234****, and foo_bar.
 func cleanExtractedValue(s string) string {
 	cur := strings.TrimSpace(s)
 	if cur == "" {
@@ -295,7 +296,8 @@ func cleanExtractedValue(s string) string {
 	}
 	for range 4 {
 		next := reMDInlineCode.ReplaceAllString(cur, "$1")
-		next = reMDBoldStar.ReplaceAllString(next, "$1")
+		next = reMDBoldItalicStar.ReplaceAllString(next, "$1$2$3")
+		next = reMDBoldStar.ReplaceAllString(next, "$1$2$3")
 		next = reMDBoldUnder.ReplaceAllString(next, "$1$2$3")
 		next = reMDItalicStar.ReplaceAllString(next, "$1$2$3")
 		next = reMDItalicUnder.ReplaceAllString(next, "$1$2$3")

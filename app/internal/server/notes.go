@@ -151,6 +151,9 @@ func (s *api) noteRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pg, err := s.cfg.Notes.RestoreVersion(b.Path, b.Version)
+	if err == nil {
+		s.attachNoteSyncRev(&pg)
+	}
 	reply(w, http.StatusOK, pg, err)
 }
 
@@ -210,6 +213,7 @@ func (s *api) noteAttachSource(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_ = s.cfg.Sources.RecordUse(src.ID, sources.Use{Kind: "note", Ref: pg.Path, Title: pg.Name})
+	s.attachNoteSyncRev(&pg)
 	writeJSON(w, http.StatusOK, pg)
 }
 

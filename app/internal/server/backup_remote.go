@@ -316,17 +316,28 @@ func (s *api) backupRemoteRestore(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+const (
+	defaultAgentPauseTimeout  = 15 * time.Second
+	defaultAgentResumeTimeout = 15 * time.Second
+)
+
 func (s *api) pauseAgentForRestore() (bool, error) {
 	if s.cfg.AgentDaemon == nil {
 		return false, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	timeout := s.agentPauseTimeout
+	if timeout <= 0 {
+		timeout = defaultAgentPauseTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	if err := s.cfg.AgentDaemon.PauseStores(ctx); err != nil {
 		if errors.Is(err, agentd.ErrDaemonUnavailable) {
 			return false, nil
 		}
-		return false, fmt.Errorf("pause tona-agent before restore: %w", err)
+		// Best-effort resume so tona-agent cannot stay paused if pause succeeded right at timeout.
+		s.resumeAgentAfterRestore()
+		return false, fmt.Errorf("%w: %w", errAgentPauseFailed, err)
 	}
 	return true, nil
 }
@@ -335,7 +346,7 @@ func (s *api) resumeAgentAfterRestore() {
 	if s.cfg.AgentDaemon == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), defaultAgentResumeTimeout)
 	defer cancel()
 	if err := s.cfg.AgentDaemon.ResumeStores(ctx); err != nil && !errors.Is(err, agentd.ErrDaemonUnavailable) {
 		log.Printf("backup: could not resume tona-agent stores: %v", err)

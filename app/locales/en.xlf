@@ -8199,5 +8199,613 @@
         <source>Answer here</source>
       </segment>
     </unit>
+    <unit id="docs.version_saved_count">
+      <notes>
+        <note category="context">Compact version badge in document detail header. Preserve {version} and {count}.</note>
+      </notes>
+      <segment>
+        <source>v{version} ({count} saved)</source>
+      </segment>
+    </unit>
+    <unit id="docs.dup_exact">
+      <notes>
+        <note category="context">Attention banner when an uploaded document is an exact hash duplicate. Preserve {id}.</note>
+      </notes>
+      <segment>
+        <source>Exact duplicate of {id}. Choose which version stays.</source>
+      </segment>
+    </unit>
+    <unit id="docs.dup_near">
+      <notes>
+        <note category="context">Attention banner when an uploaded document is a near-duplicate. Preserve {id}.</note>
+      </notes>
+      <segment>
+        <source>Near-duplicate of {id}. Choose which version stays.</source>
+      </segment>
+    </unit>
+    <unit id="docs.read_failed">
+      <notes>
+        <note category="context">Fallback error message when a document could not be parsed.</note>
+      </notes>
+      <segment>
+        <source>Could not read this file.</source>
+      </segment>
+    </unit>
+    <unit id="docs.ocr_completed">
+      <notes>
+        <note category="context">Status note when OCR finished extracting text from scanned pages.</note>
+      </notes>
+      <segment>
+        <source>OCR completed: text extracted from scanned pages.</source>
+      </segment>
+    </unit>
+    <unit id="docs.ocr_retry_hint">
+      <notes>
+        <note category="context">Status note when OCR needs a vision model and retry. Preserve {status}.</note>
+      </notes>
+      <segment>
+        <source>{status}. Load a vision OCR model and click Try again to extract text.</source>
+      </segment>
+    </unit>
+    <unit id="docs.ocr_scan_pending">
+      <notes>
+        <note category="context">Attention banner when text has not been extracted from a scanned document yet.</note>
+      </notes>
+      <segment>
+        <source>Text could not be extracted from this scan yet.</source>
+      </segment>
+    </unit>
+    <unit id="docs.deadline_calc">
+      <notes>
+        <note category="context">Calculated deadline hint in the document metadata edit form. Preserve {value}.</note>
+      </notes>
+      <segment>
+        <source>Deadline: {value}</source>
+      </segment>
+    </unit>
+    <unit id="docs.retention_past">
+      <notes>
+        <note category="context">Hint when a document is past its suggested retention date. Preserve {date}.</note>
+      </notes>
+      <segment>
+        <source>Past suggested retention ({date}).</source>
+      </segment>
+    </unit>
+    <unit id="docs.retention_until">
+      <notes>
+        <note category="context">Hint showing the suggested retention date for a document. Preserve {date}.</note>
+      </notes>
+      <segment>
+        <source>Suggested retention until {date}.</source>
+      </segment>
+    </unit>
+    <unit id="docs.no_extracted_text">
+      <notes>
+        <note category="context">Empty state in the extracted text panel when no page text exists yet.</note>
+      </notes>
+      <segment>
+        <source>No extracted page text yet.</source>
+      </segment>
+    </unit>
+    <unit id="docs.page_number">
+      <notes>
+        <note category="context">Heading above each extracted document page. Preserve {num}.</note>
+      </notes>
+      <segment>
+        <source>Page {num}</source>
+      </segment>
+    </unit>
+    <unit id="docs.new_folder_path_placeholder">
+      <notes>
+        <note category="context">Input placeholder for moving a document to a new folder path.</note>
+      </notes>
+      <segment>
+        <source>New path, e.g. Cloud/GCP</source>
+      </segment>
+    </unit>
+    <unit id="docs.toast_details_saved">
+      <notes>
+        <note category="context">Toast confirmation after saving document metadata edits.</note>
+      </notes>
+      <segment>
+        <source>Details saved.</source>
+      </segment>
+    </unit>
+    <unit id="docs.toast_scope_local">
+      <notes>
+        <note category="context">Toast confirmation after setting a document to local-only isolation.</note>
+      </notes>
+      <segment>
+        <source>Document isolated to this document only.</source>
+      </segment>
+    </unit>
+    <unit id="docs.toast_scope_shared">
+      <notes>
+        <note category="context">Toast confirmation after sharing a document across the workspace.</note>
+      </notes>
+      <segment>
+        <source>Document shared across workspace.</source>
+      </segment>
+    </unit>
+    <unit id="docs.toast_undid">
+      <notes>
+        <note category="context">Toast confirmation after undoing the last document metadata change.</note>
+      </notes>
+      <segment>
+        <source>Undid last change.</source>
+      </segment>
+    </unit>
+    <unit id="docs.toast_retried">
+      <notes>
+        <note category="context">Toast confirmation after retrying document parsing or OCR.</note>
+      </notes>
+      <segment>
+        <source>Retried reading document.</source>
+      </segment>
+    </unit>
+    <unit id="docs.toast_duplicate_resolved">
+      <notes>
+        <note category="context">Toast confirmation after resolving a duplicate document warning.</note>
+      </notes>
+      <segment>
+        <source>Duplicate resolved.</source>
+      </segment>
+    </unit>
+    <unit id="docs.empty_page">
+      <notes>
+        <note category="context">Placeholder shown in extracted text view when a page has no text.</note>
+      </notes>
+      <segment>
+        <source>(empty page)</source>
+      </segment>
+    </unit>
+    <unit id="canvas.inserted_chart_note">
+      <notes>
+        <note category="context">Notice after inserting a canvas chart widget into a note page. Preserve {title} and {path}.</note>
+      </notes>
+      <segment>
+        <source>Inserted "{title}" into note {path}.</source>
+      </segment>
+    </unit>
+    <unit id="canvas.deleted_widget_notice">
+      <notes>
+        <note category="context">Notice after deleting a canvas widget explaining how to restore it. Preserve {title} and {count}.</note>
+      </notes>
+      <segment>
+        <source>Deleted "{title}". Use Deleted widgets ({count}) to restore it.</source>
+      </segment>
+    </unit>
+    <unit id="canvas.hint_chart">
+      <notes>
+        <note category="context">Helper hint in the widget dialog when adding or editing a chart widget.</note>
+      </notes>
+      <segment>
+        <source>Choose a spreadsheet from Sources; tona-app computes every value directly.</source>
+      </segment>
+    </unit>
+    <unit id="canvas.hint_clock">
+      <notes>
+        <note category="context">Helper hint in the widget dialog when adding or editing a clock widget.</note>
+      </notes>
+      <segment>
+        <source>Configure timer, stopwatch, or alarm directly on the clock card.</source>
+      </segment>
+    </unit>
+    <unit id="canvas.hint_choose_source">
+      <notes>
+        <note category="context">Fallback helper hint in the widget dialog for media source widgets.</note>
+      </notes>
+      <segment>
+        <source>Choose a file from Sources.</source>
+      </segment>
+    </unit>
+    <unit id="canvas.no_audio">
+      <notes>
+        <note category="context">Default dropdown option when a transcript widget has no linked audio file.</note>
+      </notes>
+      <segment>
+        <source>No audio</source>
+      </segment>
+    </unit>
+    <unit id="canvas.choose_file">
+      <notes>
+        <note category="context">Default dropdown option prompting the user to select a source file.</note>
+      </notes>
+      <segment>
+        <source>Choose a file</source>
+      </segment>
+    </unit>
+    <unit id="canvas.edit_widget_heading">
+      <notes>
+        <note category="context">Dialog heading when editing an existing canvas widget. Preserve {type}.</note>
+      </notes>
+      <segment>
+        <source>Edit {type}</source>
+      </segment>
+    </unit>
+    <unit id="canvas.err_choose_source">
+      <notes>
+        <note category="context">Validation error when saving an image or audio widget without choosing a source file.</note>
+      </notes>
+      <segment>
+        <source>Choose a file from Sources. Upload it there first.</source>
+      </segment>
+    </unit>
+    <unit id="notes.chat_stopped">
+      <notes>
+        <note category="context">Caption under a notes chat answer that was stopped before completion.</note>
+      </notes>
+      <segment>
+        <source>Stopped before the end.</source>
+      </segment>
+    </unit>
+    <unit id="notes.chat_undo_task">
+      <notes>
+        <note category="context">Action link below a notes assistant turn to undo its edits.</note>
+      </notes>
+      <segment>
+        <source>Undo this task</source>
+      </segment>
+    </unit>
+    <unit id="notes.chat_allow_title">
+      <notes>
+        <note category="context">Heading on a notes assistant confirmation card before destructive edits.</note>
+      </notes>
+      <segment>
+        <source>Allow this?</source>
+      </segment>
+    </unit>
+    <unit id="notes.chat_deny">
+      <notes>
+        <note category="context">Secondary button denying a proposed notes assistant action.</note>
+      </notes>
+      <segment>
+        <source>Don't allow</source>
+      </segment>
+    </unit>
+    <unit id="notes.chat_allow">
+      <notes>
+        <note category="context">Primary button allowing a proposed notes assistant action.</note>
+      </notes>
+      <segment>
+        <source>Allow</source>
+      </segment>
+    </unit>
+    <unit id="notes.chat_allowed">
+      <notes>
+        <note category="context">Confirmation caption after allowing a notes assistant action.</note>
+      </notes>
+      <segment>
+        <source>Allowed.</source>
+      </segment>
+    </unit>
+    <unit id="notes.chat_not_allowed">
+      <notes>
+        <note category="context">Confirmation caption after denying a notes assistant action.</note>
+      </notes>
+      <segment>
+        <source>Not allowed.</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_task_invoices">
+      <notes>
+        <note category="context">Batch job task badge for invoice extraction.</note>
+      </notes>
+      <segment>
+        <source>Extract invoices</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_task_ocr">
+      <notes>
+        <note category="context">Batch job task badge for OCR on scanned documents.</note>
+      </notes>
+      <segment>
+        <source>OCR scans</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_task_audio">
+      <notes>
+        <note category="context">Batch job task badge for audio transcription.</note>
+      </notes>
+      <segment>
+        <source>Transcribe audio</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_task_summarize">
+      <notes>
+        <note category="context">Batch job task badge for tagging and summarizing files.</note>
+      </notes>
+      <segment>
+        <source>Tag &amp; summarize</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_sched_idle">
+      <notes>
+        <note category="context">Batch job schedule mode badge when running while idle.</note>
+      </notes>
+      <segment>
+        <source>When idle</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_sched_now">
+      <notes>
+        <note category="context">Batch job schedule mode badge for immediate execution.</note>
+      </notes>
+      <segment>
+        <source>Run now</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_sched_overnight">
+      <notes>
+        <note category="context">Batch job schedule mode badge for overnight window execution.</note>
+      </notes>
+      <segment>
+        <source>Overnight (22:00-07:00)</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_reason_sum_mismatch">
+      <notes>
+        <note category="context">Review reason when invoice line items do not sum to the document total.</note>
+      </notes>
+      <segment>
+        <source>Line items do not match total</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_reason_missing_total">
+      <notes>
+        <note category="context">Review reason when no invoice total amount was detected.</note>
+      </notes>
+      <segment>
+        <source>Total amount not found</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_reason_ocr_unloaded">
+      <notes>
+        <note category="context">Review reason when a scanned page needs an OCR model that is not loaded.</note>
+      </notes>
+      <segment>
+        <source>Scanned page (OCR model not loaded)</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_reason_partial_ocr">
+      <notes>
+        <note category="context">Review reason when OCR failed on some pages of a document.</note>
+      </notes>
+      <segment>
+        <source>Some pages could not be OCRed</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_reason_empty_text">
+      <notes>
+        <note category="context">Review reason when a file contained no extractable text.</note>
+      </notes>
+      <segment>
+        <source>No extractable text found</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_reason_audio_unavail">
+      <notes>
+        <note category="context">Review reason when speech transcription is unavailable.</note>
+      </notes>
+      <segment>
+        <source>Speech transcription unavailable</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_reason_empty_transcript">
+      <notes>
+        <note category="context">Review reason when audio transcription produced no text.</note>
+      </notes>
+      <segment>
+        <source>Empty transcript returned</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_reason_engine_offline">
+      <notes>
+        <note category="context">Review reason when the engine was offline and local fallback extraction ran.</note>
+      </notes>
+      <segment>
+        <source>Engine offline (local fallback used)</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_reason_empty_response">
+      <notes>
+        <note category="context">Review reason when the model returned an empty summary.</note>
+      </notes>
+      <segment>
+        <source>Model returned empty summary</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_reason_read_error">
+      <notes>
+        <note category="context">Review reason when a batch job item file could not be read.</note>
+      </notes>
+      <segment>
+        <source>File could not be read</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_state_running">
+      <notes>
+        <note category="context">Status badge for a running batch job.</note>
+      </notes>
+      <segment>
+        <source>Running</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_state_paused_busy">
+      <notes>
+        <note category="context">Status badge when a batch job automatically pauses during interactive work.</note>
+      </notes>
+      <segment>
+        <source>Paused while you work</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_state_waiting_window">
+      <notes>
+        <note category="context">Status badge when a batch job waits for the overnight schedule window.</note>
+      </notes>
+      <segment>
+        <source>Waiting for overnight window</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_state_paused">
+      <notes>
+        <note category="context">Status badge for a manually paused batch job.</note>
+      </notes>
+      <segment>
+        <source>Paused</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_state_canceled">
+      <notes>
+        <note category="context">Status badge for a canceled batch job.</note>
+      </notes>
+      <segment>
+        <source>Canceled</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_state_failed">
+      <notes>
+        <note category="context">Status badge for a failed batch job or file item.</note>
+      </notes>
+      <segment>
+        <source>Failed</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_state_queued">
+      <notes>
+        <note category="context">Status badge for a queued batch job or file item.</note>
+      </notes>
+      <segment>
+        <source>Queued</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_item_review">
+      <notes>
+        <note category="context">Status badge for a batch item flagged for human review.</note>
+      </notes>
+      <segment>
+        <source>Needs a look</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_item_working">
+      <notes>
+        <note category="context">Status badge for a batch item currently being processed.</note>
+      </notes>
+      <segment>
+        <source>Working</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_item_skipped">
+      <notes>
+        <note category="context">Status badge for a skipped batch item.</note>
+      </notes>
+      <segment>
+        <source>Skipped</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_enter_folder">
+      <notes>
+        <note category="context">Validation notice when starting or previewing a batch job without a folder path.</note>
+      </notes>
+      <segment>
+        <source>Enter a local folder path first.</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_preview_clean">
+      <notes>
+        <note category="context">Summary line for a batch job preview when all samples succeeded cleanly. Preserve {sampled}, {total}, and {duration}.</note>
+      </notes>
+      <segment>
+        <source>Tested {sampled} of {total} matching files ({duration} est. full folder, all samples clean).</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_preview_review">
+      <notes>
+        <note category="context">Summary line for a batch job preview when some samples need review. Preserve {sampled}, {total}, {duration}, and {review}.</note>
+      </notes>
+      <segment>
+        <source>Tested {sampled} of {total} matching files ({duration} est. full folder, {review} need a look).</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_count_done">
+      <notes>
+        <note category="context">Counter pill showing completed files in a batch job. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} done</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_count_review">
+      <notes>
+        <note category="context">Counter pill showing files needing review in a batch job. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} need a look</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_count_failed">
+      <notes>
+        <note category="context">Counter pill showing failed files in a batch job. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} failed</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_count_skipped">
+      <notes>
+        <note category="context">Counter pill showing skipped files in a batch job. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} skipped</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_inspect_report">
+      <notes>
+        <note category="context">Action button on a batch job card to open its detailed report.</note>
+      </notes>
+      <segment>
+        <source>Inspect report</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_retry_flagged">
+      <notes>
+        <note category="context">Action button on a batch job card to retry failed or flagged items.</note>
+      </notes>
+      <segment>
+        <source>Retry flagged</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_remove">
+      <notes>
+        <note category="context">Action button to remove a finished batch job card from the list.</note>
+      </notes>
+      <segment>
+        <source>Remove</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_report_meta">
+      <notes>
+        <note category="context">Summary counts line in the batch job report header. Preserve {done}, {review}, and {failed}.</note>
+      </notes>
+      <segment>
+        <source>{done} done · {review} need a look · {failed} failed</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_report_empty">
+      <notes>
+        <note category="context">Empty state inside the batch job report list when no items match the selected filter.</note>
+      </notes>
+      <segment>
+        <source>No files match this filter.</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_check_reason">
+      <notes>
+        <note category="context">Reason line shown under a flagged batch item. Preserve {reason}.</note>
+      </notes>
+      <segment>
+        <source>Check: {reason}</source>
+      </segment>
+    </unit>
   </file>
 </xliff>

@@ -6,6 +6,7 @@ package todos
 import (
 	"database/sql"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -109,48 +110,68 @@ func (s *Store) SyncCursor() (int64, error) {
 	return s.readSyncCursorLocked()
 }
 
+// ReconcileVirtualTodos ensures virtual note/document todos are reconciled into sync_entities
+// before a pull snapshots the workspace sync cursor.
+func (s *Store) ReconcileVirtualTodos() error {
+	return s.reconcileVirtualTodos()
+}
+
 // SyncTodosSince returns either the full non-deleted snapshot (when since == 0)
 // or all shared todos (persisted plus reconciled virtual note/document todos) with sync_rev > since including tombstones.
 func (s *Store) SyncTodosSince(since int64) ([]Todo, int64, error) {
 	if err := s.reconcileVirtualTodos(); err != nil {
 		return nil, 0, err
 	}
+	cur, err := s.SyncCursor()
+	if err != nil {
+		return nil, 0, err
+	}
+	items, err := s.SyncTodosBounded(since, cur)
+	if err != nil {
+		return nil, 0, err
+	}
+	return items, cur, nil
+}
+
+// SyncTodosBounded reads shared todos bounded by sync_rev <= maxRev (and sync_rev > since when since > 0),
+// assuming ReconcileVirtualTodos has already run prior to snapshotting maxRev.
+func (s *Store) SyncTodosBounded(since, maxRev int64) ([]Todo, error) {
 	if since <= 0 {
 		all, _, err := s.collectAllShared()
 		if err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 		s.mu.Lock()
 		vRevs, revErr := s.liveVirtualTodoRevsLocked()
-		cur, curErr := s.readSyncCursorLocked()
 		s.mu.Unlock()
 		if revErr != nil {
-			return nil, 0, revErr
+			return nil, revErr
 		}
-		if curErr != nil {
-			return nil, 0, curErr
-		}
-		for i := range all {
-			if rev, ok := vRevs[all[i].ID]; ok && rev > all[i].SyncRev {
-				all[i].SyncRev = rev
+		out := make([]Todo, 0, len(all))
+		for _, t := range all {
+			if rev, ok := vRevs[t.ID]; ok && rev > t.SyncRev {
+				t.SyncRev = rev
+			}
+			if t.SyncRev <= maxRev {
+				out = append(out, t)
 			}
 		}
-		sortTodos(all)
-		return all, cur, nil
+		sortTodos(out)
+		return out, nil
 	}
-	return s.syncTodosDelta(since)
+	return s.syncTodosDeltaBounded(since, maxRev)
 }
 
-func (s *Store) syncTodosDelta(since int64) ([]Todo, int64, error) {
+func (s *Store) syncTodosDeltaBounded(since, maxRev int64) ([]Todo, error) {
 	s.mu.Lock()
 	now := s.now()
 	rows, err := s.db.Query(
-		`SELECT `+selectTodoCols+` FROM todos WHERE scope != ? AND sync_rev > ? ORDER BY sync_rev ASC, id ASC`,
-		ScopeLocal, since,
+		`SELECT `+selectTodoCols+` FROM todos WHERE scope != ? AND sync_rev > ? AND sync_rev <= ? ORDER BY sync_rev ASC, id ASC`,
+		ScopeLocal, since, maxRev,
 	)
 	if err != nil {
 		s.mu.Unlock()
-		return nil, 0, err
+		return nil, err
 	}
 	outMap := map[string]Todo{}
 	for rows.Next() {
@@ -158,7 +179,7 @@ func (s *Store) syncTodosDelta(since int64) ([]Todo, int64, error) {
 		if err != nil {
 			_ = rows.Close()
 			s.mu.Unlock()
-			return nil, 0, err
+			return nil, err
 		}
 		outMap[r.todo.ID] = r.todo
 	}
@@ -166,16 +187,12 @@ func (s *Store) syncTodosDelta(since int64) ([]Todo, int64, error) {
 	_ = rows.Close()
 	if rowsErr != nil {
 		s.mu.Unlock()
-		return nil, 0, rowsErr
+		return nil, rowsErr
 	}
-	liveRevs, gone, vErr := s.virtualTodoDeltasLocked(since)
-	cur, curErr := s.readSyncCursorLocked()
+	liveRevs, gone, vErr := s.virtualTodoDeltasLocked(since, maxRev)
 	s.mu.Unlock()
 	if vErr != nil {
-		return nil, 0, vErr
-	}
-	if curErr != nil {
-		return nil, 0, curErr
+		return nil, vErr
 	}
 	s.mergeVirtualDeltas(outMap, liveRevs, gone, now)
 	out := make([]Todo, 0, len(outMap))
@@ -191,7 +208,7 @@ func (s *Store) syncTodosDelta(since int64) ([]Todo, int64, error) {
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	return out, cur, nil
+	return out, nil
 }
 
 // LookupIdempotency returns a cached operation result JSON if opID was already applied.
@@ -392,18 +409,25 @@ func (s *Store) SyncNoteRev(n NoteLiveState) (int64, error) {
 
 // NotesSince returns all non-deleted notes when since == 0, or notes with sync_rev > since (including deletions).
 func (s *Store) NotesSince(since int64) ([]syncpkg.NoteSyncItem, error) {
+	return s.NotesSinceBounded(since, math.MaxInt64)
+}
+
+// NotesSinceBounded returns non-deleted notes with sync_rev <= maxRev (when since == 0)
+// or notes with sync_rev > since AND sync_rev <= maxRev (including deletions).
+func (s *Store) NotesSinceBounded(since, maxRev int64) ([]syncpkg.NoteSyncItem, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var rows *sql.Rows
 	var err error
 	if since <= 0 {
 		rows, err = s.db.Query(
-			`SELECT entity_id, rev, updated_at, deleted FROM sync_entities WHERE kind = 'note' AND deleted = 0 ORDER BY entity_id ASC`,
+			`SELECT entity_id, rev, updated_at, deleted FROM sync_entities WHERE kind = 'note' AND deleted = 0 AND sync_rev <= ? ORDER BY entity_id ASC`,
+			maxRev,
 		)
 	} else {
 		rows, err = s.db.Query(
-			`SELECT entity_id, rev, updated_at, deleted FROM sync_entities WHERE kind = 'note' AND sync_rev > ? ORDER BY sync_rev ASC, entity_id ASC`,
-			since,
+			`SELECT entity_id, rev, updated_at, deleted FROM sync_entities WHERE kind = 'note' AND sync_rev > ? AND sync_rev <= ? ORDER BY sync_rev ASC, entity_id ASC`,
+			since, maxRev,
 		)
 	}
 	if err != nil {

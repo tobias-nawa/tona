@@ -196,15 +196,16 @@ func static(web fs.FS) http.Handler {
 }
 
 type api struct {
-	cfg           Config
-	sessions      *sessions
-	storeMu       sync.RWMutex
-	streamMu      sync.Mutex
-	activeStreams int
-	restoring     bool
-	catalog       *i18n.Catalog
-	settings      *settingsStore
-	sync          *syncState
+	cfg               Config
+	sessions          *sessions
+	storeMu           sync.RWMutex
+	streamMu          sync.Mutex
+	activeStreams     int
+	restoring         bool
+	catalog           *i18n.Catalog
+	settings          *settingsStore
+	sync              *syncState
+	agentPauseTimeout time.Duration // defaults to 15s; overridable in tests
 }
 
 // withStoreLock serializes live workspace restore (exclusive Lock) against all other requests (shared RLock).

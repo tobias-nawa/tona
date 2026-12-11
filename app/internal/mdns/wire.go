@@ -53,11 +53,25 @@ func ParseQuery(pkt []byte) (PacketHeader, []Question, error) {
 
 // BuildResponse encodes an authoritative DNS response packet with the given answers and additionals.
 func BuildResponse(id uint16, answers, additionals []ResourceRecord) []byte {
+	return BuildResponseWithQuestions(id, nil, answers, additionals)
+}
+
+// BuildResponseWithQuestions encodes an authoritative DNS response packet including optional questions
+// (used for RFC 6762 section 6.7 legacy unicast replies).
+func BuildResponseWithQuestions(id uint16, questions []Question, answers, additionals []ResourceRecord) []byte {
 	buf := make([]byte, 12, 256)
 	binary.BigEndian.PutUint16(buf[0:2], id)
 	binary.BigEndian.PutUint16(buf[2:4], flagResponseAA)
+	binary.BigEndian.PutUint16(buf[4:6], uint16(len(questions)))
 	binary.BigEndian.PutUint16(buf[6:8], uint16(len(answers)))
 	binary.BigEndian.PutUint16(buf[10:12], uint16(len(additionals)))
+	for _, q := range questions {
+		buf = append(buf, encodeName(q.Name)...)
+		var qmeta [4]byte
+		binary.BigEndian.PutUint16(qmeta[0:2], q.Type)
+		binary.BigEndian.PutUint16(qmeta[2:4], q.Class&0x7fff)
+		buf = append(buf, qmeta[:]...)
+	}
 	for _, rr := range answers {
 		buf = appendRecord(buf, rr)
 	}
@@ -227,6 +241,67 @@ func sanitizeHostLabel(raw string) string {
 		}
 	}
 	return strings.Trim(b.String(), "-")
+}
+
+// TargetHostname returns the Tona-scoped mDNS host target without trailing dot
+// (for example "tona-workstation.local") so Tona never claims or flushes the OS hostname record.
+func TargetHostname(raw string) string {
+	label := sanitizeHostLabel(raw)
+	if label == "" {
+		return "tona.local"
+	}
+	const prefix = "tona-"
+	if len(prefix)+len(label) > maxLabelBytes {
+		label = strings.TrimRight(label[:maxLabelBytes-len(prefix)], "-")
+	}
+	if label == "" {
+		return "tona.local"
+	}
+	return prefix + label + ".local"
+}
+
+// TargetHostFQDN returns the Tona-scoped mDNS host target with trailing dot
+// (for example "tona-workstation.local.").
+func TargetHostFQDN(raw string) string {
+	return TargetHostname(raw) + "."
+}
+
+var virtualInterfacePrefixes = []string{
+	"docker", "br-", "veth", "virbr", "podman",
+	"utun", "wg", "tailscale", "awdl", "llw",
+}
+
+// IsVirtualInterface reports whether ifaceName identifies a virtual, container, tunnel,
+// or loopback interface that should be excluded from LAN mDNS multicast and IP advertisements.
+func IsVirtualInterface(ifaceName string) bool {
+	lower := strings.ToLower(strings.TrimSpace(ifaceName))
+	if lower == "" {
+		return true
+	}
+	if isLoopbackIfaceName(lower) {
+		return true
+	}
+	for _, p := range virtualInterfacePrefixes {
+		if strings.HasPrefix(lower, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func isLoopbackIfaceName(lower string) bool {
+	if lower == "lo" {
+		return true
+	}
+	if !strings.HasPrefix(lower, "lo") {
+		return false
+	}
+	for i := 2; i < len(lower); i++ {
+		if lower[i] < '0' || lower[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func filterLANIPs(in []net.IP) (v4 []net.IP, v6 []net.IP) {

@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/mdns"
 	"github.com/tobias-nawa/tona/app/internal/server"
 )
 
@@ -46,10 +47,46 @@ func TestResolveNetPlanDefaultsAndLAN(t *testing.T) {
 	if p.listenAddr != "0.0.0.0:8667" || !p.lanEnabled || p.baseURL != "http://192.168.1.50:8667" {
 		t.Fatalf("--lan plan = %+v", p)
 	}
-	for _, want := range []string{"192.168.1.50", "10.0.0.5", "workstation", "workstation.local"} {
+	for _, want := range []string{"192.168.1.50", "10.0.0.5", "workstation", "workstation.local", "tona-workstation.local"} {
 		if !slices.Contains(p.allowedHosts, want) {
 			t.Errorf("--lan allowedHosts %v missing %q", p.allowedHosts, want)
 		}
+	}
+}
+
+func TestResolveNetPlanAllowedHostsMatchesMDNSTarget(t *testing.T) {
+	fakeIPs := func() []string { return []string{"192.168.1.50"} }
+	cases := []struct {
+		name string
+		opts options
+		host string
+	}{
+		{"lan-dotted-host", options{port: "8667", lan: true}, "Studio-PC.home.arpa"},
+		{"lan-spaced-host", options{port: "8667", lan: true}, "My MacBook Pro"},
+		{"explicit-lan-ip", options{port: "8667", host: "192.168.1.50"}, "Studio-PC.home.arpa"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := resolveNetPlan(tc.opts, fakeIPs, func() (string, error) { return tc.host, nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantMDNS := mdns.TargetHostname(tc.host)
+			if !slices.Contains(p.allowedHosts, wantMDNS) {
+				t.Fatalf("allowedHosts %v missing mDNS SRV target %q", p.allowedHosts, wantMDNS)
+			}
+			resp, err := mdns.NewResponder(mdns.Config{
+				Host: p.mdnsRawHost,
+				Port: 8667,
+				IPs:  []net.IP{net.ParseIP("192.168.1.50")},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.TrimSuffix(resp.HostFQDN(), "."); got != wantMDNS {
+				t.Fatalf("responder HostFQDN = %q; want %q", got, wantMDNS)
+			}
+		})
 	}
 }
 

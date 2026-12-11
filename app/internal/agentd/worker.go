@@ -31,6 +31,7 @@ func (d *Daemon) enqueueAgentJob(ctx context.Context, job schedule.Job) bool {
 	d.jobWG.Add(1)
 	if !d.jobRunning {
 		d.jobRunning = true
+		d.jobDone = make(chan struct{})
 		go d.drainAgentJobs()
 	}
 	d.jobMu.Unlock()
@@ -42,6 +43,10 @@ func (d *Daemon) drainAgentJobs() {
 		d.jobMu.Lock()
 		if len(d.jobQueue) == 0 {
 			d.jobRunning = false
+			if d.jobDone != nil {
+				close(d.jobDone)
+				d.jobDone = nil
+			}
 			d.jobMu.Unlock()
 			return
 		}
@@ -61,6 +66,24 @@ func (d *Daemon) drainAgentJobs() {
 // WaitJobs blocks until all enqueued background agent jobs have finished.
 func (d *Daemon) WaitJobs() {
 	d.jobWG.Wait()
+}
+
+// waitJobsContext blocks until all enqueued background agent jobs finish or ctx expires.
+func (d *Daemon) waitJobsContext(ctx context.Context) error {
+	for {
+		d.jobMu.Lock()
+		if !d.jobRunning {
+			d.jobMu.Unlock()
+			return nil
+		}
+		done := d.jobDone
+		d.jobMu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 func (d *Daemon) claimAgentDispatch(j schedule.Job, now time.Time) bool {

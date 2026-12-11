@@ -268,31 +268,63 @@ func scoreEntity(e Entity, entityID string, terms []string) int {
 	return score
 }
 
-// scoreEntitySourcesBulkLocked fetches all sources matching any query term in a single SQL query
+const sourceQueryTermChunk = 64
+
+// scoreEntitySourcesBulkLocked fetches sources matching query terms in bounded SQL queries
 // instead of executing one SELECT per entity (eliminating N+1 query storms in QueryContext).
+// Queries with non-ASCII terms scan candidate rows for Go Unicode case-folding because SQLite LOWER() is ASCII-only;
+// pure-ASCII queries chunk terms at <= 64 per query to stay well under SQLITE_MAX_EXPR_DEPTH and variable limits.
 func (s *Store) scoreEntitySourcesBulkLocked(terms []string) map[string]int {
 	if len(terms) == 0 {
 		return nil
 	}
-	conds := make([]string, 0, len(terms))
-	args := make([]any, 0, len(terms)*2)
-	for _, t := range terms {
+	scores := map[string]int{}
+	seenRow := map[int64]bool{}
+	if hasNonASCIITerm(terms) {
+		rows, err := s.db.Query(`SELECT rowid, entity_id, source_label, excerpt FROM sources`)
+		if err != nil {
+			return nil
+		}
+		defer rows.Close()
+		scoreSourceRows(rows, terms, seenRow, scores)
+		return scores
+	}
+	for start := 0; start < len(terms); start += sourceQueryTermChunk {
+		end := min(start+sourceQueryTermChunk, len(terms))
+		chunk := terms[start:end]
+		s.scoreSourceChunkLocked(chunk, terms, seenRow, scores)
+	}
+	return scores
+}
+
+func (s *Store) scoreSourceChunkLocked(chunk, allTerms []string, seenRow map[int64]bool, scores map[string]int) {
+	conds := make([]string, 0, len(chunk))
+	args := make([]any, 0, len(chunk)*2)
+	for _, t := range chunk {
 		pat := "%" + escapeLike(t) + "%"
 		conds = append(conds, `(LOWER(source_label) LIKE ? ESCAPE '\' OR LOWER(excerpt) LIKE ? ESCAPE '\')`)
 		args = append(args, pat, pat)
 	}
-	q := `SELECT entity_id, source_label, excerpt FROM sources WHERE ` + strings.Join(conds, " OR ")
+	q := `SELECT rowid, entity_id, source_label, excerpt FROM sources WHERE ` + strings.Join(conds, " OR ")
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
-		return nil
+		return
 	}
 	defer rows.Close()
-	scores := map[string]int{}
+	scoreSourceRows(rows, allTerms, seenRow, scores)
+}
+
+func scoreSourceRows(rows interface {
+	Next() bool
+	Scan(...any) error
+}, terms []string, seenRow map[int64]bool, scores map[string]int) {
 	for rows.Next() {
+		var rowID int64
 		var eid, label, excerpt string
-		if rows.Scan(&eid, &label, &excerpt) != nil {
+		if rows.Scan(&rowID, &eid, &label, &excerpt) != nil || seenRow[rowID] {
 			continue
 		}
+		seenRow[rowID] = true
 		low := strings.ToLower(label + " " + excerpt)
 		for _, t := range terms {
 			if strings.Contains(low, t) {
@@ -300,7 +332,17 @@ func (s *Store) scoreEntitySourcesBulkLocked(terms []string) map[string]int {
 			}
 		}
 	}
-	return scores
+}
+
+func hasNonASCIITerm(terms []string) bool {
+	for _, t := range terms {
+		for _, r := range t {
+			if r > unicode.MaxASCII {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func escapeLike(s string) string {

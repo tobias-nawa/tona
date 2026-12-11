@@ -9,9 +9,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/engine"
 )
+
+const audioUploadReadDeadline = 5 * time.Minute
 
 var langPattern = regexp.MustCompile(`^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})?$`)
 
@@ -29,6 +32,10 @@ func (s *api) transcribeAudio(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "engine_down", "The Tona engine is not configured.")
 		return
 	}
+	// Bound body reads so a stalled upload cannot pin activeStreams and storeMu.RLock indefinitely.
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(audioUploadReadDeadline))
+	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
 	r.Body = http.MaxBytesReader(w, r.Body, engine.MaxAudioBytes+1<<20)
 	if err := r.ParseMultipartForm(4 << 20); err != nil {
 		var maxErr *http.MaxBytesError

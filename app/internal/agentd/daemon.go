@@ -100,12 +100,14 @@ type Daemon struct {
 	stateCachedVer      string
 	stateCachedOK       bool
 
-	storeMu      sync.RWMutex
-	storesPaused bool
+	storeMu        sync.RWMutex
+	storesPaused   bool
+	storesDraining bool
 
 	jobMu      sync.Mutex
 	jobQueue   []queuedAgentJob
 	jobRunning bool
+	jobDone    chan struct{}
 	jobWG      sync.WaitGroup
 }
 
@@ -319,7 +321,7 @@ func (d *Daemon) deliverDueItems(ctx context.Context, items []notify.DueItem, no
 	if len(items) == 0 || d.cfg.Notifier == nil {
 		return
 	}
-	if suppressed, _ := d.cfg.Policy.Suppressed(now.Local()); suppressed {
+	if suppressed, _ := d.policyCurrent().Suppressed(now.Local()); suppressed {
 		return
 	}
 	d.mu.Lock()

@@ -164,7 +164,7 @@ export class DocumentsDetail {
     $("doc-detail-path").textContent = d.rel_path || d.orig_name;
     syncScopeButton("doc-scope", "doc-scope-label", d.scope === "local", "document");
     $("doc-act-undo").disabled = this.versions.length < 2;
-    $("doc-detail-ver").textContent = `v${d.version} (${this.versions.length} saved)`;
+    $("doc-detail-ver").textContent = t("docs.version_saved_count", { version: d.version, count: this.versions.length });
 
     const activeVer = this.versionUI.activeVersion();
     this.renderAttention(d);
@@ -201,13 +201,13 @@ export class DocumentsDetail {
       return true;
     }
     if (d.duplicate_of) {
-      const kind = d.duplicate_kind === "exact_hash" ? "Exact duplicate" : "Near-duplicate";
-      textEl.textContent = `${kind} of ${d.duplicate_of}. Choose which version stays.`;
+      const dupKey = d.duplicate_kind === "exact_hash" ? "docs.dup_exact" : "docs.dup_near";
+      textEl.textContent = t(dupKey, { id: d.duplicate_of });
       $("doc-dup-actions").hidden = false;
       return true;
     }
     if (d.state === "failed") {
-      textEl.textContent = d.error_reason || "Could not read this file.";
+      textEl.textContent = d.error_reason || t("docs.read_failed");
       retryActs.hidden = false;
       return true;
     }
@@ -232,14 +232,14 @@ export class DocumentsDetail {
       return;
     }
     if (st.toLowerCase().includes("completed")) {
-      ocrEl.textContent = "OCR completed: text extracted from scanned pages.";
+      ocrEl.textContent = t("docs.ocr_completed");
       ocrEl.hidden = false;
       return;
     }
-    ocrEl.textContent = `${st}. Load a vision OCR model and click Try again to extract text.`;
+    ocrEl.textContent = t("docs.ocr_retry_hint", { status: st });
     ocrEl.hidden = false;
     if (box.hidden) {
-      textEl.textContent = "Text could not be extracted from this scan yet.";
+      textEl.textContent = t("docs.ocr_scan_pending");
       retryActs.hidden = false;
       box.hidden = false;
     }
@@ -262,10 +262,10 @@ export class DocumentsDetail {
     const isManual = (d.doc_type || "").toLowerCase() === "manual";
     const amtText = d.amount ? `${d.amount} ${d.currency || ""}`.trim() : "";
     const fields = [
-      [t("docs.field_sender", null, "Sender"), d.sender, false, "doc-f-sender", true],
-      [t("docs.field_date", null, "Date"), d.doc_date, true, "doc-f-date", true],
-      [t("docs.field_amount", null, "Amount"), amtText, true, "doc-f-amount", !isManual || Boolean(amtText)],
-      [t("docs.field_deadline", null, "Deadline"), d.deadline, true, "doc-f-deadline", !isManual || Boolean(d.deadline)],
+      [t("docs.field_sender"), d.sender, false, "doc-f-sender", true],
+      [t("docs.field_date"), d.doc_date, true, "doc-f-date", true],
+      [t("docs.field_amount"), amtText, true, "doc-f-amount", !isManual || Boolean(amtText)],
+      [t("docs.field_deadline"), d.deadline, true, "doc-f-deadline", !isManual || Boolean(d.deadline)],
     ];
     for (const [label, val, mono, targetId, show] of fields) {
       if (!show) continue;
@@ -288,12 +288,12 @@ export class DocumentsDetail {
     $("doc-f-deadline").value = d.deadline || "";
     $("doc-f-tags").value = (d.tags || []).join(", ");
     const calcEl = $("doc-deadline-calc");
-    calcEl.textContent = d.deadline_calc ? `Deadline: ${d.deadline_calc}` : "";
+    calcEl.textContent = d.deadline_calc ? t("docs.deadline_calc", { value: d.deadline_calc }) : "";
     calcEl.hidden = !d.deadline_calc;
     const retEl = $("doc-retain-note");
     const retNote = d.past_retention
-      ? `Past suggested retention (${d.retain_until}).`
-      : `Suggested retention until ${d.retain_until}.`;
+      ? t("docs.retention_past", { date: d.retain_until })
+      : t("docs.retention_until", { date: d.retain_until });
     retEl.textContent = d.retain_until ? retNote : "";
     retEl.hidden = !d.retain_until;
   }
@@ -321,13 +321,13 @@ export class DocumentsDetail {
     box.replaceChildren();
     const pages = version && !version.is_current ? version.pages || [] : this.doc?.pages || [];
     if (!pages.length) {
-      box.append(el("p", "muted", "No extracted page text yet."));
+      box.append(el("p", "muted", t("docs.no_extracted_text")));
       return;
     }
     const needle = this.highlight.toLowerCase();
     for (const p of pages) {
       const cited = this.citedPage === p.n;
-      const head = el("h4", cited ? "is-cited" : "", `Page ${p.n}`);
+      const head = el("h4", cited ? "is-cited" : "", t("docs.page_number", { num: p.n }));
       head.dataset.page = String(p.n);
       const pre = el("div", cited ? "doc-page is-cited" : "doc-page");
       pre.dataset.page = String(p.n);
@@ -360,9 +360,9 @@ export class DocumentsDetail {
     pop.append(list, el("div", "doc-pop-sep"));
     const row = el("div", "doc-pop-input-row");
     const inp = document.createElement("input");
-    inp.placeholder = "New path, e.g. Cloud/GCP";
+    inp.placeholder = t("docs.new_folder_path_placeholder");
     inp.addEventListener("click", (ev) => ev.stopPropagation());
-    const ok = el("button", "doc-btn-sm primary", "Move");
+    const ok = el("button", "doc-btn-sm primary", t("common.move"));
     ok.type = "button";
     const commit = () => {
       const target = inp.value.trim().replace(/^\/+|\/+$/g, "");
@@ -402,7 +402,7 @@ export class DocumentsDetail {
         uncertain: [],
       });
       this.editing = false;
-      this.cb.onChanged({ msg: "Details saved.", undoDocId: this.doc.id });
+      this.cb.onChanged({ msg: t("docs.toast_details_saved"), undoDocId: this.doc.id });
     } catch (err) {
       this.cb.onNotice(err.message);
     }
@@ -416,7 +416,7 @@ export class DocumentsDetail {
       this.doc = res.document;
       this.render();
       this.cb.onChanged({
-        msg: next === "local" ? "Document isolated to this document only." : "Document shared across workspace.",
+        msg: t(next === "local" ? "docs.toast_scope_local" : "docs.toast_scope_shared"),
       });
     } catch (err) {
       this.cb.onNotice(err.message);
@@ -428,7 +428,7 @@ export class DocumentsDetail {
     this.closePopovers();
     try {
       await docsApi.undo(this.doc.id);
-      this.cb.onChanged({ msg: "Undid last change." });
+      this.cb.onChanged({ msg: t("docs.toast_undid") });
     } catch (err) {
       this.cb.onNotice(err.message);
     }
@@ -438,7 +438,7 @@ export class DocumentsDetail {
     if (!this.doc) return;
     try {
       await docsApi.retry(this.doc.id);
-      this.cb.onChanged({ msg: "Retried reading document." });
+      this.cb.onChanged({ msg: t("docs.toast_retried") });
     } catch (err) {
       this.cb.onNotice(err.message);
     }
@@ -449,7 +449,7 @@ export class DocumentsDetail {
     try {
       const res = await docsApi.resolveDuplicate(this.doc.id, action);
       this.doc = res.document || null;
-      this.cb.onChanged({ msg: "Duplicate resolved." });
+      this.cb.onChanged({ msg: t("docs.toast_duplicate_resolved") });
     } catch (err) {
       this.cb.onNotice(err.message);
     }
@@ -471,7 +471,7 @@ export class DocumentsDetail {
 
 function renderHighlightedText(pre, text, needle) {
   if (!needle || !text.toLowerCase().includes(needle)) {
-    pre.textContent = text || "(empty page)";
+    pre.textContent = text || t("docs.empty_page");
     return;
   }
   const low = text.toLowerCase();

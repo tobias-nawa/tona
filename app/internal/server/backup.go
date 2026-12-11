@@ -20,7 +20,10 @@ import (
 // maxBackupUploadBytes caps multipart backup archive uploads at 256 MiB.
 const maxBackupUploadBytes int64 = 256 << 20
 
-var errRestoreBusy = errors.New("wait for active chats or streams to finish before restoring a backup")
+var (
+	errRestoreBusy      = errors.New("wait for active chats or streams to finish before restoring a backup")
+	errAgentPauseFailed = errors.New("could not pause tona-agent before restore")
+)
 
 func (s *api) backupRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/backup/config", s.sessions.require(s.backupGetConfig))
@@ -452,6 +455,8 @@ func writeBackupError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errRestoreBusy):
 		writeError(w, http.StatusConflict, "restore_busy", err.Error())
+	case errors.Is(err, errAgentPauseFailed):
+		writeError(w, http.StatusConflict, "agent_busy", "Could not pause tona-agent before restore. Wait for active scheduled jobs to finish and try again.")
 	case errors.Is(err, backup.ErrPassphraseRequired):
 		writeError(w, http.StatusBadRequest, "passphrase_required", err.Error())
 	case errors.Is(err, backup.ErrBadPassphrase):

@@ -2,33 +2,34 @@
 // SPDX-License-Identifier: MIT
 // Folder batch background jobs UI: 3-sample preview, persistent queue, and review report (#61).
 import { batchJobsApi } from "./api.js";
+import { onLocaleChange, t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 
-const TASK_LABELS = {
-  extract_invoices: "Extract invoices",
-  ocr_scans: "OCR scans",
-  transcribe_audio: "Transcribe audio",
-  tag_summarize: "Tag & summarize",
+const TASK_LABEL_KEYS = {
+  extract_invoices: "scheduled.batch_task_invoices",
+  ocr_scans: "scheduled.batch_task_ocr",
+  transcribe_audio: "scheduled.batch_task_audio",
+  tag_summarize: "scheduled.batch_task_summarize",
 };
 
-const SCHEDULE_LABELS = {
-  when_idle: "When idle",
-  now: "Run now",
-  overnight: "Overnight (22:00-07:00)",
+const SCHEDULE_LABEL_KEYS = {
+  when_idle: "scheduled.batch_sched_idle",
+  now: "scheduled.batch_sched_now",
+  overnight: "scheduled.batch_sched_overnight",
 };
 
-const REASON_LABELS = {
-  sum_mismatch: "Line items do not match total",
-  missing_total: "Total amount not found",
-  ocr_model_unloaded: "Scanned page (OCR model not loaded)",
-  partial_ocr: "Some pages could not be OCRed",
-  empty_text: "No extractable text found",
-  audio_unavailable: "Speech transcription unavailable",
-  empty_transcript: "Empty transcript returned",
-  engine_offline: "Engine offline (local fallback used)",
-  empty_response: "Model returned empty summary",
-  read_error: "File could not be read",
+const REASON_LABEL_KEYS = {
+  sum_mismatch: "scheduled.batch_reason_sum_mismatch",
+  missing_total: "scheduled.batch_reason_missing_total",
+  ocr_model_unloaded: "scheduled.batch_reason_ocr_unloaded",
+  partial_ocr: "scheduled.batch_reason_partial_ocr",
+  empty_text: "scheduled.batch_reason_empty_text",
+  audio_unavailable: "scheduled.batch_reason_audio_unavail",
+  empty_transcript: "scheduled.batch_reason_empty_transcript",
+  engine_offline: "scheduled.batch_reason_engine_offline",
+  empty_response: "scheduled.batch_reason_empty_response",
+  read_error: "scheduled.batch_reason_read_error",
 };
 
 function el(tag, cls, text) {
@@ -45,38 +46,38 @@ function el(tag, cls, text) {
 function stateBadge(job) {
   switch (job.state) {
     case "running":
-      return { text: "Running", cls: "running" };
+      return { text: t("scheduled.batch_state_running"), cls: "running" };
     case "paused_busy":
-      return { text: job.pause_reason || "Paused while you work", cls: "paused" };
+      return { text: job.pause_reason || t("scheduled.batch_state_paused_busy"), cls: "paused" };
     case "waiting_window":
-      return { text: job.pause_reason || "Waiting for overnight window", cls: "paused" };
+      return { text: job.pause_reason || t("scheduled.batch_state_waiting_window"), cls: "paused" };
     case "paused":
-      return { text: "Paused", cls: "paused" };
+      return { text: t("scheduled.batch_state_paused"), cls: "paused" };
     case "done":
-      return { text: "Done", cls: "done" };
+      return { text: t("common.done"), cls: "done" };
     case "cancelled":
-      return { text: "Cancelled", cls: "" };
+      return { text: t("scheduled.batch_state_canceled"), cls: "" };
     case "failed":
-      return { text: "Failed", cls: "failed" };
+      return { text: t("scheduled.batch_state_failed"), cls: "failed" };
     default:
-      return { text: "Queued", cls: "running" };
+      return { text: t("scheduled.batch_state_queued"), cls: "running" };
   }
 }
 
 function itemBadge(status) {
   switch (status) {
     case "done":
-      return { text: "Done", cls: "done" };
+      return { text: t("common.done"), cls: "done" };
     case "needs_review":
-      return { text: "Needs a look", cls: "review" };
+      return { text: t("scheduled.batch_item_review"), cls: "review" };
     case "failed":
-      return { text: "Failed", cls: "failed" };
+      return { text: t("scheduled.batch_state_failed"), cls: "failed" };
     case "running":
-      return { text: "Working", cls: "running" };
+      return { text: t("scheduled.batch_item_working"), cls: "running" };
     case "skipped":
-      return { text: "Skipped", cls: "" };
+      return { text: t("scheduled.batch_item_skipped"), cls: "" };
     default:
-      return { text: "Queued", cls: "" };
+      return { text: t("scheduled.batch_state_queued"), cls: "" };
   }
 }
 
@@ -102,6 +103,7 @@ export class BatchJobs {
     this.reportFilter = "all";
     this.pollTimer = null;
     this.wire();
+    onLocaleChange(() => this.paneVisible && this.renderJobs());
   }
 
   wire() {
@@ -187,7 +189,7 @@ export class BatchJobs {
   async runPreview() {
     const { folder, task } = this.formPayload();
     if (!folder) {
-      this.notice("Enter a local folder path first.");
+      this.notice(t("scheduled.batch_enter_folder"));
       return;
     }
     this.notice("");
@@ -203,11 +205,13 @@ export class BatchJobs {
   }
 
   renderPreview(res) {
-    const reviewNote = res.needs_review_count
-      ? `, ${res.needs_review_count} need a look`
-      : ", all samples clean";
-    $("bj-preview-summary").textContent =
-      `Tested ${res.sampled_count} of ${res.total_matched} matching files (${formatSeconds(res.estimated_seconds)} est. full folder${reviewNote}).`;
+    const key = res.needs_review_count ? "scheduled.batch_preview_review" : "scheduled.batch_preview_clean";
+    $("bj-preview-summary").textContent = t(key, {
+      sampled: res.sampled_count,
+      total: res.total_matched,
+      duration: formatSeconds(res.estimated_seconds),
+      review: res.needs_review_count || 0,
+    });
     const list = $("bj-preview-list");
     list.replaceChildren();
     for (const s of res.samples || []) {
@@ -219,7 +223,7 @@ export class BatchJobs {
   async startJob() {
     const payload = this.formPayload();
     if (!payload.folder) {
-      this.notice("Enter a local folder path first.");
+      this.notice(t("scheduled.batch_enter_folder"));
       return;
     }
     this.notice("");
@@ -275,8 +279,8 @@ export class BatchJobs {
     titleWrap.append(el("span", "bj-job-path", job.folder_path));
 
     const badges = el("div", "bj-badges");
-    badges.append(el("span", "bj-badge", TASK_LABELS[job.task] || job.task));
-    badges.append(el("span", "bj-badge", SCHEDULE_LABELS[job.schedule_mode] || job.schedule_mode));
+    badges.append(el("span", "bj-badge", TASK_LABEL_KEYS[job.task] ? t(TASK_LABEL_KEYS[job.task]) : job.task));
+    badges.append(el("span", "bj-badge", SCHEDULE_LABEL_KEYS[job.schedule_mode] ? t(SCHEDULE_LABEL_KEYS[job.schedule_mode]) : job.schedule_mode));
     const st = stateBadge(job);
     badges.append(el("span", `bj-badge ${st.cls}`.trim(), st.text));
     top.append(titleWrap, badges);
@@ -290,15 +294,15 @@ export class BatchJobs {
     progWrap.append(prog, el("span", "bj-meta", `${processed} / ${job.total_files}`));
 
     const counts = el("div", "bj-counts");
-    counts.append(el("span", "", `${job.done_files} done`));
+    counts.append(el("span", "", t("scheduled.batch_count_done", { count: job.done_files })));
     if (job.review_files > 0) {
-      counts.append(el("span", "", `${job.review_files} need a look`));
+      counts.append(el("span", "", t("scheduled.batch_count_review", { count: job.review_files })));
     }
     if (job.failed_files > 0) {
-      counts.append(el("span", "", `${job.failed_files} failed`));
+      counts.append(el("span", "", t("scheduled.batch_count_failed", { count: job.failed_files })));
     }
     if (job.skipped_files > 0) {
-      counts.append(el("span", "", `${job.skipped_files} skipped`));
+      counts.append(el("span", "", t("scheduled.batch_count_skipped", { count: job.skipped_files })));
     }
 
     const acts = this.buildJobActions(job);
@@ -308,7 +312,7 @@ export class BatchJobs {
 
   buildJobActions(job) {
     const acts = el("div", "bj-job-acts");
-    const inspectBtn = el("button", "ghost sm", "Inspect report");
+    const inspectBtn = el("button", "ghost sm", t("scheduled.batch_inspect_report"));
     inspectBtn.type = "button";
     inspectBtn.addEventListener("click", () => {
       this.selectedID = job.id;
@@ -320,17 +324,17 @@ export class BatchJobs {
 
     const active = ["queued", "running", "paused_busy", "waiting_window"].includes(job.state);
     if (active) {
-      acts.append(this.actionBtn("Pause", "ghost sm", () => batchJobsApi.pause(job.id)));
-      acts.append(this.actionBtn("Cancel", "ghost sm", () => batchJobsApi.cancel(job.id)));
+      acts.append(this.actionBtn(t("scheduled.pause"), "ghost sm", () => batchJobsApi.pause(job.id)));
+      acts.append(this.actionBtn(t("common.cancel"), "ghost sm", () => batchJobsApi.cancel(job.id)));
     } else if (job.state === "paused") {
-      acts.append(this.actionBtn("Resume", "send sm", () => batchJobsApi.resume(job.id)));
-      acts.append(this.actionBtn("Cancel", "ghost sm", () => batchJobsApi.cancel(job.id)));
+      acts.append(this.actionBtn(t("scheduled.resume"), "send sm", () => batchJobsApi.resume(job.id)));
+      acts.append(this.actionBtn(t("common.cancel"), "ghost sm", () => batchJobsApi.cancel(job.id)));
     }
     if (job.failed_files > 0 || job.review_files > 0) {
-      acts.append(this.actionBtn("Retry flagged", "ghost sm", () => batchJobsApi.retry(job.id)));
+      acts.append(this.actionBtn(t("scheduled.batch_retry_flagged"), "ghost sm", () => batchJobsApi.retry(job.id)));
     }
     if (job.state === "done" || job.state === "cancelled" || job.state === "failed") {
-      acts.append(this.actionBtn("Remove", "plain", () => batchJobsApi.remove(job.id)));
+      acts.append(this.actionBtn(t("scheduled.batch_remove"), "plain", () => batchJobsApi.remove(job.id)));
     }
     return acts;
   }
@@ -366,13 +370,16 @@ export class BatchJobs {
       const data = await batchJobsApi.get(id, this.reportFilter);
       const job = data.job;
       $("bj-report-title").textContent = job.title;
-      $("bj-report-meta").textContent =
-        `${job.done_files} done · ${job.review_files} need a look · ${job.failed_files} failed`;
+      $("bj-report-meta").textContent = t("scheduled.batch_report_meta", {
+        done: job.done_files,
+        review: job.review_files,
+        failed: job.failed_files,
+      });
       const list = $("bj-report-list");
       list.replaceChildren();
       const items = data.items || [];
       if (items.length === 0) {
-        list.append(el("li", "bj-meta", "No files match this filter."));
+        list.append(el("li", "bj-meta", t("scheduled.batch_report_empty")));
       } else {
         for (const it of items) {
           list.append(this.buildItemRow(it));
@@ -392,8 +399,10 @@ export class BatchJobs {
     top.append(el("span", `bj-badge ${badge.cls}`.trim(), badge.text));
     li.append(top);
     if (item.uncertainty_reason) {
-      const reason = REASON_LABELS[item.uncertainty_reason] || item.uncertainty_reason;
-      li.append(el("p", "bj-item-reason", `Check: ${reason}`));
+      const reason = REASON_LABEL_KEYS[item.uncertainty_reason]
+        ? t(REASON_LABEL_KEYS[item.uncertainty_reason])
+        : item.uncertainty_reason;
+      li.append(el("p", "bj-item-reason", t("scheduled.batch_check_reason", { reason })));
     }
     if (item.output_summary) {
       li.append(el("p", "bj-item-summary", item.output_summary));

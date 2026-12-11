@@ -248,7 +248,7 @@ def _switch_locale_from_tab(page, env, locale: str, return_tab: str, phone_btn: 
     settle()
     if env.phone:
         page.click("#settings-close")
-    else:
+    elif return_tab:
         page.click(return_tab)
 
 
@@ -305,11 +305,40 @@ def _verify_live_source_locale_switch(page, env) -> None:
     expect("Sources /" in src_path, f"source path localized in EN: {src_path!r}")
 
 
+def _verify_live_chat_locale_switch(page, env) -> None:
+    env.to_list(page)
+    if page.locator("#tab-chats").is_visible():
+        page.click("#tab-chats")
+    page.wait_for_selector("#chat-list .item >> text=Rust lifetimes", timeout=WAIT)
+    page.click("#chat-list .item >> text=Rust lifetimes")
+    wait_until(
+        lambda: (page.locator("#chat-title").text_content() or "").strip() == "Rust lifetimes",
+        "active chat title shown",
+    )
+    if env.phone:
+        env.to_list(page)
+    _switch_locale_from_tab(page, env, "de", "", "#settings-open-phone")
+    got_title = (page.locator("#chat-title").text_content() or "").strip()
+    expect(
+        got_title == "Rust lifetimes",
+        f"active #chat-title preserved after EN->DE switch: got {got_title!r}, want 'Rust lifetimes'",
+    )
+    expect(got_title != "Neuer Chat", "active #chat-title must not be overwritten to Neuer Chat")
+    if env.phone:
+        env.to_list(page)
+        _switch_locale_from_tab(page, env, "en", "", "#settings-open-phone")
+    else:
+        page.select_option("#lang-select", "en")
+        wait_until(lambda: page.get_attribute("html", "lang") == "en", "live switch back to en")
+        settle()
+
+
 def test_i18n_live_switch_preserves_open_note_and_source(env) -> None:
-    """Switching locale live while a note or source is open keeps real titles, translates backlinks, and keeps edits."""
+    """Live locale switch keeps open chat, note, and source titles, translates backlinks, and keeps edits."""
     errors: list[str] = []
     page = env.open()
     page.on("pageerror", lambda e: errors.append(str(e)))
+    _verify_live_chat_locale_switch(page, env)
     _verify_live_note_locale_switch(page, env)
     _verify_live_source_locale_switch(page, env)
     expect(not errors, f"unexpected console/page errors: {errors}")

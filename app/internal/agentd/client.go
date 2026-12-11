@@ -9,10 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strings"
-	"time"
+	"syscall"
 
 	"github.com/tobias-nawa/tona/app/internal/notify"
 )
@@ -29,6 +30,7 @@ type Client struct {
 }
 
 // NewClient builds a local HTTP client for tona-agent. tokenFile is read lazily so tona-agent may start after tona-app.
+// Request deadlines are controlled by the caller's context.
 func NewClient(port, tokenFile string) *Client {
 	if port == "" {
 		port = DefaultPort
@@ -36,7 +38,7 @@ func NewClient(port, tokenFile string) *Client {
 	return &Client{
 		baseURL:   "http://127.0.0.1:" + port,
 		tokenFile: tokenFile,
-		http:      &http.Client{Timeout: 2 * time.Second},
+		http:      &http.Client{},
 	}
 }
 
@@ -45,7 +47,7 @@ func NewClientDirect(baseURL, token string) *Client {
 	return &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
 		token:   token,
-		http:    &http.Client{Timeout: 2 * time.Second},
+		http:    &http.Client{},
 	}
 }
 
@@ -58,7 +60,10 @@ func (c *Client) loadToken() (string, error) {
 	}
 	raw, err := os.ReadFile(c.tokenFile)
 	if err != nil {
-		return "", ErrDaemonUnavailable
+		if errors.Is(err, os.ErrNotExist) {
+			return "", ErrDaemonUnavailable
+		}
+		return "", fmt.Errorf("read tona-agent token: %w", err)
 	}
 	tok := strings.TrimSpace(string(raw))
 	if tok == "" {
@@ -121,7 +126,10 @@ func (c *Client) doJSON(ctx context.Context, method, path string, body, out any)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return ErrDaemonUnavailable
+		if isDaemonDialUnavailable(err) {
+			return ErrDaemonUnavailable
+		}
+		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
@@ -132,4 +140,15 @@ func (c *Client) doJSON(ctx context.Context, method, path string, body, out any)
 		return json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(out)
 	}
 	return nil
+}
+
+func isDaemonDialUnavailable(err error) bool {
+	if err == nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return false
+	}
+	if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	var opErr *net.OpError
+	return errors.As(err, &opErr) && opErr.Op == "dial" && !opErr.Timeout()
 }

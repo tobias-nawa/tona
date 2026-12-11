@@ -55,7 +55,7 @@ export class ChatView {
     });
     this.compacting = false;
     this.wire();
-    onLocaleChange(() => { if (!this.activeChatId) { $("chat-title").textContent = t("nav.new_chat"); this.list.querySelector(".welcome")?.replaceWith(welcomeScreen()); } });
+    onLocaleChange(() => { $("chat-title").textContent = this.activeChatId ? this.chatTitle : t("nav.new_chat"); if (!this.activeChatId) this.list.querySelector(".welcome")?.replaceWith(welcomeScreen()); });
   }
 
   wire() {

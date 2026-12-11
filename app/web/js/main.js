@@ -187,6 +187,7 @@ const view = new ChatView({
   },
   updated: (meta) => {
     list.upsert(meta);
+    view.chatTitle = meta.title;
     $("chat-title").textContent = meta.title;
     canvas.setTitle(meta.title);
   },
