@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "core/backend.h"
+#include "core/backend_types.h"
 #include "core/memory/vram_reserve.h"
 #include "models/model_base.h"
 #include "models/qwen35moe/qwen35moe.h"

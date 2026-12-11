@@ -15,7 +15,7 @@
 #include "backends/cuda/prefetch_gate.h"
 #include "backends/cuda/price_track.h"
 #include "backends/cuda/route_wait.h"
-#include "core/backend.h"
+#include "core/backend_types.h"
 #include "cpu/experts/experts.h"
 #include "models/qwen4exp/qwen4exp.h"
 

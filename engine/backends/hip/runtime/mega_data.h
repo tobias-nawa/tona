@@ -20,7 +20,7 @@
 #include "backends/hip/runtime/mega_pinned.h"
 #include "backends/hip/runtime/mega_prefill_types.h"
 #include "backends/hip/runtime/mega_types.h"
-#include "core/backend.h"
+#include "core/backend_types.h"
 #include "core/experts/expert_layout.h"
 #include "core/spec/mtp_track.h"
 #include "gguf/gguf.h"

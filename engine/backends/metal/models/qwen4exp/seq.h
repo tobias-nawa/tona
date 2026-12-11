@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "backends/metal/device.h"
-#include "core/backend.h"
+#include "core/backend_types.h"
 #include "core/memory/snap_layout.h"
 #include "models/qwen4exp/qwen4exp.h"
 

@@ -10,7 +10,7 @@
 
 #include "backends/cuda/device.h"
 #include "backends/cuda/plan.h"
-#include "core/backend.h"
+#include "core/backend_types.h"
 #include "models/qwen35moe/qwen35moe.h"
 
 namespace tona::cuda {

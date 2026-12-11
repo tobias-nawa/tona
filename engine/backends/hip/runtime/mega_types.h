@@ -8,7 +8,8 @@
 
 #include "backends/hip/kernels/matvec/matvec.h"
 #include "backends/hip/runtime/mega_mailbox_fwd.h"
-#include "core/backend.h"
+#include "core/backend_stats.h"
+#include "core/backend_types.h"
 
 namespace tona::gpu {
 

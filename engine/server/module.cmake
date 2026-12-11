@@ -13,6 +13,7 @@ set(TONA_SERVER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/tona_v1/ledger_export.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tona_v1/routes_v1.cpp
     ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp ${CMAKE_CURRENT_LIST_DIR}/request_guard.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/cli/server_cli.cpp
     ${CMAKE_CURRENT_LIST_DIR}/job.cpp
     ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp ${CMAKE_CURRENT_LIST_DIR}/system_status.cpp
     ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/idle_recal.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/prefill_interleave.cpp ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp
@@ -177,6 +178,8 @@ tona_unit_test(http_util SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_http_util.
     ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp LIBS ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 tona_unit_test(request_guard SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_request_guard.cpp
     ${CMAKE_CURRENT_LIST_DIR}/request_guard.cpp)
+tona_unit_test(server_cli SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_server_cli.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/cli/server_cli.cpp)
 tona_unit_test(hold_policy SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hold_policy.cpp
     ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp LIBS ${TONA_THREAD_LIB})
 tona_unit_test(warm_up SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_warm_up.cpp

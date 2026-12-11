@@ -13,7 +13,7 @@
 #include <thread>
 #include <vector>
 
-#include "core/backend.h"
+#include "core/backend_types.h"
 #include "server/cache/prefix_store.h"
 
 namespace tona::server {

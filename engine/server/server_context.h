@@ -16,39 +16,13 @@
 #include "base/net.h"
 #include "media/audio/service.h"
 #include "server/api.h"
+#include "server/cli/server_cli.h"
 #include "server/context/context_hook.h"
 #include "server/model_pool.h"
 #include "server/scheduler/model_scheduler.h"
 #include "server/tona_v1/job_store.h"
 
 namespace tona::server {
-
-// Default cap on non-audio JSON request bodies (32 MiB holds a max-size 20 MiB base64 image plus JSON overhead while
-// keeping non-audio routes well below the 256 MiB audio upload cap).
-inline constexpr size_t kMaxJsonBodyBytes = size_t(32) << 20;
-
-struct ServerOptions {
-    std::string host = "127.0.0.1", dflash_path, mtp_path, api_key;
-    int port = tona::kDefaultPort;
-    int64_t ctx = 16384;
-    bool think_default = false;
-    std::string backend;  // --backend, else TONA_BACKEND, else "auto"
-    // Vision input: on when the model has a tower (an mmproj file next to it or --mmproj); --no-vision opts out
-    std::string mmproj_path;
-    std::string profile_path;  // --profile expert profile file
-    bool vision = true;
-    // Multi-model hot-swap catalog (--models-catalog JSON file or --models-dir scan)
-    std::string models_catalog_path;
-    std::string models_dir;
-    // On-demand lifecycle (#291): 0 = never auto-unload, -1 = never auto-exit
-    int64_t idle_unload_s = 0;
-    int64_t idle_exit_s = -1;
-    bool lazy_load = false;
-    bool allow_no_auth = false;
-    size_t max_audio_bytes = tona::audio::kMaxUploadBytes;
-    size_t max_json_body_bytes = kMaxJsonBodyBytes;
-    std::string server_version = "dev";
-};
 
 // Tracks active coding-agent requests (X-Tona-Project or x-claude-code-session-id). Finishing with tool_use/tool_calls
 // arms a short cooldown (default 30 s) because the agent is mid-loop executing a tool; finishing with end_turn/stop

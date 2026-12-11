@@ -11,7 +11,7 @@
 #include "backends/cuda/device.h"
 #include "backends/cuda/seq.h"
 #include "backends/cuda/weights.h"
-#include "core/backend.h"
+#include "core/backend_types.h"
 #include "core/spec/mtp_track.h"
 #include "models/qwen35moe/qwen35moe.h"
 #include "models/qwen4exp/mtp_vocab.h"
