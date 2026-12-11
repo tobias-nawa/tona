@@ -50,12 +50,12 @@ func FuzzRewriteLinks(f *testing.F) {
 
 // FuzzPaths: what the path checks accept is a clean path inside the notes folder, and Resolve and Relative agree.
 func FuzzPaths(f *testing.F) {
-	for _, s := range []string{"A/B", "../x", "a/../b", "%2e%2e/x", "A\\B", "CON", "..", "a b/c.md", "‮"} {
+	for _, s := range []string{"A/B", "../x", "a/../b", "%2e%2e/x", "A\\B", "CON", "..", "a b/c.md", "‮", "\u0340"} {
 		f.Add(s, "Home/Plan")
 	}
 	f.Fuzz(func(t *testing.T, p, from string) {
 		if segs, err := ParsePath(p); err == nil {
-			if strings.Join(segs, "/") != p && p != "" {
+			if strings.Join(segs, "/") != NormalizeNFC(p) && p != "" {
 				t.Fatalf("ParsePath changed %q to %v", p, segs)
 			}
 			for _, s := range segs {

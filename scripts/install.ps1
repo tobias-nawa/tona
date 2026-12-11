@@ -32,6 +32,9 @@ $sumsUrl = "$baseUrl/SHA256SUMS"
 
 $tmp = Join-Path $env:TEMP ('tona-install.' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp | Out-Null
+$rc = 0
+$prevProgress = $ProgressPreference
+$ProgressPreference = 'SilentlyContinue'
 try {
     $sums = Join-Path $tmp 'SHA256SUMS'
     $bin = Join-Path $tmp 'tona.exe'
@@ -39,7 +42,7 @@ try {
     Invoke-WebRequest -Uri $url -OutFile $bin -UseBasicParsing
 
     $expected = $null
-    foreach ($line in Get-Content -Path $sums) {
+    foreach ($line in Get-Content -LiteralPath $sums) {
         if ($line -match '\A([0-9a-fA-F]{64})\s+(\S+)\z' -and $Matches[2] -eq $asset) {
             $expected = $Matches[1].ToLowerInvariant()
             break
@@ -48,7 +51,7 @@ try {
     if (-not $expected) {
         throw "tona: $asset not found in SHA256SUMS"
     }
-    $actual = (Get-FileHash -Algorithm SHA256 -Path $bin).Hash.ToLowerInvariant()
+    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $bin).Hash.ToLowerInvariant()
     if ($actual -ne $expected) {
         throw "tona: SHA-256 mismatch for $asset (expected $expected, got $actual)"
     }
@@ -62,6 +65,12 @@ try {
     }
 
     & $bin @args
+    $rc = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } else { 0 }
 } finally {
-    Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    $ProgressPreference = $prevProgress
+    Remove-Item -Recurse -Force -LiteralPath $tmp -ErrorAction SilentlyContinue
+}
+if ($rc -ne 0) {
+    if ($PSCommandPath) { exit $rc }
+    throw "tona: setup exited with code $rc"
 }

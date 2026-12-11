@@ -481,5 +481,13 @@ def test_install_ps1_safety_validation_and_verification() -> None:
     # Verification must happen before executing the downloaded binary.
     assert text.index("Get-FileHash -Algorithm SHA256") < text.index("& $bin @args")
     assert text.index("Get-AuthenticodeSignature") < text.index("& $bin @args")
-    # Never call `exit` in an `irm ... | iex` script: it closes the user's PowerShell terminal.
+    # PowerShell 5.1 hardening: suppress slow download progress bar and avoid wildcard -Path expansion.
+    assert text.index("$ProgressPreference = 'SilentlyContinue'") < text.index("Invoke-WebRequest")
+    assert "Get-Content -LiteralPath $sums" in text
+    assert "Get-FileHash -Algorithm SHA256 -LiteralPath $bin" in text
+    assert "Remove-Item -Recurse -Force -LiteralPath $tmp" in text
+    # Propagate non-zero exit codes after cleanup without killing interactive `irm ... | iex` shells.
+    assert "$LASTEXITCODE" in text
+    assert text.index("& $bin @args") < text.index("$LASTEXITCODE") < text.index("if ($rc -ne 0)")
+    assert text.index("finally") < text.index("if ($rc -ne 0)")
     assert re.search(r"^\s*exit\b", text, re.MULTILINE) is None

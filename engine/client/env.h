@@ -24,16 +24,18 @@ struct Env {
     bool macos =
         false;  // release on macOS: no systemd; the server is a background process of `tona start --foreground`
     bool windows =
-        false;         // release on Windows: the same background process as on macOS, started natively (background.h)
-    std::string repo;  // checkout
-    std::string root;  // release install root
-    std::string conf;  // tona.conf
+        false;  // release on Windows: the same background process as on macOS, started natively (background.h)
+    bool no_systemd = false;  // release on Linux without live `systemd --user` (e.g. default WSL2)
+    std::string repo;         // checkout
+    std::string root;         // release install root
+    std::string conf;         // tona.conf
     std::string models_dir;
     std::string state_dir;  // launch history and the client's own preferences
     int port = tona::kDefaultPort;
 
-    // No service manager: the server is a background process of the user (macOS: through sh, Windows: natively)
-    bool background() const { return macos || windows; }
+    // No service manager: the server is a background process of the user (macOS: through sh, Windows/no-systemd Linux:
+    // natively via `start --detach` / `stop --detach`)
+    bool background() const { return macos || windows || no_systemd; }
     std::string url() const;  // http://127.0.0.1:<port>
     install::Target target() const;
     // The program the Agents page runs for an agent: this program, in a release by the link that follows updates

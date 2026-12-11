@@ -88,13 +88,15 @@ struct Rig {
     }
     std::string calls() const { return read_text((dir.path() / "calls.log").string()); }
 
-    Result run(const std::string& args, const fs::path& exe = {}, const fs::path& install = {}) const {
+    Result run(const std::string& args, const fs::path& exe = {}, const fs::path& install = {},
+               bool with_dbus = false) const {
         const fs::path target = exe.empty() ? program : exe;
         const fs::path root_dir = install.empty() ? root : install;
 #ifdef _WIN32
+        (void)with_dbus;
         return run_win32(args, target, root_dir);
 #else
-        return run_posix(args, target, root_dir);
+        return run_posix(args, target, root_dir, with_dbus);
 #endif
     }
 
@@ -150,7 +152,8 @@ struct Rig {
         return {code, strip_cr(read_text(out.string())), strip_cr(read_text(err.string()))};
     }
 #else
-    Result run_posix(const std::string& args, const fs::path& target, const fs::path& root_dir) const {
+    Result run_posix(const std::string& args, const fs::path& target, const fs::path& root_dir,
+                     bool with_dbus = false) const {
         const fs::path out = dir.path() / "stdout", err = dir.path() / "stderr";
         // posix_spawn, not system(): no shell parses the arguments, and the child gets exactly this environment
         std::vector<std::string> argv = {"env",
@@ -160,8 +163,9 @@ struct Rig {
                                          "TONA_INSTALL_DIR=" + root_dir.string(),
                                          "XDG_STATE_HOME=" + (dir.path() / "state").string(),
                                          "TONA_PORT=" + std::to_string(kPort),
-                                         "TONA_APP_NO_WINDOW=1",
-                                         target.string()};
+                                         "TONA_APP_NO_WINDOW=1"};
+        if (with_dbus) argv.emplace_back("DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null");
+        argv.push_back(target.string());
         std::istringstream words(args);
         argv.insert(argv.end(), std::istream_iterator<std::string>(words), std::istream_iterator<std::string>());
         std::vector<char*> raw;
@@ -248,11 +252,22 @@ void test_an_agent_and_the_service_commands() {
     EXPECT(restart.code == 0 && has(restart.out, "started on port 8677") && fs::exists(pid_file));
     EXPECT(!has(rig.calls(), "systemctl"));
 #else
-    const Result start = rig.run("start");
-    EXPECT(start.code == 0 && has(start.out, "started on port 8677"));
-    EXPECT(has(rig.calls(), "systemctl --user start tona-server"));
-    const Result restart = rig.run("restart");
-    EXPECT(restart.code == 0 && has(rig.calls(), "systemctl --user restart tona-server"));
+    std::error_code ec;
+    const bool host_has_systemd = fs::is_directory("/run/systemd/system", ec);
+    if (host_has_systemd) {
+        const Result start = rig.run("start", {}, {}, true);
+        EXPECT(start.code == 0 && has(start.out, "started on port 8677"));
+        EXPECT(has(rig.calls(), "systemctl --user start tona-server"));
+        const Result restart = rig.run("restart", {}, {}, true);
+        EXPECT(restart.code == 0 && has(rig.calls(), "systemctl --user restart tona-server"));
+    }
+    // Without a live systemd --user bus (default WSL2 / container): falls back to background PID lifecycle
+    install_server(rig, "trap 'kill $p 2>/dev/null; exit 0' TERM\nsleep 30 &\np=$!\nwait $p\n");
+    const fs::path pid_file = rig.dir.path() / "state/tona/server.pid";
+    const Result bg_start = rig.run("start");
+    EXPECT(bg_start.code == 0 && has(bg_start.out, "started on port 8677") && fs::exists(pid_file));
+    const Result bg_stop = rig.run("stop");
+    EXPECT(bg_stop.code == 0 && !fs::exists(pid_file));
 #endif
     const Result gone = rig.run("install-service");  // a `just` recipe of a checkout now
     EXPECT(gone.code == 2 && has(gone.err, "unknown command 'install-service'"));
@@ -311,9 +326,11 @@ void test_uninstall_removes_the_installation_only() {
     fs::create_directories(home / ".local/bin"), fs::create_directories(config_dir_of(home));
     fs::create_directories(home / ".config/systemd/user"), fs::create_directories(home / "Library/LaunchAgents");
     std::ofstream(home / "Library/LaunchAgents/com.tobiasnawa.tona.plist") << "<plist/>\n";
+    std::ofstream(home / "Library/LaunchAgents/com.tobiasnawa.tona.agent.plist") << "<plist/>\n";
     fs::create_symlink(rig.root / "current/bin/tona", home / ".local/bin/tona");
     std::ofstream(config_dir_of(home) / "tona.conf") << "TONA_PORT=1\n";
     std::ofstream(home / ".config/systemd/user/tona-server.service") << "[Unit]\n";
+    std::ofstream(home / ".config/systemd/user/tona-agent.service") << "[Unit]\n";
     fs::create_directories(home / ".local/share/applications");
     fs::create_directories(home / ".local/share/icons/hicolor/scalable/apps");
     std::ofstream(home / ".local/share/applications/tona.desktop") << "[Desktop Entry]\nStartupWMClass=tona\n";
@@ -326,7 +343,7 @@ void test_uninstall_removes_the_installation_only() {
     const Result no_terminal = rig.run("uninstall");
     EXPECT(no_terminal.code == 4 && fs::exists(rig.root / "versions"));
     EXPECT(has(no_terminal.err, "settings and the API key"));  // asks (nobody can answer) and names what goes
-    const Result r = rig.run("uninstall --yes");
+    const Result r = rig.run("uninstall --yes", {}, {}, true);
     EXPECT(r.code == 0 && has(r.out, "the models stay"));
     EXPECT(!fs::exists(rig.root / "versions") && !fs::exists(rig.root / "current"));
     EXPECT(fs::exists(rig.root / "models/coder/m.gguf") && fs::exists(home / "mine.txt"));
@@ -334,16 +351,23 @@ void test_uninstall_removes_the_installation_only() {
     EXPECT(std::string(std::istreambuf_iterator<char>(std::ifstream(home / ".zshrc").rdbuf()), {}) == "# mine\n" &&
            has(r.out, "removed the PATH block from"));
 #ifdef __APPLE__
-    // The LaunchAgent and ~/Applications/tona.app are removed; there is no unit and no systemctl
+    // The LaunchAgents and ~/Applications/tona.app are removed; there is no unit and no systemctl
     EXPECT(!fs::exists(home / "Library/LaunchAgents/com.tobiasnawa.tona.plist"));
+    EXPECT(!fs::exists(home / "Library/LaunchAgents/com.tobiasnawa.tona.agent.plist"));
     EXPECT(!fs::exists(home / "Applications/tona.app"));
     EXPECT(!has(rig.calls(), "systemctl"));
     EXPECT(fs::exists(home / ".config/systemd/user/tona-server.service"));  // not ours on a Mac: left alone
 #else
     EXPECT(!fs::exists(home / ".config/systemd/user/tona-server.service"));
+    EXPECT(!fs::exists(home / ".config/systemd/user/tona-agent.service"));
     EXPECT(!fs::exists(home / ".local/share/applications/tona.desktop"));
     EXPECT(!fs::exists(home / ".local/share/icons/hicolor/scalable/apps/tona.svg"));
-    EXPECT(has(rig.calls(), "systemctl --user stop tona-server") && has(rig.calls(), "systemctl --user disable"));
+    std::error_code ec;
+    if (fs::is_directory("/run/systemd/system", ec)) {
+        EXPECT(has(rig.calls(), "systemctl --user stop tona-server") &&
+               has(rig.calls(), "systemctl --user disable tona-server") &&
+               has(rig.calls(), "systemctl --user disable tona-agent"));
+    }
     EXPECT(fs::exists(home / "Library/LaunchAgents/com.tobiasnawa.tona.plist"));  // not ours on Linux: left alone
 #endif
 }
@@ -381,11 +405,13 @@ void test_app_command() {
     std::ofstream(fake_app) << "#!/bin/sh\necho \"app:$*\"\nexit 0\n";
     fs::permissions(fake_app, fs::perms::owner_all);
     const Result bare = rig.run("app");
-    EXPECT(bare.code == 0 && bare.out == "app:--open\n");
+    EXPECT(bare.code == 0 && bare.out == "app:--open --engine http://127.0.0.1:8677\n");
     const Result browser = rig.run("app --browser");
-    EXPECT(browser.code == 0 && browser.out == "app:--open\n");
+    EXPECT(browser.code == 0 && browser.out == "app:--open --engine http://127.0.0.1:8677\n");
     const Result no_open = rig.run("app --no-open --port 8669");
-    EXPECT(no_open.code == 0 && no_open.out == "app:--port 8669\n");
+    EXPECT(no_open.code == 0 && no_open.out == "app:--engine http://127.0.0.1:8677 --port 8669\n");
+    const Result explicit_eng = rig.run("app --engine http://127.0.0.1:9000");
+    EXPECT(explicit_eng.code == 0 && explicit_eng.out == "app:--open --engine http://127.0.0.1:9000\n");
     const Result url = rig.run("app url");
     EXPECT(url.code == 0 && url.out == "app:url\n");
 #endif

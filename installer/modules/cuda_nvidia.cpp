@@ -111,9 +111,6 @@ public:
         s.seqs = s.ram_gb >= 24 ? 2 : 1;
         s.ctx = auto_context(s);
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;
-        // Linux adds ~/.local/bin to the shell profile; Windows has none (the user adds current/bin to PATH,
-        // docs/use/windows.md)
-        s.shell = h.os == "linux";
         return s;
     }
 

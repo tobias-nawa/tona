@@ -55,15 +55,21 @@ void remove_command_link(const fs::path& root, std::ostream& out) {
     }
 }
 
-void remove_unit(bool macos, std::ostream& out) {
-    if (macos) return;  // the LaunchAgent (macOS) or the Run key (Windows) went with set_autostart(off)
-    const fs::path unit =
-        fs::path(install::home()) / ".config/systemd/user" / (std::string(install::kUnitName) + ".service");
+void remove_unit(const Env& env, std::ostream& out) {
+    if (env.macos || env.windows) return;  // LaunchAgent (macOS) or Run key (Windows) went with set_autostart(off)
+    const fs::path dir = fs::path(install::home()) / ".config/systemd/user";
     std::error_code ec;
-    if (!fs::exists(unit, ec)) return;
-    fs::remove(unit, ec);
-    install::run("systemctl --user daemon-reload 2>/dev/null");
-    out << "removed " << unit.string() << "\n";
+    bool removed_any = false;
+    for (const char* name : {install::kUnitName, install::kAgentUnitName}) {
+        const fs::path unit = dir / (std::string(name) + ".service");
+        if (!fs::exists(unit, ec)) continue;
+        fs::remove(unit, ec);
+        if (!ec) {
+            removed_any = true;
+            out << "removed " << unit.string() << "\n";
+        }
+    }
+    if (removed_any && !env.no_systemd) install::run("systemctl --user daemon-reload 2>/dev/null");
 }
 
 #ifdef _WIN32
@@ -143,6 +149,15 @@ void remove_settings(const Env& env, std::ostream& out) {
         if (fs::exists(p, ec)) fs::remove_all(p, ec), out << "removed " << install::native_path(p.string()) << "\n";
 }
 
+void disable_autostarts(const Env& env, std::ostream& out) {
+    if (!env.macos && !env.windows && env.no_systemd) return;
+    const auto discard = [](const std::string&) {};
+    if (const std::string off = install::set_autostart(env.macos, env.root, false, false, discard); !off.empty())
+        out << "autostart: " << off << "\n";
+    if (const std::string off = install::set_agent_autostart(env.macos, env.root, false, false, discard); !off.empty())
+        out << "agent autostart: " << off << "\n";
+}
+
 bool take_flag(std::vector<std::string>& args, const std::string& flag) {
     for (auto it = args.begin(); it != args.end(); ++it)
         if (*it == flag) return args.erase(it), true;
@@ -171,9 +186,8 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
     if (!models && io.ask && fs::exists(fs::path(env.models_dir), ec))
         models = io.ask("Also remove the models (" + env.models_dir + ")?");
     if (!stop_for_uninstall(env, control, io)) return kExitFailed;
-    const std::string off = install::set_autostart(env.macos, env.root, false, false, [&](const std::string&) {});
-    if (!off.empty()) *io.out << "autostart: " << off << "\n";
-    remove_unit(env.background(), *io.out);
+    disable_autostarts(env, *io.out);
+    remove_unit(env, *io.out);
     remove_command_link(root, *io.out);
     install::remove_desktop_launcher(install::default_launcher_paths(root.string(), env.macos, env.windows),
                                      [&](const std::string& l) { *io.out << l << "\n"; });

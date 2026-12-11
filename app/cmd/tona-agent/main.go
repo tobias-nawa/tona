@@ -62,7 +62,7 @@ func parseFlags(args []string) (options, error) {
 	fl.StringVar(&o.port, "port", agentd.DefaultPort, "loopback API port on 127.0.0.1")
 	fl.StringVar(&o.dataDir, "data-dir", defaultDataDir(), "folder containing scheduled.db and notify-policy.json")
 	fl.StringVar(&o.tokenFile, "token-file", defaultTokenFile(), "file holding the 0600 agent API token")
-	fl.StringVar(&o.engineURL, "engine", engine.DefaultURL, "address of the Tona engine")
+	fl.StringVar(&o.engineURL, "engine", engine.DefaultEngineURL(), "address of the Tona engine")
 	fl.StringVar(&o.keyFile, "engine-key-file", defaultKeyFile(), "file with the engine API key")
 	fl.StringVar(&o.engineControl, "engine-control", "auto", "start the engine on due agent jobs: auto, off, or path to tona")
 	fl.StringVar(&o.appURL, "app-url", "http://127.0.0.1:"+server.DefaultPort, "loopback URL opened by notification Open button")

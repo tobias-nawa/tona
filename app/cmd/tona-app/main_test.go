@@ -13,6 +13,11 @@ import (
 )
 
 func TestParseFlags(t *testing.T) {
+	isolated := t.TempDir()
+	t.Setenv("TONA_PORT", "")
+	t.Setenv("HOME", isolated)
+	t.Setenv("XDG_CONFIG_HOME", isolated)
+	t.Setenv("LocalAppData", isolated)
 	o, err := parseFlags(nil)
 	if err != nil || o.port != "8667" || o.engineURL != "http://127.0.0.1:8662" || o.printURL {
 		t.Fatalf("defaults: %+v, %v", o, err)
@@ -28,6 +33,22 @@ func TestParseFlags(t *testing.T) {
 		if _, err := parseFlags(args); err == nil {
 			t.Errorf("parseFlags(%v) accepted", args)
 		}
+	}
+}
+
+func TestParseFlagsEngineFromEnv(t *testing.T) {
+	isolated := t.TempDir()
+	t.Setenv("HOME", isolated)
+	t.Setenv("XDG_CONFIG_HOME", isolated)
+	t.Setenv("LocalAppData", isolated)
+	t.Setenv("TONA_PORT", "8665")
+	o, err := parseFlags(nil)
+	if err != nil || o.engineURL != "http://127.0.0.1:8665" {
+		t.Fatalf("TONA_PORT default engine: %+v, %v", o, err)
+	}
+	o, err = parseFlags([]string{"--engine", "http://127.0.0.1:9001"})
+	if err != nil || o.engineURL != "http://127.0.0.1:9001" {
+		t.Fatalf("explicit --engine override: %+v, %v", o, err)
 	}
 }
 

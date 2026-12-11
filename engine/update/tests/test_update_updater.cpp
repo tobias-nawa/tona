@@ -284,6 +284,15 @@ void test_install_failure_message() {
     EXPECT(!m_stuck.contains("nothing changed") && m_stuck.contains("current remains on 0.4.0"));
 }
 
+void test_default_switch_config_no_systemd() {
+    TempDir dir("updater-switch-cfg");
+    const up::Layout layout{dir.path() / "root"};
+    const up::SwitchConfig systemd_sw = up::default_switch_config(layout, "http://127.0.0.1:8662", true);
+    EXPECT(!systemd_sw.restart && static_cast<bool>(systemd_sw.alive));
+    const up::SwitchConfig bg_sw = up::default_switch_config(layout, "http://127.0.0.1:8662", false);
+    EXPECT(static_cast<bool>(bg_sw.restart) && static_cast<bool>(bg_sw.alive));
+}
+
 }  // namespace
 
 int main() {
@@ -301,5 +310,6 @@ int main() {
         test_default_updater_from_environment();
         test_unreadable_state_blocks_switching_on();
         test_install_failure_message();
+        test_default_switch_config_no_systemd();
     });
 }

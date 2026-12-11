@@ -56,10 +56,11 @@ struct Rig {
     int run(const Env& env, const std::string& action) { return run_service_command(env, action, out); }
 };
 
-// The Linux release (systemd unit), also on a Mac host, where for_release says macOS
+// The Linux release (systemd unit), also on a Mac host or container, where for_release sets macos or no_systemd
 Env linux_release(const Rig& rig) {
     Env env = Env::for_release((rig.dir.path() / "root").string());
     env.macos = false;
+    env.no_systemd = false;
     return env;
 }
 
@@ -120,6 +121,7 @@ void test_macos_runs_the_foreground_start() {
     fs::create_symlink("/bin/sleep", rig.bin / "tona-server");
     Env env = Env::for_release(root.string());
     env.macos = true;
+    env.no_systemd = true;  // also simulates running this test inside a Linux container without systemd
     env.state_dir = (rig.dir.path() / "state").string();
     fs::create_directories(root / "current/bin");
     std::ofstream(root / "current/bin/tona")
@@ -159,6 +161,7 @@ void test_macos_start_without_a_pid_file_says_so() {
     fs::permissions(root / "current/bin/tona", fs::perms::owner_all);
     Env env = Env::for_release(root.string());
     env.macos = true;
+    env.no_systemd = true;  // also simulates running this test inside a Linux container without systemd
     env.state_dir = (rig.dir.path() / "state").string();
     EXPECT(rig.run(env, "start") == 1 && has(rig.out.str(), "did not start") && !has(rig.out.str(), "started on"));
 }
@@ -364,6 +367,89 @@ void test_uninstall_removes_tona_and_tona_app_links() {
     EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
     EXPECT(!fs::is_symlink(bin / "tona") && !fs::is_symlink(bin / "tona-app"));
 }
+
+void test_linux_no_systemd_falls_back_to_background() {
+    Rig rig("service-linux-nosystemd");
+    const fs::path root = rig.dir.path() / "root";
+    Env env = linux_release(rig);
+    env.no_systemd = true;
+    env.state_dir = (rig.dir.path() / "state").string();
+    EXPECT(env.background());
+    EXPECT(env.start_command().ends_with(" start --detach") && !has(env.start_command(), "systemctl"));
+    EXPECT(env.stop_command().ends_with(" stop --detach") && !has(env.stop_command(), "systemctl"));
+    EXPECT(env.refresh_unit().empty());
+
+    fs::create_directories(root / "current/bin");
+    std::ofstream(root / "current/bin/tona")
+        << "#!/bin/sh\nmkdir -p " << env.state_dir << "\n"
+        << R"(if [ "$1 $2" = "start --detach" ]; then echo $$ > )" << env.server_pid() << "; exit 0; fi\n"
+        << R"(if [ "$1 $2" = "stop --detach" ]; then rm -f )" << env.server_pid() << "; exit 0; fi\nexit 2\n";
+    fs::permissions(root / "current/bin/tona", fs::perms::owner_all);
+    EXPECT(rig.run(env, "start") == 0 && fs::exists(env.server_pid()));
+    EXPECT(has(rig.out.str(), env.server_log()) && !has(rig.calls(), "systemctl"));
+    EXPECT(rig.run(env, "restart") == 0 && fs::exists(env.server_pid()) && !has(rig.calls(), "systemctl"));
+    EXPECT(rig.run(env, "stop") == 0 && !fs::exists(env.server_pid()) && !has(rig.calls(), "systemctl"));
+}
+
+void test_uninstall_cleans_up_tona_agent() {
+    struct StoppedCtl : Control {
+        std::string start() override { return ""; }
+        std::string stop() override { return ""; }
+        std::string restart() override { return ""; }
+        std::string download(const std::string&, const std::string&, const LineFn&) override { return ""; }
+        std::string remove(const std::string&) override { return ""; }
+    } ctl;
+
+    // Linux with systemd: disables tona-agent and removes both systemd unit files
+    {
+        Rig r("service-uninstall-agent-linux");
+        const fs::path root = r.dir.path() / "root", units = r.dir.path() / ".config/systemd/user";
+        fs::create_directories(root / "versions/0.0.1/bin"), fs::create_directories(units);
+        std::ofstream(units / "tona-server.service") << "[Unit]\n";
+        std::ofstream(units / "tona-agent.service") << "[Unit]\n";
+        Env env = linux_release(r);
+        env.state_dir = (r.dir.path() / "state").string(), env.conf = (r.dir.path() / "cfg/tona.conf").string();
+        env.port = 1;
+        Io io{&r.out, &r.err, nullptr};
+        EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
+        EXPECT(!fs::exists(units / "tona-server.service") && !fs::exists(units / "tona-agent.service"));
+        EXPECT(has(r.calls(), "systemctl --user disable tona-agent"));
+        EXPECT(has(r.calls(), "systemctl --user daemon-reload"));
+    }
+    // Linux without systemd: still removes both unit files without calling systemctl
+    {
+        Rig r("service-uninstall-agent-nosystemd");
+        const fs::path root = r.dir.path() / "root", units = r.dir.path() / ".config/systemd/user";
+        fs::create_directories(root / "versions/0.0.1/bin"), fs::create_directories(units);
+        std::ofstream(units / "tona-server.service") << "[Unit]\n";
+        std::ofstream(units / "tona-agent.service") << "[Unit]\n";
+        Env env = linux_release(r);
+        env.no_systemd = true;
+        env.state_dir = (r.dir.path() / "state").string(), env.conf = (r.dir.path() / "cfg/tona.conf").string();
+        env.port = 1;
+        Io io{&r.out, &r.err, nullptr};
+        EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
+        EXPECT(!fs::exists(units / "tona-server.service") && !fs::exists(units / "tona-agent.service"));
+        EXPECT(!has(r.calls(), "systemctl"));
+    }
+    // macOS: unloads and removes the tona-agent LaunchAgent plist
+    {
+        Rig r("service-uninstall-agent-macos");
+        const fs::path root = r.dir.path() / "root", agents = r.dir.path() / "Library/LaunchAgents";
+        fs::create_directories(root / "versions/0.0.1/bin"), fs::create_directories(agents);
+        std::ofstream(agents / "com.tobiasnawa.tona.plist") << "<plist/>\n";
+        std::ofstream(agents / "com.tobiasnawa.tona.agent.plist") << "<plist/>\n";
+        Env env = Env::for_release(root.string());
+        env.macos = true, env.no_systemd = false;
+        env.state_dir = (r.dir.path() / "state").string(), env.conf = (r.dir.path() / "cfg/tona.conf").string();
+        env.port = 1;
+        Io io{&r.out, &r.err, nullptr};
+        EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
+        EXPECT(!fs::exists(agents / "com.tobiasnawa.tona.plist") &&
+               !fs::exists(agents / "com.tobiasnawa.tona.agent.plist"));
+        EXPECT(has(r.calls(), "launchctl bootout gui/") && has(r.calls(), "/com.tobiasnawa.tona.agent"));
+    }
+}
 #endif
 
 }  // namespace
@@ -382,6 +468,8 @@ int main() {
         test_autostart_macos_bootstrap_retry_and_user_fallback();
         test_checkout_goes_through_just();
         test_uninstall_removes_tona_and_tona_app_links();
+        test_linux_no_systemd_falls_back_to_background();
+        test_uninstall_cleans_up_tona_agent();
 #endif
         test_layout_and_names();
         test_agent_unit_and_plist();

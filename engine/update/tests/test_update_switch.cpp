@@ -268,6 +268,23 @@ void test_activate_links() {
     EXPECT(up::linked_version(r.layout, "nothing").empty());
 }
 
+void test_systemd_user_available() {
+    TempDir dir("switch-systemd-avail");
+    const fs::path sysd = dir.path() / "systemd";
+    const fs::path xdg = dir.path() / "xdg";
+    fs::create_directories(xdg);
+    std::ofstream(xdg / "bus") << "";
+    // Without /run/systemd/system directory, always false even if DBUS or XDG bus is set (WSL2/container)
+    EXPECT(!up::systemd_user_available(sysd, "unix:path=/run/user/1000/bus", xdg.string()));
+    fs::create_directories(sysd);
+    // With systemd dir but no bus/address -> false
+    EXPECT(!up::systemd_user_available(sysd, "", ""));
+    EXPECT(!up::systemd_user_available(sysd, "", (dir.path() / "empty-xdg").string()));
+    // With systemd dir and either DBUS address or XDG bus -> true
+    EXPECT(up::systemd_user_available(sysd, "unix:path=/run/user/1000/bus", ""));
+    EXPECT(up::systemd_user_available(sysd, "", xdg.string()));
+}
+
 }  // namespace
 
 int main() {
@@ -287,5 +304,6 @@ int main() {
         test_systemctl_resets_the_start_limit_first();
 #endif
         test_activate_links();
+        test_systemd_user_available();
     });
 }

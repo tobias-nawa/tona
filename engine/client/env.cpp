@@ -15,6 +15,7 @@
 #include "core/sys.h"
 #include "core/unit.h"
 #include "update/config.h"
+#include "update/switch.h"
 #include "update/updater.h"
 
 namespace fs = std::filesystem;
@@ -90,9 +91,10 @@ Env Env::for_release(const std::string& root) {
     e.release = true;
 #ifdef __APPLE__
     e.macos = true;
-#endif
-#ifdef _WIN32
+#elif defined(_WIN32)
     e.windows = true;
+#else
+    e.no_systemd = !update::systemd_user_available();
 #endif
     e.root = root;
     e.conf = install::config_dir() + "/tona.conf";
@@ -144,6 +146,7 @@ std::string Env::start_command() const {
     if (const char* c = tona::env::text("TONA_START_CMD")) return c;
     if (release && windows) return install::shell_arg(launcher()) + " start --detach";
     if (release && macos) return macos_start(*this);
+    if (release && no_systemd) return install::shell_arg(launcher()) + " start --detach";
     if (release) return "systemctl --user reset-failed tona-server 2>/dev/null; systemctl --user start tona-server";
     return std::format("just -f {} port={} start", install::quote(repo + "/justfile"), port);
 }
@@ -164,6 +167,7 @@ std::string Env::stop_command() const {
             "&& {{ i=0; while kill -0 \"$pid\" 2>/dev/null && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; "
             "kill -9 \"$pid\" 2>/dev/null; rm -f {0}; }}; else rm -f {0}; echo 'not running'; fi",
             install::quote(server_pid()));
+    if (release && no_systemd) return install::shell_arg(launcher()) + " stop --detach";
     if (release) return "systemctl --user stop tona-server";
     return std::format("just -f {} port={} stop", install::quote(repo + "/justfile"), port);
 }

@@ -27,7 +27,9 @@
 #include "core/pkgs.h"
 #include "core/release_steps.h"
 #include "core/report.h"
+#include "core/shell_path.h"
 #include "core/sys.h"
+#include "core/win/user_path.h"
 #include "nlohmann/json.hpp"
 #include "offer/offer.h"
 #include "testing/test_support.h"
@@ -80,7 +82,7 @@ void test_module() {
     if (!m) return;
     const in::Settings s = m->recommend(h);
     // decimal GB, as TONA_VRAM_GB: (97887 - 441) MiB minus a reserve of 0.64 GB
-    EXPECT(s.vram_gb > 100 && s.vram_gb < 102 && s.ram_gb > 130 && !s.shell);
+    EXPECT(s.vram_gb > 100 && s.vram_gb < 102 && s.ram_gb > 130 && s.shell);
     for (const in::Note& n : m->check(h, s)) EXPECT(!n.warn);
     // Linux also has a signed CUDA release (linux-x86_64-cuda), with shell profile setup enabled
     in::Hardware linux_box = h;
@@ -173,7 +175,7 @@ void test_windows_amd_hip() {
     EXPECT(m && m->name() == "hip-gfx1200");
     if (!m) return;
     const in::Settings s = m->recommend(h);
-    EXPECT(s.backend == "hip" && !s.shell && s.vram_gb > 28.0 && s.ram_gb > 70.0);
+    EXPECT(s.backend == "hip" && s.shell && s.vram_gb > 28.0 && s.ram_gb > 70.0);
     // Windows skips /dev/kfd checks and packages
     EXPECT(m->packages(h).empty());
     for (const in::Note& n : m->check(h, s)) EXPECT(!n.warn);
@@ -356,6 +358,57 @@ void test_bash_lookup() {
            R"("C:\Program Files\tona.exe" --flag "a b")");
 }
 
+void test_windows_path_steps_and_advice() {
+    in::Target t;
+    t.release = true;
+    t.windows = true;
+#ifdef _WIN32
+    t.root = "C:/Users/me/AppData/Local/tona";
+    const std::string other_path = R"(C:\Windows\System32;C:\Windows)";
+    const char path_sep = ';';
+#else
+    t.root = "/Users/me/AppData/Local/tona";
+    const std::string other_path = "/Windows/System32:/Windows";
+    const char path_sep = ':';
+#endif
+    t.models_dir = t.root + "/models";
+    t.cache_dir = t.root + "/prompt-cache";
+    t.bin_dir = t.root + "/current/bin";
+
+    for (const in::Hardware& h : {rtx_pro_6000(), radeon_v710()}) {
+        const in::Module* m = in::find_module(h);
+        EXPECT(m != nullptr);
+        if (!m) continue;
+        in::Settings s = m->recommend(h);
+        EXPECT(s.shell);
+        // Release plan on Windows never adds the POSIX symlink links_step
+        for (const in::Step& st : in::plan_release_steps(h, s, t, {}))
+            EXPECT(!st.title.starts_with("Command tona in "));
+
+        in::PathEnv env;
+        env.path = other_path;
+        s.modify_path = true;
+        const std::vector<in::Step> with_path = in::finish_steps(s, t, env);
+        const bool has_user_path = std::ranges::any_of(
+            with_path, [](const in::Step& st) { return st.title.contains("user PATH") && !st.done; });
+        EXPECT(has_user_path);
+
+        // Omitted when modify_path is off or bin_dir is already on PATH
+        s.modify_path = false;
+        const std::vector<in::Step> without_path = in::finish_steps(s, t, env);
+        EXPECT(!std::ranges::any_of(without_path, [](const in::Step& st) { return st.title.contains("user PATH"); }));
+        s.modify_path = true;
+        env.path = other_path + path_sep + t.bin_dir;
+        const std::vector<in::Step> already_on_path = in::finish_steps(s, t, env);
+        EXPECT(
+            !std::ranges::any_of(already_on_path, [](const in::Step& st) { return st.title.contains("user PATH"); }));
+
+        // PATH advice activates on Windows for both modify_path states
+        EXPECT(!in::user_path_advice(t.bin_dir, other_path, true).empty());
+        EXPECT(!in::user_path_advice(t.bin_dir, other_path, false).empty());
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -364,6 +417,7 @@ int main() {
             test_detection_rows();
             test_module();
             test_windows_amd_hip();
+            test_windows_path_steps_and_advice();
             test_class_of_a_big_machine();
             test_text();
             test_release_platform_selection();

@@ -8,6 +8,7 @@
 #include <iosfwd>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "client/env.h"
@@ -26,8 +27,10 @@ struct AppRuntime {
 // `<repo>/work/build/app/tona-app` (checkout). Returns nullopt when not found.
 std::optional<std::filesystem::path> find_app_binary(const Env& env, const std::filesystem::path& self_exe);
 
-// Prepare arguments for `tona-app` for a specific launch mode.
-std::vector<std::string> build_app_args(const std::vector<std::string>& args, window::LaunchMode mode);
+// Prepare arguments for `tona-app` for a specific launch mode. When `engine_url` is non-empty and the user did not
+// pass `--engine` / `-engine`, forwards `--engine <engine_url>` for engine-backed launch modes.
+std::vector<std::string> build_app_args(const std::vector<std::string>& args, window::LaunchMode mode,
+                                        std::string_view engine_url = {});
 
 // Prepare browser/passthrough arguments for `tona-app` (defaults to `--open` unless `--no-open`, `url`, or `--help`).
 std::vector<std::string> build_app_args(const std::vector<std::string>& args);
