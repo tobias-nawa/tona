@@ -11,7 +11,9 @@
 
 #include "base/io/httplib_include.h"
 #include "client/commands/commands.h"
+#include "client/commands/ocr_cmd.h"
 #include "client/commands/ocr_doclang.h"
+#include "core/sys.h"
 #include "testing/test_support.h"
 #include "third_party/nlohmann/json.hpp"
 
@@ -228,8 +230,60 @@ void test_server_roundtrip_and_formats() {
     EXPECT(down.code == kExitServerDown && down.err.contains("tona start"));
 }
 
+void test_find_parse_binary() {
+    const tona::test::TempDir tmp("cli-ocr-find");
+    const std::string bin_name = tona::install::exe_name("tona-parse");
+
+    // 1. Sibling next to tona wins
+    const fs::path bin_dir = tmp.path() / "sibling";
+    fs::create_directories(bin_dir);
+    const fs::path sibling = bin_dir / bin_name;
+    {
+        std::ofstream f(sibling);
+        f << "stub";
+    }
+    Env env = Env::for_checkout((tmp.path() / "empty-repo").string());
+    const auto found_sib = find_parse_binary(env, bin_dir / tona::install::exe_name("tona"));
+    EXPECT(found_sib.has_value() && *found_sib == sibling);
+
+    // 2. Checkout build layout (work/build/parse/tona-parse)
+    const fs::path repo = tmp.path() / "repo";
+    const fs::path built = repo / "work" / "build" / "parse" / bin_name;
+    fs::create_directories(built.parent_path());
+    {
+        std::ofstream f(built);
+        f << "stub";
+    }
+    Env checkout_env = Env::for_checkout(repo.string());
+    const auto found_built = find_parse_binary(checkout_env, tmp.path() / "missing" / "tona");
+    EXPECT(found_built.has_value() && *found_built == built);
+
+    // 3. Release install layout (current/bin/tona-parse)
+    const fs::path rel_root = tmp.path() / "release";
+    const fs::path rel_bin = rel_root / "current" / "bin" / bin_name;
+    fs::create_directories(rel_bin.parent_path());
+    {
+        std::ofstream f(rel_bin);
+        f << "stub";
+    }
+    Env rel_env;
+    rel_env.release = true;
+    rel_env.root = rel_root.string();
+    const auto found_rel = find_parse_binary(rel_env, tmp.path() / "missing" / "tona");
+    EXPECT(found_rel.has_value() && *found_rel == rel_bin);
+}
+
 #ifndef _WIN32
-void test_pdf_multipage_and_missing_pdftoppm() {
+void write_parse_stub(const fs::path& path, const std::string& body) {
+    fs::create_directories(path.parent_path());
+    {
+        std::ofstream sf(path);
+        sf << body;
+    }
+    fs::permissions(path, fs::perms::owner_exec | fs::perms::owner_read | fs::perms::owner_write);
+}
+
+void test_pdf_multipage_via_tona_parse() {
     const tona::test::TempDir tmp("cli-ocr-pdf");
     const fs::path pdf_file = tmp.path() / "scan.pdf";
     {
@@ -239,28 +293,35 @@ void test_pdf_multipage_and_missing_pdftoppm() {
     const char* old_path_raw = std::getenv("PATH");
     const std::string old_path = old_path_raw ? old_path_raw : "";
 
-    // Missing pdftoppm -> clear actionable hint
+    // Missing tona-parse -> clear actionable hint (never mentions pdftoppm)
     const fs::path empty_bin = tmp.path() / "empty-bin";
     fs::create_directories(empty_bin);
     tona::test::set_env("PATH", empty_bin.string().c_str());
     Env env = Env::for_checkout(tmp.path().string());
     env.port = 1;
-    const RunResult no_poppler = exec_cmd({"ocr", pdf_file.string()}, env);
-    EXPECT(no_poppler.code == kExitFailed && no_poppler.err.contains("pdftoppm"));
+    const RunResult missing = exec_cmd({"ocr", pdf_file.string()}, env);
+    EXPECT(missing.code == kExitFailed && missing.err.contains("tona-parse") && !missing.err.contains("pdftoppm"));
 
-    // Stub pdftoppm generating 2 pages (out-of-order filenames page-2.png and page-1.png)
-    const fs::path fake_bin = tmp.path() / "bin";
-    fs::create_directories(fake_bin);
-    const fs::path stub = fake_bin / "pdftoppm";
-    {
-        std::ofstream sf(stub);
-        sf << "#!/bin/sh\n"
-              "prefix=\"$5\"\n"
-              "printf '\\211PNG\\r\\n\\032\\n' > \"${prefix}-2.png\"\n"
-              "printf '\\211PNG\\r\\n\\032\\n' > \"${prefix}-1.png\"\n";
-    }
-    fs::permissions(stub, fs::perms::owner_exec | fs::perms::owner_read | fs::perms::owner_write);
-    tona::test::set_env("PATH", (fake_bin.string() + ":" + old_path).c_str());
+    // Stub tona-parse in checkout build dir using POSIX sh builtins only (runs with empty env)
+    const fs::path stub = tmp.path() / "work" / "build" / "parse" / "tona-parse";
+    write_parse_stub(
+        stub,
+        "#!/bin/sh\n"
+        "page=1\n"
+        "kind=''\n"
+        "while [ $# -gt 0 ]; do\n"
+        "  case \"$1\" in\n"
+        "    --kind) kind=\"$2\"; shift 2 ;;\n"
+        "    --page) page=\"$2\"; shift 2 ;;\n"
+        "    *) shift ;;\n"
+        "  esac\n"
+        "done\n"
+        "if [ \"$kind\" != 'pdf-render' ]; then\n"
+        "  printf 'bad kind\\n' >&2\n"
+        "  exit 2\n"
+        "fi\n"
+        "printf '{\"kind\":\"pdf-render\",\"page\":%s,\"page_count\":2,\"width\":100,\"height\":200,"
+        "\"image_mime\":\"image/png\",\"image_base64\":\"iVBORw0KGgo=\",\"sandbox\":\"seccomp\"}\\n' \"$page\"\n");
 
     httplib::Server svr;
     int calls = 0;
@@ -289,9 +350,64 @@ void test_pdf_multipage_and_missing_pdftoppm() {
     const auto parsed = nlohmann::json::parse(jf.out, nullptr, false);
     EXPECT(parsed.is_object() && parsed["pages"].size() == 2 && parsed["pages"][1]["page"] == 2);
 
+    // Sandbox refusal (exit code 3) surfaces a clear error
+    write_parse_stub(stub, "#!/bin/sh\nexit 3\n");
+    const RunResult nosbx = exec_cmd({"ocr", pdf_file.string()}, env);
+    EXPECT(nosbx.code == kExitFailed && nosbx.err.contains("sandbox"));
+
     svr.stop();
     th.join();
     tona::test::set_env("PATH", old_path.c_str());
+}
+
+void test_pdf_render_error_paths() {
+    const tona::test::TempDir tmp("cli-ocr-pdf-err");
+    const fs::path pdf_file = tmp.path() / "bad.pdf";
+    {
+        std::ofstream f(pdf_file, std::ios::binary);
+        f << "%PDF-1.4\n%%EOF\n";
+    }
+    const fs::path stub = tmp.path() / "work" / "build" / "parse" / "tona-parse";
+    Env env = Env::for_checkout(tmp.path().string());
+    env.port = 1;
+
+    // 1. Invalid JSON / wrong kind
+    write_parse_stub(stub, "#!/bin/sh\nprintf '{\"kind\":\"other\"}\\n'\n");
+    const RunResult bad_kind = exec_cmd({"ocr", pdf_file.string()}, env);
+    EXPECT(bad_kind.code == kExitFailed && bad_kind.err.contains("invalid pdf-render JSON"));
+
+    // 2. Mismatched page / page_count
+    write_parse_stub(stub, "#!/bin/sh\nprintf '{\"kind\":\"pdf-render\",\"page\":2,\"page_count\":1}\\n'\n");
+    const RunResult bad_pg = exec_cmd({"ocr", pdf_file.string()}, env);
+    EXPECT(bad_pg.code == kExitFailed && bad_pg.err.contains("page"));
+
+    // 3. Invalid rendered dimensions
+    write_parse_stub(
+        stub,
+        "#!/bin/sh\nprintf '{\"kind\":\"pdf-render\",\"page\":1,\"page_count\":1,\"width\":0,\"height\":0}\\n'\n");
+    const RunResult bad_dim = exec_cmd({"ocr", pdf_file.string()}, env);
+    EXPECT(bad_dim.code == kExitFailed && bad_dim.err.contains("dimensions"));
+
+    // 4. Unsupported MIME / invalid base64
+    write_parse_stub(stub,
+                     "#!/bin/sh\nprintf '{\"kind\":\"pdf-render\",\"page\":1,\"page_count\":1,\"width\":10,"
+                     "\"height\":10,\"image_mime\":\"image/gif\",\"image_base64\":\"!!!\"}\\n'\n");
+    const RunResult bad_img = exec_cmd({"ocr", pdf_file.string()}, env);
+    EXPECT(bad_img.code == kExitFailed && bad_img.err.contains("rendered image"));
+
+    // 5. Non-zero exit with stderr detail and empty stderr fallback
+    write_parse_stub(stub, "#!/bin/sh\nprintf 'corrupt pdf\\n' >&2\nexit 1\n");
+    const RunResult with_err = exec_cmd({"ocr", pdf_file.string()}, env);
+    EXPECT(with_err.code == kExitFailed && with_err.err.contains("corrupt pdf"));
+
+    write_parse_stub(stub, "#!/bin/sh\nexit 2\n");
+    const RunResult no_err = exec_cmd({"ocr", pdf_file.string()}, env);
+    EXPECT(no_err.code == kExitFailed && no_err.err.contains("failed to render PDF page 1"));
+
+    // 6. Output cap overflow (> 4 MiB stdout)
+    write_parse_stub(stub, "#!/bin/sh\n/usr/bin/head -c 4250000 /dev/zero | /usr/bin/tr '\\0' 'a'\n");
+    const RunResult overflow = exec_cmd({"ocr", pdf_file.string()}, env);
+    EXPECT(overflow.code == kExitFailed && overflow.err.contains("4 MiB"));
 }
 #endif
 
@@ -302,8 +418,10 @@ int main() {
         test_doclang_and_helpers();
         test_usage_and_input_errors();
         test_server_roundtrip_and_formats();
+        test_find_parse_binary();
 #ifndef _WIN32
-        test_pdf_multipage_and_missing_pdftoppm();
+        test_pdf_multipage_via_tona_parse();
+        test_pdf_render_error_paths();
 #endif
     });
 }

@@ -3,17 +3,19 @@
 #include "client/commands/ocr_cmd.h"
 
 #include <algorithm>
-#include <chrono>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/env.h"
 #include "base/io/httplib_include.h"
 #include "client/commands/ocr_doclang.h"
+#include "client/commands/ocr_parse_proc.h"
 #include "core/config.h"
 #include "core/sys.h"
 #include "third_party/nlohmann/json.hpp"
@@ -26,6 +28,10 @@ using nlohmann::json;
 namespace {
 
 constexpr uint64_t kMaxOcrFileBytes = 64ULL << 20;
+constexpr uint64_t kMaxPdfInputBytes = 50ULL << 20;  // matches tona-parse doc.MaxInput
+constexpr size_t kMaxPageImageB64 = 3ULL << 20;      // matches parseclient::maxPageImageB64
+constexpr int kPdfRenderMaxDim = 1600;               // matches parseclient::DefaultRenderDim
+constexpr int kMaxPdfPages = 2000;
 // Exact Granite Docling V2 page-to-DocLang instruction (app/internal/documents/ocr.go).
 constexpr const char* kGraniteDoclingPrompt = "Convert this page to docling.";
 
@@ -45,15 +51,6 @@ struct PageResult {
     std::string doclang;
     std::string markdown;
     std::string text;
-};
-
-struct TempDirGuard {
-    fs::path dir;
-    ~TempDirGuard() {
-        if (dir.empty()) return;
-        std::error_code ec;
-        fs::remove_all(dir, ec);
-    }
 };
 
 bool valid_format(const std::string& f) { return f == "markdown" || f == "text" || f == "json" || f == "doclang"; }
@@ -161,12 +158,12 @@ struct OcrClientCtx {
 
 struct PageInput {
     std::string mime;
-    std::string bytes;
+    std::string base64;
 };
 
 int post_ocr_page(const OcrClientCtx& ctx, const PageInput& page, std::string& raw_out, std::string& used_model,
                   std::string& err) {
-    const std::string data_uri = "data:" + page.mime + ";base64," + base64_encode(page.bytes);
+    const std::string data_uri = "data:" + page.mime + ";base64," + page.base64;
     json body = {
         {"messages", json::array({{{"role", "user"},
                                    {"content", json::array({{{"type", "image_url"}, {"image_url", {{"url", data_uri}}}},
@@ -199,47 +196,92 @@ int post_ocr_page(const OcrClientCtx& ctx, const PageInput& page, std::string& r
     return kExitOk;
 }
 
-int extract_page_number(const fs::path& p) {
-    const std::string stem = p.stem().string();
-    const size_t dash = stem.rfind('-');
-    if (dash == std::string::npos || dash + 1 >= stem.size()) return 0;
-    try {
-        return std::stoi(stem.substr(dash + 1));
-    } catch (...) {
-        return 0;
-    }
+bool is_valid_base64(std::string_view s) {
+    if (s.empty() || s.size() > kMaxPageImageB64) return false;
+    return std::all_of(s.begin(), s.end(), [](char c) {
+        const auto uc = static_cast<unsigned char>(c);
+        return std::isalnum(uc) != 0 || c == '+' || c == '/' || c == '=';
+    });
 }
 
-bool render_pdf_pages(const fs::path& pdf_path, TempDirGuard& guard, std::vector<fs::path>& pages, std::string& err) {
-    if (!install::which("pdftoppm")) {
-        err = "PDF OCR requires pdftoppm (install poppler-utils / poppler) or use `tona app` for PDF OCR";
+bool parse_rendered_page(const std::string& raw, int requested_page, PageInput& page_out, int& page_count_out,
+                         std::string& err) {
+    const json j = json::parse(raw, nullptr, false);
+    if (!j.is_object() || j.value("kind", "") != "pdf-render") {
+        err = "tona-parse returned invalid pdf-render JSON";
         return false;
     }
-    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    guard.dir = fs::temp_directory_path() / ("tona-ocr-" + std::to_string(stamp));
-    std::error_code ec;
-    fs::create_directories(guard.dir, ec);
-    if (ec) {
-        err = "could not create temporary directory for PDF rendering";
+    const int page = j.value("page", 0);
+    const int page_count = j.value("page_count", 0);
+    const int width = j.value("width", 0);
+    const int height = j.value("height", 0);
+    if (page != requested_page || page_count < page || page_count > kMaxPdfPages) {
+        err = "tona-parse returned invalid page metadata";
         return false;
     }
-    const fs::path prefix = guard.dir / "page";
-    const std::string cmd =
-        "pdftoppm -png -r 150 " + install::shell_arg(pdf_path.string()) + " " + install::shell_arg(prefix.string());
-    const install::RunResult rr = install::run(cmd);
-    if (rr.status != 0) {
-        err = "pdftoppm failed to render PDF: " + install::trim(rr.out);
+    if (width < 1 || width > kPdfRenderMaxDim || height < 1 || height > kPdfRenderMaxDim) {
+        err = "tona-parse returned invalid rendered page dimensions";
         return false;
     }
-    for (const auto& entry : fs::directory_iterator(guard.dir, ec))
-        if (entry.is_regular_file() && entry.path().extension() == ".png") pages.push_back(entry.path());
-    std::sort(pages.begin(), pages.end(), [](const fs::path& a, const fs::path& b) {
-        const int pa = extract_page_number(a), pb = extract_page_number(b);
-        return pa != pb ? pa < pb : a.filename().string() < b.filename().string();
-    });
-    if (pages.empty()) {
-        err = "pdftoppm produced no pages for " + pdf_path.string();
+    const std::string mime = j.value("image_mime", "");
+    const std::string b64 = j.value("image_base64", "");
+    if ((mime != "image/png" && mime != "image/jpeg") || !is_valid_base64(b64)) {
+        err = "tona-parse returned unsupported or invalid rendered image";
         return false;
+    }
+    page_out = {mime, b64};
+    page_count_out = page_count;
+    return true;
+}
+
+bool render_single_pdf_page(const fs::path& parse_bin, const std::string& pdf_bytes, int page_num, PageInput& page_out,
+                            int& page_count_out, std::string& err) {
+    const std::vector<std::string> args = {
+        "--kind", "pdf-render", "--page", std::to_string(page_num), "--max-dim", std::to_string(kPdfRenderMaxDim),
+    };
+    detail::ParseProcResult res;
+    if (!detail::run_parse_proc(parse_bin, args, pdf_bytes, res, err)) return false;
+    if (res.output_overflow) {
+        err = "tona-parse output exceeded 4 MiB limit";
+        return false;
+    }
+    if (res.timed_out) {
+        err = "tona-parse timed out while rendering PDF page " + std::to_string(page_num);
+        return false;
+    }
+    if (res.exit_code == detail::kParseExitSandbox) {
+        err = "tona-parse refused to read PDF (no OS sandbox available on this system)";
+        return false;
+    }
+    if (res.exit_code != 0) {
+        const std::string detail_msg = install::trim(res.stderr_data);
+        err = "tona-parse failed to render PDF page " + std::to_string(page_num) +
+              (detail_msg.empty() ? "" : ": " + detail_msg);
+        return false;
+    }
+    return parse_rendered_page(res.stdout_data, page_num, page_out, page_count_out, err);
+}
+
+bool render_pdf_pages(const Env& env, const std::string& pdf_bytes, std::vector<PageInput>& pages, std::string& err) {
+    if (pdf_bytes.size() > kMaxPdfInputBytes) {
+        err = "PDF exceeds 50 MiB limit for tona-parse";
+        return false;
+    }
+    const std::optional<fs::path> parse_bin = find_parse_binary(env);
+    if (!parse_bin) {
+        err = env.release ? "PDF OCR requires tona-parse (not found next to tona; reinstall or run tona update)"
+                          : "PDF OCR requires tona-parse (not built yet; run just parse)";
+        return false;
+    }
+    PageInput first;
+    int page_count = 0;
+    if (!render_single_pdf_page(*parse_bin, pdf_bytes, 1, first, page_count, err)) return false;
+    pages.push_back(std::move(first));
+    for (int p = 2; p <= page_count; ++p) {
+        PageInput next;
+        int next_count = 0;
+        if (!render_single_pdf_page(*parse_bin, pdf_bytes, p, next, next_count, err)) return false;
+        pages.push_back(std::move(next));
     }
     return true;
 }
@@ -266,22 +308,15 @@ std::string format_output(const OcrOptions& o, const std::string& model, const s
     return out;
 }
 
-bool load_page_inputs(const OcrOptions& o, const std::string& mime, TempDirGuard& pdf_tmp,
-                      std::vector<PageInput>& pages, std::string& err) {
+bool load_page_inputs(const Env& env, const OcrOptions& o, const std::string& mime, std::vector<PageInput>& pages,
+                      std::string& err) {
     std::string raw_file;
     if (!read_file_bounded(o.file, raw_file, err)) return false;
     if (mime != "application/pdf") {
-        pages.push_back({mime, std::move(raw_file)});
+        pages.push_back({mime, base64_encode(raw_file)});
         return true;
     }
-    std::vector<fs::path> pngs;
-    if (!render_pdf_pages(o.file, pdf_tmp, pngs, err)) return false;
-    for (const fs::path& png : pngs) {
-        std::string img;
-        if (!read_file_bounded(png, img, err)) return false;
-        pages.push_back({"image/png", std::move(img)});
-    }
-    return true;
+    return render_pdf_pages(env, raw_file, pages, err);
 }
 
 bool write_ocr_output(const std::string& out_path, const std::string& output, Io& io, std::string& err) {
@@ -296,7 +331,36 @@ bool write_ocr_output(const std::string& out_path, const std::string& output, Io
     return true;
 }
 
+bool is_regular_parse_file(const fs::path& p) {
+    std::error_code ec;
+    return !p.empty() && fs::is_regular_file(p, ec);
+}
+
+std::vector<fs::path> parse_candidate_paths(const Env& env, const fs::path& self_exe, const std::string& bin_name) {
+    std::vector<fs::path> cands;
+    if (const char* override_bin = tona::env::text("TONA_PARSE_BIN"); override_bin && *override_bin)
+        cands.emplace_back(override_bin);
+    const fs::path exe = self_exe.empty() ? fs::path(install::self_exe()) : self_exe;
+    if (!exe.empty() && !exe.parent_path().empty()) cands.push_back(exe.parent_path() / bin_name);
+    if (env.release && !env.root.empty()) cands.push_back(fs::path(env.root) / "current" / "bin" / bin_name);
+    if (!env.release) {
+        const std::string& base = !env.repo.empty() ? env.repo : env.root;
+        if (!base.empty()) cands.push_back(fs::path(base) / "work" / "build" / "parse" / bin_name);
+    }
+    if (const std::optional<std::string> on_path = install::which("tona-parse"); on_path && !on_path->empty())
+        cands.emplace_back(*on_path);
+    return cands;
+}
+
 }  // namespace
+
+std::optional<fs::path> find_parse_binary(const Env& env, const fs::path& self_exe) {
+    const std::string bin_name = install::exe_name("tona-parse");
+    for (const fs::path& p : parse_candidate_paths(env, self_exe, bin_name)) {
+        if (is_regular_parse_file(p)) return p;
+    }
+    return std::nullopt;
+}
 
 int run_ocr(const std::vector<std::string>& args, const Env& env, Io& io) {
     OcrOptions o;
@@ -312,10 +376,8 @@ int run_ocr(const std::vector<std::string>& args, const Env& env, Io& io) {
                 << "' (supported: png, jpg, jpeg, webp, bmp, tif, tiff, pdf)\n";
         return kExitUsage;
     }
-    TempDirGuard pdf_tmp;
     std::vector<PageInput> page_inputs;
-    if (!load_page_inputs(o, mime, pdf_tmp, page_inputs, err))
-        return *io.err << "tona ocr: " << err << "\n", kExitFailed;
+    if (!load_page_inputs(env, o, mime, page_inputs, err)) return *io.err << "tona ocr: " << err << "\n", kExitFailed;
 
     const std::string base_url = o.url.empty() ? env.url() : o.url;
     httplib::Client cli(base_url);

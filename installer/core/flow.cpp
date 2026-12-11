@@ -191,6 +191,10 @@ int compare_task_quality(const std::string& task, const offer::ModelCard& a, con
 bool better_for_task(const std::string& task, const std::string& hw_class, const HwBudget& budget,
                      const offer::ModelCard& a, const offer::ModelCard& b) {
     if (const int q = compare_task_quality(task, a, b); q != 0) return q < 0;
+    if (task == "transcription") {
+        const std::string pref = recommend_audio_model({}, budget);
+        if ((a.id == pref) != (b.id == pref)) return a.id == pref;
+    }
     const bool pa = is_primary_offer_for(task, hw_class, a.id), pb = is_primary_offer_for(task, hw_class, b.id);
     if (pa != pb) return pa;
     const int fa = static_cast<int>(model_fit(a, budget)), fb = static_cast<int>(model_fit(b, budget));
@@ -231,9 +235,14 @@ bool toggle_task(Selection& sel, const std::string& task, const HwBudget& budget
     const bool on = contains(sel.tasks, task);
     flip(sel.tasks, task);
     if (!on) {
-        if (const std::vector<std::string> models = fitting_models(task, budget);
-            !models.empty() && !contains(sel.models, models.front()))
-            sel.models.push_back(models.front());
+        if (const std::vector<std::string> models = fitting_models(task, budget); !models.empty()) {
+            std::string pick = models.front();
+            if (task == "transcription") {
+                const std::string audio = recommend_audio_model(sel.knowledge_languages, budget);
+                if (contains(models, audio)) pick = audio;
+            }
+            if (!contains(sel.models, pick)) sel.models.push_back(pick);
+        }
     } else {
         std::vector<std::string> keep;
         for (const std::string& m : sel.models)
@@ -330,7 +339,8 @@ std::vector<LanguageProposal> language_proposals(const Selection& sel, const std
 std::vector<std::string> proposed_models(const Selection& sel, const HwBudget& budget) {
     if (sel.tasks.empty()) return {};
     Selection active = sel;
-    if (!contains(active.tasks, "knowledge")) active.knowledge_languages.clear();
+    if (!contains(active.tasks, "knowledge") && !contains(active.tasks, "transcription"))
+        active.knowledge_languages.clear();
     return recommended_model_ids(active, budget);
 }
 

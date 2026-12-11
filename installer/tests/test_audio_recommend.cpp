@@ -1,0 +1,107 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Unit tests for RAM- and language-automatic speech-to-text model selection in `tona setup`.
+#include <algorithm>
+#include <string>
+#include <vector>
+
+#include "core/flow.h"
+#include "core/setup/recommend.h"
+#include "testing/test_support.h"
+
+namespace in = tona::install;
+using namespace tona::test;
+
+namespace {
+
+bool has_rec(const std::vector<in::SetupRec>& recs, const std::string& id, bool preselected) {
+    return std::any_of(recs.begin(), recs.end(),
+                       [&](const in::SetupRec& r) { return r.model_id == id && r.preselected == preselected; });
+}
+
+void test_ram_and_language_rules() {
+    const in::HwBudget pc16{12.0, 16.0, false, true};
+    const in::HwBudget mac16{12.0, 16.0, true, true};
+    const in::HwBudget pc24{16.0, 24.0, false, true};
+    const in::HwBudget pc32{16.0, 32.0, false, true};
+    const in::HwBudget mac32 = in::budget_for_class("mac-32gb");
+
+    // (a) 16 GB RAM + DE -> parakeet-ultra
+    EXPECT(in::recommend_audio_model({"de"}, pc16) == "parakeet-ultra");
+    EXPECT(in::recommend_audio_model({"en", "de"}, pc16) == "parakeet-ultra");
+    EXPECT(in::recommend_audio_model({"de"}, mac16) == "parakeet-ultra");
+
+    // (b) 24+ GB RAM + DE/EN (and all 14 Cohere languages, case/locale-normalized) -> cohere-transcribe-2.0
+    EXPECT(in::recommend_audio_model({"de"}, pc24) == "cohere-transcribe-2.0");
+    EXPECT(in::recommend_audio_model({"en", "de"}, pc32) == "cohere-transcribe-2.0");
+    EXPECT(in::recommend_audio_model({"DE", "en_US.UTF-8"}, mac32) == "cohere-transcribe-2.0");
+    const std::vector<std::string> all_cohere = {
+        "de", "en", "fr", "es", "it", "pt", "nl", "pl", "ja", "ko", "zh", "ar", "vi", "el",
+    };
+    EXPECT(in::recommend_audio_model(all_cohere, pc32) == "cohere-transcribe-2.0");
+    EXPECT(in::recommend_audio_model({}, pc32) == "cohere-transcribe-2.0");
+    EXPECT(in::recommend_audio_model({}, pc16) == "parakeet-ultra");
+
+    // (c) 32 GB RAM + non-Cohere European language (sv, cs, uk, tr) -> parakeet-ultra
+    EXPECT(in::recommend_audio_model({"sv"}, pc32) == "parakeet-ultra");
+    EXPECT(in::recommend_audio_model({"en", "cs"}, pc32) == "parakeet-ultra");
+    EXPECT(in::recommend_audio_model({"de", "sv"}, mac32) == "parakeet-ultra");
+    EXPECT(in::recommend_audio_model({"uk"}, pc32) == "parakeet-ultra");
+}
+
+void test_recommend_for_setup_and_explicit_override() {
+    const in::HwBudget pc16{12.0, 16.0, false, true};
+    const in::HwBudget pc32{16.0, 32.0, false, true};
+
+    // 16 GB + DE -> parakeet-ultra only
+    in::Selection s16;
+    s16.tasks = {"transcription"};
+    s16.knowledge_languages = {"de"};
+    const auto r16 = in::recommend_for_setup(s16, pc16);
+    EXPECT(r16.size() == 1 && has_rec(r16, "parakeet-ultra", true));
+
+    // 32 GB + DE/EN -> cohere-transcribe-2.0 only
+    in::Selection s32;
+    s32.tasks = {"transcription"};
+    s32.knowledge_languages = {"en", "de"};
+    const auto r32 = in::recommend_for_setup(s32, pc32);
+    EXPECT(r32.size() == 1 && has_rec(r32, "cohere-transcribe-2.0", true));
+
+    // 32 GB + Swedish/Czech -> parakeet-ultra only
+    in::Selection s_eu;
+    s_eu.tasks = {"transcription"};
+    s_eu.knowledge_languages = {"en", "sv"};
+    const auto r_eu = in::recommend_for_setup(s_eu, pc32);
+    EXPECT(r_eu.size() == 1 && has_rec(r_eu, "parakeet-ultra", true));
+
+    // toggle_task and selection_from_names respect RAM/language defaults and explicit --models overrides
+    in::Selection tog;
+    tog.knowledge_languages = {"en", "cs"};
+    EXPECT(in::toggle_task(tog, "transcription", pc32));
+    EXPECT(tog.models == std::vector<std::string>{"parakeet-ultra"});
+
+    in::Selection cli_default;
+    in::FlowError err;
+    EXPECT(in::selection_from_names({{"transcription"}, {}, {}}, pc32, cli_default, err));
+    EXPECT(cli_default.models == std::vector<std::string>{"cohere-transcribe-2.0"});
+    EXPECT(in::selection_from_names({{"transcription"}, {}, {}}, pc16, cli_default, err));
+    EXPECT(cli_default.models == std::vector<std::string>{"parakeet-ultra"});
+
+    // Both models remain explicitly selectable via --models regardless of RAM
+    in::Selection explicit_parakeet;
+    EXPECT(in::selection_from_names({{}, {}, {"parakeet-ultra"}}, pc32, explicit_parakeet, err));
+    EXPECT(explicit_parakeet.models == std::vector<std::string>{"parakeet-ultra"});
+    in::Selection explicit_cohere;
+    EXPECT(in::selection_from_names({{}, {}, {"cohere-transcribe-2.0"}}, pc16, explicit_cohere, err));
+    EXPECT(explicit_cohere.models == std::vector<std::string>{"cohere-transcribe-2.0"});
+}
+
+}  // namespace
+
+int main() {
+    return run("audio_recommend", [] {
+        test_ram_and_language_rules();
+        test_recommend_for_setup_and_explicit_override();
+        return 0;
+    });
+}
