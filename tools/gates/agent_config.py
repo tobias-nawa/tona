@@ -52,6 +52,7 @@ EXECUTED = [
     (r"^scripts/pr-base\.sh$", "CI pull request base resolver"),
     (r"^scripts/pdfium\.sh$", "PDFium download and install script"),
     (r"^scripts/sync-labels\.sh$", "repository label sync script"),
+    (r"^tools/gates/", "code gate script"),
     (r"^tools/(pr_bot|issue_bot|author_verified)\.py$", "privileged repository automation script"),
     (r"^release/", "release signing public key or metadata"),
 ]

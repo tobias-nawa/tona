@@ -17,6 +17,8 @@ import pytest
         "ci(deps): bump the actions group with 3 updates",
         "build(deps): bump ruff from 0.14.0 to 0.14.1",
         "refactor(model): split the loader (#31) (#40)",
+        "feat(mobile): add offline sync badge (#41)",
+        "docs(agents): clarify skill sync rules",
         "revert: feat(server): stream the tool calls (#12)",
     ],
 )

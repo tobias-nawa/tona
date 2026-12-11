@@ -12,7 +12,7 @@ Always invoke the pinned Go toolchain via `scripts/go.sh` (never raw `go`) and c
 
 ```sh
 just app                                                              # build work/build/app/tona-app
-just parse                                                            # build work/build/app/tona-parse
+just parse                                                            # build work/build/parse/tona-parse
 GOMAXPROCS=2 scripts/go.sh -C app test -race -count=1 ./...           # Go unit + race tests (app)
 GOMAXPROCS=2 scripts/go.sh -C app/parse test -race -count=1 ./...     # Go unit + race tests (parser sandbox)
 python3 tools/gates/go.py vet                                         # cross-OS go vet (Linux/macOS/Windows)

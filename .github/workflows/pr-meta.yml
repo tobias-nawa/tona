@@ -34,7 +34,21 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         # --online asks arxiv.org and github.com whether the links exist; network errors are warnings, never findings
-        run: PR_BASE="$(scripts/pr-base.sh "$EVENT" "$BASE_REF")" python3 tools/gates/prior_art.py --online
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            PR_BASE=$(git show "refs/remotes/origin/${BASE_REF}:scripts/pr-base.sh" | bash -s -- "$EVENT" "$BASE_REF")
+            export PR_BASE
+            gate_dir=$(mktemp -d)
+            trap 'rm -rf "$gate_dir"' EXIT
+            mkdir -p "$gate_dir/tools/gates"
+            git show "refs/remotes/origin/${BASE_REF}:tools/select_rules.py" > "$gate_dir/tools/select_rules.py"
+            for f in common.py prior_art.py prior_art_links.py; do
+              git show "refs/remotes/origin/${BASE_REF}:tools/gates/${f}" > "$gate_dir/tools/gates/${f}"
+            done
+            python3 "$gate_dir/tools/gates/prior_art.py" --online
+          else
+            PR_BASE="$(scripts/pr-base.sh "$EVENT" "$BASE_REF")" python3 tools/gates/prior_art.py --online
+          fi
 
   pr-text:
     # The `AI use:` line of the template is filled in (tools/gates/pr_text.py), the title is a
@@ -49,22 +63,47 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # base ref must exist so the gate scripts come from the trusted base branch
       - name: AI use, trailer rules and the closed issue in the pull request text
         env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
           GH_TOKEN: ${{ github.token }}
         # --online reads the labels of the issue (read-only API call) for `accepted`
-        run: python3 tools/gates/pr_text.py --online
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            gate_dir=$(mktemp -d)
+            trap 'rm -rf "$gate_dir"' EXIT
+            for f in common.py commit_trailers.py pr_text.py pr_title.py; do
+              git show "refs/remotes/origin/${BASE_REF}:tools/gates/${f}" > "$gate_dir/${f}"
+            done
+            python3 "$gate_dir/pr_text.py" --online
+          else
+            python3 tools/gates/pr_text.py --online
+          fi
       - name: Conventional Commits title (the squash commit, so the version)
         # The title becomes the subject of the one commit main gets; scripts/release-next.py computes the version from it.
         env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: python3 tools/gates/pr_title.py
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            gate_dir=$(mktemp -d)
+            trap 'rm -rf "$gate_dir"' EXIT
+            for f in common.py pr_title.py; do
+              git show "refs/remotes/origin/${BASE_REF}:tools/gates/${f}" > "$gate_dir/${f}"
+            done
+            python3 "$gate_dir/pr_title.py"
+          else
+            python3 tools/gates/pr_title.py
+          fi
 
   pr-meta-ok:
     # The one check the ruleset requires for this workflow: failed or cancelled jobs block the merge.

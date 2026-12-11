@@ -118,7 +118,7 @@ repos:
         language: python
         entry: python tools/gates/dependencies.py
         pass_filenames: false
-        files: ^(.*requirements.*\.txt|.*\.lock|\.pre-commit-config\.yaml|\.github/workflows/.*|.*CMakeLists\.txt|.*\.cmake|toolchain/(models|go|pdfium|transcribe)\.toml|app/uitest/browser\.lock\.toml|tools/coder_requant/sources\.toml|.*go\.(mod|sum)|bench/.*Containerfile.*|engine/third_party/.*|docs/contribute/licenses\.md)$
+        files: ^(.*requirements.*\.txt|.*\.lock|\.pre-commit-config\.yaml|\.github/workflows/.*|.*CMakeLists\.txt|.*\.cmake|toolchain/(models|go|pdfium)\.toml|app/uitest/browser\.lock\.toml|tools/coder_requant/sources\.toml|mobile/android/gradle/libs\.versions\.toml|.*go\.(mod|sum)|bench/.*Containerfile.*|engine/third_party/.*|docs/contribute/licenses\.md)$
 
       # The paths that steer agents and run code stay with the maintainer in .github/CODEOWNERS (tools/gates/codeowners.py).
       - id: codeowners
@@ -247,18 +247,18 @@ repos:
         files: ^app/.*\.go$
 
       - id: go-vet
-        name: go vet (tona-app, every target system)
+        name: go vet (tona-app and tona-parse, every target system)
         language: python
         entry: python tools/gates/go.py vet
         pass_filenames: false
-        files: ^(app/.*\.go|app/go\.(mod|sum)|toolchain/go\.toml)$
+        files: ^(app/.*\.go|app/(parse/)?go\.(mod|sum)|toolchain/go\.toml)$
 
       - id: govulncheck
-        name: govulncheck (tona-app, needs the network)
+        name: govulncheck (tona-app and tona-parse, needs the network)
         language: python
         entry: python tools/gates/go.py vuln
         pass_filenames: false
-        files: ^(app/go\.(mod|sum)|toolchain/go\.toml)$
+        files: ^(app/(parse/)?go\.(mod|sum)|toolchain/go\.toml)$
 
       # Secrets. Built by pre-commit with its own Go toolchain from the pinned module version (the module path still carries the old owner name).
       - id: gitleaks

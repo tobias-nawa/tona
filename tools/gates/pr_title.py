@@ -37,7 +37,8 @@ ISSUE_REQUIRED = ("feat", "fix", "perf")
 # The parts of the tree (engine/<dir>, installer, tools, ...) plus `deps` for dependency bumps and `release`.
 SCOPES = (
     "engine", "backend", "gpu", "cpu", "io", "model", "models", "offer", "server", "client", "spec", "update",
-    "installer", "tona", "app", "tools", "scripts", "bench", "docs", "research", "ci", "release", "deps", "toolchain",
+    "installer", "tona", "app", "mobile", "agents", "tools", "scripts", "bench", "docs", "research", "ci", "release",
+    "deps", "toolchain",
 )  # fmt: skip
 MAX_SUBJECT = 100
 TITLE = re.compile(

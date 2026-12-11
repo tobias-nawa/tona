@@ -98,7 +98,11 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           base=$(git show "refs/remotes/origin/${BASE_REF}:scripts/pr-base.sh" | bash -s -- "$EVENT" "$BASE_REF")
-          python3 tools/gates/commit_trailers.py --range "${base}..${PR_HEAD}"
+          gate_dir=$(mktemp -d)
+          trap 'rm -rf "$gate_dir"' EXIT
+          git show "refs/remotes/origin/${BASE_REF}:tools/gates/common.py" > "$gate_dir/common.py"
+          git show "refs/remotes/origin/${BASE_REF}:tools/gates/commit_trailers.py" > "$gate_dir/commit_trailers.py"
+          python3 "$gate_dir/commit_trailers.py" --range "${base}..${PR_HEAD}"
 
   agent-config:
     # Agent configuration, hooks and instruction files change only through the maintainer (tools/gates/agent_config.py,
@@ -121,7 +125,11 @@ jobs:
         run: |
           PR_BASE=$(git show "refs/remotes/origin/${BASE_REF}:scripts/pr-base.sh" | bash -s -- "$EVENT" "$BASE_REF")
           export PR_BASE
-          python3 tools/gates/agent_config.py
+          gate_dir=$(mktemp -d)
+          trap 'rm -rf "$gate_dir"' EXIT
+          git show "refs/remotes/origin/${BASE_REF}:tools/gates/common.py" > "$gate_dir/common.py"
+          git show "refs/remotes/origin/${BASE_REF}:tools/gates/agent_config.py" > "$gate_dir/agent_config.py"
+          python3 "$gate_dir/agent_config.py"
 
   installer:
     needs: changes

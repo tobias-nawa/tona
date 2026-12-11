@@ -5,10 +5,10 @@ Read the root [AGENTS.md](../../../AGENTS.md) first.
 ## Platform
 
 `gfx1200` (RDNA4, RX 9060 XT) is the tuned `hip-gfx1200` profile on Linux ROCm; release multi-arch builds target
-`TONA_HIP_ARCHS="gfx1101;gfx1200;gfx1201"` (RX 7700/7800 XT, RX 9060 XT, RX 9070/XT; release platform slug
-`linux-x86_64-hip`; see [docs/hardware/pc-16gb-vram.md](../../../docs/hardware/pc-16gb-vram.md)). The probe needs
-`/dev/kfd` and a GPU of the build's targets in the KFD topology (`platform/device_probe.h`). Windows ships CPU and
-NVIDIA CUDA only (no Windows AMD HIP backend in v1.0.0).
+`TONA_HIP_ARCHS="gfx1101;gfx1200;gfx1201"` (RX 7700/7800 XT, RX 9060 XT, RX 9070/XT; release platform slugs
+`linux-x86_64-hip` and `windows-x86_64-hip`; see [docs/hardware/pc-16gb-vram.md](../../../docs/hardware/pc-16gb-vram.md)).
+On Linux, the probe reads `/dev/kfd` and checks the KFD topology (`platform/device_probe.h`). On Windows, AMD HIP builds
+against ROCm 7.2.1 (`scripts/ci-windows-toolchain.ps1 -Hip`) and runs on the Adrenalin HIP runtime.
 
 ## Build and registration
 
@@ -37,7 +37,7 @@ Every GPU job goes through `scripts/gpu_queue.py` ([docs/contribute/shared-machi
   - `models/nemotron_h/` (Nemotron 3.5 Bolt 74B-A9B + LiLiCorr)
   - `models/inkling/` (Inkling 2 Mini IQ3_S + DSpark `dflash` + zero-copy MoE host-RAM expert offload for 8/12 GB GPUs, `#368`)
   - `models/ministral3/` (Ministral 3 14B Instruct, `#357`)
-  - `models/kolibri1/` (Kolibri 1.1)
+  - `models/kolibri1/` (Bienenelfe 1.1)
   - `models/granite_docling/` (Granite Docling V2 vision OCR)
 
 ## Checks

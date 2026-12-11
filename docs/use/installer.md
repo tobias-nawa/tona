@@ -65,8 +65,9 @@ GPU memory at its bandwidth, the experts in RAM at the RAM bandwidth, the rest a
 
 | Anchor | Measured on |
 |---|---|
-| PC | RX 9060 XT 16 GB, Ryzen 9 9950X, 64 GB DDR5-6000 (rates of `data/modeldb/offer.json`) |
-| Mac | M1 Max 32 GB (`research/measurements/2026-11-26-mac-release-rates.md`) |
+| PC (AMD HIP) | RX 9060 XT 16 GB, Ryzen 9 9950X, 64 GB DDR5-6000 (rates of `data/modeldb/offer.json`) |
+| PC (NVIDIA CUDA) | RTX 4090 24 GB (`installer/modules/cuda_nvidia.cpp`, `research/measurements/2026-12-02-v1-rtx4090-suite.md`) |
+| Mac (Apple Metal) | M1 Max 32 GB (`installer/modules/metal_apple.cpp`, covering all seven offered LLMs) |
 
 **Agents and context.** The rate shown in the Options step, in the plan and in `--json` follows the chosen agents and context
 (`installer/core/speed.cpp`, `project_load`): one pass reads the dense weights once, the union of the experts the agents
@@ -84,7 +85,7 @@ The band widens by 15 points for more than one agent and for a context more than
 **Width:** plus or minus 15% for the anchor's class (same GPU and VRAM size, as much RAM, RAM bandwidth within 20%;
 M1 Max with 32 GB or more), plus or minus 30% for another GPU or chip of the backend. Each input the detection did not
 find adds 15 points (60 at most) and is named in the details; without the GPU bandwidth there is no estimate. Prefill
-adds 10 points. A model without a measurement on the backend has no estimate (the Mac has two). The split of
+adds 10 points. A model without a measurement on the backend has no estimate (HIP, CUDA, and Metal each cover all seven offered LLMs). The split of
 experts and dense weights of Ornith and Bolt is derived from their parameter counts, not read from the files.
 
 ### What the priority does today
@@ -142,7 +143,7 @@ tona setup --print                                  # detect and recommend only
 | `--updates on\|off` | the question "Check for updates once a day?" on the last page (release; default on) |
 | `--json`, `--dry-run`, `--print` | change nothing; `--json` prints only the JSON |
 | `--backend NAME` | set up this backend instead of the one the hardware picks; `cpu` (processor only, for tests) has no model in a release |
-| `--no-service` | release: no service unit and no login agent (containers, CI; always so on Windows) |
+| `--no-service` | release: no service unit, login agent, or Windows HKCU `Run` entry (containers, CI) |
 | `--yes` | no questions; downloads exactly what is named, else the coding recommendation or the existing configuration |
 | `--help-dev` | the options for developers: `--repo`, `--release`, `--model-from`, `--dump-pages` (every page as text at 80 x 24) |
 

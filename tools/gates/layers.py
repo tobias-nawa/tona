@@ -66,6 +66,8 @@ def resolve(root: Path, path: str, name: str, *, relative: bool = True) -> str |
             parts = []
             for p in cand.split("/"):
                 if p == "..":
+                    if not parts:
+                        return None
                     parts.pop()
                 elif p != ".":
                     parts.append(p)

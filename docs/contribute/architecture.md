@@ -38,7 +38,7 @@ Architecture rules are enforced by automated tests and pre-commit hooks rather t
 
 ### Engine C++ layers (`engine/layers.toml`)
 
-`tools/gates/layers.py` parses every `#include "..."` under `engine/` and checks it against [engine/layers.toml](../../engine/layers.toml).
+`tools/gates/layers.py` parses every `#include "..."` and `#include <...>` under `engine/` and checks it against [engine/layers.toml](../../engine/layers.toml).
 
 | Layer | Allowed dependencies | Rule |
 |---|---|---|
