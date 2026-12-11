@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "context/compactor.h"
 #include "context/persist.h"
 #include "context/session.h"
 
@@ -71,7 +72,8 @@ void test_tenant_isolation_ram_and_disk() {
         const Snapshot snap_a = store.observe(identical, rough_tokens, tenant_a);
         Frozen f;
         f.cut = 2;
-        store.set_frozen(snap_a.id, f);
+        f.prefix = prefix_hash(snap_a.hashes, f.cut);
+        CHECK(store.set_frozen(snap_a.id, f));
 
         const auto work = store.next_work();
         if (!work.has_value()) std::abort();
@@ -130,7 +132,8 @@ void test_explicit_session_and_agent_keying() {
         const Snapshot s1 = store.observe(shared_history, rough_tokens, agent_1);
         Frozen f;
         f.cut = 2;
-        store.set_frozen(s1.id, f);
+        f.prefix = prefix_hash(s1.hashes, f.cut);
+        CHECK(store.set_frozen(s1.id, f));
         const auto w1 = store.next_work();
         if (!w1.has_value()) std::abort();
         CHECK(w1->session == s1.id);
@@ -193,7 +196,8 @@ void test_unscoped_starter_prompt_no_hijack_or_disk_leak() {
         CHECK(a2.id == a1.id);
         Frozen f;
         f.cut = 2;
-        store.set_frozen(a2.id, f);
+        f.prefix = prefix_hash(a2.hashes, f.cut);
+        CHECK(store.set_frozen(a2.id, f));
         const auto w = store.next_work();
         if (!w.has_value()) std::abort();
         CHECK(w->session == a2.id);
@@ -326,6 +330,69 @@ void test_concurrent_sessions_observe_latency() {
     CHECK(keyed_us < 1000.0 && unscoped_us < 1000.0);
 }
 
+void test_set_frozen_rejects_stale_rewind_and_prunes_terms() {
+    SessionStore store(16, 40, 2000, nullptr, 2500);
+    const SessionScope scope{7, "rewind-session"};
+    std::vector<Message> convo = {{"system", "System.", "", {}}};
+    const std::string body(600, 'a');
+    for (int i = 0; i < 6; i++) {
+        convo.push_back({"user", "UniqueTurn" + std::to_string(i) + " keyword_" + std::to_string(i), "", {}});
+        convo.push_back({"assistant", "Output " + std::to_string(i) + " " + body, "", {}});
+    }
+
+    const Snapshot snap1 = store.observe(convo, rough_tokens, scope);
+    CompactParams p;
+    p.n_ctx = 1000;
+    p.trigger = 0.50;
+    p.summary_frac = 0.30;
+    p.tail_frac = 0.25;
+    p.mask_tools = false;
+    const Compacted c1 = compact(snap1, convo, 0, p, rough_tokens);
+    CHECK(c1.fresh && c1.frozen.valid());
+    CHECK(c1.frozen.prefix == prefix_hash(snap1.hashes, c1.frozen.cut));
+
+    // Concurrent rewind/branch modifies the session before set_frozen commits c1.frozen -> must be rejected.
+    std::vector<Message> rewound = {
+        {"system", "System.", "", {}},
+        {"user", "Different branch.", "", {}},
+        {"assistant", "Branch reply.", "", {}},
+    };
+    const Snapshot snap_rewound = store.observe(rewound, rough_tokens, scope);
+    CHECK(snap_rewound.id == snap1.id);
+    CHECK(!store.set_frozen(snap1.id, c1.frozen));  // cut > hashes.size() and prefix mismatch
+
+    // Same length but diverged content must also be rejected by prefix hash verification.
+    std::vector<Message> diverged = convo;
+    diverged[1].content = "Tampered first user message";
+    const Snapshot snap_div = store.observe(diverged, rough_tokens, scope);
+    CHECK(snap_div.id == snap1.id);
+    CHECK(!store.set_frozen(snap1.id, c1.frozen));
+
+    // Fresh compaction against the current snapshot succeeds.
+    const Compacted c2 = compact(snap_div, diverged, 0, p, rough_tokens);
+    CHECK(c2.fresh && store.set_frozen(snap_div.id, c2.frozen));
+
+    // Archive eviction must prune evicted section keys from s.terms so term index never grows unboundedly.
+    const SessionScope victim_scope{7, "terms-victim"};
+    std::vector<Message> v_full = {{"system", "System.", "", {}}};
+    for (int i = 0; i < 6; i++) {
+        v_full.push_back({"user", "AlphaTopic" + std::to_string(i), "", {}});
+        v_full.push_back({"assistant", std::string(700, static_cast<char>('b' + i)), "", {}});
+    }
+    const Snapshot v1 = store.observe(v_full, rough_tokens, victim_scope);
+    CHECK(v1.terms && v1.terms->size() >= 4);
+    // Branching back to turn 0 drops all closed sections; archive_cap=2000 evicts multiple entries and prunes terms.
+    const std::vector<Message> v_short = {{"system", "System.", "", {}}, {"user", "Reset.", "", {}}};
+    const Snapshot v2 = store.observe(v_short, rough_tokens, victim_scope);
+    CHECK(v2.terms != nullptr && v2.archive != nullptr);
+    size_t live_closed = 0;
+    for (const auto& sec : v2.sections) {
+        if (sec.closed) live_closed++;
+    }
+    CHECK(v2.terms->size() <= live_closed + v2.archive->size());
+    CHECK(v2.terms->size() < v1.terms->size());
+}
+
 }  // namespace
 
 int main() {
@@ -335,6 +402,7 @@ int main() {
         test_unscoped_starter_prompt_no_hijack_or_disk_leak();
         test_ram_scaled_max_sessions_and_global_archive_cap();
         test_concurrent_sessions_observe_latency();
+        test_set_frozen_rejects_stale_rewind_and_prunes_terms();
         std::puts("test_session_isolation: all checks passed");
         return 0;
     } catch (const std::exception& e) {

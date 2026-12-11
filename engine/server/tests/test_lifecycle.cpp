@@ -336,6 +336,61 @@ void test_schedule_unload_async_no_deadlock() {
           "schedule_unload fires after lease release");
 }
 
+void test_drain_unload_and_shutdown_atomic() {
+    // 1. Loaded with an active lease and blocked concurrent acquirers: never reloads after unload.
+    Gate unload_gate;
+    std::atomic<int> loads{0}, unloads{0}, got_after{0};
+    LifecycleConfig cfg;
+    cfg.lazy_load = true;
+    ModelLifecycle lc(
+        cfg, [&] { loads++; },
+        [&] {
+            unload_gate.enter_and_wait();
+            unloads++;
+        });
+    auto active = lc.acquire_lease();
+    check(static_cast<bool>(active) && loads == 1, "initial lease acquired");
+
+    std::thread stopper([&] { lc.drain_unload_and_shutdown(); });
+    check(wait_for([&] { return lc.snapshot().unload_pending; }), "drain_unload_and_shutdown arms drain");
+    std::vector<std::thread> waiters;
+    waiters.reserve(4);
+    for (int i = 0; i < 4; ++i) {
+        waiters.emplace_back([&] {
+            if (lc.acquire_lease(true, true)) got_after++;
+        });
+    }
+    active.lease.release();
+    unload_gate.wait_entered();
+    unload_gate.release();
+    stopper.join();
+    for (auto& t : waiters) t.join();
+    check(loads == 1 && unloads == 1 && got_after == 0 && lc.state() == ModelState::Exiting,
+          "drain_unload_and_shutdown blocks reload during unload");
+
+    // 2. Concurrent in-flight load: waits for load to complete, immediately unloads it, and rejects requester.
+    Gate load_gate;
+    std::atomic<int> loads2{0}, unloads2{0}, got2{0};
+    ModelLifecycle lc2(
+        cfg,
+        [&] {
+            loads2++;
+            load_gate.enter_and_wait();
+        },
+        [&] { unloads2++; });
+    std::thread loader([&] {
+        if (lc2.acquire_lease(true, true)) got2++;
+    });
+    load_gate.wait_entered();
+    std::thread stopper2([&] { lc2.drain_unload_and_shutdown(); });
+    std::this_thread::sleep_for(Ms(15));
+    load_gate.release();
+    loader.join();
+    stopper2.join();
+    check(loads2 == 1 && unloads2 == 1 && got2 == 0 && lc2.state() == ModelState::Exiting,
+          "drain_unload_and_shutdown unloads in-flight load before exiting");
+}
+
 }  // namespace
 
 int main() {
@@ -348,5 +403,6 @@ int main() {
     test_load_failure_shared_and_recoverable();
     test_state_names_leases_and_edge_cases();
     test_schedule_unload_async_no_deadlock();
+    test_drain_unload_and_shutdown_atomic();
     return fails ? 1 : 0;
 }

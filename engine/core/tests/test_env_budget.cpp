@@ -8,6 +8,7 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -136,9 +137,29 @@ void test_limited() {
 void test_unlimited() {
     EXPECT(tona::backend::ram_limit_gb() < 0 && tona::backend::vram_limit_gb() < 0);
     tona::test::unset_env("TONA_PROMPT_RAM_GB");
-    EXPECT(tona::backend::prompt_ram_gb() == 12.0 &&
+    const double expected_prompt = tona::backend::prompt_ram_gb_for(tona::backend::total_ram_bytes() / 1e9, -1.0, 0.0);
+    EXPECT(tona::backend::prompt_ram_gb() == expected_prompt &&
            tona::backend::prompt_reserve_gb() == tona::backend::PROMPT_MIN_GB);
     EXPECT(tona::backend::env_gb("TONA_SURELY_UNSET") < 0);
+}
+
+void test_prompt_ram_formula() {
+    using tona::backend::prompt_ram_gb_for;
+    // Unset TONA_RAM_GB scales continuously at 20% of host RAM, clamped to [0.5, 12.0] GB.
+    EXPECT(prompt_ram_gb_for(2.0, -1.0, 0.0) == 0.5);
+    EXPECT(std::abs(prompt_ram_gb_for(8.0, -1.0, 0.0) - 1.6) < 1e-9);
+    EXPECT(std::abs(prompt_ram_gb_for(16.0, -1.0, 0.0) - 3.2) < 1e-9);
+    EXPECT(std::abs(prompt_ram_gb_for(32.0, -1.0, 0.0) - 6.4) < 1e-9);
+    EXPECT(prompt_ram_gb_for(64.0, -1.0, 0.0) == 12.0);
+    EXPECT(prompt_ram_gb_for(128.0, -1.0, 0.0) == 12.0);
+    EXPECT(prompt_ram_gb_for(0.0, -1.0, 0.0) == 4.0);
+
+    // Explicit TONA_RAM_GB returns 0.0 when remaining headroom is below PROMPT_MIN_GB (never exceeds tight limits).
+    EXPECT(prompt_ram_gb_for(64.0, 20.0, 2.0) == 5.0);
+    EXPECT(prompt_ram_gb_for(16.0, 8.0, 6.0) == 1.5);
+    EXPECT(prompt_ram_gb_for(16.0, 8.0, 6.8) == 0.0);  // left = 0.7 < 1.0 -> 0.0
+    EXPECT(prompt_ram_gb_for(8.0, 4.0, 4.0) == 0.0);   // left < 0 -> 0.0
+    EXPECT(prompt_ram_gb_for(8.0, 1.2, 0.0) == 0.0);   // left = 0.7 < 1.0 -> 0.0
 }
 
 // TONA_PRIORITY: only "tona" gives the reserve's pass room away, and only without TONA_RAM_GB; unset and unknown
@@ -249,6 +270,7 @@ int main(int argc, char** argv) {
         test_idx_share();
         test_ram_held();
         test_proportional_ram_reserve();
+        test_prompt_ram_formula();
         test_stash_fits();
         test_priority(limited);
         test_hang_case();

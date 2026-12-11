@@ -274,7 +274,7 @@ void run_queued_anthropic_stream(ServerContext& ctx, const std::shared_ptr<Model
                                      : ModelLifecycle::LeaseResult{ModelLifecycle::Lease{}, ModelState::Loaded, {}};
     if (slot->lifecycle && !lease_res)
         return write_anthropic_sse_error(sink, lease_res.error.empty() ? "model unavailable" : lease_res.error);
-    if (!slot->engine || !slot->chat) return write_anthropic_sse_error(sink, "model engine not ready");
+    if (!slot->engine || !slot->tok || !slot->chat) return write_anthropic_sse_error(sink, "model engine not ready");
     Request q;
     auto job = std::make_shared<Job>();
     httplib::Response dummy;
@@ -291,14 +291,15 @@ void run_queued_anthropic_stream(ServerContext& ctx, const std::shared_ptr<Model
 
 // Handles coding-agent ownership and waiting queue before lease acquisition; returns false when response is handled.
 bool prepare_anthropic_coding_turn(ServerContext& ctx, const std::shared_ptr<ModelSlot>& slot, const ParsedHttp& in,
-                                   httplib::Response& res, const std::string& smodel) {
+                                   httplib::Response& res, const std::string& smodel,
+                                   const std::shared_ptr<ContextHook::ForegroundGuard>& fg) {
     if (!is_coding_agent_request(in.req)) return true;
     if (ctx.scheduler.should_hold_coding()) {
         if (peek_request_stream(in.body)) {
             res.set_header("Cache-Control", "no-cache");
             auto body_ptr = std::make_shared<json>(in.body);
             res.set_chunked_content_provider(
-                "text/event-stream", [&ctx, slot, req = in.req, body_ptr](size_t, httplib::DataSink& sink) {
+                "text/event-stream", [&ctx, slot, req = in.req, body_ptr, fg](size_t, httplib::DataSink& sink) {
                     run_queued_anthropic_stream(ctx, slot, ParsedHttp{req, *body_ptr}, sink);
                     return true;
                 });
@@ -325,7 +326,7 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
     const auto slot = resolve_request_slot(ctx, body, res, false);
     if (!slot) return;
     const std::string smodel = slot_model_id(ctx, *slot);
-    if (!prepare_anthropic_coding_turn(ctx, slot, in, res, smodel)) return;
+    if (!prepare_anthropic_coding_turn(ctx, slot, in, res, smodel, fg)) return;
     std::shared_ptr<ModelScheduler::AppGuard> app;
     if (is_app_request(req)) app = std::make_shared<ModelScheduler::AppGuard>(ctx.scheduler.enter_app(smodel));
     const auto lease = acquire_request_lease(ctx, slot, res, false);

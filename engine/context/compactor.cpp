@@ -137,6 +137,7 @@ Frozen build_frozen(const Snapshot& snap, const std::vector<Message>& msgs, size
                     const std::vector<uint64_t>& keys) {
     Frozen f;
     f.cut = cut;
+    f.prefix = prefix_hash(snap.hashes, cut);
     f.keys = keys;
     const size_t body = body_start(msgs);
     f.head.assign(msgs.begin(), msgs.begin() + static_cast<ptrdiff_t>(body));
@@ -281,6 +282,7 @@ bool compact_fresh(Compacted& r, const Snapshot& snap, const std::vector<Message
 Frozen system_head(const Snapshot& snap, const std::vector<Message>& msgs) {
     Frozen f;
     f.cut = body_start(msgs);
+    f.prefix = prefix_hash(snap.hashes, f.cut);
     f.head.assign(msgs.begin(), msgs.begin() + static_cast<ptrdiff_t>(f.cut));
     f.head_tokens =
         std::accumulate(snap.tokens.begin(), snap.tokens.begin() + static_cast<ptrdiff_t>(f.cut), size_t{0});

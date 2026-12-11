@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "base/env.h"
+#include "base/host_mem.h"
 #include "media/audio/diarize_merge.h"
 #include "media/audio/wav.h"
 #include "models/audio/registry.h"
@@ -58,8 +59,7 @@ std::string default_models_dir(const std::string& configured) {
 
 class NativeAsrBackend final : public AudioBackend {
 public:
-    NativeAsrBackend(std::unique_ptr<tona::models::audio::AudioModel> model, std::string diar_path)
-        : model_(std::move(model)), diar_path_(std::move(diar_path)) {}
+    explicit NativeAsrBackend(std::unique_ptr<tona::models::audio::AudioModel> model) : model_(std::move(model)) {}
 
     AudioResult<TranscriptionResult> transcribe(const std::vector<float>& pcm16k,
                                                 const TranscribeRequest& req) override {
@@ -91,45 +91,35 @@ public:
         return res;
     }
 
-    AudioResult<std::vector<SpeakerSpan>> diarize(const std::vector<float>& pcm16k, int max_speakers) override {
-        std::lock_guard lk(mu_);
+    AudioResult<std::vector<SpeakerSpan>> diarize(const std::vector<float>& /*pcm16k*/, int /*max_speakers*/) override {
         AudioResult<std::vector<SpeakerSpan>> res;
-        if (!diar_model_) {
-            std::error_code ec;
-            if (diar_path_.empty() || !fs::is_regular_file(diar_path_, ec)) {
-                res.error = {AudioErrorKind::ModelMissing, "audio_model_missing",
-                             "Audio diarization model not found. Install audio models via `tona setup`."};
-                return res;
-            }
-            try {
-                diar_model_ = tona::models::audio::load_cpu_model(diar_path_);
-            } catch (const std::exception& e) {
-                res.error = {AudioErrorKind::InferenceFailed, "native_diarize_load_failed", e.what()};
-                return res;
-            }
-        }
-        try {
-            tona::models::audio::AudioRunOptions opts;
-            opts.max_speakers = max_speakers;
-            const auto spans = diar_model_->diarize(pcm16k.data(), pcm16k.size(), opts);
-            res.value.reserve(spans.size());
-            for (const auto& sp : spans) {
-                res.value.push_back(SpeakerSpan{sp.speaker_id, sp.start_ms, sp.end_ms, sp.confidence});
-            }
-        } catch (const std::exception& e) {
-            res.error = {AudioErrorKind::InferenceFailed, "native_diarize_failed", e.what()};
-        }
+        res.error = {AudioErrorKind::InferenceFailed, "native_diarize_unrouted",
+                     "Native diarization is managed by AudioService"};
         return res;
     }
 
 private:
     std::mutex mu_;
     std::unique_ptr<tona::models::audio::AudioModel> model_;
-    std::string diar_path_;
-    std::unique_ptr<tona::models::audio::AudioModel> diar_model_;
 };
 
 }  // namespace
+
+struct AudioService::SharedDiarizer {
+    std::mutex mu;
+    std::unique_ptr<tona::models::audio::AudioModel> model;
+};
+
+size_t max_cached_audio_backends_for_ram(uint64_t host_ram_bytes) {
+    constexpr size_t kMinCached = 1;
+    constexpr size_t kMaxCached = 4;
+    constexpr uint64_t kBytesPerSlot = 16ULL << 30;  // 1 slot on <= 16 GB, scaling up to 4 on 64+ GB
+    if (host_ram_bytes == 0) return kMinCached;
+    const size_t scaled = static_cast<size_t>(std::min<uint64_t>(host_ram_bytes / kBytesPerSlot, kMaxCached));
+    return std::clamp(scaled, kMinCached, kMaxCached);
+}
+
+size_t default_max_cached_audio_backends() { return max_cached_audio_backends_for_ram(tona::base::total_ram_bytes()); }
 
 bool is_valid_audio_model_id(std::string_view model_id) {
     if (model_id.empty() || model_id.size() > 64) return false;
@@ -160,22 +150,76 @@ std::string resolve_audio_model_path(const std::string& model_id, const std::str
     return {};
 }
 
-AudioService::AudioService(ServiceConfig cfg) : cfg_(std::move(cfg)) {}
+AudioService::AudioService(ServiceConfig cfg)
+    : cfg_(std::move(cfg)),
+      max_cached_(cfg_.max_cached_backends > 0 ? cfg_.max_cached_backends : default_max_cached_audio_backends()) {}
 
 AudioService::AudioService(std::shared_ptr<AudioBackend> backend, ServiceConfig cfg)
-    : cfg_(std::move(cfg)), injected_(std::move(backend)) {}
+    : cfg_(std::move(cfg)),
+      max_cached_(cfg_.max_cached_backends > 0 ? cfg_.max_cached_backends : default_max_cached_audio_backends()),
+      injected_(std::move(backend)) {}
+
+AudioService::~AudioService() = default;
 
 AudioResult<std::shared_ptr<AudioBackend>> AudioService::create_backend_locked(const std::string& asr_path) const {
     AudioResult<std::shared_ptr<AudioBackend>> res;
-    const std::string diar_path = !cfg_.diarization_model_path.empty()
-                                      ? cfg_.diarization_model_path
-                                      : resolve_audio_model_path(cfg_.diarization_model, cfg_.models_dir);
     try {
-        res.value = std::make_shared<NativeAsrBackend>(tona::models::audio::load_cpu_model(asr_path), diar_path);
+        res.value = std::make_shared<NativeAsrBackend>(tona::models::audio::load_cpu_model(asr_path));
     } catch (const std::exception& e) {
         res.error = {AudioErrorKind::InferenceFailed, "native_audio_load_failed", e.what()};
     }
     return res;
+}
+
+void AudioService::touch_order_locked(const std::string& id) {
+    cache_order_.erase(std::remove(cache_order_.begin(), cache_order_.end(), id), cache_order_.end());
+    cache_order_.push_back(id);
+}
+
+size_t AudioService::evict_idle_locked(std::chrono::milliseconds max_idle, std::chrono::steady_clock::time_point now) {
+    size_t evicted = 0;
+    for (auto it = cache_.begin(); it != cache_.end();) {
+        if (now - it->second.last_used >= max_idle) {
+            const std::string id = it->first;
+            it = cache_.erase(it);
+            cache_order_.erase(std::remove(cache_order_.begin(), cache_order_.end(), id), cache_order_.end());
+            evicted++;
+        } else {
+            ++it;
+        }
+    }
+    if (diar_model_ && now - diar_last_used_ >= max_idle) {
+        diar_model_.reset();
+        evicted++;
+    }
+    return evicted;
+}
+
+size_t AudioService::evict_idle(std::chrono::milliseconds max_idle) {
+    std::lock_guard lk(mu_);
+    return evict_idle_locked(max_idle, std::chrono::steady_clock::now());
+}
+
+void AudioService::unload_all() {
+    std::lock_guard lk(mu_);
+    cache_.clear();
+    cache_order_.clear();
+    diar_model_.reset();
+}
+
+size_t AudioService::cached_backend_count() const {
+    std::lock_guard lk(mu_);
+    return cache_.size();
+}
+
+bool AudioService::has_diar_model() const {
+    std::lock_guard lk(mu_);
+    return diar_model_ != nullptr;
+}
+
+size_t AudioService::diar_load_count() const {
+    std::lock_guard lk(mu_);
+    return diar_loads_;
 }
 
 AudioResult<std::shared_ptr<AudioBackend>> AudioService::get_backend(const std::string& model_id) {
@@ -194,8 +238,12 @@ AudioResult<std::shared_ptr<AudioBackend>> AudioService::get_backend(const std::
         res.error = {AudioErrorKind::InvalidInput, "invalid_model", "Audio model identifier is invalid"};
         return res;
     }
+    const auto now = std::chrono::steady_clock::now();
+    if (cfg_.idle_unload.count() > 0) (void)evict_idle_locked(cfg_.idle_unload, now);
     if (auto it = cache_.find(effective_id); it != cache_.end()) {
-        res.value = it->second;
+        it->second.last_used = now;
+        touch_order_locked(effective_id);
+        res.value = it->second.backend;
         return res;
     }
     const std::string asr_path = (!cfg_.asr_model_path.empty() && effective_id == cfg_.default_model)
@@ -208,13 +256,66 @@ AudioResult<std::shared_ptr<AudioBackend>> AudioService::get_backend(const std::
     }
     auto created = create_backend_locked(asr_path);
     if (!created.ok()) return created;
-    if (cache_.size() >= kMaxCachedAudioBackends && !cache_order_.empty()) {
+    while (cache_.size() >= max_cached_ && !cache_order_.empty()) {
         cache_.erase(cache_order_.front());
         cache_order_.erase(cache_order_.begin());
     }
-    cache_[effective_id] = created.value;
+    cache_[effective_id] = CacheEntry{created.value, now};
     cache_order_.push_back(effective_id);
     return created;
+}
+
+AudioResult<std::shared_ptr<AudioService::SharedDiarizer>> AudioService::get_diarizer() {
+    std::lock_guard lk(mu_);
+    AudioResult<std::shared_ptr<SharedDiarizer>> res;
+    const auto now = std::chrono::steady_clock::now();
+    if (diar_model_) {
+        diar_last_used_ = now;
+        res.value = diar_model_;
+        return res;
+    }
+    const std::string diar_path = !cfg_.diarization_model_path.empty()
+                                      ? cfg_.diarization_model_path
+                                      : resolve_audio_model_path(cfg_.diarization_model, cfg_.models_dir);
+    std::error_code ec;
+    if (diar_path.empty() || !fs::is_regular_file(diar_path, ec)) {
+        res.error = {AudioErrorKind::ModelMissing, "audio_model_missing",
+                     "Audio diarization model not found. Install audio models via `tona setup`."};
+        return res;
+    }
+    try {
+        auto shared = std::make_shared<SharedDiarizer>();
+        shared->model = tona::models::audio::load_cpu_model(diar_path);
+        diar_model_ = shared;
+        diar_last_used_ = now;
+        diar_loads_++;
+        res.value = std::move(shared);
+    } catch (const std::exception& e) {
+        res.error = {AudioErrorKind::InferenceFailed, "native_diarize_load_failed", e.what()};
+    }
+    return res;
+}
+
+AudioResult<std::vector<SpeakerSpan>> AudioService::diarize_native(const std::vector<float>& pcm16k, int max_speakers) {
+    auto diar = get_diarizer();
+    AudioResult<std::vector<SpeakerSpan>> res;
+    if (!diar.ok()) {
+        res.error = std::move(diar.error);
+        return res;
+    }
+    std::lock_guard lk(diar.value->mu);
+    try {
+        tona::models::audio::AudioRunOptions opts;
+        opts.max_speakers = max_speakers;
+        const auto spans = diar.value->model->diarize(pcm16k.data(), pcm16k.size(), opts);
+        res.value.reserve(spans.size());
+        for (const auto& sp : spans) {
+            res.value.push_back(SpeakerSpan{sp.speaker_id, sp.start_ms, sp.end_ms, sp.confidence});
+        }
+    } catch (const std::exception& e) {
+        res.error = {AudioErrorKind::InferenceFailed, "native_diarize_failed", e.what()};
+    }
+    return res;
 }
 
 AudioResult<TranscriptionResult> AudioService::transcribe_bytes(std::string_view audio_bytes,
@@ -248,7 +349,8 @@ AudioResult<TranscriptionResult> AudioService::transcribe_bytes(std::string_view
         asr.value.duration_s = static_cast<double>(pcm.value.size()) / static_cast<double>(kTargetSampleRate);
     }
     if (req.diarize) {
-        auto diar = backend.value->diarize(pcm.value, req.max_speakers);
+        auto diar = injected_ ? backend.value->diarize(pcm.value, req.max_speakers)
+                              : diarize_native(pcm.value, req.max_speakers);
         if (!diar.ok()) {
             res.error = std::move(diar.error);
             return res;

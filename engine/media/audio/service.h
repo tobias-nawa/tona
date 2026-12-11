@@ -3,6 +3,8 @@
 // High-level AudioService: decode -> transcribe -> optional diarization merge (issue #47).
 #pragma once
 
+#include <chrono>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -14,7 +16,9 @@
 
 namespace tona::audio {
 
-inline constexpr size_t kMaxCachedAudioBackends = 8;
+// Rule 9 continuous cached ASR backend cap: 1 on <= 16 GB RAM, scaling by 1 per 16 GiB up to 4 on 64+ GB.
+size_t max_cached_audio_backends_for_ram(uint64_t host_ram_bytes);
+size_t default_max_cached_audio_backends();
 
 // Abstract speech-to-text and diarization backend so unit tests can inject deterministic mocks.
 class AudioBackend {
@@ -32,6 +36,10 @@ struct ServiceConfig {
     // Optional explicit local GGUF paths for CLI/tests (never populated from network requests).
     std::string asr_model_path;
     std::string diarization_model_path;
+    // 0: derive continuously from host RAM via default_max_cached_audio_backends().
+    size_t max_cached_backends = 0;
+    // Opportunistic idle eviction window for cached ASR/diarization models (0 disables automatic eviction).
+    std::chrono::milliseconds idle_unload{std::chrono::minutes(10)};
 };
 
 // Strict allowlist for network-supplied speech model ids: ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ without "..".
@@ -45,22 +53,46 @@ public:
     explicit AudioService(ServiceConfig cfg = {});
     // Test constructor injecting a deterministic AudioBackend (no GGUF needed).
     explicit AudioService(std::shared_ptr<AudioBackend> backend, ServiceConfig cfg = {});
+    ~AudioService();
 
     AudioResult<TranscriptionResult> transcribe_bytes(std::string_view audio_bytes, const std::string& filename,
                                                       const TranscribeRequest& req);
 
+    // Evicts cached ASR backends and the shared diarization model idle for at least max_idle. Returns evicted count.
+    size_t evict_idle(std::chrono::milliseconds max_idle);
+    // Immediately releases all cached ASR backends and the shared diarization model.
+    void unload_all();
+
     const ServiceConfig& config() const { return cfg_; }
     bool has_injected_backend() const { return injected_ != nullptr; }
+    size_t max_cached_backends() const { return max_cached_; }
+    size_t cached_backend_count() const;
+    bool has_diar_model() const;
+    size_t diar_load_count() const;
 
 private:
+    struct SharedDiarizer;
+    struct CacheEntry {
+        std::shared_ptr<AudioBackend> backend;
+        std::chrono::steady_clock::time_point last_used;
+    };
+
     AudioResult<std::shared_ptr<AudioBackend>> get_backend(const std::string& model_id);
     AudioResult<std::shared_ptr<AudioBackend>> create_backend_locked(const std::string& asr_path) const;
+    AudioResult<std::shared_ptr<SharedDiarizer>> get_diarizer();
+    AudioResult<std::vector<SpeakerSpan>> diarize_native(const std::vector<float>& pcm16k, int max_speakers);
+    size_t evict_idle_locked(std::chrono::milliseconds max_idle, std::chrono::steady_clock::time_point now);
+    void touch_order_locked(const std::string& id);
 
     ServiceConfig cfg_;
-    std::mutex mu_;
+    size_t max_cached_ = 1;
+    mutable std::mutex mu_;
     std::shared_ptr<AudioBackend> injected_;
-    std::map<std::string, std::shared_ptr<AudioBackend>> cache_;
+    std::map<std::string, CacheEntry> cache_;
     std::vector<std::string> cache_order_;
+    std::shared_ptr<SharedDiarizer> diar_model_;
+    std::chrono::steady_clock::time_point diar_last_used_{};
+    size_t diar_loads_ = 0;
 };
 
 }  // namespace tona::audio

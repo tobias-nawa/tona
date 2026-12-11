@@ -64,24 +64,41 @@ bool parse_hex64(std::string_view s, uint64_t& out) {
     return true;
 }
 
+#ifdef _WIN32
+bool write_all_win32(HANDLE h, const std::string& payload) {
+    size_t written = 0;
+    while (written < payload.size()) {
+        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(payload.size() - written, 0x7fffffffU));
+        DWORD n = 0;
+        if (!WriteFile(h, payload.data() + written, chunk, &n, nullptr) || n == 0) return false;
+        written += n;
+    }
+    return FlushFileBuffers(h) != 0;
+}
+#else
+bool write_and_sync_posix(int fd, const std::string& payload) {
+    size_t written = 0;
+    while (written < payload.size()) {
+        const ssize_t n = ::write(fd, payload.data() + written, payload.size() - written);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        written += static_cast<size_t>(n);
+    }
+    while (::fsync(fd) != 0) {
+        if (errno != EINTR) return false;
+    }
+    return true;
+}
+#endif
+
 bool write_tmp_file(const fs::path& tmp, const std::string& payload) {
 #ifdef _WIN32
     DeleteFileW(tmp.c_str());
     HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
                            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
-    size_t written = 0;
-    bool ok = true;
-    while (written < payload.size()) {
-        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(payload.size() - written, 0x7fffffffU));
-        DWORD n = 0;
-        if (!WriteFile(h, payload.data() + written, chunk, &n, nullptr) || n == 0) {
-            ok = false;
-            break;
-        }
-        written += n;
-    }
-    CloseHandle(h);
+    bool ok = write_all_win32(h, payload);
+    if (!CloseHandle(h)) ok = false;
     if (!ok) DeleteFileW(tmp.c_str());
     return ok;
 #else
@@ -90,17 +107,7 @@ bool write_tmp_file(const fs::path& tmp, const std::string& payload) {
     const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, static_cast<mode_t>(0600));
     if (fd < 0) return false;
     (void)::fchmod(fd, static_cast<mode_t>(0600));
-    size_t written = 0;
-    bool ok = true;
-    while (written < payload.size()) {
-        const ssize_t n = ::write(fd, payload.data() + written, payload.size() - written);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) {
-            ok = false;
-            break;
-        }
-        written += static_cast<size_t>(n);
-    }
+    bool ok = write_and_sync_posix(fd, payload);
     if (::close(fd) != 0) ok = false;
     if (!ok) (void)::unlink(tmp.c_str());
     return ok;

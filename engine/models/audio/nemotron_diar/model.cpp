@@ -215,11 +215,14 @@ std::vector<float> NemotronDiarModel::predict_frame_probs(const float* pcm16k, s
     out_frames_10ms = 0;
     if (!pcm16k || n_samples == 0) return {};
 
-    const dsp::MelSpectrogram mel = compute_diar_mel(hp_, w_, pcm16k, n_samples);
-    if (mel.n_frames <= 0) return {};
-
+    // Release full-duration mel spectrogram immediately after pre_encode_cpu before streaming AOSC runs.
     int t_80ms = 0;
-    const std::vector<float> emb = pre_encode_cpu(hp_, w_, mel, t_80ms, n_threads);
+    std::vector<float> emb;
+    {
+        const dsp::MelSpectrogram mel = compute_diar_mel(hp_, w_, pcm16k, n_samples);
+        if (mel.n_frames <= 0) return {};
+        emb = pre_encode_cpu(hp_, w_, mel, t_80ms, n_threads);
+    }
     if (t_80ms <= 0) return {};
 
     auto forward_fn = [&](const float* seq_emb, int t_total, int head_start, int head_count) {

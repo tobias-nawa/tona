@@ -220,6 +220,32 @@ bool ModelLifecycle::drain_and_unload() {
     return state_ == ModelState::Unloaded;
 }
 
+void ModelLifecycle::drain_unload_and_shutdown() {
+    {
+        std::unique_lock lk(mu_);
+        stop_ = true;
+        swapped_out_ = true;
+        unload_when_idle_ = true;
+        cv_.notify_all();
+        while (true) {
+            cv_.wait(lk, [&] {
+                return state_ != ModelState::Loading && state_ != ModelState::Unloading && active_leases_ == 0;
+            });
+            if (state_ == ModelState::Loaded) {
+                run_unload_locked(lk);
+                continue;
+            }
+            if (waiting_requesters_ > 0) {
+                cv_.wait(lk, [&] { return waiting_requesters_ == 0; });
+                continue;
+            }
+            break;
+        }
+        state_ = ModelState::Exiting;
+    }
+    cv_.notify_all();
+}
+
 void ModelLifecycle::shutdown() {
     {
         std::unique_lock lk(mu_);

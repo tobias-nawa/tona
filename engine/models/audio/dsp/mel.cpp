@@ -37,27 +37,33 @@ size_t reflect_index(int64_t idx, int64_t len) {
     return static_cast<size_t>(idx);
 }
 
-std::vector<float> apply_preemph_and_pad(const float* pcm, size_t n_samples, float pre_emphasis, int pad,
-                                         PadMode pad_mode) {
-    std::vector<float> y(n_samples);
-    if (n_samples > 0) {
-        y[0] = pcm[0];
-        for (size_t i = 1; i < n_samples; ++i) {
-            y[i] = pcm[i] - pre_emphasis * pcm[i - 1];
+inline float preemph_sample(const float* pcm, size_t idx, float pre_emphasis) {
+    return idx == 0 ? pcm[0] : (pcm[idx] - pre_emphasis * pcm[idx - 1]);
+}
+
+void fill_windowed_frame(const float* pcm, size_t n_samples, int64_t frame_start, const float* window,
+                         const MelConfig& cfg, float* out_frame) {
+    const int64_t len = static_cast<int64_t>(n_samples);
+    const int n_fft = cfg.n_fft;
+    const float pre_emphasis = cfg.pre_emphasis;
+    if (frame_start >= 1 && frame_start + n_fft <= len) {
+        const size_t base = static_cast<size_t>(frame_start);
+        for (int i = 0; i < n_fft; ++i) {
+            const size_t s = base + static_cast<size_t>(i);
+            out_frame[static_cast<size_t>(i)] = (pcm[s] - pre_emphasis * pcm[s - 1]) * window[static_cast<size_t>(i)];
         }
+        return;
     }
-    std::vector<float> padded(n_samples + static_cast<size_t>(2 * pad), 0.0f);
-    for (size_t i = 0; i < n_samples; ++i) {
-        padded[static_cast<size_t>(pad) + i] = y[i];
-    }
-    if (pad_mode == PadMode::Reflect && n_samples > 1) {
-        const int64_t len = static_cast<int64_t>(n_samples);
-        for (int i = 0; i < pad; ++i) {
-            padded[static_cast<size_t>(i)] = y[reflect_index(i - pad, len)];
-            padded[static_cast<size_t>(pad) + n_samples + static_cast<size_t>(i)] = y[reflect_index(len + i, len)];
+    for (int i = 0; i < n_fft; ++i) {
+        const int64_t s = frame_start + i;
+        float val = 0.0f;
+        if (s >= 0 && s < len) {
+            val = preemph_sample(pcm, static_cast<size_t>(s), pre_emphasis);
+        } else if (cfg.pad_mode == PadMode::Reflect && len > 1) {
+            val = preemph_sample(pcm, reflect_index(s, len), pre_emphasis);
         }
+        out_frame[static_cast<size_t>(i)] = val * window[static_cast<size_t>(i)];
     }
-    return padded;
 }
 
 std::vector<float> resolve_padded_window(const MelConfig& cfg) {
@@ -139,7 +145,6 @@ MelSpectrogram compute_mel_spectrogram(const float* pcm, size_t n_samples, const
     out.data.resize(static_cast<size_t>(out.n_frames) * cfg.n_mels);
 
     const int pad = cfg.n_fft / 2;
-    const std::vector<float> padded = apply_preemph_and_pad(pcm, n_samples, cfg.pre_emphasis, pad, cfg.pad_mode);
     const std::vector<float> window = resolve_padded_window(cfg);
     const std::vector<float> fb =
         !cfg.custom_mel_fb.empty()
@@ -156,10 +161,8 @@ MelSpectrogram compute_mel_spectrogram(const float* pcm, size_t n_samples, const
     std::vector<float> scratch_im(static_cast<size_t>(cfg.n_fft));
 
     for (int t = 0; t < out.n_frames; ++t) {
-        const size_t start = static_cast<size_t>(t) * static_cast<size_t>(cfg.hop_length);
-        for (int i = 0; i < cfg.n_fft; ++i) {
-            frame[static_cast<size_t>(i)] = padded[start + static_cast<size_t>(i)] * window[static_cast<size_t>(i)];
-        }
+        const int64_t frame_start = static_cast<int64_t>(t) * static_cast<int64_t>(cfg.hop_length) - pad;
+        fill_windowed_frame(pcm, n_samples, frame_start, window.data(), cfg, frame.data());
         plan.rfft_power(frame.data(), power.data(), scratch_re, scratch_im);
         float* dst = out.data.data() + static_cast<size_t>(t) * cfg.n_mels;
         for (int m = 0; m < cfg.n_mels; ++m) {

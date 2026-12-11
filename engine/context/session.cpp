@@ -3,7 +3,6 @@
 #include "context/session.h"
 
 #include <algorithm>
-#include <charconv>
 #include <limits>
 
 #include "context/extractor.h"
@@ -69,71 +68,36 @@ size_t resolve_total_archive_cap(size_t archive_cap, size_t explicit_total) {
     return archive_cap * kDefaultGlobalArchiveFactor;
 }
 
-bool evict_lowest_archive_entry(std::shared_ptr<std::vector<ArchiveEntry>>& arc_ptr, size_t& session_chars,
-                                size_t& total_chars) {
-    if (!arc_ptr || arc_ptr->empty()) return false;
+// Evicts lowest-score archive entries from a single victim session with one copy instead of O(K * M) copies.
+bool evict_archive_from_victim(std::shared_ptr<std::vector<ArchiveEntry>>& arc_ptr, size_t& session_chars,
+                               size_t& total_chars, size_t cap) {
+    if (!arc_ptr || arc_ptr->empty() || total_chars <= cap) return false;
     auto copy = std::make_shared<std::vector<ArchiveEntry>>(*arc_ptr);
-    const auto victim = std::min_element(
-        copy->begin(), copy->end(), [](const ArchiveEntry& a, const ArchiveEntry& b) { return a.score < b.score; });
-    const size_t drop = victim->chars;
-    copy->erase(victim);
-    arc_ptr = std::move(copy);
-    session_chars -= std::min(session_chars, drop);
-    total_chars -= std::min(total_chars, drop);
-    return true;
+    bool removed_any = false;
+    while (total_chars > cap && !copy->empty()) {
+        const auto victim = std::min_element(
+            copy->begin(), copy->end(), [](const ArchiveEntry& a, const ArchiveEntry& b) { return a.score < b.score; });
+        const size_t drop = victim->chars;
+        copy->erase(victim);
+        session_chars -= std::min(session_chars, drop);
+        total_chars -= std::min(total_chars, drop);
+        removed_any = true;
+    }
+    if (removed_any) arc_ptr = std::move(copy);
+    return removed_any;
 }
 
-struct SessionKey {
-    uint64_t id = 0;
-    uint64_t fp = 0;
-    bool has_fp = false;
-    bool valid = false;
-};
-
-SessionKey parse_session_key(std::string_view raw) {
-    SessionKey k;
-    if (raw.starts_with("session-")) {
-        const std::string_view num = raw.substr(8);
-        if (num.empty()) return k;
-        const auto res = std::from_chars(num.data(), num.data() + num.size(), k.id);
-        k.valid = (res.ec == std::errc{} && res.ptr == num.data() + num.size() && k.id > 0);
-        return k;
+std::unordered_set<uint64_t> collect_live_keys(const std::vector<Section>& sections,
+                                               const std::shared_ptr<std::vector<ArchiveEntry>>& archive) {
+    std::unordered_set<uint64_t> live;
+    live.reserve(sections.size() + (archive ? archive->size() : 0));
+    for (const auto& sec : sections) {
+        if (sec.closed) live.insert(sec.key);
     }
-    if (raw.empty() || raw.size() > 16) return k;
-    uint64_t v = 0;
-    for (const char ch : raw) {
-        uint64_t digit = 0;
-        if (ch >= '0' && ch <= '9') {
-            digit = static_cast<uint64_t>(ch - '0');
-        } else if (ch >= 'a' && ch <= 'f') {
-            digit = static_cast<uint64_t>(ch - 'a') + 10ULL;
-        } else if (ch >= 'A' && ch <= 'F') {
-            digit = static_cast<uint64_t>(ch - 'A') + 10ULL;
-        } else {
-            return k;
-        }
-        v = (v << 4) | digit;
+    if (archive) {
+        for (const auto& e : *archive) live.insert(e.key);
     }
-    k.fp = v;
-    k.has_fp = true;
-    k.valid = true;
-    return k;
-}
-
-MutateResult apply_ledger_action(Ledger& ledger, const std::string& item_id, LedgerAction action) {
-    MutateResult res;
-    res.session_found = true;
-    if (!ledger.find(item_id)) return res;
-    res.item_found = true;
-    if (action == LedgerAction::Pin) {
-        res.ok = ledger.set_pinned(item_id, true);
-    } else if (action == LedgerAction::Unpin) {
-        res.ok = ledger.set_pinned(item_id, false);
-    } else {
-        res.ok = ledger.forget_by_id(item_id);
-    }
-    if (const LedgerItem* updated = ledger.find(item_id)) res.item = *updated;
-    return res;
+    return live;
 }
 
 }  // namespace
@@ -256,20 +220,44 @@ void SessionStore::enforce_total_archive_cap(uint64_t active_id) {
                 victim = &(*it->second);
             }
         }
-        if (!victim || !evict_lowest_archive_entry(victim->archive, victim->archive_chars, total)) break;
+        if (!victim || !evict_archive_from_victim(victim->archive, victim->archive_chars, total, total_archive_cap_)) {
+            break;
+        }
+        prune_stale_terms(*victim);
     }
 }
 
+void SessionStore::prune_stale_terms(Session& s) {
+    if (!s.terms || s.terms->empty()) return;
+    const auto live = collect_live_keys(s.sections, s.archive);
+    const bool has_stale =
+        std::any_of(s.terms->begin(), s.terms->end(), [&](const auto& kv) { return !live.contains(kv.first); });
+    if (!has_stale) return;
+    auto idx = std::make_shared<TermIndex>();
+    idx->reserve(live.size());
+    for (const auto& [k, v] : *s.terms) {
+        if (live.contains(k)) (*idx)[k] = v;
+    }
+    s.terms = std::move(idx);
+}
+
 void SessionStore::index_terms(Session& s) {
-    bool dirty = false;
+    const auto live = collect_live_keys(s.sections, s.archive);
+    bool need_add = false;
     for (const auto& sec : s.sections) {
         if (sec.closed && !s.terms->contains(sec.key)) {
-            dirty = true;
+            need_add = true;
             break;
         }
     }
-    if (!dirty) return;
-    auto idx = std::make_shared<TermIndex>(*s.terms);
+    const bool has_stale =
+        std::any_of(s.terms->begin(), s.terms->end(), [&](const auto& kv) { return !live.contains(kv.first); });
+    if (!need_add && !has_stale) return;
+    auto idx = std::make_shared<TermIndex>();
+    idx->reserve(live.size());
+    for (const auto& [k, v] : *s.terms) {
+        if (live.contains(k)) (*idx)[k] = v;
+    }
     for (const auto& sec : s.sections) {
         if (sec.closed && !idx->contains(sec.key)) {
             (*idx)[sec.key] = sorted_terms(s.msgs, sec.first, sec.last);
@@ -338,14 +326,15 @@ Snapshot SessionStore::observe(const std::vector<Message>& msgs, const TokenCoun
     return snap;
 }
 
-void SessionStore::set_frozen(uint64_t id, Frozen f) {
+bool SessionStore::set_frozen(uint64_t id, Frozen f) {
     std::lock_guard lk(mu_);
     const auto it = by_id_.find(id);
-    if (it == by_id_.end()) return;
+    if (it == by_id_.end()) return false;
     Session& s = *it->second;
-    f.prefix = prefix_hash(s.hashes, f.cut);
+    if (f.cut == 0 || f.cut > s.hashes.size() || prefix_hash(s.hashes, f.cut) != f.prefix) return false;
     s.frozen = std::move(f);
     s.recalled = Recalled{};
+    return true;
 }
 
 void SessionStore::set_recalled(uint64_t id, Recalled r) {
@@ -421,48 +410,6 @@ bool SessionStore::store_summary(uint64_t id, uint64_t key, SectionSummary sm, c
         (void)persist_->save(s.fingerprint, s.summaries, s.ledger, s.updated_epoch_s, s.tenant_hash);
     }
     return true;
-}
-
-std::vector<LedgerSessionSnapshot> SessionStore::ledger_sessions() const {
-    std::lock_guard lk(mu_);
-    std::vector<LedgerSessionSnapshot> out;
-    out.reserve(sessions_.size());
-    for (const auto& s : sessions_) out.push_back({s.id, s.fingerprint, s.updated_epoch_s, s.ledger});
-    std::sort(out.begin(), out.end(), [](const LedgerSessionSnapshot& a, const LedgerSessionSnapshot& b) {
-        return a.updated_epoch_s > b.updated_epoch_s;
-    });
-    return out;
-}
-
-MutateResult SessionStore::mutate_ledger_item(std::string_view session_id, const std::string& item_id,
-                                              LedgerAction action) {
-    const SessionKey key = parse_session_key(session_id);
-    if (!key.valid || item_id.empty()) return {};
-    std::lock_guard lk(mu_);
-    for (auto& s : sessions_) {
-        const bool match = key.has_fp ? (s.fingerprint == key.fp) : (s.id == key.id);
-        if (!match) continue;
-        const MutateResult res = apply_ledger_action(s.ledger, item_id, action);
-        if (res.ok) {
-            s.frozen = Frozen{};
-            s.recalled = Recalled{};
-            s.updated_epoch_s = session_epoch_now_s();
-            if (persist_ && persist_->active() && s.fingerprint != 0) {
-                (void)persist_->save(s.fingerprint, s.summaries, s.ledger, s.updated_epoch_s, s.tenant_hash);
-            }
-        }
-        return res;
-    }
-    if (key.has_fp && persist_ && persist_->active()) {
-        std::unordered_map<uint64_t, SectionSummary> summaries;
-        Ledger ledger;
-        uint64_t stored_tenant = 0;
-        if (!persist_->load(key.fp, summaries, ledger, std::nullopt, &stored_tenant)) return {};
-        const MutateResult res = apply_ledger_action(ledger, item_id, action);
-        if (res.ok) (void)persist_->save(key.fp, summaries, ledger, session_epoch_now_s(), stored_tenant);
-        return res;
-    }
-    return {};
 }
 
 void SessionStore::clear() {

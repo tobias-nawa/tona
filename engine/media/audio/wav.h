@@ -32,6 +32,7 @@ public:
 
     bool push(const float* samples, size_t count);
     bool finish();
+    void reserve_output(size_t count);
 
     bool overflowed() const { return overflow_; }
     std::vector<float>& output() { return out_; }

@@ -49,15 +49,32 @@ constexpr double TIERED_CACHE_MIN_GB = 1.5;
 
 // RAM the process already holds (anonymous and shared, e.g. pinned buffers), in bytes
 inline long long ram_held_bytes();
+// Total physical RAM of the machine in bytes (0 if unreadable)
+inline double total_ram_bytes();
 
-// RAM for stashed sequences: TONA_PROMPT_RAM_GB, otherwise 12 GB; with TONA_RAM_GB what is left after the backend has
-// loaded, at most a quarter of the limit (the rest stays page cache), 1 to 12 GB. Call only after the backend has
-// been created
+// Continuous prompt-stash RAM budget for a given host RAM, optional TONA_RAM_GB (< 0: unset), and process held RAM
+// (all in decimal GB). Without TONA_RAM_GB, scales at 20% of host RAM clamped to [0.5, 12.0] GB (4.0 GB fallback if
+// unreadable). With TONA_RAM_GB, caps at min(left, limit / 4) and returns 0.0 when left < PROMPT_MIN_GB so tight
+// TONA_RAM_GB limits are never exceeded.
+inline double prompt_ram_gb_for(double total_gb, double limit_gb, double held_gb) {
+    constexpr double kMaxPromptGb = 12.0;
+    constexpr double kMinUnsetGb = 0.5;
+    constexpr double kFallbackUnsetGb = 4.0;
+    constexpr double kHostRamFraction = 0.20;
+    if (limit_gb < 0.0) {
+        if (total_gb <= 0.0) return kFallbackUnsetGb;
+        return std::clamp(total_gb * kHostRamFraction, kMinUnsetGb, kMaxPromptGb);
+    }
+    const double left = limit_gb - RAM_SLACK_GB - std::max(0.0, held_gb);
+    if (left < PROMPT_MIN_GB) return 0.0;
+    return std::clamp(std::min(left, limit_gb / 4.0), PROMPT_MIN_GB, kMaxPromptGb);
+}
+
+// RAM for stashed sequences: TONA_PROMPT_RAM_GB, otherwise derived continuously from total_ram_bytes() (or TONA_RAM_GB
+// headroom after backend load). Call only after the backend has been created.
 inline double prompt_ram_gb() {
     if (const double v = env_gb("TONA_PROMPT_RAM_GB"); v >= 0) return v;
-    if (ram_limit_gb() < 0) return 12.0;
-    const double left = ram_limit_gb() - RAM_SLACK_GB - ram_held_bytes() / 1e9;
-    return std::clamp(std::min(left, ram_limit_gb() / 4), PROMPT_MIN_GB, 12.0);
+    return prompt_ram_gb_for(total_ram_bytes() / 1e9, ram_limit_gb(), static_cast<double>(ram_held_bytes()) / 1e9);
 }
 
 // Part of it to keep free already when pinning the experts: TONA_PROMPT_RAM_GB or the minimum
