@@ -238,8 +238,18 @@ func saveLastNotifiedVersion(dataDir, version string) {
 	}
 }
 
+func (d *Daemon) saveLastNotifiedVersion(version string) bool {
+	_, _, release, ok := d.beginStoreOp()
+	if !ok {
+		return false
+	}
+	defer release()
+	saveLastNotifiedVersion(d.cfg.DataDir, version)
+	return true
+}
+
 func (d *Daemon) checkCachedUpdate(ctx context.Context, now time.Time) {
-	if d.cfg.Notifier == nil {
+	if d.cfg.Notifier == nil || d.isStoresPaused() {
 		return
 	}
 	statePath := d.cfg.UpdateStatePath
@@ -270,10 +280,12 @@ func (d *Daemon) checkCachedUpdate(ctx context.Context, now time.Time) {
 		}
 		return
 	}
+	if !d.saveLastNotifiedVersion(ver) {
+		return
+	}
 	d.mu.Lock()
 	d.lastNotifiedVersion = ver
 	d.mu.Unlock()
-	saveLastNotifiedVersion(d.cfg.DataDir, ver)
 }
 
 func (d *Daemon) cachedUpdateVersionByStat(statePath string) (string, bool) {

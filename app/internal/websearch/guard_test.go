@@ -165,3 +165,84 @@ func TestPrivacyGuardDefeatsPaddingDummyIdentsLongQueriesAndLocalDocs(t *testing
 		t.Fatalf("blocked queries reached provider: %v", prov.recorded())
 	}
 }
+
+type staticSearcher struct {
+	hits []LocalHit
+}
+
+func (s staticSearcher) SearchLocal(string, int) ([]LocalHit, error) {
+	return s.hits, nil
+}
+
+func TestPrivacyGuardUTF8WordBoundaries(t *testing.T) {
+	tokenCases := []struct {
+		name   string
+		hay    string
+		needle string
+		want   bool
+	}{
+		{"typographic quotes", "iban \u201cde89370400440532013000\u201d verified", "de89370400440532013000", true},
+		{"em dash suffix", "invoice inv-2026-991\u2014paid yesterday", "inv-2026-991", true},
+		{"euro suffix", "total 12345\u20ac due", "12345", true},
+		{"guillemets", "code \u00absecret\u00bb shared", "secret", true},
+		{"cjk period", "status projektx\u3002", "projektx", true},
+		{"ascii letter suffix non-match", "ref de89370400440532013000x", "de89370400440532013000", false},
+		{"umlaut prefix non-match", "word \u00e4secret here", "secret", false},
+		{"umlaut suffix non-match", "word secret\u00f6 here", "secret", false},
+		{"digit suffix non-match", "code projektx2", "projektx", false},
+		{"non-match then valid match", "\u00e4secret then \u00absecret\u00bb", "secret", true},
+	}
+	for _, tc := range tokenCases {
+		if got := containsToken(tc.hay, tc.needle); got != tc.want {
+			t.Errorf("%s: containsToken(%q, %q) = %v, want %v", tc.name, tc.hay, tc.needle, got, tc.want)
+		}
+	}
+
+	g := &PrivacyGuard{
+		Local: staticSearcher{
+			hits: []LocalHit{
+				{
+					Kind:  "note",
+					Src:   "finance",
+					Title: "Finance",
+					Text:  "Account \u201cDE89370400440532013000\u201d INV-2026-991\u2014paid amount 12345\u20ac \u00absecret\u00bb ProjektX\u3002",
+				},
+			},
+		},
+	}
+	leakQueries := []string{
+		"check DE89370400440532013000 balance",
+		"lookup INV-2026-991 status",
+		"transfer 12345 details",
+		"secret ProjektX roadmap",
+	}
+	for _, q := range leakQueries {
+		res := g.CheckQueries([]string{q})
+		if !res.Triggered {
+			t.Errorf("CheckQueries(%q) did not trigger on UTF-8 bounded local token", q)
+		}
+	}
+
+	nonMatchGuard := &PrivacyGuard{
+		Local: staticSearcher{
+			hits: []LocalHit{
+				{
+					Kind:  "note",
+					Src:   "other",
+					Title: "Other",
+					Text:  "DE89370400440532013000X \u00e4secret ProjektX2",
+				},
+			},
+		},
+	}
+	safeQueries := []string{
+		"check DE89370400440532013000 balance",
+		"secret ProjektX roadmap",
+	}
+	for _, q := range safeQueries {
+		res := nonMatchGuard.CheckQueries([]string{q})
+		if res.Triggered {
+			t.Errorf("CheckQueries(%q) false-positive triggered: %+v", q, res)
+		}
+	}
+}

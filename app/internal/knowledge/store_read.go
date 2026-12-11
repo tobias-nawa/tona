@@ -241,7 +241,7 @@ func (s *Store) Watermarks(prefix string) (map[string]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	keyPrefix := "wm:" + prefix + ":"
-	rows, err := s.db.Query(`SELECT k, v FROM meta WHERE k LIKE ?`, keyPrefix+"%")
+	rows, err := s.db.Query(`SELECT k, v FROM meta WHERE k LIKE ? ESCAPE '\'`, escapeLike(keyPrefix)+"%")
 	if err != nil {
 		return nil, err
 	}

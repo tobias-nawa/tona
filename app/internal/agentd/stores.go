@@ -15,9 +15,9 @@ import (
 // ErrStoresPaused indicates tona-agent has temporarily closed its workspace handles for backup restore.
 var ErrStoresPaused = errors.New("agent stores are paused")
 
-// PauseStores waits for running background agent jobs to finish and closes workspace store handles
-// so tona-app can swap the workspace directory cleanly during backup restore (Windows sharing / POSIX inode safety).
-// If ctx expires before running jobs drain, storesPaused is reverted so the daemon does not remain stuck paused.
+// PauseStores waits for in-flight store operations and running background agent jobs to finish, then closes
+// workspace store handles so tona-app can swap the workspace directory cleanly during backup restore.
+// If ctx expires before in-flight work drains, storesPaused is reverted so the daemon does not remain stuck paused.
 func (d *Daemon) PauseStores(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -35,12 +35,13 @@ func (d *Daemon) PauseStores(ctx context.Context) error {
 	d.storesDraining = true
 	d.storeMu.Unlock()
 
-	// Wait outside storeMu so any in-flight job can finish recording its run history and close temporary stores.
+	// Wait outside storeMu so active ticks, handlers, and jobs can finish cleanly before closing stores.
+	if err := d.waitOpsContext(ctx); err != nil {
+		d.revertPauseDrain()
+		return err
+	}
 	if err := d.waitJobsContext(ctx); err != nil {
-		d.storeMu.Lock()
-		d.storesPaused = false
-		d.storesDraining = false
-		d.storeMu.Unlock()
+		d.revertPauseDrain()
 		return err
 	}
 
@@ -61,6 +62,13 @@ func (d *Daemon) PauseStores(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+func (d *Daemon) revertPauseDrain() {
+	d.storeMu.Lock()
+	d.storesPaused = false
+	d.storesDraining = false
+	d.storeMu.Unlock()
 }
 
 // ResumeStores reopens the workspace schedule store and notification policy after backup restore or rollback.
@@ -122,6 +130,79 @@ func (d *Daemon) Close() error {
 	err := d.cfg.Store.Close()
 	d.cfg.Store = nil
 	return err
+}
+
+func (d *Daemon) beginStoreOp() (*schedule.Store, *notify.Policy, func(), bool) {
+	d.storeMu.Lock()
+	if d.storesPaused {
+		d.storeMu.Unlock()
+		return nil, nil, nil, false
+	}
+	st, pol := d.cfg.Store, d.cfg.Policy
+	if d.activeOps == 0 {
+		d.opsDone = make(chan struct{})
+	}
+	d.activeOps++
+	d.storeMu.Unlock()
+	return st, pol, d.endStoreOp, true
+}
+
+func (d *Daemon) endStoreOp() {
+	d.storeMu.Lock()
+	d.activeOps--
+	if d.activeOps == 0 && d.opsDone != nil {
+		close(d.opsDone)
+		d.opsDone = nil
+	}
+	d.storeMu.Unlock()
+}
+
+func (d *Daemon) waitOpsContext(ctx context.Context) error {
+	for {
+		d.storeMu.Lock()
+		if d.activeOps == 0 {
+			d.storeMu.Unlock()
+			return nil
+		}
+		done := d.opsDone
+		d.storeMu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func (d *Daemon) acquireStore() (*schedule.Store, func(), bool) {
+	st, _, release, ok := d.beginStoreOp()
+	if !ok {
+		return nil, nil, false
+	}
+	if st == nil {
+		release()
+		return nil, nil, false
+	}
+	return st, release, true
+}
+
+func (d *Daemon) acquirePolicy() (*notify.Policy, func(), bool) {
+	_, pol, release, ok := d.beginStoreOp()
+	if !ok {
+		return nil, nil, false
+	}
+	if pol == nil {
+		release()
+		return nil, nil, false
+	}
+	return pol, release, true
+}
+
+func (d *Daemon) isStoresPaused() bool {
+	d.storeMu.RLock()
+	paused := d.storesPaused
+	d.storeMu.RUnlock()
+	return paused
 }
 
 func (d *Daemon) storeForRead() (*schedule.Store, bool) {

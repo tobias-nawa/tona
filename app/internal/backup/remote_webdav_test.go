@@ -280,3 +280,63 @@ func mustOpenFile(t *testing.T, p string) io.ReadCloser {
 func openReadFile(p string) (io.ReadCloser, error) {
 	return openOSFile(p)
 }
+
+func TestWebDAVJoinURLEscapesOnce(t *testing.T) {
+	cases := []struct {
+		name     string
+		baseURL  string
+		prefix   string
+		filename string
+		wantCol  string
+		wantFile string
+	}{
+		{
+			name:     "spaces in prefix",
+			baseURL:  "https://dav.example.com/dav",
+			prefix:   "Tona Backups",
+			filename: "tona-backup-2026-12-01-020000.tona-backup",
+			wantCol:  "https://dav.example.com/dav/Tona%20Backups/",
+			wantFile: "https://dav.example.com/dav/Tona%20Backups/tona-backup-2026-12-01-020000.tona-backup",
+		},
+		{
+			name:     "utf8 umlaut prefix",
+			baseURL:  "https://dav.example.com/dav",
+			prefix:   "B\u00fcro/Backups",
+			filename: "tona-backup-2026-12-01-020000.tona-backup",
+			wantCol:  "https://dav.example.com/dav/B%C3%BCro/Backups/",
+			wantFile: "https://dav.example.com/dav/B%C3%BCro/Backups/tona-backup-2026-12-01-020000.tona-backup",
+		},
+		{
+			name:     "hash query percent in prefix",
+			baseURL:  "https://dav.example.com/my%20dav",
+			prefix:   "a#b/c?d/100%",
+			filename: "tona-backup-2026-12-01-020000.tona-backup",
+			wantCol:  "https://dav.example.com/my%20dav/a%23b/c%3Fd/100%25/",
+			wantFile: "https://dav.example.com/my%20dav/a%23b/c%3Fd/100%25/tona-backup-2026-12-01-020000.tona-backup",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			target, err := NewWebDAVTarget(WebDAVConfig{
+				URL:      tc.baseURL,
+				Prefix:   tc.prefix,
+				Username: "alice",
+				AuthMode: WebDAVAuthBasic,
+			}, "secret")
+			if err != nil {
+				t.Fatalf("NewWebDAVTarget: %v", err)
+			}
+			gotCol := target.collectionURL()
+			if gotCol != tc.wantCol {
+				t.Errorf("collectionURL() = %q, want %q", gotCol, tc.wantCol)
+			}
+			if strings.Contains(gotCol, "%2520") || strings.Contains(gotCol, "%25C3") {
+				t.Errorf("collectionURL() double-escaped: %q", gotCol)
+			}
+			gotFile := target.fileURL(tc.filename)
+			if gotFile != tc.wantFile {
+				t.Errorf("fileURL() = %q, want %q", gotFile, tc.wantFile)
+			}
+		})
+	}
+}

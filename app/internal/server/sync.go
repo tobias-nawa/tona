@@ -234,7 +234,7 @@ func (s *api) applyNoteSaveOp(store *syncstore.Store, op syncpkg.PushOp, now tim
 	if isLocal {
 		return rejectedResult(op.OpID, req.notePath, "note is local-only")
 	}
-	curRev, err := store.SyncNoteRev(syncstore.NoteLiveState{
+	curRev, err := s.syncNoteRev(store, syncstore.NoteLiveState{
 		Path: info.Path, ContentHash: info.ContentRev, VersionCount: info.VersionCount,
 		UpdatedAt: info.ModTime.UTC().Format(time.RFC3339),
 	})
@@ -278,7 +278,7 @@ func (s *api) finishSyncedNoteSave(store *syncstore.Store, opID, notePath string
 	if err != nil {
 		return rejectedResult(opID, notePath, "could not read saved note")
 	}
-	rev, err := store.SyncNoteRev(syncstore.NoteLiveState{
+	rev, err := s.syncNoteRev(store, syncstore.NoteLiveState{
 		Path: info.Path, ContentHash: info.ContentRev, VersionCount: info.VersionCount,
 		UpdatedAt: now.UTC().Format(time.RFC3339),
 	})
@@ -310,7 +310,7 @@ func (s *api) saveNoteConflictCopy(store *syncstore.Store, req noteConflictReq) 
 			return rejectedResult(req.opID, req.origPath, "could not create conflict copy")
 		}
 		if info, _, infoErr := s.cfg.Notes.PageSyncInfo(pg.Path); infoErr == nil {
-			_, _ = store.SyncNoteRev(syncstore.NoteLiveState{
+			_, _ = s.syncNoteRev(store, syncstore.NoteLiveState{
 				Path: info.Path, ContentHash: info.ContentRev, VersionCount: info.VersionCount,
 				UpdatedAt: req.now.UTC().Format(time.RFC3339),
 			})

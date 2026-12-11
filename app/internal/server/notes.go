@@ -85,6 +85,10 @@ func (s *api) attachNoteSyncRev(pg *notes.Page) {
 	if s.cfg.Sync == nil || s.cfg.Notes == nil || pg.Virtual || pg.Scope == notes.ScopeLocal {
 		return
 	}
+	if s.sync != nil {
+		s.sync.notesMu.Lock()
+		defer s.sync.notesMu.Unlock()
+	}
 	info, isLocal, err := s.cfg.Notes.PageSyncInfo(pg.Path)
 	if err != nil || isLocal {
 		return

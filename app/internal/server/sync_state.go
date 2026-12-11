@@ -14,15 +14,19 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/syncstore"
 )
 
-// syncState caches last-reconciled store generation counters for GET /api/sync.
+// syncState serializes per-domain sync reconciliation and caches last-reconciled store generations for GET /api/sync.
 type syncState struct {
-	genMu    sync.Mutex
+	notesMu  sync.Mutex
 	notesPtr *notes.Store
 	notesGen uint64
 	notesOK  bool
-	docsPtr  *documents.Store
-	docsGen  uint64
-	docsOK   bool
+
+	docsMu  sync.Mutex
+	docsPtr *documents.Store
+	docsGen uint64
+	docsOK  bool
+
+	chatsMu  sync.Mutex
 	chatsPtr *chats.Store
 	chatsGen uint64
 	chatsOK  bool
@@ -32,43 +36,12 @@ func newSyncState() *syncState {
 	return &syncState{}
 }
 
-func (st *syncState) needsReconcileNotes(ns *notes.Store) (uint64, bool) {
-	gen := ns.Gen()
-	st.genMu.Lock()
-	defer st.genMu.Unlock()
-	return gen, !st.notesOK || st.notesPtr != ns || st.notesGen != gen
-}
-
-func (st *syncState) markNotesReconciled(ns *notes.Store, gen uint64) {
-	st.genMu.Lock()
-	st.notesPtr, st.notesGen, st.notesOK = ns, gen, true
-	st.genMu.Unlock()
-}
-
-func (st *syncState) needsReconcileDocs(ds *documents.Store) (uint64, bool) {
-	gen := ds.Gen()
-	st.genMu.Lock()
-	defer st.genMu.Unlock()
-	return gen, !st.docsOK || st.docsPtr != ds || st.docsGen != gen
-}
-
-func (st *syncState) markDocsReconciled(ds *documents.Store, gen uint64) {
-	st.genMu.Lock()
-	st.docsPtr, st.docsGen, st.docsOK = ds, gen, true
-	st.genMu.Unlock()
-}
-
-func (st *syncState) needsReconcileChats(cs *chats.Store) (uint64, bool) {
-	gen := cs.Gen()
-	st.genMu.Lock()
-	defer st.genMu.Unlock()
-	return gen, !st.chatsOK || st.chatsPtr != cs || st.chatsGen != gen
-}
-
-func (st *syncState) markChatsReconciled(cs *chats.Store, gen uint64) {
-	st.genMu.Lock()
-	st.chatsPtr, st.chatsGen, st.chatsOK = cs, gen, true
-	st.genMu.Unlock()
+func (s *api) syncNoteRev(store *syncstore.Store, state syncstore.NoteLiveState) (int64, error) {
+	if s.sync != nil {
+		s.sync.notesMu.Lock()
+		defer s.sync.notesMu.Unlock()
+	}
+	return store.SyncNoteRev(state)
 }
 
 func (s *api) newSyncCoordinator() *syncstore.SyncCoordinator {
@@ -87,27 +60,35 @@ func (d *notesSyncDomain) Name() string      { return "notes" }
 func (d *notesSyncDomain) OpKinds() []string { return []string{syncpkg.OpNoteSave} }
 
 func (d *notesSyncDomain) Reconcile(store *syncstore.Store) error {
-	if d.api.cfg.Notes == nil {
+	ns := d.api.cfg.Notes
+	if ns == nil {
 		return nil
 	}
-	if gen, needed := d.api.sync.needsReconcileNotes(d.api.cfg.Notes); needed {
-		pages, err := d.api.cfg.Notes.SyncPages()
-		if err != nil {
-			return err
-		}
-		live := make([]syncstore.NoteLiveState, 0, len(pages))
-		for _, pg := range pages {
-			live = append(live, syncstore.NoteLiveState{
-				Path:         pg.Path,
-				ContentHash:  pg.ContentRev,
-				VersionCount: pg.VersionCount,
-				UpdatedAt:    pg.ModTime.UTC().Format(time.RFC3339),
-			})
-		}
-		if err := store.ReconcileNotes(live); err != nil {
-			return err
-		}
-		d.api.sync.markNotesReconciled(d.api.cfg.Notes, gen)
+	st := d.api.sync
+	st.notesMu.Lock()
+	defer st.notesMu.Unlock()
+	gen := ns.Gen()
+	if st.notesOK && st.notesPtr == ns && st.notesGen == gen {
+		return nil
+	}
+	pages, err := ns.SyncPages()
+	if err != nil {
+		return err
+	}
+	live := make([]syncstore.NoteLiveState, 0, len(pages))
+	for _, pg := range pages {
+		live = append(live, syncstore.NoteLiveState{
+			Path:         pg.Path,
+			ContentHash:  pg.ContentRev,
+			VersionCount: pg.VersionCount,
+			UpdatedAt:    pg.ModTime.UTC().Format(time.RFC3339),
+		})
+	}
+	if err := store.ReconcileNotes(live); err != nil {
+		return err
+	}
+	if !st.notesOK || st.notesPtr != ns || gen >= st.notesGen {
+		st.notesPtr, st.notesGen, st.notesOK = ns, gen, true
 	}
 	return nil
 }
@@ -141,30 +122,38 @@ func (d *documentsSyncDomain) ApplyOp(_ *syncstore.Store, op syncpkg.PushOp, _ s
 }
 
 func (d *documentsSyncDomain) Reconcile(store *syncstore.Store) error {
-	if d.api.cfg.Documents == nil {
+	ds := d.api.cfg.Documents
+	if ds == nil {
 		return nil
 	}
-	if gen, needed := d.api.sync.needsReconcileDocs(d.api.cfg.Documents); needed {
-		docs, _, err := d.api.cfg.Documents.List(documents.Filter{})
-		if err != nil {
-			return err
-		}
-		liveFPs := make(map[string]string, len(docs))
-		shared := make([]documents.Document, 0, len(docs))
-		for _, doc := range docs {
-			if doc.IsLocal() {
-				continue
-			}
-			shared = append(shared, doc)
-			liveFPs[doc.ID] = fmt.Sprintf("%s|%s|%s|%s|%s|%d", doc.Title, doc.DocType, doc.Folder, doc.State, doc.UpdatedAt, doc.Version)
-		}
-		if _, err := store.ReconcileEntities("document", liveFPs); err != nil {
-			return err
-		}
-		d.api.sync.markDocsReconciled(d.api.cfg.Documents, gen)
-		d.sharedDocs = shared
-		d.docsLoaded = true
+	st := d.api.sync
+	st.docsMu.Lock()
+	defer st.docsMu.Unlock()
+	gen := ds.Gen()
+	if st.docsOK && st.docsPtr == ds && st.docsGen == gen {
+		return nil
 	}
+	docs, _, err := ds.List(documents.Filter{})
+	if err != nil {
+		return err
+	}
+	liveFPs := make(map[string]string, len(docs))
+	shared := make([]documents.Document, 0, len(docs))
+	for _, doc := range docs {
+		if doc.IsLocal() {
+			continue
+		}
+		shared = append(shared, doc)
+		liveFPs[doc.ID] = fmt.Sprintf("%s|%s|%s|%s|%s|%d", doc.Title, doc.DocType, doc.Folder, doc.State, doc.UpdatedAt, doc.Version)
+	}
+	if _, err := store.ReconcileEntities("document", liveFPs); err != nil {
+		return err
+	}
+	if !st.docsOK || st.docsPtr != ds || gen >= st.docsGen {
+		st.docsPtr, st.docsGen, st.docsOK = ds, gen, true
+	}
+	d.sharedDocs = shared
+	d.docsLoaded = true
 	return nil
 }
 
@@ -216,19 +205,27 @@ func (d *chatsSyncDomain) ApplyOp(_ *syncstore.Store, op syncpkg.PushOp, _ strin
 }
 
 func (d *chatsSyncDomain) Reconcile(store *syncstore.Store) error {
-	if d.api.cfg.Chats == nil {
+	cs := d.api.cfg.Chats
+	if cs == nil {
 		return nil
 	}
-	if gen, needed := d.api.sync.needsReconcileChats(d.api.cfg.Chats); needed {
-		metas := d.api.cfg.Chats.List()
-		liveFPs := make(map[string]string, len(metas))
-		for _, m := range metas {
-			liveFPs[m.ID] = m.Title + "|" + m.Updated.UTC().Format(time.RFC3339Nano)
-		}
-		if _, err := store.ReconcileEntities("chat", liveFPs); err != nil {
-			return err
-		}
-		d.api.sync.markChatsReconciled(d.api.cfg.Chats, gen)
+	st := d.api.sync
+	st.chatsMu.Lock()
+	defer st.chatsMu.Unlock()
+	gen := cs.Gen()
+	if st.chatsOK && st.chatsPtr == cs && st.chatsGen == gen {
+		return nil
+	}
+	metas := cs.List()
+	liveFPs := make(map[string]string, len(metas))
+	for _, m := range metas {
+		liveFPs[m.ID] = m.Title + "|" + m.Updated.UTC().Format(time.RFC3339Nano)
+	}
+	if _, err := store.ReconcileEntities("chat", liveFPs); err != nil {
+		return err
+	}
+	if !st.chatsOK || st.chatsPtr != cs || gen >= st.chatsGen {
+		st.chatsPtr, st.chatsGen, st.chatsOK = cs, gen, true
 	}
 	return nil
 }

@@ -283,16 +283,16 @@ func buildLineItemWhere(f QueryFilter) (string, []any) {
 	var args []any
 	addCommonDocConds(&conds, &args, f)
 	if v := strings.TrimSpace(f.Service); v != "" {
-		conds = append(conds, "LOWER(li.service) LIKE LOWER(?)")
-		args = append(args, "%"+v+"%")
+		conds = append(conds, `LOWER(li.service) LIKE LOWER(?) ESCAPE '\'`)
+		args = append(args, "%"+escapeLike(v)+"%")
 	}
 	if v := strings.TrimSpace(f.Region); v != "" {
-		conds = append(conds, "LOWER(li.region) LIKE LOWER(?)")
-		args = append(args, "%"+v+"%")
+		conds = append(conds, `LOWER(li.region) LIKE LOWER(?) ESCAPE '\'`)
+		args = append(args, "%"+escapeLike(v)+"%")
 	}
 	if v := strings.TrimSpace(f.CostType); v != "" {
-		conds = append(conds, "LOWER(li.cost_type) LIKE LOWER(?)")
-		args = append(args, "%"+v+"%")
+		conds = append(conds, `LOWER(li.cost_type) LIKE LOWER(?) ESCAPE '\'`)
+		args = append(args, "%"+escapeLike(v)+"%")
 	}
 	return joinWhere(conds), args
 }
@@ -321,8 +321,8 @@ func addCommonDocConds(conds *[]string, args *[]any, f QueryFilter) {
 		*args = append(*args, v)
 	}
 	if v := strings.TrimSpace(f.Sender); v != "" {
-		*conds = append(*conds, "LOWER(d.sender) LIKE LOWER(?)")
-		*args = append(*args, "%"+v+"%")
+		*conds = append(*conds, `LOWER(d.sender) LIKE LOWER(?) ESCAPE '\'`)
+		*args = append(*args, "%"+escapeLike(v)+"%")
 	}
 	if v := strings.TrimSpace(f.DateFrom); v != "" {
 		*conds = append(*conds, "d.doc_date >= ?")
@@ -333,8 +333,8 @@ func addCommonDocConds(conds *[]string, args *[]any, f QueryFilter) {
 		*args = append(*args, v)
 	}
 	if v := strings.TrimSpace(f.Tag); v != "" {
-		*conds = append(*conds, "LOWER(d.tags_json) LIKE LOWER(?)")
-		*args = append(*args, "%"+v+"%")
+		*conds = append(*conds, `LOWER(d.tags_json) LIKE LOWER(?) ESCAPE '\'`)
+		*args = append(*args, "%"+escapeLike(v)+"%")
 	}
 	if v := strings.TrimSpace(f.State); v != "" {
 		*conds = append(*conds, "d.state = ?")

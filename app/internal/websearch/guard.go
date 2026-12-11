@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // LocalHit is one candidate match from the user's local notes, documents, or sources index.
@@ -310,7 +311,7 @@ func matchAgainstHit(hay string, idents, phrases, words []string) string {
 		}
 	}
 	for _, ph := range phrases {
-		if strings.Contains(hay, ph) {
+		if containsToken(hay, ph) {
 			return ph
 		}
 	}
@@ -332,9 +333,11 @@ func containsToken(hay, needle string) bool {
 	}
 	idx := strings.Index(hay, needle)
 	for idx >= 0 {
-		beforeOK := idx == 0 || !isWordChar(rune(hay[idx-1]))
+		prev, _ := utf8.DecodeLastRuneInString(hay[:idx])
 		end := idx + len(needle)
-		afterOK := end == len(hay) || !isWordChar(rune(hay[end]))
+		nextRune, _ := utf8.DecodeRuneInString(hay[end:])
+		beforeOK := idx == 0 || !isWordChar(prev)
+		afterOK := end == len(hay) || !isWordChar(nextRune)
 		if beforeOK && afterOK {
 			return true
 		}

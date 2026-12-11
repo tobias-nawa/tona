@@ -86,14 +86,11 @@ func NewWebDAVTarget(cfg WebDAVConfig, secret string) (*WebDAVTarget, error) {
 
 func (t *WebDAVTarget) joinURL(relPath string, trailingSlash bool) string {
 	u := *t.baseURL
+	u.RawPath = ""
 	base := strings.TrimRight(u.Path, "/")
-	if relPath != "" {
-		segs := strings.Split(strings.Trim(relPath, "/"), "/")
-		encoded := make([]string, 0, len(segs))
-		for _, seg := range segs {
-			encoded = append(encoded, url.PathEscape(seg))
-		}
-		u.Path = base + "/" + strings.Join(encoded, "/")
+	cleanRel := strings.Trim(relPath, "/")
+	if cleanRel != "" {
+		u.Path = base + "/" + cleanRel
 	} else if base == "" {
 		u.Path = "/"
 	} else {

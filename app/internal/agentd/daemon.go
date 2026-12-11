@@ -12,14 +12,11 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
-	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
-	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/notify"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 )
@@ -103,6 +100,8 @@ type Daemon struct {
 	storeMu        sync.RWMutex
 	storesPaused   bool
 	storesDraining bool
+	activeOps      int
+	opsDone        chan struct{}
 
 	jobMu      sync.Mutex
 	jobQueue   []queuedAgentJob
@@ -167,13 +166,15 @@ func (d *Daemon) HandleNotificationAction(ev notify.ActionEvent) {
 	now := d.now().UTC()
 	switch ev.Action {
 	case notify.ActionDone:
-		if store, ok := d.storeForRead(); ok {
+		if store, release, ok := d.acquireStore(); ok {
+			defer release()
 			for _, id := range ev.ItemIDs {
 				_, _ = store.MarkDone(id, now)
 			}
 		}
 	case notify.ActionLater:
-		if store, ok := d.storeForRead(); ok {
+		if store, release, ok := d.acquireStore(); ok {
+			defer release()
 			until := now.Add(time.Hour)
 			for _, id := range ev.ItemIDs {
 				_, _ = store.Snooze(id, until)
@@ -226,10 +227,11 @@ func (d *Daemon) DetectSleepWake(now time.Time) bool {
 
 // CatchUp processes all entries that became due while stopped or asleep, respecting MissedSkip vs MissedCatchUp.
 func (d *Daemon) CatchUp(ctx context.Context) {
-	store, ok := d.storeForRead()
+	store, release, ok := d.acquireStore()
 	if !ok {
 		return
 	}
+	defer release()
 	now := d.now().UTC()
 	jobs, err := store.List()
 	if err != nil {
@@ -258,7 +260,7 @@ func (d *Daemon) CatchUp(ctx context.Context) {
 			continue
 		}
 		if j.Kind == schedule.KindAgent {
-			if d.claimAgentDispatch(j, now) {
+			if d.claimAgentDispatch(store, j, now) {
 				toRun = append(toRun, j)
 			}
 		} else {
@@ -268,7 +270,7 @@ func (d *Daemon) CatchUp(ctx context.Context) {
 	d.deliverDueItems(ctx, toNotify, now)
 	for _, j := range toRun {
 		if !d.enqueueAgentJob(ctx, j) {
-			d.unclaimAgentDispatch(j)
+			d.unclaimAgentDispatch(store, j)
 		}
 	}
 	d.checkCachedUpdate(ctx, now)
@@ -283,10 +285,11 @@ func (d *Daemon) Tick(ctx context.Context) {
 		d.CatchUp(ctx)
 		return
 	}
-	store, ok := d.storeForRead()
+	store, release, ok := d.acquireStore()
 	if !ok {
 		return
 	}
+	defer release()
 	nowUTC := now.UTC()
 	jobs, err := store.List()
 	if err != nil {
@@ -300,7 +303,7 @@ func (d *Daemon) Tick(ctx context.Context) {
 			continue
 		}
 		if j.Kind == schedule.KindAgent {
-			if d.claimAgentDispatch(j, nowUTC) {
+			if d.claimAgentDispatch(store, j, nowUTC) {
 				toRun = append(toRun, j)
 			}
 		} else {
@@ -310,7 +313,7 @@ func (d *Daemon) Tick(ctx context.Context) {
 	d.deliverDueItems(ctx, toNotify, nowUTC)
 	for _, j := range toRun {
 		if !d.enqueueAgentJob(ctx, j) {
-			d.unclaimAgentDispatch(j)
+			d.unclaimAgentDispatch(store, j)
 		}
 	}
 	d.checkCachedUpdate(ctx, nowUTC)
@@ -382,40 +385,14 @@ func (d *Daemon) defaultEnsureEngine(ctx context.Context) error {
 	}
 }
 
-func (d *Daemon) defaultRunJob(ctx context.Context, job schedule.Job) (schedule.Job, schedule.RunRecord, error) {
-	store, ok := d.storeForRead()
-	if !ok {
-		return job, schedule.RunRecord{}, ErrStoresPaused
-	}
-	// Open notes/documents stores on demand for the duration of this agent job so idle RSS stays minimal (#289).
-	var noteStore *notes.Store
-	var docStore *documents.Store
-	if d.cfg.DataDir != "" {
-		if ns, err := notes.Open(filepath.Join(d.cfg.DataDir, "notes")); err == nil {
-			noteStore = ns
-			defer ns.Close()
-		}
-		if ds, err := documents.Open(filepath.Join(d.cfg.DataDir, "documents")); err == nil {
-			docStore = ds
-			defer ds.Close()
-		}
-	}
-	exec := &schedule.Executor{
-		Store:     store,
-		Engine:    d.cfg.Engine,
-		Notes:     noteStore,
-		Documents: docStore,
-	}
-	return exec.RunJob(ctx, job)
-}
-
 // Health returns a point-in-time snapshot of daemon status, RSS, and next due item.
 func (d *Daemon) Health() HealthSnapshot {
 	now := d.now()
 	nowUTC := now.UTC()
 	var jobs []schedule.Job
-	if store, ok := d.storeForRead(); ok {
+	if store, release, ok := d.acquireStore(); ok {
 		jobs, _ = store.List()
+		release()
 	}
 	activeCount := 0
 	dueCount := 0
@@ -466,8 +443,9 @@ func (d *Daemon) Health() HealthSnapshot {
 
 func (d *Daemon) updateTray() {
 	var jobs []schedule.Job
-	if store, ok := d.storeForRead(); ok {
+	if store, release, ok := d.acquireStore(); ok {
 		jobs, _ = store.List()
+		release()
 	}
 	d.updateTrayWithJobs(jobs, d.now().UTC())
 }

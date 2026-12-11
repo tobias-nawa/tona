@@ -225,8 +225,8 @@ func buildFieldWhere(q FieldQuery) (string, []any) {
 		args = append(args, v)
 	}
 	if v := strings.TrimSpace(q.Sender); v != "" {
-		conds = append(conds, "LOWER(f.sender) LIKE LOWER(?)")
-		args = append(args, "%"+v+"%")
+		conds = append(conds, `LOWER(f.sender) LIKE LOWER(?) ESCAPE '\'`)
+		args = append(args, "%"+escapeLike(v)+"%")
 	}
 	if v := strings.TrimSpace(q.FieldKey); v != "" {
 		conds = append(conds, "f.field_key = ?")

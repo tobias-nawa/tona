@@ -107,20 +107,30 @@ func (d *Daemon) handleResumeStores(w http.ResponseWriter, _ *http.Request) {
 	writeAgentJSON(w, http.StatusOK, map[string]bool{"paused": false})
 }
 
-func (d *Daemon) requireStore(w http.ResponseWriter) (*schedule.Store, bool) {
-	store, ok := d.storeForRead()
+func (d *Daemon) requireStore(w http.ResponseWriter) (*schedule.Store, func(), bool) {
+	store, release, ok := d.acquireStore()
 	if !ok {
 		writeAgentError(w, http.StatusServiceUnavailable, "stores_paused", "Workspace stores are paused during backup restore.")
-		return nil, false
+		return nil, nil, false
 	}
-	return store, true
+	return store, release, true
+}
+
+func (d *Daemon) requirePolicyWrite(w http.ResponseWriter) (*notify.Policy, func(), bool) {
+	policy, release, ok := d.acquirePolicy()
+	if !ok {
+		writeAgentError(w, http.StatusServiceUnavailable, "stores_paused", "Workspace stores are paused during backup restore.")
+		return nil, nil, false
+	}
+	return policy, release, true
 }
 
 func (d *Daemon) handleListJobs(w http.ResponseWriter, _ *http.Request) {
-	store, ok := d.requireStore(w)
+	store, release, ok := d.requireStore(w)
 	if !ok {
 		return
 	}
+	defer release()
 	jobs, err := store.List()
 	if err != nil {
 		writeAgentError(w, http.StatusInternalServerError, "store_error", "Could not read jobs.")
@@ -166,10 +176,11 @@ func (d *Daemon) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	store, ok := d.requireStore(w)
+	store, release, ok := d.requireStore(w)
 	if !ok {
 		return
 	}
+	defer release()
 	j, err := store.Create(schedule.CreateInput{
 		Title:        body.Title,
 		Details:      body.Details,
@@ -222,10 +233,11 @@ func (d *Daemon) handleUpdateJob(w http.ResponseWriter, r *http.Request) {
 		in.DTStart = &parsed.DTStart
 		in.RRule = &parsed.RRule
 	}
-	store, ok := d.requireStore(w)
+	store, release, ok := d.requireStore(w)
 	if !ok {
 		return
 	}
+	defer release()
 	j, err := store.Update(r.PathValue("id"), in)
 	if err != nil {
 		writeStoreErr(w, err)
@@ -236,10 +248,11 @@ func (d *Daemon) handleUpdateJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Daemon) handleDeleteJob(w http.ResponseWriter, r *http.Request) {
-	store, ok := d.requireStore(w)
+	store, release, ok := d.requireStore(w)
 	if !ok {
 		return
 	}
+	defer release()
 	if err := store.Delete(r.PathValue("id")); err != nil {
 		writeStoreErr(w, err)
 		return
@@ -249,10 +262,11 @@ func (d *Daemon) handleDeleteJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Daemon) handleJobHistory(w http.ResponseWriter, r *http.Request) {
-	store, ok := d.requireStore(w)
+	store, release, ok := d.requireStore(w)
 	if !ok {
 		return
 	}
+	defer release()
 	runs, err := store.ListRuns(r.PathValue("id"), 50)
 	if err != nil {
 		writeStoreErr(w, err)
@@ -262,10 +276,11 @@ func (d *Daemon) handleJobHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Daemon) handleJobAction(w http.ResponseWriter, r *http.Request) {
-	store, ok := d.requireStore(w)
+	store, release, ok := d.requireStore(w)
 	if !ok {
 		return
 	}
+	defer release()
 	var body struct {
 		Action  string `json:"action"`
 		Minutes int    `json:"minutes"`
@@ -338,7 +353,11 @@ func (d *Daemon) handlePauseNotifications(w http.ResponseWriter, r *http.Request
 	if !readAgentJSON(w, r, &body) {
 		return
 	}
-	policy := d.policyCurrent()
+	policy, release, ok := d.requirePolicyWrite(w)
+	if !ok {
+		return
+	}
+	defer release()
 	if body.Resume {
 		if err := policy.Resume(); err != nil {
 			writeAgentError(w, http.StatusInternalServerError, "policy_error", err.Error())
