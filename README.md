@@ -102,7 +102,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | Qwen Coder | 62.5 GB | Large coding model for 64 GB RAM PCs (C# 10/10, Python 13/18, JavaScript 12/20); direct answers, runs from 8 GB VRAM + 64 GB RAM |
 | Ministral 3 14B Instruct | 8.2 GB | Compact multilingual assistant (83.5% DE/EN/FR/ES/IT, 100.0% web search); fits 12 GB VRAM and 16 GB Macs |
 | Nemotron 3.5 Bolt 74B | 23.0 GB | Multilingual knowledge (88.4% DE/EN/FR/ES/IT, #1 Italian 90.9%, #1 EU history) and instruction following (96.0%); runs from 8 GB VRAM |
-| Kolibri 1.1 (`IQ2_XS`) | 21.3 GB | Apache-2.0 German and English assistant (84.2% DE/EN/FR/ES/IT, 99.0% web search); runs from 8 GB VRAM + 64 GB RAM (12–32 GB GPUs + 32 GB RAM, 32 GB Macs) |
+| Bienenelfe 1.1 (`IQ2_XS`) | 21.3 GB | Apache-2.0 German and English assistant (84.2% DE/EN/FR/ES/IT, 99.0% web search); runs from 8 GB VRAM + 64 GB RAM (12–32 GB GPUs + 32 GB RAM, 32 GB Macs) |
 | Parakeet Ultra (`Q8_0`) | 0.7 GB | Default fast speech-to-text on < 24 GB RAM and across 25 European languages (3.99% DE / 4.50% EN WER, 57x real-time on CPU, CC-BY-4.0) |
 | Cohere Transcribe 2.0 (`Q8_0`) | 2.4 GB | Default multilingual speech-to-text on >= 24 GB RAM across 14 languages (2.56% DE / 3.54% EN WER, 18x real-time on CPU, Apache-2.0) |
 | Nemotron-3-Diarization (`Q8_0`) | 109 MB | Speaker diarization for audio transcripts (`tona transcribe --diarize`, 174.2x real-time on CPU, 0.22 GB peak RSS, OpenMDW-1.1) |
@@ -122,7 +122,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | Qwen Coder | 13 | 40 | 95 | 97 | 183 | 304 | 10 |
 | Ministral 3 14B Instruct | - | 55 | 34 | 96 | 100 | 155 | 28 |
 | Nemotron 3.5 Bolt 74B | 18 | 78 | 90 | 219 | 333 | 425 | 32 |
-| Kolibri 1.1 (`IQ2_XS`) | 75 | 116 | 82 | 136 | 310 | 197 | 42 |
+| Bienenelfe 1.1 (`IQ2_XS`) | 75 | 116 | 82 | 136 | 310 | 197 | 42 |
 
 ### Prefill (4K prompt, tok/s)
 
@@ -134,7 +134,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | Qwen Coder | 441 | 1,244 | 2,435 | 457 | 2,198 | 4,202 | 173 |
 | Ministral 3 14B Instruct | - | 2,691 | 2,490 | 3,977 | 6,088 | 8,421 | 176 |
 | Nemotron 3.5 Bolt 74B | 660 | 1,555 | 2,394 | 2,921 | 5,820 | 6,335 | 214 |
-| Kolibri 1.1 (`IQ2_XS`) | 1,060 | 2,103 | 3,770 | 2,138 | 4,867 | 5,376 | 300 |
+| Bienenelfe 1.1 (`IQ2_XS`) | 1,060 | 2,103 | 3,770 | 2,138 | 4,867 | 5,376 | 300 |
 
 *`-`: not measured or not supported. Full runs: [BENCHMARKS.md](BENCHMARKS.md).*
 
@@ -159,7 +159,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | Ornith 1.5 35B-A3B | 21.7 GB | 90.0% | 87.0% | 91.0% | 97.0% | 92.0% | 91.8 / 92.7 / 88.2 / 91.8 / 85.5% |
 | Nemotron 3.5 Bolt 74B | 23.0 GB | 88.4% | 84.7% | 93.0% | 91.0% | 96.0% | 83.6 / 88.2 / 89.1 / 90.0 / 90.9% |
 | Inkling 2 Mini | 11.9 GB | 88.0% | 81.0% | 93.0% | 99.0% | 98.0% | 87.3 / 86.4 / 88.2 / 90.0 / 88.2% |
-| Kolibri 1.1 (`IQ2_XS`) | 21.3 GB | 84.2% | 76.0% | 92.0% | 99.0% | 88.0% | 87.3 / 89.1 / 80.9 / 83.6 / 80.0% |
+| Bienenelfe 1.1 (`IQ2_XS`) | 21.3 GB | 84.2% | 76.0% | 92.0% | 99.0% | 88.0% | 87.3 / 89.1 / 80.9 / 83.6 / 80.0% |
 | Ministral 3 14B Instruct | 8.2 GB | 83.5% | 78.0% | 91.0% | 100.0% | 68.0% | 82.7 / 84.5 / 81.8 / 83.6 / 84.5% |
 
 *Reports: [DE/EN/FR/ES](research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md) · [IT](research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md) · [BENCHMARKS.md](BENCHMARKS.md).*

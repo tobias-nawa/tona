@@ -142,8 +142,9 @@ void test_continuous_hw_fit() {
     for (double r : {16.0, 24.0}) check(mac_hw(r, "Apple M3"), i_only, "Mac 16-24");
     for (double r : {32.0, 36.0}) check(mac_hw(r, "Apple M3 Max"), io, "Mac 32-36");
     for (double r : {48.0, 64.0, 96.0}) check(mac_hw(r, "Apple M3 Max"), iq, "Mac 48-96");
-    expect(contains(fitting_models("knowledge", budget_of(mac_hw(32, "Apple M2 Max"))), "kolibri-1.1-iq2_xs"), "Mac32");
-    expect(contains(fitting_models("knowledge", budget_of(mac_hw(64, "Apple M2 Max"))), "kolibri-1.1-iq2_xs"), "Mac64");
+    for (double r : {32.0, 64.0})
+        expect(contains(fitting_models("knowledge", budget_of(mac_hw(r, "Apple M2 Max"))), "bienenelfe-1.1-iq2_xs"),
+               "Mac32/64");
     expect(contains(fitting_models("coding", budget_of(mac_hw(96, "Apple M3 Max"))), "coder-iq1_m"), "Mac96");
 }
 
@@ -297,8 +298,8 @@ void test_names() {
     expect(!selection_from_names({{}, {}, {"gpt"}}, kClass, sel, err) && err.code == kExitUsage, "bad model");
     expect(resolve_model("Coder") == "coder-iq1_m" && resolve_model("qwen4") == "qwen4-35b-a3b" &&
                resolve_model("nemotron-bolt") == "nemotron-bolt-74b-a9b-24gb" &&
-               resolve_model("inkling") == "inkling-2-mini-iq3_s" && resolve_model("kolibri") == "kolibri-1.1-iq2_xs" &&
-               resolve_model("ministral") == "ministral-3-14b",
+               resolve_model("inkling") == "inkling-2-mini-iq3_s" && resolve_model("ministral") == "ministral-3-14b" &&
+               resolve_model("bienenelfe") == "bienenelfe-1.1-iq2_xs",
            "v1.0 model names resolve");
 }
 

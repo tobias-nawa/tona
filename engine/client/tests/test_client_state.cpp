@@ -412,7 +412,7 @@ static void test_offer_on_a_mac() {
     g.vendor = "Apple", g.arch = "apple-m1-max", g.vram_total = h.ram_total / 100 * 78;
     h.gpus = {g};
     const Offer o = build_offer(&h);
-    EXPECT(o.find("coder-iq1_m") && o.find("kolibri-1.1-iq2_xs"));
+    EXPECT(o.find("coder-iq1_m") && o.find("bienenelfe-1.1-iq2_xs"));
     const ModelCard* ornith = o.find("ornith-1.5-35b-a3b");
     EXPECT(ornith && o.find("nemotron-bolt-74b-a9b-24gb") && o.find("inkling-2-mini-iq3_s"));
     EXPECT(ornith && ornith->decode_tok_s > 0 && ornith->decode_tok_s_hi > ornith->decode_tok_s);
@@ -451,9 +451,9 @@ static void test_offer_from_data() {
     if (!coder || !ornith) return;  // EXPECT records and goes on; the checks below dereference both
     EXPECT(coder->decode_tok_s == 95.1 && coder->speed_context == 16000 && coder->speed_basis == Basis::Measured);
     test_card_rates_are_the_models_own(o);
-    EXPECT(o.find("qwen4-35b-a3b") != nullptr);         // Qwen4 35B-A3B is listed in v1.0
-    EXPECT(o.find("inkling-2-mini-iq3_s") != nullptr);  // Inkling Mini is listed in v1.0
-    EXPECT(o.find("kolibri-1.1-iq2_xs") != nullptr);    // Kolibri 1.1 is listed in v1.0
+    EXPECT(o.find("qwen4-35b-a3b") != nullptr);          // Qwen4 35B-A3B is listed in v1.0
+    EXPECT(o.find("inkling-2-mini-iq3_s") != nullptr);   // Inkling Mini is listed in v1.0
+    EXPECT(o.find("bienenelfe-1.1-iq2_xs") != nullptr);  // Bienenelfe 1.1 is listed in v1.0
     EXPECT(card_strong_in(*coder, "Python") && !card_strong_in(*coder, "Rust"));
     EXPECT(!coder->weak_note.empty() && !coder->open.empty());  // languages without a measurement stay open
     EXPECT(coder->size_gb > 40 && !coder->license.empty());

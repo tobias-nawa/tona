@@ -14,8 +14,8 @@ tickets are in the git history of this page.
 | Ornith, Bolt (NVFP4, IQ2_XXS, Mamba-2 with replay commit, latent MoE, tokenizer, chat) | built, supported, cataloged as tested (`toolchain/models.toml`) |
 | Bolt DFlash drafter with LiLiCorr | built on HIP, CUDA, and Metal (separate GGUF, arch `dflash`) |
 | Inkling-2-Mini (`inkling2_loop`, IQ3_S file) | built on HIP (`engine/backends/hip/models/inkling/`), CUDA, and Metal with DSpark drafter, conversation stash, and zero-copy MoE host-RAM expert offload; checked against `ref::Inkling2Oracle` |
-| Ministral 3 14B (`mistral3`) and Kolibri 1.1 (`kolibri1`) | built on HIP, CUDA, and Metal |
-| Metal | supported: all seven supported models (Coder, Ornith 1.5, Qwen4 35B-A3B, Bolt + LiLiCorr, Inkling 2 Mini + DSpark, Ministral 3 14B, Kolibri 1.1) |
+| Ministral 3 14B (`mistral3`) and Bienenelfe 1.1 (`kolibri1`) | built on HIP, CUDA, and Metal |
+| Metal | supported: all seven supported models (Coder, Ornith 1.5, Qwen4 35B-A3B, Bolt + LiLiCorr, Inkling 2 Mini + DSpark, Ministral 3 14B, Bienenelfe 1.1) |
 | CUDA | supported: all seven supported models (own GEMM, no cuBLASLt) |
 | Rates and quality | [BENCHMARKS.md](../../BENCHMARKS.md) |
 

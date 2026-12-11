@@ -39,7 +39,7 @@ void test_two_step_navigation_and_overlays() {
     SEE(s, "[x] Ornith");
     SEE(s, "[ ] Inkling Mini");
     SEE(s, "[ ] Qwen4 35B");
-    SEE(s, "[ ] Kolibri 1.1");
+    SEE(s, "[ ] Bienenelfe 1.1");
     SEE(s, "[ ] Ministral 3 14B");
     SEE(s, "[ ] Bolt");
     SEE(s, "[ ] Coder");
@@ -117,7 +117,7 @@ void test_all_models_moves_toggles_and_details() {
     SEE(s, "[x] Ornith");
     SEE(s, "── More models");
     SEE(s, "Qwen4 35B");
-    SEE(s, "Kolibri 1.1");
+    SEE(s, "Bienenelfe 1.1");
     SEE(s, "Ministral 3 14B");
     s.keys("down down space");  // toggle 3rd model (under More models) on
     SEE(s, "3 models");
