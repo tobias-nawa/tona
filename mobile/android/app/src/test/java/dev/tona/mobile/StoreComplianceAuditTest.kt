@@ -26,6 +26,7 @@ import dev.tona.mobile.ui.chat.VoiceDictationSheetContent
 import dev.tona.mobile.ui.scanner.DocumentScannerScreen
 import dev.tona.mobile.ui.settings.SettingsScreen
 import dev.tona.mobile.ui.theme.TonaAppTheme
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -35,6 +36,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -45,6 +47,20 @@ class StoreComplianceAuditTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    private val createdViewModels = mutableListOf<TonaAppViewModel>()
+
+    @After
+    fun tearDown() {
+        val jobs = createdViewModels.mapNotNull { it.cancelForTest() }
+        createdViewModels.clear()
+        val deadline = System.nanoTime() + 2_000L * 1_000_000L
+        while (jobs.any { !it.isCompleted } && System.nanoTime() < deadline) {
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(5L)
+        }
+        ShadowLooper.idleMainLooper()
+    }
 
     @Test
     fun fastlaneMetadataRespectsStoreCharLimitsAndIncludesChangelog1() {
@@ -184,7 +200,7 @@ class StoreComplianceAuditTest {
             connectivity = connectivity,
             syncEngine = SyncEngine(wsStore, connectivity),
             enableNsdDiscovery = false,
-        )
+        ).also { createdViewModels += it }
     }
 
     private fun locateAndroidRoot(): File {

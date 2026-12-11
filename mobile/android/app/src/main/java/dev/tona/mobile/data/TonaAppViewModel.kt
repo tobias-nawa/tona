@@ -11,6 +11,8 @@ import dev.tona.mobile.TonaAppGraph
 import dev.tona.mobile.sync.ConnectivityObserver
 import dev.tona.mobile.sync.SyncEngine
 import dev.tona.mobile.sync.SyncTransport
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -176,6 +178,13 @@ class TonaAppViewModel internal constructor(
     fun showBanner(message: String) = navigation.showBanner(message)
 
     fun clearBanner() = navigation.clearBanner()
+
+    internal fun cancelForTest(): Job? {
+        auth.stopDiscovery()
+        sessionHost.cancelSessionJobs()
+        viewModelScope.cancel()
+        return viewModelScope.coroutineContext[Job]
+    }
 
     companion object {
         internal const val SEARCH_DEBOUNCE_MS = 200L

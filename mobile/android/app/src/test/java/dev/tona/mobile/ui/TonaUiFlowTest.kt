@@ -30,6 +30,7 @@ import dev.tona.mobile.sync.SyncOperation
 import dev.tona.mobile.sync.SyncPushOpResult
 import dev.tona.mobile.sync.SyncPushResponse
 import dev.tona.mobile.sync.SyncTransport
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -48,6 +49,20 @@ class TonaUiFlowTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    private val createdViewModels = mutableListOf<TonaAppViewModel>()
+
+    @After
+    fun tearDown() {
+        val jobs = createdViewModels.mapNotNull { it.cancelForTest() }
+        createdViewModels.clear()
+        val deadline = System.nanoTime() + 2_000L * 1_000_000L
+        while (jobs.any { !it.isCompleted } && System.nanoTime() < deadline) {
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(5L)
+        }
+        ShadowLooper.idleMainLooper()
+    }
 
     @Test
     @Config(qualifiers = "w390dp-h844dp-xhdpi")
@@ -237,6 +252,7 @@ class TonaUiFlowTest {
             enableNsdDiscovery = false,
         )
         vm.enterPairedWorkspaceForTest(serverName = "Test Workstation", transport = transport)
+        createdViewModels += vm
         return vm
     }
 

@@ -24,7 +24,7 @@ internal class SessionHost(
     @Volatile
     var client: TonaClient? = null
 
-    private var sessionJob = SupervisorJob()
+    private var sessionJob = SupervisorJob(scope.coroutineContext[Job])
     private val resetCallbacks = mutableListOf<() -> Unit>()
 
     fun registerSessionReset(callback: () -> Unit) {
@@ -38,7 +38,7 @@ internal class SessionHost(
 
     fun cancelSessionJobs() {
         sessionJob.cancel()
-        sessionJob = SupervisorJob()
+        sessionJob = SupervisorJob(scope.coroutineContext[Job])
         resetCallbacks.forEach { it() }
         streamingText.value = ""
         docPreview.value = null

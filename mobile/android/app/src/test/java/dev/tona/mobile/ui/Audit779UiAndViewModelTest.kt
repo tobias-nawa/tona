@@ -41,6 +41,7 @@ import dev.tona.mobile.ui.todos.TodosScreen
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -65,6 +66,20 @@ class Audit779UiAndViewModelTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    private val createdViewModels = mutableListOf<TonaAppViewModel>()
+
+    @After
+    fun tearDown() {
+        val jobs = createdViewModels.mapNotNull { it.cancelForTest() }
+        createdViewModels.clear()
+        val deadline = System.nanoTime() + 2_000L * 1_000_000L
+        while (jobs.any { !it.isCompleted } && System.nanoTime() < deadline) {
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(5L)
+        }
+        ShadowLooper.idleMainLooper()
+    }
 
     @Test
     fun qrHintMatchesDesktopDevicesSettingsInEnglishAndGerman() {
@@ -249,7 +264,7 @@ class Audit779UiAndViewModelTest {
             connectivity = connectivity,
             syncEngine = SyncEngine(wsStore, connectivity),
             enableNsdDiscovery = false,
-        )
+        ).also { createdViewModels += it }
     }
 
     private fun waitForCondition(timeoutMillis: Long = 5_000L, condition: () -> Boolean) {
