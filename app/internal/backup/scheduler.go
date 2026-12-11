@@ -39,6 +39,9 @@ func (cs *ConfigStore) Load() (Config, error) {
 	return cs.loadLocked()
 }
 
+// ErrUnsupportedConfigVersion reports a backup JSON file with a schema version outside 1..ConfigVersion.
+var ErrUnsupportedConfigVersion = errors.New("unsupported config version")
+
 // checkConfigVersion validates the optional top-level "version" field of backup JSON config files.
 // Omitted "version" defaults to 1 (legacy files); explicit non-integer, null, < 1, or > ConfigVersion fails.
 func checkConfigVersion(raw []byte, filename string) error {
@@ -62,7 +65,19 @@ func checkConfigVersion(raw []byte, filename string) error {
 		return fmt.Errorf("%s: invalid version %s (expected integer %d)", filename, trimmed, ConfigVersion)
 	}
 	if v < 1 || v > ConfigVersion {
-		return fmt.Errorf("%s: unsupported config version %d (supported: 1..%d)", filename, v, ConfigVersion)
+		return fmt.Errorf("%s: %w %d (supported: 1..%d)", filename, ErrUnsupportedConfigVersion, v, ConfigVersion)
+	}
+	return nil
+}
+
+// refuseUnsupportedExistingVersion stops Save/SaveSecrets from overwriting or deleting a newer-schema file on disk.
+func refuseUnsupportedExistingVersion(path, filename string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	if err := checkConfigVersion(raw, filename); errors.Is(err, ErrUnsupportedConfigVersion) {
+		return err
 	}
 	return nil
 }
@@ -103,6 +118,9 @@ func (cs *ConfigStore) Save(cfg Config) error {
 }
 
 func (cs *ConfigStore) saveLocked(cfg Config) error {
+	if err := refuseUnsupportedExistingVersion(cs.configPath(), ConfigFilename); err != nil {
+		return err
+	}
 	cfg.Version = ConfigVersion
 	raw, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {

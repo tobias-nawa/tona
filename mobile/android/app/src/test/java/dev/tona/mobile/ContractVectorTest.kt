@@ -25,6 +25,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -283,6 +284,66 @@ class ContractVectorTest {
                 assertNull("$name should fail but returned $got", got)
             }
         }
+    }
+
+    @Test
+    fun liveGoWireResponsesDecodeWithProductionMappers() {
+        val endpoints = loadVectorObject("live_wire_responses.json")["endpoints"]!!.jsonObject
+
+        val hits = TonaJsonMappers.parseSearchHits(endpoints["search"]!!.jsonObject)
+        assertTrue("expected >= 3 search hits", hits.size >= 3)
+        assertTrue("every hit must have non-empty id from src", hits.all { it.id.isNotBlank() })
+        assertEquals("search hit ids must be unique", hits.size, hits.map { it.id }.toSet().size)
+        assertTrue(setOf("note", "document", "chat").all { k -> hits.any { it.kind == k } })
+        assertEquals("doc_contract_pdf_001", hits.first { it.kind == "document" }.id)
+
+        val docs = TonaJsonMappers.parseDocuments(endpoints["documents_list"]!!.jsonObject)
+        assertEquals(1, docs.size)
+        assertEquals("acme-q4-invoice.pdf", docs[0].filename)
+        assertEquals(3, docs[0].pages)
+
+        val detailObj = endpoints["document_detail"]!!.jsonObject["document"]!!.jsonObject
+        assertTrue(detailObj["fields"]!!.jsonArray.isNotEmpty())
+        assertEquals(2, detailObj["line_items"]!!.jsonArray.size)
+        val detailDoc = requireNotNull(TonaJsonMappers.parseDocumentObject(detailObj))
+        assertEquals("acme-q4-invoice.pdf", detailDoc.filename)
+        assertEquals(3, detailDoc.pages)
+        assertEquals(2, detailDoc.lineItems.size)
+        assertEquals("Compute Cluster", detailDoc.lineItems[0].label)
+        assertEquals("EUR 160.00", detailDoc.lineItems[0].amount)
+        val fieldsOnlyObj = JsonObject(detailObj.filterKeys { it != "line_items" })
+        val fieldsDoc = requireNotNull(TonaJsonMappers.parseDocumentObject(fieldsOnlyObj))
+        assertTrue("fields array fallback must decode", fieldsDoc.lineItems.isNotEmpty())
+
+        val todos = TonaJsonMappers.parseTodos(endpoints["todos_list"]!!.jsonObject)
+        val noDue = requireNotNull(todos.find { it.id == "0194f100-0001-7000-8000-000000000001" })
+        assertEquals("none", noDue.bucket)
+        assertEquals("", noDue.due)
+        assertNotEquals("Today", noDue.due)
+        assertEquals("V", noDue.sortKey)
+        assertTrue(noDue.fieldClocks.isNotEmpty())
+        val dated = requireNotNull(todos.find { it.id == "0194f100-0002-7000-8000-000000000002" })
+        assertEquals("2099-12-31", dated.due)
+        assertEquals(1, dated.steps.size)
+
+        val chat = TonaJsonMappers.parseChatDetail(endpoints["chat_detail"]!!.jsonObject)
+        assertEquals("0123456789abcdef0123456789abcdef", chat.id)
+        assertNotEquals("Recent", chat.updated)
+        assertEquals("10:00", chat.updated)
+        assertEquals(2, chat.messages.size)
+        assertEquals("doc_contract_pdf_001", chat.messages[1].sources.first().docId)
+
+        val notes = TonaJsonMappers.parseNotesTree(endpoints["notes_tree"]!!.jsonObject)
+        assertEquals(listOf("Projects/Roadmap", "Welcome"), notes.map { it.path })
+
+        val pull = SyncWireMappers.parseDeltaResponse(endpoints["sync_pull"]!!.jsonObject)
+        assertEquals(1, pull.protocolVersion)
+        assertTrue(pull.cursor > 0L)
+        assertEquals("epoch-contract-v1", pull.epoch)
+        assertEquals(2, pull.notes.size)
+        assertEquals(1, pull.documents.size)
+        assertEquals(1, pull.chats.size)
+        assertTrue(pull.todos.any { it.id == "0194f100-0001-7000-8000-000000000001" && it.bucket == "none" })
     }
 
     private fun parseVectorTodo(obj: JsonObject): CachedTodo {

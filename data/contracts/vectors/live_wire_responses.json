@@ -1,0 +1,647 @@
+{
+  "version": 1,
+  "description": "Live wire responses captured from real Go HTTP handlers for cross-platform mobile contract verification.",
+  "endpoints": {
+    "chat_detail": {
+      "created": "2026-11-01T10:00:00Z",
+      "id": "0123456789abcdef0123456789abcdef",
+      "messages": [
+        {
+          "content": "Summarize the beacon hosting invoice.",
+          "role": "user",
+          "time": "2026-11-01T10:00:00Z"
+        },
+        {
+          "citations": [
+            {
+              "id": "doc_contract_pdf_001",
+              "kind": "document",
+              "page": 1,
+              "title": "Invoice Q4 2025"
+            }
+          ],
+          "content": "The Acme Cloud beacon invoice totals 240.00 EUR across two services.",
+          "role": "assistant",
+          "time": "2026-11-01T10:00:00Z"
+        }
+      ],
+      "title": "Beacon Architecture Review",
+      "updated": "2026-11-01T10:00:00Z"
+    },
+    "document_detail": {
+      "document": {
+        "amount": "240.00",
+        "created_at": "2026-11-01T10:00:00Z",
+        "currency": "EUR",
+        "deadline": "2025-11-14",
+        "deadline_calc": "Letter date 2025-10-15 + 30 days = 2025-11-14",
+        "doc_date": "2025-10-15",
+        "doc_type": "Invoice",
+        "fields": [
+          {
+            "grounded": true,
+            "key": "sender",
+            "kind": "text",
+            "needs_review": false,
+            "page": 1,
+            "source": "user",
+            "value": "Acme Cloud",
+            "word_span": {
+              "end": 6,
+              "h": 12,
+              "start": 4,
+              "w": 72,
+              "x": 43.2,
+              "y": 14
+            }
+          },
+          {
+            "date_iso": "2025-10-15",
+            "grounded": true,
+            "key": "date",
+            "kind": "date",
+            "needs_review": false,
+            "page": 1,
+            "source": "user",
+            "value": "2025-10-15",
+            "word_span": {
+              "end": 8,
+              "h": 12,
+              "start": 7,
+              "w": 72,
+              "x": 43.2,
+              "y": 28
+            }
+          },
+          {
+            "currency": "EUR",
+            "grounded": true,
+            "key": "amount",
+            "kind": "amount",
+            "needs_review": false,
+            "page": 1,
+            "source": "user",
+            "value": "240.00",
+            "value_num": 240,
+            "word_span": {
+              "end": 10,
+              "h": 12,
+              "start": 9,
+              "w": 43.199999999999996,
+              "x": 50.4,
+              "y": 42
+            }
+          },
+          {
+            "currency": "EUR",
+            "grounded": true,
+            "key": "currency",
+            "kind": "currency",
+            "needs_review": false,
+            "page": 1,
+            "source": "user",
+            "value": "EUR",
+            "word_span": {
+              "end": 11,
+              "h": 12,
+              "start": 10,
+              "w": 21.60000000000001,
+              "x": 100.8,
+              "y": 42
+            }
+          },
+          {
+            "grounded": true,
+            "key": "invoice_number",
+            "kind": "text",
+            "needs_review": false,
+            "page": 3,
+            "source": "user",
+            "value": "INV-2025-1042",
+            "word_span": {
+              "end": 7,
+              "h": 12,
+              "start": 6,
+              "w": 100.80000000000001,
+              "x": 280.8,
+              "y": 0
+            }
+          },
+          {
+            "date_iso": "2025-11-14",
+            "grounded": false,
+            "key": "due_date",
+            "kind": "date",
+            "needs_review": false,
+            "source": "user",
+            "value": "2025-11-14"
+          }
+        ],
+        "file_ext": "pdf",
+        "folder": "Invoices/Acme Cloud",
+        "has_preview": true,
+        "id": "doc_contract_pdf_001",
+        "line_items": [
+          {
+            "amount": 160,
+            "currency": "EUR",
+            "doc_id": "doc_contract_pdf_001",
+            "id": 3,
+            "line_no": 1,
+            "page": 2,
+            "service": "Compute Cluster"
+          },
+          {
+            "amount": 80,
+            "currency": "EUR",
+            "doc_id": "doc_contract_pdf_001",
+            "id": 4,
+            "line_no": 2,
+            "page": 2,
+            "service": "Object Storage"
+          }
+        ],
+        "mime": "application/pdf",
+        "orig_name": "acme-q4-invoice.pdf",
+        "page_count": 3,
+        "pages": [
+          {
+            "n": 1,
+            "text": "Invoice Q4 2025\nFrom: Acme Cloud\nDate: 2025-10-15\nTotal: 240.00 EUR\nBeacon project hosting invoice.\n"
+          },
+          {
+            "n": 2,
+            "text": "Itemized Services\nCompute Cluster  160.00 EUR\nObject Storage  80.00 EUR\n"
+          },
+          {
+            "n": 3,
+            "text": "Payment Terms: Net 30 days. Reference: INV-2025-1042.\n"
+          }
+        ],
+        "rel_path": "Invoices/Acme Cloud/2025-10-15-acme-cloud-invoice-q4-2025.pdf",
+        "retain_until": "2033-12-31",
+        "scope": "shared",
+        "sender": "Acme Cloud",
+        "sha256": "411373e278dfe2dfe0b0dd62e5a9c45d51137eb4d78aa9ab0e0aeda5729397cc",
+        "size_bytes": 42,
+        "state": "filed",
+        "summary": "Quarterly Acme Cloud invoice for beacon hosting.",
+        "tags": [
+          "invoice"
+        ],
+        "title": "Invoice Q4 2025",
+        "uncertain": [],
+        "updated_at": "2026-11-01T10:00:00Z",
+        "version": 4,
+        "version_count": 1
+      },
+      "file_versions": [
+        {
+          "created_at": "2026-11-01T10:00:00Z",
+          "document_id": "doc_contract_pdf_001",
+          "extracted_text": "Invoice Q4 2025\nFrom: Acme Cloud\nDate: 2025-10-15\nTotal: 240.00 EUR\nBeacon project hosting invoice.\n\nItemized Services\nCompute Cluster  160.00 EUR\nObject Storage  80.00 EUR\n\nPayment Terms: Net 30 days. Reference: INV-2025-1042.\n\n",
+          "file_ext": "pdf",
+          "has_preview": true,
+          "id": 0,
+          "is_current": true,
+          "note": "Initial version",
+          "orig_name": "acme-q4-invoice.pdf",
+          "page_count": 3,
+          "pages": [
+            {
+              "n": 1,
+              "text": "Invoice Q4 2025\nFrom: Acme Cloud\nDate: 2025-10-15\nTotal: 240.00 EUR\nBeacon project hosting invoice.\n"
+            },
+            {
+              "n": 2,
+              "text": "Itemized Services\nCompute Cluster  160.00 EUR\nObject Storage  80.00 EUR\n"
+            },
+            {
+              "n": 3,
+              "text": "Payment Terms: Net 30 days. Reference: INV-2025-1042.\n"
+            }
+          ],
+          "sha256": "411373e278dfe2dfe0b0dd62e5a9c45d51137eb4d78aa9ab0e0aeda5729397cc",
+          "size_bytes": 42,
+          "summary": "Quarterly Acme Cloud invoice for beacon hosting.",
+          "version_num": 1
+        }
+      ],
+      "schema": {
+        "doc_type": "Invoice",
+        "fields": [
+          {
+            "key": "sender",
+            "kind": "text",
+            "label": "Sender",
+            "required": true
+          },
+          {
+            "key": "date",
+            "kind": "date",
+            "label": "Date",
+            "required": true
+          },
+          {
+            "key": "amount",
+            "kind": "amount",
+            "label": "Amount",
+            "required": true
+          },
+          {
+            "key": "currency",
+            "kind": "currency",
+            "label": "Currency"
+          },
+          {
+            "key": "invoice_number",
+            "kind": "text",
+            "label": "Invoice number"
+          },
+          {
+            "key": "due_date",
+            "kind": "date",
+            "label": "Due date"
+          },
+          {
+            "key": "customer_number",
+            "kind": "text",
+            "label": "Customer number"
+          },
+          {
+            "key": "iban",
+            "kind": "text",
+            "label": "IBAN"
+          }
+        ]
+      },
+      "versions": [
+        {
+          "actor": "user",
+          "created_at": "2026-11-01T10:00:00Z",
+          "doc_id": "doc_contract_pdf_001",
+          "id": 4,
+          "summary": "Updated 2 line items",
+          "version": 4
+        },
+        {
+          "actor": "user",
+          "created_at": "2026-11-01T10:00:00Z",
+          "doc_id": "doc_contract_pdf_001",
+          "id": 3,
+          "summary": "Edited fields",
+          "version": 3
+        },
+        {
+          "actor": "model",
+          "created_at": "2026-11-01T10:00:00Z",
+          "doc_id": "doc_contract_pdf_001",
+          "id": 2,
+          "summary": "Filed to Invoices/Acme Cloud/2025-10-15-acme-cloud-invoice-q4-2025.pdf",
+          "version": 2
+        },
+        {
+          "actor": "model",
+          "created_at": "2026-11-01T10:00:00Z",
+          "doc_id": "doc_contract_pdf_001",
+          "id": 1,
+          "summary": "Initial read",
+          "version": 1
+        }
+      ]
+    },
+    "documents_list": {
+      "counts": {
+        "all": 1,
+        "attention": 0,
+        "by_type": {
+          "Invoice": 1
+        },
+        "deadlines": 1,
+        "duplicates": 0,
+        "folders": {
+          "Invoices": 1,
+          "Invoices/Acme Cloud": 1
+        },
+        "inbox": 0,
+        "past_retention": 0
+      },
+      "documents": [
+        {
+          "amount": "240.00",
+          "created_at": "2026-11-01T10:00:00Z",
+          "currency": "EUR",
+          "deadline": "2025-11-14",
+          "deadline_calc": "Letter date 2025-10-15 + 30 days = 2025-11-14",
+          "doc_date": "2025-10-15",
+          "doc_type": "Invoice",
+          "file_ext": "pdf",
+          "folder": "Invoices/Acme Cloud",
+          "has_preview": true,
+          "id": "doc_contract_pdf_001",
+          "mime": "application/pdf",
+          "orig_name": "acme-q4-invoice.pdf",
+          "page_count": 3,
+          "rel_path": "Invoices/Acme Cloud/2025-10-15-acme-cloud-invoice-q4-2025.pdf",
+          "retain_until": "2033-12-31",
+          "scope": "shared",
+          "sender": "Acme Cloud",
+          "sha256": "411373e278dfe2dfe0b0dd62e5a9c45d51137eb4d78aa9ab0e0aeda5729397cc",
+          "size_bytes": 42,
+          "state": "filed",
+          "summary": "Quarterly Acme Cloud invoice for beacon hosting.",
+          "tags": [
+            "invoice"
+          ],
+          "title": "Invoice Q4 2025",
+          "uncertain": [],
+          "updated_at": "2026-11-01T10:00:00Z",
+          "version": 4,
+          "version_count": 1
+        }
+      ],
+      "folders": [
+        "Invoices",
+        "Invoices/Acme Cloud"
+      ],
+      "settings": {
+        "auto_file_when_sure": true,
+        "filing_preferences": "",
+        "watch_folders": []
+      }
+    },
+    "notes_tree": {
+      "skipped": [],
+      "tree": [
+        {
+          "children": [
+            {
+              "children": [],
+              "name": "Roadmap",
+              "path": "Projects/Roadmap"
+            }
+          ],
+          "name": "Projects",
+          "path": "Projects",
+          "virtual": true
+        },
+        {
+          "children": [],
+          "name": "Welcome",
+          "path": "Welcome"
+        }
+      ]
+    },
+    "search": {
+      "hits": [
+        {
+          "kind": "chat",
+          "loc": "user",
+          "score": 0.03278688524590164,
+          "snippet": "Summarize the beacon hosting invoice.",
+          "src": "0123456789abcdef0123456789abcdef",
+          "title": "Beacon Architecture Review"
+        },
+        {
+          "kind": "note",
+          "loc": "Beacon Roadmap",
+          "score": 0.031746031746031744,
+          "snippet": "Ship the beacon cross-platform wire contract suite.",
+          "src": "Projects/Roadmap",
+          "title": "Projects/Roadmap"
+        },
+        {
+          "kind": "note",
+          "loc": "Welcome",
+          "score": 0.03125,
+          "snippet": "Overview of the beacon workspace.",
+          "src": "Welcome",
+          "title": "Welcome"
+        },
+        {
+          "kind": "document",
+          "loc": "Page 1",
+          "page": 1,
+          "score": 0.03076923076923077,
+          "snippet": "…loud Date: 2025-10-15 Total: 240.00 EUR Beacon project hosting invoice. Filename: acme-q4-invoice.pdf acme-q4-invoice acme q4 invoice",
+          "src": "doc_contract_pdf_001",
+          "title": "Invoice Q4 2025"
+        }
+      ]
+    },
+    "sync_pull": {
+      "chats": [
+        {
+          "id": "0123456789abcdef0123456789abcdef",
+          "title": "Beacon Architecture Review",
+          "updated_at": "2026-11-01T10:00:00Z"
+        }
+      ],
+      "cursor": 7,
+      "documents": [
+        {
+          "doc_type": "Invoice",
+          "folder": "Invoices/Acme Cloud",
+          "id": "doc_contract_pdf_001",
+          "state": "filed",
+          "title": "Invoice Q4 2025",
+          "updated_at": "2026-11-01T10:00:00Z"
+        }
+      ],
+      "epoch": "epoch-contract-v1",
+      "notes": [
+        {
+          "deleted": false,
+          "path": "Projects/Roadmap",
+          "rev": 1,
+          "updated_at": "2026-11-01T10:00:00Z"
+        },
+        {
+          "deleted": false,
+          "path": "Welcome",
+          "rev": 1,
+          "updated_at": "2026-11-01T10:00:00Z"
+        }
+      ],
+      "protocol_version": 1,
+      "server_time": "2026-11-01T10:00:00Z",
+      "todos": [
+        {
+          "created_at": "2026-11-01T10:00:00Z",
+          "done": false,
+          "due_bucket": "overdue",
+          "due_date": "2025-11-14",
+          "due_label": "Nov 14, 2025",
+          "excerpt": "Acme Cloud · 240.00 EUR · Due 2025-11-14 · Letter date 2025-10-15 + 30 days = 2025-11-14",
+          "id": "doc:doc_contract_pdf_001",
+          "list_name": "Invoices",
+          "scope": "shared",
+          "source_kind": "doc",
+          "source_label": "Invoices / Acme Cloud",
+          "source_ref": "doc_contract_pdf_001",
+          "subtasks": [],
+          "sync_rev": 7,
+          "title": "Invoice Q4 2025 (240.00 EUR)",
+          "updated_at": "2026-11-01T10:00:00Z"
+        },
+        {
+          "created_at": "2026-11-01T10:00:00Z",
+          "done": false,
+          "due_bucket": "week",
+          "due_date": "2099-12-31",
+          "due_label": "Dec 31, 2099",
+          "field_clocks": {
+            "done": "2026-11-01T10:00:00.000000000Z",
+            "due_date": "2026-11-01T10:00:00.000000000Z",
+            "excerpt": "2026-11-01T10:00:00.000000000Z",
+            "list_name": "2026-11-01T10:00:00.000000000Z",
+            "notes": "2026-11-01T10:00:00.000000000Z",
+            "priority": "2026-11-01T10:00:00.000000000Z",
+            "sort_key": "2026-11-01T10:00:00.000000000Z",
+            "subtasks": "2026-11-01T10:00:00.000000000Z",
+            "title": "2026-11-01T10:00:00.000000000Z"
+          },
+          "id": "0194f100-0002-7000-8000-000000000002",
+          "list_name": "Finance",
+          "scope": "shared",
+          "sort_key": "b",
+          "source_kind": "manual",
+          "subtasks": [
+            {
+              "done": true,
+              "text": "Verify line items"
+            }
+          ],
+          "sync_rev": 2,
+          "title": "Pay Acme Cloud invoice",
+          "updated_at": "2026-11-01T10:00:00Z"
+        },
+        {
+          "created_at": "2026-11-01T10:00:00Z",
+          "done": false,
+          "due_bucket": "none",
+          "field_clocks": {
+            "done": "2026-11-01T10:00:00.000000000Z",
+            "due_date": "2026-11-01T10:00:00.000000000Z",
+            "excerpt": "2026-11-01T10:00:00.000000000Z",
+            "list_name": "2026-11-01T10:00:00.000000000Z",
+            "notes": "2026-11-01T10:00:00.000000000Z",
+            "priority": "2026-11-01T10:00:00.000000000Z",
+            "sort_key": "2026-11-01T10:00:00.000000000Z",
+            "subtasks": "2026-11-01T10:00:00.000000000Z",
+            "title": "2026-11-01T10:00:00.000000000Z"
+          },
+          "id": "0194f100-0001-7000-8000-000000000001",
+          "list_name": "Work",
+          "scope": "shared",
+          "sort_key": "V",
+          "source_kind": "manual",
+          "subtasks": [],
+          "sync_rev": 1,
+          "title": "Review beacon roadmap",
+          "updated_at": "2026-11-01T10:00:00Z"
+        }
+      ]
+    },
+    "todos_list": {
+      "counts": {
+        "all": 3,
+        "completed": 0,
+        "today": 1,
+        "upcoming": 2
+      },
+      "lists": [
+        {
+          "count": 1,
+          "created_at": "2026-11-01T10:00:00Z",
+          "name": "Finance"
+        },
+        {
+          "count": 1,
+          "name": "Invoices"
+        },
+        {
+          "count": 1,
+          "created_at": "2026-11-01T10:00:00Z",
+          "name": "Work"
+        }
+      ],
+      "todos": [
+        {
+          "created_at": "2026-11-01T10:00:00Z",
+          "done": false,
+          "due_bucket": "overdue",
+          "due_date": "2025-11-14",
+          "due_label": "Nov 14, 2025",
+          "excerpt": "Acme Cloud · 240.00 EUR · Due 2025-11-14 · Letter date 2025-10-15 + 30 days = 2025-11-14",
+          "id": "doc:doc_contract_pdf_001",
+          "list_name": "Invoices",
+          "scope": "shared",
+          "source_kind": "doc",
+          "source_label": "Invoices / Acme Cloud",
+          "source_ref": "doc_contract_pdf_001",
+          "subtasks": [],
+          "title": "Invoice Q4 2025 (240.00 EUR)",
+          "updated_at": "2026-11-01T10:00:00Z"
+        },
+        {
+          "created_at": "2026-11-01T10:00:00Z",
+          "done": false,
+          "due_bucket": "week",
+          "due_date": "2099-12-31",
+          "due_label": "Dec 31, 2099",
+          "field_clocks": {
+            "done": "2026-11-01T10:00:00.000000000Z",
+            "due_date": "2026-11-01T10:00:00.000000000Z",
+            "excerpt": "2026-11-01T10:00:00.000000000Z",
+            "list_name": "2026-11-01T10:00:00.000000000Z",
+            "notes": "2026-11-01T10:00:00.000000000Z",
+            "priority": "2026-11-01T10:00:00.000000000Z",
+            "sort_key": "2026-11-01T10:00:00.000000000Z",
+            "subtasks": "2026-11-01T10:00:00.000000000Z",
+            "title": "2026-11-01T10:00:00.000000000Z"
+          },
+          "id": "0194f100-0002-7000-8000-000000000002",
+          "list_name": "Finance",
+          "scope": "shared",
+          "sort_key": "b",
+          "source_kind": "manual",
+          "subtasks": [
+            {
+              "done": true,
+              "text": "Verify line items"
+            }
+          ],
+          "sync_rev": 2,
+          "title": "Pay Acme Cloud invoice",
+          "updated_at": "2026-11-01T10:00:00Z"
+        },
+        {
+          "created_at": "2026-11-01T10:00:00Z",
+          "done": false,
+          "due_bucket": "none",
+          "field_clocks": {
+            "done": "2026-11-01T10:00:00.000000000Z",
+            "due_date": "2026-11-01T10:00:00.000000000Z",
+            "excerpt": "2026-11-01T10:00:00.000000000Z",
+            "list_name": "2026-11-01T10:00:00.000000000Z",
+            "notes": "2026-11-01T10:00:00.000000000Z",
+            "priority": "2026-11-01T10:00:00.000000000Z",
+            "sort_key": "2026-11-01T10:00:00.000000000Z",
+            "subtasks": "2026-11-01T10:00:00.000000000Z",
+            "title": "2026-11-01T10:00:00.000000000Z"
+          },
+          "id": "0194f100-0001-7000-8000-000000000001",
+          "list_name": "Work",
+          "scope": "shared",
+          "sort_key": "V",
+          "source_kind": "manual",
+          "subtasks": [],
+          "sync_rev": 1,
+          "title": "Review beacon roadmap",
+          "updated_at": "2026-11-01T10:00:00Z"
+        }
+      ]
+    }
+  }
+}

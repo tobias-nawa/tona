@@ -188,6 +188,11 @@ func (s *settingsStore) update(locale *string, onboarded *bool) (AppSettings, er
 }
 
 func writeSettingsFile(path string, st AppSettings) error {
+	if existing, err := os.ReadFile(path); err == nil {
+		if verr := checkSettingsVersion(existing); errors.Is(verr, ErrUnsupportedSettingsVersion) {
+			return verr
+		}
+	}
 	st.Version = SettingsConfigVersion
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {

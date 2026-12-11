@@ -21,16 +21,18 @@ No code generation step is required. Each platform keeps native types and execut
   - `sync_merge_vectors.json`: RFC3339Nano/HLC timestamp comparison, per-field LWW todo merge, legacy key stripping, and sort order.
   - `sync_wire_vectors.json`: Canonical `GET /api/sync` pull and `POST /api/sync/push` payloads (notes, todos, tombstones, conflict copies, epoch reset).
   - `formula_eval_vectors.json`: Core arithmetic expressions (all 4 platforms) and extended calculator formulas (Go and Web JS).
+  - `live_wire_responses.json`: Real Go HTTP handler responses (`/api/search`, `/api/documents`, `/api/documents/{id}`, `/api/todos`, `/api/chats/{id}`, `/api/notes`, `/api/sync`) verified by Go, iOS, and Android mappers.
 
 ## Test suites
 
 | Platform | Test file | Vectors covered |
 |---|---|---|
 | Go | `app/internal/sync/contracts_test.go` | schemas, `api_compat`, `fracindex`, `sync_merge`, `sync_wire` |
+| Go | `app/internal/server/live_wire_contracts_test.go` | `live_wire_responses` (real HTTP handlers) |
 | Go | `app/internal/agent/calc_contracts_test.go` | `formula_eval` (core + extended) |
 | Web JS | `tools/tests/test_web_contracts.py` | schemas, `formula_eval` (core + extended) via `app/web/js/calc-eval.js` |
-| iOS Swift | `mobile/ios/Tests/TonaCoreTests/ContractVectorTests.swift` | `api_compat`, `fracindex`, `sync_merge`, `sync_wire`, `formula_eval` (core) |
-| Android Kotlin | `mobile/android/app/src/test/java/dev/tona/mobile/ContractVectorTest.kt` | `api_compat`, `fracindex`, `sync_merge`, `sync_wire`, `formula_eval` (core) |
+| iOS Swift | `mobile/ios/Tests/TonaCoreTests/ContractVectorTests.swift` | `api_compat`, `fracindex`, `sync_merge`, `sync_wire`, `formula_eval` (core), `live_wire_responses` |
+| Android Kotlin | `mobile/android/app/src/test/java/dev/tona/mobile/ContractVectorTest.kt` | `api_compat`, `fracindex`, `sync_merge`, `sync_wire`, `formula_eval` (core), `live_wire_responses` |
 
 ## Evolving contracts safely
 

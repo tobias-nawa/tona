@@ -202,6 +202,19 @@ repos:
         entry: python tools/gates/sqlite_open.py
         files: ^app/.*\.go$
 
+      - id: conflict-markers
+        name: no unresolved git merge conflict markers
+        language: python
+        entry: python tools/gates/conflict_markers.py
+        types: [text]
+
+      - id: go-safety
+        name: Go server HTTP body read deadlines and SQL LIKE ESCAPE clauses
+        language: python
+        entry: python tools/gates/go_safety.py
+        files: ^app/internal/.*\.go$
+        exclude: _test\.go$
+
       # The whole tree each time: a moved file or a changed table changes the verdict for files nobody touched
       - id: layers
         name: includes follow the module table (engine/layers.toml)
