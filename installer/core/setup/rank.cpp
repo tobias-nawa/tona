@@ -74,7 +74,7 @@ MoreEntry eval_more_entry(const offer::ModelCard& card, const Selection& sel, co
     if (!e.fits) return e;
 
     const bool want_coding = contains(sel.tasks, "coding");
-    const bool want_know = contains(sel.tasks, "knowledge") || !sel.knowledge_languages.empty();
+    const bool want_know = contains(sel.tasks, "knowledge") || (sel.tasks.empty() && !sel.knowledge_languages.empty());
     if (want_coding && contains(card.tasks, "coding")) {
         e.matches_task = true;
         e.score = aggregate_domain_score(card, sel.languages, [&](const offer::ModelCard& c, const std::string& id) {
@@ -88,6 +88,7 @@ MoreEntry eval_more_entry(const offer::ModelCard& card, const Selection& sel, co
         if (!e.matches_task || domain_score_better(ks, e.score)) e.score = ks;
         e.matches_task = true;
     }
+    if (contains(sel.tasks, "transcription") && contains(card.tasks, "transcription")) e.matches_task = true;
     return e;
 }
 

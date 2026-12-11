@@ -3,9 +3,11 @@
 #include "core/setup/recommend.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <format>
 #include <functional>
+#include <string_view>
 
 #include "core/setup/score.h"
 
@@ -24,7 +26,18 @@ using setup_detail::kStatTiePct;
 using setup_detail::ReqScore;
 using setup_detail::upper_ascii;
 
-constexpr double kTieMarginPct = 5.0;  // <= 5 pp margin: one model covers both languages without extra download
+constexpr double kTieMarginPct = 5.0;     // <= 5 pp margin: one model covers both languages without extra download
+constexpr double kCohereMinRamGb = 24.0;  // Cohere Transcribe 2.0 (2.69 GB peak RSS) defaults at >= 24 GB RAM
+
+bool is_cohere_language(std::string_view lang) {
+    const size_t cut = lang.find_first_of("_-@.");
+    std::string code(lang.substr(0, cut));
+    for (char& c : code) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    static constexpr std::string_view kSupported[] = {
+        "de", "en", "fr", "es", "it", "pt", "nl", "pl", "ja", "ko", "zh", "ar", "vi", "el",
+    };
+    return std::any_of(std::begin(kSupported), std::end(kSupported), [&](std::string_view s) { return s == code; });
+}
 
 struct ReqItem {
     std::string id;
@@ -293,7 +306,7 @@ std::vector<SetupRec> recommend_for_setup(const Selection& sel, const HwBudget& 
             [&](const offer::ModelCard& c, const std::string& id) { return coding_score(c, id, budget); });
         for (const SetupRec& r : recs) merge_rec(out, r);
     }
-    if (contains(sel.tasks, "knowledge") || !sel.knowledge_languages.empty()) {
+    if (contains(sel.tasks, "knowledge") || (sel.tasks.empty() && !sel.knowledge_languages.empty())) {
         std::vector<ReqItem> reqs;
         reqs.reserve(sel.knowledge_languages.size());
         for (const std::string& l : sel.knowledge_languages) reqs.push_back({l, upper_ascii(l)});
@@ -303,7 +316,28 @@ std::vector<SetupRec> recommend_for_setup(const Selection& sel, const HwBudget& 
             [&](const offer::ModelCard& c, const std::string& id) { return knowledge_score(c, id, budget); });
         for (const SetupRec& r : recs) merge_rec(out, r);
     }
+    if (contains(sel.tasks, "transcription")) {
+        const auto cands = task_candidates("transcription", budget, cards);
+        if (!cands.empty()) {
+            const std::string preferred = recommend_audio_model(sel.knowledge_languages, budget);
+            const offer::ModelCard* chosen = cands.front();
+            for (const offer::ModelCard* c : cands) {
+                if (c->id == preferred) {
+                    chosen = c;
+                    break;
+                }
+            }
+            merge_rec(out, {chosen->id, format_primary_reason("Transcription", {}, *chosen, {}), true});
+        }
+    }
     return out;
+}
+
+std::string recommend_audio_model(const std::vector<std::string>& spoken_languages, const HwBudget& budget) {
+    if (budget.ram_gb < kCohereMinRamGb) return "parakeet-ultra";
+    const bool all_supported = std::all_of(spoken_languages.begin(), spoken_languages.end(),
+                                           [](const std::string& l) { return is_cohere_language(l); });
+    return all_supported ? "cohere-transcribe-2.0" : "parakeet-ultra";
 }
 
 std::vector<SetupRec> recommend_for_setup(const Selection& sel, const HwBudget& budget) {

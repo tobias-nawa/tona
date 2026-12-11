@@ -235,57 +235,57 @@
     {
       "task": "transcription",
       "hw_class": "pc-12gb-vram-32gb-ram",
-      "recommended": "parakeet-ultra",
-      "alternative": "cohere-transcribe-2.0",
-      "reason": "Parakeet Ultra: fast 25-language European speech-to-text (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS). Cohere Transcribe 2.0: higher-accuracy Apache-2.0 alternative (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS).",
+      "recommended": "cohere-transcribe-2.0",
+      "alternative": "parakeet-ultra",
+      "reason": "Cohere Transcribe 2.0: default on >= 24 GB RAM for its 14 supported languages (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS, Apache-2.0). Parakeet Ultra: fast 25-language European alternative and default on < 24 GB RAM or other EU languages (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS).",
       "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
     },
     {
       "task": "transcription",
       "hw_class": "pc-16gb-vram-64gb-ram",
-      "recommended": "parakeet-ultra",
-      "alternative": "cohere-transcribe-2.0",
-      "reason": "Parakeet Ultra: fast 25-language European speech-to-text (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS). Cohere Transcribe 2.0: higher-accuracy Apache-2.0 alternative (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS).",
+      "recommended": "cohere-transcribe-2.0",
+      "alternative": "parakeet-ultra",
+      "reason": "Cohere Transcribe 2.0: default on >= 24 GB RAM for its 14 supported languages (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS, Apache-2.0). Parakeet Ultra: fast 25-language European alternative and default on < 24 GB RAM or other EU languages (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS).",
       "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
     },
     {
       "task": "transcription",
       "hw_class": "pc-16gb-vram-32gb-ram",
-      "recommended": "parakeet-ultra",
-      "alternative": "cohere-transcribe-2.0",
-      "reason": "Parakeet Ultra: fast 25-language European speech-to-text (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS). Cohere Transcribe 2.0: higher-accuracy Apache-2.0 alternative (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS).",
+      "recommended": "cohere-transcribe-2.0",
+      "alternative": "parakeet-ultra",
+      "reason": "Cohere Transcribe 2.0: default on >= 24 GB RAM for its 14 supported languages (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS, Apache-2.0). Parakeet Ultra: fast 25-language European alternative and default on < 24 GB RAM or other EU languages (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS).",
       "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
     },
     {
       "task": "transcription",
       "hw_class": "pc-24gb-vram-64gb-ram",
-      "recommended": "parakeet-ultra",
-      "alternative": "cohere-transcribe-2.0",
-      "reason": "Parakeet Ultra: fast 25-language European speech-to-text (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS). Cohere Transcribe 2.0: higher-accuracy Apache-2.0 alternative (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS).",
+      "recommended": "cohere-transcribe-2.0",
+      "alternative": "parakeet-ultra",
+      "reason": "Cohere Transcribe 2.0: default on >= 24 GB RAM for its 14 supported languages (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS, Apache-2.0). Parakeet Ultra: fast 25-language European alternative and default on < 24 GB RAM or other EU languages (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS).",
       "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
     },
     {
       "task": "transcription",
       "hw_class": "pc-32gb-vram-64gb-ram",
-      "recommended": "parakeet-ultra",
-      "alternative": "cohere-transcribe-2.0",
-      "reason": "Parakeet Ultra: fast 25-language European speech-to-text (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS). Cohere Transcribe 2.0: higher-accuracy Apache-2.0 alternative (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS).",
+      "recommended": "cohere-transcribe-2.0",
+      "alternative": "parakeet-ultra",
+      "reason": "Cohere Transcribe 2.0: default on >= 24 GB RAM for its 14 supported languages (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS, Apache-2.0). Parakeet Ultra: fast 25-language European alternative and default on < 24 GB RAM or other EU languages (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS).",
       "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
     },
     {
       "task": "transcription",
       "hw_class": "mac-32gb",
-      "recommended": "parakeet-ultra",
-      "alternative": "cohere-transcribe-2.0",
-      "reason": "Parakeet Ultra: fast 25-language European speech-to-text (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS). Cohere Transcribe 2.0: higher-accuracy Apache-2.0 alternative (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS).",
+      "recommended": "cohere-transcribe-2.0",
+      "alternative": "parakeet-ultra",
+      "reason": "Cohere Transcribe 2.0: default on >= 24 GB RAM for its 14 supported languages (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS, Apache-2.0). Parakeet Ultra: fast 25-language European alternative and default on < 24 GB RAM or other EU languages (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS).",
       "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
     },
     {
       "task": "transcription",
       "hw_class": "mac-64gb",
-      "recommended": "parakeet-ultra",
-      "alternative": "cohere-transcribe-2.0",
-      "reason": "Parakeet Ultra: fast 25-language European speech-to-text (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS). Cohere Transcribe 2.0: higher-accuracy Apache-2.0 alternative (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS).",
+      "recommended": "cohere-transcribe-2.0",
+      "alternative": "parakeet-ultra",
+      "reason": "Cohere Transcribe 2.0: default on >= 24 GB RAM for its 14 supported languages (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS, Apache-2.0). Parakeet Ultra: fast 25-language European alternative and default on < 24 GB RAM or other EU languages (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS).",
       "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
     }
   ],

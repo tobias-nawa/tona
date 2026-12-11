@@ -57,6 +57,11 @@ std::vector<SetupRec> recommend_for_setup(const Selection& sel, const HwBudget& 
 // Apply `recommend_for_setup` to `sel.models` (keeping only pre-selected recommendations).
 std::vector<std::string> recommended_model_ids(const Selection& sel, const HwBudget& budget);
 
+// Automatic default speech-to-text model for a hardware budget and chosen spoken languages:
+// returns "cohere-transcribe-2.0" when system RAM >= 24 GB and every selected spoken language is among
+// Cohere's 14 supported languages, otherwise "parakeet-ultra" (740 MB, 25 EU languages).
+std::string recommend_audio_model(const std::vector<std::string>& spoken_languages, const HwBudget& budget);
+
 // Rank listed models not in `excluded_ids` for Step 2's "More models" list using the same top-band and
 // contention formula as `recommend_for_setup`. Fitting models always precede TooLarge models.
 std::vector<const offer::ModelCard*> rank_more_models(const Selection& sel, const HwBudget& budget,

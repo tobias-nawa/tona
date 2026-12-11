@@ -24,7 +24,9 @@ A language without measurement says "still open". Download time assumes 100 Mbit
 
 ### Hardware fit
 
-Tona sizes models continuously to your actual GPU VRAM and system RAM instead of fixed hardware buckets. All seven supported models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B**, **Qwen4 35B-A3B**, **Coder**, **Ministral 3 14B Instruct**, **Nemotron 3.5 Bolt 74B**, and **Kolibri 1.1**) run across AMD HIP, NVIDIA CUDA, and Apple Metal, starting from 8 GB VRAM desktop GPUs and 16 GB Apple silicon Macs up to 32 GB+ GPUs and 64 GB+ workstations. Setup marks each model as **fits**, **fits with offload**, or **too large** for your machine and shows estimated speeds before you download.
+Tona sizes models continuously to your actual GPU VRAM and system RAM instead of fixed hardware buckets. All seven supported text models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B**, **Qwen4 35B-A3B**, **Coder**, **Ministral 3 14B Instruct**, **Nemotron 3.5 Bolt 74B**, and **Kolibri 1.1**) run across AMD HIP, NVIDIA CUDA, and Apple Metal, starting from 8 GB VRAM desktop GPUs and 16 GB Apple silicon Macs up to 32 GB+ GPUs and 64 GB+ workstations. Setup marks each model as **fits**, **fits with offload**, or **too large** for your machine and shows estimated speeds before you download.
+
+For **transcription**, setup chooses the default speech-to-text model from system RAM and selected spoken languages: `cohere-transcribe-2.0` (2.56% DE / 3.54% EN WER, Apache-2.0) when RAM is at least 24 GB and every selected language is among Cohere's 14 supported languages (`de`, `en`, `fr`, `es`, `it`, `pt`, `nl`, `pl`, `ja`, `ko`, `zh`, `ar`, `vi`, `el`), and `parakeet-ultra` (740 MB, 1.4 GB peak RSS, 57x real-time, 25 EU languages) on machines with less than 24 GB RAM or other European languages. Both models stay selectable via `--models`, `tona models get`, and `tona transcribe --model`.
 
 ### Finish
 
@@ -133,9 +135,9 @@ tona setup --print                                  # detect and recommend only
 
 | Option | Meaning |
 |---|---|
-| `--task LIST` | `coding`, `knowledge`; a coming task is a usage error (exit 6) |
+| `--task LIST` | `coding`, `knowledge`, `transcription`; a coming task is a usage error (exit 6) |
 | `--lang LIST` | `python`, `typescript`, `javascript`, `rust`, `csharp`, `go`, `java`, `cpp`, `php`, `dart`, `bash` |
-| `--models LIST` | `inkling`, `ornith`, `qwen4`, `coder`, `ministral`, `bolt`, `kolibri` (card name or id); the tasks follow |
+| `--models LIST` | `inkling`, `ornith`, `qwen4`, `coder`, `ministral`, `bolt`, `kolibri`, `parakeet-ultra`, `cohere-transcribe-2.0` (card name or id); the tasks follow |
 | `--priority P`, `--use U` | the answers of the Options step |
 | `--updates on\|off` | the question "Check for updates once a day?" on the last page (release; default on) |
 | `--json`, `--dry-run`, `--print` | change nothing; `--json` prints only the JSON |
