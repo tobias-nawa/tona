@@ -400,6 +400,11 @@ func (s *Store) syncDeadlineReminder(d Document) {
 }
 
 func buildSQLiteDSN(dbPath string) string {
+	if dbPath != "" && dbPath != ":memory:" {
+		if abs, err := filepath.Abs(dbPath); err == nil {
+			dbPath = abs
+		}
+	}
 	p := filepath.ToSlash(dbPath)
 	if runtime.GOOS == "windows" && len(p) >= 2 && p[1] == ':' {
 		p = "/" + p

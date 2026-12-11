@@ -48,7 +48,9 @@ import dev.tona.mobile.R
 import dev.tona.mobile.data.ChatMessage
 import dev.tona.mobile.data.MessageSegment
 import dev.tona.mobile.data.MessageSource
+import dev.tona.mobile.ui.components.MarkdownBody
 import dev.tona.mobile.ui.components.TonaAppIconTile
+import dev.tona.mobile.ui.components.appendInlineMarkdown
 import dev.tona.mobile.ui.theme.TonaTheme
 import kotlinx.coroutines.flow.StateFlow
 
@@ -136,6 +138,12 @@ internal fun UserMessageBubble(text: String) {
     }
 }
 
+internal fun ChatMessage.hasInlineCitations(): Boolean =
+    paragraphs.any { segs -> segs.any { it is MessageSegment.Citation } }
+
+internal fun ChatMessage.shouldRenderMarkdownBody(): Boolean =
+    !streaming && text.isNotBlank() && !hasInlineCitations()
+
 @Composable
 internal fun AssistantMessageBlock(
     message: ChatMessage,
@@ -150,6 +158,8 @@ internal fun AssistantMessageBlock(
     ) {
         if (message.streaming && streamingText != null) {
             StreamingAssistantText(streamingText = streamingText, fallbackText = message.text)
+        } else if (message.shouldRenderMarkdownBody()) {
+            MarkdownBody(markdown = message.text)
         } else {
             val blocks = message.paragraphs.ifEmpty {
                 if (message.text.isNotBlank()) listOf(listOf(MessageSegment.Plain(message.text))) else emptyList()
@@ -187,7 +197,7 @@ private fun CitedParagraph(
     val annotated = buildAnnotatedString {
         segments.forEach { seg ->
             when (seg) {
-                is MessageSegment.Plain -> append(seg.text)
+                is MessageSegment.Plain -> appendInlineMarkdown(seg.text, colors)
                 is MessageSegment.Strong -> withStyle(
                     SpanStyle(fontWeight = FontWeight.SemiBold, color = colors.ink),
                 ) { append(seg.text) }

@@ -237,4 +237,86 @@ def test_i18n_first_run_onboarding(env) -> None:
         fresh_fx.close()
 
 
-I18N = [test_i18n_settings_language_switch, test_i18n_first_run_onboarding]
+def _switch_locale_from_tab(page, env, locale: str, return_tab: str, phone_btn: str) -> None:
+    if env.phone:
+        page.click(phone_btn)
+    else:
+        page.click("#settings-open")
+    page.wait_for_selector("#view-settings", state="visible", timeout=WAIT)
+    page.select_option("#lang-select", locale)
+    wait_until(lambda: page.get_attribute("html", "lang") == locale, f"live switch to {locale}")
+    settle()
+    if env.phone:
+        page.click("#settings-close")
+    else:
+        page.click(return_tab)
+
+
+def _verify_live_note_locale_switch(page, env) -> None:
+    env.to_list(page)
+    page.click("#tab-notes")
+    page.wait_for_selector("#note-tree >> text=Reading list", timeout=WAIT)
+    page.click("#note-tree >> text=Reading list")
+    page.wait_for_selector("#note-body:not([hidden])", timeout=WAIT)
+    expect(page.inner_text("#note-title") == "Reading list", "open note shows real title in EN")
+    expect(
+        "No page links here yet." in page.inner_text("#note-backlinks"),
+        f"expected EN empty backlinks text, got {page.inner_text('#note-backlinks')!r}",
+    )
+    draft_text = ""
+    if env.phone:
+        page.click("#note-back")
+    else:
+        page.click("#note-edit")
+        page.wait_for_selector("#note-editor:not([hidden])", timeout=WAIT)
+        draft_text = page.input_value("#note-editor") + "\nUnsaved draft line"
+        page.fill("#note-editor", draft_text)
+
+    _switch_locale_from_tab(page, env, "de", "#tab-notes", "#settings-open-notes")
+    expect(page.locator("#note-title").text_content() == "Reading list", "open note keeps real title after live EN->DE")
+    expect(page.locator("#note-title").text_content() != "Seite", "open note title not overwritten by placeholder")
+    backlinks = page.locator("#note-backlinks").text_content() or ""
+    expect("Noch keine Verlinkung auf diese Seite." in backlinks, f"expected DE backlinks text, got {backlinks!r}")
+    if not env.phone:
+        expect(page.input_value("#note-editor") == draft_text, "unsaved note editor text preserved on locale switch")
+        page.click("#note-done")
+        page.wait_for_selector("#note-dirty-dialog[open]", timeout=WAIT)
+        page.click("#note-dirty-discard")
+
+
+def _verify_live_source_locale_switch(page, env) -> None:
+    env.to_list(page)
+    page.click("#tab-sources")
+    page.wait_for_selector("#src-list .src", timeout=WAIT)
+    page.click("#src-list .src >> text=borrowing-notes.md")
+    page.wait_for_selector("#src-body:not([hidden])", timeout=WAIT)
+    expect(page.inner_text("#src-title") == "borrowing-notes.md", "open source shows real title in DE")
+    expect(
+        "Quellen /" in page.inner_text("#src-path"), f"source path localized in DE: {page.inner_text('#src-path')!r}"
+    )
+    if env.phone:
+        page.click("#src-back")
+    _switch_locale_from_tab(page, env, "en", "#tab-sources", "#settings-open-sources")
+    expect(
+        page.locator("#src-title").text_content() == "borrowing-notes.md",
+        "open source keeps real title after live DE->EN switch",
+    )
+    src_path = page.locator("#src-path").text_content() or ""
+    expect("Sources /" in src_path, f"source path localized in EN: {src_path!r}")
+
+
+def test_i18n_live_switch_preserves_open_note_and_source(env) -> None:
+    """Switching locale live while a note or source is open keeps real titles, translates backlinks, and keeps edits."""
+    errors: list[str] = []
+    page = env.open()
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    _verify_live_note_locale_switch(page, env)
+    _verify_live_source_locale_switch(page, env)
+    expect(not errors, f"unexpected console/page errors: {errors}")
+
+
+I18N = [
+    test_i18n_settings_language_switch,
+    test_i18n_first_run_onboarding,
+    test_i18n_live_switch_preserves_open_note_and_source,
+]

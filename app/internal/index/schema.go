@@ -119,6 +119,11 @@ func removeFiles(path string) {
 // uriPath is the path part of a file: URI. A Windows path `C:\x\y` is `/C:/x/y` there; without the leading slash
 // the driver reads `C:` as the authority of the URI.
 func uriPath(path string) string {
+	if path != "" && path != ":memory:" {
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
+		}
+	}
 	p := filepath.ToSlash(path)
 	if len(p) >= 2 && p[1] == ':' {
 		return "/" + p

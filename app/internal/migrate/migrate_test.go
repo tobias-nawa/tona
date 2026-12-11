@@ -326,3 +326,22 @@ func TestConcurrentRunSerializedWithBeginImmediate(t *testing.T) {
 		t.Fatalf("user_version = %d, want 2", got)
 	}
 }
+
+func TestRelativePathMigration(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll("sub", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, relPath := range []string{"sub/test.db", "./sub/dot.db"} {
+		db := openTestDB(t, relPath)
+		if err := Run(db, relPath, []Step{stepCreateItems()}); err != nil {
+			t.Fatalf("v1 Run(%q) failed: %v", relPath, err)
+		}
+		if err := Run(db, relPath, []Step{stepCreateItems(), stepAddNotesColumn()}); err != nil {
+			t.Fatalf("v2 Run(%q) failed: %v", relPath, err)
+		}
+		if got := userVersion(t, db); got != 2 {
+			t.Fatalf("user_version(%q) = %d, want 2", relPath, got)
+		}
+	}
+}

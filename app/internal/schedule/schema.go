@@ -373,6 +373,11 @@ func (s *Store) SetDocumentDoneHook(fn func(sourceRef string, done bool) error) 
 }
 
 func uriPath(path string) string {
+	if path != "" && path != ":memory:" {
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
+		}
+	}
 	p := filepath.ToSlash(path)
 	if len(p) >= 2 && p[1] == ':' {
 		return "/" + p

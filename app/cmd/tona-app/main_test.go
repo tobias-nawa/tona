@@ -17,9 +17,12 @@ func TestParseFlags(t *testing.T) {
 	if err != nil || o.port != "8667" || o.engineURL != "http://127.0.0.1:8662" || o.printURL {
 		t.Fatalf("defaults: %+v, %v", o, err)
 	}
-	o, err = parseFlags([]string{"--print-url", "--port", "8668"})
+	o, err = parseFlags([]string{"--print-url", "--port", "8668", "--data-dir", "./rel-data"})
 	if err != nil || !o.printURL || o.port != "8668" {
 		t.Fatalf("--print-url: %+v, %v", o, err)
+	}
+	if !filepath.IsAbs(o.dataDir) || filepath.Base(o.dataDir) != "rel-data" {
+		t.Fatalf("--data-dir not normalized to abs path: %q", o.dataDir)
 	}
 	for _, args := range [][]string{{"--port", "8662"}, {"--port", "80"}, {"--port", "x"}, {"--port", "70000"}, {"extra"}} {
 		if _, err := parseFlags(args); err == nil {

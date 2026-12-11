@@ -7,7 +7,7 @@ import { notesApi as api, sourcesApi } from "./api.js";
 import { DictationController } from "./audio-dictate.js";
 import { isAudioFile } from "./audio-transcript.js";
 import { attachDropZone, attachFilesToNote } from "./drop-overlay.js";
-import { t } from "./i18n.js";
+import { onLocaleChange, t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
 import { NotesChat } from "./notes-chat.js";
 import { askDirty, askName, confirmDelete } from "./notes-dialogs.js";
@@ -45,6 +45,7 @@ export class Notes {
       onError: (err) => this.fail(err),
     });
     this.wire();
+    onLocaleChange(() => this.refreshLocale());
   }
 
   wire() {
@@ -257,6 +258,16 @@ export class Notes {
     this.links = new Map(p.links.map((l) => [l.raw, l]));
     $("note-editor").value = p.text;
     this.renderPageView(p.text);
+    this.rows();
+    this.mode();
+  }
+
+  refreshLocale() {
+    if (this.loaded) this.drawTree();
+    if (!this.page) return;
+    $("note-title").textContent = this.page.name;
+    syncScopeButton("note-scope", "note-scope-label", this.page.scope === "local", "note");
+    $("note-mark-text").textContent = this.page.edit ? t("notes.changed_by_tona", { label: this.page.edit.label }) : "";
     this.rows();
     this.mode();
   }
