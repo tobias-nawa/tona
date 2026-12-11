@@ -18,6 +18,7 @@ ninja -C work/build/cuda tona-check tona-server tona-cuda-bench
 
 - Off by default (`-DTONA_BACKEND_CUDA=OFF`); `TONA_CUDA_ARCHS` defaults to `"80;89;120"` (releases add `86`).
 - Registered statically as `tona_backend_cuda` via `register.cpp` into `engine/core/registry.h` under `"cuda"`.
+  `tona-cuda-bench` builds from shared `engine/apps/tona_backend_bench.cpp`.
 - Host unit tests without GPU or CUDA toolkit: `ctest -L unit` (includes `cuda_plan`, `test_inkling_cuda_plan`).
 
 ## Safety
@@ -42,9 +43,10 @@ ninja -C work/build/cuda tona-check tona-server tona-cuda-bench
   arenas (`DevBuf::bind`) to avoid 2 MiB `cudaMalloc` slab waste.
 - **No mutable `__device__` header LUTs:** Keep all quant LUTs as `__device__ constexpr DevTbl<T, N>` in
   `kernels/dequant_*.h` (`CUDA_SEPARABLE_COMPILATION OFF` causes `__cudaRegisterVar` symbol collisions).
-- **Dynamic KV and decode splits:** Use Stepped Dynamic `KvPool` (`engine/core/memory/kv_pool.h`). Pick one decode GQA
-  split count per kernel family at startup (`split_pick.h`, `attn_calib.cu`; frozen under `TONA_DETERMINISTIC=1`) so
-  all pass widths stay bit-identical.
+- **Dynamic KV, VRAM pressure, and decode splits:** Use Stepped Dynamic `KvPool` (`engine/core/memory/kv_pool.h`) and
+  idle VRAM polling via `vram_tick.h` wrapping `backend::VramPressureMonitor` (`engine/core/memory/vram_monitor.h`).
+  Pick one decode GQA split count per kernel family at startup (`split_pick.h`, `attn_calib.cu`; frozen under
+  `TONA_DETERMINISTIC=1`) so all pass widths stay bit-identical.
 
 ## Checks
 

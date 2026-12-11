@@ -9,7 +9,7 @@ and `research/40-mac-backend-proposal.md`.
 Apple Silicon GPUs through Metal (MSL 3.2, macOS 15+, 16 GB+ unified memory, M1 to M5, arm64 host; `info().name` is
 `metal-<device>`). All seven launch models live under
 `models/{qwen4exp,qwen35moe,nemotron_h,kolibri1,inkling2,ministral3,granite_docling}/`; shared runtime, arena, matmul,
-switches, and `.metal` kernels stay at top level and under `kernels/`.
+environment switches (`switches.h`), and `.metal` kernels stay at top level and under `kernels/`.
 
 ## Build
 
@@ -18,7 +18,8 @@ cmake -S engine -B work/build/mtl -G Ninja -DTONA_BACKEND_METAL=ON -DCMAKE_BUILD
 ninja -C work/build/mtl tona-check tona-server
 ```
 
-- Statically linked into `tona-server` and `tona-check` via `register.mm` (`tona::metal::register_backend()`).
+- Statically linked into `tona-server` and `tona-check` via `register.mm` (`tona::metal::register_backend()` into
+  `engine/core/registry.h`).
 - Kernels (`kernels/all.metal`) compile at build time into `tona.metallib` (needs `xcodebuild -downloadComponent MetalToolchain`).
 - Development only: `TONA_METAL_SOURCES=engine/backends/metal/kernels` compiles sources at startup. Never run A/B speed
   comparisons with this set: both binaries would read the same sources.

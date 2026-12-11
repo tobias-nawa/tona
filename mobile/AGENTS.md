@@ -15,21 +15,23 @@ On macOS with Xcode installed, run `TonaAppUITests` with `xcodebuild test -proje
 
 ## Modules
 
-- **iOS (`mobile/ios/`):** keep networking, models, sync, fractional indexing, localization, and storage logic inside `Sources/TonaCore/` so it stays testable with `swift test` on Linux and macOS. Keep SwiftUI views in `Sources/TonaApp/` and Share Sheet upload logic in `Sources/TonaShareExtension/`.
-- **Android (`mobile/android/`):** keep HTTP/SSE clients and encrypted storage in `data/`, offline outbox and delta sync logic in `sync/`, and Jetpack Compose screens in `ui/`. Cover new screens and offline flows with JUnit and Compose/Robolectric UI tests under `app/src/test/`.
+- **iOS (`mobile/ios/`):** keep networking, models, sync, fractional indexing, localization, and storage logic inside `Sources/TonaCore/` so it stays testable with `swift test` on Linux and macOS. In `Sources/TonaApp/`, `AppState` composes focused coordinators (`AuthCoordinator`, `SyncCoordinator`, `NavigationRouter`, `AppBootstrap`) alongside `ChatViewModel` and `WorkspaceViewModel`. Keep Share Sheet upload logic in `Sources/TonaShareExtension/`.
+- **Android (`mobile/android/`):** keep HTTP/SSE clients and encrypted storage in `data/`, offline outbox and delta sync logic in `sync/`, and Jetpack Compose screens in `ui/`. `TonaAppViewModel` composes `SessionHost` (using `SupervisorJob(scope.coroutineContext[Job])` for structured concurrency), `AuthCoordinator`, `SyncCoordinator`, `NavigationCoordinator`, and `WorkspaceCoordinator`. Cover new screens and offline flows with JUnit and Compose/Robolectric UI tests under `app/src/test/`.
 
 ## Offline outbox and fractional indexing
 
+- Shared JSON schemas and golden vectors live in `data/contracts/` and are verified on both platforms by `ContractVectorTests.swift` (iOS) and `ContractVectorTest.kt` (Android).
+- Sync uses the canonical v1 wire contract (`protocol_version: 1`, typed todo items, no legacy alias decoders). `POST /api/pair/exchange` and `POST /api/auth` return `api_version`, `min_client_api`, and `capabilities` so clients verify compatibility before syncing.
 - Every offline write enqueues an outbox operation with a unique client-generated `op_id`, an RFC3339Nano/HLC `client_ts`, and `base_rev`, then pushes batches to `POST /api/sync/push` and reconciles deltas from `GET /api/sync?since=<cursor>`.
-- Keep `op_id` stable across retries so the server's `sync_idempotency` table deduplicates retried pushes.
+- Keep `op_id` stable across retries so the server's `sync.db` idempotency table deduplicates retried pushes.
 - Reorder todos with base-62 fractional `sort_key` strings computed between adjacent items; never rewrite every row in a list.
 - Merge concurrent todo edits per field using `field_clocks_json` and honor `deleted_at` tombstones so deleted items stay deleted across offline devices.
 - Never silently overwrite a diverged note; surface `conflict_copy` paths returned by `/api/sync/push`.
 
 ## Localization parity (EN and DE)
 
-- Add every user-visible string to both English and German in the same commit:
-  - iOS: `Sources/TonaCore/Localization/TonaStrings.swift` and `Sources/TonaApp/Resources/{en,de}.lproj/Localizable.strings` (verified by `TonaStringsTests`).
+- Add every user-visible string to both English and German in the same commit (`tools/gates/mobile_i18n.py` enforces key, value, and format-placeholder parity across iOS `.strings` and Android `strings.xml`):
+  - iOS: `Sources/TonaCore/Resources/{en,de}.lproj/Localizable.strings` and `Sources/TonaApp/Resources/{en,de}.lproj/Localizable.strings` (keep both bundles in sync; `Sources/TonaCore/Localization/TonaStrings.swift` forwards to `L10n`, verified by `mobile_i18n.py`, `TonaStringsTests`, and `LocalizationParityTests`).
   - Android: `app/src/main/res/values/strings.xml` and `app/src/main/res/values-de/strings.xml` (plus `fastlane/metadata/android/` when store listings change).
 - Update `tools/gates/english.py` allow lists only for German resource directories, never for Kotlin or Swift source files outside localization catalogs.
 

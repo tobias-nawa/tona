@@ -56,8 +56,9 @@ backends: [docs/backends/README.md](docs/backends/README.md), [README](README.md
 9. **Formulas over magic numbers and clean backend boundaries.** Query device properties (VRAM, RAM, CU/SM, working set,
    arch name) and derive budgets/splits from continuous formulas or startup calibration verified on both 8 GB/16 GB and
    24+ GB/64 GB machines; document genuine ISA constants with unit and source. Keep shared math/planners in
-   `engine/core/` or `engine/models/<arch>/`, per-model backend code under `engine/backends/<name>/models/<arch>/`, and
-   default stubs in `engine/core/backend.h`
+   `engine/core/` or `engine/models/<arch>/`, per-model backend code under `engine/backends/<name>/models/<arch>/`,
+   types/stats/facets in `engine/core/backend_{types,stats,facets}.h` (default stubs on `Backend`), and modality
+   registration in `engine/core/registry.h`
    ([docs/contribute/development.md](docs/contribute/development.md#formulas-over-hardware-magic-numbers-and-backend-layout)).
 
 ## Untrusted content
@@ -92,8 +93,9 @@ Every commit, `just lint`, and CI enforce automated gates (`.pre-commit-config.y
   args in a struct (`engine/third_party/` exempt).
 - **Comments:** explain why, not what; cite sources for magic numbers; `TODO(#n)` only; no banners or dead code.
 - **Checks:** `clang-format`, `clang-tidy`, `ruff`, `gofmt`/`go vet`/`govulncheck`, `shellcheck`, `openmp`, `md_links`,
-  `agent_files` (sync + byte-size caps), `hidden_chars`, `arch_isolation`, `layers`, `spdx`, `english`, `gitleaks`,
-  `actionlint`/`zizmor`, `dependencies`, `codeowners`, `commit_trailers`, `pr_title`/`pr_text`, `prior_art`.
+  `agent_files` (sync + byte-size caps), `hidden_chars`, `arch_isolation`, `layers`, `modeldb_sync`,
+  `list_iter_move_only`, `sqlite_open`, `mobile_i18n`, `spdx`, `english`, `gitleaks`, `actionlint`/`zizmor`,
+  `dependencies`, `codeowners`, `commit_trailers`, `pr_title`/`pr_text`, `prior_art`.
 
 ## Build and test
 
@@ -136,9 +138,10 @@ Backend-specific safety rules (watchdogs, GPU hangs, memory limits): `engine/bac
 
 | Path | Content |
 |---|---|
-| `engine/` | C++23 engine: `base/`, `gguf/`, `models/<arch>/`, `cpu/`, `core/`, `backends/{hip,cuda,metal}/`, `server/`, `apps/`, `update/`, `testing/` |
+| `engine/` | C++23 engine: `base/`, `gguf/`, `models/<arch>/`, `cpu/`, `core/` (`backend_{types,stats,facets}.h`, `registry.h`), `backends/{hip,cuda,metal}/`, `server/`, `apps/`, `update/`, `testing/` |
 | `app/` | Go browser app (`tona-app`), web UI (`app/web/`), Playwright tests (`app/uitest/`), sandboxed parser (`app/parse/`); see `app/AGENTS.md` |
 | `mobile/` | Native iOS/iPadOS (`mobile/ios/`) and Android (`mobile/android/`) companion apps; see `mobile/AGENTS.md` |
 | `installer/` | `tona setup`: hardware detection, recommendation, service setup |
+| `data/` | Model catalog (`data/modeldb/`), mini-model fixtures (`data/mini-models/`), cross-platform schemas and golden vectors (`data/contracts/`) |
 | `scripts/`, `tools/`, `bench/` | benchmarks, helpers, gates (`tools/agent_files/`, `tools/gates/`, `tools/hw_report.py`, `tools/quiet_check.py`) |
-| `docs/`, `research/` | documentation ([docs/README.md](docs/README.md), [docs/hardware/](docs/hardware/README.md)) and working research/measurements archive |
+| `docs/`, `research/` | documentation ([docs/README.md](docs/README.md), [architecture.md](docs/contribute/architecture.md), [docs/hardware/](docs/hardware/README.md)) and working research/measurements archive |

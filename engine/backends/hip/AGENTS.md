@@ -5,10 +5,19 @@ Read the root [AGENTS.md](../../../AGENTS.md) first.
 ## Platform
 
 `gfx1200` (RDNA4, RX 9060 XT) is the tuned `hip-gfx1200` profile on Linux ROCm; release multi-arch builds target
-`TONA_HIP_ARCHS="gfx1101;gfx1200;gfx1201"` (RX 7700/7800 XT, RX 9060 XT, RX 9070/XT; see
-[docs/hardware/pc-16gb-vram.md](../../../docs/hardware/pc-16gb-vram.md)). The probe needs `/dev/kfd` and a GPU of the
-build's targets in the KFD topology (`platform/device_probe.h`). Windows ships CPU and NVIDIA CUDA only (no Windows AMD
-HIP backend in v1.0.0).
+`TONA_HIP_ARCHS="gfx1101;gfx1200;gfx1201"` (RX 7700/7800 XT, RX 9060 XT, RX 9070/XT; release platform slug
+`linux-x86_64-hip`; see [docs/hardware/pc-16gb-vram.md](../../../docs/hardware/pc-16gb-vram.md)). The probe needs
+`/dev/kfd` and a GPU of the build's targets in the KFD topology (`platform/device_probe.h`). Windows ships CPU and
+NVIDIA CUDA only (no Windows AMD HIP backend in v1.0.0).
+
+## Build and registration
+
+- Unified build lives in `engine/backends/hip/CMakeLists.txt` (with host unit tests in `unit_tests.cmake`).
+  `tona-hip-bench` builds from shared `engine/apps/tona_backend_bench.cpp`.
+- Statically registered as `"hip"` (alias `"hip-gfx1200"`) for text and vision in the unified modality registry
+  (`engine/core/registry.h` via `register.cpp`).
+- HIP backends override `Backend::needs_warm_up()` to `true` so `tona-server` runs a short warm-up pass before serving
+  traffic.
 
 ## Safety
 
@@ -18,9 +27,10 @@ Every GPU job goes through `scripts/gpu_queue.py` ([docs/contribute/shared-machi
 
 ## Layout and models
 
-- `runtime/` (host side of the megakernel, including Stepped Dynamic `KvPool` in `runtime/mega_kv_dyn.cpp`, `#353`),
-  `kernels/` (model-neutral device code), `platform/` (KFD, PCIe, GTT, CU mask), `vision/`, `probe/` (test-only
-  kernels), `tools/` (`tona-hip-*`), `tests/`.
+- `runtime/` (host side of the megakernel, including Stepped Dynamic `KvPool` in `runtime/mega_kv_dyn.cpp` and idle VRAM
+  housekeeping in `runtime/mega_vram.cpp` + `platform/vram_tick_logic.h` using `engine/core/memory/` primitives such as
+  `vram_reserve.h`, `vram_governor.h`, and `vram_monitor.h`), `kernels/` (model-neutral device code), `platform/` (KFD,
+  PCIe, GTT, CU mask), `vision/`, `probe/` (test-only kernels), `tools/` (`tona-hip-*`), `tests/`.
 - `models/` implements all seven HIP models:
   - `models/qwen35moe/` (Ornith 1.5 35B-A3B + embedded MTP)
   - `models/qwen4exp/` (Coder IQ1_M + external MTP)

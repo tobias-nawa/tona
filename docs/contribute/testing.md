@@ -12,6 +12,7 @@ Golden checks, kernels and speed proofs: [verification.md](verification.md).
 | Python tests of gates and tools (`tools/tests`) | pinned tools | `coverage`, `coverage-py` | `just test` |
 | installer tests (`installer/tests`) | nothing | `installer` in `check.yml` | `just test` |
 | `tona-app` Go and browser UI tests | pinned Go / Chromium | `ui-app` | `just test`, `just test-ui` |
+| Cross-platform contract golden vectors (`data/contracts/`) | Go, Python, Swift, Gradle | `ui-app`, `coverage-py`, `mobile.yml` | `just test`, `just test-mobile-ios`, `just test-mobile-android` |
 | tests with the model (`model_shapes`, `cpu_experts`, `chat_vs_jinja`, `chat_tokens`, tokenizer and dequantization against llama.cpp) | model, partly llama.cpp | no | `just test-gpu` |
 | golden checks, `expert_bitexact`, speed | GPU and model | no: the maintainer sets `maintainer-verify` | [verification.md](verification.md) |
 
@@ -38,8 +39,7 @@ into `work/diag` (no measurable cost; up to ~45 GB per fault; newest dump kept, 
 | `mobile/` | `mobile.yml` (`android-tests`, `ios-tests`), `check.yml` gates (skips `tests.yml` C++ jobs) | every job |
 | workflows, gates (`ci`) | every job | every job |
 
-Per area and job: the table at the top of `.github/workflows/tests.yml`. `fuzz.yml` (also for shared code) and CodeQL
-keep their own triggers.
+Per area and job: the table at the top of `.github/workflows/tests.yml`. Locally, `tools/select_checks.py` classifies `mobile/` and `data/contracts/` changes as fast-tier `C1` (gates and Python/app/mobile contract tests, without engine golden runs). `fuzz.yml` (also for shared code) and CodeQL keep their own triggers.
 
 - **Red main first.** A failed push run on `main` opens an issue labeled `main-red` (`scripts/ci-main-health.sh`, one
   per workflow; the next passing run closes it). It is fixed or reverted before anything else merges; the fix goes in
@@ -82,7 +82,7 @@ A failed `SEE` prints the whole screen. The install root and HOME are in a tempo
 
 `just test-ui` runs the real tona-app (server and embedded UI) in a headless Chromium against a fake engine, at 1280 and
 400 px: sign-in, chats (list, open, ask and answer, rename, delete), notes, search (Ctrl+K), settings, the engine banner
-from down to an answer, no sideways scroll, and a browser set to dark (the app has one light theme). Each view is also
+from down to an answer, no sideways scroll, and both light and dark themes. Each view is also
 compared with a committed screenshot in `app/uitest/baselines/`. CI runs it as the job `ui-app`.
 
 | Part | Where |
