@@ -50,6 +50,7 @@ var packageLayers = map[string]layer{
 	"engine":      layerFoundation,
 	"enginectl":   layerFoundation,
 	"extract":     layerFoundation,
+	"httpx":       layerFoundation,
 	"i18n":        layerFoundation,
 	"mdns":        layerFoundation,
 	"migrate":     layerFoundation,

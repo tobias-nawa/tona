@@ -20,10 +20,9 @@ import (
 // maxSyncPushBody caps a POST /api/sync/push batch (up to 200 ops, including Markdown note saves).
 const maxSyncPushBody = 4 << 20
 
-func (s *api) syncRoutes(mux *http.ServeMux) {
-	r := s.sessions.require
-	mux.HandleFunc("GET /api/sync", r(s.syncPull))
-	mux.HandleFunc("POST /api/sync/push", r(s.syncPush))
+func (s *api) syncRoutes(r RouteRegistrar) {
+	r.Handle("GET /api/sync", s.syncPull)
+	r.Handle("POST /api/sync/push", s.syncPush)
 }
 
 func (s *api) requireSync(w http.ResponseWriter) bool {

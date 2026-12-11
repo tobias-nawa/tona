@@ -4,9 +4,6 @@
 package server
 
 import (
-	"encoding/json"
-	"errors"
-	"io"
 	"io/fs"
 	"net/http"
 	"strings"
@@ -24,6 +21,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
+	"github.com/tobias-nawa/tona/app/internal/httpx"
 	"github.com/tobias-nawa/tona/app/internal/i18n"
 	"github.com/tobias-nawa/tona/app/internal/knowledge"
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
@@ -95,6 +93,12 @@ type Config struct {
 
 // New returns the handler with every check in front of every route.
 func New(cfg Config) http.Handler {
+	s, h := newServer(cfg)
+	_ = s
+	return h
+}
+
+func newServer(cfg Config) (*api, http.Handler) {
 	secure := cfg.TLS || strings.HasPrefix(strings.ToLower(cfg.PublicURL), "https://")
 	cat := cfg.I18n
 	if cat == nil {
@@ -112,77 +116,30 @@ func New(cfg Config) http.Handler {
 		sync:     newSyncState(),
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/session", s.loginSession)
-	mux.HandleFunc("GET /api/session", s.sessions.require(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	mux.HandleFunc("DELETE /api/session", func(w http.ResponseWriter, r *http.Request) {
-		s.sessions.logout(w, r)
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("GET /api/engine", s.sessions.require(s.engineStatus))
-	mux.HandleFunc("GET /api/status", s.sessions.require(s.engineStatus))
-	mux.HandleFunc("POST /api/engine/start", s.sessions.require(s.engineStart))
-	mux.HandleFunc("POST /api/engine/stop", s.sessions.require(s.engineStop))
-	mux.HandleFunc("POST /api/engine/yield", s.sessions.require(s.engineYield))
-	mux.HandleFunc("GET /api/chats", s.sessions.require(s.listChats))
-	mux.HandleFunc("POST /api/chats", s.sessions.require(s.createChat))
-	mux.HandleFunc("GET /api/chats/{id}", s.sessions.require(s.getChat))
-	mux.HandleFunc("PATCH /api/chats/{id}", s.sessions.require(s.renameChat))
-	mux.HandleFunc("DELETE /api/chats/{id}", s.sessions.require(s.deleteChat))
-	mux.HandleFunc("POST /api/chats/{id}/messages", s.sessions.require(s.sendMessage))
-	mux.HandleFunc("POST /api/chats/{id}/compact", s.sessions.require(s.compactChat))
-	s.audioRoutes(mux)
-	s.modelRoutes(mux)
-	s.notesRoutes(mux)
-	s.documentRoutes(mux)
-	s.searchRoutes(mux)
-	s.noteChatRoutes(mux)
-	s.scheduledRoutes(mux)
-	s.todoRoutes(mux)
-	s.syncRoutes(mux)
-	s.agentStatusRoutes(mux)
-	s.batchJobRoutes(mux)
-	s.sourceRoutes(mux)
-	s.canvasRoutes(mux)
-	s.webSearchRoutes(mux)
-	s.knowledgeRoutes(mux)
-	s.workspaceKnowledgeRoutes(mux)
-	s.scopeRoutes(mux)
-	s.updateStatusRoutes(mux)
-	s.licenseRoutes(mux)
-	s.deviceRoutes(mux)
-	s.backupRoutes(mux)
-	s.i18nRoutes(mux)
+	rb := newRouteBuilder(s, mux)
+	for _, mod := range s.routeModules() {
+		mod.RegisterRoutes(rb)
+	}
+	s.routes = rb.routes
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
-		writeError(w, http.StatusNotFound, "not_found", "No such API route.")
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "No such API route.")
 	})
 	// "/" and not "GET /": a method pattern would overlap with the "/api/" fallback and make the mux panic. The guard
 	// lets only GET and HEAD reach the files.
 	mux.Handle("/", static(cfg.Web))
 	// The standard library's check against cross-origin writes (Go 1.25) sits behind the own, stricter one as a
 	// second layer.
-	cop := http.NewCrossOriginProtection()
-	if cfg.PublicURL != "" {
-		if origin, _, _, err := ParsePublicURL(cfg.PublicURL); err == nil {
-			_ = cop.AddTrustedOrigin(origin)
-		}
-	}
+	cop := httpx.CrossOriginProtection(cfg.PublicURL)
 	g := newGuard(guardConfig{
 		port: cfg.Port, allowedHosts: cfg.AllowedHosts, publicURL: cfg.PublicURL, tls: cfg.TLS,
 	})
-	return headers(g.check(cop.Handler(s.withStoreLock(mux))))
+	return s, httpx.SecurityHeaders(g.check(cop.Handler(mux)))
 }
 
 // NewHTTPServer wraps the handler with the timeouts of a local server. There is no write timeout: an answer streams
 // for as long as the model writes.
 func NewHTTPServer(h http.Handler) *http.Server {
-	return &http.Server{
-		Handler:           h,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		MaxHeaderBytes:    32 << 10,
-	}
+	return httpx.NewLocalServer(h)
 }
 
 // static serves the embedded UI. Folder listings are refused: only named files exist.
@@ -204,48 +161,11 @@ type api struct {
 	streamMu          sync.Mutex
 	activeStreams     int
 	restoring         bool
+	routes            []RouteMeta
 	catalog           *i18n.Catalog
 	settings          *settingsStore
 	sync              *syncState
 	agentPauseTimeout time.Duration // defaults to 15s; overridable in tests
-}
-
-// withStoreLock serializes live workspace restore (exclusive Lock) against all other requests (shared RLock).
-// Long-running SSE/LLM requests are tracked separately so restore returns 409 Conflict instead of blocking
-// all subsequent requests behind storeMu.Lock().
-func (s *api) withStoreLock(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && (r.URL.Path == "/api/backup/restore" || r.URL.Path == "/api/backup/remote/restore") {
-			next.ServeHTTP(w, r)
-			return
-		}
-		if isStreamingRequest(r) {
-			if !s.enterStream() {
-				writeError(w, http.StatusConflict, "restore_in_progress", "A workspace restore is in progress. Try again in a moment.")
-				return
-			}
-			defer s.leaveStream()
-		}
-		s.storeMu.RLock()
-		defer s.storeMu.RUnlock()
-		next.ServeHTTP(w, r)
-	})
-}
-
-func isStreamingRequest(r *http.Request) bool {
-	if r.Method != http.MethodPost {
-		return false
-	}
-	p := r.URL.Path
-	switch p {
-	case "/api/notes/chat", "/api/todos/ask", "/api/knowledge/ask", "/api/documents/query",
-		"/api/documents/reorganize/propose", "/api/audio/transcriptions":
-		return true
-	}
-	if strings.HasPrefix(p, "/api/chats/") && (strings.HasSuffix(p, "/messages") || strings.HasSuffix(p, "/compact")) {
-		return true
-	}
-	return strings.HasPrefix(p, "/api/todos/") && strings.HasSuffix(p, "/ask")
 }
 
 func (s *api) enterStream() bool {
@@ -280,48 +200,21 @@ func (s *api) endRestore() {
 	s.streamMu.Unlock()
 }
 
-// readJSON decodes a JSON body of at most maxBody bytes, sent as application/json (which a cross-origin form cannot
-// send without a preflight). It answers the error itself and returns false.
+// readJSON decodes a JSON body of at most maxBody bytes, sent as application/json.
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	return readJSONMax(w, r, v, maxBody)
+	return httpx.ReadJSON(w, r, v, maxBody)
 }
 
 // readJSONMax is readJSON with the body limit of the route.
 func readJSONMax(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
-	ct := r.Header.Get("Content-Type")
-	if ct != "application/json" && !strings.HasPrefix(ct, "application/json;") {
-		writeError(w, http.StatusUnsupportedMediaType, "bad_request", "Send JSON.")
-		return false
-	}
-	// The read deadline is set here, per request, and not on the server: a server-wide one would also end streams
-	rc := http.NewResponseController(w)
-	_ = rc.SetReadDeadline(time.Now().Add(30 * time.Second))
-	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			writeError(w, http.StatusRequestEntityTooLarge, "too_large", "The message is too long.")
-		} else {
-			writeError(w, http.StatusBadRequest, "bad_request", "The request is not valid JSON.")
-		}
-		return false
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		writeError(w, http.StatusBadRequest, "bad_request", "The request carries more than one JSON value.")
-		return false
-	}
-	return true
+	return httpx.ReadJSON(w, r, v, limit)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	httpx.WriteJSON(w, status, v)
 }
 
 // writeError answers in one shape: a code for the UI to act on and a sentence for the user.
 func writeError(w http.ResponseWriter, status int, code, message string) {
-	writeJSON(w, status, map[string]string{"error": code, "message": message})
+	httpx.WriteError(w, status, code, message)
 }

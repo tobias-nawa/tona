@@ -11,16 +11,16 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/engine"
 )
 
-func (s *api) batchJobRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/batch-jobs/preview", s.sessions.require(s.previewBatchJob))
-	mux.HandleFunc("GET /api/batch-jobs", s.sessions.require(s.listBatchJobs))
-	mux.HandleFunc("POST /api/batch-jobs", s.sessions.require(s.createBatchJob))
-	mux.HandleFunc("GET /api/batch-jobs/{id}", s.sessions.require(s.getBatchJob))
-	mux.HandleFunc("POST /api/batch-jobs/{id}/pause", s.sessions.require(s.pauseBatchJob))
-	mux.HandleFunc("POST /api/batch-jobs/{id}/resume", s.sessions.require(s.resumeBatchJob))
-	mux.HandleFunc("POST /api/batch-jobs/{id}/cancel", s.sessions.require(s.cancelBatchJob))
-	mux.HandleFunc("POST /api/batch-jobs/{id}/retry", s.sessions.require(s.retryBatchJob))
-	mux.HandleFunc("DELETE /api/batch-jobs/{id}", s.sessions.require(s.deleteBatchJob))
+func (s *api) batchJobRoutes(r RouteRegistrar) {
+	r.Handle("POST /api/batch-jobs/preview", s.previewBatchJob)
+	r.Handle("GET /api/batch-jobs", s.listBatchJobs)
+	r.Handle("POST /api/batch-jobs", s.createBatchJob)
+	r.Handle("GET /api/batch-jobs/{id}", s.getBatchJob)
+	r.Handle("POST /api/batch-jobs/{id}/pause", s.pauseBatchJob)
+	r.Handle("POST /api/batch-jobs/{id}/resume", s.resumeBatchJob)
+	r.Handle("POST /api/batch-jobs/{id}/cancel", s.cancelBatchJob)
+	r.Handle("POST /api/batch-jobs/{id}/retry", s.retryBatchJob)
+	r.Handle("DELETE /api/batch-jobs/{id}", s.deleteBatchJob)
 }
 
 func (s *api) requireBatchJobs(w http.ResponseWriter) bool {

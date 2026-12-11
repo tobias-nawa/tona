@@ -23,8 +23,8 @@ type LicenseInfo struct {
 	ThirdPartyText string `json:"third_party_text"`
 }
 
-func (s *api) licenseRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/licenses", s.sessions.require(s.getLicenses))
+func (s *api) licenseRoutes(r RouteRegistrar) {
+	r.Handle("GET /api/licenses", s.getLicenses)
 }
 
 func (s *api) getLicenses(w http.ResponseWriter, _ *http.Request) {

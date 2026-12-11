@@ -20,22 +20,21 @@ const maxNoteBody = 6*notes.MaxNoteBytes + 4<<10
 
 // notesRoutes registers the notes API. Every route sits behind the session check and the request checks of the
 // guard, like the chat routes; the page path travels in the query (GET) or the JSON body, never in the URL path.
-func (s *api) notesRoutes(mux *http.ServeMux) {
-	r := s.sessions.require
-	mux.HandleFunc("GET /api/notes", r(s.noteTree))
-	mux.HandleFunc("POST /api/notes/pages", r(s.noteCreate))
-	mux.HandleFunc("GET /api/notes/page", r(s.noteGet))
-	mux.HandleFunc("PUT /api/notes/page", r(s.noteSave))
-	mux.HandleFunc("POST /api/notes/rename", r(s.noteRename))
-	mux.HandleFunc("POST /api/notes/move", r(s.noteMove))
-	mux.HandleFunc("POST /api/notes/delete", r(s.noteDelete))
-	mux.HandleFunc("GET /api/notes/versions", r(s.noteVersions))
-	mux.HandleFunc("GET /api/notes/version", r(s.noteVersion))
-	mux.HandleFunc("POST /api/notes/restore", r(s.noteRestore))
-	mux.HandleFunc("GET /api/notes/journal", r(s.noteJournal))
-	mux.HandleFunc("POST /api/notes/undo", r(s.noteUndo))
-	mux.HandleFunc("POST /api/notes/trash/restore", r(s.noteUntrash))
-	mux.HandleFunc("POST /api/notes/attach-source", r(s.noteAttachSource))
+func (s *api) notesRoutes(r RouteRegistrar) {
+	r.Handle("GET /api/notes", s.noteTree)
+	r.Handle("POST /api/notes/pages", s.noteCreate)
+	r.Handle("GET /api/notes/page", s.noteGet)
+	r.Handle("PUT /api/notes/page", s.noteSave)
+	r.Handle("POST /api/notes/rename", s.noteRename)
+	r.Handle("POST /api/notes/move", s.noteMove)
+	r.Handle("POST /api/notes/delete", s.noteDelete)
+	r.Handle("GET /api/notes/versions", s.noteVersions)
+	r.Handle("GET /api/notes/version", s.noteVersion)
+	r.Handle("POST /api/notes/restore", s.noteRestore)
+	r.Handle("GET /api/notes/journal", s.noteJournal)
+	r.Handle("POST /api/notes/undo", s.noteUndo)
+	r.Handle("POST /api/notes/trash/restore", s.noteUntrash)
+	r.Handle("POST /api/notes/attach-source", s.noteAttachSource)
 }
 
 func (s *api) noteTree(w http.ResponseWriter, _ *http.Request) {

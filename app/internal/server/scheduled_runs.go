@@ -10,11 +10,11 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 )
 
-func (s *api) scheduledRunRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/scheduled/approval", s.sessions.require(s.resolveScheduleApproval))
-	mux.HandleFunc("GET /api/scheduled/{id}/runs", s.sessions.require(s.listScheduleRuns))
-	mux.HandleFunc("POST /api/scheduled/{id}/run", s.sessions.require(s.runScheduledJobNow))
-	mux.HandleFunc("POST /api/scheduled/{id}/runs/{run_id}/undo", s.sessions.require(s.undoScheduledRun))
+func (s *api) scheduledRunRoutes(r RouteRegistrar) {
+	r.Handle("POST /api/scheduled/approval", s.resolveScheduleApproval)
+	r.Handle("GET /api/scheduled/{id}/runs", s.listScheduleRuns)
+	r.Handle("POST /api/scheduled/{id}/run", s.runScheduledJobNow)
+	r.Handle("POST /api/scheduled/{id}/runs/{run_id}/undo", s.undoScheduledRun)
 }
 
 type runRecordDTO struct {

@@ -285,9 +285,13 @@ func (cs *ConfigStore) loadSecretsLocked() (RemoteSecrets, error) {
 		}
 		return sec, err
 	}
+	if err := checkConfigVersion(raw, RemoteSecretsFilename); err != nil {
+		return RemoteSecrets{}, err
+	}
 	if err := json.Unmarshal(raw, &sec); err != nil {
 		return RemoteSecrets{}, fmt.Errorf("parse %s: %w", RemoteSecretsFilename, err)
 	}
+	sec.Version = ConfigVersion
 	return sec, nil
 }
 
@@ -295,13 +299,14 @@ func (cs *ConfigStore) loadSecretsLocked() (RemoteSecrets, error) {
 func (cs *ConfigStore) SaveSecrets(sec RemoteSecrets) error {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
-	if sec == (RemoteSecrets{}) {
+	if sec.IsEmpty() {
 		err := os.Remove(cs.remoteSecretsPath())
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return err
 	}
+	sec.Version = ConfigVersion
 	raw, err := json.MarshalIndent(sec, "", "  ")
 	if err != nil {
 		return err

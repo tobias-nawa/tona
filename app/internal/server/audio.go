@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/httpx"
 )
 
 const audioUploadReadDeadline = 5 * time.Minute
@@ -22,8 +23,8 @@ var audioExts = map[string]bool{
 	".wav": true, ".mp3": true, ".m4a": true, ".ogg": true, ".opus": true, ".flac": true, ".mp4": true, ".webm": true,
 }
 
-func (s *api) audioRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/audio/transcriptions", s.sessions.require(s.transcribeAudio))
+func (s *api) audioRoutes(r RouteRegistrar) {
+	r.HandleStream("POST /api/audio/transcriptions", s.transcribeAudio)
 }
 
 // transcribeAudio proxies a multipart audio upload (up to 256 MB) to tona-server's POST /v1/audio/transcriptions.
@@ -33,13 +34,10 @@ func (s *api) transcribeAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Bound body reads so a stalled upload cannot pin activeStreams and storeMu.RLock indefinitely.
-	rc := http.NewResponseController(w)
-	_ = rc.SetReadDeadline(time.Now().Add(audioUploadReadDeadline))
-	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
+	defer httpx.WithReadDeadline(w, audioUploadReadDeadline)()
 	r.Body = http.MaxBytesReader(w, r.Body, engine.MaxAudioBytes+1<<20)
 	if err := r.ParseMultipartForm(4 << 20); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
+		if httpx.IsBodyTooLarge(err) {
 			writeError(w, http.StatusRequestEntityTooLarge, "too_large", "Audio file exceeds the 256 MB limit.")
 			return
 		}

@@ -4,9 +4,7 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -15,6 +13,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/httpx"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
@@ -77,16 +76,16 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordAttachmentSources(c.ID, c.Title, req.att.meta)
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	out := &sse{w: w, rc: http.NewResponseController(w), ok: true}
+	httpx.SetSSEHeaders(w)
+	out := httpx.NewSSE(w)
 	started := false
 	emit := func(event string, v any) {
 		if !started {
 			started = true
 			w.WriteHeader(http.StatusOK)
-			out.send("start", c.Meta)
+			out.Send("start", c.Meta)
 		}
-		out.send(event, v)
+		out.Send(event, v)
 	}
 	if s.cfg.ForegroundBusy != nil {
 		s.cfg.ForegroundBusy.Add(1)
@@ -169,12 +168,12 @@ func (s *api) streamPlain(ctx context.Context, msgs []engine.Message, emit func(
 	return chats.Message{Role: "assistant", Content: text.String(), Reasoning: reasoning.String(), Stopped: stopped}, nil
 }
 
-func (s *api) handleSendError(w http.ResponseWriter, r *http.Request, c chats.Chat, out *sse, err error) {
+func (s *api) handleSendError(w http.ResponseWriter, r *http.Request, c chats.Chat, out *httpx.SSE, err error) {
 	if errors.Is(err, engine.ErrContextTooLong) {
 		_ = s.cfg.Chats.DropLast(c.ID, "user")
 		lookback := s.cfg.Engine.StatusInfo(r.Context()).LookbackEnabled
 		w.WriteHeader(http.StatusOK)
-		out.send("context_too_long", map[string]any{
+		out.Send("context_too_long", map[string]any{
 			"error":            "context_too_long",
 			"message":          err.Error(),
 			"lookback_enabled": lookback,
@@ -228,27 +227,6 @@ func engineError(w http.ResponseWriter, err error) {
 		log.Printf("engine: %v", err)
 		writeError(w, http.StatusBadGateway, "engine_error", "The engine did not answer: "+err.Error())
 	}
-}
-
-// sse writes events and flushes each one. ok turns false once the browser is gone; later events are dropped.
-type sse struct {
-	w  io.Writer
-	rc *http.ResponseController
-	ok bool
-}
-
-func (e *sse) send(event string, v any) {
-	if !e.ok {
-		return
-	}
-	data, err := json.Marshal(v) // one line: JSON escapes every newline
-	if err == nil {
-		_, err = fmt.Fprintf(e.w, "event: %s\ndata: %s\n\n", event, data)
-	}
-	if err == nil {
-		err = e.rc.Flush()
-	}
-	e.ok = err == nil
 }
 
 func now() time.Time { return time.Now().UTC() }

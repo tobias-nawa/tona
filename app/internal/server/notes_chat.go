@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
+	"github.com/tobias-nawa/tona/app/internal/httpx"
 )
 
 // maxNoteChat caps a request to the notes chat: one message of the size of a chat message.
@@ -16,13 +17,12 @@ const maxNoteChat = 64<<10 + 4<<10
 
 // noteChatRoutes registers the chat about the notes. The model's functions run here, in the program, against the
 // notes store; the browser only sends the message and the answers to questions.
-func (s *api) noteChatRoutes(mux *http.ServeMux) {
-	r := s.sessions.require
-	mux.HandleFunc("GET /api/notes/chat", r(s.noteChatGet))
-	mux.HandleFunc("POST /api/notes/chat", r(s.noteChatSend))
-	mux.HandleFunc("POST /api/notes/chat/answer", r(s.noteChatAnswer))
-	mux.HandleFunc("POST /api/notes/chat/reset", r(s.noteChatReset))
-	mux.HandleFunc("POST /api/notes/undo-task", r(s.noteUndoTask))
+func (s *api) noteChatRoutes(r RouteRegistrar) {
+	r.Handle("GET /api/notes/chat", s.noteChatGet)
+	r.HandleStream("POST /api/notes/chat", s.noteChatSend)
+	r.Handle("POST /api/notes/chat/answer", s.noteChatAnswer)
+	r.Handle("POST /api/notes/chat/reset", s.noteChatReset)
+	r.Handle("POST /api/notes/undo-task", s.noteUndoTask)
 }
 
 func (s *api) noteChatGet(w http.ResponseWriter, _ *http.Request) {
@@ -38,15 +38,15 @@ func (s *api) noteChatSend(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "empty", "Write a message of up to 64 KiB.")
 		return
 	}
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	out := &sse{w: w, rc: http.NewResponseController(w), ok: true}
+	httpx.SetSSEHeaders(w)
+	out := httpx.NewSSE(w)
 	started := false
 	emit := func(event string, v any) {
 		if !started {
 			started = true
 			w.WriteHeader(http.StatusOK)
 		}
-		out.send(event, v)
+		out.Send(event, v)
 	}
 	err := s.cfg.Agent.Run(r.Context(), body.Page, body.Content, emit)
 	switch {
@@ -54,7 +54,7 @@ func (s *api) noteChatSend(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, agent.ErrBusy):
 		writeError(w, http.StatusConflict, "busy", "The notes chat is still answering.")
 	case started:
-		out.send("error", map[string]string{"error": "store", "message": "tona-app could not save the conversation."})
+		out.Send("error", map[string]string{"error": "store", "message": "tona-app could not save the conversation."})
 	default:
 		w.Header().Del("Content-Type")
 		engineError(w, err)

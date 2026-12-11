@@ -10,6 +10,16 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/chats"
 )
 
+func (s *api) chatRoutes(r RouteRegistrar) {
+	r.Handle("GET /api/chats", s.listChats)
+	r.Handle("POST /api/chats", s.createChat)
+	r.Handle("GET /api/chats/{id}", s.getChat)
+	r.Handle("PATCH /api/chats/{id}", s.renameChat)
+	r.Handle("DELETE /api/chats/{id}", s.deleteChat)
+	r.HandleStream("POST /api/chats/{id}/messages", s.sendMessage)
+	r.HandleStream("POST /api/chats/{id}/compact", s.compactChat)
+}
+
 func (s *api) listChats(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"chats": s.cfg.Chats.List()})
 }

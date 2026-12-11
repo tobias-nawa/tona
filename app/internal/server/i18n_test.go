@@ -188,3 +188,60 @@ func TestSettingsValidationAndExistingWorkspaceSkipsOnboarding(t *testing.T) {
 		t.Fatalf("expected 401 without session, got %d", unauth.Code)
 	}
 }
+
+func TestSettingsConfigVersioning(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+
+	// Round-trip write emits "version": 1 on disk.
+	if err := writeSettingsFile(path, AppSettings{Locale: "de", Onboarded: true}); err != nil {
+		t.Fatalf("writeSettingsFile: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var disk map[string]any
+	if err := json.Unmarshal(raw, &disk); err != nil {
+		t.Fatalf("decode raw settings.json: %v", err)
+	}
+	if disk["version"] != float64(1) {
+		t.Fatalf("settings.json version = %#v, want 1", disk["version"])
+	}
+	loaded, err := LoadSettingsFile(path, nil)
+	if err != nil || loaded.Version != 1 || loaded.Locale != "de" || !loaded.Onboarded {
+		t.Fatalf("LoadSettingsFile round-trip = (%+v, %v)", loaded, err)
+	}
+
+	// Legacy v0 JSON without "version" defaults to version 1.
+	if err := os.WriteFile(path, []byte(`{"locale":"en","onboarded":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := LoadSettingsFile(path, nil)
+	if err != nil || legacy.Version != 1 || legacy.Locale != "en" || !legacy.Onboarded {
+		t.Fatalf("LoadSettingsFile legacy = (%+v, %v)", legacy, err)
+	}
+
+	// Explicit version 0, negative, future (> 1), and non-integer versions fail clearly.
+	for _, tc := range []struct {
+		name string
+		raw  string
+	}{
+		{"version_2", `{"version":2,"locale":"en"}`},
+		{"version_0", `{"version":0,"locale":"en"}`},
+		{"version_negative", `{"version":-1,"locale":"en"}`},
+		{"version_string", `{"version":"1","locale":"en"}`},
+		{"version_float", `{"version":1.5,"locale":"en"}`},
+		{"version_bool", `{"version":true,"locale":"en"}`},
+		{"version_null", `{"version":null,"locale":"en"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "settings.json")
+			if err := os.WriteFile(p, []byte(tc.raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadSettingsFile(p, nil); err == nil {
+				t.Fatalf("LoadSettingsFile(%s) unexpectedly succeeded", tc.raw)
+			}
+		})
+	}
+}

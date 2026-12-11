@@ -20,6 +20,9 @@ const (
 	ActionOpen  = "open"
 	ActionLater = "later"
 	ActionDone  = "done"
+
+	// PolicyConfigVersion is the schema version written to notify-policy.json.
+	PolicyConfigVersion = 1
 )
 
 // ActionDef describes a button shown on a desktop notification.
@@ -63,6 +66,7 @@ type QuietHours struct {
 
 // PolicyState is the JSON-serializable notification suppression configuration.
 type PolicyState struct {
+	Version     int        `json:"version"`
 	QuietHours  QuietHours `json:"quiet_hours"`
 	PausedUntil time.Time  `json:"paused_until,omitzero"`
 }
@@ -124,12 +128,40 @@ type Policy struct {
 	now   func() time.Time
 }
 
+// checkPolicyVersion validates the optional top-level "version" field of notify-policy.json.
+// Omitted "version" defaults to 1 (legacy files); explicit non-integer, null, < 1, or > PolicyConfigVersion fails.
+func checkPolicyVersion(raw []byte) error {
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return fmt.Errorf("parse notify-policy.json: %w", err)
+	}
+	if envelope == nil {
+		return errors.New("parse notify-policy.json: expected JSON object")
+	}
+	verRaw, exists := envelope["version"]
+	if !exists {
+		return nil
+	}
+	trimmed := strings.TrimSpace(string(verRaw))
+	if trimmed == "" || trimmed == "null" {
+		return fmt.Errorf("notify-policy.json: invalid version %s (expected integer %d)", trimmed, PolicyConfigVersion)
+	}
+	var v int
+	if err := json.Unmarshal(verRaw, &v); err != nil {
+		return fmt.Errorf("notify-policy.json: invalid version %s (expected integer %d)", trimmed, PolicyConfigVersion)
+	}
+	if v < 1 || v > PolicyConfigVersion {
+		return fmt.Errorf("notify-policy.json: unsupported config version %d (supported: 1..%d)", v, PolicyConfigVersion)
+	}
+	return nil
+}
+
 // OpenPolicy loads notification settings from path (creating defaults if missing).
 // An empty path keeps policy state in memory only.
 func OpenPolicy(path string) (*Policy, error) {
 	p := &Policy{
 		path:  path,
-		state: PolicyState{QuietHours: DefaultQuietHours()},
+		state: PolicyState{Version: PolicyConfigVersion, QuietHours: DefaultQuietHours()},
 		now:   time.Now,
 	}
 	if path == "" {
@@ -142,10 +174,14 @@ func OpenPolicy(path string) (*Policy, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := checkPolicyVersion(data); err != nil {
+		return nil, err
+	}
 	var st PolicyState
 	if err := json.Unmarshal(data, &st); err != nil {
-		return p, nil // damaged file falls back to safe defaults
+		return nil, fmt.Errorf("parse notify-policy.json: %w", err)
 	}
+	st.Version = PolicyConfigVersion
 	if st.QuietHours.Start == "" {
 		st.QuietHours.Start = "22:00"
 	}
@@ -226,6 +262,7 @@ func (p *Policy) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(p.path), 0o700); err != nil {
 		return err
 	}
+	p.state.Version = PolicyConfigVersion
 	raw, err := json.MarshalIndent(p.state, "", "  ")
 	if err != nil {
 		return err

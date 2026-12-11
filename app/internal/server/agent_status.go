@@ -11,9 +11,9 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/notify"
 )
 
-func (s *api) agentStatusRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/agent/status", s.sessions.require(s.getAgentStatus))
-	mux.HandleFunc("POST /api/agent/notifications", s.sessions.require(s.updateAgentNotifications))
+func (s *api) agentStatusRoutes(r RouteRegistrar) {
+	r.Handle("GET /api/agent/status", s.getAgentStatus)
+	r.Handle("POST /api/agent/notifications", s.updateAgentNotifications)
 }
 
 type agentStatusDTO struct {

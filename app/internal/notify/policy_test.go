@@ -4,6 +4,8 @@ package notify
 
 import (
 	"encoding/base64"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -168,6 +170,70 @@ func TestIsInteractiveWindowsSession(t *testing.T) {
 			if got != tc.want {
 				t.Fatalf("isInteractiveWindowsSession(%d, %v, %q) = %v, want %v",
 					tc.sessionID, tc.sessionOK, tc.sessionName, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNotifyPolicyVersioning(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "notify-policy.json")
+	p, err := OpenPolicy(path)
+	if err != nil {
+		t.Fatalf("OpenPolicy: %v", err)
+	}
+	if err := p.SetQuietHours(QuietHours{Enabled: true, Start: "21:30", End: "06:30"}); err != nil {
+		t.Fatalf("SetQuietHours: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var disk map[string]any
+	if err := json.Unmarshal(raw, &disk); err != nil {
+		t.Fatalf("decode raw notify-policy.json: %v", err)
+	}
+	if disk["version"] != float64(1) {
+		t.Fatalf("notify-policy.json version = %#v, want 1", disk["version"])
+	}
+	reloaded, err := OpenPolicy(path)
+	if err != nil || reloaded.Snapshot().Version != 1 || reloaded.Snapshot().QuietHours.Start != "21:30" {
+		t.Fatalf("OpenPolicy round-trip = (%+v, %v)", reloaded, err)
+	}
+
+	// Legacy v0 JSON without "version" succeeds as version 1.
+	legacyJSON := `{"quiet_hours":{"enabled":true,"start":"23:00","end":"07:00"}}`
+	if err := os.WriteFile(path, []byte(legacyJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := OpenPolicy(path)
+	if err != nil {
+		t.Fatalf("OpenPolicy legacy: %v", err)
+	}
+	snap := legacy.Snapshot()
+	if snap.Version != 1 || !snap.QuietHours.Enabled || snap.QuietHours.Start != "23:00" {
+		t.Fatalf("legacy snapshot = %+v", snap)
+	}
+
+	// Explicit version 0, negative, future (> 1), and non-integer versions fail clearly.
+	for _, tc := range []struct {
+		name string
+		raw  string
+	}{
+		{"version_2", `{"version":2,"quiet_hours":{"enabled":false,"start":"22:00","end":"07:00"}}`},
+		{"version_0", `{"version":0,"quiet_hours":{"enabled":false,"start":"22:00","end":"07:00"}}`},
+		{"version_negative", `{"version":-1,"quiet_hours":{"enabled":false,"start":"22:00","end":"07:00"}}`},
+		{"version_string", `{"version":"1","quiet_hours":{"enabled":false,"start":"22:00","end":"07:00"}}`},
+		{"version_float", `{"version":1.5,"quiet_hours":{"enabled":false,"start":"22:00","end":"07:00"}}`},
+		{"version_bool", `{"version":true,"quiet_hours":{"enabled":false,"start":"22:00","end":"07:00"}}`},
+		{"version_null", `{"version":null,"quiet_hours":{"enabled":false,"start":"22:00","end":"07:00"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "notify-policy.json")
+			if err := os.WriteFile(p, []byte(tc.raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := OpenPolicy(p); err == nil {
+				t.Fatalf("OpenPolicy(%s) unexpectedly succeeded", tc.raw)
 			}
 		})
 	}

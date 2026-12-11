@@ -39,6 +39,34 @@ func (cs *ConfigStore) Load() (Config, error) {
 	return cs.loadLocked()
 }
 
+// checkConfigVersion validates the optional top-level "version" field of backup JSON config files.
+// Omitted "version" defaults to 1 (legacy files); explicit non-integer, null, < 1, or > ConfigVersion fails.
+func checkConfigVersion(raw []byte, filename string) error {
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return fmt.Errorf("parse %s: %w", filename, err)
+	}
+	if envelope == nil {
+		return fmt.Errorf("parse %s: expected JSON object", filename)
+	}
+	verRaw, exists := envelope["version"]
+	if !exists {
+		return nil
+	}
+	trimmed := strings.TrimSpace(string(verRaw))
+	if trimmed == "" || trimmed == "null" {
+		return fmt.Errorf("%s: invalid version %s (expected integer %d)", filename, trimmed, ConfigVersion)
+	}
+	var v int
+	if err := json.Unmarshal(verRaw, &v); err != nil {
+		return fmt.Errorf("%s: invalid version %s (expected integer %d)", filename, trimmed, ConfigVersion)
+	}
+	if v < 1 || v > ConfigVersion {
+		return fmt.Errorf("%s: unsupported config version %d (supported: 1..%d)", filename, v, ConfigVersion)
+	}
+	return nil
+}
+
 func (cs *ConfigStore) loadLocked() (Config, error) {
 	cfg := DefaultConfig()
 	raw, err := os.ReadFile(cs.configPath())
@@ -48,9 +76,13 @@ func (cs *ConfigStore) loadLocked() (Config, error) {
 		}
 		return cfg, err
 	}
+	if err := checkConfigVersion(raw, ConfigFilename); err != nil {
+		return DefaultConfig(), err
+	}
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return DefaultConfig(), fmt.Errorf("parse %s: %w", ConfigFilename, err)
 	}
+	cfg.Version = ConfigVersion
 	if cfg.KeepCount < MinKeepCount || cfg.KeepCount > MaxKeepCount {
 		cfg.KeepCount = DefaultKeepCount
 	}
@@ -71,6 +103,7 @@ func (cs *ConfigStore) Save(cfg Config) error {
 }
 
 func (cs *ConfigStore) saveLocked(cfg Config) error {
+	cfg.Version = ConfigVersion
 	raw, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err

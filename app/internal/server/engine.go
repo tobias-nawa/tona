@@ -11,6 +11,14 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
 )
 
+func (s *api) engineRoutes(r RouteRegistrar) {
+	r.Handle("GET /api/engine", s.engineStatus)
+	r.Handle("GET /api/status", s.engineStatus)
+	r.Handle("POST /api/engine/start", s.engineStart)
+	r.Handle("POST /api/engine/stop", s.engineStop)
+	r.Handle("POST /api/engine/yield", s.engineYield)
+}
+
 // engineStatus answers the engine's health/status (including coding_active and scheduler state) and, when available, the last job.
 func (s *api) engineStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.cfg.Engine.StatusInfo(r.Context())

@@ -32,6 +32,17 @@ func currentDeviceID(ctx context.Context) string {
 	return id
 }
 
+func (s *api) sessionRoutes(r RouteRegistrar) {
+	r.HandlePublic("POST /api/session", s.loginSession)
+	r.Handle("GET /api/session", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	r.HandlePublic("DELETE /api/session", func(w http.ResponseWriter, req *http.Request) {
+		s.sessions.logout(w, req)
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
 type sessionEntry struct {
 	expires  time.Time
 	deviceID string // non-empty when created from a paired device or persistent device token

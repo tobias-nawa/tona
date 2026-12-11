@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/extract"
+	"github.com/tobias-nawa/tona/app/internal/httpx"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
@@ -22,26 +23,26 @@ type sourceView struct {
 }
 
 func (s *api) requireSources(next http.HandlerFunc) http.HandlerFunc {
-	return s.sessions.require(func(w http.ResponseWriter, r *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
 		if s.cfg.Sources == nil {
 			writeError(w, http.StatusServiceUnavailable, "unavailable", "Sources are not configured.")
 			return
 		}
 		next(w, r)
-	})
+	}
 }
 
-func (s *api) sourceRoutes(mux *http.ServeMux) {
-	r := s.requireSources
-	mux.HandleFunc("GET /api/sources", r(s.sourceList))
-	mux.HandleFunc("POST /api/sources", r(s.sourceUpload))
-	mux.HandleFunc("GET /api/sources/settings", r(s.sourceSettings))
-	mux.HandleFunc("PUT /api/sources/settings", r(s.sourceSetSettings))
-	mux.HandleFunc("GET /api/sources/{id}", r(s.sourceGet))
-	mux.HandleFunc("DELETE /api/sources/{id}", r(s.sourceDelete))
-	mux.HandleFunc("GET /api/sources/{id}/text", r(s.sourceText))
-	mux.HandleFunc("GET /api/sources/{id}/original", r(s.sourceOriginal))
-	mux.HandleFunc("PUT /api/sources/{id}/keep", r(s.sourceKeep))
+func (s *api) sourceRoutes(r RouteRegistrar) {
+	req := s.requireSources
+	r.Handle("GET /api/sources", req(s.sourceList))
+	r.Handle("POST /api/sources", req(s.sourceUpload))
+	r.Handle("GET /api/sources/settings", req(s.sourceSettings))
+	r.Handle("PUT /api/sources/settings", req(s.sourceSetSettings))
+	r.Handle("GET /api/sources/{id}", req(s.sourceGet))
+	r.Handle("DELETE /api/sources/{id}", req(s.sourceDelete))
+	r.Handle("GET /api/sources/{id}/text", req(s.sourceText))
+	r.Handle("GET /api/sources/{id}/original", req(s.sourceOriginal))
+	r.Handle("PUT /api/sources/{id}/keep", req(s.sourceKeep))
 }
 
 func (s *api) view(src sources.Source) sourceView {
@@ -79,13 +80,10 @@ func (s *api) sourceUpload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnsupportedMediaType, "bad_request", "Send the file as application/octet-stream.")
 		return
 	}
-	rc := http.NewResponseController(w)
-	_ = rc.SetReadDeadline(time.Now().Add(5 * time.Minute))
-	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
+	defer httpx.WithReadDeadline(w, 5*time.Minute)()
 	body := http.MaxBytesReader(w, r.Body, sources.MaxFileBytes+1)
 	src, err := s.cfg.Sources.AddContext(r.Context(), r.URL.Query().Get("name"), sources.Uploaded, "Uploaded from this PC", body)
-	var tooBig *http.MaxBytesError
-	if errors.As(err, &tooBig) {
+	if httpx.IsBodyTooLarge(err) {
 		err = sources.ErrTooLarge
 	}
 	if err != nil {

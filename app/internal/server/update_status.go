@@ -42,8 +42,8 @@ type cachedUpdateState struct {
 	CurrentVersion   string `json:"current_version"`
 }
 
-func (s *api) updateStatusRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/update-status", s.sessions.require(s.getUpdateStatus))
+func (s *api) updateStatusRoutes(r RouteRegistrar) {
+	r.Handle("GET /api/update-status", s.getUpdateStatus)
 }
 
 func (s *api) getUpdateStatus(w http.ResponseWriter, _ *http.Request) {
