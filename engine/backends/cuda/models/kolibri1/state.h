@@ -12,7 +12,7 @@
 
 #include "backends/cuda/device.h"
 #include "backends/cuda/models/kolibri1/plan.h"
-#include "core/backend.h"
+#include "core/backend_types.h"
 
 namespace tona::cuda::kolibri {
 

@@ -10,7 +10,7 @@
 #include <iterator>
 #include <vector>
 
-#include "core/backend.h"
+#include "core/backend_types.h"
 #include "core/memory/kv_dynamic.h"
 
 namespace tona::backend {

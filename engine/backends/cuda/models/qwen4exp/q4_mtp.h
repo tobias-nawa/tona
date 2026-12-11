@@ -13,7 +13,7 @@
 #include "backends/cuda/models/qwen4exp/q4_seq.h"
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
 #include "backends/cuda/mtp.h"
-#include "core/backend.h"
+#include "core/backend_types.h"
 #include "core/spec/mtp_track.h"
 #include "models/qwen4exp/mtp_vocab.h"
 #include "models/qwen4exp/qwen4exp.h"

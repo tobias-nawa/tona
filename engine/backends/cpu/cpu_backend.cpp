@@ -94,6 +94,9 @@ public:
     int64_t max_ctx() const override { return max_ctx_; }
     const std::vector<int32_t>& tokens() const override { return cur().tokens; }
 
+    StashableBackend* as_stashable() override { return this; }
+    const StashableBackend* as_stashable() const override { return this; }
+
     void save_state() override {
         Slot& s = cur();
         if (!s.pass.empty()) throw std::logic_error("cpu backend: save_state before commit");

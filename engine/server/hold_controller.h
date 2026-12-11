@@ -12,8 +12,11 @@
 #include <mutex>
 #include <thread>
 
-#include "core/backend.h"
 #include "server/hold_policy.h"
+
+namespace tona::backend {
+class Backend;
+}  // namespace tona::backend
 
 namespace tona::server {
 

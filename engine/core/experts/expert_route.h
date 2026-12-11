@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "base/env.h"
-#include "core/backend.h"
+#include "core/backend_types.h"
 #include "core/experts/route_rank.h"
 #include "models/nemotron_h/route_policy.h"
 

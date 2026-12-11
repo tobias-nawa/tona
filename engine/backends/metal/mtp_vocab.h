@@ -10,7 +10,7 @@
 
 #include "backends/metal/device.h"
 #include "backends/metal/weights.h"
-#include "core/backend.h"
+#include "core/backend_types.h"
 #include "gguf/gguf.h"
 #include "models/qwen4exp/mtp_vocab.h"
 #include "models/qwen4exp/qwen4exp.h"

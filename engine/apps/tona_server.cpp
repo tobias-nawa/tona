@@ -13,13 +13,10 @@
 #include <process.h>
 #endif
 #include <algorithm>
-#include <cctype>
-#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <thread>
 
 #include "backends/builtin.h"
@@ -30,6 +27,7 @@
 #include "media/image/image_encoder.h"
 #include "models/model_registry.h"
 #include "models/qwen3_embed/model.h"
+#include "server/cli/server_cli.h"
 #include "server/drafter_factory.h"
 #include "server/drafter_options.h"
 #include "server/http_util.h"
@@ -38,112 +36,13 @@
 #include "server/warm_up.h"
 #include "watermark/detect.h"
 
+using tona::server::CliAction;
 using tona::server::LifecycleConfig;
 using tona::server::ModelSlot;
 using tona::server::ServerContext;
 using tona::server::ServerOptions;
 
 namespace {
-
-// 0: ok, otherwise the exit code
-int read_api_key(const std::string& path, std::string& key) {
-    std::ifstream f(path);
-    std::getline(f, key);
-    while (!key.empty() && std::isspace((unsigned char)key.back())) key.pop_back();
-    if (key.size() < 16) {
-        fprintf(stderr, "Key in %s is missing or shorter than 16 characters\n", path.c_str());
-        return 2;
-    }
-    return 0;
-}
-
-template <class T>
-bool parse_number(const std::string& text, T& out) {
-    const auto r = std::from_chars(text.data(), text.data() + text.size(), out);
-    return r.ec == std::errc() && r.ptr == text.data() + text.size();
-}
-
-int bad_value(const std::string& option, const std::string& value) {
-    fprintf(stderr, "%s: \"%s\" is not a number\n", option.c_str(), value.c_str());
-    return 2;
-}
-
-// Options that take their value as it is; false if a is none of them
-bool text_option(const std::string& a, const std::string& v, ServerOptions& opt) {
-    struct Entry {
-        const char* flag;
-        std::string* target;
-    };
-    const Entry map[] = {{"--host", &opt.host},
-                         {"--dflash", &opt.dflash_path},
-                         {"--mtp", &opt.mtp_path},
-                         {"--backend", &opt.backend},
-                         {"--mmproj", &opt.mmproj_path},
-                         {"--profile", &opt.profile_path},
-                         {"--models-catalog", &opt.models_catalog_path},
-                         {"--models-dir", &opt.models_dir}};
-    for (const Entry& e : map) {
-        if (a == e.flag) {
-            *e.target = v;
-            return true;
-        }
-    }
-    return false;
-}
-
-// Numeric options into opt; returns -1 if a is none of them, 0 on success, else exit code
-int numeric_option(const std::string& a, const std::string& v, ServerOptions& opt) {
-    if (a == "--port") return parse_number(v, opt.port) ? 0 : bad_value(a, v);
-    if (a == "--ctx") return parse_number(v, opt.ctx) ? 0 : bad_value(a, v);
-    if (a == "--idle-unload") return parse_number(v, opt.idle_unload_s) && opt.idle_unload_s >= 0 ? 0 : bad_value(a, v);
-    if (a == "--idle-exit") return parse_number(v, opt.idle_exit_s) && opt.idle_exit_s >= -1 ? 0 : bad_value(a, v);
-    return -1;
-}
-
-// One option with its value into opt; returns the exit code (0: continue)
-int apply_option(const std::string& a, const std::string& v, ServerOptions& opt) {
-    if (text_option(a, v, opt)) return 0;
-    if (const int rc = numeric_option(a, v, opt); rc >= 0) return rc;
-    if (a == "--thinking")
-        opt.think_default = v == "on";
-    else if (a == "--api-key-file") {
-        if (const int rc = read_api_key(v, opt.api_key)) return rc;
-    } else {
-        fprintf(stderr, "unknown option %s\n", a.c_str());
-        return 2;
-    }
-    return 0;
-}
-
-// Parses the options after the model path into opt; returns the exit code (0: continue)
-int parse_options(int argc, char** argv, ServerOptions& opt) {
-    const char* env_backend = tona::env::text("TONA_BACKEND");
-    opt.backend = env_backend ? env_backend : "auto";
-    if (const char* cat = tona::env::text("TONA_MODELS_CATALOG")) opt.models_catalog_path = cat;
-    if (const char* dir = tona::env::text("TONA_MODELS_DIR")) opt.models_dir = dir;
-    opt.idle_unload_s = std::max<int64_t>(0, tona::env::integer("TONA_IDLE_UNLOAD_S", 0));
-    opt.idle_exit_s = std::max<int64_t>(-1, tona::env::integer("TONA_IDLE_EXIT_S", -1));
-    opt.lazy_load = tona::env::flag("TONA_LAZY_LOAD");
-    for (int i = 2; i < argc;) {
-        const std::string a = argv[i];
-        if (a == "--no-vision") {
-            opt.vision = false, i++;
-            continue;
-        }
-        if (a == "--lazy-load") {
-            opt.lazy_load = true, i++;
-            continue;
-        }
-        if (a == "--allow-no-auth") {
-            opt.allow_no_auth = true, i++;
-            continue;
-        }
-        if (i + 1 >= argc) break;  // a last argument without a value is ignored, as before
-        if (const int rc = apply_option(a, argv[i + 1], opt)) return rc;
-        i += 2;
-    }
-    return 0;
-}
 
 // The tower of the model: explicit mmproj, else the one mmproj*.gguf next to the model file. A tower that fails to load
 // turns vision off with a warning, except when the user named it (then the error stops the start).
@@ -357,16 +256,6 @@ int check_bind_auth(const ServerOptions& opt) {
     return 0;
 }
 
-std::string detect_server_version(const char* argv0) {
-    if (!argv0 || !*argv0) return "dev";
-    const std::string g = std::filesystem::path(argv0).generic_string();
-    const std::string marker = "/versions/";
-    const size_t at = g.rfind(marker);
-    if (at == std::string::npos) return "dev";
-    const size_t start = at + marker.size(), end = g.find('/', start);
-    return end == std::string::npos ? "dev" : g.substr(start, end - start);
-}
-
 void register_routes(ServerContext& ctx, const char* model_path) {
     tona::server::register_gate(ctx);
     tona::server::register_status_routes(ctx);
@@ -381,34 +270,34 @@ void register_routes(ServerContext& ctx, const char* model_path) {
     tona::server::register_audio_routes(ctx);
 }
 
-void print_usage(FILE* out) {
-    fprintf(out,
-            "Tona. Usage: tona-server MODEL.gguf [--dflash DRAFTER.gguf | --mtp MTP.gguf] [--host H] [--port P] "
-            "[--ctx N] [--thinking on|off] [--profile FILE] [--api-key-file FILE] [--backend NAME|auto] [--mmproj "
-            "FILE] [--no-vision] [--models-catalog FILE] [--models-dir DIR] [--lazy-load] [--idle-unload S] "
-            "[--idle-exit S] [--allow-no-auth]\n"
-            "       tona-server --list-backends\n"
-            "       tona-server --help\n");
+// Returns >= 0 to exit immediately with that code, or -1 to proceed with starting the server.
+int handle_cli_action(int argc, char** argv) {
+    switch (tona::server::classify_cli_action(argc, argv)) {
+        case CliAction::Help:
+            tona::server::print_server_usage(stdout);
+            return 0;
+        case CliAction::Version:
+            fprintf(stdout, "tona-server %s\n", tona::server::detect_server_version(argv[0]).c_str());
+            return 0;
+        case CliAction::ListBackends:
+            std::fputs(tona::backend::registry::support_matrix().c_str(), stdout);
+            return 0;
+        case CliAction::UsageError:
+            tona::server::print_server_usage(stderr);
+            return 2;
+        case CliAction::Run:
+            return -1;
+    }
+    return 2;
 }
 
 }  // namespace
 
 static int run(int argc, char** argv) {
-    if (argc >= 2 && (std::string(argv[1]) == "--help" || std::string(argv[1]) == "-h")) {
-        print_usage(stdout);
-        return 0;
-    }
-    if (argc == 2 && std::string(argv[1]) == "--list-backends") {
-        std::fputs(tona::backend::registry::support_matrix().c_str(), stdout);
-        return 0;
-    }
-    if (argc < 2) {
-        print_usage(stderr);
-        return 2;
-    }
+    if (const int early = handle_cli_action(argc, argv); early >= 0) return early;
     ServerContext ctx;
-    if (const int rc = parse_options(argc, argv, ctx.opt)) return rc;
-    ctx.opt.server_version = detect_server_version(argv[0]);
+    if (const int rc = tona::server::parse_server_options(argc, argv, ctx.opt)) return rc;
+    ctx.opt.server_version = tona::server::detect_server_version(argv[0]);
     const ServerOptions& opt = ctx.opt;
     // HTTP first, loading follows on the main thread; until then only /status answers (and /health with 503)
     ctx.config = {{"model", std::filesystem::path(argv[1]).filename().string()},

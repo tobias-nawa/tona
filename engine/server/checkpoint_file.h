@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "core/backend.h"
+#include "core/backend_types.h"
 #include "gguf/hasher.h"
 #include "server/cache/prefix_store.h"
 

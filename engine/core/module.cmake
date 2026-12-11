@@ -8,6 +8,8 @@ target_include_directories(tona_backend PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona_backend PUBLIC tona_model)
 tona_unit_test(backend_registry SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_backend_registry.cpp
     LIBS tona_backend tona_audio_models)
+tona_unit_test(backend_facets SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_backend_facets.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/tests/test_backend_types_standalone.cpp)
 
 add_library(tona_spec ${CMAKE_CURRENT_LIST_DIR}/spec/suffix.cpp)
 target_include_directories(tona_spec PUBLIC ${PROJECT_SOURCE_DIR})
