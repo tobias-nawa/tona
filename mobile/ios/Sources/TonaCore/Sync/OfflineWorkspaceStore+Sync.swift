@@ -10,6 +10,7 @@ extension OfflineWorkspaceStore {
         ensureLoaded()
         let byOpID = Dictionary(uniqueKeysWithValues: response.results.map { ($0.opID, $0) })
         var newConflicts: [NoteConflictNotice] = []
+        var completedOps: [(SyncOperation, SyncPushResultItem)] = []
         var remaining: [SyncOperation] = []
 
         for op in state.outbox {
@@ -18,7 +19,7 @@ extension OfflineWorkspaceStore {
                 continue
             }
             if res.isCompleted {
-                applyCompletedOpResult(op: op, result: res, newConflicts: &newConflicts)
+                completedOps.append((op, res))
             } else if res.isRejected {
                 quarantineRejectedOp(op: op, result: res)
             } else {
@@ -26,11 +27,54 @@ extension OfflineWorkspaceStore {
             }
         }
         state.outbox = remaining
-        if let cursor = response.cursor, cursor > state.syncCursor {
-            state.syncCursor = cursor
+        let pendingNotePaths = Set(remaining.filter { $0.kind == .noteSave }.map(\.entityID))
+        for (op, res) in completedOps {
+            applyCompletedOpResult(
+                op: op,
+                result: res,
+                hasPendingNoteSave: pendingNotePaths.contains(op.entityID),
+                newConflicts: &newConflicts
+            )
         }
+        // Do not advance state.syncCursor from POST /api/sync/push: cursor advances exclusively
+        // from GET /api/sync (applyPullDelta) so concurrent desktop changes are never skipped.
         try persist()
         return newConflicts
+    }
+
+    public func quarantineOutboxOp(opID: String, reason: String) throws {
+        ensureLoaded()
+        guard let idx = state.outbox.firstIndex(where: { $0.opID == opID }) else { return }
+        let op = state.outbox.remove(at: idx)
+        let record = RejectedSyncOp(
+            opID: op.opID,
+            kind: op.kind,
+            entityID: op.entityID,
+            reason: reason.isEmpty ? "rejected" : reason
+        )
+        state.rejectedOps.insert(record, at: 0)
+        if state.rejectedOps.count > Self.maxQuarantinedOps {
+            state.rejectedOps = Array(state.rejectedOps.prefix(Self.maxQuarantinedOps))
+        }
+        try persist()
+    }
+
+    public func quarantineUpload(id: String, reason: String) throws {
+        ensureLoaded()
+        guard let idx = state.pendingUploads.firstIndex(where: { $0.id == id }) else { return }
+        let upload = state.pendingUploads.remove(at: idx)
+        let fileURL = uploadsDirectoryURL.appendingPathComponent(upload.localFileName)
+        try? FileManager.default.removeItem(at: fileURL)
+        let record = RejectedUpload(
+            id: upload.id,
+            filename: upload.filename,
+            reason: reason.isEmpty ? "rejected" : reason
+        )
+        state.rejectedUploads.insert(record, at: 0)
+        if state.rejectedUploads.count > Self.maxQuarantinedOps {
+            state.rejectedUploads = Array(state.rejectedUploads.prefix(Self.maxQuarantinedOps))
+        }
+        try persist()
     }
 
     public func markDemoSynced(now: Date = Date()) throws {
@@ -55,16 +99,26 @@ extension OfflineWorkspaceStore {
     private func applyCompletedOpResult(
         op: SyncOperation,
         result: SyncPushResultItem,
+        hasPendingNoteSave: Bool,
         newConflicts: inout [NoteConflictNotice]
     ) {
         if op.kind == .noteSave, var note = state.notes[op.entityID] {
-            if let newSyncRev = result.resolvedNoteSyncRev, newSyncRev > 0 {
-                note.syncRev = newSyncRev
+            if result.isAppliedOrDuplicate {
+                if let newSyncRev = result.resolvedNoteSyncRev, newSyncRev > 0 {
+                    note.syncRev = newSyncRev
+                }
+                if let rev = result.rev, !rev.isEmpty {
+                    note.contentRev = rev
+                }
+                state.notes[op.entityID] = note
+            } else if result.isConflictCopy && !hasPendingNoteSave {
+                // Rejected client draft was preserved as a conflict copy; invalidate local text and
+                // rev so opening the note refetches the server's current page and sync_rev.
+                note.text = ""
+                note.syncRev = 0
+                note.contentRev = ""
+                state.notes[op.entityID] = note
             }
-            if let rev = result.rev, !rev.isEmpty {
-                note.contentRev = rev
-            }
-            state.notes[op.entityID] = note
         }
         if let conflictPath = result.conflictCopy, !conflictPath.isEmpty {
             let notice = NoteConflictNotice(originalPath: op.entityID, conflictCopyPath: conflictPath)
@@ -168,14 +222,23 @@ extension OfflineWorkspaceStore {
     }
 
     internal func mergeRemoteNotes(_ incoming: [CachedNote]) {
+        let pendingNotePaths = Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID))
         for remote in incoming {
             if let existing = state.notes[remote.path], remote.text.isEmpty {
                 var merged = existing
-                // Preserve cached rev for tree-only stubs while still adopting numeric syncRev when absent.
-                if remote.syncRev > 0 && (existing.text.isEmpty || existing.syncRev == 0) {
-                    merged.syncRev = max(existing.syncRev, remote.syncRev)
-                }
-                if existing.text.isEmpty && !remote.contentRev.isEmpty {
+                let hasPending = pendingNotePaths.contains(remote.path)
+                if existing.text.isEmpty {
+                    if remote.syncRev > 0 {
+                        merged.syncRev = max(existing.syncRev, remote.syncRev)
+                    }
+                    if !remote.contentRev.isEmpty {
+                        merged.contentRev = remote.contentRev
+                    }
+                } else if !hasPending && remote.syncRev > existing.syncRev {
+                    // Server advanced past cached body (or cached body has unknown syncRev 0);
+                    // clear cached text so stale content cannot overwrite newer server edits.
+                    merged.text = ""
+                    merged.syncRev = remote.syncRev
                     merged.contentRev = remote.contentRev
                 }
                 merged.name = remote.name

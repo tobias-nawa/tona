@@ -171,7 +171,7 @@ public actor OfflineDemoClient: TonaClientProtocol {
         let filtered: [TodoItem]
         switch view {
         case "today":
-            filtered = todos.filter { $0.dueBucket == "today" }
+            filtered = todos.filter(\.isDueTodayOrOverdue)
         case "upcoming":
             filtered = todos.filter { !$0.done }
         default:
@@ -181,7 +181,7 @@ public actor OfflineDemoClient: TonaClientProtocol {
                 filtered = todos
             }
         }
-        let openToday = todos.filter { !$0.done && $0.dueBucket == "today" }.count
+        let openToday = todos.filter { !$0.done && $0.isDueTodayOrOverdue }.count
         let openUpcoming = todos.filter { !$0.done }.count
         let completed = todos.filter(\.done).count
         var listCounts: [String: Int] = [:]

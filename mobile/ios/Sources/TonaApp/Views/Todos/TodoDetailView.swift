@@ -6,13 +6,6 @@ import TonaCore
 import UIKit
 
 public struct TodoDetailView: View {
-    private struct DueOption: Identifiable {
-        let id: String
-        let value: String
-        let displayLabel: String
-        let bucket: String
-    }
-
     @State private var item: TodoItem
     @State private var lastSavedTitle: String
     @State private var newStepText = ""
@@ -28,23 +21,8 @@ public struct TodoDetailView: View {
         self._lastSavedTitle = State(initialValue: item.title)
     }
 
-    private var dueOptions: [DueOption] {
-        let calendar = Calendar.current
-        let today = Date()
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: appState.language == .de ? "de_DE" : "en_US")
-        formatter.setLocalizedDateFormatFromTemplate("MMMd")
-
-        var options = [
-            DueOption(id: "today", value: "Today", displayLabel: appState.t("todos.today"), bucket: "today"),
-        ]
-        for offset in [1, 3, 7] {
-            if let date = calendar.date(byAdding: .day, value: offset, to: today) {
-                let formatted = formatter.string(from: date)
-                options.append(DueOption(id: "day-\(offset)", value: formatted, displayLabel: formatted, bucket: "week"))
-            }
-        }
-        return options
+    private var dueOptions: [TodoDueOption] {
+        TodoDueOption.standardOptions(language: appState.language)
     }
 
     private var listOptions: [String] {
@@ -124,7 +102,15 @@ public struct TodoDetailView: View {
     }
 
     private func propertyStrip(palette: TonaPalette) -> some View {
-        let dueDisplay = item.effectiveDueText == "Today" ? appState.t("todos.today") : item.effectiveDueText
+        let rawDue = item.effectiveDueText
+        let dueDisplay: String
+        if rawDue.isEmpty {
+            dueDisplay = appState.t("todos.noDueDate")
+        } else if rawDue == "Today" {
+            dueDisplay = appState.t("todos.today")
+        } else {
+            dueDisplay = rawDue
+        }
         let currentListLabel = (item.listName == nil || item.listName == "General")
             ? appState.t("todos.general")
             : (item.listName ?? appState.t("todos.general"))
@@ -133,12 +119,19 @@ public struct TodoDetailView: View {
                 Menu {
                     ForEach(dueOptions) { opt in
                         Button(opt.displayLabel) {
-                            item.dueLabel = opt.value
+                            item.dueDate = opt.isoDate
+                            if opt.bucket == "today" {
+                                item.dueLabel = "Today"
+                            } else if opt.bucket == "none" {
+                                item.dueLabel = ""
+                            } else {
+                                item.dueLabel = opt.displayLabel
+                            }
                             item.dueBucket = opt.bucket
                             Task {
                                 _ = await workspaceVM.updateTodo(
                                     id: item.id,
-                                    request: TodoUpdateRequest(dueDate: opt.value, dueBucket: opt.bucket)
+                                    request: TodoUpdateRequest(dueDate: opt.isoDate, dueBucket: opt.bucket)
                                 )
                             }
                         }

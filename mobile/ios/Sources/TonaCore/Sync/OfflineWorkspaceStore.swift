@@ -18,11 +18,12 @@ public struct OfflineWorkspaceState: Codable, Equatable, Sendable {
     public var pendingUploads: [PendingUpload]
     public var conflictNotices: [NoteConflictNotice]
     public var rejectedOps: [RejectedSyncOp]
+    public var rejectedUploads: [RejectedUpload]
 
     enum CodingKeys: String, CodingKey {
         case clientID, syncCursor, syncEpoch, lastSyncDate, todos, notes
         case documents, chats, chatDetails, canvasWidgets, outbox
-        case pendingUploads, conflictNotices, rejectedOps
+        case pendingUploads, conflictNotices, rejectedOps, rejectedUploads
     }
 
     public init(
@@ -39,7 +40,8 @@ public struct OfflineWorkspaceState: Codable, Equatable, Sendable {
         outbox: [SyncOperation] = [],
         pendingUploads: [PendingUpload] = [],
         conflictNotices: [NoteConflictNotice] = [],
-        rejectedOps: [RejectedSyncOp] = []
+        rejectedOps: [RejectedSyncOp] = [],
+        rejectedUploads: [RejectedUpload] = []
     ) {
         self.clientID = clientID
         self.syncCursor = syncCursor
@@ -55,6 +57,7 @@ public struct OfflineWorkspaceState: Codable, Equatable, Sendable {
         self.pendingUploads = pendingUploads
         self.conflictNotices = conflictNotices
         self.rejectedOps = rejectedOps
+        self.rejectedUploads = rejectedUploads
     }
 
     public init(from decoder: Decoder) throws {
@@ -73,6 +76,7 @@ public struct OfflineWorkspaceState: Codable, Equatable, Sendable {
         self.pendingUploads = try container.decodeIfPresent([PendingUpload].self, forKey: .pendingUploads) ?? []
         self.conflictNotices = try container.decodeIfPresent([NoteConflictNotice].self, forKey: .conflictNotices) ?? []
         self.rejectedOps = try container.decodeIfPresent([RejectedSyncOp].self, forKey: .rejectedOps) ?? []
+        self.rejectedUploads = try container.decodeIfPresent([RejectedUpload].self, forKey: .rejectedUploads) ?? []
     }
 }
 
@@ -143,6 +147,7 @@ public actor OfflineWorkspaceStore {
     public func pendingUploads() -> [PendingUpload] { ensureLoaded(); return state.pendingUploads }
     public func conflictNotices() -> [NoteConflictNotice] { ensureLoaded(); return state.conflictNotices }
     public func rejectedOps() -> [RejectedSyncOp] { ensureLoaded(); return state.rejectedOps }
+    public func rejectedUploads() -> [RejectedUpload] { ensureLoaded(); return state.rejectedUploads }
     public func pendingCount() -> Int { ensureLoaded(); return state.outbox.count + state.pendingUploads.count }
     public func pendingNotePaths() -> Set<String> { ensureLoaded(); return Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID)) }
     public func activeTodos() -> [TodoItem] { ensureLoaded(); return SyncMerge.sortTodos(state.todos.filter { !$0.isDeleted }) }
@@ -152,7 +157,7 @@ public actor OfflineWorkspaceStore {
         let filtered: [TodoItem]
         switch view {
         case "today":
-            filtered = active.filter { $0.dueBucket == "today" }
+            filtered = active.filter(\.isDueTodayOrOverdue)
         case "upcoming":
             filtered = active.filter { !$0.done }
         default:
@@ -162,7 +167,7 @@ public actor OfflineWorkspaceStore {
                 filtered = active
             }
         }
-        let openToday = active.filter { !$0.done && $0.dueBucket == "today" }.count
+        let openToday = active.filter { !$0.done && $0.isDueTodayOrOverdue }.count
         let openUpcoming = active.filter { !$0.done }.count
         let completed = active.filter(\.done).count
         var listCounts: [String: Int] = [:]
@@ -390,6 +395,12 @@ public actor OfflineWorkspaceStore {
     public func clearRejectedOps() throws {
         ensureLoaded()
         state.rejectedOps.removeAll()
+        try persist()
+    }
+
+    public func clearRejectedUploads() throws {
+        ensureLoaded()
+        state.rejectedUploads.removeAll()
         try persist()
     }
 

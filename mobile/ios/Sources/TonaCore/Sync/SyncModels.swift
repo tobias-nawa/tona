@@ -215,8 +215,16 @@ public struct SyncPushResultItem: Codable, Equatable, Sendable {
         try container.encodeIfPresent(message, forKey: .error)
     }
 
+    public var isAppliedOrDuplicate: Bool {
+        status == "applied" || status == "duplicate"
+    }
+
+    public var isConflictCopy: Bool {
+        status == "conflict_copy" || status == "conflict"
+    }
+
     public var isCompleted: Bool {
-        status == "applied" || status == "duplicate" || status == "conflict_copy" || status == "conflict"
+        isAppliedOrDuplicate || isConflictCopy
     }
 
     public var isRejected: Bool {

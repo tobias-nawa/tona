@@ -97,12 +97,16 @@ extension OfflineWorkspaceStore {
         }
         if let due = request.dueDate {
             state.todos[idx].dueDate = due
-            state.todos[idx].dueLabel = due
+            state.todos[idx].dueLabel = request.dueBucket == "today" ? "Today" : due
             clocks["due_date"] = timestamp
             changedClocks["due_date"] = timestamp
         }
         if let bucket = request.dueBucket {
             state.todos[idx].dueBucket = bucket
+            if bucket == "none" && request.dueDate == nil {
+                state.todos[idx].dueDate = ""
+                state.todos[idx].dueLabel = ""
+            }
             clocks["due_date"] = timestamp
             changedClocks["due_date"] = timestamp
         }
@@ -137,7 +141,7 @@ extension OfflineWorkspaceStore {
                 title: request.title,
                 dueDate: request.dueDate,
                 dueBucket: request.dueBucket,
-                dueLabel: request.dueDate,
+                dueLabel: request.dueBucket == "today" ? "Today" : request.dueDate,
                 listName: request.listName,
                 done: request.done,
                 subtasks: request.subtasks,

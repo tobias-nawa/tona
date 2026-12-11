@@ -113,6 +113,7 @@
 "todos.askPlaceholder" = "Ask about this task\U2026";
 "todos.askPromptPrefix" = "Regarding task \"{title}\": {question}";
 "todos.due" = "Due";
+"todos.noDueDate" = "No due date";
 "todos.list" = "List";
 "todos.source" = "Source";
 "todos.steps" = "Steps";
@@ -173,7 +174,7 @@
 "settings.system" = "System";
 "settings.light" = "Light";
 "settings.dark" = "Dark";
-"settings.footer" = "tona mobile \U00b7 v0.9.0 \U00b7 Offline-First";
+"settings.footer" = "tona mobile \U00b7 v1.0.0 \U00b7 Offline-First";
 "settings.footerVersion" = "tona mobile \U00b7 v{version} \U00b7 Offline-First";
 
 "qr.hint" = "Point at the QR code in tona desktop -> Settings -> Devices";
