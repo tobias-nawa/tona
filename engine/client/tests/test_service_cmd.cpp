@@ -121,6 +121,7 @@ void test_macos_runs_the_foreground_start() {
     fs::create_symlink("/bin/sleep", rig.bin / "tona-server");
     Env env = Env::for_release(root.string());
     env.macos = true;
+    env.no_systemd = true;  // also simulates running this test inside a Linux container without systemd
     env.state_dir = (rig.dir.path() / "state").string();
     fs::create_directories(root / "current/bin");
     std::ofstream(root / "current/bin/tona")
@@ -160,6 +161,7 @@ void test_macos_start_without_a_pid_file_says_so() {
     fs::permissions(root / "current/bin/tona", fs::perms::owner_all);
     Env env = Env::for_release(root.string());
     env.macos = true;
+    env.no_systemd = true;  // also simulates running this test inside a Linux container without systemd
     env.state_dir = (rig.dir.path() / "state").string();
     EXPECT(rig.run(env, "start") == 1 && has(rig.out.str(), "did not start") && !has(rig.out.str(), "started on"));
 }

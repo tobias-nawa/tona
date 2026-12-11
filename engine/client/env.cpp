@@ -144,8 +144,9 @@ std::string macos_start(const Env& e) {
 
 std::string Env::start_command() const {
     if (const char* c = tona::env::text("TONA_START_CMD")) return c;
-    if (release && (windows || no_systemd)) return install::shell_arg(launcher()) + " start --detach";
+    if (release && windows) return install::shell_arg(launcher()) + " start --detach";
     if (release && macos) return macos_start(*this);
+    if (release && no_systemd) return install::shell_arg(launcher()) + " start --detach";
     if (release) return "systemctl --user reset-failed tona-server 2>/dev/null; systemctl --user start tona-server";
     return std::format("just -f {} port={} start", install::quote(repo + "/justfile"), port);
 }
@@ -155,7 +156,7 @@ std::string Env::restart_command() const {
 }
 
 std::string Env::stop_command() const {
-    if (release && (windows || no_systemd)) return install::shell_arg(launcher()) + " stop --detach";
+    if (release && windows) return install::shell_arg(launcher()) + " stop --detach";
     // Only a process that is still a tona-server (or the tona that is about to become one) is ended, and the command
     // returns when it is gone (at most 30 s, then SIGKILL): a pid file left over from before a reboot may name another
     // program by now. Nothing of ours running is not an error: it says "not running" and exits 0.
@@ -166,6 +167,7 @@ std::string Env::stop_command() const {
             "&& {{ i=0; while kill -0 \"$pid\" 2>/dev/null && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; "
             "kill -9 \"$pid\" 2>/dev/null; rm -f {0}; }}; else rm -f {0}; echo 'not running'; fi",
             install::quote(server_pid()));
+    if (release && no_systemd) return install::shell_arg(launcher()) + " stop --detach";
     if (release) return "systemctl --user stop tona-server";
     return std::format("just -f {} port={} stop", install::quote(repo + "/justfile"), port);
 }
