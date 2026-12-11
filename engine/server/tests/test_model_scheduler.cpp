@@ -203,6 +203,20 @@ void test_footprint_and_coresidency_override() {
     sched.configure(cfg);
     sched.update_co_residency({48 * kGiB, 128 * kGiB, false}, {4 * kGiB, 0}, {4 * kGiB, 0});
     EXPECT(!sched.co_resident());
+
+    // Multi-slot co-residency: 3 slots where slot[0] + slot[1] fit but slot[0] + slot[1] + slot[2] exceed budget.
+    cfg.co_resident_override = -1;
+    sched.configure(cfg);
+    const HardwareBudget gpu16{16 * kGiB, 64 * kGiB, false};
+    sched.update_co_residency(gpu16, {{6 * kGiB, 0}, {6 * kGiB, 0}});
+    EXPECT(sched.co_resident());
+    sched.update_co_residency(gpu16, {{6 * kGiB, 0}, {6 * kGiB, 0}, {6 * kGiB, 0}});
+    EXPECT(!sched.co_resident());
+    const HardwareBudget unified32{0, 32 * kGiB, true};
+    sched.update_co_residency(unified32, {{0, 10 * kGiB}, {0, 10 * kGiB}});
+    EXPECT(sched.co_resident());
+    sched.update_co_residency(unified32, {{0, 10 * kGiB}, {0, 10 * kGiB}, {0, 10 * kGiB}});
+    EXPECT(!sched.co_resident());
     fs::remove_all(dir, ec);
 }
 

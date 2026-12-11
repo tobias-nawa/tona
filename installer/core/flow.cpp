@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <utility>
 
+#include "core/catalog.h"
 #include "core/exit_codes.h"
 #include "core/setup/recommend.h"
 
@@ -310,7 +311,11 @@ Page prev_page(Page from, const Selection& sel, bool show_machine) {
     const auto it = std::find(p.begin(), p.end(), from);
     return it == p.end() || it == p.begin() ? from : *(it - 1);
 }
-std::string primary_model(const Selection& sel) { return sel.models.empty() ? "" : sel.models.front(); }
+std::string primary_model(const Selection& sel) {
+    for (const std::string& m : sel.models)
+        if (!is_audio_model(m)) return m;
+    return "";
+}
 
 std::vector<LanguageProposal> language_proposals(const Selection& sel, const HwBudget& budget) {
     std::vector<LanguageProposal> out;
@@ -480,9 +485,7 @@ bool selection_from_names(const NamedChoice& in, const std::string& cls, Selecti
 Selection selection_from_settings(const Settings& s, const HwBudget& budget) {
     Selection sel;
     FlowError err;
-    NamedChoice named;
-    named.models = models_of(s);
-    named.languages = s.languages;
+    NamedChoice named{{}, models_of(s), s.languages};
     if (selection_from_names(named, budget, sel, err) && !sel.models.empty()) {
         sel.knowledge_languages = s.knowledge_languages;
         if (sel.knowledge_languages.empty() && contains(sel.tasks, "knowledge")) sel.knowledge_languages = {"en"};
@@ -490,7 +493,6 @@ Selection selection_from_settings(const Settings& s, const HwBudget& budget) {
     }
     return default_selection(budget);
 }
-
 Selection selection_from_settings(const Settings& s, const std::string& cls) {
     return selection_from_settings(s, budget_for_class(cls));
 }

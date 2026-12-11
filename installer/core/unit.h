@@ -38,6 +38,7 @@ struct UnitSpec {
     std::string priority;        // "work", "balanced", "tona" (TONA_PRIORITY); empty: server default
     std::string backend;         // --backend and TONA_BACKEND of the server; empty: its own choice
     std::string models_catalog;  // optional --models-catalog JSON file listing all installed models for hot-swap
+    std::string models_dir;      // --models-dir and TONA_MODELS_DIR so AudioService and hot-swap find models
     int gpu_index = 0;           // discrete GPU index for ROCR_VISIBLE_DEVICES on Linux
     int omp_threads = 6;         // macOS OMP_NUM_THREADS (perf-core count)
 };

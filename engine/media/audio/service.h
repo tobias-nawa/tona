@@ -53,6 +53,10 @@ bool is_valid_audio_model_id(std::string_view model_id);
 // Resolves a speech model id (e.g. "parakeet-ultra") to a local GGUF file path inside models_dir, or empty if absent.
 std::string resolve_audio_model_path(const std::string& model_id, const std::string& models_dir);
 
+// Resolves default_id first, then falls back to another installed ASR model (e.g. "cohere-transcribe-2.0").
+std::string resolve_default_audio_model(const std::string& default_id, const std::string& models_dir,
+                                        std::string* resolved_id = nullptr);
+
 class AudioService {
 public:
     explicit AudioService(ServiceConfig cfg = {});
@@ -134,6 +138,7 @@ private:
     void release_backend(const std::string& id, const std::shared_ptr<AudioBackend>& backend) noexcept;
     void release_diarizer(const std::shared_ptr<SharedDiarizer>& diar) noexcept;
     size_t evict_idle_locked(std::chrono::milliseconds max_idle, std::chrono::steady_clock::time_point now);
+    void evict_for_capacity_locked();
     void touch_order_locked(const std::string& id);
 
     ServiceConfig cfg_;

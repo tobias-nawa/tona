@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "models/audio/gguf_validate.h"
 #include "models/audio/nemotron_diar/aosc.h"
 #include "models/audio/nemotron_diar/encoder_cpu.h"
 
@@ -37,16 +38,14 @@ std::string get_str_or(const Gguf& g, const std::string& key, const std::string&
     return fallback;
 }
 
-const TensorInfo* req_tensor(const Gguf& g, const std::string& name) {
-    const TensorInfo* t = g.find(name);
-    if (!t) throw std::runtime_error("nemotron_diar: missing tensor '" + name + "'");
-    return t;
+constexpr const char* kTag = "nemotron_diar";
+
+const float* req_f32(const Gguf& g, const std::string& name, uint64_t expected) {
+    return req_f32_elems(g, kTag, name, expected);
 }
 
-const float* req_f32(const Gguf& g, const std::string& name) {
-    const TensorInfo* t = req_tensor(g, name);
-    if (t->type != 0) throw std::runtime_error("nemotron_diar: expected F32 tensor '" + name + "'");
-    return reinterpret_cast<const float*>(t->data);
+const TensorInfo* req_lin(const Gguf& g, const std::string& name, uint64_t in_d, uint64_t out_d) {
+    return req_linear_2d(g, kTag, name, in_d, out_d);
 }
 
 std::vector<float> read_opt_f32_vec(const Gguf& g, const std::string& name, size_t expected_elems) {
@@ -131,21 +130,23 @@ NemotronDiarHparams parse_hparams(const Gguf& g) {
     return hp;
 }
 
-NemotronDiarBlockWeights load_block(const Gguf& g, int idx) {
+NemotronDiarBlockWeights load_block(const Gguf& g, int idx, const NemotronDiarHparams& hp) {
     const std::string p = "enc.blocks." + std::to_string(idx) + ".";
+    const auto d = static_cast<uint64_t>(hp.d_model);
+    const auto d_ff = static_cast<uint64_t>(hp.d_ff);
     NemotronDiarBlockWeights b;
-    b.norm1_w = req_f32(g, p + "norm_1.weight");
-    b.norm1_b = req_f32(g, p + "norm_1.bias");
-    b.attn_qkv = req_tensor(g, p + "attn.qkv.weight");
-    b.attn_out_w = req_tensor(g, p + "attn.out.weight");
-    b.attn_out_b = req_f32(g, p + "attn.out.bias");
+    b.norm1_w = req_f32(g, p + "norm_1.weight", d);
+    b.norm1_b = req_f32(g, p + "norm_1.bias", d);
+    b.attn_qkv = req_lin(g, p + "attn.qkv.weight", d, 3 * d);
+    b.attn_out_w = req_lin(g, p + "attn.out.weight", d, d);
+    b.attn_out_b = req_f32(g, p + "attn.out.bias", d);
 
-    b.norm2_w = req_f32(g, p + "norm_2.weight");
-    b.norm2_b = req_f32(g, p + "norm_2.bias");
-    b.ff_in_w = req_tensor(g, p + "ff.in.weight");
-    b.ff_in_b = req_f32(g, p + "ff.in.bias");
-    b.ff_out_w = req_tensor(g, p + "ff.out.weight");
-    b.ff_out_b = req_f32(g, p + "ff.out.bias");
+    b.norm2_w = req_f32(g, p + "norm_2.weight", d);
+    b.norm2_b = req_f32(g, p + "norm_2.bias", d);
+    b.ff_in_w = req_lin(g, p + "ff.in.weight", d, d_ff);
+    b.ff_in_b = req_f32(g, p + "ff.in.bias", d_ff);
+    b.ff_out_w = req_lin(g, p + "ff.out.weight", d_ff, d);
+    b.ff_out_b = req_f32(g, p + "ff.out.bias", d);
     return b;
 }
 
@@ -166,26 +167,29 @@ std::vector<float> repack_conv1d_weight(const float* src, int c_out, int c_in, i
 
 NemotronDiarWeights load_weights(const Gguf& g, const NemotronDiarHparams& hp) {
     NemotronDiarWeights w;
+    const auto d = static_cast<uint64_t>(hp.d_model);
+    const auto hd = static_cast<uint64_t>(hp.head_d_model);
+    const auto up_c = static_cast<uint64_t>(hp.upsample_factor) * hd;
+    const auto spk = static_cast<uint64_t>(hp.max_speakers);
     w.frontend_window = read_opt_f32_vec(g, "frontend.window", static_cast<size_t>(hp.win_length));
     const size_t fb_elems = static_cast<size_t>(hp.n_mels) * static_cast<size_t>(hp.n_fft / 2 + 1);
     w.frontend_mel_fb = read_opt_f32_vec(g, "frontend.mel_filterbank", fb_elems);
 
-    w.pre_encode_proj = req_tensor(g, "enc.pre_encode.proj.weight");
-    w.embed_norm_w = req_f32(g, "enc.embed.norm.weight");
-    w.embed_norm_b = req_f32(g, "enc.embed.norm.bias");
+    const auto stacked = static_cast<uint64_t>(hp.subsampling_factor) * static_cast<uint64_t>(hp.feat_in);
+    w.pre_encode_proj = req_lin(g, "enc.pre_encode.proj.weight", stacked, d);
+    w.embed_norm_w = req_f32(g, "enc.embed.norm.weight", d);
+    w.embed_norm_b = req_f32(g, "enc.embed.norm.bias", d);
 
     w.blocks.reserve(static_cast<size_t>(hp.n_layers));
-    for (int i = 0; i < hp.n_layers; ++i) {
-        w.blocks.push_back(load_block(g, i));
-    }
-    w.final_norm_w = req_f32(g, "enc.final_norm.weight");
-    w.final_norm_b = req_f32(g, "enc.final_norm.bias");
+    for (int i = 0; i < hp.n_layers; ++i) w.blocks.push_back(load_block(g, i, hp));
+    w.final_norm_w = req_f32(g, "enc.final_norm.weight", d);
+    w.final_norm_b = req_f32(g, "enc.final_norm.bias", d);
 
-    w.encoder_proj_w = req_tensor(g, "diar.encoder_proj.weight");
-    w.encoder_proj_b = req_f32(g, "diar.encoder_proj.bias");
-    const TensorInfo* up_w = req_tensor(g, "diar.upsample.conv.weight");
-    if (up_w->type != 0 || up_w->dims.size() != 3) {
-        throw std::runtime_error("nemotron_diar: diar.upsample.conv.weight must be 3D F32");
+    w.encoder_proj_w = req_lin(g, "diar.encoder_proj.weight", d, hd);
+    w.encoder_proj_b = req_f32(g, "diar.encoder_proj.bias", hd);
+    const TensorInfo* up_w = req_tensor(g, kTag, "diar.upsample.conv.weight");
+    if (up_w->type != 0 || up_w->dims.size() != 3 || up_w->dims[0] == 0) {
+        throw std::runtime_error("nemotron_diar: diar.upsample.conv.weight must be non-empty 3D F32");
     }
     w.upsample_kernel = static_cast<int>(up_w->dims[0]);
     const int c_in = static_cast<int>(up_w->dims[1]);
@@ -195,13 +199,13 @@ NemotronDiarWeights load_weights(const Gguf& g, const NemotronDiarHparams& hp) {
     }
     w.upsample_conv_w_okc =
         repack_conv1d_weight(reinterpret_cast<const float*>(up_w->data), c_out, c_in, w.upsample_kernel);
-    w.upsample_conv_b = req_f32(g, "diar.upsample.conv.bias");
+    w.upsample_conv_b = req_f32(g, "diar.upsample.conv.bias", up_c);
 
-    w.fc1_w = req_tensor(g, "diar.fc1.weight");
-    w.fc1_b = req_f32(g, "diar.fc1.bias");
-    w.single_spk_head_w = req_tensor(g, "diar.single_spk_head.weight");
-    w.single_spk_head_b = req_f32(g, "diar.single_spk_head.bias");
-    w.sil_emb = req_f32(g, "diar.sil_emb");
+    w.fc1_w = req_lin(g, "diar.fc1.weight", hd, hd);
+    w.fc1_b = req_f32(g, "diar.fc1.bias", hd);
+    w.single_spk_head_w = req_lin(g, "diar.single_spk_head.weight", hd, spk);
+    w.single_spk_head_b = req_f32(g, "diar.single_spk_head.bias", spk);
+    w.sil_emb = req_f32(g, "diar.sil_emb", d);
     return w;
 }
 

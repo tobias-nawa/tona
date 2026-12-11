@@ -194,6 +194,8 @@ std::string model_id_of_file(const std::vector<install::ModelInfo>& catalog, con
 
 std::string plan_switch_settings(const Env& env, const std::vector<install::ModelInfo>& catalog,
                                  const std::string& model_id, install::Settings& out) {
+    if (install::is_audio_model(model_id))
+        return model_id + " is an audio model; audio models are used via tona transcribe, not tona use";
     const install::ModelInfo* m = find_model(catalog, model_id);
     if (!m || m->kind != "model") return "unknown model: " + model_id;
     install::Settings s = load_settings(env);

@@ -90,7 +90,10 @@ public:
     // A stop's wait for the GPU (commit to completion); TONA_METAL_ARENA_LOG=n: a line every n stops
     void note_stop(double waited, double gpu);
     uint64_t bytes() const { return held_.load(); }
-    const ArenaStats& stats() const { return stats_; }
+    ArenaStats stats() const {
+        std::lock_guard<std::mutex> lock(state_mu_);
+        return stats_;
+    }
 
     // Held by the runner for each forward and prefill chunk, until its command buffers completed: blocks are freed and
     // read again only outside, so no command buffer reads a freed block
@@ -157,7 +160,7 @@ private:
     // compresses nothing: 0 of 600 samples of 50 ms, research/53-mac-purgeable-arena.md). Then every block the
     // running pass has not routed to goes volatile at once, from the monitor thread
     void demand();
-    std::mutex state_mu_;  // the blocks' purgeable state, between wake() on the engine and demand() on the monitor
+    mutable std::mutex state_mu_;  // guards purgeable block state and stats_ across engine and monitor threads
     uint64_t compressions_ = 0;
     int64_t own_at_ = 0;
     std::atomic<int64_t> refill_bytes_{0};  // read again into purged blocks: our own demand, not other programs'

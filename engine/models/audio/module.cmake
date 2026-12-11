@@ -46,3 +46,5 @@ tona_unit_test(parakeet_mini SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_parake
 tona_unit_test(cohere_mini SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cohere_mini.cpp LIBS tona_audio_models)
 tona_unit_test(nemotron_diar_mini SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_nemotron_diar_mini.cpp
                LIBS tona_audio_models)
+tona_unit_test(audio_gguf_validation SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_gguf_validation.cpp
+               LIBS tona_audio_models)

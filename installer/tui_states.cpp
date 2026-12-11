@@ -325,6 +325,7 @@ void Wizard::apply_space_option(size_t i) {
     s() = apply_selection(s(), st_.selection);
     if (!o.place.empty()) {
         target_.models_dir = o.place + "/models";
+        s().models_dir = target_.models_dir;
         for (const Place& p : places_)
             if (o.place == p.path + "/tona") st_.h.disk_free = static_cast<int64_t>(p.free_bytes);
     }

@@ -37,15 +37,22 @@ const char* gpu_owner_name(GpuOwner owner) {
     return "none";
 }
 
-bool can_co_reside(const HardwareBudget& hw, const ModelFootprint& a, const ModelFootprint& b) {
-    const int64_t a_total = std::max<int64_t>(0, a.vram_bytes) + std::max<int64_t>(0, a.ram_bytes);
-    const int64_t b_total = std::max<int64_t>(0, b.vram_bytes) + std::max<int64_t>(0, b.ram_bytes);
-    if (a_total <= 0 || b_total <= 0 || hw.ram_total_bytes <= 0) return false;
+bool can_co_reside_all(const HardwareBudget& hw, const std::vector<ModelFootprint>& slots) {
+    if (slots.size() < 2 || hw.ram_total_bytes <= 0) return false;
+    int64_t need_vram = 0;
+    int64_t need_ram = 0;
+    for (const ModelFootprint& fp : slots) {
+        const int64_t v = std::max<int64_t>(0, fp.vram_bytes);
+        const int64_t r = std::max<int64_t>(0, fp.ram_bytes);
+        if (v + r <= 0) return false;
+        need_vram += v;
+        need_ram += r;
+    }
     if (hw.unified) {
         // Unified memory shares one pool across CPU, compositor, and GPU: keep 20% headroom (clamped [4, 16] GiB).
         const int64_t reserve = clamp_i64(static_cast<int64_t>(hw.ram_total_bytes * 0.20), 4 * kGiB, 16 * kGiB);
         const int64_t budget = std::max<int64_t>(0, hw.ram_total_bytes - reserve);
-        return (a_total + b_total) <= budget;
+        return (need_vram + need_ram) <= budget;
     }
     if (hw.vram_total_bytes <= 0) return false;
     // Discrete GPU: reserve 10% VRAM for desktop compositor ([1, 4] GiB) and 15% RAM for OS ([4, 12] GiB).
@@ -53,9 +60,11 @@ bool can_co_reside(const HardwareBudget& hw, const ModelFootprint& a, const Mode
     const int64_t ram_reserve = clamp_i64(static_cast<int64_t>(hw.ram_total_bytes * 0.15), 4 * kGiB, 12 * kGiB);
     const int64_t vram_budget = std::max<int64_t>(0, hw.vram_total_bytes - vram_reserve);
     const int64_t ram_budget = std::max<int64_t>(0, hw.ram_total_bytes - ram_reserve);
-    const int64_t need_vram = std::max<int64_t>(0, a.vram_bytes) + std::max<int64_t>(0, b.vram_bytes);
-    const int64_t need_ram = std::max<int64_t>(0, a.ram_bytes) + std::max<int64_t>(0, b.ram_bytes);
     return need_vram <= vram_budget && need_ram <= ram_budget;
+}
+
+bool can_co_reside(const HardwareBudget& hw, const ModelFootprint& a, const ModelFootprint& b) {
+    return can_co_reside_all(hw, {a, b});
 }
 
 HardwareBudget hardware_budget_from_status(const nlohmann::json& sys_status) {
@@ -119,11 +128,15 @@ void ModelScheduler::configure(SchedulerConfig cfg) {
 
 void ModelScheduler::update_co_residency(const HardwareBudget& hw, const ModelFootprint& coding_fp,
                                          const ModelFootprint& app_fp) {
+    update_co_residency(hw, std::vector<ModelFootprint>{coding_fp, app_fp});
+}
+
+void ModelScheduler::update_co_residency(const HardwareBudget& hw, const std::vector<ModelFootprint>& footprints) {
     std::lock_guard<std::mutex> lock(mu_);
     if (cfg_.co_resident_override >= 0) {
         co_resident_ = cfg_.co_resident_override == 1;
     } else {
-        co_resident_ = can_co_reside(hw, coding_fp, app_fp);
+        co_resident_ = can_co_reside_all(hw, footprints);
     }
     if (co_resident_) cv_.notify_all();
 }

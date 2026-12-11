@@ -9,6 +9,7 @@
 
 #include "models/audio/dsp/mel.h"
 #include "models/audio/dsp/sp_decode.h"
+#include "models/audio/gguf_validate.h"
 #include "models/audio/parakeet/encoder_cpu.h"
 #include "models/audio/parakeet/tdt_decode.h"
 #include "models/audio/parakeet/vad.h"
@@ -63,16 +64,18 @@ std::vector<std::string> load_vocab(const Gguf& g) {
     return vocab;
 }
 
-const TensorInfo* req_tensor(const Gguf& g, const std::string& name) {
-    const TensorInfo* t = g.find(name);
-    if (!t) throw std::runtime_error("parakeet: missing tensor '" + name + "'");
-    return t;
+constexpr const char* kTag = "parakeet";
+
+const float* req_f32(const Gguf& g, const std::string& name, uint64_t expected) {
+    return req_f32_elems(g, kTag, name, expected);
 }
 
-const float* req_f32(const Gguf& g, const std::string& name) {
-    const TensorInfo* t = req_tensor(g, name);
-    if (t->type != 0) throw std::runtime_error("parakeet: expected F32 tensor '" + name + "'");
-    return reinterpret_cast<const float*>(t->data);
+const TensorInfo* req_lin(const Gguf& g, const std::string& name, uint64_t in_d, uint64_t out_d) {
+    return req_linear_2d(g, kTag, name, in_d, out_d);
+}
+
+const TensorInfo* req_pw(const Gguf& g, const std::string& name, uint64_t in_d, uint64_t out_d) {
+    return req_pointwise_linear(g, kTag, name, in_d, out_d);
 }
 
 bool all_positive(std::initializer_list<int> vals) {
@@ -155,89 +158,101 @@ ParakeetHparams parse_hparams(const Gguf& g) {
     return hp;
 }
 
-ParakeetBlockWeights load_block(const Gguf& g, int idx, int d_model, int conv_kernel) {
+ParakeetBlockWeights load_block(const Gguf& g, int idx, const ParakeetHparams& hp) {
     const std::string p = "enc.blocks." + std::to_string(idx) + ".";
+    const auto d = static_cast<uint64_t>(hp.d_model);
+    const auto d_ff = static_cast<uint64_t>(hp.d_ff);
+    const auto ck = static_cast<uint64_t>(hp.conv_kernel);
     ParakeetBlockWeights b;
-    b.norm_ff1_w = req_f32(g, p + "norm_ff1.weight");
-    b.norm_ff1_b = req_f32(g, p + "norm_ff1.bias");
-    b.ff1_l1 = req_tensor(g, p + "ff1.linear1.weight");
-    b.ff1_l2 = req_tensor(g, p + "ff1.linear2.weight");
+    b.norm_ff1_w = req_f32(g, p + "norm_ff1.weight", d);
+    b.norm_ff1_b = req_f32(g, p + "norm_ff1.bias", d);
+    b.ff1_l1 = req_lin(g, p + "ff1.linear1.weight", d, d_ff);
+    b.ff1_l2 = req_lin(g, p + "ff1.linear2.weight", d_ff, d);
 
-    b.norm_attn_w = req_f32(g, p + "norm_attn.weight");
-    b.norm_attn_b = req_f32(g, p + "norm_attn.bias");
-    b.attn_q = req_tensor(g, p + "attn.linear_q.weight");
-    b.attn_k = req_tensor(g, p + "attn.linear_k.weight");
-    b.attn_v = req_tensor(g, p + "attn.linear_v.weight");
-    b.attn_out = req_tensor(g, p + "attn.linear_out.weight");
-    b.attn_pos = req_tensor(g, p + "attn.linear_pos.weight");
-    b.pos_bias_u = req_f32(g, p + "attn.pos_bias_u");
-    b.pos_bias_v = req_f32(g, p + "attn.pos_bias_v");
+    b.norm_attn_w = req_f32(g, p + "norm_attn.weight", d);
+    b.norm_attn_b = req_f32(g, p + "norm_attn.bias", d);
+    b.attn_q = req_lin(g, p + "attn.linear_q.weight", d, d);
+    b.attn_k = req_lin(g, p + "attn.linear_k.weight", d, d);
+    b.attn_v = req_lin(g, p + "attn.linear_v.weight", d, d);
+    b.attn_out = req_lin(g, p + "attn.linear_out.weight", d, d);
+    b.attn_pos = req_lin(g, p + "attn.linear_pos.weight", d, d);
+    b.pos_bias_u = req_f32(g, p + "attn.pos_bias_u", d);
+    b.pos_bias_v = req_f32(g, p + "attn.pos_bias_v", d);
 
-    b.norm_conv_w = req_f32(g, p + "norm_conv.weight");
-    b.norm_conv_b = req_f32(g, p + "norm_conv.bias");
-    b.conv_pw1 = req_tensor(g, p + "conv.pointwise1.weight");
-    b.conv_dw_w = req_f32(g, p + "conv.depthwise.weight");
-    b.conv_dw_w_packed = ops::pack_dw_conv1d_kc(b.conv_dw_w, d_model, conv_kernel);
-    b.conv_pw2 = req_tensor(g, p + "conv.pointwise2.weight");
-    b.conv_bn =
-        ops::fold_batch_norm_1d(req_f32(g, p + "conv.bn.weight"), req_f32(g, p + "conv.bn.bias"),
-                                req_f32(g, p + "conv.bn.running_mean"), req_f32(g, p + "conv.bn.running_var"), d_model);
+    b.norm_conv_w = req_f32(g, p + "norm_conv.weight", d);
+    b.norm_conv_b = req_f32(g, p + "norm_conv.bias", d);
+    b.conv_pw1 = req_pw(g, p + "conv.pointwise1.weight", d, 2 * d);
+    b.conv_dw_w = req_f32(g, p + "conv.depthwise.weight", d * ck);
+    b.conv_dw_w_packed = ops::pack_dw_conv1d_kc(b.conv_dw_w, hp.d_model, hp.conv_kernel);
+    b.conv_pw2 = req_pw(g, p + "conv.pointwise2.weight", d, d);
+    b.conv_bn = ops::fold_batch_norm_1d(req_f32(g, p + "conv.bn.weight", d), req_f32(g, p + "conv.bn.bias", d),
+                                        req_f32(g, p + "conv.bn.running_mean", d),
+                                        req_f32(g, p + "conv.bn.running_var", d), hp.d_model);
 
-    b.norm_ff2_w = req_f32(g, p + "norm_ff2.weight");
-    b.norm_ff2_b = req_f32(g, p + "norm_ff2.bias");
-    b.ff2_l1 = req_tensor(g, p + "ff2.linear1.weight");
-    b.ff2_l2 = req_tensor(g, p + "ff2.linear2.weight");
+    b.norm_ff2_w = req_f32(g, p + "norm_ff2.weight", d);
+    b.norm_ff2_b = req_f32(g, p + "norm_ff2.bias", d);
+    b.ff2_l1 = req_lin(g, p + "ff2.linear1.weight", d, d_ff);
+    b.ff2_l2 = req_lin(g, p + "ff2.linear2.weight", d_ff, d);
 
-    b.norm_out_w = req_f32(g, p + "norm_out.weight");
-    b.norm_out_b = req_f32(g, p + "norm_out.bias");
+    b.norm_out_w = req_f32(g, p + "norm_out.weight", d);
+    b.norm_out_b = req_f32(g, p + "norm_out.bias", d);
     return b;
 }
 
 ParakeetWeights load_weights(const Gguf& g, const ParakeetHparams& hp) {
     ParakeetWeights w;
-    w.sub_conv0_w = req_f32(g, "enc.pre_encode.conv.0.weight");
+    const auto c = static_cast<uint64_t>(hp.subsampling_channels);
+    const auto d = static_cast<uint64_t>(hp.d_model);
+    const auto ph = static_cast<uint64_t>(hp.pred_hidden);
+    const auto pv = static_cast<uint64_t>(hp.pred_vocab);
+    const auto jh = static_cast<uint64_t>(hp.joint_hidden);
+    const auto jo = pv + static_cast<uint64_t>(hp.num_extra_outputs);
+    const int f3 = ops::conv_s2_out_dim(ops::conv_s2_out_dim(ops::conv_s2_out_dim(hp.n_mels)));
+    const auto flat_d = c * static_cast<uint64_t>(f3);
+    w.sub_conv0_w = req_f32(g, "enc.pre_encode.conv.0.weight", 9 * c);
     w.sub_conv0_w_packed = ops::pack_conv2d_c1_3x3(w.sub_conv0_w, hp.subsampling_channels);
-    w.sub_conv0_b = req_f32(g, "enc.pre_encode.conv.0.bias");
-    w.sub_conv2_w = req_f32(g, "enc.pre_encode.conv.2.weight");
+    w.sub_conv0_b = req_f32(g, "enc.pre_encode.conv.0.bias", c);
+    w.sub_conv2_w = req_f32(g, "enc.pre_encode.conv.2.weight", 9 * c);
     w.sub_conv2_w_packed = ops::pack_dw_conv2d_3x3(w.sub_conv2_w, hp.subsampling_channels);
-    w.sub_conv2_b = req_f32(g, "enc.pre_encode.conv.2.bias");
-    w.sub_conv3_w = req_f32(g, "enc.pre_encode.conv.3.weight");
-    w.sub_conv3_b = req_f32(g, "enc.pre_encode.conv.3.bias");
-    w.sub_conv5_w = req_f32(g, "enc.pre_encode.conv.5.weight");
+    w.sub_conv2_b = req_f32(g, "enc.pre_encode.conv.2.bias", c);
+    w.sub_conv3_w = req_f32(g, "enc.pre_encode.conv.3.weight", c * c);
+    w.sub_conv3_b = req_f32(g, "enc.pre_encode.conv.3.bias", c);
+    w.sub_conv5_w = req_f32(g, "enc.pre_encode.conv.5.weight", 9 * c);
     w.sub_conv5_w_packed = ops::pack_dw_conv2d_3x3(w.sub_conv5_w, hp.subsampling_channels);
-    w.sub_conv5_b = req_f32(g, "enc.pre_encode.conv.5.bias");
-    w.sub_conv6_w = req_f32(g, "enc.pre_encode.conv.6.weight");
-    w.sub_conv6_b = req_f32(g, "enc.pre_encode.conv.6.bias");
-    w.sub_out_w = req_tensor(g, "enc.pre_encode.out.weight");
-    w.sub_out_b = req_f32(g, "enc.pre_encode.out.bias");
+    w.sub_conv5_b = req_f32(g, "enc.pre_encode.conv.5.bias", c);
+    w.sub_conv6_w = req_f32(g, "enc.pre_encode.conv.6.weight", c * c);
+    w.sub_conv6_b = req_f32(g, "enc.pre_encode.conv.6.bias", c);
+    w.sub_out_w = req_lin(g, "enc.pre_encode.out.weight", flat_d, d);
+    w.sub_out_b = req_f32(g, "enc.pre_encode.out.bias", d);
 
     w.blocks.reserve(static_cast<size_t>(hp.n_layers));
-    for (int i = 0; i < hp.n_layers; ++i) {
-        w.blocks.push_back(load_block(g, i, hp.d_model, hp.conv_kernel));
-    }
+    for (int i = 0; i < hp.n_layers; ++i) w.blocks.push_back(load_block(g, i, hp));
 
-    w.pred_embed = req_tensor(g, "pred.embed.weight");
+    w.pred_embed = req_lin(g, "pred.embed.weight", ph, pv);
     w.lstm.resize(static_cast<size_t>(hp.pred_layers));
     for (int l = 0; l < hp.pred_layers; ++l) {
         const std::string p = "pred.lstm." + std::to_string(l) + ".";
-        w.lstm[static_cast<size_t>(l)] = {req_tensor(g, p + "Wx"), req_tensor(g, p + "Wh"), req_f32(g, p + "bias")};
+        w.lstm[static_cast<size_t>(l)] = {req_lin(g, p + "Wx", ph, 4 * ph), req_lin(g, p + "Wh", ph, 4 * ph),
+                                          req_f32(g, p + "bias", 4 * ph)};
     }
 
-    w.joint_enc_w = req_tensor(g, "joint.enc.weight");
-    w.joint_enc_b = req_f32(g, "joint.enc.bias");
-    w.joint_pred_w = req_tensor(g, "joint.pred.weight");
-    w.joint_pred_b = req_f32(g, "joint.pred.bias");
-    w.joint_out_w = req_tensor(g, "joint.out.weight");
-    w.joint_out_b = req_f32(g, "joint.out.bias");
+    w.joint_enc_w = req_lin(g, "joint.enc.weight", d, jh);
+    w.joint_enc_b = req_f32(g, "joint.enc.bias", jh);
+    w.joint_pred_w = req_lin(g, "joint.pred.weight", ph, jh);
+    w.joint_pred_b = req_f32(g, "joint.pred.bias", jh);
+    w.joint_out_w = req_lin(g, "joint.out.weight", jh, jo);
+    w.joint_out_b = req_f32(g, "joint.out.bias", jo);
 
     if (hp.has_vad) {
-        w.vad_proj_w = req_f32(g, "vad.proj.weight");
-        w.vad_proj_b = req_f32(g, "vad.proj.bias");
-        w.vad_ctx_w = req_f32(g, "vad.ctx.weight");
+        const auto vh = static_cast<uint64_t>(hp.vad_hidden);
+        const auto vk = static_cast<uint64_t>(hp.vad_ctx_kernel);
+        w.vad_proj_w = req_f32(g, "vad.proj.weight", d * vh);
+        w.vad_proj_b = req_f32(g, "vad.proj.bias", vh);
+        w.vad_ctx_w = req_f32(g, "vad.ctx.weight", vh * vh * vk);
         w.vad_ctx_w_packed = ops::pack_conv1d_okc(w.vad_ctx_w, hp.vad_hidden, hp.vad_hidden, hp.vad_ctx_kernel);
-        w.vad_ctx_b = req_f32(g, "vad.ctx.bias");
-        w.vad_out_w = req_f32(g, "vad.out.weight");
-        w.vad_out_b = req_f32(g, "vad.out.bias");
+        w.vad_ctx_b = req_f32(g, "vad.ctx.bias", vh);
+        w.vad_out_w = req_f32(g, "vad.out.weight", vh);
+        w.vad_out_b = req_f32(g, "vad.out.bias", 1);
     }
     w.vocab = load_vocab(g);
     return w;

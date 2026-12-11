@@ -52,6 +52,7 @@ const float* upload_norm(const TensorInfo& t, uint8_t* arena_base, size_t& off, 
     const std::vector<float> f = ref::dequant(t, 0, static_cast<int64_t>(t.dims[0]));
     float* dst = reinterpret_cast<float*>(arena_base + off);
     cuda_check(cudaMemcpyAsync(dst, f.data(), f.size() * sizeof(float), cudaMemcpyHostToDevice, st), "upload norm");
+    cuda_check(cudaStreamSynchronize(st), "upload norm sync");
     off += align256(f.size() * sizeof(float));
     return dst;
 }
@@ -140,6 +141,7 @@ void Forward::alloc_and_upload_weights() {
     cuda_check(
         cudaMemcpyAsync(inv_freq_dev_.raw(), inv.data(), inv.size() * sizeof(double), cudaMemcpyHostToDevice, st_),
         "upload inv_freq");
+    cuda_check(cudaStreamSynchronize(st_), "upload inv_freq sync");
     vram_bytes_ += inv_freq_dev_.bytes();
 }
 

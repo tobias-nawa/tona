@@ -248,9 +248,13 @@ Step desktop_launcher_step(const Target& t) {
             }};
 }
 
-Step conf_step(const Settings& s) {
+Step conf_step(const Settings& s, const Target& t) {
+    Settings out_s = s;
+    if (!t.models_dir.empty() && t.models_dir != t.root + "/models") out_s.models_dir = t.models_dir;
+    if (!t.cache_dir.empty() && t.cache_dir != t.root + "/prompt-cache") out_s.cache_dir = t.cache_dir;
     const std::string path = native_path(config_dir() + "/tona.conf");
-    return {"Settings for the command tona", "(" + path + ")", false, [s = s, path = path](const LineFn& out) {
+    return {"Settings for the command tona", "(" + path + ")", false,
+            [s = std::move(out_s), path = path](const LineFn& out) {
                 const std::string err = write_atomic(path, render_release_conf(s), 0644);
                 out(err.empty() ? "written: " + path : "Failed: " + err);
                 return err.empty() ? 0 : 1;
@@ -304,14 +308,19 @@ int discrete_amd_index() {
 UnitSpec unit_spec(const Settings& s, const Target& t) {
     UnitSpec u;
     u.root = t.root;
-    if (const CatalogEntry* m = find_entry(s.model))
-        u.model_file = (model_dir(t.models_dir, *m) / m->files[0].name()).string();
+    const std::string& models_dir = s.models_dir.empty() ? t.models_dir : s.models_dir;
+    const std::string& cache_dir = s.cache_dir.empty() ? t.cache_dir : s.cache_dir;
+    if (!is_audio_model(s.model)) {
+        if (const CatalogEntry* m = find_entry(s.model))
+            u.model_file = (model_dir(models_dir, *m) / m->files[0].name()).string();
+    }
     if (const CatalogEntry* d = find_entry(drafter_entry_id(s.drafter, s.model))) {
         u.drafter_flag = "--" + s.drafter;
-        u.drafter_file = (model_dir(t.models_dir, *d) / d->files[0].name()).string();
+        u.drafter_file = (model_dir(models_dir, *d) / d->files[0].name()).string();
     }
     u.profile = t.root + "/profiles/" + s.model + ".bin";
-    u.prompt_cache = t.cache_dir;
+    u.prompt_cache = cache_dir;
+    u.models_dir = models_dir;
     const bool key = s.api_key || s.network;
     u.api_key_file = key ? key_path() : "";
     // other PCs only with a key: a server open to the network without one would answer anyone
@@ -339,6 +348,7 @@ std::string render_release_conf(const Settings& s) {
     // The whole of Settings: the command tona reads the port, effort and key file, and `tona start` starts the server
     // from the rest
     const bool key = s.api_key || s.network;
+    const std::string primary = is_audio_model(s.model) ? std::string{} : s.model;
     return std::format(
         "# written by tona setup; the one file of the settings: tona start reads it and starts the server with them.\n"
         "TONA_PORT={}\nTONA_EFFORT={}\nTONA_API_KEY_FILE={}\nTONA_NETWORK={}\nTONA_IDLE_UNLOAD_S={}\n"
@@ -347,11 +357,13 @@ std::string render_release_conf(const Settings& s) {
         "TONA_OEA_K0={}\nTONA_CLOCK_HOLD={}\nTONA_PROMPT_CACHE_GB={:g}\nTONA_MODELS={}\nTONA_LANGS={}\n"
         "TONA_USE={}\nTONA_PRIORITY={}\n{}",
         s.port, s.effort, key ? key_path() : "none", s.network ? 1 : 0, s.idle_unload ? kDefaultIdleUnloadS : 0,
-        s.model, s.drafter, s.ctx, s.ctx_auto ? 1 : 0, s.seqs, s.ram_gb, s.vram_gb, s.oea ? 7 : 0, s.clock_hold ? 1 : 0,
+        primary, s.drafter, s.ctx, s.ctx_auto ? 1 : 0, s.seqs, s.ram_gb, s.vram_gb, s.oea ? 7 : 0, s.clock_hold ? 1 : 0,
         s.prompt_cache_gb, join_list(models_of(s)), join_list(s.languages), s.use, s.priority,
         (s.knowledge_languages.empty() ? "" : "TONA_KNOWLEDGE_LANGS=" + join_list(s.knowledge_languages) + "\n") +
             (s.role_effort.empty() ? "" : "TONA_ROLE_EFFORT=" + s.role_effort + "\n") +
-            (s.backend.empty() ? "" : "TONA_BACKEND=" + s.backend + "\n"));
+            (s.backend.empty() ? "" : "TONA_BACKEND=" + s.backend + "\n") +
+            (s.models_dir.empty() ? "" : "TONA_MODELS_DIR=" + s.models_dir + "\n") +
+            (s.cache_dir.empty() ? "" : "TONA_CACHE_DIR=" + s.cache_dir + "\n"));
 }
 
 void link_commands(const std::string& bin_dir, const std::vector<CommandLink>& links, const LineFn& out) {
@@ -465,7 +477,7 @@ std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const
     }
     for (const std::string& id : models_of(s)) st.push_back(profile_step(t, id));
     st.push_back(key_step(s));
-    st.push_back(conf_step(s));
+    st.push_back(conf_step(s, t));
     if (s.unit) st.push_back(t.windows ? run_key_step(s, t) : t.macos ? login_agent_step(s, t) : unit_step(s, t));
     if (s.shell && !t.windows) st.push_back(links_step(t));
     st.push_back(desktop_launcher_step(t));

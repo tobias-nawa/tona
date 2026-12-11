@@ -258,9 +258,15 @@ void Arena::write_profile() const {
 }
 
 void Arena::note_stop(double waited, double gpu) {
-    stats_.stops++, stats_.waited += waited, stats_.gpu += gpu;
     static const int64_t every = env::integer("TONA_METAL_ARENA_LOG", 0);
-    if (every > 0 && (int64_t)stats_.stops % every == 0) print_stats(stats_), stats_ = {};
+    ArenaStats snap{};
+    bool log = false;
+    {
+        std::lock_guard<std::mutex> lock(state_mu_);
+        stats_.stops++, stats_.waited += waited, stats_.gpu += gpu;
+        if (every > 0 && (int64_t)stats_.stops % every == 0) snap = stats_, stats_ = {}, log = true;
+    }
+    if (log) print_stats(snap);
 }
 
 namespace {

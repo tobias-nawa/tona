@@ -142,21 +142,38 @@ void test_live_switch_http_and_server_models() {
     th.join();
 }
 
+bool has_flag_value(const std::vector<std::string>& argv, const std::string& flag, const std::string& value) {
+    for (size_t i = 0; i + 1 < argv.size(); ++i)
+        if (argv[i] == flag && argv[i + 1] == value) return true;
+    return false;
+}
+
+std::string flag_value(const std::vector<std::string>& argv, const std::string& flag) {
+    for (size_t i = 0; i + 1 < argv.size(); ++i)
+        if (argv[i] == flag) return argv[i + 1];
+    return {};
+}
+
+bool has_env_value(const std::vector<std::pair<std::string, std::string>>& env, const std::string& key,
+                   const std::string& value) {
+    for (const auto& [k, v] : env)
+        if (k == key && v == value) return true;
+    return false;
+}
+
 void test_plan_foreground_writes_models_catalog() {
     TempDir dir("fg-catalog");
     Env rel = Env::for_release((dir.path() / "root").string());
     rel.conf = (dir.path() / "tona.conf").string();
     rel.state_dir = (dir.path() / "state").string();
 
-    const tona::install::CatalogEntry* coder = tona::install::find_entry("coder-iq1_m");
-    const tona::install::CatalogEntry* ornith = tona::install::find_entry("ornith-1.5-35b-a3b");
-    EXPECT(coder != nullptr && ornith != nullptr);
-    const fs::path coder_file = tona::install::model_dir(rel.models_dir, *coder) / coder->files[0].name();
-    const fs::path ornith_file = tona::install::model_dir(rel.models_dir, *ornith) / ornith->files[0].name();
-    fs::create_directories(coder_file.parent_path());
-    fs::create_directories(ornith_file.parent_path());
-    std::ofstream(coder_file) << "a";
-    std::ofstream(ornith_file) << "b";
+    for (const char* id : {"coder-iq1_m", "ornith-1.5-35b-a3b", "parakeet-ultra", "cohere-transcribe-2.0"}) {
+        const tona::install::CatalogEntry* e = tona::install::find_entry(id);
+        EXPECT(e != nullptr);
+        const fs::path f = tona::install::model_dir(rel.models_dir, *e) / e->files[0].name();
+        fs::create_directories(f.parent_path());
+        std::ofstream(f) << "x";
+    }
 
     tona::install::Settings s;
     s.model = "coder-iq1_m";
@@ -164,15 +181,10 @@ void test_plan_foreground_writes_models_catalog() {
 
     const ForegroundPlan p = plan_foreground(rel);
     EXPECT(p.error.empty());
-    bool found_flag = false;
-    std::string cat_path;
-    for (size_t i = 0; i + 1 < p.launch.argv.size(); i++) {
-        if (p.launch.argv[i] == "--models-catalog") {
-            found_flag = true;
-            cat_path = p.launch.argv[i + 1];
-        }
-    }
-    EXPECT(found_flag && fs::exists(cat_path));
+    const std::string cat_path = flag_value(p.launch.argv, "--models-catalog");
+    EXPECT(!cat_path.empty() && fs::exists(cat_path));
+    EXPECT(has_flag_value(p.launch.argv, "--models-dir", rel.models_dir));
+    EXPECT(has_env_value(p.launch.env, "TONA_MODELS_DIR", rel.models_dir));
     const json doc = json::parse(read_text(cat_path));
     EXPECT(doc.contains("version") && doc["version"] == 1);
     EXPECT(doc["models"].size() == 2);
@@ -180,6 +192,49 @@ void test_plan_foreground_writes_models_catalog() {
         EXPECT(entry.contains("task") && entry["task"].is_string() && !entry["task"].get<std::string>().empty());
         EXPECT(entry.contains("tasks") && entry["tasks"].is_array() && !entry["tasks"].empty());
     }
+}
+
+void test_custom_models_dir_and_audio_use_refused() {
+    TempDir dir("custom-mdir");
+    const fs::path custom_models = dir.path() / "mnt-models";
+    const fs::path custom_cache = dir.path() / "mnt-cache";
+    const tona::install::CatalogEntry* coder = tona::install::find_entry("coder-iq1_m");
+    EXPECT(coder != nullptr);
+    const fs::path coder_file = tona::install::model_dir(custom_models.string(), *coder) / coder->files[0].name();
+    fs::create_directories(coder_file.parent_path());
+    std::ofstream(coder_file) << "x";
+
+    Env rel = Env::for_release((dir.path() / "root").string());
+    rel.conf = (dir.path() / "tona.conf").string();
+    rel.state_dir = (dir.path() / "state").string();
+    tona::install::Settings s;
+    s.model = "coder-iq1_m";
+    s.models_dir = custom_models.string();
+    s.cache_dir = custom_cache.string();
+    EXPECT(save_settings(rel, s).empty());
+
+    const ForegroundPlan p = plan_foreground(rel);
+    EXPECT(p.error.empty());
+    bool got_dir = false, got_cache = false;
+    for (size_t i = 0; i + 1 < p.launch.argv.size(); i++)
+        if (p.launch.argv[i] == "--models-dir" && p.launch.argv[i + 1] == custom_models.string()) got_dir = true;
+    for (const auto& [k, v] : p.launch.env)
+        if (k == "TONA_PROMPT_CACHE" && v == custom_cache.string()) got_cache = true;
+    EXPECT(got_dir && got_cache);
+
+    // `tona use` and `prepare_switch` must refuse audio models cleanly.
+    const std::string sw_err = prepare_switch(rel, {}, "parakeet-ultra");
+    EXPECT(!sw_err.empty() && sw_err.contains("tona transcribe"));
+    std::ostringstream out, err;
+    Io io{&out, &err, nullptr};
+    Services svc;
+    Offer offer = test_offer();
+    ModelCard cohere = card("cohere-transcribe-2.0", "Cohere Transcribe 2.0", 2.4, {});
+    cohere.tasks = {"transcription"};
+    offer.cards.push_back(cohere);
+    svc.offer = [&] { return offer; };
+    EXPECT(run_command({"use", "cohere-transcribe-2.0"}, rel, svc, io) == kExitUsage);
+    EXPECT(err.str().contains("tona transcribe"));
 }
 
 }  // namespace
@@ -190,5 +245,6 @@ int main(int argc, char** argv) {
         test_use_live_switch_and_fallback(data_dir);
         test_live_switch_http_and_server_models();
         test_plan_foreground_writes_models_catalog();
+        test_custom_models_dir_and_audio_use_refused();
     });
 }

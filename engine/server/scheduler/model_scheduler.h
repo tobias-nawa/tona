@@ -12,6 +12,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "third_party/nlohmann/json.hpp"
 
@@ -35,6 +36,8 @@ struct ModelFootprint {
 // Continuous Rule 9 co-residency check: true when both models fit concurrently inside VRAM and RAM budgets after
 // reserving proportional desktop and OS headroom.
 bool can_co_reside(const HardwareBudget& hw, const ModelFootprint& a, const ModelFootprint& b);
+// True when all configured model slots fit concurrently inside VRAM and RAM budgets.
+bool can_co_reside_all(const HardwareBudget& hw, const std::vector<ModelFootprint>& slots);
 
 // Extracts HardwareBudget from system_status() JSON (vram_total, ram.total, unified).
 HardwareBudget hardware_budget_from_status(const nlohmann::json& sys_status);
@@ -91,6 +94,7 @@ public:
 
     void configure(SchedulerConfig cfg);
     void update_co_residency(const HardwareBudget& hw, const ModelFootprint& coding_fp, const ModelFootprint& app_fp);
+    void update_co_residency(const HardwareBudget& hw, const std::vector<ModelFootprint>& footprints);
     void set_co_resident(bool on);
     bool co_resident() const;
 

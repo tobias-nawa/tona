@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/plan.h"
@@ -55,6 +56,9 @@ std::string drafter_entry_id(const std::string& drafter, const std::string& mode
 
 const CatalogEntry* find_entry(const std::string& id);
 const ProfileBlob* find_profile(const std::string& id);
+
+// True for speech-to-text and diarization models executed by AudioService (never loaded as LLM server slots).
+bool is_audio_model(std::string_view id);
 
 // Folder of an entry below the models directory
 std::filesystem::path model_dir(const std::string& models_dir, const CatalogEntry& e);

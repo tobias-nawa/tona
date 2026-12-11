@@ -247,11 +247,15 @@ void Arena::govern(bool pass_running) {
 }
 
 void Arena::begin_pass() {
-    mu_.lock();
+    std::unique_lock<std::mutex> lk(mu_);
     passes_++;
     if (churn_ > 0 && passes_ % (uint64_t)churn_ == 0) {  // test: a quarter of the blocks out, then all back
         const bool out = (passes_ / (uint64_t)churn_) % 2;
-        const int64_t done = out ? shrink((int64_t)size_ / 4) : grow((int64_t)size_);
+        int64_t done = 0;
+        {
+            std::lock_guard<std::mutex> state_lk(state_mu_);
+            done = out ? shrink((int64_t)size_ / 4) : grow((int64_t)size_);
+        }
         std::fprintf(stderr, "Metal arena: churn %s %.0f MB, holds %.2f GB\n", out ? "freed" : "read",
                      (double)done / 1e6, (double)held_ / 1e9);
     } else if (purge_) {
@@ -259,12 +263,13 @@ void Arena::begin_pass() {
     } else if (mon_.joinable() && sample_seen_ != sample_) {
         govern(true);
     }
+    lk.release();
 }
 
 void Arena::end_pass() {
+    std::unique_lock<std::mutex> lk(mu_, std::adopt_lock);
     last_pass_ = now_s();
     if (pressure_) settle();  // the pass completed: its blocks may go volatile
-    mu_.unlock();
 }
 
 // The highest blocks first: the cache's last slots of every layer, then the least used pins; never the staging slots.

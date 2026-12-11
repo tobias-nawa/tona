@@ -220,16 +220,21 @@ VitConnPathBufs VisionForward::upload_path(const GraniteDoclingConnectorPathWeig
 }
 
 void VisionForward::ensure_scratch(uint32_t n_patches, uint32_t n_tokens, uint32_t merged_d) {
-    const uint64_t patch_elems = static_cast<uint64_t>(n_patches) * v_.d;
-    const uint64_t out_elems = static_cast<uint64_t>(n_tokens) * v_.out_d;
-    const uint64_t shuf_elems = static_cast<uint64_t>(n_tokens) * merged_d;
+    const uint32_t new_patches = std::max(scratch_.n_patches, n_patches);
+    const uint32_t new_tokens = std::max(scratch_.n_tokens, n_tokens);
+    const uint32_t new_merged = std::max(scratch_.merged_d, merged_d);
+    const uint64_t patch_elems = static_cast<uint64_t>(new_patches) * v_.d;
+    const uint64_t out_elems = static_cast<uint64_t>(new_tokens) * v_.out_d;
+    const uint64_t shuf_elems = static_cast<uint64_t>(new_tokens) * new_merged;
     auto realloc_buf = [&](Buf& b, uint64_t n) {
         if (b.b) dev_.release(b);
         b = dev_.floats(n);
     };
-    if (n_patches > scratch_.n_patches) {
+    const bool grow_patches = new_patches > scratch_.n_patches;
+    const bool grow_tokens = new_tokens > scratch_.n_tokens || new_merged > scratch_.merged_d;
+    if (grow_patches) {
         const uint64_t patch_k = static_cast<uint64_t>(v_.num_channels) * v_.patch_size * v_.patch_size;
-        realloc_buf(patch_in_, static_cast<uint64_t>(n_patches) * patch_k);
+        realloc_buf(patch_in_, static_cast<uint64_t>(new_patches) * patch_k);
         realloc_buf(pos_tmp_, patch_elems);
         realloc_buf(hidden_, patch_elems);
         realloc_buf(norm_buf_, patch_elems);
@@ -237,16 +242,16 @@ void VisionForward::ensure_scratch(uint32_t n_patches, uint32_t n_tokens, uint32
         realloc_buf(k_buf_, patch_elems);
         realloc_buf(v_buf_, patch_elems);
         realloc_buf(att_buf_, patch_elems);
-        realloc_buf(ffn_buf_, static_cast<uint64_t>(n_patches) * v_.d_ff);
+        realloc_buf(ffn_buf_, static_cast<uint64_t>(new_patches) * v_.d_ff);
         if (has_router_) {
-            realloc_buf(router_att_, n_patches);
+            realloc_buf(router_att_, new_patches);
             realloc_buf(router_pool_, v_.d);
             realloc_buf(router_hid_, v_.density_router_d);
             realloc_buf(router_out_, 1);
         }
-        scratch_.n_patches = n_patches;
+        scratch_.n_patches = new_patches;
     }
-    if (n_tokens > scratch_.n_tokens || merged_d > scratch_.merged_d) {
+    if (grow_tokens || grow_patches) {
         const uint64_t need_shuf = std::max(shuf_elems, patch_elems);
         realloc_buf(shuf_buf_, need_shuf);
         realloc_buf(proj_buf_, out_elems);
@@ -262,8 +267,8 @@ void VisionForward::ensure_scratch(uint32_t n_patches, uint32_t n_tokens, uint32
             ds_shuf_[k] = dev_.floats(need_shuf);
             ds_out_[k] = dev_.floats(out_elems);
         }
-        scratch_.n_tokens = std::max(scratch_.n_tokens, n_tokens);
-        scratch_.merged_d = std::max(scratch_.merged_d, merged_d);
+        scratch_.n_tokens = new_tokens;
+        scratch_.merged_d = new_merged;
     }
 }
 

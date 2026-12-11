@@ -1,0 +1,46 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Shared GGUF tensor shape and element-count validators for audio model loaders.
+#pragma once
+
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+
+#include "gguf/gguf.h"
+
+namespace tona::models::audio {
+
+inline const TensorInfo* req_tensor(const Gguf& g, const char* tag, const std::string& name) {
+    const TensorInfo* t = g.find(name);
+    if (!t) throw std::runtime_error(std::string(tag) + ": missing tensor '" + name + "'");
+    return t;
+}
+
+inline const float* req_f32_elems(const Gguf& g, const char* tag, const std::string& name, uint64_t expected) {
+    const TensorInfo* t = req_tensor(g, tag, name);
+    if (t->type != 0) throw std::runtime_error(std::string(tag) + ": expected F32 tensor '" + name + "'");
+    if (t->elements() != expected) {
+        throw std::runtime_error(std::string(tag) + ": unexpected element count for '" + name + "'");
+    }
+    return reinterpret_cast<const float*>(t->data);
+}
+
+inline const TensorInfo* req_linear_2d(const Gguf& g, const char* tag, const std::string& name, uint64_t in_dim,
+                                       uint64_t out_dim) {
+    const TensorInfo* t = req_tensor(g, tag, name);
+    if (t->dims.size() < 2 || t->dims[0] != in_dim || t->dims[1] != out_dim) {
+        throw std::runtime_error(std::string(tag) + ": unexpected shape for '" + name + "'");
+    }
+    return t;
+}
+
+inline const TensorInfo* req_pointwise_linear(const Gguf& g, const char* tag, const std::string& name, uint64_t in_dim,
+                                              uint64_t out_dim) {
+    const TensorInfo* t = req_tensor(g, tag, name);
+    if (t->dims.size() == 3 && t->dims[0] == 1 && t->dims[1] == in_dim && t->dims[2] == out_dim) return t;
+    if (t->dims.size() == 2 && t->dims[0] == in_dim && t->dims[1] == out_dim) return t;
+    throw std::runtime_error(std::string(tag) + ": unexpected shape for '" + name + "'");
+}
+
+}  // namespace tona::models::audio

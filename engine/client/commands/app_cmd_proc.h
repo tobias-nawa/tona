@@ -15,6 +15,7 @@
 #ifdef __linux__
 #include <sys/prctl.h>
 #endif
+#include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -360,9 +361,17 @@ inline pid_t fork_app_piped_posix(const fs::path& binary, const std::vector<std:
 #ifdef __linux__
         ::prctl(PR_SET_PDEATHSIG, SIGTERM);
 #endif
-        ::dup2(pipefd[1], STDOUT_FILENO);
-        ::close(pipefd[0]);
-        ::close(pipefd[1]);
+        for (int* fdp : {&pipefd[0], &pipefd[1]}) {
+            if (*fdp >= 0 && *fdp <= STDERR_FILENO) {
+                const int nfd = ::fcntl(*fdp, F_DUPFD, STDERR_FILENO + 1);
+                if (nfd < 0) ::_exit(127);
+                ::close(*fdp);
+                *fdp = nfd;
+            }
+        }
+        if (::dup2(pipefd[1], STDOUT_FILENO) < 0) ::_exit(127);
+        if (pipefd[0] > STDERR_FILENO) ::close(pipefd[0]);
+        if (pipefd[1] > STDERR_FILENO) ::close(pipefd[1]);
         ::execv(argv[0], argv.data());
         std::perror(argv[0]);
         ::_exit(127);

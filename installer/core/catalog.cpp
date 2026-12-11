@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: MIT
 #include "core/catalog.h"
 
+#include <algorithm>
+
 #include "core/flow.h"
 #include "core/model_fetch.h"
+#include "offer/offer.h"
 
 namespace fs = std::filesystem;
 
@@ -54,6 +57,13 @@ const ProfileBlob* find_profile(const std::string& id) {
     for (const ProfileBlob& p : embedded_profiles())
         if (p.id == id) return &p;
     return nullptr;
+}
+
+bool is_audio_model(std::string_view id) {
+    if (id == "nemotron-3-diarization") return true;
+    const offer::ModelCard* c = offer::model_card(std::string(id));
+    if (!c || c->tasks.empty()) return false;
+    return std::all_of(c->tasks.begin(), c->tasks.end(), [](const std::string& t) { return t == "transcription"; });
 }
 
 fs::path model_dir(const std::string& models_dir, const CatalogEntry& e) { return fs::path(models_dir) / e.id; }

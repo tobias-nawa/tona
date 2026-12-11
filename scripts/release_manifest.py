@@ -44,7 +44,8 @@ HEADER_FIELDS = (
     "severity",
     "changelog",
 )
-MAX_FILES = 256
+MAX_FILES = 1024
+MAX_PLATFORM_FILES = 256
 MAX_TOTAL = 4 << 30
 MAX_MANIFEST = 1 << 20
 SEGMENT = re.compile(r"[A-Za-z0-9._+-]+")
@@ -175,12 +176,28 @@ def extract_runtime_locks(manifest: dict) -> dict[str, str]:
     return dict(sorted(locks.items()))
 
 
+def check_platform_limits(files: list[dict]) -> None:
+    any_files = [entry for entry in files if entry["platform"] == "any"]
+    any_count = len(any_files)
+    any_size = sum(entry["size"] for entry in any_files)
+    if any_count > MAX_PLATFORM_FILES:
+        raise ManifestError(f"{any_count} files for any; allowed are 1..{MAX_PLATFORM_FILES}")
+    if any_size > MAX_TOTAL:
+        raise ManifestError("total size above 4 GiB for any")
+    platforms = sorted({entry["platform"] for entry in files if entry["platform"] != "any"})
+    for platform in platforms:
+        plat_files = [entry for entry in files if entry["platform"] == platform]
+        if len(plat_files) + any_count > MAX_PLATFORM_FILES:
+            raise ManifestError(f"{len(plat_files) + any_count} files for {platform}; max {MAX_PLATFORM_FILES}")
+        if sum(entry["size"] for entry in plat_files) + any_size > MAX_TOTAL:
+            raise ManifestError(f"total size above 4 GiB for {platform}")
+
+
 def validate(manifest: dict) -> None:
     files = manifest["files"]
     if not 0 < len(files) <= MAX_FILES:
         raise ManifestError(f"{len(files)} files; allowed are 1..{MAX_FILES}")
-    if sum(entry["size"] for entry in files) > MAX_TOTAL:
-        raise ManifestError("total size above 4 GiB")
+    check_platform_limits(files)
     assets = [entry["asset"] for entry in files]
     if len(set(assets)) != len(assets):
         raise ManifestError("duplicate asset")

@@ -172,19 +172,42 @@ void check_paths(const std::vector<ManifestFile>& files) {
                 throw Invalid("path " + path + " is both for any platform and for a single one");
 }
 
+void check_platform_limits(const std::vector<ManifestFile>& all) {
+    uint64_t any_bytes = 0;
+    size_t any_count = 0;
+    std::map<std::string, uint64_t> plat_bytes;
+    std::map<std::string, size_t> plat_count;
+    for (const ManifestFile& f : all) {
+        if (f.platform == kPlatformAny) {
+            if (any_bytes > kMaxTotalBytes - f.size) throw Invalid("total size exceeds 4 GiB for any");
+            any_bytes += f.size;
+            any_count++;
+        } else {
+            uint64_t& b = plat_bytes[f.platform];
+            if (b > kMaxTotalBytes - f.size) throw Invalid("total size exceeds 4 GiB for " + f.platform);
+            b += f.size;
+            plat_count[f.platform]++;
+        }
+    }
+    if (any_count > kMaxPlatformFiles) throw Invalid("too many files for any (max 256)");
+    for (const auto& [platform, bytes] : plat_bytes) {
+        if (bytes > kMaxTotalBytes - any_bytes) throw Invalid("total size exceeds 4 GiB for " + platform);
+        if (plat_count[platform] + any_count > kMaxPlatformFiles)
+            throw Invalid("too many files for " + platform + " (max 256)");
+    }
+}
+
 void check_files(const json& list, Manifest& m, const ManifestContext& ctx) {
     if (!list.is_array() || list.empty() || list.size() > kMaxFiles)
-        throw Invalid("\"files\" must hold 1 to 256 entries");
+        throw Invalid("\"files\" must hold 1 to 1024 entries");
     std::vector<ManifestFile> all;
     std::set<std::string> assets;
-    uint64_t total = 0;
     for (const json& entry : list) {
         ManifestFile f = file_of(entry);
         if (!assets.insert(f.asset).second) throw Invalid("duplicate asset " + f.asset);
-        total += f.size;
-        if (total > kMaxTotalBytes) throw Invalid("total size exceeds 4 GiB");
         all.push_back(std::move(f));
     }
+    check_platform_limits(all);
     check_paths(all);
     std::set<std::string> paths;
     for (ManifestFile& f : all) {

@@ -37,6 +37,10 @@ inline constexpr ModelMemoryProfile kModelMemoryTable[] = {
     {"bienenelfe-1.1-iq2_xs", 3.6, 0.045, 0.35, 6, 19.8, 6.4},
     {"bienenelfe-1.1-q4_k_m", 4.5, 0.085, 0.38, 6, 36.0, 6.4},
     {"ministral-3-14b", 8.5, 0.0, 0.50, 0, 0.0, 2.0},
+    // Native CPU audio models (measured peak RSS in research/measurements/2026-12-08-audio-phase2-wer-xrt.md; 0 VRAM).
+    {"parakeet-ultra", 0.0, 0.0, 0.0, 0, 0.0, 1.5},
+    {"cohere-transcribe-2.0", 0.0, 0.0, 0.0, 0, 0.0, 2.8},
+    {"nemotron-3-diarization", 0.0, 0.0, 0.0, 0, 0.0, 0.3},
 };
 
 inline const ModelMemoryProfile& model_memory_of(std::string_view model_id) {
