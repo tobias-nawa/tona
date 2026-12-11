@@ -236,4 +236,9 @@ std::unique_ptr<OutputParser> NemotronFormat::make_parser(bool thinking, const j
 
 std::string NemotronFormat::think_close(bool) const { return "</think>"; }
 
+void register_chat_nemotron_h() {
+    static const NemotronFormat fmt;
+    register_chat_format(ChatFamily::Nemotron, &fmt);
+}
+
 }  // namespace tona::server

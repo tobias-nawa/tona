@@ -153,7 +153,7 @@ private:
     void stream_unpinned(uint32_t l, int b, const std::vector<int>& unpin) {
         const LayerCache& LC = M.cache_[l];
         const size_t sb = LC.slot_bytes;
-        const ExpertParts P = expert_parts(M.m_.moe_weights(l), LC);
+        const ExpertParts P = expert_parts(M.moe_.moe_weights(l), LC);
         uint8_t* base = bounce ? bounce : M.staging_;
         for (size_t i0 = 0; i0 < unpin.size(); i0 += (size_t)half) {
             const int h = (int)((i0 / (size_t)half) & 1);

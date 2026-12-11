@@ -73,10 +73,10 @@ uint32_t PrefillRun::loan_count(size_t need) const {
 // layer 2 on a layer runs over all chunks and is finished afterwards, so one layer's KV in the borrowed slots is
 // enough; the new rows go back to the pinned cache right after the layer. TONA_KV_STAGE=0 turns it off.
 bool PrefillRun::staged(uint32_t l) const {
-    if (!stage || l < 2 || !M.m_.has_kv(l)) return false;
+    if (!stage || l < 2 || !M.moe_.has_kv(l)) return false;
     if (!M.kv_split_.planned()) return true;  // all in RAM
     size_t idx = 0;                           // allocation index of the layer's KV
-    for (uint32_t k = 0; k < l; k++) idx += M.m_.has_kv(k);
+    for (uint32_t k = 0; k < l; k++) idx += M.moe_.has_kv(k);
     // A cache split by position is read from VRAM as long as the group stays before the split: staging starts after it
     return pos_all + job_.n > M.kv_split_.cells_in_vram(idx, SIZE_MAX, M.max_ctx_);
 }
@@ -214,7 +214,7 @@ void PrefillRun::carve_buffers() {
 
 // Order of the work (prefill_order.h)
 std::vector<std::pair<uint32_t, int>> PrefillRun::layer_order() const {
-    return pf_layer_order(M.m_.n_blocks(), nsub, layered);
+    return pf_layer_order(M.moe_.n_blocks(), nsub, layered);
 }
 
 // A staged layer: its old rows go in before the first chunk, its new rows out after the last one
@@ -261,7 +261,7 @@ void PrefillRun::step(size_t i, const std::vector<std::pair<uint32_t, int>>& ord
     resume_input(order, i);
     run_layer(l, j);
     hash_residual(l);
-    const uint32_t nblocks = M.m_.n_blocks();
+    const uint32_t nblocks = M.moe_.n_blocks();
     const bool last = l + 1 == nblocks;
     if (last && job_.nll) head(j);
     // open combine before the switch of the chunk (B.y and the open combine belong to the running one)
@@ -277,7 +277,7 @@ void PrefillRun::step(size_t i, const std::vector<std::pair<uint32_t, int>>& ord
     }
     if (try_yield_after_layer(l, done)) return;
     // The expert buffers go by the ordinal among the MoE blocks (the block itself for a model with a MoE in every one)
-    const int ord = M.m_.moe_ordinal(l);
+    const int ord = M.moe_.moe_ordinal(l);
     if (layered && done && ord >= 0) {
         HIPCHECK(hipEventRecord(M.pf_lev_[ord & 1], st));
         issue_layer((uint32_t)ord + 2);

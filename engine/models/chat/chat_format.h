@@ -52,6 +52,10 @@ public:
     }
 };
 
+// Registers a chat format for a ChatFamily; called from generated register_builtin_chat_formats().
+void register_chat_format(ChatFamily family, const ChatFormat* format);
+void register_builtin_chat_formats();
+
 // The format of a family; throws if the build has none for it yet
 const ChatFormat& chat_format(ChatFamily family);
 

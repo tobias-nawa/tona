@@ -55,9 +55,9 @@ void test_warm_up_disabled_and_recovery() {
     const auto fresh = gen.draft_state();
 
     tona::test::unset_env("TONA_WARMUP");
-    EXPECT(tona::server::warm_up(gen, tok, "cuda-sm89") == 0.0);
+    EXPECT(tona::server::warm_up(gen, tok, false) == 0.0);
     // Tiny fixture vocab cannot encode ASCII code: warm_up catches the empty-prompt error and recovers cleanly
-    EXPECT(tona::server::warm_up(gen, tok, "hip-gfx1200") == 0.0);
+    EXPECT(tona::server::warm_up(gen, tok, true) == 0.0);
     EXPECT(gen.draft_state() == fresh);
     EXPECT(be.pos() == 0);
     EXPECT(!be.has_state());
@@ -93,7 +93,7 @@ void test_warm_up_happy_path_resets_state() {
     const auto fresh = gen.draft_state();
 
     tona::test::unset_env("TONA_WARMUP");
-    EXPECT(tona::server::warm_up(gen, tok, "hip-gfx1200") > 0.0);
+    EXPECT(tona::server::warm_up(gen, tok, true) > 0.0);
     EXPECT(gen.draft_state() == fresh);
     EXPECT(be.pos() == 0);
     EXPECT(!be.has_state());

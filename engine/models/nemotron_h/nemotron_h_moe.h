@@ -56,7 +56,7 @@ struct NemotronLayer {
     uint32_t n_expert = 0, n_used = 0, expert_ff = 0;  // Moe
 };
 
-class NemotronHMoeModel final : public ModelBase {
+class NemotronHMoeModel final : public ModelBase, public MoeModel {
 public:
     static constexpr ArchId ARCH = ArchId::NemotronHMoe;
 
@@ -81,6 +81,7 @@ public:
     T output() const { return output_; }
 
     WeightPlan plan() const override;
+    const MoeModel* as_moe() const override { return this; }
     // The MoE blocks only, in order: n_layer is their number (40), n_expert and expert_ff the largest of any layer. The
     // per-layer counts are NemotronLayer::n_expert / expert_ff (the per-layer geometry of ticket R6/B5 reads them).
     // Maxima over the MoE blocks (expert count, width, top-k) for sizing buffers; the geometry of a block is in

@@ -3,6 +3,7 @@
 // CPU reference encoder on the tiny hand-written tower: shapes, the parts that can be computed by hand, determinism.
 #include <cmath>
 
+#include "core/registry.h"
 #include "gguf/gguf.h"
 #include "media/image/encoder_ref.h"
 #include "media/image/image_encoder.h"
@@ -92,17 +93,22 @@ void test_tensor_types() {
 }
 
 void test_encoder_factory(const Mmproj& m) {
-    register_encoder_factory({});
-    EXPECT(!has_registered_encoder());
-    EXPECT(create_registered_encoder(m, false) == nullptr);
+    namespace reg = tona::backend::registry;
+    reg::remove_vision("test-vision");
+    EXPECT(!reg::has_vision("test-vision"));
+    EXPECT(reg::create_vision("auto", m, false) == nullptr);
     bool seen_resident = false;
-    register_encoder_factory([&](const Mmproj&, bool resident) {
-        seen_resident = resident;
-        return std::shared_ptr<ImageEncoder>{};
-    });
-    EXPECT(has_registered_encoder());
-    EXPECT(create_registered_encoder(m, true) == nullptr && seen_resident);
-    register_encoder_factory({});
+    reg::add_vision({"test-vision",
+                     {},
+                     [&](const Mmproj&, bool resident) {
+                         seen_resident = resident;
+                         return std::shared_ptr<ImageEncoder>{};
+                     },
+                     /*auto_pick=*/true});
+    EXPECT(reg::has_vision("test-vision") && reg::has_vision("auto"));
+    EXPECT(reg::create_vision("auto", m, true) == nullptr && seen_resident);
+    reg::remove_vision("test-vision");
+    EXPECT(!reg::has_vision("test-vision"));
 }
 
 }  // namespace

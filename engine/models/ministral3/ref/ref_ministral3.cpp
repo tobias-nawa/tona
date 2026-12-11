@@ -90,4 +90,9 @@ std::vector<float> Mistral3Oracle::step(int32_t token, Trace* trace) {
     return mv(*m_.output(), rmsn(x, *m_.output_norm(), h_.rms_eps));
 }
 
+void register_ministral3() {
+    register_oracle(ArchId::Mistral3,
+                    [](const ModelBase& m) { return std::make_unique<Mistral3Oracle>(model_as<Mistral3Model>(m)); });
+}
+
 }  // namespace tona::ref

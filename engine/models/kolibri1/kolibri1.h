@@ -60,7 +60,7 @@ struct Kolibri1Layer {
     MoeWeights moe;                                                    // the others
 };
 
-class Kolibri1Model final : public ModelBase {
+class Kolibri1Model final : public ModelBase, public MoeModel {
 public:
     static constexpr ArchId ARCH = ArchId::Kolibri1;
 
@@ -76,6 +76,7 @@ public:
     T output() const { return output_; }
 
     WeightPlan plan() const override;
+    const MoeModel* as_moe() const override { return this; }
     MoeShape moe_shape() const override;
     const MoeWeights& moe_weights(uint32_t ordinal) const override { return layers_[hp_.n_dense + ordinal].moe; }
     // The two dense layers come first and have no experts

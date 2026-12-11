@@ -260,4 +260,10 @@ std::vector<float> Inkling2Oracle::step(int32_t token, Trace* trace) {
     return logits;
 }
 
+void register_inkling() {
+    register_oracle(ArchId::Inkling2Loop, [](const ModelBase& m) {
+        return std::make_unique<Inkling2Oracle>(model_as<Inkling2LoopModel>(m));
+    });
+}
+
 }  // namespace tona::ref

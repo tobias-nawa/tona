@@ -71,6 +71,33 @@ public:
     virtual void rows_at(const int32_t* seq, int64_t i, int64_t* out) const = 0;
 };
 
+// Optional MoE / trunk view of a loaded model. Only architectures with routed experts implement this interface and
+// return `this` from ModelBase::as_moe(); dense, vision, and audio models inherit the default nullptr and carry no
+// MoE boilerplate.
+class MoeModel {
+public:
+    virtual ~MoeModel() = default;
+
+    virtual MoeShape moe_shape() const = 0;
+    // The tensors of the routed experts and the shared expert of MoE ordinal layer (< moe_shape().n_layer)
+    virtual const MoeWeights& moe_weights(uint32_t layer) const = 0;
+    // Experts per token of MoE ordinal layer; the same in every layer unless the model says otherwise (Bolt keeps an
+    // array)
+    virtual uint32_t expert_used(uint32_t) const { return moe_shape().n_expert_used; }
+    // The router of MoE layer l + 1 on the input of layer l predicts its experts well enough to prefetch them (the next
+    // layer follows right behind; not so when other blocks lie between two MoE layers)
+    virtual bool predicts_next_router() const { return true; }
+    // The trunk as the prefill walks it: blocks (every block has a mixer or a MoE; for a model whose every layer has
+    // routed experts, the same as the layers), the block of the i-th MoE (the expert caches and moe_weights are
+    // indexed by that ordinal), the ordinal of a block (-1: no MoE) and whether a block holds an attention KV cache
+    virtual uint32_t n_blocks() const { return moe_shape().n_layer; }
+    virtual uint32_t moe_block(uint32_t ordinal) const { return ordinal; }
+    virtual int moe_ordinal(uint32_t block) const { return (int)block; }
+    virtual bool has_kv(uint32_t block) const { return moe_shape().is_qsa(block); }
+    // Null for a model without n-gram embeddings (MoeShape::ple_ngram == 0)
+    virtual const NgramInput* ngram_input() const { return nullptr; }
+};
+
 class ModelBase {
 public:
     virtual ~ModelBase() = default;
@@ -83,24 +110,9 @@ public:
     const CommonDims& dims() const { return dims_; }
 
     virtual WeightPlan plan() const = 0;
-    virtual MoeShape moe_shape() const = 0;
-    // The tensors of the routed experts and the shared expert of trunk layer l (< moe_shape().n_layer)
-    virtual const MoeWeights& moe_weights(uint32_t layer) const = 0;
-    // Experts per token of trunk layer l; the same in every layer unless the model says otherwise (Bolt keeps an array)
-    virtual uint32_t expert_used(uint32_t) const { return moe_shape().n_expert_used; }
-    // The router of MoE layer l + 1 on the input of layer l predicts its experts well enough to prefetch them (the next
-    // layer follows right behind; not so when other blocks lie between two MoE layers)
-    virtual bool predicts_next_router() const { return true; }
-    // The trunk as the prefill walks it: blocks (every block has a mixer or a MoE; for a model whose every layer has
-    // routed experts, the same as the layers), the block of the i-th MoE (the expert caches and moe_weights are
-    // indexed by that ordinal), the ordinal of a block (-1: no MoE) and whether a block holds an attention KV cache
-    virtual uint32_t n_blocks() const { return moe_shape().n_layer; }
-    virtual uint32_t moe_block(uint32_t ordinal) const { return ordinal; }
-    virtual int moe_ordinal(uint32_t block) const { return (int)block; }
-    virtual bool has_kv(uint32_t block) const { return moe_shape().is_qsa(block); }
+    // Non-null only for MoE architectures; dense, vision, and audio models return nullptr.
+    virtual const MoeModel* as_moe() const { return nullptr; }
     // Token embedding table and LM head; the host reads rows of the first, the backend uploads the second
-    // Null for a model without n-gram embeddings (MoeShape::ple_ngram == 0)
-    virtual const NgramInput* ngram_input() const { return nullptr; }
     virtual T embedding_table() const = 0;
     virtual T lm_head() const = 0;
     virtual ChatFamily chat_family() const = 0;
@@ -123,6 +135,13 @@ private:
     Gguf gguf_;
     CommonDims dims_;
 };
+
+// Requires the optional MoE view of a model; throws for dense, vision, or audio models.
+inline const MoeModel& require_moe(const ModelBase& m) {
+    const MoeModel* moe = m.as_moe();
+    if (!moe) throw std::runtime_error(std::string(arch_name(m.arch())) + " is not an MoE model");
+    return *moe;
+}
 
 // The concrete model behind a base: one check of arch() instead of RTTI. Each module declares `static constexpr ArchId
 // ARCH`; a mismatch throws, so a caller that assumed the Coder fails with a message instead of reading wrong data.

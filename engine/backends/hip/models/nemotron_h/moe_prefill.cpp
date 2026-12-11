@@ -22,7 +22,7 @@ namespace tona::gpu {
 // gated path's. Rows of the experts: in values (d or latent), ff in the middle, out values (the latent width again).
 void PrefillRun::run_batch_ungated(uint32_t l, const MoeBufs& b, const std::vector<int>& used, const BatchPlan& bp,
                                    const ExpertBatch& eb) {
-    const MoeWeights& S = M.m_.moe_weights(l);
+    const MoeWeights& S = M.moe_.moe_weights(l);
     const int in = (int)S.up_exps->dims[0], ff = (int)S.up_exps->dims[1], out = (int)S.down_exps->dims[1];
     const int m = eb.m;
     const int32_t* cnt = M.pf_hostc_;
@@ -45,7 +45,7 @@ void PrefillRun::run_batch_ungated(uint32_t l, const MoeBufs& b, const std::vect
 // so skip staging-buffer slicing and per-batch events, partition by T >= 96 for TT = 128 vs TT = 64, and fuse ReLU^2.
 void PrefillRun::moe_experts_layered_ungated(uint32_t l, const MoeBufs& b, const std::vector<int>& used) {
     if (used.empty()) return;
-    const MoeWeights& S = M.m_.moe_weights(l);
+    const MoeWeights& S = M.moe_.moe_weights(l);
     const LayerCache& LC = M.cache_[l];
     const int in = (int)S.up_exps->dims[0], ff = (int)S.up_exps->dims[1], out = (int)S.down_exps->dims[1];
     const int32_t* cnt = M.pf_hostc_;
@@ -80,11 +80,11 @@ void PrefillRun::moe_experts_layered_ungated(uint32_t l, const MoeBufs& b, const
 // are written to A16 only after the scatter has read it, in stream order).
 void PrefillRun::moe_latent(uint32_t l, int j) {
     const MoeBufs b = moe_buffers();
-    const PfMoe& F = M.pf_[M.m_.moe_block(l)].moe;
+    const PfMoe& F = M.pf_[M.moe_.moe_block(l)].moe;
     // ne from the model, not from cache_[l]: the layered prefill resets the LayerCache of a layer whose
     // slots it borrows (n_used 0), and the scatter of every job past the first chunk launched zero blocks
     const int d = D.d, sff = D.sff, E = (int)M.experts_.experts(l);
-    const int ne = (int)M.m_.expert_used(l);
+    const int ne = (int)M.moe_.expert_used(l);
     const int lat = (int)F.lat_down.rows;
     gemmq_f16(F.router, B.mixed16, d, b.rl, E, n);
     HIPCHECK(hipMemsetAsync(b.cnt_d, 0, route_count_words(D.max_e) * sizeof(int32_t), st));
@@ -116,9 +116,9 @@ void PrefillRun::moe_latent(uint32_t l, int j) {
 
 void PrefillRun::moe_latent_res_norm(uint32_t l, int j, const float* norm_w, _Float16* xn) {
     const MoeBufs b = moe_buffers();
-    const PfMoe& F = M.pf_[M.m_.moe_block(l)].moe;
+    const PfMoe& F = M.pf_[M.moe_.moe_block(l)].moe;
     const int d = D.d, sff = D.sff, E = (int)M.experts_.experts(l);
-    const int ne = (int)M.m_.expert_used(l);
+    const int ne = (int)M.moe_.expert_used(l);
     const int lat = (int)F.lat_down.rows;
     gemmq_f16(F.router, B.mixed16, d, b.rl, E, n);
     HIPCHECK(hipMemsetAsync(b.cnt_d, 0, route_count_words(D.max_e) * sizeof(int32_t), st));

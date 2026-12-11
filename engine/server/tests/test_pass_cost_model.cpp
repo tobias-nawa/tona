@@ -477,7 +477,7 @@ void test_warm_up_does_not_poison_pass_cost() {
     server::Generator gen(*model, be, nullptr, tok, chat);
     gen.set_slice_clock([&] { return clock_ms; });
     const PassCostFit before = gen.pass_cost_model().fit();
-    EXPECT(server::warm_up(gen, tok, "hip-gfx1200") > 0.0);
+    EXPECT(server::warm_up(gen, tok, true) > 0.0);
     const PassCostFit after = gen.pass_cost_model().fit();
     EXPECT(after.samples == 0 && !gen.pass_cost_model().dirty());
     EXPECT(is_near(after.width_ms, before.width_ms, 1e-9) && is_near(after.mtp_fill_ms, before.mtp_fill_ms, 1e-9));

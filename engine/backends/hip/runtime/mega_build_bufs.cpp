@@ -27,6 +27,7 @@ ProgramBuilder::ProgramBuilder(Mega& g)
     : g_(g),
       h_(g.h_),
       m_(g.m_),
+      moe_(g.moe_),
       d_((int)g.h_.d),
       ff_((int)g.h_.expert_ff),
       ne_((int)g.h_.n_expert_used),
@@ -178,21 +179,21 @@ void ProgramBuilder::alloc_io() {
 // the tasks get placeholder addresses (layer + 1) << 52 until then.
 void ProgramBuilder::init_cache_layout() {
     g_.cache_.resize(h_.n_layer);
-    g_.pf_.assign(m_.n_blocks(), {});  // one descriptor per block of the trunk
+    g_.pf_.assign(moe_.n_blocks(), {});  // one descriptor per block of the trunk
     // TONA_EXPERT_POLICY: how the expert cache picks its victims; lru (default) or classlru (class_lru.h)
     const char* const policy = env::text("TONA_EXPERT_POLICY");
     if (policy && std::strcmp(policy, "lru") != 0 && std::strcmp(policy, "classlru") != 0)
         throw std::runtime_error(std::format("gpu::Mega: TONA_EXPERT_POLICY=\"{}\": expected lru or classlru", policy));
     const bool classlru = policy && std::strcmp(policy, "classlru") == 0;
     for (uint32_t l = 0; l < h_.n_layer; l++) {
-        const MoeWeights& S = m_.moe_weights(l);
+        const MoeWeights& S = moe_.moe_weights(l);
         LayerCache& C = g_.cache_[l];
         // Per layer from the tensors (expert_parts.h): its own widths, and no gate part for an ungated layer
         const SlotLayout SL = slot_layout(S);
         C.off_up = SL.off_up;
         C.off_down = SL.off_down;
         C.slot_bytes = SL.slot_bytes;
-        C.n_used = (int)m_.expert_used(l);
+        C.n_used = (int)moe_.expert_used(l);
         C.slots = reinterpret_cast<uint8_t*>((uintptr_t)(l + 1) << 52);
         if (classlru) C.order.emplace((int)g_.experts_.experts(l));
     }
@@ -221,7 +222,7 @@ void ProgramBuilder::setup_host_io() {
     if (g_.cpu_mode_ && env::integer("TONA_MEGA_LANES_EXP", 8) != 8)
         throw std::runtime_error("gpu::Mega: CPU experts need TONA_MEGA_LANES_EXP = 8 (TONA_CPU_EXPERTS=0 for others)");
     for (uint32_t l = 0; l < h_.n_layer && g_.cpu_mode_; l++) {
-        const MoeWeights& S = m_.moe_weights(l);
+        const MoeWeights& S = moe_.moe_weights(l);
         // The CPU experts compute gate, up, SwiGLU, down or, without a gate tensor, up, squared ReLU, down
         // (cpu/experts.h)
         for (const TensorInfo* t : {S.up_exps, S.down_exps})
@@ -296,7 +297,7 @@ void ProgramBuilder::setup_cpu_mode() {
     g_.fill_n_ = (int)env::integer("TONA_FILL", 0);
     // The next layer's experts are predicted from the router of that layer on this layer's input: only where the next
     // MoE layer follows right behind (the model says so)
-    g_.prefetch_n_ = (int)env::integer("TONA_PREFETCH", m_.predicts_next_router() ? g_.prefetch_n_ : 0);
+    g_.prefetch_n_ = (int)env::integer("TONA_PREFETCH", moe_.predicts_next_router() ? g_.prefetch_n_ : 0);
     if (g_.prefetch_n_ > 0) setup_prefetch();
     g_.c_gd_us_ = env::number("TONA_GD_US", link_gd_cost_us(g_.c_gd_us_));
     g_.c_cpu_us_ = env::number("TONA_CPU_US", g_.c_cpu_us_);

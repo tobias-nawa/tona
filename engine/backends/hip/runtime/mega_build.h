@@ -114,6 +114,7 @@ private:
     Mega& g_;
     const MoeShape& h_;
     const ModelBase& m_;
+    const MoeModel& moe_;
     const int d_, ff_,
         ne_;  // model width, expert width and experts per token: what the expert caches and host buffers size from
     Target tg_;

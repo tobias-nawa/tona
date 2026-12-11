@@ -392,7 +392,7 @@ void Mega::serve_bypass_pass() {
 }
 
 void ExpertSelect::read_misses(const std::vector<std::pair<int, int>>& miss) {
-    const MoeWeights& S = g_.m_.moe_weights(l_);
+    const MoeWeights& S = g_.moe_.moe_weights(l_);
     const ExpertParts P = expert_parts(S, C_);
     const auto& parts = P.t;
     const auto& offs = P.off;

@@ -182,8 +182,8 @@ struct PrefillYield {
     std::function<double()> clock_ms;  // optional clock in ms (tests); empty uses steady_clock
 };
 
-// Extensible base for all model backends (text today; embedding / audio in v1.1 plug into ModelPool via this base).
-enum class Modality { Text, Embed, Audio };
+// Extensible base for all model backends (text, embedding, vision, audio).
+enum class Modality { Text, Embed, Vision, Audio };
 
 class BackendBase {
 public:
@@ -300,6 +300,10 @@ public:
     // The server is idle and expects a request soon (on), or a request is coming (off; returns when the hold has
     // stopped). A backend whose GPU needs no help to keep its clock ignores it (server/hold_controller.h)
     virtual void clock_hold(bool on) { (void)on; }
+
+    // True when the backend benefits from a short warm-up pass after load before serving traffic (e.g. HIP kernel/clock
+    // cold start; overridden by TONA_WARMUP=0/1 in server/warm_up_text.cpp).
+    virtual bool needs_warm_up() const { return false; }
 };
 
 using TextBackend = Backend;

@@ -75,17 +75,8 @@ public:
     virtual std::unique_ptr<AudioModel> load(const std::string& gguf_path, int device = 0) = 0;
 };
 
-// Backend-registered GPU audio factory: backends register themselves in register_builtin() so
-// models/audio stays free of backend-specific headers and #ifdefs.
-using BackendFactory = std::function<std::unique_ptr<AudioModel>(const std::string& gguf_path, int device)>;
-using BackendProbe = std::function<bool()>;
-
-void register_backend(const std::string& name, BackendFactory factory, BackendProbe probe = {});
-bool has_backend(const std::string& name);
-bool probe_backend(const std::string& name);
-std::unique_ptr<AudioModel> create_backend(const std::string& name, const std::string& gguf_path, int device = 0);
-
 // Loads any supported native audio GGUF model on CPU by inspecting general.architecture.
+// GPU audio backends register through core/registry.h (add_audio / create_audio).
 std::unique_ptr<AudioModel> load_cpu_model(const std::string& gguf_path);
 
 // Resolves CPU thread count (explicit > TONA_AUDIO_THREADS > half physical cores clamped to [1, 8]).

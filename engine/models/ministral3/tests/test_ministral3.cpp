@@ -19,7 +19,6 @@
 #include "testing/test_support.h"
 
 using tona::test::GgufWriter;
-using tona::test::throws;
 
 namespace {
 
@@ -95,9 +94,8 @@ void test_model_and_oracle() {
         EXPECT(m.hp().n_layer == LAYERS && m.hp().d == D && m.hp().d_ff == FF);
         EXPECT(m.chat_family() == tona::ChatFamily::Mistral3);
         EXPECT(m.mtp_source() == tona::MtpSource::None);
-        EXPECT(m.n_blocks() == LAYERS && m.moe_ordinal(0) == -1 && m.has_kv(0));
-        EXPECT(m.plan().dense > 0 && m.plan().embedding > 0 && m.moe_shape().n_layer == 0);
-        EXPECT(throws([&]() { (void)m.moe_weights(0); }));
+        EXPECT(m.as_moe() == nullptr);
+        EXPECT(m.plan().dense > 0 && m.plan().embedding > 0);
         EXPECT(m.describe().contains("mistral3"));
 
         tona::Hasher h1, h2;

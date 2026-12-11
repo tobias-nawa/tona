@@ -4,6 +4,7 @@
 
 #include <format>
 #include <stdexcept>
+#include <utility>
 
 namespace tona::qwen3_embed {
 
@@ -13,26 +14,17 @@ EmbeddingService::EmbeddingService(const std::string& path, const std::string& b
         embedder_ = make_cpu_embedder(*model_, true);
         return;
     }
-    if (backend == "cpu") {
-        embedder_ = make_cpu_embedder(*model_);
-        return;
-    }
-    if (backend == "cuda") {
-        if (!has_backend("cuda"))
-            throw std::runtime_error("this build has no CUDA path (cmake -DTONA_BACKEND_CUDA=ON)");
-        embedder_ = create_backend("cuda", *model_, 0);
-        return;
-    }
-    if (backend == "auto") {
-        if (has_backend("cuda") && probe_backend("cuda")) {
-            embedder_ = create_backend("cuda", *model_, 0);
-            return;
-        }
+    if (backend == "cpu" || backend == "auto") {
         embedder_ = make_cpu_embedder(*model_);
         return;
     }
     throw std::runtime_error(
-        std::format("embedding backend {}: only cpu, cuda and auto exist for this model", backend));
+        std::format("embedding backend {}: pass a registry-created embedder or use cpu / cpu-f32", backend));
+}
+
+EmbeddingService::EmbeddingService(std::unique_ptr<Model> model, std::unique_ptr<Embedder> embedder)
+    : model_(std::move(model)), embedder_(std::move(embedder)) {
+    if (!model_ || !embedder_) throw std::invalid_argument("EmbeddingService requires non-null model and embedder");
 }
 
 Embedded EmbeddingService::embed(const std::vector<std::string>& texts) {

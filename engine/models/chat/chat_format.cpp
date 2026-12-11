@@ -2,49 +2,47 @@
 // SPDX-License-Identifier: MIT
 #include "models/chat/chat_format.h"
 
+#include <mutex>
 #include <stdexcept>
-
-#include "models/chat/chat_qwen3.h"
-#include "models/chat/chat_qwen4.h"
-#include "models/granite_docling/chat/chat_granite_docling.h"
-#include "models/inkling/chat/chat_inkling.h"
-#include "models/kolibri1/chat/chat_kolibri.h"
-#include "models/ministral3/chat/chat_ministral3.h"
-#include "models/nemotron_h/chat/chat_nemotron.h"
+#include <vector>
 
 namespace tona::server {
+
+namespace {
+
+struct ChatEntry {
+    ChatFamily family;
+    const ChatFormat* format;
+};
+
+std::vector<ChatEntry>& entries() {
+    static std::vector<ChatEntry> list;
+    return list;
+}
+
+void ensure_chat_formats_registered() {
+    static std::once_flag once;
+    std::call_once(once, register_builtin_chat_formats);
+}
+
+}  // namespace
 
 std::string ChatFormat::forced_call(const std::string& name) const {
     return name.empty() ? "<tool_call>\n<function=" : "<tool_call>\n<function=" + name + ">\n";
 }
 
+void register_chat_format(ChatFamily family, const ChatFormat* format) {
+    if (!format) throw std::invalid_argument("register_chat_format: null format");
+    auto& list = entries();
+    for (const ChatEntry& e : list)
+        if (e.family == family) throw std::logic_error("ChatFamily registered twice");
+    list.push_back({family, format});
+}
+
 const ChatFormat& chat_format(ChatFamily family) {
-    static const Qwen3CoderFormat qwen3;
-    static const NemotronFormat nemotron;
-    static const Qwen3CoderFormat qwen35(false);
-    static const Qwen4Format qwen4;
-    static const InklingFormat inkling;
-    static const KolibriFormat kolibri;
-    static const Mistral3Format mistral3;
-    static const GraniteDoclingFormat granite_docling;
-    switch (family) {
-        case ChatFamily::Qwen3Coder:
-            return qwen3;
-        case ChatFamily::Qwen35:
-            return qwen35;
-        case ChatFamily::Qwen4:
-            return qwen4;
-        case ChatFamily::Nemotron:
-            return nemotron;
-        case ChatFamily::Inkling:
-            return inkling;
-        case ChatFamily::Kolibri:
-            return kolibri;
-        case ChatFamily::Mistral3:
-            return mistral3;
-        case ChatFamily::GraniteDocling:
-            return granite_docling;
-    }
+    ensure_chat_formats_registered();
+    for (const ChatEntry& e : entries())
+        if (e.family == family) return *e.format;
     throw std::logic_error("unhandled ChatFamily");
 }
 

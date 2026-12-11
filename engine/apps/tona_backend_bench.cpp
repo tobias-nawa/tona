@@ -1,9 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Speed of a model on the GPU backend through the generic backend interface (the tona-hip-gen of the other
-// architectures is written for one model family): the prompt through the prefill, then greedy decode in passes of one
-// token, both timed, with the counters of the expert tiers and, with TONA_MEGA_PROF=1, the time per step of a pass.
-// Usage: tona-hip-bench MODEL.gguf IDS.txt [--prompt N] [--gen N] [--ctx N] [--prefill-rounds R] [--widths W,...]
+// Speed of a model on any GPU backend through the generic Backend interface: the prompt through prefill, then greedy
+// decode in passes of one token, both timed, with expert tier counters. Built as tona-hip-bench and tona-cuda-bench.
+// Usage: tona-backend-bench MODEL.gguf IDS.txt [--prompt N] [--gen N] [--ctx N] [--prefill-rounds R] [--widths W,...]
 //   [--nll-out FILE]
 //   IDS.txt: token ids (tona-tokenize); the first N are the prompt (default all but --gen). The decode starts after a
 //   prompt prefilled in one call; --prefill-rounds R repeats the prefill from a reset state R more times (warm).
@@ -17,8 +16,7 @@
 //   --widths 1,2,4,8: instead of the greedy decode, for every width W passes of W tokens taken from the ids file after
 //   the prompt (teacher forced, all accepted: the cost of verifying W drafted tokens of the real text), --gen tokens
 //   each, one after the other; every width prints its own "decode:" line and "pass time". Every width runs the same
-//   text segment, timed after one untimed run of it from a reset state (before, each width got the next segment of the
-//   text on a cache warmed by the widths before it, which made the order of the widths change the numbers).
+//   text segment, timed after one untimed run of it from a reset state.
 // Prints "decode: ... tok/s" and "prefill: ... tok/s" lines (the rates are named in them).
 #include <algorithm>
 #include <chrono>
@@ -32,9 +30,6 @@
 #include <vector>
 
 #include "backends/builtin.h"
-#if TONA_HAVE_REFERENCE
-#include "backends/hip/runtime/mega.h"
-#endif
 #include "base/env.h"
 #include "base/tona_args.h"
 #include "core/host_logits.h"
@@ -65,7 +60,7 @@ std::vector<int> parse_widths(const std::string& list) {
 }
 
 Options parse(int argc, char** argv) {
-    if (argc < 3) throw std::invalid_argument("usage: tona-hip-bench MODEL.gguf IDS.txt [options]");
+    if (argc < 3) throw std::invalid_argument("usage: tona-backend-bench MODEL.gguf IDS.txt [options]");
     Options o;
     o.model = argv[1], o.ids = argv[2];
     for (int i = 3; i + 1 < argc; i += 2) {
@@ -105,18 +100,6 @@ using Clock = std::chrono::steady_clock;
 double since(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
 
 int32_t argmax(const float* lg, size_t n) { return (int32_t)(std::max_element(lg, lg + n) - lg); }
-
-#if TONA_HAVE_REFERENCE
-void print_profile(tona::gpu::Mega& mg) {
-    double total = 0;
-    const auto prof = mg.profile();
-    for (const auto& [name, us] : prof)
-        if (!name.starts_with("nu#") && !name.starts_with("gd#")) total += us;
-    std::printf("profile: %.2f ms per token (mean over all passes, prompt tokens of a prefill excluded)\n",
-                total / 1e3);
-    for (const auto& [name, us] : prof) std::printf("  %-24s %8.0f us  %4.1f %%\n", name.c_str(), us, 100 * us / total);
-}
-#endif
 
 struct Counters {
     int64_t hits, misses, cpu, gd;
@@ -268,24 +251,6 @@ void teacher_nll(tona::backend::Backend& be, const std::vector<int32_t>& ids, in
     std::printf("teacher-forced: %d steps, mean nll %.6f\n", o.gen, sum / o.gen);
 }
 
-void reset_mega_prof(tona::backend::Backend& be) {
-#if TONA_HAVE_REFERENCE
-    auto* mega = dynamic_cast<tona::gpu::Mega*>(&be);
-    if (mega && tona::env::flag("TONA_MEGA_PROF")) (void)mega->profile(true);  // the prefill is not in the profile
-#else
-    (void)be;
-#endif
-}
-
-void finish_mega_prof(tona::backend::Backend& be) {
-#if TONA_HAVE_REFERENCE
-    auto* mega = dynamic_cast<tona::gpu::Mega*>(&be);
-    if (mega && tona::env::flag("TONA_MEGA_PROF")) print_profile(*mega);
-#else
-    (void)be;
-#endif
-}
-
 int run(int argc, char** argv) {
     const Options o = parse(argc, argv);
     const std::unique_ptr<tona::ModelBase> model = tona::load_model(o.model);
@@ -298,9 +263,8 @@ int run(int argc, char** argv) {
     tona::backend::CreateOptions co;
     co.max_ctx = o.ctx > 0 ? o.ctx : (int64_t)n_prompt + o.gen + 64;
     const auto be = tona::backend::registry::create("auto", *model, co);
-    const size_t vocab = model->moe_shape().vocab;
+    const size_t vocab = model->dims().vocab;
     prefill_rounds(*be, ids, n_prompt, o.rounds);
-    reset_mega_prof(*be);
     if (!o.check_widths.empty()) {
         check_widths(*be, ids, n_prompt, o, vocab);
         return 0;
@@ -314,7 +278,6 @@ int run(int argc, char** argv) {
         return 0;
     }
     repeat_decode(*be, ids, n_prompt, o, vocab);
-    finish_mega_prof(*be);
     return 0;
 }
 

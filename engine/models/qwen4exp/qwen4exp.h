@@ -118,7 +118,7 @@ Hparams read_hparams(const Binder& b);
 // The shape the backends plan with, from the hyperparameters.
 MoeShape moe_shape_of(const Hparams& hp);
 
-class Qwen4ExpModel final : public ModelBase, private NgramInput {
+class Qwen4ExpModel final : public ModelBase, public MoeModel, private NgramInput {
 public:
     static constexpr ArchId ARCH = ArchId::Qwen4Exp;
 
@@ -134,6 +134,7 @@ public:
     T ple_embd() const { return ple_embd_; }
 
     WeightPlan plan() const override;
+    const MoeModel* as_moe() const override { return this; }
     MoeShape moe_shape() const override;
     const MoeWeights& moe_weights(uint32_t layer) const override { return moe_[layer]; }
     const NgramInput* ngram_input() const override { return this; }

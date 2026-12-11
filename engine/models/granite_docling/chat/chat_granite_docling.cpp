@@ -54,4 +54,9 @@ std::vector<OutputParser::Event> GraniteDoclingParser::feed(const std::string& p
     return {{Event::text, piece, {}}};
 }
 
+void register_chat_granite_docling() {
+    static const GraniteDoclingFormat fmt;
+    register_chat_format(ChatFamily::GraniteDocling, &fmt);
+}
+
 }  // namespace tona::server

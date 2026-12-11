@@ -159,4 +159,10 @@ std::vector<float> NemotronHOracle::step(int32_t token, Trace* trace) {
     return logits;
 }
 
+void register_nemotron_h() {
+    register_oracle(ArchId::NemotronHMoe, [](const ModelBase& m) {
+        return std::make_unique<NemotronHOracle>(model_as<NemotronHMoeModel>(m));
+    });
+}
+
 }  // namespace tona::ref

@@ -208,17 +208,12 @@ public:
     static constexpr tona::ArchId ARCH = tona::ArchId::Qwen35Moe;
     explicit FakeModel(const std::string& path) : ModelBase(ARCH, path) {}
     tona::WeightPlan plan() const override { return {}; }
-    tona::MoeShape moe_shape() const override { return {}; }
-    const tona::MoeWeights& moe_weights(uint32_t) const override { return moe_; }
     tona::T embedding_table() const override { return nullptr; }
     tona::T lm_head() const override { return nullptr; }
     tona::ChatFamily chat_family() const override { return tona::ChatFamily::Qwen3Coder; }
     tona::MtpSource mtp_source() const override { return tona::MtpSource::None; }
     void fingerprint(tona::Hasher&) const override {}
     std::string describe() const override { return "fake"; }
-
-private:
-    tona::MoeWeights moe_;
 };
 
 class OtherFake final : public tona::ModelBase {
@@ -226,17 +221,12 @@ public:
     static constexpr tona::ArchId ARCH = tona::ArchId::NemotronHMoe;
     explicit OtherFake(const std::string& path) : ModelBase(ARCH, path) {}
     tona::WeightPlan plan() const override { return {}; }
-    tona::MoeShape moe_shape() const override { return {}; }
-    const tona::MoeWeights& moe_weights(uint32_t) const override { return moe_; }
     tona::T embedding_table() const override { return nullptr; }
     tona::T lm_head() const override { return nullptr; }
     tona::ChatFamily chat_family() const override { return tona::ChatFamily::Nemotron; }
     tona::MtpSource mtp_source() const override { return tona::MtpSource::None; }
     void fingerprint(tona::Hasher&) const override {}
     std::string describe() const override { return "other"; }
-
-private:
-    tona::MoeWeights moe_;
 };
 
 void test_model_as_and_registry(const tona::test::TempDir& dir) {
@@ -273,6 +263,14 @@ void test_model_as_and_registry(const tona::test::TempDir& dir) {
     const tona::Gguf g2(std::move(g1));
     EXPECT(g2.find("x") != nullptr && g2.find("x")->data == ptr);
     EXPECT(tona::detect_arch(g2) == tona::ArchId::Qwen35Moe);
+
+    // Self-registering model modules populate registered_models() and model_descriptor()
+    EXPECT(tona::registered_models().size() == 7);
+    EXPECT(tona::model_descriptor(tona::ArchId::Qwen4Exp).drafters.mtp_file);
+    EXPECT(tona::model_descriptor(tona::ArchId::NemotronHMoe).drafters.dflash);
+    EXPECT(!tona::model_descriptor(tona::ArchId::Mistral3).drafters.dflash);
+    EXPECT(base.as_moe() == nullptr);
+    EXPECT(throws([&] { (void)tona::require_moe(base); }));
 }
 
 }  // namespace

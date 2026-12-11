@@ -89,19 +89,6 @@ WeightPlan Mistral3Model::plan() const {
     return p;
 }
 
-MoeShape Mistral3Model::moe_shape() const {
-    MoeShape s{};
-    s.n_layer = 0;
-    s.d = hp_.d;
-    s.vocab = hp_.vocab;
-    s.rope_base = hp_.rope_base;
-    return s;
-}
-
-const MoeWeights& Mistral3Model::moe_weights(uint32_t) const {
-    throw std::logic_error("Mistral3Model: dense architecture has no MoE experts");
-}
-
 void Mistral3Model::fingerprint(Hasher& h) const {
     h.value(hp_.n_layer);
     h.value(hp_.d);

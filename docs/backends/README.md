@@ -36,10 +36,10 @@ One binary, backend chosen at start.
   order never decides. Before `create` the registry names the first tensor without a kernel ("blk.1.ffn_up_exps.weight is
   IQ2_XXS; hip-gfx1200 has no kernel for it for nemotron_h_moe"); embedding tables are not checked. `tona-server
   --list-backends` prints the matrix. A new quant type is declared in the same change as its kernel.
-- **Linked statically:** `hip-gfx1200` on Linux (ROCm toolchain), `metal` on macOS (`-DTONA_BACKEND_METAL=ON`), `cuda`
-  on Linux and Windows (`-DTONA_BACKEND_CUDA=ON`), and `cpu` on every platform (tests only). `dlopen` comes with the
-  first optional backend (planned: one exported C symbol per library, an exactly matching build id,
-  `tona_model`/`tona_cpu` shared).
+- **Linked statically:** `hip` on Linux (ROCm toolchain; `hip-gfx1200` is kept as a selection alias), `metal` on macOS
+  (`-DTONA_BACKEND_METAL=ON`), `cuda` on Linux and Windows (`-DTONA_BACKEND_CUDA=ON`), and `cpu` on every platform
+  (tests only). `dlopen` comes with the first optional backend (planned: one exported C symbol per library, an exactly
+  matching build id, `tona_model`/`tona_cpu` shared).
 
 Virtual calls cost about 30 per pass of 20-60 ms: not measurable.
 

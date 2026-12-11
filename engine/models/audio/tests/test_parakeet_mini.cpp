@@ -65,32 +65,6 @@ void test_registry_and_defaults() {
     }
     check(threw_tr && threw_diar, "AudioModel default transcribe/diarize throw");
 
-    // Backend registry: register, probe (with and without probe fn), create, missing error, unregister.
-    check(!probe_backend("nonexistent_audio_backend"), "probe_backend false when unregistered");
-    bool threw_missing = false;
-    try {
-        (void)create_backend("nonexistent_audio_backend", "unused.gguf", 0);
-    } catch (const std::runtime_error&) {
-        threw_missing = true;
-    }
-    check(threw_missing, "create_backend throws on missing backend");
-
-    register_backend(
-        "test_gpu",
-        [](const std::string&, int) -> std::unique_ptr<AudioModel> { return std::make_unique<StubAudioModel>(); },
-        [] { return true; });
-    check(has_backend("test_gpu") && probe_backend("test_gpu"), "register/probe with explicit probe");
-    auto created = create_backend("test_gpu", "unused.gguf", 0);
-    check(created && created->architecture() == "stub", "create_backend invokes registered factory");
-
-    register_backend("test_gpu_noprobe", [](const std::string&, int) -> std::unique_ptr<AudioModel> {
-        return std::make_unique<StubAudioModel>();
-    });
-    check(probe_backend("test_gpu_noprobe"), "probe_backend defaults true when probe fn is empty");
-    register_backend("test_gpu", {});
-    register_backend("test_gpu_noprobe", {});
-    check(!has_backend("test_gpu") && !has_backend("test_gpu_noprobe"), "unregister removes backend");
-
     // Unknown architecture GGUF throws cleanly in load_cpu_model.
     const std::string bad_path = (std::filesystem::temp_directory_path() / "tona_unknown_arch.gguf").string();
     MiniGgufBuilder bad;

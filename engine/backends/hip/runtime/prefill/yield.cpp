@@ -103,8 +103,8 @@ uint8_t* PrefillRun::YieldBackup::ensure(size_t bytes, bool& is_pinned) {
 }
 
 uint32_t PrefillRun::next_moe_ordinal(uint32_t after_layer) const {
-    return pf_next_moe_ordinal(M.m_.n_blocks(), after_layer, M.h_.n_layer,
-                               [&](uint32_t b) { return M.m_.moe_ordinal(b); });
+    return pf_next_moe_ordinal(M.moe_.n_blocks(), after_layer, M.h_.n_layer,
+                               [&](uint32_t b) { return M.moe_.moe_ordinal(b); });
 }
 
 void PrefillRun::save_layer_state(bool save_feat, bool& is_pinned) {
@@ -144,7 +144,7 @@ void PrefillRun::restore_layer_state(bool save_feat, bool is_pinned) {
 
 bool PrefillRun::try_yield_after_layer(uint32_t l, bool done) {
     if (!layered || !done || !job_.yield_state || !job_.yield_state->enabled()) return false;
-    const uint32_t nblocks = M.m_.n_blocks();
+    const uint32_t nblocks = M.moe_.n_blocks();
     if (l < 1 || l + 1 >= nblocks) return false;
     const bool next_tail = l + 2 == nblocks && is_tail(l + 1);
     if (!job_.yield_state->should_yield_layer(pf_now_ms(M.pf_yield_), l, nblocks, next_tail)) {
@@ -187,13 +187,13 @@ void PrefillRun::yield_between_layers(uint32_t l) {
     const double ovh_ms = (t_cb0 - t_ovh0) + (t_done - t_cb1);
     job_.yield_state->note_yield(t_cb1, ovh_ms);
     if (job_.total_n > 0) {
-        const int64_t at = M.pf_prog_base_ + (int64_t)job_.n * (l + 1) / M.m_.n_blocks();
+        const int64_t at = M.pf_prog_base_ + (int64_t)job_.n * (l + 1) / M.moe_.n_blocks();
         progress::prefill(at, job_.total_n);
     }
     if (tona::env::flag("TONA_PF_DEBUG"))
         std::fprintf(stderr,
                      "Prefill layer yield at pos %lld layer %u/%u: slice %.0f ms, others %.0f ms, ovh %.0f ms\n",
-                     (long long)pos_all, l + 1, M.m_.n_blocks(), took_ms, t_cb1 - t_cb0, ovh_ms);
+                     (long long)pos_all, l + 1, M.moe_.n_blocks(), took_ms, t_cb1 - t_cb0, ovh_ms);
 }
 
 void PrefillRun::yield_between_groups(Mega& m, const PfJob& all, int group_i) {

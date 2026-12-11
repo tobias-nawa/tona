@@ -22,8 +22,8 @@ struct SuppressPassCost {
 
 }  // namespace
 
-double warm_up(Generator& gen, const Tokenizer& tok, const std::string& backend) {
-    if (!warm_up_enabled(backend) || gen.max_ctx() <= 32) return 0;
+double warm_up(Generator& gen, const Tokenizer& tok, bool backend_needs_warm_up) {
+    if (!warm_up_enabled(backend_needs_warm_up) || gen.max_ctx() <= 32) return 0;
     const auto t0 = std::chrono::steady_clock::now();
     const SuppressPassCost suppress(gen);
     try {

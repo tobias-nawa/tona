@@ -8,6 +8,8 @@
 #include <string>
 
 #include "core/registry.h"
+#include "models/audio/registry.h"
+#include "models/qwen3_embed/embedder.h"
 #include "testing/test_support.h"
 
 namespace reg = tona::backend::registry;
@@ -42,17 +44,12 @@ class FakeModel final : public tona::ModelBase {
 public:
     FakeModel(ArchId arch, const std::string& path) : ModelBase(arch, path) {}
     tona::WeightPlan plan() const override { return {}; }
-    tona::MoeShape moe_shape() const override { return {}; }
-    const tona::MoeWeights& moe_weights(uint32_t) const override { return moe_; }
     tona::T embedding_table() const override { return nullptr; }
     tona::T lm_head() const override { return nullptr; }
     tona::ChatFamily chat_family() const override { return tona::ChatFamily::Qwen3Coder; }
     tona::MtpSource mtp_source() const override { return tona::MtpSource::None; }
     void fingerprint(tona::Hasher&) const override {}
     std::string describe() const override { return "fake"; }
-
-private:
-    tona::MoeWeights moe_;
 };
 
 // A GGUF with one tensor of one block of the given name and ggml type (zeros) and one F32 norm
@@ -225,6 +222,7 @@ void test_backend_optional_defaults() {
     EXPECT(b.kv_row_bytes() == 0);
     EXPECT(b.seqs() == 1);
     EXPECT(b.slot() == 0);
+    EXPECT(!b.needs_warm_up());
     EXPECT(!b.has_mtp());
     EXPECT(b.draft_logits() == nullptr);
     EXPECT(b.draft_gate() == nullptr);
@@ -237,6 +235,92 @@ void test_backend_optional_defaults() {
     b.recover();
     EXPECT(b.resets == 1);
     test_backend_optional_throws(b);
+}
+
+// Backward-compatible alias resolution (e.g. "hip-gfx1200" -> "hip") and duplicate-alias rejection
+void test_backend_aliases() {
+    reg::add({"aliased", yes, coder_only(), none, false, {"aliased-legacy"}});
+    EXPECT(reg::pick("aliased", ArchId::Qwen4Exp).name == "aliased");
+    EXPECT(reg::pick("aliased-legacy", ArchId::Qwen4Exp).name == "aliased");
+    bool dup_alias = false;
+    try {
+        reg::add({"other-entry", yes, coder_only(), none, false, {"aliased-legacy"}});
+    } catch (const std::logic_error&) {
+        dup_alias = true;
+    }
+    EXPECT(dup_alias);
+}
+
+class StubEmbedder final : public tona::qwen3_embed::Embedder {
+public:
+    explicit StubEmbedder(std::string tag) : tag_(std::move(tag)) {}
+    std::vector<std::vector<float>> embed(const std::vector<std::vector<int32_t>>&) override { return {}; }
+    std::string backend() const override { return tag_; }
+
+private:
+    std::string tag_;
+};
+
+class StubAudio final : public tona::models::audio::AudioModel {
+public:
+    explicit StubAudio(std::string tag) : tag_(std::move(tag)) {}
+    std::string architecture() const override { return "stub"; }
+    std::string backend() const override { return tag_; }
+    tona::models::audio::AudioRole role() const override { return tona::models::audio::AudioRole::Asr; }
+    tona::models::audio::AudioTranscript transcribe(const float*, size_t,
+                                                    const tona::models::audio::AudioRunOptions&) override {
+        return {};
+    }
+    std::vector<tona::models::audio::AudioSpeakerSpan> diarize(const float*, size_t,
+                                                               const tona::models::audio::AudioRunOptions&) override {
+        return {};
+    }
+
+private:
+    std::string tag_;
+};
+
+// Unified modality registries (Embed, Vision, Audio) on core/registry.h
+void test_modality_registries() {
+    EXPECT(!reg::has_embed("cuda") && !reg::has_embed("cpu"));
+    EXPECT(throws_runtime([] { (void)reg::pick_embed("auto"); }));
+    reg::add_embed({"cpu", yes,
+                    [](const tona::qwen3_embed::Model&, int) { return std::make_unique<StubEmbedder>("cpu"); }, false});
+    reg::add_embed({"cuda", no,
+                    [](const tona::qwen3_embed::Model&, int) { return std::make_unique<StubEmbedder>("cuda"); }, true});
+    EXPECT(reg::has_embed("cpu") && reg::has_embed("cuda"));
+    EXPECT(reg::pick_embed("auto").name == "cpu");
+    EXPECT(throws_runtime([] { (void)reg::pick_embed("cuda"); }));
+    EXPECT(throws_runtime([] { (void)reg::pick_embed("bogus"); }));
+
+    reg::add_embed({"cuda", yes,
+                    [](const tona::qwen3_embed::Model&, int) { return std::make_unique<StubEmbedder>("cuda"); }, true});
+    EXPECT(reg::pick_embed("auto").name == "cuda");
+    EXPECT(reg::pick_embed("cpu").name == "cpu");
+    reg::remove_embed("cuda");
+    reg::remove_embed("cpu");
+    EXPECT(!reg::has_embed("auto"));
+
+    EXPECT(!reg::has_vision("hip"));
+    reg::add_vision({"hip",
+                     yes,
+                     [](const tona::vision::Mmproj&, bool) { return std::shared_ptr<tona::vision::ImageEncoder>{}; },
+                     true,
+                     {"hip-gfx1200"}});
+    EXPECT(reg::has_vision("hip") && reg::has_vision("hip-gfx1200") && reg::has_vision("auto"));
+    reg::remove_vision("hip-gfx1200");
+    EXPECT(!reg::has_vision("hip"));
+
+    EXPECT(!reg::has_audio("cpu"));
+    reg::add_audio({"cpu", yes, [](const std::string&, int) { return std::make_unique<StubAudio>("cpu"); }, false});
+    reg::add_audio({"gpu", yes, [](const std::string&, int) { return std::make_unique<StubAudio>("gpu"); }, true});
+    EXPECT(reg::pick_audio("auto").name == "gpu");
+    auto a = reg::create_audio("cpu", "unused.gguf", 0);
+    EXPECT(a && a->backend() == "cpu");
+    reg::remove_audio("gpu");
+    EXPECT(reg::pick_audio("auto").name == "cpu");
+    reg::remove_audio("cpu");
+    EXPECT(!reg::has_audio("auto"));
 }
 
 }  // namespace
@@ -253,6 +337,8 @@ int main() {
         test_support_matrix();
         test_named_only_backend();
         test_backend_optional_defaults();
+        test_backend_aliases();
+        test_modality_registries();
         test_tier_before_order();  // last: it leaves a backend behind that is missing from the auto order
     });
 }

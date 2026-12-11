@@ -21,12 +21,12 @@ int main() {
     check(!t.contains("<|") && !t.contains("<think>"), "no special-token marker");
     check(t.starts_with("int add_0("), "starts with code, never with a chat-template token");
     tona::test::unset_env("TONA_WARMUP");
-    check(warm_up_enabled("hip-gfx1200"), "on by default for the HIP backend");
-    check(!warm_up_enabled("cuda-sm89") && !warm_up_enabled("metal-m3"), "off by default elsewhere");
+    check(warm_up_enabled(true), "on by default when backend needs warm-up");
+    check(!warm_up_enabled(false), "off by default when backend does not need warm-up");
     tona::test::set_env("TONA_WARMUP", "0");
-    check(!warm_up_enabled("hip-gfx1200"), "TONA_WARMUP=0 turns it off");
+    check(!warm_up_enabled(true), "TONA_WARMUP=0 turns it off");
     tona::test::set_env("TONA_WARMUP", "1");
-    check(warm_up_enabled("cuda-sm89"), "TONA_WARMUP=1 turns it on elsewhere");
+    check(warm_up_enabled(false), "TONA_WARMUP=1 turns it on elsewhere");
     tona::test::unset_env("TONA_WARMUP");
     if (!fails) std::printf("ok\n");
     return fails ? 1 : 0;

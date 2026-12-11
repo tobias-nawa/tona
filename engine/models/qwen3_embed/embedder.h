@@ -32,15 +32,6 @@ public:
 // exact_activations: the diagnostic of q8.h (F32 activations); never for serving
 std::unique_ptr<Embedder> make_cpu_embedder(const Model& m, bool exact_activations = false);
 
-// Backend-registered GPU embedder factory: backends register themselves in register_builtin() so models/qwen3_embed
-// stays free of backend-specific #ifdefs and headers. Passing an empty factory unregisters the backend name.
-using BackendFactory = std::function<std::unique_ptr<Embedder>(const Model&, int device)>;
-using BackendProbe = std::function<bool()>;
-void register_backend(const std::string& name, BackendFactory factory, BackendProbe probe = {});
-bool has_backend(const std::string& name);
-bool probe_backend(const std::string& name);
-std::unique_ptr<Embedder> create_backend(const std::string& name, const Model& m, int device = 0);
-
 // Rejects a sequence the embedders do not take (empty, too long, token outside the vocabulary)
 void check_sequence(const Dims& d, const std::vector<int32_t>& seq);
 

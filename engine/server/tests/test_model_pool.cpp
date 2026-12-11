@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/registry.h"
 #include "media/image/image_encoder.h"
 #include "server/api.h"
 #include "server/model_pool.h"
@@ -299,12 +300,13 @@ void test_request_model_field() {
 }
 
 void test_encoder_registry_hook() {
-    EXPECT(!tona::vision::has_registered_encoder());
-    tona::vision::register_encoder_factory(
-        [](const tona::vision::Mmproj&, bool) { return std::shared_ptr<tona::vision::ImageEncoder>{}; });
-    EXPECT(tona::vision::has_registered_encoder());
-    tona::vision::register_encoder_factory({});
-    EXPECT(!tona::vision::has_registered_encoder());
+    namespace reg = tona::backend::registry;
+    auto null_enc = [](const tona::vision::Mmproj&, bool) { return std::shared_ptr<tona::vision::ImageEncoder>{}; };
+    EXPECT(!reg::has_vision("pool-vision"));
+    reg::add_vision({"pool-vision", {}, null_enc, true});
+    EXPECT(reg::has_vision("pool-vision") && reg::has_vision("auto"));
+    reg::remove_vision("pool-vision");
+    EXPECT(!reg::has_vision("pool-vision"));
 }
 
 void run_stress_worker(ModelPool& pool, const std::atomic<bool>& stop, int tid) {
@@ -457,21 +459,12 @@ void test_coresident_remove_blocks_reload_vram_leak() {
 
     // Concurrent co-resident callers (evict_others=false) racing during remove() must never reload the removed slot.
     std::atomic<int> acquired{0};
-    std::thread t1([&] {
-        if (pool.acquire_lease(slot_ref, false)) acquired++;
-    });
-    std::thread t2([&] {
-        if (slot_ref->lifecycle->load_now().empty()) acquired++;
-    });
-    std::thread t3([&] {
-        if (pool.switch_to("doomed", false).ok) acquired++;
-    });
+    std::thread t1([&] { acquired += pool.acquire_lease(slot_ref, false) ? 1 : 0; });
+    std::thread t2([&] { acquired += slot_ref->lifecycle->load_now().empty() ? 1 : 0; });
+    std::thread t3([&] { acquired += pool.switch_to("doomed", false).ok ? 1 : 0; });
     std::this_thread::sleep_for(std::chrono::milliseconds(15));
     unload_gate.release();
-    remover.join();
-    t1.join();
-    t2.join();
-    t3.join();
+    for (std::thread* th : {&remover, &t1, &t2, &t3}) th->join();
 
     EXPECT(acquired.load() == 0);
     EXPECT(loads.load() == 1 && unloads.load() == 1 && loaded_now.load() == 0);

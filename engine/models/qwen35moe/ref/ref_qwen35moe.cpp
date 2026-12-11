@@ -85,4 +85,9 @@ std::vector<float> Qwen35MoeOracle::step(int32_t token, Trace* trace) {
     return logits;
 }
 
+void register_qwen35moe() {
+    register_oracle(ArchId::Qwen35Moe,
+                    [](const ModelBase& m) { return std::make_unique<Qwen35MoeOracle>(model_as<Qwen35MoeModel>(m)); });
+}
+
 }  // namespace tona::ref

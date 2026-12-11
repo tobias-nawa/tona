@@ -63,7 +63,7 @@ struct Qwen35Mtp {
     T eh_proj = nullptr, enorm = nullptr, hnorm = nullptr, shared_head_norm = nullptr;
 };
 
-class Qwen35MoeModel final : public ModelBase {
+class Qwen35MoeModel final : public ModelBase, public MoeModel {
 public:
     static constexpr ArchId ARCH = ArchId::Qwen35Moe;
 
@@ -80,6 +80,7 @@ public:
     T output() const { return output_; }
 
     WeightPlan plan() const override;
+    const MoeModel* as_moe() const override { return this; }
     MoeShape moe_shape() const override;
     const MoeWeights& moe_weights(uint32_t layer) const override { return layers_[layer].moe; }
     T embedding_table() const override { return tok_embd_; }

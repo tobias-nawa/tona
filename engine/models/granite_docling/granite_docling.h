@@ -39,11 +39,6 @@ public:
     const GraniteDoclingVisionWeights& vision_weights() const { return vision_; }
 
     WeightPlan plan() const override;
-    MoeShape moe_shape() const override;
-    const MoeWeights& moe_weights(uint32_t) const override;
-    uint32_t n_blocks() const override { return hp_.n_layer; }
-    int moe_ordinal(uint32_t) const override { return -1; }
-    bool has_kv(uint32_t) const override { return true; }
     T embedding_table() const override { return tok_embd_; }
     T lm_head() const override { return output_; }
     ChatFamily chat_family() const override { return ChatFamily::GraniteDocling; }

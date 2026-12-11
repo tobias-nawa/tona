@@ -66,7 +66,7 @@ int run(int argc, char** argv) {
     tona::backend::CreateOptions co;
     co.max_ctx = o.ctx;
     const auto be = tona::backend::registry::create(o.backend, *model, co);
-    const size_t vocab = model->moe_shape().vocab;
+    const size_t vocab = model->dims().vocab;
     std::fprintf(stderr, "backend %s, prompt %zu tokens\n", be->info().name.c_str(), ids.size());
 
     auto t0 = std::chrono::steady_clock::now();

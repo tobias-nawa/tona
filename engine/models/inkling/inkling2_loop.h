@@ -97,7 +97,7 @@ struct Inkling2Layer {
     Inkling2Loop loop;  // core layers only (loop.msg_query null elsewhere)
 };
 
-class Inkling2LoopModel final : public ModelBase {
+class Inkling2LoopModel final : public ModelBase, public MoeModel {
 public:
     static constexpr ArchId ARCH = ArchId::Inkling2Loop;
 
@@ -115,6 +115,7 @@ public:
     T output() const { return output_; }
 
     WeightPlan plan() const override;
+    const MoeModel* as_moe() const override { return this; }
     // The physical layers: weights are shared by the visits, so the expert caches are per physical layer
     MoeShape moe_shape() const override;
     const MoeWeights& moe_weights(uint32_t layer) const override { return layers_[layer].moe; }

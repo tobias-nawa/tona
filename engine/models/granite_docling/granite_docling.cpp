@@ -56,19 +56,6 @@ WeightPlan GraniteDoclingModel::plan() const {
     return p;
 }
 
-MoeShape GraniteDoclingModel::moe_shape() const {
-    MoeShape s{};
-    s.n_layer = 0;
-    s.d = hp_.d;
-    s.vocab = hp_.vocab;
-    s.rope_base = hp_.rope_base;
-    return s;
-}
-
-const MoeWeights& GraniteDoclingModel::moe_weights(uint32_t) const {
-    throw std::logic_error("GraniteDoclingModel: dense architecture has no MoE experts");
-}
-
 void GraniteDoclingModel::fingerprint(Hasher& h) const {
     h.value(hp_.n_layer);
     h.value(hp_.d);

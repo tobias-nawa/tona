@@ -88,24 +88,25 @@ void with_gtt_hint(F&& f) {
 
 // Experts per layer as the layer's own tensors have them (the last dimension of its expert matrices; the same in every
 // layer unless the model says otherwise, as Bolt's pruned layers do)
-backend::ExpertLayout expert_layout_of(const ModelBase& m) {
-    std::vector<uint32_t> n(m.moe_shape().n_layer);
-    for (uint32_t l = 0; l < n.size(); l++) n[l] = (uint32_t)m.moe_weights(l).up_exps->dims[2];
+backend::ExpertLayout expert_layout_of(const MoeModel& moe) {
+    std::vector<uint32_t> n(moe.moe_shape().n_layer);
+    for (uint32_t l = 0; l < n.size(); l++) n[l] = (uint32_t)moe.moe_weights(l).up_exps->dims[2];
     return backend::ExpertLayout(std::move(n));
 }
 
 }  // namespace
 
 Mega::Mega(const ModelBase& m, MegaOptions opt)
-    : MegaExpertData(expert_layout_of(m)),
+    : MegaExpertData(expert_layout_of(require_moe(m))),
       m_(m),
-      shape_(m.moe_shape()),
+      moe_(require_moe(m)),
+      shape_(moe_.moe_shape()),
       h_(shape_),
       max_ctx_(opt.max_ctx),
       // TONA_EXPERT_SLOTS=N: a fixed count where the option is not given (the server: tests with few slots on a small
       // model)
       slots_(std::min<int>(opt.expert_slots > 0 ? opt.expert_slots : (int)env::integer("TONA_EXPERT_SLOTS", 0),
-                           m.moe_shape().n_expert)),
+                           moe_.moe_shape().n_expert)),
       blocks_(opt.blocks),
       int8_(opt.int8),
       feat_layers_(std::move(opt.feat_layers)) {
@@ -113,7 +114,7 @@ Mega::Mega(const ModelBase& m, MegaOptions opt)
     mtp_ = opt.mtp;
     profile_path_ = std::move(opt.profile_path);
     mtp_on_ = (opt.mtp != nullptr || m.mtp_source() == MtpSource::EmbeddedInModel) && !env::flag("TONA_NO_MTP");
-    if (h_.ple_ngram) ple_table_ = m.ngram_input()->table();
+    if (h_.ple_ngram) ple_table_ = moe_.ngram_input()->table();
     kernels_ = &kernels_of(m);
     check_shapes();
     init_kernels();

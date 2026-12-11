@@ -149,7 +149,7 @@ void run_backend(const tona::ModelBase& model, const Options& o, const std::vect
     co.max_ctx = o.ctx > 0 ? o.ctx : (int64_t)ids.size() + 16;
     const auto be = tona::backend::registry::create("auto", model, co);
     std::fprintf(stderr, "backend %s, %zu ids, passes of %d\n", be->info().name.c_str(), ids.size(), o.width);
-    const size_t vocab = model.moe_shape().vocab;
+    const size_t vocab = model.dims().vocab;
     size_t start = 0;
     if (o.prefill && !o.nll_out.empty()) {  // the whole text through the prefill, -log p of every token
         std::vector<float> nll;
@@ -184,7 +184,7 @@ int run(int argc, char** argv) {
     const std::unique_ptr<tona::ModelBase> model = tona::load_model(o.model);
     const std::vector<int32_t> ids = read_ids(o.ids, o.max_ids);
     if (ids.empty()) throw std::runtime_error("no ids");
-    Dump dump(o.out, model->moe_shape().vocab, ids.size(), o.last);
+    Dump dump(o.out, model->dims().vocab, ids.size(), o.last);
     if (o.oracle)
         run_oracle(*model, o, ids, dump);
     else

@@ -88,7 +88,7 @@ MoeBufs PrefillRun::moe_buffers() {
 
 // Router, counts to the host, and the shared expert while the CPU reads the counts
 void PrefillRun::moe_route(uint32_t l, const MoeBufs& b) {
-    const PfLayer& F = M.pf_[M.m_.moe_block(l)];
+    const PfLayer& F = M.pf_[M.moe_.moe_block(l)];
     const int d = D.d, sff = D.sff, E = (int)M.experts_.experts(l);
     gemmq_f16(F.moe.router, B.mixed16, d, b.rl, E, n);
     HIPCHECK(hipMemsetAsync(b.cnt_d, 0, route_count_words(D.max_e) * sizeof(int32_t), st));
@@ -209,7 +209,7 @@ const uint8_t* PrefillRun::expert_weights(uint32_t l, int e, int s, const BatchP
         return bp.stg[bp.buf] + (size_t)s * sb;
     }
     if (bs.staged == 0) HIPCHECK(hipStreamSynchronize(st));  // the staging area is reused
-    const MoeWeights& S = M.m_.moe_weights(l);
+    const MoeWeights& S = M.moe_.moe_weights(l);
     const ExpertParts P = expert_parts(S, LC);
     for (int k = 0; k < P.n; k++) {
         const size_t per = P.t[k]->bytes / P.t[k]->dims[2];
@@ -239,7 +239,7 @@ ExpertBatch PrefillRun::stage_batch(uint32_t l, const std::vector<int>& used, co
 // gate and up, SwiGLU, down for the experts of one batch; weights are read in their format and unpacked in the LDS
 void PrefillRun::run_batch(uint32_t l, const MoeBufs& b, const std::vector<int>& used, const BatchPlan& bp,
                            const ExpertBatch& eb) {
-    const MoeWeights& S = M.m_.moe_weights(l);
+    const MoeWeights& S = M.moe_.moe_weights(l);
     if (!S.gate_exps) return run_batch_ungated(l, b, used, bp, eb);
     const int d = D.d, ff = D.ff, m = eb.m;
     const int32_t* cnt = M.pf_hostc_;
@@ -269,7 +269,7 @@ void PrefillRun::run_batch(uint32_t l, const MoeBufs& b, const std::vector<int>&
 // staging-buffer slicing or per-batch events are needed. Partition by token count around T = 96 so wide experts run
 // TT = 128 without dragging narrow experts into half-empty tiles, and fuse all SwiGLU rows into one launch.
 void PrefillRun::moe_experts_layered(uint32_t l, const MoeBufs& b, const std::vector<int>& used) {
-    const MoeWeights& S = M.m_.moe_weights(l);
+    const MoeWeights& S = M.moe_.moe_weights(l);
     const LayerCache& LC = M.cache_[l];
     const int d = D.d, ff = D.ff;
     const int32_t* cnt = M.pf_hostc_;
@@ -319,7 +319,7 @@ void PrefillRun::moe_experts(uint32_t l, int j, const MoeBufs& b, const std::vec
         HIPCHECK(hipStreamWaitEvent(st, M.pf_lev_[2 + (l & 1)], 0));  // layer buffer full
     }
     if (layered) {
-        if (M.m_.moe_weights(l).gate_exps)
+        if (M.moe_.moe_weights(l).gate_exps)
             moe_experts_layered(l, b, used);
         else
             moe_experts_layered_ungated(l, b, used);
@@ -343,7 +343,7 @@ void PrefillRun::moe_experts(uint32_t l, int j, const MoeBufs& b, const std::vec
 
 // MoE: router, grouping by expert, shared expert, the routed experts, weighted sum
 void PrefillRun::moe(uint32_t l, int j) {
-    if (M.pf_[M.m_.moe_block(l)].moe.lat_down.w) return moe_latent(l, j);
+    if (M.pf_[M.moe_.moe_block(l)].moe.lat_down.w) return moe_latent(l, j);
     const MoeBufs b = moe_buffers();
     moe_route(l, b);
     const std::vector<int> used = moe_group(l, b, B.mixed16, D.d, D.ne);
@@ -353,7 +353,7 @@ void PrefillRun::moe(uint32_t l, int j) {
 }
 
 void PrefillRun::moe_res_norm(uint32_t l, int j, const float* norm_w, _Float16* xn) {
-    if (M.pf_[M.m_.moe_block(l)].moe.lat_down.w || (D.d & 3) != 0) {
+    if (M.pf_[M.moe_.moe_block(l)].moe.lat_down.w || (D.d & 3) != 0) {
         moe(l, j);
         launch_res_norm16({B.R, B.y, norm_w, xn, D.d, D.eps}, n, st);
         return;

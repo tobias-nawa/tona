@@ -26,15 +26,21 @@ set(TONA_SERVER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/verify.cpp
     ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/warm_up.cpp
     ${CMAKE_CURRENT_LIST_DIR}/warm_up_text.cpp)
+set(TONA_CHAT_REGISTER_DECLS "")
+set(TONA_CHAT_REGISTER_CALLS "")
+foreach(m IN LISTS TONA_MODEL_MODULES)
+    string(APPEND TONA_CHAT_REGISTER_DECLS "void register_chat_${m}();\n")
+    string(APPEND TONA_CHAT_REGISTER_CALLS "    register_chat_${m}();\n")
+endforeach()
+configure_file(${PROJECT_SOURCE_DIR}/models/chat/register_all.cpp.in ${CMAKE_BINARY_DIR}/models_chat_register_all.cpp
+               @ONLY)
+
 add_library(tona_chat_lib ${PROJECT_SOURCE_DIR}/models/chat/chat.cpp ${PROJECT_SOURCE_DIR}/models/chat/chat_format.cpp
+    ${CMAKE_BINARY_DIR}/models_chat_register_all.cpp
     ${PROJECT_SOURCE_DIR}/models/chat/chat_qwen3_render.cpp ${PROJECT_SOURCE_DIR}/models/chat/chat_qwen3_parser.cpp
     ${PROJECT_SOURCE_DIR}/models/chat/chat_qwen4.cpp
-    ${PROJECT_SOURCE_DIR}/models/nemotron_h/chat/chat_nemotron_render.cpp
-    ${PROJECT_SOURCE_DIR}/models/inkling/chat/chat_inkling_render.cpp
-    ${PROJECT_SOURCE_DIR}/models/inkling/chat/chat_inkling_parser.cpp
-    ${PROJECT_SOURCE_DIR}/models/kolibri1/chat/chat_kolibri_render.cpp
-    ${PROJECT_SOURCE_DIR}/models/ministral3/chat/chat_ministral3_render.cpp
-    ${PROJECT_SOURCE_DIR}/models/granite_docling/chat/chat_granite_docling.cpp ${CMAKE_CURRENT_LIST_DIR}/api.cpp
+    ${TONA_MODEL_CHAT_SOURCES}
+    ${CMAKE_CURRENT_LIST_DIR}/api.cpp
     ${CMAKE_CURRENT_LIST_DIR}/api_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/api_openai.cpp
     ${CMAKE_CURRENT_LIST_DIR}/api_image.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_images.cpp
     ${CMAKE_CURRENT_LIST_DIR}/schema/schema_compile.cpp ${CMAKE_CURRENT_LIST_DIR}/schema/schema_automaton.cpp
@@ -134,8 +140,6 @@ tona_unit_test(watermark_gen
                ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
                LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_watermark_gen PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
-tona_unit_test(chat_inkling SOURCES ${PROJECT_SOURCE_DIR}/models/inkling/tests/test_chat_inkling.cpp LIBS tona_chat_lib)
-tona_unit_test(chat_kolibri SOURCES ${PROJECT_SOURCE_DIR}/models/kolibri1/tests/test_chat_kolibri.cpp LIBS tona_chat_lib)
 tona_unit_test(api_anthropic SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_anthropic.cpp LIBS tona_chat_lib)
 tona_unit_test(api_openai SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_openai.cpp LIBS tona_chat_lib)
 tona_unit_test(json_schema SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_json_schema.cpp LIBS tona_chat_lib)
