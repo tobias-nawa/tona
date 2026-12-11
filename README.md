@@ -37,7 +37,7 @@ Windows (NVIDIA RTX 30 / 40 / 50 series or AMD Radeon RX 7700/7800 XT / 9060 XT 
 irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | iex
 ```
 
-### WSL2 (Experimental)
+WSL2 (experimental):
 
 ```sh
 curl -fsSL https://github.com/tobias-nawa/tona/releases/latest/download/install.sh | sh -s -- --wsl
