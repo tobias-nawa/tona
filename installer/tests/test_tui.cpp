@@ -115,7 +115,7 @@ void test_step2_page(const std::string& step2) {
                           "[x] Ornith",
                           "[ ] Coder",
                           "[ ] Qwen4 35B",
-                          "[ ] Kolibri 1.1",
+                          "[ ] Bienenelfe 1.1",
                           "[ ] Ministral 3 14B",
                           "[ ] Bolt",
                           "tok/s write",
@@ -130,15 +130,15 @@ void test_step2_page(const std::string& step2) {
         EXPECT(step2.contains(s));
     EXPECT(!step2.contains("…"));
     EXPECT(!step2.contains("Local only") && !step2.contains("c all models"));
-    // Unified More models ranking: strong knowledge runner-ups (Kolibri / Qwen4) appear before smaller unmeasured
+    // Unified More models ranking: strong knowledge runner-ups (Bienenelfe / Qwen4) appear before smaller unmeasured
     // models
     const size_t divider = step2.find("── More models");
     EXPECT(divider != std::string::npos);
-    const size_t pos_kolibri = step2.find("Kolibri 1.1", divider);
+    const size_t pos_bienenelfe = step2.find("Bienenelfe 1.1", divider);
     const size_t pos_qwen4 = step2.find("Qwen4 35B", divider);
     const size_t pos_ministral = step2.find("Ministral 3 14B", divider);
-    EXPECT(pos_kolibri != std::string::npos && pos_qwen4 != std::string::npos && pos_ministral != std::string::npos);
-    EXPECT(pos_kolibri < pos_ministral && pos_qwen4 < pos_ministral);
+    EXPECT(pos_bienenelfe != std::string::npos && pos_qwen4 != std::string::npos && pos_ministral != std::string::npos);
+    EXPECT(pos_bienenelfe < pos_ministral && pos_qwen4 < pos_ministral);
 }
 
 void test_details_page(const std::string& details, const std::string& unit) {
@@ -350,7 +350,7 @@ void test_low_disk_shows_all_models_and_warns() {
     const std::string step2 = page(dump, "2 Recommended");
     EXPECT(!step1.contains("free"));
     // Low disk space never filters or hides models; Step 2 shows all 7 models plus an inline space warning
-    for (const char* m : {"Inkling Mini", "Ornith", "Coder", "Qwen4 35B", "Kolibri 1.1", "Ministral 3 14B", "Bolt"})
+    for (const char* m : {"Inkling Mini", "Ornith", "Coder", "Qwen4 35B", "Bienenelfe 1.1", "Ministral 3 14B", "Bolt"})
         EXPECT(step2.contains(m));
     EXPECT(step2.contains("10.0 GB free") && step2.contains("more free disk space"));
 }

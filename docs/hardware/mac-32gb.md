@@ -28,7 +28,7 @@ pressure, not to the limit.
 | Large | ISTA Coder IQ1_M, 58.4 GB (29.6 GB trunk plus 28.8 GB n-gram table) | no: experts stream from the SSD | trunk does not fit beside KV and arena |
 | Medium | Gyro-Coder TQ2_0 noPLE, 21.4 GB (23.5 GB resident at 128K) | yes, about 3 GB headroom | needs the trellis dequant kernel; no quality figures by us |
 | Medium | Qwen3.8-27B IQ3_XXS, 10.1 GB (14.5 GB at 128K) | yes | dense, 9.6 GB read per token |
-| Small | Ornith-1.5-35B-A3B Q4_K_M (21.7 GB), Qwen4-35B-A3B Q4_K_M (34.9 GB with MTP, 8K ctx), Kolibri 1.1 IQ2_XS (21.3 GB), Bolt 74B IQ2_XXS (23.0 GB), Inkling 2 Mini (11.9 GB), Ministral 3 14B Instruct (8.2 GB) | yes | all 7 launch architectures run on Metal ([2026-12-07-final-sweep-m1max.md](../../research/measurements/2026-12-07-final-sweep-m1max.md)); Qwen4 35B-A3B fits at 8K context (16K exceeds 32 GiB) |
+| Small | Ornith-1.5-35B-A3B Q4_K_M (21.7 GB), Qwen4-35B-A3B Q4_K_M (34.9 GB with MTP, 8K ctx), Bienenelfe 1.1 IQ2_XS (21.3 GB), Bolt 74B IQ2_XXS (23.0 GB), Inkling 2 Mini (11.9 GB), Ministral 3 14B Instruct (8.2 GB) | yes | all 7 launch architectures run on Metal ([2026-12-07-final-sweep-m1max.md](../../research/measurements/2026-12-07-final-sweep-m1max.md)); Qwen4 35B-A3B fits at 8K context (16K exceeds 32 GiB) |
 
 Sizes: research/21-backends.md, "Model tiers" (quality numbers are vendor claims).
 
@@ -49,7 +49,7 @@ Measured on AC power in [2026-12-07-final-sweep-m1max.md](../../research/measure
 |---|---:|---:|---:|---:|---:|
 | Ornith 1.5 35B-A3B (embedded MTP) | 62.7 | 58.0 | 617.3 | 501.8 | 0.55 |
 | Qwen4 35B-A3B (`mtp-Q8_0`) | 42.9 | 49.6 | 422.3 | - (>32 GiB) | 0.52 |
-| Kolibri 1.1 (`IQ2_XS`, direct) | 40.5 | 42.1 | 299.8 | 270.3 | 0.26 |
+| Bienenelfe 1.1 (`IQ2_XS`, direct) | 40.5 | 42.1 | 299.8 | 270.3 | 0.26 |
 | Nemotron Bolt 74B (`LiLiCorr`) | 24.1 | 32.1 | 214.3 | 202.4 | 0.53 |
 | Ministral 3 14B (direct) | 27.8 | 27.3 | 175.5 | 132.8 | 0.26 |
 | Inkling 2 Mini (`DSpark`) | 26.5 | 25.7 | 305.3 | 279.5 | 0.53 |

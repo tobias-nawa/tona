@@ -64,8 +64,8 @@ void test_offers() {
            "32 GB coding offers Inkling Mini and Qwen4 35B");
     const Offer* knowledge32 = offer_for("knowledge", kClass32);
     expect(knowledge32 && knowledge32->recommended == "ornith-1.5-35b-a3b" &&
-               knowledge32->alternative == "kolibri-1.1-iq2_xs",
-           "32 GB knowledge offers Ornith and Kolibri 1.1 IQ2_XS");
+               knowledge32->alternative == "bienenelfe-1.1-iq2_xs",
+           "32 GB knowledge offers Ornith and Bienenelfe 1.1 IQ2_XS");
     test_cuda_classes();
     for (const Offer& o : offers()) {
         expect(model_card(o.recommended) != nullptr, "the recommended model has a card");
@@ -80,9 +80,10 @@ void test_v1_cards() {
     expect(mini && mini->license.policy_url == "https://thinkingmachines.ai/model-acceptable-use-policy/" &&
                mini->license.policy_sha256.size() == 64 && mini->license.policy_read == "2026-11-30",
            "its use policy carries the hash of the text a reviewer read and the day");
-    const ModelCard* kolibri = model_card("kolibri-1.1-iq2_xs");
-    expect(kolibri && kolibri->listed && kolibri->name == "Kolibri 1.1" && kolibri->size_bytes == 21336904128ULL,
-           "Kolibri 1.1 IQ2_XS card and size");
+    const ModelCard* bienenelfe = model_card("bienenelfe-1.1-iq2_xs");
+    expect(bienenelfe && bienenelfe->listed && bienenelfe->name == "Bienenelfe 1.1" &&
+               bienenelfe->size_bytes == 21336904128ULL,
+           "Bienenelfe 1.1 IQ2_XS card and size");
     const ModelCard* ministral = model_card("ministral-3-14b");
     expect(ministral && ministral->listed && ministral->name == "Ministral 3 14B" &&
                ministral->size_bytes == 8239593024ULL,

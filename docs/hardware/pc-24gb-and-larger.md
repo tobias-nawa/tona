@@ -52,7 +52,7 @@ All 6 resident models were measured on the 2026-12-07 release-candidate CUDA swe
 | Ornith 1.5 35B-A3B (embedded MTP) | 22.63 | 11,200 | 10,148 | 390.8 | 256/256 resident |
 | Qwen4 35B-A3B (`mtp-Q8_0`) | 23.25 | 6,517 | 6,097 | 265.8 | 256/256 resident, 11.52 GiB PLE in RAM |
 | Nemotron Bolt 74B (`LiLiCorr`) | 23.82 | 5,820 | 5,632 | 333.3 | 496/496 resident, 0.6 GB `tok_embd` in RAM |
-| Kolibri 1.1 (`IQ2_XS`, history spec) | 21.66 | 4,867 | 4,377 | 309.9 | 384/384 resident |
+| Bienenelfe 1.1 (`IQ2_XS`, history spec) | 21.66 | 4,867 | 4,377 | 309.9 | 384/384 resident |
 | Inkling 2 Mini (`DSpark`) | 12.71 | 6,551 | 6,275 | 159.8 | 128/128 resident |
 | Ministral 3 14B (direct) | 11.30 | 6,088 | 5,162 | 99.7 | dense resident |
 | Qwen Coder 58B (`mtp-Q8_0`) | 22.50 | 2,198 | - | 182.5 | LRU expert cache + pinned RAM |
@@ -66,7 +66,7 @@ All 6 resident models were measured natively on Blackwell `sm_120` (RTX 5090 32 
 | Ornith 1.5 35B-A3B (embedded MTP) | 22.63 | 13,382 | 12,026 | 494.3 | 256/256 resident |
 | Nemotron Bolt 74B (`LiLiCorr`) | 24.40 | 6,335 | 6,108 | 424.9 | 496/496 resident |
 | Qwen4 35B-A3B (`mtp-Q8_0`) | 23.25 | 7,835 | 7,353 | 313.0 | 256/256 resident |
-| Kolibri 1.1 (`IQ2_XS`, history spec) | 21.66 | 5,376 | 4,762 | 197.0 | 384/384 resident |
+| Bienenelfe 1.1 (`IQ2_XS`, history spec) | 21.66 | 5,376 | 4,762 | 197.0 | 384/384 resident |
 | Inkling 2 Mini (`DSpark`) | 12.71 | 7,894 | 6,998 | 191.1 | 128/128 resident |
 | Ministral 3 14B (direct) | 11.30 | 8,421 | 6,618 | 154.9 | dense resident |
 

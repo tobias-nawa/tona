@@ -12,7 +12,7 @@ The rest of this page covers the engine internals. Settings: [environment.md](us
 
 ## The models
 
-| | Inkling 2 Mini | Ornith 1.5 35B-A3B | Qwen4 35B-A3B | Coder | Ministral 3 14B Instruct | Nemotron 3.5 Bolt 74B | Kolibri 1.1 (`IQ2_XS`) |
+| | Inkling 2 Mini | Ornith 1.5 35B-A3B | Qwen4 35B-A3B | Coder | Ministral 3 14B Instruct | Nemotron 3.5 Bolt 74B | Bienenelfe 1.1 (`IQ2_XS`) |
 |---|---|---|---|---|---|---|---|
 | Role | Top coding (64/78) and 5-lang chat | Multilingual knowledge, fastest decode | Top 5-lang knowledge (90.2%), C#/TS/Rust | C# and large-repo coding (64 GB RAM) | Compact multilingual assistant | Multilingual knowledge, #1 Italian | Apache-2.0 DE/EN web search and RAG |
 | GGUF architecture | `inkling2_loop` | `qwen35moe` | `qwen4exp` | `qwen4exp` | `mistral3` | `nemotron_h_moe` | `kolibri1` |

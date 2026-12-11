@@ -1,11 +1,11 @@
 {
-  "id": "kolibri-1",
-  "name": "Kolibri 1",
+  "id": "bienenelfe-1",
+  "name": "Bienenelfe 1.1",
   "vendor": "Aleph Alpha Research",
   "release_date": "2026-10-03",
   "lineage": {
-    "family": "Kolibri",
-    "how_derived": "trained from scratch (20T pretraining tokens, 3.44T mid-training, 201B long-context extension, SFT and RL); FP8 build is the main repo, BF16 in Aleph-Alpha/Kolibri-1-BF16"
+    "family": "Bienenelfe",
+    "how_derived": "trained from scratch (20T pretraining tokens, 3.44T mid-training, 201B long-context extension, SFT and RL); FP8 build is the main repo, BF16 in Aleph-Alpha/Bienenelfe-1-BF16. Aleph Alpha renamed Kolibri to Bienenelfe with identical kolibri1 architecture and weights."
   },
   "purpose": "Strong German and English performance at low serving cost: a MoE reasoning model with a tokenizer tailored to German word structure; two languages by design (depth over breadth). Intended for conversational assistants and agentic workflows with human review, RAG, document processing, tool calling (card).",
   "tasks": [
@@ -32,14 +32,15 @@
     "verified": true,
     "commercial_use": "yes",
     "redistribution": "yes",
-    "notes": "Apache License 2.0 text read in the repo LICENSE file (Aleph-Alpha/Kolibri-1.1-GGUF, 11,358 bytes): commercial use, modification and redistribution allowed with notice and patent grant.",
+    "notes": "Apache License 2.0 text read in the repo LICENSE file (Aleph-Alpha/Bienenelfe-1.1-GGUF, 11,358 bytes): commercial use, modification and redistribution allowed with notice and patent grant.",
     "text_source": {
-      "url": "https://huggingface.co/Aleph-Alpha/Kolibri-1.1-GGUF/raw/main/LICENSE",
+      "url": "https://huggingface.co/Aleph-Alpha/Bienenelfe-1.1-GGUF/raw/main/LICENSE",
       "read": "2026-12-03"
     }
   },
   "architecture": {
     "kind": "sparse MoE, 50 layers, 4:1 sliding-window to full GQA attention",
+    "gguf_arch": "kolibri1",
     "params_total_b": 78.1,
     "params_active_b": 3.46,
     "layers": 50,
@@ -54,16 +55,24 @@
   },
   "variants": [
     {
-      "repo": "Aleph-Alpha/Kolibri-1",
+      "repo": "Aleph-Alpha/Bienenelfe-1",
       "format": "safetensors FP8 (E4M3, 128x128 blocks)",
       "size_gb": 78.86,
       "official": true
     },
     {
-      "repo": "Aleph-Alpha/Kolibri-1-BF16",
+      "repo": "Aleph-Alpha/Bienenelfe-1-BF16",
       "format": "safetensors BF16",
       "official": true,
       "notes": "size not checked"
+    },
+    {
+      "repo": "Aleph-Alpha/Bienenelfe-1.1-GGUF",
+      "revision": "cb4221b53ebed8ef81fa90f2047cb909e7938d3c",
+      "format": "GGUF IQ2_XS / Q4_K_M",
+      "size_gb": 21.34,
+      "official": true,
+      "notes": "IQ2_XS 21.34 GB, Q4_K_M 45.51 GB; bit-identical weights to the earlier Kolibri-1.1-GGUF repo"
     },
     {
       "repo": "bartowski/Kolibri-1-GGUF",
@@ -131,42 +140,42 @@
       "score": 75.5,
       "kind": "vendor",
       "variant": "FP8 post-trained; same table: Qwen3.6-35B-A3B 71.4, Qwen3.5-35B-A3B 74.7, Qwen3.8-27B 80.2, GPT-OSS-120B 72.3",
-      "source": "https://huggingface.co/Aleph-Alpha/Kolibri-1"
+      "source": "https://huggingface.co/Aleph-Alpha/Bienenelfe-1"
     },
     {
       "name": "Overall (DE) vendor suite",
       "score": 70.8,
       "kind": "vendor",
       "variant": "FP8; Qwen3.6-35B-A3B 67.3, Qwen3.5-35B-A3B 69.8, Qwen3.8-27B 79.9, GPT-OSS-120B 70.2",
-      "source": "https://huggingface.co/Aleph-Alpha/Kolibri-1"
+      "source": "https://huggingface.co/Aleph-Alpha/Bienenelfe-1"
     },
     {
       "name": "GPQA Diamond (EN)",
       "score": 84.3,
       "kind": "vendor",
       "variant": "FP8; Qwen3.6-35B-A3B 83.4, Qwen3.8-27B 89.2",
-      "source": "https://huggingface.co/Aleph-Alpha/Kolibri-1"
+      "source": "https://huggingface.co/Aleph-Alpha/Bienenelfe-1"
     },
     {
       "name": "MMLU-Pro CoT (EN)",
       "score": 80.0,
       "kind": "vendor",
       "variant": "FP8; Qwen3.6-35B-A3B 84.3",
-      "source": "https://huggingface.co/Aleph-Alpha/Kolibri-1"
+      "source": "https://huggingface.co/Aleph-Alpha/Bienenelfe-1"
     },
     {
       "name": "MMLU-ProX CoT (DE)",
       "score": 75.5,
       "kind": "vendor",
       "variant": "FP8; Qwen3.6-35B-A3B 81.9",
-      "source": "https://huggingface.co/Aleph-Alpha/Kolibri-1"
+      "source": "https://huggingface.co/Aleph-Alpha/Bienenelfe-1"
     },
     {
       "name": "Humanity's Last Exam (EN)",
       "score": 21.5,
       "kind": "vendor",
       "variant": "FP8; Qwen3.6-35B-A3B 21.1",
-      "source": "https://huggingface.co/Aleph-Alpha/Kolibri-1"
+      "source": "https://huggingface.co/Aleph-Alpha/Bienenelfe-1"
     }
   ],
   "soft": {
@@ -196,10 +205,16 @@
   ],
   "sources": [
     {
-      "url": "https://huggingface.co/Aleph-Alpha/Kolibri-1",
+      "url": "https://huggingface.co/Aleph-Alpha/Bienenelfe-1",
       "kind": "primary",
-      "checked": "2026-11-19",
-      "note": "README, config.json, LICENSE read"
+      "checked": "2026-12-11",
+      "note": "README, config.json, LICENSE read (renamed from Aleph-Alpha/Kolibri-1)"
+    },
+    {
+      "url": "https://huggingface.co/Aleph-Alpha/Bienenelfe-1.1-GGUF",
+      "kind": "primary",
+      "checked": "2026-12-11",
+      "note": "official GGUF repo (bit-identical IQ2_XS and Q4_K_M weights to Kolibri-1.1-GGUF)"
     },
     {
       "url": "https://huggingface.co/api/models/bartowski/Kolibri-1-GGUF?blobs=true",
@@ -226,5 +241,5 @@
       "note": "RTX 5090 32 GB sweep"
     }
   ],
-  "last_checked": "2026-12-07"
+  "last_checked": "2026-12-11"
 }

@@ -49,7 +49,7 @@ offers is in [data/modeldb/offer.json](../../data/modeldb/offer.json) ([how the 
 | Qwen4 35B-A3B (`mtp-Q8_0`) | 12.69 | 18.1 | 4,229 | 4,424 | 94.8 | 8.0 |
 | Qwen Coder 58B (`mtp-Q8_0`) | 12.64 | 25.1 | 2,435 | 2,482 | 95.1 | 20.2 |
 | Nemotron Bolt 74B (`LiLiCorr`) | 12.97 | 17.1 | 2,394 | 2,292 | 90.0 | 8.7 |
-| Kolibri 1.1 (`IQ2_XS`, direct) | 13.15 | 19.2 | 3,770 | 3,248 | 82.3 | 8.8 |
+| Bienenelfe 1.1 (`IQ2_XS`, direct) | 13.15 | 19.2 | 3,770 | 3,248 | 82.3 | 8.8 |
 | Inkling 2 Mini (`DSpark`) | 14.07 | 0.0 | 2,466 | 2,285 | 73.9 | 2.7 |
 | Ministral 3 14B (direct) | 13.81 | 0.0 | 2,490 | 2,057 | 34.2 | 2.5 |
 

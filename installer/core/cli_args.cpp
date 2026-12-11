@@ -16,7 +16,7 @@ const char* const kUsage =
     "\n"
     "  --task LIST        tasks, comma separated: coding, knowledge, transcription (others are listed as coming)\n"
     "  --lang LIST        programming languages (with coding): python, typescript, javascript, rust, csharp, go, ...\n"
-    "  --models LIST      models by name or id: inkling, coder, ornith, qwen4, bolt, kolibri, ministral, "
+    "  --models LIST      models by name or id: inkling, coder, ornith, qwen4, bolt, bienenelfe, ministral, "
     "parakeet-ultra,\n"
     "                     cohere-transcribe-2.0; --yes downloads exactly these\n"
     "  --priority P       who has priority in a shortage: work, balanced (default), tona\n"

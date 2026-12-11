@@ -86,7 +86,7 @@ Runs natively on Apple silicon via Metal ([macos.md](use/macos.md)).
 | Need | Value |
 |---|---|
 | Mac | Apple silicon (M1–M5), macOS 15 or newer |
-| RAM | 16 GB or more (32 GB+ for Ornith/Bolt, 64 GB+ for Coder/Kolibri) |
+| RAM | 16 GB or more (32 GB+ for Ornith/Bolt/Bienenelfe, 64 GB+ for Coder) |
 | Disk | 8 GB to 58 GB depending on the models chosen |
 | Software | none: no Homebrew, no Xcode |
 

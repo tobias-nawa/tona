@@ -82,8 +82,8 @@ constexpr ModelBytes MODEL_BYTES[] = {
     {"qwen4-35b-a3b", {2.10, 0.64, 18.1, 20e3}, 2.1},
     {"nemotron-bolt-74b-a9b-24gb", {4.97, 0.30, 17.05, KV_BOLT}, 2.8},
     {"inkling-2-mini-iq3_s", {1.50, 0.62, 9.93, 24e3}, 1.8},
-    {"kolibri-1.1-iq2_xs", {1.54, 0.35, 19.8, 20e3}, 1.0},
-    {"kolibri-1.1-q4_k_m", {2.00, 0.70, 43.50, 20e3}, 1.0},
+    {"bienenelfe-1.1-iq2_xs", {1.54, 0.35, 19.8, 20e3}, 1.0},
+    {"bienenelfe-1.1-q4_k_m", {2.00, 0.70, 43.50, 20e3}, 1.0},
     {"ministral-3-14b", {8.24, 0.0, 0.0, 160e3}, 1.0},
 };
 constexpr const char* CURVE_MODEL = "coder-iq1_m";  // the model the pin step above was measured with
@@ -242,7 +242,7 @@ public:
         const offer::Rate* r = card ? card->rate_at(kListContext) : nullptr;
         const auto* bytes = std::find_if(std::begin(MODEL_BYTES), std::end(MODEL_BYTES),
                                          [&](const ModelBytes& x) { return model == x.id; });
-        if (model == "kolibri-1.1-q4_k_m" || !r || !r->decode_tps || bytes == std::end(MODEL_BYTES)) {
+        if (model == "bienenelfe-1.1-q4_k_m" || !r || !r->decode_tps || bytes == std::end(MODEL_BYTES)) {
             e.setup = "this model has no measured speed on the HIP backend yet";
             return e;
         }

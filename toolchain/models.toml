@@ -152,30 +152,30 @@ files = [
   { path = "dspark-Inkling-2-Mini-Q8_0.gguf", size = 503889952, sha256 = "3da00cf7c31bbe5662b3c0d373ecf782d74d32ef43990acc158ce60c2add72e0" },
 ]
 
-# Kolibri 1.1 75B-A3.4B, Q4_K_M (Aleph Alpha official GGUF repository; size and SHA-256 read from the Hugging Face API
-# and matched to the local file). German-first Apache-2.0 alternative for knowledge tasks on 64 GB+ machines.
-["kolibri-1.1-iq2_xs"]
-title = "Kolibri 1.1 75B-A3.4B, GSQ-RCO IQ2_XS 2.25bpw (Aleph Alpha)"
+# Bienenelfe 1.1 75B-A3.4B (formerly Kolibri 1.1; Aleph Alpha official GGUF repository; size and SHA-256 read from the
+# Hugging Face API and matched to the local file). German-first Apache-2.0 alternative for knowledge tasks.
+["bienenelfe-1.1-iq2_xs"]
+title = "Bienenelfe 1.1 75B-A3.4B, GSQ-RCO IQ2_XS 2.25bpw (Aleph Alpha)"
 kind = "model"
 tested = true      # runs in our engine (research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md)
-license = "Apache-2.0 (LICENSE file in Aleph-Alpha/Kolibri-1.1-GGUF, data/modeldb/models/kolibri-1.json)"
-quality = "German and English focus, 75B-A3.4B sparse MoE (Aleph Alpha); 85.2 % on 440-item DE/EN/FR/ES suite, 98.8 % web_search (21.3 GB, fits 32 GB RAM / 32 GB Mac)"
-repo = "Aleph-Alpha/Kolibri-1.1-GGUF"
-revision = "90116812a1669494a894b729e677ed75d6068320"
+license = "Apache-2.0 (LICENSE file in Aleph-Alpha/Bienenelfe-1.1-GGUF, data/modeldb/models/bienenelfe-1.json)"
+quality = "German and English focus, 75B-A3.4B sparse MoE (Aleph Alpha); 85.2% on 440-item DE/EN/FR/ES suite, 98.8% web_search (21.3 GB, fits 32 GB RAM / 32 GB Mac)"
+repo = "Aleph-Alpha/Bienenelfe-1.1-GGUF"
+revision = "cb4221b53ebed8ef81fa90f2047cb909e7938d3c"
 files = [
-  { path = "Kolibri-1.1-IQ2_XS-GSQ-RCO-2.25bpw.gguf", size = 21336904128, sha256 = "f4dbf61bd12a426e2cd86413187a177b1aad22c2d9f4462b6239e2d8554186b6" },
+  { path = "Bienenelfe-1.1-IQ2_XS-GSQ-RCO-2.25bpw.gguf", size = 21336904128, sha256 = "f4dbf61bd12a426e2cd86413187a177b1aad22c2d9f4462b6239e2d8554186b6" },
 ]
 
-["kolibri-1.1-q4_k_m"]
-title = "Kolibri 1.1 75B-A3.4B, Q4_K_M (Aleph Alpha)"
+["bienenelfe-1.1-q4_k_m"]
+title = "Bienenelfe 1.1 75B-A3.4B, Q4_K_M (Aleph Alpha)"
 kind = "model"
 tested = true      # runs in our engine (research/measurements/2026-12-02-v1-rtx4090-suite.md)
-license = "Apache-2.0 (LICENSE file in Aleph-Alpha/Kolibri-1.1-GGUF, data/modeldb/models/kolibri-1.json)"
+license = "Apache-2.0 (LICENSE file in Aleph-Alpha/Bienenelfe-1.1-GGUF, data/modeldb/models/bienenelfe-1.json)"
 quality = "German and English focus, 75B-A3.4B sparse MoE (Aleph Alpha); measured in research/measurements/2026-12-02-v1-rtx4090-suite.md"
-repo = "Aleph-Alpha/Kolibri-1.1-GGUF"
-revision = "90116812a1669494a894b729e677ed75d6068320"
+repo = "Aleph-Alpha/Bienenelfe-1.1-GGUF"
+revision = "cb4221b53ebed8ef81fa90f2047cb909e7938d3c"
 files = [
-  { path = "Kolibri-1.1-Q4_K_M.gguf", size = 45508762048, sha256 = "ee511452dceb9171e9b2b7c2e585327dbf097b5852fdd2ffbdc4ee1223d1ab10" },
+  { path = "Bienenelfe-1.1-Q4_K_M.gguf", size = 45508762048, sha256 = "ee511452dceb9171e9b2b7c2e585327dbf097b5852fdd2ffbdc4ee1223d1ab10" },
 ]
 
 [swift-iq2_xs]

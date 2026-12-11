@@ -41,7 +41,7 @@ model's own license. The installer shows it in the model details (key `i`); reco
   neither repository carries a license file. The policy text was read and pinned by SHA-256 in `data/modeldb/offer.json`
   (`use_policy`, verified `2026-11-30`), and the installer requires the user to accept it before weights are fetched.
 - **Ministral 3 14B Instruct.** Apache-2.0 (`mistralai/Ministral-3-14B-Instruct-2512-GGUF`, first-party GGUF).
-- **Kolibri 1.1.** Apache-2.0 (official GGUF weights).
+- **Bienenelfe 1.1.** Apache-2.0 (official GGUF weights).
 - **Swift (`swift-iq2_xs`).** Swift Open License 1.0 and Qwen Community License 1.0 (pinned in `toolchain/models.toml`, not part of the default seven launch models).
 - **Parakeet Ultra (`parakeet-ultra`).** CC-BY-4.0 (`moondream/parakeet-ultra`, GGUF conversion in `handy-computer/parakeet-ultra-gguf`; requires attribution).
 - **Cohere Transcribe 2.0 (`cohere-transcribe-2.0`).** Apache-2.0 (`CohereLabs/cohere-transcribe-2.0`).

@@ -196,8 +196,8 @@
       "task": "knowledge",
       "hw_class": "pc-16gb-vram-32gb-ram",
       "recommended": "ornith-1.5-35b-a3b",
-      "alternative": "kolibri-1.1-iq2_xs",
-      "reason": "Ornith 1.5: 90.0% across DE/EN/FR/ES/IT (21.7 GB) and fits 32 GB RAM. Kolibri 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative (84.2%, 99.0% web search).",
+      "alternative": "bienenelfe-1.1-iq2_xs",
+      "reason": "Ornith 1.5: 90.0% across DE/EN/FR/ES/IT (21.7 GB) and fits 32 GB RAM. Bienenelfe 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative (84.2%, 99.0% web search).",
       "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
     },
     {
@@ -220,8 +220,8 @@
       "task": "knowledge",
       "hw_class": "mac-32gb",
       "recommended": "ornith-1.5-35b-a3b",
-      "alternative": "kolibri-1.1-iq2_xs",
-      "reason": "Ornith 1.5: 90.0% across DE/EN/FR/ES/IT (21.7 GB) and fastest on 32 GB unified memory (63 tok/s decode). Kolibri 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative (84.2%, 42 tok/s decode).",
+      "alternative": "bienenelfe-1.1-iq2_xs",
+      "reason": "Ornith 1.5: 90.0% across DE/EN/FR/ES/IT (21.7 GB) and fastest on 32 GB unified memory (63 tok/s decode). Bienenelfe 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative (84.2%, 42 tok/s decode).",
       "source": "research/measurements/2026-12-07-final-sweep-m1max.md"
     },
     {
@@ -824,7 +824,7 @@
       ],
       "weaknesses": [
         {
-          "text": "Under-triggers web_search on live and unanswerable queries (91.0% across 5 languages vs 97.0-100.0% for Ornith/Kolibri/Ministral 3)",
+          "text": "Under-triggers web_search on live and unanswerable queries (91.0% across 5 languages vs 97.0-100.0% for Ornith/Bienenelfe/Ministral 3)",
           "brief": "web search recall",
           "basis": "measured",
           "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
@@ -1076,78 +1076,78 @@
         }
       }
     },
-    "kolibri-1.1-iq2_xs": {
-      "name": "Kolibri 1.1",
+    "bienenelfe-1.1-iq2_xs": {
+      "name": "Bienenelfe 1.1",
       "tasks": [
         "knowledge"
       ],
-      "modeldb": "kolibri-1",
+      "modeldb": "bienenelfe-1",
       "languages": {
         "python": {
           "level": "open",
           "basis": "none",
           "detail": "not measured yet",
-          "source": "data/modeldb/models/kolibri-1.json"
+          "source": "data/modeldb/models/bienenelfe-1.json"
         },
         "typescript": {
           "level": "open",
           "basis": "none",
           "detail": "not measured yet",
-          "source": "data/modeldb/models/kolibri-1.json"
+          "source": "data/modeldb/models/bienenelfe-1.json"
         },
         "javascript": {
           "level": "open",
           "basis": "none",
           "detail": "not measured yet",
-          "source": "data/modeldb/models/kolibri-1.json"
+          "source": "data/modeldb/models/bienenelfe-1.json"
         },
         "rust": {
           "level": "open",
           "basis": "none",
           "detail": "not measured yet",
-          "source": "data/modeldb/models/kolibri-1.json"
+          "source": "data/modeldb/models/bienenelfe-1.json"
         },
         "csharp": {
           "level": "open",
           "basis": "none",
           "detail": "not measured yet",
-          "source": "data/modeldb/models/kolibri-1.json"
+          "source": "data/modeldb/models/bienenelfe-1.json"
         },
         "go": {
           "level": "open",
           "basis": "none",
           "detail": "not measured yet",
-          "source": "data/modeldb/models/kolibri-1.json"
+          "source": "data/modeldb/models/bienenelfe-1.json"
         },
         "java": {
           "level": "open",
           "basis": "none",
           "detail": "not measured yet",
-          "source": "data/modeldb/models/kolibri-1.json"
+          "source": "data/modeldb/models/bienenelfe-1.json"
         },
         "cpp": {
           "level": "open",
           "basis": "none",
           "detail": "not measured yet",
-          "source": "data/modeldb/models/kolibri-1.json"
+          "source": "data/modeldb/models/bienenelfe-1.json"
         },
         "php": {
           "level": "open",
           "basis": "none",
           "detail": "not measured yet",
-          "source": "data/modeldb/models/kolibri-1.json"
+          "source": "data/modeldb/models/bienenelfe-1.json"
         },
         "dart": {
           "level": "open",
           "basis": "none",
           "detail": "not measured yet",
-          "source": "data/modeldb/models/kolibri-1.json"
+          "source": "data/modeldb/models/bienenelfe-1.json"
         },
         "bash": {
           "level": "open",
           "basis": "none",
           "detail": "not measured yet",
-          "source": "data/modeldb/models/kolibri-1.json"
+          "source": "data/modeldb/models/bienenelfe-1.json"
         }
       },
       "strengths": [
@@ -1217,10 +1217,10 @@
       "license": {
         "text": "Apache-2.0: free for private and commercial use",
         "verified": true,
-        "source": "data/modeldb/models/kolibri-1.json",
+        "source": "data/modeldb/models/bienenelfe-1.json",
         "name": "Apache-2.0",
-        "url": "https://huggingface.co/Aleph-Alpha/Kolibri-1.1-GGUF/blob/main/LICENSE",
-        "text_url": "https://huggingface.co/Aleph-Alpha/Kolibri-1.1-GGUF/raw/main/LICENSE"
+        "url": "https://huggingface.co/Aleph-Alpha/Bienenelfe-1.1-GGUF/blob/main/LICENSE",
+        "text_url": "https://huggingface.co/Aleph-Alpha/Bienenelfe-1.1-GGUF/raw/main/LICENSE"
       }
     },
     "ministral-3-14b": {
@@ -1313,7 +1313,7 @@
       ],
       "weaknesses": [
         {
-          "text": "14B dense model, smaller capacity than 74B Bolt or 78B Kolibri; literal formatting quirks (68.0% instruction following)",
+          "text": "14B dense model, smaller capacity than 74B Bolt or 78B Bienenelfe; literal formatting quirks (68.0% instruction following)",
           "brief": "14B dense",
           "basis": "measured",
           "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"

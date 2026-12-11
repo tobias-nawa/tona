@@ -4,7 +4,7 @@ Supported backend (`engine/backends/cuda/`, `-DTONA_BACKEND_CUDA=ON`) for NVIDIA
 (Ampere `sm_80` / `sm_86`, Ada `sm_89`, Blackwell `sm_120`; 8–32 GB VRAM and 16 GB+ RAM) on Linux and Windows.
 Signed releases are built for both platforms (`linux-x86_64-cuda` and `windows-x86_64-cuda`, [install.md](../install.md#linux-nvidia)).
 Runs all seven supported models (Coder, Ornith 1.5, Qwen4 35B-A3B, Nemotron 3.5 Bolt, Inkling 2 Mini + DSpark, Ministral 3 14B, and
-Kolibri 1.1); every matrix runs in our own CUDA GEMM kernels (no `cuBLASLt` dependency). Default fatbinary:
+Bienenelfe 1.1); every matrix runs in our own CUDA GEMM kernels (no `cuBLASLt` dependency). Default fatbinary:
 `-DTONA_CUDA_ARCHS="80;86;89;120"`. Build, checks, and safety rules: `engine/backends/cuda/AGENTS.md`.
 
 Phase 0 was measured on an RTX 5060 Ti 16 GB (`sm_120`, CUDA 13.2, headless Linux, PCIe 4.0 x8) in
@@ -67,7 +67,7 @@ compute peaks.
 | `TONA_ROUTE_WAIT` | off | `1` prints the host wait on the route event of a layer (microseconds per layer plan, every 4000 plans; diagnostic) |
 | `TONA_CUDA_LOOKAHEAD` | off | `1` computes the candidates without copying (for the two diagnostics above) |
 | `TONA_CUDA_FP8` | `1` on `sm_89+` | Ada/Blackwell FP8 E4M3 tensor-core dense prefill (`m16n8k32`, FP32 accum) on Ministral 3, Nemotron Bolt 74B, and Inkling 2 Mini; `0` forces FP16-F32 for Rule 3 NLL checks |
-| `TONA_CUDA_NO_GRAPH` | off | `1` disables resident CUDA Graph decode capture on Kolibri 1.1 (diagnostic) |
+| `TONA_CUDA_NO_GRAPH` | off | `1` disables resident CUDA Graph decode capture on Bienenelfe 1.1 (diagnostic) |
 
 The split of the misses between CPU and copies follows the load of the CPU while the engine runs: the measured time of the CPU expert calls against the calibrated one scales the CPU prices (a factor of 2 for 3 calls in a row moves it; while it is high one miss per 200 layer plans goes to the CPU as a probe), so a load that starts after the start-up calibration moves the misses to the copies, and the CPU takes them back when the load ends.
 

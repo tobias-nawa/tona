@@ -50,8 +50,8 @@ std::string infer_fallback_task_from_id(const std::string& id) {
     if (has_sub(low, "embed")) return "embeddings";
     if (has_sub(low, "docling") || has_sub(low, "ocr")) return "documents";
     if (has_sub(low, "coder") || has_sub(low, "inkling")) return "coding";
-    if (has_sub(low, "ornith") || has_sub(low, "qwen4") || has_sub(low, "kolibri") || has_sub(low, "nemotron") ||
-        has_sub(low, "ministral"))
+    if (has_sub(low, "ornith") || has_sub(low, "qwen4") || has_sub(low, "kolibri") || has_sub(low, "bienenelfe") ||
+        has_sub(low, "nemotron") || has_sub(low, "ministral"))
         return "knowledge";
     return "chat";
 }
