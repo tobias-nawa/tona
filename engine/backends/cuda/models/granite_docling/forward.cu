@@ -64,10 +64,19 @@ Forward::Forward(const GraniteDoclingModel& m, int64_t max_ctx, int prefill_chun
       use_fp8_(use_fp8),
       attn_splits_(std::clamp(attn_splits, 1, kAttnSplitsMax)),
       wddm_flush_stride_(std::max(0, wddm_flush_stride)) {
-    cuda_check(cudaStreamCreateWithFlags(&st_, cudaStreamNonBlocking), "cudaStreamCreateWithFlags");
-    alloc_and_upload_weights();
-    alloc_buffers();
-    cuda_check(cudaStreamSynchronize(st_), "init sync");
+    try {
+        cuda_check(cudaStreamCreateWithFlags(&st_, cudaStreamNonBlocking), "cudaStreamCreateWithFlags");
+        alloc_and_upload_weights();
+        alloc_buffers();
+        cuda_check(cudaStreamSynchronize(st_), "init sync");
+    } catch (...) {
+        if (st_) {
+            (void)cudaStreamSynchronize(st_);
+            (void)cudaStreamDestroy(st_);
+            st_ = nullptr;
+        }
+        throw;
+    }
 }
 
 Forward::~Forward() {

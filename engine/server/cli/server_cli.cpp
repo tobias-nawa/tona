@@ -138,15 +138,26 @@ CliAction classify_cli_action(int argc, const char* const* argv) {
     return CliAction::UsageError;
 }
 
+std::string detect_server_version(const char* argv0, std::string_view fallback) {
+    if (argv0 && *argv0) {
+        std::string g = std::filesystem::path(argv0).generic_string();
+        std::replace(g.begin(), g.end(), '\\', '/');
+        const std::string marker = "/versions/";
+        const size_t at = g.rfind(marker);
+        if (at != std::string::npos) {
+            const size_t start = at + marker.size(), end = g.find('/', start);
+            if (end != std::string::npos && end > start) return g.substr(start, end - start);
+        }
+    }
+    return !fallback.empty() ? std::string(fallback) : std::string("dev");
+}
+
 std::string detect_server_version(const char* argv0) {
-    if (!argv0 || !*argv0) return "dev";
-    std::string g = std::filesystem::path(argv0).generic_string();
-    std::replace(g.begin(), g.end(), '\\', '/');
-    const std::string marker = "/versions/";
-    const size_t at = g.rfind(marker);
-    if (at == std::string::npos) return "dev";
-    const size_t start = at + marker.size(), end = g.find('/', start);
-    return end == std::string::npos ? "dev" : g.substr(start, end - start);
+#if defined(TONA_BUILD_VERSION)
+    return detect_server_version(argv0, TONA_BUILD_VERSION);
+#else
+    return detect_server_version(argv0, "");
+#endif
 }
 
 void print_server_usage(FILE* out) {

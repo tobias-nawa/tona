@@ -201,6 +201,7 @@ void check_gpu_access(const Hardware& h, std::vector<Note>& n) {
 class HipGfx1200 final : public Module {
 public:
     std::string name() const override { return "hip-gfx1200"; }
+    std::string alias() const override { return "hip"; }
     std::string title() const override { return "AMD RDNA3/RDNA4 (gfx1101/gfx1200/gfx1201), HIP"; }
 
     const Gpu* pick(const Hardware& h) const override {

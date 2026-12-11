@@ -4,6 +4,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "client/commands/commands.h"
@@ -16,8 +17,10 @@ namespace tona::client {
 // answers it, `--yes` answers the first). Exit codes as in commands.h.
 int run_uninstall(const Env& env, Control& control, const std::vector<std::string>& args, Io& io);
 
-// The version of a program at `exe`: the folder name in <root>/versions/<version>/bin/, "dev" anywhere else
+// The version of a program at `exe`: the folder name in <root>/versions/<version>/bin/, else TONA_BUILD_VERSION or
+// "dev"
 std::string version_of_exe(const std::string& exe);
+std::string version_of_exe(const std::string& exe, std::string_view fallback);
 
 // The line of `tona --version`: version, platform, backend
 std::string version_line(const std::string& exe);

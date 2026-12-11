@@ -227,8 +227,8 @@ private:
     void init_barrier();
     void report_prediction() const;
     void write_profile() const;
-    void release_device();
-    void release_host();
+    void release_device() noexcept;
+    void release_host() noexcept;
 
     // --- programs (mega_build*.cpp, mega_upload.cpp, mega_seq.cpp)
     void build();

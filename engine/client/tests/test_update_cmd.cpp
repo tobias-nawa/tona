@@ -206,6 +206,12 @@ void test_version_line_reads_state_platform() {
     set_env("TONA_INSTALL_DIR", root.string().c_str());
     const std::string line = tona::client::version_line("/opt/tona/versions/1.0.0/bin/tona");
     EXPECT(has(line, "tona 1.0.0 linux-x86_64-cuda "));
+    // Compile-time fallback applies outside /versions/<ver>/ (Homebrew, WinGet, standalone); /versions/ wins when
+    // present
+    EXPECT(tona::client::version_of_exe("/opt/homebrew/bin/tona", "1.5.0") == "1.5.0");
+    EXPECT(tona::client::version_of_exe("/opt/homebrew/bin/tona", "") == "dev");
+    EXPECT(tona::client::version_of_exe("/opt/tona/versions/1.4.2/bin/tona", "1.5.0") == "1.4.2");
+    EXPECT(tona::client::version_of_exe("/opt/tona/versions/tona", "1.5.0") == "1.5.0");
 }
 
 }  // namespace

@@ -55,6 +55,13 @@ void test_cli_actions_and_version() {
     EXPECT(tona::server::detect_server_version("/usr/local/bin/tona-server") == "dev");
     EXPECT(tona::server::detect_server_version("/home/u/.local/share/tona/versions/1.4.2/bin/tona-server") == "1.4.2");
     EXPECT(tona::server::detect_server_version("C:\\tona\\versions\\2.0.0-rc1\\bin\\tona-server.exe") == "2.0.0-rc1");
+    // Compile-time fallback applies outside /versions/<ver>/; /versions/ layout still takes precedence
+    EXPECT(tona::server::detect_server_version("/opt/homebrew/bin/tona-server", "1.5.0") == "1.5.0");
+    EXPECT(tona::server::detect_server_version(nullptr, "1.5.0") == "1.5.0");
+    EXPECT(tona::server::detect_server_version("", "") == "dev");
+    EXPECT(tona::server::detect_server_version("/home/u/.local/share/tona/versions/1.4.2/bin/tona-server", "1.5.0") ==
+           "1.4.2");
+    EXPECT(tona::server::detect_server_version("/home/u/.local/share/tona/versions/tona-server", "1.5.0") == "1.5.0");
 }
 
 void test_valid_options_and_env_defaults(const tona::test::TempDir& dir) {

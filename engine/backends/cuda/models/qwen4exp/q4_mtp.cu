@@ -26,14 +26,14 @@ constexpr int kQ4PickBlocks = 64;
 template <typename Fn>
 void q4_mtp_launch_graph(CudaGraphExec& g, cudaStream_t st, Fn&& fn) {
     if (!g) {
-        cuda_check(cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal), "q4 mtp gbegin");
-        fn();
-        cudaGraph_t raw = nullptr;
-        cuda_check(cudaStreamEndCapture(st, &raw), "q4 mtp gend");
+        GraphHandle raw;
+        {
+            StreamCaptureGuard cap{st, cudaStreamCaptureModeThreadLocal, "q4 mtp gbegin"};
+            fn();
+            cap.end(raw, "q4 mtp gend");
+        }
         cudaGraphExec_t exec = nullptr;
-        cudaError_t err = cudaGraphInstantiate(&exec, raw, 0);
-        cudaGraphDestroy(raw);
-        cuda_check(err, "q4 mtp ginst");
+        cuda_check(cudaGraphInstantiate(&exec, raw.get(), 0), "q4 mtp ginst");
         g.set(exec);
     }
     cuda_check(cudaGraphLaunch(g.get(), st), "q4 mtp glaunch");

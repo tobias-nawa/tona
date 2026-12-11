@@ -105,8 +105,8 @@ std::string plan_text(const PlanDoc& p) {
     const SupportNotice sup = hardware_support(p.hw, p.module, p.match);
     t += std::format("Support: {} ({})\n", sup.label, sup.detail);
     if (!p.module) {  // nothing to offer, no download to size: the error is the plan
-        t += "ERROR: no backend runs on this hardware (AMD RX 7700/7800 XT, RX 9060 XT, RX 9070 / R9700 on Linux; "
-             "NVIDIA RTX 30/40/50 on Linux & Windows; Apple silicon on macOS)\n";
+        t += "ERROR: no backend runs on this hardware (AMD RX 7700/7800 XT, RX 9060 XT, RX 9070 / R9700 on Linux and "
+             "Windows; NVIDIA RTX 30/40/50 on Linux and Windows; Apple silicon on macOS)\n";
         return t;
     }
     t += "Tasks:   " + join_list(p.selection.tasks) + "\n";

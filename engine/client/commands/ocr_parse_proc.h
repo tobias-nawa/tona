@@ -66,10 +66,23 @@ inline void write_all_win32(HANDLE h, const std::string& data) {
     CloseHandle(h);
 }
 
-inline void read_capped_win32(HANDLE h, size_t limit, std::string& out, bool& overflow) {
+inline void read_capped_win32(HANDLE h, size_t limit, ULONGLONG deadline_ms, std::string& out, bool& overflow,
+                              bool& timed_out) {
     char buf[8192];
-    DWORD got = 0;
-    while (ReadFile(h, buf, sizeof buf, &got, nullptr) && got > 0) {
+    while (true) {
+        DWORD avail = 0;
+        if (!PeekNamedPipe(h, nullptr, 0, nullptr, &avail, nullptr)) break;
+        if (avail == 0) {
+            if (GetTickCount64() >= deadline_ms) {
+                timed_out = true;
+                break;
+            }
+            Sleep(10);
+            continue;
+        }
+        const DWORD want = static_cast<DWORD>(std::min<DWORD>(avail, sizeof buf));
+        DWORD got = 0;
+        if (!ReadFile(h, buf, want, &got, nullptr) || got == 0) break;
         if (out.size() + got > limit) {
             overflow = true;
             break;
@@ -84,6 +97,24 @@ inline bool make_parse_pipe_win32(HANDLE& r, HANDLE& w, bool inherit_read) {
     if (!CreatePipe(&r, &w, &sa, 0)) return false;
     SetHandleInformation(inherit_read ? w : r, HANDLE_FLAG_INHERIT, 0);
     return true;
+}
+
+inline void finish_parse_proc_win32(HANDLE proc, ULONGLONG deadline_ms, ParseProcResult& res) {
+    if (res.output_overflow || res.timed_out) {
+        TerminateProcess(proc, 1);
+        WaitForSingleObject(proc, 5000);
+    } else {
+        const ULONGLONG now = GetTickCount64();
+        const DWORD rem = now < deadline_ms ? static_cast<DWORD>(deadline_ms - now) : 0;
+        if (WaitForSingleObject(proc, rem) == WAIT_TIMEOUT) {
+            res.timed_out = true;
+            TerminateProcess(proc, 1);
+            WaitForSingleObject(proc, 5000);
+        }
+    }
+    DWORD code = 1;
+    GetExitCodeProcess(proc, &code);
+    res.exit_code = static_cast<int>(code);
 }
 
 inline bool run_parse_proc(const fs::path& binary, const std::vector<std::string>& args, const std::string& stdin_data,
@@ -107,8 +138,10 @@ inline bool run_parse_proc(const fs::path& binary, const std::vector<std::string
     si.hStdOutput = out_w;
     si.hStdError = err_w;
     PROCESS_INFORMATION pi{};
-    const BOOL ok = CreateProcessW(app.c_str(), cmdline.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
-                                   nullptr, &si, &pi);
+    // Empty Unicode environment block: matches POSIX execve(..., empty_env) and avoids leaking parent secrets.
+    wchar_t empty_env[2] = {L'\0', L'\0'};
+    const BOOL ok = CreateProcessW(app.c_str(), cmdline.data(), nullptr, nullptr, TRUE,
+                                   CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, empty_env, nullptr, &si, &pi);
     CloseHandle(in_r);
     CloseHandle(out_w);
     CloseHandle(err_w);
@@ -119,21 +152,15 @@ inline bool run_parse_proc(const fs::path& binary, const std::vector<std::string
         err = "cannot start tona-parse: error " + std::to_string(GetLastError());
         return false;
     }
+    const ULONGLONG deadline_ms = GetTickCount64() + static_cast<ULONGLONG>(kParseWallTimeoutMs);
     bool err_overflow = false;
+    bool err_timeout = false;
     std::thread writer([in_w, &stdin_data]() { write_all_win32(in_w, stdin_data); });
-    std::thread err_reader([err_r, &res, &err_overflow]() {
-        read_capped_win32(err_r, kMaxParseStderrBytes, res.stderr_data, err_overflow);
+    std::thread err_reader([err_r, deadline_ms, &res, &err_overflow, &err_timeout]() {
+        read_capped_win32(err_r, kMaxParseStderrBytes, deadline_ms, res.stderr_data, err_overflow, err_timeout);
     });
-    read_capped_win32(out_r, kMaxParseOutputBytes, res.stdout_data, res.output_overflow);
-    if (res.output_overflow) TerminateProcess(pi.hProcess, 1);
-    if (WaitForSingleObject(pi.hProcess, static_cast<DWORD>(kParseWallTimeoutMs)) == WAIT_TIMEOUT) {
-        res.timed_out = true;
-        TerminateProcess(pi.hProcess, 1);
-        WaitForSingleObject(pi.hProcess, 5000);
-    }
-    DWORD code = 1;
-    GetExitCodeProcess(pi.hProcess, &code);
-    res.exit_code = static_cast<int>(code);
+    read_capped_win32(out_r, kMaxParseOutputBytes, deadline_ms, res.stdout_data, res.output_overflow, res.timed_out);
+    finish_parse_proc_win32(pi.hProcess, deadline_ms, res);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     writer.join();

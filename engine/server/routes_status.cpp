@@ -377,7 +377,8 @@ void detect_route(ServerContext& ctx, const httplib::Request& req, httplib::Resp
         lease = acquire_request_lease(ctx, slot_ptr, res, false);
         if (!lease) return;
     }
-    if (!ctx.ready || !slot.tok) {
+    const bool ready = slot.lifecycle ? static_cast<bool>(lease) : ctx.ready.load();
+    if (!ready || !slot.tok) {
         res.status = 503;
         res.set_content(
             anthropic_error("invalid_request_error", R"(POST {"text": "..."} when the model is loaded)").dump(),

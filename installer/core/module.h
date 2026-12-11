@@ -29,8 +29,9 @@ struct Limits {
 class Module {
 public:
     virtual ~Module() = default;
-    virtual std::string name() const = 0;   // as backend::Info::name, e.g. "hip-gfx1200"
-    virtual std::string title() const = 0;  // for humans
+    virtual std::string name() const = 0;             // as backend::Info::name, e.g. "hip-gfx1200"
+    virtual std::string alias() const { return {}; }  // short backend alias for --backend and version output
+    virtual std::string title() const = 0;            // for humans
     // the GPU this backend would use, else nullptr
     virtual const Gpu* pick(const Hardware& h) const = 0;
     virtual Settings recommend(const Hardware& h) const = 0;

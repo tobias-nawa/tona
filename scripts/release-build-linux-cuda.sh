@@ -85,7 +85,7 @@ if [ -n "${CXX:-}" ]; then
 fi
 echo "== Engine (TONA_RELEASE=ON, TONA_PORTABLE_X86=ON, TONA_BACKEND_CUDA=ON, archs=$cuda_archs, static OpenSSL, -j$jobs)"
 cmake -S "$src/engine" -B "$engine_build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DTONA_RELEASE=ON -DTONA_PORTABLE_X86=ON -DTONA_BACKEND_CUDA=ON "-DTONA_CUDA_ARCHS=$cuda_archs" \
+    -DTONA_RELEASE=ON "-DTONA_VERSION=$version" -DTONA_PORTABLE_X86=ON -DTONA_BACKEND_CUDA=ON "-DTONA_CUDA_ARCHS=$cuda_archs" \
     -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent \
     -DOPENSSL_ROOT_DIR="$OPENSSL_ROOT_DIR" -DOPENSSL_USE_STATIC_LIBS=TRUE \
     "${cxx_flags[@]}" >/dev/null

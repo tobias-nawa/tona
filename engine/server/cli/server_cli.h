@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <string_view>
 
 #include "base/net.h"
 #include "media/audio/types.h"
@@ -51,8 +52,10 @@ enum class CliAction {
 // Classifies top-level invocations before option parsing (--help/-h, --version/-V, --list-backends, or missing model).
 CliAction classify_cli_action(int argc, const char* const* argv);
 
-// Extracts the installed release version from an executable path (.../versions/<ver>/...), or returns "dev".
+// Extracts the installed release version from an executable path (.../versions/<ver>/...), else TONA_BUILD_VERSION or
+// "dev".
 std::string detect_server_version(const char* argv0);
+std::string detect_server_version(const char* argv0, std::string_view fallback);
 
 // Prints the tona-server usage summary to `out`.
 void print_server_usage(FILE* out);

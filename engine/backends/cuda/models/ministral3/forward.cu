@@ -83,15 +83,25 @@ Forward::Forward(const Mistral3Model& m, int64_t max_ctx, int prefill_chunk, boo
       use_fp8_(use_fp8),
       attn_splits_(std::clamp(attn_splits, 1, kM3AttnSplitsMax)),
       wddm_flush_stride_(std::max(0, wddm_flush_stride)) {
-    cuda_check(cudaStreamCreateWithFlags(&st_, cudaStreamNonBlocking), "cudaStreamCreateWithFlags");
-    alloc_and_upload_weights();
-    alloc_buffers();
-    cuda_check(cudaStreamSynchronize(st_), "init sync");
+    try {
+        cuda_check(cudaStreamCreateWithFlags(&st_, cudaStreamNonBlocking), "cudaStreamCreateWithFlags");
+        alloc_and_upload_weights();
+        alloc_buffers();
+        cuda_check(cudaStreamSynchronize(st_), "init sync");
+    } catch (...) {
+        if (st_) {
+            (void)cudaStreamSynchronize(st_);
+            (void)cudaStreamDestroy(st_);
+            st_ = nullptr;
+        }
+        throw;
+    }
 }
 
 Forward::~Forward() {
-    if (dec_graph_) cudaGraphExecDestroy(dec_graph_);
-    if (st_) cudaStreamDestroy(st_);
+    if (st_) (void)cudaStreamSynchronize(st_);
+    if (dec_graph_) (void)cudaGraphExecDestroy(dec_graph_);
+    if (st_) (void)cudaStreamDestroy(st_);
 }
 
 void Forward::alloc_and_upload_weights() {

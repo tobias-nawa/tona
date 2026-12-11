@@ -219,7 +219,7 @@ build_variant() { # PLATFORM BUILD_DIR EXTRA_CMAKE...
     # TONA_RELEASE: no absolute paths in the programs, deterministic PE and PDB, static C runtime (engine/CMakeLists.txt)
     # and static CUDA runtime for the CUDA build (engine/backends/cuda/CMakeLists.txt). OpenSSL from static /MT libraries.
     cmake -S "$(cygpath -m "$src/engine")" -B "$(cygpath -m "$bdir")" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-        -DTONA_RELEASE=ON -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL \
+        -DTONA_RELEASE=ON "-DTONA_VERSION=$version" -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL \
         "-DOPENSSL_ROOT_DIR=$ossl" "-DOPENSSL_INCLUDE_DIR=$ossl/include" "-DOPENSSL_SSL_LIBRARY=$ossl/lib/libssl.lib" \
         "-DOPENSSL_CRYPTO_LIBRARY=$ossl/lib/libcrypto.lib" "-DSSL_EAY=$ossl/lib/libssl.lib" \
         "-DLIB_EAY=$ossl/lib/libcrypto.lib" -DOPENSSL_USE_STATIC_LIBS=TRUE -DOPENSSL_MSVC_STATIC_RT=TRUE \

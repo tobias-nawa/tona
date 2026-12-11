@@ -20,7 +20,7 @@ _tona_completions() {
     prev="${COMP_WORDS[COMP_CWORD-1]}"
     cmd="${COMP_WORDS[1]}"
 
-    local commands="top app setup start stop restart status api models licence accept use config doctor detect transcribe ocr cache claude opencode junie pi update autostart uninstall completions help"
+    local commands="top app setup start stop restart status api models licence accept use config doctor detect transcribe ocr cache backup claude opencode junie pi update autostart uninstall completions help"
 
     if [[ ${COMP_CWORD} -eq 1 ]]; then
         COMPREPLY=( $(compgen -W "${commands} --help --version" -- "${cur}") )
@@ -68,8 +68,11 @@ _tona_completions() {
         cache)
             COMPREPLY=( $(compgen -W "clear status --json" -- "${cur}") )
             ;;
+        backup)
+            COMPREPLY=( $(compgen -W "create verify restore --data-dir --out --passphrase-file" -- "${cur}") )
+            ;;
         update)
-            COMPREPLY=( $(compgen -W "--yes --rollback" -- "${cur}") )
+            COMPREPLY=( $(compgen -W "--check --yes --rollback" -- "${cur}") )
             ;;
         autostart)
             COMPREPLY=( $(compgen -W "on off status" -- "${cur}") )
@@ -107,6 +110,7 @@ _tona() {
         'transcribe:transcribe audio to text locally'
         'ocr:run local OCR on an image or PDF'
         'cache:inspect or clear Lookback session cache'
+        'backup:create, verify, or restore a workspace backup'
         'claude:launch Claude Code against the local server'
         'opencode:launch OpenCode against the local server'
         'junie:launch Junie against the local server'
@@ -136,7 +140,8 @@ _tona() {
         transcribe) _arguments '--model[speech model]:model:' '--language[language code]:lang:' '--format[output format]:format:(text json verbose_json srt vtt)' '--diarize[add speaker labels]' '--max-speakers[speaker cap]:count:' '--out[output file]:file:_files' '--url[server URL]:url:' '1:file:_files' ;;
         ocr) _arguments '--format[output format]:format:(markdown text json doclang)' '--out[output file]:file:_files' '--model[vision model]:model:' '--url[server URL]:url:' '1:file:_files' ;;
         cache) _arguments '1:action:(clear status)' '--json[JSON output]' ;;
-        update) _arguments '--yes[skip confirmation]' '--rollback[roll back to previous version]' ;;
+        backup) _arguments '1:action:(create verify restore)' '--data-dir[workspace data directory]:dir:_files -/' '--out[destination file or folder]:path:_files' '--passphrase-file[passphrase file]:file:_files' '*:archive:_files' ;;
+        update) _arguments '--check[check for updates without installing]' '--yes[skip confirmation]' '--rollback[roll back to previous version]' ;;
         autostart) _values 'state' on off status ;;
         uninstall) _arguments '--yes[skip confirmation]' '--models[also remove downloaded models]' ;;
         completions) _values 'shell' bash zsh fish powershell ;;
@@ -169,6 +174,7 @@ complete -c tona -n "__fish_use_subcommand" -a detect -d 'Check whether text car
 complete -c tona -n "__fish_use_subcommand" -a transcribe -d 'Transcribe audio to text locally'
 complete -c tona -n "__fish_use_subcommand" -a ocr -d 'Run local OCR on an image or PDF'
 complete -c tona -n "__fish_use_subcommand" -a cache -d 'Inspect or clear Lookback session cache'
+complete -c tona -n "__fish_use_subcommand" -a backup -d 'Create, verify, or restore a workspace backup'
 complete -c tona -n "__fish_use_subcommand" -a claude -d 'Launch Claude Code against the local server'
 complete -c tona -n "__fish_use_subcommand" -a opencode -d 'Launch OpenCode against the local server'
 complete -c tona -n "__fish_use_subcommand" -a junie -d 'Launch Junie against the local server'
@@ -189,6 +195,7 @@ complete -c tona -n "__fish_seen_subcommand_from models" -l task -d 'Filter mode
 complete -c tona -n "__fish_seen_subcommand_from use config update uninstall setup models" -l yes -d 'Skip confirmation'
 complete -c tona -n "__fish_seen_subcommand_from use config" -l no-restart -d 'Do not restart the server'
 complete -c tona -n "__fish_seen_subcommand_from config" -a 'get set list'
+complete -c tona -n "__fish_seen_subcommand_from update" -l check -d 'Check for updates without installing'
 complete -c tona -n "__fish_seen_subcommand_from update" -l rollback -d 'Roll back to previous version'
 complete -c tona -n "__fish_seen_subcommand_from autostart" -a 'on off status'
 complete -c tona -n "__fish_seen_subcommand_from uninstall" -l models -d 'Also remove downloaded models'
@@ -206,6 +213,10 @@ complete -c tona -n "__fish_seen_subcommand_from ocr" -l model -d 'Vision model 
 complete -c tona -n "__fish_seen_subcommand_from ocr" -l url -d 'Server URL'
 complete -c tona -n "__fish_seen_subcommand_from cache" -a 'clear status'
 complete -c tona -n "__fish_seen_subcommand_from cache" -l json -d 'Machine-readable JSON output'
+complete -c tona -n "__fish_seen_subcommand_from backup" -a 'create verify restore'
+complete -c tona -n "__fish_seen_subcommand_from backup" -l data-dir -d 'Workspace data directory'
+complete -c tona -n "__fish_seen_subcommand_from backup" -l out -d 'Destination file or folder'
+complete -c tona -n "__fish_seen_subcommand_from backup" -l passphrase-file -d 'Passphrase file'
 )";
 
 constexpr const char* kPowerShell = R"(# PowerShell completion for tona
@@ -214,7 +225,7 @@ Register-ArgumentCompleter -Native -CommandName tona -ScriptBlock {
     $elements = $commandAst.CommandElements
     $commands = @(
         'top', 'app', 'setup', 'start', 'stop', 'restart', 'status', 'api',
-        'models', 'licence', 'accept', 'use', 'config', 'doctor', 'detect', 'transcribe', 'ocr', 'cache',
+        'models', 'licence', 'accept', 'use', 'config', 'doctor', 'detect', 'transcribe', 'ocr', 'cache', 'backup',
         'claude', 'opencode', 'junie', 'pi', 'update', 'autostart',
         'uninstall', 'completions', 'help', '--version', '--help'
     )
@@ -236,7 +247,8 @@ Register-ArgumentCompleter -Native -CommandName tona -ScriptBlock {
             'transcribe'  { @('--model', '--language', '--format', '--diarize', '--max-speakers', '--out', '--url') }
             'ocr'         { @('--format', '--out', '--model', '--url') }
             'cache'       { @('clear', 'status', '--json') }
-            'update'      { @('--yes', '--rollback') }
+            'backup'      { @('create', 'verify', 'restore', '--data-dir', '--out', '--passphrase-file') }
+            'update'      { @('--check', '--yes', '--rollback') }
             'autostart'   { @('on', 'off', 'status') }
             'uninstall'   { @('--yes', '--models') }
             'completions' { @('bash', 'zsh', 'fish', 'powershell') }

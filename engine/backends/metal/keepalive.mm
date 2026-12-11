@@ -20,6 +20,18 @@ Keepalive::~Keepalive() {
     }
     cv_.notify_all();
     if (thread_.joinable()) thread_.join();
+    if (queue_) {
+        // Drain all previously committed blits over NoCopy mmap weight buffers before releasing the queue
+        // so Gguf::~Gguf() cannot unmap pages while the GPU is still reading them.
+        @autoreleasepool {
+            id<MTLCommandBuffer> cb = [queue_ commandBuffer];
+            if (cb) {
+                [cb commit];
+                [cb waitUntilCompleted];
+            }
+        }
+        queue_ = nil;
+    }
 }
 
 void Keepalive::reads(const std::vector<id<MTLBuffer>>& bufs) {

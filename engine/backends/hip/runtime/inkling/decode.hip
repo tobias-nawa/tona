@@ -24,6 +24,42 @@ struct StreamResetGuard {
 
 }  // namespace
 
+size_t Forward::weight_bytes(const Inkling2LoopModel& m) {
+    size_t bytes = 0;
+    for (const TensorInfo& t : m.gguf().tensors()) bytes += t.bytes;
+    return bytes - m.tok_embd()->bytes;
+}
+
+size_t Forward::expert_weight_bytes(const Inkling2LoopModel& m) {
+    size_t bytes = 0;
+    for (int64_t b : layer_expert_weight_bytes(m)) bytes += (size_t)b;
+    return bytes;
+}
+
+std::vector<int64_t> Forward::layer_expert_weight_bytes(const Inkling2LoopModel& m) {
+    std::vector<int64_t> out;
+    out.reserve(m.layers().size());
+    for (const Inkling2Layer& L : m.layers()) {
+        int64_t b = 0;
+        if (L.moe.gate_exps) b += (int64_t)L.moe.gate_exps->bytes;
+        if (L.moe.down_exps) b += (int64_t)L.moe.down_exps->bytes;
+        out.push_back(b);
+    }
+    return out;
+}
+
+int64_t Forward::fp8_core_bytes(const Inkling2LoopModel& m) {
+    const Inkling2Hparams& h = m.hp();
+    const int64_t d = h.d, qd = (int64_t)h.n_head * h.head_dim, kv = (int64_t)h.n_head_kv * h.head_dim;
+    const int64_t per_layer = (3 * d * qd + 2 * d * kv) + (2 * qd + 2 * kv + d) * 4;
+    return (int64_t)(h.loop_end - h.loop_start) * per_layer;
+}
+
+int64_t Forward::bytes_per_position(const Inkling2LoopModel& m) {
+    const Inkling2Hparams& h = m.hp();
+    return (int64_t)h.n_global_visits() * h.n_head_kv * h.head_dim * 4;
+}
+
 // Everything one token does on the device: norm of the embedding row, the 48 visits, the head
 void Forward::decode_body() {
     rms_rows({cur_, w_.tok_norm, cur_, 1, (int)h_.d, h_.rms_eps}, st_);

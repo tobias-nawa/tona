@@ -15,6 +15,13 @@ using namespace tona::test;
 
 namespace {
 
+void test_hip_alias() {
+    // "hip" alias resolves to the AMD HIP backend module alongside legacy "hip-gfx1200"
+    const in::Module* hip_alias = in::find_module_named("hip");
+    const in::Module* hip_legacy = in::find_module_named("hip-gfx1200");
+    EXPECT(hip_alias != nullptr && hip_alias == hip_legacy && hip_alias->alias() == "hip");
+}
+
 // The cpu module: only by name, the hardware never picks it; its settings reach the unit and the conf; a build
 // without the test model has an error before anything is downloaded; --no-service leaves out the unit
 void test_cpu_backend(const fs::path& dir) {
@@ -52,6 +59,7 @@ int main() {
     return run("cpu_module", [] {
         TempDir dir("cpu_module");
         set_env("HOME", (dir.path() / "home").string().c_str());
+        test_hip_alias();
         test_cpu_backend(dir.path());
     });
 }
