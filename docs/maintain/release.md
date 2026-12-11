@@ -18,7 +18,7 @@ Linux ROCm (`linux-x86_64-gfx1200`, built by `scripts/release-build.sh`):
 | Asset | Path in the manifest | Notes |
 |---|---|---|
 | `tona-server` | `bin/tona-server` | the ROCm server |
-| `linux-x86_64-gfx1200-tona` | `bin/tona` | installed `tona` binary for AMD ROCm (`tona update` stays on `linux-x86_64-gfx1200`) |
+| `linux-x86_64-gfx1200-tona` | `bin/tona` | installed `tona` binary for AMD ROCm (`tona update` stays on `linux-x86_64-gfx1200`); OpenSSL 3 linked statically |
 | `linux-x86_64-gfx1200-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
 | `linux-x86_64-gfx1200-tona-agent` | `bin/tona-agent` | always-on schedule and notification daemon (Go static PIE) |
 | `linux-x86_64-gfx1200-tona-parse`, `linux-x86_64-gfx1200-libpdfium.so` | `bin/tona-parse`, `bin/libpdfium.so` | sandboxed document parser (Go PIE with cgo) and pinned PDFium (`chromium/8152`) |
@@ -33,7 +33,7 @@ Linux CUDA (`linux-x86_64-cuda`, built on Ubuntu 24.04 `glibc 2.39` by `scripts/
 | Asset | Path in the manifest | Notes |
 |---|---|---|
 | `linux-x86_64-cuda-tona-server` | `bin/tona-server` | CUDA backend, fatbinary for `sm_80`, `sm_86`, `sm_89`, `sm_120`, `cudart_static` linked in |
-| `linux-x86_64-tona` | `bin/tona` | installed `tona` binary for Linux (Ubuntu 24.04 `glibc 2.39`, links neither ROCm nor CUDA; also fetched by `install.sh` on Linux) |
+| `linux-x86_64-tona` | `bin/tona` | installed `tona` binary for Linux (Ubuntu 24.04 `glibc 2.39`, links neither ROCm nor CUDA; OpenSSL 3 linked statically; also fetched by `install.sh` on Linux) |
 | `linux-x86_64-cuda-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
 | `linux-x86_64-cuda-tona-agent` | `bin/tona-agent` | always-on schedule and notification daemon (Go static PIE) |
 | `linux-x86_64-cuda-tona-parse`, `linux-x86_64-cuda-libpdfium.so` | `bin/tona-parse`, `bin/libpdfium.so` | sandboxed document parser (Go PIE with cgo) and pinned PDFium (`chromium/8152`) |
@@ -47,14 +47,13 @@ macOS (Apple silicon, macOS 15+): prefix `macos-arm64-`, built by `scripts/relea
 |---|---|---|
 | `macos-arm64-tona-server` | `bin/tona-server` | Metal backend |
 | `macos-arm64-tona.metallib` | `bin/tona.metallib` | Metal kernels, next to the server |
-| `macos-arm64-libomp.dylib` | `bin/libomp.dylib` | Homebrew OpenMP, install name `@loader_path/libomp.dylib`, Developer ID signed and notarized |
 | `macos-arm64-tona` | `bin/tona` | OpenSSL linked statically |
 | `macos-arm64-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
 | `macos-arm64-tona-agent` | `bin/tona-agent` | always-on schedule and notification daemon (Go static PIE) |
 | `macos-arm64-tona-parse` | `bin/tona-parse` | sandboxed document parser (Go PIE with cgo and pinned PDFium) |
 | `macos-arm64-libpdfium.dylib` | `bin/libpdfium.dylib` | pinned PDFium (`chromium/8152`), install name `@loader_path/libpdfium.dylib`, Developer ID signed and notarized |
 | `macos-arm64-Assets.car` | `bin/Assets.car` | compiled macOS asset catalog with Light and Dark `AppIcon` appearances (`xcrun actool`), copied into `~/Applications/tona.app` |
-| `macos-arm64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, PDFium, libomp, OpenSSL, embedded font licenses |
+| `macos-arm64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, PDFium, OpenSSL, embedded font licenses |
 
 Windows (x86-64, NVIDIA CUDA and AMD HIP): prefixes `windows-x86_64-` (unified entry-point and CPU build), `windows-x86_64-cuda-` (CUDA server), and `windows-x86_64-hip-` (HIP server), built by `scripts/release-build-windows.sh` (Git Bash on Windows runners).
 
@@ -92,8 +91,8 @@ there; `TONA_RELEASE` still makes the PE files deterministic (`/Brepro`, `/pathm
 ### macOS Developer ID signing and notarization (required)
 
 The `build-macos` job in `.github/workflows/release.yml` runs in the protected `release` environment, signs
-(`TONA_REQUIRE_SIGNING=1`) and notarizes all seven macOS release binaries (`macos-arm64-tona`,
-`macos-arm64-tona-server`, `macos-arm64-libomp.dylib`, `macos-arm64-tona-app`, `macos-arm64-tona-agent`,
+(`TONA_REQUIRE_SIGNING=1`) and notarizes all six macOS release binaries (`macos-arm64-tona`,
+`macos-arm64-tona-server`, `macos-arm64-tona-app`, `macos-arm64-tona-agent`,
 `macos-arm64-tona-parse`, `macos-arm64-libpdfium.dylib`), and fails closed
 if any of the six environment secrets below is missing. Local dry-runs of `scripts/release-build-macos.sh` without
 `TONA_REQUIRE_SIGNING=1` still use ad-hoc signing:

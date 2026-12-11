@@ -60,6 +60,24 @@ func TestSandboxIsActive(t *testing.T) {
 	}
 }
 
+func TestSandboxClampsLowerHardRlimits(t *testing.T) {
+	bin := probeBinary(t)
+	// Lower soft and hard RLIMIT_NOFILE below LIMIT_NOFILE (64) and RLIMIT_AS below LIMIT_AS (16 GiB) before exec.
+	cmd := exec.Command("sh", "-c", `ulimit -Sn 48 && ulimit -Hn 48 && ulimit -Sv 8388608 && ulimit -Hv 8388608 && exec "$1" --kind csv`, "_", bin)
+	cmd.Stdin = strings.NewReader("a,b\n1,2\n")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("tona-parse failed under tighter hard rlimits: %v\noutput: %s", err, out)
+	}
+	var res struct{ Sandbox string }
+	if err := json.Unmarshal(out, &res); err != nil {
+		t.Fatalf("unmarshal output: %v\noutput: %s", err, out)
+	}
+	if !strings.Contains(res.Sandbox, "seccomp+rlimit") {
+		t.Fatalf("sandbox = %q", res.Sandbox)
+	}
+}
+
 func TestHostileFileCannotReadOtherFiles(t *testing.T) {
 	bin := probeBinary(t)
 	secret := filepath.Join(t.TempDir(), "secret.txt")

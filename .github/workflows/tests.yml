@@ -691,7 +691,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Packages
-        run: brew install libomp openssl@3 ninja
+        run: brew install openssl@3 ninja
       - name: Metal toolchain
         # Xcode 26 and newer ship the Metal compiler as a separate download
         run: |

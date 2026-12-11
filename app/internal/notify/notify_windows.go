@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"syscall"
 )
 
@@ -24,29 +26,55 @@ $notifier.Show($toast)
 `
 
 type windowsNotifier struct {
-	appID    string
-	onAction ActionHandler
-	lookPath func(string) (string, error)
+	appID      string
+	onAction   ActionHandler
+	lookPath   func(string) (string, error)
+	systemRoot func() string
+	stat       func(string) (os.FileInfo, error)
 }
 
 // NewOSNotifier creates the native Windows WinRT Toast notifier using AppUserModelID Tona.App.
 func NewOSNotifier(_ string, onAction ActionHandler) Notifier {
 	return &windowsNotifier{
-		appID:    WindowsAppUserModelID,
-		onAction: onAction,
-		lookPath: exec.LookPath,
+		appID:      WindowsAppUserModelID,
+		onAction:   onAction,
+		lookPath:   exec.LookPath,
+		systemRoot: func() string { return os.Getenv("SystemRoot") },
+		stat:       os.Stat,
 	}
 }
 
 func (w *windowsNotifier) Platform() string { return "windows-toast" }
 
+func (w *windowsNotifier) resolvePowerShell() (string, error) {
+	root := ""
+	if w.systemRoot != nil {
+		root = strings.TrimSpace(w.systemRoot())
+	}
+	if root == "" {
+		root = `C:\Windows`
+	}
+	candidate := filepath.Join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	statFn := w.stat
+	if statFn == nil {
+		statFn = os.Stat
+	}
+	if info, err := statFn(candidate); err == nil && !info.IsDir() {
+		return candidate, nil
+	}
+	if w.lookPath == nil {
+		return "", exec.ErrNotFound
+	}
+	return w.lookPath("powershell.exe")
+}
+
 func (w *windowsNotifier) Available() bool {
-	_, err := w.lookPath("powershell.exe")
+	_, err := w.resolvePowerShell()
 	return err == nil
 }
 
 func (w *windowsNotifier) Send(ctx context.Context, n Notification) (string, error) {
-	ps, err := w.lookPath("powershell.exe")
+	ps, err := w.resolvePowerShell()
 	if err != nil {
 		return "", ErrUnavailable
 	}

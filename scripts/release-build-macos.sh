@@ -9,22 +9,21 @@
 #   scripts/release-build-macos.sh OUTDIR [--version X.Y.Z] [--seq N] [--expires-days D] [--changelog-file FILE] [--work DIR]
 #                                  [--allow-newer-deps]
 #
-# Options as in release-build.sh. --allow-newer-deps: a dry run on a Mac newer than macOS 15, whose Homebrew libomp
-# and OpenSSL are built for that newer macOS; the programs then do not start on macOS 15 and must never be released. Needs Xcode or the Command Line Tools, the Metal toolchain
-# (xcodebuild -downloadComponent MetalToolchain), cmake, ninja, python3 and Homebrew's libomp and openssl@3.
+# Options as in release-build.sh. --allow-newer-deps: a dry run on a Mac newer than macOS 15, whose Homebrew OpenSSL
+# is built for that newer macOS; the programs then do not start on macOS 15 and must never be released. Needs Xcode or
+# the Command Line Tools, the Metal toolchain (xcodebuild -downloadComponent MetalToolchain), cmake, ninja, python3,
+# and Homebrew's openssl@3.
 #
 # What it ships (flat asset names, docs/maintain/release.md):
 #   tona-server, tona.metallib   the server with the Metal backend linked in, and its kernel library next to it
-#   tona                         setup, control centre, commands, agents and updater in one program; OpenSSL is
+#   tona                         setup, control center, commands, agents and updater in one program; OpenSSL is
 #                                linked statically (the Mac has no OpenSSL to rely on)
 #   tona-app                     local browser chat and notes app (Go static PIE)
 #   tona-agent                   always-on schedule and notification daemon (Go static PIE)
 #   tona-parse                   sandboxed document parser (Go PIE with cgo and pinned PDFium)
 #   libpdfium.dylib              pinned native PDFium library placed next to tona-parse (install name @loader_path)
 #   Assets.car                   compiled macOS asset catalog (Light/Dark AppIcon appearances for ~/Applications/tona.app)
-#   libomp.dylib                 Homebrew's OpenMP runtime, its install name changed to @loader_path: Apple clang ships
-#                                none and a user without Homebrew would not start the server
-#   LICENSES.txt                 Tona, vendored code, PDFium, libomp (LLVM) and OpenSSL
+#   LICENSES.txt                 Tona, vendored code, PDFium, and OpenSSL
 # The updater inside `tona` runs on macOS as on Linux (docs/use/update.md). Not reproducible bit for bit: the Homebrew packages are not
 # pinned (docs/maintain/release.md), so the attestation of the CI build is the proof for these assets, not a local rebuild.
 set -euo pipefail
@@ -74,21 +73,18 @@ for tool in cmake ninja xcrun codesign otool install_name_tool shasum curl; do
     command -v "$tool" >/dev/null || die "$tool is required but not installed"
 done
 brew_prefix=$(brew --prefix 2>/dev/null || echo /opt/homebrew)
-libomp=$brew_prefix/opt/libomp/lib/libomp.dylib
 openssl_root=$brew_prefix/opt/openssl@3
-[ -f "$libomp" ] || die "$libomp missing: brew install libomp"
 [ -f "$openssl_root/lib/libssl.a" ] || die "$openssl_root/lib/libssl.a missing: brew install openssl@3"
 
-# macOS 15 is what the Metal kernels (MSL 3.2) need and what the release promises (docs/use/macos.md). libomp ships next to
-# the server and OpenSSL is linked in, both from Homebrew, whose bottles are built for the Mac they are installed on: on
-# a newer Mac they need that newer macOS (a dry run on macOS 27 got libomp for 26.0 and 1887 linker warnings for
-# OpenSSL), and the server would not load on macOS 15
+# macOS 15 is what the Metal kernels (MSL 3.2) need and what the release promises (docs/use/macos.md). OpenSSL is
+# linked statically from Homebrew, whose bottles are built for the Mac they are installed on: on a newer Mac they need
+# that newer macOS, and tona would not start on macOS 15.
 min_macos=15.0
 built_for() { # the newest macOS any object of FILE was built for
     otool -l "$1" 2>/dev/null | awk '/LC_BUILD_VERSION/ {f = 1} f && $1 == "minos" {print $2; f = 0}' |
         sort -t. -k1,1n -k2,2n | tail -1
 }
-for dep in "$libomp" "$openssl_root/lib/libssl.a" "$openssl_root/lib/libcrypto.a"; do
+for dep in "$openssl_root/lib/libssl.a" "$openssl_root/lib/libcrypto.a"; do
     v=$(built_for "$dep")
     [ -n "$v" ] || die "cannot read the macOS version $dep was built for"
     if [ "${v%%.*}" -gt "${min_macos%%.*}" ]; then
@@ -174,39 +170,32 @@ add_file "$agent_bin" $p-tona-agent bin/tona-agent 0755
 add_file "$parse_bin" $p-tona-parse bin/tona-parse 0755
 add_file "$pdfium_dir/lib/libpdfium.dylib" $p-libpdfium.dylib bin/libpdfium.dylib 0644
 add_file "$compiled_assets/Assets.car" $p-Assets.car bin/Assets.car 0644
-add_file "$libomp" $p-libomp.dylib bin/libomp.dylib 0644
 
-# The server finds libomp, and tona-parse finds libpdfium next to themselves. The install names are rewritten, then all
-# Mach-O files are signed again: an arm64 program without a valid signature is killed by the kernel, and
-# install_name_tool invalidates it.
-omp_ref=$(otool -L "$out/$p-tona-server" | awk '/libomp\.dylib/ {print $1}')
+# tona-parse finds libpdfium next to itself. The install name is rewritten, then all Mach-O files are signed again:
+# an arm64 program without a valid signature is killed by the kernel, and install_name_tool invalidates it.
 pdfium_ref=$(otool -L "$out/$p-tona-parse" | awk '/libpdfium\.dylib/ {print $1}')
 [ -n "$pdfium_ref" ] || die "tona-parse does not link libpdfium.dylib"
-chmod u+w "$out/$p-tona-server" "$out/$p-libomp.dylib" "$out/$p-tona-parse" "$out/$p-libpdfium.dylib"
-install_name_tool -id @loader_path/libomp.dylib "$out/$p-libomp.dylib"
-if [ -n "$omp_ref" ]; then
-    install_name_tool -change "$omp_ref" @loader_path/libomp.dylib "$out/$p-tona-server"
-fi
+chmod u+w "$out/$p-tona-parse" "$out/$p-libpdfium.dylib"
 install_name_tool -id @loader_path/libpdfium.dylib "$out/$p-libpdfium.dylib"
 install_name_tool -change "$pdfium_ref" @loader_path/libpdfium.dylib "$out/$p-tona-parse"
-chmod 0755 "$out/$p-tona-server" "$out/$p-tona-parse"
-chmod 0644 "$out/$p-libomp.dylib" "$out/$p-libpdfium.dylib"
+chmod 0755 "$out/$p-tona-parse"
+chmod 0644 "$out/$p-libpdfium.dylib"
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
     codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" \
-        "$out/$p-libomp.dylib" "$out/$p-libpdfium.dylib" "$out/$p-tona-server" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
+        "$out/$p-libpdfium.dylib" "$out/$p-tona-server" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
 elif [ "${TONA_REQUIRE_SIGNING:-0}" = 1 ]; then
     die "TONA_REQUIRE_SIGNING=1 requires APPLE_SIGNING_IDENTITY (refusing ad-hoc fallback)"
 else
-    codesign --force --sign - "$out/$p-libomp.dylib" "$out/$p-libpdfium.dylib" "$out/$p-tona-server" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
+    codesign --force --sign - "$out/$p-libpdfium.dylib" "$out/$p-tona-server" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
 fi
 
 # A program may depend on the system only: /usr/lib, /System, and what this release ships next to it. A Homebrew path
 # would start on this Mac and fail on every other (the equivalent of scripts/release_needed.py)
-for f in tona-server tona tona-app tona-agent tona-parse libomp.dylib libpdfium.dylib; do
+for f in tona-server tona tona-app tona-agent tona-parse libpdfium.dylib; do
     refs=$(otool -L "$out/$p-$f" | tail -n +2 | awk '{print $1}' | grep -v -e '^/usr/lib/' -e '^/System/' -e '^@loader_path/' || true)
     [ -z "$refs" ] || die "$f depends on files outside the system: $refs"
 done
-codesign --verify "$out/$p-tona-server" "$out/$p-libomp.dylib" "$out/$p-libpdfium.dylib" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
+codesign --verify "$out/$p-tona-server" "$out/$p-libpdfium.dylib" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
 
 own=$p-tona-LICENSES.txt
 {
@@ -220,8 +209,6 @@ own=$p-tona-LICENSES.txt
         printf '\n==== %s ====\n\n' "${f#"$src"/}"
         cat "$f"
     done
-    printf '\n==== libomp.dylib (LLVM OpenMP runtime, from Homebrew libomp): release/licenses/llvm-LICENSE.TXT ====\n\n'
-    cat "$src/release/licenses/llvm-LICENSE.TXT"
     printf '\n==== OpenSSL 3 (statically linked into tona): release/licenses/openssl-LICENSE.txt ====\n\n'
     cat "$src/release/licenses/openssl-LICENSE.txt"
 } >"$out/$own"

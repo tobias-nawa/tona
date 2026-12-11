@@ -208,6 +208,7 @@ def test_install_sh_macos_verifies_codesign_before_execution(tmp_path: Path) -> 
         assert cs_lines[0].startswith("codesign:--verify --strict -R ")
         assert "1.2.840.113635.100.6.2.6" in cs_lines[0]
         assert "1.2.840.113635.100.6.1.13" in cs_lines[0]
+        assert 'certificate leaf[subject.O] = "Tobias Nawa"' in cs_lines[0]
         if should_pass:
             assert r.returncode == 0, r.stderr
             assert "ran" in lines
@@ -460,6 +461,7 @@ def test_install_sh_wsl_autodetect_rocm_and_darwin_rejection(tmp_path: Path) -> 
 
 def test_install_ps1_safety_validation_and_verification() -> None:
     text = INSTALL_PS1.read_text(encoding="utf-8")
+    assert "PROCESSOR_ARCHITEW6432" in text
     assert "windows-x86_64-tona.exe" in text
     assert "Tls12" in text
     assert "finally" in text and "Remove-Item" in text

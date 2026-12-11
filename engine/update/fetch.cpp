@@ -3,6 +3,8 @@
 #include "update/fetch.h"
 
 #include <charconv>
+#include <cstdlib>
+#include <filesystem>
 #include <memory>
 #include <optional>
 
@@ -37,6 +39,26 @@ bool scheme_allowed(const FetchConfig& cfg, const Url& u) {
     return cfg.allow_http_loopback && u.scheme == "http" && u.host == "127.0.0.1";
 }
 
+#if defined(__linux__)
+// Statically linked OpenSSL compiles in one OPENSSLDIR; probe standard Linux distro CA bundle paths so HTTPS
+// verification works across Debian/Ubuntu, Fedora/RHEL, openSUSE, Arch, and Alpine without env overrides.
+std::string find_linux_ca_bundle() {
+    if (const char* env_file = std::getenv("SSL_CERT_FILE"); env_file && *env_file) return {};
+    if (const char* env_dir = std::getenv("SSL_CERT_DIR"); env_dir && *env_dir) return {};
+    constexpr const char* kCandidates[] = {
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+        "/etc/ssl/ca-bundle.pem",
+        "/etc/ssl/cert.pem",
+    };
+    for (const char* path : kCandidates) {
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(path, ec)) return path;
+    }
+    return {};
+}
+#endif
+
 std::unique_ptr<httplib::Client> make_client(const FetchConfig& cfg, const FetchRequest& req, const Url& u) {
     auto cli = std::make_unique<httplib::Client>(u.origin());
     cli->set_connection_timeout(cfg.connect_seconds, 0);
@@ -47,7 +69,14 @@ std::unique_ptr<httplib::Client> make_client(const FetchConfig& cfg, const Fetch
     cli->set_keep_alive(false);
     cli->enable_server_certificate_verification(true);
     cli->enable_server_hostname_verification(true);
-    if (!cfg.ca_file.empty()) cli->set_ca_cert_path(cfg.ca_file);
+    if (!cfg.ca_file.empty()) {
+        cli->set_ca_cert_path(cfg.ca_file);
+    }
+#if defined(__linux__)
+    else if (const std::string ca = find_linux_ca_bundle(); !ca.empty()) {
+        cli->set_ca_cert_path(ca);
+    }
+#endif
     return cli;
 }
 

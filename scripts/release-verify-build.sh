@@ -82,13 +82,14 @@ else
         "$RELEASE_CONTAINER" \
         bash -euo pipefail -c '
             apt-get update -qq
-            apt-get install -y -qq --no-install-recommends ca-certificates curl g++-14 gcc-14 cmake ninja-build git python3 python3-venv python3-pip libssl-dev gawk findutils tar diffutils binutils >/dev/null
+            apt-get install -y -qq --no-install-recommends ca-certificates curl g++-14 gcc-14 cmake ninja-build git python3 python3-venv python3-pip perl make gawk findutils tar diffutils binutils >/dev/null
             if [ ! -x /src/work/rocm-10.1/bin/hipconfig ]; then
                 python3 -m venv /src/work/rocm-10.1
                 /src/work/rocm-10.1/bin/pip install --quiet --no-cache-dir --require-hashes -r /src/toolchain/rocm-10.1.lock
             fi
+            CC=gcc-14 /src/scripts/ci-openssl-linux.sh /work/openssl /work/openssl-build
             git config --global --add safe.directory /src
-            CC=gcc-14 CXX=g++-14 /src/scripts/release-build.sh /work/local --version "$TAG_VERSION" --work /work/scratch
+            OPENSSL_ROOT_DIR=/work/openssl CC=gcc-14 CXX=g++-14 /src/scripts/release-build.sh /work/local --version "$TAG_VERSION" --work /work/scratch
         ' >"$work/build.log" 2>&1 ||
         { tail -20 "$work/build.log" >&2; die "container build failed, log: $work/build.log"; }
 fi

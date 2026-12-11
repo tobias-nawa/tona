@@ -60,6 +60,9 @@ export SOURCE_DATE_EPOCH
 for tool in cmake ninja nvcc python3 sha256sum readelf tar curl; do
     command -v "$tool" >/dev/null || die "$tool is required but not on PATH"
 done
+[ -n "${OPENSSL_ROOT_DIR:-}" ] || die "OPENSSL_ROOT_DIR is not set (run scripts/ci-openssl-linux.sh PREFIX WORKDIR to build static OpenSSL 3)"
+[ -f "$OPENSSL_ROOT_DIR/lib/libssl.a" ] || die "$OPENSSL_ROOT_DIR/lib/libssl.a missing (static OpenSSL 3 required)"
+[ -f "$OPENSSL_ROOT_DIR/lib/libcrypto.a" ] || die "$OPENSSL_ROOT_DIR/lib/libcrypto.a missing (static OpenSSL 3 required)"
 
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
@@ -80,10 +83,11 @@ cxx_flags=()
 if [ -n "${CXX:-}" ]; then
     cxx_flags+=("-DCMAKE_CUDA_HOST_COMPILER=$CXX")
 fi
-echo "== Engine (TONA_RELEASE=ON, TONA_PORTABLE_X86=ON, TONA_BACKEND_CUDA=ON, archs=$cuda_archs, -j$jobs)"
+echo "== Engine (TONA_RELEASE=ON, TONA_PORTABLE_X86=ON, TONA_BACKEND_CUDA=ON, archs=$cuda_archs, static OpenSSL, -j$jobs)"
 cmake -S "$src/engine" -B "$engine_build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DTONA_RELEASE=ON -DTONA_PORTABLE_X86=ON -DTONA_BACKEND_CUDA=ON "-DTONA_CUDA_ARCHS=$cuda_archs" \
     -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent \
+    -DOPENSSL_ROOT_DIR="$OPENSSL_ROOT_DIR" -DOPENSSL_USE_STATIC_LIBS=TRUE \
     "${cxx_flags[@]}" >/dev/null
 cmake --build "$engine_build" -j"$jobs" --target tona-server tona
 
@@ -152,11 +156,11 @@ python3 -I "$src/tools/check_hardening.py" "$out/linux-x86_64-tona" ||
 python3 -I "$src/tools/check_hardening.py" --allow-no-cet-note "$out/$p-tona-server" ||
     die "tona-server is not hardened (see above)"
 
-# tona-server links cudart_static; only base-system libraries and GCC's libgomp.so.1 may appear in DT_NEEDED.
-python3 "$src/scripts/release_needed.py" "$out/$p-tona-server" libgomp.so.1 ||
+# tona-server links cudart_static and tona links OpenSSL statically; only base-system libraries may appear in DT_NEEDED.
+python3 "$src/scripts/release_needed.py" "$out/$p-tona-server" ||
     die "tona-server needs a library that the release does not ship (see above)"
-python3 "$src/scripts/release_needed.py" --runpath-only "$out/linux-x86_64-tona" ||
-    die "a program has a RUNPATH entry that is not relative to \$ORIGIN (see above)"
+python3 "$src/scripts/release_needed.py" "$out/linux-x86_64-tona" ||
+    die "tona needs an unshipped library or has a non-\$ORIGIN RUNPATH (see above)"
 
 own=$p-tona-LICENSES.txt
 {
@@ -170,6 +174,8 @@ own=$p-tona-LICENSES.txt
         printf '\n==== %s ====\n\n' "${f#"$src"/}"
         cat "$f"
     done
+    printf '\n==== OpenSSL 3 (statically linked into tona): release/licenses/openssl-LICENSE.txt ====\n\n'
+    cat "$src/release/licenses/openssl-LICENSE.txt"
     printf '\n==== NVIDIA CUDA runtime ====\n\n'
     printf '%s\n' "Copyright (c) NVIDIA Corporation." \
         "tona-server links the CUDA runtime statically (libcudart_static.a), which Attachment A of the NVIDIA CUDA" \

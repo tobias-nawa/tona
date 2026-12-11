@@ -251,6 +251,12 @@ build_variant() { # PLATFORM BUILD_DIR EXTRA_CMAKE...
             die "$p/$f imports a file the release does not ship"
     done
 
+    # Both native C++ executables must embed engine/base/utf8.manifest across cpu, cuda, and hip variants.
+    for f in tona-server.exe tona.exe; do
+        python3 -I "$repo/scripts/release_imports.py" --check-utf8-manifest "$out/$p-$f" ||
+            die "$p/$f is missing the embedded UTF-8 manifest"
+    done
+
     local own=$p-tona-LICENSES.txt
     write_licenses "$p" "$out/$own"
     chmod 0644 "$out/$own"

@@ -3,9 +3,11 @@
 """scripts/release_imports.py: what a Windows release program may import."""
 
 import io
+import struct
+from pathlib import Path
 
 import pytest
-from conftest import load_script
+from conftest import ROOT, load_script
 
 ri = load_script("scripts/release_imports.py")
 
@@ -95,3 +97,59 @@ def test_main_refuses_empty_input_vcredist_and_unknown_dlls(monkeypatch, capsys)
     assert ri.main(["x", "tona-server.exe"]) == 1
     monkeypatch.setattr("sys.stdin", io.StringIO(DUMPBIN + "\n    libomp.dll\n"))
     assert ri.main(["x", "--allow-dll", "libomp.dll", "tona-server.exe"]) == 0
+
+
+def _build_minimal_pe64(manifest: bytes | None) -> bytes:
+    """Build a minimal valid PE32+ binary with an optional RT_MANIFEST (type 24) resource."""
+    pe_off = 0x80
+    opt_size = 240
+    sec_off = pe_off + 24 + opt_size
+    rsrc_raw = 0x200
+    rsrc_rva = 0x2000
+
+    buf = bytearray(rsrc_raw)
+    buf[0:2] = b"MZ"
+    struct.pack_into("<I", buf, 0x3C, pe_off)
+    buf[pe_off : pe_off + 4] = b"PE\0\0"
+    struct.pack_into("<H", buf, pe_off + 6, 1 if manifest is not None else 0)
+    struct.pack_into("<H", buf, pe_off + 20, opt_size)
+    struct.pack_into("<H", buf, pe_off + 24, 0x20B)  # PE32+
+    if manifest is None:
+        return bytes(buf)
+
+    # 3 nested resource directory tables (24 bytes each) + 1 data entry (16 bytes) + manifest bytes
+    rsrc = bytearray(24 * 3 + 16)
+    struct.pack_into("<HH", rsrc, 12, 0, 1)
+    struct.pack_into("<II", rsrc, 16, 24, 0x80000000 | 24)  # Type = RT_MANIFEST (24) -> subdir at +24
+    struct.pack_into("<HH", rsrc, 24 + 12, 0, 1)
+    struct.pack_into("<II", rsrc, 24 + 16, 1, 0x80000000 | 48)  # ID = 1 -> subdir at +48
+    struct.pack_into("<HH", rsrc, 48 + 12, 0, 1)
+    struct.pack_into("<II", rsrc, 48 + 16, 1033, 72)  # Lang = en-US -> leaf at +72
+    struct.pack_into("<IIII", rsrc, 72, rsrc_rva + len(rsrc), len(manifest), 0, 0)
+    rsrc.extend(manifest)
+
+    struct.pack_into("<II", buf, pe_off + 24 + 112 + 16, rsrc_rva, len(rsrc))
+    buf[sec_off : sec_off + 8] = b".rsrc\0\0\0"
+    struct.pack_into("<IIII", buf, sec_off + 8, len(rsrc), rsrc_rva, len(rsrc), rsrc_raw)
+    buf.extend(rsrc)
+    return bytes(buf)
+
+
+def test_check_utf8_manifest_verifies_embedded_rt_manifest(tmp_path: Path):
+    manifest_bytes = (ROOT / "engine/base/utf8.manifest").read_bytes()
+    with_utf8 = tmp_path / "tona.exe"
+    with_utf8.write_bytes(_build_minimal_pe64(manifest_bytes))
+    assert ri.has_utf8_manifest(with_utf8.read_bytes())
+    assert ri.main(["x", "--check-utf8-manifest", str(with_utf8)]) == 0
+
+    without_rsrc = tmp_path / "no_manifest.exe"
+    without_rsrc.write_bytes(_build_minimal_pe64(None))
+    assert not ri.has_utf8_manifest(without_rsrc.read_bytes())
+    assert ri.main(["x", "--check-utf8-manifest", str(without_rsrc)]) == 1
+
+    wrong_cp = tmp_path / "ansi.exe"
+    wrong_cp.write_bytes(
+        _build_minimal_pe64(b'<assembly manifestVersion="1.0"><activeCodePage>ANSI</activeCodePage></assembly>')
+    )
+    assert not ri.has_utf8_manifest(wrong_cp.read_bytes())
+    assert ri.main(["x", "--check-utf8-manifest", str(wrong_cp)]) == 1

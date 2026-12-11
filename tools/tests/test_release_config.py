@@ -22,7 +22,6 @@ MACOS_SIGNING_SECRETS = (
 MACOS_RELEASE_BINARIES = (
     "macos-arm64-tona",
     "macos-arm64-tona-server",
-    "macos-arm64-libomp.dylib",
     "macos-arm64-tona-app",
     "macos-arm64-tona-agent",
     "macos-arm64-tona-parse",

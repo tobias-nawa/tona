@@ -77,12 +77,17 @@ lock_sha=$(sha256sum "$src/toolchain/rocm-10.1.lock" | cut -d' ' -f1)
 source toolchain/env.sh
 lock12=${lock_sha:0:12}
 
+[ -n "${OPENSSL_ROOT_DIR:-}" ] || die "OPENSSL_ROOT_DIR is not set (run scripts/ci-openssl-linux.sh PREFIX WORKDIR to build static OpenSSL 3)"
+[ -f "$OPENSSL_ROOT_DIR/lib/libssl.a" ] || die "$OPENSSL_ROOT_DIR/lib/libssl.a missing (static OpenSSL 3 required)"
+[ -f "$OPENSSL_ROOT_DIR/lib/libcrypto.a" ] || die "$OPENSSL_ROOT_DIR/lib/libcrypto.a missing (static OpenSSL 3 required)"
+
 jobs=${TONA_JOBS:-4}
 hip_archs=${TONA_HIP_ARCHS:-"gfx1101;gfx1200;gfx1201"}
-echo "== Engine (TONA_RELEASE=ON, TONA_PORTABLE_X86=ON, TONA_HIP_ARCHS=$hip_archs, -j$jobs)"
+echo "== Engine (TONA_RELEASE=ON, TONA_PORTABLE_X86=ON, TONA_HIP_ARCHS=$hip_archs, static OpenSSL, -j$jobs)"
 cmake -S "$src/engine" -B "$engine_build" -G Ninja -DTONA_RELEASE=ON -DTONA_PORTABLE_X86=ON \
     -DTONA_HIP_ARCHS="$hip_archs" -DTONA_MODEL=/nonexistent/model.gguf \
-    -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
+    -DTONA_LLAMACPP_BUILD=/nonexistent \
+    -DOPENSSL_ROOT_DIR="$OPENSSL_ROOT_DIR" -DOPENSSL_USE_STATIC_LIBS=TRUE >/dev/null
 cmake --build "$engine_build" -j"$jobs" --target tona-server tona
 
 app_bin=$work/tona-app
@@ -174,9 +179,9 @@ done < <(readelf -d "$engine_build/tona-server" | sed -n 's/.*(NEEDED).*\[\(.*\)
 # Every needed library is shipped or belongs to the base system; fails for a forgotten one
 python3 "$src/scripts/release_needed.py" "$engine_build/tona-server" "${shipped[@]}" ||
     die "tona-server needs a library that the release does not ship (see above)"
-# No program carries an absolute RUNPATH (a link flag once leaked the toolchain's directories into it)
-python3 "$src/scripts/release_needed.py" --runpath-only "$engine_build/tona" ||
-    die "a program has a RUNPATH entry that is not relative to \$ORIGIN (see above)"
+# tona links OpenSSL statically; only base-system libraries may appear in DT_NEEDED and RUNPATH must stay $ORIGIN-relative
+python3 "$src/scripts/release_needed.py" "$engine_build/tona" ||
+    die "tona needs an unshipped library or has a non-\$ORIGIN RUNPATH (see above)"
 
 # Licence texts of the shipped ROCm parts, one file, in this order: the overview table, the vendored texts of
 # release/licenses/ (LLVM, the third-party code inside the libraries, the sysdeps libraries) and the licence files that the
@@ -217,6 +222,8 @@ own=tona-LICENSES.txt
         printf '\n==== %s ====\n\n' "${f#"$src"/}"
         cat "$f"
     done
+    printf '\n==== OpenSSL 3 (statically linked into tona): release/licenses/openssl-LICENSE.txt ====\n\n'
+    cat "$src/release/licenses/openssl-LICENSE.txt"
 } >"$out/$own"
 chmod 0644 "$out/$own"
 specs+=("--file" "$own:runtime/tona-LICENSES.txt:0644:linux-x86_64-gfx1200")

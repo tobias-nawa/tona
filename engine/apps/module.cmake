@@ -69,9 +69,6 @@ endif()
 if(WIN32 AND NOT TARGET tona-server)
     add_executable(tona-server ${TONA_SERVER_SOURCES} ${PROJECT_SOURCE_DIR}/server/suffix.cpp)
     target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_context tona_qwen3_embed tona_backends ws2_32)
-    if(MSVC)
-        target_sources(tona-server PRIVATE ${PROJECT_SOURCE_DIR}/base/utf8.manifest)
-    endif()
     add_executable(tona-check ${CMAKE_CURRENT_LIST_DIR}/tona_check.cpp ${CMAKE_CURRENT_LIST_DIR}/tona_check_mtp.cpp)
     target_link_libraries(tona-check PRIVATE tona_cpu tona_backends)
     add_executable(tona-bench ${CMAKE_CURRENT_LIST_DIR}/tona_bench.cpp)
@@ -120,6 +117,7 @@ endif()
 
 # The commit a build was made from, next to the binary (scripts/ab_plan.py reads tona-server.commit)
 if(TARGET tona-server)
+    tona_embed_win32_manifest(tona-server)
     tona_unit_test(embed_cli SOURCES ${PROJECT_SOURCE_DIR}/server/tests/test_embed_cli.cpp LIBS tona_model
         ${TONA_THREAD_LIB} ${TONA_NET_LIB} ARGS $<TARGET_FILE:tona-embed> $<TARGET_FILE:tona-server>)
     add_custom_command(TARGET tona-server POST_BUILD

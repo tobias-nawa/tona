@@ -49,7 +49,7 @@ def test_every_macos_macho_asset_is_signed_and_notarized() -> None:
     assert "macos-arm64-tona-agent" in built_macho
     assert "macos-arm64-tona-parse" in built_macho
     assert "macos-arm64-libpdfium.dylib" in built_macho
-    for forbidden in ("macos-arm64-libtranscribe.dylib", "macos-arm64-libggml.dylib"):
+    for forbidden in ("macos-arm64-libomp.dylib", "macos-arm64-libtranscribe.dylib", "macos-arm64-libggml.dylib"):
         assert forbidden not in built_macho
 
     macos_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "build-macos")
@@ -132,11 +132,45 @@ def _cmake_if_block(cmake: str, condition: str) -> str:
 def test_macos_release_build_enables_tona_release_and_guards_elf_flags() -> None:
     macos_script = (ROOT / "scripts/release-build-macos.sh").read_text(encoding="utf-8")
     assert "-DTONA_RELEASE=ON" in macos_script
+    assert "libomp" not in macos_script
 
     cmake = (ROOT / "engine/CMakeLists.txt").read_text(encoding="utf-8")
     elf_block = _cmake_if_block(cmake, "NOT APPLE")
     assert "-Wl,--build-id=sha1" in elf_block
     assert "$ORIGIN/../lib" in elf_block
+
+
+def test_windows_utf8_manifest_and_opus_static_runtime_cover_hip() -> None:
+    cmake = (ROOT / "engine/CMakeLists.txt").read_text(encoding="utf-8")
+    assert "function(tona_embed_win32_manifest target)" in cmake
+    assert "-Wl,/MANIFEST:EMBED" in cmake
+    assert "-Wl,/MANIFESTINPUT:${PROJECT_SOURCE_DIR}/base/utf8.manifest" in cmake
+
+    apps = (ROOT / "engine/apps/module.cmake").read_text(encoding="utf-8")
+    assert "tona_embed_win32_manifest(tona-server)" in apps
+    client = (ROOT / "engine/client/module.cmake").read_text(encoding="utf-8")
+    assert "tona_embed_win32_manifest(tona)" in client
+
+    audio = (ROOT / "engine/media/audio/module.cmake").read_text(encoding="utf-8")
+    assert "if(WIN32 AND TONA_RELEASE)" in audio
+    assert "OPUS_STATIC_RUNTIME ON" in audio
+
+    win_script = (ROOT / "scripts/release-build-windows.sh").read_text(encoding="utf-8")
+    assert "--check-utf8-manifest" in win_script
+
+
+def test_linux_release_builds_link_static_openssl_and_check_needed_libs() -> None:
+    for rel_path in ("scripts/release-build.sh", "scripts/release-build-linux-cuda.sh"):
+        script = (ROOT / rel_path).read_text(encoding="utf-8")
+        assert "-DOPENSSL_USE_STATIC_LIBS=TRUE" in script
+        assert 'release_needed.py" --runpath-only "$engine_build/tona"' not in script
+        assert 'release_needed.py" --runpath-only "$out/linux-x86_64-tona"' not in script
+    cuda_script = (ROOT / "scripts/release-build-linux-cuda.sh").read_text(encoding="utf-8")
+    assert "libgomp.so.1" not in cuda_script
+    for job_name in ("build", "build-linux-cuda"):
+        job = _extract_job_block(ROOT / ".github/workflows/release.yml", job_name)
+        assert "scripts/ci-openssl-linux.sh" in job
+        assert "libssl-dev" not in job
 
 
 def test_desktop_release_workflow_is_decoupled_from_mobile() -> None:

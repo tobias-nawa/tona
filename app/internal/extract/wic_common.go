@@ -9,13 +9,16 @@ import (
 	"strings"
 )
 
-// Windows COM / WIC HRESULT values (from Windows SDK winerror.h).
+// Windows COM / WIC HRESULT values (from Windows SDK winerror.h and mferror.h).
 const (
-	hrOK                   uint32 = 0x00000000
-	hrFalse                uint32 = 0x00000001
-	hrRPCChangedMode       uint32 = 0x80010106
-	hrWICComponentNotFound uint32 = 0x88982F50
-	hrWICBadHeader         uint32 = 0x88982F61
+	hrOK                      uint32 = 0x00000000
+	hrFalse                   uint32 = 0x00000001
+	hrRPCChangedMode          uint32 = 0x80010106
+	hrWICUnknownImageFormat   uint32 = 0x88982F07
+	hrWICComponentNotFound    uint32 = 0x88982F50
+	hrWICBadHeader            uint32 = 0x88982F61
+	hrWICComponentInitFailure uint32 = 0x88982F8B
+	hrMFTopoCodecNotFound     uint32 = 0xC00D5212
 
 	// maxWICPixelBytes bounds the 32bpp RGBA pixel buffer allocated before PNG encoding (64M pixels * 4 bytes = 256 MiB).
 	maxWICPixelBytes int64 = maxImagePixels * 4
@@ -52,7 +55,7 @@ func wicCheckHR(step string, hr uint32) error {
 		return nil
 	}
 	switch hr {
-	case hrWICComponentNotFound:
+	case hrWICComponentNotFound, hrWICComponentInitFailure, hrWICUnknownImageFormat, hrMFTopoCodecNotFound:
 		return fmt.Errorf("%s: %w (HRESULT 0x%08x)", step, errWICCodecMissing, hr)
 	case hrWICBadHeader:
 		return fmt.Errorf("%s: invalid or corrupt image header (HRESULT 0x%08x)", step, hr)
@@ -86,7 +89,7 @@ func missingConverterError(goos, ext string, nativeErr error) error {
 	label := strings.ToUpper(strings.TrimPrefix(ext, "."))
 	if goos == "windows" || errors.Is(nativeErr, errWICCodecMissing) {
 		return fmt.Errorf(
-			"%s images on Windows require the free HEIF Image Extensions from Microsoft Store (or heif-convert on PATH); or convert to PNG, JPEG, or AVIF",
+			"%s images on Windows require HEIF Image Extensions and HEVC Video Extensions from Microsoft Store (or heif-convert on PATH); or convert to PNG, JPEG, or AVIF",
 			label,
 		)
 	}

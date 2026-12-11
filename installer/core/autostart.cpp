@@ -4,6 +4,9 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <chrono>
+#include <thread>
 #endif
 
 #include <filesystem>
@@ -40,13 +43,32 @@ std::string launchd_domain() { return "gui/$(id -u)"; }
 // bootout of a job that is not loaded fails; that is the state we want, so its status does not count
 std::string unload_launch_job(const char* label, const LineFn& out) {
     run("launchctl bootout " + launchd_domain() + "/" + label + " 2>/dev/null", out);
+    run("launchctl bootout user/$(id -u)/" + std::string(label) + " 2>/dev/null", out);
     return "";
+}
+
+std::string bootstrap_launch_job(const std::string& path, const LineFn& out) {
+    RunResult r = run("launchctl bootstrap " + launchd_domain() + " " + quote(path), out);
+    if (r.status == 0) return "";
+    if (r.status == 5) {
+        // launchctl bootout is asynchronous and returns EIO (5) briefly while tearing down, or when no Aqua GUI
+        // session exists (headless SSH): retry gui/ briefly, then fall back to user/.
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        r = run("launchctl bootstrap " + launchd_domain() + " " + quote(path), out);
+        if (r.status == 0) return "";
+        const RunResult user_r = run("launchctl bootstrap user/$(id -u) " + quote(path), out);
+        if (user_r.status == 0) return "";
+        return "launchctl bootstrap failed (gui status " + std::to_string(r.status) + ", user status " +
+               std::to_string(user_r.status) + ")";
+    }
+    return "launchctl bootstrap failed (status " + std::to_string(r.status) + ")";
 }
 
 std::string install_launch_plist(const std::string& path, const char* label, const std::string& content, bool on,
                                  bool now, const LineFn& out) {
     if (!on) {
         if (!fs::exists(path)) return "";
+        unload_launch_job(label, out);
         std::error_code ec;
         fs::remove(path, ec);
         return ec ? path + ": " + ec.message() : "";
@@ -57,8 +79,7 @@ std::string install_launch_plist(const std::string& path, const char* label, con
     out("written: " + path);
     if (!now) return "";  // launchd loads every agent of ~/Library/LaunchAgents at the next login
     unload_launch_job(label, out);
-    const RunResult r = run("launchctl bootstrap " + launchd_domain() + " " + quote(path), out);
-    return r.status == 0 ? "" : "launchctl bootstrap failed (status " + std::to_string(r.status) + ")";
+    return bootstrap_launch_job(path, out);
 }
 
 std::string set_launch_agent(const std::string& root, bool on, bool now, const LineFn& out) {
