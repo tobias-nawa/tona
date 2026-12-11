@@ -117,6 +117,7 @@ fi
 if [ "$variant" = hip ]; then
     [ -n "${ROCM_PATH:-}" ] || die "ROCM_PATH is not set (required for the hip variant)"
     [ -x "$ROCM_PATH/lib/llvm/bin/amdclang++.exe" ] || die "amdclang++.exe not found under ROCM_PATH ($ROCM_PATH)"
+    [ -x "$ROCM_PATH/lib/llvm/bin/clang.exe" ] || die "clang.exe not found under ROCM_PATH ($ROCM_PATH)"
     [ -x "$ROCM_PATH/lib/llvm/bin/clang++.exe" ] || die "clang++.exe not found under ROCM_PATH ($ROCM_PATH)"
     [ -n "${LIBOMP_ROOT_DIR:-}" ] || die "LIBOMP_ROOT_DIR is not set (upstream LLVM libomp built by scripts/ci-libomp-windows.sh)"
     [ -f "$LIBOMP_ROOT_DIR/bin/libomp.dll" ] || die "libomp.dll not found under LIBOMP_ROOT_DIR ($LIBOMP_ROOT_DIR)"
@@ -280,6 +281,7 @@ if [ "$variant" = hip ]; then
     build_variant windows-x86_64-hip "$work/engine-hip" -DTONA_BACKEND_CUDA=OFF -DTONA_BACKEND_HIP=ON \
         "-DCMAKE_EXE_LINKER_FLAGS=-lws2_32 -lcrypt32 -ladvapi32 -luser32" \
         "-DTONA_HIP_ARCHS=$hip_archs" \
+        "-DCMAKE_C_COMPILER=$rocm/lib/llvm/bin/clang.exe" \
         "-DCMAKE_CXX_COMPILER=$rocm/lib/llvm/bin/clang++.exe" \
         "-DCMAKE_HIP_COMPILER=$rocm/lib/llvm/bin/amdclang++.exe" \
         "-DCMAKE_HIP_FLAGS=--rocm-path=$rocm --rocm-device-lib-path=$rocm/lib/llvm/amdgcn/bitcode" \
