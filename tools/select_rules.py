@@ -32,6 +32,9 @@ SHARED_ENGINE_PREFIXES = (
     "engine/gguf/",
     "engine/base/",
     "engine/server/",
+    "engine/context/",
+    "engine/media/",
+    "engine/watermark/",
 )
 SHARED_ENGINE_APPS = ("engine/apps/tona_server", "engine/apps/tona_gen", "engine/apps/tona_check")
 
@@ -53,6 +56,7 @@ DOC_PREFIXES = ("docs/", "research/", "release/licenses/", ".github/")
 DOC_FILES = {"LICENSE", ".gitignore"}
 CONFIG_FILES = {
     ".pre-commit-config.yaml", "ruff.toml", "pyproject.toml", ".clang-format", ".clang-tidy", ".clangd", "justfile",
+    "engine/layers.toml",
 }  # fmt: skip
 SCRIPT_PREFIXES = ("scripts/", "tools/", "bench/")
 # Headers and expected tokens of the mini models: read only by tools/mini_token_check.py, never by an engine build

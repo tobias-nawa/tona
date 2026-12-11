@@ -10,9 +10,9 @@ The gate resolves owners the way GitHub does and fails when
 - the file is missing or a line has a pattern but no `@owner`;
 - one of the PROTECTED paths (instruction files, CI and gates, updater and release scripts, core, the HIP backend with
   the megakernel, the CODEOWNERS file itself) is not owned by the maintainer;
-- a tracked `AGENTS.md`, `CLAUDE.md` or `SKILL.md` anywhere, or a file under `.claude/`, `.agents/`, `.github/`,
-  `tools/gates/` is not owned by the maintainer (a new backend folder with an owner line and no AGENTS.md line below it
-  is caught here).
+- a tracked `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` or `SKILL.md` anywhere, or a file under `.claude/`, `.agents/`,
+  `.github/`, `tools/gates/`, `tools/agent_files/` is not owned by the maintainer (a new backend folder with an owner
+  line and no AGENTS.md line below it is caught here).
 
 What it cannot check: that GitHub sees the same owner (a typo in the handle that still matches MAINTAINER passes; teams
 and e-mail owners are not resolved), and that review is required (that is `REQUIRED_APPROVALS` in the ruleset).
@@ -29,6 +29,7 @@ CODEOWNERS = ".github/CODEOWNERS"
 PROTECTED = [
     "AGENTS.md",
     "CLAUDE.md",
+    "GEMINI.md",
     ".claude/skills/x/SKILL.md",
     ".agents/skills/x/SKILL.md",
     "tools/agent_files/x.md",
@@ -62,7 +63,7 @@ PROTECTED = [
     "engine/core/backend.h",
     "scripts/gpu_queue.py",
 ]
-GUARDED_NAMES = ("AGENTS.md", "CLAUDE.md", "SKILL.md")
+GUARDED_NAMES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md", "SKILL.md")
 GUARDED_PREFIXES = (".claude/", ".agents/", ".github/", "tools/gates/", "tools/agent_files/")
 
 

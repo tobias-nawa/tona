@@ -22,7 +22,7 @@ and not `0`. Measurement switches and test hooks are listed at the end ([Diagnos
 
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
-| `TONA_BACKEND` | text | `auto` | Backend to create (`hip-gfx1200`, ...); `auto` takes the best tier for the model among those that accept the machine, then `engine/backends/auto_order.txt`; `--backend` wins; an unknown name stops the start and lists candidates. |
+| `TONA_BACKEND` | text | `auto` | Backend to create (`hip`, ...); `auto` takes the best tier for the model among those that accept the machine, then `engine/backends/auto_order.txt`; `--backend` wins; an unknown name stops the start and lists candidates. |
 | `TONA_METAL_SOURCES` | text | unset | Metal, development: kernel source directory (`engine/backends/metal/kernels`) compiled at start instead of `tona.metallib`. |
 | `TONA_DETERMINISTIC` | flag | off | Every batch width computes bit-identically (passes up to 4 tokens, no wide kernel). |
 | `TONA_WM_STATS` | flag | off | Measurement: the server prints per answer the model's own mean -log p and entropy of the tokens drawn ([text-mark.md](text-mark.md)). |

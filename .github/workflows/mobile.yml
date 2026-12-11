@@ -9,9 +9,12 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "mobile/**"
+      - "data/contracts/**"
       - "app/cmd/tona-app/**"
       - "app/internal/server/**"
       - "app/internal/sync/**"
+      - "app/internal/syncstore/**"
+      - "app/internal/httpx/**"
       - "app/internal/devices/**"
       - "app/internal/todos/**"
       - "app/internal/notes/**"
@@ -21,9 +24,12 @@ on:
     branches: [main]
     paths:
       - "mobile/**"
+      - "data/contracts/**"
       - "app/cmd/tona-app/**"
       - "app/internal/server/**"
       - "app/internal/sync/**"
+      - "app/internal/syncstore/**"
+      - "app/internal/httpx/**"
       - "app/internal/devices/**"
       - "app/internal/todos/**"
       - "app/internal/notes/**"

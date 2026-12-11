@@ -26,8 +26,10 @@ RAW_STR_RE = re.compile(r'R"([^(\s]{0,16})\(')
 CLASS_HEAD_RE = re.compile(
     r"(?<!\w)(?:enum\s+|friend\s+)?(?P<kind>struct|class)\s+"
     r"(?:(?:alignas\s*\([^)]*\)|\[\[[^\]]*\]\]|[A-Za-z_]\w*)\s+)*"
-    r"(?P<name>[A-Za-z_]\w*)\b"
+    r"(?:[A-Za-z_]\w*\s*::\s*)*"
+    r"(?!final\b)(?P<name>[A-Za-z_]\w*)\b"
 )
+ANON_RECORD_RE = re.compile(r"^(?:(?:mutable|const|volatile)\s+)*(?:struct|union|class)$")
 STD_LIST_RE = re.compile(r"\bstd\s*::\s*list\s*<")
 ITER_SUFFIX_RE = re.compile(r"^\s*::\s*(?:const_)?(?:reverse_)?iterator\b")
 USING_ALIAS_RE = re.compile(r"^using\s+([A-Za-z_]\w*)\s*=\s*(.+)$", re.S)
@@ -101,6 +103,31 @@ def _match_delim(text: str, start: int, opener: str, closer: str) -> int:
     return -1
 
 
+def _scan_class_header_end(code: str, start: int) -> tuple[int, str] | None:
+    """Scan past template arguments, final, and base-clauses to '{', returning (brace_pos, base_clause)."""
+    pos, n, colon_pos = start, len(code), -1
+    while pos < n:
+        ch = code[pos]
+        if ch == "<":
+            close = _match_delim(code, pos, "<", ">")
+            if close < 0 or not set(";{}").isdisjoint(code[pos:close]):
+                return None
+            pos = close + 1
+            continue
+        if ch == "{":
+            return pos, code[colon_pos + 1 : pos].strip() if colon_pos >= 0 else ""
+        if ch in ";=()>" or (ch == "," and colon_pos < 0):
+            return None
+        if ch == ":":
+            if code[pos : pos + 2] == "::":
+                pos += 2
+                continue
+            if colon_pos < 0:
+                colon_pos = pos
+        pos += 1
+    return None
+
+
 def _find_classes(code: str) -> list[ClassDef]:
     """Find every struct/class definition span in comment-stripped C++ code."""
     classes: list[ClassDef] = []
@@ -108,52 +135,56 @@ def _find_classes(code: str) -> list[ClassDef]:
         head = m.group(0)
         if head.startswith(("enum ", "enum\t", "enum\n", "friend ", "friend\t", "friend\n")):
             continue
-        name = m.group("name")
-        pos = m.end()
-        n = len(code)
-        while pos < n and code[pos] not in "{;>,)":
-            pos += 1
-        if pos >= n or code[pos] != "{":
+        header_end = _scan_class_header_end(code, m.end())
+        if header_end is None:
             continue
-        between = code[m.end() : pos].strip()
-        if "=" in between or "(" in between:
-            continue
+        pos, base_clause = header_end
         end_brace = _match_delim(code, pos, "{", "}")
         if end_brace < 0:
             continue
-        base_clause = between.split(":", 1)[1].strip() if ":" in between else ""
         line = code.count("\n", 0, m.start()) + 1
-        classes.append(ClassDef(name=name, line=line, base_clause=base_clause, body_start=pos + 1, body_end=end_brace))
+        classes.append(
+            ClassDef(name=m.group("name"), line=line, base_clause=base_clause, body_start=pos + 1, body_end=end_brace)
+        )
     return classes
+
+
+def _is_anonymous_record(chunk: str) -> bool:
+    """Return True when a brace-block header introduces an anonymous struct/union/class member."""
+    cleaned = ALIGNAS_RE.sub("", ATTR_RE.sub("", _clean_stmt(chunk)))
+    return bool(ANON_RECORD_RE.match(" ".join(cleaned.split())))
+
+
+def _append_brace_chunk(
+    stmts: list[tuple[int, str, bool]], text: str, start: int, brace: int, end_brace: int, base_line: int
+) -> None:
+    """Append a brace-ended statement, flattening anonymous struct/union/class members."""
+    chunk = text[start:brace].strip()
+    if not chunk:
+        return
+    if _is_anonymous_record(chunk):
+        inner_line = base_line + text.count("\n", 0, brace + 1)
+        stmts.extend(_split_top_level_statements(text[brace + 1 : end_brace], inner_line))
+    else:
+        stmts.append((base_line + text.count("\n", 0, start), chunk, True))
 
 
 def _split_top_level_statements(text: str, base_line: int) -> list[tuple[int, str, bool]]:
     """Split a block into top-level statements: (line, text, ended_with_brace)."""
     stmts: list[tuple[int, str, bool]] = []
-    i, n = 0, len(text)
-    start = 0
-    angle = 0
-    paren = 0
+    i, n, start, paren = 0, len(text), 0, 0
     while i < n:
         ch = text[i]
         if ch == "(":
             paren += 1
         elif ch == ")":
             paren = max(0, paren - 1)
-        elif ch == "<" and paren == 0:
-            angle += 1
-        elif ch == ">" and paren == 0 and angle > 0:
-            angle -= 1
         elif ch == "{":
             end_brace = _match_delim(text, i, "{", "}")
             if end_brace < 0:
                 break
-            chunk = text[start:i].strip()
-            if chunk:
-                stmts.append((base_line + text.count("\n", 0, start), chunk, True))
-            i = end_brace + 1
-            start = i
-            angle = 0
+            _append_brace_chunk(stmts, text, start, i, end_brace, base_line)
+            i = start = end_brace + 1
             paren = 0
             continue
         elif ch == ";" and paren == 0:
@@ -161,7 +192,6 @@ def _split_top_level_statements(text: str, base_line: int) -> list[tuple[int, st
             if chunk:
                 stmts.append((base_line + text.count("\n", 0, start), chunk, False))
             start = i + 1
-            angle = 0
         i += 1
     return stmts
 

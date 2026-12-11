@@ -41,14 +41,23 @@ def test_flags_raw_file_dsn_patterns():
     cases = [
         'dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)", p)',
         'dsn := "file:" + p + "?mode=ro"',
+        'dsn := "file:" /* comment */ + p',
         'dsn := "file://" + p',
         'dsn := "file::memory:?_pragma=foreign_keys(ON)"',
         "dsn := `file:/tmp/test.db?_pragma=journal_mode(WAL)`",
+        'dsn := "file:/var/lib/app.sqlite"',
+        'dsn := "file:/var/lib/app.sqlite3?mode=ro"',
         'u := url.URL{Scheme: "file", Path: p}',
+        'u.Scheme = "file"',
     ]
     for case in cases:
         problems = sqlite_open.check_file("app/internal/foo/dsn.go", f"package foo\nfunc f(p string) {{ {case} }}\n")
         assert problems, f"expected violation for: {case}"
+
+
+def test_allows_scheme_equality_comparison():
+    src = 'package foo\nfunc isFile(u url.URL) bool { return u.Scheme == "file" }\n'
+    assert sqlite_open.check_file("app/internal/foo/check.go", src) == []
 
 
 def test_ignores_comments_and_non_sqlite_file_urls_or_errors():

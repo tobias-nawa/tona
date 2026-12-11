@@ -93,7 +93,10 @@ CASES = [
     ("scripts/ab.py", {"py"}),
     ("scripts/ci-windows-toolchain.ps1", {"ci", "py"}),
     ("app/ui/index.html", {"app", "py"}),
+    ("data/contracts/sync.schema.json", {"app", "py"}),
     ("toolchain/go.toml", {"app", "shared", "cpp", "py"}),
+    ("toolchain/pdfium.toml", {"app", "shared", "cpp", "py"}),
+    ("scripts/pdfium.sh", {"app", "shared", "cpp", "py"}),
     (".github/CODEOWNERS", {"py"}),
     (".github/workflows/tests.yml", {"ci", "py"}),
     (".pre-commit-config.yaml", {"ci", "shared", "cpp", "py"}),
@@ -267,6 +270,12 @@ def test_draft_guards_stay():
 def test_fuzz_and_installer_jobs():
     assert areas_read(job_conditions("fuzz")["fuzz"]) == {"shared", "parsers", "ci"}
     assert areas_read(job_conditions("check")["installer"]) == {"shared", "installer", "ci"}
+
+
+def test_mobile_workflow_watches_contracts_syncstore_and_httpx():
+    text = (ROOT / ".github/workflows/mobile.yml").read_text(encoding="utf-8")
+    for pattern in ('"data/contracts/**"', '"app/internal/syncstore/**"', '"app/internal/httpx/**"'):
+        assert text.count(pattern) == 2, f"expected {pattern} in both pull_request and push paths"
 
 
 def test_every_area_a_job_reads_is_an_output_of_its_changes_job():

@@ -102,3 +102,30 @@ def test_repo_check_passes_and_catches_missing_extra_and_translatable_false(repo
     assert any("extra key 'extra'" in p for p in problems)
     assert any("values-fr/strings.xml" in p and "format placeholder mismatch" in p for p in problems)
     assert mobile_i18n.main() == 1
+
+
+def test_ios_tona_app_and_tona_core_parity(repo):
+    en_base = '"a" = "Hello {name}";\n"b" = "Count %lld";\n'
+    de_base = '"a" = "Hallo {name}";\n"b" = "Anzahl %lld";\n'
+    write(repo, "mobile/ios/Sources/TonaApp/Resources/en.lproj/Localizable.strings", en_base)
+    write(repo, "mobile/ios/Sources/TonaApp/Resources/de.lproj/Localizable.strings", de_base)
+    write(repo, "mobile/ios/Sources/TonaCore/Resources/en.lproj/Localizable.strings", en_base)
+    write(repo, "mobile/ios/Sources/TonaCore/Resources/de.lproj/Localizable.strings", de_base)
+    commit_all(repo)
+    assert mobile_i18n.main() == 0
+
+    write(
+        repo,
+        "mobile/ios/Sources/TonaApp/Resources/en.lproj/Localizable.strings",
+        en_base + '"only_app" = "App only";\n',
+    )
+    write(
+        repo,
+        "mobile/ios/Sources/TonaApp/Resources/de.lproj/Localizable.strings",
+        de_base + '"only_app" = "Nur App";\n',
+    )
+    commit_all(repo)
+    problems, _ = mobile_i18n.check_repo(repo)
+    assert any("TonaCore/Resources/en.lproj" in p and "missing key 'only_app'" in p for p in problems)
+    assert any("TonaCore/Resources/de.lproj" in p and "missing key 'only_app'" in p for p in problems)
+    assert mobile_i18n.main() == 1

@@ -88,6 +88,22 @@ def check_record(stem: str, rec: dict, allowed_tasks: set[str]) -> list[str]:
     return problems
 
 
+def _check_target_name(where: str, item: dict, path: object, seen_names: set[str]) -> list[str]:
+    save_as = item.get("save_as")
+    if save_as is not None:
+        if not isinstance(save_as, str) or not save_as.strip():
+            return [f"{where}: save_as must be a non-empty string"]
+        target = save_as
+    elif isinstance(path, str) and path.strip():
+        target = Path(path).name
+    else:
+        return []
+    if target in seen_names:
+        return [f"{where}: duplicate target filename {target!r}"]
+    seen_names.add(target)
+    return []
+
+
 def check_catalog_file(model_id: str, idx: int, item: dict, seen_names: set[str]) -> list[str]:
     problems: list[str] = []
     where = f"models.toml/{model_id}/files[{idx}]"
@@ -107,10 +123,7 @@ def check_catalog_file(model_id: str, idx: int, item: dict, seen_names: set[str]
         file_rev = item.get("revision", "")
         if not isinstance(file_rev, str) or not HEX40.match(file_rev):
             problems.append(f"{where}: file revision {file_rev!r} must be a 40-char lowercase hex SHA")
-    target = item.get("save_as") or Path(path).name
-    if target in seen_names:
-        problems.append(f"{where}: duplicate target filename {target!r}")
-    seen_names.add(target)
+    problems.extend(_check_target_name(where, item, path, seen_names))
     return problems
 
 
@@ -187,6 +200,12 @@ def check_offer_card(model_id: str, card: dict, catalog: dict, records: dict[str
         problems.append(f"{where}: listed model must have tested = true in toolchain/models.toml")
     if listed and entry.get("repo") == "UNPUBLISHED":
         problems.append(f"{where}: listed model cannot have repo = UNPUBLISHED in toolchain/models.toml")
+    if listed:
+        for idx, item in enumerate(entry.get("files") or []):
+            if isinstance(item, dict) and item.get("repo") == "UNPUBLISHED":
+                problems.append(
+                    f"{where}: listed model cannot have files[{idx}].repo = UNPUBLISHED in toolchain/models.toml"
+                )
     rec_id = card.get("modeldb", "")
     rec = records.get(rec_id)
     if rec is None:
@@ -220,7 +239,14 @@ def check_card_against_record(where: str, card: dict, entry: dict, rec: dict) ->
             problems.append(
                 f"{where}: offer task {offer_task!r} has no matching task in modeldb {rec_id!r} ({sorted(rec_tasks)})"
             )
-    for var in rec.get("variants") or []:
+    variants = rec.get("variants")
+    if variants is not None and not isinstance(variants, list):
+        problems.append(f"{where}: variants in modeldb {rec_id!r} must be a list")
+        variants = []
+    for var in variants or []:
+        if not isinstance(var, dict):
+            problems.append(f"{where}: variant entry in modeldb {rec_id!r} must be an object")
+            continue
         if var.get("repo") == entry.get("repo") and var.get("revision") and var["revision"] != entry.get("revision"):
             problems.append(
                 f"{where}: revision drift vs modeldb {rec_id!r} "
@@ -239,7 +265,8 @@ def check_offer_sync(offer: dict, catalog: dict, records: dict[str, dict]) -> li
             mid = item.get(key)
             if mid and mid not in offer_models:
                 problems.append(f"offer.json/offers: {key} model {mid!r} has no card under models")
-            if mid and (mid not in catalog or catalog[mid].get("kind") != "model"):
+            cat_entry = catalog.get(mid) if mid else None
+            if mid and (not isinstance(cat_entry, dict) or cat_entry.get("kind") != "model"):
                 problems.append(f"offer.json/offers: {key} model {mid!r} is missing from toolchain/models.toml")
     return problems
 

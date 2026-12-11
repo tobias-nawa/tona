@@ -54,6 +54,7 @@ def test_the_real_file_keeps_the_protected_paths_with_the_maintainer():
 @pytest.mark.parametrize(
     "path",
     [
+        "GEMINI.md",
         "scripts/ci-changes.sh",
         "scripts/ci-main-health.sh",
         "scripts/ci-windows-toolchain.ps1",
@@ -70,6 +71,20 @@ def test_the_real_file_keeps_the_protected_paths_with_the_maintainer():
 def test_ci_and_privileged_scripts_are_maintainer_owned(path):
     assert owners(REAL, path) == [M]
     assert path in codeowners.PROTECTED
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "engine/backends/foo/GEMINI.md",
+        "tools/tests/test_sqlite_open.py",
+        "tools/tests/test_list_iter_move_only.py",
+        "tools/tests/test_modeldb_sync.py",
+        "tools/tests/test_mobile_i18n.py",
+    ],
+)
+def test_gemini_and_all_gate_tests_are_maintainer_owned(path):
+    assert owners(REAL, path) == [M]
 
 
 def test_a_backend_owner_without_a_line_for_agents_md_is_caught():

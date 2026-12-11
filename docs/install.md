@@ -149,10 +149,10 @@ just install
 
 | Platform | Needs | Backend | CI job |
 |---|---|---|---|
-| Linux, AMD | ROCm toolchain from `scripts/setup.sh` | `hip-gfx1200` (supported) | `engine-cpu-tests`, `ubuntu-no-gpu` |
+| Linux, AMD | ROCm toolchain from `scripts/setup.sh` | `hip` (supported) | `engine-cpu-tests`, `ubuntu-no-gpu` |
 | Linux, no GPU | the same, `--no-gpu` | `cpu` (tests only) | `ubuntu-no-gpu`, `e2e-cpu` |
 | Linux, NVIDIA | CUDA Toolkit 13.0 or newer | CUDA (supported) | `build-linux-cuda` (release) |
-| Windows | Visual Studio, CMake, Ninja, OpenSSL | `cpu` (tests), or CUDA (supported) | `engine-windows`, `engine-windows-cuda` |
+| Windows | Visual Studio, CMake, Ninja, OpenSSL | `cpu` (tests), CUDA or AMD HIP (supported) | `engine-windows`, `engine-windows-cuda` |
 | macOS | Xcode tools, Homebrew packages | Metal (supported) | `engine-macos` |
 
 ### Linux, AMD (ROCm)
@@ -229,8 +229,8 @@ Blackwell. `just lint` and `just test` need `scripts/setup.sh --no-gpu` as above
 
 Native Windows 11, no WSL. CI builds and tests the engine, `tona.exe` and the installer without a GPU (job
 `engine-windows`, including `e2e_cpu.py`); the CUDA backend compiles and links in CI without a device (job
-`engine-windows-cuda`), and the release build runs as a dry run (job `release-build-windows`). The backend runs on
-NVIDIA GPUs ([windows.md](use/windows.md)).
+`engine-windows-cuda`), and the release build runs as a dry run (job `release-build-windows`). Windows supports both
+NVIDIA CUDA and AMD HIP (RX 7700/7800 XT, RX 9060 XT, RX 9070 / R9700 on Linux and Windows; [windows.md](use/windows.md)).
 
 Prerequisites:
 
@@ -306,7 +306,6 @@ measurement: `python tools\hw_report.py` and `python tools\quiet_check.py`.
 | `tona start` | model loaded in 15.4 s |
 | OpenAI and Anthropic chat | HTTP 200 with the key, 401 without |
 | `tona stop`, `restart`, `autostart on` / `off`, `doctor`, `status` | work |
-| `tona uninstall`, the PATH step of the setup | not proven: the uninstall fix was not re-run |
 
 ### macOS (Metal)
 

@@ -25,11 +25,12 @@ MIGRATE_PREFIX = "app/internal/migrate/"
 ALLOWED_SQL_OPEN = {"app/internal/backup/sqlite.go"}
 
 SQL_OPEN_RE = re.compile(r'\bsql\.Open\s*\(\s*(?:"sqlite3?"|`sqlite3?`)')
-URL_FILE_SCHEME_RE = re.compile(r'\bScheme\s*:\s*(?:"file"|`file`)')
+URL_FILE_SCHEME_RE = re.compile(r'\bScheme\s*(?::|=(?!=))\s*(?:"file"|`file`)')
 SQLITE_DSN_HINT_RE = re.compile(
-    r":memory:|%[sqv]|\.db(?:\b|\?|$)|[?&](?:_pragma|_txlock|mode|cache|immutable|_busy_timeout|_journal_mode|_foreign_keys)=",
+    r":memory:|%[sqv]|\.(?:db|sqlite3?)(?:\b|\?|$)|[?&](?:_pragma|_txlock|mode|cache|immutable|_busy_timeout|_journal_mode|_foreign_keys)=",
     re.IGNORECASE,
 )
+WS_RE = re.compile(r"\s*")
 
 
 def _read_quoted(source: str, start: int, quote: str) -> int:
@@ -41,10 +42,10 @@ def _read_quoted(source: str, start: int, quote: str) -> int:
 
 
 def _scan_go_tokens(source: str) -> tuple[str, list[tuple[int, str, int]]]:
-    """Strip Go comments while preserving newlines and collect string literals as (line, value, end_index)."""
+    """Strip Go comments while preserving newlines and collect string literals as (line, value, code_end_index)."""
     out: list[str] = []
     strings: list[tuple[int, str, int]] = []
-    i, n, line = 0, len(source), 1
+    i, n, line, out_len = 0, len(source), 1, 0
     while i < n:
         ch, two = source[i], source[i : i + 2]
         if two == "//":
@@ -54,30 +55,37 @@ def _scan_go_tokens(source: str) -> tuple[str, list[tuple[int, str, int]]]:
             end = source.find("*/", i + 2)
             stop = n if end < 0 else end + 2
             nl = source.count("\n", i, stop)
-            out.append("\n" * nl + " ")
+            rep = "\n" * nl + " "
+            out.append(rep)
+            out_len += len(rep)
             line += nl
             i = stop
         elif ch == '"':
             end = _read_quoted(source, i, '"')
             lit = source[i:end]
             out.append(lit)
-            strings.append((line, lit[1:-1] if len(lit) >= 2 and lit.endswith('"') else lit[1:], end))
+            out_len += len(lit)
+            strings.append((line, lit[1:-1] if len(lit) >= 2 and lit.endswith('"') else lit[1:], out_len))
             i = end
         elif ch == "`":
             end = source.find("`", i + 1)
             stop = n if end < 0 else end + 1
             lit = source[i:stop]
             out.append(lit)
-            strings.append((line, lit[1:-1] if len(lit) >= 2 and lit.endswith("`") else lit[1:], stop))
+            out_len += len(lit)
+            strings.append((line, lit[1:-1] if len(lit) >= 2 and lit.endswith("`") else lit[1:], out_len))
             line += lit.count("\n")
             i = stop
         elif ch == "'":
             end = _read_quoted(source, i, "'")
-            out.append(source[i:end])
+            lit = source[i:end]
+            out.append(lit)
+            out_len += len(lit)
             i = end
         else:
             line += ch == "\n"
             out.append(ch)
+            out_len += 1
             i += 1
     return "".join(out), strings
 
@@ -115,7 +123,8 @@ def check_file(rel: str, source: str) -> list[str]:
                 f"{rel}:{line}: raw sql.Open for SQLite outside app/internal/migrate/ (use migrate.OpenSQLite)"
             )
     for line, val, end_idx in strings:
-        if _is_raw_sqlite_file_dsn(val, source[end_idx : end_idx + 16]):
+        ws_end = WS_RE.match(code, end_idx).end()
+        if _is_raw_sqlite_file_dsn(val, code[ws_end : ws_end + 16]):
             problems.append(
                 f"{rel}:{line}: raw file: SQLite DSN construction (use migrate.SQLiteDSN or migrate.OpenSQLite)"
             )

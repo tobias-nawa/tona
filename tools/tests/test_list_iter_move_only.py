@@ -127,6 +127,70 @@ struct BadBrace {
     assert "BadBrace" in problems[0]
 
 
+def test_catches_template_base_and_multiple_inheritance():
+    src = """\
+struct BadTemplated : Base<int> {
+    std::list<int>::iterator it;
+};
+struct BadMulti : public A<int, double>, private B {
+    std::list<int>::const_iterator it;
+};
+struct GoodMultiNonCopyable : public Base<int>, private NonCopyable {
+    std::list<int>::iterator it;
+};
+"""
+    problems = gate.check_file("engine/core/bases.h", src)
+    assert len(problems) == 2
+    assert any("BadTemplated" in p for p in problems)
+    assert any("BadMulti" in p for p in problems)
+
+
+def test_handles_final_classes_without_capturing_final_as_name():
+    src = """\
+struct BadFinal final {
+    std::list<int>::iterator it;
+};
+class GoodFinal final : public Base<int> {
+public:
+    GoodFinal(const GoodFinal&) = delete;
+    GoodFinal& operator=(const GoodFinal&) = delete;
+private:
+    std::list<int>::iterator it_;
+};
+"""
+    problems = gate.check_file("engine/core/final_cls.h", src)
+    assert len(problems) == 1
+    assert "BadFinal" in problems[0]
+    assert "final stores" not in problems[0]
+
+
+def test_catches_anonymous_nested_struct_and_union_members():
+    src = """\
+struct OuterBad {
+    struct {
+        std::list<int>::iterator it;
+    } inner;
+};
+struct OuterUnionBad {
+    union {
+        std::list<int>::iterator it;
+        int tag;
+    } slot;
+};
+struct OuterGood {
+    OuterGood(const OuterGood&) = delete;
+    OuterGood& operator=(const OuterGood&) = delete;
+    struct {
+        std::list<int>::iterator it;
+    } inner;
+};
+"""
+    problems = gate.check_file("engine/core/anon.h", src)
+    assert len(problems) == 2
+    assert any("OuterBad" in p for p in problems)
+    assert any("OuterUnionBad" in p for p in problems)
+
+
 def test_cli_runs_on_repo(repo):
     write(
         repo,

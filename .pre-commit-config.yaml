@@ -103,14 +103,14 @@ repos:
         language: python
         entry: python tools/gates/agent_files.py --check
         pass_filenames: false
-        files: ^(tools/agent_files/|\.agents/|\.claude/|\.github/skills/|.*AGENTS\.md$|.*/CLAUDE\.md$|^GEMINI\.md$)
+        files: ^(tools/agent_files/|\.agents/|\.claude/|\.github/skills/|.*AGENTS\.md$|(^|.*/)CLAUDE\.md$|^GEMINI\.md$)
 
       # Text a reviewer cannot see but an agent reads, in the files agents load (tools/gates/hidden_chars.py).
       - id: hidden-chars
         name: no hidden characters or comments in agent-facing files
         language: python
         entry: python tools/gates/hidden_chars.py
-        files: ^(.*/)?(AGENTS|CLAUDE|SKILL)\.md$|^(\.claude|\.agents|\.cursor|\.github/skills|\.github/ISSUE_TEMPLATE|tools/agent_files|data/modeldb|bench|scripts)/|^\.github/PULL_REQUEST_TEMPLATE|^docs/contribute/optimize-for-your-hardware\.md$
+        files: ^(.*/)?(AGENTS|CLAUDE|GEMINI|SKILL)\.md$|^(\.claude|\.agents|\.cursor|\.github/skills|\.github/ISSUE_TEMPLATE|tools/agent_files|data/modeldb|bench|scripts)/|^\.github/PULL_REQUEST_TEMPLATE|^docs/contribute/optimize-for-your-hardware\.md$
 
       # Every dependency pinned (hash, SHA, exact tag) and listed with its licence in docs/contribute/licenses.md (tools/gates/dependencies.py).
       - id: dependencies
@@ -126,7 +126,7 @@ repos:
         language: python
         entry: python tools/gates/codeowners.py
         pass_filenames: false
-        files: ^\.github/|(AGENTS|CLAUDE|SKILL)\.md$|^(\.claude|\.agents|tools/gates)/
+        files: ^\.github/|(AGENTS|CLAUDE|GEMINI|SKILL)\.md$|^(\.claude|\.agents|tools/gates|tools/agent_files)/
 
       # Trailer rules of AGENTS.md at commit time; CI checks every commit of a pull request again (check.yml, job commits).
       - id: commit-trailers
@@ -181,7 +181,7 @@ repos:
         name: no per-architecture branches in shared code (switch over ArchId, kernel headers)
         language: python
         entry: python tools/gates/arch_isolation.py
-        files: ^engine/.*\.(cpp|h|hpp|hip|cu)$
+        files: ^engine/.*\.(cpp|h|hpp|hip|cu|cuh|mm|metal)$
 
       - id: list-iter-move-only
         name: types storing std::list iterators are non-copyable
