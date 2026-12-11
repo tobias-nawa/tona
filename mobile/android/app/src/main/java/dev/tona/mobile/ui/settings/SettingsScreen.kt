@@ -150,7 +150,7 @@ private fun SyncSettingsSection(state: TonaUiState, viewModel: TonaAppViewModel)
         Switch(
             modifier = Modifier.testTag(TestTags.SETTINGS_OFFLINE_TOGGLE),
             checked = !state.syncStatus.isOnline,
-            onCheckedChange = { offline -> viewModel.setOfflineOverride(offline) },
+            onCheckedChange = { offline -> viewModel.setOfflineOverride(if (offline) true else null) },
             colors = SwitchDefaults.colors(
                 checkedThumbColor = colors.sheet,
                 checkedTrackColor = colors.accent,

@@ -213,6 +213,15 @@ internal object SyncMutations {
         val rejectedNotices: List<String>,
     )
 
+    private class PushBatchAccumulator(
+        val pendingNotePaths: Set<String>,
+        val now: Long,
+    ) {
+        val acceptedNoteRevs = LinkedHashMap<String, Long>()
+        val conflictedNotePaths = LinkedHashSet<String>()
+        val newlyQuarantined = mutableListOf<QuarantinedSyncOp>()
+    }
+
     fun applyPushBatch(
         cur: WorkspaceSnapshot,
         batch: List<SyncOperation>,
@@ -221,44 +230,77 @@ internal object SyncMutations {
     ): PushBatchOutcome {
         val opById = batch.associateBy { it.opId }
         val settledIds = resp.results.filter { it.status in SETTLED_STATUSES }.map { it.opId }.toSet()
+        val remainingOutbox = cur.outbox.filterNot { it.opId in settledIds }
+        val pendingNotePaths = remainingOutbox
+            .filter { it.kind == SyncOpKind.NOTE_SAVE }
+            .map { it.entityId }
+            .toSet()
         val conflicts = resp.results.mapNotNull { it.conflictCopyPath?.takeIf { p -> p.isNotBlank() } }
-        val acceptedNoteRevs = LinkedHashMap<String, Long>()
-        val newlyQuarantined = mutableListOf<QuarantinedSyncOp>()
+        val acc = PushBatchAccumulator(pendingNotePaths, now)
         for (res in resp.results) {
             val op = opById[res.opId] ?: continue
-            if (op.kind == SyncOpKind.NOTE_SAVE && res.status in ACCEPTED_STATUSES && res.rev > 0L) {
-                acceptedNoteRevs[op.entityId] = res.rev
-            } else if (res.status == STATUS_REJECTED) {
-                newlyQuarantined.add(
-                    QuarantinedSyncOp(
-                        opId = op.opId,
-                        kind = op.kind,
-                        entityId = op.entityId,
-                        error = res.error.orEmpty(),
-                        quarantinedAtMs = now,
-                    ),
-                )
-            }
+            recordPushResult(op, res, acc)
         }
-        val updatedNotes = if (acceptedNoteRevs.isEmpty()) {
-            cur.notes
-        } else {
-            cur.notes.map { n ->
-                val newRev = acceptedNoteRevs[n.path] ?: acceptedNoteRevs[n.id]
-                if (newRev != null) n.copy(syncRev = newRev) else n
-            }
-        }
-        val quarantined = (cur.quarantinedOps + newlyQuarantined).takeLast(MAX_QUARANTINED_OPS)
-        val notices = newlyQuarantined.map { q ->
+        val updatedNotes = applyNotePushOutcomes(cur.notes, acc.acceptedNoteRevs, acc.conflictedNotePaths)
+        val quarantined = (cur.quarantinedOps + acc.newlyQuarantined).takeLast(MAX_QUARANTINED_OPS)
+        val notices = acc.newlyQuarantined.map { q ->
             val reason = q.error.ifBlank { "rejected" }
             "${q.kind} (${q.entityId}): $reason"
         }
         val next = cur.copy(
             notes = updatedNotes,
-            outbox = cur.outbox.filterNot { it.opId in settledIds },
+            outbox = remainingOutbox,
             quarantinedOps = quarantined,
         )
         return PushBatchOutcome(next, settledIds, conflicts, notices)
+    }
+
+    private fun recordPushResult(
+        op: SyncOperation,
+        res: SyncPushOpResult,
+        acc: PushBatchAccumulator,
+    ) {
+        if (op.kind == SyncOpKind.NOTE_SAVE && res.status in ACCEPTED_STATUSES) {
+            acc.conflictedNotePaths.remove(op.entityId)
+            if (res.rev > 0L) acc.acceptedNoteRevs[op.entityId] = res.rev
+            return
+        }
+        if (op.kind == SyncOpKind.NOTE_SAVE && res.status == STATUS_CONFLICT_COPY) {
+            if (op.entityId !in acc.pendingNotePaths) {
+                acc.acceptedNoteRevs.remove(op.entityId)
+                acc.conflictedNotePaths.add(op.entityId)
+            }
+            return
+        }
+        if (res.status == STATUS_REJECTED) {
+            acc.newlyQuarantined.add(
+                QuarantinedSyncOp(
+                    opId = op.opId,
+                    kind = op.kind,
+                    entityId = op.entityId,
+                    error = res.error.orEmpty(),
+                    quarantinedAtMs = acc.now,
+                ),
+            )
+        }
+    }
+
+    private fun applyNotePushOutcomes(
+        notes: List<CachedNote>,
+        acceptedNoteRevs: Map<String, Long>,
+        conflictedNotePaths: Set<String>,
+    ): List<CachedNote> {
+        if (acceptedNoteRevs.isEmpty() && conflictedNotePaths.isEmpty()) return notes
+        return notes.map { n ->
+            if (n.path in conflictedNotePaths || n.id in conflictedNotePaths) {
+                // Rejected client draft was preserved as a conflict copy; invalidate local text and
+                // rev so opening or pulling the note fetches the server's authoritative revision.
+                n.copy(content = "", syncRev = 0L, contentRev = "", versions = emptyList())
+            } else {
+                val newRev = acceptedNoteRevs[n.path] ?: acceptedNoteRevs[n.id]
+                if (newRev != null) n.copy(syncRev = newRev) else n
+            }
+        }
     }
 
     fun quarantineOp(
@@ -328,9 +370,10 @@ internal object SyncMutations {
         )
     }
 
+    private const val STATUS_CONFLICT_COPY = "conflict_copy"
     private const val STATUS_REJECTED = "rejected"
     private const val UPLOAD_KIND = "document.upload"
     private val ACCEPTED_STATUSES = setOf("applied", "duplicate", "ok")
-    private val SETTLED_STATUSES = setOf("applied", "duplicate", "ok", "conflict_copy", STATUS_REJECTED)
+    private val SETTLED_STATUSES = setOf("applied", "duplicate", "ok", STATUS_CONFLICT_COPY, STATUS_REJECTED)
     private const val MAX_QUARANTINED_OPS = 50
 }

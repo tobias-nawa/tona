@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -179,7 +180,10 @@ private fun SearchResultsList(
     LazyColumn(modifier = modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
         grouped.forEach { (kind, groupHits) ->
             item(key = "hdr-$kind") { SearchGroupHeader(kind, groupHits.size) }
-            items(groupHits, key = { "${it.kind}-${it.id}" }) { hit ->
+            itemsIndexed(
+                items = groupHits,
+                key = { idx, hit -> "${hit.kind}-${hit.id.ifBlank { idx.toString() }}-$idx" },
+            ) { _, hit ->
                 SearchHitRow(hit) {
                     when (hit.kind) {
                         "note" -> viewModel.openNote(hit.id)

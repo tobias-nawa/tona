@@ -110,9 +110,10 @@ internal class AuthCoordinator(
     }
 
     fun enterOfflineDemo() {
-        bootstrapJob?.cancel()
+        host.cancelSessionJobs()
         stopDiscovery()
         host.client = null
+        syncEngine.attachTransport(null)
         loadSeededWorkspace(
             offlineDemo = true,
             server = ServerProfile(host.str(R.string.connected_demo), "", "", "Demo"),
@@ -136,7 +137,7 @@ internal class AuthCoordinator(
         server: ServerProfile,
         transport: SyncTransport?,
     ) {
-        if (transport != null) syncEngine.attachTransport(transport)
+        syncEngine.attachTransport(transport)
         val (todos, notes, docs, chats) = TonaRemoteActions.applySeededWorkspace(
             host.state,
             syncEngine,

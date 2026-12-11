@@ -55,7 +55,7 @@ object PairingUrl {
                 "Cleartext HTTP is only allowed on private LAN addresses. Use HTTPS for public hosts.",
             )
         }
-        val port = uri.port.takeIf { it in 1..65535 }
+        val port = normalizePort(scheme, uri.port)
         val token = extractToken(uri.rawFragment)
         if (requireToken && token == null) {
             return PairingParseResult.Invalid("QR code is missing a valid pairing token.")
@@ -99,6 +99,12 @@ object PairingUrl {
             (a == 192 && b == 168) ||
             (a == 172 && b in 16..31) ||
             (a == 100 && b in 64..127)
+    }
+
+    private fun normalizePort(scheme: String, rawPort: Int): Int? {
+        if (rawPort !in 1..65535) return null
+        val isDefault = (scheme == "http" && rawPort == 80) || (scheme == "https" && rawPort == 443)
+        return if (isDefault) null else rawPort
     }
 
     private fun extractToken(rawFragment: String?): String? {

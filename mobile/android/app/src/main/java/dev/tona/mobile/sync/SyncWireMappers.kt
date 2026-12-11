@@ -8,6 +8,7 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -100,14 +101,18 @@ internal object SyncWireMappers {
         )
     }
 
+    internal fun parseFieldClocks(obj: JsonObject?): Map<String, Long> =
+        obj.orEmpty().mapNotNull { (k, v) ->
+            if (k == "due_bucket" || k == "due_label") return@mapNotNull null
+            val prim = v as? JsonPrimitive ?: return@mapNotNull null
+            val ts = parseTimestampMs(prim.contentOrNull, prim.longOrNull) ?: return@mapNotNull null
+            k to ts
+        }.toMap()
+
     private fun parseCachedTodo(obj: JsonObject?): CachedTodo? {
         if (obj == null) return null
         val id = obj.str("id").ifBlank { return null }
-        val clocks = (obj["field_clocks"] as? JsonObject).orEmpty().mapNotNull { (k, v) ->
-            if (k == "due_bucket" || k == "due_label") return@mapNotNull null
-            val ts = parseTimestampMs(v.jsonPrimitive.contentOrNull, v.jsonPrimitive.longOrNull) ?: return@mapNotNull null
-            k to ts
-        }.toMap()
+        val clocks = parseFieldClocks(obj["field_clocks"] as? JsonObject)
         val steps = (obj["subtasks"] as? JsonArray).orEmpty().mapNotNull { st ->
             val so = st as? JsonObject ?: return@mapNotNull null
             CachedTodoStep(text = so.str("text"), done = so.bool("done"))

@@ -22,6 +22,7 @@ public actor SyncEngine {
     private var lastErrorMessage: String?
     private var recentUploadedDocuments: [String: TonaDocument] = [:]
     private var subscribers: [UUID: AsyncStream<SyncSnapshot>.Continuation] = [:]
+    private var reachabilityMonitoringActive: Bool = false
 
     #if canImport(Network)
     private var pathMonitor: NWPathMonitor?
@@ -51,9 +52,16 @@ public actor SyncEngine {
         await broadcastSnapshot()
     }
 
+    public var isReachabilityMonitoringActive: Bool {
+        reachabilityMonitoringActive
+    }
+
     public func startReachabilityMonitoring() {
         #if canImport(Network)
-        guard pathMonitor == nil else { return }
+        guard pathMonitor == nil else {
+            reachabilityMonitoringActive = true
+            return
+        }
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
             let reachable = path.status == .satisfied
@@ -64,6 +72,7 @@ public actor SyncEngine {
         monitor.start(queue: monitorQueue)
         pathMonitor = monitor
         #endif
+        reachabilityMonitoringActive = true
     }
 
     public func stopReachabilityMonitoring() {
@@ -71,6 +80,7 @@ public actor SyncEngine {
         pathMonitor?.cancel()
         pathMonitor = nil
         #endif
+        reachabilityMonitoringActive = false
     }
 
     public func setManualOffline(_ offline: Bool) async {

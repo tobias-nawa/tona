@@ -103,6 +103,8 @@ class TonaAppViewModel internal constructor(
 
     fun setOfflineOverride(offline: Boolean?) = sync.setOfflineOverride(offline)
 
+    fun flushPendingWrites() = sync.flushPendingWrites()
+
     fun syncNow() = sync.syncNow()
 
     fun dismissConflictNotice() = sync.dismissConflictNotice()

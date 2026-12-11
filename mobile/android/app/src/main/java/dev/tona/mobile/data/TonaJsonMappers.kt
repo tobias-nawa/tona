@@ -3,17 +3,20 @@
 
 package dev.tona.mobile.data
 
+import dev.tona.mobile.sync.SyncWireMappers
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import java.util.Locale
 
 internal object TonaJsonMappers {
     val json = Json {
@@ -81,7 +84,7 @@ internal object TonaJsonMappers {
             id = id,
             title = title,
             group = "today",
-            updated = formatShortTime(root.str("updated_at")),
+            updated = formatShortTime(root.str("updated").ifBlank { root.str("updated_at") }),
             messages = msgs,
             widgets = emptyList(),
         )
@@ -153,17 +156,25 @@ internal object TonaJsonMappers {
                 val so = st as? JsonObject ?: return@mapNotNull null
                 TodoStep(text = so.str("title").ifBlank { so.str("text") }, done = so.bool("done"))
             }
+            val bucket = obj.str("due_bucket").ifBlank { "today" }
+            val due = if (bucket == "none") "" else obj.str("due_date").ifBlank { obj.str("due_label") }
+            val deletedPrim = obj["deleted_at"] as? JsonPrimitive
+            val deletedAt = SyncWireMappers.parseTimestampMs(deletedPrim?.contentOrNull, deletedPrim?.longOrNull)
             TodoItem(
                 id = id,
                 title = obj.str("title"),
                 done = obj.bool("done") || obj.str("status") == "done",
-                bucket = obj.str("due_bucket").ifBlank { "today" },
-                due = obj.str("due_date").ifBlank { "Today" },
+                bucket = bucket,
+                due = due,
                 listName = obj.str("list_name").ifBlank { "General" },
                 sourceType = obj.str("source_kind").ifBlank { null },
                 sourceId = obj.str("source_ref").ifBlank { null },
                 sourceLabel = obj.str("source_label").ifBlank { null },
                 steps = steps,
+                sortKey = obj.str("sort_key").ifBlank { "V" },
+                fieldClocks = SyncWireMappers.parseFieldClocks(obj["field_clocks"] as? JsonObject),
+                deletedAt = deletedAt,
+                syncRev = obj.long("sync_rev", 0L),
             )
         }
     }
@@ -179,24 +190,69 @@ internal object TonaJsonMappers {
 
     internal fun parseDocumentObject(obj: JsonObject): DocumentItem? {
         val id = obj.str("id").ifBlank { return null }
-        val fields = (obj["fields"] as? JsonObject).orEmpty().map { (k, v) ->
-            DocumentLineItem(label = k, amount = v.primStr())
-        }
+        val filename = obj.str("orig_name").ifBlank { obj.str("filename") }
         val currency = obj.str("currency")
         val amount = obj.str("amount")
+        val pages = obj.int("page_count", obj.int("pages", 1))
         val formattedAmount = if (amount.isNotBlank() && currency.isNotBlank()) "$currency $amount" else amount
         return DocumentItem(
             id = id,
-            title = obj.str("title").ifBlank { obj.str("filename") },
-            filename = obj.str("filename"),
+            title = obj.str("title").ifBlank { filename },
+            filename = filename,
             folder = obj.str("folder").ifBlank { "Inbox" },
-            date = obj.str("doc_date").ifBlank { obj.str("deadline") },
-            amount = formattedAmount.ifBlank { "${obj.int("pages", 1)} pp" },
-            pages = obj.int("pages", 1),
+            date = obj.str("doc_date").ifBlank { obj.str("updated_at").ifBlank { obj.str("created_at") } },
+            amount = formattedAmount.ifBlank { "$pages pp" },
+            pages = pages,
             summary = obj.str("summary"),
-            lineItems = fields,
+            lineItems = parseDocumentLineItems(obj, currency),
         )
     }
+
+    private fun parseDocumentLineItems(obj: JsonObject, docCurrency: String): List<DocumentLineItem> {
+        val fromLines = parseLineItemArray(obj["line_items"] as? JsonArray, docCurrency)
+        if (fromLines.isNotEmpty()) return fromLines
+        return when (val fieldsEl = obj["fields"]) {
+            is JsonArray -> parseFieldArray(fieldsEl)
+            is JsonObject -> fieldsEl.map { (k, v) -> DocumentLineItem(label = k, amount = v.primStr()) }
+            else -> emptyList()
+        }
+    }
+
+    private fun parseLineItemArray(arr: JsonArray?, docCurrency: String): List<DocumentLineItem> =
+        arr.orEmpty().mapNotNull { el ->
+            val item = el as? JsonObject ?: return@mapNotNull null
+            val label = item.str("service").ifBlank { item.str("label").ifBlank { item.str("name") } }
+            if (label.isBlank()) return@mapNotNull null
+            val display = item.str("display_amount").ifBlank {
+                formatLineAmount(item["amount"] as? JsonPrimitive, item.str("currency").ifBlank { docCurrency })
+            }
+            DocumentLineItem(label = label, amount = display)
+        }
+
+    private fun formatLineAmount(amountPrim: JsonPrimitive?, currency: String): String {
+        val numeric = amountPrim?.doubleOrNull
+        if (numeric != null) {
+            val formatted = String.format(Locale.US, "%.2f", numeric)
+            return if (currency.isNotBlank()) "$currency $formatted" else formatted
+        }
+        val raw = amountPrim?.contentOrNull.orEmpty()
+        return if (raw.isNotBlank() && currency.isNotBlank()) "$currency $raw" else raw
+    }
+
+    private fun parseFieldArray(arr: JsonArray): List<DocumentLineItem> =
+        arr.mapNotNull { el ->
+            val field = el as? JsonObject ?: return@mapNotNull null
+            val label = field.str("key").ifBlank { field.str("name").ifBlank { field.str("label") } }
+            if (label.isBlank()) return@mapNotNull null
+            val value = field.str("value").ifBlank { field.str("raw_value") }
+            val currency = field.str("currency")
+            val display = if (value.isNotBlank() && currency.isNotBlank() && !value.contains(currency, ignoreCase = true)) {
+                "$currency $value"
+            } else {
+                value
+            }
+            DocumentLineItem(label = label, amount = display)
+        }
 
     fun parseNotesTree(root: JsonObject): List<NoteItem> {
         val tree = root["tree"] as? JsonArray ?: return emptyList()
@@ -210,7 +266,7 @@ internal object TonaJsonMappers {
             val obj = el as? JsonObject ?: continue
             val path = obj.str("path")
             val name = obj.str("name").ifBlank { path.substringAfterLast('/') }
-            if (path.isNotBlank()) {
+            if (path.isNotBlank() && !obj.bool("virtual")) {
                 out.add(
                     NoteItem(
                         id = path,
@@ -232,7 +288,7 @@ internal object TonaJsonMappers {
             val obj = el as? JsonObject ?: return@mapNotNull null
             SearchHitItem(
                 kind = obj.str("kind"),
-                id = obj.str("ref").ifBlank { obj.str("id") },
+                id = obj.str("src").ifBlank { obj.str("ref").ifBlank { obj.str("id") } },
                 title = obj.str("title").ifBlank { obj.str("name") },
                 subtitle = obj.str("snippet"),
             )
@@ -251,16 +307,19 @@ internal object TonaJsonMappers {
     }
 
     private fun formatNumber(v: Double): String =
-        if (v == v.toLong().toDouble()) v.toLong().toString() else String.format("%.2f", v)
+        if (v == v.toLong().toDouble()) v.toLong().toString() else String.format(Locale.US, "%.2f", v)
 
     private fun JsonObject.str(key: String): String =
-        this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+        (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
     private fun JsonObject.bool(key: String): Boolean =
-        this[key]?.jsonPrimitive?.booleanOrNull ?: false
+        (this[key] as? JsonPrimitive)?.booleanOrNull ?: false
 
     private fun JsonObject.int(key: String, fallback: Int): Int =
-        this[key]?.jsonPrimitive?.intOrNull ?: fallback
+        (this[key] as? JsonPrimitive)?.intOrNull ?: fallback
+
+    private fun JsonObject.long(key: String, fallback: Long): Long =
+        (this[key] as? JsonPrimitive)?.longOrNull ?: fallback
 
     private fun JsonElement.primStr(): String =
         runCatching { jsonPrimitive.contentOrNull.orEmpty() }.getOrDefault("")

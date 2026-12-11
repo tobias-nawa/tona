@@ -71,7 +71,11 @@ internal class SyncCoordinator(
 
     fun setOfflineOverride(offline: Boolean?) {
         syncEngine.setOfflineOverride(offline)
-        if (offline == false) syncNow()
+        if (offline != true && syncEngine.isOnline()) syncNow()
+    }
+
+    fun flushPendingWrites() {
+        host.scope.launch { syncEngine.flushPendingWrites() }
     }
 
     fun syncNow() {
