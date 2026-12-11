@@ -53,17 +53,22 @@ void Arena::prefetch(uint32_t l, const int32_t* ids, int n) {
     ahead_.clear();
     ahead_set_.assign(experts_, 0);
     ahead_layer_ = l;
+    uint64_t predicted = 0;
     for (int i = 0; i < n; i++) {
         const int e = ids[i];
         if (e < 0 || (uint32_t)e >= experts_ || ahead_set_[e] || slot_[(size_t)l * experts_ + e] >= 0) continue;
         ahead_set_[e] = 1;
-        stats_.predicted++;
+        predicted++;
         if (cof_[(size_t)l * experts_ + e] >= 0) continue;  // cached already
         uint64_t none = 0;
         bool read = true;
         const uint64_t at = place(l, e, true, none, read);
         if (cof_[(size_t)l * experts_ + e] < 0) continue;  // no free slot: the stop reads it if it is routed
         point(l, e, at, &ahead_);
+    }
+    if (predicted > 0) {
+        std::lock_guard<std::mutex> lock(state_mu_);
+        stats_.predicted += predicted;
     }
     if (ahead_.empty()) return;
     dispatch_group_t g = dispatch_group_create();
@@ -88,19 +93,24 @@ void Arena::read_cold(uint32_t l, const int32_t* ids, int n, bool keep) {
     ticked_ = false;
     const bool predicted = ahead_layer_ == l;
     ahead_layer_ = UINT32_MAX;
+    uint64_t routed = 0, useful = 0;
     for (int i = 0; i < n; i++) {
         const int e = ids[i];
-        if (!use_.empty() && e >= 0 && (uint32_t)e < experts_) use_[(size_t)l * experts_ + e]++;
-        if (e < 0 || (uint32_t)e >= experts_ || seen[e] || slot_[(size_t)l * experts_ + e] >= 0) continue;
+        if (e < 0 || (uint32_t)e >= experts_) continue;
+        if (!use_.empty()) use_[(size_t)l * experts_ + e]++;
+        if (seen[e] || slot_[(size_t)l * experts_ + e] >= 0) continue;
         seen[e] = 1;
-        if (predicted) stats_.routed++, stats_.useful += ahead_set_[e];
+        if (predicted) routed++, useful += ahead_set_[e];
         bool read = true;
         point(l, e, place(l, e, keep, staging, read), read ? &jobs : nullptr);
     }
     for (const auto& [p, dst] : jobs) bytes += p->bytes;
     trace(l, ids, n, seen);
+    if (!jobs.empty()) read_pieces(jobs);
+    if (routed == 0 && jobs.empty()) return;
+    std::lock_guard<std::mutex> lock(state_mu_);
+    stats_.routed += routed, stats_.useful += useful;
     if (jobs.empty()) return;
-    read_pieces(jobs);
     stats_.layers++, stats_.experts += jobs.size() / 3, stats_.bytes += bytes, stats_.seconds += now_s() - t0;
 }
 

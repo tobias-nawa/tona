@@ -100,6 +100,8 @@ void read_page_choices(const Values& v, Settings& s) {
     if (v.contains("TONA_PRIORITY")) s.priority = v.at("TONA_PRIORITY");
     if (v.contains("TONA_CTX_AUTO")) s.ctx_auto = v.at("TONA_CTX_AUTO") != "0";
     if (v.contains("TONA_BACKEND")) s.backend = v.at("TONA_BACKEND");
+    if (v.contains("TONA_MODELS_DIR")) s.models_dir = v.at("TONA_MODELS_DIR");
+    if (v.contains("TONA_CACHE_DIR")) s.cache_dir = v.at("TONA_CACHE_DIR");
     if (v.contains("TONA_NETWORK")) s.network = v.at("TONA_NETWORK") == "1";
     if (v.contains("TONA_IDLE_UNLOAD_S"))
         s.idle_unload = std::strtoll(v.at("TONA_IDLE_UNLOAD_S").c_str(), nullptr, 10) > 0;
@@ -156,6 +158,8 @@ std::string render(const Settings& s, const std::string& repo) {
     if (!s.knowledge_languages.empty()) kv("TONA_KNOWLEDGE_LANGS", join_list(s.knowledge_languages));
     kv("TONA_USE", s.use);
     kv("TONA_PRIORITY", s.priority);
+    if (!s.models_dir.empty()) kv("TONA_MODELS_DIR", generic(s.models_dir));
+    if (!s.cache_dir.empty()) kv("TONA_CACHE_DIR", generic(s.cache_dir));
     return o;
 }
 

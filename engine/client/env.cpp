@@ -48,6 +48,12 @@ int port_from(const std::string& conf) {
     return tona::kDefaultPort;
 }
 
+std::string dir_from(const install::Values& v, const char* key, const std::string& fallback) {
+    if (const char* env_val = tona::env::text(key); env_val && *env_val) return env_val;
+    if (const auto it = v.find(key); it != v.end() && !it->second.empty()) return it->second;
+    return fallback;
+}
+
 std::string_view authority_host(std::string_view authority) {
     if (authority.empty() || authority.contains('@')) return {};
     if (authority.front() == '[') {
@@ -98,7 +104,9 @@ Env Env::for_release(const std::string& root) {
 #endif
     e.root = root;
     e.conf = install::config_dir() + "/tona.conf";
-    e.models_dir = root + "/models";
+    const install::Values v = install::read_values(e.conf);
+    e.models_dir = dir_from(v, "TONA_MODELS_DIR", root + "/models");
+    e.cache_dir = dir_from(v, "TONA_CACHE_DIR", root + "/prompt-cache");
     e.state_dir = update::state_dir();
     e.port = port_from(e.conf);
     return e;
@@ -114,7 +122,12 @@ Env Env::detect() {
 std::string Env::url() const { return std::format("http://127.0.0.1:{}", port); }
 
 install::Target Env::target() const {
-    if (release) return install::release_target(root);
+    if (release) {
+        install::Target t = install::release_target(root);
+        if (!models_dir.empty()) t.models_dir = models_dir;
+        if (!cache_dir.empty()) t.cache_dir = cache_dir;
+        return t;
+    }
     install::Target t;
     t.repo = repo;
     return t;

@@ -11,6 +11,7 @@
 #include "client/views/format.h"
 #include "client/views/text.h"
 #include "client/views/ui.h"
+#include "core/catalog.h"
 #include "core/config.h"
 #include "core/sys.h"
 
@@ -83,6 +84,11 @@ int run_use(std::vector<std::string> args, const Env& env, Services& svc, Io& io
     if (args.size() != 1) return *io.err << usage_text(), kExitUsage;
     const std::string id = resolve_model(svc.offer(), args[0]);
     if (id.empty()) return *io.err << fill(tr("use_unknown"), args[0]) << "\n", kExitUsage;
+    if (install::is_audio_model(id)) {
+        *io.err << "tona use: " << id
+                << " is an audio model; audio models are used via tona transcribe, not tona use\n";
+        return kExitUsage;
+    }
     const ServerView v = svc.status();
     const bool restart = v.up && !no_restart;
     if (restart && svc.live_switch) {

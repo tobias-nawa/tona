@@ -390,6 +390,42 @@ void test_in_use_not_evicted_and_last_used_refreshed() {
     EXPECT(!svc.has_diar_model());
 }
 
+void test_default_model_fallback_to_cohere() {
+    const tona::test::TempDir tmp("audio-fallback");
+    const fs::path cohere_dir = tmp.path() / "cohere-transcribe-2.0";
+    fs::create_directories(cohere_dir);
+    tona::models::audio::test::write_mini_parakeet_gguf((cohere_dir / "cohere-mini.gguf").string());
+
+    std::string resolved_id;
+    const std::string resolved_path = resolve_default_audio_model("parakeet-ultra", tmp.path().string(), &resolved_id);
+    EXPECT(!resolved_path.empty() && resolved_id == "cohere-transcribe-2.0");
+
+    int loads = 0;
+    ServiceConfig cfg;
+    cfg.models_dir = tmp.path().string();
+    AudioService svc(cfg);
+    svc.set_model_loader_for_test([&](const std::string& path) -> std::unique_ptr<tona::models::audio::AudioModel> {
+        loads++;
+        return tona::models::audio::load_cpu_model(path);
+    });
+
+    const std::string wav = make_tiny_wav(12800, 16000);
+    // Omitted model falls back to installed cohere-transcribe-2.0 and caches it.
+    const auto r1 = svc.transcribe_bytes(wav, "clip.wav", TranscribeRequest{});
+    EXPECT(r1.ok() && !r1.value.text.empty());
+    EXPECT(loads == 1 && svc.cached_backend_count() == 1);
+    // Explicit default model name also reuses the cached fallback instead of reloading.
+    TranscribeRequest def_req;
+    def_req.model = "parakeet-ultra";
+    const auto r2 = svc.transcribe_bytes(wav, "clip.wav", def_req);
+    EXPECT(r2.ok() && loads == 1);
+    // Explicit non-default missing model still fails with ModelMissing.
+    TranscribeRequest bad_req;
+    bad_req.model = "other-missing-model";
+    const auto r3 = svc.transcribe_bytes(wav, "clip.wav", bad_req);
+    EXPECT(!r3.ok() && r3.error.kind == AudioErrorKind::ModelMissing);
+}
+
 }  // namespace
 
 int main() {
@@ -400,5 +436,6 @@ int main() {
         test_native_diarization_and_cache_eviction();
         test_cache_cap_and_unload_all();
         test_in_use_not_evicted_and_last_used_refreshed();
+        test_default_model_fallback_to_cohere();
     });
 }

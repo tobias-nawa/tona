@@ -179,6 +179,26 @@ def test_validate_limits(created):
             rm.validate(broken)
         assert name
 
+    # 6 platforms at 1 GiB each (> 4 GiB globally, < 4 GiB per platform) validate cleanly.
+    multi = json.loads(json.dumps(base))
+    multi["runtime_locks"] = {}
+    multi["files"] = [
+        {
+            "asset": f"{plat}-srv",
+            "path": "bin/tona-server.exe" if plat.startswith("windows-") else "bin/tona-server",
+            "platform": plat,
+            "size": 1 << 30,
+            "sha256": "a" * 64,
+            "mode": "0755",
+        }
+        for plat in rm.PLATFORMS
+        if plat != "any"
+    ]
+    rm.validate(multi)
+    multi["files"].append(dict(multi["files"][0], asset="extra", path="bin/extra", size=(3 << 30) + 1))
+    with pytest.raises(rm.ManifestError, match="4 GiB"):
+        rm.validate(multi)
+
 
 def reseal(assets: Path, draft: Path, out: Path, seq: int, *extra: str) -> None:
     flags = ["--dir", str(assets), "--manifest", str(draft), "--output", str(out), "--seq", str(seq)]

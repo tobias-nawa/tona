@@ -56,6 +56,18 @@ std::string render_agent_unit(const std::string& root) {
     return t;
 }
 
+namespace {
+
+void env_if(ServerLaunch& l, const char* key, const std::string& val) {
+    if (!val.empty()) l.env.emplace_back(key, val);
+}
+
+void arg_if(ServerLaunch& l, const std::string& flag, const std::string& val) {
+    if (!val.empty()) l.argv.insert(l.argv.end(), {flag, val});
+}
+
+}  // namespace
+
 ServerLaunch server_launch(const UnitSpec& u, bool macos, bool windows) {
     ServerLaunch l;
     l.workdir = u.root;
@@ -75,19 +87,21 @@ ServerLaunch server_launch(const UnitSpec& u, bool macos, bool windows) {
     set("TONA_VRAM_GB", std::format("{:g}", u.vram_gb));
     set("TONA_PROMPT_CACHE_GB", std::format("{:g}", u.prompt_cache_gb));
     set("TONA_OEA_K0", u.oea ? "7" : "0");
-    if (!u.role_effort.empty()) set("TONA_ROLE_EFFORT", u.role_effort);
+    env_if(l, "TONA_ROLE_EFFORT", u.role_effort);
     if (u.clock_hold) set("TONA_CLOCK_HOLD", "1");
-    if (!u.priority.empty()) set("TONA_PRIORITY", u.priority);
+    env_if(l, "TONA_PRIORITY", u.priority);
     set("TONA_IDLE_UNLOAD_S", std::to_string(u.idle_unload_s));
-    if (!u.backend.empty()) set("TONA_BACKEND", u.backend);
+    env_if(l, "TONA_BACKEND", u.backend);
+    env_if(l, "TONA_MODELS_DIR", u.models_dir);
     l.argv = {exe_name(u.root + "/current/bin/tona-server"), u.model_file};
     if (!u.drafter_flag.empty()) l.argv.insert(l.argv.end(), {u.drafter_flag, u.drafter_file});
-    if (!u.host.empty()) l.argv.insert(l.argv.end(), {"--host", u.host});
+    arg_if(l, "--host", u.host);
     l.argv.insert(l.argv.end(), {"--port", std::to_string(u.port), "--ctx", std::to_string(u.ctx)});
     if (u.idle_unload_s > 0) l.argv.insert(l.argv.end(), {"--idle-unload", std::to_string(u.idle_unload_s)});
-    if (!u.api_key_file.empty()) l.argv.insert(l.argv.end(), {"--api-key-file", u.api_key_file});
-    if (!u.backend.empty()) l.argv.insert(l.argv.end(), {"--backend", u.backend});
-    if (!u.models_catalog.empty()) l.argv.insert(l.argv.end(), {"--models-catalog", u.models_catalog});
+    arg_if(l, "--api-key-file", u.api_key_file);
+    arg_if(l, "--backend", u.backend);
+    arg_if(l, "--models-catalog", u.models_catalog);
+    arg_if(l, "--models-dir", u.models_dir);
     return l;
 }
 

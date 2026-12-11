@@ -177,8 +177,15 @@ VisionForward::VisionForward(const GraniteDoclingVisionWeights& w, GraniteDoclin
     : v_(std::move(v)), st_(st) {
     if (v_.head_dim() > 256) throw std::runtime_error("HIP granite_docling: vision head_dim > 256 unsupported");
     pos_embd_host_ = tensor_to_f32(*w.pos_embd_w);
-    upload_weights(w);
-    HIPCHECK(hipStreamSynchronize(st_));
+    try {
+        upload_weights(w);
+        HIPCHECK(hipStreamSynchronize(st_));
+    } catch (...) {
+        if (st_) (void)hipStreamSynchronize(st_);
+        free_scratch();
+        if (w_arena_) (void)hipFree(w_arena_), w_arena_ = nullptr;
+        throw;
+    }
 }
 
 VisionForward::~VisionForward() {

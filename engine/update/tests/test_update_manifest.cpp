@@ -138,8 +138,8 @@ void test_file_fields() {
     rejects("hash upper case", [](json& m) { m["files"][0]["sha256"] = std::string(64, 'A'); }, "sha256");
     rejects("hash short", [](json& m) { m["files"][0]["sha256"] = "ab"; }, "sha256");
     rejects("missing file key", [](json& m) { m["files"][0].erase("mode"); }, "missing key");
-    rejects("no files", [](json& m) { m["files"] = json::array(); }, "1 to 256");
-    rejects("files not array", [](json& m) { m["files"] = "x"; }, "1 to 256");
+    rejects("no files", [](json& m) { m["files"] = json::array(); }, "1 to 1024");
+    rejects("files not array", [](json& m) { m["files"] = "x"; }, "1 to 1024");
     rejects(
         "too many files",
         [](json& m) {
@@ -151,7 +151,7 @@ void test_file_fields() {
                                       {"sha256", std::string(64, 'a')},
                                       {"mode", "0644"}});
         },
-        "1 to 256");
+        "max 256");
 }
 
 void test_top_level_fields() {
@@ -445,6 +445,22 @@ void test_forward_compat_v1_1_manifest() {
     EXPECT(!parse(bad_sha).ok);
 }
 
+void test_per_platform_limits() {
+    json multi = base();
+    multi["files"] = json::array();
+    for (const char* p : {"linux-x86_64-hip", "linux-x86_64-cuda", "macos-arm64", "windows-x86_64",
+                          "windows-x86_64-cuda", "windows-x86_64-hip"}) {
+        json e = file_entry(std::string(p) + "-srv", up::server_path_for(p), p);
+        e["size"] = 1ull << 30;
+        multi["files"].push_back(std::move(e));
+    }
+    EXPECT(parse(multi).ok);
+    json over = multi;
+    over["files"].push_back(file_entry("extra-big", "bin/extra", std::string(up::kPlatform)));
+    over["files"].back()["size"] = (3ull << 30) + 1;
+    EXPECT(!parse(over).ok && parse(over).error.contains("total size"));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -460,6 +476,7 @@ int main(int argc, char** argv) {
             test_linux_cuda_platform();
             test_runtime_locks_and_legacy_fallback();
             test_forward_compat_v1_1_manifest();
+            test_per_platform_limits();
             test_file_fields();
             test_top_level_fields();
             test_freshness_and_context();

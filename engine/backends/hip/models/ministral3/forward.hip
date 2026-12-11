@@ -60,6 +60,7 @@ const float* upload_f32(const TensorInfo& t, uint8_t* arena, size_t& off, hipStr
     } else {
         const std::vector<float> tmp = ref::dequant(t, 0, t.dims[0]);
         HIPCHECK(hipMemcpyAsync(dst, tmp.data(), tmp.size() * 4, hipMemcpyHostToDevice, st));
+        HIPCHECK(hipStreamSynchronize(st));
     }
     off += align_up((size_t)t.dims[0] * 4 + kMatvecReadPad);
     return dst;
@@ -135,6 +136,7 @@ void Forward::upload_weights() {
     const std::vector<double> inv = h_.yarn_inv_freqs();
     inv_freq_dev_ = static_cast<double*>(alloc_dev(inv.size() * sizeof(double), vram_bytes_));
     HIPCHECK(hipMemcpyAsync(inv_freq_dev_, inv.data(), inv.size() * sizeof(double), hipMemcpyHostToDevice, st_));
+    HIPCHECK(hipStreamSynchronize(st_));
 }
 
 void Forward::alloc_kv_and_scratch() {

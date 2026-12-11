@@ -105,6 +105,7 @@ struct HipEncoder::Impl {
     std::vector<Small> small;
     DevBuf post_w, post_b, mm0_b, mm2_b;
     Mats mm;  // mm0 in .qkv, mm2 in .out
+    int mm0_type = 0, mm2_type = 0;
     DevBuf patch_pos;
 
     Impl(const Mmproj& t, TowerPlacement w) : tower(t), where(w) {
@@ -115,7 +116,8 @@ struct HipEncoder::Impl {
         post_w = upload_f32(*t.post_ln_w), post_b = upload_f32(*t.post_ln_b);
         mm0_b = upload_f32(*t.mm0_b), mm2_b = upload_f32(*t.mm2_b);
         upload_raw(mm.qkv, *t.mm0_w), upload_raw(mm.out, *t.mm2_w);
-        mm.type = int(t.mm0_w->type);
+        mm0_type = int(t.mm0_w->type);
+        mm2_type = int(t.mm2_w->type);
     }
     std::vector<float> run(const Image& resized, const Plan& plan);
 };
@@ -171,9 +173,9 @@ std::vector<float> HipEncoder::Impl::run(const Image& resized, const Plan& plan)
     }
     layer_norm(w.x.as(), post_w, post_b, w.h.as(), n, d);
     // Merge: 4 consecutive rows are one row of 4 E (the buffers are contiguous), then the 2-layer MLP
-    gemm_t<dev::Epilogue::BiasGelu>(mm.type, {w.h.as(), mm.qkv.as(), mm0_b.as(), w.att.as(), n / 4, 4 * E, 4 * E});
+    gemm_t<dev::Epilogue::BiasGelu>(mm0_type, {w.h.as(), mm.qkv.as(), mm0_b.as(), w.att.as(), n / 4, 4 * E, 4 * E});
     DevBuf y(size_t(n / 4) * d.proj_dim * 4);
-    gemm_t<dev::Epilogue::Bias>(mm.type, {w.att.as(), mm.out.as(), mm2_b.as(), y.as(), n / 4, d.proj_dim, 4 * E});
+    gemm_t<dev::Epilogue::Bias>(mm2_type, {w.att.as(), mm.out.as(), mm2_b.as(), y.as(), n / 4, d.proj_dim, 4 * E});
     std::vector<float> out(size_t(n / 4) * d.proj_dim);
     HIPCHECK(hipGetLastError());
     HIPCHECK(hipMemcpy(out.data(), y.as(), out.size() * 4, hipMemcpyDeviceToHost));

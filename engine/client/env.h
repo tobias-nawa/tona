@@ -30,6 +30,7 @@ struct Env {
     std::string root;         // release install root
     std::string conf;         // tona.conf
     std::string models_dir;
+    std::string cache_dir;  // release prompt cache folder (empty: <root>/prompt-cache)
     std::string state_dir;  // launch history and the client's own preferences
     int port = tona::kDefaultPort;
 

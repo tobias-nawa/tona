@@ -337,9 +337,10 @@ void refresh_scheduler_co_residency(ServerContext& ctx) {
     const std::vector<std::shared_ptr<ModelSlot>> slots = ctx.pool.all();
     if (slots.size() < 2) return;
     const HardwareBudget hw = hardware_budget_from_status(system_status());
-    const ModelFootprint a = estimate_slot_footprint(*slots[0], hw.unified);
-    const ModelFootprint b = estimate_slot_footprint(*slots[1], hw.unified);
-    ctx.scheduler.update_co_residency(hw, a, b);
+    std::vector<ModelFootprint> footprints;
+    footprints.reserve(slots.size());
+    for (const auto& slot : slots) footprints.push_back(estimate_slot_footprint(*slot, hw.unified));
+    ctx.scheduler.update_co_residency(hw, footprints);
 }
 
 namespace {

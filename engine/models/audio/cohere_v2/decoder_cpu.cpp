@@ -23,6 +23,7 @@ constexpr std::string_view kSpSpace = "\xE2\x96\x81";
 
 void linear_tensor(const float* x, int rows, const TensorInfo& w, float* out, int n_threads,
                    ops::Q8Matrix* q_scratch = nullptr) {
+    if (w.dims.size() < 2) throw std::runtime_error("cohere_v2 decoder: weight tensor must be at least 2D");
     if (w.type == 8) {
         ops::linear_q8_0(ops::LinearQ8Args{x, rows, &w, nullptr, out, n_threads, q_scratch});
     } else if (w.type == 0) {
@@ -50,6 +51,9 @@ void linear_prequant(const ops::Q8Matrix& q_act, const float* x_f32, int rows, c
 }
 
 void lookup_embedding(const TensorInfo& embed, int32_t token_id, int d_model, float* dst) {
+    if (embed.dims.size() < 2 || static_cast<int>(embed.dims[0]) != d_model) {
+        throw std::runtime_error("cohere_v2 decoder: invalid dec.embed.token.weight shape");
+    }
     if (token_id < 0 || static_cast<uint64_t>(token_id) >= embed.dims[1]) {
         std::fill_n(dst, d_model, 0.0f);
         return;

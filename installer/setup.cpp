@@ -20,6 +20,7 @@
 
 #include "core/catalog.h"
 #include "core/cli_args.h"
+#include "core/config.h"
 #include "core/exit_codes.h"
 #include "core/sys.h"
 #include "headless.h"
@@ -45,11 +46,16 @@ std::string find_repo() {
 Target make_target(const Options& o) {
     if (o.release || o.repo.empty()) {
         Target t = release_target(o.install_dir);
-        if (!o.models_dir.empty()) t.models_dir = fs::absolute(o.models_dir).string();
-        if (!o.cache_dir.empty()) t.cache_dir = fs::absolute(o.cache_dir).string();
         t.root = fs::absolute(t.root).string();
-        if (o.models_dir.empty()) t.models_dir = t.root + "/models";
-        if (o.cache_dir.empty()) t.cache_dir = t.root + "/prompt-cache";
+        const Values saved = read_values(o.conf.empty() ? config_dir() + "/tona.conf" : o.conf);
+        const auto saved_dir = [&](const char* key) -> std::string {
+            const auto it = saved.find(key);
+            return it != saved.end() ? it->second : std::string{};
+        };
+        const std::string mdir = !o.models_dir.empty() ? o.models_dir : saved_dir("TONA_MODELS_DIR");
+        const std::string cdir = !o.cache_dir.empty() ? o.cache_dir : saved_dir("TONA_CACHE_DIR");
+        t.models_dir = mdir.empty() ? t.root + "/models" : fs::absolute(mdir).string();
+        t.cache_dir = cdir.empty() ? t.root + "/prompt-cache" : fs::absolute(cdir).string();
         return t;
     }
     Target t;

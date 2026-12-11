@@ -27,6 +27,8 @@ struct Settings {
     std::string backend;            // backend the server starts with (--backend); empty: the one it picks itself
     std::string effort = "medium";  // default thinking effort
     std::string role_effort;        // effort per role (TONA_ROLE_EFFORT), empty: off
+    std::string models_dir;         // custom models folder (TONA_MODELS_DIR); empty: <root>/models
+    std::string cache_dir;          // custom prompt cache folder (TONA_CACHE_DIR); empty: <root>/prompt-cache
     std::string model_from;         // existing download to verify and link instead of downloading (not saved)
     // What the user chose on the pages (flow.h). `model` stays the one the server starts with; `models` are all that
     // are downloaded (empty: only `model`).

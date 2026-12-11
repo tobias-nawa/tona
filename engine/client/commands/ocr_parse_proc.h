@@ -10,6 +10,7 @@
 #ifdef __linux__
 #include <sys/prctl.h>
 #endif
+#include <fcntl.h>
 #include <poll.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -236,10 +237,22 @@ inline pid_t fork_parse_posix(const fs::path& binary, const std::vector<std::str
 #ifdef __linux__
         ::prctl(PR_SET_PDEATHSIG, SIGKILL);
 #endif
-        ::dup2(in_p[0], STDIN_FILENO);
-        ::dup2(out_p[1], STDOUT_FILENO);
-        ::dup2(err_p[1], STDERR_FILENO);
-        for (int fd : {in_p[0], in_p[1], out_p[0], out_p[1], err_p[0], err_p[1]}) ::close(fd);
+        // Relocate any pipe fd that landed on 0/1/2 so dup2 cannot clobber another pipe fd.
+        auto lift_fd = [](int& fd) {
+            if (fd >= 0 && fd <= STDERR_FILENO) {
+                const int nfd = ::fcntl(fd, F_DUPFD, STDERR_FILENO + 1);
+                if (nfd < 0) ::_exit(127);
+                ::close(fd);
+                fd = nfd;
+            }
+        };
+        for (int* fdp : {&in_p[0], &in_p[1], &out_p[0], &out_p[1], &err_p[0], &err_p[1]}) lift_fd(*fdp);
+        if (::dup2(in_p[0], STDIN_FILENO) < 0 || ::dup2(out_p[1], STDOUT_FILENO) < 0 ||
+            ::dup2(err_p[1], STDERR_FILENO) < 0)
+            ::_exit(127);
+        for (int fd : {in_p[0], in_p[1], out_p[0], out_p[1], err_p[0], err_p[1]}) {
+            if (fd > STDERR_FILENO) ::close(fd);
+        }
         ::execve(argv[0], argv.data(), empty_env);
         ::_exit(127);
     }

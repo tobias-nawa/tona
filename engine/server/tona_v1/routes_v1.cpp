@@ -131,7 +131,7 @@ void probe_audio_skills(const ServerContext& ctx, json& skills) {
     const std::string models_dir = cfg.models_dir.empty() ? ctx.opt.models_dir : cfg.models_dir;
     const std::string asr = !cfg.asr_model_path.empty()
                                 ? cfg.asr_model_path
-                                : tona::audio::resolve_audio_model_path(cfg.default_model, models_dir);
+                                : tona::audio::resolve_default_audio_model(cfg.default_model, models_dir);
     if (asr.empty()) {
         skills["transcription"] = skill_entry(false, "no speech model installed");
         skills["diarization"] = skill_entry(false, "no speech model installed");

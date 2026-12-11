@@ -15,7 +15,8 @@
 namespace tona::update {
 
 constexpr size_t kMaxManifestBytes = 1 << 20;
-constexpr size_t kMaxFiles = 256;
+constexpr size_t kMaxFiles = 1024;
+constexpr size_t kMaxPlatformFiles = 256;
 constexpr uint64_t kMaxTotalBytes = 4ull << 30;
 constexpr size_t kMaxPlatformLength = 48;
 constexpr std::string_view kProduct = "tona";

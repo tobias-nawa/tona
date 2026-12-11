@@ -94,6 +94,7 @@ void Arena::wake(uint32_t l, const int32_t* ids, int n) {
     hold.unlock();
     for (const auto& [piece, dst] : jobs) refill_bytes_ += (int64_t)piece->bytes;
     read_pieces(jobs);
+    hold.lock();
     stats_.wake_s += now_s() - t0;
 }
 

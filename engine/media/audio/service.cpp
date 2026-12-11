@@ -3,6 +3,7 @@
 #include "media/audio/service.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <filesystem>
 #include <utility>
@@ -202,6 +203,25 @@ std::string resolve_audio_model_path(const std::string& model_id, const std::str
     return {};
 }
 
+std::string resolve_default_audio_model(const std::string& default_id, const std::string& models_dir,
+                                        std::string* resolved_id) {
+    const std::string primary = default_id.empty() ? std::string("parakeet-ultra") : default_id;
+    if (const std::string p = resolve_audio_model_path(primary, models_dir); !p.empty()) {
+        if (resolved_id) *resolved_id = primary;
+        return p;
+    }
+    constexpr std::array<std::string_view, 2> kFallbacks = {"parakeet-ultra", "cohere-transcribe-2.0"};
+    for (const std::string_view cand : kFallbacks) {
+        if (cand == primary) continue;
+        const std::string cand_str(cand);
+        if (const std::string p = resolve_audio_model_path(cand_str, models_dir); !p.empty()) {
+            if (resolved_id) *resolved_id = cand_str;
+            return p;
+        }
+    }
+    return {};
+}
+
 AudioService::AudioService(ServiceConfig cfg)
     : cfg_(std::move(cfg)),
       max_cached_(cfg_.max_cached_backends > 0 ? cfg_.max_cached_backends : default_max_cached_audio_backends()) {}
@@ -298,6 +318,31 @@ size_t AudioService::diar_load_count() const {
     return diar_loads_;
 }
 
+namespace {
+
+std::string resolve_backend_path(const ServiceConfig& cfg, bool use_default, std::string& effective_id) {
+    if (!cfg.asr_model_path.empty() && effective_id == cfg.default_model) return cfg.asr_model_path;
+    if (!use_default) return resolve_audio_model_path(effective_id, cfg.models_dir);
+    std::string resolved_id;
+    std::string path = resolve_default_audio_model(effective_id, cfg.models_dir, &resolved_id);
+    if (!path.empty() && !resolved_id.empty()) effective_id = std::move(resolved_id);
+    return path;
+}
+
+}  // namespace
+
+void AudioService::evict_for_capacity_locked() {
+    while (cache_.size() >= max_cached_) {
+        const auto victim = std::find_if(cache_order_.begin(), cache_order_.end(), [&](const std::string& id) {
+            const auto it = cache_.find(id);
+            return it == cache_.end() || it->second.in_use == 0;
+        });
+        if (victim == cache_order_.end()) break;
+        cache_.erase(*victim);
+        cache_order_.erase(victim);
+    }
+}
+
 AudioResult<AudioService::BackendLease> AudioService::get_backend(const std::string& model_id) {
     std::lock_guard lk(mu_);
     AudioResult<BackendLease> res;
@@ -309,23 +354,26 @@ AudioResult<AudioService::BackendLease> AudioService::get_backend(const std::str
         res.value = BackendLease(nullptr, "", injected_);
         return res;
     }
-    const std::string effective_id = model_id.empty() ? cfg_.default_model : model_id;
+    const bool use_default = model_id.empty() || model_id == cfg_.default_model;
+    std::string effective_id = model_id.empty() ? cfg_.default_model : model_id;
     if (!is_valid_audio_model_id(effective_id)) {
         res.error = {AudioErrorKind::InvalidInput, "invalid_model", "Audio model identifier is invalid"};
         return res;
     }
     const auto now = std::chrono::steady_clock::now();
     if (cfg_.idle_unload.count() > 0) (void)evict_idle_locked(cfg_.idle_unload, now);
-    if (auto it = cache_.find(effective_id); it != cache_.end()) {
+    auto borrow_cached = [&](const std::string& id) -> bool {
+        auto it = cache_.find(id);
+        if (it == cache_.end()) return false;
         it->second.last_used = now;
         it->second.in_use++;
-        touch_order_locked(effective_id);
-        res.value = BackendLease(this, effective_id, it->second.backend);
-        return res;
-    }
-    const std::string asr_path = (!cfg_.asr_model_path.empty() && effective_id == cfg_.default_model)
-                                     ? cfg_.asr_model_path
-                                     : resolve_audio_model_path(effective_id, cfg_.models_dir);
+        touch_order_locked(id);
+        res.value = BackendLease(this, id, it->second.backend);
+        return true;
+    };
+    if (borrow_cached(effective_id)) return res;
+    const std::string asr_path = resolve_backend_path(cfg_, use_default, effective_id);
+    if (!asr_path.empty() && borrow_cached(effective_id)) return res;
     if (asr_path.empty()) {
         res.error = {AudioErrorKind::ModelMissing, "audio_runtime_missing",
                      "Audio model '" + effective_id + "' is not installed yet. Run `tona setup`."};
@@ -336,15 +384,7 @@ AudioResult<AudioService::BackendLease> AudioService::get_backend(const std::str
         res.error = std::move(created.error);
         return res;
     }
-    while (cache_.size() >= max_cached_) {
-        const auto victim = std::find_if(cache_order_.begin(), cache_order_.end(), [&](const std::string& id) {
-            const auto it = cache_.find(id);
-            return it == cache_.end() || it->second.in_use == 0;
-        });
-        if (victim == cache_order_.end()) break;
-        cache_.erase(*victim);
-        cache_order_.erase(victim);
-    }
+    evict_for_capacity_locked();
     cache_[effective_id] = CacheEntry{created.value, now, 1};
     cache_order_.push_back(effective_id);
     res.value = BackendLease(this, effective_id, std::move(created.value));
