@@ -14,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -125,12 +126,16 @@ class SessionStore {
 public:
     SessionStore(size_t max_sessions, size_t step_cap, size_t archive_chars = default_archive_cap(),
                  std::shared_ptr<PersistStore> persist = nullptr, size_t total_archive_chars = 0);
+    // Non-copyable: keyed_ and by_id_ store SessionList::iterator into sessions_.
+    SessionStore(const SessionStore&) = delete;
+    SessionStore& operator=(const SessionStore&) = delete;
 
     // Registers or continues a session within `scope` and runs deterministic extraction on newly closed sections.
     Snapshot observe(const std::vector<Message>& msgs, const TokenCounter& count, const SessionScope& scope = {});
     // Installs a compacted frozen head if its cut and prefix hash still match the live session.
     bool set_frozen(uint64_t id, Frozen f);
-    void set_recalled(uint64_t id, Recalled r);
+    // Installs recalled archive text if the expected snapshot length and prefix hash still match the live session.
+    bool set_recalled(uint64_t id, Recalled r, size_t expected_len, uint64_t expected_prefix);
 
     // Returns the oldest closed section without a model/extractive summary in the most recent session.
     std::optional<SummaryWork> next_work() const;
@@ -214,5 +219,8 @@ private:
     std::unordered_map<ScopedKey, SessionList::iterator, ScopedKeyHash> keyed_;
     std::unordered_map<uint64_t, SessionList::iterator> by_id_;
 };
+
+static_assert(!std::is_copy_constructible_v<SessionStore>);
+static_assert(!std::is_copy_assignable_v<SessionStore>);
 
 }  // namespace tona::context

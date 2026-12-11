@@ -146,14 +146,17 @@ void PrefillRun::borrow_slots() {
     // Loans kept from the previous group (finish() returns them only after the last group) are the last `have`
     // layers; only the layers below them are new. The arena then lies inside the loan, or reaches into the new layers.
     const uint32_t have = (uint32_t)M.pf_loans_.size();
+    const uint32_t need_loans = std::max(k, have);
     std::vector<PfLoan> added;
-    for (uint32_t l = L - std::max(k, have); l < L - have; l++) {
+    added.reserve(need_loans - have);
+    for (uint32_t l = L - need_loans; l < L - have; l++) {
         LayerCache& LC = M.cache_[l];
         added.push_back({l, std::move(LC)});
         const LayerCache& sv = added.back().saved;
         LC = LayerCache{};
         LC.slots = sv.slots, LC.slot_bytes = sv.slot_bytes, LC.off_up = sv.off_up, LC.off_down = sv.off_down;
     }
+    M.pf_loans_.reserve(need_loans);
     M.pf_loans_.insert(M.pf_loans_.begin(), std::make_move_iterator(added.begin()),
                        std::make_move_iterator(added.end()));
     const size_t r_bytes = ((size_t)C * D.hcd * sizeof(float) + 255) / 256 * 256;

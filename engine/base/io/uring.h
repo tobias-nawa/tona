@@ -34,7 +34,7 @@ public:
 #endif
 
 private:
-    void cleanup() noexcept;
+    void cleanup(bool free_buf = true) noexcept;
     void setup_rings(unsigned depth);
 #ifdef __linux__
     long enter_ring(unsigned to_submit, unsigned min_complete, unsigned flags) const;

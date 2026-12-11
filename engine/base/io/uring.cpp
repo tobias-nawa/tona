@@ -15,6 +15,18 @@
 #include <format>
 #include <stdexcept>
 
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(leak_sanitizer)
+#define TONA_HAS_LSAN 1
+#endif
+#endif
+#if !defined(TONA_HAS_LSAN) && (defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_LEAK__))
+#define TONA_HAS_LSAN 1
+#endif
+#ifdef TONA_HAS_LSAN
+#include <sanitizer/lsan_interface.h>
+#endif
+
 namespace tona {
 
 namespace {
@@ -71,7 +83,7 @@ void DirectRows::setup_rings(unsigned depth) {
     sqes_ = static_cast<io_uring_sqe*>(sqes_ptr_);
 }
 
-void DirectRows::cleanup() noexcept {
+void DirectRows::cleanup(bool free_buf) noexcept {
     // Unmap rings and close ring_ before freeing buf_ so the kernel stops all DMA into buf_ first.
     if (sqes_ptr_ && sqes_ptr_ != MAP_FAILED) munmap(sqes_ptr_, sqes_sz_);
     if (cq_ptr_ && cq_ptr_ != MAP_FAILED && cq_ptr_ != sq_ptr_) munmap(cq_ptr_, cq_sz_);
@@ -81,7 +93,13 @@ void DirectRows::cleanup() noexcept {
     ring_ = -1;
     if (fd_ >= 0) ::close(fd_);
     fd_ = -1;
-    std::free(buf_);
+    if (free_buf) {
+        std::free(buf_);
+    } else if (buf_) {
+#ifdef TONA_HAS_LSAN
+        __lsan_ignore_object(buf_);
+#endif
+    }
     buf_ = nullptr;
 }
 
@@ -172,7 +190,11 @@ void DirectRows::read(const int64_t* rows, size_t n, uint8_t* out) {
         }
         store_rel(cq_head_, head);
         if (enter_failed) {
-            if (b.inflight > 0) cleanup();
+            if (b.inflight > 0) {
+                // Intentionally leak buf_ on fatal ring poison: Linux ::close(ring_) schedules async io_ring_exit_work
+                // without waiting for in-flight io-wq buffered reads, so freeing buf_ could cause heap UAF.
+                cleanup(/*free_buf=*/false);
+            }
             break;
         }
     }

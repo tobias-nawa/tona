@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <type_traits>
 
 #include "backends/hip/runtime/mega_cache.h"
 
@@ -73,5 +74,10 @@ struct PfLoan {
     uint32_t layer;
     LayerCache saved;
 };
+
+static_assert(!std::is_copy_constructible_v<PfLoan>);
+static_assert(!std::is_copy_assignable_v<PfLoan>);
+static_assert(std::is_move_constructible_v<PfLoan>);
+static_assert(std::is_move_assignable_v<PfLoan>);
 
 }  // namespace tona::gpu

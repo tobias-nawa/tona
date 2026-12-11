@@ -110,6 +110,58 @@ struct AudioService::SharedDiarizer {
     std::unique_ptr<tona::models::audio::AudioModel> model;
 };
 
+AudioService::BackendLease::BackendLease(AudioService* svc, std::string id, std::shared_ptr<AudioBackend> backend)
+    : svc_(svc), id_(std::move(id)), backend_(std::move(backend)) {}
+
+AudioService::BackendLease::BackendLease(BackendLease&& other) noexcept
+    : svc_(std::exchange(other.svc_, nullptr)), id_(std::move(other.id_)), backend_(std::move(other.backend_)) {}
+
+AudioService::BackendLease& AudioService::BackendLease::operator=(BackendLease&& other) noexcept {
+    if (this != &other) {
+        release();
+        svc_ = std::exchange(other.svc_, nullptr);
+        id_ = std::move(other.id_);
+        backend_ = std::move(other.backend_);
+    }
+    return *this;
+}
+
+AudioService::BackendLease::~BackendLease() { release(); }
+
+void AudioService::BackendLease::release() noexcept {
+    if (svc_) {
+        svc_->release_backend(id_, backend_);
+        svc_ = nullptr;
+    }
+    backend_.reset();
+    id_.clear();
+}
+
+AudioService::DiarizerLease::DiarizerLease(AudioService* svc, std::shared_ptr<SharedDiarizer> diar)
+    : svc_(svc), diar_(std::move(diar)) {}
+
+AudioService::DiarizerLease::DiarizerLease(DiarizerLease&& other) noexcept
+    : svc_(std::exchange(other.svc_, nullptr)), diar_(std::move(other.diar_)) {}
+
+AudioService::DiarizerLease& AudioService::DiarizerLease::operator=(DiarizerLease&& other) noexcept {
+    if (this != &other) {
+        release();
+        svc_ = std::exchange(other.svc_, nullptr);
+        diar_ = std::move(other.diar_);
+    }
+    return *this;
+}
+
+AudioService::DiarizerLease::~DiarizerLease() { release(); }
+
+void AudioService::DiarizerLease::release() noexcept {
+    if (svc_) {
+        svc_->release_diarizer(diar_);
+        svc_ = nullptr;
+    }
+    diar_.reset();
+}
+
 size_t max_cached_audio_backends_for_ram(uint64_t host_ram_bytes) {
     constexpr size_t kMinCached = 1;
     constexpr size_t kMaxCached = 4;
@@ -161,10 +213,16 @@ AudioService::AudioService(std::shared_ptr<AudioBackend> backend, ServiceConfig 
 
 AudioService::~AudioService() = default;
 
+void AudioService::set_model_loader_for_test(ModelLoader loader) {
+    std::lock_guard lk(mu_);
+    model_loader_ = std::move(loader);
+}
+
 AudioResult<std::shared_ptr<AudioBackend>> AudioService::create_backend_locked(const std::string& asr_path) const {
     AudioResult<std::shared_ptr<AudioBackend>> res;
     try {
-        res.value = std::make_shared<NativeAsrBackend>(tona::models::audio::load_cpu_model(asr_path));
+        auto model = model_loader_ ? model_loader_(asr_path) : tona::models::audio::load_cpu_model(asr_path);
+        res.value = std::make_shared<NativeAsrBackend>(std::move(model));
     } catch (const std::exception& e) {
         res.error = {AudioErrorKind::InferenceFailed, "native_audio_load_failed", e.what()};
     }
@@ -179,7 +237,7 @@ void AudioService::touch_order_locked(const std::string& id) {
 size_t AudioService::evict_idle_locked(std::chrono::milliseconds max_idle, std::chrono::steady_clock::time_point now) {
     size_t evicted = 0;
     for (auto it = cache_.begin(); it != cache_.end();) {
-        if (now - it->second.last_used >= max_idle) {
+        if (it->second.in_use == 0 && now - it->second.last_used >= max_idle) {
             const std::string id = it->first;
             it = cache_.erase(it);
             cache_order_.erase(std::remove(cache_order_.begin(), cache_order_.end(), id), cache_order_.end());
@@ -188,7 +246,7 @@ size_t AudioService::evict_idle_locked(std::chrono::milliseconds max_idle, std::
             ++it;
         }
     }
-    if (diar_model_ && now - diar_last_used_ >= max_idle) {
+    if (diar_model_ && diar_in_use_ == 0 && now - diar_last_used_ >= max_idle) {
         diar_model_.reset();
         evicted++;
     }
@@ -205,6 +263,24 @@ void AudioService::unload_all() {
     cache_.clear();
     cache_order_.clear();
     diar_model_.reset();
+    diar_in_use_ = 0;
+}
+
+void AudioService::release_backend(const std::string& id, const std::shared_ptr<AudioBackend>& backend) noexcept {
+    std::lock_guard lk(mu_);
+    if (auto it = cache_.find(id); it != cache_.end() && it->second.backend == backend) {
+        if (it->second.in_use > 0) it->second.in_use--;
+        it->second.last_used = std::chrono::steady_clock::now();
+        touch_order_locked(id);
+    }
+}
+
+void AudioService::release_diarizer(const std::shared_ptr<SharedDiarizer>& diar) noexcept {
+    std::lock_guard lk(mu_);
+    if (diar_model_ == diar) {
+        if (diar_in_use_ > 0) diar_in_use_--;
+        diar_last_used_ = std::chrono::steady_clock::now();
+    }
 }
 
 size_t AudioService::cached_backend_count() const {
@@ -222,15 +298,15 @@ size_t AudioService::diar_load_count() const {
     return diar_loads_;
 }
 
-AudioResult<std::shared_ptr<AudioBackend>> AudioService::get_backend(const std::string& model_id) {
+AudioResult<AudioService::BackendLease> AudioService::get_backend(const std::string& model_id) {
     std::lock_guard lk(mu_);
-    AudioResult<std::shared_ptr<AudioBackend>> res;
+    AudioResult<BackendLease> res;
     if (!model_id.empty() && !is_valid_audio_model_id(model_id)) {
         res.error = {AudioErrorKind::InvalidInput, "invalid_model", "Audio model identifier is invalid"};
         return res;
     }
     if (injected_) {
-        res.value = injected_;
+        res.value = BackendLease(nullptr, "", injected_);
         return res;
     }
     const std::string effective_id = model_id.empty() ? cfg_.default_model : model_id;
@@ -242,8 +318,9 @@ AudioResult<std::shared_ptr<AudioBackend>> AudioService::get_backend(const std::
     if (cfg_.idle_unload.count() > 0) (void)evict_idle_locked(cfg_.idle_unload, now);
     if (auto it = cache_.find(effective_id); it != cache_.end()) {
         it->second.last_used = now;
+        it->second.in_use++;
         touch_order_locked(effective_id);
-        res.value = it->second.backend;
+        res.value = BackendLease(this, effective_id, it->second.backend);
         return res;
     }
     const std::string asr_path = (!cfg_.asr_model_path.empty() && effective_id == cfg_.default_model)
@@ -255,23 +332,33 @@ AudioResult<std::shared_ptr<AudioBackend>> AudioService::get_backend(const std::
         return res;
     }
     auto created = create_backend_locked(asr_path);
-    if (!created.ok()) return created;
-    while (cache_.size() >= max_cached_ && !cache_order_.empty()) {
-        cache_.erase(cache_order_.front());
-        cache_order_.erase(cache_order_.begin());
+    if (!created.ok()) {
+        res.error = std::move(created.error);
+        return res;
     }
-    cache_[effective_id] = CacheEntry{created.value, now};
+    while (cache_.size() >= max_cached_) {
+        const auto victim = std::find_if(cache_order_.begin(), cache_order_.end(), [&](const std::string& id) {
+            const auto it = cache_.find(id);
+            return it == cache_.end() || it->second.in_use == 0;
+        });
+        if (victim == cache_order_.end()) break;
+        cache_.erase(*victim);
+        cache_order_.erase(victim);
+    }
+    cache_[effective_id] = CacheEntry{created.value, now, 1};
     cache_order_.push_back(effective_id);
-    return created;
+    res.value = BackendLease(this, effective_id, std::move(created.value));
+    return res;
 }
 
-AudioResult<std::shared_ptr<AudioService::SharedDiarizer>> AudioService::get_diarizer() {
+AudioResult<AudioService::DiarizerLease> AudioService::get_diarizer() {
     std::lock_guard lk(mu_);
-    AudioResult<std::shared_ptr<SharedDiarizer>> res;
+    AudioResult<DiarizerLease> res;
     const auto now = std::chrono::steady_clock::now();
     if (diar_model_) {
         diar_last_used_ = now;
-        res.value = diar_model_;
+        diar_in_use_++;
+        res.value = DiarizerLease(this, diar_model_);
         return res;
     }
     const std::string diar_path = !cfg_.diarization_model_path.empty()
@@ -285,11 +372,12 @@ AudioResult<std::shared_ptr<AudioService::SharedDiarizer>> AudioService::get_dia
     }
     try {
         auto shared = std::make_shared<SharedDiarizer>();
-        shared->model = tona::models::audio::load_cpu_model(diar_path);
+        shared->model = model_loader_ ? model_loader_(diar_path) : tona::models::audio::load_cpu_model(diar_path);
         diar_model_ = shared;
         diar_last_used_ = now;
+        diar_in_use_ = 1;
         diar_loads_++;
-        res.value = std::move(shared);
+        res.value = DiarizerLease(this, std::move(shared));
     } catch (const std::exception& e) {
         res.error = {AudioErrorKind::InferenceFailed, "native_diarize_load_failed", e.what()};
     }
@@ -335,12 +423,15 @@ AudioResult<TranscriptionResult> AudioService::transcribe_bytes(std::string_view
         res.error = std::move(pcm.error);
         return res;
     }
-    auto backend = get_backend(req.model);
-    if (!backend.ok()) {
-        res.error = std::move(backend.error);
-        return res;
+    AudioResult<TranscriptionResult> asr;
+    {
+        auto backend = get_backend(req.model);
+        if (!backend.ok()) {
+            res.error = std::move(backend.error);
+            return res;
+        }
+        asr = backend.value->transcribe(pcm.value, req);
     }
-    auto asr = backend.value->transcribe(pcm.value, req);
     if (!asr.ok()) {
         res.error = std::move(asr.error);
         return res;
@@ -349,8 +440,8 @@ AudioResult<TranscriptionResult> AudioService::transcribe_bytes(std::string_view
         asr.value.duration_s = static_cast<double>(pcm.value.size()) / static_cast<double>(kTargetSampleRate);
     }
     if (req.diarize) {
-        auto diar = injected_ ? backend.value->diarize(pcm.value, req.max_speakers)
-                              : diarize_native(pcm.value, req.max_speakers);
+        auto diar =
+            injected_ ? injected_->diarize(pcm.value, req.max_speakers) : diarize_native(pcm.value, req.max_speakers);
         if (!diar.ok()) {
             res.error = std::move(diar.error);
             return res;

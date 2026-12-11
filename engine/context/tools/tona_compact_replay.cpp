@@ -133,7 +133,9 @@ void run_engine(Run& r, const std::vector<size_t>& ends, size_t max_events) {
         summarize_all(r, store);
         const context::Snapshot snap = store.observe(prefix, r.count);
         const context::Compacted c = context::compact(snap, prefix, r.overhead, p, r.count);
-        if (c.recall_changed && !c.fresh) store.set_recalled(snap.id, c.recalled);
+        if (c.recall_changed && !c.fresh)
+            store.set_recalled(snap.id, c.recalled, snap.hashes.size(),
+                               context::prefix_hash(snap.hashes, snap.hashes.size()));
         if (c.fresh) store.set_frozen(snap.id, c.frozen);
         if (c.fresh || (c.rewritten && r.checkpoints.contains(end))) {
             write_event(r, end, c.msgs,

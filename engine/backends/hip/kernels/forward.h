@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <list>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -45,6 +46,14 @@ private:
         const void *gate, *up, *down;
     };
     struct LayerDev {
+        LayerDev() = default;
+        // Move-only: where holds std::list<int>::iterator into lru.
+        LayerDev(const LayerDev&) = delete;
+        LayerDev& operator=(const LayerDev&) = delete;
+        LayerDev(LayerDev&&) = default;
+        LayerDev& operator=(LayerDev&&) = default;
+        ~LayerDev() = default;
+
         GR gr_attn, gr_ffn;
         // DeltaNet
         const void *qkv = nullptr, *gate = nullptr, *beta = nullptr, *alpha = nullptr, *ssm_out = nullptr;
@@ -63,6 +72,10 @@ private:
         std::unordered_map<int, std::pair<int, std::list<int>::iterator>> where;  // expert -> (slot, place in lru)
         std::vector<int> free_slots;
     };
+    static_assert(!std::is_copy_constructible_v<LayerDev>);
+    static_assert(!std::is_copy_assignable_v<LayerDev>);
+    static_assert(std::is_move_constructible_v<LayerDev>);
+    static_assert(std::is_move_assignable_v<LayerDev>);
     // The experts the router picked, with their normalized weights
     struct Routing {
         std::vector<int> idx;

@@ -9,6 +9,7 @@
 #include <iterator>
 #include <list>
 #include <optional>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -19,6 +20,15 @@ namespace tona::backend {
 
 struct ExpertOrder {
     using Where = std::unordered_map<int, std::pair<int, std::list<int>::iterator>>;
+
+    ExpertOrder() = default;
+    // Move-only: where stores std::list<int>::iterator into lru (or order->lists_). Deleting copy forces
+    // std::vector reallocation (std::move_if_noexcept) to move even on MSVC STL where std::list move is throwing.
+    ExpertOrder(const ExpertOrder&) = delete;
+    ExpertOrder& operator=(const ExpertOrder&) = delete;
+    ExpertOrder(ExpertOrder&&) = default;
+    ExpertOrder& operator=(ExpertOrder&&) = default;
+    ~ExpertOrder() = default;
 
     std::list<int> lru;
     Where where;  // expert -> (slot, place in the order)
@@ -96,6 +106,11 @@ struct ExpertOrder {
         return s;
     }
 };
+
+static_assert(!std::is_copy_constructible_v<ExpertOrder>);
+static_assert(!std::is_copy_assignable_v<ExpertOrder>);
+static_assert(std::is_move_constructible_v<ExpertOrder>);
+static_assert(std::is_move_assignable_v<ExpertOrder>);
 
 // The union of a pass enters the cache (GPU path): hits move to the front, a new expert takes a free slot or the one of
 // the next victim that is not in the union (LRU: the union sits at the front of the list and cannot be evicted, so
