@@ -170,6 +170,17 @@ void test_embeddings_lifecycle_and_pool() {
     // Slot with null embed returns 503
     auto r_503 = cli.Post("/v1/embeddings", R"({"model":"embed-b","input":"hi"})", "application/json");
     EXPECT(r_503 && r_503->status == 503);
+
+    // App request while coding agent is active returns OpenAI nested 409 envelope + X-Tona-Error-Code header
+    {
+        auto cg = srv.ctx.coding.enter("coder-iq1_m", "repo-x");
+        const httplib::Headers app_h = {{"X-Tona-Client", "app"}};
+        auto r_409 = cli.Post("/v1/embeddings", app_h, R"({"input":"hi"})", "application/json");
+        EXPECT(r_409 && r_409->status == 409 && r_409->get_header_value("X-Tona-Error-Code") == "coding_active");
+        const json ej = json::parse(r_409->body);
+        EXPECT(ej["error"]["type"] == "conflict_error" && ej["error"]["code"] == "coding_active" &&
+               ej["error"]["details"]["coding_active"] == true && ej["error"]["details"]["coding_project"] == "repo-x");
+    }
 }
 
 void test_health_omits_coding_project_on_unauth_non_loopback() {

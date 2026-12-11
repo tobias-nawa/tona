@@ -258,11 +258,17 @@ void test_http_coding_guard() {
     const httplib::Headers app_h = {{"X-Tona-Client", "app"}};
     auto r409 = cli.Post("/v1/chat/completions", app_h, R"({"model":"ornith-35b","messages":[]})", "application/json");
     EXPECT(r409 && r409->status == 409);
+    EXPECT(r409->get_header_value("X-Tona-Error-Code") == "coding_active");
     const json ej = json::parse(r409->body);
-    EXPECT(ej["error"] == "coding_active" && ej["coding_model"] == "coder-iq1_m" && ej["coding_project"] == "my-repo");
+    EXPECT(!ej.contains("type") && ej["error"].is_object());
+    EXPECT(ej["error"]["type"] == "conflict_error" && ej["error"]["code"] == "coding_active");
+    EXPECT(ej["error"]["details"]["coding_active"] == true && ej["error"]["details"]["coding_model"] == "coder-iq1_m");
+    EXPECT(ej["error"]["details"]["coding_project"] == "my-repo");
+    EXPECT(ej["error"]["details"]["retry_after_ms"].get<int64_t>() > 0);
 
     auto s409 = cli.Post("/admin/switch", R"({"model":"ornith-35b","if_idle":true})", "application/json");
-    EXPECT(s409 && s409->status == 409 && json::parse(s409->body)["coding_project"] == "my-repo");
+    EXPECT(s409 && s409->status == 409 && s409->get_header_value("X-Tona-Error-Code") == "coding_active");
+    EXPECT(json::parse(s409->body)["coding_project"] == "my-repo");
 
     ts.ctx.scheduler.set_co_resident(true);
     auto r_co = cli.Post("/v1/chat/completions", app_h, R"({"model":"ornith-35b","messages":[]})", "application/json");
@@ -330,7 +336,20 @@ void test_http_anthropic_guard_and_ping() {
         auto cg = ts.ctx.coding.enter("coder-iq1_m", "my-repo");
         const httplib::Headers app_h = {{"X-Tona-Client", "app"}};
         auto r409 = cli.Post("/v1/messages", app_h, R"({"model":"ornith-35b","messages":[]})", "application/json");
-        EXPECT(r409 && r409->status == 409 && json::parse(r409->body)["error"] == "coding_active");
+        EXPECT(r409 && r409->status == 409 && r409->get_header_value("X-Tona-Error-Code") == "coding_active");
+        const json aj = json::parse(r409->body);
+        EXPECT(aj["type"] == "error" && aj["error"]["type"] == "conflict_error" &&
+               aj["error"]["code"] == "coding_active");
+        EXPECT(aj["error"]["details"]["coding_active"] == true &&
+               aj["error"]["details"]["coding_model"] == "coder-iq1_m" &&
+               aj["error"]["details"]["coding_project"] == "my-repo");
+        EXPECT(aj["error"]["details"]["retry_after_ms"].get<int64_t>() > 0);
+
+        auto c409 =
+            cli.Post("/v1/messages/count_tokens", app_h, R"({"model":"ornith-35b","messages":[]})", "application/json");
+        EXPECT(c409 && c409->status == 409 && c409->get_header_value("X-Tona-Error-Code") == "coding_active");
+        EXPECT(json::parse(c409->body)["type"] == "error" &&
+               json::parse(c409->body)["error"]["code"] == "coding_active");
     }
 
     auto sw = cli.Post("/admin/switch", R"({"model":"ornith-35b"})", "application/json");

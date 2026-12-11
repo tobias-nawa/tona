@@ -1,15 +1,16 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-#include "media/image/sha256.h"
+#include "base/sha256.h"
 
 #include <algorithm>
 #include <cstring>
 
-namespace tona::vision {
+namespace tona {
 
 namespace {
 
-constexpr uint32_t K[64] = {
+// FIPS 180-4 section 4.2.2: first 32 bits of the fractional parts of the cube roots of the first 64 primes.
+constexpr uint32_t kRoundConstants[64] = {
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
     0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
@@ -23,12 +24,15 @@ uint32_t rotr(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
 
 }  // namespace
 
+// FIPS 180-4 section 5.3.3: initial hash values (fractional parts of the square roots of the first 8 primes).
 Sha256::Sha256() : h_{0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19} {}
 
 void Sha256::block(const uint8_t* p) {
     uint32_t w[64];
-    for (size_t i = 0; i < 16; i++)
-        w[i] = uint32_t(p[4 * i]) << 24 | uint32_t(p[4 * i + 1]) << 16 | uint32_t(p[4 * i + 2]) << 8 | p[4 * i + 3];
+    for (size_t i = 0; i < 16; i++) {
+        w[i] =
+            (uint32_t(p[4 * i]) << 24) | (uint32_t(p[4 * i + 1]) << 16) | (uint32_t(p[4 * i + 2]) << 8) | p[4 * i + 3];
+    }
     for (int i = 16; i < 64; i++) {
         const uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
         const uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
@@ -36,7 +40,8 @@ void Sha256::block(const uint8_t* p) {
     }
     uint32_t a = h_[0], b = h_[1], c = h_[2], d = h_[3], e = h_[4], f = h_[5], g = h_[6], h = h_[7];
     for (int i = 0; i < 64; i++) {
-        const uint32_t t1 = h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i];
+        const uint32_t t1 =
+            h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + kRoundConstants[i] + w[i];
         const uint32_t t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
         h = g, g = f, f = e, e = d + t1, d = c, c = b, b = a, a = t1 + t2;
     }
@@ -44,6 +49,7 @@ void Sha256::block(const uint8_t* p) {
 }
 
 void Sha256::update(const void* data, size_t n) {
+    if (n == 0) return;
     const auto* p = static_cast<const uint8_t*>(data);
     total_ += n;
     if (fill_ > 0) {
@@ -58,7 +64,7 @@ void Sha256::update(const void* data, size_t n) {
     if (n > 0) std::memcpy(buf_, p, n), fill_ = n;
 }
 
-Digest Sha256::finish() {
+Sha256Digest Sha256::finish() {
     const uint64_t bits = total_ * 8;
     const uint8_t one = 0x80, zero = 0;
     update(&one, 1);
@@ -66,10 +72,21 @@ Digest Sha256::finish() {
     uint8_t len[8];
     for (int i = 0; i < 8; i++) len[i] = uint8_t(bits >> (56 - 8 * i));
     update(len, 8);
-    Digest d;
+    Sha256Digest d;
     for (int i = 0; i < 8; i++)
         for (int j = 0; j < 4; j++) d[4 * i + j] = uint8_t(h_[i] >> (24 - 8 * j));
     return d;
 }
 
-}  // namespace tona::vision
+std::string sha256_hex(const Sha256Digest& digest) {
+    static constexpr char kDigits[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(digest.size() * 2);
+    for (const uint8_t byte : digest) {
+        out += kDigits[byte >> 4];
+        out += kDigits[byte & 0x0f];
+    }
+    return out;
+}
+
+}  // namespace tona

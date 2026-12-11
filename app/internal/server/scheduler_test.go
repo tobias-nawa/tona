@@ -69,8 +69,9 @@ func (m *schedulerMock) handleChat(w http.ResponseWriter, r *http.Request) {
 	m.sawForce = r.Header.Get("X-Tona-Force")
 	if m.sawForce != "1" {
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Tona-Error-Code", "coding_active")
 		w.WriteHeader(http.StatusConflict)
-		_, _ = io.WriteString(w, `{"error":"coding_active","message":"Coding agent is active. Answering here unloads the coding model.","coding_active":true,"coding_model":"coder-iq1_m","coding_project":"tona"}`)
+		_, _ = io.WriteString(w, `{"error":{"type":"conflict_error","code":"coding_active","message":"Coding agent is active. Answering here unloads the coding model.","details":{"coding_active":true,"coding_model":"coder-iq1_m","coding_project":"tona","retry_after_ms":30000}}}`)
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")

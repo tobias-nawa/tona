@@ -274,7 +274,7 @@ bool prepare_openai_coding_turn(ServerContext& ctx, const std::shared_ptr<ModelS
 
 void handle_completions(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     dump_request(req);
-    if (!check_app_scheduler_guard(ctx, req, res)) return;
+    if (!check_app_scheduler_guard(ctx, req, res, true)) return;
     auto fg = ctx.context ? std::make_shared<ContextHook::ForegroundGuard>(ctx.context->enter_foreground())
                           : std::shared_ptr<ContextHook::ForegroundGuard>{};
     const json body = json::parse(req.body, nullptr, false);

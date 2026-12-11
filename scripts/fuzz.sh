@@ -86,10 +86,10 @@ ensure_fuzz_opus() {
     engine/models/ministral3/chat/chat_ministral3_render.cpp \
     engine/models/granite_docling/chat/chat_granite_docling.cpp \
     engine/models/chat/{chat,chat_format,chat_qwen3_render,chat_qwen3_parser,chat_qwen4}.cpp \
-    engine/models/nemotron_h/chat/chat_nemotron_render.cpp engine/media/image/{image_decode,sha256}.cpp
+    engine/models/nemotron_h/chat/chat_nemotron_render.cpp engine/media/image/image_decode.cpp engine/base/sha256.cpp
 [ -z "${CXX:-}" ] || fuzz gguf engine/gguf/{gguf,quant,quant_iq1,quant_tile}.cpp
-[ -z "${CXX:-}" ] || fuzz minisig engine/update/{crypto,minisig,manifest,url}.cpp -lcrypto
-[ -z "${CXX:-}" ] || fuzz image engine/media/image/{image_decode,sha256}.cpp
+[ -z "${CXX:-}" ] || fuzz minisig engine/update/{crypto,minisig,manifest,url}.cpp engine/base/sha256.cpp -lcrypto
+[ -z "${CXX:-}" ] || fuzz image engine/media/image/image_decode.cpp engine/base/sha256.cpp
 [ -z "${CXX:-}" ] || fuzz schema engine/server/schema/{schema_compile,schema_automaton,schema_mask}.cpp \
     engine/gguf/{tokenizer,pretok_pixtral,gguf,quant,quant_iq1,quant_tile}.cpp
 if [ -n "${CXX:-}" ] && { [ ${#wanted[@]} -eq 0 ] || [[ " ${wanted[*]} " =~ \ (wav|audio)\  ]]; }; then

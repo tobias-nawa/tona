@@ -384,7 +384,7 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 		defer resp.Body.Close()
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
 		if resp.StatusCode == http.StatusConflict {
-			if ce := parseCodingActive(raw); ce != nil {
+			if ce := parseCodingActive(raw, resp.Header.Get("X-Tona-Error-Code")); ce != nil {
 				return nil, ce
 			}
 		}

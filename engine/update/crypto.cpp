@@ -14,30 +14,6 @@
 
 namespace tona::update {
 
-struct Sha256::Impl {
-    EVP_MD_CTX* ctx = EVP_MD_CTX_new();
-    ~Impl() { EVP_MD_CTX_free(ctx); }
-};
-
-Sha256::Sha256() : impl_(std::make_unique<Impl>()) {
-    if (!impl_->ctx || EVP_DigestInit_ex(impl_->ctx, EVP_sha256(), nullptr) != 1)
-        throw std::runtime_error("SHA-256 initialization failed");
-}
-
-Sha256::~Sha256() = default;
-
-void Sha256::update(const void* data, size_t n) {
-    if (EVP_DigestUpdate(impl_->ctx, data, n) != 1) throw std::runtime_error("SHA-256 update failed");
-}
-
-Sha256Digest Sha256::finish() {
-    Sha256Digest out{};
-    unsigned len = 0;
-    if (EVP_DigestFinal_ex(impl_->ctx, out.data(), &len) != 1 || len != out.size())
-        throw std::runtime_error("SHA-256 finish failed");
-    return out;
-}
-
 std::array<uint8_t, 64> blake2b512(std::string_view data) {
     std::array<uint8_t, 64> out{};
     EVP_MD_CTX* ctx = EVP_MD_CTX_new();

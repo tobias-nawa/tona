@@ -51,7 +51,27 @@ std::string base64_f32(const std::vector<float>& v) {
     return out;
 }
 
+json build_embeddings_response(const ServerContext& ctx, const ModelSlot& slot, const json& body) {
+    if (body.is_discarded()) throw std::invalid_argument("invalid JSON request");
+    const std::vector<std::string> texts = inputs_of(body);
+    const std::string format = body.value("encoding_format", std::string("float"));
+    if (format != "float" && format != "base64") throw std::invalid_argument("encoding_format must be float or base64");
+    if (body.contains("dimensions") && !body["dimensions"].is_null())
+        throw std::invalid_argument("dimensions is not supported: the vector has the model's width");
+    const auto r = slot.embed->embed(texts);
+    json data = json::array();
+    for (size_t i = 0; i < r.vectors.size(); i++)
+        data.push_back({{"object", "embedding"},
+                        {"index", i},
+                        {"embedding", format == "float" ? json(r.vectors[i]) : json(base64_f32(r.vectors[i]))}});
+    return {{"object", "list"},
+            {"data", std::move(data)},
+            {"model", slot_model_id(ctx, slot)},
+            {"usage", {{"prompt_tokens", r.tokens}, {"total_tokens", r.tokens}}}};
+}
+
 void handle(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
+    if (!check_app_scheduler_guard(ctx, req, res, true)) return;
     const json body = json::parse(req.body, nullptr, false);
     const auto slot = resolve_request_slot(ctx, body, res, true);
     if (!slot) return;
@@ -63,27 +83,7 @@ void handle(ServerContext& ctx, const httplib::Request& req, httplib::Response& 
                           {{"error", {{"message", "embedding model is not loaded"}, {"type", "server_error"}}}});
     }
     try {
-        if (body.is_discarded()) throw std::invalid_argument("invalid JSON request");
-        const std::vector<std::string> texts = inputs_of(body);
-        const std::string format = body.value("encoding_format", std::string("float"));
-        if (format != "float" && format != "base64")
-            throw std::invalid_argument("encoding_format must be float or base64");
-        if (body.contains("dimensions") && !body["dimensions"].is_null())
-            throw std::invalid_argument("dimensions is not supported: the vector has the model's width");
-        const auto r = slot->embed->embed(texts);
-        json data = json::array();
-        for (size_t i = 0; i < r.vectors.size(); i++)
-            data.push_back({{"object", "embedding"},
-                            {"index", i},
-                            {"embedding", format == "float" ? json(r.vectors[i]) : json(base64_f32(r.vectors[i]))}});
-        const SlotIdentity ident = ctx.pool.identity_of(*slot);
-        const std::string id = (ident.id.empty() || ident.id == "default") ? model_id() : ident.id;
-        res.set_content(json({{"object", "list"},
-                              {"data", data},
-                              {"model", id},
-                              {"usage", {{"prompt_tokens", r.tokens}, {"total_tokens", r.tokens}}}})
-                            .dump(),
-                        "application/json");
+        res.set_content(build_embeddings_response(ctx, *slot, body).dump(), "application/json");
     } catch (const json::exception& e) {
         embeddings_error(res, 400, std::string("invalid JSON request: ") + e.what());
     } catch (const std::invalid_argument& e) {

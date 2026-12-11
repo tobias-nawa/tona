@@ -84,6 +84,7 @@ struct ModelSlot : std::enable_shared_from_this<ModelSlot> {
 struct SlotIdentity {
     std::string id;
     std::string display_name;
+    std::string task;
 };
 
 struct SwitchResult {
@@ -124,6 +125,9 @@ public:
     // Updates a slot's identity from GGUF metadata: replaces "default" id, else keeps the registered catalog id and
     // records the GGUF id as an alias so either name routes to the same slot.
     void set_slot_identity(ModelSlot& slot, std::string id, std::string display_name);
+    // Records an explicit task label on a slot when none is set yet (catalog metadata takes precedence over model
+    // fallback).
+    void set_slot_task(ModelSlot& slot, std::string task);
     // Thread-safe snapshot of a slot's identity fields (avoids concurrent reads while identity updates run).
     SlotIdentity identity_of(const ModelSlot& slot) const;
 

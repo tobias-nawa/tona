@@ -403,3 +403,69 @@ func TestWithSessionIDSendsHeader(t *testing.T) {
 		}
 	}
 }
+
+func TestCodingActive409Envelopes(t *testing.T) {
+	cases := []struct {
+		name       string
+		headerCode string
+		body       string
+		wantModel  string
+		wantProj   string
+		wantRetry  int64
+	}{
+		{
+			name:       "openai_nested",
+			headerCode: "coding_active",
+			body:       `{"error":{"type":"conflict_error","code":"coding_active","message":"Coding agent is active.","details":{"coding_active":true,"coding_model":"coder-iq1_m","coding_project":"tona","retry_after_ms":12500}}}`,
+			wantModel:  "coder-iq1_m",
+			wantProj:   "tona",
+			wantRetry:  12500,
+		},
+		{
+			name:       "anthropic_nested",
+			headerCode: "coding_active",
+			body:       `{"type":"error","error":{"type":"conflict_error","code":"coding_active","message":"Coding agent is active.","details":{"coding_active":true,"coding_model":"inkling-2-mini","coding_project":"web","retry_after_ms":8000}}}`,
+			wantModel:  "inkling-2-mini",
+			wantProj:   "web",
+			wantRetry:  8000,
+		},
+		{
+			name:       "legacy_flat",
+			headerCode: "",
+			body:       `{"error":"coding_active","message":"Busy","coding_active":true,"coding_model":"coder","coding_project":"repo"}`,
+			wantModel:  "coder",
+			wantProj:   "repo",
+			wantRetry:  0,
+		},
+		{
+			name:       "header_only",
+			headerCode: "coding_active",
+			body:       `{"error":{"type":"conflict_error","message":"Busy"}}`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if tc.headerCode != "" {
+					w.Header().Set("X-Tona-Error-Code", tc.headerCode)
+				}
+				w.WriteHeader(http.StatusConflict)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer srv.Close()
+			c, err := New(srv.URL, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = c.Chat(context.Background(), []Message{{Role: "user", Content: "hi"}})
+			var ce *CodingActiveError
+			if !errors.As(err, &ce) || !errors.Is(err, ErrCodingActive) {
+				t.Fatalf("got %v, want CodingActiveError", err)
+			}
+			if ce.Model != tc.wantModel || ce.Project != tc.wantProj || ce.RetryAfterMS != tc.wantRetry {
+				t.Fatalf("got %+v, want model=%q proj=%q retry=%d", ce, tc.wantModel, tc.wantProj, tc.wantRetry)
+			}
+		})
+	}
+}

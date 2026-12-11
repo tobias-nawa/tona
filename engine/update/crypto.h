@@ -1,38 +1,24 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Thin wrappers over OpenSSL 3 (EVP) for the updater: SHA-256, BLAKE2b-512, Ed25519 verification, strict Base64 and
-// hex. OpenSSL is already needed for HTTPS, so no second crypto library comes with the updater.
+// Crypto helpers for the updater: shared SHA-256 from base/sha256.h, plus OpenSSL 3 (EVP) wrappers for BLAKE2b-512,
+// Ed25519 verification, strict Base64, and hex.
 #pragma once
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "base/sha256.h"
+
 namespace tona::update {
 
 using Bytes = std::vector<uint8_t>;
-using Sha256Digest = std::array<uint8_t, 32>;
-
-// Incremental SHA-256
-class Sha256 {
-public:
-    Sha256();
-    ~Sha256();
-    Sha256(const Sha256&) = delete;
-    Sha256& operator=(const Sha256&) = delete;
-    void update(const void* data, size_t n);
-    // Ends the hash; the object is not usable afterwards
-    Sha256Digest finish();
-
-private:
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
-};
+using tona::Sha256;
+using tona::Sha256Digest;
 
 std::array<uint8_t, 64> blake2b512(std::string_view data);
 

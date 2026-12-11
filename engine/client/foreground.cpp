@@ -23,6 +23,7 @@
 #include "core/flow.h"
 #include "core/release_steps.h"
 #include "core/sys.h"
+#include "offer/offer.h"
 #include "third_party/nlohmann/json.hpp"
 
 namespace fs = std::filesystem;
@@ -44,6 +45,10 @@ std::string write_models_catalog(const Env& env, const install::Settings& s) {
                                {"model_path", model_file.string()},
                                {"profile_path", env.root + "/profiles/" + e.id + ".bin"},
                                {"n_ctx", s.ctx}};
+        if (const offer::ModelCard* card = offer::model_card(e.id); card && !card->tasks.empty()) {
+            item["task"] = card->tasks.front();
+            item["tasks"] = card->tasks;
+        }
         const std::string kind = e.id == s.model ? s.drafter : install::default_drafter(e.id, s);
         if (const install::CatalogEntry* d = install::find_entry(install::drafter_entry_id(kind, e.id))) {
             const fs::path df = install::model_dir(env.models_dir, *d) / d->files[0].name();

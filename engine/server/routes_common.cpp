@@ -232,6 +232,17 @@ std::string CodingActivity::project() const {
     return (active_requests_ > 0 || Clock::now() < cooldown_until_) ? project_ : std::string{};
 }
 
+int64_t CodingActivity::retry_after_ms() const {
+    std::lock_guard lk(mu_);
+    const auto now = Clock::now();
+    if (now < cooldown_until_) {
+        return std::max<int64_t>(1,
+                                 std::chrono::duration_cast<std::chrono::milliseconds>(cooldown_until_ - now).count());
+    }
+    if (active_requests_ > 0) return std::max<int64_t>(1000, cooldown_.count());
+    return 0;
+}
+
 void CodingActivity::set_cooldown(std::chrono::milliseconds cooldown) {
     std::lock_guard lk(mu_);
     cooldown_ = cooldown;
@@ -256,17 +267,23 @@ bool peek_request_stream(const std::string& req_body) {
     return peek_request_stream(json::parse(req_body, nullptr, false));
 }
 
-bool check_app_scheduler_guard(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
+bool check_app_scheduler_guard(ServerContext& ctx, const httplib::Request& req, httplib::Response& res,
+                               bool openai_format) {
     if (!is_app_request(req) || !ctx.scheduler.should_block_app(ctx.coding.active(), is_force_request(req)))
         return true;
     const std::string cm = ctx.coding.model();
     const std::string proj = ctx.coding.project();
     const auto active_slot = ctx.active();
-    json body = {{"error", "coding_active"},
-                 {"message", "Coding agent is active. Answering here unloads the coding model."},
-                 {"coding_active", true},
-                 {"coding_model", cm.empty() ? slot_model_id(ctx, *active_slot) : cm}};
-    if (!proj.empty()) body["coding_project"] = proj;
+    constexpr const char* kMessage = "Coding agent is active. Answering here unloads the coding model.";
+    json details = {{"coding_active", true},
+                    {"coding_model", cm.empty() ? slot_model_id(ctx, *active_slot) : cm},
+                    {"retry_after_ms", ctx.coding.retry_after_ms()}};
+    if (!proj.empty()) details["coding_project"] = proj;
+    res.set_header("X-Tona-Error-Code", "coding_active");
+    json err = {
+        {"type", "conflict_error"}, {"code", "coding_active"}, {"message", kMessage}, {"details", std::move(details)}};
+    const json body =
+        openai_format ? json{{"error", std::move(err)}} : json{{"type", "error"}, {"error", std::move(err)}};
     send_error(res, 409, body);
     return false;
 }

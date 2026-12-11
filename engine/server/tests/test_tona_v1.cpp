@@ -153,8 +153,9 @@ void test_status_capabilities_and_auth() {
     coder.lifecycle = std::make_unique<ModelLifecycle>(lcfg, [] {}, [] {}, [] {});
     (void)coder.lifecycle->load_now();
 
-    ModelSlot& docs = srv.ctx.pool.add("granite-docling");
-    docs.display_name = "Granite Docling";
+    ModelSlot& docs = srv.ctx.pool.add("custom-ocr-slot");
+    docs.display_name = "Custom Doc Model";
+    docs.task = "documents";
     docs.spec.mmproj_path = "models/mmproj.gguf";
     docs.lifecycle = std::make_unique<ModelLifecycle>(lcfg, [] {}, [] {}, [] {});
 
@@ -168,32 +169,21 @@ void test_status_capabilities_and_auth() {
     httplib::Client cli("127.0.0.1", srv.port);
     // /tona/v1/status and /tona/v1/capabilities stay readable on loopback without API key.
     const json st = expect_status(cli.Get("/tona/v1/status"), 200);
-    EXPECT(st["api_version"] == "1");
-    EXPECT(st["version"] == "0.9.1");
-    EXPECT(st["ready"] == true);
-    EXPECT(st["state"] == "loaded");
-    EXPECT(st["model"]["id"] == "inkling-2-mini");
-    EXPECT(st["model"]["task"] == "coding");
-    EXPECT(st.contains("scheduler"));
-    EXPECT(st.contains("lookback"));
-    EXPECT(st.contains("lifecycle"));
-    EXPECT(st["jobs_active"] == 0);
+    EXPECT(st["api_version"] == "1" && st["version"] == "0.9.1" && st["ready"] == true && st["state"] == "loaded");
+    EXPECT(st["model"]["id"] == "inkling-2-mini" && st["model"]["task"] == "coding");
+    EXPECT(st.contains("scheduler") && st.contains("lookback") && st.contains("lifecycle") && st["jobs_active"] == 0);
 
     const json cap = expect_status(cli.Get("/tona/v1/capabilities"), 200);
-    EXPECT(cap["api_version"] == "1");
-    EXPECT(cap["version"] == "0.9.1");
-    EXPECT(cap["backend"] == "cpu");
-    EXPECT(cap["hardware"].contains("ram_total_bytes"));
-    EXPECT(cap["hardware"].contains("vram_total_bytes"));
-    EXPECT(cap["models"].size() == 2);
+    EXPECT(cap["api_version"] == "1" && cap["version"] == "0.9.1" && cap["backend"] == "cpu");
+    EXPECT(cap["hardware"].contains("ram_total_bytes") && cap["hardware"].contains("vram_total_bytes"));
+    EXPECT(cap["models"].size() == 2 && cap["models"][1]["task"] == "documents");
     verify_capabilities_skills(cap["skills"]);
 
     // Protected endpoints require API key when configured.
     (void)expect_status(cli.Get("/tona/v1/models"), 401);
     const json ml = expect_status(cli.Get("/tona/v1/models", httplib::Headers{{"x-api-key", test_key}}), 200);
-    EXPECT(ml["api_version"] == "1");
-    EXPECT(ml["active_model"] == "inkling-2-mini");
-    EXPECT(ml["models"].size() == 2);
+    EXPECT(ml["api_version"] == "1" && ml["active_model"] == "inkling-2-mini" && ml["models"].size() == 2);
+    EXPECT(ml["models"][1]["id"] == "custom-ocr-slot" && ml["models"][1]["task"] == "documents");
 }
 
 void test_capabilities_embeddings_only() {
@@ -235,51 +225,45 @@ void test_control_and_admin_confirm_guard() {
     srv.start();
 
     httplib::Client cli("127.0.0.1", srv.port);
-    // Switch while coding active with if_idle -> 409 coding_active
+    // Switch while coding active with if_idle -> 409 coding_active + X-Tona-Error-Code header
     {
         auto cg = srv.ctx.coding.enter("inkling-2-mini", "tona");
         auto r_conflict =
             cli.Post("/tona/v1/models/switch", R"({"model":"ornith-1.5","if_idle":true})", "application/json");
-        EXPECT(r_conflict && r_conflict->status == 409);
+        EXPECT(r_conflict && r_conflict->status == 409 &&
+               r_conflict->get_header_value("X-Tona-Error-Code") == "coding_active");
         const json body = json::parse(r_conflict->body);
         EXPECT(body["api_version"] == "1" && body["error"] == "coding_active");
     }
-    // Switch to ornith-1.5 succeeds
-    auto r_sw = cli.Post("/tona/v1/models/switch", R"({"model":"ornith-1.5"})", "application/json");
-    EXPECT(r_sw && r_sw->status == 200);
-    const json sw = json::parse(r_sw->body);
+    // Switch to ornith-1.5, yield, and test DELETE guard
+    const json sw =
+        expect_status(cli.Post("/tona/v1/models/switch", R"({"model":"ornith-1.5"})", "application/json"), 200);
     EXPECT(sw["api_version"] == "1" && sw["model"] == "ornith-1.5" && sw["status"] == "switched");
-
-    // Yield via /tona/v1/scheduler/yield
-    auto r_yield = cli.Post("/tona/v1/scheduler/yield", "", "application/json");
-    EXPECT(r_yield && r_yield->status == 200);
-    EXPECT(json::parse(r_yield->body)["status"] == "yielded");
-
-    // DELETE without X-Tona-Admin-Confirm -> 403 admin_confirmation_required
-    auto r_forbid = cli.Delete("/tona/v1/models/ornith-1.5");
-    EXPECT(r_forbid && r_forbid->status == 403);
-    EXPECT(json::parse(r_forbid->body)["error"] == "admin_confirmation_required");
-
-    // DELETE with confirmation on unknown model -> 404
+    const json yd = expect_status(cli.Post("/tona/v1/scheduler/yield", "", "application/json"), 200);
+    EXPECT(yd["api_version"] == "1" && yd["status"] == "yielded");
+    EXPECT(expect_status(cli.Delete("/tona/v1/models/ornith-1.5"), 403)["error"] == "admin_confirmation_required");
     const httplib::Headers confirm = {{"X-Tona-Admin-Confirm", "1"}};
-    auto r_missing = cli.Delete("/tona/v1/models/no-such-model", confirm);
-    EXPECT(r_missing && r_missing->status == 404);
-
-    // DELETE with confirmation removes ornith-1.5 (unloads it first)
-    auto r_del = cli.Delete("/tona/v1/models/ornith-1.5", confirm);
-    EXPECT(r_del && r_del->status == 200);
-    EXPECT(json::parse(r_del->body)["status"] == "removed");
+    (void)expect_status(cli.Delete("/tona/v1/models/no-such-model", confirm), 404);
+    EXPECT(expect_status(cli.Delete("/tona/v1/models/ornith-1.5", confirm), 200)["status"] == "removed");
     EXPECT(unloads_b == 1 && srv.ctx.pool.size() == 1);
+    EXPECT(expect_status(cli.Delete("/tona/v1/models/inkling-2-mini", confirm), 409)["error"] ==
+           "cannot_remove_last_model");
 
-    // Cannot delete the last remaining slot -> 409
-    auto r_last = cli.Delete("/tona/v1/models/inkling-2-mini", confirm);
-    EXPECT(r_last && r_last->status == 409);
-    EXPECT(json::parse(r_last->body)["error"] == "cannot_remove_last_model");
-
-    // Unload via /tona/v1/models/unload
-    auto r_unload = cli.Post("/tona/v1/models/unload", "", "application/json");
-    EXPECT(r_unload && r_unload->status == 200);
-    EXPECT(json::parse(r_unload->body)["api_version"] == "1");
+    // Unload, load, and refresh via /tona/v1/models/*
+    EXPECT(expect_status(cli.Post("/tona/v1/models/unload", "", "application/json"), 200)["api_version"] == "1");
+    const json ld = expect_status(cli.Post("/tona/v1/models/load", "", "application/json"), 200);
+    EXPECT(ld["api_version"] == "1" && ld["status"] == "loaded");
+    const json ref_off = expect_status(cli.Post("/tona/v1/models/refresh", "", "application/json"), 501);
+    EXPECT(ref_off["api_version"] == "1");
+    srv.ctx.refresh_models = [&] {
+        ModelSlot& added = srv.ctx.pool.add("custom-kb-model");
+        srv.ctx.pool.set_slot_task(added, "knowledge");
+        return size_t(1);
+    };
+    const json ref_on = expect_status(cli.Post("/tona/v1/models/refresh", "", "application/json"), 200);
+    EXPECT(ref_on["api_version"] == "1" && ref_on["status"] == "ok" && ref_on["added"] == 1 && ref_on["total"] == 2);
+    const json ml = expect_status(cli.Get("/tona/v1/models"), 200);
+    EXPECT(ml["models"].size() == 2 && ml["models"][1]["task"] == "knowledge");
 }
 
 void test_jobs_http_routes() {

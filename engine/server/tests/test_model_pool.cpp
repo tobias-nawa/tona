@@ -250,12 +250,14 @@ void test_model_catalog_file_and_dir_scan() {
     const json doc = {{"models",
                        {{{"id", "coder-iq1_m"},
                          {"display_name", "Coder IQ1_M"},
+                         {"task", "coding"},
                          {"model_path", coder1.string()},
                          {"drafter_flag", "--mtp"},
                          {"drafter_path", (models / "mtp-q8_0" / "mtp.gguf").string()},
                          {"n_ctx", 262144}},
                         {{"id", "ornith-1.5-35b-a3b"},
                          {"display_name", "Ornith 1.5"},
+                         {"tasks", json::array({"knowledge", "coding"})},
                          {"model_path", ornith.string()},
                          {"n_ctx", 131072}},
                         {{"id", "missing-model"}, {"model_path", (models / "missing.gguf").string()}}}}};
@@ -264,6 +266,7 @@ void test_model_catalog_file_and_dir_scan() {
     const auto loaded = load_model_catalog_file(cat_path.string(), &cat_err);
     EXPECT(cat_err.empty() && loaded.size() == 2 && loaded[0].spec.drafter_flag == "--mtp" &&
            loaded[1].spec.n_ctx == 131072);
+    EXPECT(loaded[0].task == "coding" && loaded[1].task == "knowledge");
     // Explicit version 1 succeeds; unsupported or non-integer versions fail with a clear error
     json v1 = doc;
     v1["version"] = 1;

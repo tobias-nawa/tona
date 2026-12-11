@@ -6,10 +6,10 @@
 #include <cctype>
 
 #include "base/env.h"
+#include "base/sha256.h"
 #include "context/ledger.h"
 #include "context/persist.h"
 #include "context/summary.h"
-#include "media/image/sha256.h"
 #include "server/http_util.h"
 #include "server/request_options.h"
 #include "server/schema/json_schema.h"
@@ -64,7 +64,7 @@ std::string extract_user_id(const json& body, bool openai_format) {
 // Non-reversible domain-separated SHA-256 tenant hash (returns 0 only when both auth credential and user ID are empty).
 uint64_t hash_tenant_identity(std::string_view api_token, std::string_view user_id) {
     if (api_token.empty() && user_id.empty()) return 0;
-    tona::vision::Sha256 sha;
+    tona::Sha256 sha;
     constexpr std::string_view kDomain = "tona-lookback-tenant-v1";
     sha.update(kDomain.data(), kDomain.size());
     const uint64_t tok_len = api_token.size();
@@ -73,7 +73,7 @@ uint64_t hash_tenant_identity(std::string_view api_token, std::string_view user_
     const uint64_t uid_len = user_id.size();
     sha.update(&uid_len, sizeof(uid_len));
     if (!user_id.empty()) sha.update(user_id.data(), user_id.size());
-    const tona::vision::Digest d = sha.finish();
+    const tona::Sha256Digest d = sha.finish();
     uint64_t out = 0;
     for (size_t i = 0; i < 8; i++) out |= static_cast<uint64_t>(d[i]) << (i * 8);
     return out != 0 ? out : 1;

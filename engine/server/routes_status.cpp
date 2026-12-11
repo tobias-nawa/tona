@@ -6,7 +6,7 @@
 #include <cstdlib>
 
 #include "base/progress.h"
-#include "media/image/sha256.h"
+#include "base/sha256.h"
 #include "server/http_util.h"
 #include "server/request_guard.h"
 #include "server/server_context.h"
@@ -26,8 +26,8 @@ bool has_valid_api_key(const ServerContext& ctx, const httplib::Request& req) {
         const std::string a = req.get_header_value("Authorization");
         if (a.starts_with("Bearer ")) got = a.substr(7);
     }
-    const tona::vision::Digest da = tona::vision::sha256(got.data(), got.size());
-    const tona::vision::Digest db = tona::vision::sha256(api_key.data(), api_key.size());
+    const tona::Sha256Digest da = tona::sha256(got.data(), got.size());
+    const tona::Sha256Digest db = tona::sha256(api_key.data(), api_key.size());
     volatile uint8_t d = 0;
     for (size_t i = 0; i < da.size(); i++) d = static_cast<uint8_t>(d | (da[i] ^ db[i]));
     return d == 0;
@@ -207,92 +207,6 @@ void cancel_lookback(ServerContext& ctx) {
     if (ctx.context) ctx.context->cancel_background();
 }
 
-void handle_admin_load(ServerContext& ctx, httplib::Response& res) {
-    cancel_lookback(ctx);
-    const LoadResult lr = ctx.pool.load_active(!ctx.scheduler.co_resident());
-    if (!lr.has_lifecycle) return send_error(res, 501, {{"error", "lifecycle disabled"}});
-    if (!lr.ok) return send_error(res, 503, {{"status", "error"}, {"error", lr.error}});
-    res.set_content(json({{"status", "loaded"}}).dump(), "application/json");
-}
-
-void handle_admin_unload(ServerContext& ctx, httplib::Response& res) {
-    cancel_lookback(ctx);
-    const auto slot_ptr = ctx.active();
-    const ModelSlot& slot = *slot_ptr;
-    if (!slot.lifecycle) return send_error(res, 501, {{"error", "lifecycle disabled"}});
-    const bool done = slot.lifecycle->request_unload();
-    res.status = done ? 200 : 202;
-    res.set_content(json({{"status", done ? "unloaded" : "unloading_when_idle"}}).dump(), "application/json");
-}
-
-void handle_admin_yield(ServerContext& ctx, httplib::Response& res) {
-    const int woken = ctx.scheduler.yield_to_coding();
-    if (woken == 0 && !ctx.scheduler.co_resident()) {
-        const std::string cm = ctx.scheduler.last_coding_model();
-        if (!cm.empty()) {
-            const auto target = ctx.pool.find(cm);
-            if (target && !ctx.pool.is_active(*target)) {
-                cancel_lookback(ctx);
-                ctx.pool.switch_to(cm, true);
-            }
-        }
-    }
-    res.set_content(json({{"status", "yielded"},
-                          {"woken", woken},
-                          {"scheduler", scheduler_json(ctx.scheduler.snapshot(ctx.coding.active()))}})
-                        .dump(),
-                    "application/json");
-}
-
-bool refuse_if_coding_active(ServerContext& ctx, const json& body, httplib::Response& res) {
-    if (!json_bool(body, "if_idle") || !ctx.scheduler.should_block_app(ctx.coding.active(), json_bool(body, "force")))
-        return false;
-    const std::string cm = ctx.coding.model();
-    const auto active_slot = ctx.active();
-    const std::string active_id = cm.empty() ? slot_model_id(ctx, *active_slot) : cm;
-    const std::string proj = ctx.coding.project();
-    json err = {{"error", "coding_active"}, {"coding_active", true}, {"model", active_id}, {"coding_model", active_id}};
-    if (!proj.empty()) err["coding_project"] = proj;
-    send_error(res, 409, err);
-    return true;
-}
-
-void handle_admin_switch(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
-    const json body = json::parse(req.body, nullptr, false);
-    if (json_str(body, "target") == "coding") return handle_admin_yield(ctx, res);
-    const std::string want = json_str(body, "model");
-    if (want.empty()) return send_error(res, 400, {{"error", R"(POST {"model": "<id>"})"}});
-    if (refuse_if_coding_active(ctx, body, res)) return;
-    cancel_lookback(ctx);
-    const SwitchResult sw = ctx.pool.switch_to(want, !ctx.scheduler.co_resident());
-    if (!sw.found) return send_error(res, 404, {{"error", sw.error}});
-    if (!sw.ok) return send_error(res, 503, {{"status", "error"}, {"error", sw.error}});
-    const ModelSlot& slot = *sw.slot;
-    const auto lease = slot.lifecycle ? slot.lifecycle->try_lease() : ModelLifecycle::Lease{};
-    const bool loaded = !slot.lifecycle || static_cast<bool>(lease);
-    const SlotIdentity ident = ctx.pool.identity_of(slot);
-    const std::string id = slot_model_id(ctx, slot);
-    const std::string display = ident.display_name.empty() ? id : ident.display_name;
-    res.set_content(json({{"status", "switched"},
-                          {"model", id},
-                          {"display_name", display},
-                          {"loaded", loaded},
-                          {"state", loaded ? "loaded" : "unloaded"},
-                          {"n_ctx", slot_n_ctx(ctx, slot, loaded)}})
-                        .dump(),
-                    "application/json");
-}
-
-void handle_admin_refresh(ServerContext& ctx, httplib::Response& res) {
-    if (!ctx.refresh_models) return send_error(res, 501, {{"error", "model catalog not configured"}});
-    size_t added = 0;
-    {
-        std::lock_guard<std::mutex> lk(ctx.refresh_mu);
-        added = ctx.refresh_models();
-    }
-    res.set_content(json({{"status", "ok"}, {"added", added}, {"total", ctx.pool.size()}}).dump(), "application/json");
-}
-
 bool is_openai_json_path(const std::string& path) { return path == "/v1/chat/completions" || path == "/v1/embeddings"; }
 
 bool exceeds_json_content_length(const ServerContext& ctx, const httplib::Request& req) {
@@ -309,13 +223,98 @@ bool exceeds_json_content_length(const ServerContext& ctx, const httplib::Reques
 
 json build_lifecycle_json(const ServerContext& ctx, const LifecycleSnapshot& snap) { return lifecycle_json(ctx, snap); }
 
-void handle_admin_unload_request(ServerContext& ctx, httplib::Response& res) { handle_admin_unload(ctx, res); }
-
-void handle_admin_switch_request(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
-    handle_admin_switch(ctx, req, res);
+void add_coding_status_fields(const ServerContext& ctx, const std::string& fallback_model, json& out) {
+    add_coding_fields(ctx, fallback_model, out);
 }
 
-void handle_admin_yield_request(ServerContext& ctx, httplib::Response& res) { handle_admin_yield(ctx, res); }
+ControlResponse exec_model_load(ServerContext& ctx) {
+    cancel_lookback(ctx);
+    const LoadResult lr = ctx.pool.load_active(!ctx.scheduler.co_resident());
+    if (!lr.has_lifecycle) return {501, {{"error", "lifecycle disabled"}}, {}};
+    if (!lr.ok) return {503, {{"status", "error"}, {"error", lr.error}}, {}};
+    return {200, {{"status", "loaded"}}, {}};
+}
+
+ControlResponse exec_model_unload(ServerContext& ctx) {
+    cancel_lookback(ctx);
+    const auto slot_ptr = ctx.active();
+    const ModelSlot& slot = *slot_ptr;
+    if (!slot.lifecycle) return {501, {{"error", "lifecycle disabled"}}, {}};
+    const bool done = slot.lifecycle->request_unload();
+    return {done ? 200 : 202, {{"status", done ? "unloaded" : "unloading_when_idle"}}, {}};
+}
+
+ControlResponse exec_scheduler_yield(ServerContext& ctx) {
+    const int woken = ctx.scheduler.yield_to_coding();
+    if (woken == 0 && !ctx.scheduler.co_resident()) {
+        const std::string cm = ctx.scheduler.last_coding_model();
+        if (!cm.empty()) {
+            const auto target = ctx.pool.find(cm);
+            if (target && !ctx.pool.is_active(*target)) {
+                cancel_lookback(ctx);
+                ctx.pool.switch_to(cm, true);
+            }
+        }
+    }
+    return {200,
+            {{"status", "yielded"},
+             {"woken", woken},
+             {"scheduler", scheduler_json(ctx.scheduler.snapshot(ctx.coding.active()))}},
+            {}};
+}
+
+ControlResponse coding_active_switch_conflict(ServerContext& ctx) {
+    const std::string cm = ctx.coding.model();
+    const auto active_slot = ctx.active();
+    const std::string active_id = cm.empty() ? slot_model_id(ctx, *active_slot) : cm;
+    const std::string proj = ctx.coding.project();
+    json err = {{"error", "coding_active"}, {"coding_active", true}, {"model", active_id}, {"coding_model", active_id}};
+    if (!proj.empty()) err["coding_project"] = proj;
+    return {409, std::move(err), {{"X-Tona-Error-Code", "coding_active"}}};
+}
+
+ControlResponse exec_model_switch(ServerContext& ctx, const json& body) {
+    if (json_str(body, "target") == "coding") return exec_scheduler_yield(ctx);
+    const std::string want = json_str(body, "model");
+    if (want.empty()) return {400, {{"error", R"(POST {"model": "<id>"})"}}, {}};
+    if (json_bool(body, "if_idle") && ctx.scheduler.should_block_app(ctx.coding.active(), json_bool(body, "force")))
+        return coding_active_switch_conflict(ctx);
+    cancel_lookback(ctx);
+    const SwitchResult sw = ctx.pool.switch_to(want, !ctx.scheduler.co_resident());
+    if (!sw.found) return {404, {{"error", sw.error}}, {}};
+    if (!sw.ok) return {503, {{"status", "error"}, {"error", sw.error}}, {}};
+    const ModelSlot& slot = *sw.slot;
+    const auto lease = slot.lifecycle ? slot.lifecycle->try_lease() : ModelLifecycle::Lease{};
+    const bool loaded = !slot.lifecycle || static_cast<bool>(lease);
+    const SlotIdentity ident = ctx.pool.identity_of(slot);
+    const std::string id = slot_model_id(ctx, slot);
+    const std::string display = ident.display_name.empty() ? id : ident.display_name;
+    return {200,
+            {{"status", "switched"},
+             {"model", id},
+             {"display_name", display},
+             {"loaded", loaded},
+             {"state", loaded ? "loaded" : "unloaded"},
+             {"n_ctx", slot_n_ctx(ctx, slot, loaded)}},
+            {}};
+}
+
+ControlResponse exec_models_refresh(ServerContext& ctx) {
+    if (!ctx.refresh_models) return {501, {{"error", "model catalog not configured"}}, {}};
+    size_t added = 0;
+    {
+        std::lock_guard<std::mutex> lk(ctx.refresh_mu);
+        added = ctx.refresh_models();
+    }
+    return {200, {{"status", "ok"}, {"added", added}, {"total", ctx.pool.size()}}, {}};
+}
+
+void send_control_response(httplib::Response& res, ControlResponse r, const char* api_version) {
+    if (api_version && r.body.is_object()) r.body["api_version"] = api_version;
+    for (const auto& [k, v] : r.headers) res.set_header(k, v);
+    res.status = r.status;
+    res.set_content(r.body.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
+}
 
 // /status and /health stay open to local clients (no content, only numbers and project names)
 void register_gate(ServerContext& ctx) {
@@ -409,17 +408,22 @@ void register_status_routes(ServerContext& ctx) {
     ctx.svr.Get("/health",
                 [&ctx](const httplib::Request& req, httplib::Response& res) { handle_health(ctx, req, res); });
     ctx.svr.Get("/v1/models", [&ctx](const httplib::Request&, httplib::Response& res) { handle_models(ctx, res); });
-    register_json_post(ctx, "/admin/load", false,
-                       [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_load(ctx, res); });
-    register_json_post(ctx, "/admin/unload", false,
-                       [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_unload(ctx, res); });
-    register_json_post(ctx, "/admin/switch", false, [&ctx](const httplib::Request& req, httplib::Response& res) {
-        handle_admin_switch(ctx, req, res);
+    // Backward-compatible /admin/* aliases sharing the same typed control handlers as /tona/v1/*.
+    register_json_post(ctx, "/admin/load", false, [&ctx](const httplib::Request&, httplib::Response& res) {
+        send_control_response(res, exec_model_load(ctx));
     });
-    register_json_post(ctx, "/admin/yield", false,
-                       [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_yield(ctx, res); });
-    register_json_post(ctx, "/admin/models/refresh", false,
-                       [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_refresh(ctx, res); });
+    register_json_post(ctx, "/admin/unload", false, [&ctx](const httplib::Request&, httplib::Response& res) {
+        send_control_response(res, exec_model_unload(ctx));
+    });
+    register_json_post(ctx, "/admin/switch", false, [&ctx](const httplib::Request& req, httplib::Response& res) {
+        send_control_response(res, exec_model_switch(ctx, json::parse(req.body, nullptr, false)));
+    });
+    register_json_post(ctx, "/admin/yield", false, [&ctx](const httplib::Request&, httplib::Response& res) {
+        send_control_response(res, exec_scheduler_yield(ctx));
+    });
+    register_json_post(ctx, "/admin/models/refresh", false, [&ctx](const httplib::Request&, httplib::Response& res) {
+        send_control_response(res, exec_models_refresh(ctx));
+    });
     // An exception in a handler goes to the log and to the client as an error in the API's format, instead of an empty
     // 500
     ctx.svr.set_exception_handler([](const httplib::Request& req, httplib::Response& res, std::exception_ptr ep) {

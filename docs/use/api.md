@@ -1,0 +1,109 @@
+# Server HTTP API
+
+`tona-server` listens on `127.0.0.1:8662` by default. It exposes OpenAI and Anthropic inference routes under `/v1/*`, a versioned control API under `/tona/v1/*`, and backward-compatible aliases under `/admin/*` and `/status`.
+
+## Authentication and request guards
+
+- Pass the API key in `Authorization: Bearer <key>` or `x-api-key: <key>` when `--api-key-file` is active.
+- On a loopback bind (`127.0.0.1`, `localhost`, `[::1]`), `GET /health`, `GET /status`, `GET /tona/v1/status`, and `GET /tona/v1/capabilities` stay readable without a key. On a non-loopback bind, all `/v1/*`, `/tona/v1/*`, `/admin/*`, and `/status` routes require the key, and unauthenticated `GET /health` omits local workspace fields.
+- Foreign `Host` or `Origin` headers receive `403` on a loopback bind unless listed in `TONA_ALLOWED_ORIGINS`.
+
+## Control API (`/tona/v1/*`)
+
+Every `/tona/v1/*` JSON response carries `"api_version": "1"`.
+
+| Method and path | Purpose | Notes |
+|---|---|---|
+| `GET /tona/v1/status` | Server state, active model, coding status, scheduler, Lookback, lifecycle, active job count | Readable on loopback without a key |
+| `GET /tona/v1/capabilities` | Backend name, hardware memory totals, registered models, skill availability | Readable on loopback without a key |
+| `GET /tona/v1/models` | List registered model slots with `task`, `loaded`, `active`, `state`, `n_ctx`, `vision` | Requires API key when configured |
+| `POST /tona/v1/models/load` | Load the active model slot synchronously | Returns `501` if lifecycle is disabled, `503` on load error |
+| `POST /tona/v1/models/switch` | Hot-swap to `{"model": "<id>"}` (or `{"target": "coding"}` to yield) | Pass `"if_idle": true` to refuse with `409` while a coding agent is active; `"force": true` overrides |
+| `POST /tona/v1/models/unload` | Unload the active model immediately (`200`) or when idle (`202`) | Returns `501` if lifecycle is disabled |
+| `POST /tona/v1/models/refresh` | Reload `--models-catalog` or rescan `--models-dir` for newly added models | Returns `{"api_version": "1", "status": "ok", "added": N, "total": M}` or `501` if unconfigured |
+| `DELETE /tona/v1/models/:id` | Drain, unload, and unregister a model slot | Requires header `X-Tona-Admin-Confirm: 1` (`403` without it); returns `409` on the last remaining slot |
+| `POST /tona/v1/scheduler/yield` | Hand GPU ownership back to a waiting coding agent | Returns `{"api_version": "1", "status": "yielded", "woken": N, "scheduler": {...}}` |
+| `POST /tona/v1/jobs` | Register a background job (`kind`, `label`, `message`) | Returns `201`; `kind` is `transcription`, `document_ingest`, `vision`, `index_build`, or `custom` |
+| `GET /tona/v1/jobs` | List background jobs (`?status=...&kind=...`) | Includes `active` count and `jobs` array |
+| `GET /tona/v1/jobs/:id` | Inspect one background job | Returns `404` if unknown |
+| `DELETE /tona/v1/jobs/:id` | Cancel a queued or running background job | Returns `{"api_version": "1", "cancelled": true|false, "job": {...}}` |
+| `GET /tona/v1/context/ledger` | Export Lookback v2 ledger entries (`?status=active&include_persisted=1`) | Returns hashed session IDs and structured entries only |
+| `POST /tona/v1/context/ledger/item` | Mutate a ledger item (`{"session", "id", "action": "pin"|"unpin"|"forget"}`) | Returns `409` when Lookback is disabled or item is not active |
+
+### Model task metadata
+
+`GET /tona/v1/models`, `GET /tona/v1/status`, and `GET /tona/v1/capabilities` report each model's `task` from explicit metadata in this order:
+
+1. `"task"` (or the first entry of `"tasks"`) in `models-catalog.json` (`tona` writes this from `offer.json` when launching the server).
+2. Explicit model metadata when loaded (`embeddings` for embedding models, GGUF `tona.task` metadata key, or `documents` for `GraniteDocling`).
+3. Substring fallback on the model ID only for raw `--model` paths without catalog or GGUF task metadata.
+
+### Backward-compatible aliases
+
+`/admin/*` and `/status` call the same internal handlers as `/tona/v1/*` and omit `"api_version"`:
+
+| Legacy alias | Equivalent `/tona/v1/*` route |
+|---|---|
+| `GET /status` | `GET /tona/v1/status` |
+| `POST /admin/load` | `POST /tona/v1/models/load` |
+| `POST /admin/unload` | `POST /tona/v1/models/unload` |
+| `POST /admin/switch` | `POST /tona/v1/models/switch` |
+| `POST /admin/yield` | `POST /tona/v1/scheduler/yield` |
+| `POST /admin/models/refresh` | `POST /tona/v1/models/refresh` |
+
+`GET /health` remains available for lightweight readiness probes (`{"status": "ok"|"idle"|"loading", "state", "model", "n_ctx"}`).
+
+## OpenAI and Anthropic inference routes (`/v1/*`)
+
+| Method and path | Protocol | Purpose |
+|---|---|---|
+| `GET /v1/models` | OpenAI + Anthropic | List registered models in combined OpenAI/Anthropic shape |
+| `POST /v1/chat/completions` | OpenAI | Chat completion (plain and SSE streaming, tool calls, thinking, vision, JSON schema) |
+| `POST /v1/embeddings` | OpenAI | Text embeddings (`float` or `base64`) when running an embedding model |
+| `POST /v1/audio/transcriptions` | OpenAI | Local speech-to-text with optional speaker diarization |
+| `POST /v1/messages` | Anthropic | Messages API (plain and SSE streaming, tool use, thinking, vision) |
+| `POST /v1/messages/count_tokens` | Anthropic | Exact prompt token count for the active or requested model |
+| `POST /v1/watermark/detect` | Tona | Watermark score for `{"text": "..."}` using the loaded tokenizer |
+
+### Coding-agent conflict errors (`409`)
+
+When a request with `X-Tona-Client: app` arrives on `/v1/*` while a coding agent holds the GPU exclusively (and `X-Tona-Force: 1` is not set), `tona-server` responds with HTTP `409`, response header `X-Tona-Error-Code: coding_active`, and a protocol-compliant nested error envelope.
+
+OpenAI routes (`/v1/chat/completions`, `/v1/embeddings`):
+
+```json
+{
+  "error": {
+    "message": "Coding agent is active. Answering here unloads the coding model.",
+    "type": "conflict_error",
+    "code": "coding_active",
+    "details": {
+      "coding_active": true,
+      "coding_model": "coder-iq1_m",
+      "coding_project": "my-repo",
+      "retry_after_ms": 30000
+    }
+  }
+}
+```
+
+Anthropic routes (`/v1/messages`, `/v1/messages/count_tokens`):
+
+```json
+{
+  "type": "error",
+  "error": {
+    "type": "conflict_error",
+    "code": "coding_active",
+    "message": "Coding agent is active. Answering here unloads the coding model.",
+    "details": {
+      "coding_active": true,
+      "coding_model": "coder-iq1_m",
+      "coding_project": "my-repo",
+      "retry_after_ms": 30000
+    }
+  }
+}
+```
+
+`coding_project` is included when the active coding agent supplied `X-Tona-Project`. Retry with header `X-Tona-Force: 1` after user confirmation to unload the coding model and run the app request.

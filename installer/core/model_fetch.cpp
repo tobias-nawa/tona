@@ -15,12 +15,12 @@
 #include <fstream>
 #include <vector>
 
+#include "base/sha256.h"
 #include "core/licence.h"
 #include "core/policy/use_policy.h"
 #include "core/progress.h"
 #include "core/space.h"
 #include "nlohmann/json.hpp"
-#include "update/crypto.h"
 
 namespace fs = std::filesystem;
 
@@ -251,7 +251,7 @@ std::string model_url(const ModelSource& src, const CatalogEntry& e, const Model
 std::string sha256_of_file(const fs::path& file, const std::function<void(uint64_t)>& on_bytes) {
     std::ifstream in(file, std::ios::binary);
     if (!in) return {};
-    update::Sha256 h;
+    tona::Sha256 h;
     std::vector<char> buf(kChunk);
     uint64_t hashed = 0;
     while (in.read(buf.data(), static_cast<std::streamsize>(buf.size())) || in.gcount() > 0) {
@@ -259,8 +259,7 @@ std::string sha256_of_file(const fs::path& file, const std::function<void(uint64
         hashed += static_cast<uint64_t>(in.gcount());
         if (on_bytes) on_bytes(hashed);
     }
-    const auto d = h.finish();
-    return update::to_hex(d.data(), d.size());
+    return tona::sha256_hex(h.finish());
 }
 
 bool file_marked_verified(const fs::path& file, const ModelFile& want) {

@@ -176,6 +176,10 @@ void test_plan_foreground_writes_models_catalog() {
     const json doc = json::parse(read_text(cat_path));
     EXPECT(doc.contains("version") && doc["version"] == 1);
     EXPECT(doc["models"].size() == 2);
+    for (const auto& entry : doc["models"]) {
+        EXPECT(entry.contains("task") && entry["task"].is_string() && !entry["task"].get<std::string>().empty());
+        EXPECT(entry.contains("tasks") && entry["tasks"].is_array() && !entry["tasks"].empty());
+    }
 }
 
 }  // namespace
