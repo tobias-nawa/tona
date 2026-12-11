@@ -1,6 +1,6 @@
 # Development setup
 
-Building Tona from a checkout. Users install the release with `tona` ([install.md](../install.md)); build steps per platform: [install.md](../install.md#build-from-source). Rules:
+Building Tona from a checkout. Users install the release with `tona` ([install.md](../install.md)); build steps per platform: [install.md](../install.md#build-from-source). Architecture and extension points: [architecture.md](architecture.md). Rules:
 [AGENTS.md](../../AGENTS.md); sending a change: [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ## Requirements
@@ -178,6 +178,7 @@ All gates except clang-tidy are [pre-commit](https://pre-commit.com) hooks (`.pr
 | Markdown links | every relative link and `#anchor` in tracked `.md` files resolves | `tools/gates/md_links.py` | the repository |
 | Agent files | synced skill copies, `CLAUDE.md`/`GEMINI.md` imports, and byte-size caps | `tools/gates/agent_files.py` | the repository |
 | Offer data | schema, sources exist, models in catalog | `tools/gates/offer.py` | the repository |
+| ModelDB sync | cross-file consistency across `models.toml`, `data/modeldb/models/*.json`, and `offer.json` | `tools/gates/modeldb_sync.py` | the repository |
 | Benchmarks | `BENCHMARKS.md` matches `research/measurements/*.row.md` | `tools/gates/benchmarks.py` | the repository |
 | Measurement logs | no `"top"` process lists in `*.jsonl`, no private home paths | `tools/gates/measurement_privacy.py` | the repository |
 | Architecture isolation | no `ArchId` in kernel headers, no `switch` over `ArchId` outside registration/factories | `tools/gates/arch_isolation.py` | the repository |
