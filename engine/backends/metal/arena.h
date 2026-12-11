@@ -240,6 +240,7 @@ private:
     int64_t churn_ = 0, bias_ = 0, calib_ = 0, reserve_ = 0;
     double bias_until_ = 0, bias_s_ = 0, first_pass_ = -1;
     std::atomic<bool> calibrated_{false}, window_reset_{false};
+    id pressure_q_ = nil;    // private serial dispatch_queue_t for memory-pressure source
     id pressure_src_ = nil;  // dispatch_source_t
 };
 

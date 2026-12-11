@@ -47,12 +47,14 @@ public:
 
     void export_kv(uint8_t* dst, int64_t n_pos) const;
     void import_kv(const uint8_t* src, int64_t n_pos);
-    size_t kv_row_bytes() const;
+    size_t kv_row_bytes() const { return kv_row_bytes(h_); }
     size_t vram_bytes() const { return vram_bytes_; }
     int prefill_chunk() const { return prefill_chunk_; }
 
     static size_t weight_bytes(const Mistral3Model& m);
-    static size_t kv_row_bytes(const Mistral3Hparams& h);
+    static size_t kv_row_bytes(const Mistral3Hparams& h) {
+        return (size_t)h.n_layer * 2 * h.n_head_kv * h.head_dim * sizeof(_Float16);
+    }
     static size_t fp8_weight_scratch_bytes(const Mistral3Hparams& h) {
         const size_t qd = (size_t)h.n_head * h.head_dim;
         const size_t kvd = (size_t)h.n_head_kv * h.head_dim;
@@ -69,6 +71,7 @@ public:
     }
 
 private:
+    void release() noexcept;
     void upload_weights();
     void alloc_kv_and_scratch();
     void run_narrow(const int32_t* tokens, int n, int n_logits, float* logits_out);

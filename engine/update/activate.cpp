@@ -3,11 +3,11 @@
 #include "update/activate.h"
 
 #include <algorithm>
-#include <charconv>
 #include <set>
 #include <vector>
 
 #include "update/fsutil.h"
+#include "update/manifest.h"
 
 namespace fs = std::filesystem;
 
@@ -16,17 +16,6 @@ namespace tona::update {
 namespace {
 
 constexpr std::string_view kVersionsPrefix = "versions/";
-
-bool parse_version(std::string_view v, int (&out)[3]) {
-    for (int& part : out) {
-        const size_t dot = v.find('.');
-        const std::string_view tok = v.substr(0, dot);
-        const auto r = std::from_chars(tok.data(), tok.data() + tok.size(), part);
-        if (tok.empty() || r.ec != std::errc() || r.ptr != tok.data() + tok.size()) return false;
-        v = dot == std::string_view::npos ? std::string_view() : v.substr(dot + 1);
-    }
-    return v.empty();
-}
 
 void remove_quietly(const fs::path& p) {
     std::error_code ec;
@@ -54,9 +43,10 @@ void prune_runtimes(const Layout& layout) {
 }  // namespace
 
 bool version_less(std::string_view a, std::string_view b) {
-    int x[3], y[3];
-    if (!parse_version(a, x) || !parse_version(b, y)) return false;
-    return std::lexicographical_compare(std::begin(x), std::end(x), std::begin(y), std::end(y));
+    const bool va = is_valid_version(a);
+    const bool vb = is_valid_version(b);
+    if (!va || !vb) return va != vb ? !va : a < b;
+    return is_newer_version(b, a);
 }
 
 std::string linked_version(const Layout& layout, const std::string& link_name) {

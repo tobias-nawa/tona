@@ -110,22 +110,29 @@ Mega::Mega(const ModelBase& m, MegaOptions opt)
       blocks_(opt.blocks),
       int8_(opt.int8),
       feat_layers_(std::move(opt.feat_layers)) {
-    drafter_ = opt.drafter;
-    mtp_ = opt.mtp;
-    profile_path_ = std::move(opt.profile_path);
-    mtp_on_ = (opt.mtp != nullptr || m.mtp_source() == MtpSource::EmbeddedInModel) && !env::flag("TONA_NO_MTP");
-    if (h_.ple_ngram) ple_table_ = moe_.ngram_input()->table();
-    kernels_ = &kernels_of(m);
-    check_shapes();
-    init_kernels();
-    log_host_memory();
-    begin_load_progress();
-    with_gtt_hint([&] { build(); });
-    dump_.reset();
-    with_gtt_hint([&] { warm_experts(); });
-    calibrate_cpu_cost();
-    drop_page_cache(opt.release_maps);
-    init_barrier();
+    try {
+        drafter_ = opt.drafter;
+        mtp_ = opt.mtp;
+        profile_path_ = std::move(opt.profile_path);
+        mtp_on_ = (opt.mtp != nullptr || m.mtp_source() == MtpSource::EmbeddedInModel) && !env::flag("TONA_NO_MTP");
+        if (h_.ple_ngram) ple_table_ = moe_.ngram_input()->table();
+        kernels_ = &kernels_of(m);
+        check_shapes();
+        init_kernels();
+        log_host_memory();
+        begin_load_progress();
+        with_gtt_hint([&] { build(); });
+        dump_.reset();
+        with_gtt_hint([&] { warm_experts(); });
+        calibrate_cpu_cost();
+        drop_page_cache(opt.release_maps);
+        init_barrier();
+    } catch (...) {
+        (void)hipDeviceSynchronize();
+        release_device();
+        release_host();
+        throw;
+    }
 }
 
 // The kernels assume fixed shapes of the model
@@ -217,6 +224,7 @@ Mega::~Mega() {
     report_prediction();
     report_tokhist(stats_);
     write_profile();
+    if (const std::string h = d_bar_ ? gap_hist_info() : ""; !h.empty()) std::fprintf(stderr, "%s\n", h.c_str());
     release_device();
     release_host();
 }
@@ -257,49 +265,81 @@ void Mega::write_profile() const {
 
 namespace {
 
-void destroy_event(hipEvent_t e) {
-    if (e) (void)hipEventDestroy(e);
+void destroy_event(hipEvent_t& e) noexcept {
+    if (e) {
+        (void)hipEventDestroy(e);
+        e = nullptr;
+    }
+}
+
+void destroy_stream(hipStream_t& st) noexcept {
+    if (st) {
+        (void)hipStreamDestroy(st);
+        st = nullptr;
+    }
+}
+
+template <class T>
+void free_dev(T*& p) noexcept {
+    if (p) {
+        (void)trace::dev_free(p);
+        p = nullptr;
+    }
+}
+
+template <class T>
+void free_host(T*& p) noexcept {
+    if (p) {
+        (void)trace::host_free(p);
+        p = nullptr;
+    }
 }
 
 }  // namespace
 
-void Mega::release_device() {
+void Mega::release_device() noexcept {
     lilicorr_gpu_.reset();
-    if (const std::string h = d_bar_ ? gap_hist_info() : ""; !h.empty()) std::fprintf(stderr, "%s\n", h.c_str());
     for (int s = 1; s < (int)seq_host_.size(); s++) free_slot_device(s);
     kv_vmm_.release();
-    for (void* p : allocs_) (void)trace::dev_free(p);
-    for (void* p : {d_ops_, d_tasks_, d_bar_, static_cast<void*>(d_params_), static_cast<void*>(d_prof_), d_dops_,
-                    d_dtasks_, static_cast<void*>(d_dparams_), static_cast<void*>(d_arr_), d_mops_, d_mtasks_, d_mkops_,
-                    d_mktasks_, static_cast<void*>(d_mparams_), d_mprof_})
+    for (void* p : allocs_)
         if (p) (void)trace::dev_free(p);
-    if (arr_fp_) std::fclose(arr_fp_);
+    allocs_.clear();
+    free_dev(d_ops_), free_dev(d_tasks_), free_dev(d_bar_), free_dev(d_params_), free_dev(d_prof_);
+    free_dev(d_dops_), free_dev(d_dtasks_), free_dev(d_dparams_), free_dev(d_arr_);
+    free_dev(d_mops_), free_dev(d_mtasks_), free_dev(d_mkops_), free_dev(d_mktasks_), free_dev(d_mparams_);
+    free_dev(d_mprof_);
+    if (arr_fp_) {
+        std::fclose(arr_fp_);
+        arr_fp_ = nullptr;
+    }
     delete tap_;
-    for (hipEvent_t e : pre_ev_) (void)hipEventDestroy(e);
-    for (hipEvent_t e : pf_ev_) destroy_event(e);
+    tap_ = nullptr;
+    for (hipEvent_t& e : pre_ev_) destroy_event(e);
+    pre_ev_.clear();
+    for (hipEvent_t& e : pf_ev_) destroy_event(e);
     destroy_event(pf_route_ev_);
-    for (hipEvent_t e : pf_lev_) destroy_event(e);
-    for (hipStream_t st : {pre_st_, pf_cs_})
-        if (st) (void)hipStreamDestroy(st);
+    for (hipEvent_t& e : pf_lev_) destroy_event(e);
+    destroy_stream(pre_st_);
+    destroy_stream(pf_cs_);
 }
 
-void Mega::release_host() {
+void Mega::release_host() noexcept {
 #ifndef _WIN32
-    if (hb_fd_ >= 0) close(hb_fd_);
+    if (hb_fd_ >= 0) {
+        close(hb_fd_);
+        hb_fd_ = -1;
+    }
 #endif
     for (int s = 1; s < (int)seq_host_.size(); s++) free_slot_host(s);
     free_slot0_dynamic_host();
-    for (void* p : {static_cast<void*>(fill_), static_cast<void*>(cpu_io_)})
+    free_host(fill_), free_host(cpu_io_);
+    for (void* p : pin_allocs_)
         if (p) (void)trace::host_free(p);
-    for (void* p : pin_allocs_) (void)trace::host_free(p);
+    pin_allocs_.clear();
     release_registered_host_memory();
-    if (mtp_pf_e_host_) (void)trace::host_free(mtp_pf_e_host_);
-    for (void* p : {static_cast<void*>(pf_host_), static_cast<void*>(pf_hostc_)})
-        if (p) (void)trace::host_free(p);
-    for (void* p : {static_cast<void*>(staging_), static_cast<void*>(params_host_), static_cast<void*>(in_host_),
-                    static_cast<void*>(mbox_host_), static_cast<void*>(dparams_host_), static_cast<void*>(in2_host_),
-                    static_cast<void*>(mparams_host_), static_cast<void*>(mtp_in_host_)})
-        if (p) (void)trace::host_free(p);
+    free_host(mtp_pf_e_host_), free_host(pf_host_), free_host(pf_hostc_);
+    free_host(staging_), free_host(params_host_), free_host(in_host_), free_host(mbox_host_);
+    free_host(dparams_host_), free_host(in2_host_), free_host(mparams_host_), free_host(mtp_in_host_);
 }
 
 backend::Info Mega::info() const { return {hip_arch_name(), vram_, pin_bytes_, kv_bytes_, kv_host_, slots_}; }

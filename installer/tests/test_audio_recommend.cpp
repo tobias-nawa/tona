@@ -22,16 +22,20 @@ bool has_rec(const std::vector<in::SetupRec>& recs, const std::string& id, bool 
 void test_ram_and_language_rules() {
     const in::HwBudget pc16{12.0, 16.0, false, true};
     const in::HwBudget mac16{12.0, 16.0, true, true};
+    const in::HwBudget pc21{12.0, 21.9, false, true};
+    const in::HwBudget pc24_reported{16.0, 23.2, false, true};  // 24 GB PC after firmware/kernel reservation
     const in::HwBudget pc24{16.0, 24.0, false, true};
     const in::HwBudget pc32{16.0, 32.0, false, true};
     const in::HwBudget mac32 = in::budget_for_class("mac-32gb");
 
-    // (a) 16 GB RAM + DE -> parakeet-ultra
+    // (a) 16 GB RAM (and below 22.0 GB slack floor) + DE -> parakeet-ultra
     EXPECT(in::recommend_audio_model({"de"}, pc16) == "parakeet-ultra");
     EXPECT(in::recommend_audio_model({"en", "de"}, pc16) == "parakeet-ultra");
     EXPECT(in::recommend_audio_model({"de"}, mac16) == "parakeet-ultra");
+    EXPECT(in::recommend_audio_model({"de"}, pc21) == "parakeet-ultra");
 
-    // (b) 24+ GB RAM + DE/EN (and all 14 Cohere languages, case/locale-normalized) -> cohere-transcribe-2.0
+    // (b) 24+ GB RAM (including 23.2 GiB reported on physical 24 GB PCs) + Cohere languages -> cohere-transcribe-2.0
+    EXPECT(in::recommend_audio_model({"de"}, pc24_reported) == "cohere-transcribe-2.0");
     EXPECT(in::recommend_audio_model({"de"}, pc24) == "cohere-transcribe-2.0");
     EXPECT(in::recommend_audio_model({"en", "de"}, pc32) == "cohere-transcribe-2.0");
     EXPECT(in::recommend_audio_model({"DE", "en_US.UTF-8"}, mac32) == "cohere-transcribe-2.0");

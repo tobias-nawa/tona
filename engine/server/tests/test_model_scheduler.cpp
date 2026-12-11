@@ -9,8 +9,12 @@
 #include <fstream>
 #include <thread>
 
+#include "models/model_registry.h"
 #include "server/http_util.h"
 #include "server/server_context.h"
+#include "testing/lilicorr_fixture.h"
+#include "testing/test_support.h"
+#include "watermark/detect.h"
 
 namespace fs = std::filesystem;
 using namespace tona::server;
@@ -27,6 +31,7 @@ void check(bool ok, const char* expr, int line) {
     }
 }
 
+#undef EXPECT
 #define EXPECT(x) check(static_cast<bool>(x), #x, __LINE__)
 
 constexpr int64_t kGiB = 1024ll << 20;
@@ -379,6 +384,35 @@ void test_http_anthropic_guard_and_ping() {
     EXPECT(status == 200 && body.contains("event: ping"));
 }
 
+void test_watermark_detect_survives_secondary_unload() {
+    tona::test::TempDir dir("wm_secondary_unload");
+    const std::string path = tona::test::lc::write_tiny_bolt(dir, "tiny.gguf");
+    TestServer ts;
+    ts.ctx.opt.lazy_load = true;
+    auto primary = ts.ctx.active();
+    auto secondary = ts.ctx.pool.find("ornith-35b");
+    EXPECT(primary && secondary);
+    EXPECT(primary->lifecycle->load_now().empty());
+    primary->model = tona::load_model(path);
+    primary->tok = std::make_unique<tona::Tokenizer>(primary->model->gguf());
+    primary->wm_gates = tona::watermark::gate_tables(*primary->tok);
+    ts.ctx.ready = true;
+
+    EXPECT(secondary->lifecycle->load_now().empty());
+    secondary->lifecycle->request_unload();
+    // Simulate a secondary-slot unload flipping global ctx.ready while primary stays loaded.
+    ts.ctx.ready = false;
+
+    httplib::Client cli("127.0.0.1", ts.port);
+    auto r = cli.Post("/v1/watermark/detect", R"({"text":"hello world"})", "application/json");
+    EXPECT(r && r->status == 200);
+    if (r && r->status == 200) {
+        const json j = json::parse(r->body);
+        EXPECT(j.contains("verdict") && j.contains("tokens") && j.contains("score"));
+    }
+    primary->reset_runtime();
+}
+
 }  // namespace
 
 int main() {
@@ -392,6 +426,7 @@ int main() {
         test_http_coding_guard();
         test_http_yield_and_sse_keepalive();
         test_http_anthropic_guard_and_ping();
+        test_watermark_detect_survives_secondary_unload();
     } catch (const std::exception& e) {
         fprintf(stderr, "model_scheduler: exception: %s\n", e.what());
         return 1;

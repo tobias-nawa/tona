@@ -133,7 +133,8 @@ void test_prune_keeps_three() {
     EXPECT(n == 3);
     EXPECT(up::version_less("0.9.0", "0.10.0"));
     EXPECT(!up::version_less("0.10.0", "0.9.0"));
-    EXPECT(!up::version_less("a", "0.10.0"));
+    EXPECT(up::version_less("a", "0.10.0"));
+    EXPECT(!up::version_less("0.10.0", "a"));
 }
 
 // A failing install changes nothing visible

@@ -24,7 +24,7 @@ const Module* find_module(const Hardware& h) {
 
 const Module* find_module_named(const std::string& name) {
     for (const Module* m : modules())
-        if (m->name() == name) return m;
+        if (m->name() == name || (!m->alias().empty() && m->alias() == name)) return m;
     return nullptr;
 }
 

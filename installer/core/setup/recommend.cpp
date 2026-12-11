@@ -26,8 +26,10 @@ using setup_detail::kStatTiePct;
 using setup_detail::ReqScore;
 using setup_detail::upper_ascii;
 
-constexpr double kTieMarginPct = 5.0;     // <= 5 pp margin: one model covers both languages without extra download
-constexpr double kCohereMinRamGb = 24.0;  // Cohere Transcribe 2.0 (2.69 GB peak RSS) defaults at >= 24 GB RAM
+constexpr double kTieMarginPct = 5.0;  // <= 5 pp margin: one model covers both languages without extra download
+// Cohere Transcribe 2.0 (2.69 GB peak RSS) defaults on 24+ GB machines; 22.0 GB applies firmware/kernel RAM slack
+// (physical 24 GB PCs typically report ~23.0-23.6 GiB, matching the ~10% slack in flow.cpp).
+constexpr double kCohereMinRamGb = 22.0;
 
 bool is_cohere_language(std::string_view lang) {
     const size_t cut = lang.find_first_of("_-@.");

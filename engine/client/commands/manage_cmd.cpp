@@ -203,19 +203,29 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
     return kExitOk;
 }
 
-std::string version_of_exe(const std::string& exe) {
+std::string version_of_exe(const std::string& exe, std::string_view fallback) {
     const std::string g = fs::path(exe).generic_string();
     const std::string marker = "/versions/";  // generic_string: the same on every platform
     const size_t at = g.rfind(marker);
-    if (at == std::string::npos) return "dev";
-    const size_t start = at + marker.size(), end = g.find('/', start);
-    return end == std::string::npos ? "dev" : g.substr(start, end - start);
+    if (at != std::string::npos) {
+        const size_t start = at + marker.size(), end = g.find('/', start);
+        if (end != std::string::npos && end > start) return g.substr(start, end - start);
+    }
+    return !fallback.empty() ? std::string(fallback) : std::string("dev");
+}
+
+std::string version_of_exe(const std::string& exe) {
+#if defined(TONA_BUILD_VERSION)
+    return version_of_exe(exe, TONA_BUILD_VERSION);
+#else
+    return version_of_exe(exe, "");
+#endif
 }
 
 std::string version_line(const std::string& exe) {
     // the backend module of this machine's GPU, as the setup picks it; "." because only the drive needs the checkout
     const install::Module* m = install::find_module(install::detect("."));
-    const std::string backend = m ? m->name() : "no supported GPU";
+    const std::string backend = m ? (!m->alias().empty() ? m->alias() : m->name()) : "no supported GPU";
     std::string platform(update::kPlatform);
     if (const update::StateResult st = update::load_state(update::Layout{update::install_root()});
         st.ok && update::is_known_platform(st.state.platform))

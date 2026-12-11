@@ -99,6 +99,7 @@ private:
     };
 
     float* alloc(size_t floats);
+    void release() noexcept;
     void alloc_buffers();
     void alloc_slots(int64_t max_ctx);
     void mv(const DevMat& m, const float* x, float* y);

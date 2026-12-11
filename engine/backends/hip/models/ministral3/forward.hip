@@ -78,24 +78,25 @@ size_t Forward::weight_bytes(const Mistral3Model& m) {
     return n;
 }
 
-size_t Forward::kv_row_bytes(const Mistral3Hparams& h) {
-    return (size_t)h.n_layer * 2 * h.n_head_kv * h.head_dim * sizeof(_Float16);
-}
-
-size_t Forward::kv_row_bytes() const { return kv_row_bytes(h_); }
-
 Forward::Forward(const Mistral3Model& m, int64_t max_ctx) : m_(m), h_(m.hp()), max_ctx_(max_ctx) {
-    HIPCHECK(hipStreamCreate(&st_));
     fp8_on_ = device_supports_fp8() && env::integer("TONA_M3_FP8", 1) != 0 && (h_.d % 64 == 0) && (h_.d_ff % 64 == 0);
     fp8_out_ = fp8_on_ && env::integer("TONA_M3_FP8_OUT", 1) != 0;
     graph_on_ = env::integer("TONA_M3_GRAPH", 1) != 0 && (h_.d % 32 == 0) && (h_.d_ff % 32 == 0) &&
                 ((h_.n_head * h_.head_dim) % 32 == 0);
-    upload_weights();
-    alloc_kv_and_scratch();
-    HIPCHECK(hipStreamSynchronize(st_));
+    try {
+        HIPCHECK(hipStreamCreate(&st_));
+        upload_weights();
+        alloc_kv_and_scratch();
+        HIPCHECK(hipStreamSynchronize(st_));
+    } catch (...) {
+        release();
+        throw;
+    }
 }
 
-Forward::~Forward() {
+Forward::~Forward() { release(); }
+
+void Forward::release() noexcept {
     if (st_) (void)hipStreamSynchronize(st_);
     if (decode_graph_) (void)hipGraphExecDestroy(decode_graph_), decode_graph_ = nullptr;
     auto freep = [](auto*& p) {
@@ -108,7 +109,7 @@ Forward::~Forward() {
     freep(attn_o_), freep(g_), freep(u_), freep(act_), freep(logits_), freep(part_o_), freep(part_m_), freep(part_s_);
     freep(x16_), freep(x8_), freep(w8_), freep(sx_), freep(sw_), freep(xq_buf_), freep(xq_meta_), freep(pos_dev_);
     freeh(host_emb_pin_), freeh(host_pos_pin_), freeh(host_logits_pin_);
-    if (st_) (void)hipStreamDestroy(st_);
+    if (st_) (void)hipStreamDestroy(st_), st_ = nullptr;
 }
 
 void Forward::upload_weights() {

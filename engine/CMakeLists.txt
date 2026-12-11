@@ -56,6 +56,10 @@ endif()
 # bit-identical programs in any checkout directory, and they find the ROCm runtime in ../lib next to bin/ (the install
 # layout of docs/maintain/release.md). Without the option nothing below changes a compiler or linker command.
 option(TONA_RELEASE "Release build: no absolute paths in the programs, ROCm runtime found through $ORIGIN/../lib" OFF)
+set(TONA_VERSION "" CACHE STRING "Compile-time release version fallback for tona --version and tona-server --version")
+if(TONA_VERSION)
+    add_compile_definitions(TONA_BUILD_VERSION="${TONA_VERSION}")
+endif()
 # End-to-end test build (tools/e2e_cpu.py): trusts one more release key, a throw-away key of the test run, may read the
 # model catalog from another file and the model download address from TONA_E2E_MODEL_BASE. Never in a release.
 set(TONA_E2E_PUBLIC_KEY "" CACHE STRING "Minisign public key (base64) of the end-to-end test; refused with TONA_RELEASE")

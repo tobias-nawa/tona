@@ -30,11 +30,11 @@ bool gemm_type(uint32_t type) {
 }  // namespace
 
 float* Forward::alloc(size_t floats) {
-    void* p;
+    void* p = nullptr;
     HIPCHECK(hipMalloc(&p, floats * sizeof(float) + kMatvecReadPad));
-    HIPCHECK(hipMemset(p, 0, floats * sizeof(float)));
     allocs_.push_back(p);
     vram_ += floats * sizeof(float);
+    HIPCHECK(hipMemset(p, 0, floats * sizeof(float)));
     return static_cast<float*>(p);
 }
 
@@ -113,58 +113,44 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
       prof_(std::make_unique<Prof>()),
       fast_(env::integer("TONA_INKLING_FAST", 1) != 0),
       graph_on_(fast_ && env::integer("TONA_INKLING_GRAPH", 1) != 0) {
-    qa_ = fast_ && env::integer("TONA_INKLING_QA", 1) != 0;
-    fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 185) : 0;
-    alloc_buffers();
-    alloc_slots(max_ctx);
-    if (drafter) {
-        dspark_ = std::make_unique<DSpark>(*drafter, max_ctx, (int64_t)h_.vocab_real, (int64_t)h_.vocab, chunk_);
-        feat_buf_ = alloc((size_t)DSpark::kTargets * (size_t)chunk_ * h_.d);
-        anchor_emb_dev_ = alloc(h_.d);
+    try {
+        qa_ = fast_ && env::integer("TONA_INKLING_QA", 1) != 0;
+        fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 185) : 0;
+        alloc_buffers();
+        alloc_slots(max_ctx);
+        if (drafter) {
+            dspark_ = std::make_unique<DSpark>(*drafter, max_ctx, (int64_t)h_.vocab_real, (int64_t)h_.vocab, chunk_);
+            feat_buf_ = alloc((size_t)DSpark::kTargets * (size_t)chunk_ * h_.d);
+            anchor_emb_dev_ = alloc(h_.d);
+        }
+        if (!fast_) return;
+        HIPCHECK(hipHostMalloc(reinterpret_cast<void**>(&logits_pin_), (size_t)kVerify * h_.vocab * sizeof(float)));
+        std::vector<int32_t> ident((size_t)kVerify * h_.n_used);
+        for (size_t i = 0; i < ident.size(); i++) ident[i] = (int32_t)i;
+        HIPCHECK(hipMemcpy(ident_dev_, ident.data(), ident.size() * sizeof(int32_t), hipMemcpyHostToDevice));
+    } catch (...) {
+        release();
+        throw;
     }
-    if (!fast_) return;
-    HIPCHECK(hipHostMalloc(reinterpret_cast<void**>(&logits_pin_), (size_t)kVerify * h_.vocab * sizeof(float)));
-    std::vector<int32_t> ident((size_t)kVerify * h_.n_used);
-    for (size_t i = 0; i < ident.size(); i++) ident[i] = (int32_t)i;
-    HIPCHECK(hipMemcpy(ident_dev_, ident.data(), ident.size() * sizeof(int32_t), hipMemcpyHostToDevice));
 }
 
 size_t Forward::vram_bytes() const { return w_.vram + vram_ + (dspark_ ? dspark_->vram_bytes() : 0); }
 
-Forward::~Forward() {
-    if (exec_) (void)hipGraphExecDestroy(exec_);
+Forward::~Forward() { release(); }
+
+void Forward::release() noexcept {
+    if (exec_) (void)hipGraphExecDestroy(exec_), exec_ = nullptr;
     for (auto*& e : verify_exec_)
-        if (e) (void)hipGraphExecDestroy(e);
-    if (cap_) (void)hipStreamDestroy(cap_);
-    if (moe_ev_) (void)hipEventDestroy(moe_ev_);
-    if (logits_pin_) (void)hipHostFree(logits_pin_);
-    if (embed_pin_) (void)hipHostFree(embed_pin_);
-    if (moe_off_pin_) (void)hipHostFree(moe_off_pin_);
-    for (void* p : allocs_) (void)hipFree(p);
-}
-
-size_t Forward::weight_bytes(const Inkling2LoopModel& m) {
-    size_t bytes = 0;
-    for (const TensorInfo& t : m.gguf().tensors()) bytes += t.bytes;
-    return bytes - m.tok_embd()->bytes;
-}
-
-size_t Forward::expert_weight_bytes(const Inkling2LoopModel& m) {
-    size_t bytes = 0;
-    for (int64_t b : layer_expert_weight_bytes(m)) bytes += (size_t)b;
-    return bytes;
-}
-
-std::vector<int64_t> Forward::layer_expert_weight_bytes(const Inkling2LoopModel& m) {
-    std::vector<int64_t> out;
-    out.reserve(m.layers().size());
-    for (const Inkling2Layer& L : m.layers()) {
-        int64_t b = 0;
-        if (L.moe.gate_exps) b += (int64_t)L.moe.gate_exps->bytes;
-        if (L.moe.down_exps) b += (int64_t)L.moe.down_exps->bytes;
-        out.push_back(b);
-    }
-    return out;
+        if (e) (void)hipGraphExecDestroy(e), e = nullptr;
+    if (cap_) (void)hipStreamDestroy(cap_), cap_ = nullptr;
+    if (moe_ev_) (void)hipEventDestroy(moe_ev_), moe_ev_ = nullptr;
+    auto freeh = [](auto*& p) {
+        if (p) (void)hipHostFree(p), p = nullptr;
+    };
+    freeh(logits_pin_), freeh(embed_pin_), freeh(moe_off_pin_);
+    for (void* p : allocs_)
+        if (p) (void)hipFree(p);
+    allocs_.clear(), dspark_.reset();
 }
 
 int64_t Forward::fixed_bytes(const Inkling2LoopModel& m, int chunk_w) {
@@ -174,18 +160,6 @@ int64_t Forward::fixed_bytes(const Inkling2LoopModel& m, int chunk_w) {
     const int64_t chunk = T * 4 * (60 * d + h.n_used * (2 * d + 3 * h.expert_ff) + 3 * kMaxIn / 2);  // work buffers
     return local * (h.window + T) * kv * 4 + (int64_t)h.n_visits() * (h.conv - 1) * (2 * kv + 2 * d) * 8 + chunk +
            (int64_t)h.vocab * 4;
-}
-
-int64_t Forward::fp8_core_bytes(const Inkling2LoopModel& m) {
-    const Inkling2Hparams& h = m.hp();
-    const int64_t d = h.d, qd = (int64_t)h.n_head * h.head_dim, kv = (int64_t)h.n_head_kv * h.head_dim;
-    const int64_t per_layer = (3 * d * qd + 2 * d * kv) + (2 * qd + 2 * kv + d) * 4;
-    return (int64_t)(h.loop_end - h.loop_start) * per_layer;
-}
-
-int64_t Forward::bytes_per_position(const Inkling2LoopModel& m) {
-    const Inkling2Hparams& h = m.hp();
-    return (int64_t)h.n_global_visits() * h.n_head_kv * h.head_dim * 4;
 }
 
 void Forward::reset() {

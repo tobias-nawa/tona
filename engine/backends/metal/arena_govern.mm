@@ -65,12 +65,15 @@ void Arena::start_governor() {
     // TONA_METAL_ARENA_GOVERN_TEST_S seconds after the calibration, so the governor frees blocks and reads them again
     bias_ = (int64_t)(env::number("TONA_METAL_ARENA_GOVERN_TEST_GB", 0.0) * 1e9);
     bias_s_ = env::number("TONA_METAL_ARENA_GOVERN_TEST_S", 0.0);
+    dispatch_queue_t pq = dispatch_queue_create("tona.metal.arena.pressure", DISPATCH_QUEUE_SERIAL);
+    pressure_q_ = pq;
     std::atomic<bool>* pressure = &pressure_;
+    std::atomic<bool>* stopped = &stop_;
     dispatch_source_t src = dispatch_source_create(
         DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
-        DISPATCH_MEMORYPRESSURE_NORMAL | DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL,
-        dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+        DISPATCH_MEMORYPRESSURE_NORMAL | DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL, pq);
     dispatch_source_set_event_handler(src, ^{
+      if (stopped->load(std::memory_order_acquire)) return;
       const uintptr_t level = dispatch_source_get_data(src);
       pressure->store((level & (DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL)) != 0);
       const double t = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -88,9 +91,18 @@ void Arena::start_governor() {
 }
 
 void Arena::stop_governor() {
-    stop_ = true;
+    stop_.store(true, std::memory_order_release);
     if (mon_.joinable()) mon_.join();
-    if (pressure_src_) dispatch_source_cancel((dispatch_source_t)pressure_src_), pressure_src_ = nil;
+    if (pressure_src_) {
+        dispatch_source_cancel((dispatch_source_t)pressure_src_);
+        pressure_src_ = nil;
+    }
+    if (pressure_q_) {
+        // Barrier on the private serial queue drains any in-flight pressure handler before members are destroyed.
+        dispatch_sync((dispatch_queue_t)pressure_q_, ^{
+                      });
+        pressure_q_ = nil;
+    }
 }
 
 // RAM that can be taken without paging out: free, file-backed and purgeable pages (the page cache is reclaimed

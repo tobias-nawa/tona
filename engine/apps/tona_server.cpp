@@ -218,9 +218,12 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
 // Tears down the engine, backend and model in reverse order so VRAM and pinned host memory drop to zero (#291)
 void unload_all(ServerContext& c, ModelSlot& slot) {
     if (c.context) c.context->cancel_background();
-    c.ready = false;
     slot.reset_runtime();
-    {
+    const auto all_slots = c.pool.all();
+    const bool any_loaded = std::any_of(all_slots.begin(), all_slots.end(),
+                                        [](const auto& s) { return s && (s->tok != nullptr || s->embed != nullptr); });
+    c.ready = any_loaded;
+    if (!any_loaded) {
         std::lock_guard lk(c.load_mu);
         c.config["kv_gb"] = 0.0;
         c.config["vram_gb"] = 0.0;

@@ -28,8 +28,8 @@ Run exec(const std::vector<std::string>& args) {
 }
 
 void expect_core_commands(const std::string& script) {
-    for (const char* cmd :
-         {"setup", "status", "api", "models", "use", "config", "doctor", "transcribe", "ocr", "update", "completions"})
+    for (const char* cmd : {"setup", "status", "api", "models", "use", "config", "doctor", "transcribe", "ocr", "cache",
+                            "backup", "update", "completions"})
         EXPECT(script.contains(cmd));
 }
 
@@ -40,6 +40,7 @@ void test_shells() {
     EXPECT(bash.code == kExitOk);
     EXPECT(bash.err.empty());
     EXPECT(bash.out.contains("complete -F _tona_completions tona"));
+    EXPECT(bash.out.contains("--check"));
     expect_core_commands(bash.out);
 
     const Run zsh = exec({"completions", "zsh"});
@@ -47,18 +48,21 @@ void test_shells() {
     EXPECT(zsh.err.empty());
     EXPECT(zsh.out.starts_with("#compdef tona\n"));
     EXPECT(zsh.out.contains("compdef _tona tona"));
+    EXPECT(zsh.out.contains("--check"));
     expect_core_commands(zsh.out);
 
     const Run fish = exec({"completions", "fish"});
     EXPECT(fish.code == kExitOk);
     EXPECT(fish.err.empty());
     EXPECT(fish.out.contains("complete -c tona"));
+    EXPECT(fish.out.contains("-l check"));
     expect_core_commands(fish.out);
 
     const Run pwsh = exec({"completions", "powershell"});
     EXPECT(pwsh.code == kExitOk);
     EXPECT(pwsh.err.empty());
     EXPECT(pwsh.out.contains("Register-ArgumentCompleter -Native -CommandName tona"));
+    EXPECT(pwsh.out.contains("--check"));
     expect_core_commands(pwsh.out);
 }
 

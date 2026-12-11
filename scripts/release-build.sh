@@ -84,7 +84,7 @@ lock12=${lock_sha:0:12}
 jobs=${TONA_JOBS:-4}
 hip_archs=${TONA_HIP_ARCHS:-"gfx1101;gfx1200;gfx1201"}
 echo "== Engine (TONA_RELEASE=ON, TONA_PORTABLE_X86=ON, TONA_HIP_ARCHS=$hip_archs, static OpenSSL, -j$jobs)"
-cmake -S "$src/engine" -B "$engine_build" -G Ninja -DTONA_RELEASE=ON -DTONA_PORTABLE_X86=ON \
+cmake -S "$src/engine" -B "$engine_build" -G Ninja -DTONA_RELEASE=ON "-DTONA_VERSION=$version" -DTONA_PORTABLE_X86=ON \
     -DTONA_HIP_ARCHS="$hip_archs" -DTONA_MODEL=/nonexistent/model.gguf \
     -DTONA_LLAMACPP_BUILD=/nonexistent \
     -DOPENSSL_ROOT_DIR="$OPENSSL_ROOT_DIR" -DOPENSSL_USE_STATIC_LIBS=TRUE >/dev/null
