@@ -97,10 +97,6 @@ export class DocumentsViewer {
     this.mode = viewerModeFor(viewDoc);
     this.page = clampPage(initialPage, totalPagesOf(viewDoc));
 
-    $("doc-vw-title").textContent = viewDoc.title || viewDoc.orig_name;
-    const verTag = this.version ? `v${this.version.version_num} · ` : "";
-    $("doc-vw-folder").textContent = `${formatFolderLabel(doc.folder)} · ${verTag}${viewDoc.orig_name}`;
-    $("doc-vw-badge").textContent = docExtLabel(viewDoc);
     $("doc-viewer-modal").hidden = false;
     setModalActive("doc-viewer", true);
     this.renderViewer();
@@ -155,6 +151,10 @@ export class DocumentsViewer {
     const d = this.doc;
     if (!d) return;
     const viewDoc = docForVersion(d, this.version);
+    const verTag = this.version ? `v${this.version.version_num} · ` : "";
+    $("doc-vw-title").textContent = viewDoc.title || viewDoc.orig_name;
+    $("doc-vw-folder").textContent = `${formatFolderLabel(d.folder)} · ${verTag}${viewDoc.orig_name}`;
+    $("doc-vw-badge").textContent = docExtLabel(viewDoc);
     const total = totalPagesOf(viewDoc);
     this.page = clampPage(this.page, total);
 

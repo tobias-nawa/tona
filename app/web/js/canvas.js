@@ -51,7 +51,7 @@ export class Canvas {
 
   async open(chat, title) {
     this.chat = chat;
-    this.title = title || "Canvas";
+    this.title = title || t("nav.canvas");
     if (!chat) {
       this.widgets = [];
       this.deleted = [];
@@ -62,7 +62,7 @@ export class Canvas {
   }
 
   setTitle(title) {
-    this.title = title || "Canvas";
+    this.title = title || t("nav.canvas");
     this.draw();
   }
 
@@ -188,7 +188,7 @@ export class Canvas {
       return;
     }
     await this.act(async () => {
-      const created = await api.add(this.chat, { type: "calculator", title: "Calculator", content: {} });
+      const created = await api.add(this.chat, { type: "calculator", title: t("canvas.calculator"), content: {} });
       await this.reload();
       this.focusCalculatorInput(created.id, false);
     });
@@ -226,7 +226,7 @@ export class Canvas {
     await this.act(async () => {
       await api.add(this.chat, {
         type: "clock",
-        title: "Clock",
+        title: t("canvas.clock"),
         content: { clock: { mode: "timer", duration_sec: 300 } },
         after: "",
       });
@@ -262,7 +262,7 @@ export class Canvas {
       if ($("canvas-sheet").open) {
         $("canvas-sheet").close();
       }
-      this.notice(`Inserted "${w.title}" into note ${res.path}.`);
+      this.notice(t("canvas.inserted_chart_note", { title: w.title, path: res.path }));
       await this.cb.onNoteInserted?.(res.path, true);
     });
   }
@@ -303,7 +303,7 @@ export class Canvas {
     await this.act(async () => {
       await api.remove(this.chat, w.id);
       await this.reload();
-      this.notice(`Deleted "${w.title}". Use Deleted widgets (${this.deleted.length}) to restore it.`);
+      this.notice(t("canvas.deleted_widget_notice", { title: w.title, count: this.deleted.length }));
     });
   }
 
@@ -317,15 +317,15 @@ export class Canvas {
     $("wgt-caption-row").hidden = !media;
     $("wgt-chart-fields").hidden = !isChart;
     if (isChart) {
-      $("wgt-hint").textContent = "Choose a spreadsheet from Sources; tona-app computes every value directly.";
+      $("wgt-hint").textContent = t("canvas.hint_chart");
       this.chartHelper.loadSources(this.editing);
       return;
     }
     if (isClock) {
-      $("wgt-hint").textContent = "Configure timer, stopwatch, or alarm directly on the clock card.";
+      $("wgt-hint").textContent = t("canvas.hint_clock");
       return;
     }
-    $("wgt-hint").textContent = HINTS[type] || "Choose a file from Sources.";
+    $("wgt-hint").textContent = HINTS[type] || t("canvas.hint_choose_source");
     this.sources(type);
   }
 
@@ -335,7 +335,7 @@ export class Canvas {
     try {
       const { sources } = await sourcesApi.list("", "");
       const options = sources.filter((s) => want.test(s.name)).map((s) => new Option(s.name, s.id));
-      const none = new Option(type === "transcript" ? "No audio" : "Choose a file", "");
+      const none = new Option(t(type === "transcript" ? "canvas.no_audio" : "canvas.choose_file"), "");
       select.replaceChildren(none, ...options);
       if (this.editing && this.editing.content.source) {
         select.value = this.editing.content.source;
@@ -349,9 +349,11 @@ export class Canvas {
   openEditor(widget) {
     this.editing = widget;
     $("wgt-error").hidden = true;
-    $("wgt-heading").textContent = widget ? `Edit ${typeName[widget.type].toLowerCase()}` : "Add a widget";
+    $("wgt-heading").textContent = widget
+      ? t("canvas.edit_widget_heading", { type: typeName[widget.type].toLowerCase() })
+      : t("canvas.add_widget_heading");
     const type = $("wgt-type");
-    type.replaceChildren(...TYPES.map((t) => new Option(typeName[t], t)));
+    type.replaceChildren(...TYPES.map((tp) => new Option(typeName[tp], tp)));
     type.value = widget ? widget.type : "text";
     type.disabled = widget !== null;
     $("wgt-title").value = widget ? widget.title : "";
@@ -369,7 +371,7 @@ export class Canvas {
     if (type === "image" || type === "audio") {
       const source = $("wgt-source").value;
       if (!source) {
-        throw new Error("Choose a file from Sources. Upload it there first.");
+        throw new Error(t("canvas.err_choose_source"));
       }
       return { source, caption: $("wgt-caption").value.trim() };
     }

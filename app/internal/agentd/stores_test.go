@@ -5,6 +5,8 @@ package agentd
 
 import (
 	"context"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -111,5 +113,101 @@ func TestPruneDedupMapsRemovesDeletedJobs(t *testing.T) {
 	}
 	if _, ok := d.notifiedDue["keep"]; !ok {
 		t.Fatal("active entry removed from notifiedDue")
+	}
+}
+
+func TestPauseStoresTimeoutRevertsPausedState(t *testing.T) {
+	dataDir := t.TempDir()
+	sched, err := schedule.Open(filepath.Join(dataDir, "scheduled.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	const tok = "tok-timeout-797"
+	srv := httptest.NewUnstartedServer(nil)
+	port := strings.Split(srv.Listener.Addr().String(), ":")[1]
+	d, err := New(Config{
+		Port:         port,
+		Token:        tok,
+		DataDir:      dataDir,
+		Store:        sched,
+		EnsureEngine: func(context.Context) error { return nil },
+		JobRunner: func(_ context.Context, j schedule.Job) (schedule.Job, schedule.RunRecord, error) {
+			close(started)
+			<-release
+			return j, schedule.RunRecord{Status: "ok"}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		close(release)
+		d.WaitJobs()
+		_ = d.Close()
+	}()
+	srv.Config.Handler = d.Handler()
+	srv.Start()
+	defer srv.Close()
+
+	if !d.enqueueAgentJob(context.Background(), schedule.Job{ID: "slow-job", Title: "Slow"}) {
+		t.Fatal("failed to enqueue test job")
+	}
+	<-started
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+	client := NewClientDirect(srv.URL, tok)
+	err = client.PauseStores(ctx)
+	if err == nil {
+		t.Fatal("expected PauseStores to fail on timeout while job is running")
+	}
+	if errors.Is(err, ErrDaemonUnavailable) {
+		t.Fatalf("PauseStores timeout mapped to ErrDaemonUnavailable: %v", err)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("PauseStores timeout err = %v; want context.DeadlineExceeded", err)
+	}
+
+	// Wait briefly for server handler to observe request cancellation and revert storesPaused.
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if _, ok := d.storeForRead(); ok {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("daemon stayed stuck with storesPaused=true after PauseStores timeout")
+}
+
+func TestClientUnavailableMapping(t *testing.T) {
+	// Missing token file -> ErrDaemonUnavailable.
+	missingCli := NewClient(DefaultPort, filepath.Join(t.TempDir(), "no-such-token"))
+	if _, err := missingCli.Health(context.Background()); !errors.Is(err, ErrDaemonUnavailable) {
+		t.Fatalf("missing token file err = %v; want ErrDaemonUnavailable", err)
+	}
+
+	// Closed local TCP port -> connection refused -> ErrDaemonUnavailable.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadAddr := ln.Addr().String()
+	_ = ln.Close()
+	deadCli := NewClientDirect("http://"+deadAddr, "tok")
+	if err := deadCli.PauseStores(context.Background()); !errors.Is(err, ErrDaemonUnavailable) {
+		t.Fatalf("connection refused err = %v; want ErrDaemonUnavailable", err)
+	}
+
+	// HTTP 500 must NOT map to ErrDaemonUnavailable.
+	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer errSrv.Close()
+	cli := NewClientDirect(errSrv.URL, "tok")
+	err = cli.PauseStores(context.Background())
+	if err == nil || errors.Is(err, ErrDaemonUnavailable) {
+		t.Fatalf("HTTP 500 err = %v; want non-nil non-ErrDaemonUnavailable", err)
 	}
 }

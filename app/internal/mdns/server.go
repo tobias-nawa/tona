@@ -13,6 +13,8 @@ import (
 const (
 	maxMDNSPacketBytes = 4096
 	repeatAnnounceWait = 250 * time.Millisecond
+	// RFC 6762 section 11 requires IP TTL = 255 on mDNS multicast packets.
+	multicastTTL = 255
 )
 
 // Server runs a multicast UDP listener on 224.0.0.251:5353 serving a Responder.
@@ -20,58 +22,128 @@ type Server struct {
 	resp      *Responder
 	conn      *net.UDPConn
 	mcastAddr *net.UDPAddr
+	ifaceIPs  []net.IP
 
+	writeMu   sync.Mutex
 	closeOnce sync.Once
 	closedCh  chan struct{}
 	wg        sync.WaitGroup
 }
 
-// Start opens the IPv4 mDNS multicast socket, sends an unsolicited announcement,
-// and begins answering _tona._tcp.local. queries until Close is called.
+// Start opens the IPv4 mDNS multicast socket, joins all active physical LAN multicast interfaces,
+// sets IP_MULTICAST_TTL = 255, sends an unsolicited announcement, and answers _tona._tcp.local. queries until Close.
 func Start(cfg Config) (*Server, error) {
 	resp, err := NewResponder(cfg)
 	if err != nil {
 		return nil, err
 	}
 	mcastAddr := &net.UDPAddr{IP: net.ParseIP(MulticastIPv4), Port: MulticastPort}
-	conn, err := listenMulticast(mcastAddr)
+	conn, ifaceIPs, err := listenMulticast(mcastAddr)
 	if err != nil {
 		return nil, err
 	}
-	return startWithConn(resp, conn, mcastAddr), nil
+	return startWithConnAndIfaces(resp, conn, mcastAddr, ifaceIPs), nil
 }
 
-func listenMulticast(mcastAddr *net.UDPAddr) (*net.UDPConn, error) {
-	if conn, err := net.ListenMulticastUDP("udp4", nil, mcastAddr); err == nil {
-		return conn, nil
-	}
+type multicastIface struct {
+	iface net.Interface
+	ipv4  net.IP
+}
+
+func activePhysicalMulticastIfaces() ([]multicastIface, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return nil, err
 	}
-	var lastErr error
-	for i := range ifaces {
-		iface := &ifaces[i]
+	var out []multicastIface
+	for _, iface := range ifaces {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 || iface.Flags&net.FlagMulticast == 0 {
 			continue
 		}
-		conn, err := net.ListenMulticastUDP("udp4", iface, mcastAddr)
-		if err == nil {
-			return conn, nil
+		if IsVirtualInterface(iface.Name) {
+			continue
 		}
-		lastErr = err
+		ip := firstInterfaceIPv4(iface)
+		if ip == nil {
+			continue
+		}
+		out = append(out, multicastIface{iface: iface, ipv4: ip})
 	}
-	if lastErr == nil {
-		lastErr = errors.New("mdns: no multicast-capable interface available")
+	return out, nil
+}
+
+func firstInterfaceIPv4(iface net.Interface) net.IP {
+	addrs, err := iface.Addrs()
+	if err != nil {
+		return nil
 	}
-	return nil, lastErr
+	for _, a := range addrs {
+		var ip net.IP
+		switch v := a.(type) {
+		case *net.IPNet:
+			ip = v.IP.To4()
+		case *net.IPAddr:
+			ip = v.IP.To4()
+		}
+		if ip != nil && !ip.IsLoopback() && !ip.IsUnspecified() {
+			return ip
+		}
+	}
+	return nil
+}
+
+func listenMulticast(mcastAddr *net.UDPAddr) (*net.UDPConn, []net.IP, error) {
+	active, err := activePhysicalMulticastIfaces()
+	if err != nil {
+		return nil, nil, err
+	}
+	var (
+		conn     *net.UDPConn
+		ifaceIPs []net.IP
+		lastErr  error
+	)
+	for i := range active {
+		if conn == nil {
+			c, lErr := net.ListenMulticastUDP("udp4", &active[i].iface, mcastAddr)
+			if lErr != nil {
+				lastErr = lErr
+				continue
+			}
+			conn = c
+			ifaceIPs = append(ifaceIPs, active[i].ipv4)
+			continue
+		}
+		if jErr := joinMulticastIPv4(conn, mcastAddr.IP, active[i].ipv4); jErr == nil {
+			ifaceIPs = append(ifaceIPs, active[i].ipv4)
+		}
+	}
+	if conn == nil {
+		if c, lErr := net.ListenMulticastUDP("udp4", nil, mcastAddr); lErr == nil {
+			conn = c
+		} else {
+			if lastErr == nil {
+				lastErr = lErr
+			}
+			if lastErr == nil {
+				lastErr = errors.New("mdns: no multicast-capable interface available")
+			}
+			return nil, nil, lastErr
+		}
+	}
+	_ = setMulticastTTL(conn, multicastTTL)
+	return conn, ifaceIPs, nil
 }
 
 func startWithConn(resp *Responder, conn *net.UDPConn, mcastAddr *net.UDPAddr) *Server {
+	return startWithConnAndIfaces(resp, conn, mcastAddr, nil)
+}
+
+func startWithConnAndIfaces(resp *Responder, conn *net.UDPConn, mcastAddr *net.UDPAddr, ifaceIPs []net.IP) *Server {
 	s := &Server{
 		resp:      resp,
 		conn:      conn,
 		mcastAddr: mcastAddr,
+		ifaceIPs:  ifaceIPs,
 		closedCh:  make(chan struct{}),
 	}
 	s.sendAnnounce()
@@ -81,8 +153,21 @@ func startWithConn(resp *Responder, conn *net.UDPConn, mcastAddr *net.UDPAddr) *
 	return s
 }
 
+func (s *Server) sendMulticast(pkt []byte) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if len(s.ifaceIPs) == 0 {
+		_, _ = s.conn.WriteToUDP(pkt, s.mcastAddr)
+		return
+	}
+	for _, ip := range s.ifaceIPs {
+		_ = setMulticastInterfaceIPv4(s.conn, ip)
+		_, _ = s.conn.WriteToUDP(pkt, s.mcastAddr)
+	}
+}
+
 func (s *Server) sendAnnounce() {
-	_, _ = s.conn.WriteToUDP(s.resp.AnnouncePacket(), s.mcastAddr)
+	s.sendMulticast(s.resp.AnnouncePacket())
 }
 
 func (s *Server) repeatAnnounce() {
@@ -113,17 +198,21 @@ func (s *Server) serveLoop() {
 				return
 			}
 		}
-		reply, unicast, ok := s.resp.BuildReply(buf[:n])
+		srcPort := MulticastPort
+		if src != nil {
+			srcPort = src.Port
+		}
+		reply, unicast, ok := s.resp.BuildReplyForSource(buf[:n], srcPort)
 		if !ok {
 			continue
 		}
-		dst := s.mcastAddr
-		if unicast || (src != nil && src.Port != MulticastPort) {
-			dst = src
+		if unicast && src != nil {
+			s.writeMu.Lock()
+			_, _ = s.conn.WriteToUDP(reply, src)
+			s.writeMu.Unlock()
+			continue
 		}
-		if dst != nil {
-			_, _ = s.conn.WriteToUDP(reply, dst)
-		}
+		s.sendMulticast(reply)
 	}
 }
 
@@ -135,7 +224,7 @@ func (s *Server) Close() error {
 	var closeErr error
 	s.closeOnce.Do(func() {
 		close(s.closedCh)
-		_, _ = s.conn.WriteToUDP(s.resp.GoodbyePacket(), s.mcastAddr)
+		s.sendMulticast(s.resp.GoodbyePacket())
 		closeErr = s.conn.Close()
 		s.wg.Wait()
 	})

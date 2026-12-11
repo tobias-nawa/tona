@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -32,7 +33,9 @@ type agentStatusDTO struct {
 
 func (s *api) getAgentStatus(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.AgentDaemon != nil {
-		if h, err := s.cfg.AgentDaemon.Health(r.Context()); err == nil && h.OK {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if h, err := s.cfg.AgentDaemon.Health(ctx); err == nil && h.OK {
 			writeJSON(w, http.StatusOK, agentStatusDTO{
 				Running:          true,
 				PID:              h.PID,
@@ -109,7 +112,9 @@ func (s *api) updateAgentNotifications(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if s.cfg.AgentDaemon != nil {
-		_ = s.cfg.AgentDaemon.UpdateNotifications(r.Context(), agentd.NotificationUpdate{
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		_ = s.cfg.AgentDaemon.UpdateNotifications(ctx, agentd.NotificationUpdate{
 			Minutes:    body.Minutes,
 			Resume:     body.Resume,
 			QuietHours: body.QuietHours,

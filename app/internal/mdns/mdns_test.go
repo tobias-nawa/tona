@@ -44,6 +44,16 @@ func decodeResponseRecords(t *testing.T, pkt []byte) (PacketHeader, []decodedRR,
 		ARCount: binary.BigEndian.Uint16(pkt[10:12]),
 	}
 	off := 12
+	for range hdr.QDCount {
+		_, next, err := decodeName(pkt, off)
+		if err != nil {
+			t.Fatalf("decode question name at %d: %v", off, err)
+		}
+		if next+4 > len(pkt) {
+			t.Fatalf("truncated question at %d", next)
+		}
+		off = next + 4
+	}
 	readOne := func() decodedRR {
 		name, next, err := decodeName(pkt, off)
 		if err != nil {
@@ -120,8 +130,8 @@ func TestResponderAnswersPTRSRVTXTAndAddresses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewResponder: %v", err)
 	}
-	if resp.HostFQDN() != "studio-pc.local." {
-		t.Fatalf("HostFQDN = %q, want studio-pc.local.", resp.HostFQDN())
+	if resp.HostFQDN() != "tona-studio-pc.local." {
+		t.Fatalf("HostFQDN = %q, want tona-studio-pc.local.", resp.HostFQDN())
 	}
 
 	reply, unicast, ok := resp.BuildReply(buildTestQuery(0, ServiceType, TypePTR, ClassIN))
@@ -135,7 +145,7 @@ func TestResponderAnswersPTRSRVTXTAndAddresses(t *testing.T) {
 	if target, _, err := decodeName(ans[0].rdata, 0); err != nil || target != resp.InstanceFQDN() {
 		t.Fatalf("PTR target = %q (err=%v), want %q", target, err, resp.InstanceFQDN())
 	}
-	assertPTRAdditionals(t, add, "studio-pc.local.", 9443, "192.168.1.42", "fd00::42")
+	assertPTRAdditionals(t, add, "tona-studio-pc.local.", 9443, "192.168.1.42", "fd00::42")
 	assertTXTUnicastReply(t, resp)
 	if _, _, ok := resp.BuildReply(buildTestQuery(0, "_http._tcp.local.", TypePTR, ClassIN)); ok {
 		t.Fatal("unrelated _http._tcp query should not be answered")
@@ -259,4 +269,85 @@ func TestServerLoopbackAnnounceQueryAndGoodbye(t *testing.T) {
 	waitForPacketMatching(t, peer, func(_ PacketHeader, ans []decodedRR) bool {
 		return len(ans) > 0 && ans[0].ttl == 0
 	}, "TTL=0 goodbye packet")
+}
+
+func TestTargetHostnameTonaScopedAndGoodbyeSafety(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{"Studio-PC.lan", "tona-studio-pc.local"},
+		{"workstation", "tona-workstation.local"},
+		{"My MacBook Pro", "tona-mymacbookpro.local"},
+		{"", "tona.local"},
+	}
+	for _, tc := range cases {
+		if got := TargetHostname(tc.raw); got != tc.want {
+			t.Errorf("TargetHostname(%q) = %q; want %q", tc.raw, got, tc.want)
+		}
+	}
+
+	resp, err := NewResponder(Config{
+		Instance: "Tona",
+		Host:     "workstation",
+		Port:     8667,
+		IPs:      []net.IP{net.ParseIP("192.168.1.10")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, bye, _ := decodeResponseRecords(t, resp.GoodbyePacket())
+	for _, rr := range bye {
+		if strings.EqualFold(rr.name, "workstation.local.") {
+			t.Fatalf("GoodbyePacket emitted OS hostname record %+v", rr)
+		}
+	}
+}
+
+func TestIsVirtualInterface(t *testing.T) {
+	virtual := []string{
+		"docker0", "br-1234abcd", "veth99aa", "virbr0", "podman0",
+		"utun3", "wg0", "tailscale0", "awdl0", "llw0", "lo", "lo0",
+	}
+	for _, name := range virtual {
+		if !IsVirtualInterface(name) {
+			t.Errorf("IsVirtualInterface(%q) = false; want true", name)
+		}
+	}
+	physical := []string{"eth0", "en0", "wlan0", "enp3s0", "wlp2s0", "Local Area Connection", "Wi-Fi"}
+	for _, name := range physical {
+		if IsVirtualInterface(name) {
+			t.Errorf("IsVirtualInterface(%q) = true; want false", name)
+		}
+	}
+}
+
+func TestLegacyUnicastReplyRFC6762(t *testing.T) {
+	resp, err := NewResponder(Config{
+		Instance: "Tona (lab)",
+		Host:     "lab",
+		Port:     8667,
+		IPs:      []net.IP{net.ParseIP("192.168.1.25")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Legacy unicast query: srcPort != 5353 and QU bit == 0.
+	q := buildTestQuery(0x42ab, ServiceType, TypePTR, ClassIN)
+	reply, unicast, ok := resp.BuildReplyForSource(q, 51234)
+	if !ok || !unicast {
+		t.Fatalf("legacy unicast reply = (ok=%v, unicast=%v); want (true, true)", ok, unicast)
+	}
+	hdr, ans, add := decodeResponseRecords(t, reply)
+	if hdr.ID != 0x42ab {
+		t.Fatalf("legacy unicast ID = 0x%x; want 0x42ab", hdr.ID)
+	}
+	if hdr.QDCount != 1 {
+		t.Fatalf("legacy unicast QDCount = %d; want 1", hdr.QDCount)
+	}
+	for _, rr := range append(ans, add...) {
+		if rr.class&ClassUnicastBit != 0 {
+			t.Errorf("legacy unicast RR type %d kept cache-flush bit: class=0x%x", rr.typ, rr.class)
+		}
+	}
 }

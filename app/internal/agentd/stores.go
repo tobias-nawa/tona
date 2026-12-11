@@ -4,6 +4,7 @@
 package agentd
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 
@@ -16,20 +17,39 @@ var ErrStoresPaused = errors.New("agent stores are paused")
 
 // PauseStores waits for running background agent jobs to finish and closes workspace store handles
 // so tona-app can swap the workspace directory cleanly during backup restore (Windows sharing / POSIX inode safety).
-func (d *Daemon) PauseStores() error {
+// If ctx expires before running jobs drain, storesPaused is reverted so the daemon does not remain stuck paused.
+func (d *Daemon) PauseStores(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	d.storeMu.Lock()
-	if d.storesPaused {
+	if d.storesPaused && !d.storesDraining {
 		d.storeMu.Unlock()
 		return nil
 	}
+	if d.storesDraining {
+		d.storeMu.Unlock()
+		return ErrStoresPaused
+	}
 	d.storesPaused = true
+	d.storesDraining = true
 	d.storeMu.Unlock()
 
 	// Wait outside storeMu so any in-flight job can finish recording its run history and close temporary stores.
-	d.WaitJobs()
+	if err := d.waitJobsContext(ctx); err != nil {
+		d.storeMu.Lock()
+		d.storesPaused = false
+		d.storesDraining = false
+		d.storeMu.Unlock()
+		return err
+	}
 
 	d.storeMu.Lock()
 	defer d.storeMu.Unlock()
+	d.storesDraining = false
+	if !d.storesPaused {
+		return context.Canceled
+	}
 	if d.cfg.CloseStores != nil {
 		err := d.cfg.CloseStores()
 		d.cfg.Store = nil
@@ -48,6 +68,11 @@ func (d *Daemon) ResumeStores() error {
 	d.storeMu.Lock()
 	defer d.storeMu.Unlock()
 	if !d.storesPaused {
+		return nil
+	}
+	if d.storesDraining {
+		// PauseStores has not closed stores yet; cancel the pending pause and keep stores open.
+		d.storesPaused = false
 		return nil
 	}
 	var (

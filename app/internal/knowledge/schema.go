@@ -252,16 +252,7 @@ func buildDSN(abs string) string {
 	} {
 		q.Add("_pragma", p)
 	}
-	if abs != "" && abs != ":memory:" {
-		if resolved, err := filepath.Abs(abs); err == nil {
-			abs = resolved
-		}
-	}
-	p := filepath.ToSlash(abs)
-	if len(p) >= 2 && p[1] == ':' {
-		p = "/" + p
-	}
-	return (&url.URL{Scheme: "file", Path: p, RawQuery: q.Encode()}).String()
+	return migrate.SQLiteDSN(abs, q.Encode())
 }
 
 func schemaSteps() []migrate.Step {

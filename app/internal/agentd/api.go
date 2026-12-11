@@ -3,6 +3,7 @@
 package agentd
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -81,8 +82,16 @@ func (d *Daemon) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeAgentJSON(w, http.StatusOK, d.Health())
 }
 
-func (d *Daemon) handlePauseStores(w http.ResponseWriter, _ *http.Request) {
-	if err := d.PauseStores(); err != nil {
+func (d *Daemon) handlePauseStores(w http.ResponseWriter, r *http.Request) {
+	if err := d.PauseStores(r.Context()); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			writeAgentError(w, http.StatusServiceUnavailable, "pause_timeout", "Timed out waiting for active agent jobs to finish before restore.")
+			return
+		}
+		if errors.Is(err, ErrStoresPaused) {
+			writeAgentError(w, http.StatusConflict, "pause_in_progress", "Agent stores are already pausing.")
+			return
+		}
 		writeAgentError(w, http.StatusInternalServerError, "store_error", "Could not pause workspace stores.")
 		return
 	}

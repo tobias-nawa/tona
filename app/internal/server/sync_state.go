@@ -96,19 +96,59 @@ func (st *syncState) markChatsReconciled(cs *chats.Store, gen uint64) {
 	st.genMu.Unlock()
 }
 
-func (s *api) collectSyncDocuments(since int64) ([]syncpkg.DocumentSyncItem, error) {
-	if s.cfg.Documents == nil {
-		return []syncpkg.DocumentSyncItem{}, nil
+func (s *api) reconcileAllSyncEntities() ([]documents.Document, bool, error) {
+	if err := s.reconcileSyncNotes(); err != nil {
+		return nil, false, err
 	}
-	var shared []documents.Document
-	loaded := false
+	sharedDocs, docsLoaded, err := s.reconcileSyncDocuments()
+	if err != nil {
+		return nil, false, err
+	}
+	if err := s.reconcileSyncChats(); err != nil {
+		return nil, false, err
+	}
+	if err := s.cfg.Todos.ReconcileVirtualTodos(); err != nil {
+		return nil, false, err
+	}
+	return sharedDocs, docsLoaded, nil
+}
+
+func (s *api) collectSyncSnapshotBounded(since, cursor int64, sharedDocs []documents.Document, docsLoaded bool) (syncpkg.PullResponse, error) {
+	noteItems, err := s.readSyncNotesBounded(since, cursor)
+	if err != nil {
+		return syncpkg.PullResponse{}, err
+	}
+	docItems, err := s.buildSyncDocumentsBounded(since, cursor, sharedDocs, docsLoaded)
+	if err != nil {
+		return syncpkg.PullResponse{}, err
+	}
+	chatItems, err := s.readSyncChatsBounded(since, cursor)
+	if err != nil {
+		return syncpkg.PullResponse{}, err
+	}
+	todoItems, err := s.cfg.Todos.SyncTodosBounded(since, cursor)
+	if err != nil {
+		return syncpkg.PullResponse{}, err
+	}
+	return syncpkg.PullResponse{
+		Todos:     todoItems,
+		Notes:     noteItems,
+		Documents: docItems,
+		Chats:     chatItems,
+	}, nil
+}
+
+func (s *api) reconcileSyncDocuments() ([]documents.Document, bool, error) {
+	if s.cfg.Documents == nil {
+		return nil, false, nil
+	}
 	if gen, needed := s.sync.needsReconcileDocs(s.cfg.Documents); needed {
 		docs, _, err := s.cfg.Documents.List(documents.Filter{})
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		liveFPs := make(map[string]string, len(docs))
-		shared = make([]documents.Document, 0, len(docs))
+		shared := make([]documents.Document, 0, len(docs))
 		for _, d := range docs {
 			if d.IsLocal() {
 				continue
@@ -117,28 +157,26 @@ func (s *api) collectSyncDocuments(since int64) ([]syncpkg.DocumentSyncItem, err
 			liveFPs[d.ID] = fmt.Sprintf("%s|%s|%s|%s|%s|%d", d.Title, d.DocType, d.Folder, d.State, d.UpdatedAt, d.Version)
 		}
 		if _, err := s.cfg.Todos.ReconcileEntitySet("document", liveFPs); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		s.sync.markDocsReconciled(s.cfg.Documents, gen)
-		loaded = true
+		return shared, true, nil
 	}
-	return s.buildSyncDocuments(since, shared, loaded)
+	return nil, false, nil
 }
 
-func (s *api) buildSyncDocuments(since int64, shared []documents.Document, loaded bool) ([]syncpkg.DocumentSyncItem, error) {
-	var liveRevs map[string]int64
-	var deletedIDs []string
-	if since > 0 {
-		var err error
-		liveRevs, deletedIDs, err = s.cfg.Todos.EntitiesSince("document", since)
-		if err != nil {
-			return nil, err
-		}
-		if len(liveRevs) == 0 && len(deletedIDs) == 0 {
-			return []syncpkg.DocumentSyncItem{}, nil
-		}
+func (s *api) buildSyncDocumentsBounded(since, cursor int64, shared []documents.Document, loaded bool) ([]syncpkg.DocumentSyncItem, error) {
+	if s.cfg.Documents == nil {
+		return []syncpkg.DocumentSyncItem{}, nil
 	}
-	if !loaded && (since <= 0 || len(liveRevs) > 0) {
+	liveRevs, deletedIDs, err := s.cfg.Todos.EntitiesSinceBounded("document", since, cursor)
+	if err != nil {
+		return nil, err
+	}
+	if len(liveRevs) == 0 && len(deletedIDs) == 0 {
+		return []syncpkg.DocumentSyncItem{}, nil
+	}
+	if !loaded && len(liveRevs) > 0 {
 		docs, _, err := s.cfg.Documents.List(documents.Filter{})
 		if err != nil {
 			return nil, err
@@ -151,10 +189,8 @@ func (s *api) buildSyncDocuments(since int64, shared []documents.Document, loade
 	}
 	out := []syncpkg.DocumentSyncItem{}
 	for _, d := range shared {
-		if since > 0 {
-			if _, ok := liveRevs[d.ID]; !ok {
-				continue
-			}
+		if _, ok := liveRevs[d.ID]; !ok {
+			continue
 		}
 		out = append(out, syncpkg.DocumentSyncItem{
 			ID: d.ID, Title: d.Title, DocType: d.DocType, Folder: d.Folder, UpdatedAt: d.UpdatedAt, State: d.State,
@@ -166,9 +202,9 @@ func (s *api) buildSyncDocuments(since int64, shared []documents.Document, loade
 	return out, nil
 }
 
-func (s *api) collectSyncChats(since int64) ([]syncpkg.ChatSyncItem, error) {
+func (s *api) reconcileSyncChats() error {
 	if s.cfg.Chats == nil {
-		return []syncpkg.ChatSyncItem{}, nil
+		return nil
 	}
 	if gen, needed := s.sync.needsReconcileChats(s.cfg.Chats); needed {
 		metas := s.cfg.Chats.List()
@@ -177,29 +213,29 @@ func (s *api) collectSyncChats(since int64) ([]syncpkg.ChatSyncItem, error) {
 			liveFPs[m.ID] = m.Title + "|" + m.Updated.UTC().Format(time.RFC3339Nano)
 		}
 		if _, err := s.cfg.Todos.ReconcileEntitySet("chat", liveFPs); err != nil {
-			return nil, err
+			return err
 		}
 		s.sync.markChatsReconciled(s.cfg.Chats, gen)
 	}
-	var liveRevs map[string]int64
-	var deletedIDs []string
-	if since > 0 {
-		var err error
-		liveRevs, deletedIDs, err = s.cfg.Todos.EntitiesSince("chat", since)
-		if err != nil {
-			return nil, err
-		}
-		if len(liveRevs) == 0 && len(deletedIDs) == 0 {
-			return []syncpkg.ChatSyncItem{}, nil
-		}
+	return nil
+}
+
+func (s *api) readSyncChatsBounded(since, cursor int64) ([]syncpkg.ChatSyncItem, error) {
+	if s.cfg.Chats == nil {
+		return []syncpkg.ChatSyncItem{}, nil
+	}
+	liveRevs, deletedIDs, err := s.cfg.Todos.EntitiesSinceBounded("chat", since, cursor)
+	if err != nil {
+		return nil, err
+	}
+	if len(liveRevs) == 0 && len(deletedIDs) == 0 {
+		return []syncpkg.ChatSyncItem{}, nil
 	}
 	out := []syncpkg.ChatSyncItem{}
-	if since <= 0 || len(liveRevs) > 0 {
+	if len(liveRevs) > 0 {
 		for _, m := range s.cfg.Chats.List() {
-			if since > 0 {
-				if _, ok := liveRevs[m.ID]; !ok {
-					continue
-				}
+			if _, ok := liveRevs[m.ID]; !ok {
+				continue
 			}
 			out = append(out, syncpkg.ChatSyncItem{
 				ID: m.ID, Title: m.Title, UpdatedAt: m.Updated.UTC().Format(time.RFC3339),

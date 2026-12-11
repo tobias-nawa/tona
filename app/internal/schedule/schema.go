@@ -328,7 +328,7 @@ func Open(path string) (*Store, error) {
 	} {
 		q.Add("_pragma", p)
 	}
-	dsn := (&url.URL{Scheme: "file", Path: uriPath(path), RawQuery: q.Encode()}).String()
+	dsn := migrate.SQLiteDSN(path, q.Encode())
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("schedule database: %w", err)
@@ -370,17 +370,4 @@ func (s *Store) SetDocumentDoneHook(fn func(sourceRef string, done bool) error) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onDocumentDone = fn
-}
-
-func uriPath(path string) string {
-	if path != "" && path != ":memory:" {
-		if abs, err := filepath.Abs(path); err == nil {
-			path = abs
-		}
-	}
-	p := filepath.ToSlash(path)
-	if len(p) >= 2 && p[1] == ':' {
-		return "/" + p
-	}
-	return p
 }

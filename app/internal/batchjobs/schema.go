@@ -186,15 +186,6 @@ func Open(dbPath string) (*Store, error) {
 }
 
 func buildSQLiteDSN(dbPath string) string {
-	if dbPath != "" && dbPath != ":memory:" {
-		if abs, err := filepath.Abs(dbPath); err == nil {
-			dbPath = abs
-		}
-	}
-	p := filepath.ToSlash(dbPath)
-	if runtime.GOOS == "windows" && len(p) >= 2 && p[1] == ':' {
-		p = "/" + p
-	}
 	q := url.Values{}
 	for _, pragma := range []string{
 		"journal_mode(WAL)",
@@ -206,7 +197,7 @@ func buildSQLiteDSN(dbPath string) string {
 	} {
 		q.Add("_pragma", pragma)
 	}
-	return (&url.URL{Scheme: "file", Path: p, RawQuery: q.Encode()}).String()
+	return migrate.SQLiteDSN(dbPath, q.Encode())
 }
 
 func schemaSteps() []migrate.Step {

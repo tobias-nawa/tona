@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/migrate"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 )
 
@@ -80,7 +81,7 @@ func jobTextSSE(text string) string {
 
 func TestSchemaV1ToV2MigrationPreservesJobs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "v1.db")
-	db, err := sql.Open("sqlite", "file:"+uriPath(path))
+	db, err := sql.Open("sqlite", migrate.SQLiteDSN(path, ""))
 	if err != nil {
 		t.Fatal(err)
 	}

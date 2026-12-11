@@ -4,6 +4,7 @@
 // tona-app runs; this file only shows the conversation, the questions before big deletes and the undo of a task. All
 // text goes in with textContent.
 import { notesApi as api, stream } from "./api.js";
+import { t } from "./i18n.js";
 import { ScrollPinner, createStreamCoalescer } from "./stream-buffer.js";
 
 const $ = (id) => document.getElementById(id);
@@ -89,7 +90,7 @@ export class NotesChat {
     const li = el("li", "bot");
     li.append(el("span", "", m.content));
     if (m.stopped) {
-      li.append(el("span", "cut", "Stopped before the end."));
+      li.append(el("span", "cut", t("notes.chat_stopped")));
     }
     if (m.changed && m.task) {
       li.append(this.undoButton(m.task));
@@ -98,7 +99,7 @@ export class NotesChat {
   }
 
   undoButton(task) {
-    const b = el("button", "textlink undo", "Undo this task");
+    const b = el("button", "textlink undo", t("notes.chat_undo_task"));
     b.type = "button";
     b.addEventListener("click", async () => {
       try {
@@ -211,14 +212,14 @@ export class NotesChat {
   // question shows what the model wants to do and asks; the page answers through the server.
   question(data) {
     const card = el("li", "approve");
-    card.append(el("h4", "", "Allow this?"), el("p", "", data.text));
+    card.append(el("h4", "", t("notes.chat_allow_title")), el("p", "", data.text));
     const buttons = el("div", "btns");
-    for (const [label, allow, cls] of [["Don't allow", false, "ghost"], ["Allow", true, "send"]]) {
+    for (const [label, allow, cls] of [[t("notes.chat_deny"), false, "ghost"], [t("notes.chat_allow"), true, "send"]]) {
       const b = el("button", cls, label);
       b.type = "button";
       b.addEventListener("click", async () => {
         buttons.remove();
-        card.append(el("p", "muted small", allow ? "Allowed." : "Not allowed."));
+        card.append(el("p", "muted small", t(allow ? "notes.chat_allowed" : "notes.chat_not_allowed")));
         try {
           await api.chatAnswer(data.id, allow);
         } catch (err) {

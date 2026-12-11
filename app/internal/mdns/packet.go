@@ -96,10 +96,7 @@ func NewResponder(cfg Config) (*Responder, error) {
 		service = ServiceType
 	}
 	instLabel := sanitizeLabel(cfg.Instance, "Tona")
-	hostLabel := sanitizeHostLabel(cfg.Host)
-	if hostLabel == "" {
-		hostLabel = "tona"
-	}
+	hostFQDN := TargetHostFQDN(cfg.Host)
 	ipv4s, ipv6s := filterLANIPs(cfg.IPs)
 	if len(ipv4s) == 0 && len(ipv6s) == 0 {
 		return nil, errors.New("mdns: at least one non-loopback IP is required")
@@ -111,7 +108,7 @@ func NewResponder(cfg Config) (*Responder, error) {
 	return &Responder{
 		instanceFQDN: instLabel + "." + service,
 		serviceFQDN:  service,
-		hostFQDN:     hostLabel + ".local.",
+		hostFQDN:     hostFQDN,
 		port:         cfg.Port,
 		ipv4s:        ipv4s,
 		ipv6s:        ipv6s,
@@ -122,7 +119,7 @@ func NewResponder(cfg Config) (*Responder, error) {
 // InstanceFQDN returns the full DNS-SD instance name (for example "Tona._tona._tcp.local.").
 func (r *Responder) InstanceFQDN() string { return r.instanceFQDN }
 
-// HostFQDN returns the advertised mDNS target host name (for example "workstation.local.").
+// HostFQDN returns the Tona-scoped advertised mDNS target host name (for example "tona-workstation.local.").
 func (r *Responder) HostFQDN() string { return r.hostFQDN }
 
 // AnnouncePacket builds an unsolicited RFC 6762 announcement with normal TTLs.
@@ -131,13 +128,21 @@ func (r *Responder) AnnouncePacket() []byte {
 }
 
 // GoodbyePacket builds an unsolicited RFC 6762 goodbye announcement with TTL=0.
+// Only Tona service records and the Tona-scoped host target are withdrawn, never the OS hostname.
 func (r *Responder) GoodbyePacket() []byte {
 	return BuildResponse(0, r.allRecords(true), nil)
 }
 
-// BuildReply inspects an incoming DNS query packet and returns a matching mDNS response packet.
+// BuildReply inspects an incoming DNS query packet from standard mDNS port 5353 and returns a matching response.
 // ok is false when pkt is not a standard query or asks for unrelated names/types.
 func (r *Responder) BuildReply(pkt []byte) (reply []byte, unicast bool, ok bool) {
+	return r.BuildReplyForSource(pkt, MulticastPort)
+}
+
+// BuildReplyForSource inspects an incoming DNS query from srcPort and returns a matching mDNS response.
+// Queries from a non-5353 source port without the QU bit receive an RFC 6762 section 6.7 legacy unicast reply:
+// echoed query ID, question section included, and cache-flush bits cleared.
+func (r *Responder) BuildReplyForSource(pkt []byte, srcPort int) (reply []byte, unicast bool, ok bool) {
 	hdr, questions, err := ParseQuery(pkt)
 	if err != nil || len(questions) == 0 {
 		return nil, false, false
@@ -162,11 +167,23 @@ func (r *Responder) BuildReply(pkt []byte) (reply []byte, unicast bool, ok bool)
 	}
 	answers = dedupRecords(answers)
 	additionals = dedupAdditionals(answers, additionals)
+	legacyUnicast := srcPort != 0 && srcPort != MulticastPort && !wantUnicast
+	if legacyUnicast {
+		clearCacheFlush(answers)
+		clearCacheFlush(additionals)
+		return BuildResponseWithQuestions(hdr.ID, questions, answers, additionals), true, true
+	}
 	respID := uint16(0)
 	if wantUnicast {
 		respID = hdr.ID
 	}
 	return BuildResponse(respID, answers, additionals), wantUnicast, true
+}
+
+func clearCacheFlush(recs []ResourceRecord) {
+	for i := range recs {
+		recs[i].Class &^= ClassUnicastBit
+	}
 }
 
 func (r *Responder) matchQuestion(q Question) (answers, additionals []ResourceRecord) {

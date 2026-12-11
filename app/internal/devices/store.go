@@ -106,7 +106,7 @@ func Open(path string) (*Store, error) {
 	} {
 		q.Add("_pragma", p)
 	}
-	dsn := (&url.URL{Scheme: "file", Path: uriPath(path), RawQuery: q.Encode()}).String()
+	dsn := migrate.SQLiteDSN(path, q.Encode())
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("devices database: %w", err)
@@ -468,19 +468,6 @@ func newDeviceToken() (string, error) {
 		return "", err
 	}
 	return TokenPrefix + hex.EncodeToString(b[:]), nil
-}
-
-func uriPath(p string) string {
-	if p != "" && p != ":memory:" {
-		if abs, err := filepath.Abs(p); err == nil {
-			p = abs
-		}
-	}
-	slashed := filepath.ToSlash(p)
-	if runtime.GOOS == "windows" && len(slashed) >= 2 && slashed[1] == ':' {
-		return "/" + slashed
-	}
-	return slashed
 }
 
 func chmodOwnerOnlyDB(dbPath string) {

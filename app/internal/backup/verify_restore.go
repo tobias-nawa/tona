@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -122,6 +121,13 @@ func RollbackRestore(dataDir, safetyPath string) error {
 }
 
 func preserveMachineLocalFiles(absData, extractDir string) error {
+	// Unconditionally scrub any machine-local files from extractDir before copying live local ones over.
+	for _, name := range []string{
+		"devices.db", "devices.db-wal", "devices.db-shm", "devices.db-journal",
+		ConfigFilename, PassphraseFilename, RemoteSecretsFilename,
+	} {
+		_ = os.Remove(filepath.Join(extractDir, name))
+	}
 	srcDevices := filepath.Join(absData, "devices.db")
 	dstDevices := filepath.Join(extractDir, "devices.db")
 	if isSQLiteFile(srcDevices) {
@@ -281,26 +287,6 @@ func findManifestFile(files []*zip.File) (*zip.File, error) {
 		return nil, fmt.Errorf("%w: missing manifest.json", ErrCorruptArchive)
 	}
 	return manifestFile, nil
-}
-
-func isForbiddenArchiveEntry(name string) bool {
-	lower := strings.ToLower(name)
-	base := path.Base(lower)
-	if lower == ConfigFilename || base == ConfigFilename ||
-		lower == PassphraseFilename || base == PassphraseFilename ||
-		lower == RemoteSecretsFilename || base == RemoteSecretsFilename {
-		return true
-	}
-	// Reject paired device token databases so an archive cannot inject or revive device credentials (#710).
-	if base == "devices.db" || strings.HasPrefix(base, "devices.db-") {
-		return true
-	}
-	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
-		if strings.HasSuffix(lower, suffix) {
-			return true
-		}
-	}
-	return false
 }
 
 func indexManifestEntries(entries []ManifestEntry) (map[string]ManifestEntry, error) {
@@ -473,24 +459,4 @@ func extractAndVerifyFile(f *zip.File, entry ManifestEntry, dstPath string, tota
 		_ = os.Chmod(dstPath, 0o600)
 	}
 	return n, nil
-}
-
-func validateZipPath(name string) error {
-	if name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, "\\") {
-		return fmt.Errorf("%w: %q", ErrZipSlip, name)
-	}
-	if len(name) >= 2 && name[1] == ':' {
-		return fmt.Errorf("%w: %q", ErrZipSlip, name)
-	}
-	for i := 0; i < len(name); i++ {
-		if name[i] < 0x20 || name[i] == 0x7f {
-			return fmt.Errorf("%w: control character in %q", ErrZipSlip, name)
-		}
-	}
-	for _, seg := range strings.Split(name, "/") {
-		if seg == "" || seg == "." || seg == ".." {
-			return fmt.Errorf("%w: %q", ErrZipSlip, name)
-		}
-	}
-	return nil
 }

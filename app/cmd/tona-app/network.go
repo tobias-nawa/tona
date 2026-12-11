@@ -27,6 +27,8 @@ type netPlan struct {
 	baseURL      string
 	localURL     string
 	allowedHosts []string
+	mdnsRawHost  string
+	mdnsBoundIP  string
 }
 
 func resolveNetPlan(o options, detectIPs func() []string, hostnameFn func() (string, error)) (netPlan, error) {
@@ -99,24 +101,50 @@ func applyBindPlan(plan *netPlan, o options, detectIPs func() []string, hostname
 		return "", nil
 	}
 	plan.lanEnabled = true
-	plan.allowedHosts = append(plan.allowedHosts, ip.String())
+	plan.mdnsBoundIP = ip.String()
+	plan.allowedHosts = appendUniqueHost(plan.allowedHosts, ip.String())
+	addMDNSHost(plan, hostnameFn)
 	return ip.String(), nil
 }
 
 func populateLANHosts(plan *netPlan, detectIPs func() []string, hostnameFn func() (string, error)) string {
 	ips := detectIPs()
-	plan.allowedHosts = append(plan.allowedHosts, ips...)
+	for _, ip := range ips {
+		plan.allowedHosts = appendUniqueHost(plan.allowedHosts, ip)
+	}
 	if hostnameFn != nil {
 		if hn, err := hostnameFn(); err == nil {
 			for _, h := range safeHostnames(hn) {
-				plan.allowedHosts = append(plan.allowedHosts, h)
+				plan.allowedHosts = appendUniqueHost(plan.allowedHosts, h)
 			}
 		}
 	}
+	addMDNSHost(plan, hostnameFn)
 	if len(ips) > 0 {
 		return ips[0]
 	}
 	return ""
+}
+
+func addMDNSHost(plan *netPlan, hostnameFn func() (string, error)) {
+	var raw string
+	if hostnameFn != nil {
+		raw, _ = hostnameFn()
+	}
+	plan.mdnsRawHost = raw
+	plan.allowedHosts = appendUniqueHost(plan.allowedHosts, mdns.TargetHostname(raw))
+}
+
+func appendUniqueHost(hosts []string, h string) []string {
+	if h == "" {
+		return hosts
+	}
+	for _, existing := range hosts {
+		if strings.EqualFold(existing, h) {
+			return hosts
+		}
+	}
+	return append(hosts, h)
 }
 
 func safeHostnames(raw string) []string {
@@ -364,7 +392,10 @@ func startMDNS(plan netPlan, ln net.Listener) func() {
 	if len(ips) == 0 {
 		return func() {}
 	}
-	host, _ := os.Hostname()
+	host := plan.mdnsRawHost
+	if host == "" {
+		host, _ = os.Hostname()
+	}
 	instance := "Tona"
 	if short := strings.Split(strings.TrimSpace(host), ".")[0]; short != "" {
 		instance = "Tona (" + short + ")"
@@ -403,18 +434,53 @@ func boundListenerPort(ln net.Listener, fallbackAddr string) uint16 {
 }
 
 func collectMDNSIPs(plan netPlan) []net.IP {
-	var ips []net.IP
-	for _, h := range plan.allowedHosts {
-		if ip := net.ParseIP(strings.TrimSpace(h)); ip != nil && !ip.IsLoopback() && !ip.IsUnspecified() {
-			ips = append(ips, ip)
+	if plan.mdnsBoundIP != "" {
+		if ip := net.ParseIP(strings.TrimSpace(plan.mdnsBoundIP)); ip != nil && !ip.IsLoopback() && !ip.IsUnspecified() {
+			return []net.IP{ip}
 		}
 	}
-	if len(ips) > 0 {
+	if ips := detectPhysicalLANIPs(); len(ips) > 0 {
 		return ips
 	}
-	for _, s := range detectLANIPs() {
-		if ip := net.ParseIP(s); ip != nil && !ip.IsLoopback() {
-			ips = append(ips, ip)
+	var fallback []net.IP
+	for _, h := range plan.allowedHosts {
+		if ip := net.ParseIP(strings.TrimSpace(h)); ip != nil && !ip.IsLoopback() && !ip.IsUnspecified() {
+			fallback = append(fallback, ip)
+		}
+	}
+	return fallback
+}
+
+// detectPhysicalLANIPs returns non-loopback IPv4 addresses on active physical LAN multicast interfaces,
+// skipping container bridges and virtual tunnels (docker*, br-*, veth*, virbr*, podman*, utun*, wg*, tailscale*, awdl*, llw*, lo*).
+func detectPhysicalLANIPs() []net.IP {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var ips []net.IP
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 || iface.Flags&net.FlagMulticast == 0 {
+			continue
+		}
+		if mdns.IsVirtualInterface(iface.Name) {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			ip := ipv4Of(addr)
+			if ip == nil || ip.IsLoopback() || ip.IsUnspecified() || !isRFC1918(ip) {
+				continue
+			}
+			s := ip.String()
+			if !seen[s] {
+				seen[s] = true
+				ips = append(ips, ip)
+			}
 		}
 	}
 	return ips

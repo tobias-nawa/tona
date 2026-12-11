@@ -9,12 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 
+	"github.com/tobias-nawa/tona/app/internal/migrate"
 	_ "modernc.org/sqlite"
 )
 
@@ -45,20 +45,7 @@ func buildReadOnlySQLiteDSN(absPath string) string {
 }
 
 func buildSQLiteDSNWithQuery(absPath, rawQuery string) string {
-	if absPath != "" && absPath != ":memory:" {
-		if abs, err := filepath.Abs(absPath); err == nil {
-			absPath = abs
-		}
-	}
-	u := &url.URL{
-		Scheme:   "file",
-		Path:     filepath.ToSlash(absPath),
-		RawQuery: rawQuery,
-	}
-	if runtime.GOOS == "windows" && len(u.Path) >= 2 && u.Path[1] == ':' {
-		u.Path = "/" + u.Path
-	}
-	return u.String()
+	return migrate.SQLiteDSN(absPath, rawQuery)
 }
 
 // SnapshotSQLite creates a consistent point-in-time copy of a live SQLite database using VACUUM INTO.

@@ -120,20 +120,30 @@ func openMigrationDB(ctx context.Context, db *sql.DB, dbPath string) (*sql.DB, f
 	return migDB, func() { _ = migDB.Close() }, nil
 }
 
-func immediateMigrationDSN(dbPath string) string {
-	if dbPath != "" && dbPath != ":memory:" {
-		if abs, err := filepath.Abs(dbPath); err == nil {
-			dbPath = abs
+// SQLiteDSN builds a SQLite file: URI for dbPath with rawQuery parameters.
+// For ":memory:" it uses Opaque=":memory:" so url.URL emits "file::memory:?..." instead of "file://:memory:".
+func SQLiteDSN(dbPath, rawQuery string) string {
+	trimmed := strings.TrimSpace(dbPath)
+	if trimmed == ":memory:" {
+		return (&url.URL{Scheme: "file", Opaque: ":memory:", RawQuery: rawQuery}).String()
+	}
+	if trimmed != "" {
+		if abs, err := filepath.Abs(trimmed); err == nil {
+			trimmed = abs
 		}
 	}
-	p := filepath.ToSlash(dbPath)
-	if runtime.GOOS == "windows" && len(p) >= 2 && p[1] == ':' {
+	p := filepath.ToSlash(trimmed)
+	if len(p) >= 2 && p[1] == ':' {
 		p = "/" + p
 	}
+	return (&url.URL{Scheme: "file", Path: p, RawQuery: rawQuery}).String()
+}
+
+func immediateMigrationDSN(dbPath string) string {
 	q := url.Values{}
 	q.Set("_txlock", "immediate")
 	q.Add("_pragma", "busy_timeout(5000)")
-	return (&url.URL{Scheme: "file", Path: p, RawQuery: q.Encode()}).String()
+	return SQLiteDSN(dbPath, q.Encode())
 }
 
 // EnsureColumns idempotently adds any missing columns to table inside tx.

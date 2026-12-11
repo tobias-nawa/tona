@@ -31,7 +31,7 @@ func (s *api) syncPull(w http.ResponseWriter, r *http.Request) {
 	if !s.requireTodos(w) {
 		return
 	}
-	since, ok := parseSyncSince(w, r)
+	since, ok := s.parseSyncSince(w, r)
 	if !ok {
 		return
 	}
@@ -51,39 +51,30 @@ func (s *api) syncPull(w http.ResponseWriter, r *http.Request) {
 	if reset {
 		effectiveSince = 0
 	}
-	noteItems, err := s.collectSyncNotes(effectiveSince)
+	// Reconcile all four entity kinds before snapshotting cursor so concurrent writes cannot be skipped.
+	sharedDocs, docsLoaded, err := s.reconcileAllSyncEntities()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "sync", "Could not read note sync state.")
+		writeError(w, http.StatusInternalServerError, "sync", "Could not reconcile workspace sync state.")
 		return
 	}
-	docItems, err := s.collectSyncDocuments(effectiveSince)
+	cursor, err := s.cfg.Todos.SyncCursor()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "sync", "Could not read document sync state.")
+		writeError(w, http.StatusInternalServerError, "sync", "Could not read sync cursor.")
 		return
 	}
-	chatItems, err := s.collectSyncChats(effectiveSince)
+	resp, err := s.collectSyncSnapshotBounded(effectiveSince, cursor, sharedDocs, docsLoaded)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "sync", "Could not read chat sync state.")
+		writeError(w, http.StatusInternalServerError, "sync", "Could not read workspace sync state.")
 		return
 	}
-	todoItems, cursor, err := s.cfg.Todos.SyncTodosSince(effectiveSince)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "sync", "Could not read todo sync state.")
-		return
-	}
-	writeJSON(w, http.StatusOK, syncpkg.PullResponse{
-		Cursor:     cursor,
-		Epoch:      curEpoch,
-		Reset:      reset,
-		ServerTime: time.Now().UTC().Format(time.RFC3339),
-		Todos:      todoItems,
-		Notes:      noteItems,
-		Documents:  docItems,
-		Chats:      chatItems,
-	})
+	resp.Cursor = cursor
+	resp.Epoch = curEpoch
+	resp.Reset = reset
+	resp.ServerTime = time.Now().UTC().Format(time.RFC3339)
+	writeJSON(w, http.StatusOK, resp)
 }
 
-func parseSyncSince(w http.ResponseWriter, r *http.Request) (int64, bool) {
+func (s *api) parseSyncSince(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	raw := strings.TrimSpace(r.URL.Query().Get("since"))
 	if raw == "" {
 		return 0, true
@@ -96,14 +87,14 @@ func parseSyncSince(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return since, true
 }
 
-func (s *api) collectSyncNotes(since int64) ([]syncpkg.NoteSyncItem, error) {
+func (s *api) reconcileSyncNotes() error {
 	if s.cfg.Notes == nil {
-		return []syncpkg.NoteSyncItem{}, nil
+		return nil
 	}
 	if gen, needed := s.sync.needsReconcileNotes(s.cfg.Notes); needed {
 		pages, err := s.cfg.Notes.SyncPages()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		live := make([]todos.NoteLiveState, 0, len(pages))
 		for _, pg := range pages {
@@ -115,11 +106,18 @@ func (s *api) collectSyncNotes(since int64) ([]syncpkg.NoteSyncItem, error) {
 			})
 		}
 		if err := s.cfg.Todos.ReconcileNotes(live); err != nil {
-			return nil, err
+			return err
 		}
 		s.sync.markNotesReconciled(s.cfg.Notes, gen)
 	}
-	return s.cfg.Todos.NotesSince(since)
+	return nil
+}
+
+func (s *api) readSyncNotesBounded(since, maxRev int64) ([]syncpkg.NoteSyncItem, error) {
+	if s.cfg.Notes == nil {
+		return []syncpkg.NoteSyncItem{}, nil
+	}
+	return s.cfg.Todos.NotesSinceBounded(since, maxRev)
 }
 
 func (s *api) syncPush(w http.ResponseWriter, r *http.Request) {

@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -241,10 +242,10 @@ type deletedEntityInfo struct {
 	syncRev   int64
 }
 
-func (s *Store) virtualTodoDeltasLocked(since int64) (map[string]int64, []deletedEntityInfo, error) {
+func (s *Store) virtualTodoDeltasLocked(since, maxRev int64) (map[string]int64, []deletedEntityInfo, error) {
 	rows, err := s.db.Query(
-		`SELECT entity_id, deleted, updated_at, sync_rev FROM sync_entities WHERE kind = ? AND sync_rev > ? ORDER BY sync_rev ASC, entity_id ASC`,
-		syncKindVirtualTodo, since,
+		`SELECT entity_id, deleted, updated_at, sync_rev FROM sync_entities WHERE kind = ? AND sync_rev > ? AND sync_rev <= ? ORDER BY sync_rev ASC, entity_id ASC`,
+		syncKindVirtualTodo, since, maxRev,
 	)
 	if err != nil {
 		return nil, nil, err
@@ -415,12 +416,29 @@ func markDeletedEntitiesExec(q sqlExecer, kind string, prev map[string]entityRow
 
 // EntitiesSince returns live entity_id -> sync_rev and deleted entity IDs with sync_rev > since.
 func (s *Store) EntitiesSince(kind string, since int64) (map[string]int64, []string, error) {
+	return s.EntitiesSinceBounded(kind, since, math.MaxInt64)
+}
+
+// EntitiesSinceBounded returns live entity_id -> sync_rev and deleted entity IDs bounded by sync_rev <= maxRev
+// (and sync_rev > since when since > 0; non-deleted rows with sync_rev <= maxRev when since <= 0).
+func (s *Store) EntitiesSinceBounded(kind string, since, maxRev int64) (map[string]int64, []string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.db.Query(
-		`SELECT entity_id, deleted, sync_rev FROM sync_entities WHERE kind = ? AND sync_rev > ? ORDER BY sync_rev ASC, entity_id ASC`,
-		kind, since,
+	var (
+		rows *sql.Rows
+		err  error
 	)
+	if since <= 0 {
+		rows, err = s.db.Query(
+			`SELECT entity_id, deleted, sync_rev FROM sync_entities WHERE kind = ? AND deleted = 0 AND sync_rev <= ? ORDER BY sync_rev ASC, entity_id ASC`,
+			kind, maxRev,
+		)
+	} else {
+		rows, err = s.db.Query(
+			`SELECT entity_id, deleted, sync_rev FROM sync_entities WHERE kind = ? AND sync_rev > ? AND sync_rev <= ? ORDER BY sync_rev ASC, entity_id ASC`,
+			kind, since, maxRev,
+		)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
