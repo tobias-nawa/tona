@@ -29,14 +29,20 @@ func ParseQuery(pkt []byte) (PacketHeader, []Question, error) {
 		return hdr, nil, nil
 	}
 	off := 12
-	questions := make([]Question, 0, min(int(hdr.QDCount), 32))
-	for i := 0; i < int(hdr.QDCount); i++ {
+	limit := min(int(hdr.QDCount), maxQueryQuestions)
+	questions := make([]Question, 0, limit)
+	totalNameBytes := 0
+	for range limit {
 		name, nextOff, err := decodeName(pkt, off)
 		if err != nil {
 			return hdr, nil, err
 		}
 		if nextOff+4 > len(pkt) {
 			return hdr, nil, errors.New("mdns: truncated question")
+		}
+		totalNameBytes += len(name)
+		if totalNameBytes > maxQueryNameBytes {
+			break
 		}
 		qtype := binary.BigEndian.Uint16(pkt[nextOff : nextOff+2])
 		rawClass := binary.BigEndian.Uint16(pkt[nextOff+2 : nextOff+4])
@@ -53,32 +59,73 @@ func ParseQuery(pkt []byte) (PacketHeader, []Question, error) {
 
 // BuildResponse encodes an authoritative DNS response packet with the given answers and additionals.
 func BuildResponse(id uint16, answers, additionals []ResourceRecord) []byte {
-	return BuildResponseWithQuestions(id, nil, answers, additionals)
+	return buildBoundedResponse(id, nil, answers, additionals, 0)
 }
 
 // BuildResponseWithQuestions encodes an authoritative DNS response packet including optional questions
-// (used for RFC 6762 section 6.7 legacy unicast replies).
+// (used for RFC 6762 section 6.7 legacy unicast replies), bounded to maxLegacyUnicastBytes when questions are echoed.
 func BuildResponseWithQuestions(id uint16, questions []Question, answers, additionals []ResourceRecord) []byte {
+	maxBytes := 0
+	if len(questions) > 0 {
+		maxBytes = maxLegacyUnicastBytes
+	}
+	return buildBoundedResponse(id, questions, answers, additionals, maxBytes)
+}
+
+func buildBoundedResponse(id uint16, questions []Question, answers, additionals []ResourceRecord, maxBytes int) []byte {
 	buf := make([]byte, 12, 256)
+	var qdCount, anCount, arCount uint16
+	qBudget := maxBytes / 2
+	for _, q := range questions {
+		encoded := encodeQuestion(q)
+		if qBudget > 0 && len(buf)+len(encoded) > qBudget {
+			break
+		}
+		buf = append(buf, encoded...)
+		qdCount++
+	}
+	buf, anCount = appendRecordsBounded(buf, answers, maxBytes)
+	buf, arCount = appendRecordsBounded(buf, additionals, maxBytes)
 	binary.BigEndian.PutUint16(buf[0:2], id)
 	binary.BigEndian.PutUint16(buf[2:4], flagResponseAA)
-	binary.BigEndian.PutUint16(buf[4:6], uint16(len(questions)))
-	binary.BigEndian.PutUint16(buf[6:8], uint16(len(answers)))
-	binary.BigEndian.PutUint16(buf[10:12], uint16(len(additionals)))
-	for _, q := range questions {
-		buf = append(buf, encodeName(q.Name)...)
-		var qmeta [4]byte
-		binary.BigEndian.PutUint16(qmeta[0:2], q.Type)
-		binary.BigEndian.PutUint16(qmeta[2:4], q.Class&0x7fff)
-		buf = append(buf, qmeta[:]...)
-	}
-	for _, rr := range answers {
-		buf = appendRecord(buf, rr)
-	}
-	for _, rr := range additionals {
-		buf = appendRecord(buf, rr)
-	}
+	binary.BigEndian.PutUint16(buf[4:6], qdCount)
+	binary.BigEndian.PutUint16(buf[6:8], anCount)
+	binary.BigEndian.PutUint16(buf[10:12], arCount)
 	return buf
+}
+
+func encodeQuestion(q Question) []byte {
+	out := encodeName(q.Name)
+	var qmeta [4]byte
+	binary.BigEndian.PutUint16(qmeta[0:2], q.Type)
+	binary.BigEndian.PutUint16(qmeta[2:4], q.Class&0x7fff)
+	return append(out, qmeta[:]...)
+}
+
+func appendRecordsBounded(buf []byte, recs []ResourceRecord, maxBytes int) ([]byte, uint16) {
+	var count uint16
+	for _, rr := range recs {
+		encoded := appendRecord(nil, rr)
+		if maxBytes > 0 && len(buf)+len(encoded) > maxBytes {
+			break
+		}
+		buf = append(buf, encoded...)
+		count++
+	}
+	return buf, count
+}
+
+func dedupQuestions(in []Question) []Question {
+	seen := make(map[string]bool, len(in))
+	out := make([]Question, 0, len(in))
+	for _, q := range in {
+		k := fmt.Sprintf("%s|%d|%d", strings.ToLower(q.Name), q.Type, q.Class)
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, q)
+		}
+	}
+	return out
 }
 
 func appendRecord(buf []byte, rr ResourceRecord) []byte {

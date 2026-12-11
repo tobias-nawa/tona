@@ -3,11 +3,14 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -244,4 +247,65 @@ func TestSettingsConfigVersioning(t *testing.T) {
 			}
 		})
 	}
+}
+
+func assertFileBytesUnchanged(t *testing.T, path string, want []byte) {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("settings.json altered: got %q err=%v, want %q", string(got), err, string(want))
+	}
+}
+
+func TestSettingsStoreFailClosedOnFutureVersionAndReloadRecovery(t *testing.T) {
+	settingsPath := filepath.Join(t.TempDir(), "settings.json")
+	futureRaw := []byte(`{"version": 2, "locale": "de", "onboarded": true}` + "\n")
+	if err := os.WriteFile(settingsPath, futureRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Direct settingsStore refuses update() and keeps future bytes untouched.
+	st := newSettingsStore(settingsPath, nil)
+	en := "en"
+	if _, err := st.update(&en, nil); !errors.Is(err, ErrUnsupportedSettingsVersion) {
+		t.Fatalf("settingsStore.update err = %v; want ErrUnsupportedSettingsVersion", err)
+	}
+	assertFileBytesUnchanged(t, settingsPath, futureRaw)
+
+	// HTTP endpoints: GET works without touching disk, PATCH returns 409 without clobbering.
+	assertFutureSettingsHTTPBehavior(t, settingsPath, futureRaw)
+
+	// Reloading a valid version 1 file clears the error and allows updates again.
+	validRaw := []byte(`{"version": 1, "locale": "de", "onboarded": true}` + "\n")
+	if err := os.WriteFile(settingsPath, validRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st.reload()
+	updated, err := st.update(&en, nil)
+	if err != nil || updated.Locale != "en" || !updated.Onboarded {
+		t.Fatalf("update after valid reload = (%+v, %v); want locale=en onboarded=true", updated, err)
+	}
+	reloaded, err := LoadSettingsFile(settingsPath, nil)
+	if err != nil || reloaded.Version != 1 || reloaded.Locale != "en" {
+		t.Fatalf("persisted v1 settings = (%+v, %v)", reloaded, err)
+	}
+}
+
+func assertFutureSettingsHTTPBehavior(t *testing.T, settingsPath string, futureRaw []byte) {
+	t.Helper()
+	fe := newFakeEngine(t, "")
+	f := newFixture(t, fe.URL, "")
+	f.cfg.SettingsPath = settingsPath
+	f.h = New(f.cfg)
+	f.login(t)
+
+	_ = fetchI18n(t, f, "/api/i18n")
+	if getRes := f.do(t, f.api(http.MethodGet, "/api/settings", "")); getRes.Code != http.StatusOK {
+		t.Fatalf("GET /api/settings status = %d; want 200", getRes.Code)
+	}
+	patchRes := f.do(t, f.api(http.MethodPatch, "/api/settings", `{"locale":"en","onboarded":false}`))
+	if patchRes.Code != http.StatusConflict || !strings.Contains(patchRes.Body.String(), "unsupported_settings_version") {
+		t.Fatalf("PATCH /api/settings = %d %s; want 409 unsupported_settings_version", patchRes.Code, patchRes.Body)
+	}
+	assertFileBytesUnchanged(t, settingsPath, futureRaw)
 }

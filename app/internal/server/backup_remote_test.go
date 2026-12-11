@@ -304,3 +304,79 @@ func TestBackupRemoteAPISFTPHostKeyProbeAndMismatch(t *testing.T) {
 		t.Fatalf("SFTP mismatch = %d %s; want 400 host_key_mismatch", bResp.StatusCode, string(bRaw))
 	}
 }
+
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadlines []time.Time
+}
+
+func (d *deadlineRecorder) SetReadDeadline(t time.Time) error {
+	d.deadlines = append(d.deadlines, t)
+	return nil
+}
+
+func TestBackupRunAndRemoteTestDeadlinesAndStrictJSON(t *testing.T) {
+	ts, client, _, targetDir := newBackupTestServer(t)
+
+	// Configure a local target dir so POST /api/backup/run can succeed on an empty body.
+	cfgPayload, _ := json.Marshal(map[string]any{
+		"target_type": "local",
+		"target_dir":  targetDir,
+		"keep_count":  3,
+	})
+	cfgResp := doJSONReq(t, client, http.MethodPut, ts.URL+"/api/backup/config", cfgPayload)
+	_ = cfgResp.Body.Close()
+	if cfgResp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT /api/backup/config = %d; want 200", cfgResp.StatusCode)
+	}
+
+	// Empty-body POST /api/backup/run without Content-Type still succeeds.
+	emptyReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/backup/run", http.NoBody)
+	emptyResp, err := client.Do(emptyReq)
+	if err != nil {
+		t.Fatalf("empty POST /api/backup/run: %v", err)
+	}
+	emptyBody, _ := io.ReadAll(emptyResp.Body)
+	_ = emptyResp.Body.Close()
+	if emptyResp.StatusCode != http.StatusOK || !strings.Contains(string(emptyBody), `"ok":true`) {
+		t.Fatalf("empty POST /api/backup/run = %d %s; want 200 ok", emptyResp.StatusCode, string(emptyBody))
+	}
+
+	// Unknown fields, invalid JSON, and trailing JSON values are rejected on both endpoints.
+	for _, tc := range []struct {
+		endpoint string
+		payload  string
+	}{
+		{"/api/backup/run", `{"passphrase":"","unknown_field":1}`},
+		{"/api/backup/run", `{not json`},
+		{"/api/backup/run", `{}{}`},
+		{"/api/backup/remote/test", `{"target_type":"webdav","bogus":true}`},
+		{"/api/backup/remote/test", `{not json`},
+		{"/api/backup/remote/test", `{}{}`},
+	} {
+		resp := doJSONReq(t, client, http.MethodPost, ts.URL+tc.endpoint, []byte(tc.payload))
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("POST %s body=%s status = %d; want 400", tc.endpoint, tc.payload, resp.StatusCode)
+		}
+	}
+
+	// Verify both handlers set a bounded read deadline and clear it when reading finishes.
+	dataDir := t.TempDir()
+	s := &api{cfg: Config{Backup: backup.NewScheduler(dataDir, "1.0.0", nil)}}
+	for _, tc := range []struct {
+		name string
+		fn   http.HandlerFunc
+		body string
+	}{
+		{"backupRun", s.backupRun, `{"passphrase":""}`},
+		{"backupRemoteTest", s.backupRemoteTest, `{}`},
+	} {
+		rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
+		tc.fn(rec, req)
+		if len(rec.deadlines) < 2 || rec.deadlines[0].IsZero() || !rec.deadlines[len(rec.deadlines)-1].IsZero() {
+			t.Errorf("%s deadlines = %v; want non-zero set followed by zero clear", tc.name, rec.deadlines)
+		}
+	}
+}
