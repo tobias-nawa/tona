@@ -54,7 +54,7 @@ func TestScheduleDeleteRequiresApproval(t *testing.T) {
 	// 1. Unconfigured approvals fail closed.
 	noApproval := &Canvas{Schedule: st}
 	res := noApproval.callSchedule(context.Background(), args, nil)
-	if !res.Failed || res.ScheduleChanged {
+	if !res.Failed || res.HasChanged(DomainSchedule) {
 		t.Fatalf("expected unconfigured delete to fail closed, got %+v", res)
 	}
 	if _, err := st.Get(job.ID); err != nil {
@@ -71,7 +71,7 @@ func TestScheduleDeleteRequiresApproval(t *testing.T) {
 			go approvals.Resolve(declinedReq.ID, false)
 		}
 	})
-	if !res.Failed || res.ScheduleChanged || declinedReq.Action != "delete" {
+	if !res.Failed || res.HasChanged(DomainSchedule) || declinedReq.Action != "delete" {
 		t.Fatalf("expected declined delete to fail closed, res=%+v req=%+v", res, declinedReq)
 	}
 	if _, err := st.Get(job.ID); err != nil {
@@ -86,7 +86,7 @@ func TestScheduleDeleteRequiresApproval(t *testing.T) {
 			go approvals.Resolve(approvedReq.ID, true)
 		}
 	})
-	if res.Failed || !res.ScheduleChanged || approvedReq.Action != "delete" {
+	if res.Failed || !res.HasChanged(DomainSchedule) || approvedReq.Action != "delete" {
 		t.Fatalf("expected approved delete to succeed, res=%+v req=%+v", res, approvedReq)
 	}
 	if _, err := st.Get(job.ID); err == nil {
@@ -123,7 +123,7 @@ func TestScheduleResumeAgentJobRequiresApproval(t *testing.T) {
 	// Pausing works directly without requiring approval.
 	noApproval := &Canvas{Schedule: st}
 	pauseArgs := fmt.Sprintf(`{"action":"pause","id":%q,"paused":true}`, job.ID)
-	if res := noApproval.callSchedule(context.Background(), pauseArgs, nil); res.Failed || !res.ScheduleChanged {
+	if res := noApproval.callSchedule(context.Background(), pauseArgs, nil); res.Failed || !res.HasChanged(DomainSchedule) {
 		t.Fatalf("expected pause to succeed without approval, got %+v", res)
 	}
 	assertJobPaused(t, st, job.ID, true)
@@ -132,7 +132,7 @@ func TestScheduleResumeAgentJobRequiresApproval(t *testing.T) {
 
 	// 1. Unconfigured approvals fail closed on resume.
 	res := noApproval.callSchedule(context.Background(), resumeArgs, nil)
-	if !res.Failed || res.ScheduleChanged {
+	if !res.Failed || res.HasChanged(DomainSchedule) {
 		t.Fatalf("expected unconfigured resume to fail closed, got %+v", res)
 	}
 	assertJobPaused(t, st, job.ID, true)
@@ -141,14 +141,14 @@ func TestScheduleResumeAgentJobRequiresApproval(t *testing.T) {
 	approvals := &schedule.Approvals{}
 	withApproval := &Canvas{Schedule: st, ScheduleApprovals: approvals}
 	res, declinedReq := runScheduleWithDecision(withApproval, approvals, resumeArgs, false)
-	if !res.Failed || res.ScheduleChanged || declinedReq.Action != "resume" {
+	if !res.Failed || res.HasChanged(DomainSchedule) || declinedReq.Action != "resume" {
 		t.Fatalf("expected declined resume to fail closed, res=%+v req=%+v", res, declinedReq)
 	}
 	assertJobPaused(t, st, job.ID, true)
 
 	// 3. Approved resume activates the job.
 	res, approvedReq := runScheduleWithDecision(withApproval, approvals, resumeArgs, true)
-	if res.Failed || !res.ScheduleChanged || approvedReq.Action != "resume" {
+	if res.Failed || !res.HasChanged(DomainSchedule) || approvedReq.Action != "resume" {
 		t.Fatalf("expected approved resume to succeed, res=%+v req=%+v", res, approvedReq)
 	}
 	assertJobPaused(t, st, job.ID, false)
@@ -169,7 +169,7 @@ func TestSchedulePauseDocumentDeadlineRequiresApproval(t *testing.T) {
 
 	// Unconfigured approvals must fail closed on pausing a document deadline reminder.
 	noApproval := &Canvas{Schedule: st}
-	if res := noApproval.callSchedule(context.Background(), pauseArgs, nil); !res.Failed || res.ScheduleChanged {
+	if res := noApproval.callSchedule(context.Background(), pauseArgs, nil); !res.Failed || res.HasChanged(DomainSchedule) {
 		t.Fatalf("expected pausing document deadline without approvals to fail closed, got %+v", res)
 	}
 	assertJobPaused(t, st, docJob.ID, false)
@@ -178,14 +178,14 @@ func TestSchedulePauseDocumentDeadlineRequiresApproval(t *testing.T) {
 	approvals := &schedule.Approvals{}
 	withApproval := &Canvas{Schedule: st, ScheduleApprovals: approvals}
 	res, declinedReq := runScheduleWithDecision(withApproval, approvals, pauseArgs, false)
-	if !res.Failed || res.ScheduleChanged || declinedReq.Action != "pause" {
+	if !res.Failed || res.HasChanged(DomainSchedule) || declinedReq.Action != "pause" {
 		t.Fatalf("expected declined pause to fail closed, res=%+v req=%+v", res, declinedReq)
 	}
 	assertJobPaused(t, st, docJob.ID, false)
 
 	// Approved pause pauses the deadline reminder.
 	res, approvedReq := runScheduleWithDecision(withApproval, approvals, pauseArgs, true)
-	if res.Failed || !res.ScheduleChanged || approvedReq.Action != "pause" {
+	if res.Failed || !res.HasChanged(DomainSchedule) || approvedReq.Action != "pause" {
 		t.Fatalf("expected approved pause to succeed, res=%+v req=%+v", res, approvedReq)
 	}
 	assertJobPaused(t, st, docJob.ID, true)

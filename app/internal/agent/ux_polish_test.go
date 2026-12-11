@@ -200,7 +200,7 @@ func TestAttachSourceToPageNotesTool(t *testing.T) {
 	}
 	env := &Env{Notes: noteStore, Sources: srcStore, Actor: notes.Actor{By: "model", Task: "t1", Label: "Attach"}}
 	r1 := env.Call("attach_source_to_page", `{"path":"Vendor Summary","source_id":"`+pdf.ID+`"}`)
-	if r1.Failed || !r1.Changed || !r1.NoteChanged {
+	if r1.Failed || !r1.Changed || !r1.HasChanged(DomainNote) {
 		t.Fatalf("notes attach_source_to_page failed: %+v", r1)
 	}
 	pg, err := noteStore.Page("Vendor Summary")
@@ -227,11 +227,11 @@ func TestAttachSourceToPageChatTool(t *testing.T) {
 	// Main chat A creates a note and attaches its own local PDF in one flow.
 	cA := &Canvas{Notes: noteStore, Sources: srcStore, Chat: chatA}
 	rCreate := cA.Call("create_page", `{"name":"Helios Summary","text":"# Helios Summary\n\nLaunch 2027."}`)
-	if rCreate.Failed || rCreate.Changed || !rCreate.NoteChanged {
+	if rCreate.Failed || rCreate.Changed || !rCreate.HasChanged(DomainNote) {
 		t.Fatalf("chat create_page failed: %+v", rCreate)
 	}
 	rChat := cA.Call("attach_source_to_page", `{"path":"Helios Summary","source_id":"`+pdf.ID+`"}`)
-	if rChat.Failed || rChat.Changed || !rChat.NoteChanged {
+	if rChat.Failed || rChat.Changed || !rChat.HasChanged(DomainNote) {
 		t.Fatalf("chat attach_source_to_page unexpected result: %+v", rChat)
 	}
 	pgChat, _ := noteStore.Page("Helios Summary")

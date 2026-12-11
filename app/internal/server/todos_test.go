@@ -168,7 +168,7 @@ func TestTodoAgentTools(t *testing.T) {
 
 	c := &agent.Canvas{Todos: ts}
 	addRes := c.Call("add_todo", `{"title":"Book dentist","due":"today","list":"Personal"}`)
-	if addRes.Failed || !addRes.TodoChanged {
+	if addRes.Failed || !addRes.HasChanged(agent.DomainTodo) {
 		t.Fatalf("add_todo failed: %+v", addRes)
 	}
 	listRes := c.Call("list_todos", `{"view":"all"}`)
@@ -176,7 +176,7 @@ func TestTodoAgentTools(t *testing.T) {
 		t.Fatalf("list_todos unexpected output: %+v", listRes)
 	}
 	doneRes := c.Call("complete_todo", `{"title":"Book dentist"}`)
-	if doneRes.Failed || !doneRes.TodoChanged {
+	if doneRes.Failed || !doneRes.HasChanged(agent.DomainTodo) {
 		t.Fatalf("complete_todo failed: %+v", doneRes)
 	}
 	comp, _ := ts.List("completed", "")

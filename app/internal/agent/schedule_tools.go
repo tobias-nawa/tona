@@ -21,6 +21,15 @@ const (
 	maxDirectRemindersPerTurn = 3
 )
 
+func (c *Canvas) registerScheduleTools(reg *ToolRegistry) {
+	if c.Schedule == nil {
+		return
+	}
+	reg.MustRegisterFunc(scheduleTool(), func(ctx context.Context, raw json.RawMessage, emit EmitFunc) Result {
+		return c.callSchedule(ctx, string(raw), emit)
+	})
+}
+
 func scheduleTool() engine.Tool {
 	params := `{"type":"object","properties":{` +
 		`"action":{"type":"string","enum":["add","list","pause","delete"]},` +
@@ -135,9 +144,9 @@ func (c *Canvas) schedulePause(ctx context.Context, a scheduleArgs, emit Emit) R
 		verb = "Resumed"
 	}
 	return Result{
-		Text:            fmt.Sprintf("%s scheduled entry %s (%q).", verb, j.ID, j.Title),
-		Summary:         fmt.Sprintf("%s %q", verb, j.Title),
-		ScheduleChanged: true,
+		Text:           fmt.Sprintf("%s scheduled entry %s (%q).", verb, j.ID, j.Title),
+		Summary:        fmt.Sprintf("%s %q", verb, j.Title),
+		ChangedDomains: []string{DomainSchedule},
 	}
 }
 
@@ -154,9 +163,9 @@ func (c *Canvas) scheduleDelete(ctx context.Context, a scheduleArgs, emit Emit) 
 		return fail("Deleting scheduled entry failed", "Error: "+err.Error())
 	}
 	return Result{
-		Text:            "Deleted scheduled entry " + id + ".",
-		Summary:         "Deleted a scheduled entry",
-		ScheduleChanged: true,
+		Text:           "Deleted scheduled entry " + id + ".",
+		Summary:        "Deleted a scheduled entry",
+		ChangedDomains: []string{DomainSchedule},
 	}
 }
 
@@ -265,9 +274,9 @@ func (c *Canvas) commitPrepared(prepared []preparedSchedule) Result {
 		j := created[0]
 		summary := fmt.Sprintf("Scheduled %s %q (%s)", j.Kind, j.Title, prepared[0].proposal.WhenSummary)
 		return Result{
-			Text:            fmt.Sprintf("Scheduled %s %q (id %s, next %s).", j.Kind, j.Title, j.ID, j.DueAt.UTC().Format(time.RFC3339)),
-			Summary:         summary,
-			ScheduleChanged: true,
+			Text:           fmt.Sprintf("Scheduled %s %q (id %s, next %s).", j.Kind, j.Title, j.ID, j.DueAt.UTC().Format(time.RFC3339)),
+			Summary:        summary,
+			ChangedDomains: []string{DomainSchedule},
 		}
 	}
 	var ids []string
@@ -275,9 +284,9 @@ func (c *Canvas) commitPrepared(prepared []preparedSchedule) Result {
 		ids = append(ids, fmt.Sprintf("%s (%q)", j.ID, j.Title))
 	}
 	return Result{
-		Text:            "Scheduled entries: " + strings.Join(ids, ", "),
-		Summary:         fmt.Sprintf("Scheduled %d entries", len(created)),
-		ScheduleChanged: true,
+		Text:           "Scheduled entries: " + strings.Join(ids, ", "),
+		Summary:        fmt.Sprintf("Scheduled %d entries", len(created)),
+		ChangedDomains: []string{DomainSchedule},
 	}
 }
 

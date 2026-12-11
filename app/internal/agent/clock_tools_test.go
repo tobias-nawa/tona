@@ -95,7 +95,7 @@ func TestGetCurrentTimeTool(t *testing.T) {
 
 	c := &Canvas{}
 	res := c.Call("get_current_time", `{}`)
-	if res.Failed || res.Changed || res.NoteChanged {
+	if res.Failed || res.Changed || res.HasChanged(DomainNote) {
 		t.Fatalf("get_current_time unexpected flags: %+v", res)
 	}
 	var got currentTimeOutput

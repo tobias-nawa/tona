@@ -10,10 +10,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -118,49 +115,29 @@ func removeFiles(path string) {
 }
 
 func openFile(path string) (*Index, error) {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("index dir: %w", err)
-	}
-	if runtime.GOOS != "windows" {
-		_ = os.Chmod(dir, 0o700)
-	}
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("index file: %w", err)
-	}
-	_ = f.Close()
-	tightenIndexPerms(path)
-	q := url.Values{}
-	for _, p := range []string{"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(NORMAL)", "secure_delete(1)"} {
-		q.Add("_pragma", p)
-	}
-	dsn := migrate.SQLiteDSN(path, q.Encode())
-	db, err := sql.Open("sqlite", dsn)
+	db, err := migrate.OpenSQLite(path, migrate.OpenOptions{
+		Pragmas: []string{
+			"busy_timeout(5000)",
+			"journal_mode(WAL)",
+			"synchronous(NORMAL)",
+			"secure_delete(1)",
+		},
+		MaxOpenConns: 4,
+	}, nil)
 	if err != nil {
 		return nil, fmt.Errorf("index: %w", err)
 	}
-	db.SetMaxOpenConns(4)
 	// dirty from the start: a purge may have been pending when the app died, and one purge at start costs little
 	ix := &Index{db: db, path: path, dirty: true, purgeDelay: defaultPurgeDelay}
 	if err := ix.prepare(); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	tightenIndexPerms(path)
+	migrate.TightenDBPermissions(path)
 	ix.mu.Lock()
 	ix.kickPurgeLocked()
 	ix.mu.Unlock()
 	return ix, nil
-}
-
-func tightenIndexPerms(path string) {
-	if runtime.GOOS == "windows" {
-		return
-	}
-	for _, suffix := range []string{"", "-wal", "-shm"} {
-		_ = os.Chmod(path+suffix, 0o600)
-	}
 }
 
 func (ix *Index) prepare() error {

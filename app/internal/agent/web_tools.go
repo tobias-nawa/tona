@@ -13,6 +13,18 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
+func (c *Canvas) registerWebTools(reg *ToolRegistry) {
+	if c.Web == nil {
+		return
+	}
+	reg.MustRegisterFunc(webSearchTool(), func(ctx context.Context, raw json.RawMessage, emit EmitFunc) Result {
+		return c.callWebSearch(ctx, string(raw), emit)
+	})
+	reg.MustRegisterFunc(webFetchTool(), func(ctx context.Context, raw json.RawMessage, emit EmitFunc) Result {
+		return c.callWebFetch(ctx, string(raw), emit)
+	})
+}
+
 func webSearchTool() engine.Tool {
 	params := `{"type":"object","properties":{"queries":{"type":"array","items":{"type":"string"},"description":"1 to 8 search queries."},"query":{"type":"string","description":"Single search query."}},"required":[]}`
 	return tool("web_search", "Search the web for current information.", params)
