@@ -4,14 +4,31 @@
 package sync
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
+
+// ProtocolVersion is the frozen canonical Sync v1 wire protocol version.
+const ProtocolVersion = 1
+
+// ErrUnsupportedProtocolVersion is returned when a sync request specifies a protocol_version outside v1.
+var ErrUnsupportedProtocolVersion = errors.New("unsupported sync protocol version")
+
+// ValidateProtocolVersion verifies that v matches the supported Sync v1 protocol version.
+func ValidateProtocolVersion(v int) error {
+	if v != ProtocolVersion {
+		return fmt.Errorf("%w: got %d, want %d", ErrUnsupportedProtocolVersion, v, ProtocolVersion)
+	}
+	return nil
+}
 
 // Operation kinds accepted by POST /api/sync/push.
 const (
@@ -44,14 +61,40 @@ const FixedNanoLayout = "2006-01-02T15:04:05.000000000Z"
 
 // PullResponse is the JSON payload returned by GET /api/sync?since=<int64>&epoch=<uuid>.
 type PullResponse struct {
-	Cursor     int64              `json:"cursor"`
-	Epoch      string             `json:"epoch,omitempty"`
-	Reset      bool               `json:"reset,omitempty"`
-	ServerTime string             `json:"server_time"`
-	Todos      any                `json:"todos"`
-	Notes      []NoteSyncItem     `json:"notes"`
-	Documents  []DocumentSyncItem `json:"documents"`
-	Chats      []ChatSyncItem     `json:"chats"`
+	ProtocolVersion int                `json:"protocol_version"`
+	Cursor          int64              `json:"cursor"`
+	Epoch           string             `json:"epoch,omitempty"`
+	Reset           bool               `json:"reset,omitempty"`
+	ServerTime      string             `json:"server_time"`
+	Todos           []TodoSyncItem     `json:"todos"`
+	Notes           []NoteSyncItem     `json:"notes"`
+	Documents       []DocumentSyncItem `json:"documents"`
+	Chats           []ChatSyncItem     `json:"chats"`
+}
+
+// TodoSyncItem describes one shared todo delta or snapshot entry in GET /api/sync.
+type TodoSyncItem struct {
+	ID          string            `json:"id"`
+	Title       string            `json:"title"`
+	DueDate     string            `json:"due_date,omitempty"`
+	DueBucket   string            `json:"due_bucket"`
+	DueLabel    string            `json:"due_label,omitempty"`
+	ListName    string            `json:"list_name,omitempty"`
+	Priority    int               `json:"priority,omitempty"`
+	Notes       string            `json:"notes,omitempty"`
+	Done        bool              `json:"done"`
+	Subtasks    []TodoSubtask     `json:"subtasks"`
+	SourceKind  string            `json:"source_kind"`
+	SourceRef   string            `json:"source_ref,omitempty"`
+	SourceLabel string            `json:"source_label,omitempty"`
+	Excerpt     string            `json:"excerpt,omitempty"`
+	Scope       string            `json:"scope"`
+	SortKey     string            `json:"sort_key,omitempty"`
+	FieldClocks map[string]string `json:"field_clocks,omitempty"`
+	DeletedAt   string            `json:"deleted_at,omitempty"`
+	SyncRev     int64             `json:"sync_rev,omitempty"`
+	CreatedAt   time.Time         `json:"created_at,omitzero"`
+	UpdatedAt   time.Time         `json:"updated_at,omitzero"`
 }
 
 // NoteSyncItem describes one note delta or snapshot entry in GET /api/sync.
@@ -83,8 +126,35 @@ type ChatSyncItem struct {
 
 // PushRequest is the JSON body accepted by POST /api/sync/push.
 type PushRequest struct {
-	ClientID string   `json:"client_id"`
-	Ops      []PushOp `json:"ops"`
+	ProtocolVersion int      `json:"protocol_version,omitempty"`
+	ClientID        string   `json:"client_id"`
+	Ops             []PushOp `json:"ops"`
+}
+
+// UnmarshalJSON decodes a PushRequest, rejecting unknown fields and defaulting omitted protocol_version to 1.
+func (r *PushRequest) UnmarshalJSON(data []byte) error {
+	type wire struct {
+		ProtocolVersion *int     `json:"protocol_version"`
+		ClientID        string   `json:"client_id"`
+		Ops             []PushOp `json:"ops"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var w wire
+	if err := dec.Decode(&w); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("unexpected trailing JSON token")
+	}
+	r.ClientID = w.ClientID
+	r.Ops = w.Ops
+	if w.ProtocolVersion == nil {
+		r.ProtocolVersion = ProtocolVersion
+	} else {
+		r.ProtocolVersion = *w.ProtocolVersion
+	}
+	return nil
 }
 
 // PushOp describes one client-queued mutation in POST /api/sync/push.
@@ -99,9 +169,10 @@ type PushOp struct {
 
 // PushResponse is the JSON payload returned by POST /api/sync/push.
 type PushResponse struct {
-	Cursor     int64      `json:"cursor"`
-	ServerTime string     `json:"server_time"`
-	Results    []OpResult `json:"results"`
+	ProtocolVersion int        `json:"protocol_version"`
+	Cursor          int64      `json:"cursor"`
+	ServerTime      string     `json:"server_time"`
+	Results         []OpResult `json:"results"`
 }
 
 // OpResult is the per-operation outcome returned by POST /api/sync/push.

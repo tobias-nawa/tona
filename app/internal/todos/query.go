@@ -108,6 +108,21 @@ func upsertRowExec(q sqlExecer, t Todo, dismissed bool) error {
 }
 
 func (s *Store) persistTodoTxLocked(t *Todo, dismissed bool, now time.Time) error {
+	if s.sync != nil {
+		_, err := s.sync.CommitRev(func(rev int64) error {
+			return s.withImmediateTxLocked(func(q sqlExecer) error {
+				t.SyncRev = rev
+				if err := upsertRowExec(q, *t, dismissed); err != nil {
+					return err
+				}
+				if !dismissed && t.DeletedAt == "" && t.ListName != "" {
+					_ = ensureListExec(q, t.ListName, now)
+				}
+				return nil
+			})
+		})
+		return err
+	}
 	return s.withImmediateTxLocked(func(q sqlExecer) error {
 		rev, err := nextSyncRevExec(q)
 		if err != nil {

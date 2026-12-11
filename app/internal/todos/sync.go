@@ -107,7 +107,41 @@ func backfillV2Todos(tx *sql.Tx) error {
 func (s *Store) SyncCursor() (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.sync != nil {
+		return s.sync.SyncCursor()
+	}
 	return s.readSyncCursorLocked()
+}
+
+// ToSyncItem converts a Todo into the canonical Sync v1 TodoSyncItem wire payload.
+func (t Todo) ToSyncItem() syncpkg.TodoSyncItem {
+	subs := make([]syncpkg.TodoSubtask, len(t.Subtasks))
+	for i, st := range t.Subtasks {
+		subs[i] = syncpkg.TodoSubtask{Text: st.Text, Done: st.Done}
+	}
+	return syncpkg.TodoSyncItem{
+		ID:          t.ID,
+		Title:       t.Title,
+		DueDate:     t.DueDate,
+		DueBucket:   t.DueBucket,
+		DueLabel:    t.DueLabel,
+		ListName:    t.ListName,
+		Priority:    t.Priority,
+		Notes:       t.Notes,
+		Done:        t.Done,
+		Subtasks:    subs,
+		SourceKind:  t.SourceKind,
+		SourceRef:   t.SourceRef,
+		SourceLabel: t.SourceLabel,
+		Excerpt:     t.Excerpt,
+		Scope:       t.Scope,
+		SortKey:     t.SortKey,
+		FieldClocks: t.FieldClocks,
+		DeletedAt:   t.DeletedAt,
+		SyncRev:     t.SyncRev,
+		CreatedAt:   t.CreatedAt,
+		UpdatedAt:   t.UpdatedAt,
+	}
 }
 
 // ReconcileVirtualTodos ensures virtual note/document todos are reconciled into sync_entities

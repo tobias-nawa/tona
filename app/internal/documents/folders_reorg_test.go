@@ -13,14 +13,19 @@ import (
 
 func TestSanitizeFolderPathSecurityAndDepth(t *testing.T) {
 	good := map[string]string{
-		"Cloud/AWS":                  "Cloud/AWS",
-		"  Infrastruktur/Cloud/AWS ": "Infrastruktur/Cloud/AWS",
-		"Handbuecher/Werkstatt":      "Handbuecher/Werkstatt",
-		"A/B/C/D":                    "A/B/C/D",
-		"Finanzen\\Steuer":           "Finanzen/Steuer",
-		"Caf\u00e9/R\u00e9sum\u00e9": "Caf\u00e9/R\u00e9sum\u00e9",
-		"R&D/Hardware_Specs":         "R&D/Hardware_Specs",
-		"":                           "",
+		"Cloud/AWS":                         "Cloud/AWS",
+		"  Infrastruktur/Cloud/AWS ":        "Infrastruktur/Cloud/AWS",
+		"Handbuecher/Werkstatt":             "Handbuecher/Werkstatt",
+		"A/B/C/D":                           "A/B/C/D",
+		"Finanzen\\Steuer":                  "Finanzen/Steuer",
+		"Caf\u00e9/R\u00e9sum\u00e9":        "Caf\u00e9/R\u00e9sum\u00e9",
+		"R&D/Hardware_Specs":                "R&D/Hardware_Specs",
+		"Rechnungen/Rechnungen":             "Rechnungen",
+		"Work/rechnungen/Rechnungen/2026":   "Work/rechnungen/2026",
+		"Rechnungen/rechnungen/RECHNUNGEN":  "Rechnungen",
+		"Work/Rechnungen/Rechnungen/2026/Q": "Work/Rechnungen/2026/Q",
+		"a/b/a":                             "a/b/a",
+		"":                                  "",
 	}
 	for in, want := range good {
 		got, err := SanitizeFolderPath(in)

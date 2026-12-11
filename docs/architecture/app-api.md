@@ -23,7 +23,8 @@ Authoritative HTTP, SSE, and security contract shared by all three `tona-app` cl
 | `GET /api/session` | `204` or `401` | Verifies whether the current session cookie is active |
 | `DELETE /api/session` | `204` | Deletes the caller's in-memory session and expires its cookie |
 | `POST /api/sessions/revoke-all` | `{}` -> `{"revoked": N}` | Invalidates all active sessions across all devices and clears the caller's cookie |
-| `GET /api/devices/info` | `{"lan_enabled", "https", "base_url", "public_url", "active_sessions"}` | Reports server network mode and active session count |
+| `GET /api/devices/info` | `{"lan_enabled", "https", "base_url", "public_url", "active_sessions", "paired_devices", "api_version", "min_client_api", "capabilities"}` | Reports server network mode, active session count, and client compatibility handshake |
+| `POST /api/auth`, `POST /api/pair/exchange` | `{"token", "device_name", "platform"}` -> `{"ok", "api_version", "min_client_api", "capabilities", ...}` | Authenticates a device or redeems a single-use pairing code and returns the compatibility handshake |
 | `POST /api/pair/create` | `{}` -> `{"url", "expires_at", "expires_in_seconds", "qr_size", "modules"}` | Mints a 256-bit single-use token valid for 5 minutes (max 16 in memory, deleted on first redemption); `url` puts `#token=<hex>` in the URL fragment so it never travels to servers, proxies, or `Referer` headers |
 
 ## REST and SSE endpoints
@@ -58,8 +59,8 @@ When `tona-app` or external clients call `tona-server` (`/v1/chat/completions` o
 
 ### Offline sync contract (`/api/sync` and `/api/sync/push`)
 
-- **`GET /api/sync?since=<int64>`:** returns `{"cursor", "server_time", "todos", "notes", "documents", "chats"}`. Passing `since=0` (or omitting `since`) returns the full shared snapshot; passing a positive cursor returns deltas with `sync_rev > since`, including todo soft-delete tombstones and note deletion flags. Local-scoped (`scope=local`) items are excluded.
-- **`POST /api/sync/push`:** accepts `{"client_id": "<id>", "ops": [{"op_id", "kind", "entity_id", "client_ts", "base_rev", "payload"}]}` (max 200 ops per batch) and returns `{"cursor", "server_time", "results": [{"op_id", "status", "entity_id", "conflict_path", "todo", "note_rev", "error"}]}`.
+- **`GET /api/sync?since=<int64>&epoch=<uuid>`:** returns `{"protocol_version": 1, "cursor", "epoch", "reset", "server_time", "todos", "notes", "documents", "chats"}`. Passing `since=0` (or omitting `since`) returns the full shared snapshot; passing a positive cursor returns deltas with `sync_rev > since`, including todo soft-delete tombstones and note deletion flags. Local-scoped (`scope=local`) items are excluded.
+- **`POST /api/sync/push`:** accepts `{"protocol_version": 1, "client_id": "<id>", "ops": [{"op_id", "kind", "entity_id", "client_ts", "base_rev", "payload"}]}` (max 200 ops per batch; omitted `protocol_version` defaults to `1`, any value outside `1` returns HTTP 400) and returns `{"protocol_version": 1, "cursor", "server_time", "results": [{"op_id", "status", "entity_id", "conflict_path", "todo", "note_rev", "error"}]}`.
 - Supported `kind` values: `todo.upsert`, `todo.patch`, `todo.delete`, `todo.reorder`, `note.save`.
 - Per-operation `status` values:
   - `applied`: mutation committed and assigned a new `sync_rev`.

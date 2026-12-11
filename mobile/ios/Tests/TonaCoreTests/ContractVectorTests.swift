@@ -281,6 +281,7 @@ final class ContractVectorTests: XCTestCase {
 
     private struct SyncWireVectorFile: Decodable {
         struct PullExpected: Decodable {
+            let protocolVersion: Int
             let cursor: Int64
             let epoch: String
             let reset: Bool
@@ -294,6 +295,7 @@ final class ContractVectorTests: XCTestCase {
             let deletedChatIDs: [String]
 
             enum CodingKeys: String, CodingKey {
+                case protocolVersion = "protocol_version"
                 case cursor, epoch, reset
                 case todoCount = "todo_count"
                 case deletedTodoIDs = "deleted_todo_ids"
@@ -311,6 +313,7 @@ final class ContractVectorTests: XCTestCase {
             let expected: PullExpected
         }
         struct PushExpected: Decodable {
+            let protocolVersion: Int
             let cursor: Int64
             let resultCount: Int
             let conflictOpID: String
@@ -320,6 +323,7 @@ final class ContractVectorTests: XCTestCase {
             let rejectedError: String
 
             enum CodingKeys: String, CodingKey {
+                case protocolVersion = "protocol_version"
                 case cursor
                 case resultCount = "result_count"
                 case conflictOpID = "conflict_op_id"
@@ -351,6 +355,7 @@ final class ContractVectorTests: XCTestCase {
         for tc in file.pullPayloads {
             let p = tc.payload
             let e = tc.expected
+            XCTAssertEqual(p.protocolVersion, e.protocolVersion, tc.name)
             XCTAssertEqual(p.cursor, e.cursor, tc.name)
             XCTAssertEqual(p.epoch, e.epoch, tc.name)
             XCTAssertEqual(p.reset, e.reset, tc.name)
@@ -367,6 +372,7 @@ final class ContractVectorTests: XCTestCase {
         for tc in file.pushResponses {
             let p = tc.payload
             let e = tc.expected
+            XCTAssertEqual(p.protocolVersion, e.protocolVersion, tc.name)
             XCTAssertEqual(p.cursor, e.cursor, tc.name)
             XCTAssertEqual(p.results.count, e.resultCount, tc.name)
             let byID = Dictionary(uniqueKeysWithValues: p.results.map { ($0.opID, $0) })
@@ -378,6 +384,12 @@ final class ContractVectorTests: XCTestCase {
             XCTAssertTrue(rej.isRejected, tc.name)
             XCTAssertEqual(rej.message, e.rejectedError, tc.name)
         }
+
+        let pushReq = SyncPushRequest(clientID: "ios-contract-test", ops: [])
+        let encodedPush = try TonaJSONCoding.makeEncoder().encode(pushReq)
+        let decodedPush = try decoder.decode(SyncPushRequest.self, from: encodedPush)
+        XCTAssertEqual(decodedPush.protocolVersion, SyncProtocol.version)
+        XCTAssertEqual(decodedPush.clientID, "ios-contract-test")
     }
 
     // MARK: - Formula Evaluator Vectors

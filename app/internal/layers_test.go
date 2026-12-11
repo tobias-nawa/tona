@@ -72,6 +72,7 @@ var packageLayers = map[string]layer{
 	"schedule":  layerDomainStore,
 	"sources":   layerDomainStore,
 	"sync":      layerDomainStore,
+	"syncstore": layerDomainStore,
 	"todos":     layerDomainStore,
 	"websearch": layerDomainStore,
 

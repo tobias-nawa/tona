@@ -280,6 +280,7 @@ data class SyncPushOpResult(
 data class SyncPushResponse(
     val results: List<SyncPushOpResult>,
     val serverCursor: Long = 0L,
+    val protocolVersion: Int = 1,
 )
 
 data class SyncDeltaResponse(
@@ -290,6 +291,7 @@ data class SyncDeltaResponse(
     val notes: List<CachedNote> = emptyList(),
     val documents: List<CachedDocument> = emptyList(),
     val chats: List<CachedChat> = emptyList(),
+    val protocolVersion: Int = 1,
 )
 
 @Immutable

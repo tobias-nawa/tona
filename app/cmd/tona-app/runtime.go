@@ -202,6 +202,7 @@ func (ws *workspaceState) applyToConfig(cfg *server.Config) {
 	cfg.Canvas = ws.stores.canvas
 	cfg.Documents = ws.stores.docs
 	cfg.Todos = ws.stores.todos
+	cfg.Sync = ws.stores.sync
 	cfg.Knowledge = ws.kg
 	cfg.ChatAgent = ws.chatAgent
 	cfg.WebSearch = ws.webSvc

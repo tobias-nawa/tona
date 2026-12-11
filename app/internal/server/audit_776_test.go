@@ -135,7 +135,7 @@ func TestSyncPullEpochAndResetOnCursorOrEpochMismatch(t *testing.T) {
 	}
 
 	// Mismatched epoch (e.g. after backup restore) -> reset: true with full snapshot.
-	if _, err := todoStore.RotateWorkspaceEpoch(); err != nil {
+	if _, err := f.cfg.Sync.RotateWorkspaceEpoch(); err != nil {
 		t.Fatal(err)
 	}
 	mismatch := doSyncPullEpoch(t, f, "since=1&epoch="+initPull.Epoch)

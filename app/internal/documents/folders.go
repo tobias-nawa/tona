@@ -26,7 +26,8 @@ var reservedWindowsNames = map[string]bool{
 }
 
 // SanitizeFolderPath validates and normalizes a hierarchical document folder path (up to 4 segments).
-// It rejects traversal segments, absolute paths, control characters, ".tona", and Windows device names.
+// It rejects traversal segments, absolute paths, control characters, ".tona", and Windows device names,
+// and collapses consecutive identical segments case-insensitively.
 func SanitizeFolderPath(raw string) (string, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -45,15 +46,24 @@ func SanitizeFolderPath(raw string) (string, error) {
 	if norm == "" {
 		return "", nil
 	}
-	parts := strings.Split(norm, "/")
-	if len(parts) > maxFolderDepth {
+	return sanitizeFolderSegments(strings.Split(norm, "/"))
+}
+
+func sanitizeFolderSegments(parts []string) (string, error) {
+	if len(parts) > maxFolderDepth*4 {
 		return "", fmt.Errorf("folder depth cannot exceed %d levels", maxFolderDepth)
 	}
-	out := make([]string, 0, len(parts))
+	out := make([]string, 0, min(len(parts), maxFolderDepth))
 	for i, seg := range parts {
 		clean, err := sanitizeFolderSegment(seg, i == 0)
 		if err != nil {
 			return "", err
+		}
+		if len(out) > 0 && strings.EqualFold(out[len(out)-1], clean) {
+			continue
+		}
+		if len(out) >= maxFolderDepth {
+			return "", fmt.Errorf("folder depth cannot exceed %d levels", maxFolderDepth)
 		}
 		out = append(out, clean)
 	}

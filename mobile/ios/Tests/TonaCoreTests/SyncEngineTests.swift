@@ -162,6 +162,7 @@ final class SyncEngineTests: XCTestCase {
     func testDecodesGoBackendPullAndPushWireFormat() throws {
         let pullJSON = """
         {
+          "protocol_version": 1,
           "cursor": 7,
           "server_time": "2026-12-09T14:00:00Z",
           "todos": [
@@ -188,6 +189,7 @@ final class SyncEngineTests: XCTestCase {
         """
         let decoder = TonaJSONCoding.makeDecoder()
         let pull = try decoder.decode(SyncPullResponse.self, from: Data(pullJSON.utf8))
+        XCTAssertEqual(pull.protocolVersion, 1)
         XCTAssertEqual(pull.cursor, 7)
         XCTAssertEqual(pull.todos.first?.id, "todo-1")
         XCTAssertNil(pull.todos.first?.deletedAt)
@@ -197,6 +199,7 @@ final class SyncEngineTests: XCTestCase {
 
         let pushJSON = """
         {
+          "protocol_version": 1,
           "cursor": 8,
           "server_time": "2026-12-09T14:01:00Z",
           "results": [
@@ -205,6 +208,7 @@ final class SyncEngineTests: XCTestCase {
         }
         """
         let push = try decoder.decode(SyncPushResponse.self, from: Data(pushJSON.utf8))
+        XCTAssertEqual(push.protocolVersion, 1)
         XCTAssertEqual(push.cursor, 8)
         XCTAssertEqual(push.results.first?.status, "conflict_copy")
         XCTAssertTrue(push.results.first?.isCompleted ?? false)

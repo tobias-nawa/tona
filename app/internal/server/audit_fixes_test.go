@@ -24,6 +24,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	syncpkg "github.com/tobias-nawa/tona/app/internal/sync"
+	"github.com/tobias-nawa/tona/app/internal/syncstore"
 	"github.com/tobias-nawa/tona/app/internal/todos"
 )
 
@@ -158,14 +159,20 @@ func newAuditSyncHarness(t *testing.T) *auditSyncHarness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = docStore.Close() })
+	syncStore, err := syncstore.Open(filepath.Join(dir, "sync.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syncStore.Close() })
 	todoStore, err := todos.Open(filepath.Join(dir, "todos.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = todoStore.Close() })
+	todoStore.SetSyncStore(syncStore)
 	ts := httptest.NewServer(New(Config{
 		Port: "8667", Token: "sync-audit-tok", Chats: chatStore, Notes: noteStore,
-		Documents: docStore, Todos: todoStore, Web: os.DirFS(t.TempDir()),
+		Documents: docStore, Todos: todoStore, Sync: syncStore, Web: os.DirFS(t.TempDir()),
 	}))
 	t.Cleanup(ts.Close)
 	return &auditSyncHarness{

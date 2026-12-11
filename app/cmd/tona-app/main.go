@@ -33,6 +33,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/server"
 	"github.com/tobias-nawa/tona/app/internal/sources"
+	"github.com/tobias-nawa/tona/app/internal/syncstore"
 	"github.com/tobias-nawa/tona/app/internal/todos"
 	"github.com/tobias-nawa/tona/app/internal/websearch"
 	"github.com/tobias-nawa/tona/app/web"
@@ -137,6 +138,7 @@ type appStores struct {
 	canvas     *canvas.Store
 	docs       *documents.Store
 	todos      *todos.Store
+	sync       *syncstore.Store
 	stopForget func()
 }
 
@@ -146,6 +148,9 @@ func (s appStores) close() {
 	}
 	if s.todos != nil {
 		_ = s.todos.Close()
+	}
+	if s.sync != nil {
+		_ = s.sync.Close()
 	}
 	if s.docs != nil {
 		_ = s.docs.Close()
@@ -182,13 +187,12 @@ func openStores(dataDir string) (appStores, error) {
 		_ = pages.Close()
 		return appStores{}, err
 	}
-	todoStore, err := todos.Open(filepath.Join(dataDir, "todos.db"))
+	syncStore, todoStore, err := openSyncAndTodos(dataDir, pages, docs)
 	if err != nil {
 		_ = docs.Close()
 		_ = pages.Close()
 		return appStores{}, err
 	}
-	todoStore.SetSources(pages, docs)
 	sheets.Used = func(chat, source string) { recordCanvasUse(files, store, chat, source) }
 	ctx, cancel := context.WithCancel(context.Background())
 	forgetDone := make(chan struct{})
@@ -202,8 +206,28 @@ func openStores(dataDir string) (appStores, error) {
 	}
 	return appStores{
 		chats: store, notes: pages, sources: files, canvas: sheets,
-		docs: docs, todos: todoStore, stopForget: stopForget,
+		docs: docs, todos: todoStore, sync: syncStore, stopForget: stopForget,
 	}, nil
+}
+
+func openSyncAndTodos(dataDir string, pages *notes.Store, docs *documents.Store) (*syncstore.Store, *todos.Store, error) {
+	todosPath := filepath.Join(dataDir, "todos.db")
+	syncStore, err := syncstore.Open(filepath.Join(dataDir, "sync.db"))
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := syncStore.ImportLegacyTodosDB(todosPath); err != nil {
+		_ = syncStore.Close()
+		return nil, nil, err
+	}
+	todoStore, err := todos.Open(todosPath)
+	if err != nil {
+		_ = syncStore.Close()
+		return nil, nil, err
+	}
+	todoStore.SetSources(pages, docs)
+	todoStore.SetSyncStore(syncStore)
+	return syncStore, todoStore, nil
 }
 
 func openAuthAndEngine(o options) (string, *engine.Client, error) {

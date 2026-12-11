@@ -312,6 +312,7 @@ func assertMergedTodo(t *testing.T, got TodoMergeState, want todoMergeExpected) 
 }
 
 type pullWireExpected struct {
+	ProtocolVersion    int      `json:"protocol_version"`
 	Cursor             int64    `json:"cursor"`
 	Epoch              string   `json:"epoch"`
 	Reset              bool     `json:"reset"`
@@ -325,11 +326,6 @@ type pullWireExpected struct {
 	DeletedChatIDs     []string `json:"deleted_chat_ids"`
 }
 
-type decodedPullWire struct {
-	PullResponse
-	Todos []TodoMergeState `json:"todos"`
-}
-
 type syncWireVectorFile struct {
 	PullPayloads []struct {
 		Name     string           `json:"name"`
@@ -340,6 +336,7 @@ type syncWireVectorFile struct {
 		Name     string          `json:"name"`
 		Payload  json.RawMessage `json:"payload"`
 		Expected struct {
+			ProtocolVersion int    `json:"protocol_version"`
 			Cursor          int64  `json:"cursor"`
 			ResultCount     int    `json:"result_count"`
 			ConflictOpID    string `json:"conflict_op_id"`
@@ -356,7 +353,7 @@ func TestContractSyncWirePullVectors(t *testing.T) {
 	readVectorFile(t, "sync_wire_vectors.json", &file)
 	for _, tc := range file.PullPayloads {
 		t.Run(tc.Name, func(t *testing.T) {
-			var pull decodedPullWire
+			var pull PullResponse
 			if err := json.Unmarshal(tc.Payload, &pull); err != nil {
 				t.Fatalf("decode pull: %v", err)
 			}
@@ -366,8 +363,11 @@ func TestContractSyncWirePullVectors(t *testing.T) {
 	}
 }
 
-func assertPullMetaAndCounts(t *testing.T, pull decodedPullWire, want pullWireExpected) {
+func assertPullMetaAndCounts(t *testing.T, pull PullResponse, want pullWireExpected) {
 	t.Helper()
+	if pull.ProtocolVersion != want.ProtocolVersion {
+		t.Fatalf("protocol_version = %d, want %d", pull.ProtocolVersion, want.ProtocolVersion)
+	}
 	if pull.Cursor != want.Cursor || pull.Epoch != want.Epoch || pull.Reset != want.Reset {
 		t.Fatalf("meta = (%d, %q, %v), want (%d, %q, %v)",
 			pull.Cursor, pull.Epoch, pull.Reset, want.Cursor, want.Epoch, want.Reset)
@@ -380,7 +380,7 @@ func assertPullMetaAndCounts(t *testing.T, pull decodedPullWire, want pullWireEx
 	}
 }
 
-func assertPullTombstones(t *testing.T, pull decodedPullWire, want pullWireExpected) {
+func assertPullTombstones(t *testing.T, pull PullResponse, want pullWireExpected) {
 	t.Helper()
 	gotTodos := []string{}
 	for _, x := range pull.Todos {
@@ -422,6 +422,9 @@ func TestContractSyncWirePushVectors(t *testing.T) {
 			var resp PushResponse
 			if err := json.Unmarshal(tc.Payload, &resp); err != nil {
 				t.Fatalf("decode push response: %v", err)
+			}
+			if resp.ProtocolVersion != tc.Expected.ProtocolVersion {
+				t.Fatalf("protocol_version = %d, want %d", resp.ProtocolVersion, tc.Expected.ProtocolVersion)
 			}
 			if resp.Cursor != tc.Expected.Cursor || len(resp.Results) != tc.Expected.ResultCount {
 				t.Fatalf("cursor/len = (%d, %d), want (%d, %d)",

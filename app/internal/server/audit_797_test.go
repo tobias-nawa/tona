@@ -21,6 +21,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/agentd"
 	"github.com/tobias-nawa/tona/app/internal/backup"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/syncstore"
 	"github.com/tobias-nawa/tona/app/internal/todos"
 )
 
@@ -119,19 +120,20 @@ func mustOK(t *testing.T, err error) {
 
 func TestSyncPullBoundedQueriesRespectUpperCursor(t *testing.T) {
 	eng := newTodoStreamEngine(t)
-	_, todoStore, _ := newTodoFixture(t, eng.URL)
+	f, todoStore, _ := newTodoFixture(t, eng.URL)
+	syncStore := f.cfg.Sync
 
 	t1, err := todoStore.Create(todos.CreateInput{Title: "First"})
 	mustOK(t, err)
-	curAfterFirst, err := todoStore.SyncCursor()
+	curAfterFirst, err := syncStore.SyncCursor()
 	mustOK(t, err)
-	_, err = todoStore.SyncNoteRev(todos.NoteLiveState{
+	_, err = syncStore.SyncNoteRev(syncstore.NoteLiveState{
 		Path: "NoteA", ContentHash: "h1", VersionCount: 1, UpdatedAt: time.Now().UTC().Format(time.RFC3339),
 	})
 	mustOK(t, err)
 	t2, err := todoStore.Create(todos.CreateInput{Title: "Second"})
 	mustOK(t, err)
-	curAfterAll, err := todoStore.SyncCursor()
+	curAfterAll, err := syncStore.SyncCursor()
 	mustOK(t, err)
 
 	earlyTodos, err := todoStore.SyncTodosBounded(0, curAfterFirst)
@@ -139,7 +141,7 @@ func TestSyncPullBoundedQueriesRespectUpperCursor(t *testing.T) {
 	if len(earlyTodos) != 1 || earlyTodos[0].ID != t1.ID {
 		t.Fatalf("SyncTodosBounded(0, %d) = %+v; want only %s", curAfterFirst, earlyTodos, t1.ID)
 	}
-	earlyNotes, err := todoStore.NotesSinceBounded(0, curAfterFirst)
+	earlyNotes, err := syncStore.NotesSinceBounded(0, curAfterFirst)
 	mustOK(t, err)
 	if len(earlyNotes) != 0 {
 		t.Fatalf("NotesSinceBounded(0, %d) = %+v; want empty", curAfterFirst, earlyNotes)
@@ -149,7 +151,7 @@ func TestSyncPullBoundedQueriesRespectUpperCursor(t *testing.T) {
 	if len(laterTodos) != 1 || laterTodos[0].ID != t2.ID {
 		t.Fatalf("SyncTodosBounded(%d, %d) = %+v; want %s", curAfterFirst, curAfterAll, laterTodos, t2.ID)
 	}
-	laterNotes, err := todoStore.NotesSinceBounded(curAfterFirst, curAfterAll)
+	laterNotes, err := syncStore.NotesSinceBounded(curAfterFirst, curAfterAll)
 	mustOK(t, err)
 	if len(laterNotes) != 1 || laterNotes[0].Path != "NoteA" {
 		t.Fatalf("NotesSinceBounded(%d, %d) = %+v; want NoteA", curAfterFirst, curAfterAll, laterNotes)
