@@ -47,10 +47,10 @@ func GroundFields(docType string, schemas []TypeSchema, raw map[string]string, p
 	workPages := ensureWords(pages)
 	out := make([]FieldValue, 0, len(ts.Fields))
 	uncert := []string{}
-	curVal := NormalizeCurrency(raw["currency"])
+	curVal := NormalizeCurrency(cleanExtractedValue(raw["currency"]))
 
 	for _, spec := range ts.Fields {
-		val := strings.TrimSpace(raw[spec.Key])
+		val := cleanExtractedValue(raw[spec.Key])
 		if val == "" {
 			if spec.Required {
 				uncert = append(uncert, spec.Key)
@@ -155,7 +155,7 @@ func findDateOnPages(targetISO string, pages []parseclient.Page) (int, *WordSpan
 	for _, p := range pages {
 		for i := 0; i < len(p.Words); i++ {
 			for win := 1; win <= 4 && i+win <= len(p.Words); win++ {
-				cand := joinWords(p.Words[i : i+win])
+				cand := trimMarkdownEdge(joinWords(p.Words[i : i+win]))
 				if iso, ok := ParseDate(cand); ok && iso == targetISO {
 					return p.N, spanBox(p.Words, i, i+win)
 				}
@@ -169,7 +169,7 @@ func findAmountOnPages(target float64, pages []parseclient.Page) (int, *WordSpan
 	for _, p := range pages {
 		for i := 0; i < len(p.Words); i++ {
 			for win := 1; win <= 2 && i+win <= len(p.Words); win++ {
-				cand := joinWords(p.Words[i : i+win])
+				cand := trimMarkdownEdge(joinWords(p.Words[i : i+win]))
 				if _, num, ok := ParseAmount(cand); ok && math.Abs(num-target) < 1e-6 {
 					return p.N, spanBox(p.Words, i, i+win)
 				}
@@ -183,7 +183,7 @@ func findCurrencyOnPages(targetISO string, pages []parseclient.Page) (int, *Word
 	sym := currencySymbol(targetISO)
 	for _, p := range pages {
 		for i, w := range p.Words {
-			if NormalizeCurrency(w.Text) == targetISO {
+			if NormalizeCurrency(trimMarkdownEdge(w.Text)) == targetISO {
 				return p.N, spanBox(p.Words, i, i+1)
 			}
 			if sym != "" && strings.Contains(w.Text, sym) {

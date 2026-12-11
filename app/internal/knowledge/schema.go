@@ -252,6 +252,11 @@ func buildDSN(abs string) string {
 	} {
 		q.Add("_pragma", p)
 	}
+	if abs != "" && abs != ":memory:" {
+		if resolved, err := filepath.Abs(abs); err == nil {
+			abs = resolved
+		}
+	}
 	p := filepath.ToSlash(abs)
 	if len(p) >= 2 && p[1] == ':' {
 		p = "/" + p

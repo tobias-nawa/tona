@@ -283,3 +283,15 @@ func TestOpenEnforcesOwnerOnlyPerms(t *testing.T) {
 		t.Fatalf("scheduled.db perm want 0600, got %v err=%v", dbInfo, err)
 	}
 }
+
+func TestOpenRelativePath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	st, err := Open("./rel-data/scheduled.db")
+	if err != nil {
+		t.Fatalf("Open relative path: %v", err)
+	}
+	defer st.Close()
+	if _, err := st.List(); err != nil {
+		t.Fatalf("List on relative DB: %v", err)
+	}
+}

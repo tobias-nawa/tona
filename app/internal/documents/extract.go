@@ -143,7 +143,7 @@ func parseExtractJSON(raw string) (ExtractResponse, error) {
 		if v == nil {
 			continue
 		}
-		val := strings.TrimSpace(*v)
+		val := cleanExtractedValue(*v)
 		if val == "" {
 			continue
 		}
@@ -156,7 +156,7 @@ func parseExtractJSON(raw string) (ExtractResponse, error) {
 		}
 		fields[k] = val
 	}
-	title := strings.TrimSpace(wire.Title)
+	title := cleanExtractedValue(wire.Title)
 	if isGenericDocTitle(title) {
 		title = ""
 	}
@@ -167,10 +167,10 @@ func parseExtractJSON(raw string) (ExtractResponse, error) {
 		}
 	}
 	if wire.Summary != nil {
-		summary = trimSummary(*wire.Summary)
+		summary = trimSummary(cleanExtractedValue(*wire.Summary))
 	}
 	return ExtractResponse{
-		DocType:    strings.TrimSpace(wire.DocType),
+		DocType:    cleanExtractedValue(wire.DocType),
 		Title:      title,
 		Folder:     folder,
 		Summary:    summary,
@@ -240,7 +240,7 @@ func firstMarkdownH1(text string) string {
 		if !strings.HasPrefix(line, "# ") {
 			continue
 		}
-		h := strings.TrimSpace(strings.TrimRight(strings.TrimPrefix(line, "# "), "# "))
+		h := cleanExtractedValue(strings.TrimRight(strings.TrimPrefix(line, "# "), "# "))
 		if len(h) >= 2 && len(h) <= 120 && !isGenericDocTitle(h) {
 			return h
 		}
@@ -261,7 +261,13 @@ func fallbackDocTitle(origName, text string) string {
 }
 
 func filterExtractedTags(tags []string) []string {
-	cleaned := cleanList(tags)
+	stripped := make([]string, 0, len(tags))
+	for _, t := range tags {
+		if v := cleanExtractedValue(t); v != "" {
+			stripped = append(stripped, v)
+		}
+	}
+	cleaned := cleanList(stripped)
 	out := make([]string, 0, len(cleaned))
 	for _, t := range cleaned {
 		if schemaTagKeys[strings.ToLower(t)] {
@@ -270,6 +276,42 @@ func filterExtractedTags(tags []string) []string {
 		out = append(out, t)
 	}
 	return out
+}
+
+var (
+	reMDInlineCode  = regexp.MustCompile("`([^`\\r\\n]+)`")
+	reMDBoldStar    = regexp.MustCompile(`\*\*(\S(?:[^\r\n]*?\S)?)\*\*`)
+	reMDBoldUnder   = regexp.MustCompile(`(^|[^\p{L}\p{N}])__(\S(?:[^\r\n]*?\S)?)__($|[^\p{L}\p{N}])`)
+	reMDItalicStar  = regexp.MustCompile(`(^|[^\p{L}\p{N}*])\*([^\s*\r\n](?:[^*\r\n]*?[^\s*\r\n])?)\*($|[^\p{L}\p{N}*])`)
+	reMDItalicUnder = regexp.MustCompile(`(^|[^\p{L}\p{N}_])_([^\s_\r\n](?:[^_\r\n]*?[^\s_\r\n])?)_($|[^\p{L}\p{N}_])`)
+)
+
+// cleanExtractedValue strips balanced Markdown emphasis and inline code markers while preserving
+// infix punctuation such as AT&T, A*B, and foo_bar.
+func cleanExtractedValue(s string) string {
+	cur := strings.TrimSpace(s)
+	if cur == "" {
+		return ""
+	}
+	for range 4 {
+		next := reMDInlineCode.ReplaceAllString(cur, "$1")
+		next = reMDBoldStar.ReplaceAllString(next, "$1")
+		next = reMDBoldUnder.ReplaceAllString(next, "$1$2$3")
+		next = reMDItalicStar.ReplaceAllString(next, "$1$2$3")
+		next = reMDItalicUnder.ReplaceAllString(next, "$1$2$3")
+		next = strings.TrimSpace(next)
+		if next == cur {
+			break
+		}
+		cur = next
+	}
+	return cur
+}
+
+// trimMarkdownEdge strips balanced Markdown wrappers and unmatched outer emphasis/code markers
+// left when a multi-word Markdown span is split into individual page words during grounding.
+func trimMarkdownEdge(s string) string {
+	return strings.TrimSpace(strings.Trim(cleanExtractedValue(s), "*_`"))
 }
 
 func stripCodeFence(s string) string {
@@ -335,38 +377,39 @@ func fillCommonRaw(raw map[string]string, prop proposal, dateVal string) {
 }
 
 func fillTypeSpecificRaw(raw map[string]string, prop proposal, dateVal, text string) {
-	if m := reInvNumber.FindStringSubmatch(text); len(m) > 1 {
-		raw["invoice_number"] = strings.TrimSpace(m[1])
+	cleaned := cleanExtractedValue(text)
+	if m := reInvNumber.FindStringSubmatch(cleaned); len(m) > 1 {
+		raw["invoice_number"] = cleanExtractedValue(m[1])
 	}
-	if m := reCustNum.FindStringSubmatch(text); len(m) > 1 {
-		raw["customer_number"] = strings.TrimSpace(m[1])
+	if m := reCustNum.FindStringSubmatch(cleaned); len(m) > 1 {
+		raw["customer_number"] = cleanExtractedValue(m[1])
 	}
-	if m := reIBAN.FindStringSubmatch(text); len(m) > 1 {
+	if m := reIBAN.FindStringSubmatch(cleaned); len(m) > 1 {
 		compact := strings.ReplaceAll(strings.TrimSpace(m[1]), " ", "")
 		if len(compact) >= 15 && len(compact) <= 34 {
 			raw["iban"] = strings.TrimSpace(m[1])
 		}
 	}
-	if m := reTaxYear.FindStringSubmatch(text); len(m) > 1 {
+	if m := reTaxYear.FindStringSubmatch(cleaned); len(m) > 1 {
 		raw["tax_year"] = m[1]
 	} else if prop.docType == "Tax" && len(dateVal) >= 4 {
 		raw["tax_year"] = dateVal[:4]
 	}
 	if prop.docType == "Tax" {
-		low := strings.ToLower(text)
+		low := strings.ToLower(cleaned)
 		if hasAny(low, "erstattung", "guthaben", "refund", "r\u00fcckzahlung") {
 			raw["refund_or_payment"] = "refund"
 		} else if hasAny(low, "nachzahlung", "zu zahlen", "balance due", "payment") {
 			raw["refund_or_payment"] = "payment"
 		}
 	}
-	if m := reTerm.FindStringSubmatch(text); len(m) > 1 {
-		raw["term"] = strings.TrimSpace(m[1])
+	if m := reTerm.FindStringSubmatch(cleaned); len(m) > 1 {
+		raw["term"] = cleanExtractedValue(m[1])
 	}
-	if m := reNotice.FindStringSubmatch(text); len(m) > 1 {
-		raw["notice_period"] = strings.TrimSpace(m[1])
+	if m := reNotice.FindStringSubmatch(cleaned); len(m) > 1 {
+		raw["notice_period"] = cleanExtractedValue(m[1])
 	}
-	if m := reSubject.FindStringSubmatch(text); len(m) > 1 {
-		raw["subject"] = strings.TrimSpace(m[1])
+	if m := reSubject.FindStringSubmatch(cleaned); len(m) > 1 {
+		raw["subject"] = cleanExtractedValue(m[1])
 	}
 }

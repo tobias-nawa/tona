@@ -300,6 +300,11 @@ func (s *Store) Close() error {
 }
 
 func uriPath(p string) string {
+	if p != "" && p != ":memory:" {
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
+	}
 	slashed := filepath.ToSlash(p)
 	if runtime.GOOS == "windows" && len(slashed) >= 2 && slashed[1] == ':' {
 		return "/" + slashed

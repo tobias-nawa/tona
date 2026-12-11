@@ -314,11 +314,11 @@ func (s *Store) applyExtraction(ctx context.Context, d *Document, fullText strin
 }
 
 func applyModelResponse(d *Document, resp ExtractResponse, fullText string, raw *map[string]string) {
-	if resp.DocType != "" {
-		d.DocType = resp.DocType
+	if docType := cleanExtractedValue(resp.DocType); docType != "" {
+		d.DocType = docType
 	}
-	if !isGenericDocTitle(resp.Title) {
-		d.Title = strings.TrimSpace(resp.Title)
+	if title := cleanExtractedValue(resp.Title); !isGenericDocTitle(title) {
+		d.Title = title
 	} else {
 		d.Title = fallbackDocTitle(d.OrigName, fullText)
 	}

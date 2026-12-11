@@ -319,3 +319,15 @@ func TestStoreRejectsSymlinkEscapes(t *testing.T) {
 		t.Fatalf("symlink escape wrote files outside root: %v", entries)
 	}
 }
+
+func TestOpenRelativePath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	st, err := Open("./rel-data/documents")
+	if err != nil {
+		t.Fatalf("Open relative path: %v", err)
+	}
+	defer st.Close()
+	if _, _, err := st.List(Filter{}); err != nil {
+		t.Fatalf("List on relative documents store: %v", err)
+	}
+}

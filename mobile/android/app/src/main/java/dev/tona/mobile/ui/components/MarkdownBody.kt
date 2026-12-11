@@ -40,9 +40,10 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.tona.mobile.ui.theme.TonaColors
 import dev.tona.mobile.ui.theme.TonaTheme
 
-private sealed interface MdBlock {
+internal sealed interface MdBlock {
     data class Heading(val level: Int, val text: String) : MdBlock
     data class Paragraph(val text: String) : MdBlock
     data class Bullet(val text: String) : MdBlock
@@ -61,197 +62,210 @@ fun MarkdownBody(
     val colors = TonaTheme.colors
     val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        blocks.forEach { block ->
-            when (block) {
-                is MdBlock.Heading -> {
-                    val size = when (block.level) {
-                        1 -> 19.sp
-                        2 -> 16.5.sp
-                        3 -> 15.sp
-                        else -> 14.5.sp
-                    }
-                    Text(
-                        text = inlineMarkdown(block.text),
-                        color = colors.ink,
-                        fontSize = size,
-                        fontWeight = FontWeight.SemiBold,
-                        lineHeight = (size.value + 6f).sp,
-                        modifier = Modifier.padding(top = if (block.level == 1) 4.dp else 6.dp),
-                    )
-                }
-
-                is MdBlock.Paragraph -> {
-                    Text(
-                        text = inlineMarkdown(block.text),
-                        color = colors.inkBody,
-                        fontSize = 14.5.sp,
-                        lineHeight = 23.sp,
-                    )
-                }
-
-                is MdBlock.Bullet -> {
-                    Row(
-                        modifier = Modifier.padding(start = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Text("\u2022", color = colors.muted, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                        Text(inlineMarkdown(block.text), color = colors.inkBody, fontSize = 14.5.sp, lineHeight = 22.sp)
-                    }
-                }
-
-                is MdBlock.Numbered -> {
-                    Row(
-                        modifier = Modifier.padding(start = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Text(
-                            block.prefix,
-                            color = colors.muted,
-                            fontSize = 13.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(inlineMarkdown(block.text), color = colors.inkBody, fontSize = 14.5.sp, lineHeight = 22.sp)
-                    }
-                }
-
-                is MdBlock.Checklist -> {
-                    Row(
-                        modifier = Modifier.padding(start = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = if (block.checked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
-                            contentDescription = null,
-                            tint = if (block.checked) colors.accent else colors.muted,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = inlineMarkdown(block.text),
-                            color = if (block.checked) colors.muted else colors.inkBody,
-                            fontSize = 14.5.sp,
-                            lineHeight = 22.sp,
-                            textDecoration = if (block.checked) TextDecoration.LineThrough else TextDecoration.None,
-                        )
-                    }
-                }
-
-                is MdBlock.Quote -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(2.5.dp)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(colors.lineStrong),
-                        )
-                        Text(
-                            text = inlineMarkdown(block.text),
-                            color = colors.inkSoft,
-                            fontSize = 14.sp,
-                            fontStyle = FontStyle.Italic,
-                            lineHeight = 21.sp,
-                        )
-                    }
-                }
-
-                is MdBlock.Code -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.subpane)
-                            .border(1.dp, colors.line, RoundedCornerShape(8.dp))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (block.language.isNotEmpty()) {
-                            Text(
-                                text = block.language,
-                                color = colors.muted,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                        Text(
-                            text = block.content,
-                            color = colors.ink,
-                            fontSize = 12.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            lineHeight = 19.sp,
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        )
-                    }
-                }
-
-                MdBlock.Divider -> {
-                    HorizontalDivider(color = colors.line, modifier = Modifier.padding(vertical = 4.dp))
-                }
-            }
-        }
+        blocks.forEach { block -> MarkdownBlockView(block = block, colors = colors) }
     }
 }
 
 @Composable
-private fun inlineMarkdown(raw: String): AnnotatedString {
-    val colors = TonaTheme.colors
-    return buildAnnotatedString {
-        var i = 0
-        while (i < raw.length) {
-            when {
-                raw.startsWith("**", i) -> {
-                    val end = raw.indexOf("**", i + 2)
-                    if (end > i + 2) {
-                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = colors.ink)) {
-                            append(raw.substring(i + 2, end))
-                        }
-                        i = end + 2
-                    } else {
-                        append(raw[i++])
-                    }
-                }
-                raw[i] == '`' -> {
-                    val end = raw.indexOf('`', i + 1)
-                    if (end > i + 1) {
-                        withStyle(
-                            SpanStyle(
-                                fontFamily = FontFamily.Monospace,
-                                background = colors.subpane,
-                                color = colors.ink,
-                            ),
-                        ) {
-                            append(raw.substring(i + 1, end))
-                        }
-                        i = end + 1
-                    } else {
-                        append(raw[i++])
-                    }
-                }
-                raw[i] == '*' && !raw.startsWith("**", i) -> {
-                    val end = raw.indexOf('*', i + 1)
-                    if (end > i + 1) {
-                        withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                            append(raw.substring(i + 1, end))
-                        }
-                        i = end + 1
-                    } else {
-                        append(raw[i++])
-                    }
-                }
-                else -> append(raw[i++])
-            }
+private fun MarkdownBlockView(block: MdBlock, colors: TonaColors) {
+    when (block) {
+        is MdBlock.Heading -> MarkdownHeadingBlock(block, colors)
+        is MdBlock.Paragraph -> Text(
+            text = inlineMarkdown(block.text),
+            color = colors.inkBody,
+            fontSize = 14.5.sp,
+            lineHeight = 23.sp,
+        )
+        is MdBlock.Bullet -> Row(
+            modifier = Modifier.padding(start = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Text("\u2022", color = colors.muted, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(inlineMarkdown(block.text), color = colors.inkBody, fontSize = 14.5.sp, lineHeight = 22.sp)
+        }
+        is MdBlock.Numbered -> Row(
+            modifier = Modifier.padding(start = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Text(
+                block.prefix,
+                color = colors.muted,
+                fontSize = 13.5.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(inlineMarkdown(block.text), color = colors.inkBody, fontSize = 14.5.sp, lineHeight = 22.sp)
+        }
+        is MdBlock.Checklist -> MarkdownChecklistBlock(block, colors)
+        is MdBlock.Quote -> MarkdownQuoteBlock(block, colors)
+        is MdBlock.Code -> MarkdownCodeBlock(block, colors)
+        MdBlock.Divider -> HorizontalDivider(color = colors.line, modifier = Modifier.padding(vertical = 4.dp))
+    }
+}
+
+@Composable
+private fun MarkdownHeadingBlock(block: MdBlock.Heading, colors: TonaColors) {
+    val size = when (block.level) {
+        1 -> 19.sp
+        2 -> 16.5.sp
+        3 -> 15.sp
+        else -> 14.5.sp
+    }
+    Text(
+        text = inlineMarkdown(block.text),
+        color = colors.ink,
+        fontSize = size,
+        fontWeight = FontWeight.SemiBold,
+        lineHeight = (size.value + 6f).sp,
+        modifier = Modifier.padding(top = if (block.level == 1) 4.dp else 6.dp),
+    )
+}
+
+@Composable
+private fun MarkdownChecklistBlock(block: MdBlock.Checklist, colors: TonaColors) {
+    Row(
+        modifier = Modifier.padding(start = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = if (block.checked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
+            contentDescription = null,
+            tint = if (block.checked) colors.accent else colors.muted,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = inlineMarkdown(block.text),
+            color = if (block.checked) colors.muted else colors.inkBody,
+            fontSize = 14.5.sp,
+            lineHeight = 22.sp,
+            textDecoration = if (block.checked) TextDecoration.LineThrough else TextDecoration.None,
+        )
+    }
+}
+
+@Composable
+private fun MarkdownQuoteBlock(block: MdBlock.Quote, colors: TonaColors) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(2.5.dp)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(2.dp))
+                .background(colors.lineStrong),
+        )
+        Text(
+            text = inlineMarkdown(block.text),
+            color = colors.inkSoft,
+            fontSize = 14.sp,
+            fontStyle = FontStyle.Italic,
+            lineHeight = 21.sp,
+        )
+    }
+}
+
+@Composable
+private fun MarkdownCodeBlock(block: MdBlock.Code, colors: TonaColors) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.subpane)
+            .border(1.dp, colors.line, RoundedCornerShape(8.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (block.language.isNotEmpty()) {
+            Text(
+                text = block.language,
+                color = colors.muted,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        Text(
+            text = block.content,
+            color = colors.ink,
+            fontSize = 12.5.sp,
+            fontFamily = FontFamily.Monospace,
+            lineHeight = 19.sp,
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        )
+    }
+}
+
+@Composable
+private fun inlineMarkdown(raw: String): AnnotatedString = parseInlineMarkdown(raw, TonaTheme.colors)
+
+internal fun parseInlineMarkdown(raw: String, colors: TonaColors): AnnotatedString = buildAnnotatedString {
+    appendInlineMarkdown(raw, colors)
+}
+
+internal fun AnnotatedString.Builder.appendInlineMarkdown(raw: String, colors: TonaColors) {
+    var i = 0
+    while (i < raw.length) {
+        val next = tryAppendInlineToken(raw, i, colors)
+        if (next > i) {
+            i = next
+        } else {
+            append(raw[i++])
         }
     }
 }
 
-private fun parseMarkdownBlocks(source: String): List<MdBlock> {
+private fun AnnotatedString.Builder.tryAppendInlineToken(raw: String, i: Int, colors: TonaColors): Int {
+    if (raw.startsWith("**", i)) {
+        val end = raw.indexOf("**", i + 2)
+        if (end > i + 2 && !raw[i + 2].isWhitespace() && !raw[end - 1].isWhitespace()) {
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = colors.ink)) {
+                append(raw.substring(i + 2, end))
+            }
+            return end + 2
+        }
+    }
+    if (raw.startsWith("__", i) && (i == 0 || !raw[i - 1].isLetterOrDigit())) {
+        val end = raw.indexOf("__", i + 2)
+        val after = end + 2
+        val endOk = end > i + 2 && !raw[i + 2].isWhitespace() && !raw[end - 1].isWhitespace()
+        val boundaryOk = after == raw.length || !raw[after].isLetterOrDigit()
+        if (endOk && boundaryOk) {
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = colors.ink)) {
+                append(raw.substring(i + 2, end))
+            }
+            return after
+        }
+    }
+    if (raw[i] == '`') {
+        val end = raw.indexOf('`', i + 1)
+        if (end > i + 1) {
+            withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = colors.subpane, color = colors.ink)) {
+                append(raw.substring(i + 1, end))
+            }
+            return end + 1
+        }
+    }
+    if (raw[i] == '*' && !raw.startsWith("**", i) && (i == 0 || !raw[i - 1].isLetterOrDigit())) {
+        val end = raw.indexOf('*', i + 1)
+        val after = end + 1
+        val endOk = end > i + 1 && !raw[i + 1].isWhitespace() && !raw[end - 1].isWhitespace()
+        val boundaryOk = after == raw.length || !raw[after].isLetterOrDigit()
+        if (endOk && boundaryOk) {
+            withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
+                append(raw.substring(i + 1, end))
+            }
+            return after
+        }
+    }
+    return i
+}
+
+internal fun parseMarkdownBlocks(source: String): List<MdBlock> {
     val lines = source.replace("\r\n", "\n").split("\n")
     val blocks = mutableListOf<MdBlock>()
     val para = mutableListOf<String>()

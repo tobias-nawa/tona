@@ -3,7 +3,7 @@
 // Sources tab: upload, search, filter, detail view, keep forever, purge delete, and 90-day forgetting setting.
 import { saveBlob, sourcesApi as api, webSearchApi } from "./api.js";
 import { attachDropZone } from "./drop-overlay.js";
-import { t } from "./i18n.js";
+import { onLocaleChange, t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
 import { syncScopeButton } from "./scope.js";
 import { day, facts, listNodes, pathText, usedNodes } from "./sources-view.js";
@@ -29,10 +29,13 @@ export class Sources {
     this.forgetDays = 0;
     this.selected = null;
     this.src = null;
+    this.srcText = null;
+    this.loaded = false;
     this.kind = "";
     this.query = "";
     this.timer = null;
     this.wire();
+    onLocaleChange(() => this.refreshLocale());
   }
 
   wire() {
@@ -110,6 +113,7 @@ export class Sources {
       const res = await api.list(this.query, this.kind);
       this.list = res.sources;
       this.forgetDays = res.settings.forget_days;
+      this.loaded = true;
       this.draw();
     } catch (err) {
       this.status(err.message);
@@ -150,6 +154,7 @@ export class Sources {
 
   show1(src, text) {
     this.src = src;
+    this.srcText = text;
     $("src-welcome").hidden = true;
     $("src-body").hidden = false;
     $("src-path").textContent = pathText(src);
@@ -168,6 +173,26 @@ export class Sources {
       view.replaceChildren(renderMarkdown(text, new Map(), () => null));
     }
     $("src-used").replaceChildren(...usedNodes(src));
+  }
+
+  refreshLocale() {
+    if (this.loaded) {
+      this.draw();
+    }
+    if (!this.src) {
+      return;
+    }
+    $("src-path").textContent = pathText(this.src);
+    $("src-title").textContent = this.src.name;
+    $("src-meta").replaceChildren(...facts(this.src).map((f) => el("span", "", f)));
+    $("src-keep").textContent = t(this.src.keep ? "sources.allow_forgetting" : "sources.keep_forever");
+    this.drawScope(this.src);
+    this.soon(this.src);
+    if (this.srcText === null) {
+      const msg = t(ARCHIVE_EXT.test(this.src.name || "") ? "sources.archive_preview" : "sources.no_text_preview");
+      $("src-view").replaceChildren(el("p", "muted", msg));
+    }
+    $("src-used").replaceChildren(...usedNodes(this.src));
   }
 
   soon(src) {
@@ -218,6 +243,7 @@ export class Sources {
       await api.remove(this.src.id);
       this.selected = null;
       this.src = null;
+      this.srcText = null;
       $("src-body").hidden = true;
       $("src-welcome").hidden = false;
       this.screen("sources");

@@ -327,3 +327,15 @@ func TestTwoWaySyncSkipsFencesHandlesLineDriftAndEnforcesMaxTodos(t *testing.T) 
 		t.Fatalf("expected ErrTooMany at cap, got %v", err)
 	}
 }
+
+func TestOpenRelativePath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	st, err := Open("./rel-data/todos.db")
+	if err != nil {
+		t.Fatalf("Open relative path: %v", err)
+	}
+	defer st.Close()
+	if _, err := st.Create(CreateInput{Title: "Relative path task"}); err != nil {
+		t.Fatalf("Create on relative todos DB: %v", err)
+	}
+}

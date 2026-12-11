@@ -187,7 +187,7 @@ func firstTitle(origName, text string) string {
 		return h1
 	}
 	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
+		line = cleanExtractedValue(line)
 		if len(line) >= 4 && len(line) <= 90 && !isGenericDocTitle(line) {
 			return line
 		}
@@ -197,7 +197,7 @@ func firstTitle(origName, text string) string {
 
 func firstSender(text string) string {
 	if m := reFrom.FindStringSubmatch(text); len(m) > 1 {
-		return strings.TrimSpace(m[1])
+		return cleanExtractedValue(m[1])
 	}
 	return ""
 }
@@ -221,10 +221,11 @@ func firstDeadline(text string) string {
 }
 
 func firstAmount(text string) (string, string) {
-	if amt, cur := findAmountMatch(reTotalAmount, text); amt != "" {
+	cleaned := cleanExtractedValue(text)
+	if amt, cur := findAmountMatch(reTotalAmount, cleaned); amt != "" {
 		return amt, cur
 	}
-	return findAmountMatch(reAmount, text)
+	return findAmountMatch(reAmount, cleaned)
 }
 
 func findAmountMatch(re *regexp.Regexp, text string) (string, string) {

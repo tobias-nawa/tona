@@ -78,6 +78,13 @@ func parseFlags(args []string) (options, error) {
 	if err != nil || n < 1024 || n > 65535 || o.port == "8662" {
 		return o, fmt.Errorf("--port %q: choose a port between 1024 and 65535 (not 8662)", o.port)
 	}
+	if o.dataDir != "" {
+		absDir, err := filepath.Abs(o.dataDir)
+		if err != nil {
+			return o, fmt.Errorf("--data-dir %q: %w", o.dataDir, err)
+		}
+		o.dataDir = absDir
+	}
 	if o.tickSec < 1 {
 		o.tickSec = 15
 	}

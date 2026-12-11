@@ -234,3 +234,15 @@ func TestSanitizeNameAndPlatformHelpers(t *testing.T) {
 		t.Fatal("IsValidID validation mismatch")
 	}
 }
+
+func TestOpenRelativePath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	st, err := Open("./rel-data/devices.db")
+	if err != nil {
+		t.Fatalf("Open relative path: %v", err)
+	}
+	defer st.Close()
+	if _, err := st.ListActive(); err != nil {
+		t.Fatalf("ListActive on relative devices DB: %v", err)
+	}
+}

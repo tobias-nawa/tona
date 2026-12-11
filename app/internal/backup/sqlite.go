@@ -45,6 +45,11 @@ func buildReadOnlySQLiteDSN(absPath string) string {
 }
 
 func buildSQLiteDSNWithQuery(absPath, rawQuery string) string {
+	if absPath != "" && absPath != ":memory:" {
+		if abs, err := filepath.Abs(absPath); err == nil {
+			absPath = abs
+		}
+	}
 	u := &url.URL{
 		Scheme:   "file",
 		Path:     filepath.ToSlash(absPath),
