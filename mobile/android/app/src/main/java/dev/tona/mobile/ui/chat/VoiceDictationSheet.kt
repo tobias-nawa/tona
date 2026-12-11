@@ -84,6 +84,7 @@ fun VoiceDictationSheetContent(
     var transcribing by remember { mutableStateOf(false) }
     var recorderStarted by remember { mutableStateOf(offlineDemo) }
     var capturedWav by remember { mutableStateOf<ByteArray?>(null) }
+    var transcriptionFailed by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     val bars = remember { mutableStateListOf<Float>().apply { repeat(24) { add(0.25f) } } }
     val micUnavailableMsg = stringResource(R.string.voice_mic_unavailable)
@@ -135,12 +136,14 @@ fun VoiceDictationSheetContent(
                     onError = {
                         scope.launch {
                             recorderStarted = false
+                            withContext(Dispatchers.IO) { recorder.cancel() }
                             errorText = micUnavailableMsg
                         }
                     },
                     onMaxDurationReached = {
                         scope.launch {
                             recorderStarted = false
+                            capturedWav = withContext(Dispatchers.IO) { recorder.stopAndBuildWav() }
                             errorText = maxDurationMsg
                         }
                     },
@@ -205,15 +208,17 @@ fun VoiceDictationSheetContent(
         VoiceActionButtons(
             transcribing = transcribing,
             sendEnabled = canSubmit,
-            isRetry = capturedWav != null,
+            isRetry = transcriptionFailed && capturedWav != null,
             onCancel = {
                 capturedWav = null
+                transcriptionFailed = false
                 recorderStarted = false
                 CoroutineScope(Dispatchers.IO).launch { recorder.cancel() }
                 onCancel()
             },
             onSend = {
                 transcribing = true
+                transcriptionFailed = false
                 errorText = null
                 scope.launch {
                     val wav = capturedWav ?: run {
@@ -231,11 +236,14 @@ fun VoiceDictationSheetContent(
                     res.onSuccess { txt ->
                         if (txt.isNotBlank()) {
                             capturedWav = null
+                            transcriptionFailed = false
                             onSendTranscript(txt)
                         } else {
+                            transcriptionFailed = true
                             errorText = noSpeechMsg
                         }
                     }.onFailure { err ->
+                        transcriptionFailed = true
                         errorText = err.message ?: failedMsg
                     }
                 }

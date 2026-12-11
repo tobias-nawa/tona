@@ -228,19 +228,22 @@ private fun TodosGroupedList(
     }
 }
 
-private fun groupTodos(
+internal fun isTodayOrOverdueBucket(bucket: String): Boolean =
+    bucket == "today" || bucket == "overdue"
+
+internal fun groupTodos(
     todos: List<TodoItem>,
     filter: TodoViewFilter,
     todayLabel: String,
     upcomingLabel: String,
 ): List<Pair<String?, List<TodoItem>>> =
     when (filter) {
-        TodoViewFilter.TODAY -> listOf(null to todos.filter { it.bucket == "today" })
+        TodoViewFilter.TODAY -> listOf(null to todos.filter { isTodayOrOverdueBucket(it.bucket) })
         TodoViewFilter.UPCOMING -> {
             val open = todos.filter { !it.done }
             listOf(
-                todayLabel to open.filter { it.bucket == "today" },
-                upcomingLabel to open.filter { it.bucket != "today" },
+                todayLabel to open.filter { isTodayOrOverdueBucket(it.bucket) },
+                upcomingLabel to open.filter { !isTodayOrOverdueBucket(it.bucket) },
             )
         }
         TodoViewFilter.LISTS -> todos.groupBy { it.listName }.entries.map { it.key to it.value }

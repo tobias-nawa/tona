@@ -18,24 +18,42 @@ import kotlinx.serialization.json.put
 internal object SyncWireMappers {
     fun encodePushBody(clientId: String, ops: List<SyncOperation>): String = buildJsonObject {
         put("client_id", clientId)
-        put(
-            "ops",
-            buildJsonArray {
-                ops.forEach { op ->
-                    add(
-                        buildJsonObject {
-                            put("op_id", op.opId)
-                            put("kind", op.kind)
-                            put("entity_id", op.entityId)
-                            put("client_ts", Instant.ofEpochMilli(op.timestampMs).toString())
-                            put("base_rev", op.baseRev)
-                            put("payload", op.payload)
-                        },
-                    )
-                }
-            },
-        )
+        put("ops", buildJsonArray { ops.forEach { add(encodePushOp(it)) } })
     }.toString()
+
+    internal fun encodePushOp(op: SyncOperation): JsonObject = buildJsonObject {
+        put("op_id", op.opId)
+        put("kind", op.kind)
+        put("entity_id", op.entityId)
+        put("client_ts", Instant.ofEpochMilli(op.timestampMs).toString())
+        put("base_rev", op.baseRev)
+        put("payload", op.payload)
+    }
+
+    internal fun encodedPushBodyByteSize(clientId: String, ops: List<SyncOperation>): Int =
+        encodePushBody(clientId, ops).toByteArray(Charsets.UTF_8).size
+
+    internal fun selectPushBatch(
+        clientId: String,
+        outbox: List<SyncOperation>,
+        maxOps: Int,
+        maxBytes: Int,
+    ): List<SyncOperation> {
+        if (outbox.isEmpty()) return emptyList()
+        val limit = maxOps.coerceAtLeast(1)
+        val envelopeBytes = encodePushBody(clientId, emptyList()).toByteArray(Charsets.UTF_8).size
+        val selected = ArrayList<SyncOperation>(minOf(limit, outbox.size))
+        var totalBytes = envelopeBytes
+        for (op in outbox) {
+            if (selected.size >= limit) break
+            val opBytes = encodePushOp(op).toString().toByteArray(Charsets.UTF_8).size
+            val separator = if (selected.isEmpty()) 0 else 1
+            if (selected.isNotEmpty() && totalBytes + separator + opBytes > maxBytes) break
+            selected.add(op)
+            totalBytes += separator + opBytes
+        }
+        return selected
+    }
 
     fun parsePushResponse(root: JsonObject): SyncPushResponse {
         val arr = (root["results"] as? JsonArray) ?: (root["applied"] as? JsonArray) ?: JsonArray(emptyList())

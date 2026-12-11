@@ -94,28 +94,38 @@ internal object SyncMerge {
 
     private fun mergeSingleNote(current: CachedNote?, incoming: CachedNote, hasPending: Boolean): CachedNote {
         if (current == null) return incoming
-        val mergedSyncRev = if (incoming.syncRev > 0L) incoming.syncRev else current.syncRev
         if (hasPending) {
-            return current.copy(
-                title = incoming.title.ifBlank { current.title },
-                syncRev = mergedSyncRev,
-            )
+            return current.copy(title = incoming.title.ifBlank { current.title })
+        }
+        val mergedSyncRev = if (incoming.syncRev > 0L) incoming.syncRev else current.syncRev
+        if (incoming.content.isEmpty()) {
+            if (incoming.syncRev > current.syncRev) {
+                // Invalidate stale cached body so opening the note fetches fresh content and sync_rev.
+                return incoming.copy(
+                    content = "",
+                    contentRev = "",
+                    versions = emptyList(),
+                    syncRev = incoming.syncRev,
+                )
+            }
+            val preservedRev = incoming.contentRev.ifBlank { current.contentRev }
+            return if (current.content.isNotEmpty()) {
+                incoming.copy(
+                    content = current.content,
+                    versions = current.versions,
+                    syncRev = mergedSyncRev,
+                    contentRev = preservedRev,
+                )
+            } else {
+                incoming.copy(syncRev = mergedSyncRev, contentRev = preservedRev)
+            }
         }
         val mergedContentRev = when {
             incoming.contentRev.isNotBlank() -> incoming.contentRev
             incoming.syncRev > 0L && incoming.syncRev != current.syncRev -> ""
             else -> current.contentRev
         }
-        return if (incoming.content.isEmpty() && current.content.isNotEmpty()) {
-            incoming.copy(
-                content = current.content,
-                versions = current.versions,
-                syncRev = mergedSyncRev,
-                contentRev = mergedContentRev,
-            )
-        } else {
-            incoming.copy(syncRev = mergedSyncRev, contentRev = mergedContentRev)
-        }
+        return incoming.copy(syncRev = mergedSyncRev, contentRev = mergedContentRev)
     }
 
     fun <T> mergeById(
@@ -167,25 +177,54 @@ internal object SyncMerge {
         return FractionalIndex.between(prevKey, nextKey)
     }
 
+    private val ISO_DATE_REGEX = Regex("""^\d{4}-\d{2}-\d{2}$""")
+
     fun todoPayload(todo: CachedTodo): JsonObject = buildJsonObject {
         put("id", todo.id)
         put("title", todo.title)
         put("done", todo.done)
-        put("due_bucket", normalizeDueBucket(todo.bucket))
-        val isoDue = todo.due.trim().takeIf { Regex("""^\d{4}-\d{2}-\d{2}$""").matches(it) }.orEmpty()
-        if (isoDue.isNotEmpty()) put("due_date", isoDue)
+        val bucket = normalizeDueBucket(todo.bucket)
+        put("due_bucket", bucket)
+        if (bucket == "none") {
+            put("due_date", "")
+        } else {
+            val isoDue = todo.due.trim().takeIf { ISO_DATE_REGEX.matches(it) }.orEmpty()
+            if (isoDue.isNotEmpty()) put("due_date", isoDue)
+        }
         put("list_name", todo.listName)
         put("sort_key", todo.sortKey)
-        put(
-            "subtasks",
-            JsonArray(
-                todo.steps.map { step ->
-                    buildJsonObject {
-                        put("text", step.text)
-                        put("done", step.done)
-                    }
-                },
-            ),
-        )
+        put("subtasks", encodeSubtasks(todo.steps))
     }
+
+    fun todoPatchPayload(existing: CachedTodo?, updated: CachedTodo): JsonObject {
+        if (existing == null) return todoPayload(updated)
+        return buildJsonObject {
+            if (existing.title != updated.title) put("title", updated.title)
+            if (existing.done != updated.done) put("done", updated.done)
+            val existingBucket = normalizeDueBucket(existing.bucket)
+            val updatedBucket = normalizeDueBucket(updated.bucket)
+            if (existing.due != updated.due || existingBucket != updatedBucket) {
+                put("due_bucket", updatedBucket)
+                if (updatedBucket == "none") {
+                    put("due_date", "")
+                } else {
+                    val isoDue = updated.due.trim().takeIf { ISO_DATE_REGEX.matches(it) }.orEmpty()
+                    if (isoDue.isNotEmpty()) put("due_date", isoDue)
+                }
+            }
+            if (existing.listName != updated.listName) put("list_name", updated.listName)
+            if (existing.steps.map { it.text to it.done } != updated.steps.map { it.text to it.done }) {
+                put("subtasks", encodeSubtasks(updated.steps))
+            }
+        }
+    }
+
+    private fun encodeSubtasks(steps: List<CachedTodoStep>): JsonArray = JsonArray(
+        steps.map { step ->
+            buildJsonObject {
+                put("text", step.text)
+                put("done", step.done)
+            }
+        },
+    )
 }

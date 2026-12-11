@@ -235,8 +235,9 @@ class SyncEngine(
         _status.update { it.copy(phase = SyncPhase.Syncing) }
         return try {
             val conflicts = pushOutbox(activeTransport)
-            flushPendingUploads(activeTransport)
+            val uploadFailure = flushPendingUploads(activeTransport)
             pullDelta(activeTransport)
+            if (uploadFailure != null) throw uploadFailure
             val now = clockMs()
             mutateSnapshot(durable = true) { cur -> cur.copy(lastSyncEpochMs = now) to Unit }
             syncing = false
@@ -300,11 +301,30 @@ class SyncEngine(
 
     private suspend fun pushOutbox(activeTransport: SyncTransport): List<String> {
         var mergedConflicts = _status.value.conflictCopies
+        var batchCap = MAX_PUSH_BATCH_SIZE
         while (true) {
             val snap = _snapshot.value
             if (snap.outbox.isEmpty()) break
-            val batch = snap.outbox.take(MAX_PUSH_BATCH_SIZE)
-            val resp = activeTransport.pushSync(snap.clientId, batch)
+            val batch = SyncWireMappers.selectPushBatch(snap.clientId, snap.outbox, batchCap, MAX_PUSH_BATCH_BYTES)
+            if (batch.size == 1 &&
+                SyncWireMappers.encodedPushBodyByteSize(snap.clientId, batch) > MAX_SERVER_PUSH_BODY_BYTES
+            ) {
+                quarantineOutboxOp(batch.single(), "Operation exceeds 4 MiB push limit")
+                batchCap = MAX_PUSH_BATCH_SIZE
+                continue
+            }
+            val resp = try {
+                activeTransport.pushSync(snap.clientId, batch)
+            } catch (err: TonaApiException) {
+                if (err.code != HTTP_PAYLOAD_TOO_LARGE) throw err
+                if (batch.size > 1) {
+                    batchCap = (batch.size / 2).coerceAtLeast(1)
+                } else {
+                    quarantineOutboxOp(batch.single(), err.message.orEmpty().ifBlank { "HTTP 413 payload too large" })
+                    batchCap = MAX_PUSH_BATCH_SIZE
+                }
+                continue
+            }
             val now = clockMs()
             val outcome = mutateSnapshot(durable = true) { cur ->
                 val applied = SyncMutations.applyPushBatch(cur, batch, resp, now)
@@ -324,8 +344,9 @@ class SyncEngine(
         return mergedConflicts
     }
 
-    private suspend fun flushPendingUploads(activeTransport: SyncTransport) {
+    private suspend fun flushPendingUploads(activeTransport: SyncTransport): Exception? {
         val queue = _snapshot.value.pendingUploads
+        var firstTransient: Exception? = null
         for (item in queue) {
             val bytes = withContext(ioDispatcher) { store.readUploadBlob(item.relativeFile) }
             if (bytes == null) {
@@ -334,16 +355,44 @@ class SyncEngine(
                 }
                 continue
             }
-            val uploaded = activeTransport.uploadDocument(item.filename, bytes)
-            withContext(ioDispatcher) { store.deleteUploadBlob(item.relativeFile) }
-            mutateSnapshot { cur ->
-                val cached = CachedDocument.fromDocumentItem(uploaded)
-                cur.copy(
-                    pendingUploads = cur.pendingUploads.filterNot { it.id == item.id },
-                    documents = listOf(cached) + cur.documents.filterNot { it.id == cached.id },
-                ) to Unit
+            try {
+                val uploaded = activeTransport.uploadDocument(item.filename, bytes)
+                withContext(ioDispatcher) { store.deleteUploadBlob(item.relativeFile) }
+                mutateSnapshot { cur ->
+                    val cached = CachedDocument.fromDocumentItem(uploaded)
+                    cur.copy(
+                        pendingUploads = cur.pendingUploads.filterNot { it.id == item.id },
+                        documents = listOf(cached) + cur.documents.filterNot { it.id == cached.id },
+                    ) to Unit
+                }
+            } catch (err: CancellationException) {
+                throw err
+            } catch (err: TonaApiException) {
+                if (err.code in PERMANENT_UPLOAD_ERROR_CODES) {
+                    quarantineUpload(item, err.message.orEmpty().ifBlank { "HTTP ${err.code}" })
+                } else if (firstTransient == null) {
+                    firstTransient = err
+                }
+            } catch (err: Exception) {
+                if (firstTransient == null) firstTransient = err
             }
         }
+        return firstTransient
+    }
+
+    private suspend fun quarantineOutboxOp(op: SyncOperation, reason: String) {
+        val notice = mutateSnapshot(durable = true) { cur ->
+            SyncMutations.quarantineOp(cur, op, reason, clockMs())
+        }
+        _status.update { it.copy(rejectedNotices = (it.rejectedNotices + notice).distinct()) }
+    }
+
+    private suspend fun quarantineUpload(upload: PendingUpload, reason: String) {
+        withContext(ioDispatcher) { store.deleteUploadBlob(upload.relativeFile) }
+        val notice = mutateSnapshot(durable = true) { cur ->
+            SyncMutations.quarantineUpload(cur, upload, reason, clockMs())
+        }
+        _status.update { it.copy(rejectedNotices = (it.rejectedNotices + notice).distinct()) }
     }
 
     private suspend fun pullDelta(activeTransport: SyncTransport) {
@@ -431,6 +480,10 @@ class SyncEngine(
 
     companion object {
         internal const val MAX_PUSH_BATCH_SIZE = 100
+        internal const val MAX_PUSH_BATCH_BYTES = 3 * 1024 * 1024
+        internal const val MAX_SERVER_PUSH_BODY_BYTES = 4 * 1024 * 1024
         private const val HTTP_GONE = 410
+        private const val HTTP_PAYLOAD_TOO_LARGE = 413
+        private val PERMANENT_UPLOAD_ERROR_CODES = setOf(400, 413, 415, 422)
     }
 }
