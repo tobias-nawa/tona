@@ -77,8 +77,9 @@ Technical details live in [how-it-works.md](../how-it-works.md#how-the-engine-co
 
 ## Updates and releases
 
-- `tona` checks for a release, installs it, restarts the server and goes back if it does not start; checks are off until
-  switched on ([update.md](update.md)).
+- `tona` checks for a release, installs it after your confirmation, restarts the server, and rolls back if it does not
+  start; `tona setup` enables daily signed checks by default, with opt-out on the Finish screen or via `--updates off`
+  ([update.md](update.md)).
 - Only releases with a minisign signature of the two maintainer keys compiled into the program are accepted
   ([engine/update/keys.h](../../engine/update/keys.h), main and spare keys set).
 - Releases are built reproducibly in a pinned container, attested, and published after the maintainer signs them locally

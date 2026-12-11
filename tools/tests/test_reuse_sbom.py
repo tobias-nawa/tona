@@ -87,17 +87,28 @@ def test_release_sbom_generates_deterministic_spdx23(tmp_path):
         "IBM Plex Sans",
         "NVIDIA CUDA Runtime (cudart_static)",
         "LLVM OpenMP Runtime (libomp)",
+        "LLVM OpenMP Runtime (libomp, Windows HIP)",
+        "PDFium",
         "go-stdlib",
+        "github.com/gen2brain/gav1d",
+        "github.com/mattn/go-isatty",
+        "github.com/ncruces/go-strftime",
         "modernc.org/sqlite",
         "modernc.org/libc",
+    ):
+        assert required in names, f"missing SBOM package {required!r}"
+    go_mod = (ROOT / "app/go.mod").read_text(encoding="utf-8")
+    for mod, _ver in sbom_mod.GO_REQ_RE.findall(go_mod):
+        assert mod in names, f"app/go.mod module {mod!r} missing from desktop SBOM"
+    for excluded in (
+        "transcribe.cpp",
+        "junit:junit",
+        "org.robolectric:robolectric",
         "com.squareup.okhttp3:okhttp",
         "com.google.zxing:core",
         "androidx.compose:compose-bom",
     ):
-        assert required in names, f"missing SBOM package {required!r}"
-    assert "transcribe.cpp" not in names
-    assert "junit:junit" not in names
-    assert "org.robolectric:robolectric" not in names
+        assert excluded not in names, f"unexpected package {excluded!r} in desktop SBOM"
     ids = {p["SPDXID"] for p in doc["packages"]}
     assert len(ids) == len(doc["packages"])
     for rel in doc["relationships"]:

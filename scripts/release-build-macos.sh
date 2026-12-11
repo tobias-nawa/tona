@@ -195,7 +195,15 @@ for f in tona-server tona tona-app tona-agent tona-parse libpdfium.dylib; do
     refs=$(otool -L "$out/$p-$f" | tail -n +2 | awk '{print $1}' | grep -v -e '^/usr/lib/' -e '^/System/' -e '^@loader_path/' || true)
     [ -z "$refs" ] || die "$f depends on files outside the system: $refs"
 done
-codesign --verify "$out/$p-tona-server" "$out/$p-libpdfium.dylib" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
+if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+    # Require Tona's official Apple Developer ID Application certificate anchored to Apple's root CA (matches scripts/install.sh).
+    req='anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.O] = "Tobias Nawa"'
+    codesign --verify --strict -R "$req" \
+        "$out/$p-tona-server" "$out/$p-libpdfium.dylib" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
+else
+    codesign --verify --strict \
+        "$out/$p-tona-server" "$out/$p-libpdfium.dylib" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
+fi
 
 own=$p-tona-LICENSES.txt
 {

@@ -173,6 +173,40 @@ def test_linux_release_builds_link_static_openssl_and_check_needed_libs() -> Non
         assert "libssl-dev" not in job
 
 
+def test_linux_openssl_is_reproducible_across_ci_and_verify_build() -> None:
+    openssl_script = (ROOT / "scripts/ci-openssl-linux.sh").read_text(encoding="utf-8")
+    assert "SOURCE_DATE_EPOCH" in openssl_script
+    assert "canonical_prefix=/opt/tona-openssl" in openssl_script
+    assert '"--prefix=$canonical_prefix"' in openssl_script
+    assert 'make DESTDIR="$work/destdir" install_sw' in openssl_script
+    assert "export ZERO_AR_DATE=1" in openssl_script
+
+    expected_args = "ci-openssl-linux.sh /var/tmp/tona-openssl /var/tmp/tona-openssl-build"
+    for job_name in ("build", "build-linux-cuda"):
+        job = _extract_job_block(ROOT / ".github/workflows/release.yml", job_name)
+        assert "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" in job
+        assert "export SOURCE_DATE_EPOCH" in job
+        assert f"scripts/{expected_args}" in job
+        assert 'echo "OPENSSL_ROOT_DIR=/var/tmp/tona-openssl" >> "$GITHUB_ENV"' in job
+
+    verify_script = (ROOT / "scripts/release-verify-build.sh").read_text(encoding="utf-8")
+    assert "SOURCE_DATE_EPOCH=$(git -C /src log -1 --format=%ct HEAD)" in verify_script
+    assert "export SOURCE_DATE_EPOCH" in verify_script
+    assert f"/src/scripts/{expected_args}" in verify_script
+    assert "OPENSSL_ROOT_DIR=/var/tmp/tona-openssl" in verify_script
+
+    cmake = (ROOT / "engine/CMakeLists.txt").read_text(encoding="utf-8")
+    release_block = _cmake_if_block(cmake, "NOT APPLE")
+    assert "-ffile-prefix-map=${OPENSSL_ROOT_DIR}=/openssl" in release_block
+
+
+def test_all_release_build_jobs_need_hw_preflight() -> None:
+    workflow = ROOT / ".github/workflows/release.yml"
+    for job_name in ("build", "build-linux-cuda", "build-macos", "build-windows", "build-windows-hip"):
+        job = _extract_job_block(workflow, job_name)
+        assert "    needs: hw-preflight\n" in job, f"release.yml job {job_name!r} is missing needs: hw-preflight"
+
+
 def test_desktop_release_workflow_is_decoupled_from_mobile() -> None:
     workflow_text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
     assert "\n  build-android:\n" not in workflow_text

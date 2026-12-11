@@ -5,17 +5,17 @@ Tona runs locally on your machine. It collects no telemetry, analytics, usage st
 ## What stays on your machine
 
 - **Inference and prompts:** Models run on your own GPU and CPU. Prompts, responses, and prompt caches stay on your machine (`tona-server` listens on `127.0.0.1:8662` by default).
-- **Chats, notes, and search index:** Everything in `tona-app` (chats, Markdown notes, and the local search index) is stored locally (`tona-app` listens on `127.0.0.1:8667` only).
-- **No accounts or background tracking:** Tona requires no account, creates no user ID, and never contacts external servers in the background.
+- **Chats, notes, and search index:** Everything in `tona-app` (chats, Markdown notes, and the local search index) is stored locally (`tona-app` listens on `127.0.0.1:8667` by default; `--lan` or `--host` expands the bind only when requested).
+- **No accounts or background tracking:** Tona requires no account, creates no user ID, and never sends telemetry or tracking data.
 
 ## Optional network requests
 
-Tona makes network requests only when you trigger or enable them:
+Tona makes network requests only for the actions below:
 
 | Action | Host | What is sent | Control |
 |---|---|---|---|
 | Model downloads (`tona setup`, `tona models get`) | `huggingface.co` (HTTPS) | Standard HTTPS file download; files are checked against pinned commits and SHA-256 hashes (Hugging Face sees your IP) | Explicit user action only |
-| Update checks (`tona update` or daily check) | `github.com` / GitHub Releases (HTTPS) | Downloads only `manifest.json` and `manifest.json.minisig` with no user identifier (GitHub sees your IP) | Off by default; opt-in during setup or via `tona update` ([docs/use/update.md](docs/use/update.md)) |
+| Update checks (`tona update` or daily check) | `github.com` / GitHub Releases (HTTPS) | Downloads only `manifest.json` and `manifest.json.minisig` with no user identifier (GitHub sees your IP) | Enabled by default during `tona setup`; opt out via the Finish screen checkbox, `--updates off`, or `c` in `tona` ([docs/use/update.md](docs/use/update.md)) |
 
 If you configure `tona-server` to listen beyond loopback (`0.0.0.0`) on your own network, traffic travels over plain HTTP unless you place an SSH tunnel or TLS reverse proxy in front of it ([SECURITY.md](SECURITY.md)).
 
@@ -27,7 +27,7 @@ The official Tona companion apps collect no telemetry, analytics, crash reports,
 - **On-device credentials and offline cache:** Session cookies and server URLs are stored locally in the iOS Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) or Android Keystore (AES-256-GCM), with Android cloud Auto Backup disabled (`android:allowBackup="false"`).
 - **Camera, microphone, biometrics, and local network:** Camera access (QR pairing and document scanning), microphone access (16 kHz WAV voice dictation), Face ID / Touch ID / BiometricPrompt lock, and local network / Bonjour / NSD discovery (`_tona._tcp`) stay strictly on-device and run only when you trigger them. Temporary voice recordings are deleted after upload or cancellation.
 - **Offline demo mode:** Selecting "Try offline demo" loads bundled sample data locally on your device and makes zero network requests.
-- **Deleting mobile data:** Use `Settings -> Sign out & disconnect` (or `Revoke all sessions`) inside the app to clear local credentials, or uninstall the app to remove all local caches.
+- **Deleting mobile data:** Use `Settings -> Sign out & disconnect` (or `Revoke all sessions` on iOS / `Sign out all devices` on Android and desktop) inside the app to clear local credentials, or uninstall the app to remove all local caches.
 
 ## Removing local data
 

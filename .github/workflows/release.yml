@@ -112,8 +112,12 @@ jobs:
         env:
           CC: gcc-14
         run: |
-          scripts/ci-openssl-linux.sh "$RUNNER_TEMP/openssl" "$RUNNER_TEMP/openssl-build"
-          echo "OPENSSL_ROOT_DIR=$RUNNER_TEMP/openssl" >> "$GITHUB_ENV"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)
+          export SOURCE_DATE_EPOCH
+          rm -rf /var/tmp/tona-openssl /var/tmp/tona-openssl-build
+          scripts/ci-openssl-linux.sh /var/tmp/tona-openssl /var/tmp/tona-openssl-build
+          echo "OPENSSL_ROOT_DIR=/var/tmp/tona-openssl" >> "$GITHUB_ENV"
       - name: Toolchain (ROCm 10.1, pinned with hashes)
         run: |
           python3 -m venv work/rocm-10.1
@@ -165,8 +169,12 @@ jobs:
         env:
           CC: gcc-14
         run: |
-          scripts/ci-openssl-linux.sh "$RUNNER_TEMP/openssl" "$RUNNER_TEMP/openssl-build"
-          echo "OPENSSL_ROOT_DIR=$RUNNER_TEMP/openssl" >> "$GITHUB_ENV"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)
+          export SOURCE_DATE_EPOCH
+          rm -rf /var/tmp/tona-openssl /var/tmp/tona-openssl-build
+          scripts/ci-openssl-linux.sh /var/tmp/tona-openssl /var/tmp/tona-openssl-build
+          echo "OPENSSL_ROOT_DIR=/var/tmp/tona-openssl" >> "$GITHUB_ENV"
       - name: CUDA toolkit 13.5.0 (pinned archives, sha256 checked)
         run: scripts/ci-linux-cuda-toolchain.sh "$RUNNER_TEMP/cuda-13.5.0" "$RUNNER_TEMP/cuda-dl"
       - name: Build the assets
@@ -402,6 +410,7 @@ jobs:
 
   build-windows-hip:
     name: build-windows-hip
+    needs: hw-preflight
     environment: release
     permissions:
       contents: read

@@ -30,42 +30,47 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-06
+## [1.0.0] - 2026-12-11
 
 ### Added
 
-- **Six launch models across AMD HIP, NVIDIA CUDA, and Apple Metal:**
-  - **Inkling 2 Mini** (11.9 GB, DSpark speculative drafter) — top coding and agent tool-calling model, running from 8 GB VRAM via zero-copy MoE offload and Metal Split-K attention.
-  - **Ornith 1.5 35B-A3B** (21.7 GB, built-in MTP drafter & vision) — fastest coding and quick agent turns, running from 8 GB VRAM.
-  - **Coder** (62.5 GB, MTP / DFlash2 drafter & vision) — large coding model for 64 GB RAM PCs.
-  - **Ministral 3 14B Instruct** (8.2 GB) — compact multilingual assistant fitting completely inside 12 GB VRAM or a 16 GB Mac.
-  - **Nemotron 3.5 Bolt 74B** (23.0 GB, LiLiCorr drafter) — deep knowledge, research, and long documents.
-  - **Kolibri 1.1 (`IQ2_XS`)** (21.3 GB) — fast Apache-2.0 German and English assistant with strong web search & RAG, fitting 32 GB RAM PCs and 32 GB Macs.
-- **Roofline optimizations across all three GPU backends:**
-  - **AMD HIP (`gfx1200`):** Waves A–D prefill and decode kernels (WMMA attention, LDS IQ LUTs, zero-drain async MoE routing, compact Q8_0 routers, GPU-direct bypass, NVFP4 `Raw<40>` matvec, and WMMA FP16 LiLiCorr scorer).
-  - **NVIDIA CUDA (`sm_89+`):** FP8 E4M3 prefill, `IQ1_M` support, batched Kolibri 1.1 prefill/GQA-12/CUDA Graph, and Ministral 3 GQA-4/FP8 kernels (up to 47.8x faster Kolibri 1.1 prefill on RTX 4090).
-  - **Apple Silicon Metal:** Superblock-coalesced matvec, 4-simdgroup FP16 prefill GEMM, GQA-4 FlashAttention-2, DeltaNet chunked prefill, `IQ1_M` / `IQ*` vectorized matvec, and `MTLDispatchTypeConcurrent` encoding across all architectures.
-  - **Qwen4-35B-A3B** architecture support (`Qwen4Format`, HIP and Metal kernels).
-- **Symmetric multilingual quality benchmark (`bench/quality/`):** 440 paired DE/EN/FR/ES items across knowledge, math, web-search calibration/hallucination traps, and instruction following.
-- **Continuous hardware fit:** `tona setup` sizes models continuously to your actual GPU VRAM and system RAM (from 8 GB / 12 GB desktop GPUs and 16 GB+ Apple silicon Macs up to 24 GB+ GPUs and 64 GB+ workstations) instead of fixed hardware buckets.
-- **Streamlined 4-step Setup Wizard (`tona setup`):** Tasks & Languages, Models (unified calm single-list view), Options, and Review — automatically skipping the hardware screen when your GPU and driver checks pass.
-- **One-line install per OS:** `install.sh` for Linux (auto-detecting AMD Radeon and NVIDIA GeForce) and Apple silicon macOS, plus `install.ps1` for Windows 11 — shipped inside each signed release, launching the signed `tona` binary from a temporary folder and cleaning up automatically.
-- **Shell tab completions & package-manager generators:** `tona completions bash|zsh|fish|powershell` for native CLI tab completion, plus `scripts/release-packaging.py` to generate Homebrew Tap formulas and WinGet manifests from release `SHA256SUMS`.
-- **OpenAI & Anthropic APIs, coding agents, and local app:** OpenAI (`/v1/chat/completions`) and Anthropic (`/v1/messages`) endpoints on `http://127.0.0.1:8662`, `tona api` quick-start, launchers for `tona claude`, `tona opencode`, `tona junie`, and `tona pi`, and the local browser app `tona-app` for chat and Markdown notes.
-- **Stepped Dynamic KV & single-pass async caching:** lower idle VRAM footprint and faster cold starts across backends.
+- **Seven LLM launch models across AMD HIP, NVIDIA CUDA, and Apple Metal:**
+  - **Inkling 2 Mini** (11.9 GB, DSpark speculative drafter): top coding and agent tool-calling model (64/78 coding, 32/32 tool calls), runs from 8 GB VRAM via zero-copy MoE offload and Metal Split-K attention.
+  - **Ornith 1.5 35B-A3B** (21.7 GB, built-in MTP drafter and vision): fastest decode (up to 494 tok/s on RTX 5090), multilingual knowledge and web search, runs from 8 GB VRAM.
+  - **Qwen4 35B-A3B** (34.9 GB, MTP drafter, 1M context, Apache-2.0): top 5-language knowledge (90.2% across DE/EN/FR/ES/IT) and C#/TS/Rust coding, runs from 8 GB VRAM + 64 GB RAM, 12-32 GB GPUs + 32 GB RAM, or 32 GB Macs.
+  - **Qwen Coder** (62.5 GB, MTP / DFlash2 drafter and vision): large coding model for 64 GB RAM PCs.
+  - **Ministral 3 14B Instruct** (8.2 GB, Apache-2.0): compact multilingual assistant fitting completely inside 12 GB VRAM or a 16 GB Mac.
+  - **Nemotron 3.5 Bolt 74B** (23.0 GB, LiLiCorr drafter): multilingual knowledge (#1 Italian at 90.9%) and instruction following (96.0%), runs from 8 GB VRAM.
+  - **Kolibri 1.1 (`IQ2_XS`)** (21.3 GB, Apache-2.0): German and English assistant with 99.0% web search accuracy, runs from 8 GB VRAM + 64 GB RAM, 12-32 GB GPUs + 32 GB RAM, or 32 GB Macs.
+- **Native offline audio and local OCR:**
+  - Speech-to-text and speaker diarization (`tona transcribe`, `/v1/audio/transcriptions`) running **Parakeet Ultra** (0.7 GB, 57x real-time on CPU, CC-BY-4.0), **Cohere Transcribe 2.0** (2.4 GB, 2.56% DE / 3.54% EN WER, Apache-2.0), and **Nemotron-3-Diarization** (109 MB, OpenMDW-1.1) with zero `ffmpeg` or `libtranscribe` dependencies.
+  - Local document and image OCR (`tona ocr` and `tona-app` scanned-page OCR) using **Granite Docling V2** (500M / 2B, Apache-2.0) with DocLang XML and OTSL table extraction.
+- **Platform GPU backends and roofline optimizations:**
+  - **AMD HIP (`gfx1101`, `gfx1200`, `gfx1201`) on Linux and Windows (`windows-x86_64-hip-*`):** Waves A-D prefill and decode kernels (WMMA attention, LDS IQ LUTs, zero-drain async MoE routing, compact Q8_0 routers, GPU-direct bypass, NVFP4 `Raw<40>` matvec, and WMMA FP16 LiLiCorr scorer).
+  - **NVIDIA CUDA (`sm_80+`) on Linux and Windows:** FP8 E4M3 prefill, `IQ1_M` support, batched Kolibri 1.1 prefill/GQA-12/CUDA Graph, and Ministral 3 GQA-4/FP8 kernels (up to 47.8x faster Kolibri 1.1 prefill on RTX 4090).
+  - **Apple Silicon Metal:** superblock-coalesced matvec, 4-simdgroup FP16 prefill GEMM, GQA-4 FlashAttention-2, DeltaNet chunked prefill, `IQ1_M` / `IQ*` vectorized matvec, and `MTLDispatchTypeConcurrent` encoding across all seven LLM architectures.
+- **Symmetric multilingual quality benchmark (`bench/quality/`):** 550 paired DE/EN/FR/ES/IT items across knowledge (300), math (100), web-search calibration and hallucination traps (100), and instruction following (50).
+- **Continuous hardware fit and 2-step setup wizard (`tona setup`):** sizes models continuously to actual GPU VRAM and system RAM (from 8 GB / 12 GB GPUs and 16 GB Macs up to 32 GB+ GPUs and 64 GB+ workstations), with two pre-filled steps (Languages & Coding, Recommended with all models inline) plus Options behind `o` (automatically skipping the hardware screen when GPU and driver checks pass).
+- **One-line install per OS and WSL2 (experimental):** `install.sh` for Linux (AMD Radeon, NVIDIA GeForce, and `--wsl` for WSL2) and Apple silicon macOS, plus `install.ps1` for Windows 11 (NVIDIA CUDA and AMD Radeon HIP `windows-x86_64-hip-*`), shipped inside each signed release.
+- **OpenAI, Anthropic, and Tona APIs, coding agents, and local workspace:**
+  - OpenAI (`/v1/chat/completions`, `/v1/audio/transcriptions`), Anthropic (`/v1/messages`), and versioned Tona (`/tona/v1/*`) endpoints on `http://127.0.0.1:8662`, Lookback v2 background context compaction, `tona api` quick-start, and launchers for `tona claude`, `tona opencode`, `tona junie`, and `tona pi`.
+  - Local workspace `tona-app` (chat, Canvas widgets, Markdown notes, interactive Knowledge Graph, approved web search, encrypted local/S3/WebDAV/SFTP backups, folder-first Documents workspace, spreadsheets and charts), sandboxed document parser `tona-parse` with pinned PDFium, and background scheduler/notification daemon `tona-agent`.
+  - Native **iOS/iPadOS and Android companion apps** (`mobile-v*`) with QR device pairing, offline-first sync for notes and todos, voice dictation, camera document scanning, and LAN or HTTPS access to `tona-app`.
+- **Shell tab completions and package-manager generators:** `tona completions bash|zsh|fish|powershell`, plus `scripts/release-packaging.py` for Homebrew Tap formulas and WinGet manifests from release `SHA256SUMS`.
+- **Stepped Dynamic KV, single-pass async caching, and desktop memory protection:** lower idle VRAM footprint, faster cold starts, dynamic VRAM reserve, and Apple Metal unified-memory arena governor.
 
 ### Security
 
-- **Hardware-backed release signing:** Offline minisign release keys (`release/main.pub`, backup `release/backup.pub`) moved to YubiKey 5 PIV Ed25519 hardware tokens (`scripts/release_sign_yubikey.py`).
-- **Native OS code signing:** Apple Developer ID + notarization on macOS (`macos-arm64-*`) and Authenticode via Microsoft Azure Artifact Signing on Windows (`windows-x86_64-*`, `windows-x86_64-cuda-*`).
-- **Supply-chain & MitM documentation:** Published full defense matrix and 3-command user verification instructions in `SECURITY.md` and `CODE_SIGNING_POLICY.md`.
+- **Hardware-backed release signing:** offline minisign release keys (`release/main.pub`, backup `release/backup.pub`) on YubiKey 5 PIV Ed25519 hardware tokens (`scripts/release_sign_yubikey.py`).
+- **Native OS code signing:** Apple Developer ID and notarization on macOS (`macos-arm64-*`), Authenticode via Microsoft Azure Artifact Signing on Windows (`windows-x86_64-*`, `windows-x86_64-cuda-*`, `windows-x86_64-hip-*`), and signed iOS/Android companion releases (`mobile-v*`).
+- **SBOM, build provenance, and MitM documentation:** deterministic SPDX 2.3 SBOMs (`tona-sbom.spdx.json` and `tona-mobile-v<version>-sbom.spdx.json`) with GitHub build and SBOM attestations, plus full defense matrix and 3-command verification instructions in `SECURITY.md` and `CODE_SIGNING_POLICY.md`.
 
 ### Changed
 
-- Switched default Kolibri 1.1 recommendation from `Q4_K_M` (45.5 GB) to `IQ2_XS` (21.3 GB) based on symmetric 440-item multilingual quality evaluation (2.1x less memory, 1.9x faster, within 2.7 pp of `Q4_K_M`).
-- Persisted the installed server platform in `state.json` so `tona update` and `tona --version` always follow the active GPU backend.
-- Rewrote user-facing documentation in plain English and aligned all model/platform tables to v1.0.0.
-- Linux release builds run inside a pinned Ubuntu 24.04 container (`glibc 2.39`, `g++-14`) matching `scripts/release-verify-build.sh` (with rootless Podman SELinux compatibility).
+- Switched default Kolibri 1.1 recommendation from `Q4_K_M` (45.5 GB) to `IQ2_XS` (21.3 GB) based on symmetric multilingual quality evaluation (2.1x less memory, 1.9x faster, within 2.7 pp of `Q4_K_M`).
+- Persisted the installed server platform in `state.json` so `tona update` and `tona --version` follow the active GPU backend.
+- Rewrote user-facing documentation in plain US English and aligned model and platform tables to v1.0.0.
+- Linux release builds run inside a pinned Ubuntu 24.04 container (`glibc 2.39`, `g++-14`) with reproducible static OpenSSL 3.5.10 matching `scripts/release-verify-build.sh` (with rootless Podman SELinux compatibility).
 
 ## [0.1.0] - 2026-11-27
 

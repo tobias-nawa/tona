@@ -37,11 +37,11 @@ Release procedure and manual verification commands: [docs/maintain/release.md](d
 
 ## Privacy policy
 
-- **Zero telemetry:** Tona collects no telemetry, analytics, usage metrics, or crash reports. It never contacts external servers in the background.
+- **Zero telemetry:** Tona collects no telemetry, analytics, usage metrics, or crash reports. It never sends telemetry or tracking data in the background.
 - **100% local inference and data:** Prompts, chats, notes, and local search indexes stay on the user's machine. Both `tona-server` and `tona-app` listen on `127.0.0.1` loopback by default.
 - **Optional network calls (user-controlled only):**
   1. **Model downloads:** Downloads from Hugging Face (`huggingface.co`, HTTPS, pinned commit and SHA-256) run only when explicitly requested by the user (`tona setup`, `tona models get`).
-  2. **Update checks:** Daily checks against GitHub Releases fetch only `manifest.json` and `manifest.json.minisig` with no user identifier. Update checks are off by default and enabled only when the user opts in during setup or runs `tona update` ([docs/use/update.md](docs/use/update.md)).
+  2. **Update checks:** Daily signed checks against GitHub Releases fetch only `manifest.json` and `manifest.json.minisig` with no user identifier and never install without user confirmation. `tona setup` enables daily checks by default; users can opt out via the Finish screen checkbox, `--updates off`, or `c` in `tona` ([docs/use/update.md](docs/use/update.md)).
 
 Full user-facing privacy policy: [PRIVACY.md](PRIVACY.md).
 

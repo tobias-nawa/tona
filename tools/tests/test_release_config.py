@@ -82,6 +82,17 @@ def test_release_build_macos_enforces_require_signing_and_keeps_local_dry_run() 
     assert "codesign --force --sign -" in text
 
 
+def test_release_build_macos_verifies_developer_id_signer_pin() -> None:
+    install_sh = (ROOT / "scripts/install.sh").read_text(encoding="utf-8")
+    macos_sh = (ROOT / "scripts/release-build-macos.sh").read_text(encoding="utf-8")
+    req_match = re.search(r"req='([^']+)'", install_sh)
+    assert req_match, "designated requirement req='...' not found in scripts/install.sh"
+    req = req_match.group(1)
+    assert 'certificate leaf[subject.O] = "Tobias Nawa"' in req
+    assert f"req='{req}'" in macos_sh
+    assert 'codesign --verify --strict -R "$req"' in macos_sh
+
+
 def test_release_build_macos_compiles_and_ships_assets_car() -> None:
     script = (ROOT / "scripts/release-build-macos.sh").read_text(encoding="utf-8")
     assert 'tools/gen_app_icons.py" --appiconset' in script
