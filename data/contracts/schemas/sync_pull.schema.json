@@ -5,6 +5,7 @@
   "description": "Response payload returned by GET /api/sync?since=<cursor>&epoch=<epoch>.",
   "type": "object",
   "required": [
+    "protocol_version",
     "cursor",
     "server_time",
     "todos",
@@ -13,6 +14,10 @@
     "chats"
   ],
   "properties": {
+    "protocol_version": {
+      "type": "integer",
+      "const": 1
+    },
     "cursor": {
       "type": "integer",
       "minimum": 0

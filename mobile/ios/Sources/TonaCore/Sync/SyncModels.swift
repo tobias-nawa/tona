@@ -3,6 +3,10 @@
 
 import Foundation
 
+public enum SyncProtocol {
+    public static let version = 1
+}
+
 public enum SyncOpKind: String, Codable, Equatable, Sendable {
     case todoUpsert = "todo.upsert"
     case todoPatch = "todo.patch"
@@ -111,17 +115,34 @@ public struct SyncOperation: Codable, Equatable, Identifiable, Sendable {
 }
 
 public struct SyncPushRequest: Codable, Equatable, Sendable {
+    public let protocolVersion: Int
     public let clientID: String
     public let ops: [SyncOperation]
 
     enum CodingKeys: String, CodingKey {
-        case ops
+        case protocolVersion = "protocol_version"
         case clientID = "client_id"
+        case ops
     }
 
-    public init(clientID: String, ops: [SyncOperation]) {
+    public init(protocolVersion: Int = SyncProtocol.version, clientID: String, ops: [SyncOperation]) {
+        self.protocolVersion = protocolVersion
         self.clientID = clientID
         self.ops = ops
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.protocolVersion = try container.decodeIfPresent(Int.self, forKey: .protocolVersion) ?? SyncProtocol.version
+        self.clientID = try container.decode(String.self, forKey: .clientID)
+        self.ops = try container.decode([SyncOperation].self, forKey: .ops)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(protocolVersion, forKey: .protocolVersion)
+        try container.encode(clientID, forKey: .clientID)
+        try container.encode(ops, forKey: .ops)
     }
 }
 
@@ -136,13 +157,11 @@ public struct SyncPushResultItem: Codable, Equatable, Sendable {
     public let message: String?
 
     enum CodingKeys: String, CodingKey {
-        case status, rev, message, error
+        case status, error
         case opID = "op_id"
         case entityID = "entity_id"
-        case syncRev = "sync_rev"
         case noteRev = "note_rev"
         case conflictPath = "conflict_path"
-        case conflictCopy = "conflict_copy"
     }
 
     public init(
@@ -171,36 +190,21 @@ public struct SyncPushResultItem: Codable, Equatable, Sendable {
         self.status = try container.decode(String.self, forKey: .status)
         self.entityID = try container.decodeIfPresent(String.self, forKey: .entityID)
 
-        let decodedNoteRev = try? container.decodeIfPresent(Int64.self, forKey: .noteRev)
-        let decodedRevInt = try? container.decodeIfPresent(Int64.self, forKey: .rev)
-        let decodedRevStr = try? container.decodeIfPresent(String.self, forKey: .rev)
-
+        let decodedNoteRev = try container.decodeIfPresent(Int64.self, forKey: .noteRev)
         if let nRev = decodedNoteRev, nRev > 0 {
             self.noteRev = nRev
-        } else if let rInt = decodedRevInt, rInt > 0 {
-            self.noteRev = rInt
-        } else {
-            self.noteRev = nil
-        }
-
-        if let strRev = decodedRevStr, !strRev.isEmpty {
-            self.rev = strRev
-        } else if let rInt = decodedRevInt, rInt > 0 {
-            self.rev = String(rInt)
-        } else if let nRev = decodedNoteRev, nRev > 0 {
             self.rev = String(nRev)
         } else {
+            self.noteRev = nil
             self.rev = nil
         }
+        self.syncRev = nil
 
-        self.syncRev = try container.decodeIfPresent(Int64.self, forKey: .syncRev)
-        let cp1 = try container.decodeIfPresent(String.self, forKey: .conflictPath)
-        let cp2 = try container.decodeIfPresent(String.self, forKey: .conflictCopy)
-        let resolvedConflict = (cp1?.isEmpty == false) ? cp1 : ((cp2?.isEmpty == false) ? cp2 : nil)
-        self.conflictCopy = resolvedConflict
-        let err1 = try container.decodeIfPresent(String.self, forKey: .error)
-        let err2 = try container.decodeIfPresent(String.self, forKey: .message)
-        self.message = (err1?.isEmpty == false) ? err1 : err2
+        let rawConflict = try container.decodeIfPresent(String.self, forKey: .conflictPath)
+        self.conflictCopy = (rawConflict?.isEmpty == false) ? rawConflict : nil
+
+        let rawError = try container.decodeIfPresent(String.self, forKey: .error)
+        self.message = (rawError?.isEmpty == false) ? rawError : nil
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -208,9 +212,7 @@ public struct SyncPushResultItem: Codable, Equatable, Sendable {
         try container.encode(opID, forKey: .opID)
         try container.encode(status, forKey: .status)
         try container.encodeIfPresent(entityID, forKey: .entityID)
-        try container.encodeIfPresent(rev, forKey: .rev)
         try container.encodeIfPresent(noteRev, forKey: .noteRev)
-        try container.encodeIfPresent(syncRev, forKey: .syncRev)
         try container.encodeIfPresent(conflictCopy, forKey: .conflictPath)
         try container.encodeIfPresent(message, forKey: .error)
     }
@@ -220,7 +222,7 @@ public struct SyncPushResultItem: Codable, Equatable, Sendable {
     }
 
     public var isConflictCopy: Bool {
-        status == "conflict_copy" || status == "conflict"
+        status == "conflict_copy"
     }
 
     public var isCompleted: Bool {
@@ -240,41 +242,80 @@ public struct SyncPushResultItem: Codable, Equatable, Sendable {
 }
 
 public struct SyncPushResponse: Codable, Equatable, Sendable {
+    public let protocolVersion: Int
     public let cursor: Int64?
+    public let serverTime: String?
     public let results: [SyncPushResultItem]
 
-    public init(cursor: Int64? = nil, results: [SyncPushResultItem]) {
+    enum CodingKeys: String, CodingKey {
+        case protocolVersion = "protocol_version"
+        case cursor
+        case serverTime = "server_time"
+        case results
+    }
+
+    public init(
+        protocolVersion: Int = SyncProtocol.version,
+        cursor: Int64? = nil,
+        serverTime: String? = nil,
+        results: [SyncPushResultItem]
+    ) {
+        self.protocolVersion = protocolVersion
         self.cursor = cursor
+        self.serverTime = serverTime
         self.results = results
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.protocolVersion = try container.decodeIfPresent(Int.self, forKey: .protocolVersion) ?? SyncProtocol.version
+        self.cursor = try container.decodeIfPresent(Int64.self, forKey: .cursor)
+        self.serverTime = try container.decodeIfPresent(String.self, forKey: .serverTime)
+        self.results = try container.decodeIfPresent([SyncPushResultItem].self, forKey: .results) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(protocolVersion, forKey: .protocolVersion)
+        try container.encodeIfPresent(cursor, forKey: .cursor)
+        try container.encodeIfPresent(serverTime, forKey: .serverTime)
+        try container.encode(results, forKey: .results)
     }
 }
 
 public struct SyncPullResponse: Codable, Equatable, Sendable {
+    public let protocolVersion: Int
     public let cursor: Int64
     public let epoch: String?
     public let reset: Bool
+    public let serverTime: String?
     public let todos: [TodoItem]
     public let notes: [CachedNote]
     public let documents: [TonaDocument]
     public let chats: [ChatMeta]
 
     enum CodingKeys: String, CodingKey {
+        case protocolVersion = "protocol_version"
         case cursor, epoch, reset, todos, notes, documents, chats
-        case workspaceEpoch = "workspace_epoch"
+        case serverTime = "server_time"
     }
 
     public init(
+        protocolVersion: Int = SyncProtocol.version,
         cursor: Int64,
         epoch: String? = nil,
         reset: Bool = false,
+        serverTime: String? = nil,
         todos: [TodoItem] = [],
         notes: [CachedNote] = [],
         documents: [TonaDocument] = [],
         chats: [ChatMeta] = []
     ) {
+        self.protocolVersion = protocolVersion
         self.cursor = cursor
         self.epoch = epoch
         self.reset = reset
+        self.serverTime = serverTime
         self.todos = todos
         self.notes = notes
         self.documents = documents
@@ -283,11 +324,12 @@ public struct SyncPullResponse: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.protocolVersion = try container.decodeIfPresent(Int.self, forKey: .protocolVersion) ?? SyncProtocol.version
         self.cursor = try container.decodeIfPresent(Int64.self, forKey: .cursor) ?? 0
-        let directEpoch = try container.decodeIfPresent(String.self, forKey: .epoch)
-        let fallbackEpoch = try container.decodeIfPresent(String.self, forKey: .workspaceEpoch)
-        self.epoch = (directEpoch?.isEmpty == false) ? directEpoch : ((fallbackEpoch?.isEmpty == false) ? fallbackEpoch : nil)
+        let rawEpoch = try container.decodeIfPresent(String.self, forKey: .epoch)
+        self.epoch = (rawEpoch?.isEmpty == false) ? rawEpoch : nil
         self.reset = try container.decodeIfPresent(Bool.self, forKey: .reset) ?? false
+        self.serverTime = try container.decodeIfPresent(String.self, forKey: .serverTime)
         self.todos = try container.decodeIfPresent([TodoItem].self, forKey: .todos) ?? []
         self.notes = try container.decodeIfPresent([CachedNote].self, forKey: .notes) ?? []
         self.documents = try container.decodeIfPresent([TonaDocument].self, forKey: .documents) ?? []
@@ -296,11 +338,13 @@ public struct SyncPullResponse: Codable, Equatable, Sendable {
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(protocolVersion, forKey: .protocolVersion)
         try container.encode(cursor, forKey: .cursor)
         try container.encodeIfPresent(epoch, forKey: .epoch)
         if reset {
             try container.encode(reset, forKey: .reset)
         }
+        try container.encodeIfPresent(serverTime, forKey: .serverTime)
         try container.encode(todos, forKey: .todos)
         try container.encode(notes, forKey: .notes)
         try container.encode(documents, forKey: .documents)

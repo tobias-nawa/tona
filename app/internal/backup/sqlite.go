@@ -124,23 +124,34 @@ func CheckSQLiteIntegrity(dbPath string) error {
 	return nil
 }
 
-// rotateWorkspaceEpochIfPresent replaces workspace_epoch in todos.db's sync_meta table with a fresh UUIDv4
+// rotateWorkspaceEpochs replaces workspace_epoch in sync.db (and legacy todos.db when present)
 // so mobile sync clients detect backup restores and rollbacks and perform a clean full resync.
-func rotateWorkspaceEpochIfPresent(todosDBPath string) error {
-	info, err := os.Lstat(todosDBPath)
+func rotateWorkspaceEpochs(dataDir string) error {
+	for _, name := range []string{"sync.db", "todos.db"} {
+		if err := rotateWorkspaceEpochIfPresent(filepath.Join(dataDir, name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rotateWorkspaceEpochIfPresent replaces workspace_epoch in dbPath's sync_meta table with a fresh UUIDv4
+// so mobile sync clients detect backup restores and rollbacks and perform a clean full resync.
+func rotateWorkspaceEpochIfPresent(dbPath string) error {
+	info, err := os.Lstat(dbPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil || !info.Mode().IsRegular() {
 		return err
 	}
-	absPath, err := filepath.Abs(todosDBPath)
+	absPath, err := filepath.Abs(dbPath)
 	if err != nil {
 		return err
 	}
 	db, err := sql.Open("sqlite", buildSQLiteDSN(absPath))
 	if err != nil {
-		return fmt.Errorf("open todos.db for epoch rotation: %w", err)
+		return fmt.Errorf("open %s for epoch rotation: %w", filepath.Base(dbPath), err)
 	}
 	db.SetMaxOpenConns(1)
 	defer func() { _ = db.Close() }()

@@ -14,6 +14,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/syncstore"
 	"github.com/tobias-nawa/tona/app/internal/todos"
 )
 
@@ -26,15 +27,22 @@ func newTodoFixture(t *testing.T, engURL string) (*fixture, *todos.Store, *docum
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ds.Close() })
+	ss, err := syncstore.Open(filepath.Join(dir, "sync.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ss.Close() })
 	ts, err := todos.Open(filepath.Join(dir, "todos.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ts.Close() })
 	ts.SetSources(f.notes, ds)
+	ts.SetSyncStore(ss)
 
 	f.cfg.Documents = ds
 	f.cfg.Todos = ts
+	f.cfg.Sync = ss
 	f.cfg.ChatAgent.Documents = ds
 	f.cfg.ChatAgent.Todos = ts
 	f.h = New(f.cfg)

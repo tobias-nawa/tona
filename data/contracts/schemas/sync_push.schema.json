@@ -43,6 +43,7 @@
       "type": "object",
       "required": ["client_id", "ops"],
       "properties": {
+        "protocol_version": { "type": "integer", "const": 1 },
         "client_id": { "type": "string", "maxLength": 128 },
         "ops": {
           "type": "array",
@@ -67,8 +68,9 @@
     },
     "PushResponse": {
       "type": "object",
-      "required": ["cursor", "server_time", "results"],
+      "required": ["protocol_version", "cursor", "server_time", "results"],
       "properties": {
+        "protocol_version": { "type": "integer", "const": 1 },
         "cursor": { "type": "integer", "minimum": 0 },
         "server_time": { "type": "string", "format": "date-time" },
         "results": {

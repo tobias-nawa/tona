@@ -12,12 +12,16 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 internal object SyncWireMappers {
+    const val SYNC_PROTOCOL_VERSION = 1
+
     fun encodePushBody(clientId: String, ops: List<SyncOperation>): String = buildJsonObject {
+        put("protocol_version", SYNC_PROTOCOL_VERSION)
         put("client_id", clientId)
         put("ops", buildJsonArray { ops.forEach { add(encodePushOp(it)) } })
     }.toString()
@@ -57,7 +61,8 @@ internal object SyncWireMappers {
     }
 
     fun parsePushResponse(root: JsonObject): SyncPushResponse {
-        val arr = (root["results"] as? JsonArray) ?: (root["applied"] as? JsonArray) ?: JsonArray(emptyList())
+        val protocolVersion = root.int("protocol_version", SYNC_PROTOCOL_VERSION)
+        val arr = (root["results"] as? JsonArray) ?: JsonArray(emptyList())
         val results = arr.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
             val opId = obj.str("op_id").ifBlank { return@mapNotNull null }
@@ -65,21 +70,19 @@ internal object SyncWireMappers {
             SyncPushOpResult(
                 opId = opId,
                 status = status,
-                rev = obj.long("note_rev", obj.long("rev", 0L)),
-                conflictCopyPath = obj.str("conflict_path")
-                    .ifBlank { obj.str("conflict_copy") }
-                    .ifBlank { obj.str("conflict_copy_path") }
-                    .ifBlank { null },
+                rev = obj.long("note_rev", 0L),
+                conflictCopyPath = obj.str("conflict_path").ifBlank { null },
                 error = obj.str("error").ifBlank { null },
             )
         }
-        val cursor = root.long("server_cursor", root.long("cursor", 0L))
-        return SyncPushResponse(results = results, serverCursor = cursor)
+        val cursor = root.long("cursor", 0L)
+        return SyncPushResponse(results = results, serverCursor = cursor, protocolVersion = protocolVersion)
     }
 
     fun parseDeltaResponse(root: JsonObject): SyncDeltaResponse {
-        val cursor = root.long("cursor", root.long("server_cursor", 0L))
-        val epoch = root.str("epoch").ifBlank { root.str("workspace_epoch") }
+        val protocolVersion = root.int("protocol_version", SYNC_PROTOCOL_VERSION)
+        val cursor = root.long("cursor", 0L)
+        val epoch = root.str("epoch")
         val reset = root.bool("reset")
         val todos = (root["todos"] as? JsonArray).orEmpty().mapNotNull { parseCachedTodo(it as? JsonObject) }
         val notes = (root["notes"] as? JsonArray).orEmpty().mapNotNull { parseCachedNote(it as? JsonObject) }
@@ -93,6 +96,7 @@ internal object SyncWireMappers {
             notes = notes,
             documents = docs,
             chats = chats,
+            protocolVersion = protocolVersion,
         )
     }
 
@@ -106,21 +110,21 @@ internal object SyncWireMappers {
         }.toMap()
         val steps = (obj["subtasks"] as? JsonArray).orEmpty().mapNotNull { st ->
             val so = st as? JsonObject ?: return@mapNotNull null
-            CachedTodoStep(text = so.str("text").ifBlank { so.str("title") }, done = so.bool("done"))
+            CachedTodoStep(text = so.str("text"), done = so.bool("done"))
         }
         val deletedEl = obj["deleted_at"]?.jsonPrimitive
         val deletedAt = parseTimestampMs(deletedEl?.contentOrNull, deletedEl?.longOrNull)
         return CachedTodo(
             id = id,
             title = obj.str("title"),
-            done = obj.bool("done") || obj.str("status") == "done",
+            done = obj.bool("done"),
             bucket = obj.str("due_bucket").ifBlank { "today" },
-            due = obj.str("due_date").ifBlank { obj.str("due") },
+            due = obj.str("due_date"),
             listName = obj.str("list_name").ifBlank { "General" },
             sortKey = obj.str("sort_key").ifBlank { "V" },
             fieldClocks = clocks,
             deletedAt = deletedAt,
-            syncRev = obj.long("sync_rev", obj.long("rev", 0L)),
+            syncRev = obj.long("sync_rev", 0L),
             sourceType = obj.str("source_kind").ifBlank { null },
             sourceId = obj.str("source_ref").ifBlank { null },
             sourceLabel = obj.str("source_label").ifBlank { null },
@@ -132,26 +136,18 @@ internal object SyncWireMappers {
         if (obj == null) return null
         val path = obj.str("path").ifBlank { return null }
         val deleted = obj.bool("deleted")
-        val title = obj.str("title").ifBlank { obj.str("name").ifBlank { path.substringAfterLast('/') } }
-        val content = obj.str("content").ifBlank { obj.str("text") }
-        val syncRev = obj.long("sync_rev", obj.long("rev", 0L))
-        val rawRev = obj.str("rev")
-        val contentRev = obj.str("content_rev").ifBlank { if (rawRev.toLongOrNull() == null) rawRev else "" }
-        val updatedAt = obj.long("updated_at_ms", obj.long("updated_at", 0L))
+        val updatedEl = obj["updated_at"]?.jsonPrimitive
+        val updatedAt = parseTimestampMs(updatedEl?.contentOrNull, updatedEl?.longOrNull) ?: 0L
         return CachedNote(
-            id = obj.str("id").ifBlank { path },
+            id = path,
             path = path,
-            title = title,
-            content = content,
-            syncRev = syncRev,
-            contentRev = contentRev,
+            title = path.substringAfterLast('/'),
+            content = "",
+            syncRev = obj.long("rev", 0L),
+            contentRev = "",
             updatedAt = updatedAt,
-            updatedLabel = obj.str("updated").ifBlank { CachedNote.LABEL_RECENT },
-            versions = if (content.isNotEmpty()) {
-                listOf(CachedNoteVersion("current", CachedNote.LABEL_CURRENT, content))
-            } else {
-                emptyList()
-            },
+            updatedLabel = CachedNote.LABEL_RECENT,
+            versions = emptyList(),
             deleted = deleted,
         )
     }
@@ -179,6 +175,9 @@ internal object SyncWireMappers {
 
     private fun JsonObject.bool(key: String): Boolean =
         this[key]?.jsonPrimitive?.booleanOrNull ?: false
+
+    private fun JsonObject.int(key: String, fallback: Int): Int =
+        this[key]?.jsonPrimitive?.intOrNull ?: fallback
 
     private fun JsonObject.long(key: String, fallback: Long): Long =
         this[key]?.jsonPrimitive?.longOrNull ?: fallback

@@ -11,7 +11,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/sources"
-	"github.com/tobias-nawa/tona/app/internal/todos"
+	"github.com/tobias-nawa/tona/app/internal/syncstore"
 )
 
 // maxNoteBody: a page of notes.MaxNoteBytes can grow six-fold in JSON (\u00XX), plus the envelope. The text is
@@ -83,14 +83,14 @@ func (s *api) noteSave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) attachNoteSyncRev(pg *notes.Page) {
-	if s.cfg.Todos == nil || s.cfg.Notes == nil || pg.Virtual || pg.Scope == notes.ScopeLocal {
+	if s.cfg.Sync == nil || s.cfg.Notes == nil || pg.Virtual || pg.Scope == notes.ScopeLocal {
 		return
 	}
 	info, isLocal, err := s.cfg.Notes.PageSyncInfo(pg.Path)
 	if err != nil || isLocal {
 		return
 	}
-	rev, err := s.cfg.Todos.SyncNoteRev(todos.NoteLiveState{
+	rev, err := s.cfg.Sync.SyncNoteRev(syncstore.NoteLiveState{
 		Path:         info.Path,
 		ContentHash:  info.ContentRev,
 		VersionCount: info.VersionCount,

@@ -5,6 +5,7 @@
     {
       "name": "incremental_delta_with_tombstones",
       "payload": {
+        "protocol_version": 1,
         "cursor": 42,
         "epoch": "01960000-0000-7000-8000-000000000001",
         "reset": false,
@@ -99,6 +100,7 @@
         ]
       },
       "expected": {
+        "protocol_version": 1,
         "cursor": 42,
         "epoch": "01960000-0000-7000-8000-000000000001",
         "reset": false,
@@ -115,6 +117,7 @@
     {
       "name": "epoch_reset_snapshot",
       "payload": {
+        "protocol_version": 1,
         "cursor": 7,
         "epoch": "01960000-0000-7000-8000-000000000002",
         "reset": true,
@@ -146,6 +149,7 @@
         "chats": []
       },
       "expected": {
+        "protocol_version": 1,
         "cursor": 7,
         "epoch": "01960000-0000-7000-8000-000000000002",
         "reset": true,
@@ -164,6 +168,7 @@
     {
       "name": "all_operation_statuses",
       "payload": {
+        "protocol_version": 1,
         "cursor": 45,
         "server_time": "2026-12-09T14:01:00Z",
         "results": [
@@ -199,6 +204,7 @@
         ]
       },
       "expected": {
+        "protocol_version": 1,
         "cursor": 45,
         "result_count": 4,
         "conflict_op_id": "op-conflict-3",

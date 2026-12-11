@@ -19,6 +19,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/migrate"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/syncstore"
 )
 
 // Source kinds for unified workspace todos.
@@ -193,6 +194,7 @@ type Store struct {
 	now       func() time.Time
 	notes     *notes.Store
 	docs      *documents.Store
+	sync      *syncstore.Store
 	maxTodos  int
 	noteCache *noteTodoCache
 	virtSync  virtualSyncState
@@ -249,6 +251,15 @@ func (s *Store) SetSources(n *notes.Store, d *documents.Store) {
 	if s.noteCache != nil {
 		s.noteCache.reset()
 	}
+}
+
+// SetSyncStore wires the workspace sync.db store so todo writes advance the shared cursor
+// and virtual todo reconciliation records revisions in sync.db instead of todos.db.
+func (s *Store) SetSyncStore(ss *syncstore.Store) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sync = ss
+	s.virtSync = virtualSyncState{}
 }
 
 // SetNow overrides the wall clock (for deterministic unit tests).

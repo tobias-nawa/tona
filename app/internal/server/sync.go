@@ -13,13 +13,12 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	syncpkg "github.com/tobias-nawa/tona/app/internal/sync"
+	"github.com/tobias-nawa/tona/app/internal/syncstore"
 	"github.com/tobias-nawa/tona/app/internal/todos"
 )
 
 // maxSyncPushBody caps a POST /api/sync/push batch (up to 200 ops, including Markdown note saves).
 const maxSyncPushBody = 4 << 20
-
-const idempotencyRetention = 30 * 24 * time.Hour
 
 func (s *api) syncRoutes(mux *http.ServeMux) {
 	r := s.sessions.require
@@ -27,8 +26,19 @@ func (s *api) syncRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/sync/push", r(s.syncPush))
 }
 
+func (s *api) requireSync(w http.ResponseWriter) bool {
+	if s.cfg.Sync == nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "Workspace sync is not available.")
+		return false
+	}
+	return true
+}
+
 func (s *api) syncPull(w http.ResponseWriter, r *http.Request) {
-	if !s.requireTodos(w) {
+	if !s.requireSync(w) {
+		return
+	}
+	if !s.validateSyncQueryProtocolVersion(w, r) {
 		return
 	}
 	since, ok := s.parseSyncSince(w, r)
@@ -36,42 +46,25 @@ func (s *api) syncPull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reqEpoch := strings.TrimSpace(r.URL.Query().Get("epoch"))
-	curEpoch, err := s.cfg.Todos.WorkspaceEpoch()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "sync", "Could not read workspace sync epoch.")
-		return
-	}
-	curSeqBefore, err := s.cfg.Todos.SyncCursor()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "sync", "Could not read sync cursor.")
-		return
-	}
-	reset := (since > 0 && since > curSeqBefore) || (reqEpoch != "" && reqEpoch != curEpoch)
-	effectiveSince := since
-	if reset {
-		effectiveSince = 0
-	}
-	// Reconcile all four entity kinds before snapshotting cursor so concurrent writes cannot be skipped.
-	sharedDocs, docsLoaded, err := s.reconcileAllSyncEntities()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "sync", "Could not reconcile workspace sync state.")
-		return
-	}
-	cursor, err := s.cfg.Todos.SyncCursor()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "sync", "Could not read sync cursor.")
-		return
-	}
-	resp, err := s.collectSyncSnapshotBounded(effectiveSince, cursor, sharedDocs, docsLoaded)
+	resp, err := s.newSyncCoordinator().Pull(since, reqEpoch)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "sync", "Could not read workspace sync state.")
 		return
 	}
-	resp.Cursor = cursor
-	resp.Epoch = curEpoch
-	resp.Reset = reset
-	resp.ServerTime = time.Now().UTC().Format(time.RFC3339)
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *api) validateSyncQueryProtocolVersion(w http.ResponseWriter, r *http.Request) bool {
+	raw := strings.TrimSpace(r.URL.Query().Get("protocol_version"))
+	if raw == "" {
+		return true
+	}
+	ver, err := strconv.Atoi(raw)
+	if err != nil || syncpkg.ValidateProtocolVersion(ver) != nil {
+		writeError(w, http.StatusBadRequest, "unsupported_protocol_version", "Parameter protocol_version must be 1.")
+		return false
+	}
+	return true
 }
 
 func (s *api) parseSyncSince(w http.ResponseWriter, r *http.Request) (int64, bool) {
@@ -87,104 +80,39 @@ func (s *api) parseSyncSince(w http.ResponseWriter, r *http.Request) (int64, boo
 	return since, true
 }
 
-func (s *api) reconcileSyncNotes() error {
-	if s.cfg.Notes == nil {
-		return nil
-	}
-	if gen, needed := s.sync.needsReconcileNotes(s.cfg.Notes); needed {
-		pages, err := s.cfg.Notes.SyncPages()
-		if err != nil {
-			return err
-		}
-		live := make([]todos.NoteLiveState, 0, len(pages))
-		for _, pg := range pages {
-			live = append(live, todos.NoteLiveState{
-				Path:         pg.Path,
-				ContentHash:  pg.ContentRev,
-				VersionCount: pg.VersionCount,
-				UpdatedAt:    pg.ModTime.UTC().Format(time.RFC3339),
-			})
-		}
-		if err := s.cfg.Todos.ReconcileNotes(live); err != nil {
-			return err
-		}
-		s.sync.markNotesReconciled(s.cfg.Notes, gen)
-	}
-	return nil
-}
-
-func (s *api) readSyncNotesBounded(since, maxRev int64) ([]syncpkg.NoteSyncItem, error) {
-	if s.cfg.Notes == nil {
-		return []syncpkg.NoteSyncItem{}, nil
-	}
-	return s.cfg.Todos.NotesSinceBounded(since, maxRev)
-}
-
 func (s *api) syncPush(w http.ResponseWriter, r *http.Request) {
-	if !s.requireTodos(w) {
+	if !s.requireSync(w) {
 		return
 	}
 	var req syncpkg.PushRequest
 	if !readJSONMax(w, r, &req, maxSyncPushBody) {
 		return
 	}
-	if len(req.ClientID) > syncpkg.MaxClientIDLen {
-		writeError(w, http.StatusBadRequest, "invalid", "client_id is too long.")
-		return
-	}
-	if len(req.Ops) > syncpkg.MaxPushOps {
-		writeError(w, http.StatusBadRequest, "too_many_ops", "Too many sync operations in one batch.")
-		return
-	}
-	_ = s.cfg.Todos.PruneIdempotency(idempotencyRetention)
-	now := time.Now().UTC()
-	results := make([]syncpkg.OpResult, 0, len(req.Ops))
-	for _, op := range req.Ops {
-		results = append(results, s.processPushOp(op, now))
-	}
-	cursor, err := s.cfg.Todos.SyncCursor()
+	resp, err := s.newSyncCoordinator().Push(req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "sync", "Could not read sync cursor.")
+		writeSyncPushError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, syncpkg.PushResponse{
-		Cursor:     cursor,
-		ServerTime: now.Format(time.RFC3339),
-		Results:    results,
-	})
+	writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *api) processPushOp(op syncpkg.PushOp, now time.Time) syncpkg.OpResult {
-	opID := strings.TrimSpace(op.OpID)
-	if opID == "" || len(opID) > syncpkg.MaxOpIDLen {
-		return rejectedResult(opID, op.EntityID, "invalid op_id")
+func writeSyncPushError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, syncpkg.ErrUnsupportedProtocolVersion):
+		writeError(w, http.StatusBadRequest, "unsupported_protocol_version", "Unsupported sync protocol_version; expected 1.")
+	case errors.Is(err, syncstore.ErrInvalidClientID):
+		writeError(w, http.StatusBadRequest, "invalid", "client_id is too long.")
+	case errors.Is(err, syncstore.ErrTooManyOps):
+		writeError(w, http.StatusBadRequest, "too_many_ops", "Too many sync operations in one batch.")
+	default:
+		writeError(w, http.StatusInternalServerError, "sync", "Could not read sync cursor.")
 	}
-	unlock := s.sync.lockOp(opID)
-	defer unlock()
-	if cachedRaw, found, err := s.cfg.Todos.LookupIdempotency(opID); err == nil && found {
-		var cached syncpkg.OpResult
-		if json.Unmarshal(cachedRaw, &cached) == nil {
-			cached.OpID = opID
-			cached.Status = syncpkg.StatusDuplicate
-			return cached
-		}
-		return syncpkg.OpResult{OpID: opID, Status: syncpkg.StatusDuplicate, EntityID: op.EntityID}
-	}
-	clientTS, ok := syncpkg.NormalizeTS(op.ClientTS, now)
-	if !ok {
-		return rejectedResult(opID, op.EntityID, "invalid client_ts")
-	}
-	res := s.dispatchPushOp(op, clientTS, now)
-	res.OpID = opID
-	if res.Status == syncpkg.StatusApplied || res.Status == syncpkg.StatusConflictCopy {
-		if raw, err := json.Marshal(res); err == nil {
-			_ = s.cfg.Todos.SaveIdempotency(opID, raw)
-		}
-	}
-	return res
 }
 
-func (s *api) dispatchPushOp(op syncpkg.PushOp, clientTS string, now time.Time) syncpkg.OpResult {
+func (s *api) applyTodoSyncOp(op syncpkg.PushOp, clientTS string) syncpkg.OpResult {
+	if s.cfg.Todos == nil {
+		return rejectedResult(op.OpID, op.EntityID, "todos store unavailable")
+	}
 	switch op.Kind {
 	case syncpkg.OpTodoUpsert:
 		return s.applyTodoUpsertOp(op, clientTS)
@@ -194,8 +122,6 @@ func (s *api) dispatchPushOp(op syncpkg.PushOp, clientTS string, now time.Time) 
 		return s.applyTodoDeleteOp(op, clientTS)
 	case syncpkg.OpTodoReorder:
 		return s.applyTodoReorderOp(op, clientTS)
-	case syncpkg.OpNoteSave:
-		return s.applyNoteSaveOp(op, clientTS, now)
 	default:
 		return rejectedResult(op.OpID, op.EntityID, "unsupported op kind")
 	}
@@ -290,7 +216,7 @@ func parseNoteSaveOp(op syncpkg.PushOp) (parsedNoteSave, *syncpkg.OpResult) {
 	}, nil
 }
 
-func (s *api) applyNoteSaveOp(op syncpkg.PushOp, _ string, now time.Time) syncpkg.OpResult {
+func (s *api) applyNoteSaveOp(store *syncstore.Store, op syncpkg.PushOp, now time.Time) syncpkg.OpResult {
 	if s.cfg.Notes == nil {
 		return rejectedResult(op.OpID, op.EntityID, "notes store unavailable")
 	}
@@ -301,7 +227,7 @@ func (s *api) applyNoteSaveOp(op syncpkg.PushOp, _ string, now time.Time) syncpk
 	actor := notes.Actor{By: "user", Label: "Offline sync"}
 	info, isLocal, err := s.cfg.Notes.PageSyncInfo(req.notePath)
 	if errors.Is(err, notes.ErrNotFound) {
-		return s.createSyncedNote(op.OpID, actor, req.notePath, req.text, now)
+		return s.createSyncedNote(store, op.OpID, actor, req.notePath, req.text, now)
 	}
 	if err != nil {
 		return rejectedResult(op.OpID, req.notePath, "could not read note")
@@ -309,7 +235,7 @@ func (s *api) applyNoteSaveOp(op syncpkg.PushOp, _ string, now time.Time) syncpk
 	if isLocal {
 		return rejectedResult(op.OpID, req.notePath, "note is local-only")
 	}
-	curRev, err := s.cfg.Todos.SyncNoteRev(todos.NoteLiveState{
+	curRev, err := store.SyncNoteRev(syncstore.NoteLiveState{
 		Path: info.Path, ContentHash: info.ContentRev, VersionCount: info.VersionCount,
 		UpdatedAt: info.ModTime.UTC().Format(time.RFC3339),
 	})
@@ -319,13 +245,13 @@ func (s *api) applyNoteSaveOp(op syncpkg.PushOp, _ string, now time.Time) syncpk
 	if op.BaseRev == curRev || (op.BaseRev == 0 && req.contentRev != "" && req.contentRev == info.ContentRev) {
 		saved, saveErr := s.cfg.Notes.SaveAs(actor, info.Path, req.text, info.ContentRev)
 		if saveErr == nil {
-			return s.finishSyncedNoteSave(op.OpID, saved.Path, now)
+			return s.finishSyncedNoteSave(store, op.OpID, saved.Path, now)
 		}
 		if !errors.Is(saveErr, notes.ErrChanged) {
 			return rejectedResult(op.OpID, info.Path, "could not save note")
 		}
 	}
-	return s.saveNoteConflictCopy(noteConflictReq{
+	return s.saveNoteConflictCopy(store, noteConflictReq{
 		opID: op.OpID, actor: actor, segs: req.segs, origPath: info.Path, text: req.text, curRev: curRev, now: now,
 	})
 }
@@ -340,20 +266,20 @@ type noteConflictReq struct {
 	now      time.Time
 }
 
-func (s *api) createSyncedNote(opID string, actor notes.Actor, notePath, text string, now time.Time) syncpkg.OpResult {
+func (s *api) createSyncedNote(store *syncstore.Store, opID string, actor notes.Actor, notePath, text string, now time.Time) syncpkg.OpResult {
 	pg, err := s.cfg.Notes.CreatePathAs(actor, notePath, text)
 	if err != nil {
 		return rejectedResult(opID, notePath, "could not create note")
 	}
-	return s.finishSyncedNoteSave(opID, pg.Path, now)
+	return s.finishSyncedNoteSave(store, opID, pg.Path, now)
 }
 
-func (s *api) finishSyncedNoteSave(opID, notePath string, now time.Time) syncpkg.OpResult {
+func (s *api) finishSyncedNoteSave(store *syncstore.Store, opID, notePath string, now time.Time) syncpkg.OpResult {
 	info, _, err := s.cfg.Notes.PageSyncInfo(notePath)
 	if err != nil {
 		return rejectedResult(opID, notePath, "could not read saved note")
 	}
-	rev, err := s.cfg.Todos.SyncNoteRev(todos.NoteLiveState{
+	rev, err := store.SyncNoteRev(syncstore.NoteLiveState{
 		Path: info.Path, ContentHash: info.ContentRev, VersionCount: info.VersionCount,
 		UpdatedAt: now.UTC().Format(time.RFC3339),
 	})
@@ -368,7 +294,7 @@ func (s *api) finishSyncedNoteSave(opID, notePath string, now time.Time) syncpkg
 	}
 }
 
-func (s *api) saveNoteConflictCopy(req noteConflictReq) syncpkg.OpResult {
+func (s *api) saveNoteConflictCopy(store *syncstore.Store, req noteConflictReq) syncpkg.OpResult {
 	parent := strings.Join(req.segs[:len(req.segs)-1], "/")
 	base := req.segs[len(req.segs)-1]
 	for attempt := 1; attempt <= 99; attempt++ {
@@ -385,7 +311,7 @@ func (s *api) saveNoteConflictCopy(req noteConflictReq) syncpkg.OpResult {
 			return rejectedResult(req.opID, req.origPath, "could not create conflict copy")
 		}
 		if info, _, infoErr := s.cfg.Notes.PageSyncInfo(pg.Path); infoErr == nil {
-			_, _ = s.cfg.Todos.SyncNoteRev(todos.NoteLiveState{
+			_, _ = store.SyncNoteRev(syncstore.NoteLiveState{
 				Path: info.Path, ContentHash: info.ContentRev, VersionCount: info.VersionCount,
 				UpdatedAt: req.now.UTC().Format(time.RFC3339),
 			})

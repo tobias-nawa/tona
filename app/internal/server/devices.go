@@ -75,7 +75,7 @@ func (s *api) handleAuth(w http.ResponseWriter, r *http.Request, alwaysJSON bool
 			return
 		}
 		if alwaysJSON {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+			writeJSON(w, http.StatusOK, authResponsePayload(nil))
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -129,12 +129,24 @@ func (s *api) authDeviceToken(w http.ResponseWriter, rawToken string) {
 		writeError(w, http.StatusInternalServerError, "session_failed", "Could not start a session.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":          true,
+	writeJSON(w, http.StatusOK, authResponsePayload(map[string]any{
 		"device_id":   dev.ID,
 		"device_name": dev.Name,
 		"platform":    dev.Platform,
-	})
+	}))
+}
+
+func authResponsePayload(extra map[string]any) map[string]any {
+	out := map[string]any{
+		"ok":             true,
+		"api_version":    APIVersion,
+		"min_client_api": MinClientAPI,
+		"capabilities":   apiCapabilities,
+	}
+	for k, v := range extra {
+		out[k] = v
+	}
+	return out
 }
 
 func (s *api) finishPairRedeem(w http.ResponseWriter, r *http.Request, body authRequest, alwaysJSON bool) {
@@ -145,7 +157,7 @@ func (s *api) finishPairRedeem(w http.ResponseWriter, r *http.Request, body auth
 			return
 		}
 		if alwaysJSON {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+			writeJSON(w, http.StatusOK, authResponsePayload(nil))
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -170,13 +182,12 @@ func (s *api) finishPairRedeem(w http.ResponseWriter, r *http.Request, body auth
 		writeError(w, http.StatusInternalServerError, "session_failed", "Could not start a session.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":           true,
+	writeJSON(w, http.StatusOK, authResponsePayload(map[string]any{
 		"device_id":    dev.ID,
 		"device_token": rawToken,
 		"device_name":  dev.Name,
 		"platform":     dev.Platform,
-	})
+	}))
 }
 
 func resolveDeviceIdentity(r *http.Request, body authRequest) (name, platform string) {

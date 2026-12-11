@@ -13,11 +13,14 @@ import (
 )
 
 type pairAuthResp struct {
-	OK          bool   `json:"ok"`
-	DeviceID    string `json:"device_id"`
-	DeviceToken string `json:"device_token"`
-	DeviceName  string `json:"device_name"`
-	Platform    string `json:"platform"`
+	OK           bool     `json:"ok"`
+	DeviceID     string   `json:"device_id"`
+	DeviceToken  string   `json:"device_token"`
+	DeviceName   string   `json:"device_name"`
+	Platform     string   `json:"platform"`
+	APIVersion   int      `json:"api_version"`
+	MinClientAPI int      `json:"min_client_api"`
+	Capabilities []string `json:"capabilities"`
 }
 
 type devicesListResp struct {
@@ -140,6 +143,7 @@ func TestDevicePairExchangeAndSingleUse(t *testing.T) {
 	if devA.DeviceName != "Tobias's iPhone" || devA.Platform != "ios" {
 		t.Fatalf("unexpected metadata: %+v", devA)
 	}
+	assertDevicesAPICapabilities(t, devA.APIVersion, devA.MinClientAPI, devA.Capabilities)
 	cookieA := res.Result().Cookies()[0]
 
 	// Second redemption of the same pair_token must fail.
@@ -152,6 +156,8 @@ func TestDevicePairExchangeAndSingleUse(t *testing.T) {
 	if !devB.OK || devB.Platform != "android" || devB.DeviceName != "Pixel 9" {
 		t.Fatalf("unexpected pair/exchange resp: %+v", devB)
 	}
+	assertDevicesAPICapabilities(t, devB.APIVersion, devB.MinClientAPI, devB.Capabilities)
+	assertAuthTokensAdvertiseCapabilities(t, f, devA.DeviceToken, testToken)
 	for _, bad := range []string{testToken, devA.DeviceToken} {
 		if r := f.do(t, lanAPIRequest(http.MethodPost, "/api/pair/exchange", `{"token":"`+bad+`"}`, nil)); r.Code != http.StatusUnauthorized {
 			t.Errorf("pair/exchange accepted non-pair token: %d", r.Code)
@@ -160,6 +166,21 @@ func TestDevicePairExchangeAndSingleUse(t *testing.T) {
 
 	assertDeviceListSafeAndCurrent(t, f, lanAPIRequest(http.MethodGet, "/api/devices", "", cookieA),
 		2, devA.DeviceID, devA.DeviceToken, devB.DeviceToken)
+}
+
+func assertAuthTokensAdvertiseCapabilities(t *testing.T, f *fixture, tokens ...string) {
+	t.Helper()
+	for _, tok := range tokens {
+		reauth := f.do(t, lanAPIRequest(http.MethodPost, "/api/auth", `{"token":"`+tok+`"}`, nil))
+		if reauth.Code != http.StatusOK {
+			t.Fatalf("POST /api/auth reauth = %d %s", reauth.Code, reauth.Body)
+		}
+		var out pairAuthResp
+		if err := json.Unmarshal(reauth.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		assertDevicesAPICapabilities(t, out.APIVersion, out.MinClientAPI, out.Capabilities)
+	}
 }
 
 func TestDeviceSeamlessReconnectAfterServerRestart(t *testing.T) {

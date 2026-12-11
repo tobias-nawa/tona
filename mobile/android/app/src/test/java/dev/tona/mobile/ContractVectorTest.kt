@@ -210,6 +210,7 @@ class ContractVectorTest {
             val parsed = SyncWireMappers.parseDeltaResponse(tc["payload"]!!.jsonObject)
             val exp = tc["expected"]!!.jsonObject
 
+            assertEquals(name, exp["protocol_version"]!!.jsonPrimitive.int, parsed.protocolVersion)
             assertEquals(name, exp["cursor"]!!.jsonPrimitive.long, parsed.cursor)
             assertEquals(name, exp["epoch"]!!.jsonPrimitive.content, parsed.epoch)
             assertEquals(name, exp["reset"]!!.jsonPrimitive.boolean, parsed.reset)
@@ -245,6 +246,7 @@ class ContractVectorTest {
             val parsed = SyncWireMappers.parsePushResponse(tc["payload"]!!.jsonObject)
             val exp = tc["expected"]!!.jsonObject
 
+            assertEquals(name, exp["protocol_version"]!!.jsonPrimitive.int, parsed.protocolVersion)
             assertEquals(name, exp["cursor"]!!.jsonPrimitive.long, parsed.serverCursor)
             assertEquals(name, exp["result_count"]!!.jsonPrimitive.int, parsed.results.size)
             val byId = parsed.results.associateBy { it.opId }
@@ -256,6 +258,11 @@ class ContractVectorTest {
             assertEquals(name, "rejected", rej.status)
             assertEquals(name, exp["rejected_error"]!!.jsonPrimitive.content, rej.error)
         }
+
+        val encodedPush = SyncWireMappers.encodePushBody("android-contract-test", emptyList())
+        val pushObj = TonaJsonMappers.parseObject(encodedPush)
+        assertEquals(SyncWireMappers.SYNC_PROTOCOL_VERSION, pushObj["protocol_version"]!!.jsonPrimitive.int)
+        assertEquals("android-contract-test", pushObj["client_id"]!!.jsonPrimitive.content)
     }
 
     @Test

@@ -62,7 +62,7 @@ func Restore(archivePath, dataDir, passphrase string) (*RestoreResult, error) {
 	if err := preserveMachineLocalFiles(absData, extractDir); err != nil {
 		return nil, fmt.Errorf("preserve machine-local files: %w", err)
 	}
-	if err := rotateWorkspaceEpochIfPresent(filepath.Join(extractDir, "todos.db")); err != nil {
+	if err := rotateWorkspaceEpochs(extractDir); err != nil {
 		return nil, fmt.Errorf("rotate sync epoch: %w", err)
 	}
 	safetyPath, err := swapWorkspaceDir(absData, extractDir, time.Now())
@@ -114,7 +114,7 @@ func RollbackRestore(dataDir, safetyPath string) error {
 	if failedPath != "" {
 		_ = os.RemoveAll(failedPath)
 	}
-	if err := rotateWorkspaceEpochIfPresent(filepath.Join(absData, "todos.db")); err != nil {
+	if err := rotateWorkspaceEpochs(absData); err != nil {
 		return fmt.Errorf("rotate sync epoch on rollback: %w", err)
 	}
 	return nil

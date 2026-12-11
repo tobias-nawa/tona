@@ -181,7 +181,11 @@ func (s *Store) reconcileVirtualTodos() error {
 		}
 	}
 	nowStr := now.UTC().Format(time.RFC3339)
-	if err := s.reconcileEntitySetLocked(syncKindVirtualTodo, liveFPs, nowStr); err != nil {
+	if s.sync != nil {
+		if _, err := s.sync.ReconcileEntities(syncKindVirtualTodo, liveFPs); err != nil {
+			return err
+		}
+	} else if err := s.reconcileEntitySetLocked(syncKindVirtualTodo, liveFPs, nowStr); err != nil {
 		return err
 	}
 	s.virtSync = virtualSyncState{
@@ -243,6 +247,17 @@ type deletedEntityInfo struct {
 }
 
 func (s *Store) virtualTodoDeltasLocked(since, maxRev int64) (map[string]int64, []deletedEntityInfo, error) {
+	if s.sync != nil {
+		liveRevs, deletedEntries, err := s.sync.EntityDeltasBounded(syncKindVirtualTodo, since, maxRev)
+		if err != nil {
+			return nil, nil, err
+		}
+		gone := make([]deletedEntityInfo, 0, len(deletedEntries))
+		for _, e := range deletedEntries {
+			gone = append(gone, deletedEntityInfo{id: e.EntityID, updatedAt: e.UpdatedAt, syncRev: e.SyncRev})
+		}
+		return liveRevs, gone, nil
+	}
 	rows, err := s.db.Query(
 		`SELECT entity_id, deleted, updated_at, sync_rev FROM sync_entities WHERE kind = ? AND sync_rev > ? AND sync_rev <= ? ORDER BY sync_rev ASC, entity_id ASC`,
 		syncKindVirtualTodo, since, maxRev,
@@ -270,6 +285,9 @@ func (s *Store) virtualTodoDeltasLocked(since, maxRev int64) (map[string]int64, 
 }
 
 func (s *Store) liveVirtualTodoRevsLocked() (map[string]int64, error) {
+	if s.sync != nil {
+		return s.sync.LiveEntityRevs(syncKindVirtualTodo)
+	}
 	rows, err := s.db.Query(
 		`SELECT entity_id, sync_rev FROM sync_entities WHERE kind = ? AND deleted = 0`,
 		syncKindVirtualTodo,

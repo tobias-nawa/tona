@@ -15,7 +15,8 @@ SQLite databases are opened via `modernc.org/sqlite` (pure Go, no cgo) with `jou
 | `documents/.tona/documents.db` | `app/internal/documents` | `documents`, `document_versions`, `document_file_versions`, `document_settings`, `document_fields`, `document_line_items`, `document_rules`, `document_folders`, `document_reorg_batches` | Authoritative metadata, extracted fields, OCR/page text, line items, filing rules, and version history for uploaded documents |
 | `scheduled.db` | `app/internal/schedule` | `jobs`, `schedule_runs`, `meta` | Authoritative reminders, recurring agent jobs (RFC 5545 RRULE subset), document deadlines, and run/undo history; shared by `tona-app` and `tona-agent` |
 | `.tona/knowledge.db` | `app/internal/knowledge` | `entities`, `edges`, `sources`, `edge_sources`, `meta` | Derived workspace knowledge graph over shared notes, documents, chats, and sources; rebuildable while preserving user-pinned entity slugs |
-| `todos.db` | `app/internal/todos` | `todos`, `todo_lists`, `sync_idempotency`, `sync_entities` | Authoritative todo items and lists plus offline sync cursors, entity fingerprints, and idempotency log |
+| `todos.db` | `app/internal/todos` | `todos`, `todo_lists` | Authoritative todo items and lists with per-field LWW clocks, fractional sort keys, and tombstones |
+| `sync.db` | `app/internal/syncstore` | `sync_meta`, `sync_idempotency`, `sync_ledger` | Authoritative workspace sync cursor, workspace epoch, 30-day push idempotency log, and cross-domain entity revision ledger |
 | `batch-jobs.db` | `app/internal/batchjobs` | `batch_jobs`, `batch_job_items` | Authoritative state and per-file progress for background folder batch jobs |
 | `index.db` | `app/internal/index` | `chunks`, `docs`, FTS5 trigram and porter virtual tables | Derived full-text search index (`secure_delete = ON`); deleted and rebuilt automatically when missing, damaged, or on schema version mismatch |
 
@@ -53,16 +54,17 @@ For additive column upgrades inside a step, use `migrate.EnsureColumns(tx, table
 
 ## Offline sync schema fields
 
-Offline sync across `app/web`, `mobile/ios`, and `mobile/android` is anchored in `todos.db` (`app/internal/todos`, `app/internal/sync`, and `/api/sync` + `/api/sync/push`):
+Offline sync across `app/web`, `mobile/ios`, and `mobile/android` is anchored in `sync.db` (`app/internal/syncstore`, `app/internal/sync`, and `/api/sync` + `/api/sync/push`), with todo LWW state stored alongside tasks in `todos.db`:
 
 | Field or table | SQL definition | Purpose |
 |---|---|---|
 | `todos.sort_key` | `TEXT NOT NULL DEFAULT ''` (indexed by `todos_sort_key`) | Base-62 fractional ordering key. Reordering an item computes a midpoint string between its `before_id` and `after_id` neighbors so only one row updates and concurrent reorders merge without renumbering the list |
 | `todos.field_clocks_json` | `TEXT NOT NULL DEFAULT '{}'` | JSON object mapping each mutable field name (for example `title`, `done`, `due_date`, `sort_key`, `deleted_at`) to a fixed-width UTC RFC3339Nano/HLC string (`2006-01-02T15:04:05.000000000Z[-<client>]`). Drives deterministic per-field last-write-wins (LWW) merging |
 | `todos.deleted_at` | `TEXT NOT NULL DEFAULT ''` | UTC timestamp tombstone for soft-deleted todos. Tombstones remain queryable for `sync_rev > since` so offline devices remove deleted items instead of re-uploading them |
-| `todos.sync_rev` | `INTEGER NOT NULL DEFAULT 0` (indexed by `todos_sync_rev`) | Monotonic server revision number incremented on every committed mutation; drives `GET /api/sync?since=<cursor>` |
-| `sync_entities` | `(kind, entity_id, fingerprint, rev, updated_at, deleted, sync_rev)` (indexed by `sync_entities_kind_rev`) | Tracks server-side revision watermarks and deletion flags for file-backed and cross-store entities (`note`, `document`, `chat`) so delta pulls stay consistent across all stores |
-| `sync_idempotency` | `(op_id PRIMARY KEY, applied_at, response_json)` (indexed by `sync_idempotency_applied_at`) | Stores processed client `op_id` keys and cached JSON results for 30 days so retried `POST /api/sync/push` requests return `status: "duplicate"` without double-applying mutations |
+| `todos.sync_rev` | `INTEGER NOT NULL DEFAULT 0` (indexed by `todos_sync_rev`) | Monotonic server revision number allocated from `sync.db` on every committed mutation; drives `GET /api/sync?since=<cursor>` |
+| `sync_meta` (`sync.db`) | `(key PRIMARY KEY, value)` | Persists the workspace monotonic `cursor`, `workspace_epoch` (rotated on backup restore and rollback), and one-time legacy migration marker |
+| `sync_ledger` (`sync.db`) | `(entity_kind, entity_id, rev, content_hash, updated_at, deleted, sync_rev)` (indexed by `sync_ledger_kind_rev`) | Tracks server-side revision watermarks and deletion flags for file-backed and cross-store entities (`note`, `document`, `chat`, `virtual_todo`) so delta pulls stay consistent across all stores |
+| `sync_idempotency` (`sync.db`) | `(op_id PRIMARY KEY, applied_at, response_json)` (indexed by `sync_idempotency_applied_at`) | Stores processed client `op_id` keys and cached JSON results for 30 days so retried `POST /api/sync/push` requests return `status: "duplicate"` without double-applying mutations |
 
 ### Conflict resolution rules
 
