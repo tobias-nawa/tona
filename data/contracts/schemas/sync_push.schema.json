@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tona.dev/contracts/schemas/sync_push.schema.json",
+  "title": "SyncPushContract",
+  "description": "Request and response payloads for POST /api/sync/push.",
+  "oneOf": [
+    { "$ref": "#/$defs/PushRequest" },
+    { "$ref": "#/$defs/PushResponse" }
+  ],
+  "$defs": {
+    "PushOpKind": {
+      "type": "string",
+      "enum": [
+        "todo.upsert",
+        "todo.patch",
+        "todo.delete",
+        "todo.reorder",
+        "note.save"
+      ]
+    },
+    "OpStatus": {
+      "type": "string",
+      "enum": [
+        "applied",
+        "duplicate",
+        "conflict_copy",
+        "rejected"
+      ]
+    },
+    "PushOp": {
+      "type": "object",
+      "required": ["op_id", "kind", "entity_id", "client_ts", "base_rev", "payload"],
+      "properties": {
+        "op_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": { "$ref": "#/$defs/PushOpKind" },
+        "entity_id": { "type": "string", "minLength": 1 },
+        "client_ts": { "type": "string" },
+        "base_rev": { "type": "integer", "minimum": 0 },
+        "payload": { "type": "object" }
+      }
+    },
+    "PushRequest": {
+      "type": "object",
+      "required": ["client_id", "ops"],
+      "properties": {
+        "client_id": { "type": "string", "maxLength": 128 },
+        "ops": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/PushOp" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "OpResult": {
+      "type": "object",
+      "required": ["op_id", "status", "entity_id", "conflict_path", "error"],
+      "properties": {
+        "op_id": { "type": "string" },
+        "status": { "$ref": "#/$defs/OpStatus" },
+        "entity_id": { "type": "string" },
+        "conflict_path": { "type": "string" },
+        "todo": { "type": "object" },
+        "note_rev": { "type": "integer", "minimum": 0 },
+        "error": { "type": "string" }
+      }
+    },
+    "PushResponse": {
+      "type": "object",
+      "required": ["cursor", "server_time", "results"],
+      "properties": {
+        "cursor": { "type": "integer", "minimum": 0 },
+        "server_time": { "type": "string", "format": "date-time" },
+        "results": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/OpResult" }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

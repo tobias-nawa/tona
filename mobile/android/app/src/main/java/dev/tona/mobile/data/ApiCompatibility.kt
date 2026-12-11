@@ -64,9 +64,11 @@ sealed interface CompatibilityState {
 /**
  * Evaluates Android companion compatibility against `GET /api/devices/info`.
  *
- * Older servers without `api_version` / `capabilities` default to `apiVersion = 0` and degrade
- * gracefully so core Chat, Notes, and Documents keep working while optional sync/device-token
- * features report a non-blocking update notice.
+ * Mirrors iOS `APICompatibility` and Go `sync.EvaluateCompatibility`:
+ * - `minClientApi > clientApiVersion` -> `AppUpdateRequired`
+ * - `apiVersion < minServerApiVersion` (including legacy `apiVersion == 0`) -> `ServerUpdateRequired`
+ * - missing expected capabilities -> `Degraded`
+ * - otherwise -> `Compatible`
  */
 object ApiCompatibility {
     const val CLIENT_API_VERSION = 1
@@ -84,22 +86,22 @@ object ApiCompatibility {
         minServerApiVersion: Int = MIN_SERVER_API_VERSION,
         expectedCapabilities: Set<String> = EXPECTED_CAPABILITIES,
     ): CompatibilityState {
-        if (info.minClientApi > 0 && clientApiVersion < info.minClientApi) {
+        if (info.minClientApi > clientApiVersion) {
             return CompatibilityState.AppUpdateRequired(
                 minClientApi = info.minClientApi,
                 serverVersion = info.version,
             )
         }
-        if (info.apiVersion > 0 && info.apiVersion < minServerApiVersion) {
+        if (info.apiVersion < minServerApiVersion) {
             return CompatibilityState.ServerUpdateRequired(
                 serverVersion = info.version,
                 serverApi = info.apiVersion,
             )
         }
         val missing = expectedCapabilities - info.capabilities
-        if (info.apiVersion == 0 || missing.isNotEmpty()) {
+        if (missing.isNotEmpty()) {
             return CompatibilityState.Degraded(
-                missingCapabilities = missing.ifEmpty { expectedCapabilities },
+                missingCapabilities = missing,
                 serverVersion = info.version,
             )
         }

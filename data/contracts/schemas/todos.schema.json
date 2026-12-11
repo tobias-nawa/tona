@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tona.dev/contracts/schemas/todos.schema.json",
+  "title": "TodosContract",
+  "description": "Wire schema for /api/todos/* task items and list responses.",
+  "type": "object",
+  "required": ["todos", "counts", "lists"],
+  "properties": {
+    "todos": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Todo" }
+    },
+    "counts": { "$ref": "#/$defs/Counts" },
+    "lists": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/ListEntry" }
+    }
+  },
+  "$defs": {
+    "Subtask": {
+      "type": "object",
+      "required": ["text", "done"],
+      "properties": {
+        "text": { "type": "string" },
+        "done": { "type": "boolean" }
+      }
+    },
+    "Todo": {
+      "type": "object",
+      "required": ["id", "title", "due_bucket", "done", "subtasks", "source_kind", "scope"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" },
+        "due_date": { "type": "string" },
+        "due_bucket": {
+          "type": "string",
+          "enum": ["overdue", "today", "tomorrow", "week", "none"]
+        },
+        "due_label": { "type": "string" },
+        "list_name": { "type": "string" },
+        "priority": { "type": "integer" },
+        "notes": { "type": "string" },
+        "done": { "type": "boolean" },
+        "subtasks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Subtask" }
+        },
+        "source_kind": {
+          "type": "string",
+          "enum": ["manual", "note", "doc", "ai"]
+        },
+        "source_ref": { "type": "string" },
+        "source_label": { "type": "string" },
+        "excerpt": { "type": "string" },
+        "scope": { "type": "string", "enum": ["shared", "local"] },
+        "scope_owner": { "type": "string" },
+        "sort_key": { "type": "string" },
+        "field_clocks": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "deleted_at": { "type": "string" },
+        "sync_rev": { "type": "integer", "minimum": 0 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Counts": {
+      "type": "object",
+      "required": ["today", "upcoming", "all", "completed"],
+      "properties": {
+        "today": { "type": "integer", "minimum": 0 },
+        "upcoming": { "type": "integer", "minimum": 0 },
+        "all": { "type": "integer", "minimum": 0 },
+        "completed": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ListEntry": {
+      "type": "object",
+      "required": ["name", "count"],
+      "properties": {
+        "name": { "type": "string" },
+        "count": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

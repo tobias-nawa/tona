@@ -5,6 +5,7 @@ package dev.tona.mobile.sync
 
 import dev.tona.mobile.data.TonaJsonMappers
 import java.time.Instant
+import java.time.OffsetDateTime
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -99,6 +100,7 @@ internal object SyncWireMappers {
         if (obj == null) return null
         val id = obj.str("id").ifBlank { return null }
         val clocks = (obj["field_clocks"] as? JsonObject).orEmpty().mapNotNull { (k, v) ->
+            if (k == "due_bucket" || k == "due_label") return@mapNotNull null
             val ts = parseTimestampMs(v.jsonPrimitive.contentOrNull, v.jsonPrimitive.longOrNull) ?: return@mapNotNull null
             k to ts
         }.toMap()
@@ -181,12 +183,15 @@ internal object SyncWireMappers {
     private fun JsonObject.long(key: String, fallback: Long): Long =
         this[key]?.jsonPrimitive?.longOrNull ?: fallback
 
-    private fun parseTimestampMs(raw: String?, numeric: Long?): Long? {
+    internal fun parseTimestampMs(raw: String?, numeric: Long?): Long? {
         if (numeric != null) return numeric
         val trimmed = raw?.trim().orEmpty()
         if (trimmed.isEmpty()) return null
+        runCatching { OffsetDateTime.parse(trimmed).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
         val zIdx = trimmed.indexOf('Z')
         val iso = if (zIdx > 0) trimmed.substring(0, zIdx + 1) else trimmed
-        return runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull()
+        return runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }
+            .recoverCatching { Instant.parse(iso).toEpochMilli() }
+            .getOrNull()
     }
 }

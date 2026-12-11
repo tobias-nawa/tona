@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tona.dev/contracts/schemas/devices_info.schema.json",
+  "title": "DevicesInfoResponse",
+  "description": "Response payload returned by GET /api/devices/info for pairing metadata and client API compatibility checks.",
+  "type": "object",
+  "required": [
+    "lan_enabled",
+    "https",
+    "base_url",
+    "public_url",
+    "active_sessions",
+    "api_version",
+    "min_client_api",
+    "capabilities"
+  ],
+  "properties": {
+    "lan_enabled": {
+      "type": "boolean"
+    },
+    "https": {
+      "type": "boolean"
+    },
+    "base_url": {
+      "type": "string"
+    },
+    "public_url": {
+      "type": "string"
+    },
+    "active_sessions": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "paired_devices": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "api_version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "min_client_api": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": true
+}

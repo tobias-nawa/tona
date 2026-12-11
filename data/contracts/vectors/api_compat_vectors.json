@@ -1,0 +1,134 @@
+{
+  "version": 1,
+  "description": "Golden API compatibility evaluation vectors shared across Go, iOS, and Android.",
+  "cases": [
+    {
+      "name": "exact_match_compatible",
+      "client_api": 1,
+      "min_server_api": 1,
+      "expected_capabilities": ["sync_v1", "device_tokens_v1"],
+      "server": {
+        "api_version": 1,
+        "min_client_api": 1,
+        "capabilities": ["sync_v1", "device_tokens_v1", "backup_v1"],
+        "version": "1.0.0"
+      },
+      "expected_status": "compatible",
+      "expected_missing_capabilities": []
+    },
+    {
+      "name": "newer_server_within_min_client_forward_compatible",
+      "client_api": 1,
+      "min_server_api": 1,
+      "expected_capabilities": ["sync_v1", "device_tokens_v1"],
+      "server": {
+        "api_version": 3,
+        "min_client_api": 1,
+        "capabilities": ["sync_v1", "device_tokens_v1", "backup_v1", "future_v3"],
+        "version": "1.4.0"
+      },
+      "expected_status": "compatible",
+      "expected_missing_capabilities": []
+    },
+    {
+      "name": "legacy_server_omitting_api_version_requires_server_update",
+      "client_api": 1,
+      "min_server_api": 1,
+      "expected_capabilities": ["sync_v1", "device_tokens_v1"],
+      "server": {
+        "version": "0.8.0"
+      },
+      "expected_status": "server_update_required",
+      "expected_server_api": 0,
+      "expected_missing_capabilities": []
+    },
+    {
+      "name": "explicit_api_version_zero_requires_server_update",
+      "client_api": 1,
+      "min_server_api": 1,
+      "expected_capabilities": ["sync_v1", "device_tokens_v1"],
+      "server": {
+        "api_version": 0,
+        "min_client_api": 0,
+        "capabilities": ["sync_v1", "device_tokens_v1"],
+        "version": "0.8.5"
+      },
+      "expected_status": "server_update_required",
+      "expected_server_api": 0,
+      "expected_missing_capabilities": []
+    },
+    {
+      "name": "server_below_min_server_api_requires_server_update",
+      "client_api": 2,
+      "min_server_api": 2,
+      "expected_capabilities": ["sync_v1", "device_tokens_v1"],
+      "server": {
+        "api_version": 1,
+        "min_client_api": 1,
+        "capabilities": ["sync_v1", "device_tokens_v1"],
+        "version": "0.9.5"
+      },
+      "expected_status": "server_update_required",
+      "expected_server_api": 1,
+      "expected_missing_capabilities": []
+    },
+    {
+      "name": "server_requiring_newer_client_returns_app_update_required",
+      "client_api": 1,
+      "min_server_api": 1,
+      "expected_capabilities": ["sync_v1", "device_tokens_v1"],
+      "server": {
+        "api_version": 2,
+        "min_client_api": 2,
+        "capabilities": ["sync_v1", "device_tokens_v1"],
+        "version": "2.0.0"
+      },
+      "expected_status": "app_update_required",
+      "expected_min_client_api": 2,
+      "expected_missing_capabilities": []
+    },
+    {
+      "name": "app_update_takes_precedence_over_server_update",
+      "client_api": 1,
+      "min_server_api": 2,
+      "expected_capabilities": ["sync_v1", "device_tokens_v1"],
+      "server": {
+        "api_version": 1,
+        "min_client_api": 3,
+        "capabilities": [],
+        "version": "3.0.0"
+      },
+      "expected_status": "app_update_required",
+      "expected_min_client_api": 3,
+      "expected_missing_capabilities": []
+    },
+    {
+      "name": "missing_single_capability_degraded",
+      "client_api": 1,
+      "min_server_api": 1,
+      "expected_capabilities": ["sync_v1", "device_tokens_v1"],
+      "server": {
+        "api_version": 1,
+        "min_client_api": 1,
+        "capabilities": ["sync_v1"],
+        "version": "0.9.2"
+      },
+      "expected_status": "degraded",
+      "expected_missing_capabilities": ["device_tokens_v1"]
+    },
+    {
+      "name": "missing_all_capabilities_degraded",
+      "client_api": 1,
+      "min_server_api": 1,
+      "expected_capabilities": ["sync_v1", "device_tokens_v1"],
+      "server": {
+        "api_version": 1,
+        "min_client_api": 1,
+        "capabilities": [],
+        "version": "0.9.1"
+      },
+      "expected_status": "degraded",
+      "expected_missing_capabilities": ["device_tokens_v1", "sync_v1"]
+    }
+  ]
+}

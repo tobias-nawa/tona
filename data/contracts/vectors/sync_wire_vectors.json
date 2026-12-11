@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "description": "Canonical GET /api/sync pull and POST /api/sync/push wire payloads shared across Go, iOS, and Android.",
+  "pull_payloads": [
+    {
+      "name": "incremental_delta_with_tombstones",
+      "payload": {
+        "cursor": 42,
+        "epoch": "01960000-0000-7000-8000-000000000001",
+        "reset": false,
+        "server_time": "2026-12-09T14:00:00Z",
+        "todos": [
+          {
+            "id": "todo-active-1",
+            "title": "Review quarterly invoice",
+            "due_date": "2026-12-15",
+            "due_bucket": "week",
+            "due_label": "Dec 15",
+            "list_name": "Finance",
+            "done": false,
+            "subtasks": [
+              { "text": "Verify total", "done": true },
+              { "text": "Approve transfer", "done": false }
+            ],
+            "source_kind": "manual",
+            "scope": "shared",
+            "sort_key": "V",
+            "field_clocks": {
+              "title": "2026-12-09T14:00:00.000000000Z",
+              "due_date": "2026-12-09T14:00:00.000000000Z"
+            },
+            "deleted_at": "",
+            "sync_rev": 41
+          },
+          {
+            "id": "todo-deleted-2",
+            "title": "Retired task",
+            "due_bucket": "none",
+            "list_name": "Finance",
+            "done": false,
+            "subtasks": [],
+            "source_kind": "manual",
+            "scope": "shared",
+            "sort_key": "k",
+            "field_clocks": {
+              "deleted_at": "2026-12-09T13:55:00.000000000Z"
+            },
+            "deleted_at": "2026-12-09T13:55:00Z",
+            "sync_rev": 42
+          }
+        ],
+        "notes": [
+          {
+            "path": "Operations/Runbook",
+            "rev": 5,
+            "updated_at": "2026-12-09T13:58:00Z",
+            "deleted": false
+          },
+          {
+            "path": "Operations/OldDraft",
+            "rev": 6,
+            "updated_at": "2026-12-09T13:59:00Z",
+            "deleted": true
+          }
+        ],
+        "documents": [
+          {
+            "id": "doc-1",
+            "title": "Energy Invoice",
+            "doc_type": "invoice",
+            "folder": "Finance",
+            "updated_at": "2026-12-09T13:50:00Z",
+            "state": "filed",
+            "deleted": false
+          },
+          {
+            "id": "doc-deleted",
+            "title": "",
+            "doc_type": "",
+            "folder": "",
+            "updated_at": "2026-12-09T13:51:00Z",
+            "state": "",
+            "deleted": true
+          }
+        ],
+        "chats": [
+          {
+            "id": "chat-1",
+            "title": "Morning review",
+            "updated_at": "2026-12-09T13:45:00Z",
+            "deleted": false
+          },
+          {
+            "id": "chat-deleted",
+            "title": "",
+            "updated_at": "2026-12-09T13:46:00Z",
+            "deleted": true
+          }
+        ]
+      },
+      "expected": {
+        "cursor": 42,
+        "epoch": "01960000-0000-7000-8000-000000000001",
+        "reset": false,
+        "todo_count": 2,
+        "deleted_todo_ids": ["todo-deleted-2"],
+        "note_count": 2,
+        "deleted_note_paths": ["Operations/OldDraft"],
+        "document_count": 2,
+        "deleted_document_ids": ["doc-deleted"],
+        "chat_count": 2,
+        "deleted_chat_ids": ["chat-deleted"]
+      }
+    },
+    {
+      "name": "epoch_reset_snapshot",
+      "payload": {
+        "cursor": 7,
+        "epoch": "01960000-0000-7000-8000-000000000002",
+        "reset": true,
+        "server_time": "2026-12-09T15:00:00Z",
+        "todos": [
+          {
+            "id": "todo-restored-1",
+            "title": "Restored checklist item",
+            "due_bucket": "today",
+            "list_name": "General",
+            "done": false,
+            "subtasks": [],
+            "source_kind": "manual",
+            "scope": "shared",
+            "sort_key": "V",
+            "deleted_at": "",
+            "sync_rev": 7
+          }
+        ],
+        "notes": [
+          {
+            "path": "Home",
+            "rev": 3,
+            "updated_at": "2026-12-09T14:55:00Z",
+            "deleted": false
+          }
+        ],
+        "documents": [],
+        "chats": []
+      },
+      "expected": {
+        "cursor": 7,
+        "epoch": "01960000-0000-7000-8000-000000000002",
+        "reset": true,
+        "todo_count": 1,
+        "deleted_todo_ids": [],
+        "note_count": 1,
+        "deleted_note_paths": [],
+        "document_count": 0,
+        "deleted_document_ids": [],
+        "chat_count": 0,
+        "deleted_chat_ids": []
+      }
+    }
+  ],
+  "push_responses": [
+    {
+      "name": "all_operation_statuses",
+      "payload": {
+        "cursor": 45,
+        "server_time": "2026-12-09T14:01:00Z",
+        "results": [
+          {
+            "op_id": "op-applied-1",
+            "status": "applied",
+            "entity_id": "todo-active-1",
+            "conflict_path": "",
+            "error": ""
+          },
+          {
+            "op_id": "op-dup-2",
+            "status": "duplicate",
+            "entity_id": "todo-active-1",
+            "conflict_path": "",
+            "error": ""
+          },
+          {
+            "op_id": "op-conflict-3",
+            "status": "conflict_copy",
+            "entity_id": "Operations/Runbook",
+            "conflict_path": "Operations/Runbook (Offline conflict 2026-12-09 1401)",
+            "note_rev": 5,
+            "error": ""
+          },
+          {
+            "op_id": "op-rejected-4",
+            "status": "rejected",
+            "entity_id": "todo-bad",
+            "conflict_path": "",
+            "error": "invalid todo payload"
+          }
+        ]
+      },
+      "expected": {
+        "cursor": 45,
+        "result_count": 4,
+        "conflict_op_id": "op-conflict-3",
+        "conflict_path": "Operations/Runbook (Offline conflict 2026-12-09 1401)",
+        "conflict_note_rev": 5,
+        "rejected_op_id": "op-rejected-4",
+        "rejected_error": "invalid todo payload"
+      }
+    }
+  ]
+}

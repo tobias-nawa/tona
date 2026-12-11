@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tona.dev/contracts/schemas/documents.schema.json",
+  "title": "DocumentContract",
+  "description": "Wire schema for /api/documents/* document records.",
+  "type": "object",
+  "required": ["id", "state", "orig_name", "title", "doc_type", "folder", "version"],
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "state": {
+      "type": "string",
+      "enum": ["reading", "needs_you", "filed", "failed"]
+    },
+    "error_reason": { "type": "string" },
+    "orig_name": { "type": "string" },
+    "rel_path": { "type": "string" },
+    "sha256": { "type": "string" },
+    "size_bytes": { "type": "integer", "minimum": 0 },
+    "mime": { "type": "string" },
+    "page_count": { "type": "integer", "minimum": 0 },
+    "has_preview": { "type": "boolean" },
+    "title": { "type": "string" },
+    "sender": { "type": "string" },
+    "doc_type": { "type": "string" },
+    "folder": { "type": "string" },
+    "summary": { "type": "string" },
+    "doc_date": { "type": "string" },
+    "amount": { "type": "string" },
+    "currency": { "type": "string" },
+    "deadline": { "type": "string" },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "uncertain": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "scope": { "type": "string", "enum": ["shared", "local"] },
+    "version": { "type": "integer", "minimum": 1 },
+    "version_count": { "type": "integer", "minimum": 1 },
+    "created_at": { "type": "string" },
+    "updated_at": { "type": "string" }
+  },
+  "additionalProperties": true
+}

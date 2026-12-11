@@ -1,0 +1,40 @@
+# Cross-Platform Contracts
+
+`data/contracts/` holds the canonical wire schemas and language-agnostic golden test vectors shared by the Go backend (`app/`), the web UI (`app/web/`), the iOS companion (`mobile/ios/`), and the Android companion (`mobile/android/`).
+
+No code generation step is required. Each platform keeps native types and executes its own unit test suite directly against these files.
+
+## Layout
+
+- `schemas/`: Draft 2020-12 JSON Schemas for the HTTP and SSE wire contracts:
+  - `devices_info.schema.json`: `GET /api/devices/info` handshake and capability metadata.
+  - `sync_pull.schema.json`: `GET /api/sync` snapshot and delta payload.
+  - `sync_push.schema.json`: `POST /api/sync/push` request batch and per-operation results.
+  - `sse_events.schema.json`: `POST /api/chats/{id}/messages` server-sent event frames.
+  - `todos.schema.json`: `/api/todos/*` task items and list responses.
+  - `notes.schema.json`: `/api/notes/*` page and version payloads.
+  - `documents.schema.json`: `/api/documents/*` document summaries and metadata.
+  - `chats.schema.json`: `/api/chats/*` chat metadata and stored messages.
+- `vectors/`: Golden test vectors executed in CI by every affected runtime:
+  - `api_compat_vectors.json`: `ServerInfo` payloads mapped to exact compatibility states.
+  - `fracindex_vectors.json`: Base-62 fractional indexing validity, midpoints, initial spacing, and bisection invariants.
+  - `sync_merge_vectors.json`: RFC3339Nano/HLC timestamp comparison, per-field LWW todo merge, legacy key stripping, and sort order.
+  - `sync_wire_vectors.json`: Canonical `GET /api/sync` pull and `POST /api/sync/push` payloads (notes, todos, tombstones, conflict copies, epoch reset).
+  - `formula_eval_vectors.json`: Core arithmetic expressions (all 4 platforms) and extended calculator formulas (Go and Web JS).
+
+## Test suites
+
+| Platform | Test file | Vectors covered |
+|---|---|---|
+| Go | `app/internal/sync/contracts_test.go` | schemas, `api_compat`, `fracindex`, `sync_merge`, `sync_wire` |
+| Go | `app/internal/agent/calc_contracts_test.go` | `formula_eval` (core + extended) |
+| Web JS | `tools/tests/test_web_contracts.py` | schemas, `formula_eval` (core + extended) via `app/web/js/calc-eval.js` |
+| iOS Swift | `mobile/ios/Tests/TonaCoreTests/ContractVectorTests.swift` | `api_compat`, `fracindex`, `sync_merge`, `sync_wire`, `formula_eval` (core) |
+| Android Kotlin | `mobile/android/app/src/test/java/dev/tona/mobile/ContractVectorTest.kt` | `api_compat`, `fracindex`, `sync_merge`, `sync_wire`, `formula_eval` (core) |
+
+## Evolving contracts safely
+
+1. Prefer additive, optional fields so older mobile clients and servers remain compatible within `api_version` / `min_client_api`.
+2. Advertise new optional features through `capabilities` in `GET /api/devices/info` instead of assuming all peers upgraded together.
+3. Update the relevant file in `schemas/` and add or update golden cases in `vectors/` in the same pull request as the behavior change.
+4. Run Go, Python/Web, iOS, and Android contract tests before merging so no platform silently drifts.

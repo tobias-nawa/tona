@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tona.dev/contracts/schemas/sse_events.schema.json",
+  "title": "ChatSSEEventFrame",
+  "description": "Server-sent event frames streamed by POST /api/chats/{id}/messages.",
+  "oneOf": [
+    { "$ref": "#/$defs/StartEvent" },
+    { "$ref": "#/$defs/DeltaEvent" },
+    { "$ref": "#/$defs/DoneEvent" },
+    { "$ref": "#/$defs/ContextTooLongEvent" },
+    { "$ref": "#/$defs/ErrorEvent" }
+  ],
+  "$defs": {
+    "StartEvent": {
+      "type": "object",
+      "required": ["event", "data"],
+      "properties": {
+        "event": { "const": "start" },
+        "data": {
+          "type": "object",
+          "required": ["id", "title", "created", "updated"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "title": { "type": "string" },
+            "created": { "type": "string", "format": "date-time" },
+            "updated": { "type": "string", "format": "date-time" }
+          }
+        }
+      }
+    },
+    "DeltaEvent": {
+      "type": "object",
+      "required": ["event", "data"],
+      "properties": {
+        "event": { "const": "delta" },
+        "data": {
+          "type": "object",
+          "properties": {
+            "text": { "type": "string" },
+            "reasoning": { "type": "string" }
+          }
+        }
+      }
+    },
+    "DoneEvent": {
+      "type": "object",
+      "required": ["event", "data"],
+      "properties": {
+        "event": { "const": "done" },
+        "data": {
+          "type": "object",
+          "required": ["role", "content", "time"],
+          "properties": {
+            "role": { "const": "assistant" },
+            "content": { "type": "string" },
+            "reasoning": { "type": "string" },
+            "stopped": { "type": "boolean" },
+            "time": { "type": "string", "format": "date-time" }
+          }
+        }
+      }
+    },
+    "ContextTooLongEvent": {
+      "type": "object",
+      "required": ["event", "data"],
+      "properties": {
+        "event": { "const": "context_too_long" },
+        "data": {
+          "type": "object",
+          "required": ["error", "message", "lookback_enabled"],
+          "properties": {
+            "error": { "const": "context_too_long" },
+            "message": { "type": "string" },
+            "lookback_enabled": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "ErrorEvent": {
+      "type": "object",
+      "required": ["event", "data"],
+      "properties": {
+        "event": { "const": "error" },
+        "data": {
+          "type": "object",
+          "required": ["error", "message"],
+          "properties": {
+            "error": { "type": "string" },
+            "message": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

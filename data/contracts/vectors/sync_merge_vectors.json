@@ -1,0 +1,513 @@
+{
+  "version": 1,
+  "description": "Golden LWW todo merge, RFC3339Nano/HLC timestamp comparison, and todo sorting vectors across Go, iOS, and Android.",
+  "timestamp_comparisons": [
+    {
+      "name": "equal_exact",
+      "a": "2026-12-09T10:00:00.000000000Z",
+      "b": "2026-12-09T10:00:00.000000000Z",
+      "expected": 0
+    },
+    {
+      "name": "equal_different_fractional_precision",
+      "a": "2026-12-09T10:00:00Z",
+      "b": "2026-12-09T10:00:00.000000000Z",
+      "expected": 0
+    },
+    {
+      "name": "z_before_fractional_half_second",
+      "a": "2026-12-09T10:00:00Z",
+      "b": "2026-12-09T10:00:00.500Z",
+      "expected": -1
+    },
+    {
+      "name": "fractional_after_z",
+      "a": "2026-12-09T10:00:00.500Z",
+      "b": "2026-12-09T10:00:00Z",
+      "expected": 1
+    },
+    {
+      "name": "timezone_offset_equal_to_utc",
+      "a": "2026-12-09T12:00:00+02:00",
+      "b": "2026-12-09T10:00:00Z",
+      "expected": 0
+    },
+    {
+      "name": "timezone_offset_chronologically_earlier",
+      "a": "2026-12-09T11:00:00+02:00",
+      "b": "2026-12-09T10:00:00Z",
+      "expected": -1
+    },
+    {
+      "name": "negative_offset_chronologically_later",
+      "a": "2026-12-09T06:00:00-05:00",
+      "b": "2026-12-09T10:00:00Z",
+      "expected": 1
+    },
+    {
+      "name": "nanosecond_precision",
+      "a": "2026-12-09T10:00:00.000000001Z",
+      "b": "2026-12-09T10:00:00.000000002Z",
+      "expected": -1
+    },
+    {
+      "name": "hlc_suffix_tiebreak",
+      "a": "2026-12-09T10:00:00.000000000Z-a",
+      "b": "2026-12-09T10:00:00.000000000Z-b",
+      "expected": -1
+    },
+    {
+      "name": "empty_before_non_empty",
+      "a": "",
+      "b": "2026-12-09T10:00:00Z",
+      "expected": -1
+    },
+    {
+      "name": "non_empty_after_empty",
+      "a": "2026-12-09T10:00:00Z",
+      "b": "",
+      "expected": 1
+    },
+    {
+      "name": "both_empty_whitespace",
+      "a": "  ",
+      "b": "",
+      "expected": 0
+    }
+  ],
+  "todo_merges": [
+    {
+      "name": "independent_field_edits_converge",
+      "has_pending_local": false,
+      "local": {
+        "id": "todo-1",
+        "title": "Original title",
+        "done": true,
+        "due_date": "2026-12-10",
+        "due_bucket": "today",
+        "list_name": "Ops",
+        "sort_key": "V",
+        "subtasks": [{ "text": "Step A", "done": true }],
+        "deleted_at": "",
+        "sync_rev": 4,
+        "field_clocks": {
+          "title": "2026-12-09T10:00:00.000Z",
+          "done": "2026-12-09T10:02:00.000Z",
+          "due_date": "2026-12-09T10:00:00.000Z",
+          "list_name": "2026-12-09T10:00:00.000Z",
+          "sort_key": "2026-12-09T10:00:00.000Z",
+          "subtasks": "2026-12-09T10:02:00.000Z"
+        }
+      },
+      "remote": {
+        "id": "todo-1",
+        "title": "Renamed on desktop",
+        "done": false,
+        "due_date": "2026-12-12",
+        "due_bucket": "week",
+        "list_name": "Ops",
+        "sort_key": "k",
+        "subtasks": [{ "text": "Step A", "done": false }],
+        "deleted_at": "",
+        "sync_rev": 7,
+        "field_clocks": {
+          "title": "2026-12-09T10:01:00.000Z",
+          "done": "2026-12-09T10:00:00.000Z",
+          "due_date": "2026-12-09T10:01:30.000Z",
+          "list_name": "2026-12-09T10:00:00.000Z",
+          "sort_key": "2026-12-09T10:03:00.000Z",
+          "subtasks": "2026-12-09T10:00:00.000Z"
+        }
+      },
+      "expected": {
+        "title": "Renamed on desktop",
+        "done": true,
+        "due_date": "2026-12-12",
+        "due_bucket": "week",
+        "list_name": "Ops",
+        "sort_key": "k",
+        "subtasks": [{ "text": "Step A", "done": true }],
+        "deleted": false,
+        "sync_rev": 7,
+        "field_clocks": {
+          "title": "2026-12-09T10:01:00.000Z",
+          "done": "2026-12-09T10:02:00.000Z",
+          "due_date": "2026-12-09T10:01:30.000Z",
+          "list_name": "2026-12-09T10:00:00.000Z",
+          "sort_key": "2026-12-09T10:03:00.000Z",
+          "subtasks": "2026-12-09T10:02:00.000Z"
+        }
+      }
+    },
+    {
+      "name": "chronological_z_vs_fractional_and_timezone_offset",
+      "has_pending_local": false,
+      "local": {
+        "id": "todo-2",
+        "title": "Stale Z title",
+        "done": false,
+        "due_date": "2026-12-10",
+        "due_bucket": "today",
+        "list_name": "Stale offset list",
+        "sort_key": "V",
+        "subtasks": [],
+        "deleted_at": "",
+        "sync_rev": 2,
+        "field_clocks": {
+          "title": "2026-12-09T10:00:00Z",
+          "list_name": "2026-12-09T11:00:00+02:00"
+        }
+      },
+      "remote": {
+        "id": "todo-2",
+        "title": "Newer fractional title",
+        "done": false,
+        "due_date": "2026-12-10",
+        "due_bucket": "today",
+        "list_name": "Newer UTC list",
+        "sort_key": "V",
+        "subtasks": [],
+        "deleted_at": "",
+        "sync_rev": 3,
+        "field_clocks": {
+          "title": "2026-12-09T10:00:00.500Z",
+          "list_name": "2026-12-09T10:00:00Z"
+        }
+      },
+      "expected": {
+        "title": "Newer fractional title",
+        "done": false,
+        "due_date": "2026-12-10",
+        "due_bucket": "today",
+        "list_name": "Newer UTC list",
+        "sort_key": "V",
+        "subtasks": [],
+        "deleted": false,
+        "sync_rev": 3,
+        "field_clocks": {
+          "title": "2026-12-09T10:00:00.500Z",
+          "list_name": "2026-12-09T10:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "equal_timestamp_remote_wins_when_not_pending",
+      "has_pending_local": false,
+      "local": {
+        "id": "todo-3",
+        "title": "Local tie title",
+        "done": false,
+        "due_date": "2026-12-10",
+        "due_bucket": "today",
+        "list_name": "General",
+        "sort_key": "V",
+        "subtasks": [],
+        "deleted_at": "",
+        "sync_rev": 5,
+        "field_clocks": {
+          "title": "2026-12-09T10:00:00Z"
+        }
+      },
+      "remote": {
+        "id": "todo-3",
+        "title": "Remote tie title",
+        "done": false,
+        "due_date": "2026-12-10",
+        "due_bucket": "today",
+        "list_name": "General",
+        "sort_key": "V",
+        "subtasks": [],
+        "deleted_at": "",
+        "sync_rev": 5,
+        "field_clocks": {
+          "title": "2026-12-09T10:00:00.000Z"
+        }
+      },
+      "expected": {
+        "title": "Remote tie title",
+        "done": false,
+        "due_date": "2026-12-10",
+        "due_bucket": "today",
+        "list_name": "General",
+        "sort_key": "V",
+        "subtasks": [],
+        "deleted": false,
+        "sync_rev": 5,
+        "field_clocks": {
+          "title": "2026-12-09T10:00:00.000Z"
+        }
+      }
+    },
+    {
+      "name": "equal_timestamp_local_wins_when_pending",
+      "has_pending_local": true,
+      "local": {
+        "id": "todo-4",
+        "title": "Local pending title",
+        "done": false,
+        "due_date": "2026-12-10",
+        "due_bucket": "today",
+        "list_name": "General",
+        "sort_key": "V",
+        "subtasks": [],
+        "deleted_at": "",
+        "sync_rev": 5,
+        "field_clocks": {
+          "title": "2026-12-09T10:00:00Z"
+        }
+      },
+      "remote": {
+        "id": "todo-4",
+        "title": "Remote tie title",
+        "done": false,
+        "due_date": "2026-12-10",
+        "due_bucket": "today",
+        "list_name": "General",
+        "sort_key": "V",
+        "subtasks": [],
+        "deleted_at": "",
+        "sync_rev": 5,
+        "field_clocks": {
+          "title": "2026-12-09T10:00:00.000Z"
+        }
+      },
+      "expected": {
+        "title": "Local pending title",
+        "done": false,
+        "due_date": "2026-12-10",
+        "due_bucket": "today",
+        "list_name": "General",
+        "sort_key": "V",
+        "subtasks": [],
+        "deleted": false,
+        "sync_rev": 5,
+        "field_clocks": {
+          "title": "2026-12-09T10:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "legacy_due_bucket_and_due_label_clocks_stripped",
+      "has_pending_local": false,
+      "local": {
+        "id": "todo-5",
+        "title": "Pay rent",
+        "done": false,
+        "due_date": "2026-12-15",
+        "due_bucket": "week",
+        "list_name": "Finance",
+        "sort_key": "V",
+        "subtasks": [],
+        "deleted_at": "",
+        "sync_rev": 2,
+        "field_clocks": {
+          "due_date": "2026-12-09T10:00:00.000Z",
+          "due_bucket": "2099-01-01T00:00:00.000Z",
+          "due_label": "2099-01-01T00:00:00.000Z"
+        }
+      },
+      "remote": {
+        "id": "todo-5",
+        "title": "Pay rent",
+        "done": false,
+        "due_date": "2026-12-20",
+        "due_bucket": "none",
+        "list_name": "Finance",
+        "sort_key": "V",
+        "subtasks": [],
+        "deleted_at": "",
+        "sync_rev": 3,
+        "field_clocks": {
+          "due_date": "2026-12-09T10:10:00.000Z",
+          "due_bucket": "2020-01-01T00:00:00.000Z"
+        }
+      },
+      "expected": {
+        "title": "Pay rent",
+        "done": false,
+        "due_date": "2026-12-20",
+        "due_bucket": "none",
+        "list_name": "Finance",
+        "sort_key": "V",
+        "subtasks": [],
+        "deleted": false,
+        "sync_rev": 3,
+        "field_clocks": {
+          "due_date": "2026-12-09T10:10:00.000Z"
+        }
+      }
+    },
+    {
+      "name": "clockless_remote_higher_rev_wins_when_not_pending",
+      "has_pending_local": false,
+      "local": {
+        "id": "todo-6",
+        "title": "Local title",
+        "done": false,
+        "due_date": "2026-12-20",
+        "due_bucket": "week",
+        "list_name": "Ops",
+        "sort_key": "V",
+        "subtasks": [{ "text": "Local step", "done": true }],
+        "deleted_at": "",
+        "sync_rev": 1,
+        "field_clocks": {
+          "due_date": "2026-12-09T10:05:00.000Z",
+          "subtasks": "2026-12-09T10:05:00.000Z"
+        }
+      },
+      "remote": {
+        "id": "todo-6",
+        "title": "Remote title",
+        "done": true,
+        "due_date": "2026-12-15",
+        "due_bucket": "today",
+        "list_name": "Ops",
+        "sort_key": "V",
+        "subtasks": [{ "text": "Remote step", "done": false }],
+        "deleted_at": "",
+        "sync_rev": 50,
+        "field_clocks": {}
+      },
+      "expected": {
+        "title": "Remote title",
+        "done": true,
+        "due_date": "2026-12-15",
+        "due_bucket": "today",
+        "list_name": "Ops",
+        "sort_key": "V",
+        "subtasks": [{ "text": "Remote step", "done": false }],
+        "deleted": false,
+        "sync_rev": 50,
+        "field_clocks": {
+          "due_date": "2026-12-09T10:05:00.000Z",
+          "subtasks": "2026-12-09T10:05:00.000Z"
+        }
+      }
+    },
+    {
+      "name": "clockless_remote_higher_rev_loses_when_local_pending",
+      "has_pending_local": true,
+      "local": {
+        "id": "todo-7",
+        "title": "Local title",
+        "done": false,
+        "due_date": "2026-12-20",
+        "due_bucket": "week",
+        "list_name": "Ops",
+        "sort_key": "V",
+        "subtasks": [{ "text": "Local step", "done": true }],
+        "deleted_at": "",
+        "sync_rev": 1,
+        "field_clocks": {
+          "due_date": "2026-12-09T10:05:00.000Z",
+          "subtasks": "2026-12-09T10:05:00.000Z"
+        }
+      },
+      "remote": {
+        "id": "todo-7",
+        "title": "Remote title",
+        "done": true,
+        "due_date": "2026-12-15",
+        "due_bucket": "today",
+        "list_name": "Ops",
+        "sort_key": "V",
+        "subtasks": [{ "text": "Remote step", "done": false }],
+        "deleted_at": "",
+        "sync_rev": 50,
+        "field_clocks": {}
+      },
+      "expected": {
+        "title": "Local title",
+        "done": false,
+        "due_date": "2026-12-20",
+        "due_bucket": "week",
+        "list_name": "Ops",
+        "sort_key": "V",
+        "subtasks": [{ "text": "Local step", "done": true }],
+        "deleted": false,
+        "sync_rev": 50,
+        "field_clocks": {
+          "due_date": "2026-12-09T10:05:00.000Z",
+          "subtasks": "2026-12-09T10:05:00.000Z"
+        }
+      }
+    },
+    {
+      "name": "tombstone_wins_with_newer_deleted_at",
+      "has_pending_local": false,
+      "local": {
+        "id": "todo-8",
+        "title": "Active locally",
+        "done": false,
+        "due_date": "2026-12-10",
+        "due_bucket": "today",
+        "list_name": "General",
+        "sort_key": "V",
+        "subtasks": [],
+        "deleted_at": "",
+        "sync_rev": 3,
+        "field_clocks": {
+          "title": "2026-12-09T10:00:00.000Z"
+        }
+      },
+      "remote": {
+        "id": "todo-8",
+        "title": "Active locally",
+        "done": false,
+        "due_date": "2026-12-10",
+        "due_bucket": "today",
+        "list_name": "General",
+        "sort_key": "V",
+        "subtasks": [],
+        "deleted_at": "2026-12-09T10:05:00.000Z",
+        "sync_rev": 4,
+        "field_clocks": {
+          "title": "2026-12-09T10:00:00.000Z",
+          "deleted_at": "2026-12-09T10:05:00.000Z"
+        }
+      },
+      "expected": {
+        "title": "Active locally",
+        "done": false,
+        "due_date": "2026-12-10",
+        "due_bucket": "today",
+        "list_name": "General",
+        "sort_key": "V",
+        "subtasks": [],
+        "deleted": true,
+        "sync_rev": 4,
+        "field_clocks": {
+          "title": "2026-12-09T10:00:00.000Z",
+          "deleted_at": "2026-12-09T10:05:00.000Z"
+        }
+      }
+    }
+  ],
+  "todo_sorts": [
+    {
+      "name": "base62_ascii_order_and_empty_sort_key_last",
+      "items": [
+        { "id": "id-z", "sort_key": "z" },
+        { "id": "id-empty-b", "sort_key": "" },
+        { "id": "id-9", "sort_key": "9" },
+        { "id": "id-a", "sort_key": "a" },
+        { "id": "id-A", "sort_key": "A" },
+        { "id": "id-0V", "sort_key": "0V" },
+        { "id": "id-empty-a", "sort_key": "" }
+      ],
+      "expected_ids": ["id-0V", "id-9", "id-A", "id-a", "id-z", "id-empty-a", "id-empty-b"]
+    },
+    {
+      "name": "duplicate_sort_keys_tiebreak_by_id_ascending",
+      "items": [
+        { "id": "todo-c", "sort_key": "V" },
+        { "id": "todo-a", "sort_key": "V" },
+        { "id": "todo-b", "sort_key": "V" },
+        { "id": "todo-x", "sort_key": "F" },
+        { "id": "todo-z", "sort_key": "" }
+      ],
+      "expected_ids": ["todo-x", "todo-a", "todo-b", "todo-c", "todo-z"]
+    }
+  ]
+}

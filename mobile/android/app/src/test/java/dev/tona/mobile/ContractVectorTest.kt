@@ -1,0 +1,308 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+package dev.tona.mobile
+
+import dev.tona.mobile.data.ApiCompatibility
+import dev.tona.mobile.data.CompatibilityState
+import dev.tona.mobile.data.FormulaEvaluator
+import dev.tona.mobile.data.ServerInfo
+import dev.tona.mobile.data.TonaJsonMappers
+import dev.tona.mobile.sync.CachedTodo
+import dev.tona.mobile.sync.CachedTodoStep
+import dev.tona.mobile.sync.FractionalIndex
+import dev.tona.mobile.sync.SyncMerge
+import dev.tona.mobile.sync.SyncWireMappers
+import java.io.File
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ContractVectorTest {
+    private fun loadVectorObject(filename: String): JsonObject {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").canonicalFile
+        while (dir != null) {
+            val candidate = File(dir, "data/contracts/vectors/$filename")
+            if (candidate.isFile) {
+                return TonaJsonMappers.parseObject(candidate.readText(Charsets.UTF_8))
+            }
+            dir = dir.parentFile
+        }
+        error("Contract vector file not found: $filename")
+    }
+
+    @Test
+    fun apiCompatibilityVectorsMatchContract() {
+        val doc = loadVectorObject("api_compat_vectors.json")
+        val cases = doc["cases"]!!.jsonArray
+        assertTrue(cases.isNotEmpty())
+
+        for (el in cases) {
+            val tc = el.jsonObject
+            val name = tc["name"]!!.jsonPrimitive.content
+            val clientApi = tc["client_api"]!!.jsonPrimitive.int
+            val minServerApi = tc["min_server_api"]!!.jsonPrimitive.int
+            val expectedCaps = tc["expected_capabilities"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet()
+            val server = ServerInfo.fromJson(tc["server"]!!.jsonObject)
+            val expectedStatus = tc["expected_status"]!!.jsonPrimitive.content
+            val expectedMissing = tc["expected_missing_capabilities"]!!.jsonArray
+                .map { it.jsonPrimitive.content }
+                .toSet()
+
+            val state = ApiCompatibility.evaluateServerCompatibility(
+                info = server,
+                clientApiVersion = clientApi,
+                minServerApiVersion = minServerApi,
+                expectedCapabilities = expectedCaps,
+            )
+            when (expectedStatus) {
+                "compatible" -> assertEquals(name, CompatibilityState.Compatible, state)
+                "degraded" -> assertEquals(
+                    name,
+                    CompatibilityState.Degraded(missingCapabilities = expectedMissing, serverVersion = server.version),
+                    state,
+                )
+                "server_update_required" -> {
+                    val wantApi = tc["expected_server_api"]?.jsonPrimitive?.intOrNull ?: server.apiVersion
+                    assertEquals(
+                        name,
+                        CompatibilityState.ServerUpdateRequired(serverVersion = server.version, serverApi = wantApi),
+                        state,
+                    )
+                }
+                "app_update_required" -> {
+                    val wantMin = tc["expected_min_client_api"]?.jsonPrimitive?.intOrNull ?: server.minClientApi
+                    assertEquals(
+                        name,
+                        CompatibilityState.AppUpdateRequired(minClientApi = wantMin, serverVersion = server.version),
+                        state,
+                    )
+                }
+                else -> error("Unknown expected_status $expectedStatus in $name")
+            }
+        }
+    }
+
+    @Test
+    fun fractionalIndexVectorsMatchContract() {
+        val doc = loadVectorObject("fracindex_vectors.json")
+        assertEquals(doc["alphabet"]!!.jsonPrimitive.content, FractionalIndex.ALPHABET)
+
+        for (el in doc["validity"]!!.jsonArray) {
+            val tc = el.jsonObject
+            val key = tc["key"]!!.jsonPrimitive.content
+            val valid = tc["valid"]!!.jsonPrimitive.boolean
+            assertEquals("validity($key)", valid, FractionalIndex.isValidKey(key))
+        }
+
+        for (el in doc["between"]!!.jsonArray) {
+            val tc = el.jsonObject
+            val name = tc["name"]!!.jsonPrimitive.content
+            val prev = tc["prev"]!!.jsonPrimitive.content
+            val next = tc["next"]!!.jsonPrimitive.content
+            val expected = tc["expected"]!!.jsonPrimitive.content
+            val mid = FractionalIndex.between(prev.ifEmpty { null }, next.ifEmpty { null })
+            assertEquals(name, expected, mid)
+            assertTrue(name, FractionalIndex.isValidKey(mid))
+            if (prev.isNotEmpty()) assertTrue("$name: $prev < $mid", prev < mid)
+            if (next.isNotEmpty()) assertTrue("$name: $mid < $next", mid < next)
+        }
+
+        for (el in doc["initial_counts"]!!.jsonArray) {
+            val count = el.jsonPrimitive.int
+            val keys = FractionalIndex.initial(count)
+            assertEquals(count, keys.size)
+            for (i in keys.indices) {
+                assertTrue(FractionalIndex.isValidKey(keys[i]))
+                if (i > 0) assertTrue(keys[i - 1] < keys[i])
+            }
+        }
+
+        for (el in doc["bisections"]!!.jsonArray) {
+            val tc = el.jsonObject
+            val name = tc["name"]!!.jsonPrimitive.content
+            var lo = tc["prev"]!!.jsonPrimitive.content
+            var hi = tc["next"]!!.jsonPrimitive.content
+            val steps = tc["steps"]!!.jsonPrimitive.int
+            val move = tc["move"]!!.jsonPrimitive.content
+            repeat(steps) {
+                val mid = FractionalIndex.between(lo, hi)
+                assertTrue(name, FractionalIndex.isValidKey(mid))
+                assertTrue("$name: $lo < $mid < $hi", lo < mid && mid < hi)
+                if (move == "prev") lo = mid else hi = mid
+            }
+        }
+    }
+
+    @Test
+    fun syncMergeAndSortVectorsMatchContract() {
+        val doc = loadVectorObject("sync_merge_vectors.json")
+
+        for (el in doc["timestamp_comparisons"]!!.jsonArray) {
+            val tc = el.jsonObject
+            val name = tc["name"]!!.jsonPrimitive.content
+            val a = tc["a"]!!.jsonPrimitive.content
+            val b = tc["b"]!!.jsonPrimitive.content
+            val expected = tc["expected"]!!.jsonPrimitive.int
+            assertEquals(name, expected, SyncMerge.compareTS(a, b))
+        }
+
+        for (el in doc["todo_merges"]!!.jsonArray) {
+            val tc = el.jsonObject
+            val name = tc["name"]!!.jsonPrimitive.content
+            val pending = tc["has_pending_local"]!!.jsonPrimitive.boolean
+            val local = parseVectorTodo(tc["local"]!!.jsonObject)
+            val remote = parseVectorTodo(tc["remote"]!!.jsonObject)
+            val expected = tc["expected"]!!.jsonObject
+
+            val merged = SyncMerge.mergeTodoFields(local, remote, hasPendingLocal = pending)
+            assertEquals(name, expected["title"]!!.jsonPrimitive.content, merged.title)
+            assertEquals(name, expected["done"]!!.jsonPrimitive.boolean, merged.done)
+            assertEquals(name, expected["due_date"]!!.jsonPrimitive.content, merged.due)
+            assertEquals(name, expected["due_bucket"]!!.jsonPrimitive.content, merged.bucket)
+            assertEquals(name, expected["list_name"]!!.jsonPrimitive.content, merged.listName)
+            assertEquals(name, expected["sort_key"]!!.jsonPrimitive.content, merged.sortKey)
+            assertEquals(name, expected["deleted"]!!.jsonPrimitive.boolean, merged.deletedAt != null)
+            assertEquals(name, expected["sync_rev"]!!.jsonPrimitive.long, merged.syncRev)
+            assertEquals(name, parseSteps(expected["subtasks"]!!.jsonArray), merged.steps)
+
+            val wantClocks = expected["field_clocks"]!!.jsonObject.entries.associate { (k, v) ->
+                k to requireNotNull(SyncWireMappers.parseTimestampMs(v.jsonPrimitive.content, null))
+            }
+            assertEquals(name, wantClocks, merged.fieldClocks)
+        }
+
+        for (el in doc["todo_sorts"]!!.jsonArray) {
+            val tc = el.jsonObject
+            val name = tc["name"]!!.jsonPrimitive.content
+            val items = tc["items"]!!.jsonArray.map { row ->
+                val obj = row.jsonObject
+                CachedTodo(
+                    id = obj["id"]!!.jsonPrimitive.content,
+                    title = obj["id"]!!.jsonPrimitive.content,
+                    done = false,
+                    sortKey = obj["sort_key"]!!.jsonPrimitive.content,
+                )
+            }
+            val wantIds = tc["expected_ids"]!!.jsonArray.map { it.jsonPrimitive.content }
+            assertEquals(name, wantIds, SyncMerge.sortTodos(items).map { it.id })
+        }
+    }
+
+    @Test
+    fun syncWireVectorsMatchContract() {
+        val doc = loadVectorObject("sync_wire_vectors.json")
+
+        for (el in doc["pull_payloads"]!!.jsonArray) {
+            val tc = el.jsonObject
+            val name = tc["name"]!!.jsonPrimitive.content
+            val parsed = SyncWireMappers.parseDeltaResponse(tc["payload"]!!.jsonObject)
+            val exp = tc["expected"]!!.jsonObject
+
+            assertEquals(name, exp["cursor"]!!.jsonPrimitive.long, parsed.cursor)
+            assertEquals(name, exp["epoch"]!!.jsonPrimitive.content, parsed.epoch)
+            assertEquals(name, exp["reset"]!!.jsonPrimitive.boolean, parsed.reset)
+            assertEquals(name, exp["todo_count"]!!.jsonPrimitive.int, parsed.todos.size)
+            assertEquals(
+                name,
+                exp["deleted_todo_ids"]!!.jsonArray.map { it.jsonPrimitive.content },
+                parsed.todos.filter { it.deletedAt != null }.map { it.id },
+            )
+            assertEquals(name, exp["note_count"]!!.jsonPrimitive.int, parsed.notes.size)
+            assertEquals(
+                name,
+                exp["deleted_note_paths"]!!.jsonArray.map { it.jsonPrimitive.content },
+                parsed.notes.filter { it.deleted }.map { it.path },
+            )
+            assertEquals(name, exp["document_count"]!!.jsonPrimitive.int, parsed.documents.size)
+            assertEquals(
+                name,
+                exp["deleted_document_ids"]!!.jsonArray.map { it.jsonPrimitive.content },
+                parsed.documents.filter { it.deleted }.map { it.id },
+            )
+            assertEquals(name, exp["chat_count"]!!.jsonPrimitive.int, parsed.chats.size)
+            assertEquals(
+                name,
+                exp["deleted_chat_ids"]!!.jsonArray.map { it.jsonPrimitive.content },
+                parsed.chats.filter { it.deleted }.map { it.id },
+            )
+        }
+
+        for (el in doc["push_responses"]!!.jsonArray) {
+            val tc = el.jsonObject
+            val name = tc["name"]!!.jsonPrimitive.content
+            val parsed = SyncWireMappers.parsePushResponse(tc["payload"]!!.jsonObject)
+            val exp = tc["expected"]!!.jsonObject
+
+            assertEquals(name, exp["cursor"]!!.jsonPrimitive.long, parsed.serverCursor)
+            assertEquals(name, exp["result_count"]!!.jsonPrimitive.int, parsed.results.size)
+            val byId = parsed.results.associateBy { it.opId }
+            val conf = requireNotNull(byId[exp["conflict_op_id"]!!.jsonPrimitive.content])
+            assertEquals(name, "conflict_copy", conf.status)
+            assertEquals(name, exp["conflict_path"]!!.jsonPrimitive.content, conf.conflictCopyPath)
+            assertEquals(name, exp["conflict_note_rev"]!!.jsonPrimitive.long, conf.rev)
+            val rej = requireNotNull(byId[exp["rejected_op_id"]!!.jsonPrimitive.content])
+            assertEquals(name, "rejected", rej.status)
+            assertEquals(name, exp["rejected_error"]!!.jsonPrimitive.content, rej.error)
+        }
+    }
+
+    @Test
+    fun formulaEvaluatorCoreVectorsMatchContract() {
+        val doc = loadVectorObject("formula_eval_vectors.json")
+        val cases = doc["core"]!!.jsonArray
+        assertTrue(cases.isNotEmpty())
+
+        for (el in cases) {
+            val tc = el.jsonObject
+            val name = tc["name"]!!.jsonPrimitive.content
+            val expr = tc["expression"]!!.jsonPrimitive.content
+            val ok = tc["ok"]!!.jsonPrimitive.boolean
+            val got = FormulaEvaluator.evaluate(expr)
+            if (ok) {
+                assertEquals(name, tc["expected"]!!.jsonPrimitive.content, got)
+            } else {
+                assertNull("$name should fail but returned $got", got)
+            }
+        }
+    }
+
+    private fun parseVectorTodo(obj: JsonObject): CachedTodo {
+        val rawClocks = (obj["field_clocks"] as? JsonObject).orEmpty().mapNotNull { (k, v) ->
+            val ts = SyncWireMappers.parseTimestampMs(v.jsonPrimitive.contentOrNull, null) ?: return@mapNotNull null
+            k to ts
+        }.toMap()
+        return CachedTodo(
+            id = obj["id"]!!.jsonPrimitive.content,
+            title = obj["title"]!!.jsonPrimitive.content,
+            done = obj["done"]!!.jsonPrimitive.boolean,
+            bucket = obj["due_bucket"]!!.jsonPrimitive.content,
+            due = obj["due_date"]!!.jsonPrimitive.content,
+            listName = obj["list_name"]!!.jsonPrimitive.content,
+            sortKey = obj["sort_key"]!!.jsonPrimitive.content,
+            fieldClocks = rawClocks,
+            deletedAt = SyncWireMappers.parseTimestampMs(obj["deleted_at"]?.jsonPrimitive?.contentOrNull, null),
+            syncRev = obj["sync_rev"]!!.jsonPrimitive.long,
+            steps = parseSteps(obj["subtasks"]!!.jsonArray),
+        )
+    }
+
+    private fun parseSteps(arr: JsonArray): List<CachedTodoStep> = arr.map { st ->
+        val obj = st.jsonObject
+        CachedTodoStep(
+            text = obj["text"]!!.jsonPrimitive.content,
+            done = obj["done"]!!.jsonPrimitive.boolean,
+        )
+    }
+}

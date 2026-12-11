@@ -210,10 +210,15 @@ extension OfflineWorkspaceStore {
 
     internal func mergeRemoteTodos(_ incoming: [TodoItem]) {
         guard !incoming.isEmpty else { return }
+        let pendingTodoIDs = Set(state.outbox.filter { $0.kind != .noteSave }.map(\.entityID))
         var byID = Dictionary(uniqueKeysWithValues: state.todos.map { ($0.id, $0) })
         for remote in incoming {
             if let local = byID[remote.id] {
-                byID[remote.id] = SyncMerge.mergeTodo(local: local, remote: remote)
+                byID[remote.id] = SyncMerge.mergeTodo(
+                    local: local,
+                    remote: remote,
+                    hasPendingLocal: pendingTodoIDs.contains(remote.id)
+                )
             } else {
                 byID[remote.id] = remote
             }
