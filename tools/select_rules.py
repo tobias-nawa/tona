@@ -60,6 +60,9 @@ TEST_DATA_PREFIXES = ("data/mini-models/",)
 # Model records and the offer data: embedded by tools/gen_offer_data.py into tona_offer (the installer and the client),
 # checked by the offer gate; no engine binary with a golden check reads them
 MODELDB_PREFIX = "data/modeldb/"
+# Native mobile companion apps (iOS/Android) and cross-platform contract schemas/vectors: no engine binary reads them
+MOBILE_PREFIX = "mobile/"
+CONTRACT_PREFIX = "data/contracts/"
 
 # Engine files off the hot path (C2): everything else in the engine counts as hot path (C3), the higher class
 OFF_HOT_PATH = re.compile(
@@ -161,7 +164,7 @@ def everything(path: str, why: str) -> Verdict:
 
 
 def separate_program(path: str) -> Verdict | None:
-    """tona-app and the model data: no engine binary with a golden check reads them."""
+    """Non-engine programs and data (tona-app, mobile, contracts, modeldb): no engine golden reads them."""
     if path.startswith(APP_PREFIXES) or path in APP_FILES:
         return Verdict(
             path,
@@ -170,6 +173,11 @@ def separate_program(path: str) -> Verdict | None:
             python=True,
             app_tools_eval=is_app_tools_path(path),
         )
+    if path.startswith(MOBILE_PREFIX):
+        return Verdict(path, "mobile companion app: no engine output, gates and mobile tests", cls="C1", python=True)
+    if path.startswith(CONTRACT_PREFIX):
+        why = "cross-platform contract schemas and vectors: no engine output, app and mobile contract tests"
+        return Verdict(path, why, cls="C1", python=True)
     if path.startswith(MODELDB_PREFIX):
         why = "model records and offer data: the offer gate, the unit tests and the installer tests, no golden"
         return Verdict(path, why, cls="C1", unit_all=True, python=True, installer=True)

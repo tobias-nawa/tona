@@ -24,36 +24,8 @@ var (
 	jsHardTextRe = regexp.MustCompile(`(?:\.(?:textContent|title|placeholder)\s*=\s*|setAttribute\(\s*["']aria-label["']\s*,\s*)(?:"([A-Z][a-z]{2,}[^"]*)"|'([A-Z][a-z]{2,}[^']*)'|` + "`([A-Z][a-z]{2,}[^`]*)`" + `)`)
 	jsHardElRe   = regexp.MustCompile(`\b(?:el|node|buildButton)\(\s*["'](?:button|p|h[1-6]|span|b|dt|dd|option|a|li|summary)["']\s*,\s*["'][^"']*["']\s*,\s*(?:"([A-Za-z][a-z]{2,}[^"]*)"|'([A-Za-z][a-z]{2,}[^']*)')`)
 	jsBritishRe  = regexp.MustCompile(`(?:"[^"\n]*\b[Ll]icence\b[^"\n]*"|'[^'\n]*\b[Ll]icence\b[^'\n]*')`)
+	jsI18nImpRe  = regexp.MustCompile(`from\s+["'](?:\./|\.\./)+i18n\.js["']`)
 )
-
-// Audited JS UI modules that must import i18n.js and keep user-facing copy in app/locales/*.xlf (#777).
-var auditedI18nJSModules = []string{
-	"js/audio-dictate.js",
-	"js/audio-transcript.js",
-	"js/batch-jobs.js",
-	"js/canvas-calc.js",
-	"js/canvas-clock-fmt.js",
-	"js/canvas-clock.js",
-	"js/canvas.js",
-	"js/chat-render.js",
-	"js/chat.js",
-	"js/citations.js",
-	"js/composer-attach.js",
-	"js/documents-detail.js",
-	"js/drop-overlay.js",
-	"js/markdown.js",
-	"js/model-card.js",
-	"js/notes-chat.js",
-	"js/notes-view.js",
-	"js/notes.js",
-	"js/scheduled-approval.js",
-	"js/scheduled-notify.js",
-	"js/scheduled.js",
-	"js/scheduler-card.js",
-	"js/sources.js",
-	"js/stream-buffer.js",
-	"js/web-approval.js",
-}
 
 // Void HTML5 elements never push onto the element stack.
 var voidTags = map[string]bool{
@@ -184,15 +156,20 @@ func firstNonEmpty(groups []string) string {
 	return ""
 }
 
-func TestI18nAuditedJSModulesHaveNoHardcodedEnglishUI(t *testing.T) {
+func TestI18nAllJSModulesHaveNoHardcodedEnglishUI(t *testing.T) {
 	jsFiles := readAllJS(t)
-	for _, path := range auditedI18nJSModules {
-		src, ok := jsFiles[path]
-		if !ok {
-			t.Fatalf("audited module %s not found in embedded web FS", path)
-		}
-		if !strings.Contains(src, `from "./i18n.js"`) {
-			t.Errorf("%s does not import from ./i18n.js", path)
+	if len(jsFiles) == 0 {
+		t.Fatal("no JS modules found in embedded web FS under js/")
+	}
+	paths := make([]string, 0, len(jsFiles))
+	for path := range jsFiles {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		src := jsFiles[path]
+		if path != "js/i18n.js" && jsCallKeyRe.MatchString(src) && !jsI18nImpRe.MatchString(src) {
+			t.Errorf("%s calls t()/tr() without importing ./i18n.js", path)
 		}
 		for _, m := range jsHardTextRe.FindAllStringSubmatch(src, -1) {
 			t.Errorf("%s assigns hardcoded English UI text %q; move to app/locales/*.xlf and use t()", path, firstNonEmpty(m[1:]))

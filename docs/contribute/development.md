@@ -182,6 +182,9 @@ All gates except clang-tidy are [pre-commit](https://pre-commit.com) hooks (`.pr
 | Benchmarks | `BENCHMARKS.md` matches `research/measurements/*.row.md` | `tools/gates/benchmarks.py` | the repository |
 | Measurement logs | no `"top"` process lists in `*.jsonl`, no private home paths | `tools/gates/measurement_privacy.py` | the repository |
 | Architecture isolation | no `ArchId` in kernel headers, no `switch` over `ArchId` outside registration/factories | `tools/gates/arch_isolation.py` | the repository |
+| List iterators | structs/classes storing `std::list` iterators delete copy construction and assignment | `tools/gates/list_iter_move_only.py` | the repository |
+| Mobile localization | iOS `.strings` and Android `strings.xml` key, value, and format-placeholder parity | `tools/gates/mobile_i18n.py` | the repository |
+| SQLite opens and URIs | SQLite opens and `file:` DSN construction stay inside `app/internal/migrate/` | `tools/gates/sqlite_open.py` | the repository |
 | Layers | every `#include "..."` of `engine/` follows `engine/layers.toml`; models stay isolated | `tools/gates/layers.py` | the repository |
 | Directory size | at most 60 files per directory in `engine/` and `installer/` | `tools/gates/dir_size.py` | the repository |
 | Comments | `TODO(#n)` only, no banner comments, no commented-out code | `tools/gates/comments.py` | the repository |
