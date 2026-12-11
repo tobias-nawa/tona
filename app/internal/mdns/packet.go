@@ -32,10 +32,13 @@ const (
 	ClassCacheFlush = uint16(0x8001)
 	ClassUnicastBit = uint16(0x8000)
 
-	flagResponseAA = uint16(0x8400)
-	maxNameJumps   = 16
-	maxNameBytes   = 255
-	maxLabelBytes  = 63
+	flagResponseAA        = uint16(0x8400)
+	maxNameJumps          = 16
+	maxNameBytes          = 255
+	maxLabelBytes         = 63
+	maxQueryQuestions     = 16
+	maxQueryNameBytes     = 1024
+	maxLegacyUnicastBytes = 1472 // Ethernet MTU (1500) - IPv4 (20) - UDP (8) per RFC 6762 section 6.7
 )
 
 // Config describes the DNS-SD service advertised by the mDNS responder.
@@ -147,6 +150,7 @@ func (r *Responder) BuildReplyForSource(pkt []byte, srcPort int) (reply []byte, 
 	if err != nil || len(questions) == 0 {
 		return nil, false, false
 	}
+	var matchedQuestions []Question
 	var answers, additionals []ResourceRecord
 	wantUnicast := false
 	for _, q := range questions {
@@ -155,6 +159,7 @@ func (r *Responder) BuildReplyForSource(pkt []byte, srcPort int) (reply []byte, 
 		}
 		ans, add := r.matchQuestion(q)
 		if len(ans) > 0 {
+			matchedQuestions = append(matchedQuestions, q)
 			answers = append(answers, ans...)
 			additionals = append(additionals, add...)
 			if q.Unicast {
@@ -169,9 +174,10 @@ func (r *Responder) BuildReplyForSource(pkt []byte, srcPort int) (reply []byte, 
 	additionals = dedupAdditionals(answers, additionals)
 	legacyUnicast := srcPort != 0 && srcPort != MulticastPort && !wantUnicast
 	if legacyUnicast {
+		matchedQuestions = dedupQuestions(matchedQuestions)
 		clearCacheFlush(answers)
 		clearCacheFlush(additionals)
-		return BuildResponseWithQuestions(hdr.ID, questions, answers, additionals), true, true
+		return BuildResponseWithQuestions(hdr.ID, matchedQuestions, answers, additionals), true, true
 	}
 	respID := uint16(0)
 	if wantUnicast {

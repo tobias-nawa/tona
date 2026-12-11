@@ -22,6 +22,9 @@ const (
 	SettingsConfigVersion = 1
 )
 
+// ErrUnsupportedSettingsVersion reports a settings.json file with a schema version outside 1..SettingsConfigVersion.
+var ErrUnsupportedSettingsVersion = errors.New("settings.json: unsupported config version")
+
 // AppSettings holds persisted user-level UI preferences stored in settings.json (0600).
 type AppSettings struct {
 	Version   int    `json:"version"`
@@ -48,6 +51,7 @@ type settingsStore struct {
 	path    string
 	catalog *i18n.Catalog
 	state   AppSettings
+	loadErr error
 }
 
 func newSettingsStore(path string, cat *i18n.Catalog) *settingsStore {
@@ -83,7 +87,7 @@ func checkSettingsVersion(raw []byte) error {
 		return fmt.Errorf("settings.json: invalid version %s (expected integer %d)", trimmed, SettingsConfigVersion)
 	}
 	if v < 1 || v > SettingsConfigVersion {
-		return fmt.Errorf("settings.json: unsupported config version %d (supported: 1..%d)", v, SettingsConfigVersion)
+		return fmt.Errorf("%w %d (supported: 1..%d)", ErrUnsupportedSettingsVersion, v, SettingsConfigVersion)
 	}
 	return nil
 }
@@ -127,11 +131,15 @@ func LoadSettingsFile(path string, cat *i18n.Catalog) (AppSettings, error) {
 }
 
 func (s *settingsStore) load() {
+	s.loadErr = nil
 	if s.path == "" {
 		return
 	}
 	disk, err := LoadSettingsFile(s.path, s.catalog)
 	if err != nil {
+		if errors.Is(err, ErrUnsupportedSettingsVersion) {
+			s.loadErr = err
+		}
 		log.Printf("settings: %v", err)
 		return
 	}
@@ -142,6 +150,7 @@ func (s *settingsStore) reload() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state = AppSettings{Version: SettingsConfigVersion}
+	s.loadErr = nil
 	s.load()
 }
 
@@ -154,10 +163,17 @@ func (s *settingsStore) get() AppSettings {
 func (s *settingsStore) update(locale *string, onboarded *bool) (AppSettings, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.loadErr != nil {
+		return s.state, s.loadErr
+	}
 	next := s.state
 	next.Version = SettingsConfigVersion
 	if locale != nil {
-		next.Locale = s.catalog.Normalize(*locale)
+		if s.catalog != nil {
+			next.Locale = s.catalog.Normalize(*locale)
+		} else {
+			next.Locale = strings.TrimSpace(*locale)
+		}
 	}
 	if onboarded != nil {
 		next.Onboarded = *onboarded
@@ -292,6 +308,10 @@ func (s *api) patchSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	st, err := s.settings.update(body.Locale, body.Onboarded)
 	if err != nil {
+		if errors.Is(err, ErrUnsupportedSettingsVersion) {
+			writeError(w, http.StatusConflict, "unsupported_settings_version", "Settings file uses a newer schema version and cannot be overwritten.")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "settings_error", "Could not save settings.")
 		return
 	}

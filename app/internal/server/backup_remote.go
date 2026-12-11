@@ -4,10 +4,8 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -15,6 +13,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/agentd"
 	"github.com/tobias-nawa/tona/app/internal/backup"
+	"github.com/tobias-nawa/tona/app/internal/httpx"
 )
 
 type backupConfigPatch struct {
@@ -152,12 +151,8 @@ func (s *api) backupRun(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Passphrase string `json:"passphrase"`
 	}
-	if r.Body != nil {
-		err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body)
-		if err != nil && !errors.Is(err, io.EOF) {
-			writeError(w, http.StatusBadRequest, "bad_request", "Invalid JSON body.")
-			return
-		}
+	if !httpx.ReadOptionalJSON(w, r, &body, 1<<20) {
+		return
 	}
 	s.backupCreateToFolder(w, r, body.Passphrase)
 }
@@ -190,12 +185,8 @@ func (s *api) backupRemoteTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var patch backupConfigPatch
-	if r.Body != nil {
-		err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&patch)
-		if err != nil && !errors.Is(err, io.EOF) {
-			writeError(w, http.StatusBadRequest, "bad_request", "Invalid JSON body.")
-			return
-		}
+	if !httpx.ReadOptionalJSON(w, r, &patch, 2<<20) {
+		return
 	}
 	store := s.cfg.Backup.Store()
 	cfg, err := store.Load()

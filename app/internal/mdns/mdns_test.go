@@ -351,3 +351,94 @@ func TestLegacyUnicastReplyRFC6762(t *testing.T) {
 		}
 	}
 }
+
+func buildCompressedAmplificationQuery(id uint16, extraCount int, includeLargeNoise bool) []byte {
+	totalQ := 1 + extraCount
+	if includeLargeNoise {
+		totalQ++
+	}
+	buf := make([]byte, 12)
+	binary.BigEndian.PutUint16(buf[0:2], id)
+	binary.BigEndian.PutUint16(buf[4:6], uint16(totalQ))
+
+	// Question 1: matching _tona._tcp.local. PTR.
+	matchOff := len(buf)
+	buf = append(buf, encodeName(ServiceType)...)
+	buf = binary.BigEndian.AppendUint16(buf, TypePTR)
+	buf = binary.BigEndian.AppendUint16(buf, ClassIN)
+
+	ptrTarget := matchOff
+	if includeLargeNoise {
+		// Question 2: ~200-byte unrelated domain name.
+		ptrTarget = len(buf)
+		lbl := strings.Repeat("a", 50)
+		noiseName := lbl + "." + lbl + "." + lbl + "." + lbl + ".local."
+		buf = append(buf, encodeName(noiseName)...)
+		buf = binary.BigEndian.AppendUint16(buf, TypeA)
+		buf = binary.BigEndian.AppendUint16(buf, ClassIN)
+	}
+
+	// Append extraCount questions referencing ptrTarget via 2-byte DNS compression pointers.
+	for range extraCount {
+		buf = binary.BigEndian.AppendUint16(buf, 0xc000|uint16(ptrTarget))
+		buf = binary.BigEndian.AppendUint16(buf, TypePTR)
+		buf = binary.BigEndian.AppendUint16(buf, ClassIN)
+	}
+	return buf
+}
+
+func assertBoundedLegacyReply(t *testing.T, resp *Responder, pkt []byte, maxBytes int) {
+	t.Helper()
+	reply, unicast, ok := resp.BuildReplyForSource(pkt, 51234)
+	if !ok || !unicast {
+		t.Fatalf("BuildReplyForSource = (ok=%v, unicast=%v); want (true, true)", ok, unicast)
+	}
+	hdr, ans, _ := decodeResponseRecords(t, reply)
+	if hdr.QDCount != 1 || len(ans) != 1 {
+		t.Fatalf("legacy unicast reply QDCount=%d ANCount=%d; want 1, 1", hdr.QDCount, len(ans))
+	}
+	if len(reply) > maxBytes {
+		t.Fatalf("legacy unicast reply size = %d bytes; want <= %d", len(reply), maxBytes)
+	}
+}
+
+func TestParseQueryCapsQuestionsAndLegacyUnicastPreventsAmplification(t *testing.T) {
+	resp, err := NewResponder(Config{
+		Instance: "Tona (lab)",
+		Host:     "lab",
+		Port:     8667,
+		IPs:      []net.IP{net.ParseIP("192.168.1.25")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Case 1: 1 matching question + 1 large 200-byte unrelated name + 55 compressed pointers to the large name.
+	pktNoise := buildCompressedAmplificationQuery(0x55aa, 55, true)
+	_, qsNoise, err := ParseQuery(pktNoise)
+	if err != nil {
+		t.Fatalf("ParseQuery(noise) err = %v", err)
+	}
+	if len(qsNoise) > maxQueryQuestions {
+		t.Fatalf("ParseQuery(noise) returned %d questions; want <= %d", len(qsNoise), maxQueryQuestions)
+	}
+	totalBytes := 0
+	for _, q := range qsNoise {
+		totalBytes += len(q.Name)
+	}
+	if totalBytes > maxQueryNameBytes {
+		t.Fatalf("ParseQuery(noise) decoded %d name bytes; want <= %d", totalBytes, maxQueryNameBytes)
+	}
+	assertBoundedLegacyReply(t, resp, pktNoise, 512)
+
+	// Case 2: 56 compressed duplicate matching _tona._tcp.local. questions.
+	pktDup := buildCompressedAmplificationQuery(0x66bb, 55, false)
+	_, qsDup, err := ParseQuery(pktDup)
+	if err != nil {
+		t.Fatalf("ParseQuery(dup) err = %v", err)
+	}
+	if len(qsDup) != maxQueryQuestions {
+		t.Fatalf("ParseQuery(dup) returned %d questions; want %d", len(qsDup), maxQueryQuestions)
+	}
+	assertBoundedLegacyReply(t, resp, pktDup, 512)
+}

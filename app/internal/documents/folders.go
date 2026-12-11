@@ -82,11 +82,15 @@ func sanitizeFolderSegment(raw string, isRoot bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if cleaned == "" || cleaned == "." || cleaned == ".." {
-		return "", fmt.Errorf("invalid folder segment %q", raw)
-	}
 	if len([]rune(cleaned)) > maxFolderSegmentSize {
 		cleaned = string([]rune(cleaned)[:maxFolderSegmentSize])
+	}
+	cleaned = strings.TrimRight(cleaned, ". ")
+	if isInvalidSegmentEdges(cleaned) {
+		return "", fmt.Errorf("invalid folder segment %q", raw)
+	}
+	if isReservedSegmentName(cleaned, isRoot) {
+		return "", fmt.Errorf("reserved folder name %q", raw)
 	}
 	return cleaned, nil
 }
@@ -97,7 +101,8 @@ func isInvalidSegmentEdges(seg string) bool {
 
 func isReservedSegmentName(seg string, isRoot bool) bool {
 	low := strings.ToLower(seg)
-	return low == ".tona" || reservedWindowsNames[low] || (isRoot && low == "inbox")
+	stem := strings.TrimRight(strings.SplitN(low, ".", 2)[0], " ")
+	return low == ".tona" || reservedWindowsNames[stem] || (isRoot && low == "inbox")
 }
 
 func cleanSegmentChars(seg string) (string, error) {
@@ -321,6 +326,10 @@ func (s *Store) CreateFolder(rawPath string) (string, error) {
 	return clean, nil
 }
 
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
 // DeleteFolder removes an empty folder entry and its empty directory on disk.
 func (s *Store) DeleteFolder(rawPath string) error {
 	clean, err := SanitizeFolderPath(rawPath)
@@ -330,10 +339,11 @@ func (s *Store) DeleteFolder(rawPath string) error {
 	if clean == "" {
 		return errors.New("folder path is required")
 	}
+	prefix := escapeLike(clean) + "/%"
 	var count int
 	if err := s.db.QueryRow(
-		`SELECT COUNT(*) FROM documents WHERE LOWER(folder) = LOWER(?) OR LOWER(folder) LIKE LOWER(?)`,
-		clean, clean+"/%",
+		`SELECT COUNT(*) FROM documents WHERE LOWER(folder) = LOWER(?) OR LOWER(folder) LIKE LOWER(?) ESCAPE '\'`,
+		clean, prefix,
 	).Scan(&count); err != nil {
 		return err
 	}
@@ -341,8 +351,8 @@ func (s *Store) DeleteFolder(rawPath string) error {
 		return errors.New("folder is not empty")
 	}
 	if _, err := s.db.Exec(
-		`DELETE FROM document_folders WHERE LOWER(path) = LOWER(?) OR LOWER(path) LIKE LOWER(?)`,
-		clean, clean+"/%",
+		`DELETE FROM document_folders WHERE LOWER(path) = LOWER(?) OR LOWER(path) LIKE LOWER(?) ESCAPE '\'`,
+		clean, prefix,
 	); err != nil {
 		return err
 	}

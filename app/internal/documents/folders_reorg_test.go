@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tobias-nawa/tona/app/internal/backup"
 )
 
 func TestSanitizeFolderPathSecurityAndDepth(t *testing.T) {
@@ -294,5 +296,97 @@ func assertReorganizerSkipsLocal(t *testing.T, st *Store, prop ReorgProposal, pr
 	}
 	if len(fr.got.Documents) != 2 {
 		t.Fatalf("expected 2 shared docs in ReorgRequest, got %d", len(fr.got.Documents))
+	}
+}
+
+func TestDeleteFolderEscapesLikeWildcards(t *testing.T) {
+	st := mustOpen(t)
+	if _, err := st.CreateFolder("Tax_2025/Sub"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateFolder("Tax-2025/Q1"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Deleting empty Tax_2025 removes its own empty child Tax_2025/Sub but preserves sibling Tax-2025/Q1.
+	if err := st.DeleteFolder("Tax_2025"); err != nil {
+		t.Fatalf("DeleteFolder(Tax_2025) failed: %v", err)
+	}
+	folders, err := st.Folders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(folders, ",")
+	if strings.Contains(joined, "Tax_2025") {
+		t.Fatalf("Tax_2025 or its empty child remained after delete: %v", folders)
+	}
+	if !strings.Contains(joined, "Tax-2025/Q1") {
+		t.Fatalf("sibling Tax-2025/Q1 was deleted by unescaped LIKE wildcard: %v", folders)
+	}
+
+	// Deleting empty Tax_2025 succeeds even when sibling Tax-2025/Q1 holds a document.
+	if _, err := st.CreateFolder("Tax_2025"); err != nil {
+		t.Fatal(err)
+	}
+	mustIngestMoved(t, st, "sib.txt", "Invoice\nFrom: Sib\nDate: 2025-01-10\n", "Tax-2025/Q1")
+	if err := st.DeleteFolder("Tax_2025"); err != nil {
+		t.Fatalf("DeleteFolder(Tax_2025) blocked by document in Tax-2025/Q1: %v", err)
+	}
+
+	// Non-empty Tax_2025 (document in child Tax_2025/Q1) still fails with "folder is not empty".
+	mustIngestMoved(t, st, "own.txt", "Invoice\nFrom: Own\nDate: 2025-02-10\n", "Tax_2025/Q1")
+	if err := st.DeleteFolder("Tax_2025"); err == nil || !strings.Contains(err.Error(), "folder is not empty") {
+		t.Fatalf("DeleteFolder(non-empty Tax_2025) err = %v; want folder is not empty", err)
+	}
+}
+
+func TestSanitizeFolderSegmentReservedExtensionsAndTruncationEdges(t *testing.T) {
+	rejected := []string{
+		"CON.txt",
+		"NUL.1",
+		"lpt1.pdf",
+		"CON .txt",
+		"Cloud/CON.txt",
+		"Cloud/NUL.1",
+		"Cloud/lpt1.pdf",
+		"inbox" + strings.Repeat(".", 44) + "a",
+	}
+	for _, in := range rejected {
+		if got, err := SanitizeFolderPath(in); err == nil {
+			t.Errorf("SanitizeFolderPath(%q) = %q, nil; want error", in, got)
+		}
+	}
+
+	wantTrimmed := strings.Repeat("a", 47)
+	for _, in := range []string{
+		strings.Repeat("a", 47) + ".b",
+		strings.Repeat("a", 47) + " b",
+	} {
+		got, err := SanitizeFolderPath(in)
+		if err != nil {
+			t.Fatalf("SanitizeFolderPath(%q) unexpected error: %v", in, err)
+		}
+		if got != wantTrimmed {
+			t.Fatalf("SanitizeFolderPath(%q) = %q; want %q", in, got, wantTrimmed)
+		}
+		if strings.HasSuffix(got, ".") || strings.HasSuffix(got, " ") {
+			t.Fatalf("SanitizeFolderPath(%q) left trailing dot/space: %q", in, got)
+		}
+	}
+
+	// End-to-end check: truncated folder segment produces a backup-valid archive path.
+	dataDir := t.TempDir()
+	st, err := Open(filepath.Join(dataDir, "documents"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	mustIngestMoved(t, st, "edge.txt", "Invoice\nFrom: Edge\nDate: 2026-03-01\n", strings.Repeat("a", 47)+".b")
+	archivePath := filepath.Join(t.TempDir(), "snap.zip")
+	if _, err := backup.Create(backup.CreateOptions{DataDir: dataDir, OutPath: archivePath}); err != nil {
+		t.Fatalf("backup.Create failed: %v", err)
+	}
+	if _, err := backup.Verify(archivePath, ""); err != nil {
+		t.Fatalf("backup.Verify failed on truncated folder path: %v", err)
 	}
 }

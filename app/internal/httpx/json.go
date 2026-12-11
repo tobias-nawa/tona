@@ -82,6 +82,34 @@ func ReadJSON(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
 	return true
 }
 
+// ReadOptionalJSON decodes an optional single JSON request body of at most limit bytes into v,
+// allowing an empty body (EOF) while enforcing a per-request read deadline, unknown-field rejection,
+// and single-value validation. On failure it writes a standard error envelope and returns false.
+func ReadOptionalJSON(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	if r.Body == nil {
+		return true
+	}
+	defer WithReadDeadline(w, DefaultReadDeadline)()
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		if errors.Is(err, io.EOF) {
+			return true
+		}
+		if IsBodyTooLarge(err) {
+			WriteError(w, http.StatusRequestEntityTooLarge, "too_large", "The message is too long.")
+		} else {
+			WriteError(w, http.StatusBadRequest, "bad_request", "Invalid JSON body.")
+		}
+		return false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		WriteError(w, http.StatusBadRequest, "bad_request", "The request carries more than one JSON value.")
+		return false
+	}
+	return true
+}
+
 // WriteJSON encodes v as UTF-8 JSON with the given HTTP status code.
 func WriteJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
