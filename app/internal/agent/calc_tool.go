@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -10,6 +11,12 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 )
+
+func (c *Canvas) registerCalcTools(reg *ToolRegistry) {
+	reg.MustRegisterFunc(calculateTool(), func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		return c.callCalculate(string(raw))
+	})
+}
 
 func calculateTool() engine.Tool {
 	return tool(

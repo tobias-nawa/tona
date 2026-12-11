@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -10,6 +11,22 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/todos"
 )
+
+func (c *Canvas) registerTodoTools(reg *ToolRegistry) {
+	if c.Todos == nil {
+		return
+	}
+	specs := todoTools()
+	reg.MustRegisterFunc(specs[0], func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		return c.callListTodos(string(raw))
+	})
+	reg.MustRegisterFunc(specs[1], func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		return c.callAddTodo(string(raw))
+	})
+	reg.MustRegisterFunc(specs[2], func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		return c.callCompleteTodo(string(raw))
+	})
+}
 
 func todoTools() []engine.Tool {
 	return []engine.Tool{
@@ -19,22 +36,6 @@ func todoTools() []engine.Tool {
 			`{"type":"object","properties":{"title":{"type":"string"},"due":{"type":"string","description":"today, tomorrow, next week, or YYYY-MM-DD."},"list":{"type":"string"}},"required":["title"]}`),
 		tool("complete_todo", "Mark a workspace todo done or reopen it by id or title.",
 			`{"type":"object","properties":{"id":{"type":"string"},"title":{"type":"string"},"done":{"type":"boolean"}},"required":[]}`),
-	}
-}
-
-func (c *Canvas) callTodoTool(name, raw string) Result {
-	if c.Todos == nil {
-		return fail("Todos unavailable", "Error: todos store is not configured")
-	}
-	switch name {
-	case "list_todos":
-		return c.callListTodos(raw)
-	case "add_todo":
-		return c.callAddTodo(raw)
-	case "complete_todo":
-		return c.callCompleteTodo(raw)
-	default:
-		return fail("Unknown todo function", "Error: unknown todo function")
 	}
 }
 
@@ -106,9 +107,9 @@ func (c *Canvas) callAddTodo(raw string) Result {
 		return fail("Adding todo failed", "Error: invalid todo title or due date")
 	}
 	return Result{
-		Text:        fmt.Sprintf("Added todo %s: %s (due=%s, list=%s)", created.ID, created.Title, created.DueDate, created.ListName),
-		Summary:     fmt.Sprintf("Added todo %q", created.Title),
-		TodoChanged: true,
+		Text:           fmt.Sprintf("Added todo %s: %s (due=%s, list=%s)", created.ID, created.Title, created.DueDate, created.ListName),
+		Summary:        fmt.Sprintf("Added todo %q", created.Title),
+		ChangedDomains: []string{DomainTodo},
 	}
 }
 
@@ -141,9 +142,9 @@ func (c *Canvas) callCompleteTodo(raw string) Result {
 		verb = "Reopened"
 	}
 	return Result{
-		Text:        fmt.Sprintf("%s todo %s: %s", verb, updated.ID, updated.Title),
-		Summary:     fmt.Sprintf("%s todo %q", verb, updated.Title),
-		TodoChanged: true,
+		Text:           fmt.Sprintf("%s todo %s: %s", verb, updated.ID, updated.Title),
+		Summary:        fmt.Sprintf("%s todo %q", verb, updated.Title),
+		ChangedDomains: []string{DomainTodo},
 	}
 }
 

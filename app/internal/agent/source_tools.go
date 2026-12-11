@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -21,16 +22,21 @@ func readSourceTool() engine.Tool {
 		`{"type":"object","properties":{"id":{"type":"string"},"offset":{"type":"integer","description":"Start char offset (default 0)."}},"required":["id"]}`)
 }
 
-// chatTools returns the chat tool list with the paginated read_source schema.
-func chatTools(c *Canvas) []engine.Tool {
-	list := c.Tools()
-	for i := range list {
-		if list[i].Function.Name == "read_source" {
-			list[i] = readSourceTool()
-			break
-		}
-	}
-	return list
+func (c *Canvas) registerSourceTools(reg *ToolRegistry) {
+	reg.MustRegisterFunc(
+		tool("list_sources", "List uploaded files (id, name, kind) to find ids for media, spreadsheets, or reading.",
+			jsonObj(jsonStr("query", "Optional substring filter."))),
+		func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+			a, errRes := parseCanvasArgs("list_sources", raw)
+			if errRes != nil {
+				return *errRes
+			}
+			return c.listSources(a)
+		},
+	)
+	reg.MustRegisterFunc(readSourceTool(), func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		return c.readSourcePaginated(string(raw))
+	})
 }
 
 func (c *Canvas) readSourcePaginated(raw string) Result {

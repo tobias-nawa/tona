@@ -21,7 +21,6 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/migrate"
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
-	_ "modernc.org/sqlite" // pure-Go SQLite driver already pinned in app/go.mod
 )
 
 // Document lifecycle states (always one clear state, never half-processed).
@@ -213,31 +212,16 @@ func Open(root string) (*Store, error) {
 		return nil, err
 	}
 	_ = f.Close()
-	db, err := sql.Open("sqlite", buildSQLiteDSN(dbPath))
+	db, err := migrate.OpenSQLite(dbPath, migrate.OpenOptions{
+		Pragmas:      documentsPragmas,
+		MaxOpenConns: 4,
+	}, schemaSteps())
 	if err != nil {
-		_ = rootFS.Close()
-		return nil, err
-	}
-	db.SetMaxOpenConns(4)
-	if err := migrate.Run(db, dbPath, schemaSteps()); err != nil {
-		_ = db.Close()
 		_ = rootFS.Close()
 		return nil, fmt.Errorf("migrate documents schema: %w", err)
 	}
-	chmodOwnerOnlyDB(dbPath)
 	s.db = db
 	return s, nil
-}
-
-func chmodOwnerOnlyDB(dbPath string) {
-	if runtime.GOOS == "windows" {
-		return
-	}
-	for _, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
-		if err := os.Chmod(p, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-	}
 }
 
 // Root returns the absolute path of the documents folder.

@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,16 +28,14 @@ const (
 
 // Result is what one call gives back: Text for the model, Summary for the page.
 type Result struct {
-	Text            string
-	Summary         string
-	Failed          bool
-	Changed         bool
-	NoteChanged     bool
-	AutoApproved    bool
-	ScheduleChanged bool
-	TodoChanged     bool
-	Sources         []chats.WebSource
-	Citations       []chats.Citation
+	Text           string
+	Summary        string
+	Failed         bool
+	Changed        bool
+	AutoApproved   bool
+	ChangedDomains []string
+	Sources        []chats.WebSource
+	Citations      []chats.Citation
 }
 
 // Asker puts a question to the user and returns the answer; false also when nobody answers.
@@ -65,38 +64,9 @@ type args struct {
 
 func fail(summary, text string) Result { return Result{Text: text, Summary: summary, Failed: true} }
 
-// Call runs one function. Arguments are checked here, names and paths again by the store.
+// Call runs one function through the declarative notes ToolRegistry.
 func (e *Env) Call(name, raw string) Result {
-	var a args
-	if len(raw) > notes.MaxNoteBytes*2 || json.Unmarshal([]byte(raw), &a) != nil {
-		return fail("Unreadable arguments for "+name, "The arguments are not valid JSON. Call again with a JSON object.")
-	}
-	a.Path, a.Parent, a.From, a.To = cleanPath(a.Path), cleanPath(a.Parent), cleanPath(a.From), cleanPath(a.To)
-	switch name {
-	case "list_pages":
-		return e.list()
-	case "search_notes":
-		return e.search(a)
-	case "read_page":
-		return e.read(a)
-	case "create_page":
-		return e.create(a)
-	case "write_page":
-		return e.write(a)
-	case "append_to_page":
-		return e.appendTo(a)
-	case "rename_page":
-		return e.rename(a)
-	case "move_page":
-		return e.move(a)
-	case "link_pages":
-		return e.link(a)
-	case "attach_source_to_page":
-		return e.attachSource(a)
-	case "delete_page":
-		return e.remove(a)
-	}
-	return fail("Unknown function "+name, "There is no function "+name+".")
+	return e.Registry().Run(context.Background(), name, json.RawMessage(raw), nil)
 }
 
 // problem turns a store error into a result the model can act on, without a file path.
@@ -448,7 +418,12 @@ func attachSourceToNote(req attachNoteReq) Result {
 	if !changed {
 		return Result{Text: src.Name + " is already attached to " + pg.Path, Summary: src.Name + " already attached to " + pg.Path}
 	}
-	return Result{Text: "Attached " + src.Name + " to " + pg.Path, Summary: "Attached " + src.Name + " to " + pg.Path, Changed: true, NoteChanged: true}
+	return Result{
+		Text:           "Attached " + src.Name + " to " + pg.Path,
+		Summary:        "Attached " + src.Name + " to " + pg.Path,
+		Changed:        true,
+		ChangedDomains: []string{DomainNote},
+	}
 }
 
 func (r Result) withSummary(s string) Result {

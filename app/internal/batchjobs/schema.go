@@ -8,15 +8,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/url"
-	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/migrate"
-	_ "modernc.org/sqlite" // pure-Go SQLite driver already pinned in app/go.mod
 )
 
 // Supported batch tasks.
@@ -159,45 +155,21 @@ func Open(dbPath string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Dir(absPath)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	if runtime.GOOS != "windows" {
-		_ = os.Chmod(dir, 0o700)
-	}
-	f, err := os.OpenFile(absPath, os.O_RDWR|os.O_CREATE, 0o600)
+	db, err := migrate.OpenSQLite(absPath, migrate.OpenOptions{
+		Pragmas: []string{
+			"journal_mode(WAL)",
+			"synchronous(NORMAL)",
+			"busy_timeout(5000)",
+			"foreign_keys(ON)",
+			"cache_size(-16000)",
+			"temp_store(MEMORY)",
+		},
+		MaxOpenConns: 4,
+	}, schemaSteps())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("batch_jobs db: %w", err)
 	}
-	_ = f.Close()
-
-	db, err := sql.Open("sqlite", buildSQLiteDSN(absPath))
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(4)
-	if err := migrate.Run(db, absPath, schemaSteps()); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("batch_jobs schema: %w", err)
-	}
-	chmodOwnerOnlyDB(absPath)
 	return &Store{db: db}, nil
-}
-
-func buildSQLiteDSN(dbPath string) string {
-	q := url.Values{}
-	for _, pragma := range []string{
-		"journal_mode(WAL)",
-		"synchronous(NORMAL)",
-		"busy_timeout(5000)",
-		"foreign_keys(ON)",
-		"cache_size(-16000)",
-		"temp_store(MEMORY)",
-	} {
-		q.Add("_pragma", pragma)
-	}
-	return migrate.SQLiteDSN(dbPath, q.Encode())
 }
 
 func schemaSteps() []migrate.Step {
@@ -210,17 +182,6 @@ func schemaSteps() []migrate.Step {
 				return err
 			},
 		},
-	}
-}
-
-func chmodOwnerOnlyDB(dbPath string) {
-	if runtime.GOOS == "windows" {
-		return
-	}
-	for _, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
-		if err := os.Chmod(p, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
-			continue
-		}
 	}
 }
 

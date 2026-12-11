@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -13,6 +14,15 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 )
+
+func (c *Canvas) registerDocTools(reg *ToolRegistry) {
+	if c.Documents == nil {
+		return
+	}
+	reg.MustRegisterFunc(queryDocumentsTool(), func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		return c.queryDocuments(string(raw))
+	})
+}
 
 const maxDocCitations = 12
 

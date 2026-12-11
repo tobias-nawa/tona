@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
@@ -397,17 +396,15 @@ func (s *Store) syncDeadlineReminder(d Document) {
 	_ = s.DeadlinesSink.SyncDocumentDeadline(d.ID, strings.TrimSpace(title), details, due.Add(9*time.Hour))
 }
 
+var documentsPragmas = []string{
+	"journal_mode(WAL)",
+	"synchronous(NORMAL)",
+	"busy_timeout(5000)",
+	"foreign_keys(ON)",
+	"cache_size(-16000)",
+	"temp_store(MEMORY)",
+}
+
 func buildSQLiteDSN(dbPath string) string {
-	q := url.Values{}
-	for _, pragma := range []string{
-		"journal_mode(WAL)",
-		"synchronous(NORMAL)",
-		"busy_timeout(5000)",
-		"foreign_keys(ON)",
-		"cache_size(-16000)",
-		"temp_store(MEMORY)",
-	} {
-		q.Add("_pragma", pragma)
-	}
-	return migrate.SQLiteDSN(dbPath, q.Encode())
+	return migrate.BuildSQLiteDSN(dbPath, "", documentsPragmas...)
 }

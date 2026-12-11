@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -11,6 +12,15 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 )
+
+func (c *Canvas) registerClockTools(reg *ToolRegistry) {
+	reg.MustRegisterFunc(currentTimeTool(), func(context.Context, json.RawMessage, EmitFunc) Result {
+		return c.callCurrentTime()
+	})
+	reg.MustRegisterFunc(clockTool(), func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		return c.addClock(string(raw))
+	})
+}
 
 type clockArgs struct {
 	Title           string `json:"title"`

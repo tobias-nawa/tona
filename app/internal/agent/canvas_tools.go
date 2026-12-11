@@ -39,6 +39,7 @@ type Canvas struct {
 	Schedule          *schedule.Store
 	ScheduleApprovals *schedule.Approvals
 	Todos             *todos.Store
+	ExtraTools        []ToolHandler
 	Chat              string // the chat id, made by the app
 	directReminders   int
 }
@@ -109,18 +110,53 @@ func (a canvasArgs) content() canvas.Content {
 
 var timeDoc = `Seconds from audio start (e.g. 751).`
 
+// Registry builds the declarative ToolRegistry for this chat canvas in deterministic domain order.
+func (c *Canvas) Registry() *ToolRegistry {
+	reg := NewToolRegistry()
+	c.registerCanvasTools(reg)
+	c.registerSourceTools(reg)
+	c.registerCalcTools(reg)
+	c.registerClockTools(reg)
+	c.registerChartTools(reg)
+	c.registerDocTools(reg)
+	c.registerWebTools(reg)
+	c.registerScheduleTools(reg)
+	c.registerNoteTools(reg)
+	c.registerTodoTools(reg)
+	for _, h := range c.ExtraTools {
+		reg.MustRegister(h)
+	}
+	return reg
+}
+
 // Tools returns the function list sent to the engine.
 func (c *Canvas) Tools() []engine.Tool {
-	obj := func(props string, required ...string) string {
-		req, _ := json.Marshal(append([]string{}, required...)) // [] and not null when none
-		return `{"type":"object","properties":{` + props + `},"required":` + string(req) + `}`
+	return c.Registry().Specs()
+}
+
+// Call runs one function without streaming context (for canvas, chart, and document tools).
+func (c *Canvas) Call(name, raw string) Result {
+	return c.CallWithContext(context.Background(), name, raw, nil)
+}
+
+// CallWithContext runs one function with request context and SSE emitter.
+func (c *Canvas) CallWithContext(ctx context.Context, name, raw string, emit Emit) Result {
+	return c.Registry().Run(ctx, name, json.RawMessage(raw), emit)
+}
+
+func parseCanvasArgs(name string, raw json.RawMessage) (canvasArgs, *Result) {
+	var a canvasArgs
+	if len(raw) > canvas.MaxFileBytes || json.Unmarshal(raw, &a) != nil {
+		res := fail("Unreadable arguments for "+name, "The arguments are not valid JSON for this function. Call again with a JSON object; times are seconds.")
+		return canvasArgs{}, &res
 	}
-	str := func(name, doc string) string {
-		return `"` + name + `":{"type":"string","description":` + quote(doc) + `}`
-	}
+	return a, nil
+}
+
+func (c *Canvas) registerCanvasTools(reg *ToolRegistry) {
 	title := `"title":{"type":"string"}`
-	after := str("after", "Widget id to insert after (default: end).")
-	src := str("source", "Source id from list_sources.")
+	after := jsonStr("after", "Widget id to insert after (default: end).")
+	src := jsonStr("source", "Source id from list_sources.")
 	lines := `"lines":{"type":"array","description":"Transcript lines in order.","items":{"type":"object","properties":{` +
 		`"t":{"type":"integer","description":` + quote(timeDoc) + `},"who":{"type":"string"},"text":{"type":"string"}` +
 		`},"required":["t","text"]}}`
@@ -132,100 +168,32 @@ func (c *Canvas) Tools() []engine.Tool {
 		`"lines":{"type":"array","items":{"type":"object","properties":{"t":{"type":"integer"},"who":{"type":"string"},"text":{"type":"string"}},"required":["t","text"]}},` +
 		`"points":{"type":"array","items":{"type":"object","properties":{"text":{"type":"string"},"t":{"type":"integer"}},"required":["text"]}}`
 	idProp := `"id":{"type":"string"}`
-	list := []engine.Tool{
-		tool("list_canvas", "List canvas widgets (id, type, title).", obj("")),
-		tool("add_text_widget", "Add a Markdown text widget to the canvas.", obj(title+`,"text":{"type":"string"},`+after, "title", "text")),
-		tool("add_table_widget", "Add a table widget to the canvas.", obj(title+","+table+","+after, "title", "columns", "rows")),
-		tool("add_image_widget", "Add an image widget from Sources.", obj(title+","+src+`,"caption":{"type":"string"},`+after, "title", "source")),
-		tool("add_audio_widget", "Add an audio widget from Sources.", obj(title+","+src+`,"caption":{"type":"string"},`+after, "title", "source")),
-		tool("add_transcript_widget", "Add a timestamped transcript widget to the canvas.",
-			obj(title+","+lines+","+str("source", "Optional audio source id from list_sources.")+","+after, "title", "lines")),
-		tool("add_keypoints_widget", "Add a bullet list of key points to the canvas.", obj(title+","+points+","+after, "title", "points")),
-		tool("edit_widget", "Edit a non-chart canvas widget by id (pass only fields to change).",
-			obj(idProp+","+title+`,"text":{"type":"string"},`+editFields+`,"caption":{"type":"string"}`, "id")),
-		tool("delete_widget", "Delete a canvas widget by id.", obj(idProp, "id")),
-		tool("list_sources", "List uploaded files (id, name, kind) to find ids for media, spreadsheets, or reading.",
-			obj(str("query", "Optional substring filter."))),
-		tool("read_source", "Read the extracted text of a source by id.", obj(idProp, "id")),
+	add := func(spec engine.Tool, fn func(canvasArgs) Result) {
+		name := spec.Function.Name
+		reg.MustRegisterFunc(spec, func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+			a, errRes := parseCanvasArgs(name, raw)
+			if errRes != nil {
+				return *errRes
+			}
+			return fn(a)
+		})
 	}
-	list = append(list, calculateTool(), currentTimeTool(), clockTool())
-	list = append(list, chartTools()...)
-	if c.Documents != nil {
-		list = append(list, queryDocumentsTool())
-	}
-	if c.Web != nil {
-		list = append(list, webSearchTool(), webFetchTool())
-	}
-	if c.Schedule != nil {
-		list = append(list, scheduleTool())
-	}
-	if c.Notes != nil {
-		list = append(list, coreNoteTools()...)
-		if c.Sources != nil {
-			list = append(list, attachSourceTool())
-		}
-	}
-	if c.Todos != nil {
-		list = append(list, todoTools()...)
-	}
-	return list
+	add(tool("list_canvas", "List canvas widgets (id, type, title).", jsonObj("")), func(canvasArgs) Result { return c.list() })
+	add(tool("add_text_widget", "Add a Markdown text widget to the canvas.", jsonObj(title+`,"text":{"type":"string"},`+after, "title", "text")), func(a canvasArgs) Result { return c.add(canvas.Text, a) })
+	add(tool("add_table_widget", "Add a table widget to the canvas.", jsonObj(title+","+table+","+after, "title", "columns", "rows")), func(a canvasArgs) Result { return c.add(canvas.Table, a) })
+	add(tool("add_image_widget", "Add an image widget from Sources.", jsonObj(title+","+src+`,"caption":{"type":"string"},`+after, "title", "source")), func(a canvasArgs) Result { return c.add(canvas.Image, a) })
+	add(tool("add_audio_widget", "Add an audio widget from Sources.", jsonObj(title+","+src+`,"caption":{"type":"string"},`+after, "title", "source")), func(a canvasArgs) Result { return c.add(canvas.Audio, a) })
+	add(tool("add_transcript_widget", "Add a timestamped transcript widget to the canvas.",
+		jsonObj(title+","+lines+","+jsonStr("source", "Optional audio source id from list_sources.")+","+after, "title", "lines")), func(a canvasArgs) Result { return c.add(canvas.Transcript, a) })
+	add(tool("add_keypoints_widget", "Add a bullet list of key points to the canvas.", jsonObj(title+","+points+","+after, "title", "points")), func(a canvasArgs) Result { return c.add(canvas.KeyPoints, a) })
+	add(tool("edit_widget", "Edit a non-chart canvas widget by id (pass only fields to change).",
+		jsonObj(idProp+","+title+`,"text":{"type":"string"},`+editFields+`,"caption":{"type":"string"}`, "id")), c.edit)
+	add(tool("delete_widget", "Delete a canvas widget by id.", jsonObj(idProp, "id")), c.remove)
 }
 
-// Call runs one function without streaming context (for canvas, chart, and document tools).
-func (c *Canvas) Call(name, raw string) Result {
-	return c.CallWithContext(context.Background(), name, raw, nil)
-}
-
-// CallWithContext runs one function with request context and SSE emitter.
-func (c *Canvas) CallWithContext(ctx context.Context, name, raw string, emit Emit) Result {
-	switch name {
-	case "web_search":
-		return c.callWebSearch(ctx, raw, emit)
-	case "web_fetch":
-		return c.callWebFetch(ctx, raw, emit)
-	case "schedule":
-		return c.callSchedule(ctx, raw, emit)
-	}
-	if res, ok := c.callSpecial(name, raw); ok {
-		return res
-	}
-	var a canvasArgs
-	if len(raw) > canvas.MaxFileBytes || json.Unmarshal([]byte(raw), &a) != nil {
-		return fail("Unreadable arguments for "+name, "The arguments are not valid JSON for this function. Call again with a JSON object; times are seconds.")
-	}
-	return c.callCanvas(name, a)
-}
-
-func (c *Canvas) callSpecial(name, raw string) (Result, bool) {
-	switch name {
-	case "calculate":
-		return c.callCalculate(raw), true
-	case "query_documents":
-		return c.queryDocuments(raw), true
-	case "inspect_spreadsheet":
-		return c.inspectSpreadsheet(raw), true
-	case "create_chart":
-		return c.createChart(raw), true
-	case "update_chart":
-		return c.updateChart(raw), true
-	case "get_current_time":
-		return c.callCurrentTime(), true
-	case "add_clock_widget":
-		return c.addClock(raw), true
-	case "list_pages", "search_notes", "read_page", "create_page", "write_page", "append_to_page":
-		return c.callNoteTool(name, raw), true
-	case "attach_source_to_page":
-		return c.attachSourceToPage(raw), true
-	case "list_todos", "add_todo", "complete_todo":
-		return c.callTodoTool(name, raw), true
-	default:
-		return Result{}, false
-	}
-}
-
-func (c *Canvas) callNoteTool(name, raw string) Result {
+func (c *Canvas) registerNoteTools(reg *ToolRegistry) {
 	if c.Notes == nil {
-		return fail("Notes unavailable", "Error: notes store is not configured")
+		return
 	}
 	// OpenPage stays empty in main chat so Env restricts access to shared notes only (#632).
 	env := &Env{
@@ -234,10 +202,24 @@ func (c *Canvas) callNoteTool(name, raw string) Result {
 		Find:    c.NoteSearch,
 		Actor:   notes.Actor{By: "model", Label: "Chat note edit"},
 	}
-	res := env.Call(name, raw)
-	res.NoteChanged = res.Changed
-	res.Changed = false // avoid opening the chat canvas when only a note changed
-	return res
+	noteReg := NewToolRegistry()
+	env.registerNoteTools(noteReg, false)
+	for _, spec := range noteReg.Specs() {
+		h, _ := noteReg.Get(spec.Function.Name)
+		reg.MustRegisterFunc(spec, func(ctx context.Context, raw json.RawMessage, emit EmitFunc) Result {
+			res := h.Run(ctx, raw, emit)
+			if res.Changed {
+				res.MarkChanged(DomainNote)
+			}
+			res.Changed = false // avoid opening the chat canvas when only a note changed
+			return res
+		})
+	}
+	if c.Sources != nil {
+		reg.MustRegisterFunc(attachSourceTool(), func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+			return c.attachSourceToPage(string(raw))
+		})
+	}
 }
 
 func (c *Canvas) attachSourceToPage(raw string) Result {
@@ -257,34 +239,6 @@ func (c *Canvas) attachSourceToPage(raw string) Result {
 	})
 	res.Changed = false // avoid opening the chat canvas when only a note changed
 	return res
-}
-
-func (c *Canvas) callCanvas(name string, a canvasArgs) Result {
-	switch name {
-	case "list_canvas":
-		return c.list()
-	case "add_text_widget":
-		return c.add(canvas.Text, a)
-	case "add_table_widget":
-		return c.add(canvas.Table, a)
-	case "add_image_widget":
-		return c.add(canvas.Image, a)
-	case "add_audio_widget":
-		return c.add(canvas.Audio, a)
-	case "add_transcript_widget":
-		return c.add(canvas.Transcript, a)
-	case "add_keypoints_widget":
-		return c.add(canvas.KeyPoints, a)
-	case "edit_widget":
-		return c.edit(a)
-	case "delete_widget":
-		return c.remove(a)
-	case "list_sources":
-		return c.listSources(a)
-	case "read_source":
-		return c.readSource(a)
-	}
-	return fail("Unknown function "+name, "There is no function "+name+".")
 }
 
 func canvasProblem(what string, err error) Result {
@@ -443,18 +397,6 @@ func (c *Canvas) listSources(a canvasArgs) Result {
 		b.WriteString("No source matches.")
 	}
 	return Result{Text: b.String(), Summary: fmt.Sprintf("Looked through the sources, %d found", len(list))}
-}
-
-func (c *Canvas) readSource(a canvasArgs) Result {
-	src, err := c.Sources.Get(a.ID)
-	if err != nil || !src.VisibleTo(c.Chat) {
-		return fail("Reading a source failed: not available in this chat", "Error: that source does not exist or is restricted to another chat")
-	}
-	text, err := c.Sources.Text(a.ID)
-	if err != nil {
-		return fail("Reading a source failed: no text version", "Error: that source does not exist or has no text version")
-	}
-	return Result{Text: text, Summary: "Read a source"}
 }
 
 // nowFunc returns the local wall clock for KV-cache-safe date injection (date only, never time of day).

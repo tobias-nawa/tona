@@ -8,15 +8,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/url"
-	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 
 	"github.com/tobias-nawa/tona/app/internal/migrate"
-	_ "modernc.org/sqlite" // pure-Go SQLite driver pinned in app/go.mod
 )
 
 const schemaVersion = 1
@@ -200,29 +196,21 @@ func Open(dbPath string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Dir(abs)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("knowledge dir: %w", err)
-	}
-	if runtime.GOOS != "windows" {
-		_ = os.Chmod(dir, 0o700)
-	}
-	f, err := os.OpenFile(abs, os.O_RDWR|os.O_CREATE, 0o600)
+	db, err := migrate.OpenSQLite(abs, migrate.OpenOptions{
+		Pragmas: []string{
+			"journal_mode(WAL)",
+			"synchronous(NORMAL)",
+			"busy_timeout(5000)",
+			"foreign_keys(ON)",
+			"secure_delete(1)",
+			"cache_size(-16000)",
+			"temp_store(MEMORY)",
+		},
+		MaxOpenConns: 4,
+	}, schemaSteps())
 	if err != nil {
-		return nil, fmt.Errorf("knowledge db file: %w", err)
+		return nil, fmt.Errorf("knowledge db: %w", err)
 	}
-	_ = f.Close()
-
-	db, err := sql.Open("sqlite", buildDSN(abs))
-	if err != nil {
-		return nil, fmt.Errorf("open knowledge db: %w", err)
-	}
-	db.SetMaxOpenConns(4)
-	if err := migrate.Run(db, abs, schemaSteps()); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("knowledge schema: %w", err)
-	}
-	chmodOwnerOnly(abs)
 	return &Store{path: abs, db: db}, nil
 }
 
@@ -239,22 +227,6 @@ func (s *Store) Close() error {
 	return err
 }
 
-func buildDSN(abs string) string {
-	q := url.Values{}
-	for _, p := range []string{
-		"journal_mode(WAL)",
-		"synchronous(NORMAL)",
-		"busy_timeout(5000)",
-		"foreign_keys(ON)",
-		"secure_delete(1)",
-		"cache_size(-16000)",
-		"temp_store(MEMORY)",
-	} {
-		q.Add("_pragma", p)
-	}
-	return migrate.SQLiteDSN(abs, q.Encode())
-}
-
 func schemaSteps() []migrate.Step {
 	return []migrate.Step{
 		{
@@ -265,17 +237,6 @@ func schemaSteps() []migrate.Step {
 				return err
 			},
 		},
-	}
-}
-
-func chmodOwnerOnly(dbPath string) {
-	if runtime.GOOS == "windows" {
-		return
-	}
-	for _, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
-		if err := os.Chmod(p, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
-			continue
-		}
 	}
 }
 

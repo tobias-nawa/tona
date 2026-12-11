@@ -21,7 +21,7 @@ func TestCreatePageAutoCreatesMissingParents(t *testing.T) {
 
 	// Single missing parent succeeds on the first try.
 	res := c.Call("create_page", `{"parent":"Anlagen","name":"Helios-9 Kurzreferenz","text":"# Helios-9\n\nWartung."}`)
-	if res.Failed || !res.NoteChanged {
+	if res.Failed || !res.HasChanged(DomainNote) {
 		t.Fatalf("nested create_page failed on first try: %+v", res)
 	}
 	pg, err := store.Page("Anlagen/Helios-9 Kurzreferenz")
@@ -34,7 +34,7 @@ func TestCreatePageAutoCreatesMissingParents(t *testing.T) {
 
 	// Multi-level missing parents also succeed in one call.
 	deep := c.Call("create_page", `{"parent":"Anlagen/2026/Q2","name":"Checkliste","text":"- Pruefen"}`)
-	if deep.Failed || !deep.NoteChanged {
+	if deep.Failed || !deep.HasChanged(DomainNote) {
 		t.Fatalf("deep nested create_page failed: %+v", deep)
 	}
 	if _, err := store.Page("Anlagen/2026/Q2/Checkliste"); err != nil {

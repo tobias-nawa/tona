@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -41,6 +42,7 @@ type ChatRunner struct {
 	Schedule          *schedule.Store        // optional: exposes schedule tool (#292)
 	ScheduleApprovals *schedule.Approvals    // optional: "Schedule these?" approval broker (#292)
 	Todos             *todos.Store           // optional: exposes list_todos, add_todo, complete_todo (#637)
+	ExtraTools        []ToolHandler          // optional: custom ToolHandlers registered alongside built-in tools
 }
 
 // Run asks the engine with the history and runs the calls it makes. It returns an error only before anything was
@@ -51,8 +53,10 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 	}
 	tools := &Canvas{
 		Store: r.Canvas, Sources: r.Sources, Notes: r.Notes, NoteSearch: r.NoteSearch, Documents: r.Documents, DocSearch: r.DocSearch,
-		Web: r.Web, Schedule: r.Schedule, ScheduleApprovals: r.ScheduleApprovals, Todos: r.Todos, Chat: chat,
+		Web: r.Web, Schedule: r.Schedule, ScheduleApprovals: r.ScheduleApprovals, Todos: r.Todos, ExtraTools: r.ExtraTools, Chat: chat,
 	}
+	reg := tools.Registry()
+	specs := reg.Specs()
 	convo := append([]engine.Message{{Role: "system", Content: r.buildSystemPrompt(ctx, history)}}, history...)
 	var text, reasoning strings.Builder
 	var ran []chats.Ran
@@ -61,7 +65,7 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 	answer := chats.Message{Role: "assistant"}
 	calls := 0
 	for step := 0; step < MaxSteps; step++ {
-		stream, err := r.Engine.ChatTools(ctx, convo, chatTools(tools))
+		stream, err := r.Engine.ChatTools(ctx, convo, specs)
 		if err != nil {
 			if step == 0 {
 				return answer, err
@@ -85,7 +89,7 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 		convo = append(convo, engine.Message{Role: "assistant", Content: msg.Content, ToolCalls: msg.Calls})
 		for _, c := range msg.Calls {
 			calls++
-			res := runChatTool(ctx, tools, c, calls, emit)
+			res := runChatTool(ctx, reg, c, calls, emit)
 			convo = append(convo, engine.Message{Role: "tool", Content: res.Text, ToolCallID: c.ID})
 			ran = append(ran, chats.Ran{Text: res.Summary, Failed: res.Failed, AutoApproved: res.AutoApproved})
 			webSources = appendUniqueSources(webSources, res.Sources)
@@ -133,14 +137,10 @@ func makeStepEmitter(emit Emit, hasPriorText bool) Emit {
 	}
 }
 
-func runChatTool(ctx context.Context, tools *Canvas, c engine.ToolCall, calls int, emit Emit) Result {
+func runChatTool(ctx context.Context, reg *ToolRegistry, c engine.ToolCall, calls int, emit Emit) Result {
 	res := Result{Text: "Too many function calls in this request.", Summary: "Stopped: too many calls", Failed: true}
 	if calls <= MaxCalls {
-		if c.Function.Name == "read_source" {
-			res = tools.readSourcePaginated(c.Function.Arguments)
-		} else {
-			res = tools.CallWithContext(ctx, c.Function.Name, c.Function.Arguments, emit)
-		}
+		res = reg.Run(ctx, c.Function.Name, json.RawMessage(c.Function.Arguments), emit)
 	}
 	if len(res.Text) > maxResult {
 		res.Text = res.Text[:maxResult] + "\n[cut]"
@@ -155,14 +155,10 @@ func runChatTool(ctx context.Context, tools *Canvas, c engine.ToolCall, calls in
 	if len(res.Citations) > 0 {
 		payload["citations"] = res.Citations
 	}
-	if res.ScheduleChanged {
-		payload["schedule_changed"] = true
-	}
-	if res.NoteChanged {
-		payload["note_changed"] = true
-	}
-	if res.TodoChanged {
-		payload["todo_changed"] = true
+	for _, domain := range res.ChangedDomains {
+		if domain != "" {
+			payload[domain+"_changed"] = true
+		}
 	}
 	emit("tool", payload)
 	return res

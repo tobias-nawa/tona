@@ -149,7 +149,7 @@ func TestChatRunnerReadSourceOffsetEndToEndAndBudget(t *testing.T) {
 		Documents: &documents.Store{}, Web: &websearch.Service{},
 		Schedule: &schedule.Store{}, Notes: &notes.Store{}, Sources: &sources.Store{},
 	}
-	upgraded := chatTools(full)
+	upgraded := full.Tools()
 	checkProfileSchemaInvariants(t, "chat-paginated", upgraded)
 	raw, err := json.Marshal(upgraded)
 	if err != nil {

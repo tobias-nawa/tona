@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -95,9 +96,11 @@ func label(text string) string {
 }
 
 func (r *Runner) loop(ctx context.Context, env *Env, page, task string, emit Emit) error {
+	reg := env.Registry()
+	specs := reg.Specs()
 	calls := 0
 	for step := 0; step < MaxSteps; step++ {
-		stream, err := r.Engine.ChatTools(ctx, r.messages(page), Tools())
+		stream, err := r.Engine.ChatTools(ctx, r.messages(page), specs)
 		if err != nil {
 			if step == 0 {
 				_ = r.History.DropLast() // the request never reached the model: no unanswered turn stays
@@ -117,7 +120,7 @@ func (r *Runner) loop(ctx context.Context, env *Env, page, task string, emit Emi
 		}
 		for _, c := range msg.Calls {
 			calls++
-			if err := r.runCall(env, task, c, calls, emit); err != nil {
+			if err := r.runCall(ctx, reg, task, c, calls, emit); err != nil {
 				return err
 			}
 		}
@@ -176,10 +179,10 @@ func (r *Runner) finish(msg Msg, env *Env, task string, emit Emit, err error) er
 }
 
 // runCall runs one function call, stores its result and tells the browser.
-func (r *Runner) runCall(env *Env, task string, c engine.ToolCall, n int, emit Emit) error {
+func (r *Runner) runCall(ctx context.Context, reg *ToolRegistry, task string, c engine.ToolCall, n int, emit Emit) error {
 	res := Result{Text: "Too many function calls in this task.", Summary: "Stopped: too many calls", Failed: true}
 	if n <= MaxCalls {
-		res = env.Call(c.Function.Name, c.Function.Arguments)
+		res = reg.Run(ctx, c.Function.Name, json.RawMessage(c.Function.Arguments), emit)
 	}
 	text := res.Text
 	if len(text) > maxResult {

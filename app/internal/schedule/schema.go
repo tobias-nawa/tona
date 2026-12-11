@@ -9,16 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
-	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/migrate"
-	_ "modernc.org/sqlite" // registers the sqlite driver
 )
 
 const schemaVersion = 3
@@ -305,53 +300,21 @@ type Store struct {
 
 // Open opens or creates the scheduled job database at path (mode 0600).
 func Open(path string) (*Store, error) {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("schedule directory: %w", err)
-	}
-	if runtime.GOOS != "windows" {
-		_ = os.Chmod(dir, 0o700)
-	}
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	db, err := migrate.OpenSQLite(path, migrate.OpenOptions{
+		Pragmas: []string{
+			"busy_timeout(5000)",
+			"journal_mode(WAL)",
+			"synchronous(NORMAL)",
+			"secure_delete(1)",
+			"cache_size(-16000)",
+			"temp_store(MEMORY)",
+		},
+		MaxOpenConns: 4,
+	}, schemaSteps())
 	if err != nil {
 		return nil, fmt.Errorf("schedule database: %w", err)
 	}
-	_ = f.Close()
-	q := url.Values{}
-	for _, p := range []string{
-		"busy_timeout(5000)",
-		"journal_mode(WAL)",
-		"synchronous(NORMAL)",
-		"secure_delete(1)",
-		"cache_size(-16000)",
-		"temp_store(MEMORY)",
-	} {
-		q.Add("_pragma", p)
-	}
-	dsn := migrate.SQLiteDSN(path, q.Encode())
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, fmt.Errorf("schedule database: %w", err)
-	}
-	db.SetMaxOpenConns(4)
-	if err := migrate.Run(db, path, schemaSteps()); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("schedule schema: %w", err)
-	}
-	s := &Store{db: db, now: func() time.Time { return time.Now().UTC() }}
-	chmodOwnerOnlyDB(path)
-	return s, nil
-}
-
-func chmodOwnerOnlyDB(dbPath string) {
-	if runtime.GOOS == "windows" {
-		return
-	}
-	for _, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
-		if err := os.Chmod(p, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-	}
+	return &Store{db: db, now: func() time.Time { return time.Now().UTC() }}, nil
 }
 
 // Close checkpoints WAL and closes the underlying database.

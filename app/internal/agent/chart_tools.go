@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +14,19 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
+
+func (c *Canvas) registerChartTools(reg *ToolRegistry) {
+	specs := chartTools()
+	reg.MustRegisterFunc(specs[0], func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		return c.inspectSpreadsheet(string(raw))
+	})
+	reg.MustRegisterFunc(specs[1], func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		return c.createChart(string(raw))
+	})
+	reg.MustRegisterFunc(specs[2], func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		return c.updateChart(string(raw))
+	})
+}
 
 func chartTools() []engine.Tool {
 	ops := `["in","not_in","eq","neq","contains","gt","gte","lt","lte"]`
