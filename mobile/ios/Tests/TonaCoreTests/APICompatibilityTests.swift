@@ -52,7 +52,7 @@ final class APICompatibilityTests: XCTestCase {
             apiVersion: 1,
             minClientAPI: 1,
             capabilities: ["sync_v1", "device_tokens_v1", "backup_v1"],
-            serverVersion: "0.9.0"
+            serverVersion: "1.0.0"
         )
         let status = APICompatibility.evaluateCompatibility(server: server)
         XCTAssertEqual(status, .compatible)
@@ -74,7 +74,7 @@ final class APICompatibilityTests: XCTestCase {
             apiVersion: 1,
             minClientAPI: 1,
             capabilities: ["sync_v1"],
-            serverVersion: "0.9.0"
+            serverVersion: "1.0.0"
         )
         let status = APICompatibility.evaluateCompatibility(server: server)
         XCTAssertEqual(status, .degraded(missingCapabilities: ["device_tokens_v1"]))

@@ -10,6 +10,7 @@ import Network
 /// pending upload flush, and delta pull against `tona-app`.
 public actor SyncEngine {
     public static let maxPushBatchSize = 100
+    public static let maxPushBatchBytes = 3 * 1024 * 1024
 
     public let store: OfflineWorkspaceStore
 
@@ -106,6 +107,7 @@ public actor SyncEngine {
         let outboxCount = await store.outbox().count
         let uploadCount = await store.pendingUploads().count
         let rejected = await store.rejectedOps()
+        let rejectedUploads = await store.rejectedUploads()
         let totalPending = outboxCount + uploadCount
         let lastSync = await store.lastSyncDate()
         let conflicts = await store.conflictNotices()
@@ -129,6 +131,8 @@ public actor SyncEngine {
             pendingUploadsCount: uploadCount,
             rejectedOpsCount: rejected.count,
             lastRejectedMessage: rejected.first?.reason,
+            rejectedUploadsCount: rejectedUploads.count,
+            lastRejectedUploadMessage: rejectedUploads.first?.reason,
             lastSyncDate: lastSync,
             syncState: status,
             conflictNotices: conflicts,
@@ -184,8 +188,7 @@ public actor SyncEngine {
             }
             do {
                 _ = try? await store.drainShareInbox()
-                try await performSyncPass(using: activeTransport)
-                lastErrorMessage = nil
+                lastErrorMessage = try await performSyncPass(using: activeTransport)
             } catch {
                 lastErrorMessage = error.localizedDescription
                 needsResync = false
@@ -197,25 +200,98 @@ public actor SyncEngine {
         return await snapshot()
     }
 
-    private func performSyncPass(using activeTransport: SyncTransportProtocol) async throws {
-        // 1. Push pending outbox operations idempotently in batches of at most 100 ops.
+    public static func nextPushBatch(
+        from ops: [SyncOperation],
+        clientID: String,
+        maxCount: Int = maxPushBatchSize,
+        maxBytes: Int = maxPushBatchBytes
+    ) -> [SyncOperation] {
+        let candidates = ops.prefix(max(1, maxCount))
+        guard !candidates.isEmpty else { return [] }
+        let encoder = TonaJSONCoding.makeEncoder()
+        let envelopeBytes = (try? encoder.encode(SyncPushRequest(clientID: clientID, ops: [])).count) ?? 64
+        var totalBytes = envelopeBytes
+        var batch: [SyncOperation] = []
+        batch.reserveCapacity(candidates.count)
+
+        for op in candidates {
+            let opBytes = (try? encoder.encode(op).count) ?? 0
+            let separatorBytes = batch.isEmpty ? 0 : 1
+            if !batch.isEmpty && totalBytes + separatorBytes + opBytes > maxBytes {
+                break
+            }
+            batch.append(op)
+            totalBytes += separatorBytes + opBytes
+        }
+        return batch
+    }
+
+    private func performSyncPass(using activeTransport: SyncTransportProtocol) async throws -> String? {
+        // 1. Push pending outbox operations idempotently within count and byte caps.
+        let pushError = try await pushPendingOutbox(using: activeTransport)
+        // 2. Flush queued camera scans and Share Sheet uploads without blocking delta pull.
+        let uploadError = await flushPendingUploads(using: activeTransport)
+        // 3. Pull delta changes since last cursor and workspace epoch, handling 410 cursor resets.
+        try await pullRemoteDelta(using: activeTransport)
+        return pushError ?? uploadError
+    }
+
+    private func pushPendingOutbox(using activeTransport: SyncTransportProtocol) async throws -> String? {
         let clientID = await store.clientID()
+        var firstError: String?
         while true {
             let ops = await store.outbox()
             guard !ops.isEmpty else { break }
-            let batch = Array(ops.prefix(Self.maxPushBatchSize))
-            let pushResp = try await activeTransport.pushSyncOps(
-                SyncPushRequest(clientID: clientID, ops: batch)
+            let initialBatch = Self.nextPushBatch(from: ops, clientID: clientID)
+            let outcome = try await pushBatchWithSplitting(
+                initialBatch,
+                clientID: clientID,
+                using: activeTransport
             )
-            _ = try await store.recordPushResults(pushResp)
-            let remainingIDs = Set(await store.outbox().map(\.opID))
-            if !batch.contains(where: { !remainingIDs.contains($0.opID) }) {
+            if firstError == nil {
+                firstError = outcome.nonFatalError
+            }
+            if !outcome.madeProgress {
                 break
             }
         }
+        return firstError
+    }
 
-        // 2. Flush queued camera scans and Share Sheet uploads (sole upload flush path).
+    private func pushBatchWithSplitting(
+        _ initialBatch: [SyncOperation],
+        clientID: String,
+        using activeTransport: SyncTransportProtocol
+    ) async throws -> (madeProgress: Bool, nonFatalError: String?) {
+        var batch = initialBatch
+        while !batch.isEmpty {
+            do {
+                let pushResp = try await activeTransport.pushSyncOps(
+                    SyncPushRequest(clientID: clientID, ops: batch)
+                )
+                _ = try await store.recordPushResults(pushResp)
+                let remainingIDs = Set(await store.outbox().map(\.opID))
+                let removedAny = batch.contains(where: { !remainingIDs.contains($0.opID) })
+                return (removedAny, nil)
+            } catch let apiError as TonaAPIError where apiError.statusCode == 413 {
+                if batch.count > 1 {
+                    batch = Array(batch.prefix(max(1, batch.count / 2)))
+                    continue
+                }
+                if let oversized = batch.first {
+                    let reason = apiError.errorDescription ?? "Payload too large (HTTP 413)."
+                    try await store.quarantineOutboxOp(opID: oversized.opID, reason: reason)
+                    return (true, reason)
+                }
+                return (false, nil)
+            }
+        }
+        return (false, nil)
+    }
+
+    private func flushPendingUploads(using activeTransport: SyncTransportProtocol) async -> String? {
         let uploads = await store.pendingUploads()
+        var firstError: String?
         for upload in uploads {
             guard let data = await store.readUploadData(id: upload.id) else { continue }
             do {
@@ -225,13 +301,21 @@ public actor SyncEngine {
                 )
                 try await store.completeUpload(id: upload.id, uploadedDocument: doc)
                 recordRecentUpload(id: upload.id, document: doc)
+            } catch let apiError as TonaAPIError where apiError.isPermanentUploadFailure {
+                let detail = apiError.errorDescription ?? "HTTP \(apiError.statusCode)"
+                let notice = "\(upload.filename): \(detail)"
+                try? await store.quarantineUpload(id: upload.id, reason: notice)
+                firstError = firstError ?? notice
             } catch {
-                try? await store.recordUploadFailure(id: upload.id, message: error.localizedDescription)
-                throw error
+                let detail = error.localizedDescription
+                try? await store.recordUploadFailure(id: upload.id, message: detail)
+                firstError = firstError ?? detail
             }
         }
+        return firstError
+    }
 
-        // 3. Pull delta changes since last cursor and workspace epoch, handling 410 cursor resets.
+    private func pullRemoteDelta(using activeTransport: SyncTransportProtocol) async throws {
         let cursor = await store.syncCursor()
         let epoch = await store.syncEpoch()
         let delta: SyncPullResponse
@@ -360,6 +444,11 @@ public actor SyncEngine {
 
     public func clearRejectedOps() async {
         try? await store.clearRejectedOps()
+        await broadcastSnapshot()
+    }
+
+    public func clearRejectedUploads() async {
+        try? await store.clearRejectedUploads()
         await broadcastSnapshot()
     }
 

@@ -115,8 +115,8 @@ public struct TodosView: View {
         case .today:
             todoSectionRows(workspaceVM.todos, hideTodayLabel: true, palette: palette)
         case .upcoming:
-            let todayItems = workspaceVM.todos.filter { $0.dueBucket == "today" }
-            let laterItems = workspaceVM.todos.filter { $0.dueBucket != "today" }
+            let todayItems = workspaceVM.todos.filter(\.isDueTodayOrOverdue)
+            let laterItems = workspaceVM.todos.filter { !$0.isDueTodayOrOverdue }
             groupHeader(appState.t("todos.today"), count: todayItems.count, palette: palette)
             todoSectionRows(todayItems, hideTodayLabel: true, palette: palette)
             groupHeader(appState.t("todos.upcoming"), count: laterItems.count, palette: palette)
@@ -281,7 +281,8 @@ public struct TodosView: View {
         if showDue || showList || !(item.sourceLabel ?? "").isEmpty {
             HStack(spacing: 8) {
                 if showDue {
-                    Text(localizedDue).foregroundStyle(palette.muted)
+                    Text(localizedDue)
+                        .foregroundStyle(item.dueBucket == "overdue" ? palette.danger : palette.muted)
                 }
                 if showList, let list = item.listName {
                     Text(list).foregroundStyle(palette.muted)

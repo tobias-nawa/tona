@@ -29,6 +29,10 @@ public struct TonaAPIError: Error, Equatable, LocalizedError, Sendable {
         statusCode == 401 || code == "signed_out"
     }
 
+    public var isPermanentUploadFailure: Bool {
+        statusCode == 400 || statusCode == 413 || statusCode == 415 || statusCode == 422
+    }
+
     public static func decode(statusCode: Int, data: Data) -> TonaAPIError {
         struct Envelope: Decodable {
             let error: String?

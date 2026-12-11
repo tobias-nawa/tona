@@ -58,29 +58,33 @@ public final class BonjourBrowser: ObservableObject {
         parameters.includePeerToPeer = true
 
         let nwBrowser = NWBrowser(for: descriptor, using: parameters)
-        nwBrowser.stateUpdateHandler = { [weak self] state in
+        nwBrowser.stateUpdateHandler = { [weak self, weak nwBrowser] state in
             Task { @MainActor in
+                guard let self, let nwBrowser, self.browser === nwBrowser else { return }
                 switch state {
                 case .ready:
-                    self?.isSearching = true
+                    self.isSearching = true
                 case .failed, .cancelled:
-                    self?.isSearching = false
+                    self.isSearching = false
                 default:
                     break
                 }
             }
         }
-        nwBrowser.browseResultsChangedHandler = { [weak self] results, _ in
+        nwBrowser.browseResultsChangedHandler = { [weak self, weak nwBrowser] results, _ in
             Task { @MainActor in
-                self?.handleResults(results)
+                guard let self, let nwBrowser, self.browser === nwBrowser else { return }
+                self.handleResults(results)
             }
         }
-        nwBrowser.start(queue: queue)
         browser = nwBrowser
         isSearching = true
+        nwBrowser.start(queue: queue)
     }
 
     public func stop() {
+        browser?.stateUpdateHandler = nil
+        browser?.browseResultsChangedHandler = nil
         browser?.cancel()
         browser = nil
         for service in resolvingServices.values {

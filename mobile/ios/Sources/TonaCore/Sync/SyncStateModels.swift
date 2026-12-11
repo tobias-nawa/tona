@@ -212,6 +212,25 @@ public struct RejectedSyncOp: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+public struct RejectedUpload: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let filename: String
+    public let reason: String
+    public let rejectedAt: Date
+
+    public init(
+        id: String,
+        filename: String,
+        reason: String,
+        rejectedAt: Date = Date()
+    ) {
+        self.id = id
+        self.filename = filename
+        self.reason = reason
+        self.rejectedAt = rejectedAt
+    }
+}
+
 public enum SyncStatusState: Equatable, Sendable {
     case synced
     case syncing
@@ -226,6 +245,8 @@ public struct SyncSnapshot: Equatable, Sendable {
     public let pendingUploadsCount: Int
     public let rejectedOpsCount: Int
     public let lastRejectedMessage: String?
+    public let rejectedUploadsCount: Int
+    public let lastRejectedUploadMessage: String?
     public let lastSyncDate: Date?
     public let syncState: SyncStatusState
     public let conflictNotices: [NoteConflictNotice]
@@ -238,6 +259,8 @@ public struct SyncSnapshot: Equatable, Sendable {
         pendingUploadsCount: Int = 0,
         rejectedOpsCount: Int = 0,
         lastRejectedMessage: String? = nil,
+        rejectedUploadsCount: Int = 0,
+        lastRejectedUploadMessage: String? = nil,
         lastSyncDate: Date? = nil,
         syncState: SyncStatusState = .synced,
         conflictNotices: [NoteConflictNotice] = [],
@@ -249,6 +272,8 @@ public struct SyncSnapshot: Equatable, Sendable {
         self.pendingUploadsCount = pendingUploadsCount
         self.rejectedOpsCount = rejectedOpsCount
         self.lastRejectedMessage = lastRejectedMessage
+        self.rejectedUploadsCount = rejectedUploadsCount
+        self.lastRejectedUploadMessage = lastRejectedUploadMessage
         self.lastSyncDate = lastSyncDate
         self.syncState = syncState
         self.conflictNotices = conflictNotices

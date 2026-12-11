@@ -141,10 +141,80 @@ public struct TodoItem: Codable, Equatable, Hashable, Identifiable, Sendable {
         return copy
     }
 
+    public var isDueTodayOrOverdue: Bool {
+        dueBucket == "today" || dueBucket == "overdue"
+    }
+
     public var effectiveDueText: String {
         if let label = dueLabel, !label.isEmpty { return label }
         if let date = dueDate, !date.isEmpty { return date }
         return dueBucket == "today" ? "Today" : ""
+    }
+}
+
+public struct TodoDueOption: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let isoDate: String
+    public let displayLabel: String
+    public let bucket: String
+
+    public init(id: String, isoDate: String, displayLabel: String, bucket: String) {
+        self.id = id
+        self.isoDate = isoDate
+        self.displayLabel = displayLabel
+        self.bucket = bucket
+    }
+
+    public static func standardOptions(
+        referenceDate: Date = Date(),
+        language: AppLanguage,
+        calendar: Calendar = .current
+    ) -> [TodoDueOption] {
+        var isoCalendar = Calendar(identifier: .gregorian)
+        isoCalendar.timeZone = calendar.timeZone
+
+        let isoFormatter = DateFormatter()
+        isoFormatter.calendar = isoCalendar
+        isoFormatter.locale = Locale(identifier: "en_US_POSIX")
+        isoFormatter.timeZone = calendar.timeZone
+        isoFormatter.dateFormat = "yyyy-MM-dd"
+
+        let displayFormatter = DateFormatter()
+        displayFormatter.calendar = calendar
+        displayFormatter.locale = Locale(identifier: language == .de ? "de_DE" : "en_US")
+        displayFormatter.timeZone = calendar.timeZone
+        displayFormatter.setLocalizedDateFormatFromTemplate("MMMd")
+
+        var options = [
+            TodoDueOption(
+                id: "today",
+                isoDate: isoFormatter.string(from: referenceDate),
+                displayLabel: L10n.t("todos.today", language: language),
+                bucket: "today"
+            ),
+        ]
+        for offset in [1, 3, 7] {
+            if let date = calendar.date(byAdding: .day, value: offset, to: referenceDate) {
+                let bucket = offset == 1 ? "tomorrow" : "week"
+                options.append(
+                    TodoDueOption(
+                        id: "day-\(offset)",
+                        isoDate: isoFormatter.string(from: date),
+                        displayLabel: displayFormatter.string(from: date),
+                        bucket: bucket
+                    )
+                )
+            }
+        }
+        options.append(
+            TodoDueOption(
+                id: "none",
+                isoDate: "",
+                displayLabel: L10n.t("todos.noDueDate", language: language),
+                bucket: "none"
+            )
+        )
+        return options
     }
 }
 

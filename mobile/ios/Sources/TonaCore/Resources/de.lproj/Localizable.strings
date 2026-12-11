@@ -113,6 +113,7 @@
 "todos.askPlaceholder" = "Zu dieser Aufgabe fragen\U2026";
 "todos.askPromptPrefix" = "Zur Aufgabe \"{title}\": {question}";
 "todos.due" = "F\U00e4llig";
+"todos.noDueDate" = "Kein F\U00e4lligkeitsdatum";
 "todos.list" = "Liste";
 "todos.source" = "Quelle";
 "todos.steps" = "Schritte";
@@ -173,7 +174,7 @@
 "settings.system" = "System";
 "settings.light" = "Hell";
 "settings.dark" = "Dunkel";
-"settings.footer" = "tona Mobil \U00b7 v0.9.0 \U00b7 Offline-First";
+"settings.footer" = "tona Mobil \U00b7 v1.0.0 \U00b7 Offline-First";
 "settings.footerVersion" = "tona Mobil \U00b7 v{version} \U00b7 Offline-First";
 
 "qr.hint" = "Auf den QR-Code in tona Desktop -> Einstellungen -> Ger\U00e4te richten";
