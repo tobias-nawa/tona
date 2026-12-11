@@ -67,5 +67,5 @@ layer stops.
   (own counts beat mapped Coder router profiles on held-out prompts: 85.2% vs 75.6% in the top 104 of 164,
   `research/measurements/2026-11-16-mac-dmt-profile.md`).
 - **Attention and KV switches:** `TONA_METAL_ATTN_LAZY=1` (default on, `BK=4` blocked softmax with `fast::exp2`),
-  `TONA_METAL_KV_FP16` (IEEE FP16 `half4` KV cache, default on in `arch/ministral3/`, opt-in for `qwen35moe` and
+  `TONA_METAL_KV_FP16` (IEEE FP16 `half4` KV cache, default on in `models/ministral3/`, opt-in for `qwen35moe` and
   `nemotron_h`; verify bit-identity with `tests/test_metal_fp16_audit.mm`).

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Matrix products of a pass, shared by the architectures: dense matrices over nb tokens and routed experts over their
 // slots. The kernel and its shape depend on the matrix (and the pass kind) alone, never on nb, so every width gives
-// bit-identical rows (pass.h).
+// bit-identical rows (switches.h).
 #pragma once
 #include <cstdint>
 
@@ -11,7 +11,7 @@
 
 namespace tona::metal {
 
-// How the products of one pass are encoded; the switches as in pass.h (TONA_METAL_MMA, _MMA_WIDE, _MV5, _MVG_SPLIT)
+// How the products of one pass are encoded; the switches as in switches.h (TONA_METAL_MMA, _MMA_WIDE, _MV5, _MVG_SPLIT)
 struct MvConfig {
     bool gemm = false;       // a prefill: GEMMs
     bool mma = true;         // half MMA mat-vecs for chunks of at least 4 tokens

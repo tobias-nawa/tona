@@ -1,0 +1,90 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Drives Inkling-2-Mini (inkling2_loop) passes on Metal: multi-slot state, decode, prefill, rollback, snapshots, NLL.
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "backends/metal/models/inkling2/dspark.h"
+#include "backends/metal/models/inkling2/pass.h"
+#include "core/backend.h"
+
+namespace tona::metal::ink {
+
+struct Layout {
+    uint64_t ring_bytes = 0;  // local_kv + hist_k + hist_v + hist_o + hist_f
+    uint64_t kv_stride = 0;   // bytes per global token per global visit (2 * nkv * hd * 2)
+    uint32_t n_global = 0;
+    uint64_t kv_row() const { return kv_stride * n_global; }
+};
+
+struct Slot {
+    State st;
+    int64_t pos = 0;
+    int64_t snap_pos = 0;
+    bool snap = false;
+    std::vector<int32_t> tokens;
+    std::vector<int32_t> snap_tokens;
+    std::vector<int32_t> pass;
+};
+
+struct RunnerCfg {
+    int64_t max_ctx = 8192;
+    int seqs = 1;
+    int chunk = 512;
+    const Gguf* drafter = nullptr;
+};
+
+class Runner {
+public:
+    Runner(Device& dev, Weights& w, const Inkling2LoopModel& m, const RunnerCfg& cfg);
+
+    void use(int s);
+    int slot() const { return cur_; }
+    int seqs() const { return (int)slots_.size(); }
+    int chunk() const { return chunk_; }
+    const Layout& layout() const { return layout_; }
+    const Slot& cur() const { return *slots_[cur_]; }
+    const Slot& at(int s) const;
+    uint64_t router_nans() const { return nans_; }
+    bool has_dspark() const { return dspark_ != nullptr; }
+    uint64_t dspark_bytes() const { return dspark_ ? dspark_->vram_bytes() : 0; }
+
+    const float* forward(const int* slots, const int* n, int k, const int32_t* tok);
+    void commit(int m);
+    void prefill(const int32_t* tok, int n, std::vector<float>* nll);
+    void draft(int m, int32_t anchor, const float* emb, int nb, std::vector<int32_t>& toks, std::vector<float>& probs);
+
+    void reset();
+    void save_state();
+    void load_state();
+    void stash(backend::HostSnap& s) const;
+    size_t stash_bytes() const;
+    void unstash(const backend::HostSnap& s);
+    bool snap_fits(const backend::HostSnap& s) const;
+    void set_batch_multi(bool on) { batch_multi_ = on; }
+
+private:
+    Slot& cur_mut() { return *slots_[cur_]; }
+    void check_idle(const char* what) const;
+    void run(Slot& s, const int32_t* tok, int nb, const Buf& logits);
+    void run_batch(const int* slots, const int* n, int k, const int32_t* tok);
+    void by_visit(State& st, const PassIn& in);
+
+    Device& dev_;
+    Pass pass_;
+    Layout layout_;
+    int64_t max_ctx_ = 0;
+    uint32_t vocab_ = 0;
+    int chunk_ = 0;
+    int cur_ = 0;
+    bool batch_multi_ = true;
+    uint64_t nans_ = 0;
+    Buf logits_;
+    std::vector<std::unique_ptr<Slot>> slots_;
+    std::unique_ptr<DSpark> dspark_;
+    int last_feat_stride_ = 0;
+};
+
+}  // namespace tona::metal::ink
