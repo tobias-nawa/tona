@@ -1,0 +1,173 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+import Combine
+import Foundation
+import TonaCore
+
+@MainActor
+public final class SyncCoordinator: ObservableObject {
+    @Published public private(set) var syncSnapshot: SyncSnapshot = SyncSnapshot()
+    @Published public var isManualOffline: Bool
+    @Published public private(set) var compatibilityStatus: CompatibilityStatus = .compatible
+    @Published public private(set) var serverDevicesInfo: DevicesInfo?
+    @Published public var compatibilityBannerDismissed: Bool = false
+
+    public let offlineStore: OfflineWorkspaceStore
+    public let syncEngine: SyncEngine
+    public let isUITesting: Bool
+
+    private var syncObserverTask: Task<Void, Never>?
+
+    public init(
+        offlineStore: OfflineWorkspaceStore,
+        syncEngine: SyncEngine,
+        isUITesting: Bool,
+        initialManualOffline: Bool
+    ) {
+        self.offlineStore = offlineStore
+        self.syncEngine = syncEngine
+        self.isUITesting = isUITesting
+        self.isManualOffline = initialManualOffline
+        startObservingSync()
+    }
+
+    public var isHostReachable: Bool { syncSnapshot.isOnline }
+
+    public func preloadStore() async {
+        await offlineStore.preload()
+    }
+
+    public func prepareLiveBootstrap() async {
+        _ = await syncEngine.drainShareInbox()
+        await syncEngine.startReachabilityMonitoring()
+    }
+
+    public func bootstrapUITesting(chatVM: ChatViewModel, workspaceVM: WorkspaceViewModel) async {
+        await seedStoreFromDemoIfNeeded()
+        await syncEngine.setManualOffline(isManualOffline)
+        await refreshAll(isDemoMode: false, chatVM: chatVM, workspaceVM: workspaceVM)
+    }
+
+    public func handleSceneActive(isDemoMode: Bool, workspaceVM: WorkspaceViewModel) async {
+        let ingested = await syncEngine.drainShareInbox()
+        if !ingested.isEmpty {
+            let online = await syncEngine.isOnline
+            if online && !isDemoMode {
+                _ = await syncEngine.syncNow()
+            }
+            await workspaceVM.loadDocuments(isOnline: online, isDemoMode: isDemoMode)
+        }
+    }
+
+    public func checkServerCompatibility(client: TonaClientProtocol, isDemoMode: Bool) async {
+        guard !isDemoMode && !isUITesting else {
+            compatibilityStatus = .compatible
+            return
+        }
+        guard await syncEngine.isOnline else { return }
+        guard let info = try? await client.fetchDevicesInfo() else { return }
+        serverDevicesInfo = info
+        let evaluated = APICompatibility.evaluateCompatibility(server: info.compatibilityInfo)
+        if evaluated != compatibilityStatus {
+            compatibilityBannerDismissed = false
+        }
+        compatibilityStatus = evaluated
+    }
+
+    public func dismissCompatibilityBanner() {
+        compatibilityBannerDismissed = true
+    }
+
+    public func resetCompatibility() {
+        compatibilityStatus = .compatible
+        serverDevicesInfo = nil
+        compatibilityBannerDismissed = false
+    }
+
+    public func attachTransport(_ transport: SyncTransportProtocol?) async {
+        await syncEngine.setTransport(transport)
+    }
+
+    public func stopReachabilityMonitoring() async {
+        await syncEngine.stopReachabilityMonitoring()
+    }
+
+    public func refreshAll(isDemoMode: Bool, chatVM: ChatViewModel, workspaceVM: WorkspaceViewModel) async {
+        let online = await syncEngine.isOnline
+        if online && !isDemoMode {
+            _ = await syncEngine.syncNow()
+        }
+        await chatVM.loadInitial(isOnline: online || isDemoMode)
+        await workspaceVM.loadAll(isOnline: online, isDemoMode: isDemoMode || isUITesting)
+    }
+
+    public func setManualOffline(
+        _ offline: Bool,
+        client: TonaClientProtocol,
+        isDemoMode: Bool,
+        chatVM: ChatViewModel,
+        workspaceVM: WorkspaceViewModel
+    ) async {
+        isManualOffline = offline
+        await syncEngine.setManualOffline(offline)
+        let online = await syncEngine.isOnline
+        if online {
+            if isDemoMode && !isUITesting {
+                _ = await syncEngine.flushDemoOutbox()
+            } else {
+                await checkServerCompatibility(client: client, isDemoMode: isDemoMode)
+            }
+        }
+        await workspaceVM.loadAll(isOnline: online, isDemoMode: isDemoMode || isUITesting)
+        await chatVM.loadInitial(isOnline: online || isDemoMode)
+    }
+
+    public func syncNow(
+        client: TonaClientProtocol,
+        isDemoMode: Bool,
+        workspaceVM: WorkspaceViewModel
+    ) async {
+        if isDemoMode && !isUITesting {
+            _ = await syncEngine.flushDemoOutbox()
+            let online = await syncEngine.isOnline
+            await workspaceVM.loadAll(isOnline: online, isDemoMode: true)
+            return
+        }
+        await checkServerCompatibility(client: client, isDemoMode: isDemoMode)
+        _ = await syncEngine.syncNow()
+        let online = await syncEngine.isOnline
+        await workspaceVM.loadAll(isOnline: online, isDemoMode: isDemoMode || isUITesting)
+    }
+
+    public func dismissConflictNotice(id: String) async {
+        await syncEngine.dismissConflictNotice(id: id)
+    }
+
+    public func seedStoreFromDemoIfNeeded() async {
+        let noteEntries = OfflineDemoSeed.makeNotes().map { page, _ in
+            CachedNote(path: page.path, name: page.name, text: page.text, rev: page.rev)
+        }
+        let chats = OfflineDemoSeed.makeChats()
+        try? await offlineStore.seedIfEmpty(
+            todos: OfflineDemoSeed.makeTodos(),
+            notes: noteEntries,
+            documents: OfflineDemoSeed.makeDocuments(),
+            chats: chats.map(\.meta),
+            chatDetails: chats,
+            widgets: OfflineDemoSeed.makeCanvasWidgets()
+        )
+    }
+
+    private func startObservingSync() {
+        syncObserverTask?.cancel()
+        let engine = self.syncEngine
+        syncObserverTask = Task { [weak self] in
+            let stream = await engine.stateStream()
+            for await snap in stream {
+                guard let self, !Task.isCancelled else { break }
+                self.syncSnapshot = snap
+            }
+        }
+    }
+}

@@ -1,0 +1,95 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+package dev.tona.mobile.data
+
+import dev.tona.mobile.sync.ConnectivityObserver
+import dev.tona.mobile.sync.SyncEngine
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * Coordinates [SyncEngine] observation, connectivity reconnect refreshes, cached snapshot hydration,
+ * manual offline overrides, and remote refresh calls for [TonaAppViewModel].
+ */
+internal class SyncCoordinator(
+    private val host: SessionHost,
+    private val connectivity: ConnectivityObserver,
+    private val syncEngine: SyncEngine,
+) {
+    private var refreshJob: Job? = null
+    private var syncJob: Job? = null
+
+    init {
+        host.registerSessionReset {
+            refreshJob = null
+            syncJob = null
+        }
+    }
+
+    fun observe() {
+        host.scope.launch {
+            syncEngine.status.collect { status ->
+                host.state.update { it.copy(syncStatus = status) }
+            }
+        }
+        host.scope.launch {
+            syncEngine.snapshot.collect { snap ->
+                if (!host.state.value.showOnboarding && !host.state.value.isInitializing) {
+                    host.state.update { cur ->
+                        TonaRemoteActions.mergeSnapshotIntoUiState(cur, snap, syncEngine)
+                    }
+                }
+            }
+        }
+        host.scope.launch {
+            connectivity.isOnline.drop(1).collect { online ->
+                syncEngine.refreshStatus()
+                if (online && !host.state.value.showOnboarding && !host.state.value.isInitializing) {
+                    if (host.client != null) refreshFromServer() else syncNow()
+                }
+            }
+        }
+    }
+
+    fun applyCachedSnapshot() {
+        val snap = syncEngine.snapshot.value
+        host.state.update { cur ->
+            val cachedChats = syncEngine.visibleChats()
+            cur.copy(
+                todos = syncEngine.visibleTodos(),
+                notes = syncEngine.visibleNotes(),
+                documents = syncEngine.visibleDocuments(),
+                pendingUploads = snap.pendingUploads,
+                chats = cachedChats.ifEmpty { cur.chats },
+                activeChatId = cur.activeChatId ?: cachedChats.firstOrNull()?.id,
+            )
+        }
+    }
+
+    fun setOfflineOverride(offline: Boolean?) {
+        syncEngine.setOfflineOverride(offline)
+        if (offline == false) syncNow()
+    }
+
+    fun syncNow() {
+        syncJob = host.launchSession {
+            if (host.state.value.offlineDemo) syncEngine.flushDemoOutbox() else syncEngine.syncNow()
+        }
+    }
+
+    fun refreshFromServer() {
+        val activeClient = host.client ?: return
+        if (!syncEngine.isOnline()) return
+        refreshJob?.cancel()
+        refreshJob = host.launchSession {
+            TonaRemoteActions.fetchRemoteSnapshot(activeClient, syncEngine, host.state)
+        }
+    }
+
+    fun dismissConflictNotice() = syncEngine.dismissConflictNotices()
+
+    fun dismissRejectedNotices() = syncEngine.dismissRejectedNotices()
+}
