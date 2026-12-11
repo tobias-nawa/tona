@@ -80,6 +80,7 @@ data class ChatCallbacks(
     val onAttachFile: (filename: String, bytes: ByteArray, mimeType: String) -> Unit,
     val onAttachError: (String) -> Unit,
     val onBrowseFiles: () -> Unit,
+    val onOpenNote: (String) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -154,6 +155,7 @@ fun ChatScreen(
                             widgetCount = if (idx == lastAsstIdx) widgetCount else 0,
                             onOpenDocument = callbacks.onOpenDocument,
                             onOpenCanvas = callbacks.onToggleCanvas,
+                            onOpenNote = callbacks.onOpenNote,
                         )
                     }
                 }

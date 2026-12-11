@@ -75,6 +75,7 @@ private fun ChatTabPane(
         onAttachFile = viewModel::uploadCapturedDocument,
         onAttachError = viewModel::showBanner,
         onBrowseFiles = { viewModel.selectTab(MainTab.DOCS) },
+        onOpenNote = viewModel::openNote,
     )
     Row(modifier = modifier.fillMaxSize()) {
         ChatScreen(
@@ -106,7 +107,7 @@ private fun TodosTabPane(
     val detail = state.activeTodo
     val availableLists = state.todos.map { it.listName }.filter { it.isNotBlank() }.distinct()
     val onJumpSource: (String, String) -> Unit = { type, id ->
-        if (type == "doc") viewModel.openDocument(id) else viewModel.openNote(id)
+        if (type == "doc") viewModel.openDocument(id) else viewModel.openNote(id.substringBefore("#"))
     }
     if (isTablet) {
         Row(modifier = modifier.fillMaxSize()) {

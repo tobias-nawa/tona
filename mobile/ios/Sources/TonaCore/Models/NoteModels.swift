@@ -67,6 +67,10 @@ public struct NotePage: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.rev = rev
         self.syncRev = syncRev
     }
+
+    public static func stripLineFragment(_ ref: String) -> String {
+        ref.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ref
+    }
 }
 
 public struct NoteVersion: Codable, Equatable, Hashable, Identifiable, Sendable {

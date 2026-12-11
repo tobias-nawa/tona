@@ -290,7 +290,7 @@ public actor OfflineWorkspaceStore {
         ensureLoaded()
         if let todos { mergeRemoteTodos(todos) }
         if let notes { mergeRemoteNotes(notes) }
-        if let documents { state.documents = documents.filter { !$0.isDeleted } }
+        if let documents { mergeRemoteDocuments(documents) }
         if let chats { state.chats = chats.filter { !$0.isDeleted } }
         scheduleCoalescedPersist()
     }

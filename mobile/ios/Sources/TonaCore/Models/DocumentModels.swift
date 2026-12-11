@@ -44,16 +44,39 @@ public struct DocumentLineItem: Codable, Equatable, Hashable, Identifiable, Send
     }
 }
 
+public struct DocumentFieldValue: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public var id: String { "\(key)-\(value)" }
+    public let key: String
+    public let kind: String?
+    public let value: String
+    public let rawValue: String?
+    public let currency: String?
+
+    enum CodingKeys: String, CodingKey {
+        case key, kind, value, currency
+        case rawValue = "raw_value"
+    }
+
+    public init(key: String, value: String, kind: String? = nil, rawValue: String? = nil, currency: String? = nil) {
+        self.key = key
+        self.kind = kind
+        self.value = value
+        self.rawValue = rawValue
+        self.currency = currency
+    }
+}
+
 public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable {
     public let id: String
-    public let state: String
+    public var state: String
     public let origName: String
-    public let title: String
+    public var title: String
     public let sender: String
-    public let docType: String
-    public let folder: String
+    public var docType: String
+    public var folder: String
     public var summary: String?
-    public let docDate: String
+    public var docDate: String
+    public var updatedAt: String?
     public let amount: String
     public let currency: String
     public var deadline: String?
@@ -61,10 +84,12 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
     public var hasPreview: Bool?
     public var fileExt: String?
     public var lineItems: [DocumentLineItem]?
+    public var fields: [DocumentFieldValue]?
+    public var tags: [String]?
     public var deleted: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, state, title, sender, folder, summary, amount, currency, deadline, deleted
+        case id, state, title, sender, folder, summary, amount, currency, deadline, fields, tags, deleted
         case origName = "orig_name"
         case docType = "doc_type"
         case docDate = "doc_date"
@@ -78,16 +103,17 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try container.decode(String.self, forKey: .id)
-        self.state = try container.decodeIfPresent(String.self, forKey: .state) ?? "filed"
+        self.state = try container.decodeIfPresent(String.self, forKey: .state) ?? ""
         let decodedTitle = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
         self.title = decodedTitle
         self.origName = try container.decodeIfPresent(String.self, forKey: .origName) ?? decodedTitle
         self.sender = try container.decodeIfPresent(String.self, forKey: .sender) ?? ""
-        self.docType = try container.decodeIfPresent(String.self, forKey: .docType) ?? "document"
+        self.docType = try container.decodeIfPresent(String.self, forKey: .docType) ?? ""
         self.folder = try container.decodeIfPresent(String.self, forKey: .folder) ?? ""
         self.summary = try container.decodeIfPresent(String.self, forKey: .summary)
         let rawDocDate = try container.decodeIfPresent(String.self, forKey: .docDate)
         let rawUpdated = try container.decodeIfPresent(String.self, forKey: .updatedAt)
+        self.updatedAt = rawUpdated
         self.docDate = rawDocDate ?? rawUpdated ?? ""
         self.amount = try container.decodeIfPresent(String.self, forKey: .amount) ?? ""
         self.currency = try container.decodeIfPresent(String.self, forKey: .currency) ?? "EUR"
@@ -96,6 +122,8 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
         self.hasPreview = try container.decodeIfPresent(Bool.self, forKey: .hasPreview)
         self.fileExt = try container.decodeIfPresent(String.self, forKey: .fileExt)
         self.lineItems = try container.decodeIfPresent([DocumentLineItem].self, forKey: .lineItems)
+        self.fields = try container.decodeIfPresent([DocumentFieldValue].self, forKey: .fields)
+        self.tags = try container.decodeIfPresent([String].self, forKey: .tags)
         self.deleted = try container.decodeIfPresent(Bool.self, forKey: .deleted)
     }
 
@@ -110,6 +138,7 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
         try container.encode(folder, forKey: .folder)
         try container.encodeIfPresent(summary, forKey: .summary)
         try container.encode(docDate, forKey: .docDate)
+        try container.encodeIfPresent(updatedAt, forKey: .updatedAt)
         try container.encode(amount, forKey: .amount)
         try container.encode(currency, forKey: .currency)
         try container.encodeIfPresent(deadline, forKey: .deadline)
@@ -117,6 +146,8 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
         try container.encodeIfPresent(hasPreview, forKey: .hasPreview)
         try container.encodeIfPresent(fileExt, forKey: .fileExt)
         try container.encodeIfPresent(lineItems, forKey: .lineItems)
+        try container.encodeIfPresent(fields, forKey: .fields)
+        try container.encodeIfPresent(tags, forKey: .tags)
         try container.encodeIfPresent(deleted, forKey: .deleted)
     }
 
@@ -138,6 +169,7 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
         self.folder = folder
         self.summary = nil
         self.docDate = docDate
+        self.updatedAt = nil
         self.amount = amount
         self.currency = "EUR"
         self.deadline = nil
@@ -145,11 +177,51 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
         self.hasPreview = true
         self.fileExt = "pdf"
         self.lineItems = nil
+        self.fields = nil
+        self.tags = nil
         self.deleted = deleted
     }
 
     public var isDeleted: Bool {
         deleted == true
+    }
+
+    public func mergingSyncDelta(_ incoming: TonaDocument) -> TonaDocument {
+        var copy = self
+        if !incoming.title.isEmpty { copy.title = incoming.title }
+        if !incoming.docType.isEmpty { copy.docType = incoming.docType }
+        if !incoming.folder.isEmpty { copy.folder = incoming.folder }
+        if !incoming.state.isEmpty { copy.state = incoming.state }
+        if let incomingUpdated = incoming.updatedAt, !incomingUpdated.isEmpty {
+            copy.updatedAt = incomingUpdated
+        }
+        if copy.docDate.isEmpty && !incoming.docDate.isEmpty {
+            copy.docDate = incoming.docDate
+        }
+        if let summary = incoming.summary, !summary.isEmpty {
+            copy.summary = summary
+        }
+        if let lineItems = incoming.lineItems {
+            copy.lineItems = lineItems
+        }
+        if let fields = incoming.fields {
+            copy.fields = fields
+        }
+        if let tags = incoming.tags {
+            copy.tags = tags
+        }
+        copy.deleted = incoming.deleted
+        return copy
+    }
+
+    public func preservingDetails(from existing: TonaDocument) -> TonaDocument {
+        var copy = self
+        if copy.lineItems == nil { copy.lineItems = existing.lineItems }
+        if copy.fields == nil { copy.fields = existing.fields }
+        if copy.tags == nil { copy.tags = existing.tags }
+        if copy.summary == nil || copy.summary?.isEmpty == true { copy.summary = existing.summary }
+        if copy.updatedAt == nil { copy.updatedAt = existing.updatedAt }
+        return copy
     }
 
     public func withDetails(
@@ -198,5 +270,25 @@ public struct DocumentDetailResponse: Codable, Equatable, Sendable {
 
     public init(document: TonaDocument) {
         self.document = document
+    }
+}
+
+public enum DocumentDetailHydrator: Sendable {
+    public static func fetchDocument(
+        id: String,
+        isOnline: Bool,
+        store: OfflineWorkspaceStore,
+        client: TonaClientProtocol
+    ) async -> TonaDocument? {
+        let cached = await store.cachedDocument(id: id)
+        if let cached, !isOnline || cached.lineItems != nil {
+            return cached
+        }
+        guard isOnline else { return cached }
+        if let remote = try? await client.getDocument(id: id) {
+            try? await store.cacheDocument(remote)
+            return await store.cachedDocument(id: id) ?? remote
+        }
+        return cached
     }
 }

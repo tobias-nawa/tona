@@ -48,13 +48,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModelProvider
 import dev.tona.mobile.data.AppLanguage
 import dev.tona.mobile.data.AppThemeMode
 import dev.tona.mobile.data.BiometricPolicy
+import dev.tona.mobile.data.DocumentItem
 import dev.tona.mobile.data.PendingShareItem
 import dev.tona.mobile.data.SessionBootstrap
 import dev.tona.mobile.data.ShareBatchResult
 import dev.tona.mobile.data.ShareBatchUploader
+import dev.tona.mobile.data.ShareSpoolViewModel
 import dev.tona.mobile.data.ShareUriValidator
 import dev.tona.mobile.data.StoredSession
 import dev.tona.mobile.data.TonaClient
@@ -69,12 +72,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.File
-import java.util.Collections
 
 class ShareReceiverActivity : AppCompatActivity() {
     private val unlockedState = mutableStateOf(false)
     private val bioErrorState = mutableStateOf<String?>(null)
-    private val spooledFiles: MutableList<File> = Collections.synchronizedList(mutableListOf())
+    private val spoolViewModel: ShareSpoolViewModel by lazy {
+        ViewModelProvider(this)[ShareSpoolViewModel::class.java]
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,16 +88,23 @@ class ShareReceiverActivity : AppCompatActivity() {
 
         setContent {
             var bootstrap by remember { mutableStateOf<SessionBootstrap?>(null) }
-            var loadingItems by remember { mutableStateOf(true) }
-            var items by remember { mutableStateOf<List<PendingShareItem>>(emptyList()) }
+            var loadingItems by remember { mutableStateOf(!spoolViewModel.extracted) }
+            var items by remember { mutableStateOf(spoolViewModel.items) }
 
             LaunchedEffect(intent) {
-                loadingItems = true
                 val loadedBootstrap = graph.sessionStore.loadBootstrapAsync()
                 bootstrap = loadedBootstrap
                 unlockedState.value = if (loadedBootstrap.biometricEnabled) restoredUnlocked else true
-                items = withContext(Dispatchers.IO) { extractSharedItems(intent) }
-                loadingItems = false
+                if (spoolViewModel.extracted) {
+                    items = spoolViewModel.items
+                    loadingItems = false
+                } else {
+                    loadingItems = true
+                    val extracted = withContext(Dispatchers.IO) { extractSharedItems(intent) }
+                    spoolViewModel.setExtractedItems(extracted)
+                    items = extracted
+                    loadingItems = false
+                }
             }
 
             val currentBootstrap = bootstrap
@@ -112,6 +123,7 @@ class ShareReceiverActivity : AppCompatActivity() {
                         loadingItems = loadingItems,
                         items = items,
                         session = currentBootstrap.session,
+                        onUploadedOnline = { doc -> graph.syncEngine.updateCachedDocument(doc) },
                         onQueueOffline = { pending -> queueItemsOffline(graph.syncEngine, pending) },
                         onClose = ::finish,
                     )
@@ -123,20 +135,6 @@ class ShareReceiverActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(KEY_UNLOCKED, unlockedState.value)
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        if (!isChangingConfigurations) {
-            val filesToDelete = synchronized(spooledFiles) {
-                val copy = spooledFiles.toList()
-                spooledFiles.clear()
-                copy
-            }
-            if (filesToDelete.isNotEmpty()) {
-                Thread { filesToDelete.forEach { runCatching { it.delete() } } }.start()
-            }
-        }
     }
 
     private fun promptBiometricUnlock() {
@@ -188,6 +186,7 @@ class ShareReceiverActivity : AppCompatActivity() {
     private fun extractSharedItems(intent: Intent?): List<PendingShareItem> {
         if (intent == null) return emptyList()
         val spoolDir = File(cacheDir, SPOOL_DIR_NAME).apply { mkdirs() }
+        ShareSpoolViewModel.pruneStaleSpoolFiles(spoolDir, keepPaths = spoolViewModel.activeFilePaths())
         val uris = mutableListOf<Uri>()
         when (intent.action) {
             Intent.ACTION_SEND -> {
@@ -230,7 +229,7 @@ class ShareReceiverActivity : AppCompatActivity() {
         file.setWritable(false, false)
         file.setReadable(true, true)
         file.setWritable(true, true)
-        spooledFiles.add(file)
+        spoolViewModel.trackFile(file)
         return file
     }
 
@@ -264,8 +263,7 @@ class ShareReceiverActivity : AppCompatActivity() {
             contentResolver.openInputStream(uri)?.use { ShareUriValidator.copyBoundedToFile(it, target, maxBytes) }
         }.getOrNull()
         if (written == null) {
-            runCatching { target.delete() }
-            spooledFiles.remove(target)
+            spoolViewModel.untrackAndDelete(target)
             return null
         }
         val filename = queryDisplayName(uri) ?: "shared-document.pdf"
@@ -342,6 +340,7 @@ private fun ShareUploadScreen(
     loadingItems: Boolean,
     items: List<PendingShareItem>,
     session: StoredSession?,
+    onUploadedOnline: suspend (DocumentItem) -> Unit,
     onQueueOffline: suspend (List<PendingShareItem>) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -398,7 +397,10 @@ private fun ShareUploadScreen(
                             )
                             val outcome = ShareBatchUploader.uploadWithOfflineFallback(
                                 items = items,
-                                uploadItem = { item -> client.uploadDocumentFile(item.filename, item.spooledFile) },
+                                uploadItem = { item ->
+                                    val uploaded = client.uploadDocumentFile(item.filename, item.spooledFile)
+                                    onUploadedOnline(uploaded)
+                                },
                                 queueOffline = onQueueOffline,
                             )
                             uploading = false

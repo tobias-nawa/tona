@@ -181,6 +181,8 @@ extension OfflineWorkspaceStore {
             for doc in delta.documents {
                 if doc.isDeleted {
                     docsByID.removeValue(forKey: doc.id)
+                } else if let existing = docsByID[doc.id] {
+                    docsByID[doc.id] = existing.mergingSyncDelta(doc)
                 } else {
                     docsByID[doc.id] = doc
                 }
@@ -206,6 +208,33 @@ extension OfflineWorkspaceStore {
         if let epoch = delta.epoch, !epoch.isEmpty {
             state.syncEpoch = epoch
         }
+    }
+
+    public func cachedDocument(id: String) -> TonaDocument? {
+        ensureLoaded()
+        return state.documents.first(where: { $0.id == id && !$0.isDeleted })
+    }
+
+    public func cacheDocument(_ document: TonaDocument) throws {
+        ensureLoaded()
+        if let idx = state.documents.firstIndex(where: { $0.id == document.id }) {
+            state.documents[idx] = document.preservingDetails(from: state.documents[idx])
+        } else {
+            state.documents.insert(document, at: 0)
+        }
+        scheduleCoalescedPersist()
+    }
+
+    internal func mergeRemoteDocuments(_ incoming: [TonaDocument]) {
+        let existingByID = Dictionary(uniqueKeysWithValues: state.documents.map { ($0.id, $0) })
+        state.documents = incoming
+            .filter { !$0.isDeleted }
+            .map { doc in
+                if let existing = existingByID[doc.id] {
+                    return doc.preservingDetails(from: existing)
+                }
+                return doc
+            }
     }
 
     internal func mergeRemoteTodos(_ incoming: [TodoItem]) {

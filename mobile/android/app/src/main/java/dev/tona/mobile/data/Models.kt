@@ -95,6 +95,7 @@ sealed interface MessageSegment {
 data class MessageSource(
     val docId: String,
     val label: String,
+    val kind: String = "document",
 )
 
 @Immutable
@@ -118,6 +119,7 @@ data class ChartPoint(
 data class CalcHistoryEntry(
     val expr: String,
     val result: String,
+    val note: String = "",
 )
 
 @Immutable

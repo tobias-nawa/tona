@@ -225,6 +225,12 @@ class TonaClient(
         TonaJsonMappers.parseDocuments(getJson(apiUrl("api", "documents")))
     }
 
+    suspend fun getDocument(id: String): DocumentItem? = withContext(Dispatchers.IO) {
+        val root = getJson(apiUrl("api", "documents", id))
+        val docObj = root["document"] as? JsonObject ?: root
+        TonaJsonMappers.parseDocumentObject(docObj)
+    }
+
     override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem =
         uploadDocumentBody(filename, bytes.toRequestBody(octetMedia))
 

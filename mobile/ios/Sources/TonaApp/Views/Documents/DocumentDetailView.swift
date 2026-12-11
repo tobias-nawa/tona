@@ -20,10 +20,15 @@ public struct DocumentDetailView: View {
     @Environment(\.colorScheme) private var scheme
 
     @State private var detailTab: DocDetailTab = .summary
+    @State private var hydratedDocument: TonaDocument?
     @State private var previewImage: UIImage?
     @State private var showZoomViewer = false
     @State private var askText = ""
     @FocusState private var askFocused: Bool
+
+    private var activeDocument: TonaDocument {
+        hydratedDocument ?? document
+    }
 
     public init(document: TonaDocument) {
         self.document = document
@@ -35,10 +40,10 @@ public struct DocumentDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(document.displayTitle)
+                        Text(activeDocument.displayTitle)
                             .font(TonaFont.title3())
                             .foregroundStyle(palette.ink)
-                        Text("\(document.origName) \u{00B7} \(document.folder) \u{00B7} \(document.docDate)")
+                        Text("\(activeDocument.origName) \u{00B7} \(activeDocument.folder) \u{00B7} \(activeDocument.docDate)")
                             .font(TonaFont.mono(.caption))
                             .foregroundStyle(palette.muted)
                     }
@@ -68,12 +73,17 @@ public struct DocumentDetailView: View {
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Text(document.displayAmount)
+                Text(activeDocument.displayAmount)
                     .font(TonaFont.mono(.footnote, weight: .semibold))
                     .foregroundStyle(palette.muted)
             }
         }
-        .task {
+        .task(id: document.id) {
+            if activeDocument.lineItems == nil, appState.isHostReachable {
+                if let detailed = await workspaceVM.fetchDocument(id: document.id, isOnline: true) {
+                    hydratedDocument = detailed
+                }
+            }
             if let data = await workspaceVM.fetchPreviewData(documentID: document.id, isOnline: appState.isHostReachable) {
                 let decoded = await Task.detached(priority: .userInitiated) {
                     Self.decodeThumbnail(from: data, maxPixelSize: 600)
@@ -84,7 +94,7 @@ public struct DocumentDetailView: View {
             }
         }
         .fullScreenCover(isPresented: $showZoomViewer) {
-            DocumentZoomViewer(document: document, initialImage: previewImage)
+            DocumentZoomViewer(document: activeDocument, initialImage: previewImage)
         }
     }
 
@@ -114,7 +124,7 @@ public struct DocumentDetailView: View {
                     Text(appState.t("docs.previewSub"))
                         .font(TonaFont.footnote())
                         .foregroundStyle(palette.muted)
-                    Text("\(document.pageCount ?? 1) pp \u{00B7} \((document.fileExt ?? "pdf").uppercased())")
+                    Text("\(activeDocument.pageCount ?? 1) pp \u{00B7} \((activeDocument.fileExt ?? "pdf").uppercased())")
                         .font(TonaFont.mono(.caption, weight: .medium))
                         .foregroundStyle(palette.accent)
                         .padding(.top, 4)
@@ -137,7 +147,7 @@ public struct DocumentDetailView: View {
 
     private var paperPlaceholderThumb: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(String(document.displayTitle.prefix(14)))
+            Text(String(activeDocument.displayTitle.prefix(14)))
                 .font(TonaFont.caption2(weight: .bold))
                 .minimumScaleFactor(0.6)
                 .foregroundStyle(Color(hex: 0x102A43))
@@ -147,7 +157,7 @@ public struct DocumentDetailView: View {
             RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: 0xD5DCE6)).frame(width: 36, height: 3)
             RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: 0xD5DCE6)).frame(height: 3)
             Spacer()
-            Text(document.displayAmount)
+            Text(activeDocument.displayAmount)
                 .font(TonaFont.mono(.caption2, weight: .bold))
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
@@ -166,7 +176,7 @@ public struct DocumentDetailView: View {
             Text(appState.t("docs.summary"))
                 .font(TonaFont.caption2(weight: .semibold))
                 .foregroundStyle(palette.muted)
-            Text(document.summary ?? appState.t("docs.noSummary"))
+            Text(activeDocument.summary ?? appState.t("docs.noSummary"))
                 .font(TonaFont.subheadline())
                 .lineSpacing(4)
                 .foregroundStyle(palette.inkBody)
@@ -179,7 +189,7 @@ public struct DocumentDetailView: View {
 
     private func lineItemsTable(palette: TonaPalette) -> some View {
         VStack(spacing: 0) {
-            ForEach(document.lineItems ?? []) { row in
+            ForEach(activeDocument.lineItems ?? []) { row in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(row.service)
                         .font(TonaFont.subheadline())
@@ -245,7 +255,7 @@ public struct DocumentDetailView: View {
         guard !q.isEmpty else { return }
         askFocused = false
         askText = ""
-        appState.askInChat(prompt: appState.t("docs.askPromptPrefix", args: ["name": document.origName, "question": q]))
+        appState.askInChat(prompt: appState.t("docs.askPromptPrefix", args: ["name": activeDocument.origName, "question": q]))
     }
 
     private nonisolated static func decodeThumbnail(from data: Data, maxPixelSize: Int) -> UIImage? {

@@ -194,6 +194,105 @@ internal object SyncMerge {
         return incoming.copy(syncRev = mergedSyncRev, contentRev = mergedContentRev)
     }
 
+    fun mergeChats(
+        local: List<CachedChat>,
+        remote: List<CachedChat>,
+    ): List<CachedChat> {
+        if (remote.isEmpty()) return local.filterNot { it.deleted }
+        val localById = local.filterNot { it.deleted }.associateBy { it.id }
+        val map = LinkedHashMap<String, CachedChat>()
+        val deletedIds = HashSet<String>()
+        for (incoming in remote) {
+            if (incoming.deleted) {
+                deletedIds.add(incoming.id)
+                map.remove(incoming.id)
+                continue
+            }
+            deletedIds.remove(incoming.id)
+            val existing = map[incoming.id] ?: localById[incoming.id]
+            map[incoming.id] = if (existing == null) {
+                incoming
+            } else {
+                existing.copy(
+                    title = incoming.title.ifBlank { existing.title },
+                    group = incoming.group.ifBlank { existing.group },
+                    updated = incoming.updated.ifBlank { existing.updated },
+                    messages = incoming.messages.ifEmpty { existing.messages },
+                    deleted = false,
+                )
+            }
+        }
+        for (item in local) {
+            if (item.id !in map && item.id !in deletedIds && !item.deleted) {
+                map[item.id] = item
+            }
+        }
+        return map.values.toList()
+    }
+
+    fun mergeDocuments(
+        local: List<CachedDocument>,
+        remote: List<CachedDocument>,
+        sparse: Boolean = false,
+    ): List<CachedDocument> {
+        if (remote.isEmpty()) return local.filterNot { it.deleted }
+        val localById = local.filterNot { it.deleted }.associateBy { it.id }
+        val map = LinkedHashMap<String, CachedDocument>()
+        val deletedIds = HashSet<String>()
+        for (incoming in remote) {
+            if (incoming.deleted) {
+                deletedIds.add(incoming.id)
+                map.remove(incoming.id)
+                continue
+            }
+            deletedIds.remove(incoming.id)
+            val existing = map[incoming.id] ?: localById[incoming.id]
+            map[incoming.id] = if (existing == null) {
+                normalizeNewDocument(incoming)
+            } else {
+                mergeSingleDocument(existing, incoming, sparse)
+            }
+        }
+        for (item in local) {
+            if (item.id !in map && item.id !in deletedIds && !item.deleted) {
+                map[item.id] = item
+            }
+        }
+        return map.values.toList()
+    }
+
+    fun upsertDocument(local: List<CachedDocument>, incoming: CachedDocument): List<CachedDocument> {
+        val active = local.filterNot { it.deleted }
+        val existing = active.firstOrNull { it.id == incoming.id } ?: return listOf(normalizeNewDocument(incoming)) + active
+        val merged = mergeSingleDocument(existing, incoming, sparse = false)
+        return active.map { if (it.id == incoming.id) merged else it }
+    }
+
+    fun normalizeNewDocument(doc: CachedDocument): CachedDocument {
+        val resolvedPages = if (doc.pages > 0) doc.pages else 1
+        return doc.copy(
+            folder = doc.folder.ifBlank { "Inbox" },
+            pages = resolvedPages,
+            amount = doc.amount.ifBlank { "$resolvedPages pp" },
+        )
+    }
+
+    private fun mergeSingleDocument(
+        existing: CachedDocument,
+        incoming: CachedDocument,
+        sparse: Boolean,
+    ): CachedDocument = existing.copy(
+        title = incoming.title.ifBlank { existing.title },
+        filename = incoming.filename.ifBlank { existing.filename },
+        folder = incoming.folder.ifBlank { existing.folder },
+        date = if (sparse) existing.date.ifBlank { incoming.date } else incoming.date.ifBlank { existing.date },
+        amount = incoming.amount.ifBlank { existing.amount },
+        pages = if (incoming.pages > 0) incoming.pages else existing.pages,
+        summary = incoming.summary.ifBlank { existing.summary },
+        lineItems = incoming.lineItems.ifEmpty { existing.lineItems },
+        deleted = false,
+    )
+
     fun <T> mergeById(
         local: List<T>,
         remote: List<T>,
