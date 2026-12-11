@@ -183,12 +183,12 @@ void load_tower(const ServerOptions& opt, ModelSlot& c) {
 
 // Attaches the backend-registered GPU image encoder (if any). Weights stream layer by layer by default so the text
 // path's VRAM budget stays free between images; TONA_VISION_TOWER=resident keeps the tower in VRAM instead.
-void attach_encoder(ModelSlot& c) {
+void attach_encoder(ModelSlot& c, const std::string& backend_name) {
     if (!c.tower) return;
     try {
         const char* where = std::getenv("TONA_VISION_TOWER");
         const bool resident = where && std::string(where) == "resident";
-        auto enc = tona::vision::create_registered_encoder(*c.tower, resident);
+        auto enc = tona::backend::registry::create_vision(backend_name, *c.tower, resident);
         if (!enc) return;
         c.engine->set_image_encoder(std::move(enc), c.tower->dims().proj_dim);
         c.vision_encoder = true;
@@ -207,16 +207,15 @@ bool is_embedding_file(const char* path) {
     }
 }
 
-// The embedding model: its own backend choice (cpu, cuda or auto), no drafter, no generator
+// The embedding model: selects its backend through the unified modality registry, no drafter, no generator
 void load_embedder(ServerContext& ctx, ModelSlot& slot) {
     const auto t0 = std::chrono::steady_clock::now();
     tona::progress::begin("Open model");
-    const std::string& b = ctx.opt.backend;
-    if (b != "auto" && b != "cpu" && b != "cuda")
-        throw std::runtime_error("backend " + b + " has no path for the embedding model (cpu, cuda and auto do)");
     if (!ctx.opt.dflash_path.empty() || !ctx.opt.mtp_path.empty())
         throw std::runtime_error("an embedding model takes no drafter");
-    slot.embed = std::make_unique<tona::qwen3_embed::EmbeddingService>(slot.spec.model_path.c_str(), b);
+    auto model = std::make_unique<tona::qwen3_embed::Model>(slot.spec.model_path);
+    auto embedder = tona::backend::registry::create_embed(ctx.opt.backend, *model);
+    slot.embed = std::make_unique<tona::qwen3_embed::EmbeddingService>(std::move(model), std::move(embedder));
     const auto ident = tona::server::identity_of(slot.embed->model().name());
     tona::server::set_model_identity(ident);
     ctx.pool.set_slot_identity(slot, ident.id, ident.display_name);
@@ -304,10 +303,10 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
     c.backend = tona::backend::registry::create(opt.backend, *c.model, bo);
     c.gen = std::make_unique<tona::server::Generator>(*c.model, *c.backend, c.dfl.get(), *c.tok, *c.chat);
     const double warm_s = tona::server::warm_up(
-        *c.gen, *c.tok, c.backend->info().name);  // before the engine thread: nothing else uses the generator
+        *c.gen, *c.tok, c.backend->needs_warm_up());  // before the engine thread: nothing else uses the generator
     c.engine = std::make_unique<tona::server::Engine>(*c.gen, *c.tok);
     if (c.lifecycle) c.engine->set_pressure_unload([lc = c.lifecycle.get()] { lc->schedule_unload(); });
-    attach_encoder(c);
+    attach_encoder(c, opt.backend);
     tona::progress::finish();
     fprintf(stderr, "warm-up: %.2f s, stashed conversations %d\n", warm_s, c.gen->stashed());
     const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

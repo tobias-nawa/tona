@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "backends/builtin.h"
+#include "core/registry.h"
 #include "models/qwen3_embed/service.h"
 #include "third_party/nlohmann/json.hpp"
 
@@ -68,7 +69,9 @@ int main(int argc, char** argv) {
     }
     try {
         tona::backend::register_builtin();
-        tona::qwen3_embed::EmbeddingService svc(a.model, a.backend);
+        auto model = std::make_unique<tona::qwen3_embed::Model>(a.model);
+        auto embedder = tona::backend::registry::create_embed(a.backend, *model);
+        tona::qwen3_embed::EmbeddingService svc(std::move(model), std::move(embedder));
         const std::vector<std::string> texts = read_texts(a.in);
         tona::qwen3_embed::Embedded r;
         for (int rep = 0; rep < a.repeat; rep++) {

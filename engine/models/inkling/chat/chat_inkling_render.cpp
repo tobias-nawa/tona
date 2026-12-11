@@ -140,4 +140,9 @@ std::string InklingFormat::forced_call(const std::string& name) const {
     return name.empty() ? "<|message_model|>" : "<|message_model|>" + name + "<|content_invoke_tool_json|>";
 }
 
+void register_chat_inkling() {
+    static const InklingFormat fmt;
+    register_chat_format(ChatFamily::Inkling, &fmt);
+}
+
 }  // namespace tona::server

@@ -237,7 +237,7 @@ std::vector<std::vector<float>> prefill_pass_a(const tona::ModelBase& model,
                                                FILE* tail_f) {
     tona::backend::CreateOptions co;
     co.max_ctx = o.ctx;
-    const size_t vocab = model.moe_shape().vocab;
+    const size_t vocab = model.dims().vocab;
     auto a = tona::backend::registry::create("auto", model, co);
     std::fprintf(stderr, "A %s (prefill seq)\n", a->info().name.c_str());
     std::vector<std::vector<float>> nll_a(texts.size());
@@ -268,7 +268,7 @@ void prefill_pass_b(const tona::ModelBase& model, const std::vector<std::vector<
 }
 
 void run_prefill_seq(const tona::ModelBase& model, const std::vector<std::vector<int32_t>>& texts, const Options& o) {
-    const size_t vocab = model.moe_shape().vocab;
+    const size_t vocab = model.dims().vocab;
     const bool tail = !o.tail_out.empty() && !o.seq.empty();
     SeqFile tmp{tail ? o.seq : "", tail ? std::fopen(o.seq.c_str(), "wb") : nullptr};
     if (tail && !tmp.f) throw std::runtime_error("cannot open --seq file " + o.seq);
@@ -288,7 +288,7 @@ void run_prefill_seq(const tona::ModelBase& model, const std::vector<std::vector
 void run_sequential(const tona::ModelBase& model, const std::vector<std::vector<int32_t>>& texts, const Options& o) {
     tona::backend::CreateOptions co;
     co.max_ctx = o.ctx;
-    const size_t vocab = model.moe_shape().vocab;
+    const size_t vocab = model.dims().vocab;
     SeqFile tmp{o.seq, std::fopen(o.seq.c_str(), "wb")};
     if (!tmp.f) throw std::runtime_error("cannot open --seq file " + o.seq);
     {
@@ -326,7 +326,7 @@ int run(int argc, char** argv) {
     auto a = tona::backend::registry::create("auto", model, co);
     apply_env(o.env);
     auto b = tona::backend::registry::create("auto", model, co);
-    const size_t vocab = model.moe_shape().vocab;
+    const size_t vocab = model.dims().vocab;
     std::fprintf(stderr, "A %s, B %s with %s, passes of %d\n", a->info().name.c_str(), b->info().name.c_str(),
                  o.env.c_str(), o.width);
     for (size_t k = 0; k < texts.size(); k++) run_text(*a, *b, texts[k], (int)k, o, vocab);

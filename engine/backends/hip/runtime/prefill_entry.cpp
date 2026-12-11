@@ -363,7 +363,7 @@ void Mega::embed_tokens(const int32_t* seq, size_t off, int n, float* out) const
         }
     });
     backend::HostTrace::mark("emb_start");
-    const std::vector<int64_t> rows = ple_rows(*m_.ngram_input(), heads, seq, off, n, (int32_t)h_.ple_image_token);
+    const std::vector<int64_t> rows = ple_rows(*moe_.ngram_input(), heads, seq, off, n, (int32_t)h_.ple_image_token);
     backend::HostTrace::mark("emb_rows");
     std::vector<uint8_t> raw;
     if (ple_io_) {

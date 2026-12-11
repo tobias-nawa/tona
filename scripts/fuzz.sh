@@ -79,14 +79,41 @@ ensure_fuzz_opus() {
     touch "$stamp"
 }
 
-[ -z "${CXX:-}" ] || fuzz api engine/server/{api,api_anthropic,api_openai,api_image}.cpp \
-    engine/server/schema/{schema_compile,schema_automaton}.cpp \
-    engine/models/inkling/chat/{chat_inkling_render,chat_inkling_parser}.cpp \
-    engine/models/kolibri1/chat/chat_kolibri_render.cpp \
-    engine/models/ministral3/chat/chat_ministral3_render.cpp \
-    engine/models/granite_docling/chat/chat_granite_docling.cpp \
-    engine/models/chat/{chat,chat_format,chat_qwen3_render,chat_qwen3_parser,chat_qwen4}.cpp \
-    engine/models/nemotron_h/chat/chat_nemotron_render.cpp engine/media/image/image_decode.cpp engine/base/sha256.cpp
+if [ -n "${CXX:-}" ] && { [ ${#wanted[@]} -eq 0 ] || [[ " ${wanted[*]} " =~ \ api\  ]]; }; then
+    mkdir -p "$out/api"
+    chat_reg="$out/api/models_chat_register_all.cpp"
+    cat >"$chat_reg" <<'EOF'
+#include "models/chat/chat_format.h"
+namespace tona::server {
+void register_chat_qwen4exp();
+void register_chat_qwen35moe();
+void register_chat_nemotron_h();
+void register_chat_inkling();
+void register_chat_kolibri1();
+void register_chat_ministral3();
+void register_chat_granite_docling();
+void register_builtin_chat_formats() {
+    register_chat_qwen4exp();
+    register_chat_qwen35moe();
+    register_chat_nemotron_h();
+    register_chat_inkling();
+    register_chat_kolibri1();
+    register_chat_ministral3();
+    register_chat_granite_docling();
+}
+}
+EOF
+    fuzz api engine/server/{api,api_anthropic,api_openai,api_image}.cpp \
+        engine/server/schema/{schema_compile,schema_automaton}.cpp \
+        engine/models/inkling/chat/{chat_inkling_render,chat_inkling_parser}.cpp \
+        engine/models/kolibri1/chat/chat_kolibri_render.cpp \
+        engine/models/ministral3/chat/chat_ministral3_render.cpp \
+        engine/models/granite_docling/chat/chat_granite_docling.cpp \
+        engine/models/qwen35moe/chat_register.cpp engine/models/qwen4exp/chat_register.cpp \
+        engine/models/chat/{chat,chat_format,chat_qwen3_render,chat_qwen3_parser,chat_qwen4}.cpp \
+        engine/models/nemotron_h/chat/chat_nemotron_render.cpp "$chat_reg" \
+        engine/media/image/image_decode.cpp engine/base/sha256.cpp
+fi
 [ -z "${CXX:-}" ] || fuzz gguf engine/gguf/{gguf,quant,quant_iq1,quant_tile}.cpp
 [ -z "${CXX:-}" ] || fuzz minisig engine/update/{crypto,minisig,manifest,url}.cpp engine/base/sha256.cpp -lcrypto
 [ -z "${CXX:-}" ] || fuzz image engine/media/image/image_decode.cpp engine/base/sha256.cpp

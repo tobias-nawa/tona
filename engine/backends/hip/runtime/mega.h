@@ -131,11 +131,7 @@ public:
     bool draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const override;
     const ref::LiLiCorrLattice* draft_lilicorr_lattice() const;
     const backend::PassCosts* pass_costs() const override { return pass_costs_; }
-    // MTP: entry p in the KV of the MTP head = token at p with h of the target at p - 1 (h after the last layer, before
-    // the head mixer; p = 0: h = 0). mtp_fill catches the entries up to pos() - 1 (h from the last forward or the saved
-    // h at pos() - 1) and with next >= 0 computes the entry at pos(): logits [vocab] for pos() + 1 (first draft),
-    // otherwise nullptr. mtp_step: tok after the last MTP entry, h from the MTP head itself (further drafts).
-    // Draft: argmax of the MTP head (truncated head: over its rows) and its probability
+    // MTP: entry p in the KV of the MTP head = token at p with h of the target at p - 1; mtp_fill catches up to pos()-1
     using MtpPick = backend::MtpPick;
 
     MtpPick mtp_fill(int32_t next) override;
@@ -150,6 +146,7 @@ public:
         return mlog_host_ ? mlog_host_ + (size_t)cur_slot_ * h_.vocab : nullptr;
     }
     void clock_hold(bool on) override;  // TONA_CLOCK_HOLD: the GPU clock stays up while the server is idle
+    bool needs_warm_up() const override { return true; }
     int32_t mtp_token(size_t r) const override { return mtp_vocab_.empty() ? (int32_t)r : mtp_vocab_[r]; }
     bool has_mtp() const override { return mtp_on_; }
     const float* draft_gate() const override { return dgate_host_.empty() ? nullptr : dgate_host_.data(); }
@@ -327,6 +324,7 @@ private:
 
     // --- state
     const ModelBase& m_;
+    const MoeModel& moe_;
     const MoeShape shape_, &h_;  // what the toolbox needs of the model; the rest stays in the architecture
     int64_t pos_ = 0, max_ctx_;
     int slots_, blocks_, max_blocks_ = 0, lds_bytes_ = 0, vgprs_ = 0;

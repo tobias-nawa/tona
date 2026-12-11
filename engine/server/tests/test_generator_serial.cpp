@@ -51,17 +51,12 @@ public:
         set_dims({VOCAB, 16, 1, 256, 10000.f, 1e-6f});
     }
     WeightPlan plan() const override { return {}; }
-    MoeShape moe_shape() const override { return {}; }
-    const MoeWeights& moe_weights(uint32_t) const override { return moe_; }
     T embedding_table() const override { return {}; }
     T lm_head() const override { return {}; }
     ChatFamily chat_family() const override { return ChatFamily::Qwen35; }
     MtpSource mtp_source() const override { return MtpSource::EmbeddedInModel; }
     void fingerprint(Hasher&) const override {}
     std::string describe() const override { return "fake"; }
-
-private:
-    MoeWeights moe_{};
 };
 
 class FakeChat final : public server::ChatFormat {

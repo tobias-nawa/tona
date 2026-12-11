@@ -34,7 +34,7 @@ void Mega::load_profile() {
 void Mega::prefill_cache() {
     for (uint32_t l = 0; l < h_.n_layer; l++) {
         LayerCache& C = cache_[l];
-        const MoeWeights& S = m_.moe_weights(l);
+        const MoeWeights& S = moe_.moe_weights(l);
         const int E = (int)experts_.experts(l);
         const std::vector<int> ord = backend::experts_by_count(profile_.data() + experts_.offset(l), E);
         const ExpertParts P = expert_parts(S, C);
@@ -211,7 +211,7 @@ void Mega::pin_experts() {
 void Mega::pin_layer(uint32_t l, const std::vector<int>& chosen) {
     const int n = (int)chosen.size();
     const LayerCache& C = cache_[l];
-    const MoeWeights& S = m_.moe_weights(l);
+    const MoeWeights& S = moe_.moe_weights(l);
     PinLayer& P = pin_[l];
     const size_t sb = C.slot_bytes;
     void* raw;

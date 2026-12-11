@@ -4,70 +4,9 @@
 
 #include <cmath>
 #include <format>
-#include <mutex>
 #include <stdexcept>
-#include <unordered_map>
 
 namespace tona::qwen3_embed {
-
-namespace {
-
-struct Entry {
-    BackendFactory factory;
-    BackendProbe probe;
-};
-
-struct Registry {
-    std::mutex mu;
-    std::unordered_map<std::string, Entry> entries;
-};
-
-Registry& registry() {
-    static Registry r;
-    return r;
-}
-
-}  // namespace
-
-void register_backend(const std::string& name, BackendFactory factory, BackendProbe probe) {
-    Registry& r = registry();
-    const std::lock_guard lk(r.mu);
-    if (!factory) {
-        r.entries.erase(name);
-        return;
-    }
-    r.entries[name] = {std::move(factory), std::move(probe)};
-}
-
-bool has_backend(const std::string& name) {
-    Registry& r = registry();
-    const std::lock_guard lk(r.mu);
-    return r.entries.contains(name);
-}
-
-bool probe_backend(const std::string& name) {
-    BackendProbe probe;
-    {
-        Registry& r = registry();
-        const std::lock_guard lk(r.mu);
-        const auto it = r.entries.find(name);
-        if (it == r.entries.end()) return false;
-        probe = it->second.probe;
-    }
-    return !probe || probe();
-}
-
-std::unique_ptr<Embedder> create_backend(const std::string& name, const Model& m, int device) {
-    BackendFactory factory;
-    {
-        Registry& r = registry();
-        const std::lock_guard lk(r.mu);
-        const auto it = r.entries.find(name);
-        if (it != r.entries.end()) factory = it->second.factory;
-    }
-    if (!factory) throw std::runtime_error(std::format("embedding backend {} is not registered in this build", name));
-    return factory(m, device);
-}
 
 void check_sequence(const Dims& d, const std::vector<int32_t>& seq) {
     if (seq.empty() || seq.size() > (size_t)kMaxSeqTokens)

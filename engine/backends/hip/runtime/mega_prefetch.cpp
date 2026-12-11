@@ -36,7 +36,7 @@ void log_cpu_cost(size_t n, double elapsed_us, double ratio) {
 
 void Mega::compute_cpu_experts(uint32_t l, int nb) {
     if (cpu_list_.empty()) return;
-    const MoeWeights& S = m_.moe_weights(l);
+    const MoeWeights& S = moe_.moe_weights(l);
     const LayerCache& C = cache_[l];
     const auto t0 = std::chrono::steady_clock::now();
     std::vector<cpu::ExpertW> E;
@@ -159,7 +159,7 @@ void Mega::calibrate_cpu_cost() {
         const uint32_t l = (uint32_t)((size_t)s * nl / kSamples);
         if (l >= nl || !pin_[l].host) continue;
         std::pair<double, double> sample;
-        if (bufs.probe_layer(m_.moe_weights(l), cache_[l], pin_[l], *cpu_scratch_, sample))
+        if (bufs.probe_layer(moe_.moe_weights(l), cache_[l], pin_[l], *cpu_scratch_, sample))
             u1s.push_back(sample.first), slopes.push_back(sample.second);
     }
     if (u1s.empty()) return;
@@ -177,7 +177,7 @@ void Mega::calibrate_cpu_cost() {
 
 // Refill while the GPU finishes the layer; entered in the next pass
 void Mega::refill_cache(uint32_t l) {
-    const MoeWeights& S = m_.moe_weights(l);
+    const MoeWeights& S = moe_.moe_weights(l);
     LayerCache& C = cache_[l];
     const ExpertParts P = expert_parts(S, C);
     const auto& parts = P.t;
@@ -335,7 +335,7 @@ void Mega::predict_next(uint32_t l, int nb) {
     if (router_f_.empty()) router_f_.resize(h_.n_layer);
     auto& W = router_f_[l + 1];
     if (W.empty()) {
-        const TensorInfo& t = *m_.moe_weights(l + 1).router;
+        const TensorInfo& t = *moe_.moe_weights(l + 1).router;
         W.resize((size_t)E * d);
         for (int e = 0; e < E; e++)
             dequantize_row(t.type, t.data + (size_t)e * type_row_bytes(t.type, d), W.data() + (size_t)e * d, d);

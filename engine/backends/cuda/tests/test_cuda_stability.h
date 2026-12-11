@@ -100,14 +100,14 @@ inline void test_vram_tick_disabled_modes() {
     tona::test::unset_env("TONA_DETERMINISTIC");
 
     // Integrated UMA disables dynamic VRAM tick.
-    CudaVramMonitor uma = CudaVramMonitor::from_device(128 * GiB, false, true, backend::Priority::Balanced);
+    backend::VramPressureMonitor uma = make_cuda_vram_monitor(128 * GiB, false, true, backend::Priority::Balanced);
     EXPECT(!uma.enabled());
     EXPECT(!uma.sample(128 * GiB, 2 * GiB, 60 * GiB, 10.0));
     EXPECT(!uma.take_park_request());
 
     // TONA_DETERMINISTIC=1 disables dynamic VRAM tick.
     tona::test::set_env("TONA_DETERMINISTIC", "1");
-    CudaVramMonitor det = CudaVramMonitor::from_device(16 * GiB, true, false, backend::Priority::Balanced);
+    backend::VramPressureMonitor det = make_cuda_vram_monitor(16 * GiB, true, false, backend::Priority::Balanced);
     EXPECT(!det.enabled());
     tona::test::unset_env("TONA_DETERMINISTIC");
 }
@@ -120,7 +120,7 @@ inline void test_vram_tick_sustained_pressure_and_hysteresis() {
     tona::test::unset_env("TONA_DETERMINISTIC");
 
     // 16 GB display card (1 GiB floor), Tona holds 12 GiB.
-    CudaVramMonitor mon = CudaVramMonitor::from_device(16 * GiB, true, false, backend::Priority::Work);
+    backend::VramPressureMonitor mon = make_cuda_vram_monitor(16 * GiB, true, false, backend::Priority::Work);
     EXPECT(mon.enabled());
     EXPECT(mon.due(0.0));
     // Quiet baseline: 3 GiB free (1 GiB other desktop VRAM).

@@ -139,21 +139,13 @@ void test_synthetic_model_and_service() {
     EXPECT(tona::test::throws([&] { EmbeddingService(path, "cuda"); }));
     EXPECT(EmbeddingService(path, "auto").backend() == "cpu");
 
-    // Backend registry: probe false falls back to cpu on "auto"; probe true picks registered backend
-    register_backend(
-        "cuda", [](const Model& m, int) { return std::make_unique<FakeEmbedder>(m.dims().d); }, [] { return false; });
-    EXPECT(has_backend("cuda") && !probe_backend("cuda"));
-    EXPECT(EmbeddingService(path, "auto").backend() == "cpu");
-    EXPECT(EmbeddingService(path, "cuda").backend() == "cuda-fake");
-
-    register_backend(
-        "cuda", [](const Model& m, int) { return std::make_unique<FakeEmbedder>(m.dims().d); }, [] { return true; });
-    EXPECT(probe_backend("cuda"));
-    EXPECT(EmbeddingService(path, "auto").backend() == "cuda-fake");
-
-    register_backend("cuda", {});
-    EXPECT(!has_backend("cuda") && !probe_backend("cuda"));
-    EXPECT(tona::test::throws([&] { create_backend("cuda", cpu_svc.model()); }));
+    // Injected embedder constructor (used by tona-server / tona-embed via core/registry.h)
+    auto custom_model = std::make_unique<Model>(path);
+    const uint32_t d = custom_model->dims().d;
+    EmbeddingService custom_svc(std::move(custom_model), std::make_unique<FakeEmbedder>(d));
+    EXPECT(custom_svc.backend() == "cuda-fake");
+    EXPECT(custom_svc.embed({"hello"}).vectors.size() == 1);
+    EXPECT(tona::test::throws([&] { EmbeddingService(std::unique_ptr<Model>{}, std::unique_ptr<Embedder>{}); }));
 }
 
 void test_model(const char* path) {

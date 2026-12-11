@@ -68,7 +68,7 @@ backend::registry::QuantSet granite_docling_types() { return {0, 1, 8, 12, 13, 1
 
 void register_backend() {
     namespace reg = backend::registry;
-    reg::add({"hip-gfx1200",
+    reg::add({"hip",
               hip_device_present,
               {{ArchId::Qwen4Exp, coder_types(), reg::Tier::One},
                {ArchId::Qwen35Moe, ornith_types(), reg::Tier::One},
@@ -77,11 +77,17 @@ void register_backend() {
                {ArchId::Kolibri1, kolibri_types(), reg::Tier::One},
                {ArchId::Mistral3, ministral3_types(), reg::Tier::One},
                {ArchId::GraniteDocling, granite_docling_types(), reg::Tier::One}},
-              make});
-    vision::register_encoder_factory([](const vision::Mmproj& tower, bool resident) {
-        return std::make_shared<vision::HipEncoder>(
-            tower, resident ? vision::TowerPlacement::Resident : vision::TowerPlacement::Streamed);
-    });
+              make,
+              /*auto_pick=*/true,
+              {"hip-gfx1200"}});
+    reg::add_vision({"hip",
+                     hip_device_present,
+                     [](const vision::Mmproj& tower, bool resident) {
+                         return std::make_shared<vision::HipEncoder>(
+                             tower, resident ? vision::TowerPlacement::Resident : vision::TowerPlacement::Streamed);
+                     },
+                     /*auto_pick=*/true,
+                     {"hip-gfx1200"}});
 }
 
 }  // namespace tona::gpu

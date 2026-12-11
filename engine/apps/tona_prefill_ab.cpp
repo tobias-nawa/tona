@@ -68,7 +68,11 @@ Options parse(int argc, char** argv) {
 
 void set_env(const std::string& nv) {
     const size_t eq = nv.find('=');
+#ifdef _WIN32
+    _putenv_s(nv.substr(0, eq).c_str(), nv.substr(eq + 1).c_str());
+#else
     setenv(nv.substr(0, eq).c_str(), nv.substr(eq + 1).c_str(), 1);
+#endif
 }
 
 std::vector<int32_t> read_ids(const std::string& path) {

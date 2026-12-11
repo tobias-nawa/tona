@@ -17,8 +17,8 @@ namespace tona::gpu {
 // KV and pool per QSA layer (device), the MTP head behind them; same order as kv_hptr_
 std::vector<std::pair<uint8_t*, float*>> Mega::qsa_bufs() const {
     std::vector<std::pair<uint8_t*, float*>> v;
-    for (uint32_t l = 0; l < m_.n_blocks(); l++)
-        if (m_.has_kv(l) && pf_[l].attn.kv) v.emplace_back(pf_[l].attn.kv, pf_[l].attn.idx.pool);
+    for (uint32_t l = 0; l < moe_.n_blocks(); l++)
+        if (moe_.has_kv(l) && pf_[l].attn.kv) v.emplace_back(pf_[l].attn.kv, pf_[l].attn.idx.pool);
     if (mtp_on_) v.emplace_back(mtp_kv_, mtp_pool_);
     return v;
 }

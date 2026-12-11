@@ -46,6 +46,7 @@ public:
     }
 
     backend::Info info() const override { return info_; }
+    bool needs_warm_up() const override { return true; }
     const backend::Stats& stats() const override { return stats_; }
 
     const float* forward(const int32_t* tokens, int nb) override {

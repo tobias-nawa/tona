@@ -359,4 +359,9 @@ void Qwen4ExpOracle::restore(const Snapshot& snap) {
     kv_k_ = s.kv_k, kv_v_ = s.kv_v, idx_raw_ = s.idx_raw, idx_pool_ = s.idx_pool;
 }
 
+void register_qwen4exp() {
+    register_oracle(ArchId::Qwen4Exp,
+                    [](const ModelBase& m) { return std::make_unique<Qwen4ExpOracle>(model_as<Qwen4ExpModel>(m)); });
+}
+
 }  // namespace tona::ref

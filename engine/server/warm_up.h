@@ -18,11 +18,11 @@ namespace tona::server {
 // A fixed code-like text of about 350 tokens, no special-token markers: what the measured warm-up used
 std::string warm_up_text();
 
-// TONA_WARMUP=0/1 decides; unset: on for the HIP backends (the only one measured), off elsewhere
-bool warm_up_enabled(const std::string& backend);
+// TONA_WARMUP=0/1 decides; unset: follows Backend::needs_warm_up()
+bool warm_up_enabled(bool backend_needs_warm_up);
 
 // Prefill of warm_up_text() and 8 decoded tokens. Returns the seconds it took; 0 when off or when it failed (the
 // generator is then recovered and the server starts as without it)
-double warm_up(Generator& gen, const Tokenizer& tok, const std::string& backend);
+double warm_up(Generator& gen, const Tokenizer& tok, bool backend_needs_warm_up);
 
 }  // namespace tona::server

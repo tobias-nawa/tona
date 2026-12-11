@@ -25,7 +25,7 @@ int run(const char* model_path, const char* ids_path, const char* out_path, cons
     if (ids.empty()) throw std::runtime_error("no ids");
     std::ofstream out(out_path, std::ios::binary);
     if (!out) throw std::runtime_error(std::string(out_path) + ": cannot write");
-    const uint32_t head[2] = {model->moe_shape().vocab, (uint32_t)ids.size()};
+    const uint32_t head[2] = {model->dims().vocab, (uint32_t)ids.size()};
     out.write(reinterpret_cast<const char*>(head), sizeof head);
     std::ofstream trace_out;
     if (trace_path) trace_out.open(trace_path, std::ios::binary);

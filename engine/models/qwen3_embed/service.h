@@ -21,9 +21,10 @@ struct Embedded {
 
 class EmbeddingService {
 public:
-    // backend: "cpu", "cpu-f32" (diagnostic: F32 activations, see q8.h), "cuda" (when built in) or "auto" (CUDA when
-    // built in and a device exists, else CPU)
+    // Standalone CPU constructor for unit tests ("cpu", "cpu-f32", or "auto" -> CPU). Programs with GPU backends
+    // construct the Embedder through core/registry.h (create_embed) and pass it to the two-argument constructor.
     EmbeddingService(const std::string& path, const std::string& backend);
+    EmbeddingService(std::unique_ptr<Model> model, std::unique_ptr<Embedder> embedder);
 
     // One vector per text; the texts are tokenized as plain text. Throws std::invalid_argument for an input the model
     // does not take (empty, over kMaxSeqTokens tokens). One call at a time.

@@ -230,4 +230,10 @@ std::vector<float> GraniteDoclingOracle::prefill_batch(const std::vector<int32_t
     return final_logits(states.back());
 }
 
+void register_granite_docling() {
+    register_oracle(ArchId::GraniteDocling, [](const ModelBase& m) {
+        return std::make_unique<GraniteDoclingOracle>(model_as<GraniteDoclingModel>(m));
+    });
+}
+
 }  // namespace tona::ref

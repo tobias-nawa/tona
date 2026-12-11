@@ -4,6 +4,6 @@
 # tona_backends (backends/module.cmake); "auto" never takes it
 add_library(tona_backend_cpu STATIC cpu_backend.cpp register.cpp)
 target_include_directories(tona_backend_cpu PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(tona_backend_cpu PUBLIC tona_backend tona_cpu)
+target_link_libraries(tona_backend_cpu PUBLIC tona_backend tona_cpu tona_qwen3_embed tona_audio_models)
 set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::backend::cpu)
 set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_cpu)

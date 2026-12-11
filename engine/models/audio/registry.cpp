@@ -4,8 +4,6 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <map>
-#include <mutex>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -18,73 +16,12 @@
 
 namespace tona::models::audio {
 
-namespace {
-
-struct RegisteredBackend {
-    BackendFactory factory;
-    BackendProbe probe;
-};
-
-struct RegistryState {
-    std::mutex mu;
-    std::map<std::string, RegisteredBackend> entries;
-};
-
-RegistryState& registry() {
-    static RegistryState state;
-    return state;
-}
-
-}  // namespace
-
 AudioTranscript AudioModel::transcribe(const float*, size_t, const AudioRunOptions&) {
     throw std::runtime_error("AudioModel(" + architecture() + "): transcribe is not supported");
 }
 
 std::vector<AudioSpeakerSpan> AudioModel::diarize(const float*, size_t, const AudioRunOptions&) {
     throw std::runtime_error("AudioModel(" + architecture() + "): diarize is not supported");
-}
-
-void register_backend(const std::string& name, BackendFactory factory, BackendProbe probe) {
-    auto& r = registry();
-    std::lock_guard lk(r.mu);
-    if (!factory) {
-        r.entries.erase(name);
-        return;
-    }
-    r.entries[name] = RegisteredBackend{std::move(factory), std::move(probe)};
-}
-
-bool has_backend(const std::string& name) {
-    auto& r = registry();
-    std::lock_guard lk(r.mu);
-    return r.entries.contains(name);
-}
-
-bool probe_backend(const std::string& name) {
-    BackendProbe probe;
-    {
-        auto& r = registry();
-        std::lock_guard lk(r.mu);
-        auto it = r.entries.find(name);
-        if (it == r.entries.end()) return false;
-        probe = it->second.probe;
-    }
-    return probe ? probe() : true;
-}
-
-std::unique_ptr<AudioModel> create_backend(const std::string& name, const std::string& gguf_path, int device) {
-    BackendFactory factory;
-    {
-        auto& r = registry();
-        std::lock_guard lk(r.mu);
-        auto it = r.entries.find(name);
-        if (it == r.entries.end()) {
-            throw std::runtime_error("audio backend '" + name + "' is not registered");
-        }
-        factory = it->second.factory;
-    }
-    return factory(gguf_path, device);
 }
 
 std::unique_ptr<AudioModel> load_cpu_model(const std::string& gguf_path) {

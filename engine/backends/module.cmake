@@ -1,7 +1,24 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-# The backends a build links: Metal and CUDA as their own CMake project directory, and register_builtin() of the programs that
-# create a backend (backends/builtin.h), generated from the backends that registered themselves above
+# The backends a build links: HIP, Metal, CUDA, and CPU each live in their own subdirectory, and register_builtin()
+# (backends/builtin.h) is generated from the backends that registered themselves below.
+set(TONA_BACKEND_HIP "AUTO" CACHE STRING "HIP backend: AUTO (when ROCM_PATH/TONA_HIPCXX are set), ON (require), or OFF (disable)")
+include(${CMAKE_CURRENT_LIST_DIR}/hip/unit_tests.cmake)
+set(TONA_USE_HIP OFF)
+if(TONA_BACKEND_HIP STREQUAL "ON")
+    if(NOT DEFINED ENV{ROCM_PATH} OR NOT DEFINED ENV{TONA_HIPCXX})
+        message(FATAL_ERROR "TONA_BACKEND_HIP=ON requires ROCM_PATH and TONA_HIPCXX in the environment")
+    endif()
+    set(TONA_USE_HIP ON)
+elseif(NOT TONA_BACKEND_HIP STREQUAL "OFF" AND DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
+    set(TONA_USE_HIP ON)
+endif()
+if(TONA_USE_HIP)
+    add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/hip)
+else()
+    message(STATUS "ROCM_PATH/TONA_HIPCXX missing: HIP backend skipped (source toolchain/env.sh)")
+endif()
+
 option(TONA_BACKEND_METAL "Metal backend for Apple silicon (engine/backends/metal/AGENTS.md)" OFF)
 tona_unit_test(metal_granite_docling_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_granite_docling_plan.cpp LIBS tona_model)
 tona_unit_test(metal_guards SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_guards.cpp)

@@ -156,4 +156,9 @@ std::vector<OutputParser::Event> KolibriParser::finish() {
     return ev;
 }
 
+void register_chat_kolibri1() {
+    static const KolibriFormat fmt;
+    register_chat_format(ChatFamily::Kolibri, &fmt);
+}
+
 }  // namespace tona::server

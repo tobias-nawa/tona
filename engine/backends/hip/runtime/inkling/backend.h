@@ -20,6 +20,7 @@ public:
     Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter = nullptr);
 
     backend::Info info() const override;
+    bool needs_warm_up() const override { return true; }
     const backend::Stats& stats() const override { return stats_; }
     const float* forward(const int32_t* tokens, int nb) override;
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override;

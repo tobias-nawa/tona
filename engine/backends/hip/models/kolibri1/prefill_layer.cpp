@@ -65,7 +65,7 @@ public:
             sparse_layer(l, h, res);
         launch_kolibri_sandwich16({B.R, B.y, res.post_attn[l], res.norm_ffn[l], B.mixed16, D.d, D.eps}, n, st);
         if (h.is_moe(l))
-            moe_layer(l, (uint32_t)M.m_.moe_ordinal(l), j, res);
+            moe_layer(l, (uint32_t)M.moe_.moe_ordinal(l), j, res);
         else
             dense_layer(l, (int)h.dense_ff, res);
         const bool last = l + 1 == h.n_layer;

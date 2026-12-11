@@ -273,14 +273,10 @@ void test_model_and_vision(const TempDir& dir) {
     EXPECT(tona::vision_weight_bytes(m.vision_weights()) > 0);
     EXPECT(m.chat_family() == tona::ChatFamily::GraniteDocling);
     EXPECT(m.mtp_source() == tona::MtpSource::None);
-    EXPECT(m.n_blocks() == LAYERS);
-    EXPECT(m.moe_ordinal(0) == -1);
-    EXPECT(m.has_kv(0));
+    EXPECT(m.as_moe() == nullptr);
     EXPECT(m.embedding_table() == m.lm_head());  // tied word embeddings
     EXPECT(m.plan().dense > 0);
     EXPECT(m.plan().embedding > 0);
-    EXPECT(m.moe_shape().n_layer == 0);
-    EXPECT(throws([&] { (void)m.moe_weights(0); }));
     EXPECT(m.describe().contains("granite_docling"));
     EXPECT(m.describe().contains("siglip2"));
 

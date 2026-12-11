@@ -135,4 +135,9 @@ std::vector<OutputParser::Event> Mistral3Parser::finish() {
     return out;
 }
 
+void register_chat_ministral3() {
+    static const Mistral3Format fmt;
+    register_chat_format(ChatFamily::Mistral3, &fmt);
+}
+
 }  // namespace tona::server

@@ -162,4 +162,9 @@ std::vector<float> Kolibri1Oracle::step(int32_t token, Trace* trace) {
     return logits;
 }
 
+void register_kolibri1() {
+    register_oracle(ArchId::Kolibri1,
+                    [](const ModelBase& m) { return std::make_unique<Kolibri1Oracle>(model_as<Kolibri1Model>(m)); });
+}
+
 }  // namespace tona::ref

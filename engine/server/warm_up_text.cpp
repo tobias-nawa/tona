@@ -15,8 +15,8 @@ std::string warm_up_text() {
     return s;
 }
 
-bool warm_up_enabled(const std::string& backend) {
-    return tona::env::integer("TONA_WARMUP", backend.starts_with("hip") ? 1 : 0) != 0;
+bool warm_up_enabled(bool backend_needs_warm_up) {
+    return tona::env::integer("TONA_WARMUP", backend_needs_warm_up ? 1 : 0) != 0;
 }
 
 }  // namespace tona::server
