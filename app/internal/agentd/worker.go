@@ -5,8 +5,11 @@ package agentd
 import (
 	"context"
 	"log"
+	"path/filepath"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/documents"
+	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/notify"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 )
@@ -19,11 +22,17 @@ type queuedAgentJob struct {
 }
 
 // enqueueAgentJob dispatches job onto a bounded concurrency-1 background worker so slow or hung
-// agent runs never block Tick or CatchUp reminder delivery. It returns false when the queue is full.
+// agent runs never block Tick or CatchUp reminder delivery. It returns false when stores are paused or the queue is full.
 func (d *Daemon) enqueueAgentJob(ctx context.Context, job schedule.Job) bool {
+	d.storeMu.RLock()
+	if d.storesPaused {
+		d.storeMu.RUnlock()
+		return false
+	}
 	d.jobMu.Lock()
 	if len(d.jobQueue) >= maxQueuedAgentJobs {
 		d.jobMu.Unlock()
+		d.storeMu.RUnlock()
 		log.Printf("agentd: agent job queue full; deferring %s (%q)", job.ID, job.Title)
 		return false
 	}
@@ -35,6 +44,7 @@ func (d *Daemon) enqueueAgentJob(ctx context.Context, job schedule.Job) bool {
 		go d.drainAgentJobs()
 	}
 	d.jobMu.Unlock()
+	d.storeMu.RUnlock()
 	return true
 }
 
@@ -86,9 +96,8 @@ func (d *Daemon) waitJobsContext(ctx context.Context) error {
 	}
 }
 
-func (d *Daemon) claimAgentDispatch(j schedule.Job, now time.Time) bool {
-	store, ok := d.storeForRead()
-	if !ok {
+func (d *Daemon) claimAgentDispatch(store *schedule.Store, j schedule.Job, now time.Time) bool {
+	if store == nil {
 		return false
 	}
 	d.mu.Lock()
@@ -107,22 +116,51 @@ func (d *Daemon) claimAgentDispatch(j schedule.Job, now time.Time) bool {
 	return true
 }
 
-func (d *Daemon) unclaimAgentDispatch(j schedule.Job) {
+func (d *Daemon) unclaimAgentDispatch(store *schedule.Store, j schedule.Job) {
 	d.mu.Lock()
 	if prev, ok := d.dispatched[j.ID]; ok && prev.Equal(j.DueAt) {
 		delete(d.dispatched, j.ID)
 	}
 	d.mu.Unlock()
-	if store, ok := d.storeForRead(); ok {
+	if store != nil {
 		_ = store.ReleaseJobClaim(j.ID, d.owner)
 	}
 }
 
+func (d *Daemon) defaultRunJob(ctx context.Context, job schedule.Job) (schedule.Job, schedule.RunRecord, error) {
+	store, release, ok := d.acquireStore()
+	if !ok {
+		return job, schedule.RunRecord{}, ErrStoresPaused
+	}
+	defer release()
+	// Open notes/documents stores on demand for the duration of this agent job so idle RSS stays minimal (#289).
+	var noteStore *notes.Store
+	var docStore *documents.Store
+	if d.cfg.DataDir != "" {
+		if ns, err := notes.Open(filepath.Join(d.cfg.DataDir, "notes")); err == nil {
+			noteStore = ns
+			defer ns.Close()
+		}
+		if ds, err := documents.Open(filepath.Join(d.cfg.DataDir, "documents")); err == nil {
+			docStore = ds
+			defer ds.Close()
+		}
+	}
+	exec := &schedule.Executor{
+		Store:     store,
+		Engine:    d.cfg.Engine,
+		Notes:     noteStore,
+		Documents: docStore,
+	}
+	return exec.RunJob(ctx, job)
+}
+
 func (d *Daemon) runAndNotifyAgentJob(ctx context.Context, job schedule.Job) {
-	store, ok := d.storeForRead()
+	store, release, ok := d.acquireStore()
 	if !ok {
 		return
 	}
+	defer release()
 	if err := d.cfg.EnsureEngine(ctx); err != nil {
 		log.Printf("agentd: engine unavailable for job %s (%q): %v", job.ID, job.Title, err)
 		_, _, _ = store.RecordRunHistory(job.ID, schedule.RunResult{

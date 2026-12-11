@@ -105,6 +105,9 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{dir: dir, max: MaxSources, now: time.Now, metas: map[string]Source{}}
+	if _, err := s.loadSettingsLocked(); err != nil {
+		return nil, err
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err

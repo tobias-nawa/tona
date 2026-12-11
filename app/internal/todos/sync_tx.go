@@ -149,6 +149,9 @@ func (s *Store) virtualSyncNeededLocked() (bool, *notes.Store, *documents.Store,
 // reconcileVirtualTodos syncs live note checkboxes and document deadlines into sync_entities
 // whenever notes.Gen() or docs.Gen() advances so GET /api/sync?since=N emits upserts and tombstones.
 func (s *Store) reconcileVirtualTodos() error {
+	s.virtReconcileMu.Lock()
+	defer s.virtReconcileMu.Unlock()
+
 	s.mu.Lock()
 	needed, ns, ds, ng, dg := s.virtualSyncNeededLocked()
 	now := s.now()
@@ -188,12 +191,14 @@ func (s *Store) reconcileVirtualTodos() error {
 	} else if err := s.reconcileEntitySetLocked(syncKindVirtualTodo, liveFPs, nowStr); err != nil {
 		return err
 	}
-	s.virtSync = virtualSyncState{
-		initialized: true,
-		notesPtr:    ns,
-		notesGen:    ng,
-		docsPtr:     ds,
-		docsGen:     dg,
+	if s.notes == ns && s.docs == ds {
+		s.virtSync = virtualSyncState{
+			initialized: true,
+			notesPtr:    ns,
+			notesGen:    ng,
+			docsPtr:     ds,
+			docsGen:     dg,
+		}
 	}
 	return nil
 }

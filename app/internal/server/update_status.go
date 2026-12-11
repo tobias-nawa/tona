@@ -160,36 +160,113 @@ func cleanVersion(raw string) string {
 	return s
 }
 
+type parsedSemver struct {
+	core [3]int
+	pre  []string
+}
+
 func compareSemver(a, b string) int {
-	pa, okA := parseSemverCore(a)
-	pb, okB := parseSemverCore(b)
+	pa, okA := parseSemver(a)
+	pb, okB := parseSemver(b)
 	if !okA || !okB {
 		return 0
 	}
 	for i := range 3 {
-		if pa[i] != pb[i] {
-			if pa[i] > pb[i] {
+		if pa.core[i] != pb.core[i] {
+			if pa.core[i] > pb.core[i] {
 				return 1
 			}
 			return -1
 		}
 	}
-	return 0
+	return comparePrerelease(pa.pre, pb.pre)
 }
 
-func parseSemverCore(v string) ([3]int, bool) {
-	core := strings.SplitN(strings.SplitN(v, "+", 2)[0], "-", 2)[0]
-	parts := strings.Split(core, ".")
+func parseSemver(v string) (parsedSemver, bool) {
+	noBuild := strings.SplitN(v, "+", 2)[0]
+	coreStr, preStr, hasPre := strings.Cut(noBuild, "-")
+	parts := strings.Split(coreStr, ".")
 	if len(parts) < 2 || len(parts) > 3 {
-		return [3]int{}, false
+		return parsedSemver{}, false
 	}
-	var out [3]int
+	var out parsedSemver
 	for i, p := range parts {
 		n, err := strconv.Atoi(p)
 		if err != nil || n < 0 {
-			return [3]int{}, false
+			return parsedSemver{}, false
 		}
-		out[i] = n
+		out.core[i] = n
 	}
+	if !hasPre {
+		return out, true
+	}
+	if preStr == "" {
+		return parsedSemver{}, false
+	}
+	ids := strings.Split(preStr, ".")
+	for _, id := range ids {
+		if id == "" {
+			return parsedSemver{}, false
+		}
+	}
+	out.pre = ids
 	return out, true
+}
+
+func comparePrerelease(a, b []string) int {
+	if len(a) == 0 && len(b) == 0 {
+		return 0
+	}
+	if len(a) == 0 {
+		return 1
+	}
+	if len(b) == 0 {
+		return -1
+	}
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if c := comparePrereleaseID(a[i], b[i]); c != 0 {
+			return c
+		}
+	}
+	if len(a) > len(b) {
+		return 1
+	}
+	if len(a) < len(b) {
+		return -1
+	}
+	return 0
+}
+
+func comparePrereleaseID(a, b string) int {
+	na, okA := parseSemverDigits(a)
+	nb, okB := parseSemverDigits(b)
+	if okA && okB {
+		if na > nb {
+			return 1
+		}
+		if na < nb {
+			return -1
+		}
+		return 0
+	}
+	if okA != okB {
+		if okA {
+			return -1
+		}
+		return 1
+	}
+	return strings.Compare(a, b)
+}
+
+func parseSemverDigits(s string) (uint64, bool) {
+	if s == "" {
+		return 0, false
+	}
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseUint(s, 10, 64)
+	return n, err == nil
 }

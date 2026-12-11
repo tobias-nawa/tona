@@ -189,15 +189,16 @@ CREATE TABLE IF NOT EXISTS todo_lists (
 
 // Store manages persisted todos and live workspace aggregation; it is safe for concurrent use.
 type Store struct {
-	db        *sql.DB
-	mu        sync.Mutex
-	now       func() time.Time
-	notes     *notes.Store
-	docs      *documents.Store
-	sync      *syncstore.Store
-	maxTodos  int
-	noteCache *noteTodoCache
-	virtSync  virtualSyncState
+	db              *sql.DB
+	mu              sync.Mutex
+	virtReconcileMu sync.Mutex
+	now             func() time.Time
+	notes           *notes.Store
+	docs            *documents.Store
+	sync            *syncstore.Store
+	maxTodos        int
+	noteCache       *noteTodoCache
+	virtSync        virtualSyncState
 }
 
 // Open opens or creates the todos SQLite database at path (mode 0600 inside a 0700 directory).
