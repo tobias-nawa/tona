@@ -127,7 +127,7 @@ void test_wsl_rocm_fallback() {
 
     const in::Settings s = m->recommend(h);
     EXPECT(!has_blocking(m->check(h, s)));
-    EXPECT(in::release_platform(h, s) == "linux-x86_64-gfx1200");
+    EXPECT(in::release_platform(h, s) == "linux-x86_64-hip");
     // Even without Chip ID (pci_device == 0), arch fallback produces a valid speed estimate
     EXPECT(m->estimate(h, s, "inkling-2-mini-iq3_s").decode.hi > 0);
     EXPECT(m->packages(h).size() == 1 && m->packages(h)[0].id == "/dev/dxg" && m->packages(h)[0].found);

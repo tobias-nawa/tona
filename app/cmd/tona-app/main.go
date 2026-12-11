@@ -38,6 +38,15 @@ import (
 	"github.com/tobias-nawa/tona/app/web"
 )
 
+var (
+	version = "dev"
+	commit  = "unknown"
+)
+
+func versionLine() string {
+	return fmt.Sprintf("tona-app %s (%s)\n", version, commit)
+}
+
 // searchSyncEvery: how often the index looks for pages changed outside the app; changes through the app show at once.
 const searchSyncEvery = 30 * time.Second
 
@@ -52,7 +61,7 @@ type options struct {
 	engineControl, engineLog                     string
 	host, tlsCert, tlsKey, publicURL             string
 	newToken, open, printURL                     bool
-	serverOnly, lan, qr                          bool
+	serverOnly, lan, qr, showVersion             bool
 }
 
 func main() {
@@ -75,6 +84,10 @@ func main() {
 			return
 		}
 		log.Fatal(err)
+	}
+	if opt.showVersion {
+		_, _ = fmt.Fprint(os.Stdout, versionLine())
+		return
 	}
 	if printURL {
 		err = showURL(opt)
@@ -107,11 +120,15 @@ func parseFlags(args []string) (options, error) {
 	fl.StringVar(&o.tlsKey, "tls-key", "", "PEM private key file for native HTTPS (pair with --tls-cert)")
 	fl.StringVar(&o.publicURL, "public-url", "", "external reverse-proxy URL (e.g. https://tona.tailnet.ts.net)")
 	fl.BoolVar(&o.qr, "qr", false, "print a compact Unicode QR code for the sign-in URL")
+	fl.BoolVar(&o.showVersion, "version", false, "print version and exit")
 	if err := fl.Parse(args); err != nil {
 		return o, err
 	}
 	if fl.NArg() > 0 {
 		return o, fmt.Errorf("unknown argument %q", fl.Arg(0))
+	}
+	if o.showVersion {
+		return o, nil
 	}
 	n, err := strconv.Atoi(o.port)
 	if err != nil || n < 1024 || n > 65535 || o.port == "8662" {

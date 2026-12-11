@@ -13,6 +13,9 @@ profile := env("TONA_PROFILE", justfile_directory() / "work/profile/experts-code
 build_dir := "work/build/engine"
 app_bin := "work/build/app/tona-app"
 agent_bin := "work/build/app/tona-agent"
+go_version := env("TONA_VERSION", "dev")
+go_commit := `git rev-parse --short=12 HEAD 2>/dev/null || echo unknown`
+go_ldflags := "-X main.version=" + go_version + " -X main.commit=" + go_commit
 installer_dir := "work/build/installer"
 # Branch the gates measure your changes against (origin/main, else main)
 base := env("TONA_BASE", `git rev-parse --verify -q origin/main >/dev/null && echo origin/main || echo main`)
@@ -138,12 +141,12 @@ ask prompt n="200": build
 # Build tona-app (app/, Go) into work/build/app with the pinned Go of toolchain/go.toml
 [group('app')]
 app:
-    scripts/go.sh -C app build -trimpath -buildmode=pie -o {{quote(justfile_directory() / app_bin)}} ./cmd/tona-app
+    scripts/go.sh -C app build -trimpath -buildmode=pie -ldflags {{quote(go_ldflags)}} -o {{quote(justfile_directory() / app_bin)}} ./cmd/tona-app
 
 # Build tona-agent (always-on schedule and notification daemon, Go) into work/build/app
 [group('app')]
 agent:
-    scripts/go.sh -C app build -trimpath -buildmode=pie -o {{quote(justfile_directory() / agent_bin)}} ./cmd/tona-agent
+    scripts/go.sh -C app build -trimpath -buildmode=pie -ldflags {{quote(go_ldflags)}} -o {{quote(justfile_directory() / agent_bin)}} ./cmd/tona-agent
 
 # Build tona-parse (app/parse/, Go with cgo) into work/build/parse with the pinned native PDFium (toolchain/pdfium.toml) next to it
 [group('app')]
@@ -155,15 +158,15 @@ parse:
     mkdir -p work/build/parse
     case "$(uname -s)" in
     Darwin)
-        scripts/go.sh -C app/parse build -trimpath -buildmode=pie -o {{quote(justfile_directory() / "work/build/parse/tona-parse")}} ./cmd/tona-parse
+        scripts/go.sh -C app/parse build -trimpath -buildmode=pie -ldflags {{quote(go_ldflags)}} -o {{quote(justfile_directory() / "work/build/parse/tona-parse")}} ./cmd/tona-parse
         cp "$pdfium_dir/lib/libpdfium.dylib" work/build/parse/
         ;;
     MINGW* | MSYS* | CYGWIN*)
-        scripts/go.sh -C app/parse build -trimpath -buildmode=pie -o "$(cygpath -m {{quote(justfile_directory() / "work/build/parse/tona-parse.exe")}})" ./cmd/tona-parse
+        scripts/go.sh -C app/parse build -trimpath -buildmode=pie -ldflags {{quote(go_ldflags)}} -o "$(cygpath -m {{quote(justfile_directory() / "work/build/parse/tona-parse.exe")}})" ./cmd/tona-parse
         cp "$pdfium_dir/bin/pdfium.dll" work/build/parse/
         ;;
     *)
-        scripts/go.sh -C app/parse build -trimpath -buildmode=pie -o {{quote(justfile_directory() / "work/build/parse/tona-parse")}} ./cmd/tona-parse
+        scripts/go.sh -C app/parse build -trimpath -buildmode=pie -ldflags {{quote(go_ldflags)}} -o {{quote(justfile_directory() / "work/build/parse/tona-parse")}} ./cmd/tona-parse
         cp "$pdfium_dir/lib/libpdfium.so" work/build/parse/
         ;;
     esac

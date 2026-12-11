@@ -165,3 +165,21 @@ func TestParserBinaryName(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionFlagAndFormatting(t *testing.T) {
+	for _, flagArg := range []string{"--version", "-version"} {
+		o, err := parseFlags([]string{flagArg})
+		if err != nil || !o.showVersion {
+			t.Fatalf("parseFlags(%q) = (%+v, %v), want showVersion=true", flagArg, o, err)
+		}
+	}
+	origVer, origCommit := version, commit
+	t.Cleanup(func() { version, commit = origVer, origCommit })
+	if got := versionLine(); got != "tona-app dev (unknown)\n" {
+		t.Fatalf("default versionLine() = %q", got)
+	}
+	version, commit = "1.2.3", "abcdef012345"
+	if got := versionLine(); got != "tona-app 1.2.3 (abcdef012345)\n" {
+		t.Fatalf("custom versionLine() = %q", got)
+	}
+}

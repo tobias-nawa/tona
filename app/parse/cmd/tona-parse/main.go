@@ -32,6 +32,15 @@ const (
 	exitTimeout = 4
 )
 
+var (
+	version = "dev"
+	commit  = "unknown"
+)
+
+func versionLine() string {
+	return fmt.Sprintf("tona-parse %s (%s)\n", version, commit)
+}
+
 // wallLimit is the in-process stop; the parent kills a little later, and CPU time is limited by the sandbox. The
 // test build shortens it.
 var wallLimit = 60 * time.Second
@@ -55,8 +64,13 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 	kind := fs.String("kind", "", "pdf, pdf-render, xlsx, ods, csv, docx, pptx, odt, odp, rtf or epub")
 	page := fs.Int("page", 1, "1-based page number for --kind pdf-render")
 	maxDim := fs.Int("max-dim", doc.DefaultRenderDim, "maximum rendered edge in pixels for --kind pdf-render")
+	showVersion := fs.Bool("version", false, "print version and exit")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
+	}
+	if *showVersion {
+		_, _ = fmt.Fprint(out, versionLine())
+		return 0
 	}
 	if !sandbox.Active() {
 		fmt.Fprintln(errOut, "tona-parse: no sandbox on this system; refusing to read the file")

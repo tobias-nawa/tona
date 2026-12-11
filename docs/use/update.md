@@ -41,10 +41,13 @@ If requests keep running, the new version is installed but not started, and `ton
 
 - A minisign signature (prehashed, BLAKE2b-512) of one of the two public keys compiled into `tona`; without it nothing is
   read. The signed comment must be `tona schema=1 seq=<seq> version=<version>`.
-- Strict manifest: unknown or repeated keys, wrong types, paths other than `bin/<name>` or `runtime/<name>`, modes other
-  than 0755 and 0644, more than 256 files or 4 GiB are errors.
-- Every file names its platform (`linux-x86_64-gfx1200`, `linux-x86_64-cuda`, `macos-arm64`, `windows-x86_64`, `windows-x86_64-cuda`, `windows-x86_64-hip`, `any`); a client installs its own and `any`, and
-  needs a `bin/tona-server` (Windows: `bin/tona-server.exe`). The Mac and Windows releases have no `runtime/`.
+- Strict manifest: repeated keys, wrong types on known fields, invalid platform slugs, paths other than `bin/<name>`
+  or `runtime/<name>`, modes other than 0755 and 0644, more than 256 files or 4 GiB are errors. Bounded optional keys
+  and future platform slugs are ignored within schema 1 so older clients keep updating cleanly.
+- Every file names its platform slug (such as `linux-x86_64-hip`, `linux-x86_64-cuda`, `macos-arm64`, `windows-x86_64`,
+  `windows-x86_64-cuda`, `windows-x86_64-hip`, or `any`); a client installs its own and `any`, and needs a
+  `bin/tona-server` (Windows: `bin/tona-server.exe`). Platforms with `runtime/` files carry their runtime lock hash in
+  `runtime_locks[<platform>]`; the Mac and Windows releases have no `runtime/`.
 - The manifest must not be expired, and its sequence number must not be lower than the highest accepted (an older signed
   manifest is refused).
 - HTTPS only, certificate and host checked, at most three redirects, only to https.

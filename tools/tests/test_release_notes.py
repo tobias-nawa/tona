@@ -88,12 +88,10 @@ def test_the_notes_end_up_in_the_manifest(tmp_path):
             "1793836800",
             "--commit",
             "c" * 40,
-            "--lock-sha256",
-            "8" * 64,
             "--changelog",
             notes,
             "--file",
-            "tona-server:bin/tona-server:0755:linux-x86_64-gfx1200",
+            "tona-server:bin/tona-server:0755:linux-x86_64-hip",
         ]
     )
     args.run(args)

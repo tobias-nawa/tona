@@ -22,6 +22,7 @@ namespace {
 using nlohmann::json;
 
 constexpr int kMaxJsonDepth = 6;
+constexpr size_t kMaxObjectKeys = 64;
 constexpr size_t kMaxChangelogBytes = 16384;
 constexpr uint64_t kMaxSeq = 1ull << 53;  // exact in a JSON double, so no parser can round it
 constexpr size_t kMaxNameLength = 100;
@@ -31,7 +32,7 @@ struct Invalid : std::runtime_error {
 };
 
 // nlohmann::json keeps the last of two equal keys silently; a signed document must not be ambiguous, so the parse
-// callback sees every key and rejects a repeat within one object.
+// callback sees every key and rejects a repeat within one object as well as unbounded key fan-out.
 json parse_no_duplicates(std::string_view text) {
     std::vector<std::set<std::string>> seen;
     const json::parser_callback_t cb = [&](int depth, json::parse_event_t event, json& parsed) {
@@ -40,8 +41,10 @@ json parse_no_duplicates(std::string_view text) {
             seen.emplace_back();
         } else if (event == json::parse_event_t::object_end) {
             seen.pop_back();
-        } else if (event == json::parse_event_t::key && !seen.back().insert(parsed.get<std::string>()).second) {
-            throw Invalid("duplicate key \"" + parsed.get<std::string>() + "\"");
+        } else if (event == json::parse_event_t::key) {
+            if (!seen.back().insert(parsed.get<std::string>()).second)
+                throw Invalid("duplicate key \"" + parsed.get<std::string>() + "\"");
+            if (seen.back().size() > kMaxObjectKeys) throw Invalid("manifest object has too many keys");
         }
         return true;
     };
@@ -52,14 +55,11 @@ json parse_no_duplicates(std::string_view text) {
     }
 }
 
-// The object must have exactly these keys
-void expect_keys(const json& obj, std::initializer_list<const char*> keys, const char* what) {
+// The object must contain all required keys; bounded unknown optional keys are ignored for schema-1 forward
+// compatibility.
+void require_keys(const json& obj, std::initializer_list<const char*> required, const char* what) {
     if (!obj.is_object()) throw Invalid(std::string(what) + " is not an object");
-    for (const auto& [k, v] : obj.items()) {
-        if (std::find_if(keys.begin(), keys.end(), [&](const char* w) { return k == w; }) == keys.end())
-            throw Invalid(std::string("unknown key \"") + k + "\" in " + what);
-    }
-    for (const char* k : keys)
+    for (const char* k : required)
         if (!obj.contains(k)) throw Invalid(std::string("missing key \"") + k + "\" in " + what);
 }
 
@@ -134,14 +134,12 @@ std::time_t time_of(const json& obj, const char* key) {
     return t;
 }
 
-bool known_platform(std::string_view p) { return is_known_platform(p) || p == kPlatformAny; }
-
 ManifestFile file_of(const json& entry) {
-    expect_keys(entry, {"asset", "path", "platform", "size", "sha256", "mode"}, "file entry");
+    require_keys(entry, {"asset", "path", "platform", "size", "sha256", "mode"}, "file entry");
     ManifestFile f;
     f.asset = text_of(entry, "asset");
     f.platform = text_of(entry, "platform");
-    if (!known_platform(f.platform)) throw Invalid("unknown platform \"" + f.platform + "\" of " + f.asset);
+    if (!is_valid_platform_slug(f.platform)) throw Invalid("invalid platform \"" + f.platform + "\" of " + f.asset);
     if (!valid_name(f.asset)) throw Invalid("bad asset name \"" + f.asset + "\"");
     const std::string& path = text_of(entry, "path");
     const size_t slash = path.find('/');
@@ -199,16 +197,37 @@ void check_files(const json& list, Manifest& m, const ManifestContext& ctx) {
     if (!paths.contains(server)) throw Invalid(server + " is missing for " + ctx.platform);
 }
 
+void check_legacy_rocm_lock(const json& j, Manifest& m) {
+    if (!j.contains("rocm_lock_sha256")) return;
+    const std::string& legacy = text_of(j, "rocm_lock_sha256");
+    if (legacy.empty()) return;
+    if (!is_lower_hex(legacy, 64)) throw Invalid("rocm_lock_sha256 is not 64 lowercase hex digits");
+    const std::string linux_key(kPlatformLinux);
+    if (const auto it = m.runtime_locks.find(linux_key); it != m.runtime_locks.end() && it->second != legacy)
+        throw Invalid("rocm_lock_sha256 conflicts with runtime_locks");
+    m.runtime_locks.try_emplace(linux_key, legacy);
+}
+
+void check_runtime_locks(const json& j, Manifest& m) {
+    if (j.contains("runtime_locks")) {
+        const json& locks = j.at("runtime_locks");
+        if (!locks.is_object()) throw Invalid("\"runtime_locks\" is not an object");
+        for (const auto& [plat, val] : locks.items()) {
+            if (!is_valid_platform_slug(plat) || plat == kPlatformAny)
+                throw Invalid("invalid platform \"" + plat + "\" in runtime_locks");
+            if (!val.is_string() || !is_lower_hex(val.get_ref<const std::string&>(), 64))
+                throw Invalid("runtime_locks[\"" + plat + "\"] is not 64 lowercase hex digits");
+            m.runtime_locks[plat] = val.get<std::string>();
+        }
+    }
+    check_legacy_rocm_lock(j, m);
+}
+
 void check_text_fields(const json& j, Manifest& m) {
     m.version = text_of(j, "version");
     if (!valid_version(m.version)) throw Invalid("version must be three dot-separated numbers");
     m.commit = text_of(j, "commit");
     if (!is_lower_hex(m.commit, 40)) throw Invalid("commit is not 40 lowercase hex digits");
-    if (j.contains("rocm_lock_sha256")) {
-        m.rocm_lock_sha256 = text_of(j, "rocm_lock_sha256");
-        if (!m.rocm_lock_sha256.empty() && !is_lower_hex(m.rocm_lock_sha256, 64))
-            throw Invalid("rocm_lock_sha256 is not 64 lowercase hex digits");
-    }
     const std::string& severity = text_of(j, "severity");
     if (severity != "normal" && severity != "security") throw Invalid("severity must be normal or security");
     m.security = severity == "security";
@@ -235,23 +254,23 @@ void check_freshness(const Manifest& m, const ManifestContext& ctx) {
 
 Manifest build(std::string_view text, std::string_view trusted_comment, const ManifestContext& ctx) {
     const json j = parse_no_duplicates(text);
-    const std::initializer_list<const char*> keys_with_rocm = {"schema",   "product",   "version", "seq",
-                                                               "released", "expires",   "commit",  "rocm_lock_sha256",
-                                                               "severity", "changelog", "files"};
-    const std::initializer_list<const char*> keys_no_rocm = {"schema",  "product", "version",  "seq",       "released",
-                                                             "expires", "commit",  "severity", "changelog", "files"};
-    expect_keys(j, j.is_object() && j.contains("rocm_lock_sha256") ? keys_with_rocm : keys_no_rocm, "manifest");
+    require_keys(
+        j, {"schema", "product", "version", "seq", "released", "expires", "commit", "severity", "changelog", "files"},
+        "manifest");
     check_header(j);
     Manifest m;
     check_text_fields(j, m);
+    check_runtime_locks(j, m);
     m.seq = number_of(j, "seq", 1, kMaxSeq);
     m.released = time_of(j, "released");
     m.expires = time_of(j, "expires");
     if (trusted_comment != expected_trusted_comment(m)) throw Invalid("trusted comment does not match the manifest");
     check_freshness(m, ctx);
     check_files(j.at("files"), m, ctx);
-    if (m.has_runtime() && !is_lower_hex(m.rocm_lock_sha256, 64))
-        throw Invalid("rocm_lock_sha256 is required when runtime files are present");
+    if (const auto it = m.runtime_locks.find(ctx.platform); it != m.runtime_locks.end())
+        m.runtime_lock_sha256 = it->second;
+    if (m.has_runtime() && !is_lower_hex(m.runtime_lock_sha256, 64))
+        throw Invalid("runtime_locks[\"" + ctx.platform + "\"] is required when runtime files are present");
     return m;
 }
 

@@ -242,8 +242,6 @@ def _write_part_manifest(part_dir: Path, file_spec: str) -> None:
             "1793836800",
             "--commit",
             "a" * 40,
-            "--lock-sha256",
-            "b" * 64,
             "--changelog",
             "Release 1.0.0",
             "--file",
@@ -266,7 +264,7 @@ def test_release_merge_includes_standalone_android_apk_in_sums_and_sbom(tmp_path
     (part_b / "macos-arm64-tona-server").write_bytes(b"mac server\n")
     apk_bytes = b"PK\x03\x04fake-android-release-apk\n"
     (part_android / "tona-android-1.0.0.apk").write_bytes(apk_bytes)
-    _write_part_manifest(part_a, "tona-server:bin/tona-server:0755:linux-x86_64-gfx1200")
+    _write_part_manifest(part_a, "tona-server:bin/tona-server:0755:linux-x86_64-hip")
     _write_part_manifest(part_b, "macos-arm64-tona-server:bin/tona-server:0755:macos-arm64")
 
     subprocess.run(

@@ -1,11 +1,13 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The signed release manifest (schema 1). Parsed only after the signature check; every deviation from the schema is an
-// error: unknown or duplicate keys, wrong types, bad paths, sizes beyond the limits.
+// The signed release manifest (schema 1). Parsed only after the signature check; duplicate keys, wrong types on known
+// fields, bad paths, invalid platform slugs, or sizes beyond the limits are errors. Bounded unknown optional keys and
+// foreign platform slugs are accepted for forward compatibility within schema 1.
 #pragma once
 
 #include <cstdint>
 #include <ctime>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -15,8 +17,9 @@ namespace tona::update {
 constexpr size_t kMaxManifestBytes = 1 << 20;
 constexpr size_t kMaxFiles = 256;
 constexpr uint64_t kMaxTotalBytes = 4ull << 30;
+constexpr size_t kMaxPlatformLength = 48;
 constexpr std::string_view kProduct = "tona";
-constexpr std::string_view kPlatformLinux = "linux-x86_64-gfx1200";
+constexpr std::string_view kPlatformLinux = "linux-x86_64-hip";
 // One Linux CUDA build for NVIDIA RTX 30 / 40 / 50 series GPUs (the CUDA fatbinary); its server is bin/tona-server
 constexpr std::string_view kPlatformLinuxCuda = "linux-x86_64-cuda";
 constexpr std::string_view kPlatformMacos = "macos-arm64";
@@ -41,12 +44,21 @@ constexpr std::string_view kPlatform = kPlatformLinuxCuda;
 #else
 constexpr std::string_view kPlatform = kPlatformLinux;
 #endif
-constexpr bool is_windows_platform(std::string_view platform) {
-    return platform == kPlatformWindows || platform == kPlatformWindowsCuda || platform == kPlatformWindowsHip;
-}
+constexpr bool is_windows_platform(std::string_view platform) { return platform.starts_with("windows-"); }
 constexpr bool is_known_platform(std::string_view platform) {
     return platform == kPlatformLinux || platform == kPlatformLinuxCuda || platform == kPlatformMacos ||
            platform == kPlatformWindows || platform == kPlatformWindowsCuda || platform == kPlatformWindowsHip;
+}
+constexpr bool is_platform_alnum(char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); }
+// Strict syntax check for platform slugs (including future platforms and "any"):
+// [a-z0-9_-], 1..48 chars, must start and end with [a-z0-9].
+constexpr bool is_valid_platform_slug(std::string_view platform) {
+    if (platform.empty() || platform.size() > kMaxPlatformLength) return false;
+    if (!is_platform_alnum(platform.front()) || !is_platform_alnum(platform.back())) return false;
+    for (const char c : platform) {
+        if (!is_platform_alnum(c) && c != '-' && c != '_') return false;
+    }
+    return true;
 }
 // The server of this platform's release, the file the switch starts
 constexpr std::string_view kServerPath = is_windows_platform(kPlatform) ? "bin/tona-server.exe" : "bin/tona-server";
@@ -58,7 +70,7 @@ inline std::string server_path_for(std::string_view platform) {
 
 struct ManifestFile {
     std::string asset;     // flat name of the release asset
-    std::string platform;  // one of kPlatform* or kPlatformAny
+    std::string platform;  // valid platform slug (e.g. kPlatform* or kPlatformAny)
     std::string area;      // "bin" or "runtime"
     std::string name;      // file name inside the area
     uint64_t size = 0;
@@ -72,15 +84,16 @@ struct Manifest {
     std::time_t released = 0;
     std::time_t expires = 0;
     std::string commit;
-    std::string rocm_lock_sha256;
+    std::map<std::string, std::string> runtime_locks;  // platform slug -> 64 lowercase hex
+    std::string runtime_lock_sha256;                   // resolved runtime lock for ctx.platform
     bool security = false;
     std::string changelog;
     std::vector<ManifestFile> files;  // only the files of the platform asked for and of "any"
 
-    // Whether this platform has a shared runtime directory (the ROCm libraries); the Mac release has none
+    // Whether this platform has a shared runtime directory (e.g. the ROCm libraries); the Mac release has none
     bool has_runtime() const;
-    // First 12 hex characters of rocm_lock_sha256: names the shared runtime directory
-    std::string lock_id() const { return rocm_lock_sha256.substr(0, 12); }
+    // First 12 hex characters of runtime_lock_sha256: names the shared runtime directory
+    std::string lock_id() const { return runtime_lock_sha256.size() >= 12 ? runtime_lock_sha256.substr(0, 12) : ""; }
     uint64_t total_bytes() const;
 };
 

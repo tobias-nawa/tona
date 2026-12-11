@@ -174,6 +174,7 @@ void test_plan_foreground_writes_models_catalog() {
     }
     EXPECT(found_flag && fs::exists(cat_path));
     const json doc = json::parse(read_text(cat_path));
+    EXPECT(doc.contains("version") && doc["version"] == 1);
     EXPECT(doc["models"].size() == 2);
 }
 

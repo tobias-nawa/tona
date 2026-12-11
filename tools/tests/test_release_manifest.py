@@ -11,7 +11,7 @@ from conftest import ROOT, load_script
 
 rm = load_script("scripts/release_manifest.py")
 GOLDEN = ROOT / "engine/update/tests/data/created-manifest.json"
-LINUX, MACOS = "linux-x86_64-gfx1200", "macos-arm64"
+LINUX, MACOS = "linux-x86_64-hip", "macos-arm64"
 ASSETS = {
     "tona-server": (b"server binary\n", "bin/tona-server", "0755", LINUX),
     "tona": (b"client binary\n", "bin/tona", "0755", LINUX),
@@ -34,11 +34,24 @@ def make_assets(directory: Path) -> list[str]:
     return specs
 
 
-def create_args(directory: Path, output: Path, specs: list[str], **override) -> list[str]:
+def create_args(
+    directory: Path, output: Path, specs: list[str], *, runtime_locks: list[str] | None = None, **override
+) -> list[str]:
     values = {"version": "0.3.0", "seq": "3", "expires-days": "180", "severity": "normal", "changelog": "Test release."}
     values.update(override)
-    args = ["create", "--dir", str(directory), "--output", str(output), "--source-date-epoch", EPOCH]
-    args += ["--commit", COMMIT, "--lock-sha256", LOCK]
+    args = [
+        "create",
+        "--dir",
+        str(directory),
+        "--output",
+        str(output),
+        "--source-date-epoch",
+        EPOCH,
+        "--commit",
+        COMMIT,
+    ]
+    for lock in [f"{LINUX}={LOCK}"] if runtime_locks is None else runtime_locks:
+        args += ["--runtime-lock", lock]
     for key, value in values.items():
         args += [f"--{key}", value]
     return args + specs
@@ -64,9 +77,10 @@ def test_create_writes_schema_one(created):
     manifest = json.loads(out.read_text())
     assert list(manifest) == [
         "schema", "product", "version", "seq", "released", "expires", "commit",
-        "rocm_lock_sha256", "severity", "changelog", "files",
+        "runtime_locks", "severity", "changelog", "files",
     ]  # fmt: skip
     assert manifest["schema"] == 1 and manifest["product"] == "tona"
+    assert manifest["runtime_locks"] == {LINUX: LOCK}
     assert manifest["released"] == "2026-11-05T00:00:00Z" and manifest["expires"] == "2027-05-04T00:00:00Z"
     order = [(f["platform"], f["path"]) for f in manifest["files"]]
     assert order == sorted(order)
@@ -85,8 +99,12 @@ def test_matches_the_file_the_cpp_parser_reads(created):
     "spec",
     [
         "a:bin/x:0755",  # missing platform
-        "a:bin/x:0755:linux-x86_64-gfx1200:extra",
-        "a:bin/x:0755:windows",  # unknown platform
+        "a:bin/x:0755:linux-x86_64-hip:extra",
+        "a:bin/x:0755:../evil",  # path traversal in platform
+        "a:bin/x:0755:UPPER",  # uppercase platform
+        "a:bin/x:0755:-leading",
+        "a:bin/x:0755:trailing-",
+        f"a:bin/x:0755:{'a' * 49}",
         "a:bin/sub/x:0755:any",  # three segments
         "a:x:0755:any",  # one segment
         "a:etc/x:0755:any",  # unknown area
@@ -144,7 +162,11 @@ def test_validate_limits(created):
         "too many files": lambda m: m.update(files=many_files(m)),
         "duplicate path": lambda m: m["files"][1].update(path=m["files"][0]["path"]),
         "any and platform share a path": lambda m: m["files"][3].update(platform="any"),
-        "unknown platform": lambda m: m["files"][0].update(platform="windows"),
+        "invalid platform traversal": lambda m: m["files"][0].update(platform="../evil"),
+        "invalid platform upper": lambda m: m["files"][0].update(platform="UPPER"),
+        "bad sha256": lambda m: m["files"][0].update(sha256="not-a-sha256"),
+        "missing runtime lock": lambda m: m.update(runtime_locks={}),
+        "bad runtime lock hex": lambda m: m.update(runtime_locks={LINUX: "F" * 64}),
         "platform without a server": lambda m: m["files"][4].update(path="bin/other"),
         "duplicate asset": lambda m: m["files"][1].update(asset=m["files"][0]["asset"]),
         "over 4 GiB": lambda m: m["files"][0].update(size=5 << 30),
@@ -199,18 +221,31 @@ def part(tmp_path: Path, name: str, platform: str, **override) -> Path:
             (assets / asset).write_bytes(content)
             specs += ["--file", f"{asset}:{path}:{mode}:{plat}"]
     out = tmp_path / f"{name}.json"
-    run(create_args(assets, out, specs, **override))
+    locks = [f"{LINUX}={LOCK}"] if platform == LINUX else []
+    run(create_args(assets, out, specs, runtime_locks=locks, **override))
     return out
 
 
 def test_merge_joins_the_platform_builds(tmp_path):
     linux, mac = part(tmp_path, "linux", LINUX), part(tmp_path, "mac", MACOS)
+    assert json.loads(mac.read_text())["runtime_locks"] == {}
     merged = tmp_path / "merged.json"
     run(["merge", "--output", str(merged), "--manifest", str(linux), "--manifest", str(mac)])
     manifest = json.loads(merged.read_text())
     assert {f["platform"] for f in manifest["files"]} == {LINUX, MACOS}
+    assert manifest["runtime_locks"] == {LINUX: LOCK}
     assert len(manifest["files"]) == len(ASSETS)
     rm.validate(manifest)
+
+
+def test_merge_refuses_conflicting_runtime_locks(tmp_path):
+    linux = part(tmp_path, "linux", LINUX)
+    mac = part(tmp_path, "mac", MACOS)
+    mac_data = json.loads(mac.read_text())
+    mac_data["runtime_locks"] = {LINUX: "9" * 64}
+    mac.write_text(json.dumps(mac_data))
+    with pytest.raises(rm.ManifestError, match="runtime_locks"):
+        run(["merge", "--output", str(tmp_path / "m.json"), "--manifest", str(linux), "--manifest", str(mac)])
 
 
 def test_merge_refuses_builds_that_disagree(tmp_path):
@@ -350,3 +385,33 @@ def test_refresh_updates_hashes_and_sizes(created):
     entry = next(e for e in after["files"] if e["asset"] == "tona")
     assert entry["size"] == target.stat().st_size
     assert entry["sha256"] == rm.sha256_of(target)
+
+
+def test_forward_compat_v1_1_manifest_with_new_platforms_and_optional_metadata(created, tmp_path):
+    assets, out, _ = created
+    manifest = json.loads(out.read_text())
+    manifest["min_client_version"] = "1.1.0"
+    manifest["ext"] = {"rollout_pct": 25}
+    manifest["runtime_locks"]["linux-x86_64-vulkan"] = "9" * 64
+    for asset, path, plat in (
+        ("vk-server", "bin/tona-server", "linux-x86_64-vulkan"),
+        ("vk-rt", "runtime/libvk.so", "linux-x86_64-vulkan"),
+        ("arm-server", "bin/tona-server", "linux-arm64"),
+    ):
+        (assets / asset).write_bytes(asset.encode())
+        manifest["files"].append(
+            rm.file_entry(assets, asset, path, "0755" if path.startswith("bin/") else "0644", plat)
+        )
+    rm.validate(manifest)
+    v11 = tmp_path / "v11.json"
+    v11.write_text(json.dumps(manifest))
+    sealed = tmp_path / "v11-sealed.json"
+    reseal(assets, v11, sealed, 9)
+    sealed_doc = json.loads(sealed.read_text())
+    assert sealed_doc["min_client_version"] == "1.1.0"
+    assert {"linux-x86_64-vulkan", "linux-arm64"} <= {f["platform"] for f in sealed_doc["files"]}
+    # Duplicate keys are rejected on read
+    dup = tmp_path / "dup.json"
+    dup.write_text('{"schema": 1, "schema": 1}')
+    with pytest.raises(rm.ManifestError, match="duplicate key"):
+        rm.load_json_no_duplicates(dup.read_text())

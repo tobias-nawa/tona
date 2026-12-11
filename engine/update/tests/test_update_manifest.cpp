@@ -85,8 +85,10 @@ void test_paths() {
 }
 
 void test_platforms() {
-    rejects(
-        "unknown platform", [](json& m) { m["files"][0]["platform"] = "linux-x86_64-gfx1100"; }, "unknown platform");
+    for (const std::string& bad :
+         {std::string(""), std::string("../evil"), std::string("UPPER"), std::string("-lead"), std::string("trail-"),
+          std::string("_lead"), std::string("trail_"), std::string("has space"), std::string(49, 'a')})
+        rejects("bad platform " + bad, [&](json& m) { m["files"][0]["platform"] = bad; }, "invalid platform");
     rejects("platform number", [](json& m) { m["files"][0]["platform"] = 1; }, "not a string");
     rejects("missing platform", [](json& m) { m["files"][0].erase("platform"); }, "missing key");
     rejects(
@@ -110,11 +112,11 @@ void test_platforms() {
     EXPECT(own.ok);
     for (const auto& f : own.manifest.files) EXPECT(f.platform == up::kPlatform || f.platform == "any");
     // The other platform's file is the one with the server: that client sees exactly it
-    ctx.platform = up::kPlatform == up::kPlatformLinux ? "macos-arm64" : "linux-x86_64-gfx1200";
+    ctx.platform = up::kPlatform == up::kPlatformLinux ? "macos-arm64" : "linux-x86_64-hip";
     const auto other = up::parse_manifest(base().dump(), comment_for(3, "0.3.0"), ctx);
     EXPECT(other.ok);
     EXPECT(other.manifest.files.size() == 1 && other.manifest.files[0].asset == "other-platform-tona-server");
-    ctx.platform = "linux-x86_64-gfx1100";
+    ctx.platform = "linux-x86_64-vulkan";
     EXPECT(parse_with(base(), ctx).error.contains("bin/tona-server is missing"));  // a Linux-style platform
 }
 
@@ -135,7 +137,6 @@ void test_file_fields() {
     rejects("float size", [](json& m) { m["files"][0]["size"] = 1.5; }, "non-negative");
     rejects("hash upper case", [](json& m) { m["files"][0]["sha256"] = std::string(64, 'A'); }, "sha256");
     rejects("hash short", [](json& m) { m["files"][0]["sha256"] = "ab"; }, "sha256");
-    rejects("unknown file key", [](json& m) { m["files"][0]["extra"] = 1; }, "unknown key");
     rejects("missing file key", [](json& m) { m["files"][0].erase("mode"); }, "missing key");
     rejects("no files", [](json& m) { m["files"] = json::array(); }, "1 to 256");
     rejects("files not array", [](json& m) { m["files"] = "x"; }, "1 to 256");
@@ -154,12 +155,16 @@ void test_file_fields() {
 }
 
 void test_top_level_fields() {
-    rejects("unknown key", [](json& m) { m["extra"] = 1; }, "unknown key");
     rejects("missing key", [](json& m) { m.erase("commit"); }, "missing key");
     rejects("schema 2", [](json& m) { m["schema"] = 2; }, "schema");
     rejects("schema string", [](json& m) { m["schema"] = "1"; }, "schema");
     rejects("product", [](json& m) { m["product"] = "other"; }, "product");
-    rejects("top-level platform", [](json& m) { m["platform"] = "linux-x86_64-gfx1200"; }, "unknown key");
+    rejects(
+        "too many keys",
+        [](json& m) {
+            for (int i = 0; i < 70; i++) m["ext_" + std::to_string(i)] = i;
+        },
+        "too many keys");
     rejects("version with slash", [](json& m) { m["version"] = "../1.0.0"; }, "version");
     rejects("version two parts", [](json& m) { m["version"] = "1.0"; }, "version");
     rejects("version suffix", [](json& m) { m["version"] = "1.0.0-rc1"; }, "version");
@@ -173,7 +178,12 @@ void test_top_level_fields() {
     rejects("seq huge", [](json& m) { m["seq"] = (1ull << 60); }, "out of range");
     rejects("seq string", [](json& m) { m["seq"] = "3"; }, "non-negative");
     rejects("commit short", [](json& m) { m["commit"] = "abc"; }, "commit");
-    rejects("lock upper", [](json& m) { m["rocm_lock_sha256"] = std::string(64, 'F'); }, "rocm_lock");
+    rejects(
+        "lock upper", [](json& m) { m["runtime_locks"][std::string(up::kPlatform)] = std::string(64, 'F'); },
+        "runtime_locks");
+    rejects("lock not object", [](json& m) { m["runtime_locks"] = "bad"; }, "runtime_locks");
+    rejects("lock bad plat", [](json& m) { m["runtime_locks"]["../evil"] = std::string(64, 'a'); }, "invalid platform");
+    rejects("lock any plat", [](json& m) { m["runtime_locks"]["any"] = std::string(64, 'a'); }, "invalid platform");
     rejects("severity", [](json& m) { m["severity"] = "critical"; }, "severity");
     rejects("changelog escape", [](json& m) { m["changelog"] = "x\x1b[31mred"; }, "control character");
     rejects("changelog huge", [](json& m) { m["changelog"] = std::string(17000, 'x'); }, "too long");
@@ -253,7 +263,7 @@ json file_entry(const std::string& asset, const std::string& path, const std::st
 
 json four_platform_manifest() {
     json m = base();
-    m["files"] = json::array({file_entry("linux-tona-server", "bin/tona-server", "linux-x86_64-gfx1200"),
+    m["files"] = json::array({file_entry("linux-tona-server", "bin/tona-server", "linux-x86_64-hip"),
                               file_entry("linux-cuda-tona-server", "bin/tona-server", "linux-x86_64-cuda"),
                               file_entry("linux-cuda-tona", "bin/tona", "linux-x86_64-cuda"),
                               file_entry("linux-cuda-LICENSES.txt", "bin/tona-LICENSES.txt", "linux-x86_64-cuda"),
@@ -282,7 +292,7 @@ void test_windows_platform() {
     EXPECT(r.manifest.files.size() == 3 && !r.manifest.has_runtime());
     for (const auto& f : r.manifest.files) EXPECT(f.platform == win);
     // The other platforms see no Windows file, and a same path on two platforms is fine
-    const auto linux_view = parse_for(four_platform_manifest(), "linux-x86_64-gfx1200");
+    const auto linux_view = parse_for(four_platform_manifest(), "linux-x86_64-hip");
     EXPECT(linux_view.ok && linux_view.manifest.files.size() == 1);
     // The Windows server is bin/tona-server.exe: the Unix name does not count
     json no_exe = four_platform_manifest();
@@ -298,7 +308,7 @@ void test_windows_platform() {
     any["files"].push_back(file_entry("shared-tona.exe", "bin/tona.exe", "any", 'b'));
     const auto both = parse_for(any, win);
     EXPECT(!both.ok && both.error.contains("both for any platform"));
-    EXPECT(up::server_path_for("linux-x86_64-gfx1200") == "bin/tona-server");
+    EXPECT(up::server_path_for("linux-x86_64-hip") == "bin/tona-server");
 }
 
 void test_linux_cuda_platform() {
@@ -325,7 +335,7 @@ void test_linux_cuda_platform() {
 void test_manifest_written_by_the_release_script(const std::string& data_dir) {
     up::ManifestContext ctx;
     ctx.now = kNow;
-    ctx.platform = "linux-x86_64-gfx1200";
+    ctx.platform = "linux-x86_64-hip";
     const std::string text = read_file(data_dir + "/created-manifest.json");
     const auto r = up::parse_manifest(text, comment_for(3, "0.3.0"), ctx);
     if (!r.ok) std::fprintf(stderr, "%s\n", r.error.c_str());
@@ -370,27 +380,69 @@ void test_windows_cpu_and_cuda_coexist() {
         const auto r = parse_for(all_win, std::string(plat));
         EXPECT(r.ok && r.manifest.files.size() == 1 && r.manifest.files[0].asset == asset && !r.manifest.has_runtime());
     }
-    EXPECT(up::server_path_for("linux-x86_64-gfx1200") == "bin/tona-server");
+    EXPECT(up::server_path_for("linux-x86_64-hip") == "bin/tona-server");
 }
 
-void test_optional_rocm_lock_hash() {
-    // Without runtime files (macOS, Windows CUDA/HIP, Linux CUDA): rocm_lock_sha256 is optional
+void test_runtime_locks_and_legacy_fallback() {
+    // Without runtime files (macOS, Windows CUDA/HIP, Linux CUDA): runtime_locks is optional
     json m = four_platform_manifest();
     m["files"].push_back(file_entry("win-hip-server.exe", "bin/tona-server.exe", "windows-x86_64-hip", 'c'));
-    m.erase("rocm_lock_sha256");
+    m.erase("runtime_locks");
     for (const char* plat : {"macos-arm64", "windows-x86_64-cuda", "windows-x86_64-hip", "linux-x86_64-cuda"}) {
         const auto r = parse_for(m, plat);
-        EXPECT(r.ok && !r.manifest.has_runtime() && r.manifest.rocm_lock_sha256.empty());
+        EXPECT(r.ok && !r.manifest.has_runtime() && r.manifest.runtime_lock_sha256.empty());
     }
-    // With runtime files (ROCm): missing rocm_lock_sha256 is rejected
+    // With runtime files: missing runtime_locks entry for this platform is rejected
     json with_rt = base();
-    with_rt.erase("rocm_lock_sha256");
+    with_rt.erase("runtime_locks");
     const auto bad_rt = parse(with_rt);
-    EXPECT(!bad_rt.ok && bad_rt.error.contains("rocm_lock_sha256"));
-    // Non-empty invalid rocm_lock_sha256 is always rejected even without runtime files
+    EXPECT(!bad_rt.ok && bad_rt.error.contains("runtime_locks"));
+    // Legacy rocm_lock_sha256 fallback works for linux-x86_64-hip; invalid or conflicting values are rejected
+    json legacy = base();
+    legacy.erase("runtime_locks");
+    legacy["rocm_lock_sha256"] = std::string(64, '7');
+    if (up::kPlatform == up::kPlatformLinux) {
+        const auto ok = parse(legacy);
+        EXPECT(ok.ok && ok.manifest.lock_id() == "777777777777");
+    }
+    legacy["runtime_locks"] = {{"linux-x86_64-hip", std::string(64, '8')}};
+    EXPECT(!parse_for(legacy, "macos-arm64").ok);
     json bad_hex = four_platform_manifest();
     bad_hex["rocm_lock_sha256"] = "not-a-hash";
     EXPECT(!parse_for(bad_hex, "macos-arm64").ok);
+}
+
+void test_forward_compat_v1_1_manifest() {
+    // A v1.0.0 client must accept a v1.1 manifest with brand-new platforms and optional metadata fields
+    json m = base();
+    m["min_client_version"] = "1.1.0";
+    m["ext"] = {{"rollout_pct", 50}, {"channel", "stable"}};
+    m["files"][0]["compression"] = "zstd";
+    m["runtime_locks"]["linux-x86_64-vulkan"] = std::string(64, '9');
+    m["files"].push_back(file_entry("vk-server", "bin/tona-server", "linux-x86_64-vulkan", '1'));
+    m["files"].push_back(file_entry("vk-rt", "runtime/libvk.so", "linux-x86_64-vulkan", '2'));
+    m["files"].push_back(file_entry("arm-server", "bin/tona-server", "linux-arm64", '3'));
+    m["files"].push_back(file_entry("win-arm-server.exe", "bin/tona-server.exe", "windows-arm64", '4'));
+    EXPECT(parse(m).ok);
+    const auto vk = parse_for(m, "linux-x86_64-vulkan");
+    EXPECT(vk.ok && vk.manifest.has_runtime() && vk.manifest.lock_id() == "999999999999");
+    EXPECT(parse_for(m, "linux-arm64").ok);
+    EXPECT(parse_for(m, "windows-arm64").ok);
+    // Duplicate unknown keys, invalid foreign platform slugs, and bad SHA-256 hashes are still rejected
+    std::string dup_opt = m.dump();
+    dup_opt.insert(1, R"("min_client_version":"1.0.0",)");
+    up::ManifestContext ctx;
+    ctx.now = kNow;
+    EXPECT(!up::parse_manifest(dup_opt, comment_for(3, "0.3.0"), ctx).ok);
+    json bad_slug = m;
+    bad_slug["files"].back()["platform"] = "../evil";
+    EXPECT(!parse(bad_slug).ok);
+    json bad_upper = m;
+    bad_upper["files"].back()["platform"] = "UPPER";
+    EXPECT(!parse(bad_upper).ok);
+    json bad_sha = m;
+    bad_sha["files"].back()["sha256"] = "not-a-sha256";
+    EXPECT(!parse(bad_sha).ok);
 }
 
 }  // namespace
@@ -406,7 +458,8 @@ int main(int argc, char** argv) {
             test_windows_platform();
             test_windows_cpu_and_cuda_coexist();
             test_linux_cuda_platform();
-            test_optional_rocm_lock_hash();
+            test_runtime_locks_and_legacy_fallback();
+            test_forward_compat_v1_1_manifest();
             test_file_fields();
             test_top_level_fields();
             test_freshness_and_context();

@@ -56,7 +56,7 @@ std::string write_models_catalog(const Env& env, const install::Settings& s) {
     }
     if (models.empty() || env.state_dir.empty()) return {};
     const fs::path dest = fs::path(env.state_dir) / "models-catalog.json";
-    const nlohmann::json doc = {{"models", std::move(models)}};
+    const nlohmann::json doc = {{"version", 1}, {"models", std::move(models)}};
     return install::write_atomic(dest, doc.dump(2) + "\n", 0644).empty() ? dest.string() : std::string{};
 }
 

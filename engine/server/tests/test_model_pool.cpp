@@ -260,8 +260,21 @@ void test_model_catalog_file_and_dir_scan() {
                          {"n_ctx", 131072}},
                         {{"id", "missing-model"}, {"model_path", (models / "missing.gguf").string()}}}}};
     std::ofstream(cat_path) << doc.dump();
-    const auto loaded = load_model_catalog_file(cat_path.string());
-    EXPECT(loaded.size() == 2 && loaded[0].spec.drafter_flag == "--mtp" && loaded[1].spec.n_ctx == 131072);
+    std::string cat_err;
+    const auto loaded = load_model_catalog_file(cat_path.string(), &cat_err);
+    EXPECT(cat_err.empty() && loaded.size() == 2 && loaded[0].spec.drafter_flag == "--mtp" &&
+           loaded[1].spec.n_ctx == 131072);
+    // Explicit version 1 succeeds; unsupported or non-integer versions fail with a clear error
+    json v1 = doc;
+    v1["version"] = 1;
+    std::ofstream(cat_path) << v1.dump();
+    EXPECT(load_model_catalog_file(cat_path.string(), &cat_err).size() == 2 && cat_err.empty());
+    for (const json& bad : {json(2), json(0), json("1")}) {
+        json bv = doc;
+        bv["version"] = bad;
+        std::ofstream(cat_path) << bv.dump();
+        EXPECT(load_model_catalog_file(cat_path.string(), &cat_err).empty() && !cat_err.empty());
+    }
 
     // register_catalog_entries renames the default slot matching primary_path and adds secondary slots lazily
     ModelPool pool;

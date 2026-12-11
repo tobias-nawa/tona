@@ -120,12 +120,13 @@ cmake --build "$engine_build" -j"$jobs" --target tona-server tona tona_metallib
 
 app_bin=$work/tona-app
 agent_bin=$work/tona-agent
+go_ldflags="-s -w -X main.version=$version -X main.commit=${commit:0:12}"
 echo "== tona-app and tona-agent (Go static PIE, CGO_ENABLED=0)"
 CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
-    "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+    "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="$go_ldflags" \
     -o "$app_bin" ./cmd/tona-app
 CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
-    "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+    "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="$go_ldflags" \
     -o "$agent_bin" ./cmd/tona-agent
 
 parse_bin=$work/tona-parse
@@ -137,7 +138,7 @@ echo "== tona-parse (Go PIE with cgo and pinned PDFium)"
     export CGO_CFLAGS="$CGO_CFLAGS -mmacosx-version-min=$min_macos -ffile-prefix-map=$src=. -ffile-prefix-map=$work=build"
     export CGO_LDFLAGS="-L$pdfium_dir/lib -lpdfium -mmacosx-version-min=$min_macos"
     GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
-        "$src/scripts/go.sh" -C "$src/app/parse" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+        "$src/scripts/go.sh" -C "$src/app/parse" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="$go_ldflags" \
         -o "$parse_bin" ./cmd/tona-parse
 )
 
@@ -224,11 +225,9 @@ chmod 0644 "$out/$own"
 specs+=("--file" "$own:bin/tona-LICENSES.txt:0644:macos-arm64")
 
 echo "== Manifest part and SHA256SUMS"
-# The ROCm lock hash is a header field of every manifest; the Mac build has no toolchain but reads the same file
-lock_sha=$(shasum -a 256 "$src/toolchain/rocm-10.1.lock" | cut -d' ' -f1)
 python3 -I "$repo/scripts/release_manifest.py" create --dir "$out" --output "$out/manifest.json" \
     --version "$version" --seq "$seq" --expires-days "$expires_days" --source-date-epoch "$SOURCE_DATE_EPOCH" \
-    --commit "$commit" --lock-sha256 "$lock_sha" --changelog "$notes" "${specs[@]}"
+    --commit "$commit" --changelog "$notes" "${specs[@]}"
 # computed before the file exists, so that it does not list itself (as release-merge.sh does)
 sums=$(cd "$out" && find . -maxdepth 1 -type f ! -name manifest.json -exec basename {} \; | sort | xargs shasum -a 256)
 printf '%s\n' "$sums" >"$out/SHA256SUMS"

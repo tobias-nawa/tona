@@ -16,7 +16,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"syscall"
 	"time"
@@ -25,9 +24,19 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
 	"github.com/tobias-nawa/tona/app/internal/notify"
+	"github.com/tobias-nawa/tona/app/internal/paths"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/server"
 )
+
+var (
+	version = "dev"
+	commit  = "unknown"
+)
+
+func versionLine() string {
+	return fmt.Sprintf("tona-agent %s (%s)\n", version, commit)
+}
 
 type options struct {
 	port          string
@@ -39,6 +48,7 @@ type options struct {
 	appURL        string
 	tickSec       int
 	noTray        bool
+	showVersion   bool
 }
 
 func main() {
@@ -51,6 +61,10 @@ func main() {
 		}
 		log.Fatal(err)
 	}
+	if opt.showVersion {
+		_, _ = fmt.Fprint(os.Stdout, versionLine())
+		return
+	}
 	if err := run(opt); err != nil {
 		log.Fatal(err)
 	}
@@ -60,19 +74,23 @@ func parseFlags(args []string) (options, error) {
 	var o options
 	fl := flag.NewFlagSet("tona-agent", flag.ContinueOnError)
 	fl.StringVar(&o.port, "port", agentd.DefaultPort, "loopback API port on 127.0.0.1")
-	fl.StringVar(&o.dataDir, "data-dir", defaultDataDir(), "folder containing scheduled.db and notify-policy.json")
-	fl.StringVar(&o.tokenFile, "token-file", defaultTokenFile(), "file holding the 0600 agent API token")
+	fl.StringVar(&o.dataDir, "data-dir", paths.DefaultDataDir(), "folder containing scheduled.db and notify-policy.json")
+	fl.StringVar(&o.tokenFile, "token-file", paths.ConfigPath("agent-token"), "file holding the 0600 agent API token")
 	fl.StringVar(&o.engineURL, "engine", engine.DefaultEngineURL(), "address of the Tona engine")
-	fl.StringVar(&o.keyFile, "engine-key-file", defaultKeyFile(), "file with the engine API key")
+	fl.StringVar(&o.keyFile, "engine-key-file", paths.DefaultKeyFile(), "file with the engine API key")
 	fl.StringVar(&o.engineControl, "engine-control", "auto", "start the engine on due agent jobs: auto, off, or path to tona")
 	fl.StringVar(&o.appURL, "app-url", "http://127.0.0.1:"+server.DefaultPort, "loopback URL opened by notification Open button")
 	fl.IntVar(&o.tickSec, "tick", 15, "schedule poll interval in seconds")
 	fl.BoolVar(&o.noTray, "no-tray", false, "disable desktop tray status indicator probe")
+	fl.BoolVar(&o.showVersion, "version", false, "print version and exit")
 	if err := fl.Parse(args); err != nil {
 		return o, err
 	}
 	if fl.NArg() > 0 {
 		return o, fmt.Errorf("unknown argument %q", fl.Arg(0))
+	}
+	if o.showVersion {
+		return o, nil
 	}
 	n, err := strconv.Atoi(o.port)
 	if err != nil || n < 1024 || n > 65535 || o.port == "8662" {
@@ -228,53 +246,4 @@ func openEngineControl(mode string) *enginectl.Controller {
 		return nil
 	}
 	return ctl
-}
-
-func defaultTokenFile() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		dir = "."
-	}
-	return filepath.Join(dir, "tona", "agent-token")
-}
-
-func defaultKeyFile() string {
-	if env := os.Getenv("TONA_API_KEY_FILE"); env != "" {
-		return env
-	}
-	if runtime.GOOS == "windows" {
-		if app := os.Getenv("LocalAppData"); app != "" {
-			return filepath.Join(app, "tona", "config", "api-key")
-		}
-	}
-	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		return filepath.Join(xdg, "tona", "api-key")
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		return filepath.Join(home, ".config", "tona", "api-key")
-	}
-	return filepath.Join(".", "tona", "api-key")
-}
-
-func defaultDataDir() string {
-	var base string
-	switch runtime.GOOS {
-	case "windows":
-		base = os.Getenv("LocalAppData")
-	case "darwin":
-		if home, err := os.UserHomeDir(); err == nil {
-			base = filepath.Join(home, "Library", "Application Support")
-		}
-	default:
-		base = os.Getenv("XDG_DATA_HOME")
-		if base == "" {
-			if home, err := os.UserHomeDir(); err == nil {
-				base = filepath.Join(home, ".local", "share")
-			}
-		}
-	}
-	if base == "" {
-		base = "."
-	}
-	return filepath.Join(base, "tona", "app")
 }
