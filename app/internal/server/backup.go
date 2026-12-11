@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/backup"
+	"github.com/tobias-nawa/tona/app/internal/httpx"
 )
 
 // maxBackupUploadBytes caps multipart backup archive uploads at 256 MiB.
@@ -25,18 +26,18 @@ var (
 	errAgentPauseFailed = errors.New("could not pause tona-agent before restore")
 )
 
-func (s *api) backupRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/backup/config", s.sessions.require(s.backupGetConfig))
-	mux.HandleFunc("PATCH /api/backup/config", s.sessions.require(s.backupUpdateConfig))
-	mux.HandleFunc("PUT /api/backup/config", s.sessions.require(s.backupUpdateConfig))
-	mux.HandleFunc("POST /api/backup/create", s.sessions.require(s.backupCreate))
-	mux.HandleFunc("POST /api/backup/run", s.sessions.require(s.backupRun))
-	mux.HandleFunc("GET /api/backup/archives", s.sessions.require(s.backupListArchives))
-	mux.HandleFunc("POST /api/backup/remote/test", s.sessions.require(s.backupRemoteTest))
-	mux.HandleFunc("POST /api/backup/remote/verify", s.sessions.require(s.backupRemoteVerify))
-	mux.HandleFunc("POST /api/backup/remote/restore", s.requireForRestore(s.backupRemoteRestore))
-	mux.HandleFunc("POST /api/backup/verify", s.sessions.require(s.backupVerify))
-	mux.HandleFunc("POST /api/backup/restore", s.requireForRestore(s.backupRestore))
+func (s *api) backupRoutes(r RouteRegistrar) {
+	r.Handle("GET /api/backup/config", s.backupGetConfig)
+	r.Handle("PATCH /api/backup/config", s.backupUpdateConfig)
+	r.Handle("PUT /api/backup/config", s.backupUpdateConfig)
+	r.Handle("POST /api/backup/create", s.backupCreate)
+	r.Handle("POST /api/backup/run", s.backupRun)
+	r.Handle("GET /api/backup/archives", s.backupListArchives)
+	r.Handle("POST /api/backup/remote/test", s.backupRemoteTest)
+	r.Handle("POST /api/backup/remote/verify", s.backupRemoteVerify)
+	r.HandleRestore("POST /api/backup/remote/restore", s.backupRemoteRestore)
+	r.Handle("POST /api/backup/verify", s.backupVerify)
+	r.HandleRestore("POST /api/backup/restore", s.backupRestore)
 }
 
 func (s *api) requireForRestore(next http.HandlerFunc) http.HandlerFunc {
@@ -296,13 +297,10 @@ func (s *api) parseArchiveInput(w http.ResponseWriter, r *http.Request, sched *b
 }
 
 func (s *api) parseMultipartArchive(w http.ResponseWriter, r *http.Request, sched *backup.Scheduler) (*backupArchiveInput, bool) {
-	rc := http.NewResponseController(w)
-	_ = rc.SetReadDeadline(time.Now().Add(2 * time.Minute))
-	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
+	defer httpx.WithReadDeadline(w, 2*time.Minute)()
 	r.Body = http.MaxBytesReader(w, r.Body, maxBackupUploadBytes)
 	if err := r.ParseMultipartForm(8 << 20); err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
+		if httpx.IsBodyTooLarge(err) {
 			writeError(w, http.StatusRequestEntityTooLarge, "too_large", "Backup file exceeds the 256 MiB upload limit.")
 		} else {
 			writeError(w, http.StatusBadRequest, "bad_request", "Invalid multipart backup upload.")

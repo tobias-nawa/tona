@@ -17,8 +17,8 @@ type Searcher interface {
 	Search(query string, opt index.Options) ([]index.Hit, error)
 }
 
-func (s *api) searchRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/search", s.sessions.require(s.search))
+func (s *api) searchRoutes(r RouteRegistrar) {
+	r.Handle("GET /api/search", s.search)
 }
 
 // search answers the search field: hits grouped by kind, a few per group. The query travels in the URL query, never

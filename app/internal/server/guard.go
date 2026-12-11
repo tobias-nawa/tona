@@ -3,19 +3,15 @@
 package server
 
 import (
-	"fmt"
 	"net"
 	"net/http"
-	"net/url"
 	"strings"
+
+	"github.com/tobias-nawa/tona/app/internal/httpx"
 )
 
-// CSP of every response. No inline script or style, nothing from another origin, no images except the app's own,
-// and Trusted Types so that no code path can turn a string into HTML.
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; " +
-	"connect-src 'self'; media-src 'self'; object-src 'none'; frame-src 'none'; worker-src 'none'; " +
-	"base-uri 'none'; form-action 'none'; frame-ancestors 'none'; " +
-	"require-trusted-types-for 'script'; trusted-types 'none'"
+// CSP of every response. Re-exported from httpx so callers keep one canonical policy.
+const CSP = httpx.CSP
 
 // apiHeader must be on every /api/ request. A cross-origin page cannot send it without a CORS preflight, which this
 // server never answers.
@@ -36,51 +32,7 @@ type guardConfig struct {
 
 // ParsePublicURL validates a --public-url value and returns its normalized origin, Host header value, and HTTPS flag.
 func ParsePublicURL(raw string) (origin, host string, isHTTPS bool, err error) {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return "", "", false, fmt.Errorf("--public-url %q: %w", raw, err)
-	}
-	scheme := strings.ToLower(u.Scheme)
-	if scheme != "https" && scheme != "http" {
-		return "", "", false, fmt.Errorf("--public-url %q: use https:// or http://", raw)
-	}
-	if u.Host == "" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return "", "", false, fmt.Errorf("--public-url %q: give only scheme and host (no user, query, or fragment)", raw)
-	}
-	if u.Path != "" && u.Path != "/" {
-		return "", "", false, fmt.Errorf("--public-url %q: path prefixes are not supported", raw)
-	}
-	if !isSafeHostValue(u.Host) {
-		return "", "", false, fmt.Errorf("--public-url %q: invalid host", raw)
-	}
-	host = normalizeHostPort(scheme, u.Hostname(), u.Port())
-	return scheme + "://" + host, host, scheme == "https", nil
-}
-
-func normalizeHostPort(scheme, hostname, port string) string {
-	h := strings.ToLower(hostname)
-	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
-		port = ""
-	}
-	if port != "" {
-		return net.JoinHostPort(h, port)
-	}
-	if strings.Contains(h, ":") {
-		return "[" + h + "]"
-	}
-	return h
-}
-
-func isSafeHostValue(h string) bool {
-	if h == "" || strings.Contains(h, "*") {
-		return false
-	}
-	for i := range len(h) {
-		if h[i] <= 0x20 || h[i] == 0x7f || h[i] == '/' || h[i] == '\\' {
-			return false
-		}
-	}
-	return true
+	return httpx.ParsePublicURL(raw)
 }
 
 func newGuard(cfg guardConfig) *guard {
@@ -92,7 +44,7 @@ func newGuard(cfg guardConfig) *guard {
 	addHost := func(h string) {
 		clean := strings.TrimSpace(strings.ToLower(h))
 		clean = strings.TrimPrefix(strings.TrimSuffix(clean, "]"), "[")
-		if !isSafeHostValue(clean) {
+		if !httpx.IsSafeHostValue(clean) {
 			return
 		}
 		hp := net.JoinHostPort(clean, cfg.port)
@@ -105,46 +57,12 @@ func newGuard(cfg guardConfig) *guard {
 		addHost(h)
 	}
 	if cfg.publicURL != "" {
-		if origin, host, _, err := ParsePublicURL(cfg.publicURL); err == nil {
+		if origin, host, _, err := httpx.ParsePublicURL(cfg.publicURL); err == nil {
 			g.hosts[host] = true
 			g.origins[origin] = true
 		}
 	}
 	return g
-}
-
-// headers sets the security headers on every response, before any check can answer.
-func headers(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		h.Set("Content-Security-Policy", CSP)
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("X-Frame-Options", "DENY")
-		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Cross-Origin-Opener-Policy", "same-origin")
-		h.Set("Cross-Origin-Resource-Policy", "same-origin")
-		h.Set("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), usb=(), serial=(), hid=()")
-		h.Set("Cache-Control", cacheControl(r))
-		next.ServeHTTP(w, r)
-	})
-}
-
-// cacheControl keeps "/" and "/api/*" uncached while letting the browser cache immutable embedded assets.
-func cacheControl(r *http.Request) string {
-	if safeMethod(r.Method) && isCacheableAsset(r.URL.Path) {
-		return "public, max-age=3600"
-	}
-	return "no-store"
-}
-
-func isCacheableAsset(path string) bool {
-	if strings.HasPrefix(path, "/fonts/") || strings.HasPrefix(path, "/js/") {
-		return !strings.HasSuffix(path, "/")
-	}
-	if strings.Count(path, "/") == 1 {
-		return strings.HasSuffix(path, ".css") || strings.HasSuffix(path, ".svg")
-	}
-	return false
 }
 
 // check is the middleware in front of every route: the Host check stops DNS rebinding, the Origin and Fetch
@@ -156,8 +74,8 @@ func (g *guard) check(next http.Handler) http.Handler {
 			http.Error(w, "unknown host", http.StatusForbidden)
 			return
 		}
-		api := strings.HasPrefix(r.URL.Path, "/api/")
-		if reason := g.refuse(r, api); reason != "" {
+		isAPI := strings.HasPrefix(r.URL.Path, "/api/")
+		if reason := g.refuse(r, isAPI); reason != "" {
 			w.Header().Set("Cache-Control", "no-store")
 			http.Error(w, reason, http.StatusForbidden)
 			return
@@ -167,11 +85,11 @@ func (g *guard) check(next http.Handler) http.Handler {
 }
 
 // refuse returns why a request from a browser is not from this app, or "".
-func (g *guard) refuse(r *http.Request, api bool) string {
+func (g *guard) refuse(r *http.Request, isAPI bool) string {
 	if origin := r.Header.Get("Origin"); origin != "" && !g.origins[strings.ToLower(origin)] {
 		return "foreign origin"
 	}
-	if api {
+	if isAPI {
 		return refuseAPI(r)
 	}
 	return refusePage(r)
@@ -184,7 +102,7 @@ func refuseAPI(r *http.Request) string {
 	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
 		return "cross-site request"
 	}
-	if r.Header.Get("Origin") == "" && !safeMethod(r.Method) {
+	if r.Header.Get("Origin") == "" && !httpx.SafeMethod(r.Method) {
 		return "missing origin"
 	}
 	return ""
@@ -194,7 +112,7 @@ func refuseAPI(r *http.Request) string {
 // img-src 'self' without loosening CSP: browsers send SameSite=Strict cookies plus Fetch Metadata headers
 // (Sec-Fetch-Site: same-origin, Sec-Fetch-Dest: image) that cross-site pages cannot forge.
 func isSameOriginDocImage(r *http.Request) bool {
-	if !safeMethod(r.Method) {
+	if !httpx.SafeMethod(r.Method) {
 		return false
 	}
 	if r.Header.Get("Sec-Fetch-Site") != "same-origin" || r.Header.Get("Sec-Fetch-Dest") != "image" {
@@ -230,10 +148,8 @@ func refusePage(r *http.Request) string {
 	if site != "" && site != "same-origin" && site != "none" && !navigation {
 		return "cross-site request"
 	}
-	if !safeMethod(r.Method) {
+	if !httpx.SafeMethod(r.Method) {
 		return "method not allowed"
 	}
 	return ""
 }
-
-func safeMethod(m string) bool { return m == http.MethodGet || m == http.MethodHead }

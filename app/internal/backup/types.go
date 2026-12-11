@@ -49,6 +49,8 @@ const (
 	// MaxKeepCount is the maximum allowed retention count.
 	MaxKeepCount = 90
 
+	// ConfigVersion is the schema version written to backup-config.json and backup-remote-secrets.json.
+	ConfigVersion = 1
 	// ConfigFilename stores scheduled local and remote backup settings in the workspace data directory (mode 0600).
 	ConfigFilename = "backup-config.json"
 	// PassphraseFilename stores the optional scheduled encryption passphrase separately (mode 0600).
@@ -182,11 +184,18 @@ type SFTPConfig struct {
 
 // RemoteSecrets stores sensitive remote credentials in backup-remote-secrets.json (mode 0600).
 type RemoteSecrets struct {
+	Version           int    `json:"version"`
 	S3SecretKey       string `json:"s3_secret_key,omitempty"`
 	WebDAVPassword    string `json:"webdav_password,omitempty"`
 	SFTPPassword      string `json:"sftp_password,omitempty"`
 	SFTPPrivateKey    string `json:"sftp_private_key,omitempty"`
 	SFTPKeyPassphrase string `json:"sftp_key_passphrase,omitempty"`
+}
+
+// IsEmpty reports whether all stored remote credential fields are empty.
+func (s RemoteSecrets) IsEmpty() bool {
+	return s.S3SecretKey == "" && s.WebDAVPassword == "" &&
+		s.SFTPPassword == "" && s.SFTPPrivateKey == "" && s.SFTPKeyPassphrase == ""
 }
 
 // RemoteSecretFlags reports which remote credentials are stored without revealing their values.
@@ -230,6 +239,7 @@ type RemoteTestResult struct {
 
 // Config is persisted to <dataDir>/backup-config.json (never holds passphrases or remote secrets).
 type Config struct {
+	Version        int          `json:"version"`
 	Enabled        bool         `json:"enabled"`
 	Schedule       string       `json:"schedule"`
 	Hour           int          `json:"hour"`
@@ -270,6 +280,7 @@ type ArchiveInfo struct {
 // DefaultConfig returns the initial backup schedule state (off, local folder, keep 7 backups, 02:00 local).
 func DefaultConfig() Config {
 	return Config{
+		Version:    ConfigVersion,
 		Enabled:    false,
 		Schedule:   ScheduleOff,
 		Hour:       2,

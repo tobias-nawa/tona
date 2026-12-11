@@ -14,51 +14,52 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/httpx"
 )
 
 // maxDocBody caps base64-encoded document uploads (~20 MiB raw file).
 const maxDocBody = 28 << 20
 
-func (s *api) documentRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/documents", s.sessions.require(s.listDocuments))
-	mux.HandleFunc("POST /api/documents", s.sessions.require(s.uploadDocument))
-	mux.HandleFunc("PATCH /api/documents/settings", s.sessions.require(s.updateDocumentSettings))
-	mux.HandleFunc("GET /api/documents/schemas", s.sessions.require(s.getDocumentSchemas))
-	mux.HandleFunc("PUT /api/documents/schemas", s.sessions.require(s.updateDocumentSchemas))
-	mux.HandleFunc("GET /api/documents/fields", s.sessions.require(s.queryDocumentFields))
-	mux.HandleFunc("POST /api/documents/query", s.sessions.require(s.queryDocuments))
-	mux.HandleFunc("GET /api/documents/deadlines", s.sessions.require(s.listDocumentDeadlines))
-	mux.HandleFunc("GET /api/documents/deadlines.ics", s.sessions.require(s.exportDocumentDeadlinesICS))
-	mux.HandleFunc("GET /api/documents/retention", s.sessions.require(s.getDocumentRetention))
-	mux.HandleFunc("PUT /api/documents/retention", s.sessions.require(s.updateDocumentRetention))
-	mux.HandleFunc("GET /api/documents/rules", s.sessions.require(s.listDocumentRules))
-	mux.HandleFunc("POST /api/documents/rules", s.sessions.require(s.createDocumentRule))
-	mux.HandleFunc("DELETE /api/documents/rules/{id}", s.sessions.require(s.deleteDocumentRule))
-	mux.HandleFunc("POST /api/documents/folders", s.sessions.require(s.createDocumentFolder))
-	mux.HandleFunc("DELETE /api/documents/folders", s.sessions.require(s.deleteDocumentFolder))
-	mux.HandleFunc("POST /api/documents/reorganize/propose", s.sessions.require(s.proposeDocumentReorganize))
-	mux.HandleFunc("POST /api/documents/reorganize/apply", s.sessions.require(s.applyDocumentReorganize))
-	mux.HandleFunc("POST /api/documents/reorganize/undo", s.sessions.require(s.undoDocumentReorganize))
-	mux.HandleFunc("GET /api/documents/{id}", s.sessions.require(s.getDocument))
-	mux.HandleFunc("GET /api/documents/{id}/preview", s.sessions.require(s.documentPreview))
-	mux.HandleFunc("GET /api/documents/{id}/page/{n}", s.sessions.require(s.documentPage))
-	mux.HandleFunc("GET /api/documents/{id}/download", s.sessions.require(s.documentDownload))
-	mux.HandleFunc("GET /api/documents/{id}/versions", s.sessions.require(s.listDocumentVersions))
-	mux.HandleFunc("POST /api/documents/{id}/versions", s.sessions.require(s.uploadDocumentVersion))
-	mux.HandleFunc("GET /api/documents/{id}/versions/{num}/download", s.sessions.require(s.downloadDocumentVersion))
-	mux.HandleFunc("GET /api/documents/{id}/versions/{num}/preview", s.sessions.require(s.previewDocumentVersion))
-	mux.HandleFunc("POST /api/documents/{id}/versions/{num}/restore", s.sessions.require(s.restoreDocumentVersion))
-	mux.HandleFunc("POST /api/documents/{id}/versions/{num}/split", s.sessions.require(s.splitDocumentVersion))
-	mux.HandleFunc("POST /api/documents/{id}/resolve-version", s.sessions.require(s.resolveDocumentVersion))
-	mux.HandleFunc("PATCH /api/documents/{id}", s.sessions.require(s.patchDocument))
-	mux.HandleFunc("PUT /api/documents/{id}", s.sessions.require(s.patchDocument))
-	mux.HandleFunc("POST /api/documents/{id}/file", s.sessions.require(s.fileDocument))
-	mux.HandleFunc("POST /api/documents/{id}/retry", s.sessions.require(s.retryDocument))
-	mux.HandleFunc("POST /api/documents/{id}/undo", s.sessions.require(s.undoDocument))
-	mux.HandleFunc("POST /api/documents/{id}/resolve-duplicate", s.sessions.require(s.resolveDocumentDuplicate))
-	mux.HandleFunc("GET /api/documents/{id}/line-items", s.sessions.require(s.getDocumentLineItems))
-	mux.HandleFunc("PUT /api/documents/{seg1}/{seg2}", s.sessions.require(s.putDocumentSubroute))
-	mux.HandleFunc("DELETE /api/documents/{id}", s.sessions.require(s.deleteDocument))
+func (s *api) documentRoutes(r RouteRegistrar) {
+	r.Handle("GET /api/documents", s.listDocuments)
+	r.Handle("POST /api/documents", s.uploadDocument)
+	r.Handle("PATCH /api/documents/settings", s.updateDocumentSettings)
+	r.Handle("GET /api/documents/schemas", s.getDocumentSchemas)
+	r.Handle("PUT /api/documents/schemas", s.updateDocumentSchemas)
+	r.Handle("GET /api/documents/fields", s.queryDocumentFields)
+	r.HandleStream("POST /api/documents/query", s.queryDocuments)
+	r.Handle("GET /api/documents/deadlines", s.listDocumentDeadlines)
+	r.Handle("GET /api/documents/deadlines.ics", s.exportDocumentDeadlinesICS)
+	r.Handle("GET /api/documents/retention", s.getDocumentRetention)
+	r.Handle("PUT /api/documents/retention", s.updateDocumentRetention)
+	r.Handle("GET /api/documents/rules", s.listDocumentRules)
+	r.Handle("POST /api/documents/rules", s.createDocumentRule)
+	r.Handle("DELETE /api/documents/rules/{id}", s.deleteDocumentRule)
+	r.Handle("POST /api/documents/folders", s.createDocumentFolder)
+	r.Handle("DELETE /api/documents/folders", s.deleteDocumentFolder)
+	r.HandleStream("POST /api/documents/reorganize/propose", s.proposeDocumentReorganize)
+	r.Handle("POST /api/documents/reorganize/apply", s.applyDocumentReorganize)
+	r.Handle("POST /api/documents/reorganize/undo", s.undoDocumentReorganize)
+	r.Handle("GET /api/documents/{id}", s.getDocument)
+	r.Handle("GET /api/documents/{id}/preview", s.documentPreview)
+	r.Handle("GET /api/documents/{id}/page/{n}", s.documentPage)
+	r.Handle("GET /api/documents/{id}/download", s.documentDownload)
+	r.Handle("GET /api/documents/{id}/versions", s.listDocumentVersions)
+	r.Handle("POST /api/documents/{id}/versions", s.uploadDocumentVersion)
+	r.Handle("GET /api/documents/{id}/versions/{num}/download", s.downloadDocumentVersion)
+	r.Handle("GET /api/documents/{id}/versions/{num}/preview", s.previewDocumentVersion)
+	r.Handle("POST /api/documents/{id}/versions/{num}/restore", s.restoreDocumentVersion)
+	r.Handle("POST /api/documents/{id}/versions/{num}/split", s.splitDocumentVersion)
+	r.Handle("POST /api/documents/{id}/resolve-version", s.resolveDocumentVersion)
+	r.Handle("PATCH /api/documents/{id}", s.patchDocument)
+	r.Handle("PUT /api/documents/{id}", s.patchDocument)
+	r.Handle("POST /api/documents/{id}/file", s.fileDocument)
+	r.Handle("POST /api/documents/{id}/retry", s.retryDocument)
+	r.Handle("POST /api/documents/{id}/undo", s.undoDocument)
+	r.Handle("POST /api/documents/{id}/resolve-duplicate", s.resolveDocumentDuplicate)
+	r.Handle("GET /api/documents/{id}/line-items", s.getDocumentLineItems)
+	r.Handle("PUT /api/documents/{seg1}/{seg2}", s.putDocumentSubroute)
+	r.Handle("DELETE /api/documents/{id}", s.deleteDocument)
 }
 
 func (s *api) requireDocuments(w http.ResponseWriter) bool {
@@ -144,13 +145,10 @@ func readDocumentUpload(w http.ResponseWriter, r *http.Request) (string, []byte,
 }
 
 func readRawDocumentUpload(w http.ResponseWriter, r *http.Request) (string, []byte, bool) {
-	rc := http.NewResponseController(w)
-	_ = rc.SetReadDeadline(time.Now().Add(5 * time.Minute))
-	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
+	defer httpx.WithReadDeadline(w, 5*time.Minute)()
 	body := http.MaxBytesReader(w, r.Body, documents.MaxFileBytes+1)
 	data, err := io.ReadAll(body)
-	var tooBig *http.MaxBytesError
-	if errors.As(err, &tooBig) || len(data) > documents.MaxFileBytes {
+	if httpx.IsBodyTooLarge(err) || len(data) > documents.MaxFileBytes {
 		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "File is larger than 50 MiB.")
 		return "", nil, false
 	}

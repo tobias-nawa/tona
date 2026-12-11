@@ -12,17 +12,17 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 )
 
-func (s *api) scheduledRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/scheduled", s.sessions.require(s.listScheduled))
-	mux.HandleFunc("POST /api/scheduled/parse", s.sessions.require(s.parseScheduled))
-	mux.HandleFunc("POST /api/scheduled", s.sessions.require(s.createScheduled))
-	mux.HandleFunc("PATCH /api/scheduled/{id}", s.sessions.require(s.updateScheduled))
-	mux.HandleFunc("DELETE /api/scheduled/{id}", s.sessions.require(s.deleteScheduled))
-	mux.HandleFunc("POST /api/scheduled/{id}/done", s.sessions.require(s.doneScheduled))
-	mux.HandleFunc("POST /api/scheduled/{id}/later", s.sessions.require(s.laterScheduled))
-	mux.HandleFunc("POST /api/scheduled/{id}/pause", s.sessions.require(s.pauseScheduled))
-	mux.HandleFunc("POST /api/scheduled/catch-up/dismiss", s.sessions.require(s.dismissCatchUp))
-	s.scheduledRunRoutes(mux)
+func (s *api) scheduledRoutes(r RouteRegistrar) {
+	r.Handle("GET /api/scheduled", s.listScheduled)
+	r.Handle("POST /api/scheduled/parse", s.parseScheduled)
+	r.Handle("POST /api/scheduled", s.createScheduled)
+	r.Handle("PATCH /api/scheduled/{id}", s.updateScheduled)
+	r.Handle("DELETE /api/scheduled/{id}", s.deleteScheduled)
+	r.Handle("POST /api/scheduled/{id}/done", s.doneScheduled)
+	r.Handle("POST /api/scheduled/{id}/later", s.laterScheduled)
+	r.Handle("POST /api/scheduled/{id}/pause", s.pauseScheduled)
+	r.Handle("POST /api/scheduled/catch-up/dismiss", s.dismissCatchUp)
+	s.scheduledRunRoutes(r)
 }
 
 type scheduledItemDTO struct {

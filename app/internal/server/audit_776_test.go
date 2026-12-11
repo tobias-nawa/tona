@@ -145,9 +145,30 @@ func TestSyncPullEpochAndResetOnCursorOrEpochMismatch(t *testing.T) {
 }
 
 func TestAudioTranscriptionsTreatedAsStreamingRequest(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/api/audio/transcriptions", nil)
-	if !isStreamingRequest(req) {
-		t.Fatal("POST /api/audio/transcriptions must be treated as a streaming request for restore_busy guard")
+	fe := newFakeEngine(t, "")
+	f := newFixture(t, fe.URL, "")
+	s, h := newServer(f.cfg)
+	f.h = h
+	f.login(t)
+
+	found := false
+	for _, rm := range s.routes {
+		if rm.Pattern == "POST /api/audio/transcriptions" {
+			found = rm.Streaming
+		}
+	}
+	if !found {
+		t.Fatal("POST /api/audio/transcriptions must be declaratively registered as a streaming route")
+	}
+
+	if !s.beginRestore() {
+		t.Fatal("expected beginRestore to succeed")
+	}
+	defer s.endRestore()
+
+	res := f.do(t, f.api(http.MethodPost, "/api/audio/transcriptions", ""))
+	if res.Code != http.StatusConflict {
+		t.Fatalf("POST /api/audio/transcriptions during restore = %d %s; want 409 Conflict", res.Code, res.Body)
 	}
 }
 

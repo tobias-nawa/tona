@@ -78,9 +78,9 @@ type KnowledgeStats struct {
 	Resolved   int `json:"resolved"`
 }
 
-func (s *api) knowledgeRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/knowledge/graph", s.sessions.require(s.getKnowledgeGraph))
-	mux.HandleFunc("POST /api/knowledge/ledger/item", s.sessions.require(s.postKnowledgeLedgerItem))
+func (s *api) knowledgeRoutes(r RouteRegistrar) {
+	r.Handle("GET /api/knowledge/graph", s.getKnowledgeGraph)
+	r.Handle("POST /api/knowledge/ledger/item", s.postKnowledgeLedgerItem)
 }
 
 func (s *api) postKnowledgeLedgerItem(w http.ResponseWriter, r *http.Request) {

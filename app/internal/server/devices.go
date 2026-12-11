@@ -37,15 +37,15 @@ type deviceListItem struct {
 	Current    bool      `json:"current"`
 }
 
-func (s *api) deviceRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/auth", s.loginAuth)
-	mux.HandleFunc("POST /api/pair/exchange", s.pairExchange)
-	mux.HandleFunc("GET /api/devices/info", s.sessions.require(s.devicesInfo))
-	mux.HandleFunc("GET /api/devices", s.sessions.require(s.listDevices))
-	mux.HandleFunc("DELETE /api/devices/{id}", s.sessions.require(s.revokeDevice))
-	mux.HandleFunc("POST /api/pair/create", s.sessions.require(s.createPair))
-	mux.HandleFunc("POST /api/sessions/revoke-all", s.sessions.require(s.revokeAllSessions))
-	mux.HandleFunc("POST /api/sessions/revoke", s.sessions.require(s.revokeAllSessions))
+func (s *api) deviceRoutes(r RouteRegistrar) {
+	r.HandlePublic("POST /api/auth", s.loginAuth)
+	r.HandlePublic("POST /api/pair/exchange", s.pairExchange)
+	r.Handle("GET /api/devices/info", s.devicesInfo)
+	r.Handle("GET /api/devices", s.listDevices)
+	r.Handle("DELETE /api/devices/{id}", s.revokeDevice)
+	r.Handle("POST /api/pair/create", s.createPair)
+	r.Handle("POST /api/sessions/revoke-all", s.revokeAllSessions)
+	r.Handle("POST /api/sessions/revoke", s.revokeAllSessions)
 }
 
 func pickAuthToken(body authRequest) string {

@@ -4,6 +4,9 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,10 +16,15 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/i18n"
 )
 
-const maxSettingsBytes = 16 << 10
+const (
+	maxSettingsBytes = 16 << 10
+	// SettingsConfigVersion is the schema version written to settings.json.
+	SettingsConfigVersion = 1
+)
 
 // AppSettings holds persisted user-level UI preferences stored in settings.json (0600).
 type AppSettings struct {
+	Version   int    `json:"version"`
 	Locale    string `json:"locale"`
 	Onboarded bool   `json:"onboarded"`
 }
@@ -46,29 +54,86 @@ func newSettingsStore(path string, cat *i18n.Catalog) *settingsStore {
 	st := &settingsStore{
 		path:    strings.TrimSpace(path),
 		catalog: cat,
+		state:   AppSettings{Version: SettingsConfigVersion},
 	}
 	st.load()
 	return st
+}
+
+// checkSettingsVersion validates the optional top-level "version" field in settings.json.
+// Omitted "version" defaults to 1 (legacy files); explicit non-integer, null, < 1, or > 1 fails.
+func checkSettingsVersion(raw []byte) error {
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return fmt.Errorf("parse settings.json: %w", err)
+	}
+	if envelope == nil {
+		return errors.New("parse settings.json: expected JSON object")
+	}
+	verRaw, exists := envelope["version"]
+	if !exists {
+		return nil
+	}
+	trimmed := strings.TrimSpace(string(verRaw))
+	if trimmed == "" || trimmed == "null" {
+		return fmt.Errorf("settings.json: invalid version %s (expected integer %d)", trimmed, SettingsConfigVersion)
+	}
+	var v int
+	if err := json.Unmarshal(verRaw, &v); err != nil {
+		return fmt.Errorf("settings.json: invalid version %s (expected integer %d)", trimmed, SettingsConfigVersion)
+	}
+	if v < 1 || v > SettingsConfigVersion {
+		return fmt.Errorf("settings.json: unsupported config version %d (supported: 1..%d)", v, SettingsConfigVersion)
+	}
+	return nil
+}
+
+// LoadSettingsFile reads and validates settings.json, returning defaults when the file does not exist.
+func LoadSettingsFile(path string, cat *i18n.Catalog) (AppSettings, error) {
+	def := AppSettings{Version: SettingsConfigVersion}
+	if strings.TrimSpace(path) == "" {
+		return def, nil
+	}
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return def, nil
+	}
+	if err != nil {
+		return def, err
+	}
+	if !info.Mode().IsRegular() {
+		return def, errors.New("settings.json: not a regular file")
+	}
+	data, ok := readRegularFile(path, maxSettingsBytes)
+	if !ok {
+		return def, errors.New("settings.json: exceeds maximum file size")
+	}
+	if err := checkSettingsVersion(data); err != nil {
+		return def, err
+	}
+	var disk AppSettings
+	if err := json.Unmarshal(data, &disk); err != nil {
+		return def, fmt.Errorf("parse settings.json: %w", err)
+	}
+	disk.Version = SettingsConfigVersion
+	if strings.TrimSpace(disk.Locale) != "" {
+		if cat != nil {
+			disk.Locale = cat.Normalize(disk.Locale)
+		} else {
+			disk.Locale = strings.TrimSpace(disk.Locale)
+		}
+	}
+	return disk, nil
 }
 
 func (s *settingsStore) load() {
 	if s.path == "" {
 		return
 	}
-	data, ok := readRegularFile(s.path, maxSettingsBytes)
-	if !ok {
+	disk, err := LoadSettingsFile(s.path, s.catalog)
+	if err != nil {
+		log.Printf("settings: %v", err)
 		return
-	}
-	var disk AppSettings
-	if json.Unmarshal(data, &disk) != nil {
-		return
-	}
-	if strings.TrimSpace(disk.Locale) != "" {
-		if s.catalog != nil {
-			disk.Locale = s.catalog.Normalize(disk.Locale)
-		} else {
-			disk.Locale = strings.TrimSpace(disk.Locale)
-		}
 	}
 	s.state = disk
 }
@@ -76,7 +141,7 @@ func (s *settingsStore) load() {
 func (s *settingsStore) reload() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.state = AppSettings{}
+	s.state = AppSettings{Version: SettingsConfigVersion}
 	s.load()
 }
 
@@ -90,6 +155,7 @@ func (s *settingsStore) update(locale *string, onboarded *bool) (AppSettings, er
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := s.state
+	next.Version = SettingsConfigVersion
 	if locale != nil {
 		next.Locale = s.catalog.Normalize(*locale)
 	}
@@ -106,6 +172,7 @@ func (s *settingsStore) update(locale *string, onboarded *bool) (AppSettings, er
 }
 
 func writeSettingsFile(path string, st AppSettings) error {
+	st.Version = SettingsConfigVersion
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -148,10 +215,10 @@ func writeSettingsFile(path string, st AppSettings) error {
 	return nil
 }
 
-func (s *api) i18nRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/i18n", s.sessions.require(s.getI18n))
-	mux.HandleFunc("GET /api/settings", s.sessions.require(s.getSettings))
-	mux.HandleFunc("PATCH /api/settings", s.sessions.require(s.patchSettings))
+func (s *api) i18nRoutes(r RouteRegistrar) {
+	r.Handle("GET /api/i18n", s.getI18n)
+	r.Handle("GET /api/settings", s.getSettings)
+	r.Handle("PATCH /api/settings", s.patchSettings)
 }
 
 func (s *api) hasWorkspaceData() bool {

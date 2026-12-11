@@ -11,15 +11,14 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/knowledge"
 )
 
-func (s *api) workspaceKnowledgeRoutes(mux *http.ServeMux) {
-	r := s.sessions.require
-	mux.HandleFunc("GET /api/knowledge", r(s.getWorkspaceKnowledge))
-	mux.HandleFunc("GET /api/knowledge/entities/{id}", r(s.getKnowledgeEntity))
-	mux.HandleFunc("POST /api/knowledge/entities/{id}/pin", r(s.pinKnowledgeEntity))
-	mux.HandleFunc("POST /api/knowledge/ask", r(s.askKnowledge))
-	mux.HandleFunc("POST /api/knowledge/rebuild", r(s.rebuildKnowledge))
-	mux.HandleFunc("GET /api/knowledge/export", r(s.exportKnowledge))
-	mux.HandleFunc("POST /api/knowledge/reset", r(s.resetKnowledge))
+func (s *api) workspaceKnowledgeRoutes(r RouteRegistrar) {
+	r.Handle("GET /api/knowledge", s.getWorkspaceKnowledge)
+	r.Handle("GET /api/knowledge/entities/{id}", s.getKnowledgeEntity)
+	r.Handle("POST /api/knowledge/entities/{id}/pin", s.pinKnowledgeEntity)
+	r.HandleStream("POST /api/knowledge/ask", s.askKnowledge)
+	r.Handle("POST /api/knowledge/rebuild", s.rebuildKnowledge)
+	r.Handle("GET /api/knowledge/export", s.exportKnowledge)
+	r.Handle("POST /api/knowledge/reset", s.resetKnowledge)
 }
 
 func (s *api) requireKnowledge(w http.ResponseWriter) bool {

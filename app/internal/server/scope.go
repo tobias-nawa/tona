@@ -15,11 +15,11 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
-func (s *api) scopeRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("PATCH /api/chats/{id}/messages/{index}/scope", s.sessions.require(s.setChatMessageScope))
-	mux.HandleFunc("PATCH /api/sources/{id}/scope", s.requireSources(s.setSourceScope))
-	mux.HandleFunc("PATCH /api/documents/{id}/scope", s.sessions.require(s.setDocumentScope))
-	mux.HandleFunc("PATCH /api/notes/scope", s.sessions.require(s.setNoteScope))
+func (s *api) scopeRoutes(r RouteRegistrar) {
+	r.Handle("PATCH /api/chats/{id}/messages/{index}/scope", s.setChatMessageScope)
+	r.Handle("PATCH /api/sources/{id}/scope", s.requireSources(s.setSourceScope))
+	r.Handle("PATCH /api/documents/{id}/scope", s.setDocumentScope)
+	r.Handle("PATCH /api/notes/scope", s.setNoteScope)
 }
 
 func (s *api) setChatMessageScope(w http.ResponseWriter, r *http.Request) {

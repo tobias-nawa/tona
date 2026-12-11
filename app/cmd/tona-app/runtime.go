@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"path/filepath"
 	"sync"
 
@@ -80,87 +81,14 @@ type workspaceState struct {
 	backupSched *backup.Scheduler
 	runner      *agent.Runner
 	chatAgent   *agent.ChatRunner
-	cleanups    []func()
+	registry    *ComponentRegistry
 }
 
-func (ws *workspaceState) addCleanup(fn func()) {
-	ws.cleanups = append(ws.cleanups, fn)
-}
-
-func (ws *workspaceState) close() {
-	for i := len(ws.cleanups) - 1; i >= 0; i-- {
-		ws.cleanups[i]()
+func (ws *workspaceState) close() error {
+	if ws.registry == nil {
+		return nil
 	}
-	ws.cleanups = nil
-}
-
-func (ws *workspaceState) openCore(deps workspaceDeps) error {
-	st, err := openStores(deps.dataDir)
-	if err != nil {
-		return err
-	}
-	ws.stores = st
-	ws.addCleanup(st.close)
-
-	devStore, err := devices.Open(filepath.Join(deps.dataDir, "devices.db"))
-	if err != nil {
-		return err
-	}
-	ws.devices = devStore
-	ws.addCleanup(func() { _ = devStore.Close() })
-
-	hist, err := agent.OpenHistory(filepath.Join(deps.dataDir, "notes-chat.json"))
-	if err != nil {
-		return err
-	}
-	ws.hist = hist
-
-	_, syncer, kg, stopIndex, err := openIndexAndKnowledge(deps.dataDir, deps.eng, st)
-	if err != nil {
-		return err
-	}
-	ws.syncer = syncer
-	ws.kg = kg
-	ws.addCleanup(stopIndex)
-
-	sched, clk, exec, stopSched, err := openSchedule(deps.dataDir, deps.eng, st.notes, st.docs, docTextSearcher{syncer})
-	if err != nil {
-		return err
-	}
-	ws.sched = sched
-	ws.clk = clk
-	ws.exec = exec
-	ws.addCleanup(stopSched)
-	st.docs.DeadlinesSink = scheduleDeadlineSink{sched}
-	return nil
-}
-
-func (ws *workspaceState) openServices(deps workspaceDeps) error {
-	webSvc, err := openWebSearch(deps.dataDir, ws.stores.sources, ws.stores.docs, ws.stores.chats, ws.syncer)
-	if err != nil {
-		return err
-	}
-	ws.webSvc = webSvc
-	ws.stores.sources.Parser = deps.parser
-
-	notifyPol, stopClocks, err := openNotifyPolicy(deps.dataDir, ws.stores.canvas, deps.osNotifier)
-	if err != nil {
-		return err
-	}
-	ws.notifyPol = notifyPol
-	ws.addCleanup(stopClocks)
-
-	batch, err := openBatchJobs(deps.dataDir, deps.eng, deps.parser)
-	if err != nil {
-		return err
-	}
-	ws.batch = batch
-	ws.addCleanup(batch.stop)
-
-	backupSched, stopBackup := openBackupScheduler(deps.dataDir, deps.osNotifier)
-	ws.backupSched = backupSched
-	ws.addCleanup(stopBackup)
-	return nil
+	return ws.registry.Close()
 }
 
 func (ws *workspaceState) wireAgents(deps workspaceDeps) {
@@ -176,53 +104,29 @@ func (ws *workspaceState) wireAgents(deps workspaceDeps) {
 	}
 }
 
-func openWorkspace(deps workspaceDeps) (*workspaceState, error) {
-	ws := &workspaceState{}
-	ok := false
-	defer func() {
-		if !ok {
-			ws.close()
-		}
-	}()
-	if err := ws.openCore(deps); err != nil {
+func openWorkspaceWithComponents(deps workspaceDeps, components []Component) (*workspaceState, error) {
+	ws := &workspaceState{
+		registry: newComponentRegistry(components...),
+	}
+	if err := ws.registry.Open(deps, ws); err != nil {
 		return nil, err
 	}
-	if err := ws.openServices(deps); err != nil {
-		return nil, err
-	}
-	ws.wireAgents(deps)
-	ok = true
 	return ws, nil
 }
 
-func (ws *workspaceState) applyToConfig(cfg *server.Config) {
-	cfg.Chats = ws.stores.chats
-	cfg.Notes = ws.stores.notes
-	cfg.Sources = ws.stores.sources
-	cfg.Canvas = ws.stores.canvas
-	cfg.Documents = ws.stores.docs
-	cfg.Todos = ws.stores.todos
-	cfg.Sync = ws.stores.sync
-	cfg.Knowledge = ws.kg
-	cfg.ChatAgent = ws.chatAgent
-	cfg.WebSearch = ws.webSvc
-	cfg.Schedule = ws.sched
-	cfg.Clock = ws.clk
-	cfg.JobExecutor = ws.exec
-	cfg.BatchJobs = ws.batch.store
-	cfg.BatchProcessor = ws.batch.proc
-	cfg.BatchRunner = ws.batch.runner
-	cfg.ForegroundBusy = ws.batch.busy
-	cfg.NotifyPolicy = ws.notifyPol
-	cfg.Backup = ws.backupSched
-	cfg.Agent = ws.runner
-	cfg.Search = ws.syncer
-	cfg.Devices = ws.devices
+func openWorkspace(deps workspaceDeps) (*workspaceState, error) {
+	return openWorkspaceWithComponents(deps, defaultWorkspaceComponents())
 }
 
-// workspaceRuntime owns all workspace-scoped stores and background workers so live restore can
-// release every SQLite and os.Root handle before swapping dataDir (required on Windows) and
-// immediately reopen the workspace afterward.
+func (ws *workspaceState) applyToConfig(cfg *server.Config) {
+	if ws.registry != nil {
+		ws.registry.Apply(cfg)
+	}
+}
+
+// workspaceRuntime owns all workspace-scoped stores and background workers through a ComponentRegistry
+// so live restore can release every SQLite and os.Root handle before swapping dataDir (required on
+// Windows) and immediately reopen the workspace afterward.
 type workspaceRuntime struct {
 	mu      sync.Mutex
 	deps    workspaceDeps
@@ -247,12 +151,24 @@ func (rt *workspaceRuntime) applyToConfig(cfg *server.Config) {
 }
 
 func (rt *workspaceRuntime) close() {
+	if err := rt.closeErr(); err != nil {
+		log.Printf("workspace close: %v", err)
+	}
+}
+
+func (rt *workspaceRuntime) closeErr() error {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	if rt.current != nil {
-		rt.current.close()
-		rt.current = nil
+	return rt.closeLocked()
+}
+
+func (rt *workspaceRuntime) closeLocked() error {
+	if rt.current == nil {
+		return nil
 	}
+	err := rt.current.close()
+	rt.current = nil
+	return err
 }
 
 func (rt *workspaceRuntime) openWorkspaceLocked() (*workspaceState, error) {
@@ -266,34 +182,41 @@ func (rt *workspaceRuntime) openWorkspaceLocked() (*workspaceState, error) {
 func (rt *workspaceRuntime) withClosedStores(fn func() (func() error, error)) (func(*server.Config), error) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	if rt.current != nil {
-		rt.current.close()
-		rt.current = nil
+	if err := rt.closeLocked(); err != nil {
+		log.Printf("workspace pause before restore: %v", err)
 	}
 	rollback, fnErr := fn()
 	if fnErr != nil {
-		next, reopenErr := rt.openWorkspaceLocked()
-		if reopenErr != nil {
-			return nil, fmt.Errorf("%w (also failed to reopen workspace: %v)", fnErr, reopenErr)
-		}
-		rt.current = next
-		return next.applyToConfig, fnErr
+		return rt.reopenAfterFailureLocked(fnErr)
 	}
 	next, reopenErr := rt.openWorkspaceLocked()
 	if reopenErr == nil {
 		rt.current = next
 		return next.applyToConfig, nil
 	}
-	if rollback != nil {
-		if rbErr := rollback(); rbErr != nil {
-			return nil, fmt.Errorf("reopen workspace after restore: %w (rollback failed: %v)", reopenErr, rbErr)
-		}
-		prev, prevErr := rt.openWorkspaceLocked()
-		if prevErr != nil {
-			return nil, fmt.Errorf("reopen workspace after restore: %w (also failed to reopen previous workspace: %v)", reopenErr, prevErr)
-		}
-		rt.current = prev
-		return prev.applyToConfig, fmt.Errorf("reopen workspace after restore (rolled back): %w", reopenErr)
+	return rt.rollbackAndReopenLocked(rollback, reopenErr)
+}
+
+func (rt *workspaceRuntime) reopenAfterFailureLocked(fnErr error) (func(*server.Config), error) {
+	next, reopenErr := rt.openWorkspaceLocked()
+	if reopenErr != nil {
+		return nil, fmt.Errorf("%w (also failed to reopen workspace: %v)", fnErr, reopenErr)
 	}
-	return nil, fmt.Errorf("reopen workspace after restore: %w", reopenErr)
+	rt.current = next
+	return next.applyToConfig, fnErr
+}
+
+func (rt *workspaceRuntime) rollbackAndReopenLocked(rollback func() error, reopenErr error) (func(*server.Config), error) {
+	if rollback == nil {
+		return nil, fmt.Errorf("reopen workspace after restore: %w", reopenErr)
+	}
+	if rbErr := rollback(); rbErr != nil {
+		return nil, fmt.Errorf("reopen workspace after restore: %w (rollback failed: %v)", reopenErr, rbErr)
+	}
+	prev, prevErr := rt.openWorkspaceLocked()
+	if prevErr != nil {
+		return nil, fmt.Errorf("reopen workspace after restore: %w (also failed to reopen previous workspace: %v)", reopenErr, prevErr)
+	}
+	rt.current = prev
+	return prev.applyToConfig, fmt.Errorf("reopen workspace after restore (rolled back): %w", reopenErr)
 }

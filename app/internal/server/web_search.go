@@ -10,20 +10,20 @@ import (
 )
 
 func (s *api) requireWebSearch(next http.HandlerFunc) http.HandlerFunc {
-	return s.sessions.require(func(w http.ResponseWriter, r *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
 		if s.cfg.WebSearch == nil {
 			writeError(w, http.StatusServiceUnavailable, "unavailable", "Web search is not configured.")
 			return
 		}
 		next(w, r)
-	})
+	}
 }
 
-func (s *api) webSearchRoutes(mux *http.ServeMux) {
-	r := s.requireWebSearch
-	mux.HandleFunc("GET /api/web-search/settings", r(s.webSearchSettings))
-	mux.HandleFunc("PUT /api/web-search/settings", r(s.webSearchSetSettings))
-	mux.HandleFunc("POST /api/web-search/approvals/{id}", r(s.webSearchResolveApproval))
+func (s *api) webSearchRoutes(r RouteRegistrar) {
+	req := s.requireWebSearch
+	r.Handle("GET /api/web-search/settings", req(s.webSearchSettings))
+	r.Handle("PUT /api/web-search/settings", req(s.webSearchSetSettings))
+	r.Handle("POST /api/web-search/approvals/{id}", req(s.webSearchResolveApproval))
 }
 
 func (s *api) webSearchSettings(w http.ResponseWriter, _ *http.Request) {

@@ -10,24 +10,24 @@ import (
 	"strings"
 
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/httpx"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/todos"
 )
 
-func (s *api) todoRoutes(mux *http.ServeMux) {
-	r := s.sessions.require
-	mux.HandleFunc("GET /api/todos", r(s.listTodos))
-	mux.HandleFunc("POST /api/todos", r(s.createTodo))
-	mux.HandleFunc("POST /api/todos/restore", r(s.restoreTodo))
-	mux.HandleFunc("POST /api/todos/lists", r(s.createTodoList))
-	mux.HandleFunc("POST /api/todos/plan/propose", r(s.proposeTodoPlan))
-	mux.HandleFunc("POST /api/todos/plan/apply", r(s.applyTodoPlan))
-	mux.HandleFunc("POST /api/todos/ask", r(s.askTodoList))
-	mux.HandleFunc("PATCH /api/todos/{id}", r(s.updateTodo))
-	mux.HandleFunc("POST /api/todos/{id}/toggle", r(s.toggleTodo))
-	mux.HandleFunc("POST /api/todos/{id}/reorder", r(s.reorderTodo))
-	mux.HandleFunc("DELETE /api/todos/{id}", r(s.deleteTodo))
-	mux.HandleFunc("POST /api/todos/{id}/ask", r(s.askTodo))
+func (s *api) todoRoutes(r RouteRegistrar) {
+	r.Handle("GET /api/todos", s.listTodos)
+	r.Handle("POST /api/todos", s.createTodo)
+	r.Handle("POST /api/todos/restore", s.restoreTodo)
+	r.Handle("POST /api/todos/lists", s.createTodoList)
+	r.Handle("POST /api/todos/plan/propose", s.proposeTodoPlan)
+	r.Handle("POST /api/todos/plan/apply", s.applyTodoPlan)
+	r.HandleStream("POST /api/todos/ask", s.askTodoList)
+	r.Handle("PATCH /api/todos/{id}", s.updateTodo)
+	r.Handle("POST /api/todos/{id}/toggle", s.toggleTodo)
+	r.Handle("POST /api/todos/{id}/reorder", s.reorderTodo)
+	r.Handle("DELETE /api/todos/{id}", s.deleteTodo)
+	r.HandleStream("POST /api/todos/{id}/ask", s.askTodo)
 }
 
 func (s *api) requireTodos(w http.ResponseWriter) bool {
@@ -335,9 +335,9 @@ func (s *api) streamTodoAnswer(w http.ResponseWriter, ctx context.Context, msgs 
 		return
 	}
 	defer stream.Close()
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	httpx.SetSSEHeaders(w)
 	w.WriteHeader(http.StatusOK)
-	out := &sse{w: w, rc: http.NewResponseController(w), ok: true}
+	out := httpx.NewSSE(w)
 	var full strings.Builder
 	for {
 		d, err := stream.Next()
@@ -346,10 +346,10 @@ func (s *api) streamTodoAnswer(w http.ResponseWriter, ctx context.Context, msgs 
 		}
 		if d.Text != "" {
 			full.WriteString(d.Text)
-			out.send("delta", map[string]string{"text": d.Text})
+			out.Send("delta", map[string]string{"text": d.Text})
 		}
 	}
-	out.send("done", map[string]string{"content": full.String()})
+	out.Send("done", map[string]string{"content": full.String()})
 }
 
 func (s *api) askTodo(w http.ResponseWriter, r *http.Request) {

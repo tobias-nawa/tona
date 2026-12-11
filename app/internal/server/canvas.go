@@ -16,34 +16,34 @@ import (
 const maxCanvasBody = 2 << 20
 
 func (s *api) requireCanvas(next http.HandlerFunc) http.HandlerFunc {
-	return s.sessions.require(func(w http.ResponseWriter, r *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
 		if s.cfg.Canvas == nil {
 			writeError(w, http.StatusServiceUnavailable, "unavailable", "Canvas is not configured.")
 			return
 		}
 		next(w, r)
-	})
+	}
 }
 
-func (s *api) canvasRoutes(mux *http.ServeMux) {
-	r := s.requireCanvas
+func (s *api) canvasRoutes(r RouteRegistrar) {
+	req := s.requireCanvas
 	const base = "/api/chats/{id}/canvas"
-	mux.HandleFunc("GET "+base, r(s.canvasList))
-	mux.HandleFunc("POST "+base, r(s.canvasAdd))
-	mux.HandleFunc("PUT "+base+"/{widget}", r(s.canvasEdit))
-	mux.HandleFunc("DELETE "+base+"/{widget}", r(s.canvasDelete))
-	mux.HandleFunc("POST "+base+"/{widget}/move", r(s.canvasMove))
-	mux.HandleFunc("POST "+base+"/{widget}/undelete", r(s.canvasUndelete))
-	mux.HandleFunc("GET "+base+"/{widget}/versions", r(s.canvasVersions))
-	mux.HandleFunc("POST "+base+"/{widget}/restore", r(s.canvasRestore))
-	mux.HandleFunc("POST "+base+"/chart", r(s.canvasChartCreate))
-	mux.HandleFunc("PUT "+base+"/{widget}/chart", r(s.canvasChartUpdate))
-	mux.HandleFunc("GET "+base+"/{widget}/chart.svg", r(s.canvasChartSVG))
-	mux.HandleFunc("GET "+base+"/{widget}/chart.png", r(s.canvasChartPNG))
-	mux.HandleFunc("POST "+base+"/{widget}/insert-note", r(s.canvasChartInsertNote))
-	mux.HandleFunc("POST "+base+"/{widget}/clock/fire", r(s.canvasClockFire))
-	mux.HandleFunc("GET /api/sources/{id}/sheets", s.requireSources(s.sourceSheets))
-	mux.HandleFunc("GET /media/{id}", s.requireSources(s.media))
+	r.Handle("GET "+base, req(s.canvasList))
+	r.Handle("POST "+base, req(s.canvasAdd))
+	r.Handle("PUT "+base+"/{widget}", req(s.canvasEdit))
+	r.Handle("DELETE "+base+"/{widget}", req(s.canvasDelete))
+	r.Handle("POST "+base+"/{widget}/move", req(s.canvasMove))
+	r.Handle("POST "+base+"/{widget}/undelete", req(s.canvasUndelete))
+	r.Handle("GET "+base+"/{widget}/versions", req(s.canvasVersions))
+	r.Handle("POST "+base+"/{widget}/restore", req(s.canvasRestore))
+	r.Handle("POST "+base+"/chart", req(s.canvasChartCreate))
+	r.Handle("PUT "+base+"/{widget}/chart", req(s.canvasChartUpdate))
+	r.Handle("GET "+base+"/{widget}/chart.svg", req(s.canvasChartSVG))
+	r.Handle("GET "+base+"/{widget}/chart.png", req(s.canvasChartPNG))
+	r.Handle("POST "+base+"/{widget}/insert-note", req(s.canvasChartInsertNote))
+	r.Handle("POST "+base+"/{widget}/clock/fire", req(s.canvasClockFire))
+	r.Handle("GET /api/sources/{id}/sheets", s.requireSources(s.sourceSheets))
+	r.Handle("GET /media/{id}", s.requireSources(s.media))
 }
 
 // chatID returns the id of an existing chat, or answers 404.

@@ -15,6 +15,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/httpx"
 )
 
 const maxMultipartVersionBody = documents.MaxFileBytes + (1 << 20)
@@ -229,13 +230,10 @@ func readVersionUpload(w http.ResponseWriter, r *http.Request) (parsedVersionUpl
 }
 
 func readMultipartVersionUpload(w http.ResponseWriter, r *http.Request) (parsedVersionUpload, bool) {
-	rc := http.NewResponseController(w)
-	_ = rc.SetReadDeadline(time.Now().Add(5 * time.Minute))
-	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
+	defer httpx.WithReadDeadline(w, 5*time.Minute)()
 	r.Body = http.MaxBytesReader(w, r.Body, maxMultipartVersionBody)
 	if err := r.ParseMultipartForm(8 << 20); err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
+		if httpx.IsBodyTooLarge(err) {
 			writeError(w, http.StatusRequestEntityTooLarge, "too_large", "File is larger than 50 MiB.")
 			return parsedVersionUpload{}, false
 		}

@@ -18,12 +18,12 @@ var (
 	modelPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,79}$`)
 )
 
-func (s *api) modelRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/models", s.sessions.require(s.modelList))
-	mux.HandleFunc("GET /api/models/recommend", s.sessions.require(s.modelRecommend))
-	mux.HandleFunc("GET /api/models/install", s.sessions.require(s.modelJob))
-	mux.HandleFunc("POST /api/models/install", s.sessions.require(s.modelInstall))
-	mux.HandleFunc("POST /api/models/use", s.sessions.require(s.modelUse))
+func (s *api) modelRoutes(r RouteRegistrar) {
+	r.Handle("GET /api/models", s.modelList)
+	r.Handle("GET /api/models/recommend", s.modelRecommend)
+	r.Handle("GET /api/models/install", s.modelJob)
+	r.Handle("POST /api/models/install", s.modelInstall)
+	r.Handle("POST /api/models/use", s.modelUse)
 }
 
 // controlOff answers when this tona-app was started without a tona program: the CLI is the way then.
