@@ -14,6 +14,8 @@ Every dependency of the build, the tests, the gates and the CI is checked at its
   (entries that say UNPUBLISHED are refused by the downloader and skipped here);
 - `toolchain/go.toml`: a Go version, a SHA-256 of 64 hex digits per archive of that version, a `license`, and every
   tool as `module@vX.Y.Z`;
+- `mobile/android/gradle/libs.versions.toml`: `[versions]` exact release numbers and `[libraries]`/`[plugins]` pinned
+  to `[versions]`, an exact version, or a declared BOM in the same catalog;
 - `go.mod` files: every required module has its `h1:` hash in the `go.sum` next to it;
 - `engine/third_party/`: every top-level entry is named in its README, with its licence file.
 Each name (package, hook repository, action, fetched project, vendored licence file) must also appear in
@@ -43,6 +45,8 @@ REQUIREMENT = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*([=<>!
 PRE_COMMIT_REPO = re.compile(r"^\s*-\s+repo:\s*(\S+)")
 PRE_COMMIT_REV = re.compile(r"^\s*rev:\s*(\S+)")
 PRE_COMMIT_DEPS = re.compile(r"additional_dependencies:\s*\[(.*)\]")
+PRE_COMMIT_DEPS_BLOCK = re.compile(r"^(\s*)additional_dependencies:\s*(?:#.*)?$")
+PRE_COMMIT_SEQ_ITEM = re.compile(r"^(\s*)-\s+(.+?)\s*(?:#.*)?$")
 USES = re.compile(r"^\s*(?:-\s+)?uses:\s*([^\s#]+)")
 CONTAINER_IMAGE = re.compile(r"^\s*(?:container|image):\s*[\"']?([^\s#\"']+)[\"']?")
 FROM_IMAGE = re.compile(r"^\s*FROM(?:\s+--\S+)*\s+(\S+)", re.IGNORECASE)
@@ -78,10 +82,28 @@ def pip_file(name: str, text: str) -> tuple[list[str], list[str]]:
     return names, problems
 
 
+def _record_pre_commit_dep(name: str, repo: str, dep: str, names: list[str], problems: list[str]) -> None:
+    package = re.split(r"==|@", dep)[0]
+    names.append(package)
+    if not re.search(r"==\S+$|@v?\d\S*$", dep):
+        problems.append(f"{name}: additional dependency `{dep}` of {repo} is not pinned (`==` or `@vX.Y.Z`)")
+
+
 def pre_commit_file(name: str, text: str) -> tuple[list[str], list[str]]:
     names, problems = [], []
     repo = ""
+    deps_indent: int | None = None
     for line in text.splitlines():
+        if deps_indent is not None:
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            item = PRE_COMMIT_SEQ_ITEM.match(line)
+            if item and len(item.group(1)) >= deps_indent:
+                dep = item.group(2).strip().strip("\"'")
+                _record_pre_commit_dep(name, repo, dep, names, problems)
+                continue
+            deps_indent = None
         match = PRE_COMMIT_REPO.match(line)
         if match:
             repo = match.group(1)
@@ -94,12 +116,11 @@ def pre_commit_file(name: str, text: str) -> tuple[list[str], list[str]]:
         match = PRE_COMMIT_DEPS.search(line)
         if match:
             for dep in re.findall(r"[^\s,\"'][^,\"']*", match.group(1)):
-                package = re.split(r"==|@", dep)[0]
-                names.append(package)
-                if not re.search(r"==\S+$|@v?\d\S*$", dep):
-                    problems.append(
-                        f"{name}: additional dependency `{dep}` of {repo} is not pinned (`==` or `@vX.Y.Z`)"
-                    )
+                _record_pre_commit_dep(name, repo, dep, names, problems)
+            continue
+        block = PRE_COMMIT_DEPS_BLOCK.match(line)
+        if block:
+            deps_indent = len(block.group(1))
     return names, problems
 
 
@@ -265,6 +286,87 @@ def is_containerfile(path: str) -> bool:
     return base == "Containerfile" or base.startswith("Containerfile.")
 
 
+def _gradle_version_problem(
+    name: str, alias: str, version: object, versions: dict[str, object], bom_ok: bool
+) -> str | None:
+    if isinstance(version, dict):
+        ref = str(version.get("ref", ""))
+        if not ref or ref not in versions:
+            return f"{name}: `{alias}` references unknown version `{ref}`"
+        return None
+    if isinstance(version, str):
+        return None if TAG.match(version) else f"{name}: `{alias}` version `{version}` is not a release number"
+    return None if bom_ok else f"{name}: `{alias}` has no pinned version"
+
+
+def _gradle_library(
+    name: str, alias: str, spec: object, versions: dict[str, object], bom_groups: set[str]
+) -> tuple[str | None, str | None]:
+    if isinstance(spec, str):
+        parts = spec.split(":")
+        if len(parts) != 3 or not parts[0] or not parts[1]:
+            return None, f"{name}: `{alias}` is not `group:name:version`"
+        prob = None if TAG.match(parts[2]) else f"{name}: `{alias}` version `{parts[2]}` is not a release number"
+        return f"{parts[0]}:{parts[1]}", prob
+    if not isinstance(spec, dict):
+        return None, f"{name}: `{alias}` has unsupported library entry"
+    module = spec.get("module")
+    if isinstance(module, str) and ":" in module:
+        group, _, artifact = module.partition(":")
+    else:
+        group, artifact = str(spec.get("group", "")), str(spec.get("name", ""))
+    if not group or not artifact:
+        return None, f"{name}: `{alias}` needs `group` and `name` (or `module`)"
+    bom_ok = any(group == bg or group.startswith(bg + ".") for bg in bom_groups)
+    return f"{group}:{artifact}", _gradle_version_problem(name, alias, spec.get("version"), versions, bom_ok)
+
+
+def _gradle_bom_groups(libraries: dict[str, object]) -> set[str]:
+    groups: set[str] = set()
+    for alias, spec in libraries.items():
+        if (
+            isinstance(spec, dict)
+            and spec.get("group")
+            and (alias.endswith("-bom") or str(spec.get("name", "")).endswith("-bom"))
+        ):
+            groups.add(str(spec["group"]))
+    return groups
+
+
+def _gradle_plugin(name: str, alias: str, spec: object, versions: dict[str, object]) -> tuple[str | None, str | None]:
+    if isinstance(spec, dict) and spec.get("id"):
+        return str(spec["id"]), _gradle_version_problem(name, alias, spec.get("version"), versions, False)
+    if isinstance(spec, str) and ":" in spec:
+        pid, _, ver = spec.partition(":")
+        prob = None if TAG.match(ver) else f"{name}: `{alias}` version `{ver}` is not a release number"
+        return pid, prob
+    return None, None
+
+
+def gradle_catalog_file(name: str, text: str) -> tuple[list[str], list[str]]:
+    data = tomllib.loads(text)
+    versions = data.get("versions", {})
+    names, problems = [], []
+    for key, val in versions.items():
+        if not isinstance(val, str) or not TAG.match(val):
+            problems.append(f"{name}: [versions] `{key}` = `{val}` is not a release number")
+    libraries = data.get("libraries", {})
+    bom_groups = _gradle_bom_groups(libraries)
+    for alias, spec in libraries.items():
+        coord, prob = _gradle_library(name, alias, spec, versions, bom_groups)
+        if coord:
+            names.append(coord)
+        if prob:
+            problems.append(prob)
+    for alias, spec in data.get("plugins", {}).items():
+        pid, prob = _gradle_plugin(name, alias, spec, versions)
+        if pid:
+            names.append(pid)
+        if prob:
+            problems.append(prob)
+    return names, problems
+
+
 def handler(path: str):
     """The parser for a tracked file, or None when it is no dependency source."""
     if is_requirement_file(path):
@@ -283,6 +385,8 @@ def handler(path: str):
         return pdfium_file
     if path == "app/uitest/browser.lock.toml":
         return browser_lock_file
+    if path == "mobile/android/gradle/libs.versions.toml":
+        return gradle_catalog_file
     if is_containerfile(path):
         return containerfile
     return None

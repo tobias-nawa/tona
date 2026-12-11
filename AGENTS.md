@@ -94,15 +94,15 @@ Every commit, `just lint`, and CI enforce automated gates (`.pre-commit-config.y
 - **Comments:** explain why, not what; cite sources for magic numbers; `TODO(#n)` only; no banners or dead code.
 - **Checks:** `clang-format`, `clang-tidy`, `ruff`, `gofmt`/`go vet`/`govulncheck`, `shellcheck`, `openmp`, `md_links`,
   `agent_files` (sync + byte-size caps), `hidden_chars`, `arch_isolation`, `layers`, `modeldb_sync`,
-  `list_iter_move_only`, `sqlite_open`, `mobile_i18n`, `spdx`, `english`, `gitleaks`, `actionlint`/`zizmor`,
-  `dependencies`, `codeowners`, `commit_trailers`, `pr_title`/`pr_text`, `prior_art`.
+  `list_iter_move_only`, `sqlite_open`, `mobile_i18n`, `case_collisions`, `spdx`, `english`, `gitleaks`,
+  `actionlint`/`zizmor`, `dependencies`, `codeowners`, `commit_trailers`, `pr_title`/`pr_text`, `prior_art`.
 
 ## Build and test
 
 ```sh
 scripts/setup.sh [--no-gpu] && source toolchain/env.sh   # toolchain + gate hooks into work/
 just build                                               # engine (HIP, CUDA, or Metal)
-just app                                                 # browser app (tona-app + tona-parse)
+just app                                                 # browser app (tona-app; use just parse for tona-parse, just agent for tona-agent)
 just fmt                                                 # clang-format, ruff format, gofmt
 just lint                                                # pre-commit gates + clang-tidy since origin/main
 just test                                                # CI suite without GPU: unit, mini-check, py, installer, app, parse

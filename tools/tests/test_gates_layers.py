@@ -99,3 +99,12 @@ def test_angle_bracket_internal_include_is_checked_and_system_headers_ignored(tr
 def test_without_arguments_checks_tracked_files(tree, monkeypatch):
     write(tree, "engine/base/x.cpp", '#include "gguf/gguf.h"\n')
     assert run(monkeypatch) == 1
+
+
+def test_relative_include_escaping_repo_root_returns_none(tree, tmp_path):
+    outside = tree.parent / "outside_header.h"
+    outside.write_text("#pragma once\n", encoding="utf-8")
+    try:
+        assert layers.resolve(tree, "engine/base/x.cpp", "../../../outside_header.h") is None
+    finally:
+        outside.unlink(missing_ok=True)

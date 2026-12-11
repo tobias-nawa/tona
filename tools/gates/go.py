@@ -1,14 +1,14 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Go gates of tona-app (app/), with the pinned toolchain of scripts/go.sh (toolchain/go.toml).
+"""Go gates of tona-app (app/) and tona-parse (app/parse/) using the pinned Go of scripts/go.sh (toolchain/go.toml).
 
 Usage: go.py fmt [FILE...]   gofmt: every given .go file under app/ is formatted (no files: all of them)
-       go.py vet             go vet ./... in app/, for every target system of the cross-compile check
-       go.py vuln            govulncheck ./... in app/ (the version in toolchain/go.toml); needs the network
+       go.py vet             go vet ./... in app/ and app/parse/, for every target system of the cross-compile check
+       go.py vuln            govulncheck ./... in app/ and app/parse/ (toolchain/go.toml); needs the network
 
 Why gofmt and vet and not more: they are part of the pinned toolchain, so they add no dependency. govulncheck reads
-the vulnerability database at vuln.go.dev and sends it the names of the modules in use (only the standard library and
-the Go version today); it runs when app/go.mod changes and in CI on all files.
+the vulnerability database at vuln.go.dev and sends it the names of the modules in use; it runs when go.mod/go.sum
+changes and in CI on all files.
 """
 
 import os
@@ -20,8 +20,16 @@ from pathlib import Path
 
 from common import fail_if_empty, gate_files, repo_root, report
 
-# The systems tona-app is built for; vet per system sees the files behind build tags too.
-TARGETS = [("linux", "amd64"), ("linux", "arm64"), ("darwin", "arm64"), ("darwin", "amd64"), ("windows", "amd64")]
+# The Go modules and target systems tona-app/tona-parse build for; vet per system sees files behind build tags too.
+MODULES = ("app", "app/parse")
+TARGETS = [
+    ("linux", "amd64"),
+    ("linux", "arm64"),
+    ("darwin", "arm64"),
+    ("darwin", "amd64"),
+    ("windows", "amd64"),
+    ("windows", "arm64"),
+]
 
 
 def git_bash() -> str:
@@ -53,13 +61,13 @@ def go_command(root: Path) -> list[str]:
     return [git_bash(), script] if is_windows() else [script]
 
 
-def go(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+def go(*args: str, cwd: str = "app", env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     root = repo_root()
     return subprocess.run(
         [*go_command(root), *args],
         capture_output=True,
         text=True,
-        cwd=root / "app",
+        cwd=root / cwd,
         env={**os.environ, **(env or {})},
         check=False,
     )
@@ -83,20 +91,28 @@ def fmt(argv: list[str]) -> int:
 
 def vet() -> int:
     problems = []
-    for goos, goarch in TARGETS:
-        out = go("vet", "./...", env={"GOOS": goos, "GOARCH": goarch, "CGO_ENABLED": "0"})
-        if out.returncode != 0:
-            problems.append(f"{goos}/{goarch}:\n{(out.stdout + out.stderr).strip()}")
-    return report("go vet", problems, len(TARGETS), "Fix what vet names.")
+    for module in MODULES:
+        for goos, goarch in TARGETS:
+            out = go("vet", "./...", cwd=module, env={"GOOS": goos, "GOARCH": goarch, "CGO_ENABLED": "0"})
+            if out.returncode != 0:
+                problems.append(f"{module} ({goos}/{goarch}):\n{(out.stdout + out.stderr).strip()}")
+    return report("go vet", problems, len(MODULES) * len(TARGETS), "Fix what vet names.")
 
 
 def vuln() -> int:
     with open(repo_root() / "toolchain/go.toml", "rb") as fh:
         tool = tomllib.load(fh)["tools"]["govulncheck"]
-    out = go("run", tool, "./...")
-    problems = [] if out.returncode == 0 else [(out.stdout + out.stderr).strip()]
+    problems = []
+    for module in MODULES:
+        # Disable CGO so govulncheck inspects app/parse without needing native PDFium headers.
+        out = go("run", tool, "./...", cwd=module, env={"CGO_ENABLED": "0"})
+        if out.returncode != 0:
+            problems.append(f"{module}:\n{(out.stdout + out.stderr).strip()}")
     return report(
-        "govulncheck", problems, 1, "Update the Go version in toolchain/go.toml and app/go.mod, or the module."
+        "govulncheck",
+        problems,
+        len(MODULES),
+        "Update the Go version in toolchain/go.toml and app/go.mod or app/parse/go.mod, or the module.",
     )
 
 

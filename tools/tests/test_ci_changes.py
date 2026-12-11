@@ -92,6 +92,8 @@ CASES = [
     ("tools/make_mini_model.py", {"py"}),
     ("scripts/ab.py", {"py"}),
     ("scripts/ci-windows-toolchain.ps1", {"ci", "py"}),
+    ("scripts/release-build-windows.sh", {"shared", "cpp", "py", "windows"}),
+    ("scripts/install.ps1", {"py", "windows"}),
     ("app/ui/index.html", {"app", "py"}),
     ("data/contracts/sync.schema.json", {"app", "py"}),
     ("toolchain/go.toml", {"app", "shared", "cpp", "py"}),
@@ -258,6 +260,20 @@ def test_workflows_run_change_classifier_from_trusted_base_branch():
         assert 'git show "refs/remotes/origin/${BASE_REF}:scripts/ci-changes.sh"' in text, wf
 
 
+def test_security_and_meta_gates_run_from_trusted_base_branch():
+    check = (ROOT / ".github/workflows/check.yml").read_text(encoding="utf-8")
+    assert 'git show "refs/remotes/origin/${BASE_REF}:tools/gates/commit_trailers.py"' in check
+    assert 'git show "refs/remotes/origin/${BASE_REF}:tools/gates/agent_config.py"' in check
+    assert "python3 tools/gates/commit_trailers.py" not in check
+    assert "python3 tools/gates/agent_config.py" not in check
+
+    pr_meta = (ROOT / ".github/workflows/pr-meta.yml").read_text(encoding="utf-8")
+    assert 'git show "refs/remotes/origin/${BASE_REF}:scripts/pr-base.sh"' in pr_meta
+    assert 'git show "refs/remotes/origin/${BASE_REF}:tools/select_rules.py"' in pr_meta
+    assert 'git show "refs/remotes/origin/${BASE_REF}:tools/gates/${f}"' in pr_meta
+    assert "prior_art.py" in pr_meta and "pr_text.py" in pr_meta and "pr_title.py" in pr_meta
+
+
 def test_draft_guards_stay():
     conds = job_conditions("tests")
     quick = {"engine-cpu-tests", "clang-tidy", "mini-tokens", "ui-app"}
@@ -268,7 +284,7 @@ def test_draft_guards_stay():
 
 
 def test_fuzz_and_installer_jobs():
-    assert areas_read(job_conditions("fuzz")["fuzz"]) == {"shared", "parsers", "ci"}
+    assert areas_read(job_conditions("fuzz")["fuzz"]) == {"shared", "parsers", "app", "ci"}
     assert areas_read(job_conditions("check")["installer"]) == {"shared", "installer", "ci"}
 
 

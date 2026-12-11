@@ -68,6 +68,79 @@ def test_pre_commit_unpinned_additional_dependency_fails():
     assert len(dependencies.pre_commit_file("c", text)[1]) == 2
 
 
+def test_pre_commit_block_sequence_additional_dependencies():
+    good = (
+        "repos:\n"
+        "  - repo: local\n"
+        "    hooks:\n"
+        "      - id: x\n"
+        "        additional_dependencies:\n"
+        "          - clang-format==22.1.8\n"
+        "          - 'github.com/a/b/v8@v8.30.1'\n"
+        "        entry: clang-format\n"
+    )
+    names, problems = dependencies.pre_commit_file(".pre-commit-config.yaml", good)
+    assert names == ["clang-format", "github.com/a/b/v8"]
+    assert problems == []
+
+    bad = (
+        "repos:\n"
+        "  - repo: local\n"
+        "    hooks:\n"
+        "      - id: x\n"
+        "        additional_dependencies:\n"
+        "          - lizard\n"
+        "          - 'foo>=1.0'\n"
+        "      - id: y\n"
+    )
+    names, problems = dependencies.pre_commit_file(".pre-commit-config.yaml", bad)
+    assert names == ["lizard", "foo>=1.0"]
+    assert len(problems) == 2
+
+
+GRADLE_TOML = """[versions]
+agp = "9.3.1"
+composeBom = "2026.02.01"
+okhttp = "4.12.0"
+
+[libraries]
+androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
+androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
+okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+"""
+
+
+def test_gradle_catalog_pins_pass_and_report_coordinates():
+    names, problems = dependencies.gradle_catalog_file("mobile/android/gradle/libs.versions.toml", GRADLE_TOML)
+    assert names == [
+        "androidx.compose:compose-bom",
+        "androidx.compose.ui:ui",
+        "com.squareup.okhttp3:okhttp",
+        "com.android.application",
+    ]
+    assert problems == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "fragment"),
+    [
+        ('okhttp = "4.12.0"', 'okhttp = "latest"', "not a release number"),
+        ('version.ref = "okhttp"', 'version.ref = "missing"', "unknown version"),
+        ('version.ref = "okhttp"', 'version = "4.+"', "not a release number"),
+        (', version.ref = "okhttp"', "", "no pinned version"),
+        ('version.ref = "agp"', 'version.ref = "nope"', "unknown version"),
+    ],
+)
+def test_gradle_catalog_unpinned_or_broken_ref_fails(old, new, fragment):
+    _, problems = dependencies.gradle_catalog_file(
+        "mobile/android/gradle/libs.versions.toml", GRADLE_TOML.replace(old, new)
+    )
+    assert any(fragment in p for p in problems)
+
+
 def test_workflow_actions_must_be_pinned_to_a_sha():
     text = (
         f"      - uses: actions/checkout@{SHA} # v7\n"

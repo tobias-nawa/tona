@@ -131,7 +131,6 @@ OPTIONAL_BACKENDS = {
 # Test sources whose target engine/CMakeLists.txt configures only when an external file exists (the pinned llama.cpp
 # build, a model): a database configured without it does not list them, so they are linted where it does.
 OPTIONAL_TESTS = {
-    "engine/tests/test_dequant_ggml.cpp": "the llama.cpp build (scripts/build-llamacpp.sh)",
     "engine/gguf/tests/test_inkling_tokens.cpp": "the Inkling-2-Mini model file (TONA_INKLING_MODEL)",
     "engine/backends/hip/tests/test_gpu_inkling_forward.cpp": "HIP and the Inkling model (TONA_INKLING_MODEL)",
 }

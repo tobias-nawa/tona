@@ -37,6 +37,7 @@ jobs:
       parsers: ${{ steps.areas.outputs.parsers }}
       py: ${{ steps.areas.outputs.py }}
       ci: ${{ steps.areas.outputs.ci }}
+      app: ${{ steps.areas.outputs.app }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,7 +59,7 @@ jobs:
 
   fuzz:
     needs: changes
-    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.parsers == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
+    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.parsers == 'true' || needs.changes.outputs.app == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     name: fuzz
     permissions:
       contents: read

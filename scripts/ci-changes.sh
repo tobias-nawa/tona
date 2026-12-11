@@ -63,6 +63,10 @@ classify() {
         app/* | data/contracts/* | toolchain/go.toml | toolchain/pdfium.toml | scripts/go.sh | scripts/pdfium.sh)
             on[app]=true ;;
     esac
+    case "$f" in
+        scripts/release-build-windows.sh | scripts/install.ps1)
+            on[windows]=true ;;
+    esac
     platform "$f"
     # Backends first: their CMake files and markdown belong to the backend, not to the build or to the documentation
     case "$f" in
