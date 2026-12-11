@@ -393,6 +393,50 @@ void test_set_frozen_rejects_stale_rewind_and_prunes_terms() {
     CHECK(v2.terms->size() < v1.terms->size());
 }
 
+void test_set_recalled_rejects_stale_rewind() {
+    SessionStore store(16, 40, 2000, nullptr, 2500);
+    const SessionScope scope{9, "recall-rewind"};
+    const std::vector<Message> convo = {
+        {"system", "System.", "", {}},
+        {"user", "Turn 1: configure billing pipeline.", "", {}},
+        {"assistant", "Configured billing pipeline.", "", {}},
+        {"user", "Turn 2: verify ledger export.", "", {}},
+        {"assistant", "Verified ledger export.", "", {}},
+    };
+    const Snapshot snap1 = store.observe(convo, rough_tokens, scope);
+    const size_t len1 = snap1.hashes.size();
+    const uint64_t pref1 = prefix_hash(snap1.hashes, len1);
+
+    Recalled r1;
+    r1.keys = {12345ULL};
+    r1.text = "Recalled billing context";
+    r1.tokens = 12;
+
+    // Concurrent rewind shortens the live session before set_recalled() runs -> must be rejected.
+    const std::vector<Message> rewound = {
+        {"system", "System.", "", {}},
+        {"user", "New shorter branch.", "", {}},
+    };
+    const Snapshot snap_rewound = store.observe(rewound, rough_tokens, scope);
+    CHECK(snap_rewound.id == snap1.id);
+    CHECK(!store.set_recalled(snap1.id, r1, len1, pref1));
+    const Snapshot after_rewind = store.observe(rewound, rough_tokens, scope);
+    CHECK(after_rewind.recalled.text.empty());
+
+    // Diverged content of the same length must also be rejected by prefix hash verification.
+    std::vector<Message> diverged = convo;
+    diverged[3].content = "Turn 2: completely different topic.";
+    const Snapshot snap_div = store.observe(diverged, rough_tokens, scope);
+    CHECK(snap_div.id == snap1.id);
+    CHECK(!store.set_recalled(snap1.id, r1, len1, pref1));
+    CHECK(store.observe(diverged, rough_tokens, scope).recalled.text.empty());
+
+    // Matching prefix commits cleanly.
+    const uint64_t div_pref = prefix_hash(snap_div.hashes, snap_div.hashes.size());
+    CHECK(store.set_recalled(snap_div.id, r1, snap_div.hashes.size(), div_pref));
+    CHECK(store.observe(diverged, rough_tokens, scope).recalled.text == "Recalled billing context");
+}
+
 }  // namespace
 
 int main() {
@@ -403,6 +447,7 @@ int main() {
         test_ram_scaled_max_sessions_and_global_archive_cap();
         test_concurrent_sessions_observe_latency();
         test_set_frozen_rejects_stale_rewind_and_prunes_terms();
+        test_set_recalled_rejects_stale_rewind();
         std::puts("test_session_isolation: all checks passed");
         return 0;
     } catch (const std::exception& e) {

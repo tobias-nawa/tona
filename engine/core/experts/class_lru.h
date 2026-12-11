@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <limits>
 #include <list>
+#include <type_traits>
 #include <unordered_set>
 #include <vector>
 
@@ -21,6 +22,15 @@ namespace tona::backend {
 class ClassLru {
 public:
     using List = std::list<int>;
+
+    ClassLru() = default;
+    // Move-only: ExpertOrder::where holds iterators into lists_; copying would invalidate them if a container fell back
+    // from std::move_if_noexcept to copy construction on platforms where std::list move is not noexcept (MSVC STL).
+    ClassLru(const ClassLru&) = delete;
+    ClassLru& operator=(const ClassLru&) = delete;
+    ClassLru(ClassLru&&) = default;
+    ClassLru& operator=(ClassLru&&) = default;
+    ~ClassLru() = default;
 
     // 4 classes, half-life 128 tokens: the setting both route traces pick
     // (research/measurements/2026-11-02-classlru.md)
@@ -97,7 +107,7 @@ private:
         return lists_[c].insert(at, e);
     }
 
-    double half_life_;
+    double half_life_ = 128.0;
     int64_t clock_ = 0;
     std::vector<List> lists_;  // front = most recently used
     std::vector<double> value_;
@@ -105,5 +115,10 @@ private:
     std::vector<int> class_;
     std::vector<char> fresh_;
 };
+
+static_assert(!std::is_copy_constructible_v<ClassLru>);
+static_assert(!std::is_copy_assignable_v<ClassLru>);
+static_assert(std::is_move_constructible_v<ClassLru>);
+static_assert(std::is_move_assignable_v<ClassLru>);
 
 }  // namespace tona::backend

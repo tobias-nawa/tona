@@ -2,15 +2,18 @@
 // SPDX-License-Identifier: MIT
 // Unit tests for AudioService, model discovery, containment, and native CPU speech-to-text/diarization.
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "media/audio/service.h"
+#include "models/audio/registry.h"
 #include "models/audio/tests/mini_nemotron_diar_fixture.h"
 #include "models/audio/tests/mini_parakeet_fixture.h"
 #include "testing/test_support.h"
@@ -280,6 +283,113 @@ void test_cache_cap_and_unload_all() {
     EXPECT(svc.cached_backend_count() == 0);
 }
 
+struct Gate {
+    std::mutex mu;
+    std::condition_variable cv;
+    bool entered = false;
+    bool open = false;
+
+    void wait_enter() {
+        std::unique_lock lk(mu);
+        cv.wait(lk, [&] { return entered; });
+    }
+    void enter_and_block() {
+        std::unique_lock lk(mu);
+        entered = true;
+        cv.notify_all();
+        cv.wait(lk, [&] { return open; });
+    }
+    void release() {
+        {
+            std::lock_guard lk(mu);
+            open = true;
+        }
+        cv.notify_all();
+    }
+};
+
+class BlockingAudioModel final : public tona::models::audio::AudioModel {
+public:
+    BlockingAudioModel(tona::models::audio::AudioRole role, Gate* gate) : role_(role), gate_(gate) {}
+    std::string architecture() const override { return "mock"; }
+    std::string backend() const override { return "cpu"; }
+    tona::models::audio::AudioRole role() const override { return role_; }
+
+    tona::models::audio::AudioTranscript transcribe(const float*, size_t,
+                                                    const tona::models::audio::AudioRunOptions&) override {
+        if (gate_) gate_->enter_and_block();
+        tona::models::audio::AudioTranscript tr;
+        tr.text = "hello";
+        tr.language = "en";
+        tr.words = {{"hello", 0, 400}};
+        return tr;
+    }
+
+    std::vector<tona::models::audio::AudioSpeakerSpan> diarize(const float*, size_t,
+                                                               const tona::models::audio::AudioRunOptions&) override {
+        if (gate_) gate_->enter_and_block();
+        return {{1, 0, 400, 0.9f}};
+    }
+
+private:
+    tona::models::audio::AudioRole role_;
+    Gate* gate_;
+};
+
+void test_in_use_not_evicted_and_last_used_refreshed() {
+    const tona::test::TempDir tmp("audio-inuse-evict");
+    const fs::path asr_file = tmp.path() / "parakeet-ultra" / "m.gguf";
+    const fs::path diar_file = tmp.path() / "audio" / "nemotron-3-diarization" / "d.gguf";
+    fs::create_directories(asr_file.parent_path());
+    fs::create_directories(diar_file.parent_path());
+    std::ofstream(asr_file) << "stub";
+    std::ofstream(diar_file) << "stub";
+
+    Gate asr_gate;
+    Gate diar_gate;
+    ServiceConfig cfg;
+    cfg.models_dir = tmp.path().string();
+    AudioService svc(cfg);
+    svc.set_model_loader_for_test([&](const std::string& path) -> std::unique_ptr<tona::models::audio::AudioModel> {
+        if (path.contains("nemotron"))
+            return std::make_unique<BlockingAudioModel>(tona::models::audio::AudioRole::Diarization, &diar_gate);
+        return std::make_unique<BlockingAudioModel>(tona::models::audio::AudioRole::Asr, &asr_gate);
+    });
+
+    const std::string wav = make_tiny_wav(1600, 16000);
+    TranscribeRequest req;
+    req.diarize = true;
+    AudioResult<TranscriptionResult> result;
+    std::thread worker([&] { result = svc.transcribe_bytes(wav, "clip.wav", req); });
+
+    // Hold ASR active longer than the idle window: evict_idle must NOT evict it while in use.
+    asr_gate.wait_enter();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    EXPECT(svc.evict_idle(std::chrono::milliseconds(20)) == 0);
+    EXPECT(svc.cached_backend_count() == 1);
+    asr_gate.release();
+
+    // Wait until diarizer is active; ASR just finished so its refreshed last_used protects it for a short window,
+    // while diarizer is actively protected by its in-use lease.
+    diar_gate.wait_enter();
+    EXPECT(svc.evict_idle(std::chrono::milliseconds(60)) == 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    // ASR is now idle > 20 ms and may evict, while the active diarizer MUST stay loaded.
+    EXPECT(svc.evict_idle(std::chrono::milliseconds(20)) == 1);
+    EXPECT(svc.cached_backend_count() == 0 && svc.has_diar_model());
+    diar_gate.release();
+
+    worker.join();
+    EXPECT(result.ok() && result.value.text == "hello");
+    // Diarizer completion refreshed diar_last_used_, so an immediate 60 ms eviction check must keep it loaded.
+    EXPECT(svc.evict_idle(std::chrono::milliseconds(60)) == 0);
+    EXPECT(svc.has_diar_model());
+    // Once truly idle past 60 ms, eviction succeeds cleanly.
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    EXPECT(svc.evict_idle(std::chrono::milliseconds(60)) == 1);
+    EXPECT(!svc.has_diar_model());
+}
+
 }  // namespace
 
 int main() {
@@ -289,5 +399,6 @@ int main() {
         test_native_audio_service_path();
         test_native_diarization_and_cache_eviction();
         test_cache_cap_and_unload_all();
+        test_in_use_not_evicted_and_last_used_refreshed();
     });
 }

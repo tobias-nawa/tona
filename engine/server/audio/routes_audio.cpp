@@ -182,7 +182,11 @@ void handle_transcriptions(ServerContext& ctx, const httplib::Request& req, http
 
 void register_audio_routes(ServerContext& ctx) {
     // Initialize AudioService once on the main thread before svr.listen() starts worker threads.
-    if (!ctx.audio) ctx.audio = std::make_shared<tona::audio::AudioService>();
+    if (!ctx.audio) {
+        tona::audio::ServiceConfig cfg;
+        cfg.models_dir = ctx.opt.models_dir;
+        ctx.audio = std::make_shared<tona::audio::AudioService>(std::move(cfg));
+    }
     // Allow up to max_audio_bytes plus multipart header overhead (default 256 MB + 4 MB) on the transport layer;
     // non-audio JSON routes enforce ctx.opt.max_json_body_bytes individually in register_gate and register_json_post.
     constexpr size_t kMultipartOverhead = 4ULL << 20;

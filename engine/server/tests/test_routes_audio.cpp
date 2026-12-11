@@ -339,6 +339,29 @@ void test_deep_json_rejected_before_parse() {
     EXPECT(ant_400 && ant_400->status == 400 && ant_400->body.contains("nesting"));
 }
 
+void test_register_audio_routes_propagates_models_dir() {
+    const tona::test::TempDir tmp("routes-audio-models-dir");
+    ServerContext ctx;
+    ctx.opt.models_dir = tmp.path().string();
+    register_audio_routes(ctx);
+    EXPECT(ctx.audio != nullptr);
+    EXPECT(ctx.audio->config().models_dir == tmp.path().string());
+}
+
+void test_count_tokens_null_slot_returns_503() {
+    AudioTestServer ts;
+    ts.ctx.ready = true;
+    // Active slot has null tok and chat (same state as an unloaded or embedding-only slot).
+    ts.start(true);
+
+    httplib::Client cli("127.0.0.1", ts.port);
+    const std::string body = R"({"model":"default","messages":[{"role":"user","content":"hello"}]})";
+    const auto res = cli.Post("/v1/messages/count_tokens", body, "application/json");
+    EXPECT(res && res->status == 503);
+    const json err = json::parse(res->body);
+    EXPECT(err["type"] == "error" && err["error"]["type"] == "overloaded_error");
+}
+
 }  // namespace
 
 int main() {
@@ -347,5 +370,7 @@ int main() {
         test_error_envelopes();
         test_json_body_cap_vs_audio();
         test_deep_json_rejected_before_parse();
+        test_register_audio_routes_propagates_models_dir();
+        test_count_tokens_null_slot_returns_503();
     });
 }

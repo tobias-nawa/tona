@@ -283,19 +283,12 @@ bool create_memory_bytestream(const MfApi& mf, std::string_view bytes, AudioCont
     return true;
 }
 
-bool configure_float_reader(const MfApi& mf, IMFSourceReader* reader, int& out_channels, int& out_rate) {
-    const auto all_streams = static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS);
+bool read_current_audio_format(IMFSourceReader* reader, int& out_channels, int& out_rate) {
     const auto first_audio = static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
-    if (FAILED(reader->SetStreamSelection(all_streams, FALSE))) return false;
-    if (FAILED(reader->SetStreamSelection(first_audio, TRUE))) return false;
-    ComPtr<IMFMediaType> partial;
-    if (FAILED(mf.create_media_type(partial.put()))) return false;
-    if (FAILED(partial->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio))) return false;
-    if (FAILED(partial->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_Float))) return false;
-    if (FAILED(reader->SetCurrentMediaType(first_audio, nullptr, partial.ptr))) return false;
-
     ComPtr<IMFMediaType> current;
     if (FAILED(reader->GetCurrentMediaType(first_audio, current.put()))) return false;
+    GUID subtype{};
+    if (FAILED(current->GetGUID(MF_MT_SUBTYPE, &subtype)) || !IsEqualGUID(subtype, MFAudioFormat_Float)) return false;
     UINT32 ch = 0;
     UINT32 rate = 0;
     const bool got = SUCCEEDED(current->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &ch)) &&
@@ -308,13 +301,51 @@ bool configure_float_reader(const MfApi& mf, IMFSourceReader* reader, int& out_c
     return true;
 }
 
-bool read_mf_samples(IMFSourceReader* reader, int channels, StreamingResampler& resampler) {
+bool configure_float_reader(const MfApi& mf, IMFSourceReader* reader, int& out_channels, int& out_rate) {
+    const auto all_streams = static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS);
+    const auto first_audio = static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
+    if (FAILED(reader->SetStreamSelection(all_streams, FALSE))) return false;
+    if (FAILED(reader->SetStreamSelection(first_audio, TRUE))) return false;
+    ComPtr<IMFMediaType> partial;
+    if (FAILED(mf.create_media_type(partial.put()))) return false;
+    if (FAILED(partial->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio))) return false;
+    if (FAILED(partial->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_Float))) return false;
+    if (FAILED(reader->SetCurrentMediaType(first_audio, nullptr, partial.ptr))) return false;
+    return read_current_audio_format(reader, out_channels, out_rate);
+}
+
+struct MfReadState {
+    int channels = 0;
+    int rate = 0;
+    size_t max_out = 0;
+    bool emitted = false;
+};
+
+bool apply_mf_media_type_change(IMFSourceReader* reader, MfReadState& state, StreamingResampler& resampler) {
+    int new_ch = 0;
+    int new_rate = 0;
+    if (!read_current_audio_format(reader, new_ch, new_rate)) return false;
+    if (new_ch == state.channels && new_rate == state.rate) return true;
+    // HE-AAC/SBR/PS streams announce the real output rate and channel count before emitting samples; reject
+    // incompatible format switches mid-stream instead of misinterpreting interleaved float frames.
+    if (state.emitted) return false;
+    state.channels = new_ch;
+    state.rate = new_rate;
+    resampler = StreamingResampler(state.rate, kTargetSampleRate, state.max_out);
+    return true;
+}
+
+bool read_mf_samples(IMFSourceReader* reader, MfReadState& state, StreamingResampler& resampler) {
     const auto first_audio = static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
     std::vector<float> mono;
     while (true) {
         DWORD flags = 0;
         ComPtr<IMFSample> sample;
         if (FAILED(reader->ReadSample(first_audio, 0, nullptr, &flags, nullptr, sample.put()))) return false;
+        if ((flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) != 0 &&
+            !apply_mf_media_type_change(reader, state, resampler)) {
+            return false;
+        }
         if ((flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0) break;
         if (!sample.ptr) continue;
         ComPtr<IMFMediaBuffer> buf;
@@ -322,14 +353,15 @@ bool read_mf_samples(IMFSourceReader* reader, int channels, StreamingResampler& 
         BYTE* raw = nullptr;
         DWORD cur_len = 0;
         if (FAILED(buf->Lock(&raw, nullptr, &cur_len))) return false;
-        const size_t frame_bytes = sizeof(float) * static_cast<size_t>(channels);
+        const size_t frame_bytes = sizeof(float) * static_cast<size_t>(state.channels);
         const size_t frames = static_cast<size_t>(cur_len) / frame_bytes;
         if (frames > 0) {
-            std::vector<float> aligned(frames * static_cast<size_t>(channels));
+            std::vector<float> aligned(frames * static_cast<size_t>(state.channels));
             std::memcpy(aligned.data(), raw, frames * frame_bytes);
-            mix_interleaved_to_mono(aligned.data(), frames, channels, mono);
+            mix_interleaved_to_mono(aligned.data(), frames, state.channels, mono);
             (void)buf->Unlock();
             if (!resampler.push(mono.data(), mono.size())) return false;
+            state.emitted = true;
         } else {
             (void)buf->Unlock();
         }
@@ -358,15 +390,15 @@ AudioResult<std::vector<float>> decode_platform_pcm16k(std::string_view bytes, c
                      "Media Foundation could not open the uploaded audio stream"};
         return res;
     }
-    int channels = 0;
-    int rate = 0;
-    if (!configure_float_reader(mf, reader.ptr, channels, rate)) {
+    MfReadState state;
+    state.max_out = std::min(max_output_samples, kMaxDecodedSamples);
+    if (!configure_float_reader(mf, reader.ptr, state.channels, state.rate)) {
         res.error = {AudioErrorKind::InvalidInput, "audio_decode_failed",
                      "Media Foundation could not decode the uploaded audio stream"};
         return res;
     }
-    StreamingResampler resampler(rate, kTargetSampleRate, std::min(max_output_samples, kMaxDecodedSamples));
-    const bool read_ok = read_mf_samples(reader.ptr, channels, resampler);
+    StreamingResampler resampler(state.rate, kTargetSampleRate, state.max_out);
+    const bool read_ok = read_mf_samples(reader.ptr, state, resampler);
     if (resampler.overflowed() || (read_ok && !resampler.finish())) {
         res.error = {AudioErrorKind::PayloadTooLarge, "audio_too_long",
                      "Decoded audio exceeds maximum supported duration"};

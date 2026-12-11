@@ -337,17 +337,20 @@ bool SessionStore::set_frozen(uint64_t id, Frozen f) {
     return true;
 }
 
-void SessionStore::set_recalled(uint64_t id, Recalled r) {
+bool SessionStore::set_recalled(uint64_t id, Recalled r, size_t expected_len, uint64_t expected_prefix) {
     std::lock_guard lk(mu_);
     const auto it = by_id_.find(id);
-    if (it == by_id_.end()) return;
+    if (it == by_id_.end()) return false;
     Session& s = *it->second;
+    if (expected_len == 0 || expected_len > s.hashes.size() || prefix_hash(s.hashes, expected_len) != expected_prefix)
+        return false;
     auto arc = std::make_shared<std::vector<ArchiveEntry>>(*s.archive);
     for (auto& e : *arc) {
         if (std::find(r.keys.begin(), r.keys.end(), e.key) != r.keys.end()) e.score = 1.0;
     }
     s.archive = std::move(arc);
     s.recalled = std::move(r);
+    return true;
 }
 
 std::optional<SummaryWork> SessionStore::next_work() const {

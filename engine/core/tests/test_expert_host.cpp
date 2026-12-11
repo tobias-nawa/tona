@@ -11,7 +11,9 @@
 #include <filesystem>
 #include <random>
 #include <string>
+#include <type_traits>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "core/experts/expert_order.h"
@@ -254,6 +256,53 @@ void test_profile(const std::string& dir) {
     EXPECT(backend::experts_by_count(nullptr, 4) == (std::vector<int>{0, 1, 2, 3}));
 }
 
+// Regression test (#802): ExpertOrder and ClassLru must be move-only so std::vector reallocation can never copy raw
+// std::list::iterator entries (Windows MSVC STL std::move_if_noexcept UAF crash).
+void test_expert_order_vector_reallocation() {
+    static_assert(!std::is_copy_constructible_v<backend::ExpertOrder>);
+    static_assert(!std::is_copy_assignable_v<backend::ExpertOrder>);
+    static_assert(!std::is_copy_constructible_v<backend::ClassLru>);
+    static_assert(!std::is_copy_assignable_v<backend::ClassLru>);
+
+    struct LoanWrap {
+        int layer = 0;
+        backend::ExpertOrder saved;
+    };
+    static_assert(!std::is_copy_constructible_v<LoanWrap>);
+    static_assert(!std::is_copy_assignable_v<LoanWrap>);
+
+    for (const bool classlru : {false, true}) {
+        std::vector<LoanWrap> loans;
+        // Force multiple vector reallocations while every ExpertOrder holds live list iterators.
+        for (int i = 0; i < 32; ++i) {
+            const int base = (i % 12) * 5;  // keep expert ids in [0, 64) for ClassLru(64)
+            backend::ExpertOrder order = make_cache(4, classlru);
+            order.add_front(base + 0, order.take_slot());
+            order.add_front(base + 1, order.take_slot());
+            order.add_back(base + 2, order.take_slot());
+            order.add_front(base + 3, order.take_slot());
+            loans.push_back(LoanWrap{i, std::move(order)});
+        }
+        // Move loans into a fresh vector (as pf_loans_.insert + pf_return_loans does) and exercise touch() + eviction.
+        std::vector<LoanWrap> returned;
+        returned.insert(returned.begin(), std::make_move_iterator(loans.begin()), std::make_move_iterator(loans.end()));
+        for (int i = 0; i < 32; ++i) {
+            const int base = (i % 12) * 5;
+            backend::ExpertOrder restored = std::move(returned[static_cast<size_t>(i)].saved);
+            EXPECT(restored.where.size() == 4);
+            const auto it = restored.where.find(base + 2);
+            EXPECT(it != restored.where.end());
+            restored.credit({base + 2});
+            restored.touch(it);
+            restored.tick(1);
+            const int slot = restored.take_slot();
+            EXPECT(slot >= 0 && slot < 4);
+            restored.add_front(base + 4, slot);
+            EXPECT(restored.where.size() == 4 && restored.where.contains(base + 4));
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -261,6 +310,7 @@ int main() {
         std::mt19937 rng(3);
         for (int i = 0; i < 5000; i++) split_case(rng);
         for (uint32_t s = 1; s <= 6; s++) assign_run(s % 2 == 0, s);
+        test_expert_order_vector_reallocation();
         test::TempDir dir("expert-host");
         test_profile(dir.path().string());
     });

@@ -373,6 +373,8 @@ void register_anthropic_routes(ServerContext& ctx) {
             try {
                 if (body.is_discarded()) throw std::invalid_argument("invalid JSON request");
                 const Request q = from_anthropic(body, ctx.opt.think_default);
+                if (!slot->tok || !slot->chat)
+                    return send_error(res, 503, anthropic_error("overloaded_error", "model engine not ready"));
                 res.set_content(json({{"input_tokens", prompt_of(*slot, q).size()}}).dump(), "application/json");
             } catch (const std::exception& e) {
                 send_error(res, 400, anthropic_error("invalid_request_error", e.what()));

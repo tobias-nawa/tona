@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -13,6 +14,10 @@
 #include <vector>
 
 #include "media/audio/types.h"
+
+namespace tona::models::audio {
+class AudioModel;
+}  // namespace tona::models::audio
 
 namespace tona::audio {
 
@@ -70,17 +75,64 @@ public:
     bool has_diar_model() const;
     size_t diar_load_count() const;
 
+    using ModelLoader = std::function<std::unique_ptr<tona::models::audio::AudioModel>(const std::string&)>;
+    void set_model_loader_for_test(ModelLoader loader);
+
 private:
     struct SharedDiarizer;
+    class BackendLease {
+    public:
+        BackendLease() = default;
+        BackendLease(AudioService* svc, std::string id, std::shared_ptr<AudioBackend> backend);
+        BackendLease(const BackendLease&) = delete;
+        BackendLease& operator=(const BackendLease&) = delete;
+        BackendLease(BackendLease&& other) noexcept;
+        BackendLease& operator=(BackendLease&& other) noexcept;
+        ~BackendLease();
+
+        AudioBackend* operator->() const { return backend_.get(); }
+        explicit operator bool() const { return backend_ != nullptr; }
+
+    private:
+        void release() noexcept;
+
+        AudioService* svc_ = nullptr;
+        std::string id_;
+        std::shared_ptr<AudioBackend> backend_;
+    };
+
+    class DiarizerLease {
+    public:
+        DiarizerLease() = default;
+        DiarizerLease(AudioService* svc, std::shared_ptr<SharedDiarizer> diar);
+        DiarizerLease(const DiarizerLease&) = delete;
+        DiarizerLease& operator=(const DiarizerLease&) = delete;
+        DiarizerLease(DiarizerLease&& other) noexcept;
+        DiarizerLease& operator=(DiarizerLease&& other) noexcept;
+        ~DiarizerLease();
+
+        SharedDiarizer* operator->() const { return diar_.get(); }
+        explicit operator bool() const { return diar_ != nullptr; }
+
+    private:
+        void release() noexcept;
+
+        AudioService* svc_ = nullptr;
+        std::shared_ptr<SharedDiarizer> diar_;
+    };
+
     struct CacheEntry {
         std::shared_ptr<AudioBackend> backend;
         std::chrono::steady_clock::time_point last_used;
+        size_t in_use = 0;
     };
 
-    AudioResult<std::shared_ptr<AudioBackend>> get_backend(const std::string& model_id);
+    AudioResult<BackendLease> get_backend(const std::string& model_id);
     AudioResult<std::shared_ptr<AudioBackend>> create_backend_locked(const std::string& asr_path) const;
-    AudioResult<std::shared_ptr<SharedDiarizer>> get_diarizer();
+    AudioResult<DiarizerLease> get_diarizer();
     AudioResult<std::vector<SpeakerSpan>> diarize_native(const std::vector<float>& pcm16k, int max_speakers);
+    void release_backend(const std::string& id, const std::shared_ptr<AudioBackend>& backend) noexcept;
+    void release_diarizer(const std::shared_ptr<SharedDiarizer>& diar) noexcept;
     size_t evict_idle_locked(std::chrono::milliseconds max_idle, std::chrono::steady_clock::time_point now);
     void touch_order_locked(const std::string& id);
 
@@ -88,10 +140,12 @@ private:
     size_t max_cached_ = 1;
     mutable std::mutex mu_;
     std::shared_ptr<AudioBackend> injected_;
+    ModelLoader model_loader_;
     std::map<std::string, CacheEntry> cache_;
     std::vector<std::string> cache_order_;
     std::shared_ptr<SharedDiarizer> diar_model_;
     std::chrono::steady_clock::time_point diar_last_used_{};
+    size_t diar_in_use_ = 0;
     size_t diar_loads_ = 0;
 };
 

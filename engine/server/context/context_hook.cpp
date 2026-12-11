@@ -280,8 +280,9 @@ void ContextHook::rewrite(const ModelSlot& slot, Request& q, const context::Sess
     const size_t overhead = count(q.tools.dump()) + 64;
     const context::Snapshot snap = store_.observe(q.msgs, count, scope);
     context::Compacted c = context::compact(snap, q.msgs, overhead, params, count);
-    if (c.recall_changed && !c.fresh) {
-        store_.set_recalled(snap.id, c.recalled);
+    if (c.recall_changed && !c.fresh &&
+        store_.set_recalled(snap.id, c.recalled, snap.hashes.size(),
+                            context::prefix_hash(snap.hashes, snap.hashes.size()))) {
         recalls_++;
     }
     if (c.fresh) {
