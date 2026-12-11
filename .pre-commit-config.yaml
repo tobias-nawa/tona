@@ -151,6 +151,14 @@ repos:
         pass_filenames: false
         files: ^(data/modeldb/offer(\.schema)?\.json|toolchain/models\.toml|data/modeldb/models/.*\.json|docs/hardware/.*|research/.*)$
 
+      # Cross-file consistency across toolchain/models.toml, data/modeldb/models/*.json, and data/modeldb/offer.json.
+      - id: modeldb-sync
+        name: modeldb sync (models.toml, modeldb records, and offer.json consistency)
+        language: python
+        entry: python tools/gates/modeldb_sync.py
+        pass_filenames: false
+        files: ^(toolchain/models\.toml|data/modeldb/(offer|schema)\.json|data/modeldb/models/.*\.json)$
+
       # BENCHMARKS.md is generated from research/measurements/*.row.md (tools/gates/benchmarks.py).
       # Fix with: python3 tools/gates/benchmarks.py (or `just benchmarks`)
       - id: benchmarks

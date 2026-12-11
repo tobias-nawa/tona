@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Start: sign in with the token from the link, then wire the panels, the chat and the dialogs.
+// Start: sign in with the token from the link, then mount panels onto the shared router and event bus.
 import { api } from "./api.js";
 import { DictationController, insertAtCursor } from "./audio-dictate.js";
 import { AudioTranscriptPanel } from "./audio-transcript.js";
@@ -9,238 +9,128 @@ import { Canvas } from "./canvas.js";
 import { ChatView } from "./chat.js";
 import { ModelSwitcher } from "./composer-models.js";
 import { wireDialogs, wireGlobalKeys } from "./dialogs.js";
-import { ChatList } from "./list.js";
 import { Documents } from "./documents.js";
 import { EngineControl } from "./engine.js";
 import { KnowledgeGraph } from "./graph.js";
+import { initI18n, t } from "./i18n.js";
+import { ChatList } from "./list.js";
 import { Notes } from "./notes.js";
+import { showOnboarding } from "./onboarding.js";
+import { createRouter } from "./router.js";
 import { Scheduled } from "./scheduled.js";
 import { Search } from "./search.js";
+import { SettingsPanels } from "./settings.js";
 import { ShellChrome } from "./shell.js";
 import { Sources } from "./sources.js";
 import { initTheme } from "./theme.js";
-import { initI18n, t } from "./i18n.js";
-import { showOnboarding } from "./onboarding.js";
 import { ThinkingControl } from "./thinking-control.js";
 import { Todos } from "./todos.js";
-import { SettingsPanels } from "./settings.js";
 import { UpdateBanner } from "./update-banner.js";
 
 const $ = (id) => document.getElementById(id);
 
+const KIND_TO_SECTION = {
+  note: "notes",
+  chat: "chats",
+  document: "documents",
+  source: "sources",
+};
+
 let current = null; // id of the open chat, or null for a new one
-const list = new ChatList(open);
-let audioPanel = null;
-const notes = new Notes(screen, (file) => {
-  if (selectTab) {
-    selectTab("chats");
-  }
-  screen("chat");
-  audioPanel?.openFile(file);
-});
-const canvas = new Canvas({
-  onOpen: () => shell.setCanvas(true),
-  onCountChange: (n) => {
-    const el = $("canvas-toggle-count");
-    if (el) {
-      el.textContent = n > 0 ? String(n) : "";
+
+const router = createRouter({
+  onBeforeTab: (name) => {
+    shell.closeChatMenu();
+    if (name !== "chats") {
+      shell.setCanvas(false);
     }
+    batchJobs.setPaneVisible(false);
   },
+  onAfterSection: () => shell.syncRail(),
+});
+
+const screen = (name) => router.setScreen(name);
+const nav = (target) => router.navigate(target);
+const emit = (event, detail) => router.emit(event, detail);
+
+const shell = new ShellChrome({
+  onOpenScheduled: () => nav({ section: "scheduled" }),
+  onOpenSettings: () => nav({ section: "settings" }),
+  onPhoneMenu: () => screen("list"),
+  onOpenCanvasSheet: () => canvas.draw(),
+});
+
+const list = new ChatList((id) => nav({ section: "chats", id }));
+const notes = new Notes(screen, (file) => nav({ section: "audio", file }));
+const canvas = new Canvas({
+  onOpen: () => emit("canvas:open"),
+  onCountChange: (n) => emit("canvas:count", n),
   onNoteInserted: async (path, openNow) => {
-    if (notes.loaded) {
-      await notes.loadTree();
-    }
     if (openNow && path) {
-      if (pickSection) {
-        pickSection("notes");
-      }
-      await notes.show();
-      await notes.open(path);
+      await nav({ section: "notes", id: path, reload: true });
+    } else {
+      emit("notes:changed");
     }
   },
 });
 const docs = new Documents(screen, async (chatId) => {
   const { chats } = await api.chats();
   list.set(chats);
-  await open(chatId);
+  await nav({ section: "chats", id: chatId });
 });
 const sources = new Sources(screen);
-let selectTab = null;
-let pickSection = null;
 const todos = new Todos({
-  openNote: async (path) => {
-    if (pickSection) pickSection("notes");
-    await notes.show();
-    await notes.open(path);
-  },
-  openDocument: async (id) => {
-    docs.view = "all";
-    docs.docType = "";
-    if (pickSection) pickSection("documents");
-    await docs.show();
-    await docs.open(id, true);
-  },
-  onNoteChanged: () => (notes.loaded ? notes.loadTree() : null),
-});
-const shell = new ShellChrome({
-  onOpenScheduled: () => scheduled.openView(""),
-  onOpenSettings: () => openSettings(),
-  onPhoneMenu: () => screen("list"),
-  onOpenCanvasSheet: () => canvas.draw(),
-});
-const scheduled = new Scheduled({
-  onOpenView: () => {
-    shell.closeChatMenu();
-    shell.setCanvas(false);
-    $("app").dataset.section = "scheduled";
-    screen("scheduled");
-    shell.syncRail();
-    if (scheduled.filter === "batch") {
-      batchJobs.setPaneVisible(true);
-    }
-  },
-  onOpenNote: async (path) => {
-    if (pickSection) {
-      pickSection("notes");
-    }
-    await notes.show();
-    await notes.open(path);
-  },
-  onBack: () => {
-    if (pickSection) {
-      pickSection("chats");
-    }
-    screen("list");
-  },
-  onShowBatch: (on) => batchJobs.setPaneVisible(on),
-  onDrawerOpen: (mode) => batchJobs.setMode(mode),
+  openNote: (id) => nav({ section: "notes", id }),
+  openDocument: (id) => nav({ section: "documents", id }),
+  onNoteChanged: () => emit("notes:changed"),
 });
 const batchJobs = new BatchJobs({
-  onStarted: () => {
-    scheduled.closeDrawer();
-    scheduled.setFilter("batch");
-  },
+  onStarted: () => emit("batch:started"),
+});
+const scheduled = new Scheduled({
+  onOpenView: () => activateOverlay("scheduled", { keepBatch: scheduled.filter === "batch" }),
+  onOpenNote: (id) => nav({ section: "notes", id }),
+  onBack: () => router.pickTab("chats"),
+  onShowBatch: (on) => emit("batch:pane", on),
+  onDrawerOpen: (mode) => emit("batch:mode", mode),
 });
 const knowledge = new KnowledgeGraph({
-  onOpenView: () => {
-    shell.closeChatMenu();
-    shell.setCanvas(false);
-    batchJobs.setPaneVisible(false);
-    $("app").dataset.section = "knowledge";
-    screen("knowledge");
-    shell.syncRail();
-  },
-  onBack: () => {
-    if (pickSection) {
-      pickSection("chats");
-    }
-    screen("list");
-  },
-  onOpenSourceItem: async (src) => {
-    if (!src || !src.source_id) {
-      return;
-    }
-    const target = src.target_kind || src.source_kind;
-    if (target === "note") {
-      if (pickSection) {
-        pickSection("notes");
-      }
-      await notes.show();
-      await notes.open(src.source_id);
-    } else if (target === "document") {
-      docs.view = "all";
-      docs.docType = "";
-      if (pickSection) {
-        pickSection("documents");
-      }
-      await docs.show();
-      await docs.open(src.source_id, true);
-    } else if (target === "chat") {
-      if (pickSection) {
-        pickSection("chats");
-      }
-      await open(src.source_id);
-    } else if (target === "source") {
-      if (pickSection) {
-        pickSection("sources");
-      }
-      await sources.show();
-      await sources.pick(src.source_id);
-    }
-  },
+  onOpenView: () => activateOverlay("knowledge"),
+  onBack: () => router.pickTab("chats"),
+  onOpenSourceItem: (src) => openKindTarget(src?.target_kind || src?.source_kind, src?.source_id),
 });
-const engine = new EngineControl(() => {
-  if (view.noticeKind === "engine") {
-    view.notice("");
-  }
-  models.refresh();
-});
+const engine = new EngineControl(() => emit("engine:ready"));
+const thinking = new ThinkingControl();
 const view = new ChatView({
   ensureChat,
   canvas: {
     can: () => canvas.canJump(),
-    jump: (t) => canvas.jump(t),
-    changed: () => {
-      canvas.reload();
-      shell.setCanvas(true);
-    },
+    jump: (target) => canvas.jump(target),
+    changed: () => emit("canvas:changed"),
   },
-  updated: (meta) => {
-    list.upsert(meta);
-    view.chatTitle = meta.title;
-    $("chat-title").textContent = meta.title;
-    canvas.setTitle(meta.title);
-  },
-  reload: (id) => (id === current ? open(id, true) : null),
-  engineDown: () => checkEngine(),
-  noteSaved: () => (notes.loaded ? notes.loadTree() : null),
-  onStreaming: (on) => engine.setStreaming(on),
-  onNewChat: () => newChat(),
-  onAudioFile: (file) => audioPanel?.openFile(file),
-  onWebSources: () => sources.load(),
-  onWebSettings: () => sources.loadWebAuto(),
-  openSource: async (id) => {
-    if (pickSection) {
-      pickSection("sources");
-    }
-    await sources.show();
-    await sources.pick(id);
-  },
-  openDocument: async (id, page = null) => {
-    docs.view = "all";
-    docs.folder = "";
-    docs.docType = "";
-    if (pickSection) {
-      pickSection("documents");
-    }
-    await docs.show();
-    await docs.open(id, true, page);
-  },
-  openNote: async (path) => {
-    if (pickSection) {
-      pickSection("notes");
-    }
-    await notes.show();
-    await notes.open(path);
-  },
-  onScheduleChanged: () => scheduled.refresh(),
-  onTodoChanged: () => (todos.loaded ? todos.refresh() : todos.refreshCount()),
+  updated: (meta) => emit("chat:updated", meta),
+  reload: (id) => (id === current ? openChat(id, true) : null),
+  engineDown: () => emit("engine:refresh"),
+  noteSaved: () => emit("notes:changed"),
+  onStreaming: (on) => emit("engine:streaming", on),
+  onNewChat: () => nav({ section: "chats", action: "new" }),
+  onAudioFile: (file) => emit("audio:open", file),
+  onWebSources: () => emit("sources:changed"),
+  onWebSettings: () => emit("sources:web-settings"),
+  openSource: (id) => nav({ section: "sources", id }),
+  openDocument: (id, page = null) => nav({ section: "documents", id, page }),
+  openNote: (id) => nav({ section: "notes", id }),
+  onScheduleChanged: () => emit("scheduled:changed"),
+  onTodoChanged: () => emit("todos:changed"),
   getThinkingEffort: () => thinking.value(),
 });
-audioPanel = new AudioTranscriptPanel({
-  onInsertChat: (text) => {
-    insertAtCursor($("input"), text);
-    view.grow();
-  },
-  onSavedNote: async (path) => {
+const audioPanel = new AudioTranscriptPanel({
+  onInsertChat: (text) => emit("chat:insert-text", text),
+  onSavedNote: async (id) => {
     audioPanel.clear();
-    if (pickSection) {
-      pickSection("notes");
-    }
-    await notes.loadTree();
-    await notes.open(path);
+    await nav({ section: "notes", id, reload: true });
   },
-  onError: (msg) => view.notice(msg),
+  onError: (msg) => emit("chat:notice", msg),
 });
 new DictationController({
   button: $("mic-btn"),
@@ -249,15 +139,164 @@ new DictationController({
   stopBtn: $("rec-stop"),
   cancelBtn: $("rec-cancel"),
   target: $("input"),
-  onError: (msg) => view.notice(msg),
+  onError: (msg) => emit("chat:notice", msg),
 });
 const models = new ModelSwitcher({
-  onSwitched: () => checkEngine(),
-  onError: (msg) => view.notice(msg),
+  onSwitched: () => emit("engine:refresh"),
+  onError: (msg) => emit("chat:notice", msg),
 });
-const thinking = new ThinkingControl();
 const updateBanner = new UpdateBanner();
 const settingsPanels = new SettingsPanels();
+
+function activateOverlay(section, { remember = false, keepCanvas = false, keepBatch = false } = {}) {
+  if (remember) {
+    shell.rememberView();
+  }
+  shell.closeChatMenu();
+  if (!keepCanvas) {
+    shell.setCanvas(false);
+  }
+  if (!keepBatch) {
+    batchJobs.setPaneVisible(false);
+  }
+  router.setSection(section);
+  screen(section);
+  shell.syncRail();
+  if (keepBatch) {
+    batchJobs.setPaneVisible(true);
+  }
+}
+
+function showTabContent(name) {
+  if (name === "todos") return todos.show();
+  if (name === "notes") return notes.show();
+  if (name === "documents") return docs.show();
+  if (name === "sources") return sources.show();
+  return null;
+}
+
+function selectTabWithContent(name) {
+  router.selectTab(name);
+  showTabContent(name);
+}
+
+function restoreView() {
+  shell.restoreView(selectTabWithContent, screen);
+}
+
+function openKindTarget(kind, id) {
+  const section = KIND_TO_SECTION[kind];
+  if (!section || !id) {
+    return null;
+  }
+  return nav({ section, id });
+}
+
+function registerRoutes() {
+  router.register("chats", async ({ id, reload = false, action } = {}) => {
+    if (action === "new") {
+      newChat();
+      return;
+    }
+    if (id) {
+      await openChat(id, reload);
+      return;
+    }
+    router.pickTab("chats");
+  });
+  router.register("todos", async () => {
+    router.pickTab("todos");
+    await todos.show();
+  });
+  router.register("notes", async ({ id, reload = false } = {}) => {
+    router.pickTab("notes");
+    if (reload) {
+      await notes.loadTree();
+    } else {
+      await notes.show();
+    }
+    if (id) {
+      await notes.open(id);
+    }
+  });
+  router.register("documents", async ({ id, page = null } = {}) => {
+    if (id) {
+      docs.view = "all";
+      docs.folder = "";
+      docs.docType = "";
+    }
+    router.pickTab("documents");
+    await docs.show();
+    if (id) {
+      await docs.open(id, true, page);
+    }
+  });
+  router.register("sources", async ({ id } = {}) => {
+    router.pickTab("sources");
+    await sources.show();
+    if (id) {
+      await sources.pick(id);
+    }
+  });
+  router.register("scheduled", ({ id = "" } = {}) => scheduled.openView(id));
+  router.register("knowledge", () => knowledge.openView());
+  router.register("settings", () => {
+    activateOverlay("settings", { remember: true, keepCanvas: true });
+    engine.refresh();
+    sources.loadForget();
+    settingsPanels.load();
+  });
+  router.register("audio", ({ file } = {}) => {
+    router.selectTab("chats");
+    screen("chat");
+    audioPanel.openFile(file);
+  });
+}
+
+function wireBusEvents() {
+  router.on("notes:changed", () => (notes.loaded ? notes.loadTree() : null));
+  router.on("todos:changed", () => (todos.loaded ? todos.refresh() : todos.refreshCount()));
+  router.on("scheduled:changed", () => scheduled.refresh());
+  router.on("sources:changed", () => sources.load());
+  router.on("sources:web-settings", () => sources.loadWebAuto());
+  router.on("canvas:open", () => shell.setCanvas(true));
+  router.on("canvas:changed", () => {
+    canvas.reload();
+    shell.setCanvas(true);
+  });
+  router.on("canvas:count", (n) => {
+    const el = $("canvas-toggle-count");
+    if (el) {
+      el.textContent = n > 0 ? String(n) : "";
+    }
+  });
+  router.on("engine:refresh", () => engine.refresh());
+  router.on("engine:ready", () => {
+    if (view.noticeKind === "engine") {
+      view.notice("");
+    }
+    models.refresh();
+  });
+  router.on("engine:streaming", (on) => engine.setStreaming(on));
+  router.on("chat:updated", (meta) => {
+    list.upsert(meta);
+    view.chatTitle = meta.title;
+    $("chat-title").textContent = meta.title;
+    canvas.setTitle(meta.title);
+  });
+  router.on("chat:notice", (msg) => view.notice(msg));
+  router.on("chat:insert-text", (text) => {
+    insertAtCursor($("input"), text);
+    view.grow();
+  });
+  router.on("audio:open", (file) => audioPanel.openFile(file));
+  router.on("batch:pane", (on) => batchJobs.setPaneVisible(on));
+  router.on("batch:mode", (mode) => batchJobs.setMode(mode));
+  router.on("batch:started", () => {
+    scheduled.closeDrawer();
+    scheduled.setFilter("batch");
+  });
+}
 
 // signIn sends the token of the link once and removes it from the address bar and the history entry.
 async function signIn() {
@@ -292,12 +331,7 @@ async function ensureChat() {
   return chat.id;
 }
 
-// screen picks what a phone shows (chat, list, notes, sources); the desktop shows everything at once.
-function screen(name) {
-  $("app").dataset.screen = name;
-}
-
-async function open(id, isReload = false) {
+async function openChat(id, isReload = false) {
   if (!isReload && id !== current) {
     view.cancelForSwitch();
   }
@@ -307,11 +341,7 @@ async function open(id, isReload = false) {
     list.select(id);
     await canvas.open(id, chat.title);
     view.show(chat);
-    if (selectTab) {
-      selectTab("chats");
-    } else {
-      $("app").dataset.section = "chats";
-    }
+    router.selectTab("chats");
     screen("chat");
   } catch (err) {
     view.notice(err.message);
@@ -325,124 +355,9 @@ function newChat() {
   canvas.open(null, "");
   view.show(null);
   view.notice("");
-  if (selectTab) {
-    selectTab("chats");
-  } else {
-    $("app").dataset.section = "chats";
-  }
+  router.selectTab("chats");
   screen("chat");
   $("input").focus();
-}
-
-function checkEngine() {
-  return engine.refresh();
-}
-
-// openHit shows a search hit in its own area.
-async function openHit(hit, pick) {
-  if (hit.kind === "note") {
-    pick("notes");
-    await notes.show();
-    await notes.open(hit.src);
-  } else if (hit.kind === "chat") {
-    pick("chats");
-    await open(hit.src);
-  } else if (hit.kind === "document") {
-    pick("documents");
-    await docs.show();
-    await docs.open(hit.src, true);
-  } else if (hit.kind === "source") {
-    pick("sources");
-    await sources.show();
-    await sources.pick(hit.src);
-  }
-}
-
-function tabs() {
-  const all = ["chats", "todos", "notes", "documents", "sources"];
-  const isTabVisible = (name) => {
-    const el = $(`tab-${name}`);
-    return Boolean(el && getComputedStyle(el).display !== "none");
-  };
-  const syncTabIndexes = (activeName) => {
-    const visible = all.filter(isTabVisible);
-    const focusTarget = visible.includes(activeName) ? activeName : (visible[0] || all[0]);
-    for (const name of all) {
-      const el = $(`tab-${name}`);
-      el.setAttribute("aria-selected", String(name === activeName));
-      el.tabIndex = name === focusTarget ? 0 : -1;
-    }
-  };
-  const setTab = (name) => {
-    shell.closeChatMenu();
-    if (name !== "chats") {
-      shell.setCanvas(false);
-    }
-    batchJobs.setPaneVisible(false);
-    $("app").dataset.section = name;
-    if (name === "todos") {
-      todos.show();
-    } else if (name === "notes") {
-      notes.show();
-    } else if (name === "documents") {
-      docs.show();
-    } else if (name === "sources") {
-      sources.show();
-    }
-    syncTabIndexes(name);
-    shell.syncRail();
-  };
-  const pick = (name) => {
-    setTab(name);
-    screen(name === "chats" ? "list" : name);
-  };
-  selectTab = setTab;
-  pickSection = pick;
-  window.matchMedia?.("(min-width: 761px)")?.addEventListener?.("change", () => {
-    syncTabIndexes($("app").dataset.section || "chats");
-  });
-  new Search((hit) => openHit(hit, pick), {
-    onOpenView: () => {
-      shell.rememberView();
-      shell.closeChatMenu();
-      batchJobs.setPaneVisible(false);
-      $("app").dataset.section = "search";
-      screen("search");
-      shell.syncRail();
-    },
-    onCloseView: () => shell.restoreView(selectTab, screen),
-  });
-  all.forEach((t) => {
-    const tab = $(`tab-${t}`);
-    tab.addEventListener("click", () => pick(t));
-    tab.addEventListener("keydown", (ev) => {
-      const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 1, ArrowUp: -1 }[ev.key];
-      if (!step) {
-        return;
-      }
-      ev.preventDefault();
-      const visible = all.filter(isTabVisible);
-      const idx = visible.indexOf(t);
-      if (idx < 0 || visible.length === 0) {
-        return;
-      }
-      const next = visible[(idx + step + visible.length) % visible.length];
-      pick(next);
-      $(`tab-${next}`).focus();
-    });
-  });
-}
-
-function openSettings() {
-  shell.rememberView();
-  shell.closeChatMenu();
-  batchJobs.setPaneVisible(false);
-  $("app").dataset.section = "settings";
-  screen("settings");
-  shell.syncRail();
-  checkEngine();
-  sources.loadForget();
-  settingsPanels.load();
 }
 
 async function start() {
@@ -452,18 +367,26 @@ async function start() {
     return;
   }
   const i18nState = await initI18n();
+  registerRoutes();
+  wireBusEvents();
   $("app").hidden = false;
   $("scheduled-open").hidden = false;
   $("knowledge-open").hidden = false;
   $("search-open").hidden = false;
   $("settings-open").hidden = false;
-  $("scheduled-open").addEventListener("click", () => scheduled.openView(""));
-  $("knowledge-open").addEventListener("click", () => knowledge.openView());
-  tabs();
+  $("scheduled-open").addEventListener("click", () => nav({ section: "scheduled" }));
+  $("knowledge-open").addEventListener("click", () => nav({ section: "knowledge" }));
+  router.wireTabs();
+  new Search((hit) => openKindTarget(hit.kind, hit.src), {
+    onOpenView: () => activateOverlay("search", { remember: true, keepCanvas: true }),
+    onCloseView: restoreView,
+  });
   wireDialogs({
-    api, view, list, shell, openSettings, newChat,
+    api, view, list, shell,
+    openSettings: () => nav({ section: "settings" }),
+    newChat,
     getCurrent: () => current,
-    restoreView: () => shell.restoreView(selectTab, screen),
+    restoreView,
   });
   $("new-chat").addEventListener("click", newChat);
   wireGlobalKeys(view, newChat);
@@ -479,7 +402,7 @@ async function start() {
     view.notice(chatsErr);
   }
   showOnboarding(i18nState, () => $("input")?.focus());
-  checkEngine().then(() => {
+  engine.refresh().then(() => {
     if (!models.loaded) {
       models.refresh();
     }

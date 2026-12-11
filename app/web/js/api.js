@@ -2,51 +2,10 @@
 // SPDX-License-Identifier: MIT
 // Calls to tona-app. Every request carries the X-Tona-App header the server demands; the session is an HttpOnly
 // cookie, so no script ever holds a secret.
-import { readSSEStream } from "./sse.js";
+import { ApiError, call, json, postForm, postRaw, q, saveBlob, setStatusErrorFormatter, sid, stream } from "./api-http.js";
+import { backupApi, docsApi } from "./api-documents.js";
 
-export class ApiError extends Error {
-  constructor(status, code, message, data = null) {
-    super(message);
-    this.status = status;
-    this.code = code;
-    this.data = data;
-  }
-}
-
-async function call(method, path, body, signal) {
-  const init = { method, headers: { "X-Tona-App": "1" }, credentials: "same-origin", signal };
-  if (body !== undefined) {
-    init.headers["Content-Type"] = "application/json";
-    init.body = JSON.stringify(body);
-  }
-  const res = await fetch(path, init);
-  if (!res.ok) {
-    throw await errorOf(res);
-  }
-  return res;
-}
-
-let formatStatusError = (status) => `tona-app answered ${status}`;
-
-export function setStatusErrorFormatter(fn) {
-  if (typeof fn === "function") {
-    formatStatusError = fn;
-  }
-}
-
-async function errorOf(res) {
-  try {
-    const body = await res.json();
-    return new ApiError(res.status, body.error || "error", body.message || res.statusText, body);
-  } catch {
-    return new ApiError(res.status, "error", formatStatusError(res.status));
-  }
-}
-
-async function json(method, path, body) {
-  const res = await call(method, path, body);
-  return res.status === 204 ? null : res.json();
-}
+export { ApiError, backupApi, docsApi, saveBlob, setStatusErrorFormatter, stream };
 
 export const api = {
   signIn: (token) => json("POST", "/api/session", { token }),
@@ -59,18 +18,18 @@ export const api = {
   engineYield: () => json("POST", "/api/engine/yield", {}),
   chats: () => json("GET", "/api/chats"),
   createChat: () => json("POST", "/api/chats", { title: "" }),
-  chat: (id) => json("GET", `/api/chats/${encodeURIComponent(id)}`),
-  rename: (id, title) => json("PATCH", `/api/chats/${encodeURIComponent(id)}`, { title }),
-  compact: (id) => json("POST", `/api/chats/${encodeURIComponent(id)}/compact`, {}),
-  setMessageScope: (id, index, scope) => json("PATCH", `/api/chats/${encodeURIComponent(id)}/messages/${index}/scope`, { scope }),
+  chat: (id) => json("GET", `/api/chats/${sid(id)}`),
+  rename: (id, title) => json("PATCH", `/api/chats/${sid(id)}`, { title }),
+  compact: (id) => json("POST", `/api/chats/${sid(id)}/compact`, {}),
+  setMessageScope: (id, index, scope) => json("PATCH", `/api/chats/${sid(id)}/messages/${index}/scope`, { scope }),
   setAttachmentScope: (id, index, attachmentIndex, scope) =>
-    json("PATCH", `/api/chats/${encodeURIComponent(id)}/messages/${index}/scope`, { scope, attachment_index: attachmentIndex }),
-  remove: (id) => json("DELETE", `/api/chats/${encodeURIComponent(id)}`),
+    json("PATCH", `/api/chats/${sid(id)}/messages/${index}/scope`, { scope, attachment_index: attachmentIndex }),
+  remove: (id) => json("DELETE", `/api/chats/${sid(id)}`),
   updateStatus: () => json("GET", "/api/update-status"),
   licenses: () => json("GET", "/api/licenses"),
   devicesInfo: () => json("GET", "/api/devices/info"),
   devices: () => json("GET", "/api/devices"),
-  revokeDevice: (id) => json("DELETE", `/api/devices/${encodeURIComponent(id)}`),
+  revokeDevice: (id) => json("DELETE", `/api/devices/${sid(id)}`),
   createPair: () => json("POST", "/api/pair/create", {}),
   revokeAllSessions: () => json("POST", "/api/sessions/revoke-all", {}),
   i18n: (locale = "") => json("GET", locale ? `/api/i18n?${q({ locale })}` : "/api/i18n"),
@@ -79,9 +38,7 @@ export const api = {
 };
 
 // search answers the search field with hits of every kind, a few per kind.
-api.search = async (query, signal) => (await call("GET", `/api/search?${new URLSearchParams({ q: query })}`, undefined, signal)).json();
-
-const q = (params) => new URLSearchParams(params).toString();
+api.search = async (query, signal) => (await call("GET", `/api/search?${q({ q: query })}`, undefined, signal)).json();
 
 // The notes. Page paths travel in the query or the body, never in the URL path.
 export const notesApi = {
@@ -111,110 +68,18 @@ export const scheduledApi = {
   list: () => json("GET", "/api/scheduled"),
   parse: (text) => json("POST", "/api/scheduled/parse", { text }),
   create: (body) => json("POST", "/api/scheduled", body),
-  update: (id, body) => json("PATCH", `/api/scheduled/${encodeURIComponent(id)}`, body),
-  remove: (id) => json("DELETE", `/api/scheduled/${encodeURIComponent(id)}`),
-  done: (id) => json("POST", `/api/scheduled/${encodeURIComponent(id)}/done`, {}),
-  later: (id, minutes = 60) => json("POST", `/api/scheduled/${encodeURIComponent(id)}/later`, { minutes }),
-  pause: (id, paused) => json("POST", `/api/scheduled/${encodeURIComponent(id)}/pause`, { paused }),
+  update: (id, body) => json("PATCH", `/api/scheduled/${sid(id)}`, body),
+  remove: (id) => json("DELETE", `/api/scheduled/${sid(id)}`),
+  done: (id) => json("POST", `/api/scheduled/${sid(id)}/done`, {}),
+  later: (id, minutes = 60) => json("POST", `/api/scheduled/${sid(id)}/later`, { minutes }),
+  pause: (id, paused) => json("POST", `/api/scheduled/${sid(id)}/pause`, { paused }),
   dismissCatchUp: () => json("POST", "/api/scheduled/catch-up/dismiss", {}),
   resolveApproval: (id, allow) => json("POST", "/api/scheduled/approval", { id, allow }),
-  runs: (id) => json("GET", `/api/scheduled/${encodeURIComponent(id)}/runs`),
-  runNow: (id) => json("POST", `/api/scheduled/${encodeURIComponent(id)}/run`, {}),
-  undoRun: (id, runId) => json("POST", `/api/scheduled/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/undo`, {}),
+  runs: (id) => json("GET", `/api/scheduled/${sid(id)}/runs`),
+  runNow: (id) => json("POST", `/api/scheduled/${sid(id)}/run`, {}),
+  undoRun: (id, runId) => json("POST", `/api/scheduled/${sid(id)}/runs/${sid(runId)}/undo`, {}),
   agentStatus: () => json("GET", "/api/agent/status"),
   updateNotifications: (body) => json("POST", "/api/agent/notifications", body),
-};
-
-// Documents workspace: hierarchical folders, auto-sort, versions, deadlines, duplicates, and AI reorganize.
-export const docsApi = {
-  list: (view, folder, type) => {
-    const params = {};
-    if (view) params.view = view;
-    if (folder) params.folder = folder;
-    if (type) params.type = type;
-    const qs = q(params);
-    return json("GET", qs ? `/api/documents?${qs}` : "/api/documents");
-  },
-  upload: (filename, contentBase64) => json("POST", "/api/documents", { filename, content_base64: contentBase64 }),
-  async uploadFile(file) {
-    const res = await fetch(`/api/documents?${q({ name: file.name })}`, {
-      method: "POST",
-      headers: { "X-Tona-App": "1", "Content-Type": "application/octet-stream" },
-      credentials: "same-origin",
-      body: file,
-    });
-    if (!res.ok) {
-      throw await errorOf(res);
-    }
-    return res.json();
-  },
-  get: (id) => json("GET", `/api/documents/${encodeURIComponent(id)}`),
-  previewUrl: (id, ver = 1) => {
-    const base = `/api/documents/${encodeURIComponent(id)}/preview`;
-    return ver > 1 ? `${base}?v=${Number(ver)}` : base;
-  },
-  pageUrl: (id, page, ver = 1) => {
-    const base = `/api/documents/${encodeURIComponent(id)}/page/${Number(page)}`;
-    return ver > 1 ? `${base}?v=${Number(ver)}` : base;
-  },
-  versions: (id) => json("GET", `/api/documents/${encodeURIComponent(id)}/versions`),
-  async uploadVersion(id, file, note = "") {
-    const form = new FormData();
-    form.append("file", file, file.name || "document");
-    if (note) form.append("note", note);
-    const res = await fetch(`/api/documents/${encodeURIComponent(id)}/versions`, {
-      method: "POST",
-      headers: { "X-Tona-App": "1" },
-      credentials: "same-origin",
-      body: form,
-    });
-    if (!res.ok) {
-      throw await errorOf(res);
-    }
-    return res.json();
-  },
-  versionPreviewUrl: (id, num, page = 1) => {
-    const base = `/api/documents/${encodeURIComponent(id)}/versions/${Number(num)}/preview`;
-    return page > 1 ? `${base}?page=${Number(page)}` : base;
-  },
-  async downloadVersion(id, num, name) {
-    const res = await call("GET", `/api/documents/${encodeURIComponent(id)}/versions/${Number(num)}/download`);
-    saveBlob(await res.blob(), name || "document");
-  },
-  restoreVersion: (id, num) => json("POST", `/api/documents/${encodeURIComponent(id)}/versions/${Number(num)}/restore`, {}),
-  splitVersion: (id, num) => json("POST", `/api/documents/${encodeURIComponent(id)}/versions/${Number(num)}/split`, {}),
-  resolveVersion: (id, action) => json("POST", `/api/documents/${encodeURIComponent(id)}/resolve-version`, { action }),
-  async download(id, name) {
-    const res = await call("GET", `/api/documents/${encodeURIComponent(id)}/download`);
-    saveBlob(await res.blob(), name || "document");
-  },
-  patch: (id, patch) => json("PATCH", `/api/documents/${encodeURIComponent(id)}`, patch),
-  setScope: (id, scope, scopeOwner = "") => json("PATCH", `/api/documents/${encodeURIComponent(id)}/scope`, { scope, scope_owner: scopeOwner }),
-  file: (id) => json("POST", `/api/documents/${encodeURIComponent(id)}/file`, {}),
-  retry: (id) => json("POST", `/api/documents/${encodeURIComponent(id)}/retry`, {}),
-  undo: (id) => json("POST", `/api/documents/${encodeURIComponent(id)}/undo`, {}),
-  remove: (id) => json("DELETE", `/api/documents/${encodeURIComponent(id)}`),
-  updateSettings: (settings) => json("PATCH", "/api/documents/settings", settings),
-  createFolder: (path) => json("POST", "/api/documents/folders", { path }),
-  deleteFolder: (path) => json("DELETE", `/api/documents/folders?${q({ path })}`),
-  reorgPropose: (instruction = "", history = []) => json("POST", "/api/documents/reorganize/propose", { instruction, history }),
-  reorgApply: (moves, preferences = "") => json("POST", "/api/documents/reorganize/apply", { moves, preferences }),
-  reorgUndo: (batchId = "") => json("POST", "/api/documents/reorganize/undo", { batch_id: batchId }),
-  deadlines: () => json("GET", "/api/documents/deadlines"),
-  async exportICS() {
-    const res = await call("GET", "/api/documents/deadlines.ics");
-    saveBlob(await res.blob(), "tona-deadlines.ics");
-  },
-  retention: () => json("GET", "/api/documents/retention"),
-  updateRetention: (policies) => json("PUT", "/api/documents/retention", { policies }),
-  resolveDuplicate: (id, action) => json("POST", `/api/documents/${encodeURIComponent(id)}/resolve-duplicate`, { action }),
-  rules: () => json("GET", "/api/documents/rules"),
-  createRule: (rule) => json("POST", "/api/documents/rules", rule),
-  updateRule: (id, rule) => json("PUT", `/api/documents/rules/${encodeURIComponent(id)}`, rule),
-  deleteRule: (id) => json("DELETE", `/api/documents/rules/${encodeURIComponent(id)}`),
-  lineItems: (id) => json("GET", `/api/documents/${encodeURIComponent(id)}/line-items`),
-  updateLineItems: (id, items) => json("PUT", `/api/documents/${encodeURIComponent(id)}/line-items`, { line_items: items }),
-  query: (body) => json("POST", "/api/documents/query", body),
 };
 
 // Model offer and two-step licence-first download (#245, #244).
@@ -229,7 +94,7 @@ export const modelsApi = {
 
 // Audio dictation and recording transcription (#47).
 export const audioApi = {
-  async transcribe(file, { language = "", diarize = false } = {}) {
+  transcribe(file, { language = "", diarize = false } = {}) {
     const form = new FormData();
     form.append("response_format", "verbose_json");
     if (language) {
@@ -239,16 +104,7 @@ export const audioApi = {
       form.append("diarize", "true");
     }
     form.append("file", file, file.name || "recording.wav");
-    const res = await fetch("/api/audio/transcriptions", {
-      method: "POST",
-      headers: { "X-Tona-App": "1" },
-      credentials: "same-origin",
-      body: form,
-    });
-    if (!res.ok) {
-      throw await errorOf(res);
-    }
-    return res.json();
+    return postForm("/api/audio/transcriptions", form);
   },
 };
 
@@ -265,57 +121,28 @@ export async function send(id, content, signal, onEvent, attachments = [], opts 
   if (reasoningEffort) {
     body.reasoning_effort = reasoningEffort;
   }
-  return stream(`/api/chats/${encodeURIComponent(id)}/messages`, body, signal, onEvent);
-}
-
-// stream posts a JSON body and calls onEvent(name, data) for each server-sent event of the answer.
-export async function stream(path, body, signal, onEvent) {
-  const res = await call("POST", path, body, signal);
-  await readSSEStream(res.body, onEvent);
+  return stream(`/api/chats/${sid(id)}/messages`, body, signal, onEvent);
 }
 
 // Sources: IDs travel in the URL path (32 hex digits); uploaded files travel as raw binary bodies.
-const sid = (id) => encodeURIComponent(id);
-
 export const sourcesApi = {
   list: (query, kind) => json("GET", `/api/sources?${q({ q: query, kind })}`),
   get: (id) => json("GET", `/api/sources/${sid(id)}`),
   text: (id) => json("GET", `/api/sources/${sid(id)}/text`),
   keep: (id, keep) => json("PUT", `/api/sources/${sid(id)}/keep`, { keep }),
-  setScope: (id, scope, scopeOwner = "") => json("PATCH", `/api/sources/${sid(id)}/scope`, { scope, scope_owner: scopeOwner }),
+  setScope: (id, scope, scopeOwner = "") =>
+    json("PATCH", `/api/sources/${sid(id)}/scope`, { scope, scope_owner: scopeOwner }),
   remove: (id) => json("DELETE", `/api/sources/${sid(id)}`),
   settings: () => json("GET", "/api/sources/settings"),
   setForget: (days) => json("PUT", "/api/sources/settings", { forget_days: days }),
   sheets: (id) => json("GET", `/api/sources/${sid(id)}/sheets`),
-  async upload(file) {
-    const res = await fetch(`/api/sources?${q({ name: file.name })}`, {
-      method: "POST",
-      headers: { "X-Tona-App": "1", "Content-Type": "application/octet-stream" },
-      credentials: "same-origin",
-      body: file,
-    });
-    if (!res.ok) {
-      throw await errorOf(res);
-    }
-    return res.json();
-  },
+  upload: (file) => postRaw(`/api/sources?${q({ name: file.name })}`, file),
   // download saves the stored original as a browser download, never rendered on this origin.
   async download(id, name) {
     const res = await call("GET", `/api/sources/${sid(id)}/original`);
     saveBlob(await res.blob(), name);
   },
 };
-
-export function saveBlob(blob, name) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
-}
 
 // Canvas of a chat. IDs are generated by the app (hex) and travel in the URL path.
 const cv = (chat, widget = "") => `/api/chats/${sid(chat)}/canvas${widget ? `/${sid(widget)}` : ""}`;
@@ -354,25 +181,23 @@ export const webSearchApi = {
 export const knowledgeApi = {
   list: (kind = "", query = "") => {
     const params = {};
-    if (kind && kind !== "all") {
-      params.kind = kind;
-    }
-    if (query) {
-      params.q = query;
-    }
+    if (kind && kind !== "all") params.kind = kind;
+    if (query) params.q = query;
     const qs = q(params);
     return json("GET", qs ? `/api/knowledge?${qs}` : "/api/knowledge");
   },
   entity: (id) => json("GET", `/api/knowledge/entities/${sid(id)}`),
   pin: (id) => json("POST", `/api/knowledge/entities/${sid(id)}/pin`, {}),
-  ask: (query, entityID = "") => json("POST", "/api/knowledge/ask", entityID ? { query, entity_id: entityID } : { query }),
+  ask: (query, entityID = "") =>
+    json("POST", "/api/knowledge/ask", entityID ? { query, entity_id: entityID } : { query }),
   rebuild: () => json("POST", "/api/knowledge/rebuild", {}),
   reset: (rebuild = false) => json("POST", "/api/knowledge/reset", { rebuild }),
   async exportJSON() {
     const res = await call("GET", "/api/knowledge/export");
     saveBlob(await res.blob(), "tona-knowledge.json");
   },
-  graph: (includePersisted = true) => json("GET", `/api/knowledge/graph?include_persisted=${includePersisted ? "1" : "0"}`),
+  graph: (includePersisted = true) =>
+    json("GET", `/api/knowledge/graph?include_persisted=${includePersisted ? "1" : "0"}`),
   mutateItem: (session, id, action) => json("POST", "/api/knowledge/ledger/item", { session, id, action }),
 };
 
@@ -406,57 +231,4 @@ export const todosApi = {
   applyPlan: (body) => json("POST", "/api/todos/plan/apply", body),
   askList: (body, signal, onEvent) => stream("/api/todos/ask", body, signal, onEvent),
   ask: (id, body, signal, onEvent) => stream(`/api/todos/${sid(id)}/ask`, body, signal, onEvent),
-};
-
-// Workspace backup, verification, restore, and local/remote backup targets (#680, #681).
-export const backupApi = {
-  config: () => json("GET", "/api/backup/config"),
-  updateConfig: (body) => json("PATCH", "/api/backup/config", body),
-  runNow: (passphrase = "") => json("POST", "/api/backup/run", passphrase ? { passphrase } : {}),
-  archives: () => json("GET", "/api/backup/archives"),
-  testRemote: (body) => json("POST", "/api/backup/remote/test", body),
-  createInFolder: (passphrase = "") =>
-    json("POST", "/api/backup/create", passphrase ? { mode: "folder", passphrase } : { mode: "folder" }),
-  async download(passphrase = "") {
-    const body = passphrase ? { mode: "download", passphrase } : { mode: "download" };
-    const res = await call("POST", "/api/backup/create", body);
-    const name = res.headers.get("X-Backup-Filename") || (passphrase ? "tona-backup.tona-backup" : "tona-backup.zip");
-    saveBlob(await res.blob(), name);
-    return name;
-  },
-  verifyFolderFile: (filename, passphrase = "") =>
-    json("POST", "/api/backup/verify", passphrase ? { filename, passphrase } : { filename }),
-  restoreFolderFile: (filename, passphrase = "") =>
-    json("POST", "/api/backup/restore", passphrase ? { filename, passphrase, confirm: true } : { filename, confirm: true }),
-  verifyRemoteFile: (filename, passphrase = "") =>
-    json("POST", "/api/backup/remote/verify", passphrase ? { filename, passphrase } : { filename }),
-  restoreRemoteFile: (filename, passphrase = "") =>
-    json("POST", "/api/backup/remote/restore", passphrase ? { filename, passphrase, confirm: true } : { filename, confirm: true }),
-  async verifyUpload(file, passphrase = "") {
-    const form = new FormData();
-    form.append("file", file, file.name || "backup.zip");
-    if (passphrase) form.append("passphrase", passphrase);
-    const res = await fetch("/api/backup/verify", {
-      method: "POST",
-      headers: { "X-Tona-App": "1" },
-      credentials: "same-origin",
-      body: form,
-    });
-    if (!res.ok) throw await errorOf(res);
-    return res.json();
-  },
-  async restoreUpload(file, passphrase = "") {
-    const form = new FormData();
-    form.append("file", file, file.name || "backup.zip");
-    form.append("confirm", "true");
-    if (passphrase) form.append("passphrase", passphrase);
-    const res = await fetch("/api/backup/restore", {
-      method: "POST",
-      headers: { "X-Tona-App": "1" },
-      credentials: "same-origin",
-      body: form,
-    });
-    if (!res.ok) throw await errorOf(res);
-    return res.json();
-  },
 };
