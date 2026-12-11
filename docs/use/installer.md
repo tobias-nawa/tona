@@ -135,7 +135,7 @@ tona setup --print                                  # detect and recommend only
 |---|---|
 | `--task LIST` | `coding`, `knowledge`; a coming task is a usage error (exit 6) |
 | `--lang LIST` | `python`, `typescript`, `javascript`, `rust`, `csharp`, `go`, `java`, `cpp`, `php`, `dart`, `bash` |
-| `--models LIST` | `inkling`, `ornith`, `coder`, `ministral`, `bolt`, `kolibri` (card name or id); the tasks follow |
+| `--models LIST` | `inkling`, `ornith`, `qwen4`, `coder`, `ministral`, `bolt`, `kolibri` (card name or id); the tasks follow |
 | `--priority P`, `--use U` | the answers of the Options step |
 | `--updates on\|off` | the question "Check for updates once a day?" on the last page (release; default on) |
 | `--json`, `--dry-run`, `--print` | change nothing; `--json` prints only the JSON |

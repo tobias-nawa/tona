@@ -35,8 +35,11 @@ ANDROID_TEST_LIBS = frozenset(
 # Compiled Go modules of ./cmd/tona-app (matches release/licenses/go-app-LICENSES.txt)
 GO_MODULE_LICENCES: dict[str, str] = {
     "github.com/dustin/go-humanize": "MIT",
+    "github.com/gen2brain/gav1d": "BSD-2-Clause",
     "github.com/google/uuid": "BSD-3-Clause",
     "github.com/kr/fs": "BSD-3-Clause",
+    "github.com/mattn/go-isatty": "MIT",
+    "github.com/ncruces/go-strftime": "MIT",
     "github.com/pkg/sftp": "BSD-2-Clause",
     "github.com/remyoudompheng/bigfft": "BSD-3-Clause",
     "golang.org/x/crypto": "BSD-3-Clause",
@@ -207,6 +210,22 @@ STATIC_DEPS: tuple[tuple[str, str, str, str, str, str], ...] = (
         "Apache-2.0 WITH LLVM-exception",
         "pkg:github/ROCm/llvm-project@d6f6cb691863e9258034ab48c1dfce21689d5606",
     ),
+    (
+        "llvm-openmp-windows",
+        "LLVM OpenMP Runtime (libomp, Windows HIP)",
+        "22.1.8",
+        "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/llvm-project-22.1.8.src.tar.xz",
+        "Apache-2.0 WITH LLVM-exception",
+        "pkg:github/llvm/llvm-project@llvmorg-22.1.8",
+    ),
+    (
+        "pdfium",
+        "PDFium",
+        "chromium/8152",
+        "https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F8152",
+        "BSD-3-Clause AND Apache-2.0",
+        "pkg:github/bblanchon/pdfium-binaries@chromium%2F8152",
+    ),
 )
 
 
@@ -361,7 +380,7 @@ def build_sbom(manifest: dict, repo_root: Path, repo: str = "tobias-nawa/tona", 
             {"spdxElementId": root_id, "relationshipType": "CONTAINS", "relatedSpdxElement": extra["SPDXID"]}
         )
 
-    deps = parse_cpp_and_runtime_packages(repo_root) + parse_go_packages(repo_root) + parse_android_packages(repo_root)
+    deps = parse_cpp_and_runtime_packages(repo_root) + parse_go_packages(repo_root)
     for dep in deps:
         relationships.append(
             {"spdxElementId": root_id, "relationshipType": "DEPENDS_ON", "relatedSpdxElement": dep["SPDXID"]}

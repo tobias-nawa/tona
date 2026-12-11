@@ -214,13 +214,13 @@ The routes behind "install a model from the chat" (the chat card follows). tona-
 
 ## Security
 
-`tona-app` listens only on your own computer (`127.0.0.1`), requires a private local sign-in token stored in your user folder, and blocks other websites or local programs from reading your chats or notes. All notes and chats stay in owner-only files on disk, and model replies are rendered as plain text with no remote scripts or images.
+`tona-app` listens on your own computer (`127.0.0.1:8667`) by default (`--lan` or `--host` expands the bind only when requested), requires a private local sign-in token stored in your user folder, and blocks other websites or local programs from reading your chats or notes. All notes and chats stay in owner-only files on disk, and model replies are rendered as plain text with no remote scripts or images.
 
 Technical controls:
 
 | Threat | Control |
 |---|---|
-| Other machines | listens on `127.0.0.1` only (IPv4 loopback) |
+| Other machines | listens on `127.0.0.1:8667` by default (IPv4 loopback; `--lan` or `--host` expands the bind only when requested) |
 | DNS rebinding | every request needs `Host: 127.0.0.1:<port>` or `localhost:<port>`, static files too |
 | Other sites, other servers on 127.0.0.1 | `Origin` must be the app's own; `/api/` needs `Sec-Fetch-Site: same-origin` when sent, the `X-Tona-App` header (no CORS preflight is ever answered) and JSON bodies; writes without `Origin` are refused; `http.CrossOriginProtection` behind that |
 | Token theft | 256-bit token in a 0600 file, refused when others can read it; it travels in the URL fragment, which no server sees; the page sends it once and removes it from the address bar; the link is printed only to a terminal, never to a service log |

@@ -87,9 +87,12 @@ else
                 python3 -m venv /src/work/rocm-10.1
                 /src/work/rocm-10.1/bin/pip install --quiet --no-cache-dir --require-hashes -r /src/toolchain/rocm-10.1.lock
             fi
-            CC=gcc-14 /src/scripts/ci-openssl-linux.sh /work/openssl /work/openssl-build
             git config --global --add safe.directory /src
-            OPENSSL_ROOT_DIR=/work/openssl CC=gcc-14 CXX=g++-14 /src/scripts/release-build.sh /work/local --version "$TAG_VERSION" --work /work/scratch
+            SOURCE_DATE_EPOCH=$(git -C /src log -1 --format=%ct HEAD)
+            export SOURCE_DATE_EPOCH
+            rm -rf /var/tmp/tona-openssl /var/tmp/tona-openssl-build
+            CC=gcc-14 /src/scripts/ci-openssl-linux.sh /var/tmp/tona-openssl /var/tmp/tona-openssl-build
+            OPENSSL_ROOT_DIR=/var/tmp/tona-openssl CC=gcc-14 CXX=g++-14 /src/scripts/release-build.sh /work/local --version "$TAG_VERSION" --work /work/scratch
         ' >"$work/build.log" 2>&1 ||
         { tail -20 "$work/build.log" >&2; die "container build failed, log: $work/build.log"; }
 fi

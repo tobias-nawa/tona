@@ -16,9 +16,9 @@ need() {
     for tool in "$@"; do command -v "$tool" >/dev/null || die "$tool is required but not installed"; done
 }
 
-# A tag the release workflow builds: vX.Y.Z
+# A tag the release workflow builds: vX.Y.Z or vX.Y.Z-rc.N
 check_tag() {
-    [[ $1 =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "tag must look like v1.2.3, got '$1'"
+    [[ $1 =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] || die "tag must look like v1.2.3 or v1.2.3-rc.1, got '$1'"
 }
 
 # Proof that this machine rebuilt the tag and got the draft's hashes (written by release-verify-build.sh, required by

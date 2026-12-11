@@ -270,3 +270,78 @@ def test_sign_refuses_sbom_missing_from_sha256sums(proof_env) -> None:
     r = sign(proof_env)
     assert r.returncode != 0
     assert "SHA256SUMS does not list exactly the assets" in r.stderr
+
+
+def test_sign_ignores_mobile_releases_when_checking_prev_seq(proof_env) -> None:
+    assert verify(proof_env).returncode == 0
+    gh_path = Path(proof_env["env"]["PATH"].split(":")[0]) / "gh"
+    gh_path.write_text(
+        """#!/bin/sh
+case "$1 $2" in
+"release download")
+    tag=$3
+    if [ "$tag" = "mobile-v1.0.2" ]; then
+        echo "ERROR: tried to download manifest.json from mobile release" >&2
+        exit 99
+    fi
+    if [ "$tag" = "v0.0.1" ] && printf '%s' "$*" | grep -q -- '-O -'; then
+        printf '{"seq": 5}\\n'
+        exit 0
+    fi
+    while [ $# -gt 0 ]; do [ "$1" = --dir ] && out=$2; shift; done
+    cp "$FAKE_DRAFT"/* "$out"/
+    exit 0
+    ;;
+"attestation verify")
+    exit 0
+    ;;
+"release list")
+    printf '[{"tagName":"mobile-v1.0.2"},{"tagName":"mobile-v1.0.1"},{"tagName":"v0.0.1"}]\\n'
+    exit 0
+    ;;
+esac
+echo "unexpected gh call: $*" >&2
+exit 1
+""",
+        encoding="utf-8",
+    )
+    gh_path.chmod(0o755)
+    dl = proof_env["tmp"] / "dl-mobile"
+    dl.mkdir()
+    r = run(
+        [
+            "bash",
+            str(proof_env["repo"] / "scripts/release-sign.sh"),
+            TAG,
+            "--seq",
+            "5",
+            "--dir",
+            str(dl),
+            "--pubkey",
+            str(proof_env["repo"] / "release/main.pub"),
+        ],
+        proof_env["env"],
+        cwd=proof_env["repo"],
+    )
+    assert r.returncode != 0
+    assert "seq 5 is not greater than the published seq 5" in r.stderr
+    assert "mobile release" not in r.stderr
+
+
+@pytest.mark.parametrize(
+    ("tag", "ok"),
+    [
+        ("v1.0.0", True),
+        ("v1.0.0-rc.1", True),
+        ("v1.2.3-rc.12", True),
+        ("v1.0.0-rc.0", False),
+        ("mobile-v1.0.0", False),
+        ("v1.0", False),
+    ],
+)
+def test_check_tag_accepts_rc_tags_and_rejects_invalid(tag: str, ok: bool) -> None:
+    r = run(
+        ["bash", "-c", 'source "$1" && check_tag "$2"', "_", str(ROOT / "scripts/release-common.sh"), tag],
+        dict(os.environ),
+    )
+    assert (r.returncode == 0) is ok, r.stderr

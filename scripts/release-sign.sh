@@ -151,7 +151,10 @@ if [ -z "$local_dir" ]; then
         echo "ok $f"
     done
     step "4. seq is greater than in the newest published release"
-    newest=$(gh release list -R "$TONA_RELEASE_REPO" --exclude-drafts --limit 1 --json tagName -q '.[0].tagName')
+    newest=$(gh release list -R "$TONA_RELEASE_REPO" --exclude-drafts --limit 100 --json tagName |
+        python3 -I -c 'import json, re, sys
+tags = [r.get("tagName", "") for r in json.load(sys.stdin)]
+print(next((t for t in tags if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?", t)), ""))')
     if [ -n "$newest" ]; then
         prev_seq=$(gh release download "$newest" -R "$TONA_RELEASE_REPO" -p manifest.json -O - |
             python3 -I -c 'import json, sys; print(json.load(sys.stdin)["seq"])')

@@ -99,12 +99,12 @@
     <h2>What stays on your machine</h2>
     <ul>
       <li><strong>Inference and prompts:</strong> Models run on your own GPU and CPU. Prompts, responses, and prompt caches stay on your machine (<code>tona-server</code> listens on <code>127.0.0.1:8662</code> by default).</li>
-      <li><strong>Chats, notes, and search index:</strong> Everything in <code>tona-app</code> (chats, Markdown notes, and the local search index) is stored locally (<code>tona-app</code> listens on <code>127.0.0.1:8667</code> only).</li>
-      <li><strong>No accounts or background tracking:</strong> tona requires no account, creates no user ID, and never contacts external servers in the background.</li>
+      <li><strong>Chats, notes, and search index:</strong> Everything in <code>tona-app</code> (chats, Markdown notes, and the local search index) is stored locally (<code>tona-app</code> listens on <code>127.0.0.1:8667</code> by default; <code>--lan</code> or <code>--host</code> expands the bind only when requested).</li>
+      <li><strong>No accounts or background tracking:</strong> tona requires no account, creates no user ID, and never sends telemetry or tracking data.</li>
     </ul>
 
     <h2>Optional network requests (desktop)</h2>
-    <p>The desktop server makes network requests only when you trigger or enable them:</p>
+    <p>The desktop app makes network requests only for the actions below:</p>
     <table>
       <thead>
         <tr>
@@ -125,7 +125,7 @@
           <td>Update checks (<code>tona update</code> or daily check)</td>
           <td><code>github.com</code> / GitHub Releases (HTTPS)</td>
           <td>Downloads only <code>manifest.json</code> and <code>manifest.json.minisig</code> with no user identifier (GitHub sees your IP)</td>
-          <td>Off by default; opt-in during setup or via <code>tona update</code></td>
+          <td>Enabled by default during <code>tona setup</code>; opt out via the Finish screen checkbox, <code>--updates off</code>, or <code>c</code> in <code>tona</code></td>
         </tr>
       </tbody>
     </table>
@@ -137,7 +137,7 @@
       <li><strong>On-device credentials and offline cache:</strong> Session cookies and server URLs are stored locally in the iOS Keychain (<code>kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly</code>) or Android Keystore (AES-256-GCM), with Android cloud Auto Backup and device-to-device data extraction disabled (<code>android:allowBackup="false"</code>).</li>
       <li><strong>Camera, microphone, biometrics, and local network:</strong> Camera access (QR pairing and document scanning), microphone access (16 kHz WAV voice dictation), Face ID / Touch ID / BiometricPrompt lock, and local network / Bonjour / NSD discovery (<code>_tona._tcp</code>) stay strictly on-device and run only when you trigger them. Temporary voice recordings are deleted after upload or cancellation.</li>
       <li><strong>Offline demo mode:</strong> Selecting "Try offline demo" loads bundled sample data locally on your device and makes zero network requests.</li>
-      <li><strong>Deleting mobile data:</strong> Use <code>Settings -&gt; Sign out &amp; disconnect</code> (or <code>Sign out all devices</code>) inside the app to clear local credentials, or uninstall the app to remove all local caches.</li>
+      <li><strong>Deleting mobile data:</strong> Use <code>Settings -&gt; Sign out &amp; disconnect</code> (or <code>Revoke all sessions</code> on iOS / <code>Sign out all devices</code> on Android and desktop) inside the app to clear local credentials, or uninstall the app to remove all local caches.</li>
     </ul>
 
     <h2>Removing local desktop data</h2>
