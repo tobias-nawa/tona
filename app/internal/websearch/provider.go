@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/tobias-nawa/tona/app/internal/extract"
 )
 
 const (
@@ -114,7 +116,7 @@ func (p *DDGProvider) Search(ctx context.Context, query string, maxResults int) 
 	if err != nil {
 		return nil, err
 	}
-	return parseDDGHTML(string(raw), maxResults, p.AllowLocal), nil
+	return parseDDGHTML(extract.DecodeTextBytes(raw), maxResults, p.AllowLocal), nil
 }
 
 var (
@@ -233,7 +235,7 @@ func buildPage(u *url.URL, ct string, raw []byte) Page {
 	page := Page{URL: u.String(), ContentType: ct, Raw: raw}
 	switch {
 	case ct == "text/html" || ct == "application/xhtml+xml" || (ct == "" && looksLikeHTML(raw)):
-		title, text := extractHTML(string(raw))
+		title, text := extractHTML(extract.DecodeTextBytes(raw))
 		page.Title = title
 		page.Text = clipUTF8(text, maxExtractedText)
 	case strings.HasPrefix(ct, "text/") || ct == "application/json" || ct == "application/xml":
@@ -297,12 +299,18 @@ func titleFromURL(u *url.URL) string {
 }
 
 func clipUTF8(s string, maxBytes int) string {
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "\uFFFD")
+	}
+	if maxBytes < 0 {
+		maxBytes = 0
+	}
 	if len(s) <= maxBytes {
 		return s
 	}
-	b := []byte(s[:maxBytes])
-	for len(b) > 0 && !utf8.Valid(b) {
-		b = b[:len(b)-1]
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
 	}
-	return string(b) + "\n[cut]"
+	return s[:cut] + "\n[cut]"
 }

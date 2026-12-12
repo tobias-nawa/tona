@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
@@ -152,7 +153,7 @@ func (r *jobRunState) loop(ctx context.Context) (summary, status, resultRef stri
 				out = r.runTool(tc.Function.Name, tc.Function.Arguments)
 			}
 			if len(out) > jobMaxResult {
-				out = out[:jobMaxResult] + "\n[cut]"
+				out = clipUTF8Bytes(out, jobMaxResult) + "\n[cut]"
 			}
 			convo = append(convo, engine.Message{Role: "tool", Content: out, ToolCallID: tc.ID})
 		}
@@ -193,11 +194,17 @@ func collectJobStream(s *engine.Stream) (string, []engine.ToolCall, error) {
 }
 
 func clipUTF8Bytes(s string, maxBytes int) string {
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "\uFFFD")
+	}
+	if maxBytes <= 0 {
+		return ""
+	}
 	if len(s) <= maxBytes {
 		return s
 	}
 	cut := maxBytes
-	for cut > 0 && s[cut]&0xC0 == 0x80 {
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}
 	return s[:cut]

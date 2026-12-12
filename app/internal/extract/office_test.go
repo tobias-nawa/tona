@@ -11,6 +11,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func buildTestZip(t *testing.T, parts map[string]string) []byte {
@@ -140,6 +141,23 @@ func TestExtractRTFBoundedGroupStack(t *testing.T) {
 	}
 	if len(res.Pages) != 1 || !strings.Contains(res.Pages[0].Text, "DeepText") || !strings.Contains(res.Pages[0].Text, "After") {
 		t.Fatalf("unexpected deep RTF output: %+v", res.Pages)
+	}
+}
+
+func TestStripRTFRawHighBytesProduceValidUTF8(t *testing.T) {
+	var raw bytes.Buffer
+	raw.WriteString(`{\rtf1\ansi `)
+	for b := 0x80; b <= 0xFF; b++ {
+		raw.WriteByte(byte(b))
+	}
+	raw.WriteByte('}')
+
+	out := stripRTF(raw.Bytes())
+	if !utf8.ValidString(out) {
+		t.Fatalf("stripRTF returned invalid UTF-8 for raw high bytes")
+	}
+	if !strings.ContainsRune(out, '\u20ac') || !strings.ContainsRune(out, '\u00fc') || !strings.ContainsRune(out, '\u00ff') {
+		t.Fatalf("expected Win-1252 high bytes decoded as Unicode runes, got %q", out)
 	}
 }
 

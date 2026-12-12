@@ -171,14 +171,20 @@ func formatDocumentNote(src sources.Source, srcStore *sources.Store) string {
 }
 
 func clipUTF8Bytes(s string, limit int) string {
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "\uFFFD")
+	}
+	if limit <= 0 {
+		return ""
+	}
 	if len(s) <= limit {
 		return s
 	}
-	b := []byte(s)[:limit]
-	for len(b) > 0 && !utf8.Valid(b) {
-		b = b[:len(b)-1]
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
 	}
-	return string(b)
+	return s[:cut]
 }
 
 func cleanMimeFallback(raw, fallback string) string {

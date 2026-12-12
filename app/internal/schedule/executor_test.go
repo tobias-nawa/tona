@@ -16,6 +16,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/migrate"
@@ -27,6 +28,7 @@ type fakeJobEngine struct {
 	steps []string
 	idx   int
 	hits  int
+	reqs  []map[string]any
 	srv   *httptest.Server
 }
 
@@ -38,8 +40,13 @@ func newFakeJobEngine(t *testing.T, steps ...string) *fakeJobEngine {
 			_, _ = w.Write([]byte(`{"status":"ok"}`))
 			return
 		}
+		var reqBody map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&reqBody)
 		fe.mu.Lock()
 		fe.hits++
+		if reqBody != nil {
+			fe.reqs = append(fe.reqs, reqBody)
+		}
 		step := "data: [DONE]\n\n"
 		if fe.idx < len(fe.steps) {
 			step = fe.steps[fe.idx]
@@ -51,6 +58,12 @@ func newFakeJobEngine(t *testing.T, steps ...string) *fakeJobEngine {
 	}))
 	t.Cleanup(fe.srv.Close)
 	return fe
+}
+
+func (fe *fakeJobEngine) requests() []map[string]any {
+	fe.mu.Lock()
+	defer fe.mu.Unlock()
+	return append([]map[string]any(nil), fe.reqs...)
 }
 
 func jobToolSSE(id, name, args string) string {
@@ -332,4 +345,67 @@ func TestExecutorEnforcesTimeoutAndStreamCap(t *testing.T) {
 	if err != nil || rec2.Status != "ok" || len(rec2.Summary) == 0 {
 		t.Fatalf("expected bounded stream completion, rec=%+v err=%v", rec2, err)
 	}
+}
+
+func TestScheduledJobClipsToolOutputOnUTF8Boundary(t *testing.T) {
+	cases := []struct {
+		name     string
+		prefix   int
+		boundary string
+	}{
+		{name: "three-byte-euro", prefix: jobMaxResult - 1, boundary: "€"},
+		{name: "four-byte-emoji", prefix: jobMaxResult - 2, boundary: "😀"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			noteText := strings.Repeat("a", tc.prefix) + tc.boundary + strings.Repeat("b", 128)
+			store, pages := openTestScheduleAndNotes(t, noteText)
+			fe := newFakeJobEngine(t,
+				jobToolSSE("c1", "read_page", `{"path":"Home"}`),
+				jobTextSSE("Read complete."),
+			)
+			eng, _ := engine.New(fe.srv.URL, "")
+			job, err := store.Create(CreateInput{
+				Title: "Read long note", Kind: KindAgent, Creator: CreatorAgent,
+				Model: "Coder small", DueAt: time.Now().Add(time.Hour), RRule: "FREQ=DAILY",
+				Permissions: Permissions{ReadNotes: true},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec := &Executor{Store: store, Engine: eng, Notes: pages}
+			if _, rec, err := exec.RunJob(context.Background(), job); err != nil || rec.Status != "ok" {
+				t.Fatalf("RunJob: rec=%+v err=%v", rec, err)
+			}
+			reqs := fe.requests()
+			if len(reqs) < 2 {
+				t.Fatalf("expected 2 engine requests, got %d", len(reqs))
+			}
+			toolMsg := findToolMessageContent(t, reqs[1])
+			if !utf8.ValidString(toolMsg) || strings.ContainsRune(toolMsg, '\uFFFD') {
+				t.Fatalf("tool output has invalid UTF-8 or replacement rune: valid=%v", utf8.ValidString(toolMsg))
+			}
+			if !strings.HasSuffix(toolMsg, "\n[cut]") {
+				t.Fatalf("tool output missing cut suffix")
+			}
+			body := strings.TrimSuffix(toolMsg, "\n[cut]")
+			if len(body) != tc.prefix {
+				t.Fatalf("clipped body len = %d, want %d", len(body), tc.prefix)
+			}
+		})
+	}
+}
+
+func findToolMessageContent(t *testing.T, req map[string]any) string {
+	t.Helper()
+	msgs, _ := req["messages"].([]any)
+	for _, raw := range msgs {
+		m, _ := raw.(map[string]any)
+		if m["role"] == "tool" {
+			content, _ := m["content"].(string)
+			return content
+		}
+	}
+	t.Fatalf("no tool message found in engine request: %+v", req)
+	return ""
 }
