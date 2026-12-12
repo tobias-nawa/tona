@@ -277,7 +277,7 @@ bool ModelLifecycle::unload_timer_armed_locked() const {
 }
 
 bool ModelLifecycle::exit_timer_armed_locked() const {
-    return state_ == ModelState::Unloaded && waiting_requesters_ == 0 && cfg_.idle_exit.count() > 0;
+    return state_ == ModelState::Unloaded && waiting_requesters_ == 0 && cfg_.idle_exit.count() > 0 && !swapped_out_;
 }
 
 bool ModelLifecycle::should_idle_unload_locked(Clock::time_point now) const {

@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: MIT
 // Host unit tests for Metal RAII PassSplitGuard and ScopedBufT (no Metal SDK required).
 #include <algorithm>
+#include <cstdint>
 #include <functional>
+#include <limits>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "backends/metal/guards.h"
@@ -11,10 +14,12 @@
 
 namespace {
 
+using tona::metal::CbDrainGuardT;
 using tona::metal::ComputeEncoderGuardT;
 using tona::metal::PassSplitGuard;
 using tona::metal::ScopedBufT;
 using tona::metal::ScopedFdT;
+using tona::metal::validate_tokens;
 
 struct FakeBuf {
     int id = 0;
@@ -197,6 +202,134 @@ void test_compute_encoder_guard_normal_unwind_and_split() {
     EXPECT(ended.size() == 2 && ended[0] == 3 && ended[1] == 4);
 }
 
+struct FakeCbWaiter {
+    std::vector<std::string>* log = nullptr;
+    void operator()(int cb) const noexcept {
+        if (log) log->push_back("wait:" + std::to_string(cb));
+    }
+};
+
+struct FakePassScope {
+    explicit FakePassScope(std::vector<std::string>* l) : log(l) {}
+    ~FakePassScope() {
+        if (log) log->emplace_back("pass_scope_exit");
+    }
+    FakePassScope(const FakePassScope&) = delete;
+    FakePassScope& operator=(const FakePassScope&) = delete;
+    std::vector<std::string>* log = nullptr;
+};
+
+void test_cb_drain_guard_normal_and_disarm() {
+    std::vector<std::string> log;
+    FakeCbWaiter waiter{&log};
+    using FakeDrain = CbDrainGuardT<int, FakeCbWaiter>;
+
+    // Normal drain waits once on the last tracked CB; destructor does not double-wait.
+    {
+        FakeDrain d{waiter};
+        d.track(1);
+        d.track(2);
+        d.drain();
+        EXPECT(log.size() == 1 && log[0] == "wait:2");
+        d.drain();
+        EXPECT(log.size() == 1);
+    }
+    EXPECT(log.size() == 1);
+
+    // Disarm suppresses wait on scope exit.
+    log.clear();
+    {
+        FakeDrain d{waiter};
+        d.track(3);
+        d.disarm();
+    }
+    EXPECT(log.empty());
+}
+
+void test_cb_drain_guard_unwind() {
+    std::vector<std::string> log;
+    FakeCbWaiter waiter{&log};
+    using FakeDrain = CbDrainGuardT<int, FakeCbWaiter>;
+
+    // Mid-loop throw: last committed CB drains BEFORE outer PassScope destructor runs.
+    bool caught = false;
+    try {
+        const FakePassScope scope{&log};
+        FakeDrain d{waiter};
+        d.track(10);
+        d.track(11);
+        throw std::runtime_error("simulated layer failure");
+    } catch (const std::runtime_error&) {
+        caught = true;
+    }
+    EXPECT(caught && log.size() == 2);
+    EXPECT(log[0] == "wait:11" && log[1] == "pass_scope_exit");
+}
+
+void test_cb_drain_guard_wait_chunk_error() {
+    std::vector<std::string> log;
+    FakeCbWaiter waiter{&log};
+    using FakeDrain = CbDrainGuardT<int, FakeCbWaiter>;
+
+    // Earlier CB error during wait_chunk: later committed CBs drain BEFORE throwing and BEFORE PassScope exits.
+    bool caught = false;
+    std::string err_msg;
+    try {
+        const FakePassScope scope{&log};
+        FakeDrain d{waiter};
+        const std::vector<int> cbs{20, 21, 22};
+        for (int cb : cbs) d.track(cb);
+        std::string first_err;
+        for (int cb : cbs) {
+            waiter(cb);
+            if (cb == 20 && first_err.empty()) first_err = "cb20 failed";
+        }
+        d.disarm();
+        if (!first_err.empty()) throw std::runtime_error(first_err);
+    } catch (const std::runtime_error& e) {
+        caught = true;
+        err_msg = e.what();
+    }
+    EXPECT(caught && err_msg == "cb20 failed");
+    EXPECT(log.size() == 4 && log[0] == "wait:20");
+    EXPECT(log[1] == "wait:21" && log[2] == "wait:22" && log[3] == "pass_scope_exit");
+}
+
+void test_validate_tokens_bounds() {
+    const uint32_t vocab = 128;
+    const int32_t valid[] = {0, 1, 63, 127};
+    bool threw_valid = false;
+    try {
+        validate_tokens(valid, 4, vocab);
+        validate_tokens(valid, 0, 0);
+    } catch (const std::out_of_range&) {
+        threw_valid = true;
+    }
+    EXPECT(!threw_valid);
+
+    auto expect_oob = [&](const int32_t* toks, int n, uint32_t v) {
+        bool threw = false;
+        try {
+            validate_tokens(toks, n, v);
+        } catch (const std::out_of_range&) {
+            threw = true;
+        }
+        EXPECT(threw);
+    };
+
+    const int32_t neg_one[] = {0, -1, 5};
+    const int32_t int_min[] = {std::numeric_limits<int32_t>::min()};
+    const int32_t eq_vocab[] = {0, static_cast<int32_t>(vocab)};
+    const int32_t over_vocab[] = {static_cast<int32_t>(vocab + 1)};
+    const int32_t zero_tok[] = {0};
+
+    expect_oob(neg_one, 3, vocab);
+    expect_oob(int_min, 1, vocab);
+    expect_oob(eq_vocab, 2, vocab);
+    expect_oob(over_vocab, 1, vocab);
+    expect_oob(zero_tok, 1, 0);
+}
+
 }  // namespace
 
 int main() {
@@ -204,5 +337,9 @@ int main() {
     test_scoped_buf_release_move_and_unwind();
     test_scoped_fd_move_reset_and_partial_open_unwind();
     test_compute_encoder_guard_normal_unwind_and_split();
+    test_cb_drain_guard_normal_and_disarm();
+    test_cb_drain_guard_unwind();
+    test_cb_drain_guard_wait_chunk_error();
+    test_validate_tokens_bounds();
     return tona::test::finish("metal_guards");
 }

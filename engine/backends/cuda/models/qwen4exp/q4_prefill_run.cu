@@ -160,13 +160,8 @@ void Q4PrefillEngine::sweep_tail(const Q4PrefillReq& req, int s0, int n_chunks, 
         const int off = s0 + c * T;
         const int nt = std::min(T, req.n - off);
         m_.R = m_.R0 + c * r_stride;
-        if (req.mtp) {
-            // the MTP KV batch reads its tokens at m_.toks
-            int32_t* saved = m_.toks;
-            m_.toks = saved + c * T;
-            run_mtp_kv_batch(req.slot, nt, base_pos + static_cast<int64_t>(c) * T, *req.mtp, st);
-            m_.toks = saved;
-        }
+        if (req.mtp)
+            run_mtp_kv_batch(req.slot, m_.toks + c * T, nt, base_pos + static_cast<int64_t>(c) * T, *req.mtp, st);
         if (req.nll) compute_chunk_nll(nt, off, req.n, req.tokens, *req.nll, st);
         seq.pos += nt;
     }

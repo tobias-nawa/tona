@@ -11,6 +11,8 @@
 #include <unistd.h>
 #endif
 
+#include <cstdint>
+#include <stdexcept>
 #include <utility>
 
 namespace tona::metal {
@@ -163,5 +165,64 @@ private:
     bool* concurrent_ = nullptr;
 };
 #endif
+
+// Drains the last committed command buffer on scope exit (or explicit drain()) unless disarmed.
+// Metal command queues execute buffers in commit order, so waiting on the last committed buffer drains all earlier
+// buffers before Arena::PassScope or caller buffers are released on unwind.
+template <typename CbT, typename WaitFn>
+class CbDrainGuardT {
+public:
+    explicit CbDrainGuardT(WaitFn wait_fn = WaitFn{}) noexcept : wait_(std::move(wait_fn)) {}
+    ~CbDrainGuardT() { drain(); }
+
+    CbDrainGuardT(const CbDrainGuardT&) = delete;
+    CbDrainGuardT& operator=(const CbDrainGuardT&) = delete;
+
+    void track(CbT cb) noexcept { last_ = std::move(cb); }
+    void disarm() noexcept { last_ = CbT{}; }
+    void drain() noexcept {
+        if (last_) {
+            CbT cb = std::exchange(last_, CbT{});
+            wait_(cb);
+        }
+    }
+
+private:
+    CbT last_{};
+    WaitFn wait_{};
+};
+
+#ifdef __OBJC__
+// ObjC++ RAII guard that waits on the last committed MTLCommandBuffer on scope exit unless disarmed or drained.
+class CbDrainGuard {
+public:
+    CbDrainGuard() = default;
+    ~CbDrainGuard() { drain(); }
+
+    CbDrainGuard(const CbDrainGuard&) = delete;
+    CbDrainGuard& operator=(const CbDrainGuard&) = delete;
+
+    void track(id<MTLCommandBuffer> cb) noexcept { last_ = cb; }
+    void disarm() noexcept { last_ = nil; }
+    void drain() noexcept {
+        if (last_) {
+            id<MTLCommandBuffer> cb = last_;
+            last_ = nil;
+            [cb waitUntilCompleted];
+        }
+    }
+
+private:
+    id<MTLCommandBuffer> last_ = nil;
+};
+#endif
+
+// Validates that all n token IDs lie in [0, vocab) before copying them to GPU buffers for embedding gather.
+inline void validate_tokens(const int32_t* tokens, int n, uint32_t vocab) {
+    for (int t = 0; t < n; ++t) {
+        if (tokens[t] < 0 || static_cast<uint64_t>(tokens[t]) >= vocab)
+            throw std::out_of_range("Metal: token outside vocabulary");
+    }
+}
 
 }  // namespace tona::metal

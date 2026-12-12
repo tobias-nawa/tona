@@ -10,8 +10,10 @@
 #include <cstring>
 #include <format>
 #include <map>
+#include <utility>
 
 #include "backends/cuda/cuda.h"
+#include "backends/cuda/device.h"
 #include "backends/cuda/models/qwen3_embed/attn.h"
 #include "backends/cuda/models/qwen3_embed/gemm.h"
 #include "backends/cuda/models/qwen3_embed/ops.h"
@@ -107,31 +109,41 @@ int blocks_for_warps(int warps) { return (warps + 7) / 8; }
 // kernels run back to back, so the gap before an event is the time of the kernel launched since the last one.
 class Prof {
 public:
+    struct Scope {
+        explicit Scope(Prof& p) noexcept : p_(&p) {}
+        ~Scope() { p_->clear(); }
+        Scope(const Scope&) = delete;
+        Scope& operator=(const Scope&) = delete;
+
+    private:
+        Prof* p_;
+    };
+
     Prof() : on_(std::getenv("TONA_EMBED_PROF") != nullptr) {}
+    ~Prof() = default;
+    void clear() noexcept { marks_.clear(); }
     void tick(const char* name) {
         if (!on_) return;
-        cudaEvent_t e;
-        TONA_CK(cudaEventCreate(&e));
-        TONA_CK(cudaEventRecord(e));
-        marks_.emplace_back(name, e);
+        tona::cuda::CudaEvent e(0u);
+        TONA_CK(cudaEventRecord(e.get()));
+        marks_.emplace_back(name, std::move(e));
     }
     void report() {
         if (!on_ || marks_.empty()) return;
-        TONA_CK(cudaEventSynchronize(marks_.back().second));
+        const Scope clear_guard(*this);
+        TONA_CK(cudaEventSynchronize(marks_.back().second.get()));
         std::map<std::string, float> ms;
         for (size_t i = 1; i < marks_.size(); i++) {
             float t = 0;
-            TONA_CK(cudaEventElapsedTime(&t, marks_[i - 1].second, marks_[i].second));
+            TONA_CK(cudaEventElapsedTime(&t, marks_[i - 1].second.get(), marks_[i].second.get()));
             ms[marks_[i].first] += t;
         }
-        for (auto& [n, e] : marks_) cudaEventDestroy(e);
-        marks_.clear();
         for (const auto& [n, t] : ms) fprintf(stderr, "prof %-12s %9.2f ms\n", n.c_str(), t);
     }
 
 private:
     bool on_;
-    std::vector<std::pair<std::string, cudaEvent_t>> marks_;
+    std::vector<std::pair<std::string, tona::cuda::CudaEvent>> marks_;
 };
 
 class CudaEmbedder final : public Embedder {
@@ -204,6 +216,7 @@ private:
         const auto tiles = build_attn_tiles(lens, (int)(dm_.n_head / dm_.n_head_kv));
         w_.tiles.upload(tiles.data(), tiles.size());
         n_tiles_ = (int)tiles.size();
+        const Prof::Scope prof_guard(prof_);
         prof_.tick("start");
         forward(tokens, (int)last.size());
         prof_.report();

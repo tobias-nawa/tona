@@ -29,7 +29,9 @@ __device__ __forceinline__ float block_sum_256(float v, float* smem) {
         smem[0] = tot;
     }
     __syncthreads();
-    return smem[0];
+    const float out = smem[0];
+    __syncthreads();
+    return out;
 }
 
 __device__ __forceinline__ float block_max_256(float v, float* smem) {
@@ -43,7 +45,9 @@ __device__ __forceinline__ float block_max_256(float v, float* smem) {
         smem[0] = mx;
     }
     __syncthreads();
-    return smem[0];
+    const float out = smem[0];
+    __syncthreads();
+    return out;
 }
 
 __device__ __forceinline__ uint32_t pack_fp8x4(float a, float b, float c, float d, float inv) {
@@ -76,7 +80,9 @@ __device__ __forceinline__ float block_sum_128(float v, float* smem) {
     __syncthreads();
     if (tid == 0) smem[0] = smem[0] + smem[1] + smem[2] + smem[3];
     __syncthreads();
-    return smem[0];
+    const float out = smem[0];
+    __syncthreads();
+    return out;
 }
 
 __global__ void k_m3_rmsnorm(const float* x, const float* w, float* y, _Float16* y16, int d, float eps) {

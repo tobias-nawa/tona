@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "backends/metal/gpu_gaps.h"
+#include "backends/metal/guards.h"
 #include "backends/metal/host_math.h"
 #include "backends/metal/kernels/params.h"
 #include "models/qwen4exp/ple_prefetch.h"
@@ -128,6 +129,7 @@ void Pass::write_positions(int64_t pos, int nb) {
 // Per token: its id and n-gram rows, then the positions
 void Pass::write_inputs(const PassIn& in) {
     const Hparams& h = h_;
+    validate_tokens(in.tokens, in.nb, h.vocab);
     const double t0 = GpuGaps::enabled() ? GpuGaps::now() : 0;
     backend::PleStats::Copy timed(ple_stats_, in.prefill, in.nb);
     // all rows first, so that the read-ahead can ask for their pages together; row j of token t is row t * heads + j

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "backends/metal/guards.h"
 #include "backends/metal/kernels/params.h"
 #include "backends/metal/switches.h"
 
@@ -126,6 +127,7 @@ void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     gemm_ = in.prefill;
     pending_add_ = PendingAdd::None;
     pending_scale_ = {};
+    validate_tokens(in.tokens, in.nb, h_.vocab);
     for (int t = 0; t < in.nb; t++) tok_.i32()[t] = in.tokens[t];
     nan_.i32()[0] = 0;
     Dispatch d{enc, dev_};
