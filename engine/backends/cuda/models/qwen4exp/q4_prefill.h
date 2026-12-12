@@ -184,7 +184,7 @@ private:
                           cudaStream_t st);
     void ring_step(cudaStream_t st);
     void diag_report(const PfDiag& diag, double wall_ms) const;
-    void run_mtp_kv_batch(int slot, int n_tok, int64_t pos0, Q4MtpEngine& mtp, cudaStream_t st);
+    void run_mtp_kv_batch(int slot, const int32_t* toks, int n_tok, int64_t pos0, Q4MtpEngine& mtp, cudaStream_t st);
     void compute_chunk_nll(int n_tok, int global_off, int total_n, const int32_t* all_toks, std::vector<float>& nll,
                            cudaStream_t st);
 

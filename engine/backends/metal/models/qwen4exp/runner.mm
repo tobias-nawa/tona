@@ -23,11 +23,12 @@ namespace {
 
 constexpr int NLL_ROWS = 64;  // prefill tokens per LM head slice: 64 × vocab floats (64 MB for 248k)
 
-void finish(id<MTLCommandBuffer> cb) {
-    [cb commit];
-    [cb waitUntilCompleted];
-    if (cb.error) throw std::runtime_error(std::string("Metal: pass failed: ") + cb.error.description.UTF8String);
+void check_cb(id<MTLCommandBuffer> cb, const char* what = "pass") {
+    if (cb.error)
+        throw std::runtime_error(std::string("Metal: ") + what + " failed: " + cb.error.description.UTF8String);
 }
+
+void finish(id<MTLCommandBuffer> cb) { [cb commit], [cb waitUntilCompleted], check_cb(cb); }
 
 }  // namespace
 
@@ -40,31 +41,28 @@ Runner::Runner(Device& dev, Weights& w, const Qwen4ExpModel& m, const RunnerOpti
       chunk_(o.chunk),
       m_(m),
       arena_(w.arena()) {
-    const MtpHead* mtp = o.mtp;
     logits_ = dev.floats((uint64_t)BMAX * backend::SMAX * vocab_);
-    if (mtp) {
+    if (o.mtp) {
         mvocab_ = std::make_unique<MtpVocab>(dev, m);
-        pass_.mtp_bufs().head = mvocab_->head();
-        pass_.mtp_bufs().logits = dev.floats(mvocab_->rows());
+        auto& mb = pass_.mtp_bufs();
+        mb.head = mvocab_->head(), mb.logits = dev.floats(mvocab_->rows());
         if (gpu_pick_) {
-            pass_.mtp_bufs().rows = mvocab_->row_tokens();
-            pass_.mtp_bufs().pick_part = dev.floats(4ULL * 256), pass_.mtp_bufs().pick_out = dev.floats(4);
-            pass_.mtp_bufs().pick_done = dev.floats(1);
+            mb.rows = mvocab_->row_tokens(), mb.pick_part = dev.floats(4ULL * 256);
+            mb.pick_out = dev.floats(4), mb.pick_done = dev.floats(1);
         }
         if (const char* f = env::text("TONA_MTP_ROUTE_STATS")) {
             route_log_ = std::fopen(f, "a");
             if (!route_log_) throw std::runtime_error(std::string("Metal: cannot open ") + f);
         }
     }
-    if (env::flag("TONA_METAL_PROFILE") && arena_)
-        throw std::runtime_error("Metal: TONA_METAL_PROFILE does not work with the arena yet");
     if (env::flag("TONA_METAL_PROFILE")) {
+        if (arena_) throw std::runtime_error("Metal: TONA_METAL_PROFILE does not work with the arena yet");
         prof_ = std::make_unique<Profiler>(dev);
         pass_.split = [this](const char* name) { return prof_->next(name); };
     }
     for (int i = 0; i < o.seqs; i++) {
         slots_.push_back(std::make_unique<Slot>());
-        slots_.back()->st = make_seq(dev, m.hp(), o.max_ctx, mtp ? 1 : 0);
+        slots_.back()->st = make_seq(dev, m.hp(), o.max_ctx, o.mtp ? 1 : 0);
     }
 }
 
@@ -94,8 +92,7 @@ void Runner::finish_timed(id<MTLCommandBuffer> cb, double prepared, const char* 
     [cb commit];
     const double committed = GpuGaps::enabled() ? GpuGaps::now() : 0;
     [cb waitUntilCompleted];
-    if (cb.error)
-        throw std::runtime_error(std::string("Metal: ") + what + " failed: " + cb.error.description.UTF8String);
+    check_cb(cb, what);
     if (GpuGaps::enabled())
         gaps_.add({prepared, committed, cb.GPUStartTime, cb.GPUEndTime, GpuGaps::now(), parts_, 0, 0});
     parts_ = {};
@@ -174,6 +171,7 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
 void Runner::run_groups(Slot& s, id<MTLCommandBuffer> first, const PassIn& in) {
     const auto n = (uint32_t)split_every_, layers = pass_.layers();
     std::vector<id<MTLCommandBuffer>> cbs;
+    CbDrainGuard drain;
     for (uint32_t l0 = 0; l0 < layers; l0 += n) {
         id<MTLCommandBuffer> cb = cbs.empty() ? first : [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
@@ -182,14 +180,13 @@ void Runner::run_groups(Slot& s, id<MTLCommandBuffer> first, const PassIn& in) {
         for (uint32_t l = l0; l < std::min(layers, l0 + n); l++) pass_.layer(enc, s.st, in, l);
         if (l0 + n >= layers) pass_.finish(enc, s.st, in);
         enc_guard.end();
-        [cb commit];
-        if (split_wait_) [cb waitUntilCompleted];
+        [cb commit], drain.track(cb);
+        if (split_wait_) [cb waitUntilCompleted], drain.disarm();
         cbs.push_back(cb);
     }
     parts_.rows = pass_.rows_s(), parts_.positions = pass_.positions_s();
-    [cbs.back() waitUntilCompleted];
-    for (id<MTLCommandBuffer> cb : cbs)
-        if (cb.error) throw std::runtime_error(std::string("Metal: pass failed: ") + cb.error.description.UTF8String);
+    drain.drain();
+    for (id<MTLCommandBuffer> cb : cbs) check_cb(cb);
 }
 
 // TONA_METAL_EARLY_COMMIT=k: the inputs and the first k layers go to the GPU at once, the rest is encoded while they
@@ -197,12 +194,13 @@ void Runner::run_groups(Slot& s, id<MTLCommandBuffer> first, const PassIn& in) {
 // llama.cpp's n_main, ggml-metal-context.m). The same kernels in the same order on the same queue: bit-identical.
 void Runner::run_split(Slot& s, id<MTLCommandBuffer> first, const PassIn& in, double prepared) {
     const auto k = (uint32_t)early_commit_;
+    CbDrainGuard drain;
     id<MTLComputeCommandEncoder> enc = [first computeCommandEncoder];
     ComputeEncoderGuard enc_guard{enc};
     pass_.begin(enc, in);
     for (uint32_t l = 0; l < k; l++) pass_.layer(enc, s.st, in, l);
     enc_guard.end();
-    [first commit];
+    [first commit], drain.track(first);
     const double committed = GpuGaps::enabled() ? GpuGaps::now() : 0;
     parts_.rows = pass_.rows_s(), parts_.positions = pass_.positions_s();
     id<MTLCommandBuffer> rest = [dev_.queue() commandBuffer];
@@ -210,12 +208,11 @@ void Runner::run_split(Slot& s, id<MTLCommandBuffer> first, const PassIn& in, do
     for (uint32_t l = k; l < pass_.layers(); l++) pass_.layer(enc, s.st, in, l);
     pass_.finish(enc, s.st, in);
     enc_guard.end();
-    [rest commit];
+    [rest commit], drain.track(rest);
     const double rest_committed = GpuGaps::enabled() ? GpuGaps::now() : 0;
-    [rest waitUntilCompleted];
+    drain.drain();
     [first waitUntilCompleted];
-    for (id<MTLCommandBuffer> cb : {first, rest})
-        if (cb.error) throw std::runtime_error(std::string("Metal: pass failed: ") + cb.error.description.UTF8String);
+    for (id<MTLCommandBuffer> cb : {first, rest}) check_cb(cb);
     if (!GpuGaps::enabled()) return;
     const double inner = std::max(0.0, rest.GPUStartTime - first.GPUEndTime);
     gaps_.add({prepared, committed, first.GPUStartTime, rest.GPUEndTime, GpuGaps::now(), parts_, inner,
@@ -288,17 +285,19 @@ void Runner::by_layer(SeqState& st, const PassIn& in) {
     int kind = 0;
     const double t_enter = GpuGaps::now();
     double t_first = 0;
+    CbDrainGuard drain;
     // The long parts of a layer start a command buffer of their own: each attention slice and the routed experts
     {
         ComputeEncoderGuard enc_guard{enc};
         PassSplitGuard guard{pass_.split, [&](const char* name) {
                                  if (std::strcmp(name, "cold") == 0) {
                                      enc_guard.end(), cbs.push_back(cb), kinds.push_back(kind);
-                                     enc = cold_stop(cb, nil, in.nb), kind = 2;
+                                     enc = cold_stop(cb, nil, in.nb), kind = 2, drain.disarm();
                                      return enc;
                                  }
                                  if (std::strcmp(name, "attend") != 0 && std::strcmp(name, "experts") != 0) return enc;
-                                 enc_guard.end(), [cb commit], cbs.push_back(cb), kinds.push_back(kind);
+                                 enc_guard.end(), [cb commit], drain.track(cb), cbs.push_back(cb),
+                                     kinds.push_back(kind);
                                  kind = name[0] == 'a' ? 1 : 2;
                                  cb = [dev_.queue() commandBuffer];
                                  return enc = [cb computeCommandEncoder];
@@ -313,22 +312,24 @@ void Runner::by_layer(SeqState& st, const PassIn& in) {
                 pass_.layer(enc, st, in, part - 1);
             else
                 pass_.finish(enc, st, in);
-            enc_guard.end(), [cb commit], cbs.push_back(cb), kinds.push_back(kind);
+            enc_guard.end(), [cb commit], drain.track(cb), cbs.push_back(cb), kinds.push_back(kind);
             if (part == 0) t_first = GpuGaps::now();
         }
     }
     wait_chunk(cbs, kinds, in.nb, {t_enter, t_first, GpuGaps::now()});
+    drain.disarm();
 }
 
 // Waits on a prefill chunk's command buffers; the 0.5 s check and TONA_METAL_CB_LOG
 void Runner::wait_chunk(const std::vector<id<MTLCommandBuffer>>& cbs, const std::vector<int>& kinds, int nb,
                         const ChunkTimes& t) {
     double longest = 0, idle = 0, gap = 0, prev_end = 0, by_kind[4] = {};
+    std::string err;
     for (size_t c = 0; c < cbs.size(); c++) {
         id<MTLCommandBuffer> cb = cbs[c];
         [cb waitUntilCompleted];
-        if (cb.error)
-            throw std::runtime_error(std::string("Metal: prefill failed: ") + cb.error.description.UTF8String);
+        if (cb.error && err.empty()) err = cb.error.description.UTF8String;
+        if (!err.empty()) continue;
         const double dur = cb.GPUEndTime - cb.GPUStartTime;
         longest = std::max(longest, dur);
         by_kind[kinds[c]] += dur;
@@ -337,6 +338,7 @@ void Runner::wait_chunk(const std::vector<id<MTLCommandBuffer>>& cbs, const std:
             idle += std::max(0.0, cb.GPUStartTime - prev_end), gap = std::max(gap, cb.GPUStartTime - prev_end);
         prev_end = cb.GPUEndTime;
     }
+    if (!err.empty()) throw std::runtime_error("Metal: prefill failed: " + err);
     if (env::flag("TONA_METAL_CB_LOG"))
         std::fprintf(
             stderr,
@@ -413,9 +415,7 @@ void Runner::prefetch_after(const Slot& s, const int32_t* tok, int skip, int n) 
 }
 
 void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
-    check_idle("prefill");
-    gaps_.cut();
-    dev_.touch();
+    check_idle("prefill"), gaps_.cut(), dev_.touch();
     if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
     Slot& s = cur();
     ensure_slot_kv(s, s.pos + n);
@@ -428,10 +428,8 @@ void Runner::reset() {
     clear(s.st);
     shrink_seq_kv(dev_, s.st, m_.hp(), max_ctx_);
     s.tokens.clear(), s.pass.clear(), s.snap_tokens.clear();
-    s.pos = s.snap_pos = 0;
+    s.pos = s.snap_pos = 0, s.snap = false, nan_reported_ = false;
     s.mtp.on_reset(), s.mtp.nb = 0, fw_.n = 0, s.hpass_n = 0;
-    s.snap = false;
-    nan_reported_ = false;
 }
 
 void Runner::note_nans(const char* site, int64_t pos) {

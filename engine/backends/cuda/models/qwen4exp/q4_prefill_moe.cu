@@ -314,7 +314,8 @@ void Q4PrefillEngine::moe_finish(const DevMoe& moe, int n_tok, cudaStream_t st) 
                                             m_.inject, static_cast<int>(h_.d), static_cast<int>(h_.n_hc)});
 }
 
-void Q4PrefillEngine::run_mtp_kv_batch(int slot, int n_tok, int64_t pos0, Q4MtpEngine& mtp, cudaStream_t st) {
+void Q4PrefillEngine::run_mtp_kv_batch(int slot, const int32_t* toks, int n_tok, int64_t pos0, Q4MtpEngine& mtp,
+                                       cudaStream_t st) {
     const Q4DevMtp& dm = w_.mtp();
     const DevQsa& qsa = dm.layer.qsa;
     const int d = static_cast<int>(h_.d);
@@ -330,7 +331,7 @@ void Q4PrefillEngine::run_mtp_kv_batch(int slot, int n_tok, int64_t pos0, Q4MtpE
         const float* h0 = (t0 == 0) ? mtp.prefill_h0(slot, pos0) : (m_.R + static_cast<int64_t>(t0 - 1) * hc * d);
         k_q4_mtp_in_batch<<<dim3(hc, sub), 256, 0, st>>>(
             {w_.tok_embd().ptr(), w_.tok_embd().type, w_.tok_embd().row_bytes, dm.enorm.as<float>(),
-             dm.hnorm.as<float>(), m_.R + static_cast<int64_t>(t0) * hc * d, h0, m_.toks + t0, m_.a_f16, d, hc, sub,
+             dm.hnorm.as<float>(), m_.R + static_cast<int64_t>(t0) * hc * d, h0, toks + t0, m_.a_f16, d, hc, sub,
              h_.rms_eps});
         gemm_mat(dm.eh_proj, m_.a_f16, mtp_R, sub * hc, st);
         // Mix MTP R -> m_.mixed16 using Phase C disjoint scratch: norm into m_.xn, lo into m_.router, gate into

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "backends/metal/guards.h"
 #include "backends/metal/host_math.h"
 #include "backends/metal/kernels/params.h"
 #include "base/env.h"
@@ -96,6 +97,7 @@ void Pass::write_tau(int64_t pos, int nb, int row0) {
 
 void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     if (in.nb < 1 || in.nb > (in.prefill ? cap_ : BMAX)) throw std::logic_error("Metal: pass width out of range");
+    validate_tokens(in.tokens, in.nb, h_.vocab_real);
     gemm_ = in.prefill;
     n_blocks_ = 0, prelude_blocks_ = 0, bank_n_ = 0;
     for (int t = 0; t < in.nb; t++) tok_.i32()[t] = in.tokens[t];

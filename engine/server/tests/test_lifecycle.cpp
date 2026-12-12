@@ -1,9 +1,16 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Unit tests for ModelLifecycle (server/lifecycle.h): on-demand load, idle unload, idle exit, and concurrency races.
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <sys/resource.h>
+#endif
+
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <cstdio>
 #include <mutex>
 #include <stdexcept>
@@ -391,6 +398,42 @@ void test_drain_unload_and_shutdown_atomic() {
           "drain_unload_and_shutdown unloads in-flight load before exiting");
 }
 
+double process_cpu_ms() {
+#if defined(_WIN32)
+    FILETIME create{}, exit_t{}, kernel{}, user{};
+    if (!GetProcessTimes(GetCurrentProcess(), &create, &exit_t, &kernel, &user)) return 0.0;
+    const auto to_u64 = [](FILETIME ft) {
+        return (static_cast<uint64_t>(ft.dwHighDateTime) << 32) | static_cast<uint64_t>(ft.dwLowDateTime);
+    };
+    return static_cast<double>(to_u64(kernel) + to_u64(user)) * 1e-4;
+#else
+    struct rusage ru{};
+    if (getrusage(RUSAGE_SELF, &ru) != 0) return 0.0;
+    const double u = static_cast<double>(ru.ru_utime.tv_sec) * 1e3 + static_cast<double>(ru.ru_utime.tv_usec) * 1e-3;
+    const double s = static_cast<double>(ru.ru_stime.tv_sec) * 1e3 + static_cast<double>(ru.ru_stime.tv_usec) * 1e-3;
+    return u + s;
+#endif
+}
+
+void test_swapped_out_idle_exit_does_not_spin() {
+    std::atomic<int> loads{0}, unloads{0}, exits{0};
+    LifecycleConfig cfg;
+    cfg.lazy_load = true;
+    cfg.idle_exit = Ms(20);
+    ModelLifecycle lc(cfg, [&] { loads++; }, [&] { unloads++; }, [&] { exits++; });
+
+    check(lc.load_now().empty(), "swapped-out test initial load");
+    check(lc.drain_and_unload(), "drain_and_unload unloads slot");
+    check(loads == 1 && unloads == 1 && lc.state() == ModelState::Unloaded, "slot unloaded after swap out");
+
+    const double cpu0 = process_cpu_ms();
+    std::this_thread::sleep_for(Ms(80));
+    const double cpu_ms = process_cpu_ms() - cpu0;
+
+    check(exits == 0 && lc.state() == ModelState::Unloaded, "swapped-out slot does not trigger idle_exit");
+    check(cpu_ms < 20.0, "swapped-out slot does not busy-spin past idle_exit");
+}
+
 }  // namespace
 
 int main() {
@@ -404,5 +447,6 @@ int main() {
     test_state_names_leases_and_edge_cases();
     test_schedule_unload_async_no_deadlock();
     test_drain_unload_and_shutdown_atomic();
+    test_swapped_out_idle_exit_does_not_spin();
     return fails ? 1 : 0;
 }

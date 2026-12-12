@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/metal/guards.h"
 #include "backends/metal/kernels/params.h"
 #include "backends/metal/switches.h"
 #include "base/env.h"
@@ -93,6 +94,7 @@ void Pass::write_positions(int64_t pos, int nb, int row0) {
 
 void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     if (in.nb < 1 || in.nb > (in.prefill ? cap_ : BMAX)) throw std::logic_error("Metal: pass width out of range");
+    validate_tokens(in.tokens, in.nb, h_.vocab);
     gemm_ = in.prefill;
     for (int t = 0; t < in.nb; t++) tok_.i32()[t] = in.tokens[t];
     if (in.n_batch > 0) {
