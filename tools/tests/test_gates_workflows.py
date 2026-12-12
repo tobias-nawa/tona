@@ -315,3 +315,55 @@ def test_flow_mapping_safe_run_with_env_passes(repo, monkeypatch):
     assert run(monkeypatch, ".github/workflows/w.yml") == 0
     monkeypatch.setattr(workflows, "yaml", None)
     assert run(monkeypatch, ".github/workflows/w.yml") == 0
+
+
+def test_structural_yaml_checks_cover_all_rules(monkeypatch):
+    import types
+
+    class FakeYamlError(Exception):
+        pass
+
+    def with_doc(doc):
+        monkeypatch.setattr(workflows, "yaml", types.SimpleNamespace(safe_load=lambda _: doc, YAMLError=FakeYamlError))
+
+    with_doc(
+        {
+            True: ["pull_request_target"],
+            "permissions": "write-all",
+            "env": {"KEY": "ANTHROPIC_API_KEY"},
+            "jobs": {
+                "a": {
+                    "permissions": {"statuses": "write"},
+                    "runs-on": ["self-hosted", "linux"],
+                    "uses": "anthropics/claude-code-action@v1",
+                    "steps": [
+                        "non-dict-ignored",
+                        {"run": "echo ${{ github.event.pull_request.title }}", "uses": "openai/codex-action@v1"},
+                    ],
+                },
+                "b": {"runs-on": "ubuntu-latest", "with": {"ref": "${{ github.head_ref }}"}},
+            },
+        }
+    )
+    problems = workflows.check_file(".github/workflows/w.yml", "name: x\n")
+    joined = "\n".join(problems)
+    assert "statuses: write" in joined
+    assert "self-hosted" in joined
+    assert workflows.MSG_LLM in joined
+    assert "github.event" in joined
+    assert "pull_request_target" in joined
+
+    with_doc({"on": "pull_request_target", "jobs": {"j": {"runs-on": "ubuntu-latest"}}})
+    assert workflows.check_file(".github/workflows/w.yml", "name: x\n") == []
+
+    with_doc({"on": {"pull_request_target": {}}, "jobs": {"j": {"runs-on": "ubuntu-latest"}}})
+    assert workflows.check_file(".github/workflows/w.yml", "name: x\n") == []
+
+    with_doc(["not-a-dict"])
+    assert workflows.check_file(".github/workflows/w.yml", "name: x\n") == []
+
+    def boom(_):
+        raise FakeYamlError("bad yaml")
+
+    monkeypatch.setattr(workflows, "yaml", types.SimpleNamespace(safe_load=boom, YAMLError=FakeYamlError))
+    assert workflows.check_file(".github/workflows/w.yml", "name: x\n") == []
