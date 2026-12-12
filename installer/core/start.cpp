@@ -48,8 +48,6 @@ bool choose(const Options& o, const Start& st, bool interactive, Selection& sel,
 
 // What the command line sets on top of the recommendation (the rest of the options is the choice of the pages)
 void apply_options(const Options& o, bool interactive, Settings& s) {
-    // the settings of a backend named on the command line are its own, not those of a configuration of another one
-    if (!o.backend.empty()) s.backend = o.backend;
     s.unit = !o.no_service;
     s.model_from = o.model_from;
     if (!o.port.empty()) s.port = std::stoi(o.port);
@@ -60,6 +58,20 @@ void apply_options(const Options& o, bool interactive, Settings& s) {
 }
 
 }  // namespace
+
+void reconcile_backend(const Options& o, Start& st) {
+    if (!st.module) return;
+    const std::string mod_backend = !st.module->alias().empty() ? st.module->alias() : st.module->name();
+    if (o.backend.empty() && st.settings.backend == mod_backend) return;
+    st.settings.backend = mod_backend;
+    st.settings.vram_gb = st.recommended.vram_gb;
+    // Non-catalog backends (such as cpu) cannot reuse an LLM or drafter configured for another backend
+    if (resolve_model(st.recommended.model).empty()) {
+        st.settings.model = st.recommended.model;
+        st.settings.models = {};
+        st.settings.drafter = st.recommended.drafter;
+    }
+}
 
 bool make_start(const Options& o, const Target& t, bool interactive, Start& out, FlowError& err) {
     Start st;
@@ -74,6 +86,7 @@ bool make_start(const Options& o, const Target& t, bool interactive, Start& out,
     st.match = match_hw_class(st.h);
     st.recommended = st.module ? st.module->recommend(st.h) : Settings{};
     st.settings = with_conf(st.recommended, t, o, st.had_conf);
+    reconcile_backend(o, st);
     if (!choose(o, st, interactive, st.selection, err)) return false;
     st.settings = apply_selection(st.settings, st.selection);
     if (!st.had_conf || !o.priority.empty() || !o.use.empty()) {

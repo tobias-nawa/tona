@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <filesystem>
 #include <optional>
+#include <set>
+#include <vector>
 
 #include "update/activate.h"
 #include "update/crypto.h"
@@ -106,6 +108,72 @@ bool rollback_activation(const Layout& layout, const std::string& prev_current, 
     }
 }
 
+bool is_link_path(const fs::path& p) { return !read_link(p.string()).empty(); }
+
+bool is_real_directory(const fs::path& p) {
+    if (is_link_path(p)) return false;
+    std::error_code ec;
+    const fs::file_status st = fs::symlink_status(p, ec);
+    return !ec && fs::is_directory(st);
+}
+
+fs::path pick_old_path(const fs::path& dst) {
+    fs::path old_path(dst.string() + ".old");
+    std::error_code ec;
+    fs::remove(old_path, ec);
+    ec.clear();
+    if (!fs::exists(fs::symlink_status(old_path, ec))) return old_path;
+    uint8_t rnd[6];
+    random_bytes(rnd, sizeof rnd);
+    return fs::path(dst.string() + "." + to_hex(rnd, sizeof rnd) + ".old");
+}
+
+void replace_file_in_place(const fs::path& src, const fs::path& dst) {
+    std::error_code ec;
+    if (!fs::exists(fs::symlink_status(dst, ec))) {
+        fs::rename(src, dst, ec);
+        if (ec) throw FsError(dst.string() + ": " + ec.message());
+        return;
+    }
+    const fs::path old_path = pick_old_path(dst);
+    fs::rename(dst, old_path, ec);
+    if (ec) throw FsError(dst.string() + ": " + ec.message());
+    fs::rename(src, dst, ec);
+    if (ec) {
+        std::error_code restore_ec;
+        fs::rename(old_path, dst, restore_ec);
+        throw FsError(dst.string() + ": " + ec.message());
+    }
+    // Best-effort cleanup: on Windows a running binary renamed aside stays as *.old until a later run prunes it.
+    std::error_code rm_ec;
+    fs::remove(old_path, rm_ec);
+}
+
+void retire_stale_entry(const fs::path& entry) {
+    std::error_code ec;
+    if (is_link_path(entry)) {
+        fs::remove(entry, ec);
+        return;
+    }
+    if (is_real_directory(entry)) {
+        fs::remove_all(entry, ec);
+        return;
+    }
+    fs::remove(entry, ec);
+    if (ec && !entry.filename().string().ends_with(".old")) {
+        std::error_code mv_ec;
+        fs::rename(entry, pick_old_path(entry), mv_ec);
+    }
+}
+
+void prepare_subdir_target(const fs::path& dst_entry) {
+    if (is_real_directory(dst_entry)) return;
+    std::error_code ec;
+    if (fs::exists(fs::symlink_status(dst_entry, ec))) retire_stale_entry(dst_entry);
+    fs::create_directory(dst_entry, ec);
+    if (ec) throw FsError(dst_entry.string() + ": " + ec.message());
+}
+
 class Installer {
 public:
     Installer(const UpdateEnv& env, const Release& rel, const InstallHooks& hooks)
@@ -123,6 +191,7 @@ public:
         if (!v.ok) throw FsError(v.error);
         const bool platform_changed =
             !st.state.platform.empty() && !env_.platform.empty() && st.state.platform != env_.platform;
+        if (fs::exists(env_.layout.version(m_.version))) prune_old_files(env_.layout.version(m_.version));
         if (fs::exists(env_.layout.version(m_.version)) && !platform_changed) {
             already_installed = true;
         } else {
@@ -216,14 +285,19 @@ private:
         }
         const fs::path backup = stage_path / "old-v";
         fs::rename(dest, backup, ec);
-        if (ec) throw FsError(dest.string() + ": " + ec.message());
-        try {
-            rename_noreplace(src.string(), dest.string());
-        } catch (...) {
-            std::error_code restore_ec;
-            fs::rename(backup, dest, restore_ec);
-            throw;
+        if (!ec) {
+            try {
+                rename_noreplace(src.string(), dest.string());
+                return;
+            } catch (...) {
+                std::error_code restore_ec;
+                fs::rename(backup, dest, restore_ec);
+                throw;
+            }
         }
+        // NTFS refuses to rename a directory containing a running binary (such as tona.exe during a same-version
+        // --backend switch on Windows); fall back to in-place replacement with rename-aside *.old files.
+        replace_dir_in_place(src, dest);
     }
 
     void stage_and_commit(bool replace_existing) {
@@ -273,6 +347,51 @@ private:
 };
 
 }  // namespace
+
+void prune_old_files(const fs::path& dir) {
+    if (!is_real_directory(dir)) return;
+    std::error_code ec;
+    for (const fs::directory_entry& e : fs::directory_iterator(dir, ec)) {
+        const fs::path& p = e.path();
+        if (is_real_directory(p)) {
+            prune_old_files(p);
+        } else if (!is_link_path(p) && p.filename().string().ends_with(".old")) {
+            std::error_code rm_ec;
+            fs::remove(p, rm_ec);
+        }
+    }
+}
+
+void replace_dir_in_place(const fs::path& src, const fs::path& dest) {
+    if (!is_real_directory(src)) throw FsError("staged directory missing: " + src.string());
+    if (!is_real_directory(dest)) throw FsError("cannot replace non-directory: " + dest.string());
+    std::set<std::string> kept;
+    std::error_code ec;
+    for (const fs::directory_entry& e : fs::directory_iterator(src, ec)) {
+        const fs::path& src_entry = e.path();
+        const std::string name = src_entry.filename().string();
+        const fs::path dst_entry = dest / name;
+        kept.insert(name);
+        if (const std::string target = read_link(src_entry.string()); !target.empty()) {
+            std::error_code rm_ec;
+            if (is_real_directory(dst_entry)) fs::remove_all(dst_entry, rm_ec);
+            set_symlink_atomic(target, dst_entry.string());
+        } else if (is_real_directory(src_entry)) {
+            prepare_subdir_target(dst_entry);
+            replace_dir_in_place(src_entry, dst_entry);
+        } else {
+            std::error_code rm_ec;
+            if (is_real_directory(dst_entry)) fs::remove_all(dst_entry, rm_ec);
+            replace_file_in_place(src_entry, dst_entry);
+        }
+    }
+    if (ec) throw FsError(src.string() + ": " + ec.message());
+    std::vector<fs::path> stale;
+    for (const fs::directory_entry& e : fs::directory_iterator(dest, ec)) {
+        if (!kept.contains(e.path().filename().string())) stale.push_back(e.path());
+    }
+    for (const fs::path& p : stale) retire_stale_entry(p);
+}
 
 InstallOutcome commit_activation_and_state(const Layout& layout, const std::string& version, const State& next,
                                            const std::function<std::string(const Layout&, const State&)>& writer) {

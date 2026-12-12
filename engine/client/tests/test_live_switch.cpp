@@ -322,6 +322,32 @@ void test_uninstall_custom_models_dir() {
         EXPECT(err.str().contains("unsafe models directory") && fs::exists(root / "versions/0.0.1"));
     }
 
+    // Unsafe custom TONA_MODELS_DIR (parent of root, root itself, or parent of config/state) is refused
+    {
+        const fs::path shared_parent = dir.path() / "shared-local";
+        const fs::path root = shared_parent / "tona";
+        const fs::path sibling = shared_parent / "other-app.dat";
+        const fs::path cfg_parent = dir.path() / "cfg-root";
+        const fs::path state_parent = dir.path() / "state-root";
+        fs::create_directories(root / "versions/0.0.1");
+        fs::create_directories(cfg_parent / "tona");
+        fs::create_directories(state_parent / "tona");
+        std::ofstream(sibling) << "keep";
+        Env env = Env::for_release(root.string());
+        env.no_systemd = true;
+        env.state_dir = (state_parent / "tona").string();
+        env.conf = (cfg_parent / "tona/tona.conf").string();
+        env.port = 1;
+        for (const fs::path& bad : {shared_parent, root, cfg_parent, state_parent}) {
+            env.models_dir = bad.string();
+            std::ostringstream out, err;
+            Io io{&out, &err, nullptr};
+            EXPECT(run_uninstall(env, ctl, {"--yes", "--models"}, io) == kExitFailed);
+            EXPECT(err.str().contains("unsafe models directory"));
+            EXPECT(fs::exists(root / "versions/0.0.1") && fs::exists(sibling));
+        }
+    }
+
     // Safe custom TONA_MODELS_DIR outside root is removed when --models is passed
     {
         const fs::path root = dir.path() / "root-custom";
@@ -342,6 +368,54 @@ void test_uninstall_custom_models_dir() {
     }
 }
 
+void test_uninstall_preserves_custom_models_inside_root() {
+    TempDir dir("uninstall-custom-inside");
+    const fs::path fake_home = dir.path() / "home";
+    fs::create_directories(fake_home);
+    set_home(fake_home);
+    FakeControl ctl;
+
+    // Direct child custom models directory inside root is preserved without --models
+    {
+        const fs::path root = dir.path() / "root-direct";
+        const fs::path model_file = root / "custom-models/parakeet-ultra/model.gguf";
+        fs::create_directories(root / "versions/0.0.1");
+        fs::create_directories(model_file.parent_path());
+        std::ofstream(model_file) << "weights";
+        Env env = Env::for_release(root.string());
+        env.no_systemd = true;
+        env.state_dir = (dir.path() / "state-direct").string();
+        env.conf = (dir.path() / "cfg-direct/tona.conf").string();
+        env.models_dir = (root / "custom-models").string();
+        env.port = 1;
+        std::ostringstream out, err;
+        Io io{&out, &err, nullptr};
+        EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
+        EXPECT(!fs::exists(root / "versions") && fs::exists(model_file));
+    }
+
+    // Nested custom models directory inside root keeps its ancestors while removing sibling files
+    {
+        const fs::path root = dir.path() / "root-nested";
+        const fs::path model_file = root / "sub/custom-models/parakeet-ultra/model.gguf";
+        const fs::path sibling_file = root / "sub/sibling.txt";
+        fs::create_directories(root / "versions/0.0.1");
+        fs::create_directories(model_file.parent_path());
+        std::ofstream(model_file) << "weights";
+        std::ofstream(sibling_file) << "stale";
+        Env env = Env::for_release(root.string());
+        env.no_systemd = true;
+        env.state_dir = (dir.path() / "state-nested").string();
+        env.conf = (dir.path() / "cfg-nested/tona.conf").string();
+        env.models_dir = (root / "sub/custom-models").string();
+        env.port = 1;
+        std::ostringstream out, err;
+        Io io{&out, &err, nullptr};
+        EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
+        EXPECT(!fs::exists(root / "versions") && !fs::exists(sibling_file) && fs::exists(model_file));
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -353,5 +427,6 @@ int main(int argc, char** argv) {
         test_custom_models_dir_and_audio_use_refused();
         test_plan_foreground_audio_only_and_policy_gate();
         test_uninstall_custom_models_dir();
+        test_uninstall_preserves_custom_models_inside_root();
     });
 }

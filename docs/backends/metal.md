@@ -51,13 +51,13 @@ When a model exceeds `MTLDevice.recommendedMaxWorkingSetSize` (26.8 GB on M1 Max
 it; `TONA_METAL_ARENA_GB=n` sets the budget, `0` disables) in blocks of up to 32 MB, while misses stream from SSD at
 layer stops.
 
-- **Governor and fill steps (`TONA_METAL_ARENA_GOVERN=1`, off until measured):** Frees blocks under memory pressure
-  (`engine/core/memory/ram_governor.h`) only between passes (`Arena::PassScope`) using reserve-derived thresholds
-  (`RamGovernorConfig::from_reserve`). Startup fill uses growth steps (`backend::fill_step`) after dropping expert file
-  page cache (`msync(MS_INVALIDATE)`) so inactive pages of other apps are not compressed
-  (`research/measurements/2026-11-16-mac-arena-fill-steps.md`).
+- **Governor and fill steps (`TONA_METAL_ARENA_GOVERN`, on by default; `=0` or `TONA_DETERMINISTIC=1` disables):** Frees
+  blocks under memory pressure (`engine/core/memory/ram_governor.h`) only between passes (`Arena::PassScope`) using
+  reserve-derived thresholds (`RamGovernorConfig::from_reserve`). Startup fill uses growth steps (`backend::fill_step`)
+  after dropping expert file page cache (`msync(MS_INVALIDATE)`) so inactive pages of other apps are not compressed
+  (`research/measurements/2026-11-16-mac-arena-fill-steps.md`). `TONA_METAL_ARENA_PURGEABLE` (volatile purgeable pin
+  blocks on compression, sampled every 50 ms) follows the governor by default (`=0` disables).
 - **Opt-in experiments (`research/53-mac-purgeable-arena.md`, `research/54-mac-constants.md`):**
-  `TONA_METAL_ARENA_PURGEABLE=1` (volatile purgeable pin blocks on compression, sampled every 50 ms),
   `TONA_METAL_ARENA_BLOCK_MB=n` (default 32), `TONA_METAL_ARENA_CHURN=n` (frees and re-reads a quarter of the arena
   every `n` passes for bit-identity testing), `TONA_METAL_ARENA_CEILING=1` (test up to working set),
   `TONA_METAL_ARENA_LOG=n` (log counters every `n` stops). Removed after failing runs: `TONA_METAL_ARENA_HOLD_Q` and

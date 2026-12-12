@@ -161,7 +161,9 @@ A file that may ship later (after its license is cleared) is added in two places
    restarts it. `systemctl --user enable` only with autostart (`--autostart`, default off). On macOS the LaunchAgent runs
    the same command. `scripts/tona-service.sh` writes a unit for a checkout.
 5. **Settings and link:** `~/.config/tona/tona.conf`; links `tona` in `~/.local/bin` into
-   `current/bin/tona` (`tona app` launches `current/bin/tona-app`; if not in PATH the installer prints the line for bash, zsh, fish; it edits no profile).
+   `current/bin/tona` (`tona app` launches `current/bin/tona-app`; when `~/.local/bin` is not in `PATH`, the Finish
+   screen or `--modify-path` adds a marked `# >>> tona >>>` block to shell profiles that `tona uninstall` removes;
+   otherwise the installer prints the shell line to add by hand).
 
 Expected from the base system, not shipped: glibc, libstdc++, libgcc_s (OpenSSL 3 is linked statically; ROCm LLVM `libomp.so` / `libgomp.so.1` is bundled in `runtime/`). `env -i ldd
 versions/<v>/bin/tona-server` must resolve every ROCm library next to the programs.
