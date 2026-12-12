@@ -334,20 +334,16 @@ func (r *jobRunState) runWritePage(raw string, appendMode bool) string {
 		return "Error: that page is restricted as local-only and cannot be modified by a scheduled job."
 	}
 	cur, err := r.exec.Notes.Page(p)
-	existed := err == nil
-	if !r.seenRec[p] {
-		r.seenRec[p] = true
-		r.snap.Notes = append(r.snap.Notes, NoteChange{
-			Path:          p,
-			ExistedBefore: existed,
-			PreviousText:  cur.Text,
-		})
+	if err != nil && !errors.Is(err, notes.ErrNotFound) {
+		return "Error: " + err.Error()
 	}
+	existed := err == nil
 	if !existed {
 		parent, name := splitNotePath(p)
 		if _, err := r.exec.Notes.CreateAs(r.actor, parent, name, a.Text); err != nil {
 			return "Error: " + err.Error()
 		}
+		r.recordNoteChange(p, false, "")
 		r.lastNotePath = p
 		return "Created note " + p
 	}
@@ -358,8 +354,21 @@ func (r *jobRunState) runWritePage(raw string, appendMode bool) string {
 	if _, err := r.exec.Notes.SaveAs(r.actor, p, nextText, cur.Rev); err != nil {
 		return "Error: " + err.Error()
 	}
+	r.recordNoteChange(p, true, cur.Text)
 	r.lastNotePath = p
 	return "Updated note " + p
+}
+
+func (r *jobRunState) recordNoteChange(path string, existed bool, prevText string) {
+	if r.seenRec[path] {
+		return
+	}
+	r.seenRec[path] = true
+	r.snap.Notes = append(r.snap.Notes, NoteChange{
+		Path:          path,
+		ExistedBefore: existed,
+		PreviousText:  prevText,
+	})
 }
 
 func splitNotePath(p string) (parent, name string) {

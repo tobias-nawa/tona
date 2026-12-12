@@ -294,6 +294,7 @@ type DocumentDeadline struct {
 type Store struct {
 	db             *sql.DB
 	mu             sync.Mutex
+	undoMu         sync.Mutex // serializes UndoRun; lock order is undoMu before mu
 	now            func() time.Time
 	onDocumentDone func(sourceRef string, done bool) error
 }
