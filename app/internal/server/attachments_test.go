@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
 	"github.com/tobias-nawa/tona/app/internal/sources"
@@ -421,5 +423,35 @@ func TestMultiTurnVisionImageHistoryCappedAtTwo(t *testing.T) {
 	}
 	if imgCount != maxHistoryImages {
 		t.Fatalf("expected %d re-attached history images on turn 4, got %d", maxHistoryImages, imgCount)
+	}
+}
+
+func TestClipUTF8BytesLinearAndRuneAligned(t *testing.T) {
+	const limit = 64 << 10
+	for _, tailRune := range []string{"€", "😀"} {
+		buf := make([]byte, 70<<10)
+		for i := range buf {
+			buf[i] = 'a'
+		}
+		// Single invalid byte at midpoint expands by +2 bytes when replaced with U+FFFD.
+		buf[limit/2] = 0xFE
+		copy(buf[limit-4:], tailRune)
+
+		start := time.Now()
+		out := clipUTF8Bytes(string(buf), limit)
+		elapsed := time.Since(start)
+
+		if !utf8.ValidString(out) {
+			t.Fatalf("clipUTF8Bytes(%q) returned invalid UTF-8", tailRune)
+		}
+		if len(out) < limit-4 || len(out) > limit {
+			t.Fatalf("clipUTF8Bytes(%q) len = %d, want in [%d, %d]", tailRune, len(out), limit-4, limit)
+		}
+		if elapsed > time.Second {
+			t.Fatalf("clipUTF8Bytes(%q) took %v, expected linear time", tailRune, elapsed)
+		}
+	}
+	if got := clipUTF8Bytes("a\xFFb", 3); !utf8.ValidString(got) || got != "a" {
+		t.Fatalf("clipUTF8Bytes short invalid = %q, want %q", got, "a")
 	}
 }

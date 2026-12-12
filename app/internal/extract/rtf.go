@@ -73,7 +73,7 @@ func stripRTF(data []byte) string {
 			i = handleRTFEscape(data, i+1, &stack, &out)
 		default:
 			if !stack[len(stack)-1].skip && b >= 0x20 {
-				out.WriteByte(b)
+				out.WriteRune(decodeWin1252Byte(b))
 			}
 			i++
 		}

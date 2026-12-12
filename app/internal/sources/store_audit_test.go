@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -67,4 +68,31 @@ func TestListQueryConcurrentWithMutations(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+func TestClipUTF8LinearAndRuneAligned(t *testing.T) {
+	const limit = 64 << 10
+	for _, tailRune := range []string{"€", "😀"} {
+		buf := bytes.Repeat([]byte("a"), 70<<10)
+		// Single invalid byte at midpoint expands by +2 bytes when replaced with U+FFFD.
+		buf[limit/2] = 0xFE
+		copy(buf[limit-4:], tailRune)
+
+		start := time.Now()
+		out := clipUTF8(string(buf), limit)
+		elapsed := time.Since(start)
+
+		if !utf8.ValidString(out) {
+			t.Fatalf("clipUTF8(%q) returned invalid UTF-8", tailRune)
+		}
+		if len(out) < limit-4 || len(out) > limit {
+			t.Fatalf("clipUTF8(%q) len = %d, want in [%d, %d]", tailRune, len(out), limit-4, limit)
+		}
+		if elapsed > time.Second {
+			t.Fatalf("clipUTF8(%q) took %v, expected linear time", tailRune, elapsed)
+		}
+	}
+	if got := clipUTF8("a\xFFb", 3); !utf8.ValidString(got) || got != "a" {
+		t.Fatalf("clipUTF8 short invalid = %q, want %q", got, "a")
+	}
 }
