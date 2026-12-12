@@ -436,6 +436,10 @@ void test_swapped_out_idle_exit_does_not_spin() {
 
 }  // namespace
 
+namespace tona::server::tests {
+int run_multi_slot_idle_exit_tests();
+}  // namespace tona::server::tests
+
 int main() {
     test_on_demand_load_and_idle_unload();
     test_idle_exit_after_unload();
@@ -448,5 +452,6 @@ int main() {
     test_schedule_unload_async_no_deadlock();
     test_drain_unload_and_shutdown_atomic();
     test_swapped_out_idle_exit_does_not_spin();
+    fails += tona::server::tests::run_multi_slot_idle_exit_tests();
     return fails ? 1 : 0;
 }

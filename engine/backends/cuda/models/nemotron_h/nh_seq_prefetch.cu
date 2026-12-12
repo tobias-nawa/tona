@@ -21,13 +21,17 @@ void NhOffloadEngine::prefetch_next(int moe_idx, int nb) {
     const NhHostMoeExps& he = dm.host_exps;
     cudaStream_t cst = copy_stream_.get();
     int issued = 0;
-    for (int r = 0; r < pf_rank_ && issued < pf_max_; ++r) {
+    bool full = false;
+    for (int r = 0; r < pf_rank_ && issued < pf_max_ && !full; ++r) {
         for (int b = 0; b < nb && issued < pf_max_; ++b) {
             const int e = cand[b * kK + r];
             if (pf_seen_[e] || nc.lookup(e) >= 0) continue;
             pf_seen_[e] = 1;
             const int slot = nc.pick_victim(pf_mask_);
-            if (slot < 0) return;
+            if (slot < 0) {
+                full = true;
+                break;
+            }
             cuda_check(
                 cudaMemcpyAsync(dm.up_exps.mut_ptr() + static_cast<int64_t>(slot) * he.up_eb,
                                 he.up + static_cast<int64_t>(e) * he.up_eb, he.up_eb, cudaMemcpyHostToDevice, cst),
