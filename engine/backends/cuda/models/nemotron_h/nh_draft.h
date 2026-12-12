@@ -102,7 +102,7 @@ private:
     ref::LiLiCorrLattice lat_;
     bool have_lat_ = false;
     bool stage_prof_ = false;  // TONA_DRAFT_PROF=2: ungraphed block with events between the stages
-    std::vector<cudaEvent_t> ev_;
+    std::vector<CudaEvent> ev_;
     std::vector<double> stage_ms_;
     int stage_n_ = 0, stage_i_ = 0;
 };

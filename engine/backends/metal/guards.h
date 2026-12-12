@@ -3,6 +3,10 @@
 // Header-only RAII scope guards for Metal pass split callbacks and transient device buffers (host-testable in C++).
 #pragma once
 
+#ifdef __OBJC__
+#import <Metal/Metal.h>
+#endif
+
 #if !defined(_WIN32)
 #include <unistd.h>
 #endif
@@ -102,6 +106,62 @@ struct PosixFdCloser {
     void operator()(int fd) const noexcept { (void)::close(fd); }
 };
 using ScopedFd = ScopedFdT<PosixFdCloser>;
+#endif
+
+// Ends an active compute command encoder (and clears an optional concurrent flag) on scope exit or explicit end().
+// Holds a reference to the caller's encoder handle so split callbacks that replace the encoder stay guarded.
+template <typename EncoderT, typename EndFn>
+class ComputeEncoderGuardT {
+public:
+    explicit ComputeEncoderGuardT(EncoderT& enc, bool* concurrent = nullptr, bool concurrent_val = false,
+                                  EndFn end_fn = EndFn{}) noexcept
+        : enc_(enc), concurrent_(concurrent), end_(std::move(end_fn)) {
+        if (concurrent_) *concurrent_ = concurrent_val;
+    }
+
+    ~ComputeEncoderGuardT() { end(); }
+
+    ComputeEncoderGuardT(const ComputeEncoderGuardT&) = delete;
+    ComputeEncoderGuardT& operator=(const ComputeEncoderGuardT&) = delete;
+
+    void end() noexcept {
+        if (enc_) end_(enc_);
+        if (concurrent_) *concurrent_ = false;
+    }
+
+private:
+    EncoderT& enc_;
+    bool* concurrent_ = nullptr;
+    EndFn end_{};
+};
+
+#ifdef __OBJC__
+// ObjC++ RAII guard for an active MTLComputeCommandEncoder and optional pass_.concurrent flag.
+class ComputeEncoderGuard {
+public:
+    explicit ComputeEncoderGuard(id<MTLComputeCommandEncoder> __strong& enc, bool* concurrent = nullptr,
+                                 bool concurrent_val = false) noexcept
+        : enc_(enc), concurrent_(concurrent) {
+        if (concurrent_) *concurrent_ = concurrent_val;
+    }
+
+    ~ComputeEncoderGuard() { end(); }
+
+    ComputeEncoderGuard(const ComputeEncoderGuard&) = delete;
+    ComputeEncoderGuard& operator=(const ComputeEncoderGuard&) = delete;
+
+    void end() noexcept {
+        if (enc_) {
+            [enc_ endEncoding];
+            enc_ = nil;
+        }
+        if (concurrent_) *concurrent_ = false;
+    }
+
+private:
+    id<MTLComputeCommandEncoder> __strong& enc_;
+    bool* concurrent_ = nullptr;
+};
 #endif
 
 }  // namespace tona::metal

@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "backends/cuda/fp8_limits.h"
 #include "backends/cuda/kernels/dequant_q8.h"
 #include "backends/cuda/kernels/dequant_q8_iq1.h"
 #include "backends/cuda/kernels/flash_attn_tc.h"
@@ -252,7 +253,7 @@ static __global__ void k_f16_to_fp8_rows(const __half* __restrict__ in, uint8_t*
 #endif
 }
 
-// Single-pass quantized row -> shared FP16 -> E4M3 + per-row scale (k % 32 == 0, k <= 24576).
+// Single-pass quantized row -> shared FP16 -> E4M3 + per-row scale (k % 32 == 0, k <= kMaxFp8DequantK).
 template <uint32_t T>
 static __global__ void k_dequant_q8_to_fp8(const uint8_t* __restrict__ w, uint8_t* __restrict__ out,
                                            float* __restrict__ scale, int64_t row_bytes, int rows, int k) {
@@ -336,7 +337,7 @@ inline bool launch_dequant_to_fp8_any(const DeqFp8Args& a, cudaStream_t st) {
 }
 
 inline bool launch_dequant_to_fp8(const DeqFp8Args& a, cudaStream_t st) {
-    if ((a.k % 32) != 0 || a.k > 24576) return false;
+    if (!fp8_dequant_k_valid(a.k)) return false;
     if (a.type == 1) {
         launch_f16_to_fp8_rows(reinterpret_cast<const __half*>(a.w), a.out, a.scale, a.rows, a.k, st);
         return true;

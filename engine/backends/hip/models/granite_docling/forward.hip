@@ -384,7 +384,10 @@ void Forward::run_narrow(const int32_t* tokens, int n, int n_logits, float* logi
             record_decode_step(cur_pos, nullptr, want_logits);
         else
             run_narrow_legacy(cur_pos, want_logits, nullptr);
-        if (want_logits) fetch_logits_pinned(logits_out + (size_t)(t - (n - n_logits)) * h_.vocab);
+        if (want_logits)
+            fetch_logits_pinned(logits_out + (size_t)(t - (n - n_logits)) * h_.vocab);
+        else
+            HIPCHECK(hipStreamSynchronize(st_.get()));
     }
     pos_ += n;
 }

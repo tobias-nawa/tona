@@ -9,6 +9,7 @@
 
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/fp8_limits.h"
 #include "backends/cuda/models/ministral3/forward.h"
 #include "backends/cuda/models/ministral3/kernels.h"
 #include "backends/cuda/plan.h"
@@ -53,8 +54,10 @@ int choose_m3_splits(const DeviceInfo& dev, const Mistral3Hparams& h) {
                           static_cast<int>(h.head_dim));
 }
 
-bool choose_m3_fp8(const DeviceInfo& dev) {
-    return (dev.major * 10 + dev.minor >= 89) && (env::integer("TONA_CUDA_FP8", 1) != 0);
+bool choose_m3_fp8(const DeviceInfo& dev, const Mistral3Hparams& h) {
+    return m3_fp8_supported(dev.major, dev.minor, static_cast<int>(h.d), static_cast<int>(h.d_ff),
+                            static_cast<int>(h.n_head * h.head_dim)) &&
+           (env::integer("TONA_CUDA_FP8", 1) != 0);
 }
 
 int64_t fit_context(size_t usable_vram, const Mistral3Model& m, int64_t wanted, int chunk) {
@@ -76,7 +79,7 @@ public:
           usable_vram_(m3_usable_vram(dev_)),
           chunk_(choose_m3_chunk(usable_vram_, dev_.has_watchdog)),
           max_ctx_(fit_context(usable_vram_, m, max_ctx, chunk_)),
-          fw_(std::make_unique<ministral3::Forward>(m, max_ctx_, chunk_, choose_m3_fp8(dev_),
+          fw_(std::make_unique<ministral3::Forward>(m, max_ctx_, chunk_, choose_m3_fp8(dev_, h_),
                                                     choose_m3_splits(dev_, h_),
                                                     dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0)) {
         vram_tick_.init(dev_);

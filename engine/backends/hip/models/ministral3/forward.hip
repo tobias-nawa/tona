@@ -141,8 +141,7 @@ void Forward::upload_weights() {
 void Forward::alloc_kv_and_scratch() {
     const size_t one_kv = (size_t)max_ctx_ * h_.n_head_kv * h_.head_dim;
     kv_buf_ = static_cast<_Float16*>(alloc_dev((size_t)h_.n_layer * 2 * one_kv * sizeof(_Float16), vram_bytes_));
-    kc_.resize(h_.n_layer);
-    vc_.resize(h_.n_layer);
+    kc_.resize(h_.n_layer), vc_.resize(h_.n_layer);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         kc_[l] = kv_buf_ + (size_t)(2 * l) * one_kv;
         vc_[l] = kv_buf_ + (size_t)(2 * l + 1) * one_kv;
@@ -280,9 +279,7 @@ void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool w
                           pos_dev, xq_buf_, xq_meta_};
         if (!launch_attn_decode_gqa(aa, st_)) {
             AttnArgs la = aa;
-            la.out = attn_o_;
-            la.xq = nullptr;
-            la.xqm = nullptr;
+            la.out = attn_o_, la.xq = nullptr, la.xqm = nullptr;
             launch_attn_decode(la, st_);
             quantize_q8(attn_o_, (int64_t)nh * hd, {xq_buf_, xq_meta_}, st_);
         }
@@ -394,7 +391,10 @@ void Forward::run_narrow(const int32_t* tokens, int n, int n_logits, float* logi
             record_decode_step(cur_pos, nullptr, want_logits);
         else
             run_narrow_legacy(cur_pos, want_logits);
-        if (want_logits) fetch_logits_pinned(logits_out + (size_t)(t - (n - n_logits)) * h_.vocab);
+        if (want_logits)
+            fetch_logits_pinned(logits_out + (size_t)(t - (n - n_logits)) * h_.vocab);
+        else
+            HIPCHECK(hipStreamSynchronize(st_));
     }
     pos_ += n;
 }

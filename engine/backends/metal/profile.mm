@@ -44,6 +44,10 @@ void Profiler::collect() {
 }
 
 Profiler::~Profiler() {
+    if (enc_) {
+        [enc_ endEncoding];
+        enc_ = nil;
+    }
     double all = 0;
     for (const auto& [name, t] : total_) all += t.first;
     if (all <= 0) return;

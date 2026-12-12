@@ -30,9 +30,22 @@ void Q4PrefillEngine::run(const Q4PrefillReq& req, cudaStream_t st) {
     }
     if (req.nll) req.nll->assign(req.n > 1 ? req.n - 1 : 0, 0.0f);
     ring_begin(req);
+    struct RingGuard {
+        Q4PrefillEngine* self;
+        cudaStream_t st;
+        bool active = true;
+        void end() {
+            if (!active) return;
+            active = false;
+            self->ring_end(st, true);
+        }
+        ~RingGuard() {
+            if (active) self->ring_end(st, false);
+        }
+    } ring_guard{this, st};
     const int per = static_cast<int>(sweep_chunks()) * chunk_size_;
     for (int s0 = 0; s0 < req.n; s0 += per) run_sweep(req, s0, st);
-    ring_end(st);
+    ring_guard.end();
 }
 
 void Q4PrefillEngine::run_sweep(const Q4PrefillReq& req, int s0, cudaStream_t st) {
