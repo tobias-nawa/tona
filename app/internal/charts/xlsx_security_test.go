@@ -138,3 +138,86 @@ func TestChartsXLSXBoundsPerRowCellsAndDuplicateRefs(t *testing.T) {
 		t.Fatalf("unexpected headers prefix: %q", hdr[:min(len(hdr), 5)])
 	}
 }
+
+func TestParseWorkbookDeduplicatesSheetTargetsAndCapsPaddedCells(t *testing.T) {
+	var wbSheets strings.Builder
+	for i := 1; i <= 50; i++ {
+		fmt.Fprintf(&wbSheets, `<sheet name="Dup%d" sheetId="%d" r:id="rId1"/>`, i, i)
+	}
+	var sheetXML strings.Builder
+	sheetXML.WriteString(`<worksheet><sheetData><row r="1"><c r="DX1"><v>wide</v></c></row>`)
+	for i := 2; i <= 10_001; i++ {
+		fmt.Fprintf(&sheetXML, `<row r="%d"><c r="A%d"><v>v</v></c></row>`, i, i)
+	}
+	sheetXML.WriteString(`</sheetData></worksheet>`)
+
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	writeZipEntry(t, zw, "xl/workbook.xml",
+		`<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" `+
+			`xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">`+
+			`<sheets>`+wbSheets.String()+`</sheets></workbook>`)
+	writeZipEntry(t, zw, "xl/_rels/workbook.xml.rels",
+		`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`+
+			`<Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`)
+	writeZipEntry(t, zw, "xl/worksheets/sheet1.xml", sheetXML.String())
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	wb, err := ParseWorkbook("dup-wide.xlsx", buf.Bytes())
+	if err != nil {
+		t.Fatalf("ParseWorkbook failed: %v", err)
+	}
+	if len(wb.Sheets) != 1 {
+		t.Fatalf("got %d sheets, want 1 after target deduplication", len(wb.Sheets))
+	}
+	sh := wb.Sheets[0]
+	if len(sh.Headers) != maxCols {
+		t.Fatalf("got width %d, want %d", len(sh.Headers), maxCols)
+	}
+	totalPadded := len(sh.Headers) + len(sh.Rows)*len(sh.Headers)
+	if totalPadded > maxWorkbookCells {
+		t.Fatalf("total padded cells = %d; want <= %d", totalPadded, maxWorkbookCells)
+	}
+	if len(sh.Rows) == 0 || len(sh.Rows) >= 10_000 {
+		t.Fatalf("unexpected capped row count: %d", len(sh.Rows))
+	}
+}
+
+func TestWorkbookMarkdownBoundedOnSharedStringAmplification(t *testing.T) {
+	sharedText := strings.Repeat("€", maxCellRunes)
+	rowCells := strings.Repeat(`<c t="s"><v>0</v></c>`, maxCols)
+	var sheetXML strings.Builder
+	sheetXML.WriteString(`<worksheet><sheetData>`)
+	for r := 0; r < 500; r++ {
+		sheetXML.WriteString(`<row>`)
+		sheetXML.WriteString(rowCells)
+		sheetXML.WriteString(`</row>`)
+	}
+	sheetXML.WriteString(`</sheetData></worksheet>`)
+
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	writeZipEntry(t, zw, "xl/sharedStrings.xml", `<sst><si><t>`+sharedText+`</t></si></sst>`)
+	writeZipEntry(t, zw, "xl/worksheets/sheet1.xml", sheetXML.String())
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	wb, err := ParseWorkbook("amp.xlsx", buf.Bytes())
+	if err != nil {
+		t.Fatalf("ParseWorkbook failed: %v", err)
+	}
+	md := wb.Markdown(500)
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("ParseWorkbook + Markdown took too long: %v", elapsed)
+	}
+	if len(md) == 0 || len(md) > maxMarkdownBytes {
+		t.Fatalf("Markdown length = %d; want in (0, %d]", len(md), maxMarkdownBytes)
+	}
+	if !utf8.ValidString(md) || strings.ContainsRune(md, '\uFFFD') {
+		t.Fatalf("Markdown output is not valid UTF-8 (len=%d)", len(md))
+	}
+}

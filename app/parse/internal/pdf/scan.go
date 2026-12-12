@@ -37,6 +37,8 @@ const (
 	minRenderDim = 64
 	// maxXObjectDim caps embedded PDF image XObject dimensions decoded in pure Go.
 	maxXObjectDim = 4096
+	// maxXObjectDictWindow caps backward/forward scanning around /Subtype for << and >> delimiters.
+	maxXObjectDictWindow = 4096
 	// maxFlateRaw caps inflated FlateDecode image streams to prevent zip-bomb expansion.
 	maxFlateRaw = 32 << 20
 	// jpegFallbackQuality is used when a rendered page PNG exceeds the page byte cap.
@@ -173,7 +175,7 @@ var (
 // (/DCTDecode JPEG and /FlateDecode RGB or grayscale streams) and returns decodable PNG/JPEG images.
 func ExtractXObjectImages(pdfData []byte) []ExtractedImage {
 	var out []ExtractedImage
-	pos := 0
+	pos, noOpenUntil, noCloseUntil := 0, 0, 0
 	for len(out) < 64 && pos < len(pdfData) {
 		idx := bytes.Index(pdfData[pos:], []byte("/Subtype"))
 		if idx < 0 {
@@ -181,29 +183,58 @@ func ExtractXObjectImages(pdfData []byte) []ExtractedImage {
 		}
 		abs := pos + idx
 		pos = abs + len("/Subtype")
-		dictStart := bytes.LastIndex(pdfData[:abs], []byte("<<"))
-		if dictStart < 0 {
+		dictStart, ok := findDictStart(pdfData, abs, &noOpenUntil)
+		if !ok {
 			continue
 		}
-		dictEndRel := bytes.Index(pdfData[abs:], []byte(">>"))
-		if dictEndRel < 0 {
+		dictEnd, ok := findDictEnd(pdfData, abs, &noCloseUntil)
+		if !ok {
 			continue
 		}
-		dictEnd := abs + dictEndRel + 2
+		pos = max(pos, dictEnd)
 		dict := pdfData[dictStart:dictEnd]
 		if !isImageXObjectDict(dict) {
 			continue
 		}
 		stream, nextPos, ok := readFollowingStream(pdfData, dictEnd)
 		if !ok {
+			pos = max(pos, nextPos)
 			continue
 		}
-		pos = nextPos
+		pos = max(pos, nextPos)
 		if img, ok := decodeImageXObject(dict, stream); ok {
 			out = append(out, img)
 		}
 	}
 	return out
+}
+
+func findDictStart(data []byte, abs int, noOpenUntil *int) (int, bool) {
+	winStart := max(0, abs-maxXObjectDictWindow)
+	searchStart := max(winStart, *noOpenUntil)
+	if searchStart >= abs {
+		return 0, false
+	}
+	rel := bytes.LastIndex(data[searchStart:abs], []byte("<<"))
+	if rel < 0 {
+		*noOpenUntil = max(*noOpenUntil, abs)
+		return 0, false
+	}
+	return searchStart + rel, true
+}
+
+func findDictEnd(data []byte, abs int, noCloseUntil *int) (int, bool) {
+	fwdEnd := min(len(data), abs+maxXObjectDictWindow)
+	searchFrom := max(abs, *noCloseUntil-1)
+	if searchFrom >= fwdEnd {
+		return 0, false
+	}
+	rel := bytes.Index(data[searchFrom:fwdEnd], []byte(">>"))
+	if rel < 0 {
+		*noCloseUntil = max(*noCloseUntil, fwdEnd)
+		return 0, false
+	}
+	return searchFrom + rel + 2, true
 }
 
 func isImageXObjectDict(dict []byte) bool {
@@ -223,9 +254,13 @@ func readFollowingStream(data []byte, afterDict int) ([]byte, int, bool) {
 	if start < len(data) && data[start] == '\n' {
 		start++
 	}
-	endRel := bytes.Index(data[start:], []byte("endstream"))
+	searchEnd := min(len(data), start+doc.MaxPageImageBytes+64)
+	endRel := bytes.Index(data[start:searchEnd], []byte("endstream"))
 	if endRel < 0 {
-		return nil, start, false
+		if searchEnd == len(data) {
+			return nil, len(data), false
+		}
+		return nil, afterDict, false
 	}
 	raw := data[start : start+endRel]
 	raw = bytes.TrimRight(raw, "\r\n")

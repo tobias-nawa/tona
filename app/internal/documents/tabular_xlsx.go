@@ -58,6 +58,8 @@ func findFirstXLSXSheet(a *extract.SafeArchive) string {
 type xlsxSharedStringsParser struct {
 	out        []string
 	cur        strings.Builder
+	totalBytes int
+	capped     bool
 	inSI       bool
 	inT        bool
 	inPhonetic bool
@@ -75,7 +77,7 @@ func readXLSXSharedStrings(raw []byte) ([]string, error) {
 			return nil, fmt.Errorf("parse sharedStrings: %w", err)
 		}
 		p.step(tok)
-		if len(p.out) >= maxSharedStringCnt {
+		if p.capped || len(p.out) >= maxSharedStringCnt {
 			return p.out, nil
 		}
 	}
@@ -117,7 +119,13 @@ func (p *xlsxSharedStringsParser) end(local string) {
 	case "si":
 		if p.inSI {
 			p.inSI = false
-			p.out = append(p.out, p.cur.String())
+			s := p.cur.String()
+			if p.totalBytes+len(s) > maxTabularTextBytes {
+				p.capped = true
+				return
+			}
+			p.totalBytes += len(s)
+			p.out = append(p.out, s)
 		}
 	}
 }
@@ -129,19 +137,21 @@ type xlsxCell struct {
 }
 
 type xlsxSheetParser struct {
-	shared    []string
-	rows      [][]string
-	row       []string
-	nextCol   int
-	curCol    int
-	cur       xlsxCell
-	valBuf    strings.Builder
-	inlineBuf strings.Builder
-	inRow     bool
-	inCell    bool
-	inVal     bool
-	inInline  bool
-	inInlineT bool
+	shared     []string
+	rows       [][]string
+	row        []string
+	totalBytes int
+	capped     bool
+	nextCol    int
+	curCol     int
+	cur        xlsxCell
+	valBuf     strings.Builder
+	inlineBuf  strings.Builder
+	inRow      bool
+	inCell     bool
+	inVal      bool
+	inInline   bool
+	inInlineT  bool
 }
 
 func readXLSXSheet(raw []byte, shared []string) ([][]string, error) {
@@ -156,7 +166,7 @@ func readXLSXSheet(raw []byte, shared []string) ([][]string, error) {
 			return nil, fmt.Errorf("parse worksheet: %w", err)
 		}
 		p.step(tok)
-		if len(p.rows) >= maxTabularRows {
+		if p.capped || len(p.rows) >= maxTabularRows {
 			return p.rows, nil
 		}
 	}
@@ -252,11 +262,7 @@ func (p *xlsxSheetParser) end(ee xml.EndElement) {
 		}
 	case "row":
 		if p.inRow {
-			if !rowIsEmpty(p.row) {
-				cp := make([]string, len(p.row))
-				copy(cp, p.row)
-				p.rows = append(p.rows, cp)
-			}
+			p.commitRow()
 			clear(p.row)
 			p.row = p.row[:0]
 			p.nextCol = 0
@@ -264,6 +270,29 @@ func (p *xlsxSheetParser) end(ee xml.EndElement) {
 			p.inRow = false
 		}
 	}
+}
+
+func (p *xlsxSheetParser) commitRow() {
+	if rowIsEmpty(p.row) {
+		return
+	}
+	rowBytes := tabularRowBytes(p.row)
+	if p.totalBytes+rowBytes > maxTabularTextBytes {
+		p.capped = true
+		return
+	}
+	cp := make([]string, len(p.row))
+	copy(cp, p.row)
+	p.rows = append(p.rows, cp)
+	p.totalBytes += rowBytes
+}
+
+func tabularRowBytes(row []string) int {
+	total := 0
+	for _, c := range row {
+		total += len(c)
+	}
+	return total
 }
 
 func writeCapped(sb *strings.Builder, data []byte, limit int) {
