@@ -48,8 +48,14 @@ func (s *Store) Text(p string) (string, error) {
 	return s.readText(segs)
 }
 
-// Gen changes with every operation of the journal: create, save, rename, move, delete, undo and restore.
-func (s *Store) Gen() uint64 { return s.gen.Load() }
+// Gen changes with every operation of the journal or scope metadata, including writes from another process.
+func (s *Store) Gen() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_ = s.reloadJournalIfChangedLocked()
+	_ = s.reloadScopesIfChangedLocked()
+	return s.gen.Load()
+}
 
 // SyncPageInfo holds metadata for one shared note page used by the delta sync protocol.
 type SyncPageInfo struct {

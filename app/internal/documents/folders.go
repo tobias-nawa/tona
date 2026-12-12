@@ -429,19 +429,19 @@ func matchesFilter(d Document, f Filter, now time.Time) bool {
 		return false
 	}
 	if f.Folder != "" {
-		return matchesFolderFilter(d, f)
+		return matchesFolderFilter(d, f, now)
 	}
 	return matchesViewFilter(d, f.View, now)
 }
 
-func matchesFolderFilter(d Document, f Filter) bool {
+func matchesFolderFilter(d Document, f Filter, now time.Time) bool {
 	if !folderMatches(d.Folder, f.Folder) {
 		return false
 	}
 	if f.View == "" || f.View == "folder" || f.View == "all" {
 		return d.DuplicateOf == "" && d.VersionOf == "" && d.State != StateFailed
 	}
-	return matchesViewFilter(d, f.View, f.Now)
+	return matchesViewFilter(d, f.View, now)
 }
 
 func matchesViewFilter(d Document, view string, now time.Time) bool {

@@ -160,3 +160,22 @@ func TestWriteBoundedBuilderClipsUTF8OnBoundary(t *testing.T) {
 		t.Fatalf("page 2 len=%d; want %d", len(res.Pages[1].Text), len(emojiPrefix))
 	}
 }
+
+func TestParseRTFEscapedBracesAndBackslash(t *testing.T) {
+	input := `{\rtf1 {\*\ignored \{ nested} Path C:\\* and \{braces\}\~ok\_dash}`
+	res, err := ParseRTF([]byte(input))
+	if err != nil {
+		t.Fatalf("ParseRTF failed: %v", err)
+	}
+	if len(res.Pages) != 1 {
+		t.Fatalf("ParseRTF pages = %d, want 1", len(res.Pages))
+	}
+	got := res.Pages[0].Text
+	want := `Path C:\* and {braces} ok-dash`
+	if !strings.Contains(got, `Path C:\* and {braces}`) || got != want {
+		t.Fatalf("ParseRTF text = %q, want %q", got, want)
+	}
+	if strings.Contains(got, "ignored") || strings.Contains(got, "nested") {
+		t.Fatalf("ParseRTF leaked skipped destination: %q", got)
+	}
+}
