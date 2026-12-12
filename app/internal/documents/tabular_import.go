@@ -10,12 +10,16 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
-	maxTabularRows     = 50000
-	maxTabularCols     = 128
-	maxSharedStringCnt = 200000
+	maxTabularRows         = 50000
+	maxTabularCols         = 128
+	maxSharedStringCnt     = 200000
+	maxTabularTextBytes    = 8 << 20
+	maxTabularServiceBytes = 512
+	maxTabularFieldBytes   = 128
 )
 
 // TabularBill holds line items and invoice-level metadata parsed directly from a CSV, TSV, or XLSX bill (#282).
@@ -62,6 +66,7 @@ func ParseTabularCSV(data []byte, forceTab bool) ([][]string, error) {
 	r.FieldsPerRecord = -1
 	r.LazyQuotes = true
 	var out [][]string
+	totalBytes := 0
 	for {
 		rec, err := r.Read()
 		if errors.Is(err, io.EOF) {
@@ -73,15 +78,53 @@ func ParseTabularCSV(data []byte, forceTab bool) ([][]string, error) {
 		if rowIsEmpty(rec) {
 			continue
 		}
-		if len(rec) > maxTabularCols {
-			rec = rec[:maxTabularCols]
+		rec, rowBytes := capTabularRow(rec)
+		if totalBytes+rowBytes > maxTabularTextBytes {
+			break
 		}
 		out = append(out, rec)
+		totalBytes += rowBytes
 		if len(out) >= maxTabularRows {
 			break
 		}
 	}
 	return out, nil
+}
+
+func capTabularRow(rec []string) ([]string, int) {
+	if len(rec) > maxTabularCols {
+		rec = rec[:maxTabularCols]
+	}
+	rowBytes := 0
+	for i, c := range rec {
+		if len(c) > maxXLSXCellBytes {
+			rec[i] = clipUTF8(c, maxXLSXCellBytes)
+		}
+		rowBytes += len(rec[i])
+	}
+	return rec, rowBytes
+}
+
+func boundTabularRows(rows [][]string) [][]string {
+	out := make([][]string, 0, min(len(rows), maxTabularRows))
+	totalBytes := 0
+	for _, rec := range rows {
+		if len(out) >= maxTabularRows {
+			break
+		}
+		if rowIsEmpty(rec) {
+			continue
+		}
+		cp := make([]string, min(len(rec), maxTabularCols))
+		copy(cp, rec)
+		cp, rowBytes := capTabularRow(cp)
+		if totalBytes+rowBytes > maxTabularTextBytes {
+			break
+		}
+		out = append(out, cp)
+		totalBytes += rowBytes
+	}
+	return out
 }
 
 func detectCSVDelimiter(data []byte) rune {
@@ -125,18 +168,27 @@ func MapRowsToLineItems(rows [][]string, filename string) (TabularBill, error) {
 	if cm.amount < 0 {
 		return TabularBill{}, errors.New("could not find an amount/cost column in tabular bill")
 	}
-	bill := TabularBill{Sender: provider, Items: make([]LineItem, 0, len(rows)-1)}
+	bill := TabularBill{
+		Sender: clipUTF8(provider, maxTabularFieldBytes),
+		Items:  make([]LineItem, 0, min(len(rows)-1, maxTabularRows)),
+	}
+	textBytes := len(bill.Sender)
 	for i, rec := range rows[1:] {
-		consumeTabularRow(&bill, rec, cm, i+1)
+		if len(bill.Items) >= maxTabularRows || textBytes >= maxTabularTextBytes {
+			break
+		}
+		consumeTabularRow(&bill, rec, cm, i+1, &textBytes)
 	}
 	fillDefaultCurrency(&bill)
 	if bill.Sender == "" {
-		bill.Sender = inferProviderFromName(filename)
+		if inferred := clipUTF8(inferProviderFromName(filename), maxTabularFieldBytes); textBytes+len(inferred) <= maxTabularTextBytes {
+			bill.Sender = inferred
+		}
 	}
 	return bill, nil
 }
 
-func consumeTabularRow(bill *TabularBill, rec []string, cm colMap, rowNum int) {
+func consumeTabularRow(bill *TabularBill, rec []string, cm colMap, rowNum int, textBytes *int) {
 	amtRaw := cellAt(rec, cm.amount)
 	_, amt, ok := ParseAmount(amtRaw)
 	if !ok {
@@ -154,14 +206,33 @@ func consumeTabularRow(bill *TabularBill, rec []string, cm colMap, rowNum int) {
 	if cur == "" {
 		cur = inferCurrencyFromText(amtRaw)
 	}
+	beforeSender := len(bill.Sender)
 	captureBillHeader(bill, rec, cm, cur)
+	*textBytes += len(bill.Sender) - beforeSender
 	item := LineItem{
-		LineNo: len(bill.Items) + 1, Service: svc, Region: cellAt(rec, cm.region),
-		CostType: cellAt(rec, cm.costType), Unit: cellAt(rec, cm.unit), Amount: amt, Currency: cur, Page: 1,
+		LineNo:   len(bill.Items) + 1,
+		Service:  clipUTF8(svc, maxTabularServiceBytes),
+		Region:   clipUTF8(cellAt(rec, cm.region), maxTabularFieldBytes),
+		CostType: clipUTF8(cellAt(rec, cm.costType), maxTabularFieldBytes),
+		Unit:     clipUTF8(cellAt(rec, cm.unit), maxTabularFieldBytes),
+		Amount:   amt,
+		Currency: cur,
+		Page:     1,
+	}
+	curBytes := len(item.Currency)
+	if curBytes == 0 {
+		// fillDefaultCurrency populates empty item currencies with bill.Currency (default "EUR").
+		curBytes = max(len(bill.Currency), 3)
+	}
+	itemBytes := len(item.Service) + len(item.Region) + len(item.CostType) + len(item.Unit) + curBytes
+	if *textBytes+itemBytes > maxTabularTextBytes {
+		*textBytes = maxTabularTextBytes
+		return
 	}
 	if _, q, ok := ParseAmount(cellAt(rec, cm.quantity)); ok {
 		item.Quantity = &q
 	}
+	*textBytes += itemBytes
 	bill.Items = append(bill.Items, item)
 }
 
@@ -169,7 +240,7 @@ func captureBillHeader(bill *TabularBill, rec []string, cm colMap, cur string) {
 	if cur != "" && bill.Currency == "" {
 		bill.Currency = cur
 	}
-	if s := cellAt(rec, cm.sender); s != "" && bill.Sender == "" {
+	if s := clipUTF8(cellAt(rec, cm.sender), maxTabularFieldBytes); s != "" && bill.Sender == "" {
 		bill.Sender = s
 	}
 	if bill.DocDate == "" {
@@ -177,6 +248,23 @@ func captureBillHeader(bill *TabularBill, rec []string, cm colMap, cur string) {
 			bill.DocDate = iso
 		}
 	}
+}
+
+func clipUTF8(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) > maxBytes {
+		cut := maxBytes
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		s = s[:cut]
+	}
+	if utf8.ValidString(s) {
+		return s
+	}
+	return strings.ToValidUTF8(s, "")
 }
 
 func detectColumns(header []string) (colMap, string) {
@@ -295,7 +383,11 @@ func inferProviderFromName(filename string) string {
 }
 
 func isTotalRowLabel(s string) bool {
-	low := strings.ToLower(strings.TrimSpace(s))
+	s = strings.TrimSpace(s)
+	if len(s) > 32 {
+		return false
+	}
+	low := strings.ToLower(s)
 	return low == "total" || low == "gesamt" || low == "summe" || low == "subtotal" || low == "grand total" || low == "gesamtbetrag"
 }
 

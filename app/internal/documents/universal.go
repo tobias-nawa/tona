@@ -241,8 +241,8 @@ func parseTabularODS(data []byte) ([][]string, error) {
 		return nil, err
 	}
 	for _, sh := range sheets {
-		if len(sh.Rows) > 0 {
-			return sh.Rows, nil
+		if bounded := boundTabularRows(sh.Rows); len(bounded) > 0 {
+			return bounded, nil
 		}
 	}
 	return nil, errors.New("ods contains no data rows")

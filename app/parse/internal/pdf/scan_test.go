@@ -11,6 +11,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"testing"
+	"time"
 )
 
 // syntheticScannedJPEG builds a valid single-page PDF containing an embedded JPEG XObject and zero text operators.
@@ -132,5 +133,43 @@ func TestExtractXObjectImagesJPEGAndFlate(t *testing.T) {
 	}
 	if _, err := png.Decode(bytes.NewReader(imgs2[0].Data)); err != nil {
 		t.Fatalf("extracted PNG is invalid: %v", err)
+	}
+}
+
+func TestExtractXObjectImagesLinearOnRepeatedSubtype(t *testing.T) {
+	const targetSize = 1 << 20
+	token := []byte("/Subtype ")
+	var buf bytes.Buffer
+	buf.Grow(targetSize + len(token))
+	buf.WriteString("<<")
+	for buf.Len() < targetSize {
+		buf.Write(token)
+	}
+
+	start := time.Now()
+	imgs := ExtractXObjectImages(buf.Bytes())
+	elapsed := time.Since(start)
+	if len(imgs) != 0 {
+		t.Fatalf("expected 0 images, got %d", len(imgs))
+	}
+	if elapsed >= 200*time.Millisecond {
+		t.Fatalf("ExtractXObjectImages took %v on 1 MiB repeated /Subtype; want < 200ms", elapsed)
+	}
+
+	// Also verify repeated /Subtype /Image >> stream without endstream stays linear.
+	streamToken := []byte("<< /Subtype /Image >> stream ")
+	var streamBuf bytes.Buffer
+	streamBuf.Grow(targetSize + len(streamToken))
+	for streamBuf.Len() < targetSize {
+		streamBuf.Write(streamToken)
+	}
+	start2 := time.Now()
+	imgs2 := ExtractXObjectImages(streamBuf.Bytes())
+	elapsed2 := time.Since(start2)
+	if len(imgs2) != 0 {
+		t.Fatalf("expected 0 images for unterminated streams, got %d", len(imgs2))
+	}
+	if elapsed2 >= 200*time.Millisecond {
+		t.Fatalf("ExtractXObjectImages took %v on 1 MiB unterminated streams; want < 200ms", elapsed2)
 	}
 }

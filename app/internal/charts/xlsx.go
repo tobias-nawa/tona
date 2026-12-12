@@ -17,7 +17,7 @@ import (
 
 const maxXLSXCellBytes = 64 << 10
 
-func parseXLSX(data []byte) ([]Sheet, error) {
+func parseXLSX(data []byte, budget *workbookBudget) ([]Sheet, error) {
 	a, err := extract.OpenSafeZip(data)
 	if err != nil {
 		return nil, fmt.Errorf("open xlsx: %w", err)
@@ -35,25 +35,38 @@ func parseXLSX(data []byte) ([]Sheet, error) {
 		return nil, err
 	}
 	if len(refs) == 0 {
-		return readFallbackSheets(a, shared, dateXf, date1904)
+		return readFallbackSheets(a, shared, dateXf, date1904, budget)
 	}
-	out := make([]Sheet, 0, len(refs))
+	return readWorkbookSheets(a, refs, xlsxReadCtx{shared: shared, dateXf: dateXf, date1904: date1904, budget: budget})
+}
+
+type xlsxReadCtx struct {
+	shared   []string
+	dateXf   []bool
+	date1904 bool
+	budget   *workbookBudget
+}
+
+func readWorkbookSheets(a *extract.SafeArchive, refs []xlsxSheetMeta, ctx xlsxReadCtx) ([]Sheet, error) {
+	out := make([]Sheet, 0, min(len(refs), maxSheets))
+	seenTarget := make(map[string]bool, min(len(refs), maxSheets))
 	for _, ref := range refs {
-		if len(out) >= maxSheets {
+		if len(out) >= maxSheets || ctx.budget.exhausted() {
 			break
 		}
-		if !a.Has(ref.RID) {
+		targetKey := strings.ToLower(ref.RID)
+		if seenTarget[targetKey] || !a.Has(ref.RID) {
 			continue
 		}
-		raw, err := a.ReadPart(ref.RID)
+		seenTarget[targetKey] = true
+		sh, ok, err := readOneSheet(a, ref, ctx, len(out) > 0)
 		if err != nil {
-			return nil, fmt.Errorf("sheet %q: %w", ref.Name, err)
+			return nil, err
 		}
-		rows, err := readWorksheet(raw, shared, dateXf, date1904)
-		if err != nil {
-			return nil, fmt.Errorf("sheet %q: %w", ref.Name, err)
+		if !ok {
+			break
 		}
-		out = append(out, sheetFromRows(ref.Name, rows))
+		out = append(out, sh)
 	}
 	if len(out) == 0 {
 		return nil, errors.New("xlsx contains no readable worksheet")
@@ -61,7 +74,26 @@ func parseXLSX(data []byte) ([]Sheet, error) {
 	return out, nil
 }
 
-func readFallbackSheets(a *extract.SafeArchive, shared []string, dateXf []bool, date1904 bool) ([]Sheet, error) {
+func readOneSheet(a *extract.SafeArchive, ref xlsxSheetMeta, ctx xlsxReadCtx, hasSheets bool) (Sheet, bool, error) {
+	raw, err := a.ReadPart(ref.RID)
+	if err != nil {
+		return Sheet{}, false, fmt.Errorf("sheet %q: %w", ref.Name, err)
+	}
+	rows, capped, err := readWorksheet(raw, ctx)
+	if err != nil {
+		return Sheet{}, false, fmt.Errorf("sheet %q: %w", ref.Name, err)
+	}
+	if hasSheets && capped && len(rows) == 0 {
+		return Sheet{}, false, nil
+	}
+	sh := sheetFromRows(ref.Name, rows, ctx.budget)
+	if hasSheets && len(rows) > 0 && len(sh.Headers) == 0 {
+		return Sheet{}, false, nil
+	}
+	return sh, true, nil
+}
+
+func readFallbackSheets(a *extract.SafeArchive, shared []string, dateXf []bool, date1904 bool, budget *workbookBudget) ([]Sheet, error) {
 	name := ""
 	if a.Has("xl/worksheets/sheet1.xml") {
 		name = "xl/worksheets/sheet1.xml"
@@ -80,11 +112,12 @@ func readFallbackSheets(a *extract.SafeArchive, shared []string, dateXf []bool, 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := readWorksheet(raw, shared, dateXf, date1904)
+	ctx := xlsxReadCtx{shared: shared, dateXf: dateXf, date1904: date1904, budget: budget}
+	rows, _, err := readWorksheet(raw, ctx)
 	if err != nil {
 		return nil, err
 	}
-	return []Sheet{sheetFromRows("Sheet1", rows)}, nil
+	return []Sheet{sheetFromRows("Sheet1", rows, budget)}, nil
 }
 
 type xmlCell struct {
@@ -98,6 +131,11 @@ type worksheetParser struct {
 	shared    []string
 	dateXf    []bool
 	date1904  bool
+	remCells  int
+	remBytes  int
+	maxWidth  int
+	usedBytes int
+	capped    bool
 	rows      [][]string
 	row       []string
 	nextCol   int
@@ -112,20 +150,30 @@ type worksheetParser struct {
 	inInlineT bool
 }
 
-func readWorksheet(raw []byte, shared []string, dateXf []bool, date1904 bool) ([][]string, error) {
+func readWorksheet(raw []byte, ctx xlsxReadCtx) ([][]string, bool, error) {
+	remCells, remBytes := ctx.budget.remaining()
+	if remCells <= 0 || remBytes <= 0 {
+		return nil, true, nil
+	}
 	x := extract.NewSafeXML(raw)
-	p := &worksheetParser{shared: shared, dateXf: dateXf, date1904: date1904}
+	p := &worksheetParser{
+		shared:   ctx.shared,
+		dateXf:   ctx.dateXf,
+		date1904: ctx.date1904,
+		remCells: remCells,
+		remBytes: remBytes,
+	}
 	for {
 		tok, err := x.Next()
 		if errors.Is(err, io.EOF) {
-			return p.rows, nil
+			return p.rows, p.capped, nil
 		}
 		if err != nil {
-			return nil, fmt.Errorf("worksheet xml: %w", err)
+			return nil, false, fmt.Errorf("worksheet xml: %w", err)
 		}
 		p.step(tok)
-		if len(p.rows) >= maxRows {
-			return p.rows, nil
+		if p.capped || len(p.rows) >= maxRows {
+			return p.rows, p.capped, nil
 		}
 	}
 }
@@ -223,11 +271,7 @@ func (p *worksheetParser) end(ee xml.EndElement) {
 		}
 	case "row":
 		if p.inRow {
-			if !emptyRow(p.row) {
-				cp := make([]string, len(p.row))
-				copy(cp, p.row)
-				p.rows = append(p.rows, cp)
-			}
+			p.commitRow()
 			clear(p.row)
 			p.row = p.row[:0]
 			p.nextCol = 0
@@ -235,6 +279,23 @@ func (p *worksheetParser) end(ee xml.EndElement) {
 			p.inRow = false
 		}
 	}
+}
+
+func (p *worksheetParser) commitRow() {
+	if emptyRow(p.row) {
+		return
+	}
+	nextWidth := max(p.maxWidth, len(p.row))
+	rowBytes := rowStringBytes(p.row)
+	if (len(p.rows)+1)*nextWidth > p.remCells || p.usedBytes+rowBytes > p.remBytes {
+		p.capped = true
+		return
+	}
+	cp := make([]string, len(p.row))
+	copy(cp, p.row)
+	p.rows = append(p.rows, cp)
+	p.maxWidth = nextWidth
+	p.usedBytes += rowBytes
 }
 
 func writeCapped(sb *strings.Builder, data []byte, limit int) {

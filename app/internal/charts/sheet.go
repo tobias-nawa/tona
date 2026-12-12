@@ -12,6 +12,7 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/app/internal/extract"
 )
@@ -22,7 +23,38 @@ const (
 	maxCols          = 128
 	maxSharedStrings = 200000
 	maxCellRunes     = 2000
+	maxWorkbookCells = 250_000
+	maxWorkbookBytes = 16 << 20
+	maxMarkdownBytes = 4 << 20
 )
+
+type workbookBudget struct {
+	cells int
+	bytes int
+}
+
+func (b *workbookBudget) remaining() (int, int) {
+	if b == nil {
+		return maxWorkbookCells, maxWorkbookBytes
+	}
+	return max(0, maxWorkbookCells-b.cells), max(0, maxWorkbookBytes-b.bytes)
+}
+
+func (b *workbookBudget) exhausted() bool {
+	return b != nil && (b.cells >= maxWorkbookCells || b.bytes >= maxWorkbookBytes)
+}
+
+func (b *workbookBudget) tryAdd(cells, nbytes int) bool {
+	if b == nil {
+		return true
+	}
+	if cells < 0 || nbytes < 0 || b.cells+cells > maxWorkbookCells || b.bytes+nbytes > maxWorkbookBytes {
+		return false
+	}
+	b.cells += cells
+	b.bytes += nbytes
+	return true
+}
 
 // Workbook holds every parsed worksheet of a spreadsheet file.
 type Workbook struct {
@@ -54,9 +86,10 @@ func ParseWorkbook(filename string, data []byte) (*Workbook, error) {
 	}
 	base := filepath.Base(strings.TrimSpace(filename))
 	ext := strings.ToLower(filepath.Ext(base))
+	budget := &workbookBudget{}
 	switch ext {
 	case ".csv", ".tsv":
-		rows, err := parseCSV(data, ext == ".tsv")
+		rows, err := parseCSV(data, ext == ".tsv", budget)
 		if err != nil {
 			return nil, err
 		}
@@ -64,26 +97,41 @@ func ParseWorkbook(filename string, data []byte) (*Workbook, error) {
 		if name == "" {
 			name = "Sheet1"
 		}
-		return &Workbook{File: base, Sheets: []Sheet{sheetFromRows(name, rows)}}, nil
+		return &Workbook{File: base, Sheets: []Sheet{sheetFromRows(name, rows, budget)}}, nil
 	case ".xlsx", ".xlsm":
-		sheets, err := parseXLSX(data)
+		sheets, err := parseXLSX(data, budget)
 		if err != nil {
 			return nil, err
 		}
 		return &Workbook{File: base, Sheets: sheets}, nil
 	case ".ods":
-		rawSheets, err := extract.ExtractODSSheets(data)
+		sheets, err := parseODS(data, budget)
 		if err != nil {
 			return nil, err
-		}
-		sheets := make([]Sheet, 0, len(rawSheets))
-		for _, rs := range rawSheets {
-			sheets = append(sheets, sheetFromRows(rs.Name, rs.Rows))
 		}
 		return &Workbook{File: base, Sheets: sheets}, nil
 	default:
 		return nil, fmt.Errorf("unsupported spreadsheet format %q", ext)
 	}
+}
+
+func parseODS(data []byte, budget *workbookBudget) ([]Sheet, error) {
+	rawSheets, err := extract.ExtractODSSheets(data)
+	if err != nil {
+		return nil, err
+	}
+	sheets := make([]Sheet, 0, min(len(rawSheets), maxSheets))
+	for _, rs := range rawSheets {
+		if len(sheets) >= maxSheets || budget.exhausted() {
+			break
+		}
+		sh := sheetFromRows(rs.Name, rs.Rows, budget)
+		if len(rs.Rows) > 0 && len(sh.Headers) == 0 && len(sheets) > 0 {
+			break
+		}
+		sheets = append(sheets, sh)
+	}
+	return sheets, nil
 }
 
 // SheetByName finds a worksheet by name (case-insensitive); an empty name returns the first sheet.
@@ -134,75 +182,188 @@ func (w *Workbook) Markdown(maxDataRows int) string {
 	if maxDataRows <= 0 {
 		maxDataRows = 500
 	}
-	var sb strings.Builder
+	// Reserve one byte for the trailing newline so output never exceeds maxMarkdownBytes.
+	b := &boundedBuilder{limit: maxMarkdownBytes - 1}
 	for _, s := range w.Sheets {
+		if b.full() {
+			break
+		}
 		if len(s.Headers) == 0 {
 			continue
 		}
-		fmt.Fprintf(&sb, "## Sheet %s\n\n", mdCell(s.Name))
-		writeMDTable(&sb, s.Headers, s.Rows, maxDataRows)
+		if !b.write("## Sheet " + mdCell(s.Name) + "\n\n") {
+			break
+		}
+		if !writeMDTable(b, s.Headers, s.Rows, maxDataRows) {
+			break
+		}
 	}
-	return strings.TrimSpace(sb.String()) + "\n"
+	return strings.TrimSpace(b.sb.String()) + "\n"
 }
 
-func writeMDTable(sb *strings.Builder, headers []string, rows [][]string, limit int) {
-	sb.WriteString("|")
-	for _, h := range headers {
-		sb.WriteString(" " + mdCell(h) + " |")
+type boundedBuilder struct {
+	sb    strings.Builder
+	limit int
+}
+
+func (b *boundedBuilder) full() bool {
+	return b.sb.Len() >= b.limit
+}
+
+func (b *boundedBuilder) write(s string) bool {
+	rem := b.limit - b.sb.Len()
+	if rem <= 0 {
+		return false
 	}
-	sb.WriteString("\n|" + strings.Repeat(" --- |", len(headers)) + "\n")
+	if len(s) <= rem {
+		b.sb.WriteString(s)
+		return true
+	}
+	cut := clipUTF8Index(s, rem)
+	if cut > 0 {
+		b.sb.WriteString(s[:cut])
+	}
+	return false
+}
+
+func clipUTF8Index(s string, limit int) int {
+	if limit <= 0 {
+		return 0
+	}
+	if len(s) <= limit {
+		return len(s)
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return cut
+}
+
+func writeMDTable(b *boundedBuilder, headers []string, rows [][]string, limit int) bool {
+	if !b.write("|") {
+		return false
+	}
+	for _, h := range headers {
+		if !b.write(" " + mdCell(h) + " |") {
+			return false
+		}
+	}
+	if !b.write("\n|" + strings.Repeat(" --- |", len(headers)) + "\n") {
+		return false
+	}
 	n := min(len(rows), limit)
 	for i := 0; i < n; i++ {
-		sb.WriteString("|")
-		for c := 0; c < len(headers); c++ {
-			val := ""
-			if c < len(rows[i]) {
-				val = mdCell(rows[i][c])
-			}
-			sb.WriteString(" " + val + " |")
+		if !writeMDRow(b, headers, rows[i]) {
+			return false
 		}
-		sb.WriteString("\n")
 	}
 	if len(rows) > n {
-		fmt.Fprintf(sb, "\n_%d more rows in original file._\n", len(rows)-n)
+		if !b.write(fmt.Sprintf("\n_%d more rows in original file._\n", len(rows)-n)) {
+			return false
+		}
 	}
-	sb.WriteString("\n")
+	return b.write("\n")
+}
+
+func writeMDRow(b *boundedBuilder, headers, row []string) bool {
+	if !b.write("|") {
+		return false
+	}
+	for c := 0; c < len(headers); c++ {
+		val := ""
+		if c < len(row) {
+			val = mdCell(row[c])
+		}
+		if !b.write(" " + val + " |") {
+			return false
+		}
+	}
+	return b.write("\n")
 }
 
 func mdCell(s string) string {
+	s = strings.ToValidUTF8(s, "")
 	return strings.TrimSpace(strings.NewReplacer("|", `\|`, "\r\n", " ", "\n", " ", "\r", " ").Replace(s))
 }
 
-func sheetFromRows(name string, rows [][]string) Sheet {
-	if len(rows) == 0 {
+func sheetFromRows(name string, rows [][]string, budget *workbookBudget) Sheet {
+	if len(rows) == 0 || budget.exhausted() {
 		return Sheet{Name: name}
 	}
-	width := len(rows[0])
-	for _, r := range rows[1:] {
-		if len(r) > width {
-			width = len(r)
-		}
+	width := sheetWidth(rows)
+	if width == 0 {
+		return Sheet{Name: name}
 	}
-	headers := make([]string, width)
-	for i := 0; i < width; i++ {
-		if i < len(rows[0]) && strings.TrimSpace(rows[0][i]) != "" {
-			headers[i] = strings.TrimSpace(rows[0][i])
-		} else {
-			headers[i] = fmt.Sprintf("Column %d", i+1)
-		}
+	headers, hdrBytes := buildHeaders(rows[0], width)
+	if !budget.tryAdd(width, hdrBytes) {
+		return Sheet{Name: name}
 	}
-	dataRows := make([][]string, 0, max(0, len(rows)-1))
+	dataRows := make([][]string, 0, min(max(0, len(rows)-1), maxRows))
 	for _, r := range rows[1:] {
-		padded := make([]string, width)
-		for i := 0; i < width && i < len(r); i++ {
-			padded[i] = strings.TrimSpace(r[i])
+		if len(dataRows) >= maxRows {
+			break
+		}
+		padded, rowBytes := padRow(r, width)
+		if !budget.tryAdd(width, rowBytes) {
+			break
 		}
 		dataRows = append(dataRows, padded)
 	}
 	return Sheet{Name: name, Headers: headers, Rows: dataRows}
 }
 
-func parseCSV(data []byte, forceTab bool) ([][]string, error) {
+func sheetWidth(rows [][]string) int {
+	width := 0
+	for _, r := range rows {
+		if len(r) > width {
+			width = len(r)
+		}
+		if width >= maxCols {
+			return maxCols
+		}
+	}
+	return width
+}
+
+func buildHeaders(row []string, width int) ([]string, int) {
+	headers := make([]string, width)
+	totalBytes := 0
+	for i := 0; i < width; i++ {
+		if i < len(row) {
+			if h := trimCell(row[i]); h != "" {
+				headers[i] = h
+				totalBytes += len(h)
+				continue
+			}
+		}
+		headers[i] = fmt.Sprintf("Column %d", i+1)
+		totalBytes += len(headers[i])
+	}
+	return headers, totalBytes
+}
+
+func padRow(row []string, width int) ([]string, int) {
+	padded := make([]string, width)
+	totalBytes := 0
+	limit := min(width, len(row))
+	for i := 0; i < limit; i++ {
+		cell := trimCell(row[i])
+		padded[i] = cell
+		totalBytes += len(cell)
+	}
+	return padded, totalBytes
+}
+
+func rowStringBytes(row []string) int {
+	total := 0
+	for _, cell := range row {
+		total += len(cell)
+	}
+	return total
+}
+
+func parseCSV(data []byte, forceTab bool, budget *workbookBudget) ([][]string, error) {
 	clean := []byte(extract.DecodeTextBytes(data))
 	sep := ','
 	if forceTab {
@@ -214,7 +375,9 @@ func parseCSV(data []byte, forceTab bool) ([][]string, error) {
 	r.Comma = sep
 	r.FieldsPerRecord = -1
 	r.LazyQuotes = true
+	remCells, remBytes := budget.remaining()
 	var out [][]string
+	maxWidth, usedBytes := 0, 0
 	for {
 		rec, err := r.Read()
 		if errors.Is(err, io.EOF) {
@@ -226,15 +389,32 @@ func parseCSV(data []byte, forceTab bool) ([][]string, error) {
 		if emptyRow(rec) {
 			continue
 		}
-		if len(rec) > maxCols {
-			rec = rec[:maxCols]
+		rec, rowBytes := trimCSVRow(rec)
+		nextWidth := max(maxWidth, len(rec))
+		if (len(out)+1)*nextWidth > remCells || usedBytes+rowBytes > remBytes {
+			break
 		}
 		out = append(out, rec)
+		maxWidth = nextWidth
+		usedBytes += rowBytes
 		if len(out) >= maxRows {
 			break
 		}
 	}
 	return out, nil
+}
+
+func trimCSVRow(rec []string) ([]string, int) {
+	if len(rec) > maxCols {
+		rec = rec[:maxCols]
+	}
+	rowBytes := 0
+	for i, c := range rec {
+		trimmed := trimCell(c)
+		rec[i] = trimmed
+		rowBytes += len(trimmed)
+	}
+	return rec, rowBytes
 }
 
 func detectDelimiter(data []byte) rune {
