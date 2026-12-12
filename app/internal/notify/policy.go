@@ -128,6 +128,9 @@ type Policy struct {
 	now   func() time.Time
 }
 
+// ErrUnsupportedPolicyVersion reports a notify-policy.json file with a schema version outside 1..PolicyConfigVersion.
+var ErrUnsupportedPolicyVersion = errors.New("notify-policy.json: unsupported config version")
+
 // checkPolicyVersion validates the optional top-level "version" field of notify-policy.json.
 // Omitted "version" defaults to 1 (legacy files); explicit non-integer, null, < 1, or > PolicyConfigVersion fails.
 func checkPolicyVersion(raw []byte) error {
@@ -151,7 +154,7 @@ func checkPolicyVersion(raw []byte) error {
 		return fmt.Errorf("notify-policy.json: invalid version %s (expected integer %d)", trimmed, PolicyConfigVersion)
 	}
 	if v < 1 || v > PolicyConfigVersion {
-		return fmt.Errorf("notify-policy.json: unsupported config version %d (supported: 1..%d)", v, PolicyConfigVersion)
+		return fmt.Errorf("%w %d (supported: 1..%d)", ErrUnsupportedPolicyVersion, v, PolicyConfigVersion)
 	}
 	return nil
 }
@@ -258,6 +261,11 @@ func (p *Policy) Suppressed(t time.Time) (bool, string) {
 func (p *Policy) saveLocked() error {
 	if p.path == "" {
 		return nil
+	}
+	if existing, err := os.ReadFile(p.path); err == nil {
+		if verr := checkPolicyVersion(existing); errors.Is(verr, ErrUnsupportedPolicyVersion) {
+			return verr
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(p.path), 0o700); err != nil {
 		return err

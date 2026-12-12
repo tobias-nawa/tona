@@ -299,6 +299,9 @@ func (cs *ConfigStore) loadSecretsLocked() (RemoteSecrets, error) {
 func (cs *ConfigStore) SaveSecrets(sec RemoteSecrets) error {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
+	if err := refuseUnsupportedExistingVersion(cs.remoteSecretsPath(), RemoteSecretsFilename); err != nil {
+		return err
+	}
 	if sec.IsEmpty() {
 		err := os.Remove(cs.remoteSecretsPath())
 		if errors.Is(err, os.ErrNotExist) {
