@@ -326,15 +326,20 @@ func extractTargetPrefix(instruction string) string {
 
 func moveMatchingUnderPrefix(docs []ReorgDocInfo, assign map[string]string, target, low string) int {
 	parts := strings.Split(target, "/")
-	leaf := strings.ToLower(parts[len(parts)-1])
+	targetLeaf := parts[len(parts)-1]
+	leaf := strings.ToLower(targetLeaf)
 	moved := 0
 	for _, d := range docs {
 		if d.Folder == "" || strings.EqualFold(d.Folder, target) || strings.HasPrefix(strings.ToLower(d.Folder), strings.ToLower(target)+"/") {
 			continue
 		}
-		if strings.EqualFold(d.Folder, leaf) || strings.HasPrefix(strings.ToLower(d.Folder), leaf+"/") {
-			rest := strings.TrimPrefix(d.Folder, d.Folder[:len(leaf)])
-			assign[d.ID] = target + rest
+		docParts := strings.Split(d.Folder, "/")
+		if strings.EqualFold(docParts[0], targetLeaf) || strings.ToLower(docParts[0]) == leaf {
+			if len(docParts) > 1 {
+				assign[d.ID] = target + "/" + strings.Join(docParts[1:], "/")
+			} else {
+				assign[d.ID] = target
+			}
 			moved++
 		} else if strings.Contains(low, strings.ToLower(d.DocType)) {
 			assign[d.ID] = target

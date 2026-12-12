@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestApplyReorganizeMidBatchSaveDocFailureRollsBackAllFiles(t *testing.T) {
@@ -117,5 +118,35 @@ func TestApplyAndUndoReorganizeConcurrentRaceSafety(t *testing.T) {
 		if err != nil || !bytes.Equal(raw, tc.want) {
 			t.Fatalf("doc %s lost file after concurrent reorganize/undo: err=%v", tc.id, err)
 		}
+	}
+}
+
+func TestMoveMatchingUnderPrefixUnicodeCaseLength(t *testing.T) {
+	cases := []struct {
+		name   string
+		folder string
+		target string
+		want   string
+	}{
+		{name: "expand_2b_to_3b", folder: "Ⱥ", target: "Archive/Ⱥ", want: "Archive/Ⱥ"},
+		{name: "shrink_turkish_i", folder: "İstanbul/2025", target: "Archive/İstanbul", want: "Archive/İstanbul/2025"},
+		{name: "shrink_single_turkish_i", folder: "İ/2025", target: "Archive/İ", want: "Archive/İ/2025"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			docs := []ReorgDocInfo{{ID: "d1", Folder: tc.folder, DocType: "invoice"}}
+			assign := map[string]string{"d1": tc.folder}
+			moved := moveMatchingUnderPrefix(docs, assign, tc.target, "move under "+tc.target)
+			if moved != 1 {
+				t.Fatalf("moved = %d, want 1", moved)
+			}
+			got := assign["d1"]
+			if !utf8.ValidString(got) {
+				t.Fatalf("invalid utf-8 folder %q", got)
+			}
+			if got != tc.want {
+				t.Fatalf("assign[d1] = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
