@@ -230,6 +230,19 @@ internal object SyncMerge {
         return map.values.toList()
     }
 
+    fun upsertChat(local: List<CachedChat>, incoming: CachedChat): List<CachedChat> {
+        val active = local.filterNot { it.deleted }
+        val existing = active.firstOrNull { it.id == incoming.id } ?: return listOf(incoming) + active
+        val merged = existing.copy(
+            title = incoming.title.ifBlank { existing.title },
+            group = incoming.group.ifBlank { existing.group },
+            updated = incoming.updated.ifBlank { existing.updated },
+            messages = incoming.messages.ifEmpty { existing.messages },
+            deleted = false,
+        )
+        return active.map { if (it.id == incoming.id) merged else it }
+    }
+
     fun mergeDocuments(
         local: List<CachedDocument>,
         remote: List<CachedDocument>,

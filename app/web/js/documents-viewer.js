@@ -115,7 +115,7 @@ export class DocumentsViewer {
 
   stepPage(delta) {
     if (!this.doc) return;
-    const total = totalPagesOf(this.doc);
+    const total = totalPagesOf(docForVersion(this.doc, this.version));
     const next = clampPage(this.page + delta, total);
     if (next === this.page) return;
     this.page = next;
@@ -203,7 +203,7 @@ export class DocumentsViewer {
     img.onerror = () => {
       if (img.dataset.loadKey !== key) return;
       loading.hidden = true;
-      this.renderReaderPage(this.doc, this.page);
+      this.renderReaderPage(docForVersion(this.doc, this.version), this.page);
     };
     img.src = url;
   }

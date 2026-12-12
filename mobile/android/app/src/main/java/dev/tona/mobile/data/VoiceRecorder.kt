@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
 import kotlin.math.sqrt
 
-class VoiceRecorder(
+open class VoiceRecorder(
     private val maxPcmBytes: Int = MAX_PCM_BYTES,
 ) {
     private val lifecycleLock = Any()
@@ -24,7 +24,7 @@ class VoiceRecorder(
     private val pcmStream = ByteArrayOutputStream()
 
     @SuppressLint("MissingPermission")
-    fun start(
+    open fun start(
         onAmplitude: (Float) -> Unit,
         onError: (Int) -> Unit = {},
         onMaxDurationReached: () -> Unit = {},
@@ -122,7 +122,7 @@ class VoiceRecorder(
         }
     }
 
-    fun stopAndBuildWav(): ByteArray = synchronized(lifecycleLock) {
+    open fun stopAndBuildWav(): ByteArray = synchronized(lifecycleLock) {
         stopCaptureLocked(joinTimeoutMs = 500L)
         val pcm = synchronized(pcmStream) {
             val bytes = pcmStream.toByteArray()
@@ -132,7 +132,7 @@ class VoiceRecorder(
         encodeWav(pcm)
     }
 
-    fun cancel() = synchronized(lifecycleLock) {
+    open fun cancel() = synchronized(lifecycleLock) {
         stopCaptureLocked(joinTimeoutMs = 300L)
         synchronized(pcmStream) { pcmStream.reset() }
     }

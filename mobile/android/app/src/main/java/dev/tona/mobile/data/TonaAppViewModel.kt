@@ -152,7 +152,8 @@ class TonaAppViewModel internal constructor(
 
     fun deleteTodo(id: String) = workspace.deleteTodo(id)
 
-    fun moveTodo(id: String, moveUp: Boolean) = workspace.moveTodo(id, moveUp)
+    fun moveTodo(id: String, moveUp: Boolean, siblingIds: List<String>? = null) =
+        workspace.moveTodo(id, moveUp, siblingIds)
 
     fun setDocFolder(folder: String) = navigation.setDocFolder(folder)
 

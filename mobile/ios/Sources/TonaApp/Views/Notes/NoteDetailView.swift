@@ -91,7 +91,11 @@ public struct NoteDetailView: View {
                 if !versions.isEmpty {
                     Button {
                         withAnimation(.easeInOut(duration: 0.14)) {
-                            showHistory.toggle()
+                            if showHistory {
+                                closeHistoryAndRestoreCurrent()
+                            } else {
+                                showHistory = true
+                            }
                         }
                     } label: {
                         Image(systemName: "clock.arrow.circlepath")
@@ -107,7 +111,7 @@ public struct NoteDetailView: View {
                 .accessibilityIdentifier("note.editButton")
             }
         }
-        .task {
+        .task(id: notePath) {
             await loadNote()
         }
     }
@@ -133,15 +137,23 @@ public struct NoteDetailView: View {
                 )
                 .tint(palette.accent)
                 .onChange(of: versionIndex) { _, newValue in
-                    let target = min(max(0, Int(newValue.rounded())), versions.count - 1)
-                    let versionID = versions[target].id
+                    let target = min(max(0, Int(newValue.rounded())), max(0, versions.count - 1))
+                    guard versions.indices.contains(target) else { return }
+                    let selected = versions[target]
+                    if selected.id == NoteVersion.currentSentinelID {
+                        bodyText = page?.text ?? ""
+                        return
+                    }
+                    let expectedIndex = target
                     Task {
                         if let text = await workspaceVM.fetchNoteVersionText(
                             path: notePath,
-                            versionID: versionID,
+                            versionID: selected.id,
                             isOnline: appState.isHostReachable
                         ) {
-                            bodyText = text
+                            if !isEditing && showHistory && Int(versionIndex.rounded()) == expectedIndex {
+                                bodyText = text
+                            }
                         }
                     }
                 }
@@ -153,15 +165,26 @@ public struct NoteDetailView: View {
         .background(palette.subpane)
     }
 
+    private func closeHistoryAndRestoreCurrent() {
+        showHistory = false
+        versionIndex = Double(max(0, versions.count - 1))
+        bodyText = page?.text ?? ""
+    }
+
     private func loadNote() async {
+        showHistory = false
+        isEditing = false
         let online = appState.isHostReachable
         async let fetchedPage = workspaceVM.fetchNotePage(path: notePath, isOnline: online)
         async let fetchedVersions = workspaceVM.fetchNoteVersions(path: notePath, isOnline: online)
         let (loadedPage, loadedVersions) = await (fetchedPage, fetchedVersions)
         page = loadedPage
         bodyText = loadedPage?.text ?? ""
-        versions = loadedVersions
-        versionIndex = Double(max(0, loadedVersions.count - 1))
+        versions = NoteVersion.chronologicalTimeline(
+            from: loadedVersions,
+            currentLabel: appState.t("notes.versionCurrent")
+        )
+        versionIndex = Double(max(0, versions.count - 1))
     }
 
     private func toggleEditMode() {
@@ -182,11 +205,21 @@ public struct NoteDetailView: View {
                     syncRev: currentSyncRev
                 ) {
                     page = saved
-                    versions = await workspaceVM.fetchNoteVersions(path: notePath, isOnline: appState.isHostReachable)
+                    let loadedVersions = await workspaceVM.fetchNoteVersions(
+                        path: notePath,
+                        isOnline: appState.isHostReachable
+                    )
+                    versions = NoteVersion.chronologicalTimeline(
+                        from: loadedVersions,
+                        currentLabel: appState.t("notes.versionCurrent")
+                    )
                     versionIndex = Double(max(0, versions.count - 1))
                 }
             }
         } else {
+            if showHistory || (!versions.isEmpty && Int(versionIndex.rounded()) != versions.count - 1) {
+                closeHistoryAndRestoreCurrent()
+            }
             editBaselineText = bodyText
             isEditing = true
         }

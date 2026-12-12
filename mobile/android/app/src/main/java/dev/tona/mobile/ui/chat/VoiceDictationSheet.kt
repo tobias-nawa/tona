@@ -74,18 +74,20 @@ fun VoiceDictationSheetContent(
     onTranscribe: suspend (ByteArray) -> Result<String>,
     onSendTranscript: (String) -> Unit,
     onCancel: () -> Unit,
+    recorder: VoiceRecorder = remember { VoiceRecorder() },
 ) {
     val colors = TonaTheme.colors
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val recorder = remember { VoiceRecorder() }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var transcribing by remember { mutableStateOf(false) }
     var recorderStarted by remember { mutableStateOf(offlineDemo) }
     var capturedWav by remember { mutableStateOf<ByteArray?>(null) }
     var transcriptionFailed by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    var resumeToken by remember { mutableIntStateOf(0) }
+    var stoppedWhileCapturing by remember { mutableStateOf(false) }
     val bars = remember { mutableStateListOf<Float>().apply { repeat(24) { add(0.25f) } } }
     val micUnavailableMsg = stringResource(R.string.voice_mic_unavailable)
     val maxDurationMsg = stringResource(R.string.voice_max_duration)
@@ -105,11 +107,18 @@ fun VoiceDictationSheetContent(
                 Lifecycle.Event.ON_RESUME -> {
                     hasPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                         PackageManager.PERMISSION_GRANTED
+                    if (stoppedWhileCapturing && capturedWav == null) {
+                        stoppedWhileCapturing = false
+                        resumeToken += 1
+                    }
                 }
                 Lifecycle.Event.ON_STOP -> {
-                    if (recorderStarted && !offlineDemo) {
-                        recorderStarted = false
-                        CoroutineScope(Dispatchers.IO).launch { recorder.cancel() }
+                    if (!offlineDemo && capturedWav == null) {
+                        stoppedWhileCapturing = true
+                        if (recorderStarted) {
+                            recorderStarted = false
+                            CoroutineScope(Dispatchers.IO).launch { recorder.cancel() }
+                        }
                     }
                 }
                 else -> Unit
@@ -123,7 +132,7 @@ fun VoiceDictationSheetContent(
             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
-    LaunchedEffect(hasPermission, offlineDemo, capturedWav) {
+    LaunchedEffect(hasPermission, offlineDemo, capturedWav, resumeToken) {
         if (!offlineDemo && hasPermission && capturedWav == null) {
             val started = withContext(Dispatchers.IO) {
                 recorder.start(

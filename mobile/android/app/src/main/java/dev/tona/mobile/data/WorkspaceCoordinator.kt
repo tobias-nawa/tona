@@ -51,7 +51,7 @@ internal class WorkspaceCoordinator(
             return
         }
         streamJob = host.launchSession {
-            TonaRemoteActions.streamLiveMessage(activeClient, prompt, host.state, host.streamingText)
+            TonaRemoteActions.streamLiveMessage(activeClient, syncEngine, prompt, host.state, host.streamingText)
         }
     }
 
@@ -85,14 +85,14 @@ internal class WorkspaceCoordinator(
         }
     }
 
-    fun moveTodo(id: String, moveUp: Boolean) = launchTodoMutation {
-        val visible = syncEngine.visibleTodos()
-        val idx = visible.indexOfFirst { it.id == id }
+    fun moveTodo(id: String, moveUp: Boolean, siblingIds: List<String>? = null) = launchTodoMutation {
+        val orderedIds = siblingIds ?: syncEngine.visibleTodos().map { it.id }
+        val idx = orderedIds.indexOf(id)
         val targetIdx = if (moveUp) idx - 1 else idx + 1
-        if (idx < 0 || targetIdx !in visible.indices) return@launchTodoMutation
-        val without = visible.filterNot { it.id == id }
-        val prevId = if (targetIdx > 0) without[targetIdx - 1].id else null
-        val nextId = if (targetIdx < without.size) without[targetIdx].id else null
+        if (idx < 0 || targetIdx !in orderedIds.indices) return@launchTodoMutation
+        val without = orderedIds.filterNot { it == id }
+        val prevId = if (targetIdx > 0) without[targetIdx - 1] else null
+        val nextId = if (targetIdx < without.size) without[targetIdx] else null
         syncEngine.reorderTodo(id = id, prevId = prevId, nextId = nextId)
     }
 

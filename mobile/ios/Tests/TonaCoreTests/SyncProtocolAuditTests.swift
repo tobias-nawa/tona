@@ -224,7 +224,7 @@ final class SyncProtocolAuditTests: XCTestCase {
         try await store.applyPullDelta(SyncPullResponse(cursor: 50, epoch: "epoch-1", reset: false))
 
         // Enqueue an offline op that must survive a backup-restore reset.
-        let (_, pendingOp) = try await store.createTodoOffline(title: "Local unsynced task")
+        let (localTodo, pendingOp) = try await store.createTodoOffline(title: "Local unsynced task")
 
         let restoredTodo = TodoItem(id: "t-restored", title: "Restored todo", syncRev: 12)
         let restoredDoc = TonaDocument(id: "d-restored", origName: "restored.pdf", title: "Restored", folder: "Inbox", docDate: "2026-12-01", amount: "5.00")
@@ -249,7 +249,7 @@ final class SyncProtocolAuditTests: XCTestCase {
 
         XCTAssertEqual(cursorAfterReset, 12)
         XCTAssertEqual(epochAfterReset, "epoch-2")
-        XCTAssertEqual(todosAfterReset.map(\.id), ["t-restored"])
+        XCTAssertEqual(Set(todosAfterReset.map(\.id)), Set([localTodo.id, "t-restored"]))
         XCTAssertEqual(docsAfterReset.map(\.id), ["d-restored"])
         XCTAssertEqual(outboxAfterReset.map(\.opID), [pendingOp.opID])
         XCTAssertNil(oldChatDetail)
