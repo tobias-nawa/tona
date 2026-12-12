@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -429,4 +431,47 @@ func TestSplitFileVersionTabularDoesNotAutoPair(t *testing.T) {
 			t.Fatalf("parent did not revert cleanly to v1 PDF: %+v", res.Parent)
 		}
 	})
+}
+
+func TestPairedFileCleanupOnDeleteAndRePair(t *testing.T) {
+	st := mustOpen(t)
+	ctx := context.Background()
+	pdfDoc, err := st.Ingest(ctx, "aws-2025-03.pdf", []byte("%PDF-1.4\n"), &fakeParser{
+		res: &parseclient.Result{
+			Kind:  "pdf",
+			Pages: []parseclient.Page{{N: 1, Text: "AWS Invoice March 2025\nFrom: AWS\nDate: 2025-03-31\nTotal: 250.00 USD\n"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	csvV1 := "bill/BillingPeriodStartDate,lineItem/ProductCode,product/region,lineItem/LineItemType,lineItem/UnblendedCost,lineItem/CurrencyCode\n" +
+		"2025-03-01,EC2,eu-central-1,Compute,250.00,USD\n"
+	p1, err := st.Ingest(ctx, "aws-2025-03-v1.csv", []byte(csvV1), nil)
+	if err != nil || p1.ID != pdfDoc.ID || p1.PairedFile == "" {
+		t.Fatalf("first pair failed: doc=%+v err=%v", p1, err)
+	}
+	absV1 := filepath.Join(st.Root(), filepath.FromSlash(p1.PairedFile))
+	if _, err := os.Stat(absV1); err != nil {
+		t.Fatalf("first paired file missing on disk: %v", err)
+	}
+	csvV2 := "bill/BillingPeriodStartDate,lineItem/ProductCode,product/region,lineItem/LineItemType,lineItem/UnblendedCost,lineItem/CurrencyCode\n" +
+		"2025-03-01,EC2,eu-central-1,Compute,200.00,USD\n2025-03-01,S3,eu-central-1,Storage,50.00,USD\n"
+	p2, err := st.Ingest(ctx, "aws-2025-03-v2.csv", []byte(csvV2), nil)
+	if err != nil || p2.ID != pdfDoc.ID || p2.PairedFile == "" || p2.PairedFile == p1.PairedFile {
+		t.Fatalf("re-pair failed: doc=%+v err=%v", p2, err)
+	}
+	absV2 := filepath.Join(st.Root(), filepath.FromSlash(p2.PairedFile))
+	if _, err := os.Stat(absV2); err != nil {
+		t.Fatalf("replacement paired file missing on disk: %v", err)
+	}
+	if _, err := os.Stat(absV1); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("replaced paired file orphaned on disk: %v", err)
+	}
+	if err := st.Delete(pdfDoc.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if _, err := os.Stat(absV2); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("deleted doc paired file orphaned on disk: %v", err)
+	}
 }

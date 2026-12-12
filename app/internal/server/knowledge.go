@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/httpx"
 	"github.com/tobias-nawa/tona/app/internal/knowledge"
 )
 
@@ -65,7 +66,7 @@ func (s *api) pinKnowledgeEntity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct{}
-	if r.ContentLength > 0 && !readJSONMax(w, r, &body, 1<<10) {
+	if !httpx.ReadOptionalJSON(w, r, &body, 1<<10) {
 		return
 	}
 	ent, err := s.cfg.Knowledge.Store.TogglePin(r.PathValue("id"))
@@ -119,7 +120,7 @@ func (s *api) rebuildKnowledge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct{}
-	if r.ContentLength > 0 && !readJSONMax(w, r, &body, 1<<10) {
+	if !httpx.ReadOptionalJSON(w, r, &body, 1<<10) {
 		return
 	}
 	if _, err := s.cfg.Knowledge.Rebuild(r.Context()); err != nil {
@@ -155,7 +156,7 @@ func (s *api) resetKnowledge(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Rebuild bool `json:"rebuild,omitempty"`
 	}
-	if r.ContentLength > 0 && !readJSONMax(w, r, &req, 1<<10) {
+	if !httpx.ReadOptionalJSON(w, r, &req, 1<<10) {
 		return
 	}
 	if _, err := s.cfg.Knowledge.Reset(r.Context(), req.Rebuild); err != nil {

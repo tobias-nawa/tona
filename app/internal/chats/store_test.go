@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func open(t *testing.T) (*Store, string) {
@@ -193,5 +194,41 @@ func TestCitationsPersistAndRemainOptional(t *testing.T) {
 	// Plain messages omit "citations" due to omitempty.
 	if strings.Count(string(raw), `"citations"`) != 1 {
 		t.Fatalf("expected exactly one citations field in JSON: %s", raw)
+	}
+}
+
+func TestClipMessageToBudget(t *testing.T) {
+	s, _ := open(t)
+	c, err := s.Create("budget")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	content := strings.Repeat("€", (100<<10)/3)
+	reasoning := strings.Repeat("\u00e4", (200<<10)/2)
+	msg := Message{Role: "assistant", Content: content, Reasoning: reasoning}
+	if !ClipMessageToBudget(&msg, MaxContent) {
+		t.Fatal("expected over-budget message to be clipped")
+	}
+	if !msg.Stopped || !utf8.ValidString(msg.Content) || !utf8.ValidString(msg.Reasoning) {
+		t.Fatalf("invalid clipped message: stopped=%v validContent=%v validReasoning=%v",
+			msg.Stopped, utf8.ValidString(msg.Content), utf8.ValidString(msg.Reasoning))
+	}
+	if msg.Content != content || len(msg.Content)+len(msg.Reasoning) > MaxContent {
+		t.Fatalf("unexpected clipped sizes: content=%d reasoning=%d limit=%d", len(msg.Content), len(msg.Reasoning), MaxContent)
+	}
+	if _, err := s.Append(c.ID, msg); err != nil {
+		t.Fatalf("Append failed after ClipMessageToBudget: %v", err)
+	}
+
+	bigContent := Message{Role: "assistant", Content: strings.Repeat("€", MaxContent), Reasoning: "extra"}
+	if !ClipMessageToBudget(&bigContent, MaxContent) {
+		t.Fatal("expected oversized content to be clipped")
+	}
+	if !bigContent.Stopped || !utf8.ValidString(bigContent.Content) || len(bigContent.Content)+len(bigContent.Reasoning) > MaxContent {
+		t.Fatalf("invalid oversized content clip: len=%d+%d", len(bigContent.Content), len(bigContent.Reasoning))
+	}
+	if _, err := s.Append(c.ID, bigContent); err != nil {
+		t.Fatalf("Append oversized content failed: %v", err)
 	}
 }

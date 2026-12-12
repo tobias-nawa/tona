@@ -8,6 +8,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/httpx"
 )
 
 func (s *api) createDocumentFolder(w http.ResponseWriter, r *http.Request) {
@@ -34,11 +35,11 @@ func (s *api) deleteDocumentFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := strings.TrimSpace(r.URL.Query().Get("path"))
-	if path == "" && r.ContentLength > 0 {
+	if path == "" {
 		var body struct {
 			Path string `json:"path"`
 		}
-		if !readJSON(w, r, &body) {
+		if !httpx.ReadOptionalJSON(w, r, &body, maxBody) {
 			return
 		}
 		path = body.Path
@@ -59,10 +60,8 @@ func (s *api) proposeDocumentReorganize(w http.ResponseWriter, r *http.Request) 
 		Instruction string   `json:"instruction"`
 		History     []string `json:"history"`
 	}
-	if r.ContentLength > 0 {
-		if !readJSON(w, r, &body) {
-			return
-		}
+	if !httpx.ReadOptionalJSON(w, r, &body, maxBody) {
+		return
 	}
 	prop, err := s.cfg.Documents.ProposeReorganize(engine.WithSessionID(r.Context(), "tona-doc-reorg"), body.Instruction, body.History)
 	if err != nil {
@@ -98,10 +97,8 @@ func (s *api) undoDocumentReorganize(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		BatchID string `json:"batch_id"`
 	}
-	if r.ContentLength > 0 {
-		if !readJSON(w, r, &body) {
-			return
-		}
+	if !httpx.ReadOptionalJSON(w, r, &body, maxBody) {
+		return
 	}
 	res, err := s.cfg.Documents.UndoReorganize(body.BatchID)
 	if err != nil {

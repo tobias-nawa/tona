@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/app/internal/chats"
 )
@@ -168,5 +169,40 @@ func TestLoadToken(t *testing.T) {
 	}
 	if _, err := LoadToken(p, false); err == nil {
 		t.Error("readable token file accepted")
+	}
+}
+
+func TestStreamPlainClipsReasoningAndContentToBudget(t *testing.T) {
+	reasoning := strings.Repeat("\u00e4", (200<<10)/2)
+	content := strings.Repeat("€", (100<<10)/3)
+	rDelta, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"reasoning_content": reasoning}}}})
+	cDelta, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": content}}}})
+	sse := "data: " + string(rDelta) + "\n\ndata: " + string(cDelta) + "\n\ndata: [DONE]\n\n"
+
+	fe := newFakeEngine(t, sse)
+	f := newFixture(t, fe.URL, "")
+	f.cfg.ChatAgent = nil
+	f.h = New(f.cfg)
+	f.login(t)
+
+	c := createChat(t, f)
+	res := f.do(t, f.api(http.MethodPost, "/api/chats/"+c.ID+"/messages", `{"content":"explain"}`))
+	if res.Code != http.StatusOK {
+		t.Fatalf("send: %d %s", res.Code, res.Body.String())
+	}
+	if strings.Contains(res.Body.String(), "event: error") || !strings.Contains(res.Body.String(), "event: done") {
+		t.Fatalf("expected done without store error, got tail=%q", res.Body.String()[max(0, res.Body.Len()-200):])
+	}
+	got, err := f.store.Get(c.ID)
+	if err != nil || len(got.Messages) != 2 {
+		t.Fatalf("stored chat: len=%d err=%v", len(got.Messages), err)
+	}
+	ans := got.Messages[1]
+	if !ans.Stopped || !utf8.ValidString(ans.Content) || !utf8.ValidString(ans.Reasoning) {
+		t.Fatalf("stored answer invalid: stopped=%v validContent=%v validReasoning=%v",
+			ans.Stopped, utf8.ValidString(ans.Content), utf8.ValidString(ans.Reasoning))
+	}
+	if ans.Content != content || len(ans.Content)+len(ans.Reasoning) > chats.MaxContent {
+		t.Fatalf("unexpected stored sizes: content=%d reasoning=%d limit=%d", len(ans.Content), len(ans.Reasoning), chats.MaxContent)
 	}
 }

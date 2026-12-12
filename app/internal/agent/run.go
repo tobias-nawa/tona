@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/sources"
@@ -185,8 +186,8 @@ func (r *Runner) runCall(ctx context.Context, reg *ToolRegistry, task string, c 
 		res = reg.Run(ctx, c.Function.Name, json.RawMessage(c.Function.Arguments), emit)
 	}
 	text := res.Text
-	if len(text) > maxResult {
-		text = text[:maxResult] + "\n[cut]"
+	if clipped, cut := chats.ClipUTF8(text, maxResult); cut {
+		text = clipped + "\n[cut]"
 	}
 	m := Msg{Role: "tool", Content: text, CallID: c.ID, Summary: res.Summary, Task: task, Changed: res.Changed, Failed: res.Failed, Time: time.Now().UTC()}
 	if err := r.History.Add(m); err != nil {

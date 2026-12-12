@@ -301,11 +301,15 @@ func (s *Store) attachTabularToPDFLocked(docID, origName string, data []byte, bi
 	if pdfDoc.IsLocal() {
 		return Document{}, errSkipTabularPair
 	}
+	oldPaired := pdfDoc.PairedFile
 	pairRel := filepath.ToSlash(filepath.Join(".tona", "paired", pdfDoc.ID+"-"+safeBaseName(origName)))
 	if err := s.writeFileAtomicRel(pairRel, data); err != nil {
 		return Document{}, err
 	}
 	if err := s.SaveLineItems(pdfDoc.ID, bill.Items); err != nil {
+		if pairRel != oldPaired {
+			_ = s.removeRel(pairRel)
+		}
 		return Document{}, err
 	}
 	pdfDoc.PairedFile = pairRel
@@ -318,7 +322,13 @@ func (s *Store) attachTabularToPDFLocked(docID, origName string, data []byte, bi
 	pdfDoc.Version++
 	pdfDoc.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	if err := s.saveDoc(pdfDoc); err != nil {
+		if pairRel != oldPaired {
+			_ = s.removeRel(pairRel)
+		}
 		return Document{}, err
+	}
+	if oldPaired != "" && oldPaired != pairRel {
+		_ = s.removeRel(oldPaired)
 	}
 	if err := s.recordVersion(pdfDoc, "model", fmt.Sprintf("Paired %s (%d line items)", origName, len(bill.Items))); err != nil {
 		return Document{}, err

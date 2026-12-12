@@ -422,6 +422,9 @@ func (s *Store) deleteLocked(id string) error {
 		return err
 	}
 	_ = s.removeRel(d.RelPath)
+	if d.PairedFile != "" {
+		_ = s.removeRel(d.PairedFile)
+	}
 	s.purgeVersionArchive(id)
 	s.PurgeThumbCache(id)
 	s.gen.Add(1)

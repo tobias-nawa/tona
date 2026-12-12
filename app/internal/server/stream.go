@@ -165,7 +165,9 @@ func (s *api) streamPlain(ctx context.Context, msgs []engine.Message, emit func(
 			emit("delta", map[string]string{"text": d.Text, "reasoning": d.Reasoning})
 		}
 	}
-	return chats.Message{Role: "assistant", Content: text.String(), Reasoning: reasoning.String(), Stopped: stopped}, nil
+	answer := chats.Message{Role: "assistant", Content: text.String(), Reasoning: reasoning.String(), Stopped: stopped}
+	chats.ClipMessageToBudget(&answer, chats.MaxContent)
+	return answer, nil
 }
 
 func (s *api) handleSendError(w http.ResponseWriter, r *http.Request, c chats.Chat, out *httpx.SSE, err error) {
