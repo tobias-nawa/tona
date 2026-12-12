@@ -3,6 +3,7 @@
 package extract
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -22,6 +23,9 @@ const (
 	tiffPhotoRGB       = 2
 	tiffPhotoPal       = 3
 	maxTIFFStripSz     = 64 << 20
+	// Strips of a valid file never overlap, so one page reads at most the whole file once.
+	// Pages may share strips; allow two file lengths across all pages.
+	maxTIFFInputPasses = 2
 )
 
 type tiffIFD struct {
@@ -41,9 +45,10 @@ type tiffExtractState struct {
 	warnings      []string
 	totalPixels   int64
 	totalPNGBytes int
+	stripInput    int64
 }
 
-func extractTIFF(data []byte) (*Result, error) {
+func extractTIFF(ctx context.Context, data []byte) (*Result, error) {
 	bo, firstIFD, err := parseTIFFHeader(data)
 	if err != nil {
 		return nil, err
@@ -63,7 +68,7 @@ func extractTIFF(data []byte) (*Result, error) {
 			}
 			return nil, err
 		}
-		stop, err := st.addPage(data, ifd)
+		stop, err := st.addPage(ctx, data, ifd)
 		if err != nil {
 			return nil, err
 		}
@@ -83,7 +88,7 @@ func extractTIFF(data []byte) (*Result, error) {
 	}, nil
 }
 
-func (st *tiffExtractState) addPage(data []byte, ifd tiffIFD) (bool, error) {
+func (st *tiffExtractState) addPage(ctx context.Context, data []byte, ifd tiffIFD) (bool, error) {
 	pageNum := len(st.pages) + 1
 	if err := checkImageBounds(ifd.width, ifd.height); err != nil {
 		return false, fmt.Errorf("tiff page %d: %w", pageNum, err)
@@ -93,7 +98,10 @@ func (st *tiffExtractState) addPage(data []byte, ifd tiffIFD) (bool, error) {
 		st.warnings = append(st.warnings, fmt.Sprintf("stopped at page %d: cumulative TIFF pixels exceed limit %d", len(st.pages), maxTIFFTotalPixels))
 		return true, nil
 	}
-	img, err := decodeTIFFPage(data, ifd)
+	if err := st.chargeStripInput(data, ifd); err != nil {
+		return false, fmt.Errorf("tiff page %d: %w", pageNum, err)
+	}
+	img, err := decodeTIFFPage(ctx, data, ifd)
 	if err != nil {
 		return false, fmt.Errorf("tiff page %d: %w", pageNum, err)
 	}
@@ -117,6 +125,24 @@ func (st *tiffExtractState) addPage(data []byte, ifd tiffIFD) (bool, error) {
 		ImageBase64: base64.StdEncoding.EncodeToString(pngBytes),
 	})
 	return false, nil
+}
+
+// chargeStripInput bounds the strip bytes a page may read before decoding starts. Bounds
+// checks alone allow every strip to point at the same block, which multiplies the work of
+// PackBits no-op bytes (0x80) by the strip count without producing output.
+func (st *tiffExtractState) chargeStripInput(data []byte, ifd tiffIFD) error {
+	var page int64
+	for _, c := range ifd.stripCounts {
+		page += int64(c)
+	}
+	if page > int64(len(data)) {
+		return errors.New("TIFF strips read more bytes than the file holds")
+	}
+	st.stripInput += page
+	if st.stripInput > maxTIFFInputPasses*int64(len(data)) {
+		return errors.New("TIFF pages reread the same strip data too often")
+	}
+	return nil
 }
 
 func parseTIFFHeader(data []byte) (binary.ByteOrder, uint32, error) {
@@ -238,7 +264,7 @@ func tiffTypeSize(typ uint16) int {
 	}
 }
 
-func decodeTIFFPage(data []byte, ifd tiffIFD) (image.Image, error) {
+func decodeTIFFPage(ctx context.Context, data []byte, ifd tiffIFD) (image.Image, error) {
 	if err := checkImageBounds(ifd.width, ifd.height); err != nil {
 		return nil, err
 	}
@@ -248,42 +274,74 @@ func decodeTIFFPage(data []byte, ifd tiffIFD) (image.Image, error) {
 	if len(ifd.stripOffsets) == 0 || len(ifd.stripOffsets) != len(ifd.stripCounts) {
 		return nil, errors.New("TIFF strip table is missing or mismatched")
 	}
-	raw, err := readTIFFStrips(data, ifd)
+	raw, err := readTIFFStrips(ctx, data, ifd)
 	if err != nil {
 		return nil, err
 	}
 	return rasterizeTIFF(raw, ifd)
 }
 
-func readTIFFStrips(data []byte, ifd tiffIFD) ([]byte, error) {
+func readTIFFStrips(ctx context.Context, data []byte, ifd tiffIFD) ([]byte, error) {
+	want := tiffRasterBytes(ifd)
 	var raw []byte
 	for i := range ifd.stripOffsets {
+		if len(raw) >= want {
+			break
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		off := int(ifd.stripOffsets[i])
 		cnt := int(ifd.stripCounts[i])
 		if off < 0 || cnt < 0 || off+cnt > len(data) {
 			return nil, errors.New("TIFF strip out of bounds")
 		}
-		chunk := data[off : off+cnt]
-		if ifd.compression == tiffCompPack {
-			dec, err := decodePackBits(chunk, maxTIFFStripSz-len(raw))
-			if err != nil {
-				return nil, err
-			}
-			raw = append(raw, dec...)
-		} else {
-			if len(raw)+len(chunk) > maxTIFFStripSz {
-				return nil, errors.New("TIFF decompressed image exceeds safe limit")
-			}
-			raw = append(raw, chunk...)
+		var err error
+		raw, err = appendTIFFStrip(raw, data[off:off+cnt], ifd.compression, want)
+		if err != nil {
+			return nil, err
 		}
 	}
 	return raw, nil
 }
 
-func decodePackBits(src []byte, limit int) ([]byte, error) {
+func appendTIFFStrip(raw, chunk []byte, compression uint32, want int) ([]byte, error) {
+	if compression == tiffCompPack {
+		dec, err := decodePackBits(chunk, want-len(raw), maxTIFFStripSz-len(raw))
+		if err != nil {
+			return nil, err
+		}
+		return append(raw, dec...), nil
+	}
+	if len(raw)+len(chunk) > maxTIFFStripSz {
+		return nil, errors.New("TIFF decompressed image exceeds safe limit")
+	}
+	return append(raw, chunk...), nil
+}
+
+// tiffRasterBytes returns height*ceil(width*spp*bps/8), the decoded bytes a page needs,
+// saturated at maxTIFFStripSz so hostile sample counts cannot overflow.
+func tiffRasterBytes(ifd tiffIFD) int {
+	const limit = uint64(maxTIFFStripSz)
+	bits := uint64(ifd.width)
+	for _, f := range []uint64{uint64(max(ifd.spp, 1)), uint64(max(ifd.bps[0], 1))} {
+		if bits > limit*8/f {
+			return maxTIFFStripSz
+		}
+		bits *= f
+	}
+	row := (bits + 7) / 8
+	if row > limit/uint64(ifd.height) {
+		return maxTIFFStripSz
+	}
+	return int(row * uint64(ifd.height))
+}
+
+// decodePackBits stops once want bytes are decoded and fails beyond limit bytes.
+func decodePackBits(src []byte, want, limit int) ([]byte, error) {
 	var out []byte
 	i := 0
-	for i < len(src) {
+	for i < len(src) && len(out) < want {
 		n := int(int8(src[i]))
 		i++
 		if n >= 0 {
