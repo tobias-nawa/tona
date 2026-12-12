@@ -117,6 +117,24 @@ func (cs *ConfigStore) Save(cfg Config) error {
 	return cs.saveLocked(cfg)
 }
 
+// UpdateStatus reloads backup-config.json under cs.mu, updates only the Last* run-status fields,
+// and saves atomically so concurrent user edits are not clobbered.
+func (cs *ConfigStore) UpdateStatus(lastRunAt, status, errMsg, lastFile string) error {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	cfg, err := cs.loadLocked()
+	if err != nil {
+		return err
+	}
+	cfg.LastRunAt = lastRunAt
+	cfg.LastStatus = status
+	cfg.LastError = errMsg
+	if lastFile != "" {
+		cfg.LastFile = lastFile
+	}
+	return cs.saveLocked(cfg)
+}
+
 func (cs *ConfigStore) saveLocked(cfg Config) error {
 	if err := refuseUnsupportedExistingVersion(cs.configPath(), ConfigFilename); err != nil {
 		return err
@@ -429,18 +447,18 @@ func (s *Scheduler) RunNow(ctx context.Context, overridePassphrase string) (*Cre
 		return s.runRemoteLocked(ctx, cfg, now, overridePassphrase)
 	}
 	if err := ValidateTargetDir(s.dataDir, cfg.TargetDir, true); err != nil {
-		s.recordError(cfg, now, err)
+		s.recordError(now, err)
 		return nil, err
 	}
 	passphrase := overridePassphrase
 	if passphrase == "" && cfg.EncryptEnabled {
 		passphrase, err = s.store.Passphrase()
 		if err != nil {
-			s.recordError(cfg, now, err)
+			s.recordError(now, err)
 			return nil, err
 		}
 		if passphrase == "" {
-			s.recordError(cfg, now, ErrPassphraseRequired)
+			s.recordError(now, ErrPassphraseRequired)
 			return nil, ErrPassphraseRequired
 		}
 	}
@@ -452,23 +470,16 @@ func (s *Scheduler) RunNow(ctx context.Context, overridePassphrase string) (*Cre
 		Now:        func() time.Time { return now },
 	})
 	if err != nil {
-		s.recordError(cfg, now, err)
+		s.recordError(now, err)
 		return nil, err
 	}
 	_, _ = Prune(cfg.TargetDir, cfg.KeepCount)
-	cfg.LastRunAt = now.UTC().Format(time.RFC3339)
-	cfg.LastStatus = "ok"
-	cfg.LastError = ""
-	cfg.LastFile = res.Filename
-	_ = s.store.Save(cfg)
+	_ = s.store.UpdateStatus(now.UTC().Format(time.RFC3339), "ok", "", res.Filename)
 	return res, nil
 }
 
-func (s *Scheduler) recordError(cfg Config, now time.Time, err error) {
-	cfg.LastRunAt = now.UTC().Format(time.RFC3339)
-	cfg.LastStatus = "error"
-	cfg.LastError = err.Error()
-	_ = s.store.Save(cfg)
+func (s *Scheduler) recordError(now time.Time, err error) {
+	_ = s.store.UpdateStatus(now.UTC().Format(time.RFC3339), "error", err.Error(), "")
 }
 
 func (s *Scheduler) notifyFailure(ctx context.Context, err error) {

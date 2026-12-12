@@ -16,6 +16,8 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/backup"
 	"github.com/tobias-nawa/tona/app/internal/i18n"
 	"github.com/tobias-nawa/tona/app/internal/notify"
+	"github.com/tobias-nawa/tona/app/internal/sources"
+	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
 type configDowngradeCase struct {
@@ -51,12 +53,27 @@ func TestVersionedJSONConfigDowngradeMatrix(t *testing.T) {
 			payload: "{\n  \"version\": 99,\n  \"quiet_hours\": {\"enabled\": true, \"start\": \"22:00\", \"end\": \"07:00\"},\n  \"future_channels\": [\"push\"]\n}\n",
 			check:   checkNotifyPolicyDowngrade,
 		},
+		{
+			name:    "web-search.json",
+			relFile: "web-search.json",
+			payload: "{\n  \"version\": 99,\n  \"auto_approve_search\": true,\n  \"future_provider\": \"v99\"\n}\n",
+			check:   checkWebSearchDowngrade,
+		},
+		{
+			name:    "sources/settings.json",
+			relFile: filepath.Join("sources", "settings.json"),
+			payload: "{\n  \"version\": 99,\n  \"forget_days\": 90,\n  \"future_policy\": \"keep\"\n}\n",
+			check:   checkSourcesSettingsDowngrade,
+		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			filePath := filepath.Join(dir, tc.relFile)
+			if err := os.MkdirAll(filepath.Dir(filePath), 0o700); err != nil {
+				t.Fatalf("mkdir %s: %v", tc.relFile, err)
+			}
 			orig := []byte(tc.payload)
 			if err := os.WriteFile(filePath, orig, 0o600); err != nil {
 				t.Fatalf("seed %s: %v", tc.relFile, err)
@@ -127,6 +144,9 @@ func checkBackupConfigDowngrade(t *testing.T, dir, _ string) {
 	cfg.Schedule = backup.ScheduleDaily
 	err = store.Save(cfg)
 	assertFutureVersionErr(t, "ConfigStore.Save", err, backup.ErrUnsupportedConfigVersion)
+
+	err = store.UpdateStatus("2026-04-01T10:00:00Z", "ok", "", "backup.zip")
+	assertFutureVersionErr(t, "ConfigStore.UpdateStatus", err, backup.ErrUnsupportedConfigVersion)
 }
 
 func checkBackupSecretsDowngrade(t *testing.T, dir, _ string) {
@@ -170,5 +190,78 @@ func checkNotifyPolicyDowngrade(t *testing.T, _ string, filePath string) {
 	afterLive, err := os.ReadFile(livePath)
 	if err != nil || !bytes.Equal(afterLive, futureBytes) {
 		t.Fatalf("live notify-policy.json was modified: err=%v got=%q", err, string(afterLive))
+	}
+}
+
+func checkWebSearchDowngrade(t *testing.T, _ string, filePath string) {
+	t.Helper()
+	_, err := websearch.OpenSettings(filePath)
+	assertFutureVersionErr(t, "websearch.OpenSettings", err, websearch.ErrUnsupportedSettingsVersion)
+
+	livePath := filepath.Join(t.TempDir(), "web-search.json")
+	st, err := websearch.OpenSettings(livePath)
+	if err != nil {
+		t.Fatalf("OpenSettings empty: %v", err)
+	}
+	futureBytes, err := os.ReadFile(filePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(livePath, futureBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = st.Set(websearch.Settings{AutoApproveSearch: false})
+	assertFutureVersionErr(t, "SettingsStore.Set", err, websearch.ErrUnsupportedSettingsVersion)
+
+	f := newFixture(t, "http://127.0.0.1:1", "")
+	f.cfg.WebSearch = &websearch.Service{Settings: st}
+	f.h = New(f.cfg)
+	f.login(t)
+	res := f.do(t, f.api(http.MethodPut, "/api/web-search/settings", `{"auto_approve_search":false}`))
+	if res.Code != http.StatusConflict {
+		t.Fatalf("PUT /api/web-search/settings status = %d, want 409 (%s)", res.Code, res.Body.String())
+	}
+	afterLive, err := os.ReadFile(livePath)
+	if err != nil || !bytes.Equal(afterLive, futureBytes) {
+		t.Fatalf("live web-search.json was modified: err=%v got=%q", err, string(afterLive))
+	}
+}
+
+func checkSourcesSettingsDowngrade(t *testing.T, _ string, filePath string) {
+	t.Helper()
+	_, err := sources.Open(filepath.Dir(filePath))
+	assertFutureVersionErr(t, "sources.Open", err, sources.ErrUnsupportedSettingsVersion)
+
+	liveDir := t.TempDir()
+	st, err := sources.Open(liveDir)
+	if err != nil {
+		t.Fatalf("sources.Open empty: %v", err)
+	}
+	livePath := filepath.Join(liveDir, "settings.json")
+	futureBytes, err := os.ReadFile(filePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(livePath, futureBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = st.LoadSettings()
+	assertFutureVersionErr(t, "sources.Store.LoadSettings", err, sources.ErrUnsupportedSettingsVersion)
+	err = st.SetSettings(sources.Settings{ForgetDays: 0})
+	assertFutureVersionErr(t, "sources.Store.SetSettings", err, sources.ErrUnsupportedSettingsVersion)
+	_, err = st.Sweep()
+	assertFutureVersionErr(t, "sources.Store.Sweep", err, sources.ErrUnsupportedSettingsVersion)
+
+	f := newFixture(t, "http://127.0.0.1:1", "")
+	f.cfg.Sources = st
+	f.h = New(f.cfg)
+	f.login(t)
+	res := f.do(t, f.api(http.MethodPut, "/api/sources/settings", `{"forget_days":0}`))
+	if res.Code != http.StatusConflict {
+		t.Fatalf("PUT /api/sources/settings status = %d, want 409 (%s)", res.Code, res.Body.String())
+	}
+	afterLive, err := os.ReadFile(livePath)
+	if err != nil || !bytes.Equal(afterLive, futureBytes) {
+		t.Fatalf("live sources/settings.json was modified: err=%v got=%q", err, string(afterLive))
 	}
 }

@@ -262,6 +262,16 @@ func openAuthAndEngine(o options) (string, *engine.Client, error) {
 	return token, eng, nil
 }
 
+func baseServerConfig(o options, token string, ui fs.FS) server.Config {
+	return server.Config{
+		Port:         o.port,
+		Token:        token,
+		Version:      version,
+		Web:          ui,
+		SettingsPath: filepath.Join(o.dataDir, "settings.json"),
+	}
+}
+
 func run(o options) error {
 	token, eng, err := openAuthAndEngine(o)
 	if err != nil {
@@ -296,12 +306,10 @@ func run(o options) error {
 	stopMDNS := startMDNS(plan, ln)
 	defer stopMDNS()
 	pairStore := server.NewPairStore()
-	cfg := server.Config{
-		Port: o.port, Token: token, Engine: eng, Parser: parser, PDFRenderer: asPDFRenderer(parser),
-		ScheduleApprovals: schedApprovals, Control: ctl, Models: models, AgentDaemon: agentClient,
-		Notifier: osNotifier, WithClosedStores: rt.withClosedStores, Web: ui,
-		SettingsPath: filepath.Join(o.dataDir, "settings.json"),
-	}
+	cfg := baseServerConfig(o, token, ui)
+	cfg.Engine, cfg.Parser, cfg.PDFRenderer = eng, parser, asPDFRenderer(parser)
+	cfg.ScheduleApprovals, cfg.Control, cfg.Models = schedApprovals, ctl, models
+	cfg.AgentDaemon, cfg.Notifier, cfg.WithClosedStores = agentClient, osNotifier, rt.withClosedStores
 	rt.applyToConfig(&cfg)
 	applyNetConfig(&cfg, plan, pairStore)
 	srv := server.NewHTTPServer(server.New(cfg))

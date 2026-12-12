@@ -180,7 +180,7 @@ func (s *Store) activateNewVersion(ctx context.Context, d Document, p versionPay
 	populatePreviewMeta(&d)
 	fullText := joinPageText(d.Pages)
 	d.textSimHash, _ = TextSimHash(fullText)
-	s.applyExtraction(ctx, &d, fullText, meta)
+	s.applyExtraction(ctx, &d, fullText, meta, "")
 	if prevFolder != "" {
 		d.Folder = prevFolder
 	}

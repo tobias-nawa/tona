@@ -19,7 +19,7 @@ import (
 const backupTickEvery = time.Minute
 
 func openBackupScheduler(dataDir string, notifier notify.Notifier) (*backup.Scheduler, func()) {
-	sched := backup.NewScheduler(dataDir, "", notifier)
+	sched := backup.NewScheduler(dataDir, version, notifier)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -123,6 +123,7 @@ func runBackupCreateCLI(args []string, out io.Writer) error {
 		DataDir:    dataDir,
 		OutPath:    outPath,
 		Passphrase: pass,
+		AppVersion: version,
 	})
 	if err != nil {
 		return err

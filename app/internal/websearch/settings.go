@@ -15,6 +15,9 @@ import (
 // SettingsConfigVersion is the schema version written to web-search.json.
 const SettingsConfigVersion = 1
 
+// ErrUnsupportedSettingsVersion reports a web-search.json file with a schema version outside 0..SettingsConfigVersion.
+var ErrUnsupportedSettingsVersion = errors.New("web-search.json: unsupported config version")
+
 // Settings persists user preferences for web search approvals.
 type Settings struct {
 	Version           int  `json:"version"`
@@ -51,7 +54,7 @@ func checkSettingsVersion(raw []byte) error {
 		return fmt.Errorf("web-search.json: invalid version %s (expected integer 1)", trimmed)
 	}
 	if v < 0 || v > SettingsConfigVersion {
-		return fmt.Errorf("web-search.json: unsupported config version %d (supported: 1..%d)", v, SettingsConfigVersion)
+		return fmt.Errorf("%w %d (supported: 1..%d)", ErrUnsupportedSettingsVersion, v, SettingsConfigVersion)
 	}
 	return nil
 }
@@ -115,6 +118,13 @@ func (s *SettingsStore) Set(st Settings) error {
 }
 
 func writeSettingsFile(path string, st Settings) error {
+	if existing, err := os.ReadFile(path); err == nil {
+		if verr := checkSettingsVersion(existing); errors.Is(verr, ErrUnsupportedSettingsVersion) {
+			return verr
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	data, err := json.Marshal(st)
 	if err != nil {
 		return err

@@ -191,6 +191,8 @@ func sourceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "A file can be 50 MiB at most.")
 	case errors.Is(err, sources.ErrFull):
 		writeError(w, http.StatusConflict, "full", "There are 2000 sources. Delete some first.")
+	case errors.Is(err, sources.ErrUnsupportedSettingsVersion):
+		writeError(w, http.StatusConflict, "unsupported_settings_version", "Sources settings file uses a newer schema version and cannot be overwritten.")
 	case errors.Is(err, extract.ErrPasswordProtected):
 		writeError(w, http.StatusBadRequest, "password_protected", "Password-protected file.")
 	case errors.Is(err, extract.ErrZipBomb):

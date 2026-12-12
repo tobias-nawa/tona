@@ -44,7 +44,7 @@ func hasTargetConfigured(cfg Config) bool {
 
 func (s *Scheduler) runRemoteLocked(ctx context.Context, cfg Config, now time.Time, overridePassphrase string) (*CreateResult, error) {
 	if err := validateRemoteConfig(cfg); err != nil {
-		s.recordError(cfg, now, err)
+		s.recordError(now, err)
 		return nil, err
 	}
 	passphrase := overridePassphrase
@@ -52,35 +52,31 @@ func (s *Scheduler) runRemoteLocked(ctx context.Context, cfg Config, now time.Ti
 		var err error
 		passphrase, err = s.store.Passphrase()
 		if err != nil {
-			s.recordError(cfg, now, err)
+			s.recordError(now, err)
 			return nil, err
 		}
 	}
 	if passphrase == "" {
-		s.recordError(cfg, now, ErrPassphraseRequired)
+		s.recordError(now, ErrPassphraseRequired)
 		return nil, ErrPassphraseRequired
 	}
 	sec, err := s.store.LoadSecrets()
 	if err != nil {
-		s.recordError(cfg, now, err)
+		s.recordError(now, err)
 		return nil, err
 	}
 	target, err := NewRemoteTarget(cfg, sec)
 	if err != nil {
-		s.recordError(cfg, now, err)
+		s.recordError(now, err)
 		return nil, err
 	}
 	res, err := s.createAndUploadRemote(ctx, target, passphrase, now)
 	if err != nil {
-		s.recordError(cfg, now, err)
+		s.recordError(now, err)
 		return nil, err
 	}
 	_, _ = PruneRemote(ctx, target, cfg.KeepCount)
-	cfg.LastRunAt = now.UTC().Format(time.RFC3339)
-	cfg.LastStatus = "ok"
-	cfg.LastError = ""
-	cfg.LastFile = res.Filename
-	_ = s.store.Save(cfg)
+	_ = s.store.UpdateStatus(now.UTC().Format(time.RFC3339), "ok", "", res.Filename)
 	return res, nil
 }
 

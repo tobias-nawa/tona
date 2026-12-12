@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/app/internal/extract"
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
@@ -49,12 +50,39 @@ func filedFileName(d Document, ext string) string {
 	}
 	name := strings.Join(parts, "-")
 	if name == "" {
-		name = slugPart(strings.TrimSuffix(d.OrigName, ext))
+		name = slugPart(strings.TrimSuffix(d.OrigName, filepath.Ext(d.OrigName)))
 	}
-	if len(name) > 72 {
-		name = strings.TrimRight(name[:72], "-")
+	if name == "" {
+		name = "document"
 	}
-	return name
+	name = strings.TrimRight(truncateUTF8Bytes(name, 72), "-")
+	if name == "" {
+		name = "document"
+	}
+	return avoidReservedWindowsName(name)
+}
+
+func truncateUTF8Bytes(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := 0
+	for i, r := range s {
+		end := i + utf8.RuneLen(r)
+		if end > maxBytes {
+			break
+		}
+		cut = end
+	}
+	return s[:cut]
+}
+
+func avoidReservedWindowsName(s string) string {
+	stem := strings.TrimRight(strings.SplitN(strings.ToLower(s), ".", 2)[0], " ")
+	if reservedWindowsNames[stem] {
+		return "doc-" + s
+	}
+	return s
 }
 
 func (s *Store) writeUnique(dir, base string, data []byte) (string, error) {
@@ -161,6 +189,7 @@ func safeBaseName(name string) string {
 	if stem == "" {
 		stem = "document"
 	}
+	stem = avoidReservedWindowsName(stem)
 	return stem + ext
 }
 
@@ -171,7 +200,11 @@ func slugFolder(s string) string {
 			b.WriteRune(r)
 		}
 	}
-	return b.String()
+	out := b.String()
+	if out == "" {
+		return ""
+	}
+	return avoidReservedWindowsName(out)
 }
 
 func slugPart(s string) string {

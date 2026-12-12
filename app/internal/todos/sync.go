@@ -228,7 +228,9 @@ func (s *Store) syncTodosDeltaBounded(since, maxRev int64) ([]Todo, error) {
 	if vErr != nil {
 		return nil, vErr
 	}
-	s.mergeVirtualDeltas(outMap, liveRevs, gone, now)
+	if err := s.mergeVirtualDeltas(outMap, liveRevs, gone, now); err != nil {
+		return nil, err
+	}
 	out := make([]Todo, 0, len(outMap))
 	for _, t := range outMap {
 		out = append(out, t)

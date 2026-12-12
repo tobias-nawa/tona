@@ -40,9 +40,9 @@ func parseNoteRef(ref string) (string, int, bool) {
 }
 
 // scanNoteTodos returns all shared note checkboxes using the incremental per-(path, rev) cache.
-func (s *Store) scanNoteTodos(ns *notes.Store, now time.Time) []Todo {
+func (s *Store) scanNoteTodos(ns *notes.Store, now time.Time) ([]Todo, error) {
 	if ns == nil {
-		return nil
+		return nil, nil
 	}
 	if s.noteCache != nil {
 		return s.noteCache.scan(ns, now)
@@ -197,19 +197,19 @@ func findCheckboxLineIndex(lines []string, hintIdx int, prevTitle string) int {
 }
 
 // scanDocumentTodos aggregates deadlines from all non-local documents without N+1 per-document reads.
-func scanDocumentTodos(ds *documents.Store, now time.Time) []Todo {
+func scanDocumentTodos(ds *documents.Store, now time.Time) ([]Todo, error) {
 	if ds == nil {
-		return nil
+		return nil, nil
 	}
 	items, err := ds.Deadlines(now)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	out := make([]Todo, 0, len(items))
 	for _, it := range items {
 		out = append(out, documentTodoFromItem(it, now))
 	}
-	return out
+	return out, nil
 }
 
 func documentTodoFromItem(it documents.DeadlineItem, now time.Time) Todo {
@@ -273,9 +273,11 @@ func (s *Store) findNoteTodoByID(ns *notes.Store, id, sourceRefHint string, now 
 			}
 		}
 	}
-	for _, nt := range s.scanNoteTodos(ns, now) {
-		if nt.ID == id {
-			return nt, true
+	if noteTodos, err := s.scanNoteTodos(ns, now); err == nil {
+		for _, nt := range noteTodos {
+			if nt.ID == id {
+				return nt, true
+			}
 		}
 	}
 	return Todo{}, false

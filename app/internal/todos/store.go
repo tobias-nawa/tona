@@ -408,17 +408,22 @@ func (s *Store) collectAllShared() ([]Todo, []ListEntry, error) {
 		}
 		out = append(out, r.todo)
 	}
-	for _, nt := range s.scanNoteTodos(ns, now) {
-		if merged, ok := mergeVirtual(nt, byID[nt.ID], true, now); ok {
-			out = append(out, merged)
-		}
+	if noteTodos, err := s.scanNoteTodos(ns, now); err == nil {
+		out = appendMergedVirtual(out, noteTodos, byID, true, now)
 	}
-	for _, dt := range scanDocumentTodos(ds, now) {
-		if merged, ok := mergeVirtual(dt, byID[dt.ID], false, now); ok {
-			out = append(out, merged)
-		}
+	if docTodos, err := scanDocumentTodos(ds, now); err == nil {
+		out = appendMergedVirtual(out, docTodos, byID, false, now)
 	}
 	return out, explicitLists, nil
+}
+
+func appendMergedVirtual(out, items []Todo, byID map[string]storedRow, doneFromLive bool, now time.Time) []Todo {
+	for _, it := range items {
+		if merged, ok := mergeVirtual(it, byID[it.ID], doneFromLive, now); ok {
+			out = append(out, merged)
+		}
+	}
+	return out
 }
 
 func mergeVirtual(live Todo, ov storedRow, doneFromLive bool, now time.Time) (Todo, bool) {

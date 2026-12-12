@@ -100,6 +100,20 @@ func (s *Store) SplitFileVersion(ctx context.Context, id string, versionNum int,
 	if err != nil {
 		return SplitResult{}, err
 	}
+	excludeDupID := ""
+	if versionNum == curNum {
+		excludeDupID = d.ID
+	}
+	standalone, err := s.ingestStandaloneLocked(ctx, standaloneIngestReq{
+		origName:     splitFV.OrigName,
+		data:         splitBytes,
+		scope:        d.Scope,
+		scopeOwner:   d.ScopeOwner,
+		excludeDupID: excludeDupID,
+	}, parser)
+	if err != nil {
+		return SplitResult{}, err
+	}
 	var parent Document
 	if versionNum == curNum {
 		parent, err = s.revertToPreviousVersion(ctx, d, curNum-1, parser)
@@ -107,10 +121,7 @@ func (s *Store) SplitFileVersion(ctx context.Context, id string, versionNum int,
 		parent, err = s.removeArchivedVersion(d, versionNum)
 	}
 	if err != nil {
-		return SplitResult{}, err
-	}
-	standalone, err := s.ingestStandaloneLocked(ctx, splitFV.OrigName, splitBytes, parser, d.Scope, d.ScopeOwner)
-	if err != nil {
+		_ = s.deleteLocked(standalone.ID)
 		return SplitResult{}, err
 	}
 	return SplitResult{Document: standalone, Parent: parent}, nil

@@ -16,6 +16,9 @@ import (
 // SettingsConfigVersion is the schema version written to sources/settings.json.
 const SettingsConfigVersion = 1
 
+// ErrUnsupportedSettingsVersion reports a sources/settings.json file with a schema version outside 0..SettingsConfigVersion.
+var ErrUnsupportedSettingsVersion = errors.New("sources/settings.json: unsupported config version")
+
 // Settings of the sources. ForgetDays is 0 (off, the default) or ForgetDays: sources not used for that long are
 // deleted, except those marked Keep.
 type Settings struct {
@@ -48,7 +51,7 @@ func checkSettingsVersion(raw []byte) error {
 		return fmt.Errorf("sources/settings.json: invalid version %s (expected integer 1)", trimmed)
 	}
 	if v < 0 || v > SettingsConfigVersion {
-		return fmt.Errorf("sources/settings.json: unsupported config version %d (supported: 1..%d)", v, SettingsConfigVersion)
+		return fmt.Errorf("%w %d (supported: 1..%d)", ErrUnsupportedSettingsVersion, v, SettingsConfigVersion)
 	}
 	return nil
 }
