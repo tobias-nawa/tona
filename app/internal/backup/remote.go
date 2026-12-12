@@ -318,12 +318,8 @@ func (cs *ConfigStore) SaveSecrets(sec RemoteSecrets) error {
 	return atomicWriteBytes(cs.remoteSecretsPath(), raw, 0o600)
 }
 
-// SecretFlags returns booleans indicating which remote secrets are stored without exposing secret values.
-func (cs *ConfigStore) SecretFlags() RemoteSecretFlags {
-	sec, err := cs.LoadSecrets()
-	if err != nil {
-		return RemoteSecretFlags{}
-	}
+// Flags returns booleans indicating which remote secrets are populated without exposing secret values.
+func (sec RemoteSecrets) Flags() RemoteSecretFlags {
 	return RemoteSecretFlags{
 		HasS3SecretKey:       sec.S3SecretKey != "",
 		HasWebDAVPassword:    sec.WebDAVPassword != "",
@@ -331,4 +327,13 @@ func (cs *ConfigStore) SecretFlags() RemoteSecretFlags {
 		HasSFTPPrivateKey:    sec.SFTPPrivateKey != "",
 		HasSFTPKeyPassphrase: sec.SFTPKeyPassphrase != "",
 	}
+}
+
+// SecretFlags returns booleans indicating which remote secrets are stored without exposing secret values.
+func (cs *ConfigStore) SecretFlags() RemoteSecretFlags {
+	sec, err := cs.LoadSecrets()
+	if err != nil {
+		return RemoteSecretFlags{}
+	}
+	return sec.Flags()
 }

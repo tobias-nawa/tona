@@ -133,6 +133,14 @@ func checkSettingsDowngrade(t *testing.T, _ string, filePath string) {
 	}
 }
 
+func assertBackupDowngrade409(t *testing.T, f *fixture, method, path, body string) {
+	t.Helper()
+	res := f.do(t, f.api(method, path, body))
+	if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), "unsupported_config_version") {
+		t.Fatalf("%s %s status = %d body = %s, want 409 unsupported_config_version", method, path, res.Code, res.Body.String())
+	}
+}
+
 func checkBackupConfigDowngrade(t *testing.T, dir, _ string) {
 	t.Helper()
 	store := backup.NewConfigStore(dir)
@@ -147,9 +155,18 @@ func checkBackupConfigDowngrade(t *testing.T, dir, _ string) {
 
 	err = store.UpdateStatus("2026-04-01T10:00:00Z", "ok", "", "backup.zip")
 	assertFutureVersionErr(t, "ConfigStore.UpdateStatus", err, backup.ErrUnsupportedConfigVersion)
+
+	f := newFixture(t, "http://127.0.0.1:1", "")
+	f.cfg.Backup = backup.NewScheduler(dir, "1.0.0", nil)
+	f.h = New(f.cfg)
+	f.login(t)
+	assertBackupDowngrade409(t, f, http.MethodGet, "/api/backup/config", "")
+	assertBackupDowngrade409(t, f, http.MethodPatch, "/api/backup/config", `{"enabled":true,"schedule":"daily"}`)
+	assertBackupDowngrade409(t, f, http.MethodGet, "/api/backup/archives", "")
+	assertBackupDowngrade409(t, f, http.MethodPost, "/api/backup/remote/test", `{"target_type":"s3"}`)
 }
 
-func checkBackupSecretsDowngrade(t *testing.T, dir, _ string) {
+func checkBackupSecretsDowngrade(t *testing.T, dir, filePath string) {
 	t.Helper()
 	store := backup.NewConfigStore(dir)
 	_, err := store.LoadSecrets()
@@ -160,6 +177,41 @@ func checkBackupSecretsDowngrade(t *testing.T, dir, _ string) {
 
 	err = store.SaveSecrets(backup.RemoteSecrets{})
 	assertFutureVersionErr(t, "ConfigStore.SaveSecrets(empty)", err, backup.ErrUnsupportedConfigVersion)
+
+	f := newFixture(t, "http://127.0.0.1:1", "")
+	f.cfg.Backup = backup.NewScheduler(dir, "1.0.0", nil)
+	f.h = New(f.cfg)
+	f.login(t)
+	assertBackupDowngrade409(t, f, http.MethodGet, "/api/backup/config", "")
+	assertBackupDowngrade409(t, f, http.MethodPatch, "/api/backup/config", `{"s3_secret_key":"downgraded"}`)
+	assertBackupDowngrade409(t, f, http.MethodPost, "/api/backup/remote/test", `{"target_type":"s3"}`)
+
+	// Also verify GET /api/backup/archives returns 409 when remote backup-config.json is v1 and secrets are v99.
+	liveDir := t.TempDir()
+	remoteCfg := backup.DefaultConfig()
+	remoteCfg.TargetType = backup.TargetS3
+	remoteCfg.EncryptEnabled = true
+	remoteCfg.S3 = backup.S3Config{Endpoint: "https://s3.example.com", Bucket: "b", AccessKey: "ak"}
+	if err := backup.NewConfigStore(liveDir).Save(remoteCfg); err != nil {
+		t.Fatalf("seed remote backup-config.json: %v", err)
+	}
+	futureBytes, err := os.ReadFile(filePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	liveSecrets := filepath.Join(liveDir, backup.RemoteSecretsFilename)
+	if err := os.WriteFile(liveSecrets, futureBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fLive := newFixture(t, "http://127.0.0.1:1", "")
+	fLive.cfg.Backup = backup.NewScheduler(liveDir, "1.0.0", nil)
+	fLive.h = New(fLive.cfg)
+	fLive.login(t)
+	assertBackupDowngrade409(t, fLive, http.MethodGet, "/api/backup/archives", "")
+	afterLive, err := os.ReadFile(liveSecrets)
+	if err != nil || !bytes.Equal(afterLive, futureBytes) {
+		t.Fatalf("live backup-remote-secrets.json was modified: err=%v got=%q", err, string(afterLive))
+	}
 }
 
 func checkNotifyPolicyDowngrade(t *testing.T, _ string, filePath string) {
