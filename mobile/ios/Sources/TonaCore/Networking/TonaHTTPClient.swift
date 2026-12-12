@@ -48,6 +48,7 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
 
     private let sessionLock = NSLock()
     private var pairedSession: PairedSession
+    private var onAuthRevoked: (@Sendable () async -> Void)?
     private let sessionStore: SessionStoreProtocol?
     internal let urlSession: URLSession
     private let ownsSession: Bool
@@ -76,10 +77,12 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     public init(
         pairedSession: PairedSession,
         urlSession: URLSession? = nil,
-        sessionStore: SessionStoreProtocol? = nil
+        sessionStore: SessionStoreProtocol? = nil,
+        onAuthRevoked: (@Sendable () async -> Void)? = nil
     ) {
         self.pairedSession = pairedSession
         self.sessionStore = sessionStore
+        self.onAuthRevoked = onAuthRevoked
         if let urlSession {
             self.urlSession = urlSession
             self.ownsSession = false
@@ -114,6 +117,18 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         pairedSession = updated
         sessionLock.unlock()
         try? sessionStore?.save(updated)
+    }
+
+    public func setOnAuthRevoked(_ handler: (@Sendable () async -> Void)?) {
+        sessionLock.lock()
+        onAuthRevoked = handler
+        sessionLock.unlock()
+    }
+
+    internal func authRevokedHandler() -> (@Sendable () async -> Void)? {
+        sessionLock.lock()
+        defer { sessionLock.unlock() }
+        return onAuthRevoked
     }
 
     internal func clearStoredSession() {

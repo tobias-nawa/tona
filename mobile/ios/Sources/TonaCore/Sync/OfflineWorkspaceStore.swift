@@ -312,6 +312,16 @@ public actor OfflineWorkspaceStore {
     public func cacheNotePage(_ page: NotePage) throws {
         ensureLoaded()
         let existing = state.notes[page.path]
+        if pendingNotePaths().contains(page.path) {
+            if var preserved = existing {
+                if !page.name.isEmpty {
+                    preserved.name = page.name
+                }
+                state.notes[page.path] = preserved
+                scheduleCoalescedPersist()
+            }
+            return
+        }
         let resolvedSyncRev: Int64
         if let remoteSync = page.syncRev, remoteSync > 0 {
             resolvedSyncRev = remoteSync

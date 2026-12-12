@@ -126,7 +126,7 @@ internal object TonaStateReducers {
         if (currentActiveId != null && (isStreaming || refreshedChats.any { it.id == currentActiveId })) {
             return currentActiveId
         }
-        return refreshedChats.firstOrNull()?.id ?: currentActiveId
+        return refreshedChats.firstOrNull()?.id
     }
 
     internal data class SeededWorkspace(

@@ -65,6 +65,9 @@ extension TonaHTTPClient {
         }
         if http.statusCode == 401 || http.statusCode == 403 {
             clearStoredSession()
+            if let handler = authRevokedHandler() {
+                await handler()
+            }
             return nil
         }
         guard (200...299).contains(http.statusCode) else {

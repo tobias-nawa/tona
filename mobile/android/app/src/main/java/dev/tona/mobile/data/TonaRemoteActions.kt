@@ -257,7 +257,7 @@ internal object TonaRemoteActions {
         prompt: String,
         state: MutableStateFlow<TonaUiState>,
     ): String? {
-        state.value.activeChatId?.let { return it }
+        state.value.activeChat?.id?.let { return it }
         val created = suspendRunCatching { activeClient.createChat(prompt.take(48)) }
             .onFailure { err -> state.update { it.copy(errorMessage = err.message) } }
             .getOrNull() ?: return null
@@ -413,15 +413,22 @@ internal object TonaRemoteActions {
         val notes = syncEngine.visibleNotes()
         val docs = syncEngine.visibleDocuments()
         val chats = syncEngine.visibleChats()
+        val nextChats = if (authoritative) {
+            mergeChatsPreservingDetails(cur.chats, chats, cur.isStreaming, cur.activeChatId)
+        } else {
+            cur.chats
+        }
+        val nextActiveChatId = if (authoritative) {
+            TonaStateReducers.resolveActiveChatId(cur.activeChatId, nextChats, cur.isStreaming)
+        } else {
+            cur.activeChatId
+        }
         return cur.copy(
             todos = if (authoritative || todos.isNotEmpty() || snap.todos.isNotEmpty()) todos else cur.todos,
             notes = if (authoritative || notes.isNotEmpty() || snap.notes.isNotEmpty()) notes else cur.notes,
             documents = if (authoritative || docs.isNotEmpty() || snap.documents.isNotEmpty()) docs else cur.documents,
-            chats = if (authoritative) {
-                mergeChatsPreservingDetails(cur.chats, chats, cur.isStreaming, cur.activeChatId)
-            } else {
-                cur.chats
-            },
+            chats = nextChats,
+            activeChatId = nextActiveChatId,
             pendingUploads = snap.pendingUploads,
         )
     }

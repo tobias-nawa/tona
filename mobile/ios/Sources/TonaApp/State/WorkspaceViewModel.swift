@@ -21,6 +21,8 @@ public final class WorkspaceViewModel: ObservableObject {
     @Published public var searchHits: [SearchHit] = []
     @Published public var errorMessage: String?
 
+    private static let supportedSearchKinds: Set<String> = ["note", "document", "chat"]
+
     private var client: TonaClientProtocol
     private let offlineStore: OfflineWorkspaceStore
     private let syncEngine: SyncEngine
@@ -226,7 +228,9 @@ public final class WorkspaceViewModel: ObservableObject {
 
     public func fetchNotePage(path: String, isOnline: Bool) async -> NotePage? {
         let cleanPath = NotePage.stripLineFragment(path)
-        if let cached = await offlineStore.cachedNotePage(path: cleanPath), !cached.text.isEmpty || !isOnline {
+        let hasPendingSave = await offlineStore.pendingNotePaths().contains(cleanPath)
+        if let cached = await offlineStore.cachedNotePage(path: cleanPath),
+           hasPendingSave || !cached.text.isEmpty || !isOnline {
             return cached
         }
         guard isOnline else { return await offlineStore.cachedNotePage(path: cleanPath) }
@@ -306,8 +310,9 @@ public final class WorkspaceViewModel: ObservableObject {
         }
         if isOnline, let remoteHits = try? await client.search(query: trimmed, limit: 6) {
             guard !Task.isCancelled, searchQuery == query else { return }
-            if !remoteHits.isEmpty {
-                searchHits = remoteHits
+            let filteredHits = remoteHits.filter { Self.supportedSearchKinds.contains($0.kind) }
+            if !filteredHits.isEmpty {
+                searchHits = filteredHits
                 return
             }
         }
