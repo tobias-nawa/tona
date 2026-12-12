@@ -238,18 +238,24 @@ void unload_all(ServerContext& c, ModelSlot& slot) {
     fprintf(stderr, "unloaded model %s (0 GB VRAM)\n", c.pool.identity_of(slot).id.c_str());
 }
 
-void attach_lifecycle(ServerContext& ctx, ModelSlot& slot, bool lazy) {
+void attach_lifecycle(ServerContext& ctx, ModelSlot& slot, bool lazy,
+                      const std::shared_ptr<std::atomic<bool>>& idle_exited) {
     LifecycleConfig lcfg;
     lcfg.idle_unload = std::chrono::seconds(ctx.opt.idle_unload_s);
     lcfg.idle_exit =
         ctx.opt.idle_exit_s < 0 ? std::chrono::milliseconds(-1) : std::chrono::seconds(ctx.opt.idle_exit_s);
     lcfg.lazy_load = lazy;
+    const auto idle_exit = lcfg.idle_exit;
     slot.lifecycle = std::make_unique<tona::server::ModelLifecycle>(
         lcfg, [&ctx, &slot] { load_all(ctx, slot); }, [&ctx, &slot] { unload_all(ctx, slot); },
-        [&ctx] {
+        [&ctx, idle_exited] {
+            if (idle_exited->exchange(true, std::memory_order_acq_rel)) return;
             fprintf(stderr, "idle exit: stopping tona-server\n");
             ctx.scheduler.shutdown();
             ctx.svr.stop();
+        },
+        [&ctx, idle_exit](tona::server::ModelLifecycle::Clock::time_point now) {
+            return tona::server::pool_idle_exit_wait(ctx.pool, idle_exit, now);
         });
 }
 
@@ -328,8 +334,10 @@ void init_server_config(ServerContext& ctx) {
         ctx.config["purpose"] = "audio";
         ctx.ready = true;
     } else {
-        tona::server::setup_server_pool(ctx, opt.model_path,
-                                        [&ctx](ModelSlot& s, bool lazy) { attach_lifecycle(ctx, s, lazy); });
+        auto idle_exited = std::make_shared<std::atomic<bool>>(false);
+        tona::server::setup_server_pool(ctx, opt.model_path, [&ctx, idle_exited](ModelSlot& s, bool lazy) {
+            attach_lifecycle(ctx, s, lazy, idle_exited);
+        });
         tona::server::refresh_scheduler_co_residency(ctx);
     }
 }

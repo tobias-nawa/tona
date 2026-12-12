@@ -184,13 +184,17 @@ void OffloadEngine::prefetch_next(uint32_t l, int nb) {
     const DevMoe& dm = w_.layers()[l + 1].moe;
     const HostLayerExps& he = w_.layers()[l + 1].host_exps;
     int issued = 0;
-    for (int r = 0; r < pf_rank_ && issued < pf_max_; ++r) {
+    bool full = false;
+    for (int r = 0; r < pf_rank_ && issued < pf_max_ && !full; ++r) {
         for (int b = 0; b < nb && issued < pf_max_; ++b) {
             const int e = cand[b * kK + r];
             if (pf_seen_[e] || nc.lookup(e) >= 0) continue;
             pf_seen_[e] = 1;
             const int slot = nc.pick_victim(pf_mask_);
-            if (slot < 0) return;
+            if (slot < 0) {
+                full = true;
+                break;
+            }
             copy_expert_gud(dm, he, e, slot, copy_stream_.get());
             nc.install(slot, e);
             ++issued;

@@ -63,6 +63,13 @@ void test_single_slot_pool() {
     EXPECT(pool.active()->id == "tona-coder");
     EXPECT(pool.active()->display_name == "Tona Coder");
     EXPECT(pool.active() == pool.resolve("tona-coder"));
+
+    LifecycleConfig cfg;
+    cfg.lazy_load = true;
+    pool.active()->lifecycle = std::make_unique<ModelLifecycle>(cfg, [] {}, [] {});
+    EXPECT(pool.active()->lifecycle->load_now().empty());
+    const auto wait = pool_idle_exit_wait(pool, std::chrono::milliseconds(50), ModelLifecycle::Clock::now());
+    EXPECT(wait.has_value() && wait->count() > 0);
 }
 
 void test_multi_slot_routing_and_claude_alias() {
