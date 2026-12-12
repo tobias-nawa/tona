@@ -140,10 +140,11 @@ data class CachedNote(
     @SerialName("updated_label") val updatedLabel: String = "",
     val versions: List<CachedNoteVersion> = emptyList(),
     val deleted: Boolean = false,
+    @SerialName("body_loaded") val bodyLoaded: Boolean = content.isNotEmpty() || versions.any { it.id == "current" && it.loaded },
 ) {
     fun toNoteItem(pendingSync: Boolean = false): NoteItem {
         val resolvedVersions = versions.ifEmpty {
-            listOf(CachedNoteVersion(id = "current", label = LABEL_CURRENT, body = content, loaded = true))
+            listOf(CachedNoteVersion(id = "current", label = LABEL_CURRENT, body = content, loaded = bodyLoaded))
         }.map { it.toNoteVersion() }
         return NoteItem(
             id = id,
@@ -162,17 +163,22 @@ data class CachedNote(
         const val LABEL_RECENT = "@recent"
         const val LABEL_CURRENT = "@current"
 
-        fun fromNoteItem(item: NoteItem, updatedAt: Long = System.currentTimeMillis()): CachedNote = CachedNote(
-            id = item.id,
-            path = item.path,
-            title = item.title,
-            content = item.versions.lastOrNull()?.body.orEmpty(),
-            syncRev = item.syncRev,
-            contentRev = item.rev,
-            updatedAt = updatedAt,
-            updatedLabel = item.updated,
-            versions = item.versions.map { it.toCached() },
-        )
+        fun fromNoteItem(item: NoteItem, updatedAt: Long = System.currentTimeMillis()): CachedNote {
+            val latest = item.versions.lastOrNull()
+            val content = latest?.body.orEmpty()
+            return CachedNote(
+                id = item.id,
+                path = item.path,
+                title = item.title,
+                content = content,
+                syncRev = item.syncRev,
+                contentRev = item.rev,
+                updatedAt = updatedAt,
+                updatedLabel = item.updated,
+                versions = item.versions.map { it.toCached() },
+                bodyLoaded = content.isNotEmpty() || (latest?.loaded == true),
+            )
+        }
     }
 }
 

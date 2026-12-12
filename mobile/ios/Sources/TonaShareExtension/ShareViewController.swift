@@ -7,9 +7,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 public final class ShareViewController: UIViewController {
-    private let sessionStore = KeychainSessionStore(
-        accessGroup: KeychainSessionStore.resolvedAccessGroup()
-    )
+    private let sessionStore = KeychainSessionStore(accessGroup: nil)
     private let stagingDirectory: URL = OfflineWorkspaceStore.defaultDirectoryURL()
         .appendingPathComponent("share-staging", isDirectory: true)
         .appendingPathComponent(UUID().uuidString, isDirectory: true)

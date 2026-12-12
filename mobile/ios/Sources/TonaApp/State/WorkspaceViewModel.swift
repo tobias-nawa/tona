@@ -226,11 +226,16 @@ public final class WorkspaceViewModel: ObservableObject {
         notePages = await offlineStore.cachedNoteNodes()
     }
 
-    public func fetchNotePage(path: String, isOnline: Bool) async -> NotePage? {
+    public func noteNeedsRemoteFetch(path: String) async -> Bool {
+        await offlineStore.noteNeedsRemoteFetch(path: path)
+    }
+
+    public func fetchNotePage(path: String, isOnline: Bool, forceRemote: Bool = false) async -> NotePage? {
         let cleanPath = NotePage.stripLineFragment(path)
         let hasPendingSave = await offlineStore.pendingNotePaths().contains(cleanPath)
+        let needsFetch = forceRemote || await offlineStore.noteNeedsRemoteFetch(path: cleanPath)
         if let cached = await offlineStore.cachedNotePage(path: cleanPath),
-           hasPendingSave || !cached.text.isEmpty || !isOnline {
+           hasPendingSave || !needsFetch || !isOnline {
             return cached
         }
         guard isOnline else { return await offlineStore.cachedNotePage(path: cleanPath) }

@@ -18,6 +18,7 @@ internal class SyncCoordinator(
     private val host: SessionHost,
     private val connectivity: ConnectivityObserver,
     private val syncEngine: SyncEngine,
+    private val onActiveNoteInvalidated: (String) -> Unit = {},
 ) {
     private var refreshJob: Job? = null
     private var syncJob: Job? = null
@@ -41,6 +42,7 @@ internal class SyncCoordinator(
                     host.state.update { cur ->
                         TonaRemoteActions.mergeSnapshotIntoUiState(cur, snap, syncEngine)
                     }
+                    reloadActiveNoteIfUnloaded()
                 }
             }
         }
@@ -49,8 +51,20 @@ internal class SyncCoordinator(
                 syncEngine.refreshStatus()
                 if (online && !host.state.value.showOnboarding && !host.state.value.isInitializing) {
                     if (host.client != null) refreshFromServer() else syncNow()
+                    reloadActiveNoteIfUnloaded()
                 }
             }
+        }
+    }
+
+    private fun reloadActiveNoteIfUnloaded() {
+        val state = host.state.value
+        val activeId = state.activeNoteId ?: return
+        if (state.showOnboarding || state.isInitializing || state.offlineDemo) return
+        val activeNote = state.notes.firstOrNull { it.id == activeId || it.path == activeId } ?: return
+        val latest = activeNote.versions.lastOrNull()
+        if (!activeNote.pendingSync && latest != null && !latest.loaded) {
+            onActiveNoteInvalidated(activeNote.id)
         }
     }
 

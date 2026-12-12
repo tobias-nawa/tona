@@ -162,7 +162,7 @@ internal object SyncMerge {
         if (current == null) return incoming
         if (hasPending) return mergePendingNote(current, incoming)
         val mergedSyncRev = if (incoming.syncRev > 0L) incoming.syncRev else current.syncRev
-        if (incoming.content.isEmpty()) {
+        if (!incoming.bodyLoaded && incoming.content.isEmpty()) {
             if (incoming.syncRev > current.syncRev) {
                 // Invalidate stale cached body so opening the note fetches fresh content and sync_rev.
                 return incoming.copy(
@@ -170,18 +170,20 @@ internal object SyncMerge {
                     contentRev = "",
                     versions = emptyList(),
                     syncRev = incoming.syncRev,
+                    bodyLoaded = false,
                 )
             }
             val preservedRev = incoming.contentRev.ifBlank { current.contentRev }
-            return if (current.content.isNotEmpty()) {
+            return if (current.bodyLoaded || current.content.isNotEmpty()) {
                 incoming.copy(
                     content = current.content,
                     versions = current.versions,
                     syncRev = mergedSyncRev,
                     contentRev = preservedRev,
+                    bodyLoaded = true,
                 )
             } else {
-                incoming.copy(syncRev = mergedSyncRev, contentRev = preservedRev)
+                incoming.copy(syncRev = mergedSyncRev, contentRev = preservedRev, bodyLoaded = false)
             }
         }
         val mergedContentRev = when {
@@ -189,7 +191,7 @@ internal object SyncMerge {
             incoming.syncRev > 0L && incoming.syncRev != current.syncRev -> ""
             else -> current.contentRev
         }
-        return incoming.copy(syncRev = mergedSyncRev, contentRev = mergedContentRev)
+        return incoming.copy(syncRev = mergedSyncRev, contentRev = mergedContentRev, bodyLoaded = true)
     }
 
     private fun mergePendingNote(current: CachedNote, incoming: CachedNote): CachedNote {

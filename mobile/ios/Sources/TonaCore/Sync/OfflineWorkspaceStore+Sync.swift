@@ -117,6 +117,7 @@ extension OfflineWorkspaceStore {
                 note.text = ""
                 note.syncRev = 0
                 note.contentRev = ""
+                note.bodyLoaded = false
                 state.notes[op.entityID] = note
             }
         }
@@ -268,13 +269,25 @@ extension OfflineWorkspaceStore {
         state.todos = SyncMerge.assignMissingSortKeys(Array(byID.values))
     }
 
+    public func noteNeedsRemoteFetch(path: String) -> Bool {
+        ensureLoaded()
+        let cleanPath = NotePage.stripLineFragment(path)
+        if pendingNotePaths().contains(cleanPath) {
+            return false
+        }
+        guard let note = state.notes[cleanPath], note.deletedAt == nil else {
+            return true
+        }
+        return !note.bodyLoaded
+    }
+
     internal func mergeRemoteNotes(_ incoming: [CachedNote]) {
         let pendingNotePaths = Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID))
         for remote in incoming {
             let hasPending = pendingNotePaths.contains(remote.path)
-            if let existing = state.notes[remote.path], remote.text.isEmpty {
+            if let existing = state.notes[remote.path], remote.text.isEmpty && !remote.bodyLoaded {
                 var merged = existing
-                if existing.text.isEmpty && !hasPending {
+                if !existing.bodyLoaded && !hasPending {
                     if remote.syncRev > 0 {
                         merged.syncRev = max(existing.syncRev, remote.syncRev)
                     }
@@ -287,6 +300,7 @@ extension OfflineWorkspaceStore {
                     merged.text = ""
                     merged.syncRev = remote.syncRev
                     merged.contentRev = remote.contentRev
+                    merged.bodyLoaded = false
                 }
                 if !remote.name.isEmpty {
                     merged.name = remote.name

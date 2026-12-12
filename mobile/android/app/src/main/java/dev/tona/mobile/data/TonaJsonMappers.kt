@@ -352,7 +352,7 @@ internal object TonaJsonMappers {
                         path = path,
                         title = name,
                         updated = formatShortTime(obj.str("updated")),
-                        versions = listOf(NoteVersion(id = "latest", label = "Latest", body = "")),
+                        versions = listOf(NoteVersion(id = "latest", label = "Latest", body = "", loaded = false)),
                     ),
                 )
             }

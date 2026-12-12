@@ -341,7 +341,8 @@ public actor OfflineWorkspaceStore {
             contentRev: page.rev,
             updatedAt: existing?.updatedAt ?? Date(),
             updatedLabel: existing?.updatedLabel,
-            snippet: existing?.snippet
+            snippet: existing?.snippet,
+            bodyLoaded: true
         )
         scheduleCoalescedPersist()
     }

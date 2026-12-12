@@ -31,9 +31,7 @@ public final class AppState: ObservableObject {
     private var cancellables: Set<AnyCancellable> = []
 
     public init(
-        sessionStore: SessionStoreProtocol = KeychainSessionStore(
-            accessGroup: KeychainSessionStore.resolvedAccessGroup()
-        ),
+        sessionStore: SessionStoreProtocol = KeychainSessionStore(accessGroup: nil),
         launchArguments: [String] = ProcessInfo.processInfo.arguments
     ) {
         let uiTesting = launchArguments.contains("--ui-testing")

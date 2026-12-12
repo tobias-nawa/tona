@@ -14,6 +14,7 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var updatedLabel: String?
     public var snippet: String?
     public var deletedAt: Date?
+    public var bodyLoaded: Bool
 
     public var rev: String {
         get {
@@ -35,6 +36,7 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
         case updatedAt = "updated_at"
         case updatedLabel = "updated_label"
         case deletedAt = "deleted_at"
+        case bodyLoaded = "body_loaded"
     }
 
     public init(
@@ -47,7 +49,8 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
         updatedAt: Date = Date(),
         updatedLabel: String? = nil,
         snippet: String? = nil,
-        deletedAt: Date? = nil
+        deletedAt: Date? = nil,
+        bodyLoaded: Bool? = nil
     ) {
         self.path = path
         self.name = name
@@ -64,6 +67,7 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.updatedLabel = updatedLabel
         self.snippet = snippet
         self.deletedAt = deletedAt
+        self.bodyLoaded = bodyLoaded ?? !text.isEmpty
     }
 
     public init(from decoder: Decoder) throws {
@@ -98,6 +102,7 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
         } else {
             self.deletedAt = nil
         }
+        self.bodyLoaded = try container.decodeIfPresent(Bool.self, forKey: .bodyLoaded) ?? !self.text.isEmpty
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -112,6 +117,7 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
         try container.encodeIfPresent(updatedLabel, forKey: .updatedLabel)
         try container.encodeIfPresent(snippet, forKey: .snippet)
         try container.encodeIfPresent(deletedAt, forKey: .deletedAt)
+        try container.encode(bodyLoaded, forKey: .bodyLoaded)
     }
 
     public var asNotePage: NotePage {

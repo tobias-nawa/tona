@@ -298,10 +298,35 @@ func TestBackupRemoteAPISFTPHostKeyProbeAndMismatch(t *testing.T) {
 		"sftp_password": "secret",
 	})
 	bResp := doJSONReq(t, client, http.MethodPost, ts.URL+"/api/backup/remote/test", badBody)
-	bRaw, _ := io.ReadAll(bResp.Body)
-	_ = bResp.Body.Close()
-	if bResp.StatusCode != http.StatusBadRequest || !strings.Contains(string(bRaw), "host_key_mismatch") {
-		t.Fatalf("SFTP mismatch = %d %s; want 400 host_key_mismatch", bResp.StatusCode, string(bRaw))
+	assertSFTPHostKeyMismatchEnvelope(t, bResp, wantFP)
+}
+
+func assertSFTPHostKeyMismatchEnvelope(t *testing.T, resp *http.Response, wantFP string) {
+	t.Helper()
+	raw, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("SFTP mismatch status = %d %s; want 400", resp.StatusCode, string(raw))
+	}
+	var body map[string]any
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatalf("decode SFTP mismatch JSON %q: %v", string(raw), err)
+	}
+	if body["error"] != "host_key_mismatch" {
+		t.Fatalf("SFTP mismatch error = %v; want host_key_mismatch (body=%s)", body["error"], string(raw))
+	}
+	msg, _ := body["message"].(string)
+	if !strings.Contains(strings.ToLower(msg), "host key") {
+		t.Fatalf("SFTP mismatch message = %q; want non-empty host key mismatch explanation", msg)
+	}
+	if _, hasLegacyCode := body["code"]; hasLegacyCode {
+		t.Fatalf("SFTP mismatch must use standard error/message envelope without legacy code field: %s", string(raw))
+	}
+	if body["host_key_fingerprint"] != wantFP {
+		t.Fatalf("SFTP mismatch host_key_fingerprint = %v; want %q", body["host_key_fingerprint"], wantFP)
+	}
+	if keyType, _ := body["host_key_type"].(string); keyType == "" {
+		t.Fatalf("SFTP mismatch host_key_type is empty: %s", string(raw))
 	}
 }
 
