@@ -38,21 +38,19 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # base ref must exist so pull requests load the CodeQL config from the trusted base branch
-      - name: Load CodeQL configuration
+      - name: Load trusted CodeQL configuration on pull requests
+        if: github.event_name == 'pull_request'
         env:
-          EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
         run: |
-          if [ "$EVENT" = pull_request ]; then
-            git show "refs/remotes/origin/${BASE_REF}:.github/codeql/codeql-config.yml" > "${RUNNER_TEMP}/codeql-config.yml"
-          else
-            cp .github/codeql/codeql-config.yml "${RUNNER_TEMP}/codeql-config.yml"
-          fi
+          rm -rf .github/codeql
+          mkdir -p .github/codeql
+          git show "refs/remotes/origin/${BASE_REF}:.github/codeql/codeql-config.yml" > .github/codeql/codeql-config.yml
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-          config-file: ${{ runner.temp }}/codeql-config.yml
+          config-file: ./.github/codeql/codeql-config.yml
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
