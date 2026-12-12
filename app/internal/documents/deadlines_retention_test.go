@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestComputeAOTaxDeadlinePost2025AndShifts(t *testing.T) {
@@ -149,5 +150,77 @@ func TestDeadlineSinkSyncsOnIngest(t *testing.T) {
 	}
 	if due, ok := sink.synced[doc.ID]; !ok || due.Format("2006-01-02") != "2025-04-14" {
 		t.Fatalf("expected deadline sink sync to 2025-04-14, got ok=%v due=%v", ok, due)
+	}
+}
+
+func TestWriteICSLineAndRenderInvalidUTF8(t *testing.T) {
+	badRun := strings.Repeat("\x80", 100)
+	for _, tc := range []struct {
+		name string
+		line string
+	}{
+		{"raw_continuation_run", badRun},
+		{"summary_prefix_run", "SUMMARY:" + badRun},
+		{"folded_mixed_invalid", "SUMMARY:" + strings.Repeat("a\x80", 60)},
+	} {
+		var sb strings.Builder
+		writeICSLine(&sb, tc.line)
+		out := sb.String()
+		if !utf8.ValidString(out) {
+			t.Fatalf("%s: output is not valid UTF-8: %q", tc.name, out)
+		}
+		if !strings.HasSuffix(out, "\r\n") {
+			t.Fatalf("%s: output missing CRLF suffix: %q", tc.name, out)
+		}
+	}
+
+	now := time.Date(2025, 3, 20, 10, 0, 0, 0, time.UTC)
+	ics := RenderDeadlinesICS([]DeadlineItem{{
+		DocID:   "doc-bad-utf8",
+		Title:   badRun,
+		Sender:  "PowerCo",
+		DocType: "Invoice",
+		Date:    "2025-04-14",
+	}}, now)
+	if !utf8.ValidString(ics) {
+		t.Fatalf("RenderDeadlinesICS produced invalid UTF-8")
+	}
+	if !strings.HasSuffix(ics, "\r\n") || !strings.Contains(ics, "END:VCALENDAR\r\n") {
+		t.Fatalf("RenderDeadlinesICS missing expected CRLF termination:\n%s", ics)
+	}
+}
+
+func TestValidateUploadInputAndIngestInvalidUTF8(t *testing.T) {
+	rawName := strings.Repeat("\x80", 80) + ".txt"
+	body := []byte("Invoice\nFrom: PowerCo\nDate: 2025-03-10\nDue by: 2025-03-25\n")
+
+	cleanName, err := validateUploadInput(rawName, body)
+	if err != nil {
+		t.Fatalf("validateUploadInput failed: %v", err)
+	}
+	if !utf8.ValidString(cleanName) || strings.Contains(cleanName, "\x80") {
+		t.Fatalf("expected valid sanitized UTF-8 filename, got %q", cleanName)
+	}
+	if !strings.HasSuffix(cleanName, ".txt") {
+		t.Fatalf("expected .txt suffix preserved, got %q", cleanName)
+	}
+
+	st := mustOpen(t)
+	doc, err := st.Ingest(context.Background(), rawName, body, nil)
+	if err != nil {
+		t.Fatalf("Ingest failed: %v", err)
+	}
+	if !utf8.ValidString(doc.OrigName) || !utf8.ValidString(doc.Title) {
+		t.Fatalf("ingested metadata contains invalid UTF-8: orig=%q title=%q", doc.OrigName, doc.Title)
+	}
+
+	now := time.Date(2025, 3, 20, 10, 0, 0, 0, time.UTC)
+	items, err := st.Deadlines(now)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("expected 1 deadline, got %d (%v)", len(items), err)
+	}
+	ics := RenderDeadlinesICS(items, now)
+	if !utf8.ValidString(ics) || !strings.HasSuffix(ics, "\r\n") {
+		t.Fatalf("ICS export invalid after invalid-UTF-8 upload")
 	}
 }
