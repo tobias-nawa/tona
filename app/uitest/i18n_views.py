@@ -333,14 +333,28 @@ def _verify_live_chat_locale_switch(page, env) -> None:
         settle()
 
 
+def _verify_live_documents_locale_switch(page, env) -> None:
+    env.to_list(page)
+    page.click("#tab-documents")
+    page.wait_for_selector("#doc-rows .doc-row", timeout=WAIT)
+    expect(page.inner_text("#doc-list-title") == "All documents", "Documents heading shown in EN")
+    expect("documents" in page.inner_text("#doc-list-sub"), "Documents subtitle shown in EN")
+    _switch_locale_from_tab(page, env, "de", "#tab-documents", "#settings-open-documents")
+    got_title = (page.locator("#doc-list-title").text_content() or "").strip()
+    expect(got_title == "Alle Dokumente", f"Documents heading updated live to DE: got {got_title!r}")
+    got_sub = (page.locator("#doc-list-sub").text_content() or "").strip()
+    expect("Dokumente" in got_sub, f"Documents subtitle updated live to DE: got {got_sub!r}")
+
+
 def test_i18n_live_switch_preserves_open_note_and_source(env) -> None:
-    """Live locale switch keeps open chat, note, and source titles, translates backlinks, and keeps edits."""
+    """Live locale switch keeps open chat, note, and source titles, updates Documents, and keeps edits."""
     errors: list[str] = []
     page = env.open()
     page.on("pageerror", lambda e: errors.append(str(e)))
     _verify_live_chat_locale_switch(page, env)
     _verify_live_note_locale_switch(page, env)
     _verify_live_source_locale_switch(page, env)
+    _verify_live_documents_locale_switch(page, env)
     expect(not errors, f"unexpected console/page errors: {errors}")
 
 
