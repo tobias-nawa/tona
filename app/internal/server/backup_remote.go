@@ -163,7 +163,7 @@ func (s *api) backupListArchives(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg, err := s.cfg.Backup.Store().Load()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "backup_error", "Could not read backup configuration.")
+		writeBackupError(w, err)
 		return
 	}
 	list, err := s.cfg.Backup.ListActiveBackups(r.Context())
@@ -191,12 +191,12 @@ func (s *api) backupRemoteTest(w http.ResponseWriter, r *http.Request) {
 	store := s.cfg.Backup.Store()
 	cfg, err := store.Load()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "backup_error", "Could not read backup configuration.")
+		writeBackupError(w, err)
 		return
 	}
 	sec, err := store.LoadSecrets()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "backup_error", "Could not read remote backup credentials.")
+		writeBackupError(w, err)
 		return
 	}
 	applyBackupPatch(&cfg, patch)

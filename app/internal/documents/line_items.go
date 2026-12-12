@@ -18,6 +18,8 @@ import (
 
 const lineSumTolerance = 0.01
 
+var errSkipTabularPair = errors.New("skip tabular pairing")
+
 // SumCheckResult reports whether line items add up to the invoice total within 1 cent (#282).
 type SumCheckResult struct {
 	Checked      bool    `json:"checked"`
@@ -260,7 +262,7 @@ func (s *Store) findMatchingPDFForTabular(bill TabularBill) (Document, bool) {
 }
 
 func pdfMatchesTabular(cand Document, bill TabularBill, billYM string, itemsSum float64) bool {
-	if cand.Mime != "application/pdf" {
+	if cand.IsLocal() || cand.Mime != "application/pdf" {
 		return false
 	}
 	if billYM != "" && len(cand.DocDate) >= 7 && cand.DocDate[:7] != billYM {
@@ -295,6 +297,9 @@ func (s *Store) attachTabularToPDFLocked(docID, origName string, data []byte, bi
 	pdfDoc, err := s.Get(docID)
 	if err != nil {
 		return Document{}, err
+	}
+	if pdfDoc.IsLocal() {
+		return Document{}, errSkipTabularPair
 	}
 	pairRel := filepath.ToSlash(filepath.Join(".tona", "paired", pdfDoc.ID+"-"+safeBaseName(origName)))
 	if err := s.writeFileAtomicRel(pairRel, data); err != nil {
@@ -343,7 +348,7 @@ func (s *Store) ingestTabular(ctx context.Context, cleanName string, data []byte
 	if len(bill.Items) == 0 {
 		return Document{}, false, preParsed, nil
 	}
-	if opts.scope != ScopeLocal {
+	if opts.checkVersion && opts.scope != ScopeLocal {
 		if existing, ok := s.findMatchingPDFForTabular(bill); ok {
 			var (
 				paired Document
@@ -354,7 +359,9 @@ func (s *Store) ingestTabular(ctx context.Context, cleanName string, data []byte
 			} else {
 				paired, err = s.attachTabularToPDF(existing, cleanName, data, bill)
 			}
-			return paired, true, nil, err
+			if !errors.Is(err, errSkipTabularPair) {
+				return paired, true, nil, err
+			}
 		}
 	}
 	doc, err := s.createStandaloneTabularDoc(cleanName, data, bill, opts)

@@ -6,9 +6,11 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -239,4 +241,192 @@ func buildTestXLSX(t *testing.T, rows [][]string) []byte {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
+}
+
+func assertStandaloneSharedTabular(t *testing.T, label string, doc Document, localPDFID string, wantLines int) {
+	t.Helper()
+	if doc.ID == localPDFID || doc.IsLocal() || len(doc.LineItems) != wantLines {
+		t.Fatalf("%s: expected standalone shared doc with %d lines, got id=%s scope=%q lines=%d", label, wantLines, doc.ID, doc.Scope, len(doc.LineItems))
+	}
+}
+
+func TestTabularIngestDoesNotPairWithLocalPDF(t *testing.T) {
+	st := mustOpen(t)
+	ctx := context.Background()
+	pdfDoc, err := st.Ingest(ctx, "aws-2025-03.pdf", []byte("%PDF-1.4\n"), &fakeParser{
+		res: &parseclient.Result{
+			Kind:  "pdf",
+			Pages: []parseclient.Page{{N: 1, Text: "AWS Invoice March 2025\nFrom: AWS\nDate: 2025-03-31\nTotal: 250.00 USD\n"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	localPDF, err := st.SetScope(pdfDoc.ID, ScopeLocal, "chat-private")
+	if err != nil {
+		t.Fatal(err)
+	}
+	csvBill := "bill/BillingPeriodStartDate,lineItem/ProductCode,product/region,lineItem/LineItemType,lineItem/UnblendedCost,lineItem/CurrencyCode\n" +
+		"2025-03-01,EC2,eu-central-1,Compute,180.00,USD\n" +
+		"2025-03-01,S3,eu-central-1,Storage,70.00,USD\n"
+	csvDoc, err := st.Ingest(ctx, "aws-2025-03.csv", []byte(csvBill), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertStandaloneSharedTabular(t, "CSV", csvDoc, localPDF.ID, 2)
+
+	xlsxData := buildTestXLSX(t, [][]string{
+		{"ServiceName", "RegionName", "ChargeCategory", "UsageQuantity", "UsageUnit", "BilledCost", "BillingCurrency", "ChargePeriodStart"},
+		{"EC2", "eu-central-1", "Usage", "744", "Hrs", "200.00", "USD", "2025-03-01"},
+		{"S3", "eu-central-1", "Storage", "500", "GB", "50.00", "USD", "2025-03-01"},
+	})
+	xlsxDoc, err := st.Ingest(ctx, "aws-2025-03.xlsx", xlsxData, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertStandaloneSharedTabular(t, "XLSX", xlsxDoc, localPDF.ID, 2)
+
+	gotPDF, err := st.Get(localPDF.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !gotPDF.IsLocal() || gotPDF.ScopeOwner != "chat-private" {
+		t.Fatalf("local PDF scope changed: scope=%q owner=%q", gotPDF.Scope, gotPDF.ScopeOwner)
+	}
+	if gotPDF.PairedFile != "" || gotPDF.Version != localPDF.Version || len(gotPDF.LineItems) != 0 {
+		t.Fatalf("local PDF was mutated by shared tabular ingest: %+v", gotPDF)
+	}
+}
+
+func TestAttachTabularToPDFSkipsLocalAfterRace(t *testing.T) {
+	st := mustOpen(t)
+	ctx := context.Background()
+	pdfDoc, err := st.Ingest(ctx, "aws-2025-03.pdf", []byte("%PDF-1.4\n"), &fakeParser{
+		res: &parseclient.Result{
+			Kind:  "pdf",
+			Pages: []parseclient.Page{{N: 1, Text: "AWS Invoice March 2025\nFrom: AWS\nDate: 2025-03-31\nTotal: 250.00 USD\n"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	csvBill := "bill/BillingPeriodStartDate,lineItem/ProductCode,product/region,lineItem/LineItemType,lineItem/UnblendedCost,lineItem/CurrencyCode\n" +
+		"2025-03-01,EC2,eu-central-1,Compute,250.00,USD\n"
+	bill, err := ParseTabularBill("aws-2025-03.csv", []byte(csvBill))
+	if err != nil {
+		t.Fatal(err)
+	}
+	matched, ok := st.findMatchingPDFForTabular(bill)
+	if !ok || matched.ID != pdfDoc.ID {
+		t.Fatalf("expected shared PDF to match before SetScope, got ok=%v id=%s", ok, matched.ID)
+	}
+	localPDF, err := st.SetScope(pdfDoc.ID, ScopeLocal, "chat-race")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.attachTabularToPDF(matched, "aws-2025-03.csv", []byte(csvBill), bill); !errors.Is(err, errSkipTabularPair) {
+		t.Fatalf("attachTabularToPDF err = %v, want errSkipTabularPair", err)
+	}
+	gotPDF, err := st.Get(localPDF.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !gotPDF.IsLocal() || gotPDF.PairedFile != "" || gotPDF.Version != localPDF.Version {
+		t.Fatalf("local PDF mutated during attachTabularToPDF: %+v", gotPDF)
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 6; i++ {
+			_, _ = st.SetScope(pdfDoc.ID, ScopeLocal, "chat-race")
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 6; i++ {
+			_, _ = st.Ingest(ctx, fmt.Sprintf("aws-2025-03-%d.csv", i), []byte(csvBill), nil)
+		}
+	}()
+	wg.Wait()
+	finalPDF, err := st.Get(pdfDoc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !finalPDF.IsLocal() || finalPDF.PairedFile != "" {
+		t.Fatalf("concurrent ingest mutated local PDF: scope=%q paired=%q", finalPDF.Scope, finalPDF.PairedFile)
+	}
+}
+
+func TestSplitFileVersionTabularDoesNotAutoPair(t *testing.T) {
+	csvBill := "bill/BillingPeriodStartDate,lineItem/ProductCode,product/region,lineItem/LineItemType,lineItem/UnblendedCost,lineItem/CurrencyCode\n" +
+		"2025-03-01,EC2,eu-central-1,Compute,180.00,USD\n" +
+		"2025-03-01,S3,eu-central-1,Storage,45.00,USD\n" +
+		"2025-03-01,RDS,eu-central-1,Database,25.00,USD\n"
+	pdfParser := &fakeParser{
+		res: &parseclient.Result{
+			Kind:  "pdf",
+			Pages: []parseclient.Page{{N: 1, Text: "AWS Invoice March 2025\nFrom: AWS\nDate: 2025-03-31\nTotal: 250.00 USD\n"}},
+		},
+	}
+
+	t.Run("archived_csv_on_matching_pdf_parent", func(t *testing.T) {
+		st := mustOpen(t)
+		ctx := context.Background()
+		doc, err := st.Ingest(ctx, "aws-2025-03.csv", []byte(csvBill), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.AddFileVersion(ctx, doc.ID, "aws-2025-03.pdf", []byte("%PDF-1.4\n%parent\n"), "pdf copy", pdfParser); err != nil {
+			t.Fatal(err)
+		}
+		res, err := st.SplitFileVersion(ctx, doc.ID, 1, nil)
+		if err != nil {
+			t.Fatalf("SplitFileVersion: %v", err)
+		}
+		if res.Document.ID == res.Parent.ID || res.Parent.ID != doc.ID {
+			t.Fatalf("split re-attached to parent: doc=%s parent=%s orig=%s", res.Document.ID, res.Parent.ID, doc.ID)
+		}
+		if res.Document.OrigName != "aws-2025-03.csv" || len(res.Document.LineItems) != 3 {
+			t.Fatalf("unexpected split standalone CSV: %+v", res.Document)
+		}
+		if res.Parent.OrigName != "aws-2025-03.pdf" || res.Parent.PairedFile != "" || res.Parent.VersionCount != 1 {
+			t.Fatalf("parent PDF damaged by split: %+v", res.Parent)
+		}
+		vers, err := st.ListFileVersions(doc.ID)
+		if err != nil || len(vers) != 1 || vers[0].OrigName != "aws-2025-03.pdf" {
+			t.Fatalf("expected only PDF version left on parent, got vers=%+v err=%v", vers, err)
+		}
+	})
+
+	t.Run("active_csv_with_other_matching_pdf", func(t *testing.T) {
+		st := mustOpen(t)
+		ctx := context.Background()
+		otherPDF, err := st.Ingest(ctx, "aws-2025-03-other.pdf", []byte("%PDF-1.4\n%other\n"), pdfParser)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parent, err := st.Ingest(ctx, "aws-2025-03-parent.pdf", []byte("%PDF-1.4\n%parent\n"), pdfParser)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.AddFileVersion(ctx, parent.ID, "aws-2025-03.csv", []byte(csvBill), "csv breakdown", nil); err != nil {
+			t.Fatal(err)
+		}
+		res, err := st.SplitFileVersion(ctx, parent.ID, 2, pdfParser)
+		if err != nil {
+			t.Fatalf("SplitFileVersion: %v", err)
+		}
+		if res.Document.ID == res.Parent.ID || res.Document.ID == otherPDF.ID {
+			t.Fatalf("split paired with existing PDF instead of standalone: doc=%s parent=%s other=%s", res.Document.ID, res.Parent.ID, otherPDF.ID)
+		}
+		gotOther, err := st.Get(otherPDF.ID)
+		if err != nil || gotOther.PairedFile != "" {
+			t.Fatalf("unrelated PDF was mutated by split: paired=%q err=%v", gotOther.PairedFile, err)
+		}
+		if res.Parent.VersionCount != 1 || res.Parent.OrigName != "aws-2025-03-parent.pdf" {
+			t.Fatalf("parent did not revert cleanly to v1 PDF: %+v", res.Parent)
+		}
+	})
 }

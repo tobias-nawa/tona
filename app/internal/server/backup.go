@@ -88,6 +88,10 @@ func (s *api) buildBackupConfigResponse() (backupConfigResponse, error) {
 	if err != nil {
 		return backupConfigResponse{}, err
 	}
+	sec, err := store.LoadSecrets()
+	if err != nil {
+		return backupConfigResponse{}, err
+	}
 	list := []backup.ArchiveInfo{}
 	if !cfg.IsRemote() {
 		if local, lErr := backup.ListBackups(cfg.TargetDir); lErr == nil && local != nil {
@@ -97,7 +101,7 @@ func (s *api) buildBackupConfigResponse() (backupConfigResponse, error) {
 	return backupConfigResponse{
 		Config:        cfg,
 		HasPassphrase: store.HasPassphrase(),
-		RemoteSecrets: store.SecretFlags(),
+		RemoteSecrets: sec.Flags(),
 		Backups:       list,
 	}, nil
 }
@@ -108,7 +112,7 @@ func (s *api) backupGetConfig(w http.ResponseWriter, _ *http.Request) {
 	}
 	resp, err := s.buildBackupConfigResponse()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "backup_error", "Could not read backup configuration.")
+		writeBackupError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -125,12 +129,12 @@ func (s *api) backupUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	store := s.cfg.Backup.Store()
 	cfg, err := store.Load()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "backup_error", "Could not read backup configuration.")
+		writeBackupError(w, err)
 		return
 	}
 	sec, err := store.LoadSecrets()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "backup_error", "Could not read remote backup credentials.")
+		writeBackupError(w, err)
 		return
 	}
 	applyBackupPatch(&cfg, patch)
@@ -150,16 +154,16 @@ func (s *api) backupUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := store.SaveSecrets(sec); err != nil {
-		writeError(w, http.StatusInternalServerError, "backup_error", "Could not save remote backup credentials.")
+		writeBackupError(w, err)
 		return
 	}
 	if err := store.Save(cfg); err != nil {
-		writeError(w, http.StatusInternalServerError, "backup_error", "Could not save backup configuration.")
+		writeBackupError(w, err)
 		return
 	}
 	resp, err := s.buildBackupConfigResponse()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "backup_error", "Could not reload backup configuration.")
+		writeBackupError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -270,6 +274,10 @@ func (s *api) parseArchiveInput(w http.ResponseWriter, r *http.Request, sched *b
 		return nil, false
 	}
 	cfg, err := sched.Store().Load()
+	if errors.Is(err, backup.ErrUnsupportedConfigVersion) {
+		writeBackupError(w, err)
+		return nil, false
+	}
 	if err != nil || strings.TrimSpace(cfg.TargetDir) == "" {
 		writeError(w, http.StatusBadRequest, "bad_request", "Configure a local backup folder first.")
 		return nil, false
@@ -449,38 +457,41 @@ func (s *api) runRestoreLocked(archivePath, passphrase string) (*backup.RestoreR
 	return res, err
 }
 
+var backupErrMappings = []struct {
+	target    error
+	status    int
+	code, msg string
+}{
+	{target: errRestoreBusy, status: http.StatusConflict, code: "restore_busy"},
+	{target: errAgentPauseFailed, status: http.StatusConflict, code: "agent_busy", msg: "Could not pause tona-agent before restore. Wait for active scheduled jobs to finish and try again."},
+	{target: backup.ErrUnsupportedConfigVersion, status: http.StatusConflict, code: "unsupported_config_version"},
+	{target: backup.ErrPassphraseRequired, status: http.StatusBadRequest, code: "passphrase_required"},
+	{target: backup.ErrBadPassphrase, status: http.StatusBadRequest, code: "bad_passphrase"},
+	{target: backup.ErrRecursiveTarget, status: http.StatusBadRequest, code: "recursive_target"},
+	{target: backup.ErrRemoteEncryptionRequired, status: http.StatusBadRequest, code: "remote_encryption_required"},
+	{target: backup.ErrInsecureScheme, status: http.StatusBadRequest, code: "insecure_scheme"},
+	{target: backup.ErrInvalidRemoteFilename, status: http.StatusBadRequest, code: "invalid_filename"},
+	{target: backup.ErrHostKeyUnknown, status: http.StatusBadRequest, code: "host_key_unknown"},
+	{target: backup.ErrHostKeyMismatch, status: http.StatusBadRequest, code: "host_key_mismatch"},
+	{target: backup.ErrRemoteAuth, status: http.StatusBadRequest, code: "remote_auth"},
+	{target: backup.ErrRemoteNotFound, status: http.StatusNotFound, code: "not_found"},
+	{target: backup.ErrInvalidConfig, status: http.StatusBadRequest, code: "invalid_config"},
+	{target: backup.ErrZipSlip, status: http.StatusBadRequest, code: "invalid_backup"},
+	{target: backup.ErrZipBomb, status: http.StatusBadRequest, code: "invalid_backup"},
+	{target: backup.ErrCorruptArchive, status: http.StatusBadRequest, code: "invalid_backup"},
+}
+
 func writeBackupError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, errRestoreBusy):
-		writeError(w, http.StatusConflict, "restore_busy", err.Error())
-	case errors.Is(err, errAgentPauseFailed):
-		writeError(w, http.StatusConflict, "agent_busy", "Could not pause tona-agent before restore. Wait for active scheduled jobs to finish and try again.")
-	case errors.Is(err, backup.ErrPassphraseRequired):
-		writeError(w, http.StatusBadRequest, "passphrase_required", err.Error())
-	case errors.Is(err, backup.ErrBadPassphrase):
-		writeError(w, http.StatusBadRequest, "bad_passphrase", err.Error())
-	case errors.Is(err, backup.ErrRecursiveTarget):
-		writeError(w, http.StatusBadRequest, "recursive_target", err.Error())
-	case errors.Is(err, backup.ErrRemoteEncryptionRequired):
-		writeError(w, http.StatusBadRequest, "remote_encryption_required", err.Error())
-	case errors.Is(err, backup.ErrInsecureScheme):
-		writeError(w, http.StatusBadRequest, "insecure_scheme", err.Error())
-	case errors.Is(err, backup.ErrInvalidRemoteFilename):
-		writeError(w, http.StatusBadRequest, "invalid_filename", err.Error())
-	case errors.Is(err, backup.ErrHostKeyUnknown):
-		writeError(w, http.StatusBadRequest, "host_key_unknown", err.Error())
-	case errors.Is(err, backup.ErrHostKeyMismatch):
-		writeError(w, http.StatusBadRequest, "host_key_mismatch", err.Error())
-	case errors.Is(err, backup.ErrRemoteAuth):
-		writeError(w, http.StatusBadRequest, "remote_auth", err.Error())
-	case errors.Is(err, backup.ErrRemoteNotFound):
-		writeError(w, http.StatusNotFound, "not_found", err.Error())
-	case errors.Is(err, backup.ErrInvalidConfig):
-		writeError(w, http.StatusBadRequest, "invalid_config", err.Error())
-	case errors.Is(err, backup.ErrZipSlip), errors.Is(err, backup.ErrZipBomb), errors.Is(err, backup.ErrCorruptArchive):
-		writeError(w, http.StatusBadRequest, "invalid_backup", err.Error())
-	default:
-		log.Printf("backup: %v", err)
-		writeError(w, http.StatusInternalServerError, "backup_error", "Backup operation failed. Check the tona-app log for details.")
+	for _, m := range backupErrMappings {
+		if errors.Is(err, m.target) {
+			msg := m.msg
+			if msg == "" {
+				msg = err.Error()
+			}
+			writeError(w, m.status, m.code, msg)
+			return
+		}
 	}
+	log.Printf("backup: %v", err)
+	writeError(w, http.StatusInternalServerError, "backup_error", "Backup operation failed. Check the tona-app log for details.")
 }
