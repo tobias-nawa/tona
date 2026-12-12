@@ -45,9 +45,14 @@ TAG = re.compile(r"^v?\d+(\.\d+)+([-.][0-9A-Za-z]+)*$")
 REQUIREMENT = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*([=<>!~]=?[^\s\\;]*)?")
 PRE_COMMIT_REPO = re.compile(r"^\s*-\s+repo:\s*(\S+)")
 PRE_COMMIT_REV = re.compile(r"^\s*rev:\s*(\S+)")
-PRE_COMMIT_DEPS = re.compile(r"additional_dependencies:\s*\[(.*)\]")
+PRE_COMMIT_DEPS = re.compile(r"additional_dependencies:\s*\[(.*)$")
 PRE_COMMIT_DEPS_BLOCK = re.compile(r"^(\s*)additional_dependencies:\s*(?:#.*)?$")
 PRE_COMMIT_SEQ_ITEM = re.compile(r"^(\s*)-\s+(.+?)\s*(?:#.*)?$")
+UNSAFE_PIP_OPTION = re.compile(
+    r"^(?:-(?:e|r|c|i|f)(?!-)|--(?:editable|requirement|constraint|index-url|extra-index-url|find-links)(?:=|\s|$))"
+)
+# AMD ROCm wheels are not on PyPI; every package in this lockfile is still SHA-256 pinned.
+ALLOWED_PIP_INDEX_URLS = {"toolchain/rocm-10.1.lock": "https://stable.repo.amd.com/rocm/whl-next/"}
 USES = re.compile(r"^\s*(?:-\s+)?uses:\s*([^\s#]+)")
 CONTAINER_IMAGE = re.compile(r"^\s*(?:container|image):\s*[\"']?([^\s#\"']+)[\"']?")
 FROM_IMAGE = re.compile(r"^\s*FROM(?:\s+--\S+)*\s+(\S+)", re.IGNORECASE)
@@ -63,13 +68,27 @@ def listed(key: str, licences: str) -> bool:
     return re.search(pattern, normal(licences)) is not None
 
 
+def _unsafe_pip_option(name: str, stripped: str) -> str | None:
+    if not UNSAFE_PIP_OPTION.match(stripped):
+        return None
+    if stripped.startswith(("--index-url", "-i")):
+        parts = re.split(r"[\s=]+", stripped, maxsplit=1)
+        if len(parts) == 2 and ALLOWED_PIP_INDEX_URLS.get(name) == parts[1].strip():
+            return None
+    return f"{name}: unsafe or unpinned pip option `{stripped}`"
+
+
 def pip_file(name: str, text: str) -> tuple[list[str], list[str]]:
     """(names, problems) of one requirement file. Logical lines continue on a trailing backslash."""
     joined = re.sub(r"\\\n", " ", text)
     names, problems = [], []
     for line in joined.splitlines():
         stripped = line.strip()
-        if not stripped or stripped.startswith(("#", "-")):
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("-"):
+            if bad := _unsafe_pip_option(name, stripped):
+                problems.append(bad)
             continue
         match = REQUIREMENT.match(stripped)
         if not match:
@@ -94,37 +113,51 @@ def _record_pre_commit_dep(name: str, repo: str, dep: str, names: list[str], pro
         problems.append(f"{name}: additional dependency `{dep}` of {repo} is not pinned (`==` or `@vX.Y.Z`)")
 
 
+def _collect_flow_deps(first: str, lines) -> str:
+    clean = re.sub(r"(?:^|\s)#.*$", "", first)
+    if "]" in clean:
+        return clean.partition("]")[0]
+    parts = [clean]
+    for line in lines:
+        clean = re.sub(r"(?:^|\s)#.*$", "", line)
+        if "]" in clean:
+            parts.append(clean.partition("]")[0])
+            break
+        parts.append(clean)
+    return " ".join(parts)
+
+
+def _record_flow_deps(name: str, repo: str, content: str, names: list[str], problems: list[str]) -> None:
+    for raw in re.findall(r"[^\s,\"'][^,\"']*", content):
+        if dep := raw.strip():
+            _record_pre_commit_dep(name, repo, dep, names, problems)
+
+
 def pre_commit_file(name: str, text: str) -> tuple[list[str], list[str]]:
-    names, problems = [], []
-    repo = ""
+    names, problems, repo = [], [], ""
     deps_indent: int | None = None
-    for line in text.splitlines():
+    lines = iter(text.splitlines())
+    for line in lines:
         if deps_indent is not None:
             stripped = line.strip()
             if not stripped or stripped.startswith("#"):
                 continue
             item = PRE_COMMIT_SEQ_ITEM.match(line)
             if item and len(item.group(1)) >= deps_indent:
-                dep = item.group(2).strip().strip("\"'")
-                _record_pre_commit_dep(name, repo, dep, names, problems)
+                _record_pre_commit_dep(name, repo, item.group(2).strip().strip("\"'"), names, problems)
                 continue
             deps_indent = None
-        match = PRE_COMMIT_REPO.match(line)
-        if match:
+        if match := PRE_COMMIT_REPO.match(line):
             repo = match.group(1)
             if repo != "local":
                 names.append(re.sub(r"^https?://[^/]+/", "", repo).removesuffix(".git"))
             continue
-        match = PRE_COMMIT_REV.match(line)
-        if match and not (TAG.match(match.group(1)) or SHA40.match(match.group(1))):
+        if (match := PRE_COMMIT_REV.match(line)) and not (TAG.match(match.group(1)) or SHA40.match(match.group(1))):
             problems.append(f"{name}: `rev: {match.group(1)}` of {repo} is neither a release tag nor a full commit SHA")
-        match = PRE_COMMIT_DEPS.search(line)
-        if match:
-            for dep in re.findall(r"[^\s,\"'][^,\"']*", match.group(1)):
-                _record_pre_commit_dep(name, repo, dep, names, problems)
+        if match := PRE_COMMIT_DEPS.search(line):
+            _record_flow_deps(name, repo, _collect_flow_deps(match.group(1), lines), names, problems)
             continue
-        block = PRE_COMMIT_DEPS_BLOCK.match(line)
-        if block:
+        if block := PRE_COMMIT_DEPS_BLOCK.match(line):
             deps_indent = len(block.group(1))
     return names, problems
 

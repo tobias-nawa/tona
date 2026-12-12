@@ -48,6 +48,7 @@ EXECUTED = [
     (r"^\.pre-commit-config\.yaml$", "pre-commit hooks (run on every commit of everyone)"),
     (r"^justfile$", "justfile (task runner commands)"),
     (r"^\.github/(actions|workflows)/", "CI workflow or action"),
+    (r"^\.github/CODEOWNERS$", "code ownership rules"),
     (r"^scripts/ci-[^/]+\.sh$", "CI helper script"),
     (r"^scripts/ci-windows-toolchain\.ps1$", "CI Windows toolchain script"),
     (r"^scripts/pr-base\.sh$", "CI pull request base resolver"),
@@ -55,12 +56,22 @@ EXECUTED = [
     (r"^scripts/setup\.sh$", "developer setup script"),
     (r"^scripts/install\.(sh|ps1)$", "installer script"),
     (r"^scripts/release", "release build or packaging script"),
+    (r"^scripts/(ios-testflight\.sh|play-upload\.py)$", "mobile release upload script"),
+    (r"^scripts/github-setup\.sh$", "repository settings script"),
+    (r"^scripts/build-lock\.sh$", "build lock helper script"),
     (r"^scripts/pdfium\.sh$", "PDFium download and install script"),
     (r"^scripts/sync-labels\.sh$", "repository label sync script"),
+    (r"^mobile/android/gradlew$", "Android Gradle wrapper script"),
+    (r"^mobile/android/gradle/wrapper/", "Android Gradle wrapper configuration or jar"),
     (r"^toolchain/", "pinned toolchain manifest or lockfile"),
     (r"^tools/gates/", "code gate script"),
+    (r"^tools/tests/(conftest\.py|requirements\.txt)$", "test harness fixture or pinned test requirements"),
     (r"^tools/(pr_bot|issue_bot|author_verified)\.py$", "privileged repository automation script"),
-    (r"^tools/(select_rules|select_checks|hw_status_report)\.py$", "CI check selection or hardware status script"),
+    (
+        r"^tools/(select_rules|select_checks|select_cmake|select_graph|hw_status_report)\.py$",
+        "CI check selection or hardware status script",
+    ),
+    (r"^tools/(check_hardening|gen_app_icons)\.py$", "CI or build helper script"),
     (r"^release/", "release signing public key or metadata"),
 ]
 INSTRUCTIONS_CASE_SENSITIVE = [
@@ -70,6 +81,7 @@ INSTRUCTIONS_CASE_SENSITIVE = [
 INSTRUCTIONS_CASE_INSENSITIVE = [
     (r"^(\.claude|\.agents)/", "agent folder"),
     (r"^(tools/agent_files|\.github/skills)/", "skill source or copy"),
+    (r"^docs/contribute/optimize-for-your-hardware\.md$", "hardware optimization agent instructions"),
     (r"^\.github/(copilot-instructions\.md|instructions/|agents/|prompts/)", "Copilot instructions"),
     (r"^\.(cursorrules|windsurfrules|clinerules|aider[^/]*)$", "rules file of an agent"),
 ]

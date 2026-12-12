@@ -35,6 +35,43 @@ def test_rule_a_flags_raw_body_reads_without_deadline():
             "package server\nvar h = func(w http.ResponseWriter, req *http.Request) {\n"
             "\t_, _ = io.ReadAll(req.Body)\n}\n"
         ),
+        (
+            "package server\nfunc h(w http.ResponseWriter, r *http.Request) {\n"
+            "\t_, _ = io.ReadAll(\n\t\tr.Body,\n\t)\n}\n"
+        ),
+        (
+            "package server\nfunc h(w http.ResponseWriter, r *http.Request) {\n"
+            "\tbody := http.MaxBytesReader(\n\t\tw,\n\t\tr.Body,\n\t\t4096,\n\t)\n"
+            "\t_, _ = io.ReadAll(\n\t\tbody,\n\t)\n}\n"
+        ),
+        (
+            "package server\nfunc register(mux *http.ServeMux) {\n"
+            '\tmux.HandleFunc("/ok", func(w http.ResponseWriter, r *http.Request) {\n'
+            "\t\tdefer httpx.WithReadDeadline(w, time.Minute)()\n"
+            "\t\t_, _ = io.ReadAll(r.Body)\n"
+            "\t})\n"
+            '\tmux.HandleFunc("/bad", func(w http.ResponseWriter, req *http.Request) {\n'
+            "\t\t_, _ = io.ReadAll(req.Body)\n"
+            "\t})\n"
+            "}\n"
+        ),
+        (
+            "package server\nfunc outer(w http.ResponseWriter, r *http.Request) http.HandlerFunc {\n"
+            "\tdefer httpx.WithReadDeadline(w, time.Minute)()\n"
+            "\treturn func(w2 http.ResponseWriter, r2 *http.Request) {\n"
+            "\t\t_, _ = io.ReadAll(r2.Body)\n"
+            "\t}\n"
+            "}\n"
+        ),
+        (
+            "package server\nfunc outer(w http.ResponseWriter, r *http.Request) {\n"
+            "\t_ = func(w2 http.ResponseWriter, r2 *http.Request) {\n"
+            "\t\tdefer httpx.WithReadDeadline(w2, time.Minute)()\n"
+            "\t\t_, _ = io.ReadAll(r2.Body)\n"
+            "\t}\n"
+            "\t_, _ = io.ReadAll(r.Body)\n"
+            "}\n"
+        ),
     ]
     for src in cases:
         problems = go_safety.check_file("app/internal/server/handler.go", src)

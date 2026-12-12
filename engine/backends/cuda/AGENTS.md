@@ -16,7 +16,7 @@ cmake -S engine -B work/build/cuda -G Ninja -DTONA_BACKEND_CUDA=ON -DTONA_CUDA_A
 ninja -C work/build/cuda tona-check tona-server tona-cuda-bench
 ```
 
-- Off by default (`-DTONA_BACKEND_CUDA=OFF`); `TONA_CUDA_ARCHS` defaults to `"80;89;120"` (releases add `86`).
+- Off by default (`-DTONA_BACKEND_CUDA=OFF`); `TONA_CUDA_ARCHS` defaults to `"80;86;89;120"`.
 - Registered statically as `tona_backend_cuda` via `register.cpp` into `engine/core/registry.h` under `"cuda"`.
   `tona-cuda-bench` builds from shared `engine/apps/tona_backend_bench.cpp`.
 - Host unit tests without GPU or CUDA toolkit: `ctest -L unit` (includes `cuda_plan`, `test_inkling_cuda_plan`).

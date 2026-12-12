@@ -49,14 +49,23 @@ def test_variation_selector_after_a_letter_is_hidden_data():
         "<!--\nmultiline\n-->",
         "[//]: # (hidden)",
         "[comment]: <> (hidden)",
+        "[COMMENT]: <> (hidden)",
         "<span hidden>x</span>",
+        "<SPAN HIDDEN>x</SPAN>",
         '<div style="display: none">x</div>',
+        '<div STYLE="DISPLAY: NONE">x</div>',
         '<p style="font-size:0">x</p>',
+        '<p STYLE="FONT-SIZE: 0">x</p>',
     ],
 )
 def test_hidden_markup_is_reported(text):
     problems = hidden_chars.check_file("tools/agent_files/x.md", text + "\n")
     assert len(problems) == 1
+
+
+def test_hidden_markup_visibility_hidden_case_insensitive():
+    problems = hidden_chars.check_file("tools/agent_files/x.md", '<p STYLE="VISIBILITY: HIDDEN">x</p>\n')
+    assert any("styled to be invisible" in p for p in problems)
 
 
 def test_templates_may_keep_html_comments_but_not_hidden_characters():
@@ -126,3 +135,14 @@ def test_main_checks_non_whitelisted_extensions_in_agent_dirs_and_skips_binaries
     assert ".claude/hooks/pre.sh:2:6: U+202E" in capsys.readouterr().err
     write(repo, ".claude/hooks/pre.sh", "#!/bin/sh\necho clean\n")
     assert hidden_chars.main() == 0
+
+
+def test_main_flags_nul_byte_in_agent_text_files(repo, monkeypatch, capsys):
+    (repo / "AGENTS.md").write_bytes(b"ok\x00hidden\n")
+    (repo / "data/modeldb/models").mkdir(parents=True, exist_ok=True)
+    (repo / "data/modeldb/models/m.json").write_bytes(b'{"a": "b\x00c"}\n')
+    monkeypatch.setattr(sys, "argv", ["hidden_chars.py"])
+    assert hidden_chars.main() == 1
+    err = capsys.readouterr().err
+    assert "AGENTS.md:1:3: U+0000" in err
+    assert "data/modeldb/models/m.json:1:9: U+0000" in err
