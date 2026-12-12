@@ -21,6 +21,7 @@ and e-mail owners are not resolved), and that review is required (that is `REQUI
 import re
 import subprocess
 import sys
+from pathlib import PurePosixPath
 
 from common import repo_root, report
 
@@ -38,10 +39,17 @@ PROTECTED = [
     "SECURITY.md",
     ".github/CODEOWNERS",
     ".github/workflows/check.yml",
+    ".github/codeql/codeql-config.yml",
     ".github/PULL_REQUEST_TEMPLATE.md",
     "tools/gates/common.py",
     ".pre-commit-config.yaml",
     "justfile",
+    ".clang-tidy",
+    ".clang-format",
+    "ruff.toml",
+    "pyproject.toml",
+    ".aider.conf.yml",
+    "engine/layers.toml",
     "engine/update/updater.cpp",
     "installer/CMakeLists.txt",
     "toolchain/models.toml",
@@ -77,8 +85,9 @@ PROTECTED = [
     "engine/backends/hip/runtime/mega_abort.cpp",
     "engine/core/backend.h",
     "scripts/gpu_queue.py",
+    "scripts/gpu-status.sh",
 ]
-GUARDED_NAMES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md", "SKILL.md")
+GUARDED_NAMES_LOWER = frozenset({"agents.md", "claude.md", "gemini.md", "skill.md"})
 GUARDED_PREFIXES = (".claude/", ".agents/", ".github/", "tools/gates/", "tools/agent_files/")
 
 
@@ -135,12 +144,25 @@ def owners_of(path: str, rules: list[tuple[re.Pattern[str], list[str]]]) -> list
 
 
 def tracked(root: str) -> list[str]:
-    out = subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True, cwd=root)
-    return out.stdout.splitlines()
+    out = subprocess.run(
+        ["git", "ls-files", "-z"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="surrogateescape",
+        check=True,
+        cwd=root,
+    )
+    return [p for p in out.stdout.split("\0") if p]
+
+
+def _is_guarded_name(path: str) -> bool:
+    normalized = PurePosixPath(path).as_posix()
+    return normalized != "docs/agents.md" and PurePosixPath(normalized).name.lower() in GUARDED_NAMES_LOWER
 
 
 def guarded(paths: list[str]) -> list[str]:
-    return [p for p in paths if p.endswith(GUARDED_NAMES) or p.startswith(GUARDED_PREFIXES)]
+    return [p for p in paths if _is_guarded_name(p) or p.startswith(GUARDED_PREFIXES)]
 
 
 def check(text: str, paths: list[str]) -> list[str]:

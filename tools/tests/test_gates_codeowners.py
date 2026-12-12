@@ -4,7 +4,7 @@ from pathlib import Path
 
 import codeowners
 import pytest
-from conftest import commit_all, write
+from conftest import commit_all, git, write
 
 REAL = (Path(__file__).resolve().parents[2] / ".github/CODEOWNERS").read_text(encoding="utf-8")
 M = codeowners.MAINTAINER
@@ -82,6 +82,14 @@ def test_the_real_file_keeps_the_protected_paths_with_the_maintainer():
         "tools/tests/requirements.txt",
         "release/main.pub",
         "release/backup.pub",
+        ".clang-tidy",
+        ".clang-format",
+        "ruff.toml",
+        "pyproject.toml",
+        ".aider.conf.yml",
+        "engine/layers.toml",
+        ".github/codeql/codeql-config.yml",
+        "scripts/gpu-status.sh",
     ],
 )
 def test_ci_and_privileged_scripts_are_maintainer_owned(path):
@@ -130,3 +138,34 @@ def test_main_needs_the_file(repo, capsys):
     write(repo, ".github/CODEOWNERS", REAL)
     commit_all(repo)
     assert codeowners.main() == 0
+
+
+@pytest.mark.parametrize(
+    "path", ["AGENTS.MD", "Agents.md", "app/claude.md", "engine/core/GEMINI.MD", "engine/core/skill.md"]
+)
+def test_case_folded_agent_instruction_files_are_caught(path):
+    assert codeowners.guarded([path]) == [path]
+    # Unowned paths (or paths under a non-maintainer folder) fail because CODEOWNERS rules are case-sensitive.
+    rules = REAL.replace(f"/engine/core/                              {M}", "/engine/core/ @someone")
+    problems = codeowners.check(rules, [path])
+    assert any(path in p for p in problems)
+
+
+def test_docs_agents_md_remains_allowed():
+    assert codeowners.check(REAL, ["docs/agents.md"]) == []
+
+
+def test_non_ascii_paths_are_caught_with_quotepath_enabled(repo, capsys):
+    git(repo, "config", "core.quotePath", "true")
+    write(repo, ".github/CODEOWNERS", REAL + "/café/ @someone\n/.claude/hooks/ @someone\n")
+    targets = [".github/workflows/evilé.yml", ".claude/hooks/xé.sh", "café/AGENTS.md"]
+    for path in targets:
+        write(repo, path, "x\n")
+    commit_all(repo)
+    tracked = codeowners.tracked(str(repo))
+    for path in targets:
+        assert path in tracked
+    assert codeowners.main() == 1
+    err = capsys.readouterr().err
+    assert ".claude/hooks/xé.sh" in err
+    assert "café/AGENTS.md" in err

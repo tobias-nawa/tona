@@ -66,7 +66,7 @@ def test_engine_code_with_change_type_none_fails_prior_art():
 def test_first_contribution_gets_the_welcome_with_three_links(association):
     text = comment(association=association)
     assert text.count("Welcome") == 1
-    assert "CONTRIBUTING.md" in text and "scripts/setup.sh --no-gpu" in text and "`just check`" in text
+    assert "CONTRIBUTING.md" in text and "scripts/setup.sh --no-gpu" in text and "`just lint`" in text
     assert text.count("](https://github.com/") == 3
 
 

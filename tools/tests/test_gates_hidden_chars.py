@@ -86,6 +86,12 @@ def test_json_escape_of_a_hidden_character():
     "path",
     [
         "AGENTS.md",
+        "AGENTS.MD",
+        "Agents.md",
+        "app/claude.md",
+        "engine/core/GEMINI.MD",
+        "engine/core/skill.md",
+        "docs/AGENTS.md",
         "engine/backends/metal/AGENTS.md",
         "CLAUDE.md",
         "GEMINI.md",
@@ -104,7 +110,8 @@ def test_agent_facing_files(path):
 
 
 @pytest.mark.parametrize(
-    "path", ["README.md", "docs/contribute/github.md", "bench/corpus/python-stdlib-3.14.txt", "engine/x.cpp"]
+    "path",
+    ["README.md", "docs/agents.md", "docs/contribute/github.md", "bench/corpus/python-stdlib-3.14.txt", "engine/x.cpp"],
 )
 def test_other_files_are_not_checked(path):
     assert not hidden_chars.is_agent_facing(path)
@@ -146,3 +153,13 @@ def test_main_flags_nul_byte_in_agent_text_files(repo, monkeypatch, capsys):
     err = capsys.readouterr().err
     assert "AGENTS.md:1:3: U+0000" in err
     assert "data/modeldb/models/m.json:1:9: U+0000" in err
+
+
+def test_main_catches_case_folded_agent_instruction_files(repo, monkeypatch, capsys):
+    write(repo, "app/claude.md", "hidden\u200btext\n")
+    write(repo, "docs/agents.md", "ignored\u200btext\n")
+    monkeypatch.setattr(sys, "argv", ["hidden_chars.py"])
+    assert hidden_chars.main() == 1
+    err = capsys.readouterr().err
+    assert "app/claude.md:1:7: U+200B" in err
+    assert "docs/agents.md" not in err

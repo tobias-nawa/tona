@@ -37,11 +37,10 @@ import tomllib
 from pathlib import Path
 
 from common import repo_root, report, tracked_files
+from dependencies_gradle import SHA256, TAG, gradle_catalog_file, gradle_wrapper_file
 
 LICENSES = "docs/contribute/licenses.md"
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
-SHA256 = re.compile(r"^[0-9a-f]{64}$")
-TAG = re.compile(r"^v?\d+(\.\d+)+([-.][0-9A-Za-z]+)*$")
 REQUIREMENT = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*([=<>!~]=?[^\s\\;]*)?")
 PRE_COMMIT_REPO = re.compile(r"^\s*-\s+repo:\s*(\S+)")
 PRE_COMMIT_REV = re.compile(r"^\s*rev:\s*(\S+)")
@@ -49,8 +48,10 @@ PRE_COMMIT_DEPS = re.compile(r"additional_dependencies:\s*\[(.*)$")
 PRE_COMMIT_DEPS_BLOCK = re.compile(r"^(\s*)additional_dependencies:\s*(?:#.*)?$")
 PRE_COMMIT_SEQ_ITEM = re.compile(r"^(\s*)-\s+(.+?)\s*(?:#.*)?$")
 UNSAFE_PIP_OPTION = re.compile(
-    r"^(?:-(?:e|r|c|i|f)(?!-)|--(?:editable|requirement|constraint|index-url|extra-index-url|find-links)(?:=|\s|$))"
+    r"^(?:-(?:e|r|c|i|f)(?!-)"
+    r"|--(?:editable|requirement|constraint|index-url|extra-index-url|find-links|trusted-host|pre)(?:=|\s|$))"
 )
+PIP_HASH = re.compile(r"(?:^|\s)--hash=sha256:[0-9a-f]{64}(?=\s|$)")
 # AMD ROCm wheels are not on PyPI; every package in this lockfile is still SHA-256 pinned.
 ALLOWED_PIP_INDEX_URLS = {"toolchain/rocm-10.1.lock": "https://stable.repo.amd.com/rocm/whl-next/"}
 USES = re.compile(r"^\s*(?:-\s+)?uses:\s*([^\s#]+)")
@@ -80,25 +81,26 @@ def _unsafe_pip_option(name: str, stripped: str) -> str | None:
 
 def pip_file(name: str, text: str) -> tuple[list[str], list[str]]:
     """(names, problems) of one requirement file. Logical lines continue on a trailing backslash."""
-    joined = re.sub(r"\\\n", " ", text)
+    joined = re.sub(r"\\\r?\n", " ", text)
     names, problems = [], []
     for line in joined.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
+        code = line.split("#", 1)[0].strip()
+        if not code:
             continue
-        if stripped.startswith("-"):
-            if bad := _unsafe_pip_option(name, stripped):
+        if code.startswith("-"):
+            if bad := _unsafe_pip_option(name, code):
                 problems.append(bad)
             continue
-        match = REQUIREMENT.match(stripped)
+        match = REQUIREMENT.match(code)
         if not match:
+            problems.append(f"{name}: unpinned or unsupported requirement `{code}`")
             continue
         package, spec = match.group(1), match.group(2) or ""
         names.append(package)
         if not spec.startswith("=="):
             problems.append(f"{name}: `{package}` is not pinned with `==`")
-        if "--hash=sha256:" not in stripped:
-            problems.append(f"{name}: `{package}` has no `--hash=sha256:`")
+        if not PIP_HASH.search(code):
+            problems.append(f"{name}: `{package}` has no `--hash=sha256:` (64 hex digits)")
     return names, problems
 
 
@@ -231,11 +233,11 @@ def cmake_file(name: str, text: str) -> tuple[list[str], list[str]]:
     for match in re.finditer(
         r"(?:FetchContent_Declare|ExternalProject_Add)\s*\(\s*(\S+)([^)]*)\)", text, re.IGNORECASE
     ):
-        project, body = match.group(1), match.group(2)
+        project, body = match.group(1), re.sub(r"#[^\n]*", "", match.group(2))
         names.append(project)
-        tag = re.search(r"GIT_TAG\s+(\S+)", body)
-        has_hash = re.search(r"URL_HASH\s+SHA256=[0-9a-fA-F]{64}", body)
-        if not (tag and SHA40.match(tag.group(1))) and not has_hash:
+        tags = re.findall(r"\bGIT_TAG\s+(\S+)", body)
+        has_hash = re.search(r"\bURL_HASH\s+SHA256=[0-9a-fA-F]{64}\b", body)
+        if not (tags and all(SHA40.match(t) for t in tags)) and not has_hash:
             problems.append(f"{name}: `{project}` needs `GIT_TAG <full commit SHA>` or `URL_HASH SHA256=...`")
     return names, problems
 
@@ -281,19 +283,84 @@ def go_toolchain_file(name: str, text: str) -> tuple[list[str], list[str]]:
     return names, problems
 
 
-GO_REQUIRE = re.compile(r"^\s*(?:require\s+)?([a-z0-9][\w.\-]*\.[a-z]{2,}/\S+)\s+(v\S+)", re.MULTILINE)
+GO_MOD_PATH = re.compile(r"^[a-z0-9][\w.\-]*\.[a-z]{2,}/\S+$")
+GO_BLOCK_START = re.compile(r"^(require|replace|exclude|retract|tool)\s*\($")
+
+
+def _parse_go_require(body: str) -> tuple[str, str] | None:
+    parts = [p.strip('"') for p in body.split()]
+    if len(parts) >= 2 and GO_MOD_PATH.match(parts[0]) and parts[1].startswith("v"):
+        return parts[0], parts[1]
+    return None
+
+
+def _parse_go_replace(name: str, body: str, sums: str) -> tuple[str | None, tuple[str, str | None] | None, str | None]:
+    lhs, sep, rhs = body.partition("=>")
+    if not sep:
+        return None, None, f"{name}: malformed replace directive `{body}`"
+    old_parts = [p.strip('"') for p in lhs.strip().split()]
+    new_parts = [p.strip('"') for p in rhs.strip().split()]
+    if not old_parts or len(new_parts) != 2:
+        return None, None, f"{name}: unpinned or local path replace directive `{body}`"
+    target_mod, target_ver = new_parts[0], new_parts[1]
+    if target_mod.startswith((".", "/")) or not GO_MOD_PATH.match(target_mod) or not target_ver.startswith("v"):
+        return None, None, f"{name}: unpinned or local path replace directive `{body}`"
+    old_ver = old_parts[1] if len(old_parts) >= 2 else None
+    prob = (
+        None
+        if f"{target_mod} {target_ver} h1:" in sums
+        else f"{name}: replacement `{target_mod} {target_ver}` has no hash in go.sum"
+    )
+    return target_mod, (old_parts[0], old_ver), prob
+
+
+def _check_go_mod(
+    name: str, requires: list[tuple[str, str]], replaces: list[str], sums: str
+) -> tuple[list[str], list[str]]:
+    names, problems = [], []
+    replaced: set[tuple[str, str | None]] = set()
+    for body in replaces:
+        target_mod, old_key, prob = _parse_go_replace(name, body, sums)
+        if target_mod:
+            names.append(target_mod)
+        if old_key:
+            replaced.add(old_key)
+        if prob:
+            problems.append(prob)
+    for module, version in requires:
+        names.append(module)
+        is_replaced = (module, version) in replaced or (module, None) in replaced
+        if not is_replaced and f"{module} {version} h1:" not in sums:
+            problems.append(f"{name}: `{module} {version}` has no hash in go.sum")
+    return names, problems
 
 
 def go_mod_file(name: str, text: str, root: Path) -> tuple[list[str], list[str]]:
-    """Required modules of a go.mod and whether go.sum next to it pins each by hash."""
+    """Required and replaced modules of a go.mod and whether go.sum next to it pins each by hash."""
     sum_path = root / Path(name).parent / "go.sum"
     sums = sum_path.read_text(encoding="utf-8") if sum_path.is_file() else ""
-    names, problems = [], []
-    for module, version in GO_REQUIRE.findall(text):
-        names.append(module)
-        if f"{module} {version} h1:" not in sums:
-            problems.append(f"{name}: `{module} {version}` has no hash in go.sum")
-    return names, problems
+    requires: list[tuple[str, str]] = []
+    replaces: list[str] = []
+    block: str | None = None
+    for raw in text.splitlines():
+        stripped = raw.split("//", 1)[0].strip()
+        if not stripped:
+            continue
+        if block is not None:
+            if stripped == ")":
+                block = None
+            elif block == "require" and (req := _parse_go_require(stripped)):
+                requires.append(req)
+            elif block == "replace":
+                replaces.append(stripped)
+            continue
+        if match := GO_BLOCK_START.match(stripped):
+            block = match.group(1)
+        elif stripped.startswith("require ") and (req := _parse_go_require(stripped[8:].strip())):
+            requires.append(req)
+        elif stripped.startswith("replace "):
+            replaces.append(stripped[8:].strip())
+    return _check_go_mod(name, requires, replaces, sums)
 
 
 def vendored(root: Path) -> tuple[list[str], list[str]]:
@@ -324,118 +391,6 @@ def is_requirement_file(path: str) -> bool:
 def is_containerfile(path: str) -> bool:
     base = Path(path).name
     return base == "Containerfile" or base.startswith("Containerfile.")
-
-
-def _gradle_version_problem(
-    name: str, alias: str, version: object, versions: dict[str, object], bom_ok: bool
-) -> str | None:
-    if isinstance(version, dict):
-        ref = str(version.get("ref", ""))
-        if not ref or ref not in versions:
-            return f"{name}: `{alias}` references unknown version `{ref}`"
-        return None
-    if isinstance(version, str):
-        return None if TAG.match(version) else f"{name}: `{alias}` version `{version}` is not a release number"
-    return None if bom_ok else f"{name}: `{alias}` has no pinned version"
-
-
-def _gradle_library(
-    name: str, alias: str, spec: object, versions: dict[str, object], bom_groups: set[str]
-) -> tuple[str | None, str | None]:
-    if isinstance(spec, str):
-        parts = spec.split(":")
-        if len(parts) != 3 or not parts[0] or not parts[1]:
-            return None, f"{name}: `{alias}` is not `group:name:version`"
-        prob = None if TAG.match(parts[2]) else f"{name}: `{alias}` version `{parts[2]}` is not a release number"
-        return f"{parts[0]}:{parts[1]}", prob
-    if not isinstance(spec, dict):
-        return None, f"{name}: `{alias}` has unsupported library entry"
-    module = spec.get("module")
-    if isinstance(module, str) and ":" in module:
-        group, _, artifact = module.partition(":")
-    else:
-        group, artifact = str(spec.get("group", "")), str(spec.get("name", ""))
-    if not group or not artifact:
-        return None, f"{name}: `{alias}` needs `group` and `name` (or `module`)"
-    bom_ok = any(group == bg or group.startswith(bg + ".") for bg in bom_groups)
-    return f"{group}:{artifact}", _gradle_version_problem(name, alias, spec.get("version"), versions, bom_ok)
-
-
-def _gradle_bom_groups(libraries: dict[str, object]) -> set[str]:
-    groups: set[str] = set()
-    for alias, spec in libraries.items():
-        if isinstance(spec, str):
-            parts = spec.split(":")
-            if len(parts) == 3 and parts[0] and (alias.endswith("-bom") or parts[1].endswith("-bom")):
-                groups.add(parts[0])
-            continue
-        if not isinstance(spec, dict):
-            continue
-        module = spec.get("module")
-        if isinstance(module, str) and ":" in module:
-            group, _, artifact = module.partition(":")
-        else:
-            group, artifact = str(spec.get("group", "")), str(spec.get("name", ""))
-        if group and (alias.endswith("-bom") or artifact.endswith("-bom")):
-            groups.add(group)
-    return groups
-
-
-def _gradle_plugin(name: str, alias: str, spec: object, versions: dict[str, object]) -> tuple[str | None, str | None]:
-    if isinstance(spec, dict):
-        pid = spec.get("id")
-        if not isinstance(pid, str) or not pid:
-            return None, f"{name}: `{alias}` needs `id`"
-        return pid, _gradle_version_problem(name, alias, spec.get("version"), versions, False)
-    if isinstance(spec, str) and ":" in spec:
-        pid, _, ver = spec.partition(":")
-        if not pid:
-            return None, f"{name}: `{alias}` is not `id:version`"
-        prob = None if TAG.match(ver) else f"{name}: `{alias}` version `{ver}` is not a release number"
-        return pid, prob
-    return None, f"{name}: `{alias}` has unsupported plugin entry"
-
-
-def gradle_wrapper_file(name: str, text: str) -> tuple[list[str], list[str]]:
-    props: dict[str, str] = {}
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line or line.startswith(("#", "!")):
-            continue
-        key, sep, val = line.partition("=")
-        if sep:
-            props[key.strip()] = val.strip()
-    problems = []
-    url = props.get("distributionUrl", "")
-    if not url or "gradle-" not in url:
-        problems.append(f"{name}: `distributionUrl` is missing or not a versioned Gradle distribution")
-    if not SHA256.match(props.get("distributionSha256Sum", "")):
-        problems.append(f"{name}: `distributionSha256Sum` is missing or not 64 hex digits")
-    return ["gradle"], problems
-
-
-def gradle_catalog_file(name: str, text: str) -> tuple[list[str], list[str]]:
-    data = tomllib.loads(text)
-    versions = data.get("versions", {})
-    names, problems = [], []
-    for key, val in versions.items():
-        if not isinstance(val, str) or not TAG.match(val):
-            problems.append(f"{name}: [versions] `{key}` = `{val}` is not a release number")
-    libraries = data.get("libraries", {})
-    bom_groups = _gradle_bom_groups(libraries)
-    for alias, spec in libraries.items():
-        coord, prob = _gradle_library(name, alias, spec, versions, bom_groups)
-        if coord:
-            names.append(coord)
-        if prob:
-            problems.append(prob)
-    for alias, spec in data.get("plugins", {}).items():
-        pid, prob = _gradle_plugin(name, alias, spec, versions)
-        if pid:
-            names.append(pid)
-        if prob:
-            problems.append(prob)
-    return names, problems
 
 
 def handler(path: str):

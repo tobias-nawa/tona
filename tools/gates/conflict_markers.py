@@ -34,13 +34,15 @@ def _is_binary(path: Path) -> bool:
 
 def _tracked_all(root: Path) -> list[str]:
     out = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="surrogateescape",
         check=True,
         cwd=root,
     )
-    return sorted(f for f in out.stdout.splitlines() if f and not f.startswith(EXCLUDED_PREFIXES))
+    return sorted(f for f in out.stdout.split("\0") if f and not f.startswith(EXCLUDED_PREFIXES))
 
 
 def _target_files(root: Path, argv: list[str]) -> tuple[list[str], bool]:

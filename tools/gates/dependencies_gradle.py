@@ -1,0 +1,121 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
+"""Gradle dependency parsers for tools/gates/dependencies.py (version catalog and wrapper properties)."""
+
+import re
+import tomllib
+
+SHA256 = re.compile(r"^[0-9a-f]{64}$")
+TAG = re.compile(r"^v?\d+(\.\d+)+([-.][0-9A-Za-z]+)*$")
+
+
+def _gradle_version_problem(
+    name: str, alias: str, version: object, versions: dict[str, object], bom_ok: bool
+) -> str | None:
+    if isinstance(version, dict):
+        ref = str(version.get("ref", ""))
+        if not ref or ref not in versions:
+            return f"{name}: `{alias}` references unknown version `{ref}`"
+        return None
+    if isinstance(version, str):
+        return None if TAG.match(version) else f"{name}: `{alias}` version `{version}` is not a release number"
+    return None if bom_ok else f"{name}: `{alias}` has no pinned version"
+
+
+def _gradle_library(
+    name: str, alias: str, spec: object, versions: dict[str, object], bom_groups: set[str]
+) -> tuple[str | None, str | None]:
+    if isinstance(spec, str):
+        parts = spec.split(":")
+        if len(parts) != 3 or not parts[0] or not parts[1]:
+            return None, f"{name}: `{alias}` is not `group:name:version`"
+        prob = None if TAG.match(parts[2]) else f"{name}: `{alias}` version `{parts[2]}` is not a release number"
+        return f"{parts[0]}:{parts[1]}", prob
+    if not isinstance(spec, dict):
+        return None, f"{name}: `{alias}` has unsupported library entry"
+    module = spec.get("module")
+    if isinstance(module, str) and ":" in module:
+        group, _, artifact = module.partition(":")
+    else:
+        group, artifact = str(spec.get("group", "")), str(spec.get("name", ""))
+    if not group or not artifact:
+        return None, f"{name}: `{alias}` needs `group` and `name` (or `module`)"
+    bom_ok = any(group == bg or group.startswith(bg + ".") for bg in bom_groups)
+    return f"{group}:{artifact}", _gradle_version_problem(name, alias, spec.get("version"), versions, bom_ok)
+
+
+def _gradle_bom_groups(libraries: dict[str, object]) -> set[str]:
+    groups: set[str] = set()
+    for alias, spec in libraries.items():
+        if isinstance(spec, str):
+            parts = spec.split(":")
+            if len(parts) == 3 and parts[0] and (alias.endswith("-bom") or parts[1].endswith("-bom")):
+                groups.add(parts[0])
+            continue
+        if not isinstance(spec, dict):
+            continue
+        module = spec.get("module")
+        if isinstance(module, str) and ":" in module:
+            group, _, artifact = module.partition(":")
+        else:
+            group, artifact = str(spec.get("group", "")), str(spec.get("name", ""))
+        if group and (alias.endswith("-bom") or artifact.endswith("-bom")):
+            groups.add(group)
+    return groups
+
+
+def _gradle_plugin(name: str, alias: str, spec: object, versions: dict[str, object]) -> tuple[str | None, str | None]:
+    if isinstance(spec, dict):
+        pid = spec.get("id")
+        if not isinstance(pid, str) or not pid:
+            return None, f"{name}: `{alias}` needs `id`"
+        return pid, _gradle_version_problem(name, alias, spec.get("version"), versions, False)
+    if isinstance(spec, str) and ":" in spec:
+        pid, _, ver = spec.partition(":")
+        if not pid:
+            return None, f"{name}: `{alias}` is not `id:version`"
+        prob = None if TAG.match(ver) else f"{name}: `{alias}` version `{ver}` is not a release number"
+        return pid, prob
+    return None, f"{name}: `{alias}` has unsupported plugin entry"
+
+
+def gradle_wrapper_file(name: str, text: str) -> tuple[list[str], list[str]]:
+    props: dict[str, str] = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", "!")):
+            continue
+        key, sep, val = line.partition("=")
+        if sep:
+            props[key.strip()] = val.strip()
+    problems = []
+    url = props.get("distributionUrl", "")
+    if not url or "gradle-" not in url:
+        problems.append(f"{name}: `distributionUrl` is missing or not a versioned Gradle distribution")
+    if not SHA256.match(props.get("distributionSha256Sum", "")):
+        problems.append(f"{name}: `distributionSha256Sum` is missing or not 64 hex digits")
+    return ["gradle"], problems
+
+
+def gradle_catalog_file(name: str, text: str) -> tuple[list[str], list[str]]:
+    data = tomllib.loads(text)
+    versions = data.get("versions", {})
+    names, problems = [], []
+    for key, val in versions.items():
+        if not isinstance(val, str) or not TAG.match(val):
+            problems.append(f"{name}: [versions] `{key}` = `{val}` is not a release number")
+    libraries = data.get("libraries", {})
+    bom_groups = _gradle_bom_groups(libraries)
+    for alias, spec in libraries.items():
+        coord, prob = _gradle_library(name, alias, spec, versions, bom_groups)
+        if coord:
+            names.append(coord)
+        if prob:
+            problems.append(prob)
+    for alias, spec in data.get("plugins", {}).items():
+        pid, prob = _gradle_plugin(name, alias, spec, versions)
+        if pid:
+            names.append(pid)
+        if prob:
+            problems.append(prob)
+    return names, problems

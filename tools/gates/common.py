@@ -26,13 +26,15 @@ def repo_root() -> Path:
 def tracked_files(suffixes: tuple[str, ...]) -> list[str]:
     """Tracked and staged-new files with one of the suffixes, relative to the repo root."""
     out = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="surrogateescape",
         check=True,
         cwd=repo_root(),
     )
-    files = [f for f in out.stdout.splitlines() if f.endswith(suffixes)]
+    files = [f for f in out.stdout.split("\0") if f and f.endswith(suffixes)]
     return sorted(f for f in files if not f.startswith(EXCLUDED_PREFIXES))
 
 

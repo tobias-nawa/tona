@@ -139,7 +139,7 @@ tags_ruleset() {
         name: "release tags",
         target: "tag",
         enforcement: $enforcement,
-        conditions: {ref_name: {include: ["refs/tags/v*"], exclude: []}},
+        conditions: {ref_name: {include: ["refs/tags/v*", "refs/tags/mobile-v*"], exclude: []}},
         bypass_actors: [{actor_type: "RepositoryRole", actor_id: $admin, bypass_mode: "always"}],
         rules: [
             {type: "creation"},

@@ -54,7 +54,17 @@ def die(message: str) -> NoReturn:
 
 
 def git(*args: str) -> list[str]:
-    out = subprocess.run(["git", *args], capture_output=True, text=True, check=True, cwd=repo_root())
+    out = subprocess.run(
+        ["git", *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="surrogateescape",
+        check=True,
+        cwd=repo_root(),
+    )
+    if "-z" in args:
+        return [p for p in out.stdout.split("\0") if p]
     return out.stdout.splitlines()
 
 
@@ -71,8 +81,8 @@ def pick_base(requested: str | None) -> str:
 
 def changed_files(base: str) -> list[str]:
     merge_base = git("merge-base", base, "HEAD")[0]
-    names = git("diff", "--name-only", "--diff-filter=ACMR", merge_base)
-    names += git("ls-files", "--others", "--exclude-standard")
+    names = git("diff", "-z", "--name-only", "--diff-filter=ACMR", merge_base)
+    names += git("ls-files", "-z", "--others", "--exclude-standard")
     return sorted(set(names))
 
 
@@ -280,7 +290,7 @@ def reverse_includes(tree: str) -> dict[str, set[str]]:
     """Header -> files of the tree that include it directly (quoted includes only)."""
     root = repo_root()
     users: dict[str, set[str]] = {}
-    for name in git("ls-files", "--", tree):
+    for name in git("ls-files", "-z", "--", tree):
         if not name.endswith(CPP_SUFFIXES):
             continue
         for inc in INCLUDE.findall((root / name).read_text(errors="replace")):
@@ -433,7 +443,7 @@ def main() -> int:
     args = parse_args()
     root = repo_root()
     tc = system_toolchain() if args.system else toolchain(SYSTEM, root)
-    names = args.files or (git("ls-files") if args.all else changed_files(pick_base(args.base)))
+    names = args.files or (git("ls-files", "-z") if args.all else changed_files(pick_base(args.base)))
     files = lintable([Path(n).resolve().relative_to(root).as_posix() if Path(n).is_absolute() else n for n in names])
     groups = group_by_database(files, {"engine/": args.engine_db, "installer/": args.installer_db})
     files = [f for group in groups.values() for f in group]

@@ -34,7 +34,7 @@ finding counts. Never omit a failed or skipped check; record `skipped` with the 
 | Secrets scan | `work/venv-tools/bin/pre-commit run gitleaks --all-files` and `work/venv-tools/bin/pre-commit run gitleaks-history --hook-stage manual` | Secrets in working tree and full git history |
 | Workflow security | `work/venv-tools/bin/pre-commit run zizmor --all-files` and `work/venv-tools/bin/pre-commit run actionlint --all-files` and `python3 tools/gates/workflows.py` | Action injection, unpinned actions, excessive permissions, self-hosted runners |
 | C++ sanitizers | `just sanitize` | Engine unit tests under ASan and UBSan |
-| Fuzzing | `scripts/fuzz.sh 60` (or `300` pre-release) | libFuzzer + ASan/UBSan (`api`, `gguf`, `minisig`, `image`) and Go fuzzers (`parse`) |
+| Fuzzing | `scripts/fuzz.sh 60` (or `300` pre-release) | libFuzzer + ASan/UBSan (`api`, `gguf`, `minisig`, `image`, `schema`, `wav`, `audio`, `checkpoint`) and Go fuzzers (`parse`, `app`) |
 | Binary hardening | `python3 tools/check_hardening.py <release-binaries>` | PIE, full RELRO, NX stack, no textrel, stack protector, `FORTIFY_SOURCE=3`, CET/BTI |
 | Dependency pinning | `python3 tools/gates/dependencies.py` | All actions, containers, archives, and packages pinned and in `docs/contribute/licenses.md` |
 | Release license audit | `work/venv-test/bin/pytest tools/tests/test_release_licenses.py` | Third-party license compliance and notice generation |

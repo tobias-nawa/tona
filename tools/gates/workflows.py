@@ -37,9 +37,9 @@ import sys
 from common import gate_files, repo_root, report
 
 WORKFLOW_DIR = ".github/workflows/"
-EVENT_IN_EXPRESSION = re.compile(r"\$\{\{(?:(?!\}\}).)*?\bgithub\.event\b", re.DOTALL)
+EVENT_IN_EXPRESSION = re.compile(r"\$\{\{(?:(?!\}\}).)*?\bgithub(?:\.event\b|\s*\[\s*['\"]event['\"]\s*\])", re.DOTALL)
 STATUSES_WRITE = re.compile(r"(?:^|[\s{,])['\"]?statuses['\"]?\s*:\s*['\"]?write\b")
-WRITE_ALL = re.compile(r"^\s*['\"]?permissions['\"]?\s*:\s*['\"]?write-all\b")
+WRITE_ALL = re.compile(r"(?:^|[\s{,])['\"]?permissions['\"]?\s*:\s*['\"]?write-all\b")
 SELF_HOSTED = re.compile(r"\bself-hosted\b")
 LLM_ACTION = re.compile(
     r"\buses\s*:\s*['\"]?(?:anthropics/|google-github-actions/run-gemini-cli|google-gemini/|openai/|github/copilot|"
@@ -58,7 +58,12 @@ LLM_TEXT = re.compile(
 ON_KEY = re.compile(r"^(\s*)(?:['\"]?on['\"]?)\s*:(.*)$")
 TARGET_TRIGGER_KEY = re.compile(r"^\s*(?:-\s+)?['\"]?pull_request_target['\"]?\s*(?::|$)")
 TARGET_TRIGGER_WORD = re.compile(r"\bpull_request_target\b")
-PULL_REQUEST_HEAD = re.compile(r"\bpull_request\.head\b|\bgithub\.head_ref\b|refs/pull/|\bworkflow_run\.head")
+PULL_REQUEST_HEAD = re.compile(
+    r"\bpull_request(?:['\"]\s*\])?(?:\.head\b|\s*\[\s*['\"]head['\"]\s*\])"
+    r"|\bgithub(?:\.head_ref\b|\s*\[\s*['\"]head_ref['\"]\s*\])"
+    r"|refs/pull/"
+    r"|\bworkflow_run(?:['\"]\s*\])?(?:\.head|\s*\[\s*['\"]head(?:_branch|_sha|_repository)?['\"]\s*\])"
+)
 RUN_KEY = re.compile(r"^(\s*(?:-\s+)?)['\"]?run['\"]?\s*:\s*(.*)$")
 BLOCK_SCALAR_HEAD = re.compile(r"^[|>](?:[+-]?\d*|\d*[+-]?)\s*(#.*)?$")
 
@@ -101,6 +106,39 @@ def has_target_trigger(lines: list[str], in_run: set[int]) -> bool:
     return False
 
 
+def _has_closing_quote(text: str, quote: str) -> bool:
+    """Whether `text` closes an open YAML single- or double-quoted scalar."""
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if quote == '"' and ch == "\\":
+            i += 2
+            continue
+        if ch == quote:
+            if quote == "'" and i + 1 < len(text) and text[i + 1] == "'":
+                i += 2
+                continue
+            return True
+        i += 1
+    return False
+
+
+def _consume_quoted_run(lines: list[str], i: int, key_indent: int, quote: str) -> tuple[int, list[str], set[int]]:
+    found: set[int] = set()
+    block_lines: list[str] = []
+    while i < len(lines):
+        raw = lines[i]
+        if not raw.strip() or len(raw) - len(raw.lstrip()) >= key_indent:
+            found.add(i)
+            block_lines.append(raw)
+            i += 1
+            if _has_closing_quote(raw, quote):
+                break
+            continue
+        break
+    return i, block_lines, found
+
+
 def collect_run_blocks(lines: list[str]) -> tuple[set[int], list[tuple[int, str]]]:
     """Return (indices inside `run:` values, [(0-based start line, joined value text)])."""
     found: set[int] = set()
@@ -117,14 +155,19 @@ def collect_run_blocks(lines: list[str]) -> tuple[set[int], list[tuple[int, str]
         found.add(start)
         block_lines = ["" if BLOCK_SCALAR_HEAD.match(rest) else rest]
         i += 1
-        while i < len(lines):
-            raw = lines[i]
-            if not raw.strip() or len(raw) - len(raw.lstrip()) > key_indent:
-                found.add(i)
-                block_lines.append(raw)
-                i += 1
-                continue
-            break
+        if rest and rest[0] in ('"', "'") and not _has_closing_quote(rest[1:], rest[0]):
+            i, extra_lines, extra_found = _consume_quoted_run(lines, i, key_indent, rest[0])
+            found |= extra_found
+            block_lines += extra_lines
+        else:
+            while i < len(lines):
+                raw = lines[i]
+                if not raw.strip() or len(raw) - len(raw.lstrip()) > key_indent:
+                    found.add(i)
+                    block_lines.append(raw)
+                    i += 1
+                    continue
+                break
         blocks.append((start, "\n".join(block_lines)))
     return found, blocks
 
@@ -142,7 +185,7 @@ def check_file(name: str, text: str) -> list[str]:
     for n, raw in enumerate(lines):
         line = raw if n in in_run else strip_comment(raw)
         where = f"{name}:{n + 1}"
-        if n not in in_run and (STATUSES_WRITE.search(line) or WRITE_ALL.match(line)):
+        if n not in in_run and (STATUSES_WRITE.search(line) or WRITE_ALL.search(line)):
             problems.append(f"{where}: `statuses: write` (or write-all); only a maintainer posts commit statuses")
         if SELF_HOSTED.search(line):
             problems.append(f"{where}: self-hosted runner; use GitHub-hosted runners for code from pull requests")
