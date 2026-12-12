@@ -1324,13 +1324,26 @@ jobs:
     needs: [changes, engine-cpu-tests, engine-sanitizers, engine-openssl4, clang-tidy, hardening, mini-tokens, e2e-cpu, ubuntu-no-gpu, coverage, coverage-py, engine-macos, engine-windows, engine-windows-cuda, ui-app, backup-remote-integration, fullstack-e2e, release-build-windows]
     runs-on: ubuntu-24.04
     permissions: {}
+    outputs:
+      outcome: ${{ steps.classify.outputs.outcome }}
     steps:
-      - name: Every needed job passed or was skipped
+      - name: Classify the needed jobs
+        # Never fails, so main-health can tell a real failure from a run that a newer push cancelled (#932)
+        id: classify
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "results: $RESULTS"
-          case " $RESULTS " in *" failure "* | *" cancelled "*) exit 1 ;; esac
+          case " $RESULTS " in
+            *" failure "*) outcome=failure ;;
+            *" cancelled "*) outcome=cancelled ;;
+            *) outcome=success ;;
+          esac
+          echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
+      - name: Every needed job passed or was skipped
+        env:
+          OUTCOME: ${{ steps.classify.outputs.outcome }}
+        run: test "$OUTCOME" = success
 
   main-health:
     # A push run on main opens one issue for this workflow when it fails and closes it when a later run passes, so a red
@@ -1353,9 +1366,9 @@ jobs:
           WORKFLOW: ${{ github.workflow }}
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RESULT: ${{ needs.tests-ok.result }}
+          OUTCOME: ${{ needs.tests-ok.outputs.outcome }}
         run: |
-          case "$RESULT" in
+          case "$OUTCOME" in
             success) scripts/ci-main-health.sh green ;;
             failure) scripts/ci-main-health.sh red ;;
           esac
