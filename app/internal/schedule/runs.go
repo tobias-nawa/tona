@@ -236,6 +236,8 @@ func (s *Store) UndoRun(jobID, runID string, revert func(UndoSnapshot) error) (R
 	if !idPattern.MatchString(jobID) || !idPattern.MatchString(runID) {
 		return RunRecord{}, ErrNotFound
 	}
+	s.undoMu.Lock()
+	defer s.undoMu.Unlock()
 	s.mu.Lock()
 	rec, err := s.getRunLocked(runID)
 	s.mu.Unlock()
@@ -264,9 +266,19 @@ func (s *Store) markUndone(jobID, runID string) (RunRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	if _, err := s.db.Exec(`UPDATE schedule_runs SET undone_at = ?, status = 'undone' WHERE run_id = ? AND job_id = ?`,
-		fmtTime(now), runID, jobID); err != nil {
+	res, err := s.db.Exec(
+		`UPDATE schedule_runs SET undone_at = ?, status = 'undone' WHERE run_id = ? AND job_id = ? AND undone_at = ''`,
+		fmtTime(now), runID, jobID,
+	)
+	if err != nil {
 		return RunRecord{}, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return RunRecord{}, err
+	}
+	if n != 1 {
+		return RunRecord{}, ErrAlreadyUndone
 	}
 	if j, err := s.getLocked(jobID); err == nil {
 		var latestID string

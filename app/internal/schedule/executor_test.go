@@ -24,12 +24,13 @@ import (
 )
 
 type fakeJobEngine struct {
-	mu    sync.Mutex
-	steps []string
-	idx   int
-	hits  int
-	reqs  []map[string]any
-	srv   *httptest.Server
+	mu     sync.Mutex
+	steps  []string
+	idx    int
+	hits   int
+	reqs   []map[string]any
+	onStep func(step int)
+	srv    *httptest.Server
 }
 
 func newFakeJobEngine(t *testing.T, steps ...string) *fakeJobEngine {
@@ -43,6 +44,8 @@ func newFakeJobEngine(t *testing.T, steps ...string) *fakeJobEngine {
 		var reqBody map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&reqBody)
 		fe.mu.Lock()
+		stepIdx := fe.idx
+		onStep := fe.onStep
 		fe.hits++
 		if reqBody != nil {
 			fe.reqs = append(fe.reqs, reqBody)
@@ -53,6 +56,9 @@ func newFakeJobEngine(t *testing.T, steps ...string) *fakeJobEngine {
 			fe.idx++
 		}
 		fe.mu.Unlock()
+		if onStep != nil {
+			onStep(stepIdx)
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte(step))
 	}))
@@ -408,4 +414,86 @@ func findToolMessageContent(t *testing.T, req map[string]any) string {
 	}
 	t.Fatalf("no tool message found in engine request: %+v", req)
 	return ""
+}
+
+func runTestWriteJob(t *testing.T, store *Store, pages *notes.Store, fe *fakeJobEngine) RunRecord {
+	t.Helper()
+	eng, _ := engine.New(fe.srv.URL, "")
+	job := createJob(t, store, CreateInput{
+		Title: "Write job", Kind: KindAgent, Creator: CreatorAgent, Model: "Coder small",
+		DueAt: time.Now().Add(time.Hour), RRule: "FREQ=DAILY", Permissions: Permissions{ReadNotes: true, WriteNotes: true},
+	})
+	_, rec, err := (&Executor{Store: store, Engine: eng, Notes: pages}).RunJob(context.Background(), job)
+	if err != nil {
+		t.Fatalf("RunJob: %v", err)
+	}
+	return rec
+}
+
+func TestRunWritePageFailedWritesNotUndoable(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, initial, after string
+	}{
+		{"failed_create", "draft", "", "user draft"},
+		{"failed_save", "inbox", "v1", "v2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, pages := openTestScheduleAndNotes(t, "# Home\n")
+			if tc.initial != "" {
+				if _, err := pages.Create("", tc.path, tc.initial); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args := fmt.Sprintf(`{"path":%q,"text":"bad\u0000text"}`, tc.path)
+			rec := runTestWriteJob(t, store, pages, newFakeJobEngine(t, jobToolSSE("c1", "write_page", args), jobTextSSE("Failed.")))
+			if rec.CanUndo || rec.UndoSnapshotJSON != "" {
+				t.Fatalf("failed write recorded undo snapshot: canUndo=%v snap=%q", rec.CanUndo, rec.UndoSnapshotJSON)
+			}
+			if tc.initial == "" {
+				if _, err := pages.Create("", tc.path, tc.after); err != nil {
+					t.Fatal(err)
+				}
+			} else if cur, err := pages.Page(tc.path); err != nil {
+				t.Fatal(err)
+			} else if _, err := pages.Save(tc.path, tc.after, cur.Rev); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.UndoRun(rec.JobID, rec.RunID, func(s UndoSnapshot) error { return UndoNoteChanges(pages, s) }); !errors.Is(err, ErrNotUndoable) {
+				t.Fatalf("UndoRun err = %v, want ErrNotUndoable", err)
+			}
+			if text, err := pages.Text(tc.path); err != nil || text != tc.after {
+				t.Fatalf("%s = %q err=%v, want %q", tc.path, text, err, tc.after)
+			}
+		})
+	}
+}
+
+func TestRunWritePageRetryRecordsFreshPreMutationText(t *testing.T) {
+	store, pages := openTestScheduleAndNotes(t, "# Home\n")
+	if _, err := pages.Create("", "inbox", "v1"); err != nil {
+		t.Fatal(err)
+	}
+	fe := newFakeJobEngine(t,
+		jobToolSSE("c1", "write_page", `{"path":"inbox","text":"bad\u0000text"}`),
+		jobToolSSE("c2", "write_page", `{"path":"inbox","text":"v3"}`),
+		jobTextSSE("Updated inbox on retry."),
+	)
+	fe.onStep = func(step int) {
+		if step == 1 {
+			if cur, err := pages.Page("inbox"); err == nil {
+				_, _ = pages.Save("inbox", "v2", cur.Rev)
+			}
+		}
+	}
+	rec := runTestWriteJob(t, store, pages, fe)
+	snap, err := rec.Snapshot()
+	if err != nil || !rec.CanUndo || len(snap.Notes) != 1 || !snap.Notes[0].ExistedBefore || snap.Notes[0].PreviousText != "v2" {
+		t.Fatalf("unexpected retry snapshot: rec=%+v snap=%+v err=%v", rec, snap, err)
+	}
+	if _, err := store.UndoRun(rec.JobID, rec.RunID, func(s UndoSnapshot) error { return UndoNoteChanges(pages, s) }); err != nil {
+		t.Fatalf("UndoRun: %v", err)
+	}
+	if text, err := pages.Text("inbox"); err != nil || text != "v2" {
+		t.Fatalf("inbox after undo = %q err=%v, want v2", text, err)
+	}
 }
