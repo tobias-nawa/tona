@@ -289,6 +289,16 @@ void run_queued_anthropic_stream(ServerContext& ctx, const std::shared_ptr<Model
     stream_message(*job, q, meta, *slot->chat, sink);
 }
 
+bool wait_sync_coding_turn(ServerContext& ctx, const httplib::Request& req, httplib::Response& res,
+                           const std::string& smodel) {
+    if (ctx.scheduler.wait_coding_turn(smodel, [&] { return !req.is_connection_closed(); }) !=
+        ModelScheduler::WaitResult::Acquired) {
+        send_error(res, 503, anthropic_error("overloaded_error", "coding request cancelled"));
+        return false;
+    }
+    return true;
+}
+
 // Handles coding-agent ownership and waiting queue before lease acquisition; returns false when response is handled.
 bool prepare_anthropic_coding_turn(ServerContext& ctx, const std::shared_ptr<ModelSlot>& slot, const ParsedHttp& in,
                                    httplib::Response& res, const std::string& smodel,
@@ -305,15 +315,40 @@ bool prepare_anthropic_coding_turn(ServerContext& ctx, const std::shared_ptr<Mod
                 });
             return false;
         }
-        if (ctx.scheduler.wait_coding_turn(smodel, [&] { return !in.req.is_connection_closed(); }) !=
-            ModelScheduler::WaitResult::Acquired) {
-            send_error(res, 503, anthropic_error("overloaded_error", "coding request cancelled"));
-            return false;
-        }
+        if (!wait_sync_coding_turn(ctx, in.req, res, smodel)) return false;
     }
     ctx.scheduler.record_coding_model(smodel);
     if (!ctx.scheduler.co_resident()) ctx.scheduler.set_owner(GpuOwner::Coding, smodel);
     return true;
+}
+
+void handle_count_tokens(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
+    if (!check_app_scheduler_guard(ctx, req, res, false)) return;
+    const json body = json::parse(req.body, nullptr, false);
+    if (body.is_discarded()) {
+        send_error(res, 400, anthropic_error("invalid_request_error", "invalid JSON request"));
+        return;
+    }
+    const auto slot = resolve_request_slot(ctx, body, res, false);
+    if (!slot) return;
+    const std::string smodel = slot_model_id(ctx, *slot);
+    if (is_coding_agent_request(req)) {
+        if (ctx.scheduler.should_hold_coding() && !wait_sync_coding_turn(ctx, req, res, smodel)) return;
+        ctx.scheduler.record_coding_model(smodel);
+        if (!ctx.scheduler.co_resident()) ctx.scheduler.set_owner(GpuOwner::Coding, smodel);
+    }
+    ModelScheduler::AppGuard app;
+    if (is_app_request(req)) app = ctx.scheduler.enter_app(smodel);
+    const auto lease = acquire_request_lease(ctx, slot, res, false);
+    if (!lease) return;
+    try {
+        const Request q = from_anthropic(body, ctx.opt.think_default);
+        if (!slot->tok || !slot->chat)
+            return send_error(res, 503, anthropic_error("overloaded_error", "model engine not ready"));
+        res.set_content(json({{"input_tokens", prompt_of(*slot, q).size()}}).dump(), "application/json");
+    } catch (const std::exception& e) {
+        send_error(res, 400, anthropic_error("invalid_request_error", e.what()));
+    }
 }
 
 void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
@@ -364,23 +399,8 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
 
 void register_anthropic_routes(ServerContext& ctx) {
     register_json_post(
-        ctx, "/v1/messages/count_tokens", false, [&ctx](const httplib::Request& req, httplib::Response& res) {
-            if (!check_app_scheduler_guard(ctx, req, res, false)) return;
-            const json body = json::parse(req.body, nullptr, false);
-            const auto slot = resolve_request_slot(ctx, body, res, false);
-            if (!slot) return;
-            const auto lease = acquire_request_lease(ctx, slot, res, false);
-            if (!lease) return;
-            try {
-                if (body.is_discarded()) throw std::invalid_argument("invalid JSON request");
-                const Request q = from_anthropic(body, ctx.opt.think_default);
-                if (!slot->tok || !slot->chat)
-                    return send_error(res, 503, anthropic_error("overloaded_error", "model engine not ready"));
-                res.set_content(json({{"input_tokens", prompt_of(*slot, q).size()}}).dump(), "application/json");
-            } catch (const std::exception& e) {
-                send_error(res, 400, anthropic_error("invalid_request_error", e.what()));
-            }
-        });
+        ctx, "/v1/messages/count_tokens", false,
+        [&ctx](const httplib::Request& req, httplib::Response& res) { handle_count_tokens(ctx, req, res); });
     register_json_post(ctx, "/v1/messages", false,
                        [&ctx](const httplib::Request& req, httplib::Response& res) { handle_messages(ctx, req, res); });
 }

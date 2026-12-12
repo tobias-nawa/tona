@@ -58,6 +58,7 @@ std::string infer_fallback_task_from_id(const std::string& id) {
 
 std::string resolve_slot_task(const ServerContext& ctx, const ModelSlot& slot, const SlotIdentity& ident,
                               const std::string& id, bool loaded) {
+    if (ctx.audio_only) return "transcription";
     if (!ident.task.empty()) return ident.task;
     if (ctx.embedding || (loaded && slot.embed != nullptr)) return "embeddings";
     if (loaded && slot.model) {
@@ -71,6 +72,7 @@ std::string resolve_slot_task(const ServerContext& ctx, const ModelSlot& slot, c
 }
 
 int64_t effective_n_ctx(const ServerContext& ctx, const ModelSlot& slot, bool loaded) {
+    if (ctx.audio_only) return 0;
     if (loaded && slot.engine) return slot.engine->max_ctx();
     if (ctx.embedding) return static_cast<int64_t>(tona::qwen3_embed::kMaxSeqTokens);
     return slot.spec.n_ctx > 0 ? slot.spec.n_ctx : ctx.opt.ctx;
@@ -98,6 +100,7 @@ json v1_model_json(const ServerContext& ctx, const ModelSlot& slot, bool loaded,
 
 json build_models_array(ServerContext& ctx, bool& any_chat, bool& any_docs, bool& any_vision, bool& any_embed) {
     json list = json::array();
+    if (ctx.audio_only) return list;
     for (const auto& slot : ctx.pool.all()) {
         const auto lease = slot->lifecycle ? slot->lifecycle->try_lease() : ModelLifecycle::Lease{};
         const ModelState st = slot->lifecycle ? slot->lifecycle->state() : ModelState::Loaded;
@@ -214,15 +217,19 @@ void handle_v1_capabilities(ServerContext& ctx, httplib::Response& res) {
     bool any_chat = false, any_docs = false, any_vision = false, any_embed = false;
     json models = build_models_array(ctx, any_chat, any_docs, any_vision, any_embed);
     const bool lookback_ok = ctx.context != nullptr && ctx.context->enabled();
-    const bool chat_mode = !ctx.embedding && any_chat;
-    json skills = {{"coding", skill_entry(chat_mode, "server is running in embeddings-only mode")},
-                   {"knowledge", skill_entry(chat_mode, "server is running in embeddings-only mode")},
+    const bool chat_mode = !ctx.embedding && !ctx.audio_only && any_chat;
+    const char* no_chat_reason =
+        ctx.audio_only ? "server is running in audio-only mode" : "server is running in embeddings-only mode";
+    const char* no_sched_reason =
+        ctx.audio_only ? "scheduler is inactive in audio-only mode" : "scheduler is inactive in embeddings-only mode";
+    json skills = {{"coding", skill_entry(chat_mode, no_chat_reason)},
+                   {"knowledge", skill_entry(chat_mode, no_chat_reason)},
                    {"documents", skill_entry(any_docs || any_vision, "no document or vision model installed")},
                    {"vision", skill_entry(any_vision,
                                           ctx.opt.vision ? "no vision tower loaded or configured" : "vision disabled")},
                    {"embeddings", skill_entry(ctx.embedding || any_embed, "no embedding model loaded")},
                    {"lookback", skill_entry(lookback_ok, "lookback is disabled")},
-                   {"scheduler", skill_entry(!ctx.embedding, "scheduler is inactive in embeddings-only mode")}};
+                   {"scheduler", skill_entry(!ctx.embedding && !ctx.audio_only, no_sched_reason)}};
     probe_audio_skills(ctx, skills);
 
     const json out = {{"api_version", kApiVersion},          {"version", ctx.opt.server_version},

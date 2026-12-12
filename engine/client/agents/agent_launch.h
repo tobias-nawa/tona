@@ -47,4 +47,8 @@ std::string quote_cmd_arg(const std::string& arg);
 // around paths with spaces and quoted arguments are preserved.
 std::string build_win_cmdline(const std::string& exe, const std::vector<std::string>& args);
 
+// Builds a Windows CreateProcessA environment block with ASCII case-insensitive key deduplication and double-NUL end.
+std::vector<char> build_win_env_block(const std::vector<std::string>& existing, const std::string& cwd,
+                                      const std::vector<std::pair<std::string, std::string>>& extra);
+
 }  // namespace tona::client

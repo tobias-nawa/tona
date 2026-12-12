@@ -187,6 +187,17 @@ void test_status_capabilities_and_auth() {
 }
 
 void test_capabilities_embeddings_only() {
+    {
+        TestServer srv;
+        srv.ctx.audio_only = true;
+        srv.ctx.ready = true;
+        srv.ctx.audio = std::make_shared<tona::audio::AudioService>(std::make_shared<FakeAudioBackend>());
+        srv.start();
+        httplib::Client cli("127.0.0.1", srv.port);
+        const json cap = expect_status(cli.Get("/tona/v1/capabilities"), 200);
+        EXPECT(cap["models"].empty() && cap["skills"]["transcription"]["available"] == true);
+        EXPECT(cap["skills"]["coding"]["available"] == false && cap["skills"]["scheduler"]["available"] == false);
+    }
     TestServer srv;
     srv.ctx.embedding = true;
     srv.ctx.opt.vision = false;

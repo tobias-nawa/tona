@@ -230,7 +230,8 @@ def environment(work: Path, base: int, hub: int) -> dict[str, str]:
     home.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env.update(
-        HOME=str(home), USERPROFILE=str(home), TONA_INSTALL_DIR=str(work / "install"),
+        HOME=str(home), USERPROFILE=str(home), LOCALAPPDATA=str(home / "AppData" / "Local"),
+        TONA_INSTALL_DIR=str(work / "install"),
         XDG_CONFIG_HOME=str(home / ".config"), XDG_STATE_HOME=str(home / ".local" / "state"),
         XDG_DATA_HOME=str(home / ".local" / "share"),
         TONA_UPDATE_BASE=f"http://127.0.0.1:{base}/rel", TONA_E2E_MODEL_BASE=f"http://127.0.0.1:{hub}/hub",

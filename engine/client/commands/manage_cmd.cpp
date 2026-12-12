@@ -121,6 +121,51 @@ bool stop_for_uninstall(const Env& env, Control& control, Io& io) {
     return true;
 }
 
+fs::path normalize_path(const fs::path& p) {
+    std::error_code ec;
+    const fs::path c = fs::weakly_canonical(p, ec);
+    return ec ? p.lexically_normal() : c;
+}
+
+bool path_inside_root(const fs::path& candidate, const fs::path& root) {
+    const fs::path nc = normalize_path(candidate);
+    const fs::path nr = normalize_path(root);
+    auto rit = nr.begin();
+    auto cit = nc.begin();
+    for (; rit != nr.end(); ++rit, ++cit) {
+        if (cit == nc.end() || *cit != *rit) return false;
+    }
+    return true;
+}
+
+// Guard against deleting filesystem root or home directory if TONA_MODELS_DIR was misconfigured.
+bool safe_custom_models_dir(const fs::path& models_dir) {
+    if (models_dir.empty()) return false;
+    const fs::path norm = normalize_path(models_dir);
+    if (norm.empty() || norm == norm.root_path() || !norm.has_relative_path()) return false;
+    const std::string home_str = install::home();
+    if (!home_str.empty() && norm == normalize_path(fs::path(home_str))) return false;
+    return true;
+}
+
+std::string check_custom_models_removable(const fs::path& root, const fs::path& models_dir, bool models) {
+    if (!models || models_dir.empty() || path_inside_root(models_dir, root)) return {};
+    if (!safe_custom_models_dir(models_dir)) {
+        return "refusing to remove unsafe models directory: " + models_dir.string();
+    }
+    return {};
+}
+
+std::string remove_custom_models_dir(const fs::path& root, const fs::path& models_dir) {
+    if (const std::string err = check_custom_models_removable(root, models_dir, true); !err.empty()) return err;
+    if (models_dir.empty() || path_inside_root(models_dir, root)) return {};
+    std::error_code ec;
+    if (!fs::exists(models_dir, ec)) return {};
+    fs::remove_all(models_dir, ec);
+    if (ec) return models_dir.string() + ": " + ec.message();
+    return {};
+}
+
 // Everything in the install directory except the models; with `models` also those and then the directory itself
 std::string remove_installation(const fs::path& root, bool models, [[maybe_unused]] std::ostream& out) {
     std::error_code ec;
@@ -164,6 +209,24 @@ bool take_flag(std::vector<std::string>& args, const std::string& flag) {
     return false;
 }
 
+void remove_desktop_and_path(const Env& env, const fs::path& root, std::ostream& out) {
+    install::remove_desktop_launcher(install::default_launcher_paths(root.string(), env.macos, env.windows),
+                                     [&](const std::string& l) { out << l << "\n"; });
+    install::remove_from_path(install::current_path_env(), [&](const std::string& l) { out << l << "\n"; });
+    if (env.windows)
+        install::remove_from_user_path((root / "current/bin").string(),
+                                       [&](const std::string& l) { out << l << "\n"; });
+}
+
+int confirm_uninstall(const Env& env, bool yes, Io& io) {
+    if (yes) return kExitOk;
+    const std::string question = "Stop the server and remove Tona (" + env.root +
+                                 ", the service, the settings and the API key in " +
+                                 fs::path(env.conf).parent_path().string() + ")? The models stay.";
+    if (!io.ask) return *io.err << "tona: " << question << " Run it with --yes to answer yes.\n", kExitNeedsConfirm;
+    return io.ask(question) ? kExitOk : kExitUsage;  // kExitUsage sentinel: caller turns into kExitOk decline
+}
+
 }  // namespace
 
 int run_uninstall(const Env& env, Control& control, const std::vector<std::string>& args_in, Io& io) {
@@ -174,30 +237,23 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
     if (!env.release) return *io.err << "tona: uninstall is for a release installation\n", kExitFailed;
     if (!looks_like_installation(root))
         return *io.err << "tona: " << env.root << " is not a Tona installation (no versions/ folder)\n", kExitFailed;
-    const std::string question = "Stop the server and remove Tona (" + env.root +
-                                 ", the service, the settings and the API key in " +
-                                 fs::path(env.conf).parent_path().string() + ")? The models stay.";
-    if (!yes) {
-        if (!io.ask) return *io.err << "tona: " << question << " Run it with --yes to answer yes.\n", kExitNeedsConfirm;
-        if (!io.ask(question)) return kExitOk;
-    }
+    if (const int c = confirm_uninstall(env, yes, io); c != kExitOk) return c == kExitUsage ? kExitOk : c;
     bool models = with_models;
     std::error_code ec;
     if (!models && io.ask && fs::exists(fs::path(env.models_dir), ec))
         models = io.ask("Also remove the models (" + env.models_dir + ")?");
+    const fs::path models_path(env.models_dir);
+    if (const std::string err = check_custom_models_removable(root, models_path, models); !err.empty())
+        return *io.err << "tona: " << err << "\n", kExitFailed;
     if (!stop_for_uninstall(env, control, io)) return kExitFailed;
     disable_autostarts(env, *io.out);
     remove_unit(env, *io.out);
     remove_command_link(root, *io.out);
-    install::remove_desktop_launcher(install::default_launcher_paths(root.string(), env.macos, env.windows),
-                                     [&](const std::string& l) { *io.out << l << "\n"; });
-    install::remove_from_path(install::current_path_env(), [&](const std::string& l) { *io.out << l << "\n"; });
-    if (env.windows)
-        install::remove_from_user_path((root / "current/bin").string(),
-                                       [&](const std::string& l) { *io.out << l << "\n"; });
+    remove_desktop_and_path(env, root, *io.out);
     remove_settings(env, *io.out);
-    if (const std::string err = remove_installation(root, models, *io.out); !err.empty())
-        return *io.err << "tona: " << err << "\n", kExitFailed;
+    std::string err = remove_installation(root, models, *io.out);
+    if (err.empty() && models) err = remove_custom_models_dir(root, models_path);
+    if (!err.empty()) return *io.err << "tona: " << err << "\n", kExitFailed;
     *io.out << "removed " << install::native_path(env.root)
             << (models ? " with the models" : ", the models stay in " + install::native_path(env.models_dir)) << "\n";
     return kExitOk;

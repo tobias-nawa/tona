@@ -21,6 +21,7 @@
 
 #include "core/catalog.h"
 #include "core/flow.h"
+#include "core/policy/use_policy.h"
 #include "core/release_steps.h"
 #include "core/sys.h"
 #include "offer/offer.h"
@@ -76,6 +77,21 @@ std::string write_models_catalog(const Env& env, const install::Settings& s) {
     return install::write_atomic(dest, doc.dump(2) + "\n", 0644).empty() ? dest.string() : std::string{};
 }
 
+bool has_installed_audio_model(const std::string& models_dir) {
+    if (models_dir.empty()) return false;
+    std::error_code ec;
+    for (const install::CatalogEntry& e : install::embedded_catalog()) {
+        if (!install::is_audio_model(e.id) || e.files.empty()) continue;
+        const fs::path dir = install::model_dir(models_dir, e);
+        if (fs::is_regular_file(dir / e.files[0].name(), ec)) return true;
+        if (!fs::is_directory(dir, ec)) continue;
+        for (const auto& f : fs::directory_iterator(dir, ec)) {
+            if (f.is_regular_file(ec) && f.path().extension() == ".gguf") return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 ForegroundPlan plan_foreground(const Env& env) {
@@ -86,14 +102,26 @@ ForegroundPlan plan_foreground(const Env& env) {
     }
     const install::Settings s = load_settings(env);
     install::UnitSpec spec = install::unit_spec(s, env.target());
-    if (spec.model_file.empty() || !fs::exists(spec.model_file)) {
+    const std::string& models_dir = spec.models_dir.empty() ? env.models_dir : spec.models_dir;
+    const bool audio_only =
+        (s.model.empty() || install::is_audio_model(s.model)) && has_installed_audio_model(models_dir);
+    if (!audio_only && (spec.model_file.empty() || !fs::exists(spec.model_file))) {
         const std::string why = s.model.empty()           ? "no model configured"
                                 : spec.model_file.empty() ? "unknown model " + s.model
                                                           : "model file missing: " + spec.model_file;
         p.error = why + "; run tona setup";
         return p;
     }
-    spec.models_catalog = write_models_catalog(env, s);
+    if (!audio_only && !s.model.empty()) {
+        if (const install::CatalogEntry* e = install::find_entry(s.model)) {
+            if (const std::string err = install::policy_start_gate(*e, install::use_policy_of(*e), models_dir);
+                !err.empty()) {
+                p.error = err;
+                return p;
+            }
+        }
+    }
+    spec.models_catalog = audio_only ? std::string{} : write_models_catalog(env, s);
     p.launch = install::server_launch(spec, env.macos, env.windows);
     p.ram_gb = spec.ram_gb;
     return p;

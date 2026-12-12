@@ -238,7 +238,7 @@ list::ListInput Wizard::model_input() const {
 
 Element Wizard::model_totals(const std::string& dir) const {
     const LoadSplit load = load_split(apply_selection(s(), st_.selection), dir);
-    const std::string where = cols_ >= kPaneFrom ? " in " + ui::short_path(target_.dir()) : "";
+    const std::string where = cols_ >= kPaneFrom ? " in " + ui::short_path(dir) : "";
     return hbox(
         {ui::dim(" To download "), ui::title(load_text(load)),
          ui::dim(std::format("   Free {}{}   {} at {:.0f} Mbit/s", size_text(static_cast<double>(st_.h.disk_free)),

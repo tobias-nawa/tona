@@ -425,6 +425,23 @@ void test_key_none_and_project_sanitization() {
 #endif
 }
 
+void test_win_env_block_case_insensitive_and_empty() {
+    const std::vector<char> empty = build_win_env_block({}, "", {});
+    EXPECT(empty.size() == 2 && empty[0] == '\0' && empty[1] == '\0');
+
+    const std::vector<char> block =
+        build_win_env_block({"Path=C:\\old", "pwd=/old", "KEEP=1"}, "/new/proj", {{"PATH", "C:\\new"}, {"foo", "bar"}});
+    EXPECT(block.size() >= 2 && block[block.size() - 1] == '\0' && block[block.size() - 2] == '\0');
+    const std::vector<std::string> items = split_nul(std::string(block.data(), block.size() - 1));
+    EXPECT(items.size() == 4);
+    EXPECT(std::find(items.begin(), items.end(), "PATH=C:\\new") != items.end());
+    EXPECT(std::find(items.begin(), items.end(), "Path=C:\\old") == items.end());
+    EXPECT(std::find(items.begin(), items.end(), "PWD=/new/proj") != items.end());
+    EXPECT(std::find(items.begin(), items.end(), "pwd=/old") == items.end());
+    EXPECT(std::find(items.begin(), items.end(), "KEEP=1") != items.end());
+    EXPECT(std::find(items.begin(), items.end(), "foo=bar") != items.end());
+}
+
 int main(int argc, char** argv) {
 #ifdef _WIN32
     char self_buf[MAX_PATH];
@@ -440,6 +457,7 @@ int main(int argc, char** argv) {
 #endif
     return run("agent_launch", [] {
         test_win_cmdline_quoting();
+        test_win_env_block_case_insensitive_and_empty();
         test_key_none_and_project_sanitization();
         test_claude_in_a_folder_with_spaces();
         test_no_folder_runs_in_the_current_directory();

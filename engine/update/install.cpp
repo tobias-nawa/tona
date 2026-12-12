@@ -121,10 +121,12 @@ public:
         // Verify again under the lock, against the seq as it is now
         const VerifyOutcome v = verify_release(env_, rel_.manifest_text, rel_.signature_text, st.state.seq);
         if (!v.ok) throw FsError(v.error);
-        if (fs::exists(env_.layout.version(m_.version))) {
+        const bool platform_changed =
+            !st.state.platform.empty() && !env_.platform.empty() && st.state.platform != env_.platform;
+        if (fs::exists(env_.layout.version(m_.version)) && !platform_changed) {
             already_installed = true;
         } else {
-            stage_and_commit();
+            stage_and_commit(platform_changed);
         }
         State next = st.state;
         next.seq = std::max(next.seq, m_.seq);
@@ -204,7 +206,27 @@ private:
         w.finish(0644);
     }
 
-    void stage_and_commit() {
+    void commit_version_dir(const fs::path& stage_path, bool replace_existing) const {
+        const fs::path dest = env_.layout.version(m_.version);
+        const fs::path src = stage_path / "v";
+        std::error_code ec;
+        if (!replace_existing || !fs::exists(dest, ec)) {
+            rename_noreplace(src.string(), dest.string());
+            return;
+        }
+        const fs::path backup = stage_path / "old-v";
+        fs::rename(dest, backup, ec);
+        if (ec) throw FsError(dest.string() + ": " + ec.message());
+        try {
+            rename_noreplace(src.string(), dest.string());
+        } catch (...) {
+            std::error_code restore_ec;
+            fs::rename(backup, dest, restore_ec);
+            throw;
+        }
+    }
+
+    void stage_and_commit(bool replace_existing) {
         total_ = bytes_to_download();
         uint8_t rnd[8];
         random_bytes(rnd, sizeof rnd);
@@ -239,7 +261,7 @@ private:
 #endif
         }
         if (need_runtime) rename_noreplace((stage_path / "rt").string(), env_.layout.runtime(m_.lock_id()).string());
-        rename_noreplace((stage_path / "v").string(), env_.layout.version(m_.version).string());
+        commit_version_dir(stage_path, replace_existing);
     }
 
     const UpdateEnv& env_;

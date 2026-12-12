@@ -10,6 +10,7 @@
 #include <unistd.h>
 #endif
 
+#include <algorithm>
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
@@ -186,30 +187,69 @@ std::string build_win_cmdline(const std::string& exe, const std::vector<std::str
     return "cmd.exe /d /s /c \"" + inner + "\"";
 }
 
+namespace {
+
+unsigned char ascii_lower(unsigned char c) {
+    return (c >= 'A' && c <= 'Z') ? static_cast<unsigned char>(c - 'A' + 'a') : c;
+}
+
+struct AsciiCaseInsensitiveLess {
+    bool operator()(const std::string& a, const std::string& b) const {
+        const size_t n = std::min(a.size(), b.size());
+        for (size_t i = 0; i < n; i++) {
+            const unsigned char ca = ascii_lower(static_cast<unsigned char>(a[i]));
+            const unsigned char cb = ascii_lower(static_cast<unsigned char>(b[i]));
+            if (ca != cb) return ca < cb;
+        }
+        return a.size() < b.size();
+    }
+};
+
+}  // namespace
+
+std::vector<char> build_win_env_block(const std::vector<std::string>& existing, const std::string& cwd,
+                                      const std::vector<std::pair<std::string, std::string>>& extra) {
+    std::map<std::string, std::string, AsciiCaseInsensitiveLess> entries;
+    for (const std::string& entry : existing) {
+        const size_t eq = entry.find('=');
+        if (eq == std::string::npos || eq == 0) continue;
+        const std::string k = entry.substr(0, eq);
+        entries.erase(k);
+        entries.emplace(k, entry.substr(eq + 1));
+    }
+    if (!cwd.empty()) {
+        entries.erase("PWD");
+        entries.emplace("PWD", cwd);
+    }
+    for (const auto& [k, v] : extra) {
+        entries.erase(k);
+        entries.emplace(k, v);
+    }
+    std::vector<char> block;
+    for (const auto& [k, v] : entries) {
+        block.insert(block.end(), k.begin(), k.end());
+        block.push_back('=');
+        block.insert(block.end(), v.begin(), v.end());
+        block.push_back('\0');
+    }
+    if (block.empty()) block.push_back('\0');
+    block.push_back('\0');
+    return block;
+}
+
 #ifdef _WIN32
 namespace {
 
 std::vector<char> build_win_env(const std::string& cwd, const std::vector<std::pair<std::string, std::string>>& extra) {
-    std::map<std::string, std::string> entries;
+    std::vector<std::string> existing;
     if (LPCH raw = GetEnvironmentStringsA()) {
         for (const char* p = raw; *p;) {
-            const std::string entry(p);
-            p += entry.size() + 1;
-            const size_t eq = entry.find('=');
-            if (eq != std::string::npos && eq > 0) entries[entry.substr(0, eq)] = entry.substr(eq + 1);
+            existing.emplace_back(p);
+            p += existing.back().size() + 1;
         }
         FreeEnvironmentStringsA(raw);
     }
-    if (!cwd.empty()) entries["PWD"] = cwd;
-    for (const auto& [k, v] : extra) entries[k] = v;
-    std::vector<char> block;
-    for (const auto& [k, v] : entries) {
-        const std::string line = k + "=" + v;
-        block.insert(block.end(), line.begin(), line.end());
-        block.push_back('\0');
-    }
-    block.push_back('\0');
-    return block;
+    return build_win_env_block(existing, cwd, extra);
 }
 
 int spawn_agent_win32(const AgentCommand& cmd, const std::string& cwd, std::ostream& err) {

@@ -19,6 +19,7 @@ namespace tona::server {
 inline constexpr size_t kMaxJsonBodyBytes = size_t(32) << 20;
 
 struct ServerOptions {
+    std::string model_path;
     std::string host = "127.0.0.1", dflash_path, mtp_path, api_key;
     int port = tona::kDefaultPort;
     int64_t ctx = 16384;

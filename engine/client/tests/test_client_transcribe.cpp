@@ -122,6 +122,10 @@ void test_upload_and_server_responses() {
     const std::string saved((std::istreambuf_iterator<char>(in)), {});
     EXPECT(saved.contains("[SPEAKER_00] Hello"));
 
+    // --out pointing to an unwritable path (a directory) returns kExitFailed with an error message
+    const RunResult bad_out = exec_cmd({"transcribe", wav_file.string(), "--out", tmp.path().string()}, env);
+    EXPECT(bad_out.code == kExitFailed && bad_out.err.contains("could not write"));
+
     // Empty file fails before upload
     const fs::path empty_file = tmp.path() / "empty.wav";
     {

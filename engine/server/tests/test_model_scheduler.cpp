@@ -427,6 +427,48 @@ void test_watermark_detect_survives_secondary_unload() {
     primary->reset_runtime();
 }
 
+void test_refresh_coresidency_and_count_tokens_turn() {
+    // Finding 6: < 2 slots resets co_resident_ to false; exec_models_refresh refreshes co-residency when added > 0.
+    {
+        ServerContext ctx;
+        ctx.scheduler.set_co_resident(true);
+        refresh_scheduler_co_residency(ctx);
+        EXPECT(!ctx.scheduler.co_resident());
+        SchedulerConfig cfg;
+        cfg.co_resident_override = 1;
+        ctx.scheduler.configure(cfg);
+        ctx.scheduler.set_co_resident(false);
+        ctx.refresh_models = [&] {
+            ctx.pool.add("extra-slot");
+            return size_t{1};
+        };
+        const ControlResponse r = exec_models_refresh(ctx);
+        EXPECT(r.status == 200 && ctx.scheduler.co_resident());
+    }
+    // Finding 7: coding-agent /v1/messages/count_tokens waits while App owns GPU instead of evicting App slot.
+    TestServer ts;
+    httplib::Client cli("127.0.0.1", ts.port);
+    cli.set_read_timeout(5, 0);
+    auto sw = cli.Post("/admin/switch", R"({"model":"ornith-35b"})", "application/json");
+    EXPECT(sw && sw->status == 200);
+    const int unloads_before = ts.unloads_app.load();
+    ts.ctx.scheduler.set_owner(GpuOwner::App, "ornith-35b");
+    std::atomic<int> ct_status{0};
+    std::thread ct([&] {
+        httplib::Client c2("127.0.0.1", ts.port);
+        c2.set_read_timeout(5, 0);
+        auto r = c2.Post("/v1/messages/count_tokens", {{"X-Tona-Project", "my-repo"}},
+                         R"({"model":"coder-iq1_m","messages":[{"role":"user","content":"hi"}]})", "application/json");
+        if (r) ct_status = r->status;
+    });
+    EXPECT(wait_until([&] { return ts.ctx.scheduler.snapshot(false).coding_waiting == 1; }));
+    EXPECT(ts.unloads_app.load() == unloads_before);
+    auto y = cli.Post("/admin/yield", "{}", "application/json");
+    EXPECT(y && y->status == 200);
+    ct.join();
+    EXPECT(ct_status == 503 && ts.ctx.scheduler.owner() == GpuOwner::Coding);
+}
+
 }  // namespace
 
 int main() {
@@ -441,6 +483,7 @@ int main() {
         test_http_yield_and_sse_keepalive();
         test_http_anthropic_guard_and_ping();
         test_watermark_detect_survives_secondary_unload();
+        test_refresh_coresidency_and_count_tokens_turn();
     } catch (const std::exception& e) {
         fprintf(stderr, "model_scheduler: exception: %s\n", e.what());
         return 1;

@@ -57,6 +57,7 @@ json vision_json(const ModelSlot& slot) {
 }
 
 std::string slot_model_id(const ServerContext& ctx, const ModelSlot& slot) {
+    if (ctx.audio_only) return {};
     const SlotIdentity ident = ctx.pool.identity_of(slot);
     return (ident.id.empty() || ident.id == "default") ? model_id() : ident.id;
 }
@@ -335,7 +336,10 @@ ModelFootprint estimate_slot_footprint(const ModelSlot& slot, bool unified) {
 
 void refresh_scheduler_co_residency(ServerContext& ctx) {
     const std::vector<std::shared_ptr<ModelSlot>> slots = ctx.pool.all();
-    if (slots.size() < 2) return;
+    if (slots.size() < 2) {
+        ctx.scheduler.set_co_resident(false);
+        return;
+    }
     const HardwareBudget hw = hardware_budget_from_status(system_status());
     std::vector<ModelFootprint> footprints;
     footprints.reserve(slots.size());

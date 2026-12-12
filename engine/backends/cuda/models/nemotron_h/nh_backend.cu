@@ -149,11 +149,18 @@ public:
         if (drafter_ && has_ring_)
             s.dring.assign(snap_ring_.as<uint8_t>(), snap_ring_.as<uint8_t>() + snap_ring_.bytes());
     }
-    size_t stash_bytes() const override { return run_->stash_bytes(); }
+    size_t stash_bytes() const override {
+        return run_->stash_bytes() + (drafter_ && has_ring_ ? snap_ring_.bytes() : 0);
+    }
     void unstash(const backend::HostSnap& s) override {
         run_->unstash(s);
-        if (drafter_ && s.dring.size() == snap_ring_.bytes())
-            std::memcpy(snap_ring_.as<uint8_t>(), s.dring.data(), s.dring.size()), has_ring_ = true;
+        if (drafter_ && !s.dring.empty() && s.dring.size() == snap_ring_.bytes()) {
+            std::memcpy(snap_ring_.as<uint8_t>(), s.dring.data(), s.dring.size());
+            has_ring_ = true;
+            drafter_->load_ring(snap_ring_.as<uint8_t>());
+        } else if (drafter_) {
+            has_ring_ = false;
+        }
     }
     bool snap_fits(const backend::HostSnap& s) const override {
         return run_->snap_fits(s) && (s.dring.empty() || (drafter_ && s.dring.size() == snap_ring_.bytes()));

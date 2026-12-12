@@ -293,6 +293,67 @@ void test_default_switch_config_no_systemd() {
     EXPECT(static_cast<bool>(bg_sw.restart) && static_cast<bool>(bg_sw.alive));
 }
 
+void test_platform_switch_replaces_same_version() {
+    TempDir dir("updater-platform-switch");
+    TestServer server;
+    const std::string plat_a = "linux-x86_64-hip";
+    const std::string plat_b = "linux-x86_64-cuda";
+    const std::string srv_a = "hip-server-binary-v1";
+    const std::string srv_b = "cuda-server-binary-v1";
+    auto sha_hex = [](const std::string& body) {
+        up::Sha256 h;
+        h.update(body.data(), body.size());
+        const auto d = h.finish();
+        return up::to_hex(d.data(), d.size());
+    };
+
+    FakeRelease rel;
+    rel.version = "0.5.0";
+    rel.seq = 5;
+    rel.manifest = {{"schema", 1},
+                    {"product", "tona"},
+                    {"version", rel.version},
+                    {"seq", rel.seq},
+                    {"released", "2026-11-05T12:00:00Z"},
+                    {"expires", "2027-05-05T12:00:00Z"},
+                    {"commit", std::string(40, 'c')},
+                    {"severity", "normal"},
+                    {"changelog", "Multi-platform test"},
+                    {"files", json::array({{{"path", "bin/tona-server"},
+                                            {"asset", "hip-tona-server"},
+                                            {"platform", plat_a},
+                                            {"size", srv_a.size()},
+                                            {"sha256", sha_hex(srv_a)},
+                                            {"mode", "0755"}},
+                                           {{"path", "bin/tona-server"},
+                                            {"asset", "cuda-tona-server"},
+                                            {"platform", plat_b},
+                                            {"size", srv_b.size()},
+                                            {"sha256", sha_hex(srv_b)},
+                                            {"mode", "0755"}}})}};
+    rel.assets = {{"hip-tona-server", srv_a}, {"cuda-tona-server", srv_b}};
+    rel.sign(main_key());
+    server.serve_latest(rel);
+
+    up::UpdateEnv env = make_env(server, dir.path());
+    env.platform = plat_a;
+    auto chk = up::check_for_update(env);
+    EXPECT(chk.kind == up::CheckOutcome::Kind::Available);
+    auto r1 = up::install_release(env, chk.release, {});
+    EXPECT(r1.ok && !r1.already_installed);
+    EXPECT(read_file((env.layout.current() / "bin/tona-server").string()) == srv_a);
+
+    // Same version, different platform: must stage and replace versions/0.5.0 instead of skipping staging.
+    env.platform = plat_b;
+    auto chk2 = up::check_for_update(env);
+    EXPECT(chk2.kind != up::CheckOutcome::Kind::Failed);
+    auto r2 = up::install_release(env, chk2.release, {});
+    EXPECT(r2.ok && !r2.already_installed);
+    EXPECT(read_file((env.layout.current() / "bin/tona-server").string()) == srv_b);
+    const up::StateResult st = up::load_state(env.layout);
+    EXPECT(st.ok && st.state.platform == plat_b);
+}
+
 }  // namespace
 
 int main() {
@@ -311,5 +372,6 @@ int main() {
         test_unreadable_state_blocks_switching_on();
         test_install_failure_message();
         test_default_switch_config_no_systemd();
+        test_platform_switch_replaces_same_version();
     });
 }

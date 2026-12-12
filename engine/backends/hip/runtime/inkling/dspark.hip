@@ -10,6 +10,7 @@
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/kernels/gemm/gemm.h"
 #include "backends/hip/kernels/matvec/matvec.h"
+#include "backends/hip/platform/graph_raii.h"
 #include "backends/hip/runtime/inkling/dspark.h"
 #include "backends/hip/runtime/inkling/forward.h"
 #include "backends/hip/runtime/inkling/kernels.h"
@@ -325,12 +326,13 @@ void DSpark::capture_draft(const DsparkDraftReq& req) {
         (void)hipGraphExecDestroy(draft_exec_[req.nb]);
         draft_exec_[req.nb] = nullptr;
     }
-    hipGraph_t g = nullptr;
-    HIPCHECK(hipStreamBeginCapture(cap_, hipStreamCaptureModeThreadLocal));
-    draft_body(req, pos_dev_, cap_);
-    HIPCHECK(hipStreamEndCapture(cap_, &g));
-    HIPCHECK(hipGraphInstantiateWithFlags(&draft_exec_[req.nb], g, 0));
-    HIPCHECK(hipGraphDestroy(g));
+    HipGraphHandle g;
+    {
+        HipStreamCaptureGuard cap_guard(cap_, hipStreamCaptureModeThreadLocal);
+        draft_body(req, pos_dev_, cap_);
+        cap_guard.end(g);
+    }
+    HIPCHECK(hipGraphInstantiateWithFlags(&draft_exec_[req.nb], g.get(), 0));
     draft_lm_w_[req.nb] = req.lm_head->w;
     draft_anc_[req.nb] = req.anchor_emb_dev;
 }

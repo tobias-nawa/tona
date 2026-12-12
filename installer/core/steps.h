@@ -35,6 +35,7 @@ struct Target {
     std::string root;      // release: install root, default ~/.local/share/tona
     std::string models_dir, cache_dir;  // release: default <root>/models and <root>/prompt-cache
     std::string unit_dir, bin_dir;      // release: ~/.config/systemd/user and ~/.local/bin
+    std::string conf_file;              // release: default ~/.config/tona/tona.conf (explicit in tests)
     // Base for hardware detection (free space, drive): the repository or the install root
     const std::string& dir() const { return release ? root : repo; }
 };

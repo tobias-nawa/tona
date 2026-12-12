@@ -162,7 +162,7 @@ std::string detect_server_version(const char* argv0) {
 
 void print_server_usage(FILE* out) {
     std::fprintf(out,
-                 "Tona. Usage: tona-server MODEL.gguf [--dflash DRAFTER.gguf | --mtp MTP.gguf] [--host H] [--port P] "
+                 "Tona. Usage: tona-server [MODEL.gguf] [--dflash DRAFTER.gguf | --mtp MTP.gguf] [--host H] [--port P] "
                  "[--ctx N] [--thinking on|off] [--profile FILE] [--api-key-file FILE] [--backend NAME|auto] [--mmproj "
                  "FILE] [--no-vision] [--models-catalog FILE] [--models-dir DIR] [--lazy-load] [--idle-unload S] "
                  "[--idle-exit S] [--allow-no-auth]\n"
@@ -173,7 +173,13 @@ void print_server_usage(FILE* out) {
 
 int parse_server_options(int argc, const char* const* argv, ServerOptions& opt, std::string* err) {
     load_env_defaults(opt);
-    for (int i = 2; i < argc;) {
+    opt.model_path.clear();
+    int i = 1;
+    if (argc >= 2 && argv[1][0] != '-') {
+        opt.model_path = argv[1];
+        i = 2;
+    }
+    for (; i < argc;) {
         const std::string_view a = argv[i];
         if (apply_bool_flag(a, opt)) {
             i++;
