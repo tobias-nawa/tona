@@ -44,7 +44,7 @@ type xlsx struct {
 	budget   *doc.Budget
 	wb       *workbook
 	rels     map[string]string
-	shared   []string
+	shared   []sharedString
 	dateXf   []bool
 	date1904 bool
 }
@@ -183,12 +183,42 @@ func (x *xlsx) readSheet(part string, b *builder) error {
 func (x *xlsx) cell(t *tokens, se xml.StartElement, row []string) ([]string, error) {
 	col := columnOf(attr(se, "r"), len(row))
 	kind, style := attr(se, "t"), attr(se, "s")
-	var v, inline string
 	start := t.depth
+	if col >= maxColumn {
+		return row, skipElement(t, start)
+	}
+	v, inline, err := readCellContent(t, start)
+	if err != nil {
+		return row, err
+	}
+	if col < len(row) {
+		row[col] = x.render(kind, style, v, inline)
+		return row, nil
+	}
+	if err := x.budget.Cells(col - len(row)); err != nil {
+		return row, err
+	}
+	for len(row) < col {
+		row = append(row, "")
+	}
+	return append(row, x.render(kind, style, v, inline)), nil
+}
+
+func skipElement(t *tokens, start int) error {
+	for t.depth >= start {
+		if _, err := t.next(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func readCellContent(t *tokens, start int) (string, string, error) {
+	var v, inline string
 	for t.depth >= start {
 		tok, err := t.next()
 		if err != nil {
-			return row, err
+			return "", "", err
 		}
 		s, ok := tok.(xml.StartElement)
 		if !ok {
@@ -201,19 +231,10 @@ func (x *xlsx) cell(t *tokens, se xml.StartElement, row []string) ([]string, err
 			inline, err = textUnder(t, "rPh")
 		}
 		if err != nil {
-			return row, err
+			return "", "", err
 		}
 	}
-	if col >= maxColumn {
-		return row, nil
-	}
-	if err := x.budget.Cells(max(0, col-len(row))); err != nil {
-		return row, err
-	}
-	for len(row) < col {
-		row = append(row, "")
-	}
-	return append(row, x.render(kind, style, v, inline)), nil
+	return v, inline, nil
 }
 
 // textOf reads the character data of the element whose start was just consumed.
@@ -237,7 +258,10 @@ func (x *xlsx) render(kind, style, v, inline string) string {
 	switch kind {
 	case "s":
 		if i, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && i >= 0 && i < len(x.shared) {
-			return x.shared[i]
+			if x.shared[i].clipped {
+				x.res.Truncated = true
+			}
+			return x.shared[i].text
 		}
 		return ""
 	case "inlineStr":

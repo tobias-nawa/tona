@@ -53,6 +53,7 @@ type odtState struct {
 	para       strings.Builder
 	cellBuf    strings.Builder
 	rowCells   []string
+	rowBytes   int
 	headingLvl int
 	inText     bool
 	inTable    bool
@@ -72,7 +73,7 @@ func parseODTContent(data []byte) (string, error) {
 			return "", fmt.Errorf("parse odt xml: %w", err)
 		}
 		st.step(tok)
-		if st.out.Len() > maxExtractedText {
+		if st.out.Len() >= maxExtractedText {
 			break
 		}
 	}
@@ -80,15 +81,12 @@ func parseODTContent(data []byte) (string, error) {
 }
 
 func (s *odtState) step(tok xml.Token) {
-	switch v := tok.(type) {
-	case xml.StartElement:
-		s.start(v)
-	case xml.EndElement:
-		s.end(v)
-	case xml.CharData:
-		if s.inText {
-			s.para.Write(v)
-		}
+	if se, ok := tok.(xml.StartElement); ok {
+		s.start(se)
+	} else if ee, ok := tok.(xml.EndElement); ok {
+		s.end(ee)
+	} else if cd, ok := tok.(xml.CharData); ok && s.inText {
+		writeCappedUTF8(&s.para, cd, maxExtractedText)
 	}
 }
 
@@ -98,6 +96,7 @@ func (s *odtState) start(se xml.StartElement) {
 		s.inTable, s.tableRows = true, 0
 	case "table-row":
 		s.rowCells = s.rowCells[:0]
+		s.rowBytes = 0
 	case "table-cell":
 		s.inCell = true
 		s.cellBuf.Reset()
@@ -110,18 +109,9 @@ func (s *odtState) start(se xml.StartElement) {
 		s.inText = true
 		s.para.Reset()
 		s.headingLvl = 0
-	case "s":
+	case "s", "tab", "line-break":
 		if s.inText {
-			n := odfRepeat(se, "c")
-			s.para.WriteString(strings.Repeat(" ", min(n, 64)))
-		}
-	case "tab":
-		if s.inText {
-			s.para.WriteByte('\t')
-		}
-	case "line-break":
-		if s.inText {
-			s.para.WriteByte('\n')
+			appendODFInline(&s.para, se, maxExtractedText)
 		}
 	}
 }
@@ -132,7 +122,14 @@ func (s *odtState) end(se xml.EndElement) {
 		s.flushText()
 		s.inText = false
 	case "table-cell":
-		s.rowCells = append(s.rowCells, strings.TrimSpace(s.cellBuf.String()))
+		cell := strings.TrimSpace(s.cellBuf.String())
+		if len(s.rowCells) < maxODSCols && s.rowBytes < maxExtractedText {
+			rem := maxExtractedText - s.rowBytes
+			cell = clipText(cell, rem)
+			s.rowCells = append(s.rowCells, cell)
+			s.rowBytes += len(cell)
+		}
+		s.cellBuf.Reset()
 		s.inCell = false
 	case "table-row":
 		if len(s.rowCells) > 0 {
@@ -155,10 +152,10 @@ func (s *odtState) flushText() {
 		return
 	}
 	if s.inCell {
-		if s.cellBuf.Len() > 0 {
+		if s.cellBuf.Len() > 0 && s.cellBuf.Len() < maxExtractedText {
 			s.cellBuf.WriteByte(' ')
 		}
-		s.cellBuf.WriteString(txt)
+		writeCappedUTF8(&s.cellBuf, []byte(txt), maxExtractedText)
 		return
 	}
 	if s.headingLvl > 0 {
@@ -185,20 +182,21 @@ func extractODP(data []byte) (*Result, error) {
 }
 
 type odpState struct {
-	pages   []Page
-	slide   strings.Builder
-	notes   strings.Builder
-	para    strings.Builder
-	inSlide bool
-	inNotes bool
-	inText  bool
-	name    string
+	pages      []Page
+	slide      strings.Builder
+	notes      strings.Builder
+	para       strings.Builder
+	totalBytes int
+	inSlide    bool
+	inNotes    bool
+	inText     bool
+	name       string
 }
 
 func parseODPContent(data []byte) ([]Page, error) {
 	x := newSafeXML(data)
 	st := &odpState{}
-	for {
+	for st.totalBytes < maxExtractedText {
 		tok, err := x.next()
 		if errors.Is(err, io.EOF) {
 			break
@@ -215,15 +213,12 @@ func parseODPContent(data []byte) ([]Page, error) {
 }
 
 func (s *odpState) step(tok xml.Token) {
-	switch v := tok.(type) {
-	case xml.StartElement:
-		s.start(v)
-	case xml.EndElement:
-		s.end(v)
-	case xml.CharData:
-		if s.inText {
-			s.para.Write(v)
-		}
+	if se, ok := tok.(xml.StartElement); ok {
+		s.start(se)
+	} else if ee, ok := tok.(xml.EndElement); ok {
+		s.end(ee)
+	} else if cd, ok := tok.(xml.CharData); ok && s.inText {
+		writeCappedUTF8(&s.para, cd, maxExtractedText)
 	}
 }
 
@@ -243,17 +238,9 @@ func (s *odpState) start(se xml.StartElement) {
 			s.inText = true
 			s.para.Reset()
 		}
-	case "s":
+	case "s", "tab", "line-break":
 		if s.inText {
-			s.para.WriteString(strings.Repeat(" ", min(odfRepeat(se, "c"), 64)))
-		}
-	case "tab":
-		if s.inText {
-			s.para.WriteByte('\t')
-		}
-	case "line-break":
-		if s.inText {
-			s.para.WriteByte('\n')
+			appendODFInline(&s.para, se, maxExtractedText)
 		}
 	}
 }
@@ -262,10 +249,13 @@ func (s *odpState) end(se xml.EndElement) {
 	switch se.Name.Local {
 	case "h", "p":
 		if txt := strings.TrimSpace(s.para.String()); txt != "" {
+			dst := &s.slide
 			if s.inNotes {
-				s.notes.WriteString(txt + "\n")
-			} else {
-				s.slide.WriteString(txt + "\n")
+				dst = &s.notes
+			}
+			writeCappedUTF8(dst, []byte(txt), maxExtractedText)
+			if dst.Len() < maxExtractedText {
+				dst.WriteByte('\n')
 			}
 		}
 		s.para.Reset()
@@ -281,18 +271,39 @@ func (s *odpState) end(se xml.EndElement) {
 }
 
 func (s *odpState) finishSlide() {
+	rem := maxExtractedText - s.totalBytes
+	if rem <= 0 {
+		return
+	}
 	n := len(s.pages) + 1
 	header := fmt.Sprintf("## Slide %d", n)
 	if s.name != "" {
 		header += " - " + s.name
 	}
 	var sb strings.Builder
-	sb.WriteString(header + "\n\n")
-	sb.WriteString(strings.TrimSpace(s.slide.String()))
+	writeCappedUTF8(&sb, []byte(header+"\n\n"), rem)
+	writeCappedUTF8(&sb, []byte(strings.TrimSpace(s.slide.String())), rem)
 	if notes := strings.TrimSpace(s.notes.String()); notes != "" {
-		sb.WriteString("\n\nSpeaker Notes:\n" + notes)
+		writeCappedUTF8(&sb, []byte("\n\nSpeaker Notes:\n"+notes), rem)
 	}
-	s.pages = append(s.pages, Page{N: n, Text: strings.TrimSpace(sb.String())})
+	text := clipText(strings.TrimSpace(sb.String()), rem)
+	s.totalBytes += len(text)
+	s.pages = append(s.pages, Page{N: n, Text: text})
+}
+
+func appendODFInline(sb *strings.Builder, se xml.StartElement, limit int) {
+	rem := limit - sb.Len()
+	if rem <= 0 {
+		return
+	}
+	switch se.Name.Local {
+	case "s":
+		sb.WriteString(strings.Repeat(" ", min(odfRepeat(se, "c"), 64, rem)))
+	case "tab":
+		sb.WriteByte('\t')
+	case "line-break":
+		sb.WriteByte('\n')
+	}
 }
 
 func odfRepeat(se xml.StartElement, attrName string) int {

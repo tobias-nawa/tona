@@ -210,16 +210,21 @@ func (o *odsReader) readCellParas() (string, error) {
 			return sb.String(), err
 		}
 		if se, ok := tok.(xml.StartElement); ok {
+			rem := maxODSCellBytes - sb.Len()
 			switch se.Name.Local {
 			case "p":
-				if paras > 0 {
+				if paras > 0 && rem > 0 {
 					sb.WriteByte('\n')
 				}
 				paras++
 			case "s":
-				sb.WriteString(strings.Repeat(" ", min(odfRepeat(se, "c"), 64)))
+				if rem > 0 {
+					sb.WriteString(strings.Repeat(" ", min(odfRepeat(se, "c"), 64, rem)))
+				}
 			case "tab":
-				sb.WriteByte('\t')
+				if rem > 0 {
+					sb.WriteByte('\t')
+				}
 			}
 		} else if cd, ok := tok.(xml.CharData); ok {
 			writeCappedUTF8(&sb, cd, maxODSCellBytes)
