@@ -27,6 +27,10 @@ struct Start {
 // Folder the models of this target go to
 std::string models_dir_of(const Target& t);
 
+// Reconciles loaded settings with the active backend module so a stale TONA_BACKEND or explicit --backend resets
+// backend, VRAM budget, and (for non-catalog backends such as cpu) model/drafter before selection and room planning.
+void reconcile_backend(const Options& o, Start& st);
+
 // `interactive`: a fresh machine starts with the default selection of the pages (coding and knowledge); without a
 // screen it starts with the coding recommendation only, because nothing large is installed unasked. On a name that
 // is wrong `err` says what and returns false.

@@ -2,7 +2,7 @@
 
 **Status: budget emulated** on the maintainers' M1 Max 32 GB (hard cap on weights and arena, plus ballast memory), **concept
 only for bandwidth and SSD**. Method: [README.md](README.md#how-the-files-estimate); chips: [mac-chips.md](mac-chips.md).
-Backend: `metal` (experimental).
+Backend: `metal` (supported).
 
 Typical machines (from memory [K]): 16 GB: M1, M2, M3, M4, M5 base, M1 Pro, M2 Pro; 24 GB: M2, M3, M4 base, M4 Pro, M5 Pro.
 

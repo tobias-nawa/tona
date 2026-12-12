@@ -249,6 +249,81 @@ void test_conf_step_clears_optional_keys_and_preserves_client_keys() {
     EXPECT(vals.contains("TONA_CLOSE") && vals.at("TONA_CLOSE") == "stop");
 }
 
+void test_make_start_reconciles_backend_override_and_stale_conf() {
+    TempDir dir("start-reconcile");
+    in::Target t;
+    t.release = true;
+    t.root = (dir.path() / "root").string();
+    t.models_dir = (dir.path() / "models").string();
+    t.cache_dir = (dir.path() / "cache").string();
+    t.conf_file = (dir.path() / "tona.conf").string();
+    fs::create_directories(t.root);
+    std::ofstream(t.conf_file) << "TONA_BACKEND=hip\nTONA_MODEL_ID=coder-iq1_m\nTONA_DRAFTER=mtp\nTONA_VRAM_GB=16\n";
+
+    // Explicit --backend cpu resets model/drafter/vram instead of inheriting hip settings
+    in::Options o_cpu;
+    o_cpu.backend = "cpu";
+    in::Start st_cpu;
+    in::FlowError err;
+    EXPECT(in::make_start(o_cpu, t, false, st_cpu, err));
+    EXPECT(st_cpu.had_conf && st_cpu.settings.backend == "cpu");
+    EXPECT(st_cpu.settings.model == "mini-ornith" && st_cpu.settings.models.empty());
+    EXPECT(st_cpu.settings.drafter == "none" && st_cpu.settings.vram_gb == 0.0);
+
+    // Explicit --backend cuda with stale hip conf reconciles backend and VRAM before selection/release_platform
+    in::Options o_cuda;
+    o_cuda.backend = "cuda";
+    in::Start st_cuda;
+    EXPECT(in::make_start(o_cuda, t, false, st_cuda, err));
+    EXPECT(st_cuda.settings.backend == "cuda" && st_cuda.settings.vram_gb == st_cuda.recommended.vram_gb);
+    in::Hardware linux_h;
+    linux_h.os = "linux";
+    EXPECT(in::release_platform(linux_h, st_cuda.settings) == std::string(tona::update::kPlatformLinuxCuda));
+
+    // Implicit stale TONA_BACKEND disagreeing with active module is reconciled to module alias and recommended VRAM
+    in::Start st_stale;
+    st_stale.module = &in::hip_gfx1200_module();
+    st_stale.recommended.backend = "hip";
+    st_stale.recommended.vram_gb = 16.0;
+    st_stale.recommended.model = "coder-iq1_m";
+    st_stale.settings.backend = "cuda";
+    st_stale.settings.vram_gb = 24.0;
+    st_stale.settings.model = "coder-iq1_m";
+    in::reconcile_backend(in::Options{}, st_stale);
+    EXPECT(st_stale.settings.backend == "hip" && st_stale.settings.vram_gb == 16.0);
+    EXPECT(in::release_platform(linux_h, st_stale.settings) == std::string(tona::update::kPlatformLinux));
+}
+
+void test_checkout_save_clears_model_id_and_persists_backend() {
+    TempDir dir("checkout-save");
+    const std::string repo = dir.path().string();
+
+    in::Settings first;
+    first.model = "coder-iq1_m";
+    first.backend = "hip";
+    EXPECT(in::save(first, repo));
+    const in::Values v1 = in::read_values(in::conf_path(repo));
+    EXPECT(v1.contains("TONA_MODEL_ID") && v1.at("TONA_MODEL_ID") == "coder-iq1_m");
+    EXPECT(v1.contains("TONA_BACKEND") && v1.at("TONA_BACKEND") == "hip");
+    EXPECT(v1.contains("TONA_PROFILE") && v1.at("TONA_PROFILE").ends_with("/work/profile/coder-iq1_m.bin"));
+
+    in::Settings second;
+    second.model.clear();
+    second.models = {"parakeet-ultra"};
+    second.backend = "cuda";
+    EXPECT(in::save(second, repo));
+    const in::Values v2 = in::read_values(in::conf_path(repo));
+    EXPECT(v2.contains("TONA_MODEL_ID") && v2.at("TONA_MODEL_ID").empty());
+    EXPECT(v2.contains("TONA_BACKEND") && v2.at("TONA_BACKEND") == "cuda");
+    EXPECT(v2.contains("TONA_PROFILE") && v2.at("TONA_PROFILE").empty());
+
+    in::Settings defaults;
+    defaults.model = "coder-iq1_m";
+    const in::Settings loaded = in::load(in::conf_path(repo), defaults);
+    EXPECT(loaded.model.empty() && loaded.backend == "cuda");
+    EXPECT(loaded.models == std::vector<std::string>{"parakeet-ultra"});
+}
+
 }  // namespace
 
 int main() {
@@ -261,6 +336,8 @@ int main() {
             test_audio_only_launch_and_models_dir_storage();
             test_release_step_platform_check_and_conf_preserve();
             test_conf_step_clears_optional_keys_and_preserves_client_keys();
+            test_make_start_reconciles_backend_override_and_stale_conf();
+            test_checkout_save_clears_model_id_and_persists_backend();
         });
     });
 }

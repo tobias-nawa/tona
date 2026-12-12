@@ -123,11 +123,14 @@ bool stop_for_uninstall(const Env& env, Control& control, Io& io) {
 
 fs::path normalize_path(const fs::path& p) {
     std::error_code ec;
-    const fs::path c = fs::weakly_canonical(p, ec);
-    return ec ? p.lexically_normal() : c;
+    fs::path n = fs::weakly_canonical(p, ec);
+    if (ec) n = p.lexically_normal();
+    while (!n.has_filename() && n.has_parent_path() && n != n.root_path()) n = n.parent_path();
+    return n;
 }
 
 bool path_inside_root(const fs::path& candidate, const fs::path& root) {
+    if (candidate.empty() || root.empty()) return false;
     const fs::path nc = normalize_path(candidate);
     const fs::path nr = normalize_path(root);
     auto rit = nr.begin();
@@ -138,26 +141,34 @@ bool path_inside_root(const fs::path& candidate, const fs::path& root) {
     return true;
 }
 
-// Guard against deleting filesystem root or home directory if TONA_MODELS_DIR was misconfigured.
-bool safe_custom_models_dir(const fs::path& models_dir) {
+// Guard against deleting filesystem root, home, install root, or shared config/state parents if TONA_MODELS_DIR was
+// misconfigured (such as ~/.local/share, ~/Library/Application Support, or %LOCALAPPDATA%).
+bool safe_custom_models_dir(const Env& env, const fs::path& root, const fs::path& models_dir) {
     if (models_dir.empty()) return false;
     const fs::path norm = normalize_path(models_dir);
     if (norm.empty() || norm == norm.root_path() || !norm.has_relative_path()) return false;
     const std::string home_str = install::home();
     if (!home_str.empty() && norm == normalize_path(fs::path(home_str))) return false;
+    if (path_inside_root(root, norm)) return false;
+    const fs::path conf_dir = fs::path(env.conf).parent_path();
+    if (!conf_dir.empty() && path_inside_root(conf_dir, norm)) return false;
+    const fs::path state_dir(env.state_dir);
+    if (!state_dir.empty() && path_inside_root(state_dir, norm)) return false;
     return true;
 }
 
-std::string check_custom_models_removable(const fs::path& root, const fs::path& models_dir, bool models) {
-    if (!models || models_dir.empty() || path_inside_root(models_dir, root)) return {};
-    if (!safe_custom_models_dir(models_dir)) {
+std::string check_custom_models_removable(const Env& env, const fs::path& root, const fs::path& models_dir,
+                                          bool models) {
+    if (!models || models_dir.empty()) return {};
+    if (path_inside_root(models_dir, root) && normalize_path(models_dir) != normalize_path(root)) return {};
+    if (!safe_custom_models_dir(env, root, models_dir)) {
         return "refusing to remove unsafe models directory: " + models_dir.string();
     }
     return {};
 }
 
-std::string remove_custom_models_dir(const fs::path& root, const fs::path& models_dir) {
-    if (const std::string err = check_custom_models_removable(root, models_dir, true); !err.empty()) return err;
+std::string remove_custom_models_dir(const Env& env, const fs::path& root, const fs::path& models_dir) {
+    if (const std::string err = check_custom_models_removable(env, root, models_dir, true); !err.empty()) return err;
     if (models_dir.empty() || path_inside_root(models_dir, root)) return {};
     std::error_code ec;
     if (!fs::exists(models_dir, ec)) return {};
@@ -166,23 +177,48 @@ std::string remove_custom_models_dir(const fs::path& root, const fs::path& model
     return {};
 }
 
-// Everything in the install directory except the models; with `models` also those and then the directory itself
-std::string remove_installation(const fs::path& root, bool models, [[maybe_unused]] std::ostream& out) {
+std::string remove_dir_preserving(const fs::path& dir, const fs::path& preserve,
+                                  [[maybe_unused]] std::vector<fs::path>& locked) {
     std::error_code ec;
-    [[maybe_unused]] std::vector<fs::path> locked;
-    for (const fs::directory_entry& e : fs::directory_iterator(root, ec)) {
-        if (e.path().filename() == "models" && !models) continue;
-        fs::remove_all(e.path(), ec);
+    for (const fs::directory_entry& e : fs::directory_iterator(dir, ec)) {
+        const fs::path& entry = e.path();
+        const fs::path norm_entry = normalize_path(entry);
+        if (!preserve.empty() && norm_entry == preserve) continue;
+        std::error_code st_ec;
+        const bool is_real_dir = !e.is_symlink(st_ec) && !st_ec && e.is_directory(st_ec) && !st_ec;
+        if (!preserve.empty() && is_real_dir && path_inside_root(preserve, norm_entry)) {
+            if (const std::string err = remove_dir_preserving(entry, preserve, locked); !err.empty()) return err;
+            continue;
+        }
+        fs::remove_all(entry, ec);
 #ifdef _WIN32
-        if (ec) locked.push_back(e.path());  // the running program is in there
+        if (ec) locked.push_back(entry);  // the running program is in there
         ec.clear();
 #else
-        if (ec) return e.path().string() + ": " + ec.message();
+        if (ec) return entry.string() + ": " + ec.message();
 #endif
     }
+    return {};
+}
+
+// Everything in the install directory except the models; with `models` also those and then the directory itself
+std::string remove_installation(const fs::path& root, const fs::path& models_path, bool models,
+                                [[maybe_unused]] std::ostream& out) {
+    fs::path preserve;
+    if (!models) {
+        if (!models_path.empty() && path_inside_root(models_path, root) &&
+            normalize_path(models_path) != normalize_path(root)) {
+            preserve = normalize_path(models_path);
+        } else if (models_path.empty()) {
+            preserve = normalize_path(root / "models");
+        }
+    }
+    std::vector<fs::path> locked;
+    if (const std::string err = remove_dir_preserving(root, preserve, locked); !err.empty()) return err;
 #ifdef _WIN32
     if (!locked.empty()) return remove_later(locked, root, models, out), std::string();
 #endif
+    std::error_code ec;
     if (models) fs::remove(root, ec);  // only when empty
     return {};
 }
@@ -243,7 +279,7 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
     if (!models && io.ask && fs::exists(fs::path(env.models_dir), ec))
         models = io.ask("Also remove the models (" + env.models_dir + ")?");
     const fs::path models_path(env.models_dir);
-    if (const std::string err = check_custom_models_removable(root, models_path, models); !err.empty())
+    if (const std::string err = check_custom_models_removable(env, root, models_path, models); !err.empty())
         return *io.err << "tona: " << err << "\n", kExitFailed;
     if (!stop_for_uninstall(env, control, io)) return kExitFailed;
     disable_autostarts(env, *io.out);
@@ -251,8 +287,8 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
     remove_command_link(root, *io.out);
     remove_desktop_and_path(env, root, *io.out);
     remove_settings(env, *io.out);
-    std::string err = remove_installation(root, models, *io.out);
-    if (err.empty() && models) err = remove_custom_models_dir(root, models_path);
+    std::string err = remove_installation(root, models_path, models, *io.out);
+    if (err.empty() && models) err = remove_custom_models_dir(env, root, models_path);
     if (!err.empty()) return *io.err << "tona: " << err << "\n", kExitFailed;
     *io.out << "removed " << install::native_path(env.root)
             << (models ? " with the models" : ", the models stay in " + install::native_path(env.models_dir)) << "\n";

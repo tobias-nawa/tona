@@ -34,6 +34,7 @@ tona_unit_test(update_manifest SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_upda
     ${TONA_UPDATE_DATA})
 tona_unit_test(update_fetch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_update_fetch.cpp LIBS tona_update)
 tona_unit_test(update_install SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_update_install.cpp LIBS tona_update)
+tona_unit_test(update_replace SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_update_replace.cpp LIBS tona_update)
 tona_unit_test(update_activate SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_update_activate.cpp LIBS tona_update)
 tona_unit_test(update_switch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_update_switch.cpp LIBS tona_update)
 tona_unit_test(update_updater SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_update_updater.cpp LIBS tona_update)
