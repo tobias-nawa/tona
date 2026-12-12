@@ -275,7 +275,7 @@ size_t AudioService::evict_idle_locked(std::chrono::milliseconds max_idle, std::
 
 size_t AudioService::evict_idle(std::chrono::milliseconds max_idle) {
     std::lock_guard lk(mu_);
-    return evict_idle_locked(max_idle, std::chrono::steady_clock::now());
+    return evict_idle_locked(max_idle, now_locked());
 }
 
 void AudioService::unload_all() {
@@ -290,7 +290,7 @@ void AudioService::release_backend(const std::string& id, const std::shared_ptr<
     std::lock_guard lk(mu_);
     if (auto it = cache_.find(id); it != cache_.end() && it->second.backend == backend) {
         if (it->second.in_use > 0) it->second.in_use--;
-        it->second.last_used = std::chrono::steady_clock::now();
+        it->second.last_used = now_locked();
         touch_order_locked(id);
     }
 }
@@ -299,7 +299,7 @@ void AudioService::release_diarizer(const std::shared_ptr<SharedDiarizer>& diar)
     std::lock_guard lk(mu_);
     if (diar_model_ == diar) {
         if (diar_in_use_ > 0) diar_in_use_--;
-        diar_last_used_ = std::chrono::steady_clock::now();
+        diar_last_used_ = now_locked();
     }
 }
 
@@ -360,7 +360,7 @@ AudioResult<AudioService::BackendLease> AudioService::get_backend(const std::str
         res.error = {AudioErrorKind::InvalidInput, "invalid_model", "Audio model identifier is invalid"};
         return res;
     }
-    const auto now = std::chrono::steady_clock::now();
+    const auto now = now_locked();
     if (cfg_.idle_unload.count() > 0) (void)evict_idle_locked(cfg_.idle_unload, now);
     auto borrow_cached = [&](const std::string& id) -> bool {
         auto it = cache_.find(id);
@@ -394,7 +394,7 @@ AudioResult<AudioService::BackendLease> AudioService::get_backend(const std::str
 AudioResult<AudioService::DiarizerLease> AudioService::get_diarizer() {
     std::lock_guard lk(mu_);
     AudioResult<DiarizerLease> res;
-    const auto now = std::chrono::steady_clock::now();
+    const auto now = now_locked();
     if (diar_model_) {
         diar_last_used_ = now;
         diar_in_use_++;
