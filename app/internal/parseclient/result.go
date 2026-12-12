@@ -18,6 +18,7 @@ const (
 	maxWords         = 250_000
 	maxPageImageB64  = 3 << 20
 	maxTotalImageB64 = 9 << 20
+	maxMarkdownBytes = 12 << 20
 )
 
 // Result is what tona-parse writes. Every string is untrusted data from a document: show it, search it, give it to
@@ -125,40 +126,105 @@ func validateSheets(sheets []Sheet) error {
 }
 
 // Markdown renders the result as text with page markers (PDF) or one table per sheet (spreadsheets).
+// Output is capped at maxMarkdownBytes so sparse or wide tables cannot expand quadratically in memory.
 func (r *Result) Markdown() string {
+	const limit = maxMarkdownBytes - 1
 	var sb strings.Builder
 	for _, p := range r.Pages {
-		fmt.Fprintf(&sb, "## Page %d\n\n%s\n\n", p.N, strings.TrimSpace(p.Text))
+		if !writeCappedString(&sb, fmt.Sprintf("## Page %d\n\n", p.N), limit) ||
+			!writeCappedString(&sb, strings.TrimSpace(p.Text), limit) ||
+			!writeCappedString(&sb, "\n\n", limit) {
+			break
+		}
 	}
 	for _, s := range r.Sheets {
-		if s.Name != "" {
-			fmt.Fprintf(&sb, "## Sheet %s\n\n", cellText(s.Name))
+		if sb.Len() >= limit {
+			break
 		}
-		writeTable(&sb, s.Rows)
+		if s.Name != "" {
+			if !writeCappedString(&sb, "## Sheet ", limit) ||
+				!writeCappedString(&sb, cellText(s.Name), limit) ||
+				!writeCappedString(&sb, "\n\n", limit) {
+				break
+			}
+		}
+		if !writeTable(&sb, s.Rows, limit) {
+			break
+		}
 	}
 	return strings.TrimSpace(sb.String()) + "\n"
 }
 
-func writeTable(sb *strings.Builder, rows [][]string) {
+func writeTable(sb *strings.Builder, rows [][]string, limit int) bool {
 	width := 0
 	for _, row := range rows {
 		width = max(width, len(row))
 	}
 	for i, row := range rows {
-		sb.WriteString("|")
-		for c := 0; c < width; c++ {
-			cell := ""
-			if c < len(row) {
-				cell = cellText(row[c])
-			}
-			sb.WriteString(" " + cell + " |")
+		if !writeTableRow(sb, row, width, limit) {
+			return false
 		}
-		sb.WriteString("\n")
-		if i == 0 {
-			sb.WriteString("|" + strings.Repeat(" --- |", width) + "\n")
+		if i == 0 && !writeTableSeparator(sb, width, limit) {
+			return false
 		}
 	}
-	sb.WriteString("\n")
+	return writeCappedString(sb, "\n", limit)
+}
+
+func writeTableRow(sb *strings.Builder, row []string, width, limit int) bool {
+	if !writeCappedString(sb, "|", limit) {
+		return false
+	}
+	for c := 0; c < width; c++ {
+		cell := ""
+		if c < len(row) {
+			cell = cellText(row[c])
+		}
+		if !writeCappedString(sb, " ", limit) ||
+			!writeCappedString(sb, cell, limit) ||
+			!writeCappedString(sb, " |", limit) {
+			return false
+		}
+	}
+	return writeCappedString(sb, "\n", limit)
+}
+
+func writeTableSeparator(sb *strings.Builder, width, limit int) bool {
+	if !writeCappedString(sb, "|", limit) {
+		return false
+	}
+	const seg = " --- |"
+	rem := limit - sb.Len()
+	if rem <= 0 {
+		return false
+	}
+	fit := min(width, rem/len(seg))
+	if fit > 0 {
+		sb.WriteString(strings.Repeat(seg, fit))
+	}
+	if fit < width {
+		return false
+	}
+	return writeCappedString(sb, "\n", limit)
+}
+
+func writeCappedString(sb *strings.Builder, s string, limit int) bool {
+	rem := limit - sb.Len()
+	if rem <= 0 {
+		return false
+	}
+	if len(s) <= rem {
+		sb.WriteString(s)
+		return true
+	}
+	cut := rem
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	if cut > 0 {
+		sb.WriteString(s[:cut])
+	}
+	return false
 }
 
 // cellText makes a cell safe inside a Markdown table row.

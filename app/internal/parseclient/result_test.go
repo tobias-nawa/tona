@@ -8,6 +8,8 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 )
 
 func TestValidateWordBoxes(t *testing.T) {
@@ -107,5 +109,51 @@ func TestDecodeScannedPageImageValidation(t *testing.T) {
 	})
 	if _, err := decode(PDF, oversized); err == nil {
 		t.Fatal("expected oversized page image to be rejected")
+	}
+}
+
+func TestMarkdownQuadraticTableExpansionBounded(t *testing.T) {
+	wideRow := make([]string, 20_000)
+	for i := range wideRow {
+		wideRow[i] = "€"
+	}
+	rows := make([][]string, 20_001)
+	rows[0] = wideRow
+	for i := 1; i < len(rows); i++ {
+		rows[i] = []string{"x"}
+	}
+	res := &Result{
+		Kind:   string(XLSX),
+		Sheets: []Sheet{{Name: "Wide", Rows: rows}},
+	}
+	if err := res.validate(XLSX); err != nil {
+		t.Fatalf("expected wide sheet result to pass validate, got %v", err)
+	}
+	start := time.Now()
+	md := res.Markdown()
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("Markdown took too long: %v", elapsed)
+	}
+	if len(md) == 0 || len(md) > maxMarkdownBytes {
+		t.Fatalf("Markdown len = %d; want in (0, %d]", len(md), maxMarkdownBytes)
+	}
+	if !utf8.ValidString(md) {
+		t.Fatal("Markdown output is not valid UTF-8")
+	}
+}
+
+func TestWriteTableCappedUTF8AndSeparator(t *testing.T) {
+	var sb strings.Builder
+	writeCappedString(&sb, "a€b", 3)
+	if got := sb.String(); got != "a" || !utf8.ValidString(got) {
+		t.Fatalf("writeCappedString cut mid-rune: %q", got)
+	}
+
+	var sep strings.Builder
+	if writeTableSeparator(&sep, 1_000_000, 15) {
+		t.Fatal("expected oversized separator to report truncation")
+	}
+	if sep.Len() > 15 || !utf8.ValidString(sep.String()) {
+		t.Fatalf("separator exceeded cap: len=%d val=%q", sep.Len(), sep.String())
 	}
 }

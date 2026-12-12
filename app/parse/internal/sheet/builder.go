@@ -18,18 +18,29 @@ func (b *builder) add(cells []string, times int) error {
 	for n > 0 && cells[n-1] == "" {
 		n--
 	}
-	if n == 0 {
+	if n == 0 || times <= 0 {
 		return nil
 	}
 	cells = cells[:n]
+	if err := b.budget.Cells(n); err != nil {
+		return err
+	}
 	size := 0
 	for i, c := range cells {
+		// Check remaining text budget before cloning an oversized cell so a wide row cannot spike memory.
+		if len(c) > doc.MaxCellBytes && b.budget.TextRemaining() < doc.MaxCellBytes-3 {
+			return doc.ErrBudget
+		}
 		var cut bool
 		cells[i], cut = doc.Clip(c)
 		b.clipped = b.clipped || cut
+		if err := b.budget.Text(len(cells[i])); err != nil {
+			return err
+		}
 		size += len(cells[i])
 	}
-	for ; times > 0; times-- {
+	b.rows = append(b.rows, append([]string(nil), cells...))
+	for times--; times > 0; times-- {
 		if err := b.budget.Cells(n); err != nil {
 			return err
 		}

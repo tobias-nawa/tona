@@ -88,7 +88,6 @@ func readFallbackSheets(a *extract.SafeArchive, shared []string, dateXf []bool, 
 }
 
 type xmlCell struct {
-	Ref    string
 	Type   string
 	Style  string
 	Value  string
@@ -100,7 +99,9 @@ type worksheetParser struct {
 	dateXf    []bool
 	date1904  bool
 	rows      [][]string
-	cells     []xmlCell
+	row       []string
+	nextCol   int
+	curCol    int
 	cur       xmlCell
 	valBuf    strings.Builder
 	inlineBuf strings.Builder
@@ -144,17 +145,13 @@ func (p *worksheetParser) start(se xml.StartElement) {
 	switch se.Name.Local {
 	case "row":
 		p.inRow = true
-		p.cells = p.cells[:0]
+		clear(p.row)
+		p.row = p.row[:0]
+		p.nextCol = 0
+		p.resetCell()
 	case "c":
 		if p.inRow {
-			p.inCell = true
-			p.cur = xmlCell{
-				Ref:   extract.XMLAttr(se, "r"),
-				Type:  extract.XMLAttr(se, "t"),
-				Style: extract.XMLAttr(se, "s"),
-			}
-			p.valBuf.Reset()
-			p.inlineBuf.Reset()
+			p.startCell(se)
 		}
 	case "v":
 		if p.inCell {
@@ -169,6 +166,32 @@ func (p *worksheetParser) start(se xml.StartElement) {
 			p.inInlineT = true
 		}
 	}
+}
+
+func (p *worksheetParser) startCell(se xml.StartElement) {
+	col := colIndex(extract.XMLAttr(se, "r"))
+	if col < 0 {
+		col = p.nextCol
+	}
+	if col >= maxCols {
+		p.nextCol = maxCols
+		p.resetCell()
+		return
+	}
+	p.nextCol = col + 1
+	p.curCol = col
+	p.inCell = true
+	p.inVal, p.inInline, p.inInlineT = false, false, false
+	p.cur = xmlCell{
+		Type:  extract.XMLAttr(se, "t"),
+		Style: extract.XMLAttr(se, "s"),
+	}
+	p.valBuf.Reset()
+	p.inlineBuf.Reset()
+}
+
+func (p *worksheetParser) resetCell() {
+	p.inCell, p.inVal, p.inInline, p.inInlineT = false, false, false, false
 }
 
 func (p *worksheetParser) charData(cd xml.CharData) {
@@ -192,15 +215,23 @@ func (p *worksheetParser) end(ee xml.EndElement) {
 		if p.inCell {
 			p.cur.Value = p.valBuf.String()
 			p.cur.Inline = p.inlineBuf.String()
-			p.cells = append(p.cells, p.cur)
-			p.inCell, p.inVal, p.inInline, p.inInlineT = false, false, false, false
+			for len(p.row) <= p.curCol {
+				p.row = append(p.row, "")
+			}
+			p.row[p.curCol] = resolveCell(p.cur, p.shared, p.dateXf, p.date1904)
+			p.resetCell()
 		}
 	case "row":
 		if p.inRow {
-			rec := decodeRow(p.cells, p.shared, p.dateXf, p.date1904)
-			if !emptyRow(rec) {
-				p.rows = append(p.rows, rec)
+			if !emptyRow(p.row) {
+				cp := make([]string, len(p.row))
+				copy(cp, p.row)
+				p.rows = append(p.rows, cp)
 			}
+			clear(p.row)
+			p.row = p.row[:0]
+			p.nextCol = 0
+			p.resetCell()
 			p.inRow = false
 		}
 	}
@@ -222,24 +253,6 @@ func writeCapped(sb *strings.Builder, data []byte, limit int) {
 		data = data[:cut]
 	}
 	sb.Write(data)
-}
-
-func decodeRow(cells []xmlCell, shared []string, dateXf []bool, date1904 bool) []string {
-	out := make([]string, 0, len(cells))
-	for _, c := range cells {
-		col := colIndex(c.Ref)
-		if col < 0 {
-			col = len(out)
-		}
-		if col >= maxCols {
-			continue
-		}
-		for len(out) <= col {
-			out = append(out, "")
-		}
-		out[col] = resolveCell(c, shared, dateXf, date1904)
-	}
-	return out
 }
 
 func resolveCell(c xmlCell, shared []string, dateXf []bool, date1904 bool) string {
@@ -288,6 +301,9 @@ func colIndex(ref string) int {
 			found = true
 		} else {
 			break
+		}
+		if col > maxCols {
+			return maxCols
 		}
 	}
 	if !found {

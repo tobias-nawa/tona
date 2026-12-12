@@ -108,6 +108,11 @@ func (b *Budget) Text(n int) error {
 	return nil
 }
 
+// TextRemaining reports how many text bytes remain before MaxText is exceeded.
+func (b *Budget) TextRemaining() int {
+	return max(0, MaxText-b.text)
+}
+
 // Cells charges n cells.
 func (b *Budget) Cells(n int) error {
 	b.cells += n

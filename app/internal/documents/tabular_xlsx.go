@@ -123,7 +123,6 @@ func (p *xlsxSharedStringsParser) end(local string) {
 }
 
 type xlsxCell struct {
-	Ref    string
 	Type   string
 	Value  string
 	Inline string
@@ -132,7 +131,9 @@ type xlsxCell struct {
 type xlsxSheetParser struct {
 	shared    []string
 	rows      [][]string
-	cells     []xlsxCell
+	row       []string
+	nextCol   int
+	curCol    int
 	cur       xlsxCell
 	valBuf    strings.Builder
 	inlineBuf strings.Builder
@@ -176,13 +177,13 @@ func (p *xlsxSheetParser) start(se xml.StartElement) {
 	switch se.Name.Local {
 	case "row":
 		p.inRow = true
-		p.cells = p.cells[:0]
+		clear(p.row)
+		p.row = p.row[:0]
+		p.nextCol = 0
+		p.resetCell()
 	case "c":
 		if p.inRow {
-			p.inCell = true
-			p.cur = xlsxCell{Ref: extract.XMLAttr(se, "r"), Type: extract.XMLAttr(se, "t")}
-			p.valBuf.Reset()
-			p.inlineBuf.Reset()
+			p.startCell(se)
 		}
 	case "v":
 		if p.inCell {
@@ -197,6 +198,29 @@ func (p *xlsxSheetParser) start(se xml.StartElement) {
 			p.inInlineT = true
 		}
 	}
+}
+
+func (p *xlsxSheetParser) startCell(se xml.StartElement) {
+	col := xlsxColIndex(extract.XMLAttr(se, "r"))
+	if col < 0 {
+		col = p.nextCol
+	}
+	if col >= maxTabularCols {
+		p.nextCol = maxTabularCols
+		p.resetCell()
+		return
+	}
+	p.nextCol = col + 1
+	p.curCol = col
+	p.inCell = true
+	p.inVal, p.inInline, p.inInlineT = false, false, false
+	p.cur = xlsxCell{Type: extract.XMLAttr(se, "t")}
+	p.valBuf.Reset()
+	p.inlineBuf.Reset()
+}
+
+func (p *xlsxSheetParser) resetCell() {
+	p.inCell, p.inVal, p.inInline, p.inInlineT = false, false, false, false
 }
 
 func (p *xlsxSheetParser) charData(cd xml.CharData) {
@@ -220,14 +244,23 @@ func (p *xlsxSheetParser) end(ee xml.EndElement) {
 		if p.inCell {
 			p.cur.Value = p.valBuf.String()
 			p.cur.Inline = p.inlineBuf.String()
-			p.cells = append(p.cells, p.cur)
-			p.inCell, p.inVal, p.inInline, p.inInlineT = false, false, false, false
+			for len(p.row) <= p.curCol {
+				p.row = append(p.row, "")
+			}
+			p.row[p.curCol] = resolveXLSXCell(p.cur, p.shared)
+			p.resetCell()
 		}
 	case "row":
 		if p.inRow {
-			if rec := decodeXLSXRow(p.cells, p.shared); !rowIsEmpty(rec) {
-				p.rows = append(p.rows, rec)
+			if !rowIsEmpty(p.row) {
+				cp := make([]string, len(p.row))
+				copy(cp, p.row)
+				p.rows = append(p.rows, cp)
 			}
+			clear(p.row)
+			p.row = p.row[:0]
+			p.nextCol = 0
+			p.resetCell()
 			p.inRow = false
 		}
 	}
@@ -249,24 +282,6 @@ func writeCapped(sb *strings.Builder, data []byte, limit int) {
 		data = data[:cut]
 	}
 	sb.Write(data)
-}
-
-func decodeXLSXRow(cells []xlsxCell, shared []string) []string {
-	out := make([]string, 0, len(cells))
-	for _, c := range cells {
-		col := xlsxColIndex(c.Ref)
-		if col < 0 {
-			col = len(out)
-		}
-		if col >= maxTabularCols {
-			continue
-		}
-		for len(out) <= col {
-			out = append(out, "")
-		}
-		out[col] = resolveXLSXCell(c, shared)
-	}
-	return out
 }
 
 func resolveXLSXCell(c xlsxCell, shared []string) string {
@@ -296,6 +311,9 @@ func xlsxColIndex(ref string) int {
 			found = true
 		} else {
 			break
+		}
+		if col > maxTabularCols {
+			return maxTabularCols
 		}
 	}
 	if !found {

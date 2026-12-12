@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/app/internal/extract"
@@ -102,5 +103,36 @@ func TestParseTabularXLSXClipsUTF8OnBoundary(t *testing.T) {
 		if out != want {
 			t.Fatalf("col %d len=%d; want %d", i, len(out), len(want))
 		}
+	}
+}
+
+func TestParseTabularXLSXBoundsPerRowCellsAndDuplicateRefs(t *testing.T) {
+	var sheetXML strings.Builder
+	sheetXML.WriteString(`<worksheet><sheetData><row>`)
+	sheetXML.WriteString(`<c r="A1"><v>first</v></c><c r="B1"><v>second</v></c><c><v>third</v></c>`)
+	for i := 0; i < 100_000; i++ {
+		sheetXML.WriteString(`<c/>`)
+	}
+	for i := 0; i < 10_000; i++ {
+		sheetXML.WriteString(`<c r="A1"><v>final</v></c>`)
+	}
+	sheetXML.WriteString(`</row></sheetData></worksheet>`)
+
+	raw := buildXLSXZipEntries(t, map[string]string{
+		"xl/worksheets/sheet1.xml": sheetXML.String(),
+	})
+	start := time.Now()
+	rows, err := ParseTabularXLSX(raw)
+	if err != nil {
+		t.Fatalf("ParseTabularXLSX failed: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("ParseTabularXLSX took too long: %v", elapsed)
+	}
+	if len(rows) != 1 || len(rows[0]) > maxTabularCols {
+		t.Fatalf("unexpected row dimensions: rows=%d cols=%d", len(rows), len(rows[0]))
+	}
+	if len(rows[0]) < 3 || rows[0][0] != "final" || rows[0][1] != "second" || rows[0][2] != "third" {
+		t.Fatalf("unexpected row prefix: %q", rows[0][:min(len(rows[0]), 5)])
 	}
 }

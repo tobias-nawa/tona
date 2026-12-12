@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/app/internal/extract"
@@ -96,5 +97,44 @@ func TestChartsXLSXClipsUTF8OnBoundary(t *testing.T) {
 	writeCapped(&streamed, []byte("€"), maxXLSXCellBytes)
 	if out := streamed.String(); !utf8.ValidString(out) || strings.ContainsRune(out, '\uFFFD') || out != streamPrefix {
 		t.Fatalf("streamed writeCapped len=%d valid=%v; want %d", len(out), utf8.ValidString(out), len(streamPrefix))
+	}
+}
+
+func TestChartsXLSXBoundsPerRowCellsAndDuplicateRefs(t *testing.T) {
+	var sheetXML strings.Builder
+	sheetXML.WriteString(`<worksheet><sheetData><row>`)
+	sheetXML.WriteString(`<c r="A1"><v>first</v></c><c r="B1"><v>second</v></c><c><v>third</v></c>`)
+	for i := 0; i < 100_000; i++ {
+		sheetXML.WriteString(`<c/>`)
+	}
+	for i := 0; i < 10_000; i++ {
+		sheetXML.WriteString(`<c r="A1"><v>final</v></c>`)
+	}
+	sheetXML.WriteString(`</row></sheetData></worksheet>`)
+
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	writeZipEntry(t, zw, "xl/worksheets/sheet1.xml", sheetXML.String())
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	wb, err := ParseWorkbook("wide.xlsx", buf.Bytes())
+	if err != nil {
+		t.Fatalf("ParseWorkbook failed: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("ParseWorkbook took too long: %v", elapsed)
+	}
+	if len(wb.Sheets) != 1 {
+		t.Fatalf("got %d sheets, want 1", len(wb.Sheets))
+	}
+	hdr := wb.Sheets[0].Headers
+	if len(hdr) > maxCols {
+		t.Fatalf("len(Headers) = %d; want <= %d", len(hdr), maxCols)
+	}
+	if len(hdr) < 3 || hdr[0] != "final" || hdr[1] != "second" || hdr[2] != "third" {
+		t.Fatalf("unexpected headers prefix: %q", hdr[:min(len(hdr), 5)])
 	}
 }

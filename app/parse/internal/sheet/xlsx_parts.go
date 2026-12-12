@@ -7,6 +7,8 @@ import (
 	"io"
 	"strconv"
 	"strings"
+
+	"github.com/tobias-nawa/tona/parse/internal/doc"
 )
 
 // sheetRef is one <sheet> of workbook.xml.
@@ -68,10 +70,16 @@ func parseRels(r io.Reader) (map[string]string, error) {
 
 const maxSharedBytes = 64 << 20
 
-// parseSharedStrings returns the shared string table; its total size is capped.
-func parseSharedStrings(r io.Reader) ([]string, error) {
+type sharedString struct {
+	text    string
+	clipped bool
+}
+
+// parseSharedStrings returns the shared string table; each entry is clipped once to doc.MaxCellBytes and the total
+// size is capped.
+func parseSharedStrings(r io.Reader) ([]sharedString, error) {
 	t := newTokens(r)
-	var out []string
+	var out []sharedString
 	total := 0
 	for {
 		tok, err := t.next()
@@ -86,11 +94,12 @@ func parseSharedStrings(r io.Reader) ([]string, error) {
 			if err != nil {
 				return out, err
 			}
-			total += len(s)
+			clippedText, clipped := doc.Clip(s)
+			total += len(clippedText)
 			if total > maxSharedBytes {
 				return out, errTooBig
 			}
-			out = append(out, s)
+			out = append(out, sharedString{text: clippedText, clipped: clipped})
 		}
 	}
 }
@@ -116,7 +125,7 @@ func textUnder(t *tokens, skip string) (string, error) {
 			}
 		case xml.CharData:
 			if inT != 0 && skipAt == 0 {
-				sb.Write(v)
+				writeCappedBytes(&sb, v, doc.MaxCellBytes*2)
 			}
 		case xml.EndElement:
 			if t.depth < start {
@@ -130,6 +139,17 @@ func textUnder(t *tokens, skip string) (string, error) {
 			}
 		}
 	}
+}
+
+func writeCappedBytes(sb *strings.Builder, data []byte, limit int) {
+	rem := limit - sb.Len()
+	if rem <= 0 {
+		return
+	}
+	if len(data) > rem {
+		data = data[:rem]
+	}
+	sb.Write(data)
 }
 
 // parseStyles returns, per cell format index, whether it shows a date or time.

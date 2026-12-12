@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func buildISOBMFFWithISPE(w, h uint32) []byte {
@@ -137,4 +138,95 @@ func TestOpenSafeZipClampsForgedCompressedSize64(t *testing.T) {
 	if _, err := OpenSafeZip(raw); err == nil {
 		t.Fatal("expected ErrZipBomb even with forged huge CompressedSize64")
 	}
+}
+
+func buildStoredZip(t *testing.T, name, body string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	hdr := &zip.FileHeader{Name: name, Method: zip.Store}
+	w, err := zw.CreateHeader(hdr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestODFAndODSCapSpaceTabParagraphAmplification(t *testing.T) {
+	const odfNS = `xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" ` +
+		`xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" ` +
+		`xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" ` +
+		`xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"`
+
+	t.Run("ODS", func(t *testing.T) {
+		var xmlDoc strings.Builder
+		xmlDoc.WriteString(`<?xml version="1.0" encoding="UTF-8"?><office:document-content ` + odfNS + `>` +
+			`<office:body><office:spreadsheet><table:table table:name="Amp"><table:table-row><table:table-cell>` +
+			`<text:p>start`)
+		for i := 0; i < 4000; i++ {
+			xmlDoc.WriteString(`<text:s text:c="64"/><text:tab/></text:p><text:p>`)
+		}
+		xmlDoc.WriteString(`end</text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>`)
+		sheets, err := ExtractODSSheets(buildStoredZip(t, "content.xml", xmlDoc.String()))
+		if err != nil {
+			t.Fatalf("ExtractODSSheets: %v", err)
+		}
+		if len(sheets) != 1 || len(sheets[0].Rows) != 1 || len(sheets[0].Rows[0]) != 1 {
+			t.Fatalf("unexpected ODS shape: %+v", sheets)
+		}
+		cell := sheets[0].Rows[0][0]
+		if len(cell) == 0 || len(cell) > maxODSCellBytes || !utf8.ValidString(cell) {
+			t.Fatalf("ODS cell len=%d valid=%v; want in (0, %d]", len(cell), utf8.ValidString(cell), maxODSCellBytes)
+		}
+	})
+
+	// 150,000 * 65 bytes (~9.75 MiB) would exceed maxExtractedText (8 MiB) without per-paragraph caps.
+	ampRun := strings.Repeat(`<text:s text:c="64"/><text:tab/>`, 150_000)
+
+	t.Run("ODT", func(t *testing.T) {
+		xmlDoc := `<?xml version="1.0" encoding="UTF-8"?><office:document-content ` + odfNS + `>` +
+			`<office:body><office:text><text:p>start` + ampRun + `end</text:p></office:text></office:body></office:document-content>`
+		res, err := extractODT(buildStoredZip(t, "content.xml", xmlDoc))
+		if err != nil {
+			t.Fatalf("extractODT: %v", err)
+		}
+		if len(res.Pages) != 1 {
+			t.Fatalf("got %d pages, want 1", len(res.Pages))
+		}
+		got := res.Pages[0].Text
+		if len(got) == 0 || len(got) > maxExtractedText || !utf8.ValidString(got) {
+			t.Fatalf("ODT text len=%d valid=%v; want in (0, %d]", len(got), utf8.ValidString(got), maxExtractedText)
+		}
+	})
+
+	t.Run("ODP", func(t *testing.T) {
+		xmlDoc := `<?xml version="1.0" encoding="UTF-8"?><office:document-content ` + odfNS + `>` +
+			`<office:body><office:presentation><draw:page draw:name="Amp"><draw:frame><draw:text-box>` +
+			`<text:p>start` + ampRun + `end</text:p>` +
+			`<text:p>second` + strings.Repeat(`<text:s text:c="64"/><text:line-break/>`, 20_000) + `tail</text:p>` +
+			`</draw:text-box></draw:frame></draw:page></office:presentation></office:body></office:document-content>`
+		res, err := extractODP(buildStoredZip(t, "content.xml", xmlDoc))
+		if err != nil {
+			t.Fatalf("extractODP: %v", err)
+		}
+		if len(res.Pages) == 0 {
+			t.Fatal("expected at least 1 slide")
+		}
+		total := 0
+		for _, p := range res.Pages {
+			if !utf8.ValidString(p.Text) {
+				t.Fatalf("slide %d is not valid UTF-8", p.N)
+			}
+			total += len(p.Text)
+		}
+		if total == 0 || total > maxExtractedText {
+			t.Fatalf("ODP total len=%d; want in (0, %d]", total, maxExtractedText)
+		}
+	})
 }
