@@ -29,8 +29,7 @@ finding counts. Never omit a failed or skipped check; record `skipped` with the 
 
 | Domain | Command | What it verifies |
 |---|---|---|
-| Go vulnerabilities (`app`) | `python3 tools/gates/go.py vuln` | `govulncheck` on `app/` Go stdlib and modules |
-| Go vulnerabilities (`parse`) | `scripts/go.sh -C app/parse run golang.org/x/vuln/cmd/govulncheck@<pin> ./...` | `govulncheck` on `app/parse/` (pin in `toolchain/go.toml`) |
+| Go vulnerabilities (`app`, `app/parse`) | `python3 tools/gates/go.py vuln` | `govulncheck` on `app/` and `app/parse/` Go stdlib and modules |
 | Go static and race checks | `python3 tools/gates/go.py vet` and `scripts/go.sh -C app test -race -count=1 ./...` and `scripts/go.sh -C app/parse test -race -count=1 ./...` | Cross-OS `go vet` and runtime data races |
 | Secrets scan | `work/venv-tools/bin/pre-commit run gitleaks --all-files` and `work/venv-tools/bin/pre-commit run gitleaks-history --hook-stage manual` | Secrets in working tree and full git history |
 | Workflow security | `work/venv-tools/bin/pre-commit run zizmor --all-files` and `work/venv-tools/bin/pre-commit run actionlint --all-files` and `python3 tools/gates/workflows.py` | Action injection, unpinned actions, excessive permissions, self-hosted runners |

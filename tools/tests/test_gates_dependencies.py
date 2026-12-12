@@ -64,8 +64,11 @@ def test_pre_commit_branch_or_floating_rev_fails(rev):
 
 
 def test_pre_commit_unpinned_additional_dependency_fails():
-    text = "repos:\n  - repo: local\n    hooks:\n      - additional_dependencies: [lizard, 'foo>=1']\n"
-    assert len(dependencies.pre_commit_file("c", text)[1]) == 2
+    text = (
+        "repos:\n  - repo: local\n    hooks:\n"
+        "      - additional_dependencies: [lizard, 'foo>=1', 'evil==*', 'evil==1.*']\n"
+    )
+    assert len(dependencies.pre_commit_file("c", text)[1]) == 4
 
 
 def test_pre_commit_block_sequence_additional_dependencies():
@@ -141,6 +144,39 @@ def test_gradle_catalog_unpinned_or_broken_ref_fails(old, new, fragment):
     assert any(fragment in p for p in problems)
 
 
+def test_gradle_catalog_bom_module_form_and_malformed_plugins():
+    bom_mod = """[versions]
+composeBom = "2026.02.01"
+
+[libraries]
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-ui = { module = "androidx.compose.ui:ui" }
+"""
+    names, problems = dependencies.gradle_catalog_file("libs.versions.toml", bom_mod)
+    assert names == ["androidx.compose:compose-bom", "androidx.compose.ui:ui"]
+    assert problems == []
+
+    bad_plugins = """[plugins]
+missing-id = { version = "1.2.3" }
+bad-str = "no-colon"
+bad-type = 42
+"""
+    _, problems = dependencies.gradle_catalog_file("libs.versions.toml", bad_plugins)
+    assert len(problems) == 3
+
+
+def test_gradle_wrapper_properties_requires_sha256():
+    good = (
+        f"distributionUrl=https\\://services.gradle.org/distributions/gradle-9.5.0-bin.zip\n"
+        f"distributionSha256Sum={HASH}\n"
+    )
+    assert dependencies.gradle_wrapper_file("gradle-wrapper.properties", good) == (["gradle"], [])
+    no_hash = "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.5.0-bin.zip\n"
+    assert any("distributionSha256Sum" in p for p in dependencies.gradle_wrapper_file("p", no_hash)[1])
+    bad_hash = no_hash + "distributionSha256Sum=deadbeef\n"
+    assert any("distributionSha256Sum" in p for p in dependencies.gradle_wrapper_file("p", bad_hash)[1])
+
+
 def test_workflow_actions_must_be_pinned_to_a_sha():
     text = (
         f"      - uses: actions/checkout@{SHA} # v7\n"
@@ -160,8 +196,9 @@ def test_cmake_fetch_needs_a_sha_or_a_url_hash():
     by_hash = f"FetchContent_Declare(b URL https://x/y.tgz URL_HASH SHA256={HASH})\n"
     tag = "FetchContent_Declare(c GIT_REPOSITORY https://x GIT_TAG v1.2.3)\n"
     branch = "ExternalProject_Add(d GIT_REPOSITORY https://x GIT_TAG main)\n"
+    spaced_lower = "fetchcontent_declare (e GIT_REPOSITORY https://x GIT_TAG main)\n"
     assert dependencies.cmake_file("C", good + by_hash) == (["a", "b"], [])
-    assert len(dependencies.cmake_file("C", tag + branch)[1]) == 2
+    assert len(dependencies.cmake_file("C", tag + branch + spaced_lower)[1]) == 3
 
 
 def test_models_need_revision_sha_hashes_and_a_license():

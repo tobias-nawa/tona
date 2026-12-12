@@ -110,7 +110,7 @@ repos:
         name: no hidden characters or comments in agent-facing files
         language: python
         entry: python tools/gates/hidden_chars.py
-        files: ^(.*/)?(AGENTS|CLAUDE|GEMINI|SKILL)\.md$|^(\.claude|\.agents|\.cursor|\.github/skills|\.github/ISSUE_TEMPLATE|tools/agent_files|data/modeldb|bench|scripts)/|^\.github/PULL_REQUEST_TEMPLATE|^docs/contribute/optimize-for-your-hardware\.md$
+        files: ^(.*/)?(AGENTS|CLAUDE|GEMINI|SKILL)\.md$|^(\.claude|\.agents|\.cursor|\.github/skills|\.github/ISSUE_TEMPLATE|tools/agent_files|data/modeldb|bench|scripts)/|^\.github/PULL_REQUEST_TEMPLATE|^\.github/copilot-instructions\.md$|^docs/contribute/optimize-for-your-hardware\.md$
 
       # Every dependency pinned (hash, SHA, exact tag) and listed with its licence in docs/contribute/licenses.md (tools/gates/dependencies.py).
       - id: dependencies
@@ -118,7 +118,7 @@ repos:
         language: python
         entry: python tools/gates/dependencies.py
         pass_filenames: false
-        files: ^(.*requirements.*\.txt|.*\.lock|\.pre-commit-config\.yaml|\.github/workflows/.*|.*CMakeLists\.txt|.*\.cmake|toolchain/(models|go|pdfium)\.toml|app/uitest/browser\.lock\.toml|tools/coder_requant/sources\.toml|mobile/android/gradle/libs\.versions\.toml|.*go\.(mod|sum)|bench/.*Containerfile.*|engine/third_party/.*|docs/contribute/licenses\.md)$
+        files: ^(.*requirements.*\.txt|.*\.lock|\.pre-commit-config\.yaml|\.github/workflows/.*|.*CMakeLists\.txt|.*\.cmake|toolchain/(models|go|pdfium)\.toml|app/uitest/browser\.lock\.toml|tools/coder_requant/sources\.toml|mobile/android/gradle/(libs\.versions\.toml|wrapper/gradle-wrapper\.properties)|.*go\.(mod|sum)|bench/.*Containerfile.*|engine/third_party/.*|docs/contribute/licenses\.md)$
 
       # The paths that steer agents and run code stay with the maintainer in .github/CODEOWNERS (tools/gates/codeowners.py).
       - id: codeowners

@@ -23,6 +23,9 @@ SKILL.md                                   @tobias-nawa
 /tools/pr_bot.py                           @tobias-nawa
 /tools/issue_bot.py                        @tobias-nawa
 /tools/author_verified.py                  @tobias-nawa
+/tools/select_rules.py                     @tobias-nawa
+/tools/select_checks.py                    @tobias-nawa
+/tools/hw_status_report.py                 @tobias-nawa
 /.pre-commit-config.yaml                   @tobias-nawa
 /justfile                                  @tobias-nawa
 /ruff.toml                                 @tobias-nawa

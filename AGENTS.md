@@ -92,10 +92,10 @@ Every commit, `just lint`, and CI enforce automated gates (`.pre-commit-config.y
   nesting depth `<= 5`, `<= 60` files per dir in `engine/` and `installer/`. Split GPU code into headers and pass kernel
   args in a struct (`engine/third_party/` exempt).
 - **Comments:** explain why, not what; cite sources for magic numbers; `TODO(#n)` only; no banners or dead code.
-- **Checks:** `clang-format`, `clang-tidy`, `ruff`, `gofmt`/`go vet`/`govulncheck`, `shellcheck`, `openmp`, `md_links`,
-  `agent_files` (sync + byte-size caps), `hidden_chars`, `arch_isolation`, `layers`, `modeldb_sync`,
-  `list_iter_move_only`, `sqlite_open`, `mobile_i18n`, `case_collisions`, `spdx`, `english`, `gitleaks`,
-  `actionlint`/`zizmor`, `dependencies`, `codeowners`, `commit_trailers`, `pr_title`/`pr_text`, `prior_art`.
+- **Checks:** `clang-format`, `clang-tidy`, `ruff`, `gofmt`/`go vet`/`govulncheck`, `go_safety`, `shellcheck`, `openmp`,
+  `md_links`, `agent_files` (sync + byte-size caps), `hidden_chars`, `arch_isolation`, `layers`, `modeldb_sync`,
+  `list_iter_move_only`, `sqlite_open`, `conflict_markers`, `mobile_i18n`, `case_collisions`, `spdx`, `english`,
+  `gitleaks`, `actionlint`/`zizmor`, `dependencies`, `codeowners`, `commit_trailers`, `pr_title`/`pr_text`, `prior_art`.
 
 ## Build and test
 

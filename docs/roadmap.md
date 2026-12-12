@@ -5,13 +5,11 @@ Planned work for the next 12 months (2026 to 2027) and areas Tona does not inten
 ## Current baseline (v1.0.0)
 
 - Seven supported models across AMD HIP (`gfx1101`/`gfx1200`/`gfx1201`), NVIDIA CUDA (`sm_80`/`sm_86`/`sm_89`/`sm_120`), and Apple Silicon Metal (`M1` to `M5`) ([README.md](../README.md#models)).
-- Guided setup (`tona setup`), OpenAI and Anthropic HTTP APIs (`tona-server`), coding agent launchers (`tona claude`, `opencode`, `junie`, `pi`), and local chat and Markdown notes (`tona-app`).
+- Guided setup (`tona setup`), OpenAI and Anthropic HTTP APIs (`tona-server`), coding agent launchers (`tona claude`, `opencode`, `junie`, `pi`), local chat, Markdown notes, local document parsing/OCR and inbox (`tona-app`, `tona-parse`), and scheduled jobs and reminders (`tona-agent`).
 - Hardware-signed releases (offline YubiKey 5 PIV minisign, Apple Developer ID notarization, Microsoft Azure Artifact Signing) and reproducible Linux release verification ([CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md)).
 
 ## Next 3 to 6 months (v1.1 to v1.2)
 
-- Local documents: PDF and scan text extraction with page coordinates (`#277`), local OCR model evaluation (`#275`), schema-checked field extraction (`#278`), document inbox and indexed search, deadlines, duplicate handling, and invoice line items in `tona-app` (`#274`, `#276`, `#279` to `#283`).
-- Scheduled jobs and reminders: lightweight `tona-agent` clock and job store that runs without keeping a model loaded, OS notifications, and approved tool schedules (`#287` to `#289`, `#292`).
 - Engine responsiveness and quality: yield between layers during layered prefill chunks (`#205`), raise host unit-test statement coverage above 80% across C++ and Python, and add standard CMake `install` targets (`DESTDIR` and `CMAKE_INSTALL_PREFIX`).
 - Package distribution: publish Homebrew Tap formulas and WinGet manifests generated from signed release checksums (`scripts/release-packaging.py`).
 

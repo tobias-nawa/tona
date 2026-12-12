@@ -42,7 +42,7 @@ SCOPES = (
 )  # fmt: skip
 MAX_SUBJECT = 100
 TITLE = re.compile(
-    r"^(?P<type>[a-z]+)(?:\((?P<scope>[^()\s]*)\))?(?P<bang>!)?: (?P<subject>.+?)(?P<refs>(?: \(#[0-9]+\))*)$"
+    r"^(?P<type>[a-z]+)(?:\((?P<scope>[^()\s]*)\))?(?P<bang>!)?: (?P<subject>\S.*?)(?P<refs>(?: \(#[0-9]+\))*)$"
 )
 REF = re.compile(r"\(#([0-9]+)\)")
 BREAKING_PARAGRAPH = re.compile(r"^BREAKING[ -]CHANGE:[ \t]*\S", re.MULTILINE)
@@ -80,6 +80,8 @@ def parse(title: str, body: str = "") -> tuple[Title | None, list[str]]:
 
 def subject_problems(subject: str) -> list[str]:
     problems = []
+    if subject != subject.strip():
+        problems.append("the subject has no leading or trailing whitespace")
     if NON_ASCII.search(subject):
         problems.append("the subject is English plain text: no non-ASCII characters")
     if len(subject) > MAX_SUBJECT:

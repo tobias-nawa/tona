@@ -53,7 +53,7 @@ Details: [installer.md](use/installer.md).
 | GPU | AMD Radeon RX 7700 XT / 9060 XT / 9070 / 9070 XT (8 GB VRAM or more, 16 GB+ recommended), amdgpu driver, access to `/dev/kfd` (group `render`) |
 | RAM | 16 GB or more (32–64 GB recommended for larger MoE models) |
 | Disk | 8 GB to 58 GB depending on the models chosen; setup shows the total and checks free space before downloading |
-| System | x86-64 Linux with systemd (user unit); glibc, libstdc++, libgomp and OpenSSL from the distribution |
+| System | x86-64 Linux with systemd (user unit); glibc, libstdc++, and libgcc_s from the distribution (OpenSSL 3 is linked statically; OpenMP is bundled in `runtime/`) |
 
 #### Linux, NVIDIA
 
@@ -64,7 +64,7 @@ Uses the same single Linux download command above ([cuda.md](backends/cuda.md)).
 | GPU | NVIDIA RTX 30 / 40 / 50 series, 8 GB VRAM or more (12–16 GB+ recommended), current NVIDIA driver (`nvidia-smi`) |
 | RAM | 16 GB or more (32–64 GB recommended for larger MoE models) |
 | Disk | 8 GB to 58 GB depending on the models chosen; setup shows the total and checks free space before downloading |
-| System | x86-64 Linux with systemd (user unit); glibc, libstdc++, libgomp and OpenSSL from the distribution; no CUDA Toolkit needed |
+| System | x86-64 Linux with systemd (user unit); glibc, libstdc++, and libgcc_s from the distribution (OpenSSL 3 is linked statically; OpenMP is bundled in `runtime/`); no CUDA Toolkit needed |
 
 | Step | Command |
 |---|---|

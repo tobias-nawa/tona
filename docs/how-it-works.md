@@ -149,21 +149,23 @@ the Pixtral pre-tokenizer. The layer-by-layer prefill is bit-equal to the chunke
 
 ## CUDA backend
 
-`engine/backends/cuda/`, registered as `cuda`, experimental, off in the default build (`-DTONA_BACKEND_CUDA=ON`,
-`sm_80`, `sm_89`, `sm_120`, CUDA Toolkit 13.0 or newer; details and rules: `engine/backends/cuda/AGENTS.md`,
-[cuda.md](backends/cuda.md)). `auto` takes it only where no better tier serves the architecture ([backends/README.md](backends/README.md)).
+`engine/backends/cuda/`, registered as `cuda`, supported backend built with `-DTONA_BACKEND_CUDA=ON`
+(`sm_80`, `sm_86`, `sm_89`, `sm_120`, CUDA Toolkit 12.6 or newer; details and rules: `engine/backends/cuda/AGENTS.md`,
+[cuda.md](backends/cuda.md)). Signed releases are built for both Linux and Windows ([backends/README.md](backends/README.md)).
 
-- **Models:** Ornith (`qwen35moe`), Coder (`qwen4exp`, with the external MTP head) and Bolt (`nemotron_h_moe`).
+- **Models:** all seven supported models (Coder, Ornith 1.5, Qwen4 35B-A3B, Nemotron 3.5 Bolt, Inkling 2 Mini + DSpark,
+  Ministral 3 14B, and Bienenelfe 1.1).
 - **Decode:** per slot and pass width a CUDA graph of short kernels, no persistent kernel; the wait of the host is capped
   (`TONA_CUDA_WAIT_MS`, 100 ms) so a display GPU stays usable.
 - **Experts:** a slot arena in VRAM (LRU), all experts pinned in RAM when the budget allows; the CPU computes the misses
   and combines in fixed point, so the output does not depend on which side computed an expert; missed experts are copied to
   the arena at a few per layer and pass.
-- **Prefill:** chunked, dense and expert GEMMs through cuBLASLt (loaded at run time) with FP16 inputs and FP32 accumulation,
-  Tensor-Core FlashAttention-2 for the attention layers.
-- **Drafters:** the embedded MTP layer of Ornith, the external MTP head of the Coder, history drafts for Bolt.
-- **Windows:** CI builds and links it without a GPU (`engine-windows-cuda`, [windows.md](use/windows.md)); a run on a Windows
-  GPU is not checked.
+- **Prefill:** chunked, dense and expert GEMMs in Tona's own CUDA GEMM kernels (no `cuBLASLt` dependency; FP16 and FP8
+  inputs with FP32 accumulation), and Tensor-Core FlashAttention-2 for the attention layers.
+- **Drafters:** the embedded MTP layer of Ornith, the external MTP head of the Coder, history drafts for Bolt, and DSpark
+  for Inkling 2 Mini.
+- **Platforms:** works on Linux and Windows with signed release archives (`linux-x86_64-cuda`, `windows-x86_64-cuda`;
+  [windows.md](use/windows.md)).
 
 Measured on an RTX 5060 Ti 16 GB (`sm_120`, PCIe 4.0 x8):
 
@@ -220,6 +222,6 @@ Tona's 111 / 77.9 / 66.1. The bandwidth ceiling is about 21 ms per pass (3.5 GB 
 generated into `engine/offer/` by `tools/gen_offer_data.py`, checked by `tools/gates/offer.py`, records in
 `data/modeldb/models/`. It holds tasks, continuous hardware fit profiles, strengths, weaknesses, licenses, and measured
 rates at 4K, 16K, and 64K across all seven supported models, each with a basis word (`measured`, `provisional`, `vendor`,
-`independent`, `open`) and a source file. Sizes come from `toolchain/models.toml`. Two tasks are live today (coding with
-agents, knowledge and research) and two more are listed as coming (documents and images, speech to text). `TONA_PRIORITY`
+`independent`, `open`) and a source file. Sizes come from `toolchain/models.toml`. Three tasks are live today (coding with
+agents, knowledge and research, speech to text) and one more is listed as coming (documents and images). `TONA_PRIORITY`
 controls the memory reserve kept for other programs and idle-session parking across backends ([environment.md](use/environment.md)).

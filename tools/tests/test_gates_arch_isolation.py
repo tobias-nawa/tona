@@ -56,7 +56,10 @@ def test_kernel_header_of_its_own_model_module_passes(repo, monkeypatch):
     assert run(monkeypatch, own) == 0
 
 
-@pytest.mark.parametrize("head", ["switch (model.arch())", "switch (arch)", "switch (ArchId(x))"])
+@pytest.mark.parametrize(
+    "head",
+    ["switch (model.arch())", "switch (arch)", "switch (ArchId(x))", "switch (get_model()->arch)"],
+)
 def test_switch_over_arch_outside_the_mapping_files_is_reported(repo, monkeypatch, capsys, head):
     err = violation(repo, monkeypatch, capsys, "engine/server/engine.cpp", f"void f() {{\n    {head} {{}}\n}}\n")
     assert "engine/server/engine.cpp:2: switch over the architecture" in err
@@ -115,6 +118,11 @@ def test_without_arguments_and_no_sources_is_an_error(repo, monkeypatch):
     [
         "engine/backends/cuda/kernels/matvec.h",
         "engine/backends/cuda/kernels/ops.cuh",
+        "engine/backends/cuda/models/granite_docling/kernels.h",
+        "engine/backends/cuda/models/granite_docling/vision_kernels.h",
+        "engine/backends/cuda/models/kolibri1/kernels_norm_moe.h",
+        "engine/backends/cuda/models/kolibri1/nvfp4_dev.h",
+        "engine/backends/cuda/models/qwen4exp/q4_dense_mv.h",
         "engine/backends/metal/kernels/decode.metal",
         "engine/backends/metal/kernels/params.h",
     ],

@@ -115,3 +115,15 @@ def test_skill_size_limit_is_enforced(repo, capsys):
     write(repo, TEMPLATE2, "s" * (agent_files.MAX_SKILL_BYTES + 1))
     assert run("--check") == 1
     assert TEMPLATE2 in capsys.readouterr().err
+
+
+def test_unindexed_template_and_orphan_skill_dir_are_reported(repo, capsys):
+    write_templates(repo, "x\n")
+    run()
+    write(repo, "tools/agent_files/unlisted.md", "extra\n")
+    assert run("--check") == 1
+    assert "tools/agent_files/unlisted.md is not listed in SKILLS" in capsys.readouterr().err
+    (repo / "tools/agent_files/unlisted.md").unlink()
+    write(repo, ".claude/skills/stale-skill/SKILL.md", "old\n")
+    assert run("--check") == 1
+    assert ".claude/skills/stale-skill is an orphan skill directory" in capsys.readouterr().err

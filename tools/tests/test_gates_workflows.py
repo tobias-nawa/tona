@@ -139,3 +139,57 @@ def test_pull_request_target_on_the_base_and_head_outside_it_pass(repo, monkeypa
     other = "name: t\non: pull_request\njobs:\n  a:\n    steps:\n      - with:\n          ref: ${{ github.head_ref }}\n"
     write(repo, ".github/workflows/y.yml", other)
     assert run(monkeypatch, *(f".github/workflows/{n}.yml" for n in "wxy")) == 0
+
+
+@pytest.mark.parametrize(
+    "on_block",
+    [
+        "on: pull_request_target\n",
+        "on: [push, pull_request_target]\n",
+        "on:\n  - push\n  - pull_request_target\n",
+        "on:\n- pull_request_target\n",
+    ],
+)
+def test_pull_request_target_scalar_and_sequence_forms_are_caught(repo, monkeypatch, capsys, on_block):
+    text = (
+        f"name: t\n{on_block}jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n"
+        "      - uses: actions/checkout@abc\n        with:\n          ref: ${{ github.head_ref }}\n"
+    )
+    write(repo, ".github/workflows/w.yml", text)
+    assert run(monkeypatch, ".github/workflows/w.yml") == 1
+    assert "head of the pull request" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "perm_line",
+    [
+        "    permissions: { statuses: write }",
+        "    permissions: { contents: read, statuses: write }",
+        '    permissions: { "statuses": "write" }',
+    ],
+)
+def test_inline_flow_mapping_statuses_write_is_caught(repo, monkeypatch, capsys, perm_line):
+    write(repo, ".github/workflows/w.yml", with_job(f"{perm_line}\n    runs-on: ubuntu-latest"))
+    assert run(monkeypatch, ".github/workflows/w.yml") == 1
+    assert "statuses: write" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        "      - run: |\n          echo ${{\n            github.event.pull_request.title\n          }}",
+        "      - run: |2-\n          echo ${{ github.event.pull_request.title }}",
+        "      - run:\n          echo ${{ github.event.pull_request.title }}",
+        "      - run: echo\n          ${{ github.event.pull_request.title }}",
+    ],
+)
+def test_multiline_expressions_and_run_scalar_forms_are_caught(repo, monkeypatch, capsys, step):
+    write(repo, ".github/workflows/w.yml", with_job(f"    runs-on: ubuntu-latest\n    steps:\n{step}"))
+    assert run(monkeypatch, ".github/workflows/w.yml") == 1
+    assert "github.event" in capsys.readouterr().err
+
+
+def test_github_event_outside_expression_in_run_block_is_not_flagged(repo, monkeypatch):
+    step = '      - run: |\n          echo "${{ steps.a.outputs.b }}"\n          # github.event is passed through env\n'
+    write(repo, ".github/workflows/w.yml", with_job(f"    runs-on: ubuntu-latest\n    steps:\n{step}"))
+    assert run(monkeypatch, ".github/workflows/w.yml") == 0
