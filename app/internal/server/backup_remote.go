@@ -76,15 +76,15 @@ func updateBackupPassphrase(store *backup.ConfigStore, cfg backup.Config, patch 
 	if cfg.EncryptEnabled && !willHave {
 		return http.StatusBadRequest, "passphrase_required", "Enter a passphrase to enable backup encryption."
 	}
-	if patch.ClearPassphrase {
-		if err := store.SetPassphrase(""); err != nil {
-			return http.StatusInternalServerError, "backup_error", "Could not clear the saved passphrase."
-		}
-		return 0, "", ""
-	}
 	if hasNew {
 		if err := store.SetPassphrase(*patch.Passphrase); err != nil {
 			return http.StatusInternalServerError, "backup_error", "Could not save the backup passphrase."
+		}
+		return 0, "", ""
+	}
+	if patch.ClearPassphrase {
+		if err := store.SetPassphrase(""); err != nil {
+			return http.StatusInternalServerError, "backup_error", "Could not clear the saved passphrase."
 		}
 	}
 	return 0, "", ""

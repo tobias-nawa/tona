@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/parse/internal/doc"
 )
@@ -337,7 +338,14 @@ func writeBoundedBuilder(sb *strings.Builder, data []byte, limit int) {
 		return
 	}
 	if len(data) > rem {
-		data = data[:rem]
+		cut := rem
+		for cut > 0 && !utf8.RuneStart(data[cut]) {
+			cut--
+		}
+		if cut == 0 {
+			return
+		}
+		data = data[:cut]
 	}
 	sb.Write(data)
 }

@@ -8,6 +8,9 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"unicode/utf8"
+
+	"github.com/tobias-nawa/tona/parse/internal/doc"
 )
 
 func makeZip(t *testing.T, parts map[string]string) []byte {
@@ -120,5 +123,40 @@ func TestParseDOCXPreservesFullTextOver32KiB(t *testing.T) {
 	full := total.String()
 	if len(full) < 60<<10 || !strings.Contains(full, "FINAL_SENTINEL_64K") {
 		t.Fatalf("64 KiB DOCX text truncated: len=%d", len(full))
+	}
+}
+
+func TestWriteBoundedBuilderClipsUTF8OnBoundary(t *testing.T) {
+	var small strings.Builder
+	writeBoundedBuilder(&small, []byte("😀"), 3)
+	if small.Len() != 0 {
+		t.Fatalf("single multi-byte rune exceeding remaining budget wrote %d bytes; want 0", small.Len())
+	}
+
+	euroPrefix := strings.Repeat("a", doc.MaxCellBytes-1)
+	emojiPrefix := strings.Repeat("b", doc.MaxCellBytes-2)
+	docx := makeZip(t, map[string]string{
+		"word/document.xml": `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>` +
+			`<w:p><w:r><w:t>` + euroPrefix + `€tail</w:t></w:r></w:p>` +
+			`<w:p><w:r><w:t>` + emojiPrefix + `😀tail</w:t></w:r></w:p>` +
+			`</w:body></w:document>`,
+	})
+	res, err := ParseDOCX(docx)
+	if err != nil {
+		t.Fatalf("ParseDOCX failed: %v", err)
+	}
+	if len(res.Pages) < 2 {
+		t.Fatalf("expected at least 2 pages, got %d", len(res.Pages))
+	}
+	for i, p := range res.Pages {
+		if len(p.Text) > doc.MaxCellBytes || !utf8.ValidString(p.Text) || strings.ContainsRune(p.Text, '\uFFFD') {
+			t.Fatalf("page %d invalid UTF-8 len=%d valid=%v", i+1, len(p.Text), utf8.ValidString(p.Text))
+		}
+	}
+	if res.Pages[0].Text != euroPrefix {
+		t.Fatalf("page 1 len=%d; want %d", len(res.Pages[0].Text), len(euroPrefix))
+	}
+	if res.Pages[1].Text != emojiPrefix {
+		t.Fatalf("page 2 len=%d; want %d", len(res.Pages[1].Text), len(emojiPrefix))
 	}
 }
