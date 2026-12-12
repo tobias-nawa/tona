@@ -222,6 +222,11 @@ int run_transcribe(const std::vector<std::string>& args, const Env& env, Io& io)
             return kExitFailed;
         }
         out.write(res->body.data(), static_cast<std::streamsize>(res->body.size()));
+        out.flush();
+        if (!out) {
+            *io.err << "tona transcribe: could not write " << o.out_path << "\n";
+            return kExitFailed;
+        }
         return kExitOk;
     }
     *io.out << res->body;

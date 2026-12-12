@@ -49,6 +49,7 @@ void test_cli_actions_and_version() {
     EXPECT(classify_vec({"tona-server", "--list-backends"}) == CliAction::ListBackends);
     EXPECT(classify_vec({"tona-server", "model.gguf"}) == CliAction::Run);
     EXPECT(classify_vec({"tona-server", "model.gguf", "--port", "9000"}) == CliAction::Run);
+    EXPECT(classify_vec({"tona-server", "--models-dir", "/tmp/models", "--port", "9000"}) == CliAction::Run);
 
     EXPECT(tona::server::detect_server_version(nullptr) == "dev");
     EXPECT(tona::server::detect_server_version("") == "dev");
@@ -186,6 +187,14 @@ void test_numeric_and_thinking_validation(const tona::test::TempDir& dir) {
     std::ofstream(short_key) << "too-short\n";
     EXPECT(parse_vec({"tona-server", "m.gguf", "--api-key-file", short_key.string()}, opt, err) == 2);
     EXPECT(err.contains("shorter than 16"));
+
+    // Audio-only invocation without positional MODEL.gguf parses options starting at argv[1].
+    ServerOptions audio_opt;
+    EXPECT(parse_vec({"tona-server", "--models-dir", "/audio/models", "--port", "8777"}, audio_opt, err) == 0);
+    EXPECT(err.empty() && audio_opt.model_path.empty() && audio_opt.models_dir == "/audio/models" &&
+           audio_opt.port == 8777);
+    EXPECT(parse_vec({"tona-server", "--bogus-first"}, audio_opt, err) == 2);
+    EXPECT(err.contains("unknown option --bogus-first"));
 }
 
 }  // namespace

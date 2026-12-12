@@ -138,11 +138,20 @@ void detect_gpus(Hardware& h) {
 #endif
 
 void detect_storage(Hardware& h, const std::string& repo) {
-    const fs::path work = fs::path(repo) / "work";
-    fs::path where = fs::exists(work) ? work : fs::path(repo);
-    // a release root does not exist before the first installation: measure where it will be created
-    while (!fs::exists(where) && where.has_parent_path() && where != where.parent_path()) where = where.parent_path();
     std::error_code ec;
+    const fs::path work = fs::path(repo) / "work";
+    fs::path where = fs::exists(work, ec) ? work : fs::path(repo);
+    if (where.empty()) where = fs::current_path(ec);
+    if (!where.is_absolute()) {
+        const fs::path abs = fs::absolute(where, ec);
+        if (!ec && !abs.empty()) where = abs;
+    }
+    // a release root or custom --models-dir may not exist yet: walk up to the nearest existing parent
+    while (!fs::exists(where, ec) && where.has_parent_path() && where != where.parent_path()) {
+        ec.clear();
+        where = where.parent_path();
+    }
+    ec.clear();
     const fs::space_info sp = fs::space(where, ec);
     if (!ec) h.disk_free = static_cast<int64_t>(sp.available);
     h.disk = detect_disk(where.string());

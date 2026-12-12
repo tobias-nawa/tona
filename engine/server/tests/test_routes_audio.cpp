@@ -362,6 +362,34 @@ void test_count_tokens_null_slot_returns_503() {
     EXPECT(err["type"] == "error" && err["error"]["type"] == "overloaded_error");
 }
 
+void test_audio_only_server_routes() {
+    AudioTestServer ts;
+    ts.ctx.audio_only = true;
+    ts.ctx.ready = true;
+    ts.ctx.config = {{"model", ""}, {"purpose", "audio"}};
+    ts.ctx.audio = std::make_shared<AudioService>(std::make_shared<StubAudioBackend>());
+    ts.start(false);
+
+    httplib::Client cli("127.0.0.1", ts.port);
+    const auto st = cli.Get("/status");
+    EXPECT(st && st->status == 200);
+    const json sj = json::parse(st->body);
+    EXPECT(sj["ready"] == true && sj["model_id"].get<std::string>().empty());
+
+    const auto hl = cli.Get("/health");
+    EXPECT(hl && hl->status == 200);
+    const json hj = json::parse(hl->body);
+    EXPECT(hj["status"] == "ok" && hj["model"].get<std::string>().empty() && hj["n_ctx"] == 0);
+
+    const auto ml = cli.Get("/v1/models");
+    EXPECT(ml && ml->status == 200 && json::parse(ml->body)["data"].empty());
+
+    const std::string wav = make_wav_16k(800);
+    const auto tr =
+        cli.Post("/v1/audio/transcriptions", httplib::UploadFormDataItems{{"file", wav, "clip.wav", "audio/wav"}});
+    EXPECT(tr && tr->status == 200 && json::parse(tr->body)["text"] == "Guten Tag. Wie geht es?");
+}
+
 }  // namespace
 
 int main() {
@@ -372,5 +400,6 @@ int main() {
         test_deep_json_rejected_before_parse();
         test_register_audio_routes_propagates_models_dir();
         test_count_tokens_null_slot_returns_503();
+        test_audio_only_server_routes();
     });
 }

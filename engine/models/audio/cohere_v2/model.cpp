@@ -103,28 +103,53 @@ bool all_positive(std::initializer_list<int> vals) {
     return std::all_of(vals.begin(), vals.end(), [](int v) { return v > 0; });
 }
 
+bool is_odd(int v) { return (v & 1) == 1; }
+
+bool is_even(int v) { return (v & 1) == 0; }
+
+void validate_encoder_hparams(const CohereHparams& hp) {
+    if (!all_positive({hp.enc_n_layers, hp.enc_d_model, hp.enc_n_heads, hp.enc_head_dim, hp.enc_d_ff, hp.conv_kernel,
+                       hp.subsampling_factor, hp.subsampling_channels}) ||
+        static_cast<int64_t>(hp.enc_n_heads) * hp.enc_head_dim != hp.enc_d_model || !is_even(hp.enc_head_dim) ||
+        !is_odd(hp.conv_kernel)) {
+        throw std::runtime_error("cohere_v2: invalid encoder dimensions");
+    }
+}
+
+void validate_decoder_hparams(const CohereHparams& hp) {
+    if (!all_positive({hp.dec_n_layers, hp.dec_d_model, hp.dec_n_heads, hp.dec_n_kv_heads, hp.dec_head_dim,
+                       hp.dec_cross_n_heads, hp.dec_d_ff, hp.vocab_size, hp.ts_subsampling_factor}) ||
+        static_cast<int64_t>(hp.dec_n_heads) * hp.dec_head_dim != hp.dec_d_model ||
+        static_cast<int64_t>(hp.dec_cross_n_heads) * hp.dec_head_dim != hp.dec_d_model ||
+        hp.dec_n_heads % hp.dec_n_kv_heads != 0 || !is_even(hp.dec_head_dim)) {
+        throw std::runtime_error("cohere_v2: invalid decoder or timestamp dimensions");
+    }
+}
+
+void validate_timestamp_hparams(const CohereHparams& hp) {
+    if (hp.has_ctc &&
+        (hp.ts_ctc_n_classes <= 0 || hp.ts_ctc_blank_id < 0 || hp.ts_ctc_blank_id >= hp.ts_ctc_n_classes)) {
+        throw std::runtime_error("cohere_v2: invalid CTC timestamp hyperparameters");
+    }
+    if (!hp.has_boundary) return;
+    const bool bad_dil =
+        std::any_of(hp.ts_boundary_dilations.begin(), hp.ts_boundary_dilations.end(), [](int d) { return d <= 0; });
+    if (!all_positive(
+            {hp.ts_boundary_hidden, hp.ts_boundary_kernel, hp.ts_boundary_mel_kernel, hp.ts_boundary_gn_groups}) ||
+        !is_odd(hp.ts_boundary_kernel) || !is_odd(hp.ts_boundary_mel_kernel) ||
+        hp.ts_boundary_hidden % hp.ts_boundary_gn_groups != 0 || bad_dil) {
+        throw std::runtime_error("cohere_v2: invalid boundary timestamp hyperparameters");
+    }
+}
+
 void validate_hparams(const CohereHparams& hp) {
     if (!all_positive({hp.sample_rate, hp.hop_length, hp.n_fft, hp.win_length, hp.n_mels}) ||
         (hp.hop_length * 1000) / hp.sample_rate <= 0) {
         throw std::runtime_error("cohere_v2: invalid frontend audio hyperparameters");
     }
-    if (!all_positive({hp.enc_n_layers, hp.enc_d_model, hp.enc_n_heads, hp.enc_head_dim, hp.enc_d_ff, hp.conv_kernel,
-                       hp.subsampling_factor, hp.subsampling_channels})) {
-        throw std::runtime_error("cohere_v2: invalid encoder dimensions");
-    }
-    if (!all_positive({hp.dec_n_layers, hp.dec_d_model, hp.dec_n_heads, hp.dec_n_kv_heads, hp.dec_head_dim, hp.dec_d_ff,
-                       hp.vocab_size, hp.ts_subsampling_factor})) {
-        throw std::runtime_error("cohere_v2: invalid decoder or timestamp dimensions");
-    }
-    if (hp.has_ctc &&
-        (hp.ts_ctc_n_classes <= 0 || hp.ts_ctc_blank_id < 0 || hp.ts_ctc_blank_id >= hp.ts_ctc_n_classes)) {
-        throw std::runtime_error("cohere_v2: invalid CTC timestamp hyperparameters");
-    }
-    if (hp.has_boundary && (!all_positive({hp.ts_boundary_hidden, hp.ts_boundary_kernel, hp.ts_boundary_mel_kernel,
-                                           hp.ts_boundary_gn_groups}) ||
-                            hp.ts_boundary_hidden % hp.ts_boundary_gn_groups != 0)) {
-        throw std::runtime_error("cohere_v2: invalid boundary timestamp hyperparameters");
-    }
+    validate_encoder_hparams(hp);
+    validate_decoder_hparams(hp);
+    validate_timestamp_hparams(hp);
 }
 
 CohereHparams parse_hparams(const Gguf& g) {

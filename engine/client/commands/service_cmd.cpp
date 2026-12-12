@@ -10,6 +10,8 @@
 #include <thread>
 
 #include "core/autostart.h"
+#include "core/catalog.h"
+#include "core/policy/use_policy.h"
 #include "core/sys.h"
 
 namespace fs = std::filesystem;
@@ -36,9 +38,19 @@ bool wait_for_pid_file(const Env& env) {
     return false;
 }
 
+std::string start_policy_error(const Env& env) {
+    const install::Settings s = load_settings(env);
+    if (s.model.empty() || install::is_audio_model(s.model)) return {};
+    const install::CatalogEntry* e = install::find_entry(s.model);
+    if (!e) return {};
+    const std::string& models_dir = s.models_dir.empty() ? env.models_dir : s.models_dir;
+    return install::policy_start_gate(*e, install::use_policy_of(*e), models_dir);
+}
+
 // On macOS the start command itself says "already running" when the pid file names a live server; "started" after it
 // would claim a start that did not happen
 int start_release(const Env& env, std::ostream& out) {
+    if (const std::string err = start_policy_error(env); !err.empty()) return out << err << "\n", 1;
     if (const std::string err = env.refresh_unit(); !err.empty()) return out << err << "\n", 1;
     bool running = false;
     const auto line = [&](const std::string& l) {
@@ -71,6 +83,7 @@ int stop_release(const Env& env, std::ostream& out, bool& idle) {
 int run_release(const Env& env, const std::string& action, std::ostream& out) {
     if (action == "start") return start_release(env, out);
     if (action == "restart" && !env.background()) {
+        if (const std::string err = start_policy_error(env); !err.empty()) return out << err << "\n", 1;
         if (const std::string err = env.refresh_unit(); !err.empty()) return out << err << "\n", 1;
         return relay(env.restart_command(), out);
     }
@@ -80,6 +93,7 @@ int run_release(const Env& env, const std::string& action, std::ostream& out) {
         if (rc == 0 && !idle) out << "stopped\n";
         return rc;
     }
+    if (const std::string err = start_policy_error(env); !err.empty()) return out << err << "\n", 1;
     bool idle = false;  // nothing of ours running is fine before a restart
     if (const int rc = stop_release(env, out, idle); rc != 0) return rc;
     return start_release(env, out);
@@ -129,6 +143,9 @@ std::string layout_error(const Env& env) {
 
 int run_service_command(const Env& env, const std::string& action, std::ostream& out) {
     if (env.release) return run_release(env, action, out);
+    if (action == "start" || action == "restart") {
+        if (const std::string err = start_policy_error(env); !err.empty()) return out << err << "\n", 1;
+    }
     // `just start` builds first and writes the unit of the checkout; its own messages are the output
     if (action == "restart") return relay(just(env, "stop"), out) != 0 ? 1 : relay(env.start_command(), out);
     return relay(action == "start" ? env.start_command() : just(env, action), out);

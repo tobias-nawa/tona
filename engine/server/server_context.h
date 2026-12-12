@@ -92,6 +92,8 @@ struct ServerContext {
     // An embedding model instead of a chat model: only slot.embed is loaded, engine and the chat parts stay null, and
     // /v1/embeddings is served instead of the chat routes (register_embeddings_routes)
     bool embedding = false;
+    // Audio-only mode: no LLM GGUF configured, only /v1/audio/transcriptions, /status, /health, and /tona/v1/* run.
+    bool audio_only = false;
     std::shared_ptr<tona::audio::AudioService> audio;
     CodingActivity coding;
     ModelScheduler scheduler;

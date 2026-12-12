@@ -13,6 +13,9 @@
 #include "core/start.h"
 #include "core/unit.h"
 #include "testing/test_support.h"
+#include "update/config.h"
+#include "update/fsutil.h"
+#include "update/state.h"
 
 namespace fs = std::filesystem;
 namespace in = tona::install;
@@ -130,6 +133,85 @@ void test_audio_models_excluded_from_llm_primary_and_memory() {
     }
 }
 
+void test_audio_only_launch_and_models_dir_storage() {
+    TempDir dir("audio-launch-storage");
+    in::Target t;
+    t.release = true;
+    t.root = (dir.path() / "root").string();
+    t.models_dir = (dir.path() / "other-drive/nested/models").string();
+    t.cache_dir = (dir.path() / "root/prompt-cache").string();
+    fs::create_directories(t.root);
+
+    // Finding 9: audio-only UnitSpec omits empty positional model arg and empty profile
+    in::Settings s;
+    s.model.clear();
+    s.models = {"parakeet-ultra"};
+    const in::UnitSpec spec = in::unit_spec(s, t);
+    EXPECT(spec.model_file.empty() && spec.profile.empty() && spec.models_dir == t.models_dir);
+    const in::ServerLaunch l = in::server_launch(spec, false);
+    EXPECT(l.argv.size() >= 2 && l.argv[1].starts_with("--"));
+    bool has_profile = false;
+    for (const auto& [k, _] : l.env) has_profile = has_profile || k == "TONA_EXPERT_PROFILE";
+    EXPECT(!has_profile);
+
+    // Finding 10: make_start measures storage at models_dir_of(t), walking up to nearest existing parent
+    in::Options o;
+    o.backend = "cpu";
+    in::Start st;
+    in::FlowError err;
+    EXPECT(in::make_start(o, t, false, st, err));
+    EXPECT(st.h.disk_path == t.models_dir && st.h.disk_free > 0);
+}
+
+void test_release_step_platform_check_and_conf_preserve() {
+    TempDir dir("platform-and-conf");
+    const fs::path root = dir.path() / "root";
+    const tona::update::Layout layout{root};
+    tona::update::ensure_private_root(layout);
+    fs::create_directories(layout.version("0.9.0"));
+    tona::update::set_symlink_atomic("versions/0.9.0", layout.current().string());
+    tona::update::State st_saved;
+    st_saved.seq = 9;
+    st_saved.platform = std::string(tona::update::kPlatformLinux);
+    EXPECT(tona::update::save_state(layout, st_saved).empty());
+
+    in::Target t = in::release_target(root.string());
+    t.conf_file = (dir.path() / "cfg/tona.conf").string();
+    fs::create_directories(fs::path(t.conf_file).parent_path());
+    std::ofstream(t.conf_file) << "TONA_PORT=8671\nTONA_CLOSE=stop\n";
+
+    // Finding 13: release step is done only when state.platform matches wanted platform
+    in::Hardware h;
+    h.os = "linux";
+    in::Settings s_hip;
+    s_hip.backend = "hip";
+    in::Settings s_cuda;
+    s_cuda.backend = "cuda";
+    const in::ReleaseSources src;
+    EXPECT(in::plan_release_steps(h, s_hip, t, src)[0].done);
+    EXPECT(!in::plan_release_steps(h, s_cuda, t, src)[0].done);
+
+    // Finding 17: make_start loads release t.conf_file and conf_step merges keys preserving TONA_CLOSE
+    in::Options o;
+    o.backend = "cpu";
+    in::Start start_out;
+    in::FlowError err;
+    EXPECT(in::make_start(o, t, false, start_out, err));
+    EXPECT(start_out.had_conf && start_out.settings.port == 8671);
+
+    bool ran_conf = false;
+    for (const in::Step& step : in::plan_release_steps(h, start_out.settings, t, src)) {
+        if (step.title.starts_with("Settings for")) {
+            EXPECT(step.action([](const std::string&) {}) == 0);
+            ran_conf = true;
+        }
+    }
+    EXPECT(ran_conf);
+    const in::Values merged = in::read_values(t.conf_file);
+    EXPECT(merged.contains("TONA_CLOSE") && merged.at("TONA_CLOSE") == "stop");
+    EXPECT(merged.contains("TONA_PORT") && merged.at("TONA_PORT") == "8671");
+}
+
 }  // namespace
 
 int main() {
@@ -139,6 +221,8 @@ int main() {
             test_make_start_port_autoselect();
             test_models_dir_and_conf_persistence();
             test_audio_models_excluded_from_llm_primary_and_memory();
+            test_audio_only_launch_and_models_dir_storage();
+            test_release_step_platform_check_and_conf_preserve();
         });
     });
 }

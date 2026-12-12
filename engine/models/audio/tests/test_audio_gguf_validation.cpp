@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "gguf/gguf.h"
@@ -28,30 +29,23 @@ void check(bool cond, const char* msg) {
     }
 }
 
-bool load_throws(const MiniGgufBuilder& b, const char* filename) {
+bool load_throws_with(const MiniGgufBuilder& b, const char* filename, const char* needle) {
     const std::string path = (std::filesystem::temp_directory_path() / filename).string();
     b.write(path);
-    bool threw = false;
+    bool matched = false;
     try {
         (void)load_cpu_model(path);
-    } catch (const std::runtime_error&) {
-        threw = true;
+    } catch (const std::runtime_error& e) {
+        matched = !needle || std::string_view(e.what()).contains(needle);
     }
     std::error_code ec;
     std::filesystem::remove(path, ec);
-    return threw;
+    return matched;
 }
 
-void test_parakeet_undersized_conv() {
-    MiniGgufBuilder b;
-    add_mini_hparams(b, {});
-    // Undersized enc.pre_encode.conv.0.weight (expects 9 * 16 = 144 floats, given 4).
-    b.tensor_f32("enc.pre_encode.conv.0.weight", {4}, {1.0f, 2.0f, 3.0f, 4.0f});
-    check(load_throws(b, "tona_bad_parakeet_conv0.gguf"), "parakeet rejects undersized conv.0.weight");
-}
+bool load_throws(const MiniGgufBuilder& b, const char* filename) { return load_throws_with(b, filename, nullptr); }
 
-void test_cohere_undersized_conv() {
-    MiniGgufBuilder b;
+void add_base_cohere_hparams(MiniGgufBuilder& b) {
     b.kv_str("general.architecture", "cohere_v2");
     b.kv_i32("stt.frontend.sample_rate", 16000);
     b.kv_i32("stt.frontend.n_fft", 512);
@@ -71,10 +65,102 @@ void test_cohere_undersized_conv() {
     b.kv_i32("stt.cohere_v2.decoder.n_heads", 2);
     b.kv_i32("stt.cohere_v2.decoder.n_kv_heads", 1);
     b.kv_i32("stt.cohere_v2.decoder.head_dim", 16);
+    b.kv_i32("stt.cohere_v2.decoder.cross_n_heads", 2);
     b.kv_i32("stt.cohere_v2.decoder.d_ff", 64);
     b.kv_i32("stt.cohere_v2.decoder.vocab_size", 12);
+}
+
+void test_parakeet_undersized_conv() {
+    MiniGgufBuilder b;
+    add_mini_hparams(b, {});
+    // Undersized enc.pre_encode.conv.0.weight (expects 9 * 16 = 144 floats, given 4).
+    b.tensor_f32("enc.pre_encode.conv.0.weight", {4}, {1.0f, 2.0f, 3.0f, 4.0f});
+    check(load_throws(b, "tona_bad_parakeet_conv0.gguf"), "parakeet rejects undersized conv.0.weight");
+}
+
+void test_parakeet_hparam_invariants() {
+    {
+        MiniGgufBuilder b;
+        add_mini_hparams(b, {});
+        b.kv_i32("stt.parakeet.encoder.conv_kernel", 4);
+        check(load_throws_with(b, "tona_bad_parakeet_even_conv.gguf", "invalid encoder dimensions"),
+              "parakeet rejects even conv_kernel");
+    }
+    {
+        MiniGgufBuilder b;
+        add_mini_hparams(b, {});
+        b.kv_i32("stt.parakeet.vad.context_kernel", 4);
+        b.tensor_f32("vad.proj.weight", {1}, {0.0f});
+        check(load_throws_with(b, "tona_bad_parakeet_even_vad.gguf", "invalid VAD"),
+              "parakeet rejects even vad_ctx_kernel");
+    }
+}
+
+void test_cohere_undersized_conv() {
+    MiniGgufBuilder b;
+    add_base_cohere_hparams(b);
     b.tensor_f32("enc.pre_encode.conv.0.weight", {3}, {0.1f, 0.2f, 0.3f});
     check(load_throws(b, "tona_bad_cohere_conv0.gguf"), "cohere_v2 rejects undersized conv.0.weight");
+}
+
+void test_cohere_hparam_invariants() {
+    auto run_case = [](auto&& mutate, const char* file, const char* needle, const char* msg) {
+        MiniGgufBuilder b;
+        add_base_cohere_hparams(b);
+        mutate(b);
+        check(load_throws_with(b, file, needle), msg);
+    };
+    run_case([](MiniGgufBuilder& b) { b.kv_i32("stt.cohere_v2.encoder.head_dim", 12); }, "tona_bad_c_ehd.gguf",
+             "invalid encoder dimensions", "cohere_v2 rejects enc_n_heads * enc_head_dim != enc_d_model");
+    run_case(
+        [](MiniGgufBuilder& b) {
+            b.kv_i32("stt.cohere_v2.encoder.d_model", 14);
+            b.kv_i32("stt.cohere_v2.encoder.n_heads", 2);
+            b.kv_i32("stt.cohere_v2.encoder.head_dim", 7);
+        },
+        "tona_bad_c_erope.gguf", "invalid encoder dimensions", "cohere_v2 rejects odd enc_head_dim");
+    run_case([](MiniGgufBuilder& b) { b.kv_i32("stt.cohere_v2.encoder.conv_kernel", 4); }, "tona_bad_c_ek.gguf",
+             "invalid encoder dimensions", "cohere_v2 rejects even conv_kernel");
+    run_case([](MiniGgufBuilder& b) { b.kv_i32("stt.cohere_v2.decoder.head_dim", 12); }, "tona_bad_c_dhd.gguf",
+             "invalid decoder", "cohere_v2 rejects dec_n_heads * dec_head_dim != dec_d_model");
+    run_case([](MiniGgufBuilder& b) { b.kv_i32("stt.cohere_v2.decoder.cross_n_heads", 0); }, "tona_bad_c_cnh0.gguf",
+             "invalid decoder", "cohere_v2 rejects non-positive dec_cross_n_heads");
+    run_case([](MiniGgufBuilder& b) { b.kv_i32("stt.cohere_v2.decoder.cross_n_heads", 4); }, "tona_bad_c_cnh.gguf",
+             "invalid decoder", "cohere_v2 rejects dec_cross_n_heads * dec_head_dim != dec_d_model");
+    run_case(
+        [](MiniGgufBuilder& b) {
+            b.kv_i32("stt.cohere_v2.decoder.n_heads", 4);
+            b.kv_i32("stt.cohere_v2.decoder.n_kv_heads", 3);
+            b.kv_i32("stt.cohere_v2.decoder.head_dim", 8);
+            b.kv_i32("stt.cohere_v2.decoder.cross_n_heads", 4);
+        },
+        "tona_bad_c_gqa.gguf", "invalid decoder", "cohere_v2 rejects dec_n_heads % dec_n_kv_heads != 0");
+    run_case(
+        [](MiniGgufBuilder& b) {
+            b.kv_i32("stt.cohere_v2.decoder.d_model", 14);
+            b.kv_i32("stt.cohere_v2.decoder.n_heads", 2);
+            b.kv_i32("stt.cohere_v2.decoder.head_dim", 7);
+            b.kv_i32("stt.cohere_v2.decoder.cross_n_heads", 2);
+        },
+        "tona_bad_c_drope.gguf", "invalid decoder", "cohere_v2 rejects odd dec_head_dim");
+    run_case(
+        [](MiniGgufBuilder& b) {
+            b.tensor_f32("ts.boundary.enc_proj.weight", {1}, {0.0f});
+            b.kv_i32("stt.cohere_v2.ts.boundary.kernel_size", 4);
+        },
+        "tona_bad_c_bk.gguf", "invalid boundary", "cohere_v2 rejects even ts_boundary_kernel");
+    run_case(
+        [](MiniGgufBuilder& b) {
+            b.tensor_f32("ts.boundary.enc_proj.weight", {1}, {0.0f});
+            b.kv_i32("stt.cohere_v2.ts.boundary.mel_proj_kernel", 4);
+        },
+        "tona_bad_c_bmk.gguf", "invalid boundary", "cohere_v2 rejects even ts_boundary_mel_kernel");
+    run_case(
+        [](MiniGgufBuilder& b) {
+            b.tensor_f32("ts.boundary.enc_proj.weight", {1}, {0.0f});
+            b.kv_i32_arr("stt.cohere_v2.ts.boundary.dilations", {1, 0, 4});
+        },
+        "tona_bad_c_bdil.gguf", "invalid boundary", "cohere_v2 rejects non-positive ts_boundary_dilations");
 }
 
 void test_cohere_decoder_rejects_1d_embed() {
@@ -120,13 +206,24 @@ void test_nemotron_diar_bad_proj_shape() {
     check(load_throws(b, "tona_bad_diar_proj.gguf"), "nemotron_diar rejects wrong pre_encode.proj shape");
 }
 
+void test_nemotron_diar_feat_in_mismatch() {
+    MiniGgufBuilder b;
+    add_mini_diar_hparams(b);
+    b.kv_i32("stt.nemotron3_diar.encoder.feat_in", 4);
+    check(load_throws_with(b, "tona_bad_diar_feat_in.gguf", "invalid model dimensions"),
+          "nemotron_diar rejects feat_in != n_mels");
+}
+
 }  // namespace
 
 int main() {
     test_parakeet_undersized_conv();
+    test_parakeet_hparam_invariants();
     test_cohere_undersized_conv();
+    test_cohere_hparam_invariants();
     test_cohere_decoder_rejects_1d_embed();
     test_nemotron_diar_bad_proj_shape();
+    test_nemotron_diar_feat_in_mismatch();
     if (g_failures > 0) {
         std::fprintf(stderr, "test_audio_gguf_validation: %d failure(s)\n", g_failures);
         return 1;

@@ -314,7 +314,7 @@ void Wizard::check_space() {
 }
 
 void Wizard::recheck_space() {
-    st_.h.disk_free = detect(target_.dir()).disk_free;
+    st_.h.disk_free = detect(models_dir_of(target_)).disk_free;
     view_ = View::Pages;
     check_space();
 }

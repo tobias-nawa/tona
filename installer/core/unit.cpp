@@ -80,7 +80,7 @@ ServerLaunch server_launch(const UnitSpec& u, bool macos, bool windows) {
     // Avoid OpenMP barrier busy-spinning across Linux/macOS/Windows when competing with local desktop builds
     set("OMP_WAIT_POLICY", "passive");
     set("KMP_BLOCKTIME", "0");
-    set("TONA_EXPERT_PROFILE", u.profile);
+    env_if(l, "TONA_EXPERT_PROFILE", u.profile);
     set("TONA_PROMPT_CACHE", u.prompt_cache);
     set("TONA_SEQS", std::to_string(u.seqs));
     set("TONA_RAM_GB", std::format("{:g}", u.ram_gb));
@@ -93,7 +93,8 @@ ServerLaunch server_launch(const UnitSpec& u, bool macos, bool windows) {
     set("TONA_IDLE_UNLOAD_S", std::to_string(u.idle_unload_s));
     env_if(l, "TONA_BACKEND", u.backend);
     env_if(l, "TONA_MODELS_DIR", u.models_dir);
-    l.argv = {exe_name(u.root + "/current/bin/tona-server"), u.model_file};
+    l.argv = {exe_name(u.root + "/current/bin/tona-server")};
+    if (!u.model_file.empty()) l.argv.push_back(u.model_file);
     if (!u.drafter_flag.empty()) l.argv.insert(l.argv.end(), {u.drafter_flag, u.drafter_file});
     arg_if(l, "--host", u.host);
     l.argv.insert(l.argv.end(), {"--port", std::to_string(u.port), "--ctx", std::to_string(u.ctx)});

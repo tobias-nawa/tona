@@ -93,14 +93,15 @@ void validate_hparams(const ParakeetHparams& hp) {
         throw std::runtime_error("parakeet: derived frame_ms must be positive");
     }
     if (!all_positive({hp.d_model, hp.n_heads, hp.n_layers, hp.d_ff, hp.conv_kernel, hp.subsampling_channels}) ||
-        hp.d_model % hp.n_heads != 0) {
+        hp.d_model % hp.n_heads != 0 || (hp.conv_kernel & 1) != 1) {
         throw std::runtime_error("parakeet: invalid encoder dimensions");
     }
     if (!all_positive({hp.pred_hidden, hp.pred_layers, hp.pred_vocab, hp.joint_hidden, hp.max_symbols}) ||
         hp.blank_id < 0 || hp.blank_id >= hp.pred_vocab) {
         throw std::runtime_error("parakeet: invalid predictor / joint hyperparameters");
     }
-    if (hp.max_segment_s <= 0.0f || (hp.has_vad && !all_positive({hp.vad_hidden, hp.vad_ctx_kernel}))) {
+    if (hp.max_segment_s <= 0.0f ||
+        (hp.has_vad && (!all_positive({hp.vad_hidden, hp.vad_ctx_kernel}) || (hp.vad_ctx_kernel & 1) != 1))) {
         throw std::runtime_error("parakeet: invalid VAD / segmenter hyperparameters");
     }
 }

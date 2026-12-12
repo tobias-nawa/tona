@@ -126,6 +126,7 @@ install::Target Env::target() const {
         install::Target t = install::release_target(root);
         if (!models_dir.empty()) t.models_dir = models_dir;
         if (!cache_dir.empty()) t.cache_dir = cache_dir;
+        if (!conf.empty()) t.conf_file = conf;
         return t;
     }
     install::Target t;

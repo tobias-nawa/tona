@@ -247,8 +247,10 @@ void test_time_parser() {
     for (const char* s :
          {"", "2027-05-02T00:00:00", "2027-05-02 00:00:00Z", "2027-13-02T00:00:00Z", "2027-02-29T00:00:00Z",
           "2027-05-02T24:00:00Z", " 027-05-02T00:00:00Z", "+027-05-02T00:00:00Z", "2027-05-02T00:00:00z",
-          "2027-05-02T00:00:00ZZ", "2027-5-02T000:00:00Z"})
-        EXPECT(!up::parse_utc_time(s, t));
+          "2027-05-02T00:00:00ZZ", "2027-5-02T000:00:00Z", "1969-12-31T23:59:59Z"}) {
+        const std::time_t before = t;
+        EXPECT(!up::parse_utc_time(s, t) && t == before);
+    }
 }
 
 // A release for three platforms; the Windows files are .exe programs without DLLs (the C runtime is linked in)

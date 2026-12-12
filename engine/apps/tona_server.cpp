@@ -220,8 +220,11 @@ void unload_all(ServerContext& c, ModelSlot& slot) {
     if (c.context) c.context->cancel_background();
     slot.reset_runtime();
     const auto all_slots = c.pool.all();
-    const bool any_loaded = std::any_of(all_slots.begin(), all_slots.end(),
-                                        [](const auto& s) { return s && (s->tok != nullptr || s->embed != nullptr); });
+    const bool any_loaded = std::any_of(all_slots.begin(), all_slots.end(), [&slot](const auto& s) {
+        if (!s || s.get() == &slot) return false;
+        return s->lifecycle ? (s->lifecycle->state() == tona::server::ModelState::Loaded)
+                            : (s->tok != nullptr || s->embed != nullptr);
+    });
     c.ready = any_loaded;
     if (!any_loaded) {
         std::lock_guard lk(c.load_mu);
@@ -259,18 +262,31 @@ int check_bind_auth(const ServerOptions& opt) {
     return 0;
 }
 
-void register_routes(ServerContext& ctx, const char* model_path) {
+void register_routes(ServerContext& ctx, const std::string& model_path) {
     tona::server::register_gate(ctx);
     tona::server::register_status_routes(ctx);
     tona::server::register_tona_v1_routes(ctx);
-    ctx.embedding = is_embedding_file(model_path);
-    if (ctx.embedding) {
-        tona::server::register_embeddings_routes(ctx);
-    } else {
-        tona::server::register_anthropic_routes(ctx);
-        tona::server::register_openai_routes(ctx);
+    if (!ctx.audio_only) {
+        ctx.embedding = is_embedding_file(model_path.c_str());
+        if (ctx.embedding) {
+            tona::server::register_embeddings_routes(ctx);
+        } else {
+            tona::server::register_anthropic_routes(ctx);
+            tona::server::register_openai_routes(ctx);
+        }
     }
     tona::server::register_audio_routes(ctx);
+}
+
+bool has_installed_audio_model(const ServerOptions& opt) {
+    if (opt.models_dir.empty()) return false;
+    return !tona::audio::resolve_default_audio_model("parakeet-ultra", opt.models_dir).empty();
+}
+
+const char* route_summary(const ServerContext& ctx) {
+    if (ctx.audio_only) return "OpenAI: /v1/audio/transcriptions";
+    if (ctx.embedding) return "OpenAI: /v1/embeddings";
+    return "Anthropic: /v1/messages, OpenAI: /v1/chat/completions";
 }
 
 // Returns >= 0 to exit immediately with that code, or -1 to proceed with starting the server.
@@ -294,6 +310,41 @@ int handle_cli_action(int argc, char** argv) {
     return 2;
 }
 
+void init_server_config(ServerContext& ctx) {
+    const ServerOptions& opt = ctx.opt;
+    ctx.config = {{"model", ctx.audio_only ? std::string{} : std::filesystem::path(opt.model_path).filename().string()},
+                  {"drafter", !opt.dflash_path.empty() ? "dflash"
+                              : !opt.mtp_path.empty()  ? "mtp"
+                                                       : "none"},
+                  {"host", opt.host},
+                  {"port", opt.port},
+                  {"n_ctx", ctx.audio_only ? int64_t{0} : opt.ctx},
+#ifdef _WIN32
+                  {"pid", (int64_t)_getpid()}};
+#else
+                  {"pid", (int64_t)getpid()}};
+#endif
+    if (ctx.audio_only) {
+        ctx.config["purpose"] = "audio";
+        ctx.ready = true;
+    } else {
+        tona::server::setup_server_pool(ctx, opt.model_path,
+                                        [&ctx](ModelSlot& s, bool lazy) { attach_lifecycle(ctx, s, lazy); });
+        tona::server::refresh_scheduler_co_residency(ctx);
+    }
+}
+
+void log_server_banner(const ServerContext& ctx) {
+    const ServerOptions& opt = ctx.opt;
+    const size_t n_models = ctx.audio_only ? 0 : ctx.pool.size();
+    const char* mode_label = ctx.audio_only  ? "audio-only"
+                             : opt.lazy_load ? "ready on demand (model unloaded)"
+                                             : "loading ...";
+    fprintf(stderr, "Tona (tona-server) on http://%s:%d (%s), %s, %s (%zu model%s)\n", opt.host.c_str(), opt.port,
+            route_summary(ctx), opt.api_key.empty() ? "without key" : "with key", mode_label, n_models,
+            n_models == 1 ? "" : "s");
+}
+
 }  // namespace
 
 static int run(int argc, char** argv) {
@@ -302,23 +353,17 @@ static int run(int argc, char** argv) {
     if (const int rc = tona::server::parse_server_options(argc, argv, ctx.opt)) return rc;
     ctx.opt.server_version = tona::server::detect_server_version(argv[0]);
     const ServerOptions& opt = ctx.opt;
+    if (opt.model_path.empty()) {
+        if (!has_installed_audio_model(opt)) {
+            fprintf(stderr, "Error: no model configured; run tona setup\n");
+            return 2;
+        }
+        ctx.audio_only = true;
+    }
     // HTTP first, loading follows on the main thread; until then only /status answers (and /health with 503)
-    ctx.config = {{"model", std::filesystem::path(argv[1]).filename().string()},
-                  {"drafter", !opt.dflash_path.empty() ? "dflash"
-                              : !opt.mtp_path.empty()  ? "mtp"
-                                                       : "none"},
-                  {"host", opt.host},
-                  {"port", opt.port},
-                  {"n_ctx", opt.ctx},
-#ifdef _WIN32
-                  {"pid", (int64_t)_getpid()}};
-#else
-                  {"pid", (int64_t)getpid()}};
-#endif
-    tona::server::setup_server_pool(ctx, argv[1], [&ctx](ModelSlot& s, bool lazy) { attach_lifecycle(ctx, s, lazy); });
-    tona::server::refresh_scheduler_co_residency(ctx);
-    register_routes(ctx, argv[1]);
-    if (!ctx.embedding) {
+    init_server_config(ctx);
+    register_routes(ctx, opt.model_path);
+    if (!ctx.embedding && !ctx.audio_only) {
         if (const auto cs = tona::server::ContextSettings::from_env(opt.ctx); cs.enabled()) {
             ctx.context = std::make_unique<tona::server::ContextHook>(ctx, cs);
         }
@@ -333,12 +378,8 @@ static int run(int argc, char** argv) {
         ctx.svr.stop();
     });
     std::thread http([&] { ctx.svr.listen_after_bind(); });
-    fprintf(stderr, "Tona (tona-server) on http://%s:%d (%s), %s, %s (%zu model%s)\n", opt.host.c_str(), opt.port,
-            ctx.embedding ? "OpenAI: /v1/embeddings" : "Anthropic: /v1/messages, OpenAI: /v1/chat/completions",
-            opt.api_key.empty() ? "without key" : "with key",
-            opt.lazy_load ? "ready on demand (model unloaded)" : "loading ...", ctx.pool.size(),
-            ctx.pool.size() == 1 ? "" : "s");
-    if (!opt.lazy_load) {
+    log_server_banner(ctx);
+    if (!ctx.audio_only && !opt.lazy_load) {
         if (const std::string err = ctx.active()->lifecycle->load_now(); !err.empty()) {
             fprintf(stderr, "Error: %s\n", err.c_str());
             {

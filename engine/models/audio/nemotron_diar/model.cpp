@@ -72,7 +72,7 @@ void validate_hparams(const NemotronDiarHparams& hp) {
     }
     if (!all_positive({hp.d_model, hp.n_heads, hp.n_layers, hp.d_ff, hp.head_d_model, hp.max_speakers,
                        hp.subsampling_factor, hp.upsample_factor, hp.spkcache_len, hp.chunk_len}) ||
-        hp.d_model % hp.n_heads != 0) {
+        hp.d_model % hp.n_heads != 0 || hp.feat_in != hp.n_mels) {
         throw std::runtime_error("nemotron_diar: invalid model dimensions");
     }
     if (hp.spkcache_len % hp.max_speakers != 0) {

@@ -344,17 +344,19 @@ bool parse_utc_time(std::string_view s, std::time_t& out) {
     tm.tm_sec = fields[5];
 #ifdef _WIN32
     const std::time_t t = _mkgmtime(&tm);
+    if (t == static_cast<std::time_t>(-1)) return false;
     // Reformatting catches impossible dates (Feb 30, hour 24)
     std::tm back{};
-    gmtime_s(&back, &t);
+    if (gmtime_s(&back, &t) != 0) return false;
 #else
     const std::time_t t = timegm(&tm);
+    if (t == static_cast<std::time_t>(-1)) return false;
     // Reformatting catches impossible dates (Feb 30, hour 24)
     std::tm back{};
-    gmtime_r(&t, &back);
+    if (gmtime_r(&t, &back) == nullptr) return false;
 #endif
     char buf[24];
-    std::strftime(buf, sizeof buf, "%Y-%m-%dT%H:%M:%SZ", &back);
+    if (std::strftime(buf, sizeof buf, "%Y-%m-%dT%H:%M:%SZ", &back) == 0) return false;
     if (s != buf) return false;
     out = t;
     return true;

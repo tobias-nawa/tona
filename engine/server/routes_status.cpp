@@ -126,6 +126,7 @@ bool browser_guard(const ServerContext& ctx, const httplib::Request& req, httpli
 }
 
 int64_t slot_n_ctx(const ServerContext& ctx, const ModelSlot& slot, bool loaded) {
+    if (ctx.audio_only) return 0;
     if (loaded && slot.engine) return slot.engine->max_ctx();
     if (ctx.embedding) return (int64_t)tona::qwen3_embed::kMaxSeqTokens;
     return slot.spec.n_ctx > 0 ? slot.spec.n_ctx : ctx.opt.ctx;
@@ -186,6 +187,11 @@ json model_entry_json(const ServerContext& ctx, const ModelSlot& slot, bool load
 }
 
 void handle_models(ServerContext& ctx, httplib::Response& res) {
+    if (ctx.audio_only) {
+        res.set_content(json({{"object", "list"}, {"data", json::array()}, {"has_more", false}}).dump(),
+                        "application/json");
+        return;
+    }
     const std::vector<std::shared_ptr<ModelSlot>> slots = ctx.pool.all();
     json list = json::array();
     for (const auto& slot : slots) {
@@ -306,6 +312,7 @@ ControlResponse exec_models_refresh(ServerContext& ctx) {
         std::lock_guard<std::mutex> lk(ctx.refresh_mu);
         added = ctx.refresh_models();
     }
+    if (added > 0) refresh_scheduler_co_residency(ctx);
     return {200, {{"status", "ok"}, {"added", added}, {"total", ctx.pool.size()}}, {}};
 }
 

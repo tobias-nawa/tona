@@ -11,10 +11,14 @@
 #include "base/io/httplib_include.h"
 #include "client/agents/agent_server.h"
 #include "client/commands/commands.h"
+#include "client/commands/manage_cmd.h"
+#include "client/commands/service_cmd.h"
 #include "client/foreground.h"
 #include "client/tests/client_testkit.h"
 #include "core/catalog.h"
 #include "core/config.h"
+#include "core/policy/use_policy.h"
+#include "core/sys.h"
 #include "core/unit.h"
 
 using namespace tona::client;
@@ -237,6 +241,102 @@ void test_custom_models_dir_and_audio_use_refused() {
     EXPECT(err.str().contains("tona transcribe"));
 }
 
+void test_plan_foreground_audio_only_and_policy_gate() {
+    TempDir dir("fg-audio-policy");
+    Env rel = Env::for_release((dir.path() / "root").string());
+    rel.conf = (dir.path() / "tona.conf").string();
+    rel.state_dir = (dir.path() / "state").string();
+    rel.no_systemd = true;
+
+    tona::install::Settings empty_s;
+    empty_s.model.clear();
+    EXPECT(save_settings(rel, empty_s).empty());
+
+    // Neither LLM nor audio model installed -> "no model configured; run tona setup"
+    const ForegroundPlan p_none = plan_foreground(rel);
+    EXPECT(p_none.error == "no model configured; run tona setup");
+
+    // Install audio model only -> audio-only startup succeeds without positional MODEL.gguf
+    const tona::install::CatalogEntry* asr = tona::install::find_entry("parakeet-ultra");
+    EXPECT(asr != nullptr);
+    const fs::path asr_file = tona::install::model_dir(rel.models_dir, *asr) / asr->files[0].name();
+    fs::create_directories(asr_file.parent_path());
+    std::ofstream(asr_file) << "x";
+
+    struct PolicyGuard {
+        ~PolicyGuard() { tona::install::set_policy_source({}); }
+    } pg;
+    tona::install::set_policy_source([](const tona::install::CatalogEntry& e) {
+        if (e.id == "coder-iq1_m") return tona::install::UsePolicy{"Test Policy", "https://example.invalid/p", "", ""};
+        return tona::install::UsePolicy{};
+    });
+
+    const ForegroundPlan p_audio = plan_foreground(rel);
+    EXPECT(p_audio.error.empty());
+    EXPECT(p_audio.launch.argv.size() >= 2 && p_audio.launch.argv[1].starts_with("--"));
+    EXPECT(has_flag_value(p_audio.launch.argv, "--models-dir", rel.models_dir));
+    EXPECT(flag_value(p_audio.launch.argv, "--models-catalog").empty());
+
+    // Configured LLM with unaccepted use policy is blocked in plan_foreground and tona start/restart
+    const tona::install::CatalogEntry* coder = tona::install::find_entry("coder-iq1_m");
+    EXPECT(coder != nullptr);
+    const fs::path coder_file = tona::install::model_dir(rel.models_dir, *coder) / coder->files[0].name();
+    fs::create_directories(coder_file.parent_path());
+    std::ofstream(coder_file) << "x";
+    tona::install::Settings llm_s;
+    llm_s.model = "coder-iq1_m";
+    EXPECT(save_settings(rel, llm_s).empty());
+
+    const ForegroundPlan p_blocked = plan_foreground(rel);
+    EXPECT(!p_blocked.error.empty() && p_blocked.error.contains("not accepted"));
+    std::ostringstream start_out, restart_out;
+    EXPECT(run_service_command(rel, "start", start_out) == 1 && start_out.str().contains("not accepted"));
+    EXPECT(run_service_command(rel, "restart", restart_out) == 1 && restart_out.str().contains("not accepted"));
+}
+
+void test_uninstall_custom_models_dir() {
+    TempDir dir("uninstall-custom-models");
+    const fs::path fake_home = dir.path() / "home";
+    fs::create_directories(fake_home);
+    set_home(fake_home);
+    FakeControl ctl;
+
+    // Unsafe custom TONA_MODELS_DIR (home dir) is refused before removing the installation
+    {
+        const fs::path root = dir.path() / "root-unsafe";
+        fs::create_directories(root / "versions/0.0.1");
+        Env env = Env::for_release(root.string());
+        env.no_systemd = true;
+        env.state_dir = (dir.path() / "state-unsafe").string();
+        env.conf = (dir.path() / "cfg-unsafe/tona.conf").string();
+        env.models_dir = fake_home.string();
+        env.port = 1;
+        std::ostringstream out, err;
+        Io io{&out, &err, nullptr};
+        EXPECT(run_uninstall(env, ctl, {"--yes", "--models"}, io) == kExitFailed);
+        EXPECT(err.str().contains("unsafe models directory") && fs::exists(root / "versions/0.0.1"));
+    }
+
+    // Safe custom TONA_MODELS_DIR outside root is removed when --models is passed
+    {
+        const fs::path root = dir.path() / "root-custom";
+        const fs::path ext_models = dir.path() / "external-models";
+        fs::create_directories(root / "versions/0.0.1");
+        fs::create_directories(ext_models / "parakeet-ultra");
+        std::ofstream(ext_models / "parakeet-ultra/model.gguf") << "x";
+        Env env = Env::for_release(root.string());
+        env.no_systemd = true;
+        env.state_dir = (dir.path() / "state-custom").string();
+        env.conf = (dir.path() / "cfg-custom/tona.conf").string();
+        env.models_dir = ext_models.string();
+        env.port = 1;
+        std::ostringstream out, err;
+        Io io{&out, &err, nullptr};
+        EXPECT(run_uninstall(env, ctl, {"--yes", "--models"}, io) == kExitOk);
+        EXPECT(!fs::exists(ext_models) && !fs::exists(root) && out.str().contains("with the models"));
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -246,5 +346,7 @@ int main(int argc, char** argv) {
         test_live_switch_http_and_server_models();
         test_plan_foreground_writes_models_catalog();
         test_custom_models_dir_and_audio_use_refused();
+        test_plan_foreground_audio_only_and_policy_gate();
+        test_uninstall_custom_models_dir();
     });
 }

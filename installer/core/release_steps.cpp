@@ -21,6 +21,7 @@
 
 #include "core/autostart.h"
 #include "core/catalog.h"
+#include "core/config.h"
 #include "core/desktop/launcher.h"
 #include "core/flow.h"
 #include "core/module.h"
@@ -124,15 +125,9 @@ int install_signed_release(const Hardware& h, const Settings& s, const ReleaseSo
                            const LineFn& out) {
     std::string error;
     const auto env = src.update ? src.update : default_update_env(h, s, t, error);
-    if (!env) {
-        out("Nothing installed: " + error);
-        return 1;
-    }
+    if (!env) return out("Nothing installed: " + error), 1;
     const update::CheckOutcome check = update::check_for_update(*env);
-    if (check.kind == update::CheckOutcome::Kind::Failed) {
-        out("Nothing installed: " + check.error);
-        return 1;
-    }
+    if (check.kind == update::CheckOutcome::Kind::Failed) return out("Nothing installed: " + check.error), 1;
     const update::Manifest& m = check.release.manifest;
     out(std::format("release {} (sequence {}), {} MB, signature and manifest verified", m.version, m.seq,
                     m.total_bytes() / 1000000));
@@ -143,10 +138,7 @@ int install_signed_release(const Hardware& h, const Settings& s, const ReleaseSo
         if (pct != shown) out(std::format("  downloaded {} of {} MB", done / 1000000, total / 1000000)), shown = pct;
     };
     const update::InstallOutcome in = update::install_release(*env, check.release, hooks);
-    if (!in.ok) {
-        out("Nothing installed: " + in.error);
-        return 1;
-    }
+    if (!in.ok) return out("Nothing installed: " + in.error), 1;
     out("installed version " + m.version + " as " + native_path(t.root + "/current"));
     return 0;
 }
@@ -252,10 +244,13 @@ Step conf_step(const Settings& s, const Target& t) {
     Settings out_s = s;
     if (!t.models_dir.empty() && t.models_dir != t.root + "/models") out_s.models_dir = t.models_dir;
     if (!t.cache_dir.empty() && t.cache_dir != t.root + "/prompt-cache") out_s.cache_dir = t.cache_dir;
-    const std::string path = native_path(config_dir() + "/tona.conf");
+    const std::string path = !t.conf_file.empty() ? t.conf_file : native_path(config_dir() + "/tona.conf");
     return {"Settings for the command tona", "(" + path + ")", false,
             [s = std::move(out_s), path = path](const LineFn& out) {
-                const std::string err = write_atomic(path, render_release_conf(s), 0644);
+                std::error_code ec;
+                const std::string text = render_release_conf(s);
+                const std::string err =
+                    fs::exists(path, ec) ? set_values(path, parse_values(text)) : write_atomic(path, text, 0644);
                 out(err.empty() ? "written: " + path : "Failed: " + err);
                 return err.empty() ? 0 : 1;
             }};
@@ -268,10 +263,7 @@ Step update_checks_step(const Settings& s, const Target& t) {
             "(" + native_path(t.root + "/state.json") + ")", false,
             [on = on, layout = update::Layout{t.root}](const LineFn& out) {
                 update::StateResult st = update::load_state(layout);
-                if (!st.ok) {
-                    out("Failed: " + st.error);
-                    return 1;
-                }
+                if (!st.ok) return out("Failed: " + st.error), 1;
                 st.state.checks_enabled = on;
                 std::string err;
                 try {
@@ -318,7 +310,7 @@ UnitSpec unit_spec(const Settings& s, const Target& t) {
         u.drafter_flag = "--" + s.drafter;
         u.drafter_file = (model_dir(models_dir, *d) / d->files[0].name()).string();
     }
-    u.profile = t.root + "/profiles/" + s.model + ".bin";
+    if (!u.model_file.empty()) u.profile = t.root + "/profiles/" + s.model + ".bin";
     u.prompt_cache = cache_dir;
     u.models_dir = models_dir;
     const bool key = s.api_key || s.network;
@@ -413,6 +405,7 @@ Target release_target(const std::string& root) {
     t.models_dir = t.root + "/models";
     t.cache_dir = t.root + "/prompt-cache";
     t.unit_dir = home() + "/.config/systemd/user";
+    t.conf_file = native_path(config_dir() + "/tona.conf");
 #ifdef __APPLE__
     t.macos = true;
 #endif
@@ -447,6 +440,16 @@ std::string windows_release_platform(const Hardware& h, const Settings& s) {
     return std::string(update::kPlatformWindows);
 }
 
+Step release_step(const Hardware& h, const Settings& s, const Target& t, const ReleaseSources& src) {
+    const update::Layout layout{t.root};
+    const std::string want = src.update ? src.update->platform : release_platform(h, s);
+    const update::StateResult cur_st = update::load_state(layout);
+    const bool done = fs::exists(layout.current()) && cur_st.ok && cur_st.state.platform == want;
+    return {"Fetch the signed release, verify it and install it into " + native_path(t.root),
+            "(minisign signature, then SHA-256 of every file; installs versions/<v> and current)", done,
+            [h = h, s = s, src = src, t = t](const LineFn& out) { return install_signed_release(h, s, src, t, out); }};
+}
+
 }  // namespace
 
 std::string release_platform(const Hardware& h, const Settings& s) {
@@ -458,12 +461,7 @@ std::string release_platform(const Hardware& h, const Settings& s) {
 
 std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const Target& t, const ReleaseSources& src) {
     std::vector<Step> st;
-    const update::Layout layout{t.root};
-    st.push_back({"Fetch the signed release, verify it and install it into " + native_path(t.root),
-                  "(minisign signature, then SHA-256 of every file; installs versions/<v> and current)",
-                  fs::exists(layout.current()), [h = h, s = s, src = src, t = t](const LineFn& out) {
-                      return install_signed_release(h, s, src, t, out);
-                  }});
+    st.push_back(release_step(h, s, t, src));
     for (const std::string& id : models_of(s)) st.push_back(model_step(t, s, id, src));
     std::vector<std::string> seen_drafters;
     for (const std::string& id : models_of(s)) {

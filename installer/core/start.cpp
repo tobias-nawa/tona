@@ -26,7 +26,9 @@ namespace {
 Settings with_conf(const Settings& rec, const Target& t, const Options& o, bool& had_conf) {
     had_conf = false;
     if (!o.conf.empty()) return had_conf = true, load(o.conf, rec);
-    if (!t.release && fs::exists(conf_path(t.repo))) return had_conf = true, load(conf_path(t.repo), rec);
+    const std::string path = t.release ? t.conf_file : conf_path(t.repo);
+    std::error_code ec;
+    if (!path.empty() && fs::exists(path, ec)) return had_conf = true, load(path, rec);
     return rec;
 }
 
@@ -61,10 +63,11 @@ void apply_options(const Options& o, bool interactive, Settings& s) {
 
 bool make_start(const Options& o, const Target& t, bool interactive, Start& out, FlowError& err) {
     Start st;
-    st.h = detect(t.dir());
+    const std::string storage_dir = models_dir_of(t);
+    st.h = detect(storage_dir);
     // once per run (0.3 s): the Mac's unified memory comes from its chip, not from a measurement
     if (st.h.os != "macos") st.h.ram_gbs = measure_ram_gbs(st.h.cores);
-    st.h.disk_speed = t.release ? measure_disk(t.dir(), largest_model_file(t.models_dir)) : measure_disk(t.repo);
+    st.h.disk_speed = t.release ? measure_disk(storage_dir, largest_model_file(t.models_dir)) : measure_disk(t.repo);
     // --backend names a module the hardware would not pick (cpu); an unknown name is a usage error
     st.module = o.backend.empty() ? find_module(st.h) : find_module_named(o.backend);
     if (!o.backend.empty() && !st.module) return err = {kExitUsage, "unknown backend: " + o.backend}, false;
