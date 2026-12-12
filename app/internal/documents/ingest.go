@@ -161,6 +161,8 @@ func (s *Store) insertAndProcess(ctx context.Context, cleanName string, data []b
 
 // Retry re-runs extraction and field proposal on a failed (or inbox) document.
 func (s *Store) Retry(ctx context.Context, id string, parser Parser) (Document, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	data, d, err := s.FileBytes(id)
 	if err != nil {
 		return Document{}, err
@@ -173,7 +175,7 @@ func (s *Store) Retry(ctx context.Context, id string, parser Parser) (Document, 
 	if err := s.saveDoc(d); err != nil {
 		return Document{}, err
 	}
-	return s.process(ctx, d, data, parser, processOpts{summary: "Retry read"})
+	return s.process(ctx, d, data, parser, processOpts{summary: "Retry read", locked: true})
 }
 
 func (s *Store) process(ctx context.Context, d Document, data []byte, parser Parser, opts processOpts) (Document, error) {

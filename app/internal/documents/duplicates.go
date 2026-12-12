@@ -193,6 +193,8 @@ func (s *Store) findNearTextDuplicate(excludeID, excludeParentID, simHex string,
 
 // ResolveDuplicate lets the user decide which copy stays: keep_new, keep_existing, or keep_both (#283).
 func (s *Store) ResolveDuplicate(id, action string) (Document, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	d, err := s.Get(id)
 	if err != nil {
 		return Document{}, err
@@ -206,13 +208,13 @@ func (s *Store) ResolveDuplicate(id, action string) (Document, error) {
 		if err != nil {
 			return Document{}, err
 		}
-		if err := s.Delete(d.ID); err != nil {
+		if err := s.deleteLocked(d.ID); err != nil {
 			return Document{}, err
 		}
 		return existing, nil
 	case ResolveKeepNew:
 		oldID := d.DuplicateOf
-		if err := s.Delete(oldID); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := s.deleteLocked(oldID); err != nil && !errors.Is(err, ErrNotFound) {
 			return Document{}, err
 		}
 		return s.clearDuplicateFlag(d, "Kept new version and removed duplicate "+oldID)

@@ -4,6 +4,7 @@ package documents
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"path"
@@ -132,15 +133,12 @@ func (s *Store) revertToPreviousVersion(ctx context.Context, d Document, prevNum
 	if err != nil {
 		return Document{}, err
 	}
-	newRel, err := s.replaceActiveFile(d.RelPath, prevFV.OrigName, prevBytes)
+	oldRel := d.RelPath
+	newRel, err := s.replaceActiveFile(oldRel, prevFV.OrigName, prevBytes)
 	if err != nil {
 		return Document{}, err
 	}
-	if _, err := s.db.Exec(`DELETE FROM document_file_versions WHERE document_id = ? AND version_num = ?`, d.ID, prevNum); err != nil {
-		return Document{}, err
-	}
-	_ = s.removeRel(prevFV.StoredRelPath)
-	return s.activateNewVersion(ctx, d, versionPayload{
+	updated, err := s.activateNewVersion(ctx, d, versionPayload{
 		origName:     prevFV.OrigName,
 		relPath:      newRel,
 		data:         prevBytes,
@@ -148,7 +146,24 @@ func (s *Store) revertToPreviousVersion(ctx context.Context, d Document, prevNum
 		note:         prevFV.Note,
 		autoAttached: false,
 		summary:      fmt.Sprintf("Split v%d as separate document", prevNum+1),
+		txHook: func(tx *sql.Tx) error {
+			_, err := tx.Exec(`DELETE FROM document_file_versions WHERE document_id = ? AND version_num = ?`, d.ID, prevNum)
+			return err
+		},
 	}, parser)
+	if err != nil {
+		if newRel != "" && newRel != oldRel {
+			_ = s.removeRel(newRel)
+		}
+		return Document{}, err
+	}
+	if oldRel != "" && oldRel != newRel {
+		_ = s.removeRel(oldRel)
+	}
+	if prevFV.StoredRelPath != "" {
+		_ = s.removeRel(prevFV.StoredRelPath)
+	}
+	return updated, nil
 }
 
 func (s *Store) removeArchivedVersion(d Document, versionNum int) (Document, error) {

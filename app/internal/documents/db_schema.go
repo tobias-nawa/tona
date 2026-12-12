@@ -352,11 +352,20 @@ func (s *Store) recordVersion(d Document, actor, summary string) error {
 }
 
 func (s *Store) saveProcessedTx(d Document, items []LineItem, summary string) error {
+	return s.saveProcessedTxWithHook(d, items, summary, nil)
+}
+
+func (s *Store) saveProcessedTxWithHook(d Document, items []LineItem, summary string, txHook func(*sql.Tx) error) error {
 	tx, err := s.db.BeginTx(context.Background(), nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if txHook != nil {
+		if err := txHook(tx); err != nil {
+			return err
+		}
+	}
 	if err := saveDocExec(tx, d); err != nil {
 		return err
 	}
@@ -372,6 +381,35 @@ func (s *Store) saveProcessedTx(d Document, items []LineItem, summary string) er
 		return err
 	}
 	return tx.Commit()
+}
+
+func (s *Store) failDocTx(d Document, err error, txHook func(*sql.Tx) error) (Document, error) {
+	d.State = StateFailed
+	d.ErrorReason = err.Error()
+	d.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	populatePreviewMeta(&d)
+	tx, terr := s.db.BeginTx(context.Background(), nil)
+	if terr != nil {
+		return Document{}, terr
+	}
+	defer func() { _ = tx.Rollback() }()
+	if txHook != nil {
+		if herr := txHook(tx); herr != nil {
+			return Document{}, herr
+		}
+	}
+	if serr := saveDocExec(tx, d); serr != nil {
+		return Document{}, serr
+	}
+	if rerr := recordVersionExec(tx, d, "model", "Read failed: "+d.ErrorReason); rerr != nil {
+		return Document{}, rerr
+	}
+	if cerr := tx.Commit(); cerr != nil {
+		return Document{}, cerr
+	}
+	s.PurgeThumbCache(d.ID)
+	s.gen.Add(1)
+	return d, nil
 }
 
 func (s *Store) syncDeadlineReminder(d Document) {

@@ -147,3 +147,56 @@ func assertNoVirtualTombstones(t *testing.T, st *Store, syncStore *syncstore.Sto
 		t.Fatalf("unexpected tombstones on read error: deleted=%+v err=%v", deleted, err)
 	}
 }
+
+func TestSyncTodosBoundedPropagatesVirtualScanErrors(t *testing.T) {
+	f := setupVirtualSyncFixture(t)
+	if err := f.st.ReconcileVirtualTodos(); err != nil {
+		t.Fatalf("ReconcileVirtualTodos: %v", err)
+	}
+	cur, err := f.st.SyncCursor()
+	if err != nil {
+		t.Fatalf("SyncCursor: %v", err)
+	}
+	items, err := f.st.SyncTodosBounded(0, cur)
+	if err != nil || len(items) != 3 {
+		t.Fatalf("healthy SyncTodosBounded(0): len=%d err=%v", len(items), err)
+	}
+
+	// Closing documents store must make full sync snapshot fail instead of returning a partial reset.
+	_ = f.ds.Close()
+	if _, err := f.st.SyncTodosBounded(0, cur); err == nil {
+		t.Fatal("expected SyncTodosBounded(0) to return error when document scan fails")
+	}
+	// List still degrades gracefully for UI.
+	if listed, err := f.st.List("all", ""); err != nil || len(listed.Todos) != 2 {
+		t.Fatalf("List should degrade gracefully on doc scan error: len=%d err=%v", len(listed.Todos), err)
+	}
+
+	// Reopen docs and close notes store to verify note scan errors also propagate in SyncTodosBounded.
+	ds2, err := documents.Open(filepath.Join(f.dir, "documents"))
+	if err != nil {
+		t.Fatalf("documents.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = ds2.Close() })
+	f.st.SetSources(f.ns, ds2)
+	_ = f.ns.Close()
+	if _, err := f.st.SyncTodosBounded(0, cur); err == nil {
+		t.Fatal("expected SyncTodosBounded(0) to return error when note scan fails")
+	}
+	if listed, err := f.st.List("all", ""); err != nil || len(listed.Todos) != 2 {
+		t.Fatalf("List should degrade gracefully on note scan error: len=%d err=%v", len(listed.Todos), err)
+	}
+}
+
+func TestMergeLiveVirtualDeltasPropagatesLoadStoredError(t *testing.T) {
+	f := setupVirtualSyncFixture(t)
+	if err := f.st.Close(); err != nil {
+		t.Fatalf("Close todos store: %v", err)
+	}
+	outMap := map[string]Todo{}
+	liveRevs := map[string]int64{"note:Plan:0": 2}
+	err := f.st.mergeLiveVirtualDeltas(outMap, liveRevs, time.Date(2026, 4, 15, 10, 0, 0, 0, time.UTC))
+	if err == nil {
+		t.Fatal("expected mergeLiveVirtualDeltas to return error when loadStoredLocked fails")
+	}
+}

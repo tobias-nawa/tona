@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -98,17 +99,9 @@ func (s *api) updateAgentNotifications(w http.ResponseWriter, r *http.Request) {
 	}
 	// Apply to local policy first so settings persist even if tona-agent is stopped
 	if s.cfg.NotifyPolicy != nil {
-		if body.Resume {
-			_ = s.cfg.NotifyPolicy.Resume()
-		} else if body.Minutes != nil {
-			mins := *body.Minutes
-			if mins == 0 {
-				mins = 60
-			}
-			_ = s.cfg.NotifyPolicy.PauseFor(time.Duration(mins) * time.Minute)
-		}
-		if body.QuietHours != nil {
-			_ = s.cfg.NotifyPolicy.SetQuietHours(*body.QuietHours)
+		if err := applyNotifyPolicyUpdate(s.cfg.NotifyPolicy, body.Resume, body.Minutes, body.QuietHours); err != nil {
+			writeNotifyPolicyErr(w, err)
+			return
 		}
 	}
 	if s.cfg.AgentDaemon != nil {
@@ -121,4 +114,33 @@ func (s *api) updateAgentNotifications(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	s.getAgentStatus(w, r)
+}
+
+func applyNotifyPolicyUpdate(p *notify.Policy, resume bool, minutes *int, qh *notify.QuietHours) error {
+	if resume {
+		if err := p.Resume(); err != nil {
+			return err
+		}
+	} else if minutes != nil {
+		mins := *minutes
+		if mins == 0 {
+			mins = 60
+		}
+		if err := p.PauseFor(time.Duration(mins) * time.Minute); err != nil {
+			return err
+		}
+	}
+	if qh != nil {
+		return p.SetQuietHours(*qh)
+	}
+	return nil
+}
+
+func writeNotifyPolicyErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, notify.ErrUnsupportedPolicyVersion) {
+		writeError(w, http.StatusConflict, "unsupported_policy_version",
+			"Notification policy file uses a newer schema version and cannot be overwritten.")
+		return
+	}
+	writeError(w, http.StatusInternalServerError, "policy_error", "Could not update notification policy.")
 }

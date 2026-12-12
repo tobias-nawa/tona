@@ -171,7 +171,7 @@ func (s *Store) SyncTodosSince(since int64) ([]Todo, int64, error) {
 // assuming ReconcileVirtualTodos has already run prior to snapshotting maxRev.
 func (s *Store) SyncTodosBounded(since, maxRev int64) ([]Todo, error) {
 	if since <= 0 {
-		all, _, err := s.collectAllShared()
+		all, _, err := s.collectAllShared(true)
 		if err != nil {
 			return nil, err
 		}

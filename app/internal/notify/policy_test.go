@@ -238,3 +238,75 @@ func TestNotifyPolicyVersioning(t *testing.T) {
 		})
 	}
 }
+
+func TestPolicyMutationDoesNotMutateInMemoryStateOnPersistError(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "notify-policy.json")
+	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	p, err := OpenPolicy(path)
+	if err != nil {
+		t.Fatalf("OpenPolicy: %v", err)
+	}
+	p.now = func() time.Time { return now }
+	if err := p.SetQuietHours(QuietHours{Enabled: true, Start: "22:00", End: "07:00"}); err != nil {
+		t.Fatalf("initial SetQuietHours: %v", err)
+	}
+	if err := p.PauseFor(time.Hour); err != nil {
+		t.Fatalf("initial PauseFor: %v", err)
+	}
+	before := p.Snapshot()
+
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T)
+	}{
+		{
+			name: "future_version",
+			setup: func(t *testing.T) {
+				if err := os.WriteFile(path, []byte(`{"version":99,"quiet_hours":{"enabled":false,"start":"22:00","end":"07:00"}}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "corrupt_json",
+			setup: func(t *testing.T) {
+				if err := os.WriteFile(path, []byte(`{not-json`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "directory_at_path",
+			setup: func(t *testing.T) {
+				_ = os.Remove(path)
+				if err := os.Mkdir(path, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.RemoveAll(path) })
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.setup(t)
+			if err := p.PauseFor(2 * time.Hour); err == nil {
+				t.Fatal("PauseFor unexpectedly succeeded")
+			}
+			if got := p.Snapshot(); got != before {
+				t.Fatalf("PauseFor mutated in-memory state on error: got=%+v want=%+v", got, before)
+			}
+			if err := p.Resume(); err == nil {
+				t.Fatal("Resume unexpectedly succeeded")
+			}
+			if got := p.Snapshot(); got != before {
+				t.Fatalf("Resume mutated in-memory state on error: got=%+v want=%+v", got, before)
+			}
+			if err := p.SetQuietHours(QuietHours{Enabled: false, Start: "23:00", End: "06:00"}); err == nil {
+				t.Fatal("SetQuietHours unexpectedly succeeded")
+			}
+			if got := p.Snapshot(); got != before {
+				t.Fatalf("SetQuietHours mutated in-memory state on error: got=%+v want=%+v", got, before)
+			}
+		})
+	}
+}
