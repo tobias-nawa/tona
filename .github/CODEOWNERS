@@ -11,6 +11,7 @@ SKILL.md                                   @tobias-nawa
 /.claude/                                  @tobias-nawa
 /.agents/                                  @tobias-nawa
 /.cursor/                                  @tobias-nawa
+/.aider.conf.yml                           @tobias-nawa
 /tools/agent_files/                        @tobias-nawa
 /docs/contribute/optimize-for-your-hardware.md @tobias-nawa
 /CONTRIBUTING.md                           @tobias-nawa
@@ -33,8 +34,10 @@ SKILL.md                                   @tobias-nawa
 /.pre-commit-config.yaml                   @tobias-nawa
 /justfile                                  @tobias-nawa
 /ruff.toml                                 @tobias-nawa
+/pyproject.toml                            @tobias-nawa
 /.clang-format                             @tobias-nawa
 /.clang-tidy                               @tobias-nawa
+/engine/layers.toml                        @tobias-nawa
 /scripts/ci-*.sh                           @tobias-nawa
 /scripts/ci-windows-toolchain.ps1          @tobias-nawa
 /scripts/pr-base.sh                        @tobias-nawa

@@ -47,8 +47,12 @@ EXECUTED = [
     (r"^\.(husky|githooks)/", "git hooks folder"),
     (r"^\.pre-commit-config\.yaml$", "pre-commit hooks (run on every commit of everyone)"),
     (r"^justfile$", "justfile (task runner commands)"),
-    (r"^\.github/(actions|workflows)/", "CI workflow or action"),
-    (r"^\.github/CODEOWNERS$", "code ownership rules"),
+    (r"^\.github/", "GitHub repository configuration, workflow, or template"),
+    (
+        r"^(\.clang-tidy|\.clang-format|ruff\.toml|pyproject\.toml|engine/layers\.toml)$",
+        "code gate or linter configuration",
+    ),
+    (r"^scripts/(gpu.*|desktop_guard\.py)$", "GPU queue, status, or desktop guard script"),
     (r"^scripts/ci-[^/]+\.sh$", "CI helper script"),
     (r"^scripts/ci-windows-toolchain\.ps1$", "CI Windows toolchain script"),
     (r"^scripts/pr-base\.sh$", "CI pull request base resolver"),
@@ -74,29 +78,23 @@ EXECUTED = [
     (r"^tools/(check_hardening|gen_app_icons)\.py$", "CI or build helper script"),
     (r"^release/", "release signing public key or metadata"),
 ]
-INSTRUCTIONS_CASE_SENSITIVE = [
-    (r"(^|/)(AGENTS|CLAUDE|GEMINI)\.md$", "agent instruction file"),
-    (r"(^|/)SKILL\.md$", "skill"),
-]
-INSTRUCTIONS_CASE_INSENSITIVE = [
+INSTRUCTIONS = [
+    (r"(^|/)(agents|claude|gemini)\.md$", "agent instruction file"),
+    (r"(^|/)skill\.md$", "skill"),
     (r"^(\.claude|\.agents)/", "agent folder"),
-    (r"^(tools/agent_files|\.github/skills)/", "skill source or copy"),
+    (r"^tools/agent_files/", "skill source"),
     (r"^docs/contribute/optimize-for-your-hardware\.md$", "hardware optimization agent instructions"),
-    (r"^\.github/(copilot-instructions\.md|instructions/|agents/|prompts/)", "Copilot instructions"),
     (r"^\.(cursorrules|windsurfrules|clinerules|aider[^/]*)$", "rules file of an agent"),
 ]
-INSTRUCTIONS = INSTRUCTIONS_CASE_SENSITIVE + INSTRUCTIONS_CASE_INSENSITIVE
-# Case-insensitive matching closes case-folding bypasses on macOS/Windows while keeping docs/agents.md allowed.
-RULES = [
-    *[(re.compile(p, re.IGNORECASE), what) for p, what in EXECUTED],
-    *[(re.compile(p), what) for p, what in INSTRUCTIONS_CASE_SENSITIVE],
-    *[(re.compile(p, re.IGNORECASE), what) for p, what in INSTRUCTIONS_CASE_INSENSITIVE],
-]
+# Case-insensitive matching closes case-folding bypasses on macOS/Windows; exact docs/agents.md is exempted below.
+RULES = [(re.compile(p, re.IGNORECASE), what) for p, what in EXECUTED + INSTRUCTIONS]
 
 
 def classify(path: str) -> str | None:
     """What kind of agent-run or agent-read file this path is, or None."""
     normalized = PurePosixPath(path).as_posix()
+    if normalized == "docs/agents.md":
+        return None
     for pattern, what in RULES:
         if pattern.search(normalized):
             return what
@@ -122,13 +120,15 @@ def check(paths: list[str], association: str, allowed: set[str], author: str = "
 
 def changed_files(base: str) -> list[str]:
     out = subprocess.run(
-        ["git", "diff", "--name-only", "--no-renames", f"{base}...HEAD"],
+        ["git", "diff", "-z", "--name-only", "--no-renames", f"{base}...HEAD"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="surrogateescape",
         check=True,
         cwd=repo_root(),
     )
-    return out.stdout.splitlines()
+    return [p for p in out.stdout.split("\0") if p]
 
 
 def main(argv: list[str]) -> int:

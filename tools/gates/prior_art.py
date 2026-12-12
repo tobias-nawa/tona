@@ -154,13 +154,15 @@ def section_problems(kind: str, text: str, engine: list[str]) -> list[str]:
 
 def changed_files(base: str) -> list[str]:
     out = subprocess.run(
-        ["git", "diff", "--name-only", "--no-renames", f"{base}...HEAD"],
+        ["git", "diff", "-z", "--name-only", "--no-renames", f"{base}...HEAD"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="surrogateescape",
         check=True,
         cwd=repo_root(),
     )
-    return out.stdout.splitlines()
+    return [p for p in out.stdout.split("\0") if p]
 
 
 def main(argv: list[str]) -> int:

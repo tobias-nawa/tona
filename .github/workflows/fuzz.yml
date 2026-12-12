@@ -91,7 +91,7 @@ jobs:
           retention-days: 30
 
   fuzz-ok:
-    # The one check the ruleset requires for this workflow: skipped jobs count as fine, failed or cancelled ones do not.
+    # Summary job for this non-blocking workflow: skipped jobs count as fine, failed or cancelled ones do not.
     name: fuzz-ok
     if: always()
     needs: [changes, fuzz]

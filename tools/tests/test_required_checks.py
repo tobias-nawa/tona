@@ -105,3 +105,24 @@ def test_summary_jobs_need_every_other_job():
         ids = set(re.findall(r"^  ([A-Za-z0-9_-]+):\s*$", text.split("\njobs:\n", 1)[1], re.MULTILINE))
         # main-health runs after the summary job, on a push to main only (scripts/ci-main-health.sh)
         assert needed == ids - {f"{wf}-ok", "main-health"}, f"{wf}: needs {sorted(needed)} but jobs are {sorted(ids)}"
+
+
+def _release_tag_patterns() -> set[str]:
+    patterns: set[str] = set()
+    for wf in sorted((ROOT / ".github/workflows").glob("release*.yml")):
+        text = wf.read_text(encoding="utf-8")
+        for m in re.finditer(r"^\s*tags:\s*\[([^\]]+)\]", text, re.MULTILINE):
+            for raw in m.group(1).split(","):
+                if tag := raw.strip().strip("\"'"):
+                    patterns.add(f"refs/tags/{tag}")
+    return patterns
+
+
+def test_release_tag_ruleset_covers_every_release_workflow_tag_pattern():
+    setup = (ROOT / "scripts/github-setup.sh").read_text(encoding="utf-8")
+    m = re.search(r"tags_ruleset\(\).*?include:\s*\[([^\]]+)\]", setup, re.DOTALL)
+    assert m, "tags_ruleset include list not found in scripts/github-setup.sh"
+    protected = {item.strip().strip("\"'") for item in m.group(1).split(",") if item.strip()}
+    declared = _release_tag_patterns()
+    assert {"refs/tags/v*", "refs/tags/mobile-v*"} <= declared
+    assert declared <= protected, f"unprotected release tag patterns: {sorted(declared - protected)}"

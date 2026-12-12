@@ -24,6 +24,19 @@ from conftest import commit_all, git, write
         ".pre-commit-config.yaml",
         ".github/workflows/check.yml",
         ".github/CODEOWNERS",
+        ".github/codeql/codeql-config.yml",
+        ".github/dependabot.yml",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        ".github/ISSUE_TEMPLATE/bug.yaml",
+        ".clang-tidy",
+        ".clang-format",
+        "ruff.toml",
+        "pyproject.toml",
+        "engine/layers.toml",
+        "scripts/gpu-status.sh",
+        "scripts/gpu_queue.py",
+        "scripts/desktop_guard.py",
+        ".aider.conf.yml",
         "scripts/ci-changes.sh",
         "scripts/ci-main-health.sh",
         "scripts/ci-windows-toolchain.ps1",
@@ -74,6 +87,13 @@ from conftest import commit_all, git, write
         ".github/copilot-instructions.md",
         ".cursorrules",
         # Case-folding variants on case-insensitive macOS/Windows filesystems
+        "AGENTS.MD",
+        "Agents.md",
+        "app/claude.md",
+        "engine/core/GEMINI.MD",
+        "engine/core/skill.md",
+        "docs/AGENTS.md",
+        "Docs/agents.md",
         ".VSCODE/tasks.json",
         ".MCP.json",
         "sub/.MCP.JSON",
@@ -151,3 +171,19 @@ def test_dependabot_may_bump_pins_but_nothing_else():
     found = agent_config.check(paths, "NONE", {"OWNER"}, "dependabot[bot]")
     assert [f.split(":")[0] for f in found] == [".mcp.json", "AGENTS.md", "scripts/ci-changes.sh", "release/main.pub"]
     assert len(agent_config.check(paths, "NONE", {"OWNER"}, "someone")) == 6
+
+
+def test_non_ascii_paths_are_caught_with_quotepath_enabled(repo, monkeypatch, capsys):
+    git(repo, "config", "core.quotePath", "true")
+    write(repo, "a.txt", "1")
+    commit_all(repo, "base")
+    git(repo, "checkout", "-q", "-b", "pr")
+    targets = [".github/workflows/evilé.yml", ".claude/hooks/xé.sh", "café/AGENTS.md"]
+    for path in targets:
+        write(repo, path, "x\n")
+    commit_all(repo, "pr")
+    monkeypatch.setenv("PR_AUTHOR_ASSOCIATION", "CONTRIBUTOR")
+    assert agent_config.main(["--base", "main"]) == 1
+    err = capsys.readouterr().err
+    for path in targets:
+        assert path in err

@@ -181,7 +181,7 @@ def welcome() -> list[str]:
     return [
         "Welcome, and thank you for your first pull request. Start with"
         f" [CONTRIBUTING.md]({REPO_URL}/blob/main/CONTRIBUTING.md); `scripts/setup.sh --no-gpu`"
-        f" ([script]({REPO_URL}/blob/main/scripts/setup.sh)) installs the gate tools without a GPU, and `just check`"
+        f" ([script]({REPO_URL}/blob/main/scripts/setup.sh)) installs the gate tools without a GPU, and `just lint`"
         f" ([what it runs]({REPO_URL}/blob/main/docs/contribute/verification.md#1-every-change-gates)) must be green"
         " before a maintainer reviews.",
         "",

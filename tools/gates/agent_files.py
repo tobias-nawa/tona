@@ -51,16 +51,18 @@ MAX_SKILL_BYTES = 12 * 1024
 def nested_instruction_files(root: Path) -> list[str]:
     """Tracked or new AGENTS.md files below the root, relative to it."""
     out = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="surrogateescape",
         check=True,
         cwd=root,
     )
     return sorted(
         f
-        for f in out.stdout.splitlines()
-        if f.endswith("/AGENTS.md") and not f.startswith(SKIP_PREFIXES) and (root / f).is_file()
+        for f in out.stdout.split("\0")
+        if f and f.endswith("/AGENTS.md") and not f.startswith(SKIP_PREFIXES) and (root / f).is_file()
     )
 
 

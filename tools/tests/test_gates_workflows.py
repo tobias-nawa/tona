@@ -209,3 +209,61 @@ def test_github_event_outside_expression_in_run_block_is_not_flagged(repo, monke
     step = '      - run: |\n          echo "${{ steps.a.outputs.b }}"\n          # github.event is passed through env\n'
     write(repo, ".github/workflows/w.yml", with_job(f"    runs-on: ubuntu-latest\n    steps:\n{step}"))
     assert run(monkeypatch, ".github/workflows/w.yml") == 0
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        "      - run: echo ${{ github['event'].pull_request.title }}",
+        '      - run: echo ${{ github["event"]["pull_request"]["title"] }}',
+        "      - run: echo ${{ github [ 'event' ] .pull_request.title }}",
+        '      - run: "echo\n        ${{ github.event.pull_request.title }}"',
+        "      - run: 'echo\n        ${{ github.event.pull_request.title }}'",
+        '      - name: x\n        run: "echo\n        ${{ github.event.pull_request.title }}"',
+    ],
+)
+def test_bracket_notation_and_multiline_quoted_run_scalars_are_caught(repo, monkeypatch, capsys, step):
+    write(repo, ".github/workflows/w.yml", with_job(f"    runs-on: ubuntu-latest\n    steps:\n{step}"))
+    assert run(monkeypatch, ".github/workflows/w.yml") == 1
+    assert "github.event" in capsys.readouterr().err
+
+
+def test_single_line_quoted_run_does_not_swallow_following_env(repo, monkeypatch):
+    step = '      - run: "echo ok"\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n'
+    write(repo, ".github/workflows/w.yml", with_job(f"    runs-on: ubuntu-latest\n    steps:\n{step}"))
+    assert run(monkeypatch, ".github/workflows/w.yml") == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{ name: t, on: push, permissions: write-all, jobs: {} }\n",
+        "name: t\non: push\njobs:\n  a: { permissions: write-all, runs-on: ubuntu-latest }\n",
+        'name: t\non: push\njobs:\n  a: { "permissions": "write-all", runs-on: ubuntu-latest }\n',
+    ],
+)
+def test_flow_style_write_all_is_caught(repo, monkeypatch, capsys, text):
+    write(repo, ".github/workflows/w.yml", text)
+    assert run(monkeypatch, ".github/workflows/w.yml") == 1
+    assert "statuses: write" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        "      - uses: actions/checkout@abc\n        with:\n          ref: ${{ github['head_ref'] }}",
+        '      - uses: actions/checkout@abc\n        with:\n          ref: ${{ github["head_ref"] }}',
+        (
+            "      - uses: actions/checkout@abc\n        with:\n"
+            "          ref: ${{ github.event.pull_request['head'].sha }}"
+        ),
+        (
+            "      - uses: actions/checkout@abc\n        with:\n"
+            '          ref: ${{ github.event["pull_request"]["head"]["sha"] }}'
+        ),
+    ],
+)
+def test_pull_request_target_bracket_notation_head_is_caught(repo, monkeypatch, capsys, step):
+    write(repo, ".github/workflows/w.yml", TARGET.format(step=step))
+    assert run(monkeypatch, ".github/workflows/w.yml") == 1
+    assert "head of the pull request" in capsys.readouterr().err

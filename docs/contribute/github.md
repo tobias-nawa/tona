@@ -81,7 +81,7 @@ requests only restore the newest cache of `main`; a push to `main` saves it, so 
 | Setting | Value |
 |---|---|
 | Ruleset `main` | PR only, squash only, linear history, no force push or deletion, threads resolved, checks `check-ok`, `tests-ok`, `pr-meta-ok`, status `maintainer-verify`, no CodeQL alerts of severity high or above (rule `code_scanning`) |
-| Ruleset `release tags` | `v*`: only admins create, nobody moves or deletes |
+| Ruleset `release tags` | `v*`, `mobile-v*`: only admins create, nobody moves or deletes |
 | Secret scanning, push protection, Dependabot alerts and security updates, private vulnerability reporting | on |
 | Immutable releases | on (draft, attach assets, publish) |
 | Actions | only SHA-pinned actions; read-only token; workflows cannot approve PRs; maintainer approves every outside contributor's runs |

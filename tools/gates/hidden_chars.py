@@ -36,7 +36,7 @@ from pathlib import PurePosixPath
 from common import gate_files, repo_root, report
 
 SUFFIXES = (".md", ".txt", ".json", ".toml", ".yaml", ".yml", ".tsv")
-AGENT_NAMES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md", "SKILL.md")
+AGENT_NAMES_LOWER = frozenset({"agents.md", "claude.md", "gemini.md", "skill.md"})
 AGENT_DIRS = (".claude/", ".agents/", ".cursor/", ".github/skills/", "tools/agent_files/", "data/modeldb/")
 AGENT_FILES = ("docs/contribute/optimize-for-your-hardware.md", ".github/copilot-instructions.md")
 TEMPLATE_PREFIXES = (".github/PULL_REQUEST_TEMPLATE", ".github/ISSUE_TEMPLATE/")
@@ -76,9 +76,13 @@ HIDDEN_MARKUP = [
 ]
 
 
+def _is_agent_name(path: str) -> bool:
+    normalized = PurePosixPath(path).as_posix()
+    return normalized != "docs/agents.md" and PurePosixPath(normalized).name.lower() in AGENT_NAMES_LOWER
+
+
 def is_agent_facing(path: str) -> bool:
-    name = PurePosixPath(path).name
-    if name in AGENT_NAMES or path in AGENT_FILES or path.startswith(AGENT_DIRS + TEMPLATE_PREFIXES):
+    if _is_agent_name(path) or path in AGENT_FILES or path.startswith(AGENT_DIRS + TEMPLATE_PREFIXES):
         return True
     return path.startswith(PROMPT_DIRS) and not path.startswith(PROMPT_EXCLUDED) and path.endswith(SUFFIXES)
 
@@ -178,7 +182,7 @@ def main() -> int:
     problems = []
     for f in files:
         raw = (root / f).read_bytes()
-        is_text_file = PurePosixPath(f).name in AGENT_NAMES or f in AGENT_FILES or f.endswith(SUFFIXES)
+        is_text_file = _is_agent_name(f) or f in AGENT_FILES or f.endswith(SUFFIXES)
         if b"\x00" in raw and not is_text_file:
             continue
         problems += check_file(f, raw.decode("utf-8"))

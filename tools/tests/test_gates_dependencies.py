@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 import dependencies
 import pytest
-from conftest import commit_all, write
+from conftest import commit_all, git, write
 
 SHA = "a" * 40
 HASH = "b" * 64
@@ -25,6 +25,11 @@ def test_hashed_pinned_requirements_pass():
         ("foo --hash=sha256:" + HASH, "not pinned"),
         ("foo==1.0", "no `--hash"),
         ("foo~=1.0", "not pinned"),
+        (f"foo==1.0 # --hash=sha256:{HASH}", "no `--hash"),
+        ("foo==1.0 --hash=sha256:short", "no `--hash"),
+        ("foo==1.0 --hash=sha256:" + "z" * 64, "no `--hash"),
+        ("./evil-1.0-py3-none-any.whl", "unpinned or unsupported"),
+        ("/tmp/evil.whl", "unpinned or unsupported"),
     ],
 )
 def test_unpinned_or_unhashed_requirement_fails(line, fragment):
@@ -46,6 +51,9 @@ def test_unpinned_or_unhashed_requirement_fails(line, fragment):
         "-i https://example.org/simple",
         "--find-links ./wheels",
         "-f ./wheels",
+        "--trusted-host evil.example",
+        "--trusted-host=evil.example",
+        "--pre",
     ],
 )
 def test_unsafe_pip_options_are_flagged(line):
@@ -351,3 +359,35 @@ def test_pdfium_browser_container_and_workflow_images():
     assert dependencies.containerfile("bench/Containerfile", "FROM debian:trixie\n")[1]
     assert dependencies.workflow_file("ci.yml", f"  container:\n    image: ubuntu:24.04@sha256:{HASH}\n") == ([], [])
     assert dependencies.workflow_file("ci.yml", "  container: ubuntu:24.04\n")[1]
+
+
+def test_cmake_comments_cannot_fake_git_tag_or_url_hash():
+    commented_sha = f"FetchContent_Declare(evil\n    GIT_REPOSITORY https://x\n    # GIT_TAG {SHA}\n    GIT_TAG main)\n"
+    commented_hash = f"FetchContent_Declare(evil2\n    URL https://x/y.tgz\n    # URL_HASH SHA256={HASH}\n)\n"
+    names, problems = dependencies.cmake_file("CMakeLists.txt", commented_sha + commented_hash)
+    assert names == ["evil", "evil2"]
+    assert len(problems) == 2
+
+
+def test_go_mod_replace_directives_require_hashes_and_reject_local_paths(tmp_path):
+    mod_unhashed = (
+        "module example.org/app\n\ngo 1.27.0\n\n"
+        "require golang.org/x/net v0.40.0\n"
+        "replace golang.org/x/net => example.com/fork v0.40.1\n"
+        "replace (\n\texample.com/a v1.0.0 => example.com/b v1.2.3\n\texample.com/c => ./local\n)\n"
+    )
+    write(tmp_path, "app/go.sum", "example.com/fork v0.40.1 h1:abc=\n")
+    names, problems = dependencies.go_mod_file("app/go.mod", mod_unhashed, tmp_path)
+    assert "example.com/fork" in names and "example.com/b" in names
+    assert any("example.com/b v1.2.3" in p and "go.sum" in p for p in problems)
+    assert any("./local" in p for p in problems)
+    assert not any("golang.org/x/net" in p for p in problems)
+
+
+def test_non_ascii_workflow_path_is_checked_with_quotepath_enabled(repo, capsys):
+    git(repo, "config", "core.quotePath", "true")
+    write(repo, "docs/contribute/licenses.md", "actions/checkout MIT\n")
+    write(repo, ".github/workflows/evilé.yml", "steps:\n  - uses: actions/checkout@v4\n")
+    commit_all(repo)
+    assert dependencies.main() == 1
+    assert ".github/workflows/evilé.yml" in capsys.readouterr().err

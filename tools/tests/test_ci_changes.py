@@ -275,6 +275,9 @@ def test_security_and_meta_gates_run_from_trusted_base_branch():
     assert 'git show "refs/remotes/origin/${BASE_REF}:tools/gates/${f}"' in pr_meta
     assert "prior_art.py" in pr_meta and "pr_text.py" in pr_meta and "pr_title.py" in pr_meta
 
+    codeql = (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8")
+    assert 'git show "refs/remotes/origin/${BASE_REF}:.github/codeql/codeql-config.yml"' in codeql
+
 
 def test_draft_guards_stay():
     conds = job_conditions("tests")
@@ -303,3 +306,26 @@ def test_every_area_a_job_reads_is_an_output_of_its_changes_job():
         read = set().union(*(areas_referenced(c) for c in job_conditions(wf).values()))
         assert read <= outputs, f"{wf}: {read - outputs}"
         assert outputs <= set(AREAS), wf
+
+
+def test_non_ascii_paths_are_classified_with_quotepath_enabled(tmp_path):
+    git = [
+        "git",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "commit.gpgsign=false",
+    ]
+    subprocess.run([*git, "init", "-q", "-b", "main"], cwd=tmp_path, check=True)
+    subprocess.run([*git, "config", "core.quotePath", "true"], cwd=tmp_path, check=True)
+    (tmp_path / "keep").write_text("x")
+    subprocess.run([*git, "add", "keep"], cwd=tmp_path, check=True)
+    subprocess.run([*git, "commit", "-qm", "base"], cwd=tmp_path, check=True)
+    for rel in (".github/workflows/evilé.yml", ".claude/hooks/xé.sh", "café/AGENTS.md"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("x\n")
+    subprocess.run([*git, "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run([*git, "commit", "-qm", "head"], cwd=tmp_path, check=True)
+    assert on(run("pull_request", "HEAD~1", "HEAD", tmp_path)) == {"ci", "py"}
