@@ -520,17 +520,20 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
           df -h /
-      - name: Cache pre-commit environments
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore pre-commit environments
+        # Saved by check.yml (gates) on main so the two jobs do not race on the same cache key.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
-      - name: Cache pip wheels
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore pip wheels
+        # scripts/setup.sh installs ROCm wheels with --no-cache-dir so ~/.cache/pip holds only gate/test tools.
+        id: cache-pip
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pip
-          key: pip-ubuntu-no-gpu-${{ hashFiles('toolchain/rocm-10.1.lock', 'tools/gates/requirements.txt', 'tools/tests/requirements.txt') }}
-          restore-keys: pip-ubuntu-no-gpu-
+          key: pip-tools-ubuntu-no-gpu-${{ hashFiles('tools/gates/requirements.txt', 'tools/tests/requirements.txt') }}
+          restore-keys: pip-tools-ubuntu-no-gpu-
       - name: Toolchain and gate tools (no GPU)
         run: scripts/setup.sh --no-gpu
       - name: Gates with clang-tidy
@@ -546,6 +549,12 @@ jobs:
         with:
           path: /home/runner/.cache/ccache
           key: ccache-ubuntu-no-gpu-${{ github.sha }}
+      - name: Save pip wheels
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-pip.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-tools-ubuntu-no-gpu-${{ hashFiles('tools/gates/requirements.txt', 'tools/tests/requirements.txt') }}
 
   coverage:
     needs: changes
@@ -643,12 +652,13 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: Cache pip wheels
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore pip wheels
+        # coverage-py skips push to main, so reuse the tools wheel cache saved by ubuntu-no-gpu on main.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pip
-          key: pip-coverage-py-${{ hashFiles('tools/tests/requirements.txt') }}
-          restore-keys: pip-coverage-py-
+          key: pip-tools-ubuntu-no-gpu-${{ hashFiles('tools/gates/requirements.txt', 'tools/tests/requirements.txt') }}
+          restore-keys: pip-tools-ubuntu-no-gpu-
       - name: Tools (pinned with hashes)
         run: |
           python3 -m venv work/venv-test
@@ -1225,8 +1235,9 @@ jobs:
           path: /home/runner/.cache/ccache
           key: ccache-fullstack-e2e-${{ github.sha }}
           restore-keys: ccache-fullstack-e2e-
-      - name: Cache pinned Go, PDFium, and Go modules
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore pinned Go, PDFium, and Go modules
+        id: cache-go-pdfium
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             work/go
@@ -1248,6 +1259,16 @@ jobs:
         with:
           path: /home/runner/.cache/ccache
           key: ccache-fullstack-e2e-${{ github.sha }}
+      - name: Save pinned Go, PDFium, and Go modules
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-go-pdfium.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            work/go
+            work/pdfium
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-pdfium-fullstack-${{ hashFiles('toolchain/go.toml', 'toolchain/pdfium.toml', 'app/go.sum', 'app/parse/go.sum') }}
 
   release-build-windows:
     needs: changes

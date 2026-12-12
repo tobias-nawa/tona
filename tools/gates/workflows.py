@@ -27,6 +27,11 @@ Rules, with the reason (GitHub Docs, "Secure use": https://docs.github.com/en/ac
   workflow that needs it, .github/workflows/pr-bot.yml, carries a documented `zizmor: ignore`; this rule keeps the
   head out of it.
 
+- plain `actions/cache` (and `actions/cache/save` without a `push` + `refs/heads/main` guard) on large dependency or
+  compiler cache paths (`~/.cache/pip`, `~/.cache/pre-commit`, `~/.gradle`, `~/.m2`,
+  `~/Library/Caches/org.swift.swiftpm`, `work/go`, `work/pdfium`, `~/go/pkg/mod`, `~/.cache/go-build`, `ccache`):
+  pull request runs share the 10 GB repository cache limit and would evict `main` entries (workflows_cache.py).
+
 Covered by zizmor already (v1.31.1, .pre-commit-config.yaml) and therefore not repeated here: `pull_request_target`,
 `workflow_run`, unpinned actions, missing `persist-credentials: false`.
 """
@@ -35,6 +40,8 @@ import re
 import sys
 
 from common import gate_files, repo_root, report
+from workflows_cache import check_text as check_cache_text
+from workflows_cache import check_yaml_step as check_cache_yaml_step
 
 try:
     import yaml
@@ -330,6 +337,7 @@ def _check_text(name: str, text: str) -> list[tuple[str, str]]:
         for offset in _find_event_expressions(block_text):
             line_no = start + block_text.count("\n", 0, offset) + 1
             problems.append(("event-in-run", f"{name}:{line_no}: {MSG_EVENT_RUN}"))
+    problems.extend(check_cache_text(name, lines, in_run, strip_comment))
     return problems
 
 
@@ -393,6 +401,7 @@ def _check_yaml_job(name: str, job: dict[object, object], problems: list[tuple[s
         uses_val = step.get("uses")
         if isinstance(uses_val, str) and LLM_ACTION_REF.match(uses_val.strip()):
             problems.append(("llm", f"{name}: {MSG_LLM}"))
+        check_cache_yaml_step(name, step, problems)
 
 
 def _check_yaml(name: str, text: str) -> list[tuple[str, str]]:

@@ -70,7 +70,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install --require-hashes -r tools/gates/requirements.txt
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore pre-commit environments
+        id: cache-pre-commit
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
@@ -78,6 +80,12 @@ jobs:
         run: pre-commit run gitleaks-history --hook-stage manual --color=always
       - name: Gates on all files (strict)
         run: pre-commit run --all-files --color=always
+      - name: Save pre-commit environments
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-pre-commit.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
 
   commits:
     # Trailer rules for every commit of the pull request (tools/gates/commit_trailers.py), for those who skipped the hook.

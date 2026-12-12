@@ -22,7 +22,8 @@ pinned to a full SHA with the version as a comment; no `workflow_run` with fork 
 only, reads title, text and file list through `gh api` as data, and has `pull-requests: write` and `contents: read` and nothing else
 ([Preventing pwn requests](https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/); zizmor `dangerous-triggers` is ignored there with the reason in the file;
 `tools/gates/workflows.py` refuses the head of the pull request in any such workflow).
-`tools/gates/workflows.py` also refuses `statuses: write`, `self-hosted` and `github.event.*` in `run:` (use `env:`).
+`tools/gates/workflows.py` also refuses `statuses: write`, `self-hosted`, `github.event.*` in `run:` (use `env:`), and
+plain `actions/cache` (or ungated `actions/cache/save`) on large dependency cache paths.
 Dependabot does not see the tools in `additional_dependencies` of `.pre-commit-config.yaml` (clang-format, lizard,
 gitleaks): update them by hand with the files they reformat.
 
@@ -74,9 +75,11 @@ the gates only; an edit of the pull request text or title starts only `pr-meta.y
 tier (gates, installer, CPU unit tests, clang-tidy, mini tokens, tona-app); the rest starts when the pull request is
 marked ready, which starts a new run. Push to `main`, nightly and manual runs run everything.
 
-**Compiler cache:** the compile jobs of `tests.yml` build through ccache (one GitHub cache per job, up to 2 GB on Linux and 500 MB on macOS and Windows). Pull
-requests only restore the newest cache of `main`; a push to `main` saves it, so pull requests never evict it from the
-10 GB limit. The step "ccache statistics" in each job log shows the hit rate; `clang-tidy`, fuzzing and nvcc are not cached.
+**Actions caches:** the compile jobs of `tests.yml` build through ccache (one GitHub cache per job, up to 2 GB on Linux and 500 MB on macOS and Windows), and large dependency caches (pre-commit, pip tools, Go, PDFium, Gradle) follow the same split: pull
+requests only restore from `main` (`actions/cache/restore`), and only a push to `main` saves them (`actions/cache/save`,
+skipping exact cache hits), so pull requests never evict `main` entries from the 10 GB limit. `scripts/setup.sh`
+installs the 1.8 GB ROCm wheels with `--no-cache-dir` so `~/.cache/pip` holds only the small gate and test wheels.
+The step "ccache statistics" in each compile job log shows the hit rate; `clang-tidy`, fuzzing and nvcc are not cached.
 
 | Setting | Value |
 |---|---|

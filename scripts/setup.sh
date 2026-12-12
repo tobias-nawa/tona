@@ -37,7 +37,8 @@ echo "ok"
 
 say "ROCm 10.1 into $VENV (pinned in $LOCK)"
 [ -x $VENV/bin/python ] || python3 -m venv $VENV
-$VENV/bin/pip install --quiet --require-hashes -r $LOCK
+# Skip ~/.cache/pip for the 1.8 GB ROCm wheels so CI caches and home directories stay small.
+$VENV/bin/pip install --quiet --no-cache-dir --require-hashes -r $LOCK
 $VENV/bin/pip list 2>/dev/null | grep -E '^rocm'
 
 if [ "$NO_GPU" = 0 ]; then
