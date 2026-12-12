@@ -1,0 +1,122 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+extension TonaHTTPClient {
+    internal func runSSEStream(
+        chatID: String,
+        content: String,
+        attachments: [ChatAttachment],
+        continuation: AsyncThrowingStream<ChatStreamEvent, Error>.Continuation
+    ) async throws {
+        struct SendBody: Encodable {
+            let content: String
+            let attachments: [ChatAttachment]?
+        }
+        var request = try makeJSONRequest(
+            path: "/api/chats/\(escapePath(chatID))/messages",
+            method: "POST",
+            body: SendBody(content: content, attachments: attachments.isEmpty ? nil : attachments)
+        )
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+
+        #if canImport(Darwin)
+        let (bytes, http) = try await openSSEStreamBytes(for: request)
+        if (300...399).contains(http.statusCode) {
+            throw TonaAPIError(
+                statusCode: http.statusCode,
+                code: "redirect_blocked",
+                message: L10n.t("error.api.redirectBlocked", language: L10n.systemDefault())
+            )
+        }
+        guard (200...299).contains(http.statusCode) else {
+            var errorData = Data()
+            for try await byte in bytes { errorData.append(byte) }
+            throw TonaAPIError.decode(statusCode: http.statusCode, data: errorData)
+        }
+        try await consumeSSEBytes(bytes, continuation: continuation)
+        #else
+        let (data, http) = try await sendRaw(request)
+        try ensureSuccess(http: http, data: data)
+        let text = String(data: data, encoding: .utf8) ?? ""
+        var parser = SSEParser()
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            if let frame = parser.feedLine(String(line)), let event = parser.decodeChatEvent(from: frame) {
+                continuation.yield(event)
+            }
+        }
+        if let frame = parser.finish(), let event = parser.decodeChatEvent(from: frame) {
+            continuation.yield(event)
+        }
+        #endif
+    }
+
+    #if canImport(Darwin)
+    private func consumeSSEBytes(
+        _ bytes: URLSession.AsyncBytes,
+        continuation: AsyncThrowingStream<ChatStreamEvent, Error>.Continuation
+    ) async throws {
+        var parser = SSEParser()
+        var lineBuffer: [UInt8] = []
+        // Iterate raw bytes rather than AsyncBytes.lines because Darwin's AsyncLineSequence
+        // skips empty lines, preventing SSEParser from flushing frames on blank line separators.
+        for try await byte in bytes {
+            if byte == 0x0A {
+                if lineBuffer.last == 0x0D { lineBuffer.removeLast() }
+                let line = String(decoding: lineBuffer, as: UTF8.self)
+                lineBuffer.removeAll(keepingCapacity: true)
+                if let frame = parser.feedLine(line), let event = parser.decodeChatEvent(from: frame) {
+                    continuation.yield(event)
+                }
+            } else {
+                lineBuffer.append(byte)
+            }
+        }
+        if !lineBuffer.isEmpty {
+            if lineBuffer.last == 0x0D { lineBuffer.removeLast() }
+            let tail = String(decoding: lineBuffer, as: UTF8.self)
+            if let frame = parser.feedLine(tail), let event = parser.decodeChatEvent(from: frame) {
+                continuation.yield(event)
+            }
+        }
+        if let frame = parser.finish(), let event = parser.decodeChatEvent(from: frame) {
+            continuation.yield(event)
+        }
+    }
+
+    private func openSSEStreamBytes(
+        for request: URLRequest
+    ) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
+        let (initialBytes, initialResponse) = try await urlSession.bytes(for: request)
+        guard let initialHTTP = initialResponse as? HTTPURLResponse else {
+            throw TonaAPIError(
+                statusCode: 0,
+                code: "network",
+                message: L10n.t("error.api.invalidStream", language: L10n.systemDefault())
+            )
+        }
+        if initialHTTP.statusCode == 401,
+           let refreshed = await attemptSilentDeviceTokenRefresh(
+               failedCookie: request.value(forHTTPHeaderField: "Cookie") ?? "",
+               failedAuthorization: request.value(forHTTPHeaderField: "Authorization")
+           ) {
+            var retried = request
+            applyAuthHeaders(to: &retried, session: refreshed)
+            let (retryBytes, retryResponse) = try await urlSession.bytes(for: retried)
+            guard let retryHTTP = retryResponse as? HTTPURLResponse else {
+                throw TonaAPIError(
+                    statusCode: 0,
+                    code: "network",
+                    message: L10n.t("error.api.invalidStream", language: L10n.systemDefault())
+                )
+            }
+            return (retryBytes, retryHTTP)
+        }
+        return (initialBytes, initialHTTP)
+    }
+    #endif
+}

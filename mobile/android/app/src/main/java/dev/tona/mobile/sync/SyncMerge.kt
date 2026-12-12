@@ -160,9 +160,7 @@ internal object SyncMerge {
 
     private fun mergeSingleNote(current: CachedNote?, incoming: CachedNote, hasPending: Boolean): CachedNote {
         if (current == null) return incoming
-        if (hasPending) {
-            return current.copy(title = incoming.title.ifBlank { current.title })
-        }
+        if (hasPending) return mergePendingNote(current, incoming)
         val mergedSyncRev = if (incoming.syncRev > 0L) incoming.syncRev else current.syncRev
         if (incoming.content.isEmpty()) {
             if (incoming.syncRev > current.syncRev) {
@@ -192,6 +190,26 @@ internal object SyncMerge {
             else -> current.contentRev
         }
         return incoming.copy(syncRev = mergedSyncRev, contentRev = mergedContentRev)
+    }
+
+    private fun mergePendingNote(current: CachedNote, incoming: CachedNote): CachedNote {
+        val historical = incoming.versions.filterNot { it.id == "current" }
+        val mergedVersions = if (historical.isNotEmpty()) {
+            val existingById = current.versions.associateBy { it.id }
+            val mergedHistory = historical.map { v ->
+                val prev = existingById[v.id]
+                if (prev != null && prev.loaded && !v.loaded) prev else v
+            }
+            val currentVer = current.versions.lastOrNull { it.id == "current" }
+                ?: CachedNoteVersion("current", CachedNote.LABEL_CURRENT, current.content, loaded = true)
+            mergedHistory + currentVer.copy(body = current.content, loaded = true)
+        } else {
+            current.versions
+        }
+        return current.copy(
+            title = incoming.title.ifBlank { current.title },
+            versions = mergedVersions,
+        )
     }
 
     fun mergeChats(

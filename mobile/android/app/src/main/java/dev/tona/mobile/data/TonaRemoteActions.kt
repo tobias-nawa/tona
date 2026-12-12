@@ -7,6 +7,7 @@ import dev.tona.mobile.sync.SyncEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
 
 /**
  * Remote server operations (pairing, full refresh, and live SSE chat streaming) extracted from
@@ -17,6 +18,7 @@ internal object TonaRemoteActions {
         session: StoredSession,
         store: SessionStore,
         state: MutableStateFlow<TonaUiState>,
+        syncEngine: SyncEngine? = null,
     ): TonaClient = TonaClient(
         baseUrl = session.baseUrl,
         cookieHeader = session.cookieHeader,
@@ -34,7 +36,22 @@ internal object TonaRemoteActions {
         },
         onAuthRevoked = {
             store.clearSession()
-            state.update { it.copy(authRevoked = true) }
+            syncEngine?.attachTransport(null)
+            if (syncEngine != null) {
+                runBlocking { syncEngine.clearLocalWorkspace() }
+            }
+            state.update {
+                it.copy(
+                    authRevoked = true,
+                    chats = emptyList(),
+                    activeChatId = null,
+                    todos = emptyList(),
+                    documents = emptyList(),
+                    pendingUploads = emptyList(),
+                    notes = emptyList(),
+                    searchHits = emptyList(),
+                )
+            }
         },
     )
 
@@ -44,6 +61,7 @@ internal object TonaRemoteActions {
         qrHint: String,
         store: SessionStore,
         state: MutableStateFlow<TonaUiState>,
+        syncEngine: SyncEngine? = null,
     ): Result<Pair<TonaClient, StoredSession>> = suspendRunCatching {
         val candidate = TonaClient(info.baseUrl)
         val token = info.token
@@ -62,7 +80,7 @@ internal object TonaRemoteActions {
             deviceToken = auth.deviceToken,
             deviceId = auth.deviceId,
         )
-        val wired = buildClient(session, store, state)
+        val wired = buildClient(session, store, state, syncEngine)
         wired to session
     }
 
@@ -84,7 +102,7 @@ internal object TonaRemoteActions {
         val wasOfflineDemo = state.value.offlineDemo
         val previousBaseUrl = state.value.server.baseUrl.trimEnd('/')
         state.update { it.copy(isBusy = true, errorMessage = null, authRevoked = false) }
-        val result = pairWithHost(config.info, config.displayName, config.qrHint, store, state)
+        val result = pairWithHost(config.info, config.displayName, config.qrHint, store, state, syncEngine)
         return result.fold(
             onSuccess = { (candidate, session) ->
                 val nextBaseUrl = config.info.baseUrl.trimEnd('/')
@@ -355,7 +373,12 @@ internal object TonaRemoteActions {
     ) {
         suspendRunCatching { activeClient.loadNoteDetail(note) }.onSuccess { loaded ->
             syncEngine.updateCachedNote(loaded)
-            state.update { cur -> cur.copy(notes = cur.notes.map { if (it.id == loaded.id) loaded else it }) }
+            val resolved = syncEngine.visibleNotes()
+                .firstOrNull { it.id == loaded.id || it.path == loaded.path }
+                ?: loaded
+            state.update { cur ->
+                cur.copy(notes = cur.notes.map { if (it.id == resolved.id || it.path == resolved.path) resolved else it })
+            }
         }
     }
 
@@ -427,71 +450,5 @@ internal object TonaRemoteActions {
             if (active != null) return listOf(active) + merged
         }
         return merged
-    }
-
-    fun applySeededWorkspace(
-        state: MutableStateFlow<TonaUiState>,
-        syncEngine: SyncEngine,
-        offlineDemo: Boolean,
-        server: ServerProfile,
-    ): Quad<List<TodoItem>, List<NoteItem>, List<DocumentItem>, List<ChatThread>> {
-        val chats = DemoRepository.initialChats()
-        val todos = DemoRepository.initialTodos()
-        val docs = DemoRepository.initialDocuments()
-        val notes = DemoRepository.initialNotes()
-        state.update {
-            it.copy(
-                isInitializing = false,
-                showOnboarding = false,
-                offlineDemo = offlineDemo,
-                activeTab = MainTab.CHAT,
-                server = server,
-                models = DemoRepository.demoModels,
-                activeModel = DemoRepository.demoModels.first().name,
-                chats = chats,
-                activeChatId = chats.firstOrNull()?.id,
-                todos = todos,
-                documents = docs,
-                pendingUploads = syncEngine.snapshot.value.pendingUploads,
-                notes = notes,
-                errorMessage = null,
-            )
-        }
-        return Quad(todos, notes, docs, chats)
-    }
-
-    internal data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
-
-    fun buildInitialUiState(
-        bootstrap: SessionBootstrap,
-        syncEngine: SyncEngine,
-        keystoreNotice: String,
-    ): TonaUiState {
-        val saved = bootstrap.session
-        val keystoreErr = if (bootstrap.keystoreUnavailable) keystoreNotice else null
-        if (saved == null) {
-            return TonaUiState(
-                isInitializing = false,
-                showOnboarding = true,
-                biometricEnabled = bootstrap.biometricEnabled,
-                language = bootstrap.language,
-                themeMode = bootstrap.themeMode,
-                syncStatus = syncEngine.status.value,
-                errorMessage = keystoreErr,
-            )
-        }
-        val parsed = PairingUrl.parse(saved.baseUrl)
-        val hostLabel = (parsed as? PairingParseResult.Valid)?.value?.hostLabel ?: saved.baseUrl
-        return TonaUiState(
-            isInitializing = false,
-            showOnboarding = false,
-            isLocked = bootstrap.biometricEnabled,
-            biometricEnabled = bootstrap.biometricEnabled,
-            language = bootstrap.language,
-            themeMode = bootstrap.themeMode,
-            server = ServerProfile(saved.serverName, saved.baseUrl, hostLabel, saved.transport),
-            syncStatus = syncEngine.status.value,
-            errorMessage = keystoreErr,
-        )
     }
 }

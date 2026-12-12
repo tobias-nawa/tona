@@ -163,6 +163,11 @@ private fun RecentNotesList(
     }
 }
 
+internal val SUPPORTED_SEARCH_KINDS: Set<String> = setOf("note", "document", "chat")
+
+internal fun groupSupportedSearchHits(hits: List<SearchHitItem>): Map<String, List<SearchHitItem>> =
+    hits.filter { it.kind in SUPPORTED_SEARCH_KINDS }.groupBy { it.kind }
+
 @Composable
 private fun SearchResultsList(
     hits: List<SearchHitItem>,
@@ -170,13 +175,13 @@ private fun SearchResultsList(
     modifier: Modifier = Modifier,
 ) {
     val colors = TonaTheme.colors
-    if (hits.isEmpty()) {
+    val grouped = remember(hits) { groupSupportedSearchHits(hits) }
+    if (grouped.isEmpty()) {
         Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Text(stringResource(R.string.no_matches), color = colors.muted, fontSize = 14.sp)
         }
         return
     }
-    val grouped = hits.groupBy { it.kind }
     LazyColumn(modifier = modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
         grouped.forEach { (kind, groupHits) ->
             item(key = "hdr-$kind") { SearchGroupHeader(kind, groupHits.size) }
@@ -188,7 +193,7 @@ private fun SearchResultsList(
                     when (hit.kind) {
                         "note" -> viewModel.openNote(hit.id)
                         "document" -> viewModel.openDocument(hit.id)
-                        else -> viewModel.selectChat(hit.id)
+                        "chat" -> viewModel.selectChat(hit.id)
                     }
                 }
                 HorizontalDivider(color = colors.lineSubtle)

@@ -81,13 +81,32 @@ public final class AuthCoordinator: ObservableObject {
         }
     }
 
-    public func verifySessionIfNeeded(isHostReachable: Bool) async -> Bool {
+    public func verifySessionIfNeeded(
+        isHostReachable: Bool,
+        offlineStore: OfflineWorkspaceStore? = nil
+    ) async -> Bool {
         guard !isDemoMode && isHostReachable else { return true }
         if let ok = try? await client.verifySession(), !ok {
+            if let offlineStore {
+                await PairingPolicy.clearSessionAndWorkspace(
+                    sessionStore: sessionStore,
+                    offlineStore: offlineStore
+                )
+            } else {
+                try? sessionStore.clear()
+            }
             showOnboarding = true
             return false
         }
         return true
+    }
+
+    public func enterOfflineDemo(offlineStore: OfflineWorkspaceStore) async -> OfflineDemoClient {
+        await PairingPolicy.clearSessionAndWorkspace(
+            sessionStore: sessionStore,
+            offlineStore: offlineStore
+        )
+        return OfflineDemoClient()
     }
 
     /// Stages incoming `tona://` deep links for explicit user confirmation instead of auto-pairing.

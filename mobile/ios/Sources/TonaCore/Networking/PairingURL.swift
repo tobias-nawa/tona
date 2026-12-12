@@ -156,6 +156,16 @@ public enum PairingPolicy: Sendable {
         let nextOrigin = PairingURLParser.originString(for: newBaseURL).lowercased()
         return prevOrigin != nextOrigin
     }
+
+    /// Clears persisted credentials and wipes local offline state before entering Demo mode or
+    /// after session revocation so paired workspace data and outbox mutations stay isolated.
+    public static func clearSessionAndWorkspace(
+        sessionStore: SessionStoreProtocol,
+        offlineStore: OfflineWorkspaceStore
+    ) async {
+        try? sessionStore.clear()
+        try? await offlineStore.reset()
+    }
 }
 
 public enum PairingURLParser: Sendable {

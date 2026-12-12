@@ -116,6 +116,22 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         try? sessionStore?.save(updated)
     }
 
+    internal func clearStoredSession() {
+        sessionLock.lock()
+        pairedSession = PairedSession(
+            serverName: pairedSession.serverName,
+            baseURL: pairedSession.baseURL,
+            cookieHeader: "",
+            transport: pairedSession.transport,
+            pairedAt: pairedSession.pairedAt,
+            deviceToken: nil,
+            deviceID: nil,
+            deviceName: pairedSession.deviceName
+        )
+        sessionLock.unlock()
+        try? sessionStore?.clear()
+    }
+
     public static func pair(
         link: ParsedPairingLink,
         serverName: String? = nil,
@@ -342,7 +358,7 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         Self.escapePathSegment(segment)
     }
 
-    private func applyAuthHeaders(to request: inout URLRequest, session: PairedSession) {
+    internal func applyAuthHeaders(to request: inout URLRequest, session: PairedSession) {
         if let deviceToken = session.deviceToken, !deviceToken.isEmpty {
             request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
         }
@@ -350,95 +366,6 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
             request.setValue(session.cookieHeader, forHTTPHeaderField: "Cookie")
         }
     }
-
-    private func runSSEStream(
-        chatID: String,
-        content: String,
-        attachments: [ChatAttachment],
-        continuation: AsyncThrowingStream<ChatStreamEvent, Error>.Continuation
-    ) async throws {
-        struct SendBody: Encodable {
-            let content: String
-            let attachments: [ChatAttachment]?
-        }
-        var request = try makeJSONRequest(
-            path: "/api/chats/\(escapePath(chatID))/messages",
-            method: "POST",
-            body: SendBody(content: content, attachments: attachments.isEmpty ? nil : attachments)
-        )
-        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-
-        #if canImport(Darwin)
-        let (bytes, http) = try await openSSEStreamBytes(for: request)
-        if (300...399).contains(http.statusCode) {
-            throw TonaAPIError(
-                statusCode: http.statusCode,
-                code: "redirect_blocked",
-                message: L10n.t("error.api.redirectBlocked", language: L10n.systemDefault())
-            )
-        }
-        guard (200...299).contains(http.statusCode) else {
-            var errorData = Data()
-            for try await byte in bytes { errorData.append(byte) }
-            throw TonaAPIError.decode(statusCode: http.statusCode, data: errorData)
-        }
-        var parser = SSEParser()
-        for try await line in bytes.lines {
-            if let frame = parser.feedLine(line), let event = parser.decodeChatEvent(from: frame) {
-                continuation.yield(event)
-            }
-        }
-        if let frame = parser.finish(), let event = parser.decodeChatEvent(from: frame) {
-            continuation.yield(event)
-        }
-        #else
-        let (data, http) = try await sendRaw(request)
-        try ensureSuccess(http: http, data: data)
-        let text = String(data: data, encoding: .utf8) ?? ""
-        var parser = SSEParser()
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            if let frame = parser.feedLine(String(line)), let event = parser.decodeChatEvent(from: frame) {
-                continuation.yield(event)
-            }
-        }
-        if let frame = parser.finish(), let event = parser.decodeChatEvent(from: frame) {
-            continuation.yield(event)
-        }
-        #endif
-    }
-
-    #if canImport(Darwin)
-    private func openSSEStreamBytes(
-        for request: URLRequest
-    ) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
-        let (initialBytes, initialResponse) = try await urlSession.bytes(for: request)
-        guard let initialHTTP = initialResponse as? HTTPURLResponse else {
-            throw TonaAPIError(
-                statusCode: 0,
-                code: "network",
-                message: L10n.t("error.api.invalidStream", language: L10n.systemDefault())
-            )
-        }
-        if initialHTTP.statusCode == 401,
-           let refreshed = await attemptSilentDeviceTokenRefresh(
-               failedCookie: request.value(forHTTPHeaderField: "Cookie") ?? "",
-               failedAuthorization: request.value(forHTTPHeaderField: "Authorization")
-           ) {
-            var retried = request
-            applyAuthHeaders(to: &retried, session: refreshed)
-            let (retryBytes, retryResponse) = try await urlSession.bytes(for: retried)
-            guard let retryHTTP = retryResponse as? HTTPURLResponse else {
-                throw TonaAPIError(
-                    statusCode: 0,
-                    code: "network",
-                    message: L10n.t("error.api.invalidStream", language: L10n.systemDefault())
-                )
-            }
-            return (retryBytes, retryHTTP)
-        }
-        return (initialBytes, initialHTTP)
-    }
-    #endif
 
     internal static func postPairingRequest(
         endpoint: URL,

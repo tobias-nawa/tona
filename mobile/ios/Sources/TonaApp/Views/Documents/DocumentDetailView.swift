@@ -27,7 +27,10 @@ public struct DocumentDetailView: View {
     @FocusState private var askFocused: Bool
 
     private var activeDocument: TonaDocument {
-        hydratedDocument ?? document
+        if let hydrated = hydratedDocument, hydrated.id == document.id {
+            return hydrated
+        }
+        return document
     }
 
     public init(document: TonaDocument) {
@@ -79,16 +82,22 @@ public struct DocumentDetailView: View {
             }
         }
         .task(id: document.id) {
+            hydratedDocument = nil
+            previewImage = nil
+            let requestedID = document.id
             if activeDocument.lineItems == nil, appState.isHostReachable {
-                if let detailed = await workspaceVM.fetchDocument(id: document.id, isOnline: true) {
+                if let detailed = await workspaceVM.fetchDocument(id: requestedID, isOnline: true),
+                   !Task.isCancelled,
+                   detailed.id == document.id {
                     hydratedDocument = detailed
                 }
             }
-            if let data = await workspaceVM.fetchPreviewData(documentID: document.id, isOnline: appState.isHostReachable) {
+            guard !Task.isCancelled else { return }
+            if let data = await workspaceVM.fetchPreviewData(documentID: requestedID, isOnline: appState.isHostReachable) {
                 let decoded = await Task.detached(priority: .userInitiated) {
                     Self.decodeThumbnail(from: data, maxPixelSize: 600)
                 }.value
-                if let decoded {
+                if !Task.isCancelled, requestedID == document.id, let decoded {
                     previewImage = decoded
                 }
             }

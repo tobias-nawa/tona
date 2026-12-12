@@ -4,6 +4,9 @@
 package dev.tona.mobile.data
 
 import dev.tona.mobile.sync.CachedNote
+import dev.tona.mobile.sync.SyncEngine
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 internal object TonaStateReducers {
     fun appendDemoReply(state: TonaUiState, prompt: String, idStamp: String): TonaUiState {
@@ -124,5 +127,85 @@ internal object TonaStateReducers {
             return currentActiveId
         }
         return refreshedChats.firstOrNull()?.id ?: currentActiveId
+    }
+
+    internal data class SeededWorkspace(
+        val todos: List<TodoItem>,
+        val notes: List<NoteItem>,
+        val documents: List<DocumentItem>,
+        val chats: List<ChatThread>,
+    )
+
+    fun applySeededWorkspace(
+        state: MutableStateFlow<TonaUiState>,
+        syncEngine: SyncEngine,
+        offlineDemo: Boolean,
+        server: ServerProfile,
+    ): SeededWorkspace {
+        val chats = DemoRepository.initialChats()
+        val todos = DemoRepository.initialTodos()
+        val docs = DemoRepository.initialDocuments()
+        val notes = DemoRepository.initialNotes()
+        state.update {
+            it.copy(
+                isInitializing = false,
+                showOnboarding = false,
+                offlineDemo = offlineDemo,
+                authRevoked = false,
+                activeTab = MainTab.CHAT,
+                server = server,
+                compatibility = CompatibilityState.Unknown,
+                models = DemoRepository.demoModels,
+                activeModel = DemoRepository.demoModels.first().name,
+                chats = chats,
+                activeChatId = chats.firstOrNull()?.id,
+                canvasOpen = false,
+                todos = todos,
+                activeTodoId = null,
+                documents = docs,
+                activeDocId = null,
+                pendingUploads = if (offlineDemo) emptyList() else syncEngine.snapshot.value.pendingUploads,
+                notes = notes,
+                activeNoteId = null,
+                searchQuery = "",
+                searchHits = emptyList(),
+                statusBanner = null,
+                errorMessage = null,
+            )
+        }
+        return SeededWorkspace(todos, notes, docs, chats)
+    }
+
+    fun buildInitialUiState(
+        bootstrap: SessionBootstrap,
+        syncEngine: SyncEngine,
+        keystoreNotice: String,
+    ): TonaUiState {
+        val saved = bootstrap.session
+        val keystoreErr = if (bootstrap.keystoreUnavailable) keystoreNotice else null
+        if (saved == null) {
+            return TonaUiState(
+                isInitializing = false,
+                showOnboarding = true,
+                biometricEnabled = bootstrap.biometricEnabled,
+                language = bootstrap.language,
+                themeMode = bootstrap.themeMode,
+                syncStatus = syncEngine.status.value,
+                errorMessage = keystoreErr,
+            )
+        }
+        val parsed = PairingUrl.parse(saved.baseUrl)
+        val hostLabel = (parsed as? PairingParseResult.Valid)?.value?.hostLabel ?: saved.baseUrl
+        return TonaUiState(
+            isInitializing = false,
+            showOnboarding = false,
+            isLocked = bootstrap.biometricEnabled,
+            biometricEnabled = bootstrap.biometricEnabled,
+            language = bootstrap.language,
+            themeMode = bootstrap.themeMode,
+            server = ServerProfile(saved.serverName, saved.baseUrl, hostLabel, saved.transport),
+            syncStatus = syncEngine.status.value,
+            errorMessage = keystoreErr,
+        )
     }
 }
