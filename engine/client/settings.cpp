@@ -76,19 +76,24 @@ const SettingSpec* find_setting(const std::string& key) {
     return nullptr;
 }
 
-std::function<void(install::Settings&)> local_resolver(const Env& env) {
+std::function<void(install::Settings&)> local_resolver(const Env& env, std::string initial_use,
+                                                       std::string initial_priority) {
     // Hardware detection reads the system: once per resolver, and only when a setting changes
     auto hw = std::make_shared<std::optional<install::Hardware>>();
     auto module = std::make_shared<std::optional<const install::Module*>>();
-    auto prev_use = std::make_shared<std::string>();
-    return [env, hw, module, prev_use](install::Settings& s) {
+    auto prev_use = std::make_shared<std::string>(std::move(initial_use));
+    auto prev_priority = std::make_shared<std::string>(std::move(initial_priority));
+    return [env, hw, module, prev_use, prev_priority](install::Settings& s) {
         if (!*hw) *hw = install::detect(env.target().dir());
-        if (!prev_use->empty() && *prev_use != s.use && (*hw)->ram_total > 0) {
+        const bool use_changed = !prev_use->empty() && *prev_use != s.use;
+        const bool prio_changed = !prev_priority->empty() && *prev_priority != s.priority;
+        if ((use_changed || prio_changed) && (*hw)->ram_total > 0) {
             const install::RoomPlan rp =
                 install::room_plan(**hw, s.use == "server", install::priority_from_id(s.priority), s.vram_gb);
             s.ram_gb = rp.tona;
         }
         *prev_use = s.use;
+        *prev_priority = s.priority;
         if (!*module) *module = install::find_module(**hw);
         install::resolve_context(**module, s);
     };
@@ -96,9 +101,9 @@ std::function<void(install::Settings&)> local_resolver(const Env& env) {
 
 Config load_config(const Env& env) {
     Config c;
-    c.resolve = local_resolver(env);
     c.s = load_settings(env);
     c.extras = install::read_values(env.conf);
+    c.resolve = local_resolver(env, c.s.use, c.s.priority);
     return c;
 }
 

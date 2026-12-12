@@ -220,7 +220,7 @@ std::string set_autostart(bool macos, const std::string& root, bool on, bool now
     return set_run_key(root, on, now, out);
 #else
     if (macos) return set_launch_agent(root, on, now, out);
-    const std::string verb = on ? (now ? "enable --now " : "enable ") : "disable ";
+    const std::string verb = on ? (now ? "enable --now " : "enable ") : (now ? "disable --now " : "disable ");
     const RunResult r = run("systemctl --user " + verb + kUnitName, out);
     return r.status == 0 ? "" : "systemctl --user " + verb + kUnitName + " failed";
 #endif
@@ -229,12 +229,12 @@ std::string set_autostart(bool macos, const std::string& root, bool on, bool now
 std::string set_agent_autostart(bool macos, const std::string& root, bool on, bool now, const LineFn& out) {
 #ifdef _WIN32
     (void)macos;
-    (void)now;
-    (void)out;
-    return set_agent_run_key(root, on);
+    if (std::string err = set_agent_run_key(root, on); !err.empty()) return err;
+    if (!on && now) run("taskkill /F /IM tona-agent.exe >NUL 2>&1", out);
+    return "";
 #else
     if (macos) return set_agent_launch_plist(root, on, now, out);
-    const std::string verb = on ? (now ? "enable --now " : "enable ") : "disable ";
+    const std::string verb = on ? (now ? "enable --now " : "enable ") : (now ? "disable --now " : "disable ");
     const RunResult r = run("systemctl --user " + verb + kAgentUnitName, out);
     return r.status == 0 ? "" : "systemctl --user " + verb + kAgentUnitName + " failed";
 #endif
