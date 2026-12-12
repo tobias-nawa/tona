@@ -200,6 +200,8 @@ func isSummaryOrHeaderLine(low string) bool {
 
 // UpdateLineItems replaces a document's line items, re-runs the deterministic sum check, and updates review flags.
 func (s *Store) UpdateLineItems(docID string, items []LineItem) (Document, SumCheckResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	d, err := s.Get(docID)
 	if err != nil {
 		return Document{}, SumCheckResult{}, err
@@ -284,6 +286,16 @@ func sendersOverlap(a, b string) bool {
 
 // attachTabularToPDF pairs a CSV/XLSX bill with an existing same-month PDF invoice as one unified document (#282).
 func (s *Store) attachTabularToPDF(pdfDoc Document, origName string, data []byte, bill TabularBill) (Document, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.attachTabularToPDFLocked(pdfDoc.ID, origName, data, bill)
+}
+
+func (s *Store) attachTabularToPDFLocked(docID, origName string, data []byte, bill TabularBill) (Document, error) {
+	pdfDoc, err := s.Get(docID)
+	if err != nil {
+		return Document{}, err
+	}
 	pairRel := filepath.ToSlash(filepath.Join(".tona", "paired", pdfDoc.ID+"-"+safeBaseName(origName)))
 	if err := s.writeFileAtomicRel(pairRel, data); err != nil {
 		return Document{}, err
@@ -333,7 +345,15 @@ func (s *Store) ingestTabular(ctx context.Context, cleanName string, data []byte
 	}
 	if opts.scope != ScopeLocal {
 		if existing, ok := s.findMatchingPDFForTabular(bill); ok {
-			paired, err := s.attachTabularToPDF(existing, cleanName, data, bill)
+			var (
+				paired Document
+				err    error
+			)
+			if opts.locked {
+				paired, err = s.attachTabularToPDFLocked(existing.ID, cleanName, data, bill)
+			} else {
+				paired, err = s.attachTabularToPDF(existing, cleanName, data, bill)
+			}
 			return paired, true, nil, err
 		}
 	}

@@ -181,11 +181,34 @@ func checkNotifyPolicyDowngrade(t *testing.T, _ string, filePath string) {
 	if err := os.WriteFile(livePath, futureBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	before := pol.Snapshot()
 	err = pol.SetQuietHours(notify.QuietHours{Enabled: false, Start: "23:00", End: "06:00"})
 	assertFutureVersionErr(t, "Policy.SetQuietHours", err, notify.ErrUnsupportedPolicyVersion)
 
 	err = pol.PauseFor(time.Hour)
 	assertFutureVersionErr(t, "Policy.PauseFor", err, notify.ErrUnsupportedPolicyVersion)
+
+	err = pol.Resume()
+	assertFutureVersionErr(t, "Policy.Resume", err, notify.ErrUnsupportedPolicyVersion)
+
+	if got := pol.Snapshot(); got != before {
+		t.Fatalf("Policy in-memory state mutated on future-version error: got=%+v want=%+v", got, before)
+	}
+
+	f := newFixture(t, "http://127.0.0.1:1", "")
+	f.cfg.NotifyPolicy = pol
+	f.h = New(f.cfg)
+	f.login(t)
+	for _, body := range []string{
+		`{"minutes":60}`,
+		`{"resume":true}`,
+		`{"quiet_hours":{"enabled":true,"start":"22:00","end":"07:00"}}`,
+	} {
+		res := f.do(t, f.api(http.MethodPost, "/api/agent/notifications", body))
+		if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), "unsupported_policy_version") {
+			t.Fatalf("POST /api/agent/notifications (%s) status = %d body = %s, want 409 unsupported_policy_version", body, res.Code, res.Body.String())
+		}
+	}
 
 	afterLive, err := os.ReadFile(livePath)
 	if err != nil || !bytes.Equal(afterLive, futureBytes) {

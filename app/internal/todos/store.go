@@ -12,7 +12,7 @@ import (
 
 // List returns aggregated shared todos filtered by view/listName, plus live counts and lists.
 func (s *Store) List(view, listName string) (ListResponse, error) {
-	all, explicitLists, err := s.collectAllShared()
+	all, explicitLists, err := s.collectAllShared(false)
 	if err != nil {
 		return ListResponse{}, err
 	}
@@ -380,7 +380,7 @@ func applyExtraUpdate(out *Todo, in UpdateInput, ts string) error {
 	return nil
 }
 
-func (s *Store) collectAllShared() ([]Todo, []ListEntry, error) {
+func (s *Store) collectAllShared(strict bool) ([]Todo, []ListEntry, error) {
 	s.mu.Lock()
 	ns, ds, now := s.notes, s.docs, s.now()
 	stored, err := s.loadStoredLocked(now)
@@ -408,10 +408,18 @@ func (s *Store) collectAllShared() ([]Todo, []ListEntry, error) {
 		}
 		out = append(out, r.todo)
 	}
-	if noteTodos, err := s.scanNoteTodos(ns, now); err == nil {
+	if noteTodos, err := s.scanNoteTodos(ns, now); err != nil {
+		if strict {
+			return nil, nil, err
+		}
+	} else {
 		out = appendMergedVirtual(out, noteTodos, byID, true, now)
 	}
-	if docTodos, err := scanDocumentTodos(ds, now); err == nil {
+	if docTodos, err := scanDocumentTodos(ds, now); err != nil {
+		if strict {
+			return nil, nil, err
+		}
+	} else {
 		out = appendMergedVirtual(out, docTodos, byID, false, now)
 	}
 	return out, explicitLists, nil

@@ -71,6 +71,8 @@ func (s *Store) SetScope(id, scope, owner string) (Document, error) {
 	if err != nil {
 		return Document{}, err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	d, err := s.Get(id)
 	if err != nil {
 		return Document{}, err

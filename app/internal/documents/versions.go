@@ -109,22 +109,19 @@ func (s *Store) addFileVersionLocked(ctx context.Context, id string, up versionU
 	if err != nil {
 		return Document{}, fmt.Errorf("read current version bytes: %w", err)
 	}
+	oldRel := d.RelPath
 	prevNum := max(d.VersionCount, 1)
 	archRel, err := s.writeVersionArchive(d.ID, prevNum, d.OrigName, prevBytes)
 	if err != nil {
 		return Document{}, err
 	}
-	if err := s.insertArchivedVersion(d, prevNum, archRel); err != nil {
-		// archRel was newly created via O_CREATE|O_EXCL by this call, so removing it never deletes a committed archive.
+	newRel, err := s.replaceActiveFile(oldRel, cleanName, up.data)
+	if err != nil {
 		_ = s.removeRel(archRel)
 		return Document{}, err
 	}
-	newRel, err := s.replaceActiveFile(d.RelPath, cleanName, up.data)
-	if err != nil {
-		return Document{}, err
-	}
 	nextNum := prevNum + 1
-	return s.activateNewVersion(ctx, d, versionPayload{
+	updated, err := s.activateNewVersion(ctx, d, versionPayload{
 		origName:     cleanName,
 		relPath:      newRel,
 		data:         up.data,
@@ -132,7 +129,21 @@ func (s *Store) addFileVersionLocked(ctx context.Context, id string, up versionU
 		note:         strings.TrimSpace(up.note),
 		autoAttached: up.autoAttached,
 		summary:      fmt.Sprintf("Uploaded v%d (%s)", nextNum, cleanName),
+		txHook: func(tx *sql.Tx) error {
+			return insertArchivedVersionExec(tx, d, prevNum, archRel)
+		},
 	}, parser)
+	if err != nil {
+		if newRel != "" && newRel != oldRel {
+			_ = s.removeRel(newRel)
+		}
+		_ = s.removeRel(archRel)
+		return Document{}, err
+	}
+	if oldRel != "" && oldRel != newRel {
+		_ = s.removeRel(oldRel)
+	}
+	return updated, nil
 }
 
 type versionPayload struct {
@@ -143,11 +154,11 @@ type versionPayload struct {
 	note         string
 	autoAttached bool
 	summary      string
+	txHook       func(*sql.Tx) error
 }
 
 func (s *Store) activateNewVersion(ctx context.Context, d Document, p versionPayload, parser Parser) (Document, error) {
 	prevFolder, prevState := d.Folder, d.State
-	s.PurgeThumbCache(d.ID)
 	d.OrigName = p.origName
 	d.RelPath = p.relPath
 	d.SHA256 = sha256Hex(p.data)
@@ -168,7 +179,7 @@ func (s *Store) activateNewVersion(ctx context.Context, d Document, p versionPay
 
 	pages, pageCount, meta, err := s.extractDocPages(ctx, d.OrigName, p.data, parser)
 	if err != nil {
-		return s.failDoc(d, err)
+		return s.failDocTx(d, err, p.txHook)
 	}
 	if pageCount > d.PageCount {
 		d.PageCount = pageCount
@@ -195,13 +206,13 @@ func (s *Store) activateNewVersion(ctx context.Context, d Document, p versionPay
 		applySumCheck(&d, CheckLineItemsSum(items, d.Amount, d.Currency))
 		d.LineItems = items
 	}
-	if err := s.persistVersionUpdate(&d, items, prevState, p.summary); err != nil {
+	if err := s.persistVersionUpdate(&d, items, prevState, p.summary, p.txHook); err != nil {
 		return Document{}, err
 	}
 	return d, nil
 }
 
-func (s *Store) persistVersionUpdate(d *Document, items []LineItem, prevState, summary string) error {
+func (s *Store) persistVersionUpdate(d *Document, items []LineItem, prevState, summary string, txHook func(*sql.Tx) error) error {
 	if prevState == StateFiled && !DocNeedsAttention(*d) {
 		d.State = StateFiled
 	} else {
@@ -209,9 +220,10 @@ func (s *Store) persistVersionUpdate(d *Document, items []LineItem, prevState, s
 	}
 	d.ErrorReason = ""
 	d.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	if err := s.saveProcessedTx(*d, items, summary); err != nil {
+	if err := s.saveProcessedTxWithHook(*d, items, summary, txHook); err != nil {
 		return err
 	}
+	s.PurgeThumbCache(d.ID)
 	s.gen.Add(1)
 	if !d.IsLocal() {
 		s.indexDoc(*d)
@@ -318,17 +330,10 @@ func (s *Store) replaceActiveFile(oldRel, newOrigName string, data []byte) (stri
 	if dir == "." || dir == "" {
 		dir = "Inbox"
 	}
-	newRel, err := s.writeUnique(dir, safeBaseName(newOrigName), data)
-	if err != nil {
-		return "", err
-	}
-	if oldRel != "" && oldRel != newRel {
-		_ = s.removeRel(oldRel)
-	}
-	return newRel, nil
+	return s.writeUnique(dir, safeBaseName(newOrigName), data)
 }
 
-func (s *Store) insertArchivedVersion(d Document, versionNum int, archRel string) error {
+func insertArchivedVersionExec(ex dbExecer, d Document, versionNum int, archRel string) error {
 	_, _, pagesJSON := marshalMeta(d)
 	created := d.UpdatedAt
 	if versionNum == 1 && d.CreatedAt != "" {
@@ -338,7 +343,7 @@ func (s *Store) insertArchivedVersion(d Document, versionNum int, archRel string
 	if note == "" && versionNum == 1 {
 		note = "Initial version"
 	}
-	_, err := s.db.Exec(`INSERT INTO document_file_versions(
+	_, err := ex.Exec(`INSERT INTO document_file_versions(
 		document_id, version_num, stored_rel_path, orig_name, sha256, size_bytes,
 		page_count, note, extracted_text, pages_json, summary, created_at
 	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,

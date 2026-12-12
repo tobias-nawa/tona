@@ -5,6 +5,7 @@ package sheet
 import (
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -80,6 +81,11 @@ func (o *ods) run() error {
 			switch v.Name.Local {
 			case "table":
 				o.finish()
+				if len(o.res.Sheets) >= maxSheets {
+					o.res.Truncated = true
+					o.res.Warnings = append(o.res.Warnings, fmt.Sprintf("workbook exceeds %d sheet limit", maxSheets))
+					return nil
+				}
 				o.name = attr(v, "name")
 				o.cur = &builder{budget: o.budget}
 			case "table-row":

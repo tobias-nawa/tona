@@ -353,6 +353,16 @@ func (d *Daemon) handlePauseNotifications(w http.ResponseWriter, r *http.Request
 	if !readAgentJSON(w, r, &body) {
 		return
 	}
+	if body.Minutes != nil && *body.Minutes > 1440 {
+		writeAgentError(w, http.StatusBadRequest, "bad_request", "Pause duration cannot exceed 24 hours.")
+		return
+	}
+	if body.QuietHours != nil {
+		if err := body.QuietHours.Validate(); err != nil {
+			writeAgentError(w, http.StatusBadRequest, "bad_quiet_hours", err.Error())
+			return
+		}
+	}
 	policy, release, ok := d.requirePolicyWrite(w)
 	if !ok {
 		return
@@ -360,7 +370,7 @@ func (d *Daemon) handlePauseNotifications(w http.ResponseWriter, r *http.Request
 	defer release()
 	if body.Resume {
 		if err := policy.Resume(); err != nil {
-			writeAgentError(w, http.StatusInternalServerError, "policy_error", err.Error())
+			writePolicyErr(w, err)
 			return
 		}
 	} else if body.Minutes != nil {
@@ -368,23 +378,28 @@ func (d *Daemon) handlePauseNotifications(w http.ResponseWriter, r *http.Request
 		if mins <= 0 {
 			mins = 60
 		}
-		if mins > 1440 {
-			writeAgentError(w, http.StatusBadRequest, "bad_request", "Pause duration cannot exceed 24 hours.")
-			return
-		}
 		if err := policy.PauseFor(time.Duration(mins) * time.Minute); err != nil {
-			writeAgentError(w, http.StatusInternalServerError, "policy_error", err.Error())
+			writePolicyErr(w, err)
 			return
 		}
 	}
 	if body.QuietHours != nil {
 		if err := policy.SetQuietHours(*body.QuietHours); err != nil {
-			writeAgentError(w, http.StatusBadRequest, "bad_quiet_hours", err.Error())
+			writePolicyErr(w, err)
 			return
 		}
 	}
 	d.updateTray()
 	d.handleGetPolicy(w, r)
+}
+
+func writePolicyErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, notify.ErrUnsupportedPolicyVersion) {
+		writeAgentError(w, http.StatusConflict, "unsupported_policy_version",
+			"Notification policy file uses a newer schema version and cannot be overwritten.")
+		return
+	}
+	writeAgentError(w, http.StatusInternalServerError, "policy_error", err.Error())
 }
 
 func parseDueSpec(w http.ResponseWriter, when, dueStr, rrule string, now time.Time) (time.Time, time.Time, string, bool) {

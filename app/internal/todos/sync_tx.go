@@ -198,13 +198,7 @@ func (s *Store) reconcileVirtualTodos() error {
 		return err
 	}
 	if s.notes == ns && s.docs == ds {
-		s.virtSync = virtualSyncState{
-			initialized: true,
-			notesPtr:    ns,
-			notesGen:    ng,
-			docsPtr:     ds,
-			docsGen:     dg,
-		}
+		s.virtSync = virtualSyncState{initialized: true, notesPtr: ns, notesGen: ng, docsPtr: ds, docsGen: dg}
 	}
 	return nil
 }
@@ -348,8 +342,11 @@ func (s *Store) mergeVirtualDeltas(outMap map[string]Todo, liveRevs map[string]i
 func (s *Store) mergeLiveVirtualDeltas(outMap map[string]Todo, liveRevs map[string]int64, now time.Time) error {
 	s.mu.Lock()
 	ns, ds := s.notes, s.docs
-	stored, _ := s.loadStoredLocked(now)
+	stored, err := s.loadStoredLocked(now)
 	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	byID := make(map[string]storedRow, len(stored))
 	for _, r := range stored {
 		byID[r.todo.ID] = r

@@ -211,19 +211,29 @@ func (p *Policy) PauseFor(d time.Duration) error {
 		return p.Resume()
 	}
 	p.mu.Lock()
-	p.state.PausedUntil = p.now().UTC().Add(d)
-	err := p.saveLocked()
-	p.mu.Unlock()
-	return err
+	defer p.mu.Unlock()
+	next := p.state
+	next.Version = PolicyConfigVersion
+	next.PausedUntil = p.now().UTC().Add(d)
+	if err := p.saveStateLocked(next); err != nil {
+		return err
+	}
+	p.state = next
+	return nil
 }
 
 // Resume clears any active temporary pause.
 func (p *Policy) Resume() error {
 	p.mu.Lock()
-	p.state.PausedUntil = time.Time{}
-	err := p.saveLocked()
-	p.mu.Unlock()
-	return err
+	defer p.mu.Unlock()
+	next := p.state
+	next.Version = PolicyConfigVersion
+	next.PausedUntil = time.Time{}
+	if err := p.saveStateLocked(next); err != nil {
+		return err
+	}
+	p.state = next
+	return nil
 }
 
 // SetQuietHours validates and persists the daily quiet-hours window.
@@ -238,10 +248,15 @@ func (p *Policy) SetQuietHours(q QuietHours) error {
 		return err
 	}
 	p.mu.Lock()
-	p.state.QuietHours = q
-	err := p.saveLocked()
-	p.mu.Unlock()
-	return err
+	defer p.mu.Unlock()
+	next := p.state
+	next.Version = PolicyConfigVersion
+	next.QuietHours = q
+	if err := p.saveStateLocked(next); err != nil {
+		return err
+	}
+	p.state = next
+	return nil
 }
 
 // Suppressed reports whether notifications should be held at time t, plus the reason ("paused" or "quiet_hours").
@@ -258,20 +273,23 @@ func (p *Policy) Suppressed(t time.Time) (bool, string) {
 	return false, ""
 }
 
-func (p *Policy) saveLocked() error {
+func (p *Policy) saveStateLocked(next PolicyState) error {
 	if p.path == "" {
 		return nil
 	}
-	if existing, err := os.ReadFile(p.path); err == nil {
-		if verr := checkPolicyVersion(existing); errors.Is(verr, ErrUnsupportedPolicyVersion) {
+	existing, err := os.ReadFile(p.path)
+	if err == nil {
+		if verr := checkPolicyVersion(existing); verr != nil {
 			return verr
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(p.path), 0o700); err != nil {
 		return err
 	}
-	p.state.Version = PolicyConfigVersion
-	raw, err := json.MarshalIndent(p.state, "", "  ")
+	next.Version = PolicyConfigVersion
+	raw, err := json.MarshalIndent(next, "", "  ")
 	if err != nil {
 		return err
 	}
