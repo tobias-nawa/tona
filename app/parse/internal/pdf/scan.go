@@ -175,7 +175,7 @@ var (
 // (/DCTDecode JPEG and /FlateDecode RGB or grayscale streams) and returns decodable PNG/JPEG images.
 func ExtractXObjectImages(pdfData []byte) []ExtractedImage {
 	var out []ExtractedImage
-	pos, noOpenUntil, noCloseUntil := 0, 0, 0
+	pos, noOpenUntil, noCloseUntil, noEndstreamUntil := 0, 0, 0, 0
 	for len(out) < 64 && pos < len(pdfData) {
 		idx := bytes.Index(pdfData[pos:], []byte("/Subtype"))
 		if idx < 0 {
@@ -196,7 +196,7 @@ func ExtractXObjectImages(pdfData []byte) []ExtractedImage {
 		if !isImageXObjectDict(dict) {
 			continue
 		}
-		stream, nextPos, ok := readFollowingStream(pdfData, dictEnd)
+		stream, nextPos, ok := readFollowingStream(pdfData, dictEnd, &noEndstreamUntil)
 		if !ok {
 			pos = max(pos, nextPos)
 			continue
@@ -241,7 +241,7 @@ func isImageXObjectDict(dict []byte) bool {
 	return bytes.Contains(dict, []byte("/Subtype /Image")) || bytes.Contains(dict, []byte("/Subtype/Image"))
 }
 
-func readFollowingStream(data []byte, afterDict int) ([]byte, int, bool) {
+func readFollowingStream(data []byte, afterDict int, noEndstreamUntil *int) ([]byte, int, bool) {
 	windowEnd := min(len(data), afterDict+32)
 	rel := bytes.Index(data[afterDict:windowEnd], []byte("stream"))
 	if rel < 0 {
@@ -255,16 +255,22 @@ func readFollowingStream(data []byte, afterDict int) ([]byte, int, bool) {
 		start++
 	}
 	searchEnd := min(len(data), start+doc.MaxPageImageBytes+64)
-	endRel := bytes.Index(data[start:searchEnd], []byte("endstream"))
+	searchFrom := max(start, *noEndstreamUntil-(len("endstream")-1))
+	if searchFrom >= searchEnd {
+		return nil, afterDict, false
+	}
+	endRel := bytes.Index(data[searchFrom:searchEnd], []byte("endstream"))
 	if endRel < 0 {
+		*noEndstreamUntil = max(*noEndstreamUntil, searchEnd)
 		if searchEnd == len(data) {
 			return nil, len(data), false
 		}
 		return nil, afterDict, false
 	}
-	raw := data[start : start+endRel]
+	endAbs := searchFrom + endRel
+	raw := data[start:endAbs]
 	raw = bytes.TrimRight(raw, "\r\n")
-	return raw, start + endRel + len("endstream"), len(raw) > 0
+	return raw, endAbs + len("endstream"), len(raw) > 0
 }
 
 func decodeImageXObject(dict, stream []byte) (ExtractedImage, bool) {

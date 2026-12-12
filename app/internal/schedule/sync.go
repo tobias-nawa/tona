@@ -211,7 +211,7 @@ func fmtTime(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.UTC().Format(time.RFC3339Nano)
+	return t.UTC().Format(leaseTimeLayout)
 }
 
 func parseTime(s string) time.Time {

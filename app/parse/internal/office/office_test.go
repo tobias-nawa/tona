@@ -179,3 +179,22 @@ func TestParseRTFEscapedBracesAndBackslash(t *testing.T) {
 		t.Fatalf("ParseRTF leaked skipped destination: %q", got)
 	}
 }
+
+func TestParseODPCapsEmptySlides(t *testing.T) {
+	var xmlBody strings.Builder
+	xmlBody.WriteString(`<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"><office:body><office:presentation>`)
+	xmlBody.WriteString(strings.Repeat(`<draw:page/>`, maxODPSlides+500))
+	xmlBody.WriteString(`</office:presentation></office:body></office:document-content>`)
+	odp := makeZip(t, map[string]string{"content.xml": xmlBody.String()})
+
+	res, err := ParseODP(odp)
+	if err != nil {
+		t.Fatalf("ParseODP failed: %v", err)
+	}
+	if len(res.Pages) != maxODPSlides {
+		t.Fatalf("ParseODP returned %d pages, want %d", len(res.Pages), maxODPSlides)
+	}
+	if !res.Truncated {
+		t.Fatal("ParseODP expected Truncated=true when exceeding maxODPSlides")
+	}
+}

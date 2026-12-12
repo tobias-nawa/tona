@@ -61,7 +61,7 @@ func countRunsOnDayExec(ctx context.Context, q interface {
 	var n int
 	err := q.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM schedule_runs WHERE started_at >= ? AND started_at < ? AND status NOT IN ('skipped', 'capped')`,
-		fmtTime(start), fmtTime(end),
+		start.Format("2006-01-02T"), end.Format("2006-01-02T"),
 	).Scan(&n)
 	return n, err
 }
