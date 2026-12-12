@@ -111,13 +111,14 @@ void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool ba
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         if (backup && !split) blit_all(cb, s.st.live, s.st.backup);
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        ComputeEncoderGuard enc_guard{enc};
         PassIn in{};
         in.tokens = tok, in.nb = nb, in.pos = s.pos, in.logits = logits, in.split_backup = split;
         if (dflash_) in.feat_out = s.dflash.feat_keep, in.feat_t0 = 0, in.feat_n = nb;
         pass_.begin(enc, in);
         for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, s.st, in, l);
         pass_.finish(enc, in);
-        [enc endEncoding];
+        enc_guard.end();
         finish(cb);
     }
     if (split) std::swap(s.st.live, s.st.backup);
@@ -141,6 +142,7 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
             for (int i = 0; i < k; i++)
                 if (n[i] > 1) blit_all(cb, batch[i].st->live, batch[i].st->backup);
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        ComputeEncoderGuard enc_guard{enc};
         PassIn in{};
         in.tokens = tok, in.nb = total, in.logits = logits_, in.batch = batch, in.n_batch = k, in.split_backup = split;
         if (dflash_) in.feat_t0 = 0, in.feat_n = total;
@@ -153,7 +155,7 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
                 pass_.copy_floats(enc, pass_.feat_buf().at((uint64_t)batch[i].row0 * frow * 4),
                                   slots_[slots[i]]->dflash.feat_keep, (uint32_t)batch[i].nb * frow);
         }
-        [enc endEncoding];
+        enc_guard.end();
         finish(cb);
     }
     if (split)
@@ -200,8 +202,9 @@ void Runner::commit(int m) {
             id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
             if (!fast_rollback_) blit_all(cb, s.st.backup, s.st.live);
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+            ComputeEncoderGuard enc_guard{enc};
             pass_.replay_ssm(enc, s.st, m);
-            [enc endEncoding];
+            enc_guard.end();
             finish(cb);
         }
     }
@@ -224,8 +227,9 @@ void Runner::by_layer(State& st, const PassIn& in) {
     uint64_t cur_pos = 0;
     uint32_t cur_tok = 0;
     {
+        ComputeEncoderGuard enc_guard{enc};
         PassSplitGuard guard{pass_.split, [&](const char* name) {
-                                 [enc endEncoding];
+                                 enc_guard.end();
                                  [cb commit];
                                  cbs.push_back({cb, cur_pos, cur_tok});
                                  const bool is_att = std::strcmp(name, "attend") == 0;
@@ -245,7 +249,7 @@ void Runner::by_layer(State& st, const PassIn& in) {
                 pass_.layer(enc, st, in, part - 1);
             else
                 pass_.finish(enc, in);
-            [enc endEncoding];
+            enc_guard.end();
             [cb commit];
             cbs.push_back({cb, cur_pos, cur_tok});
         }
@@ -273,8 +277,9 @@ void Runner::prefill_chunk(Slot& s, const PrefillChunk& c) {
         if (feat_n > 0) {
             id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+            ComputeEncoderGuard enc_guard{enc};
             dflash_->inject(enc, s.dflash, {pass_.feat_buf(), tap_from, feat_n, true});
-            [enc endEncoding];
+            enc_guard.end();
             finish(cb);
         }
     }
@@ -295,8 +300,9 @@ void Runner::nll_of(const int32_t* next, int t0, int n, float* out) {
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        ComputeEncoderGuard enc_guard{enc};
         pass_.head(enc, t0, n, head_);
-        [enc endEncoding];
+        enc_guard.end();
         finish(cb);
     }
     for (int t = 0; t < n; t++) out[t] = (float)backend::neg_log_p(head_.f32() + (size_t)t * vocab_, vocab_, next[t]);
@@ -325,6 +331,7 @@ void Runner::draft(int m, const float* emb, int nb) {
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        ComputeEncoderGuard enc_guard{enc};
         if (m > 0) dflash_->inject(enc, s.dflash, {s.dflash.feat_keep, s.pos - m, m, false});
         if (nb > 0) {
             dflash_->forward(enc, s.dflash, {emb, s.pos, nb, pass_.lm_head_mat()});
@@ -334,7 +341,7 @@ void Runner::draft(int m, const float* emb, int nb) {
                                         dflash_->anchor_buf(s.dflash, s.pos - 1), pass_.tok_emb_mat()});
             }
         }
-        [enc endEncoding];
+        enc_guard.end();
         finish(cb);
     }
     if (run_lc) lilicorr_->finish();

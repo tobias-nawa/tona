@@ -87,7 +87,7 @@ bool wait_flag(const Buf& flag, uint32_t value, id<MTLCommandBuffer> cb, double 
 // Prefill: a chunk's layers are command buffers of their own already (by_layer), so the stop commits and waits
 id<MTLComputeCommandEncoder> Runner::cold_stop(id<MTLCommandBuffer> __strong& cb, id<MTLComputeCommandEncoder> enc,
                                                int nb) {
-    [enc endEncoding];
+    if (enc) [enc endEncoding];
     const auto t0 = std::chrono::steady_clock::now();
     [cb commit];
     [cb waitUntilCompleted];
@@ -107,6 +107,7 @@ void Runner::run_cold(Slot& s, id<MTLCommandBuffer> cb, const PassIn& in) {
     std::vector<std::pair<uint32_t, uint64_t>> stops;  // layer, the value the CPU signals after its reads
     std::vector<size_t> ahead;                         // stops with a prediction of the next layer
     id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+    ComputeEncoderGuard enc_guard{enc};
     {
         PassSplitGuard guard{pass_.split, [&](const char* name) {
                                  if (std::strcmp(name, "cold") == 0) {
@@ -121,7 +122,7 @@ void Runner::run_cold(Slot& s, id<MTLCommandBuffer> cb, const PassIn& in) {
                                                              MTLSizeMake(1, 1, 1));
                                      ahead.push_back(stops.size() - 1);
                                  } else if (std::strcmp(name, "cold_wait") == 0) {
-                                     [enc endEncoding];
+                                     enc_guard.end();
                                      [cb encodeWaitForEvent:ev value:stops.back().second];
                                      enc = [cb computeCommandEncoder];
                                  }
@@ -129,7 +130,7 @@ void Runner::run_cold(Slot& s, id<MTLCommandBuffer> cb, const PassIn& in) {
                              }};
         pass_.encode(enc, s.st, in);
     }
-    [enc endEncoding];
+    enc_guard.end();
     parts_.rows = pass_.rows_s(), parts_.positions = pass_.positions_s();
     [cb commit];
     const int n = in.nb * (int)m_.hp().n_expert_used;

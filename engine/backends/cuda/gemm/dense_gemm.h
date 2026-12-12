@@ -127,7 +127,7 @@ struct DenseFp8Scratch {
 inline void dense_gemm_fp8(const DenseMat& m, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st,
                            const DenseFp8Scratch& sc) {
     if (n_tok <= 0 || m.out_rows <= 0 || m.k <= 0) return;
-    if (dense_fp8_enabled() && sc.ptr && m.k >= 512 && (m.k % 32) == 0 && m.k <= 24576 && m.out_rows >= 512) {
+    if (dense_fp8_enabled() && sc.ptr && m.k >= 512 && fp8_dequant_k_valid(m.k) && m.out_rows >= 512) {
         auto al256 = [](size_t v) { return (v + 255) & ~size_t{255}; };
         const size_t need = al256(static_cast<size_t>(m.out_rows) * m.k) +
                             al256(static_cast<size_t>(sc.max_tok) * m.k) +

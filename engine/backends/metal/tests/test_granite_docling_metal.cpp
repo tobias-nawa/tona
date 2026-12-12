@@ -14,6 +14,7 @@
 #include <fstream>
 #include <memory>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -301,6 +302,25 @@ void check_multi_and_prefill(tona::backend::Backend& bk, size_t V, const std::ve
     bk.commit(1);
 }
 
+void check_encoder_unwind_recovery(tona::backend::Backend& bk, size_t V, const std::vector<int32_t>& seq,
+                                   const std::vector<std::vector<float>>& w1_ref) {
+    // Out-of-range token throws after compute encoder creation: ComputeEncoderGuard must endEncoding on unwind
+    // without aborting, and a subsequent valid forward must succeed.
+    bk.reset();
+    for (int32_t bad : {int32_t{-1}, static_cast<int32_t>(V)}) {
+        bool threw = false;
+        try {
+            (void)bk.forward(&bad, 1);
+        } catch (const std::runtime_error&) {
+            threw = true;
+        }
+        EXPECT(threw);
+    }
+    const float* lg_ok = bk.forward(&seq[0], 1);
+    EXPECT(bits_eq(w1_ref[0].data(), lg_ok, V));
+    bk.commit(1);
+}
+
 void run_preset(const MiniConfig& cfg, const std::string& tag) {
     const std::string path =
         (std::filesystem::temp_directory_path() / ("test_granite_docling_metal_" + tag + ".gguf")).string();
@@ -316,6 +336,7 @@ void run_preset(const MiniConfig& cfg, const std::string& tag) {
         check_oracle(*bk, m, seq, w1_ref);
         check_widths_stash_and_images(*bk, m, seq, w1_ref);
         check_multi_and_prefill(*bk, m.hp().vocab, seq, w1_ref);
+        check_encoder_unwind_recovery(*bk, m.hp().vocab, seq, w1_ref);
     }
     std::filesystem::remove(path);
 }

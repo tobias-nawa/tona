@@ -70,23 +70,24 @@ void Q4PrefillEngine::ring_configure() {
                     {stage_exp_stride_, stage_up_off_, stage_down_off_}, ring_mem_, ring_bytes());
 }
 
-void Q4PrefillEngine::ring_end(cudaStream_t st) {
-    cuda_check(cudaStreamSynchronize(st), "q4 pf finish");
+void Q4PrefillEngine::ring_end(cudaStream_t st, bool check_error) {
+    const cudaError_t err = cudaStreamSynchronize(st);
+    bind_lane(-1);
     ring_.end();
-    if (pf_diag_) {
-        diag_report(*pf_diag_,
-                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_run0_).count());
-        delete pf_diag_;
-        pf_diag_ = nullptr;
-    }
     ring_on_ = false;
+    std::unique_ptr<PfDiag> diag = std::move(pf_diag_);
+    if (diag && err == cudaSuccess && check_error) {
+        diag_report(*diag,
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_run0_).count());
+    }
+    if (check_error) cuda_check(err, "q4 pf finish");
 }
 
 void Q4PrefillEngine::ring_begin(const Q4PrefillReq& req) {
     step_ = 0;
     ring_on_ = false;
     t_run0_ = std::chrono::steady_clock::now();
-    pf_diag_ = env::integer("TONA_PF_DIAG", 0) ? new PfDiag : nullptr;
+    pf_diag_ = env::integer("TONA_PF_DIAG", 0) ? std::make_unique<PfDiag>() : nullptr;
     if (!ring_.enabled() || !req.offload || w_.resident() || req.n <= chunk_size_) return;
     std::vector<std::vector<int>> lists(h_.n_layer);
     for (uint32_t l = 0; l < h_.n_layer; ++l)
@@ -132,8 +133,6 @@ void Q4PrefillEngine::diag_report(const PfDiag& diag, double wall_ms) const {
         cudaEventElapsedTime(&ms, a, b);
         moe_phase += ms;
         per_layer[diag.ev_layer[i]] += ms;
-        cudaEventDestroy(a);
-        cudaEventDestroy(b);
     }
     std::fprintf(stderr,
                  "PFDIAG wall %.0f ms | layer-chunks %ld, sync wait %.0f ms, host buckets %.0f ms, ring issue %.0f ms, "
@@ -155,11 +154,9 @@ void Q4PrefillEngine::diag_layer(uint32_t l, Q4OffloadEngine* offload, const PfL
     if (!w_.resident())
         for (int e = 0; e < static_cast<int>(h_.n_expert); ++e)
             if (offload->lookup_slot(l, e) < 0) pf_diag_->nonres += 1;
-    cudaEvent_t ea, eb;
-    cudaEventCreate(&ea);
-    cudaEventCreate(&eb);
-    cudaEventRecord(ea, st);
-    pf_diag_->ev.emplace_back(ea, eb);
+    CudaEvent ea(0u), eb(0u);
+    cuda_check(cudaEventRecord(ea, st), "pf diag event");
+    pf_diag_->ev.emplace_back(std::move(ea), std::move(eb));
     pf_diag_->ev_layer.push_back(l);
 }
 

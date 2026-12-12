@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "backends/cuda/device.h"
@@ -62,7 +63,7 @@ struct PfLayerTimes {
 struct PfDiag {
     double sync_ms = 0, bucket_ms = 0, issue_ms = 0;
     long host_exps = 0, vram_exps = 0, layers = 0, nonres = 0;
-    std::vector<std::pair<cudaEvent_t, cudaEvent_t>> ev;
+    std::vector<std::pair<CudaEvent, CudaEvent>> ev;
     std::vector<uint32_t> ev_layer;  // layer of each event pair
 };
 
@@ -175,7 +176,7 @@ private:
     const uint8_t* ring_batch_of(const std::vector<int>& host_exps, std::vector<std::pair<int, int>>& batch);
     void diag_layer(uint32_t l, Q4OffloadEngine* offload, const PfLayerTimes& t, cudaStream_t st);
     void ring_begin(const Q4PrefillReq& req);
-    void ring_end(cudaStream_t st);
+    void ring_end(cudaStream_t st, bool check_error = true);
     void ring_configure();
     void alloc_lanes(size_t max_assign);
     void bind_lane(int c);
@@ -198,7 +199,7 @@ private:
     GroupedExperts gx_;
     bool own_moe_ = true;
     CudaStream copy_stream_;
-    PfDiag* pf_diag_ = nullptr;
+    std::unique_ptr<PfDiag> pf_diag_;
     std::chrono::steady_clock::time_point t_run0_;
     Q4PfPlan ring_plan_;
     uint8_t* ring_mem_ = nullptr;  // inside the pool

@@ -223,7 +223,7 @@ void Forward::gemm_wide_fp8(const WeightView& w, const uint8_t* x8, const float*
 }
 
 void Forward::proj_wide(const WeightView& w, float* y, int nt) {
-    if (use_fp8_ && is_fp8_weight_type(w.type) && w.in >= 512 && (w.in % 32) == 0 && w.in <= 24576 && w.out >= 512)
+    if (use_fp8_ && is_fp8_weight_type(w.type) && w.in >= 512 && fp8_dequant_k_valid(w.in) && w.out >= 512)
         gemm_wide_fp8(w, x8_.as<uint8_t>(), x_scale_.as<float>(), y, nt);
     else
         gemm_wide(w, x16_.as<__half>(), y, nt);

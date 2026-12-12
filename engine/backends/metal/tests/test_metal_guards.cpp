@@ -11,6 +11,7 @@
 
 namespace {
 
+using tona::metal::ComputeEncoderGuardT;
 using tona::metal::PassSplitGuard;
 using tona::metal::ScopedBufT;
 using tona::metal::ScopedFdT;
@@ -139,11 +140,69 @@ void test_scoped_fd_move_reset_and_partial_open_unwind() {
     EXPECT(closed[0] == 100 && closed[1] == 101);
 }
 
+struct FakeEncoderEnder {
+    std::vector<int>* ended = nullptr;
+    void operator()(int& enc) const noexcept {
+        if (ended) ended->push_back(enc);
+        enc = 0;
+    }
+};
+
+void test_compute_encoder_guard_normal_unwind_and_split() {
+    std::vector<int> ended;
+    FakeEncoderEnder ender{&ended};
+    using FakeEncGuard = ComputeEncoderGuardT<int, FakeEncoderEnder>;
+
+    // Normal path: explicit end() ends encoder once, clears concurrent flag, and destructor does not double-end.
+    int enc = 1;
+    bool concurrent = false;
+    {
+        FakeEncGuard g{enc, &concurrent, true, ender};
+        EXPECT(concurrent);
+        g.end();
+        EXPECT(enc == 0 && !concurrent);
+        EXPECT(ended.size() == 1 && ended[0] == 1);
+        g.end();  // idempotent
+        EXPECT(ended.size() == 1);
+    }
+    EXPECT(ended.size() == 1);
+
+    // Exception unwind: active encoder is ended and concurrent flag is cleared.
+    ended.clear();
+    enc = 2;
+    bool caught = false;
+    try {
+        FakeEncGuard g{enc, &concurrent, true, ender};
+        EXPECT(concurrent);
+        throw std::runtime_error("simulated token outside vocabulary");
+    } catch (const std::runtime_error&) {
+        caught = true;
+    }
+    EXPECT(caught && enc == 0 && !concurrent);
+    EXPECT(ended.size() == 1 && ended[0] == 2);
+
+    // Split callback replacement: ending encoder 3 then replacing with encoder 4 and throwing ends 4 once.
+    ended.clear();
+    enc = 3;
+    caught = false;
+    try {
+        FakeEncGuard g{enc, nullptr, false, ender};
+        g.end();
+        enc = 4;
+        throw std::runtime_error("simulated mid-layer throw");
+    } catch (const std::runtime_error&) {
+        caught = true;
+    }
+    EXPECT(caught && enc == 0);
+    EXPECT(ended.size() == 2 && ended[0] == 3 && ended[1] == 4);
+}
+
 }  // namespace
 
 int main() {
     test_pass_split_guard_normal_and_exception();
     test_scoped_buf_release_move_and_unwind();
     test_scoped_fd_move_reset_and_partial_open_unwind();
+    test_compute_encoder_guard_normal_unwind_and_split();
     return tona::test::finish("metal_guards");
 }

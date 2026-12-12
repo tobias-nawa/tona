@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "backends/cuda/fp8_limits.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "backends/cuda/plan.h"
@@ -459,6 +460,15 @@ void test_cuda_adaptive_startup_reserve() {
     tona::test::unset_env("TONA_DETERMINISTIC");
 }
 
+void test_fp8_dequant_limits() {
+    EXPECT(kMaxFp8DequantK == 24544);
+    EXPECT(fp8_dequant_k_valid(24544) && !fp8_dequant_k_valid(24576) && !fp8_dequant_k_valid(24560));
+    EXPECT(!fp8_dequant_k_valid(0) && !fp8_dequant_k_valid(-32));
+    EXPECT(m3_fp8_supported(8, 9, 5120, 16384, 4096) && !m3_fp8_supported(8, 6, 5120, 16384, 4096));
+    EXPECT(m3_fp8_supported(12, 0, 5120, 24544, 4096) && !m3_fp8_supported(12, 0, 5120, 24576, 4096));
+    EXPECT(!m3_fp8_supported(12, 0, 5120, 32768, 4096) && !m3_fp8_supported(12, 0, 5120, 16384, 24576));
+}
+
 int main() {
     return tona::test::run("cuda plan", [] {
         test_arch_and_types();
@@ -476,6 +486,7 @@ int main() {
         test_q4_resident_mtp_plan();
         test_plan_nh::test_nh_plan();
         test_cuda_adaptive_startup_reserve();
+        test_fp8_dequant_limits();
         test_stability::run_all(ornith_hp());
     });
 }

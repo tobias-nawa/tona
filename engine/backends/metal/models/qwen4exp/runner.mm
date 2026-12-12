@@ -115,8 +115,9 @@ void Runner::dispatch_pass(Slot& s, id<MTLCommandBuffer> cb, const PassIn& in, d
     if (split_every_ > 0) return run_groups(s, cb, in);
     if (early_commit_ > 0 && early_commit_ < (int)pass_.layers()) return run_split(s, cb, in, prepared);
     id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+    ComputeEncoderGuard enc_guard{enc};
     pass_.encode(enc, s.st, in);
-    [enc endEncoding];
+    enc_guard.end();
     parts_.rows = pass_.rows_s(), parts_.positions = pass_.positions_s();
     finish_timed(cb, prepared, "pass");
 }
@@ -176,10 +177,11 @@ void Runner::run_groups(Slot& s, id<MTLCommandBuffer> first, const PassIn& in) {
     for (uint32_t l0 = 0; l0 < layers; l0 += n) {
         id<MTLCommandBuffer> cb = cbs.empty() ? first : [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        ComputeEncoderGuard enc_guard{enc};
         if (l0 == 0) pass_.begin(enc, in);
         for (uint32_t l = l0; l < std::min(layers, l0 + n); l++) pass_.layer(enc, s.st, in, l);
         if (l0 + n >= layers) pass_.finish(enc, s.st, in);
-        [enc endEncoding];
+        enc_guard.end();
         [cb commit];
         if (split_wait_) [cb waitUntilCompleted];
         cbs.push_back(cb);
@@ -196,9 +198,10 @@ void Runner::run_groups(Slot& s, id<MTLCommandBuffer> first, const PassIn& in) {
 void Runner::run_split(Slot& s, id<MTLCommandBuffer> first, const PassIn& in, double prepared) {
     const auto k = (uint32_t)early_commit_;
     id<MTLComputeCommandEncoder> enc = [first computeCommandEncoder];
+    ComputeEncoderGuard enc_guard{enc};
     pass_.begin(enc, in);
     for (uint32_t l = 0; l < k; l++) pass_.layer(enc, s.st, in, l);
-    [enc endEncoding];
+    enc_guard.end();
     [first commit];
     const double committed = GpuGaps::enabled() ? GpuGaps::now() : 0;
     parts_.rows = pass_.rows_s(), parts_.positions = pass_.positions_s();
@@ -206,7 +209,7 @@ void Runner::run_split(Slot& s, id<MTLCommandBuffer> first, const PassIn& in, do
     enc = [rest computeCommandEncoder];
     for (uint32_t l = k; l < pass_.layers(); l++) pass_.layer(enc, s.st, in, l);
     pass_.finish(enc, s.st, in);
-    [enc endEncoding];
+    enc_guard.end();
     [rest commit];
     const double rest_committed = GpuGaps::enabled() ? GpuGaps::now() : 0;
     [rest waitUntilCompleted];
@@ -260,8 +263,9 @@ void Runner::commit(int m) {
             id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
             restore_after(cb, s.st, m, nb, (m_.hp().ple_conv - 1) * m_.hp().ple_ngram);
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+            ComputeEncoderGuard enc_guard{enc};
             pass_.replay_dn(enc, s.st, m);
-            [enc endEncoding];
+            enc_guard.end();
             finish_timed(cb, prepared, "commit");
         }
         if (fw_.s == &s) fw_.n = m;
@@ -286,14 +290,15 @@ void Runner::by_layer(SeqState& st, const PassIn& in) {
     double t_first = 0;
     // The long parts of a layer start a command buffer of their own: each attention slice and the routed experts
     {
+        ComputeEncoderGuard enc_guard{enc};
         PassSplitGuard guard{pass_.split, [&](const char* name) {
                                  if (std::strcmp(name, "cold") == 0) {
-                                     cbs.push_back(cb), kinds.push_back(kind);
-                                     enc = cold_stop(cb, enc, in.nb), kind = 2;
+                                     enc_guard.end(), cbs.push_back(cb), kinds.push_back(kind);
+                                     enc = cold_stop(cb, nil, in.nb), kind = 2;
                                      return enc;
                                  }
                                  if (std::strcmp(name, "attend") != 0 && std::strcmp(name, "experts") != 0) return enc;
-                                 [enc endEncoding], [cb commit], cbs.push_back(cb), kinds.push_back(kind);
+                                 enc_guard.end(), [cb commit], cbs.push_back(cb), kinds.push_back(kind);
                                  kind = name[0] == 'a' ? 1 : 2;
                                  cb = [dev_.queue() commandBuffer];
                                  return enc = [cb computeCommandEncoder];
@@ -308,7 +313,7 @@ void Runner::by_layer(SeqState& st, const PassIn& in) {
                 pass_.layer(enc, st, in, part - 1);
             else
                 pass_.finish(enc, st, in);
-            [enc endEncoding], [cb commit], cbs.push_back(cb), kinds.push_back(kind);
+            enc_guard.end(), [cb commit], cbs.push_back(cb), kinds.push_back(kind);
             if (part == 0) t_first = GpuGaps::now();
         }
     }
@@ -391,14 +396,12 @@ void Runner::nll_of(const int32_t* next, int t0, int n, float* out) {
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        ComputeEncoderGuard enc_guard{enc};
         pass_.head(enc, t0, n, head_);
-        [enc endEncoding];
+        enc_guard.end();
         finish(cb);
     }
-    for (int t = 0; t < n; t++) {
-        const float* lg = head_.f32() + (size_t)t * vocab_;
-        out[t] = (float)backend::neg_log_p(lg, vocab_, next[t]);
-    }
+    for (int t = 0; t < n; t++) out[t] = (float)backend::neg_log_p(head_.f32() + (size_t)t * vocab_, vocab_, next[t]);
 }
 
 // Read-ahead of the n-gram rows of tok[skip, n), the tokens tok[0, n) following the slot's accepted ones

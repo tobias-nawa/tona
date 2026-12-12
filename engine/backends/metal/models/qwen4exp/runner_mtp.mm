@@ -58,8 +58,9 @@ void Runner::mtp_pass(Slot& s, const int32_t* toks, const float* const* hs, cons
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        ComputeEncoderGuard enc_guard{enc};
         pass_.mtp(enc, s.st, in);
-        [enc endEncoding];
+        enc_guard.end();
         finish_timed(cb, prepared, "MTP pass");
     }
     note_nans("MTP router logits", pos);

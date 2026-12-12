@@ -135,6 +135,7 @@ void DSpark::inject(const Buf& feats, int n, int feat_stride, int64_t pos0) {
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        ComputeEncoderGuard enc_guard{enc};
         Dispatch d{enc, dev_};
         const DsparkMixParams mp{(uint32_t)n, (uint32_t)feat_stride, (uint32_t)d_, eps_};
         d.run("dspark_ctx_mix", {feats, markov_ctx_mix_, markov_ctx_norm_, ctx_tmp_}, mp, n1(n), n1(256));
@@ -151,7 +152,7 @@ void DSpark::inject(const Buf& feats, int n, int feat_stride, int64_t pos0) {
             const DsparkKvParams kp{(uint32_t)n, kvd, (uint32_t)pos0, L.ring};
             d.run("dspark_kv_write_f16", {kv_tmp_, L.V_cache}, kp, n1(ceil_div((uint64_t)n * kvd, 256)), n1(256));
         }
-        [enc endEncoding];
+        enc_guard.end();
         finish(cb);
     }
 }
@@ -212,6 +213,7 @@ void DSpark::draft(const DsparkDraftReq& req, std::vector<int32_t>& out_tokens, 
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        ComputeEncoderGuard enc_guard{enc};
         Dispatch d{enc, dev_};
         d.run("dspark_build_inputs", {anchor_, tok_norm_, mask_embd_, x_},
               DsparkInputParams{(uint32_t)req.nb, ud, eps_}, n1(req.nb), n1(256));
@@ -243,7 +245,7 @@ void DSpark::draft(const DsparkDraftReq& req, std::vector<int32_t>& out_tokens, 
                   {blk_max_, blk_sum_, blk_idx_, out_tok_.at((uint64_t)i * 4), out_prob_.at((uint64_t)i * 4)}, 0u,
                   n1(1), n1(256));
         }
-        [enc endEncoding];
+        enc_guard.end();
         finish(cb);
     }
     std::memcpy(out_tokens.data(), out_tok_.i32(), (size_t)n_draft * sizeof(int32_t));

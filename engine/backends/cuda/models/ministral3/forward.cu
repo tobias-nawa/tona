@@ -81,7 +81,9 @@ Forward::Forward(const Mistral3Model& m, int64_t max_ctx, int prefill_chunk, boo
       h_(m.hp()),
       max_ctx_(max_ctx),
       prefill_chunk_(prefill_chunk),
-      use_fp8_(use_fp8),
+      use_fp8_(use_fp8 && fp8_dequant_k_valid(static_cast<int>(m.hp().d)) &&
+               fp8_dequant_k_valid(static_cast<int>(m.hp().d_ff)) &&
+               fp8_dequant_k_valid(static_cast<int>(m.hp().n_head * m.hp().head_dim))),
       attn_splits_(std::clamp(attn_splits, 1, kM3AttnSplitsMax)),
       wddm_flush_stride_(std::max(0, wddm_flush_stride)) {
     try {

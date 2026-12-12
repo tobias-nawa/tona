@@ -94,13 +94,12 @@ void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits) {
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
-        pass_.concurrent = true;
+        ComputeEncoderGuard enc_guard{enc, &pass_.concurrent, true};
         const PassIn in{tok, nb, s.pos, logits, false, nullptr, 0};
         pass_.begin(enc, in);
         for (uint32_t vi = 0; vi < pass_.visits(); vi++) pass_.visit(enc, s.st, in, vi);
         pass_.finish(enc, in);
-        pass_.concurrent = false;
-        [enc endEncoding];
+        enc_guard.end();
         finish(cb);
     }
     const uint32_t n = pass_.router_nans();
@@ -120,13 +119,12 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
-        pass_.concurrent = true;
+        ComputeEncoderGuard enc_guard{enc, &pass_.concurrent, true};
         const PassIn in{tok, total, 0, logits_, false, batch, k};
         pass_.begin(enc, in);
         for (uint32_t vi = 0; vi < pass_.visits(); vi++) pass_.visit(enc, *batch[0].st, in, vi);
         pass_.finish(enc, in);
-        pass_.concurrent = false;
-        [enc endEncoding];
+        enc_guard.end();
         finish(cb);
     }
     for (int i = 0; i < k; i++) slots_[slots[i]]->pass.assign(tok + batch[i].row0, tok + batch[i].row0 + n[i]);
@@ -171,14 +169,15 @@ void Runner::by_visit(State& st, const PassIn& in) {
     std::vector<id<MTLCommandBuffer>> cbs;
     id<MTLCommandBuffer> cb = nil;
     id<MTLComputeCommandEncoder> enc = nil;
+    ComputeEncoderGuard enc_guard{enc, &pass_.concurrent, false};
     auto open = [&] {
         cb = [dev_.queue() commandBuffer];
         enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         pass_.concurrent = true;
     };
     auto close = [&] {
-        pass_.concurrent = false;
-        [enc endEncoding], [cb commit], cbs.push_back(cb), enc = nil, cb = nil;
+        enc_guard.end();
+        [cb commit], cbs.push_back(cb), cb = nil;
     };
     open();
     pass_.begin(enc, in);
@@ -213,8 +212,9 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
                     const int m = std::min(NLL_ROWS, std::min(nb - t, n - 1 - (done + t)));
                     id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
                     id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+                    ComputeEncoderGuard enc_guard{enc};
                     pass_.head(enc, t, m, rows.get());
-                    [enc endEncoding];
+                    enc_guard.end();
                     finish(cb);
                     for (int i = 0; i < m; i++)
                         (*nll)[done + t + i] = (float)backend::neg_log_p(rows.get().f32() + (size_t)i * vocab_, vocab_,

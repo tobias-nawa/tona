@@ -353,6 +353,7 @@ GraniteDoclingVisionOutput VisionForward::encode(const VisionTileInput& in) {
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        ComputeEncoderGuard enc_guard{enc};
         Dispatch d{enc, dev_};
         gemm(d, {patch_in_, patch_w_, patch_b_, hidden_, n_patches, 0});
         const uint32_t patch_elems = n_patches * v_.d;
@@ -370,7 +371,7 @@ GraniteDoclingVisionOutput VisionForward::encode(const VisionTileInput& in) {
         layer_norm(d, {hidden_, post_ln_w_, post_ln_b_, hidden_, n_patches, v_.d, v_.layer_norm_eps});
         if (has_router_) encode_router(d, n_patches);
         encode_connector(d, g);
-        [enc endEncoding];
+        enc_guard.end();
         [cb commit];
         [cb waitUntilCompleted];
         if (cb.error)
