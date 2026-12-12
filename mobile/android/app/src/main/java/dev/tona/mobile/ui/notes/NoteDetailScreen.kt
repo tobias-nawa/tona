@@ -67,7 +67,7 @@ fun NoteDetailScreen(
     val maxIdx = (note.versions.size - 1).coerceAtLeast(0)
     var versionIdx by rememberSaveable(note.id, note.versions.size) { mutableIntStateOf(maxIdx) }
     val currentVersion = note.versions.getOrNull(versionIdx.coerceIn(0, maxIdx))
-    var draftBody by rememberSaveable(note.id, versionIdx) {
+    var draftBody by rememberSaveable(note.id) {
         mutableStateOf(currentVersion?.body.orEmpty())
     }
     var editBaselineBody by rememberSaveable(note.id) { mutableStateOf("") }

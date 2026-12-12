@@ -418,8 +418,9 @@ public actor SyncEngine {
         baseRev: String,
         syncRev: Int64? = nil
     ) async throws -> NotePage {
+        let cleanPath = NotePage.stripLineFragment(path)
         let (page, _) = try await store.saveNoteOffline(
-            path: path,
+            path: cleanPath,
             name: name,
             text: text,
             baseRev: baseRev,
@@ -429,7 +430,8 @@ public actor SyncEngine {
         if isOnline {
             _ = await syncNow()
         }
-        return await store.cachedNotePage(path: path) ?? page
+        let cached = await store.cachedNotePage(path: cleanPath)
+        return cached ?? page
     }
 
     public func queueDocumentUpload(
