@@ -54,7 +54,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Gradle caches
+        id: cache-gradle
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/caches
@@ -64,7 +66,9 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go toolchain and modules
+        id: cache-go-mobile
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             work/go
@@ -101,6 +105,25 @@ jobs:
           chmod +x scripts/test-mobile-wire.sh
           ./scripts/test-mobile-wire.sh --android
 
+      - name: Save Gradle caches
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-gradle.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: gradle-${{ runner.os }}-${{ hashFiles('mobile/android/**/*.gradle*', 'mobile/android/gradle/libs.versions.toml', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+
+      - name: Save Go toolchain and modules
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-go-mobile.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            work/go
+            ~/go/pkg/mod
+          key: go-mobile-wire-${{ runner.os }}-${{ hashFiles('toolchain/go.toml', 'app/go.sum') }}
+
   ios-tests:
     name: ios-tests
     runs-on: macos-15
@@ -112,7 +135,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go toolchain and modules
+        id: cache-go-mobile
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             work/go
@@ -162,3 +187,12 @@ jobs:
               CODE_SIGNING_ALLOWED=NO \
               build
           fi
+
+      - name: Save Go toolchain and modules
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-go-mobile.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            work/go
+            ~/go/pkg/mod
+          key: go-mobile-wire-${{ runner.os }}-${{ hashFiles('toolchain/go.toml', 'app/go.sum') }}
