@@ -331,20 +331,38 @@ func writeSVGXLabel(sb *strings.Builder, cat string, x, y float64, nCats int, th
 		x, y, font, th.soft, html.EscapeString(lbl))
 }
 
-func mapY(v float64, sc scale, lay chartLayout) float64 {
-	if sc.max == sc.min {
-		return lay.plotY + lay.plotH
+func scaleFraction(v float64, sc scale) float64 {
+	if math.IsNaN(v) || !isFinite(sc.min) || !isFinite(sc.max) || sc.max <= sc.min {
+		return 0
 	}
-	frac := (v - sc.min) / (sc.max - sc.min)
-	return lay.plotY + lay.plotH - frac*lay.plotH
+	if v <= sc.min {
+		return 0
+	}
+	if v >= sc.max {
+		return 1
+	}
+	span := sc.max - sc.min
+	var frac float64
+	if math.IsInf(span, 0) {
+		frac = (v/2 - sc.min/2) / (sc.max/2 - sc.min/2)
+	} else {
+		frac = (v - sc.min) / span
+	}
+	if math.IsNaN(frac) || frac < 0 {
+		return 0
+	}
+	if frac > 1 {
+		return 1
+	}
+	return frac
+}
+
+func mapY(v float64, sc scale, lay chartLayout) float64 {
+	return lay.plotY + lay.plotH - scaleFraction(v, sc)*lay.plotH
 }
 
 func mapX(v float64, sc scale, lay chartLayout) float64 {
-	if sc.max == sc.min {
-		return lay.plotX
-	}
-	frac := (v - sc.min) / (sc.max - sc.min)
-	return lay.plotX + frac*lay.plotW
+	return lay.plotX + scaleFraction(v, sc)*lay.plotW
 }
 
 func clipLabel(s string, maxRunes int) string {

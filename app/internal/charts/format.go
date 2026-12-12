@@ -130,13 +130,31 @@ func FormatValue(v float64, unit string) string {
 	}
 }
 
+const (
+	// maxScaleTicks bounds axis tick generation so extreme ranges cannot loop or allocate unbounded ticks.
+	maxScaleTicks = 32
+	// maxIntFormatAbs stays below 2^63 so int64(math.Round(abs)) cannot overflow on amd64 or saturate on arm64.
+	maxIntFormatAbs = 1e18
+	// maxSuffixTickAbs switches axis ticks to scientific notation before %.1f emits excessively wide labels.
+	maxSuffixTickAbs = 1e15
+)
+
+func isFinite(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0)
+}
+
 // FormatNumber formats a float with clean precision and thousands separators.
 func FormatNumber(v float64) string {
+	if !isFinite(v) {
+		return strconv.FormatFloat(v, 'g', 6, 64)
+	}
 	if math.Abs(v) < 1e-9 {
 		return "0"
 	}
-	neg := v < 0
 	abs := math.Abs(v)
+	if abs >= maxIntFormatAbs {
+		return strconv.FormatFloat(v, 'g', 6, 64)
+	}
 	var raw string
 	if math.Abs(abs-math.Round(abs)) < 1e-6 {
 		raw = strconv.FormatInt(int64(math.Round(abs)), 10)
@@ -144,36 +162,46 @@ func FormatNumber(v float64) string {
 		raw = strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", abs), "0"), ".")
 	}
 	intPart, fracPart, hasFrac := strings.Cut(raw, ".")
-	if len(intPart) > 3 {
-		var b strings.Builder
-		rem := len(intPart) % 3
-		if rem > 0 {
-			b.WriteString(intPart[:rem])
-		}
-		for i := rem; i < len(intPart); i += 3 {
-			if b.Len() > 0 {
-				b.WriteByte(',')
-			}
-			b.WriteString(intPart[i : i+3])
-		}
-		intPart = b.String()
-	}
+	intPart = insertThousandsSep(intPart)
 	if hasFrac {
 		intPart += "." + fracPart
 	}
-	if neg {
+	if v < 0 {
 		return "-" + intPart
 	}
 	return intPart
 }
 
+func insertThousandsSep(intPart string) string {
+	if len(intPart) <= 3 {
+		return intPart
+	}
+	var b strings.Builder
+	rem := len(intPart) % 3
+	if rem > 0 {
+		b.WriteString(intPart[:rem])
+	}
+	for i := rem; i < len(intPart); i += 3 {
+		if b.Len() > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(intPart[i : i+3])
+	}
+	return b.String()
+}
+
 // FormatTick formats an axis tick compactly (e.g. 12.5k, 1.2M) to avoid clutter.
 func FormatTick(v float64) string {
+	if !isFinite(v) {
+		return strconv.FormatFloat(v, 'g', 4, 64)
+	}
 	if math.Abs(v) < 1e-9 {
 		return "0"
 	}
 	abs := math.Abs(v)
 	switch {
+	case abs >= maxSuffixTickAbs:
+		return strconv.FormatFloat(v, 'g', 4, 64)
 	case abs >= 1e9:
 		return trimFloat(v/1e9) + "B"
 	case abs >= 1e6:
@@ -196,10 +224,13 @@ type scale struct {
 	ticks []float64
 }
 
-func computeScale(series []Series, includeZero bool) scale {
+func seriesBounds(series []Series, includeZero bool) (float64, float64) {
 	lo, hi := math.Inf(1), math.Inf(-1)
 	for _, s := range series {
 		for _, v := range s.Values {
+			if !isFinite(v) {
+				continue
+			}
 			if v < lo {
 				lo = v
 			}
@@ -209,7 +240,7 @@ func computeScale(series []Series, includeZero bool) scale {
 		}
 	}
 	if math.IsInf(lo, 1) || math.IsInf(hi, -1) {
-		lo, hi = 0, 1
+		return 0, 1
 	}
 	if includeZero {
 		if lo > 0 {
@@ -220,32 +251,80 @@ func computeScale(series []Series, includeZero bool) scale {
 		}
 	}
 	if hi == lo {
-		if hi == 0 {
-			hi = 1
-		} else {
-			hi += math.Abs(hi) * 0.2
-		}
+		lo, hi = expandEqualBounds(lo, hi)
 	}
-	span := niceNum(hi-lo, false)
+	return lo, hi
+}
+
+func expandEqualBounds(lo, hi float64) (float64, float64) {
+	if hi == 0 {
+		return 0, 1
+	}
+	delta := math.Abs(hi) * 0.2
+	if math.IsInf(hi+delta, 0) {
+		return lo - delta, hi
+	}
+	return lo, hi + delta
+}
+
+func computeScale(series []Series, includeZero bool) scale {
+	lo, hi := seriesBounds(series, includeZero)
+	diff := hi - lo
+	if !isFinite(diff) || diff <= 0 {
+		return scale{min: lo, max: hi, step: 0, ticks: []float64{lo, hi}}
+	}
+	span := niceNum(diff, false)
+	if !isFinite(span) || span <= 0 {
+		return scale{min: lo, max: hi, step: diff, ticks: []float64{lo, hi}}
+	}
 	step := niceNum(span/4, true)
+	if !isFinite(step) || step <= 0 {
+		return scale{min: lo, max: hi, step: diff, ticks: []float64{lo, hi}}
+	}
 	minVal := math.Floor(lo/step) * step
 	maxVal := math.Ceil(hi/step) * step
-	var ticks []float64
-	for t := minVal; t <= maxVal+step*0.001; t += step {
-		if math.Abs(t) < step*1e-6 {
-			t = 0
-		}
-		ticks = append(ticks, t)
+	if !isFinite(minVal) || !isFinite(maxVal) || minVal >= maxVal || minVal+step <= minVal {
+		return scale{min: lo, max: hi, step: diff, ticks: []float64{lo, hi}}
 	}
+	ticks := buildScaleTicks(minVal, maxVal, step)
 	return scale{min: minVal, max: maxVal, step: step, ticks: ticks}
 }
 
+func buildScaleTicks(minVal, maxVal, step float64) []float64 {
+	ticks := make([]float64, 0, 8)
+	limit := maxVal + step*0.001
+	if math.IsInf(limit, 0) {
+		limit = maxVal
+	}
+	for i := 0; i < maxScaleTicks; i++ {
+		t := minVal + float64(i)*step
+		if !isFinite(t) || t > limit {
+			break
+		}
+		if math.Abs(t) < step*1e-6 {
+			t = 0
+		}
+		if len(ticks) > 0 && t <= ticks[len(ticks)-1] {
+			break
+		}
+		ticks = append(ticks, t)
+	}
+	if len(ticks) < 2 {
+		return []float64{minVal, maxVal}
+	}
+	return ticks
+}
+
 func niceNum(x float64, round bool) float64 {
-	if x <= 0 {
-		return 1
+	if !isFinite(x) || x <= 0 {
+		return 0
 	}
 	exp := math.Floor(math.Log10(x))
-	frac := x / math.Pow(10, exp)
+	pow10 := math.Pow(10, exp)
+	if !isFinite(pow10) || pow10 == 0 {
+		return 0
+	}
+	frac := x / pow10
 	var nice float64
 	if round {
 		switch {
@@ -270,5 +349,5 @@ func niceNum(x float64, round bool) float64 {
 			nice = 10
 		}
 	}
-	return nice * math.Pow(10, exp)
+	return nice * pow10
 }
