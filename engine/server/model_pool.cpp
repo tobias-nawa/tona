@@ -26,6 +26,15 @@ bool matches_slot(const ModelSlot& slot, const std::string& name) {
 
 ModelPool::ModelPool() { add("default", true); }
 
+ModelPool::~ModelPool() {
+    shutdown_all();
+    std::vector<std::shared_ptr<ModelSlot>> doomed;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        doomed.swap(slots_);
+    }
+}
+
 ModelSlot& ModelPool::add(std::string id, bool make_default) {
     std::lock_guard<std::mutex> lock(mu_);
     for (size_t i = 0; i < slots_.size(); ++i) {
@@ -257,6 +266,25 @@ RemoveResult ModelPool::remove(const std::string& id) {
 void ModelPool::shutdown_all() {
     for (const auto& s : all())
         if (s->lifecycle) s->lifecycle->shutdown();
+}
+
+std::vector<IdleExitSnapshot> ModelPool::idle_exit_snapshots() const {
+    std::vector<std::shared_ptr<ModelSlot>> slots;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        slots = slots_;
+    }
+    std::vector<IdleExitSnapshot> snaps;
+    snaps.reserve(slots.size());
+    for (const auto& s : slots)
+        if (s && s->lifecycle) snaps.push_back(s->lifecycle->idle_exit_snapshot());
+    return snaps;
+}
+
+std::optional<ModelLifecycle::Clock::duration> pool_idle_exit_wait(const ModelPool& pool,
+                                                                   std::chrono::milliseconds idle_exit,
+                                                                   ModelLifecycle::Clock::time_point now) {
+    return group_idle_exit_wait(pool.idle_exit_snapshots(), idle_exit, now);
 }
 
 std::shared_ptr<ModelSlot> ModelPool::active() {

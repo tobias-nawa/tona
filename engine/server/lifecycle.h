@@ -11,8 +11,10 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace tona::server {
 
@@ -38,11 +40,23 @@ struct LifecycleSnapshot {
     std::string last_error;
 };
 
+struct IdleExitSnapshot {
+    ModelState state = ModelState::Unloaded;
+    int active_leases = 0;
+    int waiting_requesters = 0;
+    int64_t unloads = 0;
+    std::chrono::steady_clock::time_point unloaded_since;
+};
+
 class ModelLifecycle {
 public:
+    using Clock = std::chrono::steady_clock;
     using LoadFn = std::function<void()>;
     using UnloadFn = std::function<void()>;
     using ExitFn = std::function<void()>;
+    // Optional pool-wide gate invoked with mu_ unlocked before idle-exit fires.
+    // Returns <= 0 when eligible to exit now, > 0 to wait and re-check, or std::nullopt to defer until another unload.
+    using CanExitFn = std::function<std::optional<Clock::duration>(Clock::time_point now)>;
 
     // Holds one active request lease; prevents unloading while alive.
     class Lease {
@@ -73,7 +87,8 @@ public:
         explicit operator bool() const { return static_cast<bool>(lease); }
     };
 
-    ModelLifecycle(LifecycleConfig cfg, LoadFn load_fn, UnloadFn unload_fn, ExitFn exit_fn = {});
+    ModelLifecycle(LifecycleConfig cfg, LoadFn load_fn, UnloadFn unload_fn, ExitFn exit_fn = {},
+                   CanExitFn can_exit_fn = {});
     ~ModelLifecycle();
 
     ModelLifecycle(const ModelLifecycle&) = delete;
@@ -110,6 +125,7 @@ public:
     void shutdown();
 
     LifecycleSnapshot snapshot() const;
+    IdleExitSnapshot idle_exit_snapshot() const;
     ModelState state() const;
     const LifecycleConfig& config() const { return cfg_; }
     bool on_demand_enabled() const {
@@ -117,10 +133,9 @@ public:
     }
 
 private:
-    using Clock = std::chrono::steady_clock;
-
     void release_lease();
     void timer_loop();
+    bool try_idle_exit_locked(std::unique_lock<std::mutex>& lk, Clock::time_point now);
     void wait_until_next_event(std::unique_lock<std::mutex>& lk);
     void run_load_locked(std::unique_lock<std::mutex>& lk);
     void run_unload_locked(std::unique_lock<std::mutex>& lk);
@@ -137,6 +152,7 @@ private:
     LoadFn load_fn_;
     UnloadFn unload_fn_;
     ExitFn exit_fn_;
+    CanExitFn can_exit_fn_;
 
     mutable std::mutex mu_;
     std::condition_variable cv_;
@@ -148,11 +164,20 @@ private:
     uint64_t load_epoch_ = 0;
     bool unload_when_idle_ = false;
     bool swapped_out_ = false;
+    bool exit_deferred_ = false;
     bool stop_ = false;
     Clock::time_point idle_since_;
     Clock::time_point unloaded_since_;
+    std::optional<Clock::time_point> exit_retry_at_;
     std::string last_error_;
     std::thread timer_th_;
 };
+
+// Evaluates pool-wide idle-exit readiness across lifecycle snapshots for the given idle_exit timeout.
+// Returns Clock::duration::zero() when every slot is unloaded/idle and the grace window has elapsed,
+// a positive duration when the caller should wait and re-check, or std::nullopt to defer without polling.
+std::optional<ModelLifecycle::Clock::duration> group_idle_exit_wait(const std::vector<IdleExitSnapshot>& snaps,
+                                                                    std::chrono::milliseconds idle_exit,
+                                                                    ModelLifecycle::Clock::time_point now);
 
 }  // namespace tona::server

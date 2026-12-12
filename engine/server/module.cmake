@@ -185,6 +185,7 @@ tona_unit_test(hold_policy SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hold_pol
 tona_unit_test(warm_up SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_warm_up.cpp
                ${CMAKE_CURRENT_LIST_DIR}/warm_up_text.cpp)
 tona_unit_test(lifecycle SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lifecycle.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/tests/test_lifecycle_pool.cpp
     ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp LIBS ${TONA_THREAD_LIB})
 tona_unit_test(pressure_eviction
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_pressure_eviction.cpp

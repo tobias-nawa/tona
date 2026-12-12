@@ -110,7 +110,7 @@ struct RemoveResult {
 class ModelPool {
 public:
     ModelPool();
-    ~ModelPool() = default;
+    ~ModelPool();
     ModelPool(const ModelPool&) = delete;
     ModelPool& operator=(const ModelPool&) = delete;
 
@@ -167,6 +167,9 @@ public:
     // Shuts down every registered slot's lifecycle thread cleanly.
     void shutdown_all();
 
+    // Snapshots every slot that owns a ModelLifecycle (releases mu_ before locking each lifecycle).
+    std::vector<IdleExitSnapshot> idle_exit_snapshots() const;
+
     std::shared_ptr<ModelSlot> active();
     std::shared_ptr<const ModelSlot> active() const;
     std::vector<std::shared_ptr<ModelSlot>> all();
@@ -209,5 +212,10 @@ std::vector<ModelCatalogEntry> scan_models_dir(const std::string& dir);
 using SlotInitFn = std::function<void(ModelSlot&)>;
 size_t register_catalog_entries(ModelPool& pool, const std::vector<ModelCatalogEntry>& entries,
                                 const std::string& primary_path, const SlotInitFn& on_new_slot);
+
+// Evaluates pool-wide idle-exit readiness across all registered slots that own a lifecycle.
+std::optional<ModelLifecycle::Clock::duration> pool_idle_exit_wait(const ModelPool& pool,
+                                                                   std::chrono::milliseconds idle_exit,
+                                                                   ModelLifecycle::Clock::time_point now);
 
 }  // namespace tona::server
