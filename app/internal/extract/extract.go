@@ -249,7 +249,7 @@ func extractImage(ctx context.Context, ext, filename string, data []byte) (*Resu
 	case ".bmp":
 		return extractBMP(data)
 	case ".tif", ".tiff":
-		return extractTIFF(data)
+		return extractTIFF(ctx, data)
 	case ".heic", ".heif", ".avif":
 		return extractConvertibleImage(ctx, ext, data)
 	default:

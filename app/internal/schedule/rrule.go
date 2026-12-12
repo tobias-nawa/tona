@@ -279,8 +279,7 @@ func NextAfter(r Rule, dtstart, after time.Time) (time.Time, bool) {
 	if r.Count == 0 && limit.After(cur) {
 		cur = jumpNear(r, cur, limit)
 	}
-	// Bound the search to ~10 years of days so impossible rules (e.g. Feb 30) terminate promptly.
-	for range 366 * 12 {
+	for range scanDays(r) {
 		if !r.Until.IsZero() && cur.After(r.Until.In(loc)) {
 			return time.Time{}, false
 		}
@@ -296,6 +295,31 @@ func NextAfter(r Rule, dtstart, after time.Time) (time.Time, bool) {
 		cur = time.Date(cur.Year(), cur.Month(), cur.Day()+1, hour, min, sec, 0, loc)
 	}
 	return time.Time{}, false
+}
+
+// Day-scan bounds. The floor keeps short rules on the old 12-year window; the cap stops
+// impossible rules (Feb 30) after about 400 years of days, a few milliseconds of work.
+const (
+	minScanDays = 366 * 12
+	maxScanDays = 366 * 400
+	// Feb 29 recurs at most every 8 years (1896 to 1904), the sparsest date a rule can name,
+	// so allow 8 periods per wanted occurrence.
+	sparsePeriods = 8
+)
+
+var freqPeriodDays = map[string]int64{"DAILY": 1, "WEEKLY": 7, "MONTHLY": 31, "YEARLY": 366}
+
+// scanDays sizes the day-by-day scan from the rule. With COUNT the scan starts at DTSTART
+// and must pass occurrence Count+1 to report the end; without COUNT it starts one period
+// before `after` (jumpNear) and needs one interval to reach the next occurrence.
+func scanDays(r Rule) int {
+	period := freqPeriodDays[r.Freq]
+	wanted := int64(1)
+	if r.Count > 0 {
+		wanted = int64(r.Count) + 1
+	}
+	days := (wanted*int64(r.Interval) + 1) * period * sparsePeriods
+	return int(min(max(days, minScanDays), maxScanDays))
 }
 
 func jumpNear(r Rule, start, limit time.Time) time.Time {
