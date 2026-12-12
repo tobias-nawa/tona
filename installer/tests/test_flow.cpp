@@ -36,6 +36,7 @@ using namespace tona::install;
 
 namespace {
 
+using StrVec = std::vector<std::string>;
 int fails = 0;
 void expect(bool ok, const char* what) {
     if (!ok) std::fprintf(stderr, "FAIL: %s\n", what), fails++;
@@ -61,8 +62,7 @@ void test_hardware_class() {
     const HwMatch pc12 = match_hw_class(ref_pc(30, 12)), small = match_hw_class(ref_pc(16, 8));
     expect(pc12.exact && pc12.cls == "pc-12gb-vram-32gb-ram", "12 GB / 32 GB PC matches pc-12gb-vram-32gb-ram");
     expect(!small.exact && small.cls.empty() && !small.no_gpu, "unclassed 8 GB / 16 GB PC does not fall back");
-    expect(default_selection(pc12.budget).models == std::vector<std::string>{"inkling-2-mini-iq3_s", "qwen4-35b-a3b"},
-           "PC 12/30");
+    expect(default_selection(pc12.budget).models == StrVec{"inkling-2-mini-iq3_s", "qwen4-35b-a3b"}, "PC 12/30");
 }
 
 // #132: a PC without a GPU (the Linux and Windows CI runners: 16 GB RAM, no GPU) was reported as the class with 16 GB
@@ -114,12 +114,11 @@ void test_mac_class() {
     expect(!small.exact && small.cls.empty() && !small.no_gpu, "16 GB Mac does not fall back to mac-32gb");
     expect(match_hw_class(ref_pc(128, 16)).cls == kClass, "a PC never gets a Mac class");
     const Selection sel32 = default_selection("mac-32gb");
-    expect(sel32.tasks == std::vector<std::string>{"coding", "knowledge"} &&
-               sel32.models == std::vector<std::string>{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"},
+    expect(sel32.tasks == StrVec{"coding", "knowledge"} &&
+               sel32.models == StrVec{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"},
            "32 GB Mac recommends Inkling Mini and Ornith continuously");
     const std::string text = plan_text(make_plan(mac_hw(16, "Apple M2"), nullptr, {}, {}, true, "/nonexistent"));
-    expect(text.contains("Class:   continuous fit (16 GB unified memory)") && !text.contains("this PC"),
-           "16 GB Mac plan");
+    expect(text.contains("Class:   continuous fit (16 GB unified memory)") && !text.contains("this PC"), "16 GB Mac");
 }
 
 void test_continuous_hw_fit() {
@@ -132,9 +131,8 @@ void test_continuous_hw_fit() {
             expect(c && model_fit(*c, m.budget) != list::Fit::TooLarge, msg);
         }
     };
-    const std::vector<std::string> i_only{"inkling-2-mini-iq3_s"};
-    const std::vector<std::string> io{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"};
-    const std::vector<std::string> iq{"inkling-2-mini-iq3_s", "qwen4-35b-a3b"};
+    const StrVec i_only{"inkling-2-mini-iq3_s"};
+    const StrVec io{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"}, iq{"inkling-2-mini-iq3_s", "qwen4-35b-a3b"};
     for (double v : {8.0, 12.0}) check(ref_pc(16, v), i_only, "PC 8-12/16");
     check(ref_pc(24.0, 16), io, "PC 16/24");
     check(ref_pc(32.0, 16), iq, "PC 16/32");
@@ -212,21 +210,17 @@ void test_port_and_updates() {
 
 void test_defaults_and_toggles() {
     Selection sel = default_selection(kClass);
-    expect(sel.tasks == std::vector<std::string>{"coding", "knowledge"}, "coding and knowledge are on by default");
-    expect(sel.models == std::vector<std::string>{"inkling-2-mini-iq3_s", "qwen4-35b-a3b"},
-           "the recommendations are on");
+    expect(sel.tasks == StrVec{"coding", "knowledge"}, "coding and knowledge are on by default");
+    expect(sel.models == StrVec{"inkling-2-mini-iq3_s", "qwen4-35b-a3b"}, "the recommendations are on");
     expect(!contains(sel.models, "coder-iq1_m"), "the alternative stays off");
     expect(primary_model(sel) == "inkling-2-mini-iq3_s", "Inkling Mini starts the server");
-    expect(!toggle_task(sel, "documents", kClass) && !contains(sel.tasks, "documents"),
-           "a coming task cannot be switched on");
+    expect(!toggle_task(sel, "documents", kClass) && !contains(sel.tasks, "documents"), "coming task stays off");
     expect(!toggle_task(sel, "nonsense", kClass), "an unknown task cannot be switched on");
-    expect(toggle_model(sel, "coder-iq1_m", kClass) && contains(sel.models, "coder-iq1_m"),
-           "another coding model can be chosen");
+    expect(toggle_model(sel, "coder-iq1_m", kClass) && contains(sel.models, "coder-iq1_m"), "coding model chosen");
     toggle_task(sel, "coding", kClass);
     expect(!contains(sel.models, "coder-iq1_m"), "switching coding off drops coding-only models");
     expect(contains(sel.models, "qwen4-35b-a3b"), "and keeps the models of the other task");
-    expect(toggle_model(sel, "ministral-3-14b", kClass) && contains(sel.models, "ministral-3-14b"),
-           "any listed catalog model can be chosen");
+    expect(toggle_model(sel, "ministral-3-14b", kClass) && contains(sel.models, "ministral-3-14b"), "catalog model");
     toggle_model(sel, "ministral-3-14b", kClass);
     expect(!toggle_model(sel, "nonexistent-model", kClass), "an unknown model cannot be chosen");
     expect(default_drafter("coder-iq1_m") == "mtp" && default_drafter("qwen4-35b-a3b") == "mtp" &&
@@ -238,14 +232,11 @@ void test_defaults_and_toggles() {
 }
 
 void test_pages() {
-    Selection sel = default_selection(kClass);
-    expect(page_order(sel).size() == 2 && page_order(sel).front() == Page::Tasks,
-           "normal hardware uses the 2-step flow starting at Languages & Coding");
-    expect(page_order(sel, true).size() == 3 && page_order(sel, true).front() == Page::Machine,
-           "hardware warning prepends Machine");
-    expect(next_page(Page::Tasks, sel) == Page::Review && next_page(Page::Review, sel) == Page::Review,
-           "2-step order: Tasks -> Review");
-    expect(prev_page(Page::Review, sel) == Page::Tasks && prev_page(Page::Tasks, sel) == Page::Tasks, "back to Step 1");
+    const Selection sel = default_selection(kClass);
+    expect(page_order(sel).size() == 2 && page_order(sel).front() == Page::Tasks, "normal 2-step flow");
+    expect(page_order(sel, true).size() == 3 && page_order(sel, true).front() == Page::Machine, "warning + Machine");
+    expect(next_page(Page::Tasks, sel) == Page::Review && next_page(Page::Review, sel) == Page::Review, "next");
+    expect(prev_page(Page::Review, sel) == Page::Tasks && prev_page(Page::Tasks, sel) == Page::Tasks, "prev");
 }
 
 void test_languages() {
@@ -258,8 +249,7 @@ void test_languages() {
            "Rust: Inkling is strong");
     expect(models_to_consider(sel, kClass).empty(), "Inkling already covers Rust and Python");
     toggle_language(sel, "java");
-    expect(language_proposals(sel, kClass).back().level == tona::offer::Level::Open,
-           "a language without a measurement stays open, no guess");
+    expect(language_proposals(sel, kClass).back().level == tona::offer::Level::Open, "unmeasured stays open");
 }
 
 void test_proposed_models() {
@@ -267,14 +257,12 @@ void test_proposed_models() {
     toggle_language(sel, "python");
     toggle_language(sel, "rust");
     toggle_language(sel, "go");
-    const std::vector<std::string> p = proposed_models(sel, kClass);
-    expect(p == std::vector<std::string>{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"},
-           "Python, Rust, Go: Inkling Mini; English: Ornith, each once");
+    const StrVec p = proposed_models(sel, kClass);
+    expect(p == StrVec{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"}, "Python/Rust/Go + EN proposed");
     toggle_knowledge_language(sel, "de");
     toggle_knowledge_language(sel, "fr");
-    const std::vector<std::string> p_eu = proposed_models(sel, kClass);
-    expect(p_eu.size() == 2 && contains(p_eu, "inkling-2-mini-iq3_s"),
-           "DE/EN/FR covered cleanly by 1 coding + 1 multilingual knowledge model");
+    const StrVec p_eu = proposed_models(sel, kClass);
+    expect(p_eu.size() == 2 && contains(p_eu, "inkling-2-mini-iq3_s"), "DE/EN/FR covered by 1 coding + 1 knowledge");
     toggle_task(sel, "coding", kClass);
     toggle_task(sel, "knowledge", kClass);
     expect(proposed_models(sel, kClass).empty(), "without active tasks nothing is proposed");
@@ -285,22 +273,38 @@ void test_names() {
     FlowError err;
     expect(selection_from_names({{"coding"}, {"rust"}, {}}, kClass, sel, err) && sel.models.size() == 1 &&
                sel.languages.size() == 1,
-           "--task coding --lang rust: the Coder, one language");
+           "--task coding --lang rust");
     expect(selection_from_names({{}, {}, {"coder", "bolt"}}, kClass, sel, err) && sel.tasks.size() == 2 &&
                sel.models.size() == 2,
-           "--models coder,bolt names two models and their tasks");
-    expect(selection_from_names({{}, {}, {"ornith"}}, kClass, sel, err) &&
-               sel.models == std::vector<std::string>{"ornith-1.5-35b-a3b"},
-           "--models ornith: the alternative alone");
+           "--models coder,bolt");
+    expect(selection_from_names({{}, {}, {"ornith"}}, kClass, sel, err) && sel.models == StrVec{"ornith-1.5-35b-a3b"},
+           "--models ornith");
     expect(!selection_from_names({{"documents"}, {}, {}}, kClass, sel, err) && err.code == kExitTaskComing, "coming");
-    expect(!selection_from_names({{"coding"}, {"klingon"}, {}}, kClass, sel, err) && err.code == kExitUsage,
-           "bad lang");
+    expect(!selection_from_names({{"coding"}, {"klingon"}, {}}, kClass, sel, err) && err.code == kExitUsage, "lang");
     expect(!selection_from_names({{}, {}, {"gpt"}}, kClass, sel, err) && err.code == kExitUsage, "bad model");
     expect(resolve_model("Coder") == "coder-iq1_m" && resolve_model("qwen4") == "qwen4-35b-a3b" &&
                resolve_model("nemotron-bolt") == "nemotron-bolt-74b-a9b-24gb" &&
                resolve_model("inkling") == "inkling-2-mini-iq3_s" && resolve_model("ministral") == "ministral-3-14b" &&
                resolve_model("bienenelfe") == "bienenelfe-1.1-iq2_xs",
            "v1.0 model names resolve");
+}
+
+void test_selection_from_settings() {
+    Settings custom;
+    custom.model = "coder-iq1_m", custom.models = {"coder-iq1_m", "bienenelfe-1.1-iq2_xs"};
+    custom.languages = {"rust", "cpp"}, custom.knowledge_languages = {"de", "fr"};
+    const Selection sel = selection_from_settings(custom, kClass);
+    expect(sel.tasks == StrVec{"coding", "knowledge"} && sel.models == StrVec{"coder-iq1_m", "bienenelfe-1.1-iq2_xs"},
+           "settings round-trip tasks and custom models");
+    expect(sel.languages == StrVec{"rust", "cpp"} && sel.knowledge_languages == StrVec{"de", "fr"} &&
+               primary_model(sel) == "coder-iq1_m",
+           "settings round-trip coding/knowledge languages and primary model");
+
+    Settings audio;
+    audio.model = "", audio.models = {"parakeet-ultra"}, audio.languages = {};
+    const Selection asel = selection_from_settings(audio, kClass);
+    expect(asel.tasks == StrVec{"transcription"} && asel.models == StrVec{"parakeet-ultra"}, "audio-only settings");
+    expect(asel.languages.empty() && primary_model(asel).empty(), "audio-only has no coding lang or primary LLM");
 }
 
 void test_args() {
@@ -330,8 +334,7 @@ void test_room() {
            "balanced on 64 GB: Tona 40, programs 20, system 4");
     expect(p[0].tona < p[1].tona && p[1].tona < p[2].tona, "work first keeps more for the user than Tona first");
     expect(p[0].tona >= 31.6, "Tona keeps enough to pin all experts at 64 GB");
-    expect(room_plan(h, true, Priority::Balanced, 14.5).programs == kServerProgramsGb,
-           "a server keeps little for programs");
+    expect(room_plan(h, true, Priority::Balanced, 14.5).programs == kServerProgramsGb, "server programs");
     expect(room_plan(ref_pc(8, 16), false, Priority::Work, 14.5).tona >= kMinTonaGb, "never below the minimum");
     Settings s;
     apply_room(s, p[2], false, Priority::Tona);
@@ -343,8 +346,7 @@ void test_space() {
     const uint64_t ink = entry_bytes("inkling-2-mini-iq3_s");
     expect(ink > 10'000'000'000ULL, "the catalog knows Inkling Mini's size");
     expect(bytes_to_load(s, "/nonexistent") > ink, "both models and the drafter count");
-    expect(fits(s, "/nonexistent", 1'000'000'000'000ULL) && !fits(s, "/nonexistent", 25'000'000'000ULL),
-           "fits against the free space");
+    expect(fits(s, "/nonexistent", 1'000'000'000'000ULL) && !fits(s, "/nonexistent", 25'000'000'000ULL), "fits");
     SpaceContext ctx;
     ctx.free_bytes = 25'000'000'000ULL, ctx.models_dir = "/nonexistent", ctx.places = {{"/data", 900'000'000'000ULL}};
     const std::vector<SpaceOption> o = space_options(s, default_selection(kClass), kClass, ctx);
@@ -353,8 +355,7 @@ void test_space() {
         shorter |= x.selection.models.size() == 1 && x.place.empty(), place |= x.place == "/data/tona";
     expect(shorter && place, "too little space: a shorter list and another place are offered");
     expect(duration_text(6000) == "≈ 1 h 40 min" && duration_text(10) == "< 1 min", "duration text");
-    expect(size_text(1.2e12) == "1.2 TB" && size_text(55e9) == "55.0 GB" && size_text(62.46e9) == "62.5 GB",
-           "size text");
+    expect(size_text(1.2e12) == "1.2 TB" && size_text(55e9) == "55.0 GB" && size_text(62.46e9) == "62.5 GB", "size");
 }
 
 // Files with the pinned size are "here" (the install step verifies them, it does not fetch them); the sizes of a row
@@ -422,13 +423,11 @@ void test_plan_and_codes() {
     const Selection sel = default_selection(kClass);
     Settings s = apply_selection({}, sel);
     s.ram_gb = 40, s.vram_gb = 14.5;
-    Hardware h = ref_pc(62.2, 16);
-    const PlanDoc ok = make_plan(h, nullptr, sel, s, false, "/nonexistent");
-    expect(plan_exit_code(ok) == kExitNoHardware, "no backend: exit 3");
-    expect(plan_json(ok).contains("\"exit_code\": 3"), "the JSON carries the exit code");
+    const PlanDoc ok = make_plan(ref_pc(62.2, 16), nullptr, sel, s, false, "/nonexistent");
+    expect(plan_exit_code(ok) == kExitNoHardware && plan_json(ok).contains("\"exit_code\": 3"), "no backend: exit 3");
     expect(plan_text(ok).contains("ERROR: no backend runs on this hardware") && !plan_text(ok).contains("Coder"),
-           "no backend: the error is the plan, no model follows");
-    expect(plan_json(ok).contains(R"("speed": "unknown")"), "no backend: the JSON says the speed is unknown");
+           "no backend: error plan, no model");
+    expect(plan_json(ok).contains(R"("speed": "unknown")"), "no backend: speed unknown");
 }
 
 // A release install builds nothing: no compiler, CMake or just may stop it (exit 7 on a Mac without Homebrew)
@@ -456,10 +455,8 @@ void test_config_round_trip() {
 
 void test_dynamic_kv_plan_and_unit_priority() {
     // 4 agents with 5 GB KV headroom and 15 KB/pos: static fits 64K (3.9 GB), dynamic stepped fits 256K (4.6 GB)
-    const ContextBudget static_b{40.0, 35.0, 15000.0, 4, false};
-    const ContextBudget dyn_b{40.0, 35.0, 15000.0, 4, true};
-    expect(plan_context(static_b) == 65536, "static 4-agent plan fits 64K");
-    expect(plan_context(dyn_b) == 262144, "dynamic stepped 4-agent plan fits 256K");
+    const ContextBudget static_b{40.0, 35.0, 15000.0, 4, false}, dyn_b{40.0, 35.0, 15000.0, 4, true};
+    expect(plan_context(static_b) == 65536 && plan_context(dyn_b) == 262144, "static 64K vs dynamic 256K");
     expect(kv_budget_bytes(dyn_b, 262144) < kv_budget_bytes(static_b, 262144), "dynamic budget is smaller");
 
     Settings s = apply_selection({}, default_selection(kClass));
@@ -486,6 +483,7 @@ int main() {
     test_languages();
     test_proposed_models();
     test_names();
+    test_selection_from_settings();
     test_args();
     test_room();
     test_space();

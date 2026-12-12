@@ -485,7 +485,7 @@ bool selection_from_names(const NamedChoice& in, const std::string& cls, Selecti
 Selection selection_from_settings(const Settings& s, const HwBudget& budget) {
     Selection sel;
     FlowError err;
-    NamedChoice named{{}, models_of(s), s.languages};
+    NamedChoice named{.tasks = {}, .languages = s.languages, .models = models_of(s)};
     if (selection_from_names(named, budget, sel, err) && !sel.models.empty()) {
         sel.knowledge_languages = s.knowledge_languages;
         if (sel.knowledge_languages.empty() && contains(sel.tasks, "knowledge")) sel.knowledge_languages = {"en"};

@@ -94,7 +94,7 @@
     "other": [
       "transcribe.cpp (CPU, Metal, Vulkan, CUDA)"
     ],
-    "notes": "Supported via Tona's pinned transcribe.cpp v0.6.0 dynamic runtime bridge (issue #47)."
+    "notes": "Native C++ execution in engine/models/audio/cohere_v2/ (RoPE/QK-Norm Conformer encoder, GQA Transformer decoder, and 10 ms CTC/boundary word timestamps) with zero transcribe.cpp or libtranscribe runtime bridge dependency."
   },
   "benchmarks": [
     {
@@ -148,7 +148,7 @@
   },
   "tona_fit": {
     "verdict": "offer",
-    "reason": "High-accuracy Apache-2.0 alternative to parakeet-ultra for long recordings and meetings via transcribe.cpp v0.6.0 (2.56% DE / 3.54% EN WER).",
+    "reason": "High-accuracy Apache-2.0 alternative to parakeet-ultra for long recordings and meetings running natively in C++ via engine/models/audio/cohere_v2/ with zero transcribe.cpp or libtranscribe runtime bridge dependency (2.56% DE / 3.54% EN WER).",
     "blockers": []
   },
   "sources": [

@@ -75,8 +75,11 @@ Measurements: `research/measurements/2026-11-30-cuda-expert-cache-4090.md`.
 
 ## Inkling-2-Mini
 
-`inkling2_loop` runs resident (all weights in VRAM, 11.4 GB for the IQ3_S file; the context is what the card leaves,
-about 40K tokens on 16 GB). One sequence, no drafter; a token is one replayed CUDA graph. Passes of 2 to 8 tokens
+`inkling2_loop` runs 100% VRAM resident on 16+ GB GPUs (`ik_vram_plan.h`; 11.4 GB for the IQ3_S file, with remaining
+VRAM used for context, about 40K tokens on 16 GB) and uses zero-copy mapped host-RAM expert spill on 8/12 GB GPUs
+(prioritizing looped core layers in VRAM). One sequence, with the optional 3-layer DSpark speculative drafter
+(`ik_draft.h`), disabled by default on `<= 12 GB` CUDA cards (and skipped automatically when drafter VRAM would evict
+looped core experts; `TONA_CUDA_FORCE_DRAFTER=1` overrides); a token is one replayed CUDA graph. Passes of 2 to 8 tokens
 (verification) run the same kernels with a token axis and are bit-identical to single steps. Wider passes (prefill,
 chunks of 512, 1,024 or 2,048 tokens by the context that fits, one replayed graph per chunk size; `TONA_IK_PREFILL_CHUNK` forces one) take another path: the dense matrices and the experts run as
 F16 tensor-core GEMMs (`kernels/ik_gemm.h`; weights decoded with the matvec decoders, activations F16, sums F32, experts
