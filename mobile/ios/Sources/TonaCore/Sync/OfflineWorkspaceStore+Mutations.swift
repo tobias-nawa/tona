@@ -3,6 +3,17 @@
 
 import Foundation
 
+public enum OfflineWorkspaceError: Error, Equatable, LocalizedError, Sendable {
+    case noteBodyNotLoaded(path: String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .noteBodyNotLoaded(let path):
+            return "Note body is not loaded yet for \(path)."
+        }
+    }
+}
+
 extension OfflineWorkspaceStore {
     public func createTodoOffline(
         title: String,
@@ -221,9 +232,13 @@ extension OfflineWorkspaceStore {
         timestamp: String = SyncClock.nowTimestamp()
     ) throws -> (NotePage, SyncOperation) {
         ensureLoaded()
+        let cleanPath = NotePage.stripLineFragment(path)
         let now = Date()
-        let existing = state.notes[path]
-        let pendingOp = state.outbox.first { $0.kind == .noteSave && $0.entityID == path }
+        let existing = state.notes[cleanPath]
+        let pendingOp = state.outbox.first { $0.kind == .noteSave && $0.entityID == cleanPath }
+        if let existing, existing.deletedAt == nil, !existing.bodyLoaded, pendingOp == nil {
+            throw OfflineWorkspaceError.noteBodyNotLoaded(path: cleanPath)
+        }
         let resolvedSyncRev = pendingOp?.baseRev ?? resolveNoteSyncRev(
             syncRev: syncRev,
             existing: existing,
@@ -236,7 +251,7 @@ extension OfflineWorkspaceStore {
             resolvedContentRev = !baseRev.isEmpty ? baseRev : (existing?.contentRev ?? "")
         }
         let cached = CachedNote(
-            path: path,
+            path: cleanPath,
             name: name,
             text: text,
             rev: resolvedContentRev,
@@ -247,15 +262,15 @@ extension OfflineWorkspaceStore {
             snippet: existing?.snippet,
             bodyLoaded: true
         )
-        state.notes[path] = cached
+        state.notes[cleanPath] = cached
         let contentRevPayload = resolvedContentRev.isEmpty ? nil : resolvedContentRev
         let op = SyncOperation(
             kind: .noteSave,
-            entityID: path,
+            entityID: cleanPath,
             clientTS: timestamp,
             baseRev: resolvedSyncRev,
             payload: SyncOpPayload(
-                path: path,
+                path: cleanPath,
                 name: name,
                 text: text,
                 rev: contentRevPayload,
