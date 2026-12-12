@@ -142,7 +142,14 @@ public final class AppState: ObservableObject {
 
         await sync.prepareLiveBootstrap()
         if !isDemoMode && isHostReachable {
-            guard await auth.verifySessionIfNeeded(isHostReachable: true) else { return }
+            guard await auth.verifySessionIfNeeded(
+                isHostReachable: true,
+                offlineStore: offlineStore
+            ) else {
+                await sync.stopReachabilityMonitoring()
+                await sync.attachTransport(nil)
+                return
+            }
             await checkServerCompatibility()
         }
         await refreshAll()
@@ -166,10 +173,11 @@ public final class AppState: ObservableObject {
     }
 
     public func enterOfflineDemo() async {
-        let demo = OfflineDemoClient()
-        switchClient(to: demo, isDemo: true)
-        sync.resetCompatibility()
+        await sync.stopReachabilityMonitoring()
         await sync.attachTransport(nil)
+        sync.resetCompatibility()
+        let demo = await auth.enterOfflineDemo(offlineStore: offlineStore)
+        switchClient(to: demo, isDemo: true)
         await sync.seedStoreFromDemoIfNeeded()
         auth.showOnboarding = false
         navigation.resetToChat()

@@ -45,14 +45,14 @@ internal class AuthCoordinator(
     private suspend fun initializeFromDisk(onConnected: () -> Unit) {
         val bootstrap = store.loadBootstrapAsync()
         syncEngine.ensureLoaded()
-        host.state.value = TonaRemoteActions.buildInitialUiState(
+        host.state.value = TonaStateReducers.buildInitialUiState(
             bootstrap,
             syncEngine,
             host.str(R.string.keystore_error_notice),
         )
         val saved = bootstrap.session
         if (saved != null) {
-            val live = TonaRemoteActions.buildClient(saved, store, host.state)
+            val live = TonaRemoteActions.buildClient(saved, store, host.state, syncEngine)
             host.client = live
             syncEngine.attachTransport(live)
             onConnected()
@@ -118,6 +118,7 @@ internal class AuthCoordinator(
             offlineDemo = true,
             server = ServerProfile(host.str(R.string.connected_demo), "", "", "Demo"),
             transport = null,
+            resetBeforeSeed = true,
         )
     }
 
@@ -129,6 +130,7 @@ internal class AuthCoordinator(
             offlineDemo = false,
             server = ServerProfile(serverName, "http://192.168.1.50:8667", "192.168.1.50:8667", "LAN"),
             transport = transport,
+            resetBeforeSeed = false,
         )
     }
 
@@ -136,15 +138,22 @@ internal class AuthCoordinator(
         offlineDemo: Boolean,
         server: ServerProfile,
         transport: SyncTransport?,
+        resetBeforeSeed: Boolean,
     ) {
         syncEngine.attachTransport(transport)
-        val (todos, notes, docs, chats) = TonaRemoteActions.applySeededWorkspace(
+        val seeded = TonaStateReducers.applySeededWorkspace(
             host.state,
             syncEngine,
             offlineDemo,
             server,
         )
-        host.launchSession { syncEngine.seedWorkspace(todos, notes, docs, chats) }
+        host.launchSession {
+            if (resetBeforeSeed) {
+                store.clearSessionAsync()
+                syncEngine.clearLocalWorkspace()
+            }
+            syncEngine.seedWorkspace(seeded.todos, seeded.notes, seeded.documents, seeded.chats)
+        }
     }
 
     fun openOnboarding() {

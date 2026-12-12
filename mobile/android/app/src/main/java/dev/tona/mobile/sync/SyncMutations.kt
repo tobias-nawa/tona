@@ -8,6 +8,8 @@ import dev.tona.mobile.data.DocumentItem
 import dev.tona.mobile.data.NoteItem
 import dev.tona.mobile.data.TodoItem
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -156,8 +158,14 @@ internal object SyncMutations {
         now: Long,
     ): WorkspaceSnapshot {
         val existing = cur.notes.firstOrNull { it.id == note.id || it.path == note.path }
-        val resolvedSyncRev = if (note.syncRev > 0L) note.syncRev else (existing?.syncRev ?: 0L)
-        val resolvedContentRev = note.rev.ifBlank { existing?.contentRev.orEmpty() }
+        val pendingOp = cur.outbox.firstOrNull { it.kind == SyncOpKind.NOTE_SAVE && it.entityId == note.path }
+        val resolvedSyncRev = pendingOp?.baseRev
+            ?: if (note.syncRev > 0L) note.syncRev else (existing?.syncRev ?: 0L)
+        val resolvedContentRev = if (pendingOp != null) {
+            pendingOp.payload["content_rev"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        } else {
+            note.rev.ifBlank { existing?.contentRev.orEmpty() }
+        }
         val op = SyncOperation(
             opId = UuidV7.generate(now),
             kind = SyncOpKind.NOTE_SAVE,
@@ -207,7 +215,23 @@ internal object SyncMutations {
                 ),
             ) + nextNotes
         }
-        return cur.copy(notes = finalNotes, outbox = cur.outbox + op)
+        return cur.copy(notes = finalNotes, outbox = coalesceNoteSaveOp(cur.outbox, op))
+    }
+
+    /**
+     * Coalesces repeated offline saves for the same note into one outbox entry so the server
+     * receives one save with the original base_rev instead of emitting a spurious conflict copy.
+     */
+    private fun coalesceNoteSaveOp(outbox: List<SyncOperation>, op: SyncOperation): List<SyncOperation> {
+        val firstIdx = outbox.indexOfFirst { it.kind == SyncOpKind.NOTE_SAVE && it.entityId == op.entityId }
+        if (firstIdx < 0) return outbox + op
+        return outbox.mapIndexedNotNull { idx, existingOp ->
+            when {
+                idx == firstIdx -> op
+                existingOp.kind == SyncOpKind.NOTE_SAVE && existingOp.entityId == op.entityId -> null
+                else -> existingOp
+            }
+        }
     }
 
     internal data class PushBatchOutcome(

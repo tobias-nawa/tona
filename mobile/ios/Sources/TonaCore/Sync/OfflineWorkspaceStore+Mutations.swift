@@ -223,17 +223,18 @@ extension OfflineWorkspaceStore {
         ensureLoaded()
         let now = Date()
         let existing = state.notes[path]
-        let resolvedSyncRev: Int64
-        if let syncRev, syncRev > 0 {
-            resolvedSyncRev = syncRev
-        } else if let existingSync = existing?.syncRev, existingSync > 0 {
-            resolvedSyncRev = existingSync
-        } else if let parsed = Int64(baseRev), parsed > 0 {
-            resolvedSyncRev = parsed
+        let pendingOp = state.outbox.first { $0.kind == .noteSave && $0.entityID == path }
+        let resolvedSyncRev = pendingOp?.baseRev ?? resolveNoteSyncRev(
+            syncRev: syncRev,
+            existing: existing,
+            baseRev: baseRev
+        )
+        let resolvedContentRev: String
+        if let pendingOp {
+            resolvedContentRev = pendingOp.payload.contentRev ?? pendingOp.payload.rev ?? ""
         } else {
-            resolvedSyncRev = 0
+            resolvedContentRev = !baseRev.isEmpty ? baseRev : (existing?.contentRev ?? "")
         }
-        let resolvedContentRev = !baseRev.isEmpty ? baseRev : (existing?.contentRev ?? "")
         let cached = CachedNote(
             path: path,
             name: name,
@@ -260,8 +261,37 @@ extension OfflineWorkspaceStore {
                 contentRev: contentRevPayload
             )
         )
-        appendOutbox(op)
+        coalesceNoteSaveOutbox(op)
         try persist()
         return (cached.asNotePage, op)
+    }
+
+    private func resolveNoteSyncRev(syncRev: Int64?, existing: CachedNote?, baseRev: String) -> Int64 {
+        if let syncRev, syncRev > 0 { return syncRev }
+        if let existingSync = existing?.syncRev, existingSync > 0 { return existingSync }
+        if let parsed = Int64(baseRev), parsed > 0 { return parsed }
+        return 0
+    }
+
+    /// Coalesces repeated offline edits to the same note into one pending op so the server
+    /// does not see a second save with the same stale base_rev and emit a spurious conflict copy.
+    private func coalesceNoteSaveOutbox(_ op: SyncOperation) {
+        var replaced = false
+        var coalesced: [SyncOperation] = []
+        coalesced.reserveCapacity(state.outbox.count)
+        for existing in state.outbox {
+            if existing.kind == .noteSave && existing.entityID == op.entityID {
+                if !replaced {
+                    coalesced.append(op)
+                    replaced = true
+                }
+            } else {
+                coalesced.append(existing)
+            }
+        }
+        if !replaced {
+            coalesced.append(op)
+        }
+        state.outbox = coalesced
     }
 }

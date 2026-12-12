@@ -60,7 +60,14 @@ extension TonaHTTPClient {
             origin: origin,
             body: body,
             urlSession: urlSession
-        ), (200...299).contains(http.statusCode) else {
+        ) else {
+            return nil
+        }
+        if http.statusCode == 401 || http.statusCode == 403 {
+            clearStoredSession()
+            return nil
+        }
+        guard (200...299).contains(http.statusCode) else {
             return nil
         }
         let newCookie = Self.extractCookie(from: http, url: usedURL)

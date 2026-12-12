@@ -306,7 +306,11 @@ class TonaClient(
     }
 
     suspend fun search(query: String): List<SearchHitItem> = withContext(Dispatchers.IO) {
-        val url = apiUrl("api", "search", query = mapOf("q" to query, "limit" to "20"))
+        val url = apiUrl(
+            "api",
+            "search",
+            query = mapOf("q" to query, "limit" to "20", "kinds" to "note,document,chat"),
+        )
         TonaJsonMappers.parseSearchHits(getJson(url))
     }
 
