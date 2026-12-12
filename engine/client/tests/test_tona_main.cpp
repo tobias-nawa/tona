@@ -367,7 +367,7 @@ void test_uninstall_removes_the_installation_only() {
     if (fs::is_directory("/run/systemd/system", ec)) {
         EXPECT(has(rig.calls(), "systemctl --user stop tona-server") &&
                has(rig.calls(), "systemctl --user disable tona-server") &&
-               has(rig.calls(), "systemctl --user disable tona-agent"));
+               has(rig.calls(), "systemctl --user disable --now tona-agent"));
     }
     EXPECT(fs::exists(home / "Library/LaunchAgents/com.tobiasnawa.tona.plist"));  // not ours on Linux: left alone
 #endif

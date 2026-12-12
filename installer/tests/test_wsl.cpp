@@ -4,6 +4,7 @@
 // checks, release platform selection, and speed estimates.
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <vector>
@@ -15,6 +16,7 @@
 #include "core/hw/hw_rocm.h"
 #include "core/module.h"
 #include "core/parse.h"
+#include "core/pkgs.h"
 #include "core/preflight.h"
 #include "core/release_steps.h"
 #include "core/report.h"
@@ -101,6 +103,40 @@ void test_wsl_nvidia_fallback() {
     const auto bad_items = in::preflight_checks(bad_in);
     EXPECT(find_item(bad_items, "GPU access") && !find_item(bad_items, "GPU access")->ok);
     EXPECT(has_blocking(m->check(h, s)));
+}
+
+void test_wsl_nvidia_packages() {
+    in::Hardware h = base_wsl_hw();
+    in::apply_nvidia_rows(h.gpus, in::parse::nvidia_rows("NVIDIA GeForce RTX 4090, 24564, 812, 8.9, [N/A]\n"), h.wsl);
+    const in::Module* m = in::find_module(h);
+    EXPECT(m && m->name() == "cuda");
+    if (!m) return;
+
+    const std::vector<in::Package> pkgs = m->packages(h);
+    EXPECT(pkgs.size() == 2);
+    if (pkgs.size() == 2) {
+        EXPECT(pkgs[0].id == "/dev/dxg" && pkgs[0].found);
+        EXPECT(pkgs[1].id == "nvidia-smi" && pkgs[1].alt == std::vector<std::string>{"/usr/lib/wsl/lib/nvidia-smi"});
+    }
+    h.dxg_access = false;
+    const std::vector<in::Package> no_dxg = m->packages(h);
+    EXPECT(no_dxg.size() == 2 && no_dxg[0].id == "/dev/dxg" && !no_dxg[0].found);
+
+#ifndef _WIN32
+    // check_packages resolves an executable via absolute-path alt even when id is absent from PATH
+    TempDir dir("wsl-pkg-alt");
+    const fs::path fake_smi = dir.path() / "nvidia-smi";
+    std::ofstream(fake_smi) << "#!/bin/sh\necho 'NVIDIA-SMI version : 560.35.03'\n";
+    fs::permissions(fake_smi, fs::perms::owner_all);
+    in::Package smi{.id = "tona-nonexistent-nvidia-smi", .purpose = "NVIDIA driver", .alt = {fake_smi.string()}};
+    const std::vector<in::Package> found = in::check_packages(h, {smi}, true);
+    EXPECT(found.size() == 1 && found[0].found && found[0].id == fake_smi.string() && found[0].version == "560.35.03");
+
+    in::Package missing{
+        .id = "tona-nonexistent-nvidia-smi", .purpose = "NVIDIA driver", .alt = {(dir.path() / "missing").string()}};
+    const std::vector<in::Package> not_found = in::check_packages(h, {missing}, true);
+    EXPECT(not_found.size() == 1 && !not_found[0].found);
+#endif
 }
 
 void test_wsl_rocm_fallback() {
@@ -197,6 +233,7 @@ void test_wsl_unit_step_without_systemd() {
 int main() {
     return run("wsl", [] {
         test_wsl_nvidia_fallback();
+        test_wsl_nvidia_packages();
         test_wsl_rocm_fallback();
 #ifndef _WIN32
         test_wsl_unit_step_without_systemd();

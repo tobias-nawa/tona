@@ -416,6 +416,61 @@ void test_uninstall_preserves_custom_models_inside_root() {
     }
 }
 
+void test_uninstall_preserves_app_workspace() {
+    TempDir dir("uninstall-app-data");
+    const fs::path fake_home = dir.path() / "home";
+    fs::create_directories(fake_home);
+    set_home(fake_home);
+    FakeControl ctl;
+
+    auto make_install = [&](const std::string& name, Env& env) {
+        const fs::path root = dir.path() / name;
+        fs::create_directories(root / "versions/0.0.1/bin");
+        fs::create_directories(root / "models/coder");
+        fs::create_directories(root / "app/notes");
+        std::ofstream(root / "models/coder/m.gguf") << "weights";
+        std::ofstream(root / "app/notes/keep.md") << "# Keep\n";
+        std::ofstream(root / "app/todos.db") << "sqlite";
+#ifndef _WIN32
+        fs::create_directory_symlink("versions/0.0.1", root / "current");
+#endif
+        env = Env::for_release(root.string());
+        env.no_systemd = true;
+        env.state_dir = (dir.path() / ("state-" + name)).string();
+        env.conf = (dir.path() / ("cfg-" + name) / "tona.conf").string();
+        env.models_dir = (root / "models").string();
+        env.port = 1;
+        return root;
+    };
+
+    // Without --models: app workspace and models both survive, installation files are deleted
+    {
+        Env env;
+        const fs::path root = make_install("root-keep", env);
+        std::ostringstream out, err;
+        Io io{&out, &err, nullptr};
+        EXPECT(run_uninstall(env, ctl, {}, io) == kExitNeedsConfirm && err.str().contains("App data and models stay."));
+        out.str(""), err.str("");
+        EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
+        EXPECT(!fs::exists(root / "versions") && !fs::exists(root / "current"));
+        EXPECT(fs::exists(root / "models/coder/m.gguf"));
+        EXPECT(fs::exists(root / "app/notes/keep.md") && fs::exists(root / "app/todos.db"));
+        EXPECT(out.str().contains("the models stay in") && out.str().contains("app data stays in"));
+    }
+
+    // With --models: models are deleted, but app workspace still survives
+    {
+        Env env;
+        const fs::path root = make_install("root-with-models", env);
+        std::ostringstream out, err;
+        Io io{&out, &err, nullptr};
+        EXPECT(run_uninstall(env, ctl, {"--yes", "--models"}, io) == kExitOk);
+        EXPECT(!fs::exists(root / "versions") && !fs::exists(root / "current") && !fs::exists(root / "models"));
+        EXPECT(fs::exists(root / "app/notes/keep.md") && fs::exists(root / "app/todos.db"));
+        EXPECT(out.str().contains("with the models") && out.str().contains("app data stays in"));
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -428,5 +483,6 @@ int main(int argc, char** argv) {
         test_plan_foreground_audio_only_and_policy_gate();
         test_uninstall_custom_models_dir();
         test_uninstall_preserves_custom_models_inside_root();
+        test_uninstall_preserves_app_workspace();
     });
 }

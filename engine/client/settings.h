@@ -41,7 +41,8 @@ struct Config {
 };
 
 // A resolver for this machine: detects the hardware once, on the first call, and uses its backend module
-std::function<void(install::Settings&)> local_resolver(const Env& env);
+std::function<void(install::Settings&)> local_resolver(const Env& env, std::string initial_use = {},
+                                                       std::string initial_priority = {});
 
 Config load_config(const Env& env);
 // Writes the Settings (installer code) and the extras into the same file; a release also writes the unit

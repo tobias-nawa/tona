@@ -159,6 +159,27 @@ def test_dry_run_makes_no_changes(tmp_path: Path) -> None:
     assert not bin_dir.exists()
 
 
+def test_dry_run_darwin_includes_parse(tmp_path: Path) -> None:
+    fake_bin = tmp_path / "fake-bin"
+    write_exec(fake_bin / "uname", "#!/bin/sh\necho Darwin\n")
+    env = {
+        "PATH": f"{fake_bin}:{os.environ['PATH']}",
+        "HOME": str(tmp_path / "home"),
+        "TONA_INSTALL_DIR": str(tmp_path / "share/tona"),
+        "TONA_BIN_DIR": str(tmp_path / "bin"),
+        "TONA_WORK_DIR": str(tmp_path / "work"),
+    }
+    proc = subprocess.run(
+        ["bash", str(SCRIPT), "--yes", "--dry-run"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "just parse" in proc.stdout
+
+
 def test_missing_engine_binaries_fails(tmp_path: Path) -> None:
     empty_work = tmp_path / "empty-work"
     empty_work.mkdir()

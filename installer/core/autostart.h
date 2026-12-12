@@ -28,12 +28,14 @@ std::string render_launch_agent(const std::string& root);
 // The LaunchAgent for the always-on tona-agent daemon (#288, #289)
 std::string render_agent_launch_agent(const std::string& root);
 
-// Turns the start at login on or off. `now` also starts the server at once (tona setup), as `enable --now` does;
-// `tona autostart on` leaves that to the next login. Off only removes the start at login; a running server stays.
+// Turns the start at login on or off. `now` also starts or stops the service at once (`enable --now` / `disable --now`
+// on Linux); with `now == false`, `tona autostart on|off` leaves the running server unchanged.
 // Output of the commands goes to `out`; returns an error text, empty on success.
 std::string set_autostart(bool macos, const std::string& root, bool on, bool now, const LineFn& out);
 
 // Turns start-at-login for tona-agent on or off (systemd user unit, launchd LaunchAgent, or Windows Run key).
+// When `on == false` and `now == true`, also stops any running tona-agent process (systemd `--now` or Windows
+// taskkill).
 std::string set_agent_autostart(bool macos, const std::string& root, bool on, bool now, const LineFn& out);
 
 // Whether the server starts at login

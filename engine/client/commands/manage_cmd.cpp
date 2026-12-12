@@ -177,16 +177,28 @@ std::string remove_custom_models_dir(const Env& env, const fs::path& root, const
     return {};
 }
 
-std::string remove_dir_preserving(const fs::path& dir, const fs::path& preserve,
+bool matches_preserved(const fs::path& norm_entry, const std::vector<fs::path>& preserve) {
+    for (const fs::path& p : preserve)
+        if (!p.empty() && norm_entry == p) return true;
+    return false;
+}
+
+bool contains_preserved(const fs::path& norm_entry, const std::vector<fs::path>& preserve) {
+    for (const fs::path& p : preserve)
+        if (!p.empty() && path_inside_root(p, norm_entry)) return true;
+    return false;
+}
+
+std::string remove_dir_preserving(const fs::path& dir, const std::vector<fs::path>& preserve,
                                   [[maybe_unused]] std::vector<fs::path>& locked) {
     std::error_code ec;
     for (const fs::directory_entry& e : fs::directory_iterator(dir, ec)) {
         const fs::path& entry = e.path();
         const fs::path norm_entry = normalize_path(entry);
-        if (!preserve.empty() && norm_entry == preserve) continue;
+        if (matches_preserved(norm_entry, preserve)) continue;
         std::error_code st_ec;
         const bool is_real_dir = !e.is_symlink(st_ec) && !st_ec && e.is_directory(st_ec) && !st_ec;
-        if (!preserve.empty() && is_real_dir && path_inside_root(preserve, norm_entry)) {
+        if (is_real_dir && contains_preserved(norm_entry, preserve)) {
             if (const std::string err = remove_dir_preserving(entry, preserve, locked); !err.empty()) return err;
             continue;
         }
@@ -201,16 +213,16 @@ std::string remove_dir_preserving(const fs::path& dir, const fs::path& preserve,
     return {};
 }
 
-// Everything in the install directory except the models; with `models` also those and then the directory itself
+// Everything in the install directory except app workspace data (always kept) and models (kept unless `models` is true)
 std::string remove_installation(const fs::path& root, const fs::path& models_path, bool models,
                                 [[maybe_unused]] std::ostream& out) {
-    fs::path preserve;
+    std::vector<fs::path> preserve = {normalize_path(root / "app")};
     if (!models) {
         if (!models_path.empty() && path_inside_root(models_path, root) &&
             normalize_path(models_path) != normalize_path(root)) {
-            preserve = normalize_path(models_path);
+            preserve.push_back(normalize_path(models_path));
         } else if (models_path.empty()) {
-            preserve = normalize_path(root / "models");
+            preserve.push_back(normalize_path(root / "models"));
         }
     }
     std::vector<fs::path> locked;
@@ -219,7 +231,7 @@ std::string remove_installation(const fs::path& root, const fs::path& models_pat
     if (!locked.empty()) return remove_later(locked, root, models, out), std::string();
 #endif
     std::error_code ec;
-    if (models) fs::remove(root, ec);  // only when empty
+    if (models) fs::remove(root, ec);  // only when empty (stays intact when root/app exists)
     return {};
 }
 
@@ -235,7 +247,7 @@ void disable_autostarts(const Env& env, std::ostream& out) {
     const auto discard = [](const std::string&) {};
     if (const std::string off = install::set_autostart(env.macos, env.root, false, false, discard); !off.empty())
         out << "autostart: " << off << "\n";
-    if (const std::string off = install::set_agent_autostart(env.macos, env.root, false, false, discard); !off.empty())
+    if (const std::string off = install::set_agent_autostart(env.macos, env.root, false, true, discard); !off.empty())
         out << "agent autostart: " << off << "\n";
 }
 
@@ -258,9 +270,18 @@ int confirm_uninstall(const Env& env, bool yes, Io& io) {
     if (yes) return kExitOk;
     const std::string question = "Stop the server and remove Tona (" + env.root +
                                  ", the service, the settings and the API key in " +
-                                 fs::path(env.conf).parent_path().string() + ")? The models stay.";
+                                 fs::path(env.conf).parent_path().string() + ")? App data and models stay.";
     if (!io.ask) return *io.err << "tona: " << question << " Run it with --yes to answer yes.\n", kExitNeedsConfirm;
     return io.ask(question) ? kExitOk : kExitUsage;  // kExitUsage sentinel: caller turns into kExitOk decline
+}
+
+void print_uninstall_summary(const Env& env, const fs::path& root, bool models, std::ostream& out) {
+    std::error_code ec;
+    const fs::path app_dir = root / "app";
+    out << "removed " << install::native_path(env.root)
+        << (models ? " with the models" : ", the models stay in " + install::native_path(env.models_dir));
+    if (fs::exists(app_dir, ec)) out << "; app data stays in " << install::native_path(app_dir.string());
+    out << "\n";
 }
 
 }  // namespace
@@ -290,8 +311,7 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
     std::string err = remove_installation(root, models_path, models, *io.out);
     if (err.empty() && models) err = remove_custom_models_dir(env, root, models_path);
     if (!err.empty()) return *io.err << "tona: " << err << "\n", kExitFailed;
-    *io.out << "removed " << install::native_path(env.root)
-            << (models ? " with the models" : ", the models stay in " + install::native_path(env.models_dir)) << "\n";
+    print_uninstall_summary(env, root, models, *io.out);
     return kExitOk;
 }
 

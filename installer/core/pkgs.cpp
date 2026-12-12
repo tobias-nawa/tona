@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: MIT
 #include "core/pkgs.h"
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 #include <format>
 #include <regex>
 
@@ -91,6 +95,24 @@ bool found_on_windows(Package& p) {
     return false;
 }
 
+bool program_exists(const std::string& cmd) {
+    if (cmd.empty()) return false;
+#ifndef _WIN32
+    if (cmd.front() == '/') return ::access(cmd.c_str(), X_OK) == 0;
+#endif
+    return which(cmd).has_value();
+}
+
+bool found_on_posix(Package& p) {
+    if (program_exists(p.id)) return true;
+    for (const std::string& a : p.alt)
+        if (program_exists(a)) {
+            p.id = a;
+            return true;
+        }
+    return false;
+}
+
 std::string version_problem(const Package& p) {
     if (p.id == "g++" && !at_least(p.version, 13, 0)) return "GCC " + p.version + ", needs 13 or newer";
     if (p.id == "cmake" && !at_least(p.version, 3, 28)) return "CMake " + p.version + ", needs 3.28 or newer";
@@ -108,7 +130,7 @@ std::vector<Package> check_packages(const Hardware& h, std::vector<Package> extr
     for (Package& p : extra) all.push_back(std::move(p));
     for (Package& p : all) {
         if (p.id.empty() || p.id.front() == '/') continue;  // the module checks files itself
-        p.found = windows ? found_on_windows(p) : which(p.id).has_value();
+        p.found = windows ? found_on_windows(p) : found_on_posix(p);
         if (!p.found) continue;
         if (p.id == "cl" || p.id == "bash") continue;  // cl has no --version, bash is checked by its file
         p.version = version_of(p.id);

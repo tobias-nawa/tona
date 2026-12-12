@@ -167,10 +167,20 @@ public:
         return n;
     }
 
-    std::vector<Package> packages(const Hardware&) const override {
+    std::vector<Package> packages(const Hardware& h) const override {
         Package smi = Package{.id = "nvidia-smi",
                               .purpose = "the NVIDIA driver (the engine needs its CUDA runtime)",
                               .hint = "install the current NVIDIA driver from nvidia.com/drivers"};
+        if (h.wsl) {
+            // WSL2 mounts the Windows NVIDIA driver utilities under /usr/lib/wsl/lib, often absent from non-login PATH
+            smi.alt = {"/usr/lib/wsl/lib/nvidia-smi"};
+            smi.hint = "install the latest NVIDIA driver on Windows and run wsl --update";
+            Package dxg = Package{.id = "/dev/dxg",
+                                  .purpose = "WSL2 GPU passthrough device",
+                                  .hint = "run wsl --update on Windows and install the latest Windows GPU driver"};
+            dxg.found = h.dxg_access;
+            return {dxg, smi};
+        }
         return {smi};
     }
 

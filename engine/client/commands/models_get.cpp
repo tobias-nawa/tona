@@ -25,9 +25,14 @@ bool take_flag(std::vector<std::string>& args, const std::string& flag) {
     return true;
 }
 
-bool installed(const std::vector<install::ModelInfo>& catalog, const std::string& id) {
+bool installed(const std::vector<install::ModelInfo>& catalog, const std::string& id, const std::string& drafter) {
+    const bool has_model = std::any_of(catalog.begin(), catalog.end(), [&](const install::ModelInfo& m) {
+        return m.id == id && m.kind == "model" && m.present;
+    });
+    if (!has_model) return false;
+    if (drafter.empty()) return true;
     return std::any_of(catalog.begin(), catalog.end(),
-                       [&](const install::ModelInfo& m) { return m.id == id && m.kind == "model" && m.present; });
+                       [&](const install::ModelInfo& m) { return m.id == drafter && m.present; });
 }
 
 // One event per line (NDJSON); the flush is explicit because a program reads the progress through a pipe while the
@@ -67,7 +72,9 @@ int run_models_get(std::vector<std::string> args, const Env& env, Services& svc,
     const Offer offer = svc.offer();
     const std::string id = resolve_model(offer, args[0]);
     if (id.empty()) return *io.err << fill(tr("use_unknown"), args[0]) << "\n", kExitUsage;
-    if (installed(svc.catalog(), id)) {
+    const install::Settings s = load_settings(env);
+    const std::string drafter = install::drafter_entry_id(install::default_drafter(id, s), id);
+    if (installed(svc.catalog(), id, drafter)) {
         if (as_json)
             emit(io, {{"event", "done"}, {"id", id}, {"already_installed", true}});
         else
@@ -82,8 +89,6 @@ int run_models_get(std::vector<std::string> args, const Env& env, Services& svc,
             *io.err << tr("use_cancelled") << "\n";
         return kExitNeedsConfirm;
     }
-    const install::Settings s = load_settings(env);
-    const std::string drafter = install::drafter_entry_id(install::default_drafter(id, s), id);
     const std::string err = svc.control->download(id, drafter, [&](const std::string& line) {
         if (as_json)
             emit(io, {{"event", "progress"}, {"line", install::printable(line)}});
