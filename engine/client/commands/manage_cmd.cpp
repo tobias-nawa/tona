@@ -34,10 +34,10 @@ bool looks_like_installation(const fs::path& root) {
            fs::is_directory(root / "versions", ec);
 }
 
-// The links of `tona` and `tona-app` that setup made, only if they point into this installation
+// The links of `tona`, `tona-app`, and `tona-agent` that setup made, only if they point into this installation
 void remove_command_link(const fs::path& root, std::ostream& out) {
     std::error_code ec;
-    for (const char* name : {"tona", "tona-app"}) {
+    for (const char* name : {"tona", "tona-app", "tona-agent"}) {
 #ifdef _WIN32
         const fs::path shim = fs::path(install::home()) / ".local/bin" / (std::string(name) + ".cmd");
         if (!fs::exists(shim, ec)) continue;

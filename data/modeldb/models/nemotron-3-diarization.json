@@ -81,7 +81,7 @@
     "other": [
       "transcribe.cpp (CPU, Metal, Vulkan, CUDA)"
     ],
-    "notes": "Paired with ASR word timestamps via Tona's deterministic overlap speaker merge and transcribe.cpp v0.6.0 diarize.h (issue #47)."
+    "notes": "Native C++ execution in engine/models/audio/nemotron_diar/ (Pre-LN RoPE Transformer encoder with Arrival-Order Speaker Cache) paired with ASR word timestamps via Tona's deterministic overlap speaker merge, with zero transcribe.cpp or libtranscribe runtime bridge dependency."
   },
   "benchmarks": [
     {
@@ -118,7 +118,7 @@
   },
   "tona_fit": {
     "verdict": "offer",
-    "reason": "Ungated, tiny footprint (222 MB RSS), 174x RT on CPU, 8-speaker capacity, and native C++ execution via transcribe.cpp v0.6.0 without Python.",
+    "reason": "Ungated, tiny footprint (222 MB RSS), 174x RT on CPU, 8-speaker capacity, and native C++ execution in engine/models/audio/nemotron_diar/ with zero transcribe.cpp or libtranscribe runtime bridge dependency and without Python.",
     "blockers": []
   },
   "sources": [

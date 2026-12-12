@@ -46,7 +46,7 @@
     "tona": "runs",
     "llama_cpp": "no",
     "other": ["Photon (Moondream runtime, NVIDIA GPU)", "transcribe.cpp (CPU, Metal, Vulkan, CUDA)"],
-    "notes": "Supported via Tona's pinned transcribe.cpp v0.6.0 dynamic runtime bridge (issue #47): language detection and word timestamps supported."
+    "notes": "Native C++ execution in engine/models/audio/parakeet/ (FastConformer + TDT + built-in VAD) with zero transcribe.cpp or libtranscribe runtime bridge dependency; word timestamps supported."
   },
   "benchmarks": [
     {"name": "Open ASR Leaderboard 7 English sets, average WER", "score": 5.8, "unit": "% WER", "kind": "vendor", "variant": "safetensors in Photon on NVIDIA GPU (v3 baseline 6.26 in NeMo bf16)", "harness": "Open ASR Leaderboard pipeline as of 2026-09", "source": "https://huggingface.co/moondream/parakeet-ultra", "date": "2026-11-19"},
@@ -68,7 +68,7 @@
   },
   "tona_fit": {
     "verdict": "offer",
-    "reason": "Default fast speech-to-text model in Tona via transcribe.cpp v0.6.0: 0.6B, CC-BY-4.0, 3.99% DE / 4.50% EN WER at 57x RT on CPU (1.41 GB RSS), outperforming parakeet-primeline (6.13% DE / 5.04% EN).",
+    "reason": "Default fast speech-to-text model in Tona running natively in C++ via engine/models/audio/parakeet/ with zero transcribe.cpp or libtranscribe runtime bridge dependency: 0.6B, CC-BY-4.0, 3.99% DE / 4.50% EN WER at 57x RT on CPU (1.41 GB RSS), outperforming parakeet-primeline (6.13% DE / 5.04% EN).",
     "blockers": []
   },
   "sources": [

@@ -345,17 +345,6 @@ void test_uninstall_aborts_when_stop_fails_with_live_server() {
 
 #ifndef _WIN32
 void test_uninstall_removes_tona_and_tona_app_links() {
-    Rig r("service-uninstall-links");
-    const fs::path root = r.dir.path() / "root", bin = r.dir.path() / ".local/bin";
-    fs::create_directories(root / "versions/0.0.1/bin");
-    fs::create_directories(bin);
-    fs::create_symlink((root / "current/bin/tona").string(), bin / "tona");
-    fs::create_symlink((root / "current/bin/tona-app").string(), bin / "tona-app");
-    Env env = Env::for_release(root.string());
-    env.macos = true;
-    env.state_dir = (r.dir.path() / "state").string();
-    env.conf = (r.dir.path() / "cfg/tona.conf").string();
-    env.port = 1;
     struct StoppedCtl : Control {
         std::string start() override { return ""; }
         std::string stop() override { return ""; }
@@ -363,9 +352,36 @@ void test_uninstall_removes_tona_and_tona_app_links() {
         std::string download(const std::string&, const std::string&, const LineFn&) override { return ""; }
         std::string remove(const std::string&) override { return ""; }
     } ctl;
-    Io io{&r.out, &r.err, nullptr};
-    EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
-    EXPECT(!fs::is_symlink(bin / "tona") && !fs::is_symlink(bin / "tona-app"));
+    {
+        Rig r("service-uninstall-links");
+        const fs::path root = r.dir.path() / "root", bin = r.dir.path() / ".local/bin";
+        fs::create_directories(root / "versions/0.0.1/bin"), fs::create_directories(bin);
+        for (const char* name : {"tona", "tona-app", "tona-agent"})
+            fs::create_symlink((root / "current/bin" / name).string(), bin / name);
+        Env env = Env::for_release(root.string());
+        env.macos = true, env.port = 1;
+        env.state_dir = (r.dir.path() / "state").string(), env.conf = (r.dir.path() / "cfg/tona.conf").string();
+        Io io{&r.out, &r.err, nullptr};
+        EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
+        EXPECT(!fs::is_symlink(bin / "tona") && !fs::is_symlink(bin / "tona-app") &&
+               !fs::is_symlink(bin / "tona-agent"));
+    }
+    // Symlink pointing outside the installation root must be preserved
+    {
+        Rig r("service-uninstall-links-external");
+        const fs::path root = r.dir.path() / "root", bin = r.dir.path() / ".local/bin";
+        const fs::path external = r.dir.path() / "other/tona-agent";
+        fs::create_directories(root / "versions/0.0.1/bin"), fs::create_directories(bin);
+        fs::create_symlink((root / "current/bin/tona").string(), bin / "tona");
+        fs::create_symlink(external.string(), bin / "tona-agent");
+        Env env = Env::for_release(root.string());
+        env.macos = true, env.port = 1;
+        env.state_dir = (r.dir.path() / "state").string(), env.conf = (r.dir.path() / "cfg/tona.conf").string();
+        Io io{&r.out, &r.err, nullptr};
+        EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
+        EXPECT(!fs::is_symlink(bin / "tona") && fs::is_symlink(bin / "tona-agent") &&
+               fs::read_symlink(bin / "tona-agent") == external);
+    }
 }
 
 void test_linux_no_systemd_falls_back_to_background() {
