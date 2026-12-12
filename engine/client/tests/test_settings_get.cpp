@@ -59,7 +59,8 @@ void test_single_shot_use_and_priority_recompute_ram_gb() {
     Config c_tona = load_config(env);
     EXPECT(set_value(c_tona, "priority", "tona").empty());
     EXPECT(c_tona.s.priority == "tona" && c_tona.s.ram_gb == expect_tona);
-    EXPECT(c_tona.s.ram_gb > c_work.s.ram_gb);
+    // Equal on small machines where both priorities clamp to the same budget
+    EXPECT(c_tona.s.ram_gb >= c_work.s.ram_gb);
 
     // Setting an unrelated key or the same `use` preserves the configured ram_gb
     Config c_same = load_config(env);
