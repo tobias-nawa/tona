@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Unit tests for AudioService, model discovery, containment, and native CPU speech-to-text/diarization.
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -350,6 +351,10 @@ void test_in_use_not_evicted_and_last_used_refreshed() {
     ServiceConfig cfg;
     cfg.models_dir = tmp.path().string();
     AudioService svc(cfg);
+    // A manual clock: time moves only when the test advances it, so no scheduling delay can age a backend.
+    const auto epoch = std::chrono::steady_clock::now();
+    std::atomic<int64_t> clock_ms{0};
+    svc.set_clock_for_test([&] { return epoch + std::chrono::milliseconds(clock_ms.load()); });
     svc.set_model_loader_for_test([&](const std::string& path) -> std::unique_ptr<tona::models::audio::AudioModel> {
         if (path.contains("nemotron"))
             return std::make_unique<BlockingAudioModel>(tona::models::audio::AudioRole::Diarization, &diar_gate);
@@ -362,30 +367,32 @@ void test_in_use_not_evicted_and_last_used_refreshed() {
     AudioResult<TranscriptionResult> result;
     std::thread worker([&] { result = svc.transcribe_bytes(wav, "clip.wav", req); });
 
-    // Hold ASR active longer than the idle window: evict_idle must NOT evict it while in use.
+    // ASR was taken at t=0 and is held past the idle window: evict_idle must NOT evict it while in use.
     asr_gate.wait_enter();
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    clock_ms += 100;
     EXPECT(svc.evict_idle(std::chrono::milliseconds(20)) == 0);
     EXPECT(svc.cached_backend_count() == 1);
     asr_gate.release();
 
-    // Wait until diarizer is active; ASR just finished so its refreshed last_used protects it for a short window,
-    // while diarizer is actively protected by its in-use lease.
+    // At t=100 ASR's release refreshed its last_used and the diarizer took its in-use lease, so nothing is idle.
     diar_gate.wait_enter();
     EXPECT(svc.evict_idle(std::chrono::milliseconds(60)) == 0);
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    // ASR is now idle > 20 ms and may evict, while the active diarizer MUST stay loaded.
+    EXPECT(svc.cached_backend_count() == 1);
+    clock_ms += 100;
+    // Both last uses are now 100 ms old: idle ASR is evicted, the in-use diarizer MUST stay loaded.
     EXPECT(svc.evict_idle(std::chrono::milliseconds(20)) == 1);
     EXPECT(svc.cached_backend_count() == 0 && svc.has_diar_model());
     diar_gate.release();
 
     worker.join();
     EXPECT(result.ok() && result.value.text == "hello");
-    // Diarizer completion refreshed diar_last_used_, so an immediate 60 ms eviction check must keep it loaded.
+    // Diarizer completion at t=200 refreshed diar_last_used_: one millisecond short of the window it stays loaded.
+    EXPECT(svc.evict_idle(std::chrono::milliseconds(60)) == 0);
+    clock_ms += 59;
     EXPECT(svc.evict_idle(std::chrono::milliseconds(60)) == 0);
     EXPECT(svc.has_diar_model());
-    // Once truly idle past 60 ms, eviction succeeds cleanly.
-    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    // Idle for the full window, eviction succeeds cleanly.
+    clock_ms += 1;
     EXPECT(svc.evict_idle(std::chrono::milliseconds(60)) == 1);
     EXPECT(!svc.has_diar_model());
 }

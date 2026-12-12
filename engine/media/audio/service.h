@@ -81,6 +81,12 @@ public:
 
     using ModelLoader = std::function<std::unique_ptr<tona::models::audio::AudioModel>(const std::string&)>;
     void set_model_loader_for_test(ModelLoader loader);
+    // Replaces steady_clock::now() for the idle and last-used times, so eviction tests do not depend on thread timing.
+    using Clock = std::function<std::chrono::steady_clock::time_point()>;
+    void set_clock_for_test(Clock clock) {
+        std::lock_guard lk(mu_);
+        clock_ = std::move(clock);
+    }
 
 private:
     struct SharedDiarizer;
@@ -140,12 +146,16 @@ private:
     size_t evict_idle_locked(std::chrono::milliseconds max_idle, std::chrono::steady_clock::time_point now);
     void evict_for_capacity_locked();
     void touch_order_locked(const std::string& id);
+    std::chrono::steady_clock::time_point now_locked() const {
+        return clock_ ? clock_() : std::chrono::steady_clock::now();
+    }
 
     ServiceConfig cfg_;
     size_t max_cached_ = 1;
     mutable std::mutex mu_;
     std::shared_ptr<AudioBackend> injected_;
     ModelLoader model_loader_;
+    Clock clock_;
     std::map<std::string, CacheEntry> cache_;
     std::vector<std::string> cache_order_;
     std::shared_ptr<SharedDiarizer> diar_model_;
