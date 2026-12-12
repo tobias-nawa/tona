@@ -90,6 +90,11 @@ def test_the_real_file_keeps_the_protected_paths_with_the_maintainer():
         "engine/layers.toml",
         ".github/codeql/codeql-config.yml",
         "scripts/gpu-status.sh",
+        "scripts/desktop_guard.py",
+        "scripts/setup.sh",
+        "scripts/go.sh",
+        "scripts/install.sh",
+        "scripts/install.ps1",
     ],
 )
 def test_ci_and_privileged_scripts_are_maintainer_owned(path):

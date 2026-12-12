@@ -40,16 +40,32 @@ def _gradle_library(
         group, artifact = str(spec.get("group", "")), str(spec.get("name", ""))
     if not group or not artifact:
         return None, f"{name}: `{alias}` needs `group` and `name` (or `module`)"
-    bom_ok = any(group == bg or group.startswith(bg + ".") for bg in bom_groups)
+    is_bom = alias.endswith("-bom") or artifact.endswith("-bom")
+    bom_ok = (not is_bom) and any(group == bg or group.startswith(bg + ".") for bg in bom_groups)
     return f"{group}:{artifact}", _gradle_version_problem(name, alias, spec.get("version"), versions, bom_ok)
 
 
-def _gradle_bom_groups(libraries: dict[str, object]) -> set[str]:
+def _gradle_bom_version_pinned(version: object, versions: dict[str, object]) -> bool:
+    if isinstance(version, str):
+        return TAG.match(version) is not None
+    if isinstance(version, dict):
+        ref = version.get("ref")
+        val = versions.get(ref) if isinstance(ref, str) else None
+        return isinstance(val, str) and TAG.match(val) is not None
+    return False
+
+
+def _gradle_bom_groups(libraries: dict[str, object], versions: dict[str, object]) -> set[str]:
     groups: set[str] = set()
     for alias, spec in libraries.items():
         if isinstance(spec, str):
             parts = spec.split(":")
-            if len(parts) == 3 and parts[0] and (alias.endswith("-bom") or parts[1].endswith("-bom")):
+            if (
+                len(parts) == 3
+                and parts[0]
+                and (alias.endswith("-bom") or parts[1].endswith("-bom"))
+                and TAG.match(parts[2])
+            ):
                 groups.add(parts[0])
             continue
         if not isinstance(spec, dict):
@@ -59,7 +75,11 @@ def _gradle_bom_groups(libraries: dict[str, object]) -> set[str]:
             group, _, artifact = module.partition(":")
         else:
             group, artifact = str(spec.get("group", "")), str(spec.get("name", ""))
-        if group and (alias.endswith("-bom") or artifact.endswith("-bom")):
+        if (
+            group
+            and (alias.endswith("-bom") or artifact.endswith("-bom"))
+            and _gradle_bom_version_pinned(spec.get("version"), versions)
+        ):
             groups.add(group)
     return groups
 
@@ -105,7 +125,7 @@ def gradle_catalog_file(name: str, text: str) -> tuple[list[str], list[str]]:
         if not isinstance(val, str) or not TAG.match(val):
             problems.append(f"{name}: [versions] `{key}` = `{val}` is not a release number")
     libraries = data.get("libraries", {})
-    bom_groups = _gradle_bom_groups(libraries)
+    bom_groups = _gradle_bom_groups(libraries, versions)
     for alias, spec in libraries.items():
         coord, prob = _gradle_library(name, alias, spec, versions, bom_groups)
         if coord:

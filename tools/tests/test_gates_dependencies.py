@@ -391,3 +391,71 @@ def test_non_ascii_workflow_path_is_checked_with_quotepath_enabled(repo, capsys)
     commit_all(repo)
     assert dependencies.main() == 1
     assert ".github/workflows/evilé.yml" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "# comment \\\nevil-unpinned-pkg\n",
+        "    # indented comment \\\nevil-unpinned-pkg\n",
+        "# comment \\\n--extra-index-url https://evil.example/simple/\n",
+    ],
+)
+def test_pip_comment_trailing_backslash_does_not_swallow_next_line(text):
+    _, problems = dependencies.pip_file("r.txt", text)
+    assert problems
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "--require-hashes --extra-index-url https://evil.example/simple/",
+        "--no-index -f ./wheels",
+        "--prefer-binary --trusted-host evil.example --pre",
+        "--no-binary :all: -r evil.txt",
+        "--no-binary :all: -e git+https://evil.example/repo.git",
+        f"foo==1.0 --hash=sha256:{HASH} --extra-index-url https://evil.example/simple/",
+        f'foo==1.0 --hash=sha256:{HASH} "unclosed',
+        "--require-hashes 'unclosed",
+    ],
+)
+def test_pip_multi_option_and_inline_unsafe_flags_are_rejected(line):
+    _, problems = dependencies.pip_file("r.lock", line + "\n")
+    assert any("unsafe or unpinned pip option" in p for p in problems)
+
+
+def test_gradle_unversioned_bom_and_sibling_both_fail():
+    unversioned = """[libraries]
+evil-bom = { group = "com.evil", name = "evil-bom" }
+evil-lib = { group = "com.evil.sub", name = "lib" }
+"""
+    _, problems = dependencies.gradle_catalog_file("libs.versions.toml", unversioned)
+    assert any("`evil-bom`" in p for p in problems)
+    assert any("`evil-lib`" in p for p in problems)
+
+    second_bom = """[versions]
+goodBom = "1.2.3"
+
+[libraries]
+good-bom = { group = "com.good", name = "good-bom", version.ref = "goodBom" }
+unpinned-bom = { group = "com.good", name = "other-bom" }
+"""
+    _, problems = dependencies.gradle_catalog_file("libs.versions.toml", second_bom)
+    assert any("`unpinned-bom`" in p for p in problems)
+
+
+def test_cmake_bracket_comments_and_git_repo_cannot_bypass_pinning():
+    bracket = (
+        f"FetchContent_Declare(evil_bracket\n    URL https://x/y.tgz\n    #[[\n    URL_HASH SHA256={HASH}\n    ]]\n)\n"
+    )
+    bracket_eq = (
+        f"FetchContent_Declare(evil_eq\n    URL https://x/y.tgz\n    #[=[\n    URL_HASH SHA256={HASH}\n    ]=]\n)\n"
+    )
+    mixed_git = (
+        "FetchContent_Declare(evil_git\n    GIT_REPOSITORY https://x\n"
+        f"    GIT_TAG main\n    URL_HASH SHA256={HASH}\n)\n"
+    )
+    no_tag_git = f"FetchContent_Declare(evil_notag\n    GIT_REPOSITORY https://x\n    URL_HASH SHA256={HASH}\n)\n"
+    names, problems = dependencies.cmake_file("CMakeLists.txt", bracket + bracket_eq + mixed_git + no_tag_git)
+    assert names == ["evil_bracket", "evil_eq", "evil_git", "evil_notag"]
+    assert len(problems) == 4

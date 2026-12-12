@@ -86,6 +86,11 @@ PROTECTED = [
     "engine/core/backend.h",
     "scripts/gpu_queue.py",
     "scripts/gpu-status.sh",
+    "scripts/desktop_guard.py",
+    "scripts/setup.sh",
+    "scripts/go.sh",
+    "scripts/install.sh",
+    "scripts/install.ps1",
 ]
 GUARDED_NAMES_LOWER = frozenset({"agents.md", "claude.md", "gemini.md", "skill.md"})
 GUARDED_PREFIXES = (".claude/", ".agents/", ".github/", "tools/gates/", "tools/agent_files/")

@@ -329,3 +329,43 @@ def test_non_ascii_paths_are_classified_with_quotepath_enabled(tmp_path):
     subprocess.run([*git, "add", "-A"], cwd=tmp_path, check=True)
     subprocess.run([*git, "commit", "-qm", "head"], cwd=tmp_path, check=True)
     assert on(run("pull_request", "HEAD~1", "HEAD", tmp_path)) == {"ci", "py"}
+
+
+@pytest.mark.parametrize(
+    ("rel", "area"),
+    [
+        ('.github/workflows/ci"quote\tnameé.yml', "ci"),
+        ('app/ui/tab\t"file"é.js', "app"),
+        ('engine/backends/metal/k"a\tbé.mm', "metal"),
+    ],
+)
+def test_quoted_tab_and_non_ascii_paths_activate_areas(tmp_path, rel, area):
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "init", "-q", "-b", "main"], cwd=tmp_path, check=True)
+    subprocess.run([*git, "config", "core.quotePath", "true"], cwd=tmp_path, check=True)
+    (tmp_path / "keep").write_text("x")
+    subprocess.run([*git, "add", "keep"], cwd=tmp_path, check=True)
+    subprocess.run([*git, "commit", "-qm", "base"], cwd=tmp_path, check=True)
+    (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / rel).write_text("x\n")
+    subprocess.run([*git, "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run([*git, "commit", "-qm", "head"], cwd=tmp_path, check=True)
+    assert run("pull_request", "HEAD~1", "HEAD", tmp_path)[area] == "true"
+
+
+def test_invalid_base_ref_exits_nonzero(tmp_path):
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "init", "-q", "-b", "main"], cwd=tmp_path, check=True)
+    (tmp_path / "keep").write_text("x")
+    subprocess.run([*git, "add", "keep"], cwd=tmp_path, check=True)
+    subprocess.run([*git, "commit", "-qm", "base"], cwd=tmp_path, check=True)
+    env = {k: v for k, v in os.environ.items() if k != "GITHUB_OUTPUT"}
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "pull_request", "0" * 40, "HEAD"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode != 0

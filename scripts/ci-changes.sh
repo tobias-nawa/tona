@@ -95,7 +95,8 @@ if [[ "$event" != pull_request ]]; then
     for a in "${areas[@]}"; do on[$a]=true; done
 else
     # Three dots: the changes of the head since the merge base, not what the base gained meanwhile
-    mapfile -t files < <(git -c core.quotePath=false diff --no-renames --name-only "$base...$head")
+    mapfile -d '' -t files < <(git diff -z --no-renames --name-only "$base...$head")
+    wait $!
     for f in "${files[@]}"; do classify "$f"; done
 fi
 
