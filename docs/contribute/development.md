@@ -184,6 +184,8 @@ All gates except clang-tidy are [pre-commit](https://pre-commit.com) hooks (`.pr
 | List iterators | structs/classes storing `std::list` iterators delete copy construction and assignment | `tools/gates/list_iter_move_only.py` | the repository |
 | Mobile localization | iOS `.strings` and Android `strings.xml` key, value, and format-placeholder parity | `tools/gates/mobile_i18n.py` | the repository |
 | SQLite opens and URIs | SQLite opens and `file:` DSN construction stay inside `app/internal/migrate/` | `tools/gates/sqlite_open.py` | the repository |
+| Go safety | HTTP body read deadlines in `app/internal/server/` and `ESCAPE` clauses on parameterized SQL `LIKE` | `tools/gates/go_safety.py` | the repository |
+| Conflict markers | no unresolved git merge conflict markers in tracked text files | `tools/gates/conflict_markers.py` | the repository |
 | Layers | every `#include "..."` and `#include <...>` of `engine/` follows `engine/layers.toml`; models stay isolated | `tools/gates/layers.py` | the repository |
 | Directory size | at most 60 files per directory in `engine/` and `installer/` | `tools/gates/dir_size.py` | the repository |
 | Case collisions | no case-insensitive path collisions (macOS APFS, Windows NTFS) | `tools/gates/case_collisions.py` | the repository |

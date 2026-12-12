@@ -102,8 +102,8 @@ return when needed, so the defaults rarely need tuning.
 
 | Field | Values | Default |
 |---|---|---|
-| Parallel agents | 1 to 4 | 2 |
-| Context per agent | auto, 64K, 128K, 256K (Mac: 32K, one agent) | auto |
+| Parallel agents | 1 to 4 | 2 (Mac: 1) |
+| Context per agent | auto, 64K, 128K, 256K (Mac: 64K, 128K, 256K; auto disabled) | auto (Mac: 32K) |
 
 Auto keeps the RAM the experts need to stay pinned (31.6 GB for the Coder) and gives each agent the largest context that
 fits in the rest, at least 32K. A fixed size is used as chosen; if the experts then do not fit, the Options step says so.

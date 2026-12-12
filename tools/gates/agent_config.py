@@ -46,25 +46,40 @@ EXECUTED = [
     (r"(^|/)\.envrc$", "direnv script"),
     (r"^\.(husky|githooks)/", "git hooks folder"),
     (r"^\.pre-commit-config\.yaml$", "pre-commit hooks (run on every commit of everyone)"),
+    (r"^justfile$", "justfile (task runner commands)"),
     (r"^\.github/(actions|workflows)/", "CI workflow or action"),
     (r"^scripts/ci-[^/]+\.sh$", "CI helper script"),
     (r"^scripts/ci-windows-toolchain\.ps1$", "CI Windows toolchain script"),
     (r"^scripts/pr-base\.sh$", "CI pull request base resolver"),
+    (r"^scripts/go\.sh$", "Go toolchain download and runner script"),
+    (r"^scripts/setup\.sh$", "developer setup script"),
+    (r"^scripts/install\.(sh|ps1)$", "installer script"),
+    (r"^scripts/release", "release build or packaging script"),
     (r"^scripts/pdfium\.sh$", "PDFium download and install script"),
     (r"^scripts/sync-labels\.sh$", "repository label sync script"),
+    (r"^toolchain/", "pinned toolchain manifest or lockfile"),
     (r"^tools/gates/", "code gate script"),
     (r"^tools/(pr_bot|issue_bot|author_verified)\.py$", "privileged repository automation script"),
+    (r"^tools/(select_rules|select_checks|hw_status_report)\.py$", "CI check selection or hardware status script"),
     (r"^release/", "release signing public key or metadata"),
 ]
-INSTRUCTIONS = [
+INSTRUCTIONS_CASE_SENSITIVE = [
     (r"(^|/)(AGENTS|CLAUDE|GEMINI)\.md$", "agent instruction file"),
     (r"(^|/)SKILL\.md$", "skill"),
+]
+INSTRUCTIONS_CASE_INSENSITIVE = [
     (r"^(\.claude|\.agents)/", "agent folder"),
     (r"^(tools/agent_files|\.github/skills)/", "skill source or copy"),
     (r"^\.github/(copilot-instructions\.md|instructions/|agents/|prompts/)", "Copilot instructions"),
     (r"^\.(cursorrules|windsurfrules|clinerules|aider[^/]*)$", "rules file of an agent"),
 ]
-RULES = [(re.compile(p), what) for p, what in EXECUTED + INSTRUCTIONS]
+INSTRUCTIONS = INSTRUCTIONS_CASE_SENSITIVE + INSTRUCTIONS_CASE_INSENSITIVE
+# Case-insensitive matching closes case-folding bypasses on macOS/Windows while keeping docs/agents.md allowed.
+RULES = [
+    *[(re.compile(p, re.IGNORECASE), what) for p, what in EXECUTED],
+    *[(re.compile(p), what) for p, what in INSTRUCTIONS_CASE_SENSITIVE],
+    *[(re.compile(p, re.IGNORECASE), what) for p, what in INSTRUCTIONS_CASE_INSENSITIVE],
+]
 
 
 def classify(path: str) -> str | None:

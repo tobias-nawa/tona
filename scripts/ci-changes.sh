@@ -64,7 +64,7 @@ classify() {
             on[app]=true ;;
     esac
     case "$f" in
-        scripts/release-build-windows.sh | scripts/install.ps1)
+        scripts/release-build-windows.sh | scripts/install.ps1 | scripts/ci-openssl-windows.sh | scripts/ci-libomp-windows.sh)
             on[windows]=true ;;
     esac
     platform "$f"

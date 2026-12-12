@@ -106,6 +106,25 @@ def size_errors(root: Path) -> list[str]:
     return errors
 
 
+def extra_errors(root: Path) -> list[str]:
+    """Report unindexed templates in tools/agent_files/ and orphan skill directories."""
+    errors: list[str] = []
+    known = set(SKILLS)
+    tpl_dir = root / TEMPLATE_DIR
+    if tpl_dir.is_dir():
+        for path in sorted(tpl_dir.glob("*.md")):
+            if path.stem not in known:
+                errors.append(f"{TEMPLATE_DIR / path.name} is not listed in SKILLS")
+    for rel_dir in SKILL_DIRS:
+        base = root / rel_dir
+        if not base.is_dir():
+            continue
+        for entry in sorted(base.iterdir()):
+            if entry.is_dir() and entry.name not in known:
+                errors.append(f"{rel_dir}/{entry.name} is an orphan skill directory not in SKILLS")
+    return errors
+
+
 def stale(root: Path, files: dict[str, str]) -> list[str]:
     bad = []
     for rel, text in files.items():
@@ -121,14 +140,17 @@ def main(argv: list[str]) -> int:
     files = expected_files(root)
     bad = stale(root, files)
     oversized = size_errors(root)
+    extras = extra_errors(root)
     if check:
         for rel in bad:
             print(f"agent_files: {rel} is missing or differs from its source", file=sys.stderr)
         for err in oversized:
             print(f"agent_files: size limit exceeded: {err}", file=sys.stderr)
+        for err in extras:
+            print(f"agent_files: {err}", file=sys.stderr)
         if bad:
             print("Run: python3 tools/gates/agent_files.py", file=sys.stderr)
-        if bad or oversized:
+        if bad or oversized or extras:
             return 1
         print(f"agent_files: ok ({len(files)} checked)")
         return 0
@@ -139,7 +161,9 @@ def main(argv: list[str]) -> int:
         print(f"agent_files: wrote {rel}")
     for err in oversized:
         print(f"agent_files: size limit exceeded: {err}", file=sys.stderr)
-    if oversized:
+    for err in extras:
+        print(f"agent_files: {err}", file=sys.stderr)
+    if oversized or extras:
         return 1
     print(f"agent_files: {len(files)} files up to date")
     return 0

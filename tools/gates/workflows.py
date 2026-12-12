@@ -37,9 +37,9 @@ import sys
 from common import gate_files, repo_root, report
 
 WORKFLOW_DIR = ".github/workflows/"
-EVENT_IN_EXPRESSION = re.compile(r"\$\{\{[^}]*\bgithub\.event\b")
-STATUSES_WRITE = re.compile(r"^\s*statuses\s*:\s*write\b")
-WRITE_ALL = re.compile(r"^\s*permissions\s*:\s*write-all\b")
+EVENT_IN_EXPRESSION = re.compile(r"\$\{\{(?:(?!\}\}).)*?\bgithub\.event\b", re.DOTALL)
+STATUSES_WRITE = re.compile(r"(?:^|[\s{,])['\"]?statuses['\"]?\s*:\s*['\"]?write\b")
+WRITE_ALL = re.compile(r"^\s*permissions\s*:\s*['\"]?write-all\b")
 SELF_HOSTED = re.compile(r"\bself-hosted\b")
 LLM_ACTION = re.compile(
     r"\buses\s*:\s*['\"]?(?:anthropics/|google-github-actions/run-gemini-cli|google-gemini/|openai/|github/copilot|"
@@ -55,43 +55,94 @@ LLM_TEXT = re.compile(
     r"@anthropic-ai/|@openai/codex|@google/gemini-cli|@github/copilot|pip3?\s+install\s+[^\n]*\b(?:anthropic|openai)\b",
     re.IGNORECASE,
 )
-TARGET_TRIGGER = re.compile(r"^\s*pull_request_target\s*:")
+ON_KEY = re.compile(r"^(\s*)(?:['\"]?on['\"]?)\s*:(.*)$")
+TARGET_TRIGGER_KEY = re.compile(r"^\s*(?:-\s+)?['\"]?pull_request_target['\"]?\s*(?::|$)")
+TARGET_TRIGGER_WORD = re.compile(r"\bpull_request_target\b")
 PULL_REQUEST_HEAD = re.compile(r"\bpull_request\.head\b|\bgithub\.head_ref\b|refs/pull/|\bworkflow_run\.head")
-RUN_KEY = re.compile(r"^(\s*)(?:-\s+)?run\s*:\s*(.*)$")
+RUN_KEY = re.compile(r"^(\s*(?:-\s+)?)run\s*:\s*(.*)$")
+BLOCK_SCALAR_HEAD = re.compile(r"^[|>](?:[+-]?\d*|\d*[+-]?)\s*(#.*)?$")
 
 
 def strip_comment(line: str) -> str:
     return re.sub(r"(^|\s)#.*$", "", line)
 
 
-def run_lines(lines: list[str]) -> set[int]:
-    """Indices of the lines that belong to a `run:` value, inline or as a block."""
+def has_target_trigger(lines: list[str], in_run: set[int]) -> bool:
+    """Whether the workflow declares `pull_request_target` in scalar, sequence, or mapping form."""
+    i = 0
+    while i < len(lines):
+        if i in in_run:
+            i += 1
+            continue
+        clean = strip_comment(lines[i])
+        match = ON_KEY.match(clean)
+        if match:
+            if TARGET_TRIGGER_WORD.search(match.group(2)):
+                return True
+            on_indent = len(match.group(1))
+            i += 1
+            while i < len(lines):
+                sub = strip_comment(lines[i])
+                stripped = sub.strip()
+                if not stripped:
+                    i += 1
+                    continue
+                indent = len(sub) - len(sub.lstrip())
+                if indent > on_indent or (indent == on_indent and stripped.startswith(("-", "]"))):
+                    if TARGET_TRIGGER_WORD.search(sub):
+                        return True
+                    i += 1
+                    continue
+                break
+            continue
+        if TARGET_TRIGGER_KEY.match(clean):
+            return True
+        i += 1
+    return False
+
+
+def collect_run_blocks(lines: list[str]) -> tuple[set[int], list[tuple[int, str]]]:
+    """Return (indices inside `run:` values, [(0-based start line, joined value text)])."""
     found: set[int] = set()
+    blocks: list[tuple[int, str]] = []
     i = 0
     while i < len(lines):
         match = RUN_KEY.match(lines[i])
-        i += 1
         if not match:
-            continue
-        found.add(i - 1)
-        if not re.match(r"^[|>][+-]?\d*\s*(#.*)?$", match.group(2)):
-            continue
-        key_indent = len(match.group(1))
-        while i < len(lines) and (not lines[i].strip() or len(lines[i]) - len(lines[i].lstrip()) > key_indent):
-            found.add(i)
             i += 1
-    return found
+            continue
+        start = i
+        key_indent = len(match.group(1))
+        rest = match.group(2)
+        found.add(start)
+        block_lines = ["" if BLOCK_SCALAR_HEAD.match(rest) else rest]
+        i += 1
+        while i < len(lines):
+            raw = lines[i]
+            if not raw.strip() or len(raw) - len(raw.lstrip()) > key_indent:
+                found.add(i)
+                block_lines.append(raw)
+                i += 1
+                continue
+            break
+        blocks.append((start, "\n".join(block_lines)))
+    return found, blocks
+
+
+def run_lines(lines: list[str]) -> set[int]:
+    """Indices of the lines that belong to a `run:` value, inline or as a block."""
+    return collect_run_blocks(lines)[0]
 
 
 def check_file(name: str, text: str) -> list[str]:
     lines = text.splitlines()
-    in_run = run_lines(lines)
+    in_run, blocks = collect_run_blocks(lines)
     problems = []
-    target = any(TARGET_TRIGGER.match(strip_comment(raw)) for raw in lines)
+    target = has_target_trigger(lines, in_run)
     for n, raw in enumerate(lines):
         line = raw if n in in_run else strip_comment(raw)
         where = f"{name}:{n + 1}"
-        if STATUSES_WRITE.match(line) or WRITE_ALL.match(line):
+        if n not in in_run and (STATUSES_WRITE.search(line) or WRITE_ALL.match(line)):
             problems.append(f"{where}: `statuses: write` (or write-all); only a maintainer posts commit statuses")
         if SELF_HOSTED.search(line):
             problems.append(f"{where}: self-hosted runner; use GitHub-hosted runners for code from pull requests")
@@ -99,8 +150,12 @@ def check_file(name: str, text: str) -> list[str]:
             problems.append(f"{where}: sends repository or pull request content to an LLM service; no model runs in CI")
         if target and PULL_REQUEST_HEAD.search(strip_comment(raw)):
             problems.append(f"{where}: a `pull_request_target` workflow must not touch the head of the pull request")
-        if n in in_run and EVENT_IN_EXPRESSION.search(raw):
-            problems.append(f"{where}: github.event.* inside `run:`; pass it through `env:` and use the variable")
+    for start, block_text in blocks:
+        for m in EVENT_IN_EXPRESSION.finditer(block_text):
+            line_no = start + block_text.count("\n", 0, m.start()) + 1
+            problems.append(
+                f"{name}:{line_no}: github.event.* inside `run:`; pass it through `env:` and use the variable"
+            )
     return problems
 
 

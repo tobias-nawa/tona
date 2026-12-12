@@ -23,16 +23,17 @@ INTERNAL_PREFIX = "app/internal/"
 SERVER_PREFIX = "app/internal/server/"
 
 FUNC_DECL_RE = re.compile(r"\bfunc\b")
-RAW_DECODE_BODY_RE = re.compile(
-    r"\b(?:json\.NewDecoder|io\.ReadAll)\s*\([^;\n]*\br\.Body\b",
-)
-BODY_WRAP_VAR_RE = re.compile(
-    r"\b([A-Za-z_][A-Za-z0-9_]*)\s*:?=\s*(?:http\.MaxBytesReader|io\.LimitReader)\s*\([^;\n]*\br\.Body\b",
-)
+TYPE_LITERAL_PREFIX_RE = re.compile(r"\b(?:struct|interface)\s*$")
+HTTP_REQ_PARAM_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s+\*http\.Request\b")
 WITH_DEADLINE_RE = re.compile(r"\bhttpx\.WithReadDeadline\s*\(")
 
+_SQL_FUNC_PARAM = r"[A-Za-z_][A-Za-z0-9_]*\s*\([^()]*\?[^()]*\)"
+_SQL_CONCAT_PART = rf"(?:'[^']*'|\?|{_SQL_FUNC_PARAM})"
 PARAM_LIKE_RE = re.compile(
-    r"\bLIKE\s+(?:(?:LOWER|UPPER|TRIM)\s*\(\s*\?\s*\)|'[^']*'\s*\|\|\s*\?(?:\s*\|\|\s*'[^']*')?|\?)",
+    rf"\bLIKE\s+(?:"
+    rf"(?:[A-Za-z_][A-Za-z0-9_]*\s*\(\s*)+[^()]*\?[^()]*(?:\s*\))+"
+    rf"|(?:'[^']*'\s*\|\|\s*)*(?:\?|{_SQL_FUNC_PARAM})(?:\s*\|\|\s*{_SQL_CONCAT_PART})*"
+    rf")",
     re.IGNORECASE,
 )
 ESCAPE_AFTER_RE = re.compile(r"\s+ESCAPE\b", re.IGNORECASE)
@@ -107,53 +108,80 @@ def _find_matching_brace(code: str, open_idx: int) -> int:
     return len(code) - 1
 
 
-def _iter_top_level_funcs(code: str) -> list[tuple[int, int]]:
-    """Return (body_start, body_end) index spans for top-level Go function declarations."""
-    spans: list[tuple[int, int]] = []
+def _find_func_body_brace(code: str, sig_start: int) -> int:
+    """Locate the opening `{` of a Go function body, skipping balanced parens/brackets and inline type literals."""
+    i, n = sig_start, len(code)
+    paren, bracket = 0, 0
+    while i < n:
+        ch = code[i]
+        if ch == "(":
+            paren += 1
+        elif ch == ")":
+            paren = max(0, paren - 1)
+        elif ch == "[":
+            bracket += 1
+        elif ch == "]":
+            bracket = max(0, bracket - 1)
+        elif paren == 0 and bracket == 0:
+            if ch in ("\n", ";"):
+                return -1
+            if ch == "{":
+                if TYPE_LITERAL_PREFIX_RE.search(code[sig_start:i]):
+                    i = _find_matching_brace(code, i) + 1
+                    continue
+                return i
+        i += 1
+    return -1
+
+
+def _iter_top_level_funcs(code: str) -> list[tuple[int, int, int]]:
+    """Return (sig_start, body_start, body_end) spans for top-level Go functions and package-level func literals."""
+    spans: list[tuple[int, int, int]] = []
     pos, n = 0, len(code)
     while pos < n:
         m = FUNC_DECL_RE.search(code, pos)
         if not m:
             break
-        # Only top-level declarations start at column 0 (ignoring leading spaces on the line).
-        line_start = code.rfind("\n", 0, m.start()) + 1
-        if code[line_start : m.start()].strip():
-            pos = m.end()
-            continue
-        brace = code.find("{", m.end())
-        newline = code.find("\n", m.end())
-        if brace < 0 or (newline >= 0 and brace > newline and "(" not in code[m.end() : newline]):
+        brace = _find_func_body_brace(code, m.end())
+        if brace < 0:
             pos = m.end()
             continue
         end = _find_matching_brace(code, brace)
-        spans.append((brace, end))
+        spans.append((m.end(), brace, end))
         pos = end + 1
     return spans
 
 
-def _find_raw_body_reads(fn_body: str) -> list[int]:
-    """Return character offsets inside fn_body where r.Body is read via NewDecoder or ReadAll."""
-    hits = [m.start() for m in RAW_DECODE_BODY_RE.finditer(fn_body)]
-    for wrap in BODY_WRAP_VAR_RE.finditer(fn_body):
-        var_name = wrap.group(1)
-        if var_name == "r":
+def _find_raw_body_reads(fn_body: str, req_names: set[str]) -> list[tuple[int, str]]:
+    """Return (offset, req_name) inside fn_body where <req>.Body is read via NewDecoder or ReadAll."""
+    req_pat = "|".join(re.escape(v) for v in sorted(req_names))
+    raw_decode_re = re.compile(rf"\b(?:json\.NewDecoder|io\.ReadAll)\s*\([^;\n]*\b({req_pat})\.Body\b")
+    body_wrap_re = re.compile(
+        rf"\b([A-Za-z_][A-Za-z0-9_]*)\s*:?=\s*(?:http\.MaxBytesReader|io\.LimitReader)\s*\([^;\n]*\b({req_pat})\.Body\b"
+    )
+    hits: dict[int, str] = {m.start(): m.group(1) for m in raw_decode_re.finditer(fn_body)}
+    for wrap in body_wrap_re.finditer(fn_body):
+        var_name, req_name = wrap.group(1), wrap.group(2)
+        if var_name in req_names:
             continue
         var_read_re = re.compile(rf"\b(?:json\.NewDecoder|io\.ReadAll)\s*\(\s*{re.escape(var_name)}\b")
         for read_m in var_read_re.finditer(fn_body, wrap.end()):
-            hits.append(read_m.start())
-    return sorted(set(hits))
+            hits.setdefault(read_m.start(), req_name)
+    return sorted(hits.items())
 
 
 def _check_body_deadlines(rel: str, code: str) -> list[str]:
     problems: list[str] = []
-    for start, end in _iter_top_level_funcs(code):
+    for sig_start, start, end in _iter_top_level_funcs(code):
+        sig_and_body = code[sig_start : end + 1]
         body = code[start : end + 1]
         if WITH_DEADLINE_RE.search(body):
             continue
-        for rel_off in _find_raw_body_reads(body):
+        req_names = set(HTTP_REQ_PARAM_RE.findall(sig_and_body)) or {"r"}
+        for rel_off, req_name in _find_raw_body_reads(body, req_names):
             line = _line_of(code, start + rel_off)
             problems.append(
-                f"{rel}:{line}: raw r.Body read without httpx.WithReadDeadline "
+                f"{rel}:{line}: raw {req_name}.Body read without httpx.WithReadDeadline "
                 "(use httpx.ReadJSON / httpx.ReadOptionalJSON / readJSON or call httpx.WithReadDeadline)"
             )
     return problems

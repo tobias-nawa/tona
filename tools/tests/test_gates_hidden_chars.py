@@ -109,3 +109,20 @@ def test_main_fails_on_a_dirty_file_and_passes_a_clean_one(repo, monkeypatch, ca
     write(repo, "AGENTS.md", "dirty\u202e\n")
     assert hidden_chars.main() == 1
     assert "AGENTS.md:1:6: U+202E" in capsys.readouterr().err
+
+
+def test_main_checks_non_whitelisted_extensions_in_agent_dirs_and_skips_binaries(repo, monkeypatch, capsys):
+    write(repo, ".cursor/rules/rule.mdc", "hidden\u200btext\n")
+    write(repo, ".claude/hooks/pre.sh", "#!/bin/sh\necho ok\n")
+    (repo / ".claude/hooks/blob.bin").parent.mkdir(parents=True, exist_ok=True)
+    (repo / ".claude/hooks/blob.bin").write_bytes(b"\x00\x01\x02binary")
+    monkeypatch.setattr(sys, "argv", ["hidden_chars.py"])
+    assert hidden_chars.main() == 1
+    err = capsys.readouterr().err
+    assert ".cursor/rules/rule.mdc:1:7: U+200B" in err
+    write(repo, ".cursor/rules/rule.mdc", "clean\n")
+    write(repo, ".claude/hooks/pre.sh", "#!/bin/sh\necho \u202ehijack\n")
+    assert hidden_chars.main() == 1
+    assert ".claude/hooks/pre.sh:2:6: U+202E" in capsys.readouterr().err
+    write(repo, ".claude/hooks/pre.sh", "#!/bin/sh\necho clean\n")
+    assert hidden_chars.main() == 0

@@ -102,7 +102,7 @@ def _is_raw_sqlite_file_dsn(value: str, after: str) -> bool:
     rest = lower[5:]
     if rest.startswith((" ", "\t")):
         return False
-    if rest in ("", "//") and re.match(r"\s*\+", after):
+    if rest in ("", "//", "///") and re.match(r"\s*\+", after):
         return True
     if rest and re.match(r"\s*\+", after) and not rest.startswith("///"):
         return True

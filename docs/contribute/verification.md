@@ -35,7 +35,7 @@ handled, not swallowed; a suppression (`NOLINT`, `noqa`) names one rule and the 
 | `engine-macos`, `engine-windows`, `engine-windows-cuda` | Metal build + tests on macOS 15; MSVC host + installer + e2e-cpu on Windows; CUDA build on Windows |
 | `ui-app` | browser tests and screenshot baselines of `tona-app` (`app/uitest/`) |
 | `hardening` | FORTIFY_SOURCE=3, stack protector, CET, PIE, full RELRO (`tools/check_hardening.py`) |
-| `fuzz.yml` | libFuzzer on API, GGUF and signature parsers: 60 s per target per PR, 30 min nightly |
+| `fuzz.yml` | libFuzzer on API, GGUF and signature parsers: 60 s per target per PR, 8 min nightly |
 | `hw-checks.yml` | non-blocking per-profile `hw/<profile>` status summary plus hosted CPU and Metal smoke (`workflow_dispatch`, nightly, or PR label `hw-check`) |
 | `release.yml` (`hw-preflight`) | release-time check that all tier-1 `hw/<profile>` statuses are green and `BENCHMARKS.md` is present (`v*-rc.*` warns; bypass via `skip_hw_gate`) |
 

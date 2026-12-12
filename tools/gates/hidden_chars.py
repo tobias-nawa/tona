@@ -169,14 +169,17 @@ def check_file(name: str, text: str) -> list[str]:
 
 def main() -> int:
     root = repo_root()
-    files, _ = gate_files(sys.argv[1:], SUFFIXES)
+    files, _ = gate_files(sys.argv[1:], ("",))
     files = [f for f in files if is_agent_facing(f)]
     if not sys.argv[1:] and not files:
         print("hidden_chars: no agent-facing files found", file=sys.stderr)
         return 2
     problems = []
     for f in files:
-        problems += check_file(f, (root / f).read_text(encoding="utf-8"))
+        raw = (root / f).read_bytes()
+        if b"\x00" in raw:
+            continue
+        problems += check_file(f, raw.decode("utf-8"))
     return report("hidden_chars", problems, len(files), "See the header of tools/gates/hidden_chars.py.")
 
 

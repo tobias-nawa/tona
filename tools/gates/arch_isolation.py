@@ -32,6 +32,7 @@ KERNEL_HEADER = re.compile(
     r"^engine/backends/(?:"
     r"hip/(?:kernels/(?:[^/]+/)?|models/[^/]+/)(?:mega_op_[^/]+|matvec_[^/]+|mega_kernel)\.h"
     r"|cuda/(?:kernels/(?:[^/]+/)?|models/[^/]+/kernels/)[^/]+\.(?:h|cuh)"
+    r"|cuda/models/[^/]+/(?:[^/]*kernels[^/]*|[^/]*_(?:mv|dev)|gemm|attn|ops)\.(?:h|cuh)"
     r"|metal/kernels/[^/]+\.(?:h|metal)"
     r")$"
 )
@@ -46,7 +47,7 @@ ARCH_MODEL_HEADERS = {"arch.h", "model_base.h", "qwen4exp.h", "qwen35moe.h", "ne
 
 COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.M)
-SWITCH = re.compile(r"\bswitch\s*\(([^)]*)\)")
+SWITCH_HEAD = re.compile(r"\bswitch\s*\(")
 SWITCH_OVER_ARCH = re.compile(r"\barch\b|ArchId")
 CASE_ARCH = re.compile(r"\bcase\s+(?:\w+::)*ArchId::")
 ARCH_ID = re.compile(r"\bArchId\b")
@@ -90,11 +91,24 @@ def kernel_header_problems(f: str, code: str) -> list[str]:
     return problems
 
 
+def _extract_paren_expr(code: str, open_idx: int) -> str:
+    """Return the text inside balanced parentheses starting at open_idx."""
+    depth = 0
+    for i in range(open_idx, len(code)):
+        if code[i] == "(":
+            depth += 1
+        elif code[i] == ")":
+            depth -= 1
+            if depth == 0:
+                return code[open_idx + 1 : i]
+    return code[open_idx + 1 :]
+
+
 def switch_problems(f: str, code: str) -> list[str]:
     problems = [
         f"{f}:{line_of(code, m.start())}: switch over the architecture outside the mapping files"
-        for m in SWITCH.finditer(code)
-        if SWITCH_OVER_ARCH.search(m.group(1))
+        for m in SWITCH_HEAD.finditer(code)
+        if SWITCH_OVER_ARCH.search(_extract_paren_expr(code, m.end() - 1))
     ]
     problems += [
         f"{f}:{line_of(code, m.start())}: case ArchId:: outside the mapping files" for m in CASE_ARCH.finditer(code)

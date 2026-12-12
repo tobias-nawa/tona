@@ -163,7 +163,7 @@ A file that may ship later (after its license is cleared) is added in two places
 5. **Settings and link:** `~/.config/tona/tona.conf`; links `tona` in `~/.local/bin` into
    `current/bin/tona` (`tona app` launches `current/bin/tona-app`; if not in PATH the installer prints the line for bash, zsh, fish; it edits no profile).
 
-Expected from the base system, not shipped: glibc, libstdc++, libgcc_s, libgomp, OpenSSL. `env -i ldd
+Expected from the base system, not shipped: glibc, libstdc++, libgcc_s (OpenSSL 3 is linked statically; ROCm LLVM `libomp.so` / `libgomp.so.1` is bundled in `runtime/`). `env -i ldd
 versions/<v>/bin/tona-server` must resolve every ROCm library next to the programs.
 
 ## Sources of the LGPL libraries

@@ -40,6 +40,10 @@ def test_conforming_titles_pass(title):
         ("docs: café menu", "non-ASCII"),
         ("fix: " + "x" * 101 + " (#1)", "at most"),
         ("fix:no space (#1)", "is not `type(scope)"),
+        ("fix:  leading space (#1)", "is not `type(scope)"),
+        ("fix:   (#1)", "is not `type(scope)"),
+        ("docs: trailing space  (#1)", "whitespace"),
+        ("fix: trailing space  (#1)", "whitespace"),
     ],
 )
 def test_bad_titles_fail(title, fragment):

@@ -93,6 +93,8 @@ CASES = [
     ("scripts/ab.py", {"py"}),
     ("scripts/ci-windows-toolchain.ps1", {"ci", "py"}),
     ("scripts/release-build-windows.sh", {"shared", "cpp", "py", "windows"}),
+    ("scripts/ci-openssl-windows.sh", {"shared", "cpp", "py", "windows"}),
+    ("scripts/ci-libomp-windows.sh", {"shared", "cpp", "py", "windows"}),
     ("scripts/install.ps1", {"py", "windows"}),
     ("app/ui/index.html", {"app", "py"}),
     ("data/contracts/sync.schema.json", {"app", "py"}),

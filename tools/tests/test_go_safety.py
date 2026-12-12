@@ -21,6 +21,20 @@ def test_rule_a_flags_raw_body_reads_without_deadline():
             "package server\nfunc h(w http.ResponseWriter, r *http.Request) {\n"
             "\tbody := http.MaxBytesReader(w, r.Body, 4096)\n\t_, _ = io.ReadAll(body)\n}\n"
         ),
+        ("package server\nfunc h(w http.ResponseWriter, req *http.Request) {\n\t_, _ = io.ReadAll(req.Body)\n}\n"),
+        (
+            "package server\n"
+            "func h(w http.ResponseWriter, req *http.Request, opt struct{ A int }) struct{ OK bool } {\n"
+            "\t_ = json.NewDecoder(req.Body).Decode(&v)\n\treturn struct{ OK bool }{}\n}\n"
+        ),
+        (
+            "package server\nfunc h(w http.ResponseWriter, r *http.Request) interface{ Close() error } {\n"
+            "\t_, _ = io.ReadAll(r.Body)\n\treturn nil\n}\n"
+        ),
+        (
+            "package server\nvar h = func(w http.ResponseWriter, req *http.Request) {\n"
+            "\t_, _ = io.ReadAll(req.Body)\n}\n"
+        ),
     ]
     for src in cases:
         problems = go_safety.check_file("app/internal/server/handler.go", src)
@@ -67,6 +81,9 @@ def test_rule_b_flags_unescaped_parameterized_like():
         "package knowledge\nconst q = `SELECT k, v FROM meta WHERE k LIKE ?`\n",
         "package knowledge\nconst q = `SELECT * FROM s WHERE a LIKE ? ESCAPE '\\' OR b LIKE ?`\n",
         "package documents\nconst q = `SELECT * FROM docs WHERE name LIKE '%' || ? || '%'`\n",
+        "package documents\nconst q = `SELECT * FROM docs WHERE LOWER(name) LIKE LOWER('%' || ? || '%')`\n",
+        "package documents\nconst q = `SELECT * FROM docs WHERE name LIKE TRIM(LOWER('%' || ? || '%'))`\n",
+        "package documents\nconst q = `SELECT * FROM docs WHERE name LIKE '%' || LOWER(?) || '%'`\n",
     ]
     for src in cases:
         problems = go_safety.check_file("app/internal/documents/query.go", src)
@@ -78,6 +95,9 @@ def test_rule_b_allows_escaped_and_static_like_patterns():
     clean_cases = [
         r"""package documents
 const q = `SELECT * FROM docs WHERE LOWER(sender) LIKE LOWER(?) ESCAPE '\'`
+""",
+        r"""package documents
+const q = `SELECT * FROM docs WHERE LOWER(sender) LIKE LOWER('%' || ? || '%') ESCAPE '\'`
 """,
         r"""package knowledge
 const q = `SELECT * FROM s WHERE LOWER(a) LIKE ? ESCAPE '\' OR LOWER(b) LIKE ? ESCAPE '\'`
