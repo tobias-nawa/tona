@@ -155,12 +155,25 @@ extension OfflineWorkspaceStore {
 
     private func applyResetSnapshot(_ delta: SyncPullResponse) {
         // Replace cached entities on backup restore while preserving pending outbox and uploads.
-        state.todos = SyncMerge.assignMissingSortKeys(delta.todos)
-        var nextNotes: [String: CachedNote] = [:]
-        for note in delta.notes where note.deletedAt == nil {
-            nextNotes[note.path] = note
+        let pendingTodoIDs = Set(state.outbox.filter { $0.kind != .noteSave }.map(\.entityID))
+        let pendingNotePaths = Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID))
+
+        let pendingTodos = state.todos.filter { pendingTodoIDs.contains($0.id) }
+        state.todos = SyncMerge.assignMissingSortKeys(pendingTodos)
+        mergeRemoteTodos(delta.todos)
+
+        var pendingNotes: [String: CachedNote] = [:]
+        for path in pendingNotePaths {
+            if let note = state.notes[path] {
+                pendingNotes[path] = note
+            }
         }
-        state.notes = nextNotes
+        state.notes = pendingNotes
+        mergeRemoteNotes(delta.notes)
+        state.notes = state.notes.filter { path, note in
+            note.deletedAt == nil || pendingNotePaths.contains(path)
+        }
+
         state.documents = delta.documents
             .filter { !$0.isDeleted }
             .sorted { $0.docDate > $1.docDate }
@@ -258,10 +271,10 @@ extension OfflineWorkspaceStore {
     internal func mergeRemoteNotes(_ incoming: [CachedNote]) {
         let pendingNotePaths = Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID))
         for remote in incoming {
+            let hasPending = pendingNotePaths.contains(remote.path)
             if let existing = state.notes[remote.path], remote.text.isEmpty {
                 var merged = existing
-                let hasPending = pendingNotePaths.contains(remote.path)
-                if existing.text.isEmpty {
+                if existing.text.isEmpty && !hasPending {
                     if remote.syncRev > 0 {
                         merged.syncRev = max(existing.syncRev, remote.syncRev)
                     }
@@ -275,11 +288,23 @@ extension OfflineWorkspaceStore {
                     merged.syncRev = remote.syncRev
                     merged.contentRev = remote.contentRev
                 }
-                merged.name = remote.name
+                if !remote.name.isEmpty {
+                    merged.name = remote.name
+                }
                 merged.updatedAt = remote.updatedAt
                 merged.updatedLabel = remote.updatedLabel ?? existing.updatedLabel
                 merged.snippet = remote.snippet ?? existing.snippet
-                merged.deletedAt = remote.deletedAt
+                if !hasPending {
+                    merged.deletedAt = remote.deletedAt
+                }
+                state.notes[remote.path] = merged
+            } else if let existing = state.notes[remote.path], hasPending {
+                var merged = existing
+                if !remote.name.isEmpty {
+                    merged.name = remote.name
+                }
+                merged.updatedLabel = remote.updatedLabel ?? existing.updatedLabel
+                merged.snippet = remote.snippet ?? existing.snippet
                 state.notes[remote.path] = merged
             } else {
                 var next = remote

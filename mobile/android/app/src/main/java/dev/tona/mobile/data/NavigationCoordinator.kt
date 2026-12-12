@@ -44,6 +44,7 @@ internal class NavigationCoordinator(
         detailJob?.cancel()
         detailJob = host.launchSession {
             suspendRunCatching { activeClient.getChat(chatId) }.onSuccess { full ->
+                syncEngine.upsertCachedChat(full)
                 host.state.update { cur ->
                     cur.copy(chats = cur.chats.map { if (it.id == full.id) full else it })
                 }

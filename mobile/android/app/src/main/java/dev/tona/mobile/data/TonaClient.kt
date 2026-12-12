@@ -270,9 +270,10 @@ class TonaClient(
         val syncRev = page["sync_rev"]?.jsonPrimitive?.longOrNull ?: note.syncRev
         val versRoot = suspendRunCatching { getJson(apiUrl("api", "notes", "versions", query = mapOf("path" to note.path))) }.getOrNull()
         val versArr = versRoot?.get("versions") as? JsonArray
+        // Go GET /api/notes/versions returns newest-first; reverse to oldest..newest before numbering v1..vN.
+        val chronological = versArr?.mapNotNull { it as? JsonObject }?.asReversed().orEmpty()
         val versions = buildList {
-            versArr?.forEachIndexed { idx, el ->
-                val vObj = el as? JsonObject ?: return@forEachIndexed
+            chronological.forEachIndexed { idx, vObj ->
                 val vId = vObj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val label = "v${idx + 1} · ${vObj["time"]?.jsonPrimitive?.contentOrNull.orEmpty().take(10)}"
                 add(NoteVersion(id = vId.ifBlank { "v$idx" }, label = label, body = "", loaded = false))

@@ -119,6 +119,11 @@ class SyncEngine(
         cur.copy(documents = updated) to Unit
     }
 
+    suspend fun upsertCachedChat(chat: ChatThread) = mutateSnapshot(durable = false) { cur ->
+        val updated = SyncMerge.upsertChat(cur.chats, CachedChat.fromChatThread(chat))
+        cur.copy(chats = updated) to Unit
+    }
+
     suspend fun upsertTodo(title: String, bucket: String, due: String, listName: String): TodoItem =
         mutateSnapshot { cur -> SyncMutations.upsertTodo(cur, title, bucket, due, listName, clockMs()) }
 

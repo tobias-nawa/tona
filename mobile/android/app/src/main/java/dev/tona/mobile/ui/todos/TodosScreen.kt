@@ -90,7 +90,7 @@ fun TodosScreen(
             state = state,
             onToggle = viewModel::toggleTodo,
             onOpen = viewModel::openTodo,
-            onMove = viewModel::moveTodo,
+            onMove = { id, moveUp, siblingIds -> viewModel.moveTodo(id, moveUp, siblingIds) },
             onDelete = viewModel::deleteTodo,
             modifier = Modifier.weight(1f),
         )
@@ -182,7 +182,7 @@ private fun TodosGroupedList(
     state: TonaUiState,
     onToggle: (String) -> Unit,
     onOpen: (String) -> Unit,
-    onMove: (String, Boolean) -> Unit,
+    onMove: (String, Boolean, List<String>) -> Unit,
     onDelete: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -197,6 +197,7 @@ private fun TodosGroupedList(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
     ) {
         groups.forEach { (header, items) ->
+            val siblingIds = items.map { it.id }
             if (header != null) {
                 item(key = "hdr-$header") {
                     Row(
@@ -217,8 +218,8 @@ private fun TodosGroupedList(
                     canMoveDown = idx < items.lastIndex,
                     onToggle = { onToggle(item.id) },
                     onOpen = { onOpen(item.id) },
-                    onMoveUp = { onMove(item.id, true) },
-                    onMoveDown = { onMove(item.id, false) },
+                    onMoveUp = { onMove(item.id, true, siblingIds) },
+                    onMoveDown = { onMove(item.id, false, siblingIds) },
                     onDelete = { onDelete(item.id) },
                 )
                 HorizontalDivider(color = colors.lineSubtle)

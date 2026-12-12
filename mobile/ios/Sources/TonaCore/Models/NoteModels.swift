@@ -92,6 +92,34 @@ public struct NoteVersion: Codable, Equatable, Hashable, Identifiable, Sendable 
         formatter.dateFormat = "MMM dd, HH:mm"
         return formatter.string(from: time)
     }
+
+    public static let currentSentinelID = "__current__"
+
+    /// Orders raw server versions chronologically (oldest to newest) and appends a Current entry
+    /// at the rightmost index so sliders scrub left (older) to right (Current).
+    public static func chronologicalTimeline(
+        from rawVersions: [NoteVersion],
+        currentLabel: String = "Current"
+    ) -> [NoteVersion] {
+        let filtered = rawVersions.filter { $0.id != currentSentinelID }
+        guard !filtered.isEmpty else { return [] }
+        let ordered: [NoteVersion]
+        if filtered.count >= 2,
+           let first = filtered.first,
+           let last = filtered.last,
+           first.time < last.time {
+            ordered = filtered
+        } else {
+            ordered = Array(filtered.reversed())
+        }
+        let current = NoteVersion(
+            id: currentSentinelID,
+            time: ordered.last?.time ?? Date(),
+            size: ordered.last?.size ?? 0,
+            label: currentLabel
+        )
+        return ordered + [current]
+    }
 }
 
 public struct SearchHit: Codable, Equatable, Hashable, Identifiable, Sendable {

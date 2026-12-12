@@ -262,3 +262,20 @@ public enum ChatStreamEvent: Equatable, Sendable {
     case contextTooLong(message: String, lookbackEnabled: Bool)
     case error(code: String, message: String)
 }
+
+public enum ChatSelectionPolicy: Sendable {
+    /// Preserves the active chat across reconnects/refreshes when it is still present or actively
+    /// streaming; falls back to the first chat only when unselected or deleted.
+    public static func resolveActiveChatID(
+        currentActiveID: String?,
+        refreshedChats: [ChatMeta],
+        isStreaming: Bool
+    ) -> String? {
+        if let currentActiveID {
+            if isStreaming || refreshedChats.contains(where: { $0.id == currentActiveID }) {
+                return currentActiveID
+            }
+        }
+        return refreshedChats.first?.id
+    }
+}

@@ -48,6 +48,10 @@ public struct ChartSpec: Codable, Equatable, Hashable, Sendable {
         self.unit = unit
         self.file = file
     }
+
+    public var isBar: Bool {
+        kind.lowercased() != "line"
+    }
 }
 
 public struct ChartSeries: Codable, Equatable, Hashable, Sendable {

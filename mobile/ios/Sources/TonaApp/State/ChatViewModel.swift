@@ -102,14 +102,13 @@ public final class ChatViewModel: ObservableObject {
                 if let loaded = modelList.first(where: \.isLoaded) ?? modelList.first {
                     activeModelName = loaded.name
                 }
-                chats = chatList
-                try? await offlineStore.cacheRemoteSnapshot(chats: chatList)
-                if let first = chatList.first {
-                    await selectChat(id: first.id, isOnline: true)
+                if isStreaming, let active = activeChat, !chatList.contains(where: { $0.id == active.id }) {
+                    chats = [active.meta] + chatList
                 } else {
-                    activeChat = nil
-                    widgets = []
+                    chats = chatList
                 }
+                try? await offlineStore.cacheRemoteSnapshot(chats: chatList)
+                await reconcileActiveChat(against: chatList, isOnline: true)
                 return
             } catch {
                 // Fall back seamlessly to cached chat history when host is unreachable.
@@ -117,10 +116,29 @@ public final class ChatViewModel: ObservableObject {
         }
 
         let cachedChats = await offlineStore.cachedChats()
-        chats = cachedChats
-        if let first = cachedChats.first {
-            await selectChat(id: first.id, isOnline: false)
+        if isStreaming, let active = activeChat, !cachedChats.contains(where: { $0.id == active.id }) {
+            chats = [active.meta] + cachedChats
+        } else {
+            chats = cachedChats
         }
+        await reconcileActiveChat(against: cachedChats, isOnline: false)
+    }
+
+    private func reconcileActiveChat(against chatList: [ChatMeta], isOnline: Bool) async {
+        if isStreaming, activeChat != nil {
+            return
+        }
+        let targetID = ChatSelectionPolicy.resolveActiveChatID(
+            currentActiveID: activeChat?.id,
+            refreshedChats: chatList,
+            isStreaming: isStreaming
+        )
+        guard let targetID else {
+            activeChat = nil
+            widgets = []
+            return
+        }
+        await selectChat(id: targetID, isOnline: isOnline)
     }
 
     public func selectChat(id: String, isOnline: Bool = true) async {

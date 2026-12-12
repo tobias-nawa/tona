@@ -114,4 +114,15 @@ internal object TonaStateReducers {
             }
         },
     )
+
+    fun resolveActiveChatId(
+        currentActiveId: String?,
+        refreshedChats: List<ChatThread>,
+        isStreaming: Boolean,
+    ): String? {
+        if (currentActiveId != null && (isStreaming || refreshedChats.any { it.id == currentActiveId })) {
+            return currentActiveId
+        }
+        return refreshedChats.firstOrNull()?.id ?: currentActiveId
+    }
 }

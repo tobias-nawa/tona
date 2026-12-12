@@ -88,7 +88,9 @@ internal object TonaRemoteActions {
         return result.fold(
             onSuccess = { (candidate, session) ->
                 val nextBaseUrl = config.info.baseUrl.trimEnd('/')
-                val resetWorkspace = wasOfflineDemo || (previousBaseUrl.isNotEmpty() && previousBaseUrl != nextBaseUrl)
+                val resetWorkspace = wasOfflineDemo ||
+                    previousBaseUrl.isEmpty() ||
+                    !previousBaseUrl.equals(nextBaseUrl, ignoreCase = true)
                 if (resetWorkspace) {
                     syncEngine.clearLocalWorkspace()
                 }
@@ -149,31 +151,32 @@ internal object TonaRemoteActions {
             val todos = suspendRunCatching { activeClient.listTodos() }.getOrDefault(emptyList())
             val docs = suspendRunCatching { activeClient.listDocuments() }.getOrDefault(emptyList())
             val notes = suspendRunCatching { activeClient.listNotes() }.getOrDefault(emptyList())
-            val firstChat = chats.firstOrNull()?.let { c ->
+            val targetChat = state.value.activeChatId?.let { id -> chats.firstOrNull { it.id == id } } ?: chats.firstOrNull()
+            val hydratedChat = targetChat?.let { c ->
                 suspendRunCatching { activeClient.getChat(c.id) }.getOrDefault(c)
             }
-            val mergedChats = if (firstChat != null) listOf(firstChat) + chats.drop(1) else chats
+            val mergedChats = if (hydratedChat != null) {
+                chats.map { if (it.id == hydratedChat.id) hydratedChat else it }
+            } else {
+                chats
+            }
             if (todos.isNotEmpty() || notes.isNotEmpty() || docs.isNotEmpty() || mergedChats.isNotEmpty()) {
-                syncEngine.mergeRemoteRefresh(
-                    todos = todos,
-                    notes = notes,
-                    documents = docs,
-                    chats = mergedChats,
-                )
+                syncEngine.mergeRemoteRefresh(todos = todos, notes = notes, documents = docs, chats = mergedChats)
             }
             val modelName = models.firstOrNull { it.loaded }?.name
                 ?: models.firstOrNull()?.name
                 ?: state.value.activeModel
             state.update {
+                val nextChats = if (mergedChats.isEmpty()) {
+                    it.chats
+                } else {
+                    mergeChatsPreservingDetails(it.chats, mergedChats, it.isStreaming, it.activeChatId)
+                }
                 it.copy(
                     models = models.ifEmpty { it.models },
                     activeModel = modelName,
-                    chats = if (mergedChats.isEmpty()) {
-                        it.chats
-                    } else {
-                        mergeChatsPreservingDetails(it.chats, mergedChats, it.isStreaming, it.activeChatId)
-                    },
-                    activeChatId = firstChat?.id ?: it.activeChatId,
+                    chats = nextChats,
+                    activeChatId = TonaStateReducers.resolveActiveChatId(it.activeChatId, nextChats, it.isStreaming),
                     todos = syncEngine.visibleTodos(),
                     documents = syncEngine.visibleDocuments(),
                     notes = syncEngine.visibleNotes(),
@@ -186,11 +189,12 @@ internal object TonaRemoteActions {
 
     suspend fun streamLiveMessage(
         activeClient: TonaClient,
+        syncEngine: SyncEngine,
         prompt: String,
         state: MutableStateFlow<TonaUiState>,
         streamingText: MutableStateFlow<String>,
     ) {
-        val chatId = ensureLiveChat(activeClient, prompt, state) ?: return
+        val chatId = ensureLiveChat(activeClient, syncEngine, prompt, state) ?: return
         val stamp = System.currentTimeMillis().toString()
         val userMsg = ChatMessage(id = "u-$stamp", role = "user", text = prompt)
         val draftMsg = ChatMessage(id = "a-$stamp", role = "assistant", streaming = true)
@@ -206,8 +210,12 @@ internal object TonaRemoteActions {
             state.update {
                 TonaStateReducers.updateStreaming(it, chatId, draftMsg.id, full, false).copy(isStreaming = false)
             }
-            suspendRunCatching { activeClient.getChat(chatId) }.onSuccess { synced ->
+            val synced = suspendRunCatching { activeClient.getChat(chatId) }.getOrNull()
+            if (synced != null) {
+                syncEngine.upsertCachedChat(synced)
                 state.update { cur -> cur.copy(chats = cur.chats.map { if (it.id == synced.id) synced else it }) }
+            } else {
+                state.value.chats.firstOrNull { it.id == chatId }?.let { syncEngine.upsertCachedChat(it) }
             }
         } catch (err: CancellationException) {
             val partial = streamingText.value
@@ -227,15 +235,17 @@ internal object TonaRemoteActions {
 
     private suspend fun ensureLiveChat(
         activeClient: TonaClient,
+        syncEngine: SyncEngine,
         prompt: String,
         state: MutableStateFlow<TonaUiState>,
     ): String? {
         state.value.activeChatId?.let { return it }
-        return suspendRunCatching { activeClient.createChat(prompt.take(48)) }.onSuccess { created ->
-            state.update { cur -> cur.copy(chats = listOf(created) + cur.chats, activeChatId = created.id) }
-        }.onFailure { err ->
-            state.update { it.copy(errorMessage = err.message) }
-        }.getOrNull()?.id
+        val created = suspendRunCatching { activeClient.createChat(prompt.take(48)) }
+            .onFailure { err -> state.update { it.copy(errorMessage = err.message) } }
+            .getOrNull() ?: return null
+        syncEngine.upsertCachedChat(created)
+        state.update { cur -> cur.copy(chats = listOf(created) + cur.chats.filterNot { it.id == created.id }, activeChatId = created.id) }
+        return created.id
     }
 
     suspend fun uploadOrQueueDocument(

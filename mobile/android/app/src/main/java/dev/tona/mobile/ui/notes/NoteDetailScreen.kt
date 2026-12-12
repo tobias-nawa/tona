@@ -86,15 +86,29 @@ fun NoteDetailScreen(
             showHistory = showHistory,
             editing = editing,
             onBack = { viewModel.openNote(null) },
-            onToggleHistory = { showHistory = !showHistory },
+            onToggleHistory = {
+                if (showHistory) {
+                    showHistory = false
+                    versionIdx = maxIdx
+                    if (!editing) {
+                        draftBody = note.versions.getOrNull(maxIdx)?.body.orEmpty()
+                    }
+                } else {
+                    showHistory = true
+                }
+            },
             onToggleEdit = {
                 if (editing) {
                     editing = false
                     if (draftBody != editBaselineBody) {
-                        viewModel.saveNoteBody(note.id, versionIdx, draftBody)
+                        viewModel.saveNoteBody(note.id, maxIdx, draftBody)
                     }
                 } else {
-                    editBaselineBody = draftBody
+                    showHistory = false
+                    versionIdx = maxIdx
+                    val latestBody = note.versions.getOrNull(maxIdx)?.body.orEmpty()
+                    draftBody = latestBody
+                    editBaselineBody = latestBody
                     editing = true
                 }
             },

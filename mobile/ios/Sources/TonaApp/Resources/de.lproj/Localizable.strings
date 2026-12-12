@@ -146,6 +146,7 @@
 "notes.searchPlaceholder" = "Chats, Notizen, Dokumente suchen\U2026";
 "notes.recent" = "Letzte Notizen";
 "notes.versionHistory" = "Verlauf";
+"notes.versionCurrent" = "Aktuell";
 "notes.edit" = "Bearbeiten";
 "notes.noMatches" = "Keine Treffer gefunden.";
 "notes.conflictTitle" = "Parallele Bearbeitung gesichert";

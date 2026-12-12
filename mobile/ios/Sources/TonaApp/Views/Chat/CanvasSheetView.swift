@@ -102,7 +102,7 @@ private struct ChartWidgetCard: View {
         let categories = chart?.categories ?? []
         let values = chart?.series.first?.values ?? []
         let maxVal = max((values.max() ?? 1) * 1.15, 1.0)
-        let isBar = chart?.spec.kind == "bar"
+        let isBar = chart?.spec.isBar ?? true
 
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
