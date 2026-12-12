@@ -12,6 +12,8 @@ import (
 	"image/png"
 	"testing"
 	"time"
+
+	"github.com/tobias-nawa/tona/parse/internal/doc"
 )
 
 // syntheticScannedJPEG builds a valid single-page PDF containing an embedded JPEG XObject and zero text operators.
@@ -156,11 +158,13 @@ func TestExtractXObjectImagesLinearOnRepeatedSubtype(t *testing.T) {
 		t.Fatalf("ExtractXObjectImages took %v on 1 MiB repeated /Subtype; want < 200ms", elapsed)
 	}
 
-	// Also verify repeated /Subtype /Image >> stream without endstream stays linear.
+	// Also verify repeated /Subtype /Image >> stream without endstream stays linear across
+	// inputs larger than the per-stream search window (doc.MaxPageImageBytes + 64).
+	const streamTargetSize = 4 << 20
 	streamToken := []byte("<< /Subtype /Image >> stream ")
 	var streamBuf bytes.Buffer
-	streamBuf.Grow(targetSize + len(streamToken))
-	for streamBuf.Len() < targetSize {
+	streamBuf.Grow(streamTargetSize + len(streamToken))
+	for streamBuf.Len() < streamTargetSize {
 		streamBuf.Write(streamToken)
 	}
 	start2 := time.Now()
@@ -170,6 +174,28 @@ func TestExtractXObjectImagesLinearOnRepeatedSubtype(t *testing.T) {
 		t.Fatalf("expected 0 images for unterminated streams, got %d", len(imgs2))
 	}
 	if elapsed2 >= 200*time.Millisecond {
-		t.Fatalf("ExtractXObjectImages took %v on 1 MiB unterminated streams; want < 200ms", elapsed2)
+		t.Fatalf("ExtractXObjectImages took %v on 4 MiB unterminated streams; want < 200ms", elapsed2)
+	}
+
+	// Verify an "endstream" marker straddling the watermark boundary past 2 MiB is still extracted.
+	jpgPDF := syntheticScannedJPEG(t, 64, 48)
+	endstreamIdx := bytes.Index(jpgPDF, []byte("endstream"))
+	if endstreamIdx < 0 {
+		t.Fatal("syntheticScannedJPEG missing endstream marker")
+	}
+	// Place the valid JPEG so its endstream starts 4 bytes before the first stream's searchEnd.
+	firstSearchEnd := len(streamToken) + doc.MaxPageImageBytes + 64
+	padLen := firstSearchEnd - 4 - len(streamToken) - endstreamIdx
+	if padLen <= 0 {
+		t.Fatalf("unexpected padLen=%d", padLen)
+	}
+	var boundaryBuf bytes.Buffer
+	boundaryBuf.Grow(len(streamToken) + padLen + len(jpgPDF))
+	boundaryBuf.Write(streamToken)
+	boundaryBuf.Write(bytes.Repeat([]byte(" "), padLen))
+	boundaryBuf.Write(jpgPDF)
+	imgs3 := ExtractXObjectImages(boundaryBuf.Bytes())
+	if len(imgs3) != 1 || imgs3[0].Mime != "image/jpeg" || imgs3[0].Width != 64 || imgs3[0].Height != 48 {
+		t.Fatalf("JPEG past 2 MiB watermark boundary not extracted: got %d images", len(imgs3))
 	}
 }

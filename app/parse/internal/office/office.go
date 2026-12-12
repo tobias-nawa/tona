@@ -88,6 +88,10 @@ func ParseODT(data []byte) (*doc.Result, error) {
 	return singlePageResult("odt", txt), nil
 }
 
+// maxODPSlides caps the number of slides extracted from one ODP presentation so empty
+// <draw:page/> elements cannot grow the Pages slice without bound.
+const maxODPSlides = 10_000
+
 // ParseODP extracts slides and speaker notes from a LibreOffice Impress .odp file.
 func ParseODP(data []byte) (*doc.Result, error) {
 	raw, err := openODF(data)
@@ -151,6 +155,10 @@ func (c *odpCollector) onEnd(local string) bool {
 		return false
 	}
 	c.inSlide = false
+	if len(c.res.Pages) >= maxODPSlides {
+		c.res.Truncated = true
+		return true
+	}
 	t := strings.TrimSpace(c.cur.String())
 	if err := c.budget.Text(len(t)); err != nil {
 		c.res.Truncated = true

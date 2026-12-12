@@ -16,7 +16,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/migrate"
 )
 
-const schemaVersion = 3
+const schemaVersion = 4
 
 // Limits for user-supplied fields and daily safety caps (#287, #292).
 const (
@@ -221,7 +221,95 @@ func schemaSteps() []migrate.Step {
 				})
 			},
 		},
+		{
+			Version: 4,
+			Name:    "fixed_width_utc_timestamps",
+			Up: func(tx *sql.Tx) error {
+				jobCols := []string{"dtstart", "due_at", "snoozed_until", "last_run_at", "claimed_until", "created_at", "updated_at"}
+				if err := normalizeTimestampCols(tx, "jobs", "id", jobCols); err != nil {
+					return err
+				}
+				return normalizeTimestampCols(tx, "schedule_runs", "run_id", []string{"started_at", "finished_at", "undone_at"})
+			},
+		},
 	}
+}
+
+type tsRowUpdate struct {
+	pk   string
+	vals []any
+}
+
+// normalizeTimestampCols rewrites legacy variable-width RFC3339Nano values to fixed-width UTC
+// strings so SQLite TEXT equality and ordering match chronological order.
+func normalizeTimestampCols(tx *sql.Tx, table, pkCol string, cols []string) error {
+	rows, err := tx.Query("SELECT " + pkCol + ", " + strings.Join(cols, ", ") + " FROM " + table)
+	if err != nil {
+		return err
+	}
+	updates, err := collectNormalizedTimestamps(rows, len(cols))
+	// Close cursor before running UPDATE on the same single-connection tx.
+	_ = rows.Close()
+	if err != nil {
+		return err
+	}
+	if len(updates) == 0 {
+		return nil
+	}
+	sets := make([]string, len(cols))
+	for i, c := range cols {
+		sets[i] = c + " = ?"
+	}
+	stmt := "UPDATE " + table + " SET " + strings.Join(sets, ", ") + " WHERE " + pkCol + " = ?"
+	for _, u := range updates {
+		args := append(u.vals, u.pk)
+		if _, err := tx.Exec(stmt, args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func collectNormalizedTimestamps(rows *sql.Rows, nCols int) ([]tsRowUpdate, error) {
+	var updates []tsRowUpdate
+	raw := make([]string, nCols)
+	dest := make([]any, nCols+1)
+	var pk string
+	dest[0] = &pk
+	for i := range raw {
+		dest[i+1] = &raw[i]
+	}
+	for rows.Next() {
+		if err := rows.Scan(dest...); err != nil {
+			return nil, err
+		}
+		if vals, changed := normalizeRowTimestamps(raw); changed {
+			updates = append(updates, tsRowUpdate{pk: pk, vals: vals})
+		}
+	}
+	return updates, rows.Err()
+}
+
+func normalizeRowTimestamps(raw []string) ([]any, bool) {
+	vals := make([]any, len(raw))
+	changed := false
+	for i, s := range raw {
+		if s == "" {
+			vals[i] = ""
+			continue
+		}
+		t, err := time.Parse(time.RFC3339Nano, s)
+		if err != nil {
+			vals[i] = s
+			continue
+		}
+		norm := fmtTime(t)
+		vals[i] = norm
+		if norm != s {
+			changed = true
+		}
+	}
+	return vals, changed
 }
 
 // Job is one entry in the Scheduled list.
