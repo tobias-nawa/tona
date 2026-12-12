@@ -16,12 +16,22 @@ type ingestOpts struct {
 	checkVersion bool
 	scope        string
 	scopeOwner   string
+	excludeDupID string
 	locked       bool
 }
 
 type processOpts struct {
-	summary string
-	locked  bool
+	summary      string
+	excludeDupID string
+	locked       bool
+}
+
+type standaloneIngestReq struct {
+	origName     string
+	data         []byte
+	scope        string
+	scopeOwner   string
+	excludeDupID string
 }
 
 // Ingest stores the original untouched file in Inbox/, extracts text with page positions, proposes fields,
@@ -31,11 +41,12 @@ func (s *Store) Ingest(ctx context.Context, origName string, data []byte, parser
 	return s.ingestWithOptions(ctx, origName, data, parser, ingestOpts{checkVersion: true, scope: ScopeShared})
 }
 
-func (s *Store) ingestStandaloneLocked(ctx context.Context, origName string, data []byte, parser Parser, scope, scopeOwner string) (Document, error) {
-	return s.ingestWithOptions(ctx, origName, data, parser, ingestOpts{
+func (s *Store) ingestStandaloneLocked(ctx context.Context, req standaloneIngestReq, parser Parser) (Document, error) {
+	return s.ingestWithOptions(ctx, req.origName, req.data, parser, ingestOpts{
 		checkVersion: false,
-		scope:        scope,
-		scopeOwner:   strings.TrimSpace(scopeOwner),
+		scope:        req.scope,
+		scopeOwner:   strings.TrimSpace(req.scopeOwner),
+		excludeDupID: req.excludeDupID,
 		locked:       true,
 	})
 }
@@ -136,7 +147,7 @@ func (s *Store) insertAndProcess(ctx context.Context, cleanName string, data []b
 	if pre.preErr != nil {
 		return s.failDoc(d, normalizeParserError(pre.preErr))
 	}
-	runOpts := processOpts{summary: "Initial read", locked: pre.opts.locked}
+	runOpts := processOpts{summary: "Initial read", excludeDupID: pre.opts.excludeDupID, locked: pre.opts.locked}
 	if len(pre.pages) > 0 || pre.preParsed != nil {
 		pages := pre.pages
 		if len(pages) == 0 && pre.preParsed != nil {
@@ -184,7 +195,7 @@ func (s *Store) processPages(ctx context.Context, d Document, data []byte, pages
 	populatePreviewMeta(&d)
 	fullText := joinPageText(d.Pages)
 	d.textSimHash, _ = TextSimHash(fullText)
-	s.applyExtraction(ctx, &d, fullText, meta)
+	s.applyExtraction(ctx, &d, fullText, meta, opts.excludeDupID)
 	if ocrDegraded {
 		d.Uncertain = cleanList(append(d.Uncertain, "ocr"))
 	}
@@ -254,7 +265,7 @@ func (s *Store) failDoc(d Document, err error) (Document, error) {
 	return d, nil
 }
 
-func (s *Store) applyExtraction(ctx context.Context, d *Document, fullText string, meta *extract.StructuredMeta) {
+func (s *Store) applyExtraction(ctx context.Context, d *Document, fullText string, meta *extract.StructuredMeta, excludeDupID string) {
 	schemas, _ := s.Schemas()
 	prop := proposeFields(d.OrigName, d.Pages)
 	raw := heuristicRawFields(prop, fullText)
@@ -310,7 +321,7 @@ func (s *Store) applyExtraction(ctx context.Context, d *Document, fullText strin
 	}
 	d.Fields = fields
 	syncTopLevelFromFields(d, fields)
-	finalizeUncertain(s, d, fullText, &uncert)
+	finalizeUncertain(s, d, fullText, &uncert, excludeDupID)
 }
 
 func applyModelResponse(d *Document, resp ExtractResponse, fullText string, raw *map[string]string) {
@@ -365,7 +376,7 @@ func markRuleDeadlineGrounded(fields []FieldValue, uncert *[]string, rule string
 	}
 }
 
-func finalizeUncertain(s *Store, d *Document, fullText string, uncert *[]string) {
+func finalizeUncertain(s *Store, d *Document, fullText string, uncert *[]string, excludeDupID string) {
 	if d.DocType == "Other" {
 		*uncert = append(*uncert, "doc_type")
 	}
@@ -375,7 +386,7 @@ func finalizeUncertain(s *Store, d *Document, fullText string, uncert *[]string)
 	if d.VersionOf != "" {
 		s.populateVersionOfMeta(d)
 		*uncert = append(*uncert, "possible_version")
-	} else if dup, ok := s.findDuplicate(d.ID, d.SHA256, fullText); ok {
+	} else if dup, ok := s.findDuplicate(d.ID, excludeDupID, d.SHA256, fullText); ok {
 		d.DuplicateOf = dup.DocID
 		d.DuplicateKind = dup.Kind
 		d.DuplicateScore = dup.Score

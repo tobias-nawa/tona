@@ -30,6 +30,8 @@ type validatedMove struct {
 
 // ApplyReorganize validates every move, relocates files on disk atomically with version snapshots, and records one batch.
 func (s *Store) ApplyReorganize(moves []ReorgMove, preferences string) (ReorgApplyResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	validated, err := s.validateReorgMoves(moves)
 	if err != nil {
 		return ReorgApplyResult{}, err
@@ -54,6 +56,7 @@ func (s *Store) ApplyReorganize(moves []ReorgMove, preferences string) (ReorgApp
 		VALUES(?,?,?,?,?,?)`,
 		batchID, newPref, curSettings.FilingPreferences, string(rawMoves), now, "",
 	); err != nil {
+		s.rollbackAppliedMoves(applied)
 		return ReorgApplyResult{}, err
 	}
 	if newPref != curSettings.FilingPreferences {
@@ -113,6 +116,7 @@ func (s *Store) executeReorgMoves(validated []validatedMove) ([]appliedReorgMove
 		d.Version++
 		d.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 		if err := s.saveDoc(d); err != nil {
+			s.rollbackRelocatedFile(d.RelPath, rec.PrevRelPath)
 			s.rollbackAppliedMoves(applied)
 			return nil, err
 		}
@@ -120,6 +124,16 @@ func (s *Store) executeReorgMoves(validated []validatedMove) ([]appliedReorgMove
 		applied = append(applied, rec)
 	}
 	return applied, nil
+}
+
+func (s *Store) rollbackRelocatedFile(curRel, prevRel string) {
+	if curRel == prevRel || prevRel == "" {
+		return
+	}
+	oldDir := path.Dir(strings.ReplaceAll(curRel, "\\", "/"))
+	if _, err := s.moveFile(curRel, prevRel); err == nil {
+		s.removeEmptyParentsRel(oldDir)
+	}
 }
 
 func (s *Store) rollbackAppliedMoves(applied []appliedReorgMove) {
@@ -130,8 +144,10 @@ func (s *Store) rollbackAppliedMoves(applied []appliedReorgMove) {
 			continue
 		}
 		if rec.NewRelPath != rec.PrevRelPath {
+			oldDir := path.Dir(strings.ReplaceAll(d.RelPath, "\\", "/"))
 			if moved, err := s.moveFile(d.RelPath, rec.PrevRelPath); err == nil {
 				d.RelPath = moved
+				s.removeEmptyParentsRel(oldDir)
 			}
 		}
 		d.Folder = rec.PrevFolder
@@ -142,6 +158,8 @@ func (s *Store) rollbackAppliedMoves(applied []appliedReorgMove) {
 
 // UndoReorganize reverts an entire reorganization batch atomically, restoring folders, files, and preferences.
 func (s *Store) UndoReorganize(batchID string) (ReorgApplyResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	id, prevPref, movesJSON, err := s.loadReorgBatch(batchID)
 	if err != nil {
 		return ReorgApplyResult{}, err

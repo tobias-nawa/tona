@@ -100,6 +100,10 @@ func (d *Daemon) ResumeStores() error {
 	if pol != nil {
 		d.cfg.Policy = pol
 	}
+	d.mu.Lock()
+	clear(d.dispatched)
+	clear(d.notifiedDue)
+	d.mu.Unlock()
 	d.storesPaused = false
 	return nil
 }

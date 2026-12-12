@@ -116,12 +116,16 @@ func (d *Daemon) claimAgentDispatch(store *schedule.Store, j schedule.Job, now t
 	return true
 }
 
-func (d *Daemon) unclaimAgentDispatch(store *schedule.Store, j schedule.Job) {
+func (d *Daemon) clearDispatched(j schedule.Job) {
 	d.mu.Lock()
 	if prev, ok := d.dispatched[j.ID]; ok && prev.Equal(j.DueAt) {
 		delete(d.dispatched, j.ID)
 	}
 	d.mu.Unlock()
+}
+
+func (d *Daemon) unclaimAgentDispatch(store *schedule.Store, j schedule.Job) {
+	d.clearDispatched(j)
 	if store != nil {
 		_ = store.ReleaseJobClaim(j.ID, d.owner)
 	}
@@ -158,25 +162,28 @@ func (d *Daemon) defaultRunJob(ctx context.Context, job schedule.Job) (schedule.
 func (d *Daemon) runAndNotifyAgentJob(ctx context.Context, job schedule.Job) {
 	store, release, ok := d.acquireStore()
 	if !ok {
+		d.clearDispatched(job)
 		return
 	}
 	defer release()
 	if err := d.cfg.EnsureEngine(ctx); err != nil {
 		log.Printf("agentd: engine unavailable for job %s (%q): %v", job.ID, job.Title, err)
-		_, _, _ = store.RecordRunHistory(job.ID, schedule.RunResult{
+		if _, _, recErr := store.RecordRunHistory(job.ID, schedule.RunResult{
 			StartedAt: d.now().UTC(),
 			At:        d.now().UTC(),
 			Model:     job.Model,
 			Status:    "error",
 			Summary:   "Could not reach or start Tona engine: " + err.Error(),
-		})
+		}); recErr != nil {
+			d.clearDispatched(job)
+		}
 		_ = store.ReleaseJobClaim(job.ID, d.owner)
 		return
 	}
 	_, rec, err := d.cfg.JobRunner(ctx, job)
 	if err != nil {
 		log.Printf("agentd: job %s (%q) failed: %v", job.ID, job.Title, err)
-		_ = store.ReleaseJobClaim(job.ID, d.owner)
+		d.unclaimAgentDispatch(store, job)
 	}
 	if d.cfg.Notifier == nil {
 		return

@@ -3,6 +3,7 @@
 package server
 
 import (
+	"errors"
 	"log"
 	"net/http"
 
@@ -38,6 +39,10 @@ func (s *api) webSearchSetSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.cfg.WebSearch.Settings.Set(websearch.Settings{AutoApproveSearch: body.AutoApproveSearch}); err != nil {
+		if errors.Is(err, websearch.ErrUnsupportedSettingsVersion) {
+			writeError(w, http.StatusConflict, "unsupported_settings_version", "Web search settings file uses a newer schema version and cannot be overwritten.")
+			return
+		}
 		log.Printf("web search settings: %v", err)
 		writeError(w, http.StatusInternalServerError, "store", "tona-app could not save web search settings.")
 		return

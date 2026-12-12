@@ -159,8 +159,14 @@ func (s *Store) reconcileVirtualTodos() error {
 	if !needed {
 		return nil
 	}
-	liveNotes := s.scanNoteTodos(ns, now)
-	liveDocs := scanDocumentTodos(ds, now)
+	liveNotes, err := s.scanNoteTodos(ns, now)
+	if err != nil {
+		return err
+	}
+	liveDocs, err := scanDocumentTodos(ds, now)
+	if err != nil {
+		return err
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -313,31 +319,10 @@ func (s *Store) liveVirtualTodoRevsLocked() (map[string]int64, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) mergeVirtualDeltas(outMap map[string]Todo, liveRevs map[string]int64, gone []deletedEntityInfo, now time.Time) {
+func (s *Store) mergeVirtualDeltas(outMap map[string]Todo, liveRevs map[string]int64, gone []deletedEntityInfo, now time.Time) error {
 	if len(liveRevs) > 0 {
-		s.mu.Lock()
-		ns, ds := s.notes, s.docs
-		stored, _ := s.loadStoredLocked(now)
-		s.mu.Unlock()
-		byID := make(map[string]storedRow, len(stored))
-		for _, r := range stored {
-			byID[r.todo.ID] = r
-		}
-		for _, nt := range s.scanNoteTodos(ns, now) {
-			if rev, ok := liveRevs[nt.ID]; ok {
-				if merged, vis := mergeVirtual(nt, byID[nt.ID], true, now); vis {
-					merged.SyncRev = max(merged.SyncRev, rev)
-					outMap[merged.ID] = merged
-				}
-			}
-		}
-		for _, dt := range scanDocumentTodos(ds, now) {
-			if rev, ok := liveRevs[dt.ID]; ok {
-				if merged, vis := mergeVirtual(dt, byID[dt.ID], false, now); vis {
-					merged.SyncRev = max(merged.SyncRev, rev)
-					outMap[merged.ID] = merged
-				}
-			}
+		if err := s.mergeLiveVirtualDeltas(outMap, liveRevs, now); err != nil {
+			return err
 		}
 	}
 	for _, g := range gone {
@@ -353,13 +338,42 @@ func (s *Store) mergeVirtualDeltas(outMap map[string]Todo, liveRevs map[string]i
 			delAt = now.UTC().Format(time.RFC3339)
 		}
 		outMap[g.id] = Todo{
-			ID:         g.id,
-			SourceKind: kind,
-			Scope:      ScopeShared,
-			Subtasks:   []Subtask{},
-			DeletedAt:  delAt,
-			SyncRev:    g.syncRev,
-			UpdatedAt:  now,
+			ID: g.id, SourceKind: kind, Scope: ScopeShared, Subtasks: []Subtask{},
+			DeletedAt: delAt, SyncRev: g.syncRev, UpdatedAt: now,
+		}
+	}
+	return nil
+}
+
+func (s *Store) mergeLiveVirtualDeltas(outMap map[string]Todo, liveRevs map[string]int64, now time.Time) error {
+	s.mu.Lock()
+	ns, ds := s.notes, s.docs
+	stored, _ := s.loadStoredLocked(now)
+	s.mu.Unlock()
+	byID := make(map[string]storedRow, len(stored))
+	for _, r := range stored {
+		byID[r.todo.ID] = r
+	}
+	liveNotes, err := s.scanNoteTodos(ns, now)
+	if err != nil {
+		return err
+	}
+	mergeLiveVirtualSlice(outMap, liveNotes, liveRevs, byID, true, now)
+	liveDocs, err := scanDocumentTodos(ds, now)
+	if err != nil {
+		return err
+	}
+	mergeLiveVirtualSlice(outMap, liveDocs, liveRevs, byID, false, now)
+	return nil
+}
+
+func mergeLiveVirtualSlice(outMap map[string]Todo, items []Todo, liveRevs map[string]int64, byID map[string]storedRow, doneFromLive bool, now time.Time) {
+	for _, item := range items {
+		if rev, ok := liveRevs[item.ID]; ok {
+			if merged, vis := mergeVirtual(item, byID[item.ID], doneFromLive, now); vis {
+				merged.SyncRev = max(merged.SyncRev, rev)
+				outMap[merged.ID] = merged
+			}
 		}
 	}
 }

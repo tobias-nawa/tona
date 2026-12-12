@@ -130,11 +130,11 @@ func hammingHex(a, b string) int {
 }
 
 // findDuplicate checks exact SHA-256 content hash first, then normalized text near-duplicate similarity (#283).
-func (s *Store) findDuplicate(excludeID, sha256Hex, fullText string) (DuplicateMatch, bool) {
+func (s *Store) findDuplicate(excludeID, excludeParentID, sha256Hex, fullText string) (DuplicateMatch, bool) {
 	var exactID string
 	err := s.db.QueryRow(
-		`SELECT id FROM documents WHERE sha256 = ? AND id != ? AND scope != 'local' ORDER BY created_at ASC LIMIT 1`,
-		sha256Hex, excludeID,
+		`SELECT id FROM documents WHERE sha256 = ? AND id != ? AND id != ? AND scope != 'local' ORDER BY created_at ASC LIMIT 1`,
+		sha256Hex, excludeID, excludeParentID,
 	).Scan(&exactID)
 	if err == nil && exactID != "" {
 		return DuplicateMatch{DocID: exactID, Kind: DuplicateExactHash, Score: 1.0}, true
@@ -148,13 +148,13 @@ func (s *Store) findDuplicate(excludeID, sha256Hex, fullText string) (DuplicateM
 	if len(tokens) < 12 {
 		threshold = nearDupJaccardShort
 	}
-	return s.findNearTextDuplicate(excludeID, simHex, shingles, threshold)
+	return s.findNearTextDuplicate(excludeID, excludeParentID, simHex, shingles, threshold)
 }
 
-func (s *Store) findNearTextDuplicate(excludeID, simHex string, shingles []string, threshold float64) (DuplicateMatch, bool) {
+func (s *Store) findNearTextDuplicate(excludeID, excludeParentID, simHex string, shingles []string, threshold float64) (DuplicateMatch, bool) {
 	rows, err := s.db.Query(
-		`SELECT id, text_simhash FROM documents WHERE id != ? AND text_simhash != '' AND scope != 'local' ORDER BY created_at ASC`,
-		excludeID,
+		`SELECT id, text_simhash FROM documents WHERE id != ? AND id != ? AND text_simhash != '' AND scope != 'local' ORDER BY created_at ASC`,
+		excludeID, excludeParentID,
 	)
 	if err != nil {
 		return DuplicateMatch{}, false

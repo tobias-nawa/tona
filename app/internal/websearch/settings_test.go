@@ -4,6 +4,7 @@ package websearch
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -88,4 +89,24 @@ func TestWebSearchSettingsLegacyAndFutureVersions(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("set_fails_closed_on_future_version", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "web-search.json")
+		st, err := OpenSettings(path)
+		if err != nil {
+			t.Fatalf("OpenSettings empty: %v", err)
+		}
+		futureRaw := `{"version":99,"auto_approve_search":true}`
+		if err := os.WriteFile(path, []byte(futureRaw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err = st.Set(Settings{AutoApproveSearch: false})
+		if !errors.Is(err, ErrUnsupportedSettingsVersion) {
+			t.Fatalf("Set err = %v, want ErrUnsupportedSettingsVersion", err)
+		}
+		after, err := os.ReadFile(path)
+		if err != nil || string(after) != futureRaw {
+			t.Fatalf("web-search.json modified on failed Set: err=%v got=%q", err, string(after))
+		}
+	})
 }

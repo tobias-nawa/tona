@@ -4,7 +4,9 @@
 package todos
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -50,19 +52,19 @@ func (c *noteTodoCache) reset() {
 }
 
 // scan returns all shared note checkbox todos, refreshing only notes whose (path, rev) stamp changed when ns.Gen() advances.
-func (c *noteTodoCache) scan(ns *notes.Store, now time.Time) []Todo {
+func (c *noteTodoCache) scan(ns *notes.Store, now time.Time) ([]Todo, error) {
 	if ns == nil {
-		return nil
+		return nil, nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	gen := ns.Gen()
 	if !c.valid || c.store != ns || c.gen != gen {
 		if err := c.refreshLocked(ns, gen); err != nil {
-			return nil
+			return nil, err
 		}
 	}
-	return materializeNoteTodos(c.pages, now)
+	return materializeNoteTodos(c.pages, now), nil
 }
 
 func (c *noteTodoCache) refreshLocked(ns *notes.Store, gen uint64) error {
@@ -81,7 +83,10 @@ func (c *noteTodoCache) refreshLocked(ns *notes.Store, gen uint64) error {
 		}
 		text, err := ns.ReadSharedText(st.Path)
 		if err != nil {
-			continue
+			if errors.Is(err, notes.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return err
 		}
 		next[st.Path] = cachedNotePage{
 			rev:   st.Rev,
