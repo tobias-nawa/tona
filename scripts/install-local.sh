@@ -81,7 +81,7 @@ if [ "$dry_run" -eq 1 ]; then
     printf 'dry-run: current=%s/current -> versions/dev\n' "$install_dir"
     printf 'dry-run: bin_dir=%s (symlinks: tona, tona-app, tona-agent)\n' "$bin_dir"
     if [ "$no_build" -eq 0 ]; then
-        if [ "$os" = Linux ]; then
+        if [ "$os" = Linux ] || [ "$os" = Darwin ]; then
             printf 'dry-run: would run just build, just app, just agent, just parse\n'
         else
             printf 'dry-run: would run just build, just app, just agent\n'
@@ -100,7 +100,7 @@ if [ "$no_build" -eq 0 ]; then
         just app
         echo "== Building tona-agent (just agent)"
         just agent
-        if [ "$os" = Linux ]; then
+        if [ "$os" = Linux ] || [ "$os" = Darwin ]; then
             echo "== Building tona-parse (just parse)"
             just parse
         fi

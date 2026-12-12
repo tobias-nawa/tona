@@ -227,6 +227,10 @@ void test_autostart_on_macos_writes_the_launch_agent() {
     EXPECT(tona::install::set_agent_autostart(false, env.root, true, false, [](const std::string&) {}).empty());
     EXPECT(has(rig.calls(), "systemctl --user enable tona-agent"));
     EXPECT(tona::install::agent_autostart_on(false));
+    EXPECT(tona::install::set_agent_autostart(false, env.root, false, false, [](const std::string&) {}).empty());
+    EXPECT(has(rig.calls(), "systemctl --user disable tona-agent\n"));
+    EXPECT(tona::install::set_agent_autostart(false, env.root, false, true, [](const std::string&) {}).empty());
+    EXPECT(has(rig.calls(), "systemctl --user disable --now tona-agent\n"));
 }
 
 void test_autostart_macos_bootstrap_retry_and_user_fallback() {
@@ -429,7 +433,7 @@ void test_uninstall_cleans_up_tona_agent() {
         Io io{&r.out, &r.err, nullptr};
         EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
         EXPECT(!fs::exists(units / "tona-server.service") && !fs::exists(units / "tona-agent.service"));
-        EXPECT(has(r.calls(), "systemctl --user disable tona-agent"));
+        EXPECT(has(r.calls(), "systemctl --user disable --now tona-agent"));
         EXPECT(has(r.calls(), "systemctl --user daemon-reload"));
     }
     // Linux without systemd: still removes both unit files without calling systemctl

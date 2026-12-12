@@ -99,3 +99,4 @@ tona_unit_test(live_switch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_live_swi
 tona_unit_test(app_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_app_cmd.cpp LIBS tona_client)
 tona_unit_test(client_window SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_window.cpp LIBS tona_client)
 tona_unit_test(client_security SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_security.cpp LIBS tona_client)
+tona_unit_test(settings_get SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_settings_get.cpp LIBS tona_client)

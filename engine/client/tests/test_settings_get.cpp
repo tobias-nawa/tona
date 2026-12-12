@@ -1,0 +1,129 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Unit tests for single-shot `config set use|priority` RAM recomputation and `models get` missing-drafter recovery.
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "client/commands/commands.h"
+#include "client/settings.h"
+#include "client/tests/client_testkit.h"
+#include "core/hw.h"
+#include "core/room.h"
+
+using namespace tona::client;
+using namespace tona::test;
+namespace fs = std::filesystem;
+
+namespace {
+
+struct FakeControl : Control {
+    std::vector<std::string> calls;
+    std::string start() override { return calls.emplace_back("start"), ""; }
+    std::string stop() override { return calls.emplace_back("stop"), ""; }
+    std::string restart() override { return calls.emplace_back("restart"), ""; }
+    std::string download(const std::string& id, const std::string& drafter, const LineFn& line) override {
+        calls.push_back("download " + id + " " + drafter);
+        line("fetching " + id);
+        return "";
+    }
+    std::string remove(const std::string& id) override { return calls.push_back("remove " + id), ""; }
+};
+
+void test_single_shot_use_and_priority_recompute_ram_gb() {
+    TempDir dir("settings-use-prio");
+    fs::create_directories(dir.path() / "work");
+    const Env env = Env::for_checkout(dir.path().string());
+    std::ofstream(env.conf) << "TONA_RAM_GB=10\nTONA_USE=desktop\nTONA_PRIORITY=balanced\n";
+
+    const tona::install::Hardware hw = tona::install::detect(env.target().dir());
+    EXPECT(hw.ram_total > 0);
+    const double expect_server = tona::install::room_plan(hw, true, tona::install::Priority::Balanced, 0.0).tona;
+    const double expect_work = tona::install::room_plan(hw, false, tona::install::Priority::Work, 0.0).tona;
+    const double expect_tona = tona::install::room_plan(hw, false, tona::install::Priority::Tona, 0.0).tona;
+
+    // Single-shot `use` change on a freshly loaded Config recomputes ram_gb immediately
+    Config c_use = load_config(env);
+    EXPECT(c_use.s.use == "desktop" && c_use.s.ram_gb == 10.0);
+    EXPECT(set_value(c_use, "use", "server").empty());
+    EXPECT(c_use.s.use == "server" && c_use.s.ram_gb == expect_server);
+
+    // Single-shot `priority` change to `work` recomputes ram_gb immediately
+    Config c_work = load_config(env);
+    EXPECT(set_value(c_work, "priority", "work").empty());
+    EXPECT(c_work.s.priority == "work" && c_work.s.ram_gb == expect_work);
+
+    // Single-shot `priority` change to `tona` recomputes ram_gb immediately
+    Config c_tona = load_config(env);
+    EXPECT(set_value(c_tona, "priority", "tona").empty());
+    EXPECT(c_tona.s.priority == "tona" && c_tona.s.ram_gb == expect_tona);
+    EXPECT(c_tona.s.ram_gb > c_work.s.ram_gb);
+
+    // Setting an unrelated key or the same `use` preserves the configured ram_gb
+    Config c_same = load_config(env);
+    EXPECT(set_value(c_same, "use", "desktop").empty());
+    EXPECT(c_same.s.ram_gb == 10.0);
+    EXPECT(set_value(c_same, "agents", "1").empty());
+    EXPECT(c_same.s.ram_gb == 10.0);
+}
+
+void test_models_get_downloads_when_drafter_missing() {
+    TempDir dir("models-get-drafter");
+    fs::create_directories(dir.path() / "work");
+    const Env env = Env::for_checkout(dir.path().string());
+    FakeControl ctl;
+    Services svc;
+    svc.control = &ctl;
+    svc.offer = [] { return test_offer(); };
+    bool drafter_present = false;
+    bool include_drafter = true;
+    svc.catalog = [&] {
+        std::vector<tona::install::ModelInfo> cat = {
+            info("coder-iq1_m", "Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00001-of-00002.gguf", true),
+        };
+        if (include_drafter) cat.push_back(info("mtp-q8_0", "mtp.gguf", drafter_present, "drafter"));
+        return cat;
+    };
+
+    // Base model present, required drafter missing: must download instead of reporting already installed
+    {
+        std::ostringstream out, err;
+        Io io{&out, &err, nullptr};
+        EXPECT(run_command({"models", "get", "coder-iq1_m", "--yes"}, env, svc, io) == kExitOk);
+        EXPECT(ctl.calls == std::vector<std::string>{"download coder-iq1_m mtp-q8_0"});
+        EXPECT(!has(out.str(), "installed already") && has(out.str(), "is downloaded"));
+    }
+
+    // Drafter entry absent from catalog altogether: still downloads
+    {
+        include_drafter = false;
+        ctl.calls.clear();
+        std::ostringstream out, err;
+        Io io{&out, &err, nullptr};
+        EXPECT(run_command({"models", "get", "coder-iq1_m", "--yes", "--json"}, env, svc, io) == kExitOk);
+        EXPECT(ctl.calls == std::vector<std::string>{"download coder-iq1_m mtp-q8_0"});
+        EXPECT(!has(out.str(), "already_installed"));
+    }
+
+    // Both model and drafter present: short-circuits with already installed
+    {
+        include_drafter = true;
+        drafter_present = true;
+        ctl.calls.clear();
+        std::ostringstream out, err;
+        Io io{&out, &err, nullptr};
+        EXPECT(run_command({"models", "get", "coder-iq1_m", "--yes"}, env, svc, io) == kExitOk);
+        EXPECT(ctl.calls.empty() && has(out.str(), "installed already"));
+    }
+}
+
+}  // namespace
+
+int main() {
+    return run("settings_get", [] {
+        test_single_shot_use_and_priority_recompute_ram_gb();
+        test_models_get_downloads_when_drafter_missing();
+    });
+}
