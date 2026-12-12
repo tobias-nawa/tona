@@ -111,12 +111,7 @@ export class Documents {
     await this.refresh();
   }
 
-  notice(msg) {
-    const n = $("doc-notice");
-    n.textContent = msg || "";
-    n.hidden = !msg;
-  }
-
+  notice(msg) { const n = $("doc-notice"); n.textContent = msg || ""; n.hidden = !msg; }
   showToast(msg, undoAction = null) {
     const t = $("doc-toast");
     $("doc-toast-msg").textContent = msg;
@@ -181,6 +176,13 @@ export class Documents {
     }
   }
 
+  render() {
+    this.renderSidebar();
+    if (this.view === "reorganize") { this.reorg.renderProposal(); return; }
+    this.renderHeading();
+    this.renderList();
+  }
+
   async doRefresh() {
     try {
       this.notice("");
@@ -190,10 +192,8 @@ export class Documents {
         this.view = "all";
         this.applyListData(await docsApi.list("all", "", ""));
       }
-      this.renderSidebar();
+      this.render();
       if (this.view === "reorganize") return;
-      this.renderHeading();
-      this.renderList();
       await this.syncSelection();
     } catch (err) {
       this.notice(err.message);
