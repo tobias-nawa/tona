@@ -11,8 +11,8 @@ What protects the repository on GitHub and what to check by hand.
 | `.github/workflows/pr-bot.yml`, `tools/pr_bot.py` | one comment per pull request, updated in place: how to fix the failed text gates, which checks the change needs, a welcome for first contributions. Fixed text, no model |
 | `.github/workflows/codeql.yml`, `.github/codeql/codeql-config.yml` | CodeQL for C/C++, Python, workflows; every PR, `main`, weekly; `engine/third_party/` ignored |
 | `.github/workflows/scorecard.yml` | OpenSSF Scorecard (SARIF, public score) |
-| `.github/workflows/release.yml` | tag `v*`: builds, signs and notarizes macOS, attests, creates a draft; requires `APPLE_*` secrets only ([docs/maintain/release.md](../maintain/release.md)) |
-| `.github/dependabot.yml` | weekly grouped updates for `github-actions`, `pip`, `pre-commit`, 7-day cooldown |
+| `.github/workflows/release.yml` | tag `v*`: builds, signs and notarizes macOS and Windows, attests, creates a draft; requires `APPLE_*` and `AZURE_*` secrets ([docs/maintain/release.md](../maintain/release.md)) |
+| `.github/dependabot.yml` | weekly grouped updates for `github-actions`, `pip`, `pre-commit`, `gomod`, and `npm`, 7-day cooldown |
 | `.github/CODEOWNERS` | maintainer owns instruction files, CI, gates, updater, release scripts, `engine/core/`; a backend owner owns the folder but not its `AGENTS.md` |
 | `SECURITY.md` | private reporting first, email second; latest release only; reply within 7 days |
 | `scripts/github-setup.sh` | settings that exist only in the API |

@@ -64,11 +64,12 @@ HIGH_SURROGATE_HIDDEN = (0xDB40, 0xDB43)
 
 HIDDEN_MARKUP = [
     (re.compile(r"<!--"), "HTML comment"),
-    (re.compile(r"^\s*\[(?://|comment)\]\s*:\s*(?:#|<>)", re.MULTILINE), "Markdown reference comment"),
-    (re.compile(r"<[a-zA-Z][^>]*\bhidden\b[^>]*>"), "element with the hidden attribute"),
+    (re.compile(r"^\s*\[(?://|comment)\]\s*:\s*(?:#|<>)", re.MULTILINE | re.IGNORECASE), "Markdown reference comment"),
+    (re.compile(r"<[a-zA-Z][^>]*\bhidden\b[^>]*>", re.IGNORECASE), "element with the hidden attribute"),
     (
         re.compile(
-            r"<[a-zA-Z][^>]*\bstyle\s*=\s*[\"'][^\"']*(?:display\s*:\s*none|font-size\s*:\s*0|visibility\s*:\s*hidden)"
+            r"<[a-zA-Z][^>]*\bstyle\s*=\s*[\"'][^\"']*(?:display\s*:\s*none|font-size\s*:\s*0|visibility\s*:\s*hidden)",
+            re.IGNORECASE,
         ),
         "element styled to be invisible",
     ),
@@ -177,7 +178,8 @@ def main() -> int:
     problems = []
     for f in files:
         raw = (root / f).read_bytes()
-        if b"\x00" in raw:
+        is_text_file = PurePosixPath(f).name in AGENT_NAMES or f in AGENT_FILES or f.endswith(SUFFIXES)
+        if b"\x00" in raw and not is_text_file:
             continue
         problems += check_file(f, raw.decode("utf-8"))
     return report("hidden_chars", problems, len(files), "See the header of tools/gates/hidden_chars.py.")

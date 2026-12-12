@@ -19,13 +19,17 @@ SKILL.md                                   @tobias-nawa
 # CI, gates and everything that runs on the machine of whoever checks the change out
 /.github/                                  @tobias-nawa
 /tools/gates/                              @tobias-nawa
-/tools/tests/test_*.py                     @tobias-nawa
+/tools/tests/                              @tobias-nawa
 /tools/pr_bot.py                           @tobias-nawa
 /tools/issue_bot.py                        @tobias-nawa
 /tools/author_verified.py                  @tobias-nawa
 /tools/select_rules.py                     @tobias-nawa
 /tools/select_checks.py                    @tobias-nawa
+/tools/select_cmake.py                     @tobias-nawa
+/tools/select_graph.py                     @tobias-nawa
 /tools/hw_status_report.py                 @tobias-nawa
+/tools/check_hardening.py                  @tobias-nawa
+/tools/gen_app_icons.py                    @tobias-nawa
 /.pre-commit-config.yaml                   @tobias-nawa
 /justfile                                  @tobias-nawa
 /ruff.toml                                 @tobias-nawa
@@ -34,7 +38,10 @@ SKILL.md                                   @tobias-nawa
 /scripts/ci-*.sh                           @tobias-nawa
 /scripts/ci-windows-toolchain.ps1          @tobias-nawa
 /scripts/pr-base.sh                        @tobias-nawa
+/scripts/build-lock.sh                     @tobias-nawa
 /scripts/sync-labels.sh                    @tobias-nawa
+/mobile/android/gradlew                    @tobias-nawa
+/mobile/android/gradle/wrapper/            @tobias-nawa
 
 # Updates, installation, releases and the toolchain pins: what users run and what signs it
 /engine/update/                            @tobias-nawa
@@ -42,6 +49,8 @@ SKILL.md                                   @tobias-nawa
 /toolchain/                                @tobias-nawa
 /release/                                  @tobias-nawa
 /scripts/release*                          @tobias-nawa
+/scripts/ios-testflight.sh                 @tobias-nawa
+/scripts/play-upload.py                    @tobias-nawa
 /scripts/install.sh                        @tobias-nawa
 /scripts/install.ps1                       @tobias-nawa
 /scripts/github-setup.sh                   @tobias-nawa

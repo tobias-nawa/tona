@@ -37,11 +37,26 @@ def with_job(extra: str) -> str:
     [
         (with_job("    permissions:\n      statuses: write\n    runs-on: ubuntu-latest"), "statuses: write"),
         ("name: t\non: push\npermissions: write-all\njobs: {}\n", "statuses: write"),
+        ("name: t\non: push\n'permissions': write-all\njobs: {}\n", "statuses: write"),
+        ('name: t\non: push\n"permissions": "write-all"\njobs: {}\n', "statuses: write"),
         (with_job("    runs-on: self-hosted"), "self-hosted"),
         (with_job("    runs-on: [self-hosted, linux]"), "self-hosted"),
         (
             with_job(
                 "    runs-on: ubuntu-latest\n    steps:\n      - run: echo ${{ github.event.head_commit.message }}"
+            ),
+            "github.event",
+        ),
+        (
+            with_job(
+                '    runs-on: ubuntu-latest\n    steps:\n      - "run": echo ${{ github.event.pull_request.title }}'
+            ),
+            "github.event",
+        ),
+        (
+            with_job(
+                "    runs-on: ubuntu-latest\n    steps:\n      - 'run': |\n"
+                "          echo ${{ github.event.pull_request.title }}"
             ),
             "github.event",
         ),
@@ -124,6 +139,7 @@ TARGET = "name: t\non:\n  pull_request_target:\njobs:\n  a:\n    runs-on: ubuntu
         "      - uses: actions/checkout@abc\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}",
         "      - uses: actions/checkout@abc\n        with:\n          ref: ${{ github.head_ref }}",
         "      - uses: actions/checkout@abc\n        with:\n          ref: refs/pull/1/merge",
+        '      - run: |\n          echo "a #b" && git fetch origin refs/pull/1/head',
     ],
 )
 def test_pull_request_target_must_not_touch_the_head(repo, monkeypatch, capsys, step):

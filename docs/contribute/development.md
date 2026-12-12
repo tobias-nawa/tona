@@ -72,7 +72,7 @@ server uses port 8662 (8080 clashes with other dev servers); `just run` and `jus
 | measure | `just ab ...` | A/B speed comparison ([testing.md](testing.md#speed-comparison-scriptsabpy)) |
 | measure | `just baseline [target]` | measure the yardsticks (llama.cpp HIP, Vulkan) |
 | deep | `just sanitize` | the unit tests with ASan and UBSan |
-| deep | `just fuzz [seconds] [targets]` | fuzz the parsers (`api`, `gguf`, `minisig`; CI: `fuzz.yml`, 60 s per pull request, 8 min per night); one folder per target under `work/fuzz`, crashes in `<target>/findings` |
+| deep | `just fuzz [seconds] [targets]` | fuzz all 10 parser targets (`api`, `gguf`, `minisig`, `image`, `schema`, `wav`, `audio`, `checkpoint`, `parse`, `app`; CI: `fuzz.yml`, 60 s per pull request, 8 min per night); one folder per target under `work/fuzz`, crashes in `<target>/findings` |
 | deep | `just coverage [base]` | coverage with floor check; with a base ref also 80% on changed lines |
 | deep | `just cross-check` | compare the GPU path with the CPU reference (top-1 and logit deviation) |
 | deep | `just lint-all` | the gates on every file and the whole history |
@@ -159,7 +159,7 @@ Tona runs across diverse AMD, NVIDIA, and Apple Silicon machines (from 8 GB VRAM
 
 ## Code gates
 
-All gates except clang-tidy are [pre-commit](https://pre-commit.com) hooks (`.pre-commit-config.yaml`) and run before every commit, in `just lint`, and in CI (`.github/workflows/check.yml`). clang-tidy uses the ROCm toolchain and compile database, so it runs in `just lint` locally (CI runs the distribution's clang-tidy over host sources).
+Most gates are [pre-commit](https://pre-commit.com) hooks (`.pre-commit-config.yaml`) and run before every commit, in `just lint`, and in CI (`.github/workflows/check.yml`). CI and `just`-only gates (`clang-tidy`, `openmp`, `agent_config`, `pr_title`, `pr_text`, `prior_art`, `coverage_gate`, `check_hardening`) run via `just` recipes or dedicated CI workflows; `clang-tidy` uses the ROCm toolchain and compile database locally (CI runs the distribution's clang-tidy over host sources).
 
 | Gate | Limit / rule | Tool | Pinned in |
 |---|---|---|---|
@@ -193,7 +193,7 @@ All gates except clang-tidy are [pre-commit](https://pre-commit.com) hooks (`.pr
 | SPDX headers | Copyright and `SPDX-License-Identifier: MIT` on first-party sources | `tools/gates/spdx.py` | the repository |
 | English | no German text outside the allow list | `tools/gates/english.py` | the repository |
 | Hardening | release binaries: FORTIFY_SOURCE=3, stack protector, CET, PIE, full RELRO, NX stack | `tools/check_hardening.py` (CI `hardening`) | the repository |
-| Fuzzing | API, GGUF, signature, image, and Go parsers (60 s per PR, 8 min nightly) | `scripts/fuzz.sh` (`fuzz.yml`) | the repository |
+| Fuzzing | 10 parser targets (`api`, `gguf`, `minisig`, `image`, `schema`, `wav`, `audio`, `checkpoint`, `parse`, `app`; 60 s per PR, 8 min nightly) | `scripts/fuzz.sh` (`fuzz.yml`) | the repository |
 | Secrets | staged changes and full history | gitleaks | `.pre-commit-config.yaml` |
 | Workflows | syntax, security, no `statuses: write`, no self-hosted runners, no `github.event.*` in `run:` | actionlint, zizmor, `tools/gates/workflows.py` | `.pre-commit-config.yaml` (`rev`) |
 | Hidden content | no invisible Unicode chars or HTML comments in agent-facing files | `tools/gates/hidden_chars.py` | the repository |

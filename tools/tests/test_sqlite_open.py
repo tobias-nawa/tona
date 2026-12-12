@@ -44,6 +44,7 @@ def test_flags_raw_file_dsn_patterns():
         'dsn := "file:" /* comment */ + p',
         'dsn := "file://" + p',
         'dsn := "file:///" + p',
+        'dsn := "file:///var/data/" + p + ".db"',
         'dsn := "file::memory:?_pragma=foreign_keys(ON)"',
         "dsn := `file:/tmp/test.db?_pragma=journal_mode(WAL)`",
         'dsn := "file:/var/lib/app.sqlite"',

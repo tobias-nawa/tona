@@ -39,7 +39,7 @@ from common import gate_files, repo_root, report
 WORKFLOW_DIR = ".github/workflows/"
 EVENT_IN_EXPRESSION = re.compile(r"\$\{\{(?:(?!\}\}).)*?\bgithub\.event\b", re.DOTALL)
 STATUSES_WRITE = re.compile(r"(?:^|[\s{,])['\"]?statuses['\"]?\s*:\s*['\"]?write\b")
-WRITE_ALL = re.compile(r"^\s*permissions\s*:\s*['\"]?write-all\b")
+WRITE_ALL = re.compile(r"^\s*['\"]?permissions['\"]?\s*:\s*['\"]?write-all\b")
 SELF_HOSTED = re.compile(r"\bself-hosted\b")
 LLM_ACTION = re.compile(
     r"\buses\s*:\s*['\"]?(?:anthropics/|google-github-actions/run-gemini-cli|google-gemini/|openai/|github/copilot|"
@@ -59,7 +59,7 @@ ON_KEY = re.compile(r"^(\s*)(?:['\"]?on['\"]?)\s*:(.*)$")
 TARGET_TRIGGER_KEY = re.compile(r"^\s*(?:-\s+)?['\"]?pull_request_target['\"]?\s*(?::|$)")
 TARGET_TRIGGER_WORD = re.compile(r"\bpull_request_target\b")
 PULL_REQUEST_HEAD = re.compile(r"\bpull_request\.head\b|\bgithub\.head_ref\b|refs/pull/|\bworkflow_run\.head")
-RUN_KEY = re.compile(r"^(\s*(?:-\s+)?)run\s*:\s*(.*)$")
+RUN_KEY = re.compile(r"^(\s*(?:-\s+)?)['\"]?run['\"]?\s*:\s*(.*)$")
 BLOCK_SCALAR_HEAD = re.compile(r"^[|>](?:[+-]?\d*|\d*[+-]?)\s*(#.*)?$")
 
 
@@ -148,7 +148,7 @@ def check_file(name: str, text: str) -> list[str]:
             problems.append(f"{where}: self-hosted runner; use GitHub-hosted runners for code from pull requests")
         if LLM_ACTION.search(line) or LLM_TEXT.search(line):
             problems.append(f"{where}: sends repository or pull request content to an LLM service; no model runs in CI")
-        if target and PULL_REQUEST_HEAD.search(strip_comment(raw)):
+        if target and PULL_REQUEST_HEAD.search(line):
             problems.append(f"{where}: a `pull_request_target` workflow must not touch the head of the pull request")
     for start, block_text in blocks:
         for m in EVENT_IN_EXPRESSION.finditer(block_text):

@@ -213,7 +213,7 @@ sanitize:
     scripts/build-lock.sh work/build/sanitize cmake --build work/build/sanitize
     ctest --test-dir work/build/sanitize -L unit --output-on-failure
 
-# Fuzz the parsers (api, gguf, minisig; libFuzzer, ASan, UBSan): seconds per target, optionally the targets; one folder per target in work/fuzz, crashes in <target>/findings
+# Fuzz all 10 parser targets (api, gguf, minisig, image, schema, wav, audio, checkpoint, parse, app; libFuzzer/ASan/UBSan and Go fuzz): seconds per target, optionally the targets; one folder per target in work/fuzz, crashes in <target>/findings
 [group('deep')]
 fuzz secs="300" *targets:
     scripts/fuzz.sh {{secs}} {{targets}}

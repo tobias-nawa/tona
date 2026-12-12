@@ -32,9 +32,33 @@ def test_unpinned_or_unhashed_requirement_fails(line, fragment):
     assert any(fragment in p for p in problems)
 
 
-def test_requirement_options_are_not_requirements():
-    names, problems = dependencies.pip_file("r.lock", "--index-url https://example.org/\n-r other.txt\n")
-    assert names == [] and problems == []
+@pytest.mark.parametrize(
+    "line",
+    [
+        "-e .",
+        "--editable git+https://example.org/repo.git",
+        "-r other.txt",
+        "--requirement=other.txt",
+        "-c constraints.txt",
+        "--constraint constraints.txt",
+        "--extra-index-url https://example.org/simple",
+        "--index-url https://example.org/simple",
+        "-i https://example.org/simple",
+        "--find-links ./wheels",
+        "-f ./wheels",
+    ],
+)
+def test_unsafe_pip_options_are_flagged(line):
+    names, problems = dependencies.pip_file("r.lock", line + "\n")
+    assert names == []
+    assert len(problems) == 1
+    assert "unsafe or unpinned pip option" in problems[0]
+
+
+def test_allowed_pip_options_and_rocm_lock_index_pass():
+    rocm_idx = "--index-url https://stable.repo.amd.com/rocm/whl-next/\n"
+    assert dependencies.pip_file("toolchain/rocm-10.1.lock", rocm_idx) == ([], [])
+    assert dependencies.pip_file("r.lock", "--require-hashes\n--only-binary=:all:\n") == ([], [])
 
 
 PRE_COMMIT = f"""repos:
@@ -99,6 +123,37 @@ def test_pre_commit_block_sequence_additional_dependencies():
     names, problems = dependencies.pre_commit_file(".pre-commit-config.yaml", bad)
     assert names == ["lizard", "foo>=1.0"]
     assert len(problems) == 2
+
+
+def test_pre_commit_multiline_flow_additional_dependencies():
+    good = (
+        "repos:\n"
+        "  - repo: local\n"
+        "    hooks:\n"
+        "      - id: x\n"
+        "        additional_dependencies: [\n"
+        '          "clang-format==22.1.8", # pinned\n'
+        '          "github.com/a/b/v8@v8.30.1",\n'
+        "        ]\n"
+    )
+    names, problems = dependencies.pre_commit_file(".pre-commit-config.yaml", good)
+    assert names == ["clang-format", "github.com/a/b/v8"]
+    assert problems == []
+
+    bad = (
+        "repos:\n"
+        "  - repo: local\n"
+        "    hooks:\n"
+        "      - id: x\n"
+        "        additional_dependencies: [\n"
+        '          "clang-format==22.1.8",\n'
+        '          "lizard",\n'
+        "        ]\n"
+    )
+    names, problems = dependencies.pre_commit_file(".pre-commit-config.yaml", bad)
+    assert names == ["clang-format", "lizard"]
+    assert len(problems) == 1
+    assert "lizard" in problems[0]
 
 
 GRADLE_TOML = """[versions]
