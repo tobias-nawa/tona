@@ -6,7 +6,10 @@
 #pragma once
 
 #include <algorithm>
+#include <string>
 #include <string_view>
+
+#include "core/plan.h"
 
 namespace tona::install {
 
@@ -46,6 +49,15 @@ inline constexpr ModelMemoryProfile kModelMemoryTable[] = {
 inline const ModelMemoryProfile& model_memory_of(std::string_view model_id) {
     for (const auto& p : kModelMemoryTable)
         if (model_id == p.id) return p;
+    return kDefaultModelMemory;
+}
+
+inline const ModelMemoryProfile& model_memory_of(const Settings& s) {
+    if (!s.model.empty()) return model_memory_of(s.model);
+    for (const std::string& id : s.models) {
+        for (const auto& p : kModelMemoryTable)
+            if (id == p.id) return p;
+    }
     return kDefaultModelMemory;
 }
 

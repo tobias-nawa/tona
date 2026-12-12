@@ -6,6 +6,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 #include "core/plan.h"
 
@@ -22,8 +23,11 @@ bool save(const Settings& s, const std::string& repo);
 using Values = std::map<std::string, std::string>;
 Values parse_values(const std::string& text);
 Values read_values(const std::string& path);
+// Installer-owned optional keys that are omitted when empty in Settings and must be removed on re-save.
+std::vector<std::string> cleared_optional_keys(const Settings& s);
 // Sets single keys in an existing file (other lines stay as they are, new keys are appended), atomically. The client
-// uses it for keys that are not part of Settings (Settings is what the installer decides). Returns an error text.
-std::string set_values(const std::string& path, const Values& changes);
+// uses it for keys that are not part of Settings (Settings is what the installer decides). Keys in erase_keys (when
+// not also in changes) are removed. Returns an error text.
+std::string set_values(const std::string& path, const Values& changes, const std::vector<std::string>& erase_keys = {});
 
 }  // namespace tona::install

@@ -242,15 +242,16 @@ Step desktop_launcher_step(const Target& t) {
 
 Step conf_step(const Settings& s, const Target& t) {
     Settings out_s = s;
-    if (!t.models_dir.empty() && t.models_dir != t.root + "/models") out_s.models_dir = t.models_dir;
-    if (!t.cache_dir.empty() && t.cache_dir != t.root + "/prompt-cache") out_s.cache_dir = t.cache_dir;
+    if (!t.models_dir.empty()) out_s.models_dir = (t.models_dir == t.root + "/models") ? "" : t.models_dir;
+    if (!t.cache_dir.empty()) out_s.cache_dir = (t.cache_dir == t.root + "/prompt-cache") ? "" : t.cache_dir;
     const std::string path = !t.conf_file.empty() ? t.conf_file : native_path(config_dir() + "/tona.conf");
     return {"Settings for the command tona", "(" + path + ")", false,
             [s = std::move(out_s), path = path](const LineFn& out) {
                 std::error_code ec;
                 const std::string text = render_release_conf(s);
-                const std::string err =
-                    fs::exists(path, ec) ? set_values(path, parse_values(text)) : write_atomic(path, text, 0644);
+                const std::string err = fs::exists(path, ec)
+                                            ? set_values(path, parse_values(text), cleared_optional_keys(s))
+                                            : write_atomic(path, text, 0644);
                 out(err.empty() ? "written: " + path : "Failed: " + err);
                 return err.empty() ? 0 : 1;
             }};

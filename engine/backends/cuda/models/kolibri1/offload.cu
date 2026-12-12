@@ -15,13 +15,10 @@ KolibriOffload::KolibriOffload(const KolibriWeights& w, const Kolibri1Hparams& h
     work_cap_ = static_cast<size_t>(backend::BMAX) * h_.n_expert_used;
     const size_t n_moe = h_.n_layer - h_.n_dense;
     caches_.resize(n_moe);
-    ev_moe_done_.resize(n_moe, nullptr);
-    ev_fill_done_.resize(n_moe, nullptr);
-    cuda_check(cudaEventCreateWithFlags(&ev_route_, cudaEventDisableTiming), "kolibri ev_route");
+    ev_moe_done_.resize(n_moe);
+    ev_fill_done_.resize(n_moe);
     for (size_t i = 0; i < n_moe; ++i) {
         caches_[i].reset(static_cast<int>(h_.n_expert), w_.slots_per_layer());
-        cuda_check(cudaEventCreateWithFlags(&ev_moe_done_[i], cudaEventDisableTiming), "kolibri ev_moe");
-        cuda_check(cudaEventCreateWithFlags(&ev_fill_done_[i], cudaEventDisableTiming), "kolibri ev_fill");
     }
     const size_t xq_b = static_cast<size_t>(backend::BMAX) * h_.d;
     const size_t xm_b = static_cast<size_t>(backend::BMAX) * (h_.d / 32) * sizeof(cpu::Q8Meta);
@@ -38,15 +35,7 @@ KolibriOffload::KolibriOffload(const KolibriWeights& w, const Kolibri1Hparams& h
     pinned_mask_.assign(h_.n_expert, 0);
 }
 
-KolibriOffload::~KolibriOffload() {
-    if (ev_route_) cudaEventDestroy(ev_route_);
-    for (cudaEvent_t e : ev_moe_done_) {
-        if (e) cudaEventDestroy(e);
-    }
-    for (cudaEvent_t e : ev_fill_done_) {
-        if (e) cudaEventDestroy(e);
-    }
-}
+KolibriOffload::~KolibriOffload() { (void)cudaStreamSynchronize(copy_stream_.get()); }
 
 void KolibriOffload::copy_route_d2h(const int* d_ids, const float* d_w, const int8_t* d_xq, const void* d_xm, int nb,
                                     cudaStream_t compute_st) {

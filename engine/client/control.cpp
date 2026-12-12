@@ -64,6 +64,7 @@ public:
     std::string stop() override { return shell(env_.stop_command(), "stop"); }
 
     std::string restart() override {
+        if (const std::string err = policy_gate(); !err.empty()) return err;
         if (const std::string err = env_.refresh_unit(); !err.empty()) return err;
         if (const std::string err = stop(); !err.empty()) return err;
         return start();

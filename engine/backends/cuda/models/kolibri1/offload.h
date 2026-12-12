@@ -47,9 +47,9 @@ private:
     int fill_k_ = 2;
     size_t work_cap_ = 0;
     CudaStream copy_stream_;
-    cudaEvent_t ev_route_ = nullptr;
-    std::vector<cudaEvent_t> ev_moe_done_;
-    std::vector<cudaEvent_t> ev_fill_done_;
+    CudaEvent ev_route_;
+    std::vector<CudaEvent> ev_moe_done_;
+    std::vector<CudaEvent> ev_fill_done_;
     std::vector<LruCache> caches_;
 
     PinnedBuf h_ids_, h_w_, h_xq_, h_xm_;

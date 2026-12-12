@@ -48,13 +48,10 @@ OffloadEngine::OffloadEngine(const Weights& w, const Qwen35Hparams& h) : w_(w), 
     // Pinned experts: every miss crosses PCIe into a slot and the GPU computes it, instead of the CPU (Bolt:
     // research/measurements/2026-11-29-cuda-5060ti-bolt-dflash.md); TONA_CUDA_CPU_KEEP=-1 keeps the CPU path
     cpu_keep_ = static_cast<int>(env::integer("TONA_CUDA_CPU_KEEP", w_.experts_pinned() ? kKeepAuto : -1));
-    cuda_check(cudaEventCreateWithFlags(&ev_route_, cudaEventDisableTiming), "ev_route");
-    ev_moe_done_.resize(h_.n_layer, nullptr);
-    ev_fill_done_.resize(h_.n_layer, nullptr);
+    ev_moe_done_.resize(h_.n_layer);
+    ev_fill_done_.resize(h_.n_layer);
     caches_.reserve(h_.n_layer);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        cuda_check(cudaEventCreateWithFlags(&ev_moe_done_[l], cudaEventDisableTiming), "ev_moe");
-        cuda_check(cudaEventCreateWithFlags(&ev_fill_done_[l], cudaEventDisableTiming), "ev_fill");
         caches_.emplace_back(static_cast<int>(h_.n_expert), w_.slots_per_layer());
     }
     const size_t B = backend::BMAX;
@@ -83,14 +80,7 @@ OffloadEngine::OffloadEngine(const Weights& w, const Qwen35Hparams& h) : w_(w), 
     if (cpu_keep_ == kKeepAuto) calibrate_share();
 }
 
-OffloadEngine::~OffloadEngine() {
-    (void)cudaStreamSynchronize(copy_stream_.get());
-    if (ev_route_) cudaEventDestroy(ev_route_);
-    for (cudaEvent_t e : ev_moe_done_)
-        if (e) cudaEventDestroy(e);
-    for (cudaEvent_t e : ev_fill_done_)
-        if (e) cudaEventDestroy(e);
-}
+OffloadEngine::~OffloadEngine() { (void)cudaStreamSynchronize(copy_stream_.get()); }
 
 void OffloadEngine::copy_route_d2h(const int* d_exp_ids, const float* d_exp_w, const int8_t* d_xq, const void* d_xmeta,
                                    int nb, cudaStream_t compute_st) {

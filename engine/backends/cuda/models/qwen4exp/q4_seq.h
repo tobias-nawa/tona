@@ -146,12 +146,12 @@ private:
     std::vector<uint8_t> pf_mask_, pf_seen_;
     size_t work_cap_ = 0;
     CudaStream copy_stream_;
-    cudaEvent_t ev_route_ = nullptr;
+    CudaEvent ev_route_;
     const float* d_route_w_ = nullptr;
     const int8_t* d_route_xq_ = nullptr;
     const void* d_route_xmeta_ = nullptr;
-    std::vector<cudaEvent_t> ev_moe_done_;
-    std::vector<cudaEvent_t> ev_fill_done_;
+    std::vector<CudaEvent> ev_moe_done_;
+    std::vector<CudaEvent> ev_fill_done_;
     std::vector<LruCache> caches_;
     PinnedBuf h_exp_ids_, h_exp_w_, h_xq_, h_xmeta_, h_work_, h_cpu_fix_;
     DevBuf d_work_, d_cpu_fix_;

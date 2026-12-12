@@ -126,8 +126,14 @@ public:
     }
 
     int prefill_chunk() const override { return (pf_ && pf_->available()) ? pf_->chunk_size() : 0; }
-    void reset() override { run_->reset(); }
-    void recover() override { run_->recover(); }
+    void reset() override {
+        run_->reset();
+        has_ring_ = false;
+    }
+    void recover() override {
+        run_->recover();
+        has_ring_ = false;
+    }
     int64_t pos() const override { return run_->cur().pos; }
     int64_t max_ctx() const override { return max_ctx_; }
     const std::vector<int32_t>& tokens() const override { return run_->cur().tokens; }
@@ -150,9 +156,11 @@ public:
             s.dring.assign(snap_ring_.as<uint8_t>(), snap_ring_.as<uint8_t>() + snap_ring_.bytes());
     }
     size_t stash_bytes() const override {
+        if (!has_state()) return 0;
         return run_->stash_bytes() + (drafter_ && has_ring_ ? snap_ring_.bytes() : 0);
     }
     void unstash(const backend::HostSnap& s) override {
+        if (!snap_fits(s)) throw std::runtime_error("CUDA nemotron_h_moe: incompatible snap");
         run_->unstash(s);
         if (drafter_ && !s.dring.empty() && s.dring.size() == snap_ring_.bytes()) {
             std::memcpy(snap_ring_.as<uint8_t>(), s.dring.data(), s.dring.size());

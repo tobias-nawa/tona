@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "core/flow.h"
+#include "core/model_memory.h"
+#include "core/module.h"
 #include "core/setup/recommend.h"
 #include "testing/test_support.h"
 
@@ -100,12 +102,60 @@ void test_recommend_for_setup_and_explicit_override() {
     EXPECT(explicit_cohere.models == std::vector<std::string>{"cohere-transcribe-2.0"});
 }
 
+void test_audio_only_vram_and_hdd_checks() {
+    in::Settings s;
+    s.model.clear();
+    s.models = {"parakeet-ultra"};
+    s.vram_gb = 4.0;
+    s.ram_gb = 12.0;
+    s.seqs = 2;
+    s.ctx = 262144;
+    EXPECT(in::model_memory_of(s).vram_min_gb(s.seqs) == 0.0);
+    EXPECT(in::model_memory_of(s).experts_gb == 0.0);
+
+    in::Hardware h_hip;
+    h_hip.os = "linux";
+    h_hip.avx2 = true;
+    h_hip.avx512 = true;
+    h_hip.avx512_vnni = true;
+    h_hip.kfd_access = true;
+    h_hip.ram_total = 16'000'000'000LL;
+    h_hip.disk_speed.measured = true;
+    h_hip.disk_speed.seq_mb_s = 120.0;
+    in::Gpu amd;
+    amd.vendor = "AMD";
+    amd.name = "RX 9060 XT";
+    amd.arch = "gfx1200";
+    amd.vram_total = 8'000'000'000LL;
+    h_hip.gpus.push_back(amd);
+    const auto hip_notes = in::hip_gfx1200_module().check(h_hip, s);
+    EXPECT(hip_notes.empty());
+    EXPECT(in::hip_gfx1200_module().auto_context(s) == 262144);
+
+    in::Hardware h_cuda;
+    h_cuda.os = "linux";
+    h_cuda.avx2 = true;
+    h_cuda.ram_total = 16'000'000'000LL;
+    h_cuda.disk_speed.measured = true;
+    h_cuda.disk_speed.seq_mb_s = 120.0;
+    in::Gpu nv;
+    nv.vendor = "NVIDIA";
+    nv.name = "RTX 4060";
+    nv.arch = "sm89";
+    nv.vram_total = 8'000'000'000LL;
+    h_cuda.gpus.push_back(nv);
+    const auto cuda_notes = in::cuda_nvidia_module().check(h_cuda, s);
+    EXPECT(cuda_notes.empty());
+    EXPECT(in::cuda_nvidia_module().auto_context(s) == 262144);
+}
+
 }  // namespace
 
 int main() {
     return run("audio_recommend", [] {
         test_ram_and_language_rules();
         test_recommend_for_setup_and_explicit_override();
+        test_audio_only_vram_and_hdd_checks();
         return 0;
     });
 }

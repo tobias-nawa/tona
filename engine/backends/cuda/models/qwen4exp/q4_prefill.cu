@@ -53,10 +53,6 @@ Q4PrefillEngine::Q4PrefillEngine(const Qwen4ExpModel& model, const Q4Weights& w,
     if (!available()) return;
     pipelined_ = ring_plan_.sweep > 1 && !w_.resident() && !env::integer("TONA_CUDA_PF_NOPIPE", 0);
     lane_.resize(pipelined_ ? static_cast<size_t>(std::max(2, ring_plan_.sweep)) : 1);
-    for (int i = 0; i < 2; ++i) {
-        cuda_check(cudaEventCreateWithFlags(&ev_stage_[i], cudaEventDisableTiming), "q4 pf ev_stage");
-        cuda_check(cudaEventCreateWithFlags(&ev_free_[i], cudaEventDisableTiming), "q4 pf ev_free");
-    }
     alloc_buffers();
     buckets_.resize(h_.n_expert);
     ring_configure();
@@ -72,15 +68,7 @@ Q4PrefillEngine::Q4PrefillEngine(const Qwen4ExpModel& model, const Q4Weights& w,
     }
 }
 
-Q4PrefillEngine::~Q4PrefillEngine() {
-    (void)cudaStreamSynchronize(copy_stream_.get());
-    for (PfLane& ln : lane_)
-        if (ln.routed) cudaEventDestroy(ln.routed);
-    for (int i = 0; i < 2; ++i) {
-        if (ev_stage_[i]) cudaEventDestroy(ev_stage_[i]);
-        if (ev_free_[i]) cudaEventDestroy(ev_free_[i]);
-    }
-}
+Q4PrefillEngine::~Q4PrefillEngine() { (void)cudaStreamSynchronize(copy_stream_.get()); }
 
 size_t Q4PrefillEngine::bind_workspace(uint8_t* base) {
     const size_t T = static_cast<size_t>(chunk_size_);

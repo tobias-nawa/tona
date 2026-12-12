@@ -76,8 +76,8 @@ private:
     size_t stage_exp_stride_ = 0, stage_up_off_ = 0, stage_down_off_ = 0;
     PinnedBuf h_toks_, h_ids_, h_w_, h_all_idx_, h_all_w_, h_logits_, h_nan_;
     CudaStream copy_stream_;
-    cudaEvent_t ev_route_ = nullptr;
-    cudaEvent_t ev_stage_[2] = {}, ev_free_[2] = {};
+    CudaEvent ev_route_;
+    CudaEvent ev_stage_[2], ev_free_[2];
     GroupedExperts gx_;
     std::vector<ExpBucket> buckets_;
 };

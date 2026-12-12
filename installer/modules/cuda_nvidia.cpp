@@ -115,7 +115,7 @@ public:
     }
 
     int auto_context(const Settings& s) const override {
-        const auto& mem = model_memory_of(s.model);
+        const auto& mem = model_memory_of(s);
         return plan_context({s.ram_gb, mem.pin_all_gb(), KV_BYTES_PER_POS, s.seqs});
     }
 
@@ -151,7 +151,7 @@ public:
         if (h.wsl && !h.dxg_access)
             n.push_back({true, "no access to /dev/dxg: run wsl --update and install the latest Windows GPU driver"});
         if (!h.avx2) n.push_back({true, "this CPU has no AVX2 (x86-64-v3 required): " + h.cpu});
-        const auto& mem = model_memory_of(s.model);
+        const auto& mem = model_memory_of(s);
         const double need = std::min(kMinVramGb + std::max(0, s.seqs - 1) * mem.vram_seq_gb, mem.vram_min_gb(s.seqs));
         if (g && s.vram_gb < need)
             n.push_back(

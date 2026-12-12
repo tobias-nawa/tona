@@ -138,6 +138,7 @@ private:
     };
 
     void* alloc_dev(size_t bytes);
+    void release() noexcept;
     DevMat upload_mat(const TensorInfo* t);
     const float* upload_f32(const TensorInfo* t);
     void load_weights(const Gguf& g);

@@ -29,7 +29,6 @@ void Q4PrefillEngine::alloc_lanes(size_t max_assign) {
             ln.h_all_idx.alloc(max_assign * sizeof(int32_t));
             ln.h_all_w.alloc(max_assign * sizeof(float));
         }
-        cuda_check(cudaEventCreateWithFlags(&ln.routed, cudaEventDisableTiming), "q4 pf routed");
     }
     if (pf_mapped_) {
         m_.all_idx = lane_[0].h_all_idx.dev_as<int32_t>();

@@ -50,8 +50,8 @@ ref::LiLiCorrParams read_params(const Gguf& g) {
 void* LiLiCorrGpu::dev_alloc(size_t bytes, size_t& vram_bytes) {
     void* p = nullptr;
     HIPCHECK(trace::dev_malloc(&p, bytes + 64));
-    HIPCHECK(hipMemset(p, 0, bytes + 64));
     dev_allocs_.push_back(p);
+    HIPCHECK(hipMemset(p, 0, bytes + 64));
     vram_bytes += bytes;
     return p;
 }
@@ -137,52 +137,61 @@ void LiLiCorrGpu::alloc_scratch(size_t& vram_bytes) {
 
 LiLiCorrGpu::LiLiCorrGpu(const Gguf& draft, const ModelBase& target, size_t& vram_bytes)
     : target_(target), p_(read_params(draft)) {
-    Binder b(draft, "LiLiCorrGpu");
-    const int64_t S = p_.slots(), K = p_.top_k, N = p_.nodes(), H = p_.hidden, D = p_.n_embd;
-    if (H != D) token_proj_ = upload_linear(b, "lilicorr.token_proj", D, H, vram_bytes);
-    pass_hidden_proj_ = upload_linear(b, "lilicorr.pass_hidden_proj", D, H, vram_bytes);
-    context_proj_ = upload_linear(b, "lilicorr.context_proj", D, H, vram_bytes);
+    try {
+        Binder b(draft, "LiLiCorrGpu");
+        const int64_t S = p_.slots(), K = p_.top_k, N = p_.nodes(), H = p_.hidden, D = p_.n_embd;
+        if (H != D) token_proj_ = upload_linear(b, "lilicorr.token_proj", D, H, vram_bytes);
+        pass_hidden_proj_ = upload_linear(b, "lilicorr.pass_hidden_proj", D, H, vram_bytes);
+        context_proj_ = upload_linear(b, "lilicorr.context_proj", D, H, vram_bytes);
 
-    const std::string fp = std::format("blk.{}.", p_.n_layer_base + p_.layers);
-    feat_norm_w_ = upload_f32_vec(dequant_host(*b.need(fp + "ffn_norm.weight", {5})), vram_bytes);
-    feat_norm_b_ = upload_f32_vec(dequant_host(*b.need(fp + "ffn_norm.bias", {5})), vram_bytes);
-    feat_up_ = upload_linear(b, fp + "ffn_up", 5, H, vram_bytes);
-    feat_down_ = upload_linear(b, fp + "ffn_down", H, H, vram_bytes);
+        const std::string fp = std::format("blk.{}.", p_.n_layer_base + p_.layers);
+        feat_norm_w_ = upload_f32_vec(dequant_host(*b.need(fp + "ffn_norm.weight", {5})), vram_bytes);
+        feat_norm_b_ = upload_f32_vec(dequant_host(*b.need(fp + "ffn_norm.bias", {5})), vram_bytes);
+        feat_up_ = upload_linear(b, fp + "ffn_up", 5, H, vram_bytes);
+        feat_down_ = upload_linear(b, fp + "ffn_down", H, H, vram_bytes);
 
-    slot_emb_ =
-        upload_f32_vec(dequant_host(*b.need("lilicorr.slot_embedding.weight", {(uint64_t)H, (uint64_t)S})), vram_bytes);
-    rank_emb_ =
-        upload_f32_vec(dequant_host(*b.need("lilicorr.rank_embedding.weight", {(uint64_t)H, (uint64_t)K})), vram_bytes);
-    attn_bias_ = upload_f32_vec(
-        dequant_host(*b.need("lilicorr.attention_bias.bias", {(uint64_t)N, (uint64_t)N, (uint64_t)p_.heads})),
-        vram_bytes);
+        slot_emb_ = upload_f32_vec(dequant_host(*b.need("lilicorr.slot_embedding.weight", {(uint64_t)H, (uint64_t)S})),
+                                   vram_bytes);
+        rank_emb_ = upload_f32_vec(dequant_host(*b.need("lilicorr.rank_embedding.weight", {(uint64_t)H, (uint64_t)K})),
+                                   vram_bytes);
+        attn_bias_ = upload_f32_vec(
+            dequant_host(*b.need("lilicorr.attention_bias.bias", {(uint64_t)N, (uint64_t)N, (uint64_t)p_.heads})),
+            vram_bytes);
 
-    layers_.resize((size_t)p_.layers);
-    for (int64_t i = 0; i < p_.layers; i++) {
-        Layer& L = layers_[(size_t)i];
-        const std::string bp = std::format("blk.{}.", p_.n_layer_base + i);
-        L.attn_norm = upload_f32_vec(dequant_host(*b.need(bp + "attn_norm.weight", {(uint64_t)H})), vram_bytes);
-        L.ffn_norm = upload_f32_vec(dequant_host(*b.need(bp + "ffn_norm.weight", {(uint64_t)H})), vram_bytes);
-        L.in_proj = upload_linear(b, std::format("lilicorr.layers.{}.attn.in_proj", i), H, 3 * H, vram_bytes);
-        L.out_proj = upload_linear(b, bp + "attn_output", H, H, vram_bytes);
-        L.ffn_up = upload_linear(b, bp + "ffn_up", H, p_.mlp_hidden, vram_bytes);
-        L.ffn_down = upload_linear(b, bp + "ffn_down", p_.mlp_hidden, H, vram_bytes);
+        layers_.resize((size_t)p_.layers);
+        for (int64_t i = 0; i < p_.layers; i++) {
+            Layer& L = layers_[(size_t)i];
+            const std::string bp = std::format("blk.{}.", p_.n_layer_base + i);
+            L.attn_norm = upload_f32_vec(dequant_host(*b.need(bp + "attn_norm.weight", {(uint64_t)H})), vram_bytes);
+            L.ffn_norm = upload_f32_vec(dequant_host(*b.need(bp + "ffn_norm.weight", {(uint64_t)H})), vram_bytes);
+            L.in_proj = upload_linear(b, std::format("lilicorr.layers.{}.attn.in_proj", i), H, 3 * H, vram_bytes);
+            L.out_proj = upload_linear(b, bp + "attn_output", H, H, vram_bytes);
+            L.ffn_up = upload_linear(b, bp + "ffn_up", H, p_.mlp_hidden, vram_bytes);
+            L.ffn_down = upload_linear(b, bp + "ffn_down", p_.mlp_hidden, H, vram_bytes);
+        }
+
+        out_norm_ = upload_f32_vec(dequant_host(*b.need("lilicorr.output_norm.weight", {(uint64_t)H})), vram_bytes);
+        anchor_norm_ = upload_f32_vec(dequant_host(*b.need("lilicorr.anchor_norm.weight", {(uint64_t)H})), vram_bytes);
+        factor_in_ = upload_linear(b, "lilicorr.factor_input_proj", 3 * H, H, vram_bytes);
+        out_head_ = upload_linear(b, "lilicorr.out_head", H, p_.factor_dim, vram_bytes);
+        in_head_ = upload_linear(b, "lilicorr.in_head", H, p_.factor_dim, vram_bytes);
+        anchor_out_head_ = upload_linear(b, "lilicorr.anchor_out_head", H, p_.factor_dim, vram_bytes);
+        alloc_scratch(vram_bytes);
+        HIPCHECK(hipEventCreateWithFlags(&ev_cands_, hipEventDisableTiming));
+    } catch (...) {
+        release();
+        throw;
     }
-
-    out_norm_ = upload_f32_vec(dequant_host(*b.need("lilicorr.output_norm.weight", {(uint64_t)H})), vram_bytes);
-    anchor_norm_ = upload_f32_vec(dequant_host(*b.need("lilicorr.anchor_norm.weight", {(uint64_t)H})), vram_bytes);
-    factor_in_ = upload_linear(b, "lilicorr.factor_input_proj", 3 * H, H, vram_bytes);
-    out_head_ = upload_linear(b, "lilicorr.out_head", H, p_.factor_dim, vram_bytes);
-    in_head_ = upload_linear(b, "lilicorr.in_head", H, p_.factor_dim, vram_bytes);
-    anchor_out_head_ = upload_linear(b, "lilicorr.anchor_out_head", H, p_.factor_dim, vram_bytes);
-    alloc_scratch(vram_bytes);
-    HIPCHECK(hipEventCreateWithFlags(&ev_cands_, hipEventDisableTiming));
 }
 
-LiLiCorrGpu::~LiLiCorrGpu() {
-    if (ev_cands_) (void)hipEventDestroy(ev_cands_);
+LiLiCorrGpu::~LiLiCorrGpu() { release(); }
+
+void LiLiCorrGpu::release() noexcept {
+    if (ev_cands_) (void)hipEventDestroy(ev_cands_), ev_cands_ = nullptr;
     for (void* p : dev_allocs_) (void)trace::dev_free(p);
+    dev_allocs_.clear();
     for (void* p : host_allocs_) (void)trace::host_free(p);
+    host_allocs_.clear();
 }
 
 void LiLiCorrGpu::lookup_token_embeddings(int64_t n) const {

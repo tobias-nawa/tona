@@ -198,6 +198,34 @@ void check_gpu_access(const Hardware& h, std::vector<Note>& n) {
     if (!h.kfd_access) n.push_back({true, "no access to /dev/kfd: add the user to the group render"});
 }
 
+void check_experts(const Hardware& h, const Settings& s, const ModelMemoryProfile& mem, std::vector<Note>& n) {
+    if (mem.experts_gb <= 0) return;
+    const double pin_gb = mem.pin_all_gb();
+    if (s.ram_gb < 20)
+        n.push_back({false,
+                     "below 20 GB RAM most experts come from the NVMe: much slower (measured "
+                     "from 20 GB)"});
+    else if (s.ram_gb < pin_gb)
+        n.push_back({false, std::format("below a RAM limit of ~{:.0f} GB the experts do not fit pinned in RAM: "
+                                        "about 40 % slower than from {:.0f} GB",
+                                        pin_gb, pin_gb)});
+    if (kv_gb(s) > 0.25 * s.ram_gb)
+        n.push_back(
+            {false, std::format("KV cache {:.1f} GB for {} agents with {}K context takes much RAM from the experts",
+                                kv_gb(s), s.seqs, s.ctx / 1024)});
+    const double mb_s = disk_mb_s(h);
+    if (mb_s >= HDD_MAX_MB_S) return;
+    if (s.ram_gb < pin_gb)
+        n.push_back({true, std::format("drive too slow ({:.0f} MB/s): below a RAM limit of ~{:.0f} GB the experts "
+                                       "come from the drive, measured below 0.1 tok/s. Put the model on an SSD "
+                                       "or add RAM",
+                                       mb_s, pin_gb)});
+    else
+        n.push_back({false,
+                     "slow drive: the start takes ~14 minutes (all experts are read), then full "
+                     "speed"});
+}
+
 class HipGfx1200 final : public Module {
 public:
     std::string name() const override { return "hip-gfx1200"; }
@@ -232,7 +260,7 @@ public:
     // Experts first (every GB of KV cache is a GB less for pinned experts, decode 0.6x without them), then the
     // largest context for all agents in the RAM that is left
     int auto_context(const Settings& s) const override {
-        return plan_context({s.ram_gb, pin_all_gb(s.model), KV_BYTES_PER_POS, s.seqs});
+        return plan_context({s.ram_gb, model_memory_of(s).pin_all_gb(), KV_BYTES_PER_POS, s.seqs});
     }
 
     Estimate estimate(const Hardware& h, const Settings& s, const std::string& model) const override {
@@ -265,34 +293,12 @@ public:
         if (!pick(h)) n.push_back({true, "no supported AMD RDNA3/RDNA4 GPU (gfx1101/gfx1200/gfx1201) found"});
         check_cpu(h, n);
         check_gpu_access(h, n);
-        const auto& mem = model_memory_of(s.model);
+        const auto& mem = model_memory_of(s);
         const double need = std::min(kMinVramGb + std::max(0, s.seqs - 1) * mem.vram_seq_gb, mem.vram_min_gb(s.seqs));
-        const double pin_gb = mem.pin_all_gb();
         if (s.vram_gb < need)
             n.push_back(
                 {true, std::format("VRAM limit {:.1f} GB too small, at least {:.1f} GB needed", s.vram_gb, need)});
-        if (mem.experts_gb > 0 && s.ram_gb < 20)
-            n.push_back({false,
-                         "below 20 GB RAM most experts come from the NVMe: much slower (measured "
-                         "from 20 GB)"});
-        else if (mem.experts_gb > 0 && s.ram_gb < pin_gb)
-            n.push_back({false, std::format("below a RAM limit of ~{:.0f} GB the experts do not fit pinned in RAM: "
-                                            "about 40 % slower than from {:.0f} GB",
-                                            pin_gb, pin_gb)});
-        if (kv_gb(s) > 0.25 * s.ram_gb)
-            n.push_back(
-                {false, std::format("KV cache {:.1f} GB for {} agents with {}K context takes much RAM from the experts",
-                                    kv_gb(s), s.seqs, s.ctx / 1024)});
-        const double mb_s = disk_mb_s(h);
-        if (s.ram_gb < pin_gb && mb_s < HDD_MAX_MB_S)
-            n.push_back({true, std::format("drive too slow ({:.0f} MB/s): below a RAM limit of ~{:.0f} GB the experts "
-                                           "come from the drive, measured below 0.1 tok/s. Put the model on an SSD "
-                                           "or add RAM",
-                                           mb_s, pin_gb)});
-        else if (s.ram_gb >= pin_gb && mb_s < HDD_MAX_MB_S)
-            n.push_back({false,
-                         "slow drive: the start takes ~14 minutes (all experts are read), then full "
-                         "speed"});
+        check_experts(h, s, mem, n);
         if (s.ram_gb * GB > h.ram_total - 2 * GB)
             n.push_back({true, "RAM limit above installed RAM minus 2 GB: the system gets no room"});
         return n;

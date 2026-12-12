@@ -8,6 +8,7 @@
 #include <unistd.h>
 #endif
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -166,7 +167,17 @@ std::string render(const Settings& s, const std::string& repo) {
 Values parse_values(const std::string& text) { return parse(text); }
 Values read_values(const std::string& path) { return parse(read_file(path)); }
 
-std::string set_values(const std::string& path, const Values& changes) {
+std::vector<std::string> cleared_optional_keys(const Settings& s) {
+    std::vector<std::string> keys;
+    if (s.knowledge_languages.empty()) keys.emplace_back("TONA_KNOWLEDGE_LANGS");
+    if (s.role_effort.empty()) keys.emplace_back("TONA_ROLE_EFFORT");
+    if (s.backend.empty()) keys.emplace_back("TONA_BACKEND");
+    if (s.models_dir.empty()) keys.emplace_back("TONA_MODELS_DIR");
+    if (s.cache_dir.empty()) keys.emplace_back("TONA_CACHE_DIR");
+    return keys;
+}
+
+std::string set_values(const std::string& path, const Values& changes, const std::vector<std::string>& erase_keys) {
     std::string out;
     Values pending = changes;
     std::istringstream in(read_file(path));
@@ -176,6 +187,8 @@ std::string set_values(const std::string& path, const Values& changes) {
         if (const auto it = pending.find(key); !key.empty() && it != pending.end()) {
             out += key + "=" + quote(it->second) + "\n";
             pending.erase(it);
+        } else if (!key.empty() && std::find(erase_keys.begin(), erase_keys.end(), key) != erase_keys.end()) {
+            continue;
         } else {
             out += line + "\n";
         }
@@ -200,9 +213,12 @@ bool save(const Settings& s, const std::string& repo) {
     const std::string path = conf_path(repo);
     // Keys the installer does not own (the client's own, e.g. TONA_PRIORITY) survive a save
     const Values old = read_values(path), mine = parse(render(s, repo));
+    const std::vector<std::string> cleared = cleared_optional_keys(s);
     std::string text = render(s, repo);
-    for (const auto& [k, v] : old)
-        if (!mine.contains(k)) text += k + "=" + quote(v) + "\n";
+    for (const auto& [k, v] : old) {
+        if (!mine.contains(k) && std::find(cleared.begin(), cleared.end(), k) == cleared.end())
+            text += k + "=" + quote(v) + "\n";
+    }
     return write_text_atomic(path, text);
 }
 

@@ -5,7 +5,7 @@ Planned work for the next 12 months (2026 to 2027) and areas Tona does not inten
 ## Current baseline (v1.0.0)
 
 - Seven supported models across AMD HIP (`gfx1101`/`gfx1200`/`gfx1201`), NVIDIA CUDA (`sm_80`/`sm_86`/`sm_89`/`sm_120`), and Apple Silicon Metal (`M1` to `M5`) ([README.md](../README.md#models)).
-- Guided setup (`tona setup`), OpenAI and Anthropic HTTP APIs (`tona-server`), coding agent launchers (`tona claude`, `opencode`, `junie`, `pi`), local chat, Markdown notes, local document parsing/OCR and inbox (`tona-app`, `tona-parse`), and scheduled jobs and reminders (`tona-agent`).
+- Guided setup (`tona setup`), OpenAI and Anthropic HTTP APIs (`tona-server`), speech-to-text transcription and speaker diarization (`/v1/audio/transcriptions`, `tona transcribe`), coding agent launchers (`tona claude`, `opencode`, `junie`, `pi`), local chat, Markdown notes, recording and transcript UI, local document parsing/OCR and inbox (`tona-app`, `tona-parse`), and scheduled jobs and reminders (`tona-agent`).
 - Hardware-signed releases (offline YubiKey 5 PIV minisign, Apple Developer ID notarization, Microsoft Azure Artifact Signing) and reproducible Linux release verification ([CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md)).
 
 ## Next 3 to 6 months (v1.1 to v1.2)
@@ -15,7 +15,6 @@ Planned work for the next 12 months (2026 to 2027) and areas Tona does not inten
 
 ## 6 to 12 months and beyond (v1.3+)
 
-- Speech to text in `tona-app`: local server and CLI transcription (`/v1/audio/transcriptions`, `tona transcribe`, speaker diarization) are live; `tona-app` recording and transcript UI integration follows.
 - More GPU backends: community-owned backends for additional AMD RDNA GPUs, Intel Arc (Xe2), and Vulkan following [docs/backends/blueprint.md](backends/blueprint.md).
 - Model catalog updates: replace or add models only when symmetric evaluations (`bench/quality/` and coding suites) show a measured gain over the current offer ([docs/contribute/add-a-model.md](contribute/add-a-model.md)).
 - Shared maintenance: grow active backend owners and co-maintainers (`bus factor >= 2`) to support two-person review ([GOVERNANCE.md](../GOVERNANCE.md)).

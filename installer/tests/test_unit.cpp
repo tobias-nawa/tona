@@ -212,6 +212,43 @@ void test_release_step_platform_check_and_conf_preserve() {
     EXPECT(merged.contains("TONA_PORT") && merged.at("TONA_PORT") == "8671");
 }
 
+void test_conf_step_clears_optional_keys_and_preserves_client_keys() {
+    TempDir dir("conf-clear-optional");
+    const fs::path root = dir.path() / "root";
+    fs::create_directories(root);
+    in::Target t = in::release_target(root.string());
+    t.conf_file = (dir.path() / "cfg/tona.conf").string();
+    fs::create_directories(fs::path(t.conf_file).parent_path());
+    std::ofstream(t.conf_file) << "TONA_PORT=8662\nTONA_CLOSE=stop\n"
+                               << "TONA_MODELS_DIR=/mnt/old-models\nTONA_CACHE_DIR=/mnt/old-cache\n"
+                               << "TONA_ROLE_EFFORT=coder:high\nTONA_KNOWLEDGE_LANGS=de,en\nTONA_BACKEND=hip\n";
+
+    in::Settings s = in::load(t.conf_file, in::Settings{});
+    EXPECT(s.models_dir == "/mnt/old-models" && s.cache_dir == "/mnt/old-cache");
+    // Simulate re-running `tona setup` back to default dirs and clearing optional settings
+    s.role_effort.clear();
+    s.knowledge_languages.clear();
+    s.backend.clear();
+
+    in::Hardware h;
+    h.os = "linux";
+    bool ran_conf = false;
+    for (const in::Step& step : in::plan_release_steps(h, s, t, in::ReleaseSources{})) {
+        if (step.title.starts_with("Settings for")) {
+            EXPECT(step.action([](const std::string&) {}) == 0);
+            ran_conf = true;
+        }
+    }
+    EXPECT(ran_conf);
+    const in::Values vals = in::read_values(t.conf_file);
+    EXPECT(!vals.contains("TONA_MODELS_DIR"));
+    EXPECT(!vals.contains("TONA_CACHE_DIR"));
+    EXPECT(!vals.contains("TONA_ROLE_EFFORT"));
+    EXPECT(!vals.contains("TONA_KNOWLEDGE_LANGS"));
+    EXPECT(!vals.contains("TONA_BACKEND"));
+    EXPECT(vals.contains("TONA_CLOSE") && vals.at("TONA_CLOSE") == "stop");
+}
+
 }  // namespace
 
 int main() {
@@ -223,6 +260,7 @@ int main() {
             test_audio_models_excluded_from_llm_primary_and_memory();
             test_audio_only_launch_and_models_dir_storage();
             test_release_step_platform_check_and_conf_preserve();
+            test_conf_step_clears_optional_keys_and_preserves_client_keys();
         });
     });
 }

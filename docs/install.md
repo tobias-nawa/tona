@@ -64,7 +64,7 @@ Uses the same single Linux download command above ([cuda.md](backends/cuda.md)).
 | GPU | NVIDIA RTX 30 / 40 / 50 series, 8 GB VRAM or more (12–16 GB+ recommended), current NVIDIA driver (`nvidia-smi`) |
 | RAM | 16 GB or more (32–64 GB recommended for larger MoE models) |
 | Disk | 8 GB to 58 GB depending on the models chosen; setup shows the total and checks free space before downloading |
-| System | x86-64 Linux with systemd (user unit); glibc, libstdc++, and libgcc_s from the distribution (OpenSSL 3 is linked statically; OpenMP is bundled in `runtime/`); no CUDA Toolkit needed |
+| System | x86-64 Linux with systemd (user unit); glibc, libstdc++, and libgcc_s from the distribution (OpenSSL 3 is linked statically); no CUDA Toolkit needed |
 
 | Step | Command |
 |---|---|
@@ -151,7 +151,7 @@ just install
 |---|---|---|---|
 | Linux, AMD | ROCm toolchain from `scripts/setup.sh` | `hip` (supported) | `engine-cpu-tests`, `ubuntu-no-gpu` |
 | Linux, no GPU | the same, `--no-gpu` | `cpu` (tests only) | `ubuntu-no-gpu`, `e2e-cpu` |
-| Linux, NVIDIA | CUDA Toolkit 13.0 or newer | CUDA (supported) | `build-linux-cuda` (release) |
+| Linux, NVIDIA | CUDA Toolkit 12.6 or newer (12.8+ for Blackwell `sm_120`) | CUDA (supported) | `build-linux-cuda` (release) |
 | Windows | Visual Studio, CMake, Ninja, OpenSSL | `cpu` (tests), CUDA or AMD HIP (supported) | `engine-windows`, `engine-windows-cuda` |
 | macOS | Xcode tools, Homebrew packages | Metal (supported) | `engine-macos` |
 
@@ -208,12 +208,11 @@ its tests run; the server cannot load a model without a backend.
 
 ### Linux, NVIDIA (CUDA)
 
-Backend rules: [engine/backends/cuda/AGENTS.md](../engine/backends/cuda/AGENTS.md). Built and tested with CUDA
-13.0.88, 13.2, 13.4 and 13.5; 13.0 is the minimum.
+Backend rules: [engine/backends/cuda/AGENTS.md](../engine/backends/cuda/AGENTS.md). CUDA 12.6 is the minimum (`12.8+` when building Blackwell `sm_120`); tested with CUDA 12.6, 12.8, 13.0, 13.2, 13.4, and 13.5.
 
 | Tool | Version |
 |---|---|
-| CUDA Toolkit (`nvcc`) and NVIDIA driver | 13.0 or newer |
+| CUDA Toolkit (`nvcc`) and NVIDIA driver | 12.6 or newer (`12.8+` for Blackwell `sm_120`) |
 | GCC, cmake, ninja, OpenSSL development files, Python | as in [Linux, AMD](#linux-amd-rocm) |
 
 ```sh
@@ -240,7 +239,7 @@ Prerequisites:
 | CMake, Ninja, Git | CMake 3.28 or newer |
 | Python | 3.11 or newer |
 | OpenSSL 3.x development files (headers and MSVC import libraries) | `vcpkg install openssl:x64-windows`, or Chocolatey `openssl` |
-| CUDA Toolkit (CUDA build only) | 13.0 or newer, matched to Visual Studio |
+| CUDA Toolkit (CUDA build only) | 12.6 or newer (`12.8+` for Blackwell `sm_120`), matched to Visual Studio |
 
 OpenSSL, two routes; both give a root folder to pass as `OPENSSL_ROOT_DIR`:
 

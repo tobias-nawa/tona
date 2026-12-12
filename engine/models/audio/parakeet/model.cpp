@@ -82,6 +82,16 @@ bool all_positive(std::initializer_list<int> vals) {
     return std::all_of(vals.begin(), vals.end(), [](int v) { return v > 0; });
 }
 
+bool valid_segmenter_hparams(const ParakeetHparams& hp) {
+    if (!std::isfinite(hp.max_segment_s) || !std::isfinite(hp.min_segment_s) || !std::isfinite(hp.scan_block_s) ||
+        !std::isfinite(hp.min_pause_s)) {
+        return false;
+    }
+    if (hp.max_segment_s <= 0.0f || hp.max_segment_s * static_cast<float>(hp.sample_rate) < 1.0f) return false;
+    if (hp.min_segment_s < 0.0f || hp.scan_block_s <= 0.0f || hp.min_pause_s < 0.0f) return false;
+    return !hp.has_vad || (all_positive({hp.vad_hidden, hp.vad_ctx_kernel}) && (hp.vad_ctx_kernel & 1) == 1);
+}
+
 void validate_hparams(const ParakeetHparams& hp) {
     if (!all_positive({hp.sample_rate, hp.hop_length, hp.n_fft, hp.win_length, hp.n_mels})) {
         throw std::runtime_error("parakeet: invalid frontend audio hyperparameters");
@@ -100,8 +110,7 @@ void validate_hparams(const ParakeetHparams& hp) {
         hp.blank_id < 0 || hp.blank_id >= hp.pred_vocab) {
         throw std::runtime_error("parakeet: invalid predictor / joint hyperparameters");
     }
-    if (hp.max_segment_s <= 0.0f ||
-        (hp.has_vad && (!all_positive({hp.vad_hidden, hp.vad_ctx_kernel}) || (hp.vad_ctx_kernel & 1) != 1))) {
+    if (!valid_segmenter_hparams(hp)) {
         throw std::runtime_error("parakeet: invalid VAD / segmenter hyperparameters");
     }
 }

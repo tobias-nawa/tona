@@ -81,7 +81,8 @@ private:
     void stage_decode_input(int32_t token, bool with_pos);
     void fetch_logits_pinned(float* dst) const;
     void run_decode_one(int32_t token, float* logits_out);
-    void run_wide_layer(uint32_t l, int n);
+    void run_wide_attn(uint32_t l, int n);
+    void run_wide_ffn(uint32_t l, int n);
     void run_wide(const int32_t* tokens, int n, int n_logits, float* logits_out);
     void mv(const WeightView& w, const float* x, float* y, bool use_xq) const;
     void proj_wide(const WeightView& w, const _Float16* x16, float* y, int nt) const;

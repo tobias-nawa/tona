@@ -23,8 +23,8 @@ namespace tona::gpu::inkling {
 void* DSpark::alloc_dev(size_t bytes) {
     void* p = nullptr;
     HIPCHECK(hipMalloc(&p, bytes + kMatvecReadPad));
-    HIPCHECK(hipMemset(p, 0, bytes));
     allocs_.push_back(p);
+    HIPCHECK(hipMemset(p, 0, bytes));
     vram_ += bytes;
     return p;
 }
@@ -136,29 +136,40 @@ void DSpark::alloc_scratch(size_t v_alloc, int chunk) {
 
 DSpark::DSpark(const Gguf& g, int64_t max_ctx, int64_t vocab_real, int64_t vocab_pad, int chunk)
     : vocab_(vocab_real), max_ctx_(max_ctx), graph_on_(env::integer("TONA_INKLING_GRAPH", 1) != 0) {
-    d_ = (int64_t)g.get_uint("dflash.embedding_length");
-    ff_ = (int64_t)g.get_uint("dflash.feed_forward_length");
-    nh_ = (int64_t)g.get_uint("dflash.attention.head_count");
-    nkv_ = (int64_t)g.get_uint("dflash.attention.head_count_kv");
-    hd_ = (int64_t)g.get_uint("dflash.attention.key_length");
-    swa_ = (int64_t)g.get_uint("dflash.attention.sliding_window");
-    eps_ = (float)g.get_float("dflash.attention.layer_norm_rms_epsilon");
-    rope_base_ = (float)g.get_float("dflash.rope.freq_base");
-    softcap_ = g.has("dflash.final_logit_softcapping") ? (float)g.get_float("dflash.final_logit_softcapping") : 30.0f;
-    target_layers_ = g.get_int_array("dflash.target_layers");
-    if ((int)g.get_uint("dflash.block_count") != kLayers || (int)target_layers_.size() != kTargets)
-        throw std::runtime_error("DSpark: expected 3 layers and 4 target_layers");
-    load_weights(g);
-    alloc_scratch(std::max((size_t)markov_w1_.rows, (size_t)vocab_pad), chunk);
+    try {
+        d_ = (int64_t)g.get_uint("dflash.embedding_length");
+        ff_ = (int64_t)g.get_uint("dflash.feed_forward_length");
+        nh_ = (int64_t)g.get_uint("dflash.attention.head_count");
+        nkv_ = (int64_t)g.get_uint("dflash.attention.head_count_kv");
+        hd_ = (int64_t)g.get_uint("dflash.attention.key_length");
+        swa_ = (int64_t)g.get_uint("dflash.attention.sliding_window");
+        eps_ = (float)g.get_float("dflash.attention.layer_norm_rms_epsilon");
+        rope_base_ = (float)g.get_float("dflash.rope.freq_base");
+        softcap_ =
+            g.has("dflash.final_logit_softcapping") ? (float)g.get_float("dflash.final_logit_softcapping") : 30.0f;
+        target_layers_ = g.get_int_array("dflash.target_layers");
+        if ((int)g.get_uint("dflash.block_count") != kLayers || (int)target_layers_.size() != kTargets)
+            throw std::runtime_error("DSpark: expected 3 layers and 4 target_layers");
+        load_weights(g);
+        alloc_scratch(std::max((size_t)markov_w1_.rows, (size_t)vocab_pad), chunk);
+    } catch (...) {
+        release();
+        throw;
+    }
 }
 
-DSpark::~DSpark() {
-    for (auto*& e : draft_exec_)
+DSpark::~DSpark() { release(); }
+
+void DSpark::release() noexcept {
+    for (auto*& e : draft_exec_) {
         if (e) (void)hipGraphExecDestroy(e);
-    if (cap_) (void)hipStreamDestroy(cap_);
-    if (out_tok_pin_) (void)hipHostFree(out_tok_pin_);
-    if (out_prob_pin_) (void)hipHostFree(out_prob_pin_);
+        e = nullptr;
+    }
+    if (cap_) (void)hipStreamDestroy(cap_), cap_ = nullptr;
+    if (out_tok_pin_) (void)hipHostFree(out_tok_pin_), out_tok_pin_ = nullptr;
+    if (out_prob_pin_) (void)hipHostFree(out_prob_pin_), out_prob_pin_ = nullptr;
     for (void* p : allocs_) (void)hipFree(p);
+    allocs_.clear();
 }
 
 void DSpark::reset_state() {}

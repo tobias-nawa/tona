@@ -138,7 +138,7 @@ A file that may ship later (after its license is cleared) is added in two places
   versions/<version>/bin/…           programs, RUNPATH $ORIGIN/../lib
   versions/<version>/lib -> ../../runtime/rocm-<lockhash12>
   runtime/rocm-<lockhash12>/…        shared by all versions with the same lock file
-  current -> versions/<version>      the systemd user unit starts current/bin/tona-server
+  current -> versions/<version>      the systemd user unit starts current/bin/tona start --foreground
 ```
 
 ## Installation without a checkout

@@ -3,6 +3,7 @@
 // Regression tests verifying audio GGUF loaders reject undersized or malformed tensor shapes cleanly.
 #include <cstdio>
 #include <filesystem>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -94,6 +95,20 @@ void test_parakeet_hparam_invariants() {
         check(load_throws_with(b, "tona_bad_parakeet_even_vad.gguf", "invalid VAD"),
               "parakeet rejects even vad_ctx_kernel");
     }
+    auto check_bad_seg = [](const char* key, float val, const char* file, const char* msg) {
+        MiniGgufBuilder b;
+        add_mini_hparams(b, {});
+        b.kv_f32(key, val);
+        check(load_throws_with(b, file, "invalid VAD"), msg);
+    };
+    check_bad_seg("stt.parakeet.segmenter.max_segment_seconds", std::numeric_limits<float>::quiet_NaN(),
+                  "tona_bad_parakeet_nan_seg.gguf", "parakeet rejects NaN max_segment_s");
+    check_bad_seg("stt.parakeet.segmenter.max_segment_seconds", std::numeric_limits<float>::infinity(),
+                  "tona_bad_parakeet_inf_seg.gguf", "parakeet rejects +inf max_segment_s");
+    check_bad_seg("stt.parakeet.segmenter.max_segment_seconds", 1e-6f, "tona_bad_parakeet_tiny_seg.gguf",
+                  "parakeet rejects sub-sample max_segment_s");
+    check_bad_seg("stt.parakeet.segmenter.scan_block_seconds", std::numeric_limits<float>::quiet_NaN(),
+                  "tona_bad_parakeet_nan_scan.gguf", "parakeet rejects NaN scan_block_s");
 }
 
 void test_cohere_undersized_conv() {

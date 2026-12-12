@@ -4,6 +4,8 @@
 #pragma once
 #include <cuda_runtime.h>
 
+#include <utility>
+
 #include "backends/cuda/device.h"
 #include "backends/cuda/kernels/decode_fast.h"
 #include "backends/cuda/kernels/ops.h"
@@ -13,18 +15,7 @@ namespace tona::cuda {
 
 template <typename Fn>
 inline void launch_or_capture(CudaGraphExec& g, cudaStream_t st, Fn&& fn) {
-    if (!g) {
-        cuda_check(cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal), "graph begin capture");
-        fn();
-        cudaGraph_t raw = nullptr;
-        cuda_check(cudaStreamEndCapture(st, &raw), "graph end capture");
-        cudaGraphExec_t exec = nullptr;
-        cudaError_t err = cudaGraphInstantiate(&exec, raw, 0);
-        cudaGraphDestroy(raw);
-        cuda_check(err, "graph instantiate");
-        g.set(exec);
-    }
-    cuda_check(cudaGraphLaunch(g.get(), st), "cudaGraphLaunch");
+    launch_or_capture_graph(g, st, std::forward<Fn>(fn), cudaStreamCaptureModeThreadLocal);
 }
 
 inline void launch_norm_q8(const float* x, const float* w, const Scratch& sc, const Qwen35Hparams& h, int nb,
