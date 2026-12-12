@@ -71,6 +71,7 @@ int choose_split_frame(const std::vector<float>& probs, int start_f, int min_f, 
 }
 
 std::vector<SampleSpan> fixed_window_spans(size_t n_samples, size_t max_samples) {
+    max_samples = std::max<size_t>(1, max_samples);
     std::vector<SampleSpan> spans;
     for (size_t s = 0; s < n_samples; s += max_samples) {
         spans.push_back(SampleSpan{s, std::min(n_samples, s + max_samples)});
@@ -109,7 +110,8 @@ std::vector<float> run_vad_head(const ParakeetHparams& hp, const ParakeetWeights
 
 std::vector<SampleSpan> segment_long_audio(const ParakeetHparams& hp, const ParakeetWeights& w, const float* pcm16k,
                                            size_t n_samples, int n_threads) {
-    const size_t max_samples = static_cast<size_t>(hp.max_segment_s * hp.sample_rate);
+    const size_t max_samples =
+        std::max<size_t>(1, static_cast<size_t>(hp.max_segment_s * static_cast<float>(hp.sample_rate)));
     if (n_samples <= max_samples) return {SampleSpan{0, n_samples}};
     if (!hp.has_vad) return fixed_window_spans(n_samples, max_samples);
 

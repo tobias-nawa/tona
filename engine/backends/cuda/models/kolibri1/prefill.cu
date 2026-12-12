@@ -47,13 +47,7 @@ KolibriPrefillEngine::KolibriPrefillEngine(const DeviceInfo& dev, const KolibriW
     alloc_workspace();
 }
 
-KolibriPrefillEngine::~KolibriPrefillEngine() {
-    if (ev_route_) cudaEventDestroy(ev_route_);
-    for (int i = 0; i < 2; ++i) {
-        if (ev_stage_[i]) cudaEventDestroy(ev_stage_[i]);
-        if (ev_free_[i]) cudaEventDestroy(ev_free_[i]);
-    }
-}
+KolibriPrefillEngine::~KolibriPrefillEngine() { (void)cudaStreamSynchronize(copy_stream_.get()); }
 
 void KolibriPrefillEngine::alloc_workspace() {
     const size_t C = static_cast<size_t>(chunk_);
@@ -107,12 +101,6 @@ void KolibriPrefillEngine::alloc_workspace() {
     h_all_w_.alloc(nu * sizeof(float));
     h_logits_.alloc(static_cast<size_t>(kNllSub) * h_.vocab * sizeof(float));
     h_nan_.alloc(sizeof(int));
-
-    cuda_check(cudaEventCreateWithFlags(&ev_route_, cudaEventDisableTiming), "kolibri pf ev_route");
-    for (int i = 0; i < 2; ++i) {
-        cuda_check(cudaEventCreateWithFlags(&ev_stage_[i], cudaEventDisableTiming), "kolibri pf ev_stage");
-        cuda_check(cudaEventCreateWithFlags(&ev_free_[i], cudaEventDisableTiming), "kolibri pf ev_free");
-    }
 
     if (!w_.resident()) {
         size_t max_g = 0, max_u = 0, max_dn = 0;

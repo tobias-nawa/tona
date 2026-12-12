@@ -220,14 +220,11 @@ NhOffloadEngine::NhOffloadEngine(const NhWeights& w, const NemotronHparams& h)
     // and costs a layer's launch latency in the width-1 pass; promoting every miss took the pass from 33.7 to 19.2 ms
     // (research/measurements/2026-11-29-cuda-5060ti-bolt-dflash.md). Unpinned experts keep the CPU path.
     cpu_keep_ = static_cast<int>(env::integer("TONA_CUDA_CPU_KEEP", w_.experts_pinned() ? kKeepAuto : -1));
-    cuda_check(cudaEventCreateWithFlags(&ev_route_, cudaEventDisableTiming), "nh ev_route");
     const size_t nm = w_.moe_blocks().size();
-    ev_moe_done_.resize(nm, nullptr);
-    ev_fill_done_.resize(nm, nullptr);
+    ev_moe_done_.resize(nm);
+    ev_fill_done_.resize(nm);
     caches_.reserve(nm);
     for (size_t i = 0; i < nm; ++i) {
-        cuda_check(cudaEventCreateWithFlags(&ev_moe_done_[i], cudaEventDisableTiming), "nh ev_moe");
-        cuda_check(cudaEventCreateWithFlags(&ev_fill_done_[i], cudaEventDisableTiming), "nh ev_fill");
         const NhDevMoe& dm = w_.layers()[w_.moe_blocks()[i]].moe;
         caches_.emplace_back(static_cast<int>(dm.n_expert), dm.slots);
     }
@@ -254,14 +251,7 @@ NhOffloadEngine::NhOffloadEngine(const NhWeights& w, const NemotronHparams& h)
     if (cpu_keep_ == kKeepAuto) calibrate_share();
 }
 
-NhOffloadEngine::~NhOffloadEngine() {
-    (void)cudaStreamSynchronize(copy_stream_.get());
-    if (ev_route_) cudaEventDestroy(ev_route_);
-    for (cudaEvent_t e : ev_moe_done_)
-        if (e) cudaEventDestroy(e);
-    for (cudaEvent_t e : ev_fill_done_)
-        if (e) cudaEventDestroy(e);
-}
+NhOffloadEngine::~NhOffloadEngine() { (void)cudaStreamSynchronize(copy_stream_.get()); }
 
 void NhOffloadEngine::copy_route_d2h(int moe_idx, const NhRouteCopy& rc, int nb, cudaStream_t compute_st,
                                      bool lookahead) {

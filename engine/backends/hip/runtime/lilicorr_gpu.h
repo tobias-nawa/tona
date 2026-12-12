@@ -134,6 +134,7 @@ private:
     };
 
     void* dev_alloc(size_t bytes, size_t& vram_bytes);
+    void release() noexcept;
     float* upload_f32_vec(const std::vector<float>& v, size_t& vram_bytes);
     lc::Linear upload_linear(Binder& b, const std::string& prefix, int64_t in_dim, int64_t out_dim, size_t& vram_bytes);
     void alloc_scratch(size_t& vram_bytes);

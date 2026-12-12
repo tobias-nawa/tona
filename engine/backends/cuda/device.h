@@ -180,23 +180,29 @@ private:
 
 class CudaEvent {
 public:
-    explicit CudaEvent(unsigned flags = cudaEventDisableTiming) {
-        cuda_check(cudaEventCreateWithFlags(&ev_, flags), "cudaEventCreate");
-    }
-    ~CudaEvent() {
-        if (ev_) cudaEventDestroy(ev_);
-    }
+    CudaEvent() : CudaEvent(cudaEventDisableTiming) {}
+    explicit CudaEvent(unsigned flags) { create(flags); }
+    ~CudaEvent() { reset(); }
     CudaEvent(const CudaEvent&) = delete;
     CudaEvent& operator=(const CudaEvent&) = delete;
     CudaEvent(CudaEvent&& o) noexcept : ev_(std::exchange(o.ev_, nullptr)) {}
     CudaEvent& operator=(CudaEvent&& o) noexcept {
         if (this != &o) {
-            if (ev_) cudaEventDestroy(ev_);
+            reset();
             ev_ = std::exchange(o.ev_, nullptr);
         }
         return *this;
     }
+    void create(unsigned flags = cudaEventDisableTiming) {
+        reset();
+        cuda_check(cudaEventCreateWithFlags(&ev_, flags), "cudaEventCreate");
+    }
+    void reset() noexcept {
+        if (ev_) cudaEventDestroy(ev_);
+        ev_ = nullptr;
+    }
     cudaEvent_t get() const { return ev_; }
+    operator cudaEvent_t() const { return ev_; }
 
 private:
     cudaEvent_t ev_ = nullptr;

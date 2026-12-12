@@ -9,6 +9,7 @@
 #include "core/describe.h"
 #include "core/preflight.h"
 #include "core/setup/recommend.h"
+#include "core/start.h"
 #include "core/sys.h"
 #include "ftxui/screen/string.hpp"
 #include "tui.h"
@@ -114,9 +115,9 @@ Elements Wizard::machine_rows() {
     l.push_back(machine_row("Graphics card", gpu_text(g), gpu_ok ? "ok" : "not supported", gpu_ok));
     l.push_back(machine_row("Processor", std::format("{} · {} {}", h.cpu, h.cores, "cores"), "ok", true));
     l.push_back(machine_row("Memory", std::format("{:.0f} GB", nominal_ram_gb(h)), "ok", true));
-    l.push_back(machine_row("Free disk",
-                            size_text(static_cast<double>(h.disk_free)) + " under " + ui::short_path(target_.dir()),
-                            "ok", h.disk_free > 0));
+    l.push_back(machine_row(
+        "Free disk", size_text(static_cast<double>(h.disk_free)) + " under " + ui::short_path(models_dir_of(target_)),
+        "ok", h.disk_free > 0));
     if (g && g->vram_used > 300'000'000)
         l.push_back(machine_row(
             "Screen", std::format("uses {:.1f} GB, tona leaves it room", static_cast<double>(g->vram_used) / 1e9), "ok",

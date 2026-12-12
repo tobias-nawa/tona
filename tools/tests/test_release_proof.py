@@ -345,3 +345,48 @@ def test_check_tag_accepts_rc_tags_and_rejects_invalid(tag: str, ok: bool) -> No
         dict(os.environ),
     )
     assert (r.returncode == 0) is ok, r.stderr
+
+
+def test_local_dry_run_allows_missing_install_scripts(proof_env) -> None:
+    local_dir = proof_env["tmp"] / "local-dry-run"
+    local_dir.mkdir()
+    blob = b"tona-installer-bin\n"
+    (local_dir / "linux-x86_64-tona").write_bytes(blob)
+    sha = hashlib.sha256(blob).hexdigest()
+    (local_dir / "SHA256SUMS").write_text(f"{sha}  linux-x86_64-tona\n", encoding="utf-8")
+    (local_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "version": "0.0.1",
+                "commit": proof_env["commit"],
+                "files": [
+                    {
+                        "asset": "linux-x86_64-tona",
+                        "sha256": sha,
+                        "size": len(blob),
+                        "platform": "linux-x86_64",
+                        "role": "installer",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    r = run(
+        [
+            "bash",
+            str(proof_env["repo"] / "scripts/release-sign.sh"),
+            TAG,
+            "--seq",
+            "1",
+            "--local",
+            str(local_dir),
+            "--no-builtin-check",
+            "--pubkey",
+            str(proof_env["repo"] / "release/main.pub"),
+        ],
+        proof_env["env"],
+        cwd=proof_env["repo"],
+    )
+    assert "missing files" not in r.stderr
+    assert "== 5. Manifest and signature" in r.stdout

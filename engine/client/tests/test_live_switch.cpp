@@ -292,6 +292,11 @@ void test_plan_foreground_audio_only_and_policy_gate() {
     std::ostringstream start_out, restart_out;
     EXPECT(run_service_command(rel, "start", start_out) == 1 && start_out.str().contains("not accepted"));
     EXPECT(run_service_command(rel, "restart", restart_out) == 1 && restart_out.str().contains("not accepted"));
+
+    // SystemControl::restart() checks the policy gate before running stop() (which would fail on missing launcher)
+    const std::unique_ptr<Control> ctl = system_control(rel);
+    const std::string ctl_err = ctl->restart();
+    EXPECT(ctl_err.contains("not accepted") && !ctl_err.contains("stop failed"));
 }
 
 void test_uninstall_custom_models_dir() {

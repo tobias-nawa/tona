@@ -50,7 +50,7 @@ struct PfLane {
     float* inject = nullptr;
     float* sh_down = nullptr;
     int64_t* moe_acc = nullptr;
-    cudaEvent_t routed = nullptr;
+    CudaEvent routed;
 };
 
 // One layer of a prefill as the diagnostic sees it
@@ -215,8 +215,8 @@ private:
     bool ring_last_chunk_ = true;
     size_t sweep_end_step_ = 0;
     size_t step_ = 0;  // layer step of the prefill (chunk * layers + layer), the key of the ring
-    cudaEvent_t ev_stage_[2] = {nullptr, nullptr};
-    cudaEvent_t ev_free_[2] = {nullptr, nullptr};
+    CudaEvent ev_stage_[2];
+    CudaEvent ev_free_[2];
     size_t stage_exp_stride_ = 0;
     size_t stage_up_off_ = 0;
     size_t stage_down_off_ = 0;

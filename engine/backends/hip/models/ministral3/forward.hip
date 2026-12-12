@@ -48,8 +48,7 @@ WeightView upload_w(const TensorInfo& t, uint8_t* arena, size_t& off, hipStream_
     uint8_t* dst = arena + off;
     HIPCHECK(hipMemcpyAsync(dst, t.data, t.bytes, hipMemcpyHostToDevice, st));
     off += padded_bytes(t);
-    const int64_t in = (int64_t)t.dims[0];
-    const int64_t out = (int64_t)t.dims[1];
+    const int64_t in = (int64_t)t.dims[0], out = (int64_t)t.dims[1];
     return {dst, t.type, in, out, (int64_t)(t.bytes / (size_t)out)};
 }
 
@@ -162,9 +161,8 @@ void Forward::alloc_kv_and_scratch() {
         const size_t w8_need = fp8_on_ ? fp8_weight_scratch_bytes(h_) : 0;
         prefill_chunk_ = ok ? hip_ministral3_prefill_chunk(spare, scratch_per_token_bytes(h_, fp8_on_), w8_need) : 1024;
     }
-    const size_t T = (size_t)prefill_chunk_;
-    const size_t qd = (size_t)h_.n_head * h_.head_dim;
-    const size_t kvd = (size_t)h_.n_head_kv * h_.head_dim;
+    const size_t T = (size_t)prefill_chunk_, qd = (size_t)h_.n_head * h_.head_dim,
+                 kvd = (size_t)h_.n_head_kv * h_.head_dim;
     const size_t max_in = std::max<size_t>({h_.d, qd, h_.d_ff});
     const size_t max_out = std::max<size_t>({h_.d, qd, h_.d_ff, qd + 2 * kvd});
     x_ = static_cast<float*>(alloc_dev(T * h_.d * 4, vram_bytes_));
@@ -376,11 +374,10 @@ void Forward::run_narrow_legacy(int64_t cur_pos, bool want_logits) {
         mv(L.down, act_, xn_, true);
         launch_add(x_, xn_, d, st_);
     }
-    if (want_logits) {
-        launch_rmsnorm({x_, out_norm_, xn_, nullptr, d, 1, h_.rms_eps}, st_);
-        quantize_q8(xn_, d, {xq_buf_, xq_meta_}, st_);
-        mv(lm_head_, xn_, logits_, true);
-    }
+    if (!want_logits) return;
+    launch_rmsnorm({x_, out_norm_, xn_, nullptr, d, 1, h_.rms_eps}, st_);
+    quantize_q8(xn_, d, {xq_buf_, xq_meta_}, st_);
+    mv(lm_head_, xn_, logits_, true);
 }
 
 void Forward::run_narrow(const int32_t* tokens, int n, int n_logits, float* logits_out) {
@@ -402,29 +399,35 @@ void Forward::run_narrow(const int32_t* tokens, int n, int n_logits, float* logi
     pos_ += n;
 }
 
-void Forward::run_wide_layer(uint32_t l, int n) {
-    const int d = (int)h_.d, ff = (int)h_.d_ff, nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim;
-    const int qd = nh * hd;
+void Forward::run_wide_attn(uint32_t l, int n) {
+    const int d = (int)h_.d, nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim, qd = nh * hd;
     const LayerWeights& L = layers_[l];
-    _Float16* const y16 = fp8_on_ ? nullptr : x16_;
-    uint8_t* const y8 = fp8_on_ ? x8_ : nullptr;
-    float* const ys = fp8_on_ ? sx_ : nullptr;
-    launch_add_rmsnorm_fp8({x_, l > 0 ? xn_ : nullptr, L.attn_norm, y16, y8, ys, d, n, h_.rms_eps}, st_);
+    const bool need_f16 = !fp8_on_ || L.q.out < 512 || L.k.out < 512 || L.v.out < 512;
+    launch_add_rmsnorm_fp8({x_, l > 0 ? xn_ : nullptr, L.attn_norm, need_f16 ? x16_ : nullptr, fp8_on_ ? x8_ : nullptr,
+                            fp8_on_ ? sx_ : nullptr, d, n, h_.rms_eps},
+                           st_);
     proj_fp8_qkv(L, n);
     launch_rope_kv({q_, k_, v_, kc_[l], vc_[l], inv_freq_dev_, nh, nkv, hd, (int)h_.n_rot, n, pos_,
                     (int64_t)h_.yarn_orig_ctx, h_.attn_temp_scale},
                    st_);
     launch_attn_prefill({q_, kc_[l], vc_[l], nullptr, nullptr, nullptr, nullptr, x16_, nh, nkv, hd, n, 1, pos_}, st_);
-    if (fp8_out_ && (qd % 64 == 0)) {
+    if (fp8_out_ && (qd % 64 == 0) && (L.o.out >= 512)) {
         to_fp8_rows({x16_, qd, n, qd, x8_, qd, sx_}, st_);
         proj_fp8_prequant(L.o, xn_, n);
-    } else {
+    } else
         proj_wide(L.o, x16_, xn_, n);
-    }
-    launch_add_rmsnorm_fp8({x_, xn_, L.ffn_norm, y16, y8, ys, d, n, h_.rms_eps}, st_);
+}
+
+void Forward::run_wide_ffn(uint32_t l, int n) {
+    const int d = (int)h_.d, ff = (int)h_.d_ff;
+    const LayerWeights& L = layers_[l];
+    const bool need_f16 = !fp8_on_ || L.gate.out < 512 || L.up.out < 512;
+    launch_add_rmsnorm_fp8({x_, xn_, L.ffn_norm, need_f16 ? x16_ : nullptr, fp8_on_ ? x8_ : nullptr,
+                            fp8_on_ ? sx_ : nullptr, d, n, h_.rms_eps},
+                           st_);
     proj_prefill(L.gate, g_, n, true);
     proj_prefill(L.up, u_, n, true);
-    const bool down_fp8 = fp8_out_ && (ff % 64 == 0);
+    const bool down_fp8 = fp8_out_ && (ff % 64 == 0) && (L.down.out >= 512);
     launch_swiglu_fp8({g_, u_, down_fp8 ? nullptr : x16_, down_fp8 ? x8_ : nullptr, down_fp8 ? sx_ : nullptr, n, ff},
                       st_);
     proj_prefill(L.down, xn_, n, down_fp8);
@@ -440,7 +443,7 @@ void Forward::run_wide(const int32_t* tokens, int n, int n_logits, float* logits
         std::memcpy(host_emb_.data() + (size_t)t * d, e.data(), (size_t)d * 4);
     }
     HIPCHECK(hipMemcpyAsync(x_, host_emb_.data(), host_emb_.size() * 4, hipMemcpyHostToDevice, st_));
-    for (uint32_t l = 0; l < h_.n_layer; ++l) run_wide_layer(l, n);
+    for (uint32_t l = 0; l < h_.n_layer; ++l) run_wide_attn(l, n), run_wide_ffn(l, n);
     launch_add(x_, xn_, (int64_t)n * d, st_);
     for (int t = n - n_logits; t < n; ++t) {
         launch_rmsnorm({x_ + (size_t)t * d, out_norm_, xn_, nullptr, d, 1, h_.rms_eps}, st_);
@@ -474,26 +477,22 @@ void Forward::run(const int32_t* tokens, int n, int n_logits, float* logits_out)
 void Forward::export_kv(uint8_t* dst, int64_t n_pos) const {
     if (n_pos <= 0) return;
     HIPCHECK(hipStreamSynchronize(st_));
-    const size_t row = (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    const size_t bytes = (size_t)n_pos * row;
+    const size_t bytes = (size_t)n_pos * h_.n_head_kv * h_.head_dim * sizeof(_Float16);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         HIPCHECK(hipMemcpy(dst, kc_[l], bytes, hipMemcpyDeviceToHost));
-        dst += bytes;
-        HIPCHECK(hipMemcpy(dst, vc_[l], bytes, hipMemcpyDeviceToHost));
-        dst += bytes;
+        HIPCHECK(hipMemcpy(dst + bytes, vc_[l], bytes, hipMemcpyDeviceToHost));
+        dst += 2 * bytes;
     }
 }
 
 void Forward::import_kv(const uint8_t* src, int64_t n_pos) {
     if (n_pos <= 0) return;
     HIPCHECK(hipStreamSynchronize(st_));
-    const size_t row = (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    const size_t bytes = (size_t)n_pos * row;
+    const size_t bytes = (size_t)n_pos * h_.n_head_kv * h_.head_dim * sizeof(_Float16);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         HIPCHECK(hipMemcpy(kc_[l], src, bytes, hipMemcpyHostToDevice));
-        src += bytes;
-        HIPCHECK(hipMemcpy(vc_[l], src, bytes, hipMemcpyHostToDevice));
-        src += bytes;
+        HIPCHECK(hipMemcpy(vc_[l], src + bytes, bytes, hipMemcpyHostToDevice));
+        src += 2 * bytes;
     }
 }
 

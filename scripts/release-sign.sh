@@ -99,16 +99,17 @@ if tagged=$(git -C "$repo" rev-parse -q --verify "refs/tags/$tag^{commit}" 2>/de
 else
     echo "note: tag $tag is not in this clone, the commit $commit is not compared with it" >&2
 fi
-python3 -I - "$draft" "$repo" <<'PY'
+python3 -I - "$draft" "$repo" "${local_dir:+1}" <<'PY'
 import filecmp, json, os, sys
 manifest = json.load(open(sys.argv[1], encoding="utf-8"))
 repo = sys.argv[2]
+is_local = bool(sys.argv[3])
 assets = {entry["asset"] for entry in manifest["files"]}
 expected = assets | {"manifest.json", "manifest.draft.json", "SHA256SUMS"}
 # Merged releases ship install.sh and install.ps1; verify they match the repository byte for byte.
 has_installers = bool(assets & {"linux-x86_64-tona", "macos-arm64-tona", "windows-x86_64-tona.exe"})
 for script in ("install.sh", "install.ps1"):
-    if has_installers or os.path.isfile(script):
+    if (has_installers and not is_local) or os.path.isfile(script):
         expected.add(script)
         src = os.path.join(repo, "scripts", script)
         if os.path.isfile(script) and not filecmp.cmp(script, src, shallow=False):
