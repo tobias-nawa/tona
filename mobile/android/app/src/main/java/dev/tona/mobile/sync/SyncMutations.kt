@@ -195,6 +195,7 @@ internal object SyncMutations {
                     updatedLabel = CachedNote.LABEL_JUST_NOW,
                     versions = versions,
                     deleted = false,
+                    bodyLoaded = true,
                 )
             }
         }
@@ -212,6 +213,7 @@ internal object SyncMutations {
                     updatedAt = now,
                     updatedLabel = CachedNote.LABEL_JUST_NOW,
                     versions = listOf(CachedNoteVersion("current", CachedNote.LABEL_CURRENT, body, loaded = true)),
+                    bodyLoaded = true,
                 ),
             ) + nextNotes
         }
@@ -323,7 +325,7 @@ internal object SyncMutations {
             if (n.path in conflictedNotePaths || n.id in conflictedNotePaths) {
                 // Rejected client draft was preserved as a conflict copy; invalidate local text and
                 // rev so opening or pulling the note fetches the server's authoritative revision.
-                n.copy(content = "", syncRev = 0L, contentRev = "", versions = emptyList())
+                n.copy(content = "", syncRev = 0L, contentRev = "", versions = emptyList(), bodyLoaded = false)
             } else {
                 val newRev = acceptedNoteRevs[n.path] ?: acceptedNoteRevs[n.id]
                 if (newRev != null) n.copy(syncRev = newRev) else n

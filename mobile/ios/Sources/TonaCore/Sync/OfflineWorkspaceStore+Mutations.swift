@@ -244,7 +244,8 @@ extension OfflineWorkspaceStore {
             contentRev: resolvedContentRev,
             updatedAt: now,
             updatedLabel: existing?.updatedLabel,
-            snippet: existing?.snippet
+            snippet: existing?.snippet,
+            bodyLoaded: true
         )
         state.notes[path] = cached
         let contentRevPayload = resolvedContentRev.isEmpty ? nil : resolvedContentRev

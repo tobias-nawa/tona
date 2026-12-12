@@ -57,8 +57,13 @@ class TonaAppViewModel internal constructor(
         pairedBannerOf = { name, host -> getApplication<Application>().getString(R.string.paired_banner, name, host) },
     )
 
-    internal val sync = SyncCoordinator(sessionHost, connectivity, syncEngine)
     internal val navigation = NavigationCoordinator(sessionHost, syncEngine)
+    internal val sync = SyncCoordinator(
+        host = sessionHost,
+        connectivity = connectivity,
+        syncEngine = syncEngine,
+        onActiveNoteInvalidated = navigation::reloadNoteIfUnloaded,
+    )
     internal val workspace = WorkspaceCoordinator(sessionHost, syncEngine, onSyncNow = sync::syncNow)
     internal val auth = AuthCoordinator(
         host = sessionHost,

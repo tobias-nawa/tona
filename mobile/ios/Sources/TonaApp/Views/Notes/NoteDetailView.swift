@@ -18,6 +18,7 @@ public struct NoteDetailView: View {
     @State private var showHistory = false
     @State private var versionIndex: Double = 0
     @State private var isEditing = false
+    @State private var isReloading = false
 
     public init(notePath: String) {
         self.notePath = notePath
@@ -108,11 +109,17 @@ public struct NoteDetailView: View {
                 }
                 .font(TonaFont.subheadline(weight: .semibold))
                 .foregroundStyle(palette.accent)
+                .disabled(isReloading)
                 .accessibilityIdentifier("note.editButton")
             }
         }
         .task(id: notePath) {
             await loadNote()
+        }
+        .onChange(of: appState.syncSnapshot) { _, _ in
+            Task {
+                await reloadIfInvalidated()
+            }
         }
     }
 
@@ -169,6 +176,9 @@ public struct NoteDetailView: View {
         showHistory = false
         versionIndex = Double(max(0, versions.count - 1))
         bodyText = page?.text ?? ""
+        Task {
+            await reloadIfInvalidated()
+        }
     }
 
     private func loadNote() async {
@@ -187,6 +197,31 @@ public struct NoteDetailView: View {
         versionIndex = Double(max(0, versions.count - 1))
     }
 
+    private func refreshVersions(isOnline: Bool) async {
+        let loadedVersions = await workspaceVM.fetchNoteVersions(path: notePath, isOnline: isOnline)
+        versions = NoteVersion.chronologicalTimeline(
+            from: loadedVersions,
+            currentLabel: appState.t("notes.versionCurrent")
+        )
+        versionIndex = Double(max(0, versions.count - 1))
+    }
+
+    private func reloadIfInvalidated() async {
+        guard !isEditing, !isReloading, appState.isHostReachable else { return }
+        let cleanPath = page?.path ?? notePath
+        let needsReload = await workspaceVM.noteNeedsRemoteFetch(path: cleanPath)
+        guard needsReload else { return }
+        isReloading = true
+        defer { isReloading = false }
+        if let refreshed = await workspaceVM.fetchNotePage(path: cleanPath, isOnline: true) {
+            page = refreshed
+            if !isEditing && !showHistory {
+                bodyText = refreshed.text
+            }
+            await refreshVersions(isOnline: true)
+        }
+    }
+
     private func toggleEditMode() {
         if isEditing {
             isEditing = false
@@ -196,25 +231,43 @@ public struct NoteDetailView: View {
             let currentSyncRev = page?.syncRev
             let pathToSave = page?.path ?? notePath
             let textToSave = bodyText
+            let priorConflictIDs = Set(
+                appState.syncSnapshot.conflictNotices
+                    .filter { $0.originalPath == pathToSave }
+                    .map(\.id)
+            )
             Task {
-                if let saved = await workspaceVM.saveNotePage(
+                isReloading = true
+                defer { isReloading = false }
+                guard let saved = await workspaceVM.saveNotePage(
                     path: pathToSave,
                     name: currentName,
                     text: textToSave,
                     rev: currentRev,
                     syncRev: currentSyncRev
-                ) {
-                    page = saved
-                    let loadedVersions = await workspaceVM.fetchNoteVersions(
-                        path: notePath,
-                        isOnline: appState.isHostReachable
-                    )
-                    versions = NoteVersion.chronologicalTimeline(
-                        from: loadedVersions,
-                        currentLabel: appState.t("notes.versionCurrent")
-                    )
-                    versionIndex = Double(max(0, versions.count - 1))
+                ) else {
+                    return
                 }
+                let online = appState.isHostReachable
+                let hasNewConflict = appState.syncSnapshot.conflictNotices.contains {
+                    $0.originalPath == pathToSave && !priorConflictIDs.contains($0.id)
+                }
+                let needsReload = await workspaceVM.noteNeedsRemoteFetch(path: pathToSave)
+                var resolved = saved
+                if online && (saved.text.isEmpty || hasNewConflict || needsReload) {
+                    if let refreshed = await workspaceVM.fetchNotePage(
+                        path: notePath,
+                        isOnline: true,
+                        forceRemote: hasNewConflict
+                    ) {
+                        resolved = refreshed
+                    }
+                }
+                page = resolved
+                if !isEditing && !showHistory {
+                    bodyText = resolved.text
+                }
+                await refreshVersions(isOnline: online)
             }
         } else {
             if showHistory || (!versions.isEmpty && Int(versionIndex.rounded()) != versions.count - 1) {

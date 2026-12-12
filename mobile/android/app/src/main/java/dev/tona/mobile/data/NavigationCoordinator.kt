@@ -18,9 +18,13 @@ internal class NavigationCoordinator(
     private val syncEngine: SyncEngine,
 ) {
     private var detailJob: Job? = null
+    private var activeReloadNoteId: String? = null
 
     init {
-        host.registerSessionReset { detailJob = null }
+        host.registerSessionReset {
+            detailJob = null
+            activeReloadNoteId = null
+        }
     }
 
     fun selectTab(tab: MainTab) = host.state.update {
@@ -103,9 +107,33 @@ internal class NavigationCoordinator(
         val activeClient = host.client ?: return
         if (!syncEngine.isOnline()) return
         val note = host.state.value.notes.firstOrNull { it.id == id || it.path == id } ?: return
+        activeReloadNoteId = note.id
         detailJob?.cancel()
         detailJob = host.launchSession {
-            TonaRemoteActions.loadNoteDetailAndCache(activeClient, syncEngine, note, host.state)
+            try {
+                TonaRemoteActions.loadNoteDetailAndCache(activeClient, syncEngine, note, host.state)
+            } finally {
+                if (activeReloadNoteId == note.id) activeReloadNoteId = null
+            }
+        }
+    }
+
+    fun reloadNoteIfUnloaded(noteId: String) {
+        val activeClient = host.client ?: return
+        if (!syncEngine.isOnline()) return
+        val note = host.state.value.notes.firstOrNull { it.id == noteId || it.path == noteId } ?: return
+        if (note.pendingSync) return
+        val latest = note.versions.lastOrNull()
+        if (latest != null && latest.loaded) return
+        if (detailJob?.isActive == true && activeReloadNoteId == note.id) return
+        activeReloadNoteId = note.id
+        detailJob?.cancel()
+        detailJob = host.launchSession {
+            try {
+                TonaRemoteActions.loadNoteDetailAndCache(activeClient, syncEngine, note, host.state)
+            } finally {
+                if (activeReloadNoteId == note.id) activeReloadNoteId = null
+            }
         }
     }
 
@@ -114,7 +142,12 @@ internal class NavigationCoordinator(
         if (!syncEngine.isOnline()) return
         val note = host.state.value.notes.firstOrNull { it.id == noteId } ?: return
         val version = note.versions.firstOrNull { it.id == versionId } ?: return
-        if (version.loaded && version.body.isNotEmpty()) return
+        if (version.loaded) return
+        if (versionId == "current" || versionId == "latest") {
+            reloadNoteIfUnloaded(note.id)
+            return
+        }
+        activeReloadNoteId = null
         detailJob?.cancel()
         detailJob = host.launchSession {
             TonaRemoteActions.loadNoteVersionBody(activeClient, syncEngine, note, versionId, host.state)

@@ -209,8 +209,8 @@ func (s *api) backupRemoteTest(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, backup.ErrHostKeyMismatch) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"error":                err.Error(),
-				"code":                 "host_key_mismatch",
+				"error":                "host_key_mismatch",
+				"message":              err.Error(),
 				"host_key_fingerprint": res.HostKeyFingerprint,
 				"host_key_type":        res.HostKeyType,
 			})

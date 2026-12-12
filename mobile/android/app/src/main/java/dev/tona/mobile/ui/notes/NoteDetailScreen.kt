@@ -90,8 +90,11 @@ fun NoteDetailScreen(
                 if (showHistory) {
                     showHistory = false
                     versionIdx = maxIdx
-                    if (!editing) {
-                        draftBody = note.versions.getOrNull(maxIdx)?.body.orEmpty()
+                    val latest = note.versions.getOrNull(maxIdx)
+                    if (latest != null && !latest.loaded) {
+                        viewModel.loadNoteVersion(note.id, latest.id)
+                    } else if (!editing) {
+                        draftBody = latest?.body.orEmpty()
                     }
                 } else {
                     showHistory = true
@@ -104,9 +107,14 @@ fun NoteDetailScreen(
                         viewModel.saveNoteBody(note.id, maxIdx, draftBody)
                     }
                 } else {
+                    val latestVersion = note.versions.getOrNull(maxIdx)
+                    if (latestVersion != null && !latestVersion.loaded) {
+                        viewModel.loadNoteVersion(note.id, latestVersion.id)
+                        return@NoteDetailTopBar
+                    }
                     showHistory = false
                     versionIdx = maxIdx
-                    val latestBody = note.versions.getOrNull(maxIdx)?.body.orEmpty()
+                    val latestBody = latestVersion?.body.orEmpty()
                     draftBody = latestBody
                     editBaselineBody = latestBody
                     editing = true

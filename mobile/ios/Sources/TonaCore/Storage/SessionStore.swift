@@ -39,6 +39,41 @@ public final class InMemorySessionStore: SessionStoreProtocol, @unchecked Sendab
     }
 }
 
+public enum KeychainAccessGroupPolicy: Sendable {
+    public static let infoPlistKey = "TonaKeychainAccessGroup"
+
+    /// Validates an explicit Apple Keychain access group string.
+    /// Rejects nil, empty, whitespace-containing, unexpanded build-setting placeholders,
+    /// leading dots, or values lacking a 10-character uppercase alphanumeric Apple
+    /// AppIdentifierPrefix followed by a dot and non-empty group identifier so
+    /// misconfigured Info.plist values never cause `errSecMissingEntitlement` (-34018).
+    public static func resolved(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              !trimmed.contains("$("),
+              !trimmed.hasPrefix("."),
+              !trimmed.contains(where: \.isWhitespace),
+              let dotIndex = trimmed.firstIndex(of: ".") else {
+            return nil
+        }
+        let prefix = trimmed[..<dotIndex]
+        let suffix = trimmed[trimmed.index(after: dotIndex)...]
+        guard prefix.utf8.count == 10, !suffix.isEmpty, suffix.first != "." else {
+            return nil
+        }
+        let validPrefix = prefix.utf8.allSatisfy { byte in
+            (byte >= 0x41 && byte <= 0x5A) || (byte >= 0x30 && byte <= 0x39)
+        }
+        return validPrefix ? trimmed : nil
+    }
+
+    public static func resolved(from bundle: Bundle = .main) -> String? {
+        let raw = bundle.object(forInfoDictionaryKey: infoPlistKey) as? String
+        return resolved(raw)
+    }
+}
+
 #if canImport(Security)
 public enum KeychainStoreError: Error, LocalizedError, Sendable {
     case encodingFailed
@@ -58,21 +93,18 @@ public enum KeychainStoreError: Error, LocalizedError, Sendable {
 public final class KeychainSessionStore: SessionStoreProtocol, Sendable {
     public static let defaultService = "com.tobiasnawa.tona.mobile.session"
     public static let defaultAccount = "paired-server"
-    public static let infoPlistAccessGroupKey = "TonaKeychainAccessGroup"
+    public static let infoPlistAccessGroupKey = KeychainAccessGroupPolicy.infoPlistKey
 
     private let service: String
     private let account: String
     private let accessGroup: String?
 
+    public static func resolvedAccessGroup(_ raw: String?) -> String? {
+        KeychainAccessGroupPolicy.resolved(raw)
+    }
+
     public static func resolvedAccessGroup(from bundle: Bundle = .main) -> String? {
-        guard let raw = bundle.object(forInfoDictionaryKey: infoPlistAccessGroupKey) as? String else {
-            return nil
-        }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.contains("$(") else {
-            return nil
-        }
-        return trimmed
+        KeychainAccessGroupPolicy.resolved(from: bundle)
     }
 
     public init(
@@ -82,7 +114,7 @@ public final class KeychainSessionStore: SessionStoreProtocol, Sendable {
     ) {
         self.service = service
         self.account = account
-        self.accessGroup = accessGroup
+        self.accessGroup = Self.resolvedAccessGroup(accessGroup)
     }
 
     public func save(_ session: PairedSession) throws {
