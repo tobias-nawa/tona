@@ -173,23 +173,47 @@ func (s *rtfStripState) escape(data []byte, i int) int {
 	if i >= len(data) {
 		return i
 	}
-	if data[i] == '*' {
-		s.skip, s.skipDepth = true, s.depth
-		return i
-	}
-	if data[i] == '\'' && i+2 < len(data) {
-		if v, err := strconv.ParseUint(string(data[i+1:i+3]), 16, 8); err == nil && !s.skip {
-			s.out.WriteRune(rune(v))
-		}
-		return i + 2
+	if !isRTFAlpha(data[i]) {
+		return s.escapeSymbol(data, i)
 	}
 	word, end := scanRTFControl(data, i)
-	if word == "fonttbl" || word == "colortbl" || word == "stylesheet" || word == "info" {
+	if isRTFSkipWord(word) {
 		s.skip, s.skipDepth = true, s.depth
 	} else if !s.skip && (word == "par" || word == "line") {
 		s.out.WriteByte('\n')
 	}
 	return end
+}
+
+func (s *rtfStripState) escapeSymbol(data []byte, i int) int {
+	c := data[i]
+	if c == '*' {
+		s.skip, s.skipDepth = true, s.depth
+		return i
+	}
+	if c == '\'' && i+2 < len(data) {
+		if v, err := strconv.ParseUint(string(data[i+1:i+3]), 16, 8); err == nil && !s.skip {
+			s.out.WriteRune(rune(v))
+		}
+		return i + 2
+	}
+	if !s.skip {
+		switch c {
+		case '\\', '{', '}':
+			s.out.WriteByte(c)
+		case '~':
+			s.out.WriteByte(' ')
+		case '_':
+			s.out.WriteByte('-')
+		case '\r', '\n':
+			s.out.WriteByte('\n')
+		}
+	}
+	return i
+}
+
+func isRTFSkipWord(word string) bool {
+	return word == "fonttbl" || word == "colortbl" || word == "stylesheet" || word == "info"
 }
 
 func scanRTFControl(data []byte, i int) (string, int) {

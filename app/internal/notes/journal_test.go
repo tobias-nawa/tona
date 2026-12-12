@@ -87,3 +87,38 @@ func TestJournalAddRollsBackOnPersistFailure(t *testing.T) {
 		t.Fatalf("in-memory journal mutated on save failure: got %d entries, want %d", got, beforeLen)
 	}
 }
+
+func TestGenAdvancesOnCrossProcessWriteAndScopeChange(t *testing.T) {
+	dir := t.TempDir()
+	appStore, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer appStore.Close()
+	agentStore, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agentStore.Close()
+
+	gen0 := appStore.Gen()
+	actor := Actor{By: "model", Task: "bg-task", Label: "Agent note"}
+	if _, err := agentStore.CreateAs(actor, "", "Inbox", "# Inbox\n\n- [ ] Follow up with vendor\n"); err != nil {
+		t.Fatal(err)
+	}
+	gen1 := appStore.Gen()
+	if gen1 <= gen0 {
+		t.Fatalf("appStore.Gen() did not advance after cross-process CreateAs: before=%d after=%d", gen0, gen1)
+	}
+	if genAgain := appStore.Gen(); genAgain != gen1 {
+		t.Fatalf("appStore.Gen() changed without further writes: got %d, want %d", genAgain, gen1)
+	}
+
+	if _, err := agentStore.SetScope("Inbox", ScopeLocal); err != nil {
+		t.Fatal(err)
+	}
+	gen2 := appStore.Gen()
+	if gen2 <= gen1 {
+		t.Fatalf("appStore.Gen() did not advance after cross-process SetScope: before=%d after=%d", gen1, gen2)
+	}
+}

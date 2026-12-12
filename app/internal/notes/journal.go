@@ -98,7 +98,11 @@ func (s *Store) reloadJournalIfChangedLocked() error {
 	if st == s.journalStat {
 		return nil
 	}
-	return s.loadJournal()
+	if err := s.loadJournal(); err != nil {
+		return err
+	}
+	s.gen.Add(1)
+	return nil
 }
 
 // record appends an entry, saves the journal and drops what fell out of its size limit.

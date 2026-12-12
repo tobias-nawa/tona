@@ -70,7 +70,11 @@ func (s *Store) reloadScopesIfChangedLocked() error {
 	if st == s.scopesStat {
 		return nil
 	}
-	return s.loadScopes()
+	if err := s.loadScopes(); err != nil {
+		return err
+	}
+	s.gen.Add(1)
+	return nil
 }
 
 func (s *Store) saveScopesLocked() error {
