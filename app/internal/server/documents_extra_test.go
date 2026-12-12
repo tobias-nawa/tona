@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/app/internal/documents"
 )
@@ -76,5 +77,35 @@ func TestDocumentsDuplicatesAndRulesAPI(t *testing.T) {
 	res = f.do(t, f.api(http.MethodDelete, "/api/documents/rules/"+ruleID, ""))
 	if res.Code != http.StatusNoContent {
 		t.Fatalf("delete rule status=%d", res.Code)
+	}
+}
+
+func TestDocumentsRawUploadInvalidUTF8NameAndICSExport(t *testing.T) {
+	f := newDocFixture(t)
+	badQuery := strings.Repeat("%80", 80) + ".txt"
+	req := f.api(http.MethodPost, "/api/documents?name="+badQuery, "Invoice\nFrom: PowerCo\nDate: 2025-03-10\nDue by: 2025-03-25\n")
+	req.Header.Set("Content-Type", "application/octet-stream")
+
+	res := f.do(t, req)
+	if res.Code != http.StatusCreated {
+		t.Fatalf("raw upload status=%d body=%s", res.Code, res.Body.String())
+	}
+	var up struct {
+		Document documents.Document `json:"document"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &up); err != nil {
+		t.Fatalf("decode upload response: %v", err)
+	}
+	if !utf8.ValidString(up.Document.OrigName) || !utf8.ValidString(up.Document.Title) {
+		t.Fatalf("expected valid UTF-8 metadata, got orig=%q title=%q", up.Document.OrigName, up.Document.Title)
+	}
+
+	icsRes := f.do(t, f.api(http.MethodGet, "/api/documents/deadlines.ics", ""))
+	if icsRes.Code != http.StatusOK {
+		t.Fatalf("deadlines.ics status=%d body=%s", icsRes.Code, icsRes.Body.String())
+	}
+	body := icsRes.Body.String()
+	if !utf8.ValidString(body) || !strings.HasSuffix(body, "\r\n") || !strings.Contains(body, "END:VCALENDAR\r\n") {
+		t.Fatalf("unexpected ICS export body:\n%s", body)
 	}
 }

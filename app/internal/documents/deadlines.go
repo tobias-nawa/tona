@@ -372,10 +372,14 @@ func escapeICS(s string) string {
 // writeICSLine folds long content lines at 75 octets per RFC 5545 section 3.1 and terminates with CRLF.
 func writeICSLine(sb *strings.Builder, line string) {
 	const limit = 75
+	line = strings.ToValidUTF8(line, "\uFFFD")
 	for len(line) > limit {
 		cut := limit
 		for cut > 0 && (line[cut]&0xc0) == 0x80 {
 			cut--
+		}
+		if cut == 0 {
+			cut = limit
 		}
 		sb.WriteString(line[:cut])
 		sb.WriteString("\r\n ")

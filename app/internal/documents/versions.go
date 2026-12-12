@@ -410,6 +410,7 @@ func scanFileVersion(sc scanner) (FileVersion, error) {
 }
 
 func validateUploadInput(origName string, data []byte) (string, error) {
+	origName = strings.ToValidUTF8(origName, "\uFFFD")
 	cleanName := filepath.Base(strings.TrimSpace(origName))
 	if cleanName == "" || cleanName == "." || cleanName == string(filepath.Separator) {
 		return "", errors.New("filename is required")
