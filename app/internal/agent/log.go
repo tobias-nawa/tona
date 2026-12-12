@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 )
 
@@ -77,7 +78,7 @@ func (h *History) Add(msgs ...Msg) error {
 	copy(next, h.msgs)
 	for _, m := range msgs {
 		if len(m.Content) > maxContent {
-			m.Content = m.Content[:maxContent]
+			m.Content, _ = chats.ClipUTF8(m.Content, maxContent)
 		}
 		next = append(next, m)
 	}

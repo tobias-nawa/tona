@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/documents"
@@ -190,5 +191,40 @@ func TestTodoAgentTools(t *testing.T) {
 	comp, _ := ts.List("completed", "")
 	if len(comp.Todos) != 1 || comp.Todos[0].Title != "Book dentist" {
 		t.Fatalf("expected completed todo, got %+v", comp.Todos)
+	}
+}
+
+func TestTodoLinkedSourceContextClipsUTF8OnBoundary(t *testing.T) {
+	dir := t.TempDir()
+	ns, err := notes.Open(filepath.Join(dir, "notes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ns.Close()
+	ds, err := documents.Open(filepath.Join(dir, "documents"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ds.Close()
+
+	notePrefix := strings.Repeat("a", 2999)
+	if _, err := ns.Create("", "Budget", notePrefix+"€tail"); err != nil {
+		t.Fatal(err)
+	}
+	docPrefix := strings.Repeat("b", 2998)
+	ingested, err := ds.Ingest(context.Background(), "spec.txt", []byte(docPrefix+"😀tail"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s := &api{cfg: Config{Notes: ns, Documents: ds}}
+	noteOut := s.todoLinkedSourceContext(todos.Todo{SourceKind: todos.SourceNote, SourceRef: "Budget#1"})
+	if len(noteOut) > 3000 || !utf8.ValidString(noteOut) || strings.ContainsRune(noteOut, '\uFFFD') || noteOut != notePrefix {
+		t.Fatalf("note context invalid UTF-8 len=%d valid=%v", len(noteOut), utf8.ValidString(noteOut))
+	}
+
+	docOut := s.todoLinkedSourceContext(todos.Todo{SourceKind: todos.SourceDoc, SourceRef: ingested.ID})
+	if len(docOut) > 3000 || !utf8.ValidString(docOut) || strings.ContainsRune(docOut, '\uFFFD') || docOut != docPrefix {
+		t.Fatalf("doc context invalid UTF-8 len=%d valid=%v", len(docOut), utf8.ValidString(docOut))
 	}
 }

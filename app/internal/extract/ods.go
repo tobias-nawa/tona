@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -72,6 +73,8 @@ type odsReader struct {
 	x          *safeXML
 	sheets     []SheetData
 	cur        *SheetData
+	row        []string
+	rowRep     int
 	pad        int
 	totalCells int
 	totalBytes int
@@ -86,8 +89,7 @@ func (o *odsReader) finishTable() {
 }
 
 func (o *odsReader) run() error {
-	var row []string
-	rowRep := 1
+	o.rowRep = 1
 	for !o.capped {
 		tok, err := o.x.next()
 		if errors.Is(err, io.EOF) {
@@ -96,21 +98,18 @@ func (o *odsReader) run() error {
 		if err != nil {
 			return fmt.Errorf("parse ods xml: %w", err)
 		}
-		switch v := tok.(type) {
-		case xml.StartElement:
-			if err := o.start(v, &row, &rowRep); err != nil {
+		if se, ok := tok.(xml.StartElement); ok {
+			if err := o.start(se); err != nil {
 				return err
 			}
-		case xml.EndElement:
-			if v.Name.Local == "table-row" && o.cur != nil {
-				o.appendRow(row, rowRep)
-			}
+		} else if ee, ok := tok.(xml.EndElement); ok && ee.Name.Local == "table-row" && o.cur != nil {
+			o.appendRow(o.row, o.rowRep)
 		}
 	}
 	return nil
 }
 
-func (o *odsReader) start(se xml.StartElement, row *[]string, rowRep *int) error {
+func (o *odsReader) start(se xml.StartElement) error {
 	switch se.Name.Local {
 	case "table":
 		o.finishTable()
@@ -123,18 +122,18 @@ func (o *odsReader) start(se xml.StartElement, row *[]string, rowRep *int) error
 		}
 		o.cur = &SheetData{Name: name}
 	case "table-row":
-		*row = (*row)[:0]
-		*rowRep = odfRepeat(se, "number-rows-repeated")
+		o.row = o.row[:0]
+		o.rowRep = odfRepeat(se, "number-rows-repeated")
 		o.pad = 0
 	case "table-cell", "covered-table-cell":
 		if o.cur == nil {
 			return nil
 		}
-		nextRow, err := o.readCell(se, *row)
+		nextRow, err := o.readCell(se, o.row)
 		if err != nil {
 			return err
 		}
-		*row = nextRow
+		o.row = nextRow
 	}
 	return nil
 }
@@ -210,29 +209,41 @@ func (o *odsReader) readCellParas() (string, error) {
 		if err != nil {
 			return sb.String(), err
 		}
-		switch v := tok.(type) {
-		case xml.StartElement:
-			switch v.Name.Local {
+		if se, ok := tok.(xml.StartElement); ok {
+			switch se.Name.Local {
 			case "p":
 				if paras > 0 {
 					sb.WriteByte('\n')
 				}
 				paras++
 			case "s":
-				sb.WriteString(strings.Repeat(" ", min(odfRepeat(v, "c"), 64)))
+				sb.WriteString(strings.Repeat(" ", min(odfRepeat(se, "c"), 64)))
 			case "tab":
 				sb.WriteByte('\t')
 			}
-		case xml.CharData:
-			if rem := maxODSCellBytes - sb.Len(); rem > 0 {
-				if len(v) > rem {
-					v = v[:rem]
-				}
-				sb.Write(v)
-			}
+		} else if cd, ok := tok.(xml.CharData); ok {
+			writeCappedUTF8(&sb, cd, maxODSCellBytes)
 		}
 	}
 	return strings.TrimSpace(sb.String()), nil
+}
+
+func writeCappedUTF8(sb *strings.Builder, data []byte, limit int) {
+	rem := limit - sb.Len()
+	if rem <= 0 {
+		return
+	}
+	if len(data) > rem {
+		cut := rem
+		for cut > 0 && !utf8.RuneStart(data[cut]) {
+			cut--
+		}
+		if cut == 0 {
+			return
+		}
+		data = data[:cut]
+	}
+	sb.Write(data)
 }
 
 func odsRowEmpty(row []string) bool {

@@ -5,7 +5,9 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestHistoryDoesNotMutateOnSaveFailure(t *testing.T) {
@@ -49,5 +51,49 @@ func TestHistoryDoesNotMutateOnSaveFailure(t *testing.T) {
 	}
 	if msgs := h.Messages(); len(msgs) != 1 || msgs[0].Content != "first" {
 		t.Fatalf("Reset mutated in-memory history on failure: %+v", msgs)
+	}
+}
+
+func TestHistoryAddClipsContentOnUTF8Boundary(t *testing.T) {
+	cases := []struct {
+		name      string
+		prefixLen int
+		straddle  string
+	}{
+		{name: "3-byte euro", prefixLen: maxContent - 1, straddle: "€"},
+		{name: "4-byte emoji", prefixLen: maxContent - 2, straddle: "😀"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "chat.json")
+			h, err := OpenHistory(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			prefix := strings.Repeat("a", tc.prefixLen)
+			if err := h.Add(Msg{Role: "user", Content: prefix + tc.straddle + "tail"}); err != nil {
+				t.Fatal(err)
+			}
+			for _, label := range []string{"memory", "reopened"} {
+				cur := h
+				if label == "reopened" {
+					cur, err = OpenHistory(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				msgs := cur.Messages()
+				if len(msgs) != 1 {
+					t.Fatalf("%s: len(msgs) = %d; want 1", label, len(msgs))
+				}
+				out := msgs[0].Content
+				if len(out) > maxContent || !utf8.ValidString(out) || strings.ContainsRune(out, '\uFFFD') {
+					t.Fatalf("%s: invalid clipped UTF-8 len=%d valid=%v", label, len(out), utf8.ValidString(out))
+				}
+				if out != prefix {
+					t.Fatalf("%s: clipped len=%d; want %d", label, len(out), len(prefix))
+				}
+			}
+		})
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/httpx"
 	"github.com/tobias-nawa/tona/app/internal/notes"
@@ -435,10 +436,8 @@ func (s *api) todoLinkedSourceContext(t todos.Todo) string {
 		if err != nil || pg.Scope == notes.ScopeLocal {
 			return ""
 		}
-		if len(pg.Text) > limit {
-			return pg.Text[:limit]
-		}
-		return pg.Text
+		clipped, _ := chats.ClipUTF8(pg.Text, limit)
+		return clipped
 	case todos.SourceDoc:
 		if s.cfg.Documents == nil {
 			return ""
@@ -451,11 +450,8 @@ func (s *api) todoLinkedSourceContext(t todos.Todo) string {
 		if err != nil || len(pages) == 0 {
 			return ""
 		}
-		joined := strings.Join(pages, "\n")
-		if len(joined) > limit {
-			return joined[:limit]
-		}
-		return joined
+		clipped, _ := chats.ClipUTF8(strings.Join(pages, "\n"), limit)
+		return clipped
 	default:
 		return ""
 	}

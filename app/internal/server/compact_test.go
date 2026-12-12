@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
@@ -210,5 +211,56 @@ func TestCompactHandshakeRunsFallbackWhenDisabled(t *testing.T) {
 	}
 	if count, _ := fb["compacted_count"].(float64); count != 4 {
 		t.Fatalf("expected compacted_count=4 in fallback mode, got %v", fb)
+	}
+}
+
+func TestSummarizeTurnsClipsUTF8OnBoundary(t *testing.T) {
+	cases := []struct {
+		name     string
+		tailGap  int
+		straddle string
+	}{
+		{name: "3-byte euro", tailGap: 1, straddle: "€"},
+		{name: "4-byte emoji", tailGap: 2, straddle: "😀"},
+	}
+	const header = "Conversation to summarize:\n"
+	const linePrefix = "user: "
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotTranscript string
+			eng := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Messages []struct {
+						Role    string `json:"role"`
+						Content string `json:"content"`
+					} `json:"messages"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				if len(body.Messages) >= 2 {
+					gotTranscript = body.Messages[1].Content
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"- ok\"}}]}\n\ndata: [DONE]\n\n"))
+			}))
+			defer eng.Close()
+
+			cli, err := engine.New(eng.URL, "")
+			if err != nil {
+				t.Fatalf("engine.New: %v", err)
+			}
+			s := &api{cfg: Config{Engine: cli}}
+			prefixLen := maxCompactInput - len(header) - len(linePrefix) - tc.tailGap
+			content := strings.Repeat("a", prefixLen) + tc.straddle + "tail"
+			if _, err := s.summarizeTurns(t.Context(), "", []chats.Message{{Role: "user", Content: content}}); err != nil {
+				t.Fatalf("summarizeTurns failed: %v", err)
+			}
+			if len(gotTranscript) > maxCompactInput || !utf8.ValidString(gotTranscript) || strings.ContainsRune(gotTranscript, '\uFFFD') {
+				t.Fatalf("transcript invalid UTF-8 len=%d valid=%v", len(gotTranscript), utf8.ValidString(gotTranscript))
+			}
+			want := header + linePrefix + strings.Repeat("a", prefixLen)
+			if gotTranscript != want {
+				t.Fatalf("transcript len=%d; want %d", len(gotTranscript), len(want))
+			}
+		})
 	}
 }

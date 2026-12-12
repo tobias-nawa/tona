@@ -85,7 +85,8 @@ func (s *api) summarizeTurns(ctx context.Context, prior string, turns []chats.Me
 		if transcript.Len()+len(line) > maxCompactInput {
 			rem := maxCompactInput - transcript.Len()
 			if rem > 32 {
-				transcript.WriteString(line[:rem])
+				clipped, _ := chats.ClipUTF8(line, rem)
+				transcript.WriteString(clipped)
 			}
 			break
 		}

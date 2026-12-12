@@ -405,3 +405,38 @@ func TestBackupRunAndRemoteTestDeadlinesAndStrictJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestBackupConfigPatchRotatesPassphraseWhenClearPassphraseSet(t *testing.T) {
+	ts, client, dataDir, targetDir := newBackupTestServer(t)
+	store := backup.NewConfigStore(dataDir)
+	if err := store.SetPassphrase("initial-passphrase"); err != nil {
+		t.Fatalf("seed passphrase: %v", err)
+	}
+
+	payload, _ := json.Marshal(map[string]any{
+		"target_dir":       targetDir,
+		"encrypt_enabled":  true,
+		"clear_passphrase": true,
+		"passphrase":       "rotated-passphrase",
+	})
+	resp := doJSONReq(t, client, http.MethodPatch, ts.URL+"/api/backup/config", payload)
+	raw, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH /api/backup/config = %d %s; want 200", resp.StatusCode, string(raw))
+	}
+	var out backupConfigResponse
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("decode response: %v (%s)", err, string(raw))
+	}
+	if !out.HasPassphrase {
+		t.Fatalf("HasPassphrase = false; want true (body=%s)", string(raw))
+	}
+	got, err := store.Passphrase()
+	if err != nil {
+		t.Fatalf("store.Passphrase(): %v", err)
+	}
+	if got != "rotated-passphrase" {
+		t.Fatalf("store.Passphrase() = %q; want %q", got, "rotated-passphrase")
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/app/internal/extract"
 )
@@ -211,7 +212,14 @@ func writeCapped(sb *strings.Builder, data []byte, limit int) {
 		return
 	}
 	if len(data) > rem {
-		data = data[:rem]
+		cut := rem
+		for cut > 0 && !utf8.RuneStart(data[cut]) {
+			cut--
+		}
+		if cut == 0 {
+			return
+		}
+		data = data[:cut]
 	}
 	sb.Write(data)
 }
