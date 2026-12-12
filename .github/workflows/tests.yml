@@ -685,13 +685,30 @@ jobs:
     permissions:
       contents: read
     runs-on: macos-15 # arm64 (M1); macOS 15 is the minimum of the kernels (MSL 3.2)
-    timeout-minutes: 60
+    # Uncached runs took 43-56 min (Build 28-38 min, end to end 7-12 min, mostly its own tona and tona-server build)
+    # and a 60-minute limit cancelled them (#935); ccache shortens warm runs, the limit covers a cold cache
+    timeout-minutes: 90
+    env:
+      # ccache through CMake's launcher variables (see "Compiler cache" in the header)
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_DIR: /Users/runner/.cache/ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 500M
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Packages
-        run: brew install openssl@3 ninja
+        run: brew install openssl@3 ninja ccache
+      - name: Restore ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /Users/runner/.cache/ccache
+          key: ccache-engine-macos-${{ github.sha }}
+          restore-keys: ccache-engine-macos-
+      - name: Reset ccache statistics
+        run: ccache --zero-stats
       - name: Metal toolchain
         # Xcode 26 and newer ship the Metal compiler as a separate download
         run: |
@@ -724,6 +741,15 @@ jobs:
       - name: End to end without a GPU (cpu backend)
         # Own build that trusts a throw-away key: signed release on 127.0.0.1, tona setup, start, chat, stop, uninstall
         run: python3 -I tools/e2e_cpu.py --work build/e2e "--cmake-arg=-DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)"
+      - name: ccache statistics
+        if: ${{ !cancelled() }}
+        run: ccache --show-stats
+      - name: Save ccache
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /Users/runner/.cache/ccache
+          key: ccache-engine-macos-${{ github.sha }}
 
   engine-windows:
     needs: changes
@@ -735,7 +761,9 @@ jobs:
     permissions:
       contents: read
     runs-on: windows-latest
-    timeout-minutes: 60
+    # 9 min with a warm ccache, 35-59 min on a miss (Build 18-32 min, end to end 10-16 min, mostly its own tona and
+    # tona-server build); a 60-minute limit cancelled runs at the edge (#935)
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
