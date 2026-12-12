@@ -402,6 +402,46 @@ func TitleFrom(text string) string {
 	return string(r)
 }
 
+// ClipUTF8 shortens s to at most maxBytes without splitting a multi-byte UTF-8 rune.
+// It reports whether any bytes were removed.
+func ClipUTF8(s string, maxBytes int) (string, bool) {
+	if maxBytes < 0 {
+		maxBytes = 0
+	}
+	if len(s) <= maxBytes {
+		return s, false
+	}
+	n := maxBytes
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n], true
+}
+
+// ClipMessageToBudget trims m.Content and m.Reasoning on UTF-8 rune boundaries so
+// len(m.Content)+len(m.Reasoning) <= limit, keeping Content ahead of Reasoning.
+// When any bytes are trimmed, it sets m.Stopped = true and returns true.
+func ClipMessageToBudget(m *Message, limit int) bool {
+	if m == nil {
+		return false
+	}
+	if limit < 0 {
+		limit = 0
+	}
+	if len(m.Content)+len(m.Reasoning) <= limit {
+		return false
+	}
+	content, cutContent := ClipUTF8(m.Content, limit)
+	reasoning, cutReasoning := ClipUTF8(m.Reasoning, limit-len(content))
+	m.Content = content
+	m.Reasoning = reasoning
+	if cutContent || cutReasoning {
+		m.Stopped = true
+		return true
+	}
+	return false
+}
+
 // Gen changes with every write or delete of a chat.
 func (s *Store) Gen() uint64 { return s.gen.Load() }
 

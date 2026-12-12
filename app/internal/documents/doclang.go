@@ -299,12 +299,13 @@ func clampCoord(v int) float64 {
 }
 
 func parseIntAttr(attrs, key string, def int) int {
-	needle := key + "="
-	idx := strings.Index(strings.ToLower(attrs), needle)
+	needle := strings.ToLower(key) + "="
+	lower := strings.ToLower(attrs)
+	idx := strings.Index(lower, needle)
 	if idx < 0 {
 		return def
 	}
-	rest := strings.TrimSpace(attrs[idx+len(needle):])
+	rest := strings.TrimSpace(lower[idx+len(needle):])
 	if len(rest) == 0 {
 		return def
 	}

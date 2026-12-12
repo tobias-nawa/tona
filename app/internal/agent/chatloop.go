@@ -102,10 +102,7 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 	}
 	answer.Content, answer.Reasoning, answer.Ran, answer.Sources, answer.Citations =
 		text.String(), reasoning.String(), ran, webSources, citations
-	if len(answer.Content) > chats.MaxContent {
-		answer.Content = answer.Content[:chats.MaxContent]
-		answer.Stopped = true
-	}
+	chats.ClipMessageToBudget(&answer, chats.MaxContent)
 	return answer, nil
 }
 
@@ -142,8 +139,8 @@ func runChatTool(ctx context.Context, reg *ToolRegistry, c engine.ToolCall, call
 	if calls <= MaxCalls {
 		res = reg.Run(ctx, c.Function.Name, json.RawMessage(c.Function.Arguments), emit)
 	}
-	if len(res.Text) > maxResult {
-		res.Text = res.Text[:maxResult] + "\n[cut]"
+	if clipped, cut := chats.ClipUTF8(res.Text, maxResult); cut {
+		res.Text = clipped + "\n[cut]"
 	}
 	payload := map[string]any{"summary": res.Summary, "failed": res.Failed, "changed": res.Changed}
 	if res.AutoApproved {

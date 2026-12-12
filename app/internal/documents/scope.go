@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
 )
@@ -181,13 +183,38 @@ func clipSnippet(text, term string) string {
 	if len(flat) <= 180 {
 		return flat
 	}
-	idx := strings.Index(strings.ToLower(flat), term)
+	lower := strings.ToLower(flat)
+	idx := strings.Index(lower, strings.ToLower(term))
+	if idx >= 0 && len(lower) != len(flat) {
+		idx = mapLowerOffset(flat, idx)
+	}
 	start := 0
 	if idx > 40 {
-		start = idx - 40
+		start = min(idx-40, len(flat))
+	}
+	for start > 0 && start < len(flat) && !utf8.RuneStart(flat[start]) {
+		start--
 	}
 	end := min(len(flat), start+180)
+	for end > start && end < len(flat) && !utf8.RuneStart(flat[end]) {
+		end--
+	}
 	return flat[start:end]
+}
+
+// mapLowerOffset translates a byte offset in strings.ToLower(orig) back to the matching rune boundary in orig.
+func mapLowerOffset(orig string, lowerIdx int) int {
+	if lowerIdx <= 0 {
+		return 0
+	}
+	lowerPos := 0
+	for origPos, r := range orig {
+		if lowerPos >= lowerIdx {
+			return origPos
+		}
+		lowerPos += utf8.RuneLen(unicode.ToLower(r))
+	}
+	return len(orig)
 }
 
 func appendOwnedHits(base, extra []TextHit, limit int) []TextHit {

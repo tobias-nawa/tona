@@ -103,3 +103,28 @@ func TestParseDocLangTruncationAndPlainFallback(t *testing.T) {
 		t.Fatalf("plain fallback failed: %+v", plain.Blocks)
 	}
 }
+
+func TestParseDocLangCaseExpansionAttrs(t *testing.T) {
+	if got := parseIntAttr("İİ value=", "value", -1); got != -1 {
+		t.Fatalf("parseIntAttr(İİ value=) = %d, want -1", got)
+	}
+	if got := parseIntAttr("ȺȺ value=", "value", -1); got != -1 {
+		t.Fatalf("parseIntAttr(ȺȺ value=) = %d, want -1", got)
+	}
+	if got := parseIntAttr(`ȺȺ value="100"`, "value", -1); got != 100 {
+		t.Fatalf("parseIntAttr(ȺȺ value=100) = %d, want 100", got)
+	}
+
+	pageI := ParseDocLang(`<heading İİ level="2">Title</heading><text><location İİ value="100"/>x</text>`)
+	if len(pageI.Blocks) != 2 || pageI.Blocks[0].Kind != "heading" || pageI.Blocks[0].Level != 2 || pageI.Blocks[0].Text != "Title" {
+		t.Fatalf("unexpected blocks for İİ attrs: %+v", pageI.Blocks)
+	}
+	if pageI.Blocks[1].Kind != "text" || pageI.Blocks[1].Text != "x" {
+		t.Fatalf("unexpected text block for İİ attrs: %+v", pageI.Blocks[1])
+	}
+
+	pageA := ParseDocLang(`<heading ȺȺ level="2">Title</heading><text><location ȺȺ value="100"/><location ȺȺ value="200"/><location ȺȺ value="300"/><location ȺȺ value="400"/>x</text>`)
+	if len(pageA.Blocks) != 2 || pageA.Blocks[0].Level != 2 || !pageA.Blocks[1].BBox.HasBBox || math.Abs(pageA.Blocks[1].BBox.X0-100.0/512.0) > 1e-6 {
+		t.Fatalf("unexpected blocks for ȺȺ attrs: %+v", pageA.Blocks)
+	}
+}

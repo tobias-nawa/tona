@@ -95,3 +95,47 @@ func assertNoDocInProposalTree(t *testing.T, prop documents.ReorgProposal, forbi
 		}
 	}
 }
+
+func TestDocumentsReorgChunkedOptionalJSONBodies(t *testing.T) {
+	f := newDocFixture(t)
+	if res := f.do(t, f.api(http.MethodPost, "/api/documents/folders", `{"path":"Archive/Chunked"}`)); res.Code != http.StatusCreated {
+		t.Fatalf("create folder: %d %s", res.Code, res.Body.String())
+	}
+	delReq := f.api(http.MethodDelete, "/api/documents/folders", `{"path":"Archive/Chunked"}`)
+	delReq.ContentLength = -1
+	if del := f.do(t, delReq); del.Code != http.StatusOK || strings.Contains(del.Body.String(), "Archive/Chunked") {
+		t.Fatalf("chunked delete folder failed: code=%d body=%s", del.Code, del.Body.String())
+	}
+
+	d1 := mustUploadDoc(t, f, "aws-chunked.txt", "Invoice\nFrom: AWS\nDate: 2026-03-31\nTotal: 148.20 EUR\n")
+	_ = f.do(t, f.api(http.MethodPatch, "/api/documents/"+d1.ID, `{"folder":"Cloud/AWS"}`))
+	propReq := f.api(http.MethodPost, "/api/documents/reorganize/propose", `{"instruction":"flatten cloud"}`)
+	propReq.ContentLength = -1
+	propRes := f.do(t, propReq)
+	if propRes.Code != http.StatusOK {
+		t.Fatalf("chunked propose failed: %d %s", propRes.Code, propRes.Body.String())
+	}
+	var prop documents.ReorgProposal
+	if err := json.Unmarshal(propRes.Body.Bytes(), &prop); err != nil || len(prop.Moves) != 1 || prop.Moves[0].To != "Cloud" {
+		t.Fatalf("unexpected chunked proposal: %+v err=%v", prop, err)
+	}
+	applyBody, _ := json.Marshal(map[string]any{"moves": prop.Moves, "preferences": prop.Preferences})
+	applyRes := f.do(t, f.api(http.MethodPost, "/api/documents/reorganize/apply", string(applyBody)))
+	var applied documents.ReorgApplyResult
+	_ = json.Unmarshal(applyRes.Body.Bytes(), &applied)
+	if applyRes.Code != http.StatusOK || applied.BatchID == "" {
+		t.Fatalf("apply failed: %d %s", applyRes.Code, applyRes.Body.String())
+	}
+
+	badUndo := f.api(http.MethodPost, "/api/documents/reorganize/undo", `{"batch_id":"nonexistent-batch"}`)
+	badUndo.ContentLength = -1
+	if res := f.do(t, badUndo); res.Code == http.StatusOK {
+		t.Fatalf("chunked undo ignored unknown batch_id and returned 200: %s", res.Body.String())
+	}
+	undoBody, _ := json.Marshal(map[string]any{"batch_id": applied.BatchID})
+	undoReq := f.api(http.MethodPost, "/api/documents/reorganize/undo", string(undoBody))
+	undoReq.ContentLength = -1
+	if res := f.do(t, undoReq); res.Code != http.StatusOK {
+		t.Fatalf("chunked undo with batch_id failed: %d %s", res.Code, res.Body.String())
+	}
+}

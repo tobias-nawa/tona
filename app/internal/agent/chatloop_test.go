@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
@@ -268,5 +269,63 @@ func TestChatLoopSeparatesPreAndPostToolText(t *testing.T) {
 	}
 	if strings.Join(deltas, "") != "Suche in Notizen.\n\nFertig!" {
 		t.Fatalf("expected streamed deltas separated by paragraph break, got %q", strings.Join(deltas, ""))
+	}
+}
+
+func TestChatRunnerClipsReasoningAndContentToBudget(t *testing.T) {
+	reasoning := strings.Repeat("\u00e4", (200<<10)/2)
+	content := strings.Repeat("€", (100<<10)/3)
+	payload, _ := json.Marshal(map[string]any{
+		"choices": []any{map[string]any{
+			"delta": map[string]string{"reasoning_content": reasoning, "content": content},
+		}},
+	})
+	sse := "data: " + string(payload) + "\n\ndata: [DONE]\n\n"
+	g := newChatRig(t, sse)
+
+	ans, err := g.r.Run(context.Background(), testChat, []engine.Message{{Role: "user", Content: "explain"}}, func(string, any) {})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !ans.Stopped {
+		t.Fatal("expected Stopped == true when reasoning+content exceeded MaxContent")
+	}
+	if !utf8.ValidString(ans.Content) || !utf8.ValidString(ans.Reasoning) {
+		t.Fatal("clipped answer contains invalid UTF-8")
+	}
+	if len(ans.Content)+len(ans.Reasoning) > chats.MaxContent || ans.Content != content {
+		t.Fatalf("unexpected clipped sizes: content=%d reasoning=%d max=%d", len(ans.Content), len(ans.Reasoning), chats.MaxContent)
+	}
+
+	store, err := chats.Open(filepath.Join(t.TempDir(), "chats"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := store.Create("budget")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Append(c.ID, ans); err != nil {
+		t.Fatalf("Chats.Append rejected clipped answer: %v", err)
+	}
+}
+
+func TestRunChatToolClipsUTF8OnRuneBoundary(t *testing.T) {
+	reg := NewToolRegistry()
+	reg.MustRegisterFunc(
+		tool("huge_utf8", "Return large UTF-8 text.", `{"type":"object"}`),
+		func(context.Context, json.RawMessage, EmitFunc) Result {
+			return Result{Text: "a" + strings.Repeat("€", maxResult), Summary: "ok"}
+		},
+	)
+	call := engine.ToolCall{ID: "call_0"}
+	call.Function.Name = "huge_utf8"
+	call.Function.Arguments = `{}`
+	res := runChatTool(context.Background(), reg, call, 1, func(string, any) {})
+	if !strings.HasSuffix(res.Text, "\n[cut]") {
+		t.Fatalf("expected truncated tool output suffix, got len=%d", len(res.Text))
+	}
+	if !utf8.ValidString(res.Text) {
+		t.Fatal("truncated tool result split a UTF-8 rune")
 	}
 }

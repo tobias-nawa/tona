@@ -218,3 +218,22 @@ func assertHTTPKnowledgeClean(t *testing.T, f *fixture, secrets []string) {
 		t.Fatalf("/api/knowledge/ask leaked local-scoped content: %s", resAsk.Body.String())
 	}
 }
+
+func TestWorkspaceKnowledgeChunkedOptionalJSONBodies(t *testing.T) {
+	f, docs, _ := newKnowledgeFixture(t)
+	seedKnowledgeSample(t, f, docs)
+
+	resetReq := f.api(http.MethodPost, "/api/knowledge/reset", `{"rebuild":true}`)
+	resetReq.ContentLength = -1
+	g := decodeGraphResp(t, f.do(t, resetReq))
+	if len(g.Entities) < 3 {
+		t.Fatalf("chunked reset with rebuild=true dropped body: got %d entities", len(g.Entities))
+	}
+
+	rebReq := f.api(http.MethodPost, "/api/knowledge/rebuild", `{}`)
+	rebReq.ContentLength = -1
+	gReb := decodeGraphResp(t, f.do(t, rebReq))
+	if len(gReb.Entities) < 3 {
+		t.Fatalf("chunked rebuild failed: got %d entities", len(gReb.Entities))
+	}
+}
