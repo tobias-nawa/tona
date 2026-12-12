@@ -267,3 +267,51 @@ def test_pull_request_target_bracket_notation_head_is_caught(repo, monkeypatch, 
     write(repo, ".github/workflows/w.yml", TARGET.format(step=step))
     assert run(monkeypatch, ".github/workflows/w.yml") == 1
     assert "head of the pull request" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (
+            with_job(
+                "    runs-on: ubuntu-latest\n    steps:\n"
+                '      - { name: pwn, run: "echo ${{ github.event.pull_request.title }}" }'
+            ),
+            "github.event",
+        ),
+        (
+            with_job(
+                "    runs-on: ubuntu-latest\n    steps:\n"
+                '      - name: x\n        run: "echo\n${{ github.event.pull_request.title }}"'
+            ),
+            "github.event",
+        ),
+        (
+            with_job(
+                "    runs-on: ubuntu-latest\n    steps:\n"
+                "      - name: x\n        run: 'echo\n  ${{ github.event.pull_request.title }}'"
+            ),
+            "github.event",
+        ),
+        (
+            with_job("    permissions:\n      statuses:\n        write\n    runs-on: ubuntu-latest"),
+            "statuses: write",
+        ),
+        ("name: t\non: push\npermissions:\n  write-all\njobs: {}\n", "statuses: write"),
+    ],
+)
+def test_flow_mapping_dedented_run_and_multiline_permissions_are_caught(repo, monkeypatch, capsys, text, message):
+    write(repo, ".github/workflows/w.yml", text)
+    assert run(monkeypatch, ".github/workflows/w.yml") == 1
+    assert message in capsys.readouterr().err
+    monkeypatch.setattr(workflows, "yaml", None)
+    assert run(monkeypatch, ".github/workflows/w.yml") == 1
+    assert message in capsys.readouterr().err
+
+
+def test_flow_mapping_safe_run_with_env_passes(repo, monkeypatch):
+    step = '      - { name: ok, run: "echo ok", env: { TITLE: "${{ github.event.pull_request.title }}" } }'
+    write(repo, ".github/workflows/w.yml", with_job(f"    runs-on: ubuntu-latest\n    steps:\n{step}"))
+    assert run(monkeypatch, ".github/workflows/w.yml") == 0
+    monkeypatch.setattr(workflows, "yaml", None)
+    assert run(monkeypatch, ".github/workflows/w.yml") == 0

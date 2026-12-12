@@ -36,17 +36,27 @@ import sys
 
 from common import gate_files, repo_root, report
 
+try:
+    import yaml
+except ImportError:
+    yaml = None  # type: ignore[assignment]
+
 WORKFLOW_DIR = ".github/workflows/"
-EVENT_IN_EXPRESSION = re.compile(r"\$\{\{(?:(?!\}\}).)*?\bgithub(?:\.event\b|\s*\[\s*['\"]event['\"]\s*\])", re.DOTALL)
+EVENT_ACCESS = re.compile(r"\bgithub(?:\.event\b|\s*\[\s*['\"]event['\"]\s*\])")
 STATUSES_WRITE = re.compile(r"(?:^|[\s{,])['\"]?statuses['\"]?\s*:\s*['\"]?write\b")
 WRITE_ALL = re.compile(r"(?:^|[\s{,])['\"]?permissions['\"]?\s*:\s*['\"]?write-all\b")
+PERMS_KEY_HEAD = re.compile(r"^(\s*(?:-\s+)?)['\"]?permissions['\"]?\s*:(?:\s*[|>][+-0-9]*)?$")
+STATUSES_KEY_HEAD = re.compile(r"^(\s*(?:-\s+)?)['\"]?statuses['\"]?\s*:(?:\s*[|>][+-0-9]*)?$")
+WRITE_ALL_VALUE = re.compile(r"^['\"]?write-all['\"]?$")
+WRITE_VALUE = re.compile(r"^['\"]?write['\"]?$")
 SELF_HOSTED = re.compile(r"\bself-hosted\b")
-LLM_ACTION = re.compile(
-    r"\buses\s*:\s*['\"]?(?:anthropics/|google-github-actions/run-gemini-cli|google-gemini/|openai/|github/copilot|"
+LLM_ACTION_PREFIXES = (
+    r"anthropics/|google-github-actions/run-gemini-cli|google-gemini/|openai/|github/copilot|"
     r"github/gh-aw|githubnext/|actions/ai-inference|coderabbitai/|qodo-ai/|codium-ai/|sourcegraph/cody|continuedev/|"
-    r"aider-ai/|paul-gauthier/|cline/|all-hands-ai/|openhands|sweepai/|mistralai/|ollama/)",
-    re.IGNORECASE,
+    r"aider-ai/|paul-gauthier/|cline/|all-hands-ai/|openhands|sweepai/|mistralai/|ollama/"
 )
+LLM_ACTION = re.compile(r"\buses\s*:\s*['\"]?(?:" + LLM_ACTION_PREFIXES + r")", re.IGNORECASE)
+LLM_ACTION_REF = re.compile(r"^(?:" + LLM_ACTION_PREFIXES + r")", re.IGNORECASE)
 LLM_TEXT = re.compile(
     r"api\.anthropic\.com|api\.openai\.com|generativelanguage\.googleapis\.com|aiplatform\.googleapis\.com|"
     r"models\.github\.ai|models\.inference\.ai\.azure\.com|api\.mistral\.ai|api\.groq\.com|openrouter\.ai|"
@@ -55,7 +65,7 @@ LLM_TEXT = re.compile(
     r"@anthropic-ai/|@openai/codex|@google/gemini-cli|@github/copilot|pip3?\s+install\s+[^\n]*\b(?:anthropic|openai)\b",
     re.IGNORECASE,
 )
-ON_KEY = re.compile(r"^(\s*)(?:['\"]?on['\"]?)\s*:(.*)$")
+ON_KEY = re.compile(r"^(\s*)['\"]?on['\"]?\s*:(.*)$")
 TARGET_TRIGGER_KEY = re.compile(r"^\s*(?:-\s+)?['\"]?pull_request_target['\"]?\s*(?::|$)")
 TARGET_TRIGGER_WORD = re.compile(r"\bpull_request_target\b")
 PULL_REQUEST_HEAD = re.compile(
@@ -65,11 +75,60 @@ PULL_REQUEST_HEAD = re.compile(
     r"|\bworkflow_run(?:['\"]\s*\])?(?:\.head|\s*\[\s*['\"]head(?:_branch|_sha|_repository)?['\"]\s*\])"
 )
 RUN_KEY = re.compile(r"^(\s*(?:-\s+)?)['\"]?run['\"]?\s*:\s*(.*)$")
-BLOCK_SCALAR_HEAD = re.compile(r"^[|>](?:[+-]?\d*|\d*[+-]?)\s*(#.*)?$")
+FLOW_RUN_KEY = re.compile(r"[{,]\s*['\"]?run['\"]?\s*:\s*(.*)$")
+BLOCK_SCALAR_HEAD = re.compile(r"^[|>](?:[+-]?\d*|\d*[+-]?)(?:\s+#.*)?$")
+
+MSG_STATUSES = "`statuses: write` (or write-all); only a maintainer posts commit statuses"
+MSG_SELF_HOSTED = "self-hosted runner; use GitHub-hosted runners for code from pull requests"
+MSG_LLM = "sends repository or pull request content to an LLM service; no model runs in CI"
+MSG_PR_HEAD = "a `pull_request_target` workflow must not touch the head of the pull request"
+MSG_EVENT_RUN = "github.event.* inside `run:`; pass it through `env:` and use the variable"
 
 
 def strip_comment(line: str) -> str:
-    return re.sub(r"(^|\s)#.*$", "", line)
+    """Strip a YAML comment outside quoted scalars in linear time."""
+    quote: str | None = None
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if quote == '"':
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == '"':
+                quote = None
+        elif quote == "'":
+            if ch == "'":
+                if i + 1 < n and line[i + 1] == "'":
+                    i += 2
+                    continue
+                quote = None
+        elif ch in ('"', "'") and (i == 0 or line[i - 1] in " \t:[{,-"):
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1].isspace()):
+            return line[:i]
+        i += 1
+    return line
+
+
+def _find_event_expressions(text: str) -> list[int]:
+    """Return start offsets of `${{ ... github.event ... }}` expressions in linear time."""
+    offsets: list[int] = []
+    pos = 0
+    n = len(text)
+    while pos < n:
+        start = text.find("${{", pos)
+        if start == -1:
+            break
+        end = text.find("}}", start + 3)
+        body = text[start + 3 :] if end == -1 else text[start + 3 : end]
+        if EVENT_ACCESS.search(body):
+            offsets.append(start)
+        if end == -1:
+            break
+        pos = end + 2
+    return offsets
 
 
 def has_target_trigger(lines: list[str], in_run: set[int]) -> bool:
@@ -106,8 +165,8 @@ def has_target_trigger(lines: list[str], in_run: set[int]) -> bool:
     return False
 
 
-def _has_closing_quote(text: str, quote: str) -> bool:
-    """Whether `text` closes an open YAML single- or double-quoted scalar."""
+def _closing_quote_index(text: str, quote: str) -> int:
+    """Index of the unescaped closing quote in `text`, or -1 when still open."""
     i = 0
     while i < len(text):
         ch = text[i]
@@ -118,22 +177,61 @@ def _has_closing_quote(text: str, quote: str) -> bool:
             if quote == "'" and i + 1 < len(text) and text[i + 1] == "'":
                 i += 2
                 continue
-            return True
+            return i
         i += 1
-    return False
+    return -1
 
 
-def _consume_quoted_run(lines: list[str], i: int, key_indent: int, quote: str) -> tuple[int, list[str], set[int]]:
+def _consume_quoted_run(lines: list[str], i: int, quote: str) -> tuple[int, list[str], set[int]]:
+    """Continue a multiline quoted `run:` scalar until its unescaped closing quote."""
     found: set[int] = set()
     block_lines: list[str] = []
     while i < len(lines):
         raw = lines[i]
-        if not raw.strip() or len(raw) - len(raw.lstrip()) >= key_indent:
+        found.add(i)
+        i += 1
+        end = _closing_quote_index(raw, quote)
+        if end != -1:
+            block_lines.append(raw[:end])
+            break
+        block_lines.append(raw)
+    return i, block_lines, found
+
+
+def _flow_plain_scalar(text: str) -> str:
+    """Read an unquoted YAML flow scalar up to `,` or `}` outside `${{ ... }}`."""
+    i = 0
+    n = len(text)
+    while i < n:
+        if text.startswith("${{", i):
+            end = text.find("}}", i + 3)
+            i = n if end == -1 else end + 2
+            continue
+        if text[i] in (",", "}"):
+            return text[:i]
+        i += 1
+    return text
+
+
+def _extract_flow_run(rest: str, lines: list[str], next_i: int) -> tuple[int, list[str], set[int]]:
+    if rest and rest[0] in ('"', "'"):
+        end = _closing_quote_index(rest[1:], rest[0])
+        if end != -1:
+            return next_i, [rest[1 : 1 + end]], set()
+        next_i, extra, extra_found = _consume_quoted_run(lines, next_i, rest[0])
+        return next_i, [rest[1:], *extra], extra_found
+    return next_i, [_flow_plain_scalar(rest)], set()
+
+
+def _consume_block_run(lines: list[str], i: int, key_indent: int) -> tuple[int, list[str], set[int]]:
+    found: set[int] = set()
+    block_lines: list[str] = []
+    while i < len(lines):
+        raw = lines[i]
+        if not raw.strip() or len(raw) - len(raw.lstrip()) > key_indent:
             found.add(i)
             block_lines.append(raw)
             i += 1
-            if _has_closing_quote(raw, quote):
-                break
             continue
         break
     return i, block_lines, found
@@ -146,29 +244,35 @@ def collect_run_blocks(lines: list[str]) -> tuple[set[int], list[tuple[int, str]
     i = 0
     while i < len(lines):
         match = RUN_KEY.match(lines[i])
-        if not match:
+        if match:
+            start = i
+            key_indent = len(match.group(1))
+            rest = match.group(2)
+            found.add(start)
             i += 1
-            continue
-        start = i
-        key_indent = len(match.group(1))
-        rest = match.group(2)
-        found.add(start)
-        block_lines = ["" if BLOCK_SCALAR_HEAD.match(rest) else rest]
-        i += 1
-        if rest and rest[0] in ('"', "'") and not _has_closing_quote(rest[1:], rest[0]):
-            i, extra_lines, extra_found = _consume_quoted_run(lines, i, key_indent, rest[0])
-            found |= extra_found
-            block_lines += extra_lines
-        else:
-            while i < len(lines):
-                raw = lines[i]
-                if not raw.strip() or len(raw) - len(raw.lstrip()) > key_indent:
-                    found.add(i)
-                    block_lines.append(raw)
-                    i += 1
+            if rest and rest[0] in ('"', "'"):
+                end = _closing_quote_index(rest[1:], rest[0])
+                if end != -1:
+                    blocks.append((start, rest[1 : 1 + end]))
                     continue
-                break
-        blocks.append((start, "\n".join(block_lines)))
+                i, extra, extra_found = _consume_quoted_run(lines, i, rest[0])
+                found |= extra_found
+                blocks.append((start, "\n".join([rest[1:], *extra])))
+                continue
+            head = "" if BLOCK_SCALAR_HEAD.match(rest.strip()) else rest
+            i, extra, extra_found = _consume_block_run(lines, i, key_indent)
+            found |= extra_found
+            blocks.append((start, "\n".join([head, *extra])))
+            continue
+        cleaned = strip_comment(lines[i])
+        flow = FLOW_RUN_KEY.search(cleaned)
+        if flow:
+            start = i
+            i, parts, extra_found = _extract_flow_run(flow.group(1), lines, i + 1)
+            found |= extra_found
+            blocks.append((start, "\n".join(parts)))
+            continue
+        i += 1
     return found, blocks
 
 
@@ -177,29 +281,154 @@ def run_lines(lines: list[str]) -> set[int]:
     return collect_run_blocks(lines)[0]
 
 
-def check_file(name: str, text: str) -> list[str]:
+def _next_content_line(lines: list[str], start: int, in_run: set[int]) -> tuple[int, str] | None:
+    for j in range(start, len(lines)):
+        if j in in_run:
+            return None
+        cleaned = strip_comment(lines[j]).rstrip()
+        if cleaned.strip():
+            return j, cleaned
+    return None
+
+
+def _check_multiline_permission(lines: list[str], n: int, clean: str, in_run: set[int]) -> int | None:
+    if match := PERMS_KEY_HEAD.match(clean):
+        value_re = WRITE_ALL_VALUE
+    elif match := STATUSES_KEY_HEAD.match(clean):
+        value_re = WRITE_VALUE
+    else:
+        return None
+    nxt = _next_content_line(lines, n + 1, in_run)
+    if nxt is None:
+        return None
+    idx, text = nxt
+    if len(text) - len(text.lstrip()) > len(match.group(1)) and value_re.match(text.strip()):
+        return idx + 1
+    return None
+
+
+def _check_text(name: str, text: str) -> list[tuple[str, str]]:
     lines = text.splitlines()
     in_run, blocks = collect_run_blocks(lines)
-    problems = []
+    problems: list[tuple[str, str]] = []
     target = has_target_trigger(lines, in_run)
     for n, raw in enumerate(lines):
         line = raw if n in in_run else strip_comment(raw)
         where = f"{name}:{n + 1}"
-        if n not in in_run and (STATUSES_WRITE.search(line) or WRITE_ALL.search(line)):
-            problems.append(f"{where}: `statuses: write` (or write-all); only a maintainer posts commit statuses")
+        if n not in in_run:
+            if STATUSES_WRITE.search(line) or WRITE_ALL.search(line):
+                problems.append(("statuses", f"{where}: {MSG_STATUSES}"))
+            elif bad_line := _check_multiline_permission(lines, n, line.rstrip(), in_run):
+                problems.append(("statuses", f"{name}:{bad_line}: {MSG_STATUSES}"))
         if SELF_HOSTED.search(line):
-            problems.append(f"{where}: self-hosted runner; use GitHub-hosted runners for code from pull requests")
+            problems.append(("self-hosted", f"{where}: {MSG_SELF_HOSTED}"))
         if LLM_ACTION.search(line) or LLM_TEXT.search(line):
-            problems.append(f"{where}: sends repository or pull request content to an LLM service; no model runs in CI")
+            problems.append(("llm", f"{where}: {MSG_LLM}"))
         if target and PULL_REQUEST_HEAD.search(line):
-            problems.append(f"{where}: a `pull_request_target` workflow must not touch the head of the pull request")
+            problems.append(("pr-head", f"{where}: {MSG_PR_HEAD}"))
     for start, block_text in blocks:
-        for m in EVENT_IN_EXPRESSION.finditer(block_text):
-            line_no = start + block_text.count("\n", 0, m.start()) + 1
-            problems.append(
-                f"{name}:{line_no}: github.event.* inside `run:`; pass it through `env:` and use the variable"
-            )
+        for offset in _find_event_expressions(block_text):
+            line_no = start + block_text.count("\n", 0, offset) + 1
+            problems.append(("event-in-run", f"{name}:{line_no}: {MSG_EVENT_RUN}"))
     return problems
+
+
+def _iter_strings(obj: object) -> list[str]:
+    out: list[str] = []
+    stack: list[object] = [obj]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, str):
+            out.append(cur)
+        elif isinstance(cur, list):
+            stack.extend(cur)
+        elif isinstance(cur, dict):
+            for k, v in cur.items():
+                if isinstance(k, str):
+                    out.append(k)
+                stack.append(v)
+    return out
+
+
+def _yaml_has_target_trigger(doc: dict[object, object]) -> bool:
+    for key in ("on", True):
+        if key not in doc:
+            continue
+        val = doc[key]
+        if isinstance(val, str) and val == "pull_request_target":
+            return True
+        if isinstance(val, list) and any(x == "pull_request_target" for x in val):
+            return True
+        if isinstance(val, dict) and "pull_request_target" in val:
+            return True
+    return False
+
+
+def _yaml_permission_bad(perms: object) -> bool:
+    if isinstance(perms, str) and perms.strip() == "write-all":
+        return True
+    if isinstance(perms, dict):
+        statuses = perms.get("statuses")
+        return isinstance(statuses, str) and statuses.strip() == "write"
+    return False
+
+
+def _check_yaml_job(name: str, job: dict[object, object], problems: list[tuple[str, str]]) -> None:
+    if _yaml_permission_bad(job.get("permissions")):
+        problems.append(("statuses", f"{name}: {MSG_STATUSES}"))
+    if any(SELF_HOSTED.search(s) for s in _iter_strings(job.get("runs-on"))):
+        problems.append(("self-hosted", f"{name}: {MSG_SELF_HOSTED}"))
+    job_uses = job.get("uses")
+    if isinstance(job_uses, str) and LLM_ACTION_REF.match(job_uses.strip()):
+        problems.append(("llm", f"{name}: {MSG_LLM}"))
+    steps = job.get("steps")
+    if not isinstance(steps, list):
+        return
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        run_val = step.get("run")
+        if isinstance(run_val, str) and _find_event_expressions(run_val):
+            problems.append(("event-in-run", f"{name}: {MSG_EVENT_RUN}"))
+        uses_val = step.get("uses")
+        if isinstance(uses_val, str) and LLM_ACTION_REF.match(uses_val.strip()):
+            problems.append(("llm", f"{name}: {MSG_LLM}"))
+
+
+def _check_yaml(name: str, text: str) -> list[tuple[str, str]]:
+    if yaml is None:
+        return []
+    try:
+        doc = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return []
+    if not isinstance(doc, dict):
+        return []
+    problems: list[tuple[str, str]] = []
+    if _yaml_permission_bad(doc.get("permissions")):
+        problems.append(("statuses", f"{name}: {MSG_STATUSES}"))
+    if any(LLM_TEXT.search(s) for s in _iter_strings(doc)):
+        problems.append(("llm", f"{name}: {MSG_LLM}"))
+    jobs = doc.get("jobs")
+    if isinstance(jobs, dict):
+        for job in jobs.values():
+            if isinstance(job, dict):
+                _check_yaml_job(name, job, problems)
+    if _yaml_has_target_trigger(doc):
+        scope = [doc.get("jobs"), doc.get("env"), doc.get("run-name")]
+        if any(PULL_REQUEST_HEAD.search(s) for s in _iter_strings(scope)):
+            problems.append(("pr-head", f"{name}: {MSG_PR_HEAD}"))
+    return problems
+
+
+def check_file(name: str, text: str) -> list[str]:
+    found = _check_text(name, text)
+    seen_tags = {tag for tag, _ in found}
+    for tag, msg in _check_yaml(name, text):
+        if tag not in seen_tags:
+            found.append((tag, msg))
+            seen_tags.add(tag)
+    return [msg for _, msg in found]
 
 
 def main() -> int:

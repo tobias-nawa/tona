@@ -38,22 +38,16 @@ from pathlib import Path
 
 from common import repo_root, report, tracked_files
 from dependencies_gradle import SHA256, TAG, gradle_catalog_file, gradle_wrapper_file
+from dependencies_pip import ALLOWED_PIP_INDEX_URLS as ALLOWED_PIP_INDEX_URLS
+from dependencies_pip import pip_file
 
 LICENSES = "docs/contribute/licenses.md"
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
-REQUIREMENT = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*([=<>!~]=?[^\s\\;]*)?")
 PRE_COMMIT_REPO = re.compile(r"^\s*-\s+repo:\s*(\S+)")
 PRE_COMMIT_REV = re.compile(r"^\s*rev:\s*(\S+)")
 PRE_COMMIT_DEPS = re.compile(r"additional_dependencies:\s*\[(.*)$")
 PRE_COMMIT_DEPS_BLOCK = re.compile(r"^(\s*)additional_dependencies:\s*(?:#.*)?$")
 PRE_COMMIT_SEQ_ITEM = re.compile(r"^(\s*)-\s+(.+?)\s*(?:#.*)?$")
-UNSAFE_PIP_OPTION = re.compile(
-    r"^(?:-(?:e|r|c|i|f)(?!-)"
-    r"|--(?:editable|requirement|constraint|index-url|extra-index-url|find-links|trusted-host|pre)(?:=|\s|$))"
-)
-PIP_HASH = re.compile(r"(?:^|\s)--hash=sha256:[0-9a-f]{64}(?=\s|$)")
-# AMD ROCm wheels are not on PyPI; every package in this lockfile is still SHA-256 pinned.
-ALLOWED_PIP_INDEX_URLS = {"toolchain/rocm-10.1.lock": "https://stable.repo.amd.com/rocm/whl-next/"}
 USES = re.compile(r"^\s*(?:-\s+)?uses:\s*([^\s#]+)")
 CONTAINER_IMAGE = re.compile(r"^\s*(?:container|image):\s*[\"']?([^\s#\"']+)[\"']?")
 FROM_IMAGE = re.compile(r"^\s*FROM(?:\s+--\S+)*\s+(\S+)", re.IGNORECASE)
@@ -67,41 +61,6 @@ def listed(key: str, licences: str) -> bool:
     """Whether the key stands in the licence list as a word (a name may not hide in a longer one)."""
     pattern = r"(?<![a-z0-9-])" + re.escape(normal(key)) + r"(?![a-z0-9])"
     return re.search(pattern, normal(licences)) is not None
-
-
-def _unsafe_pip_option(name: str, stripped: str) -> str | None:
-    if not UNSAFE_PIP_OPTION.match(stripped):
-        return None
-    if stripped.startswith(("--index-url", "-i")):
-        parts = re.split(r"[\s=]+", stripped, maxsplit=1)
-        if len(parts) == 2 and ALLOWED_PIP_INDEX_URLS.get(name) == parts[1].strip():
-            return None
-    return f"{name}: unsafe or unpinned pip option `{stripped}`"
-
-
-def pip_file(name: str, text: str) -> tuple[list[str], list[str]]:
-    """(names, problems) of one requirement file. Logical lines continue on a trailing backslash."""
-    joined = re.sub(r"\\\r?\n", " ", text)
-    names, problems = [], []
-    for line in joined.splitlines():
-        code = line.split("#", 1)[0].strip()
-        if not code:
-            continue
-        if code.startswith("-"):
-            if bad := _unsafe_pip_option(name, code):
-                problems.append(bad)
-            continue
-        match = REQUIREMENT.match(code)
-        if not match:
-            problems.append(f"{name}: unpinned or unsupported requirement `{code}`")
-            continue
-        package, spec = match.group(1), match.group(2) or ""
-        names.append(package)
-        if not spec.startswith("=="):
-            problems.append(f"{name}: `{package}` is not pinned with `==`")
-        if not PIP_HASH.search(code):
-            problems.append(f"{name}: `{package}` has no `--hash=sha256:` (64 hex digits)")
-    return names, problems
 
 
 PRE_COMMIT_PIP_PIN = re.compile(r"==\d+(?:\.\d+)*(?:[A-Za-z][0-9A-Za-z]*)?(?:[._+-][0-9A-Za-z]+)*$")
@@ -228,16 +187,51 @@ def browser_lock_file(name: str, text: str) -> tuple[list[str], list[str]]:
     return ["Chrome for Testing"], problems
 
 
+def _strip_cmake_comments(text: str) -> str:
+    """Strip CMake bracket comments (#[=*[...]=*]) before line comments (#...) in linear time."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        pos = text.find("#", i)
+        if pos == -1:
+            out.append(text[i:])
+            break
+        out.append(text[i:pos])
+        j = pos + 1
+        if j < n and text[j] == "[":
+            k = j + 1
+            while k < n and text[k] == "=":
+                k += 1
+            if k < n and text[k] == "[":
+                closing = "]" + ("=" * (k - j - 1)) + "]"
+                end = text.find(closing, k + 1)
+                if end == -1:
+                    break
+                out.append(" ")
+                i = end + len(closing)
+                continue
+        nl = text.find("\n", pos)
+        if nl == -1:
+            break
+        i = nl
+    return "".join(out)
+
+
 def cmake_file(name: str, text: str) -> tuple[list[str], list[str]]:
     names, problems = [], []
+    cleaned = _strip_cmake_comments(text)
     for match in re.finditer(
-        r"(?:FetchContent_Declare|ExternalProject_Add)\s*\(\s*(\S+)([^)]*)\)", text, re.IGNORECASE
+        r"(?:FetchContent_Declare|ExternalProject_Add)\s*\(\s*(\S+)([^)]*)\)", cleaned, re.IGNORECASE
     ):
-        project, body = match.group(1), re.sub(r"#[^\n]*", "", match.group(2))
+        project, body = match.group(1), match.group(2)
         names.append(project)
-        tags = re.findall(r"\bGIT_TAG\s+(\S+)", body)
-        has_hash = re.search(r"\bURL_HASH\s+SHA256=[0-9a-fA-F]{64}\b", body)
-        if not (tags and all(SHA40.match(t) for t in tags)) and not has_hash:
+        has_git_repo = re.search(r"\bGIT_REPOSITORY\b", body) is not None
+        tags = [t.strip('"') for t in re.findall(r"\bGIT_TAG\s+(\S+)", body)]
+        has_valid_git_tag = bool(tags) and all(SHA40.match(t) for t in tags)
+        has_hash = re.search(r"\bURL_HASH\s+SHA256=[0-9a-fA-F]{64}\b", body) is not None
+        bad_git = (bool(tags) or has_git_repo) and not has_valid_git_tag
+        if bad_git or (not has_valid_git_tag and not has_hash):
             problems.append(f"{name}: `{project}` needs `GIT_TAG <full commit SHA>` or `URL_HASH SHA256=...`")
     return names, problems
 
