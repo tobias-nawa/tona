@@ -23,7 +23,8 @@ enum AppBootstrap {
     static func buildInitialSetup(
         sessionStore: SessionStoreProtocol,
         uiTesting: Bool,
-        uiTestingOffline: Bool
+        uiTestingOffline: Bool,
+        onAuthRevoked: (@Sendable () async -> Void)? = nil
     ) -> AppBootstrapSetup {
         if uiTesting {
             let tempDir = FileManager.default.temporaryDirectory
@@ -43,7 +44,11 @@ enum AppBootstrap {
 
         let store = OfflineWorkspaceStore()
         if let existing = sessionStore.load() {
-            let httpClient = TonaHTTPClient(pairedSession: existing, sessionStore: sessionStore)
+            let httpClient = TonaHTTPClient(
+                pairedSession: existing,
+                sessionStore: sessionStore,
+                onAuthRevoked: onAuthRevoked
+            )
             let engine = SyncEngine(store: store, transport: httpClient, initialOffline: false)
             return AppBootstrapSetup(
                 offlineStore: store,

@@ -77,6 +77,7 @@ public final class AppState: ObservableObject {
             isUITesting: uiTesting
         )
         forwardCoordinatorChanges()
+        attachAuthRevokedHandler(to: setup.client)
     }
 
     public var offlineStore: OfflineWorkspaceStore { sync.offlineStore }
@@ -146,8 +147,7 @@ public final class AppState: ObservableObject {
                 isHostReachable: true,
                 offlineStore: offlineStore
             ) else {
-                await sync.stopReachabilityMonitoring()
-                await sync.attachTransport(nil)
+                await handleAuthRevoked()
                 return
             }
             await checkServerCompatibility()
@@ -292,9 +292,37 @@ public final class AppState: ObservableObject {
     }
 
     private func switchClient(to newClient: TonaClientProtocol, isDemo: Bool) {
+        if !isDemo {
+            attachAuthRevokedHandler(to: newClient)
+        }
         auth.replaceClient(with: newClient, isDemo: isDemo)
         chatVM.replaceClient(newClient)
         workspaceVM.replaceClient(newClient)
+    }
+
+    private func attachAuthRevokedHandler(to client: TonaClientProtocol) {
+        guard let httpClient = client as? TonaHTTPClient else { return }
+        httpClient.setOnAuthRevoked { [weak self, weak httpClient] in
+            await self?.handleClientAuthRevoked(httpClient)
+        }
+    }
+
+    private func handleClientAuthRevoked(_ revokedClient: TonaHTTPClient?) async {
+        guard let revokedClient,
+              let activeHTTP = auth.client as? TonaHTTPClient,
+              activeHTTP === revokedClient else {
+            return
+        }
+        await handleAuthRevoked()
+    }
+
+    private func handleAuthRevoked() async {
+        await sync.stopReachabilityMonitoring()
+        await sync.attachTransport(nil)
+        sync.resetCompatibility()
+        let demo = await auth.clearRevokedSession(offlineStore: offlineStore)
+        switchClient(to: demo, isDemo: true)
+        auth.showOnboarding = true
     }
 
     private func forwardCoordinatorChanges() {

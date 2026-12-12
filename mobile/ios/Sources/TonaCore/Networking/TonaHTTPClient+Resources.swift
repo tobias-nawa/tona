@@ -224,6 +224,7 @@ extension TonaHTTPClient {
             method: "GET",
             queryItems: [
                 URLQueryItem(name: "q", value: query),
+                URLQueryItem(name: "kinds", value: "note,document,chat"),
                 URLQueryItem(name: "limit", value: String(limit)),
             ]
         )

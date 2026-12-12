@@ -109,6 +109,15 @@ public final class AuthCoordinator: ObservableObject {
         return OfflineDemoClient()
     }
 
+    public func clearRevokedSession(offlineStore: OfflineWorkspaceStore) async -> OfflineDemoClient {
+        await PairingPolicy.clearSessionAndWorkspace(
+            sessionStore: sessionStore,
+            offlineStore: offlineStore
+        )
+        showOnboarding = true
+        return OfflineDemoClient()
+    }
+
     /// Stages incoming `tona://` deep links for explicit user confirmation instead of auto-pairing.
     public func handleIncomingPairingURL(
         _ url: URL,
@@ -169,7 +178,8 @@ public final class AuthCoordinator: ObservableObject {
     public func pair(
         rawURL: String,
         serverName: String? = nil,
-        offlineStore: OfflineWorkspaceStore
+        offlineStore: OfflineWorkspaceStore,
+        onAuthRevoked: (@Sendable () async -> Void)? = nil
     ) async -> PairingOutcome? {
         isPairing = true
         pairingError = nil
@@ -197,7 +207,11 @@ public final class AuthCoordinator: ObservableObject {
             ) {
                 try? await offlineStore.reset()
             }
-            let httpClient = TonaHTTPClient(pairedSession: session, sessionStore: sessionStore)
+            let httpClient = TonaHTTPClient(
+                pairedSession: session,
+                sessionStore: sessionStore,
+                onAuthRevoked: onAuthRevoked
+            )
             return PairingOutcome(client: httpClient, session: session)
         } catch {
             pairingError = error.localizedDescription
