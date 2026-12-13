@@ -61,15 +61,19 @@ const AgentModel* pick_active_model(const std::vector<AgentModel>& list) {
     return list.empty() ? nullptr : &list.front();
 }
 
-}  // namespace
-
-bool server_answers(int port) {
-    std::string body;
-    return get(port, "/status", {}, 1, body);
+httplib::Headers auth_headers(const std::string& key) {
+    return key.empty() ? httplib::Headers{} : httplib::Headers{{"Authorization", "Bearer " + key}};
 }
 
-std::string server_engine_state(int port) {
-    const json status = get_json(port, "/status");
+}  // namespace
+
+bool server_answers(int port, const std::string& key) {
+    std::string body;
+    return get(port, "/status", auth_headers(key), 1, body);
+}
+
+std::string server_engine_state(int port, const std::string& key) {
+    const json status = get_json(port, "/status", auth_headers(key));
     if (!status.is_object() || !status.contains("engine") || !status["engine"].is_object()) return {};
     const json& state = status["engine"].value("state", json());
     return state.is_string() ? state.get<std::string>() : std::string();
@@ -117,10 +121,11 @@ bool server_reads_images(int port, const std::string& key) {
     return active != nullptr && active->vision;
 }
 
-bool wait_until_ready(int port, int wait_s, std::ostream& out, std::ostream& err) {
+bool wait_until_ready(int port, int wait_s, std::ostream& out, std::ostream& err, const std::string& key) {
+    const httplib::Headers headers = auth_headers(key);
     const auto t0 = std::chrono::steady_clock::now();
     for (;;) {
-        const json status = get_json(port, "/status");
+        const json status = get_json(port, "/status", headers);
         if (status.is_object()) {
             if (status.value("ready", false)) return out << "\r\033[K" << std::flush, true;
             const json& e = status.value("error", json());

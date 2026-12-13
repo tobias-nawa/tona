@@ -129,9 +129,9 @@ void detect_gpus(Hardware& h) {
         minors.push_back(render_minor(dev));
     }
     detect_amd_arch(h.gpus, minors);
-    // WSL2 exposes GPUs through /dev/dxg instead of /sys/bus/pci and /sys/class/drm: add cards from nvidia-smi and
-    // rocminfo directly when sysfs has none.
-    detect_nvidia(h, h.wsl);
+    // Headless Linux servers, containers (nvidia-container-toolkit), and WSL2 may expose NVIDIA GPUs only through
+    // nvidia-smi without /sys/class/drm/card* entries; existing DRM NVIDIA entries are still filled in place.
+    detect_nvidia(h, true);
     if (h.wsl) detect_rocm(h);
 }
 

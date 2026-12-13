@@ -116,7 +116,7 @@ int run_update(update::Updater& u, const std::vector<std::string>& args, Io& io,
 
 int run_update_command(const Env& env, const std::vector<std::string>& args, Io& io) {
     std::string note;
-    const std::unique_ptr<update::Updater> u = update::make_default_updater(env.url(), note);
+    const std::unique_ptr<update::Updater> u = update::make_default_updater(env.url(), note, load_local_api_key(env));
     if (!u) return *io.err << "tona: " << note << "\n", kExitFailed;
     return run_update(*u, args, io);
 }

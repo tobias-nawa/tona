@@ -17,6 +17,8 @@ namespace tona::update {
 
 struct SwitchConfig {
     std::string status_url = "http://127.0.0.1:8662";
+    // Optional Bearer token for authenticated local GET /status probes (LAN mode).
+    std::string api_key{};
     // Restarts the server; returns false with a reason. Replaceable so tests never call systemctl.
     std::function<bool(std::string& why)> restart;
     // Whether the server process that the restart started still exists (the unit is active, the pid file's process
@@ -58,11 +60,14 @@ SwitchOutcome switch_to_current(const Layout& layout, const SwitchConfig& cfg);
 // The user's way back: swap current and previous, restart. Kind::Switched if the older version came up.
 SwitchOutcome roll_back_to_previous(const Layout& layout, const SwitchConfig& cfg);
 
-// /status answers at all (ready or not)
-bool server_answers(const std::string& status_url);
+// True when a GET /health response status and JSON body match tona-server's /health schema.
+bool is_tona_health_response(int status, const std::string& body);
+
+// /status (or /health fallback) answers as tona-server (ready or not)
+bool server_answers(const std::string& status_url, const std::string& api_key = "");
 // /status says no request is running (or no server answers)
-bool server_is_idle(const std::string& status_url);
+bool server_is_idle(const std::string& status_url, const std::string& api_key = "");
 // /status says the engine is loaded and has no load error
-bool server_is_ready(const std::string& status_url);
+bool server_is_ready(const std::string& status_url, const std::string& api_key = "");
 
 }  // namespace tona::update

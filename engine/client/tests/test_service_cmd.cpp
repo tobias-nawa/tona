@@ -208,12 +208,14 @@ void test_autostart_on_macos_writes_the_launch_agent() {
 #endif
     EXPECT(autostart(rig, env, "status") == 0 && has(rig.out.str(), "on: "));
     EXPECT(autostart(rig, env, "off") == 0 && !fs::exists(plist));
-    EXPECT(has(rig.calls(), "launchctl bootout gui/") && has(rig.calls(), "/com.tobiasnawa.tona"));
+    EXPECT(!has(rig.calls(), "launchctl bootout"));  // leaves running server alone until tona stop
     EXPECT(!has(rig.calls(), "disable"));
     EXPECT(autostart(rig, env, "status") == 0 && has(rig.out.str(), "off: "));
-    // tona setup with "At login": written and loaded at once
+    // tona setup with "At login": written and loaded at once; explicit now=true off boots out the LaunchAgent
     EXPECT(tona::install::set_autostart(true, env.root, true, true, [](const std::string&) {}).empty());
     EXPECT(has(rig.calls(), "launchctl bootstrap gui/") && has(rig.calls(), plist.string()));
+    EXPECT(tona::install::set_autostart(true, env.root, false, true, [](const std::string&) {}).empty());
+    EXPECT(has(rig.calls(), "launchctl bootout gui/") && has(rig.calls(), "/com.tobiasnawa.tona"));
     rig.fake("launchctl", 5);
     EXPECT(!tona::install::set_autostart(true, env.root, true, true, [](const std::string&) {}).empty());
     EXPECT(!has(rig.calls(), "systemctl"));
@@ -222,8 +224,10 @@ void test_autostart_on_macos_writes_the_launch_agent() {
     EXPECT(tona::install::set_agent_autostart(true, env.root, true, false, [](const std::string&) {}).empty());
     EXPECT(tona::install::agent_autostart_on(true));
     EXPECT(tona::install::set_agent_autostart(true, env.root, false, false, [](const std::string&) {}).empty());
-    EXPECT(has(rig.calls(), "launchctl bootout gui/") && has(rig.calls(), "/com.tobiasnawa.tona.agent"));
-    EXPECT(!tona::install::agent_autostart_on(true));
+    EXPECT(!has(rig.calls(), "/com.tobiasnawa.tona.agent") && !tona::install::agent_autostart_on(true));
+    EXPECT(tona::install::set_agent_autostart(true, env.root, true, false, [](const std::string&) {}).empty());
+    EXPECT(tona::install::set_agent_autostart(true, env.root, false, true, [](const std::string&) {}).empty());
+    EXPECT(has(rig.calls(), "/com.tobiasnawa.tona.agent") && !tona::install::agent_autostart_on(true));
     EXPECT(tona::install::set_agent_autostart(false, env.root, true, false, [](const std::string&) {}).empty());
     EXPECT(has(rig.calls(), "systemctl --user enable tona-agent"));
     EXPECT(tona::install::agent_autostart_on(false));
@@ -348,14 +352,16 @@ void test_uninstall_aborts_when_stop_fails_with_live_server() {
 }
 
 #ifndef _WIN32
+struct StoppedCtl : Control {
+    std::string start() override { return ""; }
+    std::string stop() override { return ""; }
+    std::string restart() override { return ""; }
+    std::string download(const std::string&, const std::string&, const LineFn&) override { return ""; }
+    std::string remove(const std::string&) override { return ""; }
+};
+
 void test_uninstall_removes_tona_and_tona_app_links() {
-    struct StoppedCtl : Control {
-        std::string start() override { return ""; }
-        std::string stop() override { return ""; }
-        std::string restart() override { return ""; }
-        std::string download(const std::string&, const std::string&, const LineFn&) override { return ""; }
-        std::string remove(const std::string&) override { return ""; }
-    } ctl;
+    StoppedCtl ctl;
     {
         Rig r("service-uninstall-links");
         const fs::path root = r.dir.path() / "root", bin = r.dir.path() / ".local/bin";
@@ -412,13 +418,7 @@ void test_linux_no_systemd_falls_back_to_background() {
 }
 
 void test_uninstall_cleans_up_tona_agent() {
-    struct StoppedCtl : Control {
-        std::string start() override { return ""; }
-        std::string stop() override { return ""; }
-        std::string restart() override { return ""; }
-        std::string download(const std::string&, const std::string&, const LineFn&) override { return ""; }
-        std::string remove(const std::string&) override { return ""; }
-    } ctl;
+    StoppedCtl ctl;
 
     // Linux with systemd: disables tona-agent and removes both systemd unit files
     {
@@ -467,6 +467,7 @@ void test_uninstall_cleans_up_tona_agent() {
         EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
         EXPECT(!fs::exists(agents / "com.tobiasnawa.tona.plist") &&
                !fs::exists(agents / "com.tobiasnawa.tona.agent.plist"));
+        EXPECT(has(r.calls(), "/com.tobiasnawa.tona\n") || has(r.calls(), "/com.tobiasnawa.tona "));
         EXPECT(has(r.calls(), "launchctl bootout gui/") && has(r.calls(), "/com.tobiasnawa.tona.agent"));
     }
 }

@@ -14,6 +14,7 @@
 #include "core/pkgs.h"
 #include "core/room.h"
 #include "core/steps.h"
+#include "core/sys.h"
 #include "core/unit.h"
 #include "testing/test_support.h"
 
@@ -234,6 +235,31 @@ void test_config(const Module& m, const std::string& repo) {
            "work/tona.conf there and back");
 }
 
+void test_config_single_quote_round_trip(const Module& m) {
+    tona::test::TempDir dir("config-quotes");
+    const std::string repo = dir.path().string();
+    const std::string path = conf_path(repo);
+    const std::string path_val = "/Users/O'Brien/models";
+    const std::string tricky_val = "a'b''c";
+    expect(set_values(path, {{"TONA_MODELS_DIR", path_val}, {"TONA_CUSTOM", tricky_val}}).empty(),
+           "initial set_values with apostrophes succeeds");
+    for (int i = 0; i < 3; i++) {
+        const Values v = read_values(path);
+        expect(v.contains("TONA_MODELS_DIR") && v.at("TONA_MODELS_DIR") == path_val,
+               "single-quoted path with apostrophe survives read_values");
+        expect(v.contains("TONA_CUSTOM") && v.at("TONA_CUSTOM") == tricky_val,
+               "repeated apostrophes survive read_values");
+        Settings s = m.recommend(ref_pc(66));
+        s.models_dir = v.at("TONA_MODELS_DIR");
+        expect(save(s, repo), "save preserves single-quoted paths and custom keys");
+        expect(set_values(path, {{"TONA_CUSTOM", v.at("TONA_CUSTOM")}}).empty(),
+               "set_values round-trips apostrophes without exponential escaping");
+    }
+    const Values dq = parse_values("A=\"hello world\"\nB=''\nC=" + quote("'") + "\n");
+    expect(dq.at("A") == "hello world" && dq.at("B").empty() && dq.at("C") == "'",
+           "double quotes, empty single quotes, and bare apostrophe unquote cleanly");
+}
+
 void test_package_manager() {
     const Hardware big = ref_pc(66);
     Hardware deb = big;
@@ -317,6 +343,7 @@ int main(int argc, char** argv) {
         test_drive(*m);
         test_step_texts(*m, repo);
         test_config(*m, repo);
+        test_config_single_quote_round_trip(*m);
         test_package_manager();
         test_audit_modules_and_room();
         if (!fails) std::printf("ok\n");

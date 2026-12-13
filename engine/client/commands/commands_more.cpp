@@ -220,7 +220,7 @@ int run_api(std::vector<std::string> args, const Env& env, Services& /*svc*/, Io
 Services system_services(const Env& env, Control& control) {
     Services svc;
     svc.control = &control;
-    svc.status = [env] { return fetch_server_view(env.url()); };
+    svc.status = [env] { return fetch_server_view(env.url(), load_local_api_key(env)); };
     svc.catalog = [env] { return installed_catalog(env); };
     svc.offer = [] { return build_offer(); };
     svc.doctor = [env](const install::Settings& s) { return run_checks(gather_facts(env, s)); };

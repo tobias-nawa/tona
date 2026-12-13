@@ -20,11 +20,13 @@ namespace tona::client {
 
 using nlohmann::json;
 
-ServerView fetch_server_view(const std::string& url) {
+ServerView fetch_server_view(const std::string& url, const std::string& api_key) {
     httplib::Client c(url);
     c.set_connection_timeout(1, 0);
     c.set_read_timeout(2, 0);
-    auto res = c.Get("/status");
+    httplib::Headers headers;
+    if (!api_key.empty()) headers.emplace("Authorization", "Bearer " + api_key);
+    auto res = c.Get("/status", headers);
     if (!res) {
         // Nothing listens: Linux refuses at once, Windows lets the loopback connect time out after a second. Either is
         // "not running", which the state line says; an error line next to it only confuses.

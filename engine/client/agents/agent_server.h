@@ -15,10 +15,10 @@
 namespace tona::client {
 
 // GET /status answered with a 2xx
-bool server_answers(int port);
+bool server_answers(int port, const std::string& key = "");
 
 // The engine state of /status: "idle", "prefill", "decode"; empty when no server answers
-std::string server_engine_state(int port);
+std::string server_engine_state(int port, const std::string& key = "");
 
 // n_ctx of GET /health, 0 when it is not there
 int64_t server_context_size(int port);
@@ -35,6 +35,6 @@ bool server_reads_images(int port, const std::string& key);
 
 // Waits until the model is loaded and shows the current phase on `out`. False after an error while loading, when the
 // service failed, or after `wait_s` seconds without an answer; the reason is on `err`.
-bool wait_until_ready(int port, int wait_s, std::ostream& out, std::ostream& err);
+bool wait_until_ready(int port, int wait_s, std::ostream& out, std::ostream& err, const std::string& key = "");
 
 }  // namespace tona::client

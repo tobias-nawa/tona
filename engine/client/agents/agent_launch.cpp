@@ -67,21 +67,9 @@ std::string env_or(const char* name, const std::string& fallback) {
     return v ? v : fallback;
 }
 
-// The key of the key file, or "local" when there is none (the server then does not ask for one)
-std::string read_key(const Env& env) {
-    const install::Values conf = install::read_values(env.conf);
-    const std::string file =
-        env_or("TONA_API_KEY_FILE", conf_value(conf, "TONA_API_KEY_FILE", install::config_dir() + "/api-key"));
-    if (file.empty() || file == "none") return "local";
-    std::string key = install::read_file(file);
-    if (key.empty()) return "local";
-    while (!key.empty() && (key.back() == '\n' || key.back() == '\r')) key.pop_back();
-    return key;
-}
-
 // Starts the server if none answers. Returns false when it could not; `started` says whether this call started it.
-bool ensure_server(const Env& env, Control& control, LaunchIo& io, bool& started) {
-    if (server_answers(env.port)) return true;
+bool ensure_server(const Env& env, Control& control, LaunchIo& io, bool& started, const std::string& api_key) {
+    if (server_answers(env.port, api_key)) return true;
     *io.out << "tona-server is not running, starting it ...\n";
     if (const std::string err = control.start(); !err.empty()) return *io.err << "tona: " << err << "\n", false;
     started = true;
@@ -89,8 +77,8 @@ bool ensure_server(const Env& env, Control& control, LaunchIo& io, bool& started
 }
 
 // The question on exit: only for a server this call started, and only when no conversation runs
-void offer_stop(const Env& env, Control& control, LaunchIo& io) {
-    if (server_engine_state(env.port) != "idle") return;
+void offer_stop(const Env& env, Control& control, LaunchIo& io, const std::string& api_key) {
+    if (server_engine_state(env.port, api_key) != "idle") return;
     const std::string a = io.ask ? io.ask("Stop tona-server (frees RAM and GPU)? [Y/n] ") : std::string();
     if (a == "n" || a == "N" || a == "no") {
         *io.out << "keeps running, stop it later with: tona stop\n";
@@ -362,13 +350,14 @@ int run_agent(const Env& env, Control& control, const std::vector<std::string>& 
     } else {
         cwd = logical_dir(".");
     }
+    const std::string api_key = load_local_api_key(env);
     bool started = false;
-    if (!ensure_server(env, control, io, started)) return 1;
-    if (!wait_until_ready(env.port, options.wait_s, *io.out, *io.err)) return 1;
+    if (!ensure_server(env, control, io, started, api_key)) return 1;
+    if (!wait_until_ready(env.port, options.wait_s, *io.out, *io.err, api_key)) return 1;
 
     AgentContext c;
     c.port = env.port;
-    c.key = read_key(env);
+    c.key = api_key.empty() ? "local" : api_key;
     c.n_ctx = server_context_size(env.port);
     populate_server_models(env.port, c);
     c.project = project_of(cwd);
@@ -383,7 +372,7 @@ int run_agent(const Env& env, Control& control, const std::vector<std::string>& 
         return *io.err << "tona: " << err << "\n", 1;
 
     const int rc = spawn_agent(cmd, cwd, *io.err);
-    if (started) offer_stop(env, control, io);
+    if (started) offer_stop(env, control, io, api_key);
     return rc;
 }
 

@@ -67,7 +67,7 @@ bool stop_server(const ScriptService& s, std::string& why) {
 // port, and the readiness check would see the old server and call the update a success
 bool address_free(const ScriptService& s) {
     const auto end = Clock::now() + std::chrono::seconds(5);
-    while (server_answers(s.status_url)) {
+    while (server_answers(s.status_url, s.api_key)) {
         if (Clock::now() >= end) return false;
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
@@ -109,15 +109,20 @@ std::string process_name(int pid) {
 }
 #endif
 
-ScriptService release_script_service(const Layout& layout, const std::string& status_url) {
+ScriptService release_script_service(const Layout& layout, const std::string& status_url, const std::string& api_key) {
     const std::string state = state_dir();
+    ScriptService s;
 #ifdef _WIN32
-    return {(layout.current() / "bin/tona.exe").string(), layout.root.string(), state + "/server.pid",
-            state + "/server.log", status_url};
+    s.program = (layout.current() / "bin/tona.exe").string();
 #else
-    return {(layout.current() / "bin/tona").string(), layout.root.string(), state + "/server.pid",
-            state + "/server.log", status_url};
+    s.program = (layout.current() / "bin/tona").string();
 #endif
+    s.install_dir = layout.root.string();
+    s.pid_file = state + "/server.pid";
+    s.log_file = state + "/server.log";
+    s.status_url = status_url;
+    s.api_key = api_key;
+    return s;
 }
 
 bool script_service_alive(const ScriptService& s) { return process_running(read_pid(s.pid_file)); }

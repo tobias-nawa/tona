@@ -69,7 +69,7 @@ std::string install_launch_plist(const std::string& path, const char* label, con
                                  bool now, const LineFn& out) {
     if (!on) {
         if (!fs::exists(path)) return "";
-        unload_launch_job(label, out);
+        if (now) unload_launch_job(label, out);
         std::error_code ec;
         fs::remove(path, ec);
         return ec ? path + ": " + ec.message() : "";

@@ -244,11 +244,13 @@ std::string install_failure_message(const InstallOutcome& in) {
     return "install failed, nothing changed: " + in.error;
 }
 
-SwitchConfig default_switch_config(const Layout& layout, const std::string& status_url, bool use_systemd) {
+SwitchConfig default_switch_config(const Layout& layout, const std::string& status_url, bool use_systemd,
+                                   const std::string& api_key) {
     SwitchConfig sw;
     sw.status_url = status_url;
+    sw.api_key = api_key;
     if (!use_systemd) {
-        const ScriptService service = release_script_service(layout, status_url);
+        const ScriptService service = release_script_service(layout, status_url, api_key);
         sw.restart = [service](std::string& why) { return restart_script_service(service, why); };
         sw.alive = [service] { return script_service_alive(service); };
     } else {
@@ -257,7 +259,8 @@ SwitchConfig default_switch_config(const Layout& layout, const std::string& stat
     return sw;
 }
 
-std::unique_ptr<Updater> make_default_updater(const std::string& status_url, std::string& note) {
+std::unique_ptr<Updater> make_default_updater(const std::string& status_url, std::string& note,
+                                              const std::string& api_key) {
     UpdateEnv env;
     env.layout.root = install_root();
     if (const StateResult st = load_state(env.layout); st.ok && is_known_platform(st.state.platform))
@@ -276,7 +279,7 @@ std::unique_ptr<Updater> make_default_updater(const std::string& status_url, std
 #else
     const bool use_systemd = systemd_user_available();
 #endif
-    SwitchConfig sw = default_switch_config(env.layout, status_url, use_systemd);
+    SwitchConfig sw = default_switch_config(env.layout, status_url, use_systemd, api_key);
     const std::string exe = self_exe();
     const bool release = !exe.empty() && !env.layout.root.empty() && Updater::runs_from_release(env.layout, exe);
     return std::make_unique<Updater>(std::move(env), std::move(sw), release);

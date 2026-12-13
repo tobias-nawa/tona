@@ -64,4 +64,8 @@ install::Settings load_settings(const Env& env);
 // ~/.config/tona/tona.conf; the server reads it at its next start). Returns an error text, empty on success.
 std::string save_settings(const Env& env, const install::Settings& s);
 
+// Resolves and reads the local API key (TONA_API_KEY_FILE env var -> tona.conf -> config_dir()/api-key), trimmed of
+// trailing whitespace. Returns empty when disabled ("none" without TONA_NETWORK=1) or unreadable.
+std::string load_local_api_key(const Env& env);
+
 }  // namespace tona::client

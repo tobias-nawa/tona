@@ -53,7 +53,9 @@ public:
 private:
     // One request; returns whether the server answered.
     bool poll_once(double t) {
-        auto res = client_.Get("/status");
+        httplib::Headers headers;
+        if (!cfg_.api_key.empty()) headers.emplace("Authorization", "Bearer " + cfg_.api_key);
+        auto res = client_.Get("/status", headers);
         std::lock_guard lk(sh_.mu);
         store_status(res);
         sh_.rate.push_back(sample_rates(t));

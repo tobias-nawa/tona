@@ -9,6 +9,7 @@
 #include <thread>
 
 #include "base/io/httplib_include.h"
+#include "client/agents/agent_server.h"
 #include "client/commands/commands.h"
 #include "client/feed.h"
 #include "client/tests/client_testkit.h"
@@ -99,6 +100,58 @@ void test_poller_feeds_the_start_page() {
     EXPECT(has(strip_color(joined(render(ui))), "not running"));
 }
 
+void test_authenticated_status_clients() {
+    const nlohmann::json doc = nlohmann::json::parse(read_text(g_data + "/status-decode.json"));
+    httplib::Server svr;
+    svr.Get("/status", [&doc](const httplib::Request& req, httplib::Response& res) {
+        if (req.get_header_value("Authorization") != "Bearer secret-key") {
+            res.status = 401;
+            res.set_content(R"({"error":"unauthorized"})", "application/json");
+            return;
+        }
+        res.set_content(doc.dump(), "application/json");
+    });
+    const int port = svr.bind_to_any_port("127.0.0.1");
+    EXPECT(port > 0);
+    std::thread http([&] { svr.listen_after_bind(); });
+    svr.wait_until_ready();
+    const std::string url = "http://127.0.0.1:" + std::to_string(port);
+
+    // fetch_server_view fails without key and succeeds with Bearer token
+    const ServerView unauth = fetch_server_view(url);
+    EXPECT(!unauth.up && unauth.error == "HTTP 401");
+    const ServerView authed = fetch_server_view(url, "secret-key");
+    EXPECT(authed.up && authed.ready && authed.conversation_count() == 2);
+
+    // StatusPoller authenticates GET /status when PollerConfig::api_key is set
+    top::Shared sh;
+    std::atomic<bool> quit{false}, log{false};
+    top::PollerConfig cfg{url, false, true, &quit, &log, [] {}};
+    cfg.api_key = "secret-key";
+    std::thread poller([&] { top::poll_status(sh, cfg); });
+    for (int i = 0; i < 40; i++) {
+        {
+            std::lock_guard lk(sh.mu);
+            if (sh.up) break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    quit = true;
+    poller.join();
+    EXPECT(sh.up && sh.error.empty());
+
+    // agent_server helpers authenticate GET /status with the Bearer key
+    EXPECT(!server_answers(port));
+    EXPECT(server_answers(port, "secret-key"));
+    EXPECT(server_engine_state(port).empty());
+    EXPECT(server_engine_state(port, "secret-key") == "prefill");
+    std::ostringstream out, err;
+    EXPECT(wait_until_ready(port, 2, out, err, "secret-key"));
+
+    svr.stop();
+    http.join();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -106,5 +159,6 @@ int main(int argc, char** argv) {
         g_data = argc > 1 ? argv[1] : ".";  // inside run: the copy may throw, and run reports it
         test_fetch_and_commands_against_the_stub();
         test_poller_feeds_the_start_page();
+        test_authenticated_status_clients();
     });
 }

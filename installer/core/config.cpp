@@ -16,6 +16,7 @@
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <string_view>
 #include <type_traits>
 
 #include "core/catalog.h"
@@ -66,9 +67,22 @@ bool write_text_atomic(const std::string& path, const std::string& text) {
 }
 
 std::string unquote(std::string v) {
-    if (v.size() >= 2 && (v.front() == '"' || v.front() == '\'') && v.back() == v.front())
-        v = v.substr(1, v.size() - 2);
-    return v;
+    if (v.size() < 2 || v.front() != v.back()) return v;
+    if (v.front() == '"') return v.substr(1, v.size() - 2);
+    if (v.front() != '\'') return v;
+    const std::string inner = v.substr(1, v.size() - 2);
+    std::string out;
+    out.reserve(inner.size());
+    constexpr std::string_view kEsc = "'\\''";
+    for (size_t i = 0; i < inner.size();) {
+        if (std::string_view(inner).substr(i).starts_with(kEsc)) {
+            out.push_back('\'');
+            i += kEsc.size();
+        } else {
+            out.push_back(inner[i++]);
+        }
+    }
+    return out;
 }
 
 Values parse(const std::string& text) {

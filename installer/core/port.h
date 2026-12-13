@@ -5,12 +5,14 @@
 #pragma once
 
 #include <functional>
+#include <string>
 
 namespace tona::install {
 
 enum class PortState { Free, Ours, Busy };
 
 PortState probe_port(int port);
+PortState probe_port(int port, const std::string& api_key);
 
 // The first free port from `from` on (a port of our own server counts as free); `from` itself if nothing up to 50
 // further is free
