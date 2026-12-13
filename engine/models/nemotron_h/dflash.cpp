@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -95,7 +96,10 @@ void DFlash::read_hparams(const Gguf& g) {
     hd_ = (int64_t)g.get_uint("dflash.attention.key_length");
     ff_ = (int64_t)g.get_uint("dflash.feed_forward_length");
     n_swa_ = g.has("dflash.attention.sliding_window") ? (int64_t)g.get_uint("dflash.attention.sliding_window") : 0;
-    block_size_ = g.has("dflash.block_size") ? (int)g.get_uint("dflash.block_size") : 16;
+    const uint64_t raw_bs = g.has("dflash.block_size") ? g.get_uint("dflash.block_size") : 16u;
+    if (raw_bs < 2u || raw_bs > (uint64_t)std::numeric_limits<int>::max())
+        throw std::runtime_error("DFlash: invalid block_size");
+    block_size_ = (int)raw_bs;
     is_dspark_ = g.has("dflash.has_markov_context") && std::get<bool>(g.kv().at("dflash.has_markov_context").v);
     block_kernel_ = g.has("dflash.conv_kernel_size") ? (int64_t)g.get_uint("dflash.conv_kernel_size") : 0;
     group_ = g.has("dflash.conv_group_size") ? (int64_t)g.get_uint("dflash.conv_group_size") : 0;
@@ -125,6 +129,8 @@ void DFlash::check_target_shapes() const {
     if (!target_.embedding_table() || !target_.lm_head() || d_ != (int64_t)target_.dims().d_model ||
         target_layers_.empty())
         throw std::runtime_error("DFlash: shapes do not match the target model");
+    if (n_head_ <= 0 || n_kv_ <= 0 || n_head_ % n_kv_ != 0 || hd_ <= 0 || block_size_ < 2)
+        throw std::runtime_error("DFlash: invalid attention heads, head dim, or block_size");
     if (!is_dspark_ && (block_kernel_ != 2 || group_ <= 0 || d_ % group_ != 0))
         throw std::runtime_error("DFlash: shapes do not match the target model");
 }

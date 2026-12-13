@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #include "backends/metal/arena.h"
+#include "backends/metal/arena_plan.h"
 #include "base/env.h"
 
 namespace tona::metal {
@@ -18,7 +19,7 @@ double now_s() { return std::chrono::duration<double>(std::chrono::steady_clock:
 
 }  // namespace
 
-uint64_t Arena::place(uint32_t l, int e, bool keep, uint64_t& staging, bool& read) {
+uint64_t Arena::place(uint32_t l, int e, bool keep, uint64_t* staging, bool& read) {
     const size_t c0 = (size_t)l * lru_;
     int16_t& at = cof_[(size_t)l * experts_ + e];
     read = at < 0;
@@ -32,9 +33,8 @@ uint64_t Arena::place(uint32_t l, int e, bool keep, uint64_t& staging, bool& rea
         }
     }
     if (at < 0) {
-        const uint64_t s = staging;
-        staging += span_[l];
-        return s;
+        if (!staging) return 0;
+        return arena_alloc_staging(*staging, staging_, staging_bytes_, span_[l]);
     }
     ctick_[c0 + at] = tick_;
     return coff_[c0 + at];
@@ -60,9 +60,8 @@ void Arena::prefetch(uint32_t l, const int32_t* ids, int n) {
         ahead_set_[e] = 1;
         predicted++;
         if (cof_[(size_t)l * experts_ + e] >= 0) continue;  // cached already
-        uint64_t none = 0;
         bool read = true;
-        const uint64_t at = place(l, e, true, none, read);
+        const uint64_t at = place(l, e, true, nullptr, read);
         if (cof_[(size_t)l * experts_ + e] < 0) continue;  // no free slot: the stop reads it if it is routed
         point(l, e, at, &ahead_);
     }
@@ -102,7 +101,7 @@ void Arena::read_cold(uint32_t l, const int32_t* ids, int n, bool keep) {
         seen[e] = 1;
         if (predicted) routed++, useful += ahead_set_[e];
         bool read = true;
-        point(l, e, place(l, e, keep, staging, read), read ? &jobs : nullptr);
+        point(l, e, place(l, e, keep, &staging, read), read ? &jobs : nullptr);
     }
     for (const auto& [p, dst] : jobs) bytes += p->bytes;
     trace(l, ids, n, seen);

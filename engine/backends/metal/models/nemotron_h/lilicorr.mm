@@ -9,6 +9,7 @@
 #include <stdexcept>
 
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/models/nemotron_h/dflash_hparams.h"
 #include "backends/metal/switches.h"
 
 namespace tona::metal::nh {
@@ -18,23 +19,6 @@ namespace {
 constexpr float kFeatureNormEps = 1.0e-5f;
 MTLSize n1(uint64_t n) { return MTLSizeMake(n, 1, 1); }
 uint64_t ceil_div(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
-
-ref::LiLiCorrParams read_params(const Gguf& g, int64_t d, int64_t n_layer_base, int block_size, float eps) {
-    ref::LiLiCorrParams p;
-    p.n_embd = d;
-    p.n_layer_base = n_layer_base;
-    p.block_size = block_size;
-    p.hidden = (int64_t)g.get_uint("lilicorr.hidden_size");
-    p.top_k = (int64_t)g.get_uint("lilicorr.candidate_topk");
-    p.heads = (int64_t)g.get_uint("lilicorr.num_heads");
-    p.layers = (int64_t)g.get_uint("lilicorr.num_layers");
-    p.factor_dim = (int64_t)g.get_uint("lilicorr.factor_dim");
-    p.mlp_hidden = (int64_t)g.get_uint("lilicorr.mlp_hidden_size");
-    p.rms_eps = eps;
-    p.vector_eps = g.has("lilicorr.vector_eps") ? (float)g.get_float("lilicorr.vector_eps") : 1.0e-4f;
-    p.logit_scale = g.has("lilicorr.logit_scale") ? (float)g.get_float("lilicorr.logit_scale") : 8.0f;
-    return p;
-}
 
 }  // namespace
 
@@ -51,10 +35,8 @@ LiLiCorrPass::LiLiCorrPass(Device& dev, Weights& w, Binder& b, const Gguf& g, co
     : dev_(dev),
       w_(w),
       vocab_(m.hp().vocab),
-      p_(read_params(g, m.hp().d, init.n_layer_base, init.block_size, init.rms_eps)) {
-    const int64_t S = p_.slots(), K = p_.top_k, N = p_.nodes(), H = p_.hidden, hd = H / p_.heads;
-    if (K > (int64_t)LC_TOPK_MAX || (hd != 128 && hd > 32))
-        throw std::runtime_error("Metal LiLiCorr: unsupported top_k or head dim");
+      p_(read_metal_lilicorr_params(g, m.hp().d, init.n_layer_base, init.block_size, init.rms_eps)) {
+    const int64_t S = p_.slots(), K = p_.top_k, N = p_.nodes(), H = p_.hidden;
     // f32 accumulators (mma = false) for scorer precision; gemm handles N >= 16 on simdgroup_float8x8
     mvc_ = {false, false, 4, mv5_from_env(), 0, vocab_, 0};
     if (H != p_.n_embd) token_proj_ = bind_linear(b, "lilicorr.token_proj", p_.n_embd, H);

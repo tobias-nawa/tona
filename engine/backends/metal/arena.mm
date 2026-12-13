@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "backends/metal/arena_plan.h"
 #include "backends/metal/host_math.h"
 #include "backends/metal/weights.h"
 #include "base/env.h"
@@ -269,70 +270,34 @@ void Arena::note_stop(double waited, double gpu) {
     if (log) print_stats(snap);
 }
 
-namespace {
-
-// Every expert fits: no cache, it would hold RAM that no cold expert uses. Experts the governor frees later are the
-// least used and come through the staging slots
-int lru_fitting(const std::vector<uint64_t>& span, uint32_t experts, int lru, int64_t budget) {
-    uint64_t all_pins = 0, stage_all = 0;
-    for (uint64_t s : span) all_pins += (uint64_t)experts * s, stage_all = std::max<uint64_t>(stage_all, experts * s);
-    return budget >= (int64_t)(all_pins + stage_all) ? 0 : lru;
-}
-
-}  // namespace
-
 // Pins by the shared ranking, with room for the staging slots of the layer with the most cold experts (a prefill
 // chunk may route to all of them; with the governor all can be cold). The 70 % floor of the PC
 // (backend::MIN_PARTIAL_PIN_FRACTION) does not apply: it compares partial pins with the page cache, which on this
 // machine re-reads the whole model every pass.
 void Arena::plan(int64_t budget) {
-    const auto layout = backend::ExpertLayout::uniform(layers_, experts_);
-    std::vector<size_t> bytes(span_.begin(), span_.end());
     // 32: at equal memory the fewest reads per stop (simulation and measurement, 2026-11-15-mac-coder-arena.md)
-    lru_ = (int)std::max<int64_t>(0, env::integer("TONA_METAL_ARENA_LRU", 32));
+    const int req_lru = (int)std::max<int64_t>(0, env::integer("TONA_METAL_ARENA_LRU", 32));
     // 32 MB: about 15 experts of the Coder; the PC's piece size (docs/architecture/expert-tiers.md section 4)
     block_ = round_up(std::max<uint64_t>((uint64_t)env::integer("TONA_METAL_ARENA_BLOCK_MB", 32) << 20,
                                          *std::max_element(span_.begin(), span_.end())),
                       (uint64_t)getpagesize());
     const bool govern = metal_arena_govern_enabled(env::text("TONA_METAL_ARENA_GOVERN"), backend::deterministic());
     const bool all_cold = govern || env::integer("TONA_METAL_ARENA_CHURN", 0) > 0;
-    lru_ = lru_fitting(span_, experts_, lru_, budget);
-    uint64_t cache = 0;
-    for (uint32_t l = 0; l < layers_; l++) cache += (uint64_t)lru_ * span_[l];
-    int64_t pins = budget - (int64_t)cache;
-    std::vector<std::vector<int>> chosen;
-    for (int it = 0; it < 8; it++) {
-        chosen = backend::select_pinned(layout, profile_, bytes, 0, pins);
-        staging_bytes_ = 0;
-        int64_t pinned = 0;
-        for (uint32_t l = 0; l < layers_; l++) {
-            const size_t cold = all_cold ? experts_ : experts_ - chosen[l].size();
-            staging_bytes_ = std::max<uint64_t>(staging_bytes_, cold * span_[l]);
-            pinned += (int64_t)(chosen[l].size() * span_[l]);
-        }
-        if (pinned + (int64_t)staging_bytes_ + (int64_t)cache <= budget) break;
-        pins -= pinned + (int64_t)staging_bytes_ + (int64_t)cache - budget;
-    }
-    pins_.clear();
-    for (uint32_t l = 0; l < layers_; l++)
-        for (int e : chosen[l]) pins_.emplace_back(l, e);
-    // Most used first, ties as select_pinned: freeing the last blocks frees the least used experts
-    std::stable_sort(pins_.begin(), pins_.end(), [&](const auto& a, const auto& b) {
-        return profile_[layout.offset(a.first) + a.second] > profile_[layout.offset(b.first) + b.second];
-    });
-    size_t n = pins_.size();
-    while (n > 0 && (int64_t)lay_out(n) > budget) n -= std::min<size_t>(n, 1 + (lay_out(n) - budget) / span_[0]);
-    pins_.resize(n);
-    lay_out(n);
+    ArenaPlan p = plan_arena({layers_, experts_, span_, profile_, budget, req_lru, all_cold});
+    lru_ = p.lru;
+    staging_bytes_ = p.staging_bytes;
+    pins_ = std::move(p.pins);
+    lay_out(pins_.size());
     slot_.assign((size_t)layers_ * experts_, -1);
     uint64_t uses = 0, all = 0;
-    for (size_t i = 0; i < n; i++) slot_[(size_t)pins_[i].first * experts_ + pins_[i].second] = (int64_t)pin_at_[i];
+    for (size_t i = 0; i < pins_.size(); i++)
+        slot_[(size_t)pins_[i].first * experts_ + pins_[i].second] = (int64_t)pin_at_[i];
     for (size_t i = 0; i < profile_.size(); i++) all += profile_[i], uses += slot_[i] >= 0 ? profile_[i] : 0;
     std::fprintf(stderr,
                  "Metal arena: %zu of %zu experts (%.1f %% of the profile's uses) in %.2f GB, cache %d per layer "
                  "(%.2f GB), staging %.0f MB, blocks of %llu MB\n",
-                 n, slot_.size(), all ? 100.0 * (double)uses / (double)all : 0.0, (double)cache_at_ / 1e9, lru_,
-                 (double)cache / 1e9, (double)staging_bytes_ / 1e6, (unsigned long long)(block_ >> 20));
+                 pins_.size(), slot_.size(), all ? 100.0 * (double)uses / (double)all : 0.0, (double)cache_at_ / 1e9,
+                 lru_, (double)p.cache_bytes / 1e9, (double)staging_bytes_ / 1e6, (unsigned long long)(block_ >> 20));
 }
 
 // Offsets of the first n pins, the cache slots and the staging slots, without gaps; a block ends before the expert
