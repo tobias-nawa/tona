@@ -137,7 +137,7 @@ public final class AppState: ObservableObject {
     public func bootstrap() async {
         await sync.preloadStore()
         if !isUITesting {
-            let baseDir = offlineStore.directoryURL
+            let baseDir = await offlineStore.directoryURL
             Task.detached(priority: .utility) {
                 OfflineWorkspaceStore.pruneStaleShareStaging(baseDirectory: baseDir)
             }
