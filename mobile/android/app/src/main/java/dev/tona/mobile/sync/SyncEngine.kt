@@ -18,9 +18,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 interface SyncTransport {
     suspend fun pushSync(clientId: String, ops: List<SyncOperation>): SyncPushResponse
@@ -48,6 +47,8 @@ class SyncEngine(
     @Volatile
     private var transport: SyncTransport? = null
 
+    private val transportGeneration = AtomicLong(0L)
+
     private val _snapshot = MutableStateFlow(WorkspaceSnapshot())
     val snapshot: StateFlow<WorkspaceSnapshot> = _snapshot.asStateFlow()
 
@@ -58,6 +59,7 @@ class SyncEngine(
 
     fun attachTransport(syncTransport: SyncTransport?) {
         transport = syncTransport
+        transportGeneration.incrementAndGet()
         refreshStatus()
     }
 
@@ -79,6 +81,7 @@ class SyncEngine(
     suspend fun flushPendingWrites() = withContext(ioDispatcher) { store.flushPending() }
 
     suspend fun clearLocalWorkspace() = stateMutex.withLock {
+        transportGeneration.incrementAndGet()
         withContext(ioDispatcher) { store.clear() }
         loaded = true
         val empty = WorkspaceSnapshot()
@@ -127,67 +130,17 @@ class SyncEngine(
     suspend fun upsertTodo(title: String, bucket: String, due: String, listName: String): TodoItem =
         mutateSnapshot { cur -> SyncMutations.upsertTodo(cur, title, bucket, due, listName, clockMs()) }
 
-    suspend fun toggleTodo(id: String): TodoItem? = mutateSnapshot { cur ->
-        val current = cur.todos.firstOrNull { it.id == id && it.deletedAt == null } ?: return@mutateSnapshot cur to null
-        val now = clockMs()
-        val updated = current.copy(done = !current.done, fieldClocks = current.fieldClocks + ("done" to now))
-        val op = SyncOperation(
-            opId = UuidV7.generate(now),
-            kind = SyncOpKind.TODO_PATCH,
-            entityId = id,
-            timestampMs = now,
-            payload = buildJsonObject {
-                put("done", updated.done)
-                put("field_clock", now)
-            },
-        )
-        cur.copy(todos = cur.todos.map { if (it.id == id) updated else it }, outbox = cur.outbox + op) to
-            updated.toTodoItem(pendingSync = true)
-    }
+    suspend fun toggleTodo(id: String): TodoItem? =
+        mutateSnapshot { cur -> SyncMutations.toggleTodo(cur, id, clockMs()) }
 
     suspend fun patchTodo(item: TodoItem): TodoItem =
         mutateSnapshot { cur -> SyncMutations.patchTodo(cur, item, clockMs()) }
 
-    suspend fun deleteTodo(id: String) = mutateSnapshot { cur ->
-        val existing = cur.todos.firstOrNull { it.id == id } ?: return@mutateSnapshot cur to Unit
-        val now = clockMs()
-        val tombstoned = existing.copy(
-            deletedAt = now,
-            fieldClocks = existing.fieldClocks + ("deleted_at" to now),
-        )
-        val op = SyncOperation(
-            opId = UuidV7.generate(now),
-            kind = SyncOpKind.TODO_DELETE,
-            entityId = id,
-            timestampMs = now,
-            payload = buildJsonObject { put("deleted_at", now) },
-        )
-        cur.copy(todos = cur.todos.map { if (it.id == id) tombstoned else it }, outbox = cur.outbox + op) to Unit
-    }
+    suspend fun deleteTodo(id: String) =
+        mutateSnapshot { cur -> SyncMutations.deleteTodo(cur, id, clockMs()) }
 
-    suspend fun reorderTodo(id: String, prevId: String?, nextId: String?): String? = mutateSnapshot { cur ->
-        val active = cur.todos.filter { it.deletedAt == null }
-        val target = active.firstOrNull { it.id == id } ?: return@mutateSnapshot cur to null
-        val prevKey = prevId?.let { pid -> active.firstOrNull { it.id == pid }?.sortKey }
-        val nextKey = nextId?.let { nid -> active.firstOrNull { it.id == nid }?.sortKey }
-        val newSortKey = runCatching { FractionalIndex.between(prevKey, nextKey) }.getOrElse {
-            SyncMerge.rebalanceAndComputeKey(active, id, prevId, nextId)
-        }
-        val now = clockMs()
-        val updated = target.copy(sortKey = newSortKey, fieldClocks = target.fieldClocks + ("sort_key" to now))
-        val op = SyncOperation(
-            opId = UuidV7.generate(now),
-            kind = SyncOpKind.TODO_REORDER,
-            entityId = id,
-            timestampMs = now,
-            payload = buildJsonObject {
-                put("sort_key", newSortKey)
-                put("field_clock", now)
-            },
-        )
-        val nextList = cur.todos.map { if (it.id == id) updated else it }.sortedBy { it.sortKey }
-        cur.copy(todos = nextList, outbox = cur.outbox + op) to newSortKey
-    }
+    suspend fun reorderTodo(id: String, prevId: String?, nextId: String?): String? =
+        mutateSnapshot { cur -> SyncMutations.reorderTodo(cur, id, prevId, nextId, clockMs()) }
 
     suspend fun saveNote(
         note: NoteItem,
@@ -237,24 +190,25 @@ class SyncEngine(
 
     suspend fun syncNow(): SyncStatus = syncMutex.withLock {
         ensureLoaded()
+        val gen = transportGeneration.get()
         val activeTransport = transport
-        if (!connectivity.isOnline.value || activeTransport == null) {
+        if (!connectivity.isOnline.value || activeTransport == null || gen != transportGeneration.get()) {
             return refreshStatus()
         }
         syncing = true
         _status.update { it.copy(phase = SyncPhase.Syncing) }
         return try {
-            val conflicts = pushOutbox(activeTransport)
-            val uploadFailure = flushPendingUploads(activeTransport)
-            pullDelta(activeTransport)
-            if (uploadFailure != null) throw uploadFailure
+            val conflicts = pushOutbox(activeTransport, gen)
+            val uploadFailure = flushPendingUploads(activeTransport, gen)
+            pullDelta(activeTransport, gen)
+            if (uploadFailure != null && isCurrentGeneration(gen)) throw uploadFailure
             val now = clockMs()
-            mutateSnapshot(durable = true) { cur -> cur.copy(lastSyncEpochMs = now) to Unit }
+            mutateForSync(gen, durable = true) { cur -> cur.copy(lastSyncEpochMs = now) to Unit }
             syncing = false
             val next = buildStatus(
                 snap = _snapshot.value,
                 online = connectivity.isOnline.value,
-                conflicts = conflicts,
+                conflicts = if (isCurrentGeneration(gen)) conflicts else emptyList(),
                 rejected = _status.value.rejectedNotices,
             )
             _status.value = next
@@ -265,6 +219,7 @@ class SyncEngine(
             throw err
         } catch (err: Exception) {
             syncing = false
+            if (!isCurrentGeneration(gen)) return refreshStatus()
             val online = connectivity.isOnline.value
             val snap = _snapshot.value
             val phase = if (!online) {
@@ -309,17 +264,17 @@ class SyncEngine(
 
     fun visibleChats(): List<ChatThread> = _snapshot.value.chats.filterNot { it.deleted }.map { it.toChatThread() }
 
-    private suspend fun pushOutbox(activeTransport: SyncTransport): List<String> {
+    private suspend fun pushOutbox(activeTransport: SyncTransport, gen: Long): List<String> {
         var mergedConflicts = _status.value.conflictCopies
         var batchCap = MAX_PUSH_BATCH_SIZE
-        while (true) {
+        while (isCurrentGeneration(gen)) {
             val snap = _snapshot.value
             if (snap.outbox.isEmpty()) break
             val batch = SyncWireMappers.selectPushBatch(snap.clientId, snap.outbox, batchCap, MAX_PUSH_BATCH_BYTES)
             if (batch.size == 1 &&
                 SyncWireMappers.encodedPushBodyByteSize(snap.clientId, batch) > MAX_SERVER_PUSH_BODY_BYTES
             ) {
-                quarantineOutboxOp(batch.single(), "Operation exceeds 4 MiB push limit")
+                quarantineOutboxOp(batch.single(), "Operation exceeds 4 MiB push limit", gen)
                 batchCap = MAX_PUSH_BATCH_SIZE
                 continue
             }
@@ -330,16 +285,16 @@ class SyncEngine(
                 if (batch.size > 1) {
                     batchCap = (batch.size / 2).coerceAtLeast(1)
                 } else {
-                    quarantineOutboxOp(batch.single(), err.message.orEmpty().ifBlank { "HTTP 413 payload too large" })
+                    quarantineOutboxOp(batch.single(), err.message.orEmpty().ifBlank { "HTTP 413 payload too large" }, gen)
                     batchCap = MAX_PUSH_BATCH_SIZE
                 }
                 continue
             }
             val now = clockMs()
-            val outcome = mutateSnapshot(durable = true) { cur ->
+            val outcome = mutateForSync(gen, durable = true) { cur ->
                 val applied = SyncMutations.applyPushBatch(cur, batch, resp, now)
                 applied.snapshot to applied
-            }
+            } ?: break
             if (outcome.conflicts.isNotEmpty() || outcome.rejectedNotices.isNotEmpty()) {
                 mergedConflicts = (mergedConflicts + outcome.conflicts).distinct()
                 _status.update {
@@ -354,74 +309,93 @@ class SyncEngine(
         return mergedConflicts
     }
 
-    private suspend fun flushPendingUploads(activeTransport: SyncTransport): Exception? {
+    private suspend fun flushPendingUploads(activeTransport: SyncTransport, gen: Long): Exception? {
         val queue = _snapshot.value.pendingUploads
         var firstTransient: Exception? = null
         for (item in queue) {
+            if (!isCurrentGeneration(gen)) return null
             val bytes = withContext(ioDispatcher) { store.readUploadBlob(item.relativeFile) }
             if (bytes == null) {
-                mutateSnapshot { cur ->
+                mutateForSync(gen) { cur ->
                     cur.copy(pendingUploads = cur.pendingUploads.filterNot { it.id == item.id }) to Unit
-                }
+                } ?: return null
                 continue
             }
             try {
                 val uploaded = activeTransport.uploadDocument(item.filename, bytes)
-                withContext(ioDispatcher) { store.deleteUploadBlob(item.relativeFile) }
-                mutateSnapshot { cur ->
+                val committed = mutateForSync(gen) { cur ->
                     val cached = CachedDocument.fromDocumentItem(uploaded)
                     cur.copy(
                         pendingUploads = cur.pendingUploads.filterNot { it.id == item.id },
                         documents = listOf(cached) + cur.documents.filterNot { it.id == cached.id },
                     ) to Unit
+                } ?: return null
+                if (committed == Unit) {
+                    withContext(ioDispatcher) { store.deleteUploadBlob(item.relativeFile) }
                 }
             } catch (err: CancellationException) {
                 throw err
             } catch (err: TonaApiException) {
+                if (!isCurrentGeneration(gen)) return null
                 if (err.code in PERMANENT_UPLOAD_ERROR_CODES) {
-                    quarantineUpload(item, err.message.orEmpty().ifBlank { "HTTP ${err.code}" })
+                    quarantineUpload(item, err.message.orEmpty().ifBlank { "HTTP ${err.code}" }, gen)
                 } else if (firstTransient == null) {
                     firstTransient = err
                 }
             } catch (err: Exception) {
+                if (!isCurrentGeneration(gen)) return null
                 if (firstTransient == null) firstTransient = err
             }
         }
         return firstTransient
     }
 
-    private suspend fun quarantineOutboxOp(op: SyncOperation, reason: String) {
-        val notice = mutateSnapshot(durable = true) { cur ->
+    private suspend fun quarantineOutboxOp(op: SyncOperation, reason: String, gen: Long) {
+        val notice = mutateForSync(gen, durable = true) { cur ->
             SyncMutations.quarantineOp(cur, op, reason, clockMs())
-        }
+        } ?: return
         _status.update { it.copy(rejectedNotices = (it.rejectedNotices + notice).distinct()) }
     }
 
-    private suspend fun quarantineUpload(upload: PendingUpload, reason: String) {
-        withContext(ioDispatcher) { store.deleteUploadBlob(upload.relativeFile) }
-        val notice = mutateSnapshot(durable = true) { cur ->
+    private suspend fun quarantineUpload(upload: PendingUpload, reason: String, gen: Long) {
+        val notice = mutateForSync(gen, durable = true) { cur ->
             SyncMutations.quarantineUpload(cur, upload, reason, clockMs())
-        }
+        } ?: return
+        withContext(ioDispatcher) { store.deleteUploadBlob(upload.relativeFile) }
         _status.update { it.copy(rejectedNotices = (it.rejectedNotices + notice).distinct()) }
     }
 
-    private suspend fun pullDelta(activeTransport: SyncTransport) {
+    private suspend fun pullDelta(activeTransport: SyncTransport, gen: Long) {
+        if (!isCurrentGeneration(gen)) return
         val snap = _snapshot.value
         var delta = try {
             activeTransport.pullSync(snap.syncCursor, snap.syncEpoch)
         } catch (err: TonaApiException) {
-            if (err.code == HTTP_GONE) {
+            if (err.code == HTTP_GONE && isCurrentGeneration(gen)) {
                 activeTransport.pullSync(0L, "").copy(reset = true)
             } else {
                 throw err
             }
         }
+        if (!isCurrentGeneration(gen)) return
         if (!delta.reset && snap.syncEpoch.isNotBlank() && delta.epoch.isNotBlank() && delta.epoch != snap.syncEpoch) {
             delta = activeTransport.pullSync(0L, "").copy(reset = true)
         }
-        mutateSnapshot(durable = delta.reset) { cur ->
+        mutateForSync(gen, durable = delta.reset) { cur ->
             SyncMutations.applyDelta(cur, delta) to Unit
         }
+    }
+
+    private fun isCurrentGeneration(gen: Long): Boolean =
+        gen == transportGeneration.get() && transport != null
+
+    private suspend fun <T> mutateForSync(
+        gen: Long,
+        durable: Boolean = true,
+        transform: (WorkspaceSnapshot) -> Pair<WorkspaceSnapshot, T>,
+    ): T? = stateMutex.withLock {
+        if (!isCurrentGeneration(gen)) return@withLock null
+        applyMutationLocked(durable, transform)
     }
 
     private suspend fun ensureLoadedLocked(): WorkspaceSnapshot {
@@ -437,7 +411,12 @@ class SyncEngine(
     private suspend fun <T> mutateSnapshot(
         durable: Boolean = true,
         transform: (WorkspaceSnapshot) -> Pair<WorkspaceSnapshot, T>,
-    ): T = stateMutex.withLock {
+    ): T = stateMutex.withLock { applyMutationLocked(durable, transform) }
+
+    private suspend fun <T> applyMutationLocked(
+        durable: Boolean,
+        transform: (WorkspaceSnapshot) -> Pair<WorkspaceSnapshot, T>,
+    ): T {
         val current = ensureLoadedLocked()
         val (next, result) = transform(current)
         if (next !== current) {
@@ -450,7 +429,7 @@ class SyncEngine(
                 if (mustPersistImmediately) store.save(next) else store.scheduleSave(next)
             }
         }
-        result
+        return result
     }
 
     fun refreshStatus(): SyncStatus {

@@ -52,7 +52,6 @@ import androidx.lifecycle.ViewModelProvider
 import dev.tona.mobile.data.AppLanguage
 import dev.tona.mobile.data.AppThemeMode
 import dev.tona.mobile.data.BiometricPolicy
-import dev.tona.mobile.data.DocumentItem
 import dev.tona.mobile.data.PendingShareItem
 import dev.tona.mobile.data.SessionBootstrap
 import dev.tona.mobile.data.ShareBatchResult
@@ -60,7 +59,6 @@ import dev.tona.mobile.data.ShareBatchUploader
 import dev.tona.mobile.data.ShareSpoolViewModel
 import dev.tona.mobile.data.ShareUriValidator
 import dev.tona.mobile.data.StoredSession
-import dev.tona.mobile.data.TonaClient
 import dev.tona.mobile.data.suspendRunCatching
 import dev.tona.mobile.sync.SyncEngine
 import dev.tona.mobile.ui.components.TonaAppIconTile
@@ -123,8 +121,9 @@ class ShareReceiverActivity : AppCompatActivity() {
                         loadingItems = loadingItems,
                         items = items,
                         session = currentBootstrap.session,
-                        onUploadedOnline = { doc -> graph.syncEngine.updateCachedDocument(doc) },
-                        onQueueOffline = { pending -> queueItemsOffline(graph.syncEngine, pending) },
+                        onUploadBatch = { activeSession, batch, onRevoked ->
+                            uploadSharedBatch(graph, activeSession, batch, onRevoked)
+                        },
                         onClose = ::finish,
                     )
                 }
@@ -168,6 +167,28 @@ class ShareReceiverActivity : AppCompatActivity() {
             .setAllowedAuthenticators(BiometricPolicy.AUTHENTICATORS)
             .build()
         prompt.authenticate(info)
+    }
+
+    private suspend fun uploadSharedBatch(
+        graph: TonaAppGraph,
+        session: StoredSession,
+        items: List<PendingShareItem>,
+        onRevoked: () -> Unit,
+    ): ShareBatchResult {
+        val client = ShareBatchUploader.buildClient(
+            session = session,
+            sessionStore = graph.sessionStore,
+            syncEngine = graph.syncEngine,
+            onRevoked = onRevoked,
+        )
+        return ShareBatchUploader.uploadWithOfflineFallback(
+            items = items,
+            uploadItem = { item ->
+                val uploaded = client.uploadDocumentFile(item.filename, item.spooledFile)
+                graph.syncEngine.updateCachedDocument(uploaded)
+            },
+            queueOffline = { pending -> queueItemsOffline(graph.syncEngine, pending) },
+        )
     }
 
     private suspend fun queueItemsOffline(syncEngine: SyncEngine, items: List<PendingShareItem>) {
@@ -340,16 +361,20 @@ private fun ShareUploadScreen(
     loadingItems: Boolean,
     items: List<PendingShareItem>,
     session: StoredSession?,
-    onUploadedOnline: suspend (DocumentItem) -> Unit,
-    onQueueOffline: suspend (List<PendingShareItem>) -> Unit,
+    onUploadBatch: suspend (StoredSession, List<PendingShareItem>, () -> Unit) -> ShareBatchResult,
     onClose: () -> Unit,
 ) {
     val colors = TonaTheme.colors
     val scope = rememberCoroutineScope()
+    var activeSession by remember(session) { mutableStateOf(session) }
     var uploading by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
+    var isErrorStatus by remember { mutableStateOf(false) }
     val queuedMsg = stringResource(R.string.share_queued_offline)
+    val pairFirstMsg = stringResource(R.string.share_pair_first)
+    val uploadFailedMsg = stringResource(R.string.share_upload_failed)
+    val pairedSession = activeSession?.takeIf { it.baseUrl.isNotBlank() }
 
     Box(
         modifier = Modifier.fillMaxSize().background(colors.shell).statusBarsPadding().navigationBarsPadding(),
@@ -364,54 +389,35 @@ private fun ShareUploadScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             ShareHeaderRow(loadingItems = loadingItems, items = items)
-            ShareDestinationCard(
-                serverName = session?.serverName ?: stringResource(R.string.connected_demo),
-                serverUrl = session?.baseUrl,
-            )
+            ShareDestinationCard(session = pairedSession)
             if (!loadingItems && items.isEmpty()) {
                 Text(stringResource(R.string.share_no_supported_files), color = colors.danger, fontSize = 13.sp)
             }
-            statusText?.let { Text(it, color = colors.accent, fontSize = 13.sp) }
+            statusText?.let { Text(it, color = if (isErrorStatus) colors.danger else colors.accent, fontSize = 13.sp) }
             ShareActionButtons(
                 uploading = uploading || loadingItems,
-                enabled = !loadingItems && !closing && items.isNotEmpty(),
+                enabled = pairedSession != null && !loadingItems && !closing && items.isNotEmpty(),
                 onCancel = onClose,
                 onSave = {
-                    val baseUrl = session?.baseUrl
+                    val current = pairedSession ?: return@ShareActionButtons
                     uploading = true
                     statusText = null
+                    isErrorStatus = false
                     scope.launch {
-                        if (baseUrl.isNullOrBlank()) {
-                            onQueueOffline(items)
-                            uploading = false
-                            closing = true
-                            statusText = queuedMsg
-                            delay(1_200L)
-                            onClose()
-                        } else {
-                            val client = TonaClient(
-                                baseUrl = baseUrl,
-                                cookieHeader = session.cookieHeader,
-                                deviceToken = session.deviceToken,
-                                deviceId = session.deviceId,
-                            )
-                            val outcome = ShareBatchUploader.uploadWithOfflineFallback(
-                                items = items,
-                                uploadItem = { item ->
-                                    val uploaded = client.uploadDocumentFile(item.filename, item.spooledFile)
-                                    onUploadedOnline(uploaded)
-                                },
-                                queueOffline = onQueueOffline,
-                            )
-                            uploading = false
-                            when (outcome) {
-                                ShareBatchResult.AllUploaded -> onClose()
-                                is ShareBatchResult.QueuedRemainder -> {
-                                    closing = true
-                                    statusText = queuedMsg
-                                    delay(1_200L)
-                                    onClose()
-                                }
+                        val outcome = onUploadBatch(current, items) { activeSession = null }
+                        uploading = false
+                        when (outcome) {
+                            ShareBatchResult.AllUploaded -> onClose()
+                            is ShareBatchResult.QueuedRemainder -> {
+                                closing = true
+                                statusText = queuedMsg
+                                delay(1_200L)
+                                onClose()
+                            }
+                            is ShareBatchResult.Failed -> {
+                                isErrorStatus = true
+                                if (outcome.code == 401 || outcome.code == 403) activeSession = null
+                                statusText = if (outcome.code == 401 || outcome.code == 403) pairFirstMsg else outcome.message.ifBlank { uploadFailedMsg }
                             }
                         }
                     }
@@ -440,16 +446,19 @@ private fun ShareHeaderRow(loadingItems: Boolean, items: List<PendingShareItem>)
 }
 
 @Composable
-private fun ShareDestinationCard(serverName: String, serverUrl: String?) {
+private fun ShareDestinationCard(session: StoredSession?) {
     val colors = TonaTheme.colors
-    val offlineLabel = stringResource(R.string.sync_status_offline)
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.subpane).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(stringResource(R.string.scanner_auto_file), color = colors.muted, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-        Text(stringResource(R.string.share_auto_folder_hint), color = colors.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Text("$serverName · ${serverUrl ?: offlineLabel}", color = colors.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+        if (session != null) {
+            Text(stringResource(R.string.share_auto_folder_hint), color = colors.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text("${session.serverName} · ${session.baseUrl}", color = colors.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+        } else {
+            Text(stringResource(R.string.share_pair_first), color = colors.danger, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
     }
 }
 

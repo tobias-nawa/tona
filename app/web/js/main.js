@@ -37,6 +37,8 @@ const KIND_TO_SECTION = {
 };
 
 let current = null; // id of the open chat, or null for a new one
+let openSeq = 0; // monotonic sequence guarding async openChat transitions
+let openAbort = null; // AbortController for the latest in-flight openChat fetch
 
 const router = createRouter({
   onBeforeTab: (name) => {
@@ -322,6 +324,9 @@ async function ensureChat() {
   if (current) {
     return current;
   }
+  openSeq += 1;
+  openAbort?.abort();
+  openAbort = null;
   const chat = await api.createChat();
   current = chat.id;
   list.upsert(chat);
@@ -332,23 +337,43 @@ async function ensureChat() {
 }
 
 async function openChat(id, isReload = false) {
+  const seq = ++openSeq;
+  openAbort?.abort();
+  const ac = new AbortController();
+  openAbort = ac;
   if (!isReload && id !== current) {
     view.cancelForSwitch();
   }
   try {
-    const chat = await api.chat(id);
+    const chat = await api.chat(id, ac.signal);
+    if (seq !== openSeq) {
+      return;
+    }
     current = id;
     list.select(id);
     await canvas.open(id, chat.title);
+    if (seq !== openSeq) {
+      return;
+    }
     view.show(chat);
     router.selectTab("chats");
     screen("chat");
   } catch (err) {
+    if (seq !== openSeq || err?.name === "AbortError") {
+      return;
+    }
     view.notice(err.message);
+  } finally {
+    if (openAbort === ac) {
+      openAbort = null;
+    }
   }
 }
 
 function newChat() {
+  openSeq += 1;
+  openAbort?.abort();
+  openAbort = null;
   view.cancelForSwitch();
   current = null;
   list.select(null);

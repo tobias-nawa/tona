@@ -400,6 +400,68 @@ internal object SyncMutations {
         )
     }
 
+    fun toggleTodo(cur: WorkspaceSnapshot, id: String, now: Long): Pair<WorkspaceSnapshot, TodoItem?> {
+        val current = cur.todos.firstOrNull { it.id == id && it.deletedAt == null } ?: return cur to null
+        val updated = current.copy(done = !current.done, fieldClocks = current.fieldClocks + ("done" to now))
+        val op = SyncOperation(
+            opId = UuidV7.generate(now),
+            kind = SyncOpKind.TODO_PATCH,
+            entityId = id,
+            timestampMs = now,
+            payload = buildJsonObject {
+                put("done", updated.done)
+                put("field_clock", now)
+            },
+        )
+        return cur.copy(todos = cur.todos.map { if (it.id == id) updated else it }, outbox = cur.outbox + op) to
+            updated.toTodoItem(pendingSync = true)
+    }
+
+    fun deleteTodo(cur: WorkspaceSnapshot, id: String, now: Long): Pair<WorkspaceSnapshot, Unit> {
+        val existing = cur.todos.firstOrNull { it.id == id } ?: return cur to Unit
+        val tombstoned = existing.copy(
+            deletedAt = now,
+            fieldClocks = existing.fieldClocks + ("deleted_at" to now),
+        )
+        val op = SyncOperation(
+            opId = UuidV7.generate(now),
+            kind = SyncOpKind.TODO_DELETE,
+            entityId = id,
+            timestampMs = now,
+            payload = buildJsonObject { put("deleted_at", now) },
+        )
+        return cur.copy(todos = cur.todos.map { if (it.id == id) tombstoned else it }, outbox = cur.outbox + op) to Unit
+    }
+
+    fun reorderTodo(
+        cur: WorkspaceSnapshot,
+        id: String,
+        prevId: String?,
+        nextId: String?,
+        now: Long,
+    ): Pair<WorkspaceSnapshot, String?> {
+        val active = cur.todos.filter { it.deletedAt == null }
+        val target = active.firstOrNull { it.id == id } ?: return cur to null
+        val prevKey = prevId?.let { pid -> active.firstOrNull { it.id == pid }?.sortKey }
+        val nextKey = nextId?.let { nid -> active.firstOrNull { it.id == nid }?.sortKey }
+        val newSortKey = runCatching { FractionalIndex.between(prevKey, nextKey) }.getOrElse {
+            SyncMerge.rebalanceAndComputeKey(active, id, prevId, nextId)
+        }
+        val updated = target.copy(sortKey = newSortKey, fieldClocks = target.fieldClocks + ("sort_key" to now))
+        val op = SyncOperation(
+            opId = UuidV7.generate(now),
+            kind = SyncOpKind.TODO_REORDER,
+            entityId = id,
+            timestampMs = now,
+            payload = buildJsonObject {
+                put("sort_key", newSortKey)
+                put("field_clock", now)
+            },
+        )
+        val nextList = cur.todos.map { if (it.id == id) updated else it }.sortedBy { it.sortKey }
+        return cur.copy(todos = nextList, outbox = cur.outbox + op) to newSortKey
+    }
+
     private const val STATUS_CONFLICT_COPY = "conflict_copy"
     private const val STATUS_REJECTED = "rejected"
     private const val UPLOAD_KIND = "document.upload"

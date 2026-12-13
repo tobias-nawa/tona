@@ -220,19 +220,20 @@ public final class AuthCoordinator: ObservableObject {
     }
 
     public func signOut(
+        outgoingClient: TonaClientProtocol,
+        wasDemoMode: Bool,
         revokeAll: Bool,
         isHostReachable: Bool,
         offlineStore: OfflineWorkspaceStore
-    ) async -> OfflineDemoClient {
-        if !isDemoMode && isHostReachable {
+    ) async {
+        if !wasDemoMode && isHostReachable {
             if revokeAll {
-                _ = try? await client.revokeAllSessions()
+                _ = try? await outgoingClient.revokeAllSessions()
             } else {
-                try? await client.signOut()
+                try? await outgoingClient.signOut()
             }
         }
         try? sessionStore.clear()
         try? await offlineStore.reset()
-        return OfflineDemoClient()
     }
 }

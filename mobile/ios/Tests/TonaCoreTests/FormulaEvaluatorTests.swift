@@ -24,4 +24,20 @@ final class FormulaEvaluatorTests: XCTestCase {
         XCTAssertNil(FormulaEvaluator.evaluate("alert(1)"))
         XCTAssertNil(FormulaEvaluator.evaluate(""))
     }
+
+    func testEnforcesExpressionLengthAndRecursionDepthBounds() {
+        let deepParens = String(repeating: "(", count: 4_000) + "1" + String(repeating: ")", count: 4_000)
+        let deepUnary = String(repeating: "-", count: 4_000) + "1"
+        let tooLong = String(repeating: "1+", count: 300) + "1"
+        let overDepthParens = String(repeating: "(", count: 33) + "1" + String(repeating: ")", count: 33)
+        let overDepthUnary = String(repeating: "-", count: 33) + "1"
+        let atDepthLimit = String(repeating: "(", count: 32) + "1" + String(repeating: ")", count: 32)
+
+        XCTAssertNil(FormulaEvaluator.evaluate(deepParens))
+        XCTAssertNil(FormulaEvaluator.evaluate(deepUnary))
+        XCTAssertNil(FormulaEvaluator.evaluate(tooLong))
+        XCTAssertNil(FormulaEvaluator.evaluate(overDepthParens))
+        XCTAssertNil(FormulaEvaluator.evaluate(overDepthUnary))
+        XCTAssertEqual(FormulaEvaluator.evaluate(atDepthLimit), "1")
+    }
 }

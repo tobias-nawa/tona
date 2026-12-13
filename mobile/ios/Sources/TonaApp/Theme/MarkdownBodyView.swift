@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import SwiftUI
+import TonaCore
 
 /// Lightweight first-party Markdown block renderer for notes and structured prose.
 public struct MarkdownBodyView: View {
@@ -130,13 +131,7 @@ public struct MarkdownBodyView: View {
     }
 
     private func inlineAttributed(_ raw: String) -> AttributedString {
-        if let parsed = try? AttributedString(
-            markdown: raw,
-            options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        ) {
-            return parsed
-        }
-        return AttributedString(raw)
+        MarkdownLinkSanitizer.inlineAttributed(raw)
     }
 }
 

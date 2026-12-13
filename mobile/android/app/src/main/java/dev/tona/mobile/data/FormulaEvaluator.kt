@@ -7,6 +7,9 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 
 object FormulaEvaluator {
+    const val MAX_EXPRESSION_LENGTH = 512
+    const val MAX_DEPTH = 32
+
     private val ALLOWED = Regex("^[0-9+\\-*/().\\s]+$")
     private val TOKEN = Regex("\\d+(?:\\.\\d+)?|[+\\-*/()]")
 
@@ -16,7 +19,7 @@ object FormulaEvaluator {
             .replace('\u00D7', '*')
             .replace('\u00F7', '/')
             .trim()
-        if (cleaned.isEmpty() || !ALLOWED.matches(cleaned)) return null
+        if (cleaned.isEmpty() || cleaned.length > MAX_EXPRESSION_LENGTH || !ALLOWED.matches(cleaned)) return null
         val tokens = TOKEN.findAll(cleaned).map { it.value }.toList()
         if (tokens.isEmpty()) return null
         val parser = ExprParser(tokens)
@@ -35,8 +38,19 @@ object FormulaEvaluator {
 
     private class ExprParser(private val tokens: List<String>) {
         private var idx = 0
+        private var depth = 0
 
         fun isAtEnd(): Boolean = idx == tokens.size
+
+        private inline fun withDepth(block: () -> Double): Double {
+            if (depth >= MAX_DEPTH) return Double.NaN
+            depth++
+            return try {
+                block()
+            } finally {
+                depth--
+            }
+        }
 
         fun parseExpr(): Double {
             var left = parseTerm()
@@ -61,11 +75,11 @@ object FormulaEvaluator {
         private fun parseFactor(): Double {
             if (idx >= tokens.size) return Double.NaN
             return when (tokens[idx]) {
-                "-" -> {
+                "-" -> withDepth {
                     idx++
                     -parseFactor()
                 }
-                "+" -> {
+                "+" -> withDepth {
                     idx++
                     parseFactor()
                 }
@@ -74,12 +88,12 @@ object FormulaEvaluator {
             }
         }
 
-        private fun parseParen(): Double {
+        private fun parseParen(): Double = withDepth {
             idx++
             val value = parseExpr()
-            if (idx >= tokens.size || tokens[idx] != ")") return Double.NaN
+            if (idx >= tokens.size || tokens[idx] != ")") return@withDepth Double.NaN
             idx++
-            return value
+            value
         }
     }
 }

@@ -24,22 +24,29 @@ internal class SessionHost(
     @Volatile
     var client: TonaClient? = null
 
+    private val sessionLock = Any()
     private var sessionJob = SupervisorJob(scope.coroutineContext[Job])
     private val resetCallbacks = mutableListOf<() -> Unit>()
 
     fun registerSessionReset(callback: () -> Unit) {
-        resetCallbacks += callback
+        synchronized(sessionLock) { resetCallbacks += callback }
     }
 
     fun str(resId: Int): String = stringProvider(resId)
 
-    fun launchSession(block: suspend () -> Unit): Job =
-        scope.launch(sessionJob) { block() }
+    fun launchSession(block: suspend () -> Unit): Job {
+        val parent = synchronized(sessionLock) { sessionJob }
+        return scope.launch(parent) { block() }
+    }
 
     fun cancelSessionJobs() {
-        sessionJob.cancel()
-        sessionJob = SupervisorJob(scope.coroutineContext[Job])
-        resetCallbacks.forEach { it() }
+        val callbacks: List<() -> Unit>
+        synchronized(sessionLock) {
+            sessionJob.cancel()
+            sessionJob = SupervisorJob(scope.coroutineContext[Job])
+            callbacks = resetCallbacks.toList()
+        }
+        callbacks.forEach { it() }
         streamingText.value = ""
         docPreview.value = null
     }

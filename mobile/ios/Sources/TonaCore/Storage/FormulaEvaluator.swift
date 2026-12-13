@@ -4,13 +4,16 @@
 import Foundation
 
 public enum FormulaEvaluator {
+    public static let maxExpressionLength = 512
+    public static let maxDepth = 32
+
     public static func evaluate(_ raw: String) -> String? {
         let normalized = raw
             .replacingOccurrences(of: ",", with: ".")
             .replacingOccurrences(of: "\u{00D7}", with: "*")
             .replacingOccurrences(of: "\u{00F7}", with: "/")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalized.isEmpty else { return nil }
+        guard !normalized.isEmpty, normalized.count <= maxExpressionLength else { return nil }
         guard let tokens = tokenize(normalized), !tokens.isEmpty else { return nil }
 
         var parser = Parser(tokens: tokens)
@@ -72,8 +75,18 @@ public enum FormulaEvaluator {
     private struct Parser {
         let tokens: [Token]
         var index: Int = 0
+        var depth: Int = 0
 
         var isAtEnd: Bool { index >= tokens.count }
+
+        mutating func enter() -> Bool {
+            depth += 1
+            return depth <= FormulaEvaluator.maxDepth
+        }
+
+        mutating func leave() {
+            depth -= 1
+        }
 
         mutating func parseExpression() -> Double? {
             guard var left = parseTerm() else { return nil }
@@ -100,13 +113,19 @@ public enum FormulaEvaluator {
             guard !isAtEnd else { return nil }
             switch tokens[index] {
             case .op("-"):
+                guard enter() else { return nil }
+                defer { leave() }
                 index += 1
                 guard let val = parseFactor() else { return nil }
                 return -val
             case .op("+"):
+                guard enter() else { return nil }
+                defer { leave() }
                 index += 1
                 return parseFactor()
             case .leftParen:
+                guard enter() else { return nil }
+                defer { leave() }
                 index += 1
                 guard let val = parseExpression(), !isAtEnd, tokens[index] == .rightParen else {
                     return nil

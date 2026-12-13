@@ -233,15 +233,21 @@ public final class AppState: ObservableObject {
     }
 
     public func signOut(revokeAll: Bool) async {
-        let demo = await auth.signOut(
+        let outgoingClient = auth.client
+        let wasDemoMode = isDemoMode
+        let wasReachable = isHostReachable
+        await sync.stopReachabilityMonitoring()
+        await sync.attachTransport(nil)
+        sync.resetCompatibility()
+        let demo = OfflineDemoClient()
+        switchClient(to: demo, isDemo: true)
+        await auth.signOut(
+            outgoingClient: outgoingClient,
+            wasDemoMode: wasDemoMode,
             revokeAll: revokeAll,
-            isHostReachable: isHostReachable,
+            isHostReachable: wasReachable,
             offlineStore: offlineStore
         )
-        sync.resetCompatibility()
-        await sync.stopReachabilityMonitoring()
-        switchClient(to: demo, isDemo: true)
-        await sync.attachTransport(nil)
         auth.showOnboarding = true
         showToast(t(revokeAll ? "settings.revokedAllToast" : "settings.signedOutToast"))
     }

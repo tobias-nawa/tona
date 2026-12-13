@@ -19,6 +19,7 @@ internal object TonaRemoteActions {
         store: SessionStore,
         state: MutableStateFlow<TonaUiState>,
         syncEngine: SyncEngine? = null,
+        onRevoked: () -> Unit = {},
     ): TonaClient = TonaClient(
         baseUrl = session.baseUrl,
         cookieHeader = session.cookieHeader,
@@ -35,6 +36,7 @@ internal object TonaRemoteActions {
             state.update { it.copy(authRevoked = false) }
         },
         onAuthRevoked = {
+            onRevoked()
             store.clearSession()
             syncEngine?.attachTransport(null)
             if (syncEngine != null) {
@@ -56,22 +58,22 @@ internal object TonaRemoteActions {
     )
 
     suspend fun pairWithHost(
-        info: ParsedPairingUrl,
-        displayName: String?,
-        qrHint: String,
+        config: PairingConfig,
         store: SessionStore,
         state: MutableStateFlow<TonaUiState>,
         syncEngine: SyncEngine? = null,
+        onRevoked: () -> Unit = {},
     ): Result<Pair<TonaClient, StoredSession>> = suspendRunCatching {
+        val info = config.info
         val candidate = TonaClient(info.baseUrl)
         val token = info.token
         val auth = if (token != null) {
             candidate.exchangePairingToken(token)
         } else {
-            if (!candidate.checkSession()) throw TonaApiException(401, qrHint)
+            if (!candidate.checkSession()) throw TonaApiException(401, config.qrHint)
             PairingAuthResult(cookieHeader = "")
         }
-        val name = displayName?.ifBlank { null } ?: info.host
+        val name = config.displayName?.ifBlank { null } ?: info.host
         val session = StoredSession(
             serverName = name,
             baseUrl = info.baseUrl,
@@ -80,7 +82,7 @@ internal object TonaRemoteActions {
             deviceToken = auth.deviceToken,
             deviceId = auth.deviceId,
         )
-        val wired = buildClient(session, store, state, syncEngine)
+        val wired = buildClient(session, store, state, syncEngine, onRevoked)
         wired to session
     }
 
@@ -98,11 +100,12 @@ internal object TonaRemoteActions {
         store: SessionStore,
         syncEngine: SyncEngine,
         state: MutableStateFlow<TonaUiState>,
+        onRevoked: () -> Unit = {},
     ): TonaClient? {
         val wasOfflineDemo = state.value.offlineDemo
         val previousBaseUrl = state.value.server.baseUrl.trimEnd('/')
         state.update { it.copy(isBusy = true, errorMessage = null, authRevoked = false) }
-        val result = pairWithHost(config.info, config.displayName, config.qrHint, store, state, syncEngine)
+        val result = pairWithHost(config, store, state, syncEngine, onRevoked)
         return result.fold(
             onSuccess = { (candidate, session) ->
                 val nextBaseUrl = config.info.baseUrl.trimEnd('/')
@@ -156,7 +159,8 @@ internal object TonaRemoteActions {
             val compat = suspendRunCatching {
                 ApiCompatibility.evaluateServerCompatibility(activeClient.fetchServerInfo())
             }.getOrDefault(CompatibilityState.Unknown)
-            state.update { it.copy(compatibility = compat) }
+            if (state.value.authRevoked) return
+            state.update { if (it.authRevoked) it else it.copy(compatibility = compat) }
 
             val syncSupported = compat !is CompatibilityState.ServerUpdateRequired &&
                 compat !is CompatibilityState.AppUpdateRequired &&
@@ -164,15 +168,18 @@ internal object TonaRemoteActions {
             if (syncSupported) {
                 syncEngine.syncNow()
             }
+            if (state.value.authRevoked) return
             val models = suspendRunCatching { activeClient.listModels() }.getOrDefault(emptyList())
             val chats = suspendRunCatching { activeClient.listChats() }.getOrDefault(emptyList())
             val todos = suspendRunCatching { activeClient.listTodos() }.getOrDefault(emptyList())
             val docs = suspendRunCatching { activeClient.listDocuments() }.getOrDefault(emptyList())
             val notes = suspendRunCatching { activeClient.listNotes() }.getOrDefault(emptyList())
+            if (state.value.authRevoked) return
             val targetChat = state.value.activeChatId?.let { id -> chats.firstOrNull { it.id == id } } ?: chats.firstOrNull()
             val hydratedChat = targetChat?.let { c ->
                 suspendRunCatching { activeClient.getChat(c.id) }.getOrDefault(c)
             }
+            if (state.value.authRevoked) return
             val mergedChats = if (hydratedChat != null) {
                 chats.map { if (it.id == hydratedChat.id) hydratedChat else it }
             } else {
@@ -181,10 +188,12 @@ internal object TonaRemoteActions {
             if (todos.isNotEmpty() || notes.isNotEmpty() || docs.isNotEmpty() || mergedChats.isNotEmpty()) {
                 syncEngine.mergeRemoteRefresh(todos = todos, notes = notes, documents = docs, chats = mergedChats)
             }
+            if (state.value.authRevoked) return
             val modelName = models.firstOrNull { it.loaded }?.name
                 ?: models.firstOrNull()?.name
                 ?: state.value.activeModel
             state.update {
+                if (it.authRevoked) return@update it
                 val nextChats = if (mergedChats.isEmpty()) {
                     it.chats
                 } else {
