@@ -445,10 +445,7 @@ func (s *Syncer) syncSourcesLocked(ctx context.Context, blocked map[string]bool,
 	if err != nil {
 		return err
 	}
-	var chatResolver chatTitleResolver
-	if s.Chats != nil {
-		chatResolver = s.resolveUsedInChat
-	}
+	resolvers := s.sourceUseResolvers()
 	var errs []error
 	for _, src := range list {
 		if ctx.Err() != nil {
@@ -467,7 +464,7 @@ func (s *Syncer) syncSourcesLocked(ctx context.Context, blocked map[string]bool,
 		if src.HasText {
 			text, _ = s.Sources.PeekText(src.ID)
 		}
-		contrib := extractSource(src, rev, text, blocked, chatResolver)
+		contrib := extractSource(src, rev, text, blocked, resolvers)
 		if err := s.applyOrClear(contrib, SourceFile, src.ID, rev, SourceAudio); err != nil {
 			errs = append(errs, err)
 			continue

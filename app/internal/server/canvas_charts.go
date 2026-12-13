@@ -14,6 +14,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/charts"
+	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
@@ -239,6 +240,97 @@ func (s *api) canvasChartPNG(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(pngBytes)
 }
 
+func (s *api) chartContentIsLocal(c canvas.Content) bool {
+	if s.chartSourceRefIsLocal(c.Source) {
+		return true
+	}
+	return c.Chart != nil && s.chartSourceRefIsLocal(c.Chart.Spec.Source)
+}
+
+func (s *api) chartSourceRefIsLocal(sourceRef string) bool {
+	ref := strings.TrimSpace(sourceRef)
+	if ref == "" {
+		return false
+	}
+	if docID, isDoc := strings.CutPrefix(ref, "doc:"); isDoc {
+		return s.chartDocIsLocal(docID)
+	}
+	if s.cfg.Sources != nil {
+		src, err := s.cfg.Sources.Get(ref)
+		if err == nil {
+			return src.IsLocal()
+		}
+		if !errors.Is(err, sources.ErrNotFound) {
+			return true
+		}
+	}
+	return s.chartDocIsLocal(ref)
+}
+
+func (s *api) chartDocIsLocal(docID string) bool {
+	docID = strings.TrimSpace(docID)
+	if docID == "" || s.cfg.Documents == nil {
+		return false
+	}
+	doc, err := s.cfg.Documents.Get(docID)
+	if err != nil {
+		return !errors.Is(err, documents.ErrNotFound)
+	}
+	return doc.IsLocal()
+}
+
+func (s *api) validateChartNoteTarget(w http.ResponseWriter, rawPath string, chartLocal bool) (*notes.Page, bool, bool) {
+	targetPath := strings.TrimSpace(rawPath)
+	if targetPath == "" {
+		return nil, chartLocal, true
+	}
+	pg, err := s.cfg.Notes.Page(targetPath)
+	if err != nil {
+		noteError(w, err)
+		return nil, false, false
+	}
+	noteIsLocal := pg.Scope == notes.ScopeLocal || s.cfg.Notes.IsLocal(pg.Path)
+	if chartLocal && !noteIsLocal {
+		writeError(w, http.StatusForbidden, "source_restricted", "Cannot insert a chart from a local source into a shared note.")
+		return nil, false, false
+	}
+	return &pg, noteIsLocal, true
+}
+
+func (s *api) createChartPNGSource(wgt canvas.Widget, theme string, local bool, chatID string) (string, error) {
+	if s.cfg.Sources == nil {
+		return "", nil
+	}
+	pngBytes, err := charts.RenderPNG(*wgt.Content.Chart, charts.RenderOptions{Theme: theme, Title: wgt.Title})
+	if err != nil {
+		return "", nil
+	}
+	src, err := s.cfg.Sources.Add(chartSlug(wgt.Title)+".png", sources.Uploaded, "Chart export", bytes.NewReader(pngBytes))
+	if err != nil {
+		return "", nil
+	}
+	if local {
+		if _, err := s.cfg.Sources.SetScope(src.ID, sources.ScopeLocal, chatID); err != nil {
+			_ = s.cfg.Sources.Delete(src.ID)
+			return "", err
+		}
+	}
+	return src.ID, nil
+}
+
+func (s *api) recordNoteSourceUse(sourceID string, pg notes.Page, noteIsLocal bool) {
+	if s.cfg.Sources == nil || strings.TrimSpace(sourceID) == "" {
+		return
+	}
+	if noteIsLocal {
+		src, err := s.cfg.Sources.Get(sourceID)
+		if err != nil || !src.IsLocal() {
+			return
+		}
+	}
+	_ = s.cfg.Sources.RecordUse(sourceID, sources.Use{Kind: "note", Ref: pg.Path, Title: pg.Name})
+}
+
 func (s *api) canvasChartInsertNote(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Notes == nil {
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "Notes are not configured.")
@@ -246,6 +338,11 @@ func (s *api) canvasChartInsertNote(w http.ResponseWriter, r *http.Request) {
 	}
 	wgt, ok := s.getChartWidget(w, r)
 	if !ok {
+		return
+	}
+	chatID := r.PathValue("id")
+	if !s.canvasContentAllowed(chatID, wgt.Content) {
+		writeError(w, http.StatusForbidden, "source_restricted", "This source is restricted to another chat.")
 		return
 	}
 	var body struct {
@@ -256,43 +353,37 @@ func (s *api) canvasChartInsertNote(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, 8<<10) {
 		return
 	}
-	pngSourceID := ""
-	if s.cfg.Sources != nil {
-		if pngBytes, err := charts.RenderPNG(*wgt.Content.Chart, charts.RenderOptions{Theme: body.Theme, Title: wgt.Title}); err == nil {
-			if src, err := s.cfg.Sources.Add(chartSlug(wgt.Title)+".png", sources.Uploaded, "Chart export", bytes.NewReader(pngBytes)); err == nil {
-				pngSourceID = src.ID
-			}
-		}
+	chartLocal := s.chartContentIsLocal(wgt.Content)
+	existing, noteIsLocal, ok := s.validateChartNoteTarget(w, body.Path, chartLocal)
+	if !ok {
+		return
 	}
-	section := formatChartNoteSection(wgt.Title, *wgt.Content.Chart, pngSourceID, strings.TrimSpace(body.Path) != "")
-	pg, err := s.writeChartToNote(body.Path, body.Name, wgt.Title, section)
+	pngSourceID, err := s.createChartPNGSource(wgt, body.Theme, chartLocal || noteIsLocal, chatID)
 	if err != nil {
+		writeError(w, http.StatusInternalServerError, "source", "tona-app could not save the chart image.")
+		return
+	}
+	section := formatChartNoteSection(wgt.Title, *wgt.Content.Chart, pngSourceID, existing != nil)
+	pg, err := s.writeChartToNote(existing, body.Name, wgt.Title, section, noteIsLocal)
+	if err != nil {
+		if pngSourceID != "" && s.cfg.Sources != nil {
+			_ = s.cfg.Sources.Delete(pngSourceID)
+		}
 		noteError(w, err)
 		return
 	}
-	if s.cfg.Sources != nil {
-		if pngSourceID != "" {
-			_ = s.cfg.Sources.RecordUse(pngSourceID, sources.Use{Kind: "note", Ref: pg.Path, Title: pg.Name})
-		}
-		if wgt.Content.Source != "" {
-			_ = s.cfg.Sources.RecordUse(wgt.Content.Source, sources.Use{Kind: "note", Ref: pg.Path, Title: pg.Name})
-		}
-	}
+	s.recordNoteSourceUse(pngSourceID, pg, noteIsLocal)
+	s.recordNoteSourceUse(wgt.Content.Source, pg, noteIsLocal)
 	writeJSON(w, http.StatusOK, map[string]string{"path": pg.Path, "name": pg.Name, "image_source": pngSourceID})
 }
 
-func (s *api) writeChartToNote(path, name, fallbackTitle, section string) (notes.Page, error) {
-	targetPath := strings.TrimSpace(path)
-	if targetPath != "" {
-		pg, err := s.cfg.Notes.Page(targetPath)
-		if err != nil {
-			return notes.Page{}, err
-		}
-		text := strings.TrimRight(pg.Text, "\n")
+func (s *api) writeChartToNote(existing *notes.Page, name, fallbackTitle, section string, local bool) (notes.Page, error) {
+	if existing != nil {
+		text := strings.TrimRight(existing.Text, "\n")
 		if text != "" {
 			text += "\n\n"
 		}
-		return s.cfg.Notes.Save(pg.Path, text+section, pg.Rev)
+		return s.cfg.Notes.Save(existing.Path, text+section, existing.Rev)
 	}
 	noteName := sanitizeNoteName(name)
 	if noteName == "" {
@@ -301,12 +392,24 @@ func (s *api) writeChartToNote(path, name, fallbackTitle, section string) (notes
 	if noteName == "" {
 		noteName = "Chart"
 	}
-	pg, err := s.cfg.Notes.Create("", noteName, section)
+	content := section
+	if local {
+		content = "---\nscope: local\n---\n\n" + section
+	}
+	pg, err := s.cfg.Notes.Create("", noteName, content)
 	if errors.Is(err, notes.ErrExists) {
 		stamp := time.Now().UTC().Format("150405")
-		pg, err = s.cfg.Notes.Create("", noteName+" "+stamp, section)
+		pg, err = s.cfg.Notes.Create("", noteName+" "+stamp, content)
 	}
-	return pg, err
+	if err != nil {
+		return notes.Page{}, err
+	}
+	if local {
+		if scoped, serr := s.cfg.Notes.SetScope(pg.Path, notes.ScopeLocal); serr == nil {
+			pg = scoped
+		}
+	}
+	return pg, nil
 }
 
 func formatChartNoteSection(title string, c charts.Computed, pngSourceID string, includeHeading bool) string {

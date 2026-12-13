@@ -228,7 +228,10 @@ func (s *api) noteAttachSource(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_ = s.cfg.Sources.RecordUse(src.ID, sources.Use{Kind: "note", Ref: pg.Path, Title: pg.Name})
+	noteIsLocal := pg.Scope == notes.ScopeLocal || s.cfg.Notes.IsLocal(pg.Path)
+	if !noteIsLocal || src.IsLocal() {
+		_ = s.cfg.Sources.RecordUse(src.ID, sources.Use{Kind: "note", Ref: pg.Path, Title: pg.Name})
+	}
 	s.attachNoteSyncRev(&pg)
 	writeJSON(w, http.StatusOK, pg)
 }

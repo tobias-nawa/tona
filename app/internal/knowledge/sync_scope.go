@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/tobias-nawa/tona/app/internal/chats"
+	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
@@ -94,6 +95,39 @@ func (s *Syncer) resolveUsedInChat(chatID string) (string, bool) {
 	return title, true
 }
 
+func (s *Syncer) resolveUsedInNote(notePath string) (string, bool) {
+	if s.Notes == nil {
+		return "", false
+	}
+	segs, err := notes.ParsePage(strings.TrimSpace(notePath))
+	if err != nil {
+		return "", false
+	}
+	norm := strings.Join(segs, "/")
+	if s.Notes.IsLocal(norm) {
+		return "", false
+	}
+	if _, err := s.Notes.ReadSharedText(norm); err != nil {
+		return "", false
+	}
+	title := strings.TrimSpace(segs[len(segs)-1])
+	if title == "" {
+		return "", false
+	}
+	return title, true
+}
+
+func (s *Syncer) sourceUseResolvers() sourceUseResolvers {
+	var r sourceUseResolvers
+	if s.Chats != nil {
+		r.chat = s.resolveUsedInChat
+	}
+	if s.Notes != nil {
+		r.note = s.resolveUsedInNote
+	}
+	return r
+}
+
 func (s *Syncer) sourceRevLocked(src sources.Source) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\x00%d\x00%t\x00%d", src.Name, src.Size, src.HasText, len(src.UsedIn))
@@ -103,13 +137,20 @@ func (s *Syncer) sourceRevLocked(src sources.Source) string {
 		b.WriteByte('\x00')
 		b.WriteString(u.Ref)
 		b.WriteByte('\x00')
-		if u.Kind == "chat" && s.Chats != nil {
+		switch {
+		case u.Kind == "chat" && s.Chats != nil:
 			if live, ok := s.resolveUsedInChat(u.Ref); ok {
 				b.WriteString(live)
 			} else {
 				b.WriteString("<suppressed>")
 			}
-		} else {
+		case u.Kind == "note" && s.Notes != nil:
+			if live, ok := s.resolveUsedInNote(u.Ref); ok {
+				b.WriteString(live)
+			} else {
+				b.WriteString("<suppressed>")
+			}
+		default:
 			b.WriteString(u.Title)
 		}
 	}
