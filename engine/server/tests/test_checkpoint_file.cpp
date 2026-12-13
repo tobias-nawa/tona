@@ -326,6 +326,21 @@ void test_v5_kv_plane_overflow_is_refused(const std::string& dir) {
     EXPECT(mat.kv.empty());
 }
 
+void test_pos_ntok_mismatch_is_refused(const std::string& dir) {
+    const HostSnap h = make_snap();
+    const std::string path = dir + "/pos_mismatch.bin";
+    EXPECT(write_checkpoint(path, FP, make_logits(), h));
+    const auto base = slurp(path);
+    HostSnap got;
+    std::vector<float> l;
+    for (int64_t bad_pos : {int64_t{-1}, int64_t{0}, h.pos - 1, h.pos + 1}) {
+        auto mutated = base;
+        std::memcpy(&mutated[offsetof(DiskHead, pos)], &bad_pos, sizeof bad_pos);
+        spit(path, mutated);
+        EXPECT(!read_checkpoint(path, {FP, h.tokens, VOCAB, STATE}, l, got));
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -347,5 +362,6 @@ int main() {
         test_previous_version_is_refused_and_delta_survives(dir);
         test_size_overflow_is_refused(dir);
         test_v5_kv_plane_overflow_is_refused(dir);
+        test_pos_ntok_mismatch_is_refused(dir);
     });
 }

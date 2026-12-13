@@ -230,10 +230,22 @@ void Engine::admit_pending() {
 
 void Engine::loop() {
     while (true) {
-        if (act_.empty() && parked_.empty() && prefills_.empty() && !wait_for_work()) break;
-        mark_recal_busy();
-        poll_pressure(false);
-        gen_.park_idle_if_requested(busy_slots());
+        if (act_.empty() && parked_.empty() && prefills_.empty()) {
+            try {
+                if (!wait_for_work()) break;
+            } catch (const std::exception& e) {
+                fprintf(stderr, "%s Idle wait failed: %s\n", hms().c_str(), e.what());
+                if (quitting()) break;
+                continue;
+            }
+        }
+        try {
+            mark_recal_busy();
+            poll_pressure(false);
+            gen_.park_idle_if_requested(busy_slots());
+        } catch (const std::exception& e) {
+            fprintf(stderr, "%s Idle housekeeping failed: %s\n", hms().c_str(), e.what());
+        }
         admit_pending();
         if (quitting()) break;
         if (!prefills_.empty()) {

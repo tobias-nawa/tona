@@ -54,6 +54,24 @@ size_t pick_prefill_idx(const std::vector<std::shared_ptr<Job>>& jobs, size_t rr
     return 0;
 }
 
+void recover_prefill_session(Generator& gen, PrefillSession& s) {
+    try {
+        gen.abort_prefill(s, true);
+    } catch (const std::exception& re) {
+        fprintf(stderr, "%s Prefill recovery failed: %s\n", hms().c_str(), re.what());
+    }
+}
+
+void recover_admit_failure(Generator& gen, const std::vector<int>& busy) {
+    const int cur_slot = gen.backend().slot();
+    if (std::find(busy.begin(), busy.end(), cur_slot) != busy.end()) return;
+    try {
+        gen.recover();
+    } catch (const std::exception& re) {
+        fprintf(stderr, "%s Backend recovery failed: %s\n", hms().c_str(), re.what());
+    }
+}
+
 }  // namespace
 
 PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, const std::vector<int>& busy) {
@@ -199,15 +217,29 @@ void Generator::finish_prefill_to_logits(const PrefillSession& s) {
     last_logits_ = s.last_logits;
 }
 
-void Generator::abort_prefill(PrefillSession& s) {
-    if (s.slot >= 0) {
-        backend_.use_slot(s.slot);
+void Generator::abort_prefill(PrefillSession& s, bool recover) {
+    const int slot = s.slot;
+    s.slot = -1;
+    s.finished = true;
+    if (slot >= 0) snap_logits_[slot].clear();
+    if (recover) {
+        pending_.fill(0);
+        if (slot >= 0) {
+            try {
+                backend_.use_slot(slot);
+            } catch (const std::exception&) {
+                backend_.recover();
+                throw;
+            }
+        }
+        backend_.recover();
+        return;
+    }
+    if (slot >= 0) {
+        backend_.use_slot(slot);
         backend_.reset();
         pending() = 0;
-        snap_logits_[s.slot].clear();
-        s.slot = -1;
     }
-    s.finished = true;
 }
 
 bool Generator::stash_prefill_progress(PrefillSession& s) {
@@ -285,8 +317,9 @@ void Engine::admit_interleaved_prefills() {
             close(*jp);
             continue;
         }
+        const std::vector<int> busy = busy_slots();
         try {
-            PrefillSession sess = gen_.begin_prefill(jp->prompt, busy_slots());
+            PrefillSession sess = gen_.begin_prefill(jp->prompt, busy);
             jp->live_t0 = tona::progress::now();
             tona::progress::prefill(0, 0);
             jp->live_state = 1;
@@ -300,6 +333,8 @@ void Engine::admit_interleaved_prefills() {
             prefills_.push_back({std::move(jp), std::move(sess)});
         } catch (const std::exception& e) {
             fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());
+            if (!jp->prompt.empty() && static_cast<int64_t>(jp->prompt.size()) < gen_.max_ctx())
+                recover_admit_failure(gen_, busy);
             jp->error = e.what();
             close(*jp);
         }
@@ -360,7 +395,7 @@ void Engine::step_interleaved_prefill() {
         ActivePrefill failed = std::move(prefills_[idx]);
         prefills_.erase(prefills_.begin() + static_cast<ptrdiff_t>(idx));
         const int slot = failed.session.slot;
-        gen_.abort_prefill(failed.session);
+        recover_prefill_session(gen_, failed.session);
         if (slot >= 0) std::erase(prefilling_slots_, slot);
         if (failed.job->attempt++ == 0 && !failed.job->cancel) {
             failed.job->live_state = 0;

@@ -15,6 +15,7 @@
 #include "core/backend.h"
 #include "server/engine.h"
 #include "server/generator.h"
+#include "server/http_util.h"
 #include "server/scheduler/pass_cost_model.h"
 
 namespace tona::server {
@@ -40,13 +41,14 @@ int find_empty_slot(backend::Backend& be) {
     const int saved = be.slot();
     int found = -1;
     for (int s = 0; s < be.seqs(); ++s) {
+        if (!be.slot_active(s)) continue;
         be.use_slot(s);
         if (be.tokens().empty() && !be.has_state()) {
             found = s;
             break;
         }
     }
-    be.use_slot(saved);
+    if (saved >= 0 && be.slot() != saved) be.use_slot(saved);
     return found;
 }
 
@@ -88,12 +90,45 @@ struct PassCostProbeState {
 
     double now_ms() const { return clock_ms ? clock_ms() : steady_ms(); }
 
+    void recover_after_error() noexcept {
+        backend::Backend& be = gen.backend();
+        if (scratch_slot >= 0) {
+            try {
+                be.use_slot(scratch_slot);
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "idle_recal: select scratch slot %d failed: %s\n", scratch_slot, e.what());
+            }
+        }
+        try {
+            be.recover();
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "idle_recal: backend recover failed: %s\n", e.what());
+        }
+        if (saved_slot >= 0) {
+            try {
+                be.use_slot(saved_slot);
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "idle_recal: restore slot %d failed: %s\n", saved_slot, e.what());
+            }
+        }
+        scratch_slot = -1;
+        saved_slot = -1;
+        step_idx = 0;
+        has_staged = false;
+    }
+
     void cleanup_slot() {
         if (scratch_slot < 0) return;
         backend::Backend& be = gen.backend();
-        be.use_slot(scratch_slot);
-        be.reset();
-        if (saved_slot >= 0) be.use_slot(saved_slot);
+        try {
+            be.use_slot(scratch_slot);
+            be.reset();
+            if (saved_slot >= 0) be.use_slot(saved_slot);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "idle_recal: slot cleanup failed: %s\n", e.what());
+            recover_after_error();
+            return;
+        }
         scratch_slot = -1;
         saved_slot = -1;
     }
@@ -104,32 +139,45 @@ struct PassCostProbeState {
         has_staged = false;
     }
 
+    bool run_probe_pass(double& took, std::string& err) {
+        backend::Backend& be = gen.backend();
+        try {
+            if (step_idx == 0) {
+                saved_slot = be.slot();
+                scratch_slot = find_empty_slot(be);
+                if (scratch_slot < 0) {
+                    saved_slot = -1;
+                    err = "no empty slot";
+                    return false;
+                }
+            }
+            const int wi = step_idx / kProbeReps;
+            const int w = kProbeWidths[static_cast<size_t>(wi)];
+            const std::array<int32_t, 4> toks = {1, 2, 3, 4};
+
+            be.use_slot(scratch_slot);
+            be.reset();
+            const double t0 = now_ms();
+            be.forward(toks.data(), w);
+            took = now_ms() - t0;
+            be.reset();
+            if (saved_slot >= 0) be.use_slot(saved_slot);
+            return true;
+        } catch (const std::exception& e) {
+            recover_after_error();
+            err = std::format("probe exception: {}", e.what());
+            return false;
+        }
+    }
+
     RecalStepResult step(const std::function<bool()>& abort_fn) {
         if (abort_fn && abort_fn()) {
             clear();
             return {StepOutcome::Aborted, 0.0, "aborted before step"};
         }
-        backend::Backend& be = gen.backend();
-        if (step_idx == 0) {
-            saved_slot = be.slot();
-            scratch_slot = find_empty_slot(be);
-            if (scratch_slot < 0) {
-                saved_slot = -1;
-                return {StepOutcome::Failed, 0.0, "no empty slot"};
-            }
-        }
-        const int wi = step_idx / kProbeReps;
-        const int ri = step_idx % kProbeReps;
-        const int w = kProbeWidths[static_cast<size_t>(wi)];
-        const std::array<int32_t, 4> toks = {1, 2, 3, 4};
-
-        be.use_slot(scratch_slot);
-        be.reset();
-        const double t0 = now_ms();
-        be.forward(toks.data(), w);
-        const double took = now_ms() - t0;
-        be.reset();
-        if (saved_slot >= 0) be.use_slot(saved_slot);
+        double took = 0.0;
+        std::string err;
+        if (!run_probe_pass(took, err)) return {StepOutcome::Failed, 0.0, err};
 
         if (abort_fn && abort_fn()) {
             clear();
@@ -139,6 +187,8 @@ struct PassCostProbeState {
             clear();
             return {StepOutcome::Failed, 0.0, std::format("probe {:.2f} ms out of bounds", took)};
         }
+        const int wi = step_idx / kProbeReps;
+        const int ri = step_idx % kProbeReps;
         samples[static_cast<size_t>(wi)][static_cast<size_t>(ri)] = took;
         ++step_idx;
         if (step_idx < static_cast<int>(kProbeWidths.size()) * kProbeReps) return {StepOutcome::More, 0.0, ""};
@@ -397,10 +447,20 @@ bool Engine::recal_active() const { return recal_ && recal_->enabled(); }
 
 void Engine::run_idle_housekeeping() {
     if (poll_idle_) {
-        poll_idle_ = gen_.idle_tick();
-        gen_.park_idle_if_requested({});
+        try {
+            poll_idle_ = gen_.idle_tick();
+            gen_.park_idle_if_requested({});
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "%s Idle VRAM housekeeping failed: %s\n", hms().c_str(), e.what());
+        }
     }
-    if (recal_) recal_->tick(steady_s(), true);
+    if (recal_) {
+        try {
+            recal_->tick(steady_s(), true);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "%s Idle recalibration failed: %s\n", hms().c_str(), e.what());
+        }
+    }
 }
 
 void Engine::mark_recal_busy() {
