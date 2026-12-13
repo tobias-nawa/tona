@@ -203,3 +203,26 @@ def test_cli_runs_on_repo(repo):
     write(repo, "installer/core/bad.h", "struct Bad { std::list<int>::iterator it; };\n")
     commit_all(repo)
     assert gate.main([]) == 1
+
+
+def test_cpp14_digit_separator_does_not_swallow_following_list_iterator_member():
+    src = """\
+struct BadWithDigitSep {
+    int cap = 100'000; std::list<int>::iterator it;
+};
+struct BadWithHexSep {
+    int mask = 0x1'000;
+    std::list<int>::iterator cur;
+};
+"""
+    problems = gate.check_file("engine/core/sep.h", src)
+    assert len(problems) == 2
+    assert "engine/core/sep.h:1: BadWithDigitSep" in problems[0]
+    assert "engine/core/sep.h:4: BadWithHexSep" in problems[1]
+
+
+def test_unterminated_literal_preserves_line_numbers():
+    src = 'const char* broken = "oops\nstruct BadLine {\n    std::list<int>::iterator it;\n};\n'
+    problems = gate.check_file("engine/core/unclosed.h", src)
+    assert len(problems) == 1
+    assert "engine/core/unclosed.h:2: BadLine" in problems[0]

@@ -37,9 +37,15 @@ import tomllib
 from pathlib import Path
 
 from common import repo_root, report, tracked_files
+from dependencies_go import go_mod_file
 from dependencies_gradle import SHA256, TAG, gradle_catalog_file, gradle_wrapper_file
 from dependencies_pip import ALLOWED_PIP_INDEX_URLS as ALLOWED_PIP_INDEX_URLS
 from dependencies_pip import pip_file
+
+try:
+    import yaml
+except ImportError:
+    yaml = None  # type: ignore[assignment]
 
 LICENSES = "docs/contribute/licenses.md"
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
@@ -48,9 +54,8 @@ PRE_COMMIT_REV = re.compile(r"^\s*rev:\s*(\S+)")
 PRE_COMMIT_DEPS = re.compile(r"additional_dependencies:\s*\[(.*)$")
 PRE_COMMIT_DEPS_BLOCK = re.compile(r"^(\s*)additional_dependencies:\s*(?:#.*)?$")
 PRE_COMMIT_SEQ_ITEM = re.compile(r"^(\s*)-\s+(.+?)\s*(?:#.*)?$")
-USES = re.compile(r"^\s*(?:-\s+)?uses:\s*([^\s#]+)")
-CONTAINER_IMAGE = re.compile(r"^\s*(?:container|image):\s*[\"']?([^\s#\"']+)[\"']?")
 FROM_IMAGE = re.compile(r"^\s*FROM(?:\s+--\S+)*\s+(\S+)", re.IGNORECASE)
+CMAKE_CALL = re.compile(r"\b(?:FetchContent_Declare|ExternalProject_Add)\s*\(", re.IGNORECASE)
 
 
 def normal(name: str) -> str:
@@ -123,27 +128,69 @@ def pre_commit_file(name: str, text: str) -> tuple[list[str], list[str]]:
     return names, problems
 
 
+def _check_workflow_image(name: str, image: str, problems: list[str]) -> None:
+    if image and not image.startswith("${{") and "@sha256:" not in image:
+        problems.append(f"{name}: container image `{image}` is not pinned to a `@sha256:` digest")
+
+
+def _check_workflow_container(name: str, container: object, problems: list[str]) -> None:
+    if isinstance(container, str):
+        _check_workflow_image(name, container.strip(), problems)
+    elif isinstance(container, dict) and isinstance(container.get("image"), str):
+        _check_workflow_image(name, container["image"].strip(), problems)
+
+
+def _check_workflow_uses(name: str, ref: str, names: list[str], problems: list[str]) -> None:
+    if not ref or ref.startswith("./"):
+        return
+    action, _, pinned = ref.partition("@")
+    if action.startswith("docker://"):
+        if "@sha256:" not in ref:
+            problems.append(f"{name}: `{ref}` is not pinned to a digest")
+        return
+    names.append("/".join(action.split("/")[:2]))
+    if not SHA40.match(pinned):
+        problems.append(f"{name}: `{ref}` is not pinned to a full commit SHA")
+
+
+def _check_workflow_steps(name: str, steps: list[object], names: list[str], problems: list[str]) -> None:
+    for step in steps:
+        if isinstance(step, dict) and isinstance(step.get("uses"), str):
+            _check_workflow_uses(name, step["uses"].strip(), names, problems)
+
+
+def _check_workflow_job(name: str, job: dict[object, object], names: list[str], problems: list[str]) -> None:
+    if isinstance(job.get("uses"), str):
+        _check_workflow_uses(name, job["uses"].strip(), names, problems)
+    if "container" in job:
+        _check_workflow_container(name, job["container"], problems)
+    if isinstance(job.get("image"), str):
+        _check_workflow_image(name, job["image"].strip(), problems)
+    if isinstance(job.get("services"), dict):
+        for service in job["services"].values():
+            _check_workflow_container(name, service, problems)
+    if isinstance(job.get("steps"), list):
+        _check_workflow_steps(name, job["steps"], names, problems)
+
+
 def workflow_file(name: str, text: str) -> tuple[list[str], list[str]]:
-    names, problems = [], []
-    for number, line in enumerate(text.splitlines(), start=1):
-        img = CONTAINER_IMAGE.match(line)
-        if img:
-            image = img.group(1)
-            if not image.startswith("${{") and "@sha256:" not in image:
-                problems.append(f"{name}:{number}: container image `{image}` is not pinned to a `@sha256:` digest")
-            continue
-        match = USES.match(line)
-        if not match or match.group(1).startswith("./"):
-            continue
-        ref = match.group(1)
-        action, _, pinned = ref.partition("@")
-        if action.startswith("docker://"):
-            if "@sha256:" not in ref:
-                problems.append(f"{name}:{number}: `{ref}` is not pinned to a digest")
-            continue
-        names.append("/".join(action.split("/")[:2]))
-        if not SHA40.match(pinned):
-            problems.append(f"{name}:{number}: `{ref}` is not pinned to a full commit SHA")
+    if yaml is None:
+        return [], [f"{name}: PyYAML is required to parse workflow YAML; install PyYAML"]
+    try:
+        doc = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        return [], [f"{name}: could not parse workflow YAML: {exc}"]
+    names: list[str] = []
+    problems: list[str] = []
+    if isinstance(doc, list):
+        _check_workflow_steps(name, doc, names, problems)
+    elif isinstance(doc, dict):
+        jobs = doc.get("jobs")
+        if isinstance(jobs, dict):
+            for job in jobs.values():
+                if isinstance(job, dict):
+                    _check_workflow_job(name, job, names, problems)
+        _check_workflow_job(name, doc, names, problems)
     return names, problems
 
 
@@ -218,13 +265,44 @@ def _strip_cmake_comments(text: str) -> str:
     return "".join(out)
 
 
+def _scan_cmake_paren(text: str, open_idx: int) -> int:
+    """Return index of matching ')' for '(' at open_idx, skipping quoted strings and nested parens."""
+    depth = 1
+    in_quote = False
+    i = open_idx + 1
+    n = len(text)
+    while i < n and depth > 0:
+        ch = text[i]
+        if in_quote:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == '"':
+                in_quote = False
+        elif ch == '"':
+            in_quote = True
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return n
+
+
 def cmake_file(name: str, text: str) -> tuple[list[str], list[str]]:
     names, problems = [], []
     cleaned = _strip_cmake_comments(text)
-    for match in re.finditer(
-        r"(?:FetchContent_Declare|ExternalProject_Add)\s*\(\s*(\S+)([^)]*)\)", cleaned, re.IGNORECASE
-    ):
-        project, body = match.group(1), match.group(2)
+    for match in CMAKE_CALL.finditer(cleaned):
+        open_idx = match.end() - 1
+        close_idx = _scan_cmake_paren(cleaned, open_idx)
+        inner = cleaned[open_idx + 1 : close_idx].strip()
+        if not inner:
+            continue
+        parts = inner.split(None, 1)
+        project = parts[0].strip('"')
+        body = parts[1] if len(parts) > 1 else ""
         names.append(project)
         has_git_repo = re.search(r"\bGIT_REPOSITORY\b", body) is not None
         tags = [t.strip('"') for t in re.findall(r"\bGIT_TAG\s+(\S+)", body)]
@@ -275,86 +353,6 @@ def go_toolchain_file(name: str, text: str) -> tuple[list[str], list[str]]:
         if not TAG.match(pinned):
             problems.append(f"{name}: tool `{tool}` is not pinned to a release (`module@vX.Y.Z`)")
     return names, problems
-
-
-GO_MOD_PATH = re.compile(r"^[a-z0-9][\w.\-]*\.[a-z]{2,}/\S+$")
-GO_BLOCK_START = re.compile(r"^(require|replace|exclude|retract|tool)\s*\($")
-
-
-def _parse_go_require(body: str) -> tuple[str, str] | None:
-    parts = [p.strip('"') for p in body.split()]
-    if len(parts) >= 2 and GO_MOD_PATH.match(parts[0]) and parts[1].startswith("v"):
-        return parts[0], parts[1]
-    return None
-
-
-def _parse_go_replace(name: str, body: str, sums: str) -> tuple[str | None, tuple[str, str | None] | None, str | None]:
-    lhs, sep, rhs = body.partition("=>")
-    if not sep:
-        return None, None, f"{name}: malformed replace directive `{body}`"
-    old_parts = [p.strip('"') for p in lhs.strip().split()]
-    new_parts = [p.strip('"') for p in rhs.strip().split()]
-    if not old_parts or len(new_parts) != 2:
-        return None, None, f"{name}: unpinned or local path replace directive `{body}`"
-    target_mod, target_ver = new_parts[0], new_parts[1]
-    if target_mod.startswith((".", "/")) or not GO_MOD_PATH.match(target_mod) or not target_ver.startswith("v"):
-        return None, None, f"{name}: unpinned or local path replace directive `{body}`"
-    old_ver = old_parts[1] if len(old_parts) >= 2 else None
-    prob = (
-        None
-        if f"{target_mod} {target_ver} h1:" in sums
-        else f"{name}: replacement `{target_mod} {target_ver}` has no hash in go.sum"
-    )
-    return target_mod, (old_parts[0], old_ver), prob
-
-
-def _check_go_mod(
-    name: str, requires: list[tuple[str, str]], replaces: list[str], sums: str
-) -> tuple[list[str], list[str]]:
-    names, problems = [], []
-    replaced: set[tuple[str, str | None]] = set()
-    for body in replaces:
-        target_mod, old_key, prob = _parse_go_replace(name, body, sums)
-        if target_mod:
-            names.append(target_mod)
-        if old_key:
-            replaced.add(old_key)
-        if prob:
-            problems.append(prob)
-    for module, version in requires:
-        names.append(module)
-        is_replaced = (module, version) in replaced or (module, None) in replaced
-        if not is_replaced and f"{module} {version} h1:" not in sums:
-            problems.append(f"{name}: `{module} {version}` has no hash in go.sum")
-    return names, problems
-
-
-def go_mod_file(name: str, text: str, root: Path) -> tuple[list[str], list[str]]:
-    """Required and replaced modules of a go.mod and whether go.sum next to it pins each by hash."""
-    sum_path = root / Path(name).parent / "go.sum"
-    sums = sum_path.read_text(encoding="utf-8") if sum_path.is_file() else ""
-    requires: list[tuple[str, str]] = []
-    replaces: list[str] = []
-    block: str | None = None
-    for raw in text.splitlines():
-        stripped = raw.split("//", 1)[0].strip()
-        if not stripped:
-            continue
-        if block is not None:
-            if stripped == ")":
-                block = None
-            elif block == "require" and (req := _parse_go_require(stripped)):
-                requires.append(req)
-            elif block == "replace":
-                replaces.append(stripped)
-            continue
-        if match := GO_BLOCK_START.match(stripped):
-            block = match.group(1)
-        elif stripped.startswith("require ") and (req := _parse_go_require(stripped[8:].strip())):
-            requires.append(req)
-        elif stripped.startswith("replace "):
-            replaces.append(stripped[8:].strip())
-    return _check_go_mod(name, requires, replaces, sums)
 
 
 def vendored(root: Path) -> tuple[list[str], list[str]]:

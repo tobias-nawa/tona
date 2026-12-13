@@ -46,7 +46,7 @@ EXECUTED = [
     (r"(^|/)\.envrc$", "direnv script"),
     (r"^\.(husky|githooks)/", "git hooks folder"),
     (r"^\.pre-commit-config\.yaml$", "pre-commit hooks (run on every commit of everyone)"),
-    (r"^justfile$", "justfile (task runner commands)"),
+    (r"(^|/)\.?justfile$", "justfile (task runner commands)"),
     (r"^\.github/", "GitHub repository configuration, workflow, or template"),
     (r"^engine/layers\.toml$", "code gate or linter configuration"),
     (

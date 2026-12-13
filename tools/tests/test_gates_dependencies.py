@@ -164,82 +164,6 @@ def test_pre_commit_multiline_flow_additional_dependencies():
     assert "lizard" in problems[0]
 
 
-GRADLE_TOML = """[versions]
-agp = "9.3.1"
-composeBom = "2026.02.01"
-okhttp = "4.12.0"
-
-[libraries]
-androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
-androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
-okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
-
-[plugins]
-android-application = { id = "com.android.application", version.ref = "agp" }
-"""
-
-
-def test_gradle_catalog_pins_pass_and_report_coordinates():
-    names, problems = dependencies.gradle_catalog_file("mobile/android/gradle/libs.versions.toml", GRADLE_TOML)
-    assert names == [
-        "androidx.compose:compose-bom",
-        "androidx.compose.ui:ui",
-        "com.squareup.okhttp3:okhttp",
-        "com.android.application",
-    ]
-    assert problems == []
-
-
-@pytest.mark.parametrize(
-    ("old", "new", "fragment"),
-    [
-        ('okhttp = "4.12.0"', 'okhttp = "latest"', "not a release number"),
-        ('version.ref = "okhttp"', 'version.ref = "missing"', "unknown version"),
-        ('version.ref = "okhttp"', 'version = "4.+"', "not a release number"),
-        (', version.ref = "okhttp"', "", "no pinned version"),
-        ('version.ref = "agp"', 'version.ref = "nope"', "unknown version"),
-    ],
-)
-def test_gradle_catalog_unpinned_or_broken_ref_fails(old, new, fragment):
-    _, problems = dependencies.gradle_catalog_file(
-        "mobile/android/gradle/libs.versions.toml", GRADLE_TOML.replace(old, new)
-    )
-    assert any(fragment in p for p in problems)
-
-
-def test_gradle_catalog_bom_module_form_and_malformed_plugins():
-    bom_mod = """[versions]
-composeBom = "2026.02.01"
-
-[libraries]
-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
-compose-ui = { module = "androidx.compose.ui:ui" }
-"""
-    names, problems = dependencies.gradle_catalog_file("libs.versions.toml", bom_mod)
-    assert names == ["androidx.compose:compose-bom", "androidx.compose.ui:ui"]
-    assert problems == []
-
-    bad_plugins = """[plugins]
-missing-id = { version = "1.2.3" }
-bad-str = "no-colon"
-bad-type = 42
-"""
-    _, problems = dependencies.gradle_catalog_file("libs.versions.toml", bad_plugins)
-    assert len(problems) == 3
-
-
-def test_gradle_wrapper_properties_requires_sha256():
-    good = (
-        f"distributionUrl=https\\://services.gradle.org/distributions/gradle-9.5.0-bin.zip\n"
-        f"distributionSha256Sum={HASH}\n"
-    )
-    assert dependencies.gradle_wrapper_file("gradle-wrapper.properties", good) == (["gradle"], [])
-    no_hash = "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.5.0-bin.zip\n"
-    assert any("distributionSha256Sum" in p for p in dependencies.gradle_wrapper_file("p", no_hash)[1])
-    bad_hash = no_hash + "distributionSha256Sum=deadbeef\n"
-    assert any("distributionSha256Sum" in p for p in dependencies.gradle_wrapper_file("p", bad_hash)[1])
-
-
 def test_workflow_actions_must_be_pinned_to_a_sha():
     text = (
         f"      - uses: actions/checkout@{SHA} # v7\n"
@@ -251,7 +175,7 @@ def test_workflow_actions_must_be_pinned_to_a_sha():
     names, problems = dependencies.workflow_file("w.yml", text)
     assert names == ["actions/checkout", "actions/cache", "github/codeql-action"]
     assert len(problems) == 2
-    assert "w.yml:2" in problems[0] and "digest" in problems[1]
+    assert "w.yml:" in problems[0] and "actions/cache@v4" in problems[0] and "digest" in problems[1]
 
 
 def test_cmake_fetch_needs_a_sha_or_a_url_hash():
@@ -424,26 +348,6 @@ def test_pip_multi_option_and_inline_unsafe_flags_are_rejected(line):
     assert any("unsafe or unpinned pip option" in p for p in problems)
 
 
-def test_gradle_unversioned_bom_and_sibling_both_fail():
-    unversioned = """[libraries]
-evil-bom = { group = "com.evil", name = "evil-bom" }
-evil-lib = { group = "com.evil.sub", name = "lib" }
-"""
-    _, problems = dependencies.gradle_catalog_file("libs.versions.toml", unversioned)
-    assert any("`evil-bom`" in p for p in problems)
-    assert any("`evil-lib`" in p for p in problems)
-
-    second_bom = """[versions]
-goodBom = "1.2.3"
-
-[libraries]
-good-bom = { group = "com.good", name = "good-bom", version.ref = "goodBom" }
-unpinned-bom = { group = "com.good", name = "other-bom" }
-"""
-    _, problems = dependencies.gradle_catalog_file("libs.versions.toml", second_bom)
-    assert any("`unpinned-bom`" in p for p in problems)
-
-
 def test_cmake_bracket_comments_and_git_repo_cannot_bypass_pinning():
     bracket = (
         f"FetchContent_Declare(evil_bracket\n    URL https://x/y.tgz\n    #[[\n    URL_HASH SHA256={HASH}\n    ]]\n)\n"
@@ -459,3 +363,88 @@ def test_cmake_bracket_comments_and_git_repo_cannot_bypass_pinning():
     names, problems = dependencies.cmake_file("CMakeLists.txt", bracket + bracket_eq + mixed_git + no_tag_git)
     assert names == ["evil_bracket", "evil_eq", "evil_git", "evil_notag"]
     assert len(problems) == 4
+
+
+def test_go_mod_tabs_inline_parens_and_same_line_closing_paren(tmp_path):
+    mod = (
+        "module example.org/app\n\ngo 1.27.0\n\n"
+        "require\texample.com/tabreq v1.0.0\n"
+        "replace\texample.com/tabold => example.com/tabnew v1.0.1\n"
+        "require ( example.com/inline v2.0.0 )\n"
+        "replace ( example.com/inold => ./local )\n"
+        "require (\n\texample.com/closing v3.0.0)\n"
+        "replace (\n\texample.com/closeold => example.com/closenew v3.0.1)\n"
+        "require ( example.com/openline v4.0.0\n\texample.com/second v4.0.1\n)\n"
+    )
+    write(tmp_path, "app/go.sum", "")
+    names, problems = dependencies.go_mod_file("app/go.mod", mod, tmp_path)
+    for mod_name in (
+        "example.com/tabreq",
+        "example.com/tabnew",
+        "example.com/inline",
+        "example.com/closing",
+        "example.com/closenew",
+        "example.com/openline",
+        "example.com/second",
+    ):
+        assert mod_name in names
+    assert any("example.com/tabreq v1.0.0" in p for p in problems)
+    assert any("example.com/tabnew v1.0.1" in p for p in problems)
+    assert any("example.com/inline v2.0.0" in p for p in problems)
+    assert any("./local" in p for p in problems)
+    assert any("example.com/closing v3.0.0" in p for p in problems)
+    assert any("example.com/closenew v3.0.1" in p for p in problems)
+    assert any("example.com/openline v4.0.0" in p for p in problems)
+    assert any("example.com/second v4.0.1" in p for p in problems)
+
+
+def test_workflow_yaml_flow_mappings_containers_and_fail_closed(monkeypatch):
+    flow = (
+        "name: ci\non: push\njobs:\n"
+        "  a: { runs-on: ubuntu-latest, container: { image: ubuntu:24.04 }, "
+        "services: { db: { image: postgres:16 } }, "
+        "steps: [ { name: s, uses: actions/checkout@v4 } ] }\n"
+        "  b: { uses: org/repo/.github/workflows/w.yml@main }\n"
+    )
+    names, problems = dependencies.workflow_file("flow.yml", flow)
+    assert names == ["actions/checkout", "org/repo"]
+    assert len(problems) == 4
+    assert any("ubuntu:24.04" in p for p in problems)
+    assert any("postgres:16" in p for p in problems)
+    assert any("actions/checkout@v4" in p for p in problems)
+    assert any("org/repo/.github/workflows/w.yml@main" in p for p in problems)
+
+    good = (
+        "name: ci\non: push\njobs:\n"
+        f"  a: {{ container: {{ image: ubuntu:24.04@sha256:{HASH} }}, "
+        f"steps: [ {{ uses: actions/checkout@{SHA} }} ] }}\n"
+    )
+    assert dependencies.workflow_file("good.yml", good) == (["actions/checkout"], [])
+
+    _, bad_yaml = dependencies.workflow_file("bad.yml", "jobs: [unterminated\n")
+    assert any("could not parse workflow YAML" in p for p in bad_yaml)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(dependencies, "yaml", None)
+        _, no_yaml = dependencies.workflow_file("good.yml", good)
+    assert any("PyYAML is required" in p for p in no_yaml)
+
+
+def test_cmake_balanced_parens_skip_quoted_and_nested_parens():
+    quoted_close = (
+        f'FetchContent_Declare(evil_q\n    URL "https://x/a).tgz"\n    URL_HASH SHA256={HASH}\n'
+        '    PATCH_COMMAND echo "\\")"\n    GIT_REPOSITORY https://x\n    GIT_TAG main\n)\n'
+    )
+    nested = (
+        f"ExternalProject_Add(evil_nest\n    URL https://x/a.tgz\n    URL_HASH SHA256={HASH}\n"
+        "    CMAKE_ARGS (foo)\n    GIT_REPOSITORY https://x\n    GIT_TAG main\n)\n"
+    )
+    good_quoted = (
+        f'FetchContent_Declare(good_q\n    URL "https://x/a).tgz"\n    URL_HASH SHA256={HASH}\n'
+        '    PATCH_COMMAND echo ")"\n)\n'
+    )
+    names, problems = dependencies.cmake_file("CMakeLists.txt", quoted_close + nested + good_quoted)
+    assert names == ["evil_q", "evil_nest", "good_q"]
+    assert len(problems) == 2
+    assert any("evil_q" in p for p in problems)
+    assert any("evil_nest" in p for p in problems)

@@ -17,7 +17,7 @@ import re
 import sys
 from dataclasses import dataclass
 
-from common import CPP_SUFFIXES, fail_if_empty, gate_files, repo_root, report
+from common import CPP_SUFFIXES, _is_literal_prefix, _scan_quoted, fail_if_empty, gate_files, repo_root, report
 
 SCAN_SUFFIXES = (*CPP_SUFFIXES, ".mm")
 SCAN_PREFIXES = ("engine/", "installer/")
@@ -53,10 +53,7 @@ class ClassDef:
 
 
 def _skip_cpp_literal(source: str, start: int, quote: str) -> int:
-    i, n = start + 1, len(source)
-    while i < n and source[i] != quote and source[i] != "\n":
-        i += 2 if source[i] == "\\" else 1
-    return min(i + 1, n)
+    return _scan_quoted(source, start, quote)
 
 
 def strip_comments_and_strings(source: str) -> str:
@@ -79,9 +76,9 @@ def strip_comments_and_strings(source: str) -> str:
             stop = n if end < 0 else end + len(delim)
             out.append("\n" * source.count("\n", i, stop) + " ")
             i = stop
-        elif ch in "\"'":
+        elif ch == '"' or (ch == "'" and _is_literal_prefix(source, i)):
             stop = _skip_cpp_literal(source, i, ch)
-            out.append(" ")
+            out.append("\n" * source.count("\n", i, stop) + " ")
             i = stop
         else:
             out.append(ch)

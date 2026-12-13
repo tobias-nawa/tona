@@ -49,14 +49,14 @@ except ImportError:
     yaml = None  # type: ignore[assignment]
 
 WORKFLOW_DIR = ".github/workflows/"
-EVENT_ACCESS = re.compile(r"\bgithub(?:\.event\b|\s*\[\s*['\"]event['\"]\s*\])")
+EVENT_ACCESS = re.compile(r"\bgithub(?:\.event\b|\s*\[\s*['\"]event['\"]\s*\])", re.IGNORECASE)
 STATUSES_WRITE = re.compile(r"(?:^|[\s{,])['\"]?statuses['\"]?\s*:\s*['\"]?write\b")
 WRITE_ALL = re.compile(r"(?:^|[\s{,])['\"]?permissions['\"]?\s*:\s*['\"]?write-all\b")
 PERMS_KEY_HEAD = re.compile(r"^(\s*(?:-\s+)?)['\"]?permissions['\"]?\s*:(?:\s*[|>][+-0-9]*)?$")
 STATUSES_KEY_HEAD = re.compile(r"^(\s*(?:-\s+)?)['\"]?statuses['\"]?\s*:(?:\s*[|>][+-0-9]*)?$")
 WRITE_ALL_VALUE = re.compile(r"^['\"]?write-all['\"]?$")
 WRITE_VALUE = re.compile(r"^['\"]?write['\"]?$")
-SELF_HOSTED = re.compile(r"\bself-hosted\b")
+SELF_HOSTED = re.compile(r"\bself-hosted\b", re.IGNORECASE)
 LLM_ACTION_PREFIXES = (
     r"anthropics/|google-github-actions/run-gemini-cli|google-gemini/|openai/|github/copilot|"
     r"github/gh-aw|githubnext/|actions/ai-inference|coderabbitai/|qodo-ai/|codium-ai/|sourcegraph/cody|continuedev/|"
@@ -79,7 +79,8 @@ PULL_REQUEST_HEAD = re.compile(
     r"\bpull_request(?:['\"]\s*\])?(?:\.head\b|\s*\[\s*['\"]head['\"]\s*\])"
     r"|\bgithub(?:\.head_ref\b|\s*\[\s*['\"]head_ref['\"]\s*\])"
     r"|refs/pull/"
-    r"|\bworkflow_run(?:['\"]\s*\])?(?:\.head|\s*\[\s*['\"]head(?:_branch|_sha|_repository)?['\"]\s*\])"
+    r"|\bworkflow_run(?:['\"]\s*\])?(?:\.head|\s*\[\s*['\"]head(?:_branch|_sha|_repository)?['\"]\s*\])",
+    re.IGNORECASE,
 )
 RUN_KEY = re.compile(r"^(\s*(?:-\s+)?)['\"]?run['\"]?\s*:\s*(.*)$")
 FLOW_RUN_KEY = re.compile(r"[{,]\s*['\"]?run['\"]?\s*:\s*(.*)$")
@@ -119,6 +120,27 @@ def strip_comment(line: str) -> str:
     return line
 
 
+def _find_expr_end(text: str, start: int) -> int:
+    """Return index of closing `}}` starting at `start`, skipping `'...'` literals (with `''` escapes)."""
+    i = start
+    n = len(text)
+    in_single = False
+    while i < n:
+        ch = text[i]
+        if in_single:
+            if ch == "'":
+                if i + 1 < n and text[i + 1] == "'":
+                    i += 2
+                    continue
+                in_single = False
+        elif ch == "'":
+            in_single = True
+        elif text.startswith("}}", i):
+            return i
+        i += 1
+    return -1
+
+
 def _find_event_expressions(text: str) -> list[int]:
     """Return start offsets of `${{ ... github.event ... }}` expressions in linear time."""
     offsets: list[int] = []
@@ -128,7 +150,7 @@ def _find_event_expressions(text: str) -> list[int]:
         start = text.find("${{", pos)
         if start == -1:
             break
-        end = text.find("}}", start + 3)
+        end = _find_expr_end(text, start + 3)
         body = text[start + 3 :] if end == -1 else text[start + 3 : end]
         if EVENT_ACCESS.search(body):
             offsets.append(start)
@@ -211,7 +233,7 @@ def _flow_plain_scalar(text: str) -> str:
     n = len(text)
     while i < n:
         if text.startswith("${{", i):
-            end = text.find("}}", i + 3)
+            end = _find_expr_end(text, i + 3)
             i = n if end == -1 else end + 2
             continue
         if text[i] in (",", "}"):

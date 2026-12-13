@@ -11,7 +11,6 @@ SKILL.md                                   @tobias-nawa
 /.claude/                                  @tobias-nawa
 /.agents/                                  @tobias-nawa
 /.cursor/                                  @tobias-nawa
-/.aider.conf.yml                           @tobias-nawa
 /tools/agent_files/                        @tobias-nawa
 /docs/contribute/optimize-for-your-hardware.md @tobias-nawa
 /CONTRIBUTING.md                           @tobias-nawa
@@ -32,7 +31,6 @@ SKILL.md                                   @tobias-nawa
 /tools/check_hardening.py                  @tobias-nawa
 /tools/gen_app_icons.py                    @tobias-nawa
 /.pre-commit-config.yaml                   @tobias-nawa
-/justfile                                  @tobias-nawa
 /engine/layers.toml                        @tobias-nawa
 /scripts/ci-*.sh                           @tobias-nawa
 /scripts/ci-windows-toolchain.ps1          @tobias-nawa
@@ -90,3 +88,31 @@ pyproject.toml                             @tobias-nawa
 .clang-format                              @tobias-nawa
 _clang-format                              @tobias-nawa
 .clang-tidy                                @tobias-nawa
+
+# Task runner, MCP, direnv, editor, git hook, and agent configs stay with the maintainer (last match wins)
+justfile                                   @tobias-nawa
+.justfile                                  @tobias-nawa
+Justfile                                   @tobias-nawa
+.Justfile                                  @tobias-nawa
+.mcp.json                                  @tobias-nawa
+mcp.json                                   @tobias-nawa
+.envrc                                     @tobias-nawa
+.vscode/                                   @tobias-nawa
+.idea/                                     @tobias-nawa
+.devcontainer/                             @tobias-nawa
+.devcontainer.json                         @tobias-nawa
+.husky/                                    @tobias-nawa
+.githooks/                                 @tobias-nawa
+.windsurf/                                 @tobias-nawa
+.codex/                                    @tobias-nawa
+.gemini/                                   @tobias-nawa
+.continue/                                 @tobias-nawa
+.roo/                                      @tobias-nawa
+.clinerules/                               @tobias-nawa
+.junie/                                    @tobias-nawa
+.opencode/                                 @tobias-nawa
+.zed/                                      @tobias-nawa
+.cursorrules                               @tobias-nawa
+.windsurfrules                             @tobias-nawa
+.clinerules                                @tobias-nawa
+.aider*                                    @tobias-nawa

@@ -150,3 +150,15 @@ def test_raw_strings_and_templates_are_no_comments():
     assert problems("app/a.go", go) == []
     multi = "const s = `a\nb // TODO\n`;\n// TODO late\n"
     assert problems("app/web/a.js", multi) == ["app/web/a.js:4: TODO/FIXME without an issue number (write TODO(#n))"]
+
+
+def test_cpp14_digit_separator_does_not_hide_todo_or_next_line_commented_code():
+    src = "constexpr int kCap = 1'000; // TODO: fix\n// int dead = foo(1);\n"
+    found = problems("engine/a.cpp", src)
+    assert found == [
+        "engine/a.cpp:1: TODO/FIXME without an issue number (write TODO(#n))",
+        "engine/a.cpp:2: commented-out code: int dead = foo(1);",
+    ]
+    assert problems("engine/a.cpp", "char c = L'x';\nchar d = u'y';\n") == []
+    unclosed = 'const char* s = "oops\n// int dead = foo(2);\n'
+    assert problems("engine/a.cpp", unclosed) == ["engine/a.cpp:2: commented-out code: int dead = foo(2);"]

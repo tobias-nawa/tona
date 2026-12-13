@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import tidy
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/ci-changes.sh"
@@ -375,3 +376,36 @@ def test_invalid_base_ref_exits_nonzero(tmp_path):
         check=False,
     )
     assert res.returncode != 0
+
+
+def test_every_tidy_platform_only_entry_triggers_its_platform_area(tmp_path):
+    for idx, entry in enumerate(tidy.PLATFORM_ONLY["Windows"]):
+        rel = f"{entry}x.cpp" if entry.endswith("/") else entry
+        sub = tmp_path / f"win_{idx}"
+        sub.mkdir()
+        areas = changed(sub, rel)
+        assert areas["windows"] == "true", f"{rel} did not set windows=true"
+    for idx, entry in enumerate(tidy.PLATFORM_ONLY["Darwin"]):
+        rel = f"{entry}x.mm" if entry.endswith("/") else entry
+        sub = tmp_path / f"mac_{idx}"
+        sub.mkdir()
+        areas = changed(sub, rel)
+        assert areas["macos"] == "true" or areas["metal"] == "true", f"{rel} did not set macos=true or metal=true"
+
+
+@pytest.mark.parametrize(
+    ("path", "expected_area"),
+    [
+        ("engine/client/window/window_win.cpp", "windows"),
+        ("engine/client/foo_win_dpi.cpp", "windows"),
+        ("engine/apps/tona.manifest", "windows"),
+        ("engine/apps/tona_bench.cpp", "windows"),
+        ("engine/apps/tona_bench.cpp", "macos"),
+        ("engine/client/foo_mac.cpp", "macos"),
+        ("engine/base/io/uring_pread.cpp", "macos"),
+        ("engine/apps/tona_width_nll.cpp", "macos"),
+        ("engine/cpu/experts/experts_unsupported.cpp", "macos"),
+    ],
+)
+def test_platform_only_engine_sources_trigger_platform_jobs(tmp_path, path, expected_area):
+    assert changed(tmp_path, path)[expected_area] == "true"
