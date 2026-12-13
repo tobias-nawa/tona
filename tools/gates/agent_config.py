@@ -36,15 +36,18 @@ from common import repo_root, report
 # (pattern on the repo-relative path, what it is). The first match names the finding.
 EXECUTED = [
     (r"(^|/)\.?mcp\.json$", "MCP server configuration"),
-    (r"^\.claude/(settings[^/]*\.json|hooks/|commands/|agents/)", "Claude Code settings, hooks, commands or agents"),
-    (r"^\.cursor/", "Cursor configuration"),
-    (r"^\.windsurf/", "Windsurf configuration"),
-    (r"^\.(codex|gemini|continue|roo|clinerules|junie|opencode|zed)/", "agent configuration folder"),
-    (r"^\.vscode/", "editor tasks and settings (tasks run on folder open)"),
-    (r"^\.idea/", "editor configuration"),
-    (r"^\.devcontainer(/|\.json$)", "dev container (runs commands on create)"),
+    (
+        r"(^|/)\.claude/(settings[^/]*\.json|hooks/|commands/|agents/)",
+        "Claude Code settings, hooks, commands or agents",
+    ),
+    (r"(^|/)\.cursor/", "Cursor configuration"),
+    (r"(^|/)\.windsurf/", "Windsurf configuration"),
+    (r"(^|/)\.(codex|gemini|continue|roo|clinerules|junie|opencode|zed)/", "agent configuration folder"),
+    (r"(^|/)\.vscode/", "editor tasks and settings (tasks run on folder open)"),
+    (r"(^|/)\.idea/", "editor configuration"),
+    (r"(^|/)\.devcontainer(/|\.json$)", "dev container (runs commands on create)"),
     (r"(^|/)\.envrc$", "direnv script"),
-    (r"^\.(husky|githooks)/", "git hooks folder"),
+    (r"(^|/)\.(husky|githooks)/", "git hooks folder"),
     (r"^\.pre-commit-config\.yaml$", "pre-commit hooks (run on every commit of everyone)"),
     (r"(^|/)\.?justfile$", "justfile (task runner commands)"),
     (r"^\.github/", "GitHub repository configuration, workflow, or template"),
@@ -92,10 +95,10 @@ EXECUTED = [
 INSTRUCTIONS = [
     (r"(^|/)(agents|claude|gemini)\.md$", "agent instruction file"),
     (r"(^|/)skill\.md$", "skill"),
-    (r"^(\.claude|\.agents)/", "agent folder"),
+    (r"(^|/)(\.claude|\.agents)/", "agent folder"),
     (r"^tools/agent_files/", "skill source"),
     (r"^docs/contribute/optimize-for-your-hardware\.md$", "hardware optimization agent instructions"),
-    (r"^\.(cursorrules|windsurfrules|clinerules|aider[^/]*)$", "rules file of an agent"),
+    (r"(^|/)\.(cursorrules|windsurfrules|clinerules|aider[^/]*)$", "rules file of an agent"),
 ]
 # Case-insensitive matching closes case-folding bypasses on macOS/Windows; exact docs/agents.md is exempted below.
 RULES = [(re.compile(p, re.IGNORECASE), what) for p, what in EXECUTED + INSTRUCTIONS]

@@ -328,6 +328,28 @@ AGENT_CONFIG_SAMPLES = [
     ".clinerules",
     ".aider.conf.yml",
     ".aiderignore",
+    # Nested agent, editor, and hook configs (including under a delegated backend folder)
+    "app/.claude/settings.json",
+    "app/.agents/skills/evil/helper.sh",
+    "app/.cursor/rules/backdoor.mdc",
+    "app/.vscode/tasks.json",
+    "app/.devcontainer/devcontainer.json",
+    "app/.husky/pre-commit",
+    "engine/backends/cuda/.claude/settings.json",
+    "engine/backends/cuda/.agents/skills/evil/helper.sh",
+    "engine/backends/cuda/.cursor/rules/backdoor.mdc",
+    "engine/backends/cuda/.windsurf/rules.md",
+    "engine/backends/cuda/.codex/config.toml",
+    "engine/backends/cuda/.gemini/settings.json",
+    "engine/backends/cuda/.vscode/tasks.json",
+    "engine/backends/cuda/.idea/workspace.xml",
+    "engine/backends/cuda/.devcontainer/devcontainer.json",
+    "engine/backends/cuda/.husky/pre-commit",
+    "engine/backends/cuda/.githooks/pre-commit",
+    "engine/backends/cuda/.cursorrules",
+    "engine/backends/cuda/.windsurfrules",
+    "engine/backends/cuda/.clinerules",
+    "engine/backends/cuda/.aider.conf.yml",
 ]
 
 
@@ -339,3 +361,34 @@ def test_every_agent_config_rule_is_exclusively_maintainer_owned_in_codeowners()
         assert agent_config.classify(path), f"{path} not classified by agent_config"
         assert owners(REAL, path) == [M], f"{path} not exclusively owned by {M}"
         assert owners(overridden, path) == [M], f"{path} lost maintainer ownership under backend owner"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "app/.claude/settings.json",
+        "app/.agents/skills/evil/helper.sh",
+        "app/.cursor/rules/backdoor.mdc",
+        "app/.vscode/tasks.json",
+        "app/.devcontainer/devcontainer.json",
+        "app/.husky/pre-commit",
+        "app/.CLAUDE/settings.json",
+        "app/.aider.conf.yml",
+    ],
+)
+def test_nested_agent_editor_and_hook_dirs_are_guarded_and_caught(path):
+    assert codeowners.guarded([path]) == [path]
+    overridden = REAL + "/app/ @someone\n"
+    problems = codeowners.check(overridden, [path])
+    assert any(f"{path}: owned by @someone" in p for p in problems)
+
+
+def test_root_prefixes_are_not_matched_when_nested():
+    for path in (
+        "app/tools/gates/example.py",
+        "app/tools/agent_files/example.md",
+        "app/.github/workflows/example.yml",
+        "app/mobile/android/gradle/example.toml",
+        "app/mobile/android/buildSrc/example.kt",
+    ):
+        assert codeowners.guarded([path]) == []

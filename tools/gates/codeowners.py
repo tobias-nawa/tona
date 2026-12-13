@@ -32,7 +32,9 @@ PROTECTED = [
     "CLAUDE.md",
     "GEMINI.md",
     ".claude/skills/x/SKILL.md",
+    "app/.claude/settings.json",
     ".agents/skills/x/SKILL.md",
+    "app/.agents/skills/evil/helper.sh",
     "tools/agent_files/x.md",
     "docs/contribute/optimize-for-your-hardware.md",
     "CONTRIBUTING.md",
@@ -56,12 +58,16 @@ PROTECTED = [
     ".envrc",
     "engine/backends/cuda/.envrc",
     ".vscode/tasks.json",
+    "app/.vscode/tasks.json",
     ".idea/workspace.xml",
     ".devcontainer/devcontainer.json",
+    "app/.devcontainer/devcontainer.json",
     ".devcontainer.json",
     ".husky/pre-commit",
+    "app/.husky/pre-commit",
     ".githooks/pre-commit",
     ".cursor/rules/x.mdc",
+    "app/.cursor/rules/backdoor.mdc",
     ".windsurf/rules.md",
     ".codex/config.toml",
     ".gemini/settings.json",
@@ -183,24 +189,28 @@ GUARDED_NAMES_LOWER = frozenset(
         "conftest.py",
     }
 )
-GUARDED_PREFIXES = (
-    ".claude/",
-    ".agents/",
-    ".cursor/",
-    ".windsurf/",
-    ".codex/",
-    ".gemini/",
-    ".continue/",
-    ".roo/",
-    ".clinerules/",
-    ".junie/",
-    ".opencode/",
-    ".zed/",
-    ".vscode/",
-    ".idea/",
-    ".devcontainer/",
-    ".husky/",
-    ".githooks/",
+GUARDED_DIR_SEGMENTS_LOWER = frozenset(
+    {
+        ".claude",
+        ".agents",
+        ".cursor",
+        ".windsurf",
+        ".codex",
+        ".gemini",
+        ".continue",
+        ".roo",
+        ".clinerules",
+        ".junie",
+        ".opencode",
+        ".zed",
+        ".vscode",
+        ".idea",
+        ".devcontainer",
+        ".husky",
+        ".githooks",
+    }
+)
+GUARDED_ROOT_PREFIXES = (
     ".github/",
     "tools/gates/",
     "tools/agent_files/",
@@ -276,11 +286,19 @@ def tracked(root: str) -> list[str]:
 
 def _is_guarded_name(path: str) -> bool:
     normalized = PurePosixPath(path).as_posix()
-    return normalized != "docs/agents.md" and PurePosixPath(normalized).name.lower() in GUARDED_NAMES_LOWER
+    name_lower = PurePosixPath(normalized).name.lower()
+    return normalized != "docs/agents.md" and (name_lower in GUARDED_NAMES_LOWER or name_lower.startswith(".aider"))
+
+
+def _in_guarded_dir(path: str) -> bool:
+    normalized = PurePosixPath(path).as_posix()
+    if normalized.startswith(GUARDED_ROOT_PREFIXES):
+        return True
+    return any(part.lower() in GUARDED_DIR_SEGMENTS_LOWER for part in PurePosixPath(normalized).parts[:-1])
 
 
 def guarded(paths: list[str]) -> list[str]:
-    return [p for p in paths if _is_guarded_name(p) or p.startswith(GUARDED_PREFIXES)]
+    return [p for p in paths if _is_guarded_name(p) or _in_guarded_dir(p)]
 
 
 def check(text: str, paths: list[str]) -> list[str]:

@@ -172,3 +172,67 @@ def test_windows_quiet_check_evaluate_and_measure(monkeypatch):
     result_unknown = qc.evaluate(signals_unknown)
     assert result_unknown["state"] == qc.OK
     assert "50.0 GiB RAM" in qc.request(result_unknown)
+
+
+def test_linux_igpu_connectors_do_not_mask_discrete_gpu_busy(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    drm = tmp_path / "drm"
+    # card0: integrated Intel GPU plus DRM connector entries that sort before card1
+    (drm / "card0" / "device").mkdir(parents=True)
+    (drm / "card0" / "device" / "vendor").write_text("0x8086\n")
+    (drm / "card0" / "device" / "device").write_text("0x4680\n")
+    (drm / "card0-DP-3").mkdir(parents=True)
+    (drm / "card0-HDMI-A-2").mkdir(parents=True)
+    # card1: discrete AMD GPU under 42% load
+    (drm / "card1" / "device").mkdir(parents=True)
+    (drm / "card1" / "device" / "vendor").write_text("0x1002\n")
+    (drm / "card1" / "device" / "device").write_text("0x7550\n")
+    (drm / "card1" / "device" / "mem_info_vram_total").write_text(f"{16 * qc.GIB}\n")
+    (drm / "card1" / "device" / "mem_info_vram_used").write_text(f"{qc.GIB // 2}\n")
+    (drm / "card1" / "device" / "gpu_busy_percent").write_text("42\n")
+
+    def fake_path(*args):
+        return drm if args == ("/sys/class/drm",) else Path(*args)
+
+    monkeypatch.setattr(qc.sys, "platform", "linux")
+    monkeypatch.setattr(qc.hw, "Path", fake_path)
+    monkeypatch.setattr(qc, "Path", fake_path)
+    monkeypatch.setattr(qc.hw, "kfd_arches", lambda: {})
+    monkeypatch.setattr(qc.hw, "nvidia_rows", lambda: [])
+    monkeypatch.setattr(qc, "apple_gpu_busy", lambda: None)
+
+    cards = qc.gpu_cards()
+    assert cards == [{"busy": 42, "vram_gib": 16.0, "used_gib": 0.5}]
+    result = qc.evaluate(sig(gpus=cards))
+    assert result["state"] == qc.STOP
+    assert any("42 % busy" in f["what"] for f in result["findings"])
+
+
+def test_nvidia_multi_gpu_populates_busy_by_index(monkeypatch):
+    monkeypatch.setattr(qc.sys, "platform", "linux")
+    monkeypatch.setattr(qc.hw, "gpus_sysfs", lambda: [])
+    monkeypatch.setattr(
+        qc.hw,
+        "nvidia_rows",
+        lambda: [
+            ["RTX 5090", "32768", "1024", "570.0"],
+            ["RTX 5090", "32768", "2048", "570.0"],
+        ],
+    )
+    monkeypatch.setattr(qc.hw, "run", lambda cmd: "12\n78\n")
+    monkeypatch.setattr(qc, "apple_gpu_busy", lambda: None)
+
+    cards = qc.gpu_cards()
+    assert cards == [
+        {"busy": 12, "vram_gib": 32.0, "used_gib": 1.0},
+        {"busy": 78, "vram_gib": 32.0, "used_gib": 2.0},
+    ]
+
+    # Non-numeric utilization on GPU 0 must not shift GPU 1's utilization onto GPU 0.
+    monkeypatch.setattr(qc.hw, "run", lambda cmd: "[N/A]\n65\n")
+    cards_na = qc.gpu_cards()
+    assert cards_na == [
+        {"busy": None, "vram_gib": 32.0, "used_gib": 1.0},
+        {"busy": 65, "vram_gib": 32.0, "used_gib": 2.0},
+    ]
