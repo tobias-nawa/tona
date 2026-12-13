@@ -84,6 +84,12 @@ inline std::string format_cmd_run_cmdline(const std::string& cmd) { return "cmd.
 // embedded double quotes around paths without CommandLineToArgvW backslash escaping.
 inline std::string format_cmd_detached_cmdline(const std::string& script) { return format_cmd_run_cmdline(script); }
 
+// Merges Windows environment entries ("KEY=VALUE") with `overrides` using ASCII case-insensitive key matching and
+// returns a double-NUL-terminated UTF-16 block for CreateProcessW with CREATE_UNICODE_ENVIRONMENT.
+std::vector<char16_t> build_win_utf16_env_block(
+    const std::vector<std::u16string>& existing,
+    const std::vector<std::pair<std::u16string, std::u16string>>& overrides);
+
 // Folder of the settings of a release installation: ~/.config/tona, on Windows %LOCALAPPDATA%\tona\config
 std::string config_dir();
 // `base` as a program of this platform: "<base>.exe" on Windows, else unchanged
