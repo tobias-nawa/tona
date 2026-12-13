@@ -70,7 +70,7 @@ struct PoolBuffers {
 
 PoolBuffers alloc_pool_buffers(int n, int nh, int nkv, int hd, int max_blk, int pblk) {
     const size_t kv_stride = (size_t)2 * nkv * gpu::kolibri::kNvfp4HeadBytes;
-    const size_t raw_cap = (size_t)(pblk + gpu::MEGA_BMAX);
+    const size_t raw_cap = static_cast<size_t>(pblk) + static_cast<size_t>(gpu::MEGA_BMAX);
     return {DeviceBuffer((size_t)n * nh * hd * sizeof(float)),
             DeviceBuffer((size_t)n * nkv * hd * sizeof(float)),
             DeviceBuffer((size_t)n * nkv * hd * sizeof(float)),
