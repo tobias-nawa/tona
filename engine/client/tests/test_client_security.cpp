@@ -326,7 +326,7 @@ void test_npm_cmd_shim_resolution_and_traversal() {
     namespace fs = std::filesystem;
     tona::test::TempDir tmp("sec-npm-shim");
     const fs::path npm_dir = tmp.path() / "npm";
-    const fs::path cli_js = npm_dir / "node_modules/@anthropic-ai/claude-code/cli.js";
+    const fs::path cli_js = (npm_dir / "node_modules" / "@anthropic-ai" / "claude-code" / "cli.js").make_preferred();
     fs::create_directories(cli_js.parent_path());
     std::ofstream(cli_js) << "console.log('ok');\n";
     std::ofstream(npm_dir / "node.exe") << "fake-node";

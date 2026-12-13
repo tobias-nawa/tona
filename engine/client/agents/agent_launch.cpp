@@ -221,7 +221,7 @@ bool resolve_npm_cmd_shim(const std::string& cmd_path, std::string& out_node, st
     fs::path rel;
     if (!extract_npm_shim_rel(body, rel)) return false;
     const fs::path base_dir = p.parent_path();
-    const fs::path script = base_dir / rel;
+    const fs::path script = (base_dir / rel).make_preferred();
     if (!fs::is_regular_file(script, ec) || !path_within_dir(script, base_dir)) return false;
     const std::string node = find_shim_node(base_dir);
     if (node.empty()) return false;
