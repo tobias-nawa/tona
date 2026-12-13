@@ -76,8 +76,22 @@ struct Identity {
     std::shared_ptr<ModelScheduler::AppGuard> app;
 };
 
+struct JobCancelGuard {
+    explicit JobCancelGuard(Job* j) : job(j) {}
+    ~JobCancelGuard() {
+        if (!job) return;
+        job->cancel.store(true, std::memory_order_relaxed);
+        job->cv.notify_all();
+    }
+    JobCancelGuard(const JobCancelGuard&) = delete;
+    JobCancelGuard& operator=(const JobCancelGuard&) = delete;
+    void disarm() { job = nullptr; }
+    Job* job = nullptr;
+};
+
 void respond_plain(Job& job, const Request& q, const Identity& who, const ChatFormat& fmt, const httplib::Request& req,
                    httplib::Response& res) {
+    JobCancelGuard cancel_guard(&job);
     const auto parser = fmt.make_parser(q.thinking, q.tools);
     OutputParser& p = *parser;
     prime(p, q, &fmt);
@@ -102,6 +116,7 @@ void respond_plain(Job& job, const Request& q, const Identity& who, const ChatFo
         [&] { return !req.is_connection_closed(); });
     if (job.cancel.load()) return;
     take(p.finish());
+    cancel_guard.disarm();
     if (!job.error.empty()) return openai_error(res, 500, job.error);
     json msg = {{"role", "assistant"}, {"content", text.empty() && !calls.empty() ? json(nullptr) : json(text)}};
     if (!thinking.empty()) msg["reasoning_content"] = thinking;
@@ -155,11 +170,11 @@ void finish_stream(httplib::DataSink& sink, const std::shared_ptr<CodingActivity
 
 void stream_completion(Job& job, const Request& q, const Identity& who, const ChatFormat& fmt,
                        httplib::DataSink& sink) {
+    JobCancelGuard cancel_guard(&job);
     ChunkStream cs(sink, who);
     cs.ok = cs.chunk({{"role", "assistant"}, {"content", ""}}, nullptr);
     // Empty chunks during the prefill (SSE comments are ignored by some clients, e.g. Qwen Code)
     if (!cs.ok || !wait_started(job, [&] { return cs.chunk({{"content", ""}}, nullptr); })) {
-        job.cancel = true;
         finish_stream(sink, who.coding, who.app);
         return;
     }
@@ -189,6 +204,7 @@ void stream_completion(Job& job, const Request& q, const Identity& who, const Ch
         return;
     }
     cs.emit(p.finish());
+    cancel_guard.disarm();
     if (cs.ncalls > 0 && who.coding) who.coding->mark_tool_use();
     if (!job.error.empty()) {
         const std::string s = sse("", {{"error", {{"message", job.error}, {"type", "server_error"}}}});
@@ -236,6 +252,7 @@ void run_queued_openai_stream(ServerContext& ctx, const std::shared_ptr<ModelSlo
         return write_sse_error(sink, "prompt exceeds maximum context length");
     configure_job(*job, q, slot->chat);
     slot->engine->submit(job);
+    JobCancelGuard cancel_guard(job.get());
     const auto coding =
         std::make_shared<CodingActivity::Guard>(ctx.coding.enter(smodel, in.req.get_header_value("X-Tona-Project")));
     const Identity who{
@@ -243,6 +260,7 @@ void run_queued_openai_stream(ServerContext& ctx, const std::shared_ptr<ModelSlo
         std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(),
         smodel, coding, nullptr};
     stream_completion(*job, q, who, *slot->chat, sink);
+    cancel_guard.disarm();
 }
 
 // Handles coding-agent ownership and waiting queue before lease acquisition; returns false when response is handled.
@@ -300,6 +318,7 @@ void handle_completions(ServerContext& ctx, const httplib::Request& req, httplib
                                         slot->engine->max_ctx(), job->prompt.size() + 8));
     configure_job(*job, q, slot->chat);
     slot->engine->submit(job);
+    JobCancelGuard cancel_guard(job.get());
     std::shared_ptr<CodingActivity::Guard> coding;
     if (is_coding_agent_request(req))
         coding =
@@ -308,7 +327,11 @@ void handle_completions(ServerContext& ctx, const httplib::Request& req, httplib
         rand_id("chatcmpl-"),
         std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(),
         smodel, std::move(coding), std::move(app)};
-    if (!q.stream) return respond_plain(*job, q, who, *slot->chat, req, res);
+    if (!q.stream) {
+        respond_plain(*job, q, who, *slot->chat, req, res);
+        cancel_guard.disarm();
+        return;
+    }
     res.set_header("Cache-Control", "no-cache");
     res.set_chunked_content_provider(
         "text/event-stream",
@@ -316,7 +339,11 @@ void handle_completions(ServerContext& ctx, const httplib::Request& req, httplib
             stream_completion(*job, q, who, *fmt, sink);
             return true;
         },
-        [job](bool) { job->cancel.store(true, std::memory_order_relaxed); });
+        [job](bool) {
+            job->cancel.store(true, std::memory_order_relaxed);
+            job->cv.notify_all();
+        });
+    cancel_guard.disarm();
 }
 
 }  // namespace

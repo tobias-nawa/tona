@@ -266,7 +266,11 @@ size_t Q4Runner::stash_bytes() const {
 
 void Q4Runner::unstash(const backend::HostSnap& in) {
     unstash_q4_seq(slots_[cur_slot_], h_, layout_, in, max_ctx_, stream_.get());
-    if (mtp_) mtp_->on_unstash(cur_slot_, slots_[cur_slot_].snap_pos);
+    fw_nb_[cur_slot_] = 0;
+    if (mtp_) {
+        mtp_->on_unstash(cur_slot_, stream_.get());
+        stream_.sync();
+    }
 }
 
 bool Q4Runner::snap_fits(const backend::HostSnap& in) const { return snap_fits_q4_seq(h_, layout_, in, max_ctx_); }
@@ -460,13 +464,15 @@ void Q4MtpEngine::on_load(int slot, int64_t snap_pos, cudaStream_t st) {
                "q4 mtp load");
     sl.trk.on_load(snap_pos);
 }
-void Q4MtpEngine::on_unstash(int slot, int64_t snap_pos) { slots_[slot].trk.on_unstash(snap_pos); }
+void Q4MtpEngine::on_unstash(int slot, cudaStream_t st) {
+    Q4MtpSlot& sl = slots_[slot];
+    sl.idx_raw.zero(st), sl.hlast.zero(st), sl.hlast_saved.zero(st), sl.hout.zero(st);
+    sl.trk.on_unstash_reset();
+}
 void Q4MtpEngine::on_reset(int slot, cudaStream_t st) {
     Q4MtpSlot& sl = slots_[slot];
-    sl.idx_raw.zero(st);
-    sl.hlast.zero(st);
-    sl.hout.zero(st);
-    sl.trk.on_reset();
+    sl.idx_raw.zero(st), sl.hlast.zero(st), sl.hout.zero(st);
+    sl.trk.on_reset(), sl.trk.nb = 0;
 }
 void Q4MtpEngine::on_recover() {
     for (auto& g : step_graphs_) g.reset();

@@ -172,9 +172,8 @@ void Mega::launch_program(const LaunchArgs& a, int o0, const MegaParams* hparams
     HIPCHECK(hipMemcpyAsync(a.dparams, hparams, sizeof(MegaParams), hipMemcpyHostToDevice, nullptr));
     last_launch_ = a;
     // The kernel with the M-RoPE delta runs only when a sequence of the pass has one: text passes keep the text kernel
-    bool image = hparams->rdelta != 0;
-    for (int s = 0; s < hparams->nseq; s++) image = image || hparams->srdelta[s] != 0;
-    last_launch_.mrope = image;
+    last_launch_.mrope =
+        pass_has_mrope_delta(hparams->nseq, hparams->rdelta, hparams->snb, hparams->srdelta, MEGA_SMAX);
     start_kernel(last_launch_, o0);
     stats_.launches++;
 }

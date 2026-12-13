@@ -231,17 +231,13 @@ void ExpertSelect::assign_slots() {
     }
     mb_.map_n = 0;
     if (g_.bypass_pass_) {
-        auto& owner = g_.slot_owner_[l_];
-        int mn = 0;
-        for (const auto& [e, s] : miss) {
-            if (const auto it = owner.find(s); it != owner.end())
-                mb_.map_exp[mn] = (int16_t)it->second, mb_.map_slot[mn] = g_.fallback_slot(l_, it->second), mn++;
-        }
-        for (const auto& [e, s] : miss) {
-            owner[s] = e;
-            mb_.map_exp[mn] = (int16_t)e, mb_.map_slot[mn] = s, mn++;
-        }
-        mb_.map_n = mn;
+        const size_t max_e = g_.experts_.max_experts();
+        const size_t base = (size_t)l_ * max_e;
+        int32_t* const row = !g_.slot_map_host_.empty() && base + max_e <= g_.slot_map_host_.size()
+                                 ? g_.slot_map_host_.data() + base
+                                 : nullptr;
+        mb_.map_n = apply_bypass_slot_evictions(miss, g_.slot_owner_[l_], {row, max_e, mb_.map_exp, mb_.map_slot},
+                                                [&](int old_e) { return g_.fallback_slot(l_, old_e); });
     } else if (g_.gpu_hit_bypass_ && !miss.empty()) {
         g_.slot_map_dirty_ = true;
     }

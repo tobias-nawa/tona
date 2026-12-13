@@ -79,7 +79,7 @@ public:
     void on_target_commit(int slot, int64_t old_pos, int32_t tok0);
     void on_save(int slot, cudaStream_t st);
     void on_load(int slot, int64_t snap_pos, cudaStream_t st);
-    void on_unstash(int slot, int64_t snap_pos);
+    void on_unstash(int slot, cudaStream_t st);
     void on_reset(int slot, cudaStream_t st);
     void on_recover();
 

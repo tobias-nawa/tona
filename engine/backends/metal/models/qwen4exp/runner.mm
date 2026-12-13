@@ -490,6 +490,8 @@ void Runner::unstash(const backend::HostSnap& in) {
     ensure_slot_kv(s, in.pos);
     metal::unstash(s.st, layout_, in);
     s.snap_tokens = in.tokens, s.snap_pos = in.pos, s.snap = true;
+    s.mtp.on_unstash_reset();
+    s.hlast.clear(), s.hout.clear(), s.ahead.clear();
     load_state();
 }
 

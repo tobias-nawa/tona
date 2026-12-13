@@ -211,7 +211,11 @@ size_t Runner::stash_bytes() const {
 void Runner::unstash(const backend::HostSnap& in) {
     if (snap_fits(in)) ensure_kv_capacity(cur_slot_, in.pos);
     unstash_seq(slots_[cur_slot_], layout_, in, max_ctx_, stream_.get());
-    if (mtp_) mtp_->on_unstash(cur_slot_, slots_[cur_slot_].snap_pos);
+    fw_nb_[cur_slot_] = 0;
+    if (mtp_) {
+        mtp_->on_unstash(cur_slot_, stream_.get());
+        stream_.sync();
+    }
 }
 
 bool Runner::snap_fits(const backend::HostSnap& in) const { return snap_fits_seq(layout_, in, max_ctx_); }

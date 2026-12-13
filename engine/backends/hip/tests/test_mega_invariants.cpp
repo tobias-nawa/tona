@@ -4,8 +4,12 @@
 //   1. OP_RES_NORM cross-block WAR race guard (rejects Rout == R when y && w are both set)
 //   2. kblocks_ clamp to [1, 256] and dynamic OP_MTP_PICK ppart sizing for >64-block GPUs
 //   3. Kolibri 1.1 Stage-1 prefill pool_mask sizing and per-chunk offsets in chunked and layered modes
+#include <climits>
 #include <cstdint>
 #include <cstdio>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "backends/hip/kernels/mega_invariants.h"
 
@@ -89,12 +93,77 @@ void test_kolibri_pool_mask_layout() {
     }
 }
 
+void test_pass_has_mrope_delta() {
+    using tona::gpu::pass_has_mrope_delta;
+    int32_t snb[4] = {};
+    int64_t srdelta[4] = {};
+
+    // Single-sequence passes (nseq == 0) inspect rdelta only, ignoring stale srdelta entries.
+    srdelta[2] = 42;
+    check(!pass_has_mrope_delta(0, 0, snb, srdelta, 4), "single-seq text ignores stale srdelta");
+    check(pass_has_mrope_delta(0, -16, snb, srdelta, 4), "single-seq image detects non-zero rdelta");
+
+    // Multi-sequence passes (nseq == 2) with sparse active slots {0, 2}: slot 2 has an image delta.
+    snb[0] = 1;
+    snb[1] = 0;
+    snb[2] = 2;
+    srdelta[0] = 0;
+    srdelta[1] = 0;
+    srdelta[2] = -24;
+    check(pass_has_mrope_delta(2, 0, snb, srdelta, 4), "multi-seq sparse slots {0, 2} detects slot 2 M-RoPE delta");
+
+    // Inactive slot 1 with a stale non-zero srdelta must NOT trigger M-RoPE when active slots have zero delta.
+    srdelta[1] = 99;
+    srdelta[2] = 0;
+    check(!pass_has_mrope_delta(2, 55, snb, srdelta, 4), "multi-seq ignores stale rdelta and inactive slot srdelta");
+}
+
+void test_bypass_slot_evictions_sync() {
+    using tona::gpu::apply_bypass_slot_evictions;
+    // Layer with 8 experts and 2 VRAM slots initially holding experts 1 (slot 0) and 3 (slot 1).
+    constexpr size_t kMaxE = 8;
+    std::vector<int32_t> host_row(kMaxE, INT32_MIN);
+    std::vector<int32_t> dev_row(kMaxE, INT32_MIN);
+    host_row[1] = dev_row[1] = 0;
+    host_row[3] = dev_row[3] = 1;
+    host_row[5] = dev_row[5] = 100;  // pinned direct-bypass fallback slot
+    std::unordered_map<int, int> owner{{0, 1}, {1, 3}};
+
+    // Host fallback evicts slot 0 (expert 1 -> unpinned INT32_MIN) and slot 1 (expert 3 -> pinned 101), installing
+    // 5, 6.
+    const std::vector<std::pair<int, int>> miss{{5, 0}, {6, 1}};
+    int16_t map_exp[8]{};
+    int32_t map_slot[8]{};
+    const int mn = apply_bypass_slot_evictions(miss, owner, {host_row.data(), kMaxE, map_exp, map_slot},
+                                               [](int old_e) -> int32_t { return old_e == 3 ? 101 : INT32_MIN; });
+
+    check(mn == 4, "emits 2 evictions followed by 2 installs");
+    // Simulate device-side incremental patch on dev_row.
+    for (int i = 0; i < mn; i++) dev_row[static_cast<size_t>(map_exp[i])] = map_slot[i];
+
+    // Host mirror and device map must match identically so a subsequent promote_bypass_misses() upload never reverts.
+    check(host_row == dev_row, "host slot_map_host_ stays identical to patched slot_map_dev_");
+    check(host_row[1] == INT32_MIN && host_row[3] == 101, "evicted experts reverted to fallback slots");
+    check(host_row[5] == 0 && host_row[6] == 1, "newly installed experts mapped to assigned slots");
+    check(owner[0] == 5 && owner[1] == 6, "slot_owner_ updated to newly installed experts");
+
+    // Null host_row (e.g. empty slot_map_host_) still updates owner and mailbox arrays safely.
+    const std::vector<std::pair<int, int>> miss2{{7, 0}};
+    const int mn2 = apply_bypass_slot_evictions(miss2, owner, {nullptr, 0, map_exp, map_slot},
+                                                [](int) -> int32_t { return INT32_MIN; });
+    check(
+        mn2 == 2 && map_exp[0] == 5 && map_slot[0] == INT32_MIN && map_exp[1] == 7 && map_slot[1] == 0 && owner[0] == 7,
+        "handles null host_row safely");
+}
+
 }  // namespace
 
 int main() {
     test_res_norm_war_guard();
     test_mega_blocks_and_ppart();
     test_kolibri_pool_mask_layout();
+    test_pass_has_mrope_delta();
+    test_bypass_slot_evictions_sync();
     std::printf("test_mega_invariants: %s\n", fails ? "FAILED" : "ok");
     return fails ? 1 : 0;
 }

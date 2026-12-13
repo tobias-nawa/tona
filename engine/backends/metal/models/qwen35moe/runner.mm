@@ -374,6 +374,8 @@ void Runner::unstash(const backend::HostSnap& in) {
         std::memcpy(s.st.kv_v[i].b.contents, k, kvb), k += kvb;
     }
     s.snap_tokens = in.tokens, s.snap_pos = in.pos, s.snap = true;
+    s.mtp.on_unstash_reset();
+    s.hlast.clear(), s.hout.clear();
     load_state();
 }
 

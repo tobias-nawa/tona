@@ -100,6 +100,27 @@ void check_response_format_compat(const Request& q) {
         throw std::invalid_argument("response_format: assistant prefill does not match schema");
 }
 
+void read_tools(Request& q, const json& r) {
+    if (!r.contains("tools") || r["tools"].is_null()) return;
+    if (!r["tools"].is_array()) throw std::invalid_argument("tools: expected an array");
+    for (const auto& t : r["tools"]) {
+        if (!t.is_object()) throw std::invalid_argument("tools: expected each entry to be an object");
+        const auto fn_it = t.find("function");
+        const json* target = &t;
+        if (fn_it != t.end()) {
+            if (!fn_it->is_object()) throw std::invalid_argument("tools[].function: expected an object");
+            target = &(*fn_it);
+        }
+        const auto name_it = target->find("name");
+        if (name_it != target->end() && !name_it->is_string())
+            throw std::invalid_argument("tools[].function.name: expected a string");
+        const auto params_it = target->find("parameters");
+        if (params_it != target->end() && !params_it->is_null() && !params_it->is_object())
+            throw std::invalid_argument("tools[].function.parameters: expected an object");
+    }
+    q.tools = r["tools"];
+}
+
 }  // namespace
 
 Request from_openai(const json& r, bool think_default) {
@@ -113,7 +134,7 @@ Request from_openai(const json& r, bool think_default) {
             q.msgs.push_back(std::move(x));
     }
     merge_users(q.msgs);
-    if (r.contains("tools") && r["tools"].is_array()) q.tools = r["tools"];
+    read_tools(q, r);
     read_thinking(q, r, think_default);
     // Without a limit, up to the end of the context as with OpenAI (the server caps it to the free space)
     q.max_tokens = opt(r, "max_completion_tokens", opt(r, "max_tokens", std::numeric_limits<int>::max()));
