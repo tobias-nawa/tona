@@ -331,8 +331,10 @@ func openIndex(dataDir string, eng *engine.Client, st appStores) (*index.Index, 
 	transcriber := &documents.ModelTranscriber{Client: eng}
 	st.docs.Transcriber = transcriber
 	st.sources.Transcriber = transcriber.TranscribeAudio
+	st.sources.Index = sourceIndexAdapter{ix: ix}
 	syncer := index.NewSyncer(ix, st.notes, st.chats)
 	syncer.SetDocuments(docIndexSource{st.docs})
+	syncer.SetSources(st.sources)
 	ctx, stop := context.WithCancel(context.Background())
 	synced := make(chan struct{})
 	go func() { syncer.Run(ctx, searchSyncEvery); close(synced) }()

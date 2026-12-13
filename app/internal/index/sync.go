@@ -5,6 +5,7 @@ package index
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"sync"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
 // NoteSource is the part of the notes store the index reads.
@@ -42,22 +44,31 @@ type DocSource interface {
 	Gen() uint64
 }
 
-// Syncer keeps the index equal to the notes, chats, and documents: at start (which also removes what was deleted while
-// the app did not run), after every change that went through a store, and on a timer for changes made outside the app.
-// A search waits for the first pass and refreshes first when a store reports a change, so the answer is never older
-// than the last save or delete.
-type Syncer struct {
-	Index *Index
-	Notes NoteSource
-	Chats ChatSource // may be nil
-	Docs  DocSource  // may be nil
+// SourceSource is the part of the sources store the index reads (#941).
+type SourceSource interface {
+	List(f sources.Filter) ([]sources.Source, error)
+	PeekText(id string) (string, error)
+	Gen() uint64
+}
 
-	mu       sync.Mutex // one pass at a time
-	noteGen  uint64
-	chatGen  uint64
-	docGen   uint64
-	ready    chan struct{}
-	readyOne sync.Once
+// Syncer keeps the index equal to the notes, chats, documents, and sources: at start (which also removes what was
+// deleted while the app did not run), after every change that went through a store, and on a timer for changes made
+// outside the app. A search waits for the first pass and refreshes first when a store reports a change, so the answer
+// is never older than the last save or delete.
+type Syncer struct {
+	Index   *Index
+	Notes   NoteSource
+	Chats   ChatSource   // may be nil
+	Docs    DocSource    // may be nil
+	Sources SourceSource // may be nil
+
+	mu        sync.Mutex // one pass at a time
+	noteGen   uint64
+	chatGen   uint64
+	docGen    uint64
+	sourceGen uint64
+	ready     chan struct{}
+	readyOne  sync.Once
 }
 
 // NewSyncer returns a syncer; call Run (or Sync) before the first Search.
@@ -70,6 +81,13 @@ func (s *Syncer) SetDocuments(d DocSource) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.Docs = d
+}
+
+// SetSources attaches a sources store to the syncer so shared sources are reconciled in the search index (#941).
+func (s *Syncer) SetSources(src SourceSource) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Sources = src
 }
 
 const externalEditResyncEvery = 5 * time.Minute
@@ -122,7 +140,8 @@ func (s *Syncer) stale() bool {
 	defer s.mu.Unlock()
 	return s.Notes.Gen() != s.noteGen ||
 		(s.Chats != nil && s.Chats.Gen() != s.chatGen) ||
-		(s.Docs != nil && s.Docs.Gen() != s.docGen)
+		(s.Docs != nil && s.Docs.Gen() != s.docGen) ||
+		(s.Sources != nil && s.Sources.Gen() != s.sourceGen)
 }
 
 // Sync makes the index equal to the stores. Purging of replaced text runs in the background (Index.Replace).
@@ -131,12 +150,15 @@ func (s *Syncer) Sync() error {
 	defer s.mu.Unlock()
 	// the generation is read before the stores are, so a change during the pass makes the next search run another
 	ng := s.Notes.Gen()
-	var cg, dg uint64
+	var cg, dg, sg uint64
 	if s.Chats != nil {
 		cg = s.Chats.Gen()
 	}
 	if s.Docs != nil {
 		dg = s.Docs.Gen()
+	}
+	if s.Sources != nil {
+		sg = s.Sources.Gen()
 	}
 	defer s.readyOne.Do(func() { close(s.ready) })
 	err := s.syncNotes()
@@ -146,9 +168,12 @@ func (s *Syncer) Sync() error {
 	if s.Docs != nil {
 		err = errors.Join(err, s.syncDocuments())
 	}
+	if s.Sources != nil {
+		err = errors.Join(err, s.syncSources())
+	}
 	s.Index.Settle()
 	if err == nil {
-		s.noteGen, s.chatGen, s.docGen = ng, cg, dg
+		s.noteGen, s.chatGen, s.docGen, s.sourceGen = ng, cg, dg, sg
 	}
 	return err
 }
@@ -267,6 +292,52 @@ func (s *Syncer) syncDocuments() error {
 		}, false))
 	}
 	return errors.Join(append(errs, s.drop(KindDocument, have))...)
+}
+
+func sourceStampVer(src sources.Source) string {
+	return fmt.Sprintf("%s:%d:%d", src.Name, src.Size, src.Added.UnixNano())
+}
+
+func (s *Syncer) syncSources() error {
+	srcs, err := s.Sources.List(sources.Filter{SharedOnly: true})
+	if err != nil {
+		return err
+	}
+	have, err := s.Index.Versions(KindSource)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, src := range srcs {
+		if !src.HasText || src.IsLocal() {
+			continue
+		}
+		ver := sourceStampVer(src)
+		old, ok := have[src.ID]
+		delete(have, src.ID)
+		if ok && old == ver {
+			continue
+		}
+		text, err := s.Sources.PeekText(src.ID)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) || errors.Is(err, sources.ErrNotFound) {
+				if ok {
+					have[src.ID] = old
+				}
+				continue
+			}
+			errs = append(errs, err)
+			continue
+		}
+		errs = append(errs, s.Index.replace(Doc{
+			Kind:   KindSource,
+			Src:    src.ID,
+			Ver:    ver,
+			Title:  src.Name,
+			Chunks: NoteChunks(text),
+		}, false))
+	}
+	return errors.Join(append(errs, s.drop(KindSource, have))...)
 }
 
 // drop removes the sources the store no longer has.

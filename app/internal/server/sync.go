@@ -207,12 +207,20 @@ func parseNoteSaveOp(op syncpkg.PushOp) (parsedNoteSave, *syncpkg.OpResult) {
 		res := rejectedResult(op.OpID, notePath, "invalid note text")
 		return parsedNoteSave{}, &res
 	}
+	if notes.HasLocalFrontmatter(text) {
+		res := rejectedResult(op.OpID, notePath, "note is local-only")
+		return parsedNoteSave{}, &res
+	}
 	return parsedNoteSave{
 		notePath:   notePath,
 		segs:       segs,
 		text:       text,
 		contentRev: strings.TrimSpace(payload.ContentRev),
 	}, nil
+}
+
+func noteSaveMatchesBase(baseRev, curRev int64, reqContentRev, curContentRev string) bool {
+	return baseRev == curRev || (baseRev == 0 && reqContentRev != "" && reqContentRev == curContentRev)
 }
 
 func (s *api) applyNoteSaveOp(store *syncstore.Store, op syncpkg.PushOp, now time.Time) syncpkg.OpResult {
@@ -226,6 +234,9 @@ func (s *api) applyNoteSaveOp(store *syncstore.Store, op syncpkg.PushOp, now tim
 	actor := notes.Actor{By: "user", Label: "Offline sync"}
 	info, isLocal, err := s.cfg.Notes.PageSyncInfo(req.notePath)
 	if errors.Is(err, notes.ErrNotFound) {
+		if s.cfg.Notes.IsLocal(req.notePath) {
+			return rejectedResult(op.OpID, req.notePath, "note is local-only")
+		}
 		return s.createSyncedNote(store, op.OpID, actor, req.notePath, req.text, now)
 	}
 	if err != nil {
@@ -241,7 +252,7 @@ func (s *api) applyNoteSaveOp(store *syncstore.Store, op syncpkg.PushOp, now tim
 	if err != nil {
 		return rejectedResult(op.OpID, info.Path, "could not read note revision")
 	}
-	if op.BaseRev == curRev || (op.BaseRev == 0 && req.contentRev != "" && req.contentRev == info.ContentRev) {
+	if noteSaveMatchesBase(op.BaseRev, curRev, req.contentRev, info.ContentRev) {
 		saved, saveErr := s.cfg.Notes.SaveAs(actor, info.Path, req.text, info.ContentRev)
 		if saveErr == nil {
 			return s.finishSyncedNoteSave(store, op.OpID, saved.Path, now)
@@ -274,9 +285,12 @@ func (s *api) createSyncedNote(store *syncstore.Store, opID string, actor notes.
 }
 
 func (s *api) finishSyncedNoteSave(store *syncstore.Store, opID, notePath string, now time.Time) syncpkg.OpResult {
-	info, _, err := s.cfg.Notes.PageSyncInfo(notePath)
+	info, isLocal, err := s.cfg.Notes.PageSyncInfo(notePath)
 	if err != nil {
 		return rejectedResult(opID, notePath, "could not read saved note")
+	}
+	if isLocal {
+		return rejectedResult(opID, info.Path, "note is local-only")
 	}
 	rev, err := s.syncNoteRev(store, syncstore.NoteLiveState{
 		Path: info.Path, ContentHash: info.ContentRev, VersionCount: info.VersionCount,
@@ -294,6 +308,9 @@ func (s *api) finishSyncedNoteSave(store *syncstore.Store, opID, notePath string
 }
 
 func (s *api) saveNoteConflictCopy(store *syncstore.Store, req noteConflictReq) syncpkg.OpResult {
+	if notes.HasLocalFrontmatter(req.text) || s.cfg.Notes.IsLocal(req.origPath) {
+		return rejectedResult(req.opID, req.origPath, "note is local-only")
+	}
 	parent := strings.Join(req.segs[:len(req.segs)-1], "/")
 	base := req.segs[len(req.segs)-1]
 	for attempt := 1; attempt <= 99; attempt++ {
@@ -302,6 +319,9 @@ func (s *api) saveNoteConflictCopy(store *syncstore.Store, req noteConflictReq) 
 		if parent != "" {
 			conflictPath = parent + "/" + name
 		}
+		if s.cfg.Notes.IsLocal(conflictPath) {
+			return rejectedResult(req.opID, req.origPath, "note is local-only")
+		}
 		pg, err := s.cfg.Notes.CreatePathAs(req.actor, conflictPath, req.text)
 		if errors.Is(err, notes.ErrExists) {
 			continue
@@ -309,7 +329,11 @@ func (s *api) saveNoteConflictCopy(store *syncstore.Store, req noteConflictReq) 
 		if err != nil {
 			return rejectedResult(req.opID, req.origPath, "could not create conflict copy")
 		}
-		if info, _, infoErr := s.cfg.Notes.PageSyncInfo(pg.Path); infoErr == nil {
+		info, isLocal, infoErr := s.cfg.Notes.PageSyncInfo(pg.Path)
+		if infoErr == nil {
+			if isLocal {
+				return rejectedResult(req.opID, req.origPath, "note is local-only")
+			}
 			_, _ = s.syncNoteRev(store, syncstore.NoteLiveState{
 				Path: info.Path, ContentHash: info.ContentRev, VersionCount: info.VersionCount,
 				UpdatedAt: req.now.UTC().Format(time.RFC3339),

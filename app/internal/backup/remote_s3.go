@@ -219,6 +219,13 @@ type s3UploadedPart struct {
 	ETag       string `xml:"ETag"`
 }
 
+type s3CompleteMultipartResult struct {
+	XMLName  xml.Name `xml:"CompleteMultipartUploadResult"`
+	Location string   `xml:"Location"`
+	Key      string   `xml:"Key"`
+	ETag     string   `xml:"ETag"`
+}
+
 func (t *S3Target) uploadMultipart(ctx context.Context, key string, r io.Reader) error {
 	uploadID, err := t.initMultipart(ctx, key)
 	if err != nil {
@@ -334,8 +341,29 @@ func (t *S3Target) completeMultipart(ctx context.Context, key, uploadID string, 
 		return fmt.Errorf("S3 CompleteMultipartUpload: %w", err)
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	return mapS3StatusBody(resp.StatusCode, "CompleteMultipartUpload", body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return fmt.Errorf("S3 CompleteMultipartUpload: read response: %w", err)
+	}
+	if err := mapS3StatusBody(resp.StatusCode, "CompleteMultipartUpload", body); err != nil {
+		return err
+	}
+	return validateCompleteMultipartBody(body)
+}
+
+func validateCompleteMultipartBody(body []byte) error {
+	trimmed := bytes.TrimSpace(body)
+	if code := parseS3ErrorCode(trimmed); code != "" {
+		return fmt.Errorf("S3 CompleteMultipartUpload: %s", code)
+	}
+	var res s3CompleteMultipartResult
+	if err := xml.Unmarshal(trimmed, &res); err != nil {
+		return fmt.Errorf("S3 CompleteMultipartUpload: unexpected response body: %w", err)
+	}
+	if strings.TrimSpace(res.ETag) == "" && strings.TrimSpace(res.Location) == "" && strings.TrimSpace(res.Key) == "" {
+		return fmt.Errorf("S3 CompleteMultipartUpload: unexpected response body")
+	}
+	return nil
 }
 
 func (t *S3Target) abortMultipart(ctx context.Context, key, uploadID string) {
