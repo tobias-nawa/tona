@@ -9,6 +9,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <stdexcept>
 
 #include "backends/hip/vision/encoder_hip.h"
 
@@ -46,6 +47,7 @@ int main(int argc, char** argv) {
         using namespace tona::vision;
         const Mmproj tower(argv[1]);
         std::ifstream f(argv[2], std::ios::binary);
+        if (!f) throw std::runtime_error(std::string("cannot read ") + argv[2]);
         const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
         const Image img = decode_image(bytes.data(), bytes.size());
         Budget b;

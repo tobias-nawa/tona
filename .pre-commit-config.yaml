@@ -191,6 +191,12 @@ repos:
         entry: python tools/gates/list_iter_move_only.py
         files: ^(engine|installer)/.*\.(cpp|h|hpp|hip|cu|mm)$
 
+      - id: cpp-safety
+        name: C++ snap_fits parity, Windows env/Ctrl+C guards, and checked ifstream reads
+        language: python
+        entry: python tools/gates/cpp_safety.py
+        files: ^(?:engine|installer)/.*\.(?:h|hpp|c|cc|cpp|cu|hip|mm)$
+
       - id: mobile-i18n
         name: mobile localization parity and UI literals (iOS and Android)
         language: python

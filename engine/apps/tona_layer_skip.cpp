@@ -22,6 +22,7 @@
 #include <fstream>
 #include <iterator>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -247,6 +248,7 @@ void full_step(Run& r, std::vector<int32_t>& seq, size_t fed, size_t prompt, std
 
 void run_sequence(Run& r, const tona::Tokenizer& tok, const char* path) {
     std::ifstream f(path, std::ios::binary);
+    if (!f) throw std::runtime_error(std::string("cannot read ") + path);
     std::string text((std::istreambuf_iterator<char>(f)), {});
     std::vector<int32_t> seq = tok.encode(text);
     const size_t P = seq.size();

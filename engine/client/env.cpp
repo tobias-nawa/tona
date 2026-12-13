@@ -196,6 +196,7 @@ std::string Env::refresh_unit() const {
     std::error_code ec;
     if (!fs::exists(unit, ec)) return {};
     std::ifstream in(unit);
+    if (!in) return {};
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     if (text == install::render_unit(root) || text.contains("start --foreground")) return {};
     if (const std::string err = install::write_unit_file(root, dir); !err.empty()) return err;

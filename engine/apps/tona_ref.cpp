@@ -17,6 +17,7 @@
 #include <fstream>
 #include <iterator>
 #include <numeric>
+#include <stdexcept>
 #include <string>
 
 #include "base/nan_guard.h"
@@ -76,6 +77,7 @@ void print_hash(const Options& o, size_t step, const std::vector<float>& logits)
 
 int run_teacher(tona::ref::Oracle& fw, const tona::Tokenizer& tok, const Options& o) {
     std::ifstream f(o.teacher, std::ios::binary);
+    if (!f) throw std::runtime_error(std::string("cannot read ") + o.teacher);
     std::string text((std::istreambuf_iterator<char>(f)), {});
     auto ids = tok.encode(text);
     if ((int)ids.size() > o.max_tokens) ids.resize(o.max_tokens);
