@@ -1597,6 +1597,120 @@
         "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0",
         "text_url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0"
       }
+    },
+    "nemotron-3-diarization": {
+      "name": "Nemotron Diar",
+      "tasks": [
+        "transcription"
+      ],
+      "modeldb": "nemotron-3-diarization",
+      "languages": {
+        "python": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speaker diarization model; coding languages do not apply",
+          "source": "data/modeldb/models/nemotron-3-diarization.json"
+        },
+        "typescript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speaker diarization model; coding languages do not apply",
+          "source": "data/modeldb/models/nemotron-3-diarization.json"
+        },
+        "javascript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speaker diarization model; coding languages do not apply",
+          "source": "data/modeldb/models/nemotron-3-diarization.json"
+        },
+        "rust": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speaker diarization model; coding languages do not apply",
+          "source": "data/modeldb/models/nemotron-3-diarization.json"
+        },
+        "csharp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speaker diarization model; coding languages do not apply",
+          "source": "data/modeldb/models/nemotron-3-diarization.json"
+        },
+        "go": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speaker diarization model; coding languages do not apply",
+          "source": "data/modeldb/models/nemotron-3-diarization.json"
+        },
+        "java": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speaker diarization model; coding languages do not apply",
+          "source": "data/modeldb/models/nemotron-3-diarization.json"
+        },
+        "cpp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speaker diarization model; coding languages do not apply",
+          "source": "data/modeldb/models/nemotron-3-diarization.json"
+        },
+        "php": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speaker diarization model; coding languages do not apply",
+          "source": "data/modeldb/models/nemotron-3-diarization.json"
+        },
+        "dart": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speaker diarization model; coding languages do not apply",
+          "source": "data/modeldb/models/nemotron-3-diarization.json"
+        },
+        "bash": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speaker diarization model; coding languages do not apply",
+          "source": "data/modeldb/models/nemotron-3-diarization.json"
+        }
+      },
+      "strengths": [
+        {
+          "text": "174.2x real-time on CPU (8 threads, 222 MB peak RSS), 100% 2-speaker turn separation",
+          "brief": "174x RT CPU, up to 8 speakers",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+        },
+        {
+          "text": "109 MB Q8_0 GGUF under OpenMDW-1.1 license, pairs with ASR word timestamps for speaker labels",
+          "brief": "109 MB, OpenMDW-1.1",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+        }
+      ],
+      "weaknesses": [
+        {
+          "text": "Maximum 8 distinct speakers per recording; outputs speaker spans only (pair with an ASR model for transcript text)",
+          "brief": "max 8 speakers, diarization only",
+          "basis": "vendor",
+          "source": "data/modeldb/models/nemotron-3-diarization.json"
+        }
+      ],
+      "rates": [
+        {
+          "context_tokens": 0,
+          "prefill_tps": 174.2,
+          "basis": "measured",
+          "note": "174.2x real-time on Ryzen 9 9950X CPU (8 threads, Q8_0, 222 MB peak RSS, 100% 2-speaker turn separation)",
+          "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+        }
+      ],
+      "license": {
+        "text": "OpenMDW-1.1: free to use, license text verified",
+        "verified": true,
+        "source": "data/modeldb/models/nemotron-3-diarization.json",
+        "name": "OpenMDW-1.1",
+        "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization",
+        "text_url": "https://huggingface.co/nvidia/Nemotron-3-Diarization"
+      }
     }
   }
 }

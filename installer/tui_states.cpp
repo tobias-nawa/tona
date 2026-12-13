@@ -239,7 +239,9 @@ bool Wizard::key_review(const Event& e) {
         sync_selection_settings();
         options_changed();
         check_space();
-        return view_ == View::NoSpace ? true : (start_install(), true);
+        if (view_ == View::NoSpace) return true;
+        if (begin_policy_review()) return true;
+        return start_install(), true;
     }
     if (ui::is_back(e)) return back(), true;
     return true;

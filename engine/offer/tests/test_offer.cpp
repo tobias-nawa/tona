@@ -101,12 +101,16 @@ void test_audio_cards() {
     const ModelCard* cohere = model_card("cohere-transcribe-2.0");
     expect(cohere && cohere->listed && cohere->name == "Cohere ASR 2.0" && cohere->size_bytes == 2352361856ULL,
            "Cohere ASR 2.0 card and size");
+    const ModelCard* diar = model_card("nemotron-3-diarization");
+    expect(diar && diar->listed && diar->name == "Nemotron Diar" && diar->size_bytes == 108664384ULL,
+           "Nemotron-3-Diarization card and size");
 }
 
 void test_cards() {
     size_t listed = 0;
     for (const ModelCard& c : model_cards()) listed += c.listed;
-    expect(listed == 9 && model_cards().size() == 9, "nine listed cards (seven LLM + two speech-to-text)");
+    expect(listed == 10 && model_cards().size() == 10,
+           "ten listed cards (seven LLM + two speech-to-text + one speaker diarization)");
     test_v1_cards();
     test_audio_cards();
     expect(model_card("nonsense") == nullptr, "unknown model");

@@ -160,6 +160,7 @@ add_test(NAME tui COMMAND test_tui)
 # The wizard operated by keys: model list, settings, confirm, cancel, the error pages, Windows and Mac machines
 add_executable(test_tui_flows tests/test_tui_flows.cpp)
 target_link_libraries(test_tui_flows PRIVATE tona_setup)
+target_include_directories(test_tui_flows PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine)
 target_compile_options(test_tui_flows PRIVATE ${TONA_WARN_FLAGS})
 add_test(NAME tui_flows COMMAND test_tui_flows)
 # The same wizard in a real terminal: tests/test_tui_pty.py runs it in a pseudo-terminal (Linux and macOS)

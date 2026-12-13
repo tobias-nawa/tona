@@ -235,7 +235,9 @@ void test_mac_plan(const fs::path& dir, const std::string& repo) {
     in::Target t = in::release_target((dir / "root").string());
     const in::Settings s = in::metal_apple_module().recommend(mac(32));
     const std::vector<in::Step> st = in::plan_release_steps({}, s, t, {});
-    EXPECT(st.size() > 3 && st[1].title.contains(s.model));
+    const auto has_model =
+        std::any_of(st.begin(), st.end(), [&](const in::Step& step) { return step.title.contains(s.model); });
+    EXPECT(st.size() > 3 && has_model);
     for (const in::Step& step : st) EXPECT(!step.title.contains("coder-dmt-164"));
     const in::UnitSpec u = in::unit_spec(s, t);
     EXPECT(!u.model_file.empty());

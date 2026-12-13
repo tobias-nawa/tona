@@ -24,13 +24,26 @@ struct RunResult {
     int status = -1;  // exit status of the command (-1: could not start)
     std::string out;  // stdout and stderr
 };
-// Runs a command through sh -c; on_line gets each output line as soon as it is complete (\r also ends a line, so
-// progress bars come through)
+// Runs a command through sh -c (POSIX) or cmd.exe /D /S /C "..." (Windows); on_line gets each output line as soon as
+// it is complete (\r also ends a line, so progress bars come through)
 RunResult run(const std::string& cmd, const std::function<void(const std::string&)>& on_line = {});
+// Runs an executable directly without a shell (execvp on POSIX, CreateProcessW with join_win_cmdline on Windows).
+RunResult run_process(const std::vector<std::string>& argv,
+                      const std::function<void(const std::string&)>& on_line = {});
 // single-quoted word for sh (config files use it too)
 std::string quote(const std::string& s);
 // word for the shell that run() uses: single-quoted for sh, double-quoted for cmd.exe
 std::string shell_arg(const std::string& s);
+// Quotes one argument for cmd.exe /D /S /C "...": wraps in double quotes and strips embedded quotes and line breaks.
+// Prefer run_process(argv) when launching an executable directly (no shell, so '%' and metacharacters stay literal).
+inline std::string quote_cmd_arg(const std::string& s) {
+    std::string out = "\"";
+    for (const char c : s) {
+        if (c != '"' && c != '\r' && c != '\n') out.push_back(c);
+    }
+    out.push_back('"');
+    return out;
+}
 // Quoting matching Microsoft's CommandLineToArgvW rules for CreateProcess command lines
 inline std::string quote_win_arg(const std::string& arg) {
     if (!arg.empty() && arg.find_first_of(" \t\n\v\"") == std::string::npos) return arg;
@@ -63,11 +76,13 @@ inline std::string join_win_cmdline(const std::vector<std::string>& argv) {
     return cmd;
 }
 
+// Raw cmd.exe command line for install::run() on Windows: /D skips AutoRun, /S strips only the outer quotes,
+// preserving embedded double quotes around paths and arguments verbatim.
+inline std::string format_cmd_run_cmdline(const std::string& cmd) { return "cmd.exe /D /S /C \"" + cmd + "\""; }
+
 // Raw cmd.exe command line for CreateProcessW: /D skips AutoRun, /S strips only the outer quotes, preserving
 // embedded double quotes around paths without CommandLineToArgvW backslash escaping.
-inline std::string format_cmd_detached_cmdline(const std::string& script) {
-    return "cmd.exe /D /S /C \"" + script + "\"";
-}
+inline std::string format_cmd_detached_cmdline(const std::string& script) { return format_cmd_run_cmdline(script); }
 
 // Folder of the settings of a release installation: ~/.config/tona, on Windows %LOCALAPPDATA%\tona\config
 std::string config_dir();

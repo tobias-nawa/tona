@@ -133,7 +133,7 @@ std::string set_run_entry(const wchar_t* value_name, const std::string& cmd_line
 std::string set_run_key(const std::string& root, bool on, bool now, const LineFn& out) {
     const std::string launcher = native_path(exe_name(root + "/current/bin/tona"));
     if (std::string err = set_run_entry(kRunValue, "\"" + launcher + "\" start", on); !err.empty()) return err;
-    if (on && now) return run(shell_arg(launcher) + " start", out).status == 0 ? "" : "tona start failed";
+    if (on && now) return run_process({launcher, "start"}, out).status == 0 ? "" : "tona start failed";
     return "";
 }
 

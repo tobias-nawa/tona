@@ -149,8 +149,10 @@ namespace {
 // state for `tona stop`.
 std::string macos_start(const Env& e) {
     return std::format(
-        "mkdir -p {0} && if [ -f {1} ] && kill -0 \"$(cat {1})\" 2>/dev/null; then echo 'already running'; "
-        "else TONA_INSTALL_DIR={2} nohup {3} start --foreground >>{4} 2>&1 </dev/null & fi",
+        "mkdir -p {0} && pid=$(cat {1} 2>/dev/null); name=$(ps -p \"$pid\" -o comm= 2>/dev/null | sed 's#.*/##'); "
+        "if [ -n \"$pid\" ] && kill -0 \"$pid\" 2>/dev/null && "
+        "{{ [ \"$name\" = tona-server ] || [ \"$name\" = tona ]; }}; then echo 'already running'; "
+        "else rm -f {1}; TONA_INSTALL_DIR={2} nohup {3} start --foreground >>{4} 2>&1 </dev/null & fi",
         install::quote(e.state_dir), install::quote(e.server_pid()), install::quote(e.root),
         install::quote(e.launcher()), install::quote(e.server_log()));
 }

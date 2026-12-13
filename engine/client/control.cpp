@@ -3,11 +3,14 @@
 #include "client/control.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <sstream>
 
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
+#include "client/background.h"
 #include "client/settings.h"
 #include "client/views/term.h"
 #include "core/catalog.h"
@@ -58,9 +61,19 @@ public:
     std::string start() override {
         if (const std::string err = policy_gate(); !err.empty()) return err;
         if (const std::string err = env_.refresh_unit(); !err.empty()) return err;
+        if (env_.release && env_.windows && !std::getenv("TONA_START_CMD")) {
+            std::ostringstream bg;
+            return start_background(env_, bg) == 0 ? "" : "start failed: " + last_line(bg.str());
+        }
         return shell(env_.start_command(), "start");
     }
-    std::string stop() override { return shell(env_.stop_command(), "stop"); }
+    std::string stop() override {
+        if (env_.release && env_.windows) {
+            std::ostringstream bg;
+            return stop_background(env_, bg) == 0 ? "" : "stop failed: " + last_line(bg.str());
+        }
+        return shell(env_.stop_command(), "stop");
+    }
 
     std::string restart() override {
         if (const std::string err = policy_gate(); !err.empty()) return err;

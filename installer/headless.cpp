@@ -4,21 +4,59 @@
 // and the same choices as the pages (core/start.h) and runs the steps one by one.
 #include "headless.h"
 
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
 #include <cstdio>
 #include <filesystem>
+#include <format>
+#include <iostream>
 #include <string>
 
+#include "core/catalog.h"
 #include "core/cli_plan.h"
 #include "core/exit_codes.h"
+#include "core/policy/use_policy.h"
 #include "core/release_steps.h"
 #include "core/shell_path.h"
 #include "core/start.h"
 #include "core/sys.h"
 #include "core/win/user_path.h"
+#include "offer/offer.h"
 
 namespace tona::install {
 
 namespace {
+
+bool headless_has_terminal() {
+#ifdef _WIN32
+    return _isatty(_fileno(stdin)) != 0 && _isatty(_fileno(stdout)) != 0;
+#else
+    return isatty(STDIN_FILENO) != 0 && isatty(STDOUT_FILENO) != 0;
+#endif
+}
+
+bool ask_yes_no_tty(const std::string& question) {
+    std::printf("%s [y/N] ", question.c_str());
+    std::fflush(stdout);
+    std::string answer;
+    if (!std::getline(std::cin, answer)) return false;
+    return answer == "y" || answer == "Y" || answer == "yes" || answer == "YES";
+}
+
+std::vector<std::string> model_limitations(const std::string& id) {
+    std::vector<std::string> out;
+    const offer::ModelCard* c = offer::model_card(id);
+    if (!c) return out;
+    for (const offer::Remark& w : c->weaknesses) {
+        const std::string text = w.text.empty() ? w.brief : w.text;
+        if (!text.empty()) out.push_back(text);
+    }
+    return out;
+}
 
 // The exit code of a step that failed: a download has its own, so a script can retry only that
 int failed_code(const Step& st) { return st.title.starts_with("Fetch and verify") ? kExitDownload : kExitFailed; }
@@ -56,6 +94,59 @@ std::string done_text(bool release, bool macos, bool has_app) {
 
 }  // namespace
 
+std::string ensure_headless_policies(const Settings& s, const std::string& models_dir, const ModelSource& src,
+                                     const AcceptIo& io) {
+    for (const std::string& id : models_of(s)) {
+        const CatalogEntry* e = find_entry(id);
+        if (!e) continue;
+        const UsePolicy p = use_policy_of(*e);
+        if (p.url.empty()) continue;
+        if (!io.ask) {
+            if (policy_start_gate(*e, p, models_dir).empty()) continue;
+            return std::format(
+                "{}: the use policy ({}) has not been accepted yet. Run interactively on a terminal "
+                "(or run: tona accept {}), or select another model (for example: tona setup --models ornith --yes).",
+                id, p.url, id);
+        }
+        if (const std::string err = accept_policy(*e, p, models_dir, src, model_limitations(id), io); !err.empty())
+            return err;
+    }
+    return "";
+}
+
+namespace {
+
+bool check_headless_policies(const Settings& s, const Target& t) {
+    AcceptIo policy_io;
+    policy_io.show = [](const std::string& text) {
+        std::fputs(text.c_str(), stdout);
+        std::fflush(stdout);
+    };
+    if (headless_has_terminal()) policy_io.ask = ask_yes_no_tty;
+    if (const std::string err = ensure_headless_policies(s, models_dir_of(t), ModelSource{}, policy_io); !err.empty()) {
+        std::fprintf(stderr, "\ntona setup: %s\n", err.c_str());
+        return false;
+    }
+    return true;
+}
+
+void print_headless_done(const Settings& s, const Target& t, const PathEnv& env) {
+    const std::string bin = t.bin_dir.empty() ? env.home + "/.local/bin" : t.bin_dir;
+    const char* app_name = t.windows ? "tona-app.exe" : "tona-app";
+    const std::filesystem::path app_path = t.release
+                                               ? std::filesystem::path(t.root) / "current" / "bin" / app_name
+                                               : std::filesystem::path(t.repo) / "work" / "build" / "app" / app_name;
+    std::error_code ec;
+    const bool app_found = !t.dir().empty() && std::filesystem::is_regular_file(app_path, ec);
+    std::fputs(done_text(t.release, t.macos, app_found).c_str(), stdout);
+    if (!s.shell) return;
+    for (const std::string& line :
+         t.windows ? user_path_advice(bin, env.path, s.modify_path) : path_advice(env, bin, s.modify_path))
+        std::printf("%s\n", line.c_str());
+}
+
+}  // namespace
+
 int run_headless(const Options& o, const Target& t, bool dry) {
     Start st;
     FlowError err;
@@ -76,21 +167,9 @@ int run_headless(const Options& o, const Target& t, bool dry) {
         std::fprintf(stderr, "\nAborted: fix the errors above first, then run again.\n");
         return code;
     }
+    if (!check_headless_policies(st.settings, t)) return kExitFailed;
     const int r = run_steps(plan.steps, t.dir());
-    if (r == kExitOk) {
-        const std::string bin = t.bin_dir.empty() ? env.home + "/.local/bin" : t.bin_dir;
-        const char* app_name = t.windows ? "tona-app.exe" : "tona-app";
-        const std::filesystem::path app_path =
-            t.release ? std::filesystem::path(t.root) / "current" / "bin" / app_name
-                      : std::filesystem::path(t.repo) / "work" / "build" / "app" / app_name;
-        std::error_code ec;
-        const bool app_found = !t.dir().empty() && std::filesystem::is_regular_file(app_path, ec);
-        std::fputs(done_text(t.release, t.macos, app_found).c_str(), stdout);
-        if (st.settings.shell)
-            for (const std::string& line : t.windows ? user_path_advice(bin, env.path, st.settings.modify_path)
-                                                     : path_advice(env, bin, st.settings.modify_path))
-                std::printf("%s\n", line.c_str());
-    }
+    if (r == kExitOk) print_headless_done(st.settings, t, env);
     return r;
 }
 

@@ -149,7 +149,7 @@ void test_details_page(const std::string& details, const std::string& unit) {
 }
 
 void test_running_page(const std::string& run) {
-    EXPECT(run.contains("Setting up Tona") && run.contains("step 3 of ") && !run.contains("tona setup"));
+    EXPECT(run.contains("Setting up Tona") && run.contains("step 6 of ") && !run.contains("tona setup"));
     EXPECT(run.contains("✓  Download, verify and install the signed release"));
     EXPECT(run.contains("▸  Download and verify: Ornith"));
     EXPECT(std::regex_search(run, std::regex("downloading +[█▒░]+ [0-9]+ %")));

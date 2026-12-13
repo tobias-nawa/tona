@@ -347,7 +347,9 @@ void test_bash_lookup() {
     EXPECT(!in::find_git_bash(R"(C:\Git\cmd\git.exe)", env, [](const std::string&) { return false; }));
     EXPECT(in::windows_step_script("C:\\tona", "just build") == "cd 'C:/tona' || exit 1\njust build\n");
     EXPECT(in::bash_command_line("C:\\Git\\bin\\bash.exe", "C:\\tona\\s.sh") ==
-           "\"\"C:\\Git\\bin\\bash.exe\" \"C:\\tona\\s.sh\"\"");
+           "\"C:\\Git\\bin\\bash.exe\" \"C:\\tona\\s.sh\"");
+    EXPECT(in::format_cmd_run_cmdline(in::bash_command_line("C:\\Git\\bin\\bash.exe", "C:\\tona\\s.sh")) ==
+           "cmd.exe /D /S /C \"\"C:\\Git\\bin\\bash.exe\" \"C:\\tona\\s.sh\"\"");
     EXPECT(in::with_separator("C:\\tona/work/x.bin", '\\') == "C:\\tona\\work\\x.bin");
     EXPECT(in::with_separator("C:\\tona/work", '/') == "C:/tona/work");
     // Shared CommandLineToArgvW quoting helper
@@ -409,6 +411,22 @@ void test_windows_path_steps_and_advice() {
     }
 }
 
+void test_vram_recommendation_respects_doctor_cap() {
+    for (const double gib : {16.0, 24.0}) {
+        in::Hardware amd = radeon_v710();
+        amd.gpus[0].vram_total = static_cast<int64_t>(gib * kGiB);
+        amd.gpus[0].vram_used = 0;  // Windows AMD / headless Linux GPUs report 0 used
+        const in::Settings sa = in::hip_gfx1200_module().recommend(amd);
+        EXPECT(sa.vram_gb <= static_cast<double>(amd.gpus[0].vram_total) / 1e9 - 1.0);
+
+        in::Hardware nv = rtx_pro_6000();
+        nv.gpus[0].vram_total = static_cast<int64_t>(gib * kGiB);
+        nv.gpus[0].vram_used = 0;
+        const in::Settings sn = in::cuda_nvidia_module().recommend(nv);
+        EXPECT(sn.vram_gb <= static_cast<double>(nv.gpus[0].vram_total) / 1e9 - 1.0);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -417,6 +435,7 @@ int main() {
             test_detection_rows();
             test_module();
             test_windows_amd_hip();
+            test_vram_recommendation_respects_doctor_cap();
             test_windows_path_steps_and_advice();
             test_class_of_a_big_machine();
             test_text();

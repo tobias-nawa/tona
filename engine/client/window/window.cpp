@@ -59,6 +59,10 @@ bool is_browser_flag(std::string_view arg) {
            arg.starts_with("-open=");
 }
 
+bool is_tls_cert_flag(std::string_view arg) {
+    return arg == "--tls-cert" || arg == "-tls-cert" || arg.starts_with("--tls-cert=") || arg.starts_with("-tls-cert=");
+}
+
 bool starts_with_icase(std::string_view s, std::string_view prefix) {
     if (s.size() < prefix.size()) return false;
     for (size_t i = 0; i < prefix.size(); i++) {
@@ -86,16 +90,20 @@ bool is_http_or_https_url(std::string_view url) {
 
 std::string_view loopback_origin(std::string_view url) {
     if (url.empty() || has_control_or_space(url)) return {};
-    constexpr std::string_view kIpv4Prefix = "http://127.0.0.1:";
-    constexpr std::string_view kHostPrefix = "http://localhost:";
+    constexpr std::string_view kPrefixes[] = {
+        "http://127.0.0.1:",
+        "http://localhost:",
+        "https://127.0.0.1:",
+        "https://localhost:",
+    };
     size_t prefix_len = 0;
-    if (url.starts_with(kIpv4Prefix)) {
-        prefix_len = kIpv4Prefix.size();
-    } else if (url.starts_with(kHostPrefix)) {
-        prefix_len = kHostPrefix.size();
-    } else {
-        return {};
+    for (const std::string_view prefix : kPrefixes) {
+        if (url.starts_with(prefix)) {
+            prefix_len = prefix.size();
+            break;
+        }
     }
+    if (prefix_len == 0) return {};
     const std::string_view tail = url.substr(prefix_len);
     size_t port_end = 0;
     if (!parse_port(tail, port_end)) return {};
@@ -148,26 +156,44 @@ bool can_open_native(const DisplayEnv& env) {
     return true;
 }
 
-LaunchMode select_launch_mode(const std::vector<std::string>& args, const DisplayEnv& env) {
-    if (!args.empty() && args[0] == "url") return LaunchMode::UrlOnly;
-    if (!args.empty() && args[0] == "backup") return LaunchMode::Passthrough;
+namespace {
+
+struct LaunchFlags {
+    bool passthrough = false;
     bool force_headless = false;
     bool want_headless = false;
     bool want_browser = false;
+    bool has_tls_cert = false;
+};
+
+LaunchFlags scan_launch_flags(const std::vector<std::string>& args) {
+    LaunchFlags f;
     for (const std::string& arg : args) {
-        if (is_help_flag(arg)) return LaunchMode::Passthrough;
-        if (is_server_only_flag(arg)) {
-            force_headless = true;
-        } else if (is_no_open_flag(arg)) {
-            want_headless = true;
-            want_browser = false;
-        } else if (is_browser_flag(arg)) {
-            want_browser = true;
-            want_headless = false;
+        if (is_help_flag(arg)) {
+            f.passthrough = true;
+            return f;
         }
+        if (is_server_only_flag(arg))
+            f.force_headless = true;
+        else if (is_no_open_flag(arg))
+            f.want_headless = true, f.want_browser = false;
+        else if (is_browser_flag(arg))
+            f.want_browser = true, f.want_headless = false;
+        else if (is_tls_cert_flag(arg))
+            f.has_tls_cert = true;
     }
-    if (force_headless || want_headless) return LaunchMode::Headless;
-    if (want_browser) return LaunchMode::Browser;
+    return f;
+}
+
+}  // namespace
+
+LaunchMode select_launch_mode(const std::vector<std::string>& args, const DisplayEnv& env) {
+    if (!args.empty() && args[0] == "url") return LaunchMode::UrlOnly;
+    if (!args.empty() && args[0] == "backup") return LaunchMode::Passthrough;
+    const LaunchFlags f = scan_launch_flags(args);
+    if (f.passthrough) return LaunchMode::Passthrough;
+    if (f.force_headless || f.want_headless) return LaunchMode::Headless;
+    if (f.want_browser || f.has_tls_cert) return LaunchMode::Browser;
     return can_open_native(env) ? LaunchMode::Native : LaunchMode::Browser;
 }
 

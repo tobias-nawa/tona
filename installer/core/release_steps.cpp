@@ -463,6 +463,9 @@ std::string release_platform(const Hardware& h, const Settings& s) {
 std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const Target& t, const ReleaseSources& src) {
     std::vector<Step> st;
     st.push_back(release_step(h, s, t, src));
+    if (s.shell && !t.windows) st.push_back(links_step(t));
+    st.push_back(key_step(s));
+    st.push_back(conf_step(s, t));
     for (const std::string& id : models_of(s)) st.push_back(model_step(t, s, id, src));
     std::vector<std::string> seen_drafters;
     for (const std::string& id : models_of(s)) {
@@ -475,10 +478,7 @@ std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const
         }
     }
     for (const std::string& id : models_of(s)) st.push_back(profile_step(t, id));
-    st.push_back(key_step(s));
-    st.push_back(conf_step(s, t));
     if (s.unit) st.push_back(t.windows ? run_key_step(s, t) : t.macos ? login_agent_step(s, t) : unit_step(s, t));
-    if (s.shell && !t.windows) st.push_back(links_step(t));
     st.push_back(desktop_launcher_step(t));
     return st;
 }
