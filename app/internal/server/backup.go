@@ -137,8 +137,7 @@ func (s *api) backupUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		writeBackupError(w, err)
 		return
 	}
-	applyBackupPatch(&cfg, patch)
-	applyRemoteSecretsPatch(&sec, patch)
+	applyBackupAndSecretsPatch(&cfg, &sec, patch)
 	if err := backup.ValidateConfig(s.cfg.Backup.DataDir(), cfg); err != nil {
 		writeBackupError(w, err)
 		return

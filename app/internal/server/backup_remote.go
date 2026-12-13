@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -123,6 +124,123 @@ func applyRemoteConfigPatch(cfg *backup.Config, patch backupConfigPatch) {
 	}
 }
 
+func applyBackupAndSecretsPatch(cfg *backup.Config, sec *backup.RemoteSecrets, patch backupConfigPatch) {
+	prev := *cfg
+	applyBackupPatch(cfg, patch)
+	clearSecretsOnDestinationChange(prev, *cfg, sec)
+	applyRemoteSecretsPatch(sec, patch)
+}
+
+// clearSecretsOnDestinationChange drops persisted remote credentials whenever a
+// target's server identity or transport security weakens, so stored write-only
+// secrets cannot be redirected to a different host or downgraded endpoint.
+func clearSecretsOnDestinationChange(prev, next backup.Config, sec *backup.RemoteSecrets) {
+	if webdavDestinationChanged(prev.WebDAV, next.WebDAV) {
+		sec.WebDAVPassword = ""
+	}
+	if sftpDestinationChanged(prev.SFTP, next.SFTP) {
+		sec.SFTPPassword = ""
+		sec.SFTPPrivateKey = ""
+		sec.SFTPKeyPassphrase = ""
+	}
+	if s3DestinationChanged(prev.S3, next.S3) {
+		sec.S3SecretKey = ""
+	}
+}
+
+type remoteURLOrigin struct {
+	scheme string
+	host   string
+	port   string
+}
+
+func parseRemoteURLOrigin(raw string) (remoteURLOrigin, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return remoteURLOrigin{}, false
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Scheme == "" || u.Hostname() == "" || u.User != nil {
+		return remoteURLOrigin{}, false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	port := u.Port()
+	if port == "" {
+		switch scheme {
+		case "http":
+			port = "80"
+		case "https":
+			port = "443"
+		}
+	}
+	return remoteURLOrigin{
+		scheme: scheme,
+		host:   strings.ToLower(u.Hostname()),
+		port:   port,
+	}, true
+}
+
+func remoteURLOriginChanged(prevRaw, nextRaw string) bool {
+	prevTrim := strings.TrimSpace(prevRaw)
+	nextTrim := strings.TrimSpace(nextRaw)
+	if prevTrim == "" && nextTrim == "" {
+		return false
+	}
+	prevOrigin, prevOK := parseRemoteURLOrigin(prevTrim)
+	nextOrigin, nextOK := parseRemoteURLOrigin(nextTrim)
+	if !prevOK || !nextOK {
+		return prevTrim != nextTrim
+	}
+	return prevOrigin != nextOrigin
+}
+
+func effectiveWebDAVAuthMode(mode string) string {
+	m := strings.ToLower(strings.TrimSpace(mode))
+	if m == "" {
+		return backup.WebDAVAuthBasic
+	}
+	return m
+}
+
+func webdavDestinationChanged(prev, next backup.WebDAVConfig) bool {
+	if remoteURLOriginChanged(prev.URL, next.URL) {
+		return true
+	}
+	if !prev.AllowInsecureHTTP && next.AllowInsecureHTTP {
+		return true
+	}
+	return effectiveWebDAVAuthMode(prev.AuthMode) != effectiveWebDAVAuthMode(next.AuthMode)
+}
+
+func effectiveSFTPPort(port int) int {
+	if port == 0 {
+		return backup.DefaultSFTPPort
+	}
+	return port
+}
+
+func sftpDestinationChanged(prev, next backup.SFTPConfig) bool {
+	if strings.ToLower(strings.TrimSpace(prev.Host)) != strings.ToLower(strings.TrimSpace(next.Host)) {
+		return true
+	}
+	if effectiveSFTPPort(prev.Port) != effectiveSFTPPort(next.Port) {
+		return true
+	}
+	prevFP := strings.TrimSpace(prev.HostKeyFingerprint)
+	nextFP := strings.TrimSpace(next.HostKeyFingerprint)
+	return prevFP != "" && prevFP != nextFP
+}
+
+func s3DestinationChanged(prev, next backup.S3Config) bool {
+	if remoteURLOriginChanged(prev.Endpoint, next.Endpoint) {
+		return true
+	}
+	if strings.TrimSpace(prev.AccessKey) != strings.TrimSpace(next.AccessKey) {
+		return true
+	}
+	return !prev.AllowInsecureHTTP && next.AllowInsecureHTTP
+}
+
 func applyRemoteSecretsPatch(sec *backup.RemoteSecrets, patch backupConfigPatch) {
 	if patch.ClearRemoteSecrets {
 		*sec = backup.RemoteSecrets{}
@@ -199,8 +317,7 @@ func (s *api) backupRemoteTest(w http.ResponseWriter, r *http.Request) {
 		writeBackupError(w, err)
 		return
 	}
-	applyBackupPatch(&cfg, patch)
-	applyRemoteSecretsPatch(&sec, patch)
+	applyBackupAndSecretsPatch(&cfg, &sec, patch)
 	if !cfg.IsRemote() {
 		writeError(w, http.StatusBadRequest, "invalid_config", "Select S3, WebDAV, or SFTP to test a remote connection.")
 		return
