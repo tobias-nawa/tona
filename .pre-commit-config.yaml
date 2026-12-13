@@ -120,7 +120,7 @@ repos:
         additional_dependencies: ["PyYAML==6.0.4"]
         entry: python tools/gates/dependencies.py
         pass_filenames: false
-        files: ^(.*requirements.*\.txt|.*\.lock|\.pre-commit-config\.yaml|\.github/workflows/.*|.*CMakeLists\.txt|.*\.cmake|toolchain/(models|go|pdfium)\.toml|app/uitest/browser\.lock\.toml|tools/coder_requant/sources\.toml|mobile/android/(.*\.gradle\.kts|gradle/(libs\.versions\.toml|wrapper/gradle-wrapper\.properties))|mobile/ios/(Package\.swift|project\.yml)|.*go\.(mod|sum)|bench/.*Containerfile.*|engine/third_party/.*|docs/contribute/licenses\.md)$
+        files: ^(.*requirements.*\.txt|.*\.lock|\.pre-commit-config\.yaml|\.github/workflows/.*|.*CMakeLists\.txt|.*\.cmake|toolchain/(models|go|pdfium)\.toml|app/uitest/browser\.lock\.toml|tools/coder_requant/sources\.toml|mobile/android/(.*\.gradle(\.kts)?|gradle/(.*\.versions\.toml|wrapper/gradle-wrapper\.properties))|mobile/ios/(Package(@swift-[^/]+)?\.swift|project\.ya?ml)|.*go\.(mod|sum|work(\.sum)?)|bench/.*Containerfile.*|engine/third_party/.*|docs/contribute/licenses\.md)$
 
       # The paths that steer agents and run code stay with the maintainer in .github/CODEOWNERS (tools/gates/codeowners.py).
       - id: codeowners
@@ -128,7 +128,7 @@ repos:
         language: python
         entry: python tools/gates/codeowners.py
         pass_filenames: false
-        files: ^\.github/|(^|/)(?i:(?:agents|claude|gemini|skill)\.md|\.clang-tidy|[._]clang-format|\.?ruff\.toml|pyproject\.toml)$|^(\.claude|\.agents|tools/gates|tools/agent_files)/
+        files: ^\.github/|(^|/)(?i:(?:agents|claude|gemini|skill)\.md|\.clang-tidy|[._]clang-format|\.?ruff\.toml|pyproject\.toml|go\.work(\.sum)?|conftest\.py)$|^(\.claude|\.agents|tools/gates|tools/agent_files|mobile/android/(gradle|buildSrc))/
 
       # Trailer rules of AGENTS.md at commit time; CI checks every commit of a pull request again (check.yml, job commits).
       - id: commit-trailers

@@ -165,6 +165,11 @@ def _check_go_mod(state: _GoModState, sums: str) -> tuple[list[str], list[str]]:
     return names, problems
 
 
+def go_work_file(name: str, _text: str) -> tuple[list[str], list[str]]:
+    """Reject tracked go.work and go.work.sum files so workspace replace directives cannot bypass go.mod/go.sum."""
+    return [], [f"{name}: Go workspace files (`go.work`, `go.work.sum`) are not allowed; pin modules in go.mod/go.sum"]
+
+
 def go_mod_file(name: str, text: str, root: Path) -> tuple[list[str], list[str]]:
     """Required and replaced modules of a go.mod and whether go.sum next to it pins each by hash."""
     sum_path = root / Path(name).parent / "go.sum"

@@ -14,12 +14,14 @@ Every dependency of the build, the tests, the gates and the CI is checked at its
   (entries that say UNPUBLISHED are refused by the downloader and skipped here);
 - `toolchain/go.toml`: a Go version, a SHA-256 of 64 hex digits per archive of that version, a `license`, and every
   tool as `module@vX.Y.Z`;
-- `mobile/android/gradle/libs.versions.toml`: `[versions]` exact release numbers and `[libraries]`/`[plugins]` pinned
+- `mobile/android/gradle/*.versions.toml`: `[versions]` exact release numbers and `[libraries]`/`[plugins]` pinned
   to `[versions]`, an exact version, or a declared BOM in the same catalog;
-- `mobile/android/**/*.gradle.kts`: no hardcoded Maven coordinates or plugin `id(...)` outside `libs.versions.toml`;
+- `mobile/android/**/*.gradle.kts`: no hardcoded Maven coordinates or plugin `id(...)` outside `libs.versions.toml`
+  (Groovy `*.gradle` scripts are rejected);
 - `mobile/android/gradle/wrapper/gradle-wrapper.properties`: `distributionUrl` plus a 64-digit `distributionSha256Sum`;
-- `mobile/ios/Package.swift` and `mobile/ios/project.yml`: remote packages pinned by exact version or 40-char SHA;
-- `go.mod` files: every required module has its `h1:` hash in the `go.sum` next to it;
+- `mobile/ios/Package*.swift` and `mobile/ios/project.y{,a}ml`: remote packages pinned by exact version or 40-char SHA;
+- `go.mod` files: every required module has its `h1:` hash in the `go.sum` next to it (`go.work` and `go.work.sum` are
+  rejected);
 - `engine/third_party/`: every top-level entry is named in its README, with its licence file.
 Each name (package, hook repository, action, fetched project, vendored licence file) must also appear in
 docs/contribute/licenses.md, which is where a reader looks up what ships and under which licence.
@@ -41,8 +43,15 @@ from pathlib import Path
 from common import repo_root, report, tracked_files
 from dependencies_cmake import _strip_cmake_comments as _strip_cmake_comments
 from dependencies_cmake import cmake_file
-from dependencies_go import go_mod_file
-from dependencies_gradle import SHA256, TAG, gradle_build_file, gradle_catalog_file, gradle_wrapper_file
+from dependencies_go import go_mod_file, go_work_file
+from dependencies_gradle import (
+    SHA256,
+    TAG,
+    gradle_build_file,
+    gradle_catalog_file,
+    gradle_groovy_file,
+    gradle_wrapper_file,
+)
 from dependencies_ios import swift_package_file, xcodegen_project_file
 from dependencies_pip import ALLOWED_PIP_INDEX_URLS as ALLOWED_PIP_INDEX_URLS
 from dependencies_pip import pip_file
@@ -299,6 +308,9 @@ def vendored(root: Path) -> tuple[list[str], list[str]]:
     return names, problems
 
 
+SWIFT_MANIFEST = re.compile(r"^mobile/ios/Package(?:@swift-[^/]+)?\.swift$")
+
+
 def is_requirement_file(path: str) -> bool:
     base = Path(path).name
     return ("requirements" in base and base.endswith(".txt")) or base.endswith(".lock")
@@ -309,6 +321,14 @@ def is_containerfile(path: str) -> bool:
     return base == "Containerfile" or base.startswith("Containerfile.")
 
 
+def is_swift_manifest(path: str) -> bool:
+    return SWIFT_MANIFEST.match(path) is not None
+
+
+def is_go_work_file(path: str) -> bool:
+    return Path(path).name in ("go.work", "go.work.sum")
+
+
 EXACT_HANDLERS = {
     ".pre-commit-config.yaml": pre_commit_file,
     "toolchain/models.toml": models_file,
@@ -316,25 +336,38 @@ EXACT_HANDLERS = {
     "toolchain/go.toml": go_toolchain_file,
     "toolchain/pdfium.toml": pdfium_file,
     "app/uitest/browser.lock.toml": browser_lock_file,
-    "mobile/android/gradle/libs.versions.toml": gradle_catalog_file,
     "mobile/android/gradle/wrapper/gradle-wrapper.properties": gradle_wrapper_file,
-    "mobile/ios/Package.swift": swift_package_file,
     "mobile/ios/project.yml": xcodegen_project_file,
+    "mobile/ios/project.yaml": xcodegen_project_file,
 }
+
+
+def _gradle_handler(path: str):
+    if path.startswith("mobile/android/gradle/") and path.endswith(".versions.toml"):
+        return gradle_catalog_file
+    if path.startswith("mobile/android/") and path.endswith(".gradle.kts"):
+        return gradle_build_file
+    if path.startswith("mobile/android/") and path.endswith(".gradle"):
+        return gradle_groovy_file
+    return None
 
 
 def handler(path: str):
     """The parser for a tracked file, or None when it is no dependency source."""
     if exact := EXACT_HANDLERS.get(path):
         return exact
+    if is_go_work_file(path):
+        return go_work_file
     if is_requirement_file(path):
         return pip_file
+    if is_swift_manifest(path):
+        return swift_package_file
     if path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml")):
         return workflow_file
     if path.endswith(("CMakeLists.txt", ".cmake")):
         return cmake_file
-    if path.startswith("mobile/android/") and path.endswith(".gradle.kts"):
-        return gradle_build_file
+    if gradle := _gradle_handler(path):
+        return gradle
     if is_containerfile(path):
         return containerfile
     return None
@@ -351,17 +384,21 @@ def collect(root: Path) -> tuple[list[str], list[str]]:
         ".cmake",
         ".toml",
         ".properties",
+        ".gradle",
         ".gradle.kts",
         "Package.swift",
         "go.mod",
+        "go.work",
+        "go.work.sum",
     )
     files = set(tracked_files(suffixes))
-    files.update(f for f in tracked_files(("",)) if is_containerfile(f))
+    files.update(f for f in tracked_files(("",)) if is_containerfile(f) or is_swift_manifest(f))
     for path in sorted(files):
-        text = (root / path).read_text(encoding="utf-8", errors="replace")
         if path.endswith("go.mod"):
+            text = (root / path).read_text(encoding="utf-8", errors="replace")
             found, bad = go_mod_file(path, text, root)
         elif parse := handler(path):
+            text = (root / path).read_text(encoding="utf-8", errors="replace")
             found, bad = parse(path, text)
         else:
             continue

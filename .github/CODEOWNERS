@@ -40,14 +40,15 @@ SKILL.md                                   @tobias-nawa
 /scripts/sync-labels.sh                    @tobias-nawa
 /mobile/android/gradlew                    @tobias-nawa
 /mobile/android/gradlew.bat                @tobias-nawa
-/mobile/android/gradle/wrapper/            @tobias-nawa
-/mobile/android/build.gradle.kts           @tobias-nawa
-/mobile/android/app/build.gradle.kts       @tobias-nawa
-/mobile/android/settings.gradle.kts        @tobias-nawa
+/mobile/android/gradle/                    @tobias-nawa
+/mobile/android/buildSrc/                  @tobias-nawa
+/mobile/android/**/*.gradle                @tobias-nawa
+/mobile/android/**/*.gradle.kts            @tobias-nawa
 /mobile/android/gradle.properties          @tobias-nawa
-/mobile/android/gradle/libs.versions.toml  @tobias-nawa
 /mobile/ios/project.yml                    @tobias-nawa
+/mobile/ios/project.yaml                   @tobias-nawa
 /mobile/ios/Package.swift                  @tobias-nawa
+/mobile/ios/Package@swift-*.swift          @tobias-nawa
 /mobile/ios/ExportOptions-AppStore.plist   @tobias-nawa
 
 # Updates, installation, releases and the toolchain pins: what users run and what signs it
@@ -125,3 +126,6 @@ mcp.json                                   @tobias-nawa
 .windsurfrules                             @tobias-nawa
 .clinerules                                @tobias-nawa
 .aider*                                    @tobias-nawa
+go.work                                    @tobias-nawa
+go.work.sum                                @tobias-nawa
+conftest.py                                @tobias-nawa

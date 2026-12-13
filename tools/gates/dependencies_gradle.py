@@ -217,6 +217,11 @@ def _strip_kotlin_comments(text: str) -> str:
     return "".join(out)
 
 
+def gradle_groovy_file(name: str, _text: str) -> tuple[list[str], list[str]]:
+    """Reject Groovy .gradle scripts under mobile/android/; the Android build uses Kotlin DSL (.gradle.kts) only."""
+    return [], [f"{name}: Groovy Gradle script is not allowed; use Kotlin DSL (.gradle.kts) and libs.versions.toml"]
+
+
 def gradle_build_file(name: str, text: str) -> tuple[list[str], list[str]]:
     """Reject hardcoded Maven coordinates and external plugins in Gradle Kotlin scripts outside libs.versions.toml."""
     problems: list[str] = []

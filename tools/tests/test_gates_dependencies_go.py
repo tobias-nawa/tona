@@ -62,3 +62,20 @@ def test_go_mod_empty_require_block_and_comments_pass(tmp_path):
     mod = "module example.org/app\n\ngo 1.27.0\n\nrequire (\n\t// comment only\n)\nrequire ( )\n"
     write(tmp_path, "app/go.sum", "")
     assert dependencies.go_mod_file("app/go.mod", mod, tmp_path) == ([], [])
+
+
+@pytest.mark.parametrize("path", ["go.work", "go.work.sum", "app/go.work", "app/go.work.sum"])
+def test_dependencies_rejects_tracked_go_work_files(repo, capsys, path):
+    from conftest import commit_all
+
+    write(repo, "docs/contribute/licenses.md", "MIT\n")
+    write(repo, path, "go 1.27.0\n\nuse ./app\nreplace example.com/a => ./evil\n")
+    commit_all(repo)
+    assert dependencies.main() == 1
+    err = capsys.readouterr().err
+    assert path in err
+    assert "Go workspace files" in err
+
+
+def test_dependencies_ignores_non_go_work_suffix_collision():
+    assert dependencies.handler("docs/not_go.work") is None

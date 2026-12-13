@@ -75,9 +75,11 @@ if [ ! -x "$root/go/bin/go$exe" ]; then
     [ -x "$root/go/bin/go$exe" ] || die "$root is incomplete: remove it and run again"
 fi
 
-# GOROOT from a pre-commit Go environment or a distribution would point the pinned binary at foreign sources
+# GOROOT from a pre-commit Go environment or a distribution would point the pinned binary at foreign sources;
+# GOWORK=off prevents a stray go.work in the repo or a parent directory from overriding go.mod/go.sum
 unset GOROOT
 export GOTOOLCHAIN=local
+export GOWORK=off
 export PATH="$root/go/bin:$PATH"
 if [ "${1:-}" = gofmt ]; then
     shift
