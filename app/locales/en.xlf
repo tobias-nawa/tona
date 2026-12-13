@@ -9191,5 +9191,269 @@
         <source>Create new page</source>
       </segment>
     </unit>
+    <unit id="canvas.type_text">
+      <notes>
+        <note category="context">Canvas widget type label for a text widget.</note>
+      </notes>
+      <segment>
+        <source>Text</source>
+      </segment>
+    </unit>
+    <unit id="canvas.type_table">
+      <notes>
+        <note category="context">Canvas widget type label for a table widget.</note>
+      </notes>
+      <segment>
+        <source>Table</source>
+      </segment>
+    </unit>
+    <unit id="canvas.type_chart">
+      <notes>
+        <note category="context">Canvas widget type label for a chart widget.</note>
+      </notes>
+      <segment>
+        <source>Chart</source>
+      </segment>
+    </unit>
+    <unit id="canvas.type_image">
+      <notes>
+        <note category="context">Canvas widget type label for an image widget.</note>
+      </notes>
+      <segment>
+        <source>Image</source>
+      </segment>
+    </unit>
+    <unit id="canvas.type_audio">
+      <notes>
+        <note category="context">Canvas widget type label for an audio widget.</note>
+      </notes>
+      <segment>
+        <source>Audio</source>
+      </segment>
+    </unit>
+    <unit id="canvas.type_transcript">
+      <notes>
+        <note category="context">Canvas widget type label for a transcript widget.</note>
+      </notes>
+      <segment>
+        <source>Transcript</source>
+      </segment>
+    </unit>
+    <unit id="canvas.type_keypoints">
+      <notes>
+        <note category="context">Canvas widget type label for a key points widget.</note>
+      </notes>
+      <segment>
+        <source>Key points</source>
+      </segment>
+    </unit>
+    <unit id="canvas.hint_text">
+      <notes>
+        <note category="context">Format hint in the Canvas widget editor for text widgets.</note>
+      </notes>
+      <segment>
+        <source>Markdown.</source>
+      </segment>
+    </unit>
+    <unit id="canvas.hint_table">
+      <notes>
+        <note category="context">Format hint in the Canvas widget editor for table widgets.</note>
+      </notes>
+      <segment>
+        <source>First line: column names. Then one line per row. Separate cells with |.</source>
+      </segment>
+    </unit>
+    <unit id="canvas.hint_transcript">
+      <notes>
+        <note category="context">Format hint in the Canvas widget editor for transcript widgets.</note>
+      </notes>
+      <segment>
+        <source>One line per utterance: 12:31 | speaker | text.</source>
+      </segment>
+    </unit>
+    <unit id="canvas.hint_keypoints">
+      <notes>
+        <note category="context">Format hint in the Canvas widget editor for key points widgets.</note>
+      </notes>
+      <segment>
+        <source>One line per point. Start with a timestamp to link to audio: 12:31 | point.</source>
+      </segment>
+    </unit>
+    <unit id="canvas.hint_calculator">
+      <notes>
+        <note category="context">Format hint in the Canvas widget editor for calculator widgets.</note>
+      </notes>
+      <segment>
+        <source>Optional starting formula (e.g. 2450 + 19%). Leave empty for a blank calculator.</source>
+      </segment>
+    </unit>
+    <unit id="canvas.err_table_header">
+      <notes>
+        <note category="context">Validation error when saving a table widget with empty content.</note>
+      </notes>
+      <segment>
+        <source>Write the column names in the first line, separated by |.</source>
+      </segment>
+    </unit>
+    <unit id="canvas.err_transcript_line">
+      <notes>
+        <note category="context">Validation error when a transcript widget line cannot be parsed. Preserve {line}.</note>
+      </notes>
+      <segment>
+        <source>Write each line as: 12:31 | speaker | text. Could not read: {line}</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_not_finite">
+      <notes>
+        <note category="context">Calculator error when an expression evaluates to infinity or NaN.</note>
+      </notes>
+      <segment>
+        <source>Result is not a finite number</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_invalid_number">
+      <notes>
+        <note category="context">Calculator error when a number literal is malformed. Preserve {value}.</note>
+      </notes>
+      <segment>
+        <source>Invalid number "{value}"</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_positive_required">
+      <notes>
+        <note category="context">Calculator error when log or ln receives a non-positive argument. Preserve {name}.</note>
+      </notes>
+      <segment>
+        <source>{name} requires a positive number</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_sqrt_negative">
+      <notes>
+        <note category="context">Calculator error when sqrt receives a negative number.</note>
+      </notes>
+      <segment>
+        <source>sqrt requires a non-negative number</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_round_args">
+      <notes>
+        <note category="context">Calculator error when round receives invalid arguments.</note>
+      </notes>
+      <segment>
+        <source>round expects 1 argument or (value, integer digits -12..12)</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_pow_args">
+      <notes>
+        <note category="context">Calculator error when pow does not receive 2 arguments.</note>
+      </notes>
+      <segment>
+        <source>pow expects 2 arguments</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_one_arg">
+      <notes>
+        <note category="context">Calculator error when a unary math function does not receive 1 argument. Preserve {name}.</note>
+      </notes>
+      <segment>
+        <source>{name} expects 1 argument</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_min_one_arg">
+      <notes>
+        <note category="context">Calculator error when min or max is called with zero arguments. Preserve {name}.</note>
+      </notes>
+      <segment>
+        <source>{name} expects at least 1 argument</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_unknown_func">
+      <notes>
+        <note category="context">Calculator error when an unknown function name is called. Preserve {name}.</note>
+      </notes>
+      <segment>
+        <source>Unknown function "{name}"</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_max_depth">
+      <notes>
+        <note category="context">Calculator error when parentheses or calls exceed the nesting limit. Preserve {max}.</note>
+      </notes>
+      <segment>
+        <source>Expression nesting exceeds max depth {max}</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_div_zero">
+      <notes>
+        <note category="context">Calculator error when dividing by zero.</note>
+      </notes>
+      <segment>
+        <source>Division by zero</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_incomplete">
+      <notes>
+        <note category="context">Calculator error when an expression ends unexpectedly.</note>
+      </notes>
+      <segment>
+        <source>Incomplete expression</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_unexpected_char">
+      <notes>
+        <note category="context">Calculator error when an unexpected character appears in an expression. Preserve {char}.</note>
+      </notes>
+      <segment>
+        <source>Unexpected character "{char}"</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_missing_paren">
+      <notes>
+        <note category="context">Calculator error when a closing parenthesis is missing.</note>
+      </notes>
+      <segment>
+        <source>Missing closing parenthesis</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_no_ans">
+      <notes>
+        <note category="context">Calculator error when ans is used without a previous result.</note>
+      </notes>
+      <segment>
+        <source>No previous result for ans</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_unknown_ident">
+      <notes>
+        <note category="context">Calculator error when an unknown identifier appears in an expression. Preserve {name}.</note>
+      </notes>
+      <segment>
+        <source>Unknown identifier "{name}"</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_empty">
+      <notes>
+        <note category="context">Calculator error when evaluating an empty expression.</note>
+      </notes>
+      <segment>
+        <source>Expression is empty</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_too_long">
+      <notes>
+        <note category="context">Calculator error when an expression exceeds the character limit. Preserve {max}.</note>
+      </notes>
+      <segment>
+        <source>Expression exceeds {max} characters</source>
+      </segment>
+    </unit>
+    <unit id="calc.err_invalid">
+      <notes>
+        <note category="context">Generic fallback calculator error message.</note>
+      </notes>
+      <segment>
+        <source>Invalid expression</source>
+      </segment>
+    </unit>
   </file>
 </xliff>

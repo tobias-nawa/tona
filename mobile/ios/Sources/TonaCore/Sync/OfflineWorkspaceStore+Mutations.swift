@@ -9,7 +9,11 @@ public enum OfflineWorkspaceError: Error, Equatable, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .noteBodyNotLoaded(let path):
-            return "Note body is not loaded yet for \(path)."
+            return L10n.t(
+                "error.offline.noteBodyNotLoaded",
+                language: L10n.systemDefault(),
+                args: ["path": path]
+            )
         }
     }
 }

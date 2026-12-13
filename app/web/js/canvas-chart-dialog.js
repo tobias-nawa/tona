@@ -30,7 +30,14 @@ export class ChartDialogHelper {
     this.insertTarget = null;
     this.chat = null;
     this.onInserted = null;
+    this.sourceSeq = 0;
+    this.sheetSeq = 0;
     this.wire();
+  }
+
+  cancelPendingLoads() {
+    this.sourceSeq += 1;
+    this.sheetSeq += 1;
   }
 
   wire() {
@@ -51,23 +58,37 @@ export class ChartDialogHelper {
   }
 
   async loadSources(editing) {
+    const seq = ++this.sourceSeq;
+    this.sheetSeq += 1;
     const select = $("wgt-source");
-    const { sources } = await sourcesApi.list("", "");
-    const sheets = sources.filter((s) => SHEET_EXT.test(s.name));
-    const opts = sheets.map((s) => new Option(s.name, s.id));
-    select.replaceChildren(new Option(t("canvas.chart_choose_spreadsheet"), ""), ...opts);
-    const spec = editing?.content?.chart?.spec || null;
-    if (spec?.source && !spec.source.startsWith("doc:")) {
-      select.value = spec.source;
-    } else if (!editing && sheets.length === 1) {
-      select.value = sheets[0].id;
-    }
-    this.applySpecDefaults(spec);
-    if (select.value) {
-      await this.loadSheets(select.value, spec);
-    } else {
-      this.sheetsMeta = [];
-      this.populateColumns(spec);
+    try {
+      const { sources } = await sourcesApi.list("", "");
+      if (seq !== this.sourceSeq || $("wgt-type").value !== "chart") {
+        return;
+      }
+      const sheets = sources.filter((s) => SHEET_EXT.test(s.name));
+      const opts = sheets.map((s) => new Option(s.name, s.id));
+      select.replaceChildren(new Option(t("canvas.chart_choose_spreadsheet"), ""), ...opts);
+      const spec = editing?.content?.chart?.spec || null;
+      if (spec?.source && !spec.source.startsWith("doc:")) {
+        select.value = spec.source;
+      } else if (!editing && sheets.length === 1) {
+        select.value = sheets[0].id;
+      }
+      this.applySpecDefaults(spec);
+      if (select.value) {
+        await this.loadSheets(select.value, spec);
+      } else {
+        this.sheetsMeta = [];
+        $("wgt-chart-sheet").replaceChildren();
+        this.populateColumns(spec);
+      }
+    } catch (err) {
+      if (seq !== this.sourceSeq || $("wgt-type").value !== "chart") {
+        return;
+      }
+      $("wgt-error").textContent = err.message || String(err);
+      $("wgt-error").hidden = false;
     }
   }
 
@@ -80,13 +101,18 @@ export class ChartDialogHelper {
   }
 
   async loadSheets(sourceId, spec) {
+    const seq = ++this.sheetSeq;
     if (!sourceId) {
       this.sheetsMeta = [];
+      $("wgt-chart-sheet").replaceChildren();
       this.populateColumns(spec);
       return;
     }
     try {
       const res = await sourcesApi.sheets(sourceId);
+      if (seq !== this.sheetSeq || $("wgt-type").value !== "chart" || $("wgt-source").value !== sourceId) {
+        return;
+      }
       this.sheetsMeta = res.sheets || [];
       const sel = $("wgt-chart-sheet");
       sel.replaceChildren(...this.sheetsMeta.map((sh) => new Option(sh.name, sh.name)));
@@ -95,6 +121,9 @@ export class ChartDialogHelper {
       }
       this.populateColumns(spec);
     } catch (err) {
+      if (seq !== this.sheetSeq || $("wgt-type").value !== "chart" || $("wgt-source").value !== sourceId) {
+        return;
+      }
       $("wgt-error").textContent = err.message || String(err);
       $("wgt-error").hidden = false;
     }

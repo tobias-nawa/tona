@@ -4,6 +4,7 @@
 package dev.tona.mobile.data
 
 import android.os.Build
+import dev.tona.mobile.R
 import dev.tona.mobile.sync.SyncDeltaResponse
 import dev.tona.mobile.sync.SyncOperation
 import dev.tona.mobile.sync.SyncPushResponse
@@ -48,6 +49,7 @@ class TonaClient(
     private val octetMedia = "application/octet-stream".toMediaType()
     private val lanGuard = PrivateLanCleartextInterceptor(baseHttpUrl)
     private val reauthLock = Any()
+    @Volatile internal var stringProvider: (Int) -> String = { "" }
 
     // Refuse HTTP redirects and register the cleartext guard on both app and network layers (TONA-2026-12-A2-005).
     private val client = OkHttpClient.Builder()
@@ -65,9 +67,7 @@ class TonaClient(
         .build()
 
     fun currentCookie(): String = cookieHeader
-
     fun currentDeviceToken(): String? = deviceToken
-
     fun currentDeviceId(): String? = deviceId
 
     suspend fun exchangePairingToken(
@@ -352,7 +352,7 @@ class TonaClient(
         val devToken = obj["device_token"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
         val devId = obj["device_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
         if (cookiePair.isEmpty() && devToken == null) {
-            throw TonaApiException(resp.code, "Server did not return a session cookie or device token.")
+            throw localizedApiError(resp.code, R.string.error_api_missing_session_token, stringProvider)
         }
         if (cookiePair.isNotEmpty()) cookieHeader = cookiePair
         if (devToken != null) deviceToken = devToken
@@ -405,7 +405,7 @@ class TonaClient(
         }
         return when (val outcome = attemptSilentDeviceReauth(attemptedCookie, attemptedToken)) {
             ReauthOutcome.Refreshed -> executeCancellableCall(httpClient, buildRequest, useResponse)
-            ReauthOutcome.Revoked -> throw TonaApiException(401, "Device access was revoked. Pair this device again.")
+            ReauthOutcome.Revoked -> throw localizedApiError(401, R.string.error_api_device_revoked, stringProvider)
             is ReauthOutcome.TransientFailure -> throw TonaApiException(outcome.code, outcome.message)
         }
     }
@@ -493,7 +493,6 @@ class TonaClient(
     private fun ensureSuccess(resp: Response) = ensureHttpSuccess(resp)
 
     companion object {
-        internal fun defaultDeviceName(): String =
-            runCatching { Build.MODEL?.takeIf { it.isNotBlank() } }.getOrNull() ?: "Android"
+        internal fun defaultDeviceName(): String = runCatching { Build.MODEL?.takeIf { it.isNotBlank() } }.getOrNull() ?: "Android"
     }
 }

@@ -4,7 +4,7 @@
 import { canvasApi as api, sourcesApi } from "./api.js";
 import { evalCalc, parsePrevAnswer } from "./calc-eval.js";
 import { ChartDialogHelper, chartSlug, currentTheme } from "./canvas-chart-dialog.js";
-import { HINTS, decode, encode } from "./canvas-codec.js";
+import { decode, encode, widgetHint } from "./canvas-codec.js";
 import { bodyNode, el, header, typeName } from "./canvas-view.js";
 import { formatDateTime, onLocaleChange, t } from "./i18n.js";
 
@@ -21,6 +21,7 @@ export class Canvas {
     this.widgets = [];
     this.deleted = [];
     this.editing = null;
+    this.sourceSeq = 0;
     this.chartHelper = new ChartDialogHelper();
     this.wire();
     onLocaleChange(() => this.chat && this.draw());
@@ -40,6 +41,10 @@ export class Canvas {
       $(id).addEventListener("click", () => this.openDeleted());
     }
     $("canvas-sheet")?.addEventListener("close", () => this.draw());
+    $("wgt-dialog")?.addEventListener("close", () => {
+      this.sourceSeq += 1;
+      this.chartHelper.cancelPendingLoads();
+    });
     $("wgt-type").addEventListener("change", () => this.fields());
     $("wgt-cancel").addEventListener("click", () => $("wgt-dialog").close());
     $("wgt-form").addEventListener("submit", (ev) => {
@@ -312,8 +317,11 @@ export class Canvas {
     const media = type === "image" || type === "audio";
     const isChart = type === "chart";
     const isClock = type === "clock";
+    const needsMediaSource = media || type === "transcript";
+    this.sourceSeq += 1;
+    this.chartHelper.cancelPendingLoads();
     $("wgt-body-row").hidden = media || isChart || isClock;
-    $("wgt-source-row").hidden = !(media || isChart || type === "transcript");
+    $("wgt-source-row").hidden = !(needsMediaSource || isChart);
     $("wgt-caption-row").hidden = !media;
     $("wgt-chart-fields").hidden = !isChart;
     if (isChart) {
@@ -325,15 +333,21 @@ export class Canvas {
       $("wgt-hint").textContent = t("canvas.hint_clock");
       return;
     }
-    $("wgt-hint").textContent = HINTS[type] || t("canvas.hint_choose_source");
-    this.sources(type);
+    $("wgt-hint").textContent = widgetHint(type);
+    if (needsMediaSource) {
+      this.sources(type);
+    }
   }
 
   async sources(type) {
+    const seq = ++this.sourceSeq;
     const select = $("wgt-source");
     const want = type === "image" ? IMAGE : AUDIO;
     try {
       const { sources } = await sourcesApi.list("", "");
+      if (seq !== this.sourceSeq || $("wgt-type").value !== type) {
+        return;
+      }
       const options = sources.filter((s) => want.test(s.name)).map((s) => new Option(s.name, s.id));
       const none = new Option(t(type === "transcript" ? "canvas.no_audio" : "canvas.choose_file"), "");
       select.replaceChildren(none, ...options);
@@ -341,6 +355,9 @@ export class Canvas {
         select.value = this.editing.content.source;
       }
     } catch (err) {
+      if (seq !== this.sourceSeq || $("wgt-type").value !== type) {
+        return;
+      }
       $("wgt-error").textContent = err.message;
       $("wgt-error").hidden = false;
     }
@@ -350,10 +367,10 @@ export class Canvas {
     this.editing = widget;
     $("wgt-error").hidden = true;
     $("wgt-heading").textContent = widget
-      ? t("canvas.edit_widget_heading", { type: typeName[widget.type].toLowerCase() })
+      ? t("canvas.edit_widget_heading", { type: typeName(widget.type) })
       : t("canvas.add_widget_heading");
     const type = $("wgt-type");
-    type.replaceChildren(...TYPES.map((tp) => new Option(typeName[tp], tp)));
+    type.replaceChildren(...TYPES.map((tp) => new Option(typeName(tp), tp)));
     type.value = widget ? widget.type : "text";
     type.disabled = widget !== null;
     $("wgt-title").value = widget ? widget.title : "";
@@ -457,7 +474,7 @@ export class Canvas {
     $("wgt-history-title").textContent = t("canvas.deleted_widgets");
     const rows = this.deleted.map((w) => {
       const row = el("li", "vrow");
-      row.append(el("span", "", `${w.title} (${typeName[w.type].toLowerCase()})`));
+      row.append(el("span", "", `${w.title} (${typeName(w.type)})`));
       const back = el("button", "textlink", t("canvas.restore"));
       back.type = "button";
       back.addEventListener("click", async () => {

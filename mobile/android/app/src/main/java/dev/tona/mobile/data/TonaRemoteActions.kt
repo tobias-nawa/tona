@@ -19,6 +19,7 @@ internal object TonaRemoteActions {
         store: SessionStore,
         state: MutableStateFlow<TonaUiState>,
         syncEngine: SyncEngine? = null,
+        stringProvider: (Int) -> String = { "" },
         onRevoked: () -> Unit = {},
     ): TonaClient = TonaClient(
         baseUrl = session.baseUrl,
@@ -45,17 +46,18 @@ internal object TonaRemoteActions {
             }
             state.update { TonaStateReducers.clearWorkspaceFields(it).copy(authRevoked = true) }
         },
-    )
+    ).also { it.stringProvider = stringProvider }
 
     suspend fun pairWithHost(
         config: PairingConfig,
         store: SessionStore,
         state: MutableStateFlow<TonaUiState>,
         syncEngine: SyncEngine? = null,
+        stringProvider: (Int) -> String = { "" },
         onRevoked: () -> Unit = {},
     ): Result<Pair<TonaClient, StoredSession>> = suspendRunCatching {
         val info = config.info
-        val candidate = TonaClient(info.baseUrl)
+        val candidate = TonaClient(info.baseUrl).also { it.stringProvider = stringProvider }
         val token = info.token
         val auth = if (token != null) {
             candidate.exchangePairingToken(token)
@@ -72,7 +74,7 @@ internal object TonaRemoteActions {
             deviceToken = auth.deviceToken,
             deviceId = auth.deviceId,
         )
-        val wired = buildClient(session, store, state, syncEngine, onRevoked)
+        val wired = buildClient(session, store, state, syncEngine, stringProvider, onRevoked)
         wired to session
     }
 
@@ -90,12 +92,13 @@ internal object TonaRemoteActions {
         store: SessionStore,
         syncEngine: SyncEngine,
         state: MutableStateFlow<TonaUiState>,
+        stringProvider: (Int) -> String = { "" },
         onRevoked: () -> Unit = {},
     ): TonaClient? {
         val wasOfflineDemo = state.value.offlineDemo
         val previousBaseUrl = state.value.server.baseUrl.trimEnd('/')
         state.update { it.copy(isBusy = true, errorMessage = null, authRevoked = false) }
-        val result = pairWithHost(config, store, state, syncEngine, onRevoked)
+        val result = pairWithHost(config, store, state, syncEngine, stringProvider, onRevoked)
         return result.fold(
             onSuccess = { (candidate, session) ->
                 val nextBaseUrl = config.info.baseUrl.trimEnd('/')
@@ -132,7 +135,10 @@ internal object TonaRemoteActions {
                 candidate
             },
             onFailure = { err ->
-                state.update { it.copy(isBusy = false, errorMessage = err.message ?: config.connectionFailed) }
+                val msg = (err as? TonaApiException)?.resolveMessage(stringProvider)?.ifBlank { null }
+                    ?: err.message
+                    ?: config.connectionFailed
+                state.update { it.copy(isBusy = false, errorMessage = msg) }
                 null
             },
         )

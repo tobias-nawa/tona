@@ -33,6 +33,17 @@
     <string name="sync_error_prefix">Sync error: %1$s</string>
     <string name="sync_conflict_copy_notice">Concurrent edit saved as conflict copy: %1$s</string>
     <string name="sync_rejected_op_notice">Skipped invalid sync change: %1$s</string>
+    <string name="sync_op_too_large">Operation exceeds 4 MiB push limit.</string>
+    <string name="sync_payload_too_large">Payload too large (HTTP 413).</string>
+    <string name="error_pairing_empty_url">Server URL is empty.</string>
+    <string name="error_pairing_malformed_url">Malformed server URL.</string>
+    <string name="error_pairing_unsupported_scheme">Only http and https URLs are supported.</string>
+    <string name="error_pairing_missing_host">Server host is missing.</string>
+    <string name="error_pairing_public_http_blocked">Cleartext HTTP is only allowed on private LAN addresses. Use HTTPS for public hosts.</string>
+    <string name="error_pairing_missing_token">QR code is missing a valid pairing token.</string>
+    <string name="error_pairing_invalid_token">Pairing token format is invalid.</string>
+    <string name="error_api_missing_session_token">Server did not return a session cookie or device token.</string>
+    <string name="error_api_device_revoked">Device access was revoked. Pair this device again.</string>
     <string name="offline_host_required">Requires connection to your Tona host (LAN or VPN)</string>
     <string name="upload_queued_badge">Queued for upload when back on LAN/VPN</string>
     <string name="pending_uploads_heading">Queued uploads</string>

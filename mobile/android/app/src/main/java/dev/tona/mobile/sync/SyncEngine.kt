@@ -3,6 +3,7 @@
 
 package dev.tona.mobile.sync
 
+import dev.tona.mobile.R
 import dev.tona.mobile.data.ChatThread
 import dev.tona.mobile.data.DocumentItem
 import dev.tona.mobile.data.NoteItem
@@ -35,6 +36,7 @@ class SyncEngine(
     private val connectivity: ConnectivityObserver,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val stringProvider: (Int) -> String = { "" },
 ) {
     private val syncMutex = Mutex()
     private val stateMutex = Mutex()
@@ -275,7 +277,8 @@ class SyncEngine(
             if (batch.size == 1 &&
                 SyncWireMappers.encodedPushBodyByteSize(clientId, batch) > MAX_SERVER_PUSH_BODY_BYTES
             ) {
-                quarantineOutboxOp(batch.single(), "Operation exceeds 4 MiB push limit", gen)
+                val reason = runCatching { stringProvider(R.string.sync_op_too_large) }.getOrNull().orEmpty().ifBlank { "4 MiB" }
+                quarantineOutboxOp(batch.single(), reason, gen)
                 batchCap = MAX_PUSH_BATCH_SIZE
                 continue
             }
@@ -287,7 +290,8 @@ class SyncEngine(
                     if (batch.size > 1) {
                         batchCap = (batch.size / 2).coerceAtLeast(1)
                     } else {
-                        quarantineOutboxOp(batch.single(), err.message.orEmpty().ifBlank { "HTTP 413 payload too large" }, gen)
+                        val fallback = runCatching { stringProvider(R.string.sync_payload_too_large) }.getOrNull().orEmpty().ifBlank { "HTTP 413" }
+                        quarantineOutboxOp(batch.single(), err.message.orEmpty().ifBlank { fallback }, gen)
                         batchCap = MAX_PUSH_BATCH_SIZE
                     }
                     continue

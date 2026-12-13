@@ -55,7 +55,14 @@ internal class AuthCoordinator(
         )
         val saved = bootstrap.session
         if (saved != null) {
-            val live = TonaRemoteActions.buildClient(saved, store, host.state, syncEngine, onRevoked = ::handleAuthRevoked)
+            val live = TonaRemoteActions.buildClient(
+                saved,
+                store,
+                host.state,
+                syncEngine,
+                onRevoked = ::handleAuthRevoked,
+                stringProvider = host::str,
+            )
             host.client = live
             syncEngine.attachTransport(live)
             if (host.state.value.isLocked) {
@@ -201,7 +208,8 @@ internal class AuthCoordinator(
     fun pairWithUrl(rawUrl: String, displayName: String? = null, onPaired: () -> Unit) {
         val parsed = PairingUrl.parse(rawUrl, requireToken = false)
         if (parsed is PairingParseResult.Invalid) {
-            host.state.update { it.copy(errorMessage = parsed.reason) }
+            val message = host.str(parsed.error.messageResId).ifBlank { parsed.reason }
+            host.state.update { it.copy(errorMessage = message) }
             return
         }
         val info = (parsed as PairingParseResult.Valid).value
@@ -216,7 +224,14 @@ internal class AuthCoordinator(
                 connectionFailed = host.str(R.string.connection_failed),
                 pairedBannerOf = host.pairedBannerOf,
             )
-            val paired = TonaRemoteActions.completePairing(config, store, syncEngine, host.state, onRevoked = ::handleAuthRevoked)
+            val paired = TonaRemoteActions.completePairing(
+                config,
+                store,
+                syncEngine,
+                host.state,
+                stringProvider = host::str,
+                onRevoked = ::handleAuthRevoked,
+            )
             if (paired != null) {
                 stopDiscovery()
                 host.client = paired

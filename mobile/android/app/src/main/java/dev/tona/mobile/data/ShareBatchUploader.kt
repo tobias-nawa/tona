@@ -28,6 +28,7 @@ internal object ShareBatchUploader {
         session: StoredSession,
         sessionStore: SessionStore,
         syncEngine: SyncEngine,
+        stringProvider: (Int) -> String = { "" },
         onRevoked: () -> Unit = {},
     ): TonaClient = TonaClient(
         baseUrl = session.baseUrl,
@@ -50,7 +51,7 @@ internal object ShareBatchUploader {
             sessionStore.notifyAuthRevoked()
             onRevoked()
         },
-    )
+    ).also { it.stringProvider = stringProvider }
 
     suspend fun wipeSessionAndWorkspace(
         sessionStore: SessionStore,

@@ -3,6 +3,8 @@
 
 package dev.tona.mobile.data
 
+import androidx.annotation.StringRes
+import dev.tona.mobile.R
 import java.net.URI
 
 data class ParsedPairingUrl(
@@ -19,10 +21,23 @@ data class ParsedPairingUrl(
         get() = if (isHttps) "HTTPS" else "LAN"
 }
 
+enum class PairingError(@get:StringRes val messageResId: Int) {
+    EMPTY_URL(R.string.error_pairing_empty_url),
+    MALFORMED_URL(R.string.error_pairing_malformed_url),
+    UNSUPPORTED_SCHEME(R.string.error_pairing_unsupported_scheme),
+    MISSING_HOST(R.string.error_pairing_missing_host),
+    PUBLIC_HTTP_BLOCKED(R.string.error_pairing_public_http_blocked),
+    MISSING_TOKEN(R.string.error_pairing_missing_token),
+    INVALID_TOKEN(R.string.error_pairing_invalid_token),
+}
+
 sealed interface PairingParseResult {
     data class Valid(val value: ParsedPairingUrl) : PairingParseResult
 
-    data class Invalid(val reason: String) : PairingParseResult
+    data class Invalid(
+        val error: PairingError,
+        val reason: String = error.name,
+    ) : PairingParseResult
 }
 
 object PairingUrl {
@@ -35,33 +50,31 @@ object PairingUrl {
     fun parse(rawInput: String, requireToken: Boolean = false): PairingParseResult {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) {
-            return PairingParseResult.Invalid("Server URL is empty.")
+            return PairingParseResult.Invalid(PairingError.EMPTY_URL)
         }
         val normalized = if ("://" in trimmed) trimmed else "http://$trimmed"
         val uri = try {
             URI(normalized)
         } catch (_: Exception) {
-            return PairingParseResult.Invalid("Malformed server URL.")
+            return PairingParseResult.Invalid(PairingError.MALFORMED_URL)
         }
         val scheme = uri.scheme?.lowercase() ?: ""
         if (scheme != "http" && scheme != "https") {
-            return PairingParseResult.Invalid("Only http and https URLs are supported.")
+            return PairingParseResult.Invalid(PairingError.UNSUPPORTED_SCHEME)
         }
         val host = uri.host?.lowercase()?.trimEnd('.')
-            ?: return PairingParseResult.Invalid("Server host is missing.")
+            ?: return PairingParseResult.Invalid(PairingError.MISSING_HOST)
         val isHttps = scheme == "https"
         if (!isHttps && !isPrivateLanHost(host)) {
-            return PairingParseResult.Invalid(
-                "Cleartext HTTP is only allowed on private LAN addresses. Use HTTPS for public hosts.",
-            )
+            return PairingParseResult.Invalid(PairingError.PUBLIC_HTTP_BLOCKED)
         }
         val port = normalizePort(scheme, uri.port)
         val token = extractToken(uri.rawFragment)
         if (requireToken && token == null) {
-            return PairingParseResult.Invalid("QR code is missing a valid pairing token.")
+            return PairingParseResult.Invalid(PairingError.MISSING_TOKEN)
         }
         if (uri.rawFragment != null && uri.rawFragment.contains("token=") && token == null) {
-            return PairingParseResult.Invalid("Pairing token format is invalid.")
+            return PairingParseResult.Invalid(PairingError.INVALID_TOKEN)
         }
         val portPart = if (port != null) ":$port" else ""
         val baseUrl = "$scheme://$host$portPart"
