@@ -164,7 +164,9 @@ func TestS3UnknownSizeMultipartAndAbortOnCanceledContext(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodPost && q.Has("uploadId"):
 			completeCalled.Add(1)
+			w.Header().Set("Content-Type", "application/xml")
 			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, `<CompleteMultipartUploadResult><ETag>"etag-final"</ETag></CompleteMultipartUploadResult>`)
 		case r.Method == http.MethodDelete && q.Has("uploadId"):
 			abortCalled.Add(1)
 			w.WriteHeader(http.StatusNoContent)

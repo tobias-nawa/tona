@@ -31,6 +31,22 @@ func (d docIndexSource) DocStamps() ([]index.DocStamp, error) {
 func (d docIndexSource) PageTexts(id string) ([]string, error) { return d.s.PageTexts(id) }
 func (d docIndexSource) Gen() uint64                           { return d.s.Gen() }
 
+type sourceIndexAdapter struct{ ix *index.Index }
+
+func (a sourceIndexAdapter) Put(id, name, text string) error {
+	return a.ix.Replace(index.Doc{
+		Kind:   index.KindSource,
+		Src:    id,
+		Ver:    "live",
+		Title:  name,
+		Chunks: index.NoteChunks(text),
+	})
+}
+
+func (a sourceIndexAdapter) Purge(id string) error {
+	return a.ix.Remove(index.KindSource, id)
+}
+
 type scheduleDeadlineSink struct{ s *schedule.Store }
 
 func (k scheduleDeadlineSink) SyncDocumentDeadline(docID, title, details string, dueDate time.Time) error {

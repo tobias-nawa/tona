@@ -196,12 +196,42 @@ func (d *documentsSyncDomain) CollectBounded(store *syncstore.Store, since, maxR
 	return nil
 }
 
-type chatsSyncDomain struct{ api *api }
+type chatsSyncDomain struct {
+	api         *api
+	sharedChats []syncpkg.ChatSyncItem
+	chatsLoaded bool
+}
 
 func (d *chatsSyncDomain) Name() string      { return "chats" }
 func (d *chatsSyncDomain) OpKinds() []string { return nil }
 func (d *chatsSyncDomain) ApplyOp(_ *syncstore.Store, op syncpkg.PushOp, _ string, _ time.Time) syncpkg.OpResult {
 	return rejectedResult(op.OpID, op.EntityID, "unsupported op kind")
+}
+
+func isAllLocalChat(c chats.Chat) bool {
+	if len(c.Messages) == 0 {
+		return false
+	}
+	for _, m := range c.Messages {
+		if !m.IsLocal() && m.Role != chats.RoleCompact {
+			return false
+		}
+	}
+	return true
+}
+
+func syncChatTitle(c chats.Chat) string {
+	if len(c.Messages) == 0 || !c.Messages[0].IsLocal() {
+		return c.Title
+	}
+	auto := chats.TitleFrom(c.Messages[0].Content)
+	if c.Title == auto {
+		return chats.DefaultTitle
+	}
+	if cleaned, err := chats.CleanTitle(auto); err == nil && c.Title == cleaned {
+		return chats.DefaultTitle
+	}
+	return c.Title
 }
 
 func (d *chatsSyncDomain) Reconcile(store *syncstore.Store) error {
@@ -218,8 +248,19 @@ func (d *chatsSyncDomain) Reconcile(store *syncstore.Store) error {
 	}
 	metas := cs.List()
 	liveFPs := make(map[string]string, len(metas))
+	shared := make([]syncpkg.ChatSyncItem, 0, len(metas))
 	for _, m := range metas {
-		liveFPs[m.ID] = m.Title + "|" + m.Updated.UTC().Format(time.RFC3339Nano)
+		c, err := cs.Get(m.ID)
+		if err != nil || isAllLocalChat(c) {
+			continue
+		}
+		title := syncChatTitle(c)
+		liveFPs[m.ID] = title + "|" + m.Updated.UTC().Format(time.RFC3339Nano)
+		shared = append(shared, syncpkg.ChatSyncItem{
+			ID:        m.ID,
+			Title:     title,
+			UpdatedAt: m.Updated.UTC().Format(time.RFC3339),
+		})
 	}
 	if _, err := store.ReconcileEntities("chat", liveFPs); err != nil {
 		return err
@@ -227,11 +268,14 @@ func (d *chatsSyncDomain) Reconcile(store *syncstore.Store) error {
 	if !st.chatsOK || st.chatsPtr != cs || gen >= st.chatsGen {
 		st.chatsPtr, st.chatsGen, st.chatsOK = cs, gen, true
 	}
+	d.sharedChats = shared
+	d.chatsLoaded = true
 	return nil
 }
 
 func (d *chatsSyncDomain) CollectBounded(store *syncstore.Store, since, maxRev int64, resp *syncpkg.PullResponse) error {
-	if d.api.cfg.Chats == nil {
+	cs := d.api.cfg.Chats
+	if cs == nil {
 		return nil
 	}
 	liveRevs, deletedIDs, err := store.EntitiesSinceBounded("chat", since, maxRev)
@@ -243,20 +287,40 @@ func (d *chatsSyncDomain) CollectBounded(store *syncstore.Store, since, maxRev i
 	}
 	out := make([]syncpkg.ChatSyncItem, 0, len(liveRevs)+len(deletedIDs))
 	if len(liveRevs) > 0 {
-		for _, m := range d.api.cfg.Chats.List() {
-			if _, ok := liveRevs[m.ID]; !ok {
-				continue
-			}
-			out = append(out, syncpkg.ChatSyncItem{
-				ID: m.ID, Title: m.Title, UpdatedAt: m.Updated.UTC().Format(time.RFC3339),
-			})
-		}
+		out = append(out, d.collectLiveChats(cs, liveRevs)...)
 	}
 	for _, id := range deletedIDs {
 		out = append(out, syncpkg.ChatSyncItem{ID: id, Deleted: true})
 	}
 	resp.Chats = out
 	return nil
+}
+
+func (d *chatsSyncDomain) collectLiveChats(cs *chats.Store, liveRevs map[string]int64) []syncpkg.ChatSyncItem {
+	out := make([]syncpkg.ChatSyncItem, 0, len(liveRevs))
+	if d.chatsLoaded {
+		for _, item := range d.sharedChats {
+			if _, ok := liveRevs[item.ID]; ok {
+				out = append(out, item)
+			}
+		}
+		return out
+	}
+	for _, m := range cs.List() {
+		if _, ok := liveRevs[m.ID]; !ok {
+			continue
+		}
+		c, err := cs.Get(m.ID)
+		if err != nil || isAllLocalChat(c) {
+			continue
+		}
+		out = append(out, syncpkg.ChatSyncItem{
+			ID:        m.ID,
+			Title:     syncChatTitle(c),
+			UpdatedAt: m.Updated.UTC().Format(time.RFC3339),
+		})
+	}
+	return out
 }
 
 type todosSyncDomain struct{ api *api }

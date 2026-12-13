@@ -91,8 +91,8 @@ func (s *Store) saveScopesLocked() error {
 	return nil
 }
 
-// hasLocalFrontmatter reports whether a Markdown page opens with YAML frontmatter declaring `scope: local`.
-func hasLocalFrontmatter(text string) bool {
+// HasLocalFrontmatter reports whether a Markdown page opens with YAML frontmatter declaring `scope: local`.
+func HasLocalFrontmatter(text string) bool {
 	if !strings.HasPrefix(text, "---\n") && !strings.HasPrefix(text, "---\r\n") {
 		return false
 	}
@@ -146,7 +146,7 @@ func (s *Store) hasFrontmatterLocalAncestorLocked(segs []string) bool {
 		next := append(cur, seg)
 		if file, err := s.exists(fileOf(next)); err == nil && file {
 			cur = next
-			if text, rerr := s.readText(cur); rerr == nil && hasLocalFrontmatter(text) {
+			if text, rerr := s.readText(cur); rerr == nil && HasLocalFrontmatter(text) {
 				return true
 			}
 			continue
@@ -165,7 +165,7 @@ func (s *Store) hasFrontmatterLocalAncestorLocked(segs []string) bool {
 		}
 		cur = append(cur, matched.name)
 		if matched.file {
-			if text, rerr := s.readText(cur); rerr == nil && hasLocalFrontmatter(text) {
+			if text, rerr := s.readText(cur); rerr == nil && HasLocalFrontmatter(text) {
 				return true
 			}
 		}
@@ -174,7 +174,7 @@ func (s *Store) hasFrontmatterLocalAncestorLocked(segs []string) bool {
 }
 
 func (s *Store) effectiveScopeLocked(p string, segs []string, text string) string {
-	if hasLocalFrontmatter(text) || s.hasSidecarLocalLocked(p) {
+	if HasLocalFrontmatter(text) || s.hasSidecarLocalLocked(p) {
 		return ScopeLocal
 	}
 	if len(segs) > 1 && s.hasFrontmatterLocalAncestorLocked(segs[:len(segs)-1]) {

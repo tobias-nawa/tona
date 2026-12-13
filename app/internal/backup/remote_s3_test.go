@@ -26,16 +26,18 @@ import (
 )
 
 type fakeS3Server struct {
-	mu          sync.Mutex
-	accessKey   string
-	secretKey   string
-	region      string
-	bucket      string
-	maxKeys     int
-	objects     map[string][]byte
-	uploads     map[string]map[int][]byte
-	uploadSeq   int
-	verifySigV4 bool
+	mu           sync.Mutex
+	accessKey    string
+	secretKey    string
+	region       string
+	bucket       string
+	maxKeys      int
+	objects      map[string][]byte
+	uploads      map[string]map[int][]byte
+	aborted      []string
+	completeHook func(w http.ResponseWriter, key, uploadID string) bool
+	uploadSeq    int
+	verifySigV4  bool
 }
 
 func newFakeS3Server(t *testing.T, accessKey, secretKey, region, bucket string) (*httptest.Server, *fakeS3Server) {
@@ -209,6 +211,12 @@ func (f *fakeS3Server) handleCompleteMultipart(w http.ResponseWriter, key string
 		return
 	}
 	f.mu.Lock()
+	hook := f.completeHook
+	f.mu.Unlock()
+	if hook != nil && hook(w, key, id) {
+		return
+	}
+	f.mu.Lock()
 	parts, ok := f.uploads[id]
 	if !ok {
 		f.mu.Unlock()
@@ -219,15 +227,22 @@ func (f *fakeS3Server) handleCompleteMultipart(w http.ResponseWriter, key string
 	for _, p := range req.Parts {
 		assembled.Write(parts[p.PartNumber])
 	}
-	f.objects[key] = assembled.Bytes()
+	raw := assembled.Bytes()
+	f.objects[key] = raw
 	delete(f.uploads, id)
 	f.mu.Unlock()
+	sum := sha256.Sum256(raw)
+	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(http.StatusOK)
+	_, _ = fmt.Fprintf(w, `<CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Location>/%s/%s</Location><Bucket>%s</Bucket><Key>%s</Key><ETag>"%s"</ETag></CompleteMultipartUploadResult>`,
+		f.bucket, key, f.bucket, key, hex.EncodeToString(sum[:8]))
 }
 
 func (f *fakeS3Server) handleAbortMultipart(w http.ResponseWriter, q map[string][]string) {
+	id := q["uploadId"][0]
 	f.mu.Lock()
-	delete(f.uploads, q["uploadId"][0])
+	delete(f.uploads, id)
+	f.aborted = append(f.aborted, id)
 	f.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
 }
