@@ -60,7 +60,7 @@ internal class WorkspaceCoordinator(
             return
         }
         streamJob = host.launchSession {
-            TonaRemoteActions.streamLiveMessage(activeClient, syncEngine, prompt, host.state, host.streamingText)
+            TonaRemoteActions.streamLiveMessage(activeClient, syncEngine, prompt, host.state, host.streamingText, host::str)
         }
     }
 

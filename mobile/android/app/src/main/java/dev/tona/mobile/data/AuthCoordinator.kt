@@ -248,8 +248,13 @@ internal class AuthCoordinator(
         syncEngine.setOfflineOverride(null)
         val banner = host.str(if (revokeAll) R.string.signed_out_all_banner else R.string.signed_out_banner)
         host.scope.launch {
-            TonaRemoteActions.signOutAndClear(activeClient, revokeAll, syncEngine, store, host.state, banner)
+            TonaRemoteActions.clearLocalSignOutState(syncEngine, store, host.state, banner)
             if (enableNsdDiscovery) startDiscovery()
+            if (activeClient != null) {
+                host.scope.launch {
+                    TonaRemoteActions.revokeRemoteBestEffort(activeClient, revokeAll)
+                }
+            }
         }
     }
 }

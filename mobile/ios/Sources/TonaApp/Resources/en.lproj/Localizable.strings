@@ -62,6 +62,7 @@
 
 "chat.placeholder" = "Message tona\U2026";
 "chat.sources" = "Sources";
+"chat.citationPage" = "{title} (p. {page})";
 "chat.title" = "Chats";
 "chat.searchPlaceholder" = "Search chats\U2026";
 "chat.newChat" = "New chat";
@@ -130,6 +131,7 @@
 "docs.scan" = "Scan";
 "docs.previewTitle" = "Page 1 preview";
 "docs.previewSub" = "Tap to open pinch-zoom viewer";
+"docs.pagesWithExt" = "{n} pp \U00b7 {ext}";
 "docs.summary" = "Summary";
 "docs.noSummary" = "No summary extracted yet.";
 "docs.lineItems" = "Extracted line items";
@@ -203,6 +205,8 @@
 "error.api.httpStatus" = "Server returned HTTP {code}.";
 "error.api.invalidResponse" = "Invalid HTTP response.";
 "error.api.invalidStream" = "Invalid stream response.";
+"error.stream.contextTooLong" = "Context limit reached.";
+"error.stream.failed" = "Stream failed.";
 "error.api.invalidServer" = "Invalid server response.";
 "error.api.redirectBlocked" = "HTTP redirects are blocked to protect session credentials.";
 "error.api.pairingRedirectBlocked" = "HTTP redirects are blocked during pairing.";

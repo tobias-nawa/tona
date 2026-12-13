@@ -11,6 +11,7 @@ from audit_965_views import AUDIT_965
 from audit_977_views import AUDIT_977
 from audit_987_views import AUDIT_987
 from audit_997_views import AUDIT_997
+from audit_1007_views import AUDIT_1007
 from backup_views import BACKUP
 from batch_jobs_views import BATCH_JOBS
 from calc_views import CALC
@@ -480,4 +481,5 @@ ALL = [
     *AUDIT_977,
     *AUDIT_987,
     *AUDIT_997,
+    *AUDIT_1007,
 ]

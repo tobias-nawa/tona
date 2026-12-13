@@ -52,19 +52,9 @@ class TonaClient(
     @Volatile internal var stringProvider: (Int) -> String = { "" }
 
     // Refuse HTTP redirects and register the cleartext guard on both app and network layers (TONA-2026-12-A2-005).
-    private val client = OkHttpClient.Builder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .addInterceptor(lanGuard)
-        .addNetworkInterceptor(lanGuard)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
-        .build()
-
-    private val streamClient = client.newBuilder()
-        .readTimeout(0, TimeUnit.SECONDS)
-        .build()
+    private val client = buildHardenedHttpClient(lanGuard)
+    private val streamClient = client.newBuilder().readTimeout(0, TimeUnit.SECONDS).build()
+    private val signOutClient = buildSignOutHttpClient(client, SIGN_OUT_TIMEOUT_MS)
 
     fun currentCookie(): String = cookieHeader
     fun currentDeviceToken(): String? = deviceToken
@@ -120,12 +110,12 @@ class TonaClient(
         var fallbackToSession = currentId == null
         if (currentId != null) {
             val deviceReq = requestBuilder(apiUrl("api", "devices", currentId), mutating = true).delete().build()
-            val code = suspendRunCatching { client.newCall(deviceReq).execute().use { it.code } }.getOrNull()
+            val code = suspendRunCatching { executeCancellableCall(signOutClient, { deviceReq }) { it.code } }.getOrNull()
             if (code == 404 || code == 405) fallbackToSession = true
         }
         if (fallbackToSession) {
             val req = requestBuilder(apiUrl("api", "session"), mutating = true).delete().build()
-            suspendRunCatching { client.newCall(req).execute().close() }
+            suspendRunCatching { executeCancellableCall(signOutClient, { req }) { Unit } }
         }
         clearCredentials()
     }
@@ -134,7 +124,7 @@ class TonaClient(
         val req = requestBuilder(apiUrl("api", "sessions", "revoke-all"), mutating = true)
             .post("{}".toRequestBody(jsonMedia))
             .build()
-        val ok = suspendRunCatching { client.newCall(req).execute().use { it.isSuccessful } }.getOrDefault(false)
+        val ok = suspendRunCatching { executeCancellableCall(signOutClient, { req }) { it.isSuccessful } }.getOrDefault(false)
         clearCredentials()
         ok
     }
@@ -160,23 +150,23 @@ class TonaClient(
         postJson(apiUrl("api", "models", "use"), buildJsonObject { put("id", modelId) }.toString())
     }
 
-    suspend fun listChats(): List<ChatThread> = withContext(Dispatchers.IO) { TonaJsonMappers.parseChatList(getJson(apiUrl("api", "chats"))) }
+    suspend fun listChats(): List<ChatThread> = withContext(Dispatchers.IO) { TonaJsonMappers.parseChatList(getJson(apiUrl("api", "chats")), stringProvider) }
 
     suspend fun createChat(title: String): ChatThread = withContext(Dispatchers.IO) {
-        TonaJsonMappers.parseChatDetail(postJson(apiUrl("api", "chats"), buildJsonObject { put("title", title) }.toString()))
+        TonaJsonMappers.parseChatDetail(postJson(apiUrl("api", "chats"), buildJsonObject { put("title", title) }.toString()), stringProvider)
     }
 
     suspend fun getChat(chatId: String): ChatThread = withContext(Dispatchers.IO) {
-        val chat = TonaJsonMappers.parseChatDetail(getJson(apiUrl("api", "chats", chatId)))
+        val chat = TonaJsonMappers.parseChatDetail(getJson(apiUrl("api", "chats", chatId)), stringProvider)
         chat.copy(widgets = suspendRunCatching { getCanvas(chatId) }.getOrDefault(emptyList()))
     }
 
-    suspend fun getCanvas(chatId: String): List<CanvasWidget> = withContext(Dispatchers.IO) { TonaJsonMappers.parseCanvasWidgets(getJson(apiUrl("api", "chats", chatId, "canvas"))) }
+    suspend fun getCanvas(chatId: String): List<CanvasWidget> = withContext(Dispatchers.IO) { TonaJsonMappers.parseCanvasWidgets(getJson(apiUrl("api", "chats", chatId, "canvas")), stringProvider) }
 
     suspend fun updateCalculatorWidget(request: CalculatorUpdateRequest): CanvasWidget.Calculator? = withContext(Dispatchers.IO) {
         val url = apiUrl("api", "chats", request.chatId, "canvas", request.widgetId)
         val obj = putJson(url, TonaJsonMappers.encodeCalculatorUpdateBody(request))
-        TonaJsonMappers.parseWidget(obj) as? CanvasWidget.Calculator
+        TonaJsonMappers.parseWidget(obj, stringProvider) as? CanvasWidget.Calculator
     }
 
     suspend fun streamMessage(
@@ -185,7 +175,7 @@ class TonaClient(
         onDelta: (String) -> Unit,
     ): String = withContext(Dispatchers.IO) {
         val payload = buildJsonObject { put("content", content) }.toString()
-        val accumulator = SseDeltaAccumulator(onDelta = onDelta)
+        val accumulator = SseDeltaAccumulator(onDelta = onDelta, stringProvider = stringProvider)
         withAutoReauth(
             httpClient = streamClient,
             buildRequest = {
@@ -331,7 +321,7 @@ class TonaClient(
                 lastError = e
             }
         }
-        throw lastError ?: TonaApiException(404, "Transcription endpoint unavailable.")
+        throw lastError ?: localizedApiError(404, R.string.error_api_transcription_unavailable, stringProvider)
     }
 
     /**
@@ -443,8 +433,13 @@ class TonaClient(
                 ReauthOutcome.Revoked
             } else {
                 val obj = TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
-                val msg = obj["message"]?.jsonPrimitive?.contentOrNull
-                    ?: "Server returned HTTP ${resp.code} during session refresh."
+                val msg = obj["message"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
+                    ?: formatLocalizedInt(
+                        R.string.error_api_session_refresh_http,
+                        resp.code,
+                        stringProvider,
+                        "Server returned HTTP ${resp.code} during session refresh.",
+                    )
                 ReauthOutcome.TransientFailure(resp.code, msg)
             }
         }
@@ -493,6 +488,7 @@ class TonaClient(
     private fun ensureSuccess(resp: Response) = ensureHttpSuccess(resp)
 
     companion object {
+        internal const val SIGN_OUT_TIMEOUT_MS = 4_000L
         internal fun defaultDeviceName(): String = runCatching { Build.MODEL?.takeIf { it.isNotBlank() } }.getOrNull() ?: "Android"
     }
 }

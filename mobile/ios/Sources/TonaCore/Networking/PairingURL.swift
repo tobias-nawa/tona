@@ -157,6 +157,8 @@ public enum PairingPolicy: Sendable {
         return prevOrigin != nextOrigin
     }
 
+    public static let signOutRevocationTimeoutNanoseconds: UInt64 = 4_000_000_000
+
     /// Clears persisted credentials and wipes local offline state before entering Demo mode or
     /// after session revocation so paired workspace data and outbox mutations stay isolated.
     public static func clearSessionAndWorkspace(
@@ -165,6 +167,36 @@ public enum PairingPolicy: Sendable {
     ) async {
         try? sessionStore.clear()
         try? await offlineStore.reset()
+    }
+
+    /// Wipes local credentials and offline workspace immediately, then fires best-effort
+    /// server-side revocation in a detached task bounded by `revocationTimeoutNanoseconds`.
+    @discardableResult
+    public static func signOutLocallyAndRevokeInBackground(
+        sessionStore: SessionStoreProtocol,
+        offlineStore: OfflineWorkspaceStore,
+        outgoingClient: TonaClientProtocol?,
+        revokeAll: Bool,
+        revocationTimeoutNanoseconds: UInt64 = signOutRevocationTimeoutNanoseconds
+    ) async -> Task<Void, Never>? {
+        await clearSessionAndWorkspace(sessionStore: sessionStore, offlineStore: offlineStore)
+        guard let outgoingClient else { return nil }
+        return Task.detached(priority: .utility) {
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    if revokeAll {
+                        _ = try? await outgoingClient.revokeAllSessions()
+                    } else {
+                        try? await outgoingClient.signOut()
+                    }
+                }
+                group.addTask {
+                    try? await Task.sleep(nanoseconds: revocationTimeoutNanoseconds)
+                }
+                _ = await group.next()
+                group.cancelAll()
+            }
+        }
     }
 }
 

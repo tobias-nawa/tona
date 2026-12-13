@@ -40,6 +40,8 @@ export class BackupPanel {
     this.dialogSourceFile = "";
     this.dialogSourceIsRemote = false;
     this.verified = false;
+    this.verifiedTarget = null;
+    this.verifySeq = 0;
     this.lastCfg = null;
     this.remote = new BackupRemoteForm(
       (kind) => this.syncEncryptionForTarget(kind),
@@ -93,6 +95,7 @@ export class BackupPanel {
   }
 
   wireRestoreDialog() {
+    $("backup-restore-dialog")?.addEventListener("close", () => this.resetVerification());
     $("backup-restore-cancel")?.addEventListener("click", () => $("backup-restore-dialog").close());
     $("backup-restore-switch-file")?.addEventListener("click", () => this.setDialogSource("", false));
     $("backup-restore-file")?.addEventListener("change", () => this.resetVerification());
@@ -329,6 +332,7 @@ export class BackupPanel {
   }
 
   openRestoreDialog(filename, isRemote = false, autoVerify = false) {
+    this.verifySeq += 1;
     this.setDialogSource(filename || "", isRemote);
     $("backup-restore-pass").value = "";
     $("backup-restore-file").value = "";
@@ -353,42 +357,69 @@ export class BackupPanel {
     this.resetVerification();
   }
 
+  currentRestoreTarget() {
+    return {
+      sourceFile: this.dialogSourceFile,
+      isRemote: this.dialogSourceIsRemote,
+      file: this.dialogSourceFile ? null : ($("backup-restore-file").files?.[0] || null),
+      pass: $("backup-restore-pass").value,
+    };
+  }
+
+  targetsMatch(a, b) {
+    return Boolean(a && b)
+      && a.sourceFile === b.sourceFile
+      && a.isRemote === b.isRemote
+      && a.file === b.file
+      && a.pass === b.pass;
+  }
+
   resetVerification() {
+    this.verifySeq += 1;
     this.verified = false;
+    this.verifiedTarget = null;
     $("backup-verify-summary").hidden = true;
     $("backup-restore-confirm").disabled = true;
+    $("backup-verify-btn").disabled = false;
     $("backup-restore-done").hidden = true;
     this.setDialogError("");
   }
 
   async verifyArchive() {
+    const seq = ++this.verifySeq;
+    this.verified = false;
+    this.verifiedTarget = null;
     this.setDialogError("");
     $("backup-verify-summary").hidden = true;
     $("backup-restore-confirm").disabled = true;
-    const pass = $("backup-restore-pass").value;
-    const file = $("backup-restore-file").files?.[0] || null;
-    if (!this.dialogSourceFile && !file) {
+    const target = this.currentRestoreTarget();
+    if (!target.sourceFile && !target.file) {
       this.setDialogError(t("backup.err_choose_file"));
       return;
     }
     const btn = $("backup-verify-btn");
     btn.disabled = true;
     try {
-      const res = await this.callVerifyAPI(file, pass);
+      const res = await this.callVerifyAPI(target);
+      if (seq !== this.verifySeq || !$("backup-restore-dialog").open) return;
+      if (!this.targetsMatch(target, this.currentRestoreTarget())) return;
       this.renderVerifySummary(res);
-      this.verified = true;
-      $("backup-restore-confirm").disabled = false;
+      const ok = Boolean(res && res.db_checks_ok);
+      this.verified = ok;
+      this.verifiedTarget = ok ? target : null;
+      $("backup-restore-confirm").disabled = !ok;
     } catch (err) {
+      if (seq !== this.verifySeq || !$("backup-restore-dialog").open) return;
       this.setDialogError(err?.message || t("backup.err_verify"));
     } finally {
-      btn.disabled = false;
+      if (seq === this.verifySeq) btn.disabled = false;
     }
   }
 
-  callVerifyAPI(file, pass) {
-    if (!this.dialogSourceFile) return backupApi.verifyUpload(file, pass);
-    if (this.dialogSourceIsRemote) return backupApi.verifyRemoteFile(this.dialogSourceFile, pass);
-    return backupApi.verifyFolderFile(this.dialogSourceFile, pass);
+  callVerifyAPI(target) {
+    if (!target.sourceFile) return backupApi.verifyUpload(target.file, target.pass);
+    if (target.isRemote) return backupApi.verifyRemoteFile(target.sourceFile, target.pass);
+    return backupApi.verifyFolderFile(target.sourceFile, target.pass);
   }
 
   renderVerifySummary(res) {
@@ -402,28 +433,31 @@ export class BackupPanel {
   }
 
   async confirmRestore() {
-    if (!this.verified) return;
+    const target = this.currentRestoreTarget();
+    if (!this.verified || !this.targetsMatch(this.verifiedTarget, target)) {
+      this.resetVerification();
+      return;
+    }
     this.setDialogError("");
-    const pass = $("backup-restore-pass").value;
-    const file = $("backup-restore-file").files?.[0] || null;
     const btn = $("backup-restore-confirm");
     btn.disabled = true;
     try {
-      const res = await this.callRestoreAPI(file, pass);
+      const res = await this.callRestoreAPI(target);
       $("backup-restore-done-files").textContent = t("backup.done_files", { count: res.restored_files });
       $("backup-restore-done-safety").textContent = res.safety_backup || t("backup.new_workspace");
       $("backup-restore-done").hidden = false;
       this.verified = false;
+      this.verifiedTarget = null;
     } catch (err) {
       this.setDialogError(err?.message || t("backup.err_restore"));
       btn.disabled = false;
     }
   }
 
-  callRestoreAPI(file, pass) {
-    if (!this.dialogSourceFile) return backupApi.restoreUpload(file, pass);
-    if (this.dialogSourceIsRemote) return backupApi.restoreRemoteFile(this.dialogSourceFile, pass);
-    return backupApi.restoreFolderFile(this.dialogSourceFile, pass);
+  callRestoreAPI(target) {
+    if (!target.sourceFile) return backupApi.restoreUpload(target.file, target.pass);
+    if (target.isRemote) return backupApi.restoreRemoteFile(target.sourceFile, target.pass);
+    return backupApi.restoreFolderFile(target.sourceFile, target.pass);
   }
 
   setNotice(msg, kind) {

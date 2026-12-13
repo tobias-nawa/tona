@@ -261,6 +261,9 @@ public final class AppState: ObservableObject {
 
     public func signOut(revokeAll: Bool) async {
         let outgoingClient = auth.client
+        if let outgoingHTTP = outgoingClient as? TonaHTTPClient {
+            outgoingHTTP.setOnAuthRevoked(nil)
+        }
         let wasDemoMode = isDemoMode
         let wasReachable = isHostReachable
         await sync.stopReachabilityMonitoring()

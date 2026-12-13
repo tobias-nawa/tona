@@ -155,6 +155,7 @@ export class Todos {
   }
 
   async setView(view) {
+    if (view !== "plan") this.planner.cancel();
     this.view = view;
     this.setPhoneScreen("list");
     await this.refresh();

@@ -5063,6 +5063,22 @@
         <source>Continue in Chat →</source>
       </segment>
     </unit>
+    <unit id="docs.chat_default_title">
+      <notes>
+        <note category="context">Default chat title when starting a per-document chat for an unnamed document.</note>
+      </notes>
+      <segment>
+        <source>Document chat</source>
+      </segment>
+    </unit>
+    <unit id="docs.chat_opened_fallback">
+      <notes>
+        <note category="context">Fallback response text when a document chat returns no content and the document has no summary or metadata. Preserve {name}.</note>
+      </notes>
+      <segment>
+        <source>Opened {name}.</source>
+      </segment>
+    </unit>
     <unit id="scope.chat_only">
       <notes>
         <note category="context">Active privacy badge on a chat message or attachment kept private to this chat.</note>
@@ -7365,6 +7381,54 @@
       </notes>
       <segment>
         <source>Transcript</source>
+      </segment>
+    </unit>
+    <unit id="audio.err_mic_unavailable">
+      <notes>
+        <note category="context">Error shown when the browser does not expose microphone recording APIs.</note>
+      </notes>
+      <segment>
+        <source>Microphone recording is not available in this browser.</source>
+      </segment>
+    </unit>
+    <unit id="audio.err_mic_permission">
+      <notes>
+        <note category="context">Error shown when the user denies browser microphone permission for dictation.</note>
+      </notes>
+      <segment>
+        <source>Microphone permission was denied. Allow microphone access in your browser to dictate.</source>
+      </segment>
+    </unit>
+    <unit id="audio.err_mic_access">
+      <notes>
+        <note category="context">Error shown when acquiring the browser microphone stream fails.</note>
+      </notes>
+      <segment>
+        <source>Could not access the microphone.</source>
+      </segment>
+    </unit>
+    <unit id="audio.err_recorder_unsupported">
+      <notes>
+        <note category="context">Error shown when MediaRecorder is unavailable in the browser.</note>
+      </notes>
+      <segment>
+        <source>Audio recording is not supported in this browser.</source>
+      </segment>
+    </unit>
+    <unit id="audio.err_no_active_recording">
+      <notes>
+        <note category="context">Error shown when stopping dictation without an active recording.</note>
+      </notes>
+      <segment>
+        <source>No active recording.</source>
+      </segment>
+    </unit>
+    <unit id="audio.err_no_audio_recorded">
+      <notes>
+        <note category="context">Error shown when a stopped dictation recording produced zero audio bytes.</note>
+      </notes>
+      <segment>
+        <source>No audio was recorded.</source>
       </segment>
     </unit>
     <unit id="calc.clear_history">

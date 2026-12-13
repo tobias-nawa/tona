@@ -3,6 +3,7 @@
 
 package dev.tona.mobile.data
 
+import dev.tona.mobile.R
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -69,6 +70,7 @@ internal class SseDeltaAccumulator(
     private val onDelta: (String) -> Unit,
     private val throttleNs: Long = DEFAULT_THROTTLE_NS,
     private val nanoClock: () -> Long = { System.nanoTime() },
+    private val stringProvider: (Int) -> String = { "" },
 ) {
     private val fullText = StringBuilder()
     private var lastEmitNs = 0L
@@ -101,8 +103,11 @@ internal class SseDeltaAccumulator(
                 }
             }
             "error", "context_too_long" -> {
-                val msg = obj["message"]?.jsonPrimitive?.contentOrNull ?: "Stream interrupted."
-                throw TonaApiException(500, msg)
+                val explicit = obj["message"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
+                if (explicit != null) {
+                    throw TonaApiException(500, explicit)
+                }
+                throw localizedApiError(500, R.string.error_stream_interrupted, stringProvider)
             }
         }
     }

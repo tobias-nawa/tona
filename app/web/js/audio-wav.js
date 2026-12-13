@@ -1,8 +1,16 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // In-browser 16 kHz mono 16-bit PCM WAV encoder and microphone recorder (strict CSP, zero external libraries).
+import { t } from "./i18n.js";
 
 const TARGET_RATE = 16000;
+
+function stopMediaStream(stream) {
+  if (!stream) return;
+  for (const track of stream.getTracks()) {
+    track.stop();
+  }
+}
 
 export function canRecordAudio() {
   return Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === "function");
@@ -99,24 +107,35 @@ export class MicRecorder {
     this.stream = null;
     this.recorder = null;
     this.chunks = [];
+    this.startSeq = 0;
   }
 
   async start() {
+    this.cleanup();
+    const seq = ++this.startSeq;
     if (!canRecordAudio()) {
-      throw new Error("Microphone recording is not available in this browser.");
+      throw new Error(t("audio.err_mic_unavailable"));
     }
+    let stream;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (err) {
       if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
-        throw new Error("Microphone permission was denied. Allow microphone access in your browser to dictate.");
+        throw new Error(t("audio.err_mic_permission"));
       }
-      throw new Error("Could not access the microphone.");
+      throw new Error(t("audio.err_mic_access"));
+    }
+    if (seq !== this.startSeq) {
+      stopMediaStream(stream);
+      return;
     }
     if (typeof MediaRecorder === "undefined") {
+      stopMediaStream(stream);
       this.cleanup();
-      throw new Error("Audio recording is not supported in this browser.");
+      throw new Error(t("audio.err_recorder_unsupported"));
     }
+    this.cleanup();
+    this.stream = stream;
     this.chunks = [];
     this.recorder = new MediaRecorder(this.stream);
     this.recorder.addEventListener("dataavailable", (ev) => {
@@ -131,7 +150,7 @@ export class MicRecorder {
     return new Promise((resolve, reject) => {
       if (!this.recorder) {
         this.cleanup();
-        reject(new Error("No active recording."));
+        reject(new Error(t("audio.err_no_active_recording")));
         return;
       }
       const rec = this.recorder;
@@ -140,7 +159,7 @@ export class MicRecorder {
         const blob = new Blob(this.chunks, { type: mime });
         this.cleanup();
         if (blob.size === 0) {
-          reject(new Error("No audio was recorded."));
+          reject(new Error(t("audio.err_no_audio_recorded")));
           return;
         }
         resolve(await blobToWavFile(blob));
@@ -151,6 +170,7 @@ export class MicRecorder {
   }
 
   cancel() {
+    this.startSeq += 1;
     if (this.recorder && this.recorder.state !== "inactive") {
       try {
         this.recorder.stop();
@@ -162,11 +182,7 @@ export class MicRecorder {
   }
 
   cleanup() {
-    if (this.stream) {
-      for (const track of this.stream.getTracks()) {
-        track.stop();
-      }
-    }
+    stopMediaStream(this.stream);
     this.stream = null;
     this.recorder = null;
     this.chunks = [];

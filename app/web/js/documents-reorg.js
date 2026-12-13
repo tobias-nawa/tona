@@ -13,11 +13,15 @@ export class DocumentsReorg {
     this.proposal = null;
     this.history = [];
     this.loading = false;
+    this.seq = 0;
     this.wire();
   }
 
   wire() {
-    $("doc-reorg-cancel")?.addEventListener("click", () => this.cb.onClose());
+    $("doc-reorg-cancel")?.addEventListener("click", () => {
+      this.close();
+      this.cb.onClose();
+    });
     $("doc-reorg-apply")?.addEventListener("click", () => this.apply());
     $("doc-reorg-form")?.addEventListener("submit", (ev) => {
       ev.preventDefault();
@@ -30,7 +34,14 @@ export class DocumentsReorg {
     });
   }
 
+  close() {
+    this.seq += 1;
+    this.loading = false;
+    this.setBusy(false);
+  }
+
   async open() {
+    this.seq += 1;
     this.history = [];
     this.proposal = null;
     const input = $("doc-reorg-input");
@@ -39,18 +50,24 @@ export class DocumentsReorg {
   }
 
   async propose(instruction) {
+    const seq = ++this.seq;
     this.loading = true;
     this.setBusy(true);
     $("doc-reorg-note").textContent = t("docs.reorg_analyzing", null, "Analyzing your folder structure…");
     $("doc-reorg-tree").replaceChildren();
     try {
-      this.proposal = await docsApi.reorgPropose(instruction, this.history);
+      const prop = await docsApi.reorgPropose(instruction, this.history);
+      if (seq !== this.seq || $("doc-reorg-workspace")?.hidden) return;
+      this.proposal = prop;
       this.renderProposal();
     } catch (err) {
-      $("doc-reorg-note").textContent = err.message || t("docs.reorg_error", null, "Could not generate a reorganization proposal.");
+      if (seq !== this.seq || $("doc-reorg-workspace")?.hidden) return;
+      $("doc-reorg-note").textContent = err?.message || t("docs.reorg_error", null, "Could not generate a reorganization proposal.");
     } finally {
-      this.loading = false;
-      this.setBusy(false);
+      if (seq === this.seq) {
+        this.loading = false;
+        this.setBusy(false);
+      }
     }
   }
 
@@ -93,16 +110,21 @@ export class DocumentsReorg {
 
   async apply() {
     if (!this.proposal || this.loading) return;
+    const seq = ++this.seq;
     this.loading = true;
     this.setBusy(true);
     try {
       const res = await docsApi.reorgApply(this.proposal.moves || [], this.proposal.preferences || "");
+      if (seq !== this.seq) return;
       this.cb.onApplied(res);
     } catch (err) {
-      this.cb.onNotice(err.message);
+      if (seq !== this.seq) return;
+      this.cb.onNotice(err?.message);
     } finally {
-      this.loading = false;
-      this.setBusy(false);
+      if (seq === this.seq) {
+        this.loading = false;
+        this.setBusy(false);
+      }
     }
   }
 }

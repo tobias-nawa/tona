@@ -3,11 +3,13 @@
 
 package dev.tona.mobile.data
 
+import dev.tona.mobile.R
 import dev.tona.mobile.sync.SyncEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Remote server operations (pairing, full refresh, and live SSE chat streaming) extracted from
@@ -215,6 +217,7 @@ internal object TonaRemoteActions {
         prompt: String,
         state: MutableStateFlow<TonaUiState>,
         streamingText: MutableStateFlow<String>,
+        stringProvider: (Int) -> String = { "" },
     ) {
         val chatId = ensureLiveChat(activeClient, syncEngine, prompt, state) ?: return
         val stamp = System.currentTimeMillis().toString()
@@ -247,7 +250,9 @@ internal object TonaRemoteActions {
             }
             throw err
         } catch (err: Exception) {
-            val msg = err.message ?: "Could not reach server."
+            val resolved = (err as? TonaApiException)?.resolveMessage(stringProvider)?.takeIf(String::isNotBlank)
+            val fallback = resolveLocalizedString(R.string.error_server_unreachable, stringProvider, "Could not reach server.")
+            val msg = resolved ?: err.message?.takeIf(String::isNotBlank) ?: fallback
             streamingText.value = ""
             state.update {
                 TonaStateReducers.updateStreaming(it, chatId, draftMsg.id, msg, false).copy(isStreaming = false)
@@ -320,11 +325,18 @@ internal object TonaRemoteActions {
         state: MutableStateFlow<TonaUiState>,
         banner: String,
     ) {
+        clearLocalSignOutState(syncEngine, store, state, banner)
         if (activeClient != null) {
-            suspendRunCatching {
-                if (revokeAll) activeClient.revokeAllSessions() else activeClient.signOut()
-            }
+            revokeRemoteBestEffort(activeClient, revokeAll)
         }
+    }
+
+    internal suspend fun clearLocalSignOutState(
+        syncEngine: SyncEngine,
+        store: SessionStore,
+        state: MutableStateFlow<TonaUiState>,
+        banner: String,
+    ) {
         syncEngine.setOfflineOverride(null)
         syncEngine.clearLocalWorkspace()
         store.clearSessionAsync()
@@ -335,6 +347,18 @@ internal object TonaRemoteActions {
                 offlineDemo = false,
                 statusBanner = banner,
             )
+        }
+    }
+
+    internal suspend fun revokeRemoteBestEffort(
+        activeClient: TonaClient,
+        revokeAll: Boolean,
+        timeoutMs: Long = TonaClient.SIGN_OUT_TIMEOUT_MS,
+    ) {
+        withTimeoutOrNull(timeoutMs) {
+            suspendRunCatching {
+                if (revokeAll) activeClient.revokeAllSessions() else activeClient.signOut()
+            }
         }
     }
 

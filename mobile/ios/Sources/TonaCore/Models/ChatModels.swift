@@ -93,8 +93,15 @@ public struct Citation: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 
     public var displayLabel: String {
+        localizedDisplayLabel(language: L10n.systemDefault())
+    }
+
+    public func localizedDisplayLabel(language: AppLanguage) -> String {
         if let page, page > 0 {
-            return "\(title) (p. \(page))"
+            return L10n.t("chat.citationPage", language: language, args: [
+                "title": title,
+                "page": String(page),
+            ])
         }
         return title
     }

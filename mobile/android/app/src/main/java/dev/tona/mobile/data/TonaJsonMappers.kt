@@ -3,6 +3,7 @@
 
 package dev.tona.mobile.data
 
+import dev.tona.mobile.R
 import dev.tona.mobile.sync.SyncWireMappers
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -45,21 +46,22 @@ internal object TonaJsonMappers {
         }
     }
 
-    fun parseChatList(root: JsonObject): List<ChatThread> {
+    fun parseChatList(root: JsonObject, stringProvider: (Int) -> String = { "" }): List<ChatThread> {
         val arr = root["chats"] as? JsonArray ?: return emptyList()
         return arr.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
             if (obj.bool("deleted")) return@mapNotNull null
-            parseChatObject(obj)
+            parseChatObject(obj, stringProvider)
         }
     }
 
-    internal fun parseChatObject(obj: JsonObject): ChatThread? {
+    internal fun parseChatObject(obj: JsonObject, stringProvider: (Int) -> String = { "" }): ChatThread? {
         val id = obj.str("id").ifBlank { return null }
         val rawUpdated = obj.str("updated_at").ifBlank { obj.str("updated") }
+        val untitled = resolveLocalizedString(R.string.untitled_chat, stringProvider, "Untitled chat")
         return ChatThread(
             id = id,
-            title = obj.str("title").ifBlank { "Untitled chat" },
+            title = obj.str("title").ifBlank { untitled },
             group = classifyChatGroup(rawUpdated),
             updated = formatShortTime(rawUpdated),
             messages = emptyList(),
@@ -67,9 +69,10 @@ internal object TonaJsonMappers {
         )
     }
 
-    fun parseChatDetail(root: JsonObject): ChatThread {
+    fun parseChatDetail(root: JsonObject, stringProvider: (Int) -> String = { "" }): ChatThread {
         val id = root.str("id")
-        val title = root.str("title").ifBlank { "Untitled chat" }
+        val untitled = resolveLocalizedString(R.string.untitled_chat, stringProvider, "Untitled chat")
+        val title = root.str("title").ifBlank { untitled }
         val rawUpdated = root.str("updated").ifBlank { root.str("updated_at") }
         val msgs = (root["messages"] as? JsonArray).orEmpty().mapIndexedNotNull { idx, el ->
             val obj = el as? JsonObject ?: return@mapIndexedNotNull null
@@ -100,21 +103,22 @@ internal object TonaJsonMappers {
         )
     }
 
-    fun parseCanvasWidgets(root: JsonObject): List<CanvasWidget> {
+    fun parseCanvasWidgets(root: JsonObject, stringProvider: (Int) -> String = { "" }): List<CanvasWidget> {
         val arr = root["widgets"] as? JsonArray ?: return emptyList()
-        return arr.mapNotNull { el -> parseWidget(el as? JsonObject ?: return@mapNotNull null) }
+        return arr.mapNotNull { el -> parseWidget(el as? JsonObject ?: return@mapNotNull null, stringProvider) }
     }
 
-    internal fun parseWidget(obj: JsonObject): CanvasWidget? {
+    internal fun parseWidget(obj: JsonObject, stringProvider: (Int) -> String = { "" }): CanvasWidget? {
         val id = obj.str("id").ifBlank { return null }
         val type = obj.str("type").lowercase()
-        val title = obj.str("title").ifBlank { "Widget" }
+        val defaultTitle = resolveLocalizedString(R.string.default_widget_title, stringProvider, "Widget")
+        val title = obj.str("title").ifBlank { defaultTitle }
         val content = obj["content"] as? JsonObject ?: JsonObject(emptyMap())
         val rev = obj.str("rev")
         return when (type) {
             "calculator", "calc" -> parseCalculatorWidget(id, title, content, rev)
             "chart" -> parseChartWidget(id, title, content)
-            else -> parseKeyPointsWidget(id, title, content)
+            else -> parseKeyPointsWidget(id, title, content, stringProvider)
         }
     }
 
@@ -218,17 +222,24 @@ internal object TonaJsonMappers {
         return flatValues.orEmpty().map { it.primDouble() }
     }
 
-    private fun parseKeyPointsWidget(id: String, title: String, content: JsonObject): CanvasWidget.KeyPoints {
+    private fun parseKeyPointsWidget(
+        id: String,
+        title: String,
+        content: JsonObject,
+        stringProvider: (Int) -> String,
+    ): CanvasWidget.KeyPoints {
         val pointsArr = content["points"] as? JsonArray
-        val fromPoints = pointsArr.orEmpty().mapIndexedNotNull { idx, el -> parseKeyPointElement(idx, el) }
-        val rows = fromPoints.ifEmpty { parseKeyPointsFromText(content.str("text").ifBlank { content.str("markdown") }) }
+        val fromPoints = pointsArr.orEmpty().mapIndexedNotNull { idx, el -> parseKeyPointElement(idx, el, stringProvider) }
+        val rows = fromPoints.ifEmpty {
+            parseKeyPointsFromText(content.str("text").ifBlank { content.str("markdown") }, stringProvider)
+        }
         return CanvasWidget.KeyPoints(id = id, title = title, meta = content.str("caption"), rows = rows)
     }
 
-    private fun parseKeyPointElement(idx: Int, el: JsonElement): KeyPointRow? {
+    private fun parseKeyPointElement(idx: Int, el: JsonElement, stringProvider: (Int) -> String): KeyPointRow? {
         if (el is JsonPrimitive) {
             val line = el.primStr().trim()
-            return if (line.isEmpty()) null else splitKeyPointLine(idx, line)
+            return if (line.isEmpty()) null else splitKeyPointLine(idx, line, stringProvider)
         }
         val obj = el as? JsonObject ?: return null
         val explicitLabel = obj.str("label").trim()
@@ -242,22 +253,23 @@ internal object TonaJsonMappers {
         if (timeSec != null) {
             return KeyPointRow(formatPointTimestamp(timeSec), text)
         }
-        return splitKeyPointLine(idx, text)
+        return splitKeyPointLine(idx, text, stringProvider)
     }
 
-    private fun parseKeyPointsFromText(rawText: String): List<KeyPointRow> =
+    private fun parseKeyPointsFromText(rawText: String, stringProvider: (Int) -> String): List<KeyPointRow> =
         rawText.lines()
             .map { it.trim().trimStart('-', '*').trim() }
             .filter { it.isNotEmpty() }
             .take(8)
-            .mapIndexed { idx, line -> splitKeyPointLine(idx, line) }
+            .mapIndexed { idx, line -> splitKeyPointLine(idx, line, stringProvider) }
 
-    private fun splitKeyPointLine(idx: Int, line: String): KeyPointRow {
+    private fun splitKeyPointLine(idx: Int, line: String, stringProvider: (Int) -> String): KeyPointRow {
         val parts = line.split(':', limit = 2)
         return if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
             KeyPointRow(parts[0].trim(), parts[1].trim())
         } else {
-            KeyPointRow("Item ${idx + 1}", line)
+            val label = formatLocalizedInt(R.string.key_point_item, idx + 1, stringProvider, "Item ${idx + 1}")
+            KeyPointRow(label, line)
         }
     }
 

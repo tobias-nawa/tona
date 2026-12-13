@@ -144,9 +144,19 @@ function buildRunRow(jobID, run, callbacks) {
   return li;
 }
 
+let historySeq = 0;
+let historyCloseWired = false;
+
 // openRunHistoryDialog loads and displays the run history of an agent job with 1-click Undo (#292).
 export async function openRunHistoryDialog(item, { onChanged, onOpenNote }) {
   const dlg = $("sched-history-dialog");
+  if (!historyCloseWired) {
+    historyCloseWired = true;
+    dlg.addEventListener("close", () => {
+      historySeq += 1;
+    });
+  }
+  const seq = ++historySeq;
   const title = $("sched-history-title");
   const meta = $("sched-history-meta");
   const notice = $("sched-history-notice");
@@ -158,11 +168,12 @@ export async function openRunHistoryDialog(item, { onChanged, onOpenNote }) {
   list.replaceChildren();
   empty.hidden = true;
   meta.textContent = t("scheduled.loading_history");
-  dlg.showModal();
+  if (!dlg.open) dlg.showModal();
 
   const load = async () => {
     try {
       const data = await scheduledApi.runs(item.id);
+      if (seq !== historySeq || !dlg.open) return;
       const runs = data.runs || [];
       meta.textContent = t("scheduled.agent_runs_today", {
         used: data.daily_runs_used || 0,
@@ -178,9 +189,12 @@ export async function openRunHistoryDialog(item, { onChanged, onOpenNote }) {
             notice.hidden = true;
             try {
               await scheduledApi.undoRun(jobID, runID);
+              if (seq !== historySeq || !dlg.open) return;
               await load();
+              if (seq !== historySeq || !dlg.open) return;
               onChanged?.();
             } catch (err) {
+              if (seq !== historySeq || !dlg.open) return;
               btn.disabled = false;
               notice.textContent = err.message;
               notice.hidden = false;
@@ -189,6 +203,7 @@ export async function openRunHistoryDialog(item, { onChanged, onOpenNote }) {
         }));
       }
     } catch (err) {
+      if (seq !== historySeq || !dlg.open) return;
       meta.textContent = "";
       notice.textContent = err.message;
       notice.hidden = false;
