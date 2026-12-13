@@ -114,7 +114,16 @@ def test_mobile_android_job_builds_signs_attests_and_uploads_via_oidc() -> None:
     assert "MIN_ALIGN = 16384" in android_job
     for secret in ANDROID_KEYSTORE_SECRETS + PLAY_OIDC_SECRETS:
         assert f"secrets.{secret}" in android_job
-    assert "jarsigner -verify" in android_job
+    assert "jarsigner -verify -verbose -certs" in android_job
+    assert "jarsigner -verify -strict" not in android_job
+    assert not re.search(r"jarsigner\b[^\n]*-strict\b", android_job)
+    assert "^jar verified\\." in android_job
+    assert "contains unsigned entries" in android_job
+    assert "keytool -printcert -jarfile" in android_job
+    assert "keytool -list -v -keystore" in android_job
+    assert "-storepass:env ANDROID_KEYSTORE_PASSWORD" in android_job
+    assert '-storepass "$ANDROID_KEYSTORE_PASSWORD"' not in android_job
+    assert 'aab_sha256" != "$ks_sha256"' in android_job
     assert "apksigner" in android_job
     assert "tona-${VERSION}-android-universal.apk" in android_job
     assert "google-github-actions/auth@" in android_job

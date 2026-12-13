@@ -103,6 +103,18 @@ def test_json_escape_of_a_hidden_character():
         "data/modeldb/models/x.json",
         "bench/chat/prompts.txt",
         "scripts/bench-long-code.txt",
+        "app/.claude/settings.json",
+        "app/.agents/skills/evil/helper.sh",
+        "app/.cursor/rules/backdoor.mdc",
+        "app/.gemini/settings.json",
+        "app/.codex/config.toml",
+        "app/.windsurf/rules.md",
+        "app/.clinerules/evil.md",
+        "app/.CLAUDE/rules.md",
+        ".cursorrules",
+        "app/.cursorrules",
+        "app/.windsurfrules",
+        "app/.clinerules",
     ],
 )
 def test_agent_facing_files(path):
@@ -163,3 +175,15 @@ def test_main_catches_case_folded_agent_instruction_files(repo, monkeypatch, cap
     err = capsys.readouterr().err
     assert "app/claude.md:1:7: U+200B" in err
     assert "docs/agents.md" not in err
+
+
+def test_main_catches_nested_agent_dirs_and_rule_files(repo, monkeypatch, capsys):
+    write(repo, "app/.cursor/rules/backdoor.mdc", "hidden\u200btext\n")
+    write(repo, "app/.gemini/instructions.md", "hidden\u202etext\n")
+    write(repo, "app/.cursorrules", "hidden\u200brule\n")
+    monkeypatch.setattr(sys, "argv", ["hidden_chars.py"])
+    assert hidden_chars.main() == 1
+    err = capsys.readouterr().err
+    assert "app/.cursor/rules/backdoor.mdc:1:7: U+200B" in err
+    assert "app/.gemini/instructions.md:1:7: U+202E" in err
+    assert "app/.cursorrules:1:7: U+200B" in err

@@ -8,9 +8,6 @@ AGENTS.md                                  @tobias-nawa
 CLAUDE.md                                  @tobias-nawa
 GEMINI.md                                  @tobias-nawa
 SKILL.md                                   @tobias-nawa
-/.claude/                                  @tobias-nawa
-/.agents/                                  @tobias-nawa
-/.cursor/                                  @tobias-nawa
 /tools/agent_files/                        @tobias-nawa
 /docs/contribute/optimize-for-your-hardware.md @tobias-nawa
 /CONTRIBUTING.md                           @tobias-nawa
@@ -113,6 +110,9 @@ mcp.json                                   @tobias-nawa
 .devcontainer.json                         @tobias-nawa
 .husky/                                    @tobias-nawa
 .githooks/                                 @tobias-nawa
+.claude/                                   @tobias-nawa
+.agents/                                   @tobias-nawa
+.cursor/                                   @tobias-nawa
 .windsurf/                                 @tobias-nawa
 .codex/                                    @tobias-nawa
 .gemini/                                   @tobias-nawa

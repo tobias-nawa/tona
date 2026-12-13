@@ -36,8 +36,11 @@ from pathlib import PurePosixPath
 from common import gate_files, repo_root, report
 
 SUFFIXES = (".md", ".txt", ".json", ".toml", ".yaml", ".yml", ".tsv")
-AGENT_NAMES_LOWER = frozenset({"agents.md", "claude.md", "gemini.md", "skill.md"})
-AGENT_DIRS = (".claude/", ".agents/", ".cursor/", ".github/skills/", "tools/agent_files/", "data/modeldb/")
+AGENT_NAMES_LOWER = frozenset(
+    {"agents.md", "claude.md", "gemini.md", "skill.md", ".cursorrules", ".windsurfrules", ".clinerules"}
+)
+AGENT_DIR_SEGMENTS_LOWER = frozenset({".claude", ".agents", ".cursor", ".gemini", ".codex", ".windsurf", ".clinerules"})
+AGENT_ROOT_DIRS = (".github/skills/", "tools/agent_files/", "data/modeldb/")
 AGENT_FILES = ("docs/contribute/optimize-for-your-hardware.md", ".github/copilot-instructions.md")
 TEMPLATE_PREFIXES = (".github/PULL_REQUEST_TEMPLATE", ".github/ISSUE_TEMPLATE/")
 PROMPT_DIRS = ("bench/", "scripts/")
@@ -81,10 +84,25 @@ def _is_agent_name(path: str) -> bool:
     return normalized != "docs/agents.md" and PurePosixPath(normalized).name.lower() in AGENT_NAMES_LOWER
 
 
+def _in_agent_dir(path: str) -> bool:
+    normalized = PurePosixPath(path).as_posix()
+    return any(part.lower() in AGENT_DIR_SEGMENTS_LOWER for part in PurePosixPath(normalized).parts[:-1])
+
+
 def is_agent_facing(path: str) -> bool:
-    if _is_agent_name(path) or path in AGENT_FILES or path.startswith(AGENT_DIRS + TEMPLATE_PREFIXES):
+    normalized = PurePosixPath(path).as_posix()
+    if (
+        _is_agent_name(normalized)
+        or _in_agent_dir(normalized)
+        or normalized in AGENT_FILES
+        or normalized.startswith(AGENT_ROOT_DIRS + TEMPLATE_PREFIXES)
+    ):
         return True
-    return path.startswith(PROMPT_DIRS) and not path.startswith(PROMPT_EXCLUDED) and path.endswith(SUFFIXES)
+    return (
+        normalized.startswith(PROMPT_DIRS)
+        and not normalized.startswith(PROMPT_EXCLUDED)
+        and normalized.endswith(SUFFIXES)
+    )
 
 
 def comments_allowed(path: str) -> bool:

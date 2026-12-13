@@ -458,10 +458,34 @@ jobs:
           mkdir -p "$RUNNER_TEMP/release-assets" "$RUNNER_TEMP/android-bundle" "$RUNNER_TEMP/attest-subjects"
           aab="app/build/outputs/bundle/release/app-release.aab"
           [ -s "$aab" ] || { echo "error: expected AAB missing: $aab" >&2; exit 1; }
-          cp "$aab" "$RUNNER_TEMP/android-bundle/tona-${VERSION}-android.aab"
+          aab_asset="$RUNNER_TEMP/android-bundle/tona-${VERSION}-android.aab"
+          cp "$aab" "$aab_asset"
 
           if [ "$SIGNED" = "true" ]; then
-            jarsigner -verify -strict "$RUNNER_TEMP/android-bundle/tona-${VERSION}-android.aab"
+            verify_out="$(LC_ALL=C jarsigner -verify -verbose -certs "$aab_asset")"
+            if ! printf '%s\n' "$verify_out" | grep -Eq '^jar verified\.'; then
+              printf '%s\n' "$verify_out" >&2
+              echo "error: jarsigner did not report 'jar verified.' for $aab_asset" >&2
+              exit 1
+            fi
+            if printf '%s\n' "$verify_out" | grep -Eiq 'contains unsigned entries|unsigned entry|jar is unsigned'; then
+              printf '%s\n' "$verify_out" >&2
+              echo "error: jarsigner reported unsigned entries in $aab_asset" >&2
+              exit 1
+            fi
+            aab_cert_out="$(LC_ALL=C keytool -printcert -jarfile "$aab_asset")"
+            if printf '%s\n' "$aab_cert_out" | grep -Eq '^Signer #2:'; then
+              echo "error: unexpected multiple signers in $aab_asset" >&2
+              exit 1
+            fi
+            aab_sha256="$(printf '%s\n' "$aab_cert_out" | awk '/^[[:space:]]*SHA-?256:[[:space:]]*/ && !seen { print $2; seen = 1 }')"
+            ks_cert_out="$(LC_ALL=C keytool -list -v -keystore "$keystore_file" -alias "$ANDROID_KEY_ALIAS" -storepass:env ANDROID_KEYSTORE_PASSWORD)"
+            ks_sha256="$(printf '%s\n' "$ks_cert_out" | awk '/^[[:space:]]*SHA-?256:[[:space:]]*/ && !seen { print $2; seen = 1 }')"
+            if [ -z "$aab_sha256" ] || [ -z "$ks_sha256" ] || [ "$aab_sha256" != "$ks_sha256" ]; then
+              echo "error: AAB signer SHA-256 fingerprint mismatch (aab='${aab_sha256:-missing}', keystore='${ks_sha256:-missing}')" >&2
+              exit 1
+            fi
+            echo "AAB signature verified (SHA-256: $aab_sha256)"
             apk="app/build/outputs/apk/release/app-release.apk"
             [ -s "$apk" ] || { echo "error: expected signed APK missing: $apk" >&2; exit 1; }
             "${SDK_ROOT}/build-tools/36.0.0/apksigner" verify --print-certs "$apk"

@@ -87,16 +87,18 @@ def gpu_cards() -> list:
     """Busy percent and VRAM of discrete GPUs: sysfs (amdgpu), nvidia-smi, ioreg (macOS), Win32."""
     if sys.platform == "win32":
         return _win32_gpu_cards()
-    out = []
-    for gpu, card in zip(hw.gpus_sysfs(), sorted(Path("/sys/class/drm").glob("card[0-9]*")), strict=False):
-        busy = hw.to_int(hw.read(card / "device" / "gpu_busy_percent"))
-        if not gpu["integrated"] and gpu["vram_gib"]:
-            out.append({"busy": busy, "vram_gib": gpu["vram_gib"], "used_gib": gpu["vram_used_gib"]})
-    for row in hw.nvidia_rows():
-        out.append({"busy": None, "vram_gib": int(row[1]) / 1024, "used_gib": int(row[2]) / 1024})
-    for line in hw.run(["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"]).split():
-        if line.isdigit() and out and out[-1]["busy"] is None:
-            out[-1]["busy"] = int(line)
+    out = [
+        {"busy": gpu.get("busy_percent"), "vram_gib": gpu["vram_gib"], "used_gib": gpu["vram_used_gib"]}
+        for gpu in hw.gpus_sysfs()
+        if not gpu["integrated"] and gpu["vram_gib"]
+    ]
+    nv_rows = hw.nvidia_rows()
+    if nv_rows:
+        util_lines = hw.run(["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"]).splitlines()
+        for idx, row in enumerate(nv_rows):
+            raw_util = util_lines[idx].strip() if idx < len(util_lines) else ""
+            busy = int(raw_util) if raw_util.isdigit() else None
+            out.append({"busy": busy, "vram_gib": int(row[1]) / 1024, "used_gib": int(row[2]) / 1024})
     util = apple_gpu_busy()
     if util is not None and not out:
         out.append({"busy": util, "vram_gib": None, "used_gib": None})
