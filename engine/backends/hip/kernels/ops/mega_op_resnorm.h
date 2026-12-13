@@ -19,7 +19,7 @@ static_assert(BMAX * RES_WPT <= 64 && BMAX <= 32, "the partial sums and the scal
 
 struct ResOperands {
     const float *R, *y, *w;  // R: input [nb][d]; y: added to it (null: none); w: gain of the norm (null: no norm)
-    float *Rout, *xn;        // R' (null: not written; may be R itself), norm output as float (null: none)
+    float *Rout, *xn;        // R' (null: not written; must not alias R when y && w), norm output as float (null: none)
     int8_t* q;               // norm output as int8 with its scales (null: none)
     Q8Meta* meta;
     int d;
@@ -55,7 +55,8 @@ __device__ __forceinline__ void res_scales(const ResOperands& a, const Ctx& c, f
 }
 
 // op: p[0] R, p[1] y, p[2] w, p[3] Rout, p[4] xn, p[5] int8, p[6] meta; i[0] = d (a multiple of 128); f[0] = eps.
-// Rout may be R: all sums are complete (barrier) before the first write.
+// Rout must not alias R when y != nullptr && w != nullptr: res_scales() uses per-block lds_sync() only, not a
+// grid-wide barrier, so fast blocks would overwrite R while slower blocks still read it for the sum of squares.
 __device__ __noinline__ void op_res_norm(const MegaOp& op, const Ctx& c) {
     const ResOperands a{(const float*)op.p[0], (const float*)op.p[1], (const float*)op.p[2], (float*)op.p[3],
                         (float*)op.p[4],       (int8_t*)op.p[5],      (Q8Meta*)op.p[6],      op.i[0]};

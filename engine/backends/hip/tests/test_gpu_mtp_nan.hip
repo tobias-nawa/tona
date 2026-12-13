@@ -95,10 +95,10 @@ struct Pick {
     float max, sum;
 };
 
-Pick run_pick(bool use_new, const std::vector<float>& lg, const std::vector<int32_t>* map) {
+Pick run_pick(bool use_new, const std::vector<float>& lg, const std::vector<int32_t>* map, int grid = GRID) {
     const int n = (int)lg.size();
-    DeviceBuffer d_lg(lg.size() * sizeof(float)), d_map(map ? map->size() * sizeof(int32_t) : 4), d_part(size_t{768}),
-        d_out(size_t{16});
+    DeviceBuffer d_lg(lg.size() * sizeof(float)), d_map(map ? map->size() * sizeof(int32_t) : 4),
+        d_part(3u * (size_t)grid * sizeof(float)), d_out(size_t{16});
     CHECK(hipMemcpy(d_lg.get(), lg.data(), lg.size() * 4, hipMemcpyHostToDevice));
     CHECK(hipMemset(d_out.get(), 0, 16));
     if (map) CHECK(hipMemcpy(d_map.get(), map->data(), map->size() * 4, hipMemcpyHostToDevice));
@@ -108,9 +108,9 @@ Pick run_pick(bool use_new, const std::vector<float>& lg, const std::vector<int3
     for (int phase = 0; phase < 2; phase++) {
         op.i[2] = phase;
         if (use_new)
-            k_pick<true><<<GRID, g::THREADS>>>(op);
+            k_pick<true><<<grid, g::THREADS>>>(op);
         else
-            k_pick<false><<<GRID, g::THREADS>>>(op);
+            k_pick<false><<<grid, g::THREADS>>>(op);
         CHECK(hipDeviceSynchronize());
     }
     float out[4];
@@ -138,6 +138,19 @@ void test_pick_finite_matches_old() {
         EXPECT(a.row == b.row && a.row == n / 3);
         EXPECT(same_bits(a.max, b.max) && same_bits(a.sum, b.sum));
         EXPECT(b.nan_blocks == 0);
+    }
+}
+
+void test_pick_wide_grid() {
+    // Grids above 64 blocks (e.g. RX 7900 XTX at 96 CUs or clamped max 256) must reduce cleanly without OOB writes.
+    const int n = 41000;
+    std::vector<float> v = normal_row(n, 99);
+    v[39999] = *std::max_element(v.begin(), v.end()) + 2.0f;
+    const Pick ref = run_pick(true, v, nullptr, GRID);
+    for (int grid : {96, 256}) {
+        const Pick got = run_pick(true, v, nullptr, grid);
+        EXPECT(got.row == 39999 && same_bits(got.max, ref.max) && got.nan_blocks == 0);
+        EXPECT(std::fabs(got.sum - ref.sum) <= 1e-4f * std::max(1.0f, ref.sum));
     }
 }
 
@@ -323,6 +336,7 @@ void test_mailbox_copy() {
 int main() {
     test_mailbox_copy();
     test_pick_finite_matches_old();
+    test_pick_wide_grid();
     test_pick_with_map_matches_old();
     test_pick_one_nan();
     test_pick_all_nan();

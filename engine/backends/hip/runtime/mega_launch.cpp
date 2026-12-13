@@ -86,7 +86,7 @@ void Mega::init_kernels() {
             kvgpr_[i] = std::max(kvgpr_[i], p.vgprs);
             lds_bytes_ = std::max(lds_bytes_, (int)p.lds_bytes);
         }
-        kblocks_[i] = blocks_ > 0 ? blocks_ : 2 * cus - free_cus();
+        kblocks_[i] = clamp_mega_blocks(blocks_ > 0 ? blocks_ : 2 * cus - free_cus());
     }
     max_blocks_ = kmax_[0], vgprs_ = kvgpr_[0], blocks_ = kblocks_[0];
 }

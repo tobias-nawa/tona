@@ -188,13 +188,39 @@ __device__ __forceinline__ void load_route_q_nvfp4(fw::State<128>& s, const Koli
 #endif
 }
 
-__device__ __forceinline__ void score_wave_chunk(const fw::State<128>& s, const _Float16* Ks, int j0, int b_hi,
-                                                 float inv, float* sc_row) {
+struct ScoreRowCtx {
+    float* sc_row;
+    const uint8_t* pm;  // nullable: Stage-1 block mask [max_blk] when n_keys > pblks * pblk
+    int b_hi, pblk;
+    float inv;
+};
+
+__device__ __forceinline__ bool pool_span_any(const uint8_t* pm, int jb, int b_hi, int pblk) {
+    if (!pm) return true;
+    const int b_lo = jb / pblk, b_end = (std::min(jb + 16, b_hi) - 1) / pblk;
+    for (int bi = b_lo; bi <= b_end; bi++)
+        if (pm[bi]) return true;
+    return false;
+}
+
+__device__ __forceinline__ void fill_neg_inf(float* sc_row, int jb, int b_hi, int r16, int kh) {
+    if (r16 != 0) return;
+#pragma unroll
+    for (int e = 0; e < 8; e++)
+        if (jb + kh + e < b_hi) sc_row[jb + kh + e] = -INFINITY;
+}
+
+__device__ __forceinline__ void score_wave_chunk(const fw::State<128>& s, const _Float16* Ks, int j0,
+                                                 const ScoreRowCtx& rc) {
     const int lane = (int)threadIdx.x & 31, r16 = lane & 15, kh = (lane >> 4) * 8;
 #pragma unroll
     for (int sub = 0; sub < 4; sub++) {
         const int jb = j0 + sub * 16;
-        if (jb >= b_hi) break;
+        if (jb >= rc.b_hi) break;
+        if (!pool_span_any(rc.pm, jb, rc.b_hi, rc.pblk)) {
+            fill_neg_inf(rc.sc_row, jb, rc.b_hi, r16, kh);
+            continue;
+        }
         float8 dots = fw::scores<128, 64>(s, Ks, sub, lane);
 #pragma unroll
         for (int e = 0; e < 8; e++) {
@@ -203,9 +229,20 @@ __device__ __forceinline__ void score_wave_chunk(const fw::State<128>& s, const 
             v += __shfl_xor(v, 4, 32);
             v += __shfl_xor(v, 2, 32);
             v += __shfl_xor(v, 1, 32);
-            if (r16 == 0 && jb + kh + e < b_hi) sc_row[jb + kh + e] = v * inv;
+            if (r16 == 0 && jb + kh + e < rc.b_hi) {
+                const int idx = jb + kh + e;
+                rc.sc_row[idx] = (!rc.pm || rc.pm[idx / rc.pblk]) ? v * rc.inv : -INFINITY;
+            }
         }
     }
+}
+
+__device__ __forceinline__ ScoreRowCtx make_score_row_ctx(const KolibriSparsePfArgs& a, int b, bool b_active,
+                                                          float inv) {
+    if (!b_active) return {nullptr, nullptr, 0, a.pblk, inv};
+    const bool use_pool = a.pool_mask && a.pblk > 0 && a.pblks > 0 && (a.pos0 + b + 1) > (int64_t)a.pblks * a.pblk;
+    return {a.scores + (int64_t)b * a.max_ctx, use_pool ? a.pool_mask + (int64_t)b * a.max_blk : nullptr,
+            (int)(a.pos0 + b + 1) - kKolRecent, a.pblk, inv};
 }
 
 // Score all candidate keys [kKolSink, hi) for W = 8 tokens per block using WMMA on exact NVFP4->FP16 keys.
@@ -219,7 +256,6 @@ __global__ void __launch_bounds__(256) k_kolibri_sparse_score_wmma(KolibriSparse
     const int b = b0 + wave;
     const int n_route = a.nh / a.nkv < kKolRouteMax ? a.nh / a.nkv : kKolRouteMax;
     const int64_t kv_stride = (int64_t)2 * a.nkv * kolibri::kNvfp4HeadBytes;
-    const int b_hi = (b < a.n) ? (int)(a.pos0 + b + 1) - kKolRecent : 0;
     const bool b_active = (b < a.n) && ((int)(a.pos0 + b + 1) > a.topk + kKolSink + kKolRecent);
     const int max_b = std::min(b0 + W, a.n) - 1;
     const int max_hi = (int)(a.pos0 + max_b + 1) - kKolRecent;
@@ -229,8 +265,7 @@ __global__ void __launch_bounds__(256) k_kolibri_sparse_score_wmma(KolibriSparse
     load_route_q_nvfp4(s, a, b_active ? b : a.n, n_route, qtmp + wave * kKolRouteMax * kolibri::kNvfp4HeadBytes, lane);
     lds_sync();
 
-    const float inv = 1.0f / ((float)n_route * sqrtf(128.0f));
-    float* const sc_row = b_active ? a.scores + (int64_t)b * a.max_ctx : nullptr;
+    const ScoreRowCtx rc = make_score_row_ctx(a, b, b_active, 1.0f / ((float)n_route * sqrtf(128.0f)));
     for (int j0 = kKolSink; j0 < max_hi; j0 += CCB) {
         const int cn = std::min(CCB, max_hi - j0);
         const int cc = (int)threadIdx.x >> 2, sub4 = (int)threadIdx.x & 3;
@@ -239,43 +274,24 @@ __global__ void __launch_bounds__(256) k_kolibri_sparse_score_wmma(KolibriSparse
 #pragma unroll
         for (int p = 0; p < 4; p++) *reinterpret_cast<half8*>(&Ks[cc * Geo::LQ + sub4 * 32 + p * 8]) = h[p];
         lds_sync();
-        if (b_active) score_wave_chunk(s, Ks, j0, b_hi, inv, sc_row);
+        if (b_active) score_wave_chunk(s, Ks, j0, rc);
         lds_sync();
     }
 }
 
-__device__ __forceinline__ void stage_nvfp4_indexed_kv(const KolibriSparsePfArgs& a, int kvh, _Float16* Ks,
-                                                       _Float16* Vt, const int32_t* idx, int cn) {
+__device__ __forceinline__ void stage_nvfp4_kv(const KolibriSparsePfArgs& a, int kvh, _Float16* Ks, _Float16* Vt,
+                                               const int32_t* idx, int64_t c0_cn) {
     using Geo = fw::Geo<128, 64>;
+    const int cn = (int)(c0_cn & 0xffffffffLL), c0 = (int)(c0_cn >> 32);
     const int64_t kv_stride = (int64_t)2 * a.nkv * kolibri::kNvfp4HeadBytes;
     const uint8_t* const k_base = a.kv + (int64_t)kvh * kolibri::kNvfp4HeadBytes;
     const uint8_t* const v_base = a.kv + (int64_t)(a.nkv + kvh) * kolibri::kNvfp4HeadBytes;
     const int cc = (int)threadIdx.x >> 2, sub4 = (int)threadIdx.x & 3;
     half8 hk[4] = {}, hv[4] = {};
     if (cc < cn) {
-        const int64_t cell = idx[cc];
+        const int64_t cell = idx ? (int64_t)idx[cc] : (int64_t)(c0 + cc);
         nvfp4_unpack_sub32(k_base + cell * kv_stride, sub4, hk);
         nvfp4_unpack_sub32(v_base + cell * kv_stride, sub4, hv);
-    }
-#pragma unroll
-    for (int p = 0; p < 4; p++) {
-        *reinterpret_cast<half8*>(&Ks[cc * Geo::LQ + sub4 * 32 + p * 8]) = hk[p];
-#pragma unroll
-        for (int j = 0; j < 8; j++) Vt[(sub4 * 32 + p * 8 + j) * Geo::VS + cc] = hv[p][j];
-    }
-}
-
-__device__ __forceinline__ void stage_nvfp4_dense_kv(const KolibriSparsePfArgs& a, int kvh, _Float16* Ks, _Float16* Vt,
-                                                     int64_t c0, int cn) {
-    using Geo = fw::Geo<128, 64>;
-    const int64_t kv_stride = (int64_t)2 * a.nkv * kolibri::kNvfp4HeadBytes;
-    const uint8_t* const k_base = a.kv + (int64_t)kvh * kolibri::kNvfp4HeadBytes;
-    const uint8_t* const v_base = a.kv + (int64_t)(a.nkv + kvh) * kolibri::kNvfp4HeadBytes;
-    const int cc = (int)threadIdx.x >> 2, sub4 = (int)threadIdx.x & 3;
-    half8 hk[4] = {}, hv[4] = {};
-    if (cc < cn) {
-        nvfp4_unpack_sub32(k_base + (c0 + cc) * kv_stride, sub4, hk);
-        nvfp4_unpack_sub32(v_base + (c0 + cc) * kv_stride, sub4, hv);
     }
 #pragma unroll
     for (int p = 0; p < 4; p++) {
@@ -307,7 +323,7 @@ __global__ void __launch_bounds__(256) k_kolibri_sparse_dense_wmma(KolibriSparse
     for (int64_t c0 = 0; c0 < n_keys; c0 += CCB) {
         const int cn = (int)std::min<int64_t>(CCB, n_keys - c0);
         lds_sync();
-        stage_nvfp4_dense_kv(a, kvh, Ks, Vt, c0, cn);
+        stage_nvfp4_kv(a, kvh, Ks, Vt, nullptr, (c0 << 32) | (int64_t)cn);
         lds_sync();
 #pragma unroll
         for (int sub = 0; sub < CCB / 16; sub++) {
@@ -351,7 +367,7 @@ __device__ __forceinline__ int compact_union_keys(const KolibriSparsePfArgs& a, 
             const int tok = tb + u;
             if (tok >= a.n) break;
             const int nk = (int)(a.pos0 + tok + 1);
-            if (j < nk && (nk <= lim || a.pool_mask[(int64_t)tok * a.max_ctx + j] != 0)) m |= (uint8_t)(1u << u);
+            if (j < nk && (nk <= lim || a.sel_mask[(int64_t)tok * a.max_ctx + j] != 0)) m |= (uint8_t)(1u << u);
         }
     }
     const uint32_t bm = (uint32_t)__ballot(m != 0);
@@ -410,7 +426,7 @@ __global__ void __launch_bounds__(256) k_kolibri_sparse_attn_wmma(KolibriSparseP
         const int cnt = compact_union_keys(a, tb, j0, max_n_keys, us);
         for (int c0 = 0; c0 < cnt; c0 += CCB) {
             const int cn = std::min(CCB, cnt - c0);
-            stage_nvfp4_indexed_kv(a, kvh, Ks, Vt, us.idx + c0, cn);
+            stage_nvfp4_kv(a, kvh, Ks, Vt, us.idx + c0, (int64_t)cn);
             __syncthreads();
 #pragma unroll
             for (int sub = 0; sub < CCB / 16; sub++) {

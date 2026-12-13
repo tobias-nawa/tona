@@ -9,6 +9,8 @@
 #include "backends/hip/kernels/prefill_check.h"
 #include "backends/hip/kernels/prefill_kernels.h"
 #include "backends/hip/models/kolibri1/prefill.h"
+#include "backends/hip/runtime/alloc_trace.h"
+#include "backends/hip/runtime/mega_types.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "models/kolibri1/kolibri1.h"
 
@@ -56,13 +58,13 @@ public:
 
     void body(uint32_t l, int j) {
         const Kolibri1Hparams& h = model_as<Kolibri1Model>(M.m_).hp();
-        const Kolibri1PfRes& res = Kolibri1PfRes::of(M.pf_arch_);
+        Kolibri1PfRes& res = Kolibri1PfRes::mut(M.pf_arch_);
         M.beat("prefill", (int)l);
         if (l == 0) embed_chunk(j);
         if (h.is_window[l])
             sliding_layer(l, h, res);
         else
-            sparse_layer(l, h, res);
+            sparse_layer(l, j, h, res);
         launch_kolibri_sandwich16({B.R, B.y, res.post_attn[l], res.norm_ffn[l], B.mixed16, D.d, D.eps}, n, st);
         if (h.is_moe(l))
             moe_layer(l, (uint32_t)M.moe_.moe_ordinal(l), j, res);
@@ -107,7 +109,7 @@ private:
         r_.gemmq_out(A.o, b.o16, D.nh * D.hd, B.y, D.d, n);
     }
 
-    void sparse_layer(uint32_t l, const Kolibri1Hparams& h, const Kolibri1PfRes& res) {
+    void sparse_layer(uint32_t l, int j, const Kolibri1Hparams& h, Kolibri1PfRes& res) {
         Carve p{B.phase, 0, arena_end};
         const KolibriAttnBufs b = carve_kolibri_attn(p, D, C, M.sstride_);
         const PfGatedAttn& A = M.pf_[l].attn;
@@ -119,7 +121,16 @@ private:
             r_.gemmq(A.v, B.mixed16, D.d, b.v, D.nkv * D.hd, n);
         }
         r_.share_x8(false);
-        const int max_blk = (int)((M.max_ctx_ + h.pool_block - 1) / h.pool_block) + 1;
+        const int64_t pool_lim = (int64_t)h.pool_blocks * h.pool_block;
+        const bool need_pool = pos0 + n > pool_lim;
+        const int max_blk = need_pool ? kolibri_pf_pool_max_blk(r_.pos_all + r_.job_.n, (int)h.pool_block)
+                                      : (int)((M.max_ctx_ + h.pool_block - 1) / h.pool_block) + 1;
+        uint8_t* pool_mask = nullptr;
+        if (need_pool) {
+            const size_t bytes = kolibri_pf_pool_mask_bytes(r_.layered, r_.job_.n, C, max_blk);
+            uint8_t* base = res.ensure_pool_mask(bytes, st);
+            pool_mask = base + kolibri_pf_pool_mask_offset(r_.layered, j, C, max_blk);
+        }
         launch_kolibri_sparse_prefill({b.q,
                                        b.k,
                                        b.v,
@@ -129,6 +140,7 @@ private:
                                        res.blk_sum[l],
                                        res.raw_k0[l],
                                        b.sel,
+                                       pool_mask,
                                        b.scores,
                                        b.o16,
                                        pos0,
@@ -271,6 +283,22 @@ public:
 };
 
 }  // namespace
+
+uint8_t* Kolibri1PfRes::ensure_pool_mask(size_t bytes, hipStream_t st) {
+    if (pool_mask && pool_mask_bytes >= bytes) return pool_mask.get();
+    if (pool_mask) {
+        HIPCHECK(hipStreamSynchronize(st));
+        pool_mask.reset();
+        pool_mask_bytes = 0;
+    }
+    uint8_t* p = nullptr;
+    HIPCHECK(trace::dev_malloc(&p, bytes));
+    pool_mask = std::shared_ptr<uint8_t>(p, [](uint8_t* q) {
+        if (q) (void)trace::dev_free(q);
+    });
+    pool_mask_bytes = bytes;
+    return p;
+}
 
 Kolibri1PfRes& Kolibri1PfRes::reset(std::any& store, size_t n_layer) {
     Kolibri1PfRes& r = store.emplace<Kolibri1PfRes>();

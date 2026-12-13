@@ -5,6 +5,7 @@
 
 #include <any>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "backends/hip/kernels/prefill_run.h"
@@ -20,7 +21,11 @@ struct Kolibri1PfRes {
     std::vector<PfW> dense_gate, dense_up, dense_down;
     std::vector<const float*> router_bias;
     std::vector<std::vector<float>> router_bias_host;
+    // Persistent Stage-1 block pool mask outside the per-step phase arena (lazily allocated above 16K context)
+    std::shared_ptr<uint8_t> pool_mask;
+    size_t pool_mask_bytes = 0;
 
+    uint8_t* ensure_pool_mask(size_t bytes, hipStream_t st);
     static Kolibri1PfRes& reset(std::any& store, size_t n_layer);
     static Kolibri1PfRes& mut(std::any& store) { return std::any_cast<Kolibri1PfRes&>(store); }
     static const Kolibri1PfRes& of(const std::any& store) { return std::any_cast<const Kolibri1PfRes&>(store); }
@@ -52,7 +57,8 @@ struct KolibriSparsePfArgs {
     uint8_t* kv;
     uint8_t* blk_sum;
     float* raw_k0;
-    uint8_t* pool_mask;
+    uint8_t* sel_mask;   // per-token key selection mask [n][max_ctx] in the phase arena
+    uint8_t* pool_mask;  // persistent Stage-1 block mask [n][max_blk] (nullable when pos0 + n <= pblks * pblk)
     float* scores;
     _Float16* o16;
     int64_t pos0;

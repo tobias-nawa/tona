@@ -207,7 +207,7 @@ void Qwen4ExpProgram::mtp_upload_map() {
 void Qwen4ExpProgram::mtp_pick_ops() {
     if (!g_.mpick_) g_.mpick_ = g_.alloc(4 + MEGA_BMAX);
     mtp_upload_map();
-    float* ppart = g_.alloc(3 * 64);  // per block (<= 2 * CUs)
+    float* ppart = g_.alloc(mtp_pick_part_floats(g_.kblocks_[0], g_.kblocks_[1], g_.kblocks_[2]));
     for (int phase = 0; phase < 2; phase++)
         pb_.op(OP_MTP_PICK, {g_.mlog_, g_.mtp_map_dev_, ppart, g_.mpick_},
                {(int)g_.mtp_rows(), (int)h_.vocab, phase, g_.mtp_dyn_.on ? 1 : 0});
