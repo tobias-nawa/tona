@@ -22,7 +22,8 @@ void Qwen35MoeProgram::alloc_buffers() {
 }
 
 void Qwen35MoeProgram::alloc_streams() {
-    b_.R = g_.alloc_b(dm_.d);
+    b_.R[0] = g_.alloc_b(dm_.d);
+    b_.R[1] = g_.alloc_b(dm_.d);
     b_.xn = g_.alloc_b(dm_.d);
     b_.qxn = g_.alloc_q8_b(dm_.d);
     b_.y = g_.alloc_b(dm_.d);

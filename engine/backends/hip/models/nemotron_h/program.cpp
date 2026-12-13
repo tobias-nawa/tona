@@ -76,7 +76,8 @@ void NemotronHProgram::build_target() {
     res_ = &NemotronPfRes::reset(g_.pf_arch_, h_.n_layer);
     const float* first = g_.upload_f32(*m_.layers()[0].attn_norm);
     res_->norm[0] = first;
-    pb_.op(OP_RES_NORM, {g_.e_, nullptr, (void*)first, b_.R, b_.xn, b_.qxn.q, b_.qxn.meta}, {dm_.d}, {dm_.eps});
+    cur_ = 0;
+    pb_.op(OP_RES_NORM, {g_.e_, nullptr, (void*)first, b_.R[0], b_.xn, b_.qxn.q, b_.qxn.meta}, {dm_.d}, {dm_.eps});
     for (uint32_t b = 0; b < h_.n_layer; b++) block(b);
     head();
 }
@@ -86,13 +87,16 @@ void NemotronHProgram::feat(uint32_t b) {
     // Reuse existing OP_RES_NORM copy mode (y = w = null) so NemotronHProfile needs zero new ops
     for (size_t k = 0; k < g_.feat_layers_.size(); k++)
         if (g_.feat_layers_[k] == (int64_t)b)
-            pb_.op(OP_RES_NORM, {b_.R, nullptr, nullptr, g_.feat_taps_ + (int64_t)k * MEGA_BMAX * dm_.d}, {dm_.d});
+            pb_.op(OP_RES_NORM, {b_.R[cur_], nullptr, nullptr, g_.feat_taps_ + (int64_t)k * MEGA_BMAX * dm_.d},
+                   {dm_.d});
 }
 
 const float* NemotronHProgram::residual_norm(const float* y, const TensorInfo& w) {
-    // In place: every block has its sums before the first write (barrier inside the step)
+    // Double-buffered: Rout must not alias R when y and w are set (res_scales uses per-block lds_sync only)
     const float* gain = g_.upload_f32(w);
-    pb_.op(OP_RES_NORM, {b_.R, (void*)y, (void*)gain, b_.R, b_.xn, b_.qxn.q, b_.qxn.meta}, {dm_.d}, {dm_.eps});
+    pb_.op(OP_RES_NORM, {b_.R[cur_], (void*)y, (void*)gain, b_.R[cur_ ^ 1], b_.xn, b_.qxn.q, b_.qxn.meta}, {dm_.d},
+           {dm_.eps});
+    cur_ ^= 1;
     return gain;
 }
 
@@ -132,7 +136,7 @@ void NemotronHProgram::head() {
 // can compare each block against the oracle's trace (Mega::taps)
 void NemotronHProgram::tap_block(uint32_t b) {
     float* dst = g_.alloc_b(dm_.d);
-    pb_.op(OP_MOE_ADD, {b_.R, tap_zero_, dst}, {dm_.d});
+    pb_.op(OP_MOE_ADD, {b_.R[cur_], tap_zero_, dst}, {dm_.d});
     g_.taps_.emplace_back("block" + std::to_string(b), dst);
 }
 

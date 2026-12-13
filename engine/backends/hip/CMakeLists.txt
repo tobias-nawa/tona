@@ -353,6 +353,12 @@ target_link_libraries(test_gpu_lilicorr PRIVATE tona_gpu tona_cpu)
 add_test(NAME gpu_lilicorr COMMAND test_gpu_lilicorr)
 set_tests_properties(gpu_lilicorr PROPERTIES LABELS gpu)
 
+tona_hip_exe(test_gpu_kolibri_pool tests/test_gpu_kolibri_pool.hip)
+target_include_directories(test_gpu_kolibri_pool PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_gpu_kolibri_pool PRIVATE tona_gpu tona_cpu tona_model)
+add_test(NAME gpu_kolibri_pool COMMAND test_gpu_kolibri_pool)
+set_tests_properties(gpu_kolibri_pool PROPERTIES LABELS gpu)
+
 # Reproducible builds: clang derives the HIP compilation-unit id from the output path, so two build directories give
 # different binaries. A fixed id per source file (hash of its path below engine/) makes them bit-identical.
 get_property(TONA_HIP_TARGETS DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)

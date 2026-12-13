@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <stdexcept>
 #include <string_view>
 
 #include "backends/hip/kernels/mega_ops.h"
@@ -73,6 +74,9 @@ void ProgramBuilder::op(int kind, std::initializer_list<void*> p, std::initializ
     for (int v : i) o.i[k++] = v;
     k = 0;
     for (float v : f) o.f[k++] = v;
+    if (kind == OP_RES_NORM && res_norm_has_war_race(o.p[0], o.p[1], o.p[2], o.p[3]))
+        throw std::invalid_argument(
+            "gpu::Mega: OP_RES_NORM Rout must not alias R when y and w are non-null (cross-block WAR race)");
     tg_.ops->push_back(o);
     tg_.labels->emplace_back(kind_names[kind]);
 }

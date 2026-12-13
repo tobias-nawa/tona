@@ -36,7 +36,8 @@ private:
     };
     // Per-token buffers shared by all layers
     struct Bufs {
-        float *R = nullptr, *xn = nullptr, *y = nullptr;
+        float* R[2] = {nullptr, nullptr};
+        float *xn = nullptr, *y = nullptr;
         Q8Vec qxn{};
         float *t_qkv = nullptr, *t_z = nullptr, *t_b = nullptr, *t_a = nullptr, *t_conv = nullptr, *t_o = nullptr,
               *t_raw = nullptr;
@@ -81,9 +82,11 @@ private:
 
     // --- MTP head (mtp.cpp)
     struct MtpState {
-        float *mx = nullptr, *e = nullptr, *R = nullptr, *router = nullptr;
+        float *mx = nullptr, *e = nullptr, *router = nullptr;
+        float* R[2] = {nullptr, nullptr};
         Q8Vec mq{};
-        float* saved_R = nullptr;
+        float* saved_R[2] = {nullptr, nullptr};
+        int saved_cur = 0;
         uint8_t* experts = nullptr;
         uint32_t ex_type[3] = {0, 0, 0};      // gate, up, down types (raw or Q2_0 = 42)
         int64_t up = 0, down = 0, bytes = 0;  // offsets and size of one expert: [gate | up | down]
@@ -103,6 +106,7 @@ private:
     const Qwen35Hparams& h_;
     const Dims dm_;
     Bufs b_;
+    int cur_ = 0;                 // active residual buffer index in b_.R[2]
     Qwen35PfRes* res_ = nullptr;  // the norm gains recorded for the prefill (prefill.h)
     MtpState mt_;
     std::vector<std::pair<const void*, uint32_t>> router_dev_;

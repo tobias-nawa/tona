@@ -37,7 +37,8 @@ private:
     };
     // Per-token buffers shared by all blocks
     struct Bufs {
-        float *R = nullptr, *xn = nullptr, *y = nullptr;
+        float* R[2] = {nullptr, nullptr};
+        float *xn = nullptr, *y = nullptr;
         Q8Vec qxn{};
         float *t_zx = nullptr, *t_conv = nullptr, *t_y = nullptr, *t_o = nullptr;
         Q8Vec q_o{};
@@ -96,6 +97,7 @@ private:
     const NemotronHparams& h_;
     const Dims dm_;
     Bufs b_;
+    int cur_ = 0;  // active residual buffer index in b_.R[2]
     DraftBufs db_;
     float* dattn_part_ = nullptr;
     LatentMoe moe_;

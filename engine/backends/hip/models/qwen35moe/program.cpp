@@ -45,15 +45,18 @@ void Qwen35MoeProgram::build_target() {
     res_ = &Qwen35PfRes::reset(g_.pf_arch_, h_.n_layer);
     const float* first = g_.upload_f32(*m_.layers()[0].attn_norm);
     res_->norm_attn[0] = first;
-    pb_.op(OP_RES_NORM, {g_.e_, nullptr, (void*)first, b_.R, b_.xn, b_.qxn.q, b_.qxn.meta}, {dm_.d}, {dm_.eps});
+    cur_ = 0;
+    pb_.op(OP_RES_NORM, {g_.e_, nullptr, (void*)first, b_.R[0], b_.xn, b_.qxn.q, b_.qxn.meta}, {dm_.d}, {dm_.eps});
     for (uint32_t l = 0; l < h_.n_layer; l++) layer(l);
     head();
 }
 
 const float* Qwen35MoeProgram::residual_norm(const float* y, const TensorInfo& w) {
-    // In place: every block has its sums before the first write (barrier inside the step)
+    // Double-buffered: Rout must not alias R when y and w are set (res_scales uses per-block lds_sync only)
     const float* gain = g_.upload_f32(w);
-    pb_.op(OP_RES_NORM, {b_.R, (void*)y, (void*)gain, b_.R, b_.xn, b_.qxn.q, b_.qxn.meta}, {dm_.d}, {dm_.eps});
+    pb_.op(OP_RES_NORM, {b_.R[cur_], (void*)y, (void*)gain, b_.R[cur_ ^ 1], b_.xn, b_.qxn.q, b_.qxn.meta}, {dm_.d},
+           {dm_.eps});
+    cur_ ^= 1;
     return gain;
 }
 
@@ -87,7 +90,7 @@ void Qwen35MoeProgram::tap() {
     float* buf = g_.alloc_b(dm_.d);
     g_.tap_->bufs.push_back(buf);
     // OP_RES_NORM without y and without a gain is a plain copy of R
-    pb_.op(OP_RES_NORM, {b_.R, nullptr, nullptr, buf, nullptr, nullptr, nullptr}, {dm_.d}, {dm_.eps});
+    pb_.op(OP_RES_NORM, {b_.R[cur_], nullptr, nullptr, buf, nullptr, nullptr, nullptr}, {dm_.d}, {dm_.eps});
 }
 
 void Qwen35MoeProgram::head() {

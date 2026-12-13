@@ -32,14 +32,14 @@ void Qwen35MoeProgram::build_mtp() {
     // The route op keeps its top-k and the expert weights in sm (as the Coder's MTP head checks at start)
     if (64 + 2 * (int)h_.n_expert + 32 + (int)h_.n_expert_used > SM_FLOATS)
         throw std::runtime_error("gpu::Mega: the MTP head has more experts than the route step holds");
-    g_.h_trunk_ = b_.R;  // the residual of the target after the last layer, before the output norm
+    g_.h_trunk_ = b_.R[cur_];  // the residual of the target after the last layer, before the output norm
     mtp_enter();
     mtp_input(M);
     mtp_layer(M);
     mtp_moe(M.layer.moe);
     // h for the next draft is the stream after the layer, before the head norm
     residual_norm(b_.y, *M.shared_head_norm);
-    g_.mtp_hout_ = mt_.R;
+    g_.mtp_hout_ = b_.R[cur_];
     mtp_head_and_pick();
     mtp_leave();
 }
@@ -55,11 +55,12 @@ void Qwen35MoeProgram::mtp_enter() {
     mt_.mx = g_.alloc_b((size_t)2 * s.d);
     mt_.mq = g_.alloc_q8_b((size_t)2 * s.d);
     mt_.e = g_.alloc_b(s.d);
-    mt_.R = g_.alloc_b(s.d);
+    mt_.R[0] = g_.alloc_b(s.d);
+    mt_.R[1] = g_.alloc_b(s.d);
     mt_.router = g_.alloc_b(h_.n_expert);
     g_.mlog_ = g_.alloc_b(h_.vocab);
-    mt_.saved_R = b_.R;
-    b_.R = mt_.R;
+    mt_.saved_R[0] = b_.R[0], mt_.saved_R[1] = b_.R[1], mt_.saved_cur = cur_;
+    b_.R[0] = mt_.R[0], b_.R[1] = mt_.R[1], cur_ = 0;
 }
 
 // x = [enorm(e) | hnorm(h)] per token, eh_proj down to d, then the norm of the layer's first consumer
@@ -76,7 +77,7 @@ void Qwen35MoeProgram::mtp_input(const Qwen35Mtp& M) {
     pb_.mv_begin();
     pb_.addw(*M.eh_proj, weh, mt_.mx, &mt_.mq, mt_.e);
     pb_.mv_end("mtp.eh");
-    pb_.op(OP_RES_NORM, {mt_.e, nullptr, (void*)attn_norm, b_.R, b_.xn, b_.qxn.q, b_.qxn.meta}, {s.d}, {s.eps});
+    pb_.op(OP_RES_NORM, {mt_.e, nullptr, (void*)attn_norm, b_.R[0], b_.xn, b_.qxn.q, b_.qxn.meta}, {s.d}, {s.eps});
 }
 
 // The attention layer with its own KV; the program "KV only" (prompt tokens, g_.mkops_) ends after the step that writes
@@ -258,7 +259,7 @@ void Qwen35MoeProgram::mtp_head_and_pick() {
                  b_.xn, &b_.qxn, g_.mlog_});
     }
     pb_.mv_end("mtp.head");
-    float* ppart = g_.alloc(3 * 64);  // per block (<= 2 * CUs)
+    float* ppart = g_.alloc(mtp_pick_part_floats(g_.kblocks_[0], g_.kblocks_[1], g_.kblocks_[2]));
     for (int phase = 0; phase < 2; phase++)
         pb_.op(OP_MTP_PICK, {g_.mlog_, g_.mtp_map_dev_, ppart, g_.mpick_},
                {(int)g_.mtp_rows(), (int)h_.vocab, phase, 0});
@@ -266,7 +267,7 @@ void Qwen35MoeProgram::mtp_head_and_pick() {
 
 // Back to the target program; the parameters and host buffers of the MTP passes
 void Qwen35MoeProgram::mtp_leave() {
-    b_.R = mt_.saved_R;
+    b_.R[0] = mt_.saved_R[0], b_.R[1] = mt_.saved_R[1], cur_ = mt_.saved_cur;
     pb_.select_program({&g_.ops_, &g_.tasks_, &g_.labels_}, true);
     HIPCHECK(trace::host_malloc(reinterpret_cast<void**>(&g_.mparams_host_), sizeof(MegaParams), hipHostMallocDefault));
     std::memset(g_.mparams_host_, 0, sizeof(MegaParams));

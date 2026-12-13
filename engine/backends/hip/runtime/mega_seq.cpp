@@ -338,8 +338,9 @@ void Mega::expand_op(SeqExpand& e, size_t k, int sl) {
     if (c.kind == OP_DN_CONV) c.p[12] = c.p[13] = nullptr, c.i[5] = 0;
     c.nobar = sl + 1 < n_seqs_ ? 1 : o.nobar == 2 ? 0 : o.nobar;
     if (c.kind == OP_MTP_PICK) {
-        if (!e.ppart) e.ppart = alloc((size_t)MEGA_SMAX * 3 * 64);
-        c.p[2] = e.ppart + sl * 3 * 64, c.p[3] = mpick_x_ + sl * 4;
+        const size_t stride = mtp_pick_part_floats(kblocks_[0], kblocks_[1], kblocks_[2]);
+        if (!e.ppart) e.ppart = alloc(static_cast<size_t>(MEGA_SMAX) * stride);
+        c.p[2] = e.ppart + static_cast<size_t>(sl) * stride, c.p[3] = mpick_x_ + sl * 4;
     }
     if (c.kind == OP_ROUTE) c.p[1] = mpick_x_ + MEGA_SMAX * 4;
     const int out_op = (int)e.out.size();

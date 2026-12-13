@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "backends/hip/kernels/matvec/matvec.h"
+#include "backends/hip/kernels/mega_invariants.h"
 #include "backends/hip/runtime/mega_mailbox_fwd.h"
 #include "core/backend_stats.h"
 #include "core/backend_types.h"

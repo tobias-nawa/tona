@@ -3,8 +3,8 @@
 // The plain residual step OP_RES_NORM of the megakernel (gpu/mega_op_resnorm.h, run inside the real k_mega with a
 // test-only profile, gpu/probe/ and tests/mega_rig.h) and the prefill kernel (gpu/prefill_res.hip) against float64: R'
 // = R + y bit for bit, xn = RMSNorm(R') * w within float rounding (rsqrtf), int8 within half a quantization step. Also:
-// without y (embedding), without a norm, in place, and the same bits with another grid size and with one token per pass
-// instead of several (the sums are split by PNB, not by the width of the pass). Needs the GPU, no model.
+// without y (embedding), without a norm (including in place), and the same bits with another grid size and with one
+// token per pass instead of several (the sums are split by PNB, not by the width of the pass). Needs the GPU, no model.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -190,7 +190,7 @@ int main() try {
     for (int d : {2048, 4096, 2080})
         for (int nb : {1, 3, 4, 8})
             for (const Variant v : {Variant{true, true, false}, Variant{false, true, false},
-                                    Variant{true, false, false}, Variant{true, true, true}})
+                                    Variant{true, false, false}, Variant{true, false, true}})
                 check_decode(rig, d, nb, v);
     for (int d : {2048, 4096})
         for (const Variant v : {Variant{true, true, false}, Variant{false, true, false}, Variant{true, false, false}})
