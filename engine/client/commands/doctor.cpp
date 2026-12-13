@@ -70,10 +70,10 @@ Facts gather_facts(const Env& env, const install::Settings& s) {
     f.unit_state = unit_state();
     apply_hw_facts(h, f);
     f.ram_limit_gb = s.ram_gb, f.vram_limit_gb = s.vram_gb;
-    f.key_needed = s.api_key;
-    f.key_path = install::config_dir() + "/api-key";
-    f.key_exists = fs::exists(f.key_path);
-    f.key_path = install::native_path(f.key_path);
+    f.key_path = resolve_local_api_key_file(env);
+    f.key_needed = !f.key_path.empty();
+    std::error_code key_ec;
+    f.key_exists = f.key_needed && fs::exists(f.key_path, key_ec);
     f.background = env.background();
     return f;
 }

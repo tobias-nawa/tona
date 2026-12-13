@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <utility>
 
+#include "core/catalog.h"
 #include "core/config.h"
 #include "core/context_plan.h"
 #include "core/exit_codes.h"
@@ -57,6 +58,20 @@ void apply_options(const Options& o, bool interactive, Settings& s) {
     if (!o.updates.empty()) s.update_checks = o.updates == "on";
 }
 
+bool valid_drafter_for(const std::string& model, const std::string& drafter) {
+    return drafter == "none" || !drafter_entry_id(drafter, model).empty();
+}
+
+void apply_start_selection(const Options& o, Start& st) {
+    const std::string saved_model = st.settings.model;
+    const std::string saved_drafter = st.settings.drafter;
+    st.settings = apply_selection(st.settings, st.selection);
+    if (st.had_conf && !o.names_something() && !saved_model.empty() && st.settings.model == saved_model &&
+        valid_drafter_for(saved_model, saved_drafter)) {
+        st.settings.drafter = saved_drafter;
+    }
+}
+
 }  // namespace
 
 void reconcile_backend(const Options& o, Start& st) {
@@ -88,7 +103,7 @@ bool make_start(const Options& o, const Target& t, bool interactive, Start& out,
     st.settings = with_conf(st.recommended, t, o, st.had_conf);
     reconcile_backend(o, st);
     if (!choose(o, st, interactive, st.selection, err)) return false;
-    st.settings = apply_selection(st.settings, st.selection);
+    apply_start_selection(o, st);
     if (!st.had_conf || !o.priority.empty() || !o.use.empty()) {
         const bool server = (o.use.empty() ? st.settings.use : o.use) == "server";
         const Priority p = priority_from_id(o.priority.empty() ? st.settings.priority : o.priority);

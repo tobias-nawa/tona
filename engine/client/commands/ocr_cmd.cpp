@@ -16,7 +16,6 @@
 #include "base/io/httplib_include.h"
 #include "client/commands/ocr_doclang.h"
 #include "client/commands/ocr_parse_proc.h"
-#include "core/config.h"
 #include "core/sys.h"
 #include "third_party/nlohmann/json.hpp"
 
@@ -116,25 +115,6 @@ bool read_file_bounded(const fs::path& path, std::string& bytes, std::string& er
     }
     bytes.assign(std::istreambuf_iterator<char>(f), {});
     return true;
-}
-
-std::string load_api_key(const Env& env) {
-    const install::Settings s = load_settings(env);
-    if (!s.api_key) return {};
-    std::string path;
-    if (const char* v = tona::env::text("TONA_API_KEY_FILE"); v && *v) {
-        path = v;
-    } else {
-        const install::Values conf = install::read_values(env.conf);
-        const auto it = conf.find("TONA_API_KEY_FILE");
-        if (it != conf.end() && !it->second.empty() && it->second != "none")
-            path = it->second;
-        else
-            path = install::native_path(install::config_dir() + "/api-key");
-    }
-    std::string key = install::read_file(path);
-    while (!key.empty() && (key.back() == '\n' || key.back() == '\r')) key.pop_back();
-    return key;
 }
 
 std::string format_http_error(const std::string& body, int status) {
@@ -384,7 +364,8 @@ int run_ocr(const std::vector<std::string>& args, const Env& env, Io& io) {
     cli.set_connection_timeout(5, 0);
     cli.set_read_timeout(600, 0);
     httplib::Headers headers;
-    if (const std::string key = load_api_key(env); !key.empty()) headers.emplace("Authorization", "Bearer " + key);
+    if (const std::string key = load_api_key_for_url(env, base_url); !key.empty())
+        headers.emplace("Authorization", "Bearer " + key);
     const OcrClientCtx ctx{cli, headers, base_url, o.model};
 
     std::vector<PageResult> results;

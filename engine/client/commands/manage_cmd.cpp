@@ -95,7 +95,7 @@ void remove_later(const std::vector<fs::path>& paths, const fs::path& root, bool
         }
         script += " & rmdir \"" + nr + "\"";
     }
-    if (!install::spawn_detached({"cmd.exe", "/S", "/C", script}, {}, "NUL")) {
+    if (!install::spawn_cmd_detached(script)) {
         out << "could not schedule the removal of " << install::native_path(root.string()) << "; delete it by hand\n";
         return;
     }

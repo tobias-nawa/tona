@@ -4,13 +4,18 @@
 #include <atomic>
 #include <chrono>
 #include <climits>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <thread>
 
 #include "base/io/httplib_include.h"
+#include "client/commands/doctor.h"
+#include "client/env.h"
 #include "client/views/format.h"
 #include "client/views/server_view.h"
 #include "client/views/term.h"
+#include "core/sys.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -122,6 +127,81 @@ void test_poller_handles_non_object_and_malicious_status() {
     EXPECT(found_clean);
 }
 
+void test_api_key_url_isolation_none_and_doctor() {
+    namespace fs = std::filesystem;
+    tona::test::TempDir tmp("sec-apikey");
+    const fs::path home = tmp.path() / "home";
+    const fs::path cfg_dir = tona::test::config_dir_of(home);
+    fs::create_directories(cfg_dir);
+    fs::create_directories(tmp.path() / "work");
+    std::ofstream(cfg_dir / "api-key") << "local-secret\n";
+    const fs::path custom_key = tmp.path() / "custom.key";
+    std::ofstream(custom_key) << "custom-secret\r\n";
+    const fs::path remote_key = tmp.path() / "remote.key";
+    std::ofstream(remote_key) << "remote-secret\n";
+
+    const char* old_home = std::getenv("HOME");
+    const std::string saved_home = old_home ? old_home : "";
+    const bool had_home = old_home != nullptr;
+#ifdef _WIN32
+    const char* old_local = std::getenv("LOCALAPPDATA");
+    const std::string saved_local = old_local ? old_local : "";
+    const bool had_local = old_local != nullptr;
+#endif
+    tona::test::set_home(home);
+    tona::test::unset_env("TONA_API_KEY_FILE");
+
+    Env env = Env::for_checkout(tmp.path().string());
+    env.port = 1;
+
+    // Loopback URLs get the local key; remote URLs never receive the local key without explicit env override
+    EXPECT(load_api_key_for_url(env, "http://127.0.0.1:8662") == "local-secret");
+    EXPECT(load_api_key_for_url(env, "http://localhost:8662") == "local-secret");
+    EXPECT(load_api_key_for_url(env, "https://remote.example").empty());
+    EXPECT(load_api_key_for_url(env, "http://192.168.1.50:8662").empty());
+    EXPECT(load_api_key_for_url(env, "http://127.0.0.1.evil.com:8662").empty());
+
+    // TONA_API_KEY_FILE=none never reads ./none from CWD
+    const fs::path prev_cwd = fs::current_path();
+    std::ofstream(tmp.path() / "none") << "cwd-trap-secret\n";
+    fs::current_path(tmp.path());
+    tona::test::set_env("TONA_API_KEY_FILE", "none");
+    EXPECT(resolve_local_api_key_file(env).empty());
+    EXPECT(load_local_api_key(env).empty());
+    EXPECT(load_api_key_for_url(env, "http://127.0.0.1:8662").empty());
+    EXPECT(load_api_key_for_url(env, "https://remote.example").empty());
+    const Facts none_facts = gather_facts(env, load_settings(env));
+    EXPECT(!none_facts.key_needed && none_facts.key_path.empty());
+    fs::current_path(prev_cwd);
+    tona::test::unset_env("TONA_API_KEY_FILE");
+
+    // Explicit env TONA_API_KEY_FILE overrides TONA_API_KEY_FILE=none in tona.conf and attaches to remote URLs
+    std::ofstream(env.conf) << "TONA_API_KEY_FILE=none\n";
+    EXPECT(resolve_local_api_key_file(env).empty());
+    tona::test::set_env("TONA_API_KEY_FILE", remote_key.string().c_str());
+    EXPECT(load_local_api_key(env) == "remote-secret");
+    EXPECT(load_api_key_for_url(env, "https://remote.example") == "remote-secret");
+    EXPECT(load_api_key_for_url(env, "http://192.168.1.50:8662") == "remote-secret");
+    tona::test::unset_env("TONA_API_KEY_FILE");
+
+    // tona doctor honors custom TONA_API_KEY_FILE from tona.conf
+    std::ofstream(env.conf) << "TONA_API_KEY_FILE=" << custom_key.string() << "\n";
+    const Facts custom_facts = gather_facts(env, load_settings(env));
+    EXPECT(custom_facts.key_needed && custom_facts.key_exists &&
+           custom_facts.key_path == tona::install::native_path(custom_key.string()));
+
+    if (had_home)
+        tona::test::set_env("HOME", saved_home.c_str());
+    else
+        tona::test::unset_env("HOME");
+#ifdef _WIN32
+    if (had_local)
+        tona::test::set_env("LOCALAPPDATA", saved_local.c_str());
+    else
+        tona::test::unset_env("LOCALAPPDATA");
+#endif
+}
+
 }  // namespace
 
 int main() {
@@ -130,5 +210,6 @@ int main() {
         test_server_view_sanitizes_and_handles_extreme_time();
         test_clock_hm_extreme_epochs();
         test_poller_handles_non_object_and_malicious_status();
+        test_api_key_url_isolation_none_and_doctor();
     });
 }

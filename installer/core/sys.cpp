@@ -265,9 +265,6 @@ std::string narrow(const std::wstring& w) {
     return s;
 }
 
-// The command line of CreateProcess using Microsoft's CommandLineToArgvW quoting rules
-std::wstring command_line(const std::vector<std::string>& argv) { return wide(join_win_cmdline(argv)); }
-
 HANDLE open_inheritable(const std::wstring& path, DWORD access, DWORD disposition) {
     SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     return CreateFileW(path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, disposition,
@@ -299,14 +296,14 @@ bool create_detached(std::wstring& line, HANDLE in, HANDLE log, PROCESS_INFORMAT
     return ok;
 }
 
-}  // namespace
-
-uint32_t spawn_detached(const std::vector<std::string>& argv,
-                        const std::vector<std::pair<std::string, std::string>>& env, const std::string& log_file) {
-    if (argv.empty()) return 0;
+uint32_t spawn_detached_cmdline(const std::string& cmdline, const std::vector<std::pair<std::string, std::string>>& env,
+                                const std::string& log_file) {
+    if (cmdline.empty()) return 0;
+    const bool nul_log = log_file == "NUL";
     std::error_code ec;
-    std::filesystem::create_directories(std::filesystem::path(log_file).parent_path(), ec);
-    HANDLE log = open_inheritable(wide(log_file), FILE_APPEND_DATA, OPEN_ALWAYS);
+    if (!nul_log) std::filesystem::create_directories(std::filesystem::path(log_file).parent_path(), ec);
+    HANDLE log = open_inheritable(wide(log_file), nul_log ? GENERIC_WRITE : FILE_APPEND_DATA,
+                                  nul_log ? OPEN_EXISTING : OPEN_ALWAYS);
     HANDLE in = open_inheritable(L"NUL", GENERIC_READ, OPEN_EXISTING);
     if (log == INVALID_HANDLE_VALUE || in == INVALID_HANDLE_VALUE) {
         if (log != INVALID_HANDLE_VALUE) CloseHandle(log);
@@ -314,13 +311,24 @@ uint32_t spawn_detached(const std::vector<std::string>& argv,
         return 0;
     }
     for (const auto& [name, value] : env) SetEnvironmentVariableW(wide(name).c_str(), wide(value).c_str());
-    std::wstring line = command_line(argv);
+    std::wstring line = wide(cmdline);
     PROCESS_INFORMATION pi{};
     const bool ok = create_detached(line, in, log, pi);
     CloseHandle(log), CloseHandle(in);
     if (!ok) return 0;
     CloseHandle(pi.hThread), CloseHandle(pi.hProcess);
     return pi.dwProcessId;
+}
+
+}  // namespace
+
+uint32_t spawn_detached(const std::vector<std::string>& argv,
+                        const std::vector<std::pair<std::string, std::string>>& env, const std::string& log_file) {
+    return argv.empty() ? 0 : spawn_detached_cmdline(join_win_cmdline(argv), env, log_file);
+}
+
+uint32_t spawn_cmd_detached(const std::string& script) {
+    return script.empty() ? 0 : spawn_detached_cmdline(format_cmd_detached_cmdline(script), {}, "NUL");
 }
 
 bool process_alive(uint32_t pid) {
@@ -369,25 +377,18 @@ char** current_environ() {
 std::vector<std::string> merge_posix_env(char* const* base_env,
                                          const std::vector<std::pair<std::string, std::string>>& overrides) {
     std::map<std::string, std::string> merged;
-    if (base_env != nullptr) {
-        for (char* const* p = base_env; *p != nullptr; ++p) {
-            const std::string_view entry(*p);
-            const size_t eq = entry.find('=');
-            if (eq != std::string_view::npos && eq > 0)
-                merged[std::string(entry.substr(0, eq))] = std::string(entry.substr(eq + 1));
-        }
+    for (char* const* p = base_env; p != nullptr && *p != nullptr; ++p) {
+        const std::string_view entry(*p);
+        if (const size_t eq = entry.find('='); eq != std::string_view::npos && eq > 0)
+            merged[std::string(entry.substr(0, eq))] = std::string(entry.substr(eq + 1));
     }
     for (const auto& [name, value] : overrides)
         if (!name.empty() && !name.contains('=')) merged[name] = value;
     std::vector<std::string> out;
     out.reserve(merged.size());
     for (const auto& [k, v] : merged) {
-        std::string line;
-        line.reserve(k.size() + 1 + v.size());
-        line.append(k);
-        line.push_back('=');
-        line.append(v);
-        out.push_back(std::move(line));
+        std::string& line = out.emplace_back();
+        line.reserve(k.size() + 1 + v.size()), line.append(k), line.push_back('='), line.append(v);
     }
     return out;
 }

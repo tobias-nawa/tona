@@ -153,7 +153,7 @@ Element Wizard::step2_row(const SetupRec& rec, bool here, int role_w) const {
 }
 
 Element Wizard::step2_download_line(const std::string& dir) const {
-    const Settings applied = apply_selection(s(), st_.selection);
+    const Settings applied = selected_settings();
     const LoadSplit load = load_split(applied, dir);
     const size_t n = st_.selection.models.size();
     const std::string count = n == 1 ? "1 model" : std::format("{} models", n);
@@ -215,7 +215,7 @@ void Wizard::toggle_step2_cursor(const std::vector<SetupRec>& rows) {
         return;
     }
     toggle_model(st_.selection, id, st_.match.budget);
-    s() = apply_selection(s(), st_.selection);
+    sync_selection_settings();
     resolve_context(st_.module, s());
     message_.clear();
 }
@@ -236,7 +236,7 @@ bool Wizard::key_review(const Event& e) {
                view_ = View::Details, true;
     if (e == Event::Return) {
         if (st_.selection.models.empty()) return message_ = "Choose at least one model.", true;
-        s() = apply_selection(s(), st_.selection);
+        sync_selection_settings();
         options_changed();
         check_space();
         return view_ == View::NoSpace ? true : (start_install(), true);
@@ -322,7 +322,7 @@ void Wizard::recheck_space() {
 void Wizard::apply_space_option(size_t i) {
     const SpaceOption& o = space_opts_[i];
     st_.selection = o.selection;
-    s() = apply_selection(s(), st_.selection);
+    sync_selection_settings();
     if (!o.place.empty()) {
         target_.models_dir = o.place + "/models";
         s().models_dir = target_.models_dir;

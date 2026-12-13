@@ -109,7 +109,12 @@ Priority priority_at(int i) { return i == 0 ? Priority::Work : i == 1 ? Priority
 void Wizard::options_changed() {
     if (!target_.release) s().network = false;  // the checkout's scripts do not read a host
     if (s().network) s().api_key = true;        // security: LAN access always requires an API key
-    apply_room(s(), room_plan(st_.h, server_only_, priority_, s().vram_gb), server_only_, priority_);
+    if (!ram_custom_) {
+        apply_room(s(), room_plan(st_.h, server_only_, priority_, s().vram_gb), server_only_, priority_);
+    } else {
+        s().use = use_id(server_only_);
+        s().priority = priority_id(priority_);
+    }
     resolve_context(st_.module, s());
 }
 
@@ -230,6 +235,7 @@ void Wizard::change_option_row(int dir) {
             break;
         case OptRow::Room:
             priority_ = priority_at((priority_index(priority_) + dir + 3) % 3);
+            ram_custom_ = false;
             break;
         case OptRow::Directory:
             message_ = "Change install directory with --install-dir <path>.";
@@ -285,7 +291,7 @@ std::vector<std::string> drafter_choices(const std::string& model) {
     return out;
 }
 
-std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim) {
+std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool& ram_custom, bool& drafter_custom) {
     static const std::vector<std::string> efforts = {"low", "medium", "high"};
     const std::vector<std::string> drafters = drafter_choices(s.model);
     const bool has_drafter = drafters.size() > 1;
@@ -306,8 +312,8 @@ std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim) {
         {"RAM limit of the engine",
          "How much memory the engine may use, page cache included. From 31.6 GB all experts are pinned in RAM; more "
          "gains nothing.",
-         gb_text(s.ram_gb), [&s](int d) { s.ram_gb = std::max(8.0, s.ram_gb + d); },
-         [&s](double v) { s.ram_gb = std::max(8.0, v); }},
+         gb_text(s.ram_gb), [&s, &ram_custom](int d) { s.ram_gb = std::max(8.0, s.ram_gb + d), ram_custom = true; },
+         [&s, &ram_custom](double v) { s.ram_gb = std::max(8.0, v), ram_custom = true; }},
         {"VRAM limit of the engine",
          "How much video memory the engine may take. The screen needs its share on the same card.", gb_text(s.vram_gb),
          [&s](int d) { s.vram_gb = std::max(5.5, s.vram_gb + d * 0.5); },
@@ -316,9 +322,9 @@ std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim) {
          has_drafter ? "Proposes several tokens at once; the model verifies them in one pass."
                      : "This model runs without a separate drafter file.",
          has_drafter ? s.drafter : "none",
-         [&s](int d) {
+         [&s, &drafter_custom](int d) {
              const std::vector<std::string> opts = drafter_choices(s.model);
-             if (opts.size() > 1) cycle(s.drafter, opts, d);
+             if (opts.size() > 1) cycle(s.drafter, opts, d), drafter_custom = true;
          },
          {}},
         {"Default thinking effort",
@@ -400,7 +406,7 @@ int Wizard::advanced_rows() const { return 13; }
 
 Element Wizard::advanced_body() {
     const Limits lim = st_.module ? st_.module->limits() : Limits{};
-    std::vector<AdvRow> rows = engine_rows(s(), lim);
+    std::vector<AdvRow> rows = engine_rows(s(), lim, ram_custom_, drafter_custom_);
     for (AdvRow& r : option_rows(s(), target_.windows)) rows.push_back(std::move(r));
     Elements l = {ui::title("Advanced")};
     for (size_t i = 0; i < rows.size(); i++) {
@@ -422,7 +428,7 @@ bool Wizard::key_advanced(const Event& e) {
 
 bool Wizard::key_advanced_row(const Event& e) {
     const Limits lim = st_.module ? st_.module->limits() : Limits{};
-    std::vector<AdvRow> rows = engine_rows(s(), lim);
+    std::vector<AdvRow> rows = engine_rows(s(), lim, ram_custom_, drafter_custom_);
     for (AdvRow& r : option_rows(s(), target_.windows)) rows.push_back(std::move(r));
     if (editing_) return edit_key(e, editing_, edit_, rows[adv_cursor_]);
     if (ui::is_down(e) && adv_cursor_ + 1 < static_cast<int>(rows.size())) return ++adv_cursor_, true;

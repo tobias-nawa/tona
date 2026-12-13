@@ -224,7 +224,7 @@ bool Wizard::key_tasks(const Event& e) {
             toggle_knowledge_language(st_.selection, knowledge_languages()[vis[static_cast<size_t>(cursor_)]].id);
         else
             toggle_coding_chip(st_.selection, static_cast<size_t>(cursor_ - n_spoken), st_.match.budget);
-        s() = apply_selection(s(), st_.selection);
+        sync_selection_settings();
         return message_.clear(), true;
     }
     if (e == Event::Return) return forward(), true;

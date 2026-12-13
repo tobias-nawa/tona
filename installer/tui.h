@@ -147,6 +147,8 @@ private:
     bool key_no_gpu(const ftxui::Event& e);
     void sync_view();
     std::string step1_signature() const;
+    Settings selected_settings() const;
+    void sync_selection_settings();
     void sync_step2_models(bool force);
     void check_space();
     void recheck_space();
@@ -244,6 +246,8 @@ private:
     bool exited_ = false;          // screen_.Exit() was asked (a screen that never ran cannot say so)
     bool interactive_ = false;     // true only when running on an interactive TTY (Wizard::run)
     bool more_languages_ = false;  // "+ More" expanded on Step 1 spoken languages
+    bool ram_custom_ = false;      // user edited RAM limit in Advanced or loaded a custom value from tona.conf
+    bool drafter_custom_ = false;  // user edited drafter in Advanced or loaded a custom value from tona.conf
 
     Settings& s() { return st_.settings; }
     const Settings& s() const { return st_.settings; }
