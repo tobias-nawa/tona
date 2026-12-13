@@ -230,6 +230,75 @@ void test_server_roundtrip_and_formats() {
     EXPECT(down.code == kExitServerDown && down.err.contains("tona start"));
 }
 
+void test_ocr_api_key_isolation_and_none() {
+    const tona::test::TempDir tmp("cli-ocr-auth");
+    const fs::path png_file = tmp.path() / "doc.png";
+    {
+        std::ofstream f(png_file, std::ios::binary);
+        static constexpr unsigned char kPng[] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+        f.write(reinterpret_cast<const char*>(kPng), sizeof(kPng));
+    }
+    const fs::path local_key = tmp.path() / "local.key";
+    const fs::path remote_key = tmp.path() / "remote.key";
+    std::ofstream(local_key) << "local-ocr-key\n";
+    std::ofstream(remote_key) << "remote-ocr-key\n";
+    fs::create_directories(tmp.path() / "work");
+
+    httplib::Server svr;
+    OcrCapture cap;
+    svr.Post("/v1/chat/completions",
+             [&](const httplib::Request& req, httplib::Response& res) { cap.handle(req, res); });
+    const int port = svr.bind_to_any_port("127.0.0.1");
+    std::thread th([&] { svr.listen_after_bind(); });
+    svr.wait_until_ready();
+
+    Env env = Env::for_checkout(tmp.path().string());
+    env.port = port;
+    std::ofstream(env.conf) << "TONA_API_KEY_FILE=" << local_key.string() << "\n";
+    tona::test::unset_env("TONA_API_KEY_FILE");
+
+    // Loopback target receives local key
+    EXPECT(exec_cmd({"ocr", png_file.string()}, env).code == kExitOk);
+    EXPECT(cap.auth == "Bearer local-ocr-key");
+
+    // TONA_API_KEY_FILE=none never reads ./none from CWD
+    const fs::path prev_cwd = fs::current_path();
+    std::ofstream(tmp.path() / "none") << "trap-key\n";
+    fs::current_path(tmp.path());
+    tona::test::set_env("TONA_API_KEY_FILE", "none");
+    cap.auth.clear();
+    const RunResult none_res = exec_cmd({"ocr", png_file.string()}, env);
+    fs::current_path(prev_cwd);
+    tona::test::unset_env("TONA_API_KEY_FILE");
+    EXPECT(none_res.code == kExitOk && cap.auth.empty());
+
+    // Explicit env TONA_API_KEY_FILE overrides TONA_API_KEY_FILE=none in tona.conf
+    std::ofstream(env.conf) << "TONA_API_KEY_FILE=none\n";
+    tona::test::set_env("TONA_API_KEY_FILE", remote_key.string().c_str());
+    cap.auth.clear();
+    EXPECT(exec_cmd({"ocr", png_file.string()}, env).code == kExitOk);
+    EXPECT(cap.auth == "Bearer remote-ocr-key");
+    tona::test::unset_env("TONA_API_KEY_FILE");
+
+    svr.stop();
+    th.join();
+#ifdef __linux__
+    httplib::Server remote_svr;
+    OcrCapture rcap;
+    remote_svr.Post("/v1/chat/completions",
+                    [&](const httplib::Request& req, httplib::Response& res) { rcap.handle(req, res); });
+    if (const int rport = remote_svr.bind_to_any_port("127.0.0.2"); rport > 0) {
+        std::thread rth([&] { remote_svr.listen_after_bind(); });
+        remote_svr.wait_until_ready();
+        std::ofstream(env.conf) << "TONA_API_KEY_FILE=" << local_key.string() << "\n";
+        const std::string rurl = "http://127.0.0.2:" + std::to_string(rport);
+        EXPECT(exec_cmd({"ocr", png_file.string(), "--url", rurl}, env).code == kExitOk && rcap.auth.empty());
+        remote_svr.stop();
+        rth.join();
+    }
+#endif
+}
+
 void test_find_parse_binary() {
     const tona::test::TempDir tmp("cli-ocr-find");
     const std::string bin_name = tona::install::exe_name("tona-parse");
@@ -418,6 +487,7 @@ int main() {
         test_doclang_and_helpers();
         test_usage_and_input_errors();
         test_server_roundtrip_and_formats();
+        test_ocr_api_key_isolation_and_none();
         test_find_parse_binary();
 #ifndef _WIN32
         test_pdf_multipage_via_tona_parse();

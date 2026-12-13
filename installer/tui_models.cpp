@@ -237,7 +237,7 @@ list::ListInput Wizard::model_input() const {
 }
 
 Element Wizard::model_totals(const std::string& dir) const {
-    const LoadSplit load = load_split(apply_selection(s(), st_.selection), dir);
+    const LoadSplit load = load_split(selected_settings(), dir);
     const std::string where = cols_ >= kPaneFrom ? " in " + ui::short_path(dir) : "";
     return hbox(
         {ui::dim(" To download "), ui::title(load_text(load)),
@@ -306,7 +306,7 @@ bool Wizard::key_model_row(const Event& e, const list::ListInput& in) {
         return true;
     }
     if (toggle_model(st_.selection, m->id, st_.match.budget)) {
-        message_.clear(), s() = apply_selection(s(), st_.selection), resolve_context(st_.module, s());
+        message_.clear(), sync_selection_settings(), resolve_context(st_.module, s());
         return true;
     }
     message_ = "This model cannot be selected.";

@@ -315,6 +315,39 @@ void test_too_small_terminal_is_not_a_page() {
     EXPECT(s.screen().contains("Set up tona"));
 }
 
+// Custom RAM limit and drafter edited in Advanced survive returning to Step 2 and pressing Enter to install.
+void test_advanced_ram_and_drafter_survive_step2_enter() {
+    Session s(amd_pc());
+    s.keys("down space enter");  // select Python -> Step 2 (primary model: inkling-2-mini-iq3_s, drafter: dflash)
+    EXPECT(s.wizard().settings().model == "inkling-2-mini-iq3_s");
+    EXPECT(s.wizard().settings().drafter == "dflash");
+    const double default_ram = s.wizard().settings().ram_gb;
+    EXPECT(default_ram != 25.0);
+
+    // Open Advanced (`e`), set custom RAM limit (25 GB) and change drafter (dflash -> none), return to Step 2
+    s.keys("e down down text:25 enter down down right esc");
+    EXPECT(s.wizard().settings().ram_gb == 25.0);
+    EXPECT(s.wizard().settings().drafter == "none");
+
+    // Opening Options (`o`) and changing an unrelated option (Parallel agents) keeps custom RAM and drafter
+    s.keys("o right esc");
+    EXPECT(s.wizard().settings().ram_gb == 25.0);
+    EXPECT(s.wizard().settings().drafter == "none");
+
+    // Pressing Enter on Step 2 to install must preserve custom RAM limit and drafter
+    s.keys("enter");
+    s.wizard().wait_installed();
+    EXPECT(s.wizard().settings().ram_gb == 25.0);
+    EXPECT(s.wizard().settings().drafter == "none");
+
+    // Changing Room in Options resets custom RAM limit to the chosen room plan
+    Session s2(amd_pc());
+    s2.keys("down space enter e down down text:25 enter esc");
+    EXPECT(s2.wizard().settings().ram_gb == 25.0);
+    s2.keys("o down down right esc");  // Room: balanced -> tona first
+    EXPECT(s2.wizard().settings().ram_gb != 25.0 && s2.wizard().settings().priority == "tona");
+}
+
 }  // namespace
 
 int main() {
@@ -336,6 +369,7 @@ int main() {
         test_mac_machine();
         test_more_languages_expand_and_select();
         test_too_small_terminal_is_not_a_page();
+        test_advanced_ram_and_drafter_survive_step2_enter();
         return 0;
     });
 }

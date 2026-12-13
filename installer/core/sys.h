@@ -63,6 +63,12 @@ inline std::string join_win_cmdline(const std::vector<std::string>& argv) {
     return cmd;
 }
 
+// Raw cmd.exe command line for CreateProcessW: /D skips AutoRun, /S strips only the outer quotes, preserving
+// embedded double quotes around paths without CommandLineToArgvW backslash escaping.
+inline std::string format_cmd_detached_cmdline(const std::string& script) {
+    return "cmd.exe /D /S /C \"" + script + "\"";
+}
+
 // Folder of the settings of a release installation: ~/.config/tona, on Windows %LOCALAPPDATA%\tona\config
 std::string config_dir();
 // `base` as a program of this platform: "<base>.exe" on Windows, else unchanged
@@ -74,6 +80,11 @@ std::string native_path(const std::string& p);
 // caller's job, with stdout and stderr appended to `log_file` and `env` added. Returns the pid, 0 on failure.
 uint32_t spawn_detached(const std::vector<std::string>& argv,
                         const std::vector<std::pair<std::string, std::string>>& env, const std::string& log_file);
+#ifdef _WIN32
+// Runs `script` in a detached cmd.exe process via format_cmd_detached_cmdline(script) directly with CreateProcessW
+// and NUL stdio redirection (no quote_win_arg backslash escaping). Returns the pid, 0 on failure.
+uint32_t spawn_cmd_detached(const std::string& script);
+#endif
 bool process_alive(uint32_t pid);
 // File name of the program of process `pid` ("tona.exe", "sleep"), empty when it is gone or cannot be read
 std::string process_name(uint32_t pid);

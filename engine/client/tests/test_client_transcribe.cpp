@@ -54,10 +54,11 @@ void test_usage_and_input_errors() {
 }
 
 struct Capture {
-    std::string filename, model, lang, format, diarize, speakers;
+    std::string filename, model, lang, format, diarize, speakers, auth;
     bool return_error = false;
 
     void handle(const httplib::Request& req, httplib::Response& res) {
+        auth = req.get_header_value("Authorization");
         if (return_error) {
             res.status = 503;
             res.set_content(
@@ -149,11 +150,83 @@ void test_upload_and_server_responses() {
     EXPECT(down.err.contains("tona start"));
 }
 
+void test_transcribe_api_key_isolation_and_none() {
+    const tona::test::TempDir tmp("cli-transcribe-auth");
+    const fs::path wav_file = tmp.path() / "clip.wav";
+    {
+        std::ofstream f(wav_file, std::ios::binary);
+        static constexpr char kHeader[] = {'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' '};
+        f.write(kHeader, sizeof(kHeader));
+    }
+    const fs::path local_key = tmp.path() / "local.key";
+    const fs::path remote_key = tmp.path() / "remote.key";
+    std::ofstream(local_key) << "local-stt-key\n";
+    std::ofstream(remote_key) << "remote-stt-key\n";
+    fs::create_directories(tmp.path() / "work");
+
+    httplib::Server svr;
+    Capture cap;
+    svr.Post("/v1/audio/transcriptions",
+             [&](const httplib::Request& req, httplib::Response& res) { cap.handle(req, res); });
+    const int port = svr.bind_to_any_port("127.0.0.1");
+    std::thread th([&] { svr.listen_after_bind(); });
+    svr.wait_until_ready();
+
+    Env env = Env::for_checkout(tmp.path().string());
+    env.port = port;
+    std::ofstream(env.conf) << "TONA_API_KEY_FILE=" << local_key.string() << "\n";
+    tona::test::unset_env("TONA_API_KEY_FILE");
+
+    EXPECT(exec_cmd({"transcribe", wav_file.string()}, env).code == kExitOk);
+    EXPECT(cap.auth == "Bearer local-stt-key");
+
+    // TONA_API_KEY_FILE=none never reads ./none from CWD
+    const fs::path prev_cwd = fs::current_path();
+    std::ofstream(tmp.path() / "none") << "trap-key\n";
+    fs::current_path(tmp.path());
+    tona::test::set_env("TONA_API_KEY_FILE", "none");
+    cap.auth.clear();
+    const RunResult none_res = exec_cmd({"transcribe", wav_file.string()}, env);
+    fs::current_path(prev_cwd);
+    tona::test::unset_env("TONA_API_KEY_FILE");
+    EXPECT(none_res.code == kExitOk && cap.auth.empty());
+
+    // Explicit env TONA_API_KEY_FILE overrides TONA_API_KEY_FILE=none in tona.conf
+    std::ofstream(env.conf) << "TONA_API_KEY_FILE=none\n";
+    tona::test::set_env("TONA_API_KEY_FILE", remote_key.string().c_str());
+    cap.auth.clear();
+    EXPECT(exec_cmd({"transcribe", wav_file.string()}, env).code == kExitOk);
+    EXPECT(cap.auth == "Bearer remote-stt-key");
+    tona::test::unset_env("TONA_API_KEY_FILE");
+
+    svr.stop();
+    th.join();
+
+#ifdef __linux__
+    // Non-loopback host (--url http://127.0.0.2:<port>) must NOT receive local key when TONA_API_KEY_FILE is unset
+    httplib::Server remote_svr;
+    Capture rcap;
+    remote_svr.Post("/v1/audio/transcriptions",
+                    [&](const httplib::Request& req, httplib::Response& res) { rcap.handle(req, res); });
+    if (const int rport = remote_svr.bind_to_any_port("127.0.0.2"); rport > 0) {
+        std::thread rth([&] { remote_svr.listen_after_bind(); });
+        remote_svr.wait_until_ready();
+        std::ofstream(env.conf) << "TONA_API_KEY_FILE=" << local_key.string() << "\n";
+        const std::string rurl = "http://127.0.0.2:" + std::to_string(rport);
+        EXPECT(exec_cmd({"transcribe", wav_file.string(), "--url", rurl}, env).code == kExitOk);
+        EXPECT(rcap.auth.empty());
+        remote_svr.stop();
+        rth.join();
+    }
+#endif
+}
+
 }  // namespace
 
 int main() {
     return tona::test::run("test_client_transcribe", [] {
         test_usage_and_input_errors();
         test_upload_and_server_responses();
+        test_transcribe_api_key_isolation_and_none();
     });
 }

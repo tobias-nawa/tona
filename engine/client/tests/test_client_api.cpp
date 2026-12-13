@@ -117,20 +117,48 @@ void test_json_and_short_key() {
 
 void test_key_off_missing_and_usage() {
     ApiRig r("api-edge");
-    EnvGuard g("TONA_API_KEY_FILE", (r.dir.path() / "missing-key").string().c_str());
+    {
+        EnvGuard g("TONA_API_KEY_FILE", (r.dir.path() / "missing-key").string().c_str());
 
-    // Key enabled (default) but file does not exist yet
-    EXPECT(r.run({"api"}) == kExitOk);
-    EXPECT(r.out.str().contains("not created yet"));
+        // Key enabled (default) but file does not exist yet
+        EXPECT(r.run({"api"}) == kExitOk);
+        EXPECT(r.out.str().contains("not created yet"));
+    }
 
-    // Key explicitly disabled via TONA_API_KEY_FILE=none in tona.conf
-    write_text(r.env.conf, "TONA_API_KEY_FILE=none\n");
-    EXPECT(r.run({"api"}) == kExitOk);
-    EXPECT(r.out.str().contains("API key:            off"));
-    EXPECT(r.run({"api", "--json"}) == kExitOk);
-    const json off_j = json::parse(r.out.str());
-    EXPECT(off_j["api_key_enabled"] == false && off_j["api_key"].get<std::string>().empty() &&
-           off_j["api_key_file"].get<std::string>().empty());
+    // Key explicitly disabled via TONA_API_KEY_FILE=none in tona.conf (with env unset)
+    {
+        EnvGuard g("TONA_API_KEY_FILE", nullptr);
+        write_text(r.env.conf, "TONA_API_KEY_FILE=none\n");
+        EXPECT(r.run({"api"}) == kExitOk);
+        EXPECT(r.out.str().contains("API key:            off"));
+        EXPECT(r.run({"api", "--json"}) == kExitOk);
+        const json off_j = json::parse(r.out.str());
+        EXPECT(off_j["api_key_enabled"] == false && off_j["api_key"].get<std::string>().empty() &&
+               off_j["api_key_file"].get<std::string>().empty());
+    }
+
+    // Explicit env TONA_API_KEY_FILE overrides TONA_API_KEY_FILE=none in tona.conf
+    {
+        const fs::path remote_key = r.dir.path() / "remote.key";
+        write_text(remote_key, "override-secret-key\n");
+        EnvGuard g("TONA_API_KEY_FILE", remote_key.string().c_str());
+        EXPECT(r.run({"api", "--json", "--show-key"}) == kExitOk);
+        const json ov_j = json::parse(r.out.str());
+        EXPECT(ov_j["api_key_enabled"] == true && ov_j["api_key"] == "override-secret-key");
+    }
+
+    // Env TONA_API_KEY_FILE=none disables key and never reads ./none from CWD
+    {
+        const fs::path prev_cwd = fs::current_path();
+        write_text(r.dir.path() / "none", "cwd-none-trap\n");
+        fs::current_path(r.dir.path());
+        EnvGuard g("TONA_API_KEY_FILE", "none");
+        const int rc = r.run({"api", "--json", "--show-key"});
+        fs::current_path(prev_cwd);
+        EXPECT(rc == kExitOk);
+        const json none_j = json::parse(r.out.str());
+        EXPECT(none_j["api_key_enabled"] == false && none_j["api_key"].get<std::string>().empty());
+    }
 
     // Unknown flag -> usage error; help lists `tona api`
     EXPECT(r.run({"api", "--bogus"}) == kExitUsage);

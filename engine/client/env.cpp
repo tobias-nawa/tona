@@ -215,28 +215,32 @@ std::string save_settings(const Env& env, const install::Settings& s) {
                                install::cleared_optional_keys(s));
 }
 
-namespace {
-
 std::string resolve_local_api_key_file(const Env& env) {
-    if (const char* v = tona::env::text("TONA_API_KEY_FILE"); v && *v) return v;
+    if (const char* v = tona::env::text("TONA_API_KEY_FILE"); v && *v)
+        return std::string_view(v) == "none" ? std::string{} : install::native_path(v);
     const install::Values conf = install::read_values(env.conf);
     const auto it = conf.find("TONA_API_KEY_FILE");
     const bool network = conf.contains("TONA_NETWORK") && conf.at("TONA_NETWORK") == "1";
     if (it != conf.end() && !it->second.empty()) {
-        if (it->second != "none") return it->second;
-        if (!network) return "none";
+        if (it->second != "none") return install::native_path(it->second);
+        if (!network) return {};
     }
-    return install::config_dir() + "/api-key";
+    return install::native_path(install::config_dir() + "/api-key");
 }
-
-}  // namespace
 
 std::string load_local_api_key(const Env& env) {
     const std::string file = resolve_local_api_key_file(env);
-    if (file.empty() || file == "none") return {};
+    if (file.empty()) return {};
     std::string key = install::read_file(file);
     while (!key.empty() && std::isspace(static_cast<unsigned char>(key.back()))) key.pop_back();
     return key;
+}
+
+std::string load_api_key_for_url(const Env& env, const std::string& url) {
+    const char* env_file = tona::env::text("TONA_API_KEY_FILE");
+    const bool explicit_env = env_file && *env_file && std::string_view(env_file) != "none";
+    if (!is_loopback_url(url) && !explicit_env) return {};
+    return load_local_api_key(env);
 }
 
 }  // namespace tona::client

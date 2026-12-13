@@ -24,6 +24,8 @@
 #include "core/exit_codes.h"
 #include "core/sys.h"
 #include "headless.h"
+#include "update/config.h"
+#include "update/updater.h"
 
 namespace fs = std::filesystem;
 
@@ -32,14 +34,34 @@ int dump_pages(const tona::install::Options& o, const tona::install::Target& tar
 
 namespace tona::install {
 
+std::string find_setup_repo(const std::string& exe_path, const std::string& install_root, bool release_build) {
+    if (release_build || exe_path.empty()) return {};
+    if (!install_root.empty()) {
+        update::Layout layout;
+        layout.root = install_root;
+        if (update::Updater::runs_from_release(layout, exe_path)) return {};
+    }
+    fs::path dir = fs::path(exe_path).parent_path();
+    for (int up = 0; !dir.empty() && up < 8; ++up, dir = dir.parent_path()) {
+        std::error_code ec;
+        if (fs::exists(dir / "justfile", ec) && fs::exists(dir / "engine" / "CMakeLists.txt", ec) &&
+            fs::exists(dir / "toolchain" / "models.toml", ec)) {
+            return dir.string();
+        }
+        if (dir == dir.root_path()) break;
+    }
+    return {};
+}
+
 namespace {
 
-// The repository: the first folder with toolchain/models.toml above the binary or the current folder.
+// The repository above the binary only; never current_path(), and never in a release build or release install.
 std::string find_repo() {
-    for (const fs::path& start : {fs::path(self_exe()).parent_path(), fs::current_path()})
-        for (fs::path p = start; !p.empty() && p != p.root_path(); p = p.parent_path())
-            if (fs::exists(p / "toolchain/models.toml")) return p.string();
+#ifdef TONA_RELEASE_BUILD
     return {};
+#else
+    return find_setup_repo(self_exe(), update::install_root(), false);
+#endif
 }
 
 // Checkout (developer) or release installation: a checkout is used only if one is found and --release is not given
@@ -74,7 +96,8 @@ bool has_terminal() {
 // The folders the options name must exist; returns an exit code, 0 when they do
 int check_paths(Options& o) {
     if (o.repo.empty() && !o.release) o.repo = find_repo();
-    if (!o.repo.empty() && !fs::exists(fs::path(o.repo) / "toolchain/models.toml")) {
+    std::error_code ec;
+    if (!o.repo.empty() && !fs::exists(fs::path(o.repo) / "toolchain/models.toml", ec)) {
         std::fprintf(stderr, "Not an engine repository (no toolchain/models.toml): %s\n", o.repo.c_str());
         return kExitUsage;
     }

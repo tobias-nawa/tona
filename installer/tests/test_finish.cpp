@@ -10,6 +10,7 @@
 #include "core/module.h"
 #include "core/shell_path.h"
 #include "core/win/user_path.h"
+#include "setup.h"
 #include "testing/test_support.h"
 #include "tui.h"
 #include "update/tests/update_testkit.h"
@@ -217,6 +218,52 @@ void test_windows_long_path_hint_wraps() {
     EXPECT(unwrapped(screen).contains("EnvironmentVariables") && !screen.contains("fish_add_path"));
 }
 
+void write_fake_repo(const fs::path& dir, bool with_justfile = true) {
+    fs::create_directories(dir / "engine");
+    fs::create_directories(dir / "toolchain");
+    if (with_justfile) std::ofstream(dir / "justfile") << "# fake\n";
+    std::ofstream(dir / "engine/CMakeLists.txt") << "# fake\n";
+    std::ofstream(dir / "toolchain/models.toml") << "# fake\n";
+}
+
+// find_setup_repo must ignore untrusted current_path(), release builds, and release installs under versions/.
+void test_find_setup_repo_ignores_cwd_and_release() {
+    TempDir dir("setup-find-repo");
+    const fs::path untrusted_cwd = dir.path() / "untrusted";
+    write_fake_repo(untrusted_cwd);
+
+    const fs::path elsewhere_exe = dir.path() / "bin" / "tona";
+    fs::create_directories(elsewhere_exe.parent_path());
+    const fs::path install_root = dir.path() / "install";
+
+    const fs::path prev_cwd = fs::current_path();
+    fs::current_path(untrusted_cwd);
+    const std::string from_elsewhere = in::find_setup_repo(elsewhere_exe.string(), install_root.string(), false);
+    fs::current_path(prev_cwd);
+    EXPECT(from_elsewhere.empty());
+
+    // Valid checkout above exe_path is found for non-release builds, rejected for release builds
+    const fs::path checkout = dir.path() / "checkout";
+    write_fake_repo(checkout);
+    const fs::path checkout_exe = checkout / "work/build/engine/tona";
+    fs::create_directories(checkout_exe.parent_path());
+    EXPECT(in::find_setup_repo(checkout_exe.string(), install_root.string(), false) == checkout.string());
+    EXPECT(in::find_setup_repo(checkout_exe.string(), install_root.string(), true).empty());
+
+    // Missing justfile is not accepted as a repo
+    const fs::path partial = dir.path() / "partial";
+    write_fake_repo(partial, false);
+    const fs::path partial_exe = partial / "bin/tona";
+    fs::create_directories(partial_exe.parent_path());
+    EXPECT(in::find_setup_repo(partial_exe.string(), install_root.string(), false).empty());
+
+    // A release binary under <install_root>/versions/ never walks upward even if an ancestor looks like a repo
+    write_fake_repo(dir.path());
+    const fs::path rel_exe = install_root / "versions/1.0.0/bin/tona";
+    fs::create_directories(rel_exe.parent_path());
+    EXPECT(in::find_setup_repo(rel_exe.string(), install_root.string(), false).empty());
+}
+
 }  // namespace
 
 int main() {
@@ -230,6 +277,7 @@ int main() {
         test_windows_long_path_hint_wraps();
         test_failed_step_shows_the_whole_error();
         test_hidden_rows();
+        test_find_setup_repo_ignores_cwd_and_release();
         return 0;
     });
 }

@@ -154,6 +154,26 @@ void test_probe_port_authenticated() {
     }
 }
 
+void test_format_cmd_detached_cmdline() {
+    const std::string script =
+        R"(ping -n 4 127.0.0.1 >NUL & rmdir /s /q "C:\Users\Jane Doe\AppData\Local\tona\versions" & rmdir "C:\Users\Jane Doe\AppData\Local\tona")";
+    const std::string raw = in::format_cmd_detached_cmdline(script);
+    EXPECT(raw == std::string("cmd.exe /D /S /C \"") + script + "\"");
+    // cmd.exe /S /C strips only outer quotes and treats \" literally, so embedded path quotes must stay unescaped
+    EXPECT(!raw.contains("\\\""));
+    EXPECT(raw.contains(R"(rmdir /s /q "C:\Users\Jane Doe\AppData\Local\tona\versions")"));
+    EXPECT(in::join_win_cmdline({"cmd.exe", "/S", "/C", script}).contains("\\\""));
+#ifdef _WIN32
+    TempDir tmp("sys-cmd-detached");
+    const fs::path marker_dir = tmp.path() / "dir with spaces";
+    fs::create_directories(marker_dir);
+    const fs::path marker = marker_dir / "done.txt";
+    const std::string win_script = "echo ok > \"" + in::native_path(marker.string()) + "\"";
+    EXPECT(in::spawn_cmd_detached(win_script) > 0);
+    EXPECT(wait_for_nonempty(marker));
+#endif
+}
+
 }  // namespace
 
 int main() {
@@ -164,6 +184,7 @@ int main() {
             test_spawn_detached_when_stdin_closed();
 #endif
             test_probe_port_authenticated();
+            test_format_cmd_detached_cmdline();
         });
     });
 }

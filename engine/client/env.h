@@ -64,8 +64,15 @@ install::Settings load_settings(const Env& env);
 // ~/.config/tona/tona.conf; the server reads it at its next start). Returns an error text, empty on success.
 std::string save_settings(const Env& env, const install::Settings& s);
 
-// Resolves and reads the local API key (TONA_API_KEY_FILE env var -> tona.conf -> config_dir()/api-key), trimmed of
-// trailing whitespace. Returns empty when disabled ("none" without TONA_NETWORK=1) or unreadable.
+// Resolves the local API key file path (TONA_API_KEY_FILE env var -> tona.conf -> config_dir()/api-key).
+// Returns empty when disabled via "none" (unless overridden by TONA_NETWORK=1 in tona.conf when env is unset).
+std::string resolve_local_api_key_file(const Env& env);
+
+// Resolves and reads the local API key, trimmed of trailing whitespace. Returns empty when disabled or unreadable.
 std::string load_local_api_key(const Env& env);
+
+// Returns the API key to send to `url`: attaches the resolved key only when `url` is loopback or when
+// TONA_API_KEY_FILE is explicitly set in the environment to a value other than "none".
+std::string load_api_key_for_url(const Env& env, const std::string& url);
 
 }  // namespace tona::client

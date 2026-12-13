@@ -6,10 +6,12 @@
 #include "tui.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <format>
 #include <utility>
 
+#include "core/catalog.h"
 #include "core/context_plan.h"
 #include "core/pkgs.h"
 #include "core/preflight.h"
@@ -25,13 +27,19 @@ Wizard::Wizard(Start start, Options opts, Target target)
     pk_ = check_packages(st_.h, st_.module ? st_.module->packages(st_.h) : std::vector<Package>{}, target_.release);
     server_only_ = s().use == "server";
     priority_ = priority_from_id(s().priority);
+    if (st_.had_conf) {
+        const double planned_ram = room_plan(st_.h, server_only_, priority_, s().vram_gb).tona;
+        ram_custom_ = std::abs(s().ram_gb - planned_ram) > 0.05;
+        drafter_custom_ = !s().model.empty() && s().drafter != default_drafter(s().model, s()) &&
+                          (s().drafter == "none" || !drafter_entry_id(s().drafter, s().model).empty());
+    }
     // Fresh wizard start with no CLI language/model flags: start Step 1 with coding = None (optional)
     // and spoken languages pre-selected (English + system locale).
     if (!opts_.names_something() && !st_.had_conf && st_.selection.languages.empty() &&
         contains(st_.selection.tasks, "coding")) {
         toggle_task(st_.selection, "coding", st_.match.budget);
         if (st_.selection.knowledge_languages.empty()) st_.selection.knowledge_languages = {"en"};
-        s() = apply_selection(s(), st_.selection);
+        sync_selection_settings();
     }
     if (!st_.module) {
         view_ = View::NoGpu;
@@ -217,6 +225,19 @@ std::string Wizard::step1_signature() const {
            join_list(st_.selection.languages);
 }
 
+Settings Wizard::selected_settings() const {
+    Settings next = apply_selection(s(), st_.selection);
+    const bool valid_custom = s().drafter == "none" || !drafter_entry_id(s().drafter, next.model).empty();
+    if (drafter_custom_ && next.model == s().model && valid_custom) next.drafter = s().drafter;
+    return next;
+}
+
+void Wizard::sync_selection_settings() {
+    const std::string prev_model = s().model;
+    s() = selected_settings();
+    if (s().model != prev_model) drafter_custom_ = false;
+}
+
 void Wizard::sync_step2_models(bool force) {
     const std::string sig = step1_signature();
     if (!force && sig == step1_sig_ && !recs_.empty()) return;
@@ -228,7 +249,7 @@ void Wizard::sync_step2_models(bool force) {
         for (const SetupRec& r : recs_)
             if (r.preselected) st_.selection.models.push_back(r.model_id);
         if (st_.selection.models.empty() && !recs_.empty()) st_.selection.models.push_back(recs_.front().model_id);
-        s() = apply_selection(s(), st_.selection);
+        sync_selection_settings();
         resolve_context(st_.module, s());
     }
 }
