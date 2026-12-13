@@ -363,7 +363,7 @@ PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt) {
     if ((int64_t)prompt.size() >= max_ctx_)
         throw std::runtime_error(std::format("prompt of {} tokens, context {}", prompt.size(), max_ctx_));
     if (prompt.empty()) throw std::runtime_error("empty prompt");
-    if (pending_ && dfl_) backend_.draft(pending_, nullptr, 0), pending_ = 0;
+    if (pending() && dfl_) backend_.draft(pending(), nullptr, 0), pending() = 0;
     auto secs = [&] { return std::chrono::duration<double>(Clock::now() - t0).count(); };
     Source src = find_source(prompt);
     const CheckpointPlan plan = plan_checkpoints(prompt, src.len);

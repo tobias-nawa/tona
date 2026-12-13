@@ -58,8 +58,8 @@ void Generator::catch_up_drafter() {
     if (!has_drafter()) return;
     if (!dfl_)
         backend_.mtp_fill(-1);
-    else if (pending_)
-        backend_.draft(pending_, nullptr, 0), pending_ = 0;
+    else if (pending())
+        backend_.draft(pending(), nullptr, 0), pending() = 0;
 }
 
 // MTP head chain, split up so that several conversations can take their steps together. Per draft p = calibrated q
@@ -217,9 +217,9 @@ void Generator::draft_dflash(Stream& s, int n_max) {
     for (int i = 1; i <= s.nd; i++) dfl_->embed(dfl_->mask_token(), emb.data() + i * d);
     backend_.set_draft_anchor(s.last);
     const double t_drf = clock_ms();
-    backend_.draft(pending_, emb.data(), s.nd + 1);
+    backend_.draft(pending(), emb.data(), s.nd + 1);
     pass_cost_.observe_dflash(clock_ms() - t_drf);
-    pending_ = 0;
+    pending() = 0;
     const std::vector<int32_t> picked = select_dflash_tokens(s);
     for (int32_t t : picked) s.blk.push_back(t);
     const int nd_keep = std::min({s.nd, n_max, (int)picked.size()});

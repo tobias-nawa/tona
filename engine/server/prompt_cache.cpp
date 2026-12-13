@@ -404,6 +404,7 @@ bool Generator::park_idle_if_requested(const std::vector<int>& busy) {
         if (!kept && n >= checkpoint_thresholds().stash_min) return false;  // would be lost, not parked
     }
     if (!backend_.deactivate_slot(victim)) return false;
+    pending_[static_cast<size_t>(victim)] = 0;
     snap_logits_[victim].clear();
     idle_parks_++;
     if (env::flag("TONA_DIAG"))
@@ -431,6 +432,7 @@ bool Generator::resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>&
     backend_.use_slot(slot);
     if (backend_.has_state() && backend_.pos() > 0) stash_current(), trim_stash();
     backend_.unstash(*src);
+    pending() = 0;
     snap_logits_[slot].clear();
     s.slot = slot;
     slot_used_[slot] = ++clock_;

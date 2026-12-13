@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cassert>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -218,8 +219,8 @@ public:
     // Forget the running conversation without stashing it (the warm-up after the load): position 0, nothing in the
     // prompt cache, the drafter fed. The next prompt starts from scratch like on a server nobody used yet.
     void discard_running() {
-        if (pending_ && dfl_) backend_.draft(pending_, nullptr, 0);
-        pending_ = 0;
+        if (pending() && dfl_) backend_.draft(pending(), nullptr, 0);
+        pending() = 0;
         if (backend_.pos() > 0 || backend_.has_state()) backend_.reset();
         snap_logits().clear();
         // TONA_DETERMINISTIC carries the draft calibration, the probe counter and the block size from one request to
@@ -237,7 +238,7 @@ public:
     // After an exception: reset the megakernel; the next prefill computes from scratch
     void recover() {
         backend_.recover();
-        pending_ = 0;
+        pending_.fill(0);
     }
     double tokens_per_pass() const { return passes_ ? (double)gen_tokens_ / passes_ : 0; }
     // Counters since start: passes, generated tokens, passes with a draft from the history and their tokens
@@ -344,6 +345,16 @@ private:
     bool disk_read(const OnDisk& d, backend::HostSnap& snap, std::vector<float>& logits) const;
     int pick_resume_slot(const std::vector<int>& busy);
     std::vector<float>& snap_logits() { return snap_logits_[backend_.slot()]; }
+    int& pending() {
+        const int s = backend_.slot();
+        assert(s >= 0 && s < backend::SMAX);
+        return pending_[static_cast<size_t>(s)];
+    }
+    int pending() const {
+        const int s = backend_.slot();
+        assert(s >= 0 && s < backend::SMAX);
+        return pending_[static_cast<size_t>(s)];
+    }
 
     // --- drafting (draft.cpp)
     // Block for the next pass (at most cap tokens); with several conversations: n_o tokens and w * E of the others.
@@ -430,8 +441,8 @@ private:
     double slice_budget_ms_ = kPrefillYieldMs;
     CheckpointPolicy ckpt_policy_;
     // The 4-byte and 1-byte members last, so the class has no padding between members (clang-analyzer Padding)
-    int32_t think_end_ = -1;  // the format's think_end() as a token
-    int pending_ = 0;         // tokens of the last pass the drafter has not been fed yet
+    int32_t think_end_ = -1;                    // the format's think_end() as a token
+    std::array<int, backend::SMAX> pending_{};  // tokens of the last pass the drafter has not been fed yet, per slot
     // Slots including the running one (TONA_PROMPT_SLOTS; 1: only the running one). 4 were too few: 6 conversations in
     // turn took 97 s instead of 4.7 s of prefill (research/measurements/2026-10-26-conversations-16.md)
     int slots_ = 16;

@@ -164,11 +164,27 @@ void test_chat_format() {
     EXPECT(p2->truncated());
 }
 
+void test_zero_head_count_rejected() {
+    const tona::test::TempDir dir("ministral3-zero-head");
+    GgufWriter w;
+    w.header(0, 6);
+    w.kv_str("general.architecture", "mistral3");
+    w.kv_u32("mistral3.block_count", (uint32_t)LAYERS);
+    w.kv_u32("mistral3.embedding_length", (uint32_t)D);
+    w.kv_u32("mistral3.feed_forward_length", (uint32_t)FF);
+    w.kv_u32("mistral3.attention.head_count", 0);
+    w.kv_u32("mistral3.attention.head_count_kv", (uint32_t)KV_HEADS);
+    const auto path = dir.path() / "zero_heads.gguf";
+    w.save(path);
+    EXPECT(tona::test::throws([&] { tona::load_model(path.string()); }));
+}
+
 }  // namespace
 
 int main() {
     return tona::test::run("test_ministral3", [] {
         test_model_and_oracle();
         test_chat_format();
+        test_zero_head_count_rejected();
     });
 }

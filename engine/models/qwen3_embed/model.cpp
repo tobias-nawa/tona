@@ -57,6 +57,7 @@ Model::Model(const std::string& path) : gguf_(path), tok_(gguf_) {
     b.mark_used("token_embd.weight");
     check_type(b, tok_embd_, kGgmlQ8_0);
     out_norm_ = b.need("output_norm.weight", {h.d});
+    check_type(b, out_norm_, kGgmlF32);
     AttentionDims ad{h.d, h.n_head, h.n_head_kv, h.head_dim};
     ad.qk_norm = true;
     for (uint32_t l = 0; l < h.n_layer; l++) {
@@ -68,6 +69,7 @@ Model::Model(const std::string& path) : gguf_(path), tok_(gguf_) {
         L.gate = b.need(s + "ffn_gate.weight", {h.d, h.ff});
         L.up = b.need(s + "ffn_up.weight", {h.d, h.ff});
         L.down = b.need(s + "ffn_down.weight", {h.ff, h.d});
+        for (T t : {L.attn_norm, L.ffn_norm, L.attn.q_norm, L.attn.k_norm}) check_type(b, t, kGgmlF32);
         for (T t : {L.attn.q, L.attn.k, L.attn.v, L.attn.o, L.gate, L.up, L.down}) check_type(b, t, kGgmlQ8_0);
         layers_.push_back(L);
     }

@@ -148,6 +148,17 @@ void test_synthetic_model_and_service() {
     EXPECT(tona::test::throws([&] { EmbeddingService(std::unique_ptr<Model>{}, std::unique_ptr<Embedder>{}); }));
 }
 
+void test_rejects_non_f32_norms() {
+    tona::test::TempDir dir("qwen3_embed_norm_type");
+    int idx = 0;
+    for (const char* tensor : {"output_norm.weight", "blk.0.attn_norm.weight", "blk.0.ffn_norm.weight",
+                               "blk.0.attn_q_norm.weight", "blk.0.attn_k_norm.weight"}) {
+        const std::string path =
+            tona::test::embed::write_tiny_qwen3_embed(dir, "bad_" + std::to_string(idx++) + ".gguf", "", tensor);
+        EXPECT(tona::test::throws([&] { Model m(path); }));
+    }
+}
+
 void test_model(const char* path) {
     EmbeddingService svc(path, "cpu");
     const Model& m = svc.model();
@@ -177,6 +188,7 @@ int main() {
         test_check_sequence();
         test_q8_matmul_and_unpack();
         test_synthetic_model_and_service();
+        test_rejects_non_f32_norms();
         if (const char* p = std::getenv("TONA_EMBED_MODEL")) test_model(p);
     });
 }

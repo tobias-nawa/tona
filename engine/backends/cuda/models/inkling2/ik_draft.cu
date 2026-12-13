@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstring>
 #include <format>
+#include <initializer_list>
 #include <stdexcept>
 #include <string>
 
@@ -16,10 +17,32 @@ namespace tona::cuda {
 
 namespace {
 
+constexpr uint32_t kGgmlF32 = 0, kGgmlBF16 = 30;
+
 const TensorInfo& need(const Gguf& g, std::string_view name) {
     const TensorInfo* t = g.find(std::string(name));
     if (!t) throw std::runtime_error("IkDrafter: missing tensor " + std::string(name));
     return *t;
+}
+
+const TensorInfo& need_shape(const Gguf& g, std::string_view name, std::initializer_list<uint64_t> dims) {
+    const TensorInfo& t = need(g, name);
+    if (t.dims.size() != dims.size() || !std::equal(dims.begin(), dims.end(), t.dims.begin()))
+        throw std::runtime_error("IkDrafter: unexpected shape for " + std::string(name));
+    return t;
+}
+
+const TensorInfo& need_typed(const Gguf& g, std::string_view name, uint32_t want_type,
+                             std::initializer_list<uint64_t> dims) {
+    const TensorInfo& t = need_shape(g, name, dims);
+    if (t.type != want_type)
+        throw std::runtime_error(std::format("IkDrafter: {} has ggml type {}, expected {}", name, t.type, want_type));
+    return t;
+}
+
+void check_dims(int n_layer, int ff, int nh, int nkv) {
+    if (n_layer <= 0 || ff <= 0 || nh <= 0 || nkv <= 0 || (nh % nkv) != 0)
+        throw std::runtime_error("IkDrafter: invalid DSpark layer or head dimensions");
 }
 
 std::vector<bool> read_swa_pattern(const Gguf& g, int n_layer) {
@@ -88,50 +111,64 @@ IkDrafter::IkDrafter(const Gguf& g, const Inkling2LoopModel& target, int64_t max
     softcap_ = g.has("dflash.final_logit_softcapping") ? (float)g.get_float("dflash.final_logit_softcapping") : 30.0f;
     taps_ = g.get_int_array("dflash.target_layers");
     vocab_real_ = (int)target.hp().vocab_real;
+    check_dims(n_layer, ff_, nh_, nkv_);
     if (d_ != (int)target.hp().d || (int)g.get_uint("dflash.attention.key_length") != kIkDraftHd ||
-        (int)taps_.size() != kIkDraftTaps || block_size_ > 8)
+        (int)taps_.size() != kIkDraftTaps || block_size_ < 2 || block_size_ > 8)
         throw std::runtime_error("IkDrafter: unsupported DSpark hyperparameters");
-    const TensorInfo& w1 = need(g, "markov_w1.weight");
-    markov_rank_ = (int)w1.dims[0];
-    if (markov_rank_ > 256 || (markov_rank_ % 8) != 0) throw std::runtime_error("IkDrafter: unsupported markov rank");
-    tok_norm_ = upload_f32(need(g, "token_embd_norm.weight"));
-    out_norm_ = upload_f32(need(g, "output_norm.weight"));
-    mask_embd_ = upload_f32(need(g, "mask_embd.weight"));
-    markov_ctx_mix_ = upload_f32(need(g, "markov_ctx_mix.weight"));
-    markov_ctx_norm_ = upload_f32(need(g, "markov_ctx_norm.weight"));
-    markov_w1_ = upload_raw(w1);
-    markov_w2_ = upload_raw(need(g, "markov_w2.weight"));
-    markov_w2_b_ = upload_f32(need(g, "markov_w2.bias"));
-    joint_proj_ = upload_raw(need(g, "joint_proj.weight"));
-    joint_proj_b_ = upload_f32(need(g, "joint_proj.bias"));
+    load_shared_weights(g);
     load_layers(g, n_layer);
     alloc_scratch();
+}
+
+void IkDrafter::load_shared_weights(const Gguf& g) {
+    const TensorInfo& w1 = need(g, "markov_w1.weight");
+    if (w1.dims.size() != 2 || w1.type != kGgmlBF16)
+        throw std::runtime_error("IkDrafter: markov_w1.weight must be 2D BF16");
+    if (w1.dims[0] == 0 || w1.dims[0] > 256 || (w1.dims[0] % 8) != 0)
+        throw std::runtime_error("IkDrafter: unsupported markov rank");
+    if (w1.dims[1] < (uint64_t)vocab_real_)
+        throw std::runtime_error("IkDrafter: markov_w1.weight vocab smaller than target vocab_real");
+    markov_rank_ = (int)w1.dims[0];
+    const uint64_t ud = (uint64_t)d_, ur = (uint64_t)markov_rank_, mv = w1.dims[1];
+    tok_norm_ = upload_f32(need_typed(g, "token_embd_norm.weight", kGgmlF32, {ud}));
+    out_norm_ = upload_f32(need_typed(g, "output_norm.weight", kGgmlF32, {ud}));
+    mask_embd_ = upload_f32(need_typed(g, "mask_embd.weight", kGgmlF32, {ud, (uint64_t)(block_size_ - 1)}));
+    markov_ctx_mix_ = upload_f32(need_typed(g, "markov_ctx_mix.weight", kGgmlF32, {(uint64_t)kIkDraftTaps}));
+    markov_ctx_norm_ = upload_f32(need_typed(g, "markov_ctx_norm.weight", kGgmlF32, {ud}));
+    markov_w1_ = upload_raw(w1);
+    markov_w2_ = upload_raw(need_typed(g, "markov_w2.weight", kGgmlBF16, {ur, mv}));
+    markov_w2_b_ = upload_f32(need_typed(g, "markov_w2.bias", kGgmlF32, {mv}));
+    joint_proj_ = upload_raw(need_typed(g, "joint_proj.weight", kGgmlBF16, {2 * ud + 2 * ur, 3 * ur}));
+    joint_proj_b_ = upload_f32(need_typed(g, "joint_proj.bias", kGgmlF32, {3 * ur}));
 }
 
 void IkDrafter::load_layers(const Gguf& g, int n_layer) {
     const int swa_val =
         g.has("dflash.attention.sliding_window") ? (int)g.get_uint("dflash.attention.sliding_window") : 0;
     const std::vector<bool> swa_pat = read_swa_pattern(g, n_layer);
+    const uint64_t ud = (uint64_t)d_, qd = (uint64_t)nh_ * kIkDraftHd;
+    const uint64_t kvd = (uint64_t)nkv_ * kIkDraftHd, uff = (uint64_t)ff_;
+    const uint64_t uhd = (uint64_t)kIkDraftHd, utaps = (uint64_t)kIkDraftTaps;
     layers_.resize((size_t)n_layer);
     for (int l = 0; l < n_layer; ++l) {
         Layer& L = layers_[(size_t)l];
         auto n = [&](const char* s) { return std::format("blk.{}.{}", l, s); };
-        L.q = upload_mat(need(g, n("attn_q.weight")));
-        L.k = upload_mat(need(g, n("attn_k.weight")));
-        L.v = upload_mat(need(g, n("attn_v.weight")));
-        L.o = upload_mat(need(g, n("attn_output.weight")));
-        L.k_ctx = upload_mat(need(g, n("attn_k_ctx.weight")));
-        L.v_ctx = upload_mat(need(g, n("attn_v_ctx.weight")));
-        L.gate = upload_mat(need(g, n("ffn_gate.weight")));
-        L.up = upload_mat(need(g, n("ffn_up.weight")));
-        L.down = upload_mat(need(g, n("ffn_down.weight")));
-        L.attn_norm = upload_f32(need(g, n("attn_norm.weight")));
-        L.q_norm = upload_f32(need(g, n("attn_q_norm.weight")));
-        L.k_norm = upload_f32(need(g, n("attn_k_norm.weight")));
-        L.k_ctx_norm = upload_f32(need(g, n("attn_k_ctx_norm.weight")));
-        L.ffn_norm = upload_f32(need(g, n("ffn_norm.weight")));
-        L.ctx_mix = upload_f32(need(g, n("ctx_mix.weight")));
-        L.ctx_norm = upload_f32(need(g, n("ctx_norm.weight")));
+        L.q = upload_mat(need_shape(g, n("attn_q.weight"), {ud, qd}));
+        L.k = upload_mat(need_shape(g, n("attn_k.weight"), {ud, kvd}));
+        L.v = upload_mat(need_shape(g, n("attn_v.weight"), {ud, kvd}));
+        L.o = upload_mat(need_shape(g, n("attn_output.weight"), {qd, ud}));
+        L.k_ctx = upload_mat(need_shape(g, n("attn_k_ctx.weight"), {ud, kvd}));
+        L.v_ctx = upload_mat(need_shape(g, n("attn_v_ctx.weight"), {ud, kvd}));
+        L.gate = upload_mat(need_shape(g, n("ffn_gate.weight"), {ud, uff}));
+        L.up = upload_mat(need_shape(g, n("ffn_up.weight"), {ud, uff}));
+        L.down = upload_mat(need_shape(g, n("ffn_down.weight"), {uff, ud}));
+        L.attn_norm = upload_f32(need_typed(g, n("attn_norm.weight"), kGgmlF32, {ud}));
+        L.q_norm = upload_f32(need_typed(g, n("attn_q_norm.weight"), kGgmlF32, {uhd}));
+        L.k_norm = upload_f32(need_typed(g, n("attn_k_norm.weight"), kGgmlF32, {uhd}));
+        L.k_ctx_norm = upload_f32(need_typed(g, n("attn_k_ctx_norm.weight"), kGgmlF32, {uhd}));
+        L.ffn_norm = upload_f32(need_typed(g, n("ffn_norm.weight"), kGgmlF32, {ud}));
+        L.ctx_mix = upload_f32(need_typed(g, n("ctx_mix.weight"), kGgmlF32, {utaps}));
+        L.ctx_norm = upload_f32(need_typed(g, n("ctx_norm.weight"), kGgmlF32, {ud}));
         L.swa = swa_pat[(size_t)l] ? swa_val : 0;
         L.ring = L.swa > 0 ? L.swa + 16 : 0;
         const int64_t rows = L.ring > 0 ? L.ring : max_ctx_;

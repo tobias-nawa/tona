@@ -67,7 +67,7 @@ PrefillInfo Generator::prefill_warm(const std::vector<int32_t>& prompt, std::fun
     if ((int64_t)prompt.size() >= max_ctx_)
         throw std::runtime_error(std::format("prompt of {} tokens, context {}", prompt.size(), max_ctx_));
     if (prompt.empty()) throw std::runtime_error("empty prompt");
-    if (pending_ && dfl_) backend_.draft(pending_, nullptr, 0), pending_ = 0;
+    if (pending() && dfl_) backend_.draft(pending(), nullptr, 0), pending() = 0;
     struct Reset {
         Generator& g;
         ~Reset() { g.abort_ = nullptr, g.aborted_ = false; }

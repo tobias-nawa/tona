@@ -50,7 +50,7 @@ void read_scalars(const Binder& b, Hparams& h) {
     h.shexp_ff = b.u32(p + "expert_shared_feed_forward_length");
     h.ple_dim = b.u32(p + "embedding_length_per_layer_input");
     h.ple_ngram = b.u32(p + "ple.ngram_size");
-    h.ple_heads = b.u32(p + "ple.heads_per_ngram") * (h.ple_ngram - 1);
+    h.ple_heads = h.ple_ngram > 0 ? b.u32(p + "ple.heads_per_ngram") * (h.ple_ngram - 1) : 0;
     h.ple_conv = b.u32(p + "ple.conv_kernel");
     h.ple_eos = b.u32(p + "ple.eos_token_id");
     h.ple_image_token = b.u32(p + "ple.image_token_id");
@@ -59,10 +59,11 @@ void read_scalars(const Binder& b, Hparams& h) {
 // Assumptions of the engine that do not follow from single keys
 void check_assumptions(const Binder& b, const Hparams& h) {
     const std::string p = prefix();
+    b.check(h.full_attn_interval > 0, "full_attention_interval must be positive");
     b.check(b.u32(p + "attention.value_length") == h.head_dim, "value_length != key_length");
     b.check(b.u32(p + "ssm.inner_size") == h.dn_v_dim(), "ssm.inner_size != V heads x head dim");
-    b.check(h.dn_v_heads % h.dn_k_heads == 0, "DeltaNet: V heads are not a multiple of K heads");
-    b.check(h.n_head % h.n_head_kv == 0, "QSA: Q heads are not a multiple of KV heads");
+    b.check(h.dn_k_heads > 0 && h.dn_v_heads % h.dn_k_heads == 0, "DeltaNet: V heads are not a multiple of K heads");
+    b.check(h.n_head_kv > 0 && h.n_head % h.n_head_kv == 0, "QSA: Q heads are not a multiple of KV heads");
     b.check(h.idx_heads == 4 && h.idx_dim == 128,
             "QSA: the indexer kernels of the megakernel score 4 heads of 128 values");
     b.check(h.n_expert_used <= h.n_expert, "more active than available experts");
@@ -90,7 +91,7 @@ void read_compress_ratios(const Binder& b, Hparams& h) {
 void apply_idx_topk_env(Hparams& h) {
     h.idx_top_k_gguf = h.idx_top_k;
     const int64_t want = env::integer("TONA_IDX_TOPK", 0);
-    if (want <= 0) return;
+    if (want <= 0 || h.idx_block == 0) return;
     h.idx_top_k = (uint32_t)std::max<int64_t>(want / h.idx_block, 1) * h.idx_block;
     std::fprintf(stderr, "TONA_IDX_TOPK=%lld: indexer top-k %u tokens (%u blocks) instead of %u\n", (long long)want,
                  h.idx_top_k, h.idx_top_k / h.idx_block, h.idx_top_k_gguf);
@@ -99,14 +100,21 @@ void apply_idx_topk_env(Hparams& h) {
 void read_ple_tables(const Binder& b, Hparams& h) {
     const std::string p = prefix();
     const auto ple_layers = b.gguf().get_int_array(p + "ple.layers");
-    b.check(ple_layers.size() == 1, "PLE in more than one layer is not supported");
+    b.check(ple_layers.size() == 1 && ple_layers[0] >= 0, "PLE in more than one layer is not supported");
     h.ple_layer = (uint32_t)ple_layers[0];
     const auto mult = b.gguf().get_int_array(p + "ple.layer_multipliers");
     b.check(mult.size() == h.ple_ngram, "ple.layer_multipliers: wrong length");
     b.check(h.ple_ngram >= 2 && h.ple_ngram <= h.ple_mult.size(), "ple.ngram_size: expected 2 to 3 (ple_mult)");
-    for (size_t i = 0; i < 3; i++) h.ple_mult[i] = mult[i];
-    for (auto v : b.gguf().get_int_array(p + "ple.head_vocab_sizes")) h.ple_head_vocab.push_back((uint64_t)v);
-    for (auto v : b.gguf().get_int_array(p + "ple.head_offsets")) h.ple_head_offset.push_back((uint64_t)v);
+    h.ple_mult.fill(0);
+    for (size_t i = 0; i < mult.size(); i++) h.ple_mult[i] = mult[i];
+    for (const int64_t v : b.gguf().get_int_array(p + "ple.head_vocab_sizes")) {
+        b.check(v > 0, "ple.head_vocab_sizes must be positive");
+        h.ple_head_vocab.push_back(static_cast<uint64_t>(v));
+    }
+    for (const int64_t v : b.gguf().get_int_array(p + "ple.head_offsets")) {
+        b.check(v >= 0, "ple.head_offsets must be non-negative");
+        h.ple_head_offset.push_back(static_cast<uint64_t>(v));
+    }
     b.check(h.ple_head_vocab.size() == h.ple_heads && h.ple_head_offset.size() == h.ple_heads, "PLE head tables");
     for (uint32_t i = 1; i < h.ple_heads; i++)
         b.check(h.ple_head_offset[i] == h.ple_head_offset[i - 1] + h.ple_head_vocab[i - 1],

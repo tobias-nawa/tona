@@ -63,10 +63,10 @@ PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, cons
     if (static_cast<int64_t>(prompt.size()) >= max_ctx_)
         throw std::runtime_error(std::format("prompt of {} tokens, context {}", prompt.size(), max_ctx_));
     if (prompt.empty()) throw std::runtime_error("empty prompt");
-    if (pending_ && dfl_) backend_.draft(pending_, nullptr, 0), pending_ = 0;
 
     select_slot(prompt, busy);
     s.slot = backend_.slot();
+    if (pending() && dfl_) backend_.draft(pending(), nullptr, 0), pending() = 0;
     s.prompt = prompt;
 
     Source src = find_source(prompt);
@@ -203,6 +203,7 @@ void Generator::abort_prefill(PrefillSession& s) {
     if (s.slot >= 0) {
         backend_.use_slot(s.slot);
         backend_.reset();
+        pending() = 0;
         snap_logits_[s.slot].clear();
         s.slot = -1;
     }
@@ -224,6 +225,7 @@ bool Generator::stash_prefill_progress(PrefillSession& s) {
                                   [&](const Stashed& e) { return e.tokens() == backend_.snap_tokens(); });
     if (!kept) return false;
     backend_.reset();
+    pending() = 0;
     snap_logits_[s.slot].clear();
     s.slot = -1;
     s.finished = true;
