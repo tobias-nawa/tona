@@ -190,7 +190,8 @@ final class Audit953HardeningTests: XCTestCase {
             encoding: .utf8
         )
         XCTAssertTrue(noteView.contains(".onDisappear"))
-        XCTAssertTrue(noteView.contains("commitPendingEditOnExit()"))
+        XCTAssertTrue(noteView.contains("commitPendingEdit(exitEditing: true)"))
+        XCTAssertTrue(noteView.contains("commitPendingEdit(exitEditing: false)"))
         XCTAssertTrue(noteView.contains("guard isEditing, isBodyLoaded, let outgoingPage = page"))
 
         let workspaceVM = try String(

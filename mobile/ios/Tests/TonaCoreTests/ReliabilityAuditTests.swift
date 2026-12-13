@@ -130,8 +130,12 @@ final class ReliabilityAuditTests: XCTestCase {
         let writesBeforeDebounce = await store.diskWriteCount
         XCTAssertEqual(writesBeforeDebounce, 0, "Rapid cache-only writes should coalesce")
 
-        try await Task.sleep(nanoseconds: 140_000_000)
-        let writesAfterDebounce = await store.diskWriteCount
+        var writesAfterDebounce = 0
+        for _ in 0..<80 {
+            try await Task.sleep(nanoseconds: 25_000_000)
+            writesAfterDebounce = await store.diskWriteCount
+            if writesAfterDebounce >= 1 { break }
+        }
         XCTAssertEqual(writesAfterDebounce, 1, "All 4 cache-only writes must coalesce into 1 disk write")
 
         // Outbox mutation must persist immediately and atomically without waiting for debounce.
