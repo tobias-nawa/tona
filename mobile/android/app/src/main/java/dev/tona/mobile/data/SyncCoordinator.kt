@@ -38,9 +38,9 @@ internal class SyncCoordinator(
         }
         host.scope.launch {
             syncEngine.snapshot.collect { snap ->
-                if (!host.state.value.showOnboarding && !host.state.value.isInitializing) {
+                if (!host.state.value.showOnboarding && !host.state.value.isInitializing && !host.state.value.authRevoked) {
                     host.state.update { cur ->
-                        TonaRemoteActions.mergeSnapshotIntoUiState(cur, snap, syncEngine)
+                        if (cur.authRevoked) cur else TonaRemoteActions.mergeSnapshotIntoUiState(cur, snap, syncEngine)
                     }
                     reloadActiveNoteIfUnloaded()
                 }

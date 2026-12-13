@@ -97,8 +97,8 @@ export class Documents {
       });
     }
     const dropOpts = {
-      title: "Drop files to add to Documents",
-      subtitle: "Tona reads and sorts them automatically into your folder tree",
+      title: () => t("docs.drop_title"),
+      subtitle: () => t("docs.drop_subtitle"),
       onDrop: (files) => this.handleFiles(files),
     };
     attachDropZone($("doc-list-main"), dropOpts);
@@ -129,7 +129,7 @@ export class Documents {
     try {
       await act();
       await this.refresh();
-      this.showToast("Change undone.");
+      this.showToast(t("docs.toast_undid"));
     } catch (err) {
       this.notice(err.message);
     }
@@ -308,16 +308,16 @@ export class Documents {
     const titleEl = $("doc-list-title");
     const subEl = $("doc-list-sub");
     if (this.view === "deadlines") {
-      titleEl.textContent = t("docs.deadlines", null, "Deadlines");
+      titleEl.textContent = t("docs.deadlines");
       subEl.textContent = t("docs.sub_deadlines", { count: visible.length });
     } else if (this.view === "attention") {
-      titleEl.textContent = t("docs.needs_attention", null, "Needs attention");
+      titleEl.textContent = t("docs.needs_attention");
       subEl.textContent = t("docs.sub_attention");
     } else if (this.view === "folder" && this.folder) {
       titleEl.textContent = formatFolderLabel(this.folder);
       subEl.textContent = t(visible.length === 1 ? "docs.sub_folder_one" : "docs.sub_folder_other", { count: visible.length });
     } else {
-      titleEl.textContent = t("docs.all_documents", null, "All documents");
+      titleEl.textContent = t("docs.all_documents");
       subEl.textContent = t(visible.length === 1 ? "docs.sub_all_one" : "docs.sub_all_other", { count: visible.length });
     }
     $("doc-export-ics").hidden = this.view !== "deadlines";
@@ -397,8 +397,9 @@ export class Documents {
       this.selected = res.document;
       await this.refresh();
       const sender = (res.document?.sender || "").trim();
-      const learned = sender ? ` · learned for ${sender}` : "";
-      this.showToast(`Moved to ${formatFolderLabel(folder)}${learned}`, () => docsApi.undo(id));
+      const folderLabel = formatFolderLabel(folder);
+      const msg = sender ? t("docs.toast_moved_learned", { folder: folderLabel, sender }) : t("docs.toast_moved", { folder: folderLabel });
+      this.showToast(msg, () => docsApi.undo(id));
     } catch (err) {
       this.notice(err.message);
     }
@@ -429,7 +430,7 @@ export class Documents {
       this.folder = res.path;
       this.syncModeVisibility();
       await this.refresh();
-      this.showToast(`Created folder ${formatFolderLabel(res.path)}.`);
+      this.showToast(t("docs.toast_folder_created", { folder: formatFolderLabel(res.path) }));
     } catch (err) {
       this.notice(err.message);
     }
@@ -461,9 +462,9 @@ export class Documents {
         if (autoAttached) {
           this.showToast(t("docs.ver_auto_attached_toast", { num: lastDoc.version_count || 2 }));
         } else if (docNeedsAttention(lastDoc)) {
-          this.showToast(`Added "${lastDoc.title || lastDoc.orig_name}" to Needs attention.`);
+          this.showToast(t("docs.toast_added_attention", { title: lastDoc.title || lastDoc.orig_name }));
         } else {
-          this.showToast(`Filed in ${formatFolderLabel(lastDoc.folder)}.`, () => docsApi.undo(lastDoc.id));
+          this.showToast(t("docs.toast_filed", { folder: formatFolderLabel(lastDoc.folder) }), () => docsApi.undo(lastDoc.id));
         }
       }
     } catch (err) {
@@ -484,7 +485,7 @@ export class Documents {
     this.selected = null;
     if ($("app").dataset.screen === "document") this.setScreen("documents");
     await this.refresh();
-    this.showToast(`Deleted "${title}".`);
+    this.showToast(t("docs.toast_deleted", { title }));
   }
   async afterReorgApplied(res) {
     this.view = "all";
@@ -493,6 +494,6 @@ export class Documents {
     this.syncModeVisibility();
     await this.refresh();
     const n = Number(res?.moved_count || 0);
-    this.showToast(`Applied folder structure (${n === 1 ? "1 document moved" : `${n} documents moved`}).`, () => docsApi.reorgUndo(res.batch_id));
+    this.showToast(t(n === 1 ? "docs.toast_reorg_applied_one" : "docs.toast_reorg_applied_other", { count: n }), () => docsApi.reorgUndo(res.batch_id));
   }
 }

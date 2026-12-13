@@ -5,7 +5,7 @@ import { knowledgeApi } from "./api.js";
 import { renderChatThread, renderEntityInspector } from "./graph-inspector.js";
 import { computeEdgeGeometry, computeEntityLayout, filterEntities, neighborSet } from "./graph-layout.js";
 import { drawGraphSVG, renderIndexList, renderSideList } from "./graph-svg.js";
-import { t } from "./i18n.js";
+import { onLocaleChange, t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -28,6 +28,16 @@ export class KnowledgeGraph {
     this.chats = new Map();
     this.asking = false;
     this.wire();
+    onLocaleChange(() => {
+      this.render(false);
+      if (this.detail && this.selectedID) {
+        renderEntityInspector(this.detail, {
+          onSelectEntity: (id) => this.select(id),
+          onOpenSource: (src) => this.onOpenSourceItem(src),
+          messages: this.chats.get(this.selectedID) || [],
+        });
+      }
+    });
   }
 
   wire() {
@@ -139,7 +149,7 @@ export class KnowledgeGraph {
     try {
       this.data = await knowledgeApi.list();
     } catch (err) {
-      this.notice(err.message || "Could not load knowledge graph.");
+      this.notice(err.message || t("knowledge.err_load"));
       this.data = { entities: [], edges: [], stats: { total: 0, edges: 0, by_kind: {} } };
     }
     if (this.selectedID && !(this.data.entities || []).some((e) => e.id === this.selectedID)) {
@@ -159,7 +169,7 @@ export class KnowledgeGraph {
         this.render(true);
       }
     } catch (err) {
-      this.notice(err.message || "Could not rebuild knowledge graph.");
+      this.notice(err.message || t("knowledge.err_rebuild"));
     }
   }
 
@@ -168,7 +178,7 @@ export class KnowledgeGraph {
     try {
       await knowledgeApi.exportJSON();
     } catch (err) {
-      this.notice(err.message || "Could not export knowledge graph.");
+      this.notice(err.message || t("knowledge.err_export"));
     }
   }
 
@@ -182,7 +192,7 @@ export class KnowledgeGraph {
       this.chats.clear();
       this.render(true);
     } catch (err) {
-      this.notice(err.message || "Could not reset knowledge graph.");
+      this.notice(err.message || t("knowledge.err_reset"));
     }
   }
 
@@ -218,7 +228,7 @@ export class KnowledgeGraph {
     try {
       this.detail = await knowledgeApi.entity(nextID);
     } catch (err) {
-      this.notice(err.message || "Could not load topic details.");
+      this.notice(err.message || t("knowledge.err_topic"));
       return;
     }
     inspector.hidden = false;
@@ -253,7 +263,7 @@ export class KnowledgeGraph {
         });
       }
     } catch (err) {
-      this.notice(err.message || "Could not update pinned state.");
+      this.notice(err.message || t("knowledge.err_pin"));
     }
   }
 
@@ -266,14 +276,14 @@ export class KnowledgeGraph {
     this.asking = true;
     const key = entityID || "__graph__";
     const list = this.chats.get(key) || [];
-    list.push({ q, a: "Searching workspace knowledge...", sources: [] });
+    list.push({ q, a: t("knowledge.searching"), sources: [] });
     this.chats.set(key, list);
     this.renderActiveThread(key);
     try {
       const res = await knowledgeApi.ask(q, entityID);
-      list[list.length - 1] = { q, a: res.answer || "No answer available.", sources: res.sources || [] };
+      list[list.length - 1] = { q, a: res.answer || t("knowledge.no_answer"), sources: res.sources || [] };
     } catch (err) {
-      list[list.length - 1] = { q, a: err.message || "Could not query knowledge graph.", sources: [] };
+      list[list.length - 1] = { q, a: err.message || t("knowledge.err_query"), sources: [] };
     } finally {
       this.asking = false;
       this.renderActiveThread(key);
@@ -352,10 +362,8 @@ export class KnowledgeGraph {
       svg.replaceChildren();
       this.vp = null;
       const hasAny = (this.data.entities || []).length > 0;
-      $("kg-empty-title").textContent = hasAny ? "No topics match this filter" : "No knowledge topics yet";
-      $("kg-empty-copy").textContent = hasAny
-        ? "Clear the search or switch back to All topics."
-        : "Shared notes, documents, audio transcripts, chats, and sources are linked here automatically. Items marked local stay private.";
+      $("kg-empty-title").textContent = t(hasAny ? "knowledge.empty_filter_title" : "knowledge.empty_title");
+      $("kg-empty-copy").textContent = t(hasAny ? "knowledge.empty_filter_copy" : "knowledge.empty_copy");
       return;
     }
     const { pos, bounds } = computeEntityLayout(visible, edges);

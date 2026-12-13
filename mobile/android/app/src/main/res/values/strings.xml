@@ -187,6 +187,8 @@
     <string name="share_queued_offline">Queued for upload when back on LAN/VPN</string>
     <string name="share_loading_items">Preparing shared files…</string>
     <string name="share_no_supported_files">No supported files could be read from this share.</string>
+    <string name="share_pair_first">Open tona first to pair with your local host.</string>
+    <string name="share_upload_failed">Upload failed.</string>
 
     <string name="back">Back</string>
     <string name="cancel">Cancel</string>

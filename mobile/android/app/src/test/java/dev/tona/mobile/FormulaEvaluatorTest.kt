@@ -33,4 +33,21 @@ class FormulaEvaluatorTest {
         assertNull(FormulaEvaluator.evaluate("2 + foo"))
         assertNull(FormulaEvaluator.evaluate("Runtime.getRuntime()"))
     }
+
+    @Test
+    fun enforcesExpressionLengthAndRecursionDepthBounds() {
+        val deepParens = "(".repeat(4_000) + "1" + ")".repeat(4_000)
+        val deepUnary = "-".repeat(4_000) + "1"
+        val tooLong = "1+".repeat(300) + "1"
+        val overDepthParens = "(".repeat(33) + "1" + ")".repeat(33)
+        val overDepthUnary = "-".repeat(33) + "1"
+        val atDepthLimit = "(".repeat(32) + "1" + ")".repeat(32)
+
+        assertNull(FormulaEvaluator.evaluate(deepParens))
+        assertNull(FormulaEvaluator.evaluate(deepUnary))
+        assertNull(FormulaEvaluator.evaluate(tooLong))
+        assertNull(FormulaEvaluator.evaluate(overDepthParens))
+        assertNull(FormulaEvaluator.evaluate(overDepthUnary))
+        assertEquals("1", FormulaEvaluator.evaluate(atDepthLimit))
+    }
 }

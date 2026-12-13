@@ -26,15 +26,7 @@ private final class AttributedProseCache: @unchecked Sendable {
         }
         lock.unlock()
 
-        let parsed: AttributedString
-        if let md = try? AttributedString(
-            markdown: content,
-            options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        ) {
-            parsed = md
-        } else {
-            parsed = AttributedString(content)
-        }
+        let parsed = MarkdownLinkSanitizer.inlineAttributed(content)
 
         lock.lock()
         if entries[key] == nil {

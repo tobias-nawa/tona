@@ -45,8 +45,8 @@ export async function call(method, path, body, signal) {
   return res;
 }
 
-export async function json(method, path, body) {
-  const res = await call(method, path, body);
+export async function json(method, path, body, signal) {
+  const res = await call(method, path, body, signal);
   return res.status === 204 ? null : res.json();
 }
 

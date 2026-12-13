@@ -52,13 +52,18 @@ internal class AuthCoordinator(
         )
         val saved = bootstrap.session
         if (saved != null) {
-            val live = TonaRemoteActions.buildClient(saved, store, host.state, syncEngine)
+            val live = TonaRemoteActions.buildClient(saved, store, host.state, syncEngine, onRevoked = ::handleAuthRevoked)
             host.client = live
             syncEngine.attachTransport(live)
             onConnected()
         } else if (enableNsdDiscovery) {
             startDiscovery()
         }
+    }
+
+    private fun handleAuthRevoked() {
+        host.client = null
+        host.cancelSessionJobs()
     }
 
     fun startDiscovery() {
@@ -180,7 +185,7 @@ internal class AuthCoordinator(
                 connectionFailed = host.str(R.string.connection_failed),
                 pairedBannerOf = host.pairedBannerOf,
             )
-            val paired = TonaRemoteActions.completePairing(config, store, syncEngine, host.state)
+            val paired = TonaRemoteActions.completePairing(config, store, syncEngine, host.state, onRevoked = ::handleAuthRevoked)
             if (paired != null) {
                 stopDiscovery()
                 host.client = paired

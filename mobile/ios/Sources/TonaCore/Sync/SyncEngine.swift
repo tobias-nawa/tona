@@ -15,6 +15,7 @@ public actor SyncEngine {
     public let store: OfflineWorkspaceStore
 
     private var transport: SyncTransportProtocol?
+    private var transportGeneration: UInt64 = 0
     private var networkReachable: Bool = true
     private var manualOffline: Bool = false
     private var isSyncing: Bool = false
@@ -48,8 +49,13 @@ public actor SyncEngine {
     }
 
     public func setTransport(_ newTransport: SyncTransportProtocol?) async {
+        transportGeneration &+= 1
         transport = newTransport
         await broadcastSnapshot()
+    }
+
+    private func isCurrentGeneration(_ generation: UInt64) -> Bool {
+        generation == transportGeneration && transport != nil
     }
 
     public var isReachabilityMonitoringActive: Bool {
@@ -196,11 +202,15 @@ public actor SyncEngine {
             guard isOnline, let activeTransport = transport else {
                 break
             }
+            let generation = transportGeneration
             do {
                 _ = try? await store.drainShareInbox()
-                lastErrorMessage = try await performSyncPass(using: activeTransport)
+                guard isCurrentGeneration(generation) else { break }
+                lastErrorMessage = try await performSyncPass(using: activeTransport, generation: generation)
             } catch {
-                lastErrorMessage = error.localizedDescription
+                if isCurrentGeneration(generation) {
+                    lastErrorMessage = error.localizedDescription
+                }
                 needsResync = false
             }
         } while needsResync
@@ -236,27 +246,30 @@ public actor SyncEngine {
         return batch
     }
 
-    private func performSyncPass(using activeTransport: SyncTransportProtocol) async throws -> String? {
+    private func performSyncPass(using activeTransport: SyncTransportProtocol, generation: UInt64) async throws -> String? {
         // 1. Push pending outbox operations idempotently within count and byte caps.
-        let pushError = try await pushPendingOutbox(using: activeTransport)
+        let pushError = try await pushPendingOutbox(using: activeTransport, generation: generation)
+        guard isCurrentGeneration(generation) else { return nil }
         // 2. Flush queued camera scans and Share Sheet uploads without blocking delta pull.
-        let uploadError = await flushPendingUploads(using: activeTransport)
+        let uploadError = await flushPendingUploads(using: activeTransport, generation: generation)
+        guard isCurrentGeneration(generation) else { return nil }
         // 3. Pull delta changes since last cursor and workspace epoch, handling 410 cursor resets.
-        try await pullRemoteDelta(using: activeTransport)
+        try await pullRemoteDelta(using: activeTransport, generation: generation)
         return pushError ?? uploadError
     }
 
-    private func pushPendingOutbox(using activeTransport: SyncTransportProtocol) async throws -> String? {
+    private func pushPendingOutbox(using activeTransport: SyncTransportProtocol, generation: UInt64) async throws -> String? {
         let clientID = await store.clientID()
         var firstError: String?
-        while true {
+        while isCurrentGeneration(generation) {
             let ops = await store.outbox()
-            guard !ops.isEmpty else { break }
+            guard !ops.isEmpty, isCurrentGeneration(generation) else { break }
             let initialBatch = Self.nextPushBatch(from: ops, clientID: clientID)
             let outcome = try await pushBatchWithSplitting(
                 initialBatch,
                 clientID: clientID,
-                using: activeTransport
+                using: activeTransport,
+                generation: generation
             )
             if firstError == nil {
                 firstError = outcome.nonFatalError
@@ -271,14 +284,16 @@ public actor SyncEngine {
     private func pushBatchWithSplitting(
         _ initialBatch: [SyncOperation],
         clientID: String,
-        using activeTransport: SyncTransportProtocol
+        using activeTransport: SyncTransportProtocol,
+        generation: UInt64
     ) async throws -> (madeProgress: Bool, nonFatalError: String?) {
         var batch = initialBatch
-        while !batch.isEmpty {
+        while !batch.isEmpty && isCurrentGeneration(generation) {
             do {
                 let pushResp = try await activeTransport.pushSyncOps(
                     SyncPushRequest(clientID: clientID, ops: batch)
                 )
+                guard isCurrentGeneration(generation) else { return (false, nil) }
                 _ = try await store.recordPushResults(pushResp)
                 let remainingIDs = Set(await store.outbox().map(\.opID))
                 let removedAny = batch.contains(where: { !remainingIDs.contains($0.opID) })
@@ -288,6 +303,7 @@ public actor SyncEngine {
                     batch = Array(batch.prefix(max(1, batch.count / 2)))
                     continue
                 }
+                guard isCurrentGeneration(generation) else { return (false, nil) }
                 if let oversized = batch.first {
                     let reason = apiError.errorDescription ?? "Payload too large (HTTP 413)."
                     try await store.quarantineOutboxOp(opID: oversized.opID, reason: reason)
@@ -299,24 +315,30 @@ public actor SyncEngine {
         return (false, nil)
     }
 
-    private func flushPendingUploads(using activeTransport: SyncTransportProtocol) async -> String? {
+    private func flushPendingUploads(using activeTransport: SyncTransportProtocol, generation: UInt64) async -> String? {
         let uploads = await store.pendingUploads()
         var firstError: String?
         for upload in uploads {
-            guard let data = await store.readUploadData(id: upload.id) else { continue }
+            guard isCurrentGeneration(generation) else { return firstError }
+            guard let data = await store.readUploadData(id: upload.id) else {
+                guard isCurrentGeneration(generation) else { return firstError }
+                let notice = "\(upload.filename): local file missing"
+                try? await store.quarantineUpload(id: upload.id, reason: notice)
+                firstError = firstError ?? notice
+                continue
+            }
             do {
-                let doc = try await activeTransport.uploadPendingDocument(
-                    filename: upload.filename,
-                    data: data
-                )
+                let doc = try await activeTransport.uploadPendingDocument(filename: upload.filename, data: data)
+                guard isCurrentGeneration(generation) else { return firstError }
                 try await store.completeUpload(id: upload.id, uploadedDocument: doc)
                 recordRecentUpload(id: upload.id, document: doc)
             } catch let apiError as TonaAPIError where apiError.isPermanentUploadFailure {
-                let detail = apiError.errorDescription ?? "HTTP \(apiError.statusCode)"
-                let notice = "\(upload.filename): \(detail)"
+                guard isCurrentGeneration(generation) else { return firstError }
+                let notice = "\(upload.filename): \(apiError.errorDescription ?? "HTTP \(apiError.statusCode)")"
                 try? await store.quarantineUpload(id: upload.id, reason: notice)
                 firstError = firstError ?? notice
             } catch {
+                guard isCurrentGeneration(generation) else { return firstError }
                 let detail = error.localizedDescription
                 try? await store.recordUploadFailure(id: upload.id, message: detail)
                 firstError = firstError ?? detail
@@ -325,13 +347,16 @@ public actor SyncEngine {
         return firstError
     }
 
-    private func pullRemoteDelta(using activeTransport: SyncTransportProtocol) async throws {
+    private func pullRemoteDelta(using activeTransport: SyncTransportProtocol, generation: UInt64) async throws {
+        guard isCurrentGeneration(generation) else { return }
         let cursor = await store.syncCursor()
         let epoch = await store.syncEpoch()
+        guard isCurrentGeneration(generation) else { return }
         let delta: SyncPullResponse
         do {
             delta = try await activeTransport.pullSyncDelta(since: cursor, epoch: epoch)
         } catch let apiError as TonaAPIError where apiError.statusCode == 410 {
+            guard isCurrentGeneration(generation) else { return }
             let full = try await activeTransport.pullSyncDelta(since: 0, epoch: nil)
             delta = SyncPullResponse(
                 cursor: full.cursor,
@@ -343,6 +368,7 @@ public actor SyncEngine {
                 chats: full.chats
             )
         }
+        guard isCurrentGeneration(generation) else { return }
         try await store.applyPullDelta(delta)
     }
 
@@ -353,61 +379,41 @@ public actor SyncEngine {
         recentUploadedDocuments[id] = document
     }
 
-    public func createTodo(
-        title: String,
-        dueBucket: String = "today",
-        listName: String? = nil
-    ) async throws -> TodoItem {
-        let (item, _) = try await store.createTodoOffline(
-            title: title,
-            dueBucket: dueBucket,
-            listName: listName
-        )
+    private func finishLocalMutation() async {
         await broadcastSnapshot()
         if isOnline {
             _ = await syncNow()
         }
+    }
+
+    public func createTodo(title: String, dueBucket: String = "today", listName: String? = nil) async throws -> TodoItem {
+        let (item, _) = try await store.createTodoOffline(title: title, dueBucket: dueBucket, listName: listName)
+        await finishLocalMutation()
         return item
     }
 
     public func toggleTodo(id: String) async throws -> TodoItem? {
         guard let (item, _) = try await store.toggleTodoOffline(id: id) else { return nil }
-        await broadcastSnapshot()
-        if isOnline {
-            _ = await syncNow()
-        }
+        await finishLocalMutation()
         return item
     }
 
     public func updateTodo(id: String, request: TodoUpdateRequest) async throws -> TodoItem? {
         guard let (item, _) = try await store.updateTodoOffline(id: id, request: request) else { return nil }
-        await broadcastSnapshot()
-        if isOnline {
-            _ = await syncNow()
-        }
+        await finishLocalMutation()
         return item
     }
 
     public func deleteTodo(id: String) async throws {
         _ = try await store.deleteTodoOffline(id: id)
-        await broadcastSnapshot()
-        if isOnline {
-            _ = await syncNow()
-        }
+        await finishLocalMutation()
     }
 
     public func reorderTodo(id: String, beforeID: String?, afterID: String?) async throws -> TodoItem? {
-        guard let (item, _) = try await store.reorderTodoOffline(
-            id: id,
-            beforeID: beforeID,
-            afterID: afterID
-        ) else {
+        guard let (item, _) = try await store.reorderTodoOffline(id: id, beforeID: beforeID, afterID: afterID) else {
             return nil
         }
-        await broadcastSnapshot()
-        if isOnline {
-            _ = await syncNow()
-        }
+        await finishLocalMutation()
         return item
     }
 
@@ -420,16 +426,9 @@ public actor SyncEngine {
     ) async throws -> NotePage {
         let cleanPath = NotePage.stripLineFragment(path)
         let (page, _) = try await store.saveNoteOffline(
-            path: cleanPath,
-            name: name,
-            text: text,
-            baseRev: baseRev,
-            syncRev: syncRev
+            path: cleanPath, name: name, text: text, baseRev: baseRev, syncRev: syncRev
         )
-        await broadcastSnapshot()
-        if isOnline {
-            _ = await syncNow()
-        }
+        await finishLocalMutation()
         let cached = await store.cachedNotePage(path: cleanPath)
         return cached ?? page
     }

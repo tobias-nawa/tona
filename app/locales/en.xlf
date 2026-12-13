@@ -8807,5 +8807,197 @@
         <source>Check: {reason}</source>
       </segment>
     </unit>
+    <unit id="docs.drop_title">
+      <notes>
+        <note category="context">Drop overlay headline when dragging files onto the Documents list or pane.</note>
+      </notes>
+      <segment>
+        <source>Drop files to add to Documents</source>
+      </segment>
+    </unit>
+    <unit id="docs.drop_subtitle">
+      <notes>
+        <note category="context">Drop overlay subtitle explaining automatic document filing.</note>
+      </notes>
+      <segment>
+        <source>Tona reads and sorts them automatically into your folder tree</source>
+      </segment>
+    </unit>
+    <unit id="docs.toast_moved">
+      <notes>
+        <note category="context">Toast confirmation after moving a document to another folder. Preserve {folder}.</note>
+      </notes>
+      <segment>
+        <source>Moved to {folder}</source>
+      </segment>
+    </unit>
+    <unit id="docs.toast_moved_learned">
+      <notes>
+        <note category="context">Toast confirmation after moving a document and remembering the folder rule for its sender. Preserve {folder} and {sender}.</note>
+      </notes>
+      <segment>
+        <source>Moved to {folder} · learned for {sender}</source>
+      </segment>
+    </unit>
+    <unit id="docs.toast_folder_created">
+      <notes>
+        <note category="context">Toast confirmation after creating a new document folder. Preserve {folder}.</note>
+      </notes>
+      <segment>
+        <source>Created folder {folder}.</source>
+      </segment>
+    </unit>
+    <unit id="docs.toast_added_attention">
+      <notes>
+        <note category="context">Toast confirmation when an uploaded document is placed in the Needs attention view. Preserve {title}.</note>
+      </notes>
+      <segment>
+        <source>Added "{title}" to Needs attention.</source>
+      </segment>
+    </unit>
+    <unit id="docs.toast_filed">
+      <notes>
+        <note category="context">Toast confirmation when an uploaded document is automatically filed into a folder. Preserve {folder}.</note>
+      </notes>
+      <segment>
+        <source>Filed in {folder}.</source>
+      </segment>
+    </unit>
+    <unit id="docs.toast_deleted">
+      <notes>
+        <note category="context">Toast confirmation after deleting a document. Preserve {title}.</note>
+      </notes>
+      <segment>
+        <source>Deleted "{title}".</source>
+      </segment>
+    </unit>
+    <unit id="docs.toast_reorg_applied_one">
+      <notes>
+        <note category="context">Toast confirmation after applying a folder reorganization that moved one document.</note>
+      </notes>
+      <segment>
+        <source>Applied folder structure (1 document moved).</source>
+      </segment>
+    </unit>
+    <unit id="docs.toast_reorg_applied_other">
+      <notes>
+        <note category="context">Toast confirmation after applying a folder reorganization that moved multiple documents. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>Applied folder structure ({count} documents moved).</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.err_load">
+      <notes>
+        <note category="context">Fallback error notice when loading the workspace knowledge graph fails.</note>
+      </notes>
+      <segment>
+        <source>Could not load knowledge graph.</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.err_rebuild">
+      <notes>
+        <note category="context">Fallback error notice when rebuilding the workspace knowledge graph fails.</note>
+      </notes>
+      <segment>
+        <source>Could not rebuild knowledge graph.</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.err_export">
+      <notes>
+        <note category="context">Fallback error notice when exporting the workspace knowledge graph JSON fails.</note>
+      </notes>
+      <segment>
+        <source>Could not export knowledge graph.</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.err_reset">
+      <notes>
+        <note category="context">Fallback error notice when resetting the workspace knowledge graph fails.</note>
+      </notes>
+      <segment>
+        <source>Could not reset knowledge graph.</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.err_topic">
+      <notes>
+        <note category="context">Fallback error notice when loading details for a selected knowledge topic fails.</note>
+      </notes>
+      <segment>
+        <source>Could not load topic details.</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.err_pin">
+      <notes>
+        <note category="context">Fallback error notice when toggling pinned state for a knowledge topic fails.</note>
+      </notes>
+      <segment>
+        <source>Could not update pinned state.</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.searching">
+      <notes>
+        <note category="context">Progress placeholder shown in the knowledge chat thread while waiting for an answer.</note>
+      </notes>
+      <segment>
+        <source>Searching workspace knowledge…</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.no_answer">
+      <notes>
+        <note category="context">Fallback reply in the knowledge chat thread when the server returns an empty answer.</note>
+      </notes>
+      <segment>
+        <source>No answer available.</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.err_query">
+      <notes>
+        <note category="context">Fallback error reply when querying the workspace knowledge graph fails.</note>
+      </notes>
+      <segment>
+        <source>Could not query knowledge graph.</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.empty_filter_title">
+      <notes>
+        <note category="context">Empty state heading in the knowledge graph when a search or filter matches no topics.</note>
+      </notes>
+      <segment>
+        <source>No topics match this filter</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.empty_filter_copy">
+      <notes>
+        <note category="context">Empty state helper text in the knowledge graph when a search or filter matches no topics.</note>
+      </notes>
+      <segment>
+        <source>Clear the search or switch back to All topics.</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_unavailable">
+      <notes>
+        <note category="context">Fallback notice inside a Canvas chart card when chart data is missing.</note>
+      </notes>
+      <segment>
+        <source>Chart data is unavailable.</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_default_title">
+      <notes>
+        <note category="context">Fallback ARIA label for a Canvas chart SVG without an explicit title.</note>
+      </notes>
+      <segment>
+        <source>Chart</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_insert_note">
+      <notes>
+        <note category="context">Footer action link on a Canvas chart card to insert the chart into a note.</note>
+      </notes>
+      <segment>
+        <source>Insert into note</source>
+      </segment>
+    </unit>
   </file>
 </xliff>

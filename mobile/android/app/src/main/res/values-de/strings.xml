@@ -187,6 +187,8 @@
     <string name="share_queued_offline">Wartet auf Upload bei Verbindung per LAN/VPN</string>
     <string name="share_loading_items">Geteilte Dateien werden vorbereitet…</string>
     <string name="share_no_supported_files">Keine unterstützten Dateien konnten gelesen werden.</string>
+    <string name="share_pair_first">Öffne tona zuerst, um dich mit deinem lokalen Host zu koppeln.</string>
+    <string name="share_upload_failed">Upload fehlgeschlagen.</string>
 
     <string name="back">Zurück</string>
     <string name="cancel">Abbrechen</string>

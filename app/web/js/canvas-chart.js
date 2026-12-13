@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Interactive SVG renderer for Canvas chart widgets (strict CSP: createElementNS only, zero innerHTML or inline styles).
 import { createCrosshair, createTooltip, wireDatum } from "./canvas-chart-tip.js";
+import { t } from "./i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -390,7 +391,7 @@ export function renderChartWidget(w, handlers = {}) {
   const ch = w.content?.chart;
   const box = div("chart-box");
   if (!ch) {
-    box.append(div("muted small", "Chart data is unavailable."));
+    box.append(div("muted small", t("canvas.chart_unavailable")));
     return box;
   }
 
@@ -405,7 +406,7 @@ export function renderChartWidget(w, handlers = {}) {
   box.append(top);
 
   const plot = div("chart-plot");
-  const svg = svgEl("svg", { class: "chart-svg", role: "img", "aria-label": w.title || "Chart" });
+  const svg = svgEl("svg", { class: "chart-svg", role: "img", "aria-label": w.title || t("canvas.chart_default_title") });
   const kind = ch.spec?.kind || "bar";
   if (kind === "line") {
     drawLine(svg, ch, readout);
@@ -426,7 +427,7 @@ export function renderChartWidget(w, handlers = {}) {
   const buttons = [
     ["SVG", () => handlers.onExportSVG?.(w)],
     ["PNG", () => handlers.onExportPNG?.(w)],
-    ["Insert into note", () => handlers.onInsertNote?.(w)],
+    [t("canvas.chart_insert_note"), () => handlers.onInsertNote?.(w)],
   ];
   for (const [label, run] of buttons) {
     const btn = document.createElement("button");
