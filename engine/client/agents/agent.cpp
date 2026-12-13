@@ -86,8 +86,8 @@ std::string agent_command(const std::string& agent, const AgentContext& c, const
 std::string hint_text(int port) {
     const std::string p = std::to_string(port);
     return "The language model you are talking to is served by tona-server on 127.0.0.1:" + p +
-           " on this machine.\nNever stop, kill or restart that process (shown as tona-server), and do not bind your "
-           "own apps or tests to\nport " +
+           " on this machine. Never stop, kill or restart that process (shown as tona-server), and do not bind your "
+           "own apps or tests to port " +
            p + "; pick another port for them.";
 }
 

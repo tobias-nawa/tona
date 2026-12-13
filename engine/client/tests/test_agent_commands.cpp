@@ -8,6 +8,7 @@
 #endif
 
 #include "client/agents/agent.h"
+#include "client/agents/agent_launch.h"
 #include "client/env.h"
 #include "client/tests/client_testkit.h"
 #include "core/sys.h"
@@ -248,7 +249,16 @@ void test_agent_names() {
     EXPECT(!is_agent("top") && !is_agent("start") && !is_agent(""));
     AgentCommand cmd;
     EXPECT(has(agent_command("frobnicate", AgentContext{}, {}, cmd), "unknown agent"));
-    EXPECT(has(hint_text(8676), "127.0.0.1:8676") && has(hint_text(8676), "Never stop, kill or restart"));
+    const std::string hint = hint_text(8676);
+    EXPECT(has(hint, "127.0.0.1:8676") && has(hint, "Never stop, kill or restart"));
+    EXPECT(!hint.contains('\r') && !hint.contains('\n'));
+    std::string cmdline, err;
+    EXPECT(build_win_cmdline_checked(R"(C:\tools\junie.cmd)", {"--ide-guidelines", hint_text(8662)}, cmdline, err));
+    EXPECT(!cmdline.empty() && err.empty());
+    EXPECT(
+        build_win_cmdline_checked(R"(C:\tools\claude.cmd)", {"--append-system-prompt", hint_text(8662)}, cmdline, err));
+    EXPECT(build_win_cmdline_checked(R"(C:\tools\pi.bat)", {"--append-system-prompt", hint_text(8662)}, cmdline, err));
+    EXPECT(!build_win_cmdline_checked(R"(C:\tools\junie.cmd)", {"--ide-guidelines", "line1\nline2"}, cmdline, err));
 }
 
 }  // namespace

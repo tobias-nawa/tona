@@ -33,11 +33,13 @@ const char* const kUsage =
     "  --modify-path      add %LOCALAPPDATA%\\tona\\current\\bin to user PATH; the guided setup asks\n"
     "  --no-modify-path   never touch user PATH (without a screen this is the default)\n"
     "  --autostart        release: start the server at every login (default: off; later: tona autostart on|off)\n"
+    "  --no-autostart     release: do not start the server at login (turns off an existing autostart)\n"
     "  --install-dir DIR  release: install root (default $TONA_INSTALL_DIR or %LOCALAPPDATA%\\tona)\n"
 #else
     "  --modify-path      add ~/.local/bin to PATH in your shell profiles (one marked block); the guided setup asks\n"
     "  --no-modify-path   never touch the shell profiles (without a screen this is the default)\n"
     "  --autostart        release: start the server at every login (default: off; later: tona autostart on|off)\n"
+    "  --no-autostart     release: do not start the server at login (turns off an existing autostart)\n"
     "  --install-dir DIR  release: install root (default $TONA_INSTALL_DIR or ~/.local/share/tona)\n"
 #endif
     "  --models-dir DIR   release: where the models go (default <install-dir>/models)\n"
@@ -99,6 +101,7 @@ std::vector<std::string>* list_slot(Options& o, const std::string& a) {
 bool* flag_slot(Options& o, const std::string& a) {
     const std::pair<const char*, bool*> flags[] = {{"--release", &o.release},
                                                    {"--autostart", &o.autostart},
+                                                   {"--no-autostart", &o.no_autostart},
                                                    {"--print", &o.print},
                                                    {"--yes", &o.yes},
                                                    {"--dry-run", &o.dry},

@@ -1,9 +1,12 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 
+#include "core/autostart.h"
 #include "core/catalog.h"
 #include "core/config.h"
 #include "core/flow.h"
@@ -11,6 +14,7 @@
 #include "core/port.h"
 #include "core/release_steps.h"
 #include "core/start.h"
+#include "core/sys.h"
 #include "core/unit.h"
 #include "testing/test_support.h"
 #include "update/config.h"
@@ -324,6 +328,124 @@ void test_checkout_save_clears_model_id_and_persists_backend() {
     EXPECT(loaded.models == std::vector<std::string>{"parakeet-ultra"});
 }
 
+struct ScopedEnv {
+    const char* name;
+    std::optional<std::string> prev;
+    explicit ScopedEnv(const char* n, const std::string& val) : name(n) {
+        if (const char* cur = std::getenv(n)) prev = cur;
+        set_env(n, val.c_str());
+    }
+    ~ScopedEnv() {
+        if (prev)
+            set_env(name, prev->c_str());
+        else
+            unset_env(name);
+    }
+    ScopedEnv(const ScopedEnv&) = delete;
+    ScopedEnv& operator=(const ScopedEnv&) = delete;
+};
+
+void test_make_start_preserves_autostart_and_update_checks() {
+    TempDir dir("start-preserve");
+    const fs::path root = dir.path() / "root";
+    const tona::update::Layout layout{root};
+    tona::update::ensure_private_root(layout);
+
+    in::Target t;
+    t.release = true;
+    t.root = root.string();
+    t.models_dir = (dir.path() / "models").string();
+    t.cache_dir = (dir.path() / "cache").string();
+    t.conf_file = (dir.path() / "tona.conf").string();
+
+    in::Options o;
+    o.backend = "cpu";
+    in::Start st;
+    in::FlowError err;
+
+    // Fresh install (no state.json): update_checks defaults to on
+    EXPECT(in::make_start(o, t, false, st, err) && st.settings.update_checks);
+
+    // Existing state.json with checks_enabled = false is preserved unless --updates overrides it
+    tona::update::State saved;
+    saved.seq = 4;
+    saved.checks_enabled = false;
+    EXPECT(tona::update::save_state(layout, saved).empty());
+    EXPECT(in::make_start(o, t, false, st, err) && !st.settings.update_checks);
+    o.updates = "on";
+    EXPECT(in::make_start(o, t, false, st, err) && st.settings.update_checks);
+    saved.checks_enabled = true;
+    EXPECT(tona::update::save_state(layout, saved).empty());
+    o.updates = "off";
+    EXPECT(in::make_start(o, t, false, st, err) && !st.settings.update_checks);
+    o.updates.clear();
+
+    // --no-autostart parses cleanly
+    in::Options parsed;
+    std::string parse_err;
+    const char* argv[] = {"tona setup", "--no-autostart"};
+    EXPECT(in::parse_args(2, argv, parsed, parse_err) && parsed.no_autostart && !parsed.autostart);
+
+#ifndef _WIN32
+    const ScopedEnv home_guard("HOME", (dir.path() / "home").string());
+    t.macos = true;
+    const fs::path plist = in::launch_agent_path();
+    fs::create_directories(plist.parent_path());
+    std::ofstream(plist) << "<plist/>\n";
+
+    // Fresh install without conf keeps service off; existing conf preserves autostart_on
+    EXPECT(in::make_start(o, t, false, st, err) && !st.had_conf && !st.settings.service);
+    std::ofstream(t.conf_file) << "TONA_PORT=8662\n";
+    EXPECT(in::make_start(o, t, false, st, err) && st.had_conf && st.settings.service);
+    o.no_autostart = true;
+    EXPECT(in::make_start(o, t, false, st, err) && !st.settings.service);
+    o.no_autostart = false;
+    fs::remove(plist);
+    EXPECT(in::make_start(o, t, false, st, err) && !st.settings.service);
+    o.autostart = true;
+    EXPECT(in::make_start(o, t, false, st, err) && st.settings.service);
+#endif
+}
+
+#if defined(__linux__)
+void test_install_systemd_unit_disables_when_enabled() {
+    if (!fs::is_directory("/run/systemd/system")) return;
+    TempDir dir("unit-disable");
+    const fs::path bin = dir.path() / "bin";
+    const fs::path log = dir.path() / "calls.log";
+    const fs::path marker = dir.path() / "enabled";
+    fs::create_directories(bin);
+    const fs::path sc = bin / "systemctl";
+    std::ofstream(sc) << "#!/bin/sh\necho \"$*\" >> " << log << "\n"
+                      << "if [ \"$2\" = \"-q\" ] && [ \"$3\" = \"is-enabled\" ]; then\n"
+                      << "  [ -f " << marker << " ] && exit 0 || exit 1\nfi\nexit 0\n";
+    fs::permissions(sc, fs::perms::owner_all);
+    const char* cur_path = std::getenv("PATH");
+    const ScopedEnv path_guard("PATH", bin.string() + (cur_path ? std::string(":") + cur_path : ""));
+    const ScopedEnv dbus_guard("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
+    const std::string root = (dir.path() / "root").string();
+    const std::string units = (dir.path() / "units").string();
+
+    // Not enabled yet: daemon-reload only, no disable call
+    EXPECT(in::install_systemd_unit(root, units, false, {}) == 0);
+    std::string calls = in::read_file(log.string());
+    EXPECT(calls.contains("daemon-reload") && !calls.contains("disable"));
+
+    // Currently enabled + enable == false: reloads and disables the unit
+    std::ofstream(marker) << "1\n";
+    fs::remove(log);
+    EXPECT(in::install_systemd_unit(root, units, false, {}) == 0);
+    calls = in::read_file(log.string());
+    EXPECT(calls.contains("daemon-reload") && calls.contains("disable tona-server"));
+
+    // enable == true: reloads and enables --now
+    fs::remove(log);
+    EXPECT(in::install_systemd_unit(root, units, true, {}) == 0);
+    calls = in::read_file(log.string());
+    EXPECT(calls.contains("daemon-reload") && calls.contains("enable --now tona-server"));
+}
+#endif
+
 }  // namespace
 
 int main() {
@@ -338,6 +460,10 @@ int main() {
             test_conf_step_clears_optional_keys_and_preserves_client_keys();
             test_make_start_reconciles_backend_override_and_stale_conf();
             test_checkout_save_clears_model_id_and_persists_backend();
+            test_make_start_preserves_autostart_and_update_checks();
+#if defined(__linux__)
+            test_install_systemd_unit_disables_when_enabled();
+#endif
         });
     });
 }

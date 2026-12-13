@@ -1,17 +1,25 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Unit tests for single-shot `config set use|priority` RAM recomputation and `models get` missing-drafter recovery.
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include "client/commands/commands.h"
+#include "client/env.h"
 #include "client/settings.h"
 #include "client/tests/client_testkit.h"
 #include "core/hw.h"
 #include "core/room.h"
+#include "core/sys.h"
 
 using namespace tona::client;
 using namespace tona::test;
@@ -136,6 +144,82 @@ void test_settings_rejects_nan_and_inf() {
     }
 }
 
+struct HomeGuard {
+    std::optional<std::string> old_home;
+#ifdef _WIN32
+    std::optional<std::string> old_local;
+#endif
+    explicit HomeGuard(const fs::path& fake_home) {
+        if (const char* v = std::getenv("HOME")) old_home = v;
+#ifdef _WIN32
+        if (const char* v = std::getenv("LOCALAPPDATA")) old_local = v;
+#endif
+        set_home(fake_home);
+    }
+    ~HomeGuard() {
+        if (old_home)
+            set_env("HOME", old_home->c_str());
+        else
+            unset_env("HOME");
+#ifdef _WIN32
+        if (old_local)
+            set_env("LOCALAPPDATA", old_local->c_str());
+        else
+            unset_env("LOCALAPPDATA");
+#endif
+    }
+    HomeGuard(const HomeGuard&) = delete;
+    HomeGuard& operator=(const HomeGuard&) = delete;
+};
+
+void test_save_settings_creates_missing_api_key() {
+    TempDir dir("settings-api-key");
+    const fs::path fake_home = dir.path() / "home";
+    fs::create_directories(fake_home);
+    const HomeGuard guard(fake_home);
+    unset_env("TONA_API_KEY_FILE");
+
+    Env rel = Env::for_release((dir.path() / "root").string());
+    rel.conf = (dir.path() / "tona.conf").string();
+    const fs::path key_path = config_dir_of(fake_home) / "api-key";
+    EXPECT(!fs::exists(key_path));
+
+    // api_key = false does not create the key file
+    tona::install::Settings off;
+    off.api_key = false;
+    off.network = false;
+    EXPECT(save_settings(rel, off).empty());
+    EXPECT(!fs::exists(key_path));
+
+    // Enabling via `tona config set api_key on` creates the key file with >= 16 chars and 0600 permissions
+    Services svc;
+    std::ostringstream out, err;
+    Io io{&out, &err, nullptr};
+    EXPECT(run_command({"config", "set", "api_key", "on"}, rel, svc, io) == kExitOk);
+    EXPECT(fs::exists(key_path));
+    const std::string key = load_local_api_key(rel);
+    EXPECT(key.size() == 64 && key.size() >= 16);
+#ifndef _WIN32
+    struct stat st{};
+    EXPECT(::stat(key_path.c_str(), &st) == 0 && (st.st_mode & 0777) == 0600);
+#endif
+
+    // Existing key is preserved on subsequent save_settings calls
+    tona::install::Settings on = load_settings(rel);
+    EXPECT(on.api_key);
+    EXPECT(save_settings(rel, on).empty());
+    EXPECT(load_local_api_key(rel) == key);
+
+    // Key creation error is propagated without writing TONA_API_KEY_FILE to tona.conf
+    EXPECT(save_settings(rel, off).empty());
+    fs::remove(key_path);
+    const fs::path blocker = key_path.string() + ".new";
+    fs::create_directories(blocker / "keep");
+    EXPECT(!save_settings(rel, on).empty());
+    EXPECT(!load_settings(rel).api_key);
+    fs::remove_all(blocker);
+}
+
 }  // namespace
 
 int main() {
@@ -143,5 +227,6 @@ int main() {
         test_single_shot_use_and_priority_recompute_ram_gb();
         test_models_get_downloads_when_drafter_missing();
         test_settings_rejects_nan_and_inf();
+        test_save_settings_creates_missing_api_key();
     });
 }
