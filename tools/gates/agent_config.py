@@ -57,6 +57,11 @@ EXECUTED = [
         r"(^|/)(\.clang-tidy|[._]clang-format|\.?ruff\.toml|pyproject\.toml)$",
         "code gate or linter configuration",
     ),
+    (
+        r"(^|/)(\.?pytest\.(toml|ini)|\.coveragerc(\.toml)?|setup\.cfg|tox\.ini"
+        r"|\.gitleaks(\.toml|ignore)|\.?zizmor\.ya?ml|\.shellcheckrc)$",
+        "test, coverage, or security linter configuration",
+    ),
     (r"^scripts/(gpu.*|desktop_guard\.py)$", "GPU queue, status, or desktop guard script"),
     (r"^scripts/ci-[^/]+\.sh$", "CI helper script"),
     (r"^scripts/ci-windows-toolchain\.ps1$", "CI Windows toolchain script"),

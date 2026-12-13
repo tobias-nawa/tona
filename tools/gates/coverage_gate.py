@@ -106,10 +106,28 @@ def measure_cpp(out: Path, jobs: int) -> Path:
 
 def measure_python(out: Path) -> Path:
     env = {**os.environ, "COVERAGE_FILE": str(out / "python.coverage")}
-    run([sys.executable, "-m", "coverage", "run", "-m", "pytest", "tools/tests"], env=env)
+    run(
+        [
+            sys.executable,
+            "-m",
+            "coverage",
+            "run",
+            "--rcfile=pyproject.toml",
+            "-m",
+            "pytest",
+            "-c",
+            "pyproject.toml",
+            "tools/tests",
+        ],
+        env=env,
+    )
     xml = out / "python.xml"
-    run([sys.executable, "-m", "coverage", "xml", "-o", str(xml)], env=env)
-    run([sys.executable, "-m", "coverage", "html", "-d", str(out / "python")], env=env, stdout=subprocess.DEVNULL)
+    run([sys.executable, "-m", "coverage", "xml", "--rcfile=pyproject.toml", "-o", str(xml)], env=env)
+    run(
+        [sys.executable, "-m", "coverage", "html", "--rcfile=pyproject.toml", "-d", str(out / "python")],
+        env=env,
+        stdout=subprocess.DEVNULL,
+    )
     return xml
 
 

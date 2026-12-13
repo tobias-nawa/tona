@@ -249,6 +249,24 @@ def test_non_ascii_paths_are_caught_with_quotepath_enabled(repo, capsys):
     assert "café/AGENTS.md" in err
 
 
+TOOL_CONFIG_NAMES = (
+    "pytest.toml",
+    ".pytest.toml",
+    "pytest.ini",
+    ".pytest.ini",
+    ".coveragerc",
+    ".coveragerc.toml",
+    "setup.cfg",
+    "tox.ini",
+    ".gitleaks.toml",
+    ".gitleaksignore",
+    "zizmor.yml",
+    ".zizmor.yml",
+    "zizmor.yaml",
+    ".zizmor.yaml",
+    ".shellcheckrc",
+)
+
 AGENT_CONFIG_SAMPLES = [
     ".mcp.json",
     "mcp.json",
@@ -372,6 +390,8 @@ AGENT_CONFIG_SAMPLES = [
     "engine/backends/cuda/.windsurfrules",
     "engine/backends/cuda/.clinerules",
     "engine/backends/cuda/.aider.conf.yml",
+    *TOOL_CONFIG_NAMES,
+    *(f"engine/backends/cuda/{name}" for name in TOOL_CONFIG_NAMES),
 ]
 
 
@@ -428,3 +448,22 @@ def test_pre_commit_hooks_cover_local_and_override_instruction_files():
         pattern = re.compile(m.group(1).strip())
         for path in ("CLAUDE.local.md", "app/CLAUDE.local.md", "AGENTS.override.md", "engine/AGENTS.override.md"):
             assert pattern.search(path), f"{hook_id} files regex missed {path}"
+
+
+def test_higher_precedence_tool_configs_are_protected_across_all_layers():
+    import re
+
+    cfg = (Path(__file__).resolve().parents[2] / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    m = re.search(r"- id: codeowners\n(?:[^\n]*\n)*?\s+files:\s*(.+)", cfg)
+    assert m
+    hook_re = re.compile(m.group(1).strip())
+    overridden = REAL.replace(f"/engine/backends/cuda/                     {M}", "/engine/backends/cuda/ @someone")
+    for name in TOOL_CONFIG_NAMES:
+        for path in (name, f"engine/backends/cuda/{name}"):
+            assert path in codeowners.PROTECTED
+            assert owners(overridden, path) == [M]
+            assert codeowners.guarded([path]) == [path]
+            assert hook_re.search(path), f"codeowners hook files regex missed {path}"
+        upper = f"tools/{name.upper()}"
+        assert codeowners.guarded([upper]) == [upper]
+        assert hook_re.search(upper), f"codeowners hook files regex missed {upper}"

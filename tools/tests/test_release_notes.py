@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: MIT
 """scripts/release_notes.py: the notes of a version come from CHANGELOG.md, a missing section stops the release."""
 
+import io
 import json
 import re
+import sys
 
 import pytest
 from conftest import ROOT, load_script
@@ -64,6 +66,22 @@ def test_command_line(tmp_path, capsys, monkeypatch):
     assert capsys.readouterr().out == "### Added\n\n- First release.\n"
     monkeypatch.setattr("sys.argv", ["release_notes.py", "9.9.9", "--file", str(file)])
     assert rn.main() == 1
+
+
+def test_stdin_and_stdout_use_utf8_lf_bytes(monkeypatch):
+    utf8_changelog = "## [0.2.0] - 2026-12-01\r\n\r\n### Added\r\n\r\n- Café support.\r\n- Second line.\r\n"
+    raw_in = io.BytesIO(utf8_changelog.encode("utf-8"))
+    raw_out = io.BytesIO()
+    # Simulate Windows CPython (-I): cp1252 text wrapper that would corrupt UTF-8 and translate LF to CRLF.
+    fake_stdin = io.TextIOWrapper(raw_in, encoding="cp1252", newline="\r\n")
+    fake_stdout = io.TextIOWrapper(raw_out, encoding="cp1252", newline="\r\n")
+    monkeypatch.setattr(sys, "stdin", fake_stdin)
+    monkeypatch.setattr(sys, "stdout", fake_stdout)
+    monkeypatch.setattr(sys, "argv", ["release_notes.py", "0.2.0", "--file", "-"])
+    assert rn.main() == 0
+    written = raw_out.getvalue()
+    assert b"\r" not in written
+    assert written == "### Added\n\n- Café support.\n- Second line.\n".encode()
 
 
 def test_the_notes_end_up_in_the_manifest(tmp_path):

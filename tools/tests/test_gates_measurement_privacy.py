@@ -94,3 +94,37 @@ def test_windows_home_placeholders_pass_case_insensitively(repo, monkeypatch):
     )
     write(repo, "docs/use/win.md", content + "\n")
     assert run(monkeypatch, "docs/use/win.md") == 0
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("HOME=/home/alice", "/home/alice"),
+        ('{"home": "/Users/bob"}', "/Users/bob"),
+        ("/home/alice", "/home/alice"),
+        ("url=file:///home/alice", "/home/alice"),
+        ("dir=(/Users/bob)", "/Users/bob"),
+        ("C:/Users/alice", "C:/Users/alice"),
+    ],
+)
+def test_bare_unix_and_macos_home_paths_are_reported(repo, monkeypatch, capsys, line, expected):
+    assert measurement_privacy.home_paths(line) == [expected]
+    write(repo, "research/measurements/unix.log", line + "\n")
+    assert run(monkeypatch, "research/measurements/unix.log") == 1
+    assert "private home path" in capsys.readouterr().err
+
+
+def test_mid_path_segments_and_bare_placeholders_pass(repo, monkeypatch):
+    content = "\n".join(
+        [
+            "TONA_INSTALL_DIR=work/accept/home/foo",
+            "path=work/accept/home/foo/bar",
+            "url=https://example.com/Users/alice",
+            "rel=foo/Users/bob",
+            "HOME=/home/user",
+            '{"home": "/Users/runner"}',
+            "home=/home/u",
+        ]
+    )
+    write(repo, "docs/use/unix.md", content + "\n")
+    assert run(monkeypatch, "docs/use/unix.md") == 0

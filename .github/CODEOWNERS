@@ -131,3 +131,20 @@ go.work.sum                                @tobias-nawa
 conftest.py                                @tobias-nawa
 AGENTS.override.md                         @tobias-nawa
 CLAUDE.local.md                            @tobias-nawa
+
+# Test, coverage, and security linter configs at any depth stay with the maintainer (last match wins)
+pytest.toml                                @tobias-nawa
+.pytest.toml                               @tobias-nawa
+pytest.ini                                 @tobias-nawa
+.pytest.ini                                @tobias-nawa
+.coveragerc                                @tobias-nawa
+.coveragerc.toml                           @tobias-nawa
+setup.cfg                                  @tobias-nawa
+tox.ini                                    @tobias-nawa
+.gitleaks.toml                             @tobias-nawa
+.gitleaksignore                            @tobias-nawa
+zizmor.yml                                 @tobias-nawa
+.zizmor.yml                                @tobias-nawa
+zizmor.yaml                                @tobias-nawa
+.zizmor.yaml                               @tobias-nawa
+.shellcheckrc                              @tobias-nawa

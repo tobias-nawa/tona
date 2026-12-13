@@ -48,6 +48,8 @@ MAX_FILES = 1024
 MAX_PLATFORM_FILES = 256
 MAX_TOTAL = 4 << 30
 MAX_MANIFEST = 1 << 20
+# kMaxChangelogBytes in engine/update/manifest.cpp
+MAX_CHANGELOG = 16384
 SEGMENT = re.compile(r"[A-Za-z0-9._+-]+")
 PLATFORM_SLUG = re.compile(r"[a-z0-9](?:[a-z0-9_-]{0,46}[a-z0-9])?")
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
@@ -193,6 +195,17 @@ def check_platform_limits(files: list[dict]) -> None:
             raise ManifestError(f"total size above 4 GiB for {platform}")
 
 
+def check_changelog(changelog: object) -> None:
+    if not isinstance(changelog, str):
+        raise ManifestError("changelog must be a string")
+    size = len(changelog.encode("utf-8"))
+    if size > MAX_CHANGELOG:
+        raise ManifestError(f"changelog is {size} bytes; max {MAX_CHANGELOG}")
+    for char in changelog:
+        if (ord(char) < 0x20 and char != "\n") or ord(char) == 0x7F:
+            raise ManifestError(f"changelog contains control character {char!r}")
+
+
 def validate(manifest: dict) -> None:
     files = manifest["files"]
     if not 0 < len(files) <= MAX_FILES:
@@ -212,6 +225,7 @@ def validate(manifest: dict) -> None:
         raise ManifestError("seq must be a positive integer")
     if manifest["severity"] not in ("normal", "security"):
         raise ManifestError("severity must be normal or security")
+    check_changelog(manifest["changelog"])
     if len(json.dumps(manifest).encode()) > MAX_MANIFEST:
         raise ManifestError("manifest above 1 MiB")
 

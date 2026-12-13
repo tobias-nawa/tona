@@ -56,11 +56,27 @@ KERNEL_THREADS = ("kworker", "kswapd", "ksoftirqd", "kcompactd", "migration", "r
 RANK = {OK: 0, WARN: 1, STOP: 2}
 
 
+def _cpu_sample_ps() -> dict:
+    me = str(os.getpid())
+    busy: dict[str, float] = {}
+    for line in hw.run(["ps", "-Ao", "pid=,pcpu=,comm="]).splitlines():
+        parts = line.strip().split(None, 2)
+        if len(parts) != 3 or parts[0] == me:
+            continue
+        try:
+            pct = float(parts[1])
+        except ValueError:
+            continue
+        name = Path(parts[2].strip()).name
+        if name:
+            busy[name] = busy.get(name, 0.0) + pct
+    return {n: round(v, 1) for n, v in busy.items() if v >= 0.5}
+
+
 def cpu_sample() -> dict:
     """Foreign CPU use over WINDOW: {name: percent of one core}; this process is left out."""
     if not Path("/proc/self/stat").exists():
-        rows = [ln.strip().partition(" ") for ln in hw.run(["ps", "-Ao", "pcpu=,comm="]).splitlines()]
-        return {Path(c.strip()).name: float(p) for p, _, c in rows if c and float(p or 0) >= 0.5}
+        return _cpu_sample_ps()
     before = hw.cpu_ticks()
     time.sleep(WINDOW)
     hz, me, busy = os.sysconf("SC_CLK_TCK"), os.getpid(), {}
