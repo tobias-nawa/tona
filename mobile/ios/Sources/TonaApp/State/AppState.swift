@@ -173,6 +173,7 @@ public final class AppState: ObservableObject {
     public func enterOfflineDemo() async {
         await sync.stopReachabilityMonitoring()
         await sync.attachTransport(nil)
+        await sync.resetManualOffline()
         sync.resetCompatibility()
         let demo = await auth.enterOfflineDemo(offlineStore: offlineStore)
         switchClient(to: demo, isDemo: true)
@@ -217,6 +218,9 @@ public final class AppState: ObservableObject {
         ) else {
             return
         }
+        await sync.attachTransport(nil)
+        await sync.resetManualOffline()
+        sync.resetCompatibility()
         switchClient(to: outcome.client, isDemo: false)
         await sync.attachTransport(outcome.client)
         auth.showOnboarding = false
@@ -238,6 +242,7 @@ public final class AppState: ObservableObject {
         let wasReachable = isHostReachable
         await sync.stopReachabilityMonitoring()
         await sync.attachTransport(nil)
+        await sync.resetManualOffline()
         sync.resetCompatibility()
         let demo = OfflineDemoClient()
         switchClient(to: demo, isDemo: true)
@@ -323,6 +328,7 @@ public final class AppState: ObservableObject {
     private func handleAuthRevoked() async {
         await sync.stopReachabilityMonitoring()
         await sync.attachTransport(nil)
+        await sync.resetManualOffline()
         sync.resetCompatibility()
         let demo = await auth.clearRevokedSession(offlineStore: offlineStore)
         switchClient(to: demo, isDemo: true)

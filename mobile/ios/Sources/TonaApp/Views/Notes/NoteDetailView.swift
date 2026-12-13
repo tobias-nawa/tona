@@ -117,6 +117,9 @@ public struct NoteDetailView: View {
         .task(id: notePath) {
             await loadNote()
         }
+        .onDisappear {
+            commitPendingEditOnExit()
+        }
         .onChange(of: appState.syncSnapshot) { _, _ in
             Task {
                 await reloadIfInvalidated()
@@ -186,6 +189,7 @@ public struct NoteDetailView: View {
     }
 
     private func loadNote() async {
+        commitPendingEditOnExit()
         showHistory = false
         isEditing = false
         isBodyLoaded = false
@@ -201,12 +205,36 @@ public struct NoteDetailView: View {
         isBodyLoaded = loadedPage != nil && !needsFetch
         if !isEditing {
             bodyText = loadedPage?.text ?? ""
+            editBaselineText = bodyText
         }
         versions = NoteVersion.chronologicalTimeline(
             from: loadedVersions,
             currentLabel: appState.t("notes.versionCurrent")
         )
         versionIndex = Double(max(0, versions.count - 1))
+    }
+
+    private func commitPendingEditOnExit() {
+        guard isEditing, isBodyLoaded, let outgoingPage = page, bodyText != editBaselineText else {
+            return
+        }
+        let pathToSave = outgoingPage.path
+        let nameToSave = outgoingPage.name
+        let revToSave = outgoingPage.rev
+        let syncRevToSave = outgoingPage.syncRev
+        let textToSave = bodyText
+        editBaselineText = textToSave
+        isEditing = false
+        let vm = workspaceVM
+        Task {
+            _ = await vm.saveNotePage(
+                path: pathToSave,
+                name: nameToSave,
+                text: textToSave,
+                rev: revToSave,
+                syncRev: syncRevToSave
+            )
+        }
     }
 
     private func refreshVersions(isOnline: Bool) async {
@@ -264,6 +292,7 @@ public struct NoteDetailView: View {
         let currentSyncRev = page?.syncRev
         let pathToSave = page?.path ?? notePath
         let textToSave = bodyText
+        editBaselineText = textToSave
         let priorConflictIDs = Set(
             appState.syncSnapshot.conflictNotices
                 .filter { $0.originalPath == pathToSave }

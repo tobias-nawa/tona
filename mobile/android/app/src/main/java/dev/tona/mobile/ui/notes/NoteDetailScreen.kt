@@ -28,10 +28,12 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +54,7 @@ import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.components.MarkdownBody
 import dev.tona.mobile.ui.components.localizedTimestampLabel
 import dev.tona.mobile.ui.theme.TonaTheme
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
 @Composable
@@ -67,10 +70,21 @@ fun NoteDetailScreen(
     val maxIdx = (note.versions.size - 1).coerceAtLeast(0)
     var versionIdx by rememberSaveable(note.id, note.versions.size) { mutableIntStateOf(maxIdx) }
     val currentVersion = note.versions.getOrNull(versionIdx.coerceIn(0, maxIdx))
-    var draftBody by rememberSaveable(note.id) {
-        mutableStateOf(currentVersion?.body.orEmpty())
-    }
+    var draftBody by rememberSaveable(note.id) { mutableStateOf(currentVersion?.body.orEmpty()) }
     var editBaselineBody by rememberSaveable(note.id) { mutableStateOf("") }
+    val latestNoteRef = remember(note.id) { mutableStateOf(note) }.apply { value = note }
+    val latestMaxIdxRef = remember(note.id) { mutableIntStateOf(maxIdx) }.apply { intValue = maxIdx }
+    val commitGuard = remember(note.id) { AtomicBoolean(false) }
+
+    fun commitPendingEdit() {
+        val bodyToSave = draftBody
+        if (!editing || bodyToSave == editBaselineBody) return
+        if (!commitGuard.compareAndSet(false, true)) return
+        editBaselineBody = bodyToSave
+        editing = false
+        viewModel.saveNoteBody(latestNoteRef.value.id, latestMaxIdxRef.intValue, bodyToSave)
+    }
+
     LaunchedEffect(note.id, currentVersion?.id, currentVersion?.loaded) {
         if (currentVersion != null && !currentVersion.loaded) {
             viewModel.loadNoteVersion(note.id, currentVersion.id)
@@ -79,13 +93,19 @@ fun NoteDetailScreen(
     LaunchedEffect(note.id, versionIdx, currentVersion?.body) {
         if (!editing) draftBody = currentVersion?.body.orEmpty()
     }
+    DisposableEffect(note.id) {
+        onDispose { commitPendingEdit() }
+    }
 
     Column(modifier = modifier.fillMaxSize().background(colors.sheet)) {
         NoteDetailTopBar(
             showBack = showBack,
             showHistory = showHistory,
             editing = editing,
-            onBack = { viewModel.openNote(null) },
+            onBack = {
+                commitPendingEdit()
+                viewModel.openNote(null)
+            },
             onToggleHistory = {
                 if (showHistory) {
                     showHistory = false
@@ -102,9 +122,12 @@ fun NoteDetailScreen(
             },
             onToggleEdit = {
                 if (editing) {
+                    val bodyToSave = draftBody
                     editing = false
-                    if (draftBody != editBaselineBody) {
-                        viewModel.saveNoteBody(note.id, maxIdx, draftBody)
+                    if (bodyToSave != editBaselineBody) {
+                        editBaselineBody = bodyToSave
+                        commitGuard.set(true)
+                        viewModel.saveNoteBody(note.id, maxIdx, bodyToSave)
                     }
                 } else {
                     val latestVersion = note.versions.getOrNull(maxIdx)
@@ -117,6 +140,7 @@ fun NoteDetailScreen(
                     val latestBody = latestVersion?.body.orEmpty()
                     draftBody = latestBody
                     editBaselineBody = latestBody
+                    commitGuard.set(false)
                     editing = true
                 }
             },

@@ -39,21 +39,11 @@ internal object TonaRemoteActions {
             onRevoked()
             store.clearSession()
             syncEngine?.attachTransport(null)
+            syncEngine?.setOfflineOverride(null)
             if (syncEngine != null) {
                 runBlocking { syncEngine.clearLocalWorkspace() }
             }
-            state.update {
-                it.copy(
-                    authRevoked = true,
-                    chats = emptyList(),
-                    activeChatId = null,
-                    todos = emptyList(),
-                    documents = emptyList(),
-                    pendingUploads = emptyList(),
-                    notes = emptyList(),
-                    searchHits = emptyList(),
-                )
-            }
+            state.update { TonaStateReducers.clearWorkspaceFields(it).copy(authRevoked = true) }
         },
     )
 
@@ -115,6 +105,7 @@ internal object TonaRemoteActions {
                 if (resetWorkspace) {
                     syncEngine.clearLocalWorkspace()
                 }
+                syncEngine.setOfflineOverride(null)
                 syncEngine.attachTransport(candidate)
                 val persisted = store.saveSessionAsync(session)
                 val banner = if (persisted) {
@@ -123,20 +114,18 @@ internal object TonaRemoteActions {
                     config.keystoreNotice
                 }
                 state.update { cur ->
-                    cur.copy(
+                    val base = if (resetWorkspace) {
+                        TonaStateReducers.clearWorkspaceFields(cur)
+                    } else {
+                        cur.copy(isStreaming = false, compatibility = CompatibilityState.Unknown)
+                    }
+                    base.copy(
                         isInitializing = false,
                         isBusy = false,
                         showOnboarding = false,
                         offlineDemo = false,
                         activeTab = MainTab.CHAT,
                         server = ServerProfile(session.serverName, config.info.baseUrl, config.info.hostLabel, config.info.transport),
-                        chats = if (resetWorkspace) emptyList() else cur.chats,
-                        activeChatId = if (resetWorkspace) null else cur.activeChatId,
-                        todos = if (resetWorkspace) emptyList() else cur.todos,
-                        documents = if (resetWorkspace) emptyList() else cur.documents,
-                        pendingUploads = if (resetWorkspace) emptyList() else cur.pendingUploads,
-                        notes = if (resetWorkspace) emptyList() else cur.notes,
-                        searchHits = if (resetWorkspace) emptyList() else cur.searchHits,
                         statusBanner = banner,
                     )
                 }
@@ -295,7 +284,14 @@ internal object TonaRemoteActions {
                         selectedDocFolder = doc.folder,
                     )
                 }
-            }.onFailure {
+            }.onFailure { err ->
+                val apiCode = (err as? TonaApiException)?.code
+                if (state.value.authRevoked || apiCode in ShareBatchUploader.NON_QUEUEABLE_HTTP_CODES) {
+                    if (!state.value.authRevoked) {
+                        state.update { it.copy(errorMessage = err.message ?: "HTTP ${apiCode ?: 0}") }
+                    }
+                    return@onFailure
+                }
                 syncEngine.queueUpload(filename, mimeType, bytes, suggestedFolder = "Inbox")
                 state.update {
                     it.copy(
@@ -323,22 +319,14 @@ internal object TonaRemoteActions {
                 if (revokeAll) activeClient.revokeAllSessions() else activeClient.signOut()
             }
         }
+        syncEngine.setOfflineOverride(null)
         syncEngine.clearLocalWorkspace()
         store.clearSessionAsync()
         state.update {
-            it.copy(
+            TonaStateReducers.clearWorkspaceFields(it).copy(
                 isInitializing = false,
                 showOnboarding = true,
                 offlineDemo = false,
-                isStreaming = false,
-                chats = emptyList(),
-                activeChatId = null,
-                todos = emptyList(),
-                documents = emptyList(),
-                pendingUploads = emptyList(),
-                notes = emptyList(),
-                searchQuery = "",
-                searchHits = emptyList(),
                 statusBanner = banner,
             )
         }

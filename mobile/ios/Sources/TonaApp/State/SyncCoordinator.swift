@@ -85,6 +85,11 @@ public final class SyncCoordinator: ObservableObject {
         compatibilityBannerDismissed = false
     }
 
+    public func resetManualOffline() async {
+        isManualOffline = false
+        await syncEngine.setManualOffline(false)
+    }
+
     public func attachTransport(_ transport: SyncTransportProtocol?) async {
         await syncEngine.setTransport(transport)
     }

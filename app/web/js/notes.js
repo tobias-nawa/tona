@@ -31,6 +31,8 @@ export class Notes {
     this.searchTimer = null;
     this.treeLimit = 100;
     this.searchLimit = 100;
+    this.loadSeq = 0;
+    this.versionsSeq = 0;
     this.chat = new NotesChat({ page: () => (this.page ? this.page.path : ""), changed: () => this.afterModel(), screen });
     this.versionHistory = new NotesHistory({
       settle: () => this.settle(),
@@ -181,13 +183,9 @@ export class Notes {
 
   // settle asks what to do with unsaved changes; false means the caller stops.
   async settle() {
-    if (!this.dirty) {
-      return true;
-    }
+    if (!this.dirty) return true;
     const answer = await askDirty();
-    if (answer === "save") {
-      return this.save();
-    }
+    if (answer === "save") return this.save();
     if (answer === "discard") {
       this.dirty = false;
       this.editing = false;
@@ -197,38 +195,36 @@ export class Notes {
   }
 
   async open(path) {
-    if (!(await this.settle())) {
-      return;
-    }
+    if (!(await this.settle())) return;
     await this.load(path);
   }
 
   // show false redraws the page without taking the phone to it (the chat about the notes stays on screen)
   async load(path, editing = false, show = true) {
+    const seq = ++this.loadSeq;
     try {
-      this.page = await api.page(path);
+      const page = await api.page(path);
+      if (seq !== this.loadSeq) return;
+      this.page = page;
       this.dirty = false;
       this.editing = editing;
       this.notice("");
       this.render();
-      if (show) {
-        this.screen("note");
-      }
+      if (show) this.screen("note");
       this.drawTree();
       this.versions();
-      if (editing) {
-        $("note-editor").focus();
-      }
+      if (editing) $("note-editor").focus();
     } catch (err) {
+      if (seq !== this.loadSeq) return;
       this.fail(err);
-      if (err.status === 404) {
-        await this.loadTree();
-      }
+      if (err.status === 404) await this.loadTree();
     }
   }
 
   // clear shows the empty state, after the open page is gone.
   clear() {
+    this.loadSeq += 1;
+    this.versionsSeq += 1;
     this.versionHistory.reset();
     this.page = null;
     this.dirty = false;
@@ -343,17 +339,19 @@ export class Notes {
   }
 
   async versions() {
-    if (!this.page) {
-      return;
-    }
+    if (!this.page) return;
     const path = this.page.path;
+    const seq = ++this.versionsSeq;
+    const loadSeq = this.loadSeq;
     try {
       const { versions } = await api.versions(path);
-      if (this.page && this.page.path === path) {
+      if (seq === this.versionsSeq && loadSeq === this.loadSeq && this.page && this.page.path === path) {
         this.versionHistory.setVersions(path, versions);
       }
     } catch (err) {
-      this.fail(err);
+      if (seq === this.versionsSeq && loadSeq === this.loadSeq && this.page && this.page.path === path) {
+        this.fail(err);
+      }
     }
   }
 

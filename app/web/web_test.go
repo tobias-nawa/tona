@@ -91,3 +91,29 @@ func TestHTMLI18nKeysExistInCatalog(t *testing.T) {
 		}
 	}
 }
+
+func TestNotesLoadAndVersionsHaveSequenceGuards(t *testing.T) {
+	notesRaw, err := fs.ReadFile(Files, "js/notes.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notesSrc := string(notesRaw)
+	for _, want := range []string{
+		"this.loadSeq = 0;",
+		"this.versionsSeq = 0;",
+		"const seq = ++this.loadSeq;",
+		"if (seq !== this.loadSeq) return;",
+		"const seq = ++this.versionsSeq;",
+	} {
+		if !strings.Contains(notesSrc, want) {
+			t.Errorf("js/notes.js missing sequence guard snippet %q", want)
+		}
+	}
+	histRaw, err := fs.ReadFile(Files, "js/notes-history.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(histRaw), "if (this.pagePath === path)") {
+		t.Errorf("js/notes-history.js missing pagePath guard around cache write")
+	}
+}

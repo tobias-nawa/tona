@@ -43,9 +43,16 @@ public final class WorkspaceViewModel: ObservableObject {
         searchTask = nil
         self.client = newClient
         self.todos = []
+        self.todoCounts = TodoCounts()
+        self.todoLists = []
         self.documents = []
+        self.documentFolders = []
+        self.selectedFolder = "all"
+        self.pendingUploads = []
         self.notePages = []
+        self.searchQuery = ""
         self.searchHits = []
+        self.errorMessage = nil
     }
 
     public func loadAll(isOnline: Bool, isDemoMode: Bool) async {

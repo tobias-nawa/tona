@@ -35,6 +35,19 @@ class FormulaEvaluatorTest {
     }
 
     @Test
+    fun supportsLeadingAndTrailingDecimalPointsAndRejectsMalformedNumbers() {
+        assertEquals("0.5", FormulaEvaluator.evaluate(".5"))
+        assertEquals("0.5", FormulaEvaluator.evaluate(",5"))
+        assertEquals("25", FormulaEvaluator.evaluate("100 * .25"))
+        assertEquals("25", FormulaEvaluator.evaluate("100 * ,25"))
+        assertEquals("1.5", FormulaEvaluator.evaluate("1 + .5"))
+        assertEquals("1.5", FormulaEvaluator.evaluate("1. + .5"))
+        assertNull(FormulaEvaluator.evaluate("."))
+        assertNull(FormulaEvaluator.evaluate("1.2.3"))
+        assertNull(FormulaEvaluator.evaluate("..5"))
+    }
+
+    @Test
     fun enforcesExpressionLengthAndRecursionDepthBounds() {
         val deepParens = "(".repeat(4_000) + "1" + ")".repeat(4_000)
         val deepUnary = "-".repeat(4_000) + "1"

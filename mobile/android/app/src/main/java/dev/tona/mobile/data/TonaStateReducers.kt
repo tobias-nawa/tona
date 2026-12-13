@@ -129,6 +129,25 @@ internal object TonaStateReducers {
         return refreshedChats.firstOrNull()?.id
     }
 
+    fun clearWorkspaceFields(state: TonaUiState, clearModels: Boolean = true): TonaUiState = state.copy(
+        isStreaming = false,
+        canvasOpen = false,
+        compatibility = CompatibilityState.Unknown,
+        models = if (clearModels) emptyList() else state.models,
+        chats = emptyList(),
+        activeChatId = null,
+        todos = emptyList(),
+        activeTodoId = null,
+        documents = emptyList(),
+        activeDocId = null,
+        selectedDocFolder = "all",
+        pendingUploads = emptyList(),
+        notes = emptyList(),
+        activeNoteId = null,
+        searchQuery = "",
+        searchHits = emptyList(),
+    )
+
     internal data class SeededWorkspace(
         val todos: List<TodoItem>,
         val notes: List<NoteItem>,
@@ -152,6 +171,7 @@ internal object TonaStateReducers {
                 showOnboarding = false,
                 offlineDemo = offlineDemo,
                 authRevoked = false,
+                isStreaming = false,
                 activeTab = MainTab.CHAT,
                 server = server,
                 compatibility = CompatibilityState.Unknown,
@@ -163,6 +183,7 @@ internal object TonaStateReducers {
                 todos = todos,
                 activeTodoId = null,
                 documents = docs,
+                selectedDocFolder = "all",
                 activeDocId = null,
                 pendingUploads = if (offlineDemo) emptyList() else syncEngine.snapshot.value.pendingUploads,
                 notes = notes,
