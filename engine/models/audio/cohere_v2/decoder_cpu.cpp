@@ -116,7 +116,10 @@ DecKvCache init_kv_cache(const CohereHparams& hp, const CohereWeights& w, const 
     cache.cross_v.resize(static_cast<size_t>(n_layers));
 
     ops::Q8Matrix enc_q8;
-    if (n_layers > 0 && (w.dec_blocks[0].cross_k->type == 8 || w.dec_blocks[0].cross_v->type == 8)) {
+    const bool needs_enc_q8 = std::any_of(w.dec_blocks.begin(), w.dec_blocks.end(), [](const auto& blk) {
+        return (blk.cross_k && blk.cross_k->type == 8) || (blk.cross_v && blk.cross_v->type == 8);
+    });
+    if (needs_enc_q8) {
         ops::quantize_f32_to_q8(enc_proj, t_enc, hp.dec_d_model, enc_q8, n_threads);
     }
 

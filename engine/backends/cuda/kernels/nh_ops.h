@@ -79,7 +79,9 @@ __device__ __forceinline__ RouteCand nh_block_best(RouteCand c, int warp, int la
         if (lane == 0) swi[0] = g.idx, sws[0] = g.score;
     }
     __syncthreads();
-    return {0.0f, swi[0], sws[0]};
+    const RouteCand out{0.0f, swi[0], sws[0]};
+    __syncthreads();
+    return out;
 }
 
 __device__ __forceinline__ RouteCand nh_load_route_item(const float* row, const float* bias, int idx, int n_expert,

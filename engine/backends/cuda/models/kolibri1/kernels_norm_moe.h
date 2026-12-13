@@ -44,7 +44,9 @@ __device__ __forceinline__ float block_reduce_sum(float v, float* smem) {
         smem[0] = tot;
     }
     __syncthreads();
-    return smem[0];
+    const float out = smem[0];
+    __syncthreads();
+    return out;
 }
 
 // Grid: (nb), blockDim = 256 (8 warps). Requires d % 32 == 0.

@@ -61,9 +61,10 @@ void gemm_q8_m1_avx512(const GemmQ8Args& args, const BlockQ8_0* w_blocks, int64_
         for (int64_t b = 0; b < nb; ++b) {
             const __m256i va = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(qa + b * kQ8Block));
             const __m256i vw = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(wb[b].qs));
-            const __m256i ua = _mm256_abs_epi8(va);
-            const __m256i sw = _mm256_sign_epi8(vw, va);
-            const __m256i p = _mm256_dpbusd_epi32(_mm256_setzero_si256(), ua, sw);
+            // Weights can contain -128 in GGUF Q8_0, while activations are clamped to [-127, 127].
+            const __m256i uw = _mm256_abs_epi8(vw);
+            const __m256i sa = _mm256_sign_epi8(va, vw);
+            const __m256i p = _mm256_dpbusd_epi32(_mm256_setzero_si256(), uw, sa);
             acc = std::fma(static_cast<float>(hsum256_epi32(p)), da[b] * fp16_to_fp32(wb[b].d), acc);
         }
         if (args.accumulate) {

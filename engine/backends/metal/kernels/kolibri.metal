@@ -468,6 +468,7 @@ kernel void kolibri_route_sig_raw(device const float* logits [[buffer(0)]], devi
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
         const uint best = sg_idx[0];
+        threadgroup_barrier(mem_flags::mem_threadgroup);
         if (tid == best) {
             ids[s] = int(tid);
             weights[s] = sigmoidf(l);
