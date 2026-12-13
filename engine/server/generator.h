@@ -326,6 +326,7 @@ private:
     size_t write_checkpoints(const std::vector<int32_t>& prompt, size_t from, const CheckpointPlan& plan,
                              PrefillInfo& info);
     void finish_prefill_segment(PrefillSession& s);
+    bool touch_stashed(const std::vector<int32_t>& t, bool ckpt);
     void stash_current(bool ckpt = false, bool tail = false);
     void trim_stash();
     bool evict_one();  // the least valuable entry except keep_; false if there is none
