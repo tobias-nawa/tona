@@ -114,6 +114,86 @@ void DSpark::alloc_scratch(size_t v_alloc) {
     attn_part_ = dev_.floats((uint64_t)kMaxBlock * (uint64_t)nh_ * DSPARK_ATTN_PARTS * 130u);
 }
 
+void DSpark::reset_state() {
+    if (f_rnn_.b) std::memset(f_rnn_.b.contents, 0, f_rnn_.b.length);
+    for (Layer& L : layers_) {
+        if (L.K_cache.b) std::memset(L.K_cache.b.contents, 0, L.K_cache.b.length);
+        if (L.V_cache.b) std::memset(L.V_cache.b.contents, 0, L.V_cache.b.length);
+    }
+}
+
+size_t DSpark::state_bytes() const {
+    const size_t kvd = (size_t)(nkv_ * hd_) * sizeof(uint16_t);
+    size_t bytes = (size_t)d_ * sizeof(float);
+    for (int l = 0; l < kLayers; l++) {
+        if (layers_[l].is_swa) bytes += 2 * (size_t)layers_[l].ring * kvd;
+    }
+    return bytes;
+}
+
+size_t DSpark::kv_row_bytes() const {
+    const size_t kvd = (size_t)(nkv_ * hd_) * sizeof(uint16_t);
+    size_t bytes = 0;
+    for (int l = 0; l < kLayers; l++) {
+        if (!layers_[l].is_swa) bytes += 2 * kvd;
+    }
+    return bytes;
+}
+
+void DSpark::export_state(uint8_t* host) const {
+    const size_t fb = (size_t)d_ * sizeof(float);
+    const size_t kvd = (size_t)(nkv_ * hd_) * sizeof(uint16_t);
+    std::memcpy(host, f_rnn_.b.contents, fb);
+    host += fb;
+    for (int l = 0; l < kLayers; l++) {
+        if (!layers_[l].is_swa) continue;
+        const size_t rb = (size_t)layers_[l].ring * kvd;
+        std::memcpy(host, layers_[l].K_cache.b.contents, rb);
+        host += rb;
+        std::memcpy(host, layers_[l].V_cache.b.contents, rb);
+        host += rb;
+    }
+}
+
+void DSpark::import_state(const uint8_t* host) {
+    const size_t fb = (size_t)d_ * sizeof(float);
+    const size_t kvd = (size_t)(nkv_ * hd_) * sizeof(uint16_t);
+    std::memcpy(f_rnn_.b.contents, host, fb);
+    host += fb;
+    for (int l = 0; l < kLayers; l++) {
+        if (!layers_[l].is_swa) continue;
+        const size_t rb = (size_t)layers_[l].ring * kvd;
+        std::memcpy(layers_[l].K_cache.b.contents, host, rb);
+        host += rb;
+        std::memcpy(layers_[l].V_cache.b.contents, host, rb);
+        host += rb;
+    }
+}
+
+void DSpark::export_kv(uint8_t* host, int64_t n_pos) const {
+    if (n_pos <= 0) return;
+    const size_t nb = (size_t)n_pos * (size_t)(nkv_ * hd_) * sizeof(uint16_t);
+    for (int l = 0; l < kLayers; l++) {
+        if (layers_[l].is_swa) continue;
+        std::memcpy(host, layers_[l].K_cache.b.contents, nb);
+        host += nb;
+        std::memcpy(host, layers_[l].V_cache.b.contents, nb);
+        host += nb;
+    }
+}
+
+void DSpark::import_kv(const uint8_t* host, int64_t n_pos) {
+    if (n_pos <= 0) return;
+    const size_t nb = (size_t)n_pos * (size_t)(nkv_ * hd_) * sizeof(uint16_t);
+    for (int l = 0; l < kLayers; l++) {
+        if (layers_[l].is_swa) continue;
+        std::memcpy(layers_[l].K_cache.b.contents, host, nb);
+        host += nb;
+        std::memcpy(layers_[l].V_cache.b.contents, host, nb);
+        host += nb;
+    }
+}
+
 void DSpark::write_rope(int64_t pos0, int n) {
     const int64_t half = hd_ / 2;
     for (int t = 0; t < n; t++) {

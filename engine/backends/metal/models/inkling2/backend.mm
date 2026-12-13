@@ -98,24 +98,36 @@ public:
     }
 
     int prefill_chunk() const override { return run_.chunk(); }
-    void reset() override { run_.reset(); }
-    void recover() override { run_.reset(); }
+    void reset() override {
+        run_.reset();
+        draft_toks_.clear(), draft_probs_.clear();
+    }
+    void recover() override {
+        run_.reset();
+        draft_toks_.clear(), draft_probs_.clear();
+    }
     int64_t pos() const override { return run_.cur().pos; }
     int64_t max_ctx() const override { return max_ctx_; }
     const std::vector<int32_t>& tokens() const override { return run_.cur().tokens; }
 
     void save_state() override { run_.save_state(); }
-    void load_state() override { run_.load_state(); }
+    void load_state() override {
+        run_.load_state();
+        draft_toks_.clear(), draft_probs_.clear();
+    }
     bool has_state() const override { return run_.cur().snap; }
     const std::vector<int32_t>& snap_tokens() const override { return run_.cur().snap_tokens; }
     const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_.at(s).snap_tokens; }
     void stash(backend::HostSnap& s) const override { run_.stash(s); }
     size_t stash_bytes() const override { return run_.stash_bytes(); }
-    void unstash(const backend::HostSnap& s) override { run_.unstash(s); }
+    void unstash(const backend::HostSnap& s) override {
+        run_.unstash(s);
+        draft_toks_.clear(), draft_probs_.clear();
+    }
     bool snap_fits(const backend::HostSnap& s) const override { return run_.snap_fits(s); }
-    size_t state_bytes() const override { return run_.layout().ring_bytes; }
+    size_t state_bytes() const override { return run_.state_bytes(); }
     size_t dring_bytes() const override { return 0; }
-    size_t kv_row_bytes() const override { return run_.layout().kv_row(); }
+    size_t kv_row_bytes() const override { return run_.kv_row_bytes(); }
 
     int seqs() const override { return run_.seqs(); }
     int slot() const override { return run_.slot(); }

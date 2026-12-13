@@ -32,7 +32,15 @@ public:
     int block_size() const { return block_size_; }
     size_t vram_bytes() const { return vram_bytes_; }
 
-    void reset();
+    void reset(cudaStream_t st = nullptr);
+    size_t state_bytes() const;
+    size_t kv_row_bytes() const;
+    void save(cudaStream_t st);
+    void restore(cudaStream_t st);
+    void export_saved(uint8_t* host, cudaStream_t st) const;
+    void import_saved(const uint8_t* host, cudaStream_t st);
+    void export_kv(uint8_t* host, int64_t n_pos, cudaStream_t st) const;
+    void import_kv(const uint8_t* host, int64_t n_pos, cudaStream_t st);
     // Inject n_tok committed tokens' target features [n_tok][4][d] starting at pos_start into the draft KV caches
     // and update f_rnn (for the last token of the call, pos_start + n_tok - 1).
     void inject(const float* feats_dev, int n_tok, int64_t pos_start, cudaStream_t st);
@@ -78,6 +86,7 @@ private:
     DevBuf f_rnn_, ctx_tmp_, x_, xn_, q_, k_, v_, attn_o_, part_o_, part_m_, part_s_, g_, u_, act_, xq_, xm_;
     DevBuf hidden_, base_logits_, rnn_state_, joint_in_, joint_out_, markov_vec_;
     DevBuf markov_parts_, prev_tok_dev_, out_tok_dev_, out_prob_dev_;
+    DevBuf saved_;
     PinnedBuf host_anchor_, host_out_tok_, host_out_prob_;
 };
 
