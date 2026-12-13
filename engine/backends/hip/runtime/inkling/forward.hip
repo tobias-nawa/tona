@@ -164,8 +164,18 @@ int64_t Forward::fixed_bytes(const Inkling2LoopModel& m, int chunk_w) {
 
 void Forward::reset() {
     pos_ = 0;
-    HIPCHECK(hipMemset(hist_, 0, hist_floats_ * sizeof(float)));
-    if (dspark_) dspark_->reset_state();
+    const uint32_t n_core = h_.loop_end - h_.loop_start;
+    const size_t ring_bytes = (h_.window + (size_t)chunk_) * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
+    HIPCHECK(hipMemsetAsync(hist_, 0, hist_floats_ * sizeof(float), st_));
+    // Local KV rings are exported in full by export_state(); zero them so prior sequences cannot leak into HostSnap.
+    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
+        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
+        if (!h_.is_local(il)) continue;
+        HIPCHECK(hipMemsetAsync(slots_[slot].K, 0, ring_bytes, st_));
+        HIPCHECK(hipMemsetAsync(slots_[slot].V, 0, ring_bytes, st_));
+    }
+    if (dspark_) dspark_->reset_state(st_);
+    HIPCHECK(hipStreamSynchronize(st_));
 }
 
 void Forward::save() {

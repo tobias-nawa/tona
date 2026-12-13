@@ -6,14 +6,24 @@
 
 namespace tona::vision {
 
-int32_t virtual_id(const Digest& hash, const Plan& plan, int k) {
+namespace {
+
+constexpr uint32_t kVirtualMask = 0x3fffffffu;
+
+uint32_t virtual_base(const Digest& hash, const Plan& plan) {
     Sha256 s;
     s.update(hash.data(), hash.size());
-    const int32_t v[3] = {plan.px_w, plan.px_h, k};
-    s.update(v, sizeof v);
+    const int32_t dims[2] = {plan.px_w, plan.px_h};
+    s.update(dims, sizeof dims);
     const Digest d = s.finish();
-    const uint32_t x = uint32_t(d[0]) | uint32_t(d[1]) << 8 | uint32_t(d[2]) << 16 | uint32_t(d[3]) << 24;
-    return kVirtualBase | int32_t(x & 0x3fffffffu);
+    return uint32_t(d[0]) | uint32_t(d[1]) << 8 | uint32_t(d[2]) << 16 | uint32_t(d[3]) << 24;
+}
+
+}  // namespace
+
+int32_t virtual_id(const Digest& hash, const Plan& plan, int k) {
+    // Derive one base per (hash, plan) and step linearly by k so intra-image rows never collide in the 30-bit space.
+    return kVirtualBase | int32_t((virtual_base(hash, plan) + static_cast<uint32_t>(k)) & kVirtualMask);
 }
 
 void append_image(std::vector<int32_t>& ids, std::vector<ImageSpan>& spans, const ImageSpan& image,
@@ -21,7 +31,9 @@ void append_image(std::vector<int32_t>& ids, std::vector<ImageSpan>& spans, cons
     ids.push_back(d.start);
     ImageSpan sp = image;  // image, plan and hash are given; begin and rows follow from the prompt
     sp.begin = ids.size(), sp.rows = image.plan.tokens();
-    for (int k = 0; k < sp.rows; k++) ids.push_back(virtual_id(image.hash, image.plan, k));
+    const uint32_t base = virtual_base(image.hash, image.plan);
+    for (int k = 0; k < sp.rows; k++)
+        ids.push_back(kVirtualBase | int32_t((base + static_cast<uint32_t>(k)) & kVirtualMask));
     ids.push_back(d.end);
     spans.push_back(sp);
 }

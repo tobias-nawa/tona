@@ -117,7 +117,7 @@ public:
     void draft(const DsparkDraftReq& req, std::vector<int32_t>& out_tokens, std::vector<float>& out_probs,
                hipStream_t st);
 
-    void reset_state();
+    void reset_state(hipStream_t st = nullptr);
     size_t state_bytes() const;
     size_t kv_row_bytes() const;
     void export_state(uint8_t* host, hipStream_t st) const;

@@ -381,32 +381,28 @@ static int run(int argc, char** argv) {
         fprintf(stderr, "Error: cannot listen on %s:%d\n", opt.host.c_str(), opt.port);
         return 1;
     }
-    tona::server::SignalStopGuard sig_guard([&ctx] {
-        ctx.scheduler.shutdown();
-        ctx.svr.stop();
-    });
-    std::thread http([&] { ctx.svr.listen_after_bind(); });
-    log_server_banner(ctx);
-    if (!ctx.audio_only && !opt.lazy_load) {
-        if (const std::string err = ctx.active()->lifecycle->load_now(); !err.empty()) {
-            fprintf(stderr, "Error: %s\n", err.c_str());
-            {
-                std::lock_guard lk(ctx.load_mu);
-                ctx.load_error = err;
+    int rc = 0;
+    {
+        tona::server::SignalStopGuard sig_guard([&ctx] { tona::server::stop_server(ctx); });
+        std::thread http([&] { ctx.svr.listen_after_bind(); });
+        log_server_banner(ctx);
+        if (!ctx.audio_only && !opt.lazy_load) {
+            if (const std::string err = ctx.active()->lifecycle->load_now(); !err.empty()) {
+                fprintf(stderr, "Error: %s\n", err.c_str());
+                {
+                    std::lock_guard lk(ctx.load_mu);
+                    ctx.load_error = err;
+                }
+                // Give tona time to pick up the error
+                std::this_thread::sleep_for(std::chrono::seconds(tona::env::integer("TONA_ERROR_LINGER_S", 3)));
+                tona::server::stop_server(ctx);
+                rc = 1;
             }
-            // Give tona time to pick up the error
-            std::this_thread::sleep_for(std::chrono::seconds(tona::env::integer("TONA_ERROR_LINGER_S", 3)));
-            ctx.scheduler.shutdown();
-            ctx.svr.stop();
-            http.join();
-            ctx.pool.shutdown_all();
-            return 1;
         }
+        http.join();
     }
-    http.join();
-    ctx.scheduler.shutdown();
-    ctx.pool.shutdown_all();
-    return 0;
+    tona::server::shutdown_server(ctx);
+    return rc;
 }
 
 int main(int argc, char** argv) {

@@ -155,6 +155,10 @@ void refresh_scheduler_co_residency(ServerContext& ctx);
 // any catalog/models-dir entries, and wires ctx.refresh_models when a catalog or models directory is configured.
 void setup_server_pool(ServerContext& ctx, const std::string& model_path,
                        const std::function<void(ModelSlot&, bool)>& attach_fn);
+// Cancels active Lookback background jobs, wakes scheduler waiters, and stops the HTTP listener.
+void stop_server(ServerContext& ctx);
+// Joins the Lookback thread before draining model lifecycles so active idle jobs never stall shutdown.
+void shutdown_server(ServerContext& ctx);
 
 // Typed JSON response returned by shared control handlers so /tona/v1/* and /admin/* serialize JSON once.
 struct ControlResponse {

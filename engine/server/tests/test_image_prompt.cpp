@@ -103,6 +103,54 @@ void test_rows(const Mmproj& m) {
     EXPECT(tona::test::throws([&] { bad.begin(spans, imgs, ids.size()); }));
 }
 
+Digest digest_u32(uint32_t v) {
+    Digest h{};
+    h[0] = uint8_t(v & 0xffu);
+    h[1] = uint8_t((v >> 8) & 0xffu);
+    h[2] = uint8_t((v >> 16) & 0xffu);
+    h[3] = uint8_t((v >> 24) & 0xffu);
+    return h;
+}
+
+void test_duplicate_and_colliding_spans(const Mmproj& m) {
+    const TowerDims& d = m.dims();
+    const server::VisionSetup v = setup_for(d);
+    auto enc = std::make_shared<CpuEncoder>(m);
+    server::ImageRowCache cache(enc, d.proj_dim, 4);
+    const Plan plan = plan_image(8, 8, d, v.budget);
+    EXPECT(plan.px_w == 8 && plan.px_h == 8 && plan.tokens() == 4);
+
+    // Repeating the same image twice in one prompt reuses its rows cleanly without flagging a collision.
+    std::vector<server::ImagePart> dup_imgs = {{picture(0, 7), 0}};
+    ImageSpan sp0;
+    sp0.image = 0, sp0.hash = dup_imgs[0].img->hash, sp0.plan = plan, sp0.rows = plan.tokens();
+    std::vector<int32_t> dup_ids;
+    std::vector<ImageSpan> dup_spans;
+    append_image(dup_ids, dup_spans, sp0, {1, 2});
+    append_image(dup_ids, dup_spans, sp0, {1, 2});
+    const backend::ImageRows* r = cache.begin(dup_spans, dup_imgs, dup_ids.size());
+    EXPECT(r && cache.encoded() == 1);
+    const float* row0 = r->lookup(dup_ids[1]);
+    EXPECT(row0 && r->lookup(dup_ids[7]) == row0 && backend::image_row(r, dup_ids[2]) == row0 + d.proj_dim);
+    cache.end();
+
+    // Two distinct digests whose 30-bit virtual bases for 8x8 differ by 3 (row 3 of h1 == row 0 of h2).
+    auto im_a = std::make_shared<Image>(*picture(0, 0));
+    auto im_b = std::make_shared<Image>(*picture(1, 0));
+    im_a->hash = digest_u32(19114);
+    im_b->hash = digest_u32(35179);
+    EXPECT(virtual_id(im_a->hash, plan, 3) == virtual_id(im_b->hash, plan, 0));
+    std::vector<server::ImagePart> col_imgs = {{im_a, 0}, {im_b, 0}};
+    ImageSpan sp_a, sp_b;
+    sp_a.image = 0, sp_a.hash = im_a->hash, sp_a.plan = plan, sp_a.rows = plan.tokens();
+    sp_b.image = 1, sp_b.hash = im_b->hash, sp_b.plan = plan, sp_b.rows = plan.tokens();
+    std::vector<int32_t> col_ids;
+    std::vector<ImageSpan> col_spans;
+    append_image(col_ids, col_spans, sp_a, {1, 2});
+    append_image(col_ids, col_spans, sp_b, {1, 2});
+    EXPECT(tona::test::throws([&] { cache.begin(col_spans, col_imgs, col_ids.size()); }));
+}
+
 }  // namespace
 
 int main() {
@@ -115,5 +163,6 @@ int main() {
         const Tokenizer tok(model->gguf());
         test_prompt(tok, m.dims());
         test_rows(m);
+        test_duplicate_and_colliding_spans(m);
     });
 }
