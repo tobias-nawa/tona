@@ -53,6 +53,7 @@ Wizard::Wizard(Start start, Options opts, Target target)
 }
 
 Wizard::~Wizard() {
+    if (policy_worker_.joinable()) policy_worker_.join();
     if (worker_.joinable()) worker_.join();
 }
 
@@ -104,6 +105,8 @@ Element Wizard::body() {
             return no_gpu_body();
         case View::NoSpace:
             return no_space_body();
+        case View::Policy:
+            return policy_body();
         case View::Failed:
             return failed_body();
         case View::Pages:
@@ -129,6 +132,7 @@ enum KeyLine {
     kAdvanced,
     kNoGpu,
     kNoSpace,
+    kPolicy,
     kFailed,
     kMachine,
     kTasks,
@@ -148,6 +152,7 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"↑↓", "row"}, {"←→", "choice"}, {"", "type a number"}, {"Esc", "back"}, {"?", "help"}},
         {{"↑↓", "choose"}, {"Enter", "go on"}, {"b", "report"}, {"?", "help"}, {"q", "quit"}},
         {{"↑↓", "choose"}, {"Enter", "take"}, {"p", "check again"}, {"Esc", "back"}, {"?", "help"}},
+        {{"↑↓", "scroll"}, {"y/Enter", "accept"}, {"n/Esc", "decline"}, {"r", "retry"}},
         {{"↑↓", "choose"}, {"Enter", "run"}, {"l", "log"}, {"?", "help"}},
         {{"Enter", "continue"}, {"?", "help"}, {"q", "quit"}},
         {{"Enter", "continue"}, {"Space", "toggle"}, {"↑↓←→/Tab", "move"}, {"q", "quit"}},
@@ -196,6 +201,9 @@ Element Wizard::keys_element() {
             break;
         case View::NoSpace:
             k = kNoSpace;
+            break;
+        case View::Policy:
+            k = kPolicy;
             break;
         case View::Failed:
             k = kFailed;
@@ -311,6 +319,8 @@ bool Wizard::on_view_event(const Event& e) {
             return key_no_gpu(e);
         case View::NoSpace:
             return key_no_space(e);
+        case View::Policy:
+            return key_policy(e);
         case View::Failed:
             return key_failed(e);
         case View::Details:

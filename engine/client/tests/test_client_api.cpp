@@ -10,6 +10,10 @@
 #include <vector>
 
 #include "client/commands/commands.h"
+#include "client/commands/commands_internal.h"
+#include "client/commands/doctor.h"
+#include "core/catalog.h"
+#include "core/module.h"
 #include "testing/test_support.h"
 #include "third_party/nlohmann/json.hpp"
 
@@ -166,6 +170,46 @@ void test_key_off_missing_and_usage() {
     EXPECT(r.run({"--help"}) == kExitOk && r.out.str().contains("tona api [--show-key] [--json]"));
 }
 
+void test_diarization_offer_and_doctor_vram() {
+    // Issue #966: nemotron-3-diarization is listed in offer.json and resolves in client commands
+    const Offer real_offer = build_offer(nullptr);
+    EXPECT(resolve_model(real_offer, "nemotron-3-diarization") == "nemotron-3-diarization");
+    EXPECT(resolve_model(real_offer, "Nemotron Diar") == "nemotron-3-diarization");
+    ApiRig r("api-diar");
+    r.svc.offer = [] { return build_offer(nullptr); };
+    r.svc.catalog = [&] { return tona::install::release_catalog(r.env.models_dir); };
+    r.svc.status = [] { return ServerView{}; };
+    EXPECT(r.run({"models", "--task", "transcription"}) == kExitOk && r.out.str().contains("nemotron-3-diarization"));
+    EXPECT(r.run({"use", "nemotron-3-diarization"}) == kExitUsage && r.err.str().contains("is an audio model"));
+
+    // Issue #966: HIP and CUDA recommend() VRAM cap passes doctor even when vram_used == 0
+    constexpr double kGiB = 1073741824.0;
+    for (const bool nvidia : {false, true}) {
+        for (const double gib : {16.0, 24.0}) {
+            tona::install::Hardware h;
+            h.os = "windows", h.avx2 = true, h.ram_total = static_cast<int64_t>(64.0 * kGiB);
+            tona::install::Gpu g;
+            g.vendor = nvidia ? "NVIDIA" : "AMD";
+            g.arch = nvidia ? "sm89" : "gfx1200";
+            g.vram_total = static_cast<int64_t>(gib * kGiB);
+            g.vram_used = 0;
+            h.gpus = {g};
+            const tona::install::Module& mod =
+                nvidia ? tona::install::cuda_nvidia_module() : tona::install::hip_gfx1200_module();
+            const tona::install::Settings s = mod.recommend(h);
+            Facts f;
+            f.server_binary_exists = true, f.model_present = true, f.drafter_present = true;
+            apply_hw_facts(h, f);
+            f.ram_limit_gb = s.ram_gb, f.vram_limit_gb = s.vram_gb;
+            bool saw_vram = false;
+            for (const Check& c : run_checks(f)) {
+                if (c.name == "vram") saw_vram = true, EXPECT(c.ok);
+            }
+            EXPECT(saw_vram);
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -173,6 +217,7 @@ int main() {
         test_masked_and_show_key();
         test_json_and_short_key();
         test_key_off_missing_and_usage();
+        test_diarization_offer_and_doctor_vram();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "UNCAUGHT: %s\n", e.what());
         return 1;

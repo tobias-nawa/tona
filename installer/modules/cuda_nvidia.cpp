@@ -105,8 +105,13 @@ public:
         s.model = primary_model(default_selection(budget_of(h)));
         // RAM: everything except 6 GB for system and desktop (as on the reference backend)
         s.ram_gb = std::max(8.0, std::floor(h.ram_total / GB - 6));
-        // VRAM: what is free now (the desktop already holds its share) minus a 0.64 GB reserve
-        if (const Gpu* g = pick(h)) s.vram_gb = std::floor((g->vram_total - g->vram_used) / GB * 10 - 6.4) / 10;
+        // VRAM: what is free now minus a 0.64 GB reserve, capped at total minus 1.0 GB so doctor passes when vram_used
+        // == 0
+        if (const Gpu* g = pick(h)) {
+            const double free_limit = std::floor((g->vram_total - g->vram_used) / GB * 10 - 6.4) / 10;
+            const double total_cap = std::floor((g->vram_total / GB - 1.0) * 10) / 10;
+            s.vram_gb = std::min(free_limit, total_cap);
+        }
         s.drafter = default_drafter(s.model, s);
         s.seqs = s.ram_gb >= 24 ? 2 : 1;
         s.ctx = auto_context(s);

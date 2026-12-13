@@ -60,9 +60,9 @@ std::string windows_step_script(const std::string& repo, const std::string& cmd)
 }
 
 std::string bash_command_line(const std::string& bash, const std::string& script_path) {
-    // cmd.exe /C drops the first and the last quote of a line that starts with a quote and holds more than two
-    // (`"C:\Program Files\Git\bin\bash.exe" "x.sh"` then runs `C:\Program`); one more pair around the line keeps both
-    return "\"\"" + bash + "\" \"" + script_path + "\"\"";
+    // install::run() wraps the command in `cmd.exe /D /S /C "..."`, which strips only its own outer quotes,
+    // so the executable and script path each need a single pair of quotes.
+    return "\"" + bash + "\" \"" + script_path + "\"";
 }
 
 }  // namespace tona::install

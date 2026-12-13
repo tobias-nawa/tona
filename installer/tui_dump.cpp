@@ -25,12 +25,22 @@ std::string Wizard::dump_all() {
     options_changed(), cursor_ = 0, view_ = View::Options, shot("Options (o)");
     before_advanced_ = View::Options, adv_cursor_ = 0, view_ = View::Advanced, shot("Options (e)");
     view_ = View::Pages, cursor_ = 0;
-    // the second model is downloading: the release and the first model are done, the rest waits
-    constexpr size_t kRunning = 2;
+    // the second model is downloading: the release, links, settings and the first model are done, the rest waits
+    size_t running = 0;
+    size_t seen_models = 0;
+    for (size_t i = 0; i < plan_.size(); i++) {
+        if (plan_[i].title.starts_with("Fetch and verify")) {
+            seen_models++;
+            if (seen_models == 2) {
+                running = i;
+                break;
+            }
+        }
+    }
     state_.assign(plan_.size(), StepState::Waiting);
     for (size_t i = 0; i < plan_.size(); i++)
-        if (i < kRunning) state_[i] = StepState::Done;
-    if (kRunning < state_.size()) state_[kRunning] = StepState::Running;
+        if (i < running) state_[i] = StepState::Done;
+    if (running < state_.size()) state_[running] = StepState::Running;
     installing_ = true, has_progress_ = true, progress_ = {Phase::Download, 12'300'000'000, 21'700'000'000};
     dl_total_ = 106'300'000'000, dl_base_ = 62'500'000'000;
     for (int t = 0; t <= 4; t++) {

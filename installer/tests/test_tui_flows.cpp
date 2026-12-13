@@ -3,15 +3,36 @@
 // The 2-step wizard of `tona setup` operated by keys, end to end in the process: what a person sees after each key.
 // Covers Step 1 -> Step 2 -> `c` all models -> `o` options -> `e` advanced -> install -> Finish, cancel, errors,
 // Windows and Mac machines. Usage: test_tui_flows
+#include <filesystem>
 #include <future>
 #include <string>
 
+#include "core/policy/use_policy.h"
+#include "headless.h"
 #include "tests/tui_driver.h"
+#include "update/tests/update_testkit.h"
 
 using namespace tona::test;
 using namespace tona::test::tui;
 
 namespace {
+
+struct ScopedPolicySource {
+    explicit ScopedPolicySource(in::PolicySource src) { in::set_policy_source(std::move(src)); }
+    ~ScopedPolicySource() { in::set_policy_source({}); }
+    ScopedPolicySource(const ScopedPolicySource&) = delete;
+    ScopedPolicySource& operator=(const ScopedPolicySource&) = delete;
+};
+
+in::ModelSource loopback_policy_source(const TestServer& srv) {
+    in::ModelSource src;
+    src.base = "http://127.0.0.1:" + std::to_string(srv.port());
+    src.fetch.allow_http_loopback = true;
+    src.fetch.connect_seconds = 3;
+    src.fetch.read_seconds = 5;
+    src.attempts = 1;
+    return src;
+}
 
 void test_two_step_navigation_and_overlays() {
     Session s(amd_pc());
@@ -348,28 +369,112 @@ void test_advanced_ram_and_drafter_survive_step2_enter() {
     EXPECT(s2.wizard().settings().ram_gb != 25.0 && s2.wizard().settings().priority == "tona");
 }
 
+void test_policy_prompt_and_headless_gate() {
+    namespace fs = std::filesystem;
+    const std::string body = "Use this model responsibly and follow local laws.";
+    TestServer srv;
+    srv.set("/policy", Route("<html><body><main><p>" + body + "</p></main></body></html>"));
+    const std::string url = "http://127.0.0.1:" + std::to_string(srv.port()) + "/policy";
+    const in::UsePolicy policy{"Model Acceptable Use Policy", url, in::policy_hash(body), "2026-11-30"};
+    // Unreachable policy cannot be accepted and returns cleanly to Step 2 on Esc
+    {
+        const ScopedPolicySource dead([&](const in::CatalogEntry& e) {
+            return e.id == "inkling-2-mini-iq3_s"
+                       ? in::UsePolicy{"Model Acceptable Use Policy", "http://127.0.0.1:1/policy", "", "2026-11-30"}
+                       : in::UsePolicy{};
+        });
+        Session s(amd_pc(), "tui-policy-dead");
+        s.wizard().set_policy_model_source(loopback_policy_source(srv));
+        s.keys("down space enter enter");
+        SEE(s, "Model Acceptable Use Policy");
+        s.keys("space");  // scroll past notice lines to the fetch-error message
+        SEE(s, "could not be fetched");
+        s.keys("y enter");  // refused: policy was never fetched
+        SEE(s, "could not be fetched");
+        s.keys("esc");
+        SEE(s, "── More models");
+        EXPECT(!fs::exists(s.home() / "root/models/inkling-2-mini-iq3_s" / in::kPolicyFile));
+    }
+
+    const ScopedPolicySource active(
+        [&](const in::CatalogEntry& e) { return e.id == "inkling-2-mini-iq3_s" ? policy : in::UsePolicy{}; });
+
+    // Reachable policy: decline records nothing, accept records TONA-POLICY-ACCEPTED.json and starts install
+    {
+        Session s(amd_pc(), "tui-policy-accept");
+        s.wizard().set_policy_model_source(loopback_policy_source(srv));
+        s.keys("down space enter enter");
+        SEE(s, "Model Acceptable Use Policy");
+        SEE(s, url);
+        s.keys("space");  // scroll down to live policy text
+        SEE(s, body);
+        s.keys("n");
+        SEE(s, "── More models");
+        const fs::path record = s.home() / "root/models/inkling-2-mini-iq3_s" / in::kPolicyFile;
+        EXPECT(!fs::exists(record));
+
+        s.keys("enter");
+        SEE(s, url);
+        s.keys("space");
+        SEE(s, body);
+        s.keys("y");
+        s.wizard().wait_installed();
+        SEE(s, "Tona is installed");
+        EXPECT(fs::exists(record));
+    }
+
+    // Headless policy gate: non-interactive refuses unaccepted, interactive records acceptance, then non-interactive ok
+    {
+        TempDir dir("headless-policy");
+        const std::string models_dir = (dir.path() / "models").string();
+        in::Settings st;
+        st.model = "inkling-2-mini-iq3_s";
+        st.models = {"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"};
+
+        const in::AcceptIo no_tty{[](const std::string&) {}, {}};
+        const std::string refused = in::ensure_headless_policies(st, models_dir, loopback_policy_source(srv), no_tty);
+        EXPECT(refused.contains("inkling-2-mini-iq3_s") && refused.contains("tona accept"));
+        EXPECT(!fs::exists(fs::path(models_dir) / "inkling-2-mini-iq3_s" / in::kPolicyFile));
+
+        std::string shown;
+        const in::AcceptIo decline{[&](const std::string& t) { shown += t; }, [](const std::string&) { return false; }};
+        EXPECT(in::ensure_headless_policies(st, models_dir, loopback_policy_source(srv), decline).contains("declined"));
+        EXPECT(shown.contains(body));
+        EXPECT(!fs::exists(fs::path(models_dir) / "inkling-2-mini-iq3_s" / in::kPolicyFile));
+
+        const in::AcceptIo accept{[](const std::string&) {}, [](const std::string&) { return true; }};
+        EXPECT(in::ensure_headless_policies(st, models_dir, loopback_policy_source(srv), accept).empty());
+        EXPECT(fs::exists(fs::path(models_dir) / "inkling-2-mini-iq3_s" / in::kPolicyFile));
+        EXPECT(in::ensure_headless_policies(st, models_dir, loopback_policy_source(srv), no_tty).empty());
+    }
+}
+
 }  // namespace
 
 int main() {
     return run("tui_flows", [] {
-        test_two_step_navigation_and_overlays();
-        test_coding_chip_selection_updates_step2();
-        test_hardware_warning_shows_machine_page();
-        test_spoken_language_required();
-        test_all_models_moves_toggles_and_details();
-        test_step2_none_chosen_blocked();
-        test_options_and_advanced_controls();
-        test_help_overlay();
-        test_confirm_runs_the_steps();
-        test_cancel();
-        test_failed_step_offers_resume();
-        test_no_gpu();
-        test_not_enough_space();
-        test_windows_machine();
-        test_mac_machine();
-        test_more_languages_expand_and_select();
-        test_too_small_terminal_is_not_a_page();
-        test_advanced_ram_and_drafter_survive_step2_enter();
+        {
+            const ScopedPolicySource no_policies([](const in::CatalogEntry&) { return in::UsePolicy{}; });
+            test_two_step_navigation_and_overlays();
+            test_coding_chip_selection_updates_step2();
+            test_hardware_warning_shows_machine_page();
+            test_spoken_language_required();
+            test_all_models_moves_toggles_and_details();
+            test_step2_none_chosen_blocked();
+            test_options_and_advanced_controls();
+            test_help_overlay();
+            test_confirm_runs_the_steps();
+            test_cancel();
+            test_failed_step_offers_resume();
+            test_no_gpu();
+            test_not_enough_space();
+            test_windows_machine();
+            test_mac_machine();
+            test_more_languages_expand_and_select();
+            test_too_small_terminal_is_not_a_page();
+            test_advanced_ram_and_drafter_survive_step2_enter();
+        }
+        test_policy_prompt_and_headless_gate();
         return 0;
     });
 }

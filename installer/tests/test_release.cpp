@@ -386,9 +386,16 @@ void test_plan_order_and_paths(const fs::path& dir) {
     in::Settings s;
     s.model = "coder-iq1_m", s.drafter = "mtp";
     const std::vector<in::Step> st = in::plan_release_steps({}, s, t, src);
-    EXPECT(st.size() >= 6);
-    EXPECT(st[0].title.contains("signed release"));
-    EXPECT(st[1].title.contains("coder-iq1_m") && st[2].title.contains("mtp-q8_0"));
+    EXPECT(st.size() >= 6 && st[0].title.contains("signed release"));
+    auto pos_of = [&](const char* needle) {
+        return std::find_if(st.begin(), st.end(), [&](const in::Step& x) { return x.title.contains(needle); }) -
+               st.begin();
+    };
+    const auto p_model = pos_of("coder-iq1_m"), p_draft = pos_of("mtp-q8_0");
+    EXPECT(pos_of("Command tona") > 0 && pos_of("Command tona") < p_model);
+    EXPECT(pos_of("API key") > 0 && pos_of("API key") < p_model && pos_of("Settings") > 0 &&
+           pos_of("Settings") < p_model);
+    EXPECT(p_model < p_draft && p_draft < pos_of("service"));
     const in::UnitSpec u = in::unit_spec(s, t);
     const std::string model_gen = fs::path(u.model_file).generic_string();
     const std::string root_gen = fs::path(t.root).generic_string();
@@ -459,13 +466,13 @@ void test_network_and_idle_round_trip(const fs::path& dir) {
     const fs::path conf = dir / "net.conf";
     std::ofstream(conf) << in::render_release_conf(s);
     const in::Settings got = in::load(conf.string(), in::Settings{});
-    EXPECT(got.network && got.api_key && got.idle_unload && got.port == 8777);
     const in::Target t = in::release_target((dir / "net-root").string());
     const in::UnitSpec u = in::unit_spec(got, t);
-    EXPECT(u.host == "0.0.0.0" && !u.api_key_file.empty() && u.idle_unload_s == in::kDefaultIdleUnloadS);
+    EXPECT(got.network && got.api_key && got.idle_unload && got.port == 8777 && u.host == "0.0.0.0" &&
+           !u.api_key_file.empty() && u.idle_unload_s == in::kDefaultIdleUnloadS);
     const in::ServerLaunch l = in::server_launch(u, false);
-    EXPECT(std::find(l.argv.begin(), l.argv.end(), "--host") != l.argv.end());
-    EXPECT(std::find(l.argv.begin(), l.argv.end(), "--idle-unload") != l.argv.end());
+    EXPECT(std::find(l.argv.begin(), l.argv.end(), "--host") != l.argv.end() &&
+           std::find(l.argv.begin(), l.argv.end(), "--idle-unload") != l.argv.end());
     s.network = false, s.idle_unload = false;
     std::ofstream(conf) << in::render_release_conf(s);
     const in::Settings off = in::load(conf.string(), in::Settings{});
@@ -479,22 +486,11 @@ int main() {
     return run("release", [] {
         TempDir dir("release");
         set_env("HOME", (dir.path() / "home").string().c_str());
-        test_unit_text();
-        test_server_launch();
-        test_unit_quoting();
-        test_unit_agents_and_context();
-        test_unit_file_and_key(dir.path());
-        test_embedded_catalog();
-        test_model_download(dir.path());
-        test_model_rejects_wrong_bytes(dir.path());
-        test_model_link(dir.path());
-        test_first_install(dir.path());
-        test_unsigned_release_installs_nothing(dir.path());
-        test_command_links_and_path_hint(dir.path());
-        test_conf_round_trip();
-        test_network_and_idle_round_trip(dir.path());
-        test_plan_order_and_paths(dir.path());
-        test_macos_plan(dir.path());
-        test_update_checks_step(dir.path());
+        test_unit_text(), test_server_launch(), test_unit_quoting(), test_unit_agents_and_context();
+        test_unit_file_and_key(dir.path()), test_embedded_catalog(), test_model_download(dir.path());
+        test_model_rejects_wrong_bytes(dir.path()), test_model_link(dir.path()), test_first_install(dir.path());
+        test_unsigned_release_installs_nothing(dir.path()), test_command_links_and_path_hint(dir.path());
+        test_conf_round_trip(), test_network_and_idle_round_trip(dir.path());
+        test_plan_order_and_paths(dir.path()), test_macos_plan(dir.path()), test_update_checks_step(dir.path());
     });
 }

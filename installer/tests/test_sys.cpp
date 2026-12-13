@@ -163,7 +163,18 @@ void test_format_cmd_detached_cmdline() {
     EXPECT(!raw.contains("\\\""));
     EXPECT(raw.contains(R"(rmdir /s /q "C:\Users\Jane Doe\AppData\Local\tona\versions")"));
     EXPECT(in::join_win_cmdline({"cmd.exe", "/S", "/C", script}).contains("\\\""));
-#ifdef _WIN32
+
+    // format_cmd_run_cmdline wraps quoted paths safely for install::run() without doubling outer quotes
+    const std::string start_cmd =
+        in::quote_cmd_arg(R"(C:\Users\Jane Doe\AppData\Local\tona\current\bin\tona.exe)") + " start --detach";
+    EXPECT(in::format_cmd_run_cmdline(start_cmd) ==
+           R"(cmd.exe /D /S /C ""C:\Users\Jane Doe\AppData\Local\tona\current\bin\tona.exe" start --detach")");
+    EXPECT(in::quote_cmd_arg("a\"b\r\nc") == "\"abc\"");
+#ifndef _WIN32
+    // Direct run_process bypasses the shell: spaces, $, and % stay literal
+    const in::RunResult pr = in::run_process({"/bin/sh", "-c", "printf '%s' \"$1\"", "_", "a b %PATH% $HOME"});
+    EXPECT(pr.status == 0 && pr.out == "a b %PATH% $HOME");
+#else
     TempDir tmp("sys-cmd-detached");
     const fs::path marker_dir = tmp.path() / "dir with spaces";
     fs::create_directories(marker_dir);

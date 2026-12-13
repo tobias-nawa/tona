@@ -93,13 +93,17 @@ void test_recommend_for_setup_and_explicit_override() {
     EXPECT(in::selection_from_names({{"transcription"}, {}, {}}, pc16, cli_default, err));
     EXPECT(cli_default.models == std::vector<std::string>{"parakeet-ultra"});
 
-    // Both models remain explicitly selectable via --models regardless of RAM
+    // Both ASR models and speaker diarization remain explicitly selectable via --models regardless of RAM
     in::Selection explicit_parakeet;
     EXPECT(in::selection_from_names({{}, {}, {"parakeet-ultra"}}, pc32, explicit_parakeet, err));
     EXPECT(explicit_parakeet.models == std::vector<std::string>{"parakeet-ultra"});
     in::Selection explicit_cohere;
     EXPECT(in::selection_from_names({{}, {}, {"cohere-transcribe-2.0"}}, pc16, explicit_cohere, err));
     EXPECT(explicit_cohere.models == std::vector<std::string>{"cohere-transcribe-2.0"});
+    EXPECT(in::resolve_model("nemotron-3-diarization") == "nemotron-3-diarization");
+    in::Selection explicit_diar;
+    EXPECT(in::selection_from_names({{}, {}, {"nemotron-3-diarization"}}, pc16, explicit_diar, err));
+    EXPECT(explicit_diar.models == std::vector<std::string>{"nemotron-3-diarization"});
 }
 
 void test_audio_only_vram_and_hdd_checks() {

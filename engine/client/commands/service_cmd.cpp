@@ -7,8 +7,10 @@
 #include <filesystem>
 #include <format>
 #include <ostream>
+#include <sstream>
 #include <thread>
 
+#include "client/background.h"
 #include "core/autostart.h"
 #include "core/catalog.h"
 #include "core/policy/use_policy.h"
@@ -53,14 +55,23 @@ int start_release(const Env& env, std::ostream& out) {
     if (const std::string err = start_policy_error(env); !err.empty()) return out << err << "\n", 1;
     if (const std::string err = env.refresh_unit(); !err.empty()) return out << err << "\n", 1;
     bool running = false;
-    const auto line = [&](const std::string& l) {
-        out << l << "\n";
-        running = running || l == "already running";
-    };
-    if (install::run(env.start_command(), line).status != 0) return 1;
+    if (env.windows && !std::getenv("TONA_START_CMD")) {
+        std::ostringstream bg;
+        const int rc = start_background(env, bg);
+        const std::string text = bg.str();
+        out << text;
+        if (rc != 0) return 1;
+        running = text.contains("already running");
+    } else {
+        const auto line = [&](const std::string& l) {
+            out << l << "\n";
+            running = running || l == "already running";
+        };
+        if (install::run(env.start_command(), line).status != 0) return 1;
+    }
     if (running) return 0;
     // The started program writes the pid file itself; `tona stop` right after this command needs it
-    if (env.background() && !std::getenv("TONA_START_CMD") && !wait_for_pid_file(env)) {
+    if (env.background() && !env.windows && !std::getenv("TONA_START_CMD") && !wait_for_pid_file(env)) {
         out << "the server did not start (no " << env.server_pid() << " after 3 s); see " << env.server_log() << "\n";
         return 1;
     }
@@ -73,6 +84,14 @@ int start_release(const Env& env, std::ostream& out) {
 
 // Runs the stop command; `idle` is set when it said that nothing was running
 int stop_release(const Env& env, std::ostream& out, bool& idle) {
+    if (env.windows) {
+        std::ostringstream bg;
+        const int rc = stop_background(env, bg);
+        const std::string text = bg.str();
+        out << text;
+        idle = text.contains("not running");
+        return rc == 0 ? 0 : 1;
+    }
     const auto line = [&](const std::string& l) {
         out << l << "\n";
         idle = idle || l == "not running";

@@ -263,6 +263,25 @@ void test_run_app_command_native_lifecycle() {
     EXPECT(run_app_command_with(env, {}, err, self_exe, rt) == 42);
 }
 
+void test_run_app_command_native_https_loopback() {
+    TempDir dir("app-cmd-https");
+    const fs::path bin_dir = dir.path() / "bin";
+    const fs::path self_exe = bin_dir / "tona";
+    const fs::path app_exe = bin_dir / "tona-app";
+    touch_file(app_exe, "#!/bin/sh\necho 'Sign in: https://127.0.0.1:8668/#token=tlsok'\nexec sleep 10\n");
+    fs::permissions(app_exe, fs::perms::owner_all);
+    const Env env = Env::for_release(dir.path().string());
+    std::string seen_url;
+    AppRuntime rt;
+    rt.display = window::DisplayEnv{.is_linux = true, .has_display = true};
+    rt.open_window = [&](const window::Spec& spec, std::string&) {
+        seen_url = spec.url;
+        return window::Result::Closed;
+    };
+    std::ostringstream err;
+    EXPECT(run_app_command_with(env, {}, err, self_exe, rt) == 0 && seen_url == "https://127.0.0.1:8668/#token=tlsok");
+}
+
 void test_run_app_command_sigkill_and_exception_cleanup() {
     TempDir dir("app-cmd-cleanup");
     const fs::path bin_dir = dir.path() / "bin";
@@ -458,6 +477,7 @@ int main() {
 #ifndef _WIN32
         test_run_app_command_posix_exec();
         test_run_app_command_native_lifecycle();
+        test_run_app_command_native_https_loopback();
         test_run_app_command_sigkill_and_exception_cleanup();
 #endif
 #if defined(__linux__)

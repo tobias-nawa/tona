@@ -61,9 +61,15 @@ void test_loopback_url_allowlist() {
     EXPECT(is_allowed_loopback_url("http://localhost:8667/#token=abc"));
     EXPECT(is_allowed_loopback_url("http://localhost:1"));
     EXPECT(is_allowed_loopback_url("http://127.0.0.1:65535/notes"));
+    EXPECT(is_allowed_loopback_url("https://127.0.0.1:8667"));
+    EXPECT(is_allowed_loopback_url("https://127.0.0.1:8667/"));
+    EXPECT(is_allowed_loopback_url("https://127.0.0.1:8667/#token=sample"));
+    EXPECT(is_allowed_loopback_url("https://localhost:8667/#token=abc"));
 
     EXPECT(!is_allowed_loopback_url(""));
-    EXPECT(!is_allowed_loopback_url("https://127.0.0.1:8667/"));
+    EXPECT(!is_allowed_loopback_url("https://example.com:8667/"));
+    EXPECT(!is_allowed_loopback_url("https://192.168.1.10:8667/"));
+    EXPECT(!is_allowed_loopback_url("https://127.0.0.1"));
     EXPECT(!is_allowed_loopback_url("file:///etc/passwd"));
     EXPECT(!is_allowed_loopback_url("javascript:alert(1)"));
     EXPECT(!is_allowed_loopback_url("http://127.0.0.1"));
@@ -88,6 +94,11 @@ void test_loopback_url_allowlist() {
     EXPECT(!is_same_loopback_origin("https://127.0.0.1:8667/", origin));
     EXPECT(!is_same_loopback_origin("file:///etc/passwd", origin));
     EXPECT(!is_same_loopback_origin("https://example.com/", origin));
+    const std::string_view tls_origin = "https://127.0.0.1:8667/#token=secret";
+    EXPECT(is_same_loopback_origin("https://127.0.0.1:8667/chat", tls_origin));
+    EXPECT(!is_same_loopback_origin("http://127.0.0.1:8667/chat", tls_origin));
+    EXPECT(!is_same_loopback_origin("https://localhost:8667/chat", tls_origin));
+    EXPECT(!is_same_loopback_origin("https://example.com/", tls_origin));
 
     // Navigation classification: same origin & about:blank allowed, external http(s) opened externally, all else
     // blocked
@@ -163,6 +174,10 @@ void test_display_env_and_mode() {
     EXPECT(select_launch_mode({"backup", "create", "--out", "/backups"}, linux_x11) == LaunchMode::Passthrough);
     EXPECT(select_launch_mode({"--help"}, linux_x11) == LaunchMode::Passthrough);
     EXPECT(select_launch_mode({"--browser", "-h"}, linux_x11) == LaunchMode::Passthrough);
+    EXPECT(select_launch_mode({"--tls-cert", "c.pem", "--tls-key", "k.pem"}, linux_x11) == LaunchMode::Browser);
+    EXPECT(select_launch_mode({"--tls-cert=c.pem", "--tls-key=k.pem"}, desktop_other) == LaunchMode::Browser);
+    EXPECT(select_launch_mode({"--server-only", "--tls-cert", "c.pem"}, linux_x11) == LaunchMode::Headless);
+    EXPECT(select_launch_mode({"--no-open", "--tls-cert=c.pem"}, linux_x11) == LaunchMode::Headless);
 }
 
 void test_parse_sign_in_line() {
@@ -171,6 +186,12 @@ void test_parse_sign_in_line() {
 
     const auto spaces = parse_sign_in_line("Sign in:   http://localhost:8668/#token=xyz  \n");
     EXPECT(spaces.has_value() && *spaces == "http://localhost:8668/#token=xyz");
+
+    const auto tls_ip = parse_sign_in_line("Sign in: https://127.0.0.1:8667/#token=tls123\r\n");
+    EXPECT(tls_ip.has_value() && *tls_ip == "https://127.0.0.1:8667/#token=tls123");
+
+    const auto tls_host = parse_sign_in_line("Sign in: https://localhost:8667/#token=tls456\n");
+    EXPECT(tls_host.has_value() && *tls_host == "https://localhost:8667/#token=tls456");
 
     EXPECT(!parse_sign_in_line("tona-app on http://127.0.0.1:8667, engine http://127.0.0.1:8662\n").has_value());
     EXPECT(!parse_sign_in_line("Sign in: https://evil.example/#token=abc\n").has_value());

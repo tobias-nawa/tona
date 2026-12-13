@@ -19,6 +19,8 @@
 
 #include "core/cli_args.h"
 #include "core/flow.h"
+#include "core/model_fetch.h"
+#include "core/policy/use_policy.h"
 #include "core/progress.h"
 #include "core/report.h"
 #include "core/room.h"
@@ -43,10 +45,13 @@ std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hi
 std::vector<std::string> installed_agents();
 
 // What the screen shows besides the 2 main pages
-enum class View { Pages, Options, Details, Advanced, Help, NoGpu, NoSpace, Failed };
+enum class View { Pages, Options, Details, Advanced, Help, NoGpu, NoSpace, Policy, Failed };
 
 // State of one step while the installation runs
 enum class StepState { Waiting, Running, Done, Failed };
+
+// Fetch state of a model's live use policy while View::Policy is open
+enum class PolicyLoad { Idle, Loading, Ready, Failed };
 
 class Wizard {
 public:
@@ -66,6 +71,8 @@ public:
     // Replaces what runs a step (the tests: no download, no install); the default is run_step
     using StepRunner = std::function<int(const Step&, const std::string&, const LineFn&)>;
     void set_step_runner(StepRunner r) { runner_ = std::move(r); }
+    // Replaces the HTTP source used to fetch model use policies (tests with a loopback server)
+    void set_policy_model_source(ModelSource src) { policy_source_ = std::move(src); }
     // Waits for the installation thread (the tests); the state after it is the one the user would see
     void wait_installed() {
         if (worker_.joinable()) worker_.join();
@@ -163,6 +170,16 @@ private:
     void forward();
     void back();
 
+    // use-policy confirmation before download (tui_policy.cpp)
+    std::vector<std::string> unaccepted_policy_models() const;
+    bool begin_policy_review();
+    void start_policy_fetch();
+    void finish_policy_fetch(const std::string& id, const UsePolicy& p);
+    void accept_current_policy();
+    std::vector<std::string> policy_text_lines() const;
+    ftxui::Element policy_body();
+    bool key_policy(const ftxui::Event& e);
+
     // installation (tui_install.cpp)
     void start_install();
     void run_install_steps();
@@ -191,10 +208,24 @@ private:
         bool path = false;  // the PATH row, else the update checks
     };
 
+    struct PolicyPrompt {
+        std::vector<std::string> queue;
+        size_t index = 0;
+        std::string model_id;
+        UsePolicy policy;
+        PolicyText live;
+        int scroll = 0;
+        PolicyLoad state = PolicyLoad::Idle;
+        bool changed_since_read = false;
+    };
+
     // Largest members first: no padding holes (clang-analyzer-optin.performance.Padding)
     uint64_t dl_total_ = 0, dl_base_ = 0, dl_step_total_ = 0;
     std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now(), last_progress_ = started_;
     std::thread worker_;
+    std::thread policy_worker_;
+    ModelSource policy_source_;
+    PolicyPrompt policy_;
     std::vector<Package> pk_;
     std::vector<SpaceOption> space_opts_;
     std::vector<Place> places_;
