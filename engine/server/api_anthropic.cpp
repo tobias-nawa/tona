@@ -79,14 +79,22 @@ void read_messages(Request& q, const json& r) {
 }
 
 void read_tools(Request& q, const json& r) {
-    if (!r.contains("tools")) return;
-    for (const auto& t : r["tools"])
-        if (t.contains("input_schema"))  // skip server tools (web_search ...) without a schema
-            q.tools.push_back({{"type", "function"},
-                               {"function",
-                                {{"name", t.value("name", "")},
-                                 {"description", t.value("description", "")},
-                                 {"parameters", t["input_schema"]}}}});
+    if (!r.contains("tools") || r["tools"].is_null()) return;
+    if (!r["tools"].is_array()) throw std::invalid_argument("tools: expected an array");
+    for (const auto& t : r["tools"]) {
+        if (!t.is_object()) throw std::invalid_argument("tools: expected each entry to be an object");
+        if (!t.contains("input_schema")) continue;  // skip server tools (web_search ...) without a schema
+        if (!t["input_schema"].is_object()) throw std::invalid_argument("tools[].input_schema: expected an object");
+        if (t.contains("name") && !t["name"].is_string())
+            throw std::invalid_argument("tools[].name: expected a string");
+        if (t.contains("description") && !t["description"].is_string())
+            throw std::invalid_argument("tools[].description: expected a string");
+        q.tools.push_back({{"type", "function"},
+                           {"function",
+                            {{"name", t.value("name", "")},
+                             {"description", t.value("description", "")},
+                             {"parameters", t["input_schema"]}}}});
+    }
 }
 
 void read_thinking(Request& q, const json& r, bool think_default) {

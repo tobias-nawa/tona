@@ -457,42 +457,36 @@ void MtpEngine::finish_prefill_kv(int slot, int64_t end_pos, const float* d_last
 void MtpEngine::on_target_commit(int slot, int64_t old_pos, int32_t tok0) {
     slots_[slot].trk.on_target_pass(old_pos, tok0);
 }
-
 void MtpEngine::on_save(int slot, cudaStream_t st) {
     MtpSlot& sl = slots_[slot];
     cuda_check(cudaMemcpyAsync(sl.hlast_saved.raw(), sl.hlast.raw(), sl.hlast.bytes(), cudaMemcpyDeviceToDevice, st),
                "mtp save");
     sl.trk.on_save();
 }
-
 void MtpEngine::on_load(int slot, int64_t snap_pos, cudaStream_t st) {
     MtpSlot& sl = slots_[slot];
     cuda_check(cudaMemcpyAsync(sl.hlast.raw(), sl.hlast_saved.raw(), sl.hlast.bytes(), cudaMemcpyDeviceToDevice, st),
                "mtp load");
     sl.trk.on_load(snap_pos);
 }
-
-void MtpEngine::on_unstash(int slot, int64_t snap_pos) { slots_[slot].trk.on_unstash(snap_pos); }
-
+void MtpEngine::on_unstash(int slot, cudaStream_t st) {
+    MtpSlot& sl = slots_[slot];
+    sl.hlast.zero(st), sl.hlast_saved.zero(st), sl.hout.zero(st);
+    sl.trk.on_unstash_reset();
+}
 void MtpEngine::on_reset(int slot, cudaStream_t st) {
     MtpSlot& sl = slots_[slot];
-    sl.hlast.zero(st);
-    sl.hout.zero(st);
-    sl.trk.on_reset();
+    sl.hlast.zero(st), sl.hout.zero(st);
+    sl.trk.on_reset(), sl.trk.nb = 0;
 }
-
 void MtpEngine::on_recover() {
     for (auto& g : step_graphs_) g.reset();
     for (auto& g : fill_graphs_) g.reset();
 }
-
 void MtpEngine::keep_logits(bool on) {
-    if (on && !h_mlog_.as<float>()) {
-        h_mlog_.alloc(static_cast<size_t>(slots_.size()) * h_.vocab * sizeof(float));
-    }
+    if (on && !h_mlog_.as<float>()) h_mlog_.alloc(static_cast<size_t>(slots_.size()) * h_.vocab * sizeof(float));
     keep_mlog_ = on && (h_mlog_.as<float>() != nullptr);
 }
-
 const float* MtpEngine::logits(int slot) const {
     return keep_mlog_ ? (h_mlog_.as<float>() + static_cast<size_t>(slot) * h_.vocab) : nullptr;
 }

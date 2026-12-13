@@ -427,6 +427,27 @@ static void test_deeply_nested_tool_call_safe() {
                                                 ev2[0].call.args.contains("x") && ev2[0].call.args["x"].is_string());
 }
 
+static void test_malformed_tools_no_throw() {
+    const std::string call =
+        "<tool_call>\n<function=read>\n<parameter=limit>\n42\n</parameter>\n</function>\n</tool_call>";
+    const std::vector<json> bad_tools = {
+        json::parse(R"([null])"),
+        json::parse(R"([{"type": "function", "function": null}])"),
+        json::parse(R"([{"function": {"name": 123}}])"),
+        json::parse(R"([{"function": {"name": "read", "parameters": "bad"}}])"),
+        json::parse(R"([{"function": {"name": "read", "parameters": {"properties": null}}}])"),
+        json::parse(R"([{"function": {"name": "read", "parameters": {"properties": {"limit": null}}}}])"),
+    };
+    for (const json& tools : bad_tools) {
+        const Result r = run(call, false, tools, 1000);
+        expect("malformed tools parsed safely", r.calls.size() == 1 && r.calls[0].name == "read");
+    }
+    const json mixed = json::parse(
+        R"([null, {"function": null}, {"name": "read", "parameters": {"properties": {"limit": {"type": "integer"}}}}])");
+    const Result rm = run(call, false, mixed, 1000);
+    expect("valid flat tool after malformed entries", rm.calls.size() == 1 && rm.calls[0].args["limit"] == 42);
+}
+
 static void run_all() {
     test_format_facts();
     test_nemotron_render();
@@ -443,6 +464,7 @@ static void run_all() {
     test_prefill(pr);
     test_tool_choice(pr);
     test_deeply_nested_tool_call_safe();
+    test_malformed_tools_no_throw();
 }
 
 int main() {

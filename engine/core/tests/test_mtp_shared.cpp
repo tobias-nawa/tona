@@ -297,6 +297,63 @@ void test_pass_and_fill() {
     EXPECT(t.next_pos() == 7);
 }
 
+void test_unstash_without_mtp_state() {
+    MtpTrack t;
+    t.valid = 24, t.pos = 20, t.nb = 4, t.hlast_pos = 23, t.tent = 7, t.scan = 24;
+    t.on_save();
+    EXPECT(t.snap_valid == 24);
+    EXPECT(t.snap_hlast_pos == 23);
+
+    // CUDA and Metal do not serialize MTP KV/hidden state in HostSnap: unstash must clear live and snapshot tracking.
+    t.on_unstash_reset();
+    EXPECT(t.valid == 0);
+    EXPECT(t.pos == 0);
+    EXPECT(t.nb == 0);
+    EXPECT(t.hlast_pos == -1);
+    EXPECT(t.tent == -1);
+    EXPECT(t.scan == 0);
+    EXPECT(t.snap_valid == 0);
+    EXPECT(t.snap_hlast_pos == -1);
+
+    // A subsequent load_state() must keep valid == 0 and hlast_pos == -1 instead of reviving prior-session values.
+    t.valid = 12, t.hlast_pos = 11;
+    t.on_load(16);
+    EXPECT(t.valid == 0);
+    EXPECT(t.hlast_pos == -1);
+    EXPECT(t.tent == -1);
+    EXPECT(t.scan == 0);
+}
+
+void test_unstash_without_mtp_catch_up() {
+    MtpTrack t;
+    t.valid = 24, t.hlast_pos = 23;
+    t.on_unstash_reset();
+
+    // catch_up after on_unstash_reset() must rebuild from position 0 with no Saved or Pass hidden state hits.
+    const std::vector<int32_t> tokens = {10, 11, 12, 13, 14, 15};
+    const backend::PassWindow cleared_fw{false, 0, 0};
+    int32_t toks[4]{};
+    const float* hs[4]{};
+    std::vector<int64_t> starts;
+    int saved_hits = 0, pass_hits = 0, unknown_hits = 0;
+    t.catch_up(
+        {tokens, 6, 16}, {4, toks, hs},
+        [&](int64_t q) -> const float* {
+            const backend::HLoc loc = t.h_of(q, cleared_fw);
+            saved_hits += (loc.src == HSource::Saved);
+            pass_hits += (loc.src == HSource::Pass);
+            unknown_hits += (loc.src == HSource::Unknown);
+            return nullptr;
+        },
+        [&](int64_t p, int /*nb*/, bool /*last*/) { starts.push_back(p); });
+    EXPECT(starts.size() == 2);
+    EXPECT(starts[0] == 0);
+    EXPECT(starts[1] == 4);
+    EXPECT(saved_hits == 0);
+    EXPECT(pass_hits == 0);
+    EXPECT(unknown_hits == 6);
+}
+
 }  // namespace
 
 int main() {
@@ -306,5 +363,7 @@ int main() {
         for (uint32_t s = 1; s <= 4; s++) replay_track(s);
         test_snapshots();
         test_pass_and_fill();
+        test_unstash_without_mtp_state();
+        test_unstash_without_mtp_catch_up();
     });
 }

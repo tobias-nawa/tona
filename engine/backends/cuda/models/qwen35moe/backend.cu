@@ -110,6 +110,7 @@ public:
         if (pf_ && pf_->available() && n >= min_pf) {
             if (run_->cur_mut().pos + n > max_ctx_) throw std::runtime_error("CUDA backend: context length exceeded");
             run_->ensure_kv_capacity(s, run_->cur_mut().pos + n);
+            if (run_->has_mtp() && run_->cur().pos > 0) run_->mtp_fill(-1);
             run_->invalidate_pass_window(s);
             pf_->run({s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), run_->mtp_engine()}, run_->stream());
             sync_kv_pool();

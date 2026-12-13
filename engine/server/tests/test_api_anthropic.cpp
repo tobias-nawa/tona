@@ -215,6 +215,27 @@ void test_malformed_requests_throw() {
         [] { from_anthropic(J(R"({"messages": [{"role": "user", "content": "x"}], "max_tokens": "many"})"), false); }));
     EXPECT(throws(
         [] { from_anthropic(J(R"({"messages": [{"role": "user", "content": "x"}], "stream": "yes"})"), false); }));
+    EXPECT(
+        from_anthropic(J(R"({"messages": [{"role": "user", "content": "x"}], "tools": null})"), false).tools.empty());
+    EXPECT(throws(
+        [] { from_anthropic(J(R"({"messages": [{"role": "user", "content": "x"}], "tools": "bad"})"), false); }));
+    EXPECT(throws(
+        [] { from_anthropic(J(R"({"messages": [{"role": "user", "content": "x"}], "tools": [null]})"), false); }));
+    EXPECT(throws([] {
+        from_anthropic(
+            J(R"({"messages": [{"role": "user", "content": "x"}], "tools": [{"name": "f", "input_schema": null}]})"),
+            false);
+    }));
+    EXPECT(throws([] {
+        from_anthropic(
+            J(R"({"messages": [{"role": "user", "content": "x"}], "tools": [{"name": 123, "input_schema": {}}]})"),
+            false);
+    }));
+    EXPECT(throws([] {
+        from_anthropic(
+            J(R"({"messages": [{"role": "user", "content": "x"}], "tools": [{"name": "f", "description": 5, "input_schema": {}}]})"),
+            false);
+    }));
 }
 
 }  // namespace

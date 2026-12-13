@@ -13,22 +13,33 @@ namespace tona::server {
 
 namespace {
 
+const json* tool_props_for(const json& t, const std::string& name) {
+    if (!t.is_object()) return nullptr;
+    const auto fn_it = t.find("function");
+    const json& fn = fn_it != t.end() ? *fn_it : t;
+    if (!fn.is_object()) return nullptr;
+    const auto name_it = fn.find("name");
+    if (name_it == fn.end() || !name_it->is_string() || name_it->get_ref<const std::string&>() != name) return nullptr;
+    const auto params_it = fn.find("parameters");
+    if (params_it == fn.end() || !params_it->is_object()) return nullptr;
+    const auto props_it = params_it->find("properties");
+    return props_it != params_it->end() && props_it->is_object() ? &(*props_it) : nullptr;
+}
+
 // Properties of the named tool's parameter schema, or null
 const json* find_props(const json& tools, const std::string& name) {
     const json* props = nullptr;
     if (!tools.is_array()) return props;
-    for (const auto& t : tools) {
-        const json& fn = t.contains("function") ? t["function"] : t;
-        if (fn.value("name", "") == name && fn.contains("parameters") && fn["parameters"].contains("properties"))
-            props = &fn["parameters"]["properties"];
-    }
+    for (const auto& t : tools)
+        if (const json* p = tool_props_for(t, name)) props = p;
     return props;
 }
 
 std::string param_type(const json* props, const std::string& name) {
     if (!props || !props->contains(name)) return "string";
-    if (!(*props)[name].contains("type")) return "any";
-    const json& t = (*props)[name]["type"];
+    const json& p = (*props)[name];
+    if (!p.is_object() || !p.contains("type")) return "any";
+    const json& t = p["type"];
     if (t.is_string()) return t.get<std::string>();
     return t.is_array() && !t.empty() && t[0].is_string() ? t[0].get<std::string>() : "string";
 }

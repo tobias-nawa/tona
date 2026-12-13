@@ -207,6 +207,20 @@ void test_malformed_requests_throw() {
     EXPECT(throws([] { with(R"("chat_template_kwargs": {"enable_thinking": "no"})"); }));
 }
 
+void test_tools_validation() {
+    EXPECT(with(R"("tools": null)").tools.empty());
+    EXPECT(with(R"("tools": [])").tools.empty());
+    EXPECT(with(R"("tools": [{"type": "function", "function": {"name": "f", "parameters": null}}])").tools.size() == 1);
+    EXPECT(throws([] { with(R"("tools": "not-array")"); }));
+    EXPECT(throws([] { with(R"("tools": [null])"); }));
+    EXPECT(throws([] { with(R"("tools": [42])"); }));
+    EXPECT(throws([] { with(R"("tools": [{"type": "function", "function": null}])"); }));
+    EXPECT(throws([] { with(R"("tools": [{"type": "function", "function": "bad"}])"); }));
+    EXPECT(throws([] { with(R"("tools": [{"function": {"name": 123}}])"); }));
+    EXPECT(throws([] { with(R"("tools": [{"name": 123}])"); }));
+    EXPECT(throws([] { with(R"("tools": [{"type": "function", "function": {"name": "f", "parameters": "bad"}}])"); }));
+}
+
 void test_deeply_nested_tool_call_arguments_safe() {
     const std::string deep = std::string(100000, '[') + std::string(100000, ']');
     const json req = {
@@ -238,6 +252,7 @@ int main() {
         test_prefill_from_last_assistant_message();
         test_response_format();
         test_malformed_requests_throw();
+        test_tools_validation();
         test_deeply_nested_tool_call_arguments_safe();
     });
 }
