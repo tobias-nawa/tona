@@ -7,6 +7,7 @@
 #include <unistd.h>
 #endif
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -96,15 +97,17 @@ void test_spawn_detached_when_stdin_closed() {
 #endif
 
 void test_probe_port_authenticated() {
-    // Authenticated /status only (no /health): Busy without key, Ours with key or TONA_API_KEY_FILE
+    // Authenticated /status only (no /health): Busy without explicit key; 1-arg probe_port must never send API keys
     {
+        std::atomic<int> leaked_auth{0};
         httplib::Server svr;
-        svr.Get("/status", [](const httplib::Request& req, httplib::Response& res) {
+        svr.Get("/status", [&](const httplib::Request& req, httplib::Response& res) {
             if (req.get_header_value("Authorization") != "Bearer secret-key") {
                 res.status = 401;
                 res.set_content(R"({"error":"unauthorized"})", "application/json");
                 return;
             }
+            leaked_auth++;
             res.set_content(R"({"ready":true})", "application/json");
         });
         const int port = svr.bind_to_any_port("127.0.0.1");
@@ -112,30 +115,58 @@ void test_probe_port_authenticated() {
         std::thread t([&] { svr.listen_after_bind(); });
         svr.wait_until_ready();
 
-        EXPECT(in::probe_port(port, "") == in::PortState::Busy);
-        EXPECT(in::probe_port(port, "secret-key") == in::PortState::Ours);
-
         TempDir tmp("port-auth-key");
         const fs::path key_file = tmp.path() / "api-key";
         std::ofstream(key_file) << "secret-key\n";
         set_env("TONA_API_KEY_FILE", key_file.string().c_str());
-        EXPECT(in::probe_port(port) == in::PortState::Ours);
+        EXPECT(in::probe_port(port) == in::PortState::Busy);
+        EXPECT(leaked_auth.load() == 0);
         unset_env("TONA_API_KEY_FILE");
+
+        EXPECT(in::probe_port(port, "") == in::PortState::Busy);
+        EXPECT(in::probe_port(port, "secret-key") == in::PortState::Ours);
+        EXPECT(leaked_auth.load() == 1);
 
         svr.stop();
         t.join();
     }
-    // Unauthenticated /health fallback recognizes tona-server and rejects generic {"status":"ok"} services
+}
+
+void test_probe_port_health_and_foreign() {
+    // Non-Tona server returning 200 on /status must be Busy and must never receive an Authorization header
     {
+        std::atomic<int> saw_auth{0};
+        httplib::Server svr;
+        svr.Get("/health", [&](const httplib::Request& req, httplib::Response& res) {
+            if (req.has_header("Authorization")) saw_auth++;
+            res.status = 404;
+        });
+        svr.Get("/status", [&](const httplib::Request& req, httplib::Response& res) {
+            if (req.has_header("Authorization")) saw_auth++;
+            res.set_content(R"({"status":"ok"})", "application/json");
+        });
+        const int port = svr.bind_to_any_port("127.0.0.1");
+        std::thread t([&] { svr.listen_after_bind(); });
+        svr.wait_until_ready();
+        EXPECT(in::probe_port(port) == in::PortState::Busy && saw_auth.load() == 0);
+        EXPECT(in::probe_port(port, "secret-key") == in::PortState::Busy);
+        svr.stop();
+        t.join();
+    }
+    // Unauthenticated /health recognizes tona-server without sending Authorization and rejects generic {"status":"ok"}
+    {
+        std::atomic<int> saw_auth{0};
         httplib::Server svr;
         svr.Get("/status", [](const httplib::Request&, httplib::Response& res) { res.status = 401; });
-        svr.Get("/health", [](const httplib::Request&, httplib::Response& res) {
+        svr.Get("/health", [&](const httplib::Request& req, httplib::Response& res) {
+            if (req.has_header("Authorization")) saw_auth++;
             res.set_content(R"({"status":"ok","state":"loaded","model":"coder","n_ctx":65536})", "application/json");
         });
         const int port = svr.bind_to_any_port("127.0.0.1");
         std::thread t([&] { svr.listen_after_bind(); });
         svr.wait_until_ready();
-        EXPECT(in::probe_port(port, "") == in::PortState::Ours);
+        EXPECT(in::probe_port(port) == in::PortState::Ours && saw_auth.load() == 0);
+        EXPECT(in::probe_port(port, "secret-key") == in::PortState::Ours && saw_auth.load() == 0);
         svr.stop();
         t.join();
     }
@@ -195,6 +226,7 @@ int main() {
             test_spawn_detached_when_stdin_closed();
 #endif
             test_probe_port_authenticated();
+            test_probe_port_health_and_foreign();
             test_format_cmd_detached_cmdline();
         });
     });

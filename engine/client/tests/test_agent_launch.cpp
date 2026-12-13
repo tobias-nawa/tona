@@ -386,25 +386,31 @@ void test_agent_not_installed_and_server_that_never_comes_up() {
 }  // namespace
 
 void test_win_cmdline_quoting() {
-    // .cmd in a path with spaces + quoted args with embedded quotes: must wrap in cmd.exe /d /s /c "..."
+    // Safe .cmd args with spaces or metacharacters wrap in cmd.exe /d /s /c "..."
     const std::string bat = build_win_cmdline(R"(C:\Users\Jane Doe\AppData\Roaming\npm\claude.cmd)",
-                                              {"--append-system-prompt", R"(say "hi" now)", R"(C:\dir\)"});
+                                              {"--append-system-prompt", "foo&bar", R"(C:\dir\)"});
     EXPECT(
         bat ==
-        R"(cmd.exe /d /s /c ""C:\Users\Jane Doe\AppData\Roaming\npm\claude.cmd" --append-system-prompt "say \"hi\" now" C:\dir\")");
-    // Plain .exe is not wrapped in cmd.exe
-    const std::string exe = build_win_cmdline(R"(C:\Program Files\tona\claude.exe)", {"-p", "hello world"});
-    EXPECT(exe == R"("C:\Program Files\tona\claude.exe" -p "hello world")");
-    // cmd.exe metacharacters, % expansion, quote-toggle breakout, and newlines must be neutralized
+        R"(cmd.exe /d /s /c ""C:\Users\Jane Doe\AppData\Roaming\npm\claude.cmd" --append-system-prompt "foo&bar" C:\dir\")");
+    // Plain .exe is not wrapped in cmd.exe and safely accepts quotes, %, !, and newlines
+    const std::string exe =
+        build_win_cmdline(R"(C:\Program Files\tona\claude.exe)", {"-p", R"(say "hi" %PATH% & calc)"});
+    EXPECT(exe == R"("C:\Program Files\tona\claude.exe" -p "say \"hi\" %PATH% & calc")");
+    // Batch launchers fail closed on quotes, %, !, and newlines (CVE-2024-24576 / cmd.exe %VAR% expansion)
+    for (const std::string& bad :
+         {std::string(R"(say "hi)"), std::string(R"(a" & calc)"), std::string("%ANTHROPIC_AUTH_TOKEN%"),
+          std::string("!VAR!"), std::string("line1\nline2"), std::string("line1\rline2")}) {
+        std::string cmdline, err;
+        EXPECT(!build_win_cmdline_checked(R"(C:\npm\claude.cmd)", {"-p", bad}, cmdline, err));
+        EXPECT(cmdline.empty() && !err.empty());
+        EXPECT(build_win_cmdline(R"(C:\npm\claude.cmd)", {"-p", bad}).empty());
+    }
+    std::string bad_exe_out, bad_exe_err;
+    EXPECT(!build_win_cmdline_checked(R"(C:\npm\%TEMP%\claude.cmd)", {"-p", "ok"}, bad_exe_out, bad_exe_err));
+    EXPECT(bad_exe_out.empty() && !bad_exe_err.empty());
     EXPECT(quote_cmd_arg("foo&bar") == R"("foo&bar")");
     EXPECT(quote_cmd_arg("foo|bar") == R"("foo|bar")");
-    EXPECT(quote_cmd_arg("%PATH%") == R"("%%PATH%%")");
-    EXPECT(quote_cmd_arg("!VAR!") == R"("^!VAR^!")");
-    EXPECT(quote_cmd_arg(R"(a" & calc)") == R"("a\" ^& calc")");
     EXPECT(quote_cmd_arg("line1\r\nline2\nline3") == R"("line1 line2 line3")");
-    const std::string bat_nl =
-        build_win_cmdline(R"(C:\npm\claude.cmd)", {"--append-system-prompt", "first line\nsecond line"});
-    EXPECT(!bat_nl.contains('\n') && !bat_nl.contains('\r') && bat_nl.contains("first line second line"));
 }
 
 void test_key_none_and_project_sanitization() {

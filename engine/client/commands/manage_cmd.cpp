@@ -301,7 +301,7 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
     if (const int c = confirm_uninstall(env, yes, io); c != kExitOk) return c == kExitUsage ? kExitOk : c;
     bool models = with_models;
     std::error_code ec;
-    if (!models && io.ask && fs::exists(fs::path(env.models_dir), ec))
+    if (!yes && !models && io.ask && fs::exists(fs::path(env.models_dir), ec))
         models = io.ask("Also remove the models (" + env.models_dir + ")?");
     const fs::path models_path(env.models_dir);
     if (const std::string err = check_custom_models_removable(env, root, models_path, models); !err.empty())

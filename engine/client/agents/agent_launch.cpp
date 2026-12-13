@@ -14,6 +14,7 @@
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <ostream>
 
@@ -105,8 +106,6 @@ AgentSettings agent_settings(const Env& env) {
 
 namespace {
 
-bool is_cmd_meta(char c) { return std::string_view("&|<>^()!").contains(c); }
-
 std::string collapse_newlines(const std::string& s) {
     std::string out;
     out.reserve(s.size());
@@ -126,6 +125,61 @@ bool is_win_batch(const std::string& exe) {
     return ext == ".cmd" || ext == ".bat" || ext == ".CMD" || ext == ".BAT";
 }
 
+bool has_unsafe_cmd_char(std::string_view s) { return s.find_first_of("\"%!\r\n") != std::string_view::npos; }
+
+bool has_js_ext(std::string_view p) {
+    return p.ends_with(".js") || p.ends_with(".mjs") || p.ends_with(".cjs") || p.ends_with(".JS");
+}
+
+bool safe_rel_js_path(std::string_view raw, fs::path& rel) {
+    if (raw.empty() || raw.front() == '/' || raw.front() == '\\' || raw.contains(':') || !has_js_ext(raw)) return false;
+    std::string norm(raw);
+    std::replace(norm.begin(), norm.end(), '\\', '/');
+    fs::path p(norm);
+    for (const fs::path& part : p)
+        if (part == "..") return false;
+    rel = p.lexically_normal();
+    return !rel.empty() && !rel.is_absolute();
+}
+
+bool extract_npm_shim_rel(std::string_view text, fs::path& rel) {
+    constexpr std::string_view kMarkers[] = {"%dp0%\\", "%~dp0\\", "%dp0%/", "%~dp0/"};
+    for (const std::string_view marker : kMarkers) {
+        size_t pos = 0;
+        while ((pos = text.find(marker, pos)) != std::string_view::npos) {
+            const size_t start = pos + marker.size();
+            const size_t end = text.find_first_of("\"\r\n\t ", start);
+            const std::string_view cand = text.substr(start, end == std::string_view::npos ? end : end - start);
+            if (safe_rel_js_path(cand, rel)) return true;
+            pos = start;
+        }
+    }
+    return false;
+}
+
+std::string find_shim_node(const fs::path& base_dir) {
+    std::error_code ec;
+    for (const char* name : {"node.exe", "node"}) {
+        const fs::path sibling = base_dir / name;
+        if (fs::is_regular_file(sibling, ec)) return sibling.string();
+    }
+    if (const auto w = install::which("node.exe")) return *w;
+    if (const auto w = install::which("node")) return *w;
+    return {};
+}
+
+bool path_within_dir(const fs::path& candidate, const fs::path& base_dir) {
+    std::error_code ec;
+    const fs::path c_base = fs::weakly_canonical(base_dir, ec);
+    if (ec) return false;
+    const fs::path c_cand = fs::weakly_canonical(candidate, ec);
+    if (ec) return false;
+    auto bi = c_base.begin(), ci = c_cand.begin();
+    for (; bi != c_base.end(); ++bi, ++ci)
+        if (ci == c_cand.end() || *bi != *ci) return false;
+    return ci != c_cand.end();
+}
+
 }  // namespace
 
 std::string quote_cmd_arg(const std::string& arg) {
@@ -133,46 +187,79 @@ std::string quote_cmd_arg(const std::string& arg) {
     const bool needs_quote = flat.empty() || flat.find_first_of(" \t\v\"&|<>^()%!;,=") != std::string::npos;
     if (!needs_quote) return flat;
     std::string out = "\"";
-    size_t slashes = 0;
-    bool in_quotes = true;
+    size_t backslashes = 0;
     for (const char c : flat) {
         if (c == '\\') {
-            slashes++;
-            continue;
-        }
-        if (c == '"') {
-            out.append(slashes * 2 + 1, '\\');
+            backslashes++;
+        } else if (c == '"') {
+            out.append(backslashes * 2 + 1, '\\');
             out.push_back('"');
-            slashes = 0;
-            in_quotes = !in_quotes;  // cmd.exe toggles quote state on every ", ignoring preceding backslash
-            continue;
-        }
-        out.append(slashes, '\\');
-        slashes = 0;
-        if (c == '%') {
-            out += "%%";  // prevent %VAR% expansion even inside double quotes
-        } else if ((!in_quotes && is_cmd_meta(c)) || c == '!') {
-            out.push_back('^');
-            out.push_back(c);
+            backslashes = 0;
         } else {
+            out.append(backslashes, '\\');
+            backslashes = 0;
             out.push_back(c);
         }
     }
-    out.append(slashes * 2, '\\');
+    out.append(backslashes * 2, '\\');
     out.push_back('"');
     return out;
 }
 
-std::string build_win_cmdline(const std::string& exe, const std::vector<std::string>& args) {
+bool resolve_npm_cmd_shim(const std::string& cmd_path, std::string& out_node, std::string& out_script) {
+    out_node.clear();
+    out_script.clear();
+    if (!is_win_batch(cmd_path)) return false;
+    std::error_code ec;
+    const fs::path p(cmd_path);
+    const uint64_t sz = fs::file_size(p, ec);
+    if (ec || sz == 0 || sz > 16384 || !fs::is_regular_file(p, ec)) return false;
+    std::ifstream f(p, std::ios::binary);
+    if (!f) return false;
+    std::string body(static_cast<size_t>(sz), '\0');
+    f.read(body.data(), static_cast<std::streamsize>(sz));
+    fs::path rel;
+    if (!extract_npm_shim_rel(body, rel)) return false;
+    const fs::path base_dir = p.parent_path();
+    const fs::path script = (base_dir / rel).make_preferred();
+    if (!fs::is_regular_file(script, ec) || !path_within_dir(script, base_dir)) return false;
+    const std::string node = find_shim_node(base_dir);
+    if (node.empty()) return false;
+    out_node = node;
+    out_script = script.string();
+    return true;
+}
+
+bool build_win_cmdline_checked(const std::string& exe, const std::vector<std::string>& args, std::string& out,
+                               std::string& err) {
+    out.clear();
+    err.clear();
     if (!is_win_batch(exe)) {
         std::string inner = install::quote_win_arg(exe);
         for (const std::string& a : args) inner += " " + install::quote_win_arg(a);
-        return inner;
+        out = std::move(inner);
+        return true;
+    }
+    if (has_unsafe_cmd_char(exe)) {
+        err = "cannot launch Windows batch script with quotes, %, !, or newlines in path: " + exe;
+        return false;
+    }
+    for (const std::string& a : args) {
+        if (has_unsafe_cmd_char(a)) {
+            err = "cannot pass quotes, %, !, or newlines to Windows batch launcher: " + exe;
+            return false;
+        }
     }
     std::string inner = quote_cmd_arg(exe);
     for (const std::string& a : args) inner += " " + quote_cmd_arg(a);
-    // cmd.exe /d /s /c "<inner>" always strips only the outer quotes, preserving quoted paths and quoted arguments.
-    return "cmd.exe /d /s /c \"" + inner + "\"";
+    // cmd.exe /d /s /c "<inner>" strips only the outer quotes, keeping safe quoted paths and arguments intact.
+    out = "cmd.exe /d /s /c \"" + inner + "\"";
+    return true;
+}
+
+std::string build_win_cmdline(const std::string& exe, const std::vector<std::string>& args) {
+    std::string out, err;
+    return build_win_cmdline_checked(exe, args, out, err) ? out : std::string{};
 }
 
 namespace {
@@ -242,14 +329,24 @@ std::vector<char> build_win_env(const std::string& cwd, const std::vector<std::p
 
 int spawn_agent_win32(const AgentCommand& cmd, const std::string& cwd, std::ostream& err) {
     const std::optional<std::string> resolved = install::which(cmd.program);
-    const std::string exe = resolved ? *resolved : cmd.program;
+    std::string exe = resolved ? *resolved : cmd.program;
+    std::vector<std::string> args = cmd.args;
+    std::string node_exe, script_path;
+    if (is_win_batch(exe) && resolve_npm_cmd_shim(exe, node_exe, script_path)) {
+        exe = std::move(node_exe);
+        args.insert(args.begin(), std::move(script_path));
+    }
     const bool batch = is_win_batch(exe);
-    std::string cmdline = build_win_cmdline(exe, cmd.args);
+    std::string cmdline, cmd_err;
+    if (!build_win_cmdline_checked(exe, args, cmdline, cmd_err)) {
+        err << "tona: " << cmd_err << "\n";
+        return 1;
+    }
     std::vector<char> env = build_win_env(cwd, cmd.env);
     STARTUPINFOA si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
-    const char* app = batch ? nullptr : (resolved ? exe.c_str() : nullptr);
+    const char* app = batch ? nullptr : (fs::exists(exe) ? exe.c_str() : nullptr);
     DWORD old_mode = 0;
     const BOOL mode_set = SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX, &old_mode);
     const BOOL ok = CreateProcessA(app, cmdline.data(), nullptr, nullptr, TRUE, 0, env.data(), nullptr, &si, &pi);
