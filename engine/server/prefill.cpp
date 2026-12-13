@@ -34,6 +34,14 @@ bool strict_prefix_of(const std::vector<int32_t>& p, const std::vector<int32_t>&
     return p.size() < prompt.size() && std::equal(p.begin(), p.end(), prompt.begin());
 }
 
+struct ScopedKeep {
+    uint64_t& keep;
+    explicit ScopedKeep(uint64_t& k) : keep(k) {}
+    ~ScopedKeep() { keep = 0; }
+    ScopedKeep(const ScopedKeep&) = delete;
+    ScopedKeep& operator=(const ScopedKeep&) = delete;
+};
+
 }  // namespace
 
 // Tokens of one slice at least: below it an interrupted warm-up is not worth a checkpoint
@@ -210,7 +218,8 @@ Generator::CheckpointPlan Generator::plan_checkpoints(const std::vector<int32_t>
 void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source& src, PrefillInfo& info) {
     const std::optional<OnDisk> od = disk_writer_.find_best(prompt, src.len);
     if (!od) return;
-    src.len = od->tokens.size();
+    const ScopedKeep keep_guard(keep_);
+    if (src.pick == 2) keep_ = stash_[src.stash].used;
     const auto ts = Clock::now();
     make_room_for(od->tokens, static_cast<double>(backend_.stash_bytes()));
     backend::HostSnap raw;
@@ -222,7 +231,7 @@ void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source&
         got.ckpt = true, got.used = ++clock_;
         stash_.push_back(std::move(got));
         sync_stash_stats();
-        src.pick = 2, src.stash = stash_.size() - 1;
+        src.pick = 2, src.stash = stash_.size() - 1, src.len = od->tokens.size();
         info.disk_ms = ms_since(ts);
         return;
     }
@@ -231,6 +240,9 @@ void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source&
     std::error_code ec;
     std::filesystem::remove(od->path, ec);
     disk_writer_.erase(od->path);
+    keep_ = 0;
+    // make_room_for may have evicted earlier entries and shifted stash_ indices
+    src = find_source(prompt);
 }
 
 // Brings the megakernel to the chosen source; returns how many prompt tokens it already holds. A restore whose copy
@@ -257,18 +269,24 @@ size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
     if (src.pick == 2) {
         // The chosen entry stays stashed (checkpoints are needed again); marked as used last, so trim_stash evicts it
         // last
+        const ScopedKeep keep_guard(keep_);
         keep_ = stash_[src.stash].used = ++clock_;  // mark: stash_current moves and deletes entries
         stash_[src.stash].hits++;
         stash_current();
-        const Stashed& got =
-            *std::find_if(stash_.begin(), stash_.end(), [&](const Stashed& s) { return s.used == keep_; });
-        if (got.snap.shared()) {
-            const backend::HostSnap full = materialize_snap(got.snap, backend_.snap_layout());
+        const auto it = std::find_if(stash_.begin(), stash_.end(), [&](const Stashed& s) { return s.used == keep_; });
+        if (it == stash_.end()) {
+            keep_ = 0;
+            info.slot = -1;
+            backend_.reset();
+            return 0;
+        }
+        if (it->snap.shared()) {
+            const backend::HostSnap full = materialize_snap(it->snap, backend_.snap_layout());
             backend_.unstash(full);
         } else {
-            backend_.unstash(got.snap.local);
+            backend_.unstash(it->snap.local);
         }
-        snap_logits() = got.logits;
+        snap_logits() = it->logits;
         keep_ = 0;
         trim_stash();
         info.slot = 1;

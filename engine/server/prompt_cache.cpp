@@ -166,6 +166,16 @@ StashStats Generator::stash_stats() const {
             st_saved_.load(std::memory_order_relaxed)};
 }
 
+bool Generator::touch_stashed(const std::vector<int32_t>& t, bool ckpt) {
+    for (Stashed& s : stash_)
+        if (s.tokens() == t) {
+            if (s.used != keep_) s.used = ++clock_;
+            s.ckpt |= ckpt;
+            return true;
+        }
+    return false;
+}
+
 // Checkpoint of the running conversation into RAM; short conversations are not worth it (recomputed in under 1 s).
 // A stashed end replaces older ends it continues and inherits their count: the main history keeps its hits, while
 // the changing ends of review requests (they continue no older end) stay at 0 and are evicted first.
@@ -173,11 +183,7 @@ void Generator::stash_current(bool ckpt, bool tail) {
     if (slots_ < 2 || !backend_.has_state() || backend_.snap_tokens().size() < checkpoint_thresholds().stash_min)
         return;
     const auto& t = backend_.snap_tokens();
-    for (Stashed& s : stash_)
-        if (s.tokens() == t) {
-            s.used = ++clock_, s.ckpt |= ckpt;
-            return;
-        }
+    if (touch_stashed(t, ckpt)) return;
     auto is_old = [&](const Stashed& s) {
         const bool replaceable = !s.ckpt || (tail && s.tail);
         return replaceable && s.used != keep_ && is_strict_prefix(s.tokens(), t);
