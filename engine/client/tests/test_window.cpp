@@ -174,6 +174,9 @@ void test_display_env_and_mode() {
     EXPECT(select_launch_mode({"backup", "create", "--out", "/backups"}, linux_x11) == LaunchMode::Passthrough);
     EXPECT(select_launch_mode({"--help"}, linux_x11) == LaunchMode::Passthrough);
     EXPECT(select_launch_mode({"--browser", "-h"}, linux_x11) == LaunchMode::Passthrough);
+    EXPECT(select_launch_mode({"--version"}, linux_x11) == LaunchMode::Passthrough);
+    EXPECT(select_launch_mode({"-version"}, desktop_other) == LaunchMode::Passthrough);
+    EXPECT(select_launch_mode({"--server-only", "--version"}, linux_x11) == LaunchMode::Passthrough);
     EXPECT(select_launch_mode({"--tls-cert", "c.pem", "--tls-key", "k.pem"}, linux_x11) == LaunchMode::Browser);
     EXPECT(select_launch_mode({"--tls-cert=c.pem", "--tls-key=k.pem"}, desktop_other) == LaunchMode::Browser);
     EXPECT(select_launch_mode({"--server-only", "--tls-cert", "c.pem"}, linux_x11) == LaunchMode::Headless);

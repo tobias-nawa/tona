@@ -6,15 +6,21 @@
 #include <climits>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <thread>
 
 #include "base/io/httplib_include.h"
 #include "client/commands/doctor.h"
+#include "client/commands/manage_cmd.h"
 #include "client/env.h"
+#include "client/foreground.h"
+#include "client/tests/client_testkit.h"
 #include "client/views/format.h"
 #include "client/views/server_view.h"
 #include "client/views/term.h"
+#include "core/catalog.h"
+#include "core/policy/use_policy.h"
 #include "core/sys.h"
 #include "testing/test_support.h"
 
@@ -202,6 +208,118 @@ void test_api_key_url_isolation_none_and_doctor() {
 #endif
 }
 
+struct StubControl : Control {
+    std::string start() override { return ""; }
+    std::string stop() override { return ""; }
+    std::string restart() override { return ""; }
+    std::string download(const std::string&, const std::string&, const LineFn&) override { return ""; }
+    std::string remove(const std::string&) override { return ""; }
+};
+
+void test_uninstall_rejects_unnormalized_home_symlink_and_root() {
+    namespace fs = std::filesystem;
+    tona::test::TempDir tmp("sec-uninstall-root");
+    const fs::path fake_home = tmp.path() / "home";
+    fs::create_directories(fake_home / "versions/0.0.1");
+    std::ofstream(fake_home / "keep.txt") << "user data";
+    const fs::path home_link = tmp.path() / "home-link";
+#ifndef _WIN32
+    fs::create_directory_symlink(fake_home, home_link);
+#endif
+
+    const char* old_home = std::getenv("HOME");
+    const std::string saved_home = old_home ? old_home : "";
+    const bool had_home = old_home != nullptr;
+    tona::test::set_home(fake_home);
+
+    StubControl ctl;
+    std::vector<std::string> bad_roots = {"", "/", "/.", fake_home.string() + "/"};
+#ifndef _WIN32
+    bad_roots.push_back(home_link.string());
+#endif
+    for (const std::string& bad : bad_roots) {
+        Env env = Env::for_release(bad);
+        env.no_systemd = true;
+        env.port = 1;
+        env.state_dir = (tmp.path() / "state").string();
+        env.conf = (tmp.path() / "cfg/tona.conf").string();
+        std::ostringstream out, err;
+        Io io{&out, &err, nullptr};
+        EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitFailed);
+        EXPECT(err.str().contains("not a Tona installation"));
+        EXPECT(fs::exists(fake_home / "keep.txt") && fs::exists(fake_home / "versions/0.0.1"));
+    }
+
+    if (had_home)
+        tona::test::set_env("HOME", saved_home.c_str());
+    else
+        tona::test::unset_env("HOME");
+}
+
+std::string argv_flag_value(const std::vector<std::string>& argv, const std::string& flag) {
+    for (size_t i = 0; i + 1 < argv.size(); ++i)
+        if (argv[i] == flag) return argv[i + 1];
+    return {};
+}
+
+bool catalog_has_id(const std::string& path, const std::string& id) {
+    const json doc = json::parse(tona::test::read_text(path));
+    for (const auto& entry : doc["models"])
+        if (entry["id"] == id) return true;
+    return false;
+}
+
+void test_models_catalog_excludes_unaccepted_and_changed_policy() {
+    namespace fs = std::filesystem;
+    tona::test::TempDir tmp("sec-catalog-policy");
+    Env rel = Env::for_release((tmp.path() / "root").string());
+    rel.conf = (tmp.path() / "tona.conf").string();
+    rel.state_dir = (tmp.path() / "state").string();
+
+    for (const char* id : {"coder-iq1_m", "ornith-1.5-35b-a3b"}) {
+        const tona::install::CatalogEntry* e = tona::install::find_entry(id);
+        EXPECT(e != nullptr);
+        const fs::path f = tona::install::model_dir(rel.models_dir, *e) / e->files[0].name();
+        fs::create_directories(f.parent_path());
+        std::ofstream(f) << "x";
+    }
+    tona::install::Settings s;
+    s.model = "coder-iq1_m";
+    EXPECT(save_settings(rel, s).empty());
+
+    struct PolicyReset {
+        ~PolicyReset() { tona::install::set_policy_source({}); }
+    } reset;
+    std::string policy_url = "https://example.invalid/policy-v1";
+    tona::install::set_policy_source([&](const tona::install::CatalogEntry& e) {
+        if (e.id == "ornith-1.5-35b-a3b") return tona::install::UsePolicy{"Test Policy", policy_url, "", ""};
+        return tona::install::UsePolicy{};
+    });
+
+    // Unaccepted policy-gated model is omitted from models-catalog.json while policy-free active model stays
+    const ForegroundPlan p1 = plan_foreground(rel);
+    EXPECT(p1.error.empty());
+    const std::string cat1 = argv_flag_value(p1.launch.argv, "--models-catalog");
+    EXPECT(!cat1.empty() && catalog_has_id(cat1, "coder-iq1_m") && !catalog_has_id(cat1, "ornith-1.5-35b-a3b"));
+
+    // Once accepted, the policy-gated model is included in models-catalog.json
+    const tona::install::CatalogEntry* ornith = tona::install::find_entry("ornith-1.5-35b-a3b");
+    const tona::install::UsePolicy pol{"Test Policy", policy_url, "", ""};
+    const tona::install::PolicyText text{true, "policy text v1", tona::install::policy_hash("policy text v1")};
+    EXPECT(tona::install::record_acceptance(*ornith, pol, text, rel.models_dir, "2026-12-13T00:00:00Z").empty());
+    const ForegroundPlan p2 = plan_foreground(rel);
+    EXPECT(p2.error.empty());
+    const std::string cat2 = argv_flag_value(p2.launch.argv, "--models-catalog");
+    EXPECT(!cat2.empty() && catalog_has_id(cat2, "coder-iq1_m") && catalog_has_id(cat2, "ornith-1.5-35b-a3b"));
+
+    // Changing the policy URL revokes eligibility until accepted again
+    policy_url = "https://example.invalid/policy-v2";
+    const ForegroundPlan p3 = plan_foreground(rel);
+    EXPECT(p3.error.empty());
+    const std::string cat3 = argv_flag_value(p3.launch.argv, "--models-catalog");
+    EXPECT(!cat3.empty() && catalog_has_id(cat3, "coder-iq1_m") && !catalog_has_id(cat3, "ornith-1.5-35b-a3b"));
+}
+
 }  // namespace
 
 int main() {
@@ -211,5 +329,7 @@ int main() {
         test_clock_hm_extreme_epochs();
         test_poller_handles_non_object_and_malicious_status();
         test_api_key_url_isolation_none_and_doctor();
+        test_uninstall_rejects_unnormalized_home_symlink_and_root();
+        test_models_catalog_excludes_unaccepted_and_changed_policy();
     });
 }

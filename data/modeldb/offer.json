@@ -1367,7 +1367,7 @@
         "source": "data/modeldb/models/ministral-3-14b-instruct.json",
         "name": "Apache-2.0",
         "url": "https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512-GGUF",
-        "text_url": "https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512-GGUF"
+        "text_url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
       }
     },
     "parakeet-ultra": {
@@ -1481,7 +1481,7 @@
         "source": "data/modeldb/models/parakeet-ultra.json",
         "name": "CC-BY-4.0",
         "url": "https://huggingface.co/moondream/parakeet-ultra",
-        "text_url": "https://huggingface.co/moondream/parakeet-ultra"
+        "text_url": "https://creativecommons.org/licenses/by/4.0/legalcode.txt"
       }
     },
     "cohere-transcribe-2.0": {
@@ -1595,7 +1595,7 @@
         "source": "data/modeldb/models/cohere-transcribe-2.0.json",
         "name": "Apache-2.0",
         "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0",
-        "text_url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0"
+        "text_url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
       }
     },
     "nemotron-3-diarization": {
@@ -1709,7 +1709,7 @@
         "source": "data/modeldb/models/nemotron-3-diarization.json",
         "name": "OpenMDW-1.1",
         "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization",
-        "text_url": "https://huggingface.co/nvidia/Nemotron-3-Diarization"
+        "text_url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF/raw/main/LICENSE"
       }
     }
   }

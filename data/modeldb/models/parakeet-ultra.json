@@ -18,7 +18,7 @@
     "commercial_use": "yes",
     "redistribution": "yes",
     "text_source": {
-      "url": "https://huggingface.co/moondream/parakeet-ultra",
+      "url": "https://creativecommons.org/licenses/by/4.0/legalcode.txt",
       "read": "2026-12-08"
     },
     "notes": "Model card states CC-BY-4.0, same as nvidia/parakeet-tdt-0.6b-v3. CC-BY-4.0 allows commercial use and redistribution with attribution."

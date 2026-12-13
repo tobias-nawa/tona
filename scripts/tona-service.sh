@@ -107,10 +107,13 @@ if [[ ! "$ctx" =~ ^[0-9]+$ ]]; then
     echo "invalid TONA_CTX: $ctx" >&2
     exit 2
 fi
-check_no_newlines "${TONA_DRAFTER:?}" "${TONA_ARGS:-}"
+check_no_newlines "${TONA_DRAFTER:-}" "${TONA_ARGS:-}"
 cmd=("$repo/work/build/engine/tona-server" "${TONA_MODEL:?}")
-read -r -a drafter_args <<< "$TONA_DRAFTER"
-cmd+=("${drafter_args[@]}" --port "$port" --ctx "$ctx")
+if [ -n "${TONA_DRAFTER:-}" ]; then
+    read -r -a drafter_args <<< "$TONA_DRAFTER"
+    cmd+=("${drafter_args[@]}")
+fi
+cmd+=(--port "$port" --ctx "$ctx")
 if [ "$keyfile" != none ]; then
     cmd+=(--api-key-file "$keyfile")
 fi

@@ -194,3 +194,33 @@ def test_install_rejects_newlines_and_quotes_unit_entries(tmp_path):
     assert "ROCR_VISIBLE_DEVICES=" in hip_unit
     assert "TONA_KFD_SMI_LOG=" in hip_unit
     assert "HSA_COREDUMP_PATTERN=" in hip_unit
+
+
+def test_start_allows_empty_or_unset_drafter(tmp_path):
+    for label, drafter in (("empty", ""), ("unset", None)):
+        repo, fake = make_repo(tmp_path / label, 'printf "%s\\n" "$@"\n')
+        env = {
+            **os.environ,
+            "PATH": f"{fake}:{os.environ['PATH']}",
+            "TONA_MODEL": "m.gguf",
+            "TONA_PORT": "59871",
+            "TONA_API_KEY_FILE": "none",
+        }
+        if drafter is None:
+            env.pop("TONA_DRAFTER", None)
+        else:
+            env["TONA_DRAFTER"] = drafter
+        res = subprocess.run(
+            ["bash", str(repo / "scripts/tona-service.sh"), "start"],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 0, res.stderr
+        log = repo / "work/tona-server.log"
+        for _ in range(50):
+            if log.exists() and "--ctx" in log.read_text():
+                break
+            time.sleep(0.05)
+        assert log.read_text().splitlines() == ["m.gguf", "--port", "59871", "--ctx", "262144"]

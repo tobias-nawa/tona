@@ -26,7 +26,7 @@
     "commercial_use": "yes",
     "redistribution": "yes",
     "text_source": {
-      "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization",
+      "url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF/raw/main/LICENSE",
       "read": "2026-12-07"
     },
     "notes": "Ungated OpenMDW-1.1 license, same license family accepted in Tona for Bolt."

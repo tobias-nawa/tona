@@ -46,6 +46,8 @@ bool env_truthy(const char* name) {
 
 bool is_help_flag(std::string_view arg) { return arg == "--help" || arg == "-h" || arg == "-help"; }
 
+bool is_version_flag(std::string_view arg) { return arg == "--version" || arg == "-version"; }
+
 bool is_no_open_flag(std::string_view arg) {
     return arg == "--no-open" || arg == "-no-open" || arg == "--open=false" || arg == "-open=false";
 }
@@ -169,7 +171,7 @@ struct LaunchFlags {
 LaunchFlags scan_launch_flags(const std::vector<std::string>& args) {
     LaunchFlags f;
     for (const std::string& arg : args) {
-        if (is_help_flag(arg)) {
+        if (is_help_flag(arg) || is_version_flag(arg)) {
             f.passthrough = true;
             return f;
         }

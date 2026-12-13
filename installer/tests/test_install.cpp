@@ -260,6 +260,37 @@ void test_config_single_quote_round_trip(const Module& m) {
            "double quotes, empty single quotes, and bare apostrophe unquote cleanly");
 }
 
+void test_config_rejects_non_finite_and_garbage() {
+    tona::test::TempDir dir("config-numbers");
+    const std::string path = (dir.path() / "tona.conf").string();
+    const Settings def;
+    {
+        std::ofstream(path) << "TONA_PORT=nan\nTONA_CTX=inf\nTONA_SEQS=-inf\n"
+                               "TONA_RAM_GB=nan\nTONA_VRAM_GB=inf\nTONA_PROMPT_CACHE_GB=-inf\n";
+        const Settings r = load(path, def);
+        expect(r.port == def.port && r.ctx == def.ctx && r.seqs == def.seqs && r.ram_gb == def.ram_gb &&
+                   r.vram_gb == def.vram_gb && r.prompt_cache_gb == def.prompt_cache_gb,
+               "nan and inf values in tona.conf keep defaults");
+    }
+    {
+        std::ofstream(path) << "TONA_PORT=123abc\nTONA_CTX=65536xyz\nTONA_SEQS=2x\nTONA_RAM_GB=32gb\n";
+        const Settings r = load(path, def);
+        expect(r.port == def.port && r.ctx == def.ctx && r.seqs == def.seqs && r.ram_gb == def.ram_gb,
+               "trailing non-numeric characters in tona.conf keep defaults");
+    }
+    {
+        std::ofstream(path) << "TONA_PORT=1e30\nTONA_CTX=-1e30\n";
+        const Settings r = load(path, def);
+        expect(r.port == def.port && r.ctx == def.ctx, "out-of-range integral values keep defaults");
+    }
+    {
+        std::ofstream(path) << "TONA_PORT=8777\nTONA_CTX=131072\nTONA_SEQS=3\nTONA_RAM_GB=32.5\n";
+        const Settings r = load(path, def);
+        expect(r.port == 8777 && r.ctx == 131072 && r.seqs == 3 && r.ram_gb == 32.5,
+               "valid numeric values in tona.conf still load");
+    }
+}
+
 void test_package_manager() {
     const Hardware big = ref_pc(66);
     Hardware deb = big;
@@ -344,6 +375,7 @@ int main(int argc, char** argv) {
         test_step_texts(*m, repo);
         test_config(*m, repo);
         test_config_single_quote_round_trip(*m);
+        test_config_rejects_non_finite_and_garbage();
         test_package_manager();
         test_audit_modules_and_room();
         if (!fails) std::printf("ok\n");
