@@ -38,6 +38,7 @@ export class Todos {
     this.cb = cb;
     this.view = "today";
     this.selectedId = null;
+    this.refreshSeq = 0;
     this.todos = [];
     this.counts = { today: 0, upcoming: 0, all: 0, completed: 0 };
     this.lists = [];
@@ -93,9 +94,7 @@ export class Todos {
     $("todo-toast-undo").hidden = !undoFn;
     $("todo-toast").hidden = false;
     clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => {
-      $("todo-toast").hidden = true;
-    }, 5500);
+    this.toastTimer = setTimeout(() => { $("todo-toast").hidden = true; }, 5500);
   }
 
   async runUndo() {
@@ -136,21 +135,21 @@ export class Todos {
   }
 
   async refresh() {
+    const seq = ++this.refreshSeq;
     this.notice("");
-    if (this.view === "plan") {
-      this.renderChrome();
-      return;
-    }
+    if (this.view === "plan") { this.renderChrome(); return; }
     const isList = this.view.startsWith("list:");
     const qView = isList ? "list" : this.view;
     const qList = isList ? this.view.slice(5) : "";
     try {
       const resp = await todosApi.list(qView, qList);
+      if (seq !== this.refreshSeq) return;
       this.todos = resp.todos || [];
       this.counts = resp.counts || { today: 0, upcoming: 0, all: 0, completed: 0 };
       this.lists = resp.lists || [];
       this.render();
     } catch (err) {
+      if (seq !== this.refreshSeq) return;
       this.notice(err.message || tr("todos.error_load"));
     }
   }
@@ -162,6 +161,7 @@ export class Todos {
   }
 
   async openPlan() {
+    this.refreshSeq += 1;
     this.view = "plan";
     this.selectedId = null;
     this.setPhoneScreen("list");

@@ -117,3 +117,66 @@ func TestNotesLoadAndVersionsHaveSequenceGuards(t *testing.T) {
 		t.Errorf("js/notes-history.js missing pagePath guard around cache write")
 	}
 }
+
+func TestWebUISavePreservationAndSequenceGuards(t *testing.T) {
+	checks := []struct {
+		file     string
+		snippets []string
+	}{
+		{
+			file: "js/notes.js",
+			snippets: []string{
+				"render(preserveEditor = false)",
+				"if (!preserveEditor) $(\"note-editor\").value = p.text;",
+				"const savedText = $(\"note-editor\").value;",
+				"const loadSeq = this.loadSeq;",
+				"if (loadSeq !== this.loadSeq || !this.page || this.page.path !== path) return false;",
+				"const currentText = $(\"note-editor\").value;",
+			},
+		},
+		{
+			file: "js/documents.js",
+			snippets: []string{
+				"this.openSeq = 0;",
+				"const seq = ++this.openSeq;",
+				"if (seq !== this.openSeq) return;",
+			},
+		},
+		{
+			file: "js/sources.js",
+			snippets: []string{
+				"this.pickSeq = 0;",
+				"const seq = ++this.pickSeq;",
+				"if (seq !== this.pickSeq) return;",
+			},
+		},
+		{
+			file: "js/todos.js",
+			snippets: []string{
+				"this.refreshSeq = 0;",
+				"const seq = ++this.refreshSeq;",
+				"if (seq !== this.refreshSeq) return;",
+			},
+		},
+		{
+			file: "js/graph.js",
+			snippets: []string{
+				"this.selectSeq = 0;",
+				"const seq = ++this.selectSeq;",
+				"if (seq !== this.selectSeq || this.selectedID !== nextID) return;",
+			},
+		},
+	}
+	for _, tc := range checks {
+		raw, err := fs.ReadFile(Files, tc.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := string(raw)
+		for _, want := range tc.snippets {
+			if !strings.Contains(src, want) {
+				t.Errorf("%s missing guard snippet %q", tc.file, want)
+			}
+		}
+	}
+}

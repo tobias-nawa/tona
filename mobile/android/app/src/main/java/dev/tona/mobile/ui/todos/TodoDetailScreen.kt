@@ -62,6 +62,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.tona.mobile.R
 import dev.tona.mobile.data.TodoItem
 import dev.tona.mobile.data.TodoStep
@@ -85,12 +88,15 @@ fun TodoDetailScreen(
     val focusManager = LocalFocusManager.current
     var askText by rememberSaveable(item.id) { mutableStateOf("") }
     var titleDraft by rememberSaveable(item.id) { mutableStateOf(item.title) }
+    var lastCommittedTitle by rememberSaveable(item.id) { mutableStateOf(item.title) }
     var titleFocused by remember(item.id) { mutableStateOf(false) }
     var deleted by remember(item.id) { mutableStateOf(false) }
     val latestItem by rememberUpdatedState(item)
     val latestDraft by rememberUpdatedState(titleDraft)
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     LaunchedEffect(item.id, item.title) {
+        lastCommittedTitle = item.title
         if (!titleFocused) {
             titleDraft = item.title
         }
@@ -99,13 +105,23 @@ fun TodoDetailScreen(
     fun commitTitleIfChanged() {
         if (deleted) return
         val trimmed = latestDraft.trim()
-        if (trimmed.isNotEmpty() && trimmed != latestItem.title) {
+        if (trimmed.isNotEmpty() && trimmed != latestItem.title && trimmed != lastCommittedTitle) {
+            lastCommittedTitle = trimmed
             viewModel.updateTodo(latestItem.copy(title = trimmed))
         }
     }
 
-    DisposableEffect(item.id) {
-        onDispose { commitTitleIfChanged() }
+    DisposableEffect(lifecycleOwner, item.id) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                commitTitleIfChanged()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            commitTitleIfChanged()
+        }
     }
 
     Column(modifier = modifier.fillMaxSize().background(colors.sheet)) {

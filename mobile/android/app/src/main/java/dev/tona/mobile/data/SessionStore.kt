@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import java.io.File
 import java.util.Locale
 
 data class StoredSession(
@@ -163,7 +164,16 @@ class SessionStore private constructor(
     fun clearSession() {
         inMemorySession = null
         ensureSecureStorage()
-        resolvedSecurePrefs?.edit()?.clear()?.apply()
+        val prefs = resolvedSecurePrefs
+        if (prefs != null) {
+            prefs.edit().clear().apply()
+            return
+        }
+        val ctx = appContext ?: return
+        val deleted = runCatching { ctx.deleteSharedPreferences(SECURE_PREFS_NAME) }.getOrDefault(false)
+        if (!deleted) {
+            runCatching { File(ctx.dataDir, "shared_prefs/$SECURE_PREFS_NAME.xml").delete() }
+        }
     }
 
     fun isBiometricEnabled(): Boolean = uiPrefs().getBoolean(KEY_BIOMETRIC, false)

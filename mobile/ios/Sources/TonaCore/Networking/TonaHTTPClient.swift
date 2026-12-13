@@ -222,6 +222,14 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     }
 
     public func signOut() async throws {
+        let deviceID = currentSession.deviceID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !deviceID.isEmpty {
+            let deviceReq = makeRequest(path: "/api/devices/\(escapePath(deviceID))", method: "DELETE")
+            let (_, http) = try await sendRaw(deviceReq, allowAuthRetry: false)
+            if http.statusCode != 404 && http.statusCode != 405 {
+                return
+            }
+        }
         let req = makeRequest(path: "/api/session", method: "DELETE")
         _ = try await sendRaw(req, allowAuthRetry: false)
     }

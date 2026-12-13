@@ -6,15 +6,8 @@ import { docsApi } from "./api.js";
 import { DocumentsChat } from "./documents-chat.js";
 import { DocumentsDetail } from "./documents-detail.js";
 import {
-  CHEVRON_ICON,
-  FOLDER_ICON,
-  buildDocMoreRow,
-  buildFolderTreeData,
-  buildRowRightCue,
-  docNeedsAttention,
-  el,
-  formatFolderLabel,
-  svgIcon,
+  CHEVRON_ICON, FOLDER_ICON, buildDocMoreRow, buildFolderTreeData,
+  buildRowRightCue, docNeedsAttention, el, formatFolderLabel, svgIcon,
 } from "./documents-meta.js";
 import { DocumentsReorg } from "./documents-reorg.js";
 import { onLocaleChange, t } from "./i18n.js";
@@ -39,6 +32,7 @@ export class Documents {
     this.expanded = new Set();
     this.expandedInit = false;
     this.selected = null;
+    this.openSeq = 0;
     this._refreshing = null;
     this._refreshQueued = false;
     this.loaded = false;
@@ -377,13 +371,16 @@ export class Documents {
   }
 
   async open(id, switchPhone, page = null) {
+    const seq = ++this.openSeq;
     try {
       const res = await docsApi.get(id);
+      if (seq !== this.openSeq) return;
       this.selected = res.document;
       this.renderList();
       this.detail.setDocument(res.document, res.versions || [], page, res.file_versions || []);
       if (switchPhone) this.setScreen("document");
     } catch (err) {
+      if (seq !== this.openSeq) return;
       this.notice(err.message);
     }
   }
@@ -482,6 +479,7 @@ export class Documents {
     if (toast?.msg) this.showToast(toast.msg, toast.undoDocId ? () => docsApi.undo(toast.undoDocId) : null);
   }
   async afterDelete(title) {
+    this.openSeq += 1;
     this.selected = null;
     if ($("app").dataset.screen === "document") this.setScreen("documents");
     await this.refresh();

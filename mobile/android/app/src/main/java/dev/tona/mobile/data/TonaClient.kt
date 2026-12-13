@@ -116,11 +116,18 @@ class TonaClient(
     }
 
     suspend fun signOut() = withContext(Dispatchers.IO) {
-        val req = requestBuilder(apiUrl("api", "session"), mutating = true).delete().build()
-        suspendRunCatching { client.newCall(req).execute().close() }
-        cookieHeader = ""
-        deviceToken = null
-        deviceId = null
+        val currentId = deviceId?.trim()?.takeIf { it.isNotEmpty() }
+        var fallbackToSession = currentId == null
+        if (currentId != null) {
+            val deviceReq = requestBuilder(apiUrl("api", "devices", currentId), mutating = true).delete().build()
+            val code = suspendRunCatching { client.newCall(deviceReq).execute().use { it.code } }.getOrNull()
+            if (code == 404 || code == 405) fallbackToSession = true
+        }
+        if (fallbackToSession) {
+            val req = requestBuilder(apiUrl("api", "session"), mutating = true).delete().build()
+            suspendRunCatching { client.newCall(req).execute().close() }
+        }
+        clearCredentials()
     }
 
     suspend fun revokeAllSessions(): Boolean = withContext(Dispatchers.IO) {
@@ -128,9 +135,7 @@ class TonaClient(
             .post("{}".toRequestBody(jsonMedia))
             .build()
         val ok = suspendRunCatching { client.newCall(req).execute().use { it.isSuccessful } }.getOrDefault(false)
-        cookieHeader = ""
-        deviceToken = null
-        deviceId = null
+        clearCredentials()
         ok
     }
 
@@ -149,33 +154,24 @@ class TonaClient(
         SyncWireMappers.parseDeltaResponse(getJson(url))
     }
 
-    suspend fun listModels(): List<ModelOption> = withContext(Dispatchers.IO) {
-        TonaJsonMappers.parseModels(getJson(apiUrl("api", "models")))
-    }
+    suspend fun listModels(): List<ModelOption> = withContext(Dispatchers.IO) { TonaJsonMappers.parseModels(getJson(apiUrl("api", "models"))) }
 
     suspend fun selectModel(modelId: String) = withContext(Dispatchers.IO) {
-        val payload = buildJsonObject { put("id", modelId) }.toString()
-        postJson(apiUrl("api", "models", "use"), payload)
+        postJson(apiUrl("api", "models", "use"), buildJsonObject { put("id", modelId) }.toString())
     }
 
-    suspend fun listChats(): List<ChatThread> = withContext(Dispatchers.IO) {
-        TonaJsonMappers.parseChatList(getJson(apiUrl("api", "chats")))
-    }
+    suspend fun listChats(): List<ChatThread> = withContext(Dispatchers.IO) { TonaJsonMappers.parseChatList(getJson(apiUrl("api", "chats"))) }
 
     suspend fun createChat(title: String): ChatThread = withContext(Dispatchers.IO) {
-        val payload = buildJsonObject { put("title", title) }.toString()
-        TonaJsonMappers.parseChatDetail(postJson(apiUrl("api", "chats"), payload))
+        TonaJsonMappers.parseChatDetail(postJson(apiUrl("api", "chats"), buildJsonObject { put("title", title) }.toString()))
     }
 
     suspend fun getChat(chatId: String): ChatThread = withContext(Dispatchers.IO) {
         val chat = TonaJsonMappers.parseChatDetail(getJson(apiUrl("api", "chats", chatId)))
-        val widgets = suspendRunCatching { getCanvas(chatId) }.getOrDefault(emptyList())
-        chat.copy(widgets = widgets)
+        chat.copy(widgets = suspendRunCatching { getCanvas(chatId) }.getOrDefault(emptyList()))
     }
 
-    suspend fun getCanvas(chatId: String): List<CanvasWidget> = withContext(Dispatchers.IO) {
-        TonaJsonMappers.parseCanvasWidgets(getJson(apiUrl("api", "chats", chatId, "canvas")))
-    }
+    suspend fun getCanvas(chatId: String): List<CanvasWidget> = withContext(Dispatchers.IO) { TonaJsonMappers.parseCanvasWidgets(getJson(apiUrl("api", "chats", chatId, "canvas"))) }
 
     suspend fun streamMessage(
         chatId: String,
@@ -208,26 +204,17 @@ class TonaClient(
         }
     }
 
-    suspend fun listTodos(): List<TodoItem> = withContext(Dispatchers.IO) {
-        TonaJsonMappers.parseTodos(getJson(apiUrl("api", "todos", query = mapOf("view" to "all"))))
-    }
+    suspend fun listTodos(): List<TodoItem> = withContext(Dispatchers.IO) { TonaJsonMappers.parseTodos(getJson(apiUrl("api", "todos", query = mapOf("view" to "all")))) }
 
     suspend fun createTodo(rawTitle: String, bucket: String): TodoItem = withContext(Dispatchers.IO) {
-        val payload = buildJsonObject {
-            put("raw", rawTitle)
-            put("due_bucket", bucket)
-        }.toString()
+        val payload = buildJsonObject { put("raw", rawTitle); put("due_bucket", bucket) }.toString()
         val obj = postJson(apiUrl("api", "todos"), payload)
         TonaJsonMappers.parseTodos(JsonObject(mapOf("todos" to JsonArray(listOf(obj))))).first()
     }
 
-    suspend fun toggleTodo(id: String) = withContext(Dispatchers.IO) {
-        postJson(apiUrl("api", "todos", id, "toggle"), "{}")
-    }
+    suspend fun toggleTodo(id: String) = withContext(Dispatchers.IO) { postJson(apiUrl("api", "todos", id, "toggle"), "{}") }
 
-    suspend fun listDocuments(): List<DocumentItem> = withContext(Dispatchers.IO) {
-        TonaJsonMappers.parseDocuments(getJson(apiUrl("api", "documents")))
-    }
+    suspend fun listDocuments(): List<DocumentItem> = withContext(Dispatchers.IO) { TonaJsonMappers.parseDocuments(getJson(apiUrl("api", "documents"))) }
 
     suspend fun getDocument(id: String): DocumentItem? = withContext(Dispatchers.IO) {
         val root = getJson(apiUrl("api", "documents", id))
@@ -377,10 +364,24 @@ class TonaClient(
 
     private sealed interface ReauthOutcome {
         data object Refreshed : ReauthOutcome
-
         data object Revoked : ReauthOutcome
-
         data class TransientFailure(val code: Int, val message: String) : ReauthOutcome
+    }
+
+    private fun clearCredentials() {
+        cookieHeader = ""
+        deviceToken = null
+        deviceId = null
+    }
+
+    private fun revokeLegacyCookieSession(attemptedCookie: String) {
+        synchronized(reauthLock) {
+            if (!deviceToken.isNullOrBlank()) return
+            if (cookieHeader.isBlank() && attemptedCookie.isBlank()) return
+            if (attemptedCookie.isNotBlank() && cookieHeader != attemptedCookie) return
+            clearCredentials()
+            onAuthRevoked?.invoke()
+        }
     }
 
     private suspend fun <T> withAutoReauth(
@@ -396,6 +397,7 @@ class TonaClient(
                 retry = true
                 null
             } else {
+                if (resp.code == 401) revokeLegacyCookieSession(attemptedCookie)
                 useResponse(resp)
             }
         }
@@ -438,9 +440,7 @@ class TonaClient(
                 onSessionRefreshed?.invoke(PairingAuthResult(cookieHeader, deviceToken, deviceId))
                 ReauthOutcome.Refreshed
             } else if (resp.code == 401 || resp.code == 403) {
-                cookieHeader = ""
-                deviceToken = null
-                deviceId = null
+                clearCredentials()
                 onAuthRevoked?.invoke()
                 ReauthOutcome.Revoked
             } else {

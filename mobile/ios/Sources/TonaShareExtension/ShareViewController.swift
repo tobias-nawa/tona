@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 
+import LocalAuthentication
 import SwiftUI
 import TonaCore
 import UIKit
@@ -8,8 +9,7 @@ import UniformTypeIdentifiers
 
 public final class ShareViewController: UIViewController {
     private let sessionStore = KeychainSessionStore(accessGroup: nil)
-    private let stagingDirectory: URL = OfflineWorkspaceStore.defaultDirectoryURL()
-        .appendingPathComponent("share-staging", isDirectory: true)
+    private let stagingDirectory: URL = OfflineWorkspaceStore.shareStagingDirectoryURL()
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
 
     deinit {
@@ -18,9 +18,10 @@ public final class ShareViewController: UIViewController {
 
     public override func viewDidLoad() {
         super.viewDidLoad()
+        OfflineWorkspaceStore.pruneStaleShareStaging(excluding: stagingDirectory)
         ShareAttachmentStager.ensureStagingDirectory(stagingDirectory)
         let rootView = ShareSheetView(
-            session: sessionStore.load(),
+            requireBiometrics: AppLockPolicy.isBiometricsRequiredForExtension(),
             sessionStore: sessionStore,
             loadPayloads: { [weak self] in
                 await self?.extractAttachments() ?? ExtractionSummary(attachments: [], skippedTooLarge: 0)
@@ -204,7 +205,7 @@ public final class ShareViewController: UIViewController {
 }
 
 private struct ShareSheetView: View {
-    let session: PairedSession?
+    let requireBiometrics: Bool
     let sessionStore: SessionStoreProtocol
     let loadPayloads: () async -> ExtractionSummary
     let onCancel: () -> Void
@@ -212,12 +213,97 @@ private struct ShareSheetView: View {
 
     private let language: AppLanguage = L10n.systemDefault()
 
+    @State private var isUnlocked: Bool
+    @State private var isAuthenticating = false
+    @State private var authError: String?
+    @State private var session: PairedSession?
+    @State private var hasLoaded = false
     @State private var headline: String = L10n.t("share.loading", language: L10n.systemDefault())
     @State private var attachments: [StagedAttachment] = []
     @State private var statusMessage: String?
     @State private var isUploading = false
 
+    init(
+        requireBiometrics: Bool,
+        sessionStore: SessionStoreProtocol,
+        loadPayloads: @escaping () async -> ExtractionSummary,
+        onCancel: @escaping () -> Void,
+        onFinished: @escaping () -> Void
+    ) {
+        self.requireBiometrics = requireBiometrics
+        self.sessionStore = sessionStore
+        self.loadPayloads = loadPayloads
+        self.onCancel = onCancel
+        self.onFinished = onFinished
+        self._isUnlocked = State(initialValue: !requireBiometrics)
+    }
+
     var body: some View {
+        Group {
+            if isUnlocked {
+                uploadContentView
+            } else {
+                lockedView
+            }
+        }
+        .padding(20)
+        .task {
+            if !isUnlocked {
+                await authenticate()
+            }
+        }
+        .task(id: isUnlocked) {
+            await loadIfUnlocked()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name.NSExtensionHostDidEnterBackground)) { _ in
+            if requireBiometrics {
+                isUnlocked = false
+                authError = nil
+            }
+        }
+    }
+
+    private var lockedView: some View {
+        let unlockTitle = Self.biometricUnlockTitle(language: language)
+        return VStack(spacing: 16) {
+            HStack {
+                Text(L10n.t("share.title", language: language))
+                    .font(.system(.headline).weight(.semibold))
+                Spacer()
+                Button(L10n.t("common.cancel", language: language), action: onCancel)
+                    .font(.system(.subheadline).weight(.medium))
+            }
+            Spacer()
+            Image(systemName: "lock.fill")
+                .font(.system(size: 32, weight: .semibold))
+                .foregroundStyle(.secondary)
+            Text(L10n.t("lock.title", language: language))
+                .font(.system(.headline).weight(.semibold))
+            if let authError, !authError.isEmpty {
+                Text(authError)
+                    .font(.system(.footnote))
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+            }
+            Spacer()
+            Button {
+                Task { await authenticate() }
+            } label: {
+                HStack {
+                    if isAuthenticating { ProgressView().tint(.white) }
+                    Text(unlockTitle)
+                        .font(.system(.callout).weight(.semibold))
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(.white)
+                .background(Color(red: 0.063, green: 0.165, blue: 0.263))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .disabled(isAuthenticating)
+        }
+    }
+
+    private var uploadContentView: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text(L10n.t("share.title", language: language))
@@ -278,25 +364,77 @@ private struct ShareSheetView: View {
             }
             .disabled(session == nil || attachments.isEmpty || isUploading)
         }
-        .padding(20)
-        .task {
-            let summary = await loadPayloads()
-            attachments = summary.attachments
-            if summary.attachments.count == 1, let first = summary.attachments.first {
-                headline = first.filename
-            } else if summary.attachments.count > 1 {
-                headline = L10n.count("share.filesCount", summary.attachments.count, language: language)
-            } else {
-                headline = L10n.t("share.noAttachment", language: language)
+    }
+
+    private func loadIfUnlocked() async {
+        guard isUnlocked, !hasLoaded else { return }
+        hasLoaded = true
+        session = sessionStore.load()
+        let summary = await loadPayloads()
+        attachments = summary.attachments
+        if summary.attachments.count == 1, let first = summary.attachments.first {
+            headline = first.filename
+        } else if summary.attachments.count > 1 {
+            headline = L10n.count("share.filesCount", summary.attachments.count, language: language)
+        } else {
+            headline = L10n.t("share.noAttachment", language: language)
+        }
+        if summary.skippedTooLarge > 0 {
+            statusMessage = L10n.t("share.fileTooLarge", language: language)
+        }
+    }
+
+    private func authenticate() async {
+        guard !isUnlocked, !isAuthenticating else { return }
+        isAuthenticating = true
+        authError = nil
+        let reason = Self.biometricUnlockTitle(language: language)
+        let result = await Self.evaluateOwnerAuthentication(reason: reason)
+        isAuthenticating = false
+        if result.unlocked {
+            authError = nil
+            isUnlocked = true
+        } else {
+            authError = result.errorMessage
+        }
+    }
+
+    private nonisolated static func biometricUnlockTitle(language: AppLanguage) -> String {
+        let context = LAContext()
+        var error: NSError?
+        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
+            switch context.biometryType {
+            case .faceID: return L10n.t("lock.unlock", language: language)
+            case .touchID: return L10n.t("lock.unlockTouchId", language: language)
+            default: break
             }
-            if summary.skippedTooLarge > 0 {
-                statusMessage = L10n.t("share.fileTooLarge", language: language)
+        }
+        return L10n.t("lock.unlockPasscode", language: language)
+    }
+
+    private nonisolated static func evaluateOwnerAuthentication(
+        reason: String
+    ) async -> (unlocked: Bool, errorMessage: String?) {
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            if let laError = error as? LAError, laError.code == .passcodeNotSet {
+                return (true, nil)
             }
+            return (false, error?.localizedDescription)
+        }
+        do {
+            let ok = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+            return (ok, nil)
+        } catch let laError as LAError where laError.code == .passcodeNotSet {
+            return (true, nil)
+        } catch {
+            return (false, error.localizedDescription)
         }
     }
 
     private func upload() {
-        guard let session, !attachments.isEmpty else { return }
+        guard isUnlocked, let session, !attachments.isEmpty else { return }
         isUploading = true
         statusMessage = nil
         let batchItems = attachments.map {

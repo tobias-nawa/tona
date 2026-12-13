@@ -241,7 +241,7 @@ export class Notes {
   }
 
   // render shows the page, rendered, or the editor when editing.
-  render() {
+  render(preserveEditor = false) {
     const p = this.page;
     this.versionHistory.close(false);
     $("note-empty").hidden = true;
@@ -252,7 +252,7 @@ export class Notes {
     $("note-mark").hidden = !p.edit;
     $("note-mark-text").textContent = p.edit ? t("notes.changed_by_tona", { label: p.edit.label }) : "";
     this.links = new Map(p.links.map((l) => [l.raw, l]));
-    $("note-editor").value = p.text;
+    if (!preserveEditor) $("note-editor").value = p.text;
     this.renderPageView(p.text);
     this.rows();
     this.mode();
@@ -309,9 +309,7 @@ export class Notes {
 
   // done leaves the editor, asking what to do with unsaved changes.
   async done() {
-    if (!(await this.settle())) {
-      return;
-    }
+    if (!(await this.settle())) return;
     this.editing = false;
     this.render();
   }
@@ -322,18 +320,23 @@ export class Notes {
   }
 
   async save() {
-    if (!this.page) {
-      return false;
-    }
+    if (!this.page) return false;
+    const path = this.page.path;
+    const savedText = $("note-editor").value;
+    const loadSeq = this.loadSeq;
     try {
-      this.page = await api.save(this.page.path, $("note-editor").value, this.page.rev);
-      this.dirty = false;
+      const saved = await api.save(path, savedText, this.page.rev);
+      if (loadSeq !== this.loadSeq || !this.page || this.page.path !== path) return false;
+      this.page = saved;
+      const currentText = $("note-editor").value;
+      const changed = currentText !== savedText;
+      this.dirty = changed;
       this.notice("");
-      this.render();
+      this.render(changed);
       this.versions();
       return true;
     } catch (err) {
-      this.fail(err);
+      if (loadSeq === this.loadSeq && this.page && this.page.path === path) this.fail(err);
       return false;
     }
   }

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from audio_views import AUDIO
 from audit_777_views import AUDIT_777
+from audit_965_views import AUDIT_965
 from backup_views import BACKUP
 from batch_jobs_views import BATCH_JOBS
 from calc_views import CALC
@@ -472,4 +473,5 @@ ALL = [
     *I18N,
     *I18N_AUDIT,
     *AUDIT_777,
+    *AUDIT_965,
 ]
