@@ -279,3 +279,49 @@ func TestListCacheTTLAndInvalidation(t *testing.T) {
 		t.Fatalf("post-Use List: calls=%d, want 4", calls)
 	}
 }
+
+func TestNeedsConfirmHoldsUntilStreamExits(t *testing.T) {
+	c := New("fake")
+	defer c.Close()
+	c.run = func(_ context.Context, _ string, _ ...string) ([]byte, error) {
+		return []byte(`[{"id":"bolt-24gb","name":"Bolt","state":"to_download","size_gb":41}]`), nil
+	}
+	emitted := make(chan struct{})
+	release := make(chan struct{})
+	firstPreview := true
+	c.stream = func(_ context.Context, line func([]byte), _ string, args ...string) error {
+		if slices.Contains(args, "--yes") {
+			line([]byte(`{"event":"done","id":"bolt-24gb"}`))
+			return nil
+		}
+		_ = previewEvents(line)
+		if firstPreview {
+			firstPreview = false
+			close(emitted)
+			<-release
+		}
+		return nil
+	}
+	if _, err := c.Begin(context.Background(), "bolt-24gb", false); err != nil {
+		t.Fatal(err)
+	}
+	<-emitted
+	// Before the preview subprocess exits, the job stays running so confirm cannot race with a zero Finished time.
+	if j := c.Job(); j == nil || j.State != "running" || !j.Finished.IsZero() || j.Licence == nil {
+		t.Fatalf("mid-exit job: %+v, want running with licence and zero Finished", j)
+	}
+	if _, err := c.Begin(context.Background(), "bolt-24gb", true); !errors.Is(err, ErrBusy) {
+		t.Fatalf("confirm while preview exiting: got %v, want ErrBusy", err)
+	}
+	close(release)
+	j := wait(t, c)
+	if j.State != "needs_confirm" || j.Finished.IsZero() {
+		t.Fatalf("finished preview: %+v, want needs_confirm with non-zero Finished", j)
+	}
+	if _, err := c.Begin(context.Background(), "bolt-24gb", true); err != nil {
+		t.Fatalf("confirm immediately after needs_confirm: %v", err)
+	}
+	if j = wait(t, c); j.State != "ok" || j.Finished.IsZero() {
+		t.Fatalf("download after confirm: %+v, want ok with non-zero Finished", j)
+	}
+}

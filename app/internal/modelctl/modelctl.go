@@ -285,10 +285,11 @@ func (c *Controller) Begin(ctx context.Context, id string, confirm bool) (Job, e
 	if c.job != nil && c.job.State == "running" {
 		return Job{}, ErrBusy
 	}
-	c.job = &Job{ID: id, State: "running", Confirm: confirm, Started: c.now()}
-	j := *c.job
+	job := &Job{ID: id, State: "running", Confirm: confirm, Started: c.now()}
+	c.job = job
+	j := *job
 	c.wg.Add(1)
-	go c.work(id, confirm)
+	go c.work(job, id, confirm)
 	return j, nil
 }
 
@@ -323,7 +324,7 @@ func (c *Controller) checkShown(ctx context.Context, id string) error {
 	return nil
 }
 
-func (c *Controller) work(id string, confirm bool) {
+func (c *Controller) work(job *Job, id string, confirm bool) {
 	defer c.wg.Done()
 	limit := previewLimit
 	args := []string{"models", "get", id, "--json"}
@@ -333,28 +334,39 @@ func (c *Controller) work(id string, confirm bool) {
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, limit)
 	defer cancel()
-	err := c.stream(ctx, c.apply, c.bin, args...)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.job.State == "running" { // the program ended without a result
-		c.job.State, c.job.Message = "failed", "tona ended without an answer."
-		if ctx.Err() != nil {
-			c.job.Message = "tona took too long and was ended."
-		} else if err != nil {
-			c.job.Message = clean(err.Error())
-		}
-	}
-	if confirm || c.job.State == "ok" {
-		c.invalidateListCacheLocked()
-	}
-	c.job.Finished = c.now()
+	var terminal Job
+	err := c.stream(ctx, func(line []byte) { c.applyLine(job, &terminal, line) }, c.bin, args...)
+	c.finishJob(job, &terminal, confirm, ctx.Err(), err)
 }
 
-// apply reads one event line of `tona models get --json` into the running job.
-func (c *Controller) apply(line []byte) {
+// applyLine copies live progress fields onto job and holds terminal state until the subprocess exits so callers never
+// observe needs_confirm or ok before Finished and cache invalidation are recorded.
+func (c *Controller) applyLine(job, terminal *Job, line []byte) {
+	applyEvent(terminal, line)
+	c.mu.Lock()
+	job.SizeGB = terminal.SizeGB
+	job.Licence = terminal.Licence
+	job.Line = terminal.Line
+	c.mu.Unlock()
+}
+
+func (c *Controller) finishJob(job, terminal *Job, confirm bool, ctxErr, runErr error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	applyEvent(c.job, line)
+	if terminal.State != "" {
+		job.State, job.Message = terminal.State, terminal.Message
+	} else { // the program ended without a result
+		job.State, job.Message = "failed", "tona ended without an answer."
+		if ctxErr != nil {
+			job.Message = "tona took too long and was ended."
+		} else if runErr != nil {
+			job.Message = clean(runErr.Error())
+		}
+	}
+	if confirm || job.State == "ok" {
+		c.invalidateListCacheLocked()
+	}
+	job.Finished = c.now()
 }
 
 // applyEvent: unknown events and lines that are no JSON are ignored.
