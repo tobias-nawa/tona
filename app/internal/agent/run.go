@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -57,6 +58,50 @@ func notesSessionID(page string) string {
 	return "tona-notes-" + hex.EncodeToString(sum[:8])
 }
 
+type turnMeta struct {
+	task  string
+	page  string
+	scope string
+	pages []string
+}
+
+func normalizeNotePage(p string) string {
+	segs, err := notes.ParsePath(cleanPath(p))
+	if err != nil {
+		return ""
+	}
+	return strings.Join(segs, "/")
+}
+
+func (m *turnMeta) addPages(ns *notes.Store, raw []string) []string {
+	var added []string
+	for _, p := range raw {
+		norm := normalizeNotePage(p)
+		if norm == "" {
+			continue
+		}
+		if !slices.Contains(added, norm) {
+			added = append(added, norm)
+		}
+		if !slices.Contains(m.pages, norm) {
+			m.pages = append(m.pages, norm)
+		}
+		if ns != nil && ns.IsLocal(norm) {
+			m.scope = notes.ScopeLocal
+		}
+	}
+	return added
+}
+
+func (m *turnMeta) stamp(msg *Msg, pages []string) {
+	msg.Task = m.task
+	msg.Page = m.page
+	msg.Scope = m.scope
+	if len(pages) > 0 {
+		msg.Pages = slices.Clone(pages)
+	}
+}
+
 // Run answers one user message. It returns an error only before anything was sent to the browser: the engine did not
 // answer. Later failures are events. page is the open page ("" for none).
 func (r *Runner) Run(ctx context.Context, page, text string, emit Emit) error {
@@ -64,15 +109,18 @@ func (r *Runner) Run(ctx context.Context, page, text string, emit Emit) error {
 		return ErrBusy
 	}
 	defer r.busy.Unlock()
-	if _, err := notes.ParsePath(page); err != nil {
-		page = ""
-	}
+	page = normalizeNotePage(page)
 	ctx = engine.WithSessionID(ctx, notesSessionID(page))
 	task, err := newID()
 	if err != nil {
 		return err
 	}
+	meta := &turnMeta{task: task, page: page}
+	if page != "" && r.Notes != nil && r.Notes.IsLocal(page) {
+		meta.scope = notes.ScopeLocal
+	}
 	user := Msg{Role: "user", Content: text, Time: time.Now().UTC()}
+	meta.stamp(&user, nil)
 	if err := r.History.Add(user); err != nil {
 		return err
 	}
@@ -84,7 +132,7 @@ func (r *Runner) Run(ctx context.Context, page, text string, emit Emit) error {
 		}
 		return r.Confirms.Ask(ctx, func(id string) { emit("confirm", map[string]string{"id": id, "text": q}) }, wait)
 	}
-	return r.loop(ctx, env, page, task, emit)
+	return r.loop(ctx, env, meta, emit)
 }
 
 // label is what a task is called on the page: the start of the request, on one line.
@@ -96,12 +144,12 @@ func label(text string) string {
 	return s
 }
 
-func (r *Runner) loop(ctx context.Context, env *Env, page, task string, emit Emit) error {
+func (r *Runner) loop(ctx context.Context, env *Env, meta *turnMeta, emit Emit) error {
 	reg := env.Registry()
 	specs := reg.Specs()
 	calls := 0
 	for step := 0; step < MaxSteps; step++ {
-		stream, err := r.Engine.ChatTools(ctx, r.messages(page), specs)
+		stream, err := r.Engine.ChatTools(ctx, r.messages(meta.page), specs)
 		if err != nil {
 			if step == 0 {
 				_ = r.History.DropLast() // the request never reached the model: no unanswered turn stays
@@ -112,22 +160,23 @@ func (r *Runner) loop(ctx context.Context, env *Env, page, task string, emit Emi
 		}
 		msg, err := collect(ctx, stream, emit)
 		stream.Close()
-		msg.Task = task
+		meta.stamp(&msg, meta.pages)
 		if err != nil || len(msg.Calls) == 0 {
-			return r.finish(msg, env, task, emit, err)
+			return r.finish(msg, meta, emit, err)
 		}
 		if err := r.History.Add(msg); err != nil {
 			return err
 		}
 		for _, c := range msg.Calls {
 			calls++
-			if err := r.runCall(ctx, reg, task, c, calls, emit); err != nil {
+			if err := r.runCall(ctx, reg, meta, c, calls, emit); err != nil {
 				return err
 			}
 		}
 	}
-	stop := Msg{Role: "assistant", Content: fmt.Sprintf("I stopped after %d steps.", MaxSteps), Task: task, Time: time.Now().UTC(), Stopped: true}
-	return r.finish(stop, env, task, emit, nil)
+	stop := Msg{Role: "assistant", Content: fmt.Sprintf("I stopped after %d steps.", MaxSteps), Time: time.Now().UTC(), Stopped: true}
+	meta.stamp(&stop, meta.pages)
+	return r.finish(stop, meta, emit, nil)
 }
 
 // collect reads one answer: it relays the text to the browser and returns the message with its function calls.
@@ -164,9 +213,10 @@ func collect(ctx context.Context, s *engine.Stream, emit Emit) (Msg, error) {
 	return msg, err
 }
 
-func (r *Runner) finish(msg Msg, env *Env, task string, emit Emit, err error) error {
-	changes := r.Notes.TaskEntries(task)
+func (r *Runner) finish(msg Msg, meta *turnMeta, emit Emit, err error) error {
+	changes := r.Notes.TaskEntries(meta.task)
 	msg.Changed = changes > 0
+	meta.stamp(&msg, meta.pages)
 	if msg.Content != "" || msg.Reasoning != "" || len(msg.Calls) > 0 {
 		if e := r.History.Add(msg); e != nil {
 			return e
@@ -175,12 +225,12 @@ func (r *Runner) finish(msg Msg, env *Env, task string, emit Emit, err error) er
 	if err != nil && !errors.Is(err, context.Canceled) {
 		emit("error", map[string]string{"error": "engine_error", "message": "The engine stopped: " + err.Error()})
 	}
-	emit("done", map[string]any{"task": task, "changes": changes, "stopped": msg.Stopped})
+	emit("done", map[string]any{"task": meta.task, "changes": changes, "stopped": msg.Stopped})
 	return nil
 }
 
 // runCall runs one function call, stores its result and tells the browser.
-func (r *Runner) runCall(ctx context.Context, reg *ToolRegistry, task string, c engine.ToolCall, n int, emit Emit) error {
+func (r *Runner) runCall(ctx context.Context, reg *ToolRegistry, meta *turnMeta, c engine.ToolCall, n int, emit Emit) error {
 	res := Result{Text: "Too many function calls in this task.", Summary: "Stopped: too many calls", Failed: true}
 	if n <= MaxCalls {
 		res = reg.Run(ctx, c.Function.Name, json.RawMessage(c.Function.Arguments), emit)
@@ -189,7 +239,15 @@ func (r *Runner) runCall(ctx context.Context, reg *ToolRegistry, task string, c 
 	if clipped, cut := chats.ClipUTF8(text, maxResult); cut {
 		text = clipped + "\n[cut]"
 	}
-	m := Msg{Role: "tool", Content: text, CallID: c.ID, Summary: res.Summary, Task: task, Changed: res.Changed, Failed: res.Failed, Time: time.Now().UTC()}
+	rawPages := append([]string(nil), res.Pages...)
+	for _, cit := range res.Citations {
+		if cit.Kind == "note" && cit.ID != "" {
+			rawPages = append(rawPages, cit.ID)
+		}
+	}
+	callPages := meta.addPages(r.Notes, rawPages)
+	m := Msg{Role: "tool", Content: text, CallID: c.ID, Summary: res.Summary, Changed: res.Changed, Failed: res.Failed, Time: time.Now().UTC()}
+	meta.stamp(&m, callPages)
 	if err := r.History.Add(m); err != nil {
 		return err
 	}
@@ -197,11 +255,18 @@ func (r *Runner) runCall(ctx context.Context, reg *ToolRegistry, task string, c 
 	return nil
 }
 
-// messages is the conversation for the engine: the instruction, then the stored turns. A result whose call is gone
-// from the start of the stored list is dropped (History.Add keeps the list starting with a user turn).
+// Views returns the notes conversation visible while viewing page ("" for no open page).
+func (r *Runner) Views(page string) []View {
+	if r == nil || r.History == nil {
+		return nil
+	}
+	return viewsFromMessages(r.visibleMessages(page))
+}
+
+// messages is the conversation for the engine: the instruction, then the stored turns visible to page.
 func (r *Runner) messages(page string) []engine.Message {
 	out := []engine.Message{{Role: "system", Content: system(page)}}
-	for _, m := range r.History.Messages() {
+	for _, m := range r.visibleMessages(page) {
 		switch m.Role {
 		case "tool":
 			out = append(out, engine.Message{Role: "tool", Content: m.Content, ToolCallID: m.CallID})
@@ -210,4 +275,47 @@ func (r *Runner) messages(page string) []engine.Message {
 		}
 	}
 	return out
+}
+
+func (r *Runner) visibleMessages(page string) []Msg {
+	curPage := normalizeNotePage(page)
+	msgs := r.History.Messages()
+	out := make([]Msg, 0, len(msgs))
+	for start := 0; start < len(msgs); {
+		end := start + 1
+		for end < len(msgs) && msgs[end].Role != "user" {
+			end++
+		}
+		turn := msgs[start:end]
+		if r.turnVisible(turn, curPage) {
+			out = append(out, turn...)
+		}
+		start = end
+	}
+	return out
+}
+
+func (r *Runner) turnVisible(turn []Msg, curPage string) bool {
+	for _, m := range turn {
+		if m.Scope == notes.ScopeLocal && (curPage == "" || normalizeNotePage(m.Page) != curPage) {
+			return false
+		}
+		if r.isPageRestricted(m.Page, curPage) {
+			return false
+		}
+		for _, p := range m.Pages {
+			if r.isPageRestricted(p, curPage) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (r *Runner) isPageRestricted(p, curPage string) bool {
+	norm := normalizeNotePage(p)
+	if norm == "" || r.Notes == nil {
+		return false
+	}
+	return r.Notes.IsLocal(norm) && norm != curPage
 }

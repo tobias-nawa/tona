@@ -36,6 +36,7 @@ type Result struct {
 	ChangedDomains []string
 	Sources        []chats.WebSource
 	Citations      []chats.Citation
+	Pages          []string
 }
 
 // Asker puts a question to the user and returns the answer; false also when nobody answers.
@@ -170,13 +171,15 @@ func (e *Env) search(a args) Result {
 		}
 	}
 	var b strings.Builder
+	pages := make([]string, 0, len(visible))
 	for _, h := range visible {
 		fmt.Fprintf(&b, "%s: %s\n", h.Path, h.Snippet)
+		pages = append(pages, h.Path)
 	}
 	if len(visible) == 0 {
 		b.WriteString("No page matches.")
 	}
-	return Result{Text: b.String(), Summary: fmt.Sprintf("Searched for %q, %d pages", a.Query, len(visible))}
+	return Result{Text: b.String(), Summary: fmt.Sprintf("Searched for %q, %d pages", a.Query, len(visible)), Pages: pages}
 }
 
 func clamp(v, lo, hi, def int) int {
@@ -212,7 +215,7 @@ func (e *Env) read(a args) Result {
 	if len(links) > 0 {
 		b.WriteString("\n\n[Pages linked from this page: " + strings.Join(links, ", ") + "]")
 	}
-	return Result{Text: b.String(), Summary: "Read " + a.Path, Citations: noteCitation(pg.Path)}
+	return Result{Text: b.String(), Summary: "Read " + a.Path, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}}
 }
 
 func (e *Env) create(a args) Result {
@@ -225,7 +228,7 @@ func (e *Env) create(a args) Result {
 	if err != nil {
 		return problem("Creating "+a.Name, err)
 	}
-	return Result{Text: "Created " + pg.Path, Summary: "Created " + pg.Path, Changed: true, Citations: noteCitation(pg.Path)}
+	return Result{Text: "Created " + pg.Path, Summary: "Created " + pg.Path, Changed: true, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}}
 }
 
 // ensureCreateParents validates the full target path and creates missing parent pages after verifying that
@@ -277,7 +280,7 @@ func (e *Env) write(a args) Result {
 	if _, err := e.Notes.SaveAs(e.Actor, a.Path, a.Text, pg.Rev); err != nil {
 		return problem("Writing "+a.Path, err)
 	}
-	return Result{Text: "Wrote " + a.Path, Summary: "Wrote " + a.Path, Changed: true, Citations: noteCitation(pg.Path)}
+	return Result{Text: "Wrote " + a.Path, Summary: "Wrote " + a.Path, Changed: true, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}}
 }
 
 // shrink says how much a rewrite cuts, or "" when that is not much.
@@ -308,7 +311,7 @@ func (e *Env) appendTo(a args) Result {
 	if _, err := e.Notes.SaveAs(e.Actor, a.Path, text+strings.TrimRight(a.Text, "\n")+"\n", pg.Rev); err != nil {
 		return problem("Adding to "+a.Path, err)
 	}
-	return Result{Text: "Added to " + a.Path, Summary: "Added to " + a.Path, Changed: true, Citations: noteCitation(pg.Path)}
+	return Result{Text: "Added to " + a.Path, Summary: "Added to " + a.Path, Changed: true, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}}
 }
 
 func (e *Env) rename(a args) Result {
@@ -319,7 +322,7 @@ func (e *Env) rename(a args) Result {
 	if err != nil {
 		return problem("Renaming "+a.Path, err)
 	}
-	return Result{Text: "Renamed to " + to + ". Links were updated.", Summary: "Renamed " + a.Path + " to " + to, Changed: true}
+	return Result{Text: "Renamed to " + to + ". Links were updated.", Summary: "Renamed " + a.Path + " to " + to, Changed: true, Pages: []string{a.Path, to}}
 }
 
 func (e *Env) move(a args) Result {
@@ -333,7 +336,7 @@ func (e *Env) move(a args) Result {
 	if err != nil {
 		return problem("Moving "+a.Path, err)
 	}
-	return Result{Text: "Moved to " + to + ". Links were updated.", Summary: "Moved " + a.Path + " to " + to, Changed: true}
+	return Result{Text: "Moved to " + to + ". Links were updated.", Summary: "Moved " + a.Path + " to " + to, Changed: true, Pages: []string{a.Path, to}}
 }
 
 func (e *Env) link(a args) Result {
@@ -360,7 +363,11 @@ func (e *Env) link(a args) Result {
 	}
 	label = strings.NewReplacer("[", "(", "]", ")", "\n", " ").Replace(label)
 	line := "[" + label + "](" + notes.Relative(from, to) + ")"
-	return e.appendTo(args{Path: a.From, Text: line}).withSummary("Linked " + a.From + " to " + a.To)
+	res := e.appendTo(args{Path: a.From, Text: line}).withSummary("Linked " + a.From + " to " + a.To)
+	if !res.Failed {
+		res.Pages = append(res.Pages, strings.Join(to, "/"))
+	}
+	return res
 }
 
 type attachNoteReq struct {
@@ -419,13 +426,14 @@ func attachSourceToNote(req attachNoteReq) Result {
 	}
 	_ = req.sources.RecordUse(src.ID, sources.Use{Kind: "note", Ref: pg.Path, Title: pg.Name})
 	if !changed {
-		return Result{Text: src.Name + " is already attached to " + pg.Path, Summary: src.Name + " already attached to " + pg.Path}
+		return Result{Text: src.Name + " is already attached to " + pg.Path, Summary: src.Name + " already attached to " + pg.Path, Pages: []string{pg.Path}}
 	}
 	return Result{
 		Text:           "Attached " + src.Name + " to " + pg.Path,
 		Summary:        "Attached " + src.Name + " to " + pg.Path,
 		Changed:        true,
 		ChangedDomains: []string{DomainNote},
+		Pages:          []string{pg.Path},
 	}
 }
 
@@ -454,5 +462,5 @@ func (e *Env) remove(a args) Result {
 		return problem("Deleting "+a.Path, err)
 	}
 	e.deleted += pages
-	return Result{Text: "Deleted " + a.Path, Summary: fmt.Sprintf("Deleted %s (%d pages)", a.Path, pages), Changed: true}
+	return Result{Text: "Deleted " + a.Path, Summary: fmt.Sprintf("Deleted %s (%d pages)", a.Path, pages), Changed: true, Pages: []string{a.Path}}
 }

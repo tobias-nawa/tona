@@ -32,16 +32,8 @@ func (s *Store) Get(id string) (Todo, error) {
 func (s *Store) Create(in CreateInput) (Todo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var count int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM todos WHERE dismissed = 0`).Scan(&count); err != nil {
+	if err := s.checkMaxTodosLocked(); err != nil {
 		return Todo{}, err
-	}
-	limit := s.maxTodos
-	if limit <= 0 {
-		limit = MaxTodos
-	}
-	if count >= limit {
-		return Todo{}, ErrTooMany
 	}
 	now := s.now()
 	existingLists, err := s.listNamesLocked()
@@ -243,40 +235,73 @@ func (s *Store) Delete(id string) error {
 	return nil
 }
 
-// Restore restores a previously deleted manual todo or undismisses a virtual todo.
-func (s *Store) Restore(t Todo) (Todo, error) {
-	if strings.TrimSpace(t.ID) == "" {
-		return Todo{}, ErrInvalid
+func (s *Store) checkMaxTodosLocked() error {
+	var count int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM todos WHERE dismissed = 0 AND deleted_at = ''`).Scan(&count); err != nil {
+		return err
 	}
+	limit := s.maxTodos
+	if limit <= 0 {
+		limit = MaxTodos
+	}
+	if count >= limit {
+		return ErrTooMany
+	}
+	return nil
+}
+
+// Restore restores a previously deleted manual todo or undismisses a virtual todo from its stored row.
+func (s *Store) Restore(t Todo) (Todo, error) {
+	if err := validateRestoreInput(t); err != nil {
+		return Todo{}, err
+	}
+	id := strings.TrimSpace(t.ID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
+	row, exists, err := s.loadStoredByIDLocked(id, now)
+	if err != nil {
+		return Todo{}, err
+	}
+	if !exists || (!row.dismissed && row.todo.DeletedAt == "") {
+		return Todo{}, ErrNotFound
+	}
+	if row.todo.Scope == ScopeLocal || !s.isVirtualRowVisibleLocked(row, now) {
+		return Todo{}, ErrLocalHidden
+	}
+	if err := s.checkMaxTodosLocked(); err != nil {
+		return Todo{}, err
+	}
+	return s.restoreStoredRowLocked(row.todo, now)
+}
+
+func (s *Store) restoreStoredRowLocked(cur Todo, now time.Time) (Todo, error) {
 	ts := now.UTC().Format(syncpkg.FixedNanoLayout)
-	t.UpdatedAt = now
-	t.DeletedAt = ""
-	if t.CreatedAt.IsZero() {
-		t.CreatedAt = now
+	cur.UpdatedAt = now
+	cur.DeletedAt = ""
+	if cur.CreatedAt.IsZero() {
+		cur.CreatedAt = now
 	}
-	if t.Scope == "" {
-		t.Scope = ScopeShared
+	if cur.Scope == "" {
+		cur.Scope = ScopeShared
 	}
-	if t.SortKey == "" || !syncpkg.Valid(t.SortKey) {
-		sk, err := s.resolveCreateSortKeyLocked(t.ID, "", ts, now)
+	if cur.SortKey == "" || !syncpkg.Valid(cur.SortKey) {
+		sk, err := s.resolveCreateSortKeyLocked(cur.ID, "", ts, now)
 		if err != nil {
 			return Todo{}, err
 		}
-		t.SortKey = sk
+		cur.SortKey = sk
 	}
-	t.FieldClocks = cloneClocks(t.FieldClocks)
-	t.FieldClocks["deleted_at"] = ts
-	t.DueBucket, t.DueLabel = BucketForDate(t.DueDate, now)
-	if err := s.persistTodoTxLocked(&t, false, now); err != nil {
+	cur.FieldClocks = cloneClocks(cur.FieldClocks)
+	cur.FieldClocks["deleted_at"] = ts
+	cur.DueBucket, cur.DueLabel = BucketForDate(cur.DueDate, now)
+	if err := s.persistTodoTxLocked(&cur, false, now); err != nil {
 		return Todo{}, err
 	}
-	if t.SourceKind == SourceNote || t.SourceKind == SourceDoc {
+	if isVirtualTodo(cur) {
 		s.invalidateVirtSyncLocked()
 	}
-	return t, nil
+	return cur, nil
 }
 
 // CreateList adds a named user list if it does not already exist.

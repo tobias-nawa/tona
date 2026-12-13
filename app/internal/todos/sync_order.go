@@ -23,30 +23,47 @@ type idSortKey struct {
 	key string
 }
 
-func (s *Store) activeSortKeysLocked(excludeID string) ([]idSortKey, error) {
+func (s *Store) activeSortKeysLocked(excludeID string, now time.Time) ([]idSortKey, error) {
 	rows, err := s.db.Query(
-		`SELECT id, sort_key FROM todos WHERE deleted_at = '' AND dismissed = 0 AND scope != ? AND sort_key != '' ORDER BY sort_key ASC, id ASC`,
+		`SELECT id, sort_key, source_kind, source_ref, scope FROM todos WHERE deleted_at = '' AND dismissed = 0 AND scope != ? AND sort_key != '' ORDER BY sort_key ASC, id ASC`,
 		ScopeLocal,
 	)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []idSortKey
+	type cand struct {
+		item idSortKey
+		row  storedRow
+	}
+	var cands []cand
 	for rows.Next() {
-		var item idSortKey
-		if err := rows.Scan(&item.id, &item.key); err != nil {
+		var c cand
+		if err := rows.Scan(&c.item.id, &c.item.key, &c.row.todo.SourceKind, &c.row.todo.SourceRef, &c.row.todo.Scope); err != nil {
+			_ = rows.Close()
 			return nil, err
 		}
-		if item.id != excludeID {
-			out = append(out, item)
+		c.row.todo.ID = c.item.id
+		if c.item.id != excludeID {
+			cands = append(cands, c)
 		}
 	}
-	return out, rows.Err()
+	rowsErr := rows.Err()
+	_ = rows.Close()
+	if rowsErr != nil {
+		return nil, rowsErr
+	}
+	out := make([]idSortKey, 0, len(cands))
+	for _, c := range cands {
+		if !s.isVirtualRowVisibleLocked(c.row, now) {
+			continue
+		}
+		out = append(out, c.item)
+	}
+	return out, nil
 }
 
 func (s *Store) resolveCreateSortKeyLocked(selfID, requested, ts string, now time.Time) (string, error) {
-	active, err := s.activeSortKeysLocked(selfID)
+	active, err := s.activeSortKeysLocked(selfID, now)
 	if err != nil {
 		return "", err
 	}
@@ -106,7 +123,7 @@ func (s *Store) resolveCollisionKeyLocked(candidate string, active []idSortKey, 
 }
 
 func (s *Store) resolveReorderSortKeyLocked(selfID string, p SyncReorderPayload, ts string, now time.Time) (string, error) {
-	active, err := s.activeSortKeysLocked(selfID)
+	active, err := s.activeSortKeysLocked(selfID, now)
 	if err != nil {
 		return "", err
 	}

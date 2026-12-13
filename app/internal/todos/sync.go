@@ -207,7 +207,7 @@ func (s *Store) syncTodosDeltaBounded(since, maxRev int64) ([]Todo, error) {
 		s.mu.Unlock()
 		return nil, err
 	}
-	outMap := map[string]Todo{}
+	var scanned []storedRow
 	for rows.Next() {
 		r, err := scanStoredRow(rows, now)
 		if err != nil {
@@ -215,13 +215,20 @@ func (s *Store) syncTodosDeltaBounded(since, maxRev int64) ([]Todo, error) {
 			s.mu.Unlock()
 			return nil, err
 		}
-		outMap[r.todo.ID] = r.todo
+		scanned = append(scanned, r)
 	}
 	rowsErr := rows.Err()
 	_ = rows.Close()
 	if rowsErr != nil {
 		s.mu.Unlock()
 		return nil, rowsErr
+	}
+	outMap := make(map[string]Todo, len(scanned))
+	for _, r := range scanned {
+		if !s.isVirtualRowVisibleLocked(r, now) {
+			continue
+		}
+		outMap[r.todo.ID] = r.todo
 	}
 	liveRevs, gone, vErr := s.virtualTodoDeltasLocked(since, maxRev)
 	s.mu.Unlock()

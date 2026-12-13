@@ -13,6 +13,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/sources"
+	"github.com/tobias-nawa/tona/app/internal/todos"
 )
 
 func (s *api) scopeRoutes(r RouteRegistrar) {
@@ -129,6 +130,9 @@ func (s *api) setDocumentScope(w http.ResponseWriter, r *http.Request) {
 		if s.cfg.Knowledge != nil {
 			_ = s.cfg.Knowledge.PurgeDocument(doc.ID)
 		}
+		if s.cfg.Todos != nil {
+			_ = s.cfg.Todos.PurgeVirtualSource(todos.SourceDoc, doc.ID)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"document": doc})
 }
@@ -146,8 +150,13 @@ func (s *api) setNoteScope(w http.ResponseWriter, r *http.Request) {
 		path = strings.TrimSpace(body.Path)
 	}
 	pg, err := s.cfg.Notes.SetScope(path, body.Scope)
-	if err == nil && pg.Scope == "local" && s.cfg.Knowledge != nil {
-		_ = s.cfg.Knowledge.PurgeNote(pg.Path)
+	if err == nil && pg.Scope == "local" {
+		if s.cfg.Knowledge != nil {
+			_ = s.cfg.Knowledge.PurgeNote(pg.Path)
+		}
+		if s.cfg.Todos != nil {
+			_ = s.cfg.Todos.PurgeVirtualSource(todos.SourceNote, pg.Path)
+		}
 	}
 	reply(w, http.StatusOK, pg, err)
 }

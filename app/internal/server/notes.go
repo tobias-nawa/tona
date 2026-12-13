@@ -12,6 +12,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 	"github.com/tobias-nawa/tona/app/internal/syncstore"
+	"github.com/tobias-nawa/tona/app/internal/todos"
 )
 
 // maxNoteBody: a page of notes.MaxNoteBytes can grow six-fold in JSON (\u00XX), plus the envelope. The text is
@@ -73,12 +74,21 @@ func (s *api) noteSave(w http.ResponseWriter, r *http.Request) {
 	}
 	pg, err := s.cfg.Notes.Save(b.Path, b.Text, b.Rev)
 	if err == nil {
-		if pg.Scope == notes.ScopeLocal && s.cfg.Knowledge != nil {
-			_ = s.cfg.Knowledge.PurgeNote(pg.Path)
+		if pg.Scope == notes.ScopeLocal {
+			s.purgeLocalNoteDerived(pg.Path)
 		}
 		s.attachNoteSyncRev(&pg)
 	}
 	reply(w, http.StatusOK, pg, err)
+}
+
+func (s *api) purgeLocalNoteDerived(path string) {
+	if s.cfg.Knowledge != nil {
+		_ = s.cfg.Knowledge.PurgeNote(path)
+	}
+	if s.cfg.Todos != nil {
+		_ = s.cfg.Todos.PurgeVirtualSource(todos.SourceNote, path)
+	}
 }
 
 func (s *api) attachNoteSyncRev(pg *notes.Page) {
@@ -155,6 +165,9 @@ func (s *api) noteRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	pg, err := s.cfg.Notes.RestoreVersion(b.Path, b.Version)
 	if err == nil {
+		if pg.Scope == notes.ScopeLocal {
+			s.purgeLocalNoteDerived(pg.Path)
+		}
 		s.attachNoteSyncRev(&pg)
 	}
 	reply(w, http.StatusOK, pg, err)

@@ -66,6 +66,9 @@ func (s *Store) ApplySyncUpsert(entityID string, p SyncTodoPayload, clientTS str
 		return Todo{}, err
 	}
 	if exists {
+		if !s.isVirtualRowVisibleLocked(row, now) {
+			return Todo{}, ErrLocalHidden
+		}
 		return s.mergeExistingSyncTodoLocked(row, p, clientTS, true, now)
 	}
 	if !ValidClientID(id) {
@@ -156,12 +159,110 @@ func (s *Store) ApplySyncPatch(entityID string, p SyncTodoPayload, clientTS stri
 	return s.mergeExistingSyncTodoLocked(row, p, clientTS, false, now)
 }
 
+func isVirtualTodo(t Todo) bool {
+	return t.SourceKind == SourceNote || t.SourceKind == SourceDoc ||
+		strings.HasPrefix(t.ID, "note:") || strings.HasPrefix(t.ID, "doc:")
+}
+
+func (s *Store) isVirtualRowVisibleLocked(row storedRow, now time.Time) bool {
+	if !isVirtualTodo(row.todo) {
+		return true
+	}
+	if row.todo.Scope == ScopeLocal {
+		return false
+	}
+	if row.todo.SourceKind == SourceDoc || strings.HasPrefix(row.todo.ID, "doc:") {
+		docID := row.todo.SourceRef
+		if strings.HasPrefix(row.todo.ID, "doc:") {
+			docID = strings.TrimPrefix(row.todo.ID, "doc:")
+		}
+		_, ok := findDocumentTodoByID(s.docs, docID, now)
+		return ok
+	}
+	_, ok := s.findNoteTodoByID(s.notes, row.todo.ID, row.todo.SourceRef, now)
+	return ok
+}
+
+// PurgeVirtualSource deletes persisted override rows for a note (including child pages) or document
+// that switched to scope=local, and invalidates the virtual sync cache so the next pull emits tombstones.
+func (s *Store) PurgeVirtualSource(sourceKind, sourceRef string) error {
+	ref := strings.TrimSpace(sourceRef)
+	if ref == "" {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var err error
+	switch sourceKind {
+	case SourceDoc:
+		_, err = s.db.Exec(
+			`DELETE FROM todos WHERE id = ? OR (source_kind = ? AND source_ref = ?)`,
+			docTodoID(ref), SourceDoc, ref,
+		)
+	case SourceNote:
+		err = s.purgeVirtualNoteSourceLocked(strings.Trim(ref, "/"))
+	default:
+		return nil
+	}
+	if err == nil {
+		s.invalidateVirtSyncLocked()
+	}
+	return err
+}
+
+func (s *Store) purgeVirtualNoteSourceLocked(pagePath string) error {
+	if pagePath == "" {
+		return nil
+	}
+	rows, err := s.db.Query(`SELECT id, source_ref FROM todos WHERE source_kind = ?`, SourceNote)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id, srcRef string
+		if err := rows.Scan(&id, &srcRef); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if noteRefMatchesPath(srcRef, pagePath) {
+			ids = append(ids, id)
+		}
+	}
+	rowsErr := rows.Err()
+	_ = rows.Close()
+	if rowsErr != nil || len(ids) == 0 {
+		return rowsErr
+	}
+	return s.withImmediateTxLocked(func(q sqlExecer) error {
+		for _, id := range ids {
+			if _, err := q.Exec(`DELETE FROM todos WHERE id = ?`, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func noteRefMatchesPath(sourceRef, targetPath string) bool {
+	pagePath, _, ok := parseNoteRef(sourceRef)
+	if !ok {
+		return false
+	}
+	pLow := strings.ToLower(strings.Trim(pagePath, "/"))
+	tLow := strings.ToLower(strings.Trim(targetPath, "/"))
+	return pLow == tLow || strings.HasPrefix(pLow, tLow+"/")
+}
+
 func (s *Store) resolveSyncTargetLocked(id string, now time.Time) (storedRow, error) {
 	row, exists, err := s.loadStoredByIDLocked(id, now)
 	if err != nil {
 		return storedRow{}, err
 	}
 	if exists {
+		if !s.isVirtualRowVisibleLocked(row, now) {
+			return storedRow{}, ErrLocalHidden
+		}
 		return row, nil
 	}
 	virt, err := s.getByIDLocked(id, now)

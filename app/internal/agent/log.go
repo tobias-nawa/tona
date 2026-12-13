@@ -36,6 +36,9 @@ type Msg struct {
 	Changed   bool              `json:"changed,omitempty"` // a call that changed pages
 	Failed    bool              `json:"failed,omitempty"`
 	Stopped   bool              `json:"stopped,omitempty"`
+	Page      string            `json:"page,omitempty"`
+	Scope     string            `json:"scope,omitempty"`
+	Pages     []string          `json:"pages,omitempty"`
 	Time      time.Time         `json:"time"`
 }
 
@@ -168,7 +171,10 @@ type View struct {
 
 // Views returns the conversation for the page.
 func (h *History) Views() []View {
-	msgs := h.Messages()
+	return viewsFromMessages(h.Messages())
+}
+
+func viewsFromMessages(msgs []Msg) []View {
 	out := make([]View, 0, len(msgs))
 	for _, m := range msgs {
 		v := View{Role: m.Role, Content: m.Content, Reasoning: m.Reasoning, Summary: m.Summary, Task: m.Task,
