@@ -73,8 +73,9 @@ LLM_TEXT = re.compile(
     re.IGNORECASE,
 )
 ON_KEY = re.compile(r"^(\s*)['\"]?on['\"]?\s*:(.*)$")
-TARGET_TRIGGER_KEY = re.compile(r"^\s*(?:-\s+)?['\"]?pull_request_target['\"]?\s*(?::|$)")
-TARGET_TRIGGER_WORD = re.compile(r"\bpull_request_target\b")
+TARGET_TRIGGERS = frozenset({"pull_request_target", "workflow_run"})
+TARGET_TRIGGER_KEY = re.compile(r"^\s*(?:-\s+)?['\"]?(?:pull_request_target|workflow_run)['\"]?\s*(?::|$)")
+TARGET_TRIGGER_WORD = re.compile(r"\b(?:pull_request_target|workflow_run)\b")
 PULL_REQUEST_HEAD = re.compile(
     r"\bpull_request(?:['\"]\s*\])?(?:\.head\b|\s*\[\s*['\"]head['\"]\s*\])"
     r"|\bgithub(?:\.head_ref\b|\s*\[\s*['\"]head_ref['\"]\s*\])"
@@ -89,7 +90,7 @@ BLOCK_SCALAR_HEAD = re.compile(r"^[|>](?:[+-]?\d*|\d*[+-]?)(?:\s+#.*)?$")
 MSG_STATUSES = "`statuses: write` (or write-all); only a maintainer posts commit statuses"
 MSG_SELF_HOSTED = "self-hosted runner; use GitHub-hosted runners for code from pull requests"
 MSG_LLM = "sends repository or pull request content to an LLM service; no model runs in CI"
-MSG_PR_HEAD = "a `pull_request_target` workflow must not touch the head of the pull request"
+MSG_PR_HEAD = "a `pull_request_target` or `workflow_run` workflow must not touch the head of the pull request"
 MSG_EVENT_RUN = "github.event.* inside `run:`; pass it through `env:` and use the variable"
 
 
@@ -161,7 +162,7 @@ def _find_event_expressions(text: str) -> list[int]:
 
 
 def has_target_trigger(lines: list[str], in_run: set[int]) -> bool:
-    """Whether the workflow declares `pull_request_target` in scalar, sequence, or mapping form."""
+    """Whether the workflow declares `pull_request_target` or `workflow_run` in scalar, sequence, or mapping form."""
     i = 0
     while i < len(lines):
         if i in in_run:
@@ -385,11 +386,11 @@ def _yaml_has_target_trigger(doc: dict[object, object]) -> bool:
         if key not in doc:
             continue
         val = doc[key]
-        if isinstance(val, str) and val == "pull_request_target":
+        if isinstance(val, str) and val in TARGET_TRIGGERS:
             return True
-        if isinstance(val, list) and any(x == "pull_request_target" for x in val):
+        if isinstance(val, list) and any(x in TARGET_TRIGGERS for x in val):
             return True
-        if isinstance(val, dict) and "pull_request_target" in val:
+        if isinstance(val, dict) and any(t in val for t in TARGET_TRIGGERS):
             return True
     return False
 

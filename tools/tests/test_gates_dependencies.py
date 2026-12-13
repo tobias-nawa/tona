@@ -448,3 +448,31 @@ def test_cmake_balanced_parens_skip_quoted_and_nested_parens():
     assert len(problems) == 2
     assert any("evil_q" in p for p in problems)
     assert any("evil_nest" in p for p in problems)
+
+
+def test_cmake_comment_stripper_respects_strings_and_bracket_literals():
+    text = (
+        'set(NOTE "#[[")\n'
+        "FetchContent_Declare(evil_after_str GIT_REPOSITORY https://x GIT_TAG main)\n"
+        'set(ESC "a \\" #[[ \\\\")\n'
+        "ExternalProject_Add(evil_after_esc GIT_REPOSITORY https://x GIT_TAG main)\n"
+        'set(INLINE "a # b") FetchContent_Declare(evil_same_line GIT_REPOSITORY https://x GIT_TAG main)\n'
+        'FetchContent_Declare(evil_url_hash URL "https://x/a#frag" GIT_REPOSITORY https://x GIT_TAG main)\n'
+        "set(BRACKET [=[ #[[ ]=])\n"
+        "FetchContent_Declare(evil_after_bracket GIT_REPOSITORY https://x GIT_TAG main)\n"
+        f"#[=[\nFetchContent_Declare(real_comment GIT_REPOSITORY https://x GIT_TAG main)\n]=]\n"
+        f"# FetchContent_Declare(real_line_comment GIT_REPOSITORY https://x GIT_TAG main)\n"
+        f"FetchContent_Declare(good_pinned GIT_REPOSITORY https://x GIT_TAG {SHA})\n"
+    )
+    names, problems = dependencies.cmake_file("CMakeLists.txt", text)
+    assert names == [
+        "evil_after_str",
+        "evil_after_esc",
+        "evil_same_line",
+        "evil_url_hash",
+        "evil_after_bracket",
+        "good_pinned",
+    ]
+    assert len(problems) == 5
+    for expected in ("evil_after_str", "evil_after_esc", "evil_same_line", "evil_url_hash", "evil_after_bracket"):
+        assert any(expected in p for p in problems)

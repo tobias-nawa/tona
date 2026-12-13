@@ -49,6 +49,7 @@ EXECUTED = [
     (r"(^|/)\.?justfile$", "justfile (task runner commands)"),
     (r"^\.github/", "GitHub repository configuration, workflow, or template"),
     (r"^engine/layers\.toml$", "code gate or linter configuration"),
+    (r"^engine/cmake/hardening\.cmake$", "release binary hardening CMake configuration"),
     (
         r"(^|/)(\.clang-tidy|[._]clang-format|\.?ruff\.toml|pyproject\.toml)$",
         "code gate or linter configuration",
@@ -68,6 +69,12 @@ EXECUTED = [
     (r"^scripts/sync-labels\.sh$", "repository label sync script"),
     (r"^mobile/android/gradlew(\.bat)?$", "Android Gradle wrapper script"),
     (r"^mobile/android/gradle/wrapper/", "Android Gradle wrapper configuration or jar"),
+    (r"^mobile/android/(app/)?build\.gradle\.kts$", "Android Gradle build script"),
+    (r"^mobile/android/(settings\.gradle\.kts|gradle\.properties)$", "Android Gradle settings or properties"),
+    (
+        r"^mobile/ios/(project\.yml|Package\.swift|ExportOptions-AppStore\.plist)$",
+        "iOS build or App Store export config",
+    ),
     (r"^toolchain/", "pinned toolchain manifest or lockfile"),
     (r"^tools/gates/", "code gate script"),
     (r"^tools/tests/(conftest\.py|requirements\.txt)$", "test harness fixture or pinned test requirements"),

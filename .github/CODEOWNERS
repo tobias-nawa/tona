@@ -32,6 +32,7 @@ SKILL.md                                   @tobias-nawa
 /tools/gen_app_icons.py                    @tobias-nawa
 /.pre-commit-config.yaml                   @tobias-nawa
 /engine/layers.toml                        @tobias-nawa
+/engine/cmake/hardening.cmake              @tobias-nawa
 /scripts/ci-*.sh                           @tobias-nawa
 /scripts/ci-windows-toolchain.ps1          @tobias-nawa
 /scripts/pr-base.sh                        @tobias-nawa
@@ -40,6 +41,14 @@ SKILL.md                                   @tobias-nawa
 /mobile/android/gradlew                    @tobias-nawa
 /mobile/android/gradlew.bat                @tobias-nawa
 /mobile/android/gradle/wrapper/            @tobias-nawa
+/mobile/android/build.gradle.kts           @tobias-nawa
+/mobile/android/app/build.gradle.kts       @tobias-nawa
+/mobile/android/settings.gradle.kts        @tobias-nawa
+/mobile/android/gradle.properties          @tobias-nawa
+/mobile/android/gradle/libs.versions.toml  @tobias-nawa
+/mobile/ios/project.yml                    @tobias-nawa
+/mobile/ios/Package.swift                  @tobias-nawa
+/mobile/ios/ExportOptions-AppStore.plist   @tobias-nawa
 
 # Updates, installation, releases and the toolchain pins: what users run and what signs it
 /engine/update/                            @tobias-nawa

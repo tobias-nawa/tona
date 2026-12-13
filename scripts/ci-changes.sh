@@ -62,7 +62,7 @@ platform() {
 classify() {
     local f=$1
     case "$f" in
-        .github/workflows/* | .github/codeql/* | .pre-commit-config.yaml | scripts/ci-changes.sh | scripts/github-setup.sh | scripts/ci-windows-toolchain.ps1 | scripts/pr-base.sh | scripts/ci-openssl4.sh | tools/check_hardening.py | tools/gates/*)
+        .github/workflows/* | .github/codeql/* | .pre-commit-config.yaml | engine/cmake/hardening.cmake | scripts/ci-changes.sh | scripts/github-setup.sh | scripts/ci-windows-toolchain.ps1 | scripts/pr-base.sh | scripts/ci-openssl4.sh | tools/check_hardening.py | tools/gates/*)
             on[ci]=true ;;
     esac
     case "$f" in
@@ -90,6 +90,7 @@ classify() {
     # Other non-doc paths can still be read by a Python test or gate.
     case "$f" in
         mobile/*) on[mobile]=true; return ;;
+        engine/*/tests/*) on[shared]=true on[py]=true; return ;;
         docs/* | research/* | communication/* | *.md | LICENSE | release/licenses/*) return ;;
         tools/* | bench/* | app/* | data/contracts/* | .github/* | .agents/* | .claude/* | .gitattributes | .gitignore | .aider.conf.yml | .clangd | pyproject.toml | ruff.toml)
             on[py]=true; return ;;
