@@ -188,6 +188,16 @@ def separate_program(path: str) -> Verdict | None:
     return None
 
 
+def is_cmake_path(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    return name == "CMakeLists.txt" or name.endswith(".cmake")
+
+
+def is_hip_cmake(path: str) -> bool:
+    """HIP-only CMake files whose effect a Linux HIP configure in select_cmake.py can decide."""
+    return path.startswith("engine/backends/hip/") and is_cmake_path(path)
+
+
 def outside_engine(path: str) -> Verdict | None:
     """Rules for files that are not engine sources; None when the path belongs to the engine."""
     if (separate := separate_program(path)) is not None:
@@ -195,7 +205,7 @@ def outside_engine(path: str) -> Verdict | None:
     if path in TRIGGER_FILES or path.startswith(TRIGGER_PREFIXES):
         return everything(path, "steers the build or feeds the golden runs")
     name = path.rsplit("/", 1)[-1]
-    if (name == "CMakeLists.txt" or name.endswith(".cmake")) and not path.startswith(("installer/", "engine/")):
+    if is_cmake_path(path) and not path.startswith(("installer/", "engine/")):
         return everything(path, "build definition outside the engine")
     if path.startswith(DOC_PREFIXES) or path in DOC_FILES or name.endswith(".md"):
         return Verdict(path, "documentation or repository metadata: gates only", cls="C0")
@@ -262,8 +272,7 @@ def _engine_profile_scope(path: str) -> tuple[str, str | None]:
         return ("backend", backend) if backend in BACKEND_PROFILES else ("none", None)
     if path.startswith(SHARED_ENGINE_PREFIXES + SHARED_ENGINE_APPS + ("engine/third_party/",)):
         return ("shared", None)
-    name = path.rsplit("/", 1)[-1]
-    if name == "CMakeLists.txt" or name.endswith(".cmake"):
+    if is_cmake_path(path):
         return ("all", None)
     return ("none", None)
 
@@ -281,7 +290,7 @@ def _collect_profile_scopes(paths: list[str], unchanged_cmake: frozenset[str]) -
     shared = False
     all_hw = False
     for path in paths:
-        if path in unchanged_cmake:
+        if path in unchanged_cmake and is_hip_cmake(path):
             continue
         scope, backend = classify_profile_scope(path)
         if scope == "backend" and backend:

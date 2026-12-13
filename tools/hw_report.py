@@ -33,6 +33,7 @@ UNKNOWN = "unknown"
 GIB = 1 << 30
 PCI_VENDORS = {0x1002: "AMD", 0x10DE: "NVIDIA", 0x8086: "Intel"}
 SAMPLE_SECONDS = 0.5  # long enough to see a busy process, short enough not to slow the report
+SECRET_ENV = re.compile(r"(?:^|_)(?:PASS(?:W(?:OR)?D|PHRASE)?|SECRET|TOKEN|KEY|CRED(?:ENTIALS?)?|O?AUTH)(?:_|$)", re.I)
 
 
 def run(cmd: list, timeout: int = 10) -> str:
@@ -252,7 +253,8 @@ def toolkit() -> dict:
 
 
 def tona_env() -> dict:
-    return {k: v for k, v in sorted(os.environ.items()) if k.startswith("TONA_")}
+    env = sorted(os.environ.items())
+    return {k: "<redacted>" if SECRET_ENV.search(k) else v for k, v in env if k.startswith("TONA_")}
 
 
 def cgroup_limits() -> dict:

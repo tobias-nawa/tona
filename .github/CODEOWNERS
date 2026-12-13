@@ -129,3 +129,5 @@ mcp.json                                   @tobias-nawa
 go.work                                    @tobias-nawa
 go.work.sum                                @tobias-nawa
 conftest.py                                @tobias-nawa
+AGENTS.override.md                         @tobias-nawa
+CLAUDE.local.md                            @tobias-nawa

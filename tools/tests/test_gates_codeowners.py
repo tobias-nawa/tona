@@ -55,6 +55,12 @@ def test_the_real_file_keeps_the_protected_paths_with_the_maintainer():
 @pytest.mark.parametrize(
     "path",
     [
+        "AGENTS.override.md",
+        "engine/AGENTS.override.md",
+        "engine/backends/cuda/AGENTS.override.md",
+        "CLAUDE.local.md",
+        "app/CLAUDE.local.md",
+        "engine/backends/cuda/CLAUDE.local.md",
         "GEMINI.md",
         "scripts/ci-changes.sh",
         "scripts/ci-main-health.sh",
@@ -181,7 +187,17 @@ def test_main_needs_the_file(repo, capsys):
 
 
 @pytest.mark.parametrize(
-    "path", ["AGENTS.MD", "Agents.md", "app/claude.md", "engine/core/GEMINI.MD", "engine/core/skill.md"]
+    "path",
+    [
+        "AGENTS.MD",
+        "Agents.md",
+        "AGENTS.OVERRIDE.md",
+        "engine/Agents.Override.md",
+        "app/claude.md",
+        "app/claude.local.md",
+        "engine/core/GEMINI.MD",
+        "engine/core/skill.md",
+    ],
 )
 def test_case_folded_agent_instruction_files_are_caught(path):
     assert codeowners.guarded([path]) == [path]
@@ -317,7 +333,13 @@ AGENT_CONFIG_SAMPLES = [
     "tools/check_hardening.py",
     "release/main.pub",
     "AGENTS.md",
+    "AGENTS.override.md",
+    "engine/AGENTS.override.md",
+    "engine/backends/cuda/AGENTS.override.md",
     "CLAUDE.md",
+    "CLAUDE.local.md",
+    "app/CLAUDE.local.md",
+    "engine/backends/cuda/CLAUDE.local.md",
     "GEMINI.md",
     ".agents/skills/x/SKILL.md",
     ".claude/skills/x/SKILL.md",
@@ -374,6 +396,8 @@ def test_every_agent_config_rule_is_exclusively_maintainer_owned_in_codeowners()
         "app/.husky/pre-commit",
         "app/.CLAUDE/settings.json",
         "app/.aider.conf.yml",
+        "app/CLAUDE.local.md",
+        "app/AGENTS.override.md",
     ],
 )
 def test_nested_agent_editor_and_hook_dirs_are_guarded_and_caught(path):
@@ -392,3 +416,15 @@ def test_root_prefixes_are_not_matched_when_nested():
         "app/mobile/android/buildSrc/example.kt",
     ):
         assert codeowners.guarded([path]) == []
+
+
+def test_pre_commit_hooks_cover_local_and_override_instruction_files():
+    import re
+
+    cfg = (Path(__file__).resolve().parents[2] / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    for hook_id in ("hidden-chars", "codeowners"):
+        m = re.search(rf"- id: {hook_id}\n(?:[^\n]*\n)*?\s+files:\s*(.+)", cfg)
+        assert m, f"missing files regex for {hook_id}"
+        pattern = re.compile(m.group(1).strip())
+        for path in ("CLAUDE.local.md", "app/CLAUDE.local.md", "AGENTS.override.md", "engine/AGENTS.override.md"):
+            assert pattern.search(path), f"{hook_id} files regex missed {path}"

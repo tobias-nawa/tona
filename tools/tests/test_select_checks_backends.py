@@ -37,5 +37,5 @@ def test_cuda_and_metal_sources_and_device_files_are_detected(monkeypatch) -> No
     monkeypatch.setattr(sc, "git", lambda *args: "/repo\n")
     for target in ("tona-gen", "tona-cuda-bench"):
         monkeypatch.setattr(sc.select_cmake, "changed_binaries", lambda repo, base, head, t=target: [t])
-        data = sc.plan_for([("M", "engine/CMakeLists.txt")], Path("build"), ("base", "head")).to_dict()
+        data = sc.plan_for([("M", "engine/backends/hip/CMakeLists.txt")], Path("build"), ("base", "head")).to_dict()
         assert data["class"] == "C5" and data["bit_exact"]

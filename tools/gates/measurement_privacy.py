@@ -9,10 +9,10 @@ names of programs that ran on the machine. The known leak is a "top" field (proc
 A name check over free text would flag the software we compare on purpose (llama.cpp, vkcube), so only the field is
 checked.
 
-Logs and notes under research/ and docs/ are public: an absolute home path (/home/<name>/, /Users/<name>/) names the
-person and the folder layout of the machine that produced them. Write <repo> for the checkout and ~ for the home.
-Agent scratchpad paths (/tmp/claude-<uid>/<encoded home>/<session>/) are refused the same way.
-Placeholder names of examples and tests (u, user, me, x, ci, runner, you) stay allowed.
+Logs and notes under research/ and docs/ are public: an absolute home path (/home/<name>/, /Users/<name>/,
+C:\\Users\\<name>\\) names the person and the folder layout of the machine that produced them. Write <repo> for the
+checkout and ~ for the home. Agent scratchpad paths (/tmp/claude-<uid>/<encoded home>/<session>/) are refused the same
+way. Placeholder names of examples and tests (u, user, me, x, ci, runner, you) stay allowed.
 """
 
 import json
@@ -25,7 +25,12 @@ PREFIX = "research/measurements/"
 FORBIDDEN_KEYS = ("top",)
 PATH_PREFIXES = ("research/", "docs/")
 TEXT_SUFFIXES = (".md", ".txt", ".log", ".out", ".json", ".jsonl", ".toml", ".tsv", ".csv", ".yml", ".yaml", ".sh")
-HOME_PATH = re.compile(r"/(?:home|Users)/([A-Za-z0-9][A-Za-z0-9._-]*)/")
+HOME_PATH = re.compile(r"(?<![A-Za-z]:)/(?:home|Users)/([A-Za-z0-9][A-Za-z0-9._-]*)/")
+WIN_HOME_PATH = re.compile(
+    r"(?<![A-Za-z0-9_])[A-Za-z]:(?:\\\\|[\\/])Users(?:\\\\|[\\/])([A-Za-z0-9][A-Za-z0-9._-]*)"
+    r"(?:\\\\|[\\/]|(?![A-Za-z0-9._-]))",
+    re.IGNORECASE,
+)
 SCRATCH_PATH = re.compile(r"/tmp/claude-[0-9]+/")
 PLACEHOLDERS = {"u", "user", "me", "x", "ci", "runner", "you", "name", "username"}
 
@@ -39,7 +44,12 @@ def bad_keys(line: str) -> list[str]:
 
 
 def home_paths(line: str) -> list[str]:
-    found = [m.group(0) for m in HOME_PATH.finditer(line) if m.group(1) not in PLACEHOLDERS]
+    found = [
+        m.group(0)
+        for pattern in (HOME_PATH, WIN_HOME_PATH)
+        for m in pattern.finditer(line)
+        if m.group(1).lower() not in PLACEHOLDERS
+    ]
     # an agent scratchpad path carries the home path and a session id in its folder names
     return found + [m.group(0) for m in SCRATCH_PATH.finditer(line)]
 

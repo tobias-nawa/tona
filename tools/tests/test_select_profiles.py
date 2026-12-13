@@ -151,12 +151,25 @@ def test_trigger_files_and_changed_cmake_select_all_profiles(monkeypatch, patche
 
     monkeypatch.setattr(sc, "git", lambda *args: "/repo\n")
     monkeypatch.setattr(sc.select_cmake, "changed_binaries", lambda repo, base, head: [])
-    unchanged = sc.plan_for([("M", "engine/CMakeLists.txt")], Path("build"), ("base", "head")).to_dict()
+    unchanged = sc.plan_for([("M", "engine/backends/hip/unit_tests.cmake")], Path("build"), ("base", "head")).to_dict()
     assert unchanged["profiles"] == [] and unchanged["hw_statuses"] == []
 
+    # Shared and non-HIP CMake files are never suppressed by a HIP-only configure
+    shared_cmake = sc.plan_for([("M", "engine/CMakeLists.txt")], Path("build"), ("base", "head")).to_dict()
+    assert shared_cmake["profiles"] == ALL_PROFILES and shared_cmake["hw_statuses"] == ALL_HW_STATUSES
+    cuda_cmake = sc.plan_for([("M", "engine/backends/cuda/CMakeLists.txt")], Path("build"), ("base", "head")).to_dict()
+    assert cuda_cmake["profiles"] == ["cuda-sm89", "cuda-sm120"]
+    metal_cmake = sc.plan_for(
+        [("M", "engine/backends/metal/CMakeLists.txt")], Path("build"), ("base", "head")
+    ).to_dict()
+    assert metal_cmake["profiles"] == ["metal-m1max"]
+    assert rules.profile_plan(
+        ["engine/backends/cuda/CMakeLists.txt"], unchanged_cmake=frozenset({"engine/backends/cuda/CMakeLists.txt"})
+    ).profiles == ["cuda-sm89", "cuda-sm120"]
+
     monkeypatch.setattr(sc.select_cmake, "changed_binaries", lambda repo, base, head: ["tona-server"])
-    changed = sc.plan_for([("M", "engine/CMakeLists.txt")], Path("build"), ("base", "head")).to_dict()
-    assert changed["profiles"] == ALL_PROFILES and changed["hw_statuses"] == ALL_HW_STATUSES
+    changed = sc.plan_for([("M", "engine/backends/hip/CMakeLists.txt")], Path("build"), ("base", "head")).to_dict()
+    assert changed["profiles"] == ["hip-gfx1200"] and changed["hw_statuses"] == ["hw/hip-gfx1200"]
 
 
 def test_render_prints_profiles_statuses_and_counter_candidate(patched_graph):
