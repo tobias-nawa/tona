@@ -7,8 +7,11 @@ import androidx.annotation.StringRes
 import dev.tona.mobile.R
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
+import okhttp3.OkHttpClient
 import okhttp3.Response
 import java.io.IOException
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 class TonaApiException(
     val code: Int,
@@ -20,6 +23,41 @@ class TonaApiException(
             ?: message.orEmpty()
 }
 
+internal fun resolveLocalizedString(
+    @StringRes resId: Int,
+    stringProvider: (Int) -> String,
+    fallback: String,
+): String = runCatching { stringProvider(resId) }.getOrNull()?.takeIf(String::isNotBlank) ?: fallback
+
+internal fun formatLocalizedInt(
+    @StringRes resId: Int,
+    value: Int,
+    stringProvider: (Int) -> String,
+    fallback: String,
+): String {
+    val template = runCatching { stringProvider(resId) }.getOrNull()?.takeIf(String::isNotBlank) ?: return fallback
+    return runCatching { String.format(Locale.getDefault(), template, value) }.getOrDefault(fallback)
+}
+
+internal fun buildHardenedHttpClient(lanGuard: PrivateLanCleartextInterceptor): OkHttpClient =
+    OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .addInterceptor(lanGuard)
+        .addNetworkInterceptor(lanGuard)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+internal fun buildSignOutHttpClient(baseClient: OkHttpClient, timeoutMs: Long): OkHttpClient =
+    baseClient.newBuilder()
+        .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+        .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+        .writeTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+        .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+        .build()
+
 internal fun localizedApiError(
     code: Int,
     @StringRes resId: Int,
@@ -29,6 +67,8 @@ internal fun localizedApiError(
     val fallback = when (resId) {
         R.string.error_api_device_revoked -> "HTTP 401 (revoked)"
         R.string.error_api_missing_session_token -> "HTTP $code (missing session)"
+        R.string.error_api_transcription_unavailable -> "Transcription endpoint unavailable."
+        R.string.error_stream_interrupted -> "Stream interrupted."
         else -> "HTTP $code"
     }
     return TonaApiException(

@@ -98,7 +98,7 @@ public struct ChatMessageRow: View {
                         }
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 3) {
-                            Text(cite.displayLabel)
+                            Text(cite.localizedDisplayLabel(language: appState.language))
                                 .font(TonaFont.footnote())
                                 .foregroundStyle(palette.inkSoft)
                             Text("[\(index + 1)]")

@@ -62,6 +62,7 @@
 
 "chat.placeholder" = "Nachricht an tona\U2026";
 "chat.sources" = "Quellen";
+"chat.citationPage" = "{title} (S. {page})";
 "chat.title" = "Chat-Verlauf";
 "chat.searchPlaceholder" = "Chats durchsuchen\U2026";
 "chat.newChat" = "Neuer Chat";
@@ -130,6 +131,7 @@
 "docs.scan" = "Scannen";
 "docs.previewTitle" = "Vorschau Seite 1";
 "docs.previewSub" = "Tippen f\U00fcr Zoom-Ansicht";
+"docs.pagesWithExt" = "{n} S. \U00b7 {ext}";
 "docs.summary" = "Zusammenfassung";
 "docs.noSummary" = "Noch keine Zusammenfassung verf\U00fcgbar.";
 "docs.lineItems" = "Erkannte Positionen";
@@ -203,6 +205,8 @@
 "error.api.httpStatus" = "Server meldete HTTP {code}.";
 "error.api.invalidResponse" = "Ung\U00fcltige HTTP-Antwort.";
 "error.api.invalidStream" = "Ung\U00fcltige Stream-Antwort.";
+"error.stream.contextTooLong" = "Kontextlimit erreicht.";
+"error.stream.failed" = "Stream fehlgeschlagen.";
 "error.api.invalidServer" = "Ung\U00fcltige Server-Antwort.";
 "error.api.redirectBlocked" = "HTTP-Weiterleitungen werden zum Schutz der Zugangsdaten blockiert.";
 "error.api.pairingRedirectBlocked" = "HTTP-Weiterleitungen sind bei der Kopplung blockiert.";

@@ -133,7 +133,10 @@ public struct DocumentDetailView: View {
                     Text(appState.t("docs.previewSub"))
                         .font(TonaFont.footnote())
                         .foregroundStyle(palette.muted)
-                    Text("\(activeDocument.pageCount ?? 1) pp \u{00B7} \((activeDocument.fileExt ?? "pdf").uppercased())")
+                    Text(appState.t("docs.pagesWithExt", args: [
+                        "n": String(activeDocument.pageCount ?? 1),
+                        "ext": (activeDocument.fileExt ?? "pdf").uppercased(),
+                    ]))
                         .font(TonaFont.mono(.caption, weight: .medium))
                         .foregroundStyle(palette.accent)
                         .padding(.top, 4)

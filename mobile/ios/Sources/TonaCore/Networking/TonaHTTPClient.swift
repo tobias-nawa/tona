@@ -221,23 +221,30 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         return (200...299).contains(http.statusCode)
     }
 
+    public static let signOutTimeoutInterval: TimeInterval = 4.0
+
     public func signOut() async throws {
         let deviceID = currentSession.deviceID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !deviceID.isEmpty {
-            let deviceReq = makeRequest(path: "/api/devices/\(escapePath(deviceID))", method: "DELETE")
+            var deviceReq = makeRequest(path: "/api/devices/\(escapePath(deviceID))", method: "DELETE")
+            deviceReq.timeoutInterval = Self.signOutTimeoutInterval
             let (_, http) = try await sendRaw(deviceReq, allowAuthRetry: false)
             if http.statusCode != 404 && http.statusCode != 405 {
                 return
             }
         }
-        let req = makeRequest(path: "/api/session", method: "DELETE")
+        var req = makeRequest(path: "/api/session", method: "DELETE")
+        req.timeoutInterval = Self.signOutTimeoutInterval
         _ = try await sendRaw(req, allowAuthRetry: false)
     }
 
     public func revokeAllSessions() async throws -> Int {
         struct RevokeResp: Decodable { let revoked: Int }
-        let req = try makeJSONRequest(path: "/api/sessions/revoke-all", method: "POST", body: EmptyBody())
-        let resp: RevokeResp = try await sendJSON(req)
+        var req = try makeJSONRequest(path: "/api/sessions/revoke-all", method: "POST", body: EmptyBody())
+        req.timeoutInterval = Self.signOutTimeoutInterval
+        let (data, http) = try await sendRaw(req, allowAuthRetry: false)
+        try ensureSuccess(http: http, data: data)
+        let resp = try decoder.decode(RevokeResp.self, from: data)
         return resp.revoked
     }
 

@@ -87,15 +87,18 @@ public struct DocumentZoomViewer: View {
         }
         .background(palette.shell.ignoresSafeArea())
         .task(id: currentPage) {
+            let requestedPage = currentPage
+            guard !Task.isCancelled else { return }
             if let data = await workspaceVM.fetchPageData(
                 documentID: document.id,
-                page: currentPage,
+                page: requestedPage,
                 isOnline: appState.isHostReachable
             ) {
+                guard !Task.isCancelled else { return }
                 let decoded = await Task.detached(priority: .userInitiated) {
                     UIImage(data: data)
                 }.value
-                if let decoded {
+                if !Task.isCancelled, requestedPage == currentPage, let decoded {
                     pageImage = decoded
                 }
             }

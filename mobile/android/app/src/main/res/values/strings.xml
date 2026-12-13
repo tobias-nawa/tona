@@ -44,6 +44,10 @@
     <string name="error_pairing_invalid_token">Pairing token format is invalid.</string>
     <string name="error_api_missing_session_token">Server did not return a session cookie or device token.</string>
     <string name="error_api_device_revoked">Device access was revoked. Pair this device again.</string>
+    <string name="error_api_transcription_unavailable">Transcription endpoint unavailable.</string>
+    <string name="error_api_session_refresh_http">Server returned HTTP %1$d during session refresh.</string>
+    <string name="error_stream_interrupted">Stream interrupted.</string>
+    <string name="error_server_unreachable">Could not reach server.</string>
     <string name="offline_host_required">Requires connection to your Tona host (LAN or VPN)</string>
     <string name="upload_queued_badge">Queued for upload when back on LAN/VPN</string>
     <string name="pending_uploads_heading">Queued uploads</string>
@@ -58,6 +62,7 @@
     <string name="chats_title">Chats</string>
     <string name="search_chats_placeholder">Search chats…</string>
     <string name="new_chat">New chat</string>
+    <string name="untitled_chat">Untitled chat</string>
     <string name="chat_messages_count">%1$s · %2$d msg</string>
     <string name="today">Today</string>
     <string name="tomorrow">Tomorrow</string>
@@ -94,6 +99,8 @@
     <string name="canvas_added_many">Added %1$d widgets to Canvas</string>
     <string name="widget_singular">1 widget</string>
     <string name="widget_plural">%1$d widgets</string>
+    <string name="default_widget_title">Widget</string>
+    <string name="key_point_item">Item %1$d</string>
     <string name="calc_placeholder">Enter expression…</string>
     <string name="copy">Copy</string>
 

@@ -60,12 +60,17 @@ public struct SSEParser: Sendable {
 
     /// Decodes a chat stream event reusing this parser's single `JSONDecoder` instance.
     public func decodeChatEvent(from frame: RawSSEFrame) -> ChatStreamEvent? {
-        Self.decodeChatEvent(from: frame, using: decoderBox)
+        Self.decodeChatEvent(from: frame, using: decoderBox, language: L10n.systemDefault())
     }
 
     /// Decodes a chat stream event reusing a single shared `JSONDecoder` instance.
     public static func decodeChatEvent(from frame: RawSSEFrame) -> ChatStreamEvent? {
-        decodeChatEvent(from: frame, using: sharedDecoder)
+        decodeChatEvent(from: frame, using: sharedDecoder, language: L10n.systemDefault())
+    }
+
+    /// Decodes a chat stream event with fallback error strings resolved in the given language.
+    public static func decodeLocalizedChatEvent(from frame: RawSSEFrame, language: AppLanguage) -> ChatStreamEvent? {
+        decodeChatEvent(from: frame, using: sharedDecoder, language: language)
     }
 
     private mutating func flushFrame() -> RawSSEFrame? {
@@ -84,7 +89,8 @@ public struct SSEParser: Sendable {
 
     private static func decodeChatEvent(
         from frame: RawSSEFrame,
-        using decoder: LockedSSEDecoder
+        using decoder: LockedSSEDecoder,
+        language: AppLanguage
     ) -> ChatStreamEvent? {
         guard let payload = frame.data.data(using: .utf8) else { return nil }
 
@@ -116,7 +122,7 @@ public struct SSEParser: Sendable {
             }
             if let ctx = decoder.decode(ContextPayload.self, from: payload) {
                 return .contextTooLong(
-                    message: ctx.message ?? "Context limit reached.",
+                    message: ctx.message ?? L10n.t("error.stream.contextTooLong", language: language),
                     lookbackEnabled: ctx.lookbackEnabled ?? false
                 )
             }
@@ -126,7 +132,10 @@ public struct SSEParser: Sendable {
                 let message: String?
             }
             if let err = decoder.decode(ErrorPayload.self, from: payload) {
-                return .error(code: err.error ?? "error", message: err.message ?? "Stream failed.")
+                return .error(
+                    code: err.error ?? "error",
+                    message: err.message ?? L10n.t("error.stream.failed", language: language)
+                )
             }
         default:
             break

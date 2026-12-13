@@ -108,7 +108,7 @@ export class DocumentsChat {
       if (!entry.chatId) {
         const chat = await api.createChat();
         entry.chatId = chat.id;
-        await api.rename(chat.id, doc.title || doc.orig_name || "Document chat").catch(() => null);
+        await api.rename(chat.id, doc.title || doc.orig_name || t("docs.chat_default_title")).catch(() => null);
       }
       const prompt = this.buildPrompt(doc, question, entry.turns.length === 1);
       await send(entry.chatId, prompt, this.controller.signal, (name, data) => {
@@ -159,6 +159,7 @@ export class DocumentsChat {
   fallbackAnswer(doc) {
     if (doc.summary) return doc.summary;
     const bits = [doc.sender, doc.doc_date, doc.amount ? `${doc.amount} ${doc.currency || ""}`.trim() : ""].filter(Boolean);
-    return bits.length ? `${doc.title || doc.orig_name}: ${bits.join(" · ")}.` : `Opened ${doc.orig_name}.`;
+    const name = doc.orig_name || doc.title || t("docs.document");
+    return bits.length ? `${doc.title || doc.orig_name}: ${bits.join(" · ")}.` : t("docs.chat_opened_fallback", { name });
   }
 }

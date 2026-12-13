@@ -44,7 +44,7 @@ export class DictationController {
     this.target = target;
     this.onError = onError;
     this.recorder = new MicRecorder();
-    this.state = "idle"; // idle | recording | transcribing
+    this.state = "idle"; // idle | starting | recording | transcribing
     this.startedAt = 0;
     this.timer = 0;
     this.wire();
@@ -72,11 +72,24 @@ export class DictationController {
   }
 
   async begin() {
+    if (this.state !== "idle") {
+      return;
+    }
     this.onError?.("");
+    this.state = "starting";
+    this.paint();
     try {
       await this.recorder.start();
     } catch (err) {
-      this.onError?.(err.message || t("audio.err_start_recording"));
+      if (this.state === "starting") {
+        this.state = "idle";
+        this.paint();
+        this.onError?.(err.message || t("audio.err_start_recording"));
+      }
+      return;
+    }
+    if (this.state !== "starting") {
+      this.recorder.cancel();
       return;
     }
     this.state = "recording";
@@ -125,11 +138,12 @@ export class DictationController {
 
   paint() {
     const rec = this.state === "recording";
+    const starting = this.state === "starting";
     const busy = this.state === "transcribing";
     this.button.setAttribute("aria-pressed", String(rec));
     this.button.classList.toggle("is-recording", rec);
-    this.button.disabled = busy || !canRecordAudio();
-    this.bar.hidden = this.state === "idle";
+    this.button.disabled = starting || busy || !canRecordAudio();
+    this.bar.hidden = this.state === "idle" || starting;
     this.bar.dataset.state = this.state;
     if (this.stopBtn) {
       this.stopBtn.hidden = !rec;

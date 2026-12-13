@@ -28,6 +28,7 @@ class LocalizationParityTest {
         "URL",
         "Server",
         "System",
+        "Widget",
     )
 
     private val allowedIdenticalKeys = setOf(

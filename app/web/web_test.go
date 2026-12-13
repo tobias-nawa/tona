@@ -382,6 +382,81 @@ func TestAudit997WebUICanvasAndCalcI18n(t *testing.T) {
 	assertEmbeddedFileSnippets(t, checks)
 }
 
+func TestAudit1007WebUIRacesDictationAndI18n(t *testing.T) {
+	checks := []fileSnippetCheck{
+		{
+			file: "js/backup.js",
+			snippets: []string{
+				"this.verifySeq = 0;",
+				"this.verifiedTarget = null;",
+				"const seq = ++this.verifySeq;",
+				"if (seq !== this.verifySeq || !$(\"backup-restore-dialog\").open) return;",
+				"const ok = Boolean(res && res.db_checks_ok);",
+				"if (!this.verified || !this.targetsMatch(this.verifiedTarget, target))",
+			},
+		},
+		{
+			file: "js/todos-plan.js",
+			snippets: []string{
+				"this.seq = 0;",
+				"cancel() {",
+				"const seq = ++this.seq;",
+				"await this.loadTasks(seq);",
+				"if (seq !== this.seq || $(\"todo-plan-workspace\")?.hidden) return;",
+				"if (seq === this.seq) {",
+			},
+		},
+		{
+			file: "js/documents-reorg.js",
+			snippets: []string{
+				"this.seq = 0;",
+				"close() {",
+				"const seq = ++this.seq;",
+				"if (seq !== this.seq || $(\"doc-reorg-workspace\")?.hidden) return;",
+				"if (seq === this.seq) {",
+			},
+		},
+		{
+			file: "js/scheduled-approval.js",
+			snippets: []string{
+				"let historySeq = 0;",
+				"const seq = ++historySeq;",
+				"if (seq !== historySeq || !dlg.open) return;",
+			},
+		},
+		{
+			file: "js/audio-dictate.js",
+			snippets: []string{
+				"this.state = \"starting\";",
+				"if (this.state !== \"starting\") {",
+				"this.button.disabled = starting || busy || !canRecordAudio();",
+			},
+		},
+		{
+			file: "js/audio-wav.js",
+			snippets: []string{
+				"this.startSeq = 0;",
+				"const seq = ++this.startSeq;",
+				"if (seq !== this.startSeq) {",
+				"audio.err_mic_unavailable",
+				"audio.err_mic_permission",
+				"audio.err_mic_access",
+				"audio.err_recorder_unsupported",
+				"audio.err_no_active_recording",
+				"audio.err_no_audio_recorded",
+			},
+		},
+		{
+			file: "js/documents-chat.js",
+			snippets: []string{
+				"docs.chat_default_title",
+				"docs.chat_opened_fallback",
+			},
+		},
+	}
+	assertEmbeddedFileSnippets(t, checks)
+}
+
 type fileSnippetCheck struct {
 	file     string
 	snippets []string

@@ -219,21 +219,22 @@ public final class AuthCoordinator: ObservableObject {
         }
     }
 
+    @discardableResult
     public func signOut(
         outgoingClient: TonaClientProtocol,
         wasDemoMode: Bool,
         revokeAll: Bool,
         isHostReachable: Bool,
         offlineStore: OfflineWorkspaceStore
-    ) async {
-        if !wasDemoMode && isHostReachable {
-            if revokeAll {
-                _ = try? await outgoingClient.revokeAllSessions()
-            } else {
-                try? await outgoingClient.signOut()
-            }
-        }
-        try? sessionStore.clear()
-        try? await offlineStore.reset()
+    ) async -> Task<Void, Never>? {
+        let clientToRevoke: TonaClientProtocol? = (!wasDemoMode && isHostReachable) ? outgoingClient : nil
+        let revocationTask = await PairingPolicy.signOutLocallyAndRevokeInBackground(
+            sessionStore: sessionStore,
+            offlineStore: offlineStore,
+            outgoingClient: clientToRevoke,
+            revokeAll: revokeAll
+        )
+        showOnboarding = true
+        return revocationTask
     }
 }
