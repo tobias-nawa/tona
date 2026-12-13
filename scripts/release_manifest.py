@@ -232,7 +232,7 @@ def validate(manifest: dict) -> None:
 
 def write(manifest: dict, output: Path) -> None:
     validate(manifest)
-    output.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    output.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 def stamp(moment: dt.datetime) -> str:
@@ -332,7 +332,8 @@ def merge(args: argparse.Namespace) -> None:
 
 def field(manifest_path: str, name: str) -> None:
     value = load_json_no_duplicates(Path(manifest_path).read_text(encoding="utf-8"))[name]
-    print(value)
+    sys.stdout.buffer.write(f"{value}\n".encode())
+    sys.stdout.buffer.flush()
 
 
 def build_parser() -> argparse.ArgumentParser:

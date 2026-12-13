@@ -321,3 +321,14 @@ def test_non_ascii_paths_are_caught_with_quotepath_enabled(repo, monkeypatch, ca
     err = capsys.readouterr().err
     for path in targets:
         assert path in err
+
+
+def test_protected_patterns_single_source_of_truth():
+    import protected_patterns as pp
+
+    for name in pp.GUARDED_NAMES_LOWER:
+        assert agent_config.classify(name), f"agent_config missed canonical guarded name {name}"
+        assert agent_config.classify(f"sub/{name.upper()}"), f"agent_config missed uppercase nested {name}"
+    for seg in pp.GUARDED_DIR_SEGMENTS_LOWER:
+        assert agent_config.classify(f"{seg}/file.txt"), f"agent_config missed canonical dir {seg}"
+        assert agent_config.classify(f"sub/{seg.upper()}/file.txt"), f"agent_config missed uppercase dir {seg}"

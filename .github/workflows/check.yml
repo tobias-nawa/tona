@@ -136,6 +136,9 @@ jobs:
           gate_dir=$(mktemp -d)
           trap 'rm -rf "$gate_dir"' EXIT
           git show "refs/remotes/origin/${BASE_REF}:tools/gates/common.py" > "$gate_dir/common.py"
+          if git cat-file -e "refs/remotes/origin/${BASE_REF}:tools/gates/protected_patterns.py" 2>/dev/null; then
+            git show "refs/remotes/origin/${BASE_REF}:tools/gates/protected_patterns.py" > "$gate_dir/protected_patterns.py"
+          fi
           git show "refs/remotes/origin/${BASE_REF}:tools/gates/agent_config.py" > "$gate_dir/agent_config.py"
           python3 "$gate_dir/agent_config.py"
 

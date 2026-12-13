@@ -461,3 +461,16 @@ def test_forward_compat_v1_1_manifest_with_new_platforms_and_optional_metadata(c
     dup.write_text('{"schema": 1, "schema": 1}')
     with pytest.raises(rm.ManifestError, match="duplicate key"):
         rm.load_json_no_duplicates(dup.read_text())
+
+
+def test_field_and_write_emit_utf8_lf_bytes(created, monkeypatch):
+    import io
+    import sys
+
+    _, out, _ = created
+    assert b"\r" not in out.read_bytes()
+    raw_out = io.BytesIO()
+    fake_stdout = io.TextIOWrapper(raw_out, encoding="cp1252", newline="\r\n")
+    monkeypatch.setattr(sys, "stdout", fake_stdout)
+    rm.field(str(out), "version")
+    assert raw_out.getvalue() == b"0.3.0\n"

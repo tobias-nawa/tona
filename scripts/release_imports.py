@@ -165,7 +165,10 @@ def main(argv: list[str]) -> int:
         if not target.is_file() or not has_utf8_manifest(target.read_bytes()):
             print(f"release_imports: {target} is missing an embedded UTF-8 activeCodePage manifest", file=sys.stderr)
             return 1
-        print(f"release_imports: {target.name}: embedded UTF-8 activeCodePage manifest verified")
+        print(
+            f"release_imports: {target.name}: embedded UTF-8 activeCodePage manifest verified",
+            file=sys.stderr,
+        )
         return 0
     program = "the program"
     extra: set[str] = set()
@@ -177,7 +180,7 @@ def main(argv: list[str]) -> int:
         else:
             program = argv[i]
             i += 1
-    text = sys.stdin.read()
+    text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     names = imported_dlls(text)
     if not names:
         print(f"release_imports: no DLL found in the dumpbin output for {program}", file=sys.stderr)
@@ -186,7 +189,7 @@ def main(argv: list[str]) -> int:
     if bad:
         print(f"release_imports: {program} imports files the release does not ship: {', '.join(bad)}", file=sys.stderr)
         return 1
-    print(f"release_imports: {program}: {len(names)} imports, all system, driver or runtime DLLs")
+    print(f"release_imports: {program}: {len(names)} imports, all system, driver or runtime DLLs", file=sys.stderr)
     return 0
 
 

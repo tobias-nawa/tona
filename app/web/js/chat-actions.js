@@ -67,7 +67,7 @@ export function copyText(text) {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     return navigator.clipboard.writeText(text);
   }
-  return Promise.reject(new Error("Clipboard unavailable"));
+  return Promise.reject(new Error(t("common.clipboard_unavailable", null, "Clipboard unavailable")));
 }
 
 // assistantActions returns the quiet action row under an assistant answer.

@@ -32,6 +32,18 @@ import sys
 from pathlib import PurePosixPath
 
 from common import repo_root, report
+from protected_patterns import (
+    AGENT_DIR_SEGMENTS_LOWER,
+    AGENT_RULE_FILENAMES_LOWER,
+    AIDER_PREFIX,
+    EDITOR_HOOK_DIR_SEGMENTS_LOWER,
+    EXEMPT_EXACT_PATHS,
+    INSTRUCTION_FILENAMES_LOWER,
+    LINTER_CONFIG_FILENAMES_LOWER,
+    TEST_SECURITY_CONFIG_FILENAMES_LOWER,
+    dir_segments_regex,
+    exact_names_regex,
+)
 
 # (pattern on the repo-relative path, what it is). The first match names the finding.
 EXECUTED = [
@@ -40,28 +52,17 @@ EXECUTED = [
         r"(^|/)\.claude/(settings[^/]*\.json|hooks/|commands/|agents/)",
         "Claude Code settings, hooks, commands or agents",
     ),
-    (r"(^|/)\.cursor/", "Cursor configuration"),
-    (r"(^|/)\.windsurf/", "Windsurf configuration"),
-    (r"(^|/)\.(codex|gemini|continue|roo|clinerules|junie|opencode|zed)/", "agent configuration folder"),
-    (r"(^|/)\.vscode/", "editor tasks and settings (tasks run on folder open)"),
-    (r"(^|/)\.idea/", "editor configuration"),
-    (r"(^|/)\.devcontainer(/|\.json$)", "dev container (runs commands on create)"),
+    (dir_segments_regex(AGENT_DIR_SEGMENTS_LOWER - {".claude", ".agents"}), "agent configuration folder"),
+    (dir_segments_regex(EDITOR_HOOK_DIR_SEGMENTS_LOWER), "editor, devcontainer, or git hooks configuration"),
+    (r"(^|/)\.devcontainer\.json$", "dev container (runs commands on create)"),
     (r"(^|/)\.envrc$", "direnv script"),
-    (r"(^|/)\.(husky|githooks)/", "git hooks folder"),
     (r"^\.pre-commit-config\.yaml$", "pre-commit hooks (run on every commit of everyone)"),
     (r"(^|/)\.?justfile$", "justfile (task runner commands)"),
     (r"^\.github/", "GitHub repository configuration, workflow, or template"),
     (r"^engine/layers\.toml$", "code gate or linter configuration"),
     (r"^engine/cmake/hardening\.cmake$", "release binary hardening CMake configuration"),
-    (
-        r"(^|/)(\.clang-tidy|[._]clang-format|\.?ruff\.toml|pyproject\.toml)$",
-        "code gate or linter configuration",
-    ),
-    (
-        r"(^|/)(\.?pytest\.(toml|ini)|\.coveragerc(\.toml)?|setup\.cfg|tox\.ini"
-        r"|\.gitleaks(\.toml|ignore)|\.?zizmor\.ya?ml|\.shellcheckrc)$",
-        "test, coverage, or security linter configuration",
-    ),
+    (exact_names_regex(LINTER_CONFIG_FILENAMES_LOWER), "code gate or linter configuration"),
+    (exact_names_regex(TEST_SECURITY_CONFIG_FILENAMES_LOWER), "test, coverage, or security linter configuration"),
     (r"^scripts/(gpu.*|desktop_guard\.py)$", "GPU queue, status, or desktop guard script"),
     (r"^scripts/ci-[^/]+\.sh$", "CI helper script"),
     (r"^scripts/ci-windows-toolchain\.ps1$", "CI Windows toolchain script"),
@@ -97,13 +98,14 @@ EXECUTED = [
     (r"^tools/(check_hardening|gen_app_icons)\.py$", "CI or build helper script"),
     (r"^release/", "release signing public key or metadata"),
 ]
+_AGENT_RULE_ALTS = "|".join(re.escape(n) for n in sorted(AGENT_RULE_FILENAMES_LOWER))
 INSTRUCTIONS = [
-    (r"(^|/)(agents(\.override)?|claude(\.local)?|gemini)\.md$", "agent instruction file"),
-    (r"(^|/)skill\.md$", "skill"),
-    (r"(^|/)(\.claude|\.agents)/", "agent folder"),
+    (exact_names_regex(INSTRUCTION_FILENAMES_LOWER - {"skill.md"}), "agent instruction file"),
+    (exact_names_regex({"skill.md"}), "skill"),
+    (dir_segments_regex({".claude", ".agents"}), "agent folder"),
     (r"^tools/agent_files/", "skill source"),
     (r"^docs/contribute/optimize-for-your-hardware\.md$", "hardware optimization agent instructions"),
-    (r"(^|/)\.(cursorrules|windsurfrules|clinerules|aider[^/]*)$", "rules file of an agent"),
+    (rf"(^|/)(?:{_AGENT_RULE_ALTS}|{re.escape(AIDER_PREFIX)}[^/]*)$", "rules file of an agent"),
 ]
 # Case-insensitive matching closes case-folding bypasses on macOS/Windows; exact docs/agents.md is exempted below.
 RULES = [(re.compile(p, re.IGNORECASE), what) for p, what in EXECUTED + INSTRUCTIONS]
@@ -112,7 +114,7 @@ RULES = [(re.compile(p, re.IGNORECASE), what) for p, what in EXECUTED + INSTRUCT
 def classify(path: str) -> str | None:
     """What kind of agent-run or agent-read file this path is, or None."""
     normalized = PurePosixPath(path).as_posix()
-    if normalized == "docs/agents.md":
+    if normalized in EXEMPT_EXACT_PATHS:
         return None
     for pattern, what in RULES:
         if pattern.search(normalized):

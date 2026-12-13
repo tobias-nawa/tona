@@ -274,6 +274,7 @@ def test_workflows_run_change_classifier_from_trusted_base_branch():
 def test_security_and_meta_gates_run_from_trusted_base_branch():
     check = (ROOT / ".github/workflows/check.yml").read_text(encoding="utf-8")
     assert 'git show "refs/remotes/origin/${BASE_REF}:tools/gates/commit_trailers.py"' in check
+    assert 'git show "refs/remotes/origin/${BASE_REF}:tools/gates/protected_patterns.py"' in check
     assert 'git show "refs/remotes/origin/${BASE_REF}:tools/gates/agent_config.py"' in check
     assert "python3 tools/gates/commit_trailers.py" not in check
     assert "python3 tools/gates/agent_config.py" not in check

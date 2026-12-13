@@ -4,6 +4,7 @@ from pathlib import Path
 
 import agent_config
 import codeowners
+import protected_patterns
 import pytest
 from conftest import commit_all, git, write
 
@@ -249,23 +250,7 @@ def test_non_ascii_paths_are_caught_with_quotepath_enabled(repo, capsys):
     assert "café/AGENTS.md" in err
 
 
-TOOL_CONFIG_NAMES = (
-    "pytest.toml",
-    ".pytest.toml",
-    "pytest.ini",
-    ".pytest.ini",
-    ".coveragerc",
-    ".coveragerc.toml",
-    "setup.cfg",
-    "tox.ini",
-    ".gitleaks.toml",
-    ".gitleaksignore",
-    "zizmor.yml",
-    ".zizmor.yml",
-    "zizmor.yaml",
-    ".zizmor.yaml",
-    ".shellcheckrc",
-)
+TOOL_CONFIG_NAMES = tuple(sorted(protected_patterns.TEST_SECURITY_CONFIG_FILENAMES_LOWER))
 
 AGENT_CONFIG_SAMPLES = [
     ".mcp.json",
@@ -467,3 +452,31 @@ def test_higher_precedence_tool_configs_are_protected_across_all_layers():
         upper = f"tools/{name.upper()}"
         assert codeowners.guarded([upper]) == [upper]
         assert hook_re.search(upper), f"codeowners hook files regex missed {upper}"
+
+
+def test_pre_commit_sync_passes_on_real_config_and_detects_drift(repo):
+    real_cfg = (Path(__file__).resolve().parents[2] / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    assert codeowners.check_pre_commit_sync(real_cfg) == []
+
+    # Removing a protected directory or config from either hook's files regex is caught immediately.
+    drifted_co = real_cfg.replace("|conftest\\.py", "")
+    probs = codeowners.check_pre_commit_sync(drifted_co)
+    assert any("codeowners" in p and "conftest.py" in p for p in probs)
+
+    drifted_hc = real_cfg.replace("|opencode", "")
+    hc_probs = codeowners.check_pre_commit_sync(drifted_hc)
+    assert any("hidden-chars" in p and ".opencode/x.md" in p for p in hc_probs)
+
+    # Missing hook or invalid regex is reported cleanly.
+    assert any("missing a `files:` regex" in p for p in codeowners.check_pre_commit_sync("repos: []\n"))
+    bad_re = "- id: codeowners\n  files: [\n- id: hidden-chars\n  files: [\n"
+    assert any("invalid `files:` regex" in p for p in codeowners.check_pre_commit_sync(bad_re))
+
+    # main() enforces pre-commit sync when .pre-commit-config.yaml is present in the repo.
+    write(repo, ".github/CODEOWNERS", REAL)
+    write(repo, ".pre-commit-config.yaml", drifted_co)
+    commit_all(repo)
+    assert codeowners.main() == 1
+    write(repo, ".pre-commit-config.yaml", real_cfg)
+    commit_all(repo)
+    assert codeowners.main() == 0

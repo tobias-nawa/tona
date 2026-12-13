@@ -229,3 +229,20 @@ def test_measured_records_the_expert_counts_and_both_evicted_times(monkeypatch, 
     rec = r8_pressure.measured("http://x", "p", [], False, 10, str(own))
     assert (rec["expert_hits"], rec["expert_misses"], rec["decode"], rec["pressured"]) == (30, 5, 60.0, False)
     assert rec["evicted_ms"] == 0 and rec["own_evicted_ms"] == 0
+
+
+def test_pressure_reader_passes_files_as_positional_args(monkeypatch):
+    seen: list[list[str]] = []
+
+    def fake_popen(cmd, **_kwargs):
+        seen.append(cmd)
+        return object()
+
+    monkeypatch.setattr(r8_pressure.subprocess, "Popen", fake_popen)
+    files = ["/tmp/a b.gguf", "/tmp/$(whoami).gguf"]
+    r8_pressure.PressureReader(files, 120).start()
+    assert len(seen) == 1
+    cmd = seen[0]
+    c_idx = cmd.index("-c")
+    assert cmd[c_idx + 1] == 'while true; do cat "$@" > /dev/null; done'
+    assert cmd[c_idx + 2 :] == ["_", *files]

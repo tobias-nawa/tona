@@ -1,0 +1,100 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
+"""Tests for tools/gates/webui_safety.py."""
+
+import pytest
+import webui_safety
+from conftest import commit_all, write
+
+
+@pytest.mark.parametrize(
+    ("src", "sink"),
+    [
+        ("el.innerHTML = data;\n", "innerHTML"),
+        ("el.outerHTML = data;\n", "outerHTML"),
+        ("el.insertAdjacentHTML('beforeend', data);\n", "insertAdjacentHTML"),
+        ("document.write('<p>x</p>');\n", "document.write("),
+        ("eval(userCode);\n", "eval("),
+        ("window.eval(userCode);\n", "eval("),
+        ("const fn = new Function('a', body);\n", "new Function("),
+        ("const p = new DOMParser();\n", "DOMParser"),
+        ("frame.srcdoc = html;\n", ".srcdoc"),
+    ],
+)
+def test_rule1_flags_xss_sinks(src, sink):
+    problems = webui_safety.check_file("app/web/js/view.js", src)
+    assert len(problems) == 1
+    assert sink in problems[0]
+
+
+def test_rule1_ignores_comments_strings_and_regexes():
+    src = """\
+// Strict CSP: zero innerHTML, zero eval(, zero DOMParser, zero .srcdoc
+/* document.write("x"); new Function("a"); insertAdjacentHTML; outerHTML */
+const doc = "never use innerHTML or eval() or new Function() or DOMParser";
+const re = /innerHTML|outerHTML|["'`]/g;
+const ok = calc.eval("1+1");
+"""
+    assert webui_safety.check_file("app/web/js/safe.js", src) == []
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        'el.textContent = "Save changes";\n',
+        "el.placeholder = 'Enter your name';\n",
+        'btn.title = "Close dialog";\n',
+        'btn.setAttribute("aria-label", "Delete selected item");\n',
+        "btn.setAttribute('aria-label', 'Open settings');\n",
+        'throw new Error("Failed to save document");\n',
+        'return Promise.reject(new Error("Clipboard unavailable"));\n',
+        'el.textContent = "Loading...";\n',
+        'el.textContent = "Error!";\n',
+        'el.textContent = "Done?";\n',
+        "el.textContent = `Failed to load ${name}`;\n",
+    ],
+)
+def test_rule2_flags_hardcoded_english_ui_prose(src):
+    problems = webui_safety.check_file("app/web/js/view.js", src)
+    assert len(problems) == 1
+    assert "hardcoded English UI string" in problems[0]
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        'el.textContent = t("common.save", null, "Save changes");\n',
+        'el.textContent = tr("todos.empty_view");\n',
+        'el.textContent = "";\n',
+        'el.textContent = "—";\n',
+        'kbd.textContent = "\\u2318K";\n',
+        'dot.textContent = "\\u00b7";\n',
+        'el.textContent = "Tona";\n',
+        'el.textContent = "HTTPS";\n',
+        'el.textContent = "123";\n',
+        'el.title = "https://example.com/hello world";\n',
+        'el.title = "text/plain; charset=utf-8";\n',
+        "el.textContent = `${ver} · ${lic}`;\n",
+        "btn.title = `${s.title} (${s.url})`;\n",
+        'const s = `${a ? `/${b}` : ""}`;\n',
+        '// el.textContent = "Commented out English text";\n',
+        'const re = /[/\\\\:*?"<>|#`]/g;\nel.textContent = "";\n',
+    ],
+)
+def test_rule2_allows_localized_and_non_prose_strings(src):
+    assert webui_safety.check_file("app/web/js/view.js", src) == []
+
+
+def test_ignores_files_outside_webui_js():
+    assert webui_safety.check_file("app/other/file.js", 'el.innerHTML = "<b>x</b>";\n') == []
+
+
+def test_cli_runs_on_repo(repo):
+    write(repo, "app/web/js/ok.js", 'el.textContent = t("ok.key", null, "All good");\n')
+    commit_all(repo)
+    assert webui_safety.main([]) == 0
+    assert webui_safety.main(["app/web/js/ok.js"]) == 0
+
+    write(repo, "app/web/js/bad.js", "el.innerHTML = x;\n")
+    commit_all(repo)
+    assert webui_safety.main([]) == 1

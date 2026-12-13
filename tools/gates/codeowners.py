@@ -24,9 +24,19 @@ import sys
 from pathlib import PurePosixPath
 
 from common import repo_root, report
+from protected_patterns import (
+    AIDER_PREFIX,
+    EXEMPT_EXACT_PATHS,
+    GUARDED_DIR_SEGMENTS_LOWER,
+    GUARDED_NAMES_LOWER,
+    GUARDED_ROOT_PREFIXES,
+    codeowners_sample_paths,
+    hidden_chars_sample_paths,
+)
 
 MAINTAINER = "@tobias-nawa"
 CODEOWNERS = ".github/CODEOWNERS"
+PRE_COMMIT_CONFIG = ".pre-commit-config.yaml"
 PROTECTED = [
     "AGENTS.md",
     "AGENTS.override.md",
@@ -199,77 +209,6 @@ PROTECTED = [
     "scripts/install.sh",
     "scripts/install.ps1",
 ]
-GUARDED_NAMES_LOWER = frozenset(
-    {
-        "agents.md",
-        "agents.override.md",
-        "claude.md",
-        "claude.local.md",
-        "gemini.md",
-        "skill.md",
-        "justfile",
-        ".justfile",
-        ".mcp.json",
-        "mcp.json",
-        ".envrc",
-        ".devcontainer.json",
-        ".cursorrules",
-        ".windsurfrules",
-        ".clinerules",
-        ".clang-tidy",
-        ".clang-format",
-        "_clang-format",
-        "ruff.toml",
-        ".ruff.toml",
-        "pyproject.toml",
-        "pytest.toml",
-        ".pytest.toml",
-        "pytest.ini",
-        ".pytest.ini",
-        ".coveragerc",
-        ".coveragerc.toml",
-        "setup.cfg",
-        "tox.ini",
-        ".gitleaks.toml",
-        ".gitleaksignore",
-        "zizmor.yml",
-        ".zizmor.yml",
-        "zizmor.yaml",
-        ".zizmor.yaml",
-        ".shellcheckrc",
-        "go.work",
-        "go.work.sum",
-        "conftest.py",
-    }
-)
-GUARDED_DIR_SEGMENTS_LOWER = frozenset(
-    {
-        ".claude",
-        ".agents",
-        ".cursor",
-        ".windsurf",
-        ".codex",
-        ".gemini",
-        ".continue",
-        ".roo",
-        ".clinerules",
-        ".junie",
-        ".opencode",
-        ".zed",
-        ".vscode",
-        ".idea",
-        ".devcontainer",
-        ".husky",
-        ".githooks",
-    }
-)
-GUARDED_ROOT_PREFIXES = (
-    ".github/",
-    "tools/gates/",
-    "tools/agent_files/",
-    "mobile/android/gradle/",
-    "mobile/android/buildSrc/",
-)
 
 
 def pattern_regex(pattern: str) -> re.Pattern[str]:
@@ -340,7 +279,9 @@ def tracked(root: str) -> list[str]:
 def _is_guarded_name(path: str) -> bool:
     normalized = PurePosixPath(path).as_posix()
     name_lower = PurePosixPath(normalized).name.lower()
-    return normalized != "docs/agents.md" and (name_lower in GUARDED_NAMES_LOWER or name_lower.startswith(".aider"))
+    return normalized not in EXEMPT_EXACT_PATHS and (
+        name_lower in GUARDED_NAMES_LOWER or name_lower.startswith(AIDER_PREFIX)
+    )
 
 
 def _in_guarded_dir(path: str) -> bool:
@@ -352,6 +293,48 @@ def _in_guarded_dir(path: str) -> bool:
 
 def guarded(paths: list[str]) -> list[str]:
     return [p for p in paths if _is_guarded_name(p) or _in_guarded_dir(p)]
+
+
+def _extract_hook_files_regex(pre_commit_text: str, hook_id: str) -> str | None:
+    """Return the `files:` regex string for `hook_id` in `.pre-commit-config.yaml`, or None."""
+    in_hook = False
+    for raw in pre_commit_text.splitlines():
+        stripped = raw.strip()
+        if stripped.startswith("- id:"):
+            in_hook = stripped == f"- id: {hook_id}"
+            continue
+        if in_hook and stripped.startswith("files:"):
+            val = stripped.removeprefix("files:").strip()
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+                val = val[1:-1]
+            return val
+    return None
+
+
+def check_pre_commit_sync(pre_commit_text: str) -> list[str]:
+    """Verify `.pre-commit-config.yaml` hook `files:` regexes match every canonical protected sample path."""
+    problems: list[str] = []
+    targets = (
+        ("codeowners", codeowners_sample_paths()),
+        ("hidden-chars", hidden_chars_sample_paths()),
+    )
+    for hook_id, samples in targets:
+        raw_regex = _extract_hook_files_regex(pre_commit_text, hook_id)
+        if not raw_regex:
+            problems.append(f"{PRE_COMMIT_CONFIG}: hook `{hook_id}` is missing a `files:` regex")
+            continue
+        try:
+            compiled = re.compile(raw_regex)
+        except re.error as exc:
+            problems.append(f"{PRE_COMMIT_CONFIG}: hook `{hook_id}` has invalid `files:` regex: {exc}")
+            continue
+        for sample in samples:
+            if not compiled.search(sample):
+                problems.append(
+                    f"{PRE_COMMIT_CONFIG}: hook `{hook_id}` `files:` regex does not match `{sample}` "
+                    "(sync with tools/gates/protected_patterns.py)"
+                )
+    return problems
 
 
 def check(text: str, paths: list[str]) -> list[str]:
@@ -374,6 +357,9 @@ def main() -> int:
         return 1
     paths = tracked(str(root))
     problems = check(path.read_text(encoding="utf-8"), paths)
+    pre_commit_path = root / PRE_COMMIT_CONFIG
+    if pre_commit_path.is_file():
+        problems += check_pre_commit_sync(pre_commit_path.read_text(encoding="utf-8"))
     return report(
         "codeowners", sorted(set(problems)), len(PROTECTED) + len(guarded(paths)), "See tools/gates/codeowners.py."
     )

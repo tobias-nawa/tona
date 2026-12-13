@@ -34,26 +34,22 @@ import unicodedata
 from pathlib import PurePosixPath
 
 from common import gate_files, repo_root, report
+from protected_patterns import (
+    AGENT_DIR_SEGMENTS_LOWER,
+    EXEMPT_EXACT_PATHS,
+    HIDDEN_CHARS_EXACT_FILES,
+    HIDDEN_CHARS_NAMES_LOWER,
+    HIDDEN_CHARS_PROMPT_DIRS,
+    HIDDEN_CHARS_ROOT_PREFIXES,
+    HIDDEN_CHARS_TEMPLATE_PREFIXES,
+)
 
 SUFFIXES = (".md", ".txt", ".json", ".toml", ".yaml", ".yml", ".tsv")
-AGENT_NAMES_LOWER = frozenset(
-    {
-        "agents.md",
-        "agents.override.md",
-        "claude.md",
-        "claude.local.md",
-        "gemini.md",
-        "skill.md",
-        ".cursorrules",
-        ".windsurfrules",
-        ".clinerules",
-    }
-)
-AGENT_DIR_SEGMENTS_LOWER = frozenset({".claude", ".agents", ".cursor", ".gemini", ".codex", ".windsurf", ".clinerules"})
-AGENT_ROOT_DIRS = (".github/skills/", "tools/agent_files/", "data/modeldb/")
-AGENT_FILES = ("docs/contribute/optimize-for-your-hardware.md", ".github/copilot-instructions.md")
-TEMPLATE_PREFIXES = (".github/PULL_REQUEST_TEMPLATE", ".github/ISSUE_TEMPLATE/")
-PROMPT_DIRS = ("bench/", "scripts/")
+AGENT_NAMES_LOWER = HIDDEN_CHARS_NAMES_LOWER
+AGENT_ROOT_DIRS = HIDDEN_CHARS_ROOT_PREFIXES
+AGENT_FILES = HIDDEN_CHARS_EXACT_FILES
+TEMPLATE_PREFIXES = HIDDEN_CHARS_TEMPLATE_PREFIXES
+PROMPT_DIRS = HIDDEN_CHARS_PROMPT_DIRS
 # The corpus is CPython's own source text, vendored for token statistics; not an instruction channel.
 PROMPT_EXCLUDED = ("bench/corpus/",)
 
@@ -91,7 +87,7 @@ HIDDEN_MARKUP = [
 
 def _is_agent_name(path: str) -> bool:
     normalized = PurePosixPath(path).as_posix()
-    return normalized != "docs/agents.md" and PurePosixPath(normalized).name.lower() in AGENT_NAMES_LOWER
+    return normalized not in EXEMPT_EXACT_PATHS and PurePosixPath(normalized).name.lower() in AGENT_NAMES_LOWER
 
 
 def _in_agent_dir(path: str) -> bool:

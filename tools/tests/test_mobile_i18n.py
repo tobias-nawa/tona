@@ -129,3 +129,78 @@ def test_ios_tona_app_and_tona_core_parity(repo):
     assert any("TonaCore/Resources/en.lproj" in p and "missing key 'only_app'" in p for p in problems)
     assert any("TonaCore/Resources/de.lproj" in p and "missing key 'only_app'" in p for p in problems)
     assert mobile_i18n.main() == 1
+
+
+def test_ui_literal_check_flags_hardcoded_english_in_swift_and_kotlin():
+    swift_bad = """\
+struct DemoView: View {
+    var body: some View {
+        VStack {
+            Text("Save changes")
+            Text("Loading...")
+            Text("Failed to load \\(count) items")
+        }
+    }
+}
+"""
+    swift_probs = mobile_i18n.check_ui_literals("mobile/ios/Sources/TonaApp/Views/DemoView.swift", swift_bad)
+    assert len(swift_probs) == 3
+    assert all("L10n.t" in p for p in swift_probs)
+
+    kt_bad = """\
+@Composable
+fun DemoScreen(count: Int) {
+    Text("Save changes")
+    Text(text = "Delete selected item")
+    Text("Error!")
+    Text("Found $count items")
+}
+"""
+    kt_probs = mobile_i18n.check_ui_literals(
+        "mobile/android/app/src/main/java/dev/tona/mobile/ui/DemoScreen.kt", kt_bad
+    )
+    assert len(kt_probs) == 4
+    assert all("stringResource" in p for p in kt_probs)
+
+
+def test_ui_literal_check_allows_symbols_verbatim_interpolations_and_comments():
+    swift_ok = """\
+// Text("Commented English prose")
+/* nested /* Text("Also ignored") */ Text("Still ignored") */
+struct OkView: View {
+    var body: some View {
+        Text(L10n.t("common.ok"))
+        Text(verbatim: "Literal verbatim prose")
+        Text("tona")
+        Text("QR")
+        Text("=")
+        Text("\\u{2022}")
+        Text("\\(doc.name) \\u{00B7} \\(doc.date)")
+        Text("= \\(row.result)")
+    }
+}
+"""
+    assert mobile_i18n.check_ui_literals("mobile/ios/Sources/TonaApp/Views/OkView.swift", swift_ok) == []
+
+    kt_ok = """\
+// Text("Commented English prose")
+/* Text("Block comment prose") */
+fun ok(a: String, b: String) {
+    Text(stringResource(R.string.ok))
+    Text("=")
+    Text("1/1")
+    Text("$a:$b")
+    Text("${a} · ${b}")
+    ClipData.newPlainText("Clipboard label text", a)
+}
+"""
+    assert mobile_i18n.check_ui_literals("mobile/android/app/src/main/java/dev/tona/mobile/ui/Ok.kt", kt_ok) == []
+    assert mobile_i18n.check_ui_literals("other/Demo.swift", 'Text("Hardcoded prose")\n') == []
+
+
+def test_check_repo_runs_ui_literal_check_alongside_bundles(repo):
+    write(repo, "mobile/ios/Sources/App/Resources/en.lproj/Localizable.strings", '"ok" = "OK";\n')
+    write(repo, "mobile/ios/Sources/App/Views/Bad.swift", 'let v = Text("Hardcoded UI sentence")\n')
+    commit_all(repo)
+    problems, _ = mobile_i18n.check_repo(repo)
+    assert any("Bad.swift:1" in p and "Hardcoded UI sentence" in p for p in problems)

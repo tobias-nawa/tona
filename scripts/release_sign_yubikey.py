@@ -134,9 +134,10 @@ def cmd_pubkey(args: argparse.Namespace) -> None:
     raw = read_card_public_key() if args.from_card else load_pem_ed25519(Path(args.pem))
     text = format_public_key(raw)
     if args.output:
-        Path(args.output).write_text(text, encoding="utf-8")
+        Path(args.output).write_text(text, encoding="utf-8", newline="\n")
     else:
-        sys.stdout.write(text)
+        sys.stdout.buffer.write(text.encode("utf-8"))
+        sys.stdout.buffer.flush()
 
 
 def _verify_piv_pin(piv: object) -> None:
@@ -173,7 +174,7 @@ def cmd_sign(args: argparse.Namespace) -> None:
     data = Path(args.message).read_bytes()
     signature_doc = _sign_with_piv(data, pub_id, expected_public, args.comment)
     out = Path(args.output) if args.output else Path(f"{args.message}.minisig")
-    out.write_text(signature_doc, encoding="utf-8")
+    out.write_text(signature_doc, encoding="utf-8", newline="\n")
 
 
 def build_parser() -> argparse.ArgumentParser:

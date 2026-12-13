@@ -1,6 +1,6 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Go safety gate: enforce HTTP body read deadlines and escaped SQL LIKE queries.
+"""Go safety gate: enforce HTTP body read deadlines, escaped SQL LIKE queries, and coalesced SQLite SUM.
 
 Usage: go_safety.py [FILE...]  (no arguments: all tracked non-test Go files under app/internal/)
 
@@ -12,6 +12,9 @@ Rules:
 2. SQL LIKE escape (app/internal/**/*.go, non-test):
    Every SQL string literal containing a parameterized LIKE (such as LIKE ? or LIKE LOWER(?))
    must follow it with an ESCAPE clause so user-supplied % and _ characters cannot act as wildcards.
+3. SQLite SUM coalesce (app/internal/**/*.go, non-test):
+   Every SQL string literal containing SUM(...) must wrap it in COALESCE(...) or IFNULL(...),
+   or scan the result into sql.NullInt64 / sql.NullFloat64 in the enclosing function.
 """
 
 import re
@@ -39,6 +42,10 @@ PARAM_LIKE_RE = re.compile(
     re.IGNORECASE,
 )
 ESCAPE_AFTER_RE = re.compile(r"\s+ESCAPE\b", re.IGNORECASE)
+SQL_QUERY_CONTEXT_RE = re.compile(r"\b(?:SELECT|FROM|WHERE|GROUP\s+BY|HAVING)\b", re.IGNORECASE)
+SQL_SUM_CALL_RE = re.compile(r"(?<![A-Za-z0-9_])SUM\s*\(", re.IGNORECASE)
+SQL_COALESCE_PREFIX_RE = re.compile(r"(?<![A-Za-z0-9_])(?:COALESCE|IFNULL)\s*$", re.IGNORECASE)
+SQL_NULL_SCAN_RE = re.compile(r"\bsql\.Null(?:Int64|Float64)\b")
 
 
 def _read_quoted(source: str, start: int, quote: str) -> int:
@@ -53,10 +60,10 @@ def _blank_preserving_newlines(text: str) -> str:
     return "".join("\n" if ch == "\n" else " " for ch in text)
 
 
-def _scan_go_source(source: str) -> tuple[str, list[tuple[int, str]]]:
-    """Strip comments and string contents (preserving line numbers) and return all string literals."""
+def _scan_go_source(source: str) -> tuple[str, list[tuple[int, int, str]]]:
+    """Strip comments and string contents (preserving line numbers) and return all string literals with offsets."""
     code: list[str] = []
-    strings: list[tuple[int, str]] = []
+    strings: list[tuple[int, int, str]] = []
     i, n, line = 0, len(source), 1
     while i < n:
         ch, two = source[i], source[i : i + 2]
@@ -75,7 +82,7 @@ def _scan_go_source(source: str) -> tuple[str, list[tuple[int, str]]]:
             lit = source[i:end]
             if ch == '"':
                 val = lit[1:-1] if len(lit) >= 2 and lit.endswith('"') else lit[1:]
-                strings.append((line, val))
+                strings.append((line, i, val))
             code.append(_blank_preserving_newlines(lit))
             i = end
         elif ch == "`":
@@ -83,7 +90,7 @@ def _scan_go_source(source: str) -> tuple[str, list[tuple[int, str]]]:
             stop = n if end < 0 else end + 1
             lit = source[i:stop]
             val = lit[1:-1] if len(lit) >= 2 and lit.endswith("`") else lit[1:]
-            strings.append((line, val))
+            strings.append((line, i, val))
             code.append(_blank_preserving_newlines(lit))
             line += lit.count("\n")
             i = stop
@@ -220,9 +227,9 @@ def _check_body_deadlines(rel: str, code: str) -> list[str]:
     return problems
 
 
-def _check_sql_like_escape(rel: str, strings: list[tuple[int, str]]) -> list[str]:
+def _check_sql_like_escape(rel: str, strings: list[tuple[int, int, str]]) -> list[str]:
     problems: list[str] = []
-    for base_line, val in strings:
+    for base_line, _, val in strings:
         if "like" not in val.lower() or "?" not in val:
             continue
         for m in PARAM_LIKE_RE.finditer(val):
@@ -235,8 +242,59 @@ def _check_sql_like_escape(rel: str, strings: list[tuple[int, str]]) -> list[str
     return problems
 
 
+def _is_sum_coalesced(sql: str, sum_pos: int) -> bool:
+    """Return True when `SUM(` at `sum_pos` is enclosed by an outer `COALESCE(` or `IFNULL(` call."""
+    idx, depth = sum_pos - 1, 0
+    while idx >= 0:
+        ch = sql[idx]
+        if ch == "'":
+            idx -= 1
+            while idx >= 0:
+                if sql[idx] == "'":
+                    if idx > 0 and sql[idx - 1] == "'":
+                        idx -= 2
+                        continue
+                    break
+                idx -= 1
+        elif ch == ")":
+            depth += 1
+        elif ch == "(":
+            if depth > 0:
+                depth -= 1
+            elif SQL_COALESCE_PREFIX_RE.search(sql[:idx]):
+                return True
+        idx -= 1
+    return False
+
+
+def _enclosing_func_has_null_scan(code: str, spans: list[tuple[int, int, int]], offset: int) -> bool:
+    """Return True when an enclosing Go function body scans into sql.NullInt64 or sql.NullFloat64."""
+    return any(start <= offset <= end and SQL_NULL_SCAN_RE.search(code[start : end + 1]) for _, start, end in spans)
+
+
+def _check_sql_sum_coalesce(rel: str, code: str, strings: list[tuple[int, int, str]]) -> list[str]:
+    problems: list[str] = []
+    spans: list[tuple[int, int, int]] | None = None
+    for base_line, offset, val in strings:
+        if "sum" not in val.lower() or not SQL_QUERY_CONTEXT_RE.search(val):
+            continue
+        for m in SQL_SUM_CALL_RE.finditer(val):
+            if _is_sum_coalesced(val, m.start()):
+                continue
+            if spans is None:
+                spans = _collect_checked_funcs(code)
+            if _enclosing_func_has_null_scan(code, spans, offset):
+                continue
+            line = base_line + val.count("\n", 0, m.start())
+            problems.append(
+                f"{rel}:{line}: uncoalesced SQLite SUM(...) "
+                "(wrap in COALESCE(SUM(...), 0) or IFNULL(...), or scan into sql.NullInt64/sql.NullFloat64)"
+            )
+    return problems
+
+
 def check_file(rel: str, source: str) -> list[str]:
-    """Return all Go server body-deadline and SQL LIKE-escape violations for one Go file."""
+    """Return all Go server body-deadline, SQL LIKE-escape, and SQLite SUM-coalesce violations for one file."""
     if not rel.startswith(INTERNAL_PREFIX) or rel.endswith("_test.go"):
         return []
     code, strings = _scan_go_source(source)
@@ -244,6 +302,7 @@ def check_file(rel: str, source: str) -> list[str]:
     if rel.startswith(SERVER_PREFIX) and "/" not in rel[len(SERVER_PREFIX) :]:
         problems.extend(_check_body_deadlines(rel, code))
     problems.extend(_check_sql_like_escape(rel, strings))
+    problems.extend(_check_sql_sum_coalesce(rel, code, strings))
     return problems
 
 
@@ -262,7 +321,8 @@ def main(argv: list[str] | None = None) -> int:
         "go-safety",
         problems,
         len(files),
-        "Guard r.Body reads with httpx.WithReadDeadline/readJSON and add ESCAPE '\\' to parameterized SQL LIKE.",
+        "Guard r.Body reads with httpx.WithReadDeadline/readJSON, add ESCAPE '\\' to SQL LIKE, "
+        "and wrap SQLite SUM(...) in COALESCE/IFNULL or sql.Null*.",
     )
 
 
