@@ -286,3 +286,68 @@ func (s *Store) OwnedLocalTexts(owner string, limit int) ([]TextHit, error) {
 	}
 	return out, rows.Err()
 }
+
+const maxLocalDocBytes = 128 << 10
+
+// LocalText holds bounded extracted text and ownership metadata of one local-only document (used by PrivacyGuard).
+type LocalText struct {
+	DocID      string
+	Title      string
+	ScopeOwner string
+	Text       string
+}
+
+// AllLocalTexts returns bounded extracted texts of all local-only documents, prioritizing priorityOwner first.
+func (s *Store) AllLocalTexts(priorityOwner string, limit, maxTotalBytes int) ([]LocalText, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	if maxTotalBytes <= 0 {
+		maxTotalBytes = 4 << 20
+	}
+	owner := strings.TrimSpace(priorityOwner)
+	rows, err := s.db.Query(`SELECT d.id, d.orig_name, d.title, d.scope_owner,
+		COALESCE(NULLIF(dp.pages_json, ''), d.pages_json, '[]'),
+		COALESCE(NULLIF(dp.structured_json, ''), d.structured_json, '{}')
+		FROM documents d LEFT JOIN document_pages dp ON dp.doc_id = d.id
+		WHERE d.scope = 'local'
+		ORDER BY CASE WHEN ? != '' AND d.scope_owner = ? THEN 0 ELSE 1 END, d.updated_at DESC
+		LIMIT ?`, owner, owner, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []LocalText
+	totalBytes := 0
+	for rows.Next() && totalBytes < maxTotalBytes {
+		var id, origName, title, scopeOwner, pagesJSON, structJSON string
+		if err := rows.Scan(&id, &origName, &title, &scopeOwner, &pagesJSON, &structJSON); err != nil {
+			return nil, err
+		}
+		if title == "" {
+			title = origName
+		}
+		var pages []parseclient.Page
+		_ = json.Unmarshal([]byte(pagesJSON), &pages)
+		joined := strings.Join(pageStringsWithMeta(origName, pages, json.RawMessage(structJSON)), "\n")
+		rem := min(maxLocalDocBytes, maxTotalBytes-totalBytes)
+		joined = clipUTF8Bytes(joined, rem)
+		totalBytes += len(joined)
+		out = append(out, LocalText{DocID: id, Title: title, ScopeOwner: scopeOwner, Text: joined})
+	}
+	return out, rows.Err()
+}
+
+func clipUTF8Bytes(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	n := maxBytes
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}

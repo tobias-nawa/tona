@@ -194,3 +194,64 @@ func TestChatRunnerReadSourceOffsetEndToEndAndBudget(t *testing.T) {
 		t.Fatalf("second read_source call did not deliver Anhang A: %v", toolResults)
 	}
 }
+
+func setupAttachScopeTest(t *testing.T, chatA string) (*notes.Store, *sources.Store, notes.Page, sources.Source, sources.Source) {
+	t.Helper()
+	dir := t.TempDir()
+	noteStore, err := notes.Open(filepath.Join(dir, "notes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = noteStore.Close() })
+	srcStore, err := sources.Open(filepath.Join(dir, "sources"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pg, err := noteStore.Create("", "SharedRoadmap", "# Shared Roadmap\n\nPublic project milestones.\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	localSrc, err := srcStore.Add("private-brief.txt", sources.Uploaded, "Uploaded", strings.NewReader("Secret draft"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srcStore.SetScope(localSrc.ID, sources.ScopeLocal, chatA); err != nil {
+		t.Fatal(err)
+	}
+	sharedSrc, err := srcStore.Add("public-spec.txt", sources.Uploaded, "Uploaded", strings.NewReader("Public spec"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return noteStore, srcStore, pg, localSrc, sharedSrc
+}
+
+func TestAttachSourceToPageBlocksChatLocalSourceOnSharedNote(t *testing.T) {
+	chatA := strings.Repeat("aa", 16)
+	noteStore, srcStore, pg, localSrc, sharedSrc := setupAttachScopeTest(t, chatA)
+	origBody := pg.Text
+	c := &Canvas{Notes: noteStore, Sources: srcStore, Chat: chatA}
+
+	// Attaching a chat-local source onto a shared note must fail cleanly without touching the note or recording use.
+	blocked := c.attachSourceToPage(fmt.Sprintf(`{"path":%q,"source_id":%q}`, pg.Path, localSrc.ID))
+	if !blocked.Failed || !strings.Contains(blocked.Text, "local to another scope") {
+		t.Fatalf("expected chat-local source attach onto shared note to fail, got %+v", blocked)
+	}
+	afterBlocked, err := noteStore.Page(pg.Path)
+	if err != nil || afterBlocked.Text != origBody {
+		t.Fatalf("shared note modified after blocked attach: err=%v text=%q", err, afterBlocked.Text)
+	}
+	if gotLocal, err := srcStore.Get(localSrc.ID); err != nil || len(gotLocal.UsedIn) != 0 {
+		t.Fatalf("RecordUse must not be called on blocked attach: err=%v uses=%+v", err, gotLocal.UsedIn)
+	}
+
+	// Attaching a shared source onto a shared note must still succeed.
+	if okRes := c.attachSourceToPage(fmt.Sprintf(`{"path":%q,"source_id":%q}`, pg.Path, sharedSrc.ID)); okRes.Failed {
+		t.Fatalf("expected shared source attach onto shared note to succeed, got %+v", okRes)
+	}
+	if afterOK, err := noteStore.Page(pg.Path); err != nil || !strings.Contains(afterOK.Text, sharedSrc.ID) {
+		t.Fatalf("shared note missing attached shared source link: err=%v text=%q", err, afterOK.Text)
+	}
+	if gotShared, err := srcStore.Get(sharedSrc.ID); err != nil || len(gotShared.UsedIn) != 1 || gotShared.UsedIn[0].Ref != pg.Path {
+		t.Fatalf("expected RecordUse for shared source attach: err=%v uses=%+v", err, gotShared.UsedIn)
+	}
+}

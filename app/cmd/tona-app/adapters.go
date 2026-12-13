@@ -6,11 +6,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/index"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
-	"github.com/tobias-nawa/tona/app/internal/sources"
 	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
@@ -77,21 +75,27 @@ func (d docTextSearcher) SearchDocuments(query string, limit int) ([]documents.T
 	return out, nil
 }
 
-func openWebSearch(dataDir string, files *sources.Store, docs *documents.Store, store *chats.Store, syncer *index.Syncer) (*websearch.Service, error) {
+func openWebSearch(dataDir string, st appStores, syncer *index.Syncer) (*websearch.Service, error) {
 	settings, err := websearch.OpenSettings(filepath.Join(dataDir, "web-search.json"))
 	if err != nil {
 		return nil, err
 	}
-	searcher := localPrivacySearcher{syncer: syncer, docs: docs, sources: files}
+	searcher := localPrivacySearcher{
+		syncer:  syncer,
+		notes:   st.notes,
+		docs:    st.docs,
+		sources: st.sources,
+		chats:   st.chats,
+	}
 	return &websearch.Service{
 		Provider:  &websearch.DDGProvider{},
 		Fetcher:   &websearch.HTTPFetcher{},
 		Guard:     &websearch.PrivacyGuard{Local: searcher, ChatLocal: searcher},
 		Approvals: &websearch.Approvals{},
 		Settings:  settings,
-		Sources:   files,
+		Sources:   st.sources,
 		ChatTitle: func(id string) string {
-			if c, err := store.Get(id); err == nil {
+			if c, err := st.chats.Get(id); err == nil {
 				return c.Title
 			}
 			return "Chat"

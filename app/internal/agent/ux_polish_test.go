@@ -217,14 +217,37 @@ func TestAttachSourceToPageNotesTool(t *testing.T) {
 	}
 }
 
-func TestAttachSourceToPageChatTool(t *testing.T) {
-	noteStore, srcStore, pdf := setupAttachFixture(t)
-	chatA := strings.Repeat("aa", 16)
-	chatB := strings.Repeat("bb", 16)
-	if _, err := srcStore.SetScope(pdf.ID, sources.ScopeLocal, chatA); err != nil {
+func assertLocalNotesHiddenFromChat(t *testing.T, noteStore *notes.Store, c *Canvas, pdfID string) {
+	t.Helper()
+	if _, err := noteStore.Create("", "Private Diary", "Secret"); err != nil {
 		t.Fatal(err)
 	}
-	// Main chat A creates a note and attaches its own local PDF in one flow.
+	if _, err := noteStore.SetScope("Private Diary", notes.ScopeLocal); err != nil {
+		t.Fatal(err)
+	}
+	if listed := c.Call("list_pages", `{}`); strings.Contains(listed.Text, "Private Diary") {
+		t.Errorf("local note leaked into main chat list_pages: %q", listed.Text)
+	}
+	if rd := c.Call("read_page", `{"path":"Private Diary"}`); !rd.Failed {
+		t.Errorf("main chat must not read local note: %+v", rd)
+	}
+	if att := c.Call("attach_source_to_page", `{"path":"Private Diary","source_id":"`+pdfID+`"}`); !att.Failed {
+		t.Errorf("main chat must not attach source to local note: %+v", att)
+	}
+}
+
+func TestAttachSourceToPageChatTool(t *testing.T) {
+	noteStore, srcStore, pdf := setupAttachFixture(t)
+	localPDF, err := srcStore.Add("private-contract.pdf", sources.Uploaded, "Uploaded from chat", strings.NewReader("%PDF-1.4\nprivate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chatA := strings.Repeat("aa", 16)
+	chatB := strings.Repeat("bb", 16)
+	if _, err := srcStore.SetScope(localPDF.ID, sources.ScopeLocal, chatA); err != nil {
+		t.Fatal(err)
+	}
+	// Main chat A creates a shared note and attaches a shared PDF in one flow.
 	cA := &Canvas{Notes: noteStore, Sources: srcStore, Chat: chatA}
 	rCreate := cA.Call("create_page", `{"name":"Helios Summary","text":"# Helios Summary\n\nLaunch 2027."}`)
 	if rCreate.Failed || rCreate.Changed || !rCreate.HasChanged(DomainNote) {
@@ -238,27 +261,15 @@ func TestAttachSourceToPageChatTool(t *testing.T) {
 	if !strings.Contains(pgChat.Text, "/api/sources/"+pdf.ID+"/original") {
 		t.Fatalf("chat note missing attachment: %q", pgChat.Text)
 	}
-	// Chat B cannot attach Chat A's private local source.
+	// Chat A cannot attach a chat-local source onto a shared note, and Chat B cannot attach it either.
+	if rLocal := cA.Call("attach_source_to_page", `{"path":"Helios Summary","source_id":"`+localPDF.ID+`"}`); !rLocal.Failed {
+		t.Fatalf("chat A must not attach chat-local source to shared note: %+v", rLocal)
+	}
 	cB := &Canvas{Notes: noteStore, Sources: srcStore, Chat: chatB}
-	if rCross := cB.Call("attach_source_to_page", `{"path":"Helios Summary","source_id":"`+pdf.ID+`"}`); !rCross.Failed {
+	if rCross := cB.Call("attach_source_to_page", `{"path":"Helios Summary","source_id":"`+localPDF.ID+`"}`); !rCross.Failed {
 		t.Fatalf("chat B must not attach chat A local source: %+v", rCross)
 	}
-	// Local-only notes stay hidden from main chat list_pages and read_page.
-	if _, err := noteStore.Create("", "Private Diary", "Secret"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := noteStore.SetScope("Private Diary", notes.ScopeLocal); err != nil {
-		t.Fatal(err)
-	}
-	if listed := cA.Call("list_pages", `{}`); strings.Contains(listed.Text, "Private Diary") {
-		t.Errorf("local note leaked into main chat list_pages: %q", listed.Text)
-	}
-	if rd := cA.Call("read_page", `{"path":"Private Diary"}`); !rd.Failed {
-		t.Errorf("main chat must not read local note: %+v", rd)
-	}
-	if att := cA.Call("attach_source_to_page", `{"path":"Private Diary","source_id":"`+pdf.ID+`"}`); !att.Failed {
-		t.Errorf("main chat must not attach source to local note: %+v", att)
-	}
+	assertLocalNotesHiddenFromChat(t, noteStore, cA, pdf.ID)
 }
 
 func TestMainChatNoteToolsBlockFrontmatterLocalNotes(t *testing.T) {

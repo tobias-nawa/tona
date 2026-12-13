@@ -236,3 +236,57 @@ func TestFieldLevelLWWAndIdempotencyPruning(t *testing.T) {
 		t.Fatalf("expected new-op to remain, found=%v raw=%q", found, string(raw))
 	}
 }
+
+func TestSortKeyRebalanceAtMaxLength(t *testing.T) {
+	st, _, _ := openTestStore(t)
+	maxZ := strings.Repeat("z", 4096)
+
+	// Create T1 at the 4096-byte ceiling, then append T2 and T3 with empty sort_key.
+	t1 := mustCreateTodo(t, st, CreateInput{Title: "First at max key", SortKey: maxZ})
+	t2 := mustCreateTodo(t, st, CreateInput{Title: "Second triggers rebalance"})
+	t3 := mustCreateTodo(t, st, CreateInput{Title: "Third after rebalance"})
+
+	assertAllValidSortedKeys(t, st, []string{t1.ID, t2.ID, t3.ID})
+
+	// Reorder T1 after T2 and verify strict ordering and valid bounded sort keys.
+	if _, err := st.Reorder(t1.ID, SyncReorderPayload{AfterID: t2.ID}); err != nil {
+		t.Fatalf("Reorder T1 after T2 failed: %v", err)
+	}
+	assertAllValidSortedKeys(t, st, []string{t2.ID, t1.ID, t3.ID})
+
+	// Also verify collision resolution and neighbor reorder directly against a max-length key.
+	t4 := mustCreateTodo(t, st, CreateInput{Title: "Fourth at max key", SortKey: maxZ})
+	t5 := mustCreateTodo(t, st, CreateInput{Title: "Fifth collides on max key", SortKey: maxZ})
+	assertAllValidSortedKeys(t, st, []string{t2.ID, t1.ID, t3.ID, t4.ID, t5.ID})
+
+	t6 := mustCreateTodo(t, st, CreateInput{Title: "Sixth at max key", SortKey: maxZ})
+	if _, err := st.Reorder(t2.ID, SyncReorderPayload{AfterID: t6.ID}); err != nil {
+		t.Fatalf("Reorder T2 after max-key T6 failed: %v", err)
+	}
+	assertAllValidSortedKeys(t, st, []string{t1.ID, t3.ID, t4.ID, t5.ID, t6.ID, t2.ID})
+}
+
+func assertAllValidSortedKeys(t *testing.T, st *Store, wantOrder []string) {
+	t.Helper()
+	listed, err := st.List("all", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Todos) != len(wantOrder) {
+		t.Fatalf("got %d todos, want %d", len(listed.Todos), len(wantOrder))
+	}
+	for i, item := range listed.Todos {
+		if item.ID != wantOrder[i] {
+			t.Fatalf("order[%d] = %q (%s), want %q", i, item.ID, item.Title, wantOrder[i])
+		}
+		if item.SortKey == "" || len(item.SortKey) > 4096 || !syncpkg.Valid(item.SortKey) {
+			t.Fatalf("todo %s has invalid sort_key (len=%d)", item.ID, len(item.SortKey))
+		}
+		if item.FieldClocks["sort_key"] == "" {
+			t.Fatalf("todo %s missing sort_key field clock", item.ID)
+		}
+		if i > 0 && !(listed.Todos[i-1].SortKey < item.SortKey) {
+			t.Fatalf("sort_key ordering broken at %d: %q >= %q", i, listed.Todos[i-1].SortKey, item.SortKey)
+		}
+	}
+}
