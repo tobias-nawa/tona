@@ -7,8 +7,10 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"strings"
 
 	"github.com/tobias-nawa/tona/app/internal/canvas"
+	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
@@ -74,15 +76,46 @@ func (s *api) canvasList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"widgets": widgets, "deleted": gone})
 }
 
-func (s *api) canvasSourceAllowed(chatID, sourceID string) bool {
-	if sourceID == "" || s.cfg.Sources == nil {
+func (s *api) canvasDocAllowed(chatID, docID string) bool {
+	docID = strings.TrimSpace(docID)
+	if docID == "" || s.cfg.Documents == nil {
 		return true
 	}
-	src, err := s.cfg.Sources.Get(sourceID)
+	doc, err := s.cfg.Documents.Get(docID)
 	if err != nil {
+		return errors.Is(err, documents.ErrNotFound)
+	}
+	return doc.VisibleTo(chatID)
+}
+
+func (s *api) canvasSourceAllowed(chatID, sourceRef string) bool {
+	ref := strings.TrimSpace(sourceRef)
+	if ref == "" {
 		return true
 	}
-	return src.VisibleTo(chatID)
+	if docID, isDoc := strings.CutPrefix(ref, "doc:"); isDoc {
+		return s.canvasDocAllowed(chatID, docID)
+	}
+	if s.cfg.Sources != nil {
+		src, err := s.cfg.Sources.Get(ref)
+		if err == nil {
+			return src.VisibleTo(chatID)
+		}
+		if !errors.Is(err, sources.ErrNotFound) {
+			return false
+		}
+	}
+	return s.canvasDocAllowed(chatID, ref)
+}
+
+func (s *api) canvasContentAllowed(chatID string, c canvas.Content) bool {
+	if !s.canvasSourceAllowed(chatID, c.Source) {
+		return false
+	}
+	if c.Chart != nil && !s.canvasSourceAllowed(chatID, c.Chart.Spec.Source) {
+		return false
+	}
+	return true
 }
 
 func (s *api) canvasAdd(w http.ResponseWriter, r *http.Request) {
@@ -97,7 +130,7 @@ func (s *api) canvasAdd(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, maxCanvasBody) {
 		return
 	}
-	if !s.canvasSourceAllowed(id, body.Content.Source) {
+	if !s.canvasContentAllowed(id, body.Content) {
 		writeError(w, http.StatusForbidden, "source_restricted", "This source is restricted to another chat.")
 		return
 	}
@@ -122,7 +155,7 @@ func (s *api) canvasEdit(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, maxCanvasBody) {
 		return
 	}
-	if body.Content != nil && !s.canvasSourceAllowed(id, body.Content.Source) {
+	if body.Content != nil && !s.canvasContentAllowed(id, *body.Content) {
 		writeError(w, http.StatusForbidden, "source_restricted", "This source is restricted to another chat.")
 		return
 	}
