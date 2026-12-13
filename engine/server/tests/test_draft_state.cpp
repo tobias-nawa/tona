@@ -10,6 +10,7 @@
 #include "gguf/tokenizer.h"
 #include "models/chat/chat_format.h"
 #include "models/model_registry.h"
+#include "models/nemotron_h/dflash.h"
 #include "server/generator.h"
 #include "server/tests/preempt_fixture.h"
 #include "server/warm_up.h"
@@ -101,6 +102,74 @@ void test_warm_up_happy_path_resets_state() {
     EXPECT(gen.passes() == 0 && gen.gen_tokens() == 0);
 }
 
+class MultiSlotDFlashBackend final : public PreemptBackend {
+public:
+    struct DraftCall {
+        int slot;
+        int m;
+        bool has_emb;
+        int nb;
+    };
+
+    MultiSlotDFlashBackend() : PreemptBackend(2, VOCAB, 128, false) {}
+
+    std::vector<DraftCall> draft_calls;
+    std::vector<int32_t> draft_toks = {7, 7, 7};
+    std::vector<float> draft_probs = {0.99f, 0.99f, 0.99f};
+
+    void draft(int m, const float* emb, int nb) override { draft_calls.push_back({slot(), m, emb != nullptr, nb}); }
+
+    bool draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const override {
+        tokens = draft_toks;
+        probs = draft_probs;
+        return true;
+    }
+};
+
+void test_pending_is_per_slot() {
+    const tona::test::TempDir dir("draft-pending-slot");
+    const auto model = tona::load_model(tona::test::lc::write_tiny_bolt(dir, "tiny.gguf"));
+    tona::test::lc::DraftCfg cfg;
+    cfg.n_layer = 1, cfg.block_size = 4, cfg.lc_hidden = tona::test::lc::D, cfg.lc_topk = 2;
+    cfg.lc_heads = 2, cfg.lc_layers = 1, cfg.lc_factor = 4, cfg.lc_mlp = 4, cfg.with_scales = false;
+    tona::ref::DFlash dfl(tona::Gguf(tona::test::lc::write_draft(dir, "dfl.gguf", cfg)), *model);
+    const tona::Tokenizer tok(model->gguf());
+    const auto& chat = tona::server::chat_format(model->chat_family());
+
+    MultiSlotDFlashBackend be;
+    be.token_rule = [](const std::vector<int32_t>&, uint64_t) { return 7; };
+    tona::server::Generator gen(*model, be, &dfl, tok, chat);
+
+    const std::vector<int32_t> p1 = {4, 5, 6, 7};
+    gen.use_slot(1);
+    gen.prefill(p1);
+
+    const std::vector<int32_t> p0 = {2, 3, 4, 5};
+    gen.use_slot(0);
+    gen.prefill(p0);
+    auto s0 = gen.begin(20, [](int32_t) { return true; });
+    EXPECT(s0->slot == 0);
+    // Pass 1 on slot 0: drafts 3 tokens {7, 7, 7}, all 3 accepted -> pending_[0] = 3 + 1 = 4.
+    gen.advance({s0.get()});
+    EXPECT(!s0->done);
+    be.draft_calls.clear();
+
+    // Switch to slot 1 (exact cache hit prefill + max_tokens=1 finish): must not call draft() on slot 1 or zero slot 0.
+    gen.use_slot(1);
+    gen.prefill(p1);
+    auto s1 = gen.begin(1, [](int32_t) { return true; });
+    EXPECT(s1->slot == 1);
+    gen.advance({s1.get()});
+    EXPECT(s1->done);
+    EXPECT(be.draft_calls.empty());
+
+    // Pass 2 on slot 0 must pass its exact saved pending count (a0 + 1 == 4) to backend.draft().
+    gen.advance({s0.get()});
+    EXPECT(be.draft_calls.size() == 1);
+    EXPECT(be.draft_calls[0].slot == 0 && be.draft_calls[0].m == 4 && be.draft_calls[0].has_emb &&
+           be.draft_calls[0].nb == 4);
+}
+
 }  // namespace
 
 int main() {
@@ -110,5 +179,6 @@ int main() {
         test_discard_running_leaves_a_fresh_draft_state();
         test_warm_up_disabled_and_recovery();
         test_warm_up_happy_path_resets_state();
+        test_pending_is_per_slot();
     });
 }

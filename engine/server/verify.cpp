@@ -339,7 +339,7 @@ void Generator::post(Stream& s, const float* lg, double ms_fw) {
         std::fprintf(tl, "%d\n", next), std::fflush(tl);
     }
     update_block_size(s, a);
-    pending_ = dfl_ ? a + 1 : 0;
+    pending() = dfl_ ? a + 1 : 0;
     if (!s.forcing) passes_++, gen_tokens_ += a + 1, s.passes++, s.gen_tokens += a + 1;
     if (s.from_sfx) sfx_passes_++, sfx_tokens_ += a + 1, s.sfx_passes++, s.sfx_tokens += a + 1;
     if (emit_accepted(s, a)) s.last = next;

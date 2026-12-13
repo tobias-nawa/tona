@@ -64,6 +64,7 @@ private:
     Mat upload_mat(const TensorInfo& t);
     DevBuf upload_f32(const TensorInfo& t);
     DevBuf upload_raw(const TensorInfo& t);
+    void load_shared_weights(const Gguf& g);
     void load_layers(const Gguf& g, int n_layer);
     void alloc_scratch();
     void run_markov_head(int32_t anchor_tok, int nd, cudaStream_t st);

@@ -26,7 +26,7 @@ Mistral3Hparams read_hparams(const Gguf& g) {
     h.d_ff = (uint32_t)g.get_uint("mistral3.feed_forward_length");
     h.n_head = (uint32_t)g.get_uint("mistral3.attention.head_count");
     h.n_head_kv = (uint32_t)g.get_uint("mistral3.attention.head_count_kv");
-    h.head_dim = opt_u32(g, "mistral3.attention.key_length", h.d / h.n_head);
+    h.head_dim = opt_u32(g, "mistral3.attention.key_length", h.n_head ? h.d / h.n_head : 0);
     h.n_rot = opt_u32(g, "mistral3.rope.dimension_count", h.head_dim);
     h.native_context = opt_u32(g, "mistral3.context_length", 16384);
     h.rms_eps = opt_f32(g, "mistral3.attention.layer_norm_rms_epsilon", 1e-5f);

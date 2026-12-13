@@ -79,7 +79,8 @@ inline std::vector<uint8_t> make_f32_ones(uint64_t n) {
 }
 
 inline std::string write_tiny_qwen3_embed(const TempDir& dir, const std::string& filename = "tiny-qwen3-embed.gguf",
-                                          const std::string& name = "Qwen3-Embedding-Tiny") {
+                                          const std::string& name = "Qwen3-Embedding-Tiny",
+                                          const std::string& f16_tensor = "") {
     const Vocab voc = make_vocab();
     const uint64_t vocab_n = voc.tokens.size();
     struct Spec {
@@ -106,6 +107,15 @@ inline std::string write_tiny_qwen3_embed(const TempDir& dir, const std::string&
         specs.push_back({p + "ffn_gate.weight", {kD, kFF}, 8, make_q8_matrix(kD, kFF, 50 + l)});
         specs.push_back({p + "ffn_up.weight", {kD, kFF}, 8, make_q8_matrix(kD, kFF, 60 + l)});
         specs.push_back({p + "ffn_down.weight", {kFF, kD}, 8, make_q8_matrix(kFF, kD, 70 + l)});
+    }
+    if (!f16_tensor.empty()) {
+        for (Spec& s : specs) {
+            if (s.name != f16_tensor) continue;
+            uint64_t n = 1;
+            for (const uint64_t dm : s.dims) n *= dm;
+            s.type = 1;  // GGML_TYPE_F16
+            s.data.assign((size_t)(n * 2), 0);
+        }
     }
     GgufWriter w;
     const uint64_t n_kv = name.empty() ? 19 : 20;

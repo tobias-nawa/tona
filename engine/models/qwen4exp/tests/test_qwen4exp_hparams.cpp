@@ -13,51 +13,73 @@ using tona::test::GgufWriter;
 
 namespace {
 
+struct HparamCfg {
+    bool sections = false;
+    uint64_t n_tensors = 0;
+    uint32_t n_layer = 4;
+    const char* pre = nullptr;
+    uint32_t full_attn_interval = 2;
+    uint32_t dn_k_heads = 2;
+    uint32_t n_head_kv = 2;
+    uint32_t ple_ngram = 3;
+    uint32_t ple_heads_per_ngram = 2;
+    std::vector<int32_t> ple_mult = {1, 2, 3};
+    std::vector<int32_t> ple_vocab = {10, 10, 10, 10};
+    std::vector<int32_t> ple_offsets = {0, 10, 20, 30};
+};
+
 // 4 layers, every 2nd one QSA (indexer block 4); d 8 = 4 PLE heads of 2
-void write_keys(GgufWriter& w, bool sections, uint64_t n_tensors = 0, uint32_t n_layer = 4, const char* pre = nullptr) {
+void write_keys(GgufWriter& w, const HparamCfg& c) {
     const std::string p = "qwen4exp.";
-    w.header(n_tensors, 36 + (sections ? 1u : 0u) + (pre ? 1u : 0u));
+    w.header(c.n_tensors, 36 + (c.sections ? 1u : 0u) + (c.pre ? 1u : 0u));
     w.kv_str("general.architecture", "qwen4exp");
-    if (pre) w.kv_str("tokenizer.ggml.pre", pre);
-    for (const auto& [k, v] : std::vector<std::pair<std::string, uint32_t>>{{"block_count", n_layer},
-                                                                            {"embedding_length", 8},
-                                                                            {"hyper_connection.count", 2},
-                                                                            {"hyper_connection.low_rank", 2},
-                                                                            {"full_attention_interval", 2},
-                                                                            {"ssm.group_count", 2},
-                                                                            {"ssm.time_step_rank", 4},
-                                                                            {"ssm.state_size", 4},
-                                                                            {"ssm.conv_kernel", 4},
-                                                                            {"ssm.inner_size", 16},
-                                                                            {"attention.head_count", 4},
-                                                                            {"attention.head_count_kv", 2},
-                                                                            {"attention.key_length", 4},
-                                                                            {"attention.value_length", 4},
-                                                                            {"rope.dimension_count", 4},
-                                                                            {"attention.indexer.head_count", 4},
-                                                                            {"attention.indexer.key_length", 128},
-                                                                            {"attention.indexer.top_k", 8},
-                                                                            {"expert_count", 4},
-                                                                            {"expert_used_count", 2},
-                                                                            {"expert_feed_forward_length", 4},
-                                                                            {"expert_shared_feed_forward_length", 4},
-                                                                            {"embedding_length_per_layer_input", 2},
-                                                                            {"ple.ngram_size", 3},
-                                                                            {"ple.heads_per_ngram", 2},
-                                                                            {"ple.conv_kernel", 4},
-                                                                            {"ple.eos_token_id", 1},
-                                                                            {"ple.image_token_id", 7}})
+    if (c.pre) w.kv_str("tokenizer.ggml.pre", c.pre);
+    for (const auto& [k, v] :
+         std::vector<std::pair<std::string, uint32_t>>{{"block_count", c.n_layer},
+                                                       {"embedding_length", 8},
+                                                       {"hyper_connection.count", 2},
+                                                       {"hyper_connection.low_rank", 2},
+                                                       {"full_attention_interval", c.full_attn_interval},
+                                                       {"ssm.group_count", c.dn_k_heads},
+                                                       {"ssm.time_step_rank", 4},
+                                                       {"ssm.state_size", 4},
+                                                       {"ssm.conv_kernel", 4},
+                                                       {"ssm.inner_size", 16},
+                                                       {"attention.head_count", 4},
+                                                       {"attention.head_count_kv", c.n_head_kv},
+                                                       {"attention.key_length", 4},
+                                                       {"attention.value_length", 4},
+                                                       {"rope.dimension_count", 4},
+                                                       {"attention.indexer.head_count", 4},
+                                                       {"attention.indexer.key_length", 128},
+                                                       {"attention.indexer.top_k", 8},
+                                                       {"expert_count", 4},
+                                                       {"expert_used_count", 2},
+                                                       {"expert_feed_forward_length", 4},
+                                                       {"expert_shared_feed_forward_length", 4},
+                                                       {"embedding_length_per_layer_input", 2},
+                                                       {"ple.ngram_size", c.ple_ngram},
+                                                       {"ple.heads_per_ngram", c.ple_heads_per_ngram},
+                                                       {"ple.conv_kernel", 4},
+                                                       {"ple.eos_token_id", 1},
+                                                       {"ple.image_token_id", 7}})
         w.kv_u32(p + k, v);
     w.kv_f32(p + "attention.layer_norm_rms_epsilon", 1e-6f);
     w.kv_f32(p + "rope.freq_base", 10000.0f);
-    std::vector<int32_t> ratios(n_layer, 0);
-    for (uint32_t l = 1; l < n_layer; l += 2) ratios[l] = 4;
+    std::vector<int32_t> ratios(c.n_layer, 0);
+    for (uint32_t l = 1; l < c.n_layer; l += 2) ratios[l] = 4;
     w.kv_arr_i32(p + "attention.compress_ratios", ratios);
     w.kv_arr_i32(p + "ple.layers", {0});
-    w.kv_arr_i32(p + "ple.layer_multipliers", {1, 2, 3});
-    w.kv_arr_i32(p + "ple.head_vocab_sizes", {10, 10, 10, 10});
-    w.kv_arr_i32(p + "ple.head_offsets", {0, 10, 20, 30});
-    if (sections) w.kv_arr_i32(p + "rope.dimension_sections", {11, 11, 10, 0, 99});
+    w.kv_arr_i32(p + "ple.layer_multipliers", c.ple_mult);
+    w.kv_arr_i32(p + "ple.head_vocab_sizes", c.ple_vocab);
+    w.kv_arr_i32(p + "ple.head_offsets", c.ple_offsets);
+    if (c.sections) w.kv_arr_i32(p + "rope.dimension_sections", {11, 11, 10, 0, 99});
+}
+
+void write_keys(GgufWriter& w, bool sections, uint64_t n_tensors = 0, uint32_t n_layer = 4, const char* pre = nullptr) {
+    HparamCfg c;
+    c.sections = sections, c.n_tensors = n_tensors, c.n_layer = n_layer, c.pre = pre;
+    write_keys(w, c);
 }
 
 struct TensorEntry {
@@ -180,6 +202,47 @@ void test_no_sections(const tona::test::TempDir& dir) {
     for (const uint32_t v : h.rope_sections) EXPECT(v == 0);
 }
 
+tona::Hparams read_cfg(const tona::test::TempDir& dir, const std::string& name, const HparamCfg& c) {
+    GgufWriter w;
+    write_keys(w, c);
+    const auto path = dir.path() / name;
+    w.save(path);
+    const tona::Gguf g(path.string());
+    return tona::read_hparams(tona::Binder(g, "qwen4exp"));
+}
+
+void test_ple_ngram2_and_malformed_hparams(const tona::test::TempDir& dir) {
+    // ngram_size == 2 has a 2-element layer_multipliers vector: must not read index 2 out of bounds.
+    HparamCfg n2;
+    n2.ple_ngram = 2, n2.ple_heads_per_ngram = 4, n2.ple_mult = {5, 7};
+    const tona::Hparams h = read_cfg(dir, "ngram2.gguf", n2);
+    EXPECT(h.ple_mult[0] == 5 && h.ple_mult[1] == 7 && h.ple_mult[2] == 0);
+
+    HparamCfg zero_dn;
+    zero_dn.dn_k_heads = 0;
+    EXPECT(tona::test::throws([&] { read_cfg(dir, "zero_dn.gguf", zero_dn); }));
+
+    HparamCfg zero_kv;
+    zero_kv.n_head_kv = 0;
+    EXPECT(tona::test::throws([&] { read_cfg(dir, "zero_kv.gguf", zero_kv); }));
+
+    HparamCfg zero_int;
+    zero_int.full_attn_interval = 0;
+    EXPECT(tona::test::throws([&] { read_cfg(dir, "zero_int.gguf", zero_int); }));
+
+    HparamCfg bad_vocab0;
+    bad_vocab0.ple_vocab = {10, 0, 10, 10}, bad_vocab0.ple_offsets = {0, 10, 10, 20};
+    EXPECT(tona::test::throws([&] { read_cfg(dir, "bad_vocab0.gguf", bad_vocab0); }));
+
+    HparamCfg bad_vocab_neg;
+    bad_vocab_neg.ple_vocab = {10, -1, 10, 10}, bad_vocab_neg.ple_offsets = {0, 10, 9, 19};
+    EXPECT(tona::test::throws([&] { read_cfg(dir, "bad_vocab_neg.gguf", bad_vocab_neg); }));
+
+    HparamCfg bad_off_neg;
+    bad_off_neg.ple_offsets = {-1, 9, 19, 29};
+    EXPECT(tona::test::throws([&] { read_cfg(dir, "bad_off_neg.gguf", bad_off_neg); }));
+}
+
 }  // namespace
 
 int main() {
@@ -188,5 +251,6 @@ int main() {
         test_sections(dir);
         test_no_sections(dir);
         test_fused_tensors(dir);
+        test_ple_ngram2_and_malformed_hparams(dir);
     });
 }

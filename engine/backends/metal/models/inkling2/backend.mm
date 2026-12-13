@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <stdexcept>
@@ -30,7 +31,15 @@ std::string device_name(id<MTLDevice> dev) {
     return n;
 }
 
-int seqs_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_SEQS", 1), 1, backend::SMAX); }
+int seqs_from_env(bool has_drafter) {
+    const int n = (int)std::clamp<int64_t>(env::integer("TONA_SEQS", 1), 1, backend::SMAX);
+    // ink::Runner holds a single shared DSpark state, so speculative decoding must stay single-slot.
+    if (has_drafter && n > 1) {
+        std::fprintf(stderr, "Metal backend (inkling2_loop): clamping TONA_SEQS=%d to 1 with DSpark drafter\n", n);
+        return 1;
+    }
+    return n;
+}
 int chunk_from_env(uint64_t working_set) {
     const int def = metal_prefill_chunk(working_set, 2048);
     return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", def) / 32 * 32, 0, 4096);
@@ -54,7 +63,7 @@ public:
     Inkling2Backend(const Inkling2LoopModel& m, const backend::CreateOptions& o)
         : w_(dev_, m.gguf()),
           run_(dev_, w_, m,
-               {o.max_ctx > 0 ? o.max_ctx : 8192, seqs_from_env(),
+               {o.max_ctx > 0 ? o.max_ctx : 8192, seqs_from_env(o.drafter != nullptr),
                 chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize), o.drafter}),
           max_ctx_(o.max_ctx > 0 ? o.max_ctx : 8192),
           vocab_(m.hp().vocab_real) {

@@ -253,6 +253,10 @@ struct IkMarkovPickArgs {
 
 __device__ __forceinline__ void ik_markov_merge_one(float lg, int32_t v, float& best_v, float& sum_e,
                                                     int32_t& best_id) {
+    if (sum_e == 0.0f) {
+        best_v = lg, sum_e = 1.0f, best_id = v;
+        return;
+    }
     if (lg > best_v) {
         sum_e = sum_e * expf(best_v - lg) + 1.0f;
         best_v = lg, best_id = v;
@@ -261,36 +265,40 @@ __device__ __forceinline__ void ik_markov_merge_one(float lg, int32_t v, float& 
     }
 }
 
+// Merges two online-softmax partials while skipping empty entries (sum_exp == 0) so -INF - (-INF) never yields NaN.
+__device__ __forceinline__ void ik_markov_merge_part(IkMarkovPart in, IkMarkovPart& acc) {
+    if (in.sum_exp == 0.0f) return;
+    if (acc.sum_exp == 0.0f) {
+        acc = in;
+        return;
+    }
+    if (in.best_val > acc.best_val) {
+        acc.sum_exp = acc.sum_exp * expf(acc.best_val - in.best_val) + in.sum_exp;
+        acc.best_val = in.best_val, acc.best_id = in.best_id;
+    } else {
+        acc.sum_exp += in.sum_exp * expf(in.best_val - acc.best_val);
+    }
+}
+
 __device__ __forceinline__ void ik_markov_reduce_block(const IkMarkovPickArgs& a, float best_v, float sum_e,
                                                        int32_t best_id) {
     __shared__ float sm_max[8], sm_sum[8];
     __shared__ int32_t sm_id[8];
+    IkMarkovPart acc{best_v, sum_e, best_id};
     for (int o = 16; o > 0; o >>= 1) {
-        const float ov = __shfl_down_sync(0xffffffffu, best_v, o);
-        const float os = __shfl_down_sync(0xffffffffu, sum_e, o);
-        const int32_t oi = __shfl_down_sync(0xffffffffu, best_id, o);
-        if (ov > best_v) {
-            sum_e = sum_e * expf(best_v - ov) + os;
-            best_v = ov, best_id = oi;
-        } else {
-            sum_e += os * expf(ov - best_v);
-        }
+        const IkMarkovPart other{__shfl_down_sync(0xffffffffu, acc.best_val, o),
+                                 __shfl_down_sync(0xffffffffu, acc.sum_exp, o),
+                                 __shfl_down_sync(0xffffffffu, acc.best_id, o)};
+        ik_markov_merge_part(other, acc);
     }
     if ((threadIdx.x & 31) == 0)
-        sm_max[threadIdx.x >> 5] = best_v, sm_sum[threadIdx.x >> 5] = sum_e, sm_id[threadIdx.x >> 5] = best_id;
+        sm_max[threadIdx.x >> 5] = acc.best_val, sm_sum[threadIdx.x >> 5] = acc.sum_exp,
+                              sm_id[threadIdx.x >> 5] = acc.best_id;
     __syncthreads();
     if (threadIdx.x == 0) {
-        float bv = sm_max[0], se = sm_sum[0];
-        int32_t bi = sm_id[0];
-        for (int w = 1; w < 8; ++w) {
-            if (sm_max[w] > bv) {
-                se = se * expf(bv - sm_max[w]) + sm_sum[w];
-                bv = sm_max[w], bi = sm_id[w];
-            } else {
-                se += sm_sum[w] * expf(sm_max[w] - bv);
-            }
-        }
-        a.parts[blockIdx.x] = {bv, se, bi};
+        IkMarkovPart blk{sm_max[0], sm_sum[0], sm_id[0]};
+        for (int w = 1; w < 8; ++w) ik_markov_merge_part({sm_max[w], sm_sum[w], sm_id[w]}, blk);
+        a.parts[blockIdx.x] = blk;
     }
 }
 
@@ -370,45 +378,24 @@ static __global__ void k_ik_dspark_markov_s1(IkMarkovPickArgs a) {
 static __global__ void k_ik_dspark_markov_s2(IkMarkovPickArgs a) {
     __shared__ float sm_max[8], sm_sum[8];
     __shared__ int32_t sm_id[8];
-    float bv = -INFINITY, se = 0.0f;
-    int32_t bi = 0;
-    for (int i = threadIdx.x; i < kIkDraftMarkovBlocks; i += blockDim.x) {
-        const IkMarkovPart p = a.parts[i];
-        if (p.best_val > bv) {
-            se = se * expf(bv - p.best_val) + p.sum_exp;
-            bv = p.best_val, bi = p.best_id;
-        } else {
-            se += p.sum_exp * expf(p.best_val - bv);
-        }
-    }
+    IkMarkovPart acc{-INFINITY, 0.0f, 0};
+    for (int i = threadIdx.x; i < kIkDraftMarkovBlocks; i += blockDim.x) ik_markov_merge_part(a.parts[i], acc);
     for (int o = 16; o > 0; o >>= 1) {
-        const float ov = __shfl_down_sync(0xffffffffu, bv, o);
-        const float os = __shfl_down_sync(0xffffffffu, se, o);
-        const int32_t oi = __shfl_down_sync(0xffffffffu, bi, o);
-        if (ov > bv) {
-            se = se * expf(bv - ov) + os;
-            bv = ov, bi = oi;
-        } else {
-            se += os * expf(ov - bv);
-        }
+        const IkMarkovPart other{__shfl_down_sync(0xffffffffu, acc.best_val, o),
+                                 __shfl_down_sync(0xffffffffu, acc.sum_exp, o),
+                                 __shfl_down_sync(0xffffffffu, acc.best_id, o)};
+        ik_markov_merge_part(other, acc);
     }
     if ((threadIdx.x & 31) == 0)
-        sm_max[threadIdx.x >> 5] = bv, sm_sum[threadIdx.x >> 5] = se, sm_id[threadIdx.x >> 5] = bi;
+        sm_max[threadIdx.x >> 5] = acc.best_val, sm_sum[threadIdx.x >> 5] = acc.sum_exp,
+                              sm_id[threadIdx.x >> 5] = acc.best_id;
     __syncthreads();
     if (threadIdx.x == 0) {
-        float fv = sm_max[0], fs = sm_sum[0];
-        int32_t fi = sm_id[0];
-        for (int w = 1; w < 8; ++w) {
-            if (sm_max[w] > fv) {
-                fs = fs * expf(fv - sm_max[w]) + sm_sum[w];
-                fv = sm_max[w], fi = sm_id[w];
-            } else {
-                fs += sm_sum[w] * expf(sm_max[w] - fv);
-            }
-        }
-        *a.out_tok = fi;
-        *a.out_prob = fs > 0.0f ? 1.0f / fs : 0.0f;
-        *a.prev_tok = fi;
+        IkMarkovPart fin{sm_max[0], sm_sum[0], sm_id[0]};
+        for (int w = 1; w < 8; ++w) ik_markov_merge_part({sm_max[w], sm_sum[w], sm_id[w]}, fin);
+        *a.out_tok = fin.best_id;
+        *a.out_prob = fin.sum_exp > 0.0f ? 1.0f / fin.sum_exp : 0.0f;
+        *a.prev_tok = fin.best_id;
     }
 }
 
