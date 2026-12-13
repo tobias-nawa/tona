@@ -452,7 +452,7 @@ private struct ShareSheetView: View {
             }
 
             if summary.authRevoked {
-                session = nil
+                self.session = nil
                 attachments = []
                 statusMessage = summary.lastError ?? unauthorizedMessage
                 isUploading = false
