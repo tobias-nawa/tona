@@ -16,7 +16,9 @@ Every dependency of the build, the tests, the gates and the CI is checked at its
   tool as `module@vX.Y.Z`;
 - `mobile/android/gradle/libs.versions.toml`: `[versions]` exact release numbers and `[libraries]`/`[plugins]` pinned
   to `[versions]`, an exact version, or a declared BOM in the same catalog;
+- `mobile/android/**/*.gradle.kts`: no hardcoded Maven coordinates or plugin `id(...)` outside `libs.versions.toml`;
 - `mobile/android/gradle/wrapper/gradle-wrapper.properties`: `distributionUrl` plus a 64-digit `distributionSha256Sum`;
+- `mobile/ios/Package.swift` and `mobile/ios/project.yml`: remote packages pinned by exact version or 40-char SHA;
 - `go.mod` files: every required module has its `h1:` hash in the `go.sum` next to it;
 - `engine/third_party/`: every top-level entry is named in its README, with its licence file.
 Each name (package, hook repository, action, fetched project, vendored licence file) must also appear in
@@ -37,8 +39,11 @@ import tomllib
 from pathlib import Path
 
 from common import repo_root, report, tracked_files
+from dependencies_cmake import _strip_cmake_comments as _strip_cmake_comments
+from dependencies_cmake import cmake_file
 from dependencies_go import go_mod_file
-from dependencies_gradle import SHA256, TAG, gradle_catalog_file, gradle_wrapper_file
+from dependencies_gradle import SHA256, TAG, gradle_build_file, gradle_catalog_file, gradle_wrapper_file
+from dependencies_ios import swift_package_file, xcodegen_project_file
 from dependencies_pip import ALLOWED_PIP_INDEX_URLS as ALLOWED_PIP_INDEX_URLS
 from dependencies_pip import pip_file
 
@@ -55,7 +60,6 @@ PRE_COMMIT_DEPS = re.compile(r"additional_dependencies:\s*\[(.*)$")
 PRE_COMMIT_DEPS_BLOCK = re.compile(r"^(\s*)additional_dependencies:\s*(?:#.*)?$")
 PRE_COMMIT_SEQ_ITEM = re.compile(r"^(\s*)-\s+(.+?)\s*(?:#.*)?$")
 FROM_IMAGE = re.compile(r"^\s*FROM(?:\s+--\S+)*\s+(\S+)", re.IGNORECASE)
-CMAKE_CALL = re.compile(r"\b(?:FetchContent_Declare|ExternalProject_Add)\s*\(", re.IGNORECASE)
 
 
 def normal(name: str) -> str:
@@ -234,86 +238,6 @@ def browser_lock_file(name: str, text: str) -> tuple[list[str], list[str]]:
     return ["Chrome for Testing"], problems
 
 
-def _strip_cmake_comments(text: str) -> str:
-    """Strip CMake bracket comments (#[=*[...]=*]) before line comments (#...) in linear time."""
-    out: list[str] = []
-    i = 0
-    n = len(text)
-    while i < n:
-        pos = text.find("#", i)
-        if pos == -1:
-            out.append(text[i:])
-            break
-        out.append(text[i:pos])
-        j = pos + 1
-        if j < n and text[j] == "[":
-            k = j + 1
-            while k < n and text[k] == "=":
-                k += 1
-            if k < n and text[k] == "[":
-                closing = "]" + ("=" * (k - j - 1)) + "]"
-                end = text.find(closing, k + 1)
-                if end == -1:
-                    break
-                out.append(" ")
-                i = end + len(closing)
-                continue
-        nl = text.find("\n", pos)
-        if nl == -1:
-            break
-        i = nl
-    return "".join(out)
-
-
-def _scan_cmake_paren(text: str, open_idx: int) -> int:
-    """Return index of matching ')' for '(' at open_idx, skipping quoted strings and nested parens."""
-    depth = 1
-    in_quote = False
-    i = open_idx + 1
-    n = len(text)
-    while i < n and depth > 0:
-        ch = text[i]
-        if in_quote:
-            if ch == "\\":
-                i += 2
-                continue
-            if ch == '"':
-                in_quote = False
-        elif ch == '"':
-            in_quote = True
-        elif ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-            if depth == 0:
-                return i
-        i += 1
-    return n
-
-
-def cmake_file(name: str, text: str) -> tuple[list[str], list[str]]:
-    names, problems = [], []
-    cleaned = _strip_cmake_comments(text)
-    for match in CMAKE_CALL.finditer(cleaned):
-        open_idx = match.end() - 1
-        close_idx = _scan_cmake_paren(cleaned, open_idx)
-        inner = cleaned[open_idx + 1 : close_idx].strip()
-        if not inner:
-            continue
-        parts = inner.split(None, 1)
-        project = parts[0].strip('"')
-        body = parts[1] if len(parts) > 1 else ""
-        names.append(project)
-        has_git_repo = re.search(r"\bGIT_REPOSITORY\b", body) is not None
-        tags = [t.strip('"') for t in re.findall(r"\bGIT_TAG\s+(\S+)", body)]
-        has_valid_git_tag = bool(tags) and all(SHA40.match(t) for t in tags)
-        has_hash = re.search(r"\bURL_HASH\s+SHA256=[0-9a-fA-F]{64}\b", body) is not None
-        bad_git = (bool(tags) or has_git_repo) and not has_valid_git_tag
-        if bad_git or (not has_valid_git_tag and not has_hash):
-            problems.append(f"{name}: `{project}` needs `GIT_TAG <full commit SHA>` or `URL_HASH SHA256=...`")
-    return names, problems
-
-
 def models_file(name: str, text: str) -> tuple[list[str], list[str]]:
     problems = []
     for key, entry in tomllib.loads(text).items():
@@ -385,28 +309,32 @@ def is_containerfile(path: str) -> bool:
     return base == "Containerfile" or base.startswith("Containerfile.")
 
 
+EXACT_HANDLERS = {
+    ".pre-commit-config.yaml": pre_commit_file,
+    "toolchain/models.toml": models_file,
+    "tools/coder_requant/sources.toml": models_file,
+    "toolchain/go.toml": go_toolchain_file,
+    "toolchain/pdfium.toml": pdfium_file,
+    "app/uitest/browser.lock.toml": browser_lock_file,
+    "mobile/android/gradle/libs.versions.toml": gradle_catalog_file,
+    "mobile/android/gradle/wrapper/gradle-wrapper.properties": gradle_wrapper_file,
+    "mobile/ios/Package.swift": swift_package_file,
+    "mobile/ios/project.yml": xcodegen_project_file,
+}
+
+
 def handler(path: str):
     """The parser for a tracked file, or None when it is no dependency source."""
+    if exact := EXACT_HANDLERS.get(path):
+        return exact
     if is_requirement_file(path):
         return pip_file
-    if path == ".pre-commit-config.yaml":
-        return pre_commit_file
     if path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml")):
         return workflow_file
     if path.endswith(("CMakeLists.txt", ".cmake")):
         return cmake_file
-    if path in ("toolchain/models.toml", "tools/coder_requant/sources.toml"):
-        return models_file
-    if path == "toolchain/go.toml":
-        return go_toolchain_file
-    if path == "toolchain/pdfium.toml":
-        return pdfium_file
-    if path == "app/uitest/browser.lock.toml":
-        return browser_lock_file
-    if path == "mobile/android/gradle/libs.versions.toml":
-        return gradle_catalog_file
-    if path == "mobile/android/gradle/wrapper/gradle-wrapper.properties":
-        return gradle_wrapper_file
+    if path.startswith("mobile/android/") and path.endswith(".gradle.kts"):
+        return gradle_build_file
     if is_containerfile(path):
         return containerfile
     return None
@@ -415,7 +343,19 @@ def handler(path: str):
 def collect(root: Path) -> tuple[list[str], list[str]]:
     names: list[str] = []
     problems: list[str] = []
-    files = set(tracked_files((".txt", ".lock", ".yml", ".yaml", ".cmake", ".toml", ".properties", "go.mod")))
+    suffixes = (
+        ".txt",
+        ".lock",
+        ".yml",
+        ".yaml",
+        ".cmake",
+        ".toml",
+        ".properties",
+        ".gradle.kts",
+        "Package.swift",
+        "go.mod",
+    )
+    files = set(tracked_files(suffixes))
     files.update(f for f in tracked_files(("",)) if is_containerfile(f))
     for path in sorted(files):
         text = (root / path).read_text(encoding="utf-8", errors="replace")

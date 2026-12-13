@@ -454,3 +454,37 @@ def test_case_insensitive_expressions_and_quoted_braces_are_caught(repo, monkeyp
     assert expected in capsys.readouterr().err
     assert any(expected in msg for _, msg in workflows._check_text(".github/workflows/w.yml", text))
     assert any(expected in msg for _, msg in workflows._check_yaml(".github/workflows/w.yml", text))
+
+
+@pytest.mark.parametrize(
+    ("on_block", "ref_expr"),
+    [
+        ("on: workflow_run\n", "${{ github.event.workflow_run.head_sha }}"),
+        (
+            "on:\n  workflow_run:\n    workflows: [CI]\n    types: [completed]\n",
+            "${{ github.event.workflow_run.head_sha }}",
+        ),
+        ("on: [push, workflow_run]\n", "${{ github.event.workflow_run.head_branch }}"),
+        ("on:\n  - workflow_run\n", "${{ github.event.workflow_run['head_sha'] }}"),
+    ],
+)
+def test_workflow_run_untrusted_head_ref_is_rejected(repo, monkeypatch, capsys, on_block, ref_expr):
+    text = (
+        f"name: t\n{on_block}jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n"
+        f"      - uses: actions/checkout@abc\n        with:\n          ref: {ref_expr}\n"
+    )
+    write(repo, ".github/workflows/w.yml", text)
+    assert run(monkeypatch, ".github/workflows/w.yml") == 1
+    assert "head of the pull request" in capsys.readouterr().err
+    assert any("head of the pull request" in msg for _, msg in workflows._check_text(".github/workflows/w.yml", text))
+    assert any("head of the pull request" in msg for _, msg in workflows._check_yaml(".github/workflows/w.yml", text))
+
+
+def test_workflow_run_without_untrusted_head_passes(repo, monkeypatch):
+    text = (
+        "name: t\non:\n  workflow_run:\n    workflows: [CI]\n    types: [completed]\n"
+        "jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n"
+        "      - uses: actions/checkout@abc\n        with:\n          ref: main\n"
+    )
+    write(repo, ".github/workflows/w.yml", text)
+    assert run(monkeypatch, ".github/workflows/w.yml") == 0

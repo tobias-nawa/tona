@@ -96,6 +96,8 @@ CASES = [
     ("scripts/pr-base.sh", {"ci", "shared", "cpp", "py"}),
     ("scripts/ci-openssl4.sh", {"ci", "shared", "cpp", "py"}),
     ("tools/check_hardening.py", {"ci", "py"}),
+    ("engine/cmake/hardening.cmake", {"ci", "shared", "cpp", "py", "windows", "macos"}),
+    ("engine/client/tests/data/release-notes.md", {"shared", "cpp", "py"}),
     ("scripts/test-backup-containers.sh", {"app", "shared", "cpp", "py"}),
     ("tools/fullstack_e2e.py", {"app", "py"}),
     ("tools/gen_app_icons.py", {"macos", "py"}),
