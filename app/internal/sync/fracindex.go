@@ -38,7 +38,7 @@ func Valid(key string) bool {
 
 // Between returns the deterministic lexicographical midpoint strictly between prev and next.
 // Pass "" for prev to insert before next, "" for next to insert after prev, or both "" for the initial midpoint.
-// Returns "" if either non-empty bound is invalid or if prev >= next.
+// Returns "" if either non-empty bound is invalid, if prev >= next, or if the midpoint would exceed maxKeyLen.
 func Between(prev, next string) string {
 	if prev != "" && !Valid(prev) {
 		return ""
@@ -51,7 +51,7 @@ func Between(prev, next string) string {
 	}
 	var out strings.Builder
 	unbounded := next == ""
-	for i := 0; ; i++ {
+	for i := 0; i < maxKeyLen; i++ {
 		a := digitAt(prev, i)
 		b := base
 		if !unbounded {
@@ -70,6 +70,7 @@ func Between(prev, next string) string {
 		out.WriteByte(Alphabet[a])
 		unbounded = true
 	}
+	return ""
 }
 
 // Initial returns n evenly spaced, strictly ascending fractional keys.

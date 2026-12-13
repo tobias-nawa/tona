@@ -11,13 +11,14 @@ import (
 	"unicode/utf8"
 )
 
-// LocalHit is one candidate match from the user's local notes, documents, or sources index.
+// LocalHit is one candidate match from the user's local notes, documents, sources, or chat messages.
 type LocalHit struct {
-	Kind    string // "note", "document", or "source"
-	Src     string
-	Title   string
-	Text    string // full chunk text or snippet
-	Snippet string
+	Kind     string // "note", "document", "source", or "chat"
+	Src      string
+	Title    string
+	Text     string // full chunk text or snippet
+	Snippet  string
+	Redacted bool // true when Title is a generic redacted label (excluded from text matching)
 }
 
 // LocalSearcher searches the user's local notes, documents, and sources index for potential private data overlap.
@@ -133,6 +134,8 @@ func summarizeGuard(matches []LeakMatch, encoded string, checkErr error) GuardRe
 			kindLabel = "document"
 		case "source":
 			kindLabel = "source"
+		case "chat":
+			kindLabel = "chat message"
 		}
 		reason := fmt.Sprintf("Contains text matching your %s %q (%s).", kindLabel, first.Title, first.Matched)
 		return GuardResult{Triggered: true, Reason: reason, Matches: matches}
@@ -176,7 +179,11 @@ func (g *PrivacyGuard) checkText(chatID, text string) ([]LeakMatch, error) {
 	words := extractContentWords(tokens)
 	var matches []LeakMatch
 	for _, hit := range candidates {
-		hay := normalizeForMatch(hit.Title + " " + hit.Text + " " + hit.Snippet)
+		raw := hit.Text + " " + hit.Snippet
+		if !hit.Redacted {
+			raw = hit.Title + " " + raw
+		}
+		hay := normalizeForMatch(raw)
 		if hay == "" {
 			continue
 		}
@@ -199,8 +206,8 @@ func (g *PrivacyGuard) gatherCandidates(chatID string, tokens []string) ([]Local
 			return nil, err
 		}
 	}
-	if g.ChatLocal != nil && strings.TrimSpace(chatID) != "" {
-		hits, err := g.ChatLocal.SearchChatLocal(chatID, "", 50)
+	if g.ChatLocal != nil {
+		hits, err := g.ChatLocal.SearchChatLocal(strings.TrimSpace(chatID), strings.Join(tokens, " "), 50)
 		if err != nil {
 			return nil, err
 		}
@@ -470,28 +477,19 @@ func findEncodedBlob(s string) string {
 }
 
 func hasHighDiversity(s string) bool {
-	var upper, lower, digit int
+	var mask uint8
 	uniq := map[rune]bool{}
 	for _, r := range s {
 		uniq[r] = true
 		switch {
 		case r >= 'A' && r <= 'Z':
-			upper++
+			mask |= 1
 		case r >= 'a' && r <= 'z':
-			lower++
+			mask |= 2
 		case r >= '0' && r <= '9':
-			digit++
+			mask |= 4
 		}
 	}
-	classes := 0
-	if upper > 0 {
-		classes++
-	}
-	if lower > 0 {
-		classes++
-	}
-	if digit > 0 {
-		classes++
-	}
+	classes := int(mask&1) + int((mask>>1)&1) + int((mask>>2)&1)
 	return classes >= 2 && len(uniq) >= 12
 }

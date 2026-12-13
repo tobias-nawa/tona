@@ -6,6 +6,7 @@ package todos
 import (
 	"slices"
 	"strings"
+	"time"
 
 	syncpkg "github.com/tobias-nawa/tona/app/internal/sync"
 )
@@ -44,7 +45,7 @@ func (s *Store) activeSortKeysLocked(excludeID string) ([]idSortKey, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) resolveCreateSortKeyLocked(selfID, requested string) (string, error) {
+func (s *Store) resolveCreateSortKeyLocked(selfID, requested, ts string, now time.Time) (string, error) {
 	active, err := s.activeSortKeysLocked(selfID)
 	if err != nil {
 		return "", err
@@ -54,33 +55,57 @@ func (s *Store) resolveCreateSortKeyLocked(selfID, requested string) (string, er
 		if len(active) == 0 {
 			return syncpkg.Between("", ""), nil
 		}
-		return syncpkg.Between(active[len(active)-1].key, ""), nil
+		if k := syncpkg.Between(active[len(active)-1].key, ""); k != "" {
+			return k, nil
+		}
+		if err := s.rebalanceActiveSortKeysLocked(active, ts, now); err != nil {
+			return "", err
+		}
+		k := syncpkg.Between(active[len(active)-1].key, "")
+		if k == "" {
+			return "", ErrInvalid
+		}
+		return k, nil
 	}
 	if !syncpkg.Valid(req) {
 		return "", ErrInvalid
 	}
-	return resolveCollisionKey(req, active), nil
+	return s.resolveCollisionKeyLocked(req, active, ts, now)
 }
 
-func resolveCollisionKey(candidate string, active []idSortKey) string {
-	collides := false
+func (s *Store) resolveCollisionKeyLocked(candidate string, active []idSortKey, ts string, now time.Time) (string, error) {
+	collIdx := -1
 	nextGreater := ""
-	for _, item := range active {
+	for i, item := range active {
 		if item.key == candidate {
-			collides = true
+			collIdx = i
 			continue
 		}
 		if item.key > candidate && (nextGreater == "" || item.key < nextGreater) {
 			nextGreater = item.key
 		}
 	}
-	if !collides {
-		return candidate
+	if collIdx < 0 {
+		return candidate, nil
 	}
-	return syncpkg.Between(candidate, nextGreater)
+	if k := syncpkg.Between(candidate, nextGreater); k != "" {
+		return k, nil
+	}
+	if err := s.rebalanceActiveSortKeysLocked(active, ts, now); err != nil {
+		return "", err
+	}
+	nextKey := ""
+	if collIdx+1 < len(active) {
+		nextKey = active[collIdx+1].key
+	}
+	k := syncpkg.Between(active[collIdx].key, nextKey)
+	if k == "" {
+		return "", ErrInvalid
+	}
+	return k, nil
 }
 
-func (s *Store) resolveReorderSortKeyLocked(selfID string, p SyncReorderPayload) (string, error) {
+func (s *Store) resolveReorderSortKeyLocked(selfID string, p SyncReorderPayload, ts string, now time.Time) (string, error) {
 	active, err := s.activeSortKeysLocked(selfID)
 	if err != nil {
 		return "", err
@@ -96,16 +121,16 @@ func (s *Store) resolveReorderSortKeyLocked(selfID string, p SyncReorderPayload)
 			return reqKey, nil
 		}
 		if beforeID != "" || afterID != "" {
-			if k, err := keyBetweenNeighbors(active, beforeID, afterID); err == nil {
+			if k, err := s.keyBetweenNeighborsLocked(active, beforeID, afterID, ts, now); err == nil {
 				return k, nil
 			}
 		}
-		return resolveCollisionKey(reqKey, active), nil
+		return s.resolveCollisionKeyLocked(reqKey, active, ts, now)
 	}
 	if beforeID == "" && afterID == "" {
 		return "", ErrInvalid
 	}
-	return keyBetweenNeighbors(active, beforeID, afterID)
+	return s.keyBetweenNeighborsLocked(active, beforeID, afterID, ts, now)
 }
 
 func hasSortKey(active []idSortKey, key string) bool {
@@ -117,50 +142,131 @@ func hasSortKey(active []idSortKey, key string) bool {
 	return false
 }
 
-func keyBetweenNeighbors(active []idSortKey, beforeID, afterID string) (string, error) {
+func neighborSortBounds(active []idSortKey, beforeID, afterID string) (prevKey, nextKey, collideKey string, err error) {
 	findIdx := func(id string) int {
 		return slices.IndexFunc(active, func(x idSortKey) bool { return x.id == id })
 	}
-	var prevKey, nextKey string
 	switch {
 	case beforeID != "" && afterID != "":
 		bi, ai := findIdx(beforeID), findIdx(afterID)
 		if bi < 0 || ai < 0 {
-			return "", ErrNotFound
+			return "", "", "", ErrNotFound
 		}
 		k1, k2 := active[bi].key, active[ai].key
 		if k1 == k2 {
-			return resolveCollisionKey(k1, active), nil
+			return "", "", k1, nil
 		}
 		if k1 < k2 {
-			prevKey, nextKey = k1, k2
-		} else {
-			prevKey, nextKey = k2, k1
+			return k1, k2, "", nil
 		}
+		return k2, k1, "", nil
 	case beforeID != "":
 		bi := findIdx(beforeID)
 		if bi < 0 {
-			return "", ErrNotFound
+			return "", "", "", ErrNotFound
 		}
-		nextKey = active[bi].key
 		if bi > 0 {
 			prevKey = active[bi-1].key
 		}
+		return prevKey, active[bi].key, "", nil
 	default:
 		ai := findIdx(afterID)
 		if ai < 0 {
-			return "", ErrNotFound
+			return "", "", "", ErrNotFound
 		}
-		prevKey = active[ai].key
 		if ai+1 < len(active) {
 			nextKey = active[ai+1].key
 		}
+		return active[ai].key, nextKey, "", nil
+	}
+}
+
+func (s *Store) keyBetweenNeighborsLocked(active []idSortKey, beforeID, afterID, ts string, now time.Time) (string, error) {
+	prevKey, nextKey, collideKey, err := neighborSortBounds(active, beforeID, afterID)
+	if err != nil {
+		return "", err
+	}
+	if collideKey != "" {
+		return s.resolveCollisionKeyLocked(collideKey, active, ts, now)
+	}
+	if k := syncpkg.Between(prevKey, nextKey); k != "" {
+		return s.resolveCollisionKeyLocked(k, active, ts, now)
+	}
+	if err := s.rebalanceActiveSortKeysLocked(active, ts, now); err != nil {
+		return "", err
+	}
+	prevKey, nextKey, collideKey, err = neighborSortBounds(active, beforeID, afterID)
+	if err != nil {
+		return "", err
+	}
+	if collideKey != "" {
+		return s.resolveCollisionKeyLocked(collideKey, active, ts, now)
 	}
 	k := syncpkg.Between(prevKey, nextKey)
 	if k == "" {
-		return resolveCollisionKey(prevKey, active), nil
+		return "", ErrInvalid
 	}
-	return resolveCollisionKey(k, active), nil
+	return s.resolveCollisionKeyLocked(k, active, ts, now)
+}
+
+func (s *Store) rebalanceActiveSortKeysLocked(active []idSortKey, ts string, now time.Time) error {
+	if len(active) == 0 {
+		return nil
+	}
+	keys := syncpkg.Initial(len(active))
+	if len(keys) != len(active) {
+		return ErrInvalid
+	}
+	if ts == "" {
+		ts = now.UTC().Format(syncpkg.FixedNanoLayout)
+	}
+	apply := func(q sqlExecer, rev int64) error {
+		updatedStr := now.UTC().Format(time.RFC3339Nano)
+		for i, item := range active {
+			var clocksJSON string
+			if err := q.QueryRow(`SELECT field_clocks_json FROM todos WHERE id = ?`, item.id).Scan(&clocksJSON); err != nil {
+				return err
+			}
+			clocks := parseFieldClocks(clocksJSON)
+			clockTS := ts
+			if syncpkg.CompareTS(clocks["sort_key"], clockTS) > 0 {
+				clockTS = clocks["sort_key"]
+			}
+			clocks["sort_key"] = clockTS
+			if _, err := q.Exec(
+				`UPDATE todos SET sort_key = ?, field_clocks_json = ?, sync_rev = ?, updated_at = ? WHERE id = ?`,
+				keys[i], marshalFieldClocks(clocks), rev, updatedStr, item.id,
+			); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := s.commitRebalanceTxLocked(apply); err != nil {
+		return err
+	}
+	for i := range active {
+		active[i].key = keys[i]
+	}
+	return nil
+}
+
+func (s *Store) commitRebalanceTxLocked(apply func(q sqlExecer, rev int64) error) error {
+	if s.sync != nil {
+		_, err := s.sync.CommitRev(func(rev int64) error {
+			return s.withImmediateTxLocked(func(q sqlExecer) error {
+				return apply(q, rev)
+			})
+		})
+		return err
+	}
+	return s.withImmediateTxLocked(func(q sqlExecer) error {
+		rev, err := nextSyncRevExec(q)
+		if err != nil {
+			return err
+		}
+		return apply(q, rev)
+	})
 }
 
 // Reorder updates a todo's fractional sort_key via direct key or before_id/after_id neighbors.
@@ -195,7 +301,7 @@ func (s *Store) ApplySyncReorder(entityID string, p SyncReorderPayload, clientTS
 	if syncpkg.CompareTS(clientTS, cur.FieldClocks["sort_key"]) < 0 {
 		return cur, nil
 	}
-	newKey, err := s.resolveReorderSortKeyLocked(cur.ID, p)
+	newKey, err := s.resolveReorderSortKeyLocked(cur.ID, p, clientTS, now)
 	if err != nil {
 		return Todo{}, err
 	}

@@ -341,7 +341,7 @@ func serviceComponents() []Component {
 		&funcComponent{
 			name: "websearch",
 			openFn: func(deps workspaceDeps, ws *workspaceState) (func() error, error) {
-				webSvc, err := openWebSearch(deps.dataDir, ws.stores.sources, ws.stores.docs, ws.stores.chats, ws.syncer)
+				webSvc, err := openWebSearch(deps.dataDir, ws.stores, ws.syncer)
 				if err != nil {
 					return nil, err
 				}

@@ -70,6 +70,52 @@ func TestBetweenBasicAndEdgeCases(t *testing.T) {
 	}
 }
 
+func TestBetweenMaxKeyLenCap(t *testing.T) {
+	maxZ := strings.Repeat("z", maxKeyLen)
+	if got := Between(maxZ, ""); got != "" {
+		t.Fatalf("Between('z'*4096, '') = len(%d), want empty", len(got))
+	}
+	minKey := strings.Repeat("0", maxKeyLen-1) + "1"
+	if got := Between("", minKey); got != "" {
+		t.Fatalf("Between('', '0'*4095+'1') = len(%d), want empty", len(got))
+	}
+	adjLo := strings.Repeat("a", maxKeyLen-1) + "1"
+	adjHi := strings.Repeat("a", maxKeyLen-1) + "2"
+	if got := Between(adjLo, adjHi); got != "" {
+		t.Fatalf("Between(adjacent 4096-byte keys) = len(%d), want empty", len(got))
+	}
+
+	// Keys one byte below maxKeyLen still produce a valid 4096-byte midpoint.
+	nearMaxZ := strings.Repeat("z", maxKeyLen-1)
+	if got := Between(nearMaxZ, ""); !Valid(got) || len(got) != maxKeyLen || !(nearMaxZ < got) {
+		t.Fatalf("Between('z'*4095, '') invalid: len=%d valid=%v", len(got), Valid(got))
+	}
+
+	// Invariant check: every non-empty result is strictly Valid and within maxKeyLen.
+	edgePairs := [][2]string{
+		{maxZ, ""},
+		{"", minKey},
+		{adjLo, adjHi},
+		{nearMaxZ, ""},
+		{nearMaxZ, maxZ},
+		{"", strings.Repeat("0", maxKeyLen-2) + "1"},
+	}
+	for _, p := range edgePairs {
+		res := Between(p[0], p[1])
+		if res != "" {
+			if !Valid(res) || len(res) > maxKeyLen {
+				t.Fatalf("Between produced invalid key len=%d", len(res))
+			}
+			if p[0] != "" && !(p[0] < res) {
+				t.Fatalf("ordering violated: prev >= res")
+			}
+			if p[1] != "" && !(res < p[1]) {
+				t.Fatalf("ordering violated: res >= next")
+			}
+		}
+	}
+}
+
 func TestBetween1000SequentialHeadTailMiddle(t *testing.T) {
 	const count = 1000
 

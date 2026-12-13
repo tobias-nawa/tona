@@ -408,6 +408,9 @@ func attachSourceToNote(req attachNoteReq) Result {
 	if err != nil {
 		return problem("Attaching source to "+path, err)
 	}
+	if !src.VisibleTo(pg.Path) {
+		return fail("Attaching source failed: restricted", "Error: this source is local to another scope and cannot be attached to "+pg.Path)
+	}
 	updated, changed := notes.AppendSourceLink(pg.Text, src.Name, src.ID)
 	if changed {
 		if _, err := req.notes.SaveAs(req.actor, path, updated, pg.Rev); err != nil {

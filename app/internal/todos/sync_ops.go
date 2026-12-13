@@ -92,7 +92,7 @@ func (s *Store) createFromSyncPayloadLocked(id string, p SyncTodoPayload, client
 	if p.SortKey != nil {
 		reqKey = *p.SortKey
 	}
-	sk, err := s.resolveCreateSortKeyLocked(t.ID, reqKey)
+	sk, err := s.resolveCreateSortKeyLocked(t.ID, reqKey, clientTS, now)
 	if err != nil {
 		return Todo{}, err
 	}
@@ -199,14 +199,14 @@ func (s *Store) mergeExistingSyncTodoLocked(row storedRow, p SyncTodoPayload, cl
 
 func (s *Store) persistSyncMergedLocked(merged Todo, reqSortKey *string, clientTS string, dismissed bool, now time.Time) (Todo, error) {
 	if reqSortKey != nil && syncpkg.CompareTS(clientTS, merged.FieldClocks["sort_key"]) >= 0 {
-		sk, err := s.resolveCreateSortKeyLocked(merged.ID, *reqSortKey)
+		sk, err := s.resolveCreateSortKeyLocked(merged.ID, *reqSortKey, clientTS, now)
 		if err != nil {
 			return Todo{}, err
 		}
 		merged.SortKey = sk
 		merged.FieldClocks["sort_key"] = clientTS
 	} else if merged.SortKey == "" {
-		sk, err := s.resolveCreateSortKeyLocked(merged.ID, "")
+		sk, err := s.resolveCreateSortKeyLocked(merged.ID, "", clientTS, now)
 		if err != nil {
 			return Todo{}, err
 		}

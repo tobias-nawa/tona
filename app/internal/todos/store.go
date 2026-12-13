@@ -52,12 +52,13 @@ func (s *Store) Create(in CreateInput) (Todo, error) {
 	if err != nil {
 		return Todo{}, err
 	}
-	sortKey, err := s.resolveCreateSortKeyLocked(t.ID, in.SortKey)
+	ts := now.UTC().Format(syncpkg.FixedNanoLayout)
+	sortKey, err := s.resolveCreateSortKeyLocked(t.ID, in.SortKey, ts, now)
 	if err != nil {
 		return Todo{}, err
 	}
 	t.SortKey = sortKey
-	t.FieldClocks = initialFieldClocks(now.UTC().Format(syncpkg.FixedNanoLayout))
+	t.FieldClocks = initialFieldClocks(ts)
 	if err := s.persistTodoTxLocked(&t, false, now); err != nil {
 		return Todo{}, err
 	}
@@ -193,7 +194,7 @@ func (s *Store) updateLoadedLocked(cur Todo, in UpdateInput, now time.Time) (Tod
 		}
 	}
 	if updated.SortKey == "" {
-		sk, err := s.resolveCreateSortKeyLocked(updated.ID, "")
+		sk, err := s.resolveCreateSortKeyLocked(updated.ID, "", now.UTC().Format(syncpkg.FixedNanoLayout), now)
 		if err != nil {
 			return Todo{}, err
 		}
@@ -260,7 +261,7 @@ func (s *Store) Restore(t Todo) (Todo, error) {
 		t.Scope = ScopeShared
 	}
 	if t.SortKey == "" || !syncpkg.Valid(t.SortKey) {
-		sk, err := s.resolveCreateSortKeyLocked(t.ID, "")
+		sk, err := s.resolveCreateSortKeyLocked(t.ID, "", ts, now)
 		if err != nil {
 			return Todo{}, err
 		}

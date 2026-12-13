@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"unicode/utf8"
 )
 
 // Scope values for per-note isolation (#606).
@@ -290,4 +291,66 @@ func (s *Store) LocalPaths() []string {
 		}
 	}
 	return out
+}
+
+const maxLocalNoteBytes = 128 << 10
+
+// LocalNoteText holds path, title, and bounded body text for one local-only note (used by PrivacyGuard).
+type LocalNoteText struct {
+	Path  string
+	Title string
+	Text  string
+}
+
+// LocalNoteTexts returns bounded titles and bodies of local-only notes, capped by maxFiles and maxTotalBytes.
+func (s *Store) LocalNoteTexts(maxFiles, maxTotalBytes int) ([]LocalNoteText, error) {
+	if maxFiles <= 0 {
+		maxFiles = 200
+	}
+	if maxTotalBytes <= 0 {
+		maxTotalBytes = 4 << 20
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.reloadScopesIfChangedLocked(); err != nil {
+		return nil, err
+	}
+	all, err := s.pages(false)
+	if err != nil {
+		return nil, err
+	}
+	var out []LocalNoteText
+	totalBytes := 0
+	for _, segs := range all {
+		if len(out) >= maxFiles || totalBytes >= maxTotalBytes {
+			break
+		}
+		p := dirOf(segs)
+		if !s.isLocalLocked(p, segs, true) {
+			continue
+		}
+		text, err := s.readText(segs)
+		if err != nil {
+			continue
+		}
+		rem := min(maxLocalNoteBytes, maxTotalBytes-totalBytes)
+		text = clipUTF8Bytes(text, rem)
+		totalBytes += len(text)
+		out = append(out, LocalNoteText{Path: p, Title: segs[len(segs)-1], Text: text})
+	}
+	return out, nil
+}
+
+func clipUTF8Bytes(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	n := maxBytes
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
