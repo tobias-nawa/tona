@@ -8,9 +8,10 @@ Usage: tools/select_checks.py [--base REF] [--head REF] [--build DIR] [--json]
 Compares HEAD with the merge base of REF (default origin/main, else main). For every changed file it asks the build
 in DIR (default work/build/engine; ninja knows the inputs of every binary, headers included) which binaries the file
 goes into, and from the binaries it derives the golden checks and the unit tests. Files the graph does not see
-(toolchain, golden scripts and prompts, generators) trigger everything; a change of engine/CMakeLists.txt is
-compared through select_cmake.py (build commands of the golden binaries before and after); so does every case the tool
-cannot decide, a missing build, and an error. The tool never silently checks less.
+(toolchain, golden scripts and prompts, generators) trigger everything; a change of a HIP-only CMake file under
+engine/backends/hip/ is compared through select_cmake.py (build commands of the golden binaries before and after);
+non-HIP and shared CMake files, every case the tool cannot decide, a missing build, and an error trigger everything.
+The tool never silently checks less.
 It does not replace the run on the real model: it names the long-context run and the pressure series where a change
 reaches them. Exit code 2: git failed (callers then check everything)."""
 
@@ -67,9 +68,7 @@ def binaries_text(reached: list[str]) -> str:
 
 
 def is_cmake(path: str) -> bool:
-    name = path.rsplit("/", 1)[-1]
-    # Only what select_cmake unpacks (engine/) can be compared; any other CMake file triggers everything
-    return (name == "CMakeLists.txt" or name.endswith(".cmake")) and path.startswith("engine/")
+    return rules.is_cmake_path(path) and path.startswith("engine/")
 
 
 def cmake_verdict(path: str, differing: list[str] | None) -> Verdict:
@@ -195,11 +194,13 @@ def plan_for(changes: list[tuple[str, str]], build: Path, refs: tuple[str, str] 
     unchanged_cmake: set[str] = set()
     for status, path in changes:
         verdict = None
-        if is_cmake(path):
+        if rules.is_hip_cmake(path):
             differing = differing if differing is not None else compare_cmake(refs)
             verdict = cmake_verdict(path, differing)
             if differing == []:
                 unchanged_cmake.add(path)
+        elif is_cmake(path):
+            verdict = rules.everything(path, "non-HIP or shared CMake file: a Linux HIP configure cannot decide it")
         else:
             verdict = rules.outside_engine(path)
         if verdict:

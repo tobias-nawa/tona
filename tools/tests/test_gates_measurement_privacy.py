@@ -63,3 +63,34 @@ def test_test_home_folder_named_home_passes(repo, monkeypatch):
 def test_agent_scratchpad_path_is_reported(repo, monkeypatch):
     write(repo, "research/n.md", "ran /tmp/claude-1000/-home-a-p/0f0e/scratchpad/x.py\n")
     assert run(monkeypatch, "research/n.md") == 1
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        (r"model C:\Users\alice\work\m.gguf", "C:\\Users\\alice\\"),
+        (r'{"path": "C:\\Users\\alice\\work\\m.gguf"}', r"C:\\Users\\alice\\"),
+        (r"path=c:\users\bob\docs\note.md", "c:\\users\\bob\\"),
+        ("path=C:/Users/alice/work/m.gguf", "C:/Users/alice/"),
+        (r"USERPROFILE=C:\Users\alice", r"C:\Users\alice"),
+    ],
+)
+def test_windows_home_paths_are_reported(repo, monkeypatch, capsys, line, expected):
+    assert measurement_privacy.home_paths(line) == [expected]
+    write(repo, "research/measurements/win.log", line + "\n")
+    assert run(monkeypatch, "research/measurements/win.log") == 1
+    assert "private home path" in capsys.readouterr().err
+
+
+def test_windows_home_placeholders_pass_case_insensitively(repo, monkeypatch):
+    content = "\n".join(
+        [
+            r"C:\Users\user\work\m.gguf",
+            r"C:\Users\User\work\m.gguf",
+            r"C:\\Users\\RUNNER\\work\\m.gguf",
+            "C:/Users/USER/work/m.gguf",
+            "/home/User/work/m.gguf",
+        ]
+    )
+    write(repo, "docs/use/win.md", content + "\n")
+    assert run(monkeypatch, "docs/use/win.md") == 0

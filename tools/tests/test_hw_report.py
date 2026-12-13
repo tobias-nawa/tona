@@ -79,6 +79,42 @@ def test_tona_env_only_tona(monkeypatch):
     assert "OTHER_VAR" not in hw.tona_env()
 
 
+def test_tona_env_redacts_secret_vars_and_keeps_tuning_vars(monkeypatch):
+    secrets = {
+        "TONA_ANDROID_KEYSTORE_PASSWORD": "ks-secret-1",
+        "TONA_ANDROID_KEY_PASSWORD": "key-secret-2",
+        "TONA_TEST_S3_SECRET_KEY": "s3-secret-3",
+        "TONA_TEST_S3_ACCESS_KEY": "s3-access-4",
+        "TONA_TEST_WEBDAV_PASS": "dav-pass-5",
+        "TONA_TEST_SFTP_PASS": "sftp-pass-6",
+        "TONA_API_KEY": "api-secret-7",
+        "TONA_SECRET_TOKEN": "tok-secret-8",
+        "TONA_AUTH_HEADER": "Bearer secret-9",
+        "TONA_CRED": "cred-10",
+    }
+    tuning = {
+        "TONA_SEQS": "4",
+        "TONA_RAM_GB": "58",
+        "TONA_BYPASS_ADMIT": "1",
+        "TONA_EVICT_CREDIT": "2",
+        "TONA_LOOKBACK_STEP_TOKENS": "16",
+    }
+    for k, v in (secrets | tuning).items():
+        monkeypatch.setenv(k, v)
+    env = hw.tona_env()
+    for k, v in secrets.items():
+        assert env[k] == "<redacted>"
+        assert v not in env[k]
+    for k, v in tuning.items():
+        assert env[k] == v
+    rep = json.loads(json.dumps(REPORT))
+    rep["limits"]["env"] = env
+    for rendered in (hw.render_markdown(rep, home="/nowhere", user=""), hw.render_json(rep, home="/nowhere", user="")):
+        for v in secrets.values():
+            assert v not in rendered
+        assert "TONA_SEQS" in rendered and "<redacted>" in rendered
+
+
 def test_model_info_hash_and_missing(tmp_path):
     f = tmp_path / "m.gguf"
     f.write_bytes(b"abc")

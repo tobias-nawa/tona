@@ -86,9 +86,15 @@ def test_json_escape_of_a_hidden_character():
     "path",
     [
         "AGENTS.md",
+        "AGENTS.override.md",
+        "engine/AGENTS.override.md",
+        "Agents.Override.md",
         "AGENTS.MD",
         "Agents.md",
         "app/claude.md",
+        "CLAUDE.local.md",
+        "app/CLAUDE.local.md",
+        "claude.local.md",
         "engine/core/GEMINI.MD",
         "engine/core/skill.md",
         "docs/AGENTS.md",
@@ -181,9 +187,17 @@ def test_main_catches_nested_agent_dirs_and_rule_files(repo, monkeypatch, capsys
     write(repo, "app/.cursor/rules/backdoor.mdc", "hidden\u200btext\n")
     write(repo, "app/.gemini/instructions.md", "hidden\u202etext\n")
     write(repo, "app/.cursorrules", "hidden\u200brule\n")
+    write(repo, "CLAUDE.local.md", "hidden\u200blocal\n")
+    write(repo, "app/CLAUDE.local.md", "hidden\u202elocal\n")
+    write(repo, "AGENTS.override.md", "hidden\u200boverride\n")
+    write(repo, "engine/AGENTS.override.md", "hidden\u202eoverride\n")
     monkeypatch.setattr(sys, "argv", ["hidden_chars.py"])
     assert hidden_chars.main() == 1
     err = capsys.readouterr().err
     assert "app/.cursor/rules/backdoor.mdc:1:7: U+200B" in err
     assert "app/.gemini/instructions.md:1:7: U+202E" in err
     assert "app/.cursorrules:1:7: U+200B" in err
+    assert "CLAUDE.local.md:1:7: U+200B" in err
+    assert "app/CLAUDE.local.md:1:7: U+202E" in err
+    assert "AGENTS.override.md:1:7: U+200B" in err
+    assert "engine/AGENTS.override.md:1:7: U+202E" in err

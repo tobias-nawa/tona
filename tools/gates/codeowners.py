@@ -29,7 +29,13 @@ MAINTAINER = "@tobias-nawa"
 CODEOWNERS = ".github/CODEOWNERS"
 PROTECTED = [
     "AGENTS.md",
+    "AGENTS.override.md",
+    "engine/AGENTS.override.md",
+    "engine/backends/cuda/AGENTS.override.md",
     "CLAUDE.md",
+    "CLAUDE.local.md",
+    "app/CLAUDE.local.md",
+    "engine/backends/cuda/CLAUDE.local.md",
     "GEMINI.md",
     ".claude/skills/x/SKILL.md",
     "app/.claude/settings.json",
@@ -166,7 +172,9 @@ PROTECTED = [
 GUARDED_NAMES_LOWER = frozenset(
     {
         "agents.md",
+        "agents.override.md",
         "claude.md",
+        "claude.local.md",
         "gemini.md",
         "skill.md",
         "justfile",

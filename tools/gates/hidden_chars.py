@@ -37,7 +37,17 @@ from common import gate_files, repo_root, report
 
 SUFFIXES = (".md", ".txt", ".json", ".toml", ".yaml", ".yml", ".tsv")
 AGENT_NAMES_LOWER = frozenset(
-    {"agents.md", "claude.md", "gemini.md", "skill.md", ".cursorrules", ".windsurfrules", ".clinerules"}
+    {
+        "agents.md",
+        "agents.override.md",
+        "claude.md",
+        "claude.local.md",
+        "gemini.md",
+        "skill.md",
+        ".cursorrules",
+        ".windsurfrules",
+        ".clinerules",
+    }
 )
 AGENT_DIR_SEGMENTS_LOWER = frozenset({".claude", ".agents", ".cursor", ".gemini", ".codex", ".windsurf", ".clinerules"})
 AGENT_ROOT_DIRS = (".github/skills/", "tools/agent_files/", "data/modeldb/")

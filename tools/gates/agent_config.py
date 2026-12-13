@@ -93,7 +93,7 @@ EXECUTED = [
     (r"^release/", "release signing public key or metadata"),
 ]
 INSTRUCTIONS = [
-    (r"(^|/)(agents|claude|gemini)\.md$", "agent instruction file"),
+    (r"(^|/)(agents(\.override)?|claude(\.local)?|gemini)\.md$", "agent instruction file"),
     (r"(^|/)skill\.md$", "skill"),
     (r"(^|/)(\.claude|\.agents)/", "agent folder"),
     (r"^tools/agent_files/", "skill source"),
