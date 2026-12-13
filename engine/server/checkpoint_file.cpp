@@ -109,6 +109,11 @@ bool head_v5_matches(const DiskHead& hd, uint64_t fingerprint) {
     return hd.magic == DISK_MAGIC && hd.version == DISK_VERSION_SHARED && hd.fingerprint == fingerprint;
 }
 
+bool head_expect_matches(const DiskHead& hd, const CheckpointExpect& want) {
+    return hd.ntok == want.tokens.size() && hd.pos >= 0 && static_cast<uint64_t>(hd.pos) == hd.ntok &&
+           (hd.n_logits == want.vocab || hd.n_logits == 0) && hd.n_state == want.state_bytes;
+}
+
 bool add_payload_size(const DiskHead& hd, uint64_t& out) {
     uint64_t tok_b = 0, log_b = 0;
     if (!mul_u64(hd.ntok, sizeof(int32_t), tok_b) || !mul_u64(hd.n_logits, sizeof(float), log_b)) return false;
@@ -477,9 +482,7 @@ bool read_checkpoint(const std::string& path, const CheckpointExpect& want, std:
                      backend::HostSnap& h) {
     std::ifstream in(path, std::ios::binary);
     DiskHead hd{};
-    if (!in.read(reinterpret_cast<char*>(&hd), sizeof hd) || hd.ntok != want.tokens.size() ||
-        (hd.n_logits != want.vocab && hd.n_logits != 0) || hd.n_state != want.state_bytes)
-        return false;
+    if (!in.read(reinterpret_cast<char*>(&hd), sizeof hd) || !head_expect_matches(hd, want)) return false;
     if (head_v5_matches(hd, want.fingerprint)) {
         if (read_v5_checkpoint(in, path, hd, want, logits, h)) return true;
         h = backend::HostSnap{};

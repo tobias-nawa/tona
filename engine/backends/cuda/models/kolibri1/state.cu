@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "backends/cuda/models/kolibri1/state.h"
+#include "core/memory/snap_layout.h"
 
 namespace tona::cuda::kolibri {
 
@@ -105,9 +106,10 @@ void KolibriSeqState::stash(const KolibriSeqLayout& sl, backend::HostSnap& out, 
 }
 
 bool KolibriSeqState::snap_fits(const KolibriSeqLayout& sl, const backend::HostSnap& in) const {
-    if (in.pos < 0 || in.pos > max_ctx) return false;
+    if (!backend::snap_pos_ok(in, max_ctx)) return false;
     if (in.state.size() != state_saved.bytes()) return false;
-    return in.kv.size() == static_cast<size_t>(in.pos) * sl.kv_row_bytes;
+    const size_t kv_total = static_cast<size_t>(in.pos) * sl.kv_row_bytes;
+    return backend::snap_kv_pool_ok(in, kv_total, 0) && in.dring.empty();
 }
 
 void KolibriSeqState::unstash(const KolibriSeqLayout& sl, const backend::HostSnap& in, cudaStream_t st) {

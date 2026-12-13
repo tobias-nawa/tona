@@ -172,7 +172,7 @@ public:
     PrefillSession begin_prefill(const std::vector<int32_t>& prompt, const std::vector<int>& busy);
     double step_prefill(PrefillSession& s, double budget_ms);
     void finish_prefill_to_logits(const PrefillSession& s);
-    void abort_prefill(PrefillSession& s);
+    void abort_prefill(PrefillSession& s, bool recover = false);
     bool stash_prefill_progress(PrefillSession& s);
     // Warm-up (max_tokens 0): the same, but nothing is generated. Checkpoints at the head and at the end of the prompt
     // go to the SSD. stop is asked at every slice boundary; true ends the computation (a real request is waiting).
