@@ -33,10 +33,6 @@ SKILL.md                                   @tobias-nawa
 /tools/gen_app_icons.py                    @tobias-nawa
 /.pre-commit-config.yaml                   @tobias-nawa
 /justfile                                  @tobias-nawa
-/ruff.toml                                 @tobias-nawa
-/pyproject.toml                            @tobias-nawa
-/.clang-format                             @tobias-nawa
-/.clang-tidy                               @tobias-nawa
 /engine/layers.toml                        @tobias-nawa
 /scripts/ci-*.sh                           @tobias-nawa
 /scripts/ci-windows-toolchain.ps1          @tobias-nawa
@@ -44,6 +40,7 @@ SKILL.md                                   @tobias-nawa
 /scripts/build-lock.sh                     @tobias-nawa
 /scripts/sync-labels.sh                    @tobias-nawa
 /mobile/android/gradlew                    @tobias-nawa
+/mobile/android/gradlew.bat                @tobias-nawa
 /mobile/android/gradle/wrapper/            @tobias-nawa
 
 # Updates, installation, releases and the toolchain pins: what users run and what signs it
@@ -85,3 +82,11 @@ SKILL.md                                   @tobias-nawa
 /engine/backends/metal/                    @tobias-nawa
 /engine/backends/metal/AGENTS.md           @tobias-nawa
 /engine/backends/metal/CLAUDE.md           @tobias-nawa
+
+# Linter and formatter configs at any depth stay with the maintainer (last match wins over folder rules above)
+ruff.toml                                  @tobias-nawa
+.ruff.toml                                 @tobias-nawa
+pyproject.toml                             @tobias-nawa
+.clang-format                              @tobias-nawa
+_clang-format                              @tobias-nawa
+.clang-tidy                                @tobias-nawa

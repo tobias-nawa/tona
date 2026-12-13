@@ -36,6 +36,50 @@ def test_parse_statuses_keeps_newest_entry_and_handles_combined_status_dict():
     assert hsr.parse_statuses("invalid") == {}
 
 
+def test_parse_and_fetch_statuses_handle_slurped_multipage_arrays(monkeypatch):
+    pages = [
+        [
+            {"context": "hw/hip-gfx1200", "state": "success", "description": "page1 newest"},
+            {"context": "hw/cuda-sm89", "state": "success", "description": "page1 ok"},
+        ],
+        [
+            {"context": "hw/hip-gfx1200", "state": "failure", "description": "page2 older"},
+            {"context": "hw/metal-m1max", "state": "success", "description": "page2 only"},
+        ],
+    ]
+    parsed = hsr.parse_statuses(pages)
+    assert parsed == {
+        "hw/hip-gfx1200": {"state": "success", "description": "page1 newest"},
+        "hw/cuda-sm89": {"state": "success", "description": "page1 ok"},
+        "hw/metal-m1max": {"state": "success", "description": "page2 only"},
+    }
+
+    seen_cmd: list[str] = []
+
+    class FakeDone:
+        returncode = 0
+        stdout = json.dumps(pages)
+        stderr = ""
+
+    def fake_run(cmd, **_kwargs):
+        seen_cmd[:] = cmd
+        return FakeDone()
+
+    monkeypatch.setattr(hsr.subprocess, "run", fake_run)
+    fetched = hsr.fetch_statuses("owner/repo", SHA)
+    assert seen_cmd == ["gh", "api", "--paginate", "--slurp", f"repos/owner/repo/commits/{SHA}/statuses?per_page=100"]
+    assert fetched == parsed
+
+    class FakeErr:
+        returncode = 1
+        stdout = ""
+        stderr = "HTTP 500"
+
+    monkeypatch.setattr(hsr.subprocess, "run", lambda *_a, **_k: FakeErr())
+    with pytest.raises(RuntimeError, match="gh api failed"):
+        hsr.fetch_statuses("owner/repo", SHA)
+
+
 def test_select_target_profiles_for_all_single_pr_files_and_unknown():
     assert hsr.select_target_profiles("all", None) == (list(select_rules.TIER1_PROFILES), None)
     assert hsr.select_target_profiles("cuda-sm89", None) == (["cuda-sm89"], None)

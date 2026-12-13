@@ -29,9 +29,18 @@ from conftest import commit_all, git, write
         ".github/PULL_REQUEST_TEMPLATE.md",
         ".github/ISSUE_TEMPLATE/bug.yaml",
         ".clang-tidy",
+        "engine/backends/hip/.clang-tidy",
+        "engine/server/.clang-tidy",
         ".clang-format",
+        "_clang-format",
+        "engine/server/.clang-format",
+        "engine/server/_clang-format",
         "ruff.toml",
+        ".ruff.toml",
+        "tools/ruff.toml",
+        "tools/.ruff.toml",
         "pyproject.toml",
+        "tools/pyproject.toml",
         "engine/layers.toml",
         "scripts/gpu-status.sh",
         "scripts/gpu_queue.py",
@@ -54,6 +63,8 @@ from conftest import commit_all, git, write
         "scripts/pdfium.sh",
         "scripts/sync-labels.sh",
         "mobile/android/gradlew",
+        "mobile/android/gradlew.bat",
+        "Mobile/Android/Gradlew.BAT",
         "mobile/android/gradle/wrapper/gradle-wrapper.jar",
         "mobile/android/gradle/wrapper/gradle-wrapper.properties",
         "justfile",
@@ -163,14 +174,28 @@ def test_dependabot_may_bump_pins_but_nothing_else():
     paths = [
         ".github/workflows/check.yml",
         ".pre-commit-config.yaml",
+        "tools/gates/requirements.txt",
+        "tools/gates/requirements-tidy-macos.txt",
+        "tools/tests/requirements.txt",
+        "tools/gates/workflows.py",
+        "tools/tests/conftest.py",
+        "tools/gates/requirements.txt.bak",
         ".mcp.json",
         "AGENTS.md",
         "scripts/ci-changes.sh",
         "release/main.pub",
     ]
     found = agent_config.check(paths, "NONE", {"OWNER"}, "dependabot[bot]")
-    assert [f.split(":")[0] for f in found] == [".mcp.json", "AGENTS.md", "scripts/ci-changes.sh", "release/main.pub"]
-    assert len(agent_config.check(paths, "NONE", {"OWNER"}, "someone")) == 6
+    assert [f.split(":")[0] for f in found] == [
+        "tools/gates/workflows.py",
+        "tools/tests/conftest.py",
+        "tools/gates/requirements.txt.bak",
+        ".mcp.json",
+        "AGENTS.md",
+        "scripts/ci-changes.sh",
+        "release/main.pub",
+    ]
+    assert len(agent_config.check(paths, "NONE", {"OWNER"}, "someone")) == len(paths)
 
 
 def test_non_ascii_paths_are_caught_with_quotepath_enabled(repo, monkeypatch, capsys):

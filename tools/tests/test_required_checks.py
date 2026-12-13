@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: MIT
 """The checks the ruleset of `main` requires must be named like jobs of the workflows (a wrong name locks every PR)."""
 
+import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -126,3 +129,42 @@ def test_release_tag_ruleset_covers_every_release_workflow_tag_pattern():
     declared = _release_tag_patterns()
     assert {"refs/tags/v*", "refs/tags/mobile-v*"} <= declared
     assert declared <= protected, f"unprotected release tag patterns: {sorted(declared - protected)}"
+
+
+def _dry_run_main_ruleset_checks(extra_env: dict[str, str] | None = None) -> list[str]:
+    env = dict(os.environ)
+    env.pop("REQUIRE_MAINTAINER_VERIFY", None)
+    if extra_env:
+        env.update(extra_env)
+    out = subprocess.run(
+        ["bash", str(ROOT / "scripts/github-setup.sh"), "owner/repo"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    match = re.search(r"<<'JSON'\n(\{.*?\n\})\nJSON", out.stdout, re.DOTALL)
+    assert match, "main ruleset JSON not found in dry-run output"
+    ruleset = json.loads(match.group(1))
+    status_rule = next(r for r in ruleset["rules"] if r["type"] == "required_status_checks")
+    return [c["context"] for c in status_rule["parameters"]["required_status_checks"]]
+
+
+def test_github_setup_maintainer_verify_toggle():
+    assert _dry_run_main_ruleset_checks() == ["check-ok", "tests-ok", "pr-meta-ok", "maintainer-verify"]
+    assert _dry_run_main_ruleset_checks({"REQUIRE_MAINTAINER_VERIFY": "1"}) == [
+        "check-ok",
+        "tests-ok",
+        "pr-meta-ok",
+        "maintainer-verify",
+    ]
+    assert _dry_run_main_ruleset_checks({"REQUIRE_MAINTAINER_VERIFY": "0"}) == ["check-ok", "tests-ok", "pr-meta-ok"]
+    env = {**os.environ, "REQUIRE_MAINTAINER_VERIFY": "2"}
+    bad = subprocess.run(
+        ["bash", str(ROOT / "scripts/github-setup.sh"), "owner/repo"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bad.returncode == 2

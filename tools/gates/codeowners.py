@@ -45,9 +45,18 @@ PROTECTED = [
     ".pre-commit-config.yaml",
     "justfile",
     ".clang-tidy",
+    "engine/backends/hip/.clang-tidy",
+    "engine/server/.clang-tidy",
     ".clang-format",
+    "_clang-format",
+    "engine/server/.clang-format",
+    "engine/server/_clang-format",
     "ruff.toml",
+    ".ruff.toml",
     "pyproject.toml",
+    "tools/ruff.toml",
+    "tools/.ruff.toml",
+    "tools/pyproject.toml",
     ".aider.conf.yml",
     "engine/layers.toml",
     "engine/update/updater.cpp",
@@ -67,6 +76,7 @@ PROTECTED = [
     "scripts/pdfium.sh",
     "scripts/sync-labels.sh",
     "mobile/android/gradlew",
+    "mobile/android/gradlew.bat",
     "mobile/android/gradle/wrapper/gradle-wrapper.jar",
     "mobile/android/gradle/wrapper/gradle-wrapper.properties",
     "tools/pr_bot.py",
@@ -92,7 +102,20 @@ PROTECTED = [
     "scripts/install.sh",
     "scripts/install.ps1",
 ]
-GUARDED_NAMES_LOWER = frozenset({"agents.md", "claude.md", "gemini.md", "skill.md"})
+GUARDED_NAMES_LOWER = frozenset(
+    {
+        "agents.md",
+        "claude.md",
+        "gemini.md",
+        "skill.md",
+        ".clang-tidy",
+        ".clang-format",
+        "_clang-format",
+        "ruff.toml",
+        ".ruff.toml",
+        "pyproject.toml",
+    }
+)
 GUARDED_PREFIXES = (".claude/", ".agents/", ".github/", "tools/gates/", "tools/agent_files/")
 
 

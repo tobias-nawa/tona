@@ -167,10 +167,10 @@ def test_parse_args(monkeypatch):
     assert args.all and args.j == 3 and args.base == "main" and args.files == ["a.cpp"]
 
 
-def install_fake_llvm(repo, finding=""):
-    """A toolchain whose run-clang-tidy and clang-tidy print a fixed text."""
+def install_fake_llvm(repo, finding="", exit_code=0):
+    """A toolchain whose run-clang-tidy and clang-tidy print a fixed text and exit with exit_code."""
     for tool in ("run-clang-tidy", "clang-tidy"):
-        path = write(repo, f"{LLVM_BIN}/{tool}", f"#!/bin/sh\ncat <<'EOF'\n{finding}\nEOF\n")
+        path = write(repo, f"{LLVM_BIN}/{tool}", f"#!/bin/sh\ncat <<'EOF'\n{finding}\nEOF\nexit {exit_code}\n")
         path.chmod(path.stat().st_mode | stat.S_IEXEC)
 
 
@@ -315,3 +315,34 @@ def test_system_mode_leaves_out_what_the_host_database_lacks(repo, capsys):
     )
     assert kept == ["engine/a.cpp", "engine/backends/hip/runtime/c.h"]
     assert "1 source(s) not in work/build/engine" in capsys.readouterr().err
+
+
+def test_check_tidy_result_fails_closed_on_signal_kill_and_error_without_diagnostics(capsys):
+    with pytest.raises(SystemExit) as sig_stop:
+        tidy.check_tidy_result(-9, "partial output\n")
+    assert sig_stop.value.code == 2
+    assert "terminated by signal 9" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit) as err_stop:
+        tidy.check_tidy_result(1, "YAML:1:1: error: unknown key 'BadCheck'\n")
+    assert err_stop.value.code == 2
+    assert "exited with status 1 without diagnostics" in capsys.readouterr().err
+
+    header_finding = "Enabled checks: x\n/r/engine/other.h:10:5: warning: old [bugprone-x]\n"
+    assert tidy.check_tidy_result(1, header_finding) == header_finding
+
+
+def test_main_fails_closed_on_config_error_and_still_filters_unchanged_header_findings(repo, monkeypatch, capsys):
+    write(repo, "engine/a.cpp", "int main() {}\n")
+    commit_all(repo)
+    write_database(repo, ["engine/a.cpp"])
+
+    install_fake_llvm(repo, "Error: invalid .clang-tidy configuration", exit_code=1)
+    with pytest.raises(SystemExit) as stop:
+        run_main(monkeypatch, "engine/a.cpp")
+    assert stop.value.code == 2
+    assert "without diagnostics" in capsys.readouterr().err
+
+    install_fake_llvm(repo, f"{repo}/engine/unchanged.h:4:1: warning: old [misc-x]", exit_code=1)
+    assert run_main(monkeypatch, "engine/a.cpp") == 0
+    assert "tidy: ok (1 checked)" in capsys.readouterr().out

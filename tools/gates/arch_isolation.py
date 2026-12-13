@@ -25,7 +25,7 @@ Comments are ignored (they may explain the rule). There is no exception list: mo
 import re
 import sys
 
-from common import CPP_SUFFIXES, fail_if_empty, gate_files, repo_root, report
+from common import CPP_SUFFIXES, fail_if_empty, gate_files, repo_root, report, strip_cpp_comments
 
 ARCH_SUFFIXES = (*CPP_SUFFIXES, ".cuh", ".mm", ".metal")
 KERNEL_HEADER = re.compile(
@@ -45,7 +45,6 @@ MAPPING_FILE = re.compile(
 # Headers of the model layer that belong to one architecture (or to the architecture mechanism itself)
 ARCH_MODEL_HEADERS = {"arch.h", "model_base.h", "qwen4exp.h", "qwen35moe.h", "nemotron_h_moe.h"}
 
-COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.M)
 SWITCH_HEAD = re.compile(r"\bswitch\s*\(")
 SWITCH_OVER_ARCH = re.compile(r"\barch\b|ArchId")
@@ -56,8 +55,8 @@ ARCH_MODULE = re.compile(r"(?:^|/)models/(?!chat/|ref/)[^/]+/")
 
 
 def strip_comments(text: str) -> str:
-    """Blanks comments but keeps the line breaks, so the reported line numbers stay right."""
-    return COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    """Blank comments while keeping string literals and line breaks, so reported line numbers stay right."""
+    return strip_cpp_comments(text)
 
 
 def line_of(text: str, pos: int) -> int:

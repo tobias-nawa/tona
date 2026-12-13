@@ -44,7 +44,7 @@ MAX_JOBS = 4
 DATABASES = {"engine/": "work/build/engine", "installer/": "work/build/installer"}
 INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.MULTILINE)
 HEADER_SUFFIXES = (".h", ".hpp")
-FINDING = re.compile(r"^(/\S+?):\d+:\d+: (?:warning|error): ")
+FINDING = re.compile(r"^(/\S+?):\d+:\d+: (?:warning|error): ", re.MULTILINE)
 
 
 def die(message: str) -> NoReturn:
@@ -259,19 +259,32 @@ def check_database(db: str, sources: list[str]) -> None:
             die(f"tidy: {s} is not in {path}; configure again (cmake -S ... -B {db})")
 
 
-def tidy_header(tc: Toolchain, db: str, header: str, header_filter: str) -> str:
+def tidy_header(tc: Toolchain, db: str, header: str, header_filter: str) -> tuple[int, str]:
     cmd = [str(tc.clang_tidy), "-p", db, "-quiet", *tc.extra, f"-header-filter={header_filter}", header]
     out = subprocess.run(cmd, capture_output=True, text=True, cwd=repo_root(), check=False)
-    return out.stdout + out.stderr
+    return out.returncode, out.stdout + out.stderr
 
 
-def tidy_sources(tc: Toolchain, db: str, sources: list[str], header_filter: str, jobs: int) -> str:
+def tidy_sources(tc: Toolchain, db: str, sources: list[str], header_filter: str, jobs: int) -> tuple[int, str]:
     root = repo_root()
     regex = [f"^{re.escape(str(root / s))}$" for s in sources]
     cmd = [*tc.run_tidy, "-clang-tidy-binary", str(tc.clang_tidy), "-p", db, "-quiet", *tc.extra]
     cmd += [f"-j{jobs}", f"-header-filter={header_filter}", *regex]
     out = subprocess.run(cmd, capture_output=True, text=True, cwd=root, check=False)
-    return out.stdout + out.stderr
+    return out.returncode, out.stdout + out.stderr
+
+
+def check_tidy_result(returncode: int, output: str) -> str:
+    """Fail closed when clang-tidy is killed by a signal or exits non-zero without emitting diagnostics."""
+    if returncode < 0:
+        if output.strip():
+            print(output, file=sys.stderr)
+        die(f"tidy: clang-tidy terminated by signal {-returncode}; not reporting green")
+    if returncode != 0 and FINDING.search(output) is None:
+        if output.strip():
+            print(output, file=sys.stderr)
+        die(f"tidy: clang-tidy exited with status {returncode} without diagnostics (see above); not reporting green")
+    return output
 
 
 def is_header(name: str) -> bool:
@@ -400,9 +413,10 @@ def run_group(tc: Toolchain, db: str, files: list[str], jobs: int, system: bool 
     for cfg, group in by_config.items():
         # Header findings only for headers under the same configuration as the sources of this run
         own = [f for f in files if config_dir(f) == cfg]
-        parts.append(tidy_sources(tc, db, group, file_filter(own), jobs))
+        parts.append(check_tidy_result(*tidy_sources(tc, db, group, file_filter(own), jobs)))
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        parts += pool.map(lambda h: tidy_header(tc, db, h, file_filter([h])), orphans)
+        results = list(pool.map(lambda h: tidy_header(tc, db, h, file_filter([h])), orphans))
+    parts.extend(check_tidy_result(rc, out) for rc, out in results)
     return "\n".join(parts)
 
 

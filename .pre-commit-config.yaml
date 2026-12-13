@@ -48,6 +48,7 @@ repos:
       - id: workflows
         name: workflow rules zizmor does not check (statuses, self-hosted, event data in run)
         language: python
+        additional_dependencies: ["PyYAML==6.0.4"]
         entry: python tools/gates/workflows.py
         files: ^\.github/workflows/.*\.ya?ml$
 
@@ -126,7 +127,7 @@ repos:
         language: python
         entry: python tools/gates/codeowners.py
         pass_filenames: false
-        files: ^\.github/|(^|/)(?i:(?:agents|claude|gemini|skill)\.md)$|^(\.claude|\.agents|tools/gates|tools/agent_files)/
+        files: ^\.github/|(^|/)(?i:(?:agents|claude|gemini|skill)\.md|\.clang-tidy|[._]clang-format|\.?ruff\.toml|pyproject\.toml)$|^(\.claude|\.agents|tools/gates|tools/agent_files)/
 
       # Trailer rules of AGENTS.md at commit time; CI checks every commit of a pull request again (check.yml, job commits).
       - id: commit-trailers

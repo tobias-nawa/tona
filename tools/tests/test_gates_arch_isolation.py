@@ -135,3 +135,9 @@ def test_cuda_and_metal_kernel_headers_are_checked(repo, monkeypatch, capsys, pa
 def test_metal_mm_switch_over_arch_is_reported(repo, monkeypatch, capsys):
     err = violation(repo, monkeypatch, capsys, "engine/backends/metal/runner.mm", "case ArchId::Qwen4Exp: break;\n")
     assert "case ArchId::" in err
+
+
+def test_comment_markers_inside_string_literals_do_not_hide_arch_branch(repo, monkeypatch, capsys):
+    text = 'const char* open = "/*";\ncase ArchId::Qwen4Exp: break;\nconst char* close = "*/";\n'
+    err = violation(repo, monkeypatch, capsys, "engine/server/engine.cpp", text)
+    assert "engine/server/engine.cpp:2: case ArchId::" in err

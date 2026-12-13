@@ -10,19 +10,18 @@
 # found by name and updated instead of created twice.
 #
 # Only settings that are free for public repositories are used.
-#   ENFORCEMENT          active (default) or evaluate: the rulesets only record what they would block
-#   REQUIRED_APPROVALS   approving reviews needed on a PR (default 0; set 1 once there is a second maintainer,
-#                        because nobody can approve their own PR)
+#   ENFORCEMENT                active (default) or evaluate: the rulesets only record what they would block
+#   REQUIRED_APPROVALS         approving reviews needed on a PR (default 0; set 1 once there is a second maintainer,
+#                              because nobody can approve their own PR)
+#   REQUIRE_MAINTAINER_VERIFY  1 (default) requires `maintainer-verify` on main; 0 omits it for non-blocking PR merges
 set -euo pipefail
 
 # Checks the ruleset of `main` requires: the summary job of each workflow (`ok` jobs: they pass when every job that ran
 # passed, so a pull request that skips the heavy jobs is not blocked; scripts/ci-changes.sh says which run).
 # "maintainer-verify" is a commit status that the maintainers post by hand after
 # scripts/golden.sh (no runner has the GPU). The code scanning result of CodeQL is required through its own rule.
-# `engine-macos` (tests.yml) is not in the list on purpose: it has not run on GitHub yet, and a required check that
-# fails for a runner reason (Homebrew, the Metal toolchain download) would block every pull request. Add it after a
-# week of green runs on main.
 REQUIRED_CHECKS=(check-ok tests-ok pr-meta-ok maintainer-verify)
+REQUIRE_MAINTAINER_VERIFY=${REQUIRE_MAINTAINER_VERIFY:-1}
 REQUIRED_APPROVALS=${REQUIRED_APPROVALS:-0}
 # "active" enforces; "evaluate" only records what the rules would have blocked (first day, docs/contribute/github.md)
 ENFORCEMENT=${ENFORCEMENT:-active}
@@ -45,6 +44,10 @@ if [[ $# -eq 2 ]]; then
 fi
 [[ "$REQUIRED_APPROVALS" =~ ^[0-9]+$ ]] || { echo "REQUIRED_APPROVALS must be a number" >&2; exit 2; }
 [[ "$ENFORCEMENT" == active || "$ENFORCEMENT" == evaluate ]] || { echo "ENFORCEMENT must be active or evaluate" >&2; exit 2; }
+[[ "$REQUIRE_MAINTAINER_VERIFY" == 0 || "$REQUIRE_MAINTAINER_VERIFY" == 1 ]] || { echo "REQUIRE_MAINTAINER_VERIFY must be 0 or 1" >&2; exit 2; }
+if ((!REQUIRE_MAINTAINER_VERIFY)); then
+    REQUIRED_CHECKS=(check-ok tests-ok pr-meta-ok)
+fi
 
 if ((apply)); then
     command -v gh >/dev/null || { echo "gh is required" >&2; exit 1; }

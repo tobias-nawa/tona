@@ -56,16 +56,20 @@ platform() {
 classify() {
     local f=$1
     case "$f" in
-        .github/workflows/* | .github/codeql/* | .pre-commit-config.yaml | scripts/ci-changes.sh | scripts/github-setup.sh | scripts/ci-windows-toolchain.ps1 | tools/gates/*)
+        .github/workflows/* | .github/codeql/* | .pre-commit-config.yaml | scripts/ci-changes.sh | scripts/github-setup.sh | scripts/ci-windows-toolchain.ps1 | scripts/pr-base.sh | scripts/ci-openssl4.sh | tools/check_hardening.py | tools/gates/*)
             on[ci]=true ;;
     esac
     case "$f" in
-        app/* | data/contracts/* | toolchain/go.toml | toolchain/pdfium.toml | scripts/go.sh | scripts/pdfium.sh)
+        app/* | data/contracts/* | toolchain/go.toml | toolchain/pdfium.toml | scripts/go.sh | scripts/pdfium.sh | scripts/test-backup-containers.sh | tools/fullstack_e2e.py)
             on[app]=true ;;
     esac
     case "$f" in
         scripts/release-build-windows.sh | scripts/install.ps1 | scripts/ci-openssl-windows.sh | scripts/ci-libomp-windows.sh)
             on[windows]=true ;;
+    esac
+    case "$f" in
+        tools/gen_app_icons.py)
+            on[macos]=true ;;
     esac
     platform "$f"
     # Backends first: their CMake files and markdown belong to the backend, not to the build or to the documentation

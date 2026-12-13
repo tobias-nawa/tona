@@ -69,7 +69,8 @@ Shipped in releases (with full license texts in `*-tona-LICENSES.txt` and `rocm-
 | LLVM OpenMP 22.1.8 (`llvm-project-22.1.8.src.tar.xz`, `openmp/` runtime) | `scripts/ci-libomp-windows.sh`, CI job `build-windows-hip`: SHA-256 pinned source tarball, built with static `/MT` CRT and shipped as `windows-x86_64-hip-libomp.dll` (issue #706) | Apache-2.0 with LLVM exception (`release/licenses/llvm-LICENSE.TXT`) |
 | CUDA Toolkit (nvcc, cudart) | system install, minimum 12.6 (`find_package(CUDAToolkit 12.6 REQUIRED)` in `engine/backends/cuda/CMakeLists.txt`; [docs/backends/cuda.md](../backends/cuda.md)) | NVIDIA CUDA Toolkit EULA, system install, not shipped |
 | CUDA Toolkit 13.5.0 redistributable archives (cuda_nvcc 13.5.37, libnvvm 13.5.37, cuda_cudart 13.5.37, cccl 13.3.5.0.6, cuda_crt 13.5.37, cuda_profiler_api 13.5.25, `windows-x86_64` and `linux-x86_64`) | CI jobs `engine-windows-cuda`, `build-windows`, and `build-linux-cuda` (`scripts/ci-windows-toolchain.ps1`, `scripts/ci-linux-cuda-toolchain.sh`): downloaded from NVIDIA's `redist` server, sha256 of each archive pinned (from `redistrib_13.5.0.json`), build only, no GPU, not shipped (issues #128, #314) | NVIDIA CUDA Toolkit EULA |
-| pre-commit, cfgv, identify, nodeenv, platformdirs, python-discovery, virtualenv, filelock, pyyaml | `tools/gates/requirements.txt` | MIT (nodeenv: BSD) |
+| pre-commit, cfgv, identify, nodeenv, platformdirs, python-discovery, virtualenv, filelock | `tools/gates/requirements.txt` | MIT (nodeenv: BSD) |
+| pyyaml | `tools/gates/requirements.txt`, `tools/tests/requirements.txt`, hook `workflows` | MIT |
 | distlib | same | PSF-2.0 |
 | packaging | same, `tools/tests/requirements.txt` | Apache-2.0 or BSD-2-Clause |
 | pytest, pluggy, iniconfig, colorlog, wcwidth | `tools/tests/requirements.txt`, `scripts/screenshot-requirements.txt` | MIT |
