@@ -43,7 +43,7 @@
     "redistribution": "yes",
     "notes": "Apache License 2.0 declared in GGUF metadata (general.license = apache-2.0) and model card of mistralai/Ministral-3-14B-Instruct-2512-GGUF.",
     "text_source": {
-      "url": "https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512-GGUF",
+      "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
       "read": "2026-12-03"
     }
   },

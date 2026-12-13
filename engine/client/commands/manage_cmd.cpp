@@ -26,12 +26,24 @@ namespace tona::client {
 
 namespace {
 
+fs::path normalize_path(const fs::path& p) {
+    std::error_code ec;
+    fs::path n = fs::weakly_canonical(p, ec);
+    if (ec) n = p.lexically_normal();
+    while (!n.has_filename() && n.has_parent_path() && n != n.root_path()) n = n.parent_path();
+    return n;
+}
+
 // Never remove something that is not an installation of ours: a wrong TONA_INSTALL_DIR (the home folder, a project)
 // must not turn `tona uninstall` into a delete of the user's files
 bool looks_like_installation(const fs::path& root) {
+    if (root.empty()) return false;
+    const fs::path norm = normalize_path(root);
+    if (norm.empty() || norm == norm.root_path() || !norm.has_relative_path()) return false;
+    const std::string home_str = install::home();
+    if (!home_str.empty() && norm == normalize_path(fs::path(home_str))) return false;
     std::error_code ec;
-    return !root.empty() && root.has_relative_path() && root != fs::path(install::home()) &&
-           fs::is_directory(root / "versions", ec);
+    return fs::is_directory(norm / "versions", ec);
 }
 
 // The links of `tona`, `tona-app`, and `tona-agent` that setup made, only if they point into this installation
@@ -119,14 +131,6 @@ bool stop_for_uninstall(const Env& env, Control& control, Io& io) {
     }
     *io.out << "server: " << err << "\n";  // nothing to stop is fine
     return true;
-}
-
-fs::path normalize_path(const fs::path& p) {
-    std::error_code ec;
-    fs::path n = fs::weakly_canonical(p, ec);
-    if (ec) n = p.lexically_normal();
-    while (!n.has_filename() && n.has_parent_path() && n != n.root_path()) n = n.parent_path();
-    return n;
 }
 
 bool path_inside_root(const fs::path& candidate, const fs::path& root) {

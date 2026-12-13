@@ -120,11 +120,28 @@ void test_models_get_downloads_when_drafter_missing() {
     }
 }
 
+void test_settings_rejects_nan_and_inf() {
+    Config c;
+    c.s.port = 8662;
+    c.s.ram_gb = 32;
+    c.s.vram_gb = 16;
+    c.s.seqs = 2;
+    c.s.prompt_cache_gb = 16;
+    for (const char* bad : {"nan", "NaN", "-nan", "inf", "-inf", "infinity", "123abc", ""}) {
+        EXPECT(set_value(c, "port", bad).contains("not a number") && c.s.port == 8662);
+        EXPECT(set_value(c, "ram_gb", bad).contains("not a number") && c.s.ram_gb == 32);
+        EXPECT(set_value(c, "vram_gb", bad).contains("not a number") && c.s.vram_gb == 16);
+        EXPECT(set_value(c, "agents", bad).contains("not a number") && c.s.seqs == 2);
+        EXPECT(set_value(c, "prompt_cache_gb", bad).contains("not a number") && c.s.prompt_cache_gb == 16);
+    }
+}
+
 }  // namespace
 
 int main() {
     return run("settings_get", [] {
         test_single_shot_use_and_priority_recompute_ram_gb();
         test_models_get_downloads_when_drafter_missing();
+        test_settings_rejects_nan_and_inf();
     });
 }

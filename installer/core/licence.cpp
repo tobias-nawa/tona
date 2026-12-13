@@ -3,8 +3,10 @@
 #include "core/licence.h"
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 
 #include "core/model_fetch.h"
 #include "core/space.h"
@@ -46,6 +48,22 @@ struct Reply {
     bool gated = false;     // 401 or 403: the repository is gated, the download reports it
 };
 
+bool starts_with_icase(std::string_view text, std::string_view prefix) {
+    if (text.size() < prefix.size()) return false;
+    for (size_t i = 0; i < prefix.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(text[i])) != std::tolower(static_cast<unsigned char>(prefix[i])))
+            return false;
+    }
+    return true;
+}
+
+bool looks_like_html(std::string_view text) {
+    size_t i = 0;
+    while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i]))) ++i;
+    const std::string_view trimmed = text.substr(i);
+    return starts_with_icase(trimmed, "<!doctype") || starts_with_icase(trimmed, "<html");
+}
+
 // One request for a licence text
 std::string fetch_licence(const ModelSource& src, const std::string& url, const std::string& token, Reply& reply) {
     update::FetchRequest req{url, kMaxLicenceBytes, 0, kLicenceSeconds, 0, token};
@@ -53,7 +71,8 @@ std::string fetch_licence(const ModelSource& src, const std::string& url, const 
     const update::FetchResult r = update::fetch_text(src.fetch, req, body);
     reply.answered = reply.answered || r.ok || r.status != 0;
     reply.gated = reply.gated || is_gate_status(r.status);
-    return r.ok ? printable(body) : "";
+    if (!r.ok || looks_like_html(body)) return "";
+    return printable(body);
 }
 
 }  // namespace

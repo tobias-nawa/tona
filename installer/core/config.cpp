@@ -9,11 +9,13 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <sstream>
 #include <string_view>
@@ -103,7 +105,13 @@ void read_number(const Values& v, const char* key, T& out) {
     if (it == v.end() || it->second.empty()) return;
     char* end = nullptr;
     const double d = std::strtod(it->second.c_str(), &end);
-    if (end != it->second.c_str()) out = static_cast<T>(d);  // not a number: keep the default
+    if (end != it->second.c_str() + it->second.size() || !std::isfinite(d)) return;  // not a number: keep the default
+    if constexpr (std::is_integral_v<T>) {
+        if (d < static_cast<double>(std::numeric_limits<T>::min()) ||
+            d > static_cast<double>(std::numeric_limits<T>::max()))
+            return;
+    }
+    out = static_cast<T>(d);
 }
 
 // What the pages asked (flow.h, room.h)

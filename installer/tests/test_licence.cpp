@@ -184,6 +184,45 @@ void test_licence_is_stored_next_to_the_model(const fs::path& dir) {
     EXPECT(has(unread, "Licence: MIT") && has(unread, "not downloaded"));
 }
 
+void test_html_licence_rejected_and_offer_text_urls_are_raw(const fs::path& dir) {
+    const std::string body(128, 'q');
+    in::CatalogEntry html_only = tiny_entry(body);
+    html_only.id = "html-only", html_only.repo = "org/html-only";
+    TestServer srv;
+    srv.set("/org/html-only/resolve/" + html_only.revision + "/LICENSE",
+            Route("   \n\t<!DOCTYPE html><html><body>Model card</body></html>"));
+    srv.set("/card-html", Route("<HTML lang=\"en\"><body>Model card</body></HTML>"));
+    in::LicenceInfo html_info = in::licence_of(html_only);
+    html_info.text_url = "http://127.0.0.1:" + std::to_string(srv.port()) + "/card-html";
+    const fs::path hdir = dir / "html-only";
+    fs::create_directories(hdir);
+    in::store_licence(html_only, hdir, source_of(srv, ""), html_info, [](const std::string&) {});
+    const std::string htext = slurp(hdir / in::kLicenceFile);
+    EXPECT(!has(htext, "<!DOCTYPE") && !has(htext, "<HTML") && has(htext, "has no licence file at this revision"));
+
+    // HTML on the repo endpoint is skipped and falls through to the plain-text text_url
+    in::CatalogEntry fallback = tiny_entry(body);
+    fallback.id = "html-fallback", fallback.repo = "org/html-fallback";
+    srv.set("/org/html-fallback/resolve/" + fallback.revision + "/LICENSE", Route("<html><body>404</body></html>"));
+    srv.set("/plain-license.txt", Route("Apache License\nVersion 2.0\n"));
+    in::LicenceInfo fb_info = in::licence_of(fallback);
+    fb_info.text_url = "http://127.0.0.1:" + std::to_string(srv.port()) + "/plain-license.txt";
+    const fs::path fdir = dir / "html-fallback";
+    fs::create_directories(fdir);
+    in::store_licence(fallback, fdir, source_of(srv, ""), fb_info, [](const std::string&) {});
+    const std::string ftext = slurp(fdir / in::kLicenceFile);
+    EXPECT(has(ftext, "Apache License\nVersion 2.0") && !has(ftext, "<html>"));
+
+    // Offer models point to raw plain-text licence URLs rather than HTML model cards
+    EXPECT(in::licence_of(*in::find_entry("ministral-3-14b")).text_url ==
+           "https://www.apache.org/licenses/LICENSE-2.0.txt");
+    EXPECT(in::licence_of(*in::find_entry("cohere-transcribe-2.0")).text_url ==
+           "https://www.apache.org/licenses/LICENSE-2.0.txt");
+    EXPECT(in::licence_of(*in::find_entry("parakeet-ultra")).text_url ==
+           "https://creativecommons.org/licenses/by/4.0/legalcode.txt");
+    EXPECT(in::licence_of(*in::find_entry("nemotron-3-diarization")).text_url.ends_with("/raw/main/LICENSE"));
+}
+
 }  // namespace
 
 int main() {
@@ -194,5 +233,6 @@ int main() {
         test_gated_download(dir.path());
         test_token_stays_on_the_first_origin();
         test_licence_is_stored_next_to_the_model(dir.path());
+        test_html_licence_rejected_and_offer_text_urls_are_raw(dir.path());
     });
 }

@@ -69,6 +69,7 @@ std::string write_models_catalog(const Env& env, const install::Settings& s) {
         if (!is_llm_catalog_entry(e)) continue;
         const fs::path model_file = install::model_dir(models_dir, e) / e.files[0].name();
         if (!fs::is_regular_file(model_file, ec)) continue;
+        if (!install::policy_start_gate(e, install::use_policy_of(e), models_dir).empty()) continue;
         models.push_back(catalog_entry_json(env, s, models_dir, e, model_file));
     }
     if (models.empty() || env.state_dir.empty()) return {};

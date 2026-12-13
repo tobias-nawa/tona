@@ -149,7 +149,8 @@ namespace {
 std::string parse_number(const SettingSpec& spec, const std::string& value, double& out) {
     char* end = nullptr;
     out = std::strtod(value.c_str(), &end);
-    if (value.empty() || end != value.c_str() + value.size()) return spec.key + ": not a number: " + value;
+    if (value.empty() || end != value.c_str() + value.size() || !std::isfinite(out))
+        return spec.key + ": not a number: " + value;
     if (out < spec.min || out > spec.max)
         return std::format("{}: {} is outside {:g} to {:g}", spec.key, value, spec.min, spec.max);
     return {};
