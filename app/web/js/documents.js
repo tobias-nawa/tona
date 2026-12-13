@@ -49,7 +49,7 @@ export class Documents {
       onMove: (id, folder) => this.moveDocument(id, folder),
       onChanged: (toast) => this.afterMutation(toast),
       onOpenDoc: (id, msg) => this.openAfterVersion(id, msg),
-      onDeleted: (title) => this.afterDelete(title),
+      onDeleted: (title, id) => this.afterDelete(title, id),
       onBack: () => this.setScreen("documents"),
       onNotice: (msg) => this.notice(msg),
       onChatRender: (doc) => this.chat.render(doc),
@@ -478,10 +478,12 @@ export class Documents {
     await this.refresh();
     if (toast?.msg) this.showToast(toast.msg, toast.undoDocId ? () => docsApi.undo(toast.undoDocId) : null);
   }
-  async afterDelete(title) {
-    this.openSeq += 1;
-    this.selected = null;
-    if ($("app").dataset.screen === "document") this.setScreen("documents");
+  async afterDelete(title, id) {
+    if (!id || this.selected?.id === id) {
+      this.openSeq += 1;
+      this.selected = null;
+      if ($("app").dataset.screen === "document") this.setScreen("documents");
+    }
     await this.refresh();
     this.showToast(t("docs.toast_deleted", { title }));
   }

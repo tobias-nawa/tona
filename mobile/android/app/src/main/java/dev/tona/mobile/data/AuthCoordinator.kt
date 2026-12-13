@@ -12,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Coordinates session bootstrap, LAN server discovery, pairing, biometric lock, user preferences,
@@ -30,11 +31,13 @@ internal class AuthCoordinator(
     private var bootstrapJob: Job? = null
     private var discoveryJob: Job? = null
     private var pairJob: Job? = null
+    private val pendingOnConnected = AtomicReference<(() -> Unit)?>(null)
 
     init {
         host.registerSessionReset {
             bootstrapJob = null
             pairJob = null
+            pendingOnConnected.set(null)
         }
     }
 
@@ -55,7 +58,12 @@ internal class AuthCoordinator(
             val live = TonaRemoteActions.buildClient(saved, store, host.state, syncEngine, onRevoked = ::handleAuthRevoked)
             host.client = live
             syncEngine.attachTransport(live)
-            onConnected()
+            if (host.state.value.isLocked) {
+                pendingOnConnected.set(onConnected)
+            } else {
+                pendingOnConnected.set(null)
+                onConnected()
+            }
         } else if (enableNsdDiscovery) {
             startDiscovery()
         }
@@ -101,7 +109,10 @@ internal class AuthCoordinator(
 
     fun isDiscoveryActive(): Boolean = discoveryJob?.isActive == true
 
-    fun unlockBiometric() = host.state.update { it.copy(isLocked = false, biometricError = null) }
+    fun unlockBiometric() {
+        host.state.update { it.copy(isLocked = false, biometricError = null) }
+        pendingOnConnected.getAndSet(null)?.invoke()
+    }
 
     fun setBiometricError(message: String) = host.state.update { it.copy(biometricError = message) }
 

@@ -228,38 +228,56 @@ export class Sources {
 
   async toggleScope() {
     if (!this.src) return;
+    const srcId = this.src.id;
+    const seq = this.pickSeq;
     const next = this.src.scope === "local" ? "shared" : "local";
+    const owner = this.src.scope_owner || "";
     await this.act(async () => {
-      this.src = await api.setScope(this.src.id, next, this.src.scope_owner || "");
-      this.drawScope(this.src);
+      const updated = await api.setScope(srcId, next, owner);
+      if (this.selected === srcId && seq === this.pickSeq) {
+        this.src = updated;
+        this.drawScope(updated);
+      }
       await this.load();
     });
   }
 
   async keep(on) {
+    if (!this.src) return;
+    const srcId = this.src.id;
+    const seq = this.pickSeq;
     await this.act(async () => {
-      this.src = await api.keep(this.src.id, on);
-      await this.pick(this.src.id);
+      const updated = await api.keep(srcId, on);
+      if (this.selected === srcId && seq === this.pickSeq) {
+        this.src = updated;
+        await this.pick(srcId);
+      }
       await this.load();
     });
   }
 
   askDelete() {
+    if (!this.src) return;
     $("src-delete-text").textContent = t("sources.delete_confirm_body", { name: this.src.name });
     $("src-delete-dialog").showModal();
   }
 
   async remove() {
     $("src-delete-dialog").close();
+    if (!this.src) return;
+    const srcId = this.src.id;
+    const seq = this.pickSeq;
     await this.act(async () => {
-      await api.remove(this.src.id);
-      this.pickSeq += 1;
-      this.selected = null;
-      this.src = null;
-      this.srcText = null;
-      $("src-body").hidden = true;
-      $("src-welcome").hidden = false;
-      this.screen("sources");
+      await api.remove(srcId);
+      if (this.selected === srcId && seq === this.pickSeq) {
+        this.pickSeq += 1;
+        this.selected = null;
+        this.src = null;
+        this.srcText = null;
+        $("src-body").hidden = true;
+        $("src-welcome").hidden = false;
+        this.screen("sources");
+      }
       await this.load();
     });
   }

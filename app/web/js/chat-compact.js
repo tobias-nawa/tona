@@ -1,14 +1,12 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Timeline summary divider and automatic context-limit status bar (strict CSP, DOM only).
+import { onLocaleChange, t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
 
 const $ = (id) => document.getElementById(id);
 const EMPTY_LINKS = new Map();
 const SVG_NS = "http://www.w3.org/2000/svg";
-const SUMMARIZING_TEXT = "Summarizing earlier messages\u2026";
-const TOO_LONG_TEXT = "This message is too long for the current model. Start a new chat or shorten it.";
-const TOO_LONG_LOOKBACK_TEXT = "This message exceeds the active Lookback context window. Start a new chat or shorten the prompt.";
 
 function chevronIcon() {
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -49,7 +47,9 @@ export function compactDivider(m) {
   const right = el("span", "compact-line");
   right.setAttribute("aria-hidden", "true");
   const label = el("span", "compact-label");
-  label.append(document.createTextNode("Earlier messages summarized"), chevronIcon());
+  const labelText = el("span", "compact-label-text", t("chat.compact_earlier_summarized"));
+  labelText.dataset.i18n = "chat.compact_earlier_summarized";
+  label.append(labelText, chevronIcon());
   summary.append(left, label, right);
   const body = el("div", "compact-body md");
   body.append(renderMarkdown(m.content || "", EMPTY_LINKS, () => {}));
@@ -61,6 +61,7 @@ export function compactDivider(m) {
 export class CompactRecovery {
   constructor({ onNewChat }) {
     this.onNewChat = onNewChat;
+    this.textKey = "";
     this.bar = $("compact-recovery");
     this.dot = $("recovery-dot");
     this.text = $("recovery-text");
@@ -69,25 +70,33 @@ export class CompactRecovery {
       this.hide();
       this.onNewChat?.();
     });
+    onLocaleChange(() => {
+      if (!this.bar.hidden && this.textKey) {
+        this.text.textContent = t(this.textKey);
+      }
+    });
   }
 
   showSummarizing() {
+    this.textKey = "chat.compact_summarizing";
     this.bar.setAttribute("role", "status");
     this.dot.hidden = false;
-    this.text.textContent = SUMMARIZING_TEXT;
+    this.text.textContent = t(this.textKey);
     this.acts.hidden = true;
     this.bar.hidden = false;
   }
 
   showTooLong(lookbackEnabled = false) {
+    this.textKey = lookbackEnabled ? "chat.compact_too_long_lookback" : "chat.compact_too_long";
     this.bar.setAttribute("role", "alert");
     this.dot.hidden = true;
-    this.text.textContent = lookbackEnabled ? TOO_LONG_LOOKBACK_TEXT : TOO_LONG_TEXT;
+    this.text.textContent = t(this.textKey);
     this.acts.hidden = false;
     this.bar.hidden = false;
   }
 
   hide() {
+    this.textKey = "";
     this.dot.hidden = true;
     this.acts.hidden = true;
     this.text.textContent = "";

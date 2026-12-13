@@ -282,9 +282,11 @@ function wireBusEvents() {
   router.on("engine:streaming", (on) => engine.setStreaming(on));
   router.on("chat:updated", (meta) => {
     list.upsert(meta);
-    view.chatTitle = meta.title;
-    $("chat-title").textContent = meta.title;
-    canvas.setTitle(meta.title);
+    if (meta.id === current) {
+      view.chatTitle = meta.title;
+      $("chat-title").textContent = meta.title;
+      canvas.setTitle(meta.title);
+    }
   });
   router.on("chat:notice", (msg) => view.notice(msg));
   router.on("chat:insert-text", (text) => {

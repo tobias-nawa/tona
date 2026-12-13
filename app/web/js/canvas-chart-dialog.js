@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Chart widget editor fields and "Insert chart into note" dialog helpers (strict CSP, DOM only).
 import { canvasApi, notesApi, sourcesApi } from "./api.js";
+import { t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const SHEET_EXT = /\.(xlsx|xlsm|csv|tsv)$/i;
@@ -54,7 +55,7 @@ export class ChartDialogHelper {
     const { sources } = await sourcesApi.list("", "");
     const sheets = sources.filter((s) => SHEET_EXT.test(s.name));
     const opts = sheets.map((s) => new Option(s.name, s.id));
-    select.replaceChildren(new Option("Choose a spreadsheet", ""), ...opts);
+    select.replaceChildren(new Option(t("canvas.chart_choose_spreadsheet"), ""), ...opts);
     const spec = editing?.content?.chart?.spec || null;
     if (spec?.source && !spec.source.startsWith("doc:")) {
       select.value = spec.source;
@@ -120,7 +121,7 @@ export class ChartDialogHelper {
   readSpec(editing) {
     const source = $("wgt-source").value || editing?.content?.chart?.spec?.source || "";
     if (!source) {
-      throw new Error("Choose a spreadsheet from Sources. Upload an .xlsx or .csv file first.");
+      throw new Error(t("canvas.chart_choose_spreadsheet_error"));
     }
     const kind = $("wgt-chart-kind").value || "bar";
     const sheet = $("wgt-chart-sheet").value || "";
@@ -149,7 +150,7 @@ export class ChartDialogHelper {
     this.onInserted = onInserted;
     $("chart-note-error").hidden = true;
     const sel = $("chart-note-target");
-    const opts = [new Option("Create new page", "")];
+    const opts = [new Option(t("canvas.insert_chart_new_page"), "")];
     try {
       const { tree } = await notesApi.tree();
       collectPaths(tree || [], opts);
@@ -158,7 +159,7 @@ export class ChartDialogHelper {
     }
     sel.replaceChildren(...opts);
     sel.value = "";
-    $("chart-note-name").value = widget.title || "Chart";
+    $("chart-note-name").value = widget.title || t("canvas.chart_default_title");
     $("chart-note-name-row").hidden = false;
     $("chart-note-dialog").showModal();
     $("chart-note-name").focus();

@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // FIFO composer message queue shown above the composer while an answer streams (strict CSP, DOM only).
+import { onLocaleChange, t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -12,6 +13,7 @@ export class MessageQueue {
     this.more = $("queue-more");
     $("queue-send-now").addEventListener("click", () => onSendNow());
     $("queue-cancel").addEventListener("click", () => onCancel());
+    onLocaleChange(() => this.items.length > 0 && this.render());
   }
 
   hasItems() {
@@ -46,12 +48,12 @@ export class MessageQueue {
       return;
     }
     const first = this.items[0];
-    const preview = (first.content || "").trim() || (first.attachments?.[0]?.name || "Attachment");
+    const preview = (first.content || "").trim() || (first.attachments?.[0]?.name || t("chat.queue_attachment"));
     this.text.textContent = preview;
     this.text.title = preview;
     const extra = this.items.length - 1;
     this.more.hidden = extra === 0;
-    this.more.textContent = extra > 0 ? `(+${extra} more)` : "";
+    this.more.textContent = extra > 0 ? t("chat.queue_more", { count: extra }) : "";
     this.bar.hidden = false;
   }
 }

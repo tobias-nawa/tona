@@ -66,6 +66,30 @@ internal class WorkspaceCoordinator(
 
     fun updateCalculatorExpression(widgetId: String, expression: String, recordHistory: Boolean) {
         host.state.update { TonaStateReducers.updateCalculator(it, widgetId, expression, recordHistory) }
+        if (!recordHistory) return
+        val activeClient = host.client ?: return
+        if (host.state.value.offlineDemo || !syncEngine.isOnline()) return
+        val chatId = host.state.value.activeChatId ?: return
+        val evaluated = FormulaEvaluator.evaluate(expression) ?: return
+        val widget = host.state.value.chats
+            .firstOrNull { it.id == chatId }
+            ?.widgets
+            ?.filterIsInstance<CanvasWidget.Calculator>()
+            ?.firstOrNull { it.id == widgetId }
+            ?: return
+        val request = CalculatorUpdateRequest(
+            chatId = chatId,
+            widgetId = widgetId,
+            title = widget.title,
+            expression = expression,
+            result = evaluated,
+            history = widget.history,
+            rev = widget.rev,
+        )
+        host.launchSession {
+            val saved = suspendRunCatching { activeClient.updateCalculatorWidget(request) }.getOrNull() ?: return@launchSession
+            host.state.update { cur -> TonaStateReducers.applySavedCalculator(cur, chatId, saved) }
+        }
     }
 
     fun toggleTodo(id: String) = launchTodoMutation { syncEngine.toggleTodo(id) }

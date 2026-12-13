@@ -149,6 +149,7 @@ sealed interface CanvasWidget {
         override val title: String,
         val expression: String,
         val history: List<CalcHistoryEntry>,
+        val rev: String = "",
     ) : CanvasWidget
 
     @Immutable
@@ -159,6 +160,17 @@ sealed interface CanvasWidget {
         val rows: List<KeyPointRow>,
     ) : CanvasWidget
 }
+
+@Immutable
+data class CalculatorUpdateRequest(
+    val chatId: String,
+    val widgetId: String,
+    val title: String,
+    val expression: String,
+    val result: String,
+    val history: List<CalcHistoryEntry>,
+    val rev: String = "",
+)
 
 @Immutable
 data class ChatThread(

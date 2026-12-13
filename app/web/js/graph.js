@@ -253,21 +253,23 @@ export class KnowledgeGraph {
   }
 
   async togglePin() {
-    if (!this.selectedID) {
+    const targetID = this.selectedID;
+    if (!targetID) {
       return;
     }
+    const seq = this.selectSeq;
     try {
-      const res = await knowledgeApi.pin(this.selectedID);
-      if (this.detail && res.entity) {
+      const res = await knowledgeApi.pin(targetID);
+      if (this.selectedID === targetID && seq === this.selectSeq && this.detail && res.entity) {
         this.detail.entity = res.entity;
       }
       this.data = await knowledgeApi.list();
       this.renderSide();
-      if (this.detail) {
+      if (this.selectedID === targetID && seq === this.selectSeq && this.detail) {
         renderEntityInspector(this.detail, {
           onSelectEntity: (id) => this.select(id),
           onOpenSource: (src) => this.onOpenSourceItem(src),
-          messages: this.chats.get(this.selectedID) || [],
+          messages: this.chats.get(targetID) || [],
         });
       }
     } catch (err) {
