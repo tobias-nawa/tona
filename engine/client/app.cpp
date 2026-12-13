@@ -314,7 +314,9 @@ int exec_handoff_win32(std::vector<std::string>& argv_in, const std::vector<std:
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
     if (!CreateProcessA(nullptr, cmd.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) return 127;
+    SetConsoleCtrlHandler(nullptr, TRUE);
     WaitForSingleObject(pi.hProcess, INFINITE);
+    SetConsoleCtrlHandler(nullptr, FALSE);
     DWORD code = 1;
     GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hThread);

@@ -3,15 +3,14 @@
 #include "client/detect_cmd.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <iterator>
 #include <memory>
 #include <set>
-#include <sstream>
 
 #include "gguf/gguf.h"
 #include "gguf/tokenizer.h"
@@ -99,16 +98,31 @@ std::vector<Vocab> load_vocabs(const std::vector<std::string>& models, std::stri
 
 bool read_text(const std::string& file, std::string& text, std::string& err) {
     if (file == "-") {
-        text.assign(std::istreambuf_iterator<char>(std::cin), {});
+        if (!read_detect_stream(std::cin, static_cast<size_t>(kMaxText), text, err)) {
+            err = "standard input: " + err;
+            return false;
+        }
         return true;
     }
     std::error_code ec;
-    if (!fs::is_regular_file(file, ec) || fs::file_size(file, ec) > kMaxText) {
+    if (!fs::is_regular_file(file, ec) || ec) {
+        err = file + ": not a readable text file of at most 64 MB";
+        return false;
+    }
+    const std::uintmax_t sz = fs::file_size(file, ec);
+    if (ec || sz > kMaxText) {
         err = file + ": not a readable text file of at most 64 MB";
         return false;
     }
     std::ifstream f(file, std::ios::binary);
-    text.assign(std::istreambuf_iterator<char>(f), {});
+    if (!f) {
+        err = file + ": could not open file";
+        return false;
+    }
+    if (!read_detect_stream(f, static_cast<size_t>(kMaxText), text, err)) {
+        err = file + ": " + err;
+        return false;
+    }
     return true;
 }
 
@@ -159,6 +173,37 @@ json to_json(const std::string& file, const Best& b, int tests) {
 }
 
 }  // namespace
+
+bool read_detect_stream(std::istream& in, size_t max_bytes, std::string& out, std::string& err) {
+    out.clear();
+    err.clear();
+    if (in.bad() || (in.fail() && !in.eof())) {
+        err = "read error";
+        return false;
+    }
+    std::array<char, 65536> buf{};
+    while (in) {
+        const size_t rem = max_bytes - out.size();
+        const size_t want = rem >= buf.size() ? buf.size() : rem + 1;
+        in.read(buf.data(), static_cast<std::streamsize>(want));
+        const std::streamsize got = in.gcount();
+        if (got > 0) {
+            if (static_cast<size_t>(got) > rem) {
+                out.clear();
+                err = "exceeds size limit (" + std::to_string(max_bytes) + " bytes)";
+                return false;
+            }
+            out.append(buf.data(), static_cast<size_t>(got));
+        }
+        if (in.bad()) {
+            out.clear();
+            err = "read error";
+            return false;
+        }
+        if (got <= 0) break;
+    }
+    return true;
+}
 
 int run_detect(const Env& env, const std::vector<std::string>& args, Io& io) {
     Options o;
