@@ -278,8 +278,14 @@ int install_systemd_unit(const std::string& root, const std::string& unit_dir, b
         if (out) out("Failed: systemd --user is not available; enable systemd or rerun without --autostart");
         return 1;
     }
-    const std::string suffix = enable ? std::string(" && systemctl --user enable --now ") + kUnitName : "";
-    return run("systemctl --user daemon-reload" + suffix, out).status;
+    if (enable) {
+        return run(std::string("systemctl --user daemon-reload && systemctl --user enable --now ") + kUnitName, out)
+            .status;
+    }
+    const int rc = run("systemctl --user daemon-reload", out).status;
+    if (rc != 0) return rc;
+    if (autostart_on(false)) return run(std::string("systemctl --user disable ") + kUnitName, out).status;
+    return 0;
 }
 
 }  // namespace tona::install

@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <utility>
 
+#include "core/autostart.h"
 #include "core/catalog.h"
 #include "core/config.h"
 #include "core/context_plan.h"
@@ -13,6 +14,7 @@
 #include "core/room.h"
 #include "core/setup/recommend.h"
 #include "core/sys.h"
+#include "update/state.h"
 
 namespace fs = std::filesystem;
 
@@ -47,12 +49,25 @@ bool choose(const Options& o, const Start& st, bool interactive, Selection& sel,
     return true;
 }
 
+// Preserves existing release autostart and update-check preferences before CLI flags override them
+void load_release_state(const Target& t, bool had_conf, Settings& s) {
+    if (!t.release) return;
+    if (had_conf) s.service = autostart_on(t.macos);
+    if (t.root.empty()) return;
+    const update::Layout layout{t.root};
+    std::error_code ec;
+    if (!fs::exists(layout.state(), ec) || ec) return;
+    if (const update::StateResult state = update::load_state(layout); state.ok)
+        s.update_checks = state.state.checks_enabled;
+}
+
 // What the command line sets on top of the recommendation (the rest of the options is the choice of the pages)
 void apply_options(const Options& o, bool interactive, Settings& s) {
     s.unit = !o.no_service;
     s.model_from = o.model_from;
     if (!o.port.empty()) s.port = std::stoi(o.port);
     if (o.autostart) s.service = true;
+    if (o.no_autostart) s.service = false;
     // Profiles are written only with a yes: a tick on the Finish screen (preselected) or --modify-path
     s.modify_path = !o.no_modify_path && (interactive || o.modify_path);
     if (!o.updates.empty()) s.update_checks = o.updates == "on";
@@ -110,6 +125,7 @@ bool make_start(const Options& o, const Target& t, bool interactive, Start& out,
         apply_room(st.settings, room_plan(st.h, server, p, st.settings.vram_gb), server, p);
     }
     resolve_context(st.module, st.settings);
+    load_release_state(t, st.had_conf, st.settings);
     apply_options(o, interactive, st.settings);
     if (o.port.empty() && !st.had_conf) st.settings.port = next_free_port(st.settings.port);
     out = std::move(st);
