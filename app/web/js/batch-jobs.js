@@ -101,6 +101,7 @@ export class BatchJobs {
     this.jobs = [];
     this.selectedID = "";
     this.reportFilter = "all";
+    this.reportSeq = 0;
     this.pollTimer = null;
     this.wire();
     onLocaleChange(() => this.paneVisible && this.renderJobs());
@@ -118,6 +119,7 @@ export class BatchJobs {
       $("bj-preview").hidden = true;
     });
     $("bj-report-close").addEventListener("click", () => {
+      this.reportSeq += 1;
       this.selectedID = "";
       $("bj-report").hidden = true;
     });
@@ -253,6 +255,7 @@ export class BatchJobs {
         if (stillExists) {
           await this.loadReport(this.selectedID);
         } else {
+          this.reportSeq += 1;
           this.selectedID = "";
           $("bj-report").hidden = true;
         }
@@ -366,8 +369,13 @@ export class BatchJobs {
   }
 
   async loadReport(id) {
+    const seq = ++this.reportSeq;
+    const filter = this.reportFilter;
     try {
-      const data = await batchJobsApi.get(id, this.reportFilter);
+      const data = await batchJobsApi.get(id, filter);
+      if (seq !== this.reportSeq || this.selectedID !== id || this.reportFilter !== filter) {
+        return;
+      }
       const job = data.job;
       $("bj-report-title").textContent = job.title;
       $("bj-report-meta").textContent = t("scheduled.batch_report_meta", {
@@ -387,6 +395,9 @@ export class BatchJobs {
       }
       $("bj-report").hidden = false;
     } catch (err) {
+      if (seq !== this.reportSeq || this.selectedID !== id || this.reportFilter !== filter) {
+        return;
+      }
       this.notice(err.message);
     }
   }

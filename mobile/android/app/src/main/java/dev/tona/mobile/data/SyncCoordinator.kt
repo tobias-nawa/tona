@@ -49,7 +49,13 @@ internal class SyncCoordinator(
         host.scope.launch {
             connectivity.isOnline.drop(1).collect { online ->
                 syncEngine.refreshStatus()
-                if (online && !host.state.value.showOnboarding && !host.state.value.isInitializing && !host.state.value.authRevoked) {
+                if (
+                    online &&
+                    !host.state.value.showOnboarding &&
+                    !host.state.value.isInitializing &&
+                    !host.state.value.authRevoked &&
+                    !host.state.value.isLocked
+                ) {
                     if (host.client != null) refreshFromServer() else syncNow()
                     reloadActiveNoteIfUnloaded()
                 }

@@ -390,9 +390,10 @@ export class DocumentsDetail {
   async saveFields(ev) {
     ev.preventDefault();
     if (!this.doc) return;
+    const docId = this.doc.id;
     const tags = $("doc-f-tags").value.split(",").map((s) => s.trim()).filter(Boolean);
     try {
-      await docsApi.patch(this.doc.id, {
+      await docsApi.patch(docId, {
         title: $("doc-f-title").value,
         sender: $("doc-f-sender").value,
         doc_date: $("doc-f-date").value,
@@ -401,8 +402,8 @@ export class DocumentsDetail {
         tags,
         uncertain: [],
       });
-      this.editing = false;
-      this.cb.onChanged({ msg: t("docs.toast_details_saved"), undoDocId: this.doc.id });
+      if (this.doc?.id === docId) this.editing = false;
+      this.cb.onChanged({ msg: t("docs.toast_details_saved"), undoDocId: docId });
     } catch (err) {
       this.cb.onNotice(err.message);
     }
@@ -410,14 +411,16 @@ export class DocumentsDetail {
 
   async toggleScope() {
     if (!this.doc) return;
+    const docId = this.doc.id;
+    const next = this.doc.scope === "local" ? "shared" : "local";
+    const owner = this.doc.scope_owner || "";
     try {
-      const next = this.doc.scope === "local" ? "shared" : "local";
-      const res = await docsApi.setScope(this.doc.id, next, this.doc.scope_owner || "");
-      this.doc = res.document;
-      this.render();
-      this.cb.onChanged({
-        msg: t(next === "local" ? "docs.toast_scope_local" : "docs.toast_scope_shared"),
-      });
+      const res = await docsApi.setScope(docId, next, owner);
+      if (this.doc?.id === docId) {
+        this.doc = res.document;
+        this.render();
+      }
+      this.cb.onChanged({ msg: t(next === "local" ? "docs.toast_scope_local" : "docs.toast_scope_shared") });
     } catch (err) {
       this.cb.onNotice(err.message);
     }
@@ -446,9 +449,10 @@ export class DocumentsDetail {
 
   async resolveDuplicate(action) {
     if (!this.doc) return;
+    const docId = this.doc.id;
     try {
-      const res = await docsApi.resolveDuplicate(this.doc.id, action);
-      this.doc = res.document || null;
+      const res = await docsApi.resolveDuplicate(docId, action);
+      if (this.doc?.id === docId) this.doc = res.document || null;
       this.cb.onChanged({ msg: t("docs.toast_duplicate_resolved") });
     } catch (err) {
       this.cb.onNotice(err.message);
@@ -457,12 +461,13 @@ export class DocumentsDetail {
 
   async remove() {
     if (!this.doc) return;
+    const docId = this.doc.id;
     const title = this.doc.title || this.doc.orig_name;
     this.closePopovers();
     try {
-      await docsApi.remove(this.doc.id);
-      this.clear();
-      this.cb.onDeleted(title);
+      await docsApi.remove(docId);
+      if (this.doc?.id === docId) this.clear();
+      this.cb.onDeleted(title, docId);
     } catch (err) {
       this.cb.onNotice(err.message);
     }

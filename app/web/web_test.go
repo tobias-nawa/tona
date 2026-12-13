@@ -211,6 +211,93 @@ func TestAudit977WebUIGuardsAndGraphI18n(t *testing.T) {
 	assertEmbeddedFileSnippets(t, checks)
 }
 
+func TestAudit987WebUIRaceGuards(t *testing.T) {
+	checks := []fileSnippetCheck{
+		{
+			file: "js/documents-detail.js",
+			snippets: []string{
+				"const docId = this.doc.id;",
+				"if (this.doc?.id === docId) this.editing = false;",
+				"undoDocId: docId",
+				"if (this.doc?.id === docId) {",
+				"if (this.doc?.id === docId) this.doc = res.document || null;",
+				"if (this.doc?.id === docId) this.clear();",
+			},
+		},
+		{
+			file: "js/dialogs.js",
+			snippets: []string{
+				"const id = getCurrent();",
+				"list.drop(id);",
+				"if (getCurrent() === id) {",
+			},
+		},
+		{
+			file: "js/main.js",
+			snippets: []string{
+				"if (meta.id === current) {",
+			},
+		},
+		{
+			file: "js/graph.js",
+			snippets: []string{
+				"const targetID = this.selectedID;",
+				"const seq = this.selectSeq;",
+				"if (this.selectedID === targetID && seq === this.selectSeq && this.detail && res.entity)",
+			},
+		},
+		{
+			file: "js/sources.js",
+			snippets: []string{
+				"const srcId = this.src.id;",
+				"const seq = this.pickSeq;",
+				"if (this.selected === srcId && seq === this.pickSeq)",
+			},
+		},
+		{
+			file: "js/batch-jobs.js",
+			snippets: []string{
+				"this.reportSeq = 0;",
+				"const seq = ++this.reportSeq;",
+				"const filter = this.reportFilter;",
+				"if (seq !== this.reportSeq || this.selectedID !== id || this.reportFilter !== filter)",
+			},
+		},
+	}
+	assertEmbeddedFileSnippets(t, checks)
+}
+
+func TestAudit987WebUIChatAndCanvasI18n(t *testing.T) {
+	checks := []fileSnippetCheck{
+		{
+			file: "js/chat-compact.js",
+			snippets: []string{
+				"chat.compact_summarizing",
+				"chat.compact_too_long",
+				"chat.compact_too_long_lookback",
+				"chat.compact_earlier_summarized",
+			},
+		},
+		{
+			file: "js/chat-queue.js",
+			snippets: []string{
+				"chat.queue_attachment",
+				"chat.queue_more",
+			},
+		},
+		{
+			file: "js/canvas-chart-dialog.js",
+			snippets: []string{
+				"canvas.chart_choose_spreadsheet",
+				"canvas.chart_choose_spreadsheet_error",
+				"canvas.insert_chart_new_page",
+				"canvas.chart_default_title",
+			},
+		},
+	}
+	assertEmbeddedFileSnippets(t, checks)
+}
+
 type fileSnippetCheck struct {
 	file     string
 	snippets []string

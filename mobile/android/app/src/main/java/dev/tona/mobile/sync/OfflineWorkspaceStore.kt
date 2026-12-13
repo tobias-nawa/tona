@@ -26,8 +26,12 @@ import java.util.concurrent.atomic.AtomicInteger
 class OfflineWorkspaceStore(
     private val baseDir: File,
     private val coalesceDelayMs: Long = DEFAULT_COALESCE_DELAY_MS,
+    private val extraCleanupDirs: List<File> = emptyList(),
 ) {
-    constructor(context: Context) : this(File(context.applicationContext.filesDir, STORE_DIR_NAME))
+    constructor(context: Context) : this(
+        baseDir = File(context.applicationContext.filesDir, STORE_DIR_NAME),
+        extraCleanupDirs = listOf(File(context.applicationContext.cacheDir, SHARE_SPOOL_DIR)),
+    )
 
     private val lock = Any()
     private val flushLock = Any()
@@ -159,6 +163,11 @@ class OfflineWorkspaceStore(
             if (baseDir.exists()) {
                 baseDir.deleteRecursively()
             }
+            for (dir in extraCleanupDirs) {
+                if (dir.exists()) {
+                    dir.deleteRecursively()
+                }
+            }
             ensureDirectories()
         }
     }
@@ -260,6 +269,7 @@ class OfflineWorkspaceStore(
 
     companion object {
         private const val STORE_DIR_NAME = "tona_offline"
+        internal const val SHARE_SPOOL_DIR = "share_spool"
         private const val SNAPSHOT_FILE = "workspace.json"
         private const val UPLOADS_DIR = "uploads"
         private const val COPY_BUFFER_BYTES = 16 * 1024

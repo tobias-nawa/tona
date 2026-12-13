@@ -13,13 +13,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import dev.tona.mobile.data.AppLanguage
 import dev.tona.mobile.data.AppThemeMode
 import dev.tona.mobile.data.BiometricPolicy
@@ -31,9 +29,11 @@ import dev.tona.mobile.data.ShareSpoolViewModel
 import dev.tona.mobile.data.ShareUriValidator
 import dev.tona.mobile.data.StoredSession
 import dev.tona.mobile.data.suspendRunCatching
+import dev.tona.mobile.sync.OfflineWorkspaceStore
 import dev.tona.mobile.sync.SyncEngine
 import dev.tona.mobile.ui.theme.TonaAppTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -42,7 +42,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 class ShareReceiverActivity : AppCompatActivity() {
     private val unlockedState = mutableStateOf(false)
     private val bioErrorState = mutableStateOf<String?>(null)
+    private val bootstrapState = mutableStateOf<SessionBootstrap?>(null)
+    private val loadingItemsState = mutableStateOf(false)
+    private val itemsState = mutableStateOf<List<PendingShareItem>>(emptyList())
     private var biometricEnabled = false
+    private lateinit var appGraph: TonaAppGraph
     private val spoolViewModel: ShareSpoolViewModel by lazy {
         ViewModelProvider(this)[ShareSpoolViewModel::class.java]
     }
@@ -50,62 +54,138 @@ class ShareReceiverActivity : AppCompatActivity() {
     internal val isUnlockedForTest: Boolean
         get() = unlockedState.value
 
+    internal val currentSessionForTest: StoredSession?
+        get() = bootstrapState.value?.session
+
+    internal val spooledItemsForTest: List<PendingShareItem>
+        get() = itemsState.value
+
     internal fun setUnlockedForTest(unlocked: Boolean, biometricRequired: Boolean) {
         biometricEnabled = biometricRequired
         unlockedState.value = unlocked
     }
 
+    internal fun triggerUnlockForTest() {
+        onBiometricUnlocked()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val graph = TonaAppGraph.get(applicationContext)
+        appGraph = TonaAppGraph.get(applicationContext)
         val restoredUnlocked = savedInstanceState?.getBoolean(KEY_UNLOCKED, false) ?: false
+        lifecycleScope.launch {
+            appGraph.authRevokedEvents.collect { handleSessionRevoked() }
+        }
+        lifecycleScope.launch {
+            loadInitialBootstrap(restoredUnlocked)
+        }
+        setContent { ShareReceiverContent() }
+    }
 
-        setContent {
-            var bootstrap by remember { mutableStateOf<SessionBootstrap?>(null) }
-            var loadingItems by remember { mutableStateOf(!spoolViewModel.extracted) }
-            var items by remember { mutableStateOf(spoolViewModel.items) }
+    override fun onResume() {
+        super.onResume()
+        if (bootstrapState.value != null) {
+            lifecycleScope.launch { reloadBootstrapAndMaybeExtract() }
+        }
+    }
 
-            LaunchedEffect(intent) {
-                val loadedBootstrap = graph.sessionStore.loadBootstrapAsync()
-                biometricEnabled = loadedBootstrap.biometricEnabled
-                bootstrap = loadedBootstrap
-                unlockedState.value = if (loadedBootstrap.biometricEnabled) restoredUnlocked else true
-                if (spoolViewModel.extracted) {
-                    items = spoolViewModel.items
-                    loadingItems = false
-                } else {
-                    loadingItems = true
-                    val extracted = withContext(Dispatchers.IO) { extractSharedItems(intent) }
-                    spoolViewModel.setExtractedItems(extracted)
-                    items = extracted
-                    loadingItems = false
-                }
+    @Composable
+    private fun ShareReceiverContent() {
+        val currentBootstrap = bootstrapState.value
+        TonaAppTheme(
+            themeMode = currentBootstrap?.themeMode ?: AppThemeMode.SYSTEM,
+            language = currentBootstrap?.language ?: AppLanguage.EN,
+        ) {
+            when {
+                currentBootstrap == null -> ShareLoadingScreen()
+                !unlockedState.value -> ShareBiometricGate(
+                    errorText = bioErrorState.value,
+                    onUnlock = ::promptBiometricUnlock,
+                    onCancel = ::finish,
+                )
+                else -> ShareUploadScreen(
+                    loadingItems = loadingItemsState.value,
+                    items = itemsState.value,
+                    session = currentBootstrap.session,
+                    onUploadBatch = { activeSession, batch, onRevoked ->
+                        uploadSharedBatch(appGraph, activeSession, batch) {
+                            lifecycleScope.launch { handleSessionRevoked() }
+                            onRevoked()
+                        }
+                    },
+                    onClose = ::finish,
+                )
             }
+        }
+    }
 
-            val currentBootstrap = bootstrap
-            TonaAppTheme(
-                themeMode = currentBootstrap?.themeMode ?: AppThemeMode.SYSTEM,
-                language = currentBootstrap?.language ?: AppLanguage.EN,
-            ) {
-                when {
-                    currentBootstrap == null -> ShareLoadingScreen()
-                    !unlockedState.value -> ShareBiometricGate(
-                        errorText = bioErrorState.value,
-                        onUnlock = ::promptBiometricUnlock,
-                        onCancel = ::finish,
-                    )
-                    else -> ShareUploadScreen(
-                        loadingItems = loadingItems,
-                        items = items,
-                        session = currentBootstrap.session,
-                        onUploadBatch = { activeSession, batch, onRevoked ->
-                            uploadSharedBatch(graph, activeSession, batch, onRevoked)
-                        },
-                        onClose = ::finish,
-                    )
-                }
-            }
+    private suspend fun loadInitialBootstrap(restoredUnlocked: Boolean) {
+        val loaded = appGraph.sessionStore.loadBootstrapAsync()
+        biometricEnabled = loaded.biometricEnabled
+        bootstrapState.value = loaded
+        unlockedState.value = if (loaded.biometricEnabled) restoredUnlocked else true
+        if (loaded.session == null) {
+            clearSpooledState()
+            return
+        }
+        if (unlockedState.value) {
+            extractAndPublishItems()
+        }
+    }
+
+    private suspend fun reloadBootstrapAndMaybeExtract() {
+        val fresh = appGraph.sessionStore.loadBootstrapAsync()
+        applyRefreshedBootstrap(fresh)
+        if (fresh.session == null) {
+            clearSpooledState()
+            return
+        }
+        if (unlockedState.value) {
+            extractAndPublishItems()
+        }
+    }
+
+    private fun applyRefreshedBootstrap(fresh: SessionBootstrap) {
+        val wasBiometricEnabled = biometricEnabled
+        biometricEnabled = fresh.biometricEnabled
+        bootstrapState.value = fresh
+        if (!fresh.biometricEnabled) {
+            unlockedState.value = true
+        } else if (!wasBiometricEnabled) {
+            unlockedState.value = false
+        }
+    }
+
+    private suspend fun extractAndPublishItems() {
+        if (spoolViewModel.extracted) {
+            itemsState.value = spoolViewModel.items
+            loadingItemsState.value = false
+            return
+        }
+        loadingItemsState.value = true
+        val extracted = withContext(Dispatchers.IO) { extractSharedItems(intent) }
+        if (!unlockedState.value || bootstrapState.value?.session == null) {
+            clearSpooledState()
+            return
+        }
+        spoolViewModel.setExtractedItems(extracted)
+        itemsState.value = extracted
+        loadingItemsState.value = false
+    }
+
+    private suspend fun handleSessionRevoked() {
+        bootstrapState.value = bootstrapState.value?.copy(session = null)
+        clearSpooledState()
+    }
+
+    private suspend fun clearSpooledState() {
+        itemsState.value = emptyList()
+        loadingItemsState.value = false
+        withContext(Dispatchers.IO) {
+            spoolViewModel.clearAndReset()
+            val spoolDir = File(cacheDir, SPOOL_DIR_NAME)
+            if (spoolDir.exists()) spoolDir.deleteRecursively()
         }
     }
 
@@ -125,7 +205,7 @@ class ShareReceiverActivity : AppCompatActivity() {
         val manager = BiometricManager.from(this)
         val status = manager.canAuthenticate(BiometricPolicy.AUTHENTICATORS)
         if (BiometricPolicy.shouldAutoUnlock(status)) {
-            unlockedState.value = true
+            onBiometricUnlocked()
             return
         }
         if (!BiometricPolicy.canPrompt(status)) {
@@ -137,8 +217,7 @@ class ShareReceiverActivity : AppCompatActivity() {
             ContextCompat.getMainExecutor(this),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    bioErrorState.value = null
-                    unlockedState.value = true
+                    onBiometricUnlocked()
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
@@ -152,6 +231,20 @@ class ShareReceiverActivity : AppCompatActivity() {
             .setAllowedAuthenticators(BiometricPolicy.AUTHENTICATORS)
             .build()
         prompt.authenticate(info)
+    }
+
+    private fun onBiometricUnlocked() {
+        bioErrorState.value = null
+        lifecycleScope.launch {
+            val fresh = appGraph.sessionStore.loadBootstrapAsync()
+            applyRefreshedBootstrap(fresh)
+            unlockedState.value = true
+            if (fresh.session == null) {
+                clearSpooledState()
+            } else {
+                extractAndPublishItems()
+            }
+        }
     }
 
     private suspend fun uploadSharedBatch(
@@ -294,6 +387,6 @@ class ShareReceiverActivity : AppCompatActivity() {
 
     companion object {
         internal const val KEY_UNLOCKED = "share_biometric_unlocked"
-        private const val SPOOL_DIR_NAME = "share_spool"
+        internal const val SPOOL_DIR_NAME = OfflineWorkspaceStore.SHARE_SPOOL_DIR
     }
 }

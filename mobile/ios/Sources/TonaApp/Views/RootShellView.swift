@@ -14,34 +14,18 @@ public struct RootShellView: View {
 
     public var body: some View {
         let palette = TonaPalette.forScheme(scheme)
-        ZStack {
-            if appState.showOnboarding {
-                OnboardingView()
-            } else if sizeClass == .regular {
-                ipadSplitShell(palette: palette)
-            } else {
-                iphoneTabShell(palette: palette)
-            }
-
-            if let toast = appState.toastMessage {
-                VStack {
-                    Spacer()
-                    TonaToastView(message: toast)
-                        .padding(.bottom, sizeClass == .compact ? 72 : 24)
-                }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .animation(.easeInOut(duration: 0.16), value: appState.toastMessage)
-            }
-
+        Group {
             if appState.lockManager.isLocked {
                 biometricLockOverlay(palette: palette)
+            } else {
+                unlockedShell(palette: palette)
             }
         }
         .background(palette.sheet.ignoresSafeArea())
         .alert(
             appState.t("pairing.confirmTitle"),
             isPresented: Binding(
-                get: { appState.pendingPairingRequest != nil },
+                get: { !appState.lockManager.isLocked && appState.pendingPairingRequest != nil },
                 set: { if !$0 { appState.cancelPendingPairing() } }
             ),
             presenting: appState.pendingPairingRequest
@@ -64,6 +48,28 @@ public struct RootShellView: View {
                     "host": request.targetHost,
                     "scheme": request.targetScheme,
                 ]))
+            }
+        }
+    }
+
+    private func unlockedShell(palette: TonaPalette) -> some View {
+        ZStack {
+            if appState.showOnboarding {
+                OnboardingView()
+            } else if sizeClass == .regular {
+                ipadSplitShell(palette: palette)
+            } else {
+                iphoneTabShell(palette: palette)
+            }
+
+            if let toast = appState.toastMessage {
+                VStack {
+                    Spacer()
+                    TonaToastView(message: toast)
+                        .padding(.bottom, sizeClass == .compact ? 72 : 24)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .animation(.easeInOut(duration: 0.16), value: appState.toastMessage)
             }
         }
     }

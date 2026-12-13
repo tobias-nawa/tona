@@ -10,12 +10,19 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.util.Locale
 
 internal object TonaJsonMappers {
@@ -49,11 +56,12 @@ internal object TonaJsonMappers {
 
     internal fun parseChatObject(obj: JsonObject): ChatThread? {
         val id = obj.str("id").ifBlank { return null }
+        val rawUpdated = obj.str("updated_at").ifBlank { obj.str("updated") }
         return ChatThread(
             id = id,
             title = obj.str("title").ifBlank { "Untitled chat" },
-            group = "today",
-            updated = formatShortTime(obj.str("updated_at").ifBlank { obj.str("updated") }),
+            group = classifyChatGroup(rawUpdated),
+            updated = formatShortTime(rawUpdated),
             messages = emptyList(),
             widgets = emptyList(),
         )
@@ -62,6 +70,7 @@ internal object TonaJsonMappers {
     fun parseChatDetail(root: JsonObject): ChatThread {
         val id = root.str("id")
         val title = root.str("title").ifBlank { "Untitled chat" }
+        val rawUpdated = root.str("updated").ifBlank { root.str("updated_at") }
         val msgs = (root["messages"] as? JsonArray).orEmpty().mapIndexedNotNull { idx, el ->
             val obj = el as? JsonObject ?: return@mapIndexedNotNull null
             val role = obj.str("role").ifBlank { "assistant" }
@@ -84,8 +93,8 @@ internal object TonaJsonMappers {
         return ChatThread(
             id = id,
             title = title,
-            group = "today",
-            updated = formatShortTime(root.str("updated").ifBlank { root.str("updated_at") }),
+            group = classifyChatGroup(rawUpdated),
+            updated = formatShortTime(rawUpdated),
             messages = msgs,
             widgets = emptyList(),
         )
@@ -93,22 +102,54 @@ internal object TonaJsonMappers {
 
     fun parseCanvasWidgets(root: JsonObject): List<CanvasWidget> {
         val arr = root["widgets"] as? JsonArray ?: return emptyList()
-        return arr.mapNotNull { el -> mapWidget(el as? JsonObject ?: return@mapNotNull null) }
+        return arr.mapNotNull { el -> parseWidget(el as? JsonObject ?: return@mapNotNull null) }
     }
 
-    private fun mapWidget(obj: JsonObject): CanvasWidget? {
+    internal fun parseWidget(obj: JsonObject): CanvasWidget? {
         val id = obj.str("id").ifBlank { return null }
         val type = obj.str("type").lowercase()
         val title = obj.str("title").ifBlank { "Widget" }
         val content = obj["content"] as? JsonObject ?: JsonObject(emptyMap())
+        val rev = obj.str("rev")
         return when (type) {
-            "calculator", "calc" -> parseCalculatorWidget(id, title, content)
+            "calculator", "calc" -> parseCalculatorWidget(id, title, content, rev)
             "chart" -> parseChartWidget(id, title, content)
             else -> parseKeyPointsWidget(id, title, content)
         }
     }
 
-    private fun parseCalculatorWidget(id: String, title: String, content: JsonObject): CanvasWidget.Calculator {
+    fun encodeCalculatorUpdateBody(request: CalculatorUpdateRequest): String = buildJsonObject {
+        put("title", request.title)
+        put(
+            "content",
+            buildJsonObject {
+                put("expression", request.expression)
+                put("result", request.result)
+                put(
+                    "history",
+                    buildJsonArray {
+                        for (entry in request.history) {
+                            add(
+                                buildJsonObject {
+                                    put("expression", entry.expr)
+                                    put("result", entry.result)
+                                    if (entry.note.isNotBlank()) put("note", entry.note)
+                                },
+                            )
+                        }
+                    },
+                )
+            },
+        )
+        put("rev", request.rev.toIntOrNull() ?: 0)
+    }.toString()
+
+    private fun parseCalculatorWidget(
+        id: String,
+        title: String,
+        content: JsonObject,
+        rev: String = "",
+    ): CanvasWidget.Calculator {
         val history = (content["history"] as? JsonArray).orEmpty().mapNotNull { el ->
             val entry = el as? JsonObject ?: return@mapNotNull null
             val expr = entry.str("expression").ifBlank { entry.str("expr") }
@@ -120,6 +161,7 @@ internal object TonaJsonMappers {
             title = title,
             expression = content.str("expression").ifBlank { content.str("text") },
             history = history,
+            rev = rev,
         )
     }
 
@@ -379,6 +421,23 @@ internal object TonaJsonMappers {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .map { listOf(MessageSegment.Plain(it)) }
+
+    internal fun classifyChatGroup(
+        rawTimestamp: String,
+        today: LocalDate = LocalDate.now(ZoneId.systemDefault()),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val parsedDate = parseIsoDate(rawTimestamp, zone) ?: return "today"
+        return if (parsedDate.isBefore(today)) "earlier" else "today"
+    }
+
+    private fun parseIsoDate(raw: String, zone: ZoneId): LocalDate? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        return runCatching { OffsetDateTime.parse(trimmed).atZoneSameInstant(zone).toLocalDate() }.getOrNull()
+            ?: runCatching { LocalDateTime.parse(trimmed).toLocalDate() }.getOrNull()
+            ?: runCatching { LocalDate.parse(trimmed.take(10)) }.getOrNull()
+    }
 
     private fun formatShortTime(raw: String): String {
         if (raw.length >= 16 && raw[10] == 'T') return raw.substring(11, 16)

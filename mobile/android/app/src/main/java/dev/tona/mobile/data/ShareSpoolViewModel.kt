@@ -37,6 +37,12 @@ internal class ShareSpoolViewModel : ViewModel() {
         extracted = true
     }
 
+    fun clearAndReset(): Int {
+        items = emptyList()
+        extracted = false
+        return clearTrackedFilesSync()
+    }
+
     fun activeFilePaths(): Set<String> = synchronized(trackedFiles) {
         trackedFiles.map { it.absolutePath }.toSet()
     }

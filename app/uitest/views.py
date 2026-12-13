@@ -9,6 +9,7 @@ from audio_views import AUDIO
 from audit_777_views import AUDIT_777
 from audit_965_views import AUDIT_965
 from audit_977_views import AUDIT_977
+from audit_987_views import AUDIT_987
 from backup_views import BACKUP
 from batch_jobs_views import BATCH_JOBS
 from calc_views import CALC
@@ -476,4 +477,5 @@ ALL = [
     *AUDIT_777,
     *AUDIT_965,
     *AUDIT_977,
+    *AUDIT_987,
 ]

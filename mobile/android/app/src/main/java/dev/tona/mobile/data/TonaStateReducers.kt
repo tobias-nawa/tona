@@ -100,6 +100,28 @@ internal object TonaStateReducers {
         }
     }
 
+    fun applySavedCalculator(
+        state: TonaUiState,
+        chatId: String,
+        saved: CanvasWidget.Calculator,
+    ): TonaUiState = state.copy(
+        chats = state.chats.map { c ->
+            if (c.id != chatId) {
+                c
+            } else {
+                c.copy(
+                    widgets = c.widgets.map { w ->
+                        if (w is CanvasWidget.Calculator && w.id == saved.id) {
+                            if (w.expression == saved.expression) saved else w.copy(rev = saved.rev.ifBlank { w.rev })
+                        } else {
+                            w
+                        }
+                    },
+                )
+            }
+        },
+    )
+
     fun updateNoteBody(
         state: TonaUiState,
         noteId: String,

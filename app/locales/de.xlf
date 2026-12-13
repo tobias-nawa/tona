@@ -10258,5 +10258,86 @@
         <target>In Notiz einfügen</target>
       </segment>
     </unit>
+    <unit id="chat.compact_summarizing">
+      <notes>
+        <note category="context">Status bar text shown while earlier chat messages are summarized to fit the model context window.</note>
+      </notes>
+      <segment>
+        <source>Summarizing earlier messages…</source>
+        <target>Frühere Nachrichten werden zusammengefasst…</target>
+      </segment>
+    </unit>
+    <unit id="chat.compact_too_long">
+      <notes>
+        <note category="context">Recovery bar alert shown when a prompt exceeds the current model context window.</note>
+      </notes>
+      <segment>
+        <source>This message is too long for the current model. Start a new chat or shorten it.</source>
+        <target>Diese Nachricht ist zu lang für das aktuelle Modell. Starte einen neuen Chat oder kürze sie.</target>
+      </segment>
+    </unit>
+    <unit id="chat.compact_too_long_lookback">
+      <notes>
+        <note category="context">Recovery bar alert shown when a prompt exceeds the active Lookback context window. Keep Lookback untranslated.</note>
+      </notes>
+      <segment>
+        <source>This message exceeds the active Lookback context window. Start a new chat or shorten the prompt.</source>
+        <target>Diese Nachricht überschreitet das aktive Lookback-Kontextfenster. Starte einen neuen Chat oder kürze die Eingabe.</target>
+      </segment>
+    </unit>
+    <unit id="chat.compact_earlier_summarized">
+      <notes>
+        <note category="context">Collapsible divider label in the chat timeline marking summarized earlier messages.</note>
+      </notes>
+      <segment>
+        <source>Earlier messages summarized</source>
+        <target>Frühere Nachrichten zusammengefasst</target>
+      </segment>
+    </unit>
+    <unit id="chat.queue_attachment">
+      <notes>
+        <note category="context">Fallback preview label in the queued-message bar when a queued item has an attachment without text or filename.</note>
+      </notes>
+      <segment>
+        <source>Attachment</source>
+        <target>Anhang</target>
+      </segment>
+    </unit>
+    <unit id="chat.queue_more">
+      <notes>
+        <note category="context">Counter badge in the queued-message bar when more than one follow-up message is queued. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>(+{count} more)</source>
+        <target>(+{count} weitere)</target>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_choose_spreadsheet">
+      <notes>
+        <note category="context">Placeholder option in the Canvas chart dialog spreadsheet selector.</note>
+      </notes>
+      <segment>
+        <source>Choose a spreadsheet</source>
+        <target>Tabelle wählen</target>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_choose_spreadsheet_error">
+      <notes>
+        <note category="context">Validation error shown when saving a Canvas chart widget without selecting a spreadsheet source.</note>
+      </notes>
+      <segment>
+        <source>Choose a spreadsheet from Sources. Upload an .xlsx or .csv file first.</source>
+        <target>Wähle eine Tabelle aus Quellen. Lade zuerst eine .xlsx- oder .csv-Datei hoch.</target>
+      </segment>
+    </unit>
+    <unit id="canvas.insert_chart_new_page">
+      <notes>
+        <note category="context">Default option in the Insert chart into note dialog to create a new note page.</note>
+      </notes>
+      <segment>
+        <source>Create new page</source>
+        <target>Neue Seite erstellen</target>
+      </segment>
+    </unit>
   </file>
 </xliff>

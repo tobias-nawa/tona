@@ -173,6 +173,12 @@ class TonaClient(
 
     suspend fun getCanvas(chatId: String): List<CanvasWidget> = withContext(Dispatchers.IO) { TonaJsonMappers.parseCanvasWidgets(getJson(apiUrl("api", "chats", chatId, "canvas"))) }
 
+    suspend fun updateCalculatorWidget(request: CalculatorUpdateRequest): CanvasWidget.Calculator? = withContext(Dispatchers.IO) {
+        val url = apiUrl("api", "chats", request.chatId, "canvas", request.widgetId)
+        val obj = putJson(url, TonaJsonMappers.encodeCalculatorUpdateBody(request))
+        TonaJsonMappers.parseWidget(obj) as? CanvasWidget.Calculator
+    }
+
     suspend fun streamMessage(
         chatId: String,
         content: String,
@@ -285,15 +291,7 @@ class TonaClient(
             put("Text", text)
             put("Rev", rev)
         }.toString()
-        withAutoReauth(buildRequest = {
-            requestBuilder(apiUrl("api", "notes", "page"), mutating = true)
-                .put(payload.toRequestBody(jsonMedia))
-                .build()
-        }) { resp ->
-            ensureSuccess(resp)
-            val obj = TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
-            obj["rev"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        }
+        putJson(apiUrl("api", "notes", "page"), payload)["rev"]?.jsonPrimitive?.contentOrNull.orEmpty()
     }
 
     suspend fun search(query: String): List<SearchHitItem> = withContext(Dispatchers.IO) {
@@ -461,6 +459,14 @@ class TonaClient(
     private suspend fun postJson(url: HttpUrl, payload: String): JsonObject =
         withAutoReauth(buildRequest = {
             requestBuilder(url, mutating = true).post(payload.toRequestBody(jsonMedia)).build()
+        }) { resp ->
+            ensureSuccess(resp)
+            TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
+        }
+
+    private suspend fun putJson(url: HttpUrl, payload: String): JsonObject =
+        withAutoReauth(buildRequest = {
+            requestBuilder(url, mutating = true).put(payload.toRequestBody(jsonMedia)).build()
         }) { resp ->
             ensureSuccess(resp)
             TonaJsonMappers.parseObject(resp.body?.string().orEmpty())

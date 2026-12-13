@@ -69,8 +69,10 @@ export function wireDialogs(deps) {
   $("rename-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     $("rename-dialog").close();
+    const id = getCurrent();
+    if (!id) return;
     try {
-      view.cb.updated(await api.rename(getCurrent(), $("rename-input").value));
+      view.cb.updated(await api.rename(id, $("rename-input").value));
     } catch (err) {
       view.notice(err.message);
     }
@@ -79,10 +81,14 @@ export function wireDialogs(deps) {
   $("delete-cancel").addEventListener("click", () => $("delete-dialog").close());
   $("delete-confirm").addEventListener("click", async () => {
     $("delete-dialog").close();
+    const id = getCurrent();
+    if (!id) return;
     try {
-      await api.remove(getCurrent());
-      list.drop(getCurrent());
-      newChat();
+      await api.remove(id);
+      list.drop(id);
+      if (getCurrent() === id) {
+        newChat();
+      }
     } catch (err) {
       view.notice(err.message);
     }
