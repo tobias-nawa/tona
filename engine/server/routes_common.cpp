@@ -389,4 +389,16 @@ void setup_server_pool(ServerContext& ctx, const std::string& model_path,
     }
 }
 
+void stop_server(ServerContext& ctx) {
+    if (ctx.context) ctx.context->cancel_background();
+    ctx.scheduler.shutdown();
+    ctx.svr.stop();
+}
+
+void shutdown_server(ServerContext& ctx) {
+    ctx.context.reset();
+    ctx.scheduler.shutdown();
+    ctx.pool.shutdown_all();
+}
+
 }  // namespace tona::server

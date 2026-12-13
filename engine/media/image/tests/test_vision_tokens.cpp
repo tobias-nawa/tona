@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Virtual ids of image rows and M-RoPE positions of a prompt with an image block.
 #include <set>
+#include <unordered_set>
 
 #include "media/image/image_tokens.h"
 #include "testing/test_support.h"
@@ -61,11 +62,39 @@ void check_positions(size_t n, const std::vector<ImageSpan>& spans) {
     EXPECT(mrope_positions(3, {}).size() == 3 && mrope_positions(3, {})[2].t == 2);
 }
 
+void test_large_image_contiguous_ids() {
+    Plan big;
+    big.px_w = 5120, big.px_h = 4096, big.grid_w = 320, big.grid_h = 256;  // 20,480 merged image rows
+    EXPECT(big.tokens() == 20480);
+    const Digest h = hash_of(42);
+    const int32_t first = virtual_id(h, big, 0);
+    const uint32_t base = static_cast<uint32_t>(first - kVirtualBase);
+    std::unordered_set<int32_t> seen;
+    seen.reserve(static_cast<size_t>(big.tokens()));
+    for (int k = 0; k < big.tokens(); k++) {
+        const int32_t id = virtual_id(h, big, k);
+        EXPECT(is_virtual_id(id) && id >= 0);
+        EXPECT(id == (kVirtualBase | int32_t((base + static_cast<uint32_t>(k)) & 0x3fffffffu)));
+        EXPECT(id == virtual_id(h, big, k));  // deterministic across calls
+        EXPECT(seen.insert(id).second);
+    }
+    EXPECT(int(seen.size()) == big.tokens());
+
+    std::vector<int32_t> ids;
+    std::vector<ImageSpan> spans;
+    ImageSpan sp;
+    sp.image = 0, sp.plan = big, sp.hash = h;
+    append_image(ids, spans, sp, {900, 901});
+    EXPECT(int(ids.size()) == big.tokens() + 2 && spans.size() == 1 && spans[0].rows == big.tokens());
+    EXPECT(ids[1] == first && ids[static_cast<size_t>(big.tokens())] == virtual_id(h, big, big.tokens() - 1));
+}
+
 }  // namespace
 
 int main() {
     return tona::test::run("vision_tokens", [] {
         test_virtual_ids();
         test_append_and_positions();
+        test_large_image_contiguous_ids();
     });
 }

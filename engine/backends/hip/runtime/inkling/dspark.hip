@@ -172,7 +172,17 @@ void DSpark::release() noexcept {
     allocs_.clear();
 }
 
-void DSpark::reset_state() {}
+void DSpark::reset_state(hipStream_t st) {
+    // f_rnn_ and SWA KV rings are exported in full by export_state(); zero them so prior sequences cannot leak.
+    if (f_rnn_) HIPCHECK(hipMemsetAsync(f_rnn_, 0, (size_t)d_ * sizeof(float), st));
+    const size_t kvd = (size_t)(nkv_ * hd_) * sizeof(_Float16);
+    for (int l = 0; l < kLayers; l++) {
+        if (!layers_[l].is_swa) continue;
+        const size_t rb = (size_t)layers_[l].ring * kvd;
+        if (layers_[l].K_cache) HIPCHECK(hipMemsetAsync(layers_[l].K_cache, 0, rb, st));
+        if (layers_[l].V_cache) HIPCHECK(hipMemsetAsync(layers_[l].V_cache, 0, rb, st));
+    }
+}
 
 size_t DSpark::state_bytes() const {
     const size_t kvd = (size_t)(nkv_ * hd_) * sizeof(_Float16);

@@ -13,16 +13,28 @@ std::string key_of(const vision::ImageSpan& sp) {
            "x" + std::to_string(sp.plan.px_h);
 }
 
+bool same_image_row(const vision::ImageSpan& a, int row_a, const vision::ImageSpan& b, int row_b) {
+    return row_a == row_b && a.hash == b.hash && a.plan.px_w == b.plan.px_w && a.plan.px_h == b.plan.px_h;
+}
+
 }  // namespace
 
 const backend::ImageRows* ImageRowCache::begin(const std::vector<vision::ImageSpan>& spans,
                                                const std::vector<ImagePart>& images, size_t n_tokens) {
+    rows_.lookup = nullptr;
     where_.clear();
     cur_.clear();
     for (size_t i = 0; i < spans.size(); i++) {
         cur_.push_back(rows_of(spans[i], images));  // all up front: the prefill reads the rows from several threads
-        for (int k = 0; k < spans[i].rows; k++)
-            where_[vision::virtual_id(spans[i].hash, spans[i].plan, k)] = {int(i), k};
+        for (int k = 0; k < spans[i].rows; k++) {
+            const int32_t id = vision::virtual_id(spans[i].hash, spans[i].plan, k);
+            const auto [it, inserted] = where_.emplace(id, std::pair<int, int>{int(i), k});
+            if (!inserted && !same_image_row(spans[size_t(it->second.first)], it->second.second, spans[i], k)) {
+                where_.clear();
+                cur_.clear();
+                throw std::runtime_error("image virtual token id collision");
+            }
+        }
     }
     rows_.width = width_;
     rows_.rope.clear();

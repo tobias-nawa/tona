@@ -171,6 +171,7 @@ void Backend::reset() {
     last_tokens_.clear();
     draft_toks_.clear();
     draft_probs_.clear();
+    draft_anchor_ = 0;
     pending_ = 0;
     has_saved_ = false;
 }
@@ -218,6 +219,7 @@ void Backend::unstash(const backend::HostSnap& s) {
     last_tokens_.clear();
     draft_toks_.clear();
     draft_probs_.clear();
+    draft_anchor_ = 0;
     pending_ = 0;
 }
 
