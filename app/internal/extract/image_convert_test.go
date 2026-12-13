@@ -120,7 +120,7 @@ func TestExtractConvertibleImageUsesAbsolutePathsAndChecksBounds(t *testing.T) {
 	lookupImageConverter = func() (string, func(in, out string) []string) {
 		return script, func(in, out string) []string { return []string{in, out} }
 	}
-	_, err := Extract(context.Background(), "photo.heic", []byte("fake-heic"))
+	_, err := Extract(context.Background(), "photo.heic", buildISOBMFFWithISPE(6, 4))
 	if err == nil || !strings.Contains(err.Error(), "exceed safe limit") {
 		t.Fatalf("expected dimension rejection from fake converter, got %v", err)
 	}
@@ -202,7 +202,7 @@ func TestExtractConvertibleImageFallbackOrder(t *testing.T) {
 			t.Fatal("CLI lookup must not run when native OS decoder succeeds")
 			return "", nil
 		}
-		res, err := Extract(context.Background(), "photo.heic", []byte("heic-bytes"))
+		res, err := Extract(context.Background(), "photo.heic", buildISOBMFFWithISPE(6, 4))
 		if err != nil || len(res.Pages) != 1 || res.Pages[0].ImageMime != "image/png" {
 			t.Fatalf("native decode failed: res=%+v err=%v", res, err)
 		}
@@ -216,7 +216,7 @@ func TestExtractConvertibleImageFallbackOrder(t *testing.T) {
 			t.Fatal("CLI fallback must not run after native bounds rejection")
 			return "", nil
 		}
-		_, err := Extract(context.Background(), "bomb.heic", []byte("heic-bytes"))
+		_, err := Extract(context.Background(), "bomb.heic", buildISOBMFFWithISPE(6, 4))
 		if err == nil || !strings.Contains(err.Error(), "exceed safe limit") {
 			t.Fatalf("expected bounds rejection, got %v", err)
 		}
@@ -229,7 +229,7 @@ func TestExtractConvertibleImageFallbackOrder(t *testing.T) {
 		lookupImageConverter = func() (string, func(in, out string) []string) {
 			return "", nil
 		}
-		_, err := Extract(context.Background(), "photo.heic", []byte("heic-bytes"))
+		_, err := Extract(context.Background(), "photo.heic", buildISOBMFFWithISPE(6, 4))
 		if err == nil || !strings.Contains(err.Error(), "HEIF Image Extensions") {
 			t.Fatalf("expected Windows HEIF Image Extensions guidance, got %v", err)
 		}
@@ -243,7 +243,7 @@ func TestExtractConvertibleImageFallbackOrder(t *testing.T) {
 			t.Fatal("CLI fallback must not run on corrupt header")
 			return "", nil
 		}
-		_, err := Extract(context.Background(), "corrupt.heic", []byte("bad"))
+		_, err := Extract(context.Background(), "corrupt.heic", buildISOBMFFWithISPE(6, 4))
 		if err == nil || !strings.Contains(err.Error(), "invalid or corrupt") {
 			t.Fatalf("expected corrupt header error, got %v", err)
 		}
@@ -257,7 +257,7 @@ func TestExtractConvertibleImageFallbackOrder(t *testing.T) {
 			t.Fatal("CLI fallback must not run on oversized native PNG")
 			return "", nil
 		}
-		_, err := Extract(context.Background(), "huge.heic", []byte("heic-bytes"))
+		_, err := Extract(context.Background(), "huge.heic", buildISOBMFFWithISPE(6, 4))
 		if err == nil || !strings.Contains(err.Error(), "exceed safe limit") {
 			t.Fatalf("expected dimension error, got %v", err)
 		}

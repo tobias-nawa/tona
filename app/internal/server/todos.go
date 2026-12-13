@@ -45,6 +45,8 @@ func writeTodoError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not_found", "Todo not found.")
 	case errors.Is(err, todos.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid", "Invalid todo data.")
+	case errors.Is(err, todos.ErrTooMany):
+		writeError(w, http.StatusConflict, "too_many", "Maximum number of todos reached.")
 	case errors.Is(err, notes.ErrChanged):
 		writeError(w, http.StatusConflict, "conflict", "The linked note changed; try again.")
 	default:

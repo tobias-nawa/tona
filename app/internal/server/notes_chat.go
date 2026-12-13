@@ -25,8 +25,8 @@ func (s *api) noteChatRoutes(r RouteRegistrar) {
 	r.Handle("POST /api/notes/undo-task", s.noteUndoTask)
 }
 
-func (s *api) noteChatGet(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"messages": s.cfg.Agent.History.Views()})
+func (s *api) noteChatGet(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"messages": s.cfg.Agent.Views(r.URL.Query().Get("page"))})
 }
 
 func (s *api) noteChatSend(w http.ResponseWriter, r *http.Request) {

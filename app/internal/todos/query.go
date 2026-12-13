@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	syncpkg "github.com/tobias-nawa/tona/app/internal/sync"
 )
 
 const selectTodoCols = `id, title, due_date, due_bucket, list_name, priority, notes, done, subtasks_json,
@@ -356,4 +358,43 @@ func compareSortKeys(a, b string) int {
 	default:
 		return strings.Compare(a, b)
 	}
+}
+
+func validateRestoreInput(t Todo) error {
+	if strings.TrimSpace(t.ID) == "" {
+		return ErrInvalid
+	}
+	if t.Title != "" {
+		if _, err := cleanTitle(t.Title); err != nil {
+			return err
+		}
+	}
+	if d := strings.TrimSpace(t.DueDate); d != "" {
+		if _, err := time.Parse("2006-01-02", d); err != nil {
+			return ErrInvalid
+		}
+	}
+	return validateRestoreMeta(t)
+}
+
+func validateRestoreMeta(t Todo) error {
+	if t.ListName != "" {
+		if _, err := cleanListName(t.ListName); err != nil {
+			return err
+		}
+	}
+	if len(t.Subtasks) > 0 {
+		if _, err := cleanSubtasks(t.Subtasks); err != nil {
+			return err
+		}
+	}
+	if strings.TrimSpace(t.Scope) != "" {
+		if _, err := normalizeScope(t.Scope); err != nil {
+			return err
+		}
+	}
+	if k := strings.TrimSpace(t.SortKey); k != "" && !syncpkg.Valid(k) {
+		return ErrInvalid
+	}
+	return nil
 }

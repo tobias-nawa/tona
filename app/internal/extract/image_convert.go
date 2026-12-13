@@ -212,25 +212,39 @@ func pickConvertedPNGPath(tmpDir, outPath string) string {
 	return outPath
 }
 
+const (
+	maxISOBMFFBoxes = 2048
+	maxISOBMFFDepth = 8
+)
+
 // checkISOBMFFDimensions scans ISO BMFF container boxes (meta -> iprp -> ipco -> ispe) in HEIC/HEIF/AVIF
-// inputs and rejects pixel bombs before invoking OS or external decoders.
+// inputs and rejects pixel bombs or malformed containers before invoking OS or external decoders.
 func checkISOBMFFDimensions(data []byte) error {
-	budget := 2048
+	if len(data) < 8 {
+		return fmt.Errorf("invalid ISOBMFF image: truncated container header")
+	}
+	budget := maxISOBMFFBoxes
 	return scanISOBMFFBoxes(data, 0, &budget)
 }
 
 func scanISOBMFFBoxes(buf []byte, depth int, budget *int) error {
-	if depth > 8 {
-		return nil
+	if depth > maxISOBMFFDepth {
+		return fmt.Errorf("invalid ISOBMFF image: box nesting exceeds depth limit %d", maxISOBMFFDepth)
 	}
-	for off := 0; off+8 <= len(buf) && *budget > 0; {
+	for off := 0; off < len(buf); {
+		if *budget <= 0 {
+			return fmt.Errorf("invalid ISOBMFF image: box count exceeds limit %d", maxISOBMFFBoxes)
+		}
+		if off+8 > len(buf) {
+			return fmt.Errorf("invalid ISOBMFF image: truncated box header")
+		}
 		*budget--
 		size := uint64(binary.BigEndian.Uint32(buf[off : off+4]))
 		boxType := string(buf[off+4 : off+8])
 		hdrLen := uint64(8)
 		if size == 1 {
 			if off+16 > len(buf) {
-				return nil
+				return fmt.Errorf("invalid ISOBMFF image: truncated extended box header")
 			}
 			size = binary.BigEndian.Uint64(buf[off+8 : off+16])
 			hdrLen = 16
@@ -238,7 +252,7 @@ func scanISOBMFFBoxes(buf []byte, depth int, budget *int) error {
 			size = uint64(len(buf) - off)
 		}
 		if size < hdrLen || size > uint64(len(buf)-off) {
-			return nil
+			return fmt.Errorf("invalid ISOBMFF image: malformed box size")
 		}
 		payload := buf[off+int(hdrLen) : off+int(size)]
 		if err := checkISOBMFFBox(boxType, payload, depth, budget); err != nil {
@@ -254,7 +268,7 @@ func checkISOBMFFBox(boxType string, payload []byte, depth int, budget *int) err
 	case "ispe":
 		// ISO/IEC 23008-12 ImageSpatialExtentsProperty: 4-byte FullBox version/flags + uint32 width + uint32 height.
 		if len(payload) < 12 {
-			return nil
+			return fmt.Errorf("invalid ISOBMFF image: truncated ispe box")
 		}
 		w := binary.BigEndian.Uint32(payload[4:8])
 		h := binary.BigEndian.Uint32(payload[8:12])
@@ -263,8 +277,8 @@ func checkISOBMFFBox(boxType string, payload []byte, depth int, budget *int) err
 		}
 		return checkImageBounds(int(w), int(h))
 	case "meta":
-		if len(payload) <= 4 {
-			return nil
+		if len(payload) < 4 {
+			return fmt.Errorf("invalid ISOBMFF image: truncated meta box")
 		}
 		return scanISOBMFFBoxes(payload[4:], depth+1, budget)
 	case "iprp", "ipco":
