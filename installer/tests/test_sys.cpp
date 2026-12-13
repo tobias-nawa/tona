@@ -106,20 +106,18 @@ void test_spawn_detached_when_stdin_closed() {
 void test_spawn_detached_env_isolation_win32() {
     TempDir tmp("sys-spawn-detached-win");
     const fs::path log = tmp.path() / "logs" / "child.log";
-    const fs::path done = tmp.path() / "done.txt";
     unset_env("TONA_TEST_VAR");
     set_env("TONA_OVERRIDE", "parent-value");
-    const std::string cmd =
-        "echo out:%TONA_TEST_VAR%:%TONA_OVERRIDE% & echo ok > \"" + in::native_path(done.string()) + "\"";
     const uint32_t pid =
-        in::spawn_detached({"cmd.exe", "/D", "/C", cmd},
+        in::spawn_detached({"cmd.exe", "/D", "/C", "echo out:%TONA_TEST_VAR%:%TONA_OVERRIDE%"},
                            {{"TONA_TEST_VAR", "hello-env"}, {"TONA_OVERRIDE", "child-override"}}, log.string());
     EXPECT(std::getenv("TONA_TEST_VAR") == nullptr);
     const char* parent_override = std::getenv("TONA_OVERRIDE");
     EXPECT(parent_override != nullptr && std::string(parent_override) == "parent-value");
     unset_env("TONA_OVERRIDE");
     EXPECT(pid > 0);
-    EXPECT(wait_for_nonempty(done));
+    EXPECT(wait_for_nonempty(log));
+    for (int i = 0; i < 100 && in::process_alive(pid); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     const std::string logged = in::read_file(log.string());
     EXPECT(logged.contains("out:hello-env:child-override"));
 }
