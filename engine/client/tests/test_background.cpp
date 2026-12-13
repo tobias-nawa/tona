@@ -13,6 +13,7 @@
 
 #include "client/background.h"
 #include "client/commands/service_cmd.h"
+#include "client/control.h"
 #include "client/tests/client_testkit.h"
 #include "core/port.h"
 #include "core/sys.h"
@@ -95,6 +96,23 @@ void test_start_that_fails() {
     EXPECT(start_background(rig.env, rig.out) == 1 && rig.said().contains("did not start"));
 }
 
+// Issue #966: Windows release start/stop bypass cmd.exe via start_background/stop_background in CLI and Control.
+void test_windows_release_service_and_control() {
+    Rig rig;
+    ::unsetenv("TONA_START_CMD");
+    EXPECT(run_service_command(rig.env, "start", rig.out) == 0 && rig.said().contains("started on port"));
+    EXPECT(run_service_command(rig.env, "start", rig.out) == 0 && rig.said() == "already running\n");
+    EXPECT(run_service_command(rig.env, "stop", rig.out) == 0 && rig.said().contains("stopped"));
+    EXPECT(run_service_command(rig.env, "stop", rig.out) == 0 && rig.said().contains("not running"));
+
+    auto ctl = system_control(rig.env);
+    EXPECT(ctl->start().empty());
+    EXPECT(ctl->stop().empty());
+    fs::remove(rig.env.launcher());
+    EXPECT(run_service_command(rig.env, "start", rig.out) == 1 && rig.said().contains("did not start"));
+    EXPECT(ctl->start().contains("start failed:"));
+}
+
 // Issue #966: macOS start command must verify PID identity (tona/tona-server) and remove stale server.pid first.
 void test_macos_start_stale_pid_identity_and_cleanup() {
     TempDir dir("macos-start-stale-pid");
@@ -148,6 +166,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
         test_start_stop();
         test_foreign_pid_is_never_ended();
         test_start_that_fails();
+        test_windows_release_service_and_control();
         test_macos_start_stale_pid_identity_and_cleanup();
 #endif
         test_names();
