@@ -12,19 +12,13 @@ const KIND_KEYS = { reminder: "scheduled.reminder", agent: "scheduled.kind_agent
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
-  if (cls) {
-    node.className = cls;
-  }
-  if (text !== undefined) {
-    node.textContent = text;
-  }
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
   return node;
 }
 
 function formatDuration(ms) {
-  if (!ms || ms <= 0) {
-    return "";
-  }
+  if (!ms || ms <= 0) return "";
   const sec = Math.round(ms / 1000);
   return sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${sec % 60} s`;
 }
@@ -46,6 +40,7 @@ export class Scheduled {
     this.editID = "";
     this.addTimer = null;
     this.editTimer = null;
+    this.parseSeq = new WeakMap();
     this.lastSig = "";
     this.listDirty = true;
     this.notifyBar = new ScheduledNotifyBar({
@@ -69,9 +64,7 @@ export class Scheduled {
     this.wireEditDialog();
     $("sched-back").addEventListener("click", () => this.onBack());
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") {
-        this.refresh();
-      }
+      if (document.visibilityState === "visible") this.refresh();
     });
   }
 
@@ -105,14 +98,10 @@ export class Scheduled {
     $("sched-reminders-pane").hidden = isBatch;
     $("batch-jobs-pane").hidden = !isBatch;
     this.onShowBatch?.(isBatch);
-    if (!isBatch) {
-      this.renderList();
-    }
+    if (!isBatch) this.renderList();
   }
 
-  closeDrawer() {
-    this.drawer.close();
-  }
+  closeDrawer() { this.drawer.close(); }
 
   wireQuickAdd() {
     const title = $("sched-add-title");
@@ -123,14 +112,16 @@ export class Scheduled {
     title.addEventListener("input", updateBtn);
     when.addEventListener("input", () => {
       clearTimeout(this.addTimer);
+      const preview = $("sched-add-preview");
+      this.nextParseSeq(preview);
       const val = when.value.trim();
       if (!val) {
         this.addValid = false;
-        this.showPreview($("sched-add-preview"), "", false);
+        this.showPreview(preview, "", false);
         updateBtn();
         return;
       }
-      this.addTimer = setTimeout(() => this.parseInto(val, $("sched-add-preview"), (ok) => {
+      this.addTimer = setTimeout(() => this.parseInto(val, preview, (ok) => {
         this.addValid = ok;
         updateBtn();
       }), 180);
@@ -142,12 +133,14 @@ export class Scheduled {
     const when = $("sched-edit-when");
     when.addEventListener("input", () => {
       clearTimeout(this.editTimer);
+      const preview = $("sched-edit-preview");
+      this.nextParseSeq(preview);
       const val = when.value.trim();
       if (!val) {
-        this.showPreview($("sched-edit-preview"), "", false);
+        this.showPreview(preview, "", false);
         return;
       }
-      this.editTimer = setTimeout(() => this.parseInto(val, $("sched-edit-preview"), () => {}), 180);
+      this.editTimer = setTimeout(() => this.parseInto(val, preview, () => {}), 180);
     });
     $("sched-edit-cancel").addEventListener("click", () => $("sched-edit-dialog").close());
     $("sched-edit-delete").addEventListener("click", () => this.deleteEditing());
@@ -157,9 +150,7 @@ export class Scheduled {
   start() {
     this.refresh();
     setInterval(() => {
-      if (document.visibilityState === "visible") {
-        this.refresh();
-      }
+      if (document.visibilityState === "visible") this.refresh();
     }, 15000);
   }
 
@@ -168,9 +159,7 @@ export class Scheduled {
       await this.notifyBar.refresh();
       const data = await scheduledApi.list();
       const sig = JSON.stringify(data);
-      if (sig === this.lastSig) {
-        return;
-      }
+      if (sig === this.lastSig) return;
       this.lastSig = sig;
       this.items = data.items || [];
       this.due = data.due || [];
@@ -181,11 +170,8 @@ export class Scheduled {
       this.renderCounts();
       this.renderBanners();
       this.notifyBar.notifyDueFallback(this.due);
-      if ($("app")?.dataset.section === "scheduled") {
-        this.renderList();
-      } else {
-        this.listDirty = true;
-      }
+      if ($("app")?.dataset.section === "scheduled") this.renderList();
+      else this.listDirty = true;
     } catch {
       // Ignore transient refresh errors when signed out or restarting.
     }
@@ -213,9 +199,17 @@ export class Scheduled {
     n.hidden = !msg;
   }
 
+  nextParseSeq(target) {
+    const next = (this.parseSeq.get(target) || 0) + 1;
+    this.parseSeq.set(target, next);
+    return next;
+  }
+
   async parseInto(text, target, onState) {
+    const seq = this.nextParseSeq(target);
     try {
       const res = await scheduledApi.parse(text);
+      if (this.parseSeq.get(target) !== seq) return;
       if (res.ok) {
         const rule = res.rrule ? ` · RRULE:${res.rrule}` : "";
         this.showPreview(target, `${t("scheduled.preview_next", { summary: res.summary, next: res.next_label })}${rule}`, true);
@@ -225,6 +219,7 @@ export class Scheduled {
         onState(false);
       }
     } catch {
+      if (this.parseSeq.get(target) !== seq) return;
       onState(false);
     }
   }
@@ -245,15 +240,15 @@ export class Scheduled {
         when: $("sched-add-when").value.trim(),
         missed_policy: $("sched-add-policy").value,
       });
+      clearTimeout(this.addTimer);
+      this.nextParseSeq($("sched-add-preview"));
       $("sched-add-title").value = "";
       $("sched-add-when").value = "";
       this.addValid = false;
       $("sched-add-submit").disabled = true;
       this.showPreview($("sched-add-preview"), "", false);
       this.closeDrawer();
-      if (this.filter === "batch") {
-        this.setFilter("all");
-      }
+      if (this.filter === "batch") this.setFilter("all");
       await this.refresh();
     } catch (err) {
       this.drawerError(err?.message || t("scheduled.err_create"));
@@ -262,15 +257,10 @@ export class Scheduled {
 
   async actFirstDue(action) {
     const first = this.due[0];
-    if (!first) {
-      return;
-    }
+    if (!first) return;
     try {
-      if (action === "done") {
-        await scheduledApi.done(first.id);
-      } else {
-        await scheduledApi.later(first.id, 60);
-      }
+      if (action === "done") await scheduledApi.done(first.id);
+      else await scheduledApi.later(first.id, 60);
       await this.refresh();
     } catch (err) {
       this.notice(err.message);
@@ -457,6 +447,8 @@ export class Scheduled {
   }
 
   openEdit(item) {
+    clearTimeout(this.editTimer);
+    this.nextParseSeq($("sched-edit-preview"));
     this.editID = item.id;
     $("sched-edit-name").value = item.title;
     $("sched-edit-details").value = item.details || "";

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Safe recursive-descent math parser and evaluator (zero eval/Function, bounded length and depth).
 // Mirrors app/internal/canvas/calc.go for identical live preview and server-persisted results.
+import { t } from "./i18n.js";
 
 export const MAX_CALC_EXPRESSION = 512;
 export const MAX_CALC_DEPTH = 32;
@@ -14,7 +15,7 @@ const RE_COMMA_THOUSANDS = /^\d{1,3}(,\d{3})+$/;
 
 export function formatCalcNumber(v) {
   if (!Number.isFinite(v)) {
-    throw new Error("Result is not a finite number");
+    throw new Error(t("calc.err_not_finite"));
   }
   if (Object.is(v, -0) || v === 0) {
     return "0";
@@ -66,7 +67,7 @@ const isIdentChar = (ch) => isIdentStart(ch) || isDigit(ch);
 
 function checkNumber(pattern, m) {
   if (!pattern.test(m)) {
-    throw new Error(`Invalid number "${m}"`);
+    throw new Error(t("calc.err_invalid_number", { value: m }));
   }
 }
 
@@ -93,14 +94,14 @@ function normalizeNumberMantissa(m) {
     return m.replace(/,/g, "");
   }
   if (m === ".") {
-    throw new Error('Invalid number "."');
+    throw new Error(t("calc.err_invalid_number", { value: "." }));
   }
   return m;
 }
 
 const positiveLog = (name, fn) => (x) => {
   if (x <= 0) {
-    throw new Error(`${name} requires a positive number`);
+    throw new Error(t("calc.err_positive_required", { name }));
   }
   return fn(x);
 };
@@ -108,7 +109,7 @@ const positiveLog = (name, fn) => (x) => {
 const UNARY_FUNCS = {
   sqrt: (x) => {
     if (x < 0) {
-      throw new Error("sqrt requires a non-negative number");
+      throw new Error(t("calc.err_sqrt_negative"));
     }
     return Math.sqrt(x);
   },
@@ -127,7 +128,7 @@ function evalRound(args) {
     return Math.round(args[0]);
   }
   if (args.length !== 2 || !Number.isInteger(args[1]) || args[1] < -12 || args[1] > 12) {
-    throw new Error("round expects 1 argument or (value, integer digits -12..12)");
+    throw new Error(t("calc.err_round_args"));
   }
   const scale = 10 ** args[1];
   return Math.round(args[0] * scale) / scale;
@@ -135,11 +136,11 @@ function evalRound(args) {
 
 function evalPow(args) {
   if (args.length !== 2) {
-    throw new Error("pow expects 2 arguments");
+    throw new Error(t("calc.err_pow_args"));
   }
   const res = args[0] ** args[1];
   if (!Number.isFinite(res)) {
-    throw new Error("Result is not a finite number");
+    throw new Error(t("calc.err_not_finite"));
   }
   return res;
 }
@@ -148,7 +149,7 @@ function evalCalcFunc(name, args) {
   const unary = UNARY_FUNCS[name];
   if (unary) {
     if (args.length !== 1) {
-      throw new Error(`${name} expects 1 argument`);
+      throw new Error(t("calc.err_one_arg", { name }));
     }
     return unary(args[0]);
   }
@@ -160,11 +161,11 @@ function evalCalcFunc(name, args) {
   }
   if (name === "min" || name === "max") {
     if (args.length === 0) {
-      throw new Error(`${name} expects at least 1 argument`);
+      throw new Error(t("calc.err_min_one_arg", { name }));
     }
     return name === "min" ? Math.min(...args) : Math.max(...args);
   }
-  throw new Error(`Unknown function "${name}"`);
+  throw new Error(t("calc.err_unknown_func", { name }));
 }
 
 class CalcParser {
@@ -179,7 +180,7 @@ class CalcParser {
   enter() {
     this.depth += 1;
     if (this.depth > MAX_CALC_DEPTH) {
-      throw new Error(`Expression nesting exceeds max depth ${MAX_CALC_DEPTH}`);
+      throw new Error(t("calc.err_max_depth", { max: MAX_CALC_DEPTH }));
     }
   }
 
@@ -223,7 +224,7 @@ class CalcParser {
         const rhs = this.parseUnary().val;
         if (op === "/") {
           if (rhs === 0) {
-            throw new Error("Division by zero");
+            throw new Error(t("calc.err_div_zero"));
           }
           val /= rhs;
         } else {
@@ -280,7 +281,7 @@ class CalcParser {
       const exp = this.parseUnary().val;
       const res = base.val ** exp;
       if (!Number.isFinite(res)) {
-        throw new Error("Result is not a finite number");
+        throw new Error(t("calc.err_not_finite"));
       }
       return { val: res, isPct: false };
     } finally {
@@ -302,7 +303,7 @@ class CalcParser {
   parsePrimary() {
     const ch = this.peek();
     if (!ch) {
-      throw new Error("Incomplete expression");
+      throw new Error(t("calc.err_incomplete"));
     }
     if (ch === "(") {
       return this.parseGroup();
@@ -313,7 +314,7 @@ class CalcParser {
     if (isIdentStart(ch)) {
       return this.parseIdent();
     }
-    throw new Error(`Unexpected character "${ch}"`);
+    throw new Error(t("calc.err_unexpected_char", { char: ch }));
   }
 
   parseGroup() {
@@ -324,7 +325,7 @@ class CalcParser {
     try {
       const val = this.parseAddSub();
       if (this.peek() !== ")") {
-        throw new Error("Missing closing parenthesis");
+        throw new Error(t("calc.err_missing_paren"));
       }
       this.pos += 1;
       return val;
@@ -345,11 +346,11 @@ class CalcParser {
     if (name === "e") return Math.E;
     if (name === "ans") {
       if (this.prev === null || !Number.isFinite(this.prev)) {
-        throw new Error("No previous result for ans");
+        throw new Error(t("calc.err_no_ans"));
       }
       return this.prev;
     }
-    throw new Error(`Unknown identifier "${name}"`);
+    throw new Error(t("calc.err_unknown_ident", { name }));
   }
 
   parseFuncCall(name) {
@@ -422,7 +423,7 @@ class CalcParser {
         this.pos += 1;
         return args;
       }
-      throw new Error("Missing closing parenthesis");
+      throw new Error(t("calc.err_missing_paren"));
     }
   }
 
@@ -445,7 +446,7 @@ class CalcParser {
     const norm = normalizeNumberMantissa(mantissa);
     const val = Number(norm + expPart);
     if (!Number.isFinite(val)) {
-      throw new Error(`Invalid number "${mantissa + expPart}"`);
+      throw new Error(t("calc.err_invalid_number", { value: mantissa + expPart }));
     }
     return val;
   }
@@ -474,21 +475,21 @@ class CalcParser {
 export function evalCalc(raw, prev = null) {
   const expr = normalizeCalcChars((raw || "").trim());
   if (!expr) {
-    return { ok: false, error: "Expression is empty" };
+    return { ok: false, error: t("calc.err_empty") };
   }
   if ([...expr].length > MAX_CALC_EXPRESSION) {
-    return { ok: false, error: `Expression exceeds ${MAX_CALC_EXPRESSION} characters` };
+    return { ok: false, error: t("calc.err_too_long", { max: MAX_CALC_EXPRESSION }) };
   }
   try {
     const parser = new CalcParser(expr, prev);
     const val = parser.parseAddSub();
     parser.skipSpace();
     if (parser.pos < parser.src.length) {
-      throw new Error(`Unexpected character "${parser.src[parser.pos]}"`);
+      throw new Error(t("calc.err_unexpected_char", { char: parser.src[parser.pos] }));
     }
     const formatted = formatCalcNumber(val);
     return { ok: true, value: val, formatted };
   } catch (err) {
-    return { ok: false, error: err.message || "Invalid expression" };
+    return { ok: false, error: err.message || t("calc.err_invalid") };
   }
 }

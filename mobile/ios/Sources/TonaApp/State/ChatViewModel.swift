@@ -98,11 +98,13 @@ public final class ChatViewModel: ObservableObject {
     }
 
     public func loadInitial(isOnline: Bool = true) async {
+        let gen = selectionGeneration
         if isOnline {
             do {
                 async let loadedModels = client.listModels()
                 async let loadedChats = client.listChats()
                 let (modelList, chatList) = try await (loadedModels, loadedChats)
+                guard selectionGeneration == gen else { return }
                 models = modelList
                 if let loaded = modelList.first(where: \.isLoaded) ?? modelList.first {
                     activeModelName = loaded.name
@@ -113,14 +115,17 @@ public final class ChatViewModel: ObservableObject {
                     chats = chatList
                 }
                 try? await offlineStore.cacheRemoteSnapshot(chats: chatList)
+                guard selectionGeneration == gen else { return }
                 await reconcileActiveChat(against: chatList, isOnline: true)
                 return
             } catch {
+                guard selectionGeneration == gen else { return }
                 // Fall back seamlessly to cached chat history when host is unreachable.
             }
         }
 
         let cachedChats = await offlineStore.cachedChats()
+        guard selectionGeneration == gen else { return }
         if isStreaming, let active = activeChat, !cachedChats.contains(where: { $0.id == active.id }) {
             chats = [active.meta] + cachedChats
         } else {
@@ -187,11 +192,16 @@ public final class ChatViewModel: ObservableObject {
 
     public func selectModel(_ model: ModelInfo, isOnline: Bool) async {
         guard isOnline else { return }
+        let gen = selectionGeneration
         activeModelName = model.name
         do {
             try await client.useModel(id: model.id)
-            models = try await client.listModels()
+            guard selectionGeneration == gen else { return }
+            let loadedModels = try await client.listModels()
+            guard selectionGeneration == gen else { return }
+            models = loadedModels
         } catch {
+            guard selectionGeneration == gen else { return }
             errorMessage = error.localizedDescription
         }
     }
@@ -234,6 +244,7 @@ public final class ChatViewModel: ObservableObject {
         widgets[idx] = widget
 
         guard isOnline else { return }
+        let gen = selectionGeneration
         let updateReq = CalculatorUpdateRequest(
             chatID: chatID,
             widgetID: widgetID,
@@ -243,6 +254,7 @@ public final class ChatViewModel: ObservableObject {
             history: history
         ).withRevision(widget.rev)
         if let saved = try? await client.updateCalculatorWidget(updateReq),
+           selectionGeneration == gen,
            activeChat?.id == chatID,
            let currentIdx = widgets.firstIndex(where: { $0.id == widgetID }) {
             widgets[currentIdx] = saved
@@ -304,20 +316,21 @@ public final class ChatViewModel: ObservableObject {
 
             let stream = client.streamMessage(chatID: current.id, content: trimmed, attachments: attachments)
             for try await event in stream {
-                guard !Task.isCancelled, activeChat?.id == current.id else { return }
+                guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == current.id else { return }
                 handleStreamEvent(event, chatID: current.id)
             }
 
-            guard !Task.isCancelled, activeChat?.id == current.id else { return }
+            guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == current.id else { return }
             streamBuffer.flushNow()
             isStreaming = false
             streamBuffer.reset()
 
-            await refreshAfterStream(chatID: current.id)
+            await refreshAfterStream(chatID: current.id, generation: generation)
         } catch {
             if Task.isCancelled || error is CancellationError {
                 return
             }
+            guard generation == selectionGeneration else { return }
             if targetChatID == nil || activeChat?.id == targetChatID {
                 isStreaming = false
                 streamBuffer.reset()
@@ -326,22 +339,22 @@ public final class ChatViewModel: ObservableObject {
         }
     }
 
-    private func refreshAfterStream(chatID: String) async {
+    private func refreshAfterStream(chatID: String, generation: UInt64) async {
         if let updated = try? await client.getChat(id: chatID) {
-            guard !Task.isCancelled, activeChat?.id == chatID else { return }
+            guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == chatID else { return }
             activeChat = updated
             if let updatedWidgets = try? await client.listCanvasWidgets(chatID: chatID) {
-                guard !Task.isCancelled, activeChat?.id == chatID else { return }
+                guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == chatID else { return }
                 widgets = updatedWidgets
                 try? await offlineStore.cacheChatDetail(updated, widgets: updatedWidgets)
             } else {
-                guard !Task.isCancelled, activeChat?.id == chatID else { return }
+                guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == chatID else { return }
                 try? await offlineStore.cacheChatDetail(updated)
             }
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, generation == selectionGeneration else { return }
         if let refreshedChats = try? await client.listChats() {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, generation == selectionGeneration else { return }
             chats = refreshedChats
             try? await offlineStore.cacheRemoteSnapshot(chats: refreshedChats)
         }

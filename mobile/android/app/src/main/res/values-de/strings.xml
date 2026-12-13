@@ -33,6 +33,17 @@
     <string name="sync_error_prefix">Sync-Fehler: %1$s</string>
     <string name="sync_conflict_copy_notice">Parallele Bearbeitung als Konfliktkopie gesichert: %1$s</string>
     <string name="sync_rejected_op_notice">Ungültige Sync-Änderung übersprungen: %1$s</string>
+    <string name="sync_op_too_large">Änderung überschreitet das Push-Limit von 4 MiB.</string>
+    <string name="sync_payload_too_large">Nutzlast zu groß (HTTP 413).</string>
+    <string name="error_pairing_empty_url">Server-URL ist leer.</string>
+    <string name="error_pairing_malformed_url">Ungültige Server-URL.</string>
+    <string name="error_pairing_unsupported_scheme">Nur http- und https-URLs werden unterstützt.</string>
+    <string name="error_pairing_missing_host">Server-Host fehlt.</string>
+    <string name="error_pairing_public_http_blocked">Unverschlüsseltes HTTP ist nur für private LAN-Adressen erlaubt. Verwende HTTPS für öffentliche Hosts.</string>
+    <string name="error_pairing_missing_token">Dem QR-Code fehlt ein gültiger Kopplungs-Token.</string>
+    <string name="error_pairing_invalid_token">Das Format des Kopplungs-Tokens ist ungültig.</string>
+    <string name="error_api_missing_session_token">Der Server hat weder ein Sitzungs-Cookie noch ein Geräte-Token zurückgegeben.</string>
+    <string name="error_api_device_revoked">Der Gerätezugriff wurde widerrufen. Kopple dieses Gerät erneut.</string>
     <string name="offline_host_required">Erfordert Verbindung zu deinem Tona-Host (LAN oder VPN)</string>
     <string name="upload_queued_badge">Wartet auf Upload bei Verbindung per LAN/VPN</string>
     <string name="pending_uploads_heading">Ausstehende Uploads</string>

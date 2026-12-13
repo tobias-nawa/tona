@@ -216,6 +216,9 @@
 "error.pairing.missingToken" = "A valid pairing token is required to pair with a host.";
 "error.pairing.appLocked" = "Unlock tona before reviewing a pairing link.";
 "error.pairing.unverifiedSession" = "Host session could not be verified. Scan a fresh pairing QR code.";
+"error.sync.payloadTooLarge" = "Payload too large (HTTP 413).";
+"error.sync.uploadFileMissing" = "{filename}: local file missing";
+"error.offline.noteBodyNotLoaded" = "Note body is not loaded yet for {path}.";
 
 "common.cancel" = "Cancel";
 "common.send" = "Send";

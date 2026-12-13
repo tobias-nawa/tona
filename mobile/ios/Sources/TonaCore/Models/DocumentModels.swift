@@ -278,7 +278,8 @@ public enum DocumentDetailHydrator: Sendable {
         id: String,
         isOnline: Bool,
         store: OfflineWorkspaceStore,
-        client: TonaClientProtocol
+        client: TonaClientProtocol,
+        shouldCommit: @Sendable () async -> Bool = { true }
     ) async -> TonaDocument? {
         let cached = await store.cachedDocument(id: id)
         if let cached, !isOnline || cached.lineItems != nil {
@@ -286,6 +287,7 @@ public enum DocumentDetailHydrator: Sendable {
         }
         guard isOnline else { return cached }
         if let remote = try? await client.getDocument(id: id) {
+            guard await shouldCommit() else { return nil }
             try? await store.cacheDocument(remote)
             return await store.cachedDocument(id: id) ?? remote
         }

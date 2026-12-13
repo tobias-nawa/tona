@@ -27,6 +27,7 @@ public final class WorkspaceViewModel: ObservableObject {
     private let offlineStore: OfflineWorkspaceStore
     private let syncEngine: SyncEngine
     private var searchTask: Task<Void, Never>?
+    private var sessionGeneration: UInt64 = 0
 
     public init(
         client: TonaClientProtocol,
@@ -41,6 +42,7 @@ public final class WorkspaceViewModel: ObservableObject {
     public func replaceClient(_ newClient: TonaClientProtocol) {
         searchTask?.cancel()
         searchTask = nil
+        sessionGeneration &+= 1
         self.client = newClient
         self.todos = []
         self.todoCounts = TodoCounts()
@@ -55,19 +57,31 @@ public final class WorkspaceViewModel: ObservableObject {
         self.errorMessage = nil
     }
 
+    private func isCurrentSession(_ generation: UInt64) -> Bool {
+        sessionGeneration == generation
+    }
+
     public func loadAll(isOnline: Bool, isDemoMode: Bool) async {
+        let gen = sessionGeneration
         await loadTodos(isOnline: isOnline, isDemoMode: isDemoMode)
+        guard sessionGeneration == gen else { return }
         await loadDocuments(isOnline: isOnline, isDemoMode: isDemoMode)
+        guard sessionGeneration == gen else { return }
         await loadNotes(isOnline: isOnline, isDemoMode: isDemoMode)
     }
 
     public func loadTodos(isOnline: Bool = false, isDemoMode: Bool = false) async {
+        let gen = sessionGeneration
         if isOnline && !isDemoMode {
             if let resp = try? await client.listTodos(view: "all", listName: nil) {
+                guard sessionGeneration == gen else { return }
                 try? await offlineStore.cacheRemoteSnapshot(todos: resp.todos)
+                guard sessionGeneration == gen else { return }
             }
         }
+        guard sessionGeneration == gen else { return }
         let cached = await offlineStore.todoListResponse(view: todoFilter.rawValue, listName: nil)
+        guard sessionGeneration == gen else { return }
         todos = cached.todos
         todoCounts = cached.counts
         todoLists = cached.lists
@@ -76,49 +90,64 @@ public final class WorkspaceViewModel: ObservableObject {
     public func addTodo(raw: String) async {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        let gen = sessionGeneration
         let bucket = todoFilter == .upcoming ? "week" : "today"
         do {
             _ = try await syncEngine.createTodo(title: trimmed, dueBucket: bucket, listName: nil)
+            guard sessionGeneration == gen else { return }
             await loadTodos()
         } catch {
+            guard sessionGeneration == gen else { return }
             errorMessage = error.localizedDescription
         }
     }
 
     public func toggleTodo(_ item: TodoItem) async {
+        let gen = sessionGeneration
         do {
             _ = try await syncEngine.toggleTodo(id: item.id)
+            guard sessionGeneration == gen else { return }
             await loadTodos()
         } catch {
+            guard sessionGeneration == gen else { return }
             errorMessage = error.localizedDescription
         }
     }
 
     public func updateTodo(id: String, request: TodoUpdateRequest) async -> TodoItem? {
+        let gen = sessionGeneration
         do {
             let updated = try await syncEngine.updateTodo(id: id, request: request)
+            guard sessionGeneration == gen else { return nil }
             await loadTodos()
             return updated
         } catch {
+            guard sessionGeneration == gen else { return nil }
             errorMessage = error.localizedDescription
             return nil
         }
     }
 
     public func deleteTodo(id: String) async {
+        let gen = sessionGeneration
         do {
             try await syncEngine.deleteTodo(id: id)
+            guard sessionGeneration == gen else { return }
             await loadTodos()
         } catch {
+            guard sessionGeneration == gen else { return }
             errorMessage = error.localizedDescription
         }
     }
 
     public func reorderTodo(id: String, beforeID: String?, afterID: String?) async {
+        let gen = sessionGeneration
         do {
             _ = try await syncEngine.reorderTodo(id: id, beforeID: beforeID, afterID: afterID)
+            guard sessionGeneration == gen else { return }
             await loadTodos()
         } catch {
+            guard sessionGeneration == gen else { return }
             errorMessage = error.localizedDescription
         }
     }
@@ -137,16 +166,22 @@ public final class WorkspaceViewModel: ObservableObject {
     }
 
     public func loadDocuments(isOnline: Bool = false, isDemoMode: Bool = false) async {
+        let gen = sessionGeneration
         if isOnline && !isDemoMode {
             if let resp = try? await client.listDocuments(folder: nil) {
+                guard sessionGeneration == gen else { return }
                 try? await offlineStore.cacheRemoteSnapshot(documents: resp.documents)
+                guard sessionGeneration == gen else { return }
             }
         }
+        guard sessionGeneration == gen else { return }
         let folderArg = selectedFolder == "all" ? nil : selectedFolder
         let cached = await offlineStore.cachedDocuments(folder: folderArg)
+        let uploads = await offlineStore.pendingUploads()
+        guard sessionGeneration == gen else { return }
         documents = cached.documents
         documentFolders = cached.folders
-        pendingUploads = await offlineStore.pendingUploads()
+        pendingUploads = uploads
     }
 
     public func uploadScannedDocument(
@@ -156,20 +191,25 @@ public final class WorkspaceViewModel: ObservableObject {
         isOnline: Bool,
         isDemoMode: Bool
     ) async -> (document: TonaDocument?, queued: Bool) {
+        let gen = sessionGeneration
         if isDemoMode && isOnline {
             if let doc = try? await client.uploadDocument(filename: filename, data: pdfData) {
+                guard sessionGeneration == gen else { return (nil, false) }
                 try? await offlineStore.cacheRemoteSnapshot(documents: [doc] + documents)
+                guard sessionGeneration == gen else { return (nil, false) }
                 selectedFolder = doc.folder.isEmpty ? "all" : doc.folder
                 await loadDocuments()
                 return (doc, false)
             }
         }
+        guard sessionGeneration == gen else { return (nil, false) }
         do {
             let outcome = try await syncEngine.queueDocumentUpload(
                 filename: filename,
                 mimeType: mimeType,
                 data: pdfData
             )
+            guard sessionGeneration == gen else { return (nil, false) }
             if let doc = outcome.uploadedDocument {
                 selectedFolder = doc.folder.isEmpty ? "all" : doc.folder
                 await loadDocuments()
@@ -178,6 +218,7 @@ public final class WorkspaceViewModel: ObservableObject {
             await loadDocuments()
             return (nil, true)
         } catch {
+            guard sessionGeneration == gen else { return (nil, false) }
             errorMessage = error.localizedDescription
             return (nil, false)
         }
@@ -187,12 +228,17 @@ public final class WorkspaceViewModel: ObservableObject {
         if let local = documents.first(where: { $0.id == id }), !isOnline || local.lineItems != nil {
             return local
         }
+        let gen = sessionGeneration
         let fetched = await DocumentDetailHydrator.fetchDocument(
             id: id,
             isOnline: isOnline,
             store: offlineStore,
-            client: client
+            client: client,
+            shouldCommit: { [weak self] in
+                await self?.isCurrentSession(gen) ?? false
+            }
         )
+        guard sessionGeneration == gen else { return nil }
         if let fetched {
             if let idx = documents.firstIndex(where: { $0.id == fetched.id }) {
                 documents[idx] = fetched
@@ -205,17 +251,25 @@ public final class WorkspaceViewModel: ObservableObject {
 
     public func fetchPreviewData(documentID: String, isOnline: Bool) async -> Data? {
         guard isOnline else { return nil }
-        return try? await client.fetchDocumentPreview(id: documentID)
+        let gen = sessionGeneration
+        let data = try? await client.fetchDocumentPreview(id: documentID)
+        guard sessionGeneration == gen else { return nil }
+        return data
     }
 
     public func fetchPageData(documentID: String, page: Int, isOnline: Bool) async -> Data? {
         guard isOnline else { return nil }
-        return try? await client.fetchDocumentPage(id: documentID, page: page, maxDim: 1600)
+        let gen = sessionGeneration
+        let data = try? await client.fetchDocumentPage(id: documentID, page: page, maxDim: 1600)
+        guard sessionGeneration == gen else { return nil }
+        return data
     }
 
     public func loadNotes(isOnline: Bool = false, isDemoMode: Bool = false) async {
+        let gen = sessionGeneration
         if isOnline && !isDemoMode {
             if let tree = try? await client.listNoteTree() {
+                guard sessionGeneration == gen else { return }
                 let nodes = tree.flatMap { $0.flattenedPages() }
                 let cachedNotes = nodes.map { node in
                     CachedNote(
@@ -228,9 +282,13 @@ public final class WorkspaceViewModel: ObservableObject {
                     )
                 }
                 try? await offlineStore.cacheRemoteSnapshot(notes: cachedNotes)
+                guard sessionGeneration == gen else { return }
             }
         }
-        notePages = await offlineStore.cachedNoteNodes()
+        guard sessionGeneration == gen else { return }
+        let loadedPages = await offlineStore.cachedNoteNodes()
+        guard sessionGeneration == gen else { return }
+        notePages = loadedPages
     }
 
     public func noteNeedsRemoteFetch(path: String) async -> Bool {
@@ -238,23 +296,25 @@ public final class WorkspaceViewModel: ObservableObject {
     }
 
     public func fetchNotePage(path: String, isOnline: Bool, forceRemote: Bool = false) async -> NotePage? {
+        let gen = sessionGeneration
         let cleanPath = NotePage.stripLineFragment(path)
         let hasPendingSave = await offlineStore.pendingNotePaths().contains(cleanPath)
-        let needsFetch: Bool
-        if forceRemote {
-            needsFetch = true
-        } else {
-            needsFetch = await offlineStore.noteNeedsRemoteFetch(path: cleanPath)
-        }
-        if let cached = await offlineStore.cachedNotePage(path: cleanPath),
-           hasPendingSave || !needsFetch || !isOnline {
+        guard sessionGeneration == gen else { return nil }
+        let needsFetch = forceRemote ? true : await offlineStore.noteNeedsRemoteFetch(path: cleanPath)
+        guard sessionGeneration == gen else { return nil }
+        let cached = await offlineStore.cachedNotePage(path: cleanPath)
+        guard sessionGeneration == gen else { return nil }
+        if let cached, hasPendingSave || !needsFetch || !isOnline {
             return cached
         }
-        guard isOnline else { return await offlineStore.cachedNotePage(path: cleanPath) }
+        guard isOnline else { return cached }
         if let remote = try? await client.getNotePage(path: cleanPath) {
+            guard sessionGeneration == gen else { return nil }
             try? await offlineStore.cacheNotePage(remote)
+            guard sessionGeneration == gen else { return nil }
             return await offlineStore.cachedNotePage(path: cleanPath) ?? remote
         }
+        guard sessionGeneration == gen else { return nil }
         return await offlineStore.cachedNotePage(path: cleanPath)
     }
 
@@ -265,6 +325,7 @@ public final class WorkspaceViewModel: ObservableObject {
         rev: String,
         syncRev: Int64? = nil
     ) async -> NotePage? {
+        let gen = sessionGeneration
         do {
             let saved = try await syncEngine.saveNote(
                 path: path,
@@ -273,9 +334,11 @@ public final class WorkspaceViewModel: ObservableObject {
                 baseRev: rev,
                 syncRev: syncRev
             )
+            guard sessionGeneration == gen else { return nil }
             await loadNotes()
             return saved
         } catch {
+            guard sessionGeneration == gen else { return nil }
             errorMessage = error.localizedDescription
             return nil
         }
@@ -283,12 +346,18 @@ public final class WorkspaceViewModel: ObservableObject {
 
     public func fetchNoteVersions(path: String, isOnline: Bool) async -> [NoteVersion] {
         guard isOnline else { return [] }
-        return (try? await client.listNoteVersions(path: path)) ?? []
+        let gen = sessionGeneration
+        let versions = (try? await client.listNoteVersions(path: path)) ?? []
+        guard sessionGeneration == gen else { return [] }
+        return versions
     }
 
     public func fetchNoteVersionText(path: String, versionID: String, isOnline: Bool) async -> String? {
         guard isOnline else { return nil }
-        return try? await client.getNoteVersionText(path: path, versionID: versionID)
+        let gen = sessionGeneration
+        let text = try? await client.getNoteVersionText(path: path, versionID: versionID)
+        guard sessionGeneration == gen else { return nil }
+        return text
     }
 
     public func cancelSearch() {
@@ -319,6 +388,7 @@ public final class WorkspaceViewModel: ObservableObject {
     }
 
     public func performSearch(_ query: String, isOnline: Bool) async {
+        let gen = sessionGeneration
         searchQuery = query
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -326,16 +396,16 @@ public final class WorkspaceViewModel: ObservableObject {
             return
         }
         if isOnline, let remoteHits = try? await client.search(query: trimmed, limit: 6) {
-            guard !Task.isCancelled, searchQuery == query else { return }
+            guard !Task.isCancelled, sessionGeneration == gen, searchQuery == query else { return }
             let filteredHits = remoteHits.filter { Self.supportedSearchKinds.contains($0.kind) }
             if !filteredHits.isEmpty {
                 searchHits = filteredHits
                 return
             }
         }
-        guard !Task.isCancelled, searchQuery == query else { return }
+        guard !Task.isCancelled, sessionGeneration == gen, searchQuery == query else { return }
         let offlineHits = await offlineStore.searchOffline(query: trimmed, limit: 6)
-        guard !Task.isCancelled, searchQuery == query else { return }
+        guard !Task.isCancelled, sessionGeneration == gen, searchQuery == query else { return }
         searchHits = offlineHits
     }
 }

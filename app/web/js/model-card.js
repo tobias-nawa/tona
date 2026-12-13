@@ -139,25 +139,43 @@ class CardController {
   }
 
   async startPreview() {
+    if (this.stopped) {
+      return;
+    }
     this.r.dlBtn.disabled = true;
     this.setStatus("");
     try {
       await modelsApi.preview(this.r.model.id);
+      if (this.stopped) {
+        return;
+      }
       this.poll("preview");
     } catch (err) {
+      if (this.stopped) {
+        return;
+      }
       this.showError(err.message);
     }
   }
 
   async startDownload() {
+    if (this.stopped) {
+      return;
+    }
     this.r.dlBtn.disabled = true;
     this.r.skipBtn.disabled = true;
     this.r.dlBtn.textContent = t("modelcard.downloading");
     this.setStatus("");
     try {
       await modelsApi.install(this.r.model.id);
+      if (this.stopped) {
+        return;
+      }
       this.poll("download");
     } catch (err) {
+      if (this.stopped) {
+        return;
+      }
       this.r.skipBtn.disabled = false;
       this.r.dlBtn.textContent = t("common.download");
       if (err.code === "licence_first" || err.code === "licence_changed") {
@@ -183,17 +201,26 @@ class CardController {
     }
     try {
       const { job } = await modelsApi.job();
+      if (this.stopped) {
+        return;
+      }
       if (!job || job.id !== this.r.model.id) {
         this.showError(t("modelcard.job_lost"));
         return;
       }
       this.applyJob(job, phase);
     } catch (err) {
+      if (this.stopped) {
+        return;
+      }
       this.showError(err.message);
     }
   }
 
   applyJob(job, phase) {
+    if (this.stopped) {
+      return;
+    }
     if (job.size_gb > 0) {
       this.r.sizeDD.textContent = formatSize(job.size_gb);
     }
@@ -221,6 +248,9 @@ class CardController {
   }
 
   showError(msg) {
+    if (this.stopped) {
+      return;
+    }
     this.r.dlBtn.textContent = t("common.try_again");
     this.r.dlBtn.disabled = false;
     this.r.skipBtn.disabled = false;

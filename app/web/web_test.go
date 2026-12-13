@@ -298,6 +298,90 @@ func TestAudit987WebUIChatAndCanvasI18n(t *testing.T) {
 	assertEmbeddedFileSnippets(t, checks)
 }
 
+func TestAudit997WebUIRaceGuards(t *testing.T) {
+	checks := []fileSnippetCheck{
+		{
+			file: "js/scheduled.js",
+			snippets: []string{
+				"this.parseSeq = new WeakMap();",
+				"const seq = this.nextParseSeq(target);",
+				"if (this.parseSeq.get(target) !== seq) return;",
+			},
+		},
+		{
+			file: "js/audio-transcript.js",
+			snippets: []string{
+				"this.runSeq = 0;",
+				"const seq = ++this.runSeq;",
+				"if (seq !== this.runSeq || this.file !== file)",
+				"if (seq === this.runSeq && this.file === file)",
+			},
+		},
+		{
+			file: "js/canvas.js",
+			snippets: []string{
+				"this.sourceSeq = 0;",
+				"this.chartHelper.cancelPendingLoads();",
+				"const seq = ++this.sourceSeq;",
+				"if (seq !== this.sourceSeq || $(\"wgt-type\").value !== type)",
+			},
+		},
+		{
+			file: "js/canvas-chart-dialog.js",
+			snippets: []string{
+				"this.sourceSeq = 0;",
+				"this.sheetSeq = 0;",
+				"cancelPendingLoads()",
+				"if (seq !== this.sourceSeq || $(\"wgt-type\").value !== \"chart\")",
+				"if (seq !== this.sheetSeq || $(\"wgt-type\").value !== \"chart\" || $(\"wgt-source\").value !== sourceId)",
+			},
+		},
+		{
+			file: "js/model-card.js",
+			snippets: []string{
+				"await modelsApi.preview(this.r.model.id);",
+				"await modelsApi.install(this.r.model.id);",
+				"const { job } = await modelsApi.job();",
+				"if (this.stopped)",
+			},
+		},
+	}
+	assertEmbeddedFileSnippets(t, checks)
+}
+
+func TestAudit997WebUICanvasAndCalcI18n(t *testing.T) {
+	checks := []fileSnippetCheck{
+		{
+			file: "js/canvas-view.js",
+			snippets: []string{
+				"export function typeName(type)",
+				"canvas.type_text",
+				"canvas.type_table",
+				"canvas.type_keypoints",
+			},
+		},
+		{
+			file: "js/canvas-codec.js",
+			snippets: []string{
+				"export function widgetHint(type)",
+				"canvas.hint_table",
+				"canvas.err_table_header",
+				"canvas.err_transcript_line",
+			},
+		},
+		{
+			file: "js/calc-eval.js",
+			snippets: []string{
+				"calc.err_div_zero",
+				"calc.err_not_finite",
+				"calc.err_unknown_func",
+				"calc.err_missing_paren",
+			},
+		},
+	}
+	assertEmbeddedFileSnippets(t, checks)
+}
+
 type fileSnippetCheck struct {
 	file     string
 	snippets []string

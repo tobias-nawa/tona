@@ -32,12 +32,17 @@ import dev.tona.mobile.data.suspendRunCatching
 import dev.tona.mobile.sync.OfflineWorkspaceStore
 import dev.tona.mobile.sync.SyncEngine
 import dev.tona.mobile.ui.theme.TonaAppTheme
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class ShareReceiverActivity : AppCompatActivity() {
     private val unlockedState = mutableStateOf(false)
@@ -46,10 +51,14 @@ class ShareReceiverActivity : AppCompatActivity() {
     private val loadingItemsState = mutableStateOf(false)
     private val itemsState = mutableStateOf<List<PendingShareItem>>(emptyList())
     private var biometricEnabled = false
+    private var extractJob: Job? = null
     private lateinit var appGraph: TonaAppGraph
     private val spoolViewModel: ShareSpoolViewModel by lazy {
         ViewModelProvider(this)[ShareSpoolViewModel::class.java]
     }
+
+    internal var beforeExtractForTest: (() -> Unit)? = null
+    internal val extractCountForTest = AtomicInteger(0)
 
     internal val isUnlockedForTest: Boolean
         get() = unlockedState.value
@@ -157,21 +166,38 @@ class ShareReceiverActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun extractAndPublishItems() {
+    private fun extractAndPublishItems() {
         if (spoolViewModel.extracted) {
             itemsState.value = spoolViewModel.items
             loadingItemsState.value = false
             return
         }
-        loadingItemsState.value = true
-        val extracted = withContext(Dispatchers.IO) { extractSharedItems(intent) }
-        if (!unlockedState.value || bootstrapState.value?.session == null) {
-            clearSpooledState()
+        if (extractJob?.isActive == true) {
             return
         }
-        spoolViewModel.setExtractedItems(extracted)
-        itemsState.value = extracted
-        loadingItemsState.value = false
+        loadingItemsState.value = true
+        val job = lifecycleScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val extracted = withContext(Dispatchers.IO) {
+                    beforeExtractForTest?.invoke()
+                    extractCountForTest.incrementAndGet()
+                    extractSharedItems(intent)
+                }
+                if (!unlockedState.value || bootstrapState.value?.session == null) {
+                    clearSpooledState()
+                    return@launch
+                }
+                spoolViewModel.setExtractedItems(extracted)
+                itemsState.value = extracted
+                loadingItemsState.value = false
+            } finally {
+                if (extractJob === coroutineContext[Job]) {
+                    extractJob = null
+                }
+            }
+        }
+        extractJob = job
+        job.start()
     }
 
     private suspend fun handleSessionRevoked() {
@@ -180,9 +206,18 @@ class ShareReceiverActivity : AppCompatActivity() {
     }
 
     private suspend fun clearSpooledState() {
+        val currentJob = currentCoroutineContext()[Job]
+        val activeExtract = extractJob
+        extractJob = null
+        if (activeExtract != null && activeExtract !== currentJob) {
+            activeExtract.cancel()
+        }
         itemsState.value = emptyList()
         loadingItemsState.value = false
-        withContext(Dispatchers.IO) {
+        withContext(NonCancellable + Dispatchers.IO) {
+            if (activeExtract != null && activeExtract !== currentJob) {
+                activeExtract.join()
+            }
             spoolViewModel.clearAndReset()
             val spoolDir = File(cacheDir, SPOOL_DIR_NAME)
             if (spoolDir.exists()) spoolDir.deleteRecursively()
@@ -261,6 +296,7 @@ class ShareReceiverActivity : AppCompatActivity() {
             onRevoked = {
                 if (wiped.compareAndSet(false, true)) onRevoked()
             },
+            stringProvider = ::getString,
         )
         return ShareBatchUploader.uploadWithOfflineFallback(
             items = items,

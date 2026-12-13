@@ -314,7 +314,7 @@ public actor SyncEngine {
                 }
                 guard isCurrentGeneration(generation) else { return (false, nil) }
                 if let oversized = batch.first {
-                    let reason = apiError.errorDescription ?? "Payload too large (HTTP 413)."
+                    let reason = apiError.errorDescription ?? L10n.t("error.sync.payloadTooLarge", language: L10n.systemDefault())
                     try await store.quarantineOutboxOp(opID: oversized.opID, reason: reason)
                     return (true, reason)
                 }
@@ -335,7 +335,7 @@ public actor SyncEngine {
             guard isCurrentGeneration(generation) else { return firstError }
             guard let data = await store.readUploadData(id: upload.id) else {
                 guard isCurrentGeneration(generation) else { return firstError }
-                let notice = "\(upload.filename): local file missing"
+                let notice = L10n.t("error.sync.uploadFileMissing", language: L10n.systemDefault(), args: ["filename": upload.filename])
                 try? await store.quarantineUpload(id: upload.id, reason: notice)
                 firstError = firstError ?? notice
                 continue

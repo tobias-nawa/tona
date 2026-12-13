@@ -21,7 +21,7 @@ class TonaAppGraph private constructor(appContext: Context) {
     val sessionStore: SessionStore = SessionStore(appContext)
     val offlineStore: OfflineWorkspaceStore = OfflineWorkspaceStore(appContext)
     val connectivity: ConnectivityObserver = AndroidConnectivityObserver(appContext)
-    val syncEngine: SyncEngine = SyncEngine(offlineStore, connectivity)
+    val syncEngine: SyncEngine = SyncEngine(offlineStore, connectivity, stringProvider = appContext::getString)
     val authRevokedEvents: SharedFlow<Unit>
         get() = sessionStore.authRevokedEvents
 

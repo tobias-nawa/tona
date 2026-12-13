@@ -20,17 +20,21 @@ export function el(tag, cls, text) {
   return node;
 }
 
-export const typeName = {
-  text: "Text",
-  table: "Table",
-  chart: "Chart",
-  clock: "Clock",
-  image: "Image",
-  audio: "Audio",
-  transcript: "Transcript",
-  keypoints: "Key points",
-  calculator: "Calculator",
+const TYPE_KEYS = {
+  text: "canvas.type_text",
+  table: "canvas.type_table",
+  chart: "canvas.type_chart",
+  clock: "canvas.clock",
+  image: "canvas.type_image",
+  audio: "canvas.type_audio",
+  transcript: "canvas.type_transcript",
+  keypoints: "canvas.type_keypoints",
+  calculator: "canvas.calculator",
 };
+
+export function typeName(type) {
+  return t(TYPE_KEYS[type] || "canvas.type_text");
+}
 
 function mark(seconds, source, jump, cls = "t") {
   const b = el("button", cls, formatTime(seconds));

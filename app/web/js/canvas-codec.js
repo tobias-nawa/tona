@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Text serialization for canvas widget editing: one line per row, point, or transcript utterance, separated by " | ".
+import { t } from "./i18n.js";
 
 export function formatTime(seconds) {
   const h = Math.floor(seconds / 3600);
@@ -24,7 +25,7 @@ const lines = (text) => text.split("\n").filter((l) => l.trim() !== "");
 function decodeTable(text) {
   const [head, ...rows] = lines(text);
   if (head === undefined) {
-    throw new Error("Write the column names in the first line, separated by |.");
+    throw new Error(t("canvas.err_table_header"));
   }
   return { columns: cells(head), rows: rows.map(cells) };
 }
@@ -32,10 +33,10 @@ function decodeTable(text) {
 function decodeTranscript(text) {
   return {
     lines: lines(text).map((line) => {
-      const [t, who, ...rest] = cells(line);
-      const seconds = parseTime(t);
+      const [ts, who, ...rest] = cells(line);
+      const seconds = parseTime(ts);
       if (Number.isNaN(seconds) || rest.length === 0) {
-        throw new Error(`Write each line as: 12:31 | speaker | text. Could not read: ${line}`);
+        throw new Error(t("canvas.err_transcript_line", { line }));
       }
       return { t: seconds, who, text: rest.join(" | ") };
     }),
@@ -86,10 +87,14 @@ export function encode(type, c) {
   }
 }
 
-export const HINTS = {
-  text: "Markdown.",
-  table: "First line: column names. Then one line per row. Separate cells with |.",
-  transcript: "One line per utterance: 12:31 | speaker | text.",
-  keypoints: "One line per point. Start with a timestamp to link to audio: 12:31 | point.",
-  calculator: "Optional starting formula (e.g. 2450 + 19%). Leave empty for a blank calculator.",
+const HINT_KEYS = {
+  text: "canvas.hint_text",
+  table: "canvas.hint_table",
+  transcript: "canvas.hint_transcript",
+  keypoints: "canvas.hint_keypoints",
+  calculator: "canvas.hint_calculator",
 };
+
+export function widgetHint(type) {
+  return t(HINT_KEYS[type] || "canvas.hint_choose_source");
+}

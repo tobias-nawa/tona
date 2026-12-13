@@ -86,6 +86,7 @@ export class AudioTranscriptPanel {
     this.diarize = false;
     this.busy = false;
     this.activeIdx = -1;
+    this.runSeq = 0;
     this.card = $("audio-card");
     this.wire();
   }
@@ -103,6 +104,7 @@ export class AudioTranscriptPanel {
       this.onError?.(t("audio.file_size_error", { name: file?.name || t("audio.default_file_name") }));
       return;
     }
+    this.runSeq += 1;
     this.file = file;
     this.result = null;
     this.busy = false;
@@ -123,16 +125,27 @@ export class AudioTranscriptPanel {
     if (!this.file || this.busy) {
       return;
     }
+    const seq = ++this.runSeq;
+    const file = this.file;
     this.busy = true;
     this.onError?.("");
     this.render();
     try {
-      this.result = await audioApi.transcribe(this.file, { diarize: this.diarize });
+      const result = await audioApi.transcribe(file, { diarize: this.diarize });
+      if (seq !== this.runSeq || this.file !== file) {
+        return;
+      }
+      this.result = result;
     } catch (err) {
+      if (seq !== this.runSeq || this.file !== file) {
+        return;
+      }
       this.onError?.(err.message || t("audio.err_transcribe"));
     } finally {
-      this.busy = false;
-      this.render();
+      if (seq === this.runSeq && this.file === file) {
+        this.busy = false;
+        this.render();
+      }
     }
   }
 
@@ -153,21 +166,28 @@ export class AudioTranscriptPanel {
     if (!this.result || !this.file) {
       return;
     }
+    const seq = this.runSeq;
+    const file = this.file;
     const btn = $("audio-save-note");
     btn.disabled = true;
     try {
-      const title = noteTitleFrom(this.file.name);
-      const md = formatTranscriptMarkdown(this.file.name, this.result);
+      const title = noteTitleFrom(file.name);
+      const md = formatTranscriptMarkdown(file.name, this.result);
       const page = await notesApi.create("", title, md);
-      this.onSavedNote?.(page.path);
+      if (seq === this.runSeq && this.file === file) {
+        this.onSavedNote?.(page.path);
+      }
     } catch (err) {
-      this.onError?.(err.message || t("audio.err_save_note"));
+      if (seq === this.runSeq && this.file === file) {
+        this.onError?.(err.message || t("audio.err_save_note"));
+      }
     } finally {
       btn.disabled = false;
     }
   }
 
   clear() {
+    this.runSeq += 1;
     this.file = null;
     this.result = null;
     this.busy = false;

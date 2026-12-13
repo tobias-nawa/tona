@@ -64,8 +64,10 @@ class OfflineWorkspaceStore(
     }
 
     fun save(snapshot: WorkspaceSnapshot) {
-        cancelPendingFlush()
-        saveDirect(snapshot)
+        synchronized(lock) {
+            cancelPendingFlush()
+            saveDirect(snapshot)
+        }
     }
 
     fun scheduleSave(snapshot: WorkspaceSnapshot) {
@@ -84,14 +86,16 @@ class OfflineWorkspaceStore(
     }
 
     fun flushPending() {
-        val toWrite = synchronized(flushLock) {
-            pendingFlushTask?.cancel(false)
-            pendingFlushTask = null
-            val snap = pendingSnapshot
-            pendingSnapshot = null
-            snap
-        } ?: return
-        saveDirect(toWrite)
+        synchronized(lock) {
+            val toWrite = synchronized(flushLock) {
+                pendingFlushTask?.cancel(false)
+                pendingFlushTask = null
+                val snap = pendingSnapshot
+                pendingSnapshot = null
+                snap
+            } ?: return
+            saveDirect(toWrite)
+        }
     }
 
     private fun cancelPendingFlush() {
@@ -158,8 +162,8 @@ class OfflineWorkspaceStore(
     }
 
     fun clear() {
-        cancelPendingFlush()
         synchronized(lock) {
+            cancelPendingFlush()
             if (baseDir.exists()) {
                 baseDir.deleteRecursively()
             }
