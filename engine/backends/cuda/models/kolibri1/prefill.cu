@@ -77,7 +77,7 @@ void KolibriPrefillEngine::alloc_workspace() {
     dev_bytes_ += alloc_d(pf_v_, (C + h_.window) * akv * sizeof(__half));
     dev_bytes_ += alloc_d(pf_k0_, C * h_.head_dim * sizeof(float));
     dev_bytes_ += alloc_d(q_route_, sb * kKolibriRouteMax * kNvfp4HeadBytes);
-    dev_bytes_ += alloc_d(pool_mask_, sb * layout_.max_blk);
+    dev_bytes_ += alloc_d(pool_mask_, C * static_cast<size_t>(layout_.max_blk));
     dev_bytes_ += alloc_d(scores_, sb * static_cast<size_t>(max_ctx_) * sizeof(float));
     dev_bytes_ += alloc_d(cells_, C * kKolibriMaxCells * sizeof(int32_t));
     dev_bytes_ += alloc_d(n_cells_, C * sizeof(int32_t));
@@ -184,7 +184,7 @@ void KolibriPrefillEngine::run_sparse(KolibriSeqState& st, const KolibriDevLayer
         const SparseScoreArgs sa{q_.as<float>() + static_cast<int64_t>(b0) * nh * h_.head_dim,
                                  st.kv[l],
                                  st.blk_sum[l],
-                                 pool_mask_.as<uint8_t>(),
+                                 pool_mask_.as<uint8_t>() + static_cast<int64_t>(b0) * layout_.max_blk,
                                  scores_.as<float>(),
                                  cells_.as<int32_t>() + static_cast<int64_t>(b0) * kKolibriMaxCells,
                                  n_cells_.as<int32_t>() + b0,

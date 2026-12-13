@@ -19,9 +19,11 @@ using Clock = std::chrono::steady_clock;
 void choose_lru_fills(LruCache& cache, int fill_k, const std::vector<int>& cpu_exps, std::vector<uint8_t>& pinned_mask,
                       LayerWorkPlan& plan) {
     const int n_fill = std::min(fill_k, static_cast<int>(cpu_exps.size()));
+    std::vector<uint8_t> taken(static_cast<size_t>(cache.n_slots()), 0);
     for (int i = 0; i < n_fill; ++i) {
-        const int v = cache.pick_victim(pinned_mask);
+        const int v = cache.pick_victim(pinned_mask, &taken);
         if (v < 0) break;
+        taken[v] = 1;
         const int old_e = cache.slot_expert(v);
         if (old_e >= 0) pinned_mask[old_e] = 1;
         plan.fill_exps.push_back(cpu_exps[i]);

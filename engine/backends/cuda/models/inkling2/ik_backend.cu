@@ -258,7 +258,7 @@ public:
 
     void reset() override {
         fw_->reset();
-        if (dr_) dr_->reset();
+        if (dr_) dr_->reset(static_cast<cudaStream_t>(fw_->stream_raw()));
         tokens_.clear();
         pending_.clear();
         draft_toks_.clear();
@@ -268,7 +268,7 @@ public:
     }
     void recover() override {
         fw_->recover();
-        if (dr_) dr_->reset();
+        if (dr_) dr_->reset(static_cast<cudaStream_t>(fw_->stream_raw()));
         tokens_.clear();
         pending_.clear();
         draft_toks_.clear();
@@ -282,15 +282,19 @@ public:
 
     void save_state() override {
         fw_->save();
+        if (dr_) dr_->save(static_cast<cudaStream_t>(fw_->stream_raw()));
         has_saved_ = true;
         snap_tokens_ = tokens_;
     }
     void load_state() override {
         if (!has_saved_) throw std::logic_error("CUDA inkling2_loop: load_state without save_state");
         fw_->restore();
+        if (dr_) dr_->restore(static_cast<cudaStream_t>(fw_->stream_raw()));
         tokens_ = snap_tokens_;
         fw_->set_pos((int64_t)tokens_.size());
         pending_.clear();
+        draft_toks_.clear();
+        draft_probs_.clear();
     }
     bool has_state() const override { return has_saved_; }
     const std::vector<int32_t>& snap_tokens() const override { return snap_tokens_; }
@@ -298,35 +302,46 @@ public:
 
     void stash(backend::HostSnap& s) const override {
         if (!has_saved_) throw std::logic_error("CUDA inkling2_loop: stash without save_state");
+        auto st = static_cast<cudaStream_t>(fw_->stream_raw());
         s.pos = (int64_t)snap_tokens_.size();
         s.tokens = snap_tokens_;
-        s.state.resize(fw_->state_bytes());
+        s.state.resize(state_bytes());
         fw_->export_saved(s.state.data());
-        s.kv.resize((size_t)s.pos * fw_->kv_row_bytes());
+        if (dr_) dr_->export_saved(s.state.data() + fw_->state_bytes(), st);
+        s.kv.resize((size_t)s.pos * kv_row_bytes());
         fw_->export_kv(s.kv.data(), s.pos);
+        if (dr_ && s.pos > 0) dr_->export_kv(s.kv.data() + (size_t)s.pos * fw_->kv_row_bytes(), s.pos, st);
         s.dring.clear();
         s.pool.clear();
     }
     size_t stash_bytes() const override {
-        return has_saved_ ? fw_->state_bytes() + snap_tokens_.size() * fw_->kv_row_bytes() : 0;
+        return has_saved_ ? state_bytes() + snap_tokens_.size() * kv_row_bytes() : 0;
     }
     void unstash(const backend::HostSnap& s) override {
         if (!snap_fits(s)) throw std::runtime_error("CUDA inkling2_loop: incompatible snapshot");
+        auto st = static_cast<cudaStream_t>(fw_->stream_raw());
         fw_->import_saved(s.state.data());
         fw_->import_kv(s.kv.data(), s.pos);
         fw_->restore();
+        if (dr_) {
+            dr_->import_saved(s.state.data() + fw_->state_bytes(), st);
+            if (s.pos > 0) dr_->import_kv(s.kv.data() + (size_t)s.pos * fw_->kv_row_bytes(), s.pos, st);
+            dr_->restore(st);
+        }
         tokens_ = snap_tokens_ = s.tokens;
         fw_->set_pos(s.pos);
         has_saved_ = true;
         pending_.clear();
+        draft_toks_.clear();
+        draft_probs_.clear();
     }
     bool snap_fits(const backend::HostSnap& s) const override {
-        return s.pos >= 0 && s.pos <= max_ctx_ && s.tokens.size() == (size_t)s.pos &&
-               s.state.size() == fw_->state_bytes() && s.kv.size() == (size_t)s.pos * fw_->kv_row_bytes();
+        return s.pos >= 0 && s.pos <= max_ctx_ && s.tokens.size() == (size_t)s.pos && s.state.size() == state_bytes() &&
+               s.kv.size() == (size_t)s.pos * kv_row_bytes();
     }
-    size_t state_bytes() const override { return fw_->state_bytes(); }
+    size_t state_bytes() const override { return fw_->state_bytes() + (dr_ ? dr_->state_bytes() : 0); }
     size_t dring_bytes() const override { return 0; }
-    size_t kv_row_bytes() const override { return fw_->kv_row_bytes(); }
+    size_t kv_row_bytes() const override { return fw_->kv_row_bytes() + (dr_ ? dr_->kv_row_bytes() : 0); }
 
     int seqs() const override { return 1; }
     int slot() const override { return 0; }

@@ -14,6 +14,7 @@
 #include "backends/cuda/prefetch_gate.h"
 #include "backends/cuda/share_model.h"
 #include "backends/cuda/split_pick.h"
+#include "backends/cuda/tests/test_cuda_lru.h"
 #include "backends/cuda/tests/test_cuda_plan_nh.h"
 #include "backends/cuda/tests/test_cuda_stability.h"
 #include "testing/test_support.h"
@@ -480,6 +481,7 @@ int main() {
         test_split_pick();
         test_resident_and_offload_plan();
         test_lru_cache();
+        test_lru::run_all();
         test_mtp_and_prefill_plan();
         test_ornith_8gb_borrow_plan();
         test_q4_plan();

@@ -437,11 +437,13 @@ public:
         if (slot >= 0 && slot < n_slots_) slot_stamp_[slot] = ++stamp_;
     }
 
-    // Pick least-recently-used slot whose current expert is not marked pinned in pinned_exp[0..n_expert).
-    int pick_victim(const std::vector<uint8_t>& pinned_exp) const {
+    // Pick least-recently-used slot whose current expert is not pinned in pinned_exp[0..n_expert)
+    // and not already reserved in taken_slots[0..n_slots).
+    int pick_victim(const std::vector<uint8_t>& pinned_exp, const std::vector<uint8_t>* taken_slots = nullptr) const {
         int best = -1;
         uint64_t best_stamp = UINT64_MAX;
         for (int s = 0; s < n_slots_; ++s) {
+            if (taken_slots && s < static_cast<int>(taken_slots->size()) && (*taken_slots)[s]) continue;
             const int e = slot_to_exp_[s];
             if (e >= 0 && e < static_cast<int>(pinned_exp.size()) && pinned_exp[e]) continue;
             if (slot_stamp_[s] < best_stamp) {

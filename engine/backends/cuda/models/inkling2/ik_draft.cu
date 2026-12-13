@@ -137,6 +137,8 @@ void IkDrafter::load_layers(const Gguf& g, int n_layer) {
         const int64_t rows = L.ring > 0 ? L.ring : max_ctx_;
         const size_t kvb = (size_t)rows * nkv_ * kIkDraftHd * sizeof(__half);
         L.kc.alloc(kvb), L.vc.alloc(kvb);
+        cuda_check(cudaMemset(L.kc.raw(), 0, kvb), "dspark zero kc");
+        cuda_check(cudaMemset(L.vc.raw(), 0, kvb), "dspark zero vc");
         vram_bytes_ += 2 * kvb;
     }
 }
@@ -144,6 +146,7 @@ void IkDrafter::load_layers(const Gguf& g, int n_layer) {
 void IkDrafter::alloc_scratch() {
     const size_t max_k = (size_t)std::max({d_, nh_ * kIkDraftHd, ff_});
     f_rnn_.alloc((size_t)d_ * 4);
+    cuda_check(cudaMemset(f_rnn_.raw(), 0, f_rnn_.bytes()), "dspark zero f_rnn");
     ctx_tmp_.alloc(8 * (size_t)d_ * 4);
     x_.alloc(8 * (size_t)d_ * 4), xn_.alloc(8 * (size_t)d_ * 4);
     q_.alloc(8 * (size_t)nh_ * kIkDraftHd * 4), k_.alloc(8 * (size_t)nkv_ * kIkDraftHd * 4);
@@ -164,7 +167,104 @@ void IkDrafter::alloc_scratch() {
     host_anchor_.alloc((size_t)d_ * 4), host_out_tok_.alloc(8 * 4), host_out_prob_.alloc(8 * 4);
 }
 
-void IkDrafter::reset() { f_rnn_.zero(); }
+void IkDrafter::reset(cudaStream_t st) {
+    f_rnn_.zero(st);
+    for (Layer& L : layers_) {
+        L.kc.zero(st);
+        L.vc.zero(st);
+    }
+    cuda_check(cudaStreamSynchronize(st), "dspark reset sync");
+}
+
+size_t IkDrafter::state_bytes() const {
+    size_t n = f_rnn_.bytes();
+    for (const Layer& L : layers_) {
+        if (L.ring > 0) n += L.kc.bytes() + L.vc.bytes();
+    }
+    return n;
+}
+
+size_t IkDrafter::kv_row_bytes() const {
+    const size_t row = (size_t)nkv_ * kIkDraftHd * sizeof(__half);
+    size_t n = 0;
+    for (const Layer& L : layers_) {
+        if (L.ring == 0) n += 2 * row;
+    }
+    return n;
+}
+
+void IkDrafter::save(cudaStream_t st) {
+    const size_t total = state_bytes();
+    if (saved_.bytes() < total) saved_.alloc(total);
+    size_t off = 0;
+    auto cp = [&](const DevBuf& b) {
+        cuda_check(cudaMemcpyAsync(saved_.as<uint8_t>() + off, b.raw(), b.bytes(), cudaMemcpyDeviceToDevice, st),
+                   "dspark save");
+        off += b.bytes();
+    };
+    cp(f_rnn_);
+    for (const Layer& L : layers_) {
+        if (L.ring > 0) cp(L.kc), cp(L.vc);
+    }
+    cuda_check(cudaStreamSynchronize(st), "dspark save sync");
+}
+
+void IkDrafter::restore(cudaStream_t st) {
+    if (saved_.bytes() < state_bytes()) throw std::logic_error("IkDrafter: restore without saved state");
+    size_t off = 0;
+    auto cp = [&](DevBuf& b) {
+        cuda_check(cudaMemcpyAsync(b.raw(), saved_.as<uint8_t>() + off, b.bytes(), cudaMemcpyDeviceToDevice, st),
+                   "dspark restore");
+        off += b.bytes();
+    };
+    cp(f_rnn_);
+    for (Layer& L : layers_) {
+        if (L.ring > 0) cp(L.kc), cp(L.vc);
+    }
+    cuda_check(cudaStreamSynchronize(st), "dspark restore sync");
+}
+
+void IkDrafter::export_saved(uint8_t* host, cudaStream_t st) const {
+    const size_t total = state_bytes();
+    if (total == 0) return;
+    if (saved_.bytes() < total) throw std::logic_error("IkDrafter: export without saved state");
+    cuda_check(cudaMemcpyAsync(host, saved_.raw(), total, cudaMemcpyDeviceToHost, st), "dspark export state");
+    cuda_check(cudaStreamSynchronize(st), "dspark export state sync");
+}
+
+void IkDrafter::import_saved(const uint8_t* host, cudaStream_t st) {
+    const size_t total = state_bytes();
+    if (total == 0) return;
+    if (saved_.bytes() < total) saved_.alloc(total);
+    cuda_check(cudaMemcpyAsync(saved_.raw(), host, total, cudaMemcpyHostToDevice, st), "dspark import state");
+    cuda_check(cudaStreamSynchronize(st), "dspark import state sync");
+}
+
+void IkDrafter::export_kv(uint8_t* host, int64_t n_pos, cudaStream_t st) const {
+    if (n_pos <= 0) return;
+    const size_t n = (size_t)n_pos * (size_t)nkv_ * kIkDraftHd * sizeof(__half);
+    for (const Layer& L : layers_) {
+        if (L.ring != 0) continue;
+        cuda_check(cudaMemcpyAsync(host, L.kc.raw(), n, cudaMemcpyDeviceToHost, st), "dspark export kv");
+        host += n;
+        cuda_check(cudaMemcpyAsync(host, L.vc.raw(), n, cudaMemcpyDeviceToHost, st), "dspark export kv");
+        host += n;
+    }
+    cuda_check(cudaStreamSynchronize(st), "dspark export kv sync");
+}
+
+void IkDrafter::import_kv(const uint8_t* host, int64_t n_pos, cudaStream_t st) {
+    if (n_pos <= 0) return;
+    const size_t n = (size_t)n_pos * (size_t)nkv_ * kIkDraftHd * sizeof(__half);
+    for (Layer& L : layers_) {
+        if (L.ring != 0) continue;
+        cuda_check(cudaMemcpyAsync(L.kc.raw(), host, n, cudaMemcpyHostToDevice, st), "dspark import kv");
+        host += n;
+        cuda_check(cudaMemcpyAsync(L.vc.raw(), host, n, cudaMemcpyHostToDevice, st), "dspark import kv");
+        host += n;
+    }
+    cuda_check(cudaStreamSynchronize(st), "dspark import kv sync");
+}
 
 void IkDrafter::inject(const float* feats_dev, int n_tok, int64_t pos_start, cudaStream_t st) {
     if (n_tok <= 0) return;

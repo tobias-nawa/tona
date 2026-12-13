@@ -246,8 +246,9 @@ void Runner::reset() {
     for (const Buf& b : ring_buffers(s.st.live)) {
         if (b.b) std::memset(b.b.contents, 0, b.b.length);
     }
+    if (dspark_) dspark_->reset_state();
     s.pos = 0, s.snap_pos = 0, s.snap = false;
-    s.tokens.clear(), s.snap_tokens.clear(), s.pass.clear();
+    s.tokens.clear(), s.snap_tokens.clear(), s.pass.clear(), s.dspark_saved.clear();
 }
 
 void Runner::save_state() {
@@ -257,6 +258,10 @@ void Runner::save_state() {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         blit_rings(cb, s.st.live, s.st.saved);
         finish(cb);
+    }
+    if (dspark_) {
+        s.dspark_saved.resize(dspark_->state_bytes());
+        dspark_->export_state(s.dspark_saved.data());
     }
     s.snap_pos = s.pos, s.snap_tokens = s.tokens, s.snap = true;
 }
@@ -269,20 +274,24 @@ void Runner::load_state() {
         blit_rings(cb, s.st.saved, s.st.live);
         finish(cb);
     }
+    if (dspark_ && !s.dspark_saved.empty()) dspark_->import_state(s.dspark_saved.data());
     s.pos = s.snap_pos, s.tokens = s.snap_tokens, s.pass.clear();
 }
 
+size_t Runner::state_bytes() const { return (size_t)layout_.ring_bytes + (dspark_ ? dspark_->state_bytes() : 0); }
+
+size_t Runner::kv_row_bytes() const { return (size_t)layout_.kv_row() + (dspark_ ? dspark_->kv_row_bytes() : 0); }
+
 size_t Runner::stash_bytes() const {
     const Slot& s = cur();
-    if (!s.snap) return 0;
-    return layout_.ring_bytes + (size_t)s.snap_pos * layout_.kv_row();
+    if (!s.snap || s.snap_pos == 0) return 0;
+    return state_bytes() + (size_t)s.snap_pos * kv_row_bytes();
 }
 
 bool Runner::snap_fits(const backend::HostSnap& in) const {
-    if (in.pos < 0 || in.pos > max_ctx_) return false;
+    if (in.pos < 0 || in.pos > max_ctx_ || in.tokens.size() != (size_t)in.pos) return false;
     if (in.pos == 0) return in.state.empty() && in.kv.empty() && in.pool.empty();
-    return in.state.size() == layout_.ring_bytes && in.kv.size() == (size_t)in.pos * layout_.kv_row() &&
-           in.pool.empty();
+    return in.state.size() == state_bytes() && in.kv.size() == (size_t)in.pos * kv_row_bytes() && in.pool.empty();
 }
 
 void Runner::stash(backend::HostSnap& out) const {
@@ -293,20 +302,23 @@ void Runner::stash(backend::HostSnap& out) const {
         return;
     }
     out.pos = s.snap_pos, out.tokens = s.snap_tokens;
-    out.state.resize(layout_.ring_bytes);
+    out.state.resize(state_bytes());
     uint8_t* dst = out.state.data();
     for (const Buf& b : ring_buffers(s.st.saved)) {
         std::memcpy(dst, b.b.contents, b.b.length);
         dst += b.b.length;
     }
+    if (dspark_) std::memcpy(dst, s.dspark_saved.data(), s.dspark_saved.size());
     const size_t kv_each = (size_t)s.snap_pos * layout_.kv_stride;
-    out.kv.resize(kv_each * layout_.n_global);
+    out.kv.resize((size_t)s.snap_pos * kv_row_bytes());
     uint8_t* kdst = out.kv.data();
     for (const Buf& b : s.st.global_kv) {
         std::memcpy(kdst, b.b.contents, kv_each);
         kdst += kv_each;
     }
+    if (dspark_) dspark_->export_kv(kdst, s.snap_pos);
     out.pool.clear();
+    out.dring.clear();
 }
 
 void Runner::unstash(const backend::HostSnap& in) {
@@ -322,12 +334,14 @@ void Runner::unstash(const backend::HostSnap& in) {
         std::memcpy(b.b.contents, src, b.b.length);
         src += b.b.length;
     }
+    if (dspark_) s.dspark_saved.assign(src, src + dspark_->state_bytes());
     const size_t kv_each = (size_t)in.pos * layout_.kv_stride;
     const uint8_t* ksrc = in.kv.data();
     for (Buf& b : s.st.global_kv) {
         std::memcpy(b.b.contents, ksrc, kv_each);
         ksrc += kv_each;
     }
+    if (dspark_) dspark_->import_kv(ksrc, in.pos);
     s.snap_pos = in.pos, s.snap_tokens = in.tokens, s.snap = true;
     load_state();
 }

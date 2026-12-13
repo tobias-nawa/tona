@@ -27,6 +27,7 @@ struct Slot {
     std::vector<int32_t> tokens;
     std::vector<int32_t> snap_tokens;
     std::vector<int32_t> pass;
+    std::vector<uint8_t> dspark_saved;
 };
 
 struct RunnerCfg {
@@ -63,6 +64,8 @@ public:
     size_t stash_bytes() const;
     void unstash(const backend::HostSnap& s);
     bool snap_fits(const backend::HostSnap& s) const;
+    size_t state_bytes() const;
+    size_t kv_row_bytes() const;
     void set_batch_multi(bool on) { batch_multi_ = on; }
 
 private:

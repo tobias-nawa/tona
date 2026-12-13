@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Inkling-2-Mini DSpark 3-layer speculative drafter and BF16 Markov RNN head on Metal.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -30,7 +31,13 @@ public:
 
     void inject(const Buf& feats, int n, int feat_stride, int64_t pos0);
     void draft(const DsparkDraftReq& req, std::vector<int32_t>& out_tokens, std::vector<float>& out_probs);
-    void reset_state() {}
+    void reset_state();
+    size_t state_bytes() const;
+    size_t kv_row_bytes() const;
+    void export_state(uint8_t* host) const;
+    void import_state(const uint8_t* host);
+    void export_kv(uint8_t* host, int64_t n_pos) const;
+    void import_kv(const uint8_t* host, int64_t n_pos);
 
     const std::vector<int64_t>& target_layers() const { return target_layers_; }
     uint64_t vram_bytes() const { return w_.mapped_bytes(); }
