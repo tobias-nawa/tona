@@ -424,7 +424,10 @@ func attachSourceToNote(req attachNoteReq) Result {
 			return problem("Attaching source to "+path, err)
 		}
 	}
-	_ = req.sources.RecordUse(src.ID, sources.Use{Kind: "note", Ref: pg.Path, Title: pg.Name})
+	noteIsLocal := pg.Scope == notes.ScopeLocal || req.notes.IsLocal(pg.Path)
+	if !noteIsLocal || src.IsLocal() {
+		_ = req.sources.RecordUse(src.ID, sources.Use{Kind: "note", Ref: pg.Path, Title: pg.Name})
+	}
 	if !changed {
 		return Result{Text: src.Name + " is already attached to " + pg.Path, Summary: src.Name + " already attached to " + pg.Path, Pages: []string{pg.Path}}
 	}

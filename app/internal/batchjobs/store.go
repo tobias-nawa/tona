@@ -320,10 +320,10 @@ func (s *Store) recountJob(jobID string) error {
 	var total, done, review, failed, skipped int
 	row := s.db.QueryRow(`SELECT
 		COUNT(*),
-		SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END),
-		SUM(CASE WHEN status = 'needs_review' THEN 1 ELSE 0 END),
-		SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END),
-		SUM(CASE WHEN status = 'skipped' THEN 1 ELSE 0 END)
+		COALESCE(SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN status = 'needs_review' THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN status = 'skipped' THEN 1 ELSE 0 END), 0)
 		FROM batch_job_items WHERE job_id = ?`, jobID)
 	if err := row.Scan(&total, &done, &review, &failed, &skipped); err != nil {
 		return err

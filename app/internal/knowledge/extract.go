@@ -300,13 +300,19 @@ func ExtractChat(c chats.Chat, rev string, blocked map[string]bool) SourceContri
 }
 
 type chatTitleResolver func(chatID string) (string, bool)
+type noteTitleResolver func(notePath string) (string, bool)
+
+type sourceUseResolvers struct {
+	chat chatTitleResolver
+	note noteTitleResolver
+}
 
 // ExtractSource builds entities and edges from one shared uploaded or fetched source.
 func ExtractSource(src sources.Source, rev, text string, blocked map[string]bool) SourceContribution {
-	return extractSource(src, rev, text, blocked, nil)
+	return extractSource(src, rev, text, blocked, sourceUseResolvers{})
 }
 
-func extractSource(src sources.Source, rev, text string, blocked map[string]bool, resolveChat chatTitleResolver) SourceContribution {
+func extractSource(src sources.Source, rev, text string, blocked map[string]bool, resolvers sourceUseResolvers) SourceContribution {
 	srcKind := SourceFile
 	if mt, _ := sources.MediaType(src.Name); mt == "audio" || isAudioFilename(src.Name) {
 		srcKind = SourceAudio
@@ -319,14 +325,14 @@ func extractSource(src sources.Source, rev, text string, blocked map[string]bool
 	}
 	title := cleanFilenameTopic(src.Name)
 	primary := b.addEntity(title, classifyName(title, ""), excerpt, excerpt)
-	extractSourceUses(b, src, primary, excerpt, resolveChat)
+	extractSourceUses(b, src, primary, excerpt, resolvers)
 	extractStructuredText(b, body, primary, excerpt)
 	return b.c
 }
 
-func extractSourceUses(b *contribBuilder, src sources.Source, primary, excerpt string, resolveChat chatTitleResolver) {
+func extractSourceUses(b *contribBuilder, src sources.Source, primary, excerpt string, resolvers sourceUseResolvers) {
 	for _, u := range src.UsedIn {
-		uName, ok := resolveSourceUseName(b, u, resolveChat)
+		uName, ok := resolveSourceUseName(b, u, resolvers)
 		if !ok {
 			continue
 		}
@@ -335,29 +341,34 @@ func extractSourceUses(b *contribBuilder, src sources.Source, primary, excerpt s
 	}
 }
 
-func resolveSourceUseName(b *contribBuilder, u sources.Use, resolveChat chatTitleResolver) (string, bool) {
+func resolveSourceUseName(b *contribBuilder, u sources.Use, resolvers sourceUseResolvers) (string, bool) {
 	if u.Ref == "" || b.isBlocked(u.Ref) {
 		return "", false
 	}
-	var uName string
-	if u.Kind == "chat" {
-		if resolveChat != nil {
-			live, ok := resolveChat(u.Ref)
-			if !ok {
-				return "", false
-			}
-			uName = strings.TrimSpace(live)
-		} else {
-			uName = strings.TrimSpace(u.Title)
+	uName, ok := resolveUseTitle(u, resolvers)
+	if !ok || uName == "" || b.isBlocked(uName) || strings.EqualFold(uName, chats.DefaultTitle) || strings.EqualFold(uName, "Chat") {
+		return "", false
+	}
+	return uName, true
+}
+
+func resolveUseTitle(u sources.Use, resolvers sourceUseResolvers) (string, bool) {
+	switch u.Kind {
+	case "chat":
+		if resolvers.chat != nil {
+			live, ok := resolvers.chat(u.Ref)
+			return strings.TrimSpace(live), ok
 		}
-	} else {
-		uName = strings.TrimSpace(u.Title)
-		if uName == "" {
-			uName = path.Base(u.Ref)
+		return strings.TrimSpace(u.Title), true
+	case "note":
+		if resolvers.note != nil {
+			live, ok := resolvers.note(u.Ref)
+			return strings.TrimSpace(live), ok
 		}
 	}
-	if uName == "" || b.isBlocked(uName) || strings.EqualFold(uName, chats.DefaultTitle) || strings.EqualFold(uName, "Chat") {
-		return "", false
+	uName := strings.TrimSpace(u.Title)
+	if uName == "" {
+		uName = path.Base(u.Ref)
 	}
 	return uName, true
 }

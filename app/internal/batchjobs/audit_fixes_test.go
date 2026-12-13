@@ -59,3 +59,41 @@ func TestScanFolderPreviewSkipsSHA256(t *testing.T) {
 		t.Fatalf("Preview = %+v; want TotalMatched=4 SampledCount=3", res)
 	}
 }
+
+func TestRecountJobZeroItemsSucceeds(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "inv.txt"), []byte("Invoice Total: 10.00 EUR"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := Open(filepath.Join(t.TempDir(), "batch-jobs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	job, err := st.CreateJob(CreateRequest{Folder: dir, Task: TaskExtractInvoices})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`DELETE FROM batch_job_items WHERE job_id = ?`, job.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := st.recountJob(job.ID); err != nil {
+		t.Fatalf("recountJob on zero items failed: %v", err)
+	}
+	got, err := st.GetJob(job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TotalFiles != 0 || got.DoneFiles != 0 || got.ReviewFiles != 0 || got.FailedFiles != 0 || got.SkippedFiles != 0 {
+		t.Fatalf("expected all zero counts, got %+v", got)
+	}
+
+	if _, err := st.RetryFailed(job.ID); err != nil {
+		t.Fatalf("RetryFailed on zero items failed: %v", err)
+	}
+	if _, err := st.Cancel(job.ID); err != nil {
+		t.Fatalf("Cancel on zero items failed: %v", err)
+	}
+}

@@ -111,12 +111,7 @@ func (g *PrivacyGuard) CheckURLForChat(chatID, rawURL string) GuardResult {
 	if err != nil {
 		return GuardResult{}
 	}
-	parts := []string{u.Hostname(), u.Path, u.RawQuery}
-	combined := strings.Join(parts, " ")
-	decoded, err := url.QueryUnescape(combined)
-	if err == nil {
-		combined = decoded
-	}
+	combined := extractURLCheckText(u)
 	blob := findEncodedBlob(u.RawQuery)
 	if blob == "" {
 		blob = findEncodedBlob(u.Path)
