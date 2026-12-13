@@ -258,8 +258,10 @@ func cleanupOrphansTx(tx *sql.Tx, affected map[string]bool, now string) error {
 		err := tx.QueryRow(`
 			SELECT excerpt FROM sources WHERE entity_id = ? AND excerpt != ''
 			ORDER BY length(excerpt) DESC, updated_at DESC LIMIT 1`, id).Scan(&best)
-		if err == nil && strings.TrimSpace(best) != "" {
-			_, _ = tx.Exec(`UPDATE entities SET summary = ?, updated_at = ? WHERE id = ?`, best, now, id)
+		if err == nil {
+			_, _ = tx.Exec(`UPDATE entities SET summary = ?, updated_at = ? WHERE id = ?`, strings.TrimSpace(best), now, id)
+		} else if errors.Is(err, sql.ErrNoRows) {
+			_, _ = tx.Exec(`UPDATE entities SET summary = '', updated_at = ? WHERE id = ?`, now, id)
 		}
 	}
 	return nil
@@ -331,4 +333,29 @@ func (s *Store) SetWatermark(prefix, itemID, rev string) error {
 	_, err := s.db.Exec(`INSERT INTO meta(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`,
 		watermarkKey(prefix, itemID), rev)
 	return err
+}
+
+// SetMeta stores one key-value pair in the meta table.
+func (s *Store) SetMeta(k, v string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`INSERT INTO meta(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`, k, v)
+	return err
+}
+
+// DeleteMeta removes one key from the meta table.
+func (s *Store) DeleteMeta(k string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM meta WHERE k = ?`, k)
+	return err
+}
+
+// Checkpoint flushes and truncates the SQLite WAL so deleted data does not linger on disk.
+func (s *Store) Checkpoint() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db != nil {
+		_, _ = s.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+	}
 }

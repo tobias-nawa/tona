@@ -439,7 +439,7 @@ func mediaCheck(files *sources.Store) canvas.SourceCheck {
 func recordCanvasUse(files *sources.Store, store *chats.Store, chat, source string) {
 	title := "Chat"
 	if c, err := store.Get(chat); err == nil {
-		title = c.Title
+		title = safeUseChatTitle(c)
 	}
 	if err := files.RecordUse(source, sources.Use{Kind: "chat", Ref: chat, Title: title}); err != nil {
 		log.Printf("sources: %v", err)

@@ -256,6 +256,18 @@ func (s *Store) Watermarks(prefix string) (map[string]string, error) {
 	return out, rows.Err()
 }
 
+// Meta reads one key from the meta table, returning ("", nil) when absent.
+func (s *Store) Meta(k string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var v string
+	err := s.db.QueryRow(`SELECT v FROM meta WHERE k = ?`, k).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return v, err
+}
+
 func watermarkKey(kind, id string) string { return "wm:" + kind + ":" + id }
 
 func entityMatchesQuery(e Entity, q string) bool {

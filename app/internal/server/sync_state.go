@@ -221,17 +221,10 @@ func isAllLocalChat(c chats.Chat) bool {
 }
 
 func syncChatTitle(c chats.Chat) string {
-	if len(c.Messages) == 0 || !c.Messages[0].IsLocal() {
-		return c.Title
+	if t := c.SafeTitle(); t != "" {
+		return t
 	}
-	auto := chats.TitleFrom(c.Messages[0].Content)
-	if c.Title == auto {
-		return chats.DefaultTitle
-	}
-	if cleaned, err := chats.CleanTitle(auto); err == nil && c.Title == cleaned {
-		return chats.DefaultTitle
-	}
-	return c.Title
+	return chats.DefaultTitle
 }
 
 func (d *chatsSyncDomain) Reconcile(store *syncstore.Store) error {

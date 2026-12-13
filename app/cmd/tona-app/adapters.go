@@ -4,8 +4,10 @@ package main
 
 import (
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/index"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
@@ -96,9 +98,19 @@ func openWebSearch(dataDir string, st appStores, syncer *index.Syncer) (*websear
 		Sources:   st.sources,
 		ChatTitle: func(id string) string {
 			if c, err := st.chats.Get(id); err == nil {
-				return c.Title
+				return safeUseChatTitle(c)
 			}
 			return "Chat"
 		},
 	}, nil
+}
+
+func safeUseChatTitle(c chats.Chat) string {
+	if len(c.Messages) > 0 && !c.HasSharedMessage() {
+		return "Chat"
+	}
+	if t := strings.TrimSpace(c.SafeTitle()); t != "" && !strings.EqualFold(t, chats.DefaultTitle) {
+		return t
+	}
+	return "Chat"
 }
