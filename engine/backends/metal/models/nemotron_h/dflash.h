@@ -95,7 +95,7 @@ private:
         uint32_t side = 0, add_res = 0;
         int nb = 0;
     };
-    void read_hparams(const Gguf& g, int64_t max_ctx);
+    void read_hparams(const Gguf& g, int64_t max_ctx, int64_t target_d);
     void bind_tensors(const Gguf& g);
     void alloc_scratch();
     void fill_rope_cs(const Buf& cs, int64_t p0, int n) const;

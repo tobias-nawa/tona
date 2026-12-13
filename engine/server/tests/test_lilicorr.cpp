@@ -401,6 +401,56 @@ void test_dflash2_sampled_walk(const tona::test::TempDir& dir) {
     EXPECT(s1.size() == 6 && s1 == s2);
 }
 
+std::string write_dspark_meta(const tona::test::TempDir& dir, const std::string& file, uint32_t nh, uint32_t nkv,
+                              uint32_t hd, uint32_t block_size) {
+    tona::test::GgufWriter w;
+    w.header(0, 12);
+    w.kv_str("general.architecture", "dflash");
+    w.kv_u32("dflash.embedding_length", D);
+    w.kv_u32("dflash.attention.head_count", nh);
+    w.kv_u32("dflash.attention.head_count_kv", nkv);
+    w.kv_u32("dflash.attention.key_length", hd);
+    w.kv_u32("dflash.feed_forward_length", 16);
+    w.kv_u32("dflash.block_size", block_size);
+    w.kv_bool("dflash.has_markov_context", true);
+    w.kv_f32("dflash.attention.layer_norm_rms_epsilon", 1e-6f);
+    w.kv_f32("dflash.rope.freq_base", 10000.0f);
+    w.kv_u32("tokenizer.ggml.mask_token_id", 5);
+    w.kv_arr_i32("dflash.target_layers", {0, 1});
+    w.align();
+    const std::string path = (dir.path() / file).string();
+    w.save(path);
+    return path;
+}
+
+void test_dflash_hparam_refusals(const tona::test::TempDir& dir) {
+    const auto base = tona::load_model(write_tiny_bolt(dir, "bolt_hp.gguf"));
+    // Valid DSpark (has_markov_context = true) succeeds
+    const tona::Gguf ds_ok(write_dspark_meta(dir, "ds_ok.gguf", 2, 1, 4, 8));
+    const tona::ref::DFlash dfl_ok(ds_ok, *base);
+    EXPECT(dfl_ok.has_dspark() && dfl_ok.block_size() == 8);
+    // Invalid heads, head dim, or block_size must be rejected even with has_markov_context = true
+    EXPECT(throws([&] { tona::ref::DFlash(tona::Gguf(write_dspark_meta(dir, "ds_nh0.gguf", 0, 1, 4, 8)), *base); }));
+    EXPECT(throws([&] { tona::ref::DFlash(tona::Gguf(write_dspark_meta(dir, "ds_nkv0.gguf", 2, 0, 4, 8)), *base); }));
+    EXPECT(throws([&] { tona::ref::DFlash(tona::Gguf(write_dspark_meta(dir, "ds_rem.gguf", 3, 2, 4, 8)), *base); }));
+    EXPECT(throws([&] { tona::ref::DFlash(tona::Gguf(write_dspark_meta(dir, "ds_hd0.gguf", 2, 1, 0, 8)), *base); }));
+    EXPECT(throws([&] { tona::ref::DFlash(tona::Gguf(write_dspark_meta(dir, "ds_bs1.gguf", 2, 1, 4, 1)), *base); }));
+    EXPECT(throws([&] { tona::ref::DFlash(tona::Gguf(write_dspark_meta(dir, "ds_bs0.gguf", 2, 1, 4, 0)), *base); }));
+
+    DraftCfg d2;
+    d2.block_size = 4, d2.lilicorr = false, d2.sel_rank = 4, d2.sel_topk = 4, d2.with_sinks = false;
+    d2.with_scales = false;
+    DraftCfg bad = d2;
+    bad.n_kv = 0;
+    EXPECT(throws([&] { tona::ref::DFlash(tona::Gguf(write_draft(dir, "b_nkv0.gguf", bad)), *base); }));
+    bad = d2, bad.n_head = 0;
+    EXPECT(throws([&] { tona::ref::DFlash(tona::Gguf(write_draft(dir, "b_nh0.gguf", bad)), *base); }));
+    bad = d2, bad.hd = 0;
+    EXPECT(throws([&] { tona::ref::DFlash(tona::Gguf(write_draft(dir, "b_hd0.gguf", bad)), *base); }));
+    bad = d2, bad.block_size = 1;
+    EXPECT(throws([&] { tona::ref::DFlash(tona::Gguf(write_draft(dir, "b_bs1.gguf", bad)), *base); }));
+}
+
 }  // namespace
 
 int main() {
@@ -412,6 +462,7 @@ int main() {
         test_sinks_and_scales(dir);
         test_dflash_lilicorr_e2e(dir);
         test_dflash2_and_refusals(dir);
+        test_dflash_hparam_refusals(dir);
         test_server_wiring(dir);
         test_gpu_lilicorr_wiring(dir);
         test_dflash2_sampled_walk(dir);

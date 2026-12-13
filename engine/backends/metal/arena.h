@@ -120,8 +120,8 @@ private:
     int64_t drop_cache() const;
     void trace(uint32_t l, const int32_t* ids, int n, const std::vector<uint8_t>& cold);
     // Where cold expert e of layer l goes: its cache slot (read = false on a hit), a free or the least recently used
-    // cache slot, or the next staging slot at `staging`
-    uint64_t place(uint32_t l, int e, bool keep, uint64_t& staging, bool& read);
+    // cache slot, or the next staging slot at `*staging` (nullptr when only probing cache slots, as in prefetch)
+    uint64_t place(uint32_t l, int e, bool keep, uint64_t* staging, bool& read);
     using Jobs = std::vector<std::pair<const ExpertPiece*, uint8_t*>>;
     static void read_pieces(const Jobs& jobs);
     void point(uint32_t l, int e, uint64_t at, Jobs* jobs);  // the table at offset `at`, reads into it if jobs

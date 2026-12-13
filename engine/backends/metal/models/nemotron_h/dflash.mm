@@ -9,13 +9,13 @@
 #include <string>
 
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/models/nemotron_h/dflash_hparams.h"
 #include "backends/metal/switches.h"
 
 namespace tona::metal::nh {
 
 namespace {
 
-constexpr int DF_BMAX = 8;
 MTLSize n1(uint64_t n) { return MTLSizeMake(n, 1, 1); }
 uint64_t ceil_div(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
 
@@ -27,33 +27,22 @@ void blit_buf(id<MTLBlitCommandEncoder> b, const Buf& src, const Buf& dst, uint6
 
 DFlashPass::DFlashPass(Device& dev, Weights& w, const Gguf& g, const NemotronHMoeModel& m, int64_t max_ctx)
     : dev_(dev), w_(w), vocab_(m.hp().vocab) {
-    read_hparams(g, max_ctx);
-    if (d_ != (int64_t)m.hp().d || (hd_ != 128 && hd_ > 32) || n_head_ % n_kv_ || n_head_ / n_kv_ > 32)
-        throw std::runtime_error("Metal DFlash: unsupported drafter shapes");
+    read_hparams(g, max_ctx, (int64_t)m.hp().d);
     mvc_ = {false, mma_from_env(), mma_tokens_from_env(), mv5_from_env(), 0, UINT32_MAX, 0, 1024};
     binder_ = std::make_unique<Binder>(g, "Metal DFlash");
     bind_tensors(g);
     alloc_scratch();
 }
 
-void DFlashPass::read_hparams(const Gguf& g, int64_t max_ctx) {
-    if (g.get_string("general.architecture") != "dflash") throw std::runtime_error("Metal DFlash: not a dflash file");
-    d_ = (int64_t)g.get_uint("dflash.embedding_length");
-    n_head_ = (int64_t)g.get_uint("dflash.attention.head_count");
-    n_kv_ = (int64_t)g.get_uint("dflash.attention.head_count_kv");
-    hd_ = (int64_t)g.get_uint("dflash.attention.key_length");
-    ff_ = (int64_t)g.get_uint("dflash.feed_forward_length");
-    n_swa_ = g.has("dflash.attention.sliding_window") ? (int64_t)g.get_uint("dflash.attention.sliding_window") : 0;
-    block_size_ = g.has("dflash.block_size") ? (int)g.get_uint("dflash.block_size") : 16;
-    group_ = (int64_t)g.get_uint("dflash.conv_group_size");
-    rank_ = g.has("dflash.selector_rank") ? (int64_t)g.get_uint("dflash.selector_rank") : 0;
-    eps_ = (float)g.get_float("dflash.attention.layer_norm_rms_epsilon");
-    rope_base_ = (float)g.get_float("dflash.rope.freq_base");
-    target_layers_ = g.get_int_array("dflash.target_layers");
-    has_lilicorr_ = g.has("lilicorr.candidate_topk") && g.get_uint("lilicorr.candidate_topk") > 0;
-    if (g.get_uint("dflash.conv_kernel_size") != 2 || group_ <= 0 || d_ % group_ || block_size_ > DF_BMAX)
-        throw std::runtime_error("Metal DFlash: unsupported kernel/group/block_size");
-    ring_kv_ = n_swa_ > 0 ? (uint32_t)std::min<int64_t>(n_swa_ + 2 * DF_BMAX, max_ctx) : (uint32_t)max_ctx;
+void DFlashPass::read_hparams(const Gguf& g, int64_t max_ctx, int64_t target_d) {
+    const DFlashHparams h = read_metal_dflash_hparams(g, target_d);
+    d_ = h.d, n_head_ = h.n_head, n_kv_ = h.n_kv, hd_ = h.hd, ff_ = h.ff, n_swa_ = h.n_swa;
+    block_size_ = h.block_size, group_ = h.group, rank_ = h.rank;
+    eps_ = h.eps, rope_base_ = h.rope_base;
+    target_layers_ = h.target_layers;
+    has_lilicorr_ = h.has_lilicorr;
+    const int64_t swa_ring = n_swa_ >= max_ctx - 2 * DF_BMAX ? max_ctx : n_swa_ + 2 * DF_BMAX;
+    ring_kv_ = n_swa_ > 0 ? (uint32_t)swa_ring : (uint32_t)max_ctx;
     g_ring_rows_ = (uint32_t)(block_size_ + 1);
     cs_inj_cap_ = (uint32_t)std::max<int64_t>(n_swa_ > 0 ? n_swa_ : max_ctx, DF_BMAX);
 }
@@ -66,7 +55,7 @@ void DFlashPass::bind_tensors(const Gguf& g) {
     fc_scale_ = b.optional("fc.scale", {1});
     enc_norm_ = b.need("enc.output_norm.weight", {D});
     out_norm_ = b.need("output_norm.weight", {D});
-    const int64_t n_layer = (int64_t)g.get_uint("dflash.block_count");
+    const int64_t n_layer = read_pos_i64(g, "dflash.block_count", "Metal DFlash: unsupported drafter shapes");
     layers_.resize((size_t)n_layer);
     for (int64_t l = 0; l < n_layer; l++) {
         Layer& L = layers_[(size_t)l];

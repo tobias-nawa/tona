@@ -20,6 +20,7 @@ else()
 endif()
 
 option(TONA_BACKEND_METAL "Metal backend for Apple silicon (engine/backends/metal/AGENTS.md)" OFF)
+tona_unit_test(metal_arena_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_arena_plan.cpp LIBS tona_model)
 tona_unit_test(metal_granite_docling_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_granite_docling_plan.cpp LIBS tona_model)
 tona_unit_test(metal_guards SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_guards.cpp)
 if(APPLE AND TONA_BACKEND_METAL)
