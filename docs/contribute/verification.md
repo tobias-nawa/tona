@@ -85,12 +85,13 @@ The description names the change class, what ran and skipped, and the real-model
 identical (server); needs: long-context run; skipped 4`. Documents get `C0`, scripts `C1`. Checks run cheapest first and
 stop at the first red; `--keep-going` runs all. `scripts/isa-diff.py` stays manual.
 
-**Non-blocking PR merges vs. release hardware gate:** pull requests merge on hosted CI (`check-ok`, `tests-ok`,
-`pr-meta-ok`) without waiting on local hardware. Per-profile `hw/<profile>` statuses are summarized by
-`.github/workflows/hw-checks.yml` (non-blocking) and enforced before stable releases by `.github/workflows/release.yml`
-(`hw-preflight`). To remove `maintainer-verify` from required pull request checks on GitHub: open
-**Settings -> Rules -> Rulesets -> `main` -> Require status checks to pass**, remove `maintainer-verify` (leaving
-`check-ok`, `tests-ok`, `pr-meta-ok`), and save.
+**Required PR checks vs. release hardware gate:** `scripts/github-setup.sh` configures the `main` ruleset with
+`check-ok`, `tests-ok`, `pr-meta-ok`, and `maintainer-verify` by default (`REQUIRE_MAINTAINER_VERIFY=1`). Per-profile
+`hw/<profile>` statuses are summarized by `.github/workflows/hw-checks.yml` (non-blocking) and enforced before stable
+releases by `.github/workflows/release.yml` (`hw-preflight`). To opt into non-blocking pull request merges on hosted CI
+only (`check-ok`, `tests-ok`, `pr-meta-ok`), run `REQUIRE_MAINTAINER_VERIFY=0 scripts/github-setup.sh OWNER/REPO
+--apply`, or open **Settings -> Rules -> Rulesets -> `main` -> Require status checks to pass**, remove
+`maintainer-verify`, and save.
 
 ### Reviewing a pull request from someone else
 

@@ -53,3 +53,40 @@ def test_report(capsys):
     assert common.report("gate", ["a: bad", "b: bad"], 3, "Fix it.") == 1
     err = capsys.readouterr().err
     assert "a: bad\nb: bad\n" in err and "gate: 2 violation(s). Fix it." in err
+
+
+def test_strip_cpp_comments_preserves_strings_raw_strings_chars_and_line_numbers():
+    src = (
+        'const char* a = "/*";\n'
+        '#include "server/api.h"\n'
+        'const char* b = "*/";\n'
+        'const char* r = R"del(/* keep */ // keep)del";\n'
+        'const char* q = "escaped \\" /* still string";\n'
+        "char c = '\"'; /* real comment\n"
+        'still comment "not a string" */\n'
+        "int n = 1'000'000; // trailing \\\n"
+        "continued comment\n"
+        "int after = 1;\n"
+    )
+    stripped = common.strip_cpp_comments(src)
+    assert stripped.count("\n") == src.count("\n")
+    assert '#include "server/api.h"' in stripped
+    assert 'R"del(/* keep */ // keep)del"' in stripped
+    assert "real comment" not in stripped
+    assert "still comment" not in stripped
+    assert "continued comment" not in stripped
+    assert "int after = 1;" in stripped
+    assert common.strip_cpp_comments("case/*x*/ArchId::A:") == "case ArchId::A:"
+    assert common.strip_cpp_comments('R"notraw') == 'R"notraw'
+    assert common.strip_cpp_comments("int x = 1; /* unterminated") == "int x = 1;  "
+    assert (
+        common.strip_cpp_comments('const char* u = u8R"(/* keep */)"; // end') == 'const char* u = u8R"(/* keep */)"; '
+    )
+    assert common.strip_cpp_comments('const char* unclosed = "abc\n/* hide */') == 'const char* unclosed = "abc\n '
+    assert common.strip_cpp_comments('const char* crlf = "a\\\r\nb"; // c') == 'const char* crlf = "a\\\r\nb"; '
+    assert common.strip_cpp_comments('const char* raw_unclosed = R"d(abc') == 'const char* raw_unclosed = R"d(abc'
+    assert (
+        common.strip_cpp_comments('const char* bad_delim = R"a b(/*x*/)";') == 'const char* bad_delim = R"a b(/*x*/)";'
+    )
+    assert common.strip_cpp_comments("int x = 1; // eof") == "int x = 1; "
+    assert common.strip_cpp_comments("int x = 1; // crlf\\\r\nstill\nok") == "int x = 1; \n\nok"

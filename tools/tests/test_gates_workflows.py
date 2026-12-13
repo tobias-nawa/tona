@@ -305,17 +305,15 @@ def test_flow_mapping_dedented_run_and_multiline_permissions_are_caught(repo, mo
     write(repo, ".github/workflows/w.yml", text)
     assert run(monkeypatch, ".github/workflows/w.yml") == 1
     assert message in capsys.readouterr().err
-    monkeypatch.setattr(workflows, "yaml", None)
-    assert run(monkeypatch, ".github/workflows/w.yml") == 1
-    assert message in capsys.readouterr().err
+    assert any(message in msg for _, msg in workflows._check_text(".github/workflows/w.yml", text))
 
 
 def test_flow_mapping_safe_run_with_env_passes(repo, monkeypatch):
     step = '      - { name: ok, run: "echo ok", env: { TITLE: "${{ github.event.pull_request.title }}" } }'
-    write(repo, ".github/workflows/w.yml", with_job(f"    runs-on: ubuntu-latest\n    steps:\n{step}"))
+    text = with_job(f"    runs-on: ubuntu-latest\n    steps:\n{step}")
+    write(repo, ".github/workflows/w.yml", text)
     assert run(monkeypatch, ".github/workflows/w.yml") == 0
-    monkeypatch.setattr(workflows, "yaml", None)
-    assert run(monkeypatch, ".github/workflows/w.yml") == 0
+    assert workflows._check_text(".github/workflows/w.yml", text) == []
 
 
 def test_structural_yaml_checks_cover_all_rules(monkeypatch):
@@ -367,7 +365,8 @@ def test_structural_yaml_checks_cover_all_rules(monkeypatch):
         raise FakeYamlError("bad yaml")
 
     monkeypatch.setattr(workflows, "yaml", types.SimpleNamespace(safe_load=boom, YAMLError=FakeYamlError))
-    assert workflows.check_file(".github/workflows/w.yml", "name: x\n") == []
+    err = workflows.check_file(".github/workflows/w.yml", "name: x\n")
+    assert len(err) == 1 and "could not parse workflow YAML: bad yaml" in err[0]
 
 
 @pytest.mark.parametrize(
@@ -388,12 +387,11 @@ def test_plain_actions_cache_on_large_paths_is_rejected(repo, monkeypatch, capsy
         "      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9\n"
         f"        with:\n{path_block}\n          key: k"
     )
-    write(repo, ".github/workflows/w.yml", with_job(f"    runs-on: ubuntu-latest\n    steps:\n{step}"))
+    text = with_job(f"    runs-on: ubuntu-latest\n    steps:\n{step}")
+    write(repo, ".github/workflows/w.yml", text)
     assert run(monkeypatch, ".github/workflows/w.yml") == 1
     assert workflows_cache.MSG_PLAIN_CACHE in capsys.readouterr().err
-    monkeypatch.setattr(workflows, "yaml", None)
-    assert run(monkeypatch, ".github/workflows/w.yml") == 1
-    assert workflows_cache.MSG_PLAIN_CACHE in capsys.readouterr().err
+    assert any(workflows_cache.MSG_PLAIN_CACHE in m for _, m in workflows._check_text(".github/workflows/w.yml", text))
 
 
 @pytest.mark.parametrize(
@@ -412,12 +410,13 @@ def test_ungated_cache_save_on_large_path_is_rejected(repo, monkeypatch, capsys,
         "        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9\n"
         "        with:\n          path: ~/.cache/pip\n          key: pip-k"
     )
-    write(repo, ".github/workflows/w.yml", with_job(f"    runs-on: ubuntu-latest\n    steps:\n{step}"))
+    text = with_job(f"    runs-on: ubuntu-latest\n    steps:\n{step}")
+    write(repo, ".github/workflows/w.yml", text)
     assert run(monkeypatch, ".github/workflows/w.yml") == 1
     assert workflows_cache.MSG_UNSAFE_CACHE_SAVE in capsys.readouterr().err
-    monkeypatch.setattr(workflows, "yaml", None)
-    assert run(monkeypatch, ".github/workflows/w.yml") == 1
-    assert workflows_cache.MSG_UNSAFE_CACHE_SAVE in capsys.readouterr().err
+    assert any(
+        workflows_cache.MSG_UNSAFE_CACHE_SAVE in m for _, m in workflows._check_text(".github/workflows/w.yml", text)
+    )
 
 
 def test_restore_and_main_gated_save_and_small_cache_pass(repo, monkeypatch):
@@ -435,18 +434,18 @@ def test_restore_and_main_gated_save_and_small_cache_pass(repo, monkeypatch):
         "      # uses: actions/cache@abc with path: ~/.cache/pip\n"
         "      - run: |\n          echo 'uses: actions/cache@abc path: ~/.cache/pip'\n"
     )
-    write(repo, ".github/workflows/w.yml", with_job(f"    runs-on: ubuntu-latest\n    steps:\n{steps}"))
+    text = with_job(f"    runs-on: ubuntu-latest\n    steps:\n{steps}")
+    write(repo, ".github/workflows/w.yml", text)
     assert run(monkeypatch, ".github/workflows/w.yml") == 0
-    monkeypatch.setattr(workflows, "yaml", None)
-    assert run(monkeypatch, ".github/workflows/w.yml") == 0
+    assert workflows._check_text(".github/workflows/w.yml", text) == []
 
 
 def test_flow_and_yaml_structural_cache_checks(repo, monkeypatch):
     flow = '      - { uses: actions/cache@abc, with: { path: "~/.cache/pip", key: k } }'
-    write(repo, ".github/workflows/w.yml", with_job(f"    runs-on: ubuntu-latest\n    steps:\n{flow}"))
+    text = with_job(f"    runs-on: ubuntu-latest\n    steps:\n{flow}")
+    write(repo, ".github/workflows/w.yml", text)
     assert run(monkeypatch, ".github/workflows/w.yml") == 1
-    monkeypatch.setattr(workflows, "yaml", None)
-    assert run(monkeypatch, ".github/workflows/w.yml") == 1
+    assert any(workflows_cache.MSG_PLAIN_CACHE in m for _, m in workflows._check_text(".github/workflows/w.yml", text))
 
     problems: list[tuple[str, str]] = []
     workflows_cache.check_yaml_step("w.yml", {"uses": 123}, problems)
@@ -459,3 +458,41 @@ def test_flow_and_yaml_structural_cache_checks(repo, monkeypatch):
         problems,
     )
     assert [tag for tag, _ in problems] == ["large-cache", "large-cache-save"]
+
+
+def test_yaml_missing_or_invalid_fails_closed(repo, monkeypatch, capsys):
+    write(repo, ".github/workflows/good.yml", GOOD)
+    with monkeypatch.context() as mp:
+        mp.setattr(workflows, "yaml", None)
+        assert run(mp, ".github/workflows/good.yml") == 1
+    assert "PyYAML is required" in capsys.readouterr().err
+    write(repo, ".github/workflows/broken.yml", "name: [unterminated\n")
+    assert run(monkeypatch, ".github/workflows/broken.yml") == 1
+    assert "could not parse workflow YAML" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("name: t\non: push\npermissions: &p write-all\njobs: {}\n", "statuses: write"),
+        (with_job("    permissions:\n      statuses: &s write\n    runs-on: ubuntu-latest"), "statuses: write"),
+        (
+            with_job(
+                "    runs-on: ubuntu-latest\n    steps:\n"
+                '      - { uses: "actions/cache@abc", with: { path: "~/.cache/pip", key: k } }'
+            ),
+            workflows_cache.MSG_PLAIN_CACHE,
+        ),
+        (
+            with_job(
+                '    runs-on: ubuntu-latest\n    steps:\n      - run: "\\u0024{{ github.event.pull_request.title }}"'
+            ),
+            "github.event",
+        ),
+    ],
+)
+def test_yaml_ast_catches_anchors_flow_cache_and_unicode_escapes(repo, monkeypatch, capsys, text, expected):
+    assert workflows.yaml is not None
+    write(repo, ".github/workflows/w.yml", text)
+    assert run(monkeypatch, ".github/workflows/w.yml") == 1
+    assert expected in capsys.readouterr().err

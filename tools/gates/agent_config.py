@@ -48,8 +48,9 @@ EXECUTED = [
     (r"^\.pre-commit-config\.yaml$", "pre-commit hooks (run on every commit of everyone)"),
     (r"^justfile$", "justfile (task runner commands)"),
     (r"^\.github/", "GitHub repository configuration, workflow, or template"),
+    (r"^engine/layers\.toml$", "code gate or linter configuration"),
     (
-        r"^(\.clang-tidy|\.clang-format|ruff\.toml|pyproject\.toml|engine/layers\.toml)$",
+        r"(^|/)(\.clang-tidy|[._]clang-format|\.?ruff\.toml|pyproject\.toml)$",
         "code gate or linter configuration",
     ),
     (r"^scripts/(gpu.*|desktop_guard\.py)$", "GPU queue, status, or desktop guard script"),
@@ -65,7 +66,7 @@ EXECUTED = [
     (r"^scripts/build-lock\.sh$", "build lock helper script"),
     (r"^scripts/pdfium\.sh$", "PDFium download and install script"),
     (r"^scripts/sync-labels\.sh$", "repository label sync script"),
-    (r"^mobile/android/gradlew$", "Android Gradle wrapper script"),
+    (r"^mobile/android/gradlew(\.bat)?$", "Android Gradle wrapper script"),
     (r"^mobile/android/gradle/wrapper/", "Android Gradle wrapper configuration or jar"),
     (r"^toolchain/", "pinned toolchain manifest or lockfile"),
     (r"^tools/gates/", "code gate script"),
@@ -104,13 +105,25 @@ def classify(path: str) -> str | None:
 # Dependabot bumps the pins in these (docs/contribute/github.md); a person cannot register a login ending in [bot].
 BOT = "dependabot[bot]"
 BOT_PATHS = (".pre-commit-config.yaml", ".github/workflows/")
+BOT_EXACT_PATHS = frozenset(
+    {
+        "tools/gates/requirements.txt",
+        "tools/gates/requirements-tidy-macos.txt",
+        "tools/tests/requirements.txt",
+    }
+)
+
+
+def _is_bot_allowed(path: str) -> bool:
+    normalized = PurePosixPath(path).as_posix()
+    return normalized in BOT_EXACT_PATHS or normalized.startswith(BOT_PATHS)
 
 
 def check(paths: list[str], association: str, allowed: set[str], author: str = "") -> list[str]:
     if association.upper() in allowed:
         return []
     if author == BOT:
-        paths = [p for p in paths if not p.startswith(BOT_PATHS)]
+        paths = [p for p in paths if not _is_bot_allowed(p)]
     return [
         f"{path}: {what}; only the maintainer changes it (author association: {association or 'unknown'})"
         for path in paths

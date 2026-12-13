@@ -15,16 +15,15 @@ import sys
 import tomllib
 from pathlib import Path
 
-from common import fail_if_empty, gate_files, repo_root, report
+from common import fail_if_empty, gate_files, repo_root, report, strip_cpp_comments
 
 SUFFIXES = (".cpp", ".h", ".hpp", ".hip", ".cu", ".mm", ".metal", ".inc")
 TABLE = "engine/layers.toml"
-COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 INCLUDE = re.compile(r'^\s*#\s*include\s*(?:"([^"]+)"|<([^>]+)>)', re.M)
 
 
 def strip_comments(text: str) -> str:
-    return COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    return strip_cpp_comments(text)
 
 
 def key_matches(key: str, parts: list[str]) -> bool:

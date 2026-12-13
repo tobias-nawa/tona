@@ -21,15 +21,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import select_rules
 
 
-def parse_statuses(raw: object) -> dict[str, dict[str, str]]:
-    """Return latest {context: {state, description}} from GitHub /statuses or /status JSON."""
+def _iter_status_entries(raw: object) -> list[dict[str, object]]:
+    """Flatten single-page arrays, combined /status dicts, and gh api --slurp pages."""
     items = raw.get("statuses", []) if isinstance(raw, dict) else raw
     if not isinstance(items, list):
-        return {}
+        return []
+    entries: list[dict[str, object]] = []
+    for item in items:
+        if isinstance(item, list):
+            entries.extend(sub for sub in item if isinstance(sub, dict))
+        elif isinstance(item, dict):
+            entries.append(item)
+    return entries
+
+
+def parse_statuses(raw: object) -> dict[str, dict[str, str]]:
+    """Return latest {context: {state, description}} from GitHub /statuses or /status JSON."""
     latest: dict[str, dict[str, str]] = {}
-    for entry in items:
-        if not isinstance(entry, dict):
-            continue
+    for entry in _iter_status_entries(raw):
         context = str(entry.get("context", "")).strip()
         if not context or context in latest:
             continue
@@ -43,7 +52,7 @@ def parse_statuses(raw: object) -> dict[str, dict[str, str]]:
 def fetch_statuses(repo: str, sha: str) -> dict[str, dict[str, str]]:
     """Read commit statuses for SHA through gh api (read-only)."""
     done = subprocess.run(
-        ["gh", "api", "--paginate", f"repos/{repo}/commits/{sha}/statuses"],
+        ["gh", "api", "--paginate", "--slurp", f"repos/{repo}/commits/{sha}/statuses?per_page=100"],
         capture_output=True,
         text=True,
         check=False,

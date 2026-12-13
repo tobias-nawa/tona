@@ -406,11 +406,11 @@ def _check_yaml_job(name: str, job: dict[object, object], problems: list[tuple[s
 
 def _check_yaml(name: str, text: str) -> list[tuple[str, str]]:
     if yaml is None:
-        return []
+        return [("yaml-missing", f"{name}:0: PyYAML is required to parse workflow YAML; install PyYAML")]
     try:
         doc = yaml.safe_load(text)
-    except yaml.YAMLError:
-        return []
+    except yaml.YAMLError as exc:
+        return [("yaml-error", f"{name}:0: could not parse workflow YAML: {exc}")]
     if not isinstance(doc, dict):
         return []
     problems: list[tuple[str, str]] = []

@@ -108,3 +108,9 @@ def test_relative_include_escaping_repo_root_returns_none(tree, tmp_path):
         assert layers.resolve(tree, "engine/base/x.cpp", "../../../outside_header.h") is None
     finally:
         outside.unlink(missing_ok=True)
+
+
+def test_comment_markers_inside_string_literals_do_not_hide_forbidden_include(tree, monkeypatch, capsys):
+    text = 'const char* open = "/*";\n#include "server/api.h"\nconst char* close = "*/";\n'
+    assert check(tree, monkeypatch, "engine/gguf/gguf.cpp", text) == 1
+    assert "engine/gguf/gguf.cpp:2: gguf includes server/api.h (server)" in capsys.readouterr().err

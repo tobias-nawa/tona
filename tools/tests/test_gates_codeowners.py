@@ -66,6 +66,7 @@ def test_the_real_file_keeps_the_protected_paths_with_the_maintainer():
         "scripts/github-setup.sh",
         "scripts/build-lock.sh",
         "mobile/android/gradlew",
+        "mobile/android/gradlew.bat",
         "mobile/android/gradle/wrapper/gradle-wrapper.jar",
         "mobile/android/gradle/wrapper/gradle-wrapper.properties",
         "tools/pr_bot.py",
@@ -83,9 +84,18 @@ def test_the_real_file_keeps_the_protected_paths_with_the_maintainer():
         "release/main.pub",
         "release/backup.pub",
         ".clang-tidy",
+        "engine/backends/hip/.clang-tidy",
+        "engine/server/.clang-tidy",
         ".clang-format",
+        "_clang-format",
+        "engine/server/.clang-format",
+        "engine/server/_clang-format",
         "ruff.toml",
+        ".ruff.toml",
         "pyproject.toml",
+        "tools/ruff.toml",
+        "tools/.ruff.toml",
+        "tools/pyproject.toml",
         ".aider.conf.yml",
         "engine/layers.toml",
         ".github/codeql/codeql-config.yml",
@@ -158,6 +168,18 @@ def test_case_folded_agent_instruction_files_are_caught(path):
 
 def test_docs_agents_md_remains_allowed():
     assert codeowners.check(REAL, ["docs/agents.md"]) == []
+
+
+def test_nested_linter_configs_stay_maintainer_owned_over_backend_owners():
+    text = REAL.replace(f"/engine/backends/cuda/                     {M}", "/engine/backends/cuda/ @someone")
+    for name in (".clang-tidy", ".clang-format", "_clang-format", "ruff.toml", ".ruff.toml", "pyproject.toml"):
+        path = f"engine/backends/cuda/{name}"
+        assert owners(text, path) == [M]
+        assert codeowners.guarded([path]) == [path]
+    # A non-maintainer folder rule appended after the unanchored linter rules is caught by codeowners.check.
+    overridden = REAL + "/engine/backends/foo/ @someone\n"
+    problems = codeowners.check(overridden, ["engine/backends/foo/.clang-tidy"])
+    assert len(problems) == 1 and "engine/backends/foo/.clang-tidy: owned by @someone" in problems[0]
 
 
 def test_non_ascii_paths_are_caught_with_quotepath_enabled(repo, capsys):
