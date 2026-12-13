@@ -116,10 +116,13 @@ def cmake_file(name: str, text: str) -> tuple[list[str], list[str]]:
         body = parts[1] if len(parts) > 1 else ""
         names.append(project)
         has_git_repo = re.search(r"\bGIT_REPOSITORY\b", body) is not None
+        has_url = re.search(r"\bURL\b", body) is not None
         tags = [t.strip('"') for t in re.findall(r"\bGIT_TAG\s+(\S+)", body)]
         has_valid_git_tag = bool(tags) and all(SHA40.match(t) for t in tags)
+        has_pinned_git = has_git_repo and has_valid_git_tag
         has_hash = re.search(r"\bURL_HASH\s+SHA256=[0-9a-fA-F]{64}\b", body) is not None
         bad_git = (bool(tags) or has_git_repo) and not has_valid_git_tag
-        if bad_git or (not has_valid_git_tag and not has_hash):
+        bad_url = has_url and not has_hash
+        if bad_git or bad_url or (not has_pinned_git and not has_hash):
             problems.append(f"{name}: `{project}` needs `GIT_TAG <full commit SHA>` or `URL_HASH SHA256=...`")
     return names, problems

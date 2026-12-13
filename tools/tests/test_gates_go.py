@@ -72,3 +72,9 @@ def test_git_bash_missing_is_a_clear_error(monkeypatch, tmp_path):
         monkeypatch.setenv(var, str(tmp_path))
     with pytest.raises(SystemExit, match="Git for Windows"):
         go.git_bash()
+
+
+def test_go_sh_disables_gowork_and_gotoolchain():
+    script = (Path(__file__).resolve().parents[2] / "scripts/go.sh").read_text(encoding="utf-8")
+    assert "export GOTOOLCHAIN=local" in script
+    assert "export GOWORK=off" in script

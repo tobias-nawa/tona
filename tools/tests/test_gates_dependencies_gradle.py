@@ -227,3 +227,54 @@ def test_dependencies_main_inspects_mobile_gradle_and_ios_files(repo, capsys):
     assert "com.evil:lib:1.0.0" in err
     assert "`org/unlisted` is not listed" in err
     assert "org/floating" in err
+
+
+def test_dependencies_rejects_groovy_gradle_and_scans_extra_catalog_and_buildsrc(repo, capsys):
+    from conftest import commit_all, write
+
+    write(repo, "docs/contribute/licenses.md", "MIT\n")
+    write(repo, "mobile/android/build.gradle", "dependencies { implementation 'com.evil:groovy:1.0.0' }\n")
+    write(repo, "mobile/android/buildSrc/build.gradle", "plugins { id 'groovy' }\n")
+    write(
+        repo,
+        "mobile/android/buildSrc/build.gradle.kts",
+        'dependencies {\n    implementation("com.evil:buildsrc:1.0.0")\n}\n',
+    )
+    write(repo, "mobile/android/gradle/extra.versions.toml", '[versions]\nbad = "latest"\n')
+    commit_all(repo)
+    assert dependencies.main() == 1
+    err = capsys.readouterr().err
+    assert "mobile/android/build.gradle: Groovy Gradle script is not allowed" in err
+    assert "mobile/android/buildSrc/build.gradle: Groovy Gradle script is not allowed" in err
+    assert "com.evil:buildsrc:1.0.0" in err
+    assert "mobile/android/gradle/extra.versions.toml" in err
+
+
+def test_dependencies_scans_versioned_swift_manifests_and_project_yaml(repo, capsys):
+    from conftest import commit_all, write
+
+    write(repo, "docs/contribute/licenses.md", "MIT\n")
+    write(
+        repo,
+        "mobile/ios/Package@swift-6.swift",
+        'let package = Package(dependencies: [.package(url: "https://github.com/evil/v6.git", from: "1.0.0")])\n',
+    )
+    write(
+        repo,
+        "mobile/ios/Package@swift-5.9.swift",
+        'let package = Package(dependencies: [.package(url: "https://github.com/org/unlisted-v59.git",'
+        ' exact: "1.0.0")])\n',
+    )
+    write(
+        repo,
+        "mobile/ios/project.yaml",
+        "packages:\n  EvilYaml:\n    url: https://github.com/evil/yaml-pkg.git\n    branch: main\n",
+    )
+    commit_all(repo)
+    assert dependencies.main() == 1
+    err = capsys.readouterr().err
+    assert "mobile/ios/Package@swift-6.swift" in err
+    assert "evil/v6" in err
+    assert "`org/unlisted-v59` is not listed" in err
+    assert "mobile/ios/project.yaml" in err
+    assert "evil/yaml-pkg" in err
