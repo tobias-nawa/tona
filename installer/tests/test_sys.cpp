@@ -13,6 +13,8 @@
 #include <string>
 #include <thread>
 
+#include "base/io/httplib_include.h"
+#include "core/port.h"
 #include "core/sys.h"
 #include "testing/test_support.h"
 
@@ -93,6 +95,65 @@ void test_spawn_detached_when_stdin_closed() {
 }
 #endif
 
+void test_probe_port_authenticated() {
+    // Authenticated /status only (no /health): Busy without key, Ours with key or TONA_API_KEY_FILE
+    {
+        httplib::Server svr;
+        svr.Get("/status", [](const httplib::Request& req, httplib::Response& res) {
+            if (req.get_header_value("Authorization") != "Bearer secret-key") {
+                res.status = 401;
+                res.set_content(R"({"error":"unauthorized"})", "application/json");
+                return;
+            }
+            res.set_content(R"({"ready":true})", "application/json");
+        });
+        const int port = svr.bind_to_any_port("127.0.0.1");
+        EXPECT(port > 0);
+        std::thread t([&] { svr.listen_after_bind(); });
+        svr.wait_until_ready();
+
+        EXPECT(in::probe_port(port, "") == in::PortState::Busy);
+        EXPECT(in::probe_port(port, "secret-key") == in::PortState::Ours);
+
+        TempDir tmp("port-auth-key");
+        const fs::path key_file = tmp.path() / "api-key";
+        std::ofstream(key_file) << "secret-key\n";
+        set_env("TONA_API_KEY_FILE", key_file.string().c_str());
+        EXPECT(in::probe_port(port) == in::PortState::Ours);
+        unset_env("TONA_API_KEY_FILE");
+
+        svr.stop();
+        t.join();
+    }
+    // Unauthenticated /health fallback recognizes tona-server and rejects generic {"status":"ok"} services
+    {
+        httplib::Server svr;
+        svr.Get("/status", [](const httplib::Request&, httplib::Response& res) { res.status = 401; });
+        svr.Get("/health", [](const httplib::Request&, httplib::Response& res) {
+            res.set_content(R"({"status":"ok","state":"loaded","model":"coder","n_ctx":65536})", "application/json");
+        });
+        const int port = svr.bind_to_any_port("127.0.0.1");
+        std::thread t([&] { svr.listen_after_bind(); });
+        svr.wait_until_ready();
+        EXPECT(in::probe_port(port, "") == in::PortState::Ours);
+        svr.stop();
+        t.join();
+    }
+    {
+        httplib::Server svr;
+        svr.Get("/status", [](const httplib::Request&, httplib::Response& res) { res.status = 401; });
+        svr.Get("/health", [](const httplib::Request&, httplib::Response& res) {
+            res.set_content(R"({"status":"ok"})", "application/json");
+        });
+        const int port = svr.bind_to_any_port("127.0.0.1");
+        std::thread t([&] { svr.listen_after_bind(); });
+        svr.wait_until_ready();
+        EXPECT(in::probe_port(port, "") == in::PortState::Busy);
+        svr.stop();
+        t.join();
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -102,6 +163,7 @@ int main() {
             test_spawn_detached_env_and_stdio();
             test_spawn_detached_when_stdin_closed();
 #endif
+            test_probe_port_authenticated();
         });
     });
 }

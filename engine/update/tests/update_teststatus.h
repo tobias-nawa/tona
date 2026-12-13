@@ -16,10 +16,26 @@ class FakeStatus {
 public:
     enum class Mode { Idle, Busy, Loading, Error };
 
-    FakeStatus() {
-        svr_.Get("/status", [this](const httplib::Request&, httplib::Response& res) {
+    explicit FakeStatus(std::string required_key = "", bool serve_health = false)
+        : required_key_(std::move(required_key)) {
+        svr_.Get("/status", [this](const httplib::Request& req, httplib::Response& res) {
+            if (!required_key_.empty() && req.get_header_value("Authorization") != "Bearer " + required_key_) {
+                res.status = 401;
+                res.set_content(R"({"error":"unauthorized"})", "application/json");
+                return;
+            }
             res.set_content(body().dump(), "application/json");
         });
+        if (serve_health) {
+            svr_.Get("/health", [this](const httplib::Request&, httplib::Response& res) {
+                if (mode_.load() == Mode::Loading) {
+                    res.status = 503;
+                    res.set_content(R"({"status":"loading","state":"loading","model":"m"})", "application/json");
+                    return;
+                }
+                res.set_content(R"({"status":"ok","state":"loaded","model":"m","n_ctx":65536})", "application/json");
+            });
+        }
         port_ = svr_.bind_to_any_port("127.0.0.1");
         thread_ = std::thread([this] { svr_.listen_after_bind(); });
         svr_.wait_until_ready();
@@ -49,6 +65,7 @@ private:
         return {};
     }
 
+    std::string required_key_;
     httplib::Server svr_;
     std::thread thread_;
     int port_ = 0;

@@ -206,6 +206,40 @@ void test_status_probes() {
     EXPECT(!up::server_is_ready("http://127.0.0.1:1"));
 }
 
+void test_authenticated_status_and_switch() {
+    FakeStatus auth_only("secret-key", false);
+    EXPECT(!up::server_answers(auth_only.url()));
+    EXPECT(!up::server_is_ready(auth_only.url()));
+    EXPECT(up::server_answers(auth_only.url(), "secret-key"));
+    EXPECT(up::server_is_ready(auth_only.url(), "secret-key"));
+    EXPECT(up::server_is_idle(auth_only.url(), "secret-key"));
+    auth_only.set(FakeStatus::Mode::Busy);
+    EXPECT(!up::server_is_idle(auth_only.url(), "secret-key"));
+    auth_only.set(FakeStatus::Mode::Idle);
+
+    // /health fallback lets server_answers recognize a LAN-mode tona-server even without the key
+    FakeStatus with_health("secret-key", true);
+    EXPECT(up::server_answers(with_health.url()));
+    with_health.set(FakeStatus::Mode::Loading);
+    EXPECT(up::server_answers(with_health.url()));
+    with_health.set(FakeStatus::Mode::Idle);
+
+    // Switch succeeds against an authenticated /status server when SwitchConfig carries the API key
+    Root root("switch-auth");
+    root.add("0.3.0", "good");
+    root.add("0.4.0", "good");
+    up::activate_version(root.layout, "0.3.0");
+    up::activate_version(root.layout, "0.4.0");
+    up::SwitchConfig cfg;
+    cfg.status_url = auth_only.url();
+    cfg.api_key = "secret-key";
+    cfg.ready_seconds = 2;
+    cfg.idle_seconds = 1;
+    cfg.poll_ms = 20;
+    cfg.restart = [](std::string&) { return true; };
+    EXPECT(up::switch_to_current(root.layout, cfg).kind == up::SwitchOutcome::Kind::Switched);
+}
+
 void test_run_command() {
     std::string why;
 #ifdef _WIN32
@@ -299,6 +333,7 @@ int main() {
         test_manual_rollback();
         test_cancel();
         test_status_probes();
+        test_authenticated_status_and_switch();
         test_run_command();
 #ifndef _WIN32
         test_systemctl_resets_the_start_limit_first();

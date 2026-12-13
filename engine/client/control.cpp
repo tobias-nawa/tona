@@ -6,7 +6,6 @@
 #include <filesystem>
 #include <format>
 
-#include "base/env.h"
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
 #include "client/settings.h"
@@ -127,23 +126,6 @@ const install::ModelInfo* find_model(const std::vector<install::ModelInfo>& cata
     return nullptr;
 }
 
-std::string read_switch_api_key(const Env& env) {
-    const install::Values conf = install::read_values(env.conf);
-    const char* env_file = tona::env::text("TONA_API_KEY_FILE");
-    std::string file;
-    if (env_file && *env_file) {
-        file = env_file;
-    } else if (const auto it = conf.find("TONA_API_KEY_FILE"); it != conf.end() && !it->second.empty()) {
-        file = it->second;
-    } else {
-        file = install::config_dir() + "/api-key";
-    }
-    if (file.empty() || file == "none") return {};
-    std::string key = install::read_file(file);
-    while (!key.empty() && (key.back() == '\n' || key.back() == '\r')) key.pop_back();
-    return key;
-}
-
 std::string extract_switch_error(const std::string& body, int status) {
     const nlohmann::json j = tona::safe_json_parse(body);
     if (j.is_object() && j.contains("error")) {
@@ -165,7 +147,7 @@ LiveSwitchResult live_switch_model(const Env& env, const std::string& model_id) 
     cli.set_connection_timeout(2, 0);
     cli.set_read_timeout(180, 0);
     httplib::Headers headers;
-    if (const std::string key = read_switch_api_key(env); !key.empty())
+    if (const std::string key = load_local_api_key(env); !key.empty())
         headers.emplace("Authorization", "Bearer " + key);
     const std::string payload = nlohmann::json({{"model", model_id}}).dump();
     const auto res = cli.Post("/admin/switch", headers, payload, "application/json");

@@ -228,6 +228,33 @@ void test_wsl_unit_step_without_systemd() {
 }
 #endif
 
+void test_headless_linux_nvidia_detection() {
+    // Native headless Linux / container: wsl == false, empty DRM GPU list, nvidia-smi output adds GPU
+    in::Hardware h;
+    h.os = "linux", h.distro = "ubuntu", h.wsl = false, h.avx2 = true;
+    h.ram_total = static_cast<int64_t>(48 * kGiB), h.disk_free = static_cast<int64_t>(300e9);
+    const auto rows = in::parse::nvidia_rows("NVIDIA L40S, 46068, 400, 8.9, 0x26B910DE\n");
+    in::apply_nvidia_rows(h.gpus, rows, true);
+    EXPECT(h.gpus.size() == 1);
+    EXPECT(h.gpus[0].vendor == "NVIDIA" && h.gpus[0].name == "NVIDIA L40S" && h.gpus[0].arch == "sm89");
+    EXPECT(h.gpus[0].vram_total == (46068LL << 20));
+    const in::Module* m = in::find_module(h);
+    EXPECT(m && m->name() == "cuda");
+
+    // Existing DRM NVIDIA entry (vram_total == 0) is filled in place without duplicating it
+    in::Hardware desktop = h;
+    desktop.gpus.clear();
+    in::Gpu igpu;
+    igpu.pci_vendor = 0x1002, igpu.vendor = "AMD", igpu.integrated = true, igpu.vram_total = (512LL << 20);
+    in::Gpu drm_nv;
+    drm_nv.pci_vendor = 0x10de, drm_nv.pci_device = 0x2684, drm_nv.vendor = "NVIDIA", drm_nv.vram_total = 0;
+    desktop.gpus = {igpu, drm_nv};
+    in::apply_nvidia_rows(desktop.gpus, rows, true);
+    EXPECT(desktop.gpus.size() == 2);
+    EXPECT(desktop.gpus[1].vendor == "NVIDIA" && desktop.gpus[1].name == "NVIDIA L40S" &&
+           desktop.gpus[1].vram_total == (46068LL << 20));
+}
+
 }  // namespace
 
 int main() {
@@ -235,6 +262,7 @@ int main() {
         test_wsl_nvidia_fallback();
         test_wsl_nvidia_packages();
         test_wsl_rocm_fallback();
+        test_headless_linux_nvidia_detection();
 #ifndef _WIN32
         test_wsl_unit_step_without_systemd();
 #endif

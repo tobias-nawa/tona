@@ -89,7 +89,7 @@ bool stop_server(const ScriptService& s, std::string& why) {
 
 bool address_free(const ScriptService& s) {
     const auto end = Clock::now() + std::chrono::seconds(5);
-    while (server_answers(s.status_url)) {
+    while (server_answers(s.status_url, s.api_key)) {
         if (Clock::now() >= end) return false;
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }

@@ -89,6 +89,7 @@ struct PollerConfig {
     // Seconds on the clock the decode rate is taken from; empty: the steady clock. A test passes its own so that the
     // rate does not depend on how long a sleep of 250 ms takes on a loaded machine
     std::function<double()> now{};
+    std::string api_key{};
 };
 void poll_status(Shared& sh, const PollerConfig& cfg);
 

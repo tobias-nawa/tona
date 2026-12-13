@@ -19,10 +19,12 @@ struct ScriptService {
     std::string log_file;     // <state>/server.log
     std::string status_url;   // the server's address; nothing may answer there between stop and start
     int stop_seconds = 30;    // wait for the old server to exit after SIGTERM, then SIGKILL
+    std::string api_key{};    // optional Bearer token for authenticated local /status probes (LAN mode)
 };
 
 // The service of a release installation: <root>/current/bin/tona and the state directory of tona
-ScriptService release_script_service(const Layout& layout, const std::string& status_url);
+ScriptService release_script_service(const Layout& layout, const std::string& status_url,
+                                     const std::string& api_key = "");
 
 // Ends the server named by the pid file (only if that process is still a tona-server or the tona that becomes one: a
 // pid file from before a reboot may name another program by now), waits until it is gone and nothing answers at

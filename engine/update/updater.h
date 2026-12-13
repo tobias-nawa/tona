@@ -76,12 +76,14 @@ private:
 std::string install_failure_message(const InstallOutcome& in);
 
 // Builds the default SwitchConfig for `layout`: systemctl when `use_systemd` is true, else ScriptService.
-SwitchConfig default_switch_config(const Layout& layout, const std::string& status_url, bool use_systemd);
+SwitchConfig default_switch_config(const Layout& layout, const std::string& status_url, bool use_systemd,
+                                   const std::string& api_key = "");
 
 // The updater of this process: layout and base from the environment, keys of the release build; restart through
 // systemctl on Linux when systemd --user is available, else through `<root>/current/bin/tona start --foreground` and
 // the pid file (script_service.h). `status_url` is the local server whose restarts it manages. `note` receives a
 // problem with the configuration.
-std::unique_ptr<Updater> make_default_updater(const std::string& status_url, std::string& note);
+std::unique_ptr<Updater> make_default_updater(const std::string& status_url, std::string& note,
+                                              const std::string& api_key = "");
 
 }  // namespace tona::update

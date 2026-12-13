@@ -66,7 +66,7 @@ Facts gather_facts(const Env& env, const install::Settings& s) {
     f.profile_path = install::native_path(env.release ? env.root + "/profiles/" + s.model + ".bin"
                                                       : env.repo + "/work/profile/" + s.model + ".bin");
     f.profile_exists = fs::exists(f.profile_path);
-    f.port = s.port, f.port_state = probe_port(s.port);
+    f.port = s.port, f.port_state = probe_port(s.port, load_local_api_key(env));
     f.unit_state = unit_state();
     apply_hw_facts(h, f);
     f.ram_limit_gb = s.ram_gb, f.vram_limit_gb = s.vram_gb;

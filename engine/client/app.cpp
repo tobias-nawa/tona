@@ -72,11 +72,11 @@ Center::Center(Env env, CenterOptions opts, std::unique_ptr<Control> control)
     if (opts_.url.empty()) opts_.url = env_.url();
     if (const int port = port_of(opts_.url); port > 0) env_.port = port;
     local_ = is_loopback_url(opts_.url);
-    std::string note;
-    if (local_) updater_ = update::make_default_updater(opts_.url, note);
     ui_.config = load_config(env_);
     ui_.api_url = opts_.url;
     ui_.api_key = load_api_key(env_, ui_.config.s.api_key);
+    std::string note;
+    if (local_) updater_ = update::make_default_updater(opts_.url, note, load_local_api_key(env_));
     ui_.launches = load_launches(env_.state_dir);
     std::error_code ec;
     ui_.agents.agent = default_agent();
@@ -345,8 +345,9 @@ int exec_handoff_win32(std::vector<std::string>& argv_in, const std::vector<std:
 #endif
 
 int Center::run() {
-    const top::PollerConfig cfg{opts_.url, opts_.autostart, local_,
-                                &quit_,    &show_log_,      [this] { start_pending_ = true; }};
+    top::PollerConfig cfg{opts_.url, opts_.autostart, local_, &quit_, &show_log_, [this] { start_pending_ = true; }};
+    // Send the local API key to loopback targets or when TONA_API_KEY_FILE was set explicitly for a remote URL.
+    if (local_ || tona::env::text("TONA_API_KEY_FILE") != nullptr) cfg.api_key = ui_.api_key;
     std::thread poller([&] { top::poll_status(sh_, cfg); });
     slow_ = std::thread([this] { refresh_slow(); });
     top::term_setup();

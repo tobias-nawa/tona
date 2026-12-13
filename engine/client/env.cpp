@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "client/env.h"
 
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -212,6 +213,30 @@ std::string save_settings(const Env& env, const install::Settings& s) {
     // and the LaunchAgent hold no settings, so nothing else is written.
     return install::set_values(env.conf, install::parse_values(install::render_release_conf(s)),
                                install::cleared_optional_keys(s));
+}
+
+namespace {
+
+std::string resolve_local_api_key_file(const Env& env) {
+    if (const char* v = tona::env::text("TONA_API_KEY_FILE"); v && *v) return v;
+    const install::Values conf = install::read_values(env.conf);
+    const auto it = conf.find("TONA_API_KEY_FILE");
+    const bool network = conf.contains("TONA_NETWORK") && conf.at("TONA_NETWORK") == "1";
+    if (it != conf.end() && !it->second.empty()) {
+        if (it->second != "none") return it->second;
+        if (!network) return "none";
+    }
+    return install::config_dir() + "/api-key";
+}
+
+}  // namespace
+
+std::string load_local_api_key(const Env& env) {
+    const std::string file = resolve_local_api_key_file(env);
+    if (file.empty() || file == "none") return {};
+    std::string key = install::read_file(file);
+    while (!key.empty() && std::isspace(static_cast<unsigned char>(key.back()))) key.pop_back();
+    return key;
 }
 
 }  // namespace tona::client

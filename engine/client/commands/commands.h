@@ -59,7 +59,7 @@ bool is_command(const std::string& word);
 Services system_services(const Env& env, Control& control);
 
 // GET /status of a server once; `up` false and `error` filled when it does not answer
-ServerView fetch_server_view(const std::string& url);
+ServerView fetch_server_view(const std::string& url, const std::string& api_key = "");
 
 // The usage text
 std::string usage_text();

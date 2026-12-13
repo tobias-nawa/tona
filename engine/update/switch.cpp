@@ -30,11 +30,34 @@ using Clock = std::chrono::steady_clock;
 using nlohmann::json;
 using Kind = SwitchOutcome::Kind;
 
-std::optional<json> read_status(const std::string& url) {
+httplib::Headers auth_headers(const std::string& api_key) {
+    return api_key.empty() ? httplib::Headers{} : httplib::Headers{{"Authorization", "Bearer " + api_key}};
+}
+
+bool has_str(const json& j, const char* key) { return j.contains(key) && j[key].is_string(); }
+bool has_num(const json& j, const char* key) { return j.contains(key) && j[key].is_number(); }
+
+bool is_loading_gate_error(const json& j) {
+    if (!j.contains("error") || !j["error"].is_object()) return false;
+    const json& err = j["error"];
+    return has_str(err, "message") && err["message"].get<std::string>().contains("tona-server");
+}
+
+bool is_health_200(const json& j, const std::string& st, bool has_model_state) {
+    if (st != "ok" && st != "idle") return false;
+    return has_model_state || has_num(j, "n_ctx");
+}
+
+bool is_health_503(const json& j, const std::string& st, bool has_model_state) {
+    if (st != "loading" && st != "unloading") return false;
+    return has_model_state || is_loading_gate_error(j);
+}
+
+std::optional<json> read_status(const std::string& url, const std::string& api_key) {
     httplib::Client cli(url);
     cli.set_connection_timeout(2, 0);
     cli.set_read_timeout(3, 0);
-    const auto res = cli.Get("/status");
+    const auto res = cli.Get("/status", auth_headers(api_key));
     if (!res || res->status != 200) return std::nullopt;
     json j = json::parse(res->body, nullptr, false);
     if (!j.is_object()) return std::nullopt;
@@ -66,7 +89,7 @@ bool restart_and_wait(const SwitchConfig& cfg, std::string& why) {
     if (!restart(cfg, why)) return false;
     bool exited = false;
     const bool done = wait_for(cfg, cfg.ready_seconds, [&] {
-        if (server_is_ready(cfg.status_url)) return true;
+        if (server_is_ready(cfg.status_url, cfg.api_key)) return true;
         exited = cfg.alive && !cfg.alive();
         return exited;
     });
@@ -77,15 +100,34 @@ bool restart_and_wait(const SwitchConfig& cfg, std::string& why) {
 
 }  // namespace
 
-bool server_answers(const std::string& status_url) { return read_status(status_url).has_value(); }
+bool is_tona_health_response(int status, const std::string& body) {
+    if (status != 200 && status != 503) return false;
+    const json j = json::parse(body, nullptr, false);
+    if (!j.is_object() || !has_str(j, "status")) return false;
+    const std::string st = j["status"].get<std::string>();
+    const bool has_model_state = has_str(j, "state") && has_str(j, "model");
+    return status == 200 ? is_health_200(j, st, has_model_state) : is_health_503(j, st, has_model_state);
+}
 
-bool server_is_ready(const std::string& status_url) {
-    const auto j = read_status(status_url);
+bool server_answers(const std::string& status_url, const std::string& api_key) {
+    httplib::Client cli(status_url);
+    cli.set_connection_timeout(2, 0);
+    cli.set_read_timeout(3, 0);
+    const httplib::Headers headers = auth_headers(api_key);
+    const auto res = cli.Get("/status", headers);
+    if (!res) return false;
+    if (res->status == 200 && json::parse(res->body, nullptr, false).is_object()) return true;
+    const auto health = cli.Get("/health", headers);
+    return health && is_tona_health_response(health->status, health->body);
+}
+
+bool server_is_ready(const std::string& status_url, const std::string& api_key) {
+    const auto j = read_status(status_url, api_key);
     return j && j->value("ready", false) && !j->contains("error");
 }
 
-bool server_is_idle(const std::string& status_url) {
-    const auto j = read_status(status_url);
+bool server_is_idle(const std::string& status_url, const std::string& api_key) {
+    const auto j = read_status(status_url, api_key);
     if (!j || !j->value("ready", false)) return true;  // nothing to interrupt
     const json engine = j->value("engine", json::object());
     const bool no_active = !engine.contains("active") || !engine["active"].is_array() || engine["active"].empty();
@@ -152,7 +194,7 @@ bool systemd_user_available() {
 
 SwitchOutcome switch_to_current(const Layout& layout, const SwitchConfig& cfg) {
     say(cfg, "Waiting for running requests to finish");
-    if (!wait_for(cfg, cfg.idle_seconds, [&] { return server_is_idle(cfg.status_url); }))
+    if (!wait_for(cfg, cfg.idle_seconds, [&] { return server_is_idle(cfg.status_url, cfg.api_key); }))
         return {Kind::Failed, "requests are still running; the new version is installed but not started"};
     say(cfg, "Restarting the server");
     std::string why;
@@ -168,7 +210,7 @@ SwitchOutcome switch_to_current(const Layout& layout, const SwitchConfig& cfg) {
 
 SwitchOutcome roll_back_to_previous(const Layout& layout, const SwitchConfig& cfg) {
     say(cfg, "Waiting for running requests to finish");
-    if (!wait_for(cfg, cfg.idle_seconds, [&] { return server_is_idle(cfg.status_url); }))
+    if (!wait_for(cfg, cfg.idle_seconds, [&] { return server_is_idle(cfg.status_url, cfg.api_key); }))
         return {Kind::Failed, "requests are still running; nothing was changed"};
     if (!swap_current_previous(layout)) return {Kind::Failed, "there is no previous version"};
     say(cfg, "Restarting the server");

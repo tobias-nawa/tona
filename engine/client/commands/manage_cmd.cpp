@@ -104,7 +104,7 @@ void remove_later(const std::vector<fs::path>& paths, const fs::path& root, bool
 #endif
 
 bool server_still_running(const Env& env) {
-    if (server_answers(env.port)) return true;
+    if (server_answers(env.port, load_local_api_key(env))) return true;
     std::ifstream in(env.server_pid());
     uint32_t pid = 0;
     return (in >> pid) && pid > 0 && install::process_alive(pid);
@@ -245,7 +245,7 @@ void remove_settings(const Env& env, std::ostream& out) {
 void disable_autostarts(const Env& env, std::ostream& out) {
     if (!env.macos && !env.windows && env.no_systemd) return;
     const auto discard = [](const std::string&) {};
-    if (const std::string off = install::set_autostart(env.macos, env.root, false, false, discard); !off.empty())
+    if (const std::string off = install::set_autostart(env.macos, env.root, false, true, discard); !off.empty())
         out << "autostart: " << off << "\n";
     if (const std::string off = install::set_agent_autostart(env.macos, env.root, false, true, discard); !off.empty())
         out << "agent autostart: " << off << "\n";
