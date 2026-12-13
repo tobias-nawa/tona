@@ -29,7 +29,16 @@ import sys
 import tokenize
 from typing import NamedTuple
 
-from common import APP_SUFFIXES, CPP_SUFFIXES, fail_if_empty, gate_files, repo_root, report
+from common import (
+    APP_SUFFIXES,
+    CPP_SUFFIXES,
+    _is_literal_prefix,
+    _scan_quoted,
+    fail_if_empty,
+    gate_files,
+    repo_root,
+    report,
+)
 
 # Go and JavaScript (tona-app) comment like C: `//` and `/* */`
 C_SUFFIXES = (*CPP_SUFFIXES, ".mm", ".metal", *APP_SUFFIXES)
@@ -62,6 +71,22 @@ class Comment(NamedTuple):
     standalone: bool
 
 
+def _skip_c_literal(source: str, i: int) -> int:
+    """Return end index after a C++/Go/JS raw, quoted, or backtick literal at i, or -1."""
+    ch = source[i]
+    n = len(source)
+    if source.startswith('R"', i) and (m := re.match(r'R"([^(\s]{0,16})\(', source[i:])):
+        end = source.find(")" + m.group(1) + '"', i)
+        return n if end < 0 else end + len(m.group(1)) + 2
+    if ch == '"' or (ch == "'" and _is_literal_prefix(source, i)):
+        return skip_literal(source, i, ch)
+    if ch == "`":
+        # Go raw strings and JavaScript templates: may span lines, no escapes in Go
+        end = source.find("`", i + 1)
+        return n if end < 0 else end + 1
+    return -1
+
+
 def c_comments(source: str) -> list[Comment]:
     """Comments of a C-family file: `//` and `/* */`, skipping string, character and raw-string literals."""
     out: list[Comment] = []
@@ -74,17 +99,7 @@ def c_comments(source: str) -> list[Comment]:
             line += 1
             line_start = i + 1
             i += 1
-        elif source.startswith('R"', i) and (m := re.match(r'R"([^(\s]{0,16})\(', source[i:])):
-            end = source.find(")" + m.group(1) + '"', i)
-            end = n if end < 0 else end + len(m.group(1)) + 2
-            line += source.count("\n", i, end)
-            i = end
-        elif ch in "\"'":
-            i = skip_literal(source, i, ch)
-        elif ch == "`":
-            # Go raw strings and JavaScript templates: may span lines, no escapes in Go
-            end = source.find("`", i + 1)
-            end = n if end < 0 else end + 1
+        elif (end := _skip_c_literal(source, i)) >= 0:
             if (nl := source.rfind("\n", i, end)) >= 0:
                 line += source.count("\n", i, end)
                 line_start = nl + 1
@@ -110,11 +125,7 @@ def c_comments(source: str) -> list[Comment]:
 
 
 def skip_literal(source: str, i: int, quote: str) -> int:
-    n = len(source)
-    i += 1
-    while i < n and source[i] != quote and source[i] != "\n":
-        i += 2 if source[i] == "\\" else 1
-    return i + 1
+    return _scan_quoted(source, i, quote)
 
 
 def py_comments(source: str) -> list[Comment]:

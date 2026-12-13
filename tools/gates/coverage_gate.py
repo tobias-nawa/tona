@@ -125,7 +125,10 @@ def floor_on_base(base: str) -> dict[str, float] | None:
 def judge_total(measured: dict[str, float], floor: dict[str, float], base: dict[str, float] | None):
     """Problems (fail the job) and notes (printed) of the total-coverage gate."""
     problems, notes = [], []
-    for key in sorted(floor):
+    for key in sorted(set(floor) | set(measured) | set(base or {})):
+        if key not in floor:
+            problems.append(f"{key}: missing from {FLOOR_FILE}")
+            continue
         if base is not None and key in base and floor[key] + 1e-9 < base[key]:
             problems.append(f"{key}: the floor drops from {base[key]:.1f} % to {floor[key]:.1f} % in {FLOOR_FILE}")
         if key not in measured:

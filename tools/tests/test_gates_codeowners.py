@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 from pathlib import Path
 
+import agent_config
 import codeowners
 import pytest
 from conftest import commit_all, git, write
@@ -196,3 +197,85 @@ def test_non_ascii_paths_are_caught_with_quotepath_enabled(repo, capsys):
     err = capsys.readouterr().err
     assert ".claude/hooks/xé.sh" in err
     assert "café/AGENTS.md" in err
+
+
+AGENT_CONFIG_SAMPLES = [
+    ".mcp.json",
+    "mcp.json",
+    "engine/backends/cuda/.mcp.json",
+    "engine/backends/cuda/mcp.json",
+    ".claude/settings.json",
+    ".claude/hooks/pre.sh",
+    ".cursor/rules/x.mdc",
+    ".windsurf/rules.md",
+    ".codex/config.toml",
+    ".gemini/settings.json",
+    ".continue/config.json",
+    ".roo/rules.md",
+    ".clinerules/x.md",
+    ".junie/guidelines.md",
+    ".opencode/config.json",
+    ".zed/settings.json",
+    ".vscode/tasks.json",
+    ".idea/workspace.xml",
+    ".devcontainer/devcontainer.json",
+    ".devcontainer.json",
+    ".envrc",
+    "engine/backends/cuda/.envrc",
+    ".husky/pre-commit",
+    ".githooks/pre-commit",
+    ".pre-commit-config.yaml",
+    "justfile",
+    ".justfile",
+    "Justfile",
+    ".Justfile",
+    "engine/backends/cuda/justfile",
+    "engine/backends/cuda/.justfile",
+    ".github/workflows/check.yml",
+    "engine/layers.toml",
+    ".clang-tidy",
+    "scripts/gpu-status.sh",
+    "scripts/ci-changes.sh",
+    "scripts/ci-windows-toolchain.ps1",
+    "scripts/pr-base.sh",
+    "scripts/go.sh",
+    "scripts/setup.sh",
+    "scripts/install.sh",
+    "scripts/release-build.sh",
+    "scripts/ios-testflight.sh",
+    "scripts/github-setup.sh",
+    "scripts/build-lock.sh",
+    "scripts/pdfium.sh",
+    "scripts/sync-labels.sh",
+    "mobile/android/gradlew",
+    "mobile/android/gradle/wrapper/gradle-wrapper.properties",
+    "toolchain/models.toml",
+    "tools/gates/common.py",
+    "tools/tests/conftest.py",
+    "tools/pr_bot.py",
+    "tools/select_rules.py",
+    "tools/check_hardening.py",
+    "release/main.pub",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "GEMINI.md",
+    ".agents/skills/x/SKILL.md",
+    ".claude/skills/x/SKILL.md",
+    "tools/agent_files/x.md",
+    "docs/contribute/optimize-for-your-hardware.md",
+    ".cursorrules",
+    ".windsurfrules",
+    ".clinerules",
+    ".aider.conf.yml",
+    ".aiderignore",
+]
+
+
+def test_every_agent_config_rule_is_exclusively_maintainer_owned_in_codeowners():
+    for regex, what in agent_config.RULES:
+        assert any(regex.search(p) for p in AGENT_CONFIG_SAMPLES), f"no sample covers agent_config rule: {what}"
+    overridden = REAL.replace(f"/engine/backends/cuda/                     {M}", "/engine/backends/cuda/ @someone")
+    for path in AGENT_CONFIG_SAMPLES:
+        assert agent_config.classify(path), f"{path} not classified by agent_config"
+        assert owners(REAL, path) == [M], f"{path} not exclusively owned by {M}"
+        assert owners(overridden, path) == [M], f"{path} lost maintainer ownership under backend owner"

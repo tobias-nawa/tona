@@ -68,6 +68,19 @@ def test_lowering_the_floor_fails_against_the_base():
     assert coverage_gate.judge_total({"cpp": 36.0, "python": 70.0}, floor, {"python": 70.0})[0] == []
 
 
+def test_deleting_a_language_key_from_floor_fails():
+    base = {"cpp": 40.0, "python": 70.0}
+    problems, _ = coverage_gate.judge_total({"python": 70.0}, {"python": 70.0}, base)
+    assert problems == ["cpp: missing from tools/gates/coverage-floor.json"]
+    problems, _ = coverage_gate.judge_total({"cpp": 40.0, "python": 70.0}, {"python": 70.0}, None)
+    assert problems == ["cpp: missing from tools/gates/coverage-floor.json"]
+    problems, _ = coverage_gate.judge_total({"cpp": 40.0, "python": 70.0}, {}, base)
+    assert problems == [
+        "cpp: missing from tools/gates/coverage-floor.json",
+        "python: missing from tools/gates/coverage-floor.json",
+    ]
+
+
 def test_floor_on_base_reads_the_file_of_the_base_commit(repo, monkeypatch):
     monkeypatch.setattr(coverage_gate, "ROOT", repo)
     write(repo, coverage_gate.FLOOR_FILE, json.dumps(FLOOR))

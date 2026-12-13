@@ -47,8 +47,14 @@ platform() {
         *) return ;;
     esac
     case "$lower" in *.md) return ;; esac
-    case "$lower" in *win32* | *windows* | *msvc* | *.ps1) on[windows]=true ;; esac
-    case "$lower" in *macos* | *darwin* | *apple* | *.mm) on[macos]=true ;; esac
+    case "$lower" in
+        *win32* | *windows* | *msvc* | *_win.* | *_win_* | *.ps1 | *.manifest | engine/apps/tona_bench.cpp)
+            on[windows]=true ;;
+    esac
+    case "$lower" in
+        *macos* | *darwin* | *apple* | *_mac.* | *.mm | engine/base/io/uring_pread.cpp | engine/apps/tona_bench.cpp | engine/apps/tona_width_nll.cpp | engine/cpu/experts/experts_unsupported.cpp)
+            on[macos]=true ;;
+    esac
     case "$f" in CMakeLists.txt | */CMakeLists.txt | *.cmake | CMakePresets.json) on[windows]=true on[macos]=true ;; esac
 }
 
