@@ -324,15 +324,21 @@ async function ensureChat() {
   if (current) {
     return current;
   }
-  openSeq += 1;
+  const seq = ++openSeq;
   openAbort?.abort();
   openAbort = null;
   const chat = await api.createChat();
-  current = chat.id;
   list.upsert(chat);
+  if (seq !== openSeq) {
+    return null;
+  }
+  current = chat.id;
   list.select(chat.id);
   view.show(chat);
   await canvas.open(chat.id, chat.title);
+  if (seq !== openSeq) {
+    return null;
+  }
   return chat.id;
 }
 

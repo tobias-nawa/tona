@@ -61,9 +61,28 @@ internal class AuthCoordinator(
         }
     }
 
+    fun observeRevocations() {
+        host.scope.launch {
+            store.authRevokedEvents.collect {
+                handleAuthRevoked()
+            }
+        }
+    }
+
     private fun handleAuthRevoked() {
         host.client = null
         host.cancelSessionJobs()
+        syncEngine.attachTransport(null)
+        syncEngine.setOfflineOverride(null)
+        host.state.update {
+            TonaStateReducers.clearWorkspaceFields(it).copy(
+                isInitializing = false,
+                showOnboarding = true,
+                offlineDemo = false,
+                authRevoked = true,
+            )
+        }
+        if (enableNsdDiscovery) startDiscovery()
     }
 
     fun startDiscovery() {

@@ -195,36 +195,45 @@ export function appendSourceMarkdown(text, name, id) {
   return `${trimmed}\n\n## Attachments\n\n${bullet}\n`;
 }
 
+async function attachSingleFileToNote(file, targetPath, ctx, isCurrent) {
+  if (!isCurrent()) return false;
+  ctx.setStatus(t("drop.attaching", { name: file.name }));
+  const src = await ctx.uploadSource(file);
+  if (!isCurrent()) return false;
+  if (ctx.isDirtyEdit()) {
+    ctx.appendEditor(appendSourceMarkdown(ctx.getEditor(), src.name || file.name, src.id));
+    return true;
+  }
+  const updated = await ctx.attachSource(targetPath, src.id);
+  if (!isCurrent()) return false;
+  ctx.onAttached(updated);
+  return true;
+}
+
 // attachFilesToNote uploads dropped files to Sources and links each to the open note (preserving unsaved edits).
 export async function attachFilesToNote(files, ctx) {
   const audio = files.find((f) => ctx.isAudio(f));
   if (audio && ctx.onAudio) {
     ctx.onAudio(audio);
     files = files.filter((f) => f !== audio);
-    if (files.length === 0) {
-      return;
-    }
+    if (files.length === 0) return;
   }
   const page = ctx.getPage();
   if (!page) {
     ctx.notice(t("drop.open_page_first"));
     return;
   }
+  const targetPath = page.path;
+  const isCurrent = () => (ctx.isCurrent ? ctx.isCurrent() : ctx.getPage()?.path === targetPath);
   try {
     ctx.notice("");
     for (const file of files) {
-      ctx.setStatus(t("drop.attaching", { name: file.name }));
-      const src = await ctx.uploadSource(file);
-      if (ctx.isDirtyEdit()) {
-        ctx.appendEditor(appendSourceMarkdown(ctx.getEditor(), src.name || file.name, src.id));
-      } else {
-        ctx.onAttached(await ctx.attachSource(page.path, src.id));
-      }
+      if (!(await attachSingleFileToNote(file, targetPath, ctx, isCurrent))) return;
     }
-    if (!ctx.isDirtyEdit()) {
+    if (isCurrent() && !ctx.isDirtyEdit()) {
       ctx.setStatus(t(files.length === 1 ? "drop.attached_one" : "drop.attached_other", { count: files.length }));
     }
   } catch (err) {
-    ctx.fail(err);
+    if (isCurrent()) ctx.fail(err);
   }
 }

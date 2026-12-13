@@ -10096,6 +10096,141 @@
         <target>Lösche die Suche oder wechsle zurück zu Alle Themen.</target>
       </segment>
     </unit>
+    <unit id="knowledge.kind_org">
+      <notes>
+        <note category="context">Singular entity kind badge for an organization in the knowledge graph.</note>
+      </notes>
+      <segment>
+        <source>Organization</source>
+        <target>Organisation</target>
+      </segment>
+    </unit>
+    <unit id="knowledge.kind_person">
+      <notes>
+        <note category="context">Singular entity kind badge for a person in the knowledge graph.</note>
+      </notes>
+      <segment>
+        <source>Person</source>
+        <target>Person</target>
+      </segment>
+    </unit>
+    <unit id="knowledge.kind_system">
+      <notes>
+        <note category="context">Singular entity kind badge for a system or project in the knowledge graph.</note>
+      </notes>
+      <segment>
+        <source>System / Project</source>
+        <target>System / Projekt</target>
+      </segment>
+    </unit>
+    <unit id="knowledge.kind_decision">
+      <notes>
+        <note category="context">Singular entity kind badge for a decision in the knowledge graph.</note>
+      </notes>
+      <segment>
+        <source>Decision</source>
+        <target>Entscheidung</target>
+      </segment>
+    </unit>
+    <unit id="knowledge.kind_topic">
+      <notes>
+        <note category="context">Singular fallback entity kind badge for a generic topic in the knowledge graph.</note>
+      </notes>
+      <segment>
+        <source>Topic</source>
+        <target>Thema</target>
+      </segment>
+    </unit>
+    <unit id="knowledge.source_note">
+      <notes>
+        <note category="context">Source type label in the knowledge graph inspector for a note.</note>
+      </notes>
+      <segment>
+        <source>Note</source>
+        <target>Notiz</target>
+      </segment>
+    </unit>
+    <unit id="knowledge.source_document">
+      <notes>
+        <note category="context">Source type label in the knowledge graph inspector for a document.</note>
+      </notes>
+      <segment>
+        <source>Document</source>
+        <target>Dokument</target>
+      </segment>
+    </unit>
+    <unit id="knowledge.source_chat">
+      <notes>
+        <note category="context">Source type label in the knowledge graph inspector for a chat.</note>
+      </notes>
+      <segment>
+        <source>Chat</source>
+        <target>Chat</target>
+      </segment>
+    </unit>
+    <unit id="knowledge.source_source">
+      <notes>
+        <note category="context">Source type label in the knowledge graph inspector for a workspace source.</note>
+      </notes>
+      <segment>
+        <source>Source</source>
+        <target>Quelle</target>
+      </segment>
+    </unit>
+    <unit id="knowledge.source_audio">
+      <notes>
+        <note category="context">Source type label in the knowledge graph inspector for an audio transcript.</note>
+      </notes>
+      <segment>
+        <source>Audio</source>
+        <target>Audio</target>
+      </segment>
+    </unit>
+    <unit id="knowledge.source_count_one">
+      <notes>
+        <note category="context">Singular source count suffix on knowledge graph cards and index rows.</note>
+      </notes>
+      <segment>
+        <source>1 source</source>
+        <target>1 Quelle</target>
+      </segment>
+    </unit>
+    <unit id="knowledge.source_count_other">
+      <notes>
+        <note category="context">Plural source count suffix on knowledge graph cards and index rows.</note>
+      </notes>
+      <segment>
+        <source>{count} sources</source>
+        <target>{count} Quellen</target>
+      </segment>
+    </unit>
+    <unit id="knowledge.edge_related">
+      <notes>
+        <note category="context">Fallback edge relation pill label when an edge in the knowledge graph has no label.</note>
+      </notes>
+      <segment>
+        <source>related</source>
+        <target>verbunden</target>
+      </segment>
+    </unit>
+    <unit id="knowledge.index_empty_filter">
+      <notes>
+        <note category="context">Empty state message in the knowledge graph index list when no topics match the active filter.</note>
+      </notes>
+      <segment>
+        <source>No topics match this filter.</source>
+        <target>Keine Themen entsprechen diesem Filter.</target>
+      </segment>
+    </unit>
+    <unit id="knowledge.index_empty">
+      <notes>
+        <note category="context">Empty state message in the knowledge graph index list when no topics exist yet.</note>
+      </notes>
+      <segment>
+        <source>No knowledge topics yet. Add notes, documents, or chats, then rebuild.</source>
+        <target>Noch keine Themen im Wissensgraph. Füge Notizen, Dokumente oder Chats hinzu und baue ihn neu auf.</target>
+      </segment>
+    </unit>
     <unit id="canvas.chart_unavailable">
       <notes>
         <note category="context">Fallback notice inside a Canvas chart card when chart data is missing.</note>

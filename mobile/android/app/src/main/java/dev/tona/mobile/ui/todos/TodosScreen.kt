@@ -66,6 +66,7 @@ import dev.tona.mobile.data.TodoItem
 import dev.tona.mobile.data.TodoViewFilter
 import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.data.TonaUiState
+import dev.tona.mobile.data.WorkspaceCoordinator
 import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.components.TonaSegmentedControl
 import dev.tona.mobile.ui.theme.TonaTheme
@@ -189,8 +190,9 @@ private fun TodosGroupedList(
     val colors = TonaTheme.colors
     val todayLabel = stringResource(R.string.today)
     val upcomingLabel = stringResource(R.string.upcoming)
-    val groups = remember(state.todos, state.todoView, todayLabel, upcomingLabel) {
-        groupTodos(state.todos, state.todoView, todayLabel, upcomingLabel)
+    val generalLabel = stringResource(R.string.todo_list_general)
+    val groups = remember(state.todos, state.todoView, todayLabel, upcomingLabel, generalLabel) {
+        groupTodos(state.todos, state.todoView, todayLabel, upcomingLabel, generalLabel)
     }
     LazyColumn(
         modifier = modifier,
@@ -237,6 +239,7 @@ internal fun groupTodos(
     filter: TodoViewFilter,
     todayLabel: String,
     upcomingLabel: String,
+    generalLabel: String = WorkspaceCoordinator.CANONICAL_DEFAULT_LIST,
 ): List<Pair<String?, List<TodoItem>>> =
     when (filter) {
         TodoViewFilter.TODAY -> listOf(null to todos.filter { isTodayOrOverdueBucket(it.bucket) })
@@ -247,7 +250,10 @@ internal fun groupTodos(
                 upcomingLabel to open.filter { !isTodayOrOverdueBucket(it.bucket) },
             )
         }
-        TodoViewFilter.LISTS -> todos.groupBy { it.listName }.entries.map { it.key to it.value }
+        TodoViewFilter.LISTS -> todos
+            .groupBy { it.listName.ifBlank { WorkspaceCoordinator.CANONICAL_DEFAULT_LIST } }
+            .entries
+            .map { (listKey, items) -> displayTodoListName(listKey, generalLabel) to items }
     }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -297,7 +303,8 @@ private fun TodoListRow(
                     Text(item.due, color = colors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (viewFilter != TodoViewFilter.LISTS && item.listName.isNotBlank()) {
-                    Text(item.listName, color = colors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val listDisplay = displayTodoListName(item.listName, stringResource(R.string.todo_list_general))
+                    Text(listDisplay, color = colors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (item.pendingSync) {
                     Text(stringResource(R.string.pending_sync_badge), color = colors.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)

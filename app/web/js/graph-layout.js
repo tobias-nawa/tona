@@ -1,28 +1,41 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Deterministic non-overlapping card layout, kind metadata, and filtering for the Knowledge Graph (#638).
+import { t } from "./i18n.js";
 
-export const KIND_LABELS = {
-  org: "Organization",
-  person: "Person",
-  system: "System / Project",
-  decision: "Decision",
-  topic: "Topic",
+const KIND_KEYS = {
+  org: "knowledge.kind_org",
+  person: "knowledge.kind_person",
+  system: "knowledge.kind_system",
+  decision: "knowledge.kind_decision",
+  topic: "knowledge.kind_topic",
 };
 
-export const SOURCE_KIND_LABELS = {
-  note: "Note",
-  document: "Document",
-  chat: "Chat",
-  source: "Source",
-  audio: "Audio",
+const SOURCE_KIND_KEYS = {
+  note: "knowledge.source_note",
+  document: "knowledge.source_document",
+  chat: "knowledge.source_chat",
+  source: "knowledge.source_source",
+  audio: "knowledge.source_audio",
 };
+
+export function kindLabel(kind) {
+  const key = KIND_KEYS[kind];
+  if (key) return t(key);
+  return kind || t("knowledge.kind_topic");
+}
+
+export function sourceKindLabel(kind) {
+  const key = SOURCE_KIND_KEYS[kind];
+  if (key) return t(key);
+  return kind || t("knowledge.source_source");
+}
 
 export const CARD_HEIGHT = 52;
 
 export function truncateText(s, maxLen) {
-  const t = (s || "").trim();
-  return t.length > maxLen ? `${t.slice(0, maxLen - 1)}…` : t;
+  const text = (s || "").trim();
+  return text.length > maxLen ? `${text.slice(0, maxLen - 1)}…` : text;
 }
 
 export function cardWidth(name) {
@@ -32,7 +45,7 @@ export function cardWidth(name) {
 
 export function sourceCountLabel(n) {
   const count = Number(n) || 0;
-  return count === 1 ? "1 source" : `${count} sources`;
+  return count === 1 ? t("knowledge.source_count_one") : t("knowledge.source_count_other", { count });
 }
 
 export function filterEntities(entities, edges, filterKind, query) {
@@ -44,7 +57,7 @@ export function filterEntities(entities, edges, filterKind, query) {
     if (!q) {
       return true;
     }
-    const kindLbl = KIND_LABELS[e.kind] || e.kind || "";
+    const kindLbl = kindLabel(e.kind);
     const hay = `${e.name || ""} ${e.summary || ""} ${kindLbl}`.toLowerCase();
     return hay.includes(q);
   });
@@ -335,7 +348,7 @@ export function computeEdgeGeometry(edges, pos) {
     const my = (a.y + b.y) / 2 - baseBend;
     let lx = (a.x + 2 * mx + b.x) / 4;
     let ly = (a.y + 2 * my + b.y) / 4;
-    const label = truncateText(e.label || "related", 22);
+    const label = truncateText(e.label || t("knowledge.edge_related"), 22);
     const pillW = Math.max(48, Math.round(label.length * 6.4 + 14));
     for (let step = 0; step < 6; step++) {
       if (!labelCollides(lx, ly, pillW, placedLabels)) {

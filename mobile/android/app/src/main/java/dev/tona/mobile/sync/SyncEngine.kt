@@ -11,6 +11,7 @@ import dev.tona.mobile.data.TonaApiException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,6 +49,7 @@ class SyncEngine(
     private var transport: SyncTransport? = null
 
     private val transportGeneration = AtomicLong(0L)
+    private var inFlightOpIds: Set<String> = emptySet()
 
     private val _snapshot = MutableStateFlow(WorkspaceSnapshot())
     val snapshot: StateFlow<WorkspaceSnapshot> = _snapshot.asStateFlow()
@@ -82,6 +84,7 @@ class SyncEngine(
 
     suspend fun clearLocalWorkspace() = stateMutex.withLock {
         transportGeneration.incrementAndGet()
+        inFlightOpIds = emptySet()
         withContext(ioDispatcher) { store.clear() }
         loaded = true
         val empty = WorkspaceSnapshot()
@@ -147,7 +150,7 @@ class SyncEngine(
         body: String,
         versionIndex: Int,
     ) = mutateSnapshot { cur ->
-        SyncMutations.saveNote(cur, note, body, versionIndex, clockMs()) to Unit
+        SyncMutations.saveNote(cur, note, body, versionIndex, clockMs(), inFlightOpIds) to Unit
     }
 
     suspend fun queueUpload(
@@ -268,33 +271,35 @@ class SyncEngine(
         var mergedConflicts = _status.value.conflictCopies
         var batchCap = MAX_PUSH_BATCH_SIZE
         while (isCurrentGeneration(gen)) {
-            val snap = _snapshot.value
-            if (snap.outbox.isEmpty()) break
-            val batch = SyncWireMappers.selectPushBatch(snap.clientId, snap.outbox, batchCap, MAX_PUSH_BATCH_BYTES)
+            val (clientId, batch) = selectPushBatchLocked(gen, batchCap) ?: break
             if (batch.size == 1 &&
-                SyncWireMappers.encodedPushBodyByteSize(snap.clientId, batch) > MAX_SERVER_PUSH_BODY_BYTES
+                SyncWireMappers.encodedPushBodyByteSize(clientId, batch) > MAX_SERVER_PUSH_BODY_BYTES
             ) {
                 quarantineOutboxOp(batch.single(), "Operation exceeds 4 MiB push limit", gen)
                 batchCap = MAX_PUSH_BATCH_SIZE
                 continue
             }
-            val resp = try {
-                activeTransport.pushSync(snap.clientId, batch)
-            } catch (err: TonaApiException) {
-                if (err.code != HTTP_PAYLOAD_TOO_LARGE) throw err
-                if (batch.size > 1) {
-                    batchCap = (batch.size / 2).coerceAtLeast(1)
-                } else {
-                    quarantineOutboxOp(batch.single(), err.message.orEmpty().ifBlank { "HTTP 413 payload too large" }, gen)
-                    batchCap = MAX_PUSH_BATCH_SIZE
+            val outcome = try {
+                val resp = try {
+                    activeTransport.pushSync(clientId, batch)
+                } catch (err: TonaApiException) {
+                    if (err.code != HTTP_PAYLOAD_TOO_LARGE) throw err
+                    if (batch.size > 1) {
+                        batchCap = (batch.size / 2).coerceAtLeast(1)
+                    } else {
+                        quarantineOutboxOp(batch.single(), err.message.orEmpty().ifBlank { "HTTP 413 payload too large" }, gen)
+                        batchCap = MAX_PUSH_BATCH_SIZE
+                    }
+                    continue
                 }
-                continue
+                val now = clockMs()
+                mutateForSync(gen, durable = true) { cur ->
+                    val applied = SyncMutations.applyPushBatch(cur, batch, resp, now)
+                    applied.snapshot to applied
+                } ?: break
+            } finally {
+                withContext(NonCancellable) { stateMutex.withLock { inFlightOpIds = emptySet() } }
             }
-            val now = clockMs()
-            val outcome = mutateForSync(gen, durable = true) { cur ->
-                val applied = SyncMutations.applyPushBatch(cur, batch, resp, now)
-                applied.snapshot to applied
-            } ?: break
             if (outcome.conflicts.isNotEmpty() || outcome.rejectedNotices.isNotEmpty()) {
                 mergedConflicts = (mergedConflicts + outcome.conflicts).distinct()
                 _status.update {
@@ -308,6 +313,18 @@ class SyncEngine(
         }
         return mergedConflicts
     }
+
+    private suspend fun selectPushBatchLocked(gen: Long, batchCap: Int): Pair<String, List<SyncOperation>>? =
+        stateMutex.withLock {
+            if (!isCurrentGeneration(gen)) return@withLock null
+            val snap = _snapshot.value
+            if (snap.outbox.isEmpty()) return@withLock null
+            val chosen = SyncWireMappers.selectPushBatch(snap.clientId, snap.outbox, batchCap, MAX_PUSH_BATCH_BYTES)
+            val oversized = chosen.size == 1 &&
+                SyncWireMappers.encodedPushBodyByteSize(snap.clientId, chosen) > MAX_SERVER_PUSH_BODY_BYTES
+            inFlightOpIds = if (oversized) emptySet() else chosen.map { it.opId }.toSet()
+            snap.clientId to chosen
+        }
 
     private suspend fun flushPendingUploads(activeTransport: SyncTransport, gen: Long): Exception? {
         val queue = _snapshot.value.pendingUploads

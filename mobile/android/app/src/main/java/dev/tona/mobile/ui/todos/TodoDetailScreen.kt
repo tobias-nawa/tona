@@ -69,6 +69,7 @@ import dev.tona.mobile.R
 import dev.tona.mobile.data.TodoItem
 import dev.tona.mobile.data.TodoStep
 import dev.tona.mobile.data.TonaAppViewModel
+import dev.tona.mobile.data.WorkspaceCoordinator
 import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.components.HostOnlyDisabledNotice
 import dev.tona.mobile.ui.theme.TonaTheme
@@ -243,9 +244,9 @@ private fun TodoPropertyStrip(
         "$nextWeekLabel ($nextWeekIso)" to (nextWeekIso to "week"),
         noDueLabel to ("" to "none"),
     )
-    val defaultList = stringResource(R.string.todo_list_general)
-    val listOptions = remember(availableLists, item.listName, defaultList) {
-        (listOf(defaultList, item.listName) + availableLists).filter { it.isNotBlank() }.distinct()
+    val defaultListLabel = stringResource(R.string.todo_list_general)
+    val listOptions = remember(availableLists, item.listName, defaultListLabel) {
+        todoListMenuOptions(availableLists, item.listName, defaultListLabel)
     }
     val dueDisplay = item.due.ifBlank { noDueLabel }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -260,12 +261,28 @@ private fun TodoPropertyStrip(
         )
         PropertyChipMenu(
             icon = Icons.Outlined.Folder,
-            label = item.listName.ifBlank { defaultList },
-            options = listOptions,
-            onSelect = { onUpdate(item.copy(listName = it)) },
+            label = displayTodoListName(item.listName, defaultListLabel),
+            options = listOptions.map { it.first },
+            onSelect = { selected ->
+                val canonical = listOptions.firstOrNull { it.first == selected }?.second ?: return@PropertyChipMenu
+                onUpdate(item.copy(listName = canonical))
+            },
         )
     }
 }
+
+internal fun displayTodoListName(raw: String, generalLabel: String): String =
+    if (raw.isBlank() || raw == WorkspaceCoordinator.CANONICAL_DEFAULT_LIST) generalLabel else raw
+
+internal fun todoListMenuOptions(
+    availableLists: List<String>,
+    currentList: String,
+    generalLabel: String,
+): List<Pair<String, String>> =
+    (listOf(WorkspaceCoordinator.CANONICAL_DEFAULT_LIST, currentList) + availableLists)
+        .map { it.ifBlank { WorkspaceCoordinator.CANONICAL_DEFAULT_LIST } }
+        .distinct()
+        .map { canonical -> displayTodoListName(canonical, generalLabel) to canonical }
 
 @Composable
 private fun PropertyChipMenu(

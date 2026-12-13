@@ -96,13 +96,17 @@ export class Notes {
   }
 
   handleDrop(files) {
+    const seq = this.loadSeq, targetPath = this.page ? this.page.path : "";
+    const isCurrent = () => seq === this.loadSeq && Boolean(this.page) && this.page.path === targetPath;
     return attachFilesToNote(files, {
-      isAudio: isAudioFile, onAudio: this.onAudioFile, getPage: () => this.page,
+      isAudio: isAudioFile, onAudio: this.onAudioFile, getPage: () => this.page, isCurrent,
       isDirtyEdit: () => this.editing && this.dirty, getEditor: () => $("note-editor").value,
-      appendEditor: (next) => { $("note-editor").value = next; this.edited(); },
+      appendEditor: (next) => { if (!isCurrent()) return; $("note-editor").value = next; this.edited(); },
       uploadSource: (f) => sourcesApi.upload(f), attachSource: (p, id) => api.attachSource(p, id),
-      onAttached: (pg) => { this.page = pg; this.dirty = false; this.render(); this.versions(); },
-      notice: (m) => this.notice(m), setStatus: (m) => { $("note-status").textContent = m; }, fail: (e) => this.fail(e),
+      onAttached: (pg) => { if (!isCurrent()) return; this.page = pg; this.dirty = false; this.render(); this.versions(); },
+      notice: (m) => { if (!targetPath || isCurrent()) this.notice(m); },
+      setStatus: (m) => { if (isCurrent()) $("note-status").textContent = m; },
+      fail: (e) => { if (!targetPath || isCurrent()) this.fail(e); },
     });
   }
 
@@ -270,11 +274,17 @@ export class Notes {
 
   async toggleScope() {
     if (!this.page) return;
+    const seq = this.loadSeq, targetPath = this.page.path;
     try {
-      this.page = await api.setScope(this.page.path, this.page.scope === "local" ? "shared" : "local");
-      syncScopeButton("note-scope", "note-scope-label", this.page.scope === "local", "note");
+      const updated = await api.setScope(targetPath, this.page.scope === "local" ? "shared" : "local");
+      if (seq === this.loadSeq && this.page && this.page.path === targetPath) {
+        this.page = updated;
+        syncScopeButton("note-scope", "note-scope-label", updated.scope === "local", "note");
+      }
       await this.loadTree();
-    } catch (err) { this.fail(err); }
+    } catch (err) {
+      if (seq === this.loadSeq && this.page && this.page.path === targetPath) this.fail(err);
+    }
   }
 
   // rows fills the two link rows at the bottom: pages under this page, and pages that link here.
@@ -309,7 +319,9 @@ export class Notes {
 
   // done leaves the editor, asking what to do with unsaved changes.
   async done() {
-    if (!(await this.settle())) return;
+    const seq = this.loadSeq, targetPath = this.page ? this.page.path : "";
+    if (!(await this.settle()) || this.dirty) return;
+    if (seq !== this.loadSeq || !this.page || this.page.path !== targetPath) return;
     this.editing = false;
     this.render();
   }
@@ -359,16 +371,17 @@ export class Notes {
   }
 
   async restoreVersion(v) {
-    if (!this.page || !(await this.settle())) {
-      return;
-    }
+    if (!this.page || !(await this.settle())) return;
+    const seq = this.loadSeq, targetPath = this.page.path;
     try {
-      this.page = await api.restore(this.page.path, v.id);
+      const updated = await api.restore(targetPath, v.id);
+      if (seq !== this.loadSeq || !this.page || this.page.path !== targetPath) return;
+      this.page = updated;
       this.versionHistory.close(false);
       this.render();
       await this.versions();
     } catch (err) {
-      this.fail(err);
+      if (seq === this.loadSeq && this.page && this.page.path === targetPath) this.fail(err);
     }
   }
 
@@ -377,9 +390,7 @@ export class Notes {
   }
 
   async create() {
-    if (!(await this.settle())) {
-      return;
-    }
+    if (!(await this.settle())) return;
     const sel = this.page ? this.page.path : "";
     const a = await askName({ title: t("notes.new_page"), button: t("common.create"), name: "", parents: this.tree, selected: sel });
     if (!a) return;
@@ -387,9 +398,7 @@ export class Notes {
       const page = await api.create(a.parent, a.name, "");
       await this.loadTree();
       await this.load(page.path, true);
-    } catch (err) {
-      this.fail(err);
-    }
+    } catch (err) { this.fail(err); }
   }
 
   async rename() {
@@ -411,9 +420,7 @@ export class Notes {
       const { path } = await call();
       await this.loadTree();
       await this.load(path);
-    } catch (err) {
-      this.fail(err);
-    }
+    } catch (err) { this.fail(err); }
   }
 
   kids() {
@@ -421,24 +428,18 @@ export class Notes {
   }
 
   async remove() {
-    if (!(await this.settle())) {
-      return;
-    }
+    if (!(await this.settle())) return;
     const n = this.kids();
     const text = n > 0
       ? t(n === 1 ? "notes.delete_with_children_one" : "notes.delete_with_children_other", { count: n })
       : t("notes.delete_single");
-    if (!(await confirmDelete(text))) {
-      return;
-    }
+    if (!(await confirmDelete(text))) return;
     try {
       await api.remove(this.page.path, n > 0);
       this.clear();
       await this.loadTree();
       this.screen("notes");
-    } catch (err) {
-      this.fail(err);
-    }
+    } catch (err) { this.fail(err); }
   }
 
   // reopen redraws the tree and the open page after an undo or a restore changed the pages.
@@ -454,21 +455,15 @@ export class Notes {
   }
 
   async undo() {
-    if (!(await this.settle())) {
-      return;
-    }
+    if (!(await this.settle())) return;
     try {
       await api.undo();
       await this.reopen();
-    } catch (err) {
-      this.fail(err.status === 404 ? new Error(t("notes.nothing_to_undo")) : err);
-    }
+    } catch (err) { this.fail(err.status === 404 ? new Error(t("notes.nothing_to_undo")) : err); }
   }
 
   async history() {
-    if (!(await this.settle())) {
-      return;
-    }
+    if (!(await this.settle())) return;
     const dialog = $("note-history-dialog");
     const actions = {
       undo: async () => this.act(() => api.undo()),
@@ -481,9 +476,7 @@ export class Notes {
     try {
       await this.drawJournal();
       dialog.showModal();
-    } catch (err) {
-      this.fail(err);
-    }
+    } catch (err) { this.fail(err); }
   }
 
   async act(call) {

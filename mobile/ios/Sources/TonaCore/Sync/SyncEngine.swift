@@ -232,9 +232,13 @@ public actor SyncEngine {
         let envelopeBytes = (try? encoder.encode(SyncPushRequest(clientID: clientID, ops: [])).count) ?? 64
         var totalBytes = envelopeBytes
         var batch: [SyncOperation] = []
+        var seenNotePaths: Set<String> = []
         batch.reserveCapacity(candidates.count)
 
         for op in candidates {
+            if op.kind == .noteSave && !seenNotePaths.insert(op.entityID).inserted {
+                break
+            }
             let opBytes = (try? encoder.encode(op).count) ?? 0
             let separatorBytes = batch.isEmpty ? 0 : 1
             if !batch.isEmpty && totalBytes + separatorBytes + opBytes > maxBytes {
@@ -259,12 +263,13 @@ public actor SyncEngine {
     }
 
     private func pushPendingOutbox(using activeTransport: SyncTransportProtocol, generation: UInt64) async throws -> String? {
-        let clientID = await store.clientID()
         var firstError: String?
         while isCurrentGeneration(generation) {
-            let ops = await store.outbox()
-            guard !ops.isEmpty, isCurrentGeneration(generation) else { break }
-            let initialBatch = Self.nextPushBatch(from: ops, clientID: clientID)
+            let (clientID, initialBatch) = await store.beginPushBatch()
+            guard !initialBatch.isEmpty, isCurrentGeneration(generation) else {
+                await store.setInFlightOutboxOpIDs([])
+                break
+            }
             let outcome = try await pushBatchWithSplitting(
                 initialBatch,
                 clientID: clientID,
@@ -289,16 +294,20 @@ public actor SyncEngine {
     ) async throws -> (madeProgress: Bool, nonFatalError: String?) {
         var batch = initialBatch
         while !batch.isEmpty && isCurrentGeneration(generation) {
+            await store.setInFlightOutboxOpIDs(Set(batch.map(\.opID)))
             do {
-                let pushResp = try await activeTransport.pushSyncOps(
-                    SyncPushRequest(clientID: clientID, ops: batch)
-                )
-                guard isCurrentGeneration(generation) else { return (false, nil) }
+                let pushResp = try await activeTransport.pushSyncOps(SyncPushRequest(clientID: clientID, ops: batch))
+                guard isCurrentGeneration(generation) else {
+                    await store.setInFlightOutboxOpIDs([])
+                    return (false, nil)
+                }
                 _ = try await store.recordPushResults(pushResp)
+                await store.setInFlightOutboxOpIDs([])
                 let remainingIDs = Set(await store.outbox().map(\.opID))
                 let removedAny = batch.contains(where: { !remainingIDs.contains($0.opID) })
                 return (removedAny, nil)
             } catch let apiError as TonaAPIError where apiError.statusCode == 413 {
+                await store.setInFlightOutboxOpIDs([])
                 if batch.count > 1 {
                     batch = Array(batch.prefix(max(1, batch.count / 2)))
                     continue
@@ -310,8 +319,12 @@ public actor SyncEngine {
                     return (true, reason)
                 }
                 return (false, nil)
+            } catch {
+                await store.setInFlightOutboxOpIDs([])
+                throw error
             }
         }
+        await store.setInFlightOutboxOpIDs([])
         return (false, nil)
     }
 

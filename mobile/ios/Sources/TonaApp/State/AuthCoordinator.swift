@@ -29,8 +29,8 @@ public final class AuthCoordinator: ObservableObject {
     public private(set) var client: TonaClientProtocol
     public let lockManager: BiometricLockManager
     public let bonjour: BonjourBrowser
+    public let sessionStore: SessionStoreProtocol
 
-    private let sessionStore: SessionStoreProtocol
     private var deferredDeepLinkURL: URL?
     private var cancellables: Set<AnyCancellable> = []
 

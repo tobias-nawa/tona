@@ -235,7 +235,10 @@ extension OfflineWorkspaceStore {
         let cleanPath = NotePage.stripLineFragment(path)
         let now = Date()
         let existing = state.notes[cleanPath]
-        let pendingOp = state.outbox.first { $0.kind == .noteSave && $0.entityID == cleanPath }
+        let queuedPendingOp = state.outbox.first {
+            $0.kind == .noteSave && $0.entityID == cleanPath && !inFlightOpIDs.contains($0.opID)
+        }
+        let pendingOp = queuedPendingOp ?? state.outbox.first { $0.kind == .noteSave && $0.entityID == cleanPath }
         if let existing, existing.deletedAt == nil, !existing.bodyLoaded, pendingOp == nil {
             throw OfflineWorkspaceError.noteBodyNotLoaded(path: cleanPath)
         }
@@ -289,14 +292,17 @@ extension OfflineWorkspaceStore {
         return 0
     }
 
-    /// Coalesces repeated offline edits to the same note into one pending op so the server
-    /// does not see a second save with the same stale base_rev and emit a spurious conflict copy.
+    /// Coalesces repeated offline edits to the same note into one queued op while leaving any
+    /// in-flight pushed op untouched so concurrent edits append after it and rebase on server rev.
     private func coalesceNoteSaveOutbox(_ op: SyncOperation) {
         var replaced = false
         var coalesced: [SyncOperation] = []
-        coalesced.reserveCapacity(state.outbox.count)
+        coalesced.reserveCapacity(state.outbox.count + 1)
         for existing in state.outbox {
-            if existing.kind == .noteSave && existing.entityID == op.entityID {
+            let canCoalesce = existing.kind == .noteSave
+                && existing.entityID == op.entityID
+                && !inFlightOpIDs.contains(existing.opID)
+            if canCoalesce {
                 if !replaced {
                     coalesced.append(op)
                     replaced = true

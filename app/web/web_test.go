@@ -119,10 +119,7 @@ func TestNotesLoadAndVersionsHaveSequenceGuards(t *testing.T) {
 }
 
 func TestWebUISavePreservationAndSequenceGuards(t *testing.T) {
-	checks := []struct {
-		file     string
-		snippets []string
-	}{
+	checks := []fileSnippetCheck{
 		{
 			file: "js/notes.js",
 			snippets: []string{
@@ -167,6 +164,60 @@ func TestWebUISavePreservationAndSequenceGuards(t *testing.T) {
 			},
 		},
 	}
+	assertEmbeddedFileSnippets(t, checks)
+}
+
+func TestAudit977WebUIGuardsAndGraphI18n(t *testing.T) {
+	checks := []fileSnippetCheck{
+		{
+			file: "js/notes.js",
+			snippets: []string{
+				"if (!(await this.settle()) || this.dirty) return;",
+				"const seq = this.loadSeq, targetPath = this.page ? this.page.path : \"\";",
+			},
+		},
+		{
+			file: "js/main.js",
+			snippets: []string{
+				"const seq = ++openSeq;",
+				"list.upsert(chat);",
+				"if (seq !== openSeq) {",
+			},
+		},
+		{
+			file: "js/chat.js",
+			snippets: []string{
+				"if (!id || gen !== this.switchGen) {",
+			},
+		},
+		{
+			file: "js/sources.js",
+			snippets: []string{
+				"this.loadSeq = 0;",
+				"const seq = ++this.loadSeq;",
+				"if (seq !== this.loadSeq) return;",
+			},
+		},
+		{
+			file: "js/graph-layout.js",
+			snippets: []string{
+				"export function kindLabel(kind)",
+				"export function sourceKindLabel(kind)",
+				"knowledge.source_count_one",
+				"knowledge.edge_related",
+			},
+		},
+	}
+	assertEmbeddedFileSnippets(t, checks)
+}
+
+type fileSnippetCheck struct {
+	file     string
+	snippets []string
+}
+
+func assertEmbeddedFileSnippets(t *testing.T, checks []fileSnippetCheck) {
+	t.Helper()
 	for _, tc := range checks {
 		raw, err := fs.ReadFile(Files, tc.file)
 		if err != nil {

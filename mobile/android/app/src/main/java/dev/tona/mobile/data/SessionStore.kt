@@ -7,6 +7,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -63,6 +66,13 @@ class SessionStore private constructor(
 
     @Volatile
     private var inMemorySession: StoredSession? = null
+
+    private val _authRevokedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val authRevokedEvents: SharedFlow<Unit> = _authRevokedEvents.asSharedFlow()
+
+    fun notifyAuthRevoked() {
+        _authRevokedEvents.tryEmit(Unit)
+    }
 
     constructor(context: Context) : this(
         appContext = context.applicationContext,

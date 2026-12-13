@@ -1,7 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Pure DOM and SVG renderers for the Knowledge Graph canvas, sidebar directory, and Index view (#638).
-import { CARD_HEIGHT, KIND_LABELS, sourceCountLabel, truncateText } from "./graph-layout.js";
+import { CARD_HEIGHT, kindLabel, sourceCountLabel, truncateText } from "./graph-layout.js";
+import { t } from "./i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -44,9 +45,7 @@ export function renderIndexList(host, entities, totalCount, selectedID, onSelect
   if (entities.length === 0) {
     const empty = document.createElement("p");
     empty.className = "muted";
-    empty.textContent = totalCount > 0
-      ? "No topics match this filter."
-      : "No knowledge topics yet. Add notes, documents, or chats, then rebuild.";
+    empty.textContent = t(totalCount > 0 ? "knowledge.index_empty_filter" : "knowledge.index_empty");
     host.append(empty);
     return;
   }
@@ -63,7 +62,7 @@ export function renderIndexList(host, entities, totalCount, selectedID, onSelect
     nm.textContent = ent.name;
     const kd = document.createElement("span");
     kd.className = "kg-index-kind";
-    kd.textContent = `${KIND_LABELS[ent.kind] || ent.kind} · ${sourceCountLabel(ent.source_count)}`;
+    kd.textContent = `${kindLabel(ent.kind)} · ${sourceCountLabel(ent.source_count)}`;
     top.append(nm, kd);
     const desc = document.createElement("div");
     desc.className = "kg-index-desc";
@@ -123,12 +122,13 @@ export function drawGraphSVG(svg, visible, edgeGeom, pos, { onToggleSelect, onHo
 }
 
 function buildNodeCard(ent, p, onToggleSelect, onHover) {
+  const kindLbl = kindLabel(ent.kind);
   const g = svgEl("g", {
     class: "kg-node",
     transform: `translate(${(p.x - p.w / 2).toFixed(1)}, ${(p.y - CARD_HEIGHT / 2).toFixed(1)})`,
     tabindex: "0",
     role: "button",
-    "aria-label": `${KIND_LABELS[ent.kind] || ent.kind}: ${ent.name}`,
+    "aria-label": `${kindLbl}: ${ent.name}`,
     "data-node-id": ent.id,
   });
   g.append(svgEl("rect", { class: "kg-node-card", width: p.w, height: CARD_HEIGHT, rx: 10 }));
@@ -136,7 +136,7 @@ function buildNodeCard(ent, p, onToggleSelect, onHover) {
   const title = svgEl("text", { class: "kg-node-title", x: 28, y: 24 });
   title.textContent = truncateText(ent.name, 26);
   const kind = svgEl("text", { class: "kg-node-kind", x: 28, y: 40 });
-  kind.textContent = `${KIND_LABELS[ent.kind] || ent.kind} · ${sourceCountLabel(ent.source_count)}`;
+  kind.textContent = `${kindLbl} · ${sourceCountLabel(ent.source_count)}`;
   g.append(title, kind);
 
   g.addEventListener("click", (ev) => {
