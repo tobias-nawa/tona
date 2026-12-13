@@ -10,6 +10,7 @@ public struct NoteDetailView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var workspaceVM: WorkspaceViewModel
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var page: NotePage?
     @State private var bodyText: String = ""
@@ -118,7 +119,12 @@ public struct NoteDetailView: View {
             await loadNote()
         }
         .onDisappear {
-            commitPendingEditOnExit()
+            commitPendingEdit(exitEditing: true)
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .inactive || newPhase == .background {
+                commitPendingEdit(exitEditing: false)
+            }
         }
         .onChange(of: appState.syncSnapshot) { _, _ in
             Task {
@@ -189,7 +195,7 @@ public struct NoteDetailView: View {
     }
 
     private func loadNote() async {
-        commitPendingEditOnExit()
+        commitPendingEdit(exitEditing: true)
         showHistory = false
         isEditing = false
         isBodyLoaded = false
@@ -214,7 +220,7 @@ public struct NoteDetailView: View {
         versionIndex = Double(max(0, versions.count - 1))
     }
 
-    private func commitPendingEditOnExit() {
+    private func commitPendingEdit(exitEditing: Bool) {
         guard isEditing, isBodyLoaded, let outgoingPage = page, bodyText != editBaselineText else {
             return
         }
@@ -224,16 +230,21 @@ public struct NoteDetailView: View {
         let syncRevToSave = outgoingPage.syncRev
         let textToSave = bodyText
         editBaselineText = textToSave
-        isEditing = false
+        if exitEditing {
+            isEditing = false
+        }
         let vm = workspaceVM
         Task {
-            _ = await vm.saveNotePage(
+            let saved = await vm.saveNotePage(
                 path: pathToSave,
                 name: nameToSave,
                 text: textToSave,
                 rev: revToSave,
                 syncRev: syncRevToSave
             )
+            if !exitEditing, let saved, page?.path == pathToSave {
+                page = saved
+            }
         }
     }
 

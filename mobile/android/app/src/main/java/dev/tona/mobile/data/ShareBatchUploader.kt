@@ -51,10 +51,22 @@ internal object ShareBatchUploader {
         },
     )
 
+    suspend fun wipeSessionAndWorkspace(
+        sessionStore: SessionStore,
+        syncEngine: SyncEngine,
+        onRevoked: () -> Unit = {},
+    ) {
+        sessionStore.clearSessionAsync()
+        syncEngine.attachTransport(null)
+        syncEngine.clearLocalWorkspace()
+        onRevoked()
+    }
+
     suspend fun <T> uploadWithOfflineFallback(
         items: List<T>,
         uploadItem: suspend (T) -> Unit,
         queueOffline: suspend (List<T>) -> Unit,
+        onAuthRevoked: suspend () -> Unit = {},
     ): ShareBatchResult {
         var failedAt = -1
         for (idx in items.indices) {
@@ -63,6 +75,9 @@ internal object ShareBatchUploader {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TonaApiException) {
+                if (e.code == 401 || e.code == 403) {
+                    onAuthRevoked()
+                }
                 if (e.code in NON_QUEUEABLE_HTTP_CODES) {
                     return ShareBatchResult.Failed(
                         uploadedCount = idx,

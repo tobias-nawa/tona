@@ -20,6 +20,7 @@ export class KnowledgeGraph {
     this.query = "";
     this.mode = null;
     this.selectedID = "";
+    this.selectSeq = 0;
     this.hoverID = "";
     this.view = { tx: 0, ty: 0, scale: 1 };
     this.vp = null;
@@ -153,6 +154,7 @@ export class KnowledgeGraph {
       this.data = { entities: [], edges: [], stats: { total: 0, edges: 0, by_kind: {} } };
     }
     if (this.selectedID && !(this.data.entities || []).some((e) => e.id === this.selectedID)) {
+      this.selectSeq += 1;
       this.selectedID = "";
       this.detail = null;
     }
@@ -187,6 +189,7 @@ export class KnowledgeGraph {
     this.notice("");
     try {
       this.data = await knowledgeApi.reset(false);
+      this.selectSeq += 1;
       this.selectedID = "";
       this.detail = null;
       this.chats.clear();
@@ -210,6 +213,7 @@ export class KnowledgeGraph {
   }
 
   async select(entityID) {
+    const seq = ++this.selectSeq;
     const nextID = entityID || "";
     this.selectedID = nextID;
     this.hoverID = "";
@@ -225,12 +229,16 @@ export class KnowledgeGraph {
       }
       return;
     }
+    let detail;
     try {
-      this.detail = await knowledgeApi.entity(nextID);
+      detail = await knowledgeApi.entity(nextID);
     } catch (err) {
+      if (seq !== this.selectSeq || this.selectedID !== nextID) return;
       this.notice(err.message || t("knowledge.err_topic"));
       return;
     }
+    if (seq !== this.selectSeq || this.selectedID !== nextID) return;
+    this.detail = detail;
     inspector.hidden = false;
     renderEntityInspector(this.detail, {
       onSelectEntity: (id) => this.select(id),

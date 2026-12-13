@@ -15,6 +15,7 @@ public struct TodoDetailView: View {
     @EnvironmentObject private var workspaceVM: WorkspaceViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
 
     public init(item: TodoItem) {
         self._item = State(initialValue: item)
@@ -98,6 +99,11 @@ public struct TodoDetailView: View {
         }
         .onDisappear {
             saveTitle()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .inactive || newPhase == .background {
+                saveTitle(normalizeField: false)
+            }
         }
     }
 
@@ -293,13 +299,17 @@ public struct TodoDetailView: View {
         .background(palette.sheet)
     }
 
-    private func saveTitle() {
+    private func saveTitle(normalizeField: Bool = true) {
         let trimmed = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != lastSavedTitle else { return }
-        item.title = trimmed
+        if normalizeField {
+            item.title = trimmed
+        }
         lastSavedTitle = trimmed
+        let todoID = item.id
+        let vm = workspaceVM
         Task {
-            _ = await workspaceVM.updateTodo(id: item.id, request: TodoUpdateRequest(title: trimmed))
+            _ = await vm.updateTodo(id: todoID, request: TodoUpdateRequest(title: trimmed))
         }
     }
 

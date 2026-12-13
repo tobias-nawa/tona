@@ -17,7 +17,7 @@ enum AppBootstrap {
     enum PreferenceKeys {
         static let language = "tona.mobile.language"
         static let appearance = "tona.mobile.appearance"
-        static let biometrics = "tona.mobile.biometrics"
+        static let biometrics = AppLockPolicy.biometricsPreferenceKey
     }
 
     static func buildInitialSetup(

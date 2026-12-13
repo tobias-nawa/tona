@@ -47,6 +47,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.tona.mobile.R
 import dev.tona.mobile.data.NoteItem
 import dev.tona.mobile.data.TonaAppViewModel
@@ -75,13 +78,16 @@ fun NoteDetailScreen(
     val latestNoteRef = remember(note.id) { mutableStateOf(note) }.apply { value = note }
     val latestMaxIdxRef = remember(note.id) { mutableIntStateOf(maxIdx) }.apply { intValue = maxIdx }
     val commitGuard = remember(note.id) { AtomicBoolean(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    fun commitPendingEdit() {
+    fun commitPendingEdit(exitEditing: Boolean = true) {
         val bodyToSave = draftBody
         if (!editing || bodyToSave == editBaselineBody) return
-        if (!commitGuard.compareAndSet(false, true)) return
+        if (exitEditing && !commitGuard.compareAndSet(false, true)) return
         editBaselineBody = bodyToSave
-        editing = false
+        if (exitEditing) {
+            editing = false
+        }
         viewModel.saveNoteBody(latestNoteRef.value.id, latestMaxIdxRef.intValue, bodyToSave)
     }
 
@@ -93,8 +99,17 @@ fun NoteDetailScreen(
     LaunchedEffect(note.id, versionIdx, currentVersion?.body) {
         if (!editing) draftBody = currentVersion?.body.orEmpty()
     }
-    DisposableEffect(note.id) {
-        onDispose { commitPendingEdit() }
+    DisposableEffect(lifecycleOwner, note.id) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                commitPendingEdit(exitEditing = false)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            commitPendingEdit(exitEditing = true)
+        }
     }
 
     Column(modifier = modifier.fillMaxSize().background(colors.sheet)) {

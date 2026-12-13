@@ -28,6 +28,7 @@ export class Sources {
     this.list = [];
     this.forgetDays = 0;
     this.selected = null;
+    this.pickSeq = 0;
     this.src = null;
     this.srcText = null;
     this.loaded = false;
@@ -142,14 +143,21 @@ export class Sources {
   }
 
   async pick(id) {
-    await this.act(async () => {
+    const seq = ++this.pickSeq;
+    this.notice("");
+    try {
       const src = await api.get(id);
+      if (seq !== this.pickSeq) return;
       const text = src.has_text ? (await api.text(id)).text : null;
+      if (seq !== this.pickSeq) return;
       this.selected = id;
       this.show1(src, text);
       this.draw();
       this.screen("source");
-    });
+    } catch (err) {
+      if (seq !== this.pickSeq) return;
+      this.notice(err.message || String(err));
+    }
   }
 
   show1(src, text) {
@@ -241,6 +249,7 @@ export class Sources {
     $("src-delete-dialog").close();
     await this.act(async () => {
       await api.remove(this.src.id);
+      this.pickSeq += 1;
       this.selected = null;
       this.src = null;
       this.srcText = null;

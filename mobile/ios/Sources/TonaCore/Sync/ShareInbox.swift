@@ -34,6 +34,8 @@ public struct ShareInboxItemMetadata: Codable, Equatable, Sendable {
 /// Writers place `<uuid>.bin` first and atomically write `<uuid>.json` last so readers
 /// only ingest complete payloads without contending on `workspace-state.json`.
 public enum ShareInbox: Sendable {
+    public static let appGroupID = OfflineWorkspaceStore.appGroupIdentifier
+
     public static func directoryURL(
         baseDirectory: URL = OfflineWorkspaceStore.defaultDirectoryURL()
     ) -> URL {
@@ -139,6 +141,48 @@ public enum ShareInbox: Sendable {
 extension OfflineWorkspaceStore {
     nonisolated public var shareInboxDirectoryURL: URL {
         ShareInbox.directoryURL(baseDirectory: directoryURL)
+    }
+
+    nonisolated public var shareStagingDirectoryURL: URL {
+        Self.shareStagingDirectoryURL(baseDirectory: directoryURL)
+    }
+
+    public static func shareStagingDirectoryURL(
+        baseDirectory: URL = defaultDirectoryURL()
+    ) -> URL {
+        baseDirectory.appendingPathComponent("share-staging", isDirectory: true)
+    }
+
+    /// Removes stale per-invocation staging subdirectories under `share-staging/` older than `maxAge`.
+    @discardableResult
+    public static func pruneStaleShareStaging(
+        baseDirectory: URL = defaultDirectoryURL(),
+        excluding activeDirectory: URL? = nil,
+        maxAge: TimeInterval = 3600,
+        now: Date = Date()
+    ) -> Int {
+        let stagingRoot = shareStagingDirectoryURL(baseDirectory: baseDirectory)
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: stagingRoot.path) else { return 0 }
+        let entries = (try? fm.contentsOfDirectory(
+            at: stagingRoot,
+            includingPropertiesForKeys: [.contentModificationDateKey, .creationDateKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        let excludedPath = activeDirectory?.standardizedFileURL.path
+        let cutoff = now.addingTimeInterval(-maxAge)
+        var removed = 0
+        for entry in entries {
+            if let excludedPath, entry.standardizedFileURL.path == excludedPath {
+                continue
+            }
+            let values = try? entry.resourceValues(forKeys: [.contentModificationDateKey, .creationDateKey])
+            let modified = values?.contentModificationDate ?? values?.creationDate ?? .distantPast
+            if modified <= cutoff, (try? fm.removeItem(at: entry)) != nil {
+                removed += 1
+            }
+        }
+        return removed
     }
 
     /// Moves completed `share-inbox/<uuid>.{json,bin}` items into `pendingUploads` and cleans up inbox files.

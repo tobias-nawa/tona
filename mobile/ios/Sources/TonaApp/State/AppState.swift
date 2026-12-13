@@ -19,7 +19,11 @@ public final class AppState: ObservableObject {
         didSet { UserDefaults.standard.set(appearance.rawValue, forKey: AppBootstrap.PreferenceKeys.appearance) }
     }
     @Published public var requireBiometrics: Bool {
-        didSet { UserDefaults.standard.set(requireBiometrics, forKey: AppBootstrap.PreferenceKeys.biometrics) }
+        didSet {
+            if !isUITesting {
+                AppLockPolicy.saveRequireBiometrics(requireBiometrics)
+            }
+        }
     }
 
     public let auth: AuthCoordinator
@@ -43,7 +47,7 @@ public final class AppState: ObservableObject {
             .flatMap(AppAppearance.init) ?? .system
         self.requireBiometrics = uiTesting
             ? false
-            : UserDefaults.standard.bool(forKey: AppBootstrap.PreferenceKeys.biometrics)
+            : AppLockPolicy.loadAndSyncRequireBiometrics()
 
         let setup = AppBootstrap.buildInitialSetup(
             sessionStore: sessionStore,
@@ -132,6 +136,12 @@ public final class AppState: ObservableObject {
 
     public func bootstrap() async {
         await sync.preloadStore()
+        if !isUITesting {
+            let baseDir = offlineStore.directoryURL
+            Task.detached(priority: .utility) {
+                OfflineWorkspaceStore.pruneStaleShareStaging(baseDirectory: baseDir)
+            }
+        }
         guard !showOnboarding, !lockManager.isLocked else { return }
 
         if isUITesting {

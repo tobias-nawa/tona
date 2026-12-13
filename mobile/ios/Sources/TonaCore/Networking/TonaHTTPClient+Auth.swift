@@ -45,6 +45,13 @@ extension TonaHTTPClient {
 
     private func performDeviceTokenRefresh(snapshot: PairedSession) async -> PairedSession? {
         guard let deviceToken = snapshot.deviceToken, !deviceToken.isEmpty else {
+            // Legacy cookie-only session: a 401 cannot be refreshed, so revoke once and clear stored credentials.
+            if !snapshot.cookieHeader.isEmpty {
+                clearStoredSession()
+                if let handler = authRevokedHandler() {
+                    await handler()
+                }
+            }
             return nil
         }
         let endpoint = snapshot.baseURL.appendingPathComponent("api/auth")

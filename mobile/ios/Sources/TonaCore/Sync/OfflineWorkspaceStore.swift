@@ -423,6 +423,7 @@ public actor OfflineWorkspaceStore {
         state = OfflineWorkspaceState()
         try? FileManager.default.removeItem(at: uploadsDirectoryURL)
         try? FileManager.default.removeItem(at: shareInboxDirectoryURL)
+        try? FileManager.default.removeItem(at: shareStagingDirectoryURL)
         Self.ensureDirectories(base: directoryURL, uploads: uploadsDirectoryURL)
         try persist()
     }
