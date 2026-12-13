@@ -59,8 +59,12 @@ def main() -> int:
     parser.add_argument("--file", default=str(Path(__file__).resolve().parent.parent / "CHANGELOG.md"))
     args = parser.parse_args()
     try:
-        text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8")
-        print(notes_of(text, args.version))
+        text = (
+            sys.stdin.buffer.read().decode("utf-8") if args.file == "-" else Path(args.file).read_text(encoding="utf-8")
+        )
+        # Write UTF-8 LF bytes directly so Windows text-mode stdout never translates LF to CRLF.
+        sys.stdout.buffer.write((notes_of(text, args.version) + "\n").encode("utf-8"))
+        sys.stdout.buffer.flush()
     except (NotesError, OSError, UnicodeDecodeError) as error:
         print(f"release_notes: {error}", file=sys.stderr)
         return 1

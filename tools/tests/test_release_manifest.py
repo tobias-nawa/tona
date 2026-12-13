@@ -170,7 +170,7 @@ def test_validate_limits(created):
         "platform without a server": lambda m: m["files"][4].update(path="bin/other"),
         "duplicate asset": lambda m: m["files"][1].update(asset=m["files"][0]["asset"]),
         "over 4 GiB": lambda m: m["files"][0].update(size=5 << 30),
-        "over 1 MiB": lambda m: m.update(changelog="x" * (1 << 20)),
+        "over 1 MiB": lambda m: m.update(ext={"pad": "x" * (1 << 20)}),
     }
     for name, edit in cases.items():
         broken = json.loads(json.dumps(base))
@@ -198,6 +198,32 @@ def test_validate_limits(created):
     multi["files"].append(dict(multi["files"][0], asset="extra", path="bin/extra", size=(3 << 30) + 1))
     with pytest.raises(rm.ManifestError, match="4 GiB"):
         rm.validate(multi)
+
+
+@pytest.mark.parametrize(
+    ("changelog", "match"),
+    [
+        ("line1\r\nline2", "control character"),
+        ("bad\x1b[31mred", "control character"),
+        ("null\x00byte", "control character"),
+        ("del\x7fchar", "control character"),
+        ("x" * 16385, "16384"),
+        ("é" * 8193, "16384"),
+        (123, "string"),
+    ],
+)
+def test_validate_rejects_invalid_changelog(created, changelog, match):
+    manifest = valid_manifest(created)
+    manifest["changelog"] = changelog
+    with pytest.raises(rm.ManifestError, match=match):
+        rm.validate(manifest)
+
+
+def test_validate_accepts_max_length_lf_utf8_changelog(created):
+    manifest = valid_manifest(created)
+    manifest["changelog"] = "é" * 8191 + "a\n"
+    assert len(manifest["changelog"].encode("utf-8")) == 16384
+    rm.validate(manifest)
 
 
 def reseal(assets: Path, draft: Path, out: Path, seq: int, *extra: str) -> None:

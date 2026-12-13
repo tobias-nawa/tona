@@ -528,7 +528,7 @@ _test-py:
         "$venv/bin/pip" install -q --require-hashes -r tools/tests/requirements.txt
         echo "$want" > "$venv/requirements.sha256"
     fi
-    PATH="$venv/bin:$PATH" "$venv/bin/python" -m pytest tools/tests
+    PATH="$venv/bin:$PATH" "$venv/bin/python" -m pytest -c pyproject.toml tools/tests
 
 # Hints for the old names (issue #20); delete them after the next release
 

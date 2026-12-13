@@ -128,7 +128,7 @@ repos:
         language: python
         entry: python tools/gates/codeowners.py
         pass_filenames: false
-        files: ^\.github/|(^|/)(?i:(?:agents(?:\.override)?|claude(?:\.local)?|gemini|skill)\.md|\.?justfile|\.?mcp\.json|\.envrc|\.devcontainer\.json|\.(?:cursorrules|windsurfrules|clinerules|aider[^/]*)|\.clang-tidy|[._]clang-format|\.?ruff\.toml|pyproject\.toml|go\.work(\.sum)?|conftest\.py)$|(^|/)(?i:\.(?:claude|agents|cursor|windsurf|codex|gemini|continue|roo|clinerules|junie|opencode|zed|vscode|idea|devcontainer|husky|githooks))/|^(tools/gates|tools/agent_files|mobile/android/(gradle|buildSrc))/
+        files: ^\.github/|(^|/)(?i:(?:agents(?:\.override)?|claude(?:\.local)?|gemini|skill)\.md|\.?justfile|\.?mcp\.json|\.envrc|\.devcontainer\.json|\.(?:cursorrules|windsurfrules|clinerules|aider[^/]*)|\.clang-tidy|[._]clang-format|\.?ruff\.toml|pyproject\.toml|\.?pytest\.(?:toml|ini)|\.coveragerc(?:\.toml)?|setup\.cfg|tox\.ini|\.gitleaks(?:\.toml|ignore)|\.?zizmor\.ya?ml|\.shellcheckrc|go\.work(\.sum)?|conftest\.py)$|(^|/)(?i:\.(?:claude|agents|cursor|windsurf|codex|gemini|continue|roo|clinerules|junie|opencode|zed|vscode|idea|devcontainer|husky|githooks))/|^(tools/gates|tools/agent_files|mobile/android/(gradle|buildSrc))/
 
       # Trailer rules of AGENTS.md at commit time; CI checks every commit of a pull request again (check.yml, job commits).
       - id: commit-trailers

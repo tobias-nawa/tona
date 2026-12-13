@@ -25,7 +25,9 @@ PREFIX = "research/measurements/"
 FORBIDDEN_KEYS = ("top",)
 PATH_PREFIXES = ("research/", "docs/")
 TEXT_SUFFIXES = (".md", ".txt", ".log", ".out", ".json", ".jsonl", ".toml", ".tsv", ".csv", ".yml", ".yaml", ".sh")
-HOME_PATH = re.compile(r"(?<![A-Za-z]:)/(?:home|Users)/([A-Za-z0-9][A-Za-z0-9._-]*)/")
+HOME_PATH = re.compile(
+    r"(?<![A-Za-z]:)(?<![A-Za-z0-9._-])/(?:home|Users)/([A-Za-z0-9][A-Za-z0-9._-]*)(?:/|(?![A-Za-z0-9._-]))"
+)
 WIN_HOME_PATH = re.compile(
     r"(?<![A-Za-z0-9_])[A-Za-z]:(?:\\\\|[\\/])Users(?:\\\\|[\\/])([A-Za-z0-9][A-Za-z0-9._-]*)"
     r"(?:\\\\|[\\/]|(?![A-Za-z0-9._-]))",

@@ -236,3 +236,47 @@ def test_nvidia_multi_gpu_populates_busy_by_index(monkeypatch):
         {"busy": None, "vram_gib": 32.0, "used_gib": 1.0},
         {"busy": 65, "vram_gib": 32.0, "used_gib": 2.0},
     ]
+
+
+def test_macos_cpu_sample_sums_duplicate_names_and_skips_self(monkeypatch):
+    from pathlib import Path
+
+    seen_cmds = []
+    my_pid = qc.os.getpid()
+    ps_output = "\n".join(
+        [
+            f"  {my_pid}  99.9 /usr/bin/python3",
+            "  101  42.3 /usr/bin/clang++",
+            "  102  57.8 /usr/bin/clang++",
+            "  103   0.4 /usr/bin/clang++",
+            "  201   6.2 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "  202   4.3 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "  301   0.2 /usr/sbin/tiny",
+            "  bad   n/a /usr/bin/broken",
+            "",
+        ]
+    )
+
+    class FakeProcPath:
+        def __init__(self, value):
+            self._p = Path(value)
+
+        def exists(self):
+            return False if str(self._p) == "/proc/self/stat" else self._p.exists()
+
+        @property
+        def name(self):
+            return self._p.name
+
+    def fake_run(cmd):
+        seen_cmds.append(cmd)
+        return ps_output
+
+    monkeypatch.setattr(qc, "Path", FakeProcPath)
+    monkeypatch.setattr(qc.hw, "run", fake_run)
+
+    sample = qc.cpu_sample()
+    assert seen_cmds == [["ps", "-Ao", "pid=,pcpu=,comm="]]
+    assert sample == {"clang++": 100.5, "Google Chrome": 10.5}
+    assert "python3" not in sample
+    assert "tiny" not in sample

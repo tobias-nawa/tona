@@ -241,3 +241,19 @@ def test_measure_cpp_passes_raised_suspicious_hits_threshold(monkeypatch, tmp_pa
     coverage_gate.measure_cpp(tmp_path / "out", jobs=2)
     gcovr_cmd = next(c for c in cmds if c and c[0] == "gcovr")
     assert "--gcov-suspicious-hits-threshold=100000000000" in gcovr_cmd
+
+
+def test_measure_python_pins_pyproject_config(monkeypatch, tmp_path):
+    cmds = []
+
+    def fake_run(cmd, **kw):
+        cmds.append(cmd)
+
+    monkeypatch.setattr(coverage_gate, "run", fake_run)
+    coverage_gate.measure_python(tmp_path)
+    assert len(cmds) == 3
+    for cmd in cmds:
+        assert "--rcfile=pyproject.toml" in cmd
+    run_cmd = cmds[0]
+    c_idx = run_cmd.index("-c")
+    assert run_cmd[c_idx + 1] == "pyproject.toml"
