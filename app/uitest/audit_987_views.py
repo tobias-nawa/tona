@@ -128,8 +128,13 @@ def test_audit987_documents_detail_scope_race(env) -> None:
     page.wait_for_selector("#doc-rows .doc-row", timeout=WAIT)
 
     page.locator("#doc-rows .doc-row", has_text="AWS Europe Invoice March 2026").first.click()
-    page.wait_for_selector("#doc-detail-body:not([hidden])", timeout=WAIT)
-    first_title = page.inner_text("#doc-detail-title").strip()
+    wait_until(
+        lambda: (
+            page.locator("#doc-detail-body").is_visible()
+            and "AWS Europe Invoice March 2026" in page.inner_text("#doc-detail-title")
+        ),
+        "opened first document",
+    )
 
     page.evaluate(_INSTALL_FETCH_GATE_JS, ["/scope", ""])
     page.click("#doc-scope")
@@ -139,7 +144,10 @@ def test_audit987_documents_detail_scope_race(env) -> None:
         page.click("#doc-back")
         page.wait_for_selector("#doc-rows .doc-row", state="visible", timeout=WAIT)
     page.locator("#doc-rows .doc-row", has_text="Electricity Invoice March 2025").first.click()
-    wait_until(lambda: page.inner_text("#doc-detail-title").strip() != first_title, "switched to second document")
+    wait_until(
+        lambda: "Electricity Invoice March 2025" in page.inner_text("#doc-detail-title"),
+        "switched to second document",
+    )
     second_title = page.inner_text("#doc-detail-title").strip()
 
     _release_and_settle(page)
