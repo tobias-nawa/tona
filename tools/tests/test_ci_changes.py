@@ -26,6 +26,7 @@ AREAS = [
     "mobile",
     "windows",
     "macos",
+    "win_release",
 ]
 EVENT_ALL = dict.fromkeys(AREAS, "true")
 
@@ -83,16 +84,17 @@ CASES = [
     ("engine/gguf/gguf.cpp", {"shared", "cpp", "py"}),
     ("engine/update/minisig.cpp", {"installer", "parsers", "cpp", "py"}),
     ("installer/setup.cpp", {"installer", "cpp", "py"}),
-    ("toolchain/rocm-10.1.lock", {"shared", "cpp", "py"}),
+    ("toolchain/rocm-10.1.lock", {"shared", "cpp", "py", "win_release"}),
     ("justfile", {"shared", "cpp", "py"}),
     (".clang-tidy", {"shared", "cpp", "py"}),
     ("data/mini-models/expected/cpu.json", {"shared", "cpp", "py"}),
-    ("release/main.pub", {"shared", "cpp", "py"}),
+    ("release/main.pub", {"shared", "cpp", "py", "win_release"}),
+    ("release/licenses/openssl-LICENSE.txt", {"win_release"}),
     ("scripts/fuzz.sh", {"shared", "cpp", "py"}),
     ("CMakeLists.txt", {"shared", "cpp", "py", "windows", "macos"}),
     ("tools/make_mini_model.py", {"py"}),
     ("scripts/ab.py", {"py"}),
-    ("scripts/ci-windows-toolchain.ps1", {"ci", "py"}),
+    ("scripts/ci-windows-toolchain.ps1", {"ci", "py", "win_release"}),
     ("scripts/pr-base.sh", {"ci", "shared", "cpp", "py"}),
     ("scripts/ci-openssl4.sh", {"ci", "shared", "cpp", "py"}),
     ("tools/check_hardening.py", {"ci", "py"}),
@@ -101,19 +103,33 @@ CASES = [
     ("scripts/test-backup-containers.sh", {"app", "shared", "cpp", "py"}),
     ("tools/fullstack_e2e.py", {"app", "py"}),
     ("tools/gen_app_icons.py", {"macos", "py"}),
-    ("scripts/release-build-windows.sh", {"shared", "cpp", "py", "windows"}),
-    ("scripts/ci-openssl-windows.sh", {"shared", "cpp", "py", "windows"}),
-    ("scripts/ci-libomp-windows.sh", {"shared", "cpp", "py", "windows"}),
+    ("scripts/release-build-windows.sh", {"shared", "cpp", "py", "windows", "win_release"}),
+    ("scripts/release-common.sh", {"shared", "cpp", "py", "win_release"}),
+    ("scripts/release_manifest.py", {"py", "win_release"}),
+    ("scripts/release_notes.py", {"py", "win_release"}),
+    ("scripts/release_sbom.py", {"py", "win_release"}),
+    ("scripts/release_imports.py", {"py", "win_release"}),
+    ("scripts/ci-openssl-windows.sh", {"shared", "cpp", "py", "windows", "win_release"}),
+    ("scripts/ci-libomp-windows.sh", {"shared", "cpp", "py", "windows", "win_release"}),
     ("scripts/install.ps1", {"py", "windows"}),
     ("app/ui/index.html", {"app", "py"}),
     ("data/contracts/sync.schema.json", {"app", "py"}),
-    ("toolchain/go.toml", {"app", "shared", "cpp", "py"}),
-    ("toolchain/pdfium.toml", {"app", "shared", "cpp", "py"}),
+    ("toolchain/go.toml", {"app", "shared", "cpp", "py", "win_release"}),
+    ("toolchain/pdfium.toml", {"app", "shared", "cpp", "py", "win_release"}),
     ("scripts/pdfium.sh", {"app", "shared", "cpp", "py"}),
     (".github/CODEOWNERS", {"py"}),
-    (".github/workflows/tests.yml", {"ci", "py"}),
-    (".pre-commit-config.yaml", {"ci", "shared", "cpp", "py"}),
-    ("tools/gates/layers.py", {"ci", "py"}),
+    (".github/workflows/tests.yml", {"ci", "py", "win_release"}),
+    (".github/workflows/release.yml", {"ci", "py", "win_release"}),
+    (".github/workflows/check.yml", {"py"}),
+    (".github/workflows/pr-meta.yml", {"py"}),
+    (".github/workflows/mobile.yml", {"py"}),
+    (".github/codeql/codeql-config.yml", {"ci", "py"}),
+    (".pre-commit-config.yaml", {"py"}),
+    ("tools/gates/layers.py", {"py"}),
+    ("tools/gates/tidy.py", {"shared", "cpp", "py"}),
+    ("tools/gates/coverage_gate.py", {"shared", "cpp", "py"}),
+    ("tools/gates/coverage-floor.json", {"shared", "cpp", "py"}),
+    ("tools/gates/openmp.py", {"shared", "cpp", "py"}),
     # A path no rule names is shared: a new directory never skips a job by accident
     ("engine/newmodule/x.cpp", {"shared", "cpp", "py"}),
     ("brand-new-dir/file.txt", {"shared", "cpp", "py"}),
@@ -223,7 +239,7 @@ EXPECTED = {
     "engine-macos": {"metal", "macos"},
     "engine-windows": {"installer", "windows"},
     "engine-windows-cuda": {"cuda", "windows"},
-    "release-build-windows": {"cuda", "installer", "windows"},
+    "release-build-windows": {"win_release"},
 }
 LINUX_TIER = {"engine-cpu-tests", "clang-tidy", "mini-tokens", "e2e-cpu", "ubuntu-no-gpu", "coverage", "fullstack-e2e"}
 
@@ -332,7 +348,7 @@ def test_non_ascii_paths_are_classified_with_quotepath_enabled(tmp_path):
     (tmp_path / "keep").write_text("x")
     subprocess.run([*git, "add", "keep"], cwd=tmp_path, check=True)
     subprocess.run([*git, "commit", "-qm", "base"], cwd=tmp_path, check=True)
-    for rel in (".github/workflows/evilé.yml", ".claude/hooks/xé.sh", "café/AGENTS.md"):
+    for rel in (".github/codeql/evilé.yml", ".claude/hooks/xé.sh", "café/AGENTS.md"):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text("x\n")
     subprocess.run([*git, "add", "-A"], cwd=tmp_path, check=True)
@@ -343,7 +359,7 @@ def test_non_ascii_paths_are_classified_with_quotepath_enabled(tmp_path):
 @pytest.mark.parametrize(
     ("rel", "area"),
     [
-        ('.github/workflows/ci"quote\tnameé.yml', "ci"),
+        ('.github/codeql/ci"quote\tnameé.yml', "ci"),
         ('app/ui/tab\t"file"é.js', "app"),
         ('engine/backends/metal/k"a\tbé.mm', "metal"),
     ],
@@ -411,3 +427,25 @@ def test_every_tidy_platform_only_entry_triggers_its_platform_area(tmp_path):
 )
 def test_platform_only_engine_sources_trigger_platform_jobs(tmp_path, path, expected_area):
     assert changed(tmp_path, path)[expected_area] == "true"
+
+
+@pytest.mark.parametrize(
+    ("path", "expected_areas", "runs_win_release"),
+    [
+        ("tools/gates/layers.py", {"py"}, False),
+        (".pre-commit-config.yaml", {"py"}, False),
+        ("installer/setup.cpp", {"installer", "cpp", "py"}, False),
+        ("engine/backends/cuda/runner.cu", {"cuda", "cpp"}, False),
+        (".github/workflows/check.yml", {"py"}, False),
+        ("scripts/release-build-windows.sh", {"shared", "cpp", "py", "windows", "win_release"}, True),
+    ],
+)
+def test_scoped_win_release_and_gate_classification(tmp_path, path, expected_areas, runs_win_release):
+    got = on(changed(tmp_path, path))
+    assert got == expected_areas
+    rel_areas = areas_read(job_conditions("tests")["release-build-windows"])
+    assert bool(got & rel_areas) is runs_win_release
+
+
+def test_check_gates_always_runs_without_area_filter():
+    assert "gates" not in job_conditions("check")

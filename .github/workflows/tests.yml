@@ -56,8 +56,8 @@ name: tests
 #                                                      Windows paths and services); windows = a Windows source or a
 #                                                      CMake file
 #   engine-windows-cuda  cuda windows                  the only job that builds the CUDA backend
-#   release-build-windows cuda installer windows       the Windows release build (scripts/release-build-windows.sh): the
-#                                                      CUDA backend, tona-server and `tona`; no host tests
+#   release-build-windows win_release                  Windows release packaging dry run (scripts/release-build-windows.sh):
+#                                                      runs on PRs for release packaging/toolchain changes and on every push to main
 # Mobile companion apps (`mobile/*`) run in `.github/workflows/mobile.yml` and skip the engine jobs here.
 # No job compiles HIP device code (no ROCm on the runners): `hip` means the host tests and tools of the HIP backend.
 
@@ -98,6 +98,7 @@ jobs:
       mobile: ${{ steps.areas.outputs.mobile }}
       windows: ${{ steps.areas.outputs.windows }}
       macos: ${{ steps.areas.outputs.macos }}
+      win_release: ${{ steps.areas.outputs.win_release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1274,9 +1275,11 @@ jobs:
     needs: changes
     # Dry run of the Windows release build (scripts/release-build-windows.sh, the script of the job build-windows in
     # release.yml): same toolchain, same script, version 0.0.1 from a throw-away changelog. Nothing is uploaded or
-    # published; the release workflow itself cannot run on a pull request. Not on a draft, and only when CI, the
-    # engine, the CUDA backend or the installer change, because it builds the CUDA backend for three architectures.
-    if: (needs.changes.outputs.cuda == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.windows == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
+    # published; the release workflow itself cannot run on a pull request. engine-windows (~12 min) already builds and
+    # unit-tests MSVC host, client, and installer changes, and engine-windows-cuda (~25 min) already builds CUDA
+    # changes with MSVC and nvcc. This job runs on PRs for release packaging or toolchain changes (win_release) and on
+    # every push to main, never on drafts.
+    if: (needs.changes.outputs.win_release == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     name: release-build-windows
     permissions:
       contents: read

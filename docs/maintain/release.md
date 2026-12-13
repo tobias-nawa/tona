@@ -280,7 +280,7 @@ gh attestation verify tona --repo tobias-nawa/tona \
 `release-build.sh` (Linux), `release-build-macos.sh` (Mac), `release-build-windows.sh` (Git Bash, Visual Studio x64
 environment, CUDA toolkit), `release-merge.sh` joins them. The release workflow itself cannot run on a pull request; the
 job `release-build-windows` of `tests.yml` runs the Windows script on every pull request that changes the release
-scripts, the updater or the build files, with version 0.0.1 and without publishing. On a Mac newer than macOS 15
+scripts, packaging, or toolchain files, and on every push to `main`, with version 0.0.1 and without publishing. On a Mac newer than macOS 15
 `release-build-macos.sh` refuses; `--allow-newer-deps` builds a dry run that is never released. A dry-run version needs a
 changelog copy with a `## [0.0.1]` section:
 
