@@ -45,14 +45,15 @@ func (c *Controller) Use(ctx context.Context, id string) (Job, error) {
 		c.job = &Job{ID: id, Action: "use", State: "ok", Started: started, Finished: started}
 		return *c.job, nil
 	}
-	c.job = &Job{ID: id, Action: "use", State: "running", Started: started}
-	j := *c.job
+	job := &Job{ID: id, Action: "use", State: "running", Started: started}
+	c.job = job
+	j := *job
 	c.wg.Add(1)
-	go c.workUse(id)
+	go c.workUse(job, id)
 	return j, nil
 }
 
-func (c *Controller) workUse(id string) {
+func (c *Controller) workUse(job *Job, id string) {
 	defer c.wg.Done()
 	ctx, cancel := context.WithTimeout(c.ctx, useLimit)
 	defer cancel()
@@ -60,17 +61,17 @@ func (c *Controller) workUse(id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err != nil {
-		c.job.State = "failed"
+		job.State = "failed"
 		if ctx.Err() != nil {
-			c.job.Message = "Switching the model took too long."
+			job.Message = "Switching the model took too long."
 		} else {
-			c.job.Message = clean(err.Error())
+			job.Message = clean(err.Error())
 		}
 	} else {
-		c.job.State = "ok"
+		job.State = "ok"
 	}
 	c.invalidateListCacheLocked()
-	c.job.Finished = c.now()
+	job.Finished = c.now()
 }
 
 // PersistUse saves id as the active model via `tona use <id> --no-restart` after a live /admin/switch.

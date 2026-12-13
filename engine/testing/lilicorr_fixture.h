@@ -54,7 +54,7 @@ inline void write_tensors(GgufWriter& w, const Spec& tensors, const ValMap& over
         }
         const size_t at = w.b.size();
         w.b.resize(at + (el * 4 + 31) / 32 * 32, 0);
-        std::memcpy(w.b.data() + at, v.data(), el * 4);
+        if (el > 0) std::memcpy(w.b.data() + at, v.data(), el * 4);
     }
 }
 
