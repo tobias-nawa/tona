@@ -10,22 +10,58 @@ object FormulaEvaluator {
     const val MAX_EXPRESSION_LENGTH = 512
     const val MAX_DEPTH = 32
 
-    private val ALLOWED = Regex("^[0-9+\\-*/().\\s]+$")
-    private val TOKEN = Regex("\\d+(?:\\.\\d+)?|[+\\-*/()]")
-
     fun evaluate(raw: String): String? {
         val cleaned = raw
             .replace(',', '.')
             .replace('\u00D7', '*')
             .replace('\u00F7', '/')
             .trim()
-        if (cleaned.isEmpty() || cleaned.length > MAX_EXPRESSION_LENGTH || !ALLOWED.matches(cleaned)) return null
-        val tokens = TOKEN.findAll(cleaned).map { it.value }.toList()
+        if (cleaned.isEmpty() || cleaned.length > MAX_EXPRESSION_LENGTH) return null
+        val tokens = tokenize(cleaned) ?: return null
         if (tokens.isEmpty()) return null
         val parser = ExprParser(tokens)
         val result = parser.parseExpr()
         if (!parser.isAtEnd() || !result.isFinite()) return null
         return formatResult(result)
+    }
+
+    private fun tokenize(input: String): List<String>? {
+        val tokens = mutableListOf<String>()
+        var idx = 0
+        while (idx < input.length) {
+            val ch = input[idx]
+            when {
+                ch.isWhitespace() -> idx++
+                ch.isDigit() || ch == '.' -> {
+                    val end = readNumberEnd(input, idx)
+                    if (end < 0) return null
+                    tokens.add(input.substring(idx, end))
+                    idx = end
+                }
+                ch in "+-*/()" -> {
+                    tokens.add(ch.toString())
+                    idx++
+                }
+                else -> return null
+            }
+        }
+        return tokens
+    }
+
+    private fun readNumberEnd(input: String, start: Int): Int {
+        var idx = start
+        var hasDot = false
+        var hasDigit = false
+        while (idx < input.length && (input[idx].isDigit() || input[idx] == '.')) {
+            if (input[idx] == '.') {
+                if (hasDot) return -1
+                hasDot = true
+            } else {
+                hasDigit = true
+            }
+            idx++
+        }
+        return if (hasDigit) idx else -1
     }
 
     private fun formatResult(value: Double): String {

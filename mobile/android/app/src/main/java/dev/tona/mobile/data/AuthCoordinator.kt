@@ -119,6 +119,7 @@ internal class AuthCoordinator(
         stopDiscovery()
         host.client = null
         syncEngine.attachTransport(null)
+        syncEngine.setOfflineOverride(null)
         loadSeededWorkspace(
             offlineDemo = true,
             server = ServerProfile(host.str(R.string.connected_demo), "", "", "Demo"),
@@ -199,6 +200,7 @@ internal class AuthCoordinator(
         host.cancelSessionJobs()
         host.client = null
         syncEngine.attachTransport(null)
+        syncEngine.setOfflineOverride(null)
         val banner = host.str(if (revokeAll) R.string.signed_out_all_banner else R.string.signed_out_banner)
         host.scope.launch {
             TonaRemoteActions.signOutAndClear(activeClient, revokeAll, syncEngine, store, host.state, banner)

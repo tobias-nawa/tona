@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 internal class NavigationCoordinator(
     private val host: SessionHost,
     private val syncEngine: SyncEngine,
+    private val onCancelStream: () -> Unit = {},
 ) {
     private var detailJob: Job? = null
     private var activeReloadNoteId: String? = null
@@ -37,11 +38,17 @@ internal class NavigationCoordinator(
         )
     }
 
-    fun startNewChat() = host.state.update {
-        it.copy(activeChatId = null, canvasOpen = false, activeTab = MainTab.CHAT)
+    fun startNewChat() {
+        onCancelStream()
+        host.state.update {
+            it.copy(activeChatId = null, canvasOpen = false, activeTab = MainTab.CHAT, isStreaming = false)
+        }
     }
 
     fun selectChat(chatId: String) {
+        if (host.state.value.activeChatId != chatId) {
+            onCancelStream()
+        }
         host.state.update { it.copy(activeChatId = chatId, activeTab = MainTab.CHAT) }
         val activeClient = host.client ?: return
         if (!syncEngine.isOnline()) return

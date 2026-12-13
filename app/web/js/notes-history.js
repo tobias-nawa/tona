@@ -312,8 +312,11 @@ export class NotesHistory {
     if (this.cache.has(version.id)) {
       return this.cache.get(version.id);
     }
-    const { text } = await api.version(this.pagePath, version.id);
-    this.cache.set(version.id, text);
+    const path = this.pagePath;
+    const { text } = await api.version(path, version.id);
+    if (this.pagePath === path) {
+      this.cache.set(version.id, text);
+    }
     return text;
   }
 

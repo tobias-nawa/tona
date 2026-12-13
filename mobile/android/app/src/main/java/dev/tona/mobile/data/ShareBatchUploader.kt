@@ -22,7 +22,7 @@ internal sealed interface ShareBatchResult {
  * `422`) fail immediately without queueing offline. [CancellationException] always propagates.
  */
 internal object ShareBatchUploader {
-    private val NON_QUEUEABLE_HTTP_CODES = setOf(400, 401, 403, 413, 415, 422)
+    internal val NON_QUEUEABLE_HTTP_CODES = setOf(400, 401, 403, 413, 415, 422)
 
     fun buildClient(
         session: StoredSession,

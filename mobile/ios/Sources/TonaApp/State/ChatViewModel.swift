@@ -90,6 +90,11 @@ public final class ChatViewModel: ObservableObject {
         self.chats = []
         self.activeChat = nil
         self.widgets = []
+        self.models = []
+        self.drawerSearch = ""
+        self.errorMessage = nil
+        self.isDrawerOpen = false
+        self.isCanvasOpen = false
     }
 
     public func loadInitial(isOnline: Bool = true) async {

@@ -36,6 +36,15 @@ internal class WorkspaceCoordinator(
         host.launchSession { suspendRunCatching { activeClient.selectModel(option.id) } }
     }
 
+    fun cancelActiveStream() {
+        streamJob?.cancel()
+        streamJob = null
+        host.streamingText.value = ""
+        if (host.state.value.isStreaming) {
+            host.state.update { it.copy(isStreaming = false) }
+        }
+    }
+
     fun sendChatMessage(rawText: String) {
         val prompt = rawText.trim()
         if (prompt.isEmpty() || streamJob?.isActive == true) return
