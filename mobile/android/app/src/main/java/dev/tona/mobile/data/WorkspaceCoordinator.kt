@@ -75,8 +75,7 @@ internal class WorkspaceCoordinator(
         if (clean.isEmpty()) return
         val bucket = if (host.state.value.todoView == TodoViewFilter.UPCOMING) "week" else "today"
         val due = if (bucket == "week") host.str(R.string.next_week) else host.str(R.string.today)
-        val defaultList = host.str(R.string.todo_list_general)
-        launchTodoMutation { syncEngine.upsertTodo(clean, bucket, due, defaultList) }
+        launchTodoMutation { syncEngine.upsertTodo(clean, bucket, due, CANONICAL_DEFAULT_LIST) }
     }
 
     fun updateTodo(updated: TodoItem) = launchTodoMutation { syncEngine.patchTodo(updated) }
@@ -208,5 +207,9 @@ internal class WorkspaceCoordinator(
         }
         onOpenChat()
         sendChatMessage("[$prefix] $clean")
+    }
+
+    companion object {
+        internal const val CANONICAL_DEFAULT_LIST = "General"
     }
 }

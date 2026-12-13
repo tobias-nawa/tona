@@ -86,6 +86,7 @@ public actor OfflineWorkspaceStore {
     private let stateFileURL: URL
     internal let uploadsDirectoryURL: URL
     internal var state: OfflineWorkspaceState
+    internal var inFlightOpIDs: Set<String> = []
     private var isLoaded: Bool = false
     private let encoder: JSONEncoder
     internal let decoder: JSONDecoder
@@ -420,6 +421,7 @@ public actor OfflineWorkspaceStore {
         pendingCachePersistTask = nil
         hasDirtyCacheWrite = false
         isLoaded = true
+        inFlightOpIDs.removeAll()
         state = OfflineWorkspaceState()
         try? FileManager.default.removeItem(at: uploadsDirectoryURL)
         try? FileManager.default.removeItem(at: shareInboxDirectoryURL)

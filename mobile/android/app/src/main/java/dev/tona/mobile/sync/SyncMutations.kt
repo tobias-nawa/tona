@@ -156,9 +156,12 @@ internal object SyncMutations {
         body: String,
         versionIndex: Int,
         now: Long,
+        inFlightOpIds: Set<String> = emptySet(),
     ): WorkspaceSnapshot {
         val existing = cur.notes.firstOrNull { it.id == note.id || it.path == note.path }
-        val pendingOp = cur.outbox.firstOrNull { it.kind == SyncOpKind.NOTE_SAVE && it.entityId == note.path }
+        val pendingOp = cur.outbox.firstOrNull {
+            it.kind == SyncOpKind.NOTE_SAVE && it.entityId == note.path && it.opId !in inFlightOpIds
+        } ?: cur.outbox.firstOrNull { it.kind == SyncOpKind.NOTE_SAVE && it.entityId == note.path }
         val resolvedSyncRev = pendingOp?.baseRev
             ?: if (note.syncRev > 0L) note.syncRev else (existing?.syncRev ?: 0L)
         val resolvedContentRev = if (pendingOp != null) {
@@ -217,20 +220,28 @@ internal object SyncMutations {
                 ),
             ) + nextNotes
         }
-        return cur.copy(notes = finalNotes, outbox = coalesceNoteSaveOp(cur.outbox, op))
+        return cur.copy(notes = finalNotes, outbox = coalesceNoteSaveOp(cur.outbox, op, inFlightOpIds))
     }
 
     /**
-     * Coalesces repeated offline saves for the same note into one outbox entry so the server
-     * receives one save with the original base_rev instead of emitting a spurious conflict copy.
+     * Coalesces repeated offline saves for the same note into one queued outbox entry while leaving
+     * any in-flight push untouched so a concurrent edit is appended and later rebased on server rev.
      */
-    private fun coalesceNoteSaveOp(outbox: List<SyncOperation>, op: SyncOperation): List<SyncOperation> {
-        val firstIdx = outbox.indexOfFirst { it.kind == SyncOpKind.NOTE_SAVE && it.entityId == op.entityId }
+    private fun coalesceNoteSaveOp(
+        outbox: List<SyncOperation>,
+        op: SyncOperation,
+        inFlightOpIds: Set<String> = emptySet(),
+    ): List<SyncOperation> {
+        val firstIdx = outbox.indexOfFirst {
+            it.kind == SyncOpKind.NOTE_SAVE && it.entityId == op.entityId && it.opId !in inFlightOpIds
+        }
         if (firstIdx < 0) return outbox + op
         return outbox.mapIndexedNotNull { idx, existingOp ->
             when {
                 idx == firstIdx -> op
-                existingOp.kind == SyncOpKind.NOTE_SAVE && existingOp.entityId == op.entityId -> null
+                existingOp.kind == SyncOpKind.NOTE_SAVE &&
+                    existingOp.entityId == op.entityId &&
+                    existingOp.opId !in inFlightOpIds -> null
                 else -> existingOp
             }
         }
@@ -271,6 +282,7 @@ internal object SyncMutations {
             val op = opById[res.opId] ?: continue
             recordPushResult(op, res, acc)
         }
+        val rebasedOutbox = rebasePendingNoteSaves(remainingOutbox, acc.acceptedNoteRevs)
         val updatedNotes = applyNotePushOutcomes(cur.notes, acc.acceptedNoteRevs, acc.conflictedNotePaths)
         val quarantined = (cur.quarantinedOps + acc.newlyQuarantined).takeLast(MAX_QUARANTINED_OPS)
         val notices = acc.newlyQuarantined.map { q ->
@@ -279,10 +291,26 @@ internal object SyncMutations {
         }
         val next = cur.copy(
             notes = updatedNotes,
-            outbox = remainingOutbox,
+            outbox = rebasedOutbox,
             quarantinedOps = quarantined,
         )
         return PushBatchOutcome(next, settledIds, conflicts, notices)
+    }
+
+    private fun rebasePendingNoteSaves(
+        outbox: List<SyncOperation>,
+        acceptedNoteRevs: Map<String, Long>,
+    ): List<SyncOperation> {
+        if (acceptedNoteRevs.isEmpty()) return outbox
+        return outbox.map { op ->
+            val newRev = if (op.kind == SyncOpKind.NOTE_SAVE) acceptedNoteRevs[op.entityId] else null
+            if (newRev == null) {
+                op
+            } else {
+                val payload = buildJsonObject { op.payload.forEach { (k, v) -> if (k != "content_rev") put(k, v) } }
+                op.copy(baseRev = newRev, payload = payload)
+            }
+        }
     }
 
     private fun recordPushResult(

@@ -296,7 +296,7 @@ export class ChatView {
     } finally {
       this.starting = false;
     }
-    if (gen !== this.switchGen) {
+    if (!id || gen !== this.switchGen) {
       return;
     }
     this.activeChatId = id;

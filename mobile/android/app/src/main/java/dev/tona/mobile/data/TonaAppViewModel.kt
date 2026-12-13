@@ -79,6 +79,7 @@ class TonaAppViewModel internal constructor(
 
     init {
         sync.observe()
+        auth.observeRevocations()
         auth.startBootstrap {
             sync.applyCachedSnapshot()
             sync.refreshFromServer()

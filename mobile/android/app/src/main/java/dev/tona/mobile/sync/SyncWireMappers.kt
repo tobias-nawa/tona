@@ -49,9 +49,12 @@ internal object SyncWireMappers {
         val limit = maxOps.coerceAtLeast(1)
         val envelopeBytes = encodePushBody(clientId, emptyList()).toByteArray(Charsets.UTF_8).size
         val selected = ArrayList<SyncOperation>(minOf(limit, outbox.size))
+        val seenNotePaths = HashSet<String>()
         var totalBytes = envelopeBytes
         for (op in outbox) {
             if (selected.size >= limit) break
+            // Never push two note.save ops for the same note in one batch before rebasing base_rev.
+            if (op.kind == SyncOpKind.NOTE_SAVE && !seenNotePaths.add(op.entityId)) break
             val opBytes = encodePushOp(op).toString().toByteArray(Charsets.UTF_8).size
             val separator = if (selected.isEmpty()) 0 else 1
             if (selected.isNotEmpty() && totalBytes + separator + opBytes > maxBytes) break

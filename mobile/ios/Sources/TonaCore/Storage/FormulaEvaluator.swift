@@ -141,13 +141,29 @@ public enum FormulaEvaluator {
         }
     }
 
-    private static func formatResult(_ value: Double) -> String {
-        let rounded = (value * 10_000).rounded() / 10_000
-        if rounded == 0 { return "0" }
-        var formatted = String(format: "%.4f", rounded)
-        while formatted.contains(".") && (formatted.hasSuffix("0") || formatted.hasSuffix(".")) {
-            formatted.removeLast()
+    private static func formatResult(_ value: Double) -> String? {
+        guard value.isFinite else { return nil }
+        if value == 0 { return "0" }
+        let rounded: Double
+        if abs(value) >= 1e15 {
+            rounded = value.rounded()
+        } else {
+            let scaled = value * 10_000
+            guard scaled.isFinite else { return nil }
+            rounded = scaled.rounded() / 10_000
         }
+        guard rounded.isFinite else { return nil }
+        if rounded == 0 { return "0" }
+        var formatted = abs(rounded) >= 1e15
+            ? String(format: "%.15g", rounded)
+            : String(format: "%.4f", rounded)
+        if !formatted.contains("e") && !formatted.contains("E") {
+            while formatted.contains(".") && (formatted.hasSuffix("0") || formatted.hasSuffix(".")) {
+                formatted.removeLast()
+            }
+        }
+        let lowered = formatted.lowercased()
+        guard !lowered.contains("inf"), !lowered.contains("nan") else { return nil }
         return formatted
     }
 }

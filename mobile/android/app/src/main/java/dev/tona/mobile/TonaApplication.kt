@@ -10,6 +10,7 @@ import dev.tona.mobile.sync.AndroidConnectivityObserver
 import dev.tona.mobile.sync.ConnectivityObserver
 import dev.tona.mobile.sync.OfflineWorkspaceStore
 import dev.tona.mobile.sync.SyncEngine
+import kotlinx.coroutines.flow.SharedFlow
 
 /**
  * Process-wide holder sharing a single [OfflineWorkspaceStore], [SyncEngine],
@@ -21,6 +22,8 @@ class TonaAppGraph private constructor(appContext: Context) {
     val offlineStore: OfflineWorkspaceStore = OfflineWorkspaceStore(appContext)
     val connectivity: ConnectivityObserver = AndroidConnectivityObserver(appContext)
     val syncEngine: SyncEngine = SyncEngine(offlineStore, connectivity)
+    val authRevokedEvents: SharedFlow<Unit>
+        get() = sessionStore.authRevokedEvents
 
     companion object {
         @Volatile

@@ -28,6 +28,7 @@ export class Sources {
     this.list = [];
     this.forgetDays = 0;
     this.selected = null;
+    this.loadSeq = 0;
     this.pickSeq = 0;
     this.src = null;
     this.srcText = null;
@@ -110,13 +111,16 @@ export class Sources {
   }
 
   async load() {
+    const seq = ++this.loadSeq;
     try {
       const res = await api.list(this.query, this.kind);
+      if (seq !== this.loadSeq) return;
       this.list = res.sources;
       this.forgetDays = res.settings.forget_days;
       this.loaded = true;
       this.draw();
     } catch (err) {
+      if (seq !== this.loadSeq) return;
       this.status(err.message);
     }
   }

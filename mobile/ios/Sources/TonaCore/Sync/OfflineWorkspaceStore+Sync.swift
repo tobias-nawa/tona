@@ -6,6 +6,25 @@ import Foundation
 extension OfflineWorkspaceStore {
     private static let maxQuarantinedOps = 50
 
+    public func setInFlightOutboxOpIDs(_ opIDs: Set<String>) {
+        inFlightOpIDs = opIDs
+    }
+
+    public func beginPushBatch(
+        maxCount: Int = SyncEngine.maxPushBatchSize,
+        maxBytes: Int = SyncEngine.maxPushBatchBytes
+    ) -> (clientID: String, batch: [SyncOperation]) {
+        ensureLoaded()
+        let batch = SyncEngine.nextPushBatch(
+            from: state.outbox,
+            clientID: state.clientID,
+            maxCount: maxCount,
+            maxBytes: maxBytes
+        )
+        inFlightOpIDs = Set(batch.map(\.opID))
+        return (state.clientID, batch)
+    }
+
     public func recordPushResults(_ response: SyncPushResponse) throws -> [NoteConflictNotice] {
         ensureLoaded()
         let byOpID = Dictionary(uniqueKeysWithValues: response.results.map { ($0.opID, $0) })
@@ -26,9 +45,21 @@ extension OfflineWorkspaceStore {
                 remaining.append(op)
             }
         }
-        state.outbox = remaining
+        var acceptedNoteRevs: [String: (syncRev: Int64?, contentRev: String?)] = [:]
         let pendingNotePaths = Set(remaining.filter { $0.kind == .noteSave }.map(\.entityID))
         for (op, res) in completedOps {
+            if op.kind == .noteSave && res.isAppliedOrDuplicate {
+                let newSyncRev = res.resolvedNoteSyncRev
+                let explicitContentRev: String?
+                if let rev = res.rev, !rev.isEmpty, newSyncRev.map(String.init) != rev {
+                    explicitContentRev = rev
+                } else {
+                    explicitContentRev = nil
+                }
+                if newSyncRev != nil || explicitContentRev != nil {
+                    acceptedNoteRevs[op.entityID] = (newSyncRev, explicitContentRev)
+                }
+            }
             applyCompletedOpResult(
                 op: op,
                 result: res,
@@ -36,10 +67,34 @@ extension OfflineWorkspaceStore {
                 newConflicts: &newConflicts
             )
         }
+        state.outbox = rebasePendingNoteSaves(remaining, acceptedNoteRevs: acceptedNoteRevs)
         // Do not advance state.syncCursor from POST /api/sync/push: cursor advances exclusively
         // from GET /api/sync (applyPullDelta) so concurrent desktop changes are never skipped.
         try persist()
         return newConflicts
+    }
+
+    private func rebasePendingNoteSaves(
+        _ ops: [SyncOperation],
+        acceptedNoteRevs: [String: (syncRev: Int64?, contentRev: String?)]
+    ) -> [SyncOperation] {
+        guard !acceptedNoteRevs.isEmpty else { return ops }
+        return ops.map { op in
+            guard op.kind == .noteSave, let accepted = acceptedNoteRevs[op.entityID] else {
+                return op
+            }
+            var payload = op.payload
+            payload.contentRev = accepted.contentRev
+            payload.rev = accepted.contentRev
+            return SyncOperation(
+                opID: op.opID,
+                kind: op.kind,
+                entityID: op.entityID,
+                clientTS: op.clientTS,
+                baseRev: accepted.syncRev ?? op.baseRev,
+                payload: payload
+            )
+        }
     }
 
     public func quarantineOutboxOp(opID: String, reason: String) throws {

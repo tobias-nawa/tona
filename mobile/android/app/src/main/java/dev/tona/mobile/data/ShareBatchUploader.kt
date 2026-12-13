@@ -47,6 +47,7 @@ internal object ShareBatchUploader {
             sessionStore.clearSession()
             syncEngine.attachTransport(null)
             runBlocking { syncEngine.clearLocalWorkspace() }
+            sessionStore.notifyAuthRevoked()
             onRevoked()
         },
     )
@@ -59,6 +60,7 @@ internal object ShareBatchUploader {
         sessionStore.clearSessionAsync()
         syncEngine.attachTransport(null)
         syncEngine.clearLocalWorkspace()
+        sessionStore.notifyAuthRevoked()
         onRevoked()
     }
 

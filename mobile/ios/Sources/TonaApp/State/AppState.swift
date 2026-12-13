@@ -149,6 +149,11 @@ public final class AppState: ObservableObject {
             return
         }
 
+        if !isDemoMode && auth.sessionStore.load() == nil {
+            await handleAuthRevoked()
+            return
+        }
+
         await sync.prepareLiveBootstrap()
         if !isDemoMode && isHostReachable {
             guard await auth.verifySessionIfNeeded(
@@ -165,6 +170,10 @@ public final class AppState: ObservableObject {
 
     public func handleSceneActive() async {
         guard !showOnboarding, !lockManager.isLocked, !isUITesting else { return }
+        if !isDemoMode && auth.sessionStore.load() == nil {
+            await handleAuthRevoked()
+            return
+        }
         await sync.handleSceneActive(isDemoMode: isDemoMode, workspaceVM: workspaceVM)
     }
 
@@ -217,6 +226,10 @@ public final class AppState: ObservableObject {
             showToast: { showToast($0) }
         )
         guard unlocked else { return }
+        if !isDemoMode && !showOnboarding && !isUITesting && auth.sessionStore.load() == nil {
+            await handleAuthRevoked()
+            return
+        }
         await bootstrap()
     }
 

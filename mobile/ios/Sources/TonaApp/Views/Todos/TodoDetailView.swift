@@ -85,8 +85,11 @@ public struct TodoDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(item.done ? appState.t("todos.reopen") : appState.t("common.done")) {
+                    let trimmed = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let pendingTitle = (!trimmed.isEmpty && trimmed != lastSavedTitle) ? trimmed : nil
+                    let request = TodoUpdateRequest(title: pendingTitle, done: !item.done)
                     Task {
-                        if let updated = await workspaceVM.updateTodo(id: item.id, request: TodoUpdateRequest(done: !item.done)) {
+                        if let updated = await workspaceVM.updateTodo(id: item.id, request: request) {
                             item = updated
                             lastSavedTitle = updated.title
                         }

@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Pure DOM editorial Entity Inspector and grounded Q&A thread renderer (#638).
-import { KIND_LABELS, SOURCE_KIND_LABELS } from "./graph-layout.js";
+import { kindLabel, sourceKindLabel } from "./graph-layout.js";
 import { t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
@@ -23,7 +23,7 @@ export function renderEntityInspector(detail, { onSelectEntity, onOpenSource, me
   if (!ent) {
     return;
   }
-  $("kg-insp-kind").textContent = KIND_LABELS[ent.kind] || ent.kind || "Topic";
+  $("kg-insp-kind").textContent = kindLabel(ent.kind);
   $("kg-insp-title").textContent = ent.name || "";
   $("kg-insp-summary").textContent = ent.summary || t("knowledge.no_summary", null, "No summary available yet.");
 
@@ -67,7 +67,7 @@ function renderSources(srcs, onOpenSource) {
     btn.type = "button";
     btn.dataset.sourceKind = s.source_kind;
     btn.dataset.sourceId = s.source_id;
-    const typeLbl = SOURCE_KIND_LABELS[s.source_kind] || s.source_kind || "Source";
+    const typeLbl = sourceKindLabel(s.source_kind);
     btn.append(el("span", "kg-src-label", s.source_label || s.source_id), el("span", "kg-src-type", typeLbl));
     btn.addEventListener("click", () => onOpenSource(s));
     list.append(btn);
