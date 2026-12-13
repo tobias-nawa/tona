@@ -7,12 +7,15 @@
 #include <unistd.h>
 #endif
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "base/io/httplib_include.h"
 #include "core/port.h"
@@ -50,9 +53,14 @@ void test_spawn_detached_env_and_stdio() {
     }
     fs::permissions(script, fs::perms::owner_all);
 
+    unset_env("TONA_TEST_VAR");
     set_env("TONA_OVERRIDE", "parent-value");
     const uint32_t pid = in::spawn_detached(
         {script.string()}, {{"TONA_TEST_VAR", "hello-env"}, {"TONA_OVERRIDE", "child-override"}}, log.string());
+    // Child-only env overrides must never leak into or overwrite the parent process environment.
+    EXPECT(std::getenv("TONA_TEST_VAR") == nullptr);
+    const char* parent_override = std::getenv("TONA_OVERRIDE");
+    EXPECT(parent_override != nullptr && std::string(parent_override) == "parent-value");
     unset_env("TONA_OVERRIDE");
     EXPECT(pid > 0);
     EXPECT(wait_for_nonempty(done));
@@ -94,7 +102,66 @@ void test_spawn_detached_when_stdin_closed() {
     for (int i = 0; i < 100 && in::process_alive(pid); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     EXPECT(!in::process_alive(pid));
 }
+#else
+void test_spawn_detached_env_isolation_win32() {
+    TempDir tmp("sys-spawn-detached-win");
+    const fs::path log = tmp.path() / "logs" / "child.log";
+    unset_env("TONA_TEST_VAR");
+    set_env("TONA_OVERRIDE", "parent-value");
+    const uint32_t pid =
+        in::spawn_detached({"cmd.exe", "/D", "/C", "echo out:%TONA_TEST_VAR%:%TONA_OVERRIDE%"},
+                           {{"TONA_TEST_VAR", "hello-env"}, {"TONA_OVERRIDE", "child-override"}}, log.string());
+    EXPECT(std::getenv("TONA_TEST_VAR") == nullptr);
+    const char* parent_override = std::getenv("TONA_OVERRIDE");
+    EXPECT(parent_override != nullptr && std::string(parent_override) == "parent-value");
+    unset_env("TONA_OVERRIDE");
+    EXPECT(pid > 0);
+    EXPECT(wait_for_nonempty(log));
+    for (int i = 0; i < 100 && in::process_alive(pid); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    const std::string logged = in::read_file(log.string());
+    EXPECT(logged.contains("out:hello-env:child-override"));
+}
 #endif
+
+std::vector<std::u16string> split_u16_env_block(const std::vector<char16_t>& block) {
+    std::vector<std::u16string> out;
+    size_t i = 0;
+    while (i < block.size() && block[i] != u'\0') {
+        const size_t start = i;
+        while (i < block.size() && block[i] != u'\0') i++;
+        out.emplace_back(block.data() + start, i - start);
+        if (i < block.size()) i++;
+    }
+    return out;
+}
+
+void test_win_utf16_env_block() {
+    // Empty base and overrides must still produce a valid double-NUL-terminated block.
+    const std::vector<char16_t> empty = in::build_win_utf16_env_block({}, {});
+    EXPECT(empty.size() == 2 && empty[0] == u'\0' && empty[1] == u'\0');
+
+    // Empty base with overrides produces sorted entries plus double-NUL terminator.
+    const std::vector<char16_t> only_overrides =
+        in::build_win_utf16_env_block({}, {{u"TONA_PORT", u"8662"}, {u"ALPHA", u"1"}});
+    EXPECT(only_overrides.size() >= 2 && only_overrides[only_overrides.size() - 1] == u'\0' &&
+           only_overrides[only_overrides.size() - 2] == u'\0');
+    const std::vector<std::u16string> ov_items = split_u16_env_block(only_overrides);
+    EXPECT(ov_items == std::vector<std::u16string>({u"ALPHA=1", u"TONA_PORT=8662"}));
+
+    // ASCII case-insensitive override replaces old casing, preserves hidden =C: drive entries, and drops bad keys.
+    const std::u16string nul_val(u"a\0b", 3);
+    const std::vector<char16_t> merged = in::build_win_utf16_env_block(
+        {u"=C:=C:\\work", u"Path=C:\\old", u"KEEP=1", u"=bad"},
+        {{u"PATH", u"C:\\new"}, {u"extra", u"val"}, {u"", u"empty-key"}, {u"A=B", u"eq-key"}, {u"NUL", nul_val}});
+    EXPECT(merged.size() >= 2 && merged[merged.size() - 1] == u'\0' && merged[merged.size() - 2] == u'\0');
+    const std::vector<std::u16string> items = split_u16_env_block(merged);
+    EXPECT(items.size() == 4);
+    EXPECT(std::find(items.begin(), items.end(), u"=C:=C:\\work") != items.end());
+    EXPECT(std::find(items.begin(), items.end(), u"PATH=C:\\new") != items.end());
+    EXPECT(std::find(items.begin(), items.end(), u"Path=C:\\old") == items.end());
+    EXPECT(std::find(items.begin(), items.end(), u"KEEP=1") != items.end());
+    EXPECT(std::find(items.begin(), items.end(), u"extra=val") != items.end());
+}
 
 void test_probe_port_authenticated() {
     // Authenticated /status only (no /health): Busy without explicit key; 1-arg probe_port must never send API keys
@@ -224,7 +291,10 @@ int main() {
 #ifndef _WIN32
             test_spawn_detached_env_and_stdio();
             test_spawn_detached_when_stdin_closed();
+#else
+            test_spawn_detached_env_isolation_win32();
 #endif
+            test_win_utf16_env_block();
             test_probe_port_authenticated();
             test_probe_port_health_and_foreign();
             test_format_cmd_detached_cmdline();

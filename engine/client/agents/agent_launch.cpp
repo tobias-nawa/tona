@@ -355,7 +355,9 @@ int spawn_agent_win32(const AgentCommand& cmd, const std::string& cwd, std::ostr
         err << "tona: cannot start " << cmd.program << "\n";
         return 127;
     }
+    SetConsoleCtrlHandler(nullptr, TRUE);
     WaitForSingleObject(pi.hProcess, INFINITE);
+    SetConsoleCtrlHandler(nullptr, FALSE);
     DWORD code = 1;
     GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hThread);
