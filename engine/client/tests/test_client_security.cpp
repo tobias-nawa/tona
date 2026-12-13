@@ -11,8 +11,10 @@
 #include <thread>
 
 #include "base/io/httplib_include.h"
+#include "client/agents/agent_launch.h"
 #include "client/commands/doctor.h"
 #include "client/commands/manage_cmd.h"
+#include "client/commands/transcribe_cmd.h"
 #include "client/env.h"
 #include "client/foreground.h"
 #include "client/tests/client_testkit.h"
@@ -320,6 +322,70 @@ void test_models_catalog_excludes_unaccepted_and_changed_policy() {
     EXPECT(!cat3.empty() && catalog_has_id(cat3, "coder-iq1_m") && !catalog_has_id(cat3, "ornith-1.5-35b-a3b"));
 }
 
+void test_npm_cmd_shim_resolution_and_traversal() {
+    namespace fs = std::filesystem;
+    tona::test::TempDir tmp("sec-npm-shim");
+    const fs::path npm_dir = tmp.path() / "npm";
+    const fs::path cli_js = npm_dir / "node_modules/@anthropic-ai/claude-code/cli.js";
+    fs::create_directories(cli_js.parent_path());
+    std::ofstream(cli_js) << "console.log('ok');\n";
+    std::ofstream(npm_dir / "node.exe") << "fake-node";
+    const fs::path shim = npm_dir / "claude.cmd";
+    std::ofstream(shim)
+        << "@ECHO off\r\n\"%dp0%\\node.exe\" \"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js\" %*\r\n";
+
+    std::string node_out, script_out;
+    EXPECT(resolve_npm_cmd_shim(shim.string(), node_out, script_out));
+    EXPECT(node_out == (npm_dir / "node.exe").string());
+    EXPECT(script_out == cli_js.string());
+
+    // Traversal outside shim directory must be rejected
+    const fs::path outside = tmp.path() / "evil.js";
+    std::ofstream(outside) << "bad";
+    const fs::path bad_shim = npm_dir / "bad.cmd";
+    std::ofstream(bad_shim) << "@ECHO off\r\n\"%dp0%\\..\\evil.js\" %*\r\n";
+    EXPECT(!resolve_npm_cmd_shim(bad_shim.string(), node_out, script_out));
+    EXPECT(!resolve_npm_cmd_shim((npm_dir / "node.exe").string(), node_out, script_out));
+}
+
+void test_transcribe_stream_binary_and_bounded() {
+    std::string bytes, err;
+    std::istringstream empty_in("", std::ios::binary);
+    EXPECT(!read_audio_stream(empty_in, 16, bytes, err) && err.contains("empty"));
+
+    const std::string bin = std::string("RIFF\r\n\x1a\x00WAVE", 12);
+    std::istringstream ok_in(bin, std::ios::binary);
+    EXPECT(read_audio_stream(ok_in, 16, bytes, err) && bytes == bin);
+
+    const std::string huge(128, 'A');
+    std::istringstream big_in(huge, std::ios::binary);
+    EXPECT(!read_audio_stream(big_in, 32, bytes, err) && bytes.empty() && err.contains("256 MB"));
+}
+
+void test_uninstall_yes_never_prompts_for_models() {
+    namespace fs = std::filesystem;
+    tona::test::TempDir tmp("sec-uninstall-yes-models");
+    const fs::path root = tmp.path() / "install";
+    fs::create_directories(root / "versions/0.0.1");
+    fs::create_directories(root / "models");
+    std::ofstream(root / "models/m.gguf") << "model-data";
+    Env env = Env::for_release(root.string());
+    env.no_systemd = true;
+    env.port = 1;
+    env.state_dir = (tmp.path() / "state").string();
+    env.conf = (tmp.path() / "cfg/tona.conf").string();
+    StubControl ctl;
+    std::ostringstream out, err;
+    int ask_calls = 0;
+    Io io{&out, &err, [&](const std::string&) {
+              ask_calls++;
+              return true;
+          }};
+    EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
+    EXPECT(ask_calls == 0);
+    EXPECT(fs::exists(root / "models/m.gguf"));
+}
+
 }  // namespace
 
 int main() {
@@ -331,5 +397,8 @@ int main() {
         test_api_key_url_isolation_none_and_doctor();
         test_uninstall_rejects_unnormalized_home_symlink_and_root();
         test_models_catalog_excludes_unaccepted_and_changed_policy();
+        test_npm_cmd_shim_resolution_and_traversal();
+        test_transcribe_stream_binary_and_bounded();
+        test_uninstall_yes_never_prompts_for_models();
     });
 }

@@ -40,11 +40,18 @@ int run_agent(const Env& env, Control& control, const std::vector<std::string>& 
 // its question). Returns its exit code, 128 + signal after a signal, 127 when the program is not found.
 int spawn_agent(const AgentCommand& cmd, const std::string& cwd, std::ostream& err);
 
-// Quotes a single argument for Windows cmd.exe (.cmd/.bat shims): collapses newlines, escapes % and cmd metacharacters.
+// Quotes a single safe argument for Windows cmd.exe (.cmd/.bat shims).
 std::string quote_cmd_arg(const std::string& arg);
 
-// Builds a Windows CreateProcess command line; wraps .cmd/.bat scripts in `cmd.exe /d /s /c "..."` so inner quotes
-// around paths with spaces and quoted arguments are preserved.
+// Resolves a standard npm .cmd shim to its node executable and target JS entry point for direct CreateProcess launch.
+bool resolve_npm_cmd_shim(const std::string& cmd_path, std::string& out_node, std::string& out_script);
+
+// Builds a Windows CreateProcess command line, failing closed on .cmd/.bat arguments containing ", %, !, CR, or LF
+// (CVE-2024-24576 / cmd.exe %VAR% expansion).
+bool build_win_cmdline_checked(const std::string& exe, const std::vector<std::string>& args, std::string& out,
+                               std::string& err);
+
+// Convenience wrapper returning the command line or an empty string if batch validation rejects an argument.
 std::string build_win_cmdline(const std::string& exe, const std::vector<std::string>& args);
 
 // Builds a Windows CreateProcessA environment block with ASCII case-insensitive key deduplication and double-NUL end.

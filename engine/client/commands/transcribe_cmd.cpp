@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: MIT
 #include "client/commands/transcribe_cmd.h"
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+#include <array>
 #include <charconv>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -102,16 +109,10 @@ bool parse_args(const std::vector<std::string>& args, TranscribeOptions& o, std:
 bool read_audio_input(const std::string& path, std::string& bytes, std::string& filename, std::string& err) {
     if (path == "-") {
         filename = "stdin.wav";
-        bytes.assign(std::istreambuf_iterator<char>(std::cin), {});
-        if (bytes.size() > kMaxTranscribeFileBytes) {
-            err = "standard input exceeds 256 MB limit";
-            return false;
-        }
-        if (bytes.empty()) {
-            err = "standard input is empty";
-            return false;
-        }
-        return true;
+#ifdef _WIN32
+        _setmode(_fileno(stdin), _O_BINARY);
+#endif
+        return read_audio_stream(std::cin, kMaxTranscribeFileBytes, bytes, err);
     }
     std::error_code ec;
     if (!fs::is_regular_file(path, ec)) {
@@ -158,6 +159,27 @@ std::string extract_error_message(const std::string& body, int status) {
 }
 
 }  // namespace
+
+bool read_audio_stream(std::istream& in, size_t max_bytes, std::string& bytes, std::string& err) {
+    bytes.clear();
+    std::array<char, 65536> buf{};
+    while (in) {
+        in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+        const std::streamsize got = in.gcount();
+        if (got <= 0) break;
+        if (static_cast<size_t>(got) > max_bytes - bytes.size()) {
+            bytes.clear();
+            err = "standard input exceeds 256 MB limit";
+            return false;
+        }
+        bytes.append(buf.data(), static_cast<size_t>(got));
+    }
+    if (bytes.empty()) {
+        err = "standard input is empty";
+        return false;
+    }
+    return true;
+}
 
 int run_transcribe(const std::vector<std::string>& args, const Env& env, Io& io) {
     TranscribeOptions o;
