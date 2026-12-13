@@ -64,18 +64,15 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	persistImageAttachments(chatID, &req.att, s.cfg.Sources)
-	stored := req.content
-	if strings.TrimSpace(stored) == "" && len(req.att.meta) > 0 {
-		stored = req.att.meta[0].Name
-	}
+	stored, msgScope := storedUserContent(req.content, req.att.meta)
 	c, err := s.cfg.Chats.Append(chatID, chats.Message{
-		Role: "user", Content: stored, Attachments: req.att.meta, Time: now(),
+		Role: "user", Content: stored, Attachments: req.att.meta, Scope: msgScope, Time: now(),
 	})
 	if err != nil {
 		storeError(w, err)
 		return
 	}
-	s.recordAttachmentSources(c.ID, c.Title, req.att.meta)
+	s.recordAttachmentSources(c.ID, syncChatTitle(c), req.att.meta)
 	httpx.SetSSEHeaders(w)
 	out := httpx.NewSSE(w)
 	started := false
@@ -121,9 +118,26 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 	emit("done", answer)
 }
 
+func storedUserContent(content string, atts []chats.Attachment) (stored, scope string) {
+	if strings.TrimSpace(content) != "" || len(atts) == 0 {
+		return content, ""
+	}
+	for _, att := range atts {
+		if att.Scope != chats.ScopeLocal {
+			return att.Name, ""
+		}
+	}
+	return atts[0].Name, chats.ScopeLocal
+}
+
 func (s *api) recordAttachmentSources(chatID, title string, atts []chats.Attachment) {
 	if s.cfg.Sources == nil {
 		return
+	}
+	if s.cfg.Chats != nil {
+		if c, err := s.cfg.Chats.Get(chatID); err == nil {
+			title = syncChatTitle(c)
+		}
 	}
 	for _, att := range atts {
 		if att.SourceID == "" {

@@ -37,7 +37,9 @@ func appendImageAttachment(out *validatedAttachments, it rawAttachment, scope st
 	if err != nil {
 		return err
 	}
-	meta.Scope = scope
+	if scope != "" {
+		meta.Scope = scope
+	}
 	out.meta = append(out.meta, meta)
 	out.imageURLs = append(out.imageURLs, url)
 	if len(raw) > 0 {
@@ -63,6 +65,9 @@ func validateImageSource(it rawAttachment, srcStore *sources.Store, chatID strin
 		Mime:     mime,
 		Size:     size,
 		SourceID: src.ID,
+	}
+	if src.IsLocal() {
+		meta.Scope = chats.ScopeLocal
 	}
 	return meta, dataURL, nil
 }

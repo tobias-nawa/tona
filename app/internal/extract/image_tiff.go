@@ -9,24 +9,33 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/color"
 )
 
 const (
-	maxTIFFPages       = 64
-	maxTIFFTotalPixels = 64_000_000
-	maxTIFFOutputBytes = 16 << 20
-	tiffCompNone       = 1
-	tiffCompPack       = 32773
-	tiffPhotoMinW      = 0
-	tiffPhotoMinB      = 1
-	tiffPhotoRGB       = 2
-	tiffPhotoPal       = 3
-	maxTIFFStripSz     = 64 << 20
+	maxTIFFPages         = 64
+	maxTIFFTotalPixels   = 64_000_000
+	maxTIFFOutputBytes   = 16 << 20
+	maxTIFFIFDEntries    = 256
+	maxTIFFBitsPerSample = 8
+	maxTIFFColorMap      = 768
+	maxTIFFStrips        = 65536
+	tiffCompNone         = 1
+	tiffCompPack         = 32773
+	tiffPhotoMinW        = 0
+	tiffPhotoMinB        = 1
+	tiffPhotoRGB         = 2
+	tiffPhotoPal         = 3
+	maxTIFFStripSz       = 64 << 20
 	// Strips of a valid file never overlap, so one page reads at most the whole file once.
 	// Pages may share strips; allow two file lengths across all pages.
 	maxTIFFInputPasses = 2
 )
+
+type tiffTagEntry struct {
+	tag, typ uint16
+	cnt      uint32
+	valOff   int
+}
 
 type tiffIFD struct {
 	width, height int
@@ -57,13 +66,16 @@ func extractTIFF(ctx context.Context, data []byte) (*Result, error) {
 	seen := map[uint32]bool{}
 	off := firstIFD
 	for off != 0 && len(st.pages) < maxTIFFPages {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if seen[off] {
 			break
 		}
 		seen[off] = true
-		ifd, nextOff, err := readTIFFIFD(data, bo, off)
+		ifd, nextOff, err := readTIFFIFD(ctx, data, bo, off)
 		if err != nil {
-			if len(st.pages) > 0 {
+			if len(st.pages) > 0 && ctx.Err() == nil {
 				break
 			}
 			return nil, err
@@ -164,23 +176,42 @@ func parseTIFFHeader(data []byte) (binary.ByteOrder, uint32, error) {
 	return bo, bo.Uint32(data[4:8]), nil
 }
 
-func readTIFFIFD(data []byte, bo binary.ByteOrder, off uint32) (tiffIFD, uint32, error) {
-	if int(off)+2 > len(data) {
+func readTIFFIFD(ctx context.Context, data []byte, bo binary.ByteOrder, off uint32) (tiffIFD, uint32, error) {
+	off64 := int64(off)
+	if off64+2 > int64(len(data)) {
 		return tiffIFD{}, 0, errors.New("TIFF IFD offset out of bounds")
 	}
 	count := int(bo.Uint16(data[off : off+2]))
-	end := int(off) + 2 + count*12 + 4
-	if end > len(data) {
+	if count > maxTIFFIFDEntries {
+		return tiffIFD{}, 0, fmt.Errorf("TIFF IFD has too many entries (%d > %d)", count, maxTIFFIFDEntries)
+	}
+	end := off64 + 2 + int64(count)*12 + 4
+	if end > int64(len(data)) {
 		return tiffIFD{}, 0, errors.New("TIFF IFD truncated")
 	}
 	ifd := tiffIFD{compression: tiffCompNone, spp: 1, photometric: tiffPhotoMinB}
+	seen := make(map[uint16]bool, 10)
 	for i := 0; i < count; i++ {
-		eOff := int(off) + 2 + i*12
-		tag := bo.Uint16(data[eOff : eOff+2])
-		typ := bo.Uint16(data[eOff+2 : eOff+4])
-		cnt := bo.Uint32(data[eOff+4 : eOff+8])
-		vals := readTIFFValues(data, bo, typ, cnt, eOff+8)
-		applyTIFFTag(&ifd, tag, vals)
+		if err := ctx.Err(); err != nil {
+			return tiffIFD{}, 0, err
+		}
+		eOff := int(off64) + 2 + i*12
+		entry := tiffTagEntry{
+			tag:    bo.Uint16(data[eOff : eOff+2]),
+			typ:    bo.Uint16(data[eOff+2 : eOff+4]),
+			cnt:    bo.Uint32(data[eOff+4 : eOff+8]),
+			valOff: eOff + 8,
+		}
+		maxCnt := tiffTagMaxCount(entry.tag)
+		if maxCnt == 0 || seen[entry.tag] {
+			continue
+		}
+		seen[entry.tag] = true
+		vals, err := readTIFFValues(ctx, data, bo, entry, maxCnt)
+		if err != nil {
+			return tiffIFD{}, 0, err
+		}
+		applyTIFFTag(&ifd, entry.tag, vals)
 	}
 	if ifd.rowsPerStrip <= 0 {
 		ifd.rowsPerStrip = ifd.height
@@ -190,6 +221,21 @@ func readTIFFIFD(data []byte, bo binary.ByteOrder, off uint32) (tiffIFD, uint32,
 	}
 	nextOff := bo.Uint32(data[end-4 : end])
 	return ifd, nextOff, nil
+}
+
+func tiffTagMaxCount(tag uint16) uint32 {
+	switch tag {
+	case 256, 257, 259, 262, 277, 278:
+		return 1
+	case 258:
+		return maxTIFFBitsPerSample
+	case 273, 279:
+		return maxTIFFStrips
+	case 320:
+		return maxTIFFColorMap
+	default:
+		return 0
+	}
 }
 
 func applyTIFFTag(ifd *tiffIFD, tag uint16, vals []uint32) {
@@ -220,26 +266,29 @@ func applyTIFFTag(ifd *tiffIFD, tag uint16, vals []uint32) {
 	}
 }
 
-func readTIFFValues(data []byte, bo binary.ByteOrder, typ uint16, cnt uint32, valOff int) []uint32 {
-	if cnt == 0 || cnt > 65536 {
-		return nil
+func readTIFFValues(ctx context.Context, data []byte, bo binary.ByteOrder, e tiffTagEntry, maxCnt uint32) ([]uint32, error) {
+	if e.cnt == 0 || e.cnt > maxCnt {
+		return nil, nil
 	}
-	elemSize := tiffTypeSize(typ)
+	elemSize := tiffTypeSize(e.typ)
 	if elemSize == 0 {
-		return nil
+		return nil, nil
 	}
-	total := int(cnt) * elemSize
-	start := valOff
+	total := int64(e.cnt) * int64(elemSize)
+	start := int64(e.valOff)
 	if total > 4 {
-		start = int(bo.Uint32(data[valOff : valOff+4]))
+		start = int64(bo.Uint32(data[e.valOff : e.valOff+4]))
 	}
-	if start < 0 || start+total > len(data) {
-		return nil
+	if start < 0 || start+total > int64(len(data)) {
+		return nil, nil
 	}
-	out := make([]uint32, cnt)
-	for i := 0; i < int(cnt); i++ {
-		p := start + i*elemSize
-		switch typ {
+	out := make([]uint32, e.cnt)
+	for i := 0; i < int(e.cnt); i++ {
+		if i&4095 == 0 && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		p := int(start) + i*elemSize
+		switch e.typ {
 		case 1:
 			out[i] = uint32(data[p])
 		case 3:
@@ -248,7 +297,7 @@ func readTIFFValues(data []byte, bo binary.ByteOrder, typ uint16, cnt uint32, va
 			out[i] = bo.Uint32(data[p : p+4])
 		}
 	}
-	return out
+	return out, nil
 }
 
 func tiffTypeSize(typ uint16) int {
@@ -370,93 +419,4 @@ func decodePackBits(src []byte, want, limit int) ([]byte, error) {
 		}
 	}
 	return out, nil
-}
-
-func rasterizeTIFF(raw []byte, ifd tiffIFD) (image.Image, error) {
-	bps := ifd.bps[0]
-	switch {
-	case ifd.photometric == tiffPhotoRGB && bps == 8 && (ifd.spp == 3 || ifd.spp == 4):
-		return rasterizeTIFFRGB(raw, ifd)
-	case (ifd.photometric == tiffPhotoMinW || ifd.photometric == tiffPhotoMinB) && bps == 8:
-		return rasterizeTIFFGray8(raw, ifd)
-	case (ifd.photometric == tiffPhotoMinW || ifd.photometric == tiffPhotoMinB) && bps == 1:
-		return rasterizeTIFFBilevel(raw, ifd)
-	case ifd.photometric == tiffPhotoPal && bps == 8:
-		return rasterizeTIFFPalette(raw, ifd)
-	default:
-		return nil, fmt.Errorf("unsupported TIFF pixel format (photo=%d bps=%d spp=%d)", ifd.photometric, bps, ifd.spp)
-	}
-}
-
-func rasterizeTIFFRGB(raw []byte, ifd tiffIFD) (image.Image, error) {
-	stride := ifd.width * ifd.spp
-	if stride*ifd.height > len(raw) {
-		return nil, errors.New("TIFF RGB pixel data truncated")
-	}
-	img := image.NewRGBA(image.Rect(0, 0, ifd.width, ifd.height))
-	for y := 0; y < ifd.height; y++ {
-		base := y * stride
-		for x := 0; x < ifd.width; x++ {
-			p := base + x*ifd.spp
-			a := uint8(255)
-			if ifd.spp == 4 {
-				a = raw[p+3]
-			}
-			img.SetRGBA(x, y, color.RGBA{R: raw[p], G: raw[p+1], B: raw[p+2], A: a})
-		}
-	}
-	return img, nil
-}
-
-func rasterizeTIFFGray8(raw []byte, ifd tiffIFD) (image.Image, error) {
-	n := ifd.width * ifd.height
-	if n > len(raw) {
-		return nil, errors.New("TIFF grayscale pixel data truncated")
-	}
-	img := image.NewGray(image.Rect(0, 0, ifd.width, ifd.height))
-	if ifd.photometric == tiffPhotoMinW {
-		for i := 0; i < n; i++ {
-			img.Pix[i] = 255 - raw[i]
-		}
-	} else {
-		copy(img.Pix, raw[:n])
-	}
-	return img, nil
-}
-
-func rasterizeTIFFBilevel(raw []byte, ifd tiffIFD) (image.Image, error) {
-	stride := (ifd.width + 7) / 8
-	if stride*ifd.height > len(raw) {
-		return nil, errors.New("TIFF bilevel pixel data truncated")
-	}
-	img := image.NewGray(image.Rect(0, 0, ifd.width, ifd.height))
-	whiteIsZero := ifd.photometric == tiffPhotoMinW
-	for y := 0; y < ifd.height; y++ {
-		for x := 0; x < ifd.width; x++ {
-			bit := (raw[y*stride+x/8] >> uint(7-(x%8))) & 1
-			v := uint8(0)
-			if (whiteIsZero && bit == 0) || (!whiteIsZero && bit == 1) {
-				v = 255
-			}
-			img.SetGray(x, y, color.Gray{Y: v})
-		}
-	}
-	return img, nil
-}
-
-func rasterizeTIFFPalette(raw []byte, ifd tiffIFD) (image.Image, error) {
-	if ifd.width*ifd.height > len(raw) || len(ifd.colorMap) < 768 {
-		return nil, errors.New("TIFF palette data truncated")
-	}
-	img := image.NewRGBA(image.Rect(0, 0, ifd.width, ifd.height))
-	for y := 0; y < ifd.height; y++ {
-		for x := 0; x < ifd.width; x++ {
-			idx := int(raw[y*ifd.width+x])
-			r := uint8(ifd.colorMap[idx] >> 8)
-			g := uint8(ifd.colorMap[256+idx] >> 8)
-			b := uint8(ifd.colorMap[512+idx] >> 8)
-			img.SetRGBA(x, y, color.RGBA{R: r, G: g, B: b, A: 255})
-		}
-	}
-	return img, nil
 }

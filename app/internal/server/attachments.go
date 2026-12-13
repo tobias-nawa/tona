@@ -82,32 +82,36 @@ func validateAttachments(items []rawAttachment, srcStore *sources.Store, chatID 
 			out.meta = append(out.meta, meta)
 			out.textNotes = append(out.textNotes, note)
 		case "spreadsheet":
-			meta, note, err := validateSpreadsheet(it, srcStore, chatID)
-			if err != nil {
+			if err := appendValidatedSource(&out, it, scope, validateSpreadsheet, srcStore, chatID); err != nil {
 				return validatedAttachments{}, err
-			}
-			meta.Scope = scope
-			out.meta = append(out.meta, meta)
-			out.textNotes = append(out.textNotes, note)
-			if meta.SourceID != "" {
-				out.sourceIDs = append(out.sourceIDs, meta.SourceID)
 			}
 		case "document", "source":
-			meta, note, err := validateDocument(it, srcStore, chatID)
-			if err != nil {
+			if err := appendValidatedSource(&out, it, scope, validateDocument, srcStore, chatID); err != nil {
 				return validatedAttachments{}, err
-			}
-			meta.Scope = scope
-			out.meta = append(out.meta, meta)
-			out.textNotes = append(out.textNotes, note)
-			if meta.SourceID != "" {
-				out.sourceIDs = append(out.sourceIDs, meta.SourceID)
 			}
 		default:
 			return validatedAttachments{}, errors.New("unsupported attachment kind")
 		}
 	}
 	return out, nil
+}
+
+type sourceValidator func(rawAttachment, *sources.Store, string) (chats.Attachment, string, error)
+
+func appendValidatedSource(out *validatedAttachments, it rawAttachment, scope string, fn sourceValidator, srcStore *sources.Store, chatID string) error {
+	meta, note, err := fn(it, srcStore, chatID)
+	if err != nil {
+		return err
+	}
+	if scope != "" {
+		meta.Scope = scope
+	}
+	out.meta = append(out.meta, meta)
+	out.textNotes = append(out.textNotes, note)
+	if meta.SourceID != "" {
+		out.sourceIDs = append(out.sourceIDs, meta.SourceID)
+	}
+	return nil
 }
 
 func validateDocument(it rawAttachment, srcStore *sources.Store, chatID string) (chats.Attachment, string, error) {
@@ -132,6 +136,9 @@ func validateDocument(it rawAttachment, srcStore *sources.Store, chatID string) 
 		Mime:     mime,
 		Size:     int(src.Size),
 		SourceID: src.ID,
+	}
+	if src.IsLocal() {
+		meta.Scope = chats.ScopeLocal
 	}
 	return meta, formatDocumentNote(src, srcStore), nil
 }
@@ -236,6 +243,9 @@ func validateSpreadsheet(it rawAttachment, srcStore *sources.Store, chatID strin
 		Mime:     cleanMime(it.Mime),
 		Size:     int(src.Size),
 		SourceID: src.ID,
+	}
+	if src.IsLocal() {
+		meta.Scope = chats.ScopeLocal
 	}
 	return meta, note, nil
 }

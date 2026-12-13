@@ -5,10 +5,8 @@ package knowledge
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -138,15 +136,15 @@ func (s *Syncer) PurgeNote(notePath string) error {
 		return err
 	}
 	have, err := s.Store.Watermarks(SourceNote)
-	if err != nil {
-		return nil
-	}
-	lowPrefix := strings.ToLower(notePath) + "/"
-	for p := range have {
-		if strings.EqualFold(p, notePath) || strings.HasPrefix(strings.ToLower(p), lowPrefix) {
-			_ = s.Store.PurgeSourceID(p, SourceNote, SourceAudio)
+	if err == nil {
+		lowPrefix := strings.ToLower(notePath) + "/"
+		for p := range have {
+			if strings.EqualFold(p, notePath) || strings.HasPrefix(strings.ToLower(p), lowPrefix) {
+				_ = s.Store.PurgeSourceID(p, SourceNote, SourceAudio)
+			}
 		}
 	}
+	s.invalidateScopeLocked()
 	return nil
 }
 
@@ -154,21 +152,33 @@ func (s *Syncer) PurgeNote(notePath string) error {
 func (s *Syncer) PurgeDocument(docID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.Store.PurgeSourceID(docID, SourceDocument, SourceAudio)
+	if err := s.Store.PurgeSourceID(docID, SourceDocument, SourceAudio); err != nil {
+		return err
+	}
+	s.invalidateScopeLocked()
+	return nil
 }
 
 // PurgeSourceItem immediately removes an uploaded/fetched source from knowledge.db when deleted or marked scope=local.
 func (s *Syncer) PurgeSourceItem(sourceID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.Store.PurgeSourceID(sourceID, SourceFile, SourceAudio)
+	if err := s.Store.PurgeSourceID(sourceID, SourceFile, SourceAudio); err != nil {
+		return err
+	}
+	s.invalidateScopeLocked()
+	return nil
 }
 
 // PurgeChat immediately removes a chat from knowledge.db when deleted.
 func (s *Syncer) PurgeChat(chatID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.Store.PurgeSource(SourceChat, chatID)
+	if err := s.Store.PurgeSource(SourceChat, chatID); err != nil {
+		return err
+	}
+	s.invalidateScopeLocked()
+	return nil
 }
 
 // SyncChat re-indexes a single chat immediately (for example after one message becomes scope=local).
@@ -182,19 +192,22 @@ func (s *Syncer) SyncChat(chatID string) error {
 	c, err := s.Chats.Get(chatID)
 	if err != nil {
 		if errors.Is(err, chats.ErrNotFound) {
-			return s.Store.PurgeSource(SourceChat, chatID)
+			if err := s.Store.PurgeSource(SourceChat, chatID); err != nil {
+				return err
+			}
+			s.invalidateScopeLocked()
+			return nil
 		}
 		return err
 	}
-	rev := c.Updated.Format(time.RFC3339Nano) + "|" + c.Title
+	rev := hashString(c.Updated.Format(time.RFC3339Nano) + "|" + c.Title)
 	contrib := ExtractChat(c, rev, blocked)
-	if len(contrib.Entities) == 0 {
-		if err := s.Store.PurgeSource(SourceChat, chatID); err != nil {
-			return err
-		}
-		return s.Store.SetWatermark(SourceChat, chatID, rev)
+	if err := s.applyOrClear(contrib, SourceChat, chatID, rev); err != nil {
+		return err
 	}
-	return s.Store.ApplyContribution(contrib)
+	s.invalidateScopeLocked()
+	s.Store.Checkpoint()
+	return nil
 }
 
 func (s *Syncer) recordGensLocked() {
@@ -228,57 +241,38 @@ func (s *Syncer) syncLocked(ctx context.Context) (SyncStats, error) {
 	}
 
 	blocked := s.collectBlockedLocked()
+	hash := blockedHash(blocked)
+	prevHash, _ := s.Store.Meta(metaBlockedHash)
+	forceReindex := prevHash != hash
 	var total SyncStats
 	var errs []error
-	if err := s.syncNotesLocked(ctx, blocked, &total); err != nil {
+	if err := s.syncNotesLocked(ctx, blocked, forceReindex, &total); err != nil {
 		errs = append(errs, err)
 	}
-	if err := s.syncDocumentsLocked(ctx, blocked, &total); err != nil {
+	if err := s.syncDocumentsLocked(ctx, blocked, forceReindex, &total); err != nil {
 		errs = append(errs, err)
 	}
-	if err := s.syncChatsLocked(ctx, blocked, &total); err != nil {
+	if err := s.syncChatsLocked(ctx, blocked, forceReindex, &total); err != nil {
 		errs = append(errs, err)
 	}
-	if err := s.syncSourcesLocked(ctx, blocked, &total); err != nil {
+	if err := s.syncSourcesLocked(ctx, blocked, forceReindex, &total); err != nil {
 		errs = append(errs, err)
 	}
 	err := errors.Join(errs...)
 	if err == nil {
+		if forceReindex {
+			_ = s.Store.SetMeta(metaBlockedHash, hash)
+		}
+		if forceReindex || total.Purged > 0 || total.Indexed > 0 {
+			s.Store.Checkpoint()
+		}
 		s.noteGen, s.docGen, s.chatGen, s.sourceGen = ng, dg, cg, sg
 		s.synced = true
 	}
 	return total, err
 }
 
-func (s *Syncer) collectBlockedLocked() map[string]bool {
-	blocked := map[string]bool{}
-	add := func(v string) {
-		v = strings.ToLower(strings.TrimSpace(strings.ReplaceAll(v, "\\", "/")))
-		if v != "" {
-			blocked[v] = true
-			blocked[strings.ToLower(filepath.Base(v))] = true
-		}
-	}
-	if s.Notes != nil {
-		for _, p := range s.Notes.LocalPaths() {
-			add(p)
-			add(p + ".md")
-		}
-	}
-	if s.Docs != nil {
-		for _, ref := range s.Docs.LocalIdentifiers() {
-			add(ref)
-		}
-	}
-	if s.Sources != nil {
-		for _, ref := range s.Sources.LocalNames() {
-			add(ref)
-		}
-	}
-	return blocked
-}
-
-func (s *Syncer) syncNotesLocked(ctx context.Context, blocked map[string]bool, stats *SyncStats) error {
+func (s *Syncer) syncNotesLocked(ctx context.Context, blocked map[string]bool, force bool, stats *SyncStats) error {
 	if s.Notes == nil {
 		return nil
 	}
@@ -295,7 +289,7 @@ func (s *Syncer) syncNotesLocked(ctx context.Context, blocked map[string]bool, s
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err := s.syncOneNoteLocked(st, have, blocked, stats); err != nil {
+		if err := s.syncOneNoteLocked(st, have, blocked, force, stats); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -309,13 +303,13 @@ func (s *Syncer) syncNotesLocked(ctx context.Context, blocked map[string]bool, s
 	return errors.Join(errs...)
 }
 
-func (s *Syncer) syncOneNoteLocked(st notes.Stamp, have map[string]string, blocked map[string]bool, stats *SyncStats) error {
+func (s *Syncer) syncOneNoteLocked(st notes.Stamp, have map[string]string, blocked map[string]bool, force bool, stats *SyncStats) error {
 	if s.Notes.IsLocal(st.Path) {
 		return nil
 	}
 	old, ok := have[st.Path]
 	delete(have, st.Path)
-	if ok && old == st.Rev {
+	if !force && ok && old == st.Rev {
 		return nil
 	}
 	text, err := s.Notes.Text(st.Path)
@@ -336,7 +330,7 @@ func (s *Syncer) syncOneNoteLocked(st notes.Stamp, have map[string]string, block
 	return nil
 }
 
-func (s *Syncer) syncDocumentsLocked(ctx context.Context, blocked map[string]bool, stats *SyncStats) error {
+func (s *Syncer) syncDocumentsLocked(ctx context.Context, blocked map[string]bool, force bool, stats *SyncStats) error {
 	if s.Docs == nil {
 		return nil
 	}
@@ -353,29 +347,9 @@ func (s *Syncer) syncDocumentsLocked(ctx context.Context, blocked map[string]boo
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		old, ok := have[st.ID]
-		delete(have, st.ID)
-		if ok && old == st.Rev {
-			continue
-		}
-		doc, err := s.Docs.Get(st.ID)
-		if err != nil {
-			if !errors.Is(err, documents.ErrNotFound) {
-				errs = append(errs, err)
-			}
-			continue
-		}
-		if doc.IsLocal() {
-			have[st.ID] = old
-			continue
-		}
-		pages, _ := s.Docs.PageTexts(st.ID)
-		contrib := ExtractDocument(doc, st.Rev, pages, blocked)
-		if err := s.applyOrClear(contrib, SourceDocument, st.ID, st.Rev, SourceAudio); err != nil {
+		if err := s.syncOneDocumentLocked(st, have, blocked, force, stats); err != nil {
 			errs = append(errs, err)
-			continue
 		}
-		stats.Indexed++
 	}
 	for gone := range have {
 		if err := s.Store.PurgeSourceID(gone, SourceDocument, SourceAudio); err != nil {
@@ -387,7 +361,35 @@ func (s *Syncer) syncDocumentsLocked(ctx context.Context, blocked map[string]boo
 	return errors.Join(errs...)
 }
 
-func (s *Syncer) syncChatsLocked(ctx context.Context, blocked map[string]bool, stats *SyncStats) error {
+func (s *Syncer) syncOneDocumentLocked(st documents.Stamp, have map[string]string, blocked map[string]bool, force bool, stats *SyncStats) error {
+	old, ok := have[st.ID]
+	delete(have, st.ID)
+	if !force && ok && old == st.Rev {
+		return nil
+	}
+	doc, err := s.Docs.Get(st.ID)
+	if err != nil {
+		if errors.Is(err, documents.ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	if doc.IsLocal() {
+		if ok {
+			have[st.ID] = old
+		}
+		return nil
+	}
+	pages, _ := s.Docs.PageTexts(st.ID)
+	contrib := ExtractDocument(doc, st.Rev, pages, blocked)
+	if err := s.applyOrClear(contrib, SourceDocument, st.ID, st.Rev, SourceAudio); err != nil {
+		return err
+	}
+	stats.Indexed++
+	return nil
+}
+
+func (s *Syncer) syncChatsLocked(ctx context.Context, blocked map[string]bool, force bool, stats *SyncStats) error {
 	if s.Chats == nil {
 		return nil
 	}
@@ -401,9 +403,10 @@ func (s *Syncer) syncChatsLocked(ctx context.Context, blocked map[string]bool, s
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		rev := hashString(st.Rev)
 		old, ok := have[st.ID]
 		delete(have, st.ID)
-		if ok && old == st.Rev {
+		if !force && ok && old == rev {
 			continue
 		}
 		c, err := s.Chats.Get(st.ID)
@@ -413,8 +416,8 @@ func (s *Syncer) syncChatsLocked(ctx context.Context, blocked map[string]bool, s
 			}
 			continue
 		}
-		contrib := ExtractChat(c, st.Rev, blocked)
-		if err := s.applyOrClear(contrib, SourceChat, st.ID, st.Rev); err != nil {
+		contrib := ExtractChat(c, rev, blocked)
+		if err := s.applyOrClear(contrib, SourceChat, st.ID, rev); err != nil {
 			errs = append(errs, err)
 			continue
 		}
@@ -430,7 +433,7 @@ func (s *Syncer) syncChatsLocked(ctx context.Context, blocked map[string]bool, s
 	return errors.Join(errs...)
 }
 
-func (s *Syncer) syncSourcesLocked(ctx context.Context, blocked map[string]bool, stats *SyncStats) error {
+func (s *Syncer) syncSourcesLocked(ctx context.Context, blocked map[string]bool, force bool, stats *SyncStats) error {
 	if s.Sources == nil {
 		return nil
 	}
@@ -442,6 +445,10 @@ func (s *Syncer) syncSourcesLocked(ctx context.Context, blocked map[string]bool,
 	if err != nil {
 		return err
 	}
+	var chatResolver chatTitleResolver
+	if s.Chats != nil {
+		chatResolver = s.resolveUsedInChat
+	}
 	var errs []error
 	for _, src := range list {
 		if ctx.Err() != nil {
@@ -450,17 +457,17 @@ func (s *Syncer) syncSourcesLocked(ctx context.Context, blocked map[string]bool,
 		if src.IsLocal() {
 			continue
 		}
-		rev := fmt.Sprintf("%s|%d|%d|%t", src.Name, src.Size, len(src.UsedIn), src.HasText)
+		rev := s.sourceRevLocked(src)
 		old, ok := have[src.ID]
 		delete(have, src.ID)
-		if ok && old == rev {
+		if !force && ok && old == rev {
 			continue
 		}
 		var text string
 		if src.HasText {
 			text, _ = s.Sources.PeekText(src.ID)
 		}
-		contrib := ExtractSource(src, rev, text, blocked)
+		contrib := extractSource(src, rev, text, blocked, chatResolver)
 		if err := s.applyOrClear(contrib, SourceFile, src.ID, rev, SourceAudio); err != nil {
 			errs = append(errs, err)
 			continue

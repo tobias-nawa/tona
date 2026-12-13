@@ -89,17 +89,7 @@ func extractInlineEntities(b *contribBuilder, line, primary, fallback string) {
 }
 
 func safeChatTitle(c chats.Chat) string {
-	if len(c.Messages) == 0 || !c.Messages[0].IsLocal() {
-		return c.Title
-	}
-	auto := chats.TitleFrom(c.Messages[0].Content)
-	if c.Title == auto {
-		return ""
-	}
-	if cleaned, err := chats.CleanTitle(auto); err == nil && c.Title == cleaned {
-		return ""
-	}
-	return c.Title
+	return c.SafeTitle()
 }
 
 func classifyName(name, parent string) string {

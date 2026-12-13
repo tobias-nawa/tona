@@ -299,8 +299,14 @@ func ExtractChat(c chats.Chat, rev string, blocked map[string]bool) SourceContri
 	return b.c
 }
 
+type chatTitleResolver func(chatID string) (string, bool)
+
 // ExtractSource builds entities and edges from one shared uploaded or fetched source.
 func ExtractSource(src sources.Source, rev, text string, blocked map[string]bool) SourceContribution {
+	return extractSource(src, rev, text, blocked, nil)
+}
+
+func extractSource(src sources.Source, rev, text string, blocked map[string]bool, resolveChat chatTitleResolver) SourceContribution {
 	srcKind := SourceFile
 	if mt, _ := sources.MediaType(src.Name); mt == "audio" || isAudioFilename(src.Name) {
 		srcKind = SourceAudio
@@ -313,20 +319,45 @@ func ExtractSource(src sources.Source, rev, text string, blocked map[string]bool
 	}
 	title := cleanFilenameTopic(src.Name)
 	primary := b.addEntity(title, classifyName(title, ""), excerpt, excerpt)
+	extractSourceUses(b, src, primary, excerpt, resolveChat)
+	extractStructuredText(b, body, primary, excerpt)
+	return b.c
+}
+
+func extractSourceUses(b *contribBuilder, src sources.Source, primary, excerpt string, resolveChat chatTitleResolver) {
 	for _, u := range src.UsedIn {
-		if u.Ref == "" || b.isBlocked(u.Ref) || b.isBlocked(u.Title) {
-			continue
-		}
-		uName := strings.TrimSpace(u.Title)
-		if uName == "" {
-			uName = path.Base(u.Ref)
-		}
-		if strings.EqualFold(uName, chats.DefaultTitle) {
+		uName, ok := resolveSourceUseName(b, u, resolveChat)
+		if !ok {
 			continue
 		}
 		uSlug := b.addEntity(uName, classifyName(uName, ""), excerpt, "Uses "+src.Name)
 		b.addEdge(primary, uSlug, "used in", 1.0)
 	}
-	extractStructuredText(b, body, primary, excerpt)
-	return b.c
+}
+
+func resolveSourceUseName(b *contribBuilder, u sources.Use, resolveChat chatTitleResolver) (string, bool) {
+	if u.Ref == "" || b.isBlocked(u.Ref) {
+		return "", false
+	}
+	var uName string
+	if u.Kind == "chat" {
+		if resolveChat != nil {
+			live, ok := resolveChat(u.Ref)
+			if !ok {
+				return "", false
+			}
+			uName = strings.TrimSpace(live)
+		} else {
+			uName = strings.TrimSpace(u.Title)
+		}
+	} else {
+		uName = strings.TrimSpace(u.Title)
+		if uName == "" {
+			uName = path.Base(u.Ref)
+		}
+	}
+	if uName == "" || b.isBlocked(uName) || strings.EqualFold(uName, chats.DefaultTitle) || strings.EqualFold(uName, "Chat") {
+		return "", false
+	}
+	return uName, true
 }
