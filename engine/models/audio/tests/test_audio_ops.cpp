@@ -100,6 +100,64 @@ void test_gemm_q8_and_simd_parity() {
     check(rel < 1e-2, "Q8_0 GEMM relative L2 error vs F32 oracle < 1e-2");
 }
 
+void verify_q8_int8_min_case(int64_t m, int64_t k, int64_t n, const TensorInfo& w_info) {
+    const int64_t nb = k / kQ8Block;
+    Q8Matrix qa;
+    qa.resize(m, k);
+    for (int64_t r = 0; r < m; ++r) {
+        for (int64_t b = 0; b < nb; ++b) qa.d[static_cast<size_t>(r * nb + b)] = 1.0f;
+        for (int64_t j = 0; j < k; ++j) {
+            // Row 0 is all -127 to maximize -128 * -127 sign-flip sensitivity; other rows mix negative and positive.
+            const int v = (r == 0) ? -127 : ((((static_cast<int>(r * 7 + j * 13)) % 255) - 127));
+            qa.q[static_cast<size_t>(r * k + j)] = static_cast<int8_t>(std::clamp(v, -127, 127));
+        }
+    }
+
+    const size_t out_n = static_cast<size_t>(m * n);
+    std::vector<float> ref(out_n, 0.0f);
+    gemm_q8_0(GemmQ8Args{&qa, &w_info, nullptr, ref.data(), 1, false, Q8Kernel::Scalar});
+    // Row 0, col 0 has all weights == -128 and all activations == -127 -> positive product.
+    const float expected_r0c0 = static_cast<float>(k) * 128.0f * 127.0f;
+    check(ref[0] == expected_r0c0, "Q8_0 scalar handles -128 weight * -127 activation");
+
+    auto check_kernel = [&](Q8Kernel kind, const char* label) {
+        std::vector<float> out(out_n, 0.0f);
+        gemm_q8_0(GemmQ8Args{&qa, &w_info, nullptr, out.data(), 1, false, kind});
+        check(std::memcmp(ref.data(), out.data(), out_n * sizeof(float)) == 0, label);
+    };
+    check_kernel(Q8Kernel::Auto, "Q8_0 Auto matches scalar with -128 weights and negative activations");
+    if (has_q8_avx2()) {
+        check_kernel(Q8Kernel::Avx2, "Q8_0 AVX2 matches scalar with -128 weights and negative activations");
+    }
+    if (has_q8_avx512_vnni()) {
+        check_kernel(Q8Kernel::Avx512Vnni,
+                     "Q8_0 AVX-512 VNNI matches scalar with -128 weights and negative activations");
+    }
+}
+
+void test_gemm_q8_int8_min_weight() {
+    constexpr int64_t kK = 96;  // 3 blocks (pair + tail)
+    constexpr int64_t kN = 6;
+    const int64_t nb = kK / kQ8Block;
+    std::vector<BlockQ8_0> w_blocks(static_cast<size_t>(kN * nb));
+    for (int64_t c = 0; c < kN; ++c) {
+        for (int64_t b = 0; b < nb; ++b) {
+            BlockQ8_0& blk = w_blocks[static_cast<size_t>(c * nb + b)];
+            blk.d = fp32_to_fp16(c == 0 ? 1.0f : 0.25f);
+            for (int j = 0; j < kQ8Block; ++j) {
+                blk.qs[j] = (c == 0 || (j & 1) == 0) ? static_cast<int8_t>(-128) : static_cast<int8_t>((j * 9) - 120);
+            }
+        }
+    }
+    TensorInfo w_info;
+    w_info.dims = {static_cast<uint64_t>(kK), static_cast<uint64_t>(kN)};
+    w_info.type = 8;
+    w_info.data = reinterpret_cast<const uint8_t*>(w_blocks.data());
+
+    verify_q8_int8_min_case(1, kK, kN, w_info);
+    verify_q8_int8_min_case(5, kK, kN, w_info);
+}
+
 void test_gemm_f16() {
     constexpr int64_t kM = 8, kK = 64, kN = 12;
     std::vector<float> a(kM * kK), w_f32(kN * kK), bias(kN);
@@ -343,6 +401,7 @@ void test_audit_edge_cases_and_packed_conv() {
 
 int main() {
     test_gemm_q8_and_simd_parity();
+    test_gemm_q8_int8_min_weight();
     test_gemm_f16();
     test_conv_and_bn_folding();
     test_relpos_rope_and_groupnorm();

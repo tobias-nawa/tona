@@ -38,10 +38,11 @@ int32_t dot_block_scalar(const int8_t* qa, const int8_t* qw) {
 int32_t dot_block_avx2(const int8_t* qa, const int8_t* qw) {
     const __m256i va = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(qa));
     const __m256i vw = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(qw));
-    // Activation values are clamped to [-127, 127], so abs(va) fits in [0, 127] without overflow.
-    const __m256i ua = _mm256_abs_epi8(va);
-    const __m256i sw = _mm256_sign_epi8(vw, va);
-    const __m256i p16 = _mm256_maddubs_epi16(ua, sw);
+    // Weights can contain -128 in GGUF Q8_0, while activations are clamped to [-127, 127].
+    // Passing vw to abs yields unsigned 128 without overflow and sign(va, vw) stays in [-127, 127].
+    const __m256i uw = _mm256_abs_epi8(vw);
+    const __m256i sa = _mm256_sign_epi8(va, vw);
+    const __m256i p16 = _mm256_maddubs_epi16(uw, sa);
     const __m256i p32 = _mm256_madd_epi16(p16, _mm256_set1_epi16(1));
     const __m128i lo = _mm256_castsi256_si128(p32);
     const __m128i hi = _mm256_extracti128_si256(p32, 1);
