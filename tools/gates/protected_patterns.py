@@ -10,6 +10,7 @@ stays in sync.
 
 import re
 from collections.abc import Iterable
+from pathlib import PurePosixPath
 
 # Regular documentation about agents, not an instruction channel.
 EXEMPT_EXACT_PATHS = frozenset({"docs/agents.md"})
@@ -125,9 +126,12 @@ GUARDED_ROOT_PREFIXES = (
     ".github/",
     "tools/gates/",
     "tools/agent_files/",
+    "toolchain/",
     "mobile/android/gradle/",
     "mobile/android/buildSrc/",
 )
+
+DEPENDENCY_LOCKFILE_EXACT_PATHS_LOWER = frozenset({"app/uitest/setup_browser.py"})
 
 HIDDEN_CHARS_ROOT_PREFIXES = (
     ".github/skills/",
@@ -160,9 +164,33 @@ def dir_segments_regex(segments: Iterable[str]) -> str:
     return rf"(^|/)(?:{alts})/"
 
 
+def is_dependency_lockfile(path: str) -> bool:
+    """Whether `path` is a dependency manifest, lockfile, toolchain pin, or browser installer."""
+    normalized = PurePosixPath(path).as_posix().lower()
+    if normalized in DEPENDENCY_LOCKFILE_EXACT_PATHS_LOWER:
+        return True
+    name = PurePosixPath(normalized).name
+    if "requirements" in name and name.endswith(".txt"):
+        return True
+    if name.endswith((".lock", ".lock.toml")):
+        return True
+    return normalized.startswith("toolchain/") and name.endswith(".toml")
+
+
 def codeowners_sample_paths() -> list[str]:
     """Representative paths every layer protecting CODEOWNERS paths must match."""
-    paths = [".pre-commit-config.yaml"]
+    paths = [
+        ".pre-commit-config.yaml",
+        "app/uitest/setup_browser.py",
+        "app/uitest/requirements.txt",
+        "sub/dev-requirements.txt",
+        "sub/REQUIREMENTS.TXT",
+        "toolchain/rocm-10.1.lock",
+        "sub/example.lock",
+        "app/uitest/browser.lock.toml",
+        "sub/example.lock.toml",
+        "toolchain/models.toml",
+    ]
     for name in sorted(GUARDED_NAMES_LOWER):
         paths.extend([name, f"sub/{name}", f"sub/{name.upper()}"])
     paths.extend([f"{AIDER_PREFIX}.conf.yml", f"sub/{AIDER_PREFIX}ignore", f"sub/{AIDER_PREFIX.upper()}.CONF.YML"])

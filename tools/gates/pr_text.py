@@ -123,27 +123,32 @@ def _open_url(request: urllib.request.Request, timeout: int):
 
 
 def accepted_problems(title: str, association: str, repo: str, token: str) -> tuple[list[str], list[str]]:
-    """Findings and warnings: the issue of a `feat` or `perf` from an outside author carries `accepted`."""
+    """Findings and warnings: every issue of a `feat` or `perf` from an outside author carries `accepted`."""
     parsed, _ = parse(title)
     if parsed is None or parsed.type not in ACCEPTED_TYPES or not parsed.refs or association in WRITE_ROLES:
         return [], []
-    number = parsed.refs[0]
-    request = urllib.request.Request(f"https://api.github.com/repos/{repo}/issues/{number}")
-    request.add_header("Accept", "application/vnd.github+json")
-    if token:
-        request.add_header("Authorization", f"Bearer {token}")
-    try:
-        with _open_url(request, timeout=TIMEOUT_S) as response:
-            labels = {label["name"] for label in json.load(response).get("labels", [])}
-    except urllib.error.HTTPError as error:
-        if error.code in (404, 410):
-            return [f"issue #{number} of the title does not exist"], []
-        return [], [f"could not read issue #{number}: HTTP {error.code}"]
-    except (urllib.error.URLError, TimeoutError, ValueError) as error:
-        return [], [f"could not read issue #{number}: {error}"]
-    if ACCEPTED_LABEL not in labels:
-        return [f"issue #{number} has no label `{ACCEPTED_LABEL}`: discuss it first (CONTRIBUTING.md)"], []
-    return [], []
+    findings: list[str] = []
+    warnings: list[str] = []
+    for number in dict.fromkeys(parsed.refs):
+        request = urllib.request.Request(f"https://api.github.com/repos/{repo}/issues/{number}")
+        request.add_header("Accept", "application/vnd.github+json")
+        if token:
+            request.add_header("Authorization", f"Bearer {token}")
+        try:
+            with _open_url(request, timeout=TIMEOUT_S) as response:
+                labels = {label["name"] for label in json.load(response).get("labels", [])}
+        except urllib.error.HTTPError as error:
+            if error.code in (404, 410):
+                findings.append(f"issue #{number} of the title does not exist")
+            else:
+                warnings.append(f"could not read issue #{number}: HTTP {error.code}")
+            continue
+        except (urllib.error.URLError, TimeoutError, ValueError) as error:
+            warnings.append(f"could not read issue #{number}: {error}")
+            continue
+        if ACCEPTED_LABEL not in labels:
+            findings.append(f"issue #{number} has no label `{ACCEPTED_LABEL}`: discuss it first (CONTRIBUTING.md)")
+    return findings, warnings
 
 
 def check(text: str, title: str = "") -> list[str]:

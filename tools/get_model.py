@@ -183,30 +183,51 @@ def announce_licence(info: tuple[str, ...], out: Path, m: dict) -> None:
         print("\n".join(licence_lines(info)), file=sys.stderr)
 
 
-def download(url: str, dest: Path, want: dict) -> None:
-    part = dest.with_name(dest.name + ".part")
-    have = part.stat().st_size if part.exists() else 0
+def _build_download_request(url: str, have: int, token: str | None) -> urllib.request.Request:
     req = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have else {})
-    token = os.environ.get("HF_TOKEN")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
+    return req
+
+
+def _open_download(url: str, part: Path, have: int, token: str | None):
+    req = _build_download_request(url, have, token)
     try:
-        r = _open_url(req, timeout=60)
+        return _open_url(req, timeout=60), have
     except urllib.error.HTTPError as e:
+        if e.code == 416 and have:
+            e.close()
+            part.unlink(missing_ok=True)
+            req = _build_download_request(url, 0, token)
+            try:
+                return _open_url(req, timeout=60), 0
+            except urllib.error.HTTPError as retry_err:
+                e = retry_err
         if e.code in (401, 403):
             repo = url.removeprefix("https://huggingface.co/").split("/resolve/")[0]
             sys.exit(gated_message(f"https://huggingface.co/{repo}", e.code, bool(token)))
-        raise
-    with r, open(part, "ab") as f:
-        if have and r.status != 206:
-            f.truncate(0)
-            have = 0
-        n = have
-        while b := r.read(CHUNK):
-            f.write(b)
-            n += len(b)
-            print(f"\r  {dest.name}: {n / 1e9:.1f} / {want['size'] / 1e9:.1f} GB", end="", file=sys.stderr)
-    print(file=sys.stderr)
+        raise e
+
+
+def download(url: str, dest: Path, want: dict) -> None:
+    part = dest.with_name(dest.name + ".part")
+    have = part.stat().st_size if part.exists() else 0
+    if have > want["size"]:
+        part.unlink(missing_ok=True)
+        have = 0
+    if not (part.exists() and have == want["size"]):
+        token = os.environ.get("HF_TOKEN")
+        r, have = _open_download(url, part, have, token)
+        with r, open(part, "ab") as f:
+            if have and r.status != 206:
+                f.truncate(0)
+                have = 0
+            n = have
+            while b := r.read(CHUNK):
+                f.write(b)
+                n += len(b)
+                print(f"\r  {dest.name}: {n / 1e9:.1f} / {want['size'] / 1e9:.1f} GB", end="", file=sys.stderr)
+        print(file=sys.stderr)
     got_size = part.stat().st_size
     if got_size != want["size"]:
         part.unlink(missing_ok=True)

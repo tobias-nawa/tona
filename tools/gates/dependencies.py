@@ -235,14 +235,24 @@ def pdfium_file(name: str, text: str) -> tuple[list[str], list[str]]:
     return ["PDFium"], problems
 
 
+ALLOWED_BROWSER_URL_PREFIXES = (
+    "https://cdn.playwright.dev/builds/cft/",
+    "https://storage.googleapis.com/chrome-for-testing-public/",
+)
+
+
 def browser_lock_file(name: str, text: str) -> tuple[list[str], list[str]]:
     data = tomllib.loads(text)
     problems = []
     if not TAG.match(str(data.get("version", ""))):
         problems.append(f"{name}: `version` is not a release number")
+    url = data.get("url")
+    if not isinstance(url, str) or not url.startswith(ALLOWED_BROWSER_URL_PREFIXES):
+        problems.append(f"{name}: `url` must start with one of {', '.join(ALLOWED_BROWSER_URL_PREFIXES)}")
     if not SHA256.match(str(data.get("sha256", ""))):
         problems.append(f"{name}: `sha256` is not 64 hex digits")
-    if not isinstance(data.get("size"), int) or data["size"] <= 0:
+    size = data.get("size")
+    if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
         problems.append(f"{name}: `size` must be a positive integer")
     return ["Chrome for Testing"], problems
 

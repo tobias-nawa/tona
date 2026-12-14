@@ -148,3 +148,9 @@ zizmor.yml                                 @tobias-nawa
 zizmor.yaml                                @tobias-nawa
 .zizmor.yaml                               @tobias-nawa
 .shellcheckrc                              @tobias-nawa
+
+# Pinned dependency lockfiles, requirements manifests, and browser installer stay with the maintainer (last match wins)
+*requirements*.txt                         @tobias-nawa
+*.lock                                     @tobias-nawa
+*.lock.toml                                @tobias-nawa
+/app/uitest/setup_browser.py               @tobias-nawa

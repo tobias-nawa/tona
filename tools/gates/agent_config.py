@@ -89,7 +89,9 @@ EXECUTED = [
     (r"^toolchain/", "pinned toolchain manifest or lockfile"),
     (r"^tools/gates/", "code gate script"),
     (r"(^|/)conftest\.py$", "pytest conftest fixture (runs on test collection)"),
-    (r"^tools/tests/requirements\.txt$", "pinned test requirements"),
+    (r"(^|/)[^/]*requirements[^/]*\.txt$", "pinned Python requirements file"),
+    (r"(^|/)[^/]*\.lock(?:\.toml)?$", "pinned dependency lockfile"),
+    (r"^app/uitest/setup_browser\.py$", "UI test browser installer script"),
     (r"^tools/(pr_bot|issue_bot|author_verified)\.py$", "privileged repository automation script"),
     (
         r"^tools/(select_rules|select_checks|select_cmake|select_graph|hw_status_report)\.py$",

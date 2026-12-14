@@ -247,3 +247,40 @@ def test_redirect_handler_and_open_url(monkeypatch):
     monkeypatch.setattr(pr_text.urllib.request, "build_opener", lambda *h: _FakeOpener())
     with pr_text._open_url(req, timeout=7) as resp:
         assert json.load(resp)["labels"] == [{"name": "accepted"}]
+
+
+def test_accepted_problems_checks_all_refs_in_multi_issue_title(monkeypatch):
+    seen: list[str] = []
+    outcomes = {
+        "10": ["accepted"],
+        "20": ["accepted", "enhancement"],
+        "999": ["bug"],
+        "404": urllib.error.HTTPError("u", 404, "not found", {}, None),
+        "500": urllib.error.HTTPError("u", 500, "server error", {}, None),
+    }
+
+    def fake_open(request, timeout):
+        seen.append(request.full_url)
+        issue = request.full_url.rsplit("/", 1)[-1]
+        outcome = outcomes[issue]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return Response(outcome)
+
+    monkeypatch.setattr(pr_text, "_open_url", fake_open)
+
+    found, warnings = accepted("feat(engine): add feature (#10) (#999)")
+    assert warnings == []
+    assert len(found) == 1 and "#999" in found[0] and "no label `accepted`" in found[0]
+
+    found, warnings = accepted("feat(engine): add feature (#10) (#404)")
+    assert warnings == []
+    assert len(found) == 1 and "#404" in found[0] and "does not exist" in found[0]
+
+    found, warnings = accepted("perf(engine): speed up (#10) (#999) (#500)")
+    assert len(found) == 1 and "#999" in found[0]
+    assert len(warnings) == 1 and "#500" in warnings[0]
+
+    seen.clear()
+    assert accepted("feat(engine): add feature (#10) (#20) (#10)") == ([], [])
+    assert [u.rsplit("/", 1)[-1] for u in seen] == ["10", "20"]
