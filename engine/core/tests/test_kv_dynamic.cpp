@@ -319,6 +319,38 @@ void test_stepped_and_vmm_slot_accounting() {
     EXPECT(deferred_pin_bytes(bufs, table, kState) == (kKvMax - 2 * kKvInit) + 3 * (kState + kKvMax));
 }
 
+void test_live_kv_pos() {
+    // Baseline and negative/zero clamping
+    EXPECT(live_kv_pos({}) == 0);
+    EXPECT(live_kv_pos({-10, 0, false, false, 0, 0}) == 0);
+    EXPECT(live_kv_pos({128, 0, false, false, 0, 0}) == 128);
+
+    // Snapshot position counts only when snap_valid is true
+    EXPECT(live_kv_pos({128, 512, false, false, 0, 0}) == 128);
+    EXPECT(live_kv_pos({128, 512, true, false, 0, 0}) == 512);
+    EXPECT(live_kv_pos({512, 128, true, false, 0, 0}) == 512);
+    EXPECT(live_kv_pos({0, -5, true, false, 0, 0}) == 0);
+
+    // MTP head range counts only when mtp_active && mtp_nb > 0 && mtp_pos >= 0
+    EXPECT(live_kv_pos({16381, 0, false, false, 16383, 1}) == 16381);  // MTP off
+    EXPECT(live_kv_pos({16381, 0, false, true, 16383, 0}) == 16381);   // stale mtp_pos after reset/load (nb == 0)
+    EXPECT(live_kv_pos({16381, 0, false, true, 16383, -2}) == 16381);  // negative nb ignored
+    EXPECT(live_kv_pos({16381, 0, false, true, -1, 4}) == 16381);      // negative mtp_pos ignored
+
+    // Active MTP draft crossing a 16384 growth boundary: pos=16381, mtp_fill+mtp_step wrote up to 16384
+    EXPECT(live_kv_pos({16381, 0, false, true, 16383, 1}) == 16384);
+    EXPECT(live_kv_pos({16380, 0, false, true, 16380, 4}) == 16384);
+    // Multi-row MTP pass behind pos still keeps pos
+    EXPECT(live_kv_pos({16384, 0, false, true, 100, 4}) == 16384);
+    // Zero pos with active MTP fill at pos 0 preserves row 0
+    EXPECT(live_kv_pos({0, 0, false, true, 0, 1}) == 1);
+
+    // Combined snapshot + MTP: highest of all three wins
+    EXPECT(live_kv_pos({16381, 20000, true, true, 16383, 1}) == 20000);
+    EXPECT(live_kv_pos({16381, 12000, true, true, 16383, 1}) == 16384);
+    EXPECT(live_kv_pos({16381, 20000, false, true, 16383, 1}) == 16384);
+}
+
 }  // namespace
 
 int main() {
@@ -330,5 +362,6 @@ int main() {
     test_vmm_arena_abort_and_never_remap();
     test_vmm_arena_va_exhaustion();
     test_stepped_and_vmm_slot_accounting();
+    test_live_kv_pos();
     return tona::test::finish("kv_dynamic");
 }

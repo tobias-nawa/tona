@@ -120,7 +120,7 @@ bool ensure_seq_kv(SeqState& s, const SeqLayout& l, int64_t needed_pos, int64_t 
     if (needed_pos <= s.kv_cap || l.n_attn == 0) return false;
     const int64_t new_cap = backend::kv_next_step(s.kv_cap, needed_pos, max_ctx, kv_step_init_env());
     if (new_cap <= s.kv_cap) return false;
-    const int64_t live_pos = std::min(s.kv_cap, std::max(s.pos, s.has_saved ? s.snap_pos : int64_t(0)));
+    const int64_t live_pos = std::min(s.kv_cap, backend::live_kv_pos({s.pos, s.snap_pos, s.has_saved}));
     const KvGrowSpec spec{l.n_attn, new_cap, static_cast<size_t>(new_cap) * l.kv_half_one,
                           static_cast<size_t>(std::max<int64_t>(0, live_pos)) * l.kv_half_one};
     grow_kv_layers(
