@@ -86,9 +86,23 @@ LiLiCorrParams read_lilicorr_params(const Gguf& g, int64_t d, int64_t n_layer, i
     return p;
 }
 
+// Upper bound on drafter layer count before allocating layers_ (published DFlash drafters use 1 to 8 layers).
+constexpr uint64_t kMaxDraftLayers = 256;
+
+int32_t validate_target_indices(const std::vector<int64_t>& target_layers, uint32_t n_target_layers, uint64_t raw_mask,
+                                uint64_t emb_vocab) {
+    if (target_layers.empty()) throw std::runtime_error("DFlash: shapes do not match the target model");
+    for (int64_t layer : target_layers)
+        if (layer < 0 || layer >= static_cast<int64_t>(n_target_layers))
+            throw std::runtime_error("DFlash: target_layers entry out of range");
+    if (raw_mask > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()) || raw_mask >= emb_vocab)
+        throw std::runtime_error("DFlash: mask_token_id out of vocabulary bounds");
+    return static_cast<int32_t>(raw_mask);
+}
+
 }  // namespace
 
-void DFlash::read_hparams(const Gguf& g) {
+uint64_t DFlash::read_hparams(const Gguf& g) {
     if (g.get_string("general.architecture") != "dflash") throw std::runtime_error("DFlash: not a dflash file");
     d_ = (int64_t)g.get_uint("dflash.embedding_length");
     n_head_ = (int64_t)g.get_uint("dflash.attention.head_count");
@@ -107,8 +121,8 @@ void DFlash::read_hparams(const Gguf& g) {
     top_k_ = g.has("dflash.selector_top_k") ? (int64_t)g.get_uint("dflash.selector_top_k") : 0;
     eps_ = (float)g.get_float("dflash.attention.layer_norm_rms_epsilon");
     rope_base_ = (float)g.get_float("dflash.rope.freq_base");
-    mask_token_ = (int32_t)g.get_uint("tokenizer.ggml.mask_token_id");
     target_layers_ = g.get_int_array("dflash.target_layers");
+    return g.get_uint("tokenizer.ggml.mask_token_id");
 }
 
 void DFlash::bind_head(Binder& b, const Gguf& g, int64_t n_layer, bool has_lc) {
@@ -125,10 +139,11 @@ void DFlash::bind_head(Binder& b, const Gguf& g, int64_t n_layer, bool has_lc) {
     sel_next_ = b.need("selector_successor.weight", {(uint64_t)rank_, V});
 }
 
-void DFlash::check_target_shapes() const {
-    if (!target_.embedding_table() || !target_.lm_head() || d_ != (int64_t)target_.dims().d_model ||
-        target_layers_.empty())
+void DFlash::check_target_shapes(uint64_t raw_mask) {
+    if (!target_.embedding_table() || !target_.lm_head() || d_ != (int64_t)target_.dims().d_model)
         throw std::runtime_error("DFlash: shapes do not match the target model");
+    mask_token_ =
+        validate_target_indices(target_layers_, target_.dims().n_layer, raw_mask, target_.embedding_table()->dims[1]);
     if (n_head_ <= 0 || n_kv_ <= 0 || n_head_ % n_kv_ != 0 || hd_ <= 0 || block_size_ < 2)
         throw std::runtime_error("DFlash: invalid attention heads, head dim, or block_size");
     if (!is_dspark_ && (block_kernel_ != 2 || group_ <= 0 || d_ % group_ != 0))
@@ -143,22 +158,24 @@ bool DFlash::validate_head_kind(const Gguf& g) const {
     if (has_lc && top_k_ > 0) throw std::runtime_error("DFlash: file declares both DFlash2 selector and LiLiCorr");
     if (!has_lc && (rank_ <= 0 || top_k_ <= 0))
         throw std::runtime_error("DFlash: file has neither DFlash2 selector nor LiLiCorr head");
+    if (!has_lc && top_k_ > static_cast<int64_t>(target_.lm_head()->dims[1]))
+        throw std::runtime_error("DFlash: selector_top_k exceeds target vocabulary");
     return has_lc;
 }
 
 DFlash::DFlash(const Gguf& g, const ModelBase& target) : target_(target) {
-    read_hparams(g);
-    check_target_shapes();
+    check_target_shapes(read_hparams(g));
     const bool has_lc = validate_head_kind(g);
     if (is_dspark_) return;  // GPU backend binds and executes DSpark tensors directly
+    const uint64_t raw_layers = g.get_uint("dflash.block_count");
+    if (raw_layers == 0 || raw_layers > kMaxDraftLayers) throw std::runtime_error("DFlash: block_count out of range");
+    const int64_t n_layer = static_cast<int64_t>(raw_layers);
     Binder b(g, "DFlash");
     const uint64_t d_in = (uint64_t)target_layers_.size() * (uint64_t)d_;
     fc_ = b.need("fc.weight", {d_in, (uint64_t)d_});
     read_opt_scale(b, "fc.scale", fc_scale_, has_fc_scale_);
     enc_norm_ = dequant_all(*b.need("enc.output_norm.weight", {(uint64_t)d_}));
     out_norm_ = dequant_all(*b.need("output_norm.weight", {(uint64_t)d_}));
-
-    const int64_t n_layer = (int64_t)g.get_uint("dflash.block_count");
     bind_layers(b, n_layer);
     bind_head(b, g, n_layer, has_lc);
     b.expect_all_used();
@@ -378,8 +395,11 @@ std::vector<int32_t> DFlash::draft(int32_t last, int64_t pos, int n) {
 
 void DFlash::embed(int32_t token, float* out) const {
     const auto& emb = *target_.embedding_table();
+    if (token < 0 || static_cast<uint64_t>(token) >= emb.dims[1])
+        throw std::out_of_range("DFlash: token out of embedding bounds");
     const GgmlTypeInfo* ti = ggml_type_info(emb.type);
-    dequantize_row(emb.type, emb.data + token * (d_ / ti->block_elems * ti->block_bytes), out, d_);
+    const size_t row_bytes = static_cast<size_t>(d_ / ti->block_elems) * ti->block_bytes;
+    dequantize_row(emb.type, emb.data + static_cast<size_t>(token) * row_bytes, out, d_);
 }
 
 std::vector<int32_t> DFlash::select_lilicorr(const float* logits, const float* pass_hidden, const float* anchor_ctx,
@@ -418,6 +438,15 @@ int argmax_index(const std::vector<double>& sc) {
     return best;
 }
 
+std::vector<float> selector_row(const TensorInfo& t, int64_t r, int64_t rank) {
+    if (r < 0 || static_cast<uint64_t>(r) >= t.dims[1]) throw std::out_of_range("DFlash: selector token out of bounds");
+    std::vector<float> out(static_cast<size_t>(rank));
+    const GgmlTypeInfo* ti = ggml_type_info(t.type);
+    const size_t row_bytes = static_cast<size_t>(rank / ti->block_elems) * ti->block_bytes;
+    dequantize_row(t.type, t.data + static_cast<size_t>(r) * row_bytes, out.data(), rank);
+    return out;
+}
+
 }  // namespace
 
 std::vector<int32_t> DFlash::select(int32_t last, const float* logits, const float* gate, int n,
@@ -425,37 +454,34 @@ std::vector<int32_t> DFlash::select(int32_t last, const float* logits, const flo
     if (lilicorr_) throw std::runtime_error("DFlash: select called on a LiLiCorr drafter; use select_lilicorr");
     if (probs) probs->clear();
     const int64_t V = (int64_t)target_.lm_head()->dims[1];
-    auto row = [&](const TensorInfo& t, int64_t r) {
-        std::vector<float> out((size_t)rank_);
-        const GgmlTypeInfo* ti = ggml_type_info(t.type);
-        dequantize_row(t.type, t.data + r * (rank_ / ti->block_elems * ti->block_bytes), out.data(), rank_);
-        return out;
-    };
     // Selector: top-k per position, score(p -> s) = logit(s) + sum over r of next[s]_r * prev[p]_r * gate_r; walk
     // greedily unless a sampled picker callback is provided
     std::vector<int32_t> out, prev_cand{last};
-    std::vector<double> sc((size_t)top_k_);
-    std::vector<float> sc_f32((size_t)top_k_);
+    std::vector<double> sc;
+    std::vector<float> sc_f32;
     int prev_k = 0;
     for (int i = 1; i < n; i++) {
         std::vector<float> clean_row;
         const float* lg = nan_free_row(logits + (i - 1) * V, V, clean_row, i - 1);
         const std::vector<int32_t> cand = top_k_candidates(lg, V, top_k_);
-        const auto pr = row(*sel_prev_, prev_cand[(size_t)prev_k]);
+        const size_t k = cand.size();
+        sc.resize(k);
+        sc_f32.resize(k);
+        const auto pr = selector_row(*sel_prev_, prev_cand[(size_t)prev_k], rank_);
         const float* gi = gate + (i - 1) * rank_;
-        for (int64_t kk = 0; kk < top_k_; kk++) {
-            const auto nx = row(*sel_next_, cand[(size_t)kk]);
-            double s = lg[cand[(size_t)kk]];
+        for (size_t kk = 0; kk < k; kk++) {
+            const auto nx = selector_row(*sel_next_, cand[kk], rank_);
+            double s = lg[cand[kk]];
             for (int64_t r = 0; r < rank_; r++) s += (double)nx[(size_t)r] * pr[(size_t)r] * gi[r];
-            sc[(size_t)kk] = s;
-            sc_f32[(size_t)kk] = (float)s;
+            sc[kk] = s;
+            sc_f32[kk] = (float)s;
         }
         int best = 0;
         bool stop = false;
         if (pick) {
             const int r = pick(cand, sc_f32);
             stop = r < 0;
-            best = std::clamp(stop ? (-r - 1) : r, 0, (int)top_k_ - 1);
+            best = std::clamp(stop ? (-r - 1) : r, 0, static_cast<int>(k) - 1);
         } else {
             best = argmax_index(sc);
             if (probs) probs->push_back(greedy_top_prob(sc, sc[(size_t)best]));

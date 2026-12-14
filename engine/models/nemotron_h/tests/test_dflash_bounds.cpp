@@ -1,0 +1,208 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Unit tests for DFlash loader validation and runtime bounds checks: mask_token_id, target_layers, block_count,
+// selector_top_k, DFlash::embed, and DFlash::select row bounds.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "gguf/gguf.h"
+#include "models/model_registry.h"
+#include "models/nemotron_h/dflash.h"
+#include "testing/lilicorr_fixture.h"
+#include "testing/test_support.h"
+
+using namespace tona::test::lc;
+
+namespace {
+
+template <class E, class Fn>
+bool throws_msg(Fn&& fn, const char* substr) {
+    try {
+        fn();
+    } catch (const E& e) {
+        return std::string(e.what()).contains(substr);
+    }
+    return false;
+}
+
+struct MetaCfg {
+    uint64_t mask_id = 5;
+    bool mask_as_u64 = false;
+    uint64_t block_count = 1;
+    std::vector<int32_t> target_layers{0, 1};
+    uint32_t sel_topk = 4;
+};
+
+// Writes a metadata-only DFlash2 GGUF with arbitrary uint64 mask_token_id and block_count (no layer tensors needed for
+// early load-time rejection checks).
+std::string write_meta_draft(const tona::test::TempDir& dir, const std::string& file, const MetaCfg& c) {
+    tona::test::GgufWriter w;
+    w.header(0, 18);
+    w.kv_str("general.architecture", "dflash");
+    // GGUF v3 type 10 is UINT64; write uint64_t directly for large block_count / mask_token_id tests.
+    constexpr uint32_t kGgufU64 = 10;
+    w.str("dflash.block_count");
+    w.put<uint32_t>(kGgufU64);
+    w.put<uint64_t>(c.block_count);
+    w.kv_u32("dflash.embedding_length", D);
+    w.kv_u32("dflash.feed_forward_length", 8);
+    w.kv_u32("dflash.attention.head_count", 2);
+    w.kv_u32("dflash.attention.head_count_kv", 1);
+    w.kv_u32("dflash.attention.key_length", 4);
+    w.kv_u32("dflash.attention.sliding_window", 16);
+    w.kv_u32("dflash.block_size", 4);
+    w.kv_u32("dflash.conv_kernel_size", 2);
+    w.kv_u32("dflash.conv_group_size", 4);
+    w.kv_u32("dflash.selector_rank", 4);
+    w.kv_u32("dflash.selector_top_k", c.sel_topk);
+    w.kv_f32("dflash.attention.layer_norm_rms_epsilon", 1e-6f);
+    w.kv_f32("dflash.rope.freq_base", 10000.0f);
+    if (c.mask_as_u64) {
+        w.str("tokenizer.ggml.mask_token_id");
+        w.put<uint32_t>(kGgufU64);
+        w.put<uint64_t>(c.mask_id);
+    } else {
+        w.kv_u32("tokenizer.ggml.mask_token_id", static_cast<uint32_t>(c.mask_id));
+    }
+    w.kv_arr_i32("dflash.target_layers", c.target_layers);
+    w.kv_bool("dflash.attention.causal", false);
+    w.align();
+    const std::string path = (dir.path() / file).string();
+    w.save(path);
+    return path;
+}
+
+DraftCfg make_dflash2_cfg() {
+    DraftCfg c;
+    c.block_size = 4;
+    c.lilicorr = false;
+    c.sel_rank = 4;
+    c.sel_topk = 4;
+    c.with_sinks = false;
+    c.with_scales = false;
+    return c;
+}
+
+void test_mask_token_validation(const tona::test::TempDir& dir, const tona::ModelBase& base) {
+    // mask_token_id == target vocab and > target vocab must fail on load
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] { tona::ref::DFlash(tona::Gguf(write_meta_draft(dir, "m_eq.gguf", {.mask_id = VOCAB})), base); },
+        "mask_token_id"));
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] { tona::ref::DFlash(tona::Gguf(write_meta_draft(dir, "m_hi.gguf", {.mask_id = VOCAB + 50})), base); },
+        "mask_token_id"));
+    // mask_token_id > INT32_MAX (both uint32 with high bit set and uint64 whose low 32 bits are in-range 1)
+    const uint64_t over_i32 = static_cast<uint64_t>(std::numeric_limits<int32_t>::max()) + 1u;
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] { tona::ref::DFlash(tona::Gguf(write_meta_draft(dir, "m_u32.gguf", {.mask_id = over_i32})), base); },
+        "mask_token_id"));
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] {
+            tona::ref::DFlash(
+                tona::Gguf(write_meta_draft(dir, "m_u64.gguf", {.mask_id = 0x100000001ULL, .mask_as_u64 = true})),
+                base);
+        },
+        "mask_token_id"));
+
+    // Boundary valid mask_token_id values: 0 and VOCAB - 1
+    DraftCfg ok = make_dflash2_cfg();
+    ok.mask_id = 0;
+    EXPECT(tona::ref::DFlash(tona::Gguf(write_draft(dir, "m_zero.gguf", ok)), base).mask_token() == 0);
+    ok.mask_id = static_cast<uint32_t>(VOCAB - 1);
+    EXPECT(tona::ref::DFlash(tona::Gguf(write_draft(dir, "m_last.gguf", ok)), base).mask_token() ==
+           static_cast<int32_t>(VOCAB - 1));
+}
+
+void test_target_layers_and_block_count(const tona::test::TempDir& dir, const tona::ModelBase& base) {
+    // Target model has 2 layers (0 and 1): empty, negative, == n_layer, and > n_layer must fail
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] { tona::ref::DFlash(tona::Gguf(write_meta_draft(dir, "tl_empty.gguf", {.target_layers = {}})), base); },
+        "shapes"));
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] { tona::ref::DFlash(tona::Gguf(write_meta_draft(dir, "tl_neg.gguf", {.target_layers = {-1, 0}})), base); },
+        "target_layers"));
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] { tona::ref::DFlash(tona::Gguf(write_meta_draft(dir, "tl_eq.gguf", {.target_layers = {0, 2}})), base); },
+        "target_layers"));
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] { tona::ref::DFlash(tona::Gguf(write_meta_draft(dir, "tl_hi.gguf", {.target_layers = {0, 99}})), base); },
+        "target_layers"));
+
+    // block_count == 0 and block_count > 256 must fail before layers_.resize()
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] { tona::ref::DFlash(tona::Gguf(write_meta_draft(dir, "bc_0.gguf", {.block_count = 0})), base); },
+        "block_count"));
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] { tona::ref::DFlash(tona::Gguf(write_meta_draft(dir, "bc_257.gguf", {.block_count = 257})), base); },
+        "block_count"));
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] { tona::ref::DFlash(tona::Gguf(write_meta_draft(dir, "bc_huge.gguf", {.block_count = 10000000})), base); },
+        "block_count"));
+}
+
+void test_selector_top_k_and_runtime_bounds(const tona::test::TempDir& dir, const tona::ModelBase& base) {
+    // selector_top_k > target_vocab must be rejected on load
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] {
+            tona::ref::DFlash(
+                tona::Gguf(write_meta_draft(dir, "tk_over.gguf", {.sel_topk = static_cast<uint32_t>(VOCAB + 1)})),
+                base);
+        },
+        "selector_top_k"));
+
+    // Exact boundary selector_top_k == target_vocab loads and selects cleanly
+    DraftCfg full_k = make_dflash2_cfg();
+    full_k.sel_topk = static_cast<uint32_t>(VOCAB);
+    const tona::Gguf g_full(write_draft(dir, "tk_exact.gguf", full_k));
+    const tona::ref::DFlash dfl_full(g_full, base);
+
+    // DFlash::embed accepts [0, VOCAB) and throws std::out_of_range for negative and >= VOCAB
+    std::vector<float> row(D, 0.0f);
+    dfl_full.embed(0, row.data());
+    dfl_full.embed(static_cast<int32_t>(VOCAB - 1), row.data());
+    EXPECT(throws_msg<std::out_of_range>([&] { dfl_full.embed(-1, row.data()); }, "embedding"));
+    EXPECT(throws_msg<std::out_of_range>([&] { dfl_full.embed(std::numeric_limits<int32_t>::min(), row.data()); },
+                                         "embedding"));
+    EXPECT(
+        throws_msg<std::out_of_range>([&] { dfl_full.embed(static_cast<int32_t>(VOCAB), row.data()); }, "embedding"));
+    EXPECT(throws_msg<std::out_of_range>([&] { dfl_full.embed(static_cast<int32_t>(VOCAB + 100), row.data()); },
+                                         "embedding"));
+
+    // DFlash::select bounds: valid greedy, valid PickFn with clamped OOB index, and OOB last token rejected
+    std::vector<float> logits(3 * VOCAB, -1.0f);
+    std::vector<float> gate(size_t{3} * 4, 0.25f);
+    for (size_t s = 0; s < 3; s++) logits[s * VOCAB + 3] = 4.0f;
+    std::vector<float> probs;
+    const auto greedy = dfl_full.select(1, logits.data(), gate.data(), 4, &probs);
+    EXPECT(greedy.size() == 3 && probs.size() == 3);
+    for (int32_t t : greedy) EXPECT(t >= 0 && t < static_cast<int32_t>(VOCAB));
+
+    const auto clamped = dfl_full.select(1, logits.data(), gate.data(), 4, nullptr,
+                                         [](const std::vector<int32_t>& cand, const std::vector<float>& sc) {
+                                             EXPECT(cand.size() == VOCAB && sc.size() == VOCAB);
+                                             return 999;  // clamped to cand.size() - 1
+                                         });
+    EXPECT(clamped.size() == 3);
+
+    EXPECT(
+        throws_msg<std::out_of_range>([&] { (void)dfl_full.select(-1, logits.data(), gate.data(), 4); }, "selector"));
+    EXPECT(throws_msg<std::out_of_range>(
+        [&] { (void)dfl_full.select(static_cast<int32_t>(VOCAB), logits.data(), gate.data(), 4); }, "selector"));
+}
+
+}  // namespace
+
+int main() {
+    return tona::test::run("dflash_bounds", [] {
+        const tona::test::TempDir dir("dflash_bounds");
+        const auto base = tona::load_model(write_tiny_bolt(dir, "bolt.gguf"));
+        test_mask_token_validation(dir, *base);
+        test_target_layers_and_block_count(dir, *base);
+        test_selector_top_k_and_runtime_bounds(dir, *base);
+    });
+}
