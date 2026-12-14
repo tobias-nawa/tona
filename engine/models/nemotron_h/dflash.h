@@ -68,8 +68,8 @@ private:
         std::vector<std::vector<float>> K, V;  // by position, [n_kv * hd]
     };
 
-    void read_hparams(const Gguf& g);
-    void check_target_shapes() const;
+    uint64_t read_hparams(const Gguf& g);
+    void check_target_shapes(uint64_t raw_mask);
     bool validate_head_kind(const Gguf& g) const;
     void bind_layers(Binder& b, int64_t n_layer);
     void bind_head(Binder& b, const Gguf& g, int64_t n_layer, bool has_lc);
