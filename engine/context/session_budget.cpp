@@ -143,13 +143,27 @@ MutateResult apply_ledger_action(Ledger& ledger, const std::string& item_id, Led
     return res;
 }
 
+MutateResult mutate_persisted_ledger(const PersistStore& persist, uint64_t fp, const std::string& item_id,
+                                     LedgerAction action, std::optional<uint64_t> expected_tenant) {
+    std::unordered_map<uint64_t, SectionSummary> summaries;
+    Ledger ledger;
+    uint64_t stored_tenant = 0;
+    if (!persist.load(fp, summaries, ledger, expected_tenant, &stored_tenant)) return {};
+    const MutateResult res = apply_ledger_action(ledger, item_id, action);
+    if (res.ok) (void)persist.save(fp, summaries, ledger, session_epoch_now_s(), stored_tenant);
+    return res;
+}
+
 }  // namespace
 
-std::vector<LedgerSessionSnapshot> SessionStore::ledger_sessions() const {
+std::vector<LedgerSessionSnapshot> SessionStore::ledger_sessions(std::optional<uint64_t> tenant_filter) const {
     std::lock_guard lk(mu_);
     std::vector<LedgerSessionSnapshot> out;
     out.reserve(sessions_.size());
-    for (const auto& s : sessions_) out.push_back({s.id, s.fingerprint, s.updated_epoch_s, s.ledger});
+    for (const auto& s : sessions_) {
+        if (tenant_filter.has_value() && s.tenant_hash != *tenant_filter) continue;
+        out.push_back({s.id, s.fingerprint, s.updated_epoch_s, s.ledger});
+    }
     std::sort(out.begin(), out.end(), [](const LedgerSessionSnapshot& a, const LedgerSessionSnapshot& b) {
         return a.updated_epoch_s > b.updated_epoch_s;
     });
@@ -157,13 +171,14 @@ std::vector<LedgerSessionSnapshot> SessionStore::ledger_sessions() const {
 }
 
 MutateResult SessionStore::mutate_ledger_item(std::string_view session_id, const std::string& item_id,
-                                              LedgerAction action) {
+                                              LedgerAction action, std::optional<uint64_t> expected_tenant) {
     const SessionKey key = parse_session_key(session_id);
     if (!key.valid || item_id.empty()) return {};
     std::lock_guard lk(mu_);
     for (auto& s : sessions_) {
         const bool match = key.has_fp ? (s.fingerprint == key.fp) : (s.id == key.id);
         if (!match) continue;
+        if (expected_tenant.has_value() && s.tenant_hash != *expected_tenant) return {};
         const MutateResult res = apply_ledger_action(s.ledger, item_id, action);
         if (res.ok) {
             s.frozen = Frozen{};
@@ -176,13 +191,7 @@ MutateResult SessionStore::mutate_ledger_item(std::string_view session_id, const
         return res;
     }
     if (key.has_fp && persist_ && persist_->active()) {
-        std::unordered_map<uint64_t, SectionSummary> summaries;
-        Ledger ledger;
-        uint64_t stored_tenant = 0;
-        if (!persist_->load(key.fp, summaries, ledger, std::nullopt, &stored_tenant)) return {};
-        const MutateResult res = apply_ledger_action(ledger, item_id, action);
-        if (res.ok) (void)persist_->save(key.fp, summaries, ledger, session_epoch_now_s(), stored_tenant);
-        return res;
+        return mutate_persisted_ledger(*persist_, key.fp, item_id, action, expected_tenant);
     }
     return {};
 }

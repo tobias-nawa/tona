@@ -67,16 +67,20 @@ std::vector<ChatPiece> request_pieces(const ChatFormat& fmt, const Request& q);
 std::string forced_text(const ChatFormat* fmt, const Request& q);
 void prime(OutputParser& p, const Request& q, const ChatFormat* fmt = nullptr);
 
+// Maximum images permitted in a single request (enforced at parse time and during prompt encoding).
+inline constexpr size_t kMaxRequestImages = 10;
+
 // Where the images of a content field go. Without a sink an image block becomes the text "[image omitted]".
 struct ImageSink {
     explicit ImageSink(std::vector<ImagePart>* images) : out(images) {}
     std::vector<ImagePart>* out;
     vision::DecodeLimits limits;
-    size_t max_images = 10;
+    size_t max_images = kMaxRequestImages;
     int64_t max_total_pixels = 80'000'000;  // all images of the request, before the resize
 };
 // A mark in message content for image i: U+001F, the index, U+001F. Only request_pieces gives it a meaning, and only
-// for a request that has images.
+// for a request that has images. Literal U+001F bytes in user/assistant/tool text are escaped as "\x1f\x1f" while
+// images are present so client text can never forge an image mark.
 std::string image_mark(size_t i);
 
 // Text of a content field: string or list of blocks ({type: text, text}). Image blocks become marks (see ImageSink) or,

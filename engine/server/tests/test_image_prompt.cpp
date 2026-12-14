@@ -60,6 +60,35 @@ void test_prompt(const Tokenizer& tok, const TowerDims& d) {
     server::VisionSetup none;
     EXPECT(tona::test::throws([&] { server::encode_prompt(tok, pieces, q, &none); }));
     EXPECT(server::encode_prompt(tok, {{"", true, -1}}, q, nullptr).ids.empty());  // text only needs no tower
+
+    // Hard bounds: never emit more than q.images.size() spans and enforce the explicit token budget.
+    q.images[0].max_tokens = 0;
+    const std::vector<server::ChatPiece> dup_pieces = {{"", true, 0}, {"", true, 0}};
+    EXPECT(tona::test::throws([&] { server::encode_prompt(tok, dup_pieces, q, &v); }));
+    EXPECT(tona::test::throws([&] { server::encode_prompt(tok, pieces, q, &v, 5); }));
+    EXPECT(server::encode_prompt(tok, pieces, q, &v, 6).ids.size() == 6);
+    const std::string three_toks = "<|im_end|><|im_end|><|im_end|>";
+    EXPECT(tok.encode(three_toks, Tokenizer::Special::all).size() == 3);
+    EXPECT(tona::test::throws([&] { server::encode_prompt(tok, {{three_toks, false, -1}}, q, &v, 2); }));
+    EXPECT(server::encode_prompt(tok, {{three_toks, false, -1}}, q, &v, 3).ids.size() == 3);
+
+    // End-to-end: repeated literal "\x1f0\x1f" alongside 1 real image cannot amplify spans or image tokens.
+    const std::string png =
+        "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAHUlEQVR42mP4z8DA8J+BgeE/E7eI3IlTp/7/"
+        "ZwAAP5UHl1D+oB4AAAAASUVORK5CYII=";
+    std::string flood;
+    for (int i = 0; i < 500; i++) flood += server::image_mark(0);
+    const server::Request req = server::from_openai(
+        server::json{
+            {"messages",
+             {{{"role", "user"},
+               {"content", server::json::array({{{"type", "text"}, {"text", flood}},
+                                                {{"type", "image_url"},
+                                                 {"image_url", {{"url", "data:image/png;base64," + png}}}}})}}}}},
+        false);
+    const auto rp = server::request_pieces(server::chat_format(ChatFamily::Qwen3Coder), req);
+    const server::PromptIds encoded = server::encode_prompt(tok, rp, req, &v);
+    EXPECT(encoded.spans.size() == 1);
 }
 
 void test_rows(const Mmproj& m) {

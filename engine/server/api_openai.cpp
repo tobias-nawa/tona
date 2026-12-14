@@ -28,9 +28,9 @@ Message read_message(const json& m, std::vector<ImagePart>& images) {
     ImageSink sink{&images};
     if (m.contains("content") && !m["content"].is_null()) x.content = text_of(m["content"], &sink);
     if (m.contains("reasoning_content") && m["reasoning_content"].is_string())
-        x.reasoning = m["reasoning_content"];
+        x.reasoning = escape_image_marks(m["reasoning_content"].get<std::string>());
     else if (m.contains("reasoning") && m["reasoning"].is_string())
-        x.reasoning = m["reasoning"];
+        x.reasoning = escape_image_marks(m["reasoning"].get<std::string>());
     if (m.contains("tool_calls") && m["tool_calls"].is_array())
         for (const auto& t : m["tool_calls"]) x.calls.push_back(read_call(t));
     if (x.role == "tool" && m.contains("tool_call_id") && m["tool_call_id"].is_string()) x.call_id = m["tool_call_id"];

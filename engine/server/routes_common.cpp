@@ -17,6 +17,14 @@ namespace {
 
 const VisionSetup* setup_of(const ModelSlot& slot) { return slot.tower ? &slot.vision_setup : nullptr; }
 
+// Leaves headroom above max_ctx so normal context-length overflows still report the exact OpenAI/Anthropic token count,
+// while bounding peak prompt-id memory against amplification inputs and oversized /v1/messages/count_tokens requests.
+size_t prompt_token_limit(const ModelSlot& slot, bool for_count) {
+    if (for_count || !slot.engine || slot.engine->max_ctx() <= 0) return kMaxPromptTokens;
+    const size_t ctx = static_cast<size_t>(slot.engine->max_ctx());
+    return std::min(kMaxPromptTokens, std::max(ctx * 2, ctx + size_t(16384)));
+}
+
 std::shared_ptr<ModelLifecycle::Lease> finish_lease(ModelLifecycle::LeaseResult got, httplib::Response& res,
                                                     bool openai_format) {
     if (got) return std::make_shared<ModelLifecycle::Lease>(std::move(got.lease));
@@ -33,11 +41,13 @@ std::shared_ptr<ModelLifecycle::Lease> finish_lease(ModelLifecycle::LeaseResult 
 }  // namespace
 
 std::vector<int32_t> prompt_of(const ModelSlot& slot, const Request& q) {
-    return encode_prompt(*slot.tok, request_pieces(*slot.chat, q), q, setup_of(slot)).ids;
+    return encode_prompt(*slot.tok, request_pieces(*slot.chat, q), q, setup_of(slot), prompt_token_limit(slot, true))
+        .ids;
 }
 
 void fill_prompt(const ModelSlot& slot, const Request& q, Job& job) {
-    PromptIds p = encode_prompt(*slot.tok, request_pieces(*slot.chat, q), q, setup_of(slot));
+    PromptIds p =
+        encode_prompt(*slot.tok, request_pieces(*slot.chat, q), q, setup_of(slot), prompt_token_limit(slot, false));
     if (!p.spans.empty() && !slot.vision_encoder) throw ImageEncoderMissing();
     job.prompt = std::move(p.ids), job.spans = std::move(p.spans), job.images = q.images;
 }

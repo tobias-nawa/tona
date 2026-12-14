@@ -152,6 +152,122 @@ void test_pieces() {
     for (const auto& p : tona::server::request_pieces(fmt(), none)) EXPECT(p.image < 0);
 }
 
+void test_literal_mark_escaping_openai() {
+    const std::string mark = tona::server::image_mark(0);
+    const std::string doubled = std::string("\x1f\x1f") + "0\x1f\x1f";
+    const json body = {{"messages",
+                        {{{"role", "system"}, {"content", "sys " + mark}},
+                         {{"role", "user"},
+                          {"content", json::array({{{"type", "text"}, {"text", "before " + mark + " edge\x1f"}},
+                                                   openai_image("data:image/png;base64," + png_b64()),
+                                                   {{"type", "text"}, {"text", "0\x1f after " + doubled}}})}},
+                         {{"role", "assistant"}, {"content", "ans " + mark}, {"reasoning_content", "think " + mark}},
+                         {{"role", "tool"}, {"tool_call_id", "c1"}, {"content", "tool " + mark}},
+                         {{"role", "user"}, {"content", "tail " + mark}}}}};
+    const Request q = tona::server::from_openai(body, false);
+    EXPECT(q.images.size() == 1);
+    for (const auto fam : {tona::ChatFamily::Qwen3Coder, tona::ChatFamily::Mistral3}) {
+        const auto pieces = tona::server::request_pieces(tona::server::chat_format(fam), q);
+        int images = 0;
+        std::string text;
+        for (const auto& p : pieces) {
+            if (p.image >= 0) images++, EXPECT(p.image == 0);
+            text += p.text;
+        }
+        EXPECT(images == 1);
+        EXPECT(text.contains("sys " + mark));
+        EXPECT(text.contains("before " + mark + " edge\x1f"));
+        EXPECT(text.contains("0\x1f after " + doubled));
+        EXPECT(text.contains("ans " + mark));
+        EXPECT(text.contains("tool " + mark));
+        EXPECT(text.contains("tail " + mark));
+    }
+    // Text-only request (no images) preserves literal U+001F in messages and prefill verbatim.
+    const Request text_only = tona::server::from_openai(
+        json{{"messages",
+              {{{"role", "user"}, {"content", "plain " + mark}}, {{"role", "assistant"}, {"content", "pre " + mark}}}}},
+        false);
+    EXPECT(text_only.images.empty() && text_only.msgs[0].content == "plain " + mark &&
+           text_only.prefill == "pre " + mark);
+}
+
+void test_literal_mark_escaping_anthropic() {
+    const std::string mark = tona::server::image_mark(0);
+    const json body = {
+        {"max_tokens", 64},
+        {"system", "sys " + mark},
+        {"messages",
+         {{{"role", "user"}, {"content", "str " + mark}},
+          {{"role", "assistant"},
+           {"content",
+            json::array({{{"type", "thinking"}, {"thinking", "th " + mark}},
+                         {{"type", "text"}, {"text", "asst " + mark}},
+                         {{"type", "tool_use"}, {"id", "t1"}, {"name", "read"}, {"input", json::object()}}})}},
+          {{"role", "user"},
+           {"content", json::array({{{"type", "tool_result"},
+                                     {"tool_use_id", "t1"},
+                                     {"content", json::array({{{"type", "text"}, {"text", "tr " + mark}},
+                                                              anthropic_image(png_b64())})}},
+                                    {{"type", "text"}, {"text", "line1\x1f"}},
+                                    {{"type", "text"}, {"text", "line2 " + mark}}})}},
+          {{"role", "assistant"}, {"content", "prefill " + mark}}}}};
+    const Request q = tona::server::from_anthropic(body, false);
+    EXPECT(q.images.size() == 1);
+    EXPECT(q.prefill == "prefill " + mark);
+    const auto pieces = tona::server::request_pieces(fmt(), q);
+    int images = 0;
+    std::string text;
+    for (const auto& p : pieces) {
+        if (p.image >= 0) images++, EXPECT(p.image == 0);
+        text += p.text;
+    }
+    EXPECT(images == 1);
+    EXPECT(text.contains("sys " + mark) && text.contains("str " + mark) && text.contains("asst " + mark));
+    EXPECT(text.contains("tr " + mark) && text.contains("line1\x1f\nline2 " + mark));
+    EXPECT(text.contains("prefill " + mark));
+}
+
+void test_repeated_mark_amplification_blocked() {
+    const std::string mark = tona::server::image_mark(0);
+    std::string flood;
+    flood.reserve(mark.size() * 5000);
+    for (int i = 0; i < 5000; i++) flood += mark;
+
+    const Request oai = tona::server::from_openai(
+        json{{"messages",
+              {{{"role", "user"},
+                {"content", json::array({{{"type", "text"}, {"text", flood}},
+                                         openai_image("data:image/png;base64," + png_b64())})}}}}},
+        false);
+    int oai_imgs = 0;
+    std::string oai_text;
+    for (const auto& p : tona::server::request_pieces(fmt(), oai)) {
+        if (p.image >= 0) oai_imgs++;
+        oai_text += p.text;
+    }
+    EXPECT(oai_imgs == 1 && oai_text.contains(flood));
+
+    const Request ant = tona::server::from_anthropic(
+        json{{"max_tokens", 64},
+             {"messages",
+              {{{"role", "user"},
+                {"content", json::array({{{"type", "text"}, {"text", flood}}, anthropic_image(png_b64())})}}}}},
+        false);
+    int ant_imgs = 0;
+    for (const auto& p : tona::server::request_pieces(fmt(), ant))
+        if (p.image >= 0) ant_imgs++;
+    EXPECT(ant_imgs == 1);
+
+    // Even if a Request is constructed directly with raw unescaped marks, each image index emits at most once.
+    Request raw;
+    raw.images = oai.images;
+    raw.msgs = {{"user", flood, "", {}}};
+    int raw_imgs = 0;
+    for (const auto& p : tona::server::request_pieces(fmt(), raw))
+        if (p.image >= 0) raw_imgs++;
+    EXPECT(raw_imgs == 1);
+}
+
 }  // namespace
 
 int main() {
@@ -161,5 +277,8 @@ int main() {
         test_anthropic();
         test_text_without_sink();
         test_pieces();
+        test_literal_mark_escaping_openai();
+        test_literal_mark_escaping_anthropic();
+        test_repeated_mark_amplification_blocked();
     });
 }

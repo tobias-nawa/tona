@@ -258,7 +258,8 @@ bool PersistStore::load(uint64_t session_fp, std::unordered_map<uint64_t, Sectio
 
 namespace {
 
-bool read_persisted_ledger(const fs::path& path, int64_t now_s, int64_t max_age_s, PersistedLedgerSession& out) {
+bool read_persisted_ledger(const fs::path& path, int64_t now_s, int64_t max_age_s,
+                           std::optional<uint64_t> expected_tenant, PersistedLedgerSession& out) {
     uint64_t fp = 0;
     if (!parse_hex64(path.stem().string(), fp)) return false;
     std::ifstream in(path, std::ios::binary);
@@ -266,6 +267,9 @@ bool read_persisted_ledger(const fs::path& path, int64_t now_s, int64_t max_age_
     const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const json doc = json::parse(raw, nullptr, false);
     if (doc.is_discarded() || !doc.is_object() || doc.value("version", 0) != kSchemaVersion) return false;
+    uint64_t stored_tenant = 0;
+    if (!parse_tenant_hash(doc, stored_tenant)) return false;
+    if (expected_tenant.has_value() && stored_tenant != *expected_tenant) return false;
     const int64_t updated = doc.value("updated_epoch_s", int64_t{0});
     if (max_age_s > 0 && updated > 0 && now_s - updated > max_age_s) return false;
     out.fingerprint = fp;
@@ -276,7 +280,7 @@ bool read_persisted_ledger(const fs::path& path, int64_t now_s, int64_t max_age_
 
 }  // namespace
 
-std::vector<PersistedLedgerSession> PersistStore::load_all_ledgers() const {
+std::vector<PersistedLedgerSession> PersistStore::load_all_ledgers(std::optional<uint64_t> expected_tenant) const {
     std::vector<PersistedLedgerSession> out;
     if (!active()) return out;
     std::error_code ec;
@@ -286,7 +290,7 @@ std::vector<PersistedLedgerSession> PersistStore::load_all_ledgers() const {
         if (ec) break;
         if (!entry.is_regular_file(ec) || entry.path().extension() != ".json") continue;
         PersistedLedgerSession s;
-        if (read_persisted_ledger(entry.path(), now_s, cfg_.max_age_s, s)) out.push_back(std::move(s));
+        if (read_persisted_ledger(entry.path(), now_s, cfg_.max_age_s, expected_tenant, s)) out.push_back(std::move(s));
     }
     std::sort(out.begin(), out.end(), [](const PersistedLedgerSession& a, const PersistedLedgerSession& b) {
         return a.updated_epoch_s > b.updated_epoch_s;

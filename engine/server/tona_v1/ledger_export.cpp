@@ -98,21 +98,22 @@ json build_entries(const context::Ledger& ledger, std::string_view status_filter
 
 }  // namespace
 
-json export_ledger_json(const ContextHook* hook, bool include_persisted, std::string_view status_filter) {
+json export_ledger_json(const ContextHook* hook, bool include_persisted, std::string_view status_filter,
+                        std::optional<uint64_t> tenant_filter) {
     if (!hook || !hook->enabled()) {
         return {{"api_version", "1"}, {"lookback_enabled", false}, {"sessions", json::array()}};
     }
 
     std::vector<ExportSession> collected;
     std::unordered_set<uint64_t> seen_fp;
-    for (const auto& s : hook->store().ledger_sessions()) {
+    for (const auto& s : hook->store().ledger_sessions(tenant_filter)) {
         if (s.fingerprint != 0) seen_fp.insert(s.fingerprint);
         collected.push_back(
             {format_session_id(s.id, s.fingerprint), s.updated_epoch_s, false, build_entries(s.ledger, status_filter)});
     }
     if (include_persisted) {
         if (const auto persist = hook->store().persist_store(); persist && persist->active()) {
-            for (const auto& p : persist->load_all_ledgers()) {
+            for (const auto& p : persist->load_all_ledgers(tenant_filter)) {
                 if (p.fingerprint != 0 && seen_fp.contains(p.fingerprint)) continue;
                 collected.push_back({format_session_id(0, p.fingerprint), p.updated_epoch_s, true,
                                      build_entries(p.ledger, status_filter)});

@@ -7,6 +7,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 #include "server/api.h"
@@ -38,6 +39,11 @@ T opt(const json& j, const char* key, T def) {
 // Decodes the image of one content block (OpenAI image_url, Anthropic image) into the sink and returns its mark.
 // Throws std::invalid_argument with a message for the client (URL images, WebP, too many images, bad data).
 std::string add_image(ImageSink& sink, const json& block);
+
+// Escapes literal U+001F bytes as "\x1f\x1f" so client text never collides with image_mark(i) ("\x1f<digits>\x1f").
+std::string escape_image_marks(std::string_view s);
+// Collapses escaped "\x1f\x1f" pairs back to literal U+001F bytes.
+std::string unescape_image_marks(std::string_view s);
 
 // Adds a system message of the history: before the first other message a system message, later appended to the user or
 // tool message before it (see api.cpp)

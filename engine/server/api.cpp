@@ -10,22 +10,61 @@
 
 namespace tona::server {
 
+std::string escape_image_marks(std::string_view s) {
+    if (!s.contains('\x1f')) return std::string(s);
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (const char ch : s) {
+        out += ch;
+        if (ch == '\x1f') out += '\x1f';
+    }
+    return out;
+}
+
+std::string unescape_image_marks(std::string_view s) {
+    if (!s.contains('\x1f')) return std::string(s);
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size();) {
+        out += s[i];
+        if (s[i] == '\x1f' && i + 1 < s.size() && s[i + 1] == '\x1f')
+            i += 2;
+        else
+            i += 1;
+    }
+    return out;
+}
+
+namespace {
+
+void append_content_block(std::string& s, const json& b, ImageSink* sink, bool& after_image) {
+    const std::string t = b.value("type", "");
+    const bool is_image = t == "image" || t == "image_url";
+    if (t != "text" && !is_image) return;
+    // As the Qwen chat template: an image directly joins its neighbours, text parts are separated by a line break
+    const bool glue = sink && (is_image || after_image);
+    if (!s.empty() && !glue) s += '\n';
+    if (is_image) {
+        s += sink ? add_image(*sink, b) : std::string("[image omitted]");
+    } else {
+        const std::string txt = b.value("text", "");
+        s += sink ? escape_image_marks(txt) : txt;
+    }
+    after_image = is_image && sink;
+}
+
+}  // namespace
+
 std::string text_of(const json& c, ImageSink* sink) {
-    if (c.is_string()) return c.get<std::string>();
+    if (c.is_string()) {
+        const std::string raw = c.get<std::string>();
+        return sink ? escape_image_marks(raw) : raw;
+    }
     std::string s;
     bool after_image = false;
-    if (c.is_array())
-        for (const auto& b : c) {
-            const std::string t = b.value("type", "");
-            const bool is_image = t == "image" || t == "image_url";
-            if (t != "text" && !is_image) continue;
-            // As the Qwen chat template: an image directly joins its neighbours, text parts are separated by a line
-            // break
-            const bool glue = sink && (is_image || after_image);
-            if (!s.empty() && !glue) s += '\n';
-            s += is_image ? (sink ? add_image(*sink, b) : std::string("[image omitted]")) : b.value("text", "");
-            after_image = is_image && sink;
-        }
+    if (c.is_array()) {
+        for (const auto& b : c) append_content_block(s, b, sink, after_image);
+    }
     return s;
 }
 
@@ -75,26 +114,43 @@ bool read_mark(const std::string& text, size_t i, size_t n_images, size_t& idx, 
     return true;
 }
 
-// Splits foreign content at the image marks into text and image pieces; a mark with an index outside the request stays
-// text
-std::vector<ChatPiece> split_image_marks(std::vector<ChatPiece> in, size_t n_images) {
-    std::vector<ChatPiece> out;
-    for (ChatPiece& p : in) {
-        if (!p.content || !p.text.contains('\x1f')) {
-            out.push_back(std::move(p));
+void split_content_piece(const std::string& raw, std::vector<bool>& used, std::vector<ChatPiece>& out) {
+    std::string text;
+    for (size_t i = 0, idx = 0, next = 0; i < raw.size();) {
+        if (raw[i] == '\x1f' && i + 1 < raw.size() && raw[i + 1] == '\x1f') {
+            text += '\x1f';
+            i += 2;
             continue;
         }
-        std::string text;
-        for (size_t i = 0, idx = 0, next = 0; i < p.text.size();) {
-            if (!read_mark(p.text, i, n_images, idx, next)) {
-                text += p.text[i++];
-                continue;
-            }
+        if (read_mark(raw, i, used.size(), idx, next) && !used[idx]) {
+            used[idx] = true;
             if (!text.empty()) out.push_back({std::move(text), true}), text.clear();
             out.push_back({"", true, int(idx)});
             i = next;
+            continue;
         }
-        if (!text.empty()) out.push_back({std::move(text), true});
+        text += raw[i++];
+    }
+    if (!text.empty()) out.push_back({std::move(text), true});
+}
+
+// Splits foreign content at image marks into text and image pieces, unescaping literal "\x1f\x1f" back to "\x1f".
+// Each image index 0..min(n_images, kMaxRequestImages)-1 can emit at most one image piece; extra or out-of-range
+// marks stay plain text.
+std::vector<ChatPiece> split_image_marks(std::vector<ChatPiece> in, size_t n_images) {
+    std::vector<bool> used(std::min(n_images, kMaxRequestImages), false);
+    std::vector<ChatPiece> out;
+    for (ChatPiece& p : in) {
+        if (!p.text.contains('\x1f')) {
+            out.push_back(std::move(p));
+            continue;
+        }
+        if (!p.content) {
+            p.text = unescape_image_marks(p.text);
+            out.push_back(std::move(p));
+            continue;
+        }
+        split_content_piece(p.text, used, out);
     }
     return out;
 }
@@ -122,10 +178,17 @@ namespace {
 // A last assistant message without tool calls becomes the prefill
 void take_prefill(Request& q) {
     if (q.msgs.empty() || q.msgs.back().role != "assistant" || !q.msgs.back().calls.empty()) return;
-    std::string s = q.msgs.back().content;
+    std::string s = unescape_image_marks(q.msgs.back().content);
     while (!s.empty() && std::isspace((unsigned char)s.back())) s.pop_back();  // Anthropic: no trailing whitespace
     q.msgs.pop_back();
     q.prefill = s, q.thinking = false;
+}
+
+void unescape_messages(std::vector<Message>& msgs) {
+    for (Message& m : msgs) {
+        if (m.content.contains('\x1f')) m.content = unescape_image_marks(m.content);
+        if (m.reasoning.contains('\x1f')) m.reasoning = unescape_image_marks(m.reasoning);
+    }
 }
 
 bool has_tool(const json& tools, const std::string& name) {
@@ -141,6 +204,7 @@ bool has_tool(const json& tools, const std::string& name) {
 // disable thinking: the template closes <think> before the answer, and Anthropic allows neither with thinking.
 void finish_request(Request& q, const std::string& choice, const std::string& name) {
     take_prefill(q);
+    if (q.images.empty()) unescape_messages(q.msgs);
     if (choice == "none") q.tools = json::array();
     if (q.tools.empty() || q.tools.is_null()) return;
     if (choice == "any" || choice == "required") q.forced = "<tool_call>\n<function=", q.force_tool = true;
