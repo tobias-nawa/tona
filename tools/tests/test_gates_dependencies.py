@@ -275,9 +275,24 @@ def test_pdfium_browser_container_and_workflow_images():
     assert dependencies.pdfium_file("toolchain/pdfium.toml", pdf) == (["PDFium"], [])
     assert dependencies.pdfium_file("toolchain/pdfium.toml", pdf.replace(SHA, "bad"))[1]
 
-    br = f'version = "159.0.8154.6"\nsha256 = "{HASH}"\nsize = 1234\n'
+    br_url = "https://cdn.playwright.dev/builds/cft/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip"
+    gcs_url = "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip"
+    br = f'version = "159.0.8154.6"\nurl = "{br_url}"\nsha256 = "{HASH}"\nsize = 1234\n'
     assert dependencies.browser_lock_file("app/uitest/browser.lock.toml", br) == (["Chrome for Testing"], [])
+    assert dependencies.browser_lock_file("app/uitest/browser.lock.toml", br.replace(br_url, gcs_url)) == (
+        ["Chrome for Testing"],
+        [],
+    )
     assert dependencies.browser_lock_file("app/uitest/browser.lock.toml", br.replace(HASH, "bad"))[1]
+    assert dependencies.browser_lock_file("app/uitest/browser.lock.toml", br.replace("size = 1234", "size = true"))[1]
+    for bad_url in (
+        'url = "https://evil.example/builds/cft/browser.zip"',
+        'url = "http://cdn.playwright.dev/builds/cft/159.0.8154.6/linux64/a.zip"',
+        "url = 123",
+        "",
+    ):
+        bad_br = br.replace(f'url = "{br_url}"', bad_url)
+        assert any("`url` must start with" in p for p in dependencies.browser_lock_file("b.toml", bad_br)[1])
 
     assert dependencies.containerfile("bench/Containerfile", f"FROM debian:trixie@sha256:{HASH}\n") == ([], [])
     assert dependencies.containerfile("bench/Containerfile", "FROM debian:trixie\n")[1]

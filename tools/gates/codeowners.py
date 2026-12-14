@@ -11,8 +11,10 @@ The gate resolves owners the way GitHub does and fails when
 - one of the PROTECTED paths (instruction files, CI and gates, updater and release scripts, core, the HIP backend with
   the megakernel, the CODEOWNERS file itself) is not owned by the maintainer;
 - a tracked `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` or `SKILL.md` anywhere, or a file under `.claude/`, `.agents/`,
-  `.github/`, `tools/gates/`, `tools/agent_files/` is not owned by the maintainer (a new backend folder with an owner
-  line and no AGENTS.md line below it is caught here).
+  `.github/`, `tools/gates/`, `tools/agent_files/`, `toolchain/` is not owned by the maintainer (a new backend folder
+  with an owner line and no AGENTS.md line below it is caught here);
+- a tracked dependency lockfile or manifest (`*requirements*.txt`, `*.lock`, `*.lock.toml`, `toolchain/*.toml`, or
+  `app/uitest/setup_browser.py`) is not owned by the maintainer or is not classified by `tools/gates/agent_config.py`.
 
 What it cannot check: that GitHub sees the same owner (a typo in the handle that still matches MAINTAINER passes; teams
 and e-mail owners are not resolved), and that review is required (that is `REQUIRED_APPROVALS` in the ruleset).
@@ -23,6 +25,7 @@ import subprocess
 import sys
 from pathlib import PurePosixPath
 
+import agent_config
 from common import repo_root, report
 from protected_patterns import (
     AIDER_PREFIX,
@@ -32,6 +35,7 @@ from protected_patterns import (
     GUARDED_ROOT_PREFIXES,
     codeowners_sample_paths,
     hidden_chars_sample_paths,
+    is_dependency_lockfile,
 )
 
 MAINTAINER = "@tobias-nawa"
@@ -198,6 +202,14 @@ PROTECTED = [
     "tools/gen_app_icons.py",
     "tools/tests/conftest.py",
     "tools/tests/requirements.txt",
+    "app/uitest/browser.lock.toml",
+    "app/uitest/requirements.txt",
+    "app/uitest/setup_browser.py",
+    "scripts/screenshot-requirements.txt",
+    "toolchain/rocm-10.1.lock",
+    "engine/backends/cuda/requirements.txt",
+    "engine/backends/cuda/example.lock",
+    "engine/backends/cuda/example.lock.toml",
     "docs/maintain/release.md",
     "engine/backends/hip/runtime/mega_abort.cpp",
     "engine/core/backend.h",
@@ -291,8 +303,12 @@ def _in_guarded_dir(path: str) -> bool:
     return any(part.lower() in GUARDED_DIR_SEGMENTS_LOWER for part in PurePosixPath(normalized).parts[:-1])
 
 
+def dependency_lockfiles(paths: list[str]) -> list[str]:
+    return [p for p in paths if is_dependency_lockfile(p)]
+
+
 def guarded(paths: list[str]) -> list[str]:
-    return [p for p in paths if _is_guarded_name(p) or _in_guarded_dir(p)]
+    return [p for p in paths if _is_guarded_name(p) or _in_guarded_dir(p) or is_dependency_lockfile(p)]
 
 
 def _extract_hook_files_regex(pre_commit_text: str, hook_id: str) -> str | None:
@@ -346,6 +362,9 @@ def check(text: str, paths: list[str]) -> list[str]:
             problems.append(
                 f"{path}: owned by {shown}, expected only {MAINTAINER} ({CODEOWNERS}: the last matching line wins)"
             )
+    for path in dependency_lockfiles(paths):
+        if not agent_config.classify(path):
+            problems.append(f"{path}: dependency lockfile is not classified by tools/gates/agent_config.py")
     return problems
 
 

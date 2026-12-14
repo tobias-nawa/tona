@@ -235,3 +235,118 @@ def test_download_valid_replaces_existing_dest_and_writes_sha256ok(tmp_path, mon
     mark = json.loads((tmp_path / "f.gguf.sha256ok").read_text())
     st = dest.stat()
     assert mark == {"size": st.st_size, "mtime_ns": st.st_mtime_ns, "sha256": digest}
+
+
+def test_download_complete_part_skips_http_and_promotes(tmp_path, monkeypatch):
+    url = "https://huggingface.co/org/m/resolve/rev/f.gguf"
+    payload = b"already complete part payload"
+    digest = hashlib.sha256(payload).hexdigest()
+    dest = tmp_path / "f.gguf"
+    part = tmp_path / "f.gguf.part"
+    part.write_bytes(payload)
+
+    def fail_open(req, timeout=0):
+        raise AssertionError("HTTP request should be skipped when .part already has want['size']")
+
+    monkeypatch.setattr(get_model, "_open_url", fail_open)
+    get_model.download(url, dest, {"size": len(payload), "sha256": digest})
+    assert dest.read_bytes() == payload
+    assert not part.exists()
+    assert json.loads((tmp_path / "f.gguf.sha256ok").read_text())["sha256"] == digest
+
+
+def test_download_complete_part_with_bad_hash_unlinks_part(tmp_path, monkeypatch):
+    url = "https://huggingface.co/org/m/resolve/rev/f.gguf"
+    dest = tmp_path / "f.gguf"
+    part = tmp_path / "f.gguf.part"
+    part.write_bytes(b"corrupt complete")
+
+    def fail_open(req, timeout=0):
+        raise AssertionError("HTTP request should be skipped when .part already has want['size']")
+
+    monkeypatch.setattr(get_model, "_open_url", fail_open)
+    with pytest.raises(SystemExit, match="SHA-256 mismatch"):
+        get_model.download(url, dest, {"size": len(b"corrupt complete"), "sha256": "0" * 64})
+    assert not part.exists()
+    assert not dest.exists()
+
+
+def test_download_oversized_part_unlinks_and_fetches_fresh_without_range(tmp_path, monkeypatch):
+    url = "https://huggingface.co/org/m/resolve/rev/f.gguf"
+    payload = b"fresh bytes"
+    digest = hashlib.sha256(payload).hexdigest()
+    dest = tmp_path / "f.gguf"
+    part = tmp_path / "f.gguf.part"
+    part.write_bytes(b"stale oversized partial download bytes")
+    seen = serve(monkeypatch, {url: payload})
+    get_model.download(url, dest, {"size": len(payload), "sha256": digest})
+    assert dest.read_bytes() == payload
+    assert not part.exists()
+    assert len(seen) == 1
+    assert "Range" not in seen[0][1]
+
+
+def test_download_http_416_unlinks_part_and_retries_once_without_range(tmp_path, monkeypatch):
+    url = "https://huggingface.co/org/m/resolve/rev/f.gguf"
+    payload = b"full clean payload"
+    digest = hashlib.sha256(payload).hexdigest()
+    dest = tmp_path / "f.gguf"
+    part = tmp_path / "f.gguf.part"
+    part.write_bytes(b"partial")
+    monkeypatch.setenv("HF_TOKEN", "hf-secret")
+    seen = []
+
+    def fake(req, timeout=0):
+        seen.append(dict(req.headers))
+        if len(seen) == 1:
+            raise urllib.error.HTTPError(req.full_url, 416, "Range Not Satisfiable", {}, None)
+        assert not part.exists()
+        return Reply(payload)
+
+    monkeypatch.setattr(get_model, "_open_url", fake)
+    get_model.download(url, dest, {"size": len(payload), "sha256": digest})
+    assert dest.read_bytes() == payload
+    assert not part.exists()
+    assert len(seen) == 2
+    assert seen[0].get("Range") == f"bytes={len(b'partial')}-"
+    assert seen[0].get("Authorization") == "Bearer hf-secret"
+    assert "Range" not in seen[1]
+    assert seen[1].get("Authorization") == "Bearer hf-secret"
+
+
+def test_download_http_416_retry_error_is_propagated_or_gated(tmp_path, monkeypatch):
+    url = "https://huggingface.co/org/m/resolve/rev/f.gguf"
+    dest = tmp_path / "f.gguf"
+    part = tmp_path / "f.gguf.part"
+
+    # Retry hitting 403 exits with gated_message.
+    part.write_bytes(b"part")
+    calls = iter([416, 403])
+
+    def fake_gated(req, timeout=0):
+        code = next(calls)
+        raise urllib.error.HTTPError(req.full_url, code, "err", {}, None)
+
+    monkeypatch.setattr(get_model, "_open_url", fake_gated)
+    with pytest.raises(SystemExit, match="HTTP 403"):
+        get_model.download(url, dest, {"size": 100, "sha256": "0" * 64})
+    assert not part.exists()
+
+    # Retry hitting 500 re-raises without looping.
+    part.write_bytes(b"part")
+    calls_500 = iter([416, 500])
+
+    def fake_500(req, timeout=0):
+        code = next(calls_500)
+        raise urllib.error.HTTPError(req.full_url, code, "err", {}, None)
+
+    monkeypatch.setattr(get_model, "_open_url", fake_500)
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        get_model.download(url, dest, {"size": 100, "sha256": "0" * 64})
+    assert exc.value.code == 500
+
+    # HTTP 416 with no existing .part (no Range header sent) is not retried.
+    seen = serve(monkeypatch, {url: 416})
+    with pytest.raises(urllib.error.HTTPError) as exc_fresh:
+        get_model.download(url, dest, {"size": 100, "sha256": "0" * 64})
+    assert exc_fresh.value.code == 416 and len(seen) == 1
