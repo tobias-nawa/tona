@@ -50,6 +50,7 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     private var pairedSession: PairedSession
     private var onAuthRevoked: (@Sendable () async -> Void)?
     private var detached: Bool = false
+    private var hasRevokedSession: Bool = false
     private let sessionStore: SessionStoreProtocol?
     internal let urlSession: URLSession
     private let ownsSession: Bool
@@ -170,6 +171,15 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         sessionLock.lock()
         defer { sessionLock.unlock() }
         return detached ? nil : onAuthRevoked
+    }
+
+    internal func claimRevocationIfNeeded(hasLegacyCookie: Bool) -> Bool {
+        sessionLock.lock()
+        defer { sessionLock.unlock() }
+        guard !detached, !hasRevokedSession else { return false }
+        guard hasLegacyCookie || sessionStore != nil || onAuthRevoked != nil else { return false }
+        hasRevokedSession = true
+        return true
     }
 
     @discardableResult
