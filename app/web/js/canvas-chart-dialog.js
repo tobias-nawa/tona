@@ -29,6 +29,7 @@ export class ChartDialogHelper {
     this.sheetsMeta = [];
     this.insertTarget = null;
     this.chat = null;
+    this.editorChat = "";
     this.onInserted = null;
     this.sourceSeq = 0;
     this.sheetSeq = 0;
@@ -43,7 +44,7 @@ export class ChartDialogHelper {
   wire() {
     $("wgt-source").addEventListener("change", () => {
       if ($("wgt-type").value === "chart") {
-        this.loadSheets($("wgt-source").value, null);
+        this.loadSheets($("wgt-source").value, null, this.editorChat);
       }
     });
     $("wgt-chart-sheet").addEventListener("change", () => this.populateColumns(null));
@@ -57,31 +58,30 @@ export class ChartDialogHelper {
     });
   }
 
-  async loadSources(editing) {
+  clearSheets(spec) {
+    this.sheetsMeta = [];
+    $("wgt-chart-sheet").replaceChildren();
+    this.populateColumns(spec);
+  }
+
+  async loadSources(editing, chatId = "") {
     const seq = ++this.sourceSeq;
     this.sheetSeq += 1;
+    const ownerChat = chatId || "";
+    this.editorChat = ownerChat;
     const select = $("wgt-source");
     try {
-      const { sources } = await sourcesApi.list("", "");
+      const { sources } = await sourcesApi.list("", "", ownerChat);
       if (seq !== this.sourceSeq || $("wgt-type").value !== "chart") {
         return;
       }
-      const sheets = sources.filter((s) => SHEET_EXT.test(s.name));
-      const opts = sheets.map((s) => new Option(s.name, s.id));
-      select.replaceChildren(new Option(t("canvas.chart_choose_spreadsheet"), ""), ...opts);
       const spec = editing?.content?.chart?.spec || null;
-      if (spec?.source && !spec.source.startsWith("doc:")) {
-        select.value = spec.source;
-      } else if (!editing && sheets.length === 1) {
-        select.value = sheets[0].id;
-      }
+      populateSourceSelect(select, sources, editing, spec);
       this.applySpecDefaults(spec);
       if (select.value) {
-        await this.loadSheets(select.value, spec);
+        await this.loadSheets(select.value, spec, ownerChat);
       } else {
-        this.sheetsMeta = [];
-        $("wgt-chart-sheet").replaceChildren();
-        this.populateColumns(spec);
+        this.clearSheets(spec);
       }
     } catch (err) {
       if (seq !== this.sourceSeq || $("wgt-type").value !== "chart") {
@@ -100,19 +100,18 @@ export class ChartDialogHelper {
     $("wgt-chart-filter-vals").value = f ? (f.values?.length ? f.values.join(", ") : f.value || "") : "";
   }
 
-  async loadSheets(sourceId, spec) {
+  async loadSheets(sourceId, spec, chatId = this.editorChat) {
     const seq = ++this.sheetSeq;
     if (!sourceId) {
-      this.sheetsMeta = [];
-      $("wgt-chart-sheet").replaceChildren();
-      this.populateColumns(spec);
+      this.clearSheets(spec);
       return;
     }
     try {
-      const res = await sourcesApi.sheets(sourceId);
+      const res = await sourcesApi.sheets(sourceId, chatId || "");
       if (seq !== this.sheetSeq || $("wgt-type").value !== "chart" || $("wgt-source").value !== sourceId) {
         return;
       }
+      $("wgt-error").hidden = true;
       this.sheetsMeta = res.sheets || [];
       const sel = $("wgt-chart-sheet");
       sel.replaceChildren(...this.sheetsMeta.map((sh) => new Option(sh.name, sh.name)));
@@ -148,27 +147,26 @@ export class ChartDialogHelper {
   }
 
   readSpec(editing) {
-    const source = $("wgt-source").value || editing?.content?.chart?.spec?.source || "";
+    const prev = editing?.content?.chart?.spec || null;
+    const source = $("wgt-source").value || prev?.source || "";
     if (!source) {
       throw new Error(t("canvas.chart_choose_spreadsheet_error"));
     }
-    const kind = $("wgt-chart-kind").value || "bar";
-    const sheet = $("wgt-chart-sheet").value || "";
-    const x = $("wgt-chart-x").value || "";
-    const yVal = $("wgt-chart-y").value || "";
-    const agg = $("wgt-chart-agg").value || "sum";
-    const filterCol = $("wgt-chart-filter-col").value.trim();
-    const filterVals = $("wgt-chart-filter-vals")
-      .value.split(",")
-      .map((v) => v.trim())
-      .filter(Boolean);
-    const filters = filterCol && filterVals.length > 0 ? [{ column: filterCol, op: "in", values: filterVals }] : [];
-    const spec = { source, sheet, kind, x, agg, filters };
-    if (yVal) {
-      spec.y = [yVal];
+    const fallback = prev?.source === source ? prev : null;
+    const spec = {
+      source,
+      sheet: $("wgt-chart-sheet").value || fallback?.sheet || "",
+      kind: $("wgt-chart-kind").value || "bar",
+      x: $("wgt-chart-x").value || fallback?.x || "",
+      agg: $("wgt-chart-agg").value || "sum",
+      filters: readChartFilters(),
+    };
+    const yCols = resolveSpecY(fallback);
+    if (yCols) {
+      spec.y = yCols;
     }
-    if (editing?.content?.chart?.spec?.colors?.length) {
-      spec.colors = editing.content.chart.spec.colors;
+    if (prev?.colors?.length) {
+      spec.colors = prev.colors;
     }
     return spec;
   }
@@ -214,6 +212,37 @@ export class ChartDialogHelper {
       $("chart-note-error").hidden = false;
     }
   }
+}
+
+function populateSourceSelect(select, sources, editing, spec) {
+  const sheets = sources.filter((s) => SHEET_EXT.test(s.name));
+  const opts = sheets.map((s) => new Option(s.name, s.id));
+  if (spec?.source?.startsWith("doc:") && !opts.some((o) => o.value === spec.source)) {
+    opts.push(new Option(editing?.content?.chart?.file || spec.source, spec.source));
+  }
+  select.replaceChildren(new Option(t("canvas.chart_choose_spreadsheet"), ""), ...opts);
+  if (spec?.source) {
+    select.value = spec.source;
+  } else if (!editing && sheets.length === 1) {
+    select.value = sheets[0].id;
+  }
+}
+
+function resolveSpecY(fallback) {
+  const yVal = $("wgt-chart-y").value || "";
+  if (yVal) {
+    return [yVal];
+  }
+  return fallback?.y?.length ? [...fallback.y] : null;
+}
+
+function readChartFilters() {
+  const filterCol = $("wgt-chart-filter-col").value.trim();
+  const filterVals = $("wgt-chart-filter-vals")
+    .value.split(",")
+    .map((v) => v.trim())
+    .filter(Boolean);
+  return filterCol && filterVals.length > 0 ? [{ column: filterCol, op: "in", values: filterVals }] : [];
 }
 
 function collectPaths(nodes, out) {

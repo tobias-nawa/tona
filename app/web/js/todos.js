@@ -9,26 +9,37 @@ import { TodoPlanner } from "./todos-plan.js";
 
 const $ = (id) => document.getElementById(id);
 const VIEW_KEYS = { today: "todos.today", upcoming: "todos.upcoming", all: "todos.all_open", completed: "todos.completed" };
+const RE_QUICK_TAG = /(?:^|\s)#([\p{L}\p{N}_-]{1,40})/u;
+const RE_QUICK_ISO = /\b(\d{4}-\d{2}-\d{2})\b/;
+const RE_QUICK_TODAY = /\b(?:today|heute)\b/i;
+const RE_QUICK_TOMORROW = /\b(?:tomorrow|morgen)\b/i;
+// Keep in sync with reNextWeek + reWeekday in app/internal/todos/parse.go.
+const RE_QUICK_WEEK =
+  /\b(?:next\s+week|n(?:\u00e4|ae)chste\s+woche|monday|tuesday|wednesday|thursday|friday|saturday|sunday|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)\b/i;
 
-function previewQuickAdd(raw, activeView, lists) {
+export function parseQuickAddTokens(raw) {
   let text = raw.trim();
-  let dueLabel = activeView === "today" ? tr("todos.today") : "";
-  let listName = activeView.startsWith("list:") ? activeView.slice(5) : "";
-  const tagM = text.match(/(?:^|\s)#([\p{L}\p{N}_-]{1,40})/u);
+  let tag = "";
+  const tagM = text.match(RE_QUICK_TAG);
   if (tagM) {
-    const match = (lists || []).find((l) => l.name.toLowerCase().startsWith(tagM[1].toLowerCase()));
-    listName = match ? match.name : tagM[1];
+    tag = tagM[1];
     text = text.replace(tagM[0], " ").trim();
   }
-  const isoM = text.match(/\b(\d{4}-\d{2}-\d{2})\b/);
-  if (isoM) {
-    dueLabel = isoM[1];
-  } else if (/\b(?:today|heute)\b/i.test(text)) {
-    dueLabel = tr("todos.today");
-  } else if (/\b(?:tomorrow|morgen)\b/i.test(text)) {
-    dueLabel = tr("todos.tomorrow");
-  } else if (/\b(?:next\s+week|n(?:\u00e4|ae)chste\s+woche|monday|tuesday|wednesday|thursday|friday|saturday|sunday|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)\b/i.test(text)) {
-    dueLabel = tr("todos.next_week");
+  const isoM = text.match(RE_QUICK_ISO);
+  if (isoM) return { tag, hasDue: true, dueLabel: isoM[1] };
+  if (RE_QUICK_TODAY.test(text)) return { tag, hasDue: true, dueLabel: tr("todos.today") };
+  if (RE_QUICK_TOMORROW.test(text)) return { tag, hasDue: true, dueLabel: tr("todos.tomorrow") };
+  if (RE_QUICK_WEEK.test(text)) return { tag, hasDue: true, dueLabel: tr("todos.next_week") };
+  return { tag, hasDue: false, dueLabel: "" };
+}
+
+function previewQuickAdd(raw, activeView, lists) {
+  const parsed = parseQuickAddTokens(raw);
+  const dueLabel = parsed.hasDue ? parsed.dueLabel : (activeView === "today" ? tr("todos.today") : "");
+  let listName = activeView.startsWith("list:") ? activeView.slice(5) : "";
+  if (parsed.tag) {
+    const match = (lists || []).find((l) => l.name.toLowerCase().startsWith(parsed.tag.toLowerCase()));
+    listName = match ? match.name : parsed.tag;
   }
   return [dueLabel, listName].filter(Boolean).join(" \u00b7 ");
 }
@@ -359,10 +370,11 @@ export class Todos {
     const raw = inp.value.trim();
     if (!raw) return;
     const body = { raw };
-    if (this.view === "today" && !/\b(\d{4}-\d{2}-\d{2}|today|heute|tomorrow|morgen|next\s+week|n(?:\u00e4|ae)chste\s+woche)\b/i.test(raw)) {
+    const parsed = parseQuickAddTokens(raw);
+    if (this.view === "today" && !parsed.hasDue) {
       body.due_bucket = "today";
     }
-    if (this.view.startsWith("list:") && !/(?:^|\s)#/.test(raw)) {
+    if (this.view.startsWith("list:") && !parsed.tag) {
       body.list_name = this.view.slice(5);
     }
     try {

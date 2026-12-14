@@ -129,7 +129,13 @@ export async function send(id, content, signal, onEvent, attachments = [], opts 
 
 // Sources: IDs travel in the URL path (32 hex digits); uploaded files travel as raw binary bodies.
 export const sourcesApi = {
-  list: (query, kind) => json("GET", `/api/sources?${q({ q: query, kind })}`),
+  list: (query, kind, owner = "") => {
+    const params = { q: query, kind };
+    if (owner) {
+      params.owner = owner;
+    }
+    return json("GET", `/api/sources?${q(params)}`);
+  },
   get: (id) => json("GET", `/api/sources/${sid(id)}`),
   text: (id) => json("GET", `/api/sources/${sid(id)}/text`),
   keep: (id, keep) => json("PUT", `/api/sources/${sid(id)}/keep`, { keep }),
@@ -138,7 +144,8 @@ export const sourcesApi = {
   remove: (id) => json("DELETE", `/api/sources/${sid(id)}`),
   settings: () => json("GET", "/api/sources/settings"),
   setForget: (days) => json("PUT", "/api/sources/settings", { forget_days: days }),
-  sheets: (id) => json("GET", `/api/sources/${sid(id)}/sheets`),
+  sheets: (id, chatId = "") =>
+    json("GET", chatId ? `/api/sources/${sid(id)}/sheets?${q({ chat_id: chatId })}` : `/api/sources/${sid(id)}/sheets`),
   upload: (file) => postRaw(`/api/sources?${q({ name: file.name })}`, file),
   // download saves the stored original as a browser download, never rendered on this origin.
   async download(id, name) {
