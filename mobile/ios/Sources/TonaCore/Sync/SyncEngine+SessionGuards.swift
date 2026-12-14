@@ -4,6 +4,37 @@
 import Foundation
 
 extension SyncEngine {
+    @discardableResult
+    public func drainShareInbox(
+        expectedOrigin: String? = nil,
+        expectedDeviceID: String? = nil
+    ) async -> [PendingUpload] {
+        let ingested = await drainShareInboxForActiveTransport(
+            expectedOrigin: expectedOrigin,
+            expectedDeviceID: expectedDeviceID
+        )
+        if !ingested.isEmpty {
+            await broadcastSnapshot()
+        }
+        return ingested
+    }
+
+    internal func drainShareInboxForActiveTransport(
+        expectedOrigin: String? = nil,
+        expectedDeviceID: String? = nil
+    ) async -> [PendingUpload] {
+        guard let activeTransport = transport else {
+            return []
+        }
+        let session = (activeTransport as? TonaHTTPClient)?.currentSession
+        let origin = expectedOrigin ?? session.map { PairingURLParser.originString(for: $0.baseURL).lowercased() }
+        let deviceID = expectedDeviceID ?? session?.deviceID
+        guard let origin, !origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return []
+        }
+        return (try? await store.drainShareInbox(expectedOrigin: origin, expectedDeviceID: deviceID)) ?? []
+    }
+
     /// Returns true only when both the transport generation and underlying store generation still
     /// match the values captured when the sync pass started.
     internal func isCurrentSync(generation: UInt64, storeGeneration: UInt64) async -> Bool {

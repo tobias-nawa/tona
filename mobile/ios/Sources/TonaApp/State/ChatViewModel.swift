@@ -181,12 +181,10 @@ public final class ChatViewModel: ObservableObject {
 
         if isOnline {
             do {
-                async let detail = client.getChat(id: id)
-                async let canvas = client.listCanvasWidgets(chatID: id)
-                let (rawChat, canvasWidgets) = try await (detail, canvas)
+                let rawChat = try await client.getChat(id: id)
                 guard generation == selectionGeneration else { return }
                 if rawChat.isLocalScope {
-                    try? await offlineStore.cacheChatDetail(rawChat, expectedStoreGeneration: storeGen)
+                    try? await offlineStore.evictChat(id: id, expectedStoreGeneration: storeGen)
                     chats.removeAll { $0.id == id }
                     activeChat = nil
                     widgets = []
@@ -194,14 +192,35 @@ public final class ChatViewModel: ObservableObject {
                     return
                 }
                 let chat = rawChat.filteringLocalScope()
+                let remoteWidgets = try? await client.listCanvasWidgets(chatID: id)
+                guard generation == selectionGeneration else { return }
+                let resolvedWidgets: [CanvasWidget]
+                if let remoteWidgets {
+                    resolvedWidgets = remoteWidgets
+                } else {
+                    resolvedWidgets = await offlineStore.cachedCanvasWidgets(chatID: id)
+                    guard generation == selectionGeneration else { return }
+                }
                 activeChat = chat
-                widgets = canvasWidgets
+                widgets = resolvedWidgets
                 isDrawerOpen = false
-                try? await offlineStore.cacheChatDetail(chat, widgets: canvasWidgets, expectedStoreGeneration: storeGen)
+                try? await offlineStore.cacheChatDetail(
+                    chat,
+                    widgets: remoteWidgets,
+                    expectedStoreGeneration: storeGen
+                )
+                return
+            } catch let apiError as TonaAPIError where apiError.statusCode == 403 || apiError.statusCode == 404 {
+                guard generation == selectionGeneration else { return }
+                try? await offlineStore.evictChat(id: id, expectedStoreGeneration: storeGen)
+                chats.removeAll { $0.id == id }
+                activeChat = nil
+                widgets = []
+                isDrawerOpen = false
                 return
             } catch {
                 guard generation == selectionGeneration else { return }
-                // Fall back to cached chat detail below.
+                // Fall back to cached chat detail below on transient errors.
             }
         }
 
@@ -374,24 +393,37 @@ public final class ChatViewModel: ObservableObject {
     private func refreshAfterStream(chatID: String, generation: UInt64) async {
         let storeGen = await offlineStore.storeGeneration
         guard !Task.isCancelled, generation == selectionGeneration else { return }
-        if let rawUpdated = try? await client.getChat(id: chatID) {
+        do {
+            let rawUpdated = try await client.getChat(id: chatID)
             guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == chatID else { return }
             if rawUpdated.isLocalScope {
-                try? await offlineStore.cacheChatDetail(rawUpdated, expectedStoreGeneration: storeGen)
+                try? await offlineStore.evictChat(id: chatID, expectedStoreGeneration: storeGen)
+                chats.removeAll { $0.id == chatID }
                 activeChat = nil
                 widgets = []
-            } else {
-                let updated = rawUpdated.filteringLocalScope()
-                activeChat = updated
-                if let updatedWidgets = try? await client.listCanvasWidgets(chatID: chatID) {
-                    guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == chatID else { return }
-                    widgets = updatedWidgets
-                    try? await offlineStore.cacheChatDetail(updated, widgets: updatedWidgets, expectedStoreGeneration: storeGen)
-                } else {
-                    guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == chatID else { return }
-                    try? await offlineStore.cacheChatDetail(updated, expectedStoreGeneration: storeGen)
-                }
+                return
             }
+            let updated = rawUpdated.filteringLocalScope()
+            activeChat = updated
+            if let updatedWidgets = try? await client.listCanvasWidgets(chatID: chatID) {
+                guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == chatID else { return }
+                widgets = updatedWidgets
+                try? await offlineStore.cacheChatDetail(updated, widgets: updatedWidgets, expectedStoreGeneration: storeGen)
+            } else {
+                guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == chatID else { return }
+                try? await offlineStore.cacheChatDetail(updated, expectedStoreGeneration: storeGen)
+            }
+        } catch let apiError as TonaAPIError where apiError.statusCode == 403 || apiError.statusCode == 404 {
+            guard !Task.isCancelled, generation == selectionGeneration else { return }
+            try? await offlineStore.evictChat(id: chatID, expectedStoreGeneration: storeGen)
+            chats.removeAll { $0.id == chatID }
+            if activeChat?.id == chatID {
+                activeChat = nil
+                widgets = []
+            }
+            return
+        } catch {
+            // Keep streamed messages on transient post-stream refresh failure.
         }
         guard !Task.isCancelled, generation == selectionGeneration else { return }
         chats = await offlineStore.cachedChats()

@@ -71,7 +71,12 @@ public final class ShareViewController: UIViewController {
                     skippedTooLarge += 1
                     continue
                 }
-                let outcome = await stageProvider(provider, index: index, remainingBytes: remaining)
+                let outcome = await ShareAttachmentStager.stageProvider(
+                    provider,
+                    stagingDir: stagingDirectory,
+                    index: index,
+                    remainingBytes: remaining
+                )
                 switch outcome {
                 case let .staged(attachment):
                     collected.append(attachment)
@@ -85,122 +90,6 @@ public final class ShareViewController: UIViewController {
             }
         }
         return ExtractionSummary(attachments: collected, skippedTooLarge: skippedTooLarge)
-    }
-
-    private func stageProvider(
-        _ provider: NSItemProvider,
-        index: Int,
-        remainingBytes: Int
-    ) async -> StageOutcome {
-        let candidates: [(UTType, String, String, Bool)] = [
-            (.pdf, "shared-document-\(index).pdf", "application/pdf", false),
-            (.image, "shared-image-\(index).jpg", "image/jpeg", true),
-            (.fileURL, "shared-file-\(index).bin", "application/octet-stream", false),
-        ]
-        for (type, fallbackName, fallbackMime, isImage) in candidates {
-            guard provider.hasItemConformingToTypeIdentifier(type.identifier) else { continue }
-            let fileOutcome = await loadViaFileRepresentation(
-                provider: provider,
-                type: type,
-                fallbackName: fallbackName,
-                fallbackMimeType: fallbackMime,
-                isImageType: isImage,
-                remainingBytes: remainingBytes
-            )
-            if case .unavailable = fileOutcome {
-                let fallbackOutcome = await loadViaFallbackItem(
-                    provider: provider,
-                    type: type,
-                    fallbackName: fallbackName,
-                    fallbackMimeType: fallbackMime,
-                    isImageType: isImage,
-                    remainingBytes: remainingBytes
-                )
-                if case .unavailable = fallbackOutcome { continue }
-                return fallbackOutcome
-            }
-            return fileOutcome
-        }
-        return .unavailable
-    }
-
-    private func loadViaFileRepresentation(
-        provider: NSItemProvider,
-        type: UTType,
-        fallbackName: String,
-        fallbackMimeType: String,
-        isImageType: Bool,
-        remainingBytes: Int
-    ) async -> StageOutcome {
-        let dir = stagingDirectory
-        return await withCheckedContinuation { continuation in
-            provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { tempURL, _ in
-                guard let tempURL else {
-                    continuation.resume(returning: .unavailable)
-                    return
-                }
-                let outcome = ShareAttachmentStager.stageFileOnDisk(
-                    sourceURL: tempURL,
-                    stagingDir: dir,
-                    fallbackName: fallbackName,
-                    fallbackMimeType: fallbackMimeType,
-                    isImageType: isImageType,
-                    remainingBytes: remainingBytes
-                )
-                continuation.resume(returning: outcome)
-            }
-        }
-    }
-
-    private func loadViaFallbackItem(
-        provider: NSItemProvider,
-        type: UTType,
-        fallbackName: String,
-        fallbackMimeType: String,
-        isImageType: Bool,
-        remainingBytes: Int
-    ) async -> StageOutcome {
-        let dir = stagingDirectory
-        return await withCheckedContinuation { continuation in
-            provider.loadItem(forTypeIdentifier: type.identifier, options: nil) { rawItem, _ in
-                let outcome = autoreleasepool { () -> StageOutcome in
-                    if let url = rawItem as? URL {
-                        let accessed = url.startAccessingSecurityScopedResource()
-                        defer {
-                            if accessed { url.stopAccessingSecurityScopedResource() }
-                        }
-                        return ShareAttachmentStager.stageFileOnDisk(
-                            sourceURL: url,
-                            stagingDir: dir,
-                            fallbackName: fallbackName,
-                            fallbackMimeType: fallbackMimeType,
-                            isImageType: isImageType,
-                            remainingBytes: remainingBytes
-                        )
-                    }
-                    if let data = rawItem as? Data {
-                        return ShareAttachmentStager.stageRawDataOnDisk(
-                            data: data,
-                            stagingDir: dir,
-                            fallbackName: fallbackName,
-                            fallbackMimeType: fallbackMimeType,
-                            isImageType: isImageType,
-                            remainingBytes: remainingBytes
-                        )
-                    }
-                    if let image = rawItem as? UIImage {
-                        return ShareAttachmentStager.stageUIImageOnDisk(
-                            image: image,
-                            stagingDir: dir,
-                            fallbackName: fallbackName,
-                            remainingBytes: remainingBytes
-                        )
-                    }
-                    return .unavailable
-                }
-                continuation.resume(returning: outcome)
-            }
-        }
     }
 }
 
@@ -374,9 +263,20 @@ private struct ShareSheetView: View {
     }
 
     private func loadIfUnlocked() async {
-        guard isUnlocked, !hasLoaded else { return }
+        guard isUnlocked else { return }
+        let freshSession = sessionStore.load()
+        if hasLoaded {
+            if let displayed = session {
+                if !ShareUploadPolicy.sessionMatches(freshSession, expected: displayed) {
+                    abortForSessionChange()
+                }
+            } else {
+                session = freshSession
+            }
+            return
+        }
         hasLoaded = true
-        session = sessionStore.load()
+        session = freshSession
         let summary = await loadPayloads()
         attachments = summary.attachments
         if summary.attachments.count == 1, let first = summary.attachments.first {
@@ -389,6 +289,17 @@ private struct ShareSheetView: View {
         if summary.skippedTooLarge > 0 {
             statusMessage = L10n.t("share.fileTooLarge", language: language)
         }
+    }
+
+    private func abortForSessionChange() {
+        for item in attachments {
+            try? FileManager.default.removeItem(at: item.fileURL)
+        }
+        self.session = nil
+        attachments = []
+        hasAttemptedUpload = true
+        isUploading = false
+        statusMessage = L10n.t("error.pairing.unverifiedSession", language: language)
     }
 
     private func authenticate() async {
@@ -441,7 +352,13 @@ private struct ShareSheetView: View {
     }
 
     private func upload() {
-        guard isUnlocked, let session, !attachments.isEmpty else { return }
+        guard isUnlocked, let displayedSession = self.session, !attachments.isEmpty else { return }
+        let liveSession = sessionStore.load()
+        guard ShareUploadPolicy.sessionMatches(liveSession, expected: displayedSession),
+              let session = liveSession else {
+            abortForSessionChange()
+            return
+        }
         isUploading = true
         statusMessage = nil
         let batchItems = attachments.map { ShareUploadBatchItem(fileURL: $0.fileURL, filename: $0.filename, mimeType: $0.mimeType) }

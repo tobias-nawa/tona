@@ -332,13 +332,14 @@ final class SyncEngineTests: XCTestCase {
             at: sourceURL,
             filename: "invoice.pdf",
             mimeType: "application/pdf",
+            targetOrigin: "http://192.168.1.50:8667",
             baseDirectory: dir
         )
         XCTAssertEqual(stagedMeta.filename, "invoice.pdf")
         XCTAssertEqual(stagedMeta.byteCount, payload.count)
 
         let store = OfflineWorkspaceStore(directoryURL: dir)
-        let ingested = try await store.drainShareInbox()
+        let ingested = try await store.drainShareInbox(expectedOrigin: "http://192.168.1.50:8667")
         XCTAssertEqual(ingested.count, 1)
         XCTAssertEqual(ingested.first?.id, stagedMeta.id)
         XCTAssertEqual(ingested.first?.filename, "invoice.pdf")
@@ -347,7 +348,7 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertEqual(readBack, payload)
 
         // Second drain must be a no-op because consumed inbox files were removed.
-        let secondDrain = try await store.drainShareInbox()
+        let secondDrain = try await store.drainShareInbox(expectedOrigin: "http://192.168.1.50:8667")
         XCTAssertTrue(secondDrain.isEmpty)
 
         // SyncEngine flushes the drained upload cleanly.
@@ -490,13 +491,6 @@ private actor DelayedSyncTransport: SyncTransportProtocol {
     }
 
     func uploadPendingDocument(filename: String, data: Data) async throws -> TonaDocument {
-        TonaDocument(
-            id: "doc-\(filename)",
-            origName: filename,
-            title: filename,
-            folder: "Inbox",
-            docDate: "Today",
-            amount: "-"
-        )
+        TonaDocument(id: "doc-\(filename)", origName: filename, title: filename, folder: "Inbox", docDate: "Today", amount: "-")
     }
 }

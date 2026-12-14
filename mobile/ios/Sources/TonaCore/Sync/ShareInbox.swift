@@ -3,6 +3,10 @@
 
 import Foundation
 
+public enum ShareInboxError: Error, Equatable, Sendable {
+    case missingTargetOrigin
+}
+
 /// Immutable metadata descriptor written alongside `<id>.bin` inside the App Group `share-inbox/`
 /// directory so the Share Extension never mutates `workspace-state.json` directly.
 public struct ShareInboxItemMetadata: Codable, Equatable, Sendable {
@@ -12,6 +16,8 @@ public struct ShareInboxItemMetadata: Codable, Equatable, Sendable {
     public let payloadFileName: String
     public let byteCount: Int
     public let createdAt: Date
+    public let targetOrigin: String?
+    public let targetDeviceID: String?
 
     public init(
         id: String = UUIDv7.generate(),
@@ -19,7 +25,9 @@ public struct ShareInboxItemMetadata: Codable, Equatable, Sendable {
         mimeType: String,
         payloadFileName: String,
         byteCount: Int,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        targetOrigin: String? = nil,
+        targetDeviceID: String? = nil
     ) {
         self.id = id
         self.filename = filename
@@ -27,6 +35,8 @@ public struct ShareInboxItemMetadata: Codable, Equatable, Sendable {
         self.payloadFileName = payloadFileName
         self.byteCount = byteCount
         self.createdAt = createdAt
+        self.targetOrigin = targetOrigin
+        self.targetDeviceID = targetDeviceID
     }
 }
 
@@ -42,13 +52,31 @@ public enum ShareInbox: Sendable {
         baseDirectory.appendingPathComponent("share-inbox", isDirectory: true)
     }
 
+    public static func normalizedOrigin(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if let url = URL(string: trimmed), url.host != nil {
+            return PairingURLParser.originString(for: url).lowercased()
+        }
+        return trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+    }
+
     @discardableResult
     public static func enqueueFile(
         at sourceURL: URL,
         filename: String,
         mimeType: String = "application/octet-stream",
+        targetOrigin: String,
+        targetDeviceID: String? = nil,
         baseDirectory: URL = OfflineWorkspaceStore.defaultDirectoryURL()
     ) throws -> ShareInboxItemMetadata {
+        let resolvedOrigin = normalizedOrigin(targetOrigin)
+        guard !resolvedOrigin.isEmpty else {
+            throw ShareInboxError.missingTargetOrigin
+        }
+        let trimmedDevice = targetDeviceID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedDevice = (trimmedDevice?.isEmpty == false) ? trimmedDevice : nil
+
         let inboxDir = directoryURL(baseDirectory: baseDirectory)
         ensureInboxDirectory(inboxDir)
 
@@ -72,7 +100,9 @@ public enum ShareInbox: Sendable {
             filename: resolvedName,
             mimeType: mimeType,
             payloadFileName: payloadName,
-            byteCount: byteCount
+            byteCount: byteCount,
+            targetOrigin: resolvedOrigin,
+            targetDeviceID: resolvedDevice
         )
         let encoded = try TonaJSONCoding.makeEncoder().encode(metadata)
         try writeProtectedAtomic(data: encoded, to: metadataURL)
@@ -84,8 +114,17 @@ public enum ShareInbox: Sendable {
         _ data: Data,
         filename: String,
         mimeType: String = "application/octet-stream",
+        targetOrigin: String,
+        targetDeviceID: String? = nil,
         baseDirectory: URL = OfflineWorkspaceStore.defaultDirectoryURL()
     ) throws -> ShareInboxItemMetadata {
+        let resolvedOrigin = normalizedOrigin(targetOrigin)
+        guard !resolvedOrigin.isEmpty else {
+            throw ShareInboxError.missingTargetOrigin
+        }
+        let trimmedDevice = targetDeviceID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedDevice = (trimmedDevice?.isEmpty == false) ? trimmedDevice : nil
+
         let inboxDir = directoryURL(baseDirectory: baseDirectory)
         ensureInboxDirectory(inboxDir)
 
@@ -101,7 +140,9 @@ public enum ShareInbox: Sendable {
             filename: resolvedName,
             mimeType: mimeType,
             payloadFileName: payloadName,
-            byteCount: data.count
+            byteCount: data.count,
+            targetOrigin: resolvedOrigin,
+            targetDeviceID: resolvedDevice
         )
         let encoded = try TonaJSONCoding.makeEncoder().encode(metadata)
         try writeProtectedAtomic(data: encoded, to: metadataURL)
@@ -185,10 +226,21 @@ extension OfflineWorkspaceStore {
         return removed
     }
 
-    /// Moves completed `share-inbox/<uuid>.{json,bin}` items into `pendingUploads` and cleans up inbox files.
+    /// Moves completed `share-inbox/<uuid>.{json,bin}` items tagged for the active host into
+    /// `pendingUploads`, and drops any untagged or cross-host inbox files from disk.
     @discardableResult
-    public func drainShareInbox() throws -> [PendingUpload] {
+    public func drainShareInbox(
+        expectedOrigin: String,
+        expectedDeviceID: String? = nil
+    ) throws -> [PendingUpload] {
         ensureLoaded()
+        let normalizedExpectedOrigin = ShareInbox.normalizedOrigin(expectedOrigin)
+        guard !normalizedExpectedOrigin.isEmpty else {
+            return []
+        }
+        let trimmedExpectedDevice = expectedDeviceID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedExpectedDevice = (trimmedExpectedDevice?.isEmpty == false) ? trimmedExpectedDevice : nil
+
         let inboxDir = shareInboxDirectoryURL
         let fm = FileManager.default
         guard fm.fileExists(atPath: inboxDir.path) else {
@@ -205,37 +257,27 @@ extension OfflineWorkspaceStore {
 
         var ingested: [PendingUpload] = []
         var consumedMetaURLs: [URL] = []
-        var orphanMetaURLs: [URL] = []
+        var droppedMetaURLs: [URL] = []
         for metaURL in metadataFiles {
             guard let raw = try? Data(contentsOf: metaURL),
                   let meta = try? decoder.decode(ShareInboxItemMetadata.self, from: raw) else {
                 continue
             }
-            let safeExt = URL(fileURLWithPath: meta.filename).pathExtension
-            let localName = safeExt.isEmpty ? "\(meta.id).bin" : "\(meta.id).\(safeExt)"
-            let destinationURL = uploadsDirectoryURL.appendingPathComponent(localName)
             let payloadURL = inboxDir.appendingPathComponent(meta.payloadFileName)
-
-            if fm.fileExists(atPath: payloadURL.path) {
-                if fm.fileExists(atPath: destinationURL.path) {
-                    try? fm.removeItem(at: destinationURL)
-                }
-                try fm.moveItem(at: payloadURL, to: destinationURL)
-            } else if !fm.fileExists(atPath: destinationURL.path) {
-                // Neither inbox payload nor moved upload exists; drop orphan metadata.
-                orphanMetaURLs.append(metaURL)
+            guard Self.matchesShareInboxTarget(
+                meta,
+                expectedOrigin: normalizedExpectedOrigin,
+                expectedDeviceID: normalizedExpectedDevice
+            ) else {
+                try? fm.removeItem(at: payloadURL)
+                droppedMetaURLs.append(metaURL)
                 continue
             }
-
-            if !state.pendingUploads.contains(where: { $0.id == meta.id }) {
-                let upload = PendingUpload(
-                    id: meta.id,
-                    filename: meta.filename.isEmpty ? "shared-file.bin" : meta.filename,
-                    mimeType: meta.mimeType,
-                    localFileName: localName,
-                    byteCount: meta.byteCount,
-                    createdAt: meta.createdAt
-                )
+            guard let upload = try ingestShareInboxItem(meta, payloadURL: payloadURL) else {
+                droppedMetaURLs.append(metaURL)
+                continue
+            }
+            if !state.pendingUploads.contains(where: { $0.id == upload.id }) {
                 state.pendingUploads.append(upload)
                 ingested.append(upload)
             }
@@ -245,12 +287,52 @@ extension OfflineWorkspaceStore {
         if !ingested.isEmpty {
             try persist()
         }
-        for url in consumedMetaURLs {
-            try? fm.removeItem(at: url)
-        }
-        for url in orphanMetaURLs {
+        for url in consumedMetaURLs + droppedMetaURLs {
             try? fm.removeItem(at: url)
         }
         return ingested
+    }
+
+    private func ingestShareInboxItem(
+        _ meta: ShareInboxItemMetadata,
+        payloadURL: URL
+    ) throws -> PendingUpload? {
+        let fm = FileManager.default
+        let safeExt = URL(fileURLWithPath: meta.filename).pathExtension
+        let localName = safeExt.isEmpty ? "\(meta.id).bin" : "\(meta.id).\(safeExt)"
+        let destinationURL = uploadsDirectoryURL.appendingPathComponent(localName)
+
+        if fm.fileExists(atPath: payloadURL.path) {
+            if fm.fileExists(atPath: destinationURL.path) {
+                try? fm.removeItem(at: destinationURL)
+            }
+            try fm.moveItem(at: payloadURL, to: destinationURL)
+        } else if !fm.fileExists(atPath: destinationURL.path) {
+            return nil
+        }
+
+        return PendingUpload(
+            id: meta.id,
+            filename: meta.filename.isEmpty ? "shared-file.bin" : meta.filename,
+            mimeType: meta.mimeType,
+            localFileName: localName,
+            byteCount: meta.byteCount,
+            createdAt: meta.createdAt
+        )
+    }
+
+    private static func matchesShareInboxTarget(
+        _ meta: ShareInboxItemMetadata,
+        expectedOrigin: String,
+        expectedDeviceID: String?
+    ) -> Bool {
+        guard let rawOrigin = meta.targetOrigin else { return false }
+        let itemOrigin = ShareInbox.normalizedOrigin(rawOrigin)
+        guard !itemOrigin.isEmpty, itemOrigin == expectedOrigin else { return false }
+        let trimmedItemDevice = meta.targetDeviceID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let itemDevice = trimmedItemDevice, !itemDevice.isEmpty, itemDevice != expectedDeviceID {
+            return false
+        }
+        return true
     }
 }

@@ -38,8 +38,10 @@ public final class SyncCoordinator: ObservableObject {
         await offlineStore.preload()
     }
 
-    public func prepareLiveBootstrap() async {
-        _ = await syncEngine.drainShareInbox()
+    public func prepareLiveBootstrap(isDemoMode: Bool = false) async {
+        if !isDemoMode {
+            _ = await syncEngine.drainShareInbox()
+        }
         await syncEngine.startReachabilityMonitoring()
     }
 
@@ -50,6 +52,7 @@ public final class SyncCoordinator: ObservableObject {
     }
 
     public func handleSceneActive(isDemoMode: Bool, workspaceVM: WorkspaceViewModel) async {
+        guard !isDemoMode else { return }
         let ingested = await syncEngine.drainShareInbox()
         if !ingested.isEmpty {
             let online = await syncEngine.isOnline

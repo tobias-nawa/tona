@@ -204,4 +204,118 @@ internal enum ShareAttachmentStager: Sendable {
         CGImageDestinationAddImage(destination, cgImage, props as CFDictionary)
         return CGImageDestinationFinalize(destination)
     }
+
+    private struct ProviderCandidate: Sendable {
+        let type: UTType
+        let fallbackName: String
+        let fallbackMimeType: String
+        let isImageType: Bool
+    }
+
+    static func stageProvider(
+        _ provider: NSItemProvider,
+        stagingDir: URL,
+        index: Int,
+        remainingBytes: Int
+    ) async -> StageOutcome {
+        let candidates: [ProviderCandidate] = [
+            ProviderCandidate(type: .pdf, fallbackName: "shared-document-\(index).pdf", fallbackMimeType: "application/pdf", isImageType: false),
+            ProviderCandidate(type: .image, fallbackName: "shared-image-\(index).jpg", fallbackMimeType: "image/jpeg", isImageType: true),
+            ProviderCandidate(type: .fileURL, fallbackName: "shared-file-\(index).bin", fallbackMimeType: "application/octet-stream", isImageType: false),
+        ]
+        for candidate in candidates {
+            guard provider.hasItemConformingToTypeIdentifier(candidate.type.identifier) else { continue }
+            let fileOutcome = await loadViaFileRepresentation(
+                provider: provider,
+                stagingDir: stagingDir,
+                candidate: candidate,
+                remainingBytes: remainingBytes
+            )
+            if case .unavailable = fileOutcome {
+                let fallbackOutcome = await loadViaFallbackItem(
+                    provider: provider,
+                    stagingDir: stagingDir,
+                    candidate: candidate,
+                    remainingBytes: remainingBytes
+                )
+                if case .unavailable = fallbackOutcome { continue }
+                return fallbackOutcome
+            }
+            return fileOutcome
+        }
+        return .unavailable
+    }
+
+    private static func loadViaFileRepresentation(
+        provider: NSItemProvider,
+        stagingDir: URL,
+        candidate: ProviderCandidate,
+        remainingBytes: Int
+    ) async -> StageOutcome {
+        await withCheckedContinuation { continuation in
+            provider.loadFileRepresentation(forTypeIdentifier: candidate.type.identifier) { tempURL, _ in
+                guard let tempURL else {
+                    continuation.resume(returning: .unavailable)
+                    return
+                }
+                let outcome = stageFileOnDisk(
+                    sourceURL: tempURL,
+                    stagingDir: stagingDir,
+                    fallbackName: candidate.fallbackName,
+                    fallbackMimeType: candidate.fallbackMimeType,
+                    isImageType: candidate.isImageType,
+                    remainingBytes: remainingBytes
+                )
+                continuation.resume(returning: outcome)
+            }
+        }
+    }
+
+    private static func loadViaFallbackItem(
+        provider: NSItemProvider,
+        stagingDir: URL,
+        candidate: ProviderCandidate,
+        remainingBytes: Int
+    ) async -> StageOutcome {
+        await withCheckedContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: candidate.type.identifier, options: nil) { rawItem, _ in
+                let outcome = autoreleasepool { () -> StageOutcome in
+                    if let url = rawItem as? URL {
+                        let accessed = url.startAccessingSecurityScopedResource()
+                        defer {
+                            if accessed { url.stopAccessingSecurityScopedResource() }
+                        }
+                        return stageFileOnDisk(
+                            sourceURL: url,
+                            stagingDir: stagingDir,
+                            fallbackName: candidate.fallbackName,
+                            fallbackMimeType: candidate.fallbackMimeType,
+                            isImageType: candidate.isImageType,
+                            remainingBytes: remainingBytes
+                        )
+                    }
+                    if let data = rawItem as? Data {
+                        return stageRawDataOnDisk(
+                            data: data,
+                            stagingDir: stagingDir,
+                            fallbackName: candidate.fallbackName,
+                            fallbackMimeType: candidate.fallbackMimeType,
+                            isImageType: candidate.isImageType,
+                            remainingBytes: remainingBytes
+                        )
+                    }
+                    if let image = rawItem as? UIImage {
+                        return stageUIImageOnDisk(
+                            image: image,
+                            stagingDir: stagingDir,
+                            fallbackName: candidate.fallbackName,
+                            remainingBytes: remainingBytes
+                        )
+                    }
+                    return .unavailable
+                }
+                continuation.resume(returning: outcome)
+            }
+        }
+    }
 }

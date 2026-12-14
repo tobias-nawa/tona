@@ -14,7 +14,7 @@ public actor SyncEngine {
 
     public let store: OfflineWorkspaceStore
 
-    private var transport: SyncTransportProtocol?
+    internal var transport: SyncTransportProtocol?
     private var transportGeneration: UInt64 = 0
     private var networkReachable: Bool = true
     private var manualOffline: Bool = false
@@ -168,23 +168,13 @@ public actor SyncEngine {
         return await snapshot()
     }
 
-    @discardableResult
-    public func drainShareInbox() async -> [PendingUpload] {
-        let ingested = (try? await store.drainShareInbox()) ?? []
-        if !ingested.isEmpty {
-            await broadcastSnapshot()
-        }
-        return ingested
-    }
-
     public func syncNow() async -> SyncSnapshot {
         guard isOnline else {
-            _ = try? await store.drainShareInbox()
+            _ = await drainShareInboxForActiveTransport()
             await broadcastSnapshot()
             return await snapshot()
         }
         guard transport != nil else {
-            _ = try? await store.drainShareInbox()
             await broadcastSnapshot()
             return await snapshot()
         }
@@ -204,7 +194,7 @@ public actor SyncEngine {
             }
             let generation = transportGeneration
             do {
-                _ = try? await store.drainShareInbox()
+                _ = await drainShareInboxForActiveTransport()
                 guard isCurrentGeneration(generation) else { break }
                 lastErrorMessage = try await performSyncPass(using: activeTransport, generation: generation)
             } catch {
@@ -317,7 +307,10 @@ public actor SyncEngine {
                 await store.setInFlightOutboxOpIDs([])
                 let remainingIDs = Set(await store.outbox().map(\.opID))
                 let removedAny = batch.contains(where: { !remainingIDs.contains($0.opID) })
-                return (removedAny, nil)
+                let rejectedError: String? = pushResp.results
+                    .first(where: \.isRejected)
+                    .map { ($0.message?.isEmpty == false) ? $0.message! : "rejected" }
+                return (removedAny, rejectedError)
             } catch let apiError as TonaAPIError where apiError.statusCode == 413 {
                 await store.setInFlightOutboxOpIDs([])
                 if batch.count > 1 {
@@ -486,7 +479,7 @@ public actor SyncEngine {
         subscribers.removeValue(forKey: id)
     }
 
-    private func broadcastSnapshot() async {
+    internal func broadcastSnapshot() async {
         let snap = await snapshot()
         for continuation in subscribers.values {
             continuation.yield(snap)
