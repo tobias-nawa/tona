@@ -32,7 +32,7 @@ final class Wave7AuditTests: XCTestCase {
         super.tearDown()
     }
 
-    func testOnAuthRevokedFiresOn401And403AndNotOn5xx() async throws {
+    func testOnAuthRevokedFiresOnTona401AndNotOn403Or5xx() async throws {
         let baseURL = try XCTUnwrap(URL(string: "http://192.168.1.50:8667"))
         let paired = PairedSession(
             serverName: "Studio Mac",
@@ -54,19 +54,31 @@ final class Wave7AuditTests: XCTestCase {
 
         // Transient 5xx from /api/auth must keep credentials and must not fire onAuthRevoked.
         Wave7MockURLProtocol.handlerBox.set { request in
-            let code = (request.url?.path ?? "") == "/api/auth" ? 503 : 401
-            let resp = HTTPURLResponse(url: request.url ?? baseURL, statusCode: code, httpVersion: nil, headerFields: nil)!
-            return (resp, Data(#"{"error":"unavailable"}"#.utf8))
+            let isAuth = (request.url?.path ?? "") == "/api/auth"
+            let code = isAuth ? 503 : 401
+            let body = isAuth ? #"{"error":"unavailable"}"# : #"{"error":"signed_out","message":"Sign in again."}"#
+            let resp = HTTPURLResponse(
+                url: request.url ?? baseURL,
+                statusCode: code,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json; charset=utf-8"]
+            )!
+            return (resp, Data(body.utf8))
         }
         _ = try? await client.listModels()
         let after503 = await counter.value()
         XCTAssertEqual(after503, 0)
         XCTAssertEqual(sessionStore.load()?.deviceToken, "prod-device-token")
 
-        // 401 from /api/auth must clear stored credentials and fire onAuthRevoked once.
+        // Tona JSON 401 from /api/auth must clear stored credentials and fire onAuthRevoked once.
         Wave7MockURLProtocol.handlerBox.set { request in
-            let resp = HTTPURLResponse(url: request.url ?? baseURL, statusCode: 401, httpVersion: nil, headerFields: nil)!
-            return (resp, Data(#"{"error":"revoked"}"#.utf8))
+            let resp = HTTPURLResponse(
+                url: request.url ?? baseURL,
+                statusCode: 401,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json; charset=utf-8"]
+            )!
+            return (resp, Data(#"{"error":"bad_token","message":"Revoked."}"#.utf8))
         }
         _ = try? await client.listModels()
         let after401 = await counter.value()
@@ -80,20 +92,27 @@ final class Wave7AuditTests: XCTestCase {
         let afterRepeat = await counter.value()
         XCTAssertEqual(afterRepeat, 1)
 
-        // 403 from /api/auth must also clear credentials and fire onAuthRevoked via setOnAuthRevoked.
+        // HTTP 403 from /api/auth must keep credentials and must not fire onAuthRevoked.
         let store403 = InMemorySessionStore(initial: paired)
         let counter403 = Wave7RevocationCounter()
         let client403 = TonaHTTPClient(pairedSession: paired, urlSession: makeMockSession(), sessionStore: store403)
         client403.setOnAuthRevoked { await counter403.increment() }
         Wave7MockURLProtocol.handlerBox.set { request in
-            let code = (request.url?.path ?? "") == "/api/auth" ? 403 : 401
-            let resp = HTTPURLResponse(url: request.url ?? baseURL, statusCode: code, httpVersion: nil, headerFields: nil)!
-            return (resp, Data(#"{"error":"forbidden"}"#.utf8))
+            let isAuth = (request.url?.path ?? "") == "/api/auth"
+            let code = isAuth ? 403 : 401
+            let body = isAuth ? #"{"error":"forbidden","message":"Forbidden."}"# : #"{"error":"signed_out","message":"Sign in again."}"#
+            let resp = HTTPURLResponse(
+                url: request.url ?? baseURL,
+                statusCode: code,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json; charset=utf-8"]
+            )!
+            return (resp, Data(body.utf8))
         }
         _ = try? await client403.listModels()
         let after403 = await counter403.value()
-        XCTAssertEqual(after403, 1)
-        XCTAssertNil(store403.load())
+        XCTAssertEqual(after403, 0)
+        XCTAssertEqual(store403.load()?.deviceToken, "prod-device-token")
     }
 
     func testAppStateWiresMidSessionRevocationCleanup() throws {

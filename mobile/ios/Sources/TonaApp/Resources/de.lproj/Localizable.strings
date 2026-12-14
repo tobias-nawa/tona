@@ -16,6 +16,9 @@
 "onboarding.rescan" = "Erneut suchen";
 "onboarding.enterManual" = "Host-URL manuell eingeben";
 "onboarding.tryDemo" = "Offline-Demo testen";
+"onboarding.demoWipeTitle" = "Zur Offline-Demo wechseln?";
+"onboarding.demoWipeMessage" = "Dies trennt die Verbindung zu {host} und l\U00f6scht deinen lokalen Offline-Speicher sowie ausstehende \U00c4nderungen auf diesem Ger\U00e4t.";
+"onboarding.demoWipeConfirm" = "Trennen & Demo \U00f6ffnen";
 "onboarding.getServer" = "Noch keinen Server installiert? tona auf GitHub laden";
 "onboarding.connect" = "Verbinden";
 "onboarding.urlPlaceholder" = "http://192.168.1.50:8667/#token=beispiel";

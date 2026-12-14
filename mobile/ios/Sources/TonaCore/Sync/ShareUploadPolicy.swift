@@ -51,7 +51,7 @@ public enum ShareUploadPolicy: Sendable {
         guard let apiError = error as? TonaAPIError else {
             return .enqueueOffline
         }
-        if apiError.isUnauthorized || apiError.statusCode == 403 {
+        if apiError.isServerAuthRevocation {
             return .revokeAndWipe(message: unauthorizedMessage)
         }
         if apiError.isPermanentUploadFailure {

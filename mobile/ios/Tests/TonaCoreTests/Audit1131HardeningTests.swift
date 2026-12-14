@@ -55,8 +55,13 @@ final class Audit1131HardeningTests: XCTestCase {
         )
 
         Audit1131MockURLProtocol.handlerBox.set { request in
-            let resp = HTTPURLResponse(url: request.url ?? urlA, statusCode: 401, httpVersion: nil, headerFields: nil)!
-            return (resp, Data(#"{"error":"unauthorized"}"#.utf8))
+            let resp = HTTPURLResponse(
+                url: request.url ?? urlA,
+                statusCode: 401,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json; charset=utf-8"]
+            )!
+            return (resp, Data(#"{"error":"signed_out","message":"Sign in again."}"#.utf8))
         }
 
         // Concurrent 401 responses on a tokenless open-LAN session must clear Keychain and fire onAuthRevoked once.

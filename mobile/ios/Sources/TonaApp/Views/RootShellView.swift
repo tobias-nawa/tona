@@ -23,6 +23,10 @@ public struct RootShellView: View {
             }
         }
         .background(palette.sheet.ignoresSafeArea())
+        .task(id: scenePhase) {
+            guard scenePhase == .active && appState.lockManager.isLocked else { return }
+            await appState.unlockBiometrics()
+        }
         .alert(
             appState.t("pairing.confirmTitle"),
             isPresented: Binding(
@@ -239,9 +243,5 @@ public struct RootShellView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.sheet.ignoresSafeArea())
-        .task(id: scenePhase) {
-            guard scenePhase == .active && appState.lockManager.isLocked else { return }
-            await appState.unlockBiometrics()
-        }
     }
 }

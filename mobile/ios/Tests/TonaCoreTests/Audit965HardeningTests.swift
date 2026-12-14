@@ -117,8 +117,13 @@ final class Audit965HardeningTests: XCTestCase {
         )
 
         Audit965MockURLProtocol.handlerBox.set { request in
-            let resp = HTTPURLResponse(url: request.url ?? baseURL, statusCode: 401, httpVersion: nil, headerFields: nil)!
-            return (resp, Data(#"{"error":"unauthorized"}"#.utf8))
+            let resp = HTTPURLResponse(
+                url: request.url ?? baseURL,
+                statusCode: 401,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json; charset=utf-8"]
+            )!
+            return (resp, Data(#"{"error":"signed_out","message":"Sign in again."}"#.utf8))
         }
 
         _ = try? await client.listModels()

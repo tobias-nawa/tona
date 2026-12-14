@@ -204,7 +204,8 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         sessionLock.unlock()
         guard !wasDetached else { return false }
         guard let sessionStore else { return true }
-        return (try? sessionStore.clearIfMatching(baseURL: targetBase, deviceID: targetDeviceID)) ?? false
+        let cleared = (try? sessionStore.clearIfMatching(baseURL: targetBase, deviceID: targetDeviceID)) ?? false
+        return cleared || sessionStore.load() == nil
     }
 
     public static func pair(
@@ -250,7 +251,7 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         }
 
         guard (200...299).contains(http.statusCode) else {
-            throw TonaAPIError.decode(statusCode: http.statusCode, data: data)
+            throw TonaAPIError.decode(statusCode: http.statusCode, response: http, data: data)
         }
         let cookie = extractCookie(from: http, url: usedEndpoint) ?? ""
         let decoded = try? JSONDecoder().decode(PairExchangeResponse.self, from: data)
@@ -281,7 +282,7 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         if (200...299).contains(http.statusCode) {
             return true
         }
-        if http.statusCode == 401 || http.statusCode == 403 {
+        if TonaAPIError.isServerAuthRevocation(statusCode: http.statusCode, response: http, data: data) {
             return false
         }
         try ensureSuccess(http: http, data: data)
@@ -431,7 +432,7 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
                 message: L10n.t("error.api.invalidResponse", language: L10n.systemDefault())
             )
         }
-        if http.statusCode == 401 && allowAuthRetry {
+        if allowAuthRetry && TonaAPIError.isServerAuthRevocation(statusCode: http.statusCode, response: http, data: data) {
             let outcome = await attemptSilentDeviceTokenRefresh(
                 failedCookie: request.value(forHTTPHeaderField: "Cookie") ?? "",
                 failedAuthorization: request.value(forHTTPHeaderField: "Authorization")
@@ -470,7 +471,7 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
             )
         }
         guard (200...299).contains(http.statusCode) else {
-            throw TonaAPIError.decode(statusCode: http.statusCode, data: data)
+            throw TonaAPIError.decode(statusCode: http.statusCode, response: http, data: data)
         }
     }
 

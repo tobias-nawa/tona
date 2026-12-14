@@ -27,19 +27,28 @@ final class Audit953HardeningTests: XCTestCase {
 
     func testShareUploadPolicyClassifiesRevocationPermanentAndTransientErrors() {
         let unauthMsg = "Please re-pair"
+        for code in ["signed_out", "bad_token"] {
+            XCTAssertEqual(
+                ShareUploadPolicy.classify(
+                    error: TonaAPIError(statusCode: 401, code: code, message: "Expired"),
+                    unauthorizedMessage: unauthMsg
+                ),
+                .revokeAndWipe(message: unauthMsg)
+            )
+        }
         XCTAssertEqual(
             ShareUploadPolicy.classify(
-                error: TonaAPIError(statusCode: 401, code: "unauthorized", message: "Expired"),
+                error: TonaAPIError(statusCode: 401, code: "http_401", message: "Captive portal"),
                 unauthorizedMessage: unauthMsg
             ),
-            .revokeAndWipe(message: unauthMsg)
+            .enqueueOffline
         )
         XCTAssertEqual(
             ShareUploadPolicy.classify(
-                error: TonaAPIError(statusCode: 403, code: "forbidden", message: "Revoked"),
+                error: TonaAPIError(statusCode: 403, code: "forbidden", message: "Forbidden"),
                 unauthorizedMessage: unauthMsg
             ),
-            .revokeAndWipe(message: unauthMsg)
+            .enqueueOffline
         )
         for code in [400, 413, 415, 422] {
             let err = TonaAPIError(statusCode: code, code: "http_\(code)", message: "Rejected \(code)")
@@ -55,8 +64,8 @@ final class Audit953HardeningTests: XCTestCase {
         )
     }
 
-    func testShareUploadBatchWipesStoreAndSkipsInboxOn401And403() async throws {
-        for statusCode in [401, 403] {
+    func testShareUploadBatchWipesStoreAndSkipsInboxOnTonaRevocation401() async throws {
+        for errorCode in ["signed_out", "bad_token"] {
             let baseDir = makeTempDirectory()
             let stageDir = makeTempDirectory()
             defer {
@@ -89,17 +98,17 @@ final class Audit953HardeningTests: XCTestCase {
                 offlineStore: store,
                 sessionStore: sessionStore
             ) { _ in
-                throw TonaAPIError(statusCode: statusCode, code: "http_\(statusCode)", message: "Denied")
+                throw TonaAPIError(statusCode: 401, code: errorCode, message: "Denied")
             }
 
             XCTAssertTrue(summary.authRevoked)
             XCTAssertEqual(summary.queuedCount, 0)
             XCTAssertEqual(summary.lastError, "Re-pair required")
-            XCTAssertNil(sessionStore.load(), "Session must be cleared on HTTP \(statusCode)")
+            XCTAssertNil(sessionStore.load(), "Session must be cleared on Tona 401 \(errorCode)")
             let remainingTodos = await store.activeTodos()
-            XCTAssertTrue(remainingTodos.isEmpty, "Offline workspace must be wiped on HTTP \(statusCode)")
+            XCTAssertTrue(remainingTodos.isEmpty, "Offline workspace must be wiped on Tona 401 \(errorCode)")
             let drained = try await store.drainShareInbox(expectedOrigin: "http://127.0.0.1:8667")
-            XCTAssertTrue(drained.isEmpty, "ShareInbox must not receive files on HTTP \(statusCode)")
+            XCTAssertTrue(drained.isEmpty, "ShareInbox must not receive files on Tona 401 \(errorCode)")
             XCTAssertFalse(FileManager.default.fileExists(atPath: file1.path))
             XCTAssertFalse(FileManager.default.fileExists(atPath: file2.path))
         }

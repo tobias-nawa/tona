@@ -113,8 +113,13 @@ final class Audit1064HardeningTests: XCTestCase {
                 )!
                 return (resp, Data(body.utf8))
             }
-            let resp = HTTPURLResponse(url: url, statusCode: 401, httpVersion: nil, headerFields: nil)!
-            return (resp, Data(#"{"error":"expired"}"#.utf8))
+            let resp = HTTPURLResponse(
+                url: url,
+                statusCode: 401,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json; charset=utf-8"]
+            )!
+            return (resp, Data(#"{"error":"signed_out","message":"Session expired."}"#.utf8))
         }
         let staleRefreshClient = TonaHTTPClient(
             pairedSession: sessionA,
@@ -128,8 +133,13 @@ final class Audit1064HardeningTests: XCTestCase {
 
         // 2. Stale Server A 401 revocation must not clear Server B or fire onAuthRevoked.
         Audit1064MockURLProtocol.handlerBox.set { request in
-            let resp = HTTPURLResponse(url: request.url ?? urlA, statusCode: 401, httpVersion: nil, headerFields: nil)!
-            return (resp, Data(#"{"error":"revoked"}"#.utf8))
+            let resp = HTTPURLResponse(
+                url: request.url ?? urlA,
+                statusCode: 401,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json; charset=utf-8"]
+            )!
+            return (resp, Data(#"{"error":"bad_token","message":"Revoked."}"#.utf8))
         }
         let staleRevokeClient = TonaHTTPClient(
             pairedSession: sessionA,
@@ -191,7 +201,7 @@ final class Audit1064HardeningTests: XCTestCase {
             sessionStore: sessionStore,
             expectedSession: sessionA
         ) { _ in
-            throw TonaAPIError(statusCode: 401, code: "unauthorized", message: "Revoked")
+            throw TonaAPIError(statusCode: 401, code: "bad_token", message: "Revoked")
         }
 
         XCTAssertTrue(summary.authRevoked)

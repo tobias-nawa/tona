@@ -10,6 +10,7 @@ public struct OnboardingView: View {
 
     @State private var showQRScanner = false
     @State private var showManualEntry = false
+    @State private var showDemoWipeAlert = false
     @State private var manualURL = ""
 
     public init() {}
@@ -18,6 +19,9 @@ public struct OnboardingView: View {
         let palette = TonaPalette.forScheme(scheme)
         ScrollView {
             VStack(spacing: 0) {
+                if appState.canDismissOnboarding {
+                    dismissHeader(palette: palette)
+                }
                 heroSection(palette: palette)
                 languagePicker
                 scanQRButton
@@ -61,6 +65,42 @@ public struct OnboardingView: View {
                 onCancel: { showQRScanner = false }
             )
         }
+        .alert(
+            appState.t("onboarding.demoWipeTitle"),
+            isPresented: $showDemoWipeAlert
+        ) {
+            Button(appState.t("common.cancel"), role: .cancel) {}
+            Button(appState.t("onboarding.demoWipeConfirm"), role: .destructive) {
+                Task { await appState.enterOfflineDemo() }
+            }
+        } message: {
+            Text(appState.t("onboarding.demoWipeMessage", args: [
+                "host": appState.serverEndpoint.hostDisplay,
+            ]))
+        }
+    }
+
+    private func dismissHeader(palette: TonaPalette) -> some View {
+        HStack {
+            Button {
+                appState.dismissOnboarding()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left")
+                        .font(TonaFont.subheadline(weight: .semibold))
+                    Text(appState.t("common.back"))
+                        .font(TonaFont.subheadline(weight: .medium))
+                }
+                .foregroundStyle(palette.accent)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(appState.isPairing)
+            .accessibilityIdentifier("onboarding.cancelButton")
+            Spacer()
+        }
+        .padding(.bottom, 8)
     }
 
     private func heroSection(palette: TonaPalette) -> some View {
@@ -167,7 +207,11 @@ public struct OnboardingView: View {
             .accessibilityIdentifier("onboarding.manualButton")
 
             Button(appState.t("onboarding.tryDemo")) {
-                Task { await appState.enterOfflineDemo() }
+                if appState.hasActivePairedSession {
+                    showDemoWipeAlert = true
+                } else {
+                    Task { await appState.enterOfflineDemo() }
+                }
             }
             .font(TonaFont.subheadline(weight: .medium))
             .foregroundStyle(palette.muted)

@@ -37,9 +37,8 @@ extension TonaHTTPClient {
             )
         }
         guard (200...299).contains(http.statusCode) else {
-            var errorData = Data()
-            for try await byte in bytes { errorData.append(byte) }
-            throw TonaAPIError.decode(statusCode: http.statusCode, data: errorData)
+            let errorData = try await collectErrorBytes(from: bytes)
+            throw TonaAPIError.decode(statusCode: http.statusCode, response: http, data: errorData)
         }
         try await consumeSSEBytes(bytes, continuation: continuation)
         #else
@@ -109,6 +108,14 @@ extension TonaHTTPClient {
             )
         }
         if initialHTTP.statusCode == 401 {
+            let errorData = try await collectErrorBytes(from: initialBytes)
+            guard TonaAPIError.isServerAuthRevocation(
+                statusCode: initialHTTP.statusCode,
+                response: initialHTTP,
+                data: errorData
+            ) else {
+                throw TonaAPIError.decode(statusCode: initialHTTP.statusCode, response: initialHTTP, data: errorData)
+            }
             let outcome = await attemptSilentDeviceTokenRefresh(
                 failedCookie: request.value(forHTTPHeaderField: "Cookie") ?? "",
                 failedAuthorization: request.value(forHTTPHeaderField: "Authorization")
@@ -137,10 +144,23 @@ extension TonaHTTPClient {
             case let .transientFailure(refreshError):
                 throw refreshError
             case .revoked:
-                return (initialBytes, initialHTTP)
+                throw TonaAPIError.decode(statusCode: initialHTTP.statusCode, response: initialHTTP, data: errorData)
             }
         }
         return (initialBytes, initialHTTP)
+    }
+
+    private func collectErrorBytes(
+        from bytes: URLSession.AsyncBytes,
+        limit: Int = 65_536
+    ) async throws -> Data {
+        var errorData = Data()
+        for try await byte in bytes {
+            if errorData.count < limit {
+                errorData.append(byte)
+            }
+        }
+        return errorData
     }
     #endif
 }
