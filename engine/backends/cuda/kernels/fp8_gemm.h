@@ -45,7 +45,9 @@ __device__ __forceinline__ float fp8_block_max(float v, float* smem) {
         smem[0] = m;
     }
     __syncthreads();
-    return smem[0];
+    const float out = smem[0];
+    __syncthreads();
+    return out;
 }
 
 template <int BM, int BN, int MTW, int NTW>

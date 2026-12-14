@@ -389,7 +389,9 @@ static __device__ __forceinline__ float pf_rmsnorm_inv(const float* x, int d, fl
         wsum[0] = rsqrtf(tot / static_cast<float>(d) + eps);
     }
     __syncthreads();
-    return wsum[0];
+    const float inv = wsum[0];
+    __syncthreads();
+    return inv;
 }
 
 // Batched MTP input prep: [enorm(embed(tok_t)) | hnorm(h_{t-1})] -> out_f16[t, 2*d]. Grid: (2, nt), blockDim = 256.

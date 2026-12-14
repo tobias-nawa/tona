@@ -87,7 +87,9 @@ __device__ __forceinline__ RadixSel topk_pick(TopkLds& L, const RadixSel cur, in
         }
     }
     __syncthreads();
-    return {cur.thr | ((uint32_t)L.pick[0] << shift), L.pick[1]};
+    const RadixSel out{cur.thr | ((uint32_t)L.pick[0] << shift), L.pick[1]};
+    __syncthreads();
+    return out;
 }
 
 // One radix pass: histogram of the digit among the elements that agree with the digits found so far
