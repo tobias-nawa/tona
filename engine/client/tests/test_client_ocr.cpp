@@ -13,6 +13,7 @@
 #include "client/commands/commands.h"
 #include "client/commands/ocr_cmd.h"
 #include "client/commands/ocr_doclang.h"
+#include "client/commands/ocr_parse_proc.h"
 #include "core/sys.h"
 #include "testing/test_support.h"
 #include "third_party/nlohmann/json.hpp"
@@ -49,65 +50,57 @@ constexpr const char* kSampleDoclang =
     "Pro<fcel>2<fcel>$10.00<nl><ecel><fcel>Total<fcel>$20.00<nl></otsl>"
     "</doctag>";
 
-void test_doclang_and_helpers() {
-    EXPECT(base64_encode("").empty());
-    EXPECT(base64_encode("f") == "Zg==");
-    EXPECT(base64_encode("fo") == "Zm8=");
-    EXPECT(base64_encode("foo") == "Zm9v");
-    EXPECT(base64_encode("foobar") == "Zm9vYmFy");
+void expect_all_present(const std::string& hay, std::initializer_list<const char*> needles) {
+    for (const char* n : needles) EXPECT(hay.contains(n));
+}
 
-    EXPECT(ocr_mime_for_path("scan.PNG") == "image/png");
-    EXPECT(ocr_mime_for_path("photo.jpg") == "image/jpeg");
-    EXPECT(ocr_mime_for_path("photo.JPEG") == "image/jpeg");
-    EXPECT(ocr_mime_for_path("pic.webp") == "image/webp");
-    EXPECT(ocr_mime_for_path("pic.bmp") == "image/bmp");
-    EXPECT(ocr_mime_for_path("page.tif") == "image/tiff");
-    EXPECT(ocr_mime_for_path("page.tiff") == "image/tiff");
-    EXPECT(ocr_mime_for_path("doc.pdf") == "application/pdf");
-    EXPECT(ocr_mime_for_path("notes.txt").empty());
+void test_doclang_and_helpers() {
+    for (const auto& [in, want] : std::initializer_list<std::pair<const char*, const char*>>{
+             {"", ""}, {"f", "Zg=="}, {"fo", "Zm8="}, {"foo", "Zm9v"}, {"foobar", "Zm9vYmFy"}})
+        EXPECT(base64_encode(in) == want);
+    for (const auto& [p, mime] :
+         std::initializer_list<std::pair<const char*, const char*>>{{"scan.PNG", "image/png"},
+                                                                    {"photo.jpg", "image/jpeg"},
+                                                                    {"photo.JPEG", "image/jpeg"},
+                                                                    {"pic.webp", "image/webp"},
+                                                                    {"pic.bmp", "image/bmp"},
+                                                                    {"page.tif", "image/tiff"},
+                                                                    {"page.tiff", "image/tiff"},
+                                                                    {"doc.pdf", "application/pdf"},
+                                                                    {"notes.txt", ""}})
+        EXPECT(ocr_mime_for_path(p) == mime);
 
     const OcrPageText conv = convert_doclang(kSampleDoclang);
-    EXPECT(conv.markdown.contains("# Invoice & Receipt"));
-    EXPECT(conv.markdown.contains("## Summary"));
-    EXPECT(conv.markdown.contains("Customer: Alice <alice@example.com>"));
-    EXPECT(conv.markdown.contains("- First item"));
-    EXPECT(conv.markdown.contains("```\ntotal = 42\n```"));
-    EXPECT(conv.markdown.contains("$$\nE = mc^2\n$$"));
-    EXPECT(conv.markdown.contains("| Item | Qty | Price |"));
-    EXPECT(conv.markdown.contains("| --- | --- | --- |"));
-    EXPECT(conv.markdown.contains("| Widget \\| Pro | 2 | $10.00 |"));
-    EXPECT(conv.markdown.contains("|  | Total | $20.00 |"));
-
-    EXPECT(conv.text.contains("Invoice & Receipt"));
-    EXPECT(conv.text.contains("Item\tQty\tPrice"));
-    EXPECT(conv.text.contains("Widget | Pro\t2\t$10.00"));
-    EXPECT(!conv.text.contains("<doctag>") && !conv.text.contains("<loc_10>"));
+    expect_all_present(conv.markdown,
+                       {"# Invoice & Receipt", "## Summary", "Customer: Alice <alice@example.com>", "- First item",
+                        "```\ntotal = 42\n```", "$$\nE = mc^2\n$$", "| Item | Qty | Price |", "| --- | --- | --- |",
+                        "| Widget \\| Pro | 2 | $10.00 |", "|  | Total | $20.00 |"});
+    expect_all_present(conv.text, {"Invoice & Receipt", "Item\tQty\tPrice", "Widget | Pro\t2\t$10.00"});
+    EXPECT(!conv.text.contains("<doctag>"));
+    EXPECT(!conv.text.contains("<loc_10>"));
 
     // Plain-text fallback and heading level attribute + truncated tag recovery
     const OcrPageText plain = convert_doclang("Plain OCR output &quot;ok&quot;");
-    EXPECT(plain.markdown == "Plain OCR output \"ok\"" && plain.text == "Plain OCR output \"ok\"");
+    EXPECT(plain.markdown == "Plain OCR output \"ok\"");
+    EXPECT(plain.text == "Plain OCR output \"ok\"");
     const OcrPageText trunc = convert_doclang("<doclang><heading level=\"3\">Part 3</heading><text>Cut off");
-    EXPECT(trunc.markdown.contains("### Part 3") && trunc.markdown.contains("Cut off"));
+    expect_all_present(trunc.markdown, {"### Part 3", "Cut off"});
 }
 
 void test_usage_and_input_errors() {
-    EXPECT(is_command("ocr"));
-    EXPECT(usage_text().contains("tona ocr"));
+    EXPECT(is_command("ocr") && usage_text().contains("tona ocr"));
     Env env;
     env.port = 1;
-
     const RunResult help = exec_cmd({"ocr", "--help"}, env);
     EXPECT(help.code == kExitOk && help.out.contains("usage: tona ocr"));
-
-    EXPECT(exec_cmd({"ocr"}, env).code == kExitUsage);
-    EXPECT(exec_cmd({"ocr", "a.png", "--unknown"}, env).code == kExitUsage);
-    EXPECT(exec_cmd({"ocr", "a.png", "--format", "docx"}, env).code == kExitUsage);
-    EXPECT(exec_cmd({"ocr", "a.png", "--model"}, env).code == kExitUsage);
-    EXPECT(exec_cmd({"ocr", "a.png", "b.png"}, env).code == kExitUsage);
-
+    for (const std::vector<std::string>& bad : {std::vector<std::string>{"ocr"},
+                                                {"ocr", "a.png", "--unknown"},
+                                                {"ocr", "a.png", "--format", "docx"},
+                                                {"ocr", "a.png", "--model"},
+                                                {"ocr", "a.png", "b.png"}})
+        EXPECT(exec_cmd(bad, env).code == kExitUsage);
     const RunResult bad_ext = exec_cmd({"ocr", "notes.txt"}, env);
     EXPECT(bad_ext.code == kExitUsage && bad_ext.err.contains("unsupported file type"));
-
     const RunResult missing = exec_cmd({"ocr", "/nonexistent/scan.png"}, env);
     EXPECT(missing.code == kExitFailed && missing.err.contains("file not found"));
 }
@@ -116,6 +109,14 @@ void write_tiny_png(const fs::path& path) {
     std::ofstream f(path, std::ios::binary);
     static constexpr unsigned char kPng[] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
     f.write(reinterpret_cast<const char*>(kPng), sizeof(kPng));
+}
+
+std::string ocr_json_reply(const std::string& model, const std::string& content) {
+    return nlohmann::json(
+               {{"model", model},
+                {"choices",
+                 nlohmann::json::array({{{"index", 0}, {"message", {{"role", "assistant"}, {"content", content}}}}})}})
+        .dump();
 }
 
 struct OcrCapture {
@@ -145,13 +146,8 @@ struct OcrCapture {
                 }
             }
         }
-        res.set_content(
-            nlohmann::json(
-                {{"model", model.empty() ? "granite-docling-v2" : model},
-                 {"choices", nlohmann::json::array(
-                                 {{{"index", 0}, {"message", {{"role", "assistant"}, {"content", kSampleDoclang}}}}})}})
-                .dump(),
-            "application/json");
+        res.set_content(ocr_json_reply(model.empty() ? "granite-docling-v2" : model, kSampleDoclang),
+                        "application/json");
     }
 };
 
@@ -176,40 +172,47 @@ void check_ocr_error_responses(OcrCapture& cap, const fs::path& png_file, const 
     cap.raw_response.clear();
 }
 
+struct ScopedOcrServer {
+    httplib::Server svr;
+    std::thread th;
+    int port = -1;
+    template <typename Fn>
+    ScopedOcrServer(const char* host, Fn&& fn) {
+        svr.Post("/v1/chat/completions", std::forward<Fn>(fn));
+        port = svr.bind_to_any_port(host);
+        if (port > 0) {
+            th = std::thread([this] { svr.listen_after_bind(); });
+            svr.wait_until_ready();
+        }
+    }
+    void stop() {
+        if (th.joinable()) svr.stop(), th.join();
+    }
+    ~ScopedOcrServer() { stop(); }
+};
+
 void test_server_roundtrip_and_formats() {
     const tona::test::TempDir tmp("cli-ocr");
     const fs::path png_file = tmp.path() / "invoice.png";
     write_tiny_png(png_file);
 
-    httplib::Server svr;
     OcrCapture cap;
-    svr.Post("/v1/chat/completions",
-             [&](const httplib::Request& req, httplib::Response& res) { cap.handle(req, res); });
-    const int port = svr.bind_to_any_port("127.0.0.1");
-    std::thread th([&] { svr.listen_after_bind(); });
-    svr.wait_until_ready();
-
+    ScopedOcrServer srv("127.0.0.1", [&](const httplib::Request& q, httplib::Response& r) { cap.handle(q, r); });
     Env env = Env::for_checkout(tmp.path().string());
-    env.port = port;
-    const std::string url = "http://127.0.0.1:" + std::to_string(port);
+    env.port = srv.port;
+    const std::string url = "http://127.0.0.1:" + std::to_string(srv.port);
 
     // Default format: markdown + --model + --url
     const RunResult md = exec_cmd({"ocr", png_file.string(), "--model", "granite-docling", "--url", url}, env);
-    EXPECT(md.code == kExitOk);
-    EXPECT(md.out.contains("# Invoice & Receipt") && md.out.contains("| Item | Qty | Price |"));
-    EXPECT(cap.model == "granite-docling");
-    EXPECT(cap.prompt == "Convert this page to docling.");
+    EXPECT(md.code == kExitOk && md.out.contains("# Invoice & Receipt") && md.out.contains("| Item | Qty | Price |"));
+    EXPECT(cap.model == "granite-docling" && cap.prompt == "Convert this page to docling.");
     EXPECT(cap.image_url.starts_with("data:image/png;base64,"));
 
-    // text format
+    // text, doclang, and json + --out formats
     const RunResult txt = exec_cmd({"ocr", png_file.string(), "--format", "text"}, env);
     EXPECT(txt.code == kExitOk && txt.out.contains("Invoice & Receipt") && txt.out.contains("Item\tQty\tPrice"));
-
-    // doclang raw format
     const RunResult raw = exec_cmd({"ocr", png_file.string(), "--format", "doclang"}, env);
     EXPECT(raw.code == kExitOk && raw.out.contains("<doctag>") && raw.out.contains("<otsl>"));
-
-    // json format + --out FILE
     const fs::path out_file = tmp.path() / "ocr.json";
     const RunResult jf = exec_cmd({"ocr", png_file.string(), "--format", "json", "--out", out_file.string()}, env);
     EXPECT(jf.code == kExitOk && jf.out.empty());
@@ -226,9 +229,7 @@ void test_server_roundtrip_and_formats() {
     EXPECT(exec_cmd({"ocr", empty_file.string()}, env).code == kExitFailed);
     check_ocr_error_responses(cap, png_file, env);
 
-    svr.stop();
-    th.join();
-
+    srv.stop();
     // Server down -> kExitServerDown with `tona start` hint
     const RunResult down = exec_cmd({"ocr", png_file.string()}, env);
     EXPECT(down.code == kExitServerDown && down.err.contains("tona start"));
@@ -244,22 +245,15 @@ void test_ocr_api_key_isolation_and_none() {
     std::ofstream(remote_key) << "remote-ocr-key\n";
     fs::create_directories(tmp.path() / "work");
 
-    httplib::Server svr;
     OcrCapture cap;
-    svr.Post("/v1/chat/completions",
-             [&](const httplib::Request& req, httplib::Response& res) { cap.handle(req, res); });
-    const int port = svr.bind_to_any_port("127.0.0.1");
-    std::thread th([&] { svr.listen_after_bind(); });
-    svr.wait_until_ready();
-
+    ScopedOcrServer srv("127.0.0.1", [&](const httplib::Request& q, httplib::Response& r) { cap.handle(q, r); });
     Env env = Env::for_checkout(tmp.path().string());
-    env.port = port;
+    env.port = srv.port;
     std::ofstream(env.conf) << "TONA_API_KEY_FILE=" << local_key.string() << "\n";
     tona::test::unset_env("TONA_API_KEY_FILE");
 
     // Loopback target receives local key
-    EXPECT(exec_cmd({"ocr", png_file.string()}, env).code == kExitOk);
-    EXPECT(cap.auth == "Bearer local-ocr-key");
+    EXPECT(exec_cmd({"ocr", png_file.string()}, env).code == kExitOk && cap.auth == "Bearer local-ocr-key");
 
     // TONA_API_KEY_FILE=none never reads ./none from CWD
     const fs::path prev_cwd = fs::current_path();
@@ -276,27 +270,24 @@ void test_ocr_api_key_isolation_and_none() {
     std::ofstream(env.conf) << "TONA_API_KEY_FILE=none\n";
     tona::test::set_env("TONA_API_KEY_FILE", remote_key.string().c_str());
     cap.auth.clear();
-    EXPECT(exec_cmd({"ocr", png_file.string()}, env).code == kExitOk);
-    EXPECT(cap.auth == "Bearer remote-ocr-key");
+    EXPECT(exec_cmd({"ocr", png_file.string()}, env).code == kExitOk && cap.auth == "Bearer remote-ocr-key");
     tona::test::unset_env("TONA_API_KEY_FILE");
-
-    svr.stop();
-    th.join();
+    srv.stop();
 #ifdef __linux__
-    httplib::Server remote_svr;
     OcrCapture rcap;
-    remote_svr.Post("/v1/chat/completions",
-                    [&](const httplib::Request& req, httplib::Response& res) { rcap.handle(req, res); });
-    if (const int rport = remote_svr.bind_to_any_port("127.0.0.2"); rport > 0) {
-        std::thread rth([&] { remote_svr.listen_after_bind(); });
-        remote_svr.wait_until_ready();
+    ScopedOcrServer remote("127.0.0.2", [&](const httplib::Request& q, httplib::Response& r) { rcap.handle(q, r); });
+    if (remote.port > 0) {
         std::ofstream(env.conf) << "TONA_API_KEY_FILE=" << local_key.string() << "\n";
-        const std::string rurl = "http://127.0.0.2:" + std::to_string(rport);
+        const std::string rurl = "http://127.0.0.2:" + std::to_string(remote.port);
         EXPECT(exec_cmd({"ocr", png_file.string(), "--url", rurl}, env).code == kExitOk && rcap.auth.empty());
-        remote_svr.stop();
-        rth.join();
     }
 #endif
+}
+
+void write_text_file(const fs::path& path, const std::string& body) {
+    fs::create_directories(path.parent_path());
+    std::ofstream f(path, std::ios::binary);
+    f << body;
 }
 
 void test_find_parse_binary() {
@@ -305,12 +296,8 @@ void test_find_parse_binary() {
 
     // 1. Sibling next to tona wins
     const fs::path bin_dir = tmp.path() / "sibling";
-    fs::create_directories(bin_dir);
     const fs::path sibling = bin_dir / bin_name;
-    {
-        std::ofstream f(sibling);
-        f << "stub";
-    }
+    write_text_file(sibling, "stub");
     Env env = Env::for_checkout((tmp.path() / "empty-repo").string());
     const auto found_sib = find_parse_binary(env, bin_dir / tona::install::exe_name("tona"));
     EXPECT(found_sib.has_value() && *found_sib == sibling);
@@ -318,11 +305,7 @@ void test_find_parse_binary() {
     // 2. Checkout build layout (work/build/parse/tona-parse)
     const fs::path repo = tmp.path() / "repo";
     const fs::path built = repo / "work" / "build" / "parse" / bin_name;
-    fs::create_directories(built.parent_path());
-    {
-        std::ofstream f(built);
-        f << "stub";
-    }
+    write_text_file(built, "stub");
     Env checkout_env = Env::for_checkout(repo.string());
     const auto found_built = find_parse_binary(checkout_env, tmp.path() / "missing" / "tona");
     EXPECT(found_built.has_value() && *found_built == built);
@@ -330,11 +313,7 @@ void test_find_parse_binary() {
     // 3. Release install layout (current/bin/tona-parse)
     const fs::path rel_root = tmp.path() / "release";
     const fs::path rel_bin = rel_root / "current" / "bin" / bin_name;
-    fs::create_directories(rel_bin.parent_path());
-    {
-        std::ofstream f(rel_bin);
-        f << "stub";
-    }
+    write_text_file(rel_bin, "stub");
     Env rel_env;
     rel_env.release = true;
     rel_env.root = rel_root.string();
@@ -342,23 +321,69 @@ void test_find_parse_binary() {
     EXPECT(found_rel.has_value() && *found_rel == rel_bin);
 }
 
-#ifndef _WIN32
+void test_minimal_win_env_block() {
+    const std::wstring empty = detail::build_minimal_win_env_block(L"");
+    EXPECT(empty.size() == 2 && empty[0] == L'\0' && empty[1] == L'\0');
+
+    const std::wstring env = detail::build_minimal_win_env_block(L"C:\\Windows");
+    const std::wstring want(L"SYSTEMROOT=C:\\Windows\0\0", 23);
+    EXPECT(env == want);
+
+    const std::wstring injected(L"C:\\Win\0EVIL=1", 13);
+    const std::wstring safe = detail::build_minimal_win_env_block(injected);
+    EXPECT(safe.size() == 2 && safe[0] == L'\0' && safe[1] == L'\0');
+}
+
+#ifdef _WIN32
+void test_windows_appcontainer_sandbox() {
+    const JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = detail::default_sandbox_job_limits();
+    EXPECT(limits.BasicLimitInformation.ActiveProcessLimit == 1);
+    EXPECT(limits.ProcessMemoryLimit == detail::kSandboxJobMemoryBytes);
+    EXPECT(limits.BasicLimitInformation.PerProcessUserTimeLimit.QuadPart == 55LL * 10'000'000LL);
+    const DWORD want_flags = JOB_OBJECT_LIMIT_PROCESS_TIME | JOB_OBJECT_LIMIT_ACTIVE_PROCESS |
+                             JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION |
+                             JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    EXPECT((limits.BasicLimitInformation.LimitFlags & want_flags) == want_flags);
+
+    std::string err;
+    detail::WinHandle job;
+    EXPECT(detail::create_sandbox_job_object(job, err) && job.valid());
+
+    detail::WinSid sid1;
+    detail::WinSid sid2;
+    EXPECT(detail::ensure_appcontainer_sid(sid1, err) && sid1.valid());
+    EXPECT(detail::ensure_appcontainer_sid(sid2, err) && sid2.valid());
+    EXPECT(EqualSid(sid1.get(), sid2.get()) != 0);
+
+    const tona::test::TempDir tmp("cli-ocr-win-ac");
+    const fs::path fake_bin = tmp.path() / "tona-parse.exe";
+    write_text_file(fake_bin, "stub");
+    EXPECT(detail::grant_appcontainer_read_exec(fake_bin, sid1.get(), err));
+
+    detail::ParsePipesWin32 pipes;
+    EXPECT(detail::open_parse_pipes_win32(pipes, err));
+    SECURITY_CAPABILITIES sec_cap{};
+    sec_cap.AppContainerSid = sid1.get();
+    HANDLE inherit_handles[3] = {pipes.in_r.get(), pipes.out_w.get(), pipes.err_w.get()};
+    detail::ProcThreadAttrList attrs;
+    EXPECT(attrs.init(sec_cap, inherit_handles, err) && attrs.get() != nullptr);
+
+    tona::test::set_env("TONA_SECRET_TOKEN", "super-secret");
+    const std::wstring min_env = detail::build_minimal_win_env_block(detail::read_systemroot_env());
+    tona::test::unset_env("TONA_SECRET_TOKEN");
+    EXPECT(min_env.size() >= 2 && min_env[min_env.size() - 1] == L'\0' && min_env[min_env.size() - 2] == L'\0');
+    EXPECT(!min_env.contains(L"TONA_SECRET_TOKEN"));
+}
+#else
 void write_parse_stub(const fs::path& path, const std::string& body) {
-    fs::create_directories(path.parent_path());
-    {
-        std::ofstream sf(path);
-        sf << body;
-    }
+    write_text_file(path, body);
     fs::permissions(path, fs::perms::owner_exec | fs::perms::owner_read | fs::perms::owner_write);
 }
 
 void test_pdf_multipage_via_tona_parse() {
     const tona::test::TempDir tmp("cli-ocr-pdf");
     const fs::path pdf_file = tmp.path() / "scan.pdf";
-    {
-        std::ofstream f(pdf_file, std::ios::binary);
-        f << "%PDF-1.4\n%%EOF\n";
-    }
+    write_text_file(pdf_file, "%PDF-1.4\n%%EOF\n");
     const char* old_path_raw = std::getenv("PATH");
     const std::string old_path = old_path_raw ? old_path_raw : "";
 
@@ -375,44 +400,22 @@ void test_pdf_multipage_via_tona_parse() {
     const fs::path stub = tmp.path() / "work" / "build" / "parse" / "tona-parse";
     write_parse_stub(
         stub,
-        "#!/bin/sh\n"
-        "page=1\n"
-        "kind=''\n"
-        "while [ $# -gt 0 ]; do\n"
-        "  case \"$1\" in\n"
-        "    --kind) kind=\"$2\"; shift 2 ;;\n"
-        "    --page) page=\"$2\"; shift 2 ;;\n"
-        "    *) shift ;;\n"
-        "  esac\n"
-        "done\n"
-        "if [ \"$kind\" != 'pdf-render' ]; then\n"
-        "  printf 'bad kind\\n' >&2\n"
-        "  exit 2\n"
-        "fi\n"
+        "#!/bin/sh\npage=1; kind=''\n"
+        "while [ $# -gt 0 ]; do case \"$1\" in --kind) kind=\"$2\"; shift 2;; --page) page=\"$2\"; shift 2;; *) "
+        "shift;; esac; done\n"
+        "if [ \"$kind\" != 'pdf-render' ]; then printf 'bad kind\\n' >&2; exit 2; fi\n"
         "printf '{\"kind\":\"pdf-render\",\"page\":%s,\"page_count\":2,\"width\":100,\"height\":200,"
         "\"image_mime\":\"image/png\",\"image_base64\":\"iVBORw0KGgo=\",\"sandbox\":\"seccomp\"}\\n' \"$page\"\n");
 
-    httplib::Server svr;
     int calls = 0;
-    svr.Post("/v1/chat/completions", [&](const httplib::Request&, httplib::Response& res) {
-        const int n = ++calls;
-        const std::string content = "<doctag><text>Page " + std::to_string(n) + "</text></doctag>";
-        res.set_content(
-            nlohmann::json(
-                {{"model", "granite-docling-v2"},
-                 {"choices",
-                  nlohmann::json::array({{{"index", 0}, {"message", {{"role", "assistant"}, {"content", content}}}}})}})
-                .dump(),
-            "application/json");
+    ScopedOcrServer srv("127.0.0.1", [&](const httplib::Request&, httplib::Response& res) {
+        const std::string content = "<doctag><text>Page " + std::to_string(++calls) + "</text></doctag>";
+        res.set_content(ocr_json_reply("granite-docling-v2", content), "application/json");
     });
-    const int port = svr.bind_to_any_port("127.0.0.1");
-    std::thread th([&] { svr.listen_after_bind(); });
-    svr.wait_until_ready();
-    env.port = port;
+    env.port = srv.port;
 
     const RunResult md = exec_cmd({"ocr", pdf_file.string(), "--format", "markdown"}, env);
-    EXPECT(md.code == kExitOk && calls == 2);
-    EXPECT(md.out.contains("Page 1\n\n---\n\nPage 2"));
+    EXPECT(md.code == kExitOk && calls == 2 && md.out.contains("Page 1\n\n---\n\nPage 2"));
 
     const RunResult jf = exec_cmd({"ocr", pdf_file.string(), "--format", "json"}, env);
     EXPECT(jf.code == kExitOk);
@@ -423,19 +426,13 @@ void test_pdf_multipage_via_tona_parse() {
     write_parse_stub(stub, "#!/bin/sh\nexit 3\n");
     const RunResult nosbx = exec_cmd({"ocr", pdf_file.string()}, env);
     EXPECT(nosbx.code == kExitFailed && nosbx.err.contains("sandbox"));
-
-    svr.stop();
-    th.join();
     tona::test::set_env("PATH", old_path.c_str());
 }
 
 void test_pdf_render_error_paths() {
     const tona::test::TempDir tmp("cli-ocr-pdf-err");
     const fs::path pdf_file = tmp.path() / "bad.pdf";
-    {
-        std::ofstream f(pdf_file, std::ios::binary);
-        f << "%PDF-1.4\n%%EOF\n";
-    }
+    write_text_file(pdf_file, "%PDF-1.4\n%%EOF\n");
     const fs::path stub = tmp.path() / "work" / "build" / "parse" / "tona-parse";
     Env env = Env::for_checkout(tmp.path().string());
     env.port = 1;
@@ -466,7 +463,6 @@ void test_pdf_render_error_paths() {
     write_parse_stub(stub, "#!/bin/sh\nprintf 'corrupt pdf\\n' >&2\nexit 1\n");
     const RunResult with_err = exec_cmd({"ocr", pdf_file.string()}, env);
     EXPECT(with_err.code == kExitFailed && with_err.err.contains("corrupt pdf"));
-
     write_parse_stub(stub, "#!/bin/sh\nexit 2\n");
     const RunResult no_err = exec_cmd({"ocr", pdf_file.string()}, env);
     EXPECT(no_err.code == kExitFailed && no_err.err.contains("failed to render PDF page 1"));
@@ -487,7 +483,10 @@ int main() {
         test_server_roundtrip_and_formats();
         test_ocr_api_key_isolation_and_none();
         test_find_parse_binary();
-#ifndef _WIN32
+        test_minimal_win_env_block();
+#ifdef _WIN32
+        test_windows_appcontainer_sandbox();
+#else
         test_pdf_multipage_via_tona_parse();
         test_pdf_render_error_paths();
 #endif

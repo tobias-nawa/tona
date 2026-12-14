@@ -4,9 +4,7 @@
 // with PDF bytes on stdin and bounded JSON capture on stdout (included by ocr_cmd.cpp).
 #pragma once
 
-#ifdef _WIN32
-#include <windows.h>
-#else
+#ifndef _WIN32
 #ifdef __linux__
 #include <sys/prctl.h>
 #endif
@@ -45,131 +43,24 @@ struct ParseProcResult {
     std::string stderr_data;
 };
 
+// Build a minimal double-NUL-terminated UTF-16 Windows environment block containing only SYSTEMROOT (if set)
+// so Windows DLL loading works without inheriting parent tokens, secrets, or user paths.
+inline std::wstring build_minimal_win_env_block(const std::wstring& sysroot) {
+    if (sysroot.empty() || sysroot.contains(L'\0')) return std::wstring(2, L'\0');
+    std::wstring block = L"SYSTEMROOT=";
+    block += sysroot;
+    block.push_back(L'\0');
+    block.push_back(L'\0');
+    return block;
+}
+
+}  // namespace tona::client::detail
+
 #ifdef _WIN32
-
-inline std::wstring parse_utf8_to_wide(const std::string& s) {
-    if (s.empty()) return {};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    if (n <= 0) return {};
-    std::wstring w(static_cast<size_t>(n), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
-    return w;
-}
-
-inline void write_all_win32(HANDLE h, const std::string& data) {
-    size_t off = 0;
-    while (off < data.size()) {
-        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(data.size() - off, 65536));
-        DWORD written = 0;
-        if (!WriteFile(h, data.data() + off, chunk, &written, nullptr) || written == 0) break;
-        off += written;
-    }
-    CloseHandle(h);
-}
-
-inline void read_capped_win32(HANDLE h, size_t limit, ULONGLONG deadline_ms, std::string& out, bool& overflow,
-                              bool& timed_out) {
-    char buf[8192];
-    while (true) {
-        DWORD avail = 0;
-        if (!PeekNamedPipe(h, nullptr, 0, nullptr, &avail, nullptr)) break;
-        if (avail == 0) {
-            if (GetTickCount64() >= deadline_ms) {
-                timed_out = true;
-                break;
-            }
-            Sleep(10);
-            continue;
-        }
-        const DWORD want = static_cast<DWORD>(std::min<DWORD>(avail, sizeof buf));
-        DWORD got = 0;
-        if (!ReadFile(h, buf, want, &got, nullptr) || got == 0) break;
-        if (out.size() + got > limit) {
-            overflow = true;
-            break;
-        }
-        out.append(buf, got);
-    }
-    CloseHandle(h);
-}
-
-inline bool make_parse_pipe_win32(HANDLE& r, HANDLE& w, bool inherit_read) {
-    SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
-    if (!CreatePipe(&r, &w, &sa, 0)) return false;
-    SetHandleInformation(inherit_read ? w : r, HANDLE_FLAG_INHERIT, 0);
-    return true;
-}
-
-inline void finish_parse_proc_win32(HANDLE proc, ULONGLONG deadline_ms, ParseProcResult& res) {
-    if (res.output_overflow || res.timed_out) {
-        TerminateProcess(proc, 1);
-        WaitForSingleObject(proc, 5000);
-    } else {
-        const ULONGLONG now = GetTickCount64();
-        const DWORD rem = now < deadline_ms ? static_cast<DWORD>(deadline_ms - now) : 0;
-        if (WaitForSingleObject(proc, rem) == WAIT_TIMEOUT) {
-            res.timed_out = true;
-            TerminateProcess(proc, 1);
-            WaitForSingleObject(proc, 5000);
-        }
-    }
-    DWORD code = 1;
-    GetExitCodeProcess(proc, &code);
-    res.exit_code = static_cast<int>(code);
-}
-
-inline bool run_parse_proc(const fs::path& binary, const std::vector<std::string>& args, const std::string& stdin_data,
-                           ParseProcResult& res, std::string& err) {
-    HANDLE in_r = nullptr, in_w = nullptr, out_r = nullptr, out_w = nullptr, err_r = nullptr, err_w = nullptr;
-    if (!make_parse_pipe_win32(in_r, in_w, true) || !make_parse_pipe_win32(out_r, out_w, false) ||
-        !make_parse_pipe_win32(err_r, err_w, false)) {
-        for (HANDLE h : {in_r, in_w, out_r, out_w, err_r, err_w})
-            if (h) CloseHandle(h);
-        err = "cannot create pipes for tona-parse";
-        return false;
-    }
-    std::vector<std::string> argv{binary.string()};
-    argv.insert(argv.end(), args.begin(), args.end());
-    std::wstring cmdline = parse_utf8_to_wide(install::join_win_cmdline(argv));
-    const std::wstring app = binary.wstring();
-    STARTUPINFOW si{};
-    si.cb = sizeof si;
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = in_r;
-    si.hStdOutput = out_w;
-    si.hStdError = err_w;
-    PROCESS_INFORMATION pi{};
-    // Empty Unicode environment block: matches POSIX execve(..., empty_env) and avoids leaking parent secrets.
-    wchar_t empty_env[2] = {L'\0', L'\0'};
-    const BOOL ok = CreateProcessW(app.c_str(), cmdline.data(), nullptr, nullptr, TRUE,
-                                   CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, empty_env, nullptr, &si, &pi);
-    CloseHandle(in_r);
-    CloseHandle(out_w);
-    CloseHandle(err_w);
-    if (!ok) {
-        CloseHandle(in_w);
-        CloseHandle(out_r);
-        CloseHandle(err_r);
-        err = "cannot start tona-parse: error " + std::to_string(GetLastError());
-        return false;
-    }
-    const ULONGLONG deadline_ms = GetTickCount64() + static_cast<ULONGLONG>(kParseWallTimeoutMs);
-    bool err_overflow = false;
-    bool err_timeout = false;
-    std::thread writer([in_w, &stdin_data]() { write_all_win32(in_w, stdin_data); });
-    std::thread err_reader([err_r, deadline_ms, &res, &err_overflow, &err_timeout]() {
-        read_capped_win32(err_r, kMaxParseStderrBytes, deadline_ms, res.stderr_data, err_overflow, err_timeout);
-    });
-    read_capped_win32(out_r, kMaxParseOutputBytes, deadline_ms, res.stdout_data, res.output_overflow, res.timed_out);
-    finish_parse_proc_win32(pi.hProcess, deadline_ms, res);
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    writer.join();
-    err_reader.join();
-    return true;
-}
-
+#include "client/commands/ocr_parse_proc_win.h"
 #else
+
+namespace tona::client::detail {
 
 inline void close_pipe_pair(int p[2]) {
     if (p[0] >= 0) ::close(p[0]), p[0] = -1;
@@ -321,6 +212,6 @@ inline bool run_parse_proc(const fs::path& binary, const std::vector<std::string
     return true;
 }
 
-#endif
-
 }  // namespace tona::client::detail
+
+#endif
