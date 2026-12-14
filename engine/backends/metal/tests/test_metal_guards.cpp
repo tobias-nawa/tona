@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "backends/metal/guards.h"
+#include "backends/metal/tests/test_metal_params_checks.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -341,5 +342,6 @@ int main() {
     test_cb_drain_guard_unwind();
     test_cb_drain_guard_wait_chunk_error();
     test_validate_tokens_bounds();
+    test_metal_params::run_all();
     return tona::test::finish("metal_guards");
 }

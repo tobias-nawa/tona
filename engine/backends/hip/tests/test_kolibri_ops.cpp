@@ -7,11 +7,14 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 #include <random>
+#include <stdexcept>
 #include <vector>
 
 #include "backends/hip/models/kolibri1/nvfp4_dev.h"
+#include "backends/hip/models/kolibri1/pool_mask_table.h"
 #include "core/experts/expert_route.h"
 #include "models/ref/ref_ops.h"
 
@@ -87,10 +90,106 @@ void test_sigmoid_raw_routing() {
     check(w_ok, "unrenormalized sigmoid weights match");
 }
 
+struct FakePoolAlloc {
+    int syncs = 0;
+    int allocs = 0;
+    int frees = 0;
+    bool fail_alloc = false;
+
+    void sync() { ++syncs; }
+    uint8_t* alloc(size_t bytes) {
+        if (fail_alloc) throw std::runtime_error("simulated OOM");
+        ++allocs;
+        return new uint8_t[bytes]();
+    }
+    void release(uint8_t* p) {
+        ++frees;
+        delete[] p;
+    }
+    uint8_t* ensure(tona::gpu::SlotPoolMaskTable& table, int slot, size_t bytes) {
+        return table.ensure(
+            slot, bytes, [this]() { sync(); }, [this](size_t n) { return alloc(n); },
+            [this](uint8_t* p) { release(p); });
+    }
+};
+
+void test_pool_mask_table_slot_isolation() {
+    tona::gpu::SlotPoolMaskTable table;
+    FakePoolAlloc a;
+
+    // Slot 0 writes its Stage-1 pool mask before yielding mid-prefill.
+    uint8_t* s0 = a.ensure(table, 0, 256);
+    check(s0 != nullptr, "slot 0 allocated");
+    check(table.slot_count() == 1 && table.bytes_for(0) == 256, "slot 0 size tracked");
+    std::memset(s0, 0xA5, 256);
+
+    // During slot 0's yield, slot 1 runs a larger prefill and grows its own pool mask twice.
+    uint8_t* s1_small = a.ensure(table, 1, 128);
+    check(s1_small != nullptr && s1_small != s0, "slot 1 isolated buffer");
+    check(table.slot_count() == 2, "slot 1 tracked");
+    std::memset(s1_small, 0x5A, 128);
+    uint8_t* s1_big = a.ensure(table, 1, 512);
+    check(s1_big != nullptr && s1_big != s0, "slot 1 grown isolated buffer");
+    check(a.syncs == 1 && a.frees == 1, "slot 1 grew without freeing slot 0");
+    std::memset(s1_big, 0x3C, 512);
+
+    // Slot 0 resumes: same pointer, untouched contents, no extra sync or alloc.
+    uint8_t* s0_resume = a.ensure(table, 0, 256);
+    check(s0_resume == s0, "slot 0 pointer reused after yield");
+    check(a.syncs == 1 && a.allocs == 3 && a.frees == 1, "no extra sync or alloc on resume");
+    bool s0_intact = true;
+    for (size_t i = 0; i < 256; ++i) s0_intact = s0_intact && (s0_resume[i] == 0xA5);
+    check(s0_intact, "slot 0 pool_mask bytes survived slot 1 activity");
+
+    table.clear();
+    check(table.slot_count() == 0 && a.frees == a.allocs, "clear frees all slot pool_mask buffers");
+}
+
+void test_pool_mask_table_oom_and_bounds() {
+    tona::gpu::SlotPoolMaskTable table;
+    FakePoolAlloc a;
+
+    (void)a.ensure(table, 0, 256);
+    (void)a.ensure(table, 1, 128);
+
+    // Failed growth on slot 1 leaves slot 1 clean (0 bytes) while preserving slot 0.
+    a.fail_alloc = true;
+    bool caught_oom = false;
+    try {
+        (void)a.ensure(table, 1, 1024);
+    } catch (const std::runtime_error&) {
+        caught_oom = true;
+    }
+    a.fail_alloc = false;
+    check(caught_oom, "OOM throws runtime_error");
+    check(table.bytes_for(1) == 0 && table.bytes_for(0) == 256, "OOM on slot 1 preserves slot 0");
+
+    // Edge cases: negative slot throws, bytes == 0 returns nullptr, out-of-range bytes_for returns 0.
+    bool caught_neg = false;
+    try {
+        (void)a.ensure(table, -1, 64);
+    } catch (const std::out_of_range&) {
+        caught_neg = true;
+    }
+    check(caught_neg, "negative slot throws out_of_range");
+    check(a.ensure(table, 0, 0) == nullptr, "zero bytes returns nullptr");
+    check(table.bytes_for(-1) == 0 && table.bytes_for(99) == 0, "out-of-range bytes_for returns 0");
+
+    table.clear();
+    check(a.frees == a.allocs, "all buffers freed");
+}
+
 }  // namespace
 
 int main() {
-    test_nvfp4_pack_matches_ref();
-    test_sigmoid_raw_routing();
+    try {
+        test_nvfp4_pack_matches_ref();
+        test_sigmoid_raw_routing();
+        test_pool_mask_table_slot_isolation();
+        test_pool_mask_table_oom_and_bounds();
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "test_kolibri_ops: unexpected exception: %s\n", e.what());
+        return 1;
+    }
     return fails ? 1 : 0;
 }

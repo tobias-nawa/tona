@@ -128,7 +128,7 @@ private:
         uint8_t* pool_mask = nullptr;
         if (need_pool) {
             const size_t bytes = kolibri_pf_pool_mask_bytes(r_.layered, r_.job_.n, C, max_blk);
-            uint8_t* base = res.ensure_pool_mask(bytes, st);
+            uint8_t* base = res.ensure_pool_mask(M.slot(), bytes, st);
             pool_mask = base + kolibri_pf_pool_mask_offset(r_.layered, j, C, max_blk);
         }
         launch_kolibri_sparse_prefill({b.q,
@@ -284,20 +284,15 @@ public:
 
 }  // namespace
 
-uint8_t* Kolibri1PfRes::ensure_pool_mask(size_t bytes, hipStream_t st) {
-    if (pool_mask && pool_mask_bytes >= bytes) return pool_mask.get();
-    if (pool_mask) {
-        HIPCHECK(hipStreamSynchronize(st));
-        pool_mask.reset();
-        pool_mask_bytes = 0;
-    }
-    uint8_t* p = nullptr;
-    HIPCHECK(trace::dev_malloc(&p, bytes));
-    pool_mask = std::shared_ptr<uint8_t>(p, [](uint8_t* q) {
-        if (q) (void)trace::dev_free(q);
-    });
-    pool_mask_bytes = bytes;
-    return p;
+uint8_t* Kolibri1PfRes::ensure_pool_mask(int slot, size_t bytes, hipStream_t st) {
+    return pool_masks.ensure(
+        slot, bytes, [st]() { HIPCHECK(hipStreamSynchronize(st)); },
+        [](size_t n) {
+            uint8_t* p = nullptr;
+            HIPCHECK(trace::dev_malloc(&p, n));
+            return p;
+        },
+        [](uint8_t* q) { (void)trace::dev_free(q); });
 }
 
 Kolibri1PfRes& Kolibri1PfRes::reset(std::any& store, size_t n_layer) {

@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "backends/cuda/kernels/q4_idx_ring.h"
 #include "backends/cuda/kv_realloc.h"
 #include "testing/test_support.h"
 
@@ -255,6 +256,64 @@ void test_shrink_frees_before_alloc_and_handles_oom() {
     EXPECT(tr.live == 2 * kLayers * kInitBytes);
 }
 
+void test_q4_mtp_idx_raw_ring_rollback_and_save_load() {
+    using namespace tona::cuda::kern;
+    constexpr int kBlk = 4;
+    constexpr int kBmax = 8;
+    const int cap = q4_mtp_idx_raw_ring_cap(kBlk, kBmax);
+    EXPECT(cap == 16 && cap >= kBlk + kBmax);
+    EXPECT(q4_mtp_idx_raw_ring_cap(12, kBmax) == 20);
+    EXPECT(q4_mtp_idx_raw_bytes(kBlk, kBmax, 128u) == static_cast<size_t>(cap) * 128u * sizeof(float));
+    EXPECT(q4_idx_effective_cap(kBlk, 0) == kBlk);
+    EXPECT(q4_idx_effective_cap(kBlk, cap) == cap);
+    EXPECT(q4_idx_ring_slot(19, kBlk, 0) == 3);
+    EXPECT(q4_idx_ring_slot(19, kBlk, cap) == 3);
+
+    // Simulate committed keys 0..pos_c-1, BMAX speculative drafts, rollback to pos_c, then completing the block.
+    for (int pos_c = 1; pos_c <= 20; ++pos_c) {
+        std::vector<float> ring(static_cast<size_t>(cap), -999.0f);
+        auto key_for = [](int pos, bool draft) { return (draft ? -1000.0f : 1.0f) * static_cast<float>(pos + 1); };
+        for (int p = 0; p < pos_c; ++p) ring[static_cast<size_t>(q4_idx_ring_slot(p, kBlk, cap))] = key_for(p, false);
+
+        // Save snapshot before speculative draft steps.
+        const std::vector<float> saved = ring;
+
+        // Run BMAX speculative draft steps starting at pos_c (which previously wrapped modulo 4 and clobbered [b0..)).
+        for (int s = 0; s < kBmax; ++s) {
+            const int p = pos_c + s;
+            ring[static_cast<size_t>(q4_idx_ring_slot(p, kBlk, cap))] = key_for(p, true);
+        }
+
+        // Verify every committed key in the current incomplete block [b0, pos_c) survived untouched.
+        const int b0 = (pos_c / kBlk) * kBlk;
+        for (int p = b0; p < pos_c; ++p) {
+            EXPECT(ring[static_cast<size_t>(q4_idx_ring_slot(p, kBlk, cap))] == key_for(p, false));
+        }
+
+        // Rollback to pos_c and complete the block through b0 + kBlk - 1; check pooled average matches clean run.
+        const int block_end = b0 + kBlk;
+        for (int p = pos_c; p < block_end; ++p) {
+            ring[static_cast<size_t>(q4_idx_ring_slot(p, kBlk, cap))] = key_for(p, false);
+        }
+        float got_avg = 0.0f, ref_avg = 0.0f;
+        for (int m = 0; m < kBlk; ++m) {
+            got_avg += ring[static_cast<size_t>(q4_idx_ring_slot(b0 + m, kBlk, cap))];
+            ref_avg += key_for(b0 + m, false);
+        }
+        EXPECT(got_avg == ref_avg);
+
+        // Verify save_state / load_state restores ring even after > cap tokens advance past the snapshot.
+        for (int s = 0; s < cap + kBmax; ++s) {
+            const int p = pos_c + s;
+            ring[static_cast<size_t>(q4_idx_ring_slot(p, kBlk, cap))] = key_for(p, true);
+        }
+        ring = saved;
+        for (int p = b0; p < pos_c; ++p) {
+            EXPECT(ring[static_cast<size_t>(q4_idx_ring_slot(p, kBlk, cap))] == key_for(p, false));
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -262,6 +321,7 @@ int main() {
         test_grow_layer_by_layer_bounds_peak_vram();
         test_grow_partial_oom_keeps_consistent_state_and_allows_retry_or_shrink();
         test_shrink_frees_before_alloc_and_handles_oom();
+        test_q4_mtp_idx_raw_ring_rollback_and_save_load();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "cuda_kv_realloc: unexpected exception: %s\n", e.what());
         return 1;

@@ -12,6 +12,7 @@
 #include <stdexcept>
 
 #include "backends/cuda/kernels/ik_attn.h"
+#include "backends/cuda/kernels/ik_attn_tc_check.h"
 #include "backends/cuda/kernels/nh_fattn_128.h"
 
 namespace tona::cuda {
@@ -20,7 +21,6 @@ constexpr int kIkTcQ = 32;       // queries per block and head
 constexpr int kIkTcKeys = 32;    // keys per tile
 constexpr int kIkTcBand = 64;    // distances a tile spans: kIkTcQ + kIkTcKeys
 constexpr int kIkTcStride = 49;  // floats per row of the bias band of a warp (odd: fewer bank conflicts)
-constexpr int kIkTcMaxGroup = 4;
 
 // Two warps (16 queries each) per head of the group; the tile rows of Q and R are numbered warp * 16 + row.
 // Q is staged over kv and band (unused until the loop) and then lives in registers: 100 KiB of shared memory per SM
@@ -235,8 +235,7 @@ inline void launch_ik_attention_tc_group(const IkAttnArgs& a, cudaStream_t s) {
 // Wide passes: head dim 128 and rel 16 (the model's), query heads per KV head 1 to 4, no split buffers. Fused
 // quantization is not offered.
 inline bool ik_attention_tc_supported(const IkAttnArgs& a) {
-    const int g = a.n_head / a.n_head_kv;
-    return a.n_head % a.n_head_kv == 0 && g >= 1 && g <= kIkTcMaxGroup;
+    return ik_attention_tc_shape_ok(a.n_head, a.n_head_kv, a.head_dim, a.rel);
 }
 
 inline void launch_ik_attention_tc(const IkAttnArgs& a, cudaStream_t s) {

@@ -366,7 +366,8 @@ void Q4PrefillEngine::run_mtp_kv_batch(int slot, const int32_t* toks, int n_tok,
                                   static_cast<int>(h_.idx_block),
                                   static_cast<int>(h_.rope_dims),
                                   dm.rope_mscale,
-                                  h_.rms_eps};
+                                  h_.rms_eps,
+                                  mtp.idx_raw_ring_cap()};
         kern::launch_qsa_idx_update_batch(ua, pos0 + t0, sub, st);
         kern::AttnPrepArgs pa{nullptr,
                               mtp_k,

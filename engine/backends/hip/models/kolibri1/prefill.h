@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "backends/hip/kernels/prefill_run.h"
+#include "backends/hip/models/kolibri1/pool_mask_table.h"
 
 namespace tona::gpu {
 
@@ -21,11 +22,10 @@ struct Kolibri1PfRes {
     std::vector<PfW> dense_gate, dense_up, dense_down;
     std::vector<const float*> router_bias;
     std::vector<std::vector<float>> router_bias_host;
-    // Persistent Stage-1 block pool mask outside the per-step phase arena (lazily allocated above 16K context)
-    std::shared_ptr<uint8_t> pool_mask;
-    size_t pool_mask_bytes = 0;
+    // Persistent per-slot Stage-1 block pool masks outside the per-step phase arena (lazily allocated above 16K ctx)
+    SlotPoolMaskTable pool_masks;
 
-    uint8_t* ensure_pool_mask(size_t bytes, hipStream_t st);
+    uint8_t* ensure_pool_mask(int slot, size_t bytes, hipStream_t st);
     static Kolibri1PfRes& reset(std::any& store, size_t n_layer);
     static Kolibri1PfRes& mut(std::any& store) { return std::any_cast<Kolibri1PfRes&>(store); }
     static const Kolibri1PfRes& of(const std::any& store) { return std::any_cast<const Kolibri1PfRes&>(store); }

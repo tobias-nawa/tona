@@ -1,0 +1,198 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Host unit tests for Metal split-K partition sizing and qwen4exp PLE ring rollback (no Metal SDK required).
+#pragma once
+
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+#include "backends/metal/kernels/params.h"
+#include "testing/test_support.h"
+
+namespace test_metal_params {
+
+inline void test_attn_gparts_boundaries() {
+    using namespace tona::metal;
+    // Sweep across n = 2048*k boundaries where attn_gpart_size(n) steps up and parts drops from 64 to 33.
+    const uint32_t centers[] = {1u, 32u, 2048u, 4096u, 6144u, 8192u, 16384u};
+    for (uint32_t base : centers) {
+        const uint32_t lo = base > 8u ? base - 8u : 1u;
+        for (uint32_t ncells = lo; ncells <= base + 8u; ++ncells) {
+            for (uint32_t nb = 1u; nb <= 8u; ++nb) {
+                const AttnGParams p{16u, 4u, 128u, ncells, ATTN_GPARTS, nb, 2048u, 0.088388f};
+                const uint32_t got = attn_gparts_of(p);
+                uint32_t want = 0u;
+                for (uint32_t t = 0u; t < nb; ++t) {
+                    const uint32_t n = ncells + t;
+                    const uint32_t ps = attn_gpart_size(n);
+                    const uint32_t parts = (n + ps - 1u) / ps;
+                    EXPECT(got >= parts);
+                    if (parts > want) want = parts;
+                }
+                EXPECT(got == want);
+                EXPECT(got <= ATTN_GPARTS);
+            }
+        }
+    }
+    // Concrete regression case: ncells = 2048 (64 parts), nb = 2 -> token 1 has n = 2049 (33 parts).
+    const AttnGParams crossing{16u, 4u, 128u, 2048u, ATTN_GPARTS, 2u, 2048u, 0.088388f};
+    EXPECT(attn_gparts_of(crossing) == 64u);
+    const AttnGParams empty{16u, 4u, 128u, 2048u, ATTN_GPARTS, 0u, 2048u, 0.088388f};
+    EXPECT(attn_gparts_of(empty) == 0u);
+}
+
+inline void check_ink_parts(uint32_t pos0, uint32_t nb, uint32_t win, uint32_t local) {
+    using namespace tona::metal;
+    const uint32_t got = ink_attn_max_parts(pos0, nb, win, local);
+    uint32_t want = 0u;
+    for (uint32_t b = 0u; b < nb; ++b) {
+        const uint32_t pos = pos0 + b;
+        const uint32_t c0 = (local && pos + 1u > win) ? (pos + 1u - win) : 0u;
+        const uint32_t n = pos - c0 + 1u;
+        const uint32_t ps = ink_attn_part_size(n);
+        const uint32_t parts = (n + ps - 1u) / ps;
+        EXPECT(got >= parts);
+        if (parts > want) want = parts;
+    }
+    EXPECT(got == want);
+    EXPECT(got <= INK_ATTN_PARTS);
+}
+
+inline void sweep_ink_window(uint32_t win, uint32_t local) {
+    const uint32_t centers[] = {0u, 2047u, 4095u, 6143u};
+    for (uint32_t base : centers) {
+        const uint32_t lo = base > 8u ? base - 8u : 0u;
+        for (uint32_t pos0 = lo; pos0 <= base + 8u; ++pos0) {
+            for (uint32_t nb = 1u; nb <= 8u; ++nb) check_ink_parts(pos0, nb, win, local);
+        }
+    }
+}
+
+inline void test_ink_attn_max_parts_boundaries() {
+    using namespace tona::metal;
+    const uint32_t windows[] = {1024u, 2048u, 4096u};
+    for (uint32_t local = 0u; local <= 1u; ++local) {
+        for (uint32_t win : windows) sweep_ink_window(win, local);
+    }
+    // Global layer crossing 2048 -> 2049 cells: pos0 = 2047 (n = 2048, 64 parts), nb = 4 (last token n = 2051, 33).
+    EXPECT(ink_attn_max_parts(2047u, 4u, 1024u, 0u) == 64u);
+    EXPECT(ink_attn_max_parts(2047u, 0u, 1024u, 0u) == 0u);
+}
+
+inline void check_dflash_parts(uint32_t pos, uint32_t nb, uint32_t swa) {
+    using namespace tona::metal;
+    const uint32_t got = dflash_max_parts(pos, nb, swa);
+    uint32_t want = 0u;
+    for (uint32_t t = 0u; t < nb; ++t) {
+        const uint32_t c0 = dflash_attn_c0(pos, swa, t);
+        const uint32_t n_tot = (pos > c0 ? (pos - c0) : 0u) + nb;
+        const uint32_t ps = dflash_part_size(n_tot);
+        const uint32_t parts = (n_tot + ps - 1u) / ps;
+        EXPECT(got >= parts);
+        if (parts > want) want = parts;
+    }
+    EXPECT(got == want);
+    EXPECT(got <= DF_ATTN_PARTS);
+}
+
+inline void sweep_dflash_swa(uint32_t swa) {
+    const uint32_t centers[] = {0u, 4096u, 8192u, 12288u};
+    for (uint32_t base : centers) {
+        const uint32_t lo = base > 8u ? base - 8u : 0u;
+        for (uint32_t pos = lo; pos <= base + 8u; ++pos) {
+            for (uint32_t nb = 1u; nb <= 8u; ++nb) check_dflash_parts(pos, nb, swa);
+        }
+    }
+}
+
+inline void test_dflash_max_parts_boundaries() {
+    using namespace tona::metal;
+    // Sweep across n_tot = 4096*k boundaries where dflash_part_size(n) jumps 64 -> 128 and parts drops 64 -> 33.
+    const uint32_t swas[] = {0u, 4096u, 8192u};
+    for (uint32_t swa : swas) sweep_dflash_swa(swa);
+    // Concrete SWA regression: pos = 4096, nb = 8, swa = 4096 -> t = 0 has n_tot = 4103 (33 parts), t = 7 has 4096
+    // (64).
+    EXPECT(dflash_max_parts(4096u, 8u, 4096u) == 64u);
+    EXPECT(dflash_max_parts(4096u, 0u, 4096u) == 0u);
+}
+
+// Reference step for ple_mix ring read/write + conv output for a single channel.
+inline float ple_step_one(std::vector<float>& ring, uint32_t& start, uint32_t kconv, uint32_t dil, float normed,
+                          const float* conv_w) {
+    using namespace tona::metal;
+    const uint32_t cap = static_cast<uint32_t>(ring.size());
+    float acc = 0.0f;
+    for (uint32_t k = 0u; k < kconv; ++k) {
+        const uint32_t back = (kconv - 1u - k) * dil;
+        const float x = (back == 0u) ? normed : ring[ple_ring_back_slot(start, back, cap)];
+        acc += conv_w[k] * x;
+    }
+    ring[start] = normed;
+    start = ple_ring_slot(start, 1u, cap);
+    return acc;
+}
+
+inline void test_ple_ring_rollback_matches_single_token() {
+    using namespace tona::metal;
+    constexpr uint32_t kConv = 4u;
+    constexpr uint32_t kDil = 2u;  // hist = (4 - 1) * 2 = 6 < BMAX = 8
+    constexpr uint32_t kBmax = 8u;
+    const uint32_t cap = ple_ring_cap(kConv, kDil, kBmax);
+    EXPECT(cap == 14u);
+    EXPECT(ple_ring_cap(1u, kDil, kBmax) == kBmax);
+
+    const float conv_w[kConv] = {0.25f, -0.5f, 0.75f, 1.25f};
+    const std::vector<float> prefix = {1.1f, -2.2f, 3.3f, -4.4f, 5.5f, -6.6f, 7.7f, -8.8f, 9.9f};
+    const std::vector<float> draft = {10.0f, 20.0f, 30.0f, 40.0f, 50.0f, 60.0f, 70.0f, 80.0f};
+    const std::vector<float> suffix = {-1.5f, 2.5f, -3.5f, 4.5f, -5.5f, 6.5f, -7.5f, 8.5f};
+
+    for (uint32_t m = 1u; m < kBmax; ++m) {
+        // Reference: token-by-token (nb = 1) over prefix + draft[0..m) + suffix.
+        std::vector<float> ref_ring(cap, 0.0f);
+        uint32_t ref_start = 0u;
+        for (float v : prefix) (void)ple_step_one(ref_ring, ref_start, kConv, kDil, v, conv_w);
+        std::vector<float> ref_out;
+        ref_out.reserve(m + suffix.size());
+        for (uint32_t t = 0u; t < m; ++t)
+            ref_out.push_back(ple_step_one(ref_ring, ref_start, kConv, kDil, draft[t], conv_w));
+        const uint32_t ref_start_after_m = ref_start;
+        for (float v : suffix) ref_out.push_back(ple_step_one(ref_ring, ref_start, kConv, kDil, v, conv_w));
+
+        // Speculative verify of nb = 8 followed by restore_after(m, nb, cap) and suffix.
+        std::vector<float> live_ring(cap, 0.0f);
+        uint32_t live_start = 0u;
+        for (float v : prefix) (void)ple_step_one(live_ring, live_start, kConv, kDil, v, conv_w);
+        const std::vector<float> backup_ring = live_ring;
+        const uint32_t backup_start = live_start;
+
+        std::vector<float> got_out;
+        got_out.reserve(m + suffix.size());
+        for (uint32_t t = 0u; t < kBmax; ++t) {
+            const float y = ple_step_one(live_ring, live_start, kConv, kDil, draft[t], conv_w);
+            if (t < m) got_out.push_back(y);
+        }
+        // Mirror seq.mm restore_after(cb, s, m, nb, ring_cap).
+        for (uint32_t t = m; t < kBmax; ++t) {
+            const uint32_t slot = ple_ring_slot(backup_start, t, cap);
+            live_ring[slot] = backup_ring[slot];
+        }
+        live_start = ple_ring_slot(backup_start, m, cap);
+        EXPECT(live_start == ref_start_after_m);
+        for (float v : suffix) got_out.push_back(ple_step_one(live_ring, live_start, kConv, kDil, v, conv_w));
+        EXPECT(live_start == ref_start);
+
+        EXPECT(got_out.size() == ref_out.size());
+        for (size_t i = 0; i < ref_out.size(); ++i) EXPECT(got_out[i] == ref_out[i]);
+        for (size_t i = 0; i < cap; ++i) EXPECT(live_ring[i] == ref_ring[i]);
+    }
+}
+
+inline void run_all() {
+    test_attn_gparts_boundaries();
+    test_ink_attn_max_parts_boundaries();
+    test_dflash_max_parts_boundaries();
+    test_ple_ring_rollback_matches_single_token();
+}
+
+}  // namespace test_metal_params

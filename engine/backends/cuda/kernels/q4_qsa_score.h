@@ -151,11 +151,12 @@ static __global__ void k_qsa_idx_update_pool(QsaIdxUpdateArgs a) {
     const int first_blk = pos0 / a.blk;
     const int blk_id = first_blk + static_cast<int>(blockIdx.x);
     const int b0 = blk_id * a.blk;
+    const int cap = q4_idx_effective_cap(a.blk, a.ring_cap);
     float avg = 0.0f;
     for (int m = 0; m < a.blk; ++m) {
         const int pos = b0 + m;
-        const float v =
-            (pos < pos0) ? a.raw_ring[m * a.idim + tid] : a.raw_in[static_cast<int64_t>(pos - pos0) * a.idim + tid];
+        const float v = (pos < pos0) ? a.raw_ring[static_cast<int64_t>(pos % cap) * a.idim + tid]
+                                     : a.raw_in[static_cast<int64_t>(pos - pos0) * a.idim + tid];
         avg += v;
     }
     __shared__ float s_x[256];
@@ -168,16 +169,17 @@ static __global__ void k_qsa_idx_update_pool(QsaIdxUpdateArgs a) {
     a.pool[static_cast<int64_t>(blk_id) * a.idim + tid] = s_x[tid];
 }
 
-// Updates raw_ring with the last min(nb, blk) tokens so the ring state is byte-equal to sequential k_qsa_idx_update.
+// Updates raw_ring with the last min(nb, cap) tokens so the ring state is byte-equal to sequential k_qsa_idx_update.
 static __global__ void k_qsa_idx_update_tail(QsaIdxUpdateArgs a) {
     const int tid = threadIdx.x;
     if (tid >= a.idim) return;
     const int pos0 = a.step->pos;
     const int nb = a.step->nb;
-    const int start = max(0, nb - a.blk);
+    const int cap = q4_idx_effective_cap(a.blk, a.ring_cap);
+    const int start = max(0, nb - cap);
     for (int b = start; b < nb; ++b) {
-        const int rslot = (pos0 + b) % a.blk;
-        a.raw_ring[rslot * a.idim + tid] = a.raw_in[static_cast<int64_t>(b) * a.idim + tid];
+        const int rslot = (pos0 + b) % cap;
+        a.raw_ring[static_cast<int64_t>(rslot) * a.idim + tid] = a.raw_in[static_cast<int64_t>(b) * a.idim + tid];
     }
 }
 

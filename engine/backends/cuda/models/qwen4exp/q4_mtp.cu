@@ -52,6 +52,7 @@ Q4MtpEngine::Q4MtpEngine(const Qwen4ExpModel& m, const Q4Weights& w, Q4Scratch& 
       h_(m.hp()),
       layout_(compute_q4_seq_layout(h_)),
       max_ctx_(cfg.max_ctx),
+      idx_raw_ring_cap_(kern::q4_mtp_idx_raw_ring_cap(static_cast<int>(h_.idx_block), backend::BMAX)),
       use_graphs_(cfg.use_graphs) {
     kern::upload_quant_tables();
     init_head(st);
@@ -79,21 +80,21 @@ Q4MtpEngine::Q4MtpEngine(const Qwen4ExpModel& m, const Q4Weights& w, Q4Scratch& 
     step_graphs_.resize(cfg.seqs);
     fill_graphs_.resize(static_cast<size_t>(cfg.seqs) * backend::BMAX);
     const size_t kv_bytes = static_cast<size_t>(max_ctx_) * layout_.kv_half_one;
+    const size_t raw_bytes = kern::q4_mtp_idx_raw_bytes(static_cast<int>(h_.idx_block), backend::BMAX, h_.idx_dim);
     const size_t pool_bytes =
         static_cast<size_t>(max_ctx_ / std::max<uint32_t>(1, h_.idx_block) + 1) * h_.idx_dim * sizeof(float);
     for (int s = 0; s < cfg.seqs; ++s) {
         slots_[s].kv_k.alloc(kv_bytes);
         slots_[s].kv_v.alloc(kv_bytes);
-        slots_[s].idx_raw.alloc(layout_.idx_raw_one);
+        slots_[s].idx_raw.alloc(raw_bytes);
+        slots_[s].idx_raw_saved.alloc(raw_bytes);
         slots_[s].idx_pool.alloc(pool_bytes);
         slots_[s].hlast.alloc(hcd * sizeof(float));
         slots_[s].hlast_saved.alloc(hcd * sizeof(float));
         slots_[s].hout.alloc(hcd * sizeof(float));
-        slots_[s].idx_raw.zero(st);
-        slots_[s].hlast.zero(st);
-        slots_[s].hlast_saved.zero(st);
-        slots_[s].hout.zero(st);
-        alloc_bytes_ += 2 * kv_bytes + layout_.idx_raw_one + pool_bytes + 3 * hcd * sizeof(float);
+        slots_[s].idx_raw.zero(st), slots_[s].idx_raw_saved.zero(st);
+        slots_[s].hlast.zero(st), slots_[s].hlast_saved.zero(st), slots_[s].hout.zero(st);
+        alloc_bytes_ += 2 * kv_bytes + 2 * raw_bytes + pool_bytes + 3 * hcd * sizeof(float);
     }
 }
 
@@ -174,7 +175,8 @@ void Q4MtpEngine::encode_qsa_proj(int slot, int nb, bool kv_only, cudaStream_t s
                               static_cast<int>(h_.idx_block),
                               static_cast<int>(h_.rope_dims),
                               mtp.rope_mscale,
-                              h_.rms_eps};
+                              h_.rms_eps,
+                              idx_raw_ring_cap_};
     kern::k_qsa_idx_update<<<1, std::max<int>(128, static_cast<int>(h_.idx_dim)), 0, st>>>(ua);
 
     kern::AttnPrepArgs pa{sc_.qfull.as<float>(),

@@ -41,10 +41,7 @@ kernel void dflash_conv(device const float* x [[buffer(0)]], device const float*
     out[dst] = P.add_res ? out[dst] + acc : acc;
 }
 
-static inline uint dflash_c0(constant DFlashAttnParams& P, uint t) {
-    const uint p_abs = P.pos + t;
-    return (P.swa > 0 && p_abs + 1 > P.swa) ? (p_abs + 1 - P.swa) : 0u;
-}
+static inline uint dflash_c0(constant DFlashAttnParams& P, uint t) { return dflash_attn_c0(P.pos, P.swa, t); }
 
 // Non-causal SWA GQA attention part for hd == 128 (Bolt LiLiCorr): a simdgroup per Q head of KV head tg.y, 4 dims/lane
 kernel void dflash_attn_part_128(device const float* q [[buffer(0)]], device const half* rk [[buffer(1)]],

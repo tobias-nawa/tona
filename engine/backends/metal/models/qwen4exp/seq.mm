@@ -22,7 +22,7 @@ Recurrent make_recurrent(Device& dev, const Hparams& h) {
         r.dn_state.push_back(dev.floats((uint64_t)h.dn_v_heads * 128 * 128));
         r.dn_win.push_back(dev.floats((uint64_t)(h.dn_conv - 1) * ch_of(h)));
     }
-    r.ple_ring = dev.floats((uint64_t)(h.ple_conv - 1) * h.ple_ngram * h.n_hc * h.d);
+    r.ple_ring = dev.floats((uint64_t)ple_ring_cap(h) * h.n_hc * h.d);
     return r;
 }
 
@@ -138,7 +138,7 @@ SeqLayout seq_layout(const Hparams& h) {
     uint32_t n_dn = 0;
     for (uint32_t i = 0; i < h.n_layer; i++) h.is_qsa(i) ? l.n_qsa++ : n_dn++;
     l.recurrent = n_dn * ((uint64_t)h.dn_v_heads * 128 * 128 + (uint64_t)(h.dn_conv - 1) * ch_of(h)) * 4 +
-                  (uint64_t)(h.ple_conv - 1) * h.ple_ngram * h.n_hc * h.d * 4;
+                  (uint64_t)ple_ring_cap(h) * h.n_hc * h.d * 4;
     l.kv = (uint64_t)h.n_head_kv * h.head_dim * 4;
     l.raw = (uint64_t)h.idx_dim * 4;
     l.pool = (uint64_t)h.idx_dim * 4;
@@ -164,7 +164,7 @@ void copy(id<MTLCommandBuffer> cb, const Recurrent& from, Recurrent& to) {
     to.start = from.start;
 }
 
-void restore_after(id<MTLCommandBuffer> cb, SeqState& s, int m, int nb, uint32_t hist) {
+void restore_after(id<MTLCommandBuffer> cb, SeqState& s, int m, int nb, uint32_t ring_cap) {
     id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
     const auto all = [&](const std::vector<Buf>& from, const std::vector<Buf>& to) {
         for (size_t i = 0; i < from.size(); i++)
@@ -172,10 +172,10 @@ void restore_after(id<MTLCommandBuffer> cb, SeqState& s, int m, int nb, uint32_t
     };
     all(s.backup.dn_state, s.live.dn_state);
     all(s.backup.dn_win, s.live.dn_win);
-    // Ring slot (start + t) % hist holds token t's entry (nb <= hist): the slots of the rejected tokens back
-    const uint64_t slot = s.backup.ple_ring.b.length / hist;
+    // Ring capacity is (ple_conv - 1) * ple_ngram + BMAX >= nb, so rejected slots m .. nb - 1 never alias 0 .. m - 1.
+    const uint64_t slot = s.backup.ple_ring.b.length / ring_cap;
     for (int t = m; t < nb; t++) {
-        const uint64_t off = (uint64_t)((s.backup.start + t) % hist) * slot;
+        const uint64_t off = (uint64_t)ple_ring_slot(s.backup.start, (uint32_t)t, ring_cap) * slot;
         [blit copyFromBuffer:s.backup.ple_ring.b
                  sourceOffset:off
                      toBuffer:s.live.ple_ring.b
@@ -183,7 +183,7 @@ void restore_after(id<MTLCommandBuffer> cb, SeqState& s, int m, int nb, uint32_t
                          size:slot];
     }
     [blit endEncoding];
-    s.live.start = (s.backup.start + m) % hist;
+    s.live.start = ple_ring_slot(s.backup.start, (uint32_t)m, ring_cap);
 }
 
 void stash(const SeqState& s, const SeqLayout& l, int64_t pos, backend::HostSnap& out) {

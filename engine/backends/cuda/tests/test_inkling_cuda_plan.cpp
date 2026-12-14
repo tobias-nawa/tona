@@ -5,6 +5,7 @@
 #include <exception>
 #include <stdexcept>
 
+#include "backends/cuda/kernels/ik_attn_tc_check.h"
 #include "backends/cuda/models/inkling2/ik_shape_check.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 
@@ -282,6 +283,30 @@ void test_ik_shape_validation() {
     expect(throws_runtime([&] { tona::cuda::ik_check_shapes(h); }), "CUDA inkling2 rejects loop_count == 0");
 }
 
+void test_ik_tc_attention_shape_guard() {
+    using tona::cuda::ik_attention_tc_shape_ok;
+    // Valid groups 1..4 with head_dim == 128 and rel == 16.
+    expect(ik_attention_tc_shape_ok(4, 4, 128, 16), "TC attn accepts group 1 (128, 16)");
+    expect(ik_attention_tc_shape_ok(8, 4, 128, 16), "TC attn accepts group 2 (128, 16)");
+    expect(ik_attention_tc_shape_ok(12, 4, 128, 16), "TC attn accepts group 3 (128, 16)");
+    expect(ik_attention_tc_shape_ok(16, 4, 128, 16), "TC attn accepts group 4 (128, 16)");
+
+    // Rejects head_dim != 128 and rel != 16 (hardcoded in k_ik_attn_tc).
+    expect(!ik_attention_tc_shape_ok(12, 4, 64, 16), "TC attn rejects head_dim == 64");
+    expect(!ik_attention_tc_shape_ok(12, 4, 256, 16), "TC attn rejects head_dim == 256");
+    expect(!ik_attention_tc_shape_ok(12, 4, 0, 16), "TC attn rejects head_dim == 0");
+    expect(!ik_attention_tc_shape_ok(12, 4, 128, 8), "TC attn rejects rel == 8");
+    expect(!ik_attention_tc_shape_ok(12, 4, 128, 32), "TC attn rejects rel == 32");
+    expect(!ik_attention_tc_shape_ok(12, 4, 128, 0), "TC attn rejects rel == 0");
+
+    // Rejects invalid head counts and groups > 4.
+    expect(!ik_attention_tc_shape_ok(12, 0, 128, 16), "TC attn rejects n_head_kv == 0");
+    expect(!ik_attention_tc_shape_ok(0, 4, 128, 16), "TC attn rejects n_head == 0");
+    expect(!ik_attention_tc_shape_ok(12, -4, 128, 16), "TC attn rejects negative n_head_kv");
+    expect(!ik_attention_tc_shape_ok(10, 4, 128, 16), "TC attn rejects non-divisible n_head % n_head_kv");
+    expect(!ik_attention_tc_shape_ok(20, 4, 128, 16), "TC attn rejects group 5 > kIkTcMaxGroup");
+}
+
 }  // namespace
 
 int main() {
@@ -295,6 +320,7 @@ int main() {
         test_prefill_step_chunk();
         test_drafter_core_residency_guard();
         test_ik_shape_validation();
+        test_ik_tc_attention_shape_guard();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "test_inkling_cuda_plan: unexpected exception: %s\n", e.what());
         return 1;

@@ -56,14 +56,14 @@ void Pass::ple(Dispatch& d, const Layer& L, SeqState& st, const PassIn& in) {
           MTLSizeMake(ceil_div(h.ple_dim / 8, 64), (NSUInteger)h.ple_heads * nb, 1), MTLSizeMake(64, 1, 1));
     mv(d, w_.mat(L.ple_key), s_.e, s_.key, nb);
     mv(d, w_.mat(L.ple_value), s_.e, s_.val, nb);
-    const uint32_t hist = (h.ple_conv - 1) * h.ple_ngram;
+    const uint32_t ring_cap = ple_ring_cap(h);
     const auto mix = [&](Recurrent& r, int row0, int n) {
         const uint64_t hc_dim = (uint64_t)h.n_hc * h.d;
         d.run("ple_mix",
               {s_.R.at((uint64_t)row0 * hc_dim * 4), s_.key.at((uint64_t)row0 * hc_dim * 4),
                s_.val.at((uint64_t)row0 * h.d * 4), w_.vec(L.ple_norm_key), w_.vec(L.ple_norm_query),
                w_.vec(L.ple_norm_conv), w_.vec(L.ple_conv1d), r.ple_ring},
-              PleParams{h.d, h.n_hc, h.ple_conv, h.ple_ngram, hist, r.start, (uint32_t)n, h.rms_eps}, n1(h.n_hc),
+              PleParams{h.d, h.n_hc, h.ple_conv, h.ple_ngram, ring_cap, r.start, (uint32_t)n, h.rms_eps}, n1(h.n_hc),
               n1(256));
     };
     if (in.n_batch == 0) return mix(st.live, 0, nb);

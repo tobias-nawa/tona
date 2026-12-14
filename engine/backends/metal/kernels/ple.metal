@@ -18,7 +18,7 @@ kernel void ple_mix(device float* R [[buffer(0)]], device const float* key [[buf
     threadgroup float tmp[8];
     const uint d = P.d, hc_dim = P.d * P.hc, K = P.kconv;
     for (uint t = 0; t < P.nb; ++t, R += hc_dim, key += hc_dim, val += d) {
-        const uint start = (P.start + t) % P.hist;
+        const uint start = ple_ring_slot(P.start, t, P.ring_cap);
         float sk = 0.f, sq = 0.f, kq = 0.f, vv = 0.f;
         for (uint i = tid; i < d; i += 256) {
             const uint ch = c * d + i;
@@ -41,7 +41,7 @@ kernel void ple_mix(device float* R [[buffer(0)]], device const float* key [[buf
             float acc = 0.f;
             for (uint k = 0; k < K; ++k) {
                 const uint back = (K - 1 - k) * P.dil;
-                const float x = back == 0 ? normed : ring[((start + P.hist - back) % P.hist) * hc_dim + ch];
+                const float x = back == 0 ? normed : ring[ple_ring_back_slot(start, back, P.ring_cap) * hc_dim + ch];
                 acc += conv[ch * K + k] * x;
             }
             R[ch] += gated + siluf(acc);
