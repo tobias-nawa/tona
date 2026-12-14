@@ -17,6 +17,26 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
+type localScopeCtxKey struct{}
+
+// WithLocalScope marks ctx as local-only so web_fetch saves fetched pages as local sources scoped to the owning chat.
+// Once marked local, subsequent calls with local=false preserve the local marker.
+func WithLocalScope(ctx context.Context, local bool) context.Context {
+	if !local || LocalScopeFromContext(ctx) {
+		return ctx
+	}
+	return context.WithValue(ctx, localScopeCtxKey{}, true)
+}
+
+// LocalScopeFromContext reports whether ctx is marked local-only for web source persistence.
+func LocalScopeFromContext(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(localScopeCtxKey{}).(bool)
+	return v
+}
+
 // CitedSource identifies a fetched web page or file stored in Sources for citation in chat.
 type CitedSource struct {
 	ID    string `json:"id,omitempty"`
@@ -203,7 +223,7 @@ func (s *Service) Fetch(ctx context.Context, chatID, rawURL string, announce fun
 	if err != nil {
 		return FetchOutcome{}, err
 	}
-	cited := s.saveFetchedSource(chatID, u, page)
+	cited := s.saveFetchedSource(ctx, chatID, u, page)
 	return FetchOutcome{
 		Page:           page,
 		Source:         cited,
@@ -231,7 +251,7 @@ func (s *Service) isApprovedResultURL(chatID, canonURL string) bool {
 	return s.approvedURLs[chatID][canonURL]
 }
 
-func (s *Service) saveFetchedSource(chatID string, u *url.URL, page Page) *CitedSource {
+func (s *Service) saveFetchedSource(ctx context.Context, chatID string, u *url.URL, page Page) *CitedSource {
 	cited := &CitedSource{
 		Title: page.Title,
 		URL:   page.URL,
@@ -245,7 +265,15 @@ func (s *Service) saveFetchedSource(chatID string, u *url.URL, page Page) *Cited
 		return cited
 	}
 	name, kind, body := sourcePayload(u, page)
-	src, err := s.Sources.Add(name, kind, page.URL, bytes.NewReader(body))
+	var (
+		src sources.Source
+		err error
+	)
+	if LocalScopeFromContext(ctx) {
+		src, err = s.Sources.AddScoped(name, kind, page.URL, bytes.NewReader(body), sources.ScopeLocal, chatID)
+	} else {
+		src, err = s.Sources.Add(name, kind, page.URL, bytes.NewReader(body))
+	}
 	if err != nil {
 		return cited
 	}

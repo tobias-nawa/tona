@@ -197,6 +197,10 @@ func noteCitation(path string) []chats.Citation {
 	return []chats.Citation{{Kind: "note", ID: path, Title: path}}
 }
 
+func (e *Env) isNoteLocal(pg notes.Page) bool {
+	return pg.Scope == notes.ScopeLocal || (e.Notes != nil && e.Notes.IsLocal(pg.Path))
+}
+
 func (e *Env) read(a args) Result {
 	if !e.canAccess(a.Path) {
 		return localBlocked("Reading " + a.Path)
@@ -216,7 +220,7 @@ func (e *Env) read(a args) Result {
 	if len(links) > 0 {
 		b.WriteString("\n\n[Pages linked from this page: " + strings.Join(links, ", ") + "]")
 	}
-	return Result{Text: b.String(), Summary: "Read " + a.Path, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}}
+	return Result{Text: b.String(), Summary: "Read " + a.Path, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}, Local: e.isNoteLocal(pg)}
 }
 
 func (e *Env) create(a args) Result {
@@ -229,7 +233,7 @@ func (e *Env) create(a args) Result {
 	if err != nil {
 		return problem("Creating "+a.Name, err)
 	}
-	return Result{Text: "Created " + pg.Path, Summary: "Created " + pg.Path, Changed: true, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}}
+	return Result{Text: "Created " + pg.Path, Summary: "Created " + pg.Path, Changed: true, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}, Local: e.isNoteLocal(pg)}
 }
 
 // ensureCreateParents validates the full target path and creates missing parent pages after verifying that
@@ -278,10 +282,11 @@ func (e *Env) write(a args) Result {
 	if q := shrink(len(pg.Text), len(a.Text)); q != "" && (e.Ask == nil || !e.Ask(fmt.Sprintf("Replace the text of %s? %s", a.Path, q))) {
 		return declined("Kept " + a.Path + " (not allowed)")
 	}
-	if _, err := e.Notes.SaveAs(e.Actor, a.Path, a.Text, pg.Rev); err != nil {
+	saved, err := e.Notes.SaveAs(e.Actor, a.Path, a.Text, pg.Rev)
+	if err != nil {
 		return problem("Writing "+a.Path, err)
 	}
-	return Result{Text: "Wrote " + a.Path, Summary: "Wrote " + a.Path, Changed: true, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}}
+	return Result{Text: "Wrote " + a.Path, Summary: "Wrote " + a.Path, Changed: true, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}, Local: e.isNoteLocal(saved)}
 }
 
 // shrink says how much a rewrite cuts, or "" when that is not much.
@@ -309,10 +314,11 @@ func (e *Env) appendTo(a args) Result {
 	if text != "" {
 		text += "\n\n"
 	}
-	if _, err := e.Notes.SaveAs(e.Actor, a.Path, text+strings.TrimRight(a.Text, "\n")+"\n", pg.Rev); err != nil {
+	saved, err := e.Notes.SaveAs(e.Actor, a.Path, text+strings.TrimRight(a.Text, "\n")+"\n", pg.Rev)
+	if err != nil {
 		return problem("Adding to "+a.Path, err)
 	}
-	return Result{Text: "Added to " + a.Path, Summary: "Added to " + a.Path, Changed: true, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}}
+	return Result{Text: "Added to " + a.Path, Summary: "Added to " + a.Path, Changed: true, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}, Local: e.isNoteLocal(saved)}
 }
 
 func (e *Env) rename(a args) Result {
@@ -426,11 +432,12 @@ func attachSourceToNote(req attachNoteReq) Result {
 		}
 	}
 	noteIsLocal := pg.Scope == notes.ScopeLocal || req.notes.IsLocal(pg.Path)
+	isLocal := noteIsLocal || src.IsLocal()
 	if !noteIsLocal || src.IsLocal() {
 		_ = req.sources.RecordUse(src.ID, sources.Use{Kind: "note", Ref: pg.Path, Title: pg.Name})
 	}
 	if !changed {
-		return Result{Text: src.Name + " is already attached to " + pg.Path, Summary: src.Name + " already attached to " + pg.Path, Pages: []string{pg.Path}}
+		return Result{Text: src.Name + " is already attached to " + pg.Path, Summary: src.Name + " already attached to " + pg.Path, Pages: []string{pg.Path}, Local: isLocal}
 	}
 	return Result{
 		Text:           "Attached " + src.Name + " to " + pg.Path,
@@ -438,6 +445,7 @@ func attachSourceToNote(req attachNoteReq) Result {
 		Changed:        true,
 		ChangedDomains: []string{DomainNote},
 		Pages:          []string{pg.Path},
+		Local:          isLocal,
 	}
 }
 

@@ -125,7 +125,11 @@ func (c *Canvas) callWebFetch(ctx context.Context, raw string, emit Emit) Result
 			Failed:  true,
 		}
 	}
-	return formatFetchResult(out)
+	res := formatFetchResult(out)
+	if websearch.LocalScopeFromContext(ctx) {
+		res.Local = true
+	}
+	return res
 }
 
 func formatFetchResult(out websearch.FetchOutcome) Result {

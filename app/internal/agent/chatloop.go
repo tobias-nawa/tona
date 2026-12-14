@@ -64,6 +64,7 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 	var citations []chats.Citation
 	answer := chats.Message{Role: "assistant"}
 	calls := 0
+	touchedLocal := websearch.LocalScopeFromContext(ctx)
 	for step := 0; step < MaxSteps; step++ {
 		stream, err := r.Engine.ChatTools(ctx, convo, specs)
 		if err != nil {
@@ -91,7 +92,9 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 			calls++
 			res := runChatTool(ctx, reg, c, calls, emit)
 			if res.Local {
+				touchedLocal = true
 				ctx = engine.WithoutSessionID(ctx)
+				ctx = websearch.WithLocalScope(ctx, true)
 			}
 			convo = append(convo, engine.Message{Role: "tool", Content: res.Text, ToolCallID: c.ID})
 			ran = append(ran, chats.Ran{Text: res.Summary, Failed: res.Failed, AutoApproved: res.AutoApproved})
@@ -105,6 +108,9 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 	}
 	answer.Content, answer.Reasoning, answer.Ran, answer.Sources, answer.Citations =
 		text.String(), reasoning.String(), ran, webSources, citations
+	if touchedLocal {
+		answer.Scope = chats.ScopeLocal
+	}
 	chats.ClipMessageToBudget(&answer, chats.MaxContent)
 	return answer, nil
 }

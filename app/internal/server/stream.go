@@ -15,6 +15,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/httpx"
 	"github.com/tobias-nawa/tona/app/internal/sources"
+	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
 type sendMessageReq struct {
@@ -100,6 +101,7 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 	reqCtx := engine.WithForceContext(r.Context(), req.force)
 	reqCtx = engine.WithReasoningEffortContext(reqCtx, req.effort)
 	reqCtx = engine.WithScopedSessionID(reqCtx, "tona-chat-"+c.ID, isLocal)
+	reqCtx = websearch.WithLocalScope(reqCtx, isLocal)
 	var answer chats.Message
 	if s.cfg.ChatAgent != nil {
 		answer, err = s.cfg.ChatAgent.Run(reqCtx, c.ID, msgs, emit)
@@ -111,7 +113,7 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer.Time = now()
-	if isLocalTurn(req.scope, msgScope, req.att.meta) {
+	if isLocal || answer.IsLocal() {
 		answer.Scope = chats.ScopeLocal
 	}
 	if isEmptyAnswer(answer) {

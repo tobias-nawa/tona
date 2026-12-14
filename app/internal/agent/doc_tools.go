@@ -142,7 +142,7 @@ func (c *Canvas) queryDocuments(raw string) Result {
 		Text:      sb.String(),
 		Summary:   fmt.Sprintf("Queried documents (%d rows)", len(res.Rows)),
 		Citations: extractDocCitations(res.Rows, maxDocCitations),
-		Local:     anyRowLocal(c.Documents, res.Rows),
+		Local:     res.HasLocal || anyRowLocal(c.Documents, res.Rows),
 	}
 }
 

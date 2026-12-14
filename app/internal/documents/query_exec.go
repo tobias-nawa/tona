@@ -97,9 +97,10 @@ func (s *Store) execLineItemsQuery(plan QueryPlan) (QueryResult, error) {
 		valExpr = "COALESCE(li.quantity, 0)"
 	}
 
-	groups, err := s.runGroupSQL(
+	groups, hasLocal, err := s.runGroupSQL(
 		fmt.Sprintf(`SELECT %s, COALESCE(NULLIF(li.currency, ''), d.currency, ''), COUNT(*),
-			COALESCE(SUM(%s), 0), COALESCE(AVG(%s), 0), COALESCE(MIN(%s), 0), COALESCE(MAX(%s), 0)
+			COALESCE(SUM(%s), 0), COALESCE(AVG(%s), 0), COALESCE(MIN(%s), 0), COALESCE(MAX(%s), 0),
+			MAX(CASE WHEN d.scope = 'local' THEN 1 ELSE 0 END)
 			FROM document_line_items li JOIN documents d ON d.id = li.doc_id %s
 			GROUP BY 1, 2 ORDER BY 1 ASC, 2 ASC`, groupExpr, valExpr, valExpr, valExpr, valExpr, where),
 		args,
@@ -111,7 +112,7 @@ func (s *Store) execLineItemsQuery(plan QueryPlan) (QueryResult, error) {
 	if err != nil {
 		return QueryResult{}, err
 	}
-	return buildQueryResult(plan, groups, rows), nil
+	return buildQueryResult(plan, groups, rows, hasLocal), nil
 }
 
 func (s *Store) execFieldsQuery(plan QueryPlan) (QueryResult, error) {
@@ -122,10 +123,11 @@ func (s *Store) execFieldsQuery(plan QueryPlan) (QueryResult, error) {
 	where, args := buildQueryFieldWhere(f)
 	groupExpr := fieldGroupExpr(plan.GroupBy)
 
-	groups, err := s.runGroupSQL(
+	groups, hasLocal, err := s.runGroupSQL(
 		fmt.Sprintf(`SELECT %s, COALESCE(NULLIF(f.currency, ''), d.currency, ''), COUNT(*),
 			COALESCE(SUM(f.value_num), 0), COALESCE(AVG(f.value_num), 0),
-			COALESCE(MIN(f.value_num), 0), COALESCE(MAX(f.value_num), 0)
+			COALESCE(MIN(f.value_num), 0), COALESCE(MAX(f.value_num), 0),
+			MAX(CASE WHEN d.scope = 'local' THEN 1 ELSE 0 END)
 			FROM document_fields f JOIN documents d ON d.id = f.doc_id %s
 			GROUP BY 1, 2 ORDER BY 1 ASC, 2 ASC`, groupExpr, where),
 		args,
@@ -137,19 +139,20 @@ func (s *Store) execFieldsQuery(plan QueryPlan) (QueryResult, error) {
 	if err != nil {
 		return QueryResult{}, err
 	}
-	return buildQueryResult(plan, groups, rows), nil
+	return buildQueryResult(plan, groups, rows, hasLocal), nil
 }
 
 func (s *Store) execDocumentsQuery(plan QueryPlan) (QueryResult, error) {
 	where, args := buildDocumentWhere(plan.Filters)
 	groupExpr := docGroupExpr(plan.GroupBy)
 
-	groups, err := s.runGroupSQL(
+	groups, hasLocal, err := s.runGroupSQL(
 		fmt.Sprintf(`SELECT %s, d.currency, COUNT(*),
 			COALESCE(SUM(CAST(NULLIF(d.amount, '') AS REAL)), 0),
 			COALESCE(AVG(CAST(NULLIF(d.amount, '') AS REAL)), 0),
 			COALESCE(MIN(CAST(NULLIF(d.amount, '') AS REAL)), 0),
-			COALESCE(MAX(CAST(NULLIF(d.amount, '') AS REAL)), 0)
+			COALESCE(MAX(CAST(NULLIF(d.amount, '') AS REAL)), 0),
+			MAX(CASE WHEN d.scope = 'local' THEN 1 ELSE 0 END)
 			FROM documents d %s
 			GROUP BY 1, 2 ORDER BY 1 ASC, 2 ASC`, groupExpr, where),
 		args,
@@ -161,20 +164,25 @@ func (s *Store) execDocumentsQuery(plan QueryPlan) (QueryResult, error) {
 	if err != nil {
 		return QueryResult{}, err
 	}
-	return buildQueryResult(plan, groups, rows), nil
+	return buildQueryResult(plan, groups, rows, hasLocal), nil
 }
 
-func (s *Store) runGroupSQL(q string, args []any) ([]QueryGroup, error) {
+func (s *Store) runGroupSQL(q string, args []any) ([]QueryGroup, bool, error) {
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer rows.Close()
 	out := []QueryGroup{}
+	hasLocal := false
 	for rows.Next() {
 		var g QueryGroup
-		if err := rows.Scan(&g.Group, &g.Currency, &g.Count, &g.Sum, &g.Avg, &g.Min, &g.Max); err != nil {
-			return nil, err
+		var localFlag int
+		if err := rows.Scan(&g.Group, &g.Currency, &g.Count, &g.Sum, &g.Avg, &g.Min, &g.Max, &localFlag); err != nil {
+			return nil, false, err
+		}
+		if localFlag != 0 {
+			hasLocal = true
 		}
 		g.Sum = round2(g.Sum)
 		g.Avg = round2(g.Avg)
@@ -182,7 +190,7 @@ func (s *Store) runGroupSQL(q string, args []any) ([]QueryGroup, error) {
 		g.Max = round2(g.Max)
 		out = append(out, g)
 	}
-	return out, rows.Err()
+	return out, hasLocal, rows.Err()
 }
 
 func (s *Store) fetchLineItemRows(where string, args []any, limit int) ([]QueryResultRow, error) {
@@ -401,7 +409,7 @@ func docGroupExpr(g string) string {
 	}
 }
 
-func buildQueryResult(plan QueryPlan, groups []QueryGroup, rows []QueryResultRow) QueryResult {
+func buildQueryResult(plan QueryPlan, groups []QueryGroup, rows []QueryResultRow, hasLocal bool) QueryResult {
 	cits := collectCitations(rows)
 	table := buildCanvasTable(plan, groups, rows)
 	return QueryResult{
@@ -411,6 +419,7 @@ func buildQueryResult(plan QueryPlan, groups []QueryGroup, rows []QueryResultRow
 		Citations: cits,
 		Table:     table,
 		Summary:   formatQuerySummary(plan, groups, len(rows)),
+		HasLocal:  hasLocal,
 	}
 }
 
