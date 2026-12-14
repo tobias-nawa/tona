@@ -13,7 +13,12 @@ internal sealed interface ShareBatchResult {
 
     data class QueuedRemainder(val uploadedCount: Int, val queuedCount: Int) : ShareBatchResult
 
-    data class Failed(val uploadedCount: Int, val code: Int, val message: String) : ShareBatchResult
+    data class Failed(
+        val uploadedCount: Int,
+        val code: Int,
+        val message: String,
+        val authRevoked: Boolean = code == 401,
+    ) : ShareBatchResult
 }
 
 internal sealed interface OfflineQueueOutcome {
@@ -114,7 +119,8 @@ internal object ShareBatchUploader {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TonaApiException) {
-                if (e.code == 401 || e.code == 403) {
+                val revoked = e.code == 401 && e.isAuthRevoked
+                if (revoked) {
                     onAuthRevoked()
                 }
                 if (e.code in NON_QUEUEABLE_HTTP_CODES) {
@@ -122,6 +128,7 @@ internal object ShareBatchUploader {
                         uploadedCount = idx,
                         code = e.code,
                         message = e.message.orEmpty().ifBlank { "HTTP ${e.code}" },
+                        authRevoked = revoked,
                     )
                 }
                 failedAt = idx

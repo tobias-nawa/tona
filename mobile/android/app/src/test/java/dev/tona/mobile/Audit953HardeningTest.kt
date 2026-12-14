@@ -61,7 +61,8 @@ class Audit953HardeningTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { ex ->
             val code = statusCode.get()
-            val body = """{"error":"rejected","message":"Rejected HTTP $code"}""".toByteArray(Charsets.UTF_8)
+            val errorTag = if (code == 401) "bad_token" else "rejected"
+            val body = """{"error":"$errorTag","message":"Rejected HTTP $code"}""".toByteArray(Charsets.UTF_8)
             ex.responseHeaders.add("Content-Type", "application/json")
             ex.sendResponseHeaders(code, body.size.toLong())
             ex.responseBody.use { it.write(body) }
@@ -148,7 +149,7 @@ class Audit953HardeningTest {
             ex.responseBody.use { it.write(body) }
         }
         server.createContext("/") { ex ->
-            val body = """{"error":"revoked"}""".toByteArray(Charsets.UTF_8)
+            val body = """{"error":"bad_token"}""".toByteArray(Charsets.UTF_8)
             ex.responseHeaders.add("Content-Type", "application/json")
             ex.sendResponseHeaders(401, body.size.toLong())
             ex.responseBody.use { it.write(body) }

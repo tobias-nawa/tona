@@ -164,7 +164,7 @@ class TonaClient(
 
     suspend fun getChat(chatId: String): ChatThread = withContext(Dispatchers.IO) {
         val root = getJson(apiUrl("api", "chats", chatId))
-        if (isLocalScope(root)) throw LocalScopeExcludedException(chatId)
+        if (isLocalScope(root) || isAllLocalChat(root)) throw LocalScopeExcludedException(chatId)
         val chat = TonaJsonMappers.parseChatDetail(root, stringProvider)
         chat.copy(widgets = suspendRunCatching { getCanvas(chatId) }.getOrDefault(emptyList()))
     }
@@ -371,11 +371,16 @@ class TonaClient(
         val attemptedToken = deviceToken
         var retry = false
         val firstResult = executeCancellableDetached(httpClient, buildRequest) { resp ->
-            if (resp.code == 401 && (!attemptedToken.isNullOrBlank() || !deviceToken.isNullOrBlank())) {
+            val canSilentReauth = resp.code == 401 &&
+                resp.header("WWW-Authenticate") == null &&
+                (!attemptedToken.isNullOrBlank() || !deviceToken.isNullOrBlank())
+            if (canSilentReauth) {
                 retry = true
                 null
             } else {
-                if (resp.code == 401) revokeLegacyCookieSession(attemptedCookie)
+                if (resp.code == 401 && peekTonaAuthRevocationResponse(resp)) {
+                    revokeLegacyCookieSession(attemptedCookie)
+                }
                 useResponse(resp)
             }
         }
@@ -386,7 +391,7 @@ class TonaClient(
         return when (val outcome = attemptSilentDeviceReauth(attemptedCookie, attemptedToken)) {
             ReauthOutcome.Refreshed -> executeCancellableDetached(httpClient, buildRequest, useResponse)
             ReauthOutcome.Revoked -> throw localizedApiError(401, R.string.error_api_device_revoked, stringProvider)
-            is ReauthOutcome.TransientFailure -> throw TonaApiException(outcome.code, outcome.message)
+            is ReauthOutcome.TransientFailure -> throw TonaApiException(outcome.code, outcome.message, isAuthRevoked = false)
         }
     }
 
@@ -419,14 +424,14 @@ class TonaClient(
             .post(payload.toRequestBody(jsonMedia))
             .build()
         executeCancellableDetached(client, { req }) { resp ->
-            when {
-                resp.isSuccessful -> applyRefreshedSession(resp)
-                resp.code == 401 || resp.code == 403 -> {
-                    clearCredentials()
-                    if (!detached.get()) onAuthRevoked?.invoke()
-                    ReauthOutcome.Revoked
-                }
-                else -> ReauthOutcome.TransientFailure(resp.code, resolveRefreshFailureMessage(resp, stringProvider))
+            if (resp.isSuccessful) return@executeCancellableDetached applyRefreshedSession(resp)
+            val rawBody = resp.body?.string().orEmpty()
+            if (isTonaAuthRevocationResponse(resp, rawBody)) {
+                clearCredentials()
+                if (!detached.get()) onAuthRevoked?.invoke()
+                ReauthOutcome.Revoked
+            } else {
+                ReauthOutcome.TransientFailure(resp.code, resolveRefreshFailureMessage(resp.code, rawBody, stringProvider))
             }
         }
     }

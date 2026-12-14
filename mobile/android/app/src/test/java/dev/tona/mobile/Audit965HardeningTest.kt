@@ -121,12 +121,13 @@ class Audit965HardeningTest {
     }
 
     @Test
-    fun legacyCookieOnly401AndShare403WipeCredentialsAndWorkspace() = runBlocking {
+    fun legacyCookieOnly401WipesCredentialsAndShare403PreservesSession() = runBlocking {
         val statusCode = AtomicInteger(401)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { ex ->
             val code = statusCode.get()
-            val body = """{"error":"revoked","message":"HTTP $code"}""".toByteArray()
+            val errorTag = if (code == 401) "signed_out" else "forbidden"
+            val body = """{"error":"$errorTag","message":"HTTP $code"}""".toByteArray()
             ex.responseHeaders.add("Content-Type", "application/json")
             ex.sendResponseHeaders(code, body.size.toLong())
             ex.responseBody.use { it.write(body) }
@@ -178,9 +179,15 @@ class Audit965HardeningTest {
                     },
                 )
                 assertTrue(result is ShareBatchResult.Failed && result.code == code)
-                assertNull("Stored session must be wiped on HTTP $code", sessionStore.loadSession())
-                assertTrue("Offline workspace must be wiped on HTTP $code", engine.visibleTodos().isEmpty())
-                assertEquals(1, wipedCount.get())
+                if (code == 401) {
+                    assertNull("Stored session must be wiped on HTTP 401", sessionStore.loadSession())
+                    assertTrue("Offline workspace must be wiped on HTTP 401", engine.visibleTodos().isEmpty())
+                    assertEquals(1, wipedCount.get())
+                } else {
+                    assertEquals("Stored session must be preserved on HTTP 403", session, sessionStore.loadSession())
+                    assertEquals("Offline workspace must be preserved on HTTP 403", 1, engine.visibleTodos().size)
+                    assertEquals(0, wipedCount.get())
+                }
             }
         } finally {
             server.stop(0)

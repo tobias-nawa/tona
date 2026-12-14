@@ -83,7 +83,7 @@ class Audit1064HardeningTest {
             val (code, body, cookie) = if (refreshMode.get()) {
                 Triple(200, """{"device_token":"tok-a-rotated","device_id":"dev-a"}""", "tona_app_8667=fresh-a; Path=/")
             } else {
-                Triple(401, """{"error":"revoked"}""", null)
+                Triple(401, """{"error":"bad_token"}""", null)
             }
             ex.responseHeaders.add("Content-Type", "application/json")
             if (cookie != null) ex.responseHeaders.add("Set-Cookie", cookie)

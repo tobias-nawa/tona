@@ -52,7 +52,7 @@ internal object TonaJsonMappers {
         val arr = root["chats"] as? JsonArray ?: return emptyList()
         return arr.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
-            if (obj.bool("deleted") || obj.isLocalScope()) return@mapNotNull null
+            if (obj.bool("deleted") || obj.isLocalScope() || isAllLocalChat(obj)) return@mapNotNull null
             parseChatObject(obj, stringProvider)
         }
     }
@@ -115,11 +115,13 @@ internal object TonaJsonMappers {
     }
 
     internal fun parseWidget(obj: JsonObject, stringProvider: (Int) -> String = { "" }): CanvasWidget? {
+        if (obj.isLocalScope() || obj.bool("local")) return null
         val id = obj.str("id").ifBlank { return null }
         val type = obj.str("type").lowercase()
         val defaultTitle = resolveLocalizedString(R.string.default_widget_title, stringProvider, "Widget")
         val title = obj.str("title").ifBlank { defaultTitle }
         val content = obj["content"] as? JsonObject ?: JsonObject(emptyMap())
+        if (content.isLocalScope() || content.bool("local")) return null
         val rev = obj.str("rev")
         return when (type) {
             "calculator", "calc" -> parseCalculatorWidget(id, title, content, rev)
