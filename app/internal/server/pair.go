@@ -17,8 +17,9 @@ const (
 )
 
 type pairEntry struct {
-	hash    [sha256.Size]byte
-	expires time.Time
+	hash            [sha256.Size]byte
+	expires         time.Time
+	creatorDeviceID string
 }
 
 // PairStore holds short-lived, single-use 256-bit pairing tokens in memory.
@@ -33,8 +34,13 @@ func NewPairStore() *PairStore {
 	return &PairStore{now: time.Now}
 }
 
-// Create mints a fresh 256-bit hex pairing token valid for pairTokenLife.
+// Create mints a fresh 256-bit hex pairing token valid for pairTokenLife with no creator device binding.
 func (p *PairStore) Create() (string, time.Time, error) {
+	return p.CreateFor("")
+}
+
+// CreateFor mints a fresh 256-bit hex pairing token valid for pairTokenLife and records the optional creator device ID.
+func (p *PairStore) CreateFor(creatorDeviceID string) (string, time.Time, error) {
 	tok, err := NewToken()
 	if err != nil {
 		return "", time.Time{}, err
@@ -48,8 +54,36 @@ func (p *PairStore) Create() (string, time.Time, error) {
 		p.evictOldestLocked()
 	}
 	exp := now.Add(pairTokenLife)
-	p.entries = append(p.entries, pairEntry{hash: hash, expires: exp})
+	p.entries = append(p.entries, pairEntry{hash: hash, expires: exp, creatorDeviceID: creatorDeviceID})
 	return tok, exp, nil
+}
+
+// Clear invalidates all active pairing tokens immediately.
+func (p *PairStore) Clear() {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	clear(p.entries)
+	p.entries = p.entries[:0]
+}
+
+// RevokeByCreator invalidates all active pairing tokens minted by creatorDeviceID.
+func (p *PairStore) RevokeByCreator(creatorDeviceID string) {
+	if p == nil || creatorDeviceID == "" {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	kept := p.entries[:0]
+	for _, e := range p.entries {
+		if e.creatorDeviceID != creatorDeviceID {
+			kept = append(kept, e)
+		}
+	}
+	clear(p.entries[len(kept):])
+	p.entries = kept
 }
 
 // Redeem checks token in constant time across active entries and deletes it immediately on first match.

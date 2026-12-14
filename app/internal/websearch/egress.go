@@ -48,12 +48,21 @@ var nonPublicV4 = mustPrefixes(
 	"255.255.255.255/32",
 )
 
-// nonPublicV6 lists reserved and documentation IPv6 ranges outside netip's built-in helpers.
+// globalUnicastV6 is the IANA IPv6 Global Unicast allocation (RFC 4291).
+var globalUnicastV6 = netip.MustParsePrefix("2000::/3")
+
+// nonPublicV6 lists IANA non-globally-reachable and transition IPv6 ranges (RFC 6890, RFC 8190, RFC 9637).
 var nonPublicV6 = mustPrefixes(
-	"fc00::/7",
-	"2001:db8::/32",
-	"64:ff9b::/96",
-	"100::/64",
+	"::ffff:0:0:0/96", // RFC 2765 IPv4-translated (SIIT)
+	"64:ff9b::/96",    // RFC 6052 NAT64 well-known prefix
+	"64:ff9b:1::/48",  // RFC 8215 NAT64 local-use prefix
+	"100::/64",        // RFC 6666 discard-only
+	"2001::/23",       // RFC 2928 IETF protocol assignments (Teredo, benchmarking, ORCHID, ORCHIDv2)
+	"2001:db8::/32",   // RFC 3849 documentation
+	"2002::/16",       // RFC 3056 6to4 (embeds IPv4 addresses)
+	"3fff::/20",       // RFC 9637 documentation
+	"fc00::/7",        // RFC 4193 unique local
+	"fec0::/10",       // RFC 3879 site-local (deprecated)
 )
 
 func mustPrefixes(cidrs ...string) []netip.Prefix {
@@ -153,6 +162,9 @@ func IsPublicIP(addr netip.Addr) bool {
 			}
 		}
 		return true
+	}
+	if !globalUnicastV6.Contains(ip) {
+		return false
 	}
 	for _, p := range nonPublicV6 {
 		if p.Contains(ip) {

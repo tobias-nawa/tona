@@ -69,7 +69,8 @@ func (s *api) updateDocumentRetention(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) resolveDocumentDuplicate(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDocuments(w) {
+	doc, ok := s.loadVisibleDocument(w, r)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -78,12 +79,12 @@ func (s *api) resolveDocumentDuplicate(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &body) {
 		return
 	}
-	doc, err := s.cfg.Documents.ResolveDuplicate(r.PathValue("id"), body.Action)
+	resolved, err := s.cfg.Documents.ResolveDuplicate(doc.ID, body.Action)
 	if err != nil {
 		writeDocError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"document": doc})
+	writeJSON(w, http.StatusOK, map[string]any{"document": resolved})
 }
 
 func (s *api) listDocumentRules(w http.ResponseWriter, _ *http.Request) {

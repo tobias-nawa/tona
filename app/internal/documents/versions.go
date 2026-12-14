@@ -280,14 +280,18 @@ func (s *Store) PreviewFileVersion(ctx context.Context, id string, versionNum, p
 		}
 		return s.Preview(ctx, id, renderer)
 	}
-	raw, fv, err := s.FileVersionBytes(id, versionNum)
+	fv, err := s.loadArchivedVersion(id, versionNum)
 	if err != nil {
 		return nil, err
 	}
 	if isPDFName(fv.OrigName) {
-		return s.renderHistoricalPDFPage(ctx, d, fv, histRenderReq{raw: raw, page: page, maxDim: maxDim}, renderer)
+		return s.renderHistoricalPDFPage(ctx, d, fv, histRenderReq{page: page, maxDim: maxDim}, renderer)
 	}
 	if mimeType, ok := safeRasterPreviewMime(fv.OrigName); ok {
+		raw, err := s.readFileRel(fv.StoredRelPath)
+		if err != nil {
+			return nil, err
+		}
 		if !validRasterBytes(mimeType, raw) {
 			return nil, ErrNoPreview
 		}
