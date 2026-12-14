@@ -387,14 +387,28 @@ void KolibriPrefillEngine::compute_nll(const int32_t* tokens, int n, int off, in
     const int need = std::min(m, n - 1 - off);
     if (need <= 0) return;
     const DevMat& out = w_.output();
-    const size_t vocab = h_.vocab;
+    const int vocab = static_cast<int>(h_.vocab);
+    const int d = static_cast<int>(h_.d);
+    const size_t w_sc_elems = w_sc_.bytes() / sizeof(__half);
+    const size_t tile_floats = q_.bytes() / sizeof(float);
     for (int t0 = 0; t0 < need; t0 += kNllSub) {
         const int cnt = std::min(kNllSub, need - t0);
-        const __half* xb = x16_.as<__half>() + static_cast<int64_t>(t0) * h_.d;
-        // Pass null scratch: vocab * d exceeds w_sc_, and cnt <= kNllSub <= 64 runs fused sequential-K ik_gemm.
-        dense_gemm({out.type, out.ptr(), out.row_bytes, static_cast<int>(out.out_rows), static_cast<int>(out.k)}, xb,
-                   logits_.as<float>(), cnt, s, nullptr);
-        const size_t bytes = static_cast<size_t>(cnt) * vocab * sizeof(float);
+        const NllStripPlan plan = plan_kolibri_nll_strips({vocab, d, cnt, w_sc_elems, tile_floats});
+        if (plan.row_tile <= 0) throw std::logic_error("CUDA kolibri1 prefill: NLL scratch too small");
+        const __half* xb = x16_.as<__half>() + static_cast<int64_t>(t0) * d;
+        // Tile w_.output() in row strips backed by w_sc_ so every quant type and shape uses dequant scratch.
+        for (int si = 0; si < plan.n_strips; ++si) {
+            const NllStripSlice sl = kolibri_nll_strip(vocab, plan.row_tile, out.row_bytes, si);
+            dense_gemm({out.type, out.ptr() + sl.byte_off, out.row_bytes, sl.rows, d}, xb, q_.as<float>(), cnt, s,
+                       w_sc_.as<__half>());
+            for (int b = 0; b < cnt; ++b) {
+                cuda_check(cudaMemcpyAsync(logits_.as<float>() + static_cast<int64_t>(b) * vocab + sl.row_off,
+                                           q_.as<float>() + static_cast<int64_t>(b) * sl.rows,
+                                           static_cast<size_t>(sl.rows) * sizeof(float), cudaMemcpyDeviceToDevice, s),
+                           "kolibri pf nll tile");
+            }
+        }
+        const size_t bytes = static_cast<size_t>(cnt) * static_cast<size_t>(vocab) * sizeof(float);
         cuda_check(cudaMemcpyAsync(h_logits_.as<float>(), logits_.raw(), bytes, cudaMemcpyDeviceToHost, s),
                    "kolibri pf nll d2h");
         cuda_check(cudaStreamSynchronize(s), "kolibri pf nll sync");

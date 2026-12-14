@@ -167,6 +167,51 @@ void test_sigmoid_raw_routing() {
     }
 }
 
+void test_nll_strip_tiling() {
+    // Standard Kolibri 1.1 shape (128000 x 2560, w_sc_ = 6144 * 2560 halves, q_ = 1024 * 6144 floats).
+    const NllStripPlan full = plan_kolibri_nll_strips({128000, 2560, 16, 6144ull * 2560, 1024ull * 6144});
+    EXPECT(full.row_tile == kKolibriNllRowTileCap);
+    EXPECT(full.n_strips == 32);
+    int covered = 0;
+    for (int s = 0; s < full.n_strips; ++s) {
+        const NllStripSlice sl = kolibri_nll_strip(128000, full.row_tile, 5120, s);
+        EXPECT(sl.row_off == covered);
+        EXPECT(sl.rows > 0 && sl.rows <= full.row_tile);
+        EXPECT(sl.byte_off == static_cast<int64_t>(sl.row_off) * 5120);
+        covered += sl.rows;
+    }
+    EXPECT(covered == 128000);
+    EXPECT(kolibri_nll_strip(128000, full.row_tile, 5120, full.n_strips).rows == 0);
+
+    // Odd vocab + non-multiple-of-64 d, bounded by w_sc_ capacity.
+    const NllStripPlan odd = plan_kolibri_nll_strips({513, 48, 16, 64ull * 48, 64ull * 64});
+    EXPECT(odd.row_tile == 64 && odd.n_strips == 9);
+    const NllStripSlice tail = kolibri_nll_strip(513, odd.row_tile, 192, 8);
+    EXPECT(tail.row_off == 512 && tail.rows == 1 && tail.byte_off == int64_t{512} * 192);
+
+    // Bounded by tile output scratch (floats / sub_toks).
+    const NllStripPlan y_lim = plan_kolibri_nll_strips({200, 32, 16, 1024ull * 32, 16ull * 15});
+    EXPECT(y_lim.row_tile == 15 && y_lim.n_strips == 14);
+
+    // Single strip when vocab fits below both scratch caps.
+    const NllStripPlan one = plan_kolibri_nll_strips({127, 40, 8, 512ull * 40, 2048});
+    EXPECT(one.row_tile == 127 && one.n_strips == 1);
+    const NllStripSlice s0 = kolibri_nll_strip(127, one.row_tile, 80, 0);
+    EXPECT(s0.row_off == 0 && s0.rows == 127 && s0.byte_off == 0);
+
+    // Invalid inputs and undersized scratch yield empty plans and slices.
+    EXPECT(plan_kolibri_nll_strips({0, 64, 16, 4096, 4096}).row_tile == 0);
+    EXPECT(plan_kolibri_nll_strips({128, 0, 16, 4096, 4096}).row_tile == 0);
+    EXPECT(plan_kolibri_nll_strips({128, 64, 0, 4096, 4096}).row_tile == 0);
+    EXPECT(plan_kolibri_nll_strips({128, 64, 16, 4096, 4096, 0}).row_tile == 0);
+    EXPECT(plan_kolibri_nll_strips({128, 64, 16, 63, 4096}).row_tile == 0);
+    EXPECT(plan_kolibri_nll_strips({128, 64, 16, 4096, 15}).row_tile == 0);
+    EXPECT(kolibri_nll_strip(0, 64, 128, 0).rows == 0);
+    EXPECT(kolibri_nll_strip(128, 0, 128, 0).rows == 0);
+    EXPECT(kolibri_nll_strip(128, 64, -1, 0).rows == 0);
+    EXPECT(kolibri_nll_strip(128, 64, 128, -1).rows == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -174,5 +219,6 @@ int main() {
         test_nvfp4_pack_matches_ref();
         test_kolibri_layout_and_plan();
         test_sigmoid_raw_routing();
+        test_nll_strip_tiling();
     });
 }

@@ -65,7 +65,9 @@ __device__ __forceinline__ float pf_reduce_rms(float ss, int d, float eps, float
         sm[0] = rsqrtf(t / (float)d + eps);
     }
     __syncthreads();
-    return sm[0];
+    const float out = sm[0];
+    __syncthreads();
+    return out;
 }
 
 __global__ void __launch_bounds__(256) k_kolibri_sandwich16(KolibriSandwichPfArgs a) {
