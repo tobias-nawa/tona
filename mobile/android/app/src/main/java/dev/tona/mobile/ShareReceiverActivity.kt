@@ -53,9 +53,7 @@ class ShareReceiverActivity : AppCompatActivity() {
     private val clearInFlight = AtomicInteger(0)
     private val stopGeneration = AtomicInteger(0)
     private lateinit var appGraph: TonaAppGraph
-    private val spoolViewModel: ShareSpoolViewModel by lazy {
-        ViewModelProvider(this)[ShareSpoolViewModel::class.java]
-    }
+    private lateinit var spoolViewModel: ShareSpoolViewModel
 
     internal var beforeExtractForTest: (() -> Unit)? = null
     internal var afterInitialBootstrapForTest: (suspend () -> Unit)? = null
@@ -90,6 +88,8 @@ class ShareReceiverActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         appGraph = TonaAppGraph.get(applicationContext)
+        // Initialize on Main so ViewModelStore is never touched from Dispatchers.IO during clearSpooledState.
+        spoolViewModel = ViewModelProvider(this)[ShareSpoolViewModel::class.java]
         val restoredUnlocked = savedInstanceState?.getBoolean(KEY_UNLOCKED, false) ?: false
         lifecycleScope.launch {
             appGraph.authRevokedEvents.collect { handleSessionRevoked() }
@@ -238,12 +238,13 @@ class ShareReceiverActivity : AppCompatActivity() {
             }
             itemsState.value = emptyList()
             loadingItemsState.value = false
+            val spool = spoolViewModel
+            val spoolDir = File(cacheDir, SPOOL_DIR_NAME)
             withContext(NonCancellable + Dispatchers.IO) {
                 if (activeExtract != null && activeExtract !== currentJob) {
                     activeExtract.join()
                 }
-                spoolViewModel.clearAndReset()
-                val spoolDir = File(cacheDir, SPOOL_DIR_NAME)
+                spool.clearAndReset()
                 if (spoolDir.exists()) spoolDir.deleteRecursively()
             }
         } finally {
