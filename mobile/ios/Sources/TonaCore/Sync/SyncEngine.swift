@@ -195,13 +195,19 @@ public actor SyncEngine {
             let generation = transportGeneration
             do {
                 _ = await drainShareInboxForActiveTransport()
-                guard isCurrentGeneration(generation) else { break }
-                lastErrorMessage = try await performSyncPass(using: activeTransport, generation: generation)
+                guard isCurrentGeneration(generation) else {
+                    if needsResync && transport != nil { continue }
+                    break
+                }
+                let passError = try await performSyncPass(using: activeTransport, generation: generation)
+                if isCurrentGeneration(generation) {
+                    lastErrorMessage = passError
+                }
             } catch {
                 if isCurrentGeneration(generation) {
                     lastErrorMessage = error.localizedDescription
+                    needsResync = false
                 }
-                needsResync = false
             }
         } while needsResync
 

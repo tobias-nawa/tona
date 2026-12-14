@@ -64,13 +64,20 @@ public final class SyncCoordinator: ObservableObject {
         }
     }
 
-    public func checkServerCompatibility(client: TonaClientProtocol, isDemoMode: Bool) async {
+    public func checkServerCompatibility(
+        client: TonaClientProtocol,
+        isDemoMode: Bool,
+        shouldCommit: @MainActor () -> Bool = { true }
+    ) async {
         guard !isDemoMode && !isUITesting else {
+            guard shouldCommit() else { return }
             compatibilityStatus = .compatible
             return
         }
         guard await syncEngine.isOnline else { return }
+        guard shouldCommit() else { return }
         guard let info = try? await client.fetchDevicesInfo() else { return }
+        guard shouldCommit() else { return }
         serverDevicesInfo = info
         let evaluated = APICompatibility.evaluateCompatibility(server: info.compatibilityInfo)
         if evaluated != compatibilityStatus {

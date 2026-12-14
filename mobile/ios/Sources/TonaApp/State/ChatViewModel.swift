@@ -340,6 +340,8 @@ public final class ChatViewModel: ObservableObject {
         generation: UInt64
     ) async {
         errorMessage = nil
+        let storeGen = await offlineStore.storeGeneration
+        guard !Task.isCancelled, generation == selectionGeneration else { return }
         var targetChatID: String?
         do {
             var current: ChatDetail
@@ -368,7 +370,7 @@ public final class ChatViewModel: ObservableObject {
             let stream = client.streamMessage(chatID: current.id, content: trimmed, attachments: attachments)
             for try await event in stream {
                 guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == current.id else { return }
-                handleStreamEvent(event, chatID: current.id)
+                await handleStreamEvent(event, chatID: current.id, storeGeneration: storeGen)
             }
 
             guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == current.id else { return }
@@ -377,6 +379,20 @@ public final class ChatViewModel: ObservableObject {
             streamBuffer.reset()
 
             await refreshAfterStream(chatID: current.id, generation: generation)
+        } catch let apiError as TonaAPIError where apiError.statusCode == 403 || apiError.statusCode == 404 {
+            guard !Task.isCancelled, generation == selectionGeneration else { return }
+            if let evictedID = targetChatID {
+                try? await offlineStore.evictChat(id: evictedID, expectedStoreGeneration: storeGen)
+                guard !Task.isCancelled, generation == selectionGeneration else { return }
+                chats.removeAll { $0.id == evictedID }
+                if activeChat?.id == evictedID {
+                    activeChat = nil
+                    widgets = []
+                }
+            }
+            isStreaming = false
+            streamBuffer.reset()
+            errorMessage = apiError.errorDescription ?? apiError.localizedDescription
         } catch {
             if Task.isCancelled || error is CancellationError {
                 return
@@ -429,7 +445,11 @@ public final class ChatViewModel: ObservableObject {
         chats = await offlineStore.cachedChats()
     }
 
-    private func handleStreamEvent(_ event: ChatStreamEvent, chatID: String) {
+    private func handleStreamEvent(
+        _ event: ChatStreamEvent,
+        chatID: String,
+        storeGeneration: UInt64
+    ) async {
         switch event {
         case let .start(meta):
             if meta.isLocalScope {
@@ -440,6 +460,7 @@ public final class ChatViewModel: ObservableObject {
                     streamBuffer.reset()
                     isStreaming = false
                 }
+                try? await offlineStore.evictChat(id: meta.id, expectedStoreGeneration: storeGeneration)
                 return
             }
             if let idx = chats.firstIndex(where: { $0.id == meta.id }) {

@@ -83,11 +83,35 @@ public final class AuthCoordinator: ObservableObject {
 
     public func verifySessionIfNeeded(
         isHostReachable: Bool,
-        offlineStore: OfflineWorkspaceStore? = nil
+        offlineStore: OfflineWorkspaceStore? = nil,
+        shouldCommit: @MainActor () -> Bool = { true }
     ) async -> Bool {
         guard !isDemoMode && isHostReachable else { return true }
-        if let ok = try? await client.verifySession(), !ok {
-            if let offlineStore {
+        let verifiedClient = client
+        let verifiedSession = (verifiedClient as? TonaHTTPClient)?.currentSession ?? sessionStore.load()
+        let verifiedBaseURL = verifiedSession?.baseURL.absoluteString
+        let verifiedDeviceID = verifiedSession?.deviceID
+        if let ok = try? await verifiedClient.verifySession(), !ok {
+            guard shouldCommit() else { return true }
+            if let verifiedBaseURL {
+                if let offlineStore {
+                    let cleared = await PairingPolicy.clearSessionAndWorkspaceIfMatching(
+                        sessionStore: sessionStore,
+                        offlineStore: offlineStore,
+                        expectedBaseURL: verifiedBaseURL,
+                        expectedDeviceID: verifiedDeviceID
+                    )
+                    guard cleared, shouldCommit() else { return true }
+                } else {
+                    let cleared = (try? sessionStore.clearIfMatching(
+                        baseURL: verifiedBaseURL,
+                        deviceID: verifiedDeviceID
+                    )) ?? false
+                    if !cleared && sessionStore.load() != nil {
+                        return true
+                    }
+                }
+            } else if let offlineStore {
                 await PairingPolicy.clearSessionAndWorkspace(
                     sessionStore: sessionStore,
                     offlineStore: offlineStore
@@ -95,6 +119,7 @@ public final class AuthCoordinator: ObservableObject {
             } else {
                 try? sessionStore.clear()
             }
+            guard shouldCommit() else { return true }
             showOnboarding = true
             return false
         }

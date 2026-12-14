@@ -140,9 +140,12 @@ public final class AppState: ObservableObject {
     public func tf(_ key: String, count: Int) -> String { L10n.count(key, count, language: language) }
 
     public func bootstrap() async {
+        let token = sessionTransitionToken
         await sync.preloadStore()
+        guard sessionTransitionToken == token else { return }
         if !isUITesting {
             let baseDir = await offlineStore.directoryURL
+            guard sessionTransitionToken == token else { return }
             Task.detached(priority: .utility) {
                 OfflineWorkspaceStore.pruneStaleShareStaging(baseDirectory: baseDir)
             }
@@ -155,23 +158,32 @@ public final class AppState: ObservableObject {
         }
 
         if !isDemoMode && auth.sessionStore.load() == nil {
+            guard sessionTransitionToken == token else { return }
             await handleAuthRevoked()
             return
         }
 
         if !isDemoMode {
             await sync.prepareLiveBootstrap(isDemoMode: false)
+            guard sessionTransitionToken == token else { return }
             if isHostReachable {
-                guard await auth.verifySessionIfNeeded(
+                let verified = await auth.verifySessionIfNeeded(
                     isHostReachable: true,
-                    offlineStore: offlineStore
-                ) else {
+                    offlineStore: offlineStore,
+                    shouldCommit: { [weak self] in
+                        self?.sessionTransitionToken == token
+                    }
+                )
+                guard sessionTransitionToken == token else { return }
+                guard verified else {
                     await handleAuthRevoked()
                     return
                 }
                 await checkServerCompatibility()
+                guard sessionTransitionToken == token else { return }
             }
         }
+        guard sessionTransitionToken == token else { return }
         await refreshAll()
     }
 
@@ -185,7 +197,14 @@ public final class AppState: ObservableObject {
     }
 
     public func checkServerCompatibility() async {
-        await sync.checkServerCompatibility(client: auth.client, isDemoMode: isDemoMode)
+        let token = sessionTransitionToken
+        await sync.checkServerCompatibility(
+            client: auth.client,
+            isDemoMode: isDemoMode,
+            shouldCommit: { [weak self] in
+                self?.sessionTransitionToken == token
+            }
+        )
     }
 
     public func dismissCompatibilityBanner() {

@@ -182,6 +182,26 @@ public enum PairingPolicy: Sendable {
         try? await offlineStore.reset()
     }
 
+    /// Clears persisted credentials and wipes the local offline workspace only when the stored
+    /// session still matches the expected host and device identity.
+    @discardableResult
+    public static func clearSessionAndWorkspaceIfMatching(
+        sessionStore: SessionStoreProtocol,
+        offlineStore: OfflineWorkspaceStore,
+        expectedBaseURL: String,
+        expectedDeviceID: String?
+    ) async -> Bool {
+        let cleared = (try? sessionStore.clearIfMatching(
+            baseURL: expectedBaseURL,
+            deviceID: expectedDeviceID
+        )) ?? false
+        if !cleared && sessionStore.load() != nil {
+            return false
+        }
+        try? await offlineStore.reset()
+        return true
+    }
+
     /// Wipes local credentials and offline workspace immediately, then fires best-effort
     /// server-side revocation in a detached task bounded by `revocationTimeoutNanoseconds`.
     @discardableResult

@@ -276,19 +276,36 @@ public struct ChatView: View {
         }
     }
 
+    @ViewBuilder
+    private func composerBanners(online: Bool, hasErrorBanner: Bool) -> some View {
+        if let errorMessage = chatVM.errorMessage, !errorMessage.isEmpty {
+            InlineErrorBanner(
+                message: errorMessage,
+                dismissLabel: appState.t("common.dismiss"),
+                accessibilityID: "chat.errorBanner",
+                onDismiss: { chatVM.errorMessage = nil }
+            )
+            .frame(maxWidth: 712)
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+        }
+        if !online {
+            HostOnlyNoticeBanner(
+                message: appState.t("hostOnly.notice"),
+                accessibilityID: "chat.hostOnlyBanner"
+            )
+            .frame(maxWidth: 712)
+            .padding(.horizontal, 12)
+            .padding(.top, hasErrorBanner ? 2 : 8)
+        }
+    }
+
     private func composerDock(palette: TonaPalette) -> some View {
         let online = appState.isHostReachable
         let canSend = online && !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !chatVM.isStreaming
+        let hasErrorBanner = !(chatVM.errorMessage ?? "").isEmpty
         return VStack(spacing: 6) {
-            if !online {
-                HostOnlyNoticeBanner(
-                    message: appState.t("hostOnly.notice"),
-                    accessibilityID: "chat.hostOnlyBanner"
-                )
-                .frame(maxWidth: 712)
-                .padding(.horizontal, 12)
-                .padding(.top, 8)
-            }
+            composerBanners(online: online, hasErrorBanner: hasErrorBanner)
 
             HStack(spacing: 4) {
                 Button {
@@ -352,7 +369,7 @@ public struct ChatView: View {
             .shadow(color: Color.black.opacity(scheme == .dark ? 0.32 : 0.04), radius: 6, y: 2)
             .frame(maxWidth: 712)
             .padding(.horizontal, 12)
-            .padding(.top, online ? 8 : 2)
+            .padding(.top, (online && !hasErrorBanner) ? 8 : 2)
             .padding(.bottom, 10)
         }
         .background(palette.sheet)

@@ -143,3 +143,53 @@ public struct TonaToastView: View {
             .padding(.horizontal, 16)
     }
 }
+
+public struct InlineErrorBanner: View {
+    public let message: String
+    public let dismissLabel: String
+    public let accessibilityID: String
+    public let onDismiss: () -> Void
+
+    @Environment(\.colorScheme) private var scheme
+
+    public init(
+        message: String,
+        dismissLabel: String,
+        accessibilityID: String = "inline.errorBanner",
+        onDismiss: @escaping () -> Void
+    ) {
+        self.message = message
+        self.dismissLabel = dismissLabel
+        self.accessibilityID = accessibilityID
+        self.onDismiss = onDismiss
+    }
+
+    public var body: some View {
+        let palette = TonaPalette.forScheme(scheme)
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(TonaFont.footnote(weight: .semibold))
+                .foregroundStyle(palette.danger)
+            Text(message)
+                .font(TonaFont.footnote())
+                .foregroundStyle(palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 6)
+            Button(dismissLabel, action: onDismiss)
+                .font(TonaFont.caption(weight: .semibold))
+                .foregroundStyle(palette.muted)
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("\(accessibilityID).dismiss")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(palette.surface)
+        .overlay(
+            RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous)
+                .stroke(palette.danger.opacity(0.45), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(accessibilityID)
+    }
+}

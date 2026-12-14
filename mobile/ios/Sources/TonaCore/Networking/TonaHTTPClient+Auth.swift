@@ -6,13 +6,21 @@ import Foundation
 import FoundationNetworking
 #endif
 
+/// Outcome of a silent `/api/auth` device-token refresh attempt following HTTP 401.
+internal enum AuthRefreshOutcome: Sendable {
+    case refreshed(PairedSession)
+    case revoked
+    case transientFailure(Error)
+    case detached
+}
+
 /// Coalesces concurrent 401 silent-refresh requests onto a single in-flight `/api/auth` Task.
 internal actor AuthRefreshCoordinator {
-    private var inFlightTask: Task<PairedSession?, Never>?
+    private var inFlightTask: Task<AuthRefreshOutcome, Never>?
 
     func refresh(
-        using operation: @escaping @Sendable () async -> PairedSession?
-    ) async -> PairedSession? {
+        using operation: @escaping @Sendable () async -> AuthRefreshOutcome
+    ) async -> AuthRefreshOutcome {
         if let existing = inFlightTask {
             return await existing.value
         }
@@ -30,22 +38,22 @@ extension TonaHTTPClient {
     internal func attemptSilentDeviceTokenRefresh(
         failedCookie: String,
         failedAuthorization: String?
-    ) async -> PairedSession? {
-        guard !isDetached else { return nil }
+    ) async -> AuthRefreshOutcome {
+        guard !isDetached else { return .detached }
         return await refreshCoordinator.refresh { [weak self] in
-            guard let self, !self.isDetached else { return nil }
+            guard let self, !self.isDetached else { return .detached }
             let latest = self.currentSession
             let latestAuth = latest.deviceToken.flatMap { $0.isEmpty ? nil : "Bearer \($0)" }
             if (!latest.cookieHeader.isEmpty && latest.cookieHeader != failedCookie)
                 || (latestAuth != nil && latestAuth != failedAuthorization) {
-                return latest
+                return .refreshed(latest)
             }
             return await self.performDeviceTokenRefresh(snapshot: latest)
         }
     }
 
-    private func performDeviceTokenRefresh(snapshot: PairedSession) async -> PairedSession? {
-        guard !isDetached else { return nil }
+    private func performDeviceTokenRefresh(snapshot: PairedSession) async -> AuthRefreshOutcome {
+        guard !isDetached else { return .detached }
         let expectedBase = snapshot.baseURL.absoluteString
         let expectedDevice = snapshot.deviceID
         guard let deviceToken = snapshot.deviceToken, !deviceToken.isEmpty else {
@@ -56,7 +64,7 @@ extension TonaHTTPClient {
                     await handler()
                 }
             }
-            return nil
+            return isDetached ? .detached : .revoked
         }
         let endpoint = snapshot.baseURL.appendingPathComponent("api/auth")
         var body: [String: String] = [
@@ -66,24 +74,29 @@ extension TonaHTTPClient {
         if let deviceName = snapshot.deviceName, !deviceName.isEmpty {
             body["device_name"] = deviceName
         }
-        guard let (data, http, usedURL) = try? await Self.postPairingRequest(
-            endpoint: endpoint,
-            origin: origin,
-            body: body,
-            urlSession: urlSession
-        ) else {
-            return nil
+        let data: Data
+        let http: HTTPURLResponse
+        let usedURL: URL
+        do {
+            (data, http, usedURL) = try await Self.postPairingRequest(
+                endpoint: endpoint,
+                origin: origin,
+                body: body,
+                urlSession: urlSession
+            )
+        } catch {
+            return isDetached ? .detached : .transientFailure(error)
         }
-        guard !isDetached else { return nil }
+        guard !isDetached else { return .detached }
         if http.statusCode == 401 || http.statusCode == 403 {
             let cleared = clearStoredSession(expectedBaseURL: expectedBase, expectedDeviceID: expectedDevice)
             if cleared, !isDetached, let handler = authRevokedHandler() {
                 await handler()
             }
-            return nil
+            return isDetached ? .detached : .revoked
         }
         guard (200...299).contains(http.statusCode) else {
-            return nil
+            return .transientFailure(TonaAPIError.decode(statusCode: http.statusCode, data: data))
         }
         let newCookie = Self.extractCookie(from: http, url: usedURL)
         let decoded = try? JSONDecoder().decode(PairExchangeResponse.self, from: data)
@@ -97,7 +110,10 @@ extension TonaHTTPClient {
             expectedBaseURL: expectedBase,
             expectedDeviceID: expectedDevice
         )
-        return stored ? updated : nil
+        if isDetached || !stored {
+            return .detached
+        }
+        return .refreshed(updated)
     }
 
     internal static func postPairingRequest(
