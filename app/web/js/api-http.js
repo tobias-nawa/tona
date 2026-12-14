@@ -63,12 +63,13 @@ export async function postRaw(path, body, contentType = "application/octet-strea
   return res.json();
 }
 
-export async function postForm(path, form) {
+export async function postForm(path, form, signal) {
   const res = await fetch(path, {
     method: "POST",
     headers: { "X-Tona-App": "1" },
     credentials: "same-origin",
     body: form,
+    signal,
   });
   if (!res.ok) {
     throw await errorOf(res);

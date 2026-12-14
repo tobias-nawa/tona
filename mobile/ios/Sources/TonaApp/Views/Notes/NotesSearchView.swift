@@ -89,6 +89,7 @@ public struct NotesSearchView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .navigationDestination(for: String.self) { path in
                 NoteDetailView(notePath: path)
+                    .id(path)
             }
             .onChange(of: query) { _, newValue in
                 workspaceVM.scheduleSearch(newValue, isOnline: appState.isHostReachable)

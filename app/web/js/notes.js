@@ -209,6 +209,7 @@ export class Notes {
     try {
       const page = await api.page(path);
       if (seq !== this.loadSeq) return;
+      if (this.page?.path !== page.path) this.dictate?.cancel();
       this.page = page;
       this.dirty = false;
       this.editing = editing;
@@ -229,6 +230,7 @@ export class Notes {
   clear() {
     this.loadSeq += 1;
     this.versionsSeq += 1;
+    this.dictate?.cancel();
     this.versionHistory.reset();
     this.page = null;
     this.dirty = false;
@@ -327,6 +329,7 @@ export class Notes {
   }
 
   edited() {
+    if (!this.page) return;
     this.dirty = $("note-editor").value !== this.page.text;
     this.mode();
   }

@@ -43,7 +43,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -92,8 +91,8 @@ fun TodoDetailScreen(
     var lastCommittedTitle by rememberSaveable(item.id) { mutableStateOf(item.title) }
     var titleFocused by remember(item.id) { mutableStateOf(false) }
     var deleted by remember(item.id) { mutableStateOf(false) }
-    val latestItem by rememberUpdatedState(item)
-    val latestDraft by rememberUpdatedState(titleDraft)
+    val latestItemRef = remember(item.id) { mutableStateOf(item) }.apply { value = item }
+    val latestDraftRef = remember(item.id) { mutableStateOf(titleDraft) }.apply { value = titleDraft }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     LaunchedEffect(item.id, item.title) {
@@ -105,10 +104,11 @@ fun TodoDetailScreen(
 
     fun commitTitleIfChanged() {
         if (deleted) return
-        val trimmed = latestDraft.trim()
-        if (trimmed.isNotEmpty() && trimmed != latestItem.title && trimmed != lastCommittedTitle) {
+        val currentItem = latestItemRef.value
+        val trimmed = latestDraftRef.value.trim()
+        if (trimmed.isNotEmpty() && trimmed != currentItem.title && trimmed != lastCommittedTitle) {
             lastCommittedTitle = trimmed
-            viewModel.updateTodo(latestItem.copy(title = trimmed))
+            viewModel.updateTodo(currentItem.copy(title = trimmed))
         }
     }
 

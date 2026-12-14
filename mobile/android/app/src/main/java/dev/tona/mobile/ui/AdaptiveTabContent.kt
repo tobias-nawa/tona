@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -114,27 +115,31 @@ private fun TodosTabPane(
             TodosScreen(state = state, viewModel = viewModel, modifier = Modifier.weight(1f))
             if (detail != null) {
                 VerticalDivider(color = colors.line)
-                TodoDetailScreen(
-                    item = detail,
-                    availableLists = availableLists,
-                    showBack = false,
-                    hostOnlyDisabled = state.hostOnlyActionsDisabled,
-                    viewModel = viewModel,
-                    onJumpSource = onJumpSource,
-                    modifier = Modifier.weight(1f),
-                )
+                key(detail.id) {
+                    TodoDetailScreen(
+                        item = detail,
+                        availableLists = availableLists,
+                        showBack = false,
+                        hostOnlyDisabled = state.hostOnlyActionsDisabled,
+                        viewModel = viewModel,
+                        onJumpSource = onJumpSource,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     } else if (detail != null) {
-        TodoDetailScreen(
-            item = detail,
-            availableLists = availableLists,
-            showBack = true,
-            hostOnlyDisabled = state.hostOnlyActionsDisabled,
-            viewModel = viewModel,
-            onJumpSource = onJumpSource,
-            modifier = modifier,
-        )
+        key(detail.id) {
+            TodoDetailScreen(
+                item = detail,
+                availableLists = availableLists,
+                showBack = true,
+                hostOnlyDisabled = state.hostOnlyActionsDisabled,
+                viewModel = viewModel,
+                onJumpSource = onJumpSource,
+                modifier = modifier,
+            )
+        }
     } else {
         TodosScreen(state = state, viewModel = viewModel, modifier = modifier)
     }

@@ -38,6 +38,7 @@ export class NotesChat {
     this.controller = null;
     this.bubble = null;
     this.pendingText = "";
+    this.resetGen = 0;
     this.coalescer = createStreamCoalescer(() => this.flushDelta());
     $("note-chat-form").addEventListener("submit", (ev) => {
       ev.preventDefault();
@@ -60,11 +61,18 @@ export class NotesChat {
   }
 
   async load() {
+    const gen = this.resetGen;
     try {
       const { messages } = await api.chat();
+      if (gen !== this.resetGen) {
+        return;
+      }
       this.list.replaceChildren(...messages.map((m) => this.node(m)).filter(Boolean));
       this.pinner.pin();
     } catch (err) {
+      if (gen !== this.resetGen) {
+        return;
+      }
       this.notice(err.message);
     }
   }
@@ -114,11 +122,24 @@ export class NotesChat {
   }
 
   async reset() {
+    const gen = ++this.resetGen;
+    this.controller?.abort();
+    this.controller = null;
+    this.coalescer.cancel();
+    this.bubble = null;
+    this.pendingText = "";
+    this.busy(false);
     try {
       await api.chatReset();
+      if (gen !== this.resetGen) {
+        return;
+      }
       this.list.replaceChildren();
       this.notice("");
     } catch (err) {
+      if (gen !== this.resetGen) {
+        return;
+      }
       this.notice(err.message);
     }
   }
@@ -138,22 +159,32 @@ export class NotesChat {
     if (!text || this.controller) {
       return;
     }
+    const gen = ++this.resetGen;
+    const controller = new AbortController();
     this.input.value = "";
     this.hasText();
     this.notice("");
     this.list.append(el("li", "you", text));
     this.bubble = null;
     this.pendingText = "";
-    this.controller = new AbortController();
+    this.controller = controller;
     this.busy(true);
     this.pinner.pin();
     try {
-      await stream("/api/notes/chat", { page: this.cb.page(), content: text }, this.controller.signal, (name, data) => this.event(name, data));
+      await stream("/api/notes/chat", { page: this.cb.page(), content: text }, controller.signal, (name, data) => {
+        if (gen !== this.resetGen || this.controller !== controller) {
+          return;
+        }
+        this.event(name, data);
+      });
     } catch (err) {
-      if (err.name !== "AbortError") {
+      if (gen === this.resetGen && this.controller === controller && err.name !== "AbortError") {
         this.notice(err.message);
       }
     } finally {
+      if (gen !== this.resetGen || this.controller !== controller) {
+        return;
+      }
       this.coalescer.flushNow();
       this.controller = null;
       this.busy(false);
