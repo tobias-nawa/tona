@@ -47,6 +47,8 @@ export class DictationController {
     this.state = "idle"; // idle | starting | recording | transcribing
     this.startedAt = 0;
     this.timer = 0;
+    this.seq = 0;
+    this.abortController = null;
     this.wire();
   }
 
@@ -75,17 +77,24 @@ export class DictationController {
     if (this.state !== "idle") {
       return;
     }
+    const seq = ++this.seq;
+    this.abortController?.abort();
+    this.abortController = null;
     this.onError?.("");
     this.state = "starting";
     this.paint();
     try {
       await this.recorder.start();
     } catch (err) {
-      if (this.state === "starting") {
+      if (seq === this.seq && this.state === "starting") {
         this.state = "idle";
         this.paint();
         this.onError?.(err.message || t("audio.err_start_recording"));
       }
+      return;
+    }
+    if (seq !== this.seq) {
+      this.recorder.cancel();
       return;
     }
     if (this.state !== "starting") {
@@ -103,12 +112,22 @@ export class DictationController {
     if (this.state !== "recording") {
       return;
     }
+    const seq = ++this.seq;
+    this.abortController?.abort();
+    const controller = new AbortController();
+    this.abortController = controller;
     clearInterval(this.timer);
     this.state = "transcribing";
     this.paint();
     try {
       const file = await this.recorder.stop();
-      const res = await audioApi.transcribe(file, { diarize: false });
+      if (seq !== this.seq) {
+        return;
+      }
+      const res = await audioApi.transcribe(file, { diarize: false, signal: controller.signal });
+      if (seq !== this.seq) {
+        return;
+      }
       const text = (res && res.text) || "";
       if (!text.trim()) {
         this.onError?.(t("audio.no_speech"));
@@ -116,14 +135,26 @@ export class DictationController {
         insertAtCursor(this.target, text);
       }
     } catch (err) {
+      if (seq !== this.seq || err?.name === "AbortError") {
+        return;
+      }
       this.onError?.(err.message || t("audio.err_transcribe"));
     } finally {
+      if (this.abortController === controller) {
+        this.abortController = null;
+      }
+      if (seq !== this.seq) {
+        return;
+      }
       this.state = "idle";
       this.paint();
     }
   }
 
   cancel() {
+    this.seq += 1;
+    this.abortController?.abort();
+    this.abortController = null;
     clearInterval(this.timer);
     this.recorder.cancel();
     this.state = "idle";

@@ -94,7 +94,7 @@ export const modelsApi = {
 
 // Audio dictation and recording transcription (#47).
 export const audioApi = {
-  transcribe(file, { language = "", diarize = false } = {}) {
+  transcribe(file, { language = "", diarize = false, signal } = {}) {
     const form = new FormData();
     form.append("response_format", "verbose_json");
     if (language) {
@@ -104,7 +104,7 @@ export const audioApi = {
       form.append("diarize", "true");
     }
     form.append("file", file, file.name || "recording.wav");
-    return postForm("/api/audio/transcriptions", form);
+    return postForm("/api/audio/transcriptions", form, signal);
   },
 };
 

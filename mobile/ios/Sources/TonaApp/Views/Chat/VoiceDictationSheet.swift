@@ -17,6 +17,8 @@ public struct VoiceDictationSheet: View {
     @State private var isTranscribing = false
     @State private var capturedWAVData: Data?
     @State private var errorMessage: String?
+    @State private var transcribeTask: Task<Void, Never>?
+    @State private var isDismissed = false
 
     public var body: some View {
         let palette = TonaPalette.forScheme(scheme)
@@ -51,8 +53,7 @@ public struct VoiceDictationSheet: View {
 
             HStack(spacing: 10) {
                 Button(appState.t("common.cancel")) {
-                    capturedWAVData = nil
-                    recorder.cancel()
+                    cancelAndCleanup()
                     dismiss()
                 }
                 .buttonStyle(TonaSecondaryButtonStyle())
@@ -78,7 +79,11 @@ public struct VoiceDictationSheet: View {
         .padding(20)
         .background(palette.sheet.ignoresSafeArea())
         .task {
+            guard !isDismissed else { return }
             _ = await recorder.startRecording()
+            if Task.isCancelled || isDismissed {
+                recorder.cancel()
+            }
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .background {
@@ -86,7 +91,7 @@ public struct VoiceDictationSheet: View {
             }
         }
         .onDisappear {
-            recorder.cancel()
+            cancelAndCleanup()
         }
     }
 
@@ -121,11 +126,28 @@ public struct VoiceDictationSheet: View {
         return recorder.errorMessage
     }
 
+    private func cancelAndCleanup() {
+        isDismissed = true
+        transcribeTask?.cancel()
+        transcribeTask = nil
+        capturedWAVData = nil
+        recorder.cancel()
+    }
+
     private func finishAndTranscribe() {
+        guard !isDismissed else { return }
         isTranscribing = true
         errorMessage = nil
-        Task {
-            guard let wavData = await recorder.stopAndReadWAV(), !wavData.isEmpty else {
+        transcribeTask?.cancel()
+        transcribeTask = Task {
+            defer {
+                if !Task.isCancelled, !isDismissed {
+                    transcribeTask = nil
+                }
+            }
+            let wavData = await recorder.stopAndReadWAV()
+            guard !Task.isCancelled, !isDismissed else { return }
+            guard let wavData, !wavData.isEmpty else {
                 errorMessage = appState.t("voice.recordingFailed")
                 isTranscribing = false
                 return
@@ -136,13 +158,20 @@ public struct VoiceDictationSheet: View {
     }
 
     private func retryTranscription() {
+        guard !isDismissed else { return }
         guard let wavData = capturedWAVData, !wavData.isEmpty else {
             errorMessage = appState.t("voice.recordingFailed")
             return
         }
         isTranscribing = true
         errorMessage = nil
-        Task {
+        transcribeTask?.cancel()
+        transcribeTask = Task {
+            defer {
+                if !Task.isCancelled, !isDismissed {
+                    transcribeTask = nil
+                }
+            }
             await transcribe(wavData)
         }
     }
@@ -150,10 +179,13 @@ public struct VoiceDictationSheet: View {
     private func transcribe(_ wavData: Data) async {
         do {
             let text = try await chatVM.transcribeWAV(wavData, language: appState.language)
+            guard !Task.isCancelled, !isDismissed else { return }
             capturedWAVData = nil
+            isTranscribing = false
             onTranscribed(text)
             dismiss()
         } catch {
+            guard !Task.isCancelled, !isDismissed else { return }
             errorMessage = error.localizedDescription
             isTranscribing = false
         }

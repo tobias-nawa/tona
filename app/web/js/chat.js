@@ -107,32 +107,28 @@ export class ChatView {
 
   // autoSummarizeAndRetry summarizes earlier turns in the background once and retries the pending message.
   async autoSummarizeAndRetry(pending) {
-    if (this.compacting || this.activeChatId !== pending.id) {
-      return;
-    }
+    if (this.compacting || this.activeChatId !== pending.id) return;
+    const gen = this.switchGen;
     this.compacting = true;
     this.notice("");
     this.recovery.showSummarizing();
     this.cb.onStreaming?.(true);
     try {
       await api.compact(pending.id);
-      if (this.activeChatId !== pending.id) {
-        return;
-      }
+      if (gen !== this.switchGen || this.activeChatId !== pending.id) return;
       await this.cb.reload(pending.id);
+      if (gen !== this.switchGen || this.activeChatId !== pending.id) return;
       this.recovery.hide();
       this.compacting = false;
       await this.sendContent(pending.content, pending.attachments, { autoSummarized: true });
     } catch {
       this.compacting = false;
-      this.cb.onStreaming?.(false);
-      if (this.activeChatId === pending.id) {
-        this.recovery.showTooLong();
-      }
+      if (!this.controller) this.cb.onStreaming?.(false);
+      if (gen === this.switchGen && this.activeChatId === pending.id) this.recovery.showTooLong();
     } finally {
       if (this.compacting) {
         this.compacting = false;
-        this.cb.onStreaming?.(false);
+        if (!this.controller) this.cb.onStreaming?.(false);
       }
     }
   }
