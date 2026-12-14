@@ -385,6 +385,8 @@ func syncErrText(err error) string {
 		return "todo not found"
 	case errors.Is(err, todos.ErrInvalid):
 		return "invalid todo data"
+	case errors.Is(err, todos.ErrTooMany):
+		return "maximum number of todos reached"
 	case errors.Is(err, notes.ErrChanged):
 		return "linked note changed"
 	default:

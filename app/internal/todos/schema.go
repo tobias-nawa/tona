@@ -65,6 +65,8 @@ func ValidClientID(id string) bool {
 var (
 	// ErrNotFound is returned when a todo ID cannot be resolved.
 	ErrNotFound = errors.New("todo not found")
+	// ErrExists is returned when creating a todo whose ID already exists.
+	ErrExists = errors.New("todo already exists")
 	// ErrInvalid is returned for malformed titles, lists, dates, or scopes.
 	ErrInvalid = errors.New("invalid todo")
 	// ErrLocalHidden is returned when a caller tries to access a local-scoped source from shared Todos.
@@ -274,6 +276,13 @@ func (s *Store) SetNow(fn func() time.Time) {
 	s.now = fn
 }
 
+// SetMaxTodos overrides the active todo limit (values <= 0 restore MaxTodos).
+func (s *Store) SetMaxTodos(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.maxTodos = n
+}
+
 // Close checkpoints WAL and closes the underlying SQLite database.
 func (s *Store) Close() error {
 	s.mu.Lock()
@@ -321,6 +330,17 @@ func normalizeScope(raw string) (string, error) {
 		return ScopeShared, nil
 	case ScopeLocal:
 		return ScopeLocal, nil
+	default:
+		return "", ErrInvalid
+	}
+}
+
+func normalizeCreateSourceKind(raw string) (string, error) {
+	switch strings.TrimSpace(raw) {
+	case "", SourceManual:
+		return SourceManual, nil
+	case SourceAI:
+		return SourceAI, nil
 	default:
 		return "", ErrInvalid
 	}
