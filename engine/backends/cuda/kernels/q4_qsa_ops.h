@@ -11,6 +11,7 @@
 
 #include "backends/cuda/kernels/attn.h"
 #include "backends/cuda/kernels/ops.h"
+#include "backends/cuda/kernels/q4_idx_ring.h"
 
 namespace tona::cuda::kern {
 
@@ -53,13 +54,14 @@ struct QsaIdxUpdateArgs {
     const float* k_norm;     // [idim]
     const double* inv_freq;  // [rope_dims / 2]
     const StepParams* step;
-    float* raw_ring;  // [blk, idim]
+    float* raw_ring;  // [ring_cap, idim] (defaults to blk when ring_cap <= 0)
     float* pool;      // [max_blocks, idim]
     int idim;
     int blk;
     int rope_dims;
     float mscale;
     float eps;
+    int ring_cap = 0;
 };
 
 // Sequential raw indexer key ring update + block pooling + RMSNorm + RoPE (1 block of 128 threads, bit-exact).
@@ -69,23 +71,22 @@ static __global__ void k_qsa_idx_update(QsaIdxUpdateArgs a) {
     __shared__ float s_x[256];
     const int pos0 = a.step->pos;
     const int nb = a.step->nb;
+    const int cap = q4_idx_effective_cap(a.blk, a.ring_cap);
     for (int b = 0; b < nb; ++b) {
         const int pos = pos0 + b;
-        const int rslot = pos % a.blk;
-        a.raw_ring[rslot * a.idim + tid] = a.raw_in[static_cast<int64_t>(b) * a.idim + tid];
+        a.raw_ring[static_cast<int64_t>(pos % cap) * a.idim + tid] = a.raw_in[static_cast<int64_t>(b) * a.idim + tid];
         __syncthreads();
         if ((pos + 1) % a.blk == 0) {
+            const int b0 = pos + 1 - a.blk;
             float avg = 0.0f;
-            for (int m = 0; m < a.blk; ++m) avg += a.raw_ring[m * a.idim + tid];
+            for (int m = 0; m < a.blk; ++m) avg += a.raw_ring[static_cast<int64_t>((b0 + m) % cap) * a.idim + tid];
             s_x[tid] = avg / static_cast<float>(a.blk);
             __syncthreads();
             const float inv = q4_blk_rms_inv(s_x, a.idim, a.eps);
             s_x[tid] = s_x[tid] * inv * (a.k_norm ? a.k_norm[tid] : 1.0f);
             __syncthreads();
-            const int b0 = pos + 1 - a.blk;
             q4_rope_vec(s_x, a.inv_freq, a.rope_dims, b0, a.mscale);
-            const int blk_id = b0 / a.blk;
-            a.pool[static_cast<int64_t>(blk_id) * a.idim + tid] = s_x[tid];
+            a.pool[static_cast<int64_t>(b0 / a.blk) * a.idim + tid] = s_x[tid];
             __syncthreads();
         }
     }

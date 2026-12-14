@@ -264,8 +264,7 @@ void DFlashPass::layer_attn(Dispatch& d, const Layer& L, const DFlashSlot& slot,
     const NormRopeParams kp{(uint32_t)hd_, (uint32_t)hd_, (uint32_t)hd_, (uint32_t)n_kv_, kvd, eps_};
     d.run("norm_rope", {dq_, w_.vec(L.q_norm), cs_blk_}, qp, n1((uint64_t)nb * n_head_), n1(256));
     d.run("norm_rope", {dk_, w_.vec(L.k_norm), cs_blk_}, kp, n1((uint64_t)nb * n_kv_), n1(256));
-    const uint32_t n_tot_max = (uint32_t)(n_swa_ > 0 ? std::min<int64_t>(pos, n_swa_) : pos) + (uint32_t)nb;
-    const uint32_t ps = dflash_part_size(n_tot_max), parts = (n_tot_max + ps - 1) / ps;
+    const uint32_t parts = dflash_max_parts((uint32_t)pos, (uint32_t)nb, (uint32_t)n_swa_);
     const uint32_t sink = L.attn_sinks ? 1u : 0u;
     const float scale = 1.0f / std::sqrt((float)hd_);
     const DFlashAttnParams ap{(uint32_t)n_head_, (uint32_t)n_kv_, (uint32_t)hd_, (uint32_t)pos, (uint32_t)nb,

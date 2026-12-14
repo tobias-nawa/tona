@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/kernels/q4_idx_ring.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_seq.h"
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
@@ -23,7 +24,8 @@ namespace tona::cuda {
 struct Q4MtpSlot {
     DevBuf kv_k;
     DevBuf kv_v;
-    DevBuf idx_raw;
+    DevBuf idx_raw;        // [idx_raw_ring_cap, idx_dim] f32
+    DevBuf idx_raw_saved;  // [idx_raw_ring_cap, idx_dim] f32
     DevBuf idx_pool;
     DevBuf hlast;        // [n_hc * d] f32
     DevBuf hlast_saved;  // [n_hc * d] f32
@@ -43,6 +45,7 @@ public:
     __half* slot_kv_v(int slot) { return slots_[slot].kv_v.as<__half>(); }
     float* slot_idx_raw(int slot) { return slots_[slot].idx_raw.as<float>(); }
     float* slot_idx_pool(int slot) { return slots_[slot].idx_pool.as<float>(); }
+    int idx_raw_ring_cap() const { return idx_raw_ring_cap_; }
     const float* prefill_h0(int slot, int64_t pos0) const {
         const Q4MtpSlot& sl = slots_[slot];
         return (pos0 > 0 && sl.trk.hlast_pos == pos0 - 1) ? sl.hlast.as<float>() : nullptr;
@@ -80,6 +83,7 @@ private:
     Hparams h_;
     Q4SeqLayout layout_;
     int64_t max_ctx_ = 0;
+    int idx_raw_ring_cap_ = kern::kQ4MtpIdxRingMin;
     bool use_graphs_ = true;
     bool full_head_ = false;
     bool keep_mlog_ = false;

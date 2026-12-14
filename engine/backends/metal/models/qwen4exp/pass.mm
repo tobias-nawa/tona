@@ -218,12 +218,12 @@ void Pass::layer(id<MTLComputeCommandEncoder> enc, SeqState& st, const PassIn& i
 }
 
 void Pass::finish(id<MTLComputeCommandEncoder> enc, SeqState& st, const PassIn& in) {
-    const uint32_t hist = (h_.ple_conv - 1) * h_.ple_ngram;
+    const uint32_t ring_cap = ple_ring_cap(h_);
     if (in.n_batch > 0)
         for (int j = 0; j < in.n_batch; j++)
-            in.batch[j].st->live.start = (in.batch[j].st->live.start + in.batch[j].nb) % hist;
+            in.batch[j].st->live.start = ple_ring_slot(in.batch[j].st->live.start, (uint32_t)in.batch[j].nb, ring_cap);
     else
-        st.live.start = (st.live.start + in.nb) % hist;
+        st.live.start = ple_ring_slot(st.live.start, (uint32_t)in.nb, ring_cap);
     Dispatch d{enc, dev_};
     if (!in.logits.b && !in.mix_head) {
         if (pending_combine_) part(d, "gated_read"), hc_combine(d, in.nb), pending_combine_ = false;

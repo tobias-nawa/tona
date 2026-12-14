@@ -128,10 +128,15 @@ struct AttnGParams {
     uint nh, nkv, hd, ncells, parts, nb, qstride;
     float scale;
 };
-// Parts of the pass's last token, the one with the most cells: the grid's width for attend_gpart
+// Maximum partition count across tokens 0 .. p.nb - 1: attn_gpart_size(n) steps up at multiples of 2048
+// (n = 2048 -> 64 parts, n = 2049 -> 33 parts), so checking only the last token can under-dispatch earlier tokens.
 static inline uint attn_gparts_of(AttnGParams p) {
-    const uint n = p.ncells + p.nb - 1, s = attn_gpart_size(n);
-    return (n + s - 1) / s;
+    uint best = 0u;
+    for (uint t = 0u; t < p.nb; ++t) {
+        const uint n = p.ncells + t, s = attn_gpart_size(n), parts = (n + s - 1u) / s;
+        if (parts > best) best = parts;
+    }
+    return best;
 }
 
 // Mamba-2 block of nb tokens (kernels/mamba2.metal): in_proj rows [z | x B C | dt] of in_dim, conv channels ch
@@ -170,9 +175,13 @@ struct PickParams {
     uint rows, per, groups;  // rows of the head, rows per threadgroup, threadgroups (at most 256)
 };
 
+static inline uint ple_ring_cap(uint kconv, uint dil, uint bmax) { return (kconv > 1u ? kconv - 1u : 0u) * dil + bmax; }
+static inline uint ple_ring_slot(uint start, uint t, uint ring_cap) { return (start + t) % ring_cap; }
+static inline uint ple_ring_back_slot(uint cur, uint back, uint ring_cap) { return (cur + ring_cap - back) % ring_cap; }
+
 struct PleParams {
     uint d, hc, kconv, dil;  // stream width, streams, conv taps, dilation (n-gram order)
-    uint hist, start;        // ring of the last (kconv - 1) * dil normalized inputs; start = oldest
+    uint ring_cap, start;    // ring capacity ((kconv - 1) * dil + BMAX); start = next write slot
     uint nb;                 // tokens of the pass, in order
     float eps;
 };
@@ -182,6 +191,20 @@ TONA_CONST uint DF_ATTN_PARTS = 64;
 static inline uint dflash_part_size(uint n) {
     const uint s = ((n + DF_ATTN_PARTS - 1) / DF_ATTN_PARTS + 63) / 64 * 64;
     return s > 64 ? s : 64;
+}
+static inline uint dflash_attn_c0(uint pos, uint swa, uint t) {
+    const uint p_abs = pos + t;
+    return (swa > 0u && p_abs + 1u > swa) ? (p_abs + 1u - swa) : 0u;
+}
+static inline uint dflash_max_parts(uint pos, uint nb, uint swa) {
+    uint best = 0u;
+    for (uint t = 0u; t < nb; ++t) {
+        const uint c0 = dflash_attn_c0(pos, swa, t);
+        const uint n_tot = (pos > c0 ? (pos - c0) : 0u) + nb;
+        const uint ps = dflash_part_size(n_tot), parts = (n_tot + ps - 1u) / ps;
+        if (parts > best) best = parts;
+    }
+    return best;
 }
 
 struct DFlashTapParams {
@@ -285,6 +308,16 @@ TONA_CONST uint INK_ATTN_PARTS = 64;
 static inline uint ink_attn_part_size(uint n) {
     const uint s = ((n + INK_ATTN_PARTS - 1) / INK_ATTN_PARTS + 31) / 32 * 32;
     return s > 32 ? s : 32;
+}
+static inline uint ink_attn_max_parts(uint pos0, uint nb, uint win, uint local) {
+    uint best = 0u;
+    for (uint b = 0u; b < nb; ++b) {
+        const uint pos = pos0 + b;
+        const uint c0 = (local && pos + 1u > win) ? (pos + 1u - win) : 0u;
+        const uint n = pos - c0 + 1u, ps = ink_attn_part_size(n), parts = (n + ps - 1u) / ps;
+        if (parts > best) best = parts;
+    }
+    return best;
 }
 
 struct InklingAttnParams {

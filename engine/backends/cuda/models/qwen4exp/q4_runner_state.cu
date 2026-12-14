@@ -456,17 +456,24 @@ void Q4MtpEngine::on_save(int slot, cudaStream_t st) {
     Q4MtpSlot& sl = slots_[slot];
     cuda_check(cudaMemcpyAsync(sl.hlast_saved.raw(), sl.hlast.raw(), sl.hlast.bytes(), cudaMemcpyDeviceToDevice, st),
                "q4 mtp save");
+    cuda_check(
+        cudaMemcpyAsync(sl.idx_raw_saved.raw(), sl.idx_raw.raw(), sl.idx_raw.bytes(), cudaMemcpyDeviceToDevice, st),
+        "q4 mtp save idx_raw");
     sl.trk.on_save();
 }
 void Q4MtpEngine::on_load(int slot, int64_t snap_pos, cudaStream_t st) {
     Q4MtpSlot& sl = slots_[slot];
     cuda_check(cudaMemcpyAsync(sl.hlast.raw(), sl.hlast_saved.raw(), sl.hlast.bytes(), cudaMemcpyDeviceToDevice, st),
                "q4 mtp load");
+    cuda_check(
+        cudaMemcpyAsync(sl.idx_raw.raw(), sl.idx_raw_saved.raw(), sl.idx_raw.bytes(), cudaMemcpyDeviceToDevice, st),
+        "q4 mtp load idx_raw");
     sl.trk.on_load(snap_pos);
 }
 void Q4MtpEngine::on_unstash(int slot, cudaStream_t st) {
     Q4MtpSlot& sl = slots_[slot];
-    sl.idx_raw.zero(st), sl.hlast.zero(st), sl.hlast_saved.zero(st), sl.hout.zero(st);
+    sl.idx_raw.zero(st), sl.idx_raw_saved.zero(st);
+    sl.hlast.zero(st), sl.hlast_saved.zero(st), sl.hout.zero(st);
     sl.trk.on_unstash_reset();
 }
 void Q4MtpEngine::on_reset(int slot, cudaStream_t st) {

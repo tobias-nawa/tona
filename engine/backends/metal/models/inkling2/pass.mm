@@ -241,10 +241,8 @@ void Pass::attend_all(Dispatch& d, State& st, const PassIn& in, const Inkling2La
                                   INK_ATTN_PARTS,
                                   1.0f / std::sqrt((float)hd)};
         if (attn_splitk_ && !gemm_ && s.nb <= BMAX && hd == 128u) {
-            const uint32_t last_pos = (uint32_t)s.pos + (uint32_t)s.nb - 1u;
-            const uint32_t c0 = (L.local && last_pos + 1u > h_.window) ? (last_pos + 1u - h_.window) : 0u;
-            const uint32_t max_n = last_pos - c0 + 1u, ps = ink_attn_part_size(max_n);
-            const uint32_t max_parts = (max_n + ps - 1u) / ps;
+            const uint32_t max_parts =
+                ink_attn_max_parts((uint32_t)s.pos, (uint32_t)s.nb, h_.window, L.local ? 1u : 0u);
             d.run("inkling_attend_part", {qb, r_b, sb, rb, kvb, kb, vb, attn_part_}, p,
                   MTLSizeMake(max_parts, nkv, s.nb), n1(32ull * (nh / nkv)));
             bar(d);

@@ -258,7 +258,7 @@ void Runner::commit(int m) {
         @autoreleasepool {
             const double prepared = GpuGaps::enabled() ? GpuGaps::now() : 0;
             id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
-            restore_after(cb, s.st, m, nb, (m_.hp().ple_conv - 1) * m_.hp().ple_ngram);
+            restore_after(cb, s.st, m, nb, ple_ring_cap(m_.hp()));
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
             ComputeEncoderGuard enc_guard{enc};
             pass_.replay_dn(enc, s.st, m);
