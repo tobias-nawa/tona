@@ -4,25 +4,40 @@ package backup
 
 import (
 	"fmt"
-	"path"
 	"strings"
 )
 
 func isForbiddenArchiveEntry(name string) bool {
 	lower := strings.ToLower(name)
-	trimmedLower := strings.TrimRight(lower, ". ")
-	base := strings.TrimRight(path.Base(lower), ". ")
-	if trimmedLower == ConfigFilename || base == ConfigFilename ||
-		trimmedLower == PassphraseFilename || base == PassphraseFilename ||
-		trimmedLower == RemoteSecretsFilename || base == RemoteSecretsFilename {
+	segs := strings.Split(lower, "/")
+	for i, raw := range segs {
+		seg := strings.TrimRight(raw, ". ")
+		if seg == "" {
+			continue
+		}
+		if isForbiddenSegment(seg) {
+			return true
+		}
+		// Reject any directory segment ending in .db so an archive cannot pre-create
+		// a directory at sync.db, todos.db, or any SQLite database path.
+		if i < len(segs)-1 && strings.HasSuffix(seg, ".db") {
+			return true
+		}
+	}
+	return false
+}
+
+func isForbiddenSegment(seg string) bool {
+	switch seg {
+	case ConfigFilename, PassphraseFilename, RemoteSecretsFilename, "devices.db":
 		return true
 	}
 	// Reject paired device token databases so an archive cannot inject or revive device credentials (#710).
-	if base == "devices.db" || strings.HasPrefix(base, "devices.db-") {
+	if strings.HasPrefix(seg, "devices.db-") {
 		return true
 	}
 	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
-		if strings.HasSuffix(base, suffix) || strings.HasSuffix(trimmedLower, suffix) {
+		if strings.HasSuffix(seg, suffix) {
 			return true
 		}
 	}

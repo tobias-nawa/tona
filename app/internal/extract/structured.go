@@ -43,14 +43,79 @@ func extractStructured(ctx context.Context, ext, filename string, data []byte) (
 	}
 }
 
+const maxExtractedPages = 10_000
+
 func splitFormFeedPages(text string) []Page {
 	norm := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-	parts := strings.Split(norm, "\f")
-	pages := make([]Page, len(parts))
-	for i, p := range parts {
-		pages[i] = Page{N: i + 1, Text: p}
+	return splitFormFeedBounded(norm, maxExtractedPages, false)
+}
+
+func splitFormFeedBounded(text string, maxPages int, trim bool) []Page {
+	if !strings.Contains(text, "\f") {
+		if trim {
+			text = strings.TrimSpace(text)
+		}
+		return []Page{{N: 1, Text: text}}
+	}
+	var pages []Page
+	rest := text
+	for len(rest) > 0 {
+		for len(rest) > 0 && rest[0] == '\f' {
+			rest = rest[1:]
+		}
+		if len(rest) == 0 {
+			break
+		}
+		if len(pages) == maxPages-1 {
+			tail := foldRemainingFormFeeds(rest, trim)
+			if strings.TrimSpace(tail) != "" {
+				pages = append(pages, Page{N: len(pages) + 1, Text: tail})
+			}
+			break
+		}
+		seg, more := cutFormFeed(rest)
+		rest = more
+		if trim {
+			seg = strings.TrimSpace(seg)
+		}
+		if strings.TrimSpace(seg) == "" {
+			continue
+		}
+		pages = append(pages, Page{N: len(pages) + 1, Text: seg})
+	}
+	if len(pages) == 0 {
+		return []Page{{N: 1, Text: ""}}
 	}
 	return pages
+}
+
+func cutFormFeed(s string) (seg, rest string) {
+	if idx := strings.IndexByte(s, '\f'); idx >= 0 {
+		return s[:idx], s[idx+1:]
+	}
+	return s, ""
+}
+
+func foldRemainingFormFeeds(s string, trim bool) string {
+	var sb strings.Builder
+	sb.Grow(min(len(s), 64<<10))
+	prevFF := false
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\f' {
+			if !prevFF && sb.Len() > 0 {
+				sb.WriteByte('\n')
+			}
+			prevFF = true
+			continue
+		}
+		prevFF = false
+		sb.WriteByte(s[i])
+	}
+	out := sb.String()
+	if trim {
+		return strings.TrimSpace(out)
+	}
+	return strings.TrimRight(out, "\n")
 }
 
 func extractJSON(data []byte, filename string) (*Result, error) {

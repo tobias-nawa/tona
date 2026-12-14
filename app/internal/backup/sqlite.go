@@ -152,8 +152,11 @@ func rotateWorkspaceEpochIfPresent(dbPath string) error {
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	if err != nil || !info.Mode().IsRegular() {
+	if err != nil {
 		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: %s is not a regular file", ErrCorruptArchive, filepath.Base(dbPath))
 	}
 	absPath, err := filepath.Abs(dbPath)
 	if err != nil {

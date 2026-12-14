@@ -6,19 +6,21 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
 // Limits the client enforces on what tona-parse says: the process is sandboxed, but a bug in it must not turn
 // into a huge or odd value in tona-app.
 const (
-	maxPages         = 200_000
-	maxSheet         = 1_000
-	maxCells         = 1_500_000
-	maxWords         = 250_000
-	maxPageImageB64  = 3 << 20
-	maxTotalImageB64 = 9 << 20
-	maxMarkdownBytes = 12 << 20
+	maxPages          = 200_000
+	maxPlainTextPages = 10_000
+	maxSheet          = 1_000
+	maxCells          = 1_500_000
+	maxWords          = 250_000
+	maxPageImageB64   = 3 << 20
+	maxTotalImageB64  = 9 << 20
+	maxMarkdownBytes  = 12 << 20
 )
 
 // Result is what tona-parse writes. Every string is untrusted data from a document: show it, search it, give it to
@@ -267,30 +269,155 @@ func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 // approximate line/column positions so field highlighting works uniformly across PDFs and plain text.
 func PagesFromPlainText(text string) []Page {
 	norm := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-	rawPages := strings.Split(norm, "\f")
-	pages := make([]Page, 0, len(rawPages))
-	for i, raw := range rawPages {
-		lines := strings.Split(raw, "\n")
-		var words []Word
-		for row, line := range lines {
-			col := 0
-			for _, field := range strings.Fields(line) {
-				idx := strings.Index(line[col:], field)
-				if idx >= 0 {
-					col += idx
-				}
-				words = append(words, Word{
-					Text: field,
-					X:    float64(col) * 7.2,
-					Y:    float64(row) * 14.0,
-					W:    float64(len([]rune(field))) * 7.2,
-					H:    12.0,
-				})
-				col += len(field)
-			}
+	if !strings.Contains(norm, "\f") {
+		words, lines := scanPlainTextPageWords(norm, maxWords)
+		h := max(842.0, float64(lines)*14.0+20.0)
+		return []Page{{N: 1, Text: norm, Width: 595.0, Height: h, Words: words}}
+	}
+	var pages []Page
+	totalWords := 0
+	rest := norm
+	for len(rest) > 0 {
+		for len(rest) > 0 && rest[0] == '\f' {
+			rest = rest[1:]
 		}
-		h := max(842.0, float64(len(lines))*14.0+20.0)
-		pages = append(pages, Page{N: i + 1, Text: raw, Width: 595.0, Height: h, Words: words})
+		if len(rest) == 0 {
+			break
+		}
+		raw, more := nextPlainTextPage(rest, len(pages) == maxPlainTextPages-1)
+		rest = more
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		words, lines := scanPlainTextPageWords(raw, maxWords-totalWords)
+		totalWords += len(words)
+		h := max(842.0, float64(lines)*14.0+20.0)
+		pages = append(pages, Page{N: len(pages) + 1, Text: raw, Width: 595.0, Height: h, Words: words})
+	}
+	if len(pages) == 0 {
+		return []Page{{N: 1, Text: "", Width: 595.0, Height: 842.0}}
 	}
 	return pages
+}
+
+func nextPlainTextPage(rest string, lastPage bool) (raw, more string) {
+	if lastPage {
+		return foldPlainTextFormFeeds(rest), ""
+	}
+	if idx := strings.IndexByte(rest, '\f'); idx >= 0 {
+		return rest[:idx], rest[idx+1:]
+	}
+	return rest, ""
+}
+
+func foldPlainTextFormFeeds(s string) string {
+	var sb strings.Builder
+	sb.Grow(min(len(s), 64<<10))
+	prevFF := false
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\f' {
+			if !prevFF && sb.Len() > 0 {
+				sb.WriteByte('\n')
+			}
+			prevFF = true
+			continue
+		}
+		prevFF = false
+		sb.WriteByte(s[i])
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func scanPlainTextPageWords(raw string, wordBudget int) ([]Word, int) {
+	lineCount := strings.Count(raw, "\n") + 1
+	if wordBudget <= 0 || raw == "" {
+		return nil, lineCount
+	}
+	var words []Word
+	row := 0
+	rest := raw
+	for len(words) < wordBudget {
+		idx := strings.IndexByte(rest, '\n')
+		var line string
+		if idx >= 0 {
+			line, rest = rest[:idx], rest[idx+1:]
+		} else {
+			line, rest = rest, ""
+		}
+		words = appendLineWords(words, line, row, wordBudget)
+		if idx < 0 {
+			break
+		}
+		row++
+	}
+	return words, lineCount
+}
+
+func appendLineWords(words []Word, line string, row, wordBudget int) []Word {
+	i, n := 0, len(line)
+	for i < n && len(words) < wordBudget {
+		i = skipPlainTextSpaces(line, i)
+		if i >= n {
+			break
+		}
+		start, end, runes := scanPlainTextWord(line, i)
+		if len(words) == cap(words) {
+			nextCap := min(wordBudget, max(cap(words)*2, 64))
+			grown := make([]Word, len(words), nextCap)
+			copy(grown, words)
+			words = grown
+		}
+		words = append(words, Word{
+			Text: line[start:end],
+			X:    float64(start) * 7.2,
+			Y:    float64(row) * 14.0,
+			W:    float64(runes) * 7.2,
+			H:    12.0,
+		})
+		i = end
+	}
+	return words
+}
+
+func scanPlainTextWord(line string, start int) (wordStart, wordEnd, runes int) {
+	i, n := start, len(line)
+	for i < n {
+		if line[i] < utf8.RuneSelf {
+			if isASCIISpace(line[i]) {
+				break
+			}
+			i++
+			runes++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(line[i:])
+		if unicode.IsSpace(r) {
+			break
+		}
+		i += size
+		runes++
+	}
+	return start, i, runes
+}
+
+func skipPlainTextSpaces(s string, i int) int {
+	for i < len(s) {
+		if s[i] < utf8.RuneSelf {
+			if !isASCIISpace(s[i]) {
+				return i
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if !unicode.IsSpace(r) {
+			return i
+		}
+		i += size
+	}
+	return i
+}
+
+func isASCIISpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\v' || b == '\f' || b == '\r'
 }

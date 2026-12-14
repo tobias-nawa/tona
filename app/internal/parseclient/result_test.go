@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"math"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -156,4 +157,75 @@ func TestWriteTableCappedUTF8AndSeparator(t *testing.T) {
 	if sep.Len() > 15 || !utf8.ValidString(sep.String()) {
 		t.Fatalf("separator exceeded cap: len=%d val=%q", sep.Len(), sep.String())
 	}
+}
+
+func TestPagesFromPlainTextHostileFormFeedsAndWordsBounded(t *testing.T) {
+	t.Run("8mib_form_feeds", func(t *testing.T) {
+		input := strings.Repeat("\f", 8<<20)
+		runtime.GC()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		start := time.Now()
+		pages := PagesFromPlainText(input)
+		took := time.Since(start)
+		runtime.ReadMemStats(&after)
+
+		if len(pages) != 1 || pages[0].Text != "" || len(pages[0].Words) != 0 {
+			t.Fatalf("got %d pages (first len=%d words=%d), want 1 empty page", len(pages), len(pages[0].Text), len(pages[0].Words))
+		}
+		if took > 200*time.Millisecond {
+			t.Fatalf("8 MiB form-feeds took %v, want < 200ms", took)
+		}
+		if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 16<<20 {
+			t.Fatalf("8 MiB form-feeds allocated %d bytes, want < 16 MiB", alloc)
+		}
+	})
+
+	t.Run("8mib_repeated_words", func(t *testing.T) {
+		input := strings.Repeat("a ", 4<<20)
+		runtime.GC()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		start := time.Now()
+		pages := PagesFromPlainText(input)
+		took := time.Since(start)
+		runtime.ReadMemStats(&after)
+
+		if len(pages) != 1 {
+			t.Fatalf("got %d pages, want 1", len(pages))
+		}
+		if len(pages[0].Words) != maxWords {
+			t.Fatalf("got %d words, want cap %d", len(pages[0].Words), maxWords)
+		}
+		if took > 200*time.Millisecond {
+			t.Fatalf("8 MiB words took %v, want < 200ms", took)
+		}
+		if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 64<<20 {
+			t.Fatalf("8 MiB words allocated %d bytes, want < 64 MiB", alloc)
+		}
+	})
+
+	t.Run("excess_pages_folded", func(t *testing.T) {
+		input := strings.Repeat("w\f", 25_000)
+		start := time.Now()
+		pages := PagesFromPlainText(input)
+		took := time.Since(start)
+
+		if len(pages) != maxPlainTextPages {
+			t.Fatalf("got %d pages, want %d", len(pages), maxPlainTextPages)
+		}
+		totalWords := 0
+		for i, p := range pages {
+			if p.N != i+1 {
+				t.Fatalf("page %d has N=%d", i, p.N)
+			}
+			totalWords += len(p.Words)
+		}
+		if totalWords > maxWords {
+			t.Fatalf("totalWords = %d exceeds maxWords %d", totalWords, maxWords)
+		}
+		if took > 200*time.Millisecond {
+			t.Fatalf("excess pages took %v, want < 200ms", took)
+		}
+	})
 }

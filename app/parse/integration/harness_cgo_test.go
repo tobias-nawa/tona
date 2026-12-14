@@ -7,7 +7,6 @@
 package integration
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,7 +14,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 )
 
 const (
@@ -26,6 +24,11 @@ const (
 
 func parserBinary(t *testing.T, withProbe bool) string {
 	t.Helper()
+	return buildParserBinary(t, withProbe, "")
+}
+
+func buildParserBinary(t *testing.T, withProbe bool, ldflags string) string {
+	t.Helper()
 	name := "tona-parse"
 	if runtime.GOOS == "windows" {
 		name = "tona-parse.exe"
@@ -35,12 +38,36 @@ func parserBinary(t *testing.T, withProbe bool) string {
 	if withProbe {
 		args = append(args, "-tags", "probe")
 	}
+	if ldflags != "" {
+		args = append(args, "-ldflags", ldflags)
+	}
 	args = append(args, "-o", bin, "../cmd/tona-parse")
 	out, err := exec.Command("go", args...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
+	if runtime.GOOS == "windows" {
+		stageAdjacentPDFiumDLL(t, filepath.Dir(bin))
+	}
 	return bin
+}
+
+// stageAdjacentPDFiumDLL places pdfium.dll next to the built tona-parse.exe so a zero-PATH
+// Windows AppContainer process can load it without inheriting PATH.
+func stageAdjacentPDFiumDLL(t *testing.T, dir string) {
+	t.Helper()
+	src, err := exec.LookPath("pdfium.dll")
+	if err != nil {
+		return
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatalf("read %s: %v", src, err)
+	}
+	dst := filepath.Join(dir, "pdfium.dll")
+	if err := os.WriteFile(dst, data, 0o600); err != nil {
+		t.Fatalf("write %s: %v", dst, err)
+	}
 }
 
 type outcome struct {
@@ -57,29 +84,7 @@ func (o outcome) String() string {
 
 func start(t *testing.T, bin string, stdin []byte, args ...string) outcome {
 	t.Helper()
-	cmd := exec.Command(bin, args...)
-	cmd.Stdin = bytes.NewReader(stdin)
-	var so, se bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &so, &se
-	done := make(chan error, 1)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	go func() { done <- cmd.Wait() }()
-	select {
-	case <-done:
-	case <-time.After(40 * time.Second):
-		_ = cmd.Process.Kill()
-		t.Fatalf("%v did not end", args)
-	}
-	signaled, sig := extractSignal(cmd.ProcessState)
-	return outcome{
-		stdout:   so.String(),
-		stderr:   se.String(),
-		code:     cmd.ProcessState.ExitCode(),
-		signaled: signaled,
-		sig:      sig,
-	}
+	return startProcess(t, bin, stdin, args...)
 }
 
 func assertActiveSandbox(t *testing.T, status string) {
@@ -98,8 +103,8 @@ func assertActiveSandbox(t *testing.T, status string) {
 			t.Fatalf("expected macOS sandbox seatbelt+rlimit+stdio, got %q", status)
 		}
 	case "windows":
-		if !strings.HasPrefix(status, "job-object+token+") {
-			t.Fatalf("expected Windows sandbox job-object+token+*, got %q", status)
+		if !strings.HasPrefix(status, "appcontainer+job-object+") {
+			t.Fatalf("expected Windows sandbox appcontainer+job-object+*, got %q", status)
 		}
 	default:
 		t.Fatalf("unexpected platform %s with sandbox %q", runtime.GOOS, status)

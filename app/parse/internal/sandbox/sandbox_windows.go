@@ -15,6 +15,7 @@
 package sandbox
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -47,7 +48,9 @@ const (
 	tokenAdjustPrivileges = 0x0020
 	tokenAdjustDefault    = 0x0080
 	tokenIntegrityLevel   = 25
+	tokenIsAppContainer   = 29
 	seGroupIntegrity      = 0x00000020
+	errAccessDenied       = syscall.Errno(5)
 
 	// Win32 PROCESS_MITIGATION_POLICY enum values and flags (winnt.h).
 	processDynamicCodePolicy           = 2
@@ -134,12 +137,14 @@ var (
 	procCreateJobObjectW           = kernel32.NewProc("CreateJobObjectW")
 	procSetInformationJobObject    = kernel32.NewProc("SetInformationJobObject")
 	procAssignProcessToJobObject   = kernel32.NewProc("AssignProcessToJobObject")
+	procIsProcessInJob             = kernel32.NewProc("IsProcessInJob")
 	procGetCurrentProcess          = kernel32.NewProc("GetCurrentProcess")
 	procSetErrorMode               = kernel32.NewProc("SetErrorMode")
 	procSetProcessMitigationPolicy = kernel32.NewProc("SetProcessMitigationPolicy")
 
 	advapi32                  = syscall.NewLazyDLL("advapi32.dll")
 	procOpenProcessToken      = advapi32.NewProc("OpenProcessToken")
+	procGetTokenInformation   = advapi32.NewProc("GetTokenInformation")
 	procAdjustTokenPrivileges = advapi32.NewProc("AdjustTokenPrivileges")
 	procSetTokenInformation   = advapi32.NewProc("SetTokenInformation")
 
@@ -149,11 +154,16 @@ var (
 	status    = "none"
 )
 
-// Apply installs Windows Job Object limits, lowers token integrity, enables process mitigations, suppresses
-// error dialogs, and clears inherited environment variables. Any required confinement failure exits with code 3.
+// Apply installs Windows confinement before any untrusted document bytes are read. When launched inside a
+// zero-capability AppContainer, it keeps process mitigations, clears the environment, and attaches a Job Object
+// only if the parent has not already assigned one. Direct invocations apply a Job Object and Untrusted IL.
 func Apply() {
 	applyOnce.Do(func() {
 		_, _, _ = procSetErrorMode.Call(uintptr(semFailCriticalErrors | semNoGPFaultErrorBox | semNoOpenFileErrorBox))
+		if isAppContainerProcess() {
+			applyAppContainerHardening()
+			return
+		}
 		if err := applyJobObject(); err != nil {
 			fmt.Fprintf(os.Stderr, "tona-parse: sandbox: %v\n", err)
 			os.Exit(exitSandbox)
@@ -165,11 +175,54 @@ func Apply() {
 		mitigations := applyProcessMitigations()
 		os.Clearenv()
 		if mitigations > 0 {
-			status = "job-object+token+mitigations+stdio"
+			status = "job-object+untrusted-il+mitigations+stdio"
 		} else {
-			status = "job-object+token+stdio"
+			status = "job-object+untrusted-il+stdio"
 		}
 	})
+}
+
+func applyAppContainerHardening() {
+	if !isInJobObject() {
+		if err := applyJobObject(); err != nil && !errors.Is(err, errAccessDenied) {
+			fmt.Fprintf(os.Stderr, "tona-parse: sandbox: %v\n", err)
+			os.Exit(exitSandbox)
+		}
+	}
+	mitigations := applyProcessMitigations()
+	os.Clearenv()
+	if mitigations > 0 {
+		status = "appcontainer+job-object+mitigations+stdio"
+	} else {
+		status = "appcontainer+job-object+stdio"
+	}
+}
+
+func isAppContainerProcess() bool {
+	self, _, _ := procGetCurrentProcess.Call()
+	var tok syscall.Handle
+	r, _, _ := procOpenProcessToken.Call(self, uintptr(tokenQuery), uintptr(unsafe.Pointer(&tok)))
+	if r == 0 {
+		return false
+	}
+	defer func() { _ = syscall.CloseHandle(tok) }()
+	var isAC uint32
+	var retLen uint32
+	r, _, _ = procGetTokenInformation.Call(
+		uintptr(tok),
+		uintptr(tokenIsAppContainer),
+		uintptr(unsafe.Pointer(&isAC)),
+		unsafe.Sizeof(isAC),
+		uintptr(unsafe.Pointer(&retLen)),
+	)
+	return r != 0 && isAC != 0
+}
+
+func isInJobObject() bool {
+	self, _, _ := procGetCurrentProcess.Call()
+	var inJob int32
+	r, _, _ := procIsProcessInJob.Call(self, 0, uintptr(unsafe.Pointer(&inJob)))
+	return r != 0 && inJob != 0
 }
 
 func applyJobObject() error {
