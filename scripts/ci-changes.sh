@@ -16,13 +16,14 @@
 #   parsers    engine/update/         (the signature and manifest parsers that fuzz.sh reads; the other fuzz inputs live in
 #              shared modules, so `shared` already starts the fuzz job)
 #   cpp        any of the C++ areas above (kept for readers of the old output)
-#   py         anything that is not documentation and not a backend: a Python test or a gate can read it
-#   ci         workflows and gates: all jobs run
-#   app        app/, data/contracts/, and the Go/PDFium toolchains (ui-app)
-#   mobile     mobile/ (owned by mobile.yml; no engine build reads it)
-#   windows    a source or build file the Windows jobs compile differently: a name with win32, windows, msvc or .ps1,
-#              and the CMake files outside the backends (an MSVC build breaks on a CMake change more often than on code)
-#   macos      the same for engine-macos: a name with macos, darwin or apple, Objective-C++ (.mm), the CMake files
+#   py          anything that is not documentation and not a backend: a Python test or a gate can read it
+#   ci          engine CI workflows (tests.yml, fuzz.yml, release.yml), CodeQL config, and CI helper scripts: all jobs run
+#   app         app/, data/contracts/, and the Go/PDFium toolchains (ui-app)
+#   mobile      mobile/ (owned by mobile.yml; no engine build reads it)
+#   windows     a source or build file the Windows jobs compile differently: a name with win32, windows, msvc or .ps1,
+#               and the CMake files outside the backends (an MSVC build breaks on a CMake change more often than on code)
+#   macos       the same for engine-macos: a name with macos, darwin or apple, Objective-C++ (.mm), the CMake files
+#   win_release Windows release packaging, bundling scripts, release/ and toolchain/ files (release-build-windows)
 # A path that matches no rule sets `shared`: a new directory never skips a job by accident. On a pull request `shared`
 # starts the Linux jobs only; the platform jobs (Windows, macOS) and the deep ones (sanitizers, hardening) run there for
 # their own areas and after the merge, when a push to main turns every area on (#263).
@@ -33,7 +34,7 @@ event=$1
 base=$2
 head=$3
 
-areas=(shared hip cuda metal installer parsers py ci app mobile windows macos)
+areas=(shared hip cuda metal installer parsers py ci app mobile windows macos win_release)
 declare -A on
 for a in "${areas[@]}"; do on[$a]=false; done
 
@@ -62,8 +63,12 @@ platform() {
 classify() {
     local f=$1
     case "$f" in
-        .github/workflows/* | .github/codeql/* | .pre-commit-config.yaml | engine/cmake/hardening.cmake | scripts/ci-changes.sh | scripts/github-setup.sh | scripts/ci-windows-toolchain.ps1 | scripts/pr-base.sh | scripts/ci-openssl4.sh | tools/check_hardening.py | tools/gates/*)
+        .github/workflows/tests.yml | .github/workflows/fuzz.yml | .github/workflows/release.yml | .github/codeql/* | engine/cmake/hardening.cmake | scripts/ci-changes.sh | scripts/github-setup.sh | scripts/ci-windows-toolchain.ps1 | scripts/pr-base.sh | scripts/ci-openssl4.sh | tools/check_hardening.py)
             on[ci]=true ;;
+    esac
+    case "$f" in
+        scripts/release-*.sh | scripts/release_*.py | scripts/ci-openssl-windows.sh | scripts/ci-libomp-windows.sh | scripts/ci-windows-toolchain.ps1 | release/* | toolchain/* | .github/workflows/release.yml | .github/workflows/tests.yml)
+            on[win_release]=true ;;
     esac
     case "$f" in
         app/* | data/contracts/* | toolchain/go.toml | toolchain/pdfium.toml | scripts/go.sh | scripts/pdfium.sh | scripts/test-backup-containers.sh | tools/fullstack_e2e.py)
@@ -86,13 +91,18 @@ classify() {
         engine/update/*) on[installer]=true on[parsers]=true on[py]=true; return ;;
         installer/*) on[installer]=true on[py]=true; return ;;
     esac
+    # Engine-invoked gates in tests.yml: run the fast Linux tier without Windows, CUDA, Metal, or Playwright
+    case "$f" in
+        tools/gates/tidy.py | tools/gates/coverage_gate.py | tools/gates/coverage-floor.json | tools/gates/openmp.py)
+            on[shared]=true on[py]=true; return ;;
+    esac
     # Not C++ and read by nothing the engine jobs build. Mobile companion apps run their own workflow (mobile.yml).
     # Other non-doc paths can still be read by a Python test or gate.
     case "$f" in
         mobile/*) on[mobile]=true; return ;;
         engine/*/tests/*) on[shared]=true on[py]=true; return ;;
         docs/* | research/* | communication/* | *.md | LICENSE | release/licenses/*) return ;;
-        tools/* | bench/* | app/* | data/contracts/* | .github/* | .agents/* | .claude/* | .gitattributes | .gitignore | .aider.conf.yml | .clangd | pyproject.toml | ruff.toml)
+        tools/* | bench/* | app/* | data/contracts/* | .github/* | .agents/* | .claude/* | .pre-commit-config.yaml | .gitattributes | .gitignore | .aider.conf.yml | .clangd | pyproject.toml | ruff.toml)
             on[py]=true; return ;;
         scripts/*.sh) ;;
         scripts/*) on[py]=true; return ;;
