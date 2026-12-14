@@ -45,6 +45,22 @@ std::string join(const std::vector<std::string>& entries) {
     return out;
 }
 
+// True for paths that do not depend on the current working directory on Windows: drive-qualified ("C:\..."),
+// UNC ("\\server\..."), or rooted in an environment variable ("%LOCALAPPDATA%\...").
+bool is_absolute_windows_path(std::string_view dir) {
+    if (dir.empty()) return false;
+    if (dir.front() == '%') {
+        const size_t close = dir.find('%', 1);
+        return close != std::string_view::npos && close > 1;
+    }
+    if (dir.size() >= 3 && std::isalpha(static_cast<unsigned char>(dir[0])) != 0 && dir[1] == ':' &&
+        (dir[2] == '\\' || dir[2] == '/'))
+        return true;
+    if (dir.size() >= 3 && ((dir[0] == '\\' && dir[1] == '\\') || (dir[0] == '/' && dir[1] == '/')))
+        return dir[2] != '\\' && dir[2] != '/';
+    return false;
+}
+
 }  // namespace
 
 std::string path_value_with(const std::string& value, const std::string& dir) {
@@ -75,6 +91,7 @@ PathUpdatePlan plan_user_path_update(const PathReadStatus& current, bool add, co
     if (!current.ok) return {.error = current.error.empty() ? "cannot read the user PATH" : current.error};
     if (!current.missing && current.type != PathRegType::Sz && current.type != PathRegType::ExpandSz)
         return {.error = "unexpected registry type for user PATH"};
+    if (add && !is_absolute_windows_path(dir)) return {.error = "user PATH entry must be an absolute path"};
     const std::string& old = current.missing ? std::string{} : current.value;
     const std::string next = add ? path_value_with(old, dir) : path_value_without(old, dir);
     const PathRegType write_type = choose_path_reg_type(current.type, next);
@@ -216,6 +233,7 @@ std::string update_file(const std::string& file, bool add, const std::string& di
 
 std::string update_user_path(bool add, const std::string& dir, bool& changed) {
     changed = false;
+    if (add && !is_absolute_windows_path(dir)) return "user PATH entry must be an absolute path";
     if (const char* file = std::getenv("TONA_USER_PATH_FILE"); file && *file)
         return update_file(file, add, dir, changed);
     return update_registry(add, dir, changed);

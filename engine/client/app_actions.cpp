@@ -25,7 +25,7 @@ void Center::do_quit(bool stop_server, const std::string& remember) {
             std::fprintf(stderr, "%s\n", err.c_str());
     }
     stop_on_exit_ = stop_server;
-    quit_ = true;
+    request_quit();
 }
 
 void Center::do_switch(const std::string& id) {
@@ -44,8 +44,8 @@ void Center::do_switch(const std::string& id) {
         ui_.switching_from = ui_.loaded_id, ui_.switching_to = id;
     background(
         tr("job_switch"),
-        [this, id = id, catalog = ui_.catalog] {
-            const std::string err = switch_model(env_, *control_, catalog, id);
+        [this, id = id, catalog = ui_.catalog, snap = current_env()] {
+            const std::string err = switch_model(snap, *control_, catalog, id);
             if (!err.empty()) post([](UiState& ui) { ui.switching_from.clear(), ui.switching_to.clear(); });
             return err;
         },
@@ -96,20 +96,20 @@ void Center::do_start(bool free_port) {
         background(tr("job_start"), [this] { return control_->start(); });
         return;
     }
-    const int port = ui_.free_port ? ui_.free_port : env_.port + 1;
+    const int port = ui_.free_port ? ui_.free_port : port_.load() + 1;
     set_value(ui_.config, "port", std::to_string(port));
     if (const std::string err = save_config(env_, ui_.config); !err.empty()) {
         ui_.message = err;
         return;
     }
     // The agents read the port from the settings; this centre watches the old one, so it starts again on the new port
-    env_.port = port;
+    port_.store(port);
     background(tr("job_start"), [this] {
         std::string err = control_->start();
         if (!err.empty()) return err;
         post([this](UiState&) {
-            exec_.argv = {install::self_exe(), "--url", env_.url()};
-            quit_ = true;
+            exec_.argv = {install::self_exe(), "--url", current_env().url()};
+            request_quit();
         });
         return std::string();
     });
@@ -135,7 +135,7 @@ void Center::do_launch_agent() {
     if (!f.all_tools && agent_supports_tools(f.agent)) exec_.env.emplace_back("TONA_TOOLS", "lean");
     if (agent_supports_effort(f.agent))
         exec_.env.emplace_back("TONA_EFFORT", f.effort == 0 ? "low" : f.effort == 2 ? "high" : "medium");
-    quit_ = true;
+    request_quit();
 }
 
 void Center::do_recommendation() {

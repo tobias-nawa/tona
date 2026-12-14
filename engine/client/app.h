@@ -5,6 +5,7 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -58,6 +59,9 @@ private:
     void refresh_slow();
     void refresh_update();
     void refresh_loaded();
+    Env current_env() const;
+    void request_quit();
+    void stop_threads();
 
     // actions (app_actions.cpp)
     void do_switch(const std::string& id);
@@ -74,6 +78,7 @@ private:
     void do_project_changed();
 
     Env env_;
+    std::atomic<int> port_{tona::kDefaultPort};
     CenterOptions opts_;
     UiState ui_;
     top::Shared sh_;
@@ -86,6 +91,8 @@ private:
     std::atomic<bool> busy_{false};
     std::atomic<bool> start_pending_{false};
     std::atomic<int> server_down_{0};
+    std::mutex slow_mu_;
+    std::condition_variable slow_cv_;
     std::thread slow_;
     ExecRequest exec_;
     bool local_ = true;

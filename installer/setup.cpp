@@ -68,7 +68,6 @@ std::string find_repo() {
 Target make_target(const Options& o) {
     if (o.release || o.repo.empty()) {
         Target t = release_target(o.install_dir);
-        t.root = fs::absolute(t.root).string();
         const Values saved = read_values(o.conf.empty() ? config_dir() + "/tona.conf" : o.conf);
         const auto saved_dir = [&](const char* key) -> std::string {
             const auto it = saved.find(key);
@@ -76,8 +75,8 @@ Target make_target(const Options& o) {
         };
         const std::string mdir = !o.models_dir.empty() ? o.models_dir : saved_dir("TONA_MODELS_DIR");
         const std::string cdir = !o.cache_dir.empty() ? o.cache_dir : saved_dir("TONA_CACHE_DIR");
-        t.models_dir = mdir.empty() ? t.root + "/models" : fs::absolute(mdir).string();
-        t.cache_dir = cdir.empty() ? t.root + "/prompt-cache" : fs::absolute(cdir).string();
+        t.models_dir = mdir.empty() ? t.root + "/models" : absolute_dir(mdir);
+        t.cache_dir = cdir.empty() ? t.root + "/prompt-cache" : absolute_dir(cdir);
         return t;
     }
     Target t;

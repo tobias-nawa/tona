@@ -96,6 +96,9 @@ std::string config_dir();
 std::string exe_name(const std::string& base);
 // The path in the separators of this platform (Windows: backslashes), for what the user reads
 std::string native_path(const std::string& p);
+// Absolute, lexically normalized directory path without a trailing separator (except root "/" or "X:\"); empty stays
+// empty.
+std::string absolute_dir(const std::string& path);
 
 // A background process that outlives the caller: its own session or, on Windows, a detached process outside the
 // caller's job, with stdout and stderr appended to `log_file` and `env` added. Returns the pid, 0 on failure.

@@ -343,4 +343,17 @@ bool terminate_process(uint32_t pid, int wait_ms) {
 
 #endif
 
+std::string absolute_dir(const std::string& path) {
+    if (path.empty()) return {};
+    std::error_code ec;
+    const std::filesystem::path abs = std::filesystem::absolute(path, ec);
+    if (ec) return path;
+    std::string out = abs.lexically_normal().string();
+    while (out.size() > 1 && (out.back() == '/' || out.back() == '\\')) {
+        if (out.size() == 3 && out[1] == ':') break;
+        out.pop_back();
+    }
+    return out;
+}
+
 }  // namespace tona::install
