@@ -43,6 +43,7 @@ internal data class SessionBootstrap(
     val language: AppLanguage,
     val themeMode: AppThemeMode,
     val keystoreUnavailable: Boolean,
+    val hasUnreadablePersistedSession: Boolean = false,
 )
 
 /**
@@ -115,12 +116,18 @@ class SessionStore private constructor(
 
     internal suspend fun loadBootstrapAsync(): SessionBootstrap = withContext(ioDispatcher) {
         val unavailable = keystoreUnavailable
+        val (session, unreadablePersisted) = synchronized(storageLock) {
+            val (loaded, transientError) = loadSessionDetailedLocked()
+            val hasUnreadable = loaded == null && (transientError || (unavailable && hasPersistedSessionBlobLocked()))
+            loaded to hasUnreadable
+        }
         SessionBootstrap(
-            session = loadSession(),
+            session = session,
             biometricEnabled = isBiometricEnabled(),
             language = loadLanguage(),
             themeMode = loadTheme(),
             keystoreUnavailable = unavailable,
+            hasUnreadablePersistedSession = unreadablePersisted,
         )
     }
 
@@ -145,36 +152,39 @@ class SessionStore private constructor(
 
     fun loadSession(): StoredSession? = synchronized(storageLock) { loadSessionLocked() }
 
-    private fun loadSessionLocked(): StoredSession? {
-        inMemorySession?.let { return it }
+    private fun loadSessionLocked(): StoredSession? = loadSessionDetailedLocked().first
+
+    private fun loadSessionDetailedLocked(): Pair<StoredSession?, Boolean> {
+        inMemorySession?.let { return it to false }
         ensureSecureStorageLocked()
-        val prefs = resolvedSecurePrefs ?: return null
-        val activeCipher = resolvedCipher ?: return null
-        val envelope = readEnvelopeOrClear(prefs) ?: return null
+        val prefs = resolvedSecurePrefs ?: return null to false
+        val activeCipher = resolvedCipher ?: return null to false
+        val envelope = readEnvelopeOrClear(prefs) ?: return null to false
         when (val result = activeCipher.decryptDetailed(envelope, SESSION_AAD)) {
             is DecryptResult.TransientError -> {
                 // Fail closed without deleting valid ciphertext on transient Keystore/IPC errors.
-                return null
+                return null to true
             }
             is DecryptResult.Corrupt -> {
                 prefs.edit().remove(KEY_SESSION_BLOB).apply()
-                return null
+                return null to false
             }
             is DecryptResult.Success -> {
                 val session = decodeSession(result.plaintext)
                 if (session == null) {
                     prefs.edit().remove(KEY_SESSION_BLOB).apply()
-                    return null
+                    return null to false
                 }
                 inMemorySession = session
-                return session
+                return session to false
             }
         }
     }
 
     /**
      * Encrypts and persists the session when Android Keystore is available; returns `false` if
-     * Keystore is unavailable or encryption fails, keeping the session in memory only.
+     * Keystore is unavailable or encryption fails, clearing any stale persisted blob while keeping
+     * the session in memory only.
      */
     fun saveSession(session: StoredSession): Boolean = synchronized(storageLock) {
         saveSessionLocked(session)
@@ -183,9 +193,17 @@ class SessionStore private constructor(
     private fun saveSessionLocked(session: StoredSession): Boolean {
         inMemorySession = session
         ensureSecureStorageLocked()
-        val prefs = resolvedSecurePrefs ?: return false
-        val activeCipher = resolvedCipher ?: return false
-        val envelope = activeCipher.encrypt(encodeSession(session), SESSION_AAD) ?: return false
+        val prefs = resolvedSecurePrefs
+        val activeCipher = resolvedCipher
+        val envelope = if (prefs != null && activeCipher != null) {
+            activeCipher.encrypt(encodeSession(session), SESSION_AAD)
+        } else {
+            null
+        }
+        if (prefs == null || envelope == null) {
+            clearPersistedSessionLocked()
+            return false
+        }
         prefs.edit()
             .clear()
             .putString(KEY_SESSION_BLOB, envelope)
@@ -198,6 +216,10 @@ class SessionStore private constructor(
     private fun clearSessionLocked() {
         inMemorySession = null
         ensureSecureStorageLocked()
+        clearPersistedSessionLocked()
+    }
+
+    private fun clearPersistedSessionLocked() {
         val prefs = resolvedSecurePrefs
         if (prefs != null) {
             prefs.edit().clear().apply()
@@ -208,6 +230,18 @@ class SessionStore private constructor(
         if (!deleted) {
             runCatching { File(ctx.dataDir, "shared_prefs/$SECURE_PREFS_NAME.xml").delete() }
         }
+    }
+
+    private fun hasPersistedSessionBlobLocked(): Boolean {
+        val prefs = resolvedSecurePrefs
+        if (prefs != null) {
+            return runCatching { prefs.contains(KEY_SESSION_BLOB) }.getOrDefault(false)
+        }
+        val ctx = appContext ?: return false
+        return runCatching {
+            val file = File(ctx.dataDir, "shared_prefs/$SECURE_PREFS_NAME.xml")
+            file.exists() && file.length() > 0L
+        }.getOrDefault(false)
     }
 
     fun matchesSession(expectedBaseUrl: String, expectedDeviceId: String?): Boolean = synchronized(storageLock) {

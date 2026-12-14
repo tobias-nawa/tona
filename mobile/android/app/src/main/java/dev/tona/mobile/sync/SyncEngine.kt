@@ -258,9 +258,7 @@ class SyncEngine(
     fun visibleTodos(): List<TodoItem> {
         val snap = _snapshot.value
         val pendingIds = snap.outbox.filter { it.kind.startsWith("todo.") }.map { it.entityId }.toSet()
-        return snap.todos
-            .filter { it.deletedAt == null }
-            .sortedBy { it.sortKey }
+        return SyncMerge.sortTodos(snap.todos.filter { it.deletedAt == null })
             .map { it.toTodoItem(pendingSync = it.id in pendingIds) }
     }
 

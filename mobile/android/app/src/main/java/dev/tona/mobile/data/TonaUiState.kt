@@ -34,12 +34,7 @@ data class TonaUiState(
     val language: AppLanguage = AppLanguage.EN,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val activeTab: MainTab = MainTab.CHAT,
-    val server: ServerProfile = ServerProfile(
-        name = "Studio Workstation",
-        baseUrl = "http://192.168.1.50:8667",
-        hostLabel = "192.168.1.50:8667",
-        transport = "LAN",
-    ),
+    val server: ServerProfile = ServerProfile("", "", "", ""),
     val discoveredServers: List<DiscoveredServer> = emptyList(),
     val models: List<ModelOption> = DemoRepository.demoModels,
     val activeModel: String = DemoRepository.demoModels.first().name,

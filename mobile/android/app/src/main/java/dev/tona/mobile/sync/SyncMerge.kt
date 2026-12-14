@@ -385,20 +385,6 @@ internal object SyncMerge {
         else -> "none"
     }
 
-    fun rebalanceAndComputeKey(
-        active: List<CachedTodo>,
-        targetId: String,
-        prevId: String?,
-        nextId: String?,
-    ): String {
-        val ordered = sortTodos(active.filterNot { it.id == targetId })
-        val keys = FractionalIndex.initial(ordered.size)
-        val rebalanced = ordered.mapIndexed { idx, item -> item.copy(sortKey = keys[idx]) }
-        val prevKey = prevId?.let { pid -> rebalanced.firstOrNull { it.id == pid }?.sortKey }
-        val nextKey = nextId?.let { nid -> rebalanced.firstOrNull { it.id == nid }?.sortKey }
-        return FractionalIndex.between(prevKey, nextKey)
-    }
-
     private val ISO_DATE_REGEX = Regex("""^\d{4}-\d{2}-\d{2}$""")
 
     fun todoPayload(todo: CachedTodo): JsonObject = buildJsonObject {

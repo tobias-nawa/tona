@@ -33,6 +33,8 @@ internal data class ShellCallbacks(
     val onOpenVoiceSheet: () -> Unit,
     val onOpenDocScanner: () -> Unit,
     val onOpenDocZoom: () -> Unit,
+    val onPickFile: () -> Unit = {},
+    val onPickPhoto: () -> Unit = {},
 )
 
 @Composable
@@ -73,8 +75,8 @@ private fun ChatTabPane(
         onOpenDocument = viewModel::openDocument,
         onOpenVoiceSheet = callbacks.onOpenVoiceSheet,
         onOpenDocScanner = callbacks.onOpenDocScanner,
-        onAttachFile = viewModel::uploadCapturedDocument,
-        onAttachError = viewModel::showBanner,
+        onPickFile = callbacks.onPickFile,
+        onPickPhoto = callbacks.onPickPhoto,
         onBrowseFiles = { viewModel.selectTab(MainTab.DOCS) },
         onOpenNote = viewModel::openNote,
     )
