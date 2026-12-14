@@ -47,7 +47,6 @@ static const int denied[] = {
 
 #define MAX_INSNS 256
 #define PROT_EXEC_BIT 4
-#define AT_EMPTY_PATH_BIT 0x1000
 // Namespace flags of clone: a thread never needs them.
 #define CLONE_NEW_ANY 0x7e020000U
 #define CLONE_THREAD_BIT 0x00010000U
@@ -63,7 +62,6 @@ enum label {
     L_ENOSYS,
     L_KILL,
     L_MM,
-    L_STAT,
     L_CLONE,
     L_PRCTL,
     L_TGKILL,
@@ -120,7 +118,9 @@ static void build(struct prog* p, int self) {
     for (size_t i = 0; i < sizeof denied / sizeof *denied; i++) emit(p, JEQ(denied[i]), L_EPERM, L_NEXT);
     emit(p, JEQ(__NR_mmap), L_MM, L_NEXT);
     emit(p, JEQ(__NR_mprotect), L_MM, L_NEXT);
-    emit(p, JEQ(__NR_newfstatat), L_STAT, L_NEXT);
+    // Reject newfstatat with ENOSYS so glibc falls back to fstat (in allowed[]); allowing AT_EMPTY_PATH
+    // would still permit path resolution when the caller supplies a non-empty pathname pointer.
+    emit(p, JEQ(__NR_newfstatat), L_ENOSYS, L_NEXT);
     emit(p, JEQ(__NR_clone), L_CLONE, L_NEXT);
     emit(p, JEQ(__NR_prctl), L_PRCTL, L_NEXT);
     emit(p, JEQ(__NR_tgkill), L_TGKILL, L_NEXT);
@@ -131,9 +131,6 @@ static void build(struct prog* p, int self) {
     p->pos[L_MM] = p->n;  // no executable mappings: neither PDFium nor Go need one after start
     emit(p, LOAD(ARG(2)), 0, 0);
     emit(p, JSET(PROT_EXEC_BIT), L_EPERM, L_ALLOW);
-    p->pos[L_STAT] = p->n;  // fstat only: glibc spells it newfstatat(fd, "", AT_EMPTY_PATH)
-    emit(p, LOAD(ARG(3)), 0, 0);
-    emit(p, JSET(AT_EMPTY_PATH_BIT), L_ALLOW, L_EPERM);
     p->pos[L_CLONE] = p->n;  // threads yes, processes and namespaces no
     emit(p, LOAD(ARG(0)), 0, 0);
     emit(p, JSET(CLONE_NEW_ANY), L_EPERM, L_NEXT);

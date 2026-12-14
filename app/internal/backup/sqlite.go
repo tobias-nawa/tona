@@ -4,6 +4,7 @@ package backup
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"errors"
@@ -13,10 +14,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/migrate"
 	_ "modernc.org/sqlite"
 )
+
+const sqliteOpTimeout = 30 * time.Second
 
 var sqliteMagic = []byte("SQLite format 3\x00")
 
@@ -92,31 +96,32 @@ func CheckSQLiteIntegrity(dbPath string) error {
 	if err != nil {
 		return fmt.Errorf("resolve sqlite path: %w", err)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), sqliteOpTimeout)
+	defer cancel()
 	db, err := sql.Open("sqlite", buildReadOnlySQLiteDSN(absPath))
 	if err != nil {
 		return fmt.Errorf("open sqlite %s: %w", filepath.Base(dbPath), err)
 	}
 	db.SetMaxOpenConns(1)
-	rows, err := db.Query(`PRAGMA integrity_check`)
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(ctx, `PRAGMA trusted_schema = OFF`); err != nil {
+		return fmt.Errorf("disable trusted_schema %s: %w", filepath.Base(dbPath), err)
+	}
+	rows, err := db.QueryContext(ctx, `PRAGMA integrity_check`)
 	if err != nil {
-		_ = db.Close()
 		return fmt.Errorf("integrity_check %s: %w", filepath.Base(dbPath), err)
 	}
+	defer func() { _ = rows.Close() }()
 	var results []string
 	for rows.Next() {
 		var line string
 		if scanErr := rows.Scan(&line); scanErr != nil {
-			_ = rows.Close()
-			_ = db.Close()
 			return fmt.Errorf("scan integrity_check %s: %w", filepath.Base(dbPath), scanErr)
 		}
 		results = append(results, line)
 	}
-	rowsErr := rows.Err()
-	_ = rows.Close()
-	_ = db.Close()
-	if rowsErr != nil {
-		return fmt.Errorf("read integrity_check %s: %w", filepath.Base(dbPath), rowsErr)
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("read integrity_check %s: %w", filepath.Base(dbPath), err)
 	}
 	if len(results) != 1 || results[0] != "ok" {
 		return fmt.Errorf("%w: sqlite %s failed integrity check (%s)", ErrCorruptArchive, filepath.Base(dbPath), strings.Join(results, "; "))
@@ -149,6 +154,8 @@ func rotateWorkspaceEpochIfPresent(dbPath string) error {
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), sqliteOpTimeout)
+	defer cancel()
 	db, err := sql.Open("sqlite", buildSQLiteDSN(absPath))
 	if err != nil {
 		return fmt.Errorf("open %s for epoch rotation: %w", filepath.Base(dbPath), err)
@@ -156,25 +163,72 @@ func rotateWorkspaceEpochIfPresent(dbPath string) error {
 	db.SetMaxOpenConns(1)
 	defer func() { _ = db.Close() }()
 
-	var hasTable int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='sync_meta'`).Scan(&hasTable); err != nil {
-		return fmt.Errorf("check sync_meta table: %w", err)
+	if _, err := db.ExecContext(ctx, `PRAGMA trusted_schema = OFF`); err != nil {
+		return fmt.Errorf("disable trusted_schema on %s: %w", filepath.Base(dbPath), err)
 	}
-	if hasTable == 0 {
-		return nil
+	hasTable, err := verifySyncMetaTable(ctx, db, filepath.Base(dbPath))
+	if err != nil || !hasTable {
+		return err
 	}
 	epoch, err := newEpochUUID()
 	if err != nil {
 		return err
 	}
-	if _, err := db.Exec(
+	if _, err := db.ExecContext(
+		ctx,
 		`INSERT INTO sync_meta (key, value) VALUES ('workspace_epoch', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
 		epoch,
 	); err != nil {
 		return fmt.Errorf("rotate workspace_epoch: %w", err)
 	}
-	_, _ = db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	var stored string
+	if err := db.QueryRowContext(ctx, `SELECT value FROM sync_meta WHERE key = 'workspace_epoch'`).Scan(&stored); err != nil {
+		return fmt.Errorf("verify workspace_epoch: %w", err)
+	}
+	if stored != epoch {
+		return fmt.Errorf("%w: workspace_epoch mismatch after rotation in %s", ErrCorruptArchive, filepath.Base(dbPath))
+	}
+	_, _ = db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
 	return nil
+}
+
+// verifySyncMetaTable checks that sync_meta is a plain table with no triggers attached.
+// Untrusted backup archives could otherwise inject recursive or epoch-pinning triggers.
+func verifySyncMetaTable(ctx context.Context, db *sql.DB, dbName string) (bool, error) {
+	var objType string
+	var objSQL sql.NullString
+	err := db.QueryRowContext(
+		ctx,
+		`SELECT type, sql FROM sqlite_master WHERE lower(name) = 'sync_meta'`,
+	).Scan(&objType, &objSQL)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("inspect sync_meta table in %s: %w", dbName, err)
+	}
+	if !isPlainCreateTable(objType, objSQL.String) {
+		return false, fmt.Errorf("%w: sync_meta in %s is not a plain table", ErrCorruptArchive, dbName)
+	}
+	var triggerCount int
+	if err := db.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND lower(tbl_name) = 'sync_meta'`,
+	).Scan(&triggerCount); err != nil {
+		return false, fmt.Errorf("check sync_meta triggers in %s: %w", dbName, err)
+	}
+	if triggerCount > 0 {
+		return false, fmt.Errorf("%w: unexpected trigger on sync_meta in %s", ErrCorruptArchive, dbName)
+	}
+	return true, nil
+}
+
+func isPlainCreateTable(objType, sqlText string) bool {
+	if objType != "table" {
+		return false
+	}
+	fields := strings.Fields(strings.ToUpper(sqlText))
+	return len(fields) >= 2 && fields[0] == "CREATE" && fields[1] == "TABLE"
 }
 
 func newEpochUUID() (string, error) {

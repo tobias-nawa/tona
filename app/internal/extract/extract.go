@@ -169,7 +169,7 @@ func Extract(ctx context.Context, filename string, data []byte) (*Result, error)
 	case CategoryOffice:
 		return extractOffice(ext, data)
 	case CategoryStructured:
-		return extractStructured(ext, filename, data)
+		return extractStructured(ctx, ext, filename, data)
 	case CategoryImage:
 		return extractImage(ctx, ext, filename, data)
 	case CategoryArchive:

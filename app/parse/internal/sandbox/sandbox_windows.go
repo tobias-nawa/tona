@@ -2,17 +2,22 @@
 // SPDX-License-Identifier: MIT
 //go:build windows
 
-// Package sandbox applies Windows process restrictions for tona-parse before any untrusted document bytes are read:
+// Package sandbox applies Windows process confinement for tona-parse before any untrusted document bytes are read:
 //   - disables OS crash dialogs via SetErrorMode;
 //   - assigns the current process to a Win32 Job Object capping committed memory (2 GiB), user CPU time (55 s),
 //     and active processes (1, preventing child process creation), with kill-on-close and die-on-unhandled-exception;
 //   - enables Job Object UI restrictions blocking clipboard, desktop, and cross-window handle access;
+//   - strips token privileges and lowers the process token to Untrusted integrity (S-1-16-0x0), preventing writes
+//     to user files, HKCU registry keys, and higher-integrity processes;
+//   - applies process mitigation policies (no dynamic code, strict handle checks, no extension points, no remote
+//     or low-integrity image loads);
 //   - clears all inherited environment variables.
 package sandbox
 
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -36,6 +41,24 @@ const (
 	semFailCriticalErrors = 0x0001
 	semNoGPFaultErrorBox  = 0x0002
 	semNoOpenFileErrorBox = 0x8000
+
+	// Win32 token access masks and integrity constants (winnt.h).
+	tokenQuery            = 0x0008
+	tokenAdjustPrivileges = 0x0020
+	tokenAdjustDefault    = 0x0080
+	tokenIntegrityLevel   = 25
+	seGroupIntegrity      = 0x00000020
+
+	// Win32 PROCESS_MITIGATION_POLICY enum values and flags (winnt.h).
+	processDynamicCodePolicy           = 2
+	processStrictHandleCheckPolicy     = 3
+	processExtensionPointDisablePolicy = 6
+	processImageLoadPolicy             = 10
+
+	mitigationProhibitDynamicCode    = 0x00000001
+	mitigationStrictHandlePermanent  = 0x00000003 // RaiseExceptionOnInvalidHandleReference | HandleExceptionsPermanentlyEnabled
+	mitigationDisableExtensionPoints = 0x00000001
+	mitigationNoRemoteOrLowImages    = 0x00000003 // NoRemoteImages | NoLowMandatoryLabelImages
 
 	// Resource caps match sandbox_linux.c: 2 GiB memory limit, 55 s CPU backstop (in 100 ns Win32 ticks).
 	limitProcessMemoryBytes = uintptr(2) << 30
@@ -81,13 +104,44 @@ type jobBasicUIRestrictions struct {
 	UIRestrictionsClass uint32
 }
 
+// Win32 SID with one subauthority (12 bytes): S-1-16-0x0 (Untrusted Mandatory Level).
+type mandatorySID struct {
+	Revision            byte
+	SubAuthorityCount   byte
+	IdentifierAuthority [6]byte
+	SubAuthority        [1]uint32
+}
+
+// Win32 SID_AND_ATTRIBUTES (16 bytes on 64-bit Windows).
+type sidAndAttributes struct {
+	Sid        *mandatorySID
+	Attributes uint32
+}
+
+// Win32 TOKEN_MANDATORY_LABEL (16 bytes on 64-bit Windows).
+type tokenMandatoryLabel struct {
+	Label sidAndAttributes
+}
+
+// mandatoryLabelBuf keeps TOKEN_MANDATORY_LABEL and its SID in one contiguous allocation.
+type mandatoryLabelBuf struct {
+	Label tokenMandatoryLabel
+	Sid   mandatorySID
+}
+
 var (
-	kernel32                     = syscall.NewLazyDLL("kernel32.dll")
-	procCreateJobObjectW         = kernel32.NewProc("CreateJobObjectW")
-	procSetInformationJobObject  = kernel32.NewProc("SetInformationJobObject")
-	procAssignProcessToJobObject = kernel32.NewProc("AssignProcessToJobObject")
-	procGetCurrentProcess        = kernel32.NewProc("GetCurrentProcess")
-	procSetErrorMode             = kernel32.NewProc("SetErrorMode")
+	kernel32                       = syscall.NewLazyDLL("kernel32.dll")
+	procCreateJobObjectW           = kernel32.NewProc("CreateJobObjectW")
+	procSetInformationJobObject    = kernel32.NewProc("SetInformationJobObject")
+	procAssignProcessToJobObject   = kernel32.NewProc("AssignProcessToJobObject")
+	procGetCurrentProcess          = kernel32.NewProc("GetCurrentProcess")
+	procSetErrorMode               = kernel32.NewProc("SetErrorMode")
+	procSetProcessMitigationPolicy = kernel32.NewProc("SetProcessMitigationPolicy")
+
+	advapi32                  = syscall.NewLazyDLL("advapi32.dll")
+	procOpenProcessToken      = advapi32.NewProc("OpenProcessToken")
+	procAdjustTokenPrivileges = advapi32.NewProc("AdjustTokenPrivileges")
+	procSetTokenInformation   = advapi32.NewProc("SetTokenInformation")
 
 	applyOnce sync.Once
 	// Keep the Job Object handle open until process exit; closing it triggers JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE.
@@ -95,8 +149,8 @@ var (
 	status    = "none"
 )
 
-// Apply installs Windows Job Object limits, suppresses error dialogs, and clears inherited environment variables.
-// Any failure terminates the process with exit code 3 before untrusted input is read.
+// Apply installs Windows Job Object limits, lowers token integrity, enables process mitigations, suppresses
+// error dialogs, and clears inherited environment variables. Any required confinement failure exits with code 3.
 func Apply() {
 	applyOnce.Do(func() {
 		_, _, _ = procSetErrorMode.Call(uintptr(semFailCriticalErrors | semNoGPFaultErrorBox | semNoOpenFileErrorBox))
@@ -104,8 +158,17 @@ func Apply() {
 			fmt.Fprintf(os.Stderr, "tona-parse: sandbox: %v\n", err)
 			os.Exit(exitSandbox)
 		}
+		if err := lowerTokenIntegrity(); err != nil {
+			fmt.Fprintf(os.Stderr, "tona-parse: sandbox: %v\n", err)
+			os.Exit(exitSandbox)
+		}
+		mitigations := applyProcessMitigations()
 		os.Clearenv()
-		status = "job-object+stdio"
+		if mitigations > 0 {
+			status = "job-object+token+mitigations+stdio"
+		} else {
+			status = "job-object+token+stdio"
+		}
 	})
 }
 
@@ -150,6 +213,79 @@ func applyJobObject() error {
 	return nil
 }
 
+// lowerTokenIntegrity disables all privileges on the current process token and drops its mandatory integrity
+// level to Untrusted (S-1-16-0x0), which is always permitted unprivileged when lowering one's own token.
+func lowerTokenIntegrity() error {
+	self, _, _ := procGetCurrentProcess.Call()
+	var tok syscall.Handle
+	access := uintptr(tokenQuery | tokenAdjustPrivileges | tokenAdjustDefault)
+	r, _, err := procOpenProcessToken.Call(self, access, uintptr(unsafe.Pointer(&tok)))
+	if r == 0 {
+		return fmt.Errorf("OpenProcessToken failed: %w", err)
+	}
+	defer func() { _ = syscall.CloseHandle(tok) }()
+
+	r, _, err = procAdjustTokenPrivileges.Call(uintptr(tok), 1, 0, 0, 0, 0)
+	if r == 0 {
+		return fmt.Errorf("AdjustTokenPrivileges failed: %w", err)
+	}
+	buf := untrustedMandatoryLabel()
+	r, _, err = procSetTokenInformation.Call(
+		uintptr(tok),
+		uintptr(tokenIntegrityLevel),
+		uintptr(unsafe.Pointer(&buf.Label)),
+		unsafe.Sizeof(buf.Label)+unsafe.Sizeof(buf.Sid),
+	)
+	runtime.KeepAlive(&buf)
+	if r == 0 {
+		return fmt.Errorf("SetTokenInformation(TokenIntegrityLevel) failed: %w", err)
+	}
+	return nil
+}
+
+func untrustedMandatoryLabel() mandatoryLabelBuf {
+	buf := mandatoryLabelBuf{
+		Sid: mandatorySID{
+			Revision:            1,
+			SubAuthorityCount:   1,
+			IdentifierAuthority: [6]byte{0, 0, 0, 0, 0, 16}, // SECURITY_MANDATORY_LABEL_AUTHORITY
+			SubAuthority:        [1]uint32{0},               // SECURITY_MANDATORY_UNTRUSTED_RID
+		},
+	}
+	buf.Label.Label.Sid = &buf.Sid
+	buf.Label.Label.Attributes = seGroupIntegrity
+	return buf
+}
+
+// applyProcessMitigations enables Win32 exploit mitigations when supported by the host Windows build.
+func applyProcessMitigations() int {
+	if procSetProcessMitigationPolicy.Find() != nil {
+		return 0
+	}
+	policies := []struct {
+		policy uint32
+		flags  uint32
+	}{
+		{processDynamicCodePolicy, mitigationProhibitDynamicCode},
+		{processStrictHandleCheckPolicy, mitigationStrictHandlePermanent},
+		{processExtensionPointDisablePolicy, mitigationDisableExtensionPoints},
+		{processImageLoadPolicy, mitigationNoRemoteOrLowImages},
+	}
+	applied := 0
+	for _, p := range policies {
+		flags := p.flags
+		r, _, _ := procSetProcessMitigationPolicy.Call(
+			uintptr(p.policy),
+			uintptr(unsafe.Pointer(&flags)),
+			unsafe.Sizeof(flags),
+		)
+		if r != 0 {
+			applied++
+		}
+	}
+	return applied
+}
+
 func defaultJobLimits() jobExtendedLimitInfo {
 	return jobExtendedLimitInfo{
 		BasicLimitInformation: jobBasicLimitInfo{
@@ -165,7 +301,7 @@ func defaultJobLimits() jobExtendedLimitInfo {
 	}
 }
 
-// Active reports whether Windows Job Object restrictions are active.
+// Active reports whether Windows confinement restrictions are active.
 func Active() bool { return status != "" && status != "none" }
 
 // Status names the active Windows restrictions.

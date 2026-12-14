@@ -115,7 +115,12 @@ func (c *Client) runChild(ctx context.Context, data []byte, outLimit int, args .
 	errOut := &capped{limit: maxStderr}
 	cmd.Stdout, cmd.Stderr = out, errOut
 	cmd.WaitDelay = 2 * time.Second
-	err := cmd.Run()
+	cleanup, err := configureChildProcess(cmd)
+	if err != nil {
+		return nil, fmt.Errorf("configure document reader sandbox: %w", err)
+	}
+	defer cleanup()
+	err = cmd.Run()
 	switch {
 	case out.over:
 		return nil, fmt.Errorf("document reader wrote more than %d MiB", outLimit>>20)

@@ -94,12 +94,12 @@ func assertActiveSandbox(t *testing.T, status string) {
 			t.Fatalf("kernel has Landlock but sandbox says %q", status)
 		}
 	case "darwin":
-		if status != "rlimit+stdio" {
-			t.Fatalf("expected macOS sandbox rlimit+stdio, got %q", status)
+		if status != "seatbelt+rlimit+stdio" {
+			t.Fatalf("expected macOS sandbox seatbelt+rlimit+stdio, got %q", status)
 		}
 	case "windows":
-		if status != "job-object+stdio" {
-			t.Fatalf("expected Windows sandbox job-object+stdio, got %q", status)
+		if !strings.HasPrefix(status, "job-object+token+") {
+			t.Fatalf("expected Windows sandbox job-object+token+*, got %q", status)
 		}
 	default:
 		t.Fatalf("unexpected platform %s with sandbox %q", runtime.GOOS, status)
