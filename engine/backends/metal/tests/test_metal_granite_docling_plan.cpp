@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "backends/metal/models/granite_docling/plan.h"
+#include "backends/metal/models/inkling2/shape_check.h"
 #include "models/granite_docling/granite_docling.h"
 #include "models/granite_docling/hparams.h"
 
@@ -268,11 +269,77 @@ void test_gguf_weight_accounting() {
     std::filesystem::remove(p_vis);
 }
 
+template <class Fn>
+bool throws_runtime(Fn&& fn) {
+    try {
+        fn();
+        return false;
+    } catch (const std::runtime_error&) {
+        return true;
+    }
+}
+
+void test_metal_inkling_shapes() {
+    const auto base = [] {
+        tona::Inkling2Hparams b{};
+        b.n_layer = 24, b.d = 2304, b.vocab = 201024, b.vocab_real = 200058;
+        b.n_head = 24, b.n_head_kv = 8, b.head_dim = 128, b.conv = 4, b.rel = 16;
+        b.n_expert = 128, b.n_used = 8, b.expert_ff = 1152, b.res_block = 6;
+        b.loop_start = 6, b.loop_end = 18, b.loop_count = 3;
+        return b;
+    }();
+    tona::metal::ink::check_shapes(base);
+
+    auto mini = base;
+    mini.head_dim = 64, mini.n_layer = 8, mini.res_block = 2, mini.loop_start = 2, mini.loop_end = 6;
+    tona::metal::ink::check_shapes(mini);
+
+    auto h = base;
+    h.d = 0;
+    EXPECT(throws_runtime([&] { tona::metal::ink::check_shapes(h); }));
+    h = base;
+    h.vocab_real = h.vocab + 1;
+    EXPECT(throws_runtime([&] { tona::metal::ink::check_shapes(h); }));
+    h = base;
+    h.n_head = 33 * h.n_head_kv;
+    EXPECT(throws_runtime([&] { tona::metal::ink::check_shapes(h); }));
+    h = base;
+    h.head_dim = 257;
+    EXPECT(throws_runtime([&] { tona::metal::ink::check_shapes(h); }));
+    h = base;
+    h.rel = 33;
+    EXPECT(throws_runtime([&] { tona::metal::ink::check_shapes(h); }));
+    h = base;
+    h.n_expert = 1025;
+    EXPECT(throws_runtime([&] { tona::metal::ink::check_shapes(h); }));
+    h = base;
+    h.n_used = 65;
+    EXPECT(throws_runtime([&] { tona::metal::ink::check_shapes(h); }));
+    h = base;
+    h.expert_ff = 0;
+    EXPECT(throws_runtime([&] { tona::metal::ink::check_shapes(h); }));
+    h = base;
+    h.res_block = 0;
+    EXPECT(throws_runtime([&] { tona::metal::ink::check_shapes(h); }));
+    h = base;
+    h.res_block = 1;
+    EXPECT(throws_runtime([&] { tona::metal::ink::check_shapes(h); }));
+    h = base;
+    h.loop_count = 0;
+    EXPECT(throws_runtime([&] { tona::metal::ink::check_shapes(h); }));
+}
+
 }  // namespace
 
 int main() {
-    test_scaling_and_rope();
-    test_unified_memory_plans();
-    test_gguf_weight_accounting();
+    try {
+        test_scaling_and_rope();
+        test_unified_memory_plans();
+        test_gguf_weight_accounting();
+        test_metal_inkling_shapes();
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "FAIL: unexpected exception: %s\n", e.what());
+        return 1;
+    }
     return g_fail ? 1 : 0;
 }

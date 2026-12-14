@@ -3,6 +3,7 @@
 // Core HIP kernels for Granite Docling V2: RMSNorm, muP residual-scaled add+RMSNorm+FP8, NeoX split-half 1D RoPE +
 // FP16 KV store, fallback attention, SwiGLU+FP8, DeepStack additive injection, and logits scaling.
 #include <cmath>
+#include <stdexcept>
 
 #include "backends/hip/models/granite_docling/kernels.h"
 
@@ -218,7 +219,7 @@ __global__ void k_gd_attn_prefill(AttnArgs a) {
     const int64_t qoff = ((int64_t)t * a.nh + qh) * a.hd + d;
     qs[d] = (d < a.hd) ? a.q[qoff] * a.attn_scale : 0.0f;
     __syncthreads();
-    const int64_t seq = a.pos0 + t + 1;
+    const int64_t seq = (a.pos_dev ? *a.pos_dev : a.pos0) + t + 1;
     float mx = -INFINITY, sum = 0.0f, acc = 0.0f;
     for (int64_t p = 0; p < seq; ++p) {
         const int64_t off = (p * a.nkv + kvh) * a.hd + d;
@@ -344,7 +345,11 @@ void launch_add_rmsnorm_fp8(const AddRmsNormFp8Args& a, hipStream_t st) {
     k_gd_add_rmsnorm_fp8<<<a.nt, 256, 0, st>>>(a);
 }
 
-void launch_rope_kv(const RopeKvArgs& a, hipStream_t st) { k_gd_rope_kv_shared<<<a.nt, 256, 0, st>>>(a); }
+void launch_rope_kv(const RopeKvArgs& a, hipStream_t st) {
+    if (a.n_rot < 0 || a.n_rot > 256 || a.n_rot > a.hd || (a.n_rot & 1) != 0)
+        throw std::runtime_error("HIP granite_docling: unsupported RoPE n_rot");
+    k_gd_rope_kv_shared<<<a.nt, 256, 0, st>>>(a);
+}
 
 void launch_attn_decode(const AttnArgs& a, hipStream_t st) {
     k_gd_attn_decode_s1<<<dim3(a.nh, a.splits), 128, 0, st>>>(a);

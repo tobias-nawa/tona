@@ -105,7 +105,7 @@ public:
     static constexpr int kTargets = 4;
     static constexpr int kMaxBlock = 8;
 
-    DSpark(const Gguf& g, int64_t max_ctx, int64_t vocab_real, int64_t vocab_pad, int chunk = 1024);
+    DSpark(const Gguf& g, int64_t max_ctx, int64_t target_d, int64_t vocab_real, int64_t vocab_pad, int chunk = 1024);
     ~DSpark();
     DSpark(const DSpark&) = delete;
     DSpark& operator=(const DSpark&) = delete;

@@ -64,6 +64,7 @@ Forward::Forward(const GraniteDoclingModel& m, int64_t max_ctx, int prefill_chun
       use_fp8_(use_fp8),
       attn_splits_(std::clamp(attn_splits, 1, kAttnSplitsMax)),
       wddm_flush_stride_(std::max(0, wddm_flush_stride)) {
+    gd_check_shapes(h_);
     try {
         cuda_check(cudaStreamCreateWithFlags(&st_, cudaStreamNonBlocking), "cudaStreamCreateWithFlags");
         alloc_and_upload_weights();

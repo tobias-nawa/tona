@@ -36,6 +36,7 @@ Q4PrefillEngine::Q4PrefillEngine(const Qwen4ExpModel& model, const Q4Weights& w,
                                  cudaStream_t st, Q4PfPlan ring_plan)
     : model_(model), w_(w), h_(model.hp()), chunk_size_(chunk_size), ring_plan_(ring_plan) {
     (void)st;
+    if (w_.has_mtp_weights()) q4_check_mtp_prefill_shapes(h_);
     kern::upload_quant_tables();
     flash_tc_ = (env::integer("TONA_CUDA_FLASH_TC", 1) != 0);
     score_stride_ = static_cast<int>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, h_.idx_block) + 1);

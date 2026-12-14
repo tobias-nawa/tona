@@ -170,7 +170,7 @@ __global__ void k_m3_attn_decode_s1(AttnArgs a) {
     const float scale = rsqrtf((float)a.hd);
     qs[d] = (d < a.hd) ? a.q[(int64_t)qh * a.hd + d] * scale : 0.0f;
     __syncthreads();
-    const int64_t seq = a.pos0 + 1;
+    const int64_t seq = (a.pos_dev ? *a.pos_dev : a.pos0) + 1;
     const int64_t chunk = (seq + a.splits - 1) / a.splits;
     const int64_t p0 = sp * chunk;
     const int64_t p1 = (p0 + chunk < seq) ? (p0 + chunk) : seq;
@@ -221,7 +221,7 @@ __global__ void k_m3_attn_prefill(AttnArgs a) {
     const int64_t qoff = ((int64_t)t * a.nh + qh) * a.hd + d;
     qs[d] = (d < a.hd) ? a.q[qoff] * scale : 0.0f;
     __syncthreads();
-    const int64_t seq = a.pos0 + t + 1;
+    const int64_t seq = (a.pos_dev ? *a.pos_dev : a.pos0) + t + 1;
     float mx = -INFINITY, sum = 0.0f, acc = 0.0f;
     for (int64_t p = 0; p < seq; ++p) {
         const int64_t off = (p * a.nkv + kvh) * a.hd + d;

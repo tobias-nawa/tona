@@ -65,6 +65,7 @@ const float* upload_f32(const TensorInfo& t, uint8_t* arena, size_t& off, hipStr
 
 Forward::Forward(const GraniteDoclingModel& m, int64_t max_ctx)
     : m_(m), h_(m.hp()), sc_(gd_scaling_params(h_)), max_ctx_(max_ctx) {
+    gd_check_shapes(h_);
     try {
         st_.create();
         fp8_on_ = device_supports_fp8() && env::integer("TONA_GD_FP8", 1) != 0 && (h_.d % 64 == 0) &&

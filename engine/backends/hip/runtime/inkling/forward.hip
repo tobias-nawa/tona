@@ -11,6 +11,7 @@
 #include "backends/hip/runtime/inkling/forward.h"
 #include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/runtime/inkling/prof.h"
+#include "backends/hip/runtime/inkling/shape_check.h"
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "gguf/quant.h"
@@ -20,8 +21,16 @@ namespace tona::gpu::inkling {
 namespace {
 
 constexpr int kRingLimit = 12;  // block states the depth attention can hold (the loop pushes 4 at most)
-constexpr int kMaxIn = 4608;    // the longest input of a GEMM (controller down: 2 * d)
 constexpr uint32_t kGemmTypes[] = {16, 17, 19};  // IQ2_XXS, IQ2_XS, IQ1_S: no standalone matvec, the GEMM at width 1
+
+size_t max_gemm_in(const Inkling2Hparams& h) {
+    return std::max<size_t>({2 * (size_t)h.d, (size_t)h.n_head * h.head_dim, (size_t)h.expert_ff, (size_t)h.gate_rank});
+}
+
+const Inkling2Hparams& validated_hp(const Inkling2LoopModel& m) {
+    check_forward_shapes(m.hp());
+    return m.hp();
+}
 
 bool gemm_type(uint32_t type) {
     return std::find(std::begin(kGemmTypes), std::end(kGemmTypes), type) != std::end(kGemmTypes);
@@ -41,37 +50,40 @@ float* Forward::alloc(size_t floats) {
 void Forward::alloc_buffers() {
     const size_t T = (size_t)chunk_, d = h_.d, kv = (size_t)h_.n_head_kv * h_.head_dim,
                  qd = (size_t)h_.n_head * h_.head_dim;
-    const size_t pairs = T * h_.n_used, ff = h_.expert_ff;
+    const size_t pairs = T * h_.n_used, ff = h_.expert_ff, conv_dyn = (size_t)h_.conv * h_.n_head_kv;
+    const size_t max_in = max_gemm_in(h_), qa_in = std::max(d, qd);
     cur_ = alloc(T * d), prelude_ = alloc(T * d), bank_out_ = alloc(T * d), y_ = alloc(T * d), tmp_ = alloc(T * d);
     blocks_ = alloc(T * kRingLimit * d), bank_ = alloc(T * kRingLimit * d), msgs_ = alloc(T * 4 * d);
     mixed_ = alloc(T * 3 * d);
     for (auto& p : in_) p = alloc(T * d);
     q_ = alloc(T * qd), r_ = alloc(T * h_.n_head * h_.rel), sink_ = alloc(T * h_.n_head), k_ = alloc(T * kv);
-    v_ = alloc(T * kv), kd_ = alloc(T * 32), vd_ = alloc(T * 32), kc_ = alloc(T * kv), vc_ = alloc(T * kv);
+    v_ = alloc(T * kv), kd_ = alloc(T * conv_dyn), vd_ = alloc(T * conv_dyn), kc_ = alloc(T * kv), vc_ = alloc(T * kv);
     o_ = alloc(T * qd), g_ = alloc(T * qd), oproj_ = alloc(T * d), attn_ = alloc(T * d), ffn_inp_ = alloc(T * d);
     f_ = alloc(T * d), acc_ = alloc(T * d);
-    ctl_in_ = alloc(T * 2 * d), ctl_gate_ = alloc(T * h_.gate_rank), ctl_gain_ = alloc(T * d);
-    ctl_forget_ = alloc(T * d), ctl_out_ = alloc(T * d);
+    ctl_in_ = alloc(T * 2 * d), ctl_gate_ = alloc(std::max<size_t>(T, (size_t)3 * kVerify) * h_.gate_rank);
+    ctl_gain_ = alloc(T * d), ctl_forget_ = alloc(T * d), ctl_out_ = alloc(T * d);
     router_ = alloc(T * h_.n_expert), gu_ = alloc(pairs * 2 * ff), act_ = alloc(pairs * ff), eout_ = alloc(pairs * d);
     logits_w_ = alloc(kVerify * h_.vocab), w_dev_ = alloc(pairs), wt_dev_ = alloc(pairs);
     idx_dev_ = reinterpret_cast<int32_t*>(alloc(pairs)), tok_dev_ = reinterpret_cast<int32_t*>(alloc(pairs));
     pair_dev_ = reinterpret_cast<int32_t*>(alloc(pairs));
     moe_off_dev_ = reinterpret_cast<int32_t*>(alloc(h_.n_expert + 1));
     moe_fill_dev_ = reinterpret_cast<int32_t*>(alloc(h_.n_expert));
-    xh_ = reinterpret_cast<_Float16*>(alloc(T * kMaxIn / 2 + 1));
-    xg_ = reinterpret_cast<_Float16*>(alloc(pairs * d / 2 + 1));
-    x8_ = reinterpret_cast<uint8_t*>(alloc(T * kMaxIn / 4 + 1));
+    xh_ = reinterpret_cast<_Float16*>(alloc((T * max_in * sizeof(_Float16) + 3) / 4 + 1));
+    xg_ = reinterpret_cast<_Float16*>(alloc((pairs * std::max(d, ff) * sizeof(_Float16) + 3) / 4 + 1));
+    x8_ = reinterpret_cast<uint8_t*>(alloc((T * max_in + 3) / 4 + 1));
     sx8_ = alloc(T);
     pos_dev_ = reinterpret_cast<int64_t*>(alloc(2));
     ident_dev_ = reinterpret_cast<int32_t*>(alloc(kVerify * h_.n_used));
     exp_grp_ = reinterpret_cast<ExpertGroup*>(alloc((sizeof(ExpertGroup) + 3) / 4));
-    xq_ = reinterpret_cast<int8_t*>(alloc((size_t)kVerify * d / 4));
-    xm_ = reinterpret_cast<tona::gpu::Q8Meta*>(alloc((size_t)kVerify * d / 16));
-    xq2_ = reinterpret_cast<int8_t*>(alloc(pairs * ff / 4));
-    xm2_ = reinterpret_cast<tona::gpu::Q8Meta*>(alloc(pairs * ff / 16));
+    xq_ = reinterpret_cast<int8_t*>(alloc(((size_t)kVerify * d + 3) / 4));
+    xm_ = reinterpret_cast<tona::gpu::Q8Meta*>(
+        alloc(((size_t)kVerify * ((d + 31) / 32) * sizeof(tona::gpu::Q8Meta) + 3) / 4));
+    xq2_ = reinterpret_cast<int8_t*>(alloc((pairs * ff + 3) / 4));
+    xm2_ = reinterpret_cast<tona::gpu::Q8Meta*>(alloc((pairs * ((ff + 31) / 32) * sizeof(tona::gpu::Q8Meta) + 3) / 4));
     for (int k = 0; k < 4; k++)
-        qa_q_[k] = reinterpret_cast<int8_t*>(alloc((size_t)kVerify * qd / 4)),
-        qa_m_[k] = reinterpret_cast<tona::gpu::Q8Meta*>(alloc((size_t)kVerify * qd / 16));
+        qa_q_[k] = reinterpret_cast<int8_t*>(alloc(((size_t)kVerify * qa_in + 3) / 4)),
+        qa_m_[k] = reinterpret_cast<tona::gpu::Q8Meta*>(
+            alloc(((size_t)kVerify * ((qa_in + 31) / 32) * sizeof(tona::gpu::Q8Meta) + 3) / 4));
     gemm_scratch_ = alloc((size_t)kSplitK * T * 128);
     attn_splits_ = hip_inkling_attn_splits(hip_mp_count());
     attn_scratch_ = alloc((size_t)kVerify * h_.n_head * attn_splits_ * (h_.head_dim + 2));
@@ -106,7 +118,7 @@ void Forward::alloc_slots(int64_t max_ctx) {
 Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter, std::vector<int> vram_experts,
                  int chunk, bool fp8_core)
     : m_(m),
-      h_(m.hp()),
+      h_(validated_hp(m)),
       w_(m, std::move(vram_experts), fp8_core),
       max_ctx_(max_ctx),
       chunk_(std::max(1, chunk)),
@@ -119,7 +131,8 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
         alloc_buffers();
         alloc_slots(max_ctx);
         if (drafter) {
-            dspark_ = std::make_unique<DSpark>(*drafter, max_ctx, (int64_t)h_.vocab_real, (int64_t)h_.vocab, chunk_);
+            dspark_ = std::make_unique<DSpark>(*drafter, max_ctx, (int64_t)h_.d, (int64_t)h_.vocab_real,
+                                               (int64_t)h_.vocab, chunk_);
             feat_buf_ = alloc((size_t)DSpark::kTargets * (size_t)chunk_ * h_.d);
             anchor_emb_dev_ = alloc(h_.d);
         }
@@ -157,7 +170,8 @@ int64_t Forward::fixed_bytes(const Inkling2LoopModel& m, int chunk_w) {
     const Inkling2Hparams& h = m.hp();
     const int64_t kv = (int64_t)h.n_head_kv * h.head_dim, d = h.d, T = chunk_w;
     const int64_t local = h.n_visits() - h.n_global_visits();
-    const int64_t chunk = T * 4 * (60 * d + h.n_used * (2 * d + 3 * h.expert_ff) + 3 * kMaxIn / 2);  // work buffers
+    const int64_t max_in = (int64_t)max_gemm_in(h);
+    const int64_t chunk = T * 4 * (60 * d + h.n_used * (2 * d + 3 * h.expert_ff) + 3 * max_in / 2);  // work buffers
     return local * (h.window + T) * kv * 4 + (int64_t)h.n_visits() * (h.conv - 1) * (2 * kv + 2 * d) * 8 + chunk +
            (int64_t)h.vocab * 4;
 }

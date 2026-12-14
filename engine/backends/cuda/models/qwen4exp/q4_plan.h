@@ -6,11 +6,19 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 
 #include "backends/cuda/plan.h"
 #include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::cuda {
+
+constexpr int kQ4MtpMaxDim = 4096;  // k_q4_mtp_in_batch __shared__ float s_emb[kQ4MtpMaxDim]
+
+inline void q4_check_mtp_prefill_shapes(const Hparams& h) {
+    if (h.d == 0 || h.d > static_cast<uint32_t>(kQ4MtpMaxDim))
+        throw std::runtime_error("CUDA qwen4exp MTP prefill: hidden dim exceeds shared memory limit 4096");
+}
 
 struct Q4SeqLayout {
     uint32_t n_dn = 0;

@@ -258,6 +258,43 @@ void test_synthetic_model_weight_sizing() {
     EXPECT(gd::gd_vision_weight_bytes(m_vis) == static_cast<size_t>(tona::vision_weight_bytes(m_vis.vision_weights())));
 }
 
+template <class Fn>
+bool throws_runtime(Fn&& fn) {
+    try {
+        fn();
+        return false;
+    } catch (const std::runtime_error&) {
+        return true;
+    }
+}
+
+void test_shape_validation() {
+    const auto h500 = tona::granite_docling_500m_preset();
+    const auto h2b = tona::granite_docling_2b_preset();
+    gd::gd_check_shapes(h500);
+    gd::gd_check_shapes(h2b);
+
+    auto bad = h2b;
+    bad.d = 0;
+    EXPECT(throws_runtime([&] { gd::gd_check_shapes(bad); }));
+
+    bad = h2b;
+    bad.n_head_kv = 0;
+    EXPECT(throws_runtime([&] { gd::gd_check_shapes(bad); }));
+
+    bad = h2b;
+    bad.head_dim = 192;
+    EXPECT(throws_runtime([&] { gd::gd_check_shapes(bad); }));
+
+    bad = h2b;
+    bad.n_rot = 258;
+    EXPECT(throws_runtime([&] { gd::gd_check_shapes(bad); }));
+
+    bad = h500;
+    bad.n_rot = 63;
+    EXPECT(throws_runtime([&] { gd::gd_check_shapes(bad); }));
+}
+
 }  // namespace
 
 int main() {
@@ -266,5 +303,6 @@ int main() {
         test_geometry_and_quants();
         test_vram_planning_small_and_large_gpus();
         test_synthetic_model_weight_sizing();
+        test_shape_validation();
     });
 }

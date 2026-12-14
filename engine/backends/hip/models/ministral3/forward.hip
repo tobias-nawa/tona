@@ -9,6 +9,7 @@
 #include "backends/hip/kernels/gemm/gemm.h"
 #include "backends/hip/models/ministral3/forward.h"
 #include "backends/hip/models/ministral3/kernels.h"
+#include "backends/hip/models/ministral3/shape_check.h"
 #include "backends/hip/platform/graph_raii.h"
 #include "backends/hip/platform/hip_device.h"
 #include "base/env.h"
@@ -79,6 +80,7 @@ size_t Forward::weight_bytes(const Mistral3Model& m) {
 }
 
 Forward::Forward(const Mistral3Model& m, int64_t max_ctx) : m_(m), h_(m.hp()), max_ctx_(max_ctx) {
+    m3_check_shapes(h_);
     fp8_on_ = device_supports_fp8() && env::integer("TONA_M3_FP8", 1) != 0 && (h_.d % 64 == 0) && (h_.d_ff % 64 == 0);
     fp8_out_ = fp8_on_ && env::integer("TONA_M3_FP8_OUT", 1) != 0;
     graph_on_ = env::integer("TONA_M3_GRAPH", 1) != 0 && (h_.d % 32 == 0) && (h_.d_ff % 32 == 0) &&
@@ -123,13 +125,10 @@ void Forward::upload_weights() {
         const Mistral3Layer& S = m_.layers()[l];
         LayerWeights& D = layers_[l];
         D.attn_norm = upload_f32(*S.attn_norm, w_arena_, off, st_);
-        D.q = upload_w(*S.attn_q, w_arena_, off, st_);
-        D.k = upload_w(*S.attn_k, w_arena_, off, st_);
-        D.v = upload_w(*S.attn_v, w_arena_, off, st_);
-        D.o = upload_w(*S.attn_output, w_arena_, off, st_);
+        D.q = upload_w(*S.attn_q, w_arena_, off, st_), D.k = upload_w(*S.attn_k, w_arena_, off, st_);
+        D.v = upload_w(*S.attn_v, w_arena_, off, st_), D.o = upload_w(*S.attn_output, w_arena_, off, st_);
         D.ffn_norm = upload_f32(*S.ffn_norm, w_arena_, off, st_);
-        D.gate = upload_w(*S.ffn_gate, w_arena_, off, st_);
-        D.up = upload_w(*S.ffn_up, w_arena_, off, st_);
+        D.gate = upload_w(*S.ffn_gate, w_arena_, off, st_), D.up = upload_w(*S.ffn_up, w_arena_, off, st_);
         D.down = upload_w(*S.ffn_down, w_arena_, off, st_);
     }
     const std::vector<double> inv = h_.yarn_inv_freqs();

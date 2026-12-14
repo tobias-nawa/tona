@@ -17,6 +17,7 @@
 #include "backends/cuda/gemm/expert_ring.h"
 #include "backends/cuda/gemm/grouped_experts.h"
 #include "backends/cuda/models/qwen4exp/q4_mtp.h"
+#include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_seq.h"
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
 #include "backends/cuda/prefill.h"

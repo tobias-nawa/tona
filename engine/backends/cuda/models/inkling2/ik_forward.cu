@@ -9,12 +9,18 @@
 #include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/kernels/ik_gemm.h"
 #include "backends/cuda/models/inkling2/ik_impl.h"
+#include "backends/cuda/models/inkling2/ik_shape_check.h"
 
 namespace tona::cuda {
 
 namespace {
 constexpr int kBlockPool = 16, kBankPool = 8;
-}
+static_assert(static_cast<int>(kIkShapeMaxTaps) == kIkMaxTaps);
+static_assert(static_cast<int>(kIkShapeMaxStates) == kIkMaxStates);
+static_assert(static_cast<int>(kIkShapeMaxDim) == kIkMixPer * 32);
+static_assert(static_cast<int>(kIkShapeMaxExperts) == kIkMaxExperts);
+static_assert(static_cast<int>(kIkShapeMaxUsed) == kIkMaxUsed);
+}  // namespace
 
 IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_pass_, int vram_experts_,
                       std::vector<int> by_layer, int wddm_flush_stride_)
@@ -29,6 +35,7 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
       st(main_stream.get()),
       max_pass(max_pass_),
       wddm_flush_stride(std::max(0, wddm_flush_stride_)) {
+    ik_check_shapes(h);
     pos_dev.alloc(8);
     row_part_buf.alloc(4 * kIkRowPartFloats * sizeof(float));
     use_graph = !env::flag("TONA_IK_GRAPH_OFF");

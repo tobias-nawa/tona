@@ -81,7 +81,7 @@ static __global__ void k_q4_mtp_in_batch(Q4MtpPfInArgs a) {
     const int t = blockIdx.y;
     const int tid = threadIdx.x;
     if (t >= a.nt || c >= a.n_hc) return;
-    __shared__ float s_emb[4096];
+    __shared__ float s_emb[kQ4MtpMaxDim];
     const uint8_t* row = a.emb_table + static_cast<int64_t>(a.toks[t]) * a.emb_row_bytes;
     for (int i = tid; i < a.d; i += blockDim.x) s_emb[i] = kern::dequant_elem(a.emb_type, row, i);
     __syncthreads();
@@ -316,6 +316,7 @@ void Q4PrefillEngine::moe_finish(const DevMoe& moe, int n_tok, cudaStream_t st) 
 
 void Q4PrefillEngine::run_mtp_kv_batch(int slot, const int32_t* toks, int n_tok, int64_t pos0, Q4MtpEngine& mtp,
                                        cudaStream_t st) {
+    q4_check_mtp_prefill_shapes(h_);
     const Q4DevMtp& dm = w_.mtp();
     const DevQsa& qsa = dm.layer.qsa;
     const int d = static_cast<int>(h_.d);
