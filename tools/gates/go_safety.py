@@ -1,8 +1,8 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Go safety gate: enforce HTTP body read deadlines, escaped SQL LIKE queries, and coalesced SQLite SUM.
+"""Go safety gate: HTTP body deadlines, SQL LIKE/SUM, bounded JSON, backup SQL context, and scoped session IDs.
 
-Usage: go_safety.py [FILE...]  (no arguments: all tracked non-test Go files under app/internal/)
+Usage: go_safety.py [FILE...]  (no arguments: tracked non-test Go files under app/internal/ and app/parse/)
 
 Rules:
 1. HTTP body read deadline (app/internal/server/*.go, non-test):
@@ -15,6 +15,15 @@ Rules:
 3. SQLite SUM coalesce (app/internal/**/*.go, non-test):
    Every SQL string literal containing SUM(...) must wrap it in COALESCE(...) or IFNULL(...),
    or scan the result into sql.NullInt64 / sql.NullFloat64 in the enclosing function.
+4. Bounded JSON formatting (app/internal/**/*.go and app/parse/**/*.go, non-test):
+   Forbid stdlib json.Indent(...) calls because they write to an unbounded *bytes.Buffer and can
+   trigger quadratic-memory OOM on deeply nested JSON; use a depth- and size-bounded formatter.
+5. Context-bounded SQLite in backup (app/internal/backup/**/*.go, non-test):
+   Forbid non-context .Exec(...), .Query(...), and .QueryRow(...) calls; require .ExecContext(...),
+   .QueryContext(...), and .QueryRowContext(...) with explicit deadlines when touching backup databases.
+6. Explicit local-scope on engine session IDs (non-test Go outside app/internal/engine/):
+   Forbid direct engine.WithSessionID(...) calls; require engine.WithScopedSessionID(ctx, sid, local)
+   or engine.WithoutSessionID(ctx) so local-scope requests cannot leak into Lookback sessions.
 """
 
 import re
@@ -23,7 +32,11 @@ import sys
 from common import fail_if_empty, gate_files, repo_root, report
 
 INTERNAL_PREFIX = "app/internal/"
+PARSE_PREFIX = "app/parse/"
+CHECKED_PREFIXES = (INTERNAL_PREFIX, PARSE_PREFIX)
 SERVER_PREFIX = "app/internal/server/"
+BACKUP_PREFIX = "app/internal/backup/"
+ENGINE_PREFIX = "app/internal/engine/"
 
 FUNC_DECL_RE = re.compile(r"\bfunc\b")
 TYPE_LITERAL_PREFIX_RE = re.compile(r"\b(?:struct|interface)\s*$")
@@ -31,6 +44,9 @@ HTTP_REQ_PARAM_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s+\*http\.Request\b"
 WITH_DEADLINE_RE = re.compile(r"\bhttpx\.WithReadDeadline\s*\(")
 RAW_READ_CALL_RE = re.compile(r"\b(?:json\.NewDecoder|io\.ReadAll)\s*\(")
 BODY_WRAP_START_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*:?=\s*(?:http\.MaxBytesReader|io\.LimitReader)\s*\(")
+JSON_INDENT_CALL_RE = re.compile(r"(?<!\.)\bjson\.Indent\s*\(")
+BACKUP_SQL_CALL_RE = re.compile(r"\.(Exec|Query|QueryRow)\s*\(")
+ENGINE_WITH_SESSION_ID_RE = re.compile(r"(?<!\.)\bengine\.WithSessionID\s*\(")
 
 _SQL_FUNC_PARAM = r"[A-Za-z_][A-Za-z0-9_]*\s*\([^()]*\?[^()]*\)"
 _SQL_CONCAT_PART = rf"(?:'[^']*'|\?|{_SQL_FUNC_PARAM})"
@@ -296,16 +312,66 @@ def _check_sql_sum_coalesce(rel: str, code: str, strings: list[tuple[int, int, s
     return problems
 
 
+def _check_json_indent(rel: str, code: str) -> list[str]:
+    problems: list[str] = []
+    for m in JSON_INDENT_CALL_RE.finditer(code):
+        line = _line_of(code, m.start())
+        problems.append(
+            f"{rel}:{line}: unbounded json.Indent(...) call (use a depth- and size-bounded JSON formatter instead)"
+        )
+    return problems
+
+
+def _has_call_args(code: str, strings: list[tuple[int, int, str]], open_idx: int, close_idx: int) -> bool:
+    if code[open_idx + 1 : close_idx].strip():
+        return True
+    return any(open_idx < offset < close_idx for _, offset, _ in strings)
+
+
+def _check_backup_sql_context(rel: str, code: str, strings: list[tuple[int, int, str]]) -> list[str]:
+    problems: list[str] = []
+    for m in BACKUP_SQL_CALL_RE.finditer(code):
+        method = m.group(1)
+        open_idx = m.end() - 1
+        close_idx = _find_matching_delim(code, open_idx, "(", ")")
+        # Skip zero-argument (*url.URL).Query() calls; SQL Query methods always take a query argument.
+        if method == "Query" and not _has_call_args(code, strings, open_idx, close_idx):
+            continue
+        line = _line_of(code, m.start())
+        problems.append(
+            f"{rel}:{line}: non-context SQLite .{method}(...) in backup "
+            f"(use .{method}Context(ctx, ...) with an explicit deadline)"
+        )
+    return problems
+
+
+def _check_engine_session_scope(rel: str, code: str) -> list[str]:
+    problems: list[str] = []
+    for m in ENGINE_WITH_SESSION_ID_RE.finditer(code):
+        line = _line_of(code, m.start())
+        problems.append(
+            f"{rel}:{line}: direct engine.WithSessionID(...) outside app/internal/engine/ "
+            "(use engine.WithScopedSessionID(ctx, sid, local) or engine.WithoutSessionID(ctx))"
+        )
+    return problems
+
+
 def check_file(rel: str, source: str) -> list[str]:
-    """Return all Go server body-deadline, SQL LIKE-escape, and SQLite SUM-coalesce violations for one file."""
-    if not rel.startswith(INTERNAL_PREFIX) or rel.endswith("_test.go"):
+    """Return all Go safety violations for one tracked non-test Go file under app/internal/ or app/parse/."""
+    if not rel.startswith(CHECKED_PREFIXES) or rel.endswith("_test.go"):
         return []
     code, strings = _scan_go_source(source)
     problems: list[str] = []
-    if rel.startswith(SERVER_PREFIX) and "/" not in rel[len(SERVER_PREFIX) :]:
-        problems.extend(_check_body_deadlines(rel, code))
-    problems.extend(_check_sql_like_escape(rel, strings))
-    problems.extend(_check_sql_sum_coalesce(rel, code, strings))
+    problems.extend(_check_json_indent(rel, code))
+    if not rel.startswith(ENGINE_PREFIX):
+        problems.extend(_check_engine_session_scope(rel, code))
+    if rel.startswith(INTERNAL_PREFIX):
+        if rel.startswith(SERVER_PREFIX) and "/" not in rel[len(SERVER_PREFIX) :]:
+            problems.extend(_check_body_deadlines(rel, code))
+        if rel.startswith(BACKUP_PREFIX):
+            problems.extend(_check_backup_sql_context(rel, code, strings))
+        problems.extend(_check_sql_like_escape(rel, strings))
+        problems.extend(_check_sql_sum_coalesce(rel, code, strings))
     return problems
 
 
@@ -313,7 +379,7 @@ def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     root = repo_root()
     files, explicit = gate_files(args, (".go",))
-    files = [f for f in files if f.startswith(INTERNAL_PREFIX) and not f.endswith("_test.go")]
+    files = [f for f in files if f.startswith(CHECKED_PREFIXES) and not f.endswith("_test.go")]
     if not explicit:
         fail_if_empty(files, "go-safety")
     problems: list[str] = []
@@ -324,8 +390,8 @@ def main(argv: list[str] | None = None) -> int:
         "go-safety",
         problems,
         len(files),
-        "Guard r.Body reads with httpx.WithReadDeadline/readJSON, add ESCAPE '\\' to SQL LIKE, "
-        "and wrap SQLite SUM(...) in COALESCE/IFNULL or sql.Null*.",
+        "Fix Go safety findings (HTTP read deadlines, SQL LIKE ESCAPE, SQLite SUM coalesce, bounded JSON, "
+        "context-bounded backup SQL, and scoped engine session IDs).",
     )
 
 

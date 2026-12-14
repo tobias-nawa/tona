@@ -260,6 +260,151 @@ def test_rule_c_preserves_offsets_with_header_comments():
     assert "uncoalesced SQLite SUM" in problems[0]
 
 
+def test_rule_d_flags_unbounded_json_indent():
+    cases = [
+        (
+            "app/internal/extract/fmt.go",
+            (
+                "package extract\nfunc f(src []byte) {\n"
+                '\tvar buf bytes.Buffer\n\t_ = json.Indent(&buf, src, "", "  ")\n}\n'
+            ),
+        ),
+        (
+            "app/parse/internal/doc/fmt.go",
+            'package doc\nfunc f(src []byte) {\n\t_ = json.Indent(\n\t\t&buf, src, "", "\\t",\n\t)\n}\n',
+        ),
+    ]
+    for path, src in cases:
+        problems = go_safety.check_file(path, src)
+        assert len(problems) == 1, f"expected 1 violation for {path}: {problems}"
+        assert "json.Indent" in problems[0]
+
+
+def test_rule_d_allows_bounded_formatters_comments_strings_and_tests():
+    clean_cases = [
+        (
+            "app/internal/extract/fmt.go",
+            "package extract\nfunc f(b []byte) { _, _ = indentJSONBounded(b, 64, 1024) }\n",
+        ),
+        ("app/internal/extract/fmt.go", 'package extract\n// json.Indent(&buf, src, "", "  ")\n'),
+        ("app/internal/extract/fmt.go", 'package extract\n/* json.Indent(&buf, src, "", "  ") */\n'),
+        ("app/internal/extract/fmt.go", 'package extract\nconst note = `json.Indent(&buf, src, "", "  ")`\n'),
+        (
+            "app/internal/extract/fmt_test.go",
+            'package extract\nfunc TestF(t *testing.T) { _ = json.Indent(nil, nil, "", "  ") }\n',
+        ),
+        (
+            "app/parse/internal/doc/fmt_test.go",
+            'package doc\nfunc TestF(t *testing.T) { _ = json.Indent(nil, nil, "", "  ") }\n',
+        ),
+        ("app/cmd/main.go", 'package main\nfunc f() { _ = json.Indent(nil, nil, "", "  ") }\n'),
+    ]
+    for path, src in clean_cases:
+        assert go_safety.check_file(path, src) == [], f"unexpected violation for {path}"
+
+
+def test_rule_e_flags_non_context_backup_sql():
+    cases = [
+        'package backup\nfunc f(db *sql.DB) { _, _ = db.Exec("VACUUM INTO ?", dst) }\n',
+        'package backup\nfunc f(db *sql.DB) { _, _ = db.Query("PRAGMA integrity_check") }\n',
+        'package backup\nfunc f(db *sql.DB) { _ = db.QueryRow("SELECT value FROM sync_meta") }\n',
+        "package backup\nfunc f(tx *sql.Tx, q string) { _, _ = tx.Query(q) }\n",
+        "package backup\nfunc f(st *sql.Stmt) { _, _ = st.Exec() }\n",
+    ]
+    for src in cases:
+        problems = go_safety.check_file("app/internal/backup/sqlite.go", src)
+        assert len(problems) == 1, f"expected 1 violation for:\n{src}\ngot: {problems}"
+        assert "non-context SQLite" in problems[0]
+
+
+def test_rule_e_allows_context_sql_url_query_comments_tests_and_other_packages():
+    clean_cases = [
+        (
+            "app/internal/backup/sqlite.go",
+            (
+                "package backup\nfunc f(ctx context.Context, db *sql.DB) {\n"
+                '\t_, _ = db.ExecContext(ctx, "PRAGMA trusted_schema = OFF")\n'
+                '\t_, _ = db.QueryContext(ctx, "PRAGMA integrity_check")\n'
+                '\t_ = db.QueryRowContext(ctx, "SELECT 1")\n'
+                "}\n"
+            ),
+        ),
+        (
+            "app/internal/backup/remote_s3_sigv4.go",
+            "package backup\nfunc f(req *http.Request) { _ = req.URL.Query(); _ = req.URL.Query(/* empty */) }\n",
+        ),
+        (
+            "app/internal/backup/sqlite.go",
+            'package backup\n// db.Exec("PRAGMA x")\n/* db.Query("SELECT 1") */\nconst s = "db.QueryRow(q)"\n',
+        ),
+        (
+            "app/internal/backup/sqlite_test.go",
+            'package backup\nfunc TestS(t *testing.T) { _, _ = db.Exec("CREATE TABLE t(id INT)") }\n',
+        ),
+        (
+            "app/internal/documents/store.go",
+            'package documents\nfunc f(db *sql.DB) { _, _ = db.Exec("DELETE FROM docs") }\n',
+        ),
+    ]
+    for path, src in clean_cases:
+        assert go_safety.check_file(path, src) == [], f"unexpected violation for {path}"
+
+
+def test_rule_f_flags_direct_engine_with_session_id_outside_engine():
+    cases = [
+        (
+            "app/internal/server/stream.go",
+            'package server\nfunc f(ctx context.Context) { _ = engine.WithSessionID(ctx, "tona-chat-1") }\n',
+        ),
+        (
+            "app/internal/batchjobs/runner.go",
+            (
+                "package batchjobs\n"
+                'func f(ctx context.Context, id string) { _ = engine.WithSessionID(ctx, "tona-agent-"+id) }\n'
+            ),
+        ),
+        (
+            "app/parse/internal/doc/run.go",
+            'package doc\nfunc f(ctx context.Context) { _ = engine.WithSessionID(ctx, "sid") }\n',
+        ),
+    ]
+    for path, src in cases:
+        problems = go_safety.check_file(path, src)
+        assert len(problems) == 1, f"expected 1 violation for {path}: {problems}"
+        assert "engine.WithScopedSessionID" in problems[0]
+
+
+def test_rule_f_allows_scoped_helpers_engine_package_comments_and_tests():
+    clean_cases = [
+        (
+            "app/internal/server/stream.go",
+            (
+                "package server\nfunc f(ctx context.Context, local bool) {\n"
+                '\t_ = engine.WithScopedSessionID(ctx, "tona-chat-1", local)\n'
+                "\t_ = engine.WithoutSessionID(ctx)\n"
+                "}\n"
+            ),
+        ),
+        (
+            "app/internal/engine/client.go",
+            (
+                "package engine\nfunc f(ctx context.Context, sid string) {\n"
+                "\t_ = WithSessionID(ctx, sid)\n\t_ = engine.WithSessionID(ctx, sid)\n}\n"
+            ),
+        ),
+        (
+            "app/internal/server/stream.go",
+            'package server\n// engine.WithSessionID(ctx, "a")\nconst note = "engine.WithSessionID(ctx, sid)"\n',
+        ),
+        (
+            "app/internal/server/stream_test.go",
+            'package server\nfunc TestS(t *testing.T) { _ = engine.WithSessionID(context.Background(), "x") }\n',
+        ),
+    ]
+    for path, src in clean_cases:
+        assert go_safety.check_file(path, src) == [], f"unexpected violation for {path}"
+
+
 def test_cli_runs_on_repo(repo):
     write(
         repo,
@@ -271,13 +416,18 @@ def test_cli_runs_on_repo(repo):
         "app/internal/documents/ok.go",
         "package documents\nconst q = `SELECT 1 FROM docs WHERE sender LIKE ? ESCAPE '\\'`\n",
     )
+    write(
+        repo,
+        "app/parse/internal/doc/ok.go",
+        "package doc\nfunc clean() {}\n",
+    )
     commit_all(repo)
     assert go_safety.main([]) == 0
 
     write(
         repo,
-        "app/internal/documents/bad.go",
-        'package documents\nconst q = "SELECT 1 FROM docs WHERE sender LIKE LOWER(?)"\n',
+        "app/parse/internal/doc/bad.go",
+        'package doc\nfunc bad(b []byte) { _ = json.Indent(nil, b, "", "  ") }\n',
     )
     commit_all(repo)
     assert go_safety.main([]) == 1

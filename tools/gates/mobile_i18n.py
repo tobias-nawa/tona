@@ -12,6 +12,10 @@ Checks every tracked localization bundle and UI view under mobile/:
 - Mobile UI views: SwiftUI `Text("...")` under `mobile/ios/Sources/` and Compose `Text("...")` under
   `mobile/android/app/src/main/java/` must localize human-readable English prose via `L10n.t(...)` /
   `appState.t(...)` / `stringResource(...)` (ignoring pure symbols, numbers, interpolations, and `Text(verbatim: ...)`).
+- iOS privacy and Face ID plists (`tools/gates/ios_privacy.py`): every iOS target under `mobile/ios/Sources/` with
+  an `Info.plist` must declare required `PrivacyInfo.xcprivacy` Required Reason API codes (`CA92.1`, `1C8F.1`,
+  `C617.1`) for `UserDefaults` / file timestamp usage and `NSFaceIDUsageDescription` in `Info.plist` and
+  `{en,de}.lproj/InfoPlist.strings` whenever it imports `LocalAuthentication`.
 
 Each file is checked for syntax validity, duplicate keys, and empty values. Each translation is checked against its
 base locale for missing keys, extra keys, and placeholder parity (`%@`, `%d`, `%lld`, `%1$s`, `%1$d`, `{name}`).
@@ -24,6 +28,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+import ios_privacy
 from common import fail_if_empty, repo_root, report, tracked_files
 
 PRINTF_SPEC_RE = re.compile(
@@ -454,13 +459,16 @@ def check_repo(root: Path) -> tuple[list[str], int]:
     fail_if_empty(ios_files + android_files, "mobile-i18n")
     ios_problems, ios_checked = _check_ios_bundles(root, ios_files)
     android_problems, android_checked = _check_android_bundles(root, android_files)
-    ui_files = [f for f in tracked_files((".swift",)) if f.startswith(IOS_SWIFT_PREFIX)] + [
-        f for f in tracked_files((".kt",)) if f.startswith(ANDROID_KT_PREFIX)
-    ]
+    ios_swift_files = [f for f in tracked_files((".swift",)) if f.startswith(IOS_SWIFT_PREFIX)]
+    ui_files = ios_swift_files + [f for f in tracked_files((".kt",)) if f.startswith(ANDROID_KT_PREFIX)]
     ui_problems: list[str] = []
     for rel in ui_files:
         ui_problems.extend(check_ui_literals(rel, (root / rel).read_text(encoding="utf-8", errors="replace")))
-    return ios_problems + android_problems + ui_problems, ios_checked + android_checked + len(ui_files)
+    privacy_problems, privacy_checked = ios_privacy.check_ios_targets(root, ios_swift_files, parse_ios_strings)
+    return (
+        ios_problems + android_problems + ui_problems + privacy_problems,
+        ios_checked + android_checked + len(ui_files) + privacy_checked,
+    )
 
 
 def main() -> int:

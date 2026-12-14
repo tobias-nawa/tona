@@ -20,7 +20,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const sqliteOpTimeout = 30 * time.Second
+const (
+	sqliteOpTimeout       = 30 * time.Second
+	sqliteSnapshotTimeout = 5 * time.Minute
+)
 
 var sqliteMagic = []byte("SQLite format 3\x00")
 
@@ -75,7 +78,9 @@ func SnapshotSQLite(srcPath, dstPath string) error {
 		return fmt.Errorf("open sqlite %s: %w", filepath.Base(srcPath), err)
 	}
 	db.SetMaxOpenConns(1)
-	_, execErr := db.Exec(`VACUUM INTO ?`, absDst)
+	ctx, cancel := context.WithTimeout(context.Background(), sqliteSnapshotTimeout)
+	defer cancel()
+	_, execErr := db.ExecContext(ctx, `VACUUM INTO ?`, absDst)
 	closeErr := db.Close()
 	if execErr != nil {
 		_ = os.Remove(absDst)

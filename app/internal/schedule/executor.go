@@ -63,7 +63,7 @@ func (e *Executor) RunJob(ctx context.Context, job Job) (Job, RunRecord, error) 
 	if timeout <= 0 {
 		timeout = defaultJobTimeout
 	}
-	runCtx, cancel := context.WithTimeout(engine.WithSessionID(ctx, "tona-agent-"+job.ID), timeout)
+	runCtx, cancel := context.WithTimeout(engine.WithScopedSessionID(ctx, "tona-agent-"+job.ID, false), timeout)
 	defer cancel()
 	return e.executeModelJob(runCtx, job, started)
 }

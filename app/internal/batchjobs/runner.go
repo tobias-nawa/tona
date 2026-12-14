@@ -134,7 +134,7 @@ func (r *Runner) runOneItem(ctx context.Context, j Job) bool {
 	bgCtx := engine.WithBackgroundContext(ctx)
 	r.ensureEngineJob(bgCtx, &j, item.RelPath)
 
-	itemCtx := engine.WithSessionID(ctx, "tona-agent-"+j.ID)
+	itemCtx := engine.WithScopedSessionID(ctx, "tona-agent-"+j.ID, false)
 	outcome := r.Processor.ProcessFile(itemCtx, j.FolderPath, item.RelPath, j.Task, j.ModelID)
 	if ctx.Err() != nil {
 		return false
