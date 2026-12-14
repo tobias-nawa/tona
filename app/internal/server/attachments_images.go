@@ -81,12 +81,13 @@ func persistImageAttachments(chatID string, att *validatedAttachments, srcStore 
 		if meta.SourceID != "" || len(img.raw) == 0 {
 			continue
 		}
-		src, err := srcStore.Add(meta.Name, sources.Uploaded, "Attached in chat", bytes.NewReader(img.raw))
+		scope, owner := "", ""
+		if meta.Scope == chats.ScopeLocal {
+			scope, owner = sources.ScopeLocal, chatID
+		}
+		src, err := srcStore.AddScoped(meta.Name, sources.Uploaded, "Attached in chat", bytes.NewReader(img.raw), scope, owner)
 		if err != nil {
 			continue
-		}
-		if meta.Scope == chats.ScopeLocal {
-			_, _ = srcStore.SetScope(src.ID, sources.ScopeLocal, chatID)
 		}
 		meta.SourceID = src.ID
 		att.sourceIDs = append(att.sourceIDs, src.ID)
