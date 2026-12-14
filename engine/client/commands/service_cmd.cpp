@@ -136,11 +136,18 @@ int run_autostart_command(const Env& env, const std::string& arg, std::ostream& 
         err << "usage: tona autostart on|off|status\n";
         return 2;
     }
-    const std::string error = install::set_autostart(env.macos, env.root, arg == "on", false,
-                                                     [&out](const std::string& l) { out << l << "\n"; });
+    const auto emit = [&out](const std::string& l) { out << l << "\n"; };
+    const std::string error = install::set_autostart(env.macos, env.root, arg == "on", false, emit);
     if (!error.empty()) {
         err << "tona: " << error << "\n";
         return 1;
+    }
+    if (arg == "on" && install::agent_binary_present(env.root) && !install::agent_autostart_on(env.macos)) {
+        if (const std::string agent_err = install::set_agent_autostart(env.macos, env.root, true, false, emit);
+            !agent_err.empty()) {
+            err << "tona: " << agent_err << "\n";
+            return 1;
+        }
     }
     out << (arg == "on"
                 ? "on: the server starts at the next login (now: tona start)\n"

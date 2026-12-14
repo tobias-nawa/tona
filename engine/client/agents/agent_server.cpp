@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 #include "client/agents/agent_server.h"
 
+#include <algorithm>
 #include <chrono>
+#include <mutex>
 #include <ostream>
 #include <thread>
 
@@ -65,6 +67,82 @@ httplib::Headers auth_headers(const std::string& key) {
     return key.empty() ? httplib::Headers{} : httplib::Headers{{"Authorization", "Bearer " + key}};
 }
 
+std::string json_str(const json& obj, const char* key) {
+    if (!obj.is_object() || !obj.contains(key) || !obj[key].is_string()) return {};
+    return obj[key].get<std::string>();
+}
+
+bool json_bool(const json& obj, const char* key) {
+    return obj.is_object() && obj.contains(key) && obj[key].is_boolean() && obj[key].get<bool>();
+}
+
+std::string extract_load_error(int status, const std::string& body) {
+    const json parsed = json::parse(body, nullptr, false);
+    if (const std::string msg = json_str(parsed, "error"); !msg.empty()) return msg;
+    if (parsed.is_object() && parsed.contains("error") && parsed["error"].is_object()) {
+        if (const std::string msg = json_str(parsed["error"], "message"); !msg.empty()) return msg;
+    }
+    return "HTTP " + std::to_string(status);
+}
+
+bool service_failed() {
+#ifdef _WIN32
+    return false;
+#else
+    return install::run("systemctl --user -q is-failed tona-server 2>/dev/null").status == 0;
+#endif
+}
+
+// Triggers POST /tona/v1/models/load asynchronously so wait_until_ready() can keep polling /status for progress.
+struct LoadTrigger {
+    std::mutex mu;
+    bool requested = false;
+    bool done = false;
+    std::string error;
+    std::thread worker;
+
+    LoadTrigger() = default;
+    LoadTrigger(const LoadTrigger&) = delete;
+    LoadTrigger& operator=(const LoadTrigger&) = delete;
+    LoadTrigger(LoadTrigger&&) = delete;
+    LoadTrigger& operator=(LoadTrigger&&) = delete;
+
+    ~LoadTrigger() {
+        if (worker.joinable()) worker.join();
+    }
+
+    void start(int port, const httplib::Headers& headers, int timeout_s) {
+        requested = true;
+        worker = std::thread([this, port, headers, timeout_s] {
+            httplib::Client c("http://127.0.0.1:" + std::to_string(port));
+            c.set_connection_timeout(2, 0);
+            c.set_read_timeout(std::max(1, timeout_s), 0);
+            const auto res = c.Post("/tona/v1/models/load", headers, "{}", "application/json");
+            std::string fail;
+            if (res && res->status != 409 && (res->status < 200 || res->status > 299))
+                fail = extract_load_error(res->status, res->body);
+            std::lock_guard<std::mutex> lk(mu);
+            error = std::move(fail);
+            done = true;
+        });
+    }
+
+    std::string failure() {
+        std::lock_guard<std::mutex> lk(mu);
+        return done ? error : std::string();
+    }
+};
+
+void wake_or_progress(const json& status, int port, const httplib::Headers& headers, int rem_s, LoadTrigger& load,
+                      std::ostream& out) {
+    if (json_str(status, "state") == "unloaded" && !load.requested) {
+        load.start(port, headers, std::max(1, rem_s));
+        out << "\r\033[K  loading: waking model\xe2\x80\xa6" << std::flush;
+        return;
+    }
+    out << "\r\033[K" << loading_line(status) << std::flush;
+}
+
 }  // namespace
 
 bool server_answers(int port, const std::string& key) {
@@ -124,24 +202,23 @@ bool server_reads_images(int port, const std::string& key) {
 bool wait_until_ready(int port, int wait_s, std::ostream& out, std::ostream& err, const std::string& key) {
     const httplib::Headers headers = auth_headers(key);
     const auto t0 = std::chrono::steady_clock::now();
+    LoadTrigger load;
     for (;;) {
         const json status = get_json(port, "/status", headers);
-        if (status.is_object()) {
-            if (status.value("ready", false)) return out << "\r\033[K" << std::flush, true;
-            const json& e = status.value("error", json());
-            if (e.is_string() && !e.get<std::string>().empty()) {
-                err << "\r\033[KError while loading: " << e.get<std::string>() << "\n";
-                return false;
-            }
-            out << "\r\033[K" << loading_line(status) << std::flush;
+        const auto waited = std::chrono::steady_clock::now() - t0;
+        const bool timed_out = waited > std::chrono::seconds(wait_s);
+        if (json_bool(status, "ready")) return out << "\r\033[K" << std::flush, true;
+        if (const std::string fail = load.failure(); !fail.empty())
+            return err << "\r\033[KError while loading: " << fail << "\n", false;
+        if (!status.is_object()) {
+            if (service_failed() || timed_out) return print_journal(err), false;
+        } else if (const std::string e = json_str(status, "error"); !e.empty()) {
+            return err << "\r\033[KError while loading: " << e << "\n", false;
+        } else if (timed_out) {
+            return err << "\r\033[Ktona-server did not become ready within " << wait_s << " s.\n", false;
         } else {
-#ifdef _WIN32
-            const bool failed = false;
-#else
-            const bool failed = install::run("systemctl --user -q is-failed tona-server 2>/dev/null").status == 0;
-#endif
-            const auto waited = std::chrono::steady_clock::now() - t0;
-            if (failed || waited > std::chrono::seconds(wait_s)) return print_journal(err), false;
+            const int elapsed_s = static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(waited).count());
+            wake_or_progress(status, port, headers, wait_s - elapsed_s, load, out);
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
     }

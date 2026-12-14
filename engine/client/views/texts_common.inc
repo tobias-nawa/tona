@@ -6,6 +6,7 @@
     {"status_server", "Server"},
     {"status_up", "running"},
     {"status_loading", "loading"},
+    {"status_unloaded", "idle (unloaded)"},
     {"status_down", "not running"},
     {"status_restarting", "restarting"},
     {"status_ready", "ready"},

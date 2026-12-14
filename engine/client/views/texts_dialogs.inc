@@ -38,6 +38,7 @@
     {"cmd_server", "Server"},
     {"cmd_state_running", "running"},
     {"cmd_state_loading", "loading"},
+    {"cmd_state_unloaded", "idle (model unloaded)"},
     {"cmd_state_down", "not running"},
     {"cmd_state_failed", "load failed"},
     {"cmd_error", "Error"},

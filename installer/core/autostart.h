@@ -34,8 +34,7 @@ std::string render_agent_launch_agent(const std::string& root);
 std::string set_autostart(bool macos, const std::string& root, bool on, bool now, const LineFn& out);
 
 // Turns start-at-login for tona-agent on or off (systemd user unit, launchd LaunchAgent, or Windows Run key).
-// When `on == false` and `now == true`, also stops any running tona-agent process (systemd `--now` or Windows
-// taskkill).
+// When `now == true`, also starts (when `on == true`) or stops (when `on == false`) the tona-agent daemon.
 std::string set_agent_autostart(bool macos, const std::string& root, bool on, bool now, const LineFn& out);
 
 // Whether the server starts at login
@@ -44,9 +43,17 @@ bool autostart_on(bool macos);
 // Whether tona-agent starts at login
 bool agent_autostart_on(bool macos);
 
-// Writes the systemd user unit files and runs daemon-reload (enabling with --now when `enable` is true, or disabling
-// an already-enabled unit when `enable` is false). When `systemd --user` is unavailable and `enable` is false, writes
-// the files, warns, and returns 0.
+// True when <root>/current/bin/tona-agent (or tona-agent.exe on Windows) exists as a regular file.
+bool agent_binary_present(const std::string& root);
+
+// Configures tona-server autostart for macOS LaunchAgents or Windows Run keys and enables/starts tona-agent when its
+// binary is present. Returns 0 on success, 1 on failure.
+int install_login_autostart(bool macos, const std::string& root, bool service, bool now, const LineFn& out);
+
+// Writes the systemd user unit files and runs daemon-reload (enabling tona-server with --now when `enable` is true, or
+// disabling an already-enabled tona-server unit when `enable` is false). Also enables and starts tona-agent when its
+// binary is present. When `systemd --user` is unavailable and `enable` is false, writes the files, warns, and returns
+// 0.
 int install_systemd_unit(const std::string& root, const std::string& unit_dir, bool enable, const LineFn& out);
 
 }  // namespace tona::install
