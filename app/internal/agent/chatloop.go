@@ -49,7 +49,7 @@ type ChatRunner struct {
 // sent to the browser (the engine did not answer); later failures are "error" events and a Stopped answer.
 func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Message, emit Emit) (chats.Message, error) {
 	if strings.TrimSpace(chat) != "" {
-		ctx = engine.WithSessionID(ctx, "tona-chat-"+strings.TrimSpace(chat))
+		ctx = engine.WithScopedSessionID(ctx, "tona-chat-"+strings.TrimSpace(chat), false)
 	}
 	tools := &Canvas{
 		Store: r.Canvas, Sources: r.Sources, Notes: r.Notes, NoteSearch: r.NoteSearch, Documents: r.Documents, DocSearch: r.DocSearch,
@@ -90,6 +90,9 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 		for _, c := range msg.Calls {
 			calls++
 			res := runChatTool(ctx, reg, c, calls, emit)
+			if res.Local {
+				ctx = engine.WithoutSessionID(ctx)
+			}
 			convo = append(convo, engine.Message{Role: "tool", Content: res.Text, ToolCallID: c.ID})
 			ran = append(ran, chats.Ran{Text: res.Summary, Failed: res.Failed, AutoApproved: res.AutoApproved})
 			webSources = appendUniqueSources(webSources, res.Sources)

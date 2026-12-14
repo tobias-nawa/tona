@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -107,11 +108,8 @@ func (s *api) queryDocuments(w http.ResponseWriter, r *http.Request) {
 	} else if strings.TrimSpace(body.Question) != "" {
 		plan := documents.InferQueryPlan(body.Question)
 		if s.cfg.Documents.QueryPlanner != nil {
-			sid := "tona-doc-query"
-			if cid := strings.TrimSpace(body.ChatID); cid != "" {
-				sid = "tona-doc-" + cid
-			}
-			if planned, perr := s.cfg.Documents.QueryPlanner.Plan(engine.WithSessionID(r.Context(), sid), body.Question); perr == nil && planned.Mode != "" {
+			planCtx := s.docQuerySessionCtx(r.Context(), body.ChatID)
+			if planned, perr := s.cfg.Documents.QueryPlanner.Plan(planCtx, body.Question); perr == nil && planned.Mode != "" {
 				plan = planned
 			}
 		}
@@ -127,4 +125,18 @@ func (s *api) queryDocuments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *api) docQuerySessionCtx(ctx context.Context, chatID string) context.Context {
+	cid := strings.TrimSpace(chatID)
+	if cid == "" {
+		return engine.WithScopedSessionID(ctx, "tona-doc-query", false)
+	}
+	isLocal := false
+	if s.cfg.Chats != nil {
+		if c, err := s.cfg.Chats.Get(cid); err == nil && chatContainsLocal(c, s.cfg.Sources) {
+			isLocal = true
+		}
+	}
+	return engine.WithScopedSessionID(ctx, "tona-doc-"+cid, isLocal)
 }

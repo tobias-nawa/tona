@@ -49,7 +49,7 @@ func (s *api) uploadDocumentVersion(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "Document not found.")
 		return
 	}
-	docCtx := engine.WithSessionID(r.Context(), "tona-doc-"+doc.ID)
+	docCtx := engine.WithScopedSessionID(r.Context(), "tona-doc-"+doc.ID, doc.IsLocal())
 	updated, err := s.cfg.Documents.AddFileVersion(docCtx, doc.ID, up.filename, up.data, up.note, s.cfg.Parser)
 	if err != nil {
 		writeDocError(w, err)
@@ -141,7 +141,8 @@ func (s *api) restoreDocumentVersion(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_version", err.Error())
 		return
 	}
-	updated, err := s.cfg.Documents.RestoreFileVersion(r.Context(), doc.ID, num, s.cfg.Parser)
+	docCtx := engine.WithScopedSessionID(r.Context(), "tona-doc-"+doc.ID, doc.IsLocal())
+	updated, err := s.cfg.Documents.RestoreFileVersion(docCtx, doc.ID, num, s.cfg.Parser)
 	if err != nil {
 		writeDocError(w, err)
 		return
@@ -163,7 +164,7 @@ func (s *api) splitDocumentVersion(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_version", err.Error())
 		return
 	}
-	docCtx := engine.WithSessionID(r.Context(), "tona-doc-"+doc.ID)
+	docCtx := engine.WithScopedSessionID(r.Context(), "tona-doc-"+doc.ID, doc.IsLocal())
 	res, err := s.cfg.Documents.SplitFileVersion(docCtx, doc.ID, num, s.cfg.Parser)
 	if err != nil {
 		writeDocError(w, err)
@@ -188,7 +189,7 @@ func (s *api) resolveDocumentVersion(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &body) {
 		return
 	}
-	docCtx := engine.WithSessionID(r.Context(), "tona-doc-"+doc.ID)
+	docCtx := engine.WithScopedSessionID(r.Context(), "tona-doc-"+doc.ID, doc.IsLocal())
 	res, err := s.cfg.Documents.ResolveVersionCandidate(docCtx, doc.ID, body.Action, s.cfg.Parser)
 	if err != nil {
 		writeDocError(w, err)

@@ -110,7 +110,7 @@ func (s *api) uploadDocument(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	doc, err := s.cfg.Documents.Ingest(engine.WithSessionID(r.Context(), "tona-doc-ingest"), filename, data, s.cfg.Parser)
+	doc, err := s.cfg.Documents.Ingest(engine.WithScopedSessionID(r.Context(), "tona-doc-ingest", false), filename, data, s.cfg.Parser)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
@@ -254,7 +254,13 @@ func (s *api) retryDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	docID := r.PathValue("id")
-	doc, err := s.cfg.Documents.Retry(engine.WithSessionID(r.Context(), "tona-doc-"+docID), docID, s.cfg.Parser)
+	existing, err := s.cfg.Documents.Get(docID)
+	if err != nil {
+		writeDocError(w, err)
+		return
+	}
+	docCtx := engine.WithScopedSessionID(r.Context(), "tona-doc-"+existing.ID, existing.IsLocal())
+	doc, err := s.cfg.Documents.Retry(docCtx, existing.ID, s.cfg.Parser)
 	if err != nil {
 		writeDocError(w, err)
 		return

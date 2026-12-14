@@ -60,7 +60,7 @@ func (c *Canvas) readSourcePaginated(raw string) Result {
 		return fail("Reading a source failed: no text version", "Error: that source does not exist or has no text version")
 	}
 	out := paginateSourceText(text, id, a.Offset, readSourceWindowRunes, readSourceWindowBytes)
-	return Result{Text: out, Summary: "Read a source"}
+	return Result{Text: out, Summary: "Read a source", Local: src.IsLocal()}
 }
 
 func paginateSourceText(text, sourceID string, offset, maxRunes, maxBytes int) string {

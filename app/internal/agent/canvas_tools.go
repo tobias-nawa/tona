@@ -374,7 +374,11 @@ func (c *Canvas) listSources(a canvasArgs) Result {
 		return canvasProblem("Listing sources", err)
 	}
 	var b strings.Builder
+	hasLocal := false
 	for i, s := range list {
+		if s.IsLocal() {
+			hasLocal = true
+		}
 		if i == 40 {
 			b.WriteString("[more sources: narrow the query]\n")
 			break
@@ -396,7 +400,7 @@ func (c *Canvas) listSources(a canvasArgs) Result {
 	if len(list) == 0 {
 		b.WriteString("No source matches.")
 	}
-	return Result{Text: b.String(), Summary: fmt.Sprintf("Looked through the sources, %d found", len(list))}
+	return Result{Text: b.String(), Summary: fmt.Sprintf("Looked through the sources, %d found", len(list)), Local: hasLocal}
 }
 
 // nowFunc returns the local wall clock for KV-cache-safe date injection (date only, never time of day).

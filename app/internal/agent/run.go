@@ -49,7 +49,8 @@ func newID() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
-func notesSessionID(page string) string {
+// NotesSessionID returns the Lookback session ID for a normalized note page path.
+func NotesSessionID(page string) string {
 	clean := strings.TrimSpace(page)
 	if clean == "" {
 		return "tona-notes-workspace"
@@ -110,15 +111,15 @@ func (r *Runner) Run(ctx context.Context, page, text string, emit Emit) error {
 	}
 	defer r.busy.Unlock()
 	page = normalizeNotePage(page)
-	ctx = engine.WithSessionID(ctx, notesSessionID(page))
 	task, err := newID()
 	if err != nil {
 		return err
 	}
 	meta := &turnMeta{task: task, page: page}
-	if page != "" && r.Notes != nil && r.Notes.IsLocal(page) {
+	if (page != "" && r.Notes != nil && r.Notes.IsLocal(page)) || r.hasLocalVisibleHistory(page) {
 		meta.scope = notes.ScopeLocal
 	}
+	ctx = engine.WithScopedSessionID(ctx, NotesSessionID(page), meta.scope == notes.ScopeLocal)
 	user := Msg{Role: "user", Content: text, Time: time.Now().UTC()}
 	meta.stamp(&user, nil)
 	if err := r.History.Add(user); err != nil {
@@ -135,6 +136,18 @@ func (r *Runner) Run(ctx context.Context, page, text string, emit Emit) error {
 	return r.loop(ctx, env, meta, emit)
 }
 
+func (r *Runner) hasLocalVisibleHistory(page string) bool {
+	if r.History == nil {
+		return false
+	}
+	for _, m := range r.visibleMessages(page) {
+		if m.Scope == notes.ScopeLocal {
+			return true
+		}
+	}
+	return false
+}
+
 // label is what a task is called on the page: the start of the request, on one line.
 func label(text string) string {
 	s := strings.Join(strings.Fields(text), " ")
@@ -149,6 +162,9 @@ func (r *Runner) loop(ctx context.Context, env *Env, meta *turnMeta, emit Emit) 
 	specs := reg.Specs()
 	calls := 0
 	for step := 0; step < MaxSteps; step++ {
+		if meta.scope == notes.ScopeLocal {
+			ctx = engine.WithoutSessionID(ctx)
+		}
 		stream, err := r.Engine.ChatTools(ctx, r.messages(meta.page), specs)
 		if err != nil {
 			if step == 0 {
@@ -171,6 +187,9 @@ func (r *Runner) loop(ctx context.Context, env *Env, meta *turnMeta, emit Emit) 
 			calls++
 			if err := r.runCall(ctx, reg, meta, c, calls, emit); err != nil {
 				return err
+			}
+			if meta.scope == notes.ScopeLocal {
+				ctx = engine.WithoutSessionID(ctx)
 			}
 		}
 	}
@@ -246,6 +265,9 @@ func (r *Runner) runCall(ctx context.Context, reg *ToolRegistry, meta *turnMeta,
 		}
 	}
 	callPages := meta.addPages(r.Notes, rawPages)
+	if res.Local {
+		meta.scope = notes.ScopeLocal
+	}
 	m := Msg{Role: "tool", Content: text, CallID: c.ID, Summary: res.Summary, Changed: res.Changed, Failed: res.Failed, Time: time.Now().UTC()}
 	meta.stamp(&m, callPages)
 	if err := r.History.Add(m); err != nil {

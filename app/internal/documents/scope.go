@@ -331,6 +331,23 @@ func appendOwnedHits(base, extra []TextHit, limit int) []TextHit {
 	return base
 }
 
+// LocalIDs returns IDs of local-only documents for session and graph filtering.
+func (s *Store) LocalIDs() []string {
+	rows, err := s.db.Query(`SELECT id FROM documents WHERE scope = 'local'`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil && id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // LocalIdentifiers returns IDs, original names, and relative paths of local-only documents for graph filtering.
 func (s *Store) LocalIdentifiers() []string {
 	rows, err := s.db.Query(`SELECT id, orig_name, rel_path FROM documents WHERE scope = 'local'`)

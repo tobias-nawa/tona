@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/extract"
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
 )
@@ -179,6 +180,9 @@ func (s *Store) Retry(ctx context.Context, id string, parser Parser) (Document, 
 }
 
 func (s *Store) process(ctx context.Context, d Document, data []byte, parser Parser, opts processOpts) (Document, error) {
+	if d.IsLocal() {
+		ctx = engine.WithoutSessionID(ctx)
+	}
 	pages, pageCount, meta, err := s.extractDocPages(ctx, d.OrigName, data, parser)
 	if err != nil {
 		return s.failDoc(d, err)
@@ -190,6 +194,9 @@ func (s *Store) process(ctx context.Context, d Document, data []byte, parser Par
 }
 
 func (s *Store) processPages(ctx context.Context, d Document, data []byte, pages []parseclient.Page, meta *extract.StructuredMeta, opts processOpts) (Document, error) {
+	if d.IsLocal() {
+		ctx = engine.WithoutSessionID(ctx)
+	}
 	ocrDegraded := s.runOCRStep(ctx, &d, data, pages)
 	if len(d.Pages) > d.PageCount {
 		d.PageCount = len(d.Pages)

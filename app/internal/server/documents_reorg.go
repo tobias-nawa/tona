@@ -63,7 +63,7 @@ func (s *api) proposeDocumentReorganize(w http.ResponseWriter, r *http.Request) 
 	if !httpx.ReadOptionalJSON(w, r, &body, maxBody) {
 		return
 	}
-	prop, err := s.cfg.Documents.ProposeReorganize(engine.WithSessionID(r.Context(), "tona-doc-reorg"), body.Instruction, body.History)
+	prop, err := s.cfg.Documents.ProposeReorganize(engine.WithScopedSessionID(r.Context(), "tona-doc-reorg", false), body.Instruction, body.History)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "store_error", "Could not propose folder reorganization.")
 		return

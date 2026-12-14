@@ -37,6 +37,7 @@ type Result struct {
 	Sources        []chats.WebSource
 	Citations      []chats.Citation
 	Pages          []string
+	Local          bool
 }
 
 // Asker puts a question to the user and returns the answer; false also when nobody answers.

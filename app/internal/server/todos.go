@@ -236,7 +236,7 @@ func (s *api) proposeTodoPlan(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, 32<<10) {
 		return
 	}
-	planCtx := engine.WithSessionID(r.Context(), "tona-todos-plan")
+	planCtx := engine.WithScopedSessionID(r.Context(), "tona-todos-plan", false)
 	prop, err := s.cfg.Todos.ProposePlan(planCtx, s.cfg.Engine, body.Instruction, body.History)
 	if err != nil {
 		writeTodoError(w, err)
@@ -302,7 +302,7 @@ func (s *api) askTodoList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msgs := buildTodoListAskMessages(body.View, body.List, resp.Todos, q, body.History)
-	s.streamTodoAnswer(w, engine.WithSessionID(r.Context(), "tona-todos-list"), msgs)
+	s.streamTodoAnswer(w, engine.WithScopedSessionID(r.Context(), "tona-todos-list", false), msgs)
 }
 
 func buildTodoListAskMessages(view, listName string, items []todos.Todo, question string, history []todos.PlanTurn) []engine.Message {
@@ -382,7 +382,7 @@ func (s *api) askTodo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "engine_down", "The Tona engine is not running.")
 		return
 	}
-	s.streamTodoAnswer(w, engine.WithSessionID(r.Context(), "tona-todos-"+todo.ID), s.buildTodoAskMessages(todo, q, body.History))
+	s.streamTodoAnswer(w, engine.WithScopedSessionID(r.Context(), "tona-todos-"+todo.ID, false), s.buildTodoAskMessages(todo, q, body.History))
 }
 
 func (s *api) buildTodoAskMessages(t todos.Todo, question string, history []todos.PlanTurn) []engine.Message {
