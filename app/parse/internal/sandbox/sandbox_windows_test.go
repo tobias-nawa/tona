@@ -25,3 +25,19 @@ func TestJobExtendedLimitInfoABI(t *testing.T) {
 		t.Fatalf("unexpected default job limits: %+v", lim)
 	}
 }
+
+func TestMandatoryLabelABI(t *testing.T) {
+	if got := unsafe.Sizeof(mandatorySID{}); got != 12 {
+		t.Fatalf("sizeof(mandatorySID) = %d, want 12", got)
+	}
+	if got := unsafe.Sizeof(tokenMandatoryLabel{}); got != 16 {
+		t.Fatalf("sizeof(tokenMandatoryLabel) = %d, want 16", got)
+	}
+	buf := untrustedMandatoryLabel()
+	if buf.Label.Label.Sid != &buf.Sid || buf.Label.Label.Attributes != seGroupIntegrity {
+		t.Fatalf("unexpected mandatory label: %+v", buf)
+	}
+	if buf.Sid.Revision != 1 || buf.Sid.SubAuthorityCount != 1 || buf.Sid.IdentifierAuthority[5] != 16 || buf.Sid.SubAuthority[0] != 0 {
+		t.Fatalf("unexpected untrusted SID: %+v", buf.Sid)
+	}
+}

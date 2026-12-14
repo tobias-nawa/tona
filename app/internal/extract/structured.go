@@ -4,13 +4,14 @@ package extract
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 )
 
-func extractStructured(ext, filename string, data []byte) (*Result, error) {
+func extractStructured(ctx context.Context, ext, filename string, data []byte) (*Result, error) {
 	if !HasUTF16BOM(data) && bytes.IndexByte(data, 0) >= 0 {
 		return nil, errors.New("file is not plain text")
 	}
@@ -25,7 +26,7 @@ func extractStructured(ext, filename string, data []byte) (*Result, error) {
 		txt := htmlToText(text)
 		return &Result{Category: CategoryStructured, Mime: mime, Pages: []Page{{N: 1, Text: clipText(txt, maxExtractedText)}}}, nil
 	case ".xml":
-		return extractXML(clean)
+		return extractXML(ctx, clean)
 	case ".json":
 		return extractJSON(clean, filename)
 	case ".jsonl":
@@ -53,14 +54,17 @@ func splitFormFeedPages(text string) []Page {
 }
 
 func extractJSON(data []byte, filename string) (*Result, error) {
-	var pretty bytes.Buffer
 	txt := string(data)
-	if len(data) <= 2<<20 && json.Indent(&pretty, data, "", "  ") == nil {
-		txt = pretty.String()
+	formatted := false
+	if len(data) <= 2<<20 {
+		if pretty, ok := indentJSONBounded(data, maxJSONIndentDepth, maxExtractedText); ok {
+			txt = pretty
+			formatted = true
+		}
 	}
 	var meta *StructuredMeta
 	var obj map[string]any
-	if len(data) <= 32<<10 && json.Unmarshal(data, &obj) == nil && len(obj) > 0 {
+	if formatted && len(data) <= 32<<10 && json.Unmarshal(data, &obj) == nil && len(obj) > 0 {
 		meta = &StructuredMeta{Structured: obj}
 	}
 	return &Result{

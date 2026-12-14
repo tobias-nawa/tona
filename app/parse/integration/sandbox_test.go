@@ -92,6 +92,8 @@ func TestHostileFileCannotReadOtherFiles(t *testing.T) {
 	}
 	mustStop(t, bin, "list", filepath.Dir(secret))
 	mustStop(t, bin, "list", "/")
+	mustStop(t, bin, "newfstatat", "/etc/passwd")
+	mustStop(t, bin, "newfstatat", secret)
 }
 
 func TestHostileFileCannotWrite(t *testing.T) {

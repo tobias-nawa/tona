@@ -3,6 +3,7 @@
 package extract
 
 import (
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -10,11 +11,24 @@ import (
 	"strings"
 )
 
+const (
+	// Real UBL/CII e-invoice element paths stay well under 300 bytes; capping at 2 KiB prevents
+	// quadratic path allocations on deeply nested tags with long local names.
+	maxXMLPathBytes     = 2048
+	maxXMLVATEntries    = 64
+	xmlCtxCheckInterval = 256
+)
+
 // extractXML reads any XML file safely and extracts deterministic fields for XRechnung / ZUGFeRD (CII) and UBL e-invoices.
-func extractXML(data []byte) (*Result, error) {
+func extractXML(ctx context.Context, data []byte) (*Result, error) {
 	x := newSafeXML([]byte(DecodeTextBytes(data)))
 	st := &xmlExtractor{}
-	for {
+	for tokens := 0; ; tokens++ {
+		if ctx != nil && tokens%xmlCtxCheckInterval == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		tok, err := x.next()
 		if errors.Is(err, io.EOF) {
 			break
@@ -43,13 +57,16 @@ func extractXML(data []byte) (*Result, error) {
 }
 
 type xmlExtractor struct {
-	rootLocal string
-	rootSpace string
-	format    string
-	path      []string
-	curAttr   map[string]string
-	curText   strings.Builder
-	body      strings.Builder
+	rootLocal  string
+	rootSpace  string
+	format     string
+	path       []string
+	pathBytes  int
+	lowerPath  []byte
+	lowerMarks []int
+	curAttr    map[string]string
+	curText    strings.Builder
+	body       strings.Builder
 
 	vendor       string
 	buyer        string
@@ -69,7 +86,9 @@ func (e *xmlExtractor) step(tok xml.Token) {
 	case xml.StartElement:
 		e.onStart(v)
 	case xml.CharData:
-		e.curText.Write(v)
+		if rem := maxExtractedText - e.curText.Len(); rem > 0 {
+			e.curText.Write(v[:min(len(v), rem)])
+		}
 	case xml.EndElement:
 		e.onEnd()
 	}
@@ -81,15 +100,65 @@ func (e *xmlExtractor) onStart(se xml.StartElement) {
 		e.rootSpace = strings.ToLower(se.Name.Space)
 		e.detectFormat()
 	}
-	e.path = append(e.path, se.Name.Local)
-	if se.Name.Local == "ApplicableTradeTax" || se.Name.Local == "TaxSubtotal" {
+	e.pushPath(se.Name.Local)
+	if (se.Name.Local == "ApplicableTradeTax" || se.Name.Local == "TaxSubtotal") && len(e.vatBreakdown) < maxXMLVATEntries {
 		e.curTax = map[string]string{}
 	}
 	e.curText.Reset()
-	e.curAttr = map[string]string{}
+	if len(se.Attr) == 0 {
+		e.curAttr = nil
+		return
+	}
+	e.curAttr = make(map[string]string, len(se.Attr))
 	for _, a := range se.Attr {
 		e.curAttr[a.Name.Local] = strings.TrimSpace(a.Value)
 	}
+}
+
+func (e *xmlExtractor) pushPath(local string) {
+	e.lowerMarks = append(e.lowerMarks, len(e.lowerPath))
+	add := len(local)
+	if len(e.path) > 0 {
+		add++
+	}
+	e.pathBytes += add
+	if e.pathBytes <= maxXMLPathBytes {
+		if len(e.lowerPath) > 0 {
+			e.lowerPath = append(e.lowerPath, '/')
+		}
+		e.lowerPath = appendLower(e.lowerPath, local)
+	}
+	e.path = append(e.path, local)
+}
+
+func (e *xmlExtractor) popPath() string {
+	n := len(e.path) - 1
+	leaf := e.path[n]
+	e.path = e.path[:n]
+	sub := len(leaf)
+	if n > 0 {
+		sub++
+	}
+	e.pathBytes -= sub
+	e.lowerPath = e.lowerPath[:e.lowerMarks[n]]
+	e.lowerMarks = e.lowerMarks[:n]
+	return leaf
+}
+
+func appendLower(dst []byte, s string) []byte {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return append(dst, strings.ToLower(s)...)
+		}
+	}
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b >= 'A' && b <= 'Z' {
+			b += 'a' - 'A'
+		}
+		dst = append(dst, b)
+	}
+	return dst
 }
 
 func (e *xmlExtractor) detectFormat() {
@@ -109,25 +178,29 @@ func (e *xmlExtractor) onEnd() {
 		e.captureEInvoiceField(val)
 		leaf := e.path[len(e.path)-1]
 		if e.body.Len() < maxExtractedText {
-			fmt.Fprintf(&e.body, "%s: %s\n", leaf, val)
+			e.body.WriteString(leaf)
+			e.body.WriteString(": ")
+			e.body.WriteString(val)
+			e.body.WriteByte('\n')
 		}
 	}
 	e.curText.Reset()
 	if len(e.path) > 0 {
-		leaf := e.path[len(e.path)-1]
-		if (leaf == "ApplicableTradeTax" || leaf == "TaxSubtotal") && len(e.curTax) > 0 {
-			e.vatBreakdown = append(e.vatBreakdown, e.curTax)
+		leaf := e.popPath()
+		if leaf == "ApplicableTradeTax" || leaf == "TaxSubtotal" {
+			if len(e.curTax) > 0 && len(e.vatBreakdown) < maxXMLVATEntries {
+				e.vatBreakdown = append(e.vatBreakdown, e.curTax)
+			}
 			e.curTax = nil
 		}
-		e.path = e.path[:len(e.path)-1]
 	}
 }
 
 func (e *xmlExtractor) captureEInvoiceField(val string) {
-	if e.format == "" {
+	if e.format == "" || e.pathBytes > maxXMLPathBytes {
 		return
 	}
-	p := strings.ToLower(strings.Join(e.path, "/"))
+	p := string(e.lowerPath)
 	if strings.Contains(e.format, "CII") {
 		e.captureCII(p, val)
 		return
