@@ -100,7 +100,7 @@ class Audit942HardeningTest {
     fun shareClientClearsSessionAndWorkspaceOnAuthRevocation() = runTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { ex ->
-            val body = """{"error":"revoked"}""".toByteArray(Charsets.UTF_8)
+            val body = """{"error":"bad_token"}""".toByteArray(Charsets.UTF_8)
             ex.responseHeaders.add("Content-Type", "application/json")
             ex.sendResponseHeaders(401, body.size.toLong())
             ex.responseBody.use { it.write(body) }
@@ -213,9 +213,9 @@ class Audit942HardeningTest {
             val (code, json) = when (path) {
                 "/api/devices/info" -> 200 to """{"api_version":1,"min_client_api":1,"capabilities":["sync_v1"]}"""
                 "/api/models" -> 200 to """{"models":[{"name":"local-qwen","loaded":true}]}"""
-                "/api/todos" -> 401 to """{"error":"revoked"}"""
+                "/api/todos" -> 401 to """{"error":"signed_out"}"""
                 "/api/chats" -> 200 to """{"chats":[{"id":"c1","title":"Should not repopulate"}]}"""
-                else -> 401 to """{"error":"revoked"}"""
+                else -> 401 to """{"error":"bad_token"}"""
             }
             val body = json.toByteArray(Charsets.UTF_8)
             ex.responseHeaders.add("Content-Type", "application/json")

@@ -401,7 +401,7 @@ class Audit799Wave2Test {
         }
         server.createContext("/api/auth") { ex ->
             val code = authStatusCode.get()
-            val body = if (code == 503) """{"message":"Backend restarting"}""" else """{"message":"Revoked"}"""
+            val body = if (code == 503) """{"message":"Backend restarting"}""" else """{"error":"bad_token","message":"Revoked"}"""
             ex.sendResponseHeaders(code, body.toByteArray().size.toLong())
             ex.responseBody.use { it.write(body.toByteArray()) }
         }

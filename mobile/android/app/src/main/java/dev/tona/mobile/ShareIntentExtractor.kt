@@ -14,6 +14,7 @@ import dev.tona.mobile.data.ShareSpoolViewModel
 import dev.tona.mobile.data.ShareUriValidator
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.Locale
 
 /**
  * Extracts and spools incoming Android Share Intent attachments to private temp files while
@@ -70,7 +71,8 @@ internal object ShareIntentExtractor {
     ): List<PendingShareItem> {
         var remainingBudget = ShareUriValidator.MAX_AGGREGATE_SHARE_BYTES
         val extracted = mutableListOf<PendingShareItem>()
-        val fallbackMime = runCatching { intent.type }.getOrNull() ?: "application/octet-stream"
+        val fallbackMime = runCatching { intent.type }.getOrNull()?.trim()?.ifBlank { null }
+            ?: "application/octet-stream"
         for (uri in uris.take(ShareUriValidator.MAX_SHARE_ITEMS)) {
             if (remainingBudget <= 0L) break
             if (!isActive()) {
@@ -164,9 +166,25 @@ internal object ShareIntentExtractor {
             spoolViewModel.untrackAndDelete(target)
             return null
         }
-        val filename = queryDisplayName(context, uri) ?: "shared-document.pdf"
-        val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull() ?: fallbackMime
+        val mime = runCatching { context.contentResolver.getType(uri) }
+            .getOrNull()
+            ?.trim()
+            ?.ifBlank { null }
+            ?: fallbackMime
+        val filename = queryDisplayName(context, uri)?.trim()?.ifBlank { null }
+            ?: defaultFilenameForMime(mime)
         return PendingShareItem(filename, mime, written, target)
+    }
+
+    internal fun defaultFilenameForMime(mimeType: String): String {
+        val normalized = mimeType.substringBefore(';').trim().lowercase(Locale.US)
+        return when {
+            normalized == "image/png" -> "shared-image.png"
+            normalized == "image/webp" -> "shared-image.webp"
+            normalized.startsWith("image/") -> "shared-image.jpg"
+            normalized == "text/plain" -> "shared-note.txt"
+            else -> "shared-document.pdf"
+        }
     }
 
     private fun queryDisplayName(context: Context, uri: Uri): String? =

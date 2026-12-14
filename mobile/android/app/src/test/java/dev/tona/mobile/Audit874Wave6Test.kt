@@ -192,7 +192,7 @@ class Audit874Wave6Test {
             ex.close()
         }
         server.createContext("/api/auth") { ex ->
-            val body = """{"message":"Revoked"}""".toByteArray(Charsets.UTF_8)
+            val body = """{"error":"bad_token","message":"Revoked"}""".toByteArray(Charsets.UTF_8)
             ex.responseHeaders.add("Content-Type", "application/json")
             ex.sendResponseHeaders(401, body.size.toLong())
             ex.responseBody.use { it.write(body) }

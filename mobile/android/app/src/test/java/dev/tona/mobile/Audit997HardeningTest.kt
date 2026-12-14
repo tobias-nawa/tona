@@ -321,13 +321,13 @@ class Audit997HardeningTest {
             ex.responseBody.use { it.write(body) }
         }
         server.createContext("/api/auth") { ex ->
-            val body = """{"error":"revoked"}""".toByteArray()
+            val body = """{"error":"bad_token"}""".toByteArray()
             ex.responseHeaders.add("Content-Type", "application/json")
             ex.sendResponseHeaders(401, body.size.toLong())
             ex.responseBody.use { it.write(body) }
         }
         server.createContext("/") { ex ->
-            val body = """{"error":"unauthorized"}""".toByteArray()
+            val body = """{"error":"signed_out"}""".toByteArray()
             ex.responseHeaders.add("Content-Type", "application/json")
             ex.sendResponseHeaders(401, body.size.toLong())
             ex.responseBody.use { it.write(body) }

@@ -153,6 +153,7 @@ class Audit1116HardeningTest {
         server.createContext("/api/chats/c1") { ex ->
             when (chatResponseMode.get()) {
                 "redacted_one" -> writeJson(ex, 200, """{"id":"c1","title":"Thread","messages":[{"role":"user","content":"Keep"}]}""")
+                "emptied" -> writeJson(ex, 200, """{"id":"c1","title":"Thread","messages":[]}""")
                 "redacted_all" -> writeJson(ex, 200, """{"id":"c1","title":"Thread","messages":[{"role":"user","content":"Secret","scope":"local"}]}""")
                 else -> writeJson(ex, 500, """{"message":"transient"}""")
             }
@@ -195,11 +196,17 @@ class Audit1116HardeningTest {
             assertEquals(1, engine.visibleChats().single().messages.size)
             assertEquals(1, state.value.chats.single().messages.size)
 
-            // Redacted to 0 messages (all scope: local) must clear both SyncEngine and UI state.
-            chatResponseMode.set("redacted_all")
+            // Emptied chat (0 messages) must clear messages in both SyncEngine and UI state.
+            chatResponseMode.set("emptied")
             TonaRemoteActions.fetchRemoteSnapshot(client, engine, state)
             assertTrue(engine.visibleChats().single().messages.isEmpty())
             assertTrue(state.value.chats.single().messages.isEmpty())
+
+            // All-local chat must be evicted completely from both SyncEngine and UI state.
+            chatResponseMode.set("redacted_all")
+            TonaRemoteActions.fetchRemoteSnapshot(client, engine, state)
+            assertTrue(engine.visibleChats().isEmpty())
+            assertTrue(state.value.chats.isEmpty())
         } finally {
             scope.coroutineContext[Job]?.cancelAndJoin()
             server.stop(0)

@@ -13,10 +13,17 @@ import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
+private val TONA_AUTH_ERROR_CODES = setOf("signed_out", "bad_token")
+
+internal fun isTonaAuthErrorCode(errorCode: String?): Boolean =
+    errorCode?.trim()?.lowercase(Locale.US) in TONA_AUTH_ERROR_CODES
+
 class TonaApiException(
     val code: Int,
     message: String,
     @get:StringRes val messageResId: Int? = null,
+    val errorCode: String? = null,
+    val isAuthRevoked: Boolean = code == 401 && isTonaAuthErrorCode(errorCode),
 ) : IOException(message) {
     fun resolveMessage(stringProvider: (Int) -> String): String =
         messageResId?.let { runCatching { stringProvider(it) }.getOrNull()?.takeIf(String::isNotBlank) }
@@ -75,6 +82,7 @@ internal fun localizedApiError(
         code = code,
         message = resolved.ifBlank { fallback },
         messageResId = resId,
+        isAuthRevoked = code == 401 && resId == R.string.error_api_device_revoked,
     )
 }
 

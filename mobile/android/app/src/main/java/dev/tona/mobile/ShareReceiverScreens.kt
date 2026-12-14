@@ -156,8 +156,8 @@ internal fun ShareUploadScreen(
                             }
                             is ShareBatchResult.Failed -> {
                                 isErrorStatus = true
-                                if (outcome.code == 401 || outcome.code == 403) activeSession = null
-                                statusText = if (outcome.code == 401 || outcome.code == 403) pairFirstMsg else outcome.message.ifBlank { uploadFailedMsg }
+                                if (outcome.authRevoked) activeSession = null
+                                statusText = if (outcome.authRevoked) pairFirstMsg else outcome.message.ifBlank { uploadFailedMsg }
                             }
                         }
                     }

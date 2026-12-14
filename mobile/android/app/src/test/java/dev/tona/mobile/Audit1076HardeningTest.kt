@@ -85,7 +85,7 @@ class Audit1076HardeningTest {
     fun mainRevocationWipesWorkspaceAndNotifiesBeforeCallbackAndSignOutNotifiesShare() = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { ex ->
-            val body = """{"error":"revoked"}""".toByteArray(Charsets.UTF_8)
+            val body = """{"error":"bad_token"}""".toByteArray(Charsets.UTF_8)
             ex.responseHeaders.add("Content-Type", "application/json")
             ex.sendResponseHeaders(401, body.size.toLong())
             ex.responseBody.use { it.write(body) }

@@ -193,7 +193,10 @@ class SessionStore private constructor(
         saveSessionLocked(session)
     }
 
-    private fun saveSessionLocked(session: StoredSession): Boolean {
+    private fun saveSessionLocked(
+        session: StoredSession,
+        clearPersistedOnFailure: Boolean = true,
+    ): Boolean {
         inMemorySession = session
         ensureSecureStorageLocked()
         val prefs = resolvedSecurePrefs
@@ -204,7 +207,9 @@ class SessionStore private constructor(
             null
         }
         if (prefs == null || envelope == null) {
-            clearPersistedSessionLocked()
+            if (clearPersistedOnFailure) {
+                clearPersistedSessionLocked()
+            }
             return false
         }
         prefs.edit()
@@ -261,7 +266,8 @@ class SessionStore private constructor(
         if (!current.matchesIdentity(expectedBaseUrl, expectedDeviceId)) {
             return@synchronized false
         }
-        saveSessionLocked(updated)
+        // Keep the existing encrypted deviceToken on disk if Keystore hits a transient error.
+        saveSessionLocked(updated, clearPersistedOnFailure = false)
         true
     }
 

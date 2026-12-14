@@ -356,22 +356,31 @@ class Audit1096HardeningTest {
     }
 
     @Test
-    fun shareReceiverWipesSessionAndWorkspaceOn403AfterMidBatchDeviceIdRefresh() = runBlocking {
+    fun shareReceiverWipesSessionAndWorkspaceOn401AfterMidBatchDeviceIdRefresh() = runBlocking {
         val uploadCount = AtomicInteger(0)
+        val authCount = AtomicInteger(0)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/api/auth") { ex ->
-            val body = """{"device_token":"tona_dev_2","device_id":"dev-2"}""".toByteArray(Charsets.UTF_8)
-            ex.responseHeaders.add("Content-Type", "application/json")
-            ex.responseHeaders.add("Set-Cookie", "tona_app_8667=cookie2; Path=/")
-            ex.sendResponseHeaders(200, body.size.toLong())
-            ex.responseBody.use { it.write(body) }
+            val n = authCount.incrementAndGet()
+            if (n == 1) {
+                val body = """{"device_token":"tona_dev_2","device_id":"dev-2"}""".toByteArray(Charsets.UTF_8)
+                ex.responseHeaders.add("Content-Type", "application/json")
+                ex.responseHeaders.add("Set-Cookie", "tona_app_8667=cookie2; Path=/")
+                ex.sendResponseHeaders(200, body.size.toLong())
+                ex.responseBody.use { it.write(body) }
+            } else {
+                val body = """{"error":"bad_token","message":"Revoked"}""".toByteArray(Charsets.UTF_8)
+                ex.responseHeaders.add("Content-Type", "application/json")
+                ex.sendResponseHeaders(401, body.size.toLong())
+                ex.responseBody.use { it.write(body) }
+            }
         }
         server.createContext("/api/documents") { ex ->
             val n = uploadCount.incrementAndGet()
             val (code, body) = when (n) {
-                1 -> 401 to """{"error":"expired"}"""
+                1 -> 401 to """{"error":"signed_out"}"""
                 2 -> 200 to """{"id":"doc-1","title":"One","orig_name":"one.pdf","folder":"Inbox","page_count":1}"""
-                else -> 403 to """{"error":"revoked"}"""
+                else -> 401 to """{"error":"signed_out"}"""
             }
             val bytes = body.toByteArray(Charsets.UTF_8)
             ex.responseHeaders.add("Content-Type", "application/json")
@@ -408,10 +417,10 @@ class Audit1096HardeningTest {
                 revokedCallback.set(true)
             }
 
-            assertTrue("Expected ShareBatchResult.Failed(403), got $res", res is ShareBatchResult.Failed && res.code == 403)
-            assertTrue("Revocation callback must fire after mid-batch deviceId refresh + 403", revokedCallback.get())
-            assertNull("SessionStore must be wiped after 403 on refreshed deviceId", graph.sessionStore.loadSession())
-            assertTrue("Workspace must be wiped after 403", graph.syncEngine.snapshot.value.todos.isEmpty())
+            assertTrue("Expected ShareBatchResult.Failed(401), got $res", res is ShareBatchResult.Failed && res.code == 401)
+            assertTrue("Revocation callback must fire after mid-batch deviceId refresh + 401", revokedCallback.get())
+            assertNull("SessionStore must be wiped after 401 on refreshed deviceId", graph.sessionStore.loadSession())
+            assertTrue("Workspace must be wiped after 401", graph.syncEngine.snapshot.value.todos.isEmpty())
         } finally {
             waitForCondition { !activity.isExtractingOrClearingForTest }
             controller.destroy()

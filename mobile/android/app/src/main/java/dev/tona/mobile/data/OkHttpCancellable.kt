@@ -38,8 +38,37 @@ internal sealed interface ReauthOutcome {
     data class TransientFailure(val code: Int, val message: String) : ReauthOutcome
 }
 
+private const val MAX_AUTH_PEEK_BYTES = 4_096L
+
 internal fun isLocalScope(obj: JsonObject): Boolean =
     obj["scope"]?.jsonPrimitive?.contentOrNull.equals("local", ignoreCase = true)
+
+internal fun isAllLocalChat(root: JsonObject): Boolean {
+    val messages = root["messages"] as? JsonArray ?: return false
+    var hasMessageObject = false
+    for (el in messages) {
+        val msg = el as? JsonObject ?: continue
+        hasMessageObject = true
+        val role = msg["role"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (!isLocalScope(msg) && !role.equals("compact", ignoreCase = true)) {
+            return false
+        }
+    }
+    return hasMessageObject
+}
+
+internal fun isTonaAuthRevocationResponse(resp: Response, rawBody: String): Boolean {
+    if (resp.code != 401 || resp.header("WWW-Authenticate") != null) return false
+    val obj = TonaJsonMappers.parseObject(rawBody)
+    val errorCode = obj["error"]?.jsonPrimitive?.contentOrNull
+    return isTonaAuthErrorCode(errorCode)
+}
+
+internal fun peekTonaAuthRevocationResponse(resp: Response): Boolean {
+    if (resp.code != 401 || resp.header("WWW-Authenticate") != null) return false
+    val preview = runCatching { resp.peekBody(MAX_AUTH_PEEK_BYTES).string() }.getOrDefault("")
+    return isTonaAuthRevocationResponse(resp, preview)
+}
 
 internal fun encodeDeviceAuthPayload(token: String, deviceName: String): String = buildJsonObject {
     put("token", token)
@@ -69,14 +98,14 @@ internal fun buildNoteVersionList(versRoot: JsonObject?, currentBody: String): L
     }
 }
 
-internal fun resolveRefreshFailureMessage(resp: Response, stringProvider: (Int) -> String): String {
-    val obj = TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
+internal fun resolveRefreshFailureMessage(code: Int, rawBody: String, stringProvider: (Int) -> String): String {
+    val obj = TonaJsonMappers.parseObject(rawBody)
     return obj["message"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
         ?: formatLocalizedInt(
             R.string.error_api_session_refresh_http,
-            resp.code,
+            code,
             stringProvider,
-            "Server returned HTTP ${resp.code} during session refresh.",
+            "Server returned HTTP $code during session refresh.",
         )
 }
 
@@ -125,7 +154,13 @@ internal fun ensureHttpSuccess(resp: Response) {
     if (!resp.isSuccessful) {
         val raw = resp.body?.string().orEmpty()
         val obj = TonaJsonMappers.parseObject(raw)
+        val errorCode = obj["error"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
         val msg = obj["message"]?.jsonPrimitive?.contentOrNull ?: "Server returned HTTP ${resp.code}."
-        throw TonaApiException(resp.code, msg)
+        throw TonaApiException(
+            code = resp.code,
+            message = msg,
+            errorCode = errorCode,
+            isAuthRevoked = isTonaAuthRevocationResponse(resp, raw),
+        )
     }
 }

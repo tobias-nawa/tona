@@ -205,8 +205,10 @@ class ApiCompatibilityTest {
             ex.close()
         }
         server.createContext("/api/auth") { ex ->
-            ex.sendResponseHeaders(401, -1)
-            ex.close()
+            val body = """{"error":"bad_token","message":"This device has been revoked."}""".toByteArray(Charsets.UTF_8)
+            ex.responseHeaders.add("Content-Type", "application/json")
+            ex.sendResponseHeaders(401, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
         }
         server.start()
         try {
