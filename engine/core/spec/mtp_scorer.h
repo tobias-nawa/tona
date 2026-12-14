@@ -41,4 +41,17 @@ MtpScorer make_mtp_scorer(const Gguf& g, const TensorInfo& head, int d, size_t v
 MtpScorer load_or_make_mtp_scorer(const Gguf& g, const TensorInfo& head, int rank, const std::string& model_path,
                                   const char* file);
 
+namespace detail {
+
+// Win32 System Error Codes (winerror.h) returned transiently by MoveFileExW on concurrent NTFS renames.
+constexpr uint32_t kWinErrorAccessDenied = 5;
+constexpr uint32_t kWinErrorSharingViolation = 32;
+constexpr int kWinReplaceMaxAttempts = 16;  // 15 sleeps (1..15 ms, 120 ms total) before giving up on NTFS lock races
+
+bool should_retry_win_replace(uint32_t err, bool dst_is_dir);
+bool retry_win_replace(int max_attempts, const std::function<bool(uint32_t&, bool&)>& try_move,
+                       const std::function<void(int)>& wait_ms);
+
+}  // namespace detail
+
 }  // namespace tona::backend
