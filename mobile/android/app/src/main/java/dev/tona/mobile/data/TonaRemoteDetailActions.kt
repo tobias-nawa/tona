@@ -56,7 +56,7 @@ internal object TonaRemoteDetailActions {
             }
             val syncedResult = suspendRunCatching { activeClient.getChat(chatId) }
             if (!isCurrent()) return
-            if (syncedResult.exceptionOrNull() is LocalScopeExcludedException) {
+            if (isEntityEvictionError(syncedResult.exceptionOrNull())) {
                 syncEngine.evictCachedChat(chatId, expectedGeneration = syncGen)
                 state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictChat(cur, chatId) }
                 return
@@ -81,10 +81,17 @@ internal object TonaRemoteDetailActions {
             throw err
         } catch (err: Exception) {
             if (!isCurrent()) return
+            streamingText.value = ""
+            if (isEntityEvictionError(err)) {
+                syncEngine.evictCachedChat(chatId, expectedGeneration = syncGen)
+                state.update { cur ->
+                    if (!isCurrent()) cur else TonaStateReducers.evictChat(cur, chatId).copy(isStreaming = false)
+                }
+                return
+            }
             val resolved = (err as? TonaApiException)?.resolveMessage(stringProvider)?.takeIf(String::isNotBlank)
             val fallback = resolveLocalizedString(R.string.error_server_unreachable, stringProvider, "Could not reach server.")
             val msg = resolved ?: err.message?.takeIf(String::isNotBlank) ?: fallback
-            streamingText.value = ""
             state.update {
                 TonaStateReducers.updateStreaming(it, chatId, draftMsg.id, msg, false).copy(isStreaming = false)
             }
@@ -182,14 +189,16 @@ internal object TonaRemoteDetailActions {
         val syncGen = syncEngine.currentTransportGeneration()
         fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, syncGen)
         val result = suspendRunCatching { activeClient.getDocument(docId) }
-        if (result.isFailure || !isCurrent()) return false
-        val detailed = result.getOrNull()
-        if (detailed == null) {
+        if (!isCurrent()) return false
+        val shouldEvict = isEntityEvictionError(result.exceptionOrNull()) ||
+            (result.isSuccess && result.getOrNull() == null)
+        if (shouldEvict) {
             syncEngine.evictCachedDocument(docId, expectedGeneration = syncGen)
             if (docPreview?.value?.docId == docId) docPreview.value = null
             state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictDocument(cur, docId) }
             return false
         }
+        val detailed = result.getOrNull() ?: return false
         syncEngine.updateCachedDocument(detailed, expectedGeneration = syncGen)
         state.update { cur ->
             if (!isCurrent()) return@update cur
@@ -220,7 +229,7 @@ internal object TonaRemoteDetailActions {
             state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.upsertNote(cur, note, resolved) }
         }.onFailure { err ->
             if (!isCurrent()) return@onFailure
-            if (err is LocalScopeExcludedException) {
+            if (isEntityEvictionError(err)) {
                 syncEngine.evictCachedNote(note.path, expectedGeneration = syncGen)
                 state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictNote(cur, note) }
             } else {
@@ -251,7 +260,7 @@ internal object TonaRemoteDetailActions {
                 if (!isCurrent()) cur else cur.copy(notes = cur.notes.map { n -> if (n.id == updatedNote.id) updatedNote else n })
             }
         }.onFailure { err ->
-            if (err is LocalScopeExcludedException && isCurrent()) {
+            if (isEntityEvictionError(err) && isCurrent()) {
                 syncEngine.evictCachedNote(note.path, expectedGeneration = syncGen)
                 state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictNote(cur, note) }
             }

@@ -248,6 +248,7 @@ data class CachedChat(
     val updated: String = "",
     val messages: List<CachedChatMessage> = emptyList(),
     val deleted: Boolean = false,
+    @SerialName("messages_loaded") val messagesLoaded: Boolean = messages.isNotEmpty(),
 ) {
     fun toChatThread(): ChatThread = ChatThread(
         id = id,
@@ -256,6 +257,8 @@ data class CachedChat(
         updated = updated,
         messages = messages.map { ChatMessage(id = it.id, role = it.role, text = it.text) },
         widgets = emptyList(),
+        // Offline cache omits citations, paragraphs, and canvas widgets; only live getChat responses are authoritative.
+        messagesLoaded = false,
     )
 
     companion object {
@@ -265,6 +268,7 @@ data class CachedChat(
             group = chat.group,
             updated = chat.updated,
             messages = chat.messages.map { CachedChatMessage(it.id, it.role, it.text) },
+            messagesLoaded = chat.messagesLoaded,
         )
     }
 }

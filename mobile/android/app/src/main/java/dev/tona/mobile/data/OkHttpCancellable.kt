@@ -29,6 +29,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 internal class LocalScopeExcludedException(val entityId: String) : Exception("Excluded local-scope entity")
 
+internal fun isEntityEvictionError(err: Throwable?): Boolean =
+    err is LocalScopeExcludedException || (err is TonaApiException && (err.code == 403 || err.code == 404))
+
 internal sealed interface ReauthOutcome {
     data object Refreshed : ReauthOutcome
     data object Revoked : ReauthOutcome

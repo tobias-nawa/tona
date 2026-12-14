@@ -102,6 +102,8 @@ internal class AuthCoordinator(
             TonaStateReducers.clearWorkspaceFields(it).copy(
                 isInitializing = false,
                 isBusy = false,
+                isLocked = false,
+                biometricError = null,
                 showOnboarding = true,
                 offlineDemo = false,
                 authRevoked = true,

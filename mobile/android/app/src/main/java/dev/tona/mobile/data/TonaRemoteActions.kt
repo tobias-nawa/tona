@@ -32,7 +32,13 @@ internal object TonaRemoteActions {
         hooks = ClientHooks(
             stringProvider = stringProvider,
             onRevoked = {
-                state.update { TonaStateReducers.clearWorkspaceFields(it).copy(authRevoked = true) }
+                state.update {
+                    TonaStateReducers.clearWorkspaceFields(it).copy(
+                        authRevoked = true,
+                        isLocked = false,
+                        biometricError = null,
+                    )
+                }
                 onRevoked()
             },
         ),
@@ -349,14 +355,16 @@ internal object TonaRemoteActions {
             )
         } catch (err: CancellationException) {
             throw err
-        } catch (_: LocalScopeExcludedException) {
-            HydratedChatsResult(
-                chats = chats.filterNot { it.id == target.id },
-                hydratedActive = null,
-                evictedChatId = target.id,
-            )
-        } catch (_: Exception) {
-            HydratedChatsResult(chats = chats, hydratedActive = target)
+        } catch (err: Exception) {
+            if (isEntityEvictionError(err)) {
+                HydratedChatsResult(
+                    chats = chats.filterNot { it.id == target.id },
+                    hydratedActive = null,
+                    evictedChatId = target.id,
+                )
+            } else {
+                HydratedChatsResult(chats = chats, hydratedActive = null)
+            }
         }
     }
 
@@ -403,6 +411,8 @@ internal object TonaRemoteActions {
         state.update {
             TonaStateReducers.clearWorkspaceFields(it).copy(
                 isInitializing = false,
+                isLocked = false,
+                biometricError = null,
                 showOnboarding = true,
                 offlineDemo = false,
                 statusBanner = banner,
@@ -457,5 +467,7 @@ internal object TonaRemoteActions {
         incoming: List<ChatThread>,
         isStreaming: Boolean = false,
         activeChatId: String? = null,
-    ): List<ChatThread> = TonaStateReducers.mergeChatsPreservingDetails(existing, incoming, isStreaming, activeChatId)
+        hydratedChatIds: Set<String> = emptySet(),
+    ): List<ChatThread> =
+        TonaStateReducers.mergeChatsPreservingDetails(existing, incoming, isStreaming, activeChatId, hydratedChatIds)
 }

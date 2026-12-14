@@ -5,6 +5,7 @@ package dev.tona.mobile.data
 
 import dev.tona.mobile.R
 import dev.tona.mobile.sync.CachedNote
+import dev.tona.mobile.sync.FractionalIndex
 import dev.tona.mobile.sync.SyncWireMappers
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -67,6 +68,7 @@ internal object TonaJsonMappers {
             updated = formatShortTime(rawUpdated),
             messages = emptyList(),
             widgets = emptyList(),
+            messagesLoaded = false,
         )
     }
 
@@ -103,6 +105,7 @@ internal object TonaJsonMappers {
             updated = formatShortTime(rawUpdated),
             messages = msgs,
             widgets = emptyList(),
+            messagesLoaded = true,
         )
     }
 
@@ -308,7 +311,7 @@ internal object TonaJsonMappers {
                 sourceId = obj.str("source_ref").ifBlank { null },
                 sourceLabel = obj.str("source_label").ifBlank { null },
                 steps = steps,
-                sortKey = obj.str("sort_key").ifBlank { "V" },
+                sortKey = obj.str("sort_key").takeIf(FractionalIndex::isValidKey) ?: "V",
                 fieldClocks = SyncWireMappers.parseFieldClocks(obj["field_clocks"] as? JsonObject),
                 deletedAt = deletedAt,
                 syncRev = obj.long("sync_rev", 0L),

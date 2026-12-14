@@ -77,6 +77,9 @@ class SessionStore private constructor(
     @Volatile
     private var inMemorySession: StoredSession? = null
 
+    @Volatile
+    internal var secureStorageOpenerForTest: ((Context) -> Pair<SharedPreferences, SessionCipher>?)? = null
+
     private val _authRevokedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val authRevokedEvents: SharedFlow<Unit> = _authRevokedEvents.asSharedFlow()
 
@@ -317,10 +320,12 @@ class SessionStore private constructor(
             secureInitialized = true
             return
         }
-        val opened = openSecureStorage(ctx)
-        resolvedSecurePrefs = opened?.first
-        resolvedCipher = opened?.second
-        secureInitialized = true
+        val opened = (secureStorageOpenerForTest ?: ::openSecureStorage).invoke(ctx)
+        if (opened != null) {
+            resolvedSecurePrefs = opened.first
+            resolvedCipher = opened.second
+            secureInitialized = true
+        }
     }
 
     private fun readEnvelopeOrClear(prefs: SharedPreferences): String? {

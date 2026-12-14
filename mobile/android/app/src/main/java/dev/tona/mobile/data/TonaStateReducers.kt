@@ -222,18 +222,21 @@ internal object TonaStateReducers {
         incoming: List<ChatThread>,
         isStreaming: Boolean = false,
         activeChatId: String? = null,
+        hydratedChatIds: Set<String> = emptySet(),
     ): List<ChatThread> {
         val existingById = existing.associateBy { it.id }
         val merged = incoming.map { snapChat ->
             val prev = existingById[snapChat.id] ?: return@map snapChat
+            val incomingHydrated = snapChat.messagesLoaded || snapChat.id in hydratedChatIds
             val keepPrevMessages = prev.messages.any { it.streaming } ||
-                (prev.messages.isNotEmpty() && (snapChat.messages.isEmpty() || prev.messages.size >= snapChat.messages.size))
+                (prev.messages.isNotEmpty() && !incomingHydrated)
             snapChat.copy(
                 title = snapChat.title.ifBlank { prev.title },
                 group = snapChat.group.ifBlank { prev.group },
                 updated = snapChat.updated.ifBlank { prev.updated },
                 messages = if (keepPrevMessages) prev.messages else snapChat.messages,
                 widgets = snapChat.widgets.ifEmpty { prev.widgets },
+                messagesLoaded = if (keepPrevMessages) prev.messagesLoaded else incomingHydrated,
             )
         }
         if (isStreaming && activeChatId != null && merged.none { it.id == activeChatId }) {

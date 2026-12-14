@@ -67,8 +67,13 @@ internal object SyncMutations {
     ): Pair<WorkspaceSnapshot, TodoItem> {
         val id = UuidV7.generate(now)
         val normalizedBucket = SyncMerge.normalizeDueBucket(bucket)
-        val firstKey = cur.todos.filter { it.deletedAt == null }.minOfOrNull { it.sortKey }
-        val sortKey = FractionalIndex.between(null, firstKey)
+        val firstKey = cur.todos
+            .asSequence()
+            .filter { it.deletedAt == null && FractionalIndex.isValidKey(it.sortKey) && it.sortKey.any { ch -> ch != '0' } }
+            .map { it.sortKey }
+            .minOrNull()
+        val sortKey = runCatching { FractionalIndex.between(null, firstKey) }
+            .getOrElse { FractionalIndex.between(null, null) }
         val clocks = mapOf(
             "title" to now,
             "done" to now,
