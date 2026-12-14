@@ -44,6 +44,9 @@ func (s *Store) Create(in CreateInput) (Todo, error) {
 	if err != nil {
 		return Todo{}, err
 	}
+	if err := ensureIDAvailableExec(s.db, t.ID); err != nil {
+		return Todo{}, err
+	}
 	ts := now.UTC().Format(syncpkg.FixedNanoLayout)
 	sortKey, err := s.resolveCreateSortKeyLocked(t.ID, in.SortKey, ts, now)
 	if err != nil {
@@ -51,7 +54,7 @@ func (s *Store) Create(in CreateInput) (Todo, error) {
 	}
 	t.SortKey = sortKey
 	t.FieldClocks = initialFieldClocks(ts)
-	if err := s.persistTodoTxLocked(&t, false, now); err != nil {
+	if err := s.insertTodoTxLocked(&t, now); err != nil {
 		return Todo{}, err
 	}
 	return t, nil
@@ -111,9 +114,9 @@ func buildNewTodo(in CreateInput, now time.Time, existingLists []string) (Todo, 
 	if err != nil {
 		return Todo{}, err
 	}
-	kind := strings.TrimSpace(in.SourceKind)
-	if kind == "" {
-		kind = SourceManual
+	kind, err := normalizeCreateSourceKind(in.SourceKind)
+	if err != nil {
+		return Todo{}, err
 	}
 	bucket, label := BucketForDate(dueDate, now)
 	return Todo{

@@ -91,6 +91,9 @@ func (s *Store) createFromSyncPayloadLocked(id string, p SyncTodoPayload, client
 	if err != nil {
 		return Todo{}, err
 	}
+	if err := s.checkMaxTodosLocked(); err != nil {
+		return Todo{}, err
+	}
 	reqKey := ""
 	if p.SortKey != nil {
 		reqKey = *p.SortKey
@@ -281,7 +284,12 @@ func (s *Store) mergeExistingSyncTodoLocked(row storedRow, p SyncTodoPayload, cl
 		return Todo{}, err
 	}
 	dismissed := row.dismissed
-	if allowRevive && merged.DeletedAt != "" && syncpkg.CompareTS(clientTS, merged.FieldClocks["deleted_at"]) >= 0 {
+	reviving := allowRevive && (row.todo.DeletedAt != "" || row.dismissed) &&
+		syncpkg.CompareTS(clientTS, merged.FieldClocks["deleted_at"]) >= 0
+	if reviving {
+		if err := s.checkMaxTodosLocked(); err != nil {
+			return Todo{}, err
+		}
 		merged.DeletedAt = ""
 		dismissed = false
 		merged.FieldClocks["deleted_at"] = clientTS

@@ -43,6 +43,8 @@ func writeTodoError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, todos.ErrNotFound), errors.Is(err, todos.ErrLocalHidden):
 		writeError(w, http.StatusNotFound, "not_found", "Todo not found.")
+	case errors.Is(err, todos.ErrExists):
+		writeError(w, http.StatusConflict, "exists", "A todo with this ID already exists.")
 	case errors.Is(err, todos.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid", "Invalid todo data.")
 	case errors.Is(err, todos.ErrTooMany):

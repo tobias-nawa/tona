@@ -80,7 +80,13 @@ func (s *Store) upsertRowLocked(t Todo, dismissed bool) error {
 	return upsertRowExec(s.db, t, dismissed)
 }
 
-func upsertRowExec(q sqlExecer, t Todo, dismissed bool) error {
+const insertTodoSQL = `INSERT INTO todos (
+		id, title, due_date, due_bucket, list_name, priority, notes, done, subtasks_json,
+		source_kind, source_ref, source_label, excerpt, scope, scope_owner, dismissed,
+		sort_key, field_clocks_json, deleted_at, sync_rev, created_at, updated_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+func todoRowArgs(t Todo, dismissed bool) []any {
 	doneInt, dismInt := 0, 0
 	if t.Done {
 		doneInt = 1
@@ -88,11 +94,33 @@ func upsertRowExec(q sqlExecer, t Todo, dismissed bool) error {
 	if dismissed {
 		dismInt = 1
 	}
-	_, err := q.Exec(`INSERT INTO todos (
-		id, title, due_date, due_bucket, list_name, priority, notes, done, subtasks_json,
-		source_kind, source_ref, source_label, excerpt, scope, scope_owner, dismissed,
-		sort_key, field_clocks_json, deleted_at, sync_rev, created_at, updated_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	return []any{
+		t.ID, t.Title, t.DueDate, t.DueBucket, t.ListName, t.Priority, t.Notes, doneInt, marshalSubtasks(t.Subtasks),
+		t.SourceKind, t.SourceRef, t.SourceLabel, t.Excerpt, t.Scope, t.ScopeOwner, dismInt,
+		t.SortKey, marshalFieldClocks(t.FieldClocks), t.DeletedAt, t.SyncRev,
+		t.CreatedAt.UTC().Format(time.RFC3339Nano), t.UpdatedAt.UTC().Format(time.RFC3339Nano),
+	}
+}
+
+func ensureIDAvailableExec(q sqlExecer, id string) error {
+	var one int
+	err := q.QueryRow(`SELECT 1 FROM todos WHERE id = ?`, id).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return ErrExists
+}
+
+func insertRowExec(q sqlExecer, t Todo, dismissed bool) error {
+	_, err := q.Exec(insertTodoSQL, todoRowArgs(t, dismissed)...)
+	return err
+}
+
+func upsertRowExec(q sqlExecer, t Todo, dismissed bool) error {
+	_, err := q.Exec(insertTodoSQL+`
 	ON CONFLICT(id) DO UPDATE SET
 		title=excluded.title, due_date=excluded.due_date, due_bucket=excluded.due_bucket,
 		list_name=excluded.list_name, priority=excluded.priority, notes=excluded.notes,
@@ -101,26 +129,46 @@ func upsertRowExec(q sqlExecer, t Todo, dismissed bool) error {
 		excerpt=excluded.excerpt, scope=excluded.scope, scope_owner=excluded.scope_owner,
 		dismissed=excluded.dismissed, sort_key=excluded.sort_key, field_clocks_json=excluded.field_clocks_json,
 		deleted_at=excluded.deleted_at, sync_rev=excluded.sync_rev, updated_at=excluded.updated_at`,
-		t.ID, t.Title, t.DueDate, t.DueBucket, t.ListName, t.Priority, t.Notes, doneInt, marshalSubtasks(t.Subtasks),
-		t.SourceKind, t.SourceRef, t.SourceLabel, t.Excerpt, t.Scope, t.ScopeOwner, dismInt,
-		t.SortKey, marshalFieldClocks(t.FieldClocks), t.DeletedAt, t.SyncRev,
-		t.CreatedAt.UTC().Format(time.RFC3339Nano), t.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		todoRowArgs(t, dismissed)...,
 	)
 	return err
 }
 
+func writeRowExec(q sqlExecer, t Todo, dismissed, createOnly bool) error {
+	if createOnly {
+		return insertRowExec(q, t, dismissed)
+	}
+	return upsertRowExec(q, t, dismissed)
+}
+
 func (s *Store) persistTodoTxLocked(t *Todo, dismissed bool, now time.Time) error {
+	return s.writeTodoTxLocked(t, dismissed, false, now)
+}
+
+func (s *Store) insertTodoTxLocked(t *Todo, now time.Time) error {
+	return s.writeTodoTxLocked(t, false, true, now)
+}
+
+func (s *Store) writeTodoTxLocked(t *Todo, dismissed, createOnly bool, now time.Time) error {
+	write := func(q sqlExecer, rev int64) error {
+		if createOnly {
+			if err := ensureIDAvailableExec(q, t.ID); err != nil {
+				return err
+			}
+		}
+		t.SyncRev = rev
+		if err := writeRowExec(q, *t, dismissed, createOnly); err != nil {
+			return err
+		}
+		if !dismissed && t.DeletedAt == "" && t.ListName != "" {
+			_ = ensureListExec(q, t.ListName, now)
+		}
+		return nil
+	}
 	if s.sync != nil {
 		_, err := s.sync.CommitRev(func(rev int64) error {
 			return s.withImmediateTxLocked(func(q sqlExecer) error {
-				t.SyncRev = rev
-				if err := upsertRowExec(q, *t, dismissed); err != nil {
-					return err
-				}
-				if !dismissed && t.DeletedAt == "" && t.ListName != "" {
-					_ = ensureListExec(q, t.ListName, now)
-				}
-				return nil
+				return write(q, rev)
 			})
 		})
 		return err
@@ -130,14 +178,7 @@ func (s *Store) persistTodoTxLocked(t *Todo, dismissed bool, now time.Time) erro
 		if err != nil {
 			return err
 		}
-		t.SyncRev = rev
-		if err := upsertRowExec(q, *t, dismissed); err != nil {
-			return err
-		}
-		if !dismissed && t.DeletedAt == "" && t.ListName != "" {
-			_ = ensureListExec(q, t.ListName, now)
-		}
-		return nil
+		return write(q, rev)
 	})
 }
 
