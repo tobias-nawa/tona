@@ -386,6 +386,55 @@ void test_uninstall_yes_never_prompts_for_models() {
     EXPECT(fs::exists(root / "models/m.gguf"));
 }
 
+void test_doctor_release_profile_check() {
+    namespace fs = std::filesystem;
+    tona::test::TempDir tmp("doctor-release-profile");
+    const fs::path root = tmp.path() / "install";
+    fs::create_directories(root);
+    const Env env = Env::for_release(root.string());
+    tona::install::Settings s;
+    s.model = "coder-iq1_m", s.port = 1;
+    EXPECT(tona::install::find_profile(s.model) != nullptr);
+
+    auto find_profile_check = [](const std::vector<Check>& checks) -> const Check* {
+        for (const Check& c : checks)
+            if (c.name == "profile") return &c;
+        return nullptr;
+    };
+
+    // Missing profile in a release install must report a profile warning
+    const Facts missing = gather_facts(env, s);
+    EXPECT(missing.profile_needed && !missing.profile_exists);
+    const std::vector<Check> warn_checks = run_checks(missing);
+    const Check* warn = find_profile_check(warn_checks);
+    EXPECT(warn != nullptr && !warn->ok && warn->fix == "tona setup");
+
+    // Once <root>/profiles/<model>.bin exists, the profile check passes
+    fs::create_directories(root / "profiles");
+    std::ofstream(root / "profiles" / (s.model + ".bin")) << "IEXP";
+    const Facts present = gather_facts(env, s);
+    EXPECT(present.profile_needed && present.profile_exists);
+    const std::vector<Check> ok_checks = run_checks(present);
+    const Check* ok = find_profile_check(ok_checks);
+    EXPECT(ok != nullptr && ok->ok && ok->fix.empty());
+
+    // A model without an embedded profile does not require one in release mode
+    s.model = "ministral-3-14b";
+    EXPECT(tona::install::find_profile(s.model) == nullptr);
+    const Facts unprofiled = gather_facts(env, s);
+    EXPECT(!unprofiled.profile_needed);
+    const std::vector<Check> unprof_checks = run_checks(unprofiled);
+    EXPECT(find_profile_check(unprof_checks) == nullptr);
+
+    // Checkout mode still checks toolchain/profiles/<model>.bin for profile_needed
+    const fs::path repo = tmp.path() / "repo";
+    fs::create_directories(repo / "toolchain/profiles");
+    std::ofstream(repo / "toolchain/profiles/coder-iq1_m.bin") << "IEXP";
+    s.model = "coder-iq1_m";
+    const Facts co = gather_facts(Env::for_checkout(repo.string()), s);
+    EXPECT(co.profile_needed && !co.profile_exists);
+}
+
 }  // namespace
 
 int main() {
@@ -400,5 +449,6 @@ int main() {
         test_npm_cmd_shim_resolution_and_traversal();
         test_transcribe_stream_binary_and_bounded();
         test_uninstall_yes_never_prompts_for_models();
+        test_doctor_release_profile_check();
     });
 }

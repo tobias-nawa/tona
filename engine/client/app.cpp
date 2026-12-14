@@ -15,6 +15,7 @@
 #endif
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <ctime>
@@ -93,6 +94,27 @@ std::string read_win32_console(HANDLE hin, int timeout_ms, uint16_t& high_surrog
 #endif
 
 }  // namespace
+
+#ifndef _WIN32
+std::string read_posix_input(int fd, int timeout_ms, bool& eof) {
+    eof = false;
+    pollfd pfd{fd, POLLIN, 0};
+    const int rc = ::poll(&pfd, 1, timeout_ms);
+    if (rc <= 0) {
+        if (rc < 0 && errno != EINTR) eof = true;
+        return {};
+    }
+    if ((pfd.revents & POLLIN) == 0) {
+        if ((pfd.revents & (POLLHUP | POLLERR | POLLNVAL)) != 0) eof = true;
+        return {};
+    }
+    char buf[64];
+    const ssize_t n = ::read(fd, buf, sizeof buf);
+    if (n > 0) return std::string(buf, static_cast<size_t>(n));
+    if (n == 0 || (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)) eof = true;
+    return {};
+}
+#endif
 
 Center::Center(const Env& env, CenterOptions opts) : Center(env, std::move(opts), system_control(env)) {}
 
@@ -273,6 +295,7 @@ void Center::draw() {
 }
 
 void Center::read_keys() {
+    bool eof = false;
 #ifdef _WIN32
     HANDLE hin = GetStdHandle(STD_INPUT_HANDLE);
     if (!hin || hin == INVALID_HANDLE_VALUE) {
@@ -280,22 +303,17 @@ void Center::read_keys() {
         return;
     }
     DWORD mode = 0;
-    bool eof = false;
     const std::string bytes = GetConsoleMode(hin, &mode) ? read_win32_console(hin, kFrameMs, win_high_surrogate_)
                                                          : read_win32_pipe(hin, kFrameMs, eof);
+#else
+    const int fd = input_fd_ >= 0 ? input_fd_ : STDIN_FILENO;
+    const std::string bytes = read_posix_input(fd, kFrameMs, eof);
+#endif
     if (eof) {
         request_quit();
         return;
     }
     if (bytes.empty()) return;
-#else
-    pollfd pfd{STDIN_FILENO, POLLIN, 0};
-    if (::poll(&pfd, 1, kFrameMs) <= 0) return;
-    char buf[64];
-    const ssize_t n = read(STDIN_FILENO, buf, sizeof buf);
-    if (n <= 0) return;
-    const std::string bytes(buf, (size_t)n);
-#endif
     for (const Key& key : parse_keys(bytes)) {
         // On the too-small page only q works: nothing else is visible
         if (ui_.width < kMinWidth || ui_.height < kMinHeight) {

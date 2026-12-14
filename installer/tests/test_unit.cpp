@@ -40,6 +40,17 @@ void test_unit_quote_strips_control_newlines() {
     EXPECT(!rendered.contains("\nExecStartPre="));
     const std::string agent = in::render_agent_unit("/home/u\r\nUser=root");
     EXPECT(!agent.contains("\nUser=root"));
+
+    // Environment= does not expand $ variables (systemd.exec(5)); ExecStart= does.
+    EXPECT(in::unit_quote("$HOME", false) == "\"$HOME\"");
+    EXPECT(in::unit_quote("100%$HOME", false) == "\"100%%$HOME\"");
+    EXPECT(in::unit_quote("$HOME", true) == "\"$$HOME\"");
+    const std::string dollar_srv = in::render_unit("/home/u/a$b");
+    EXPECT(dollar_srv.contains("Environment=\"TONA_INSTALL_DIR=/home/u/a$b\"\n"));
+    EXPECT(dollar_srv.contains("ExecStart=\"/home/u/a$$b/current/bin/tona\" start --foreground\n"));
+    const std::string dollar_agent = in::render_agent_unit("/home/u/a$b");
+    EXPECT(dollar_agent.contains("Environment=\"TONA_INSTALL_DIR=/home/u/a$b\"\n"));
+    EXPECT(dollar_agent.contains("ExecStart=\"/home/u/a$$b/current/bin/tona-agent\"\n"));
 }
 
 void test_make_start_port_autoselect() {

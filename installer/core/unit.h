@@ -46,8 +46,9 @@ struct UnitSpec {
 constexpr const char* kUnitName = "tona-server";
 constexpr const char* kAgentUnitName = "tona-agent";
 
-// One word of ExecStart or one Environment assignment, quoted where systemd would split or expand it
-std::string unit_quote(const std::string& s);
+// One word of ExecStart or one Environment assignment, quoted where systemd would split or expand it.
+// Pass escape_dollar=false for Environment=, where systemd expands % specifiers but not $ variables.
+std::string unit_quote(const std::string& s, bool escape_dollar = true);
 
 // Text of ~/.config/systemd/user/tona-server.service for the installation in `root`
 std::string render_unit(const std::string& root);
