@@ -1,0 +1,203 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
+"""GPU __device__ helper shared-memory return barrier rule (Rule 7) for tools/gates/cpp_safety.py."""
+
+import re
+from collections.abc import Callable
+
+GPU_BACKEND_PREFIXES = ("engine/backends/hip/", "engine/backends/cuda/")
+GPU_SUFFIXES = (".hip", ".cu", ".h", ".hpp")
+
+PREPROC_LINE_RE = re.compile(r"^[ \t]*#[^\n]*", re.MULTILINE)
+DEVICE_QUAL_RE = re.compile(r"\b__device__\b")
+GLOBAL_QUAL_RE = re.compile(r"\b__global__\b")
+BARRIER_RE = re.compile(r"\b(?:__syncthreads|lds_sync)\s*\(\s*\)")
+SHARED_DECL_RE = re.compile(r"\b__shared__\b")
+RETURN_RE = re.compile(r"\breturn\b")
+ARRAY_REF_PARAM_RE = re.compile(r"\(\s*&\s*(?P<name>[A-Za-z_]\w*)\s*\)\s*\[")
+IDENT_RE = re.compile(r"[A-Za-z_]\w*")
+SIMPLE_IDENT_RE = re.compile(r"^[A-Za-z_]\w*$")
+CONTROL_FLOW_RE = re.compile(r"\b(?:for|while|if|switch)\b")
+PARAM_QUALS = frozenset({"const", "volatile", "__restrict__", "__restrict", "restrict"})
+
+
+def is_gpu_backend_file(rel: str) -> bool:
+    """Return True for HIP or CUDA backend source/header files covered by Rule 7."""
+    return rel.startswith(GPU_BACKEND_PREFIXES) and rel.endswith(GPU_SUFFIXES)
+
+
+def _extract_func_header(code: str, open_brace: int) -> str:
+    paren, start = 0, 0
+    for i in range(open_brace - 1, -1, -1):
+        ch = code[i]
+        if ch == ")":
+            paren += 1
+        elif ch == "(":
+            paren = max(0, paren - 1)
+        elif paren == 0 and ch in ";{}":
+            start = i + 1
+            break
+    return PREPROC_LINE_RE.sub("", code[start:open_brace]).strip()
+
+
+def _extract_param_str(header: str) -> str:
+    close_idx = header.rfind(")")
+    depth = 0
+    for i in range(close_idx, -1, -1):
+        ch = header[i]
+        if ch == ")":
+            depth += 1
+        elif ch == "(":
+            depth -= 1
+            if depth == 0:
+                return header[i + 1 : close_idx]
+    return ""
+
+
+def _parse_mutable_params(params_str: str, split_top_args: Callable[[str], list[str]]) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    for raw in split_top_args(params_str):
+        param = raw.split("=", 1)[0].strip()
+        arr = ARRAY_REF_PARAM_RE.search(param)
+        if arr:
+            if not re.search(r"\bconst\b", param[: arr.start()]):
+                out.append((arr.group("name"), "array"))
+            continue
+        sigil = max(param.rfind("*"), param.rfind("&"))
+        if sigil < 0 or (param[sigil] == "&" and sigil > 0 and param[sigil - 1] == "&"):
+            continue
+        if re.search(r"\bconst\b", param[:sigil]):
+            continue
+        tokens = [t for t in IDENT_RE.findall(param[sigil + 1 :]) if t not in PARAM_QUALS]
+        if tokens:
+            out.append((tokens[-1], "ptr" if param[sigil] == "*" else "ref"))
+    return out
+
+
+def _parse_local_shared(body: str, split_top_args: Callable[[str], list[str]]) -> list[tuple[int, str, str]]:
+    out: list[tuple[int, str, str]] = []
+    for m in SHARED_DECL_RE.finditer(body):
+        semi = body.find(";", m.end())
+        if semi < 0:
+            continue
+        for decl in split_top_args(body[m.end() : semi]):
+            head = decl.split("=", 1)[0].strip()
+            is_array = head.endswith("]")
+            base = re.sub(r"\[[^\]]*\]", "", head) if is_array else head
+            tokens = IDENT_RE.findall(base)
+            if tokens:
+                out.append((m.start(), tokens[-1], "array" if is_array else "scalar"))
+    return out
+
+
+def _is_written_before(region: str, name: str, kind: str) -> bool:
+    n = re.escape(name)
+    step = r"(?:\s*(?:\[[^\]]*\]|\.\s*[A-Za-z_]\w*|->\s*[A-Za-z_]\w*))"
+    op = r"\s*(?:[+\-*/%&|^]?=(?!=)|\+\+|--)"
+    if kind == "ref":
+        if re.search(rf"(?<![.>\w]){n}{step}*{op}", region):
+            return True
+    elif re.search(rf"(?<![.>\w])(?:\*\s*{n}|{n}{step}+){op}", region):
+        return True
+    return bool(re.search(rf"\batomic\w*\s*\(\s*&?\s*{n}\b", region))
+
+
+def _reads_shared_var(expr: str, name: str, kind: str) -> bool:
+    n = re.escape(name)
+    if kind in ("ptr", "array"):
+        return bool(re.search(rf"(?<![.>\w]){n}\s*(?:\[|->)|(?<!\w)\*\s*\(?\s*{n}\b", expr))
+    if kind == "ref":
+        return bool(re.search(rf"(?<![.>\w]){n}\s*(?:\.|\[|->)|^\s*{n}\s*$", expr))
+    return bool(re.search(rf"(?<![.&>\w]){n}\b", expr))
+
+
+def _find_unbarriered_capture(tail: str, var: str, active: list[tuple[str, str]]) -> str | None:
+    if CONTROL_FLOW_RE.search(tail):
+        return None
+    assign_re = re.compile(rf"(?<![.>\w]){re.escape(var)}\s*(?:=(?!=)|[\{{\(])(?P<rhs>[^;]+);")
+    for m in assign_re.finditer(tail):
+        rhs = m.group("rhs")
+        for name, kind in active:
+            if _reads_shared_var(rhs, name, kind):
+                return name
+    return None
+
+
+def _active_shared_vars(
+    body: str,
+    ret_start: int,
+    first_barrier: int,
+    last_barrier: int,
+    local_shared: list[tuple[int, str, str]],
+    mut_params: list[tuple[str, str]],
+) -> list[tuple[str, str]]:
+    before_first = body[:first_barrier]
+    # Function-local __shared__ variables written only after a leading barrier cannot race on re-entry.
+    active = [
+        (name, kind)
+        for pos, name, kind in local_shared
+        if pos < ret_start and _is_written_before(before_first, name, "ref" if kind == "scalar" else kind)
+    ]
+    before_last = body[:last_barrier]
+    active.extend((name, kind) for name, kind in mut_params if _is_written_before(before_last, name, kind))
+    return active
+
+
+def _find_return_hazard(
+    body: str,
+    barriers: list[int],
+    local_shared: list[tuple[int, str, str]],
+    mut_params: list[tuple[str, str]],
+) -> list[tuple[int, str]]:
+    hazards: list[tuple[int, str]] = []
+    for ret in RETURN_RE.finditer(body):
+        semi = body.find(";", ret.end())
+        if semi < 0:
+            continue
+        expr = body[ret.end() : semi].strip()
+        if not expr:
+            continue
+        prior_barriers = [b for b in barriers if b < ret.start()]
+        if not prior_barriers:
+            continue
+        last_barrier = prior_barriers[-1]
+        active = _active_shared_vars(body, ret.start(), barriers[0], last_barrier, local_shared, mut_params)
+        hit = next((name for name, kind in active if _reads_shared_var(expr, name, kind)), None)
+        if hit is None and SIMPLE_IDENT_RE.match(expr):
+            hit = _find_unbarriered_capture(body[last_barrier : ret.start()], expr, active)
+        if hit is not None:
+            hazards.append((ret.start(), hit))
+    return hazards
+
+
+def check_gpu_shared_return(
+    rel: str,
+    code: str,
+    funcs: list[tuple[int, int]],
+    split_top_args: Callable[[str], list[str]],
+) -> list[str]:
+    """Reject __device__ helpers that return a shared-memory read without a trailing barrier."""
+    if not is_gpu_backend_file(rel) or "__device__" not in code:
+        return []
+    if "__syncthreads" not in code and "lds_sync" not in code:
+        return []
+    problems: list[str] = []
+    for open_brace, close_brace in funcs:
+        body = code[open_brace + 1 : close_brace]
+        barriers = [m.end() for m in BARRIER_RE.finditer(body)]
+        if not barriers:
+            continue
+        header = _extract_func_header(code, open_brace)
+        if not DEVICE_QUAL_RE.search(header) or GLOBAL_QUAL_RE.search(header):
+            continue
+        mut_params = _parse_mutable_params(_extract_param_str(header), split_top_args)
+        local_shared = _parse_local_shared(body, split_top_args)
+        if not mut_params and not local_shared:
+            continue
+        for rel_pos, var in _find_return_hazard(body, barriers, local_shared, mut_params):
+            line = code.count("\n", 0, open_brace + 1 + rel_pos) + 1
+            problems.append(
+                f"{rel}:{line}: __device__ helper returns shared-memory read from '{var}' without a trailing "
+                "barrier (capture into a local variable and call __syncthreads() before returning)"
+            )
+    return problems

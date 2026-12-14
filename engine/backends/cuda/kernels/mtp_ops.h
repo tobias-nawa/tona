@@ -48,7 +48,9 @@ __device__ __forceinline__ float block_rmsnorm_inv(const float* x, int d, float 
         wsum[0] = rsqrtf(tot / static_cast<float>(d) + eps);
     }
     __syncthreads();
-    return wsum[0];
+    const float inv = wsum[0];
+    __syncthreads();
+    return inv;
 }
 
 // Grid: (2, nb), blockDim = 256. blockIdx.x == 0 writes enorm(embed(tok)), blockIdx.x == 1 writes hnorm(h).

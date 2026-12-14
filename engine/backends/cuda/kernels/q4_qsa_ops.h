@@ -233,7 +233,9 @@ __device__ __forceinline__ QsaThresh q4_radix_kth_ord(const float* sc, const uin
         __syncthreads();
         q4_radix_pick_bin(hist, shift, s_prefix, s_need);
     }
-    return {s_prefix, s_need};
+    const QsaThresh out{s_prefix, s_need};
+    __syncthreads();
+    return out;
 }
 
 __device__ __forceinline__ void q4_write_blk(int32_t* out, int dst, int i, int blk, bool vec4) {

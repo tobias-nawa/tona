@@ -36,6 +36,8 @@ Rules:
 10. Atomic local-scope source registration (app/internal/server/*.go, non-test):
     Reject functions that call Sources.Add(...) or Sources.AddContext(...) together with .SetScope(...) in the
     same function body; require atomic Sources.AddScoped(...) so local-scope files never appear shared.
+11. No self-referential struct value returns (app/internal/ and app/parse/, non-test):
+    Reject functions that assign <var>.<field> = &<var>.<other> and return <var> by value instead of a pointer.
 """
 
 import re
@@ -43,6 +45,7 @@ import sys
 
 from common import fail_if_empty, gate_files, repo_root, report
 from go_safety_agent import check_agent_tool_context
+from go_safety_ptr import check_self_ref_value_return
 from go_safety_scope import check_atomic_source_scope
 
 INTERNAL_PREFIX = "app/internal/"
@@ -434,6 +437,9 @@ def check_file(rel: str, source: str) -> list[str]:
     code, strings = _scan_go_source(source)
     problems: list[str] = []
     problems.extend(_check_json_indent(rel, code))
+    problems.extend(
+        check_self_ref_value_return(rel, code, _find_matching_delim, _find_func_body_brace, _blank_inner_spans)
+    )
     if not rel.startswith(ENGINE_PREFIX):
         problems.extend(_check_engine_session_scope(rel, code))
     if rel.startswith(INTERNAL_PREFIX):
@@ -467,8 +473,8 @@ def main(argv: list[str] | None = None) -> int:
         problems,
         len(files),
         "Fix Go safety findings (HTTP read deadlines, SQL LIKE ESCAPE, SQLite SUM coalesce, bounded JSON/splits, "
-        "context-bounded backup SQL, checked backup removes, scoped engine session IDs, agent tool contexts, and "
-        "atomic source scoping).",
+        "context-bounded backup SQL, checked backup removes, scoped engine session IDs, agent tool contexts, "
+        "atomic source scoping, and self-referential struct value returns).",
     )
 
 
