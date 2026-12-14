@@ -206,3 +206,79 @@ def test_main_catches_nested_agent_dirs_and_rule_files(repo, monkeypatch, capsys
     assert "app/CLAUDE.local.md:1:7: U+202E" in err
     assert "AGENTS.override.md:1:7: U+200B" in err
     assert "engine/AGENTS.override.md:1:7: U+202E" in err
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "bench/chat/PROMPTS.MD",
+        "bench/chat/DATA.JSON",
+        "scripts/CONFIG.TOML",
+        "scripts/SPEC.YAML",
+        "scripts/SPEC.YML",
+        "bench/prompts.TXT",
+    ],
+)
+def test_case_variant_suffixes_are_agent_facing(path):
+    assert hidden_chars.is_agent_facing(path)
+
+
+@pytest.mark.parametrize(
+    ("path", "content", "fragment"),
+    [
+        ("data/modeldb/models/m.JSON", '{"a": "\\u200b"}\n', "\\u200b"),
+        (".codex/config.toml", 'prompt = "a\\u200bb"\n', "\\u200b"),
+        (".codex/config.toml", 'prompt = "a\\U000e0041b"\n', "\\U000e0041"),
+        (".github/ISSUE_TEMPLATE/bug.yaml", 'body: "a\\u202eb"\n', "\\u202e"),
+        (".github/ISSUE_TEMPLATE/bug.yml", 'body: "a\\U000e0001b"\n', "\\U000e0001"),
+        ("scripts/SPEC.YAML", 'note: "\\U00110000"\n', "out-of-range"),
+    ],
+)
+def test_unicode_escapes_are_scanned_in_json_toml_yaml_and_case_variants(path, content, fragment):
+    problems = hidden_chars.check_file(path, content)
+    assert len(problems) == 1
+    assert fragment in problems[0]
+
+
+@pytest.mark.parametrize(
+    ("escape", "expected_cp"),
+    [
+        ("\\uDB40\\uDC01", "U+E0001"),
+        ("\\uDB44\\uDC00", "U+E1000"),
+        ("\\uDB80\\uDC00", "U+F0000"),
+    ],
+)
+def test_hidden_surrogate_pairs_are_decoded_and_flagged(escape, expected_cp):
+    problems = hidden_chars.check_file("data/modeldb/models/m.json", f'{{"x": "{escape}"}}\n')
+    assert len(problems) == 1
+    assert "surrogate" in problems[0]
+    assert expected_cp in problems[0]
+
+
+def test_valid_supplementary_emoji_surrogate_pairs_and_long_escapes_pass():
+    assert hidden_chars.check_file("data/modeldb/models/m.json", '{"emoji": "\\uD83D\\uDE00"}\n') == []
+    assert hidden_chars.check_file(".codex/config.toml", 'emoji = "\\U0001f600"\n') == []
+
+
+@pytest.mark.parametrize("escape", ["\\uD800", "\\uDC00"])
+def test_lone_surrogate_escapes_are_flagged_as_surrogates(escape):
+    problems = hidden_chars.check_file("data/modeldb/models/m.json", f'{{"x": "{escape}"}}\n')
+    assert len(problems) == 1
+    assert "surrogate" in problems[0]
+    assert escape in problems[0]
+
+
+def test_lone_high_surrogate_before_ordinary_escape_or_valid_pair():
+    p1 = hidden_chars.check_file("data/modeldb/models/m.json", '{"x": "\\uD800\\u0041"}\n')
+    assert len(p1) == 1 and "\\uD800" in p1[0]
+    p2 = hidden_chars.check_file("data/modeldb/models/m.json", '{"x": "\\uD83D\\uD83D\\uDE00"}\n')
+    assert len(p2) == 1 and "\\uD83D" in p2[0]
+
+
+def test_scan_json_escapes_alias_and_uppercase_nul_byte_in_main(repo, monkeypatch, capsys):
+    assert hidden_chars.scan_json_escapes is hidden_chars.scan_unicode_escapes
+    (repo / "bench").mkdir(parents=True, exist_ok=True)
+    (repo / "bench/PROMPTS.JSON").write_bytes(b'{"a": "b\x00c"}\n')
+    monkeypatch.setattr(sys, "argv", ["hidden_chars.py"])
+    assert hidden_chars.main() == 1
+    assert "bench/PROMPTS.JSON:1:9: U+0000" in capsys.readouterr().err

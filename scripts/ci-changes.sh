@@ -96,6 +96,11 @@ classify() {
         tools/gates/tidy.py | tools/gates/coverage_gate.py | tools/gates/coverage-floor.json | tools/gates/openmp.py)
             on[shared]=true on[py]=true; return ;;
     esac
+    # Build-time C++ code generators for tona_offer and tona_install_core (embedded into both engine and installer)
+    case "$f" in
+        tools/gen_installer_data.py | tools/gen_offer_data.py | tools/gen_app_icons.py)
+            on[installer]=true on[shared]=true on[py]=true; return ;;
+    esac
     # Not C++ and read by nothing the engine jobs build. Mobile companion apps run their own workflow (mobile.yml).
     # Other non-doc paths can still be read by a Python test or gate.
     case "$f" in

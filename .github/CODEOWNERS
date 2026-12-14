@@ -3,11 +3,9 @@
 # is how the backend owners below take their folder and the maintainer keeps the AGENTS.md inside it.
 # tools/gates/codeowners.py checks that the paths named in its header stay with the maintainer.
 
-# Instructions that agents load as their own: only the maintainer changes them, and reads the raw bytes
-AGENTS.md                                  @tobias-nawa
-CLAUDE.md                                  @tobias-nawa
-GEMINI.md                                  @tobias-nawa
-SKILL.md                                   @tobias-nawa
+# Instructions that agents load as their own: only the maintainer changes them, and reads the raw bytes.
+# Unanchored instruction filenames (AGENTS.md, CLAUDE.md, GEMINI.md, SKILL.md, etc.) live in the reclaim block at the
+# bottom so last-match-wins keeps them with the maintainer under every folder owner.
 /tools/agent_files/                        @tobias-nawa
 /docs/contribute/optimize-for-your-hardware.md @tobias-nawa
 /CONTRIBUTING.md                           @tobias-nawa
@@ -27,6 +25,8 @@ SKILL.md                                   @tobias-nawa
 /tools/hw_status_report.py                 @tobias-nawa
 /tools/check_hardening.py                  @tobias-nawa
 /tools/gen_app_icons.py                    @tobias-nawa
+/tools/gen_installer_data.py               @tobias-nawa
+/tools/gen_offer_data.py                   @tobias-nawa
 /.pre-commit-config.yaml                   @tobias-nawa
 /engine/layers.toml                        @tobias-nawa
 /engine/cmake/hardening.cmake              @tobias-nawa
@@ -76,17 +76,11 @@ SKILL.md                                   @tobias-nawa
 /scripts/desktop_guard.py                  @tobias-nawa
 
 # Backend owners (docs/backends/README.md, "Tiers"): one line per backend, added in the pull request that adds the backend.
-# The owner takes the folder; the maintainer keeps its AGENTS.md, CLAUDE.md and skills (the patterns above are
-# repeated after the owner line, because the last match wins):
+# The owner takes the folder; the unanchored reclaim rules below keep all agent instruction files, skills, and tool
+# configs at any depth with the maintainer (the last match wins):
 #   /engine/backends/<name>/               @<owner>
-#   /engine/backends/<name>/AGENTS.md      @tobias-nawa
-#   /engine/backends/<name>/CLAUDE.md      @tobias-nawa
 /engine/backends/cuda/                     @tobias-nawa
-/engine/backends/cuda/AGENTS.md            @tobias-nawa
-/engine/backends/cuda/CLAUDE.md            @tobias-nawa
 /engine/backends/metal/                    @tobias-nawa
-/engine/backends/metal/AGENTS.md           @tobias-nawa
-/engine/backends/metal/CLAUDE.md           @tobias-nawa
 
 # Linter and formatter configs at any depth stay with the maintainer (last match wins over folder rules above)
 ruff.toml                                  @tobias-nawa
@@ -129,8 +123,12 @@ mcp.json                                   @tobias-nawa
 go.work                                    @tobias-nawa
 go.work.sum                                @tobias-nawa
 conftest.py                                @tobias-nawa
+AGENTS.md                                  @tobias-nawa
 AGENTS.override.md                         @tobias-nawa
+CLAUDE.md                                  @tobias-nawa
 CLAUDE.local.md                            @tobias-nawa
+GEMINI.md                                  @tobias-nawa
+SKILL.md                                   @tobias-nawa
 
 # Test, coverage, and security linter configs at any depth stay with the maintainer (last match wins)
 pytest.toml                                @tobias-nawa

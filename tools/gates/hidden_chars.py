@@ -18,8 +18,8 @@ Fails, with file:line:column, on
 - invisible letters and spaces: non-ASCII spaces (NBSP, em space, ideographic space), the Hangul fillers, the braille
   blank, the combining grapheme joiner;
 - variation selectors that do not follow an emoji or symbol (they can carry data in the text of a plain word);
-- the same characters written as a JSON escape (`\\u200b`) in a `.json` file, which a JSON parser turns into the real
-  character in front of the agent;
+- the same characters written as a Unicode escape (`\\u200b`, `\\U000e0041`, or a surrogate pair) in `.json`, `.toml`,
+  `.yaml`, or `.yml` files, which a parser turns into the real character in front of the agent;
 - HTML comments, Markdown reference comments (`[//]: #`) and elements that hide their text (`hidden`, `display:none`,
   zero font size).
 
@@ -45,6 +45,7 @@ from protected_patterns import (
 )
 
 SUFFIXES = (".md", ".txt", ".json", ".toml", ".yaml", ".yml", ".tsv")
+ESCAPE_SUFFIXES = (".json", ".toml", ".yaml", ".yml")
 AGENT_NAMES_LOWER = HIDDEN_CHARS_NAMES_LOWER
 AGENT_ROOT_DIRS = HIDDEN_CHARS_ROOT_PREFIXES
 AGENT_FILES = HIDDEN_CHARS_EXACT_FILES
@@ -67,9 +68,7 @@ INVISIBLE_OTHER = {
 }
 VARIATION = [(0xFE00, 0xFE0F), (0xE0100, 0xE01EF)]
 EMOJI_PRESENTATION = (0xFE0E, 0xFE0F)
-JSON_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})")
-# Tag characters U+E0000..E007F and the variation selectors above U+FFFF are written as surrogate pairs starting here
-HIGH_SURROGATE_HIDDEN = (0xDB40, 0xDB43)
+UNICODE_ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}))")
 
 HIDDEN_MARKUP = [
     (re.compile(r"<!--"), "HTML comment"),
@@ -107,7 +106,7 @@ def is_agent_facing(path: str) -> bool:
     return (
         normalized.startswith(PROMPT_DIRS)
         and not normalized.startswith(PROMPT_EXCLUDED)
-        and normalized.endswith(SUFFIXES)
+        and normalized.lower().endswith(SUFFIXES)
     )
 
 
@@ -161,21 +160,38 @@ def scan_characters(name: str, text: str) -> list[str]:
     return problems
 
 
-def scan_json_escapes(name: str, text: str) -> list[str]:
-    problems = []
-    for match in JSON_ESCAPE.finditer(text):
-        cp = int(match.group(1), 16)
-        hidden = hidden_reason(cp, "") if not 0xD800 <= cp <= 0xDFFF else None
-        if 0xD800 <= cp <= 0xDFFF:
-            hidden = (
-                "tag or variation selector as a surrogate pair"
-                if HIGH_SURROGATE_HIDDEN[0] <= cp <= HIGH_SURROGATE_HIDDEN[1]
-                else None
-            )
+def _decode_escape(matches: list[re.Match[str]], idx: int) -> tuple[int, str, bool, int]:
+    """Return (code_point, raw_escape, is_surrogate_pair, next_index) for matches[idx]."""
+    match = matches[idx]
+    if match.group(2) is not None:
+        return int(match.group(2), 16), match.group(0), False, idx + 1
+    cp = int(match.group(1), 16)
+    if 0xD800 <= cp <= 0xDBFF and idx + 1 < len(matches):
+        nxt = matches[idx + 1]
+        if nxt.start() == match.end() and nxt.group(1) is not None:
+            lo = int(nxt.group(1), 16)
+            if 0xDC00 <= lo <= 0xDFFF:
+                combined = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00)
+                return combined, match.group(0) + nxt.group(0), True, idx + 2
+    return cp, match.group(0), False, idx + 1
+
+
+def scan_unicode_escapes(name: str, text: str) -> list[str]:
+    problems: list[str] = []
+    matches = list(UNICODE_ESCAPE.finditer(text))
+    idx = 0
+    while idx < len(matches):
+        start = matches[idx].start()
+        cp, raw, paired, idx = _decode_escape(matches, idx)
+        hidden = "out-of-range Unicode escape" if cp > 0x10FFFF else hidden_reason(cp, "")
         if hidden:
-            line, col = position(text, match.start())
-            problems.append(f"{name}:{line}:{col}: JSON escape {match.group(0)}: {hidden}")
+            line, col = position(text, start)
+            kind = "Unicode surrogate pair" if paired else "Unicode escape"
+            problems.append(f"{name}:{line}:{col}: {kind} {raw} (U+{cp:04X}): {hidden}")
     return problems
+
+
+scan_json_escapes = scan_unicode_escapes
 
 
 def scan_markup(name: str, text: str) -> list[str]:
@@ -189,8 +205,8 @@ def scan_markup(name: str, text: str) -> list[str]:
 
 def check_file(name: str, text: str) -> list[str]:
     problems = scan_characters(name, text)
-    if name.endswith(".json"):
-        problems += scan_json_escapes(name, text)
+    if name.lower().endswith(ESCAPE_SUFFIXES):
+        problems += scan_unicode_escapes(name, text)
     if not comments_allowed(name):
         problems += scan_markup(name, text)
     return problems
@@ -206,7 +222,7 @@ def main() -> int:
     problems = []
     for f in files:
         raw = (root / f).read_bytes()
-        is_text_file = _is_agent_name(f) or f in AGENT_FILES or f.endswith(SUFFIXES)
+        is_text_file = _is_agent_name(f) or f in AGENT_FILES or f.lower().endswith(SUFFIXES)
         if b"\x00" in raw and not is_text_file:
             continue
         problems += check_file(f, raw.decode("utf-8"))
