@@ -26,6 +26,25 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
+// LocalIDs returns the IDs of all persisted local-scoped todos for Lookback session filtering.
+func (s *Store) LocalIDs() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(`SELECT id FROM todos WHERE scope = ? ORDER BY id ASC`, ScopeLocal)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil && id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 func (s *Store) loadStoredLocked(now time.Time) ([]storedRow, error) {
 	rows, err := s.db.Query(`SELECT ` + selectTodoCols + ` FROM todos ORDER BY sort_key ASC, created_at ASC, id ASC`)
 	if err != nil {
@@ -160,10 +179,15 @@ func (s *Store) writeTodoTxLocked(t *Todo, dismissed, createOnly bool, now time.
 		if err := writeRowExec(q, *t, dismissed, createOnly); err != nil {
 			return err
 		}
-		if !dismissed && t.DeletedAt == "" && t.ListName != "" {
+		if !dismissed && t.DeletedAt == "" && t.ListName != "" && t.Scope != ScopeLocal {
 			_ = ensureListExec(q, t.ListName, now)
 		}
 		return nil
+	}
+	if t.Scope == ScopeLocal {
+		return s.withImmediateTxLocked(func(q sqlExecer) error {
+			return write(q, 0)
+		})
 	}
 	if s.sync != nil {
 		_, err := s.sync.CommitRev(func(rev int64) error {
