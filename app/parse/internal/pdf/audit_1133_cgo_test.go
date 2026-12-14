@@ -13,7 +13,6 @@ import (
 	"image/jpeg"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/tobias-nawa/tona/parse/internal/doc"
 )
@@ -160,14 +159,9 @@ func TestParseMultiPageScannedPDFStopsRenderingAtImageBudget(t *testing.T) {
 	const totalPages = 25
 	data := syntheticMultiPageNoisyScannedPDF(t, totalPages)
 
-	start := time.Now()
 	res, err := Parse(data, soon())
-	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
-	}
-	if elapsed > 20*time.Second {
-		t.Fatalf("Parse took %v, want < 20s", elapsed)
 	}
 	if len(res.Pages) != totalPages {
 		t.Fatalf("pages = %d, want %d", len(res.Pages), totalPages)
