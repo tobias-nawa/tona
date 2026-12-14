@@ -117,3 +117,10 @@ target_link_libraries(test_granite_docling_metal PRIVATE tona_cpu tona_backend t
 set_target_properties(test_granite_docling_metal PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME granite_docling_metal COMMAND test_granite_docling_metal)
 set_tests_properties(granite_docling_metal PROPERTIES LABELS gpu)
+
+add_executable(test_qwen4exp_mtp_kv_metal ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_qwen4exp_mtp_kv_metal.cpp)
+target_include_directories(test_qwen4exp_mtp_kv_metal PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_qwen4exp_mtp_kv_metal PRIVATE tona_cpu tona_backend tona_backend_metal)
+set_target_properties(test_qwen4exp_mtp_kv_metal PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME qwen4exp_mtp_kv_metal COMMAND test_qwen4exp_mtp_kv_metal)
+set_tests_properties(qwen4exp_mtp_kv_metal PROPERTIES LABELS gpu)

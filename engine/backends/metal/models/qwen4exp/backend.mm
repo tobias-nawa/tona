@@ -229,6 +229,7 @@ private:
         stats_.mtp_passes = run_.mtp_counts().passes, stats_.mtp_stale = run_.mtp_counts().stale;
         stats_.mtp_dyn = run_.mtp_vocab().loaded();
         stats_.nan_rows = run_.router_nans(), stats_.nan_reported = run_.nan_reported();
+        sync_kv_pool();
         return p;
     }
 

@@ -17,6 +17,7 @@
 #include "backends/metal/profile.h"
 #include "backends/metal/stop_wait.h"
 #include "core/backend.h"
+#include "core/memory/kv_dynamic.h"
 #include "core/spec/mtp_track.h"
 
 namespace tona::metal {
@@ -115,7 +116,7 @@ private:
     void blit(const Recurrent& from, Recurrent& to);
     void check_idle(const char* what) const;
     void ensure_slot_kv(Slot& s, int64_t needed_pos) {
-        const int64_t live = std::max(s.pos, s.snap ? s.snap_pos : int64_t(0));
+        const int64_t live = backend::live_kv_pos({s.pos, s.snap_pos, s.snap, has_mtp(), s.mtp.pos, s.mtp.nb});
         ensure_seq_kv(dev_, s.st, m_.hp(), needed_pos, max_ctx_, live);
     }
     void save_hpass(Slot& s, int nb, int row0 = 0);

@@ -39,6 +39,26 @@ inline int64_t kv_next_step(int64_t cur_cells, int64_t needed_cells, int64_t max
     return std::min(cap, max_cells);
 }
 
+// Inputs for computing the active KV prefix [0..live_kv_pos) that must survive dynamic KV reallocation.
+struct KvLivePosInput {
+    int64_t pos = 0;       // committed target sequence position
+    int64_t snap_pos = 0;  // save_state() snapshot position (live only when snap_valid is true)
+    bool snap_valid = false;
+    bool mtp_active = false;  // true when the MTP head shares the dynamically grown KV buffers
+    int64_t mtp_pos = 0;      // first position of the last MTP pass (MtpTrack::pos)
+    int mtp_nb = 0;           // width of the last MTP pass (MtpTrack::nb); <= 0 means no active pass
+};
+
+// Highest live KV position across committed tokens, an active save_state() checkpoint, and an active MTP head pass.
+inline int64_t live_kv_pos(const KvLivePosInput& in) {
+    int64_t live = std::max<int64_t>(0, in.pos);
+    if (in.snap_valid) live = std::max(live, in.snap_pos);
+    if (in.mtp_active && in.mtp_nb > 0 && in.mtp_pos >= 0) {
+        live = std::max(live, in.mtp_pos + static_cast<int64_t>(in.mtp_nb));
+    }
+    return live;
+}
+
 // Row-major cell geometry of one dynamic KV or indexer pool buffer.
 // - Full/hot KV: token_offset = 0, tokens_per_cell = 1, extra_cells = 0, cell_bytes = kv_row
 // - Split cold KV: token_offset = hot, tokens_per_cell = 1, extra_cells = 0, cell_bytes = kv_row

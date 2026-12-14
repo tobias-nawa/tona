@@ -76,21 +76,6 @@ size_t shrink_one_stepped_host(SeqBuf& b, int s, int64_t step_init) {
     return freed;
 }
 
-struct LivePosInput {
-    int64_t pos = 0;
-    int64_t snap_pos = 0;
-    bool snap_valid = false;
-    bool mtp_on = false;
-    backend::MtpTrack mtrk;
-};
-
-int64_t compute_live_pos(const LivePosInput& in) {
-    int64_t live = in.pos;
-    if (in.snap_valid) live = std::max(live, in.snap_pos);
-    if (in.mtp_on && in.mtrk.pos >= 0) live = std::max(live, in.mtrk.pos + in.mtrk.nb);
-    return live;
-}
-
 struct GrowthPlan {
     bool need_host = false;
     size_t vmm_need = 0;
@@ -203,9 +188,9 @@ size_t shrink_vmm_slot(std::vector<SeqBuf>& bufs, KvVmmArena& vmm, int s, size_t
     return freed;
 }
 
-int64_t live_pos_of(const SeqHost& h, const LivePosInput& cur, bool is_cur) {
-    if (is_cur) return compute_live_pos(cur);
-    return compute_live_pos({h.pos, h.snap_pos, h.snap_valid, cur.mtp_on, h.mtp});
+int64_t live_pos_of(const SeqHost& h, const backend::KvLivePosInput& cur, bool is_cur) {
+    if (is_cur) return backend::live_kv_pos(cur);
+    return backend::live_kv_pos({h.pos, h.snap_pos, h.snap_valid, cur.mtp_active, h.mtp.pos, h.mtp.nb});
 }
 
 }  // namespace
@@ -245,7 +230,7 @@ void Mega::ensure_kv_capacity(int s, int64_t needed_pos) {
         if (plan.need_host) {
             prefetch_drain();
             HIPCHECK(hipDeviceSynchronize());
-            const LivePosInput cur_in{pos_, snap_pos_, snap_valid_, mtp_on_, mtrk_};
+            const backend::KvLivePosInput cur_in{pos_, snap_pos_, snap_valid_, mtp_on_, mtrk_.pos, mtrk_.nb};
             const HostGrowReq req{s, needed_pos, live_pos_of(seq_host_[s], cur_in, s == cur_slot_), kv_step_init_};
             host_added = grow_host_slot(seq_bufs_, req, pin_bytes_, seq_host_[s], host_grew);
             if (host_grew) repatch_slot(s);
