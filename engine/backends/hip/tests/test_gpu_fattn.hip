@@ -459,6 +459,9 @@ int main(int argc, char** argv) try {
                    {{0, 37}, {3000, 64}, {262104, 40}}) &&
          ok;
     ok = run_shape({kBoltAll, 16, 2}, {{130, 2}, {9000, 1}}, {{500, 20}}) && ok;
+    // Packed groups (g <= 4, t_step >= 4) straddling ch split boundaries (64, 128, 4160)
+    ok = run_shape({kOrnith, 8, 2}, {{61, 4}, {62, 3}, {62, 4}, {63, 4}, {61, 6}, {126, 3}, {4158, 4}}, {}) && ok;
+    ok = run_shape({kBolt, 4, 2}, {{61, 5}, {61, 8}, {62, 6}, {63, 7}, {125, 8}}, {}) && ok;
     ok = cmp_all() && ok;
     ok = split_all() && ok;
     printf(ok ? "all ok\n" : "FAILED\n");

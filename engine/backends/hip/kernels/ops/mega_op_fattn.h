@@ -185,8 +185,9 @@ __device__ __noinline__ void op_fattn_split(const MegaOp& op, const Ctx& c) {
                               ? (const float*)op.p[0] + ((int64_t)(b0 + r_tb) * nh + kvh_i * g + r_gh) * HD
                               : nullptr;
         const int w_tb = nt > 1 ? ((int)(threadIdx.x >> 5) >> g_sh) : 0;
+        const int64_t n_cells_w = c.pos + b0 + w_tb + 1;
         const int tail_sub =
-            __builtin_amdgcn_readfirstlane(w_tb >= nt ? (1 << 29) : (ce == n_cells_max ? (nt - 1 - w_tb) : 0));
+            __builtin_amdgcn_readfirstlane(w_tb >= nt ? (1 << 29) : (ce > n_cells_w ? (int)(ce - n_cells_w) : 0));
         fa::half8 qa[fa::Geo<HD>::STEPS] = {};
         fa::load_q<HD>(qr, op.f[0], qa, lane);
         lds_sync();  // the LDS of the previous task is free

@@ -89,7 +89,8 @@ kernel void inkling_ctrl_apply(device float* cur [[buffer(0)]], device const flo
 }
 
 // Causal short convolution with optional per-head dynamic taps; reads p < pos0 from hist ring.
-// When nb <= hcap (decode/verify), writes x into the disjoint [pos0..pos0+nb) ring slots in the same dispatch.
+// When nb + taps - 1 <= hcap (decode/verify), writes x into the disjoint [pos0..pos0+nb) ring slots in the same
+// dispatch.
 kernel void inkling_short_conv(device const float* x [[buffer(0)]], device float* hist [[buffer(1)]],
                                device const float* w [[buffer(2)]], device const float* dyn [[buffer(3)]],
                                device float* y [[buffer(4)]], constant InklingConvParams& P [[buffer(5)]],
@@ -119,7 +120,7 @@ kernel void inkling_short_conv(device const float* x [[buffer(0)]], device float
     }
     const float x0 = x[idx];
     y[idx] = (x0 + acc) * P.scale;
-    if (P.nb <= P.hcap) hist[ulong((P.pos0 + b) % P.hcap) * P.ch + c] = x0;
+    if (P.nb + P.taps - 1u <= P.hcap) hist[ulong((P.pos0 + b) % P.hcap) * P.ch + c] = x0;
 }
 
 // Commit the last min(nb, hcap) tokens of x into the zero-rollback short-conv history ring

@@ -177,7 +177,7 @@ void Pass::conv_run(Dispatch& d, State& st, const PassIn& in, const ConvOp& op) 
 
 void Pass::conv_commit(Dispatch& d, State& st, const PassIn& in, const ConvOp& op) {
     auto run_one = [&](const Slice& s) {
-        if ((uint32_t)s.nb <= hcap_) return;
+        if ((uint32_t)s.nb + h_.conv - 1u <= hcap_) return;
         const Buf xb = op.x.at((uint64_t)s.row0 * op.ch * 4);
         const Buf& hb = (s.st->live.*(op.ring))[op.slot];
         const InklingConvParams p{op.ch,          h_.conv, op.n_heads,       (uint32_t)s.pos,

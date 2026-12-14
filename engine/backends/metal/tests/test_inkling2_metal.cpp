@@ -281,6 +281,24 @@ void check_oracle_and_widths(const tona::Inkling2LoopModel& model, tona::backend
     EXPECT(bit_diffs == 0);
 }
 
+tona::backend::HostSnap snap_prefill_cuts(tona::backend::Backend& be, const std::vector<int32_t>& seq,
+                                          const std::vector<int>& cuts) {
+    be.reset();
+    int off = 0;
+    for (int n : cuts) {
+        be.prefill(seq.data() + off, n, nullptr);
+        off += n;
+    }
+    be.save_state();
+    tona::backend::HostSnap snap;
+    be.stash(snap);
+    return snap;
+}
+
+bool snaps_equal(const tona::backend::HostSnap& a, const tona::backend::HostSnap& b) {
+    return a.state == b.state && a.kv == b.kv && a.pool == b.pool;
+}
+
 void check_prefill_and_multislot(const tona::Inkling2LoopModel& model, tona::backend::Backend& be) {
     const size_t V = model.hp().vocab_real, VR = model.hp().vocab_real;
     const int N = 64, P = 56;
@@ -301,21 +319,12 @@ void check_prefill_and_multislot(const tona::Inkling2LoopModel& model, tona::bac
         dec1[i].assign(lg, lg + V);
     }
 
-    be.reset();
-    be.prefill(seq0.data(), P, nullptr);
-    be.save_state();
-    tona::backend::HostSnap snap1;
-    be.stash(snap1);
+    const auto snap1 = snap_prefill_cuts(be, seq0, {P});
+    const auto snap3 = snap_prefill_cuts(be, seq0, {13, 21, P - 34});
+    // Cuts with pos0 > 0 and nb in [BMAX + 1, hcap] = {9, 10, 11} (short-conv ring wrap boundary)
+    const auto snap_ring = snap_prefill_cuts(be, seq0, {6, 9, 10, 11, P - 36});
 
-    be.reset();
-    be.prefill(seq0.data(), 13, nullptr);
-    be.prefill(seq0.data() + 13, 21, nullptr);
-    be.prefill(seq0.data() + 34, P - 34, nullptr);
-    be.save_state();
-    tona::backend::HostSnap snap3;
-    be.stash(snap3);
-
-    const bool cuts_eq = snap1.state == snap3.state && snap1.kv == snap3.kv && snap1.pool == snap3.pool;
+    const bool cuts_eq = snaps_equal(snap1, snap3) && snaps_equal(snap1, snap_ring);
     int pf_top1 = 0;
     double pf_rel = 0.0;
     for (int i = P; i < N; i++) {
