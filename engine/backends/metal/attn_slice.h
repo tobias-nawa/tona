@@ -18,7 +18,15 @@ public:
     static constexpr uint32_t kMaxSlice = 2048;
     static constexpr uint32_t kAlign = 16;
 
-    explicit AttnSliceSizer(uint32_t fixed_override = 0) : fixed_(fixed_override) {}
+    // Aligns non-zero fixed overrides to kAlign (covers bq=8 and bq=16 tiled prefill kernels) within [kAlign,
+    // kMaxSlice]; 0 keeps adaptive sizing enabled.
+    static uint32_t align_fixed(uint32_t v) {
+        if (v == 0) return 0;
+        const uint32_t clamped = std::clamp(v, kAlign, kMaxSlice);
+        return std::max(kAlign, (clamped / kAlign) * kAlign);
+    }
+
+    explicit AttnSliceSizer(uint32_t fixed_override = 0) : fixed_(align_fixed(fixed_override)) {}
 
     // Next slice token count for prefill starting at position `pos` with `rem` tokens left in the chunk.
     uint32_t next(uint64_t pos, uint32_t rem) const {

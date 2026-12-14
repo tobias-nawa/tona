@@ -44,6 +44,7 @@ public:
     void prefill(const int32_t* tok, int n, std::vector<float>* nll);
     void draft(int m, const float* emb, int nb);
     bool has_dflash() const { return dflash_ != nullptr; }
+    int64_t dflash_swa() const { return dflash_ ? dflash_->swa() : 0; }
     const float* draft_logits() const { return dflash_ ? dflash_->logits() : nullptr; }
     const float* draft_gate() const { return dflash_ ? dflash_->gate() : nullptr; }
     const float* draft_hidden() const { return dflash_ ? dflash_->hidden() : nullptr; }

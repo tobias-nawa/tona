@@ -109,7 +109,7 @@ static __global__ void k_ik_dspark_attn_s1(IkDraftAttnArgs a) {
     const float scale = 0.08838834764831845f;  // 1 / sqrt(128)
     q_s[i] = a.q[((int64_t)t * a.nh + h) * kIkDraftHd + i] * scale;
     __syncthreads();
-    const int64_t c0 = a.swa > 0 && a.pos > a.swa ? a.pos - a.swa : 0;
+    const int64_t c0 = a.swa > 0 && a.pos + 1 > a.swa ? a.pos + 1 - a.swa : 0;
     const int64_t total = a.pos - c0;
     const int64_t chunk = (total + a.splits - 1) / a.splits;
     const int64_t p_beg = c0 + sp * chunk, p_end = min(a.pos, p_beg + chunk);

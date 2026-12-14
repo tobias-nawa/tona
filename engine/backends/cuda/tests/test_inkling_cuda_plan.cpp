@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "backends/cuda/kernels/ik_attn_tc_check.h"
+#include "backends/cuda/models/inkling2/ik_draft_plan.h"
 #include "backends/cuda/models/inkling2/ik_shape_check.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 
@@ -307,6 +308,47 @@ void test_ik_tc_attention_shape_guard() {
     expect(!ik_attention_tc_shape_ok(20, 4, 128, 16), "TC attn rejects group 5 > kIkTcMaxGroup");
 }
 
+void test_ik_dspark_swa_and_pattern() {
+    using tona::GgufArray;
+    using tona::GgufValue;
+    using tona::cuda::ik_dspark_swa_pattern;
+    using tona::cuda::ik_dspark_swa_span;
+    using tona::cuda::ik_dspark_swa_start;
+
+    // SWA boundary: at pos == swa, context is [1..swa), span == swa - 1 (matches HIP/Metal/CPU).
+    expect(ik_dspark_swa_start(0, 128) == 0 && ik_dspark_swa_span(0, 128) == 0, "SWA pos 0");
+    expect(ik_dspark_swa_start(127, 128) == 0 && ik_dspark_swa_span(127, 128) == 127, "SWA pos swa-1");
+    expect(ik_dspark_swa_start(128, 128) == 1 && ik_dspark_swa_span(128, 128) == 127, "SWA pos == swa");
+    expect(ik_dspark_swa_start(500, 128) == 373 && ik_dspark_swa_span(500, 128) == 127, "SWA pos > swa");
+    expect(ik_dspark_swa_start(500, 0) == 0 && ik_dspark_swa_span(500, 0) == 500, "SWA disabled");
+
+    const std::string key = "dflash.attention.sliding_window_pattern";
+    std::map<std::string, GgufValue> kv;
+    expect(ik_dspark_swa_pattern(kv, 0, 128).empty(), "n_layer <= 0 returns empty");
+    // Missing key with swa > 0 and 3 layers defaults to {true, false, true} (l != 1).
+    const auto def3 = ik_dspark_swa_pattern(kv, 3, 128);
+    expect(def3 == std::vector<bool>({true, false, true}), "default 3-layer SWA pattern");
+    expect(ik_dspark_swa_pattern(kv, 3, 0) == std::vector<bool>({false, false, false}), "missing key with swa=0");
+    expect(ik_dspark_swa_pattern(kv, 4, 128) == std::vector<bool>({false, false, false, false}),
+           "missing key with n_layer != 3");
+
+    // Bool array.
+    kv[key] = GgufValue{GgufArray{GgufValue{false}, GgufValue{true}, GgufValue{false}}};
+    expect(ik_dspark_swa_pattern(kv, 3, 128) == std::vector<bool>({false, true, false}), "bool pattern");
+
+    // Signed integer array (int32/int64 decode as int64_t in GgufValue).
+    kv[key] = GgufValue{GgufArray{GgufValue{int64_t{1}}, GgufValue{int64_t{0}}, GgufValue{int64_t{2}}}};
+    expect(ik_dspark_swa_pattern(kv, 3, 128) == std::vector<bool>({true, false, true}), "int64 pattern");
+
+    // Unsigned integer array (uint32/uint64 decode as uint64_t in GgufValue).
+    kv[key] = GgufValue{GgufArray{GgufValue{uint64_t{0}}, GgufValue{uint64_t{1}}, GgufValue{uint64_t{1}}}};
+    expect(ik_dspark_swa_pattern(kv, 3, 128) == std::vector<bool>({false, true, true}), "uint64 pattern");
+
+    // Non-array value falls back to all false without crashing.
+    kv[key] = GgufValue{std::string("ignored")};
+    expect(ik_dspark_swa_pattern(kv, 3, 128) == std::vector<bool>({false, false, false}), "non-array pattern");
+}
+
 }  // namespace
 
 int main() {
@@ -321,6 +363,7 @@ int main() {
         test_drafter_core_residency_guard();
         test_ik_shape_validation();
         test_ik_tc_attention_shape_guard();
+        test_ik_dspark_swa_and_pattern();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "test_inkling_cuda_plan: unexpected exception: %s\n", e.what());
         return 1;

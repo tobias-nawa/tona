@@ -13,11 +13,19 @@
 
 namespace tona::cuda {
 
-constexpr int kQ4MtpMaxDim = 4096;  // k_q4_mtp_in_batch __shared__ float s_emb[kQ4MtpMaxDim]
+constexpr int kQ4MtpMaxDim = 4096;      // k_q4_mtp_in / k_q4_mtp_in_batch __shared__ float s_emb[kQ4MtpMaxDim]
+constexpr uint32_t kQ4PleMaxHist = 16;  // k_ple_conv_silu / k_ple_hist_only float ring[kQ4PleMaxHist]
 
-inline void q4_check_mtp_prefill_shapes(const Hparams& h) {
+inline void q4_check_mtp_shapes(const Hparams& h) {
     if (h.d == 0 || h.d > static_cast<uint32_t>(kQ4MtpMaxDim))
-        throw std::runtime_error("CUDA qwen4exp MTP prefill: hidden dim exceeds shared memory limit 4096");
+        throw std::runtime_error("CUDA qwen4exp MTP: hidden dim exceeds shared memory limit 4096");
+}
+
+inline void q4_check_mtp_prefill_shapes(const Hparams& h) { q4_check_mtp_shapes(h); }
+
+inline void q4_check_ple_shapes(const Hparams& h) {
+    if (h.ple_conv == 0 || static_cast<uint64_t>(h.ple_conv - 1) * h.ple_ngram > kQ4PleMaxHist)
+        throw std::runtime_error("CUDA qwen4exp PLE: history length exceeds static ring limit 16");
 }
 
 struct Q4SeqLayout {

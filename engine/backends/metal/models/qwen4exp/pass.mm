@@ -52,6 +52,8 @@ Pass::Pass(Device& dev, Weights& w, const Qwen4ExpModel& m, const MtpHead* mtp, 
                          dev.floats((uint64_t)BMAX * hc * d), dev.floats((uint64_t)BMAX * d)};
     }
     auto per_token = [&](uint64_t n) { return dev.floats(n * cap_); };
+    // +16 tail-tile slack rows for 8x8/16x8 simdgroup prefill loads
+    auto per_token_tile = [&](uint64_t n) { return dev.floats(n * (uint64_t)(cap_ + 16)); };
     s_ = {per_token(hc * d),
           per_token(hc * d),
           per_token(h.hc_rank),
@@ -64,9 +66,9 @@ Pass::Pass(Device& dev, Weights& w, const Qwen4ExpModel& m, const MtpHead* mtp, 
           per_token(h.dn_v_heads),
           per_token(h.dn_v_heads),
           per_token(ch),
-          per_token(std::max(vd, nq)),
-          per_token(2 * nq),
-          per_token((uint64_t)h.idx_heads * h.idx_dim),
+          per_token_tile(std::max(vd, nq)),
+          per_token_tile(2 * nq),
+          per_token_tile((uint64_t)h.idx_heads * h.idx_dim),
           dev.floats(max_ctx / h.idx_block + 1),
           per_token(cell_cap_),
           per_token(std::max(h.n_expert, mtp ? mtp->n_expert : 0)),

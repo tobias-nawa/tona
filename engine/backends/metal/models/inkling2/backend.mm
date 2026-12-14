@@ -103,6 +103,7 @@ public:
             for (int t = 0; nll && t < nb && i + t + 1 < n; t++)
                 (*nll)[i + t] = (float)backend::neg_log_p(lg + (size_t)t * vocab_, vocab_, tokens[i + t + 1]);
             run_.commit(nb);
+            if (run_.has_dspark()) run_.inject_dspark(nb);
         }
     }
 

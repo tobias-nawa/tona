@@ -305,13 +305,30 @@ void test_cuda_shape_validation() {
 
     tona::Hparams q4{};
     q4.d = 2560;
+    tona::cuda::q4_check_mtp_shapes(q4);
     tona::cuda::q4_check_mtp_prefill_shapes(q4);
     q4.d = 4096;
+    tona::cuda::q4_check_mtp_shapes(q4);
     tona::cuda::q4_check_mtp_prefill_shapes(q4);
     q4.d = 0;
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_mtp_shapes(q4); }));
     EXPECT(throws_runtime([&] { tona::cuda::q4_check_mtp_prefill_shapes(q4); }));
     q4.d = 4097;
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_mtp_shapes(q4); }));
     EXPECT(throws_runtime([&] { tona::cuda::q4_check_mtp_prefill_shapes(q4); }));
+
+    q4.ple_conv = 1, q4.ple_ngram = 3;
+    tona::cuda::q4_check_ple_shapes(q4);
+    q4.ple_conv = 4, q4.ple_ngram = 3;  // hist = 9 <= 16
+    tona::cuda::q4_check_ple_shapes(q4);
+    q4.ple_conv = 5, q4.ple_ngram = 4;  // hist = 16 <= 16
+    tona::cuda::q4_check_ple_shapes(q4);
+    q4.ple_conv = 0, q4.ple_ngram = 3;
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_ple_shapes(q4); }));
+    q4.ple_conv = 7, q4.ple_ngram = 3;  // hist = 18 > 16
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_ple_shapes(q4); }));
+    q4.ple_conv = 2, q4.ple_ngram = 17;  // hist = 17 > 16
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_ple_shapes(q4); }));
 }
 
 }  // namespace

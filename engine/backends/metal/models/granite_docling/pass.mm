@@ -64,10 +64,11 @@ Pass::Pass(Device& dev, Weights& w, const GraniteDoclingModel& m, int64_t max_ct
     R_ = per_token(d);
     xn_ = per_token(d);
     y_ = per_token(d);
-    q_ = per_token(nq);
+    // +16 tail-tile slack rows for 8x8/16x8 simdgroup prefill loads
+    q_ = dev.floats(nq * static_cast<uint64_t>(cap_ + 16));
     k_ = per_token(nkv);
     v_ = per_token(nkv);
-    o_ = per_token(nq);
+    o_ = dev.floats(nq * static_cast<uint64_t>(cap_ + 16));
     g_ = per_token(h_.d_ff);
     u_ = per_token(h_.d_ff);
     attn_part_ = dev.floats(static_cast<uint64_t>(BMAX) * h_.n_head * ATTN_GPARTS * (h_.head_dim + 2));

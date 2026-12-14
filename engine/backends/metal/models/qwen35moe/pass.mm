@@ -42,11 +42,11 @@ Pass::Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, in
     mvc_ = {false,   mma_from_env(), mma_tokens_from_env(), mv5_from_env(), mvg_split_from_env(),
             h.vocab, h.n_expert_used};
     auto per_token = [&](uint64_t n) { return dev.floats(n * cap_); };
+    auto per_tile = [&](uint64_t n) { return dev.floats(n * (uint64_t)(cap_ + 16)); };  // +16 tail-tile slack
     R_ = per_token(d), xn_ = per_token(d), y_ = per_token(d);
     qkv_ = per_token(ch), z_ = per_token(vd), alpha_ = per_token(h.dn_v_heads), beta_ = per_token(h.dn_v_heads);
-    conv_ = per_token(ch), o_ = per_token(std::max(vd, nq)), qfull_ = per_token(2 * nq);
-    moe_group_fast_ = moe_group_fast_from_env();
-    kv_fp16_ = kv_fp16_from_env();
+    conv_ = per_token(ch), o_ = per_tile(std::max(vd, nq)), qfull_ = per_tile(2 * nq);
+    moe_group_fast_ = moe_group_fast_from_env(), kv_fp16_ = kv_fp16_from_env();
     const uint64_t kv_rows = kv_fp16_ ? (uint64_t)cap_ : (uint64_t)BMAX;
     k_tmp_ = dev.floats(kv_rows * h.n_head_kv * h.head_dim);
     v_tmp_ = dev.floats(kv_rows * h.n_head_kv * h.head_dim);
