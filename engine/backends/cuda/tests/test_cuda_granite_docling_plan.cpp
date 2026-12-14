@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "backends/cuda/models/granite_docling/plan.h"
+#include "backends/cuda/models/ministral3/shape_check.h"
+#include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "models/granite_docling/granite_docling.h"
 #include "models/granite_docling/hparams.h"
 #include "testing/test_support.h"
@@ -255,6 +257,63 @@ void test_synthetic_model_weight_sizing() {
     EXPECT(gd::gd_vision_weight_bytes(m_vis) == static_cast<size_t>(tona::vision_weight_bytes(m_vis.vision_weights())));
 }
 
+template <class Fn>
+bool throws_runtime(Fn&& fn) {
+    try {
+        fn();
+        return false;
+    } catch (const std::runtime_error&) {
+        return true;
+    }
+}
+
+void test_cuda_shape_validation() {
+    const auto h500 = tona::granite_docling_500m_preset();
+    const auto h2b = tona::granite_docling_2b_preset();
+    gd::gd_check_shapes(h500);
+    gd::gd_check_shapes(h2b);
+
+    auto gbad = h2b;
+    gbad.d = 0;
+    EXPECT(throws_runtime([&] { gd::gd_check_shapes(gbad); }));
+    gbad = h2b;
+    gbad.n_head_kv = 0;
+    EXPECT(throws_runtime([&] { gd::gd_check_shapes(gbad); }));
+    gbad = h2b;
+    gbad.head_dim = 192;
+    EXPECT(throws_runtime([&] { gd::gd_check_shapes(gbad); }));
+    gbad = h2b;
+    gbad.n_rot = 258;
+    EXPECT(throws_runtime([&] { gd::gd_check_shapes(gbad); }));
+
+    tona::Mistral3Hparams m3{};
+    m3.n_layer = 40, m3.d = 5120, m3.d_ff = 16384, m3.n_head = 32, m3.n_head_kv = 8;
+    m3.head_dim = 128, m3.n_rot = 128, m3.vocab = 131072;
+    tona::cuda::ministral3::m3_check_shapes(m3);
+    auto mbad = m3;
+    mbad.d = 0;
+    EXPECT(throws_runtime([&] { tona::cuda::ministral3::m3_check_shapes(mbad); }));
+    mbad = m3;
+    mbad.n_head = 33;
+    EXPECT(throws_runtime([&] { tona::cuda::ministral3::m3_check_shapes(mbad); }));
+    mbad = m3;
+    mbad.head_dim = 192;
+    EXPECT(throws_runtime([&] { tona::cuda::ministral3::m3_check_shapes(mbad); }));
+    mbad = m3;
+    mbad.n_rot = 63;
+    EXPECT(throws_runtime([&] { tona::cuda::ministral3::m3_check_shapes(mbad); }));
+
+    tona::Hparams q4{};
+    q4.d = 2560;
+    tona::cuda::q4_check_mtp_prefill_shapes(q4);
+    q4.d = 4096;
+    tona::cuda::q4_check_mtp_prefill_shapes(q4);
+    q4.d = 0;
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_mtp_prefill_shapes(q4); }));
+    q4.d = 4097;
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_mtp_prefill_shapes(q4); }));
+}
+
 }  // namespace
 
 int main() {
@@ -263,5 +322,6 @@ int main() {
         test_geometry_fp8_and_splits();
         test_vram_planning_8gb_16gb_24gb();
         test_synthetic_model_weight_sizing();
+        test_cuda_shape_validation();
     });
 }

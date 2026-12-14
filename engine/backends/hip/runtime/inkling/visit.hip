@@ -22,8 +22,12 @@ constexpr int kRingLimit = 12;     // as forward.hip: block states per token
 bool is_f32_or_bf16(uint32_t t) { return t == 0 || t == 30; }
 
 bool can_batch_ctrls(const DevLayer& L, int rank) {
-    return L.attn_res_query && ctl_fused_supported(rank) && L.ctrl[0].down.type == 30 && L.ctrl[1].down.type == 30 &&
-           L.ctrl[2].down.type == 30;
+    if (!L.attn_res_query || !ctl_fused_supported(rank)) return false;
+    for (int j = 0; j < 3; j++) {
+        const Ctrl& c = L.ctrl[j];
+        if (c.down.type != 30 || c.gain.type != 30 || c.forget.type != 30) return false;
+    }
+    return true;
 }
 
 }  // namespace

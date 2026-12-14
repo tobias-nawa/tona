@@ -14,6 +14,7 @@
 #include "backends/hip/runtime/inkling/dspark.h"
 #include "backends/hip/runtime/inkling/forward.h"
 #include "backends/hip/runtime/inkling/kernels.h"
+#include "backends/hip/runtime/inkling/shape_check.h"
 #include "base/env.h"
 #include "gguf/quant.h"
 #include "models/binder.h"
@@ -134,7 +135,7 @@ void DSpark::alloc_scratch(size_t v_alloc, int chunk) {
     xm_ = static_cast<tona::gpu::Q8Meta*>(alloc_dev((size_t)kMaxBlock * (FF / 32) * sizeof(tona::gpu::Q8Meta)));
 }
 
-DSpark::DSpark(const Gguf& g, int64_t max_ctx, int64_t vocab_real, int64_t vocab_pad, int chunk)
+DSpark::DSpark(const Gguf& g, int64_t max_ctx, int64_t target_d, int64_t vocab_real, int64_t vocab_pad, int chunk)
     : vocab_(vocab_real), max_ctx_(max_ctx), graph_on_(env::integer("TONA_INKLING_GRAPH", 1) != 0) {
     try {
         d_ = (int64_t)g.get_uint("dflash.embedding_length");
@@ -148,8 +149,11 @@ DSpark::DSpark(const Gguf& g, int64_t max_ctx, int64_t vocab_real, int64_t vocab
         softcap_ =
             g.has("dflash.final_logit_softcapping") ? (float)g.get_float("dflash.final_logit_softcapping") : 30.0f;
         target_layers_ = g.get_int_array("dflash.target_layers");
-        if ((int)g.get_uint("dflash.block_count") != kLayers || (int)target_layers_.size() != kTargets)
-            throw std::runtime_error("DSpark: expected 3 layers and 4 target_layers");
+        const TensorInfo* w1_meta = g.find("markov_w1.weight");
+        if (!w1_meta || w1_meta->dims.size() != 2) throw std::runtime_error("DSpark: missing markov_w1.weight");
+        check_dspark_shapes({(int64_t)g.get_uint("dflash.block_count"), (int64_t)target_layers_.size(), d_, target_d,
+                             ff_, nh_, nkv_, hd_, (int64_t)w1_meta->dims[0], (int64_t)w1_meta->dims[1], w1_meta->type,
+                             vocab_real});
         load_weights(g);
         alloc_scratch(std::max((size_t)markov_w1_.rows, (size_t)vocab_pad), chunk);
     } catch (...) {

@@ -11,6 +11,7 @@
 #include "backends/cuda/kernels/nh_fattn_128.h"
 #include "backends/cuda/models/ministral3/forward.h"
 #include "backends/cuda/models/ministral3/kernels.h"
+#include "backends/cuda/models/ministral3/shape_check.h"
 #include "core/backend.h"
 #include "gguf/quant.h"
 #include "models/ref/ref_ops.h"
@@ -86,6 +87,7 @@ Forward::Forward(const Mistral3Model& m, int64_t max_ctx, int prefill_chunk, boo
                fp8_dequant_k_valid(static_cast<int>(m.hp().n_head * m.hp().head_dim))),
       attn_splits_(std::clamp(attn_splits, 1, kM3AttnSplitsMax)),
       wddm_flush_stride_(std::max(0, wddm_flush_stride)) {
+    m3_check_shapes(h_);
     try {
         cuda_check(cudaStreamCreateWithFlags(&st_, cudaStreamNonBlocking), "cudaStreamCreateWithFlags");
         alloc_and_upload_weights();

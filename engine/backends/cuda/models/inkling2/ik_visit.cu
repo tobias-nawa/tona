@@ -110,9 +110,9 @@ void IkForward::Impl::attention_core(const Inkling2Visit& v, float* in[3]) {
     // Wide passes fused F16 conversion into attention_inputs; narrow passes run parallel 72-SM Q8 quantize here
     if (!wide_pass) quantize_q8(qx_in, in[0], (int)h.d, (shared ? 1 : 3) * nt);
     const int vi[3] = {0, shared ? 0 : 1, shared ? 0 : 2};
-    const size_t T = (size_t)nt;
+    const size_t T = (size_t)nt, conv_dyn = (size_t)h.conv * h.n_head_kv;
     float *q = sc("q", T * nh * hd), *r = sc("r", T * nh * rel), *kp = sc("kp", T * kvn), *vp = sc("vp", T * kvn);
-    float *kk = sc("kk", T * kvn), *vv = sc("vv", T * kvn), *kd = sc("kd", T * 32), *vd = sc("vd", T * 32);
+    float *kk = sc("kk", T * kvn), *vv = sc("vv", T * kvn), *kd = sc("kd", T * conv_dyn), *vd = sc("vd", T * conv_dyn);
     // The K chain, the V chain and the output gate run on side streams (one graph branch each) while Q, R and the
     // sink run here; they join before the clips (K, V) and before the gate multiplication (gate)
     struct StreamRestore {
@@ -311,7 +311,7 @@ void IkForward::Impl::run_visit(const Inkling2Visit& v) {
     launch_ik_depth_mix(fm, st);
     prof.mark(kKindMix);
     if (!ffn_fused) {
-        if (v.messages) control(L.loop, 3, y, sc("msg", 4 * d) + 3 * d);
+        if (v.messages) control(L.loop, 3, y, sc("msg", 4 * d) + 3 * d + (size_t)tok_off * h.d);
         rms(y, L.ffn_norm, nt, &qx_y);
     }
     prof.mark(kPartResid);

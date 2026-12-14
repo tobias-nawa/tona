@@ -358,14 +358,27 @@ inline void launch_ik_controller_wide(const IkCtlArgs& a, cudaStream_t s) {
     }
 }
 
+inline void launch_ik_controller(const IkCtlArgs& a, cudaStream_t s);
+
 inline void launch_ik_controllers(const IkCtlBatch& b, cudaStream_t s) {
+    if (b.n <= 0) return;
     const IkCtlArgs& a = b.item[0];
     if (ik_ctl_wide(a)) {
         for (int i = 0; i < b.n; ++i) launch_ik_controller_wide(b.item[i], s);
         return;
     }
+    bool all_bf16 = true, any_bf16 = false;
+    for (int i = 0; i < b.n; ++i) {
+        const bool is_bf16 = ik_ctl_bf16(b.item[i]);
+        all_bf16 = all_bf16 && is_bf16;
+        any_bf16 = any_bf16 || is_bf16;
+    }
+    if (any_bf16 && !all_bf16) {
+        for (int i = 0; i < b.n; ++i) launch_ik_controller(b.item[i], s);
+        return;
+    }
     const dim3 gate_grid(a.rank, a.n_tok, b.n), apply_grid((a.d + 7) / 8, a.n_tok, b.n);
-    if (ik_ctl_bf16(a)) {
+    if (all_bf16) {
         k_ik_ctl_gate<true><<<gate_grid, 128, 0, s>>>(b);
         k_ik_ctl_apply<true><<<apply_grid, 256, 0, s>>>(b);
     } else {

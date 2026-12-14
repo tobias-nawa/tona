@@ -1,0 +1,27 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Pure host shape validation against HIP mistral3 static kernel limits.
+#pragma once
+
+#include <stdexcept>
+#include <string>
+
+#include "models/ministral3/ministral3.h"
+
+namespace tona::gpu::ministral3 {
+
+constexpr uint32_t kMaxHeadDim = 128;  // k_m3_attn_decode_s1 / k_m3_attn_prefill LDS qs[128] and 128 threads
+constexpr uint32_t kMaxRopeDim = 256;  // k_m3_rope_kv_shared LDS cs[128], sn[128] (half = n_rot / 2)
+
+inline void m3_check_shapes(const Mistral3Hparams& h) {
+    if (h.n_layer == 0 || h.d == 0 || h.d_ff == 0 || h.vocab == 0)
+        throw std::runtime_error("HIP mistral3: zero model dimension");
+    if (h.n_head == 0 || h.n_head_kv == 0 || h.n_head % h.n_head_kv != 0)
+        throw std::runtime_error("HIP mistral3: invalid attention head counts");
+    if (h.head_dim == 0 || h.head_dim > kMaxHeadDim)
+        throw std::runtime_error("HIP mistral3: head_dim exceeds kernel limit 128");
+    if (h.n_rot > kMaxRopeDim || h.n_rot > h.head_dim || (h.n_rot % 2) != 0)
+        throw std::runtime_error("HIP mistral3: invalid RoPE n_rot (must be even, <= head_dim, <= 256)");
+}
+
+}  // namespace tona::gpu::ministral3

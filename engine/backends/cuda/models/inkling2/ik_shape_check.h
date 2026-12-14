@@ -1,0 +1,53 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Pure host shape validation against CUDA IkForward static kernel limits (no CUDA headers).
+#pragma once
+
+#include <cstdint>
+#include <stdexcept>
+
+#include "models/inkling/inkling2_loop.h"
+
+namespace tona::cuda {
+
+constexpr uint32_t kIkShapeMaxDim = 2304;     // ik_mix.h kIkMixPer (72) * 32 lanes
+constexpr uint32_t kIkShapeHeadDim = 128;     // ik_attn.h 128-thread clip / part / merge kernels
+constexpr uint32_t kIkShapeMaxTaps = 8;       // ik_conv.h kIkMaxTaps
+constexpr uint32_t kIkShapeMaxStates = 9;     // ik_mix.h kIkMaxStates (n_blocks + 1 <= 9)
+constexpr uint32_t kIkShapeMaxRel = 32;       // ik_attn.h __shared__ float rsh[32]
+constexpr uint32_t kIkShapeMaxExperts = 128;  // ik_moe.h kIkMaxExperts
+constexpr uint32_t kIkShapeMaxUsed = 8;       // ik_moe.h kIkMaxUsed
+
+inline void ik_check_attn_dims(const Inkling2Hparams& h) {
+    if (h.n_layer == 0 || h.d == 0 || h.d > kIkShapeMaxDim)
+        throw std::runtime_error("CUDA inkling2: hidden dim outside [1, 2304]");
+    if (h.vocab == 0 || h.vocab_real == 0 || h.vocab_real > h.vocab)
+        throw std::runtime_error("CUDA inkling2: invalid vocabulary dimensions");
+    if (h.n_head == 0 || h.n_head_kv == 0 || h.n_head % h.n_head_kv != 0)
+        throw std::runtime_error("CUDA inkling2: invalid attention head counts");
+    if (h.head_dim != kIkShapeHeadDim) throw std::runtime_error("CUDA inkling2: head_dim must be 128");
+    if (h.conv == 0 || h.conv > kIkShapeMaxTaps) throw std::runtime_error("CUDA inkling2: conv taps outside [1, 8]");
+    if (h.rel == 0 || h.rel > kIkShapeMaxRel) throw std::runtime_error("CUDA inkling2: rel rank outside [1, 32]");
+}
+
+inline void ik_check_moe_loop_dims(const Inkling2Hparams& h) {
+    if (h.n_expert == 0 || h.n_expert > kIkShapeMaxExperts)
+        throw std::runtime_error("CUDA inkling2: n_expert outside [1, 128]");
+    if (h.n_used == 0 || h.n_used > kIkShapeMaxUsed || h.n_used > h.n_expert)
+        throw std::runtime_error("CUDA inkling2: n_used outside [1, min(8, n_expert)]");
+    if (h.expert_ff == 0 || (h.expert_ff % 32) != 0)
+        throw std::runtime_error("CUDA inkling2: expert_ff must be a positive multiple of 32");
+    if (h.res_block == 0) throw std::runtime_error("CUDA inkling2: res_block must be positive");
+    const uint32_t max_blocks = (h.n_layer + h.res_block - 1u) / h.res_block;
+    if (max_blocks + 1u > kIkShapeMaxStates)
+        throw std::runtime_error("CUDA inkling2: depth attention state count exceeds 9");
+    if (h.loop_count == 0 || h.loop_start > h.loop_end || h.loop_end > h.n_layer)
+        throw std::runtime_error("CUDA inkling2: invalid loop schedule bounds");
+}
+
+inline void ik_check_shapes(const Inkling2Hparams& h) {
+    ik_check_attn_dims(h);
+    ik_check_moe_loop_dims(h);
+}
+
+}  // namespace tona::cuda

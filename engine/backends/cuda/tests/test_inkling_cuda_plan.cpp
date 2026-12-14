@@ -5,6 +5,7 @@
 #include <exception>
 #include <stdexcept>
 
+#include "backends/cuda/models/inkling2/ik_shape_check.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 
 namespace {
@@ -31,7 +32,7 @@ tona::cuda::IkVramBudget inkling_budget(double free_gib, double reserve_mib, int
     b.expert_weights = (int64_t)(9.50 * (double)kGiB);
     b.state_and_work = 900 * kMiB;
     b.drafter_vram = dspark ? 640 * kMiB : 0;
-    b.kv_per_pos = 24 * 1024;
+    b.kv_per_pos = int64_t(24) * 1024;
     b.wanted_ctx = wanted_ctx;
     b.native_ctx = 131072;
     b.n_expert = 128;
@@ -197,6 +198,90 @@ void test_drafter_core_residency_guard() {
            "16 GB resident keeps DSpark");
 }
 
+template <class Fn>
+bool throws_runtime(Fn&& fn) {
+    try {
+        fn();
+        return false;
+    } catch (const std::runtime_error&) {
+        return true;
+    }
+}
+
+tona::Inkling2Hparams stock_ik_hp() {
+    tona::Inkling2Hparams h{};
+    h.n_layer = 24;
+    h.d = 2304;
+    h.vocab = 201024;
+    h.vocab_real = 200058;
+    h.n_head = 24;
+    h.n_head_kv = 8;
+    h.head_dim = 128;
+    h.conv = 4;
+    h.rel = 16;
+    h.n_expert = 128;
+    h.n_used = 8;
+    h.expert_ff = 1152;
+    h.res_block = 6;
+    h.loop_start = 6;
+    h.loop_end = 18;
+    h.loop_count = 3;
+    return h;
+}
+
+void test_ik_shape_validation() {
+    const auto base = stock_ik_hp();
+    tona::cuda::ik_check_shapes(base);
+
+    auto h = base;
+    h.d = 2305;
+    expect(throws_runtime([&] { tona::cuda::ik_check_shapes(h); }), "CUDA inkling2 rejects d > 2304");
+
+    h = base;
+    h.vocab_real = h.vocab + 1;
+    expect(throws_runtime([&] { tona::cuda::ik_check_shapes(h); }), "CUDA inkling2 rejects vocab_real > vocab");
+
+    h = base;
+    h.n_head_kv = 0;
+    expect(throws_runtime([&] { tona::cuda::ik_check_shapes(h); }), "CUDA inkling2 rejects n_head_kv == 0");
+
+    h = base;
+    h.head_dim = 64;
+    expect(throws_runtime([&] { tona::cuda::ik_check_shapes(h); }), "CUDA inkling2 rejects head_dim != 128");
+
+    h = base;
+    h.conv = 9;
+    expect(throws_runtime([&] { tona::cuda::ik_check_shapes(h); }), "CUDA inkling2 rejects conv > 8");
+
+    h = base;
+    h.rel = 33;
+    expect(throws_runtime([&] { tona::cuda::ik_check_shapes(h); }), "CUDA inkling2 rejects rel > 32");
+
+    h = base;
+    h.n_expert = 129;
+    expect(throws_runtime([&] { tona::cuda::ik_check_shapes(h); }), "CUDA inkling2 rejects n_expert > 128");
+
+    h = base;
+    h.n_used = 9;
+    expect(throws_runtime([&] { tona::cuda::ik_check_shapes(h); }), "CUDA inkling2 rejects n_used > 8");
+
+    h = base;
+    h.expert_ff = 30;
+    expect(throws_runtime([&] { tona::cuda::ik_check_shapes(h); }), "CUDA inkling2 rejects expert_ff % 32 != 0");
+
+    h = base;
+    h.res_block = 0;
+    expect(throws_runtime([&] { tona::cuda::ik_check_shapes(h); }), "CUDA inkling2 rejects res_block == 0");
+
+    h = base;
+    h.res_block = 2;
+    expect(throws_runtime([&] { tona::cuda::ik_check_shapes(h); }), "CUDA inkling2 rejects max_blocks + 1 > 9");
+
+    h = base;
+    h.loop_count = 0;
+    expect(throws_runtime([&] { tona::cuda::ik_check_shapes(h); }), "CUDA inkling2 rejects loop_count == 0");
+}
+
 }  // namespace
 
 int main() {
@@ -209,6 +294,7 @@ int main() {
         test_loop_core_first_placement();
         test_prefill_step_chunk();
         test_drafter_core_residency_guard();
+        test_ik_shape_validation();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "test_inkling_cuda_plan: unexpected exception: %s\n", e.what());
         return 1;

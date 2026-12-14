@@ -9,6 +9,7 @@
 #include "backends/metal/guards.h"
 #include "backends/metal/host_math.h"
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/models/inkling2/shape_check.h"
 #include "base/env.h"
 
 namespace tona::metal::ink {
@@ -29,8 +30,9 @@ Pass::Pass(Device& dev, Weights& w, const Inkling2LoopModel& m, int64_t max_ctx,
       max_ctx_(max_ctx),
       cap_(std::max(cap, BMAX)),
       rcap_(h_.window + (uint32_t)BMAX),
-      hcap_((h_.conv - 1u) + (uint32_t)BMAX),
-      max_blk_(h_.n_layer / h_.res_block + 2u) {
+      hcap_((h_.conv > 0 ? h_.conv - 1u : 0u) + (uint32_t)BMAX),
+      max_blk_(h_.res_block ? h_.n_layer / h_.res_block + 2u : 0u) {
+    check_shapes(h_);
     mvc_.mma = env::integer("TONA_METAL_MMA", 1) != 0 && !env::flag("TONA_DETERMINISTIC");
     mvc_.mma_tokens = env::flag("TONA_METAL_MMA_WIDE") ? 16 : 8;
     mvc_.mv5 = env::integer("TONA_METAL_MV5", 1) != 0;

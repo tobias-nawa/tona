@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 #include <vector>
 
 #include "backends/cuda/split_pick.h"
@@ -20,6 +21,19 @@ constexpr size_t kArenaAlign = 256;
 constexpr int64_t kMinContext = 256;
 constexpr int kAttnSplitsMax = 64;
 constexpr size_t kChunkHeadroomBytes = 256ULL << 20;  // 256 MiB spare VRAM margin when sizing prefill chunk
+constexpr uint32_t kGdMaxHeadDim = 128;               // k_gd_attn_decode_s1 / s2 fixed 128-thread block
+constexpr uint32_t kGdMaxRopeDim = 256;               // RoPE pair limit
+
+inline void gd_check_shapes(const GraniteDoclingHparams& h) {
+    if (h.n_layer == 0 || h.d == 0 || h.d_ff == 0 || h.vocab == 0)
+        throw std::runtime_error("CUDA granite_docling: zero model dimension");
+    if (h.n_head == 0 || h.n_head_kv == 0 || h.n_head % h.n_head_kv != 0)
+        throw std::runtime_error("CUDA granite_docling: invalid attention head counts");
+    if (h.head_dim == 0 || h.head_dim > kGdMaxHeadDim)
+        throw std::runtime_error("CUDA granite_docling: head_dim exceeds kernel limit 128");
+    if (h.n_rot > kGdMaxRopeDim || h.n_rot > h.head_dim || (h.n_rot % 2) != 0)
+        throw std::runtime_error("CUDA granite_docling: invalid RoPE n_rot (must be even, <= head_dim, <= 256)");
+}
 
 // Granite muP scaling multipliers derived directly from GraniteDoclingHparams.
 struct ScalingParams {
