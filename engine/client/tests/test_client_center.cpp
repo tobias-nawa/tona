@@ -28,6 +28,7 @@ struct CenterProbe {
         c.ui_.free_port = port;
         c.do_start(true);
     }
+    static void switch_to(Center& c, const std::string& id) { c.do_switch(id); }
     static void wait_idle_and_drain(Center& c) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (c.busy_ && std::chrono::steady_clock::now() < deadline)
@@ -96,16 +97,23 @@ Env checkout_on(const TempDir& dir) {
     return env;
 }
 
-// A url that is not local: the centre starts no updater and no network thread
-CenterOptions remote() {
+// A loopback url on a test port (no live server; checkout updater stays disabled and spawns no thread)
+CenterOptions local_opts() {
     CenterOptions o;
-    o.url = "http://example.invalid:8680";
+    o.url = "http://127.0.0.1:8680";
+    return o;
+}
+
+// A non-loopback url: remote monitoring only (no updater, no local server control)
+CenterOptions remote(const std::string& url = "http://example.invalid:8680") {
+    CenterOptions o;
+    o.url = url;
     return o;
 }
 
 void test_free_port_restarts_the_program_on_the_new_port() {
     TempDir dir("center-restart");
-    Center center(checkout_on(dir), remote(), std::make_unique<FakeControl>());
+    Center center(checkout_on(dir), local_opts(), std::make_unique<FakeControl>());
     CenterProbe::start_on(center, kNewPort);
     CenterProbe::wait_idle_and_drain(center);
     EXPECT(CenterProbe::quit(center));
@@ -122,7 +130,7 @@ void test_failed_start_does_not_restart() {
     TempDir dir("center-no-restart");
     auto control = std::make_unique<FakeControl>();
     control->start_error = "port busy";
-    Center center(checkout_on(dir), remote(), std::move(control));
+    Center center(checkout_on(dir), local_opts(), std::move(control));
     CenterProbe::start_on(center, kNewPort);
     CenterProbe::wait_idle_and_drain(center);
     EXPECT(!CenterProbe::quit(center));
@@ -195,10 +203,11 @@ void test_constructor_options_and_refresh() {
     Env env = checkout_on(dir);
     std::ofstream(env.conf) << "TONA_API_KEY=1\nTONA_EFFORT=high\nTONA_API_KEY_FILE=" << key_path.string() << "\n";
 
-    CenterOptions o = remote();
+    CenterOptions o = local_opts();
     o.tab = "models";
     Center c_models(env, o, std::make_unique<FakeControl>());
     EXPECT(CenterProbe::ui(c_models).tab == Tab::Models);
+    EXPECT(CenterProbe::ui(c_models).local);
     EXPECT(CenterProbe::ui(c_models).agents.effort == 2);
     EXPECT(CenterProbe::ui(c_models).api_key == "secret-token-value");
 
@@ -212,7 +221,8 @@ void test_constructor_options_and_refresh() {
     CenterOptions o3 = remote();
     o3.tab = "settings";
     Center c_set(env, o3, std::make_unique<FakeControl>());
-    EXPECT(CenterProbe::ui(c_set).tab == Tab::Settings);
+    EXPECT(CenterProbe::ui(c_set).tab == Tab::Settings && !CenterProbe::ui(c_set).local);
+    EXPECT(CenterProbe::ui(c_set).api_key.empty());
 
     // tick(), refresh_update(), and refresh_loaded() clear switching state once target model is ready
     UiState& ui = CenterProbe::ui(c_set);
@@ -230,7 +240,7 @@ void test_server_and_model_actions() {
     TempDir dir("center-actions");
     auto control = std::make_unique<FakeControl>();
     FakeControl* fake = control.get();
-    Center c(checkout_on(dir), remote(), std::move(control));
+    Center c(checkout_on(dir), local_opts(), std::move(control));
 
     CenterProbe::apply(c, {ActionKind::None, ""});
     CenterProbe::apply(c, {ActionKind::StartServer, ""});
@@ -278,7 +288,7 @@ void test_server_and_model_actions() {
 // Page actions: ToggleLog, UpdateKey, SaveConfig, ApplyRecommendation, ProjectChanged, LaunchAgent, RunInstaller, Quit
 void test_page_and_quit_actions() {
     TempDir dir("center-page");
-    Center c(checkout_on(dir), remote(), std::make_unique<FakeControl>());
+    Center c(checkout_on(dir), local_opts(), std::make_unique<FakeControl>());
     UiState& ui = CenterProbe::ui(c);
 
     CenterProbe::apply(c, {ActionKind::ToggleLog, ""});
@@ -302,13 +312,13 @@ void test_page_and_quit_actions() {
            CenterProbe::exec(c).argv.size() == 2);
 
     // RunInstaller and Quit/QuitAndStop with remember="1"
-    Center c2(checkout_on(dir), remote(), std::make_unique<FakeControl>());
+    Center c2(checkout_on(dir), local_opts(), std::make_unique<FakeControl>());
     CenterProbe::apply(c2, {ActionKind::RunInstaller, ""});
     EXPECT(CenterProbe::quit(c2) && CenterProbe::argv(c2).size() == 2 && CenterProbe::argv(c2)[1] == "setup");
-    Center c3(checkout_on(dir), remote(), std::make_unique<FakeControl>());
+    Center c3(checkout_on(dir), local_opts(), std::make_unique<FakeControl>());
     CenterProbe::apply(c3, {ActionKind::QuitAndStop, "1"});
     EXPECT(CenterProbe::quit(c3) && CenterProbe::stop_on_exit(c3));
-    Center c4(checkout_on(dir), remote(), std::make_unique<FakeControl>());
+    Center c4(checkout_on(dir), local_opts(), std::make_unique<FakeControl>());
     CenterProbe::apply(c4, {ActionKind::Quit, "1"});
     EXPECT(CenterProbe::quit(c4) && !CenterProbe::stop_on_exit(c4));
 }
@@ -387,7 +397,7 @@ void test_system_control_start_refreshes_saved_port() {
 // Starting on a free port while slow_ runs must stay synchronized, and stop_threads() joins slow_ and workers_ promptly
 void test_center_stop_threads_and_port_sync() {
     TempDir dir("center-threads");
-    Center center(checkout_on(dir), remote(), std::make_unique<FakeControl>());
+    Center center(checkout_on(dir), local_opts(), std::make_unique<FakeControl>());
     CenterProbe::set_server_down(center, 1);
     CenterProbe::start_slow(center);
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -403,6 +413,45 @@ void test_center_stop_threads_and_port_sync() {
     EXPECT(!CenterProbe::slow_joinable(center));
     EXPECT(CenterProbe::worker_count(center) == 0);
     EXPECT(elapsed_ms < 2000);  // condition variable wakes slow_ immediately instead of waiting kSlowEvery (5s)
+}
+
+// Remote URL monitoring must keep local env.port/api_key untouched and never start, stop, restart, or switch locally
+void test_remote_url_blocks_local_server_control() {
+    TempDir dir("center-remote-guard");
+    const fs::path key_path = dir.path() / "local-key";
+    std::ofstream(key_path) << "local-secret\n";
+    Env env = checkout_on(dir);  // env.port == kOldPort (8680)
+    std::ofstream(env.conf) << "TONA_API_KEY=1\nTONA_API_KEY_FILE=" << key_path.string() << "\n";
+
+    auto control = std::make_unique<FakeControl>();
+    FakeControl* fake = control.get();
+    Center c(env, remote("http://192.168.1.50:8662"), std::move(control));
+    UiState& ui = CenterProbe::ui(c);
+    EXPECT(!ui.local && CenterProbe::env(c).port == kOldPort && ui.api_key.empty());
+
+    ui.server.up = true;
+    for (char key : {'x', 'r'}) {
+        const Action a = handle_key(ui, {KeyCode::Char, key});
+        EXPECT(a.kind == ActionKind::None && ui.modal == Modal::None && !ui.message.empty());
+        CenterProbe::apply(c, a);
+    }
+    for (ActionKind kind : {ActionKind::StartServer, ActionKind::StartOnFreePort, ActionKind::RestartServer,
+                            ActionKind::StopServer, ActionKind::SwitchModel}) {
+        ui.message.clear();
+        CenterProbe::apply(c, {kind, "coder-iq1_m"});
+        EXPECT(!ui.message.empty());
+    }
+    CenterProbe::start_on(c, kNewPort);
+    CenterProbe::switch_to(c, "coder-iq1_m");
+    EXPECT(CenterProbe::env(c).port == kOldPort);
+
+    // Quit via 'q' (even with close="stop") and direct QuitAndStop never set stop_on_exit_ or touch control_
+    ui.config.extras["TONA_CLOSE"] = "stop";
+    const Action q = handle_key(ui, {KeyCode::Char, 'q'});
+    EXPECT(q.kind == ActionKind::Quit && ui.modal == Modal::None);
+    CenterProbe::apply(c, {ActionKind::QuitAndStop, "1"});
+    EXPECT(CenterProbe::quit(c) && !CenterProbe::stop_on_exit(c));
+    EXPECT(fake->starts == 0 && fake->restarts == 0 && fake->stops == 0);
 }
 
 }  // namespace
@@ -421,5 +470,6 @@ int main() {
         test_system_control_start_refreshes_saved_port();
 #endif
         test_center_stop_threads_and_port_sync();
+        test_remote_url_blocks_local_server_control();
     });
 }

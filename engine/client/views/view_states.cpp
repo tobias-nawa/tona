@@ -50,6 +50,11 @@ Lines view_server_down(const UiState& s, int rows) {
     if (restarting(s)) return {" " + paint_info(tr("down_restarting"))};
     out.push_back(" " +
                   paint_bad(s.server.error.empty() ? tr("down_title") : fill(tr("down_title_why"), s.server.error)));
+    if (!s.local) {
+        out.emplace_back("");
+        out.push_back(" " + dim(tr("msg_remote_readonly")));
+        return out;
+    }
     out.push_back(section_row(tr("down_found")));
     for (const Check& c : s.checks) out.push_back(check_row(c));
     if (s.checks.empty()) out.push_back("   " + dim(tr("down_checking")));

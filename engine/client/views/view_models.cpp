@@ -55,7 +55,7 @@ std::string action_line(const UiState& s, const ModelRow* row) {
                " " + meter(s.server.load_fraction(), 16) + "   " +
                dim(fill(tr("switching_cancel"), from ? from->name : s.switching_from));
     }
-    if (!row || row->section != ModelRow::Section::Installed || row->loaded) return "";
+    if (!s.local || !row || row->section != ModelRow::Section::Installed || row->loaded) return "";
     const int n = (int)running_conversations(s).size();
     return " " + (n > 0 ? fill(tr("enter_switch_asks"), row->card->name, fnum(n))
                         : fill(tr("enter_switch"), row->card->name));

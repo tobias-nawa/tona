@@ -52,19 +52,26 @@ std::string header_line(const UiState& s) {
     return lr_line(left, status_badge(s, max_right), s.width);
 }
 
+KeyHints start_hints(const UiState& s) {
+    if (nothing_installed(s))
+        return {{"↑↓", tr("k_choose")}, {"Enter", tr("k_continue")}, {"q", tr("k_close")}, {"?", tr("k_help")}};
+    if (!s.server.up) {
+        if (!s.local) return {{"q", tr("k_close")}, {"?", tr("k_help")}};
+        return {{"↑↓", tr("k_choose")},
+                {"Enter", tr("k_run")},
+                {"l", tr("k_log")},
+                {"q", tr("k_close")},
+                {"?", tr("k_help")}};
+    }
+    if (!s.local) return {{"a", tr("k_agent")}, {"q", tr("k_close")}, {"?", tr("k_help")}};
+    return {{"a", tr("k_agent")},   {"w", tr("k_switch")}, {"u", tr("k_update")},
+            {"r", tr("k_restart")}, {"q", tr("k_close")},  {"?", tr("k_help")}};
+}
+
 KeyHints page_hints(const UiState& s) {
     switch (s.tab) {
         case Tab::Start:
-            if (nothing_installed(s))
-                return {{"↑↓", tr("k_choose")}, {"Enter", tr("k_continue")}, {"q", tr("k_close")}, {"?", tr("k_help")}};
-            if (!s.server.up)
-                return {{"↑↓", tr("k_choose")},
-                        {"Enter", tr("k_run")},
-                        {"l", tr("k_log")},
-                        {"q", tr("k_close")},
-                        {"?", tr("k_help")}};
-            return {{"a", tr("k_agent")},   {"w", tr("k_switch")}, {"u", tr("k_update")},
-                    {"r", tr("k_restart")}, {"q", tr("k_close")},  {"?", tr("k_help")}};
+            return start_hints(s);
         case Tab::Models:
             if (s.list.typing)
                 return {

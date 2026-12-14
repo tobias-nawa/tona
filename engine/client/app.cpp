@@ -44,6 +44,54 @@ int port_of(const std::string& url) {
     return colon == std::string::npos ? 0 : to_int(url.substr(colon + 1));
 }
 
+bool is_local_server_action(ActionKind kind) {
+    return kind == ActionKind::SwitchModel || kind == ActionKind::StartServer || kind == ActionKind::StartOnFreePort ||
+           kind == ActionKind::RestartServer || kind == ActionKind::StopServer;
+}
+
+#ifdef _WIN32
+std::string read_win32_pipe(HANDLE hin, int timeout_ms, bool& eof) {
+    if (GetFileType(hin) != FILE_TYPE_PIPE) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(timeout_ms));
+        return {};
+    }
+    DWORD avail = 0;
+    if (!PeekNamedPipe(hin, nullptr, 0, nullptr, &avail, nullptr)) {
+        eof = true;
+        return {};
+    }
+    if (avail == 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(timeout_ms));
+        return {};
+    }
+    char buf[64];
+    DWORD got = 0;
+    const DWORD want = std::min<DWORD>(avail, static_cast<DWORD>(sizeof buf));
+    return ReadFile(hin, buf, want, &got, nullptr) && got > 0 ? std::string(buf, got) : std::string{};
+}
+
+std::string read_win32_console(HANDLE hin, int timeout_ms, uint16_t& high_surrogate) {
+    if (WaitForSingleObject(hin, static_cast<DWORD>(timeout_ms)) != WAIT_OBJECT_0) return {};
+    DWORD avail = 0;
+    if (!GetNumberOfConsoleInputEvents(hin, &avail) || avail == 0) return {};
+    constexpr DWORD kMaxEvents = 64;
+    INPUT_RECORD recs[kMaxEvents];
+    DWORD got = 0;
+    const DWORD want = std::min<DWORD>(avail, kMaxEvents);
+    if (!ReadConsoleInputW(hin, recs, want, &got) || got == 0) return {};
+    std::string bytes;
+    for (DWORD i = 0; i < got; ++i) {
+        if (recs[i].EventType != KEY_EVENT) continue;
+        const KEY_EVENT_RECORD& ke = recs[i].Event.KeyEvent;
+        const WinKeyEvent ev{ke.bKeyDown != 0, static_cast<uint16_t>(ke.wRepeatCount),
+                             static_cast<uint16_t>(ke.wVirtualKeyCode), static_cast<uint16_t>(ke.uChar.UnicodeChar),
+                             static_cast<uint32_t>(ke.dwControlKeyState)};
+        bytes += win_key_event_to_bytes(ev, high_surrogate);
+    }
+    return bytes;
+}
+#endif
+
 }  // namespace
 
 Center::Center(const Env& env, CenterOptions opts) : Center(env, std::move(opts), system_control(env)) {}
@@ -51,14 +99,17 @@ Center::Center(const Env& env, CenterOptions opts) : Center(env, std::move(opts)
 Center::Center(Env env, CenterOptions opts, std::unique_ptr<Control> control)
     : env_(std::move(env)), opts_(std::move(opts)), control_(std::move(control)) {
     if (opts_.url.empty()) opts_.url = env_.url();
-    if (const int port = port_of(opts_.url); port > 0) env_.port = port;
-    port_.store(env_.port);
     local_ = is_loopback_url(opts_.url);
+    if (local_) {
+        if (const int port = port_of(opts_.url); port > 0) env_.port = port;
+    }
+    port_.store(env_.port);
+    ui_.local = local_;
     ui_.config = load_config(env_);
     ui_.api_url = opts_.url;
-    ui_.api_key = load_local_api_key(env_);
+    ui_.api_key = load_api_key_for_url(env_, opts_.url);
     std::string note;
-    if (local_) updater_ = update::make_default_updater(opts_.url, note, load_local_api_key(env_));
+    if (local_) updater_ = update::make_default_updater(opts_.url, note, ui_.api_key);
     ui_.launches = load_launches(env_.state_dir);
     std::error_code ec;
     ui_.agents.agent = default_agent();
@@ -152,7 +203,7 @@ void Center::refresh_slow() {
         const bool down = server_down_ > 0;
         std::vector<Check> checks;
         int free_port = 0;
-        if (down) {
+        if (down && local_) {
             checks = run_checks(gather_facts(snap, load_settings(snap)));
             for (int p = snap.port + 1; p < snap.port + 20 && !free_port; p++)
                 if (probe_port(p) == PortState::Free) free_port = p;
@@ -224,21 +275,28 @@ void Center::draw() {
 void Center::read_keys() {
 #ifdef _WIN32
     HANDLE hin = GetStdHandle(STD_INPUT_HANDLE);
-    if (WaitForSingleObject(hin, kFrameMs) != WAIT_OBJECT_0) return;
-    DWORD avail = 0;
-    if (!GetNumberOfConsoleInputEvents(hin, &avail) || avail == 0) return;
-    char buf[64];
-    DWORD got = 0;
-    if (!ReadFile(hin, buf, sizeof buf, &got, nullptr) || got == 0) return;
-    const size_t n = got;
+    if (!hin || hin == INVALID_HANDLE_VALUE) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(kFrameMs));
+        return;
+    }
+    DWORD mode = 0;
+    bool eof = false;
+    const std::string bytes = GetConsoleMode(hin, &mode) ? read_win32_console(hin, kFrameMs, win_high_surrogate_)
+                                                         : read_win32_pipe(hin, kFrameMs, eof);
+    if (eof) {
+        request_quit();
+        return;
+    }
+    if (bytes.empty()) return;
 #else
     pollfd pfd{STDIN_FILENO, POLLIN, 0};
     if (::poll(&pfd, 1, kFrameMs) <= 0) return;
     char buf[64];
     const ssize_t n = read(STDIN_FILENO, buf, sizeof buf);
     if (n <= 0) return;
+    const std::string bytes(buf, (size_t)n);
 #endif
-    for (const Key& key : parse_keys(std::string(buf, (size_t)n))) {
+    for (const Key& key : parse_keys(bytes)) {
         // On the too-small page only q works: nothing else is visible
         if (ui_.width < kMinWidth || ui_.height < kMinHeight) {
             if (key.code == KeyCode::Char && key.ch == 'q') apply({ActionKind::Quit, ""});
@@ -249,7 +307,36 @@ void Center::read_keys() {
     }
 }
 
+bool Center::apply_local_server(const Action& a) {
+    if (!is_local_server_action(a.kind)) return false;
+    if (!local_) {
+        ui_.message = tr("msg_remote_readonly");
+        return true;
+    }
+    switch (a.kind) {
+        case ActionKind::SwitchModel:
+            do_switch(a.arg);
+            break;
+        case ActionKind::StartServer:
+            do_start(false);
+            break;
+        case ActionKind::StartOnFreePort:
+            do_start(true);
+            break;
+        case ActionKind::RestartServer:
+            background(tr("job_restart"), [this] { return control_->restart(); }, true);
+            break;
+        case ActionKind::StopServer:
+            background(tr("job_stop"), [this] { return control_->stop(); });
+            break;
+        default:
+            break;
+    }
+    return true;
+}
+
 void Center::apply(const Action& a) {
+    if (apply_local_server(a)) return;
     switch (a.kind) {
         case ActionKind::None:
             break;
@@ -258,9 +345,6 @@ void Center::apply(const Action& a) {
             break;
         case ActionKind::QuitAndStop:
             do_quit(true, a.arg);
-            break;
-        case ActionKind::SwitchModel:
-            do_switch(a.arg);
             break;
         case ActionKind::Download:
             do_download(a.arg);
@@ -276,18 +360,6 @@ void Center::apply(const Action& a) {
             break;
         case ActionKind::Remove:
             background(tr("job_remove"), [this, id = a.arg] { return control_->remove(id); });
-            break;
-        case ActionKind::StartServer:
-            do_start(false);
-            break;
-        case ActionKind::StartOnFreePort:
-            do_start(true);
-            break;
-        case ActionKind::RestartServer:
-            background(tr("job_restart"), [this] { return control_->restart(); }, true);
-            break;
-        case ActionKind::StopServer:
-            background(tr("job_stop"), [this] { return control_->stop(); });
             break;
         default:
             apply_page(a);

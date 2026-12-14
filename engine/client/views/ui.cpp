@@ -124,7 +124,7 @@ int default_agent() {
 }
 
 std::string api_key_display(const UiState& s) {
-    if (!s.config.s.api_key) return "off";
+    if (s.local && !s.config.s.api_key) return "off";
     if (s.api_key.empty()) return "(not set)";
     if (s.show_api_key) return s.api_key + "  [v] hide";
     const std::string masked =
@@ -161,7 +161,7 @@ bool in_text_field(const UiState& s) {
 }
 
 bool nothing_installed(const UiState& s) {
-    if (s.catalog.empty() || !s.loaded_id.empty()) return false;  // unread catalog, or a model runs
+    if (!s.local || s.catalog.empty() || !s.loaded_id.empty()) return false;  // remote, unread catalog, or a model runs
     return std::none_of(s.catalog.begin(), s.catalog.end(),
                         [](const install::ModelInfo& m) { return m.kind == "model" && m.present; });
 }
