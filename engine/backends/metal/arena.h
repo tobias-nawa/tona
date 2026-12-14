@@ -30,7 +30,7 @@ namespace tona::metal {
 struct ExpertPiece {
     int fd = -1;
     uint64_t file_at = 0;  // page-aligned start in the file
-    uint64_t bytes = 0;    // whole pages
+    uint64_t bytes = 0;    // whole pages, clamped to EOF on the shard's final page
     uint64_t skew = 0;     // the matrix starts this far into the pages
 };
 

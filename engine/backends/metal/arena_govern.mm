@@ -14,6 +14,7 @@
 #include <cstdio>
 
 #include "backends/metal/arena.h"
+#include "backends/metal/arena_plan.h"
 #include "backends/metal/host_math.h"
 #include "base/env.h"
 #include "core/backend.h"
@@ -166,7 +167,8 @@ int64_t Arena::drop_cache() const {
             for (int k = 0; k < 3; k++) {
                 const ExpertPiece &f = piece(l, k, 0), &e = piece(l, k, (int)experts_ - 1);
                 if (f.fd != fd) continue;
-                const uint64_t from = (f.file_at + f.skew + page - 1) / page * page, to = e.file_at + e.bytes - page;
+                const uint64_t from = (f.file_at + f.skew + page - 1) / page * page;
+                const uint64_t to = plan_drop_cache_end(e.file_at, e.bytes, page);
                 if (to > from) msync((uint8_t*)a + from, to - from, MS_INVALIDATE);
             }
         munmap(a, (size_t)st.st_size);
