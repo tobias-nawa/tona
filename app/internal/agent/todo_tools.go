@@ -31,7 +31,7 @@ func (c *Canvas) registerTodoTools(reg *ToolRegistry) {
 		if errRes := canceledResult(ctx); errRes != nil {
 			return *errRes
 		}
-		return c.callCompleteTodo(string(raw))
+		return c.callCompleteTodo(ctx, string(raw))
 	})
 }
 
@@ -126,7 +126,13 @@ func (c *Canvas) callAddTodo(ctx context.Context, raw string) Result {
 	}
 }
 
-func (c *Canvas) callCompleteTodo(raw string) Result {
+func (c *Canvas) callCompleteTodo(ctx context.Context, raw string) Result {
+	if websearch.LocalScopeFromContext(ctx) {
+		return fail(
+			"Updating todo blocked in local-only conversation",
+			"Error: cannot update shared workspace todos or note checkboxes from a local-only conversation.",
+		)
+	}
 	var a struct {
 		ID    string `json:"id"`
 		Title string `json:"title"`

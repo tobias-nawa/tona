@@ -98,7 +98,7 @@ func TestResolveNetPlanHostAndPublicURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.listenAddr != "192.168.1.50:8667" || !p.lanEnabled || p.baseURL != "http://192.168.1.50:8667" {
+	if p.listenAddr != "192.168.1.50:8667" || !p.lanEnabled || p.baseURL != "http://192.168.1.50:8667" || p.localURL != "http://192.168.1.50:8667" {
 		t.Fatalf("--host plan = %+v", p)
 	}
 
@@ -111,6 +111,82 @@ func TestResolveNetPlanHostAndPublicURL(t *testing.T) {
 	}
 	if p.publicOrigin != "https://tona.tail12345.ts.net" || p.baseURL != "https://tona.tail12345.ts.net" {
 		t.Fatalf("--public-url origin/base = %+v", p)
+	}
+}
+
+func TestResolveNetPlanHostLocalURL(t *testing.T) {
+	fakeIPs := func() []string { return []string{"192.168.1.50"} }
+	fakeHost := func() (string, error) { return "workstation", nil }
+
+	cases := []struct {
+		name         string
+		opts         options
+		wantNet      string
+		wantAddr     string
+		wantLocalURL string
+		wantBaseURL  string
+		wantLAN      bool
+		wantHost     string
+	}{
+		{
+			name: "ipv6-loopback", opts: options{port: "8667", host: "::1"},
+			wantNet: "tcp6", wantAddr: "[::1]:8667", wantLocalURL: "http://[::1]:8667", wantBaseURL: "http://[::1]:8667",
+			wantHost: "::1",
+		},
+		{
+			name: "ipv4-alt-loopback", opts: options{port: "8667", host: "127.0.0.2"},
+			wantNet: "tcp4", wantAddr: "127.0.0.2:8667", wantLocalURL: "http://127.0.0.2:8667", wantBaseURL: "http://127.0.0.2:8667",
+			wantHost: "127.0.0.2",
+		},
+		{
+			name: "explicit-lan-ip", opts: options{port: "8667", host: "192.168.1.50"},
+			wantNet: "tcp4", wantAddr: "192.168.1.50:8667", wantLocalURL: "http://192.168.1.50:8667", wantBaseURL: "http://192.168.1.50:8667",
+			wantLAN: true, wantHost: "192.168.1.50",
+		},
+		{
+			name: "explicit-lan-ip-tls", opts: options{port: "8667", host: "192.168.1.50", tlsCert: "c.pem", tlsKey: "k.pem"},
+			wantNet: "tcp4", wantAddr: "192.168.1.50:8667", wantLocalURL: "https://192.168.1.50:8667", wantBaseURL: "https://192.168.1.50:8667",
+			wantLAN: true, wantHost: "192.168.1.50",
+		},
+		{
+			name: "wildcard-ipv4", opts: options{port: "8667", host: "0.0.0.0"},
+			wantNet: "tcp4", wantAddr: "0.0.0.0:8667", wantLocalURL: "http://127.0.0.1:8667", wantBaseURL: "http://192.168.1.50:8667",
+			wantLAN: true,
+		},
+		{
+			name: "wildcard-ipv6", opts: options{port: "8667", host: "::"},
+			wantNet: "tcp6", wantAddr: "[::]:8667", wantLocalURL: "http://127.0.0.1:8667", wantBaseURL: "http://192.168.1.50:8667",
+			wantLAN: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := resolveNetPlan(tc.opts, fakeIPs, fakeHost)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.listenNet != tc.wantNet || p.listenAddr != tc.wantAddr || p.localURL != tc.wantLocalURL || p.baseURL != tc.wantBaseURL || p.lanEnabled != tc.wantLAN {
+				t.Fatalf("got %+v; want net=%s addr=%s localURL=%s baseURL=%s lan=%v",
+					p, tc.wantNet, tc.wantAddr, tc.wantLocalURL, tc.wantBaseURL, tc.wantLAN)
+			}
+			if tc.wantHost != "" && !slices.Contains(p.allowedHosts, tc.wantHost) {
+				t.Fatalf("allowedHosts %v missing %q", p.allowedHosts, tc.wantHost)
+			}
+		})
+	}
+
+	// Verify announceServer prints the bound host in the Sign in URL rather than 127.0.0.1.
+	for _, host := range []string{"::1", "192.168.1.50"} {
+		p, err := resolveNetPlan(options{port: "8667", host: host}, fakeIPs, fakeHost)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var buf bytes.Buffer
+		announceServer(&buf, false, options{port: "8667", engineURL: "http://127.0.0.1:8662", printURL: true}, p, "tok123", server.NewPairStore())
+		wantLine := "Sign in: " + p.localURL + "/#token=tok123"
+		if !strings.Contains(buf.String(), wantLine) {
+			t.Fatalf("--host %s announceServer output missing %q:\n%s", host, wantLine, buf.String())
+		}
 	}
 }
 
