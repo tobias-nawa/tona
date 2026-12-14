@@ -30,12 +30,15 @@ type cachedNotePage struct {
 	items []parsedNoteTodo
 }
 
+const defaultNoteRescanTTL = 30 * time.Second
+
 type noteTodoCache struct {
-	mu    sync.Mutex
-	store *notes.Store
-	gen   uint64
-	valid bool
-	pages map[string]cachedNotePage
+	mu       sync.Mutex
+	store    *notes.Store
+	gen      uint64
+	valid    bool
+	lastScan time.Time
+	pages    map[string]cachedNotePage
 }
 
 func newNoteTodoCache() *noteTodoCache {
@@ -47,27 +50,29 @@ func (c *noteTodoCache) reset() {
 	c.store = nil
 	c.gen = 0
 	c.valid = false
+	c.lastScan = time.Time{}
 	c.pages = map[string]cachedNotePage{}
 	c.mu.Unlock()
 }
 
-// scan returns all shared note checkbox todos, refreshing only notes whose (path, rev) stamp changed when ns.Gen() advances.
-func (c *noteTodoCache) scan(ns *notes.Store, now time.Time) ([]Todo, error) {
+// scan returns all shared note checkbox todos, refreshing notes on Gen() advance, TTL expiry, or forced rescan.
+func (c *noteTodoCache) scan(ns *notes.Store, now time.Time, force bool, ttl time.Duration) ([]Todo, error) {
 	if ns == nil {
 		return nil, nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	gen := ns.Gen()
-	if !c.valid || c.store != ns || c.gen != gen {
-		if err := c.refreshLocked(ns, gen); err != nil {
+	expired := ttl > 0 && (c.lastScan.IsZero() || !now.Before(c.lastScan.Add(ttl)))
+	if force || !c.valid || c.store != ns || c.gen != gen || expired {
+		if err := c.refreshLocked(ns, gen, now); err != nil {
 			return nil, err
 		}
 	}
 	return materializeNoteTodos(c.pages, now), nil
 }
 
-func (c *noteTodoCache) refreshLocked(ns *notes.Store, gen uint64) error {
+func (c *noteTodoCache) refreshLocked(ns *notes.Store, gen uint64, now time.Time) error {
 	stamps, err := ns.Stamps()
 	if err != nil {
 		return err
@@ -96,8 +101,14 @@ func (c *noteTodoCache) refreshLocked(ns *notes.Store, gen uint64) error {
 	c.store = ns
 	c.gen = gen
 	c.valid = true
+	c.lastScan = now
 	c.pages = next
 	return nil
+}
+
+func (s *Store) noteRescanDueLocked(now time.Time) bool {
+	ttl := s.effectiveNoteRescanTTL()
+	return ttl > 0 && (s.virtSync.lastReconcile.IsZero() || !now.Before(s.virtSync.lastReconcile.Add(ttl)))
 }
 
 func materializeNoteTodos(pages map[string]cachedNotePage, now time.Time) []Todo {

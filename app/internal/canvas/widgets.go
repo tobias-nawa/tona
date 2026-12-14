@@ -85,6 +85,7 @@ type Content struct {
 	Columns    []string         `json:"columns,omitempty"`    // table
 	Rows       [][]string       `json:"rows,omitempty"`       // table
 	Chart      *charts.Computed `json:"chart,omitempty"`      // chart
+	Local      bool             `json:"local,omitempty"`      // chart/widget derived from local scope
 	Clock      *ClockState      `json:"clock,omitempty"`      // clock
 	Source     string           `json:"source,omitempty"`     // image, audio, chart; transcript: the audio the times refer to
 	Caption    string           `json:"caption,omitempty"`    // image, audio
@@ -195,7 +196,7 @@ func cleanChart(c Content) (Content, error) {
 		RowCount: ch.RowCount, TotalRows: ch.TotalRows,
 		FilterText: cleanLine(ch.FilterText, MaxCell),
 	}
-	return Content{Chart: cp, Source: src}, nil
+	return Content{Chart: cp, Source: src, Local: c.Local}, nil
 }
 
 func cleanChartSeries(in []charts.Series, nCats int) ([]charts.Series, error) {

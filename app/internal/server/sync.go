@@ -45,12 +45,28 @@ func (s *api) syncPull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reqEpoch := strings.TrimSpace(r.URL.Query().Get("epoch"))
-	resp, err := s.newSyncCoordinator().Pull(since, reqEpoch)
+	forceRescan := s.syncPullNeedsForceRescan(since, reqEpoch)
+	resp, err := s.newSyncCoordinatorForPull(forceRescan).Pull(since, reqEpoch)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "sync", "Could not read workspace sync state.")
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *api) syncPullNeedsForceRescan(since int64, reqEpoch string) bool {
+	if since == 0 {
+		return true
+	}
+	if reqEpoch != "" {
+		if curEpoch, err := s.cfg.Sync.WorkspaceEpoch(); err == nil && reqEpoch != curEpoch {
+			return true
+		}
+	}
+	if curSeq, err := s.cfg.Sync.SyncCursor(); err == nil && since > curSeq {
+		return true
+	}
+	return false
 }
 
 func (s *api) validateSyncQueryProtocolVersion(w http.ResponseWriter, r *http.Request) bool {

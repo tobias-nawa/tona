@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/documents"
@@ -199,6 +200,7 @@ type Store struct {
 	docs            *documents.Store
 	sync            *syncstore.Store
 	maxTodos        int
+	noteRescanTTL   atomic.Int64
 	noteCache       *noteTodoCache
 	virtSync        virtualSyncState
 }
@@ -281,6 +283,18 @@ func (s *Store) SetMaxTodos(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.maxTodos = n
+}
+
+// SetNoteRescanTTL overrides the periodic disk rescan interval for external note edits (values <= 0 restore 30s).
+func (s *Store) SetNoteRescanTTL(d time.Duration) {
+	s.noteRescanTTL.Store(int64(d))
+}
+
+func (s *Store) effectiveNoteRescanTTL() time.Duration {
+	if d := time.Duration(s.noteRescanTTL.Load()); d > 0 {
+		return d
+	}
+	return defaultNoteRescanTTL
 }
 
 // Close checkpoints WAL and closes the underlying SQLite database.

@@ -14,12 +14,17 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/syncstore"
 )
 
+const defaultSyncNotesRescanTTL = 30 * time.Second
+
 // syncState serializes per-domain sync reconciliation and caches last-reconciled store generations for GET /api/sync.
 type syncState struct {
-	notesMu  sync.Mutex
-	notesPtr *notes.Store
-	notesGen uint64
-	notesOK  bool
+	notesMu            sync.Mutex
+	notesPtr           *notes.Store
+	notesGen           uint64
+	notesOK            bool
+	notesLastReconcile time.Time
+	notesRescanTTL     time.Duration
+	now                func() time.Time
 
 	docsMu  sync.Mutex
 	docsPtr *documents.Store
@@ -33,7 +38,24 @@ type syncState struct {
 }
 
 func newSyncState() *syncState {
-	return &syncState{}
+	return &syncState{
+		notesRescanTTL: defaultSyncNotesRescanTTL,
+		now:            time.Now,
+	}
+}
+
+func (st *syncState) nowTime() time.Time {
+	if st.now != nil {
+		return st.now()
+	}
+	return time.Now()
+}
+
+func (st *syncState) notesTTL() time.Duration {
+	if st.notesRescanTTL > 0 {
+		return st.notesRescanTTL
+	}
+	return defaultSyncNotesRescanTTL
 }
 
 func (s *api) syncNoteRev(store *syncstore.Store, state syncstore.NoteLiveState) (int64, error) {
@@ -45,16 +67,23 @@ func (s *api) syncNoteRev(store *syncstore.Store, state syncstore.NoteLiveState)
 }
 
 func (s *api) newSyncCoordinator() *syncstore.SyncCoordinator {
+	return s.newSyncCoordinatorForPull(false)
+}
+
+func (s *api) newSyncCoordinatorForPull(forceNotesRescan bool) *syncstore.SyncCoordinator {
 	return syncstore.NewCoordinator(
 		s.cfg.Sync,
-		&notesSyncDomain{api: s},
+		&notesSyncDomain{api: s, forceRescan: forceNotesRescan},
 		&documentsSyncDomain{api: s},
 		&chatsSyncDomain{api: s},
-		&todosSyncDomain{api: s},
+		&todosSyncDomain{api: s, forceRescan: forceNotesRescan},
 	)
 }
 
-type notesSyncDomain struct{ api *api }
+type notesSyncDomain struct {
+	api         *api
+	forceRescan bool
+}
 
 func (d *notesSyncDomain) Name() string      { return "notes" }
 func (d *notesSyncDomain) OpKinds() []string { return []string{syncpkg.OpNoteSave} }
@@ -67,8 +96,11 @@ func (d *notesSyncDomain) Reconcile(store *syncstore.Store) error {
 	st := d.api.sync
 	st.notesMu.Lock()
 	defer st.notesMu.Unlock()
+	now := st.nowTime()
 	gen := ns.Gen()
-	if st.notesOK && st.notesPtr == ns && st.notesGen == gen {
+	ttl := st.notesTTL()
+	ttlDue := st.notesLastReconcile.IsZero() || !now.Before(st.notesLastReconcile.Add(ttl))
+	if !d.forceRescan && !ttlDue && st.notesOK && st.notesPtr == ns && st.notesGen == gen {
 		return nil
 	}
 	pages, err := ns.SyncPages()
@@ -88,7 +120,7 @@ func (d *notesSyncDomain) Reconcile(store *syncstore.Store) error {
 		return err
 	}
 	if !st.notesOK || st.notesPtr != ns || gen >= st.notesGen {
-		st.notesPtr, st.notesGen, st.notesOK = ns, gen, true
+		st.notesPtr, st.notesGen, st.notesOK, st.notesLastReconcile = ns, gen, true, now
 	}
 	return nil
 }
@@ -308,7 +340,10 @@ func (d *chatsSyncDomain) collectLiveChats(cs *chats.Store, liveRevs map[string]
 	return out
 }
 
-type todosSyncDomain struct{ api *api }
+type todosSyncDomain struct {
+	api         *api
+	forceRescan bool
+}
 
 func (d *todosSyncDomain) Name() string { return "todos" }
 func (d *todosSyncDomain) OpKinds() []string {
@@ -323,6 +358,9 @@ func (d *todosSyncDomain) OpKinds() []string {
 func (d *todosSyncDomain) Reconcile(_ *syncstore.Store) error {
 	if d.api.cfg.Todos == nil {
 		return nil
+	}
+	if d.forceRescan {
+		return d.api.cfg.Todos.ReconcileVirtualTodosForce()
 	}
 	return d.api.cfg.Todos.ReconcileVirtualTodos()
 }
