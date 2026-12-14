@@ -7,6 +7,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import dev.tona.mobile.R
+import dev.tona.mobile.sync.CachedNote
 import dev.tona.mobile.sync.OfflineWorkspaceStore
 import dev.tona.mobile.sync.StaticConnectivityObserver
 import dev.tona.mobile.sync.SyncEngine
@@ -63,6 +64,9 @@ class CoordinatorsTest {
         assertNull(fx.state.value.activeTodoId)
         assertNull(fx.host.docPreview.value)
 
+        fx.state.value = fx.state.value.copy(
+            notes = listOf(NoteItem(id = "n1", path = "n1", title = "Note 1", updated = CachedNote.LABEL_RECENT, versions = emptyList())),
+        )
         nav.openNote("n1")
         assertEquals(MainTab.NOTES, fx.state.value.activeTab)
         assertEquals("n1", fx.state.value.activeNoteId)

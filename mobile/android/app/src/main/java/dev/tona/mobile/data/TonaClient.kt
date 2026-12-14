@@ -5,6 +5,7 @@ package dev.tona.mobile.data
 
 import android.os.Build
 import dev.tona.mobile.R
+import dev.tona.mobile.sync.CachedNote
 import dev.tona.mobile.sync.SyncDeltaResponse
 import dev.tona.mobile.sync.SyncOperation
 import dev.tona.mobile.sync.SyncPushResponse
@@ -265,7 +266,7 @@ class TonaClient(
                 val label = "v${idx + 1} · ${vObj["time"]?.jsonPrimitive?.contentOrNull.orEmpty().take(10)}"
                 add(NoteVersion(id = vId.ifBlank { "v$idx" }, label = label, body = "", loaded = false))
             }
-            add(NoteVersion(id = "current", label = "Current", body = text, loaded = true))
+            add(NoteVersion(id = "current", label = CachedNote.LABEL_CURRENT, body = text, loaded = true))
         }
         note.copy(rev = contentRev, syncRev = syncRev, versions = versions)
     }

@@ -140,6 +140,27 @@ internal object TonaStateReducers {
         },
     )
 
+    fun upsertNote(state: TonaUiState, requested: NoteItem, resolved: NoteItem): TonaUiState {
+        val exists = state.notes.any { it.id == resolved.id || it.path == resolved.path }
+        val nextNotes = if (exists) {
+            state.notes.map { if (it.id == resolved.id || it.path == resolved.path) resolved else it }
+        } else {
+            listOf(resolved) + state.notes
+        }
+        val nextActive = if (state.activeNoteId == requested.id || state.activeNoteId == requested.path) {
+            resolved.id
+        } else {
+            state.activeNoteId
+        }
+        return state.copy(notes = nextNotes, activeNoteId = nextActive)
+    }
+
+    fun clearMissingActiveNote(state: TonaUiState, requested: NoteItem): TonaUiState {
+        val missing = state.notes.none { it.id == requested.id || it.path == requested.path }
+        val stale = state.activeNoteId == requested.id || state.activeNoteId == requested.path
+        return if (missing && stale) state.copy(activeNoteId = null) else state
+    }
+
     fun resolveActiveChatId(
         currentActiveId: String?,
         refreshedChats: List<ChatThread>,
