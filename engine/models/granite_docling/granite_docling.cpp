@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "models/granite_docling/granite_docling.h"
 
+#include <cstdint>
 #include <format>
 #include <stdexcept>
 
@@ -11,8 +12,11 @@ GraniteDoclingModel::GraniteDoclingModel(Gguf&& gguf_in) : ModelBase(ArchId::Gra
     const Gguf& g = gguf();
     hp_ = read_granite_docling_hparams(g);
     Binder b(g, "GraniteDocling");
+    b.check(hp_.n_layer <= g.tensors().size(), "block_count exceeds tensor count");
+    if (hp_.has_vision) b.check(hp_.vision.n_layer <= g.tensors().size(), "vision block_count exceeds tensor count");
     tok_embd_ = g.find("token_embd.weight");
-    b.check(tok_embd_ && tok_embd_->dims.size() == 2 && tok_embd_->dims[0] == hp_.d,
+    b.check(tok_embd_ && tok_embd_->dims.size() == 2 && tok_embd_->dims[0] == hp_.d && tok_embd_->dims[1] > 0 &&
+                tok_embd_->dims[1] <= UINT32_MAX,
             "GraniteDocling: unexpected token_embd.weight shape");
     hp_.vocab = static_cast<uint32_t>(tok_embd_->dims[1]);
     b.mark_used("token_embd.weight");
@@ -22,10 +26,9 @@ GraniteDoclingModel::GraniteDoclingModel(Gguf&& gguf_in) : ModelBase(ArchId::Gra
 
     const uint64_t qd = static_cast<uint64_t>(hp_.n_head) * hp_.head_dim;
     const uint64_t kvd = static_cast<uint64_t>(hp_.n_head_kv) * hp_.head_dim;
-    layers_.resize(hp_.n_layer);
     for (uint32_t l = 0; l < hp_.n_layer; ++l) {
         const std::string p = "blk." + std::to_string(l) + ".";
-        GraniteDoclingLayer& L = layers_[l];
+        GraniteDoclingLayer L{};
         L.attn_norm = b.need(p + "attn_norm.weight", {hp_.d});
         L.attn_q = b.need(p + "attn_q.weight", {hp_.d, qd});
         L.attn_k = b.need(p + "attn_k.weight", {hp_.d, kvd});
@@ -35,6 +38,7 @@ GraniteDoclingModel::GraniteDoclingModel(Gguf&& gguf_in) : ModelBase(ArchId::Gra
         L.ffn_gate = b.need(p + "ffn_gate.weight", {hp_.d, hp_.d_ff});
         L.ffn_up = b.need(p + "ffn_up.weight", {hp_.d, hp_.d_ff});
         L.ffn_down = b.need(p + "ffn_down.weight", {hp_.d_ff, hp_.d});
+        layers_.push_back(L);
     }
     if (hp_.has_vision && g.find("v.patch_embd.weight") != nullptr) {
         vision_ = bind_vision_weights(b, hp_.vision);

@@ -229,6 +229,97 @@ void test_nemotron_diar_feat_in_mismatch() {
           "nemotron_diar rejects feat_in != n_mels");
 }
 
+void test_cohere_layer_bounds() {
+    {
+        MiniGgufBuilder b;
+        add_base_cohere_hparams(b);
+        b.kv_i32("stt.cohere_v2.encoder.n_layers", 0x7FFFFFFF);
+        check(load_throws_with(b, "tona_bad_c_huge_enc.gguf", "layer count"),
+              "cohere_v2 rejects huge enc_n_layers without OOM");
+    }
+    {
+        MiniGgufBuilder b;
+        add_base_cohere_hparams(b);
+        b.kv_i32("stt.cohere_v2.decoder.n_layers", 0x7FFFFFFF);
+        check(load_throws_with(b, "tona_bad_c_huge_dec.gguf", "layer count"),
+              "cohere_v2 rejects huge dec_n_layers without OOM");
+    }
+    {
+        MiniGgufBuilder b;
+        add_base_cohere_hparams(b);
+        b.kv_u64("stt.cohere_v2.encoder.n_layers", 0x100000001ULL);
+        check(load_throws_with(b, "tona_bad_c_u64_enc.gguf", "out of range"),
+              "cohere_v2 rejects uint64 > INT_MAX enc_n_layers");
+    }
+    {
+        MiniGgufBuilder b;
+        add_base_cohere_hparams(b);
+        b.kv_i64("stt.cohere_v2.decoder.n_layers", std::numeric_limits<int64_t>::max());
+        check(load_throws_with(b, "tona_bad_c_i64_dec.gguf", "out of range"),
+              "cohere_v2 rejects INT64_MAX dec_n_layers");
+    }
+    {
+        MiniGgufBuilder b;
+        add_base_cohere_hparams(b);
+        b.kv_u64("stt.cohere_v2.generation.max_length", 128);
+        b.kv_str("stt.cohere_v2.chunk.energy_window_samples", "not-an-int");
+        check(load_throws_with(b, "tona_bad_c_str_int.gguf", "layer count"),
+              "cohere_v2 accepts in-range u64, falls back on non-int key, and bounds layer count");
+    }
+}
+
+void test_parakeet_and_diar_layer_bounds() {
+    {
+        MiniGgufBuilder b;
+        add_mini_hparams(b, {});
+        b.kv_i32("stt.parakeet.encoder.n_layers", 0x7FFFFFFF);
+        check(load_throws_with(b, "tona_bad_p_huge_enc.gguf", "layer count"),
+              "parakeet rejects huge encoder n_layers without OOM");
+    }
+    {
+        MiniGgufBuilder b;
+        add_mini_hparams(b, {});
+        b.kv_i32("stt.parakeet.predictor.n_layers", 0x7FFFFFFF);
+        check(load_throws_with(b, "tona_bad_p_huge_pred.gguf", "layer count"),
+              "parakeet rejects huge predictor n_layers without OOM");
+    }
+    {
+        MiniGgufBuilder b;
+        add_mini_hparams(b, {});
+        b.kv_u64("stt.parakeet.encoder.n_layers", 0x100000001ULL);
+        check(load_throws_with(b, "tona_bad_p_u64_enc.gguf", "out of range"),
+              "parakeet rejects uint64 > INT_MAX encoder n_layers");
+    }
+    {
+        MiniGgufBuilder b;
+        add_mini_hparams(b, {});
+        b.kv_i64("stt.parakeet.predictor.n_layers", std::numeric_limits<int64_t>::max());
+        check(load_throws_with(b, "tona_bad_p_i64_pred.gguf", "out of range"),
+              "parakeet rejects INT64_MAX predictor n_layers");
+    }
+    {
+        MiniGgufBuilder b;
+        add_mini_diar_hparams(b);
+        b.kv_i32("stt.nemotron3_diar.encoder.n_layers", 0x7FFFFFFF);
+        check(load_throws_with(b, "tona_bad_d_huge_enc.gguf", "layer count"),
+              "nemotron_diar rejects huge encoder n_layers without OOM");
+    }
+    {
+        MiniGgufBuilder b;
+        add_mini_diar_hparams(b);
+        b.kv_u64("stt.nemotron3_diar.encoder.n_layers", 0x100000001ULL);
+        check(load_throws_with(b, "tona_bad_d_u64_enc.gguf", "out of range"),
+              "nemotron_diar rejects uint64 > INT_MAX encoder n_layers");
+    }
+    {
+        MiniGgufBuilder b;
+        add_mini_diar_hparams(b);
+        b.kv_i64("stt.nemotron3_diar.encoder.n_layers", std::numeric_limits<int64_t>::max());
+        check(load_throws_with(b, "tona_bad_d_i64_enc.gguf", "out of range"),
+              "nemotron_diar rejects INT64_MAX encoder n_layers");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -239,6 +330,8 @@ int main() {
     test_cohere_decoder_rejects_1d_embed();
     test_nemotron_diar_bad_proj_shape();
     test_nemotron_diar_feat_in_mismatch();
+    test_cohere_layer_bounds();
+    test_parakeet_and_diar_layer_bounds();
     if (g_failures > 0) {
         std::fprintf(stderr, "test_audio_gguf_validation: %d failure(s)\n", g_failures);
         return 1;

@@ -51,34 +51,39 @@ void render_preamble(PieceBuilder& b, const std::string& eff, const json& tools)
     b.scaffold("<|im_end|>\n");
 }
 
-std::string render_assistant(const Message& m, const std::string& eff) {
+// Emit only structural template tags as scaffold; all client-supplied assistant fields go through content so special
+// tokens and image marks cannot be injected via history.
+void render_assistant(PieceBuilder& b, const Message& m) {
     const std::string reasoning = trim(m.reasoning);
     const std::string content = trim(m.content);
-    std::string a = "<|im_start|>assistant\n<think>";
-    if (eff == "off" && reasoning.empty())
-        a += "</think>";
-    else
-        a += reasoning + "</think>";
-    a += content;
+    b.scaffold("<|im_start|>assistant\n<think>");
+    b.content(reasoning);
+    b.scaffold("</think>");
+    b.content(content);
     for (const ToolCall& c : m.calls) {
-        a += "<tool_call>\n<function=" + c.name + ">\n";
+        b.scaffold("<tool_call>\n<function=");
+        b.content(c.name);
+        b.scaffold(">\n");
         if (c.args.is_object())
-            for (auto it = c.args.begin(); it != c.args.end(); ++it)
-                a += "<parameter=" + it.key() + ">\n" +
-                     (it.value().is_string() ? it.value().get<std::string>() : to_pyjson(it.value())) +
-                     "\n</parameter>\n";
-        a += "</function>\n</tool_call>";
+            for (auto it = c.args.begin(); it != c.args.end(); ++it) {
+                b.scaffold("<parameter=");
+                b.content(it.key());
+                b.scaffold(">\n");
+                b.content(it.value().is_string() ? it.value().get<std::string>() : to_pyjson(it.value()));
+                b.scaffold("\n</parameter>\n");
+            }
+        b.scaffold("</function>\n</tool_call>");
     }
-    return a + "<|im_end|>\n";
+    b.scaffold("<|im_end|>\n");
 }
 
-void render_message(PieceBuilder& b, const Message& m, const std::string& eff) {
+void render_message(PieceBuilder& b, const Message& m) {
     if (m.role == "system" || m.role == "developer") {
         b.scaffold("<|im_start|>system\n"), b.content(m.content), b.scaffold("<|im_end|>\n");
     } else if (m.role == "user") {
         b.scaffold("<|im_start|>user\n"), b.content(m.content), b.scaffold("<|im_end|>\n");
     } else if (m.role == "assistant") {
-        b.scaffold(render_assistant(m, eff));
+        render_assistant(b, m);
     } else if (m.role == "tool") {
         b.scaffold("<|im_start|>tool\n"), b.content(m.content), b.scaffold("\n<|im_end|>\n");
     } else {
@@ -94,7 +99,7 @@ std::vector<ChatPiece> Qwen4Format::render_pieces(const std::vector<Message>& ms
     const std::string eff = qwen4_effort(thinking, effort);
     PieceBuilder b;
     render_preamble(b, eff, tools);
-    for (const Message& m : msgs) render_message(b, m, eff);
+    for (const Message& m : msgs) render_message(b, m);
     b.scaffold("<|im_start|>assistant\n<think>");
     if (!thinking) b.scaffold("</think>");
     return std::move(b.out);

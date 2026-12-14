@@ -80,25 +80,33 @@ void render_system(PieceBuilder& b, const std::string& merged, const std::string
     }
 }
 
-// The template keeps the reasoning of every earlier answer in the history. Model answers are scaffold, so they
-// tokenize exactly as when generated, which lets the prompt cache reuse them.
-std::string render_assistant(const Message& m, const std::string& content) {
-    std::string a = "<|im_start|>assistant\n<think>\n" + trim(m.reasoning) + "\n</think>\n\n" + content;
+// Emit structural template delimiters as scaffold (special tokens enabled) and untrusted history fields as content
+// (special tokens disabled) so client-supplied assistant turns cannot inject control tokens or bypass image-mark
+// stripping.
+void render_assistant(PieceBuilder& b, const Message& m, const std::string& content) {
+    b.scaffold("<|im_start|>assistant\n<think>\n");
+    b.content(trim(m.reasoning));
+    b.scaffold("\n</think>\n\n");
+    b.content(content);
     for (size_t k = 0; k < m.calls.size(); k++) {
         const ToolCall& c = m.calls[k];
         if (k == 0)
-            a += content.empty() ? "<tool_call>\n<function=" : "\n\n<tool_call>\n<function=";
+            b.scaffold(content.empty() ? "<tool_call>\n<function=" : "\n\n<tool_call>\n<function=");
         else
-            a += "\n<tool_call>\n<function=";
-        a += c.name + ">\n";
+            b.scaffold("\n<tool_call>\n<function=");
+        b.content(c.name);
+        b.scaffold(">\n");
         if (c.args.is_object())
-            for (auto it = c.args.begin(); it != c.args.end(); ++it)
-                a += "<parameter=" + it.key() + ">\n" +
-                     (it.value().is_string() ? it.value().get<std::string>() : to_pyjson(it.value())) +
-                     "\n</parameter>\n";
-        a += "</function>\n</tool_call>";
+            for (auto it = c.args.begin(); it != c.args.end(); ++it) {
+                b.scaffold("<parameter=");
+                b.content(it.key());
+                b.scaffold(">\n");
+                b.content(it.value().is_string() ? it.value().get<std::string>() : to_pyjson(it.value()));
+                b.scaffold("\n</parameter>\n");
+            }
+        b.scaffold("</function>\n</tool_call>");
     }
-    return a + "<|im_end|>\n";
+    b.scaffold("<|im_end|>\n");
 }
 
 void render_message(PieceBuilder& b, const std::vector<Message>& msgs, size_t i) {
@@ -110,7 +118,7 @@ void render_message(PieceBuilder& b, const std::vector<Message>& msgs, size_t i)
     if (m.role == "user") {
         b.scaffold("<|im_start|>user\n"), b.content(content), b.scaffold("<|im_end|>\n");
     } else if (m.role == "assistant") {
-        b.scaffold(render_assistant(m, content));
+        render_assistant(b, m, content);
     } else if (m.role == "tool") {
         if (i == 0 || msgs[i - 1].role != "tool") b.scaffold("<|im_start|>user");
         b.scaffold("\n<tool_response>\n"), b.content(content), b.scaffold("\n</tool_response>");

@@ -147,42 +147,81 @@ std::string after_last(const std::string& s, const std::string& tag) {
 
 bool has(const std::string& s, const char* what) { return s.contains(what); }
 
-// The history before the last user message keeps no reasoning (truncate_history_thinking, on by default)
-std::string assistant_content(const Message& m, bool truncated) {
-    std::string c = m.content;
-    if (!trim(m.reasoning).empty())
-        c = "<think>\n" + m.reasoning + "</think>" + c;
-    else if (!has(c, "<think>") && !has(c, "</think>"))
-        c = "<think></think>" + c;
-    if (!truncated) return trim(c);
+std::string rtrim(const std::string& s) {
+    size_t b = s.size();
+    while (b > 0 && is_ws(s[b - 1])) b--;
+    return s.substr(0, b);
+}
+
+// Split embedded <think>...</think> into scaffold delimiters + value body so untrusted text never enters scaffold.
+void emit_embedded_think(Segments& b, const std::string& text) {
+    constexpr std::string_view kOpen = "<think>";
+    constexpr std::string_view kClose = "</think>";
+    const size_t open = text.find(kOpen);
+    const size_t close = text.rfind(kClose);
+    if (open != std::string::npos && close != std::string::npos && open < close) {
+        b.value(text.substr(0, open));
+        b.scaffold(std::string(kOpen));
+        b.value(text.substr(open + kOpen.size(), close - (open + kOpen.size())));
+        b.scaffold(std::string(kClose));
+        b.value(text.substr(close + kClose.size()));
+        return;
+    }
+    b.value(text);
+}
+
+// The history before the last user message keeps no reasoning (truncate_history_thinking, on by default).
+void render_assistant_content(Segments& b, const Message& m, bool truncated) {
+    const bool has_reasoning = !trim(m.reasoning).empty();
+    const bool has_open = has(m.content, "<think>");
+    const bool has_close = has(m.content, "</think>");
+    if (!truncated) {
+        if (has_reasoning) {
+            b.scaffold("<think>\n"), b.value(m.reasoning), b.scaffold("</think>"), b.value(rtrim(m.content));
+        } else if (!has_open && !has_close) {
+            b.scaffold("<think></think>"), b.value(rtrim(m.content));
+        } else {
+            emit_embedded_think(b, trim(m.content));
+        }
+        return;
+    }
     if (m.calls.empty()) {
-        if (has(c, "<think>") && has(c, "</think>")) c = "<think></think>" + after_last(c, "</think>");
-        return trim(c);
+        if (!has_reasoning && has_open != has_close) {
+            b.value(trim(m.content));
+            return;
+        }
+        b.scaffold("<think></think>"), b.value(rtrim(after_last(m.content, "</think>")));
+        return;
     }
-    if (has(c, "</think>"))
-        c = after_last(c, "</think>");
-    else if (has(c, "<think>"))
-        c = c.substr(0, c.find("<think>"));
-    return "<think></think>" + c;
+    b.scaffold("<think></think>");
+    if (!has_reasoning && !has_close && has_open)
+        b.value(m.content.substr(0, m.content.find("<think>")));
+    else
+        b.value(after_last(m.content, "</think>"));
 }
 
-std::string render_calls(const std::vector<ToolCall>& calls) {
-    std::string a;
+void render_calls(Segments& b, const std::vector<ToolCall>& calls) {
     for (const ToolCall& c : calls) {
-        a += "<tool_call>\n<function=" + c.name + ">\n";
+        b.scaffold("<tool_call>\n<function="), b.value(c.name), b.scaffold(">\n");
         if (c.args.is_object())
-            for (auto it = c.args.begin(); it != c.args.end(); ++it)
-                a += "<parameter=" + it.key() + ">\n" + json_or_str(it.value()) + "\n</parameter>\n";
-        a += "</function>\n</tool_call>\n";
+            for (auto it = c.args.begin(); it != c.args.end(); ++it) {
+                b.scaffold("<parameter="), b.value(it.key()), b.scaffold(">\n");
+                b.value(json_or_str(it.value())), b.scaffold("\n</parameter>\n");
+            }
+        b.scaffold("</function>\n</tool_call>\n");
     }
-    return a;
 }
 
-// Model answers are scaffold, so they tokenize exactly as when generated (prompt cache)
-std::string render_assistant(const Message& m, bool truncated) {
-    const std::string c = assistant_content(m, truncated);
-    if (m.calls.empty()) return "<|im_start|>assistant\n" + c + "<|im_end|>\n";
-    return "<|im_start|>assistant\n" + c + "\n" + render_calls(m.calls) + "<|im_end|>\n";
+// Emit structural delimiters as scaffold and client-supplied assistant fields as value so history cannot inject
+// special tokens or bypass image-mark stripping.
+void render_assistant(Segments& b, const Message& m, bool truncated) {
+    b.scaffold("<|im_start|>assistant\n");
+    render_assistant_content(b, m, truncated);
+    if (!m.calls.empty()) {
+        b.scaffold("\n");
+        render_calls(b, m.calls);
+    }
+    b.scaffold("<|im_end|>\n");
 }
 
 struct Turn {
@@ -195,7 +234,7 @@ void render_message(Segments& b, const Turn& t, size_t i) {
     const Message& m = t.msgs[i];
     const int64_t at = (int64_t)i;
     if (m.role == "assistant") {
-        b.scaffold(render_assistant(m, at < t.last_user));
+        render_assistant(b, m, at < t.last_user);
     } else if (m.role == "tool") {
         if (i > 0 && t.msgs[i - 1].role != "tool") b.scaffold("<|im_start|>user\n");
         b.scaffold("<tool_response>\n"), b.value(m.content), b.scaffold("\n</tool_response>\n");

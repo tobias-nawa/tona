@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <stdexcept>
 
 #include "base/nan_guard.h"
@@ -69,12 +70,18 @@ std::vector<int32_t> top_k_descending(const float* lg, int64_t V, int64_t k) {
     return cand;
 }
 
+// Upper bound on LiLiCorr scorer layer count before allocating layers_ (matches kMaxDraftLayers in dflash.cpp).
+constexpr int64_t kMaxScorerLayers = 256;
+
 void check_params(const Binder& b, const LiLiCorrParams& p) {
     b.check(p.block_size >= 2, "lilicorr: dflash.block_size must be at least 2");
     b.check(p.n_embd > 0 && p.hidden > 0 && p.top_k > 0, "lilicorr: embedding, hidden and top_k must be positive");
     b.check(p.heads > 0 && p.hidden % p.heads == 0, "lilicorr: hidden_size must be divisible by num_heads");
-    b.check(p.layers > 0 && p.factor_dim > 0 && p.mlp_hidden > 0,
-            "lilicorr: layers, factor_dim and mlp_hidden_size must be positive");
+    b.check(p.layers > 0 && p.layers <= kMaxScorerLayers && static_cast<size_t>(p.layers) <= b.gguf().tensors().size(),
+            "lilicorr: num_layers out of range");
+    b.check(p.n_layer_base >= 0 && p.n_layer_base <= std::numeric_limits<int64_t>::max() - p.layers,
+            "lilicorr: layer index overflow");
+    b.check(p.factor_dim > 0 && p.mlp_hidden > 0, "lilicorr: factor_dim and mlp_hidden_size must be positive");
 }
 
 }  // namespace
@@ -126,9 +133,8 @@ LiLiCorr::LiLiCorr(Binder& b, const ModelBase& target, const LiLiCorrParams& p) 
     rank_emb_ = dequant_all(*b.need("lilicorr.rank_embedding.weight", {(uint64_t)H, (uint64_t)K}));
     attn_bias_ = dequant_all(*b.need("lilicorr.attention_bias.bias", {(uint64_t)N, (uint64_t)N, (uint64_t)p_.heads}));
 
-    layers_.resize((size_t)p_.layers);
     for (int64_t i = 0; i < p_.layers; i++) {
-        ScorerLayer& L = layers_[(size_t)i];
+        ScorerLayer L;
         const std::string bp = std::format("blk.{}.", p_.n_layer_base + i);
         L.attn_norm = dequant_all(*b.need(bp + "attn_norm.weight", {(uint64_t)H}));
         L.ffn_norm = dequant_all(*b.need(bp + "ffn_norm.weight", {(uint64_t)H}));
@@ -136,6 +142,7 @@ LiLiCorr::LiLiCorr(Binder& b, const ModelBase& target, const LiLiCorrParams& p) 
         L.out_proj = bind_linear(b, bp + "attn_output", H, H);
         L.ffn_up = bind_linear(b, bp + "ffn_up", H, p_.mlp_hidden);
         L.ffn_down = bind_linear(b, bp + "ffn_down", p_.mlp_hidden, H);
+        layers_.push_back(std::move(L));
     }
 
     out_norm_ = dequant_all(*b.need("lilicorr.output_norm.weight", {(uint64_t)H}));

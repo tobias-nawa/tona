@@ -18,12 +18,10 @@ namespace tona::models::audio::cohere_v2 {
 
 namespace {
 
+constexpr const char* kTag = "cohere_v2";
+
 int get_int_or(const Gguf& g, const std::string& key, int fallback) {
-    auto it = g.kv().find(key);
-    if (it == g.kv().end()) return fallback;
-    if (const auto* u = std::get_if<uint64_t>(&it->second.v)) return static_cast<int>(*u);
-    if (const auto* i = std::get_if<int64_t>(&it->second.v)) return static_cast<int>(*i);
-    return fallback;
+    return get_checked_int_or(g, kTag, key, fallback);
 }
 
 float get_float_or(const Gguf& g, const std::string& key, float fallback) {
@@ -63,8 +61,6 @@ std::vector<int32_t> get_i32_array_or(const Gguf& g, const std::string& key) {
     for (int64_t v : raw) out.push_back(static_cast<int32_t>(v));
     return out;
 }
-
-constexpr const char* kTag = "cohere_v2";
 
 const float* req_f32(const Gguf& g, const std::string& name, uint64_t expected) {
     return req_f32_elems(g, kTag, name, expected);
@@ -142,7 +138,7 @@ void validate_timestamp_hparams(const CohereHparams& hp) {
     }
 }
 
-void validate_hparams(const CohereHparams& hp) {
+void validate_hparams(const CohereHparams& hp, size_t n_tensors) {
     if (!all_positive({hp.sample_rate, hp.hop_length, hp.n_fft, hp.win_length, hp.n_mels}) ||
         (hp.hop_length * 1000) / hp.sample_rate <= 0) {
         throw std::runtime_error("cohere_v2: invalid frontend audio hyperparameters");
@@ -150,6 +146,9 @@ void validate_hparams(const CohereHparams& hp) {
     validate_encoder_hparams(hp);
     validate_decoder_hparams(hp);
     validate_timestamp_hparams(hp);
+    if (static_cast<size_t>(hp.enc_n_layers) > n_tensors || static_cast<size_t>(hp.dec_n_layers) > n_tensors) {
+        throw std::runtime_error("cohere_v2: layer count exceeds tensor count");
+    }
 }
 
 CohereHparams parse_hparams(const Gguf& g) {
@@ -220,7 +219,7 @@ CohereHparams parse_hparams(const Gguf& g) {
     hp.ts_window_frames = get_int_or(g, "stt.cohere_v2.ts.window_frames", 48);
     hp.ts_penalty = get_float_or(g, "stt.cohere_v2.ts.penalty", 0.05f);
     hp.ts_min_duration_frames = get_int_or(g, "stt.cohere_v2.ts.min_duration_frames", 6);
-    validate_hparams(hp);
+    validate_hparams(hp, g.tensors().size());
     return hp;
 }
 
@@ -321,7 +320,6 @@ void load_timestamp_weights(const Gguf& g, const CohereHparams& hp, CohereWeight
         w.bnd_mel_proj_w_packed =
             ops::pack_conv1d_okc(w.bnd_mel_proj_w, hp.ts_boundary_hidden, hp.n_mels, hp.ts_boundary_mel_kernel);
         w.bnd_mel_proj_b = req_f32(g, "ts.boundary.mel_proj.bias", h);
-        w.bnd_blocks.reserve(hp.ts_boundary_dilations.size());
         for (size_t i = 0; i < hp.ts_boundary_dilations.size(); ++i) {
             const std::string p = "ts.boundary.blocks." + std::to_string(i) + ".";
             const float* cw = req_f32(g, p + "conv.weight", h * h * bk);
@@ -358,13 +356,11 @@ CohereWeights load_weights(const Gguf& g, const CohereHparams& hp) {
     w.sub_out_w = req_lin(g, "enc.pre_encode.out.weight", flat_d, ed);
     w.sub_out_b = req_f32(g, "enc.pre_encode.out.bias", ed);
 
-    w.enc_blocks.reserve(static_cast<size_t>(hp.enc_n_layers));
     for (int i = 0; i < hp.enc_n_layers; ++i) w.enc_blocks.push_back(load_enc_block(g, i, hp));
     w.enc_final_norm_w = req_f32(g, "enc.final_norm.weight", ed);
     w.enc_dec_proj_w = req_lin(g, "enc_dec_proj.weight", ed, dd);
 
     w.dec_embed_w = req_lin(g, "dec.embed.token.weight", dd, static_cast<uint64_t>(hp.vocab_size));
-    w.dec_blocks.reserve(static_cast<size_t>(hp.dec_n_layers));
     for (int i = 0; i < hp.dec_n_layers; ++i) w.dec_blocks.push_back(load_dec_block(g, i, hp));
     w.dec_final_norm_w = req_f32(g, "dec.final_norm.weight", dd);
 

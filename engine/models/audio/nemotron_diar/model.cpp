@@ -14,12 +14,10 @@ namespace tona::models::audio::nemotron_diar {
 
 namespace {
 
+constexpr const char* kTag = "nemotron_diar";
+
 int get_int_or(const Gguf& g, const std::string& key, int fallback) {
-    auto it = g.kv().find(key);
-    if (it == g.kv().end()) return fallback;
-    if (const auto* u = std::get_if<uint64_t>(&it->second.v)) return static_cast<int>(*u);
-    if (const auto* i = std::get_if<int64_t>(&it->second.v)) return static_cast<int>(*i);
-    return fallback;
+    return get_checked_int_or(g, kTag, key, fallback);
 }
 
 float get_float_or(const Gguf& g, const std::string& key, float fallback) {
@@ -37,8 +35,6 @@ std::string get_str_or(const Gguf& g, const std::string& key, const std::string&
     if (const auto* s = std::get_if<std::string>(&it->second.v)) return *s;
     return fallback;
 }
-
-constexpr const char* kTag = "nemotron_diar";
 
 const float* req_f32(const Gguf& g, const std::string& name, uint64_t expected) {
     return req_f32_elems(g, kTag, name, expected);
@@ -65,7 +61,7 @@ bool all_positive(std::initializer_list<int> vals) {
     return std::all_of(vals.begin(), vals.end(), [](int v) { return v > 0; });
 }
 
-void validate_hparams(const NemotronDiarHparams& hp) {
+void validate_hparams(const NemotronDiarHparams& hp, size_t n_tensors) {
     if (!all_positive({hp.sample_rate, hp.hop_length, hp.n_fft, hp.win_length, hp.n_mels, hp.output_hop}) ||
         (hp.output_hop * 1000) / hp.sample_rate <= 0) {
         throw std::runtime_error("nemotron_diar: invalid frontend audio hyperparameters");
@@ -80,6 +76,9 @@ void validate_hparams(const NemotronDiarHparams& hp) {
     }
     if (hp.fifo_len < 0 || hp.chunk_right_context < 0) {
         throw std::runtime_error("nemotron_diar: invalid streaming window parameters");
+    }
+    if (static_cast<size_t>(hp.n_layers) > n_tensors) {
+        throw std::runtime_error("nemotron_diar: layer count exceeds tensor count");
     }
 }
 
@@ -126,7 +125,7 @@ NemotronDiarHparams parse_hparams(const Gguf& g) {
     hp.chunk_right_context = get_int_or(g, "stt.nemotron3_diar.stream.chunk_right_context", 40);
     hp.spkcache_update_period = get_int_or(g, "stt.nemotron3_diar.stream.spkcache_update_period", 300);
 
-    validate_hparams(hp);
+    validate_hparams(hp, g.tensors().size());
     return hp;
 }
 
@@ -180,7 +179,6 @@ NemotronDiarWeights load_weights(const Gguf& g, const NemotronDiarHparams& hp) {
     w.embed_norm_w = req_f32(g, "enc.embed.norm.weight", d);
     w.embed_norm_b = req_f32(g, "enc.embed.norm.bias", d);
 
-    w.blocks.reserve(static_cast<size_t>(hp.n_layers));
     for (int i = 0; i < hp.n_layers; ++i) w.blocks.push_back(load_block(g, i, hp));
     w.final_norm_w = req_f32(g, "enc.final_norm.weight", d);
     w.final_norm_b = req_f32(g, "enc.final_norm.bias", d);
