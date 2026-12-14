@@ -1,8 +1,8 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
 # Downloads Tona for Windows (x86-64) into a temporary folder, verifies the SHA-256 checksum and Authenticode
-# signature, runs the guided setup (`tona.exe`), and removes the temporary folder on exit. All setup logic lives in the
-# Authenticode-signed `tona.exe` binary.
+# signature, runs the guided setup (`tona.exe setup`), and removes the temporary folder on exit. All setup logic lives
+# in the Authenticode-signed `tona.exe` binary.
 $ErrorActionPreference = 'Stop'
 
 if (-not [Environment]::Is64BitOperatingSystem -or ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -and $env:PROCESSOR_ARCHITEW6432 -ne 'AMD64')) {
@@ -56,7 +56,7 @@ try {
         throw "tona: SHA-256 mismatch for $asset (expected $expected, got $actual)"
     }
 
-    $sig = Get-AuthenticodeSignature -FilePath $bin
+    $sig = Get-AuthenticodeSignature -LiteralPath $bin
     if ($sig.Status -ne 'Valid') {
         throw "tona: Authenticode signature verification failed for ${asset}: $($sig.Status) ($($sig.StatusMessage))"
     }
@@ -64,7 +64,11 @@ try {
         throw "tona: unexpected signer subject on ${asset}: $($sig.SignerCertificate.Subject)"
     }
 
-    & $bin @args
+    $setupArgs = @($args)
+    if ($setupArgs.Length -gt 0 -and $setupArgs[0] -eq 'setup') {
+        $setupArgs = @($setupArgs | Select-Object -Skip 1)
+    }
+    & $bin setup @setupArgs
     $rc = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } else { 0 }
 } finally {
     $ProgressPreference = $prevProgress

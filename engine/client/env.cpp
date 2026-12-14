@@ -67,19 +67,42 @@ std::string_view authority_host(std::string_view authority) {
     return colon == std::string_view::npos ? authority : authority.substr(0, colon);
 }
 
-}  // namespace
-
-bool is_loopback_url(std::string_view url) {
+std::string_view http_url_host(std::string_view url) {
     const size_t sep = url.find("://");
-    if (sep == std::string_view::npos) return false;
-    const std::string_view scheme = url.substr(0, sep);
-    if (scheme != "http" && scheme != "https") return false;
+    if (sep == std::string_view::npos) return {};
+    std::string scheme(url.substr(0, sep));
+    for (char& ch : scheme)
+        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    if (scheme != "http" && scheme != "https") return {};
     const std::string_view rest = url.substr(sep + 3);
     const size_t end = rest.find_first_of("/?#");
-    const std::string_view host = authority_host(end == std::string_view::npos ? rest : rest.substr(0, end));
+    const std::string_view authority = end == std::string_view::npos ? rest : rest.substr(0, end);
+    if (authority.contains('\\')) return {};
+    const std::string_view host = authority_host(authority);
+    if (host.empty() || host == "[]") return {};
+    return host;
+}
+
+std::string normalize_release_root(const std::string& root) {
+    if (root.empty()) return {};
+    std::string out = fs::path(root).lexically_normal().generic_string();
+    while (out.size() > 1 && out.back() == '/') {
+        if (out.size() == 3 && out[1] == ':') break;
+        out.pop_back();
+    }
+    return out;
+}
+
+}  // namespace
+
+bool is_http_url(std::string_view url) { return !http_url_host(url).empty(); }
+
+bool is_loopback_url(std::string_view url) {
+    const std::string_view host = http_url_host(url);
+    if (host.empty()) return false;
     std::string lower(host);
     for (char& ch : lower)
-        if (ch >= 'A' && ch <= 'Z') ch = (char)(ch - 'A' + 'a');
+        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
     return lower == "127.0.0.1" || lower == "localhost" || lower == "[::1]";
 }
 
@@ -103,11 +126,11 @@ Env Env::for_release(const std::string& root) {
 #else
     e.no_systemd = !update::systemd_user_available();
 #endif
-    e.root = root;
+    e.root = normalize_release_root(root);
     e.conf = install::config_dir() + "/tona.conf";
     const install::Values v = install::read_values(e.conf);
-    e.models_dir = dir_from(v, "TONA_MODELS_DIR", root + "/models");
-    e.cache_dir = dir_from(v, "TONA_CACHE_DIR", root + "/prompt-cache");
+    e.models_dir = dir_from(v, "TONA_MODELS_DIR", e.root + "/models");
+    e.cache_dir = dir_from(v, "TONA_CACHE_DIR", e.root + "/prompt-cache");
     e.state_dir = update::state_dir();
     e.port = port_from(e.conf);
     return e;

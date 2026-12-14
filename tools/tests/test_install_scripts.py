@@ -21,6 +21,13 @@ def write_exec(path: Path, text: str) -> None:
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
 
 
+def make_fake_uname(fake_bin: Path, sys_name: str = "Linux", machine: str = "x86_64") -> None:
+    write_exec(
+        fake_bin / "uname",
+        f'#!/bin/sh\ncase "$1" in -s) echo {sys_name} ;; -m) echo {machine} ;; *) echo {sys_name} ;; esac\n',
+    )
+
+
 def make_fake_curl(
     fake_bin: Path,
     log: Path,
@@ -65,7 +72,17 @@ def test_install_sh_syntax() -> None:
     assert r.returncode == 0, r.stderr
 
 
-def test_install_sh_downloads_verifies_runs_and_cleans_up(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("cli_args", "expected_ran"),
+    [
+        (["--yes"], "ran:setup --yes"),
+        (["setup", "--yes"], "ran:setup --yes"),
+        ([], "ran:setup"),
+    ],
+)
+def test_install_sh_downloads_verifies_runs_and_cleans_up(
+    tmp_path: Path, cli_args: list[str], expected_ran: str
+) -> None:
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     log = tmp_path / "run.log"
@@ -75,19 +92,12 @@ def test_install_sh_downloads_verifies_runs_and_cleans_up(tmp_path: Path) -> Non
     payload = f'#!/bin/sh\nprintf "ran:%s\\n" "$*" >> "{log}"\n'.encode()
     digest = hashlib.sha256(payload).hexdigest()
 
-    write_exec(
-        fake_bin / "uname",
-        '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) echo Linux ;; esac\n',
-    )
+    make_fake_uname(fake_bin)
     make_fake_curl(fake_bin, log, payload, f"{digest}  linux-x86_64-tona\n")
 
-    env = {
-        "PATH": f"{fake_bin}:{os.environ['PATH']}",
-        "TMPDIR": str(tmp_root),
-        "TONA_VERSION": "v1.2.3",
-    }
+    env = {"PATH": f"{fake_bin}:{os.environ['PATH']}", "TMPDIR": str(tmp_root), "TONA_VERSION": "v1.2.3"}
     r = subprocess.run(
-        ["sh", str(INSTALL_SH), "--yes"],
+        ["sh", str(INSTALL_SH), *cli_args],
         env=env,
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -95,11 +105,10 @@ def test_install_sh_downloads_verifies_runs_and_cleans_up(tmp_path: Path) -> Non
         check=False,
     )
     assert r.returncode == 0, r.stderr
-    lines = log.read_text(encoding="utf-8").splitlines()
-    assert lines == [
+    assert log.read_text(encoding="utf-8").splitlines() == [
         "url=https://github.com/tobias-nawa/tona/releases/download/v1.2.3/SHA256SUMS",
         "url=https://github.com/tobias-nawa/tona/releases/download/v1.2.3/linux-x86_64-tona",
-        "ran:--yes",
+        expected_ran,
     ]
     assert list(tmp_root.iterdir()) == [], "temporary directory must be removed after setup exits"
 
@@ -118,10 +127,7 @@ def test_install_sh_supports_latest_and_prerelease_versions(tmp_path: Path) -> N
 
         payload = f'#!/bin/sh\nprintf "ran\\n" >> "{log}"\n'.encode()
         digest = hashlib.sha256(payload).hexdigest()
-        write_exec(
-            fake_bin / "uname",
-            '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) echo Linux ;; esac\n',
-        )
+        make_fake_uname(fake_bin)
         make_fake_curl(fake_bin, log, payload, f"{digest}  linux-x86_64-tona\n")
 
         r = subprocess.run(
@@ -152,10 +158,7 @@ def test_install_sh_rejects_checksum_mismatch_and_missing_entry(tmp_path: Path) 
         tmp_root.mkdir()
 
         payload = f'#!/bin/sh\nprintf "ran\\n" >> "{log}"\n'.encode()
-        write_exec(
-            fake_bin / "uname",
-            '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) echo Linux ;; esac\n',
-        )
+        make_fake_uname(fake_bin)
         make_fake_curl(fake_bin, log, payload, sums_text)
 
         r = subprocess.run(
@@ -183,10 +186,7 @@ def test_install_sh_macos_verifies_codesign_before_execution(tmp_path: Path) -> 
 
         payload = f'#!/bin/sh\nprintf "ran\\n" >> "{log}"\n'.encode()
         digest = hashlib.sha256(payload).hexdigest()
-        write_exec(
-            fake_bin / "uname",
-            '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo arm64 ;; *) echo Darwin ;; esac\n',
-        )
+        make_fake_uname(fake_bin, "Darwin", "arm64")
         make_fake_curl(fake_bin, log, payload, f"{digest}  macos-arm64-tona\n")
         exit_code = 0 if should_pass else 1
         write_exec(
@@ -328,10 +328,7 @@ def test_install_sh_rejects_unsupported_platform(tmp_path: Path) -> None:
 def test_install_sh_wsl_missing_dxg_fails_with_hint(tmp_path: Path) -> None:
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
-    write_exec(
-        fake_bin / "uname",
-        '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) echo Linux ;; esac\n',
-    )
+    make_fake_uname(fake_bin)
     write_exec(fake_bin / "curl", "#!/bin/sh\necho curl should not run >&2\nexit 99\n")
     proc_ver = tmp_path / "proc_version"
     proc_ver.write_text("Linux version 6.6.36.3-microsoft-standard-WSL2\n", encoding="utf-8")
@@ -369,10 +366,7 @@ def test_install_sh_wsl_flag_cuda_strips_flag_and_runs(tmp_path: Path) -> None:
 
     payload = f'#!/bin/sh\nprintf "ran:%s\\n" "$*" >> "{log}"\n'.encode()
     digest = hashlib.sha256(payload).hexdigest()
-    write_exec(
-        fake_bin / "uname",
-        '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) echo Linux ;; esac\n',
-    )
+    make_fake_uname(fake_bin)
     write_exec(fake_bin / "ldconfig", "#!/bin/sh\nexit 0\n")
     make_fake_curl(fake_bin, log, payload, f"{digest}  linux-x86_64-tona\n")
 
@@ -396,7 +390,7 @@ def test_install_sh_wsl_flag_cuda_strips_flag_and_runs(tmp_path: Path) -> None:
     assert "WSL2 support is experimental" in r.stderr
     assert "detected NVIDIA CUDA runtime in WSL2" in r.stderr
     lines = log.read_text(encoding="utf-8").splitlines()
-    assert lines[-1] == "ran:--yes"
+    assert lines[-1] == "ran:setup --yes"
     assert list(tmp_root.iterdir()) == []
 
 
@@ -416,10 +410,7 @@ def test_install_sh_wsl_autodetect_rocm_and_darwin_rejection(tmp_path: Path) -> 
 
     payload = f'#!/bin/sh\nprintf "ran\\n" >> "{log}"\n'.encode()
     digest = hashlib.sha256(payload).hexdigest()
-    write_exec(
-        fake_bin / "uname",
-        '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) echo Linux ;; esac\n',
-    )
+    make_fake_uname(fake_bin)
     write_exec(fake_bin / "ldconfig", "#!/bin/sh\nexit 0\n")
     make_fake_curl(fake_bin, log, payload, f"{digest}  linux-x86_64-tona\n")
 
@@ -479,8 +470,11 @@ def test_install_ps1_safety_validation_and_verification() -> None:
     assert not subject_re.search("OU=CN=Tobias Nawa, CN=Evil")
     assert not subject_re.search("XCN=Tobias Nawa")
     # Verification must happen before executing the downloaded binary.
-    assert text.index("Get-FileHash -Algorithm SHA256") < text.index("& $bin @args")
-    assert text.index("Get-AuthenticodeSignature") < text.index("& $bin @args")
+    assert "Get-AuthenticodeSignature -LiteralPath $bin" in text
+    assert "Get-AuthenticodeSignature -FilePath" not in text
+    assert "$setupArgs[0] -eq 'setup'" in text
+    assert text.index("Get-FileHash -Algorithm SHA256") < text.index("& $bin setup @setupArgs")
+    assert text.index("Get-AuthenticodeSignature -LiteralPath $bin") < text.index("& $bin setup @setupArgs")
     # PowerShell 5.1 hardening: suppress slow download progress bar and avoid wildcard -Path expansion.
     assert text.index("$ProgressPreference = 'SilentlyContinue'") < text.index("Invoke-WebRequest")
     assert "Get-Content -LiteralPath $sums" in text
@@ -488,6 +482,6 @@ def test_install_ps1_safety_validation_and_verification() -> None:
     assert "Remove-Item -Recurse -Force -LiteralPath $tmp" in text
     # Propagate non-zero exit codes after cleanup without killing interactive `irm ... | iex` shells.
     assert "$LASTEXITCODE" in text
-    assert text.index("& $bin @args") < text.index("$LASTEXITCODE") < text.index("if ($rc -ne 0)")
+    assert text.index("& $bin setup @setupArgs") < text.index("$LASTEXITCODE") < text.index("if ($rc -ne 0)")
     assert text.index("finally") < text.index("if ($rc -ne 0)")
     assert re.search(r"^\s*exit\b", text, re.MULTILINE) is None

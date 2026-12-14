@@ -15,6 +15,9 @@
 
 namespace tona::client {
 
+// True when `url` has an http or https scheme and a non-empty host (rejecting userinfo or backslash authority tricks).
+bool is_http_url(std::string_view url);
+
 // True when `url` is an http(s) URL whose parsed host is strictly loopback (127.0.0.1, localhost, or [::1]), rejecting
 // spoofed hosts like http://127.0.0.1.evil.com or userinfo@host tricks.
 bool is_loopback_url(std::string_view url);

@@ -1,0 +1,124 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Unit tests for release root path normalization and `tona uninstall` symlink cleanup with trailing/unnormalized paths.
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <sstream>
+#include <string>
+
+#include "client/commands/manage_cmd.h"
+#include "client/control.h"
+#include "client/env.h"
+#include "client/tests/client_testkit.h"
+
+using namespace tona::client;
+using namespace tona::test;
+namespace fs = std::filesystem;
+
+namespace {
+
+struct NoopControl : Control {
+    std::string start() override { return ""; }
+    std::string stop() override { return ""; }
+    std::string restart() override { return ""; }
+    std::string download(const std::string&, const std::string&, const LineFn&) override { return ""; }
+    std::string remove(const std::string&) override { return ""; }
+};
+
+struct HomeGuard {
+    std::optional<std::string> old_home;
+    explicit HomeGuard(const fs::path& fake_home) {
+        if (const char* v = std::getenv("HOME")) old_home = v;
+        set_home(fake_home);
+    }
+    ~HomeGuard() {
+        if (old_home)
+            set_env("HOME", old_home->c_str());
+        else
+            unset_env("HOME");
+    }
+    HomeGuard(const HomeGuard&) = delete;
+    HomeGuard& operator=(const HomeGuard&) = delete;
+};
+
+void test_release_root_normalization() {
+    EXPECT(Env::for_release("").root.empty());
+    EXPECT(Env::for_release("/").root == "/");
+    EXPECT(Env::for_release("/.").root == "/");
+    EXPECT(Env::for_release("/opt/tona/").root == "/opt/tona");
+    EXPECT(Env::for_release("/opt/tona///").root == "/opt/tona");
+    EXPECT(Env::for_release("/opt/./tona/sub/../").root == "/opt/tona");
+    const Env e = Env::for_release("/opt/tona/");
+    EXPECT(e.models_dir == "/opt/tona/models" || !e.models_dir.contains("//"));
+    EXPECT(e.cache_dir == "/opt/tona/prompt-cache" || !e.cache_dir.contains("//"));
+}
+
+#ifndef _WIN32
+void test_uninstall_removes_links_with_trailing_slash_root() {
+    NoopControl ctl;
+    // Via Env::for_release with trailing slash (simulating TONA_INSTALL_DIR=/path/to/tona/)
+    {
+        TempDir dir("manage-trailing-slash");
+        const fs::path fake_home = dir.path() / "home";
+        const fs::path root = dir.path() / "root";
+        const fs::path bin = fake_home / ".local/bin";
+        const fs::path external = dir.path() / "other/tona-agent";
+        fs::create_directories(root / "versions/0.0.1/bin");
+        fs::create_directories(bin);
+        const HomeGuard guard(fake_home);
+        fs::create_symlink(root / "current/bin/tona", bin / "tona");
+        fs::create_symlink(root / "current/bin/tona-app", bin / "tona-app");
+        fs::create_symlink(external, bin / "tona-agent");
+
+        Env env = Env::for_release(root.string() + "/");
+        env.macos = true;
+        env.no_systemd = true;
+        env.port = 1;
+        env.state_dir = (dir.path() / "state").string();
+        env.conf = (dir.path() / "cfg/tona.conf").string();
+        std::ostringstream out, err;
+        Io io{&out, &err, nullptr};
+        EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
+        EXPECT(!fs::is_symlink(bin / "tona") && !fs::is_symlink(bin / "tona-app"));
+        EXPECT(fs::is_symlink(bin / "tona-agent") && fs::read_symlink(bin / "tona-agent") == external);
+    }
+    // Even if env.root itself is unnormalized with trailing slash and dot segments, path_inside_root still matches
+    {
+        TempDir dir("manage-unnormalized-root");
+        const fs::path fake_home = dir.path() / "home";
+        const fs::path root = dir.path() / "root";
+        const fs::path bin = fake_home / ".local/bin";
+        fs::create_directories(root / "versions/0.0.1/bin");
+        fs::create_directories(bin);
+        const HomeGuard guard(fake_home);
+        for (const char* name : {"tona", "tona-app", "tona-agent"})
+            fs::create_symlink(root / "current/bin" / name, bin / name);
+
+        Env env = Env::for_release(root.string());
+        env.root = root.string() + "/./";
+        env.macos = true;
+        env.no_systemd = true;
+        env.port = 1;
+        env.state_dir = (dir.path() / "state").string();
+        env.conf = (dir.path() / "cfg/tona.conf").string();
+        std::ostringstream out, err;
+        Io io{&out, &err, nullptr};
+        EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
+        EXPECT(!fs::is_symlink(bin / "tona") && !fs::is_symlink(bin / "tona-app") &&
+               !fs::is_symlink(bin / "tona-agent"));
+    }
+}
+#endif
+
+}  // namespace
+
+int main() {
+    return run("manage_cmd", [] {
+        test_release_root_normalization();
+#ifndef _WIN32
+        test_uninstall_removes_links_with_trailing_slash_root();
+#endif
+    });
+}

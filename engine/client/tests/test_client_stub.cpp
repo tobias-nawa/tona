@@ -152,6 +152,16 @@ void test_authenticated_status_clients() {
     http.join();
 }
 
+void test_poller_catches_invalid_url_scheme() {
+    top::Shared sh;
+    std::atomic<bool> quit{false}, log{false};
+    const top::PollerConfig cfg{"ftp://127.0.0.1:8662", false, true, &quit, &log, [] {}};
+    std::thread poller([&] { top::poll_status(sh, cfg); });
+    poller.join();
+    std::lock_guard lk(sh.mu);
+    EXPECT(!sh.up && !sh.error.empty() && has(sh.error, "ftp"));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -160,5 +170,6 @@ int main(int argc, char** argv) {
         test_fetch_and_commands_against_the_stub();
         test_poller_feeds_the_start_page();
         test_authenticated_status_clients();
+        test_poller_catches_invalid_url_scheme();
     });
 }
