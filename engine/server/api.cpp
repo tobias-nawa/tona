@@ -68,6 +68,11 @@ std::string text_of(const json& c, ImageSink* sink) {
     return s;
 }
 
+void validate_role(std::string_view role) {
+    if (role == "system" || role == "user" || role == "assistant" || role == "tool") return;
+    throw std::invalid_argument("messages[].role: unsupported role '" + std::string(role) + "'");
+}
+
 // A system message after the start of the history (Claude Code sends "output style" and similar reminders after every
 // tool result) is appended to the user or tool message before it, not turned into a user turn of its own: the prompt
 // "user: <tool_response> / user: reminder / assistant" is not the format the model was trained on, and with it the
@@ -160,7 +165,11 @@ std::vector<ChatPiece> split_image_marks(std::vector<ChatPiece> in, size_t n_ima
 std::vector<ChatPiece> request_pieces(const ChatFormat& fmt, const Request& q) {
     auto pieces = fmt.render_pieces(q.msgs, q.tools, q.thinking, q.effort);
     if (!q.images.empty()) pieces = split_image_marks(std::move(pieces), q.images.size());
-    if (!q.forced.empty()) pieces.push_back({forced_text(&fmt, q), false});
+    if (q.force_tool) {
+        for (ChatPiece& p : fmt.forced_call_pieces(q.force_name)) pieces.push_back(std::move(p));
+    } else if (!q.forced.empty()) {
+        pieces.push_back({q.forced, false});
+    }
     if (!q.prefill.empty()) pieces.push_back({q.prefill, true});
     return pieces;
 }
@@ -170,7 +179,7 @@ std::string forced_text(const ChatFormat* fmt, const Request& q) {
 }
 
 void prime(OutputParser& p, const Request& q, const ChatFormat* fmt) {
-    if (!q.forced.empty() || !q.prefill.empty()) (void)p.feed(forced_text(fmt, q) + q.prefill);
+    if (q.force_tool || !q.forced.empty() || !q.prefill.empty()) (void)p.feed(forced_text(fmt, q) + q.prefill);
 }
 
 namespace {

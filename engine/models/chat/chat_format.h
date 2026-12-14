@@ -43,6 +43,9 @@ public:
     // The start of an answer that begins with a tool call, scaffold text after the prompt: name empty means any tool.
     // The default is the Qwen tool-call syntax, which Qwen and Nemotron share.
     virtual std::string forced_call(const std::string& name) const;
+    // Piece form of forced_call() for prompt tokenization: delimiters have content = false, name has content = true so
+    // client-supplied tool names never expand as special tokens.
+    virtual std::vector<ChatPiece> forced_call_pieces(const std::string& name) const;
     // Generation-prompt suffix stripped when the turn becomes history (e.g. Kolibri's empty <think> block with thinking
     // off): the prompt cache saves its restore point right before this suffix so follow-up turns reuse the prefix.
     virtual std::string_view ephemeral_suffix() const { return ""; }

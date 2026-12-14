@@ -198,6 +198,44 @@ void test_malformed_and_truncated_recovery() {
     EXPECT(p7.blocks[2].type == "table");
 }
 
+void test_otsl_quadratic_oom_bounds() {
+    // Adversarial payload: 16,000 <fcel> + 16,000 <nl> + <fcel> previously allocated ~256M strings (~8 GB).
+    std::string xml = "<doclang><otsl>";
+    xml.reserve(16000 * 10 + 64);
+    for (int i = 0; i < 16000; ++i) xml += "<fcel>";
+    for (int i = 0; i < 16000; ++i) xml += "<nl>";
+    xml += "<fcel>end</otsl></doclang>";
+
+    const DocPage page = parse_doclang(xml);
+    EXPECT(page.truncated);
+    EXPECT(page.blocks.size() == 1);
+    const auto& tbl = page.blocks[0];
+    EXPECT(tbl.type == "table");
+    EXPECT(tbl.rows.size() == 2);
+    EXPECT(tbl.rows[0].size() == 256);
+    EXPECT(tbl.rows[1][0] == "end");
+    EXPECT(tbl.rows.size() * tbl.rows[0].size() <= 65536);
+
+    // Row cap: > 4096 single-column rows are bounded to 4096 rows and mark truncated.
+    std::string tall = "<doclang><otsl>";
+    for (int i = 0; i < 4200; ++i) tall += "<fcel>x<nl>";
+    tall += "</otsl></doclang>";
+    const DocPage tall_page = parse_doclang(tall);
+    EXPECT(tall_page.truncated && tall_page.blocks.size() == 1);
+    EXPECT(tall_page.blocks[0].rows.size() == 4096 && tall_page.blocks[0].rows[0].size() == 1);
+
+    // Total rectangular cell budget: 300 rows x 256 cols caps at 256 rows x 256 cols = 65536 cells.
+    std::string wide_tall = "<doclang><otsl>";
+    std::string one_row;
+    for (int c = 0; c < 256; ++c) one_row += "<fcel>";
+    one_row += "<nl>";
+    for (int r = 0; r < 300; ++r) wide_tall += one_row;
+    wide_tall += "</otsl></doclang>";
+    const DocPage grid_page = parse_doclang(wide_tall);
+    EXPECT(grid_page.truncated && grid_page.blocks.size() == 1);
+    EXPECT(grid_page.blocks[0].rows.size() == 256 && grid_page.blocks[0].rows[0].size() == 256);
+}
+
 }  // namespace
 
 int main() {
@@ -207,5 +245,6 @@ int main() {
         test_otsl_merged_cells();
         test_bbox_normalization_and_clamping();
         test_malformed_and_truncated_recovery();
+        test_otsl_quadratic_oom_bounds();
     });
 }

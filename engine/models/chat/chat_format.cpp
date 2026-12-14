@@ -31,6 +31,11 @@ std::string ChatFormat::forced_call(const std::string& name) const {
     return name.empty() ? "<tool_call>\n<function=" : "<tool_call>\n<function=" + name + ">\n";
 }
 
+std::vector<ChatPiece> ChatFormat::forced_call_pieces(const std::string& name) const {
+    if (name.empty()) return {{"<tool_call>\n<function=", false}};
+    return {{"<tool_call>\n<function=", false}, {name, true}, {">\n", false}};
+}
+
 void register_chat_format(ChatFamily family, const ChatFormat* format) {
     if (!format) throw std::invalid_argument("register_chat_format: null format");
     auto& list = entries();

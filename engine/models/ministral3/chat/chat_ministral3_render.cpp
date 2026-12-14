@@ -93,6 +93,11 @@ std::string Mistral3Format::forced_call(const std::string& name) const {
     return name.empty() ? std::string(kToolCallsTag) : std::string(kToolCallsTag) + name + std::string(kArgsTag);
 }
 
+std::vector<ChatPiece> Mistral3Format::forced_call_pieces(const std::string& name) const {
+    if (name.empty()) return {{std::string(kToolCallsTag), false}};
+    return {{std::string(kToolCallsTag), false}, {name, true}, {std::string(kArgsTag), false}};
+}
+
 std::vector<OutputParser::Event> Mistral3Parser::feed(const std::string& piece) {
     std::vector<Event> out;
     buf_ += piece;

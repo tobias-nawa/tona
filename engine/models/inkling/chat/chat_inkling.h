@@ -26,6 +26,7 @@ public:
     std::string think_close(bool with_message) const override;
     // A call is  <|message_model|> NAME <|content_invoke_tool_json|>  and the JSON; without a name the model chooses it
     std::string forced_call(const std::string& name) const override;
+    std::vector<ChatPiece> forced_call_pieces(const std::string& name) const override;
 };
 
 // Output of the Inkling family: thinking, text and tool-call blocks (see chat_inkling_parser.cpp)
