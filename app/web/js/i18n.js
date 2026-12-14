@@ -102,6 +102,9 @@ export function applyTranslations(root = document) {
   applyAttr(root, "[data-i18n-alt]", "i18nAlt", (el, val) => {
     el.alt = val;
   });
+  applyAttr(root, "[data-i18n-prompt]", "i18nPrompt", (el, val) => {
+    el.dataset.prompt = val;
+  });
 }
 
 function applyPayload(data) {

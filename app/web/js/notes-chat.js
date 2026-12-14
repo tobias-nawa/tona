@@ -54,8 +54,13 @@ export class NotesChat {
     this.input.addEventListener("input", () => this.hasText());
     $("note-chat-stop").addEventListener("click", () => this.controller?.abort());
     $("note-chat-reset").addEventListener("click", () => this.reset());
-    for (const b of document.querySelectorAll("[data-prompt]")) {
-      b.addEventListener("click", () => this.submit(b.dataset.prompt));
+    for (const b of document.querySelectorAll("[data-i18n-prompt], [data-prompt]")) {
+      b.addEventListener("click", () => {
+        const prompt = b.dataset.i18nPrompt ? t(b.dataset.i18nPrompt) : b.dataset.prompt;
+        if (prompt) {
+          this.submit(prompt);
+        }
+      });
     }
     $("note-chat-back").addEventListener("click", () => this.cb.screen("note"));
   }

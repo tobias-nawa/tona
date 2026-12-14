@@ -48,6 +48,8 @@
     { "name": "us_thousands_decimal", "expression": "1,234.56 + 0.44", "ok": true, "expected": "1235" },
     { "name": "error_sqrt_negative", "expression": "sqrt(-1)", "ok": false },
     { "name": "error_log_zero", "expression": "log(0)", "ok": false },
-    { "name": "error_unknown_func", "expression": "unknown(1)", "ok": false }
+    { "name": "error_unknown_func", "expression": "unknown(1)", "ok": false },
+    { "name": "error_prototype_constructor", "expression": "constructor(5) + 0", "ok": false },
+    { "name": "error_prototype_proto", "expression": "__proto__(1)", "ok": false }
   ]
 }

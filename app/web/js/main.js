@@ -39,11 +39,22 @@ const KIND_TO_SECTION = {
 let current = null; // id of the open chat, or null for a new one
 let openSeq = 0; // monotonic sequence guarding async openChat transitions
 let openAbort = null; // AbortController for the latest in-flight openChat fetch
+let openIsReload = false; // true while a background reload of the current chat is in flight
+
+function cancelPendingOpenChat() {
+  if (!openAbort || openIsReload) {
+    return;
+  }
+  openSeq += 1;
+  openAbort.abort();
+  openAbort = null;
+}
 
 const router = createRouter({
   onBeforeTab: (name) => {
     shell.closeChatMenu();
     if (name !== "chats") {
+      cancelPendingOpenChat();
       shell.setCanvas(false);
     }
     batchJobs.setPaneVisible(false);
@@ -151,6 +162,7 @@ const updateBanner = new UpdateBanner();
 const settingsPanels = new SettingsPanels();
 
 function activateOverlay(section, { remember = false, keepCanvas = false, keepBatch = false } = {}) {
+  cancelPendingOpenChat();
   if (remember) {
     shell.rememberView();
   }
@@ -329,6 +341,7 @@ async function ensureChat() {
   const seq = ++openSeq;
   openAbort?.abort();
   openAbort = null;
+  openIsReload = false;
   const chat = await api.createChat();
   list.upsert(chat);
   if (seq !== openSeq) {
@@ -349,6 +362,7 @@ async function openChat(id, isReload = false) {
   openAbort?.abort();
   const ac = new AbortController();
   openAbort = ac;
+  openIsReload = isReload;
   if (!isReload && id !== current) {
     view.cancelForSwitch();
   }
@@ -364,8 +378,10 @@ async function openChat(id, isReload = false) {
       return;
     }
     view.show(chat);
-    router.selectTab("chats");
-    screen("chat");
+    if (!isReload) {
+      router.selectTab("chats");
+      screen("chat");
+    }
   } catch (err) {
     if (seq !== openSeq || err?.name === "AbortError") {
       return;
@@ -374,6 +390,7 @@ async function openChat(id, isReload = false) {
   } finally {
     if (openAbort === ac) {
       openAbort = null;
+      openIsReload = false;
     }
   }
 }
@@ -382,6 +399,7 @@ function newChat() {
   openSeq += 1;
   openAbort?.abort();
   openAbort = null;
+  openIsReload = false;
   view.cancelForSwitch();
   current = null;
   list.select(null);

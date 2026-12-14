@@ -35,6 +35,8 @@ for (const group of ["core", "extended"]) {
       }
     } else if (res.ok) {
       failures.push(`${group}/${tc.name}: expected error, got ${res.formatted}`);
+    } else if (/not a function|TypeError/i.test(String(res.error || ""))) {
+      failures.push(`${group}/${tc.name}: leaked raw JS error: ${res.error}`);
     }
   }
 }

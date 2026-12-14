@@ -101,6 +101,7 @@ export class BatchJobs {
     this.jobs = [];
     this.selectedID = "";
     this.reportFilter = "all";
+    this.refreshSeq = 0;
     this.reportSeq = 0;
     this.pollTimer = null;
     this.wire();
@@ -246,14 +247,21 @@ export class BatchJobs {
   }
 
   async refresh() {
+    const seq = ++this.refreshSeq;
     try {
       const data = await batchJobsApi.list();
+      if (seq !== this.refreshSeq) {
+        return;
+      }
       this.jobs = data.jobs || [];
       this.renderJobs();
       if (this.selectedID) {
         const stillExists = this.jobs.some((j) => j.id === this.selectedID);
         if (stillExists) {
           await this.loadReport(this.selectedID);
+          if (seq !== this.refreshSeq) {
+            return;
+          }
         } else {
           this.reportSeq += 1;
           this.selectedID = "";
@@ -261,6 +269,9 @@ export class BatchJobs {
         }
       }
     } catch (err) {
+      if (seq !== this.refreshSeq) {
+        return;
+      }
       this.notice(err.message);
     }
   }

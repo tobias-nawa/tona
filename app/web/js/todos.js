@@ -4,7 +4,7 @@
 import { todosApi } from "./api.js";
 import { onLocaleChange, t as tr } from "./i18n.js";
 import { createStreamCoalescer } from "./stream-buffer.js";
-import { TodoDetail, makeCheckSvg, makeListIconSvg } from "./todos-detail.js";
+import { TodoDetail, makeCheckSvg, makeListIconSvg, streamTodoAsk, todoChatHistory } from "./todos-detail.js";
 import { TodoPlanner } from "./todos-plan.js";
 
 const $ = (id) => document.getElementById(id);
@@ -452,11 +452,8 @@ export class Todos {
     const q = inp.value.trim();
     if (!q) return;
     inp.value = "";
-    const history = this.listChats.flatMap((m) => [
-      { role: "user", content: m.q },
-      { role: "assistant", content: m.a },
-    ]);
-    const entry = { q, a: tr("common.thinking") };
+    const history = todoChatHistory(this.listChats);
+    const entry = { q, a: tr("common.thinking"), pending: true, error: false };
     this.listChats.push(entry);
     this.renderListChat();
     const host = $("todo-list-chat-thread");
@@ -474,24 +471,6 @@ export class Todos {
     this.listAskCoalescer = coalescer;
     const isList = this.view.startsWith("list:");
     const body = { view: isList ? "list" : this.view, list: isList ? this.view.slice(5) : "", content: q, history };
-    let acc = "";
-    try {
-      await todosApi.askList(body, ac.signal, (name, data) => {
-        if (name === "delta" && data.text) {
-          acc += data.text;
-          entry.a = acc;
-          coalescer.schedule();
-        } else if (name === "done" && data.content) {
-          entry.a = data.content;
-          coalescer.flushNow();
-        }
-      });
-      coalescer.flushNow();
-    } catch (err) {
-      coalescer.cancel();
-      if (err.name === "AbortError") return;
-      entry.a = err.message || tr("todos.error_engine");
-      if (ansEl?.isConnected) ansEl.textContent = entry.a;
-    }
+    await streamTodoAsk((onEv) => todosApi.askList(body, ac.signal, onEv), ac.signal, entry, coalescer);
   }
 }

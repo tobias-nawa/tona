@@ -1511,6 +1511,38 @@
         <source>rename a page</source>
       </segment>
     </unit>
+    <unit id="notes.prompt_summarize_text">
+      <notes>
+        <note category="context">Prompt sent to Notes side chat when clicking the summarize quick action.</note>
+      </notes>
+      <segment>
+        <source>Summarize this page.</source>
+      </segment>
+    </unit>
+    <unit id="notes.prompt_related_text">
+      <notes>
+        <note category="context">Prompt sent to Notes side chat when clicking the related pages quick action.</note>
+      </notes>
+      <segment>
+        <source>Find pages related to this page and link them.</source>
+      </segment>
+    </unit>
+    <unit id="notes.prompt_checklist_text">
+      <notes>
+        <note category="context">Prompt sent to Notes side chat when clicking the checklist quick action.</note>
+      </notes>
+      <segment>
+        <source>Turn this page into a checklist.</source>
+      </segment>
+    </unit>
+    <unit id="notes.prompt_rename_text">
+      <notes>
+        <note category="context">Prompt sent to Notes side chat when clicking the rename quick action.</note>
+      </notes>
+      <segment>
+        <source>Suggest a better name for this page and rename it.</source>
+      </segment>
+    </unit>
     <unit id="notes.chat_placeholder">
       <notes>
         <note category="context">Placeholder for the Notes side chat textarea.</note>

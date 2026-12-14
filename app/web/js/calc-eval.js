@@ -106,7 +106,7 @@ const positiveLog = (name, fn) => (x) => {
   return fn(x);
 };
 
-const UNARY_FUNCS = {
+const UNARY_FUNCS = Object.assign(Object.create(null), {
   sqrt: (x) => {
     if (x < 0) {
       throw new Error(t("calc.err_sqrt_negative"));
@@ -121,7 +121,7 @@ const UNARY_FUNCS = {
   sin: Math.sin,
   cos: Math.cos,
   tan: Math.tan,
-};
+});
 
 function evalRound(args) {
   if (args.length === 1) {
@@ -146,12 +146,11 @@ function evalPow(args) {
 }
 
 function evalCalcFunc(name, args) {
-  const unary = UNARY_FUNCS[name];
-  if (unary) {
+  if (Object.hasOwn(UNARY_FUNCS, name)) {
     if (args.length !== 1) {
       throw new Error(t("calc.err_one_arg", { name }));
     }
-    return unary(args[0]);
+    return UNARY_FUNCS[name](args[0]);
   }
   if (name === "round") {
     return evalRound(args);

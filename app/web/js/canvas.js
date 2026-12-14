@@ -22,24 +22,18 @@ export class Canvas {
     this.deleted = [];
     this.editing = null;
     this.sourceSeq = 0;
+    this.reloadSeq = 0;
+    this.historySeq = 0;
     this.chartHelper = new ChartDialogHelper();
     this.wire();
     onLocaleChange(() => this.chat && this.draw());
   }
 
   wire() {
-    for (const id of ["cv-add", "cv-add-sheet"]) {
-      $(id).addEventListener("click", () => this.openEditor(null));
-    }
-    for (const id of ["cv-add-calc", "cv-add-calc-sheet"]) {
-      $(id).addEventListener("click", () => this.openCalculator());
-    }
-    for (const id of ["cv-add-clock", "cv-add-clock-sheet"]) {
-      $(id).addEventListener("click", () => this.addClockWidget());
-    }
-    for (const id of ["cv-deleted", "cv-deleted-sheet"]) {
-      $(id).addEventListener("click", () => this.openDeleted());
-    }
+    for (const id of ["cv-add", "cv-add-sheet"]) $(id).addEventListener("click", () => this.openEditor(null));
+    for (const id of ["cv-add-calc", "cv-add-calc-sheet"]) $(id).addEventListener("click", () => this.openCalculator());
+    for (const id of ["cv-add-clock", "cv-add-clock-sheet"]) $(id).addEventListener("click", () => this.addClockWidget());
+    for (const id of ["cv-deleted", "cv-deleted-sheet"]) $(id).addEventListener("click", () => this.openDeleted());
     $("canvas-sheet")?.addEventListener("close", () => this.draw());
     $("wgt-dialog")?.addEventListener("close", () => {
       this.sourceSeq += 1;
@@ -52,9 +46,12 @@ export class Canvas {
       this.save();
     });
     $("wgt-history-close").addEventListener("click", () => $("wgt-history").close());
+    $("wgt-history")?.addEventListener("close", () => { this.historySeq += 1; });
   }
 
   async open(chat, title) {
+    this.reloadSeq += 1;
+    this.historySeq += 1;
     this.chat = chat;
     this.title = title || t("nav.canvas");
     if (!chat) {
@@ -88,18 +85,19 @@ export class Canvas {
   }
 
   async reload() {
-    if (!this.chat) {
-      return;
+    if (!this.chat) return;
+    const chatId = this.chat;
+    const seq = ++this.reloadSeq;
+    this.notice("");
+    try {
+      const res = await api.list(chatId);
+      if (seq !== this.reloadSeq || chatId !== this.chat) return;
+      this.widgets = res.widgets;
+      this.deleted = res.deleted;
+      this.draw();
+    } catch (err) {
+      if (seq === this.reloadSeq && chatId === this.chat) this.notice(err.message || String(err));
     }
-    const id = this.chat;
-    await this.act(async () => {
-      const res = await api.list(id);
-      if (id === this.chat) {
-        this.widgets = res.widgets;
-        this.deleted = res.deleted;
-        this.draw();
-      }
-    });
   }
 
   draw() {
@@ -440,15 +438,22 @@ export class Canvas {
   }
 
   async openHistory(w) {
-    await this.act(async () => {
-      const { versions } = await api.versions(this.chat, w.id);
+    if (!this.chat) return;
+    const chatId = this.chat;
+    const seq = ++this.historySeq;
+    this.notice("");
+    try {
+      const { versions } = await api.versions(chatId, w.id);
+      if (seq !== this.historySeq || chatId !== this.chat) return;
       $("wgt-history-title").textContent = t("canvas.history_of", { title: w.title });
-      $("wgt-history-list").replaceChildren(...versions.map((v, i) => this.versionRow(w, v, i === 0)));
+      $("wgt-history-list").replaceChildren(...versions.map((v, i) => this.versionRow(chatId, w, v, i === 0)));
       $("wgt-history").showModal();
-    });
+    } catch (err) {
+      if (seq === this.historySeq && chatId === this.chat) this.notice(err.message || String(err));
+    }
   }
 
-  versionRow(w, v, current) {
+  versionRow(chatId, w, v, current) {
     const row = el("li", "vrow");
     const who = v.by === "you" ? t("canvas.who_you") : "tona";
     const stamp = formatDateTime(v.time);
@@ -461,8 +466,8 @@ export class Canvas {
       back.addEventListener("click", async () => {
         $("wgt-history").close();
         await this.act(async () => {
-          await api.restore(this.chat, w.id, v.id);
-          await this.reload();
+          await api.restore(chatId, w.id, v.id);
+          if (chatId === this.chat) await this.reload();
         });
       });
       row.append(back);
@@ -471,6 +476,7 @@ export class Canvas {
   }
 
   openDeleted() {
+    const chatId = this.chat;
     $("wgt-history-title").textContent = t("canvas.deleted_widgets");
     const rows = this.deleted.map((w) => {
       const row = el("li", "vrow");
@@ -480,8 +486,8 @@ export class Canvas {
       back.addEventListener("click", async () => {
         $("wgt-history").close();
         await this.act(async () => {
-          await api.undelete(this.chat, w.id);
-          await this.reload();
+          await api.undelete(chatId, w.id);
+          if (chatId === this.chat) await this.reload();
         });
       });
       row.append(back);
