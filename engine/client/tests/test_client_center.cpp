@@ -3,6 +3,7 @@
 // The control centre without a terminal: the start on a free port ends in a restart of the program on the new port.
 // The server is a fake; nothing listens, so any port above 8670 will do (8662 is never used).
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <thread>
@@ -50,7 +51,14 @@ struct CenterProbe {
     static bool show_log(const Center& c) { return c.show_log_; }
     static const std::vector<std::string>& argv(const Center& c) { return c.exec_.argv; }
     static const ExecRequest& exec(const Center& c) { return c.exec_; }
-    static const Env& env(const Center& c) { return c.env_; }
+    static Env env(const Center& c) { return c.current_env(); }
+    static void start_slow(Center& c) {
+        c.slow_ = std::thread([&c] { c.refresh_slow(); });
+    }
+    static void stop_threads(Center& c) { c.stop_threads(); }
+    static bool slow_joinable(const Center& c) { return c.slow_.joinable(); }
+    static size_t worker_count(const Center& c) { return c.workers_.size(); }
+    static void set_server_down(Center& c, int v) { c.server_down_ = v; }
     static void apply(Center& c, const Action& a) { c.apply(a); }
     static void tick(Center& c) { c.tick(); }
     static void refresh_loaded(Center& c) { c.refresh_loaded(); }
@@ -305,6 +313,98 @@ void test_page_and_quit_actions() {
     EXPECT(CenterProbe::quit(c4) && !CenterProbe::stop_on_exit(c4));
 }
 
+// Checkout SystemControl::download must enforce publisher use-policy before invoking tools/get_model.py.
+void test_checkout_download_enforces_policy() {
+    const std::string id = "nemotron-3-diarization";
+    const tona::install::CatalogEntry* entry = tona::install::find_entry(id);
+    EXPECT(entry != nullptr);
+    if (!entry) return;
+    PolicyOn on(id);
+    TempDir dir("checkout-download-policy");
+    const Env env = checkout_on(dir);
+    fs::create_directories(dir.path() / "tools");
+    const fs::path marker = dir.path() / "work/get_model_called";
+    std::ofstream(dir.path() / "tools/get_model.py")
+        << "import pathlib, sys\npathlib.Path(" << nlohmann::json(marker.string()).dump()
+        << ").write_text(' '.join(sys.argv[1:]))\n";
+
+    auto ctrl = system_control(env);
+    const std::string refused = ctrl->download(id, "", [](const std::string&) {});
+    EXPECT(!refused.empty() && has(refused, "use policy"));
+    EXPECT(!fs::exists(marker));
+
+    // Also blocks when the drafter carries an unaccepted policy, before fetching the primary entry
+    const std::string refused_drafter = ctrl->download("dflash-q8_0", id, [](const std::string&) {});
+    EXPECT(!refused_drafter.empty() && has(refused_drafter, "use policy"));
+    EXPECT(!fs::exists(marker));
+
+    // Once accepted on disk, offline acceptance holds and checkout download invokes tools/get_model.py
+    const tona::install::UsePolicy pol = tona::install::use_policy_of(*entry);
+    const tona::install::PolicyText text{true, "accepted terms", tona::install::policy_hash("accepted terms")};
+    EXPECT(tona::install::record_acceptance(*entry, pol, text, env.models_dir, "2026-01-01T00:00:00Z").empty());
+#ifndef _WIN32
+    const std::string after = ctrl->download(id, "", [](const std::string&) {});
+    EXPECT(after.empty());
+    EXPECT(fs::exists(marker));
+#endif
+}
+
+#ifndef _WIN32
+// Checkout SystemControl::start must pick up a newly saved TONA_PORT from work/tona.conf instead of a stale env_.port.
+void test_system_control_start_refreshes_saved_port() {
+    TempDir dir("control-start-port");
+    const fs::path bin = dir.path() / "bin";
+    const fs::path args_out = dir.path() / "work/just-args.txt";
+    fs::create_directories(bin);
+    const fs::path fake_just = bin / "just";
+    std::ofstream(fake_just) << "#!/bin/sh\nprintf '%s\\n' \"$@\" > " << tona::install::quote(args_out.string())
+                             << "\n";
+    fs::permissions(fake_just, fs::perms::owner_all);
+
+    const Env env = checkout_on(dir);  // env.port == kOldPort (8680)
+    auto ctrl = system_control(env);
+
+    tona::install::Settings s = load_settings(env);
+    s.port = kNewPort;
+    EXPECT(save_settings(env, s).empty());
+
+    const char* old_path = std::getenv("PATH");
+    const std::string saved_path = old_path ? old_path : "";
+    const char* old_start = std::getenv("TONA_START_CMD");
+    const std::string saved_start = old_start ? old_start : "";
+    set_env("PATH", (bin.string() + ":" + saved_path).c_str());
+    unset_env("TONA_START_CMD");
+    const std::string err = ctrl->start();
+    set_env("PATH", saved_path.c_str());
+    if (old_start) set_env("TONA_START_CMD", saved_start.c_str());
+
+    EXPECT(err.empty());
+    const std::string recorded = tona::install::read_file(args_out.string());
+    EXPECT(has(recorded, "port=" + std::to_string(kNewPort)) && !has(recorded, "port=" + std::to_string(kOldPort)));
+}
+#endif
+
+// Starting on a free port while slow_ runs must stay synchronized, and stop_threads() joins slow_ and workers_ promptly
+void test_center_stop_threads_and_port_sync() {
+    TempDir dir("center-threads");
+    Center center(checkout_on(dir), remote(), std::make_unique<FakeControl>());
+    CenterProbe::set_server_down(center, 1);
+    CenterProbe::start_slow(center);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+    CenterProbe::start_on(center, kNewPort);
+    CenterProbe::wait_idle_and_drain(center);
+    EXPECT(CenterProbe::env(center).port == kNewPort);
+
+    const auto t0 = std::chrono::steady_clock::now();
+    CenterProbe::stop_threads(center);
+    const auto elapsed_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    EXPECT(!CenterProbe::slow_joinable(center));
+    EXPECT(CenterProbe::worker_count(center) == 0);
+    EXPECT(elapsed_ms < 2000);  // condition variable wakes slow_ immediately instead of waiting kSlowEvery (5s)
+}
+
 }  // namespace
 
 int main() {
@@ -316,5 +416,10 @@ int main() {
         test_constructor_options_and_refresh();
         test_server_and_model_actions();
         test_page_and_quit_actions();
+        test_checkout_download_enforces_policy();
+#ifndef _WIN32
+        test_system_control_start_refreshes_saved_port();
+#endif
+        test_center_stop_threads_and_port_sync();
     });
 }

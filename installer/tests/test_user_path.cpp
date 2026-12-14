@@ -1,13 +1,16 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The string rules of the user PATH on Windows (core/win/user_path.h) and the plan step. The registry is not touched.
+#include <filesystem>
 #include <string>
 #include <vector>
 
+#include "core/release_steps.h"
 #include "core/sys.h"
 #include "core/win/user_path.h"
 #include "testing/test_support.h"
 
+namespace fs = std::filesystem;
 namespace in = tona::install;
 using namespace tona::test;
 
@@ -144,6 +147,44 @@ void test_plan_user_path_aborts_on_error() {
     EXPECT(!refused_none.changed);
 }
 
+void test_plan_user_path_rejects_relative_paths() {
+    const in::PathReadStatus existing{.ok = true, .type = in::PathRegType::Sz, .value = R"(C:\Tools)"};
+    for (const char* bad : {"", ".", R"(tona\current\bin)", "./tona/current/bin", R"(C:tona\bin)", R"(\tona\bin)",
+                            R"(%UNCLOSED\bin)", R"(%%\bin)", R"(\\)"}) {
+        const in::PathUpdatePlan plan = in::plan_user_path_update(existing, true, bad);
+        EXPECT(!plan.ok);
+        EXPECT(!plan.changed);
+        EXPECT(plan.error.contains("absolute path"));
+    }
+    // UNC, drive-qualified, and %VAR%-rooted paths are accepted
+    for (const char* good : {R"(C:\tona\current\bin)", "C:/tona/current/bin", R"(\\fileserver\share\tona\bin)",
+                             R"(%LOCALAPPDATA%\tona\current\bin)"}) {
+        const in::PathUpdatePlan plan = in::plan_user_path_update(existing, true, good);
+        EXPECT(plan.ok);
+        EXPECT(plan.changed);
+    }
+    // The file seam also refuses relative paths on add without touching the file
+    TempDir tmp("user-path-relative");
+    const std::string file = (tmp.path() / "path.txt").string();
+    set_env("TONA_USER_PATH_FILE", file.c_str());
+    bool changed = true;
+    EXPECT(!in::update_user_path(true, R"(relative\current\bin)", changed).empty() && !changed);
+    EXPECT(!fs::exists(file));
+    unset_env("TONA_USER_PATH_FILE");
+}
+
+void test_release_target_absolutizes_relative_root() {
+    const in::Target t = in::release_target("relative-tona/sub/");
+    EXPECT(fs::path(t.root).is_absolute());
+    EXPECT(!t.root.ends_with('/') && !t.root.ends_with('\\'));
+    EXPECT(fs::path(t.models_dir).is_absolute() && t.models_dir == t.root + "/models");
+    EXPECT(fs::path(t.cache_dir).is_absolute() && t.cache_dir == t.root + "/prompt-cache");
+    EXPECT(fs::path(t.bin_dir).is_absolute());
+#ifdef _WIN32
+    EXPECT(t.bin_dir == t.root + "/current/bin");
+#endif
+}
+
 }  // namespace
 
 int main() {
@@ -157,6 +198,8 @@ int main() {
             test_the_file_seam();
             test_plan_user_path_reg_types();
             test_plan_user_path_aborts_on_error();
+            test_plan_user_path_rejects_relative_paths();
+            test_release_target_absolutizes_relative_root();
         });
     });
 }

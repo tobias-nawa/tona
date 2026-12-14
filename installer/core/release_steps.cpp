@@ -402,7 +402,7 @@ std::string ensure_api_key(const std::string& path) {
 Target release_target(const std::string& root) {
     Target t;
     t.release = true;
-    t.root = root.empty() ? update::install_root() : root;
+    t.root = absolute_dir(root.empty() ? update::install_root() : root);
     t.models_dir = t.root + "/models";
     t.cache_dir = t.root + "/prompt-cache";
     t.unit_dir = home() + "/.config/systemd/user";

@@ -52,6 +52,7 @@ Center::Center(Env env, CenterOptions opts, std::unique_ptr<Control> control)
     : env_(std::move(env)), opts_(std::move(opts)), control_(std::move(control)) {
     if (opts_.url.empty()) opts_.url = env_.url();
     if (const int port = port_of(opts_.url); port > 0) env_.port = port;
+    port_.store(env_.port);
     local_ = is_loopback_url(opts_.url);
     ui_.config = load_config(env_);
     ui_.api_url = opts_.url;
@@ -70,10 +71,30 @@ Center::Center(Env env, CenterOptions opts, std::unique_ptr<Control> control)
     if (opts_.tab == "settings") ui_.tab = Tab::Settings;
 }
 
-Center::~Center() {
-    quit_ = true;
+Center::~Center() { stop_threads(); }
+
+Env Center::current_env() const {
+    Env snap = env_;
+    snap.port = port_.load();
+    return snap;
+}
+
+void Center::request_quit() {
+    {
+        std::lock_guard lk(slow_mu_);
+        quit_ = true;
+    }
+    slow_cv_.notify_all();
+}
+
+void Center::stop_threads() {
+    request_quit();
     if (slow_.joinable()) slow_.join();
-    for (std::thread& t : workers_) t.join();
+    for (std::thread& t : workers_) {
+        if (t.joinable()) t.join();
+    }
+    workers_.clear();
+    updater_.reset();
 }
 
 void Center::post(std::function<void(UiState&)> change) {
@@ -126,13 +147,14 @@ void Center::refresh_slow() {
         if (!g.integrated) vram = std::max(vram, (double)g.vram_total / 1e9);
     post([ram = (double)hw.ram_total / 1e9, vram](UiState& ui) { ui.ram_total_gb = ram, ui.vram_total_gb = vram; });
     while (!quit_) {
-        const std::vector<install::ModelInfo> catalog = installed_catalog(env_);
+        const Env snap = current_env();
+        const std::vector<install::ModelInfo> catalog = installed_catalog(snap);
         const bool down = server_down_ > 0;
         std::vector<Check> checks;
         int free_port = 0;
         if (down) {
-            checks = run_checks(gather_facts(env_, load_settings(env_)));
-            for (int p = env_.port + 1; p < env_.port + 20 && !free_port; p++)
+            checks = run_checks(gather_facts(snap, load_settings(snap)));
+            for (int p = snap.port + 1; p < snap.port + 20 && !free_port; p++)
                 if (probe_port(p) == PortState::Free) free_port = p;
         }
         const std::vector<std::string> accepted = accepted_policies();
@@ -141,8 +163,8 @@ void Center::refresh_slow() {
             for (ModelCard& c : ui.offer.cards) c.policy_accepted = std::ranges::find(accepted, c.id) != accepted.end();
             if (!checks.empty()) ui.checks = checks, ui.free_port = free_port;
         });
-        for (auto t = std::chrono::steady_clock::now(); !quit_ && std::chrono::steady_clock::now() - t < kSlowEvery;)
-            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        std::unique_lock lk(slow_mu_);
+        slow_cv_.wait_for(lk, kSlowEvery, [this] { return quit_.load(); });
     }
 }
 
@@ -292,7 +314,7 @@ void Center::apply_page(const Action& a) {
             break;
         case ActionKind::RunInstaller:
             exec_.argv = {env_.launcher(), "setup"};
-            quit_ = true;
+            request_quit();
             break;
         case ActionKind::ProjectChanged:
             do_project_changed();
@@ -342,7 +364,9 @@ int Center::run() {
         read_keys();
     }
     top::term_restore();
+    request_quit();
     poller.join();
+    stop_threads();
     if (stop_on_exit_) {
         std::puts(tr("job_stop").c_str());
         if (const std::string err = control_->stop(); !err.empty()) std::fprintf(stderr, "%s\n", err.c_str());

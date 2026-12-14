@@ -61,18 +61,20 @@ public:
     std::string start() override {
         if (const std::string err = policy_gate(); !err.empty()) return err;
         if (const std::string err = env_.refresh_unit(); !err.empty()) return err;
-        if (env_.release && env_.windows && !std::getenv("TONA_START_CMD")) {
+        const Env env = current_env();
+        if (env.release && env.windows && !std::getenv("TONA_START_CMD")) {
             std::ostringstream bg;
-            return start_background(env_, bg) == 0 ? "" : "start failed: " + last_line(bg.str());
+            return start_background(env, bg) == 0 ? "" : "start failed: " + last_line(bg.str());
         }
-        return shell(env_.start_command(), "start");
+        return shell(env.start_command(), "start");
     }
     std::string stop() override {
-        if (env_.release && env_.windows) {
+        const Env env = current_env();
+        if (env.release && env.windows) {
             std::ostringstream bg;
-            return stop_background(env_, bg) == 0 ? "" : "stop failed: " + last_line(bg.str());
+            return stop_background(env, bg) == 0 ? "" : "stop failed: " + last_line(bg.str());
         }
-        return shell(env_.stop_command(), "stop");
+        return shell(env.stop_command(), "stop");
     }
 
     std::string restart() override {
@@ -83,6 +85,11 @@ public:
     }
 
     std::string download(const std::string& model_id, const std::string& drafter, const LineFn& line) override {
+        if (!env_.release) {
+            for (const std::string& id : {model_id, drafter}) {
+                if (const std::string err = download_policy_gate(id); !err.empty()) return err;
+            }
+        }
         // Together, before the first byte: model and drafter must fit at once (a release also checks each file set)
         uint64_t need = 0;
         for (const std::string& id : {model_id, drafter})
@@ -106,6 +113,18 @@ public:
     }
 
 private:
+    Env current_env() const {
+        Env env = env_;
+        if (const int saved_port = load_settings(env_).port; saved_port > 0) env.port = saved_port;
+        return env;
+    }
+
+    std::string download_policy_gate(const std::string& id) const {
+        if (id.empty()) return {};
+        const install::CatalogEntry* e = install::find_entry(id);
+        return e ? install::policy_gate(*e, install::use_policy_of(*e), env_.models_dir, install::ModelSource{}) : "";
+    }
+
     // The use policy of the model the server would load: accepted in its current form, from the stored record only
     // (no network on the way to a start; a check at the last download or accept stored what it saw)
     std::string policy_gate() const {
