@@ -3,8 +3,10 @@
 #include "core/autostart.h"
 
 #ifdef _WIN32
-#include <tlhelp32.h>
 #include <windows.h>
+
+// <tlhelp32.h> depends on Win32 types defined by <windows.h>.
+#include <tlhelp32.h>
 
 #include <cwchar>
 #else
