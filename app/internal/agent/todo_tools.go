@@ -10,6 +10,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/todos"
+	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
 func (c *Canvas) registerTodoTools(reg *ToolRegistry) {
@@ -20,8 +21,8 @@ func (c *Canvas) registerTodoTools(reg *ToolRegistry) {
 	reg.MustRegisterFunc(specs[0], func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
 		return c.callListTodos(string(raw))
 	})
-	reg.MustRegisterFunc(specs[1], func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
-		return c.callAddTodo(string(raw))
+	reg.MustRegisterFunc(specs[1], func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		return c.callAddTodo(ctx, string(raw))
 	})
 	reg.MustRegisterFunc(specs[2], func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
 		return c.callCompleteTodo(string(raw))
@@ -80,7 +81,7 @@ func (c *Canvas) callListTodos(raw string) Result {
 	}
 }
 
-func (c *Canvas) callAddTodo(raw string) Result {
+func (c *Canvas) callAddTodo(ctx context.Context, raw string) Result {
 	var a struct {
 		Title string `json:"title"`
 		Due   string `json:"due"`
@@ -89,10 +90,15 @@ func (c *Canvas) callAddTodo(raw string) Result {
 	if len(raw) > 8<<10 || json.Unmarshal([]byte(raw), &a) != nil {
 		return fail("Unreadable arguments for add_todo", "Error: arguments must be a JSON object")
 	}
+	isLocal := websearch.LocalScopeFromContext(ctx)
 	in := todos.CreateInput{
 		Raw:        a.Title,
 		ListName:   a.List,
 		SourceKind: todos.SourceAI,
+	}
+	if isLocal {
+		in.Scope = todos.ScopeLocal
+		in.ScopeOwner = c.Chat
 	}
 	due := strings.TrimSpace(a.Due)
 	if due != "" {
@@ -110,6 +116,7 @@ func (c *Canvas) callAddTodo(raw string) Result {
 		Text:           fmt.Sprintf("Added todo %s: %s (due=%s, list=%s)", created.ID, created.Title, created.DueDate, created.ListName),
 		Summary:        fmt.Sprintf("Added todo %q", created.Title),
 		ChangedDomains: []string{DomainTodo},
+		Local:          isLocal,
 	}
 }
 

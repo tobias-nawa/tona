@@ -68,7 +68,12 @@ func fail(summary, text string) Result { return Result{Text: text, Summary: summ
 
 // Call runs one function through the declarative notes ToolRegistry.
 func (e *Env) Call(name, raw string) Result {
-	return e.Registry().Run(context.Background(), name, json.RawMessage(raw), nil)
+	return e.CallWithContext(context.Background(), name, raw)
+}
+
+// CallWithContext runs one function through the declarative notes ToolRegistry with request context.
+func (e *Env) CallWithContext(ctx context.Context, name, raw string) Result {
+	return e.Registry().Run(ctx, name, json.RawMessage(raw), nil)
 }
 
 // problem turns a store error into a result the model can act on, without a file path.
@@ -166,9 +171,13 @@ func (e *Env) search(a args) Result {
 		return problem("Search", err)
 	}
 	visible := make([]notes.Hit, 0, len(hits))
+	hasLocal := false
 	for _, h := range hits {
 		if e.canAccess(h.Path) {
 			visible = append(visible, h)
+			if e.isPathLocal(h.Path) {
+				hasLocal = true
+			}
 		}
 	}
 	var b strings.Builder
@@ -180,7 +189,7 @@ func (e *Env) search(a args) Result {
 	if len(visible) == 0 {
 		b.WriteString("No page matches.")
 	}
-	return Result{Text: b.String(), Summary: fmt.Sprintf("Searched for %q, %d pages", a.Query, len(visible)), Pages: pages}
+	return Result{Text: b.String(), Summary: fmt.Sprintf("Searched for %q, %d pages", a.Query, len(visible)), Pages: pages, Local: hasLocal}
 }
 
 func clamp(v, lo, hi, def int) int {
@@ -223,22 +232,34 @@ func (e *Env) read(a args) Result {
 	return Result{Text: b.String(), Summary: "Read " + a.Path, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}, Local: e.isNoteLocal(pg)}
 }
 
-func (e *Env) create(a args) Result {
+func (e *Env) create(ctx context.Context, a args) Result {
+	localTurn := e.isLocalTurn(ctx)
+	text := a.Text
+	needsFrontmatter := localTurn && (a.Parent == "" || !e.isPathLocal(a.Parent))
+	if needsFrontmatter {
+		text = withLocalFrontmatter(text)
+	}
 	if a.Parent != "" {
-		if res, failed := e.ensureCreateParents(a.Parent, a.Name, a.Text); failed {
+		if res, failed := e.ensureCreateParents(a.Parent, a.Name, text, localTurn); failed {
 			return res
 		}
 	}
-	pg, err := e.Notes.CreateAs(e.Actor, a.Parent, a.Name, a.Text)
+	pg, err := e.Notes.CreateAs(e.Actor, a.Parent, a.Name, text)
 	if err != nil {
 		return problem("Creating "+a.Name, err)
 	}
-	return Result{Text: "Created " + pg.Path, Summary: "Created " + pg.Path, Changed: true, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}, Local: e.isNoteLocal(pg)}
+	if needsFrontmatter {
+		if scoped, serr := e.Notes.SetScope(pg.Path, notes.ScopeLocal); serr == nil {
+			pg = scoped
+		}
+	}
+	return Result{Text: "Created " + pg.Path, Summary: "Created " + pg.Path, Changed: true, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}, Local: localTurn || e.isNoteLocal(pg)}
 }
 
 // ensureCreateParents validates the full target path and creates missing parent pages after verifying that
-// neither the parent nor any ancestor is restricted as local-only (#632).
-func (e *Env) ensureCreateParents(parent, name, text string) (Result, bool) {
+// neither the parent nor any ancestor is restricted as local-only (#632). During local-only turns, newly created
+// missing parent pages are written atomically with local frontmatter and scope.
+func (e *Env) ensureCreateParents(parent, name, text string, localTurn bool) (Result, bool) {
 	ps, err := notes.ParsePath(parent)
 	if err != nil {
 		return problem("Creating "+name, err), true
@@ -264,29 +285,50 @@ func (e *Env) ensureCreateParents(parent, name, text string) (Result, bool) {
 		} else if !errors.Is(err, notes.ErrNotFound) {
 			return problem("Creating "+name, err), true
 		}
-		if _, err := e.Notes.CreateAs(e.Actor, strings.Join(ps[:i], "/"), seg, ""); err != nil {
+		parentText := ""
+		if localTurn {
+			parentText = withLocalFrontmatter("")
+		}
+		if _, err := e.Notes.CreateAs(e.Actor, strings.Join(ps[:i], "/"), seg, parentText); err != nil {
 			return problem("Creating "+name, err), true
+		}
+		if localTurn {
+			_, _ = e.Notes.SetScope(cur, notes.ScopeLocal)
 		}
 	}
 	return Result{}, false
 }
 
-func (e *Env) write(a args) Result {
+func (e *Env) write(ctx context.Context, a args) Result {
 	if !e.canAccess(a.Path) {
 		return localBlocked("Writing " + a.Path)
+	}
+	localTurn := e.isLocalTurn(ctx)
+	if localTurn && !e.isPathLocal(a.Path) {
+		return localWriteBlocked("Writing "+a.Path, a.Path)
 	}
 	pg, err := e.Notes.Page(a.Path)
 	if err != nil {
 		return problem("Writing "+a.Path, err)
 	}
+	noteIsLocal := e.isNoteLocal(pg)
+	if localTurn && !noteIsLocal {
+		return localWriteBlocked("Writing "+a.Path, pg.Path)
+	}
 	if q := shrink(len(pg.Text), len(a.Text)); q != "" && (e.Ask == nil || !e.Ask(fmt.Sprintf("Replace the text of %s? %s", a.Path, q))) {
 		return declined("Kept " + a.Path + " (not allowed)")
+	}
+	// Preserve local scope in sidecar before overwriting a frontmatter-only local note with text lacking frontmatter.
+	if noteIsLocal && !notes.HasLocalFrontmatter(a.Text) {
+		if _, err := e.Notes.SetScope(pg.Path, notes.ScopeLocal); err != nil {
+			return problem("Writing "+a.Path, err)
+		}
 	}
 	saved, err := e.Notes.SaveAs(e.Actor, a.Path, a.Text, pg.Rev)
 	if err != nil {
 		return problem("Writing "+a.Path, err)
 	}
-	return Result{Text: "Wrote " + a.Path, Summary: "Wrote " + a.Path, Changed: true, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}, Local: e.isNoteLocal(saved)}
+	return Result{Text: "Wrote " + a.Path, Summary: "Wrote " + a.Path, Changed: true, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}, Local: localTurn || e.isNoteLocal(saved)}
 }
 
 // shrink says how much a rewrite cuts, or "" when that is not much.
@@ -302,13 +344,20 @@ func declined(summary string) Result {
 	return Result{Summary: summary, Text: "The user declined this change. Do not try it again; say what you did not do."}
 }
 
-func (e *Env) appendTo(a args) Result {
+func (e *Env) appendTo(ctx context.Context, a args) Result {
 	if !e.canAccess(a.Path) {
 		return localBlocked("Adding to " + a.Path)
+	}
+	localTurn := e.isLocalTurn(ctx)
+	if localTurn && !e.isPathLocal(a.Path) {
+		return localWriteBlocked("Adding to "+a.Path, a.Path)
 	}
 	pg, err := e.Notes.Page(a.Path)
 	if err != nil {
 		return problem("Adding to "+a.Path, err)
+	}
+	if localTurn && !e.isNoteLocal(pg) {
+		return localWriteBlocked("Adding to "+a.Path, pg.Path)
 	}
 	text := strings.TrimRight(pg.Text, "\n")
 	if text != "" {
@@ -318,35 +367,45 @@ func (e *Env) appendTo(a args) Result {
 	if err != nil {
 		return problem("Adding to "+a.Path, err)
 	}
-	return Result{Text: "Added to " + a.Path, Summary: "Added to " + a.Path, Changed: true, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}, Local: e.isNoteLocal(saved)}
+	return Result{Text: "Added to " + a.Path, Summary: "Added to " + a.Path, Changed: true, Citations: noteCitation(pg.Path), Pages: []string{pg.Path}, Local: localTurn || e.isNoteLocal(saved)}
 }
 
-func (e *Env) rename(a args) Result {
+func (e *Env) rename(ctx context.Context, a args) Result {
 	if !e.canAccess(a.Path) || e.hasBlockedSubtree(a.Path) {
 		return localBlocked("Renaming " + a.Path)
+	}
+	localTurn := e.isLocalTurn(ctx)
+	wasLocal := e.isPathLocal(a.Path)
+	if localTurn && !wasLocal {
+		return localWriteBlocked("Renaming "+a.Path, a.Path)
 	}
 	to, err := e.Notes.RenameAs(e.Actor, a.Path, a.Name)
 	if err != nil {
 		return problem("Renaming "+a.Path, err)
 	}
-	return Result{Text: "Renamed to " + to + ". Links were updated.", Summary: "Renamed " + a.Path + " to " + to, Changed: true, Pages: []string{a.Path, to}}
+	return Result{Text: "Renamed to " + to + ". Links were updated.", Summary: "Renamed " + a.Path + " to " + to, Changed: true, Pages: []string{a.Path, to}, Local: localTurn || wasLocal || e.isPathLocal(to)}
 }
 
-func (e *Env) move(a args) Result {
+func (e *Env) move(ctx context.Context, a args) Result {
 	if !e.canAccess(a.Path) || e.hasBlockedSubtree(a.Path) || (a.Parent != "" && !e.canAccess(a.Parent)) {
 		return localBlocked("Moving " + a.Path)
 	}
-	if e.Notes != nil && e.Notes.IsLocal(a.Path) && (a.Parent == "" || !e.Notes.IsLocal(a.Parent)) {
+	localTurn := e.isLocalTurn(ctx)
+	wasLocal := e.isPathLocal(a.Path)
+	if localTurn && !wasLocal {
+		return localWriteBlocked("Moving "+a.Path, a.Path)
+	}
+	if wasLocal && (a.Parent == "" || !e.isPathLocal(a.Parent)) {
 		return localBlocked("Moving " + a.Path)
 	}
 	to, err := e.Notes.MoveAs(e.Actor, a.Path, a.Parent)
 	if err != nil {
 		return problem("Moving "+a.Path, err)
 	}
-	return Result{Text: "Moved to " + to + ". Links were updated.", Summary: "Moved " + a.Path + " to " + to, Changed: true, Pages: []string{a.Path, to}}
+	return Result{Text: "Moved to " + to + ". Links were updated.", Summary: "Moved " + a.Path + " to " + to, Changed: true, Pages: []string{a.Path, to}, Local: localTurn || wasLocal || e.isPathLocal(to)}
 }
 
-func (e *Env) link(a args) Result {
+func (e *Env) link(ctx context.Context, a args) Result {
 	from, err := notes.ParsePage(a.From)
 	if err != nil {
 		return problem("Linking", err)
@@ -361,6 +420,12 @@ func (e *Env) link(a args) Result {
 	if !e.canAccess(a.To) {
 		return localBlocked("Linking to " + a.To)
 	}
+	if e.isPathLocal(a.To) && !e.isPathLocal(a.From) {
+		return localLinkBlocked(a.From, a.To)
+	}
+	if e.isLocalTurn(ctx) && !e.isPathLocal(a.From) {
+		return localWriteBlocked("Linking "+a.From, a.From)
+	}
 	if _, err := e.Notes.Page(a.To); err != nil {
 		return problem("Linking to "+a.To, err)
 	}
@@ -370,83 +435,12 @@ func (e *Env) link(a args) Result {
 	}
 	label = strings.NewReplacer("[", "(", "]", ")", "\n", " ").Replace(label)
 	line := "[" + label + "](" + notes.Relative(from, to) + ")"
-	res := e.appendTo(args{Path: a.From, Text: line}).withSummary("Linked " + a.From + " to " + a.To)
+	res := e.appendTo(ctx, args{Path: a.From, Text: line}).withSummary("Linked " + a.From + " to " + a.To)
 	if !res.Failed {
 		res.Pages = append(res.Pages, strings.Join(to, "/"))
+		res.Local = res.Local || e.isPathLocal(a.To)
 	}
 	return res
-}
-
-type attachNoteReq struct {
-	notes    *notes.Store
-	sources  *sources.Store
-	actor    notes.Actor
-	owner    string
-	openPage string
-	path     string
-	sourceID string
-}
-
-func (e *Env) attachSource(a args) Result {
-	sid := firstNonEmptyStr(a.SourceID, a.Source, a.ID)
-	return attachSourceToNote(attachNoteReq{
-		notes: e.Notes, sources: e.Sources, actor: e.Actor, owner: a.Path,
-		openPage: e.OpenPage, path: a.Path, sourceID: sid,
-	})
-}
-
-func firstNonEmptyStr(vals ...string) string {
-	for _, v := range vals {
-		if s := strings.TrimSpace(v); s != "" {
-			return s
-		}
-	}
-	return ""
-}
-
-func attachSourceToNote(req attachNoteReq) Result {
-	if req.notes == nil || req.sources == nil {
-		return fail("Attaching source failed: unavailable", "Error: notes or sources store is not configured")
-	}
-	path := cleanPath(req.path)
-	env := &Env{Notes: req.notes, OpenPage: req.openPage}
-	if !env.canAccess(path) {
-		return localBlocked("Attaching source to " + path)
-	}
-	sourceID := strings.TrimSpace(req.sourceID)
-	src, err := req.sources.Get(sourceID)
-	if err != nil || !src.VisibleTo(req.owner) {
-		return fail("Attaching source failed: not available", "Error: that source does not exist or is restricted to another chat")
-	}
-	pg, err := req.notes.Page(path)
-	if err != nil {
-		return problem("Attaching source to "+path, err)
-	}
-	if !src.VisibleTo(pg.Path) {
-		return fail("Attaching source failed: restricted", "Error: this source is local to another scope and cannot be attached to "+pg.Path)
-	}
-	updated, changed := notes.AppendSourceLink(pg.Text, src.Name, src.ID)
-	if changed {
-		if _, err := req.notes.SaveAs(req.actor, path, updated, pg.Rev); err != nil {
-			return problem("Attaching source to "+path, err)
-		}
-	}
-	noteIsLocal := pg.Scope == notes.ScopeLocal || req.notes.IsLocal(pg.Path)
-	isLocal := noteIsLocal || src.IsLocal()
-	if !noteIsLocal || src.IsLocal() {
-		_ = req.sources.RecordUse(src.ID, sources.Use{Kind: "note", Ref: pg.Path, Title: pg.Name})
-	}
-	if !changed {
-		return Result{Text: src.Name + " is already attached to " + pg.Path, Summary: src.Name + " already attached to " + pg.Path, Pages: []string{pg.Path}, Local: isLocal}
-	}
-	return Result{
-		Text:           "Attached " + src.Name + " to " + pg.Path,
-		Summary:        "Attached " + src.Name + " to " + pg.Path,
-		Changed:        true,
-		ChangedDomains: []string{DomainNote},
-		Pages:          []string{pg.Path},
-		Local:          isLocal,
-	}
 }
 
 func (r Result) withSummary(s string) Result {
@@ -456,9 +450,14 @@ func (r Result) withSummary(s string) Result {
 	return r
 }
 
-func (e *Env) remove(a args) Result {
+func (e *Env) remove(ctx context.Context, a args) Result {
 	if !e.canAccess(a.Path) || e.hasBlockedSubtree(a.Path) {
 		return localBlocked("Deleting " + a.Path)
+	}
+	localTurn := e.isLocalTurn(ctx)
+	wasLocal := e.isPathLocal(a.Path)
+	if localTurn && !wasLocal {
+		return localWriteBlocked("Deleting "+a.Path, a.Path)
 	}
 	pages, size, err := e.Notes.Subtree(a.Path)
 	if err != nil {
@@ -474,5 +473,5 @@ func (e *Env) remove(a args) Result {
 		return problem("Deleting "+a.Path, err)
 	}
 	e.deleted += pages
-	return Result{Text: "Deleted " + a.Path, Summary: fmt.Sprintf("Deleted %s (%d pages)", a.Path, pages), Changed: true, Pages: []string{a.Path}}
+	return Result{Text: "Deleted " + a.Path, Summary: fmt.Sprintf("Deleted %s (%d pages)", a.Path, pages), Changed: true, Pages: []string{a.Path}, Local: localTurn || wasLocal}
 }

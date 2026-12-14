@@ -12,6 +12,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
+	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
 const (
@@ -215,6 +216,12 @@ func (c *Canvas) confirmScheduleAction(ctx context.Context, action string, job s
 }
 
 func (c *Canvas) scheduleAdd(ctx context.Context, a scheduleArgs, emit Emit) Result {
+	if websearch.LocalScopeFromContext(ctx) {
+		return fail(
+			"Scheduling blocked in local-only conversation",
+			"Error: scheduled reminders and automated jobs are workspace-wide and cannot be created from local-only chats or documents.",
+		)
+	}
 	rawItems := a.Items
 	if len(rawItems) == 0 {
 		rawItems = []scheduleItemArg{a.scheduleItemArg}

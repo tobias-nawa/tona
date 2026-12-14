@@ -21,6 +21,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/sources"
+	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
 // ErrBusy is returned while another request of the notes chat is still running.
@@ -120,6 +121,9 @@ func (r *Runner) Run(ctx context.Context, page, text string, emit Emit) error {
 		meta.scope = notes.ScopeLocal
 	}
 	ctx = engine.WithScopedSessionID(ctx, NotesSessionID(page), meta.scope == notes.ScopeLocal)
+	if meta.scope == notes.ScopeLocal {
+		ctx = websearch.WithLocalScope(ctx, true)
+	}
 	user := Msg{Role: "user", Content: text, Time: time.Now().UTC()}
 	meta.stamp(&user, nil)
 	if err := r.History.Add(user); err != nil {
@@ -162,8 +166,10 @@ func (r *Runner) loop(ctx context.Context, env *Env, meta *turnMeta, emit Emit) 
 	specs := reg.Specs()
 	calls := 0
 	for step := 0; step < MaxSteps; step++ {
-		if meta.scope == notes.ScopeLocal {
+		if meta.scope == notes.ScopeLocal || (env.OpenPage != "" && env.Notes != nil && env.Notes.IsLocal(env.OpenPage)) {
+			meta.scope = notes.ScopeLocal
 			ctx = engine.WithoutSessionID(ctx)
+			ctx = websearch.WithLocalScope(ctx, true)
 		}
 		stream, err := r.Engine.ChatTools(ctx, r.messages(meta.page), specs)
 		if err != nil {
@@ -190,6 +196,7 @@ func (r *Runner) loop(ctx context.Context, env *Env, meta *turnMeta, emit Emit) 
 			}
 			if meta.scope == notes.ScopeLocal {
 				ctx = engine.WithoutSessionID(ctx)
+				ctx = websearch.WithLocalScope(ctx, true)
 			}
 		}
 	}

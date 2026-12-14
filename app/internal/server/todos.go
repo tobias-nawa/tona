@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/httpx"
@@ -382,7 +383,22 @@ func (s *api) askTodo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "engine_down", "The Tona engine is not running.")
 		return
 	}
-	s.streamTodoAnswer(w, engine.WithScopedSessionID(r.Context(), "tona-todos-"+todo.ID, false), s.buildTodoAskMessages(todo, q, body.History))
+	s.streamTodoAnswer(
+		w,
+		engine.WithScopedSessionID(r.Context(), todoAskSessionID(todo), todo.Scope == todos.ScopeLocal),
+		s.buildTodoAskMessages(todo, q, body.History),
+	)
+}
+
+func todoAskSessionID(t todos.Todo) string {
+	if t.SourceKind == todos.SourceNote || strings.HasPrefix(t.ID, "note:") {
+		if idx := strings.LastIndex(t.SourceRef, "#"); idx > 0 {
+			if norm := normalizeNotePage(t.SourceRef[:idx]); norm != "" {
+				return "tona-todos-" + agent.NotesSessionID(norm)
+			}
+		}
+	}
+	return "tona-todos-" + t.ID
 }
 
 func (s *api) buildTodoAskMessages(t todos.Todo, question string, history []todos.PlanTurn) []engine.Message {

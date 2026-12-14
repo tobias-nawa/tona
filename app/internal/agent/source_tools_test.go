@@ -232,7 +232,7 @@ func TestAttachSourceToPageBlocksChatLocalSourceOnSharedNote(t *testing.T) {
 	c := &Canvas{Notes: noteStore, Sources: srcStore, Chat: chatA}
 
 	// Attaching a chat-local source onto a shared note must fail cleanly without touching the note or recording use.
-	blocked := c.attachSourceToPage(fmt.Sprintf(`{"path":%q,"source_id":%q}`, pg.Path, localSrc.ID))
+	blocked := c.attachSourceToPage(context.Background(), fmt.Sprintf(`{"path":%q,"source_id":%q}`, pg.Path, localSrc.ID))
 	if !blocked.Failed || !strings.Contains(blocked.Text, "local to another scope") {
 		t.Fatalf("expected chat-local source attach onto shared note to fail, got %+v", blocked)
 	}
@@ -245,7 +245,7 @@ func TestAttachSourceToPageBlocksChatLocalSourceOnSharedNote(t *testing.T) {
 	}
 
 	// Attaching a shared source onto a shared note must still succeed.
-	if okRes := c.attachSourceToPage(fmt.Sprintf(`{"path":%q,"source_id":%q}`, pg.Path, sharedSrc.ID)); okRes.Failed {
+	if okRes := c.attachSourceToPage(context.Background(), fmt.Sprintf(`{"path":%q,"source_id":%q}`, pg.Path, sharedSrc.ID)); okRes.Failed {
 		t.Fatalf("expected shared source attach onto shared note to succeed, got %+v", okRes)
 	}
 	if afterOK, err := noteStore.Page(pg.Path); err != nil || !strings.Contains(afterOK.Text, sharedSrc.ID) {

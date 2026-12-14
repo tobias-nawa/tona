@@ -199,12 +199,20 @@ func (s *api) collectLocalSessions() map[string]bool {
 	}
 	if s.cfg.Notes != nil {
 		for _, p := range s.cfg.Notes.LocalPaths() {
-			blocked[agent.NotesSessionID(p)] = true
+			sid := agent.NotesSessionID(p)
+			blocked[sid] = true
+			blocked["tona-todos-"+sid] = true
 		}
 	}
 	if s.cfg.Documents != nil {
 		for _, id := range s.cfg.Documents.LocalIDs() {
 			blocked["tona-doc-"+id] = true
+			blocked["tona-todos-doc:"+id] = true
+		}
+	}
+	if s.cfg.Todos != nil {
+		for _, id := range s.cfg.Todos.LocalIDs() {
+			blocked["tona-todos-"+id] = true
 		}
 	}
 	return blocked

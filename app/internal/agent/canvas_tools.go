@@ -216,13 +216,13 @@ func (c *Canvas) registerNoteTools(reg *ToolRegistry) {
 		})
 	}
 	if c.Sources != nil {
-		reg.MustRegisterFunc(attachSourceTool(), func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
-			return c.attachSourceToPage(string(raw))
+		reg.MustRegisterFunc(attachSourceTool(), func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {
+			return c.attachSourceToPage(ctx, string(raw))
 		})
 	}
 }
 
-func (c *Canvas) attachSourceToPage(raw string) Result {
+func (c *Canvas) attachSourceToPage(ctx context.Context, raw string) Result {
 	var a struct {
 		Path     string `json:"path"`
 		SourceID string `json:"source_id"`
@@ -235,7 +235,7 @@ func (c *Canvas) attachSourceToPage(raw string) Result {
 	sid := firstNonEmptyStr(a.SourceID, a.Source, a.ID)
 	res := attachSourceToNote(attachNoteReq{
 		notes: c.Notes, sources: c.Sources, actor: notes.Actor{By: "model", Label: "Attach source from chat"},
-		owner: c.Chat, path: a.Path, sourceID: sid,
+		owner: c.Chat, path: a.Path, sourceID: sid, localTurn: websearch.LocalScopeFromContext(ctx),
 	})
 	res.Changed = false // avoid opening the chat canvas when only a note changed
 	return res
