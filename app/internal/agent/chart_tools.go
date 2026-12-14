@@ -95,24 +95,28 @@ func (c *Canvas) inspectSpreadsheet(raw string) Result {
 	if json.Unmarshal([]byte(raw), &a) != nil || strings.TrimSpace(a.Source) == "" {
 		return fail("Inspecting spreadsheet failed", "Error: give a valid JSON object with source id.")
 	}
-	wb, _, err := c.loadWorkbook(a.Source)
+	wb, _, isLocal, err := c.loadWorkbook(a.Source)
 	if err != nil {
 		return fail("Inspecting spreadsheet failed", "Error: "+err.Error())
 	}
 	if strings.TrimSpace(a.Sheet) != "" {
 		sh, err := wb.SheetByName(a.Sheet)
 		if err != nil {
-			return fail("Inspecting spreadsheet failed", "Error: "+err.Error())
+			res := fail("Inspecting spreadsheet failed", "Error: "+err.Error())
+			res.Local = isLocal
+			return res
 		}
 		single := &charts.Workbook{File: wb.File, Sheets: []charts.Sheet{*sh}}
 		return Result{
 			Text:    fmt.Sprintf("File: %s\n%s", wb.File, single.Summary(5)),
 			Summary: fmt.Sprintf("Inspected sheet %q of %s", sh.Name, wb.File),
+			Local:   isLocal,
 		}
 	}
 	return Result{
 		Text:    fmt.Sprintf("File: %s\n%s", wb.File, wb.Summary(5)),
 		Summary: fmt.Sprintf("Inspected spreadsheet %s (%d sheets)", wb.File, len(wb.Sheets)),
+		Local:   isLocal,
 	}
 }
 
@@ -124,7 +128,7 @@ func (c *Canvas) createChart(raw string) Result {
 	if strings.TrimSpace(a.Source) == "" {
 		return c.createInlineChart(a)
 	}
-	wb, sourceRef, err := c.loadWorkbook(a.Source)
+	wb, sourceRef, isLocal, err := c.loadWorkbook(a.Source)
 	if err != nil {
 		return fail("Creating chart failed", "Error: "+err.Error())
 	}
@@ -143,7 +147,9 @@ func (c *Canvas) createChart(raw string) Result {
 	}
 	computed, err := charts.Compute(wb, spec)
 	if err != nil {
-		return fail("Creating chart failed", "Error: "+err.Error())
+		res := fail("Creating chart failed", "Error: "+err.Error())
+		res.Local = isLocal
+		return res
 	}
 	title := strings.TrimSpace(a.Title)
 	if title == "" {
@@ -156,12 +162,15 @@ func (c *Canvas) createChart(raw string) Result {
 	}
 	w, err := c.Store.Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Source: srcID, Chart: computed}, a.After)
 	if err != nil {
-		return canvasProblem("Adding chart", err)
+		res := canvasProblem("Adding chart", err)
+		res.Local = isLocal
+		return res
 	}
 	return Result{
 		Text:    chartToolReport("Created chart widget "+w.ID, computed),
 		Summary: fmt.Sprintf("Added %s chart %q from %s (%s)", computed.Spec.Kind, w.Title, computed.Spec.File, computed.Spec.Sheet),
 		Changed: true,
+		Local:   isLocal,
 	}
 }
 
@@ -215,14 +224,16 @@ func (c *Canvas) updateChart(raw string) Result {
 
 func (c *Canvas) updateWorkbookChart(cur canvas.Widget, a chartArgs) Result {
 	spec := mergeChartSpec(cur.Content.Chart.Spec, a)
-	wb, sourceRef, err := c.loadWorkbook(spec.Source)
+	wb, sourceRef, isLocal, err := c.loadWorkbook(spec.Source)
 	if err != nil {
 		return fail("Updating chart failed", "Error: "+err.Error())
 	}
 	spec.Source = sourceRef
 	computed, err := charts.Compute(wb, spec)
 	if err != nil {
-		return fail("Updating chart failed", "Error: "+err.Error())
+		res := fail("Updating chart failed", "Error: "+err.Error())
+		res.Local = isLocal
+		return res
 	}
 	title := cur.Title
 	if strings.TrimSpace(a.Title) != "" {
@@ -236,17 +247,21 @@ func (c *Canvas) updateWorkbookChart(cur canvas.Widget, a chartArgs) Result {
 	next := canvas.Content{Source: srcID, Chart: computed}
 	w, err := c.Store.Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
 	if err != nil {
-		return canvasProblem("Updating chart", err)
+		res := canvasProblem("Updating chart", err)
+		res.Local = isLocal
+		return res
 	}
 	return Result{
 		Text:    chartToolReport(fmt.Sprintf("Updated chart widget %s (v%d)", w.ID, w.Rev), computed),
 		Summary: fmt.Sprintf("Updated chart %q (v%d)", w.Title, w.Rev),
 		Changed: true,
+		Local:   isLocal,
 	}
 }
 
 func (c *Canvas) updateInlineChart(cur canvas.Widget, a chartArgs) Result {
 	prev := cur.Content.Chart
+	isLocal := c.sourceRefIsLocal(cur.Content.Source) || c.sourceRefIsLocal(prev.Spec.Source)
 	spec := mergeChartSpec(prev.Spec, a)
 	cats := prev.Categories
 	if len(a.Categories) > 0 {
@@ -272,17 +287,22 @@ func (c *Canvas) updateInlineChart(cur canvas.Widget, a chartArgs) Result {
 		Unit:       spec.Unit,
 	})
 	if err != nil {
-		return fail("Updating chart failed", "Error: "+err.Error())
+		res := fail("Updating chart failed", "Error: "+err.Error())
+		res.Local = isLocal
+		return res
 	}
 	next := canvas.Content{Chart: computed}
 	w, err := c.Store.Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
 	if err != nil {
-		return canvasProblem("Updating chart", err)
+		res := canvasProblem("Updating chart", err)
+		res.Local = isLocal
+		return res
 	}
 	return Result{
 		Text:    chartToolReport(fmt.Sprintf("Updated chart widget %s (v%d)", w.ID, w.Rev), computed),
 		Summary: fmt.Sprintf("Updated chart %q (v%d)", w.Title, w.Rev),
 		Changed: true,
+		Local:   isLocal,
 	}
 }
 
@@ -322,10 +342,35 @@ func mergeChartSpec(base charts.Spec, a chartArgs) charts.Spec {
 	return base
 }
 
-func (c *Canvas) loadWorkbook(sourceRef string) (*charts.Workbook, string, error) {
+func (c *Canvas) sourceRefIsLocal(sourceRef string) bool {
 	ref := strings.TrimSpace(sourceRef)
 	if ref == "" {
-		return nil, "", fmt.Errorf("source id is required")
+		return false
+	}
+	if docID, isDoc := strings.CutPrefix(ref, "doc:"); isDoc {
+		if c.Documents == nil {
+			return false
+		}
+		doc, err := c.Documents.Get(docID)
+		return err == nil && doc.IsLocal()
+	}
+	if c.Sources != nil {
+		if src, err := c.Sources.Get(ref); err == nil {
+			return src.IsLocal()
+		}
+	}
+	if c.Documents != nil {
+		if doc, err := c.Documents.Get(ref); err == nil {
+			return doc.IsLocal()
+		}
+	}
+	return false
+}
+
+func (c *Canvas) loadWorkbook(sourceRef string) (*charts.Workbook, string, bool, error) {
+	ref := strings.TrimSpace(sourceRef)
+	if ref == "" {
+		return nil, "", false, fmt.Errorf("source id is required")
 	}
 	if docID, isDoc := strings.CutPrefix(ref, "doc:"); isDoc {
 		return c.loadDocumentWorkbook(docID)
@@ -334,40 +379,40 @@ func (c *Canvas) loadWorkbook(sourceRef string) (*charts.Workbook, string, error
 		if f, src, err := c.Sources.Original(ref); err == nil {
 			defer f.Close()
 			if !src.VisibleTo(c.Chat) {
-				return nil, "", fmt.Errorf("spreadsheet source %q is restricted to another chat", ref)
+				return nil, "", false, fmt.Errorf("spreadsheet source %q is restricted to another chat", ref)
 			}
 			data, rerr := io.ReadAll(io.LimitReader(f, sources.MaxFileBytes+1))
 			if rerr != nil {
-				return nil, "", rerr
+				return nil, "", false, rerr
 			}
 			wb, perr := charts.ParseWorkbook(src.Name, data)
-			return wb, src.ID, perr
+			return wb, src.ID, src.IsLocal(), perr
 		}
 	}
 	if c.Documents != nil {
-		if wb, norm, err := c.loadDocumentWorkbook(ref); err == nil {
-			return wb, norm, nil
+		if wb, norm, isLocal, err := c.loadDocumentWorkbook(ref); err == nil {
+			return wb, norm, isLocal, nil
 		}
 	}
-	return nil, "", fmt.Errorf("spreadsheet source %q not found; use list_sources to find source ids", ref)
+	return nil, "", false, fmt.Errorf("spreadsheet source %q not found; use list_sources to find source ids", ref)
 }
 
-func (c *Canvas) loadDocumentWorkbook(docID string) (*charts.Workbook, string, error) {
+func (c *Canvas) loadDocumentWorkbook(docID string) (*charts.Workbook, string, bool, error) {
 	if c.Documents == nil {
-		return nil, "", fmt.Errorf("documents store is not configured")
+		return nil, "", false, fmt.Errorf("documents store is not configured")
 	}
 	data, doc, err := c.Documents.FileBytes(docID)
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
 	if !doc.VisibleTo(c.Chat) {
-		return nil, "", fmt.Errorf("document %q is restricted to another chat", docID)
+		return nil, "", false, fmt.Errorf("document %q is restricted to another chat", docID)
 	}
 	wb, err := charts.ParseWorkbook(doc.OrigName, data)
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
-	return wb, "doc:" + doc.ID, nil
+	return wb, "doc:" + doc.ID, doc.IsLocal(), nil
 }
 
 func chartToolReport(headline string, computed *charts.Computed) string {

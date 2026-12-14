@@ -95,6 +95,7 @@ type QueryResult struct {
 	Citations []QueryCitation  `json:"citations"`
 	Table     *CanvasTable     `json:"table,omitempty"`
 	Summary   string           `json:"summary"`
+	HasLocal  bool             `json:"-"`
 }
 
 // TextHit is one full-text search hit over indexed document pages (#281).

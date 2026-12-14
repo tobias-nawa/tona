@@ -289,6 +289,14 @@ func (c *Canvas) sourceAllowed(id string) bool {
 	return src.VisibleTo(c.Chat)
 }
 
+func (c *Canvas) sourceIsLocal(id string) bool {
+	if id == "" || c.Sources == nil {
+		return false
+	}
+	src, err := c.Sources.Get(id)
+	return err == nil && src.IsLocal()
+}
+
 func (c *Canvas) add(typ string, a canvasArgs) Result {
 	if !c.sourceAllowed(a.Source) {
 		return fail("Adding "+typeNames[typ]+" failed: source not available in this chat", "Error: that source does not exist or is restricted to another chat")
@@ -297,7 +305,12 @@ func (c *Canvas) add(typ string, a canvasArgs) Result {
 	if err != nil {
 		return canvasProblem("Adding "+typeNames[typ], err)
 	}
-	return Result{Text: "Added widget " + w.ID, Summary: fmt.Sprintf("Added %s %q to the canvas", typeNames[typ], w.Title), Changed: true}
+	return Result{
+		Text:    "Added widget " + w.ID,
+		Summary: fmt.Sprintf("Added %s %q to the canvas", typeNames[typ], w.Title),
+		Changed: true,
+		Local:   c.sourceIsLocal(a.Source),
+	}
 }
 
 func (c *Canvas) edit(a canvasArgs) Result {
@@ -313,7 +326,12 @@ func (c *Canvas) edit(a canvasArgs) Result {
 	if err != nil {
 		return canvasProblem("Changing a widget", err)
 	}
-	return Result{Text: "Changed widget " + w.ID, Summary: fmt.Sprintf("Changed %q on the canvas", w.Title), Changed: true}
+	return Result{
+		Text:    "Changed widget " + w.ID,
+		Summary: fmt.Sprintf("Changed %q on the canvas", w.Title),
+		Changed: true,
+		Local:   c.sourceIsLocal(a.Source) || c.sourceIsLocal(w.Content.Source),
+	}
 }
 
 // merge fills what the call left out from the current widget, so a change to the caption keeps the source. When the
