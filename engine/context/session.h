@@ -144,10 +144,13 @@ public:
     bool store_summary(uint64_t id, uint64_t key, SectionSummary sm, const std::string& raw_diff,
                        size_t ledger_cap = 8000);
 
-    // Read-only snapshot of every active session's ledger (ordered most recently updated first).
-    std::vector<LedgerSessionSnapshot> ledger_sessions() const;
+    // Read-only snapshot of active sessions' ledgers (ordered most recently updated first).
+    // When `tenant_filter` is set, returns only sessions owned by that tenant_hash.
+    std::vector<LedgerSessionSnapshot> ledger_sessions(std::optional<uint64_t> tenant_filter = std::nullopt) const;
     // User-driven ledger mutation ("pin", "unpin", "forget") across live sessions and 0600 persisted sessions (#74).
-    MutateResult mutate_ledger_item(std::string_view session_id, const std::string& item_id, LedgerAction action);
+    // When `expected_tenant` is set, rejects cross-tenant sessions as not found (never leaking existence).
+    MutateResult mutate_ledger_item(std::string_view session_id, const std::string& item_id, LedgerAction action,
+                                    std::optional<uint64_t> expected_tenant = std::nullopt);
     std::shared_ptr<PersistStore> persist_store() const { return persist_; }
 
     void clear();

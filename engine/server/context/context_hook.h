@@ -12,6 +12,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include "context/compactor.h"
@@ -46,6 +47,9 @@ struct ContextSettings {
     // _MAX_SESSIONS, _STEP_TOKENS, _IDLE_S, _RANK, _SUMMARIES, _RECALL, _MASK_TOOLS, _PERSIST, _CACHE_DIR.
     static ContextSettings from_env(int64_t n_ctx);
 };
+
+// Derives the domain-separated Lookback tenant hash from HTTP auth headers (x-api-key / Bearer) and optional user ID.
+uint64_t tenant_hash_for_request(const httplib::Request& req, std::string_view user_id = {});
 
 // Derives Lookback tenant/session isolation scope from HTTP auth/session headers and OpenAI/Anthropic body fields.
 context::SessionScope session_scope_from_request(const httplib::Request& req, const json& body, bool openai_format);

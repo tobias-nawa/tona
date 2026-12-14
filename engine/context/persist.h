@@ -41,8 +41,9 @@ public:
     bool load(uint64_t session_fp, std::unordered_map<uint64_t, SectionSummary>& summaries, Ledger& ledger,
               std::optional<uint64_t> expected_tenant = std::nullopt, uint64_t* out_tenant = nullptr) const;
 
-    // Loads all non-expired persisted ledgers in dir_ (for read-only inspection via /tona/v1/context/ledger).
-    std::vector<PersistedLedgerSession> load_all_ledgers() const;
+    // Loads non-expired persisted ledgers in dir_ (for read-only inspection via /tona/v1/context/ledger).
+    // When `expected_tenant` is set, includes only files owned by that tenant_hash.
+    std::vector<PersistedLedgerSession> load_all_ledgers(std::optional<uint64_t> expected_tenant = std::nullopt) const;
 
     // Atomically persists compact summaries and ledger for `session_fp` with 0600 permissions and enforces TTL/LRU.
     bool save(uint64_t session_fp, const std::unordered_map<uint64_t, SectionSummary>& summaries, const Ledger& ledger,

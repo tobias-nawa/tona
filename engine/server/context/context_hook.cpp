@@ -145,11 +145,15 @@ ContextSettings ContextSettings::from_env(int64_t n_ctx) {
     return s;
 }
 
+uint64_t tenant_hash_for_request(const httplib::Request& req, std::string_view user_id) {
+    const std::string api_token = extract_auth_credential(req);
+    const std::string trimmed_user = trim_ascii(user_id);
+    return hash_tenant_identity(api_token, trimmed_user);
+}
+
 context::SessionScope session_scope_from_request(const httplib::Request& req, const json& body, bool openai_format) {
     context::SessionScope scope;
-    const std::string api_token = extract_auth_credential(req);
-    const std::string user_id = extract_user_id(body, openai_format);
-    scope.tenant_hash = hash_tenant_identity(api_token, user_id);
+    scope.tenant_hash = tenant_hash_for_request(req, extract_user_id(body, openai_format));
 
     std::string session = trim_ascii(extract_session_header(req));
     if (session.empty() && openai_format && body.is_object() && body.contains("prompt_cache_key") &&

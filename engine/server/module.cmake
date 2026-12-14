@@ -349,6 +349,7 @@ tona_unit_test(context_hook
 target_link_options(test_context_hook PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(tona_v1
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_tona_v1.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tests/test_tona_v1_ledger_tenant.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/ledger_export.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/routes_v1.cpp

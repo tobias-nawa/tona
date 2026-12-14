@@ -335,7 +335,9 @@ void handle_v1_context_ledger(ServerContext& ctx, const httplib::Request& req, h
     const bool include_persisted =
         req.has_param("include_persisted") && truthy(req.get_param_value("include_persisted"));
     const std::string status_f = req.has_param("status") ? req.get_param_value("status") : std::string{};
-    const json out = export_ledger_json(ctx.context.get(), include_persisted, status_f);
+    const std::string user_id = req.has_param("user") ? req.get_param_value("user") : std::string{};
+    const uint64_t caller_tenant = tenant_hash_for_request(req, user_id);
+    const json out = export_ledger_json(ctx.context.get(), include_persisted, status_f, caller_tenant);
     res.set_content(out.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
 }
 
@@ -379,7 +381,9 @@ void handle_v1_context_ledger_item(ServerContext& ctx, const httplib::Request& r
                            {"error", "invalid_request"},
                            {"message", "session, id, and action (pin, unpin, or forget) are required"}});
     }
-    const context::MutateResult mr = ctx.context->store().mutate_ledger_item(session, id, action);
+    const std::string user_id = json_string_field(body, "user");
+    const uint64_t caller_tenant = tenant_hash_for_request(req, user_id);
+    const context::MutateResult mr = ctx.context->store().mutate_ledger_item(session, id, action, caller_tenant);
     if (!mr.session_found) {
         return send_error(res, 404,
                           {{"api_version", kApiVersion}, {"error", "session_not_found"}, {"session", session}});

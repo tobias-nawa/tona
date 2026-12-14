@@ -26,8 +26,13 @@ struct PromptIds {
     std::vector<vision::ImageSpan> spans;
 };
 
-// Throws std::invalid_argument when the pieces name an image and the model has no tower (HTTP 400)
+// Hard cap on encoded prompt tokens per request (~16 MiB of int32_t ids) to prevent memory amplification before
+// route-level max_ctx checks and on /v1/messages/count_tokens.
+inline constexpr size_t kMaxPromptTokens = 4'194'304;
+
+// Throws std::invalid_argument when pieces name an image without a loaded tower, when image spans exceed
+// min(q.images.size(), kMaxRequestImages), or when encoded tokens exceed max_tokens (HTTP 400).
 PromptIds encode_prompt(const Tokenizer& tok, const std::vector<ChatPiece>& pieces, const Request& q,
-                        const VisionSetup* vision);
+                        const VisionSetup* vision, size_t max_tokens = kMaxPromptTokens);
 
 }  // namespace tona::server

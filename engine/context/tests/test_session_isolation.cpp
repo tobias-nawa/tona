@@ -437,6 +437,38 @@ void test_set_recalled_rejects_stale_rewind() {
     CHECK(store.observe(diverged, rough_tokens, scope).recalled.text == "Recalled billing context");
 }
 
+void test_ledger_list_and_mutate_tenant_isolation() {
+    TempCacheDir tmp("ledger_tenant");
+    auto persist = std::make_shared<PersistStore>(PersistConfig{true, tmp.path});
+    const SessionScope ta{0x1111222233334444ULL, "sess-a"};
+    const SessionScope tb{0x9999aaaabbbbccccULL, "sess-b"};
+    std::string sid_a, item_a;
+    {
+        SessionStore store(16, 20, 4 << 20, persist);
+        (void)store.observe(make_secret_convo("tenant_a_secret.key"), rough_tokens, ta);
+        (void)store.observe(make_secret_convo("tenant_b_public.cfg"), rough_tokens, tb);
+        const auto la = store.ledger_sessions(ta.tenant_hash);
+        const auto lb = store.ledger_sessions(tb.tenant_hash);
+        CHECK(la.size() == 1 && lb.size() == 1 && la[0].fingerprint != lb[0].fingerprint);
+        CHECK(!la[0].ledger.items().empty() && !lb[0].ledger.items().empty());
+        char hex_a[17], hex_b[17];
+        std::snprintf(hex_a, sizeof(hex_a), "%016llx", static_cast<unsigned long long>(la[0].fingerprint));
+        std::snprintf(hex_b, sizeof(hex_b), "%016llx", static_cast<unsigned long long>(lb[0].fingerprint));
+        sid_a = hex_a;
+        item_a = la[0].ledger.items().front().id;
+        const std::string num_a = "session-" + std::to_string(la[0].id);
+        CHECK(!store.mutate_ledger_item(sid_a, item_a, LedgerAction::Forget, tb.tenant_hash).session_found);
+        CHECK(!store.mutate_ledger_item(num_a, item_a, LedgerAction::Pin, tb.tenant_hash).session_found);
+        CHECK(store.mutate_ledger_item(sid_a, item_a, LedgerAction::Pin, ta.tenant_hash).ok);
+        CHECK(store.mutate_ledger_item(hex_b, lb[0].ledger.items().front().id, LedgerAction::Pin, tb.tenant_hash).ok);
+    }
+    CHECK(persist->load_all_ledgers(ta.tenant_hash).size() == 1);
+    CHECK(persist->load_all_ledgers(tb.tenant_hash).size() == 1);
+    SessionStore cold(16, 20, 4 << 20, persist);
+    CHECK(!cold.mutate_ledger_item(sid_a, item_a, LedgerAction::Forget, tb.tenant_hash).session_found);
+    CHECK(cold.mutate_ledger_item(sid_a, item_a, LedgerAction::Forget, ta.tenant_hash).ok);
+}
+
 }  // namespace
 
 int main() {
@@ -448,6 +480,7 @@ int main() {
         test_concurrent_sessions_observe_latency();
         test_set_frozen_rejects_stale_rewind_and_prunes_terms();
         test_set_recalled_rejects_stale_rewind();
+        test_ledger_list_and_mutate_tenant_isolation();
         std::puts("test_session_isolation: all checks passed");
         return 0;
     } catch (const std::exception& e) {

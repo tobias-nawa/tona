@@ -9,7 +9,7 @@ namespace tona::server {
 namespace {
 
 // Adds one content block to cur; tool results become their own "tool" messages
-void add_block(Request& q, Message& cur, const json& b) {
+void add_block(Request& q, Message& cur, const json& b, bool& after_image) {
     const std::string t = b.value("type", "");
     if (t == "tool_result") {
         ImageSink sink{&q.images};
@@ -18,22 +18,27 @@ void add_block(Request& q, Message& cur, const json& b) {
         q.msgs.push_back({"tool", s, "", {}, b.value("tool_use_id", "")});
     } else if (t == "text") {
         // No line break after an image mark: the chat template joins an image and the text after it directly
-        cur.content += (cur.content.empty() || cur.content.back() == '\x1f' ? "" : "\n") + b.value("text", "");
+        if (!cur.content.empty() && !after_image) cur.content += '\n';
+        cur.content += escape_image_marks(b.value("text", ""));
+        after_image = false;
     } else if (t == "thinking") {
-        cur.reasoning += b.value("thinking", "");
+        cur.reasoning += escape_image_marks(b.value("thinking", ""));
     } else if (t == "tool_use") {
         cur.calls.push_back({b.value("id", ""), b.value("name", ""), b.value("input", json::object())});
     } else if (t == "image") {
         ImageSink sink{&q.images};
         cur.content += add_image(sink, b);
+        after_image = true;
     } else if (t == "document") {
         cur.content += (cur.content.empty() ? "" : "\n") + std::string("[attachment omitted]");
+        after_image = false;
     }
 }
 
 void add_blocks(Request& q, const std::string& role, const json& c) {
     Message cur{role, "", "", {}};
-    for (const auto& b : c) add_block(q, cur, b);
+    bool after_image = false;
+    for (const auto& b : c) add_block(q, cur, b, after_image);
     if ((!cur.content.empty() || !cur.reasoning.empty() || !cur.calls.empty() || role == "assistant") &&
         (!(role == "user" && cur.content.empty())))
         q.msgs.push_back(std::move(cur));
@@ -50,14 +55,14 @@ void read_system(Request& q, const json& r) {
     if (!r.contains("system")) return;
     const json& sys = r["system"];
     if (!sys.is_array()) {
-        q.msgs.push_back({"system", text_of(sys), "", {}});
+        q.msgs.push_back({"system", escape_image_marks(text_of(sys)), "", {}});
         return;
     }
     json kept = json::array();
     for (const auto& b : sys)
         if (!is_billing_header(b)) kept.push_back(b);
     if (kept.empty() && !sys.empty()) return;  // only the header: same as no system prompt
-    q.msgs.push_back({"system", text_of(kept), "", {}});
+    q.msgs.push_back({"system", escape_image_marks(text_of(kept)), "", {}});
 }
 
 void read_messages(Request& q, const json& r) {
@@ -67,11 +72,11 @@ void read_messages(Request& q, const json& r) {
         const json& c = m.at("content");
         // The template has no system messages in the middle of the history (Claude Code sends them)
         if (role == "system") {
-            add_system_message(q.msgs, text_of(c));
+            add_system_message(q.msgs, escape_image_marks(text_of(c)));
             continue;
         }
         if (c.is_string())
-            q.msgs.push_back({role, c.get<std::string>(), "", {}});
+            q.msgs.push_back({role, escape_image_marks(c.get<std::string>()), "", {}});
         else
             add_blocks(q, role, c);
     }
