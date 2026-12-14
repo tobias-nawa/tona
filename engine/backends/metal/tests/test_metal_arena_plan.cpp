@@ -19,7 +19,10 @@ namespace {
 using tona::metal::arena_alloc_staging;
 using tona::metal::ArenaPlan;
 using tona::metal::ArenaPlanInput;
+using tona::metal::PieceWindow;
 using tona::metal::plan_arena;
+using tona::metal::plan_drop_cache_end;
+using tona::metal::plan_piece_window;
 using tona::metal::nh::DF_BMAX;
 using tona::metal::nh::read_metal_dflash_hparams;
 using tona::metal::nh::read_metal_lilicorr_params;
@@ -145,6 +148,71 @@ void test_staging_alloc_bounds() {
     EXPECT(throws([&] { (void)arena_alloc_staging(zero, 1000, 0, 256); }));
 }
 
+void test_piece_window_clamping() {
+    constexpr uint64_t kPage = 16384;
+    const auto mslot_for = [](uint64_t expert_bytes) { return ((expert_bytes + kPage - 1) / kPage) * kPage + kPage; };
+
+    // Non-page-aligned shard where the final expert ends at EOF (file_size % 16384 != 0).
+    constexpr uint64_t kUnalignedEof = 3 * kPage + 848;  // 50000
+    constexpr uint64_t kExpertBytes = 10000;
+    constexpr uint64_t kAtEof = kUnalignedEof - kExpertBytes;
+    const PieceWindow eof = plan_piece_window(kAtEof, kExpertBytes, kPage, kUnalignedEof);
+    EXPECT(eof.file_at == 2 * kPage && eof.file_at % kPage == 0);
+    EXPECT(eof.file_at + eof.bytes == kUnalignedEof);
+    EXPECT(eof.skew == kAtEof - eof.file_at);
+    EXPECT(eof.bytes >= eof.skew + kExpertBytes);
+    EXPECT(eof.bytes <= mslot_for(kExpertBytes));
+
+    // Expert ending within < kPage of non-page-aligned EOF clamps to file_size.
+    const PieceWindow near_eof = plan_piece_window(kAtEof, 9500, kPage, kUnalignedEof);
+    EXPECT(near_eof.file_at == 2 * kPage && near_eof.file_at + near_eof.bytes == kUnalignedEof);
+    EXPECT(near_eof.bytes >= near_eof.skew + 9500 && near_eof.bytes <= mslot_for(9500));
+
+    // Sub-page shard clamps to file_size without exceeding mslot.
+    const PieceWindow sub = plan_piece_window(1024, 3072, kPage, 4096);
+    EXPECT(sub.file_at == 0 && sub.bytes == 4096 && sub.skew == 1024);
+    EXPECT(sub.bytes <= mslot_for(3072));
+
+    // Page-aligned EOF and mid-file experts keep the unchanged full page-rounded window.
+    const PieceWindow aligned = plan_piece_window(40000, 4 * kPage - 40000, kPage, 4 * kPage);
+    EXPECT(aligned.file_at == 2 * kPage && aligned.bytes == 2 * kPage && aligned.skew == 40000 - 2 * kPage);
+    const PieceWindow mid = plan_piece_window(40000, kExpertBytes, kPage, 8 * kPage);
+    EXPECT(mid.file_at == 2 * kPage && mid.bytes == 2 * kPage && mid.skew == 40000 - 2 * kPage);
+
+    // Near UINT64_MAX must not overflow when rounding up.
+    constexpr uint64_t kMax = std::numeric_limits<uint64_t>::max();
+    const PieceWindow hi = plan_piece_window(kMax - 100, 100, kPage, kMax);
+    EXPECT(hi.file_at % kPage == 0 && hi.file_at + hi.bytes == kMax && hi.skew + 100 == hi.bytes);
+
+    // Out-of-bounds or invalid page size throws.
+    EXPECT(throws([&] { (void)plan_piece_window(0, 100, 0, 1000); }));
+    EXPECT(throws([&] { (void)plan_piece_window(1001, 0, kPage, 1000); }));
+    EXPECT(throws([&] { (void)plan_piece_window(900, 101, kPage, 1000); }));
+    EXPECT(throws([&] { (void)plan_piece_window(kMax - 10, 20, kPage, kMax); }));
+}
+
+void test_drop_cache_end() {
+    constexpr uint64_t kPage = 16384;
+    // Sub-page EOF window: no inner whole page, zero unsigned underflow.
+    EXPECT(plan_drop_cache_end(0, 4096, kPage) == 0);
+    // Single-page windows at offset 0 and at a non-zero page exclude the single (possibly shared) page.
+    EXPECT(plan_drop_cache_end(0, kPage, kPage) == 0);
+    EXPECT(plan_drop_cache_end(2 * kPage, kPage, kPage) == 2 * kPage);
+    // Multi-page page-aligned window excludes the final page.
+    EXPECT(plan_drop_cache_end(2 * kPage, 3 * kPage, kPage) == 4 * kPage);
+    // Multi-page clamped non-page-aligned EOF window stays page-aligned and excludes the partial final page.
+    const uint64_t eof_end = plan_drop_cache_end(2 * kPage, kPage + 848, kPage);
+    EXPECT(eof_end == 3 * kPage && eof_end % kPage == 0);
+    // Two-page partial window from offset 0 drops only page 0.
+    EXPECT(plan_drop_cache_end(0, kPage + 3616, kPage) == kPage);
+    // Partial final page at non-zero page excludes that page cleanly.
+    EXPECT(plan_drop_cache_end(3 * kPage, 848, kPage) == 3 * kPage);
+    // Degenerate inputs return 0 without overflow or division by zero.
+    EXPECT(plan_drop_cache_end(0, 100, 0) == 0);
+    EXPECT(plan_drop_cache_end(2 * kPage, 0, kPage) == 0);
+    EXPECT(plan_drop_cache_end(std::numeric_limits<uint64_t>::max() - 10, 20, kPage) == 0);
+}
+
 void kv_u64(GgufWriter& w, const std::string& k, uint64_t v) {
     w.str(k);
     w.put<uint32_t>(10);  // GGUF_TYPE_UINT64
@@ -251,6 +319,8 @@ int main() {
         test_concentrated_tail_and_heterogeneous();
         test_tiny_budget_and_all_cold();
         test_staging_alloc_bounds();
+        test_piece_window_clamping();
+        test_drop_cache_end();
         test_metal_dflash_hparams_validation(dir);
         test_metal_lilicorr_hparams_validation(dir);
     });

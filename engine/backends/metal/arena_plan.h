@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -130,6 +131,38 @@ inline uint64_t arena_alloc_staging(uint64_t& staging, uint64_t staging_base, ui
     const uint64_t slot = staging;
     staging += span;
     return slot;
+}
+
+struct PieceWindow {
+    uint64_t file_at = 0;  // page-aligned start in the shard
+    uint64_t bytes = 0;    // read length, page-rounded except when clamped to shard EOF
+    uint64_t skew = 0;     // expert start offset inside [file_at, file_at + bytes)
+};
+
+// Plans the page-aligned pread window for one expert matrix inside a shard of `file_size` bytes.
+// Clamps the rounded-up end to `file_size` so non-page-aligned shards do not read past EOF.
+inline PieceWindow plan_piece_window(uint64_t at, uint64_t expert_bytes, uint64_t page, uint64_t file_size) {
+    if (page == 0) throw std::runtime_error("Metal arena: invalid page size");
+    if (at > file_size || expert_bytes > file_size - at)
+        throw std::runtime_error("Metal arena: expert slice exceeds shard size");
+    const uint64_t file_at = (at / page) * page;
+    const uint64_t raw_end = at + expert_bytes;
+    const uint64_t rem = raw_end % page;
+    uint64_t rounded_end = raw_end;
+    if (rem != 0) {
+        const uint64_t pad = page - rem;
+        rounded_end = pad > std::numeric_limits<uint64_t>::max() - raw_end ? file_size : raw_end + pad;
+    }
+    const uint64_t end = std::min(rounded_end, file_size);
+    return {file_at, end - file_at, at - file_at};
+}
+
+// Exclusive page-aligned end of the inner whole-page range to invalidate with msync(MS_INVALIDATE).
+// Excludes the final (possibly partial or shared) page without unsigned underflow.
+inline uint64_t plan_drop_cache_end(uint64_t file_at, uint64_t bytes, uint64_t page) {
+    if (page == 0 || bytes == 0 || bytes > std::numeric_limits<uint64_t>::max() - file_at) return 0;
+    const uint64_t end_excl = file_at + bytes;
+    return end_excl > page ? ((end_excl - 1) / page) * page : 0;
 }
 
 }  // namespace tona::metal

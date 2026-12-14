@@ -5,11 +5,13 @@
 #include <dispatch/dispatch.h>
 #include <fcntl.h>
 #include <mach/mach.h>
+#include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -46,6 +48,12 @@ ScopedFd open_nocache(const std::string& path) {
     fcntl(fd.get(), F_NOCACHE, 1);
     fcntl(fd.get(), F_RDAHEAD, 0);
     return fd;
+}
+
+uint64_t file_size_of(int fd, const std::string& path) {
+    struct stat st{};
+    if (fstat(fd, &st) != 0 || st.st_size < 0) throw std::runtime_error("Metal arena: cannot stat " + path);
+    return (uint64_t)st.st_size;
 }
 
 }  // namespace
@@ -91,7 +99,12 @@ Arena::Arena(Device& dev, const Qwen4ExpModel& m, int64_t budget, std::vector<ui
     : budget_(budget), profile_(std::move(profile)), layers_(m.hp().n_layer), experts_(m.hp().n_expert) {
     const Gguf& g = m.gguf();
     fds_.reserve((size_t)g.files());
-    for (int f = 0; f < g.files(); f++) fds_.push_back(open_nocache(g.file_path(f)));
+    std::vector<uint64_t> file_sizes;
+    file_sizes.reserve((size_t)g.files());
+    for (int f = 0; f < g.files(); f++) {
+        fds_.push_back(open_nocache(g.file_path(f)));
+        file_sizes.push_back(file_size_of(fds_.back().get(), g.file_path(f)));
+    }
     const auto page = (uint64_t)getpagesize();
     pieces_.resize((size_t)layers_ * 3 * experts_);
     span_.assign(layers_, 0);
@@ -107,11 +120,12 @@ Arena::Arena(Device& dev, const Qwen4ExpModel& m, int64_t budget, std::vector<ui
             span_[l] += mslot_[(size_t)l * 3 + k];
             for (uint32_t e = 0; e < experts_; e++) {
                 const uint64_t at = g.file_offset(*ts[k]) + (uint64_t)e * s.expert_bytes;
+                const PieceWindow w = plan_piece_window(at, s.expert_bytes, page, file_sizes[(size_t)ts[k]->file]);
                 ExpertPiece& p = pieces_[((size_t)l * 3 + k) * experts_ + e];
                 p.fd = fds_[ts[k]->file].get();
-                p.file_at = at / page * page;
-                p.bytes = round_up(at + s.expert_bytes, page) - p.file_at;
-                p.skew = at - p.file_at;
+                p.file_at = w.file_at;
+                p.bytes = w.bytes;
+                p.skew = w.skew;
             }
         }
     }
@@ -413,6 +427,7 @@ void Arena::read_pieces(const Jobs& jobs) {
       uint8_t* dst = list[i].second;
       for (uint64_t done = 0; done < p.bytes;) {
           const ssize_t r = pread(p.fd, dst + done, p.bytes - done, (off_t)(p.file_at + done));
+          if (r < 0 && errno == EINTR) continue;
           if (r <= 0) {
               failed->store(1);
               return;
