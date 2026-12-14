@@ -34,6 +34,12 @@ func TestMandatoryLabelABI(t *testing.T) {
 		t.Fatalf("sizeof(tokenMandatoryLabel) = %d, want 16", got)
 	}
 	buf := untrustedMandatoryLabel()
+	if buf == nil {
+		t.Fatal("untrustedMandatoryLabel returned nil")
+	}
+	if got, want := unsafe.Offsetof(buf.Sid), unsafe.Sizeof(buf.Label); got != want {
+		t.Fatalf("offsetof(mandatoryLabelBuf.Sid) = %d, want %d", got, want)
+	}
 	if buf.Label.Label.Sid != &buf.Sid || buf.Label.Label.Attributes != seGroupIntegrity {
 		t.Fatalf("unexpected mandatory label: %+v", buf)
 	}
