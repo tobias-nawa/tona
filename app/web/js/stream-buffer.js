@@ -372,6 +372,7 @@ export function newStreamState(fields, thinkLabels, onScroll) {
     lastMdRender: 0,
     mdTimer: 0,
     keepCard: false,
+    errored: false,
     thinkStart: 0,
     thinkDone: false,
     coalescer: null,

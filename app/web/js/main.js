@@ -62,19 +62,19 @@ const router = createRouter({
   onAfterSection: () => shell.syncRail(),
 });
 
-const screen = (name) => router.setScreen(name);
+const screen = (name, expectedSection = "") => router.setScreen(name, expectedSection);
 const nav = (target) => router.navigate(target);
 const emit = (event, detail) => router.emit(event, detail);
 
 const shell = new ShellChrome({
   onOpenScheduled: () => nav({ section: "scheduled" }),
   onOpenSettings: () => nav({ section: "settings" }),
-  onPhoneMenu: () => screen("list"),
+  onPhoneMenu: () => screen("list", "chats"),
   onOpenCanvasSheet: () => canvas.draw(),
 });
 
 const list = new ChatList((id) => nav({ section: "chats", id }));
-const notes = new Notes(screen, (file) => nav({ section: "audio", file }));
+const notes = new Notes(router.screenFor("notes"), (file) => nav({ section: "audio", file }));
 const canvas = new Canvas({
   onOpen: () => emit("canvas:open"),
   onCountChange: (n) => emit("canvas:count", n),
@@ -86,12 +86,12 @@ const canvas = new Canvas({
     }
   },
 });
-const docs = new Documents(screen, async (chatId) => {
+const docs = new Documents(router.screenFor("documents"), async (chatId) => {
   const { chats } = await api.chats();
   list.set(chats);
   await nav({ section: "chats", id: chatId });
 });
-const sources = new Sources(screen);
+const sources = new Sources(router.screenFor("sources"));
 const todos = new Todos({
   openNote: (id) => nav({ section: "notes", id }),
   openDocument: (id) => nav({ section: "documents", id }),
@@ -222,18 +222,18 @@ function registerRoutes() {
     router.pickTab("todos");
     await todos.show();
   });
-  router.register("notes", async ({ id, reload = false } = {}) => {
+  router.register("notes", async ({ id, reload = false } = {}, seq) => {
     router.pickTab("notes");
     if (reload) {
       await notes.loadTree();
     } else {
       await notes.show();
     }
-    if (id) {
+    if (id && router.isNavCurrent(seq) && $("app").dataset.section === "notes") {
       await notes.open(id);
     }
   });
-  router.register("documents", async ({ id, page = null } = {}) => {
+  router.register("documents", async ({ id, page = null } = {}, seq) => {
     if (id) {
       docs.view = "all";
       docs.folder = "";
@@ -241,14 +241,14 @@ function registerRoutes() {
     }
     router.pickTab("documents");
     await docs.show();
-    if (id) {
+    if (id && router.isNavCurrent(seq) && $("app").dataset.section === "documents") {
       await docs.open(id, true, page);
     }
   });
-  router.register("sources", async ({ id } = {}) => {
+  router.register("sources", async ({ id } = {}, seq) => {
     router.pickTab("sources");
     await sources.show();
-    if (id) {
+    if (id && router.isNavCurrent(seq) && $("app").dataset.section === "sources") {
       await sources.pick(id);
     }
   });
@@ -262,7 +262,7 @@ function registerRoutes() {
   });
   router.register("audio", ({ file } = {}) => {
     router.selectTab("chats");
-    screen("chat");
+    screen("chat", "chats");
     audioPanel.openFile(file);
   });
 }
@@ -340,21 +340,35 @@ async function ensureChat() {
   }
   const seq = ++openSeq;
   openAbort?.abort();
-  openAbort = null;
+  const ac = new AbortController();
+  openAbort = ac;
   openIsReload = false;
-  const chat = await api.createChat();
-  list.upsert(chat);
-  if (seq !== openSeq) {
-    return null;
+  try {
+    const chat = await api.createChat();
+    list.upsert(chat);
+    if (seq !== openSeq) {
+      return null;
+    }
+    const canvasState = await canvas.fetch(chat.id, ac.signal);
+    if (seq !== openSeq) {
+      return null;
+    }
+    current = chat.id;
+    list.select(chat.id);
+    canvas.apply(chat.id, chat.title, canvasState);
+    view.show(chat);
+    return chat.id;
+  } catch (err) {
+    if (seq !== openSeq || err?.name === "AbortError") {
+      return null;
+    }
+    throw err;
+  } finally {
+    if (openAbort === ac) {
+      openAbort = null;
+      openIsReload = false;
+    }
   }
-  current = chat.id;
-  list.select(chat.id);
-  view.show(chat);
-  await canvas.open(chat.id, chat.title);
-  if (seq !== openSeq) {
-    return null;
-  }
-  return chat.id;
 }
 
 async function openChat(id, isReload = false) {
@@ -367,20 +381,17 @@ async function openChat(id, isReload = false) {
     view.cancelForSwitch();
   }
   try {
-    const chat = await api.chat(id, ac.signal);
+    const [chat, canvasState] = await Promise.all([api.chat(id, ac.signal), canvas.fetch(id, ac.signal)]);
     if (seq !== openSeq) {
       return;
     }
     current = id;
     list.select(id);
-    await canvas.open(id, chat.title);
-    if (seq !== openSeq) {
-      return;
-    }
+    canvas.apply(id, chat.title, canvasState);
     view.show(chat);
     if (!isReload) {
       router.selectTab("chats");
-      screen("chat");
+      screen("chat", "chats");
     }
   } catch (err) {
     if (seq !== openSeq || err?.name === "AbortError") {
@@ -407,7 +418,7 @@ function newChat() {
   view.show(null);
   view.notice("");
   router.selectTab("chats");
-  screen("chat");
+  screen("chat", "chats");
   $("input").focus();
 }
 

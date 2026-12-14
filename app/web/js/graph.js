@@ -154,9 +154,7 @@ export class KnowledgeGraph {
       this.data = { entities: [], edges: [], stats: { total: 0, edges: 0, by_kind: {} } };
     }
     if (this.selectedID && !(this.data.entities || []).some((e) => e.id === this.selectedID)) {
-      this.selectSeq += 1;
-      this.selectedID = "";
-      this.detail = null;
+      this.clearSelection();
     }
     this.render(true);
   }
@@ -165,9 +163,12 @@ export class KnowledgeGraph {
     this.notice("");
     try {
       this.data = await knowledgeApi.rebuild();
-      if (this.selectedID) {
+      if (this.selectedID && (this.data.entities || []).some((e) => e.id === this.selectedID)) {
         await this.select(this.selectedID);
       } else {
+        if (this.selectedID) {
+          this.clearSelection();
+        }
         this.render(true);
       }
     } catch (err) {
@@ -189,14 +190,32 @@ export class KnowledgeGraph {
     this.notice("");
     try {
       this.data = await knowledgeApi.reset(false);
-      this.selectSeq += 1;
-      this.selectedID = "";
-      this.detail = null;
       this.chats.clear();
+      this.clearSelection();
       this.render(true);
     } catch (err) {
       this.notice(err.message || t("knowledge.err_reset"));
     }
+  }
+
+  clearSelection() {
+    this.selectSeq += 1;
+    this.selectedID = "";
+    this.hoverID = "";
+    this.detail = null;
+    this.hideInspector();
+  }
+
+  hideInspector() {
+    const inspector = $("kg-inspector");
+    if (inspector) {
+      inspector.hidden = true;
+    }
+    $("kg-insp-title").textContent = "";
+    $("kg-insp-summary").textContent = "";
+    $("kg-insp-rels").replaceChildren();
+    $("kg-insp-sources").replaceChildren();
+    $("kg-chat-thread").replaceChildren();
   }
 
   notice(msg) {
@@ -221,7 +240,7 @@ export class KnowledgeGraph {
     const wasHidden = inspector.hidden;
     if (!nextID) {
       this.detail = null;
-      inspector.hidden = true;
+      this.hideInspector();
       this.renderComposerVisibility();
       this.syncSelectionStates();
       if (!wasHidden && this.effectiveMode() === "graph") {

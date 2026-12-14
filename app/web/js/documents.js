@@ -379,7 +379,7 @@ export class Documents {
       this.selected = res.document;
       this.renderList();
       this.detail.setDocument(res.document, res.versions || [], page, res.file_versions || []);
-      if (switchPhone) this.setScreen("document");
+      if (switchPhone && $("app")?.dataset.section === "documents") this.setScreen("document");
     } catch (err) {
       if (seq !== this.openSeq) return;
       this.notice(err.message);
@@ -483,7 +483,7 @@ export class Documents {
     if (!id || this.selected?.id === id) {
       this.openSeq += 1;
       this.selected = null;
-      if ($("app").dataset.screen === "document") this.setScreen("documents");
+      if ($("app")?.dataset.section === "documents" && $("app").dataset.screen === "document") this.setScreen("documents");
     }
     await this.refresh();
     this.showToast(t("docs.toast_deleted", { title }));

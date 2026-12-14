@@ -59,6 +59,11 @@ export class AppRouter {
     this.onAfterSection = onAfterSection;
     this.sections = new Map();
     this.navListeners = new Set();
+    this.navSeq = 0;
+  }
+
+  isNavCurrent(seq) {
+    return seq === this.navSeq;
   }
 
   on(event, handler) {
@@ -105,11 +110,17 @@ export class AppRouter {
     }
   }
 
-  setScreen(name) {
+  setScreen(name, expectedSection = "") {
     const app = this.appEl();
-    if (app) {
-      app.dataset.screen = name;
+    if (!app || (expectedSection && app.dataset.section !== expectedSection)) {
+      return false;
     }
+    app.dataset.screen = name;
+    return true;
+  }
+
+  screenFor(section) {
+    return (name) => this.setScreen(name, section);
   }
 
   setSection(name) {
@@ -128,17 +139,21 @@ export class AppRouter {
 
   pickTab(name) {
     this.selectTab(name);
-    this.setScreen(name === "chats" ? "list" : name);
+    this.setScreen(name === "chats" ? "list" : name, name);
   }
 
   async navigate(rawTarget) {
+    const seq = ++this.navSeq;
     const target = normalizeTarget(rawTarget);
     const handler = this.sections.get(target.section);
     let result;
     if (handler) {
-      result = await handler(target);
+      result = await handler(target, seq);
     } else if (this.tabs.includes(target.section)) {
       this.pickTab(target.section);
+    }
+    if (seq !== this.navSeq) {
+      return result;
     }
     for (const listener of [...this.navListeners]) {
       listener(target);

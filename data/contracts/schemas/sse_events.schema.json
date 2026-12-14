@@ -7,10 +7,84 @@
     { "$ref": "#/$defs/StartEvent" },
     { "$ref": "#/$defs/DeltaEvent" },
     { "$ref": "#/$defs/DoneEvent" },
+    { "$ref": "#/$defs/ToolEvent" },
+    { "$ref": "#/$defs/WebApprovalEvent" },
+    { "$ref": "#/$defs/ScheduleApprovalEvent" },
+    { "$ref": "#/$defs/ModelMissingEvent" },
     { "$ref": "#/$defs/ContextTooLongEvent" },
     { "$ref": "#/$defs/ErrorEvent" }
   ],
   "$defs": {
+    "RanEntry": {
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string" },
+        "failed": { "type": "boolean" },
+        "auto_approved": { "type": "boolean" }
+      }
+    },
+    "Citation": {
+      "type": "object",
+      "required": ["kind", "id", "title"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["document", "note"] },
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" },
+        "page": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "WebSource": {
+      "type": "object",
+      "required": ["title", "url", "host", "kind"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "url": { "type": "string" },
+        "host": { "type": "string" },
+        "kind": { "type": "string" }
+      }
+    },
+    "LeakMatch": {
+      "type": "object",
+      "required": ["kind", "title", "matched"],
+      "properties": {
+        "kind": { "type": "string" },
+        "title": { "type": "string" },
+        "matched": { "type": "string" }
+      }
+    },
+    "ScheduleProposalItem": {
+      "type": "object",
+      "required": ["title", "kind", "when_summary", "reads", "writes", "missed_policy"],
+      "properties": {
+        "title": { "type": "string" },
+        "kind": { "type": "string" },
+        "when_summary": { "type": "string" },
+        "rrule": { "type": "string" },
+        "reads": { "type": "string" },
+        "writes": { "type": "string" },
+        "model": { "type": "string" },
+        "expected_duration": { "type": "string" },
+        "missed_policy": { "type": "string" },
+        "prompt": { "type": "string" }
+      }
+    },
+    "MissingModelInfo": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string" },
+        "state": { "type": "string" },
+        "size_gb": { "type": "number", "minimum": 0 },
+        "tasks": { "type": "array", "items": { "type": "string" } },
+        "decode_tok_s": { "type": "number", "minimum": 0 },
+        "decode_tok_s_high": { "type": "number", "minimum": 0 },
+        "speed_basis": { "type": "string" },
+        "strong": { "type": "array", "items": { "type": "string" } }
+      }
+    },
     "StartEvent": {
       "type": "object",
       "required": ["event", "data"],
@@ -54,8 +128,91 @@
             "role": { "const": "assistant" },
             "content": { "type": "string" },
             "reasoning": { "type": "string" },
+            "ran": { "type": "array", "items": { "$ref": "#/$defs/RanEntry" } },
+            "citations": { "type": "array", "items": { "$ref": "#/$defs/Citation" } },
+            "sources": { "type": "array", "items": { "$ref": "#/$defs/WebSource" } },
+            "scope": { "type": "string", "enum": ["", "shared", "local"] },
             "stopped": { "type": "boolean" },
             "time": { "type": "string", "format": "date-time" }
+          }
+        }
+      }
+    },
+    "ToolEvent": {
+      "type": "object",
+      "required": ["event", "data"],
+      "properties": {
+        "event": { "const": "tool" },
+        "data": {
+          "type": "object",
+          "required": ["summary", "failed", "changed"],
+          "properties": {
+            "summary": { "type": "string" },
+            "failed": { "type": "boolean" },
+            "changed": { "type": "boolean" },
+            "auto_approved": { "type": "boolean" },
+            "sources": { "type": "array", "items": { "$ref": "#/$defs/WebSource" } },
+            "citations": { "type": "array", "items": { "$ref": "#/$defs/Citation" } },
+            "note_changed": { "type": "boolean" },
+            "schedule_changed": { "type": "boolean" },
+            "todo_changed": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "WebApprovalEvent": {
+      "type": "object",
+      "required": ["event", "data"],
+      "properties": {
+        "event": { "const": "web_approval" },
+        "data": {
+          "type": "object",
+          "required": ["id", "kind"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "kind": { "type": "string", "enum": ["search", "fetch"] },
+            "queries": { "type": "array", "items": { "type": "string" } },
+            "url": { "type": "string" },
+            "provider": { "type": "string" },
+            "host": { "type": "string" },
+            "reason": { "type": "string" },
+            "auto_approve": { "type": "boolean" },
+            "guard_triggered": { "type": "boolean" },
+            "guard_reason": { "type": "string" },
+            "guard_matches": { "type": "array", "items": { "$ref": "#/$defs/LeakMatch" } }
+          }
+        }
+      }
+    },
+    "ScheduleApprovalEvent": {
+      "type": "object",
+      "required": ["event", "data"],
+      "properties": {
+        "event": { "const": "schedule_approval" },
+        "data": {
+          "type": "object",
+          "required": ["id", "items"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "action": { "type": "string" },
+            "items": { "type": "array", "items": { "$ref": "#/$defs/ScheduleProposalItem" } }
+          }
+        }
+      }
+    },
+    "ModelMissingEvent": {
+      "type": "object",
+      "required": ["event", "data"],
+      "properties": {
+        "event": { "const": "model_missing" },
+        "data": {
+          "type": "object",
+          "required": ["model"],
+          "properties": {
+            "error": { "const": "model_missing" },
+            "message": { "type": "string" },
+            "task": { "type": "string" },
+            "model": { "$ref": "#/$defs/MissingModelInfo" }
           }
         }
       }

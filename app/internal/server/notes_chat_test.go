@@ -80,3 +80,71 @@ func TestNotesChatRoutesNeedEveryCheck(t *testing.T) {
 		t.Error("the engine was asked for a refused request")
 	}
 }
+
+func TestNotesChatResetScopedByPage(t *testing.T) {
+	fe := newFakeEngine(t, "data: {\"choices\":[{\"delta\":{\"content\":\"Noted.\"}}]}\n\ndata: [DONE]\n\n")
+	f := newFixture(t, fe.URL, "")
+	noteCall(t, f, "POST", "/api/notes/pages", `{"parent":"","name":"Public","text":"Shared note."}`, http.StatusCreated)
+	noteCall(t, f, "POST", "/api/notes/pages", `{"parent":"","name":"PrivateA","text":"Local A."}`, http.StatusCreated)
+	noteCall(t, f, "POST", "/api/notes/pages", `{"parent":"","name":"PrivateB","text":"Local B."}`, http.StatusCreated)
+	noteCall(t, f, "PATCH", "/api/notes/scope?path=PrivateA", `{"scope":"local"}`, http.StatusOK)
+	noteCall(t, f, "PATCH", "/api/notes/scope?path=PrivateB", `{"scope":"local"}`, http.StatusOK)
+
+	for _, req := range []string{
+		`{"page":"Public","content":"Shared question"}`,
+		`{"page":"PrivateA","content":"Local alpha question"}`,
+		`{"page":"PrivateB","content":"Local beta question"}`,
+	} {
+		if res := f.do(t, f.api("POST", "/api/notes/chat", req)); res.Code != http.StatusOK {
+			t.Fatalf("chat %s: %d %s", req, res.Code, res.Body)
+		}
+	}
+
+	hasContent := func(page, want string) bool {
+		t.Helper()
+		url := "/api/notes/chat"
+		if page != "" {
+			url += "?page=" + page
+		}
+		msgs := noteCall(t, f, "GET", url, "", http.StatusOK)["messages"].([]any)
+		for _, raw := range msgs {
+			if m, ok := raw.(map[string]any); ok && m["content"] == want {
+				return true
+			}
+		}
+		return false
+	}
+
+	// Resetting a local note clears only that local note's thread; shared and other local chats remain.
+	if res := f.do(t, f.api("POST", "/api/notes/chat/reset", `{"page":"PrivateA"}`)); res.Code != http.StatusNoContent {
+		t.Fatalf("reset PrivateA: %d %s", res.Code, res.Body)
+	}
+	if hasContent("PrivateA", "Local alpha question") {
+		t.Fatal("PrivateA local turn survived reset")
+	}
+	if !hasContent("Public", "Shared question") || !hasContent("", "Shared question") {
+		t.Fatal("resetting PrivateA wiped shared notes chat")
+	}
+	if !hasContent("PrivateB", "Local beta question") {
+		t.Fatal("resetting PrivateA wiped PrivateB local chat")
+	}
+
+	// Resetting a shared note clears only shared turns; remaining local note chats stay intact.
+	if res := f.do(t, f.api("POST", "/api/notes/chat/reset", `{"page":"Public"}`)); res.Code != http.StatusNoContent {
+		t.Fatalf("reset Public: %d %s", res.Code, res.Body)
+	}
+	if hasContent("Public", "Shared question") || hasContent("", "Shared question") {
+		t.Fatal("shared turn survived reset on Public")
+	}
+	if !hasContent("PrivateB", "Local beta question") {
+		t.Fatal("resetting shared chat wiped PrivateB local chat")
+	}
+
+	// Query parameter fallback also scopes reset to the requested local page.
+	if res := f.do(t, f.api("POST", "/api/notes/chat/reset?page=PrivateB", `{}`)); res.Code != http.StatusNoContent {
+		t.Fatalf("reset PrivateB via query: %d %s", res.Code, res.Body)
+	}
+	if hasContent("PrivateB", "Local beta question") {
+		t.Fatal("PrivateB turn survived query-scoped reset")
+	}
+}

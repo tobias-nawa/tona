@@ -69,7 +69,7 @@ export class Notes {
     $("note-history").addEventListener("click", () => this.history());
     $("note-history-close").addEventListener("click", () => $("note-history-dialog").close());
     $("note-versions-open").addEventListener("click", () => this.versionHistory.toggle());
-    $("note-back").addEventListener("click", async () => (await this.settle()) && this.screen("notes"));
+    $("note-back").addEventListener("click", async () => (await this.settle()) && $("app")?.dataset.section === "notes" && this.screen("notes"));
     this.versionHistory.wire();
     const editor = $("note-editor");
     editor.addEventListener("input", () => this.edited());
@@ -216,7 +216,7 @@ export class Notes {
       this.editing = editing;
       this.notice("");
       this.render();
-      if (show) this.screen("note");
+      if (show && $("app")?.dataset.section === "notes") this.screen("note");
       this.drawTree();
       this.versions();
       if (pageChanged) this.chat.load(page.path);
@@ -252,7 +252,7 @@ export class Notes {
   // render shows the page, rendered, or the editor when editing.
   render(preserveEditor = false) {
     const p = this.page;
-    this.versionHistory.close(false);
+    this.versionHistory.close(false, p.path);
     $("note-empty").hidden = true;
     $("note-body").hidden = false;
     $("note-title").textContent = p.name;
@@ -445,7 +445,7 @@ export class Notes {
       await api.remove(this.page.path, n > 0);
       this.clear();
       await this.loadTree();
-      this.screen("notes");
+      if ($("app")?.dataset.section === "notes") this.screen("notes");
     } catch (err) { this.fail(err); }
   }
 
@@ -457,7 +457,7 @@ export class Notes {
       await this.load(path);
     } else {
       this.clear();
-      this.screen("notes");
+      if ($("app")?.dataset.section === "notes") this.screen("notes");
     }
   }
 
