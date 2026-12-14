@@ -9,6 +9,7 @@
 #include <thread>
 
 #include "base/io/httplib_include.h"
+#include "base/json_safe.h"
 #include "core/sys.h"
 #include "third_party/nlohmann/json.hpp"
 
@@ -17,6 +18,30 @@ namespace tona::client {
 namespace {
 
 using nlohmann::json;
+
+std::string json_str(const json& obj, const char* key) {
+    if (!obj.is_object()) return {};
+    const auto it = obj.find(key);
+    return it != obj.end() && it->is_string() ? it->get<std::string>() : std::string();
+}
+
+bool json_bool(const json& obj, const char* key) {
+    if (!obj.is_object()) return false;
+    const auto it = obj.find(key);
+    return it != obj.end() && it->is_boolean() && it->get<bool>();
+}
+
+double json_num(const json& obj, const char* key) {
+    if (!obj.is_object()) return 0.0;
+    const auto it = obj.find(key);
+    return it != obj.end() && it->is_number() ? it->get<double>() : 0.0;
+}
+
+int64_t json_i64(const json& obj, const char* key) {
+    if (!obj.is_object()) return 0;
+    const auto it = obj.find(key);
+    return it != obj.end() && it->is_number_integer() ? it->get<int64_t>() : 0;
+}
 
 // True and the body for a 2xx answer
 bool get(int port, const char* path, const httplib::Headers& headers, int timeout_s, std::string& body) {
@@ -32,17 +57,20 @@ bool get(int port, const char* path, const httplib::Headers& headers, int timeou
 json get_json(int port, const char* path, const httplib::Headers& headers = {}, int timeout_s = 1) {
     std::string body;
     if (!get(port, path, headers, timeout_s, body)) return json();
-    return json::parse(body, nullptr, false);
+    return tona::safe_json_parse(body);
 }
 
 std::string loading_line(const json& status) {
     std::string name = "\xe2\x80\xa6";  // …
     std::string percent;
-    if (status.contains("phases") && status["phases"].is_array() && !status["phases"].empty()) {
+    if (status.is_object() && status.contains("phases") && status["phases"].is_array() && !status["phases"].empty()) {
         const json& p = status["phases"].back();
-        if (p.is_object() && p.value("name", json()).is_string()) name = p["name"].get<std::string>();
-        const double total = p.is_object() ? p.value("total", 0.0) : 0.0;
-        if (total > 0) percent = " " + std::to_string((int)(100 * p.value("done", 0.0) / total)) + "%";
+        if (const std::string n = json_str(p, "name"); !n.empty()) name = n;
+        const double total = json_num(p, "total");
+        if (total > 0) {
+            const int pct = static_cast<int>(std::clamp(100.0 * json_num(p, "done") / total, 0.0, 100.0));
+            percent = " " + std::to_string(pct) + "%";
+        }
     }
     return "  loading: " + name + percent;
 }
@@ -67,17 +95,8 @@ httplib::Headers auth_headers(const std::string& key) {
     return key.empty() ? httplib::Headers{} : httplib::Headers{{"Authorization", "Bearer " + key}};
 }
 
-std::string json_str(const json& obj, const char* key) {
-    if (!obj.is_object() || !obj.contains(key) || !obj[key].is_string()) return {};
-    return obj[key].get<std::string>();
-}
-
-bool json_bool(const json& obj, const char* key) {
-    return obj.is_object() && obj.contains(key) && obj[key].is_boolean() && obj[key].get<bool>();
-}
-
 std::string extract_load_error(int status, const std::string& body) {
-    const json parsed = json::parse(body, nullptr, false);
+    const json parsed = tona::safe_json_parse(body);
     if (const std::string msg = json_str(parsed, "error"); !msg.empty()) return msg;
     if (parsed.is_object() && parsed.contains("error") && parsed["error"].is_object()) {
         if (const std::string msg = json_str(parsed["error"], "message"); !msg.empty()) return msg;
@@ -152,34 +171,30 @@ bool server_answers(int port, const std::string& key) {
 
 std::string server_engine_state(int port, const std::string& key) {
     const json status = get_json(port, "/status", auth_headers(key));
-    if (!status.is_object() || !status.contains("engine") || !status["engine"].is_object()) return {};
-    const json& state = status["engine"].value("state", json());
-    return state.is_string() ? state.get<std::string>() : std::string();
+    if (!status.is_object() || !status.contains("engine")) return {};
+    return json_str(status["engine"], "state");
 }
 
 int64_t server_context_size(int port) {
     const json health = get_json(port, "/health", {}, 2);
-    return health.is_object() && health.value("n_ctx", json()).is_number() ? health["n_ctx"].get<int64_t>() : 0;
+    return json_i64(health, "n_ctx");
 }
 
 std::vector<AgentModel> server_models(int port, const std::string& key) {
     std::vector<AgentModel> out;
     const json models = get_json(port, "/v1/models", {{"Authorization", "Bearer " + key}}, 2);
-    if (!models.is_object() || !models.value("data", json()).is_array()) return out;
+    if (!models.is_object() || !models.contains("data") || !models["data"].is_array()) return out;
     for (const json& item : models["data"]) {
-        if (!item.is_object() || !item.value("id", json()).is_string()) continue;
-        const std::string id = item["id"].get<std::string>();
+        const std::string id = json_str(item, "id");
         if (id.empty()) continue;
         AgentModel m;
         m.id = id;
-        const json& display = item.value("display_name", json());
-        m.name = display.is_string() && !display.get<std::string>().empty() ? display.get<std::string>() : id;
-        const json meta = item.value("meta", json());
-        if (meta.is_object() && meta.value("n_ctx", json()).is_number()) m.n_ctx = meta["n_ctx"].get<int64_t>();
-        const json vision = item.value("vision", json());
-        m.vision = vision.is_object() && vision.value("encoder", false);
-        m.active = item.value("active", false);
-        m.loaded = item.value("loaded", false);
+        const std::string display = json_str(item, "display_name");
+        m.name = !display.empty() ? display : id;
+        if (item.contains("meta")) m.n_ctx = json_i64(item["meta"], "n_ctx");
+        if (item.contains("vision")) m.vision = json_bool(item["vision"], "encoder");
+        m.active = json_bool(item, "active");
+        m.loaded = json_bool(item, "loaded");
         out.push_back(std::move(m));
     }
     return out;

@@ -112,11 +112,16 @@ void test_usage_and_input_errors() {
     EXPECT(missing.code == kExitFailed && missing.err.contains("file not found"));
 }
 
+void write_tiny_png(const fs::path& path) {
+    std::ofstream f(path, std::ios::binary);
+    static constexpr unsigned char kPng[] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+    f.write(reinterpret_cast<const char*>(kPng), sizeof(kPng));
+}
+
 struct OcrCapture {
-    std::string model, prompt, image_url, auth;
+    std::string model, prompt, image_url, auth, raw_response;
     int status = 200;
     std::string error_msg;
-    bool bad_json = false;
 
     void handle(const httplib::Request& req, httplib::Response& res) {
         auth = req.get_header_value("Authorization");
@@ -125,8 +130,8 @@ struct OcrCapture {
             res.set_content(nlohmann::json({{"error", {{"message", error_msg}}}}).dump(), "application/json");
             return;
         }
-        if (bad_json) {
-            res.set_content("{}", "application/json");
+        if (!raw_response.empty()) {
+            res.set_content(raw_response, "application/json");
             return;
         }
         const auto j = nlohmann::json::parse(req.body, nullptr, false);
@@ -150,14 +155,31 @@ struct OcrCapture {
     }
 };
 
+void check_ocr_error_responses(OcrCapture& cap, const fs::path& png_file, const Env& env) {
+    // HTTP 400 (non-vision model) includes actionable vision model hint
+    cap.status = 400;
+    cap.error_msg = "model does not support image input";
+    const RunResult no_vis = exec_cmd({"ocr", png_file.string()}, env);
+    EXPECT(no_vis.code == kExitFailed && no_vis.err.contains("image input") && no_vis.err.contains("granite-docling"));
+    // HTTP 500 server error
+    cap.status = 500;
+    cap.error_msg = "internal error";
+    const RunResult srv500 = exec_cmd({"ocr", png_file.string()}, env);
+    EXPECT(srv500.code == kExitFailed && srv500.err.contains("internal error"));
+    // Malformed server responses must fail cleanly without UB or uncaught exceptions
+    cap.status = 200;
+    for (const char* bad : {"{}", R"({"choices":[{}]})", R"({"choices":[null]})", R"({"choices":[{"message":null}]})",
+                            R"({"choices":[{"message":{"content":42}}]})"}) {
+        cap.raw_response = bad;
+        EXPECT(exec_cmd({"ocr", png_file.string()}, env).code == kExitFailed);
+    }
+    cap.raw_response.clear();
+}
+
 void test_server_roundtrip_and_formats() {
     const tona::test::TempDir tmp("cli-ocr");
     const fs::path png_file = tmp.path() / "invoice.png";
-    {
-        std::ofstream f(png_file, std::ios::binary);
-        static constexpr unsigned char kPng[] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
-        f.write(reinterpret_cast<const char*>(kPng), sizeof(kPng));
-    }
+    write_tiny_png(png_file);
 
     httplib::Server svr;
     OcrCapture cap;
@@ -200,27 +222,9 @@ void test_server_roundtrip_and_formats() {
 
     // Empty file fails before sending request
     const fs::path empty_file = tmp.path() / "empty.png";
-    {
-        std::ofstream ef(empty_file, std::ios::binary);
-    }
+    std::ofstream(empty_file, std::ios::binary).close();
     EXPECT(exec_cmd({"ocr", empty_file.string()}, env).code == kExitFailed);
-
-    // HTTP 400 (non-vision model) includes actionable vision model hint
-    cap.status = 400;
-    cap.error_msg = "model does not support image input";
-    const RunResult no_vis = exec_cmd({"ocr", png_file.string()}, env);
-    EXPECT(no_vis.code == kExitFailed && no_vis.err.contains("image input") && no_vis.err.contains("granite-docling"));
-
-    // HTTP 500 server error
-    cap.status = 500;
-    cap.error_msg = "internal error";
-    const RunResult srv500 = exec_cmd({"ocr", png_file.string()}, env);
-    EXPECT(srv500.code == kExitFailed && srv500.err.contains("internal error"));
-
-    // Malformed server response
-    cap.status = 200;
-    cap.bad_json = true;
-    EXPECT(exec_cmd({"ocr", png_file.string()}, env).code == kExitFailed);
+    check_ocr_error_responses(cap, png_file, env);
 
     svr.stop();
     th.join();
@@ -233,11 +237,7 @@ void test_server_roundtrip_and_formats() {
 void test_ocr_api_key_isolation_and_none() {
     const tona::test::TempDir tmp("cli-ocr-auth");
     const fs::path png_file = tmp.path() / "doc.png";
-    {
-        std::ofstream f(png_file, std::ios::binary);
-        static constexpr unsigned char kPng[] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
-        f.write(reinterpret_cast<const char*>(kPng), sizeof(kPng));
-    }
+    write_tiny_png(png_file);
     const fs::path local_key = tmp.path() / "local.key";
     const fs::path remote_key = tmp.path() / "remote.key";
     std::ofstream(local_key) << "local-ocr-key\n";
@@ -440,29 +440,27 @@ void test_pdf_render_error_paths() {
     Env env = Env::for_checkout(tmp.path().string());
     env.port = 1;
 
-    // 1. Invalid JSON / wrong kind
-    write_parse_stub(stub, "#!/bin/sh\nprintf '{\"kind\":\"other\"}\\n'\n");
-    const RunResult bad_kind = exec_cmd({"ocr", pdf_file.string()}, env);
-    EXPECT(bad_kind.code == kExitFailed && bad_kind.err.contains("invalid pdf-render JSON"));
-
-    // 2. Mismatched page / page_count
-    write_parse_stub(stub, "#!/bin/sh\nprintf '{\"kind\":\"pdf-render\",\"page\":2,\"page_count\":1}\\n'\n");
-    const RunResult bad_pg = exec_cmd({"ocr", pdf_file.string()}, env);
-    EXPECT(bad_pg.code == kExitFailed && bad_pg.err.contains("page"));
-
-    // 3. Invalid rendered dimensions
-    write_parse_stub(
-        stub,
-        "#!/bin/sh\nprintf '{\"kind\":\"pdf-render\",\"page\":1,\"page_count\":1,\"width\":0,\"height\":0}\\n'\n");
-    const RunResult bad_dim = exec_cmd({"ocr", pdf_file.string()}, env);
-    EXPECT(bad_dim.code == kExitFailed && bad_dim.err.contains("dimensions"));
-
-    // 4. Unsupported MIME / invalid base64
-    write_parse_stub(stub,
-                     "#!/bin/sh\nprintf '{\"kind\":\"pdf-render\",\"page\":1,\"page_count\":1,\"width\":10,"
-                     "\"height\":10,\"image_mime\":\"image/gif\",\"image_base64\":\"!!!\"}\\n'\n");
-    const RunResult bad_img = exec_cmd({"ocr", pdf_file.string()}, env);
-    EXPECT(bad_img.code == kExitFailed && bad_img.err.contains("rendered image"));
+    // 1-4. Invalid JSON, wrong types/nulls, out-of-range integers, mismatched page, bad dimensions, bad image
+    const std::pair<const char*, const char*> bad_json_cases[] = {
+        {R"({"kind":"other"})", "invalid pdf-render JSON"},
+        {R"({"kind":null})", "invalid pdf-render JSON"},
+        {R"({"kind":"pdf-render","page":2,"page_count":1})", "page"},
+        {R"({"kind":"pdf-render","page":"1","page_count":1})", "page"},
+        {R"({"kind":"pdf-render","page":9999999999999,"page_count":1})", "page"},
+        {R"({"kind":"pdf-render","page":-9999999999999,"page_count":1})", "page"},
+        {R"({"kind":"pdf-render","page":-1,"page_count":1})", "page"},
+        {R"({"kind":"pdf-render","page":1,"page_count":1,"width":0,"height":0})", "dimensions"},
+        {R"({"kind":"pdf-render","page":1,"page_count":1,"width":"10","height":10})", "dimensions"},
+        {R"({"kind":"pdf-render","page":1,"page_count":1,"width":10,"height":10,"image_mime":"image/gif","image_base64":"!!!"})",
+         "rendered image"},
+        {R"({"kind":"pdf-render","page":1,"page_count":1,"width":10,"height":10,"image_mime":null,"image_base64":123})",
+         "rendered image"},
+    };
+    for (const auto& [payload, want_err] : bad_json_cases) {
+        write_parse_stub(stub, std::string("#!/bin/sh\nprintf '%s\\n' '") + payload + "'\n");
+        const RunResult r = exec_cmd({"ocr", pdf_file.string()}, env);
+        EXPECT(r.code == kExitFailed && r.err.contains(want_err));
+    }
 
     // 5. Non-zero exit with stderr detail and empty stderr fallback
     write_parse_stub(stub, "#!/bin/sh\nprintf 'corrupt pdf\\n' >&2\nexit 1\n");

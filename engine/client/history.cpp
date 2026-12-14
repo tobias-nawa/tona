@@ -4,7 +4,9 @@
 
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 
+#include "base/json_safe.h"
 #include "third_party/nlohmann/json.hpp"
 
 namespace fs = std::filesystem;
@@ -17,18 +19,33 @@ namespace {
 
 std::string history_path(const std::string& state_dir) { return state_dir + "/launches.json"; }
 
+std::string json_str(const json& obj, const char* key) {
+    const auto it = obj.find(key);
+    return it != obj.end() && it->is_string() ? it->get<std::string>() : std::string();
+}
+
+int64_t json_i64(const json& obj, const char* key) {
+    const auto it = obj.find(key);
+    return it != obj.end() && it->is_number_integer() ? it->get<int64_t>() : 0;
+}
+
 }  // namespace
 
 std::vector<LaunchEntry> load_launches(const std::string& state_dir) {
     std::vector<LaunchEntry> out;
     std::ifstream f(history_path(state_dir));
-    const json j = json::parse(f, nullptr, false);
+    if (!f) return out;
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    const json j = tona::safe_json_parse(ss.str());
     if (!j.is_array()) return out;
     for (const json& e : j) {
         if (!e.is_object()) continue;
         LaunchEntry l;
-        l.agent = e.value("agent", ""), l.project = e.value("project", ""), l.model = e.value("model", "");
-        l.time = e.value("time", 0LL);
+        l.agent = json_str(e, "agent");
+        l.project = json_str(e, "project");
+        l.model = json_str(e, "model");
+        l.time = json_i64(e, "time");
         if (!l.agent.empty()) out.push_back(l);
         if (out.size() >= kMaxLaunches) break;
     }

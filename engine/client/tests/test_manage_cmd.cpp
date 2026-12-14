@@ -161,12 +161,42 @@ void test_env_detect_for_custom_install_dir() {
 #endif
 }
 
+void test_uninstall_preserves_root_models_when_models_dir_is_external() {
+    TempDir dir("manage-external-models");
+    const fs::path fake_home = dir.path() / "home";
+    const fs::path root = dir.path() / "install";
+    const fs::path ext_models = dir.path() / "external-models";
+    fs::create_directories(fake_home);
+    fs::create_directories(root / "versions/0.0.1/bin");
+    fs::create_directories(root / "models");
+    fs::create_directories(ext_models);
+    std::ofstream(root / "models/local.gguf") << "local-model";
+    std::ofstream(ext_models / "external.gguf") << "external-model";
+
+    const HomeGuard guard(fake_home);
+    Env env = Env::for_release(root.string());
+    env.models_dir = ext_models.string();
+    env.macos = true;
+    env.no_systemd = true;
+    env.port = 1;
+    env.state_dir = (dir.path() / "state").string();
+    env.conf = (dir.path() / "cfg/tona.conf").string();
+    NoopControl ctl;
+    std::ostringstream out, err;
+    Io io{&out, &err, nullptr};
+    EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
+    EXPECT(!fs::exists(root / "versions"));
+    EXPECT(fs::exists(root / "models/local.gguf"));
+    EXPECT(fs::exists(ext_models / "external.gguf"));
+}
+
 }  // namespace
 
 int main() {
     return run("manage_cmd", [] {
         test_release_root_normalization();
         test_env_detect_for_custom_install_dir();
+        test_uninstall_preserves_root_models_when_models_dir_is_external();
 #ifndef _WIN32
         test_uninstall_removes_links_with_trailing_slash_root();
 #endif

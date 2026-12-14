@@ -234,11 +234,10 @@ std::string remove_installation(const fs::path& root, const fs::path& models_pat
                                 [[maybe_unused]] std::ostream& out) {
     std::vector<fs::path> preserve = {normalize_path(root / "app")};
     if (!models) {
+        preserve.push_back(normalize_path(root / "models"));
         if (!models_path.empty() && path_inside_root(models_path, root) &&
             normalize_path(models_path) != normalize_path(root)) {
             preserve.push_back(normalize_path(models_path));
-        } else if (models_path.empty()) {
-            preserve.push_back(normalize_path(root / "models"));
         }
     }
     std::vector<fs::path> locked;

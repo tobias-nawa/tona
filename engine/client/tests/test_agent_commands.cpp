@@ -5,6 +5,7 @@
 #include <algorithm>
 #ifndef _WIN32
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 #include "client/agents/agent.h"
@@ -171,6 +172,30 @@ void test_pi_keeps_the_other_providers() {
     std::ofstream(file) << "not json";  // a file that cannot be read is left alone
     AgentCommand broken;
     EXPECT(has(pi_command(c, {}, broken), "could not update") && read_text(file) == "not json");
+
+    std::ofstream(file) << "  \n";  // an empty or whitespace-only file is treated as {}
+    EXPECT(pi_command(c, {}, broken).empty());
+
+#ifndef _WIN32
+    if (::geteuid() != 0) {
+        const std::string keep = R"({"providers":{"mine":{"baseUrl":"http://keep"}}})";
+        std::ofstream(file) << keep;
+        struct ChmodGuard {
+            std::string p;
+            ~ChmodGuard() { (void)::chmod(p.c_str(), 0600); }
+        } guard{file};
+        EXPECT(::chmod(file.c_str(), 0000) == 0);
+        EXPECT(has(pi_command(c, {}, broken), "could not update"));
+        EXPECT(::chmod(file.c_str(), 0600) == 0);
+        EXPECT(read_text(file) == keep);
+    }
+    // A directory in place of models.json must also fail without replacing it
+    const fs::path dir_pi = dir.path() / "pi-dir-target";
+    fs::create_directories(dir_pi / "models.json");
+    c.settings.pi_dir = dir_pi.string();
+    EXPECT(has(pi_command(c, {}, broken), "could not update"));
+    EXPECT(fs::is_directory(dir_pi / "models.json"));
+#endif
 }
 
 void test_pi_creates_its_directory_and_file() {

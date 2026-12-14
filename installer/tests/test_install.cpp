@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 
 #include "core/config.h"
 #include "core/context_plan.h"
@@ -356,6 +357,31 @@ void test_audit_modules_and_room() {
            "macOS server_launch uses UnitSpec::omp_threads");
 }
 
+void test_load_catalog_wrong_types() {
+    const tona::test::TempDir tmp("install-catalog-typed");
+    const std::filesystem::path script = tmp.path() / "tools" / "get_model.py";
+    std::filesystem::create_directories(script.parent_path());
+    std::ofstream(script) << "import json\n"
+                             "print(json.dumps([\n"
+                             "    None,\n"
+                             "    {'id': 'm1', 'title': 42, 'kind': None, 'license': True, 'quality': [], "
+                             "'first_file': {}, 'size_gb': 'big', 'tested': 'yes', 'present': 1},\n"
+                             "    {'id': 'm2', 'title': 'M2', 'kind': 'audio', 'license': 'MIT', 'quality': 'good', "
+                             "'first_file': 'a.gguf', 'size_gb': 2.5, 'tested': True, 'present': True},\n"
+                             "]))\n";
+    const std::vector<ModelInfo> cat = load_catalog(tmp.path().string());
+    expect(cat.size() == 2, "load_catalog skips non-object entries without throwing");
+    if (cat.size() == 2) {
+        expect(cat[0].id == "m1" && cat[0].title.empty() && cat[0].kind == "model" && cat[0].size_gb == 0.0 &&
+                   !cat[0].tested && !cat[0].present,
+               "load_catalog falls back safely on wrong-typed JSON fields");
+        expect(cat[1].id == "m2" && cat[1].title == "M2" && cat[1].kind == "audio" && cat[1].license == "MIT" &&
+                   cat[1].quality == "good" && cat[1].first_file == "a.gguf" && cat[1].size_gb == 2.5 &&
+                   cat[1].tested && cat[1].present,
+               "load_catalog parses valid fields");
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -378,6 +404,7 @@ int main(int argc, char** argv) {
         test_config_rejects_non_finite_and_garbage();
         test_package_manager();
         test_audit_modules_and_room();
+        test_load_catalog_wrong_types();
         if (!fails) std::printf("ok\n");
         return fails ? 1 : 0;
     });
