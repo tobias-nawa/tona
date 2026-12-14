@@ -17,11 +17,13 @@ import (
 )
 
 const (
-	maxEntries = 10000
-	maxPart    = 32 << 20
-	maxTotal   = 64 << 20
-	bombRatio  = 200
-	bombFloor  = 4 << 20
+	maxEntries        = 10000
+	maxPart           = 32 << 20
+	maxTotal          = 64 << 20
+	maxPartReads      = 4096
+	minPartReadCharge = 1024
+	bombRatio         = 200
+	bombFloor         = 4 << 20
 )
 
 var (
@@ -36,6 +38,7 @@ type archive struct {
 	names       []string
 	archiveSize uint64
 	totalRead   int64
+	partReads   int
 }
 
 func isEncryptedOLE2(data []byte) bool {
@@ -89,6 +92,10 @@ func (a *archive) has(name string) bool {
 }
 
 func (a *archive) read(name string) ([]byte, error) {
+	if a.partReads >= maxPartReads {
+		return nil, fmt.Errorf("%s: %w", name, errBomb)
+	}
+	a.partReads++
 	f, ok := a.files[cleanName(name)]
 	if !ok {
 		return nil, fmt.Errorf("%s: part is missing", name)
@@ -126,7 +133,7 @@ func (a *archive) read(name string) ([]byte, error) {
 			return nil, rerr
 		}
 	}
-	a.totalRead += got
+	a.totalRead += max(got, minPartReadCharge)
 	return buf.Bytes(), nil
 }
 

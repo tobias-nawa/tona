@@ -65,7 +65,11 @@ func Parse(data []byte, deadline time.Time) (*doc.Result, error) {
 	count := int(C.tona_pdf_pages(h))
 	res := &doc.Result{Kind: "pdf", PageCount: count}
 	budget := &doc.Budget{}
-	xobjCache := &lazyXObjects{data: data, hasImage: HasImageXObject(data)}
+	scans := &scanState{
+		xobjs:  &lazyXObjects{data: data, hasImage: HasImageXObject(data)},
+		budget: budget,
+		res:    res,
+	}
 	for i := 0; i < count; i++ {
 		if time.Now().After(deadline) {
 			res.Truncated = true
@@ -86,7 +90,7 @@ func Parse(data []byte, deadline time.Time) (*doc.Result, error) {
 			res.Truncated = true
 		}
 		page := doc.Page{N: i + 1, Text: text, Width: w, Height: ht, Words: words}
-		attachScannedImage(h, i, &page, xobjCache, budget, res)
+		scans.attach(h, i, &page)
 		res.Pages = append(res.Pages, page)
 	}
 	if count == 0 {
@@ -136,20 +140,42 @@ func (l *lazyXObjects) at(i int) (ExtractedImage, bool) {
 	return l.images[i], true
 }
 
-func attachScannedImage(h *C.struct_tona_pdf, i int, page *doc.Page, xobjs *lazyXObjects, budget *doc.Budget, res *doc.Result) {
-	if !NeedsOCRPage(page.Text, xobjs.hasImage) {
+// minScannedImageBytes is the smallest remaining image budget worth attempting a raster render for.
+const minScannedImageBytes = 32 << 10
+
+type scanState struct {
+	xobjs          *lazyXObjects
+	budget         *doc.Budget
+	res            *doc.Result
+	imageExhausted bool
+}
+
+func (s *scanState) attach(h *C.struct_tona_pdf, i int, page *doc.Page) {
+	s.attachWith(i, page, func() (ExtractedImage, bool) {
+		return renderPageImage(h, i, page.Width, page.Height)
+	})
+}
+
+func (s *scanState) attachWith(i int, page *doc.Page, render func() (ExtractedImage, bool)) {
+	if !NeedsOCRPage(page.Text, s.xobjs.hasImage) {
 		return
 	}
 	page.NeedsOCR = true
-	img, ok := renderPageImage(h, i, page.Width, page.Height)
+	if s.imageExhausted || s.budget.ImagesRemaining() < minScannedImageBytes {
+		s.imageExhausted = true
+		s.res.Truncated = true
+		return
+	}
+	img, ok := render()
 	if !ok {
-		img, ok = xobjs.at(i)
+		img, ok = s.xobjs.at(i)
 	}
 	if !ok || len(img.Data) == 0 {
 		return
 	}
-	if err := budget.Image(len(img.Data)); err != nil {
-		res.Truncated = true
+	if err := s.budget.Image(len(img.Data)); err != nil {
+		s.imageExhausted = true
+		s.res.Truncated = true
 		return
 	}
 	page.ImageMime = img.Mime

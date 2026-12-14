@@ -173,7 +173,7 @@ func Extract(ctx context.Context, filename string, data []byte) (*Result, error)
 	cat := CategoryOfBytes(filename, data)
 	switch cat {
 	case CategoryOffice:
-		return extractOffice(ext, data)
+		return extractOffice(ctx, ext, data)
 	case CategoryStructured:
 		return extractStructured(ctx, ext, filename, data)
 	case CategoryImage:
@@ -211,7 +211,7 @@ func extractArchive(ext, filename string, data []byte) *Result {
 	}
 }
 
-func extractOffice(ext string, data []byte) (*Result, error) {
+func extractOffice(ctx context.Context, ext string, data []byte) (*Result, error) {
 	switch ext {
 	case ".docx":
 		return extractDOCX(data)
@@ -226,7 +226,7 @@ func extractOffice(ext string, data []byte) (*Result, error) {
 	case ".rtf":
 		return extractRTF(data)
 	case ".epub":
-		return extractEPUB(data)
+		return extractEPUB(ctx, data)
 	case ".eml":
 		return extractEML(data)
 	default:

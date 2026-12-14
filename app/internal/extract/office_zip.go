@@ -17,6 +17,8 @@ const (
 	maxZipEntries        = 10000
 	maxEntryUncompressed = 32 << 20
 	maxTotalUncompressed = 64 << 20
+	maxPartReads         = 4096
+	minPartReadCharge    = 1024
 	maxExtractedText     = 8 << 20
 	maxXMLDepth          = 256
 	zipBombFloor         = 4 << 20
@@ -36,6 +38,7 @@ type SafeArchive struct {
 	names       []string
 	archiveSize uint64
 	totalRead   int64
+	partReads   int
 }
 
 type safeArchive = SafeArchive
@@ -117,6 +120,10 @@ func (a *SafeArchive) Names() []string {
 
 // ReadPart reads one archive entry while enforcing per-entry, cumulative, and actual inflation limits.
 func (a *SafeArchive) ReadPart(name string) ([]byte, error) {
+	if a.partReads >= maxPartReads {
+		return nil, fmt.Errorf("%w: archive read limit %d reached", ErrZipBomb, maxPartReads)
+	}
+	a.partReads++
 	f, ok := a.files[cleanZipName(name)]
 	if !ok {
 		return nil, fmt.Errorf("archive entry %q not found", name)
@@ -158,7 +165,7 @@ func (a *SafeArchive) ReadPart(name string) ([]byte, error) {
 			return nil, fmt.Errorf("read %s: %w", name, rerr)
 		}
 	}
-	a.totalRead += readBytes
+	a.totalRead += max(readBytes, minPartReadCharge)
 	return buf.Bytes(), nil
 }
 

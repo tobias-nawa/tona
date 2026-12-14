@@ -140,6 +140,11 @@ func (b *Budget) Image(n int) error {
 	return nil
 }
 
+// ImagesRemaining reports how many raw scanned-page image bytes remain before MaxImageBytes is exceeded.
+func (b *Budget) ImagesRemaining() int {
+	return max(0, MaxImageBytes-b.images)
+}
+
 // Clip shortens s to MaxCellBytes at a rune boundary and reports whether it did.
 func Clip(s string) (string, bool) {
 	if len(s) <= MaxCellBytes {
