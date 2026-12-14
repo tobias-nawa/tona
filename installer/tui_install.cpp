@@ -110,16 +110,22 @@ void Wizard::run_install_steps() {
     set_progress_sink([this](const Progress& p) { on_progress(p); });
     for (size_t i = 0; i < plan_.size() && result_ == 0; i++) {
         if (plan_[i].done) {
-            state_[i] = StepState::Done;
+            {
+                std::lock_guard lk(log_mu_);
+                state_[i] = StepState::Done;
+            }
             continue;
         }
         reset_progress();
-        state_[i] = StepState::Running;
-        screen_.PostEvent(Event::Custom);
-        result_ = runner_(plan_[i], target_.dir(), [this](const std::string& l) { log_line(l); });
-        state_[i] = result_ == 0 ? StepState::Done : StepState::Failed;
         {
             std::lock_guard lk(log_mu_);
+            state_[i] = StepState::Running;
+        }
+        screen_.PostEvent(Event::Custom);
+        result_ = runner_(plan_[i], target_.dir(), [this](const std::string& l) { log_line(l); });
+        {
+            std::lock_guard lk(log_mu_);
+            state_[i] = result_ == 0 ? StepState::Done : StepState::Failed;
             dl_base_ += dl_step_total_, dl_step_total_ = 0;
         }
         if (result_ != 0) {
@@ -133,7 +139,10 @@ void Wizard::run_install_steps() {
 
 void Wizard::start_install() {
     plan_ = plan_steps(st_.h, s(), target_);
-    state_.assign(plan_.size(), StepState::Waiting);
+    {
+        std::lock_guard lk(log_mu_);
+        state_.assign(plan_.size(), StepState::Waiting);
+    }
     result_ = 0, finished_ = false, installing_ = true;
     dl_total_ = load_split(s(), models_dir_of(target_)).download, dl_base_ = dl_step_total_ = 0;
     total_meter_.reset();
@@ -260,10 +269,13 @@ Elements Wizard::finish_rows() {
 // "Setting up Tona" with the number of the running step, then "Tona is installed" and "Tona is ready"
 std::pair<std::string, std::string> Wizard::run_header() const {
     size_t shown = 0, done = 0;
-    for (size_t i = 0; i < plan_.size(); i++) {
-        if (step_label(plan_[i]).empty()) continue;
-        shown++;
-        if (state_[i] == StepState::Done) done++;
+    {
+        std::lock_guard lk(log_mu_);
+        for (size_t i = 0; i < plan_.size(); i++) {
+            if (step_label(plan_[i]).empty()) continue;
+            shown++;
+            if (state_[i] == StepState::Done) done++;
+        }
     }
     if (finishing_now()) return {"Tona is installed", std::format("all {} steps done", shown)};
     if (finished_ && result_ == 0) return {"Tona is ready", ""};

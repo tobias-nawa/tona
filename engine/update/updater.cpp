@@ -2,13 +2,6 @@
 // SPDX-License-Identifier: MIT
 #include "update/updater.h"
 
-#if defined(_WIN32)
-#include <windows.h>
-#elif defined(__APPLE__)
-#include <mach-o/dyld.h>
-#endif
-
-#include <cstring>
 #include <filesystem>
 
 #include "update/activate.h"
@@ -25,27 +18,6 @@ namespace tona::update {
 namespace {
 
 constexpr auto kCheckInterval = std::chrono::hours(24);
-
-// Path of this program with its links resolved (through `current` into versions/<v>/bin)
-std::string self_exe() {
-    std::error_code ec;
-#if defined(_WIN32)
-    char buf[32768];
-    const DWORD n = GetModuleFileNameA(nullptr, buf, sizeof buf);
-    if (n == 0 || n >= sizeof buf) return {};
-    const fs::path real = fs::canonical(std::string(buf, n), ec);
-#elif defined(__APPLE__)
-    uint32_t n = 0;
-    _NSGetExecutablePath(nullptr, &n);
-    std::string p(n, '\0');
-    if (_NSGetExecutablePath(p.data(), &n) != 0) return {};
-    p.resize(std::strlen(p.c_str()));
-    const fs::path real = fs::canonical(p, ec);
-#else
-    const fs::path real = fs::read_symlink("/proc/self/exe", ec);
-#endif
-    return ec ? std::string() : real.string();
-}
 
 using Phase = UpdateView::Phase;
 
@@ -261,8 +233,9 @@ SwitchConfig default_switch_config(const Layout& layout, const std::string& stat
 
 std::unique_ptr<Updater> make_default_updater(const std::string& status_url, std::string& note,
                                               const std::string& api_key) {
+    const std::string exe = self_exe();
     UpdateEnv env;
-    env.layout.root = install_root();
+    env.layout.root = install_root_for(exe);
     if (const StateResult st = load_state(env.layout); st.ok && is_known_platform(st.state.platform))
         env.platform = st.state.platform;
     env.keys = release_keys();
@@ -280,7 +253,6 @@ std::unique_ptr<Updater> make_default_updater(const std::string& status_url, std
     const bool use_systemd = systemd_user_available();
 #endif
     SwitchConfig sw = default_switch_config(env.layout, status_url, use_systemd, api_key);
-    const std::string exe = self_exe();
     const bool release = !exe.empty() && !env.layout.root.empty() && Updater::runs_from_release(env.layout, exe);
     return std::make_unique<Updater>(std::move(env), std::move(sw), release);
 }

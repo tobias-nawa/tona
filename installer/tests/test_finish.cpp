@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: MIT
 // The Finish screen after the installation: the rows that show, Space, Enter, and what lands in the profile and on
 // "What next". HOME and every folder are below a temporary folder. Usage: test_finish
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <string>
+#include <thread>
 
 #include "core/module.h"
 #include "core/shell_path.h"
@@ -257,11 +259,54 @@ void test_find_setup_repo_ignores_cwd_and_release() {
     fs::create_directories(partial_exe.parent_path());
     EXPECT(in::find_setup_repo(partial_exe.string(), install_root.string(), false).empty());
 
-    // A release binary under <install_root>/versions/ never walks upward even if an ancestor looks like a repo
+    // A release binary under <install_root>/versions/ or current/ never walks upward even if an ancestor looks like a
+    // repo, including when install_root is empty or points elsewhere (custom --install-dir without TONA_INSTALL_DIR).
     write_fake_repo(dir.path());
     const fs::path rel_exe = install_root / "versions/1.0.0/bin/tona";
+    const fs::path cur_exe = install_root / "current/bin/tona";
     fs::create_directories(rel_exe.parent_path());
+    fs::create_directories(cur_exe.parent_path());
     EXPECT(in::find_setup_repo(rel_exe.string(), install_root.string(), false).empty());
+    EXPECT(in::find_setup_repo(rel_exe.string(), "", false).empty());
+    EXPECT(in::find_setup_repo(cur_exe.string(), "", false).empty());
+}
+
+// Rendering the wizard header and step list concurrently with run_install_steps must be race-free.
+void test_wizard_concurrent_install_render() {
+    TempDir dir("finish-concurrent");
+    const fs::path& home = dir.path();
+    in::Start st;
+    st.h = ref_pc();
+    st.module = in::find_module(st.h);
+    st.match = in::match_hw_class(st.h);
+    st.recommended = st.module->recommend(st.h);
+    st.selection = in::default_selection(st.match.cls);
+    st.settings = in::apply_selection(st.recommended, st.selection);
+    in::Target t = in::release_target((home / "root").string());
+    t.bin_dir = (home / ".local/bin").string();
+    in::Wizard w(std::move(st), in::Options{}, t);
+    in::PathEnv env;
+    env.home = home.string(), env.shell = "/bin/zsh", env.path = "/usr/bin:" + t.bin_dir;
+    w.set_path_env(env);
+    w.set_step_runner([](const in::Step&, const std::string&, const in::LineFn& out) {
+        out("running step");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        return 0;
+    });
+    w.press(Event::Return);  // Step 1 -> Step 2
+    w.press(Event::Return);  // Step 2 -> start_install()
+    bool saw_setting_up = false;
+    for (int iter = 0; iter < 500; ++iter) {
+        const std::string screen = w.screen_text();
+        if (screen.starts_with("Setting up Tona")) saw_setting_up = true;
+        if (screen.starts_with("Tona is installed") || screen.starts_with("Tona is ready")) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    w.wait_installed();
+    const std::string final_screen = w.screen_text();
+    EXPECT(saw_setting_up || final_screen.starts_with("Tona is installed") ||
+           final_screen.starts_with("Tona is ready"));
+    EXPECT(final_screen.starts_with("Tona is installed") || final_screen.starts_with("Tona is ready"));
 }
 
 }  // namespace
@@ -278,6 +323,7 @@ int main() {
         test_failed_step_shows_the_whole_error();
         test_hidden_rows();
         test_find_setup_repo_ignores_cwd_and_release();
+        test_wizard_concurrent_install_render();
         return 0;
     });
 }

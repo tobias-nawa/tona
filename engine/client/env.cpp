@@ -29,9 +29,10 @@ namespace {
 // a parent directory of an installation is never taken for a checkout, and a release installation never looks for one:
 // a justfile higher up in the file system would get `just` to run code that is not ours.
 std::string find_repo(const std::string& exe_path) {
+    if (update::install_root_from_exe(exe_path).has_value()) return {};
     const fs::path exe(exe_path);
     update::Layout layout;
-    layout.root = update::install_root();
+    layout.root = update::install_root_for(exe_path);
     if (!layout.root.empty() && update::Updater::runs_from_release(layout, exe_path)) return {};
     fs::path dir = exe.parent_path();
     for (int up = 0; !dir.empty() && up < 8; ++up, dir = dir.parent_path()) {
@@ -136,12 +137,12 @@ Env Env::for_release(const std::string& root) {
     return e;
 }
 
-Env Env::detect() {
-    const std::string exe = install::self_exe();
+Env Env::detect_for(const std::string& exe) {
     if (const std::string repo = exe.empty() ? "" : find_repo(exe); !repo.empty()) return for_checkout(repo);
-    const char* dir = std::getenv("TONA_INSTALL_DIR");
-    return for_release(dir && *dir ? dir : update::install_root());
+    return for_release(update::install_root_for(exe));
 }
+
+Env Env::detect() { return detect_for(install::self_exe()); }
 
 std::string Env::url() const { return std::format("http://127.0.0.1:{}", port); }
 

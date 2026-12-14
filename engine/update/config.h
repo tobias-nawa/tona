@@ -3,6 +3,7 @@
 // Where releases come from and where they are installed. The repository is named in one place only.
 #pragma once
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -31,9 +32,18 @@ std::optional<UpdateBase> parse_base(std::string_view text);
 // `error` receives the reason when the variable is set but unusable.
 std::optional<UpdateBase> resolve_base(std::string& error);
 
-// Install root: TONA_INSTALL_DIR, else (Windows) %LOCALAPPDATA%/tona, else $XDG_DATA_HOME/tona, else
-// ~/.local/share/tona. Empty if none can be determined. The one definition: tona uses it to find out whether it runs
-// from a release installation.
+// Path of the running executable with links resolved (through `current` into versions/<v>/bin). Empty on error.
+std::string self_exe();
+
+// Pure helper: extracts `<root>` when `exe_path` matches `<root>/versions/<v>/bin/<exe>` or
+// `<root>/current/bin/<exe>` (ASCII case-insensitive on `versions`, `current`, `bin`). Returns nullopt otherwise.
+std::optional<std::filesystem::path> install_root_from_exe(const std::filesystem::path& exe_path);
+
+// Install root for `exe_path`: TONA_INSTALL_DIR (if set and non-empty), else install_root_from_exe(exe_path), else
+// (Windows) %LOCALAPPDATA%/tona, else $XDG_DATA_HOME/tona, else ~/.local/share/tona. Empty if none can be determined.
+std::string install_root_for(const std::filesystem::path& exe_path);
+
+// Same as install_root_for(self_exe()). The one definition: tona uses it to locate its release installation.
 std::string install_root();
 
 // State directory of tona (server.pid, server.log): (Windows) %LOCALAPPDATA%/tona/state, else $XDG_STATE_HOME/tona,

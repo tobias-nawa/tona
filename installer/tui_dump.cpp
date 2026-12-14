@@ -37,19 +37,26 @@ std::string Wizard::dump_all() {
             }
         }
     }
-    state_.assign(plan_.size(), StepState::Waiting);
-    for (size_t i = 0; i < plan_.size(); i++)
-        if (i < running) state_[i] = StepState::Done;
-    if (running < state_.size()) state_[running] = StepState::Running;
-    installing_ = true, has_progress_ = true, progress_ = {Phase::Download, 12'300'000'000, 21'700'000'000};
-    dl_total_ = 106'300'000'000, dl_base_ = 62'500'000'000;
-    for (int t = 0; t <= 4; t++) {
-        meters_[0].add(t, static_cast<uint64_t>(t) * 45'200'000);  // 45.2 MB/s
-        total_meter_.add(t, dl_base_ + 12'300'000'000 - static_cast<uint64_t>(4 - t) * 45'200'000);
+    {
+        std::lock_guard lk(log_mu_);
+        state_.assign(plan_.size(), StepState::Waiting);
+        for (size_t i = 0; i < plan_.size(); i++)
+            if (i < running) state_[i] = StepState::Done;
+        if (running < state_.size()) state_[running] = StepState::Running;
+        installing_ = true, has_progress_ = true, progress_ = {Phase::Download, 12'300'000'000, 21'700'000'000};
+        dl_total_ = 106'300'000'000, dl_base_ = 62'500'000'000;
+        for (int t = 0; t <= 4; t++) {
+            meters_[0].add(t, static_cast<uint64_t>(t) * 45'200'000);  // 45.2 MB/s
+            total_meter_.add(t, dl_base_ + 12'300'000'000 - static_cast<uint64_t>(4 - t) * 45'200'000);
+        }
     }
     shot(page_name(Page::Review) + " (running)");
-    if (!state_.empty()) state_.back() = StepState::Failed;
-    fetch_failed_ = true, has_progress_ = false, installing_ = false;
+    {
+        std::lock_guard lk(log_mu_);
+        if (!state_.empty()) state_.back() = StepState::Failed;
+        has_progress_ = false;
+    }
+    fetch_failed_ = true, installing_ = false;
     const int64_t free_real = st_.h.disk_free;
     st_.h.disk_free = 20'000'000'000;
     view_ = View::Pages, check_space(), shot("not enough space");

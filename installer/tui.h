@@ -234,15 +234,15 @@ private:
     std::vector<FinishRow> finish_;
     std::vector<std::string> finish_errors_;  // what a failed Finish task said; the page stays until Enter succeeds
     std::vector<Step> plan_;                  // the steps, computed when install starts
-    std::vector<StepState> state_;
-    std::vector<std::string> step_out_;  // what the running step said (guarded by log_mu_): shown if it fails
+    std::vector<StepState> state_;            // guarded by log_mu_
+    std::vector<std::string> step_out_;       // what the running step said (guarded by log_mu_): shown if it fails
     Progress progress_;
     std::string edit_;
     std::string message_;  // one line below the page: why Enter did nothing
     std::string current_;
     std::string step1_sig_;  // tracks Step 1 inputs so Step 2 recomputes only when Step 1 changes
     StepRunner runner_ = [](const Step& st, const std::string& repo, const LineFn& l) { return run_step(st, repo, l); };
-    std::mutex log_mu_;
+    mutable std::mutex log_mu_;
     std::deque<std::string> log_;
     RateMeter total_meter_;
     list::ListState list_;  // the all-models picker: sort, search, cursor

@@ -112,11 +112,61 @@ void test_uninstall_removes_links_with_trailing_slash_root() {
 }
 #endif
 
+void test_env_detect_for_custom_install_dir() {
+    TempDir dir("env-detect-custom");
+    const fs::path fake_home = dir.path() / "home";
+    const fs::path custom_root = dir.path() / "custom/tona";
+    const fs::path override_root = dir.path() / "override/tona";
+    const fs::path checkout = dir.path() / "repo";
+    fs::create_directories(fake_home);
+    fs::create_directories(custom_root / "versions/1.0.0/bin");
+    fs::create_directories(checkout / "engine");
+    fs::create_directories(checkout / "work/build/engine");
+    std::ofstream(checkout / "justfile") << "# fake\n";
+    std::ofstream(checkout / "engine/CMakeLists.txt") << "# fake\n";
+    // Also place fake repo markers above custom_root to verify release binaries never walk upward
+    fs::create_directories(dir.path() / "engine");
+    std::ofstream(dir.path() / "justfile") << "# decoy\n";
+    std::ofstream(dir.path() / "engine/CMakeLists.txt") << "# decoy\n";
+
+    const HomeGuard guard(fake_home);
+    unset_env("TONA_INSTALL_DIR");
+    unset_env("XDG_DATA_HOME");
+
+    // Release exe inside custom install dir derives root without TONA_INSTALL_DIR
+    const Env rel = Env::detect_for((custom_root / "versions/1.0.0/bin/tona").string());
+    EXPECT(rel.release && rel.root == custom_root.generic_string());
+    EXPECT(rel.models_dir == custom_root.generic_string() + "/models");
+    EXPECT(rel.cache_dir == custom_root.generic_string() + "/prompt-cache");
+
+    // current/bin/tona also resolves to custom_root
+    const Env cur = Env::detect_for((custom_root / "current/bin/tona").string());
+    EXPECT(cur.release && cur.root == custom_root.generic_string());
+
+    // TONA_INSTALL_DIR overrides exe-derived root
+    set_env("TONA_INSTALL_DIR", override_root.string().c_str());
+    const Env ovr = Env::detect_for((custom_root / "versions/1.0.0/bin/tona").string());
+    EXPECT(ovr.release && ovr.root == override_root.generic_string());
+    unset_env("TONA_INSTALL_DIR");
+
+    // Checkout exe resolves to checkout, not release
+    const Env dev = Env::detect_for((checkout / "work/build/engine/tona").string());
+    EXPECT(!dev.release && dev.repo == checkout.string());
+
+    // Non-release exe outside any checkout falls back to platform default
+    const Env lone = Env::detect_for("/usr/local/bin/tona");
+    EXPECT(lone.release);
+#ifndef _WIN32
+    EXPECT(lone.root == (fake_home / ".local/share/tona").generic_string());
+#endif
+}
+
 }  // namespace
 
 int main() {
     return run("manage_cmd", [] {
         test_release_root_normalization();
+        test_env_detect_for_custom_install_dir();
 #ifndef _WIN32
         test_uninstall_removes_links_with_trailing_slash_root();
 #endif

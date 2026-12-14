@@ -354,6 +354,62 @@ void test_platform_switch_replaces_same_version() {
     EXPECT(st.ok && st.state.platform == plat_b);
 }
 
+void test_install_root_from_exe_and_precedence() {
+    EXPECT(!up::self_exe().empty());
+
+    // Standard release layouts: <root>/versions/<v>/bin/<exe> and <root>/current/bin/<exe>
+    EXPECT(up::install_root_from_exe("/opt/tona/versions/1.0.0/bin/tona") == fs::path("/opt/tona"));
+    EXPECT(up::install_root_from_exe("/opt/tona/versions/v1.0.0/bin/tona.exe") == fs::path("/opt/tona"));
+    EXPECT(up::install_root_from_exe("/opt/tona/current/bin/tona") == fs::path("/opt/tona"));
+    EXPECT(up::install_root_from_exe("/opt/tona/current/bin/tona.exe") == fs::path("/opt/tona"));
+    EXPECT(up::install_root_from_exe("/opt/tona/Versions/1.0.0/BIN/tona.exe") == fs::path("/opt/tona"));
+    EXPECT(up::install_root_from_exe("/opt/tona/CURRENT/Bin/tona.exe") == fs::path("/opt/tona"));
+    EXPECT(up::install_root_from_exe("/opt/tona/versions/1.0.0/bin/./tona") == fs::path("/opt/tona"));
+    EXPECT(up::install_root_from_exe("C:/custom/tona/versions/v1.0.0/bin/tona.exe") == fs::path("C:/custom/tona"));
+#ifdef _WIN32
+    EXPECT(up::install_root_from_exe("C:\\custom\\tona\\versions\\v1.0.0\\bin\\tona.exe") ==
+           fs::path("C:\\custom\\tona"));
+    EXPECT(up::install_root_from_exe("C:\\custom\\tona\\current\\bin\\tona.exe") == fs::path("C:\\custom\\tona"));
+    EXPECT(!up::install_root_from_exe("C:\\versions\\1.0.0\\bin\\tona.exe").has_value());
+    EXPECT(!up::install_root_from_exe("C:\\current\\bin\\tona.exe").has_value());
+#endif
+
+    // Non-matching dev, system, shallow, or malformed paths return nullopt
+    for (const char* non_release :
+         {"", "tona", "/tona", "/bin/tona", "/usr/local/bin/tona", "/home/u/repo/work/build/engine/tona",
+          "/current/bin/tona", "/versions/1.0.0/bin/tona", "versions/1.0.0/bin/tona", "current/bin/tona",
+          "../versions/1.0.0/bin/tona", "/opt/tona/versions/1.0.0/bin/", "/opt/tona/versions/bin/tona",
+          "/opt/tona/versions/1.0.0/sbin/tona", "/opt/tona/versions/1.0.0/bin/.", "/opt/tona/versions/1.0.0/bin/.."})
+        EXPECT(!up::install_root_from_exe(non_release).has_value());
+
+    // Precedence: (1) TONA_INSTALL_DIR, (2) exe-derived root, (3) platform default
+    const fs::path rel_exe = "/custom/tona/versions/1.0.0/bin/tona";
+    const fs::path cur_exe = "/custom/tona/current/bin/tona";
+    const fs::path dev_exe = "/home/u/repo/work/build/engine/tona";
+    set_env("TONA_INSTALL_DIR", "/override/root");
+    set_env("XDG_DATA_HOME", "/xdg/data");
+    set_env("HOME", "/home/u");
+#ifdef _WIN32
+    const char* app = std::getenv("LOCALAPPDATA");
+    const std::string saved_app = app ? app : "";
+    set_env("LOCALAPPDATA", "C:/AppData/Local");
+#endif
+    EXPECT(up::install_root_for(rel_exe) == "/override/root");
+    unset_env("TONA_INSTALL_DIR");
+    EXPECT(up::install_root_for(rel_exe) == "/custom/tona");
+    EXPECT(up::install_root_for(cur_exe) == "/custom/tona");
+#ifdef _WIN32
+    EXPECT(up::install_root_for(dev_exe) == "C:/AppData/Local/tona");
+    unset_env("LOCALAPPDATA");
+#endif
+    EXPECT(up::install_root_for(dev_exe) == "/xdg/data/tona");
+    unset_env("XDG_DATA_HOME");
+    EXPECT(up::install_root_for(dev_exe) == "/home/u/.local/share/tona");
+#ifdef _WIN32
+    if (!saved_app.empty()) set_env("LOCALAPPDATA", saved_app.c_str());
+#endif
+}
+
 }  // namespace
 
 int main() {
@@ -368,6 +424,7 @@ int main() {
         test_runs_from_release();
         test_base_url_rules();
         test_environment();
+        test_install_root_from_exe_and_precedence();
         test_default_updater_from_environment();
         test_unreadable_state_blocks_switching_on();
         test_install_failure_message();

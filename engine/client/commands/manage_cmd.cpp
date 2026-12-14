@@ -355,7 +355,7 @@ std::string version_line(const std::string& exe) {
     const install::Module* m = install::find_module(install::detect("."));
     const std::string backend = m ? (!m->alias().empty() ? m->alias() : m->name()) : "no supported GPU";
     std::string platform(update::kPlatform);
-    if (const update::StateResult st = update::load_state(update::Layout{update::install_root()});
+    if (const update::StateResult st = update::load_state(update::Layout{update::install_root_for(exe)});
         st.ok && update::is_known_platform(st.state.platform))
         platform = st.state.platform;
     return "tona " + version_of_exe(exe) + " " + platform + " " + backend + "\n";

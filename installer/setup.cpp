@@ -36,6 +36,7 @@ namespace tona::install {
 
 std::string find_setup_repo(const std::string& exe_path, const std::string& install_root, bool release_build) {
     if (release_build || exe_path.empty()) return {};
+    if (update::install_root_from_exe(exe_path).has_value()) return {};
     if (!install_root.empty()) {
         update::Layout layout;
         layout.root = install_root;

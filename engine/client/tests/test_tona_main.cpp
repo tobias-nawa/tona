@@ -88,20 +88,21 @@ struct Rig {
     }
     std::string calls() const { return read_text((dir.path() / "calls.log").string()); }
 
-    Result run(const std::string& args, const fs::path& exe = {}, const fs::path& install = {},
-               bool with_dbus = false) const {
+    Result run(const std::string& args, const fs::path& exe = {}, const fs::path& install = {}, bool with_dbus = false,
+               bool with_install_env = true) const {
         const fs::path target = exe.empty() ? program : exe;
         const fs::path root_dir = install.empty() ? root : install;
 #ifdef _WIN32
         (void)with_dbus;
-        return run_win32(args, target, root_dir);
+        return run_win32(args, target, root_dir, with_install_env);
 #else
-        return run_posix(args, target, root_dir, with_dbus);
+        return run_posix(args, target, root_dir, with_dbus, with_install_env);
 #endif
     }
 
 #ifdef _WIN32
-    Result run_win32(const std::string& args, const fs::path& target, const fs::path& root_dir) const {
+    Result run_win32(const std::string& args, const fs::path& target, const fs::path& root_dir,
+                     bool with_install_env = true) const {
         const fs::path out = dir.path() / "stdout", err = dir.path() / "stderr";
         SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
         HANDLE nul_h = CreateFileA("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING,
@@ -117,16 +118,16 @@ struct Rig {
         std::string cmd = "\"" + target.string() + "\"" + (args.empty() ? "" : " " + args);
         const char* sysroot = std::getenv("SystemRoot");
         const char* cur_path = std::getenv("PATH");
-        const std::vector<std::string> env_lines = {
+        std::vector<std::string> env_lines = {
             "HOME=" + (dir.path() / "home").string(),
             "LOCALAPPDATA=" + (dir.path() / "home/AppData/Local").string(),
             "PATH=" + bin.string() + (cur_path ? std::string(";") + cur_path : ""),
-            "TONA_INSTALL_DIR=" + root_dir.string(),
             "XDG_STATE_HOME=" + (dir.path() / "state").string(),
             "TONA_PORT=" + std::to_string(kPort),
             "TONA_APP_NO_WINDOW=1",
             std::string("SystemRoot=") + (sysroot ? sysroot : "C:\\Windows"),
         };
+        if (with_install_env) env_lines.push_back("TONA_INSTALL_DIR=" + root_dir.string());
         std::vector<char> env_block;
         for (const std::string& line : env_lines) {
             env_block.insert(env_block.end(), line.begin(), line.end());
@@ -152,18 +153,18 @@ struct Rig {
         return {code, strip_cr(read_text(out.string())), strip_cr(read_text(err.string()))};
     }
 #else
-    Result run_posix(const std::string& args, const fs::path& target, const fs::path& root_dir,
-                     bool with_dbus = false) const {
+    Result run_posix(const std::string& args, const fs::path& target, const fs::path& root_dir, bool with_dbus = false,
+                     bool with_install_env = true) const {
         const fs::path out = dir.path() / "stdout", err = dir.path() / "stderr";
         // posix_spawn, not system(): no shell parses the arguments, and the child gets exactly this environment
         std::vector<std::string> argv = {"env",
                                          "-i",
                                          "HOME=" + (dir.path() / "home").string(),
                                          "PATH=" + bin.string() + ":/usr/bin:/bin",
-                                         "TONA_INSTALL_DIR=" + root_dir.string(),
                                          "XDG_STATE_HOME=" + (dir.path() / "state").string(),
                                          "TONA_PORT=" + std::to_string(kPort),
                                          "TONA_APP_NO_WINDOW=1"};
+        if (with_install_env) argv.push_back("TONA_INSTALL_DIR=" + root_dir.string());
         if (with_dbus) argv.emplace_back("DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null");
         argv.push_back(target.string());
         std::istringstream words(args);
@@ -423,6 +424,25 @@ void test_app_command() {
 #endif
 }
 
+// A custom --install-dir works without TONA_INSTALL_DIR exported: tona derives root from its executable path.
+void test_custom_install_dir_without_env() {
+    Rig rig("main-custom-root");
+    StubServer stub;
+    const Result up = rig.run("status", {}, {}, false, false);
+    EXPECT(up.code == 0 && has(up.out, "8677"));
+    const Result ver = rig.run("--version", {}, {}, false, false);
+    EXPECT(ver.code == 0 && ver.out.starts_with("tona 0.0.1 "));
+#ifndef _WIN32
+    const fs::path record = rig.dir.path() / "custom-server.txt";
+    const fs::path file = install_server(rig, "pwd -P > " + record.string() + "\n");
+    EXPECT(!file.empty());
+    if (!file.empty()) {
+        const Result fg = rig.run("start --foreground", {}, {}, false, false);
+        EXPECT(fg.code == 0 && has(read_text(record.string()), fs::canonical(rig.root).string()));
+    }
+#endif
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -432,6 +452,7 @@ int main(int argc, char** argv) {
         test_usage_and_unknown_commands();
         test_app_command();
         test_without_a_terminal_the_centre_prints_the_status();
+        test_custom_install_dir_without_env();
 #ifndef _WIN32
         test_an_agent_and_the_service_commands();
 #endif

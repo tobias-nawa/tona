@@ -102,14 +102,21 @@ void Wizard::apply_finish() {
 
 void Wizard::stage_finished() {
     plan_ = plan_steps(st_.h, s(), target_);
-    state_.assign(plan_.size(), StepState::Done);
+    {
+        std::lock_guard lk(log_mu_);
+        state_.assign(plan_.size(), StepState::Done);
+    }
     result_ = 0, finished_ = true, installing_ = true, page_ = Page::Review, view_ = View::Pages;
 }
 
 void Wizard::stage_failed(const std::string& message) {
     stage_finished();
-    state_.back() = StepState::Failed, result_ = 1;
-    step_out_.clear();
+    {
+        std::lock_guard lk(log_mu_);
+        state_.back() = StepState::Failed;
+        step_out_.clear();
+    }
+    result_ = 1;
     log_line(message);
 }
 
