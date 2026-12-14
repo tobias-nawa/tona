@@ -97,7 +97,9 @@ fun OnboardingScreen(
         ) {
             OnboardingHero(state.language, onSelectLanguage)
             ScanQrPrimaryButton(busy = state.isBusy, onClick = onOpenQrScanner)
-            state.errorMessage?.let {
+            val noticeMessage = state.errorMessage?.takeIf { it.isNotBlank() }
+                ?: if (state.authRevoked) stringResource(R.string.auth_revoked_notice) else null
+            noticeMessage?.let {
                 Spacer(Modifier.height(12.dp))
                 OnboardingErrorNotice(it)
             }

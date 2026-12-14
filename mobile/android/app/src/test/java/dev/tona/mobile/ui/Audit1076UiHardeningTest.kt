@@ -184,6 +184,12 @@ class Audit1076UiHardeningTest {
                 cancels.incrementAndGet()
                 super.cancel()
             }
+
+            override fun cancelIfGeneration(expectedGeneration: Long): Boolean {
+                val cancelled = super.cancelIfGeneration(expectedGeneration)
+                if (cancelled) cancels.incrementAndGet()
+                return cancelled
+            }
         }
         val owner = object : LifecycleOwner {
             val registry = LifecycleRegistry(this)

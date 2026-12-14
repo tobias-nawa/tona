@@ -220,7 +220,11 @@ class Audit779UiAndViewModelTest {
         waitForCondition { pushStarted.count == 0L }
 
         vm.signOut()
-        waitForCondition { vm.state.value.showOnboarding && pushCancelled.get() }
+        waitForCondition {
+            vm.state.value.showOnboarding &&
+                vm.state.value.statusBanner != null &&
+                pushCancelled.get()
+        }
 
         assertTrue("signOut must cancel in-flight session sync job", pushCancelled.get())
         assertTrue(vm.syncEngine.snapshot.value.todos.isEmpty())

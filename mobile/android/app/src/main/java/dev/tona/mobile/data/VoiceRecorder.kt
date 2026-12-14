@@ -30,9 +30,7 @@ open class VoiceRecorder(
 
     fun isDisposed(): Boolean = disposed.get()
 
-    fun invalidatePendingStart() {
-        generation.incrementAndGet()
-    }
+    fun invalidatePendingStart(): Long = generation.incrementAndGet()
 
     fun markDisposed() {
         disposed.set(true)
@@ -49,6 +47,47 @@ open class VoiceRecorder(
         start(onAmplitude, onError, onMaxDurationReached)
     }
 
+    internal open fun minBufferSize(): Int = AudioRecord.getMinBufferSize(
+        SAMPLE_RATE,
+        AudioFormat.CHANNEL_IN_MONO,
+        AudioFormat.ENCODING_PCM_16BIT,
+    )
+
+    @SuppressLint("MissingPermission")
+    internal open fun createAudioRecord(bufferSize: Int): AudioRecord = AudioRecord(
+        MediaRecorder.AudioSource.MIC,
+        SAMPLE_RATE,
+        AudioFormat.CHANNEL_IN_MONO,
+        AudioFormat.ENCODING_PCM_16BIT,
+        bufferSize,
+    )
+
+    internal open fun beginRecording(record: AudioRecord) {
+        record.startRecording()
+    }
+
+    private fun openAndStartRecord(minBuf: Int, startGen: Long): AudioRecord? {
+        var record: AudioRecord? = null
+        try {
+            record = createAudioRecord(minBuf * 2)
+            if (record.state != AudioRecord.STATE_INITIALIZED || disposed.get() || generation.get() != startGen) {
+                runCatching { record.release() }
+                return null
+            }
+            synchronized(pcmStream) { pcmStream.reset() }
+            beginRecording(record)
+        } catch (_: Exception) {
+            runCatching { record?.release() }
+            return null
+        }
+        if (disposed.get() || generation.get() != startGen) {
+            runCatching { record.stop() }
+            runCatching { record.release() }
+            return null
+        }
+        return record
+    }
+
     @SuppressLint("MissingPermission")
     open fun start(
         onAmplitude: (Float) -> Unit,
@@ -61,28 +100,12 @@ open class VoiceRecorder(
         if (audioRecord != null) {
             stopCaptureLocked(joinTimeoutMs = 300L)
         }
-        val minBuf = AudioRecord.getMinBufferSize(
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-        )
+        val minBuf = runCatching { minBufferSize() }.getOrDefault(-1)
         if (minBuf <= 0 || disposed.get() || generation.get() != startGen) return false
-        val record = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            minBuf * 2,
-        )
-        if (record.state != AudioRecord.STATE_INITIALIZED || disposed.get() || generation.get() != startGen) {
-            record.release()
-            return false
-        }
-        synchronized(pcmStream) { pcmStream.reset() }
+        val record = openAndStartRecord(minBuf, startGen) ?: return false
         val stopFlag = AtomicBoolean(false)
         audioRecord = record
         activeStopFlag = stopFlag
-        record.startRecording()
         val sampleBufSize = (minBuf / 2).coerceAtLeast(256)
         captureThread = Thread({
             runCaptureLoop(
@@ -162,6 +185,16 @@ open class VoiceRecorder(
 
     open fun cancel() = synchronized(lifecycleLock) {
         generation.incrementAndGet()
+        cancelActiveCaptureLocked()
+    }
+
+    open fun cancelIfGeneration(expectedGeneration: Long): Boolean = synchronized(lifecycleLock) {
+        if (generation.get() != expectedGeneration) return false
+        cancelActiveCaptureLocked()
+        true
+    }
+
+    private fun cancelActiveCaptureLocked() {
         stopCaptureLocked(joinTimeoutMs = 300L)
         synchronized(pcmStream) { pcmStream.reset() }
     }

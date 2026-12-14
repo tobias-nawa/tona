@@ -109,6 +109,7 @@ fun VoiceDictationSheetContent(
                         PackageManager.PERMISSION_GRANTED
                     if (stoppedWhileCapturing && capturedWav == null) {
                         stoppedWhileCapturing = false
+                        recorder.invalidatePendingStart()
                         resumeToken += 1
                     }
                 }
@@ -116,8 +117,8 @@ fun VoiceDictationSheetContent(
                     if (!offlineDemo && capturedWav == null) {
                         stoppedWhileCapturing = true
                         recorderStarted = false
-                        recorder.invalidatePendingStart()
-                        CoroutineScope(Dispatchers.IO).launch { recorder.cancel() }
+                        val stopGen = recorder.invalidatePendingStart()
+                        scope.launch(Dispatchers.IO) { recorder.cancelIfGeneration(stopGen) }
                     }
                 }
                 else -> Unit

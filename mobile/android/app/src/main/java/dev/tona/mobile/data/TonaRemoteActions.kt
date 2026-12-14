@@ -128,9 +128,12 @@ internal object TonaRemoteActions {
     internal data class PairingLifecycle(
         val isClientActive: (TonaClient) -> Boolean = { !it.isDetached() },
         val isPairingActive: () -> Boolean = { true },
-        val onBeforeCommit: () -> Unit = {},
+        val onBeforeCommit: suspend () -> Unit = {},
+        val withStorageLock: suspend (suspend () -> TonaClient?) -> TonaClient? = { block -> block() },
         val onClientReady: (TonaClient) -> Unit = {},
     )
+
+    private data class PairedCandidate(val client: TonaClient, val session: StoredSession, val wasOfflineDemo: Boolean)
 
     suspend fun pairWithHost(
         config: PairingConfig,
@@ -177,50 +180,16 @@ internal object TonaRemoteActions {
         onRevoked: () -> Unit = {},
         lifecycle: PairingLifecycle = PairingLifecycle(),
     ): TonaClient? {
+        if (!lifecycle.isPairingActive()) return null
         val wasOfflineDemo = state.value.offlineDemo
         var finished = false
-        state.update { it.copy(isBusy = true, errorMessage = null, authRevoked = false) }
+        state.update { if (!lifecycle.isPairingActive()) it else it.copy(isBusy = true, errorMessage = null, authRevoked = false) }
         try {
             val result = pairWithHost(config, store, state, syncEngine, stringProvider, onRevoked, lifecycle.isClientActive)
             return result.fold(
                 onSuccess = { (candidate, session) ->
-                    if (!lifecycle.isPairingActive()) return@fold null
-                    lifecycle.onBeforeCommit()
-                    val previousBaseUrl = store.loadSessionAsync()?.baseUrl?.trim()?.trimEnd('/').orEmpty()
-                    val nextBaseUrl = config.info.baseUrl.trim().trimEnd('/')
-                    val resetWorkspace = wasOfflineDemo ||
-                        previousBaseUrl.isEmpty() ||
-                        !previousBaseUrl.equals(nextBaseUrl, ignoreCase = true)
-                    if (resetWorkspace) {
-                        syncEngine.clearLocalWorkspace()
-                    }
-                    syncEngine.setOfflineOverride(null)
-                    lifecycle.onClientReady(candidate)
-                    syncEngine.attachTransport(candidate)
-                    val persisted = store.saveSessionAsync(session)
-                    val banner = if (persisted) {
-                        config.pairedBannerOf(session.serverName, config.info.hostLabel)
-                    } else {
-                        config.keystoreNotice
-                    }
-                    state.update { cur ->
-                        val base = if (resetWorkspace) {
-                            TonaStateReducers.clearWorkspaceFields(cur)
-                        } else {
-                            cur.copy(isStreaming = false, compatibility = CompatibilityState.Unknown)
-                        }
-                        base.copy(
-                            isInitializing = false,
-                            isBusy = false,
-                            showOnboarding = false,
-                            offlineDemo = false,
-                            activeTab = MainTab.CHAT,
-                            server = ServerProfile(session.serverName, config.info.baseUrl, config.info.hostLabel, config.info.transport),
-                            statusBanner = banner,
-                        )
-                    }
-                    finished = true
-                    candidate
+                    val paired = PairedCandidate(candidate, session, wasOfflineDemo)
+                    commitPairedSession(config, store, syncEngine, state, lifecycle, paired)?.also { finished = true }
                 },
                 onFailure = { err ->
                     if (!lifecycle.isPairingActive()) return@fold null
@@ -236,6 +205,52 @@ internal object TonaRemoteActions {
             if (!finished && lifecycle.isPairingActive()) {
                 state.update { it.copy(isBusy = false) }
             }
+        }
+    }
+
+    private suspend fun commitPairedSession(
+        config: PairingConfig,
+        store: SessionStore,
+        syncEngine: SyncEngine,
+        state: MutableStateFlow<TonaUiState>,
+        lifecycle: PairingLifecycle,
+        paired: PairedCandidate,
+    ): TonaClient? {
+        if (!lifecycle.isPairingActive()) return null
+        lifecycle.onBeforeCommit()
+        return lifecycle.withStorageLock {
+            if (!lifecycle.isPairingActive()) return@withStorageLock null
+            val previousBaseUrl = store.loadSessionAsync()?.baseUrl?.trim()?.trimEnd('/').orEmpty()
+            val nextBaseUrl = config.info.baseUrl.trim().trimEnd('/')
+            val resetWorkspace = paired.wasOfflineDemo ||
+                previousBaseUrl.isEmpty() ||
+                !previousBaseUrl.equals(nextBaseUrl, ignoreCase = true)
+            if (resetWorkspace) syncEngine.clearLocalWorkspace()
+            if (!lifecycle.isPairingActive()) return@withStorageLock null
+            syncEngine.setOfflineOverride(null)
+            lifecycle.onClientReady(paired.client)
+            syncEngine.attachTransport(paired.client)
+            val persisted = store.saveSessionAsync(paired.session)
+            val banner = if (persisted) config.pairedBannerOf(paired.session.serverName, config.info.hostLabel) else config.keystoreNotice
+            if (!lifecycle.isPairingActive()) return@withStorageLock null
+            state.update { cur ->
+                if (!lifecycle.isPairingActive()) return@update cur
+                val base = if (resetWorkspace) {
+                    TonaStateReducers.clearWorkspaceFields(cur)
+                } else {
+                    cur.copy(isStreaming = false, compatibility = CompatibilityState.Unknown)
+                }
+                base.copy(
+                    isInitializing = false,
+                    isBusy = false,
+                    showOnboarding = false,
+                    offlineDemo = false,
+                    activeTab = MainTab.CHAT,
+                    server = ServerProfile(paired.session.serverName, config.info.baseUrl, config.info.hostLabel, config.info.transport),
+                    statusBanner = banner,
+                )
+            }
+            paired.client
         }
     }
 
@@ -404,13 +419,17 @@ internal object TonaRemoteActions {
         store: SessionStore,
         state: MutableStateFlow<TonaUiState>,
         banner: String,
+        isCurrent: () -> Boolean = { true },
     ) {
         syncEngine.setOfflineOverride(null)
         syncEngine.clearLocalWorkspace()
         store.clearSessionAsync()
+        if (!isCurrent()) return
         state.update {
+            if (!isCurrent()) return@update it
             TonaStateReducers.clearWorkspaceFields(it).copy(
                 isInitializing = false,
+                isBusy = false,
                 isLocked = false,
                 biometricError = null,
                 showOnboarding = true,
@@ -418,7 +437,7 @@ internal object TonaRemoteActions {
                 statusBanner = banner,
             )
         }
-        store.notifyAuthRevoked()
+        if (isCurrent()) store.notifyAuthRevoked()
     }
 
     internal suspend fun revokeRemoteBestEffort(
