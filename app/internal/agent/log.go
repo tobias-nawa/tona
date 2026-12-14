@@ -124,6 +124,44 @@ func (h *History) Reset() error {
 	return nil
 }
 
+// Replace atomically filters or replaces the conversation under h.mu and persists once via saveMsgs.
+func (h *History) Replace(fn func([]Msg) []Msg) error {
+	if fn == nil {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	cur := append([]Msg(nil), h.msgs...)
+	next := fn(cur)
+	if len(next) == 0 {
+		if len(h.msgs) == 0 {
+			return nil
+		}
+		saved, err := h.saveMsgs(nil)
+		if err != nil {
+			return err
+		}
+		h.msgs = saved
+		return nil
+	}
+	trimmed := make([]Msg, len(next))
+	copy(trimmed, next)
+	for i := range trimmed {
+		if len(trimmed[i].Content) > maxContent {
+			trimmed[i].Content, _ = chats.ClipUTF8(trimmed[i].Content, maxContent)
+		}
+	}
+	for len(trimmed) > maxMessages || (len(trimmed) > 0 && trimmed[0].Role != "user") {
+		trimmed = trimmed[1:]
+	}
+	saved, err := h.saveMsgs(trimmed)
+	if err != nil {
+		return err
+	}
+	h.msgs = saved
+	return nil
+}
+
 func (h *History) saveMsgs(msgs []Msg) ([]Msg, error) {
 	data, err := json.Marshal(msgs)
 	if err != nil {

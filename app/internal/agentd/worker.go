@@ -131,12 +131,19 @@ func (d *Daemon) unclaimAgentDispatch(store *schedule.Store, j schedule.Job) {
 	}
 }
 
-func (d *Daemon) defaultRunJob(ctx context.Context, job schedule.Job) (schedule.Job, schedule.RunRecord, error) {
-	store, release, ok := d.acquireStore()
-	if !ok {
-		return job, schedule.RunRecord{}, ErrStoresPaused
+// releaseDrainedJobClaim releases the SQLite lease for a queued job skipped while stores are paused or draining.
+// Holding storeMu.RLock prevents PauseStores or Close from closing d.cfg.Store concurrently.
+func (d *Daemon) releaseDrainedJobClaim(j schedule.Job) {
+	d.clearDispatched(j)
+	d.storeMu.RLock()
+	store := d.cfg.Store
+	if store != nil {
+		_ = store.ReleaseJobClaim(j.ID, d.owner)
 	}
-	defer release()
+	d.storeMu.RUnlock()
+}
+
+func (d *Daemon) runJobWithStore(ctx context.Context, store *schedule.Store, job schedule.Job) (schedule.Job, schedule.RunRecord, error) {
 	// Open notes/documents stores on demand for the duration of this agent job so idle RSS stays minimal (#289).
 	var noteStore *notes.Store
 	var docStore *documents.Store
@@ -162,7 +169,7 @@ func (d *Daemon) defaultRunJob(ctx context.Context, job schedule.Job) (schedule.
 func (d *Daemon) runAndNotifyAgentJob(ctx context.Context, job schedule.Job) {
 	store, release, ok := d.acquireStore()
 	if !ok {
-		d.clearDispatched(job)
+		d.releaseDrainedJobClaim(job)
 		return
 	}
 	defer release()
@@ -180,7 +187,15 @@ func (d *Daemon) runAndNotifyAgentJob(ctx context.Context, job schedule.Job) {
 		_ = store.ReleaseJobClaim(job.ID, d.owner)
 		return
 	}
-	_, rec, err := d.cfg.JobRunner(ctx, job)
+	var (
+		rec schedule.RunRecord
+		err error
+	)
+	if d.cfg.JobRunner != nil {
+		_, rec, err = d.cfg.JobRunner(ctx, job)
+	} else {
+		_, rec, err = d.runJobWithStore(ctx, store, job)
+	}
 	if err != nil {
 		log.Printf("agentd: job %s (%q) failed: %v", job.ID, job.Title, err)
 		d.unclaimAgentDispatch(store, job)

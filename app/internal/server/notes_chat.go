@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"strings"
-	"sync"
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/httpx"
@@ -16,8 +15,6 @@ import (
 
 // maxNoteChat caps a request to the notes chat: one message of the size of a chat message.
 const maxNoteChat = 64<<10 + 4<<10
-
-var noteChatResetMu sync.Mutex
 
 // noteChatRoutes registers the chat about the notes. The model's functions run here, in the program, against the
 // notes store; the browser only sends the message and the answers to questions.
@@ -92,6 +89,10 @@ func (s *api) noteChatReset(w http.ResponseWriter, r *http.Request) {
 		page = r.URL.Query().Get("page")
 	}
 	if err := s.resetNoteChatScope(page); err != nil {
+		if errors.Is(err, agent.ErrBusy) {
+			writeError(w, http.StatusConflict, "busy", "The notes chat is still answering.")
+			return
+		}
 		log.Printf("notes chat: %v", err)
 		writeError(w, http.StatusInternalServerError, "store", "tona-app could not save the conversation.")
 		return
@@ -100,33 +101,23 @@ func (s *api) noteChatReset(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) resetNoteChatScope(page string) error {
-	noteChatResetMu.Lock()
-	defer noteChatResetMu.Unlock()
 	curPage := normalizeNotePage(page)
 	isLocalPage := curPage != "" && s.cfg.Notes != nil && s.cfg.Notes.IsLocal(curPage)
-	msgs := s.cfg.Agent.History.Messages()
-	kept := make([]agent.Msg, 0, len(msgs))
-	for start := 0; start < len(msgs); {
-		end := start + 1
-		for end < len(msgs) && msgs[end].Role != "user" {
-			end++
+	return s.cfg.Agent.ResetScope(func(msgs []agent.Msg) []agent.Msg {
+		kept := make([]agent.Msg, 0, len(msgs))
+		for start := 0; start < len(msgs); {
+			end := start + 1
+			for end < len(msgs) && msgs[end].Role != "user" {
+				end++
+			}
+			turn := msgs[start:end]
+			if !s.shouldClearNoteTurn(turn, curPage, isLocalPage) {
+				kept = append(kept, turn...)
+			}
+			start = end
 		}
-		turn := msgs[start:end]
-		if !s.shouldClearNoteTurn(turn, curPage, isLocalPage) {
-			kept = append(kept, turn...)
-		}
-		start = end
-	}
-	if len(kept) == len(msgs) {
-		return nil
-	}
-	if err := s.cfg.Agent.History.Reset(); err != nil {
-		return err
-	}
-	if len(kept) == 0 {
-		return nil
-	}
-	return s.cfg.Agent.History.Add(kept...)
+		return kept
+	})
 }
 
 func (s *api) shouldClearNoteTurn(turn []agent.Msg, curPage string, isLocalPage bool) bool {

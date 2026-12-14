@@ -155,9 +155,6 @@ func New(cfg Config) (*Daemon, error) {
 	if d.cfg.EnsureEngine == nil {
 		d.cfg.EnsureEngine = d.defaultEnsureEngine
 	}
-	if d.cfg.JobRunner == nil {
-		d.cfg.JobRunner = d.defaultRunJob
-	}
 	return d, nil
 }
 

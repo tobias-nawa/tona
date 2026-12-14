@@ -122,7 +122,8 @@ func (s *api) canvasChartCreate(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(sourceRef, "doc:") {
 		srcID = sourceRef
 	}
-	b, err := s.cfg.Canvas.Add(id, canvas.You, canvas.Chart, title, canvas.Content{Source: srcID, Chart: computed}, body.After)
+	chartLocal := s.chartSourceRefIsLocal(sourceRef) || s.chatHasLocalContent(id)
+	b, err := s.cfg.Canvas.Add(id, canvas.You, canvas.Chart, title, canvas.Content{Source: srcID, Chart: computed, Local: chartLocal}, body.After)
 	if err != nil {
 		canvasError(w, err)
 		return
@@ -175,7 +176,8 @@ func (s *api) canvasChartUpdate(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(sourceRef, "doc:") {
 		srcID = sourceRef
 	}
-	content := canvas.Content{Source: srcID, Chart: computed}
+	chartLocal := s.chartContentIsLocal(cur.Content) || s.chartSourceRefIsLocal(sourceRef) || s.chatHasLocalContent(id)
+	content := canvas.Content{Source: srcID, Chart: computed, Local: chartLocal}
 	b, err := s.cfg.Canvas.Edit(id, cur.ID, canvas.You, &title, &content, body.Rev)
 	if err != nil {
 		canvasError(w, err)
@@ -241,10 +243,18 @@ func (s *api) canvasChartPNG(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) chartContentIsLocal(c canvas.Content) bool {
-	if s.chartSourceRefIsLocal(c.Source) {
+	if c.Local || s.chartSourceRefIsLocal(c.Source) {
 		return true
 	}
 	return c.Chart != nil && s.chartSourceRefIsLocal(c.Chart.Spec.Source)
+}
+
+func (s *api) chatHasLocalContent(chatID string) bool {
+	if s.cfg.Chats == nil {
+		return true
+	}
+	c, err := s.cfg.Chats.Get(chatID)
+	return err != nil || chatContainsLocal(c, s.cfg.Sources)
 }
 
 func (s *api) chartSourceRefIsLocal(sourceRef string) bool {
@@ -305,15 +315,16 @@ func (s *api) createChartPNGSource(wgt canvas.Widget, theme string, local bool, 
 	if err != nil {
 		return "", nil
 	}
-	src, err := s.cfg.Sources.Add(chartSlug(wgt.Title)+".png", sources.Uploaded, "Chart export", bytes.NewReader(pngBytes))
-	if err != nil {
-		return "", nil
-	}
+	scope, owner := "", ""
 	if local {
-		if _, err := s.cfg.Sources.SetScope(src.ID, sources.ScopeLocal, chatID); err != nil {
-			_ = s.cfg.Sources.Delete(src.ID)
+		scope, owner = sources.ScopeLocal, chatID
+	}
+	src, err := s.cfg.Sources.AddScoped(chartSlug(wgt.Title)+".png", sources.Uploaded, "Chart export", bytes.NewReader(pngBytes), scope, owner)
+	if err != nil {
+		if local {
 			return "", err
 		}
+		return "", nil
 	}
 	return src.ID, nil
 }
@@ -353,7 +364,7 @@ func (s *api) canvasChartInsertNote(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, 8<<10) {
 		return
 	}
-	chartLocal := s.chartContentIsLocal(wgt.Content)
+	chartLocal := s.chartContentIsLocal(wgt.Content) || s.chatHasLocalContent(chatID)
 	existing, noteIsLocal, ok := s.validateChartNoteTarget(w, body.Path, chartLocal)
 	if !ok {
 		return

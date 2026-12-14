@@ -147,13 +147,18 @@ func (t Todo) ToSyncItem() syncpkg.TodoSyncItem {
 // ReconcileVirtualTodos ensures virtual note/document todos are reconciled into sync_entities
 // before a pull snapshots the workspace sync cursor.
 func (s *Store) ReconcileVirtualTodos() error {
-	return s.reconcileVirtualTodos()
+	return s.reconcileVirtualTodos(false)
+}
+
+// ReconcileVirtualTodosForce forces a disk rescan of note checkboxes even when notes.Gen() is unchanged.
+func (s *Store) ReconcileVirtualTodosForce() error {
+	return s.reconcileVirtualTodos(true)
 }
 
 // SyncTodosSince returns either the full non-deleted snapshot (when since == 0)
 // or all shared todos (persisted plus reconciled virtual note/document todos) with sync_rev > since including tombstones.
 func (s *Store) SyncTodosSince(since int64) ([]Todo, int64, error) {
-	if err := s.reconcileVirtualTodos(); err != nil {
+	if err := s.reconcileVirtualTodos(since <= 0); err != nil {
 		return nil, 0, err
 	}
 	cur, err := s.SyncCursor()

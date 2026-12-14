@@ -41,13 +41,18 @@ func parseNoteRef(ref string) (string, int, bool) {
 
 // scanNoteTodos returns all shared note checkboxes using the incremental per-(path, rev) cache.
 func (s *Store) scanNoteTodos(ns *notes.Store, now time.Time) ([]Todo, error) {
+	return s.scanNoteTodosForce(ns, now, false)
+}
+
+func (s *Store) scanNoteTodosForce(ns *notes.Store, now time.Time, force bool) ([]Todo, error) {
 	if ns == nil {
 		return nil, nil
 	}
+	ttl := s.effectiveNoteRescanTTL()
 	if s.noteCache != nil {
-		return s.noteCache.scan(ns, now)
+		return s.noteCache.scan(ns, now, force, ttl)
 	}
-	return newNoteTodoCache().scan(ns, now)
+	return newNoteTodoCache().scan(ns, now, force, ttl)
 }
 
 func extractNoteCheckboxes(pg notes.Page, now time.Time) []Todo {

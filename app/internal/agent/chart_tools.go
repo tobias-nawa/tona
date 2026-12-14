@@ -5,14 +5,17 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
 
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/charts"
+	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/sources"
+	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
 func (c *Canvas) registerChartTools(reg *ToolRegistry) {
@@ -27,13 +30,13 @@ func (c *Canvas) registerChartTools(reg *ToolRegistry) {
 		if errRes := canceledResult(ctx); errRes != nil {
 			return *errRes
 		}
-		return c.createChart(string(raw))
+		return c.createChart(ctx, string(raw))
 	})
 	reg.MustRegisterFunc(specs[2], func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {
 		if errRes := canceledResult(ctx); errRes != nil {
 			return *errRes
 		}
-		return c.updateChart(string(raw))
+		return c.updateChart(ctx, string(raw))
 	})
 }
 
@@ -129,18 +132,19 @@ func (c *Canvas) inspectSpreadsheet(raw string) Result {
 	}
 }
 
-func (c *Canvas) createChart(raw string) Result {
+func (c *Canvas) createChart(ctx context.Context, raw string) Result {
 	var a chartArgs
 	if len(raw) > canvas.MaxFileBytes || json.Unmarshal([]byte(raw), &a) != nil {
 		return fail("Creating chart failed", "Error: send a valid JSON chart specification.")
 	}
 	if strings.TrimSpace(a.Source) == "" {
-		return c.createInlineChart(a)
+		return c.createInlineChart(ctx, a)
 	}
 	wb, sourceRef, isLocal, err := c.loadWorkbook(a.Source)
 	if err != nil {
 		return fail("Creating chart failed", "Error: "+err.Error())
 	}
+	local := isLocal || websearch.LocalScopeFromContext(ctx)
 	spec := charts.Spec{
 		Source:  sourceRef,
 		File:    wb.File,
@@ -157,7 +161,7 @@ func (c *Canvas) createChart(raw string) Result {
 	computed, err := charts.Compute(wb, spec)
 	if err != nil {
 		res := fail("Creating chart failed", "Error: "+err.Error())
-		res.Local = isLocal
+		res.Local = local
 		return res
 	}
 	title := strings.TrimSpace(a.Title)
@@ -169,24 +173,25 @@ func (c *Canvas) createChart(raw string) Result {
 	if !strings.HasPrefix(sourceRef, "doc:") {
 		srcID = sourceRef
 	}
-	w, err := c.Store.Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Source: srcID, Chart: computed}, a.After)
+	w, err := c.Store.Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Source: srcID, Chart: computed, Local: local}, a.After)
 	if err != nil {
 		res := canvasProblem("Adding chart", err)
-		res.Local = isLocal
+		res.Local = local
 		return res
 	}
 	return Result{
 		Text:    chartToolReport("Created chart widget "+w.ID, computed),
 		Summary: fmt.Sprintf("Added %s chart %q from %s (%s)", computed.Spec.Kind, w.Title, computed.Spec.File, computed.Spec.Sheet),
 		Changed: true,
-		Local:   isLocal,
+		Local:   local,
 	}
 }
 
-func (c *Canvas) createInlineChart(a chartArgs) Result {
+func (c *Canvas) createInlineChart(ctx context.Context, a chartArgs) Result {
 	if len(a.Categories) == 0 && len(a.Series) == 0 {
 		return fail("Creating chart failed", "Error: provide either a spreadsheet source with x/y columns, or inline categories and series.")
 	}
+	isLocal := websearch.LocalScopeFromContext(ctx)
 	title := strings.TrimSpace(a.Title)
 	if title == "" {
 		title = "Chart"
@@ -200,20 +205,25 @@ func (c *Canvas) createInlineChart(a chartArgs) Result {
 		Unit:       a.Unit,
 	})
 	if err != nil {
-		return fail("Creating chart failed", "Error: "+err.Error())
+		res := fail("Creating chart failed", "Error: "+err.Error())
+		res.Local = isLocal
+		return res
 	}
-	w, err := c.Store.Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Chart: computed}, a.After)
+	w, err := c.Store.Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Chart: computed, Local: isLocal}, a.After)
 	if err != nil {
-		return canvasProblem("Adding chart", err)
+		res := canvasProblem("Adding chart", err)
+		res.Local = isLocal
+		return res
 	}
 	return Result{
 		Text:    chartToolReport("Created chart widget "+w.ID, computed),
 		Summary: fmt.Sprintf("Added %s chart %q", computed.Spec.Kind, w.Title),
 		Changed: true,
+		Local:   isLocal,
 	}
 }
 
-func (c *Canvas) updateChart(raw string) Result {
+func (c *Canvas) updateChart(ctx context.Context, raw string) Result {
 	var a chartArgs
 	if len(raw) > canvas.MaxFileBytes || json.Unmarshal([]byte(raw), &a) != nil || strings.TrimSpace(a.ID) == "" {
 		return fail("Updating chart failed", "Error: send a valid JSON object with id and changed chart fields.")
@@ -226,22 +236,23 @@ func (c *Canvas) updateChart(raw string) Result {
 		return fail("Updating chart failed", "Error: that widget is not a chart; use edit_widget for other widget types.")
 	}
 	if strings.TrimSpace(a.Source) == "" && (cur.Content.Chart.Spec.Source == "" || len(a.Categories) > 0 || len(a.Series) > 0) {
-		return c.updateInlineChart(cur, a)
+		return c.updateInlineChart(ctx, cur, a)
 	}
-	return c.updateWorkbookChart(cur, a)
+	return c.updateWorkbookChart(ctx, cur, a)
 }
 
-func (c *Canvas) updateWorkbookChart(cur canvas.Widget, a chartArgs) Result {
+func (c *Canvas) updateWorkbookChart(ctx context.Context, cur canvas.Widget, a chartArgs) Result {
 	spec := mergeChartSpec(cur.Content.Chart.Spec, a)
 	wb, sourceRef, isLocal, err := c.loadWorkbook(spec.Source)
 	if err != nil {
 		return fail("Updating chart failed", "Error: "+err.Error())
 	}
+	local := isLocal || cur.Content.Local || websearch.LocalScopeFromContext(ctx)
 	spec.Source = sourceRef
 	computed, err := charts.Compute(wb, spec)
 	if err != nil {
 		res := fail("Updating chart failed", "Error: "+err.Error())
-		res.Local = isLocal
+		res.Local = local
 		return res
 	}
 	title := cur.Title
@@ -253,24 +264,24 @@ func (c *Canvas) updateWorkbookChart(cur canvas.Widget, a chartArgs) Result {
 	if !strings.HasPrefix(sourceRef, "doc:") {
 		srcID = sourceRef
 	}
-	next := canvas.Content{Source: srcID, Chart: computed}
+	next := canvas.Content{Source: srcID, Chart: computed, Local: local}
 	w, err := c.Store.Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
 	if err != nil {
 		res := canvasProblem("Updating chart", err)
-		res.Local = isLocal
+		res.Local = local
 		return res
 	}
 	return Result{
 		Text:    chartToolReport(fmt.Sprintf("Updated chart widget %s (v%d)", w.ID, w.Rev), computed),
 		Summary: fmt.Sprintf("Updated chart %q (v%d)", w.Title, w.Rev),
 		Changed: true,
-		Local:   isLocal,
+		Local:   local,
 	}
 }
 
-func (c *Canvas) updateInlineChart(cur canvas.Widget, a chartArgs) Result {
+func (c *Canvas) updateInlineChart(ctx context.Context, cur canvas.Widget, a chartArgs) Result {
 	prev := cur.Content.Chart
-	isLocal := c.sourceRefIsLocal(cur.Content.Source) || c.sourceRefIsLocal(prev.Spec.Source)
+	isLocal := cur.Content.Local || c.sourceRefIsLocal(cur.Content.Source) || c.sourceRefIsLocal(prev.Spec.Source) || websearch.LocalScopeFromContext(ctx)
 	spec := mergeChartSpec(prev.Spec, a)
 	cats := prev.Categories
 	if len(a.Categories) > 0 {
@@ -300,7 +311,8 @@ func (c *Canvas) updateInlineChart(cur canvas.Widget, a chartArgs) Result {
 		res.Local = isLocal
 		return res
 	}
-	next := canvas.Content{Chart: computed}
+	computed.Spec.Source = prev.Spec.Source
+	next := canvas.Content{Source: cur.Content.Source, Chart: computed, Local: isLocal}
 	w, err := c.Store.Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
 	if err != nil {
 		res := canvasProblem("Updating chart", err)
@@ -357,23 +369,29 @@ func (c *Canvas) sourceRefIsLocal(sourceRef string) bool {
 		return false
 	}
 	if docID, isDoc := strings.CutPrefix(ref, "doc:"); isDoc {
-		if c.Documents == nil {
-			return false
-		}
-		doc, err := c.Documents.Get(docID)
-		return err == nil && doc.IsLocal()
+		return c.docIsLocal(docID)
 	}
 	if c.Sources != nil {
-		if src, err := c.Sources.Get(ref); err == nil {
+		src, err := c.Sources.Get(ref)
+		if err == nil {
 			return src.IsLocal()
 		}
-	}
-	if c.Documents != nil {
-		if doc, err := c.Documents.Get(ref); err == nil {
-			return doc.IsLocal()
+		if !errors.Is(err, sources.ErrNotFound) {
+			return true
 		}
 	}
-	return false
+	return c.docIsLocal(ref)
+}
+
+func (c *Canvas) docIsLocal(docID string) bool {
+	if strings.TrimSpace(docID) == "" || c.Documents == nil {
+		return false
+	}
+	doc, err := c.Documents.Get(docID)
+	if err != nil {
+		return !errors.Is(err, documents.ErrNotFound)
+	}
+	return doc.IsLocal()
 }
 
 func (c *Canvas) loadWorkbook(sourceRef string) (*charts.Workbook, string, bool, error) {

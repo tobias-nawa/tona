@@ -284,6 +284,19 @@ func (r *Runner) runCall(ctx context.Context, reg *ToolRegistry, meta *turnMeta,
 	return nil
 }
 
+// ResetScope atomically filters the notes conversation when no turn is running.
+// Returns ErrBusy while Run holds r.busy so resets cannot race with an active turn.
+func (r *Runner) ResetScope(filter func([]Msg) []Msg) error {
+	if r == nil || r.History == nil {
+		return nil
+	}
+	if !r.busy.TryLock() {
+		return ErrBusy
+	}
+	defer r.busy.Unlock()
+	return r.History.Replace(filter)
+}
+
 // Views returns the notes conversation visible while viewing page ("" for no open page).
 func (r *Runner) Views(page string) []View {
 	if r == nil || r.History == nil {

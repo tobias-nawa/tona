@@ -24,11 +24,12 @@ const (
 )
 
 type virtualSyncState struct {
-	initialized bool
-	notesPtr    *notes.Store
-	notesGen    uint64
-	docsPtr     *documents.Store
-	docsGen     uint64
+	initialized   bool
+	notesPtr      *notes.Store
+	notesGen      uint64
+	docsPtr       *documents.Store
+	docsGen       uint64
+	lastReconcile time.Time
 }
 
 type connExecer struct {
@@ -131,7 +132,7 @@ func (s *Store) invalidateVirtSyncLocked() {
 	s.virtSync.initialized = false
 }
 
-func (s *Store) virtualSyncNeededLocked() (bool, *notes.Store, *documents.Store, uint64, uint64) {
+func (s *Store) virtualSyncNeededLocked(force bool, now time.Time) (bool, *notes.Store, *documents.Store, uint64, uint64) {
 	ns, ds := s.notes, s.docs
 	var ng, dg uint64
 	if ns != nil {
@@ -140,26 +141,27 @@ func (s *Store) virtualSyncNeededLocked() (bool, *notes.Store, *documents.Store,
 	if ds != nil {
 		dg = ds.Gen()
 	}
-	needed := !s.virtSync.initialized ||
+	needed := force || !s.virtSync.initialized ||
+		(ns != nil && s.noteRescanDueLocked(now)) ||
 		s.virtSync.notesPtr != ns || s.virtSync.notesGen != ng ||
 		s.virtSync.docsPtr != ds || s.virtSync.docsGen != dg
 	return needed, ns, ds, ng, dg
 }
 
 // reconcileVirtualTodos syncs live note checkboxes and document deadlines into sync_entities
-// whenever notes.Gen() or docs.Gen() advances so GET /api/sync?since=N emits upserts and tombstones.
-func (s *Store) reconcileVirtualTodos() error {
+// whenever notes.Gen() or docs.Gen() advances, the disk rescan TTL elapses, or force is set.
+func (s *Store) reconcileVirtualTodos(force bool) error {
 	s.virtReconcileMu.Lock()
 	defer s.virtReconcileMu.Unlock()
 
 	s.mu.Lock()
-	needed, ns, ds, ng, dg := s.virtualSyncNeededLocked()
 	now := s.now()
+	needed, ns, ds, ng, dg := s.virtualSyncNeededLocked(force, now)
 	s.mu.Unlock()
 	if !needed {
 		return nil
 	}
-	liveNotes, err := s.scanNoteTodos(ns, now)
+	liveNotes, err := s.scanNoteTodosForce(ns, now, true)
 	if err != nil {
 		return err
 	}
@@ -198,7 +200,7 @@ func (s *Store) reconcileVirtualTodos() error {
 		return err
 	}
 	if s.notes == ns && s.docs == ds {
-		s.virtSync = virtualSyncState{initialized: true, notesPtr: ns, notesGen: ng, docsPtr: ds, docsGen: dg}
+		s.virtSync = virtualSyncState{initialized: true, notesPtr: ns, notesGen: ng, docsPtr: ds, docsGen: dg, lastReconcile: now}
 	}
 	return nil
 }
