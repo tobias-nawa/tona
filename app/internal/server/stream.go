@@ -22,6 +22,7 @@ type sendMessageReq struct {
 	att     validatedAttachments
 	force   bool
 	effort  string
+	scope   string
 }
 
 func (s *api) decodeSendMessage(w http.ResponseWriter, r *http.Request) (sendMessageReq, bool) {
@@ -30,6 +31,7 @@ func (s *api) decodeSendMessage(w http.ResponseWriter, r *http.Request) (sendMes
 		Attachments     []rawAttachment `json:"attachments,omitempty"`
 		Force           bool            `json:"force,omitempty"`
 		ReasoningEffort string          `json:"reasoning_effort,omitempty"`
+		Scope           string          `json:"scope,omitempty"`
 	}
 	if !readJSONMax(w, r, &body, maxMessageBody) {
 		return sendMessageReq{}, false
@@ -37,6 +39,11 @@ func (s *api) decodeSendMessage(w http.ResponseWriter, r *http.Request) (sendMes
 	effort, err := engine.ParseReasoningEffort(body.ReasoningEffort)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_effort", "Thinking effort must be off, low, medium, or high.")
+		return sendMessageReq{}, false
+	}
+	scope, err := chats.NormalizeScope(body.Scope)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_scope", "Scope must be shared or local.")
 		return sendMessageReq{}, false
 	}
 	att, err := validateAttachments(body.Attachments, s.cfg.Sources, r.PathValue("id"))
@@ -48,7 +55,7 @@ func (s *api) decodeSendMessage(w http.ResponseWriter, r *http.Request) (sendMes
 		writeError(w, http.StatusBadRequest, "empty", "Write a message first.")
 		return sendMessageReq{}, false
 	}
-	return sendMessageReq{content: body.Content, att: att, force: body.Force, effort: effort}, true
+	return sendMessageReq{content: body.Content, att: att, force: body.Force, effort: effort, scope: scope}, true
 }
 
 // sendMessage stores the user's message, asks the engine and streams the answer to the browser as server-sent events:
@@ -64,7 +71,7 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	persistImageAttachments(chatID, &req.att, s.cfg.Sources)
-	stored, msgScope := storedUserContent(req.content, req.att.meta)
+	stored, msgScope := storedUserContent(req.content, req.att.meta, req.scope)
 	c, err := s.cfg.Chats.Append(chatID, chats.Message{
 		Role: "user", Content: stored, Attachments: req.att.meta, Scope: msgScope, Time: now(),
 	})
@@ -103,7 +110,10 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer.Time = now()
-	if answer.Content == "" && answer.Reasoning == "" && len(answer.Ran) == 0 && len(answer.Citations) == 0 {
+	if req.scope == chats.ScopeLocal {
+		answer.Scope = chats.ScopeLocal
+	}
+	if isEmptyAnswer(answer) {
 		if !started {
 			w.WriteHeader(http.StatusOK)
 		}
@@ -118,9 +128,19 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 	emit("done", answer)
 }
 
-func storedUserContent(content string, atts []chats.Attachment) (stored, scope string) {
+func isEmptyAnswer(m chats.Message) bool {
+	return m.Content == "" && m.Reasoning == "" && len(m.Ran) == 0 && len(m.Citations) == 0
+}
+
+func storedUserContent(content string, atts []chats.Attachment, reqScope string) (stored, scope string) {
 	if strings.TrimSpace(content) != "" || len(atts) == 0 {
+		if reqScope == chats.ScopeLocal {
+			return content, chats.ScopeLocal
+		}
 		return content, ""
+	}
+	if reqScope == chats.ScopeLocal {
+		return atts[0].Name, chats.ScopeLocal
 	}
 	for _, att := range atts {
 		if att.Scope != chats.ScopeLocal {

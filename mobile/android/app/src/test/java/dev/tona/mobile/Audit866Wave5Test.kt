@@ -240,7 +240,11 @@ class Audit866Wave5Test {
         val server = startLocalServer { path, _ ->
             when (path) {
                 "/api/devices/info" -> """{"api_version":1,"min_client_api":1,"capabilities":["sync_v1"]}"""
-                "/api/sync" -> """{"protocol_version":1,"cursor":2,"epoch":"ep-1"}"""
+                "/api/sync" -> if (includeSecond.get()) {
+                    """{"protocol_version":1,"cursor":2,"epoch":"ep-1","chats":[{"id":"c1","title":"First"},{"id":"c2","title":"Second"}]}"""
+                } else {
+                    """{"protocol_version":1,"cursor":3,"epoch":"ep-1","chats":[{"id":"c2","deleted":true}]}"""
+                }
                 "/api/models" -> """{"models":[{"id":"m1","name":"Ornith","state":"loaded"}]}"""
                 "/api/chats" -> if (includeSecond.get()) {
                     """{"chats":[{"id":"c1","title":"First"},{"id":"c2","title":"Second"}]}"""

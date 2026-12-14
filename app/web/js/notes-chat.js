@@ -60,10 +60,18 @@ export class NotesChat {
     $("note-chat-back").addEventListener("click", () => this.cb.screen("note"));
   }
 
-  async load() {
-    const gen = this.resetGen;
+  async load(page = this.cb.page?.() || "") {
+    const gen = ++this.resetGen;
+    this.controller?.abort();
+    this.controller = null;
+    this.coalescer.cancel();
+    this.bubble = null;
+    this.pendingText = "";
+    this.busy(false);
+    this.list.replaceChildren();
+    this.notice("");
     try {
-      const { messages } = await api.chat();
+      const { messages } = await api.chat(page);
       if (gen !== this.resetGen) {
         return;
       }

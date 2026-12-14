@@ -87,9 +87,10 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
     public var fields: [DocumentFieldValue]?
     public var tags: [String]?
     public var deleted: Bool?
+    public var scope: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, state, title, sender, folder, summary, amount, currency, deadline, fields, tags, deleted
+        case id, state, title, sender, folder, summary, amount, currency, deadline, fields, tags, deleted, scope
         case origName = "orig_name"
         case docType = "doc_type"
         case docDate = "doc_date"
@@ -125,6 +126,7 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
         self.fields = try container.decodeIfPresent([DocumentFieldValue].self, forKey: .fields)
         self.tags = try container.decodeIfPresent([String].self, forKey: .tags)
         self.deleted = try container.decodeIfPresent(Bool.self, forKey: .deleted)
+        self.scope = try container.decodeIfPresent(String.self, forKey: .scope)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -149,6 +151,7 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
         try container.encodeIfPresent(fields, forKey: .fields)
         try container.encodeIfPresent(tags, forKey: .tags)
         try container.encodeIfPresent(deleted, forKey: .deleted)
+        try container.encodeIfPresent(scope, forKey: .scope)
     }
 
     public init(
@@ -158,7 +161,8 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
         folder: String,
         docDate: String,
         amount: String,
-        deleted: Bool? = nil
+        deleted: Bool? = nil,
+        scope: String? = nil
     ) {
         self.id = id
         self.state = "filed"
@@ -180,10 +184,15 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
         self.fields = nil
         self.tags = nil
         self.deleted = deleted
+        self.scope = scope
     }
 
     public var isDeleted: Bool {
         deleted == true
+    }
+
+    public var isLocalScope: Bool {
+        scope == "local"
     }
 
     public func mergingSyncDelta(_ incoming: TonaDocument) -> TonaDocument {
@@ -210,6 +219,9 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
         if let tags = incoming.tags {
             copy.tags = tags
         }
+        if let scope = incoming.scope {
+            copy.scope = scope
+        }
         copy.deleted = incoming.deleted
         return copy
     }
@@ -221,6 +233,7 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
         if copy.tags == nil { copy.tags = existing.tags }
         if copy.summary == nil || copy.summary?.isEmpty == true { copy.summary = existing.summary }
         if copy.updatedAt == nil { copy.updatedAt = existing.updatedAt }
+        if copy.scope == nil { copy.scope = existing.scope }
         return copy
     }
 
@@ -258,6 +271,10 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
 public struct DocumentListResponse: Codable, Equatable, Sendable {
     public let documents: [TonaDocument]
     public let folders: [String]
+
+    public var sharedDocuments: [TonaDocument] {
+        documents.filter { !$0.isLocalScope }
+    }
 
     public init(documents: [TonaDocument], folders: [String]) {
         self.documents = documents

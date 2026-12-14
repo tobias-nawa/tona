@@ -255,7 +255,7 @@ func (s *Store) Append(id string, msgs ...Message) (Chat, error) {
 		}
 	}
 	return s.update(id, func(c *Chat) error {
-		if c.Title == DefaultTitle && len(c.Messages) == 0 && len(msgs) > 0 && msgs[0].Role == "user" {
+		if c.Title == DefaultTitle && len(c.Messages) == 0 && len(msgs) > 0 && msgs[0].Role == "user" && !msgs[0].IsLocal() {
 			if t, err := CleanTitle(TitleFrom(msgs[0].Content)); err == nil {
 				c.Title = t
 			}

@@ -24,18 +24,22 @@ public struct NoteNode: Codable, Equatable, Hashable, Identifiable, Sendable {
         virtual: Bool? = nil,
         children: [NoteNode]? = nil,
         snippet: String? = nil,
-        updatedLabel: String? = nil
+        updatedLabel: String? = nil,
+        scope: String? = nil
     ) {
         self.path = path
         self.name = name
         self.virtual = virtual
-        self.scope = nil
+        self.scope = scope
         self.children = children
         self.snippet = snippet
         self.updatedLabel = updatedLabel
     }
 
     public func flattenedPages() -> [NoteNode] {
+        if scope == "local" {
+            return []
+        }
         var result: [NoteNode] = []
         if virtual != true {
             result.append(self)

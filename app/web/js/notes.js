@@ -209,7 +209,8 @@ export class Notes {
     try {
       const page = await api.page(path);
       if (seq !== this.loadSeq) return;
-      if (this.page?.path !== page.path) this.dictate?.cancel();
+      const pageChanged = (this.page?.path || "") !== page.path;
+      if (pageChanged) this.dictate?.cancel();
       this.page = page;
       this.dirty = false;
       this.editing = editing;
@@ -218,6 +219,7 @@ export class Notes {
       if (show) this.screen("note");
       this.drawTree();
       this.versions();
+      if (pageChanged) this.chat.load(page.path);
       if (editing) $("note-editor").focus();
     } catch (err) {
       if (seq !== this.loadSeq) return;
@@ -238,6 +240,7 @@ export class Notes {
     $("note-body").hidden = true;
     $("note-empty").hidden = false;
     this.drawTree();
+    this.chat.load("");
   }
 
   renderPageView(text) {
@@ -282,6 +285,7 @@ export class Notes {
       if (seq === this.loadSeq && this.page && this.page.path === targetPath) {
         this.page = updated;
         syncScopeButton("note-scope", "note-scope-label", updated.scope === "local", "note");
+        this.chat.load(this.page.path);
       }
       await this.loadTree();
     } catch (err) {

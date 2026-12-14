@@ -269,12 +269,12 @@ public actor OfflineWorkspaceStore {
         guard state.todos.isEmpty && state.notes.isEmpty && state.documents.isEmpty && state.chats.isEmpty else {
             return
         }
-        state.todos = SyncMerge.assignMissingSortKeys(todos)
+        state.todos = SyncMerge.assignMissingSortKeys(Self.deduplicateKeepingLatest(todos))
         for note in notes {
             state.notes[note.path] = note
         }
-        state.documents = documents
-        state.chats = chats
+        state.documents = Self.deduplicateKeepingLatest(documents.filter { !$0.isDeleted && !$0.isLocalScope })
+        state.chats = Self.deduplicateKeepingLatest(chats.filter { !$0.isDeleted })
         for detail in chatDetails {
             state.chatDetails[detail.id] = detail
         }
@@ -292,7 +292,7 @@ public actor OfflineWorkspaceStore {
         if let todos { mergeRemoteTodos(todos) }
         if let notes { mergeRemoteNotes(notes) }
         if let documents { mergeRemoteDocuments(documents) }
-        if let chats { state.chats = chats.filter { !$0.isDeleted } }
+        if let chats { state.chats = Self.deduplicateKeepingLatest(chats.filter { !$0.isDeleted }) }
         scheduleCoalescedPersist()
     }
 

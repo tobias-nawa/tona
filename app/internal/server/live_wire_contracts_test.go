@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -32,6 +33,7 @@ import (
 
 const (
 	contractDocID        = "doc_contract_pdf_001"
+	contractLocalDocID   = "doc_contract_local_001"
 	contractChatID       = "0123456789abcdef0123456789abcdef"
 	contractEpoch        = "epoch-contract-v1"
 	contractTimestamp    = "2026-11-01T10:00:00Z"
@@ -50,30 +52,30 @@ type stubContractPDFParser struct{}
 
 func (stubContractPDFParser) Parse(_ context.Context, _ parseclient.Kind, _ []byte) (*parseclient.Result, error) {
 	return &parseclient.Result{
-		Kind:      "pdf",
-		PageCount: 3,
+		Kind: "pdf", PageCount: 3,
 		Pages: []parseclient.Page{
-			{
-				N:    1,
-				Text: "Invoice Q4 2025\nFrom: Acme Cloud\nDate: 2025-10-15\nTotal: 240.00 EUR\nBeacon project hosting invoice.\n",
-			},
-			{
-				N:    2,
-				Text: "Itemized Services\nCompute Cluster  160.00 EUR\nObject Storage  80.00 EUR\n",
-			},
-			{
-				N:    3,
-				Text: "Payment Terms: Net 30 days. Reference: INV-2025-1042.\n",
-			},
+			{N: 1, Text: "Invoice Q4 2025\nFrom: Acme Cloud\nDate: 2025-10-15\nTotal: 240.00 EUR\nBeacon project hosting invoice.\n"},
+			{N: 2, Text: "Itemized Services\nCompute Cluster  160.00 EUR\nObject Storage  80.00 EUR\n"},
+			{N: 3, Text: "Payment Terms: Net 30 days. Reference: INV-2025-1042.\n"},
 		},
 	}, nil
 }
 
+type stubContractLocalPDFParser struct{}
+
+func (stubContractLocalPDFParser) Parse(_ context.Context, _ parseclient.Kind, _ []byte) (*parseclient.Result, error) {
+	return &parseclient.Result{
+		Kind: "pdf", PageCount: 1,
+		Pages: []parseclient.Page{{N: 1, Text: "Private Beacon Salary Memo\nConfidential local document.\n"}},
+	}, nil
+}
+
 type liveContractFixture struct {
-	f      *fixture
-	docID  string
-	chatID string
-	epoch  string
+	f          *fixture
+	docID      string
+	localDocID string
+	chatID     string
+	epoch      string
 }
 
 type liveWireVectorFile struct {
@@ -97,9 +99,10 @@ func TestLiveGoToMobileWireContracts(t *testing.T) {
 
 	lcf.epoch = extractSyncEpoch(t, rawEndpoints["sync_pull"])
 	replacements := map[string]string{
-		lcf.docID:  contractDocID,
-		lcf.chatID: contractChatID,
-		lcf.epoch:  contractEpoch,
+		lcf.docID:      contractDocID,
+		lcf.localDocID: contractLocalDocID,
+		lcf.chatID:     contractChatID,
+		lcf.epoch:      contractEpoch,
 	}
 
 	got := liveWireVectorFile{
@@ -147,12 +150,12 @@ func setupLiveContractFixture(t *testing.T) *liveContractFixture {
 		t.Fatal(err)
 	}
 	f, ds, ts, ss := openContractStores(t, dir, notesDir)
-	docID := seedContractDocument(t, ds)
+	docID, localDocID := seedContractDocuments(t, ds)
 	chatID := seedContractChat(t, f.store, docID)
 	seedContractNotesAndTodos(t, f.notes, ts)
 	seedContractSearchIndex(t, dir, f, ds)
 	_ = ss
-	return &liveContractFixture{f: f, docID: docID, chatID: chatID}
+	return &liveContractFixture{f: f, docID: docID, localDocID: localDocID, chatID: chatID}
 }
 
 func openContractStores(t *testing.T, dir, notesDir string) (*fixture, *documents.Store, *todos.Store, *syncstore.Store) {
@@ -203,17 +206,8 @@ func openContractStores(t *testing.T, dir, notesDir string) (*fixture, *document
 	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>tona</title>")}}
 	f := &fixture{store: store, notes: pages, files: files}
 	f.cfg = Config{
-		Port:      testPort,
-		Token:     testToken,
-		Engine:    eng,
-		Chats:     store,
-		Notes:     pages,
-		Sources:   files,
-		Canvas:    sheets,
-		Documents: ds,
-		Parser:    stubContractPDFParser{},
-		Todos:     ts,
-		Sync:      ss,
+		Port: testPort, Token: testToken, Engine: eng, Chats: store, Notes: pages, Sources: files,
+		Canvas: sheets, Documents: ds, Parser: stubContractPDFParser{}, Todos: ts, Sync: ss,
 		Agent:     &agent.Runner{Engine: eng, Notes: pages, Sources: files, History: hist, Confirms: &agent.Confirms{}},
 		ChatAgent: &agent.ChatRunner{Engine: eng, Canvas: sheets, Sources: files, Notes: pages, Documents: ds, Todos: ts},
 		Web:       web,
@@ -221,7 +215,7 @@ func openContractStores(t *testing.T, dir, notesDir string) (*fixture, *document
 	return f, ds, ts, ss
 }
 
-func seedContractDocument(t *testing.T, ds *documents.Store) string {
+func seedContractDocuments(t *testing.T, ds *documents.Store) (string, string) {
 	t.Helper()
 	pdfBytes := []byte("%PDF-1.4\n% deterministic contract fixture\n")
 	doc, err := ds.Ingest(context.Background(), "acme-q4-invoice.pdf", pdfBytes, stubContractPDFParser{})
@@ -230,8 +224,7 @@ func seedContractDocument(t *testing.T, ds *documents.Store) string {
 	}
 	summary := "Quarterly Acme Cloud invoice for beacon hosting."
 	if _, err := ds.UpdateFields(doc.ID, documents.FieldPatch{
-		Summary: &summary,
-		Fields:  map[string]string{"invoice_number": "INV-2025-1042"},
+		Summary: &summary, Fields: map[string]string{"invoice_number": "INV-2025-1042"},
 	}, "user"); err != nil {
 		t.Fatalf("update contract pdf fields: %v", err)
 	}
@@ -242,7 +235,15 @@ func seedContractDocument(t *testing.T, ds *documents.Store) string {
 	if _, _, err := ds.UpdateLineItems(doc.ID, items); err != nil {
 		t.Fatalf("update contract line items: %v", err)
 	}
-	return doc.ID
+	localDoc, err := ds.Ingest(context.Background(), "local-secret-memo.pdf",
+		[]byte("%PDF-1.4\n% deterministic local contract fixture\n"), stubContractLocalPDFParser{})
+	if err != nil {
+		t.Fatalf("ingest local contract pdf: %v", err)
+	}
+	if _, err := ds.SetScope(localDoc.ID, documents.ScopeLocal, ""); err != nil {
+		t.Fatalf("set local contract pdf scope: %v", err)
+	}
+	return doc.ID, localDoc.ID
 }
 
 func seedContractChat(t *testing.T, cs *chats.Store, docID string) string {
@@ -279,21 +280,22 @@ func seedContractNotesAndTodos(t *testing.T, ns *notes.Store, ts *todos.Store) {
 	if _, err := ns.Create("", "Welcome", "# Welcome\n\nOverview of the beacon workspace.\n"); err != nil {
 		t.Fatalf("create welcome note: %v", err)
 	}
+	if _, err := ns.Create("", "Private", "# Private\n\nConfidential beacon journal.\n"); err != nil {
+		t.Fatalf("create private note: %v", err)
+	}
+	if _, err := ns.SetScope("Private", notes.ScopeLocal); err != nil {
+		t.Fatalf("set private note scope: %v", err)
+	}
+	if _, err := ns.Create("Private", "Secret", "# Secret\n\nNested private beacon draft.\n"); err != nil {
+		t.Fatalf("create private child note: %v", err)
+	}
 	if _, err := ts.Create(todos.CreateInput{
-		ID:        contractTodoNoneID,
-		Title:     "Review beacon roadmap",
-		DueBucket: todos.BucketNone,
-		ListName:  "Work",
-		SortKey:   "V",
+		ID: contractTodoNoneID, Title: "Review beacon roadmap", DueBucket: todos.BucketNone, ListName: "Work", SortKey: "V",
 	}); err != nil {
 		t.Fatalf("create no-due todo: %v", err)
 	}
 	if _, err := ts.Create(todos.CreateInput{
-		ID:       contractTodoDatedID,
-		Title:    "Pay Acme Cloud invoice",
-		DueDate:  "2099-12-31",
-		ListName: "Finance",
-		SortKey:  "b",
+		ID: contractTodoDatedID, Title: "Pay Acme Cloud invoice", DueDate: "2099-12-31", ListName: "Finance", SortKey: "b",
 		Subtasks: []todos.Subtask{{Text: "Verify line items", Done: true}},
 	}); err != nil {
 		t.Fatalf("create dated todo: %v", err)
@@ -383,6 +385,15 @@ func normalizeWireValue(parentKey, key string, val any, replacements map[string]
 		out := make([]any, len(v))
 		for i, child := range v {
 			out[i] = normalizeWireValue(parentKey, key, child, replacements)
+		}
+		if key == "documents" {
+			slices.SortFunc(out, func(a, b any) int {
+				am, _ := a.(map[string]any)
+				bm, _ := b.(map[string]any)
+				aid, _ := am["id"].(string)
+				bid, _ := bm["id"].(string)
+				return strings.Compare(bid, aid)
+			})
 		}
 		return out
 	case string:

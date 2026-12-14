@@ -170,7 +170,8 @@ public final class WorkspaceViewModel: ObservableObject {
         if isOnline && !isDemoMode {
             if let resp = try? await client.listDocuments(folder: nil) {
                 guard sessionGeneration == gen else { return }
-                try? await offlineStore.cacheRemoteSnapshot(documents: resp.documents)
+                let sharedDocs = resp.sharedDocuments
+                try? await offlineStore.cacheRemoteSnapshot(documents: sharedDocs)
                 guard sessionGeneration == gen else { return }
             }
         }
@@ -195,7 +196,7 @@ public final class WorkspaceViewModel: ObservableObject {
         if isDemoMode && isOnline {
             if let doc = try? await client.uploadDocument(filename: filename, data: pdfData) {
                 guard sessionGeneration == gen else { return (nil, false) }
-                try? await offlineStore.cacheRemoteSnapshot(documents: [doc] + documents)
+                try? await offlineStore.cacheRemoteSnapshot(documents: [doc] + documents.filter { $0.id != doc.id })
                 guard sessionGeneration == gen else { return (nil, false) }
                 selectedFolder = doc.folder.isEmpty ? "all" : doc.folder
                 await loadDocuments()

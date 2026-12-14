@@ -43,6 +43,11 @@ func (c Chat) HasSharedMessage() bool {
 	return false
 }
 
+// IsAllLocal reports whether a non-empty chat contains only local-scope (or compaction) messages.
+func IsAllLocal(c Chat) bool {
+	return len(c.Messages) > 0 && !c.HasSharedMessage()
+}
+
 // SafeTitle returns the chat title unless it was auto-derived from a local-only first message,
 // in which case it returns "".
 func (c Chat) SafeTitle() string {
