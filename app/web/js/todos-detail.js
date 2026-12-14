@@ -36,6 +36,67 @@ const DUE_OPTIONS = [
   ["none", "todos.no_due_date"],
 ];
 
+export function todoChatHistory(entries) {
+  const out = [];
+  for (const m of entries || []) {
+    if (m.pending || m.error) continue;
+    out.push({ role: "user", content: m.q }, { role: "assistant", content: m.a });
+  }
+  return out;
+}
+
+function applyTodoAskEvent(st, entry, coalescer, name, data) {
+  if (name === "delta" && data?.text) {
+    st.acc += data.text;
+    entry.a = st.acc;
+    coalescer.schedule();
+    return;
+  }
+  if (name === "done") {
+    st.done = true;
+    entry.pending = false;
+    if (data?.content) {
+      st.acc = data.content;
+      entry.a = data.content;
+    } else if (!st.acc) {
+      entry.a = tr("todos.error_engine");
+      entry.error = true;
+    }
+    coalescer.flushNow();
+    return;
+  }
+  if (name === "error") {
+    st.errored = true;
+    entry.pending = false;
+    entry.error = true;
+    entry.a = st.acc || data?.message || tr("todos.error_engine");
+    coalescer.flushNow();
+  }
+}
+
+export async function streamTodoAsk(run, signal, entry, coalescer) {
+  const st = { acc: "", done: false, errored: false };
+  try {
+    await run((name, data) => {
+      if (!signal.aborted) applyTodoAskEvent(st, entry, coalescer, name, data);
+    });
+    if (signal.aborted) return;
+    entry.pending = false;
+    if (!st.done && !st.errored && !st.acc) {
+      entry.a = tr("todos.error_engine");
+      entry.error = true;
+    }
+    coalescer.flushNow();
+  } catch (err) {
+    coalescer.cancel();
+    if (err?.name === "AbortError" || signal.aborted) return;
+    entry.pending = false;
+    entry.error = true;
+    entry.a = st.acc || err?.message || tr("todos.error_engine");
+    coalescer.flushNow();
+  }
+}
+
 export class TodoDetail {
   constructor(cb) {
     this.cb = cb;
@@ -258,11 +319,8 @@ export class TodoDetail {
     if (!q) return;
     inp.value = "";
     const todoId = this.current.id;
-    const history = (this.chats.get(todoId) || []).flatMap((m) => [
-      { role: "user", content: m.q },
-      { role: "assistant", content: m.a },
-    ]);
-    const entry = { q, a: tr("common.thinking") };
+    const history = todoChatHistory(this.chats.get(todoId));
+    const entry = { q, a: tr("common.thinking"), pending: true, error: false };
     const list = [...(this.chats.get(todoId) || []), entry];
     this.chats.set(todoId, list);
     this.renderChat(todoId);
@@ -281,27 +339,6 @@ export class TodoDetail {
       }
     });
     this.askCoalescer = coalescer;
-    let acc = "";
-    try {
-      await todosApi.ask(todoId, { content: q, history }, ac.signal, (name, data) => {
-        if (name === "delta" && data.text) {
-          acc += data.text;
-          entry.a = acc;
-          coalescer.schedule();
-        } else if (name === "done" && data.content) {
-          entry.a = data.content;
-          coalescer.flushNow();
-        }
-      });
-      coalescer.flushNow();
-    } catch (err) {
-      coalescer.cancel();
-      if (err.name === "AbortError") return;
-      entry.a = err.message || tr("todos.error_engine");
-      if (this.current?.id === todoId) {
-        const target = ansEl?.isConnected ? ansEl : host.lastElementChild;
-        if (target) target.textContent = entry.a;
-      }
-    }
+    await streamTodoAsk((onEv) => todosApi.ask(todoId, { content: q, history }, ac.signal, onEv), ac.signal, entry, coalescer);
   }
 }

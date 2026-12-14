@@ -41,6 +41,7 @@ export class Scheduled {
     this.addTimer = null;
     this.editTimer = null;
     this.parseSeq = new WeakMap();
+    this.refreshSeq = 0;
     this.lastSig = "";
     this.listDirty = true;
     this.notifyBar = new ScheduledNotifyBar({
@@ -155,9 +156,12 @@ export class Scheduled {
   }
 
   async refresh() {
+    const seq = ++this.refreshSeq;
     try {
       await this.notifyBar.refresh();
+      if (seq !== this.refreshSeq) return;
       const data = await scheduledApi.list();
+      if (seq !== this.refreshSeq) return;
       const sig = JSON.stringify(data);
       if (sig === this.lastSig) return;
       this.lastSig = sig;

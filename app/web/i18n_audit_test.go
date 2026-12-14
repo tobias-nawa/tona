@@ -200,25 +200,34 @@ func parseTagAttrs(raw string) map[string]string {
 	return attrs
 }
 
-func checkTagAttrs(t *testing.T, tag string, attrs map[string]string) {
-	t.Helper()
+func unwiredTagAttrErrors(tag string, attrs map[string]string) []string {
 	id := attrs["id"]
 	if dynamicHTMLElementIDs[id] {
-		return
+		return nil
 	}
 	pairs := [][2]string{
 		{"placeholder", "data-i18n-placeholder"},
 		{"aria-label", "data-i18n-aria"},
 		{"title", "data-i18n-title"},
+		{"data-prompt", "data-i18n-prompt"},
 	}
+	var errs []string
 	for _, pair := range pairs {
 		val := strings.TrimSpace(attrs[pair[0]])
 		if val == "" || allowedHTMLAttrValues[val] {
 			continue
 		}
 		if _, ok := attrs[pair[1]]; !ok {
-			t.Errorf("index.html <%s id=%q> has %s=%q without %s", tag, id, pair[0], val, pair[1])
+			errs = append(errs, pair[0]+"="+val+" without "+pair[1]+" on <"+tag+">")
 		}
+	}
+	return errs
+}
+
+func checkTagAttrs(t *testing.T, tag string, attrs map[string]string) {
+	t.Helper()
+	for _, msg := range unwiredTagAttrErrors(tag, attrs) {
+		t.Errorf("index.html %s (id=%q)", msg, attrs["id"])
 	}
 }
 

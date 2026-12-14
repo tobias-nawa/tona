@@ -23,6 +23,8 @@ import {
 } from "./stream-buffer.js";
 
 const $ = (id) => document.getElementById(id);
+// Server stream.go persists the user turn before calling the engine; only context_too_long and coding_active call DropLast.
+const PERSISTED_SEND_ERRORS = new Set(["model_missing", "engine_down", "engine_loading", "engine_key", "engine_error"]);
 
 export class ChatView {
   constructor(callbacks) {
@@ -191,23 +193,15 @@ export class ChatView {
     let lastUserIdx = -1;
     let lastAsstIdx = -1;
     msgs.forEach((m, idx) => {
-      if (m.role === "compact") {
-        lastCompactIdx = idx;
-      } else if (m.role === "user") {
-        lastUserIdx = idx;
-      } else if (m.role === "assistant") {
-        lastAsstIdx = idx;
-      }
+      if (m.role === "compact") lastCompactIdx = idx;
+      else if (m.role === "user") lastUserIdx = idx;
+      else if (m.role === "assistant") lastAsstIdx = idx;
     });
     this.lastUserPrompt = lastUserIdx >= 0 ? msgs[lastUserIdx].content || "" : "";
     return msgs.map((m, idx) => {
-      if (m.role === "compact") {
-        return compactDivider(m);
-      }
+      if (m.role === "compact") return compactDivider(m);
       const node = messageNode(m, this.msgOpts(chat?.id, idx, idx === lastAsstIdx && Boolean(this.lastUserPrompt), idx === lastUserIdx)).li;
-      if (lastCompactIdx >= 0 && idx < lastCompactIdx) {
-        node.classList.add("archived");
-      }
+      if (lastCompactIdx >= 0 && idx < lastCompactIdx) node.classList.add("archived");
       return node;
     });
   }
@@ -228,9 +222,7 @@ export class ChatView {
     const msgs = chat?.messages || [];
     this.messageCount = msgs.length;
     const nodes = this.renderHistory(chat, msgs);
-    if (nodes.length === 0) {
-      nodes.push(welcomeScreen());
-    }
+    if (nodes.length === 0) nodes.push(welcomeScreen());
     this.list.replaceChildren(...nodes);
     this.pinner.pin();
   }
@@ -255,18 +247,13 @@ export class ChatView {
   }
 
   async regenerate() {
-    if ((!this.lastUserPrompt && this.lastUserAttachments.length === 0) || this.controller || this.starting) {
-      return;
-    }
+    if ((!this.lastUserPrompt && this.lastUserAttachments.length === 0) || this.controller || this.starting) return;
     await this.sendContent(this.lastUserPrompt, this.lastUserAttachments);
   }
 
   async submit() {
     const content = this.input.value;
-    const hasAttach = this.attach.hasItems();
-    if (content.trim() === "" && !hasAttach) {
-      return;
-    }
+    if (content.trim() === "" && !this.attach.hasItems()) return;
     const attachments = this.attach.take();
     this.input.value = "";
     this.grow();
@@ -326,6 +313,7 @@ export class ChatView {
     this.busy(true);
     const state = newStreamState({
       id, controller, idx: asstIdx, answer, userNode,
+      started: false, userCountDropped: false,
       userDisplay: opts.userDisplay || content,
       promptContent: content, promptAttachments: attachments,
       autoSummarized: Boolean(opts.autoSummarized),
@@ -350,10 +338,7 @@ export class ChatView {
     clearAnswerPrefill(state);
     finishAnswerThinking(state, this.thinkLabels);
     state.answer.li.removeAttribute("aria-busy");
-    if (!state.text && !state.reasoning && !state.doneMessage) {
-      state.answer.li.remove();
-      this.messageCount = Math.max(0, this.messageCount - 1);
-    }
+    this.dropEmptyAnswer(state, id);
     const statusEl = $("status");
     if (statusEl) {
       statusEl.textContent = "";
@@ -407,6 +392,7 @@ export class ChatView {
   event(state, name, data) {
     if (this.controller !== state.controller) return;
     if (name === "start") {
+      state.started = true;
       this.cb.updated(data);
     } else if (name === "delta") {
       queueStreamDelta(state, data);
@@ -449,12 +435,25 @@ export class ChatView {
     this.scroll(true);
   }
 
-  handleContextTooLong(state, data = null) {
-    state.keepCard = true;
-    if (state.userNode?.isConnected) {
-      state.userNode.remove();
+  dropEmptyAnswer(state, id) {
+    if (state.text || state.reasoning || state.doneMessage) return;
+    const hadAnswer = state.answer.li.isConnected;
+    state.answer.li.remove();
+    if (hadAnswer && this.activeChatId === id) this.messageCount = Math.max(0, this.messageCount - 1);
+  }
+
+  dropUnsentUserNode(state, removeNode = true) {
+    const hadNode = Boolean(state.userNode?.isConnected);
+    if (removeNode && hadNode) state.userNode.remove();
+    if (hadNode && !state.userCountDropped && this.activeChatId === state.id) {
+      state.userCountDropped = true;
       this.messageCount = Math.max(0, this.messageCount - 1);
     }
+  }
+
+  handleContextTooLong(state, data = null) {
+    state.keepCard = true;
+    this.dropUnsentUserNode(state);
     if (state.autoSummarized || data?.lookback_enabled) {
       this.recovery.showTooLong(Boolean(data?.lookback_enabled));
       return;
@@ -470,10 +469,9 @@ export class ChatView {
   }
 
   failed(state, err) {
-    if (err.name === "AbortError") {
-      return;
-    }
+    if (err.name === "AbortError") return;
     if (err.code === "coding_active") {
+      this.dropUnsentUserNode(state, false);
       mountCodingGuard(this, state, err.data || {});
       return;
     }
@@ -489,6 +487,9 @@ export class ChatView {
       this.cb.engineDown();
       this.notice(err.message, "engine");
       return;
+    }
+    if (!state.started && !state.text && !state.reasoning && !PERSISTED_SEND_ERRORS.has(err?.code)) {
+      this.dropUnsentUserNode(state);
     }
     this.notice(err.message);
   }

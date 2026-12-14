@@ -61,12 +61,12 @@ export function mountCodingGuard(chat, state, info) {
     info,
     onAnswer: () => {
       card.remove();
-      state.userNode?.remove();
+      chat.dropUnsentUserNode(state);
       chat.sendContent(state.promptContent, state.promptAttachments, { force: true });
     },
     onCancel: () => {
       card.remove();
-      state.userNode?.remove();
+      chat.dropUnsentUserNode(state);
       if (chat.input.value === "" && state.promptContent) {
         chat.editPrompt(state.promptContent);
       }
