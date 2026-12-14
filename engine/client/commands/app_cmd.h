@@ -3,6 +3,7 @@
 // `tona app [args...]`: launch `tona-app` in a native OS WebView window by default, or in the browser (`--browser`).
 #pragma once
 
+#include <cstdio>
 #include <filesystem>
 #include <functional>
 #include <iosfwd>
@@ -42,5 +43,17 @@ int run_app_command(const Env& env, const std::vector<std::string>& args, std::o
 // Same as run_app_command with injectable display, window, and browser hooks for tests.
 int run_app_command_with(const Env& env, const std::vector<std::string>& args, std::ostream& err,
                          const std::filesystem::path& self_exe, const AppRuntime& runtime);
+
+namespace detail {
+
+// Forward a stdout line from `tona-app` to `out`, skipping any `Sign in:` line so the master token is never echoed,
+// and flushing `out`. Returns true when the line was written.
+bool forward_non_signin_line(std::string_view line, std::FILE* out);
+
+// Drain complete lines from `stream`, forwarding all non-`Sign in:` lines to `out` so lines longer than the read
+// buffer never leak the tail of a `Sign in:` line.
+void drain_stream_lines(std::FILE* stream, std::FILE* out);
+
+}  // namespace detail
 
 }  // namespace tona::client

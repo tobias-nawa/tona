@@ -93,10 +93,8 @@ bool is_http_or_https_url(std::string_view url) {
 std::string_view loopback_origin(std::string_view url) {
     if (url.empty() || has_control_or_space(url)) return {};
     constexpr std::string_view kPrefixes[] = {
-        "http://127.0.0.1:",
-        "http://localhost:",
-        "https://127.0.0.1:",
-        "https://localhost:",
+        "http://127.0.0.1:",  "http://localhost:",  "http://[::1]:",
+        "https://127.0.0.1:", "https://localhost:", "https://[::1]:",
     };
     size_t prefix_len = 0;
     for (const std::string_view prefix : kPrefixes) {
@@ -160,29 +158,95 @@ bool can_open_native(const DisplayEnv& env) {
 
 namespace {
 
+bool parse_ipv4_octet(std::string_view s, size_t& pos) {
+    int val = 0;
+    size_t digits = 0;
+    while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9') {
+        if (++digits > 3) return false;
+        val = val * 10 + (s[pos++] - '0');
+    }
+    return digits > 0 && val <= 255;
+}
+
+bool is_ipv4_loopback(std::string_view host) {
+    if (!host.starts_with("127.")) return false;
+    size_t pos = 4;
+    for (int octet = 1; octet < 4; ++octet) {
+        if (!parse_ipv4_octet(host, pos)) return false;
+        if (octet < 3) {
+            if (pos >= host.size() || host[pos] != '.') return false;
+            ++pos;
+        }
+    }
+    return pos == host.size();
+}
+
+std::string_view trim_ascii_spaces(std::string_view s) {
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
+    return s;
+}
+
+bool is_local_bind_host(std::string_view host) {
+    host = trim_ascii_spaces(host);
+    if (host.empty()) return true;
+    constexpr std::string_view kExactLocal[] = {"::1", "[::1]", "0.0.0.0", "::", "[::]"};
+    for (const std::string_view local : kExactLocal) {
+        if (host == local) return true;
+    }
+    if (host.size() == 9 && starts_with_icase(host, "localhost")) return true;
+    return is_ipv4_loopback(host);
+}
+
+bool extract_host_flag(const std::vector<std::string>& args, size_t& i, std::string_view& host_out) {
+    const std::string_view arg = args[i];
+    if (arg == "--host" || arg == "-host") {
+        if (i + 1 < args.size()) {
+            host_out = args[++i];
+            return true;
+        }
+        return false;
+    }
+    if (arg.starts_with("--host=")) {
+        host_out = arg.substr(7);
+        return true;
+    }
+    if (arg.starts_with("-host=")) {
+        host_out = arg.substr(6);
+        return true;
+    }
+    return false;
+}
+
 struct LaunchFlags {
     bool passthrough = false;
     bool force_headless = false;
     bool want_headless = false;
     bool want_browser = false;
     bool has_tls_cert = false;
+    bool has_non_loopback_host = false;
 };
 
 LaunchFlags scan_launch_flags(const std::vector<std::string>& args) {
     LaunchFlags f;
-    for (const std::string& arg : args) {
+    for (size_t i = 0; i < args.size(); ++i) {
+        const std::string_view arg = args[i];
         if (is_help_flag(arg) || is_version_flag(arg)) {
             f.passthrough = true;
             return f;
         }
-        if (is_server_only_flag(arg))
+        std::string_view host;
+        if (extract_host_flag(args, i, host)) {
+            f.has_non_loopback_host = !is_local_bind_host(host);
+        } else if (is_server_only_flag(arg)) {
             f.force_headless = true;
-        else if (is_no_open_flag(arg))
+        } else if (is_no_open_flag(arg)) {
             f.want_headless = true, f.want_browser = false;
-        else if (is_browser_flag(arg))
+        } else if (is_browser_flag(arg)) {
             f.want_browser = true, f.want_headless = false;
-        else if (is_tls_cert_flag(arg))
+        } else if (is_tls_cert_flag(arg)) {
             f.has_tls_cert = true;
+        }
     }
     return f;
 }
@@ -195,7 +259,7 @@ LaunchMode select_launch_mode(const std::vector<std::string>& args, const Displa
     const LaunchFlags f = scan_launch_flags(args);
     if (f.passthrough) return LaunchMode::Passthrough;
     if (f.force_headless || f.want_headless) return LaunchMode::Headless;
-    if (f.want_browser || f.has_tls_cert) return LaunchMode::Browser;
+    if (f.want_browser || f.has_tls_cert || f.has_non_loopback_host) return LaunchMode::Browser;
     return can_open_native(env) ? LaunchMode::Native : LaunchMode::Browser;
 }
 

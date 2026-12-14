@@ -101,6 +101,8 @@ tona_unit_test(client_cache SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_
 tona_unit_test(live_switch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_live_switch.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(app_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_app_cmd.cpp LIBS tona_client)
+tona_unit_test(client_app_cli SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_app_cli.cpp LIBS tona_client)
+tona_unit_test(client_env SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_env.cpp LIBS tona_client)
 tona_unit_test(client_window SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_window.cpp LIBS tona_client)
 tona_unit_test(client_security SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_security.cpp LIBS tona_client)
 tona_unit_test(settings_get SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_settings_get.cpp LIBS tona_client)
