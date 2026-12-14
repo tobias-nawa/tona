@@ -15,7 +15,8 @@ namespace tona::gpu {
 void kolibri1_check_shapes(const Kolibri1Model& m, const backend::ExpertLayout& experts) {
     const Kolibri1Hparams& h = m.hp();
     const bool ok = h.head_dim == 128 && h.d % 128 == 0 && h.dense_ff % 32 == 0 && h.expert_ff % 32 == 0 &&
-                    h.shexp_ff % 32 == 0 && h.n_expert_used * BMAX <= UMAX &&
+                    h.shexp_ff % 32 == 0 && h.n_head_kv > 0 && h.n_head % h.n_head_kv == 0 &&
+                    h.n_head / h.n_head_kv <= 16 && h.n_expert_used * BMAX <= UMAX &&
                     experts.max_experts() <= (uint32_t)MEGA_MAX_EXPERTS_WIDE &&
                     h.index_topk + Kolibri1Hparams::N_SINK + Kolibri1Hparams::N_RECENT <= (uint32_t)MEGA_MAX_CELLS;
     if (!ok) throw std::runtime_error("gpu::Mega: Kolibri 1.1 shapes do not match the fixed kernel assumptions");
