@@ -3,6 +3,7 @@
 
 package dev.tona.mobile.data
 
+import dev.tona.mobile.sync.CachedNote
 import dev.tona.mobile.sync.SyncEngine
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -102,28 +103,60 @@ internal class NavigationCoordinator(
 
     fun openNote(noteId: String?) {
         val normalizedId = noteId?.substringBefore("#")
+        if (normalizedId == null) {
+            host.state.update { it.copy(activeNoteId = null, activeTodoId = null, activeDocId = null) }
+            return
+        }
+        val cached = host.state.value.notes.firstOrNull { it.id == normalizedId || it.path == normalizedId }
+            ?: syncEngine.visibleNotes().firstOrNull { it.id == normalizedId || it.path == normalizedId }
+        val activeClient = host.client
+        val canFetch = activeClient != null && syncEngine.isOnline()
+        if (cached == null && !canFetch) {
+            host.state.update {
+                it.copy(
+                    activeNoteId = null,
+                    activeTab = MainTab.NOTES,
+                    activeTodoId = null,
+                    activeDocId = null,
+                )
+            }
+            return
+        }
+        val targetNote = cached ?: placeholderNote(normalizedId)
         host.state.update {
             it.copy(
-                activeNoteId = normalizedId,
-                activeTab = if (normalizedId != null) MainTab.NOTES else it.activeTab,
+                activeNoteId = targetNote.id,
+                activeTab = MainTab.NOTES,
                 activeTodoId = null,
                 activeDocId = null,
             )
         }
-        val id = normalizedId ?: return
-        val activeClient = host.client ?: return
-        if (!syncEngine.isOnline()) return
-        val note = host.state.value.notes.firstOrNull { it.id == id || it.path == id } ?: return
-        activeReloadNoteId = note.id
+        if (activeClient == null || !syncEngine.isOnline()) return
+        activeReloadNoteId = targetNote.id
         detailJob?.cancel()
         detailJob = host.launchSession {
             try {
-                TonaRemoteActions.loadNoteDetailAndCache(activeClient, syncEngine, note, host.state)
+                TonaRemoteActions.loadNoteDetailAndCache(activeClient, syncEngine, targetNote, host.state)
             } finally {
-                if (activeReloadNoteId == note.id) activeReloadNoteId = null
+                if (activeReloadNoteId == targetNote.id) activeReloadNoteId = null
             }
         }
     }
+
+    private fun placeholderNote(id: String): NoteItem = NoteItem(
+        id = id,
+        path = id,
+        title = id.substringAfterLast('/'),
+        updated = CachedNote.LABEL_RECENT,
+        versions = listOf(
+            NoteVersion(
+                id = "current",
+                label = CachedNote.LABEL_CURRENT,
+                body = "",
+                loaded = false,
+            ),
+        ),
+    )
 
     fun reloadNoteIfUnloaded(noteId: String) {
         val activeClient = host.client ?: return

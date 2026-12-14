@@ -8,6 +8,7 @@ import dev.tona.mobile.data.CompatibilityState
 import dev.tona.mobile.data.FormulaEvaluator
 import dev.tona.mobile.data.ServerInfo
 import dev.tona.mobile.data.TonaJsonMappers
+import dev.tona.mobile.sync.CachedNote
 import dev.tona.mobile.sync.CachedTodo
 import dev.tona.mobile.sync.CachedTodoStep
 import dev.tona.mobile.sync.FractionalIndex
@@ -333,7 +334,7 @@ class ContractVectorTest {
 
         val chat = TonaJsonMappers.parseChatDetail(endpoints["chat_detail"]!!.jsonObject)
         assertEquals("0123456789abcdef0123456789abcdef", chat.id)
-        assertNotEquals("Recent", chat.updated)
+        assertNotEquals(CachedNote.LABEL_RECENT, chat.updated)
         assertEquals("10:00", chat.updated)
         assertEquals(2, chat.messages.size)
         assertEquals("doc_contract_pdf_001", chat.messages[1].sources.first().docId)

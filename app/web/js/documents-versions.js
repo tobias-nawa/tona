@@ -161,12 +161,16 @@ export class DocumentsVersions {
 
   async uploadFile(file) {
     if (!this.doc || !file) return;
+    const docId = this.doc.id;
+    const prevCount = this.doc.version_count || 1;
     try {
       this.cb.onNotice?.("");
-      const res = await docsApi.uploadVersion(this.doc.id, file);
-      const next = res.document?.version_count || (this.doc.version_count || 1) + 1;
-      this.selected = null;
-      this.open = true;
+      const res = await docsApi.uploadVersion(docId, file);
+      const next = res.document?.version_count || prevCount + 1;
+      if (this.doc?.id === docId) {
+        this.selected = null;
+        this.open = true;
+      }
       this.cb.onChanged?.({ msg: t("docs.ver_toast_uploaded", { num: next, name: file.name }) });
     } catch (err) {
       this.cb.onNotice?.(err.message);
@@ -176,8 +180,10 @@ export class DocumentsVersions {
   async downloadSelected() {
     const cur = this.activeVersion();
     if (!this.doc || !cur) return;
+    const docId = this.doc.id;
+    const fallbackName = cur.orig_name || this.doc.orig_name || "document";
     try {
-      await docsApi.downloadVersion(this.doc.id, cur.version_num, cur.orig_name || this.doc.orig_name || "document");
+      await docsApi.downloadVersion(docId, cur.version_num, fallbackName);
     } catch (err) {
       this.cb.onNotice?.(err.message);
     }
@@ -186,11 +192,15 @@ export class DocumentsVersions {
   async restoreSelected() {
     const cur = this.activeVersion();
     if (!this.doc || !cur) return;
+    const docId = this.doc.id;
+    const prevCount = this.doc.version_count || 1;
     try {
       this.cb.onNotice?.("");
-      const res = await docsApi.restoreVersion(this.doc.id, cur.version_num);
-      const next = res.document?.version_count || (this.doc.version_count || 1) + 1;
-      this.selected = null;
+      const res = await docsApi.restoreVersion(docId, cur.version_num);
+      const next = res.document?.version_count || prevCount + 1;
+      if (this.doc?.id === docId) {
+        this.selected = null;
+      }
       this.cb.onChanged?.({ msg: t("docs.ver_toast_restored", { from: cur.version_num, to: next }) });
     } catch (err) {
       this.cb.onNotice?.(err.message);
@@ -199,13 +209,19 @@ export class DocumentsVersions {
 
   async splitAutoAttached() {
     if (!this.doc || !this.doc.version_count || this.doc.version_count < 2) return;
+    const docId = this.doc.id;
     const num = this.doc.auto_attached_version || this.doc.version_count;
     try {
       this.cb.onNotice?.("");
-      const res = await docsApi.splitVersion(this.doc.id, num);
+      const res = await docsApi.splitVersion(docId, num);
+      const msg = t("docs.ver_toast_split", { num });
+      if (this.doc?.id !== docId) {
+        this.cb.onChanged?.({ msg });
+        return;
+      }
       this.selected = null;
       this.open = false;
-      this.cb.onOpenDoc?.(res.document?.id || this.doc.id, t("docs.ver_toast_split", { num }));
+      this.cb.onOpenDoc?.(res.document?.id || docId, msg);
     } catch (err) {
       this.cb.onNotice?.(err.message);
     }
@@ -213,14 +229,19 @@ export class DocumentsVersions {
 
   async resolveCandidate(action) {
     if (!this.doc) return;
+    const docId = this.doc.id;
     try {
       this.cb.onNotice?.("");
-      const res = await docsApi.resolveVersion(this.doc.id, action);
-      const targetId = res.document?.id || this.doc.id;
+      const res = await docsApi.resolveVersion(docId, action);
+      const targetId = res.document?.id || docId;
       const msg =
         action === "attach"
           ? t("docs.ver_toast_attached", { num: res.document?.version_count || 2 })
           : t("docs.ver_toast_kept_separate");
+      if (this.doc?.id !== docId) {
+        this.cb.onChanged?.({ msg });
+        return;
+      }
       this.cb.onOpenDoc?.(targetId, msg);
     } catch (err) {
       this.cb.onNotice?.(err.message);

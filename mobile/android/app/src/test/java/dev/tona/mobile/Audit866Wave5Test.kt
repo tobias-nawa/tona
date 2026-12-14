@@ -18,6 +18,7 @@ import dev.tona.mobile.data.TonaStateReducers
 import dev.tona.mobile.data.TonaUiState
 import dev.tona.mobile.data.WorkspaceCoordinator
 import dev.tona.mobile.sync.CachedChat
+import dev.tona.mobile.sync.CachedNote
 import dev.tona.mobile.sync.OfflineWorkspaceStore
 import dev.tona.mobile.sync.StaticConnectivityObserver
 import dev.tona.mobile.sync.SyncEngine
@@ -139,7 +140,7 @@ class Audit866Wave5Test {
             assertEquals("v1 · 2026-04-01", detailed.versions[0].label)
             assertEquals("v2 · 2026-04-02", detailed.versions[1].label)
             assertEquals("v3 · 2026-04-03", detailed.versions[2].label)
-            assertEquals("Current", detailed.versions[3].label)
+            assertEquals(CachedNote.LABEL_CURRENT, detailed.versions[3].label)
             assertFalse(detailed.versions[0].loaded)
             assertTrue(detailed.versions[3].loaded)
             assertEquals("Current body", detailed.versions[3].body)

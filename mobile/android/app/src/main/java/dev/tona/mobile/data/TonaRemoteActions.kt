@@ -418,11 +418,10 @@ internal object TonaRemoteActions {
         suspendRunCatching { activeClient.loadNoteDetail(note) }.onSuccess { loaded ->
             syncEngine.updateCachedNote(loaded)
             val resolved = syncEngine.visibleNotes()
-                .firstOrNull { it.id == loaded.id || it.path == loaded.path }
-                ?: loaded
-            state.update { cur ->
-                cur.copy(notes = cur.notes.map { if (it.id == resolved.id || it.path == resolved.path) resolved else it })
-            }
+                .firstOrNull { it.id == loaded.id || it.path == loaded.path } ?: loaded
+            state.update { cur -> TonaStateReducers.upsertNote(cur, note, resolved) }
+        }.onFailure {
+            state.update { cur -> TonaStateReducers.clearMissingActiveNote(cur, note) }
         }
     }
 

@@ -4,6 +4,7 @@
 package dev.tona.mobile.data
 
 import dev.tona.mobile.R
+import dev.tona.mobile.sync.CachedNote
 import dev.tona.mobile.sync.SyncWireMappers
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -407,7 +408,7 @@ internal object TonaJsonMappers {
                         path = path,
                         title = name,
                         updated = formatShortTime(obj.str("updated")),
-                        versions = listOf(NoteVersion(id = "latest", label = "Latest", body = "", loaded = false)),
+                        versions = listOf(NoteVersion(id = "current", label = CachedNote.LABEL_CURRENT, body = "", loaded = false)),
                     ),
                 )
             }
@@ -454,7 +455,7 @@ internal object TonaJsonMappers {
 
     private fun formatShortTime(raw: String): String {
         if (raw.length >= 16 && raw[10] == 'T') return raw.substring(11, 16)
-        return raw.ifBlank { "Recent" }
+        return raw.ifBlank { CachedNote.LABEL_RECENT }
     }
 
     private fun formatNumber(v: Double): String =
