@@ -6,6 +6,7 @@ package dev.tona.mobile.data
 import dev.tona.mobile.sync.SyncEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import java.util.concurrent.atomic.AtomicReference
 
 internal sealed interface ShareBatchResult {
     data object AllUploaded : ShareBatchResult
@@ -30,35 +31,62 @@ internal object ShareBatchUploader {
         syncEngine: SyncEngine,
         stringProvider: (Int) -> String = { "" },
         onRevoked: () -> Unit = {},
-    ): TonaClient = TonaClient(
-        baseUrl = session.baseUrl,
-        cookieHeader = session.cookieHeader,
-        deviceToken = session.deviceToken,
-        deviceId = session.deviceId,
-        onSessionRefreshed = { auth ->
-            sessionStore.saveSession(
-                session.copy(
-                    cookieHeader = auth.cookieHeader,
-                    deviceToken = auth.deviceToken ?: session.deviceToken,
-                    deviceId = auth.deviceId ?: session.deviceId,
-                ),
-            )
-        },
-        onAuthRevoked = {
-            sessionStore.clearSession()
-            syncEngine.attachTransport(null)
-            runBlocking { syncEngine.clearLocalWorkspace() }
-            sessionStore.notifyAuthRevoked()
-            onRevoked()
-        },
-    ).also { it.stringProvider = stringProvider }
+    ): TonaClient {
+        val clientRef = AtomicReference<TonaClient?>(null)
+        val expectedDeviceId = AtomicReference<String?>(session.deviceId)
+        val client = TonaClient(
+            baseUrl = session.baseUrl,
+            cookieHeader = session.cookieHeader,
+            deviceToken = session.deviceToken,
+            deviceId = session.deviceId,
+            onSessionRefreshed = { auth ->
+                val self = clientRef.get()
+                if (self != null && !self.isDetached()) {
+                    val updated = session.copy(
+                        cookieHeader = auth.cookieHeader,
+                        deviceToken = auth.deviceToken ?: session.deviceToken,
+                        deviceId = auth.deviceId ?: expectedDeviceId.get(),
+                    )
+                    if (sessionStore.saveSessionIfMatching(updated, session.baseUrl, expectedDeviceId.get())) {
+                        if (auth.deviceId != null) expectedDeviceId.set(auth.deviceId)
+                    }
+                }
+            },
+            onAuthRevoked = {
+                val self = clientRef.get()
+                if (self != null && !self.isDetached()) {
+                    val cleared = sessionStore.clearSessionIfMatching(session.baseUrl, expectedDeviceId.get())
+                    if (cleared) {
+                        syncEngine.attachTransport(null)
+                        runBlocking { syncEngine.clearLocalWorkspace() }
+                        sessionStore.notifyAuthRevoked()
+                        onRevoked()
+                    }
+                }
+            },
+        )
+        client.stringProvider = stringProvider
+        clientRef.set(client)
+        return client
+    }
 
     suspend fun wipeSessionAndWorkspace(
         sessionStore: SessionStore,
         syncEngine: SyncEngine,
+        expectedSession: StoredSession? = null,
         onRevoked: () -> Unit = {},
     ) {
-        sessionStore.clearSessionAsync()
+        if (expectedSession != null) {
+            val cleared = sessionStore.clearSessionIfMatchingAsync(
+                expectedBaseUrl = expectedSession.baseUrl,
+                expectedDeviceId = expectedSession.deviceId,
+            )
+            if (!cleared && sessionStore.loadSessionAsync() != null) {
+                return
+            }
+        } else {
+            sessionStore.clearSessionAsync()
+        }
         syncEngine.attachTransport(null)
         syncEngine.clearLocalWorkspace()
         sessionStore.notifyAuthRevoked()

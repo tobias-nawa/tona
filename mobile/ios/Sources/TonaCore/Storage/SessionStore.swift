@@ -6,10 +6,56 @@ import Foundation
 import Security
 #endif
 
+internal func sessionIdentityMatches(
+    _ session: PairedSession,
+    expectedBaseURL: String,
+    expectedDeviceID: String?
+) -> Bool {
+    let storedOrigin = PairingURLParser.originString(for: session.baseURL).lowercased()
+    let expectedOrigin: String
+    if let parsed = URL(string: expectedBaseURL) {
+        expectedOrigin = PairingURLParser.originString(for: parsed).lowercased()
+    } else {
+        expectedOrigin = expectedBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+    }
+    guard storedOrigin == expectedOrigin else { return false }
+    return session.deviceID == expectedDeviceID
+}
+
 public protocol SessionStoreProtocol: Sendable {
     func save(_ session: PairedSession) throws
     func load() -> PairedSession?
     func clear() throws
+    @discardableResult
+    func saveIfMatching(_ updated: PairedSession, expectedBaseURL: String, expectedDeviceID: String?) throws -> Bool
+    @discardableResult
+    func clearIfMatching(baseURL: String, deviceID: String?) throws -> Bool
+}
+
+public extension SessionStoreProtocol {
+    @discardableResult
+    func saveIfMatching(
+        _ updated: PairedSession,
+        expectedBaseURL: String,
+        expectedDeviceID: String?
+    ) throws -> Bool {
+        guard let existing = load(),
+              sessionIdentityMatches(existing, expectedBaseURL: expectedBaseURL, expectedDeviceID: expectedDeviceID) else {
+            return false
+        }
+        try save(updated)
+        return true
+    }
+
+    @discardableResult
+    func clearIfMatching(baseURL: String, deviceID: String?) throws -> Bool {
+        guard let existing = load(),
+              sessionIdentityMatches(existing, expectedBaseURL: baseURL, expectedDeviceID: deviceID) else {
+            return false
+        }
+        try clear()
+        return true
+    }
 }
 
 public final class InMemorySessionStore: SessionStoreProtocol, @unchecked Sendable {
@@ -36,6 +82,34 @@ public final class InMemorySessionStore: SessionStoreProtocol, @unchecked Sendab
         lock.lock()
         defer { lock.unlock() }
         current = nil
+    }
+
+    @discardableResult
+    public func saveIfMatching(
+        _ updated: PairedSession,
+        expectedBaseURL: String,
+        expectedDeviceID: String?
+    ) throws -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let existing = current,
+              sessionIdentityMatches(existing, expectedBaseURL: expectedBaseURL, expectedDeviceID: expectedDeviceID) else {
+            return false
+        }
+        current = updated
+        return true
+    }
+
+    @discardableResult
+    public func clearIfMatching(baseURL: String, deviceID: String?) throws -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let existing = current,
+              sessionIdentityMatches(existing, expectedBaseURL: baseURL, expectedDeviceID: deviceID) else {
+            return false
+        }
+        current = nil
+        return true
     }
 }
 
@@ -90,11 +164,12 @@ public enum KeychainStoreError: Error, LocalizedError, Sendable {
     }
 }
 
-public final class KeychainSessionStore: SessionStoreProtocol, Sendable {
+public final class KeychainSessionStore: SessionStoreProtocol, @unchecked Sendable {
     public static let defaultService = "com.tobiasnawa.tona.mobile.session"
     public static let defaultAccount = "paired-server"
     public static let infoPlistAccessGroupKey = KeychainAccessGroupPolicy.infoPlistKey
 
+    private let lock = NSLock()
     private let service: String
     private let account: String
     private let accessGroup: String?
@@ -118,6 +193,52 @@ public final class KeychainSessionStore: SessionStoreProtocol, Sendable {
     }
 
     public func save(_ session: PairedSession) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try saveUnlocked(session)
+    }
+
+    public func load() -> PairedSession? {
+        lock.lock()
+        defer { lock.unlock() }
+        return loadUnlocked()
+    }
+
+    public func clear() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try clearUnlocked()
+    }
+
+    @discardableResult
+    public func saveIfMatching(
+        _ updated: PairedSession,
+        expectedBaseURL: String,
+        expectedDeviceID: String?
+    ) throws -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let existing = loadUnlocked(),
+              sessionIdentityMatches(existing, expectedBaseURL: expectedBaseURL, expectedDeviceID: expectedDeviceID) else {
+            return false
+        }
+        try saveUnlocked(updated)
+        return true
+    }
+
+    @discardableResult
+    public func clearIfMatching(baseURL: String, deviceID: String?) throws -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let existing = loadUnlocked(),
+              sessionIdentityMatches(existing, expectedBaseURL: baseURL, expectedDeviceID: deviceID) else {
+            return false
+        }
+        try clearUnlocked()
+        return true
+    }
+
+    private func saveUnlocked(_ session: PairedSession) throws {
         guard let data = try? TonaJSONCoding.makeEncoder().encode(session) else {
             throw KeychainStoreError.encodingFailed
         }
@@ -149,7 +270,7 @@ public final class KeychainSessionStore: SessionStoreProtocol, Sendable {
         }
     }
 
-    public func load() -> PairedSession? {
+    private func loadUnlocked() -> PairedSession? {
         var query = baseQuery()
         query[kSecReturnData as String] = kCFBooleanTrue
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -162,7 +283,7 @@ public final class KeychainSessionStore: SessionStoreProtocol, Sendable {
         return try? TonaJSONCoding.makeDecoder().decode(PairedSession.self, from: data)
     }
 
-    public func clear() throws {
+    private func clearUnlocked() throws {
         let status = SecItemDelete(baseQuery() as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw KeychainStoreError.osStatus(status)

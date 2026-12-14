@@ -1,0 +1,239 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+package dev.tona.mobile.data
+
+import dev.tona.mobile.R
+import dev.tona.mobile.sync.SyncEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+
+/**
+ * Session-guarded detail hydration, chat streaming, and document upload helpers delegated from
+ * [TonaRemoteActions] to keep each file concise.
+ */
+internal object TonaRemoteDetailActions {
+    private fun isCurrentSession(
+        activeClient: TonaClient,
+        syncEngine: SyncEngine,
+        state: MutableStateFlow<TonaUiState>,
+        syncGen: Long,
+    ): Boolean = !activeClient.isDetached() &&
+        !state.value.authRevoked &&
+        syncEngine.currentTransportGeneration() == syncGen
+
+    suspend fun streamLiveMessage(
+        activeClient: TonaClient,
+        syncEngine: SyncEngine,
+        prompt: String,
+        state: MutableStateFlow<TonaUiState>,
+        streamingText: MutableStateFlow<String>,
+        stringProvider: (Int) -> String = { "" },
+    ) {
+        val syncGen = syncEngine.currentTransportGeneration()
+        fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, syncGen)
+        val chatId = ensureLiveChat(activeClient, syncEngine, prompt, state, syncGen) ?: return
+        if (!isCurrent()) return
+        val stamp = System.currentTimeMillis().toString()
+        val userMsg = ChatMessage(id = "u-$stamp", role = "user", text = prompt)
+        val draftMsg = ChatMessage(id = "a-$stamp", role = "assistant", streaming = true)
+        streamingText.value = ""
+        state.update {
+            TonaStateReducers.appendMessages(it, chatId, listOf(userMsg, draftMsg)).copy(isStreaming = true)
+        }
+        try {
+            val full = activeClient.streamMessage(chatId, prompt) { snapshot ->
+                if (isCurrent()) streamingText.value = snapshot
+            }
+            if (!isCurrent()) return
+            streamingText.value = ""
+            state.update {
+                if (!isCurrent()) it else TonaStateReducers.updateStreaming(it, chatId, draftMsg.id, full, false).copy(isStreaming = false)
+            }
+            val synced = suspendRunCatching { activeClient.getChat(chatId) }.getOrNull()
+            if (!isCurrent()) return
+            if (synced != null) {
+                syncEngine.upsertCachedChat(synced, expectedGeneration = syncGen)
+                state.update { cur -> if (!isCurrent()) cur else cur.copy(chats = cur.chats.map { if (it.id == synced.id) synced else it }) }
+            } else {
+                state.value.chats.firstOrNull { it.id == chatId }?.let { syncEngine.upsertCachedChat(it, expectedGeneration = syncGen) }
+            }
+        } catch (err: CancellationException) {
+            if (isCurrent()) {
+                val partial = streamingText.value
+                streamingText.value = ""
+                state.update {
+                    TonaStateReducers.updateStreaming(it, chatId, draftMsg.id, partial, false).copy(isStreaming = false)
+                }
+            }
+            throw err
+        } catch (err: Exception) {
+            if (!isCurrent()) return
+            val resolved = (err as? TonaApiException)?.resolveMessage(stringProvider)?.takeIf(String::isNotBlank)
+            val fallback = resolveLocalizedString(R.string.error_server_unreachable, stringProvider, "Could not reach server.")
+            val msg = resolved ?: err.message?.takeIf(String::isNotBlank) ?: fallback
+            streamingText.value = ""
+            state.update {
+                TonaStateReducers.updateStreaming(it, chatId, draftMsg.id, msg, false).copy(isStreaming = false)
+            }
+        }
+    }
+
+    private suspend fun ensureLiveChat(
+        activeClient: TonaClient,
+        syncEngine: SyncEngine,
+        prompt: String,
+        state: MutableStateFlow<TonaUiState>,
+        syncGen: Long,
+    ): String? {
+        state.value.activeChat?.id?.let { return it }
+        val created = suspendRunCatching { activeClient.createChat(prompt.take(48)) }
+            .onFailure { err ->
+                if (isCurrentSession(activeClient, syncEngine, state, syncGen)) {
+                    state.update { it.copy(errorMessage = err.message) }
+                }
+            }
+            .getOrNull() ?: return null
+        if (!isCurrentSession(activeClient, syncEngine, state, syncGen)) return null
+        syncEngine.upsertCachedChat(created, expectedGeneration = syncGen)
+        state.update { cur ->
+            cur.copy(chats = listOf(created) + cur.chats.filterNot { it.id == created.id }, activeChatId = created.id)
+        }
+        return created.id
+    }
+
+    suspend fun uploadOrQueueDocument(
+        activeClient: TonaClient,
+        syncEngine: SyncEngine,
+        state: MutableStateFlow<TonaUiState>,
+        filename: String,
+        mimeType: String,
+        bytes: ByteArray,
+        queuedBanner: String,
+    ) {
+        val syncGen = syncEngine.currentTransportGeneration()
+        fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, syncGen)
+        if (!isCurrent()) return
+        state.update { it.copy(isBusy = true) }
+        try {
+            suspendRunCatching { activeClient.uploadDocument(filename, bytes) }.onSuccess { doc ->
+                if (!isCurrent()) return@onSuccess
+                syncEngine.updateCachedDocument(doc, expectedGeneration = syncGen)
+                state.update {
+                    if (!isCurrent()) return@update it
+                    it.copy(
+                        documents = listOf(doc) + it.documents.filterNot { existing -> existing.id == doc.id },
+                        activeTab = MainTab.DOCS,
+                        selectedDocFolder = doc.folder,
+                    )
+                }
+            }.onFailure { err ->
+                if (!isCurrent()) return@onFailure
+                val apiCode = (err as? TonaApiException)?.code
+                if (state.value.authRevoked || apiCode in ShareBatchUploader.NON_QUEUEABLE_HTTP_CODES) {
+                    if (!state.value.authRevoked) {
+                        state.update { it.copy(errorMessage = err.message ?: "HTTP ${apiCode ?: 0}") }
+                    }
+                    return@onFailure
+                }
+                syncEngine.queueUpload(filename, mimeType, bytes, suggestedFolder = "Inbox")
+                state.update {
+                    if (!isCurrent()) return@update it
+                    it.copy(
+                        pendingUploads = syncEngine.snapshot.value.pendingUploads,
+                        activeTab = MainTab.DOCS,
+                        statusBanner = queuedBanner,
+                    )
+                }
+            }
+        } finally {
+            if (isCurrent() || state.value.authRevoked) {
+                state.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    suspend fun loadDocumentDetailAndCache(
+        activeClient: TonaClient,
+        syncEngine: SyncEngine,
+        docId: String,
+        state: MutableStateFlow<TonaUiState>,
+    ) {
+        val syncGen = syncEngine.currentTransportGeneration()
+        fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, syncGen)
+        val result = suspendRunCatching { activeClient.getDocument(docId) }
+        if (result.isFailure || !isCurrent()) return
+        val detailed = result.getOrNull()
+        if (detailed == null) {
+            syncEngine.evictCachedDocument(docId, expectedGeneration = syncGen)
+            state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictDocument(cur, docId) }
+            return
+        }
+        syncEngine.updateCachedDocument(detailed, expectedGeneration = syncGen)
+        state.update { cur ->
+            if (!isCurrent()) return@update cur
+            val exists = cur.documents.any { it.id == detailed.id }
+            val nextDocs = if (exists) {
+                cur.documents.map { if (it.id == detailed.id) TonaStateReducers.mergeDocumentDetail(it, detailed) else it }
+            } else {
+                listOf(detailed) + cur.documents
+            }
+            cur.copy(documents = nextDocs)
+        }
+    }
+
+    suspend fun loadNoteDetailAndCache(
+        activeClient: TonaClient,
+        syncEngine: SyncEngine,
+        note: NoteItem,
+        state: MutableStateFlow<TonaUiState>,
+    ) {
+        val syncGen = syncEngine.currentTransportGeneration()
+        fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, syncGen)
+        suspendRunCatching { activeClient.loadNoteDetail(note) }.onSuccess { loaded ->
+            if (!isCurrent()) return@onSuccess
+            syncEngine.updateCachedNote(loaded, expectedGeneration = syncGen)
+            val resolved = syncEngine.visibleNotes()
+                .firstOrNull { it.id == loaded.id || it.path == loaded.path } ?: loaded
+            state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.upsertNote(cur, note, resolved) }
+        }.onFailure { err ->
+            if (!isCurrent()) return@onFailure
+            if (err is LocalScopeExcludedException) {
+                syncEngine.evictCachedNote(note.path, expectedGeneration = syncGen)
+                state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictNote(cur, note) }
+            } else {
+                state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.clearMissingActiveNote(cur, note) }
+            }
+        }
+    }
+
+    suspend fun loadNoteVersionBody(
+        activeClient: TonaClient,
+        syncEngine: SyncEngine,
+        note: NoteItem,
+        versionId: String,
+        state: MutableStateFlow<TonaUiState>,
+    ) {
+        val syncGen = syncEngine.currentTransportGeneration()
+        fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, syncGen)
+        suspendRunCatching { activeClient.loadNoteVersion(note.path, versionId) }.onSuccess { body ->
+            if (!isCurrent()) return@onSuccess
+            val current = state.value.notes.firstOrNull { it.id == note.id } ?: note
+            val updatedNote = current.copy(
+                versions = current.versions.map { v ->
+                    if (v.id == versionId) v.copy(body = body, loaded = true) else v
+                },
+            )
+            syncEngine.updateCachedNote(updatedNote, expectedGeneration = syncGen)
+            state.update { cur ->
+                if (!isCurrent()) cur else cur.copy(notes = cur.notes.map { n -> if (n.id == updatedNote.id) updatedNote else n })
+            }
+        }.onFailure { err ->
+            if (err is LocalScopeExcludedException && isCurrent()) {
+                syncEngine.evictCachedNote(note.path, expectedGeneration = syncGen)
+                state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictNote(cur, note) }
+            }
+        }
+    }
+}

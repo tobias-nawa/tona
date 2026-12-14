@@ -4,6 +4,42 @@
 import Foundation
 
 extension SyncEngine {
+    /// Returns true only when both the transport generation and underlying store generation still
+    /// match the values captured when the sync pass started.
+    internal func isCurrentSync(generation: UInt64, storeGeneration: UInt64) async -> Bool {
+        guard isCurrentGeneration(generation) else { return false }
+        return await store.storeGeneration == storeGeneration
+    }
+
+    internal func pullRemoteDelta(
+        using activeTransport: SyncTransportProtocol,
+        generation: UInt64,
+        storeGeneration: UInt64
+    ) async throws {
+        guard await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else { return }
+        let cursor = await store.syncCursor()
+        let epoch = await store.syncEpoch()
+        guard await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else { return }
+        let delta: SyncPullResponse
+        do {
+            delta = try await activeTransport.pullSyncDelta(since: cursor, epoch: epoch)
+        } catch let apiError as TonaAPIError where apiError.statusCode == 410 {
+            guard await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else { return }
+            let full = try await activeTransport.pullSyncDelta(since: 0, epoch: nil)
+            delta = SyncPullResponse(
+                cursor: full.cursor,
+                epoch: full.epoch,
+                reset: true,
+                todos: full.todos,
+                notes: full.notes,
+                documents: full.documents,
+                chats: full.chats
+            )
+        }
+        guard await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else { return }
+        try await store.applyPullDelta(delta, expectedStoreGeneration: storeGeneration)
+    }
+
     /// Saves a note only when the underlying store has not been reset since the edit began.
     /// Prevents stale view teardown tasks from writing edits across server switches or revocation wipes.
     public func saveNoteIfCurrent(

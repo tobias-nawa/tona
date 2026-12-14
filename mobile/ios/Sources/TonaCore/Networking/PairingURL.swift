@@ -104,23 +104,20 @@ public enum PairingPolicy: Sendable {
         )
     }
 
-    public static func pairVerified(
+    public static func verifyPairing(
         rawURL: String,
         serverName: String? = nil,
         deviceName: String? = nil,
-        sessionStore: SessionStoreProtocol,
         urlSession: URLSession? = nil
     ) async throws -> PairedSession {
         let parsed = try PairingURLParser.parse(rawURL)
         if let token = parsed.token, !token.isEmpty {
-            let session = try await TonaHTTPClient.pair(
+            return try await TonaHTTPClient.pair(
                 link: parsed,
                 serverName: serverName,
                 deviceName: deviceName,
                 urlSession: urlSession
             )
-            try sessionStore.save(session)
-            return session
         }
 
         // Reject unverified tokenless manual URLs unless the host explicitly confirms an open session.
@@ -135,8 +132,24 @@ public enum PairingPolicy: Sendable {
         guard verified else {
             throw PairingURLError.unverifiedSession
         }
-        try sessionStore.save(candidate)
         return candidate
+    }
+
+    public static func pairVerified(
+        rawURL: String,
+        serverName: String? = nil,
+        deviceName: String? = nil,
+        sessionStore: SessionStoreProtocol,
+        urlSession: URLSession? = nil
+    ) async throws -> PairedSession {
+        let session = try await verifyPairing(
+            rawURL: rawURL,
+            serverName: serverName,
+            deviceName: deviceName,
+            urlSession: urlSession
+        )
+        try sessionStore.save(session)
+        return session
     }
 
     /// Returns true when pairing must wipe cached offline state and outbox operations.

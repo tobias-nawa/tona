@@ -49,6 +49,7 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     private let sessionLock = NSLock()
     private var pairedSession: PairedSession
     private var onAuthRevoked: (@Sendable () async -> Void)?
+    private var detached: Bool = false
     private let sessionStore: SessionStoreProtocol?
     internal let urlSession: URLSession
     private let ownsSession: Bool
@@ -112,27 +113,74 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         return pairedSession
     }
 
-    internal func storeUpdatedSession(_ updated: PairedSession) {
+    public var isDetached: Bool {
         sessionLock.lock()
+        defer { sessionLock.unlock() }
+        return detached
+    }
+
+    /// Detaches this client from active session ownership, clearing callbacks, refusing future
+    /// session store mutations, and cancelling in-flight URLSession tasks.
+    public func detach(invalidateSession: Bool = true) {
+        sessionLock.lock()
+        let alreadyDetached = detached
+        detached = true
+        onAuthRevoked = nil
+        sessionLock.unlock()
+        guard !alreadyDetached else { return }
+        if invalidateSession && ownsSession {
+            urlSession.invalidateAndCancel()
+        } else {
+            urlSession.getAllTasks { tasks in
+                for task in tasks {
+                    task.cancel()
+                }
+            }
+        }
+    }
+
+    @discardableResult
+    internal func storeUpdatedSession(
+        _ updated: PairedSession,
+        expectedBaseURL: String,
+        expectedDeviceID: String?
+    ) -> Bool {
+        sessionLock.lock()
+        if detached {
+            sessionLock.unlock()
+            return false
+        }
         pairedSession = updated
         sessionLock.unlock()
-        try? sessionStore?.save(updated)
+        guard let sessionStore else { return true }
+        return (try? sessionStore.saveIfMatching(
+            updated,
+            expectedBaseURL: expectedBaseURL,
+            expectedDeviceID: expectedDeviceID
+        )) ?? false
     }
 
     public func setOnAuthRevoked(_ handler: (@Sendable () async -> Void)?) {
         sessionLock.lock()
-        onAuthRevoked = handler
+        onAuthRevoked = detached ? nil : handler
         sessionLock.unlock()
     }
 
     internal func authRevokedHandler() -> (@Sendable () async -> Void)? {
         sessionLock.lock()
         defer { sessionLock.unlock() }
-        return onAuthRevoked
+        return detached ? nil : onAuthRevoked
     }
 
-    internal func clearStoredSession() {
+    @discardableResult
+    internal func clearStoredSession(
+        expectedBaseURL: String? = nil,
+        expectedDeviceID: String? = nil
+    ) -> Bool {
         sessionLock.lock()
+        let wasDetached = detached
+        let targetBase = expectedBaseURL ?? pairedSession.baseURL.absoluteString
+        let targetDeviceID = expectedDeviceID ?? pairedSession.deviceID
         pairedSession = PairedSession(
             serverName: pairedSession.serverName,
             baseURL: pairedSession.baseURL,
@@ -144,7 +192,9 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
             deviceName: pairedSession.deviceName
         )
         sessionLock.unlock()
-        try? sessionStore?.clear()
+        guard !wasDetached else { return false }
+        guard let sessionStore else { return true }
+        return (try? sessionStore.clearIfMatching(baseURL: targetBase, deviceID: targetDeviceID)) ?? false
     }
 
     public static func pair(
@@ -228,21 +278,21 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         if !deviceID.isEmpty {
             var deviceReq = makeRequest(path: "/api/devices/\(escapePath(deviceID))", method: "DELETE")
             deviceReq.timeoutInterval = Self.signOutTimeoutInterval
-            let (_, http) = try await sendRaw(deviceReq, allowAuthRetry: false)
+            let (_, http) = try await sendRaw(deviceReq, allowAuthRetry: false, allowWhenDetached: true)
             if http.statusCode != 404 && http.statusCode != 405 {
                 return
             }
         }
         var req = makeRequest(path: "/api/session", method: "DELETE")
         req.timeoutInterval = Self.signOutTimeoutInterval
-        _ = try await sendRaw(req, allowAuthRetry: false)
+        _ = try await sendRaw(req, allowAuthRetry: false, allowWhenDetached: true)
     }
 
     public func revokeAllSessions() async throws -> Int {
         struct RevokeResp: Decodable { let revoked: Int }
         var req = try makeJSONRequest(path: "/api/sessions/revoke-all", method: "POST", body: EmptyBody())
         req.timeoutInterval = Self.signOutTimeoutInterval
-        let (data, http) = try await sendRaw(req, allowAuthRetry: false)
+        let (data, http) = try await sendRaw(req, allowAuthRetry: false, allowWhenDetached: true)
         try ensureSuccess(http: http, data: data)
         let resp = try decoder.decode(RevokeResp.self, from: data)
         return resp.revoked
@@ -271,7 +321,7 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         struct ChatsResp: Decodable { let chats: [ChatMeta]? }
         let req = makeRequest(path: "/api/chats", method: "GET")
         let resp: ChatsResp = try await sendJSON(req)
-        return resp.chats ?? []
+        return (resp.chats ?? []).filter { !$0.isDeleted && !$0.isLocalScope }
     }
 
     public func createChat(title: String) async throws -> ChatDetail {
@@ -282,7 +332,8 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
 
     public func getChat(id: String) async throws -> ChatDetail {
         let req = makeRequest(path: "/api/chats/\(escapePath(id))", method: "GET")
-        return try await sendJSON(req)
+        let detail: ChatDetail = try await sendJSON(req)
+        return detail.filteringLocalScope()
     }
 
     public func deleteChat(id: String) async throws {
@@ -344,8 +395,18 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         return request
     }
 
-    internal func sendRaw(_ request: URLRequest, allowAuthRetry: Bool = true) async throws -> (Data, HTTPURLResponse) {
+    internal func sendRaw(
+        _ request: URLRequest,
+        allowAuthRetry: Bool = true,
+        allowWhenDetached: Bool = false
+    ) async throws -> (Data, HTTPURLResponse) {
+        if !allowWhenDetached && isDetached {
+            throw CancellationError()
+        }
         let (data, response) = try await urlSession.data(for: request)
+        if !allowWhenDetached && isDetached {
+            throw CancellationError()
+        }
         guard let http = response as? HTTPURLResponse else {
             throw TonaAPIError(
                 statusCode: 0,
@@ -358,9 +419,12 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
                failedCookie: request.value(forHTTPHeaderField: "Cookie") ?? "",
                failedAuthorization: request.value(forHTTPHeaderField: "Authorization")
            ) {
+            if !allowWhenDetached && isDetached {
+                throw CancellationError()
+            }
             var retried = request
             applyAuthHeaders(to: &retried, session: refreshed)
-            return try await sendRaw(retried, allowAuthRetry: false)
+            return try await sendRaw(retried, allowAuthRetry: false, allowWhenDetached: allowWhenDetached)
         }
         return (data, http)
     }
@@ -395,56 +459,6 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         if !session.cookieHeader.isEmpty {
             request.setValue(session.cookieHeader, forHTTPHeaderField: "Cookie")
         }
-    }
-
-    internal static func postPairingRequest(
-        endpoint: URL,
-        origin: String,
-        body: [String: String],
-        urlSession: URLSession
-    ) async throws -> (Data, HTTPURLResponse, URL) {
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.httpShouldHandleCookies = false
-        request.setValue("1", forHTTPHeaderField: "X-Tona-App")
-        request.setValue(origin, forHTTPHeaderField: "Origin")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, response) = try await urlSession.data(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw TonaAPIError(
-                statusCode: 0,
-                code: "network",
-                message: L10n.t("error.api.invalidServer", language: L10n.systemDefault())
-            )
-        }
-        if (300...399).contains(http.statusCode) {
-            throw TonaAPIError(
-                statusCode: http.statusCode,
-                code: "redirect_blocked",
-                message: L10n.t("error.api.pairingRedirectBlocked", language: L10n.systemDefault())
-            )
-        }
-        return (data, http, endpoint)
-    }
-
-    internal static func extractCookie(from response: HTTPURLResponse, url: URL) -> String? {
-        if let rawHeader = response.value(forHTTPHeaderField: "Set-Cookie"),
-           let cookie = PairingURLParser.extractSessionCookie(from: rawHeader) {
-            return cookie
-        }
-        var stringFields: [String: String] = [:]
-        for (key, value) in response.allHeaderFields {
-            if let k = key as? String, let v = value as? String {
-                stringFields[k] = v
-            }
-        }
-        let cookies = HTTPCookie.cookies(withResponseHeaderFields: stringFields, for: url)
-        if let match = cookies.first(where: { $0.name.hasPrefix("tona_app_") }) {
-            return "\(match.name)=\(match.value)"
-        }
-        return nil
     }
 }
 

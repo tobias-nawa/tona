@@ -289,6 +289,7 @@ class ShareReceiverActivity : AppCompatActivity() {
         onRevoked: () -> Unit,
     ): ShareBatchResult {
         val wiped = AtomicBoolean(false)
+        val syncGen = graph.syncEngine.currentTransportGeneration()
         val client = ShareBatchUploader.buildClient(
             session = session,
             sessionStore = graph.sessionStore,
@@ -298,19 +299,34 @@ class ShareReceiverActivity : AppCompatActivity() {
             },
             stringProvider = ::getString,
         )
-        return ShareBatchUploader.uploadWithOfflineFallback(
-            items = items,
-            uploadItem = { item ->
-                val uploaded = client.uploadDocumentFile(item.filename, item.spooledFile)
-                graph.syncEngine.updateCachedDocument(uploaded)
-            },
-            queueOffline = { pending -> queueItemsOffline(graph.syncEngine, pending) },
-            onAuthRevoked = {
-                if (wiped.compareAndSet(false, true)) {
-                    ShareBatchUploader.wipeSessionAndWorkspace(graph.sessionStore, graph.syncEngine, onRevoked)
-                }
-            },
-        )
+        return try {
+            ShareBatchUploader.uploadWithOfflineFallback(
+                items = items,
+                uploadItem = { item ->
+                    val uploaded = client.uploadDocumentFile(item.filename, item.spooledFile)
+                    if (graph.sessionStore.matchesSession(session.baseUrl, client.currentDeviceId())) {
+                        graph.syncEngine.updateCachedDocument(uploaded, expectedGeneration = syncGen)
+                    }
+                },
+                queueOffline = { pending ->
+                    if (graph.sessionStore.matchesSession(session.baseUrl, client.currentDeviceId())) {
+                        queueItemsOffline(graph.syncEngine, pending)
+                    }
+                },
+                onAuthRevoked = {
+                    if (wiped.compareAndSet(false, true)) {
+                        ShareBatchUploader.wipeSessionAndWorkspace(
+                            sessionStore = graph.sessionStore,
+                            syncEngine = graph.syncEngine,
+                            onRevoked = onRevoked,
+                            expectedSession = session,
+                        )
+                    }
+                },
+            )
+        } finally {
+            client.detach()
+        }
     }
 
     private suspend fun queueItemsOffline(syncEngine: SyncEngine, items: List<PendingShareItem>) {

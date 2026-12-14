@@ -179,7 +179,8 @@ public final class AuthCoordinator: ObservableObject {
         rawURL: String,
         serverName: String? = nil,
         offlineStore: OfflineWorkspaceStore,
-        onAuthRevoked: (@Sendable () async -> Void)? = nil
+        onAuthRevoked: (@Sendable () async -> Void)? = nil,
+        beforeCommit: (@MainActor () async -> Void)? = nil
     ) async -> PairingOutcome? {
         isPairing = true
         pairingError = nil
@@ -194,12 +195,15 @@ public final class AuthCoordinator: ObservableObject {
             #else
             let deviceName = "Tona iOS"
             #endif
-            let session = try await PairingPolicy.pairVerified(
+            let session = try await PairingPolicy.verifyPairing(
                 rawURL: rawURL,
                 serverName: serverName,
-                deviceName: deviceName,
-                sessionStore: sessionStore
+                deviceName: deviceName
             )
+            // Detach outgoing client, view models, and sync transport before wiping store or saving Keychain.
+            if let beforeCommit {
+                await beforeCommit()
+            }
             if PairingPolicy.shouldResetOfflineStore(
                 wasDemoMode: wasDemoMode,
                 previousBaseURL: previousBaseURL,
@@ -207,6 +211,7 @@ public final class AuthCoordinator: ObservableObject {
             ) {
                 try? await offlineStore.reset()
             }
+            try sessionStore.save(session)
             let httpClient = TonaHTTPClient(
                 pairedSession: session,
                 sessionStore: sessionStore,

@@ -17,6 +17,9 @@ extension TonaHTTPClient {
             let content: String
             let attachments: [ChatAttachment]?
         }
+        if isDetached {
+            throw CancellationError()
+        }
         var request = try makeJSONRequest(
             path: "/api/chats/\(escapePath(chatID))/messages",
             method: "POST",
@@ -104,6 +107,9 @@ extension TonaHTTPClient {
                failedCookie: request.value(forHTTPHeaderField: "Cookie") ?? "",
                failedAuthorization: request.value(forHTTPHeaderField: "Authorization")
            ) {
+            if isDetached {
+                throw CancellationError()
+            }
             var retried = request
             applyAuthHeaders(to: &retried, session: refreshed)
             let (retryBytes, retryResponse) = try await urlSession.bytes(for: retried)

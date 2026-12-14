@@ -51,7 +51,7 @@ internal object TonaJsonMappers {
         val arr = root["chats"] as? JsonArray ?: return emptyList()
         return arr.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
-            if (obj.bool("deleted")) return@mapNotNull null
+            if (obj.bool("deleted") || obj.isLocalScope()) return@mapNotNull null
             parseChatObject(obj, stringProvider)
         }
     }
@@ -77,10 +77,12 @@ internal object TonaJsonMappers {
         val rawUpdated = root.str("updated").ifBlank { root.str("updated_at") }
         val msgs = (root["messages"] as? JsonArray).orEmpty().mapIndexedNotNull { idx, el ->
             val obj = el as? JsonObject ?: return@mapIndexedNotNull null
+            if (obj.isLocalScope()) return@mapIndexedNotNull null
             val role = obj.str("role").ifBlank { "assistant" }
             val content = obj.str("content")
             val cites = (obj["citations"] as? JsonArray).orEmpty().mapNotNull { cEl ->
                 val c = cEl as? JsonObject ?: return@mapNotNull null
+                if (c.isLocalScope()) return@mapNotNull null
                 val ref = c.str("ref").ifBlank { c.str("id") }
                 val label = c.str("title").ifBlank { c.str("label").ifBlank { ref } }
                 val kind = c.str("kind").ifBlank { "document" }
@@ -285,6 +287,7 @@ internal object TonaJsonMappers {
         val arr = root["todos"] as? JsonArray ?: return emptyList()
         return arr.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
+            if (obj.isLocalScope()) return@mapNotNull null
             val id = obj.str("id").ifBlank { return@mapNotNull null }
             val steps = (obj["subtasks"] as? JsonArray).orEmpty().mapNotNull { st ->
                 val so = st as? JsonObject ?: return@mapNotNull null
@@ -317,12 +320,13 @@ internal object TonaJsonMappers {
         val arr = root["documents"] as? JsonArray ?: return emptyList()
         return arr.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
-            if (obj.bool("deleted") || obj.str("scope").equals("local", ignoreCase = true)) return@mapNotNull null
+            if (obj.bool("deleted") || obj.isLocalScope()) return@mapNotNull null
             parseDocumentObject(obj)
         }
     }
 
     internal fun parseDocumentObject(obj: JsonObject): DocumentItem? {
+        if (obj.bool("deleted") || obj.isLocalScope()) return null
         val id = obj.str("id").ifBlank { return null }
         val filename = obj.str("orig_name").ifBlank { obj.str("filename") }
         val currency = obj.str("currency")
@@ -421,6 +425,7 @@ internal object TonaJsonMappers {
         val arr = root["hits"] as? JsonArray ?: return emptyList()
         return arr.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
+            if (obj.isLocalScope()) return@mapNotNull null
             SearchHitItem(
                 kind = obj.str("kind"),
                 id = obj.str("src").ifBlank { obj.str("ref").ifBlank { obj.str("id") } },
@@ -463,6 +468,9 @@ internal object TonaJsonMappers {
 
     private fun JsonObject.str(key: String): String =
         (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
+
+    private fun JsonObject.isLocalScope(): Boolean =
+        str("scope").equals("local", ignoreCase = true)
 
     private fun JsonObject.bool(key: String): Boolean =
         (this[key] as? JsonPrimitive)?.booleanOrNull ?: false
