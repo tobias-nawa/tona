@@ -142,5 +142,23 @@ func (c *Canvas) queryDocuments(raw string) Result {
 		Text:      sb.String(),
 		Summary:   fmt.Sprintf("Queried documents (%d rows)", len(res.Rows)),
 		Citations: extractDocCitations(res.Rows, maxDocCitations),
+		Local:     anyRowLocal(c.Documents, res.Rows),
 	}
+}
+
+func anyRowLocal(store *documents.Store, rows []documents.QueryResultRow) bool {
+	if store == nil || len(rows) == 0 {
+		return false
+	}
+	seen := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		if r.DocID == "" || seen[r.DocID] {
+			continue
+		}
+		seen[r.DocID] = true
+		if doc, err := store.Get(r.DocID); err == nil && doc.IsLocal() {
+			return true
+		}
+	}
+	return false
 }

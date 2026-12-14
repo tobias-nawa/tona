@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
@@ -161,12 +162,16 @@ func (s *api) setNoteScope(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, pg, err)
 }
 
-// filterLocalLedger excludes local-scoped entries and references to local sources, documents, or notes from the shared graph (#606).
+// filterLocalLedger excludes local-scoped sessions, entries, and references to local sources, documents, or notes from the shared graph (#606, #1077).
 func (s *api) filterLocalLedger(resp engine.LedgerResponse) engine.LedgerResponse {
 	blocked := s.collectLocalRefs()
+	blockedSessions := s.collectLocalSessions()
 	out := resp
 	out.Sessions = make([]engine.LedgerSession, 0, len(resp.Sessions))
 	for _, sess := range resp.Sessions {
+		if blockedSessions[strings.TrimSpace(sess.SessionID)] {
+			continue
+		}
 		filtered := make([]engine.LedgerEntry, 0, len(sess.Entries))
 		for _, e := range sess.Entries {
 			if isEntryLocalOrBlocked(e, blocked) {
@@ -180,6 +185,29 @@ func (s *api) filterLocalLedger(resp engine.LedgerResponse) engine.LedgerRespons
 		}
 	}
 	return out
+}
+
+func (s *api) collectLocalSessions() map[string]bool {
+	blocked := map[string]bool{}
+	if s.cfg.Chats != nil {
+		for _, meta := range s.cfg.Chats.List() {
+			if c, err := s.cfg.Chats.Get(meta.ID); err == nil && chatContainsLocal(c, s.cfg.Sources) {
+				blocked["tona-chat-"+meta.ID] = true
+				blocked["tona-doc-"+meta.ID] = true
+			}
+		}
+	}
+	if s.cfg.Notes != nil {
+		for _, p := range s.cfg.Notes.LocalPaths() {
+			blocked[agent.NotesSessionID(p)] = true
+		}
+	}
+	if s.cfg.Documents != nil {
+		for _, id := range s.cfg.Documents.LocalIDs() {
+			blocked["tona-doc-"+id] = true
+		}
+	}
+	return blocked
 }
 
 func (s *api) collectLocalRefs() map[string]bool {

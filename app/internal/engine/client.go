@@ -230,19 +230,50 @@ func forceFromContext(ctx context.Context) bool {
 
 type sessionCtxKey struct{}
 
+type sessionState struct {
+	id         string
+	suppressed bool
+}
+
+// WithoutSessionID marks ctx as local-only so /v1/chat/completions omits X-Tona-Session and downstream wrappers
+// cannot re-attach a Lookback session ID.
+func WithoutSessionID(ctx context.Context) context.Context {
+	return context.WithValue(ctx, sessionCtxKey{}, sessionState{suppressed: true})
+}
+
+// WithScopedSessionID attaches X-Tona-Session when local is false, or suppresses it via WithoutSessionID when local is true.
+func WithScopedSessionID(ctx context.Context, sessionID string, local bool) context.Context {
+	if local {
+		return WithoutSessionID(ctx)
+	}
+	return WithSessionID(ctx, sessionID)
+}
+
 // WithSessionID attaches an explicit Lookback session ID (X-Tona-Session) to /v1/chat/completions requests so
 // separate chats, notes, todos, documents, and agent jobs stay isolated on tona-server (#767).
+// Once suppressed via WithoutSessionID, subsequent calls preserve suppression.
 func WithSessionID(ctx context.Context, sessionID string) context.Context {
+	if sessionSuppressed(ctx) {
+		return ctx
+	}
 	clean := strings.TrimSpace(strings.NewReplacer("\r", "", "\n", "").Replace(sessionID))
 	if clean == "" {
 		return ctx
 	}
-	return context.WithValue(ctx, sessionCtxKey{}, clean)
+	return context.WithValue(ctx, sessionCtxKey{}, sessionState{id: clean})
+}
+
+func sessionSuppressed(ctx context.Context) bool {
+	st, ok := ctx.Value(sessionCtxKey{}).(sessionState)
+	return ok && st.suppressed
 }
 
 func sessionIDFromContext(ctx context.Context) string {
-	v, _ := ctx.Value(sessionCtxKey{}).(string)
-	return v
+	st, ok := ctx.Value(sessionCtxKey{}).(sessionState)
+	if !ok || st.suppressed {
+		return ""
+	}
+	return st.id
 }
 
 // Chat starts a streamed completion. It returns once the engine sent its headers, so a stopped or loading engine is

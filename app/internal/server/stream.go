@@ -96,9 +96,10 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		defer s.cfg.ForegroundBusy.Add(-1)
 	}
 	msgs := composeEngineHistory(c, req.att, s.cfg.Sources)
+	isLocal := isLocalTurn(req.scope, msgScope, req.att.meta) || chatContainsLocal(c, s.cfg.Sources)
 	reqCtx := engine.WithForceContext(r.Context(), req.force)
 	reqCtx = engine.WithReasoningEffortContext(reqCtx, req.effort)
-	reqCtx = engine.WithSessionID(reqCtx, "tona-chat-"+c.ID)
+	reqCtx = engine.WithScopedSessionID(reqCtx, "tona-chat-"+c.ID, isLocal)
 	var answer chats.Message
 	if s.cfg.ChatAgent != nil {
 		answer, err = s.cfg.ChatAgent.Run(reqCtx, c.ID, msgs, emit)
@@ -143,6 +144,26 @@ func hasLocalAttachment(atts []chats.Attachment) bool {
 
 func isLocalTurn(reqScope, msgScope string, atts []chats.Attachment) bool {
 	return reqScope == chats.ScopeLocal || msgScope == chats.ScopeLocal || hasLocalAttachment(atts)
+}
+
+func chatContainsLocal(c chats.Chat, srcStore *sources.Store) bool {
+	if c.HasLocalContent() {
+		return true
+	}
+	if srcStore == nil {
+		return false
+	}
+	for _, m := range c.Messages {
+		for _, att := range m.Attachments {
+			if att.SourceID == "" {
+				continue
+			}
+			if src, err := srcStore.Get(att.SourceID); err == nil && src.IsLocal() {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func storedUserContent(content string, atts []chats.Attachment, reqScope string) (stored, scope string) {

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
 )
 
@@ -158,6 +159,9 @@ type versionPayload struct {
 }
 
 func (s *Store) activateNewVersion(ctx context.Context, d Document, p versionPayload, parser Parser) (Document, error) {
+	if d.IsLocal() {
+		ctx = engine.WithoutSessionID(ctx)
+	}
 	prevFolder, prevState := d.Folder, d.State
 	d.OrigName = p.origName
 	d.RelPath = p.relPath

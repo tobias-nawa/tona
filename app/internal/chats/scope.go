@@ -48,6 +48,21 @@ func IsAllLocal(c Chat) bool {
 	return len(c.Messages) > 0 && !c.HasSharedMessage()
 }
 
+// HasLocalContent reports whether the chat contains any local-scope message or attachment.
+func (c Chat) HasLocalContent() bool {
+	for _, m := range c.Messages {
+		if m.IsLocal() {
+			return true
+		}
+		for _, att := range m.Attachments {
+			if att.Scope == ScopeLocal {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // SafeTitle returns the chat title unless it was auto-derived from a local-only first message,
 // in which case it returns "".
 func (c Chat) SafeTitle() string {

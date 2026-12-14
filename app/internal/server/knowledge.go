@@ -107,7 +107,7 @@ func (s *api) askKnowledge(w http.ResponseWriter, r *http.Request) {
 	if req.EntityID != "" {
 		sid = "tona-knowledge-" + req.EntityID
 	}
-	ans, err := s.cfg.Knowledge.Store.Ask(engine.WithSessionID(r.Context(), sid), comp, req.Query, req.EntityID)
+	ans, err := s.cfg.Knowledge.Store.Ask(engine.WithScopedSessionID(r.Context(), sid, false), comp, req.Query, req.EntityID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "store_error", "Could not query the workspace knowledge graph.")
 		return
