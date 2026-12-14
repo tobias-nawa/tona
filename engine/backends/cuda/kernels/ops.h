@@ -262,11 +262,28 @@ __device__ __forceinline__ void warp_argmax(float& v, int& idx) {
     }
 }
 
+__device__ __forceinline__ int router_valid_id(int idx, int n_expert) {
+    return (idx >= 0 && idx < n_expert) ? idx : -1;
+}
+
+__device__ __forceinline__ void router_erase_picked(float* vals, int bi, int n_expert, int lane) {
+    if (bi >= 0 && bi < n_expert && (bi & 31) == lane) vals[bi >> 5] = -INFINITY;
+}
+
+__device__ __forceinline__ double router_top_exp(int lane, int n_used, double my_top, double mx) {
+    return (lane < n_used && my_top > -INFINITY) ? exp(my_top - mx) : 0.0;
+}
+
+__device__ __forceinline__ float router_norm_weight(double ex, double wsum) {
+    return (wsum > 0.0) ? static_cast<float>(ex / wsum) : 0.0f;
+}
+
 static __device__ __forceinline__ int warp_pick_max(const float* vals, int n_local, int lane, float& bv) {
     bv = -INFINITY;
     int bi = 1 << 30;
     for (int j = 0; j < n_local; ++j) {
         const float pv = vals[j];
+        if (pv == -INFINITY) continue;
         const int e = lane + j * 32;
         if (pv > bv || (pv == bv && e < bi)) {
             bv = pv;
@@ -299,23 +316,23 @@ static __global__ void k_router_topk(RouterArgs a) {
 
     int* out_id = a.exp_ids + static_cast<int64_t>(b) * a.n_used;
     float* out_w = a.exp_w + static_cast<int64_t>(b) * a.n_used;
-    double my_top = 0.0;
-    double mx = 0.0;
+    double my_top = -INFINITY;
+    double mx = -INFINITY;
     for (int k = 0; k < a.n_used; ++k) {
         float bv = -INFINITY;
         const int bi = warp_pick_max(vals, n_local, lane, bv);
-        if ((bi & 31) == lane) vals[bi >> 5] = -INFINITY;
+        router_erase_picked(vals, bi, a.n_expert, lane);
         if (lane == k) {
-            out_id[k] = bi;
+            out_id[k] = router_valid_id(bi, a.n_expert);
             my_top = static_cast<double>(bv);
         }
         if (k == 0) mx = static_cast<double>(bv);
     }
-    const double ex = (lane < a.n_used) ? exp(my_top - mx) : 0.0;
+    const double ex = router_top_exp(lane, a.n_used, my_top, mx);
     double wsum = ex;
 #pragma unroll
     for (int off = 16; off > 0; off >>= 1) wsum += __shfl_xor_sync(0xFFFFFFFFu, wsum, off);
-    if (lane < a.n_used) out_w[lane] = static_cast<float>(ex / wsum);
+    if (lane < a.n_used) out_w[lane] = router_norm_weight(ex, wsum);
 }
 
 }  // namespace tona::cuda::kern

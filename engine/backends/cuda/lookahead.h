@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <stdexcept>
 #include <vector>
 
@@ -45,6 +46,10 @@ public:
         d_w_.alloc(max_tokens * kK * sizeof(float));
         d_logits_.alloc(max_tokens * n_expert * sizeof(float));
         h_ids_.alloc(max_tokens * kK * sizeof(int));
+        // Zero both ID buffers so uninitialized VRAM or pinned host memory can never be read as expert IDs.
+        d_ids_.zero(side_.get());
+        side_.sync();
+        if (h_ids_.bytes() > 0) std::memset(h_ids_.as<int>(), 0, h_ids_.bytes());
         stats_ = std::getenv("TONA_LA_STATS") != nullptr;
     }
     bool stats_on() const { return stats_; }
@@ -111,20 +116,28 @@ public:
 private:
     static constexpr int kCuts[3] = {8, 16, 24};
 
+    void mark_pred_cut(int nb, int cut, std::vector<uint8_t>& in_pred) const {
+        for (int b = 0; b < nb; ++b) {
+            for (int k = 0; k < cut; ++k) {
+                const int e = pred_[static_cast<size_t>(b) * kK + k];
+                if (e >= 0 && static_cast<size_t>(e) < in_pred.size()) in_pred[static_cast<size_t>(e)] = 1;
+            }
+        }
+    }
+
     void score(int nb, int nu, const int* ids, const LruCache& cache) {
         std::vector<uint8_t> actual(cache_n(cache), 0);
         int n_act = 0, n_miss = 0;
         for (int i = 0; i < nb * nu; ++i) {
-            if (!actual[ids[i]]) {
-                actual[ids[i]] = 1;
-                ++n_act;
-                n_miss += cache.lookup(ids[i]) < 0;
-            }
+            const int e = ids[i];
+            if (e < 0 || static_cast<size_t>(e) >= actual.size() || actual[static_cast<size_t>(e)]) continue;
+            actual[static_cast<size_t>(e)] = 1;
+            ++n_act;
+            n_miss += cache.lookup(e) < 0;
         }
         for (int c = 0; c < 3; ++c) {
             std::vector<uint8_t> in_pred(actual.size(), 0);
-            for (int b = 0; b < nb; ++b)
-                for (int k = 0; k < kCuts[c]; ++k) in_pred[pred_[static_cast<size_t>(b) * kK + k]] = 1;
+            mark_pred_cut(nb, kCuts[c], in_pred);
             for (size_t e = 0; e < actual.size(); ++e) {
                 if (!in_pred[e]) continue;
                 ++cand_[c];

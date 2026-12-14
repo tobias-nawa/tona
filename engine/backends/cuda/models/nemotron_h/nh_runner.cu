@@ -236,8 +236,6 @@ void NhRunner::encode_moe_pre(uint32_t l, int nb, bool resident) {
         kern::k_router_sigmoid_topk<<<nb, 256, 0, st>>>(ra);
     }
     if (!lat_forked_) encode_moe_latent(l, nb, st, lat_in_kernel);
-    const int mi = w_.layers()[l].moe_idx;
-    if (!resident && mi + 1 < static_cast<int>(w_.moe_blocks().size()) && lookahead_on(nb)) encode_lookahead(mi, nb);
 }
 
 // The router of the next MoE block on the input of this one: its top Lookahead::kK experts per token. The logits go
@@ -438,9 +436,12 @@ void NhRunner::run_pass_offload(int slot_idx, int nb) {
         const NhDevLayer& dl = w_.layers()[l];
         if (dl.kind != BoltBlockKind::Moe) continue;
         const int mi = dl.moe_idx;
+        const bool want_la = mi + 1 < static_cast<int>(w_.moe_blocks().size()) && lookahead_on(nb) &&
+                             w_.layers()[w_.moe_blocks()[mi + 1]].moe.n_expert > 0;
+        if (want_la) encode_lookahead(mi, nb);
         offload_->copy_route_d2h(
             mi, {sc_.exp_ids.as<int>(), sc_.exp_w.as<float>(), sc_.xl_xq.as<int8_t>(), sc_.xl_xmeta.raw()}, nb, st,
-            mi + 1 < static_cast<int>(w_.moe_blocks().size()) && lookahead_on(nb));
+            want_la);
         exec_moe_sh(mi, l, nb);
         offload_->plan_layer(mi, nb, work_plan_, st);
         // hits first: they run while the promoted experts are copied (TONA_CUDA_SPLIT_HITS=0: the old order)
