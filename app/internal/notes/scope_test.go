@@ -130,3 +130,92 @@ func TestMoveInheritedLocalChildPreservesLocalScope(t *testing.T) {
 		t.Fatal("shared destination folder should remain shared")
 	}
 }
+
+func assertPageText(t *testing.T, s *Store, path, want string) {
+	t.Helper()
+	pg, err := s.Page(path)
+	if err != nil {
+		t.Fatalf("Page(%q): %v", path, err)
+	}
+	if pg.Text != want {
+		t.Fatalf("Page(%q).Text = %q, want %q", path, pg.Text, want)
+	}
+}
+
+func TestRenameLocalNoteDoesNotRewriteSharedLinks(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "notes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	sharedText := "Ref [vault](Vault.md) and [sub](Vault/Sub.md)"
+	for _, p := range [][3]string{
+		{"", "Index", sharedText},
+		{"", "Vault", "Local root [sub](Vault/Sub.md)"},
+		{"Vault", "Sub", "Child of [vault](../Vault.md) and [idx](../Index.md)"},
+		{"", "Diary", "---\nscope: local\n---\nSee [vault](Vault.md) and [sub](Vault/Sub.md)"},
+		{"", "FrontSecret", "---\nscope: local\n---\nFrontmatter secret"},
+		{"", "SharedFrontRef", "Mentions [secret](FrontSecret.md)"},
+	} {
+		if _, err := s.Create(p[0], p[1], p[2]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.SetScope("Vault", ScopeLocal); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Rename("Vault", "SafeBox"); err != nil {
+		t.Fatal(err)
+	}
+
+	assertPageText(t, s, "Index", sharedText)
+	assertPageText(t, s, "Diary", "---\nscope: local\n---\nSee [vault](SafeBox.md) and [sub](SafeBox/Sub.md)")
+	assertPageText(t, s, "SafeBox", "Local root [sub](SafeBox/Sub.md)")
+	assertPageText(t, s, "SafeBox/Sub", "Child of [vault](../SafeBox.md) and [idx](../Index.md)")
+
+	if _, err := s.Rename("FrontSecret", "FrontSecretNew"); err != nil {
+		t.Fatal(err)
+	}
+	assertPageText(t, s, "SharedFrontRef", "Mentions [secret](FrontSecret.md)")
+}
+
+func TestMoveSharedNoteUnderLocalParentDoesNotRewriteSharedLinks(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "notes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	sharedText := "See [draft](Draft.md) and [notes](Draft/Notes.md)"
+	for _, p := range [][3]string{
+		{"", "Index", sharedText},
+		{"", "Draft", "Back to [idx](Index.md) and [notes](Draft/Notes.md)"},
+		{"Draft", "Notes", "Up to [draft](../Draft.md) and [idx](../Index.md)"},
+		{"", "Vault", "Sidecar local parent"},
+		{"", "Diary", "---\nscope: local\n---\nTracks [draft](Draft.md)"},
+		{"", "FrontVault", "---\nscope: local\n---\nFrontmatter local parent"},
+		{"", "Memo", "Shared memo"},
+		{"", "SharedMemoRef", "Points to [memo](Memo.md)"},
+	} {
+		if _, err := s.Create(p[0], p[1], p[2]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.SetScope("Vault", ScopeLocal); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Move("Draft", "Vault"); err != nil {
+		t.Fatal(err)
+	}
+
+	assertPageText(t, s, "Index", sharedText)
+	assertPageText(t, s, "Diary", "---\nscope: local\n---\nTracks [draft](Vault/Draft.md)")
+	assertPageText(t, s, "Vault/Draft", "Back to [idx](../Index.md) and [notes](Draft/Notes.md)")
+	assertPageText(t, s, "Vault/Draft/Notes", "Up to [draft](../Draft.md) and [idx](../../Index.md)")
+
+	if _, err := s.Move("Memo", "FrontVault"); err != nil {
+		t.Fatal(err)
+	}
+	assertPageText(t, s, "SharedMemoRef", "Points to [memo](Memo.md)")
+}

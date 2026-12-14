@@ -306,40 +306,21 @@ func (s *Store) check(from, to []string) (int, error) {
 	return n, s.freeName(to[:len(to)-1], to[len(to)-1], except)
 }
 
+type noteRewrite struct {
+	at   []string
+	text string
+}
+
 // relocate moves a page with everything below it, its versions too, and rewrites every link that pointed into the
-// moved pages or that leaves them (a relative link changes when its page changes folder).
+// moved pages or that leaves them (a relative link changes when its page changes folder). When the moved page or its
+// destination parent is local-only, shared pages outside the moved subtree are not rewritten.
 func (s *Store) relocate(from, to []string) error {
 	fs, ts := dirOf(from), dirOf(to)
 	wasLocal := s.isLocalLocked(fs, from, true)
-	mapPath := func(p string) string {
-		if isPrefix(p, fs) {
-			return ts + p[len(fs):]
-		}
-		return p
-	}
-	all, err := s.pages(false)
+	destLocal := wasLocal || (len(to) > 1 && s.isLocalLocked(dirOf(to[:len(to)-1]), to[:len(to)-1], true))
+	rewrites, err := s.planRelocateRewrites(from, to, destLocal)
 	if err != nil {
 		return err
-	}
-	type rewrite struct {
-		at   []string
-		text string
-	}
-	var rewrites []rewrite
-	for _, segs := range all {
-		text, err := s.readText(segs)
-		if err != nil {
-			continue
-		}
-		at := strings.Split(mapPath(dirOf(segs)), "/")
-		out := RewriteLinks(text, func(dest string) (string, bool) { return rewriteDest(segs, at, dest, mapPath) })
-		if out == text {
-			continue
-		}
-		if len(out) > MaxNoteBytes {
-			return ErrTooLarge
-		}
-		rewrites = append(rewrites, rewrite{at, out})
 	}
 	if len(to) > 1 {
 		if err := s.mkdirAll(dirOf(to[:len(to)-1])); err != nil {
@@ -362,6 +343,41 @@ func (s *Store) relocate(from, to []string) error {
 	}
 	s.remapScopesLocked(fs, ts)
 	return s.preserveLocalScopeLocked(wasLocal, ts, to)
+}
+
+func (s *Store) planRelocateRewrites(from, to []string, destLocal bool) ([]noteRewrite, error) {
+	fs, ts := dirOf(from), dirOf(to)
+	mapPath := func(p string) string {
+		if isPrefix(p, fs) {
+			return ts + p[len(fs):]
+		}
+		return p
+	}
+	all, err := s.pages(false)
+	if err != nil {
+		return nil, err
+	}
+	var rewrites []noteRewrite
+	for _, segs := range all {
+		segPath := dirOf(segs)
+		if destLocal && !isPrefix(segPath, fs) && !s.isLocalLocked(segPath, segs, true) {
+			continue
+		}
+		text, err := s.readText(segs)
+		if err != nil {
+			continue
+		}
+		at := strings.Split(mapPath(segPath), "/")
+		out := RewriteLinks(text, func(dest string) (string, bool) { return rewriteDest(segs, at, dest, mapPath) })
+		if out == text {
+			continue
+		}
+		if len(out) > MaxNoteBytes {
+			return nil, ErrTooLarge
+		}
+		rewrites = append(rewrites, noteRewrite{at, out})
+	}
+	return rewrites, nil
 }
 
 func (s *Store) preserveLocalScopeLocked(wasLocal bool, ts string, to []string) error {

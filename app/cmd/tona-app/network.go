@@ -55,7 +55,7 @@ func resolveNetPlan(o options, detectIPs func() []string, hostnameFn func() (str
 		publicOrigin: publicOrigin,
 		localURL:     scheme + "://127.0.0.1:" + o.port,
 	}
-	primaryLAN, err := applyBindPlan(&plan, o, detectIPs, hostnameFn)
+	primaryLAN, err := applyBindPlan(&plan, o, scheme, detectIPs, hostnameFn)
 	if err != nil {
 		return netPlan{}, err
 	}
@@ -70,7 +70,7 @@ func resolveNetPlan(o options, detectIPs func() []string, hostnameFn func() (str
 	return plan, nil
 }
 
-func applyBindPlan(plan *netPlan, o options, detectIPs func() []string, hostnameFn func() (string, error)) (string, error) {
+func applyBindPlan(plan *netPlan, o options, scheme string, detectIPs func() []string, hostnameFn func() (string, error)) (string, error) {
 	if !o.lan && o.host == "" {
 		return "", nil
 	}
@@ -94,6 +94,7 @@ func applyBindPlan(plan *netPlan, o options, detectIPs func() []string, hostname
 		plan.lanEnabled = true
 		return populateLANHosts(plan, detectIPs, hostnameFn), nil
 	}
+	plan.localURL = scheme + "://" + net.JoinHostPort(ip.String(), o.port)
 	if ip.IsLoopback() {
 		if ip.String() != "127.0.0.1" {
 			plan.allowedHosts = append(plan.allowedHosts, ip.String())
