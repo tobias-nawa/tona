@@ -362,8 +362,12 @@ async function ensureChat() {
     }
     current = chat.id;
     list.select(chat.id);
-    canvas.apply(chat.id, chat.title, canvasState);
     view.show(chat);
+    try {
+      canvas.apply(chat.id, chat.title, canvasState);
+    } catch (err) {
+      canvas.notice(err?.message || String(err));
+    }
     return chat.id;
   } catch (err) {
     if (seq !== openSeq || err?.name === "AbortError") {
@@ -379,6 +383,9 @@ async function ensureChat() {
 }
 
 async function openChat(id, isReload = false) {
+  if (isReload && openAbort && !openIsReload) {
+    return;
+  }
   const seq = ++openSeq;
   openAbort?.abort();
   const ac = new AbortController();
@@ -394,8 +401,12 @@ async function openChat(id, isReload = false) {
     }
     current = id;
     list.select(id);
-    canvas.apply(id, chat.title, canvasState);
     view.show(chat);
+    try {
+      canvas.apply(id, chat.title, canvasState);
+    } catch (err) {
+      canvas.notice(err?.message || String(err));
+    }
     if (!isReload) {
       router.selectTab("chats");
       screen("chat", "chats");

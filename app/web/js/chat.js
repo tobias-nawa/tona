@@ -13,14 +13,7 @@ import { buildModelCard } from "./model-card.js";
 import { buildWebApprovalCard, decorateAutoRanLine } from "./web-approval.js";
 import { buildScheduleApprovalCard } from "./scheduled-approval.js";
 import { mountCodingGuard } from "./scheduler-card.js";
-import {
-  ScrollPinner,
-  clearAnswerPrefill,
-  finishAnswerThinking,
-  newStreamState,
-  queueStreamDelta,
-  stripPreviousTurnActions,
-} from "./stream-buffer.js";
+import { ScrollPinner, clearAnswerPrefill, clearStreamTimers, finishAnswerThinking, newStreamState, queueStreamDelta, stripPreviousTurnActions } from "./stream-buffer.js";
 
 const $ = (id) => document.getElementById(id);
 // Server stream.go persists the user turn before calling the engine; only context_too_long and coding_active call DropLast.
@@ -314,7 +307,7 @@ export class ChatView {
     this.sendQueuedNow = false;
     this.busy(true);
     const state = newStreamState({
-      id, controller, idx: asstIdx, answer, userNode,
+      id, controller, idx: asstIdx, switchGen: this.switchGen, answer, userNode,
       started: false, userCountDropped: false,
       userDisplay: opts.userDisplay || content,
       promptContent: content, promptAttachments: attachments,
@@ -333,35 +326,38 @@ export class ChatView {
 
   async finishStream(state, id) {
     if (this.controller !== state.controller) {
-      state.coalescer.cancel();
+      clearStreamTimers(state);
       return;
     }
-    state.coalescer.flushNow();
+    const switched = state.switchGen !== this.switchGen;
+    if (switched) clearStreamTimers(state);
+    else state.coalescer.flushNow();
     clearAnswerPrefill(state);
     finishAnswerThinking(state, this.thinkLabels);
     state.answer.li.removeAttribute("aria-busy");
-    this.dropEmptyAnswer(state, id);
-    const statusEl = $("status");
-    if (statusEl) {
-      statusEl.textContent = "";
-      requestAnimationFrame(() => { statusEl.textContent = t("chat.answer_complete"); });
-    }
+    if (!switched) this.dropEmptyAnswer(state, id);
     const sendNow = this.sendQueuedNow;
     const manualStop = this.abortedByUser && !sendNow;
     this.controller = null;
     this.abortedByUser = false;
     this.sendQueuedNow = false;
     this.busy(false);
+    if (!switched) await this.settleFinishedStream(state, id, sendNow, manualStop);
+  }
+
+  async settleFinishedStream(state, id, sendNow, manualStop) {
+    const statusEl = $("status");
+    if (statusEl) {
+      statusEl.textContent = "";
+      requestAnimationFrame(() => { statusEl.textContent = t("chat.answer_complete"); });
+    }
     if (state.autoSummarize && this.activeChatId === id) {
       await this.autoSummarizeAndRetry(state.autoSummarize);
       return;
     }
     if (!state.keepCard && this.activeChatId === id) {
-      if (state.doneMessage && state.answer.li.isConnected) {
-        this.replaceFinishedAnswer(state);
-      } else if (state.text || state.reasoning) {
-        await this.cb.reload(id);
-      }
+      if (state.doneMessage && state.answer.li.isConnected) this.replaceFinishedAnswer(state);
+      else if (state.text || state.reasoning) await this.cb.reload(id);
     }
     await this.afterStream(id, sendNow, manualStop, state.keepCard, state.errored);
   }

@@ -348,7 +348,7 @@ export class Canvas {
       const options = sources.filter((s) => want.test(s.name)).map((s) => new Option(s.name, s.id));
       const none = new Option(t(type === "transcript" ? "canvas.no_audio" : "canvas.choose_file"), "");
       select.replaceChildren(none, ...options);
-      if (this.editing && this.editing.content.source) select.value = this.editing.content.source;
+      if (this.editing && this.editing.content?.source) select.value = this.editing.content.source;
     } catch (err) {
       if (seq !== this.sourceSeq || $("wgt-type").value !== type) return;
       $("wgt-error").textContent = err.message;
@@ -368,7 +368,7 @@ export class Canvas {
     type.disabled = widget !== null;
     $("wgt-title").value = widget ? widget.title : "";
     $("wgt-body").value = widget ? encode(widget.type, widget.content) : "";
-    $("wgt-caption").value = widget ? widget.content.caption || "" : "";
+    $("wgt-caption").value = widget ? widget.content?.caption || "" : "";
     this.fields();
     $("wgt-dialog").showModal();
     $("wgt-title").focus();

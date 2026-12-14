@@ -45,7 +45,7 @@ export class Scheduled {
     this.lastSig = "";
     this.listDirty = true;
     this.notifyBar = new ScheduledNotifyBar({
-      onOpenView: (id) => this.openView(id),
+      onOpenView: (id) => this.openView(id, { showReminders: true }),
       onNotice: (msg) => this.notice(msg),
     });
     this.drawer = wireScheduledDrawer({
@@ -75,7 +75,7 @@ export class Scheduled {
   }
 
   wireBanners() {
-    $("catchup-open").addEventListener("click", () => this.openView(""));
+    $("catchup-open").addEventListener("click", () => this.openView("", { showReminders: true }));
     $("catchup-dismiss").addEventListener("click", async () => {
       await scheduledApi.dismissCatchUp().catch(() => null);
       this.catchUp = null;
@@ -85,7 +85,7 @@ export class Scheduled {
     $("due-later").addEventListener("click", () => this.actFirstDue("later"));
     $("due-open").addEventListener("click", () => {
       const first = this.due[0];
-      this.openView(first ? first.id : "");
+      this.openView(first ? first.id : "", { showReminders: true });
     });
   }
 
@@ -186,12 +186,13 @@ export class Scheduled {
     }
   }
 
-  openView(highlightID) {
+  openView(highlightID, { showReminders = false } = {}) {
     this.highlightID = highlightID || "";
+    const missing = this.highlightID && !this.filteredItems().some((x) => x.id === this.highlightID);
+    const reset = (this.filter === "batch" && (showReminders || this.highlightID)) || missing;
+    if (reset) this.setFilter("all");
     this.onOpenView();
-    if (this.listDirty || this.highlightID) {
-      this.renderList();
-    }
+    if (!reset && (this.listDirty || this.highlightID)) this.renderList();
     this.refresh();
   }
 

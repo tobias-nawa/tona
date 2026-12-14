@@ -163,21 +163,21 @@ export function canvasTitleFrom(content) {
   let first = "";
   let inFence = false;
   for (const raw of lines) {
-    const t = raw.trim();
-    if (/^(`{3,}|~{3,})/.test(t)) {
+    const line = raw.trim();
+    if (/^(`{3,}|~{3,})/.test(line)) {
       inFence = !inFence;
       continue;
     }
-    if (inFence || !t) {
+    if (inFence || !line) {
       continue;
     }
-    const h = /^#{1,6}\s+(.+?)\s*#*$/.exec(t);
+    const h = /^#{1,6}\s+(.+?)\s*#*$/.exec(line);
     if (h) {
       first = h[1];
       break;
     }
     if (!first) {
-      first = t;
+      first = line;
     }
   }
   const clean = first
@@ -188,7 +188,7 @@ export function canvasTitleFrom(content) {
     .trim();
   const sentence = clean.split(/(?<=[.!?])\s+/)[0] || clean;
   const clipped = sentence.length > 56 ? `${sentence.slice(0, 55).trimEnd()}…` : sentence;
-  return clipped || "Chat note";
+  return clipped || t("chat.default_note_name", null, "Chat note");
 }
 
 // sendChatToCanvas creates a new Canvas text widget from an assistant reply without an extra LLM call.
