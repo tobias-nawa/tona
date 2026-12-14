@@ -2,10 +2,32 @@
 // SPDX-License-Identifier: MIT
 #include "core/plan.h"
 
+#include "base/json_safe.h"
 #include "core/sys.h"
 #include "nlohmann/json.hpp"
 
 namespace tona::install {
+
+namespace {
+
+using nlohmann::json;
+
+std::string json_str(const json& obj, const char* key, const char* fallback = "") {
+    const auto it = obj.find(key);
+    return it != obj.end() && it->is_string() ? it->get<std::string>() : std::string(fallback);
+}
+
+double json_num(const json& obj, const char* key) {
+    const auto it = obj.find(key);
+    return it != obj.end() && it->is_number() ? it->get<double>() : 0.0;
+}
+
+bool json_bool(const json& obj, const char* key) {
+    const auto it = obj.find(key);
+    return it != obj.end() && it->is_boolean() && it->get<bool>();
+}
+
+}  // namespace
 
 std::vector<std::string> models_of(const Settings& s) {
     std::vector<std::string> out;
@@ -24,15 +46,20 @@ std::vector<ModelInfo> load_catalog(const std::string& repo) {
 #endif
     std::vector<ModelInfo> out;
     if (r.status != 0) return out;
-    const auto j = nlohmann::json::parse(r.out, nullptr, false);
+    const json j = tona::safe_json_parse(r.out);
     if (!j.is_array()) return out;
-    for (const auto& e : j) {
+    for (const json& e : j) {
+        if (!e.is_object()) continue;
         ModelInfo m;
-        m.id = e.value("id", ""), m.title = e.value("title", ""), m.kind = e.value("kind", "model");
-        m.license = e.value("license", ""), m.quality = e.value("quality", "");
-        m.first_file = e.value("first_file", "");
-        m.size_gb = e.value("size_gb", 0.0);
-        m.tested = e.value("tested", false), m.present = e.value("present", false);
+        m.id = json_str(e, "id");
+        m.title = json_str(e, "title");
+        m.kind = json_str(e, "kind", "model");
+        m.license = json_str(e, "license");
+        m.quality = json_str(e, "quality");
+        m.first_file = json_str(e, "first_file");
+        m.size_gb = json_num(e, "size_gb");
+        m.tested = json_bool(e, "tested");
+        m.present = json_bool(e, "present");
         out.push_back(m);
     }
     return out;

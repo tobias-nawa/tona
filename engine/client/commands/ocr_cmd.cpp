@@ -4,9 +4,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -14,6 +16,7 @@
 
 #include "base/env.h"
 #include "base/io/httplib_include.h"
+#include "base/json_safe.h"
 #include "client/commands/ocr_doclang.h"
 #include "client/commands/ocr_parse_proc.h"
 #include "core/sys.h"
@@ -117,13 +120,32 @@ bool read_file_bounded(const fs::path& path, std::string& bytes, std::string& er
     return true;
 }
 
+bool read_json_string(const json& obj, const char* key, std::string& out) {
+    const auto it = obj.find(key);
+    if (it == obj.end() || !it->is_string()) return false;
+    out = it->get<std::string>();
+    return true;
+}
+
+bool read_json_int(const json& obj, const char* key, int& out) {
+    const auto it = obj.find(key);
+    if (it == obj.end() || !it->is_number_integer()) return false;
+    if (it->is_number_unsigned()) {
+        const uint64_t u = it->get<uint64_t>();
+        if (u > static_cast<uint64_t>(std::numeric_limits<int>::max())) return false;
+        out = static_cast<int>(u);
+        return true;
+    }
+    const int64_t v = it->get<int64_t>();
+    if (v < std::numeric_limits<int>::min() || v > std::numeric_limits<int>::max()) return false;
+    out = static_cast<int>(v);
+    return true;
+}
+
 std::string format_http_error(const std::string& body, int status) {
     std::string msg = "HTTP " + std::to_string(status);
-    const json j = json::parse(body, nullptr, false);
-    if (j.is_object() && j.contains("error") && j["error"].is_object() && j["error"].contains("message") &&
-        j["error"]["message"].is_string()) {
-        msg = j["error"]["message"].get<std::string>();
-    }
+    const json j = tona::safe_json_parse(body);
+    if (j.is_object() && j.contains("error") && j["error"].is_object()) read_json_string(j["error"], "message", msg);
     if (status == 400 || status == 501 || status == 503)
         msg += " (ensure a vision/OCR model such as granite-docling is loaded)";
     return msg;
@@ -140,6 +162,22 @@ struct PageInput {
     std::string mime;
     std::string base64;
 };
+
+bool parse_ocr_response(const std::string& body, std::string& raw_out, std::string& used_model, std::string& err) {
+    const json resp = tona::safe_json_parse(body);
+    if (!resp.is_object() || !resp.contains("choices") || !resp["choices"].is_array() || resp["choices"].empty()) {
+        err = "unexpected server response (missing choices)";
+        return false;
+    }
+    const json& first = resp["choices"][0];
+    if (!first.is_object() || !first.contains("message") || !first["message"].is_object() ||
+        !read_json_string(first["message"], "content", raw_out)) {
+        err = "unexpected server response (missing message content)";
+        return false;
+    }
+    read_json_string(resp, "model", used_model);
+    return true;
+}
 
 int post_ocr_page(const OcrClientCtx& ctx, const PageInput& page, std::string& raw_out, std::string& used_model,
                   std::string& err) {
@@ -161,19 +199,7 @@ int post_ocr_page(const OcrClientCtx& ctx, const PageInput& page, std::string& r
         err = format_http_error(res->body, res->status);
         return kExitFailed;
     }
-    const json resp = json::parse(res->body, nullptr, false);
-    if (!resp.is_object() || !resp.contains("choices") || !resp["choices"].is_array() || resp["choices"].empty()) {
-        err = "unexpected server response (missing choices)";
-        return kExitFailed;
-    }
-    const auto& msg = resp["choices"][0]["message"];
-    if (!msg.is_object() || !msg.contains("content") || !msg["content"].is_string()) {
-        err = "unexpected server response (missing message content)";
-        return kExitFailed;
-    }
-    raw_out = msg["content"].get<std::string>();
-    if (resp.contains("model") && resp["model"].is_string()) used_model = resp["model"].get<std::string>();
-    return kExitOk;
+    return parse_ocr_response(res->body, raw_out, used_model, err) ? kExitOk : kExitFailed;
 }
 
 bool is_valid_base64(std::string_view s) {
@@ -184,33 +210,42 @@ bool is_valid_base64(std::string_view s) {
     });
 }
 
-bool parse_rendered_page(const std::string& raw, int requested_page, PageInput& page_out, int& page_count_out,
-                         std::string& err) {
-    const json j = json::parse(raw, nullptr, false);
-    if (!j.is_object() || j.value("kind", "") != "pdf-render") {
-        err = "tona-parse returned invalid pdf-render JSON";
-        return false;
-    }
-    const int page = j.value("page", 0);
-    const int page_count = j.value("page_count", 0);
-    const int width = j.value("width", 0);
-    const int height = j.value("height", 0);
-    if (page != requested_page || page_count < page || page_count > kMaxPdfPages) {
+bool read_rendered_meta(const json& j, int requested_page, int& page_count_out, std::string& err) {
+    int page = 0;
+    int page_count = 0;
+    if (!read_json_int(j, "page", page) || !read_json_int(j, "page_count", page_count) || page != requested_page ||
+        page_count < page || page_count > kMaxPdfPages) {
         err = "tona-parse returned invalid page metadata";
         return false;
     }
-    if (width < 1 || width > kPdfRenderMaxDim || height < 1 || height > kPdfRenderMaxDim) {
+    int width = 0;
+    int height = 0;
+    if (!read_json_int(j, "width", width) || !read_json_int(j, "height", height) || width < 1 ||
+        width > kPdfRenderMaxDim || height < 1 || height > kPdfRenderMaxDim) {
         err = "tona-parse returned invalid rendered page dimensions";
         return false;
     }
-    const std::string mime = j.value("image_mime", "");
-    const std::string b64 = j.value("image_base64", "");
-    if ((mime != "image/png" && mime != "image/jpeg") || !is_valid_base64(b64)) {
+    page_count_out = page_count;
+    return true;
+}
+
+bool parse_rendered_page(const std::string& raw, int requested_page, PageInput& page_out, int& page_count_out,
+                         std::string& err) {
+    const json j = tona::safe_json_parse(raw);
+    std::string kind;
+    if (!j.is_object() || !read_json_string(j, "kind", kind) || kind != "pdf-render") {
+        err = "tona-parse returned invalid pdf-render JSON";
+        return false;
+    }
+    if (!read_rendered_meta(j, requested_page, page_count_out, err)) return false;
+    std::string mime;
+    std::string b64;
+    if (!read_json_string(j, "image_mime", mime) || !read_json_string(j, "image_base64", b64) ||
+        (mime != "image/png" && mime != "image/jpeg") || !is_valid_base64(b64)) {
         err = "tona-parse returned unsupported or invalid rendered image";
         return false;
     }
-    page_out = {mime, b64};
-    page_count_out = page_count;
+    page_out = {std::move(mime), std::move(b64)};
     return true;
 }
 

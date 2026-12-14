@@ -8,6 +8,7 @@
 #include <fstream>
 #include <sstream>
 
+#include "base/json_safe.h"
 #include "base/sha256.h"
 #include "core/licence.h"
 #include "nlohmann/json.hpp"
@@ -44,8 +45,16 @@ namespace {
 json read_record(const fs::path& file) {
     std::ifstream in(file);
     if (!in) return json::object();
-    const json j = json::parse(in, nullptr, false);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    const json j = tona::safe_json_parse(ss.str());
     return j.is_object() ? j : json::object();
+}
+
+std::string json_str(const json& obj, const char* key) {
+    if (!obj.is_object()) return {};
+    const auto it = obj.find(key);
+    return it != obj.end() && it->is_string() ? it->get<std::string>() : std::string();
 }
 
 }  // namespace
@@ -200,9 +209,8 @@ PolicyText fetch_policy(const ModelSource& src, const UsePolicy& p) {
 }
 
 std::string accepted_hash(const CatalogEntry& e, const UsePolicy& p, const std::string& models_dir) {
-    return read_record(model_dir(models_dir, e) / kPolicyFile).value("policy_url", "") == p.url
-               ? read_record(model_dir(models_dir, e) / kPolicyFile).value("policy_sha256", "")
-               : "";
+    const json rec = read_record(model_dir(models_dir, e) / kPolicyFile);
+    return json_str(rec, "policy_url") == p.url ? json_str(rec, "policy_sha256") : "";
 }
 
 namespace {
@@ -210,15 +218,15 @@ namespace {
 // The record of an acceptance of this policy URL; an empty object when there is none
 json record_of(const CatalogEntry& e, const UsePolicy& p, const std::string& models_dir) {
     const json j = read_record(model_dir(models_dir, e) / kPolicyFile);
-    return j.value("policy_url", "") == p.url ? j : json::object();
+    return json_str(j, "policy_url") == p.url ? j : json::object();
 }
 
 // The last live hash a check stored: what an offline check compares the acceptance with
-std::string believed_hash(const json& rec) { return rec.value("last_seen_sha256", ""); }
+std::string believed_hash(const json& rec) { return json_str(rec, "last_seen_sha256"); }
 
 void remember_live(const CatalogEntry& e, const UsePolicy& p, const std::string& models_dir, const std::string& hash) {
     json rec = record_of(e, p, models_dir);
-    if (rec.empty() || rec.value("last_seen_sha256", "") == hash) return;
+    if (rec.empty() || json_str(rec, "last_seen_sha256") == hash) return;
     rec["last_seen_sha256"] = hash;
     std::ofstream(model_dir(models_dir, e) / kPolicyFile, std::ios::binary | std::ios::trunc) << rec.dump(2) << "\n";
 }
@@ -229,7 +237,7 @@ PolicyCheck check_policy(const CatalogEntry& e, const UsePolicy& p, const std::s
                          const ModelSource& src) {
     if (p.url.empty()) return {};
     const json rec = record_of(e, p, models_dir);
-    const std::string accepted = rec.value("policy_sha256", "");
+    const std::string accepted = json_str(rec, "policy_sha256");
     PolicyCheck c;
     c.now = fetch_policy(src, p);
     if (!c.now.ok) {  // offline: the last acceptance of this policy holds; without one there is nothing to accept
@@ -248,7 +256,7 @@ PolicyCheck check_policy(const CatalogEntry& e, const UsePolicy& p, const std::s
 std::string policy_start_gate(const CatalogEntry& e, const UsePolicy& p, const std::string& models_dir) {
     if (p.url.empty()) return "";
     const json rec = record_of(e, p, models_dir);
-    const std::string accepted = rec.value("policy_sha256", "");
+    const std::string accepted = json_str(rec, "policy_sha256");
     const std::string seen = believed_hash(rec);
     if (!accepted.empty() && (seen.empty() || accepted == seen)) return "";
     return e.id + ": the use policy (" + p.url + ") is not accepted in its current form. Run: tona accept " + e.id;

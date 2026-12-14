@@ -201,6 +201,33 @@ void test_start_gate_without_network(const fs::path& dir) {
     EXPECT(!has(in::policy_start_gate(e, p, models), "cannot be fetched"));
 }
 
+void test_wrong_typed_policy_record_does_not_throw(const fs::path& dir) {
+    const in::CatalogEntry e = entry();
+    TestServer srv;
+    srv.set("/policy", Route(page("n")));
+    const in::UsePolicy p = policy_of(srv);
+    const fs::path models = dir / "typed";
+    const fs::path rec_file = models / "mini" / in::kPolicyFile;
+    fs::create_directories(rec_file.parent_path());
+
+    // Non-string policy_url / policy_sha256 / last_seen_sha256 must never throw json::type_error
+    std::ofstream(rec_file) << R"({"policy_url":null,"policy_sha256":123,"last_seen_sha256":[]})";
+    EXPECT(in::accepted_hash(e, p, models.string()).empty());
+    EXPECT(has(in::policy_start_gate(e, p, models.string()), "not accepted"));
+    EXPECT(in::check_policy(e, p, models.string(), source_of(srv)).state == in::PolicyState::Changed);
+
+    // Matching policy_url with wrong-typed hashes
+    std::ofstream(rec_file) << R"({"policy_url":")" << p.url << R"(","policy_sha256":123,"last_seen_sha256":false})";
+    EXPECT(in::accepted_hash(e, p, models.string()).empty());
+    EXPECT(has(in::policy_start_gate(e, p, models.string()), "not accepted"));
+    EXPECT(in::check_policy(e, p, models.string(), source_of(srv)).state == in::PolicyState::Changed);
+
+    // Deeply nested record is rejected cleanly by safe_json_parse
+    std::ofstream(rec_file) << std::string(100, '{') << std::string(100, '}');
+    EXPECT(in::accepted_hash(e, p, models.string()).empty());
+    EXPECT(has(in::policy_start_gate(e, p, models.string()), "not accepted"));
+}
+
 }  // namespace
 
 int main() {
@@ -213,5 +240,6 @@ int main() {
         test_changed_text_asks_again(dir.path());
         test_offline(dir.path());
         test_start_gate_without_network(dir.path());
+        test_wrong_typed_policy_record_does_not_throw(dir.path());
     });
 }

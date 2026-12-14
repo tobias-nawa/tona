@@ -363,6 +363,11 @@ void test_launch_history() {
     EXPECT(l.size() == kMaxLaunches && l[0].project == "p11" && l[0].time == 111);  // newest first, capped
     std::ofstream(dir.path() / "launches.json") << "{broken";
     EXPECT(load_launches(dir.path().string()).empty());  // a damaged file is an empty history
+    std::ofstream(dir.path() / "launches.json")
+        << R"([null,{"agent":null,"project":1,"model":[],"time":"bad"},{"agent":"pi","project":null,"model":42,"time":"x"}])";
+    const std::vector<LaunchEntry> typed = load_launches(dir.path().string());
+    EXPECT(typed.size() == 1 && typed[0].agent == "pi" && typed[0].project.empty() && typed[0].model.empty() &&
+           typed[0].time == 0);
 }
 
 }  // namespace

@@ -215,6 +215,55 @@ void test_autostart_command_syncs_tona_agent() {
 }
 #endif
 
+void test_agent_server_handles_wrong_typed_json() {
+    httplib::Server svr;
+    std::atomic<int> polls{0};
+    svr.Get("/v1/models", [](const httplib::Request&, httplib::Response& res) {
+        res.set_content(R"({"data":[null,{"id":123},{"id":"m1","display_name":null,"meta":{"n_ctx":"big"},)"
+                        R"("vision":{"encoder":"yes"},"active":"true","loaded":1},)"
+                        R"({"id":"m2","display_name":"M2","meta":{"n_ctx":32768},"vision":{"encoder":true},)"
+                        R"("active":true,"loaded":true}]})",
+                        "application/json");
+    });
+    svr.Get("/health", [](const httplib::Request&, httplib::Response& res) {
+        res.set_content(R"({"n_ctx":"bad"})", "application/json");
+    });
+    svr.Get("/status", [&polls](const httplib::Request&, httplib::Response& res) {
+        const int n = polls.fetch_add(1);
+        if (n == 0) {
+            res.set_content(
+                R"({"ready":false,"engine":{"state":null},"phases":[{"name":null,"done":"x","total":"y"}]})",
+                "application/json");
+        } else if (n == 1) {
+            res.set_content(
+                R"({"ready":false,"state":"loading","phases":[{"name":"weights","done":"bad","total":100}]})",
+                "application/json");
+        } else {
+            res.set_content(R"({"ready":true,"state":"loaded","engine":{"state":"idle"}})", "application/json");
+        }
+    });
+    const int port = svr.bind_to_any_port("127.0.0.1");
+    std::thread th([&] { svr.listen_after_bind(); });
+    svr.wait_until_ready();
+
+    const std::vector<AgentModel> models = server_models(port, "k");
+    EXPECT(models.size() == 2);
+    EXPECT(models[0].id == "m1" && models[0].name == "m1" && models[0].n_ctx == 0 && !models[0].vision &&
+           !models[0].active && !models[0].loaded);
+    EXPECT(models[1].id == "m2" && models[1].name == "M2" && models[1].n_ctx == 32768 && models[1].vision &&
+           models[1].active && models[1].loaded);
+    EXPECT(server_context_size(port) == 0);
+    EXPECT(server_engine_state(port, "k").empty());
+
+    std::ostringstream out, err;
+    EXPECT(wait_until_ready(port, 5, out, err, "k"));
+    EXPECT(has(out.str(), "loading: weights 0%"));
+    EXPECT(server_engine_state(port, "k") == "idle");
+
+    svr.stop();
+    th.join();
+}
+
 }  // namespace
 
 int main() {
@@ -223,6 +272,7 @@ int main() {
         test_wait_until_ready_reports_load_503();
         test_wait_until_ready_times_out_on_http_200_not_ready();
         test_server_view_status_and_tui_unloaded();
+        test_agent_server_handles_wrong_typed_json();
 #ifndef _WIN32
         test_autostart_command_syncs_tona_agent();
 #endif

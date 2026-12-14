@@ -1,8 +1,10 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 
+#include "base/json_safe.h"
 #include "client/agents/agent.h"
 #include "third_party/nlohmann/json.hpp"
 
@@ -10,6 +12,7 @@ namespace tona::client {
 
 namespace {
 
+namespace fs = std::filesystem;
 using nlohmann::json;
 
 json pi_model_entry(const std::string& id, const std::string& name, bool reasoning, int64_t n_ctx) {
@@ -37,14 +40,21 @@ json pi_provider(const AgentContext& c) {
             {"models", models}};
 }
 
-// The models file as it is, or {} when it is missing or empty. False when it is not a JSON object: pi's other
-// providers must not be lost, so a file that cannot be read is left alone.
+// The models file as it is, or {} when it is missing or empty. False when it is unreadable or not a JSON object: pi's
+// other providers must not be lost, so a file that cannot be read is left alone.
 bool read_models(const std::string& path, json& doc) {
+    std::error_code ec;
+    const bool exists = fs::exists(path, ec);
+    if (ec) return false;
+    if (!exists) return doc = json::object(), true;
     std::ifstream f(path);
+    if (!f) return false;
     std::stringstream ss;
     ss << f.rdbuf();
-    if (ss.str().find_first_not_of(" \t\r\n") == std::string::npos) return doc = json::object(), true;
-    doc = json::parse(ss.str(), nullptr, false);
+    if (f.bad()) return false;
+    const std::string text = ss.str();
+    if (text.find_first_not_of(" \t\r\n") == std::string::npos) return doc = json::object(), true;
+    doc = tona::safe_json_parse(text);
     return doc.is_object() && (!doc.contains("providers") || doc["providers"].is_object());
 }
 
