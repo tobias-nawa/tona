@@ -103,10 +103,12 @@ std::string ModelClient::chat(const std::vector<Message>& msgs, int max_tokens, 
         cache_path = cache_dir_ + "/" + hex64(context::hash64(payload)) + ".txt";
         if (std::filesystem::exists(cache_path)) {
             std::ifstream in(cache_path);
-            std::string cached((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            elapsed_s = 0.0;
-            cache_hits_++;
-            return cached;
+            if (in) {
+                std::string cached((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                elapsed_s = 0.0;
+                cache_hits_++;
+                return cached;
+            }
         }
     }
 

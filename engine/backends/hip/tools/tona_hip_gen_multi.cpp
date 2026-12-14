@@ -93,6 +93,7 @@ private:
         x_[0].assign(ids.begin(), ids.begin() + n_);
         if (const char* path = env::text("TONA_MULTI_B")) {
             std::ifstream in(path);
+            if (!in) throw std::runtime_error(std::string("TONA_MULTI_B: cannot read ") + path);
             const std::string txt((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
             x_[1] = s_.tok.encode(txt);
             if ((int)x_[1].size() < n_) throw std::runtime_error("TONA_MULTI_B: too short");

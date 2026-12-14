@@ -81,22 +81,30 @@ def test_the_release_list_is_the_hook(monkeypatch):
     assert ri.refused(DUMPBIN + "\n    libssl-3-x64.dll\n") == []
 
 
+def _fake_stdin(text: str) -> io.TextIOWrapper:
+    """Wrap UTF-8 bytes in a cp1252 TextIOWrapper to simulate Windows default text-mode stdin."""
+    return io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="cp1252", newline="\r\n")
+
+
 def test_main_refuses_empty_input_vcredist_and_unknown_dlls(monkeypatch, capsys):
-    monkeypatch.setattr("sys.stdin", io.StringIO("nothing here"))
+    monkeypatch.setattr("sys.stdin", _fake_stdin("nothing here"))
     assert ri.main(["x", "tona.exe"]) == 1
-    monkeypatch.setattr("sys.stdin", io.StringIO(DUMPBIN + "\n    evil.dll\n"))
+    monkeypatch.setattr("sys.stdin", _fake_stdin(DUMPBIN + "\n    evil.dll\n"))
     assert ri.main(["x", "tona.exe"]) == 1
     assert "evil.dll" in capsys.readouterr().err
     for vc_dll in ("VCOMP140.DLL", "VCRUNTIME140.dll", "MSVCP140.dll"):
-        monkeypatch.setattr("sys.stdin", io.StringIO(DUMPBIN + f"\n    {vc_dll}\n"))
+        monkeypatch.setattr("sys.stdin", _fake_stdin(DUMPBIN + f"\n    {vc_dll}\n"))
         assert ri.main(["x", "tona-server.exe"]) == 1
         assert vc_dll.lower() in capsys.readouterr().err
-    monkeypatch.setattr("sys.stdin", io.StringIO(DUMPBIN))
+    monkeypatch.setattr("sys.stdin", _fake_stdin(DUMPBIN))
     assert ri.main(["x", "tona.exe"]) == 0
-    monkeypatch.setattr("sys.stdin", io.StringIO(DUMPBIN + "\n    libomp.dll\n"))
+    monkeypatch.setattr("sys.stdin", _fake_stdin(DUMPBIN + "\n    libomp.dll\n"))
     assert ri.main(["x", "tona-server.exe"]) == 1
-    monkeypatch.setattr("sys.stdin", io.StringIO(DUMPBIN + "\n    libomp.dll\n"))
+    monkeypatch.setattr("sys.stdin", _fake_stdin(DUMPBIN + "\n    libomp.dll\n"))
     assert ri.main(["x", "--allow-dll", "libomp.dll", "tona-server.exe"]) == 0
+    # UTF-8 path header on a CP1252 Windows console does not raise UnicodeDecodeError.
+    monkeypatch.setattr("sys.stdin", _fake_stdin("Dump of file café\\tona.exe\r\n" + DUMPBIN))
+    assert ri.main(["x", "tona.exe"]) == 0
 
 
 def _build_minimal_pe64(manifest: bytes | None) -> bytes:

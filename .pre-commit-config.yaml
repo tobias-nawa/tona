@@ -111,7 +111,7 @@ repos:
         name: no hidden characters or comments in agent-facing files
         language: python
         entry: python tools/gates/hidden_chars.py
-        files: (^|/)(?i:(?:agents(?:\.override)?|claude(?:\.local)?|gemini|skill)\.md|\.(?:cursorrules|windsurfrules|clinerules))$|(^|/)(?i:\.(?:claude|agents|cursor|gemini|codex|windsurf|clinerules))/|^(\.github/skills|\.github/ISSUE_TEMPLATE|tools/agent_files|data/modeldb|bench|scripts)/|^\.github/PULL_REQUEST_TEMPLATE|^\.github/copilot-instructions\.md$|^docs/contribute/optimize-for-your-hardware\.md$
+        files: (^|/)(?i:(?:agents(?:\.override)?|claude(?:\.local)?|gemini|skill)\.md|\.(?:cursorrules|windsurfrules|clinerules))$|(^|/)(?i:\.(?:claude|agents|cursor|windsurf|codex|gemini|continue|roo|clinerules|junie|opencode|zed))/|^(\.github/skills|\.github/ISSUE_TEMPLATE|tools/agent_files|data/modeldb|bench|scripts)/|^\.github/PULL_REQUEST_TEMPLATE|^\.github/copilot-instructions\.md$|^docs/contribute/optimize-for-your-hardware\.md$
 
       # Every dependency pinned (hash, SHA, exact tag) and listed with its licence in docs/contribute/licenses.md (tools/gates/dependencies.py).
       - id: dependencies
@@ -128,7 +128,7 @@ repos:
         language: python
         entry: python tools/gates/codeowners.py
         pass_filenames: false
-        files: ^\.github/|(^|/)(?i:(?:agents(?:\.override)?|claude(?:\.local)?|gemini|skill)\.md|\.?justfile|\.?mcp\.json|\.envrc|\.devcontainer\.json|\.(?:cursorrules|windsurfrules|clinerules|aider[^/]*)|\.clang-tidy|[._]clang-format|\.?ruff\.toml|pyproject\.toml|\.?pytest\.(?:toml|ini)|\.coveragerc(?:\.toml)?|setup\.cfg|tox\.ini|\.gitleaks(?:\.toml|ignore)|\.?zizmor\.ya?ml|\.shellcheckrc|go\.work(\.sum)?|conftest\.py)$|(^|/)(?i:\.(?:claude|agents|cursor|windsurf|codex|gemini|continue|roo|clinerules|junie|opencode|zed|vscode|idea|devcontainer|husky|githooks))/|^(tools/gates|tools/agent_files|mobile/android/(gradle|buildSrc))/
+        files: ^\.github/|^\.pre-commit-config\.yaml$|(^|/)(?i:(?:agents(?:\.override)?|claude(?:\.local)?|gemini|skill)\.md|\.?justfile|\.?mcp\.json|\.envrc|\.devcontainer\.json|\.(?:cursorrules|windsurfrules|clinerules|aider[^/]*)|\.clang-tidy|[._]clang-format|\.?ruff\.toml|pyproject\.toml|\.?pytest\.(?:toml|ini)|\.coveragerc(?:\.toml)?|setup\.cfg|tox\.ini|\.gitleaks(?:\.toml|ignore)|\.?zizmor\.ya?ml|\.shellcheckrc|go\.work(\.sum)?|conftest\.py)$|(^|/)(?i:\.(?:claude|agents|cursor|windsurf|codex|gemini|continue|roo|clinerules|junie|opencode|zed|vscode|idea|devcontainer|husky|githooks))/|^(tools/gates|tools/agent_files|mobile/android/(gradle|buildSrc))/
 
       # Trailer rules of AGENTS.md at commit time; CI checks every commit of a pull request again (check.yml, job commits).
       - id: commit-trailers
@@ -191,12 +191,30 @@ repos:
         entry: python tools/gates/list_iter_move_only.py
         files: ^(engine|installer)/.*\.(cpp|h|hpp|hip|cu|mm)$
 
+      - id: cpp-safety
+        name: C++ snap_fits parity, Windows env/Ctrl+C guards, and checked ifstream reads
+        language: python
+        entry: python tools/gates/cpp_safety.py
+        files: ^(?:engine|installer)/.*\.(?:h|hpp|c|cc|cpp|cu|hip|mm)$
+
       - id: mobile-i18n
-        name: mobile localization parity (iOS .strings and Android strings.xml)
+        name: mobile localization parity and UI literals (iOS and Android)
         language: python
         entry: python tools/gates/mobile_i18n.py
         pass_filenames: false
-        files: ^mobile/(ios/.*\.strings|android/.*/values(-[^/]+)?/strings\.xml)$
+        files: ^mobile/(ios/(.*\.strings|Sources/.*\.swift)|android/(app/src/main/java/.*\.kt|.*/values(-[^/]+)?/strings\.xml))$
+
+      - id: webui-safety
+        name: WebUI DOM XSS sinks and unlocalized English UI literals
+        language: python
+        entry: python tools/gates/webui_safety.py
+        files: ^app/web/js/.*\.js$
+
+      - id: scripts-safety
+        name: script shell -c interpolation and release UTF-8/LF hygiene
+        language: python
+        entry: python tools/gates/scripts_safety.py
+        files: ^(?:tools|scripts)/.*\.py$
 
       - id: sqlite-open
         name: "SQLite opens and file: URIs stay in app/internal/migrate/"
@@ -211,7 +229,7 @@ repos:
         types: [text]
 
       - id: go-safety
-        name: Go server HTTP body read deadlines and SQL LIKE ESCAPE clauses
+        name: Go server HTTP body deadlines, SQL LIKE ESCAPE, and SQLite SUM coalesce
         language: python
         entry: python tools/gates/go_safety.py
         files: ^app/internal/.*\.go$

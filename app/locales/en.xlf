@@ -239,6 +239,14 @@
         <source>Copied</source>
       </segment>
     </unit>
+    <unit id="common.clipboard_unavailable">
+      <notes>
+        <note category="context">Error thrown when the browser clipboard API is unavailable.</note>
+      </notes>
+      <segment>
+        <source>Clipboard unavailable</source>
+      </segment>
+    </unit>
     <unit id="common.add">
       <notes>
         <note category="context">Submit button in compact add forms (for example adding a folder).</note>

@@ -146,6 +146,47 @@ const q = `SELECT * FROM s WHERE LOWER(a) LIKE ? ESCAPE '\' OR LOWER(b) LIKE ? E
         assert go_safety.check_file("app/internal/documents/query.go", src) == []
 
 
+def test_rule_c_flags_uncoalesced_sqlite_sum():
+    cases = [
+        'package documents\nconst q = "SELECT SUM(amount) FROM invoices"\n',
+        "package documents\nconst q = `SELECT COUNT(*),\n\tSUM(f.value_num)\nFROM fields f`\n",
+        'package documents\nconst q = "SELECT SUM(COALESCE(x, 0)) FROM t"\n',
+        'package documents\nconst q = "SELECT COALESCE(a, 0), SUM(b) FROM t"\n',
+        (
+            "package documents\nfunc total(db *sql.DB) (int64, error) {\n"
+            '\tvar n int64\n\terr := db.QueryRow("SELECT SUM(size) FROM files").Scan(&n)\n\treturn n, err\n}\n'
+        ),
+    ]
+    for src in cases:
+        problems = go_safety.check_file("app/internal/documents/query.go", src)
+        assert len(problems) == 1, f"expected 1 violation for:\n{src}\ngot: {problems}"
+        assert "uncoalesced SQLite SUM" in problems[0]
+
+
+def test_rule_c_allows_coalesced_ifnull_and_sql_null_scans():
+    clean_cases = [
+        'package documents\nconst q = "SELECT COALESCE(SUM(amount), 0) FROM invoices"\n',
+        'package documents\nconst q = "SELECT IFNULL(SUM(amount), 0) FROM invoices"\n',
+        'package documents\nconst q = "SELECT COALESCE(ROUND(SUM(amount), 2), 0) FROM invoices"\n',
+        "package documents\nconst q = `SELECT COALESCE(SUM(CASE WHEN s = 'a(b)' THEN 1 ELSE 0 END), 0) FROM t`\n",
+        (
+            "package documents\nfunc total(db *sql.DB) (int64, error) {\n"
+            '\tvar n sql.NullInt64\n\terr := db.QueryRow("SELECT SUM(size) FROM files").Scan(&n)\n'
+            "\treturn n.Int64, err\n}\n"
+        ),
+        (
+            "package documents\nfunc total(db *sql.DB) (float64, error) {\n"
+            '\tvar v sql.NullFloat64\n\terr := db.QueryRow("SELECT SUM(amount) FROM invoices").Scan(&v)\n'
+            "\treturn v.Float64, err\n}\n"
+        ),
+        'package documents\nconst note = "calculator formula SUM(a, b)"\n',
+        "package documents\nfunc digest(h hash.Hash) []byte { return h.Sum(nil) }\n",
+        "package documents\n// SELECT SUM(amount) FROM invoices\n",
+    ]
+    for src in clean_cases:
+        assert go_safety.check_file("app/internal/documents/query.go", src) == []
+
+
 def test_cli_runs_on_repo(repo):
     write(
         repo,

@@ -37,7 +37,6 @@ import glob
 import json
 import os
 import re
-import shlex
 import signal
 import subprocess
 import sys
@@ -134,8 +133,19 @@ class PressureReader:
         self.files, self.max_seconds, self.proc = files, max_seconds, None
 
     def start(self) -> None:
-        loop = f"while true; do cat {' '.join(shlex.quote(f) for f in self.files)} > /dev/null; done"
-        cmd = ["systemd-run", "--user", "--scope", "-q", "-p", f"RuntimeMaxSec={self.max_seconds}", "bash", "-c", loop]
+        cmd = [
+            "systemd-run",
+            "--user",
+            "--scope",
+            "-q",
+            "-p",
+            f"RuntimeMaxSec={self.max_seconds}",
+            "bash",
+            "-c",
+            'while true; do cat "$@" > /dev/null; done',
+            "_",
+            *self.files,
+        ]
         self.proc = subprocess.Popen(cmd, start_new_session=True)
 
     def stop(self) -> None:

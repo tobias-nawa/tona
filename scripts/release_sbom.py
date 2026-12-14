@@ -450,8 +450,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--manifest is required unless --mobile is set")
         manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
         sbom = build_sbom(manifest, args.repo_root, args.repo, args.assets_dir)
-    args.output.write_text(json.dumps(sbom, indent=2, sort_keys=False) + "\n", encoding="utf-8")
-    print(f"sbom: wrote {len(sbom['packages'])} packages to {args.output}")
+    args.output.write_text(json.dumps(sbom, indent=2, sort_keys=False) + "\n", encoding="utf-8", newline="\n")
+    print(f"sbom: wrote {len(sbom['packages'])} packages to {args.output}", file=sys.stderr)
     return 0
 
 

@@ -1,14 +1,17 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Mobile localization gate: key parity, duplicates, empty values, and format placeholders for iOS and Android.
+"""Mobile localization gate: key parity, duplicates, empty values, format placeholders, and UI literals.
 
 Usage: mobile_i18n.py
 
-Checks every tracked localization bundle under mobile/:
+Checks every tracked localization bundle and UI view under mobile/:
 - iOS: `*.strings` under `mobile/ios/**/<locale>.lproj/` compared against `en.lproj/`, plus key and placeholder
   parity for `Localizable.strings` between `TonaApp` and `TonaCore`.
 - Android: `strings.xml` under `mobile/android/**/res/values-*/` compared against `res/values/` (respecting
   `translatable="false"` on base entries).
+- Mobile UI views: SwiftUI `Text("...")` under `mobile/ios/Sources/` and Compose `Text("...")` under
+  `mobile/android/app/src/main/java/` must localize human-readable English prose via `L10n.t(...)` /
+  `appState.t(...)` / `stringResource(...)` (ignoring pure symbols, numbers, interpolations, and `Text(verbatim: ...)`).
 
 Each file is checked for syntax validity, duplicate keys, and empty values. Each translation is checked against its
 base locale for missing keys, extra keys, and placeholder parity (`%@`, `%d`, `%lld`, `%1$s`, `%1$d`, `{name}`).
@@ -32,6 +35,13 @@ IOS_MIRRORED_BUNDLES = (
     Path("mobile/ios/Sources/TonaCore/Resources"),
 )
 IOS_MIRRORED_FILE = "Localizable.strings"
+IOS_SWIFT_PREFIX = "mobile/ios/Sources/"
+ANDROID_KT_PREFIX = "mobile/android/app/src/main/java/"
+TEXT_CALL_RE = re.compile(r'(?<![A-Za-z0-9_.])Text\s*\(\s*(?:(?P<verbatim>verbatim\s*:\s*)|(?:text\s*=\s*))?"')
+KOTLIN_SIMPLE_INTERP_RE = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*")
+MOBILE_ESCAPE_RE = re.compile(r"\\u\{[0-9a-fA-F]+\}|\\u[0-9a-fA-F]{4}|\\.")
+PROSE_SENTENCE_RE = re.compile(r"[A-Z][a-z]{2,}(?:\.\.\.|[.!?])")
+PROSE_WORD_RE = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
 
 
 @dataclass
@@ -319,14 +329,138 @@ def _check_android_bundles(root: Path, paths: list[str]) -> tuple[list[str], int
     return problems, checked
 
 
+def _scan_balanced_expr(src: str, start: int, open_ch: str, close_ch: str) -> int:
+    """Scan a Swift `\\(...)` or Kotlin `${...}` interpolation body until its matching close delimiter."""
+    i, n, depth = start, len(src), 1
+    while i < n and depth > 0:
+        if src[i] == "\\":
+            i += 2
+        elif src[i] == '"':
+            i = _scan_mobile_string(src, i, swift=(open_ch == "("))
+        else:
+            depth += (src[i] == open_ch) - (src[i] == close_ch)
+            i += 1
+    return i
+
+
+def _scan_mobile_string(src: str, start: int, *, swift: bool) -> int:
+    """Return index just after a double-quoted Swift or Kotlin string literal starting at `start`."""
+    i, n, marker = start + 1, len(src), "\\(" if swift else "${"
+    open_ch, close_ch = ("(", ")") if swift else ("{", "}")
+    while i < n:
+        if src[i : i + 2] == marker:
+            i = _scan_balanced_expr(src, i + 2, open_ch, close_ch)
+        elif src[i] == "\\":
+            i += 2
+        elif src[i] == '"':
+            return i + 1
+        elif src[i] == "\n":
+            return i
+        else:
+            i += 1
+    return n
+
+
+def _strip_mobile_comments(src: str, *, swift: bool) -> str:
+    """Strip `//` and nested `/* ... */` comments while preserving string literals and line numbers."""
+    out: list[str] = []
+    i, n = 0, len(src)
+    while i < n:
+        two = src[i : i + 2]
+        if two == "//":
+            end = src.find("\n", i)
+            i = n if end < 0 else end
+        elif two == "/*":
+            depth, j = 1, i + 2
+            while j < n and depth > 0:
+                delta = (src[j : j + 2] == "/*") - (src[j : j + 2] == "*/")
+                depth += delta
+                j += 2 if delta else 1
+            out.append("\n" * src.count("\n", i, j) + " ")
+            i = j
+        elif src[i] == '"':
+            stop = _scan_mobile_string(src, i, swift=swift)
+            out.append(src[i:stop])
+            i = stop
+        else:
+            out.append(src[i])
+            i += 1
+    return "".join(out)
+
+
+def _strip_mobile_interpolations(raw: str, *, swift: bool) -> str:
+    """Remove Swift `\\(...)` or Kotlin `${...}` / `$ident` interpolations from a string body."""
+    out: list[str] = []
+    i, n, marker = 0, len(raw), "\\(" if swift else "${"
+    open_ch, close_ch = ("(", ")") if swift else ("{", "}")
+    while i < n:
+        if raw[i : i + 2] == marker:
+            i = _scan_balanced_expr(raw, i + 2, open_ch, close_ch)
+            out.append(" ")
+        elif raw[i] == "\\" and i + 1 < n:
+            out.append(raw[i : i + 2])
+            i += 2
+        else:
+            out.append(raw[i])
+            i += 1
+    cleaned = "".join(out)
+    return cleaned if swift else KOTLIN_SIMPLE_INTERP_RE.sub(" ", cleaned)
+
+
+def _looks_like_mobile_prose(raw: str, *, swift: bool) -> bool:
+    """Return True when static text inside a SwiftUI or Compose Text(...) literal looks like English prose."""
+    text = _strip_mobile_interpolations(raw, swift=swift)
+    text = PRINTF_SPEC_RE.sub(" ", text)
+    text = BRACE_SPEC_RE.sub(" ", text)
+    text = MOBILE_ESCAPE_RE.sub(" ", text).strip()
+    if not text or "://" in text or text.startswith("/"):
+        return False
+    if PROSE_SENTENCE_RE.fullmatch(text):
+        return True
+    tokens = text.split()
+    if len(tokens) < 2:
+        return False
+    alpha_words = [w for tok in tokens if (w := tok.strip(".,:;!?()[]{}\"'")) and PROSE_WORD_RE.fullmatch(w)]
+    return len(alpha_words) >= 2 and any(len(w) >= 2 for w in alpha_words)
+
+
+def check_ui_literals(rel: str, source: str) -> list[str]:
+    """Flag hardcoded English prose literals inside SwiftUI or Compose Text(...) calls."""
+    if rel.startswith(IOS_SWIFT_PREFIX) and rel.endswith(".swift"):
+        swift, hint = True, "L10n.t(...) or appState.t(...)"
+    elif rel.startswith(ANDROID_KT_PREFIX) and rel.endswith(".kt"):
+        swift, hint = False, "stringResource(...)"
+    else:
+        return []
+    stripped = _strip_mobile_comments(source, swift=swift)
+    problems: list[str] = []
+    for m in TEXT_CALL_RE.finditer(stripped):
+        if m.group("verbatim"):
+            continue
+        q_start = m.end() - 1
+        q_end = _scan_mobile_string(stripped, q_start, swift=swift)
+        lit = stripped[q_start:q_end]
+        body = lit[1:-1] if len(lit) >= 2 and lit.endswith('"') else lit[1:]
+        if _looks_like_mobile_prose(body, swift=swift):
+            line = stripped.count("\n", 0, m.start()) + 1
+            problems.append(f"{rel}:{line}: hardcoded English Text({body!r}) (localize with {hint})")
+    return problems
+
+
 def check_repo(root: Path) -> tuple[list[str], int]:
-    """Validate all tracked iOS and Android localization files under root/mobile/."""
+    """Validate all tracked iOS and Android localization files and UI view Text(...) literals under root/mobile/."""
     ios_files = [f for f in tracked_files((".strings",)) if f.startswith("mobile/ios/")]
     android_files = [f for f in tracked_files(("strings.xml",)) if f.startswith("mobile/android/")]
     fail_if_empty(ios_files + android_files, "mobile-i18n")
     ios_problems, ios_checked = _check_ios_bundles(root, ios_files)
     android_problems, android_checked = _check_android_bundles(root, android_files)
-    return ios_problems + android_problems, ios_checked + android_checked
+    ui_files = [f for f in tracked_files((".swift",)) if f.startswith(IOS_SWIFT_PREFIX)] + [
+        f for f in tracked_files((".kt",)) if f.startswith(ANDROID_KT_PREFIX)
+    ]
+    ui_problems: list[str] = []
+    for rel in ui_files:
+        ui_problems.extend(check_ui_literals(rel, (root / rel).read_text(encoding="utf-8", errors="replace")))
+    return ios_problems + android_problems + ui_problems, ios_checked + android_checked + len(ui_files)
 
 
 def main() -> int:
