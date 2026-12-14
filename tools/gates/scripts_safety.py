@@ -1,6 +1,6 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Scripts safety gate: forbid shell -c string interpolation and enforce release script UTF-8/LF hygiene.
+"""Scripts safety gate: forbid shell -c interpolation, auth-header urlopen, and enforce release UTF-8/LF hygiene.
 
 Usage: scripts_safety.py [FILE...]  (no arguments: all tracked non-test Python files under tools/ and scripts/)
 
@@ -15,10 +15,14 @@ Rules:
      `encoding="utf-8"` (and `newline="\\n"` on text writes).
    - Reject text-mode `print(...)` to stdout and `sys.stdout.write(...)` (use `file=sys.stderr` for status
      messages or `sys.stdout.buffer.write(...encode("utf-8"))` for stdout output).
+3. No `urllib.request.urlopen()` in files that set an `Authorization` header (tools/**/*.py, scripts/**/*.py,
+   non-test): `urlopen()` forwards `Authorization` across cross-origin redirects; use
+   `urllib.request.build_opener()` with a same-origin redirect handler instead.
 """
 
 import ast
 import sys
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from common import fail_if_empty, gate_files, repo_root, report
@@ -28,6 +32,18 @@ SUBPROCESS_FUNCS = frozenset({"run", "Popen", "check_output", "check_call"})
 SHELL_BINS = frozenset({"bash", "sh", "/bin/bash", "/bin/sh", "/usr/bin/bash", "/usr/bin/sh"})
 SHORT_SHELL_FLAGS = frozenset("euxlci")
 UTF8_NAMES = frozenset({"utf-8", "utf8"})
+TRY_TYPES = (ast.Try, ast.TryStar) if hasattr(ast, "TryStar") else (ast.Try,)
+Bindings = dict[str, list[ast.expr]]
+
+
+@dataclass(frozen=True)
+class _Imports:
+    sub_mods: frozenset[str]
+    sub_funcs: frozenset[str]
+    sys_mods: frozenset[str]
+    urllib_mods: frozenset[str]
+    req_mods: frozenset[str]
+    urlopen_funcs: frozenset[str]
 
 
 def _is_test_script(rel: str) -> bool:
@@ -74,31 +90,88 @@ def _is_c_flag(tok: str) -> bool:
     )
 
 
-def _collect_imports(tree: ast.Module) -> tuple[set[str], set[str], set[str]]:
-    """Return (subprocess_module_aliases, direct_subprocess_func_names, sys_module_aliases)."""
-    sub_mods: set[str] = set()
-    sub_funcs: set[str] = set()
-    sys_mods: set[str] = set()
+def _record_import(node: ast.Import, buckets: dict[str, set[str]]) -> None:
+    for alias in node.names:
+        local = alias.asname or alias.name
+        if alias.name == "subprocess":
+            buckets["sub_mods"].add(local)
+        elif alias.name == "sys":
+            buckets["sys_mods"].add(local)
+        elif alias.name == "urllib":
+            buckets["urllib_mods"].add(local)
+        elif alias.name == "urllib.request":
+            buckets["req_mods" if alias.asname else "urllib_mods"].add(alias.asname or "urllib")
+
+
+def _record_import_from(node: ast.ImportFrom, buckets: dict[str, set[str]]) -> None:
+    for alias in node.names:
+        local = alias.asname or alias.name
+        if node.module == "subprocess" and alias.name in SUBPROCESS_FUNCS:
+            buckets["sub_funcs"].add(local)
+        elif node.module == "urllib" and alias.name == "request":
+            buckets["req_mods"].add(local)
+        elif node.module == "urllib.request" and alias.name == "urlopen":
+            buckets["urlopen_funcs"].add(local)
+
+
+def _collect_imports(tree: ast.Module) -> _Imports:
+    """Collect subprocess, sys, and urllib.request import aliases across the module."""
+    buckets: dict[str, set[str]] = {
+        k: set() for k in ("sub_mods", "sub_funcs", "sys_mods", "urllib_mods", "req_mods", "urlopen_funcs")
+    }
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            for alias in node.names:
-                local = alias.asname or alias.name
-                if alias.name == "subprocess":
-                    sub_mods.add(local)
-                elif alias.name == "sys":
-                    sys_mods.add(local)
-        elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
-            for alias in node.names:
-                if alias.name in SUBPROCESS_FUNCS:
-                    sub_funcs.add(alias.asname or alias.name)
-    return sub_mods, sub_funcs, sys_mods
+            _record_import(node, buckets)
+        elif isinstance(node, ast.ImportFrom):
+            _record_import_from(node, buckets)
+    return _Imports(**{k: frozenset(v) for k, v in buckets.items()})
 
 
-def _is_subprocess_call(call: ast.Call, sub_mods: set[str], sub_funcs: set[str]) -> bool:
+def _is_subprocess_call(call: ast.Call, imports: _Imports) -> bool:
     fn = call.func
     if isinstance(fn, ast.Attribute) and fn.attr in SUBPROCESS_FUNCS:
-        return isinstance(fn.value, ast.Name) and fn.value.id in sub_mods
-    return isinstance(fn, ast.Name) and fn.id in sub_funcs
+        return isinstance(fn.value, ast.Name) and fn.value.id in imports.sub_mods
+    return isinstance(fn, ast.Name) and fn.id in imports.sub_funcs
+
+
+def _is_urlopen_call(call: ast.Call, imports: _Imports) -> bool:
+    fn = call.func
+    if isinstance(fn, ast.Name):
+        return fn.id in imports.urlopen_funcs
+    if isinstance(fn, ast.Attribute) and fn.attr == "urlopen":
+        val = fn.value
+        if isinstance(val, ast.Name) and val.id in imports.req_mods:
+            return True
+        if (
+            isinstance(val, ast.Attribute)
+            and val.attr == "request"
+            and isinstance(val.value, ast.Name)
+            and val.value.id in imports.urllib_mods
+        ):
+            return True
+    return False
+
+
+def _has_authorization_header(tree: ast.Module) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            val = node.value.strip().lower()
+            if val == "authorization" or val.startswith("authorization:"):
+                return True
+    return False
+
+
+def _check_auth_urlopen(rel: str, tree: ast.Module, imports: _Imports) -> list[str]:
+    if not _has_authorization_header(tree):
+        return []
+    problems: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _is_urlopen_call(node, imports):
+            problems.append(
+                f"{rel}:{node.lineno}: urllib.request.urlopen() in a file that sets an Authorization header "
+                "(use urllib.request.build_opener() with a same-origin redirect handler instead)"
+            )
+    return problems
 
 
 def _call_cmd_arg(call: ast.Call) -> ast.expr | None:
@@ -110,14 +183,16 @@ def _call_cmd_arg(call: ast.Call) -> ast.expr | None:
     return None
 
 
-def _check_shell_cmd(rel: str, call: ast.Call, bindings: dict[str, ast.expr]) -> list[str]:
-    cmd_node = _call_cmd_arg(call)
-    if isinstance(cmd_node, ast.Name) and cmd_node.id in bindings:
-        cmd_node = bindings[cmd_node.id]
+def _resolve_exprs(node: ast.expr, bindings: Bindings) -> list[ast.expr]:
+    if isinstance(node, ast.Name) and node.id in bindings:
+        return bindings[node.id]
+    return [node]
+
+
+def _find_dynamic_shell(cmd_node: ast.expr, bindings: Bindings) -> tuple[str, str] | None:
     if not isinstance(cmd_node, (ast.List, ast.Tuple)):
-        return []
+        return None
     elts = cmd_node.elts
-    problems: list[str] = []
     for idx, elt in enumerate(elts):
         shell = _str_const(elt)
         if shell not in SHELL_BINS:
@@ -125,73 +200,140 @@ def _check_shell_cmd(rel: str, call: ast.Call, bindings: dict[str, ast.expr]) ->
         for j in range(idx + 1, len(elts) - 1):
             tok = _str_const(elts[j])
             if tok is not None and _is_c_flag(tok):
-                script_node = elts[j + 1]
-                if isinstance(script_node, ast.Name) and script_node.id in bindings:
-                    script_node = bindings[script_node.id]
-                if _is_dynamic_str(script_node):
-                    problems.append(
-                        f"{rel}:{call.lineno}: dynamic string interpolation passed to `{shell} {tok}` "
-                        '(use direct argv list or positional "$1" arguments instead)'
-                    )
+                if any(_is_dynamic_str(cand) for cand in _resolve_exprs(elts[j + 1], bindings)):
+                    return shell, tok
                 break
+    return None
+
+
+def _check_shell_cmd(rel: str, call: ast.Call, bindings: Bindings) -> list[str]:
+    cmd_node = _call_cmd_arg(call)
+    if cmd_node is None:
+        return []
+    for cand in _resolve_exprs(cmd_node, bindings):
+        hit = _find_dynamic_shell(cand, bindings)
+        if hit is not None:
+            shell, tok = hit
+            return [
+                f"{rel}:{call.lineno}: dynamic string interpolation passed to `{shell} {tok}` "
+                '(use direct argv list or positional "$1" arguments instead)'
+            ]
+    return []
+
+
+def _arg_names(args: ast.arguments) -> set[str]:
+    names = {a.arg for a in (*args.posonlyargs, *args.args, *args.kwonlyargs)}
+    if args.vararg:
+        names.add(args.vararg.arg)
+    if args.kwarg:
+        names.add(args.kwarg.arg)
+    return names
+
+
+def _shadow_bindings(bindings: Bindings, names: set[str]) -> Bindings:
+    return {k: list(v) for k, v in bindings.items() if k not in names}
+
+
+def _merge_bindings(maps: list[Bindings]) -> Bindings:
+    merged: Bindings = {}
+    for m in maps:
+        for name, exprs in m.items():
+            cur = merged.setdefault(name, [])
+            seen = {id(e) for e in cur}
+            for expr in exprs:
+                if id(expr) not in seen and len(cur) < 16:
+                    cur.append(expr)
+                    seen.add(id(expr))
+    return merged
+
+
+def _check_expr_calls(node: ast.AST, rel: str, imports: _Imports, bindings: Bindings) -> list[str]:
+    """Check subprocess calls in expressions/headers without descending into sub-statements."""
+    problems: list[str] = []
+    stack: list[tuple[ast.AST, Bindings]] = [(node, bindings)]
+    while stack:
+        cur, cur_bindings = stack.pop()
+        if isinstance(cur, ast.Lambda):
+            for default in (*cur.args.defaults, *(d for d in cur.args.kw_defaults if d is not None)):
+                stack.append((default, cur_bindings))
+            stack.append((cur.body, _shadow_bindings(cur_bindings, _arg_names(cur.args))))
+            continue
+        if isinstance(cur, ast.Call) and _is_subprocess_call(cur, imports):
+            problems.extend(_check_shell_cmd(rel, cur, cur_bindings))
+        for child in ast.iter_child_nodes(cur):
+            if not isinstance(child, ast.stmt):
+                stack.append((child, cur_bindings))
     return problems
 
 
-def _expr_calls(node: ast.AST) -> list[ast.Call]:
-    """Collect Call nodes within an expression or simple statement without entering nested defs."""
-    calls: list[ast.Call] = []
-    stack: list[ast.AST] = [node]
-    while stack:
-        cur = stack.pop()
-        if isinstance(cur, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
-            continue
-        if isinstance(cur, ast.Call):
-            calls.append(cur)
-        stack.extend(ast.iter_child_nodes(cur))
-    return calls
+def _walk_try(stmt: ast.Try, rel: str, imports: _Imports, bindings: Bindings) -> tuple[list[str], Bindings]:
+    problems, b_body = _walk_scope(stmt.body, rel, imports, bindings)
+    branch_outs = [bindings, b_body]
+    if stmt.orelse:
+        p_else, b_else = _walk_scope(stmt.orelse, rel, imports, b_body)
+        problems.extend(p_else)
+        branch_outs.append(b_else)
+    handler_in = _merge_bindings([bindings, b_body])
+    for handler in stmt.handlers:
+        p_h, b_h = _walk_scope(handler.body, rel, imports, handler_in)
+        problems.extend(p_h)
+        branch_outs.append(b_h)
+    merged = _merge_bindings(branch_outs)
+    if stmt.finalbody:
+        p_fin, merged = _walk_scope(stmt.finalbody, rel, imports, merged)
+        problems.extend(p_fin)
+    return problems, merged
 
 
-def _stmt_sub_blocks(stmt: ast.stmt) -> list[list[ast.stmt]]:
+def _walk_compound(stmt: ast.stmt, rel: str, imports: _Imports, bindings: Bindings) -> tuple[list[str], Bindings]:
+    if isinstance(stmt, ast.If):
+        p1, b1 = _walk_scope(stmt.body, rel, imports, bindings)
+        if stmt.orelse:
+            p2, b2 = _walk_scope(stmt.orelse, rel, imports, bindings)
+            return p1 + p2, _merge_bindings([b1, b2])
+        return p1, _merge_bindings([bindings, b1])
+    if isinstance(stmt, (ast.With, ast.AsyncWith)):
+        return _walk_scope(stmt.body, rel, imports, bindings)
+    if isinstance(stmt, TRY_TYPES):
+        return _walk_try(stmt, rel, imports, bindings)
     blocks: list[list[ast.stmt]] = []
-    for attr in ("body", "orelse", "finalbody"):
-        sub = getattr(stmt, attr, None)
-        if isinstance(sub, list) and sub:
-            blocks.append(sub)
-    if isinstance(stmt, ast.Try):
-        for handler in stmt.handlers:
-            blocks.append(handler.body)
-    if isinstance(stmt, ast.Match):
-        for case in stmt.cases:
-            blocks.append(case.body)
-    return blocks
+    if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
+        blocks.extend(b for b in (stmt.body, stmt.orelse) if b)
+    elif isinstance(stmt, ast.Match):
+        blocks.extend(case.body for case in stmt.cases if case.body)
+    if not blocks:
+        return [], bindings
+    problems: list[str] = []
+    outs = [bindings]
+    for block in blocks:
+        p_b, b_b = _walk_scope(block, rel, imports, bindings)
+        problems.extend(p_b)
+        outs.append(b_b)
+    return problems, _merge_bindings(outs)
 
 
-def _walk_scope(
-    stmts: list[ast.stmt],
-    rel: str,
-    sub_mods: set[str],
-    sub_funcs: set[str],
-    inherited: dict[str, ast.expr],
-) -> list[str]:
-    bindings = dict(inherited)
+def _walk_scope(stmts: list[ast.stmt], rel: str, imports: _Imports, inherited: Bindings) -> tuple[list[str], Bindings]:
+    bindings: Bindings = {k: list(v) for k, v in inherited.items()}
     problems: list[str] = []
     for stmt in stmts:
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            problems.extend(_walk_scope(stmt.body, rel, sub_mods, sub_funcs, bindings))
+            problems.extend(_check_expr_calls(stmt, rel, imports, bindings))
+            fn_probs, _ = _walk_scope(stmt.body, rel, imports, _shadow_bindings(bindings, _arg_names(stmt.args)))
+            problems.extend(fn_probs)
             continue
         if isinstance(stmt, ast.ClassDef):
-            problems.extend(_walk_scope(stmt.body, rel, sub_mods, sub_funcs, bindings))
+            problems.extend(_check_expr_calls(stmt, rel, imports, bindings))
+            cls_probs, _ = _walk_scope(stmt.body, rel, imports, bindings)
+            problems.extend(cls_probs)
             continue
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
-            bindings[stmt.targets[0].id] = stmt.value
+            bindings[stmt.targets[0].id] = [stmt.value]
         elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.value is not None:
-            bindings[stmt.target.id] = stmt.value
-        for call in _expr_calls(stmt):
-            if _is_subprocess_call(call, sub_mods, sub_funcs):
-                problems.extend(_check_shell_cmd(rel, call, bindings))
-        for block in _stmt_sub_blocks(stmt):
-            problems.extend(_walk_scope(block, rel, sub_mods, sub_funcs, bindings))
-    return problems
+            bindings[stmt.target.id] = [stmt.value]
+        problems.extend(_check_expr_calls(stmt, rel, imports, bindings))
+        sub_probs, bindings = _walk_compound(stmt, rel, imports, bindings)
+        problems.extend(sub_probs)
+    return problems, bindings
 
 
 def _kwarg(call: ast.Call, name: str) -> ast.expr | None:
@@ -201,7 +343,7 @@ def _kwarg(call: ast.Call, name: str) -> ast.expr | None:
     return None
 
 
-def _is_sys_stream(node: ast.AST, sys_mods: set[str], stream: str) -> bool:
+def _is_sys_stream(node: ast.AST, sys_mods: frozenset[str], stream: str) -> bool:
     return (
         isinstance(node, ast.Attribute)
         and node.attr == stream
@@ -236,7 +378,7 @@ def _check_open_call(rel: str, call: ast.Call, *, is_method: bool) -> list[str]:
     return problems
 
 
-def _check_release_name_call(rel: str, call: ast.Call, name: str, sys_mods: set[str]) -> list[str]:
+def _check_release_name_call(rel: str, call: ast.Call, name: str, sys_mods: frozenset[str]) -> list[str]:
     if name == "print":
         file_arg = _kwarg(call, "file")
         if file_arg is None or not _is_sys_stream(file_arg, sys_mods, "stderr"):
@@ -264,7 +406,7 @@ def _check_path_text_call(rel: str, call: ast.Call, attr: str) -> list[str]:
     return problems
 
 
-def _check_release_call(rel: str, call: ast.Call, sys_mods: set[str]) -> list[str]:
+def _check_release_call(rel: str, call: ast.Call, sys_mods: frozenset[str]) -> list[str]:
     fn = call.func
     if isinstance(fn, ast.Name):
         return _check_release_name_call(rel, call, fn.id, sys_mods)
@@ -288,19 +430,20 @@ def _check_release_call(rel: str, call: ast.Call, sys_mods: set[str]) -> list[st
 
 
 def check_file(rel: str, source: str) -> list[str]:
-    """Return all script-safety and release UTF-8/LF hygiene violations for one Python file."""
+    """Return all script-safety, auth-urlopen, and release UTF-8/LF hygiene violations for one Python file."""
     if not rel.startswith(TARGET_PREFIXES) or not rel.endswith(".py") or _is_test_script(rel):
         return []
     try:
         tree = ast.parse(source, filename=rel)
     except SyntaxError as exc:
         return [f"{rel}:{exc.lineno or 1}: syntax error: {exc.msg}"]
-    sub_mods, sub_funcs, sys_mods = _collect_imports(tree)
-    problems = _walk_scope(tree.body, rel, sub_mods, sub_funcs, {})
+    imports = _collect_imports(tree)
+    problems, _ = _walk_scope(tree.body, rel, imports, {})
+    problems.extend(_check_auth_urlopen(rel, tree, imports))
     if _is_release_script(rel):
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
-                problems.extend(_check_release_call(rel, node, sys_mods))
+                problems.extend(_check_release_call(rel, node, imports.sys_mods))
     return problems
 
 
@@ -319,7 +462,7 @@ def main(argv: list[str] | None = None) -> int:
         "scripts-safety",
         problems,
         len(files),
-        "Avoid dynamic string interpolation in bash/sh -c and enforce UTF-8/LF binary I/O in scripts/release_*.py.",
+        "Avoid dynamic shell -c interpolation, urlopen() with Authorization, and text I/O in scripts/release_*.py.",
     )
 
 

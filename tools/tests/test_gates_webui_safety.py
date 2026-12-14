@@ -14,9 +14,18 @@ from conftest import commit_all, write
         ("el.outerHTML = data;\n", "outerHTML"),
         ("el.insertAdjacentHTML('beforeend', data);\n", "insertAdjacentHTML"),
         ("document.write('<p>x</p>');\n", "document.write("),
+        ("document.writeln('<p>x</p>');\n", "document.writeln("),
         ("eval(userCode);\n", "eval("),
         ("window.eval(userCode);\n", "eval("),
         ("const fn = new Function('a', body);\n", "new Function("),
+        ("const fn = Function('a', body);\n", "Function("),
+        ("const fn = window.Function('a', body);\n", "Function("),
+        ("const s = `${el.innerHTML = x}`;\n", "innerHTML"),
+        ("const s = `prefix ${eval(x)} suffix`;\n", "eval("),
+        ("const s = `${a ? `inner ${eval(y)}` : ''}`;\n", "eval("),
+        ("const s = `${/}/} ${el.innerHTML = x}`;\n", "innerHTML"),
+        ("const s = `${/}/ + eval(x)}`;\n", "eval("),
+        ("const s = fn`${/}/}`;\nel.innerHTML = x;\n", "innerHTML"),
         ("const p = new DOMParser();\n", "DOMParser"),
         ("frame.srcdoc = html;\n", ".srcdoc"),
     ],
@@ -30,12 +39,38 @@ def test_rule1_flags_xss_sinks(src, sink):
 def test_rule1_ignores_comments_strings_and_regexes():
     src = """\
 // Strict CSP: zero innerHTML, zero eval(, zero DOMParser, zero .srcdoc
-/* document.write("x"); new Function("a"); insertAdjacentHTML; outerHTML */
-const doc = "never use innerHTML or eval() or new Function() or DOMParser";
+/* document.write("x"); document.writeln("x"); new Function("a"); Function("a"); insertAdjacentHTML; outerHTML */
+const doc = "never use innerHTML or eval() or new Function() or Function() or DOMParser";
+const tpl = `static innerHTML and eval() and Function() text`;
 const re = /innerHTML|outerHTML|["'`]/g;
 const ok = calc.eval("1+1");
+function foo() { return myFunction(1) + Function.prototype.length; }
+const safeObj = obj.Function("x");
 """
     assert webui_safety.check_file("app/web/js/safe.js", src) == []
+
+
+def test_rule1_template_expr_preserves_line_numbers():
+    src = "const s = `line1\nline2\n${eval(x)}`;\n"
+    problems = webui_safety.check_file("app/web/js/view.js", src)
+    assert len(problems) == 1
+    assert "app/web/js/view.js:3:" in problems[0]
+
+
+def test_scanner_division_keywords_escapes_braces_comments_and_non_aria():
+    safe = """\
+function check(a, b) {
+  const ratio = a / b;
+  const grouped = (a) / 2;
+  const tpl = `escaped \\` quote ${(() => { const o = {k: 1}; return o.k; })()}`;
+  btn.setAttribute("data-id", "Save changes");
+  btn.setAttribute("aria-label", t("ok"));
+  return /innerHTML/g;
+}
+"""
+    assert webui_safety.check_file("app/web/js/safe.js", safe) == []
+    with_comment = 'el.textContent = /* inline */ "Save changes";\n'
+    assert len(webui_safety.check_file("app/web/js/view.js", with_comment)) == 1
 
 
 @pytest.mark.parametrize(
@@ -78,6 +113,10 @@ def test_rule2_flags_hardcoded_english_ui_prose(src):
         "btn.title = `${s.title} (${s.url})`;\n",
         'const s = `${a ? `/${b}` : ""}`;\n',
         '// el.textContent = "Commented out English text";\n',
+        "const doc = \"el.textContent = 'Hello world'\";\n",
+        'const doc2 = \'btn.setAttribute("aria-label", "Delete selected item")\';\n',
+        "const doc3 = 'new Error(\"Failed to save document\")';\n",
+        'if (el.textContent === "Hello world") {}\n',
         'const re = /[/\\\\:*?"<>|#`]/g;\nel.textContent = "";\n',
     ],
 )

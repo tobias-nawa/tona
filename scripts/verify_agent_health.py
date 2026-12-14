@@ -14,6 +14,8 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from collections import Counter
 
@@ -90,12 +92,40 @@ def check_non_empty_long(text: str, min_chars: int = 80, n: int = 16, min_repeat
     return None
 
 
+def _origin(url: str) -> tuple[str, str, int | None]:
+    p = urllib.parse.urlsplit(url)
+    scheme = p.scheme.lower()
+    port = p.port if p.port is not None else (443 if scheme == "https" else 80 if scheme == "http" else None)
+    return scheme, (p.hostname or "").lower(), port
+
+
+class _SameOriginAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuses HTTPS downgrades and strips Authorization/Cookie on cross-origin redirects."""
+
+    def redirect_request(self, req, *args):  # args: fp, code, msg, headers, newurl
+        fp, code, msg, headers, newurl = args
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        old_origin, new_origin = _origin(req.full_url), _origin(resolved)
+        if new_origin[0] not in ("http", "https") or (old_origin[0] == "https" and new_origin[0] != "https"):
+            raise urllib.error.HTTPError(resolved, code, f"refused redirect to {new_origin[0]}", headers, fp)
+        new_req = super().redirect_request(req, fp, code, msg, headers, resolved)
+        if new_req is not None and old_origin != new_origin:
+            for hdrs in (new_req.headers, new_req.unredirected_hdrs):
+                for key in [k for k in hdrs if k.lower() in ("authorization", "cookie")]:
+                    del hdrs[key]
+        return new_req
+
+
+def _open_url(req: urllib.request.Request | str, timeout: float):
+    return urllib.request.build_opener(_SameOriginAuthRedirectHandler()).open(req, timeout=timeout)
+
+
 def post_json(url: str, payload: dict, api_key: str = "", timeout: float = 240.0) -> dict:
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"], headers["x-api-key"] = f"Bearer {api_key}", api_key
     req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with _open_url(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -242,7 +272,7 @@ def spawn_tona_server(args: argparse.Namespace, extra_env: dict[str, str]) -> tu
         if proc.poll() is not None:
             raise RuntimeError(f"tona-server exited {proc.returncode}:\n{proc.stdout.read() if proc.stdout else ''}")
         try:
-            with urllib.request.urlopen(f"{url}/status", timeout=2.0) as r:
+            with _open_url(f"{url}/status", timeout=2.0) as r:
                 if json.loads(r.read().decode("utf-8")).get("ready"):
                     return proc, url
         except Exception:

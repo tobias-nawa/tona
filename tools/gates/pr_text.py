@@ -36,6 +36,7 @@ import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -93,6 +94,34 @@ def issue_problems(title: str, visible: str) -> list[str]:
     return [f"the text does not close #{n} of the title (`Closes #{n}`)" for n in parsed.refs if n not in closed]
 
 
+def _origin(url: str) -> tuple[str, str, int | None]:
+    p = urllib.parse.urlsplit(url)
+    scheme = p.scheme.lower()
+    port = p.port if p.port is not None else (443 if scheme == "https" else 80 if scheme == "http" else None)
+    return scheme, (p.hostname or "").lower(), port
+
+
+class _SameOriginAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuses HTTPS downgrades and strips Authorization/Cookie on cross-origin redirects."""
+
+    def redirect_request(self, req, *args):  # args: fp, code, msg, headers, newurl
+        fp, code, msg, headers, newurl = args
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        old_origin, new_origin = _origin(req.full_url), _origin(resolved)
+        if new_origin[0] not in ("http", "https") or (old_origin[0] == "https" and new_origin[0] != "https"):
+            raise urllib.error.HTTPError(resolved, code, f"refused redirect to {new_origin[0]}", headers, fp)
+        new_req = super().redirect_request(req, fp, code, msg, headers, resolved)
+        if new_req is not None and old_origin != new_origin:
+            for hdrs in (new_req.headers, new_req.unredirected_hdrs):
+                for key in [k for k in hdrs if k.lower() in ("authorization", "cookie")]:
+                    del hdrs[key]
+        return new_req
+
+
+def _open_url(request: urllib.request.Request, timeout: int):
+    return urllib.request.build_opener(_SameOriginAuthRedirectHandler()).open(request, timeout=timeout)
+
+
 def accepted_problems(title: str, association: str, repo: str, token: str) -> tuple[list[str], list[str]]:
     """Findings and warnings: the issue of a `feat` or `perf` from an outside author carries `accepted`."""
     parsed, _ = parse(title)
@@ -104,7 +133,7 @@ def accepted_problems(title: str, association: str, repo: str, token: str) -> tu
     if token:
         request.add_header("Authorization", f"Bearer {token}")
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
+        with _open_url(request, timeout=TIMEOUT_S) as response:
             labels = {label["name"] for label in json.load(response).get("labels", [])}
     except urllib.error.HTTPError as error:
         if error.code in (404, 410):

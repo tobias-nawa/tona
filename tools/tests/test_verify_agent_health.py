@@ -257,7 +257,7 @@ def test_spawn_stop_and_cli_modes(monkeypatch) -> None:
         return FakeResp(b'{"ready": true}')
 
     monkeypatch.setattr(vah.time, "sleep", lambda _s: None)
-    monkeypatch.setattr(vah.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(vah, "_open_url", fake_urlopen)
     monkeypatch.setattr(vah.subprocess, "Popen", lambda *_a, **_k: FakeProc())
     ns = SimpleNamespace(
         spawn_server="/bin/tona-server", model="m.gguf", mtp="a.gguf", dflash="", ctx=4096, timeout=5.0
@@ -270,7 +270,7 @@ def test_spawn_stop_and_cli_modes(monkeypatch) -> None:
         vah.spawn_tona_server(ns, {})  # type: ignore[arg-type]
 
     monkeypatch.setattr(vah.subprocess, "Popen", lambda *_a, **_k: FakeProc())
-    monkeypatch.setattr(vah.urllib.request, "urlopen", lambda *_a, **_k: FakeResp(b'{"ready": false}'))
+    monkeypatch.setattr(vah, "_open_url", lambda *_a, **_k: FakeResp(b'{"ready": false}'))
     ns_to = SimpleNamespace(spawn_server="/bin/tona-server", model="m.gguf", mtp="", dflash="", ctx=4096, timeout=-1.0)
     with pytest.raises(RuntimeError, match="timed out"):
         vah.spawn_tona_server(ns_to, {})  # type: ignore[arg-type]
@@ -286,3 +286,24 @@ def test_spawn_stop_and_cli_modes(monkeypatch) -> None:
         vah.main(["--spawn-server", "/bin/tona-server"])
     with pytest.raises(SystemExit):
         vah.main([])
+
+
+def test_redirect_handler_strips_cross_origin_and_refuses_downgrade() -> None:
+    import urllib.error
+    import urllib.request
+
+    handler = vah._SameOriginAuthRedirectHandler()
+    req = urllib.request.Request(
+        "https://agent.example/v1/messages",
+        headers={"Authorization": "Bearer secret", "Cookie": "sid=1"},
+    )
+    same = handler.redirect_request(req, None, 302, "Found", {}, "https://agent.example:443/v2")
+    assert same is not None and same.get_header("Authorization") == "Bearer secret"
+
+    cross = handler.redirect_request(req, None, 302, "Found", {}, "https://other.example/v2")
+    assert cross is not None
+    assert "authorization" not in {k.lower() for k in (*cross.headers, *cross.unredirected_hdrs)}
+    assert "cookie" not in {k.lower() for k in (*cross.headers, *cross.unredirected_hdrs)}
+
+    with pytest.raises(urllib.error.HTTPError, match="refused redirect"):
+        handler.redirect_request(req, None, 302, "Found", {}, "http://agent.example/v2")

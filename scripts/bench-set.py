@@ -13,6 +13,8 @@ API key (tona-server with --api-key-file): the file named in TONA_API_KEY_FILE.
 import json
 import os
 import sys
+import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -43,6 +45,34 @@ KEY_FILE = os.environ.get("TONA_API_KEY_FILE", "")
 KEY = Path(KEY_FILE).read_text().strip() if KEY_FILE and KEY_FILE != "none" and os.path.exists(KEY_FILE) else ""
 
 
+def _origin(url: str) -> tuple[str, str, int | None]:
+    p = urllib.parse.urlsplit(url)
+    scheme = p.scheme.lower()
+    port = p.port if p.port is not None else (443 if scheme == "https" else 80 if scheme == "http" else None)
+    return scheme, (p.hostname or "").lower(), port
+
+
+class _SameOriginAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuses HTTPS downgrades and strips Authorization/Cookie on cross-origin redirects."""
+
+    def redirect_request(self, req, *args):  # args: fp, code, msg, headers, newurl
+        fp, code, msg, headers, newurl = args
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        old_origin, new_origin = _origin(req.full_url), _origin(resolved)
+        if new_origin[0] not in ("http", "https") or (old_origin[0] == "https" and new_origin[0] != "https"):
+            raise urllib.error.HTTPError(resolved, code, f"refused redirect to {new_origin[0]}", headers, fp)
+        new_req = super().redirect_request(req, fp, code, msg, headers, resolved)
+        if new_req is not None and old_origin != new_origin:
+            for hdrs in (new_req.headers, new_req.unredirected_hdrs):
+                for key in [k for k in hdrs if k.lower() in ("authorization", "cookie")]:
+                    del hdrs[key]
+        return new_req
+
+
+def _open_url(req: urllib.request.Request, timeout: int):
+    return urllib.request.build_opener(_SameOriginAuthRedirectHandler()).open(req, timeout=timeout)
+
+
 def run(p):
     body = {
         "model": MODEL,
@@ -55,18 +85,22 @@ def run(p):
     if KEY:
         headers["authorization"] = "Bearer " + KEY
     req = urllib.request.Request(URL + "/v1/chat/completions", json.dumps(body).encode(), headers)
-    with urllib.request.urlopen(req, timeout=900) as r:
+    with _open_url(req, timeout=900) as r:
         t = json.load(r)["timings"]
     return t["predicted_n"], t["predicted_ms"] / 1000, t.get("draft_n", 0), t.get("draft_n_accepted", 0)
 
 
-for name, ps in (("Code", CODE), ("Text", TEXT)):
-    n = s = dn = da = 0
-    per = []
-    for p in ps:
-        a, b, c, d = run(p)
-        n, s, dn, da = n + a, s + b, dn + c, da + d
-        per.append(a / b)
-    # verify passes ~ tokens - accepted drafts (one target token per pass)
-    acc = f", {n / max(n - da, 1):.2f} tokens per pass, {da}/{dn} drafts accepted" if dn else ""
-    print(f"{name}: {n} Tokens in {s:.1f} s = {n / s:.1f} tok/s decode (per prompt {min(per):.0f}-{max(per):.0f}){acc}")
+if __name__ == "__main__":
+    for name, ps in (("Code", CODE), ("Text", TEXT)):
+        n = s = dn = da = 0
+        per = []
+        for p in ps:
+            a, b, c, d = run(p)
+            n, s, dn, da = n + a, s + b, dn + c, da + d
+            per.append(a / b)
+        # verify passes ~ tokens - accepted drafts (one target token per pass)
+        acc = f", {n / max(n - da, 1):.2f} tokens per pass, {da}/{dn} drafts accepted" if dn else ""
+        print(
+            f"{name}: {n} Tokens in {s:.1f} s = {n / s:.1f} tok/s decode "
+            f"(per prompt {min(per):.0f}-{max(per):.0f}){acc}"
+        )

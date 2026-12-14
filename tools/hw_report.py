@@ -60,11 +60,13 @@ def scrub(text: str, home: str = "", user: str = "") -> str:
     """Replaces the home directory by `~` and the user name inside paths, so nothing private is published."""
     home = home or os.environ.get("USERPROFILE", "") or str(Path.home())
     user = user or os.environ.get("USER") or os.environ.get("USERNAME", "")
+    win = sys.platform == "win32" or bool(re.match(r"^[A-Za-z]:[\\/]", home))
     if home and home not in ("/", "\\"):
-        for variant in dict.fromkeys((home, home.replace("\\", "\\\\"), home.replace("\\", "/"))):
-            text = text.replace(variant, "~")
+        for v in dict.fromkeys((home, home.replace("\\", "\\\\"), home.replace("\\", "/"))):
+            text = re.sub(re.escape(v), "~", text, flags=re.I) if win else text.replace(v, "~")
     if user and len(user) > 2:
-        text = re.sub(rf"(?<=[/\\]){re.escape(user)}(?=[/\\]|$)", "<user>", text)
+        pat = rf'(?<=[/\\]){re.escape(user)}(?=[/\\"\'`\s,;)\]]|$)'
+        text = re.sub(pat, "<user>", text, flags=re.M | (re.I if win else 0))
     return text
 
 

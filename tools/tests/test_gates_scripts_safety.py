@@ -29,6 +29,46 @@ from conftest import commit_all, write
             '    script: str = f"echo {x}"\n'
             '    subprocess.run(["bash", "-c", script])\n'
         ),
+        (
+            "import subprocess\n"
+            "def start(cond, x):\n"
+            "    if cond:\n"
+            '        script = f"echo {x}"\n'
+            "    else:\n"
+            '        script = "echo safe"\n'
+            '    subprocess.run(["bash", "-c", script])\n'
+        ),
+        (
+            "import subprocess\n"
+            "def start(cond, x):\n"
+            '    script = "echo safe"\n'
+            "    if cond:\n"
+            '        script = f"echo {x}"\n'
+            '    subprocess.run(["bash", "-c", script])\n'
+        ),
+        (
+            "import subprocess\n"
+            "def start(items):\n"
+            "    for item in items:\n"
+            '        script = f"echo {item}"\n'
+            '    subprocess.run(["bash", "-c", script])\n'
+        ),
+        (
+            "import subprocess\n"
+            "def start(x):\n"
+            "    try:\n"
+            '        script = f"echo {x}"\n'
+            "    finally:\n"
+            '        subprocess.run(["bash", "-c", script])\n'
+        ),
+        'import subprocess\nfn = lambda x: subprocess.run(["bash", "-c", f"echo {x}"])\n',
+        (
+            "import subprocess\n"
+            "def start(x):\n"
+            '    script = f"echo {x}"\n'
+            '    return lambda y: subprocess.run(["bash", "-c", script])\n'
+        ),
+        ('import subprocess\ndef start(cond, x):\n    if cond:\n        subprocess.run(["bash", "-c", f"echo {x}"])\n'),
     ],
 )
 def test_rule1_flags_dynamic_shell_c_interpolation(src):
@@ -44,6 +84,30 @@ def test_rule1_flags_dynamic_shell_c_interpolation(src):
         'import subprocess\nsubprocess.run(["bash", "scripts/check.sh", f"{arg}"])\n',
         'import subprocess\nsubprocess.run(["bash", "-c", "set -e\\n" + "echo ok"])\n',
         'def run(cmd): pass\nrun(["bash", "-c", f"echo {x}"])\n',
+        (
+            "import subprocess\n"
+            "def start(cond, x):\n"
+            '    script = f"echo {x}"\n'
+            "    if cond:\n"
+            '        script = "echo safe"\n'
+            '        subprocess.run(["bash", "-c", script])\n'
+        ),
+        (
+            "import subprocess\n"
+            "def start(cond, x):\n"
+            '    script = f"echo {x}"\n'
+            "    if cond:\n"
+            '        script = "echo one"\n'
+            "    else:\n"
+            '        script = "echo two"\n'
+            '    subprocess.run(["bash", "-c", script])\n'
+        ),
+        (
+            "import subprocess\n"
+            "def start(x):\n"
+            '    script = f"echo {x}"\n'
+            '    return lambda script: subprocess.run(["bash", "-c", script])\n'
+        ),
     ],
 )
 def test_rule1_allows_positional_args_static_scripts_and_direct_argv(src):
@@ -116,3 +180,54 @@ def test_cli_runs_on_repo(repo):
     write(repo, "scripts/release_bad.py", "import sys\n_ = sys.stdin.read()\n")
     commit_all(repo)
     assert scripts_safety.main([]) == 1
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        (
+            "import urllib.request\n"
+            'req = urllib.request.Request("https://example.com", headers={"Authorization": "Bearer x"})\n'
+            "urllib.request.urlopen(req, timeout=10)\n"
+        ),
+        (
+            "import urllib.request\n"
+            'headers = {"authorization": "Bearer x"}\n'
+            'urllib.request.urlopen(urllib.request.Request("https://example.com", headers=headers))\n'
+        ),
+        (
+            "from urllib.request import Request, urlopen\n"
+            'req = Request("https://example.com", headers={"Authorization": "Bearer x"})\n'
+            "urlopen(req, timeout=10)\n"
+        ),
+        (
+            "import urllib.request as ur\n"
+            'req = ur.Request("https://example.com", headers={"Authorization": "Bearer x"})\n'
+            "ur.urlopen(req, timeout=10)\n"
+        ),
+        (
+            "from urllib import request\n"
+            'req = request.Request("https://example.com", headers={"Authorization": "Bearer x"})\n'
+            "request.urlopen(req, timeout=10)\n"
+        ),
+    ],
+)
+def test_rule3_flags_urlopen_with_authorization_header(src):
+    problems = scripts_safety.check_file("tools/fetch.py", src)
+    assert len(problems) == 1
+    assert "Authorization" in problems[0] and "build_opener" in problems[0]
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        'import urllib.request\nurllib.request.urlopen("https://example.com", timeout=10)\n',
+        (
+            "import urllib.request\n"
+            'req = urllib.request.Request("https://example.com", headers={"Authorization": "Bearer x"})\n'
+            "urllib.request.build_opener(urllib.request.HTTPRedirectHandler()).open(req, timeout=10)\n"
+        ),
+    ],
+)
+def test_rule3_allows_unauthenticated_urlopen_and_build_opener(src):
+    assert scripts_safety.check_file("tools/fetch.py", src) == []

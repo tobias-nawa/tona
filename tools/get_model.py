@@ -17,6 +17,7 @@ import os
 import sys
 import tomllib
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -98,11 +99,51 @@ def licence_lines(info: tuple[str, ...]) -> list[str]:
     return [f"Licence: {name}", f"Text: {url}"] + ([f"Condition: {note}"] if note else [])
 
 
+def _origin(url: str) -> tuple[str, str, int | None]:
+    parsed = urllib.parse.urlsplit(url)
+    scheme = parsed.scheme.lower()
+    port = parsed.port
+    if port is None:
+        port = 443 if scheme == "https" else 80 if scheme == "http" else None
+    return scheme, (parsed.hostname or "").lower(), port
+
+
+class _SameOriginAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuses HTTPS downgrades and strips Authorization/Cookie on cross-origin redirects."""
+
+    def redirect_request(self, req, *args):  # args: fp, code, msg, headers, newurl
+        fp, code, _msg, headers, newurl = args
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        old_origin = _origin(req.full_url)
+        try:
+            new_origin = _origin(resolved)
+        except ValueError as err:
+            raise urllib.error.HTTPError(resolved, code, f"invalid redirect URL: {err}", headers, fp) from None
+        if new_origin[0] not in ("http", "https") or (old_origin[0] == "https" and new_origin[0] != "https"):
+            raise urllib.error.HTTPError(
+                resolved, code, f"refused redirect from {old_origin[0]} to {new_origin[0]}", headers, fp
+            )
+        new_req = super().redirect_request(req, fp, code, _msg, headers, resolved)
+        if new_req is not None and old_origin != new_origin:
+            for hdrs in (new_req.headers, new_req.unredirected_hdrs):
+                for key in [k for k in hdrs if k.lower() in ("authorization", "cookie")]:
+                    del hdrs[key]
+        return new_req
+
+
+def _safe_opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(_SameOriginAuthRedirectHandler())
+
+
+def _open_url(req: urllib.request.Request, timeout: int):
+    return _safe_opener().open(req, timeout=timeout)
+
+
 def licence_text(url: str, token: str = "") -> str | None:
     """The text at url, control characters removed; "" when there is none, None when nobody answered."""
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"} if token else {})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with _open_url(req, timeout=30) as r:
             body = r.read(256 * 1024 + 1)
     except urllib.error.HTTPError:
         return ""
@@ -150,7 +191,7 @@ def download(url: str, dest: Path, want: dict) -> None:
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     try:
-        r = urllib.request.urlopen(req, timeout=60)
+        r = _open_url(req, timeout=60)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
             repo = url.removeprefix("https://huggingface.co/").split("/resolve/")[0]
@@ -166,11 +207,19 @@ def download(url: str, dest: Path, want: dict) -> None:
             n += len(b)
             print(f"\r  {dest.name}: {n / 1e9:.1f} / {want['size'] / 1e9:.1f} GB", end="", file=sys.stderr)
     print(file=sys.stderr)
-    if part.stat().st_size != want["size"]:
-        sys.exit(f"{dest.name}: size {part.stat().st_size} instead of {want['size']}")
-    part.rename(dest)
-    if not verified(dest, want, dest.with_name(dest.name + ".sha256ok")):
+    got_size = part.stat().st_size
+    if got_size != want["size"]:
+        part.unlink(missing_ok=True)
+        sys.exit(f"{dest.name}: size {got_size} instead of {want['size']}")
+    print(f"  verifying SHA-256 of {dest.name} ...", file=sys.stderr)
+    if sha256_file(part) != want["sha256"]:
+        part.unlink(missing_ok=True)
         sys.exit(f"{dest.name}: SHA-256 mismatch")
+    part.replace(dest)
+    st = dest.stat()
+    dest.with_name(dest.name + ".sha256ok").write_text(
+        json.dumps({"size": st.st_size, "mtime_ns": st.st_mtime_ns, "sha256": want["sha256"]})
+    )
 
 
 def present(out: Path, m: dict) -> bool:

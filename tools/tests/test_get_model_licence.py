@@ -2,8 +2,11 @@
 # SPDX-License-Identifier: MIT
 """The licence side of get_model.py: the lines shown before a download, the stored text, the refusal of a gated repo."""
 
+import hashlib
 import io
+import json
 import urllib.error
+import urllib.request
 
 import get_model
 import pytest
@@ -12,6 +15,8 @@ M = {"repo": "org/m", "revision": "a" * 40, "license": "MIT (read on the card)"}
 
 
 class Reply(io.BytesIO):
+    status = 200
+
     def __enter__(self):
         return self
 
@@ -20,7 +25,7 @@ class Reply(io.BytesIO):
 
 
 def serve(monkeypatch, answers):
-    """urlopen replaced: a dict from URL to bytes, an HTTP status or an OSError; the requests are kept."""
+    """_open_url replaced: a dict from URL to bytes, an HTTP status or an OSError; the requests are kept."""
     seen = []
 
     def fake(req, timeout=0):
@@ -33,7 +38,7 @@ def serve(monkeypatch, answers):
             raise urllib.error.HTTPError(url, answer, "x", {}, None)
         return Reply(answer)
 
-    monkeypatch.setattr(get_model.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(get_model, "_open_url", fake)
     return seen
 
 
@@ -119,3 +124,114 @@ def test_another_http_error_is_raised_as_it_is(tmp_path, monkeypatch):
     serve(monkeypatch, {"https://huggingface.co/org/m/resolve/x/f.gguf": 500})
     with pytest.raises(urllib.error.HTTPError):
         get_model.download("https://huggingface.co/org/m/resolve/x/f.gguf", tmp_path / "f.gguf", {"size": 1})
+
+
+def test_same_origin_https_redirect_keeps_authorization():
+    handler = get_model._SameOriginAuthRedirectHandler()
+    req = urllib.request.Request(
+        "https://huggingface.co/org/m/resolve/rev/f.gguf",
+        headers={"Authorization": "Bearer secret-tok", "Cookie": "sid=abc"},
+    )
+    for target in ("https://huggingface.co/other/path", "https://huggingface.co:443/other/path", "/rel/path"):
+        redir = handler.redirect_request(req, None, 302, "Found", {}, target)
+        assert redir is not None
+        assert redir.get_header("Authorization") == "Bearer secret-tok"
+        assert redir.get_header("Cookie") == "sid=abc"
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "https://cdn-lfs.hf.co/objects/blob",
+        "https://huggingface.co:8443/org/m/f.gguf",
+    ],
+)
+def test_cross_origin_https_redirect_strips_authorization_and_cookie(target):
+    handler = get_model._SameOriginAuthRedirectHandler()
+    req = urllib.request.Request(
+        "https://huggingface.co/org/m/resolve/rev/f.gguf",
+        headers={"Authorization": "Bearer secret-tok", "Cookie": "sid=abc", "Range": "bytes=0-10"},
+    )
+    req.add_unredirected_header("Authorization", "Bearer unredir-tok")
+    req.add_unredirected_header("Cookie", "sid=unredir")
+    redir = handler.redirect_request(req, None, 302, "Found", {}, target)
+    assert redir is not None
+    all_keys = {k.lower() for k in (*redir.headers, *redir.unredirected_hdrs)}
+    assert "authorization" not in all_keys
+    assert "cookie" not in all_keys
+    assert redir.get_header("Range") == "bytes=0-10"
+
+
+@pytest.mark.parametrize("target", ["http://huggingface.co/org/m/f.gguf", "file:///etc/passwd"])
+def test_https_downgrade_or_non_http_redirect_is_refused(target):
+    handler = get_model._SameOriginAuthRedirectHandler()
+    req = urllib.request.Request(
+        "https://huggingface.co/org/m/resolve/rev/f.gguf",
+        headers={"Authorization": "Bearer secret-tok"},
+    )
+    with pytest.raises(urllib.error.HTTPError, match="refused redirect"):
+        handler.redirect_request(req, None, 302, "Found", {}, target)
+
+
+def test_invalid_redirect_url_and_safe_opener(monkeypatch):
+    handler = get_model._SameOriginAuthRedirectHandler()
+    req = urllib.request.Request("https://huggingface.co/org/m/f.gguf")
+    with pytest.raises(urllib.error.HTTPError, match="invalid redirect URL"):
+        handler.redirect_request(req, None, 302, "Found", {}, "https://huggingface.co:badport/f.gguf")
+
+    opener = get_model._safe_opener()
+    assert any(isinstance(h, get_model._SameOriginAuthRedirectHandler) for h in opener.handlers)
+
+    class _FakeOpener:
+        def open(self, r, timeout=0):
+            assert r is req and timeout == 15
+            return Reply(b"ok")
+
+    monkeypatch.setattr(get_model, "_safe_opener", _FakeOpener)
+    with get_model._open_url(req, timeout=15) as resp:
+        assert resp.read() == b"ok"
+
+
+def test_download_sha256_mismatch_removes_part_and_never_touches_dest(tmp_path, monkeypatch):
+    url = "https://huggingface.co/org/m/resolve/rev/f.gguf"
+    payload = b"corrupted model bytes"
+    serve(monkeypatch, {url: payload})
+    dest = tmp_path / "f.gguf"
+    want = {"size": len(payload), "sha256": "0" * 64}
+    with pytest.raises(SystemExit, match="SHA-256 mismatch"):
+        get_model.download(url, dest, want)
+    assert not dest.exists()
+    assert not (tmp_path / "f.gguf.part").exists()
+    assert not (tmp_path / "f.gguf.sha256ok").exists()
+
+    # An existing dest is preserved untouched when a re-download fails SHA-256.
+    dest.write_bytes(b"existing good file")
+    with pytest.raises(SystemExit, match="SHA-256 mismatch"):
+        get_model.download(url, dest, want)
+    assert dest.read_bytes() == b"existing good file"
+    assert not (tmp_path / "f.gguf.part").exists()
+
+
+def test_download_size_mismatch_removes_part_and_leaves_no_dest(tmp_path, monkeypatch):
+    url = "https://huggingface.co/org/m/resolve/rev/f.gguf"
+    serve(monkeypatch, {url: b"short"})
+    dest = tmp_path / "f.gguf"
+    with pytest.raises(SystemExit, match="size 5 instead of 10"):
+        get_model.download(url, dest, {"size": 10, "sha256": "0" * 64})
+    assert not dest.exists()
+    assert not (tmp_path / "f.gguf.part").exists()
+
+
+def test_download_valid_replaces_existing_dest_and_writes_sha256ok(tmp_path, monkeypatch):
+    url = "https://huggingface.co/org/m/resolve/rev/f.gguf"
+    payload = b"valid model payload"
+    digest = hashlib.sha256(payload).hexdigest()
+    serve(monkeypatch, {url: payload})
+    dest = tmp_path / "f.gguf"
+    dest.write_bytes(b"stale prior file")  # verifies replace semantics even when dest exists
+    get_model.download(url, dest, {"size": len(payload), "sha256": digest})
+    assert dest.read_bytes() == payload
+    assert not (tmp_path / "f.gguf.part").exists()
+    mark = json.loads((tmp_path / "f.gguf.sha256ok").read_text())
+    st = dest.stat()
+    assert mark == {"size": st.st_size, "mtime_ns": st.st_mtime_ns, "sha256": digest}
