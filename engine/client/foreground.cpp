@@ -149,6 +149,7 @@ namespace {
 // stop: the server keeps to TONA_RAM_GB itself, the cgroup limit is the second line of defense.
 void limit_memory(double ram_gb, std::ostream& err) {
     std::ifstream in("/proc/self/cgroup");
+    if (!in) return;
     std::stringstream ss;
     ss << in.rdbuf();
     const std::string unit = own_unit_name(ss.str());

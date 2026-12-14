@@ -1,6 +1,6 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Go safety gate: HTTP body deadlines, SQL LIKE/SUM, bounded JSON, backup SQL context, and scoped session IDs.
+"""Go safety gate: HTTP body deadlines, SQL LIKE/SUM, bounded JSON/splits, backup SQL/removes, and scoped sessions.
 
 Usage: go_safety.py [FILE...]  (no arguments: tracked non-test Go files under app/internal/ and app/parse/)
 
@@ -24,6 +24,12 @@ Rules:
 6. Explicit local-scope on engine session IDs (non-test Go outside app/internal/engine/):
    Forbid direct engine.WithSessionID(...) calls; require engine.WithScopedSessionID(ctx, sid, local)
    or engine.WithoutSessionID(ctx) so local-scope requests cannot leak into Lookback sessions.
+7. Checked os.Remove / os.RemoveAll in backup (app/internal/backup/**/*.go, non-test):
+   Forbid discarded `_ = os.Remove(...)` / `_ = os.RemoveAll(...)` (or bare un-deferred calls) outside
+   deferred/void cleanup closures and immediate error-return rollback paths.
+8. Bounded splitting in extractors and parseclient (app/internal/extract/ and app/internal/parseclient/, non-test):
+   Forbid unbounded strings.Split / strings.SplitAfter / strings.Fields / strings.FieldsFunc calls on
+   untrusted document text; use bounded streaming scans or strings.SplitN with an explicit cap.
 """
 
 import re
@@ -37,6 +43,9 @@ CHECKED_PREFIXES = (INTERNAL_PREFIX, PARSE_PREFIX)
 SERVER_PREFIX = "app/internal/server/"
 BACKUP_PREFIX = "app/internal/backup/"
 ENGINE_PREFIX = "app/internal/engine/"
+EXTRACT_PREFIX = "app/internal/extract/"
+PARSECLIENT_PREFIX = "app/internal/parseclient/"
+UNBOUNDED_SPLIT_PREFIXES = (EXTRACT_PREFIX, PARSECLIENT_PREFIX)
 
 FUNC_DECL_RE = re.compile(r"\bfunc\b")
 TYPE_LITERAL_PREFIX_RE = re.compile(r"\b(?:struct|interface)\s*$")
@@ -47,6 +56,11 @@ BODY_WRAP_START_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*:?=\s*(?:http\.Ma
 JSON_INDENT_CALL_RE = re.compile(r"(?<!\.)\bjson\.Indent\s*\(")
 BACKUP_SQL_CALL_RE = re.compile(r"\.(Exec|Query|QueryRow)\s*\(")
 ENGINE_WITH_SESSION_ID_RE = re.compile(r"(?<!\.)\bengine\.WithSessionID\s*\(")
+DISCARDED_REMOVE_RE = re.compile(r"(?:^|[;{\n])[ \t]*(?:_\s*=\s*)?os\.(Remove(?:All)?)\s*\(")
+VOID_FUNC_LIT_RE = re.compile(r"\bfunc\s*\(\s*\)\s*\{")
+ERROR_RETURN_LINE_RE = re.compile(r"^return\s+(?P<expr>.+)$")
+ERROR_RETURN_EXPR_RE = re.compile(r"^(?:.*,)?\s*(?:fmt\.Errorf\s*\(|errors\.(?:New|Join)\s*\(|[A-Za-z0-9_]*[Ee]rr\s*$)")
+UNBOUNDED_STRINGS_SPLIT_RE = re.compile(r"(?<!\.)\bstrings\.(Split(?:After)?|Fields(?:Func)?)\s*\(")
 
 _SQL_FUNC_PARAM = r"[A-Za-z_][A-Za-z0-9_]*\s*\([^()]*\?[^()]*\)"
 _SQL_CONCAT_PART = rf"(?:'[^']*'|\?|{_SQL_FUNC_PARAM})"
@@ -356,6 +370,55 @@ def _check_engine_session_scope(rel: str, code: str) -> list[str]:
     return problems
 
 
+def _void_func_spans(code: str) -> list[tuple[int, int]]:
+    spans: list[tuple[int, int]] = []
+    for m in VOID_FUNC_LIT_RE.finditer(code):
+        open_idx = m.end() - 1
+        spans.append((open_idx, _find_matching_delim(code, open_idx, "{", "}")))
+    return spans
+
+
+def _is_error_return_next(code: str, after_pos: int) -> bool:
+    """Return True when the next statement in the same block returns an error value (rollback cleanup)."""
+    rest = code[after_pos:].lstrip(" \t\r\n;")
+    line = rest.split("\n", 1)[0].split(";", 1)[0].split("}", 1)[0].strip()
+    m = ERROR_RETURN_LINE_RE.match(line)
+    return bool(m and ERROR_RETURN_EXPR_RE.match(m.group("expr").strip()))
+
+
+def _check_backup_discarded_remove(rel: str, code: str) -> list[str]:
+    problems: list[str] = []
+    void_spans: list[tuple[int, int]] | None = None
+    for m in DISCARDED_REMOVE_RE.finditer(code):
+        call_pos = code.find("os.", m.start())
+        if void_spans is None:
+            void_spans = _void_func_spans(code)
+        if any(lo < call_pos < hi for lo, hi in void_spans):
+            continue
+        close_idx = _find_matching_delim(code, m.end() - 1, "(", ")")
+        if _is_error_return_next(code, close_idx + 1):
+            continue
+        line = _line_of(code, call_pos)
+        func = m.group(1)
+        problems.append(
+            f"{rel}:{line}: discarded os.{func}(...) error in backup "
+            "(handle the error, use defer for best-effort cleanup, or only ignore on an immediate error return)"
+        )
+    return problems
+
+
+def _check_unbounded_strings_split(rel: str, code: str) -> list[str]:
+    problems: list[str] = []
+    for m in UNBOUNDED_STRINGS_SPLIT_RE.finditer(code):
+        line = _line_of(code, m.start())
+        func = m.group(1)
+        problems.append(
+            f"{rel}:{line}: unbounded strings.{func}(...) in parser/extractor "
+            "(use bounded streaming scanning or strings.SplitN with a cap instead)"
+        )
+    return problems
+
+
 def check_file(rel: str, source: str) -> list[str]:
     """Return all Go safety violations for one tracked non-test Go file under app/internal/ or app/parse/."""
     if not rel.startswith(CHECKED_PREFIXES) or rel.endswith("_test.go"):
@@ -370,6 +433,9 @@ def check_file(rel: str, source: str) -> list[str]:
             problems.extend(_check_body_deadlines(rel, code))
         if rel.startswith(BACKUP_PREFIX):
             problems.extend(_check_backup_sql_context(rel, code, strings))
+            problems.extend(_check_backup_discarded_remove(rel, code))
+        if rel.startswith(UNBOUNDED_SPLIT_PREFIXES):
+            problems.extend(_check_unbounded_strings_split(rel, code))
         problems.extend(_check_sql_like_escape(rel, strings))
         problems.extend(_check_sql_sum_coalesce(rel, code, strings))
     return problems
@@ -390,8 +456,8 @@ def main(argv: list[str] | None = None) -> int:
         "go-safety",
         problems,
         len(files),
-        "Fix Go safety findings (HTTP read deadlines, SQL LIKE ESCAPE, SQLite SUM coalesce, bounded JSON, "
-        "context-bounded backup SQL, and scoped engine session IDs).",
+        "Fix Go safety findings (HTTP read deadlines, SQL LIKE ESCAPE, SQLite SUM coalesce, bounded JSON/splits, "
+        "context-bounded backup SQL, checked backup removes, and scoped engine session IDs).",
     )
 
 

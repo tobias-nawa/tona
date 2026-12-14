@@ -149,6 +149,87 @@ def test_rule3_flags_unchecked_ifstream_istreambuf_reads(src):
     "src",
     [
         """\
+std::string read_text(const char* path) {
+    std::ifstream f(path, std::ios::binary);
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+""",
+        """\
+std::string read_fstream(const char* path) {
+    std::fstream f(path);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+""",
+        """\
+std::string read_temp_rdbuf(const char* path) {
+    std::ostringstream ss;
+    ss << std::ifstream(path).rdbuf();
+    return ss.str();
+}
+""",
+        """\
+void read_separate_blocks(const char* a, const char* b) {
+    {
+        std::ifstream f(a);
+        if (!f) return;
+    }
+    {
+        std::ifstream f(b);
+        std::ostringstream ss;
+        ss << f.rdbuf();
+    }
+}
+""",
+    ],
+)
+def test_rule3_flags_unchecked_rdbuf_reads(src):
+    problems = gate.check_file("engine/client/agents/agent_pi.cpp", src)
+    assert len(problems) == 1
+    assert "<< .rdbuf()" in problems[0]
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        """\
+std::string load_rdbuf_checked(const char* path) {
+    std::ifstream f(path);
+    if (!f) return {};
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+""",
+        """\
+std::string load_rdbuf_bad_checked(const char* path) {
+    std::fstream f(path);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    if (f.bad()) return {};
+    return ss.str();
+}
+""",
+        """\
+std::string load_rdbuf_non_file(std::istream& in) {
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+""",
+    ],
+)
+def test_rule3_allows_checked_and_non_file_rdbuf_reads(src):
+    assert gate.check_file("engine/client/agents/agent_pi.cpp", src) == []
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        """\
 std::string load_bang(const char* path) {
     std::ifstream f(path, std::ios::binary);
     if (!f) return {};
@@ -295,6 +376,51 @@ void run_helper() {
     ],
 )
 def test_rule4_allows_guarded_non_interactive_bounded_and_non_client_waits(rel, src):
+    assert gate.check_file(rel, src) == []
+
+
+@pytest.mark.parametrize(
+    ("rel", "src"),
+    [
+        ("engine/client/history.cpp", 'std::string f(const json& j) { return j.value("agent", ""); }\n'),
+        ("engine/client/agents/agent_pi.cpp", 'bool f(const json* j) { return j->value("ready", false); }\n'),
+        ("installer/core/policy/use_policy.cpp", 'int f(const json& j) { return j.value<int>("count", 0); }\n'),
+        ("installer/core/config.cpp", "std::string f(const json& j, const char* k) { return j.value(k, def); }\n"),
+    ],
+)
+def test_rule5_flags_throwing_json_value_in_client_and_installer(rel, src):
+    problems = gate.check_file(rel, src)
+    assert len(problems) == 1
+    assert "nlohmann::json::value" in problems[0]
+
+
+@pytest.mark.parametrize(
+    ("rel", "src"),
+    [
+        (
+            "engine/client/history.cpp",
+            """\
+int f(std::optional<int> opt, std::map<std::string, json>::iterator it, Hasher& h) {
+    int a = opt.value();
+    int b = opt.value_or(0);
+    h.value(a);
+    return it.value().is_string() ? a : b;
+}
+""",
+        ),
+        (
+            "installer/core/config.cpp",
+            """\
+// Never call j.value("key", "default") on untrusted JSON.
+const char* note = "j.value(\\"key\\", 0)";
+""",
+        ),
+        ("engine/client/tests/test_history.cpp", 'std::string f(const json& j) { return j.value("a", ""); }\n'),
+        ("installer/tests/test_cfg.cpp", 'std::string f(const json& j) { return j.value("a", ""); }\n'),
+        ("engine/server/api.cpp", 'std::string f(const json& j) { return j.value("type", ""); }\n'),
+    ],
+)
+def test_rule5_allows_zero_one_arg_comments_tests_and_other_dirs(rel, src):
     assert gate.check_file(rel, src) == []
 
 

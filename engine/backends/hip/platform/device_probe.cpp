@@ -41,6 +41,7 @@ bool has_gfx_target(const std::string& nodes, const std::vector<std::string>& ta
     std::string found;
     for (const auto& e : fs::directory_iterator(nodes, ec)) {
         std::ifstream in(e.path() / "properties");
+        if (!in) continue;
         std::stringstream text;
         text << in.rdbuf();
         const std::string gfx = kfd_gfx_target(text.str());

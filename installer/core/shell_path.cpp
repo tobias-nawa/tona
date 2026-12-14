@@ -56,6 +56,7 @@ std::string dir_expr(const std::string& dir, const std::string& home) {
 
 std::string read_text(const fs::path& p) {
     std::ifstream in(p, std::ios::binary);
+    if (!in) return {};
     std::ostringstream ss;
     ss << in.rdbuf();
     return ss.str();

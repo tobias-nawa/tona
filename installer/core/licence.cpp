@@ -37,6 +37,7 @@ std::string header_of(const LicenceInfo& l) {
 
 std::string read_file(const fs::path& p) {
     std::ifstream in(p, std::ios::binary);
+    if (!in) return {};
     std::ostringstream ss;
     ss << in.rdbuf();
     return ss.str();

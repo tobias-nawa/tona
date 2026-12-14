@@ -11,13 +11,17 @@ Rules:
 2. No parent environment mutation on Windows (engine/ and installer/, non-test):
    Reject SetEnvironmentVariableA / SetEnvironmentVariableW / SetEnvironmentVariable calls; pass a
    child-only environment block to CreateProcess* instead.
-3. Checked std::ifstream istreambuf_iterator reads (engine/ and installer/, non-test):
-   Whenever a function opens a local std::ifstream <var> and reads it via std::istreambuf_iterator<char>(<var>),
-   require a stream validity check (!<var>, <var>.is_open(), <var>.good(), <var>.fail(), if (<var>), or bool cast)
+3. Checked std::ifstream / std::fstream stream reads (engine/ and installer/, non-test):
+   Whenever a function opens a local std::ifstream or std::fstream <var> and reads it via
+   std::istreambuf_iterator<char>(<var>) or << <var>.rdbuf(), require a stream validity check
+   (!<var>, <var>.is_open(), <var>.good(), <var>.fail(), <var>.bad(), if (<var>), or bool cast)
    in the enclosing scope.
 4. Windows Ctrl+C wait guard in interactive client launchers (engine/client/, non-test):
    Any function calling WaitForSingleObject(..., INFINITE) on an interactive child process handle must bracket
    the wait with SetConsoleCtrlHandler(...) before and after the wait.
+5. No throwing nlohmann::json::value(key, default) in client and installer (engine/client/ and installer/, non-test):
+   Reject 2-argument .value(key, default) / ->value(key, default) calls because nlohmann::json::value throws
+   type_error when the key exists with a different JSON type; check contains/find and type before extracting.
 """
 
 import re
@@ -38,6 +42,8 @@ SCAN_SUFFIXES = (".h", ".hpp", ".c", ".cc", ".cpp", ".cu", ".hip", ".mm")
 SCAN_PREFIXES = ("engine/", "installer/")
 BACKENDS_PREFIX = "engine/backends/"
 CLIENT_PREFIX = "engine/client/"
+INSTALLER_PREFIX = "installer/"
+JSON_VALUE_PREFIXES = (CLIENT_PREFIX, INSTALLER_PREFIX)
 
 PREPROC_LINE_RE = re.compile(r"^[ \t]*#[^\n]*", re.MULTILINE)
 ACCESS_LABEL_RE = re.compile(r"^(?:public|private|protected)\s*:\s*")
@@ -59,8 +65,10 @@ ISTREAMBUF_READ_RE = re.compile(
     r"(?P<var>[A-Za-z_]\w*)(?:\s*\.\s*rdbuf\s*\(\s*\))?\s*[\)\}]"
 )
 ISTREAMBUF_TEMP_RE = re.compile(
-    r"\b(?:std\s*::\s*)?istreambuf_iterator\s*<\s*char\s*>\s*[\(\{]\s*(?:std\s*::\s*)?ifstream\b"
+    r"\b(?:std\s*::\s*)?istreambuf_iterator\s*<\s*char\s*>\s*[\(\{]\s*(?:std\s*::\s*)?i?fstream\b"
 )
+RDBUF_READ_RE = re.compile(r"<<\s*(?P<var>[A-Za-z_]\w*)\s*\.\s*rdbuf\s*\(\s*\)")
+RDBUF_TEMP_RE = re.compile(r"<<\s*(?:std\s*::\s*)?i?fstream\b[^;]*?\.\s*rdbuf\s*\(\s*\)")
 IF_WHILE_RE = re.compile(r"\b(?:if|while)\s*\(")
 IF_INIT_PREFIX_RE = re.compile(r"\b(?:if|while)\s*\(\s*$")
 
@@ -71,6 +79,7 @@ PROC_HANDLE_RE = re.compile(
 )
 NON_INTERACTIVE_SPAWN_RE = re.compile(r"\b(?:CREATE_NO_WINDOW|DETACHED_PROCESS|CREATE_NEW_CONSOLE)\b")
 SET_CTRL_HANDLER_RE = re.compile(r"\bSetConsoleCtrlHandler\s*\(")
+JSON_VALUE_CALL_RE = re.compile(r"(?:\.|->)\s*(?:template\s+)?value\s*(?:<[^>]*>\s*)?\(")
 
 
 def _is_test_file(rel: str) -> bool:
@@ -305,7 +314,7 @@ def _has_stream_check(code: str, decl_start: int, decl_end: int, scope_end: int,
     region = code[decl_end:scope_end]
     if re.search(rf"!\s*\(?\s*{v}\b", region):
         return True
-    if re.search(rf"\b{v}\s*\.\s*(?:is_open|good|fail)\s*\(\s*\)", region):
+    if re.search(rf"\b{v}\s*\.\s*(?:is_open|good|fail|bad)\s*\(\s*\)", region):
         return True
     if re.search(rf"\b(?:static_cast\s*<\s*bool\s*>|bool)\s*\(\s*{v}\s*\)", region):
         return True
@@ -325,33 +334,51 @@ def _has_stream_check(code: str, decl_start: int, decl_end: int, scope_end: int,
     return False
 
 
-def _check_ifstream_reads(rel: str, code: str, funcs: list[tuple[int, int]]) -> list[str]:
-    if "istreambuf_iterator" not in code:
-        return []
+def _check_named_stream_reads(
+    rel: str, code: str, funcs: list[tuple[int, int]], pattern: re.Pattern[str], via: str
+) -> list[str]:
     problems: list[str] = []
-    for m in ISTREAMBUF_TEMP_RE.finditer(code):
-        line = _line_of(code, m.start())
-        problems.append(
-            f"{rel}:{line}: unchecked temporary std::ifstream passed to std::istreambuf_iterator "
-            "(open a named stream and check !f / f.is_open() before reading)"
-        )
-    for m in ISTREAMBUF_READ_RE.finditer(code):
+    for m in pattern.finditer(code):
         var = m.group("var")
         read_pos = m.start()
         fn_start, fn_end = _enclosing_span(funcs, read_pos, len(code))
-        decl_re = re.compile(rf"\b(?:std\s*::\s*)?ifstream\s+{re.escape(var)}\s*(?:[\(\{{;])")
+        decl_re = re.compile(rf"\b(?:std\s*::\s*)?i?fstream\s+{re.escape(var)}\s*(?:[\(\{{;=])")
         decls = list(decl_re.finditer(code, fn_start, read_pos))
         if not decls:
             continue
         decl = decls[-1]
         _, block_end = _find_enclosing_block(code, decl.start())
-        scope_end = min(block_end, fn_end)
-        if not _has_stream_check(code, decl.start(), decl.end(), scope_end, var):
+        if not _has_stream_check(code, decl.start(), decl.end(), min(block_end, fn_end), var):
             line = _line_of(code, read_pos)
             problems.append(
-                f"{rel}:{line}: std::ifstream '{var}' read via std::istreambuf_iterator without stream check "
-                f"(check !{var}, {var}.is_open(), {var}.good(), or if ({var}))"
+                f"{rel}:{line}: std::ifstream/fstream '{var}' read via {via} without stream check "
+                f"(check !{var}, {var}.is_open(), {var}.good(), {var}.fail(), {var}.bad(), or if ({var}))"
             )
+    return problems
+
+
+def _check_ifstream_reads(rel: str, code: str, funcs: list[tuple[int, int]]) -> list[str]:
+    has_iter = "istreambuf_iterator" in code
+    has_rdbuf = "rdbuf" in code
+    if not has_iter and not has_rdbuf:
+        return []
+    problems: list[str] = []
+    if has_iter:
+        for m in ISTREAMBUF_TEMP_RE.finditer(code):
+            line = _line_of(code, m.start())
+            problems.append(
+                f"{rel}:{line}: unchecked temporary std::ifstream/fstream passed to std::istreambuf_iterator "
+                "(open a named stream and check !f / f.is_open() before reading)"
+            )
+        problems.extend(_check_named_stream_reads(rel, code, funcs, ISTREAMBUF_READ_RE, "std::istreambuf_iterator"))
+    if has_rdbuf:
+        for m in RDBUF_TEMP_RE.finditer(code):
+            line = _line_of(code, m.start())
+            problems.append(
+                f"{rel}:{line}: unchecked temporary std::ifstream/fstream read via << .rdbuf() "
+                "(open a named stream and check !f / f.is_open() before reading)"
+            )
+        problems.extend(_check_named_stream_reads(rel, code, funcs, RDBUF_READ_RE, "<< .rdbuf()"))
     return problems
 
 
@@ -399,14 +426,35 @@ def _check_win_ctrl_wait(rel: str, code: str, funcs: list[tuple[int, int]]) -> l
     return problems
 
 
+def _check_json_value(rel: str, code: str) -> list[str]:
+    if not rel.startswith(JSON_VALUE_PREFIXES) or "value" not in code:
+        return []
+    problems: list[str] = []
+    for m in JSON_VALUE_CALL_RE.finditer(code):
+        close = _match_delim(code, m.end() - 1, "(", ")")
+        if close < 0 or len(_split_top_args(code[m.end() : close])) != 2:
+            continue
+        line = _line_of(code, m.start())
+        problems.append(
+            f"{rel}:{line}: throwing nlohmann::json::value(key, default) call "
+            "(check contains/find and type before extracting instead)"
+        )
+    return problems
+
+
 def check_file(rel: str, source: str) -> list[str]:
-    """Check one C++ source file against all four C++ safety invariants."""
+    """Check one C++ source file against all five C++ safety invariants."""
     if not rel.startswith(SCAN_PREFIXES) or rel.startswith(EXCLUDED_PREFIXES) or _is_test_file(rel):
         return []
     code = strip_comments_and_strings(source)
     problems = _check_snap_fits(rel, code)
     problems.extend(_check_set_env_var(rel, code))
-    need_funcs = "istreambuf_iterator" in code or (rel.startswith(CLIENT_PREFIX) and "WaitForSingleObject" in code)
+    problems.extend(_check_json_value(rel, code))
+    need_funcs = (
+        "istreambuf_iterator" in code
+        or "rdbuf" in code
+        or (rel.startswith(CLIENT_PREFIX) and "WaitForSingleObject" in code)
+    )
     if need_funcs:
         funcs = _find_func_spans(code)
         problems.extend(_check_ifstream_reads(rel, code, funcs))
@@ -426,9 +474,9 @@ def main(argv: list[str] | None = None) -> int:
         text = (root / rel).read_text(encoding="utf-8", errors="replace")
         problems.extend(check_file(rel, text))
     hint = (
-        "Validate token/pos parity in snap_fits, avoid SetEnvironmentVariable* in production code, "
-        "check std::ifstream state before istreambuf_iterator reads, and bracket interactive Windows child waits "
-        "with SetConsoleCtrlHandler."
+        "Validate token/pos parity in snap_fits, avoid SetEnvironmentVariable* and throwing json::value(key, default), "
+        "check std::ifstream/fstream state before istreambuf_iterator or << .rdbuf() reads, and bracket interactive "
+        "Windows child waits with SetConsoleCtrlHandler."
     )
     return report("cpp-safety", problems, len(files), hint)
 
