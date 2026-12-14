@@ -12,6 +12,14 @@ void push_piece(std::vector<ChatPiece>& out, std::string text, bool content) {
     if (!text.empty()) out.push_back({std::move(text), content});
 }
 
+const char* canonical_role(const std::string& role) {
+    if (role == "system") return "system";
+    if (role == "user") return "user";
+    if (role == "assistant") return "assistant";
+    if (role == "tool") return "tool";
+    throw std::invalid_argument("GraniteDoclingFormat: unsupported role '" + role + "'");
+}
+
 }  // namespace
 
 std::string format_granite_docling_prompt(const std::vector<std::string>& tasks) {
@@ -37,7 +45,8 @@ std::vector<ChatPiece> GraniteDoclingFormat::render_pieces(const std::vector<Mes
     if (msgs.empty()) throw std::runtime_error("GraniteDoclingFormat: no messages");
     std::vector<ChatPiece> out;
     for (const Message& m : msgs) {
-        push_piece(out, "<|start_of_role|>" + m.role + "<|end_of_role|>", false);
+        const char* role = canonical_role(m.role);
+        push_piece(out, std::string("<|start_of_role|>") + role + "<|end_of_role|>", false);
         push_piece(out, m.content, true);
         push_piece(out, "<|end_of_text|>\n", false);
     }

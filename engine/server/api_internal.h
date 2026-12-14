@@ -45,6 +45,10 @@ std::string escape_image_marks(std::string_view s);
 // Collapses escaped "\x1f\x1f" pairs back to literal U+001F bytes.
 std::string unescape_image_marks(std::string_view s);
 
+// Validates that role is a canonical chat role (system, user, assistant, tool); throws std::invalid_argument otherwise
+// so arbitrary client role strings never reach ChatFormat::render_pieces().
+void validate_role(std::string_view role);
+
 // Adds a system message of the history: before the first other message a system message, later appended to the user or
 // tool message before it (see api.cpp)
 void add_system_message(std::vector<Message>& msgs, std::string text);

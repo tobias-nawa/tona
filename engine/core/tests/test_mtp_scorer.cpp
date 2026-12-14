@@ -5,6 +5,7 @@
 #ifdef _WIN32
 #include <process.h>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -15,6 +16,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <thread>
 #include <vector>
 
 #include "core/spec/mtp_scorer.h"
@@ -95,6 +97,61 @@ void test_file(const std::filesystem::path& dir) {
     // not writable: false, nothing left behind
     EXPECT(!write_mtp_scorer((dir / "no" / "such" / "scorer").string(), s, D, VOCAB, fp));
     EXPECT(!std::filesystem::exists(dir / "no"));
+}
+
+void test_symlink_permissions_and_concurrency(const std::filesystem::path& dir) {
+    const MtpScorer s = make_fake();
+    const uint64_t fp = 0xaabbccddeeff0011ULL;
+    const std::filesystem::path target_dir = dir / "sec";
+    std::filesystem::create_directories(target_dir);
+    const std::filesystem::path victim = target_dir / "victim.txt";
+    {
+        std::ofstream vf(victim, std::ios::binary);
+        vf << "untouched-victim-data";
+    }
+    const std::string scorer_path = (target_dir / "scorer.bin").string();
+    const std::filesystem::path legacy_tmp = scorer_path + ".tmp";
+#ifndef _WIN32
+    std::error_code ec;
+    std::filesystem::create_symlink(victim, legacy_tmp, ec);
+    EXPECT(!ec);
+#endif
+    EXPECT(write_mtp_scorer(scorer_path, s, D, VOCAB, fp));
+    // Victim file is untouched and the pre-existing .tmp symlink was neither followed nor removed.
+    {
+        std::ifstream vf(victim, std::ios::binary);
+        std::string content;
+        vf >> content;
+        EXPECT(content == "untouched-victim-data");
+    }
+#ifndef _WIN32
+    EXPECT(std::filesystem::is_symlink(legacy_tmp));
+    struct stat st{};
+    EXPECT(::stat(scorer_path.c_str(), &st) == 0);
+    EXPECT((st.st_mode & 0777) == 0600);
+#endif
+    const MtpScorer reloaded = read_mtp_scorer(scorer_path, RANK, D, VOCAB, fp);
+    EXPECT(reloaded.rank == RANK && reloaded.rows == s.rows && reloaded.scale == s.scale);
+
+    // Concurrent writes to the same destination never corrupt the cache or leak temp files.
+    const std::string race_path = (target_dir / "race.bin").string();
+    auto writer = [&] {
+        for (int i = 0; i < 8; ++i) EXPECT(write_mtp_scorer(race_path, s, D, VOCAB, fp));
+    };
+    std::thread t1(writer), t2(writer);
+    t1.join();
+    t2.join();
+    const MtpScorer raced = read_mtp_scorer(race_path, RANK, D, VOCAB, fp);
+    EXPECT(raced.rank == RANK && raced.rows == s.rows);
+    for (const auto& entry : std::filesystem::directory_iterator(target_dir))
+        EXPECT(!entry.path().filename().string().starts_with("race.bin.tmp"));
+
+    // Rename failure (destination is an existing directory) removes the temp file cleanly.
+    const std::filesystem::path dir_target = target_dir / "occupied_dir";
+    std::filesystem::create_directories(dir_target);
+    EXPECT(!write_mtp_scorer(dir_target.string(), s, D, VOCAB, fp));
+    for (const auto& entry : std::filesystem::directory_iterator(target_dir))
+        EXPECT(!entry.path().filename().string().starts_with("occupied_dir.tmp"));
 }
 
 // Minimal valid GGUF v3 file with a single F32 2D tensor [d, vocab] for testing make_mtp_scorer / load_or_make.
@@ -188,6 +245,44 @@ void test_make_and_load_scorer(const std::filesystem::path& dir) {
     EXPECT(std::filesystem::exists(gp.string() + ".mtp-scorer-r4"));
     const MtpScorer via_xdg = load_or_make_mtp_scorer(g, *head, rank, "/nonexistent_dir_tona/m.gguf", nullptr);
     EXPECT(via_xdg.rank == rank && via_xdg.rows == s.rows);
+#ifndef _WIN32
+    const std::filesystem::path xdg_tona = dir / "xdg_cache" / "tona";
+    struct stat xdg_st{};
+    EXPECT(::stat(xdg_tona.c_str(), &xdg_st) == 0 && (xdg_st.st_mode & 0777) == 0700);
+
+    // World-writable model directory: never write sidecar next to the model; fall back to private cache_dir().
+    const std::filesystem::path shared_dir = dir / "world_writable";
+    std::filesystem::create_directories(shared_dir);
+    const std::filesystem::path shared_gp = shared_dir / "head.gguf";
+    write_f32_head_gguf(shared_gp, w, d, vocab);
+    EXPECT(::chmod(shared_dir.c_str(), 0777) == 0);
+    const std::string xdg2 = (dir / "xdg_private").string();
+    tona::test::set_env("XDG_CACHE_HOME", xdg2.c_str());
+    const MtpScorer via_private = load_or_make_mtp_scorer(g, *head, rank, shared_gp.string(), nullptr);
+    EXPECT(via_private.rank == rank && via_private.rows == s.rows);
+    EXPECT(!std::filesystem::exists(shared_gp.string() + ".mtp-scorer-r4"));
+    const std::filesystem::path priv_dir = dir / "xdg_private" / "tona";
+    struct stat priv_st{};
+    EXPECT(::stat(priv_dir.c_str(), &priv_st) == 0 && (priv_st.st_mode & 0777) == 0700);
+    bool found_private_file = false;
+    for (const auto& entry : std::filesystem::directory_iterator(priv_dir)) {
+        struct stat fst{};
+        EXPECT(::stat(entry.path().c_str(), &fst) == 0 && (fst.st_mode & 0777) == 0600);
+        found_private_file = true;
+    }
+    EXPECT(found_private_file);
+    EXPECT(::chmod(shared_dir.c_str(), 0700) == 0);
+
+    // Unwritable fallback cache dir (regular file at XDG_CACHE_HOME): still computes and returns scorer cleanly.
+    const std::filesystem::path xdg_file = dir / "xdg_not_a_dir";
+    {
+        std::ofstream f(xdg_file);
+        f << "block";
+    }
+    tona::test::set_env("XDG_CACHE_HOME", xdg_file.string().c_str());
+    const MtpScorer unkept = load_or_make_mtp_scorer(g, *head, rank, "/nonexistent_dir_tona/m.gguf", nullptr);
+    EXPECT(unkept.rank == rank && unkept.rows == s.rows);
+#endif
     tona::test::unset_env("XDG_CACHE_HOME");
 }
 
@@ -198,6 +293,7 @@ int main() {
         const tona::test::TempDir dir("mtp-scorer");
         test_fingerprint();
         test_file(dir.path());
+        test_symlink_permissions_and_concurrency(dir.path());
         test_make_and_load_scorer(dir.path());
     });
 }

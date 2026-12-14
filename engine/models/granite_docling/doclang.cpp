@@ -197,27 +197,39 @@ bool classify_block_tag(const TagInfo& tag, BlockSpec& out) {
     return false;
 }
 
+// Hard caps for OTSL tables to prevent quadratic memory growth from malformed or adversarial model output.
+constexpr int kMaxTableRows = 4096;
+constexpr int kMaxTableCols = 256;
+constexpr size_t kMaxTableCells = 65536;
+
 class OtslBuilder {
 public:
     void feed_tag(std::string_view name) {
         if (name == "nl") {
             active_cell_ = -1;
-            if (!grid_.empty() || col_ > 0) {
+            if (col_ > 0 && row_ < kMaxTableRows) {
                 ++row_;
                 col_ = 0;
             }
             return;
         }
-        ensure_row();
-        if (name == "lcel") {
-            merge_left();
-        } else if (name == "ucel") {
-            merge_up();
-        } else if (name == "xcel") {
-            merge_both();
-        } else {
-            start_cell(name);
+        const size_t next_rows = std::max(grid_.size(), static_cast<size_t>(row_) + 1);
+        const size_t next_cols = std::max(max_cols_, static_cast<size_t>(col_) + 1);
+        if (!within_limits(next_rows, next_cols)) {
+            active_cell_ = -1;
+            truncated_ = true;
+            return;
         }
+        while (grid_.size() <= static_cast<size_t>(row_)) grid_.emplace_back();
+        max_cols_ = next_cols;
+        if (name == "lcel")
+            merge_anchor(cell_at(row_, col_ - 1), false, true);
+        else if (name == "ucel")
+            merge_anchor(cell_at(row_ - 1, col_), true, false);
+        else if (name == "xcel")
+            merge_both();
+        else
+            start_cell(name);
     }
 
     void feed_text(std::string_view text) {
@@ -225,16 +237,20 @@ public:
         cells_[static_cast<size_t>(active_cell_)].text += decode_entities(text);
     }
 
-    void finalize(DocBlock& block) {
+    void finalize(DocBlock& block, bool& page_truncated) {
+        if (truncated_) page_truncated = true;
+        const size_t num_rows = std::min(grid_.size(), static_cast<size_t>(kMaxTableRows));
         size_t max_cols = 0;
-        for (const auto& r : grid_) max_cols = std::max(max_cols, r.size());
+        for (size_t r = 0; r < num_rows; ++r) max_cols = std::max(max_cols, grid_[r].size());
+        max_cols = std::min(max_cols, static_cast<size_t>(kMaxTableCols));
+        const size_t safe_rows =
+            (max_cols > 0 && num_rows > kMaxTableCells / max_cols) ? kMaxTableCells / max_cols : num_rows;
         for (DocTableCell& c : cells_) c.text = trim_ws(c.text);
-        block.rows.assign(grid_.size(), std::vector<std::string>(max_cols));
+        block.rows.assign(safe_rows, std::vector<std::string>(max_cols));
         for (const DocTableCell& c : cells_) {
             if (c.row >= 0 && static_cast<size_t>(c.row) < block.rows.size() && c.col >= 0 &&
-                static_cast<size_t>(c.col) < max_cols) {
+                static_cast<size_t>(c.col) < max_cols)
                 block.rows[static_cast<size_t>(c.row)][static_cast<size_t>(c.col)] = c.text;
-            }
         }
         block.cells = std::move(cells_);
         std::string flat;
@@ -249,8 +265,16 @@ public:
     }
 
 private:
-    void ensure_row() {
-        while (grid_.size() <= static_cast<size_t>(row_)) grid_.emplace_back();
+    bool within_limits(size_t next_rows, size_t next_cols) const {
+        return row_ < kMaxTableRows && col_ < kMaxTableCols && cells_.size() < kMaxTableCells &&
+               next_rows <= static_cast<size_t>(kMaxTableRows) && next_cols <= static_cast<size_t>(kMaxTableCols) &&
+               next_rows * next_cols <= kMaxTableCells;
+    }
+
+    int cell_at(int r, int c) const {
+        if (r < 0 || c < 0 || static_cast<size_t>(r) >= grid_.size()) return -1;
+        const auto& row = grid_[static_cast<size_t>(r)];
+        return static_cast<size_t>(c) < row.size() ? row[static_cast<size_t>(c)] : -1;
     }
 
     void start_cell(std::string_view name) {
@@ -267,56 +291,29 @@ private:
         ++col_;
     }
 
-    void merge_left() {
-        int anchor = -1;
-        if (col_ > 0 && static_cast<size_t>(col_ - 1) < grid_[static_cast<size_t>(row_)].size()) {
-            anchor = grid_[static_cast<size_t>(row_)][static_cast<size_t>(col_ - 1)];
-        }
+    void merge_anchor(int anchor, bool span_row, bool span_col) {
         grid_[static_cast<size_t>(row_)].push_back(anchor);
         if (anchor >= 0) {
             DocTableCell& c = cells_[static_cast<size_t>(anchor)];
-            c.col_span = std::max(c.col_span, col_ - c.col + 1);
-        }
-        active_cell_ = -1;
-        ++col_;
-    }
-
-    void merge_up() {
-        int anchor = -1;
-        if (row_ > 0 && static_cast<size_t>(col_) < grid_[static_cast<size_t>(row_ - 1)].size()) {
-            anchor = grid_[static_cast<size_t>(row_ - 1)][static_cast<size_t>(col_)];
-        }
-        grid_[static_cast<size_t>(row_)].push_back(anchor);
-        if (anchor >= 0) {
-            DocTableCell& c = cells_[static_cast<size_t>(anchor)];
-            c.row_span = std::max(c.row_span, row_ - c.row + 1);
+            if (span_row) c.row_span = std::max(c.row_span, row_ - c.row + 1);
+            if (span_col) c.col_span = std::max(c.col_span, col_ - c.col + 1);
         }
         active_cell_ = -1;
         ++col_;
     }
 
     void merge_both() {
-        int anchor = -1;
-        if (row_ > 0 && col_ > 0 && static_cast<size_t>(col_ - 1) < grid_[static_cast<size_t>(row_ - 1)].size()) {
-            anchor = grid_[static_cast<size_t>(row_ - 1)][static_cast<size_t>(col_ - 1)];
-        } else if (col_ > 0 && static_cast<size_t>(col_ - 1) < grid_[static_cast<size_t>(row_)].size()) {
-            anchor = grid_[static_cast<size_t>(row_)][static_cast<size_t>(col_ - 1)];
-        } else if (row_ > 0 && static_cast<size_t>(col_) < grid_[static_cast<size_t>(row_ - 1)].size()) {
-            anchor = grid_[static_cast<size_t>(row_ - 1)][static_cast<size_t>(col_)];
-        }
-        grid_[static_cast<size_t>(row_)].push_back(anchor);
-        if (anchor >= 0) {
-            DocTableCell& c = cells_[static_cast<size_t>(anchor)];
-            c.row_span = std::max(c.row_span, row_ - c.row + 1);
-            c.col_span = std::max(c.col_span, col_ - c.col + 1);
-        }
-        active_cell_ = -1;
-        ++col_;
+        int anchor = cell_at(row_ - 1, col_ - 1);
+        if (anchor < 0) anchor = cell_at(row_, col_ - 1);
+        if (anchor < 0) anchor = cell_at(row_ - 1, col_);
+        merge_anchor(anchor, true, true);
     }
 
     int row_ = 0;
     int col_ = 0;
     int active_cell_ = -1;
+    size_t max_cols_ = 0;
+    bool truncated_ = false;
     std::vector<DocTableCell> cells_;
     std::vector<std::vector<int>> grid_;
 };
@@ -344,7 +341,7 @@ void assign_bbox(ActiveBlock& ab, float grid_size) {
 void flush_active(ActiveBlock& ab, DocPage& page, float grid_size) {
     assign_bbox(ab, grid_size);
     if (ab.is_table) {
-        ab.otsl.finalize(ab.block);
+        ab.otsl.finalize(ab.block, page.truncated);
     } else {
         ab.block.text = trim_ws(ab.block.text);
     }

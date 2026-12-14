@@ -25,6 +25,7 @@ Message read_message(const json& m, std::vector<ImagePart>& images) {
     Message x;
     x.role = m.at("role");
     if (x.role == "developer") x.role = "system";
+    validate_role(x.role);
     ImageSink sink{&images};
     if (m.contains("content") && !m["content"].is_null()) x.content = text_of(m["content"], &sink);
     if (m.contains("reasoning_content") && m["reasoning_content"].is_string())

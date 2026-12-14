@@ -69,6 +69,7 @@ void read_messages(Request& q, const json& r) {
     read_system(q, r);
     for (const auto& m : r.at("messages")) {
         std::string role = m.at("role");
+        validate_role(role);
         const json& c = m.at("content");
         // The template has no system messages in the middle of the history (Claude Code sends them)
         if (role == "system") {

@@ -2,7 +2,19 @@
 // SPDX-License-Identifier: MIT
 #include "core/spec/mtp_scorer.h"
 
+#ifdef _WIN32
+#include <process.h>
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -190,41 +202,127 @@ MtpScorer read_mtp_scorer(const std::string& path, int rank, int d, size_t vocab
     return s;
 }
 
-bool write_mtp_scorer(const std::string& path, const MtpScorer& s, int d, size_t vocab, uint64_t fingerprint) {
-    const std::string tmp = path + ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary);
-        const uint32_t h[kHeaderWords] = {kMagic,
-                                          (uint32_t)s.rank,
-                                          (uint32_t)d,
-                                          (uint32_t)vocab,
-                                          (uint32_t)fingerprint,
-                                          (uint32_t)(fingerprint >> 32),
-                                          0,
-                                          0};
-        out.write(reinterpret_cast<const char*>(h), sizeof h);
-        out.write(reinterpret_cast<const char*>(s.basis_t.data()), (std::streamsize)(s.basis_t.size() * 4));
-        out.write(reinterpret_cast<const char*>(s.scale.data()), (std::streamsize)(s.scale.size() * 4));
-        out.write(reinterpret_cast<const char*>(s.rows.data()), (std::streamsize)s.rows.size());
-        out.flush();
-        if (!out) {
-            out.close();
-            std::remove(tmp.c_str());
+namespace {
+
+struct ByteChunk {
+    const void* data;
+    size_t size;
+};
+
+constexpr int kTmpCreateAttempts = 8;
+
+uint64_t current_pid() {
+#ifdef _WIN32
+    return static_cast<uint64_t>(_getpid());
+#else
+    return static_cast<uint64_t>(::getpid());
+#endif
+}
+
+std::string unique_tmp_path(const std::string& path) {
+    static std::atomic<uint64_t> counter{0};
+    const uint64_t seq = counter.fetch_add(1, std::memory_order_relaxed);
+    return path + ".tmp." + std::to_string(current_pid()) + "." + std::to_string(seq);
+}
+
+#ifdef _WIN32
+bool write_handle_all(HANDLE h, const void* data, size_t size) {
+    const auto* p = static_cast<const uint8_t*>(data);
+    size_t off = 0;
+    while (off < size) {
+        const size_t step = std::min<size_t>(size - off, 0x40000000u);
+        DWORD written = 0;
+        if (!WriteFile(h, p + off, static_cast<DWORD>(step), &written, nullptr) || written == 0) return false;
+        off += static_cast<size_t>(written);
+    }
+    return true;
+}
+
+bool write_private_chunks(const std::string& path, const std::array<ByteChunk, 4>& chunks, std::string& out_tmp) {
+    HANDLE h = INVALID_HANDLE_VALUE;
+    for (int attempt = 0; attempt < kTmpCreateAttempts; ++attempt) {
+        out_tmp = unique_tmp_path(path);
+        const std::wstring wtmp = std::filesystem::path(out_tmp).wstring();
+        h = CreateFileW(wtmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (h != INVALID_HANDLE_VALUE) break;
+        if (GetLastError() != ERROR_FILE_EXISTS) {
+            out_tmp.clear();
             return false;
         }
     }
-#ifdef _WIN32
-    std::error_code ec;
-    std::filesystem::rename(tmp, path, ec);  // std::rename fails on Windows when path already exists
-    if (!ec) return true;
-#else
-    if (std::rename(tmp.c_str(), path.c_str()) == 0) return true;
-#endif
-    std::remove(tmp.c_str());
-    return false;
+    if (h == INVALID_HANDLE_VALUE) {
+        out_tmp.clear();
+        return false;
+    }
+    bool ok = true;
+    for (const ByteChunk& c : chunks) {
+        if (c.size > 0 && !write_handle_all(h, c.data, c.size)) {
+            ok = false;
+            break;
+        }
+    }
+    if (ok && !FlushFileBuffers(h)) ok = false;
+    if (!CloseHandle(h)) ok = false;
+    return ok;
 }
 
-namespace {
+bool atomic_replace(const std::string& tmp, const std::string& dst) {
+    return MoveFileExW(std::filesystem::path(tmp).c_str(), std::filesystem::path(dst).c_str(),
+                       MOVEFILE_REPLACE_EXISTING) != 0;
+}
+#else
+bool write_fd_all(int fd, const void* data, size_t size) {
+    const auto* p = static_cast<const uint8_t*>(data);
+    size_t off = 0;
+    while (off < size) {
+        const ssize_t n = ::write(fd, p + off, size - off);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        off += static_cast<size_t>(n);
+    }
+    return true;
+}
+
+bool sync_fd(int fd) {
+    while (::fsync(fd) != 0) {
+        if (errno == EINTR) continue;
+        return errno == EINVAL;
+    }
+    return true;
+}
+
+bool write_private_chunks(const std::string& path, const std::array<ByteChunk, 4>& chunks, std::string& out_tmp) {
+    int fd = -1;
+    for (int attempt = 0; attempt < kTmpCreateAttempts; ++attempt) {
+        out_tmp = unique_tmp_path(path);
+        fd = ::open(out_tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+        if (fd >= 0) break;
+        if (errno != EEXIST) {
+            out_tmp.clear();
+            return false;
+        }
+    }
+    if (fd < 0) {
+        out_tmp.clear();
+        return false;
+    }
+    bool ok = true;
+    for (const ByteChunk& c : chunks) {
+        if (c.size > 0 && !write_fd_all(fd, c.data, c.size)) {
+            ok = false;
+            break;
+        }
+    }
+    if (ok && !sync_fd(fd)) ok = false;
+    if (::close(fd) != 0) ok = false;
+    return ok;
+}
+
+bool atomic_replace(const std::string& tmp, const std::string& dst) {
+    return std::rename(tmp.c_str(), dst.c_str()) == 0;
+}
+#endif
 
 // $XDG_CACHE_HOME/tona, else ~/.cache/tona (or %LOCALAPPDATA%/tona on Windows); empty if none is known
 std::string cache_dir() {
@@ -241,7 +339,86 @@ std::string cache_dir() {
 #endif
 }
 
+bool ensure_private_dir(const std::filesystem::path& dir) {
+    if (dir.empty()) return false;
+    std::error_code ec;
+    if (const auto parent = dir.parent_path(); !parent.empty()) std::filesystem::create_directories(parent, ec);
+    if (ec) return false;
+#ifdef _WIN32
+    std::filesystem::create_directories(dir, ec);
+    return !ec;
+#else
+    if (::mkdir(dir.c_str(), 0700) != 0 && errno != EEXIST) return false;
+    struct stat st{};
+    if (::lstat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != ::geteuid()) return false;
+    return ::chmod(dir.c_str(), 0700) == 0;
+#endif
+}
+
+bool is_safe_sidecar_dir(const std::filesystem::path& dir) {
+    const std::filesystem::path check = dir.empty() ? std::filesystem::path(".") : dir;
+#ifdef _WIN32
+    std::error_code ec;
+    return std::filesystem::is_directory(check, ec);
+#else
+    struct stat st{};
+    if (::stat(check.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return false;
+    return st.st_uid == ::geteuid() && (st.st_mode & S_IWOTH) == 0;
+#endif
+}
+
+bool is_world_writable_dir(const std::filesystem::path& dir) {
+#ifdef _WIN32
+    (void)dir;
+    return false;
+#else
+    const std::filesystem::path check = dir.empty() ? std::filesystem::path(".") : dir;
+    struct stat st{};
+    if (::stat(check.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return false;
+    return (st.st_mode & S_IWOTH) != 0;
+#endif
+}
+
+struct CacheCandidate {
+    std::string path;
+    bool is_private_cache;
+    bool is_sidecar;
+};
+
+std::string persist_mtp_scorer(const std::vector<CacheCandidate>& candidates, const MtpScorer& s, int d, size_t vocab,
+                               uint64_t fp) {
+    for (const CacheCandidate& c : candidates) {
+        const std::filesystem::path parent = std::filesystem::path(c.path).parent_path();
+        if (c.is_sidecar && !is_safe_sidecar_dir(parent)) continue;
+        if (c.is_private_cache) {
+            if (!ensure_private_dir(parent)) continue;
+        } else if (!parent.empty()) {
+            std::error_code ec;
+            std::filesystem::create_directories(parent, ec);
+        }
+        if (write_mtp_scorer(c.path, s, d, vocab, fp)) return c.path;
+    }
+    return {};
+}
+
 }  // namespace
+
+bool write_mtp_scorer(const std::string& path, const MtpScorer& s, int d, size_t vocab, uint64_t fingerprint) {
+    const uint32_t h[kHeaderWords] = {
+        kMagic, (uint32_t)s.rank, (uint32_t)d, (uint32_t)vocab, (uint32_t)fingerprint, (uint32_t)(fingerprint >> 32), 0,
+        0};
+    const std::array<ByteChunk, 4> chunks = {{{h, sizeof h},
+                                              {s.basis_t.data(), s.basis_t.size() * 4},
+                                              {s.scale.data(), s.scale.size() * 4},
+                                              {s.rows.data(), s.rows.size()}}};
+    std::string tmp;
+    if (write_private_chunks(path, chunks, tmp) && atomic_replace(tmp, path)) return true;
+    if (!tmp.empty()) {
+        std::error_code ec;
+        std::filesystem::remove(tmp, ec);
+    }
+    return false;
+}
 
 MtpScorer load_or_make_mtp_scorer(const Gguf& g, const TensorInfo& head, int rank, const std::string& model_path,
                                   const char* file) {
@@ -253,19 +430,20 @@ MtpScorer load_or_make_mtp_scorer(const Gguf& g, const TensorInfo& head, int ran
     });
     char fps[17];
     std::snprintf(fps, sizeof fps, "%016llx", (unsigned long long)fp);
-    std::vector<std::string> paths;
+    std::vector<CacheCandidate> candidates;
     if (file) {
-        paths.emplace_back(file);
+        candidates.push_back({file, false, false});
     } else {
-        paths.push_back(model_path + ".mtp-scorer-r" + std::to_string(rank));
+        candidates.push_back({model_path + ".mtp-scorer-r" + std::to_string(rank), false, true});
         if (const std::string dir = cache_dir(); !dir.empty())
-            paths.push_back(dir + "/mtp-scorer-r" + std::to_string(rank) + "-" + fps + ".bin");
+            candidates.push_back({dir + "/mtp-scorer-r" + std::to_string(rank) + "-" + fps + ".bin", true, false});
     }
     bool stale = false;
-    for (const std::string& p : paths) {
-        MtpScorer s = read_mtp_scorer(p, rank, d, vocab, fp);
+    for (const CacheCandidate& c : candidates) {
+        if (c.is_sidecar && is_world_writable_dir(std::filesystem::path(c.path).parent_path())) continue;
+        MtpScorer s = read_mtp_scorer(c.path, rank, d, vocab, fp);
         if (s.rank != 0) return s;
-        stale = stale || std::ifstream(p).good();
+        stale = stale || std::ifstream(c.path).good();
     }
     if (stale)
         std::fprintf(stderr,
@@ -274,15 +452,7 @@ MtpScorer load_or_make_mtp_scorer(const Gguf& g, const TensorInfo& head, int ran
                      fps);
     const auto t0 = std::chrono::steady_clock::now();
     MtpScorer s = make_mtp_scorer(g, head, d, vocab, rank);
-    std::string kept;
-    for (const std::string& p : paths) {
-        std::error_code ec;
-        std::filesystem::create_directories(std::filesystem::path(p).parent_path(), ec);
-        if (write_mtp_scorer(p, s, d, vocab, fp)) {
-            kept = p;
-            break;
-        }
-    }
+    const std::string kept = persist_mtp_scorer(candidates, s, d, vocab, fp);
     std::fprintf(stderr, "Initialization: MTP scorer of rank %d in %.2f s%s%s\n", rank,
                  std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(),
                  kept.empty() ? ", not kept (no writable folder)" : ", kept in ", kept.c_str());
