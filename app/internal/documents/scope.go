@@ -103,9 +103,7 @@ func (s *Store) SetScope(id, scope, owner string) (Document, error) {
 	}
 	if d.IsLocal() {
 		s.PurgeThumbCache(d.ID)
-		if rem, ok := s.DeadlinesSink.(DeadlineRemover); ok {
-			_ = rem.RemoveDocumentDeadline(d.ID)
-		}
+		s.removeDeadlineReminder(d.ID)
 	} else {
 		s.syncDeadlineReminder(d)
 	}

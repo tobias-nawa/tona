@@ -428,9 +428,7 @@ func (s *Store) deleteLocked(id string) error {
 	s.purgeVersionArchive(id)
 	s.PurgeThumbCache(id)
 	s.gen.Add(1)
-	if rem, ok := s.DeadlinesSink.(DeadlineRemover); ok {
-		_ = rem.RemoveDocumentDeadline(id)
-	}
+	s.removeDeadlineReminder(id)
 	if s.Index != nil {
 		return s.Index.RemoveDocument(id)
 	}

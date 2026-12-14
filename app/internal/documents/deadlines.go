@@ -55,7 +55,7 @@ type DeadlineSink interface {
 	SyncDocumentDeadline(docID, title, details string, dueDate time.Time) error
 }
 
-// DeadlineRemover is optionally implemented by a DeadlineSink to purge reminders when a document is marked local.
+// DeadlineRemover is optionally implemented by a DeadlineSink to purge reminders when a document is deleted, marked local, or loses a valid deadline.
 type DeadlineRemover interface {
 	RemoveDocumentDeadline(docID string) error
 }

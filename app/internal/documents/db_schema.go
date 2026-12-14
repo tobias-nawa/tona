@@ -412,12 +412,24 @@ func (s *Store) failDocTx(d Document, err error, txHook func(*sql.Tx) error) (Do
 	return d, nil
 }
 
+func (s *Store) removeDeadlineReminder(docID string) {
+	if rem, ok := s.DeadlinesSink.(DeadlineRemover); ok {
+		_ = rem.RemoveDocumentDeadline(docID)
+	}
+}
+
 func (s *Store) syncDeadlineReminder(d Document) {
-	if s.DeadlinesSink == nil || d.IsLocal() || strings.TrimSpace(d.Deadline) == "" {
+	if s.DeadlinesSink == nil {
 		return
 	}
-	due, err := time.Parse("2006-01-02", d.Deadline)
+	deadline := strings.TrimSpace(d.Deadline)
+	if d.IsLocal() || deadline == "" {
+		s.removeDeadlineReminder(d.ID)
+		return
+	}
+	due, err := time.Parse("2006-01-02", deadline)
 	if err != nil {
+		s.removeDeadlineReminder(d.ID)
 		return
 	}
 	title := d.Title
