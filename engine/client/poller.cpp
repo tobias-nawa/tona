@@ -166,6 +166,18 @@ private:
 
 }  // namespace
 
-void poll_status(Shared& sh, const PollerConfig& cfg) { StatusPoller(sh, cfg).run(); }
+void poll_status(Shared& sh, const PollerConfig& cfg) {
+    try {
+        StatusPoller(sh, cfg).run();
+    } catch (const std::exception& e) {
+        std::lock_guard lk(sh.mu);
+        sh.up = false;
+        sh.error = sanitize_terminal_text(e.what());
+    } catch (...) {
+        std::lock_guard lk(sh.mu);
+        sh.up = false;
+        sh.error = "poller failed";
+    }
+}
 
 }  // namespace tona::top

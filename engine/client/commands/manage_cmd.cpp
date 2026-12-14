@@ -34,6 +34,29 @@ fs::path normalize_path(const fs::path& p) {
     return n;
 }
 
+bool path_inside_root(const fs::path& candidate, const fs::path& root) {
+    if (candidate.empty() || root.empty()) return false;
+    const fs::path nc = normalize_path(candidate);
+    const fs::path nr = normalize_path(root);
+    auto rit = nr.begin();
+    auto cit = nc.begin();
+    for (; rit != nr.end(); ++rit, ++cit) {
+        if (cit == nc.end() || *cit != *rit) return false;
+    }
+    return true;
+}
+
+#ifdef _WIN32
+bool shim_targets_root(const std::string& body, const fs::path& root) {
+    const size_t open = body.find('"');
+    const size_t close = open == std::string::npos ? std::string::npos : body.find('"', open + 1);
+    if (close != std::string::npos && close > open + 1)
+        return path_inside_root(fs::path(body.substr(open + 1, close - open - 1)), root);
+    const fs::path norm = normalize_path(root);
+    return body.contains(install::native_path(norm.string()) + "\\") || body.contains(norm.generic_string() + "/");
+}
+#endif
+
 // Never remove something that is not an installation of ours: a wrong TONA_INSTALL_DIR (the home folder, a project)
 // must not turn `tona uninstall` into a delete of the user's files
 bool looks_like_installation(const fs::path& root) {
@@ -53,14 +76,15 @@ void remove_command_link(const fs::path& root, std::ostream& out) {
 #ifdef _WIN32
         const fs::path shim = fs::path(install::home()) / ".local/bin" / (std::string(name) + ".cmd");
         if (!fs::exists(shim, ec)) continue;
-        if (!install::read_file(shim.string()).contains(root.string())) continue;
+        if (!shim_targets_root(install::read_file(shim.string()), root)) continue;
         fs::remove(shim, ec);
         if (!ec) out << "removed " << shim.string() << "\n";
 #else
         const fs::path link = fs::path(install::home()) / ".local/bin" / name;
         if (!fs::is_symlink(link, ec)) continue;
         const fs::path target = fs::read_symlink(link, ec);
-        if (ec || !target.string().starts_with(root.string() + "/")) continue;
+        const fs::path resolved = target.is_relative() ? link.parent_path() / target : target;
+        if (ec || !path_inside_root(resolved, root)) continue;
         fs::remove(link, ec);
         if (!ec) out << "removed " << link.string() << "\n";
 #endif
@@ -130,18 +154,6 @@ bool stop_for_uninstall(const Env& env, Control& control, Io& io) {
         return false;
     }
     *io.out << "server: " << err << "\n";  // nothing to stop is fine
-    return true;
-}
-
-bool path_inside_root(const fs::path& candidate, const fs::path& root) {
-    if (candidate.empty() || root.empty()) return false;
-    const fs::path nc = normalize_path(candidate);
-    const fs::path nr = normalize_path(root);
-    auto rit = nr.begin();
-    auto cit = nc.begin();
-    for (; rit != nr.end(); ++rit, ++cit) {
-        if (cit == nc.end() || *cit != *rit) return false;
-    }
     return true;
 }
 

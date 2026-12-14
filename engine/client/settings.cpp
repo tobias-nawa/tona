@@ -44,7 +44,16 @@ std::vector<SettingSpec> make_specs() {
         {"ram_gb", "group_memory", K::Number, {}, 8, 512, 2, "GB", "sethelp_ram", ""},
         {"vram_gb", "group_memory", K::Number, {}, 4, 128, 0.5, "GB", "sethelp_vram", ""},
         {"agents", "group_chats", K::Number, {}, 1, install::kMaxAgents, 1, "", "sethelp_agents", ""},
-        {"context", "group_chats", K::Choice, {"auto", "64K", "128K", "256K"}, 0, 0, 0, "", "sethelp_context", ""},
+        {"context",
+         "group_chats",
+         K::Choice,
+         {"auto", "32K", "64K", "128K", "256K"},
+         0,
+         0,
+         0,
+         "",
+         "sethelp_context",
+         ""},
         {"oea", "group_chats", K::Toggle, on_off_choices(), 0, 0, 0, "", "sethelp_oea", ""},
         {"api_key", "group_access", K::Toggle, on_off_choices(), 0, 0, 0, "", "sethelp_api_key", ""},
         {"port", "group_access", K::Number, {}, 1024, 65535, 1, "", "sethelp_port", ""},
@@ -203,8 +212,13 @@ std::string set_value(Config& c, const std::string& key, const std::string& valu
         for (const std::string& ch : spec->choices) all += (all.empty() ? "" : "|") + ch;
         return std::format("{}: {} is not one of {}", key, value, all);
     }
+    const install::Settings prev = c.s;
     store_text(c, *spec, value);
     resolve_after(c, key);
+    if (key == "context" && value == "auto" && !c.s.ctx_auto) {
+        c.s = prev;
+        return "context: auto is not supported on this backend; choose 32K, 64K, 128K, or 256K";
+    }
     return {};
 }
 

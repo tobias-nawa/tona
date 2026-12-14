@@ -212,6 +212,11 @@ void test_usage_and_unknown_commands() {
     EXPECT(unknown.code == 2 && has(unknown.err, "tona: unknown command 'frobnicate'") && has(unknown.err, "tona app"));
     const Result bad = rig.run("--bogus");
     EXPECT(bad.code == 2 && has(bad.err, "Usage: tona") && has(bad.err, "tona app"));
+    for (const char* url_args :
+         {"--url ftp://127.0.0.1:8662", "top --url ftp://127.0.0.1:8662", "--url http://", "--url 127.0.0.1:8662"}) {
+        const Result bad_url = rig.run(url_args);
+        EXPECT(bad_url.code == 2 && has(bad_url.err, "invalid --url"));
+    }
     const Result help = rig.run("help");
     EXPECT(help.code == 0 && has(help.out, "tona app") && has(help.out, "tona setup") &&
            has(help.out, "tona uninstall"));

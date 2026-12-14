@@ -17,7 +17,9 @@
 #include "client/env.h"
 #include "client/settings.h"
 #include "client/tests/client_testkit.h"
+#include "core/context_plan.h"
 #include "core/hw.h"
+#include "core/module.h"
 #include "core/room.h"
 #include "core/sys.h"
 
@@ -220,6 +222,56 @@ void test_save_settings_creates_missing_api_key() {
     fs::remove_all(blocker);
 }
 
+void test_mac_context_32k_and_auto_rejection() {
+    tona::install::Hardware mac;
+    mac.os = "macos";
+    mac.cpu = "Apple M1 Max";
+    mac.ram_total = 32ULL * 1024 * 1024 * 1024;
+    tona::install::Gpu gpu;
+    gpu.vendor = "Apple";
+    gpu.name = "Apple M1 Max";
+    gpu.vram_total = 26800000000LL;
+    mac.gpus.push_back(gpu);
+
+    const tona::install::Module& metal = tona::install::metal_apple_module();
+    Config c;
+    c.s = metal.recommend(mac);
+    c.resolve = [&metal](tona::install::Settings& s) { tona::install::resolve_context(&metal, s); };
+    EXPECT(c.s.ctx == 32768 && !c.s.ctx_auto);
+    EXPECT(get_value(c, "context") == "32K");
+
+    // Step up to 64K and restore 32K cleanly via both step_value and set_value
+    const SettingSpec& ctx_spec = *find_setting("context");
+    EXPECT(step_value(c, ctx_spec, 1) == "64K");
+    EXPECT(set_value(c, "context", "64K").empty() && c.s.ctx == 65536 && !c.s.ctx_auto);
+    EXPECT(step_value(c, ctx_spec, -1) == "32K");
+    EXPECT(set_value(c, "context", "32K").empty() && c.s.ctx == 32768 && !c.s.ctx_auto);
+    EXPECT(get_value(c, "context") == "32K");
+
+    // Setting context=auto when auto_context is false returns an explicit error and preserves state
+    const std::string err = set_value(c, "context", "auto");
+    EXPECT(!err.empty() && has(err, "auto is not supported") && has(err, "32K"));
+    EXPECT(c.s.ctx == 32768 && !c.s.ctx_auto);
+
+    // Same rejection through `tona config set context auto` without writing tona.conf
+    TempDir dir("settings-mac-ctx");
+    fs::create_directories(dir.path() / "work");
+    const Env env = Env::for_checkout(dir.path().string());
+    EXPECT(save_settings(env, c.s).empty());
+    Services svc;
+    svc.resolve = c.resolve;
+    svc.status = [] { return parse_status({}, false, "refused"); };
+    std::ostringstream out, err_out;
+    Io io{&out, &err_out, nullptr};
+    EXPECT(run_command({"config", "set", "context", "auto"}, env, svc, io) == kExitUsage);
+    EXPECT(has(err_out.str(), "auto is not supported"));
+    const tona::install::Settings after = load_settings(env);
+    EXPECT(after.ctx == 32768 && !after.ctx_auto);
+    EXPECT(run_command({"config", "set", "context", "64K"}, env, svc, io) == kExitOk);
+    EXPECT(run_command({"config", "set", "context", "32K"}, env, svc, io) == kExitOk);
+    EXPECT(load_settings(env).ctx == 32768 && !load_settings(env).ctx_auto);
+}
+
 }  // namespace
 
 int main() {
@@ -228,5 +280,6 @@ int main() {
         test_models_get_downloads_when_drafter_missing();
         test_settings_rejects_nan_and_inf();
         test_save_settings_creates_missing_api_key();
+        test_mac_context_32k_and_auto_rejection();
     });
 }

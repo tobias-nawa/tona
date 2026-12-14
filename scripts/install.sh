@@ -2,8 +2,8 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
 # Downloads Tona for Linux (x86-64, including experimental WSL2) or macOS (Apple silicon) into a temporary directory,
-# verifies the SHA-256 checksum (and macOS code signature), runs the guided setup (`tona`), and removes the temporary
-# directory on exit. All setup logic lives in the signed `tona` binary.
+# verifies the SHA-256 checksum (and macOS code signature), runs the guided setup (`tona setup`), and removes the
+# temporary directory on exit. All setup logic lives in the signed `tona` binary.
 set -eu
 
 nl='
@@ -184,8 +184,12 @@ fi
 
 chmod 0755 "$bin"
 
+if [ "${1:-}" = "setup" ]; then
+    shift
+fi
+
 if [ ! -t 0 ] && (exec </dev/tty) 2>/dev/null; then
-    "$bin" "$@" </dev/tty
+    "$bin" setup "$@" </dev/tty
 else
-    "$bin" "$@"
+    "$bin" setup "$@"
 fi

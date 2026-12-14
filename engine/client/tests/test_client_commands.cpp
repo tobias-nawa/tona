@@ -200,7 +200,7 @@ void test_config_keeps_other_lines() {
     EXPECT(r.run({"config", "set", "agents", "5"}) == kExitUsage &&
            r.run({"config", "set", "agents", "0"}) == kExitUsage);
     EXPECT(r.run({"config", "set", "context", "1M"}) == kExitUsage &&
-           has(r.err.str(), "auto|64K|128K|256K"));  // below the table's minimum
+           has(r.err.str(), "auto|32K|64K|128K|256K"));  // below the table's minimum
     EXPECT(r.run({"config", "set", "nope", "1"}) == kExitUsage && r.run({"config", "get", "nope"}) == kExitUsage);
     EXPECT(r.run({"config", "list"}) == kExitOk && has(r.out.str(), "priority=work") &&
            has(r.out.str(), "context=128K") && has(r.out.str(), "agents=2"));

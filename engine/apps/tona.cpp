@@ -102,6 +102,10 @@ int run_center(const std::vector<std::string>& args, const Env& env, bool autost
         else
             return std::fputs(kUsage, stderr), 2;
     }
+    if (!is_http_url(opts.url)) {
+        std::cerr << "tona: invalid --url '" << opts.url << "' (expected http:// or https:// URL with a host)\n";
+        return 2;
+    }
     if (!has_terminal()) return run_screenless({"status"}, env);  // no screen: the text
     return Center(env, opts).run();
 }

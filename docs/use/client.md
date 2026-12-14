@@ -61,7 +61,7 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | `tona models [--task ID] [--json]` | the offer with its state: `loaded`, `installed`, `to_download`, `coming` (a task without a model is one `coming` row, exit 0; `--json` has `status` and `coming_note`) |
 | `tona use <model> [--yes] [--no-restart]` | switch the active model live via `POST /admin/switch` and persist it in settings; falls back to restart when context or agents change or live switch is unavailable (with running conversations it asks or needs `--yes`) |
 | `tona config get <key>`, `set <key> <value>`, `list` | the settings table; values are checked |
-| `tona config set agents <1-4>`, `set context <auto\|64K\|128K\|256K>` | restart the server like `use` (`--yes`, `--no-restart`) |
+| `tona config set agents <1-4>`, `set context <auto\|32K\|64K\|128K\|256K>` | restart the server like `use` (`--yes`, `--no-restart`) |
 | `tona doctor [--json]` | one line per check, `ok` or `warn` with the fix: programs, toolchain, model files, expert profile, key, port, service, RAM and VRAM limits |
 | `tona detect [--model FILE] [--first N] [--json] <file\|->...` | check whether a text carries the Tona mark and print score, token count, false-positive rate, and verdict ([text-mark.md](text-mark.md)) |
 | `tona transcribe <file\|-> [--model ID] [--language CODE] [--format text\|json\|verbose_json\|srt\|vtt] [--diarize] [--max-speakers N] [--out FILE]` | send an audio file to `POST /v1/audio/transcriptions` on the local server and print or save the transcript (built-in WAV, MP3, FLAC, OGG Vorbis, and OGG Opus on all platforms, plus native M4A/AAC/MP4 on macOS and Windows; `--diarize` adds speaker labels) |

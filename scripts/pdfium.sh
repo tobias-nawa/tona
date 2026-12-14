@@ -60,8 +60,21 @@ if [ ! -f "$root/$lib_rel" ]; then
     mkdir "$tmp/root"
     tar -xzf "$tmp/$asset" -C "$tmp/root"
     mkdir -p "$(dirname "$root")"
-    # Another call may have finished first; its copy is as good as this one
-    [ -e "$root" ] || mv "$tmp/root" "$root"
+    lock="$root.lock"
+    # mkdir is atomic: one call wins and renames its unpacked tree into place, the others wait for it. A plain
+    # "test, then mv" lets two builds both pass the test, and the second mv goes into $root/root or fails.
+    if mkdir "$lock" 2>/dev/null; then
+        trap 'rmdir "$lock" 2>/dev/null || true; rm -rf "$tmp"' EXIT
+        if [ ! -e "$root" ]; then
+            mv "$tmp/root" "$root"
+        fi
+        rmdir "$lock" 2>/dev/null || true
+    else
+        for _ in $(seq 1 120); do
+            [ -f "$root/$lib_rel" ] && break
+            sleep 1
+        done
+    fi
     [ -f "$root/$lib_rel" ] || die "$root is incomplete: remove it and run again"
 fi
 
