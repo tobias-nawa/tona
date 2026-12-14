@@ -57,6 +57,22 @@ def test_rule1_template_expr_preserves_line_numbers():
     assert "app/web/js/view.js:3:" in problems[0]
 
 
+def test_scanner_division_keywords_escapes_braces_comments_and_non_aria():
+    safe = """\
+function check(a, b) {
+  const ratio = a / b;
+  const grouped = (a) / 2;
+  const tpl = `escaped \\` quote ${(() => { const o = {k: 1}; return o.k; })()}`;
+  btn.setAttribute("data-id", "Save changes");
+  btn.setAttribute("aria-label", t("ok"));
+  return /innerHTML/g;
+}
+"""
+    assert webui_safety.check_file("app/web/js/safe.js", safe) == []
+    with_comment = 'el.textContent = /* inline */ "Save changes";\n'
+    assert len(webui_safety.check_file("app/web/js/view.js", with_comment)) == 1
+
+
 @pytest.mark.parametrize(
     "src",
     [

@@ -90,13 +90,17 @@ def run(p):
     return t["predicted_n"], t["predicted_ms"] / 1000, t.get("draft_n", 0), t.get("draft_n_accepted", 0)
 
 
-for name, ps in (("Code", CODE), ("Text", TEXT)):
-    n = s = dn = da = 0
-    per = []
-    for p in ps:
-        a, b, c, d = run(p)
-        n, s, dn, da = n + a, s + b, dn + c, da + d
-        per.append(a / b)
-    # verify passes ~ tokens - accepted drafts (one target token per pass)
-    acc = f", {n / max(n - da, 1):.2f} tokens per pass, {da}/{dn} drafts accepted" if dn else ""
-    print(f"{name}: {n} Tokens in {s:.1f} s = {n / s:.1f} tok/s decode (per prompt {min(per):.0f}-{max(per):.0f}){acc}")
+if __name__ == "__main__":
+    for name, ps in (("Code", CODE), ("Text", TEXT)):
+        n = s = dn = da = 0
+        per = []
+        for p in ps:
+            a, b, c, d = run(p)
+            n, s, dn, da = n + a, s + b, dn + c, da + d
+            per.append(a / b)
+        # verify passes ~ tokens - accepted drafts (one target token per pass)
+        acc = f", {n / max(n - da, 1):.2f} tokens per pass, {da}/{dn} drafts accepted" if dn else ""
+        print(
+            f"{name}: {n} Tokens in {s:.1f} s = {n / s:.1f} tok/s decode "
+            f"(per prompt {min(per):.0f}-{max(per):.0f}){acc}"
+        )

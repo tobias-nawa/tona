@@ -121,3 +121,32 @@ def test_main_dry_run_and_validation(
     monkeypatch.delenv("PLAY_ACCESS_TOKEN", raising=False)
     assert play.main(["--package", "com.tobiasnawa.tona.mobile", "--aab", str(aab)]) == 1
     assert "PLAY_ACCESS_TOKEN is empty" in capsys.readouterr().err
+
+
+def test_redirect_handler_and_open_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    import urllib.request
+
+    handler = play._SameOriginAuthRedirectHandler()
+    req = urllib.request.Request(
+        "https://androidpublisher.googleapis.com/upload",
+        headers={"Authorization": "Bearer tok", "Cookie": "sid=1"},
+    )
+    same = handler.redirect_request(req, None, 302, "Found", {}, "https://androidpublisher.googleapis.com:443/next")
+    assert same is not None and same.get_header("Authorization") == "Bearer tok"
+
+    cross = handler.redirect_request(req, None, 302, "Found", {}, "https://evil.example/next")
+    assert cross is not None
+    assert "authorization" not in {k.lower() for k in (*cross.headers, *cross.unredirected_hdrs)}
+    assert "cookie" not in {k.lower() for k in (*cross.headers, *cross.unredirected_hdrs)}
+
+    with pytest.raises(urllib.error.HTTPError, match="refused redirect"):
+        handler.redirect_request(req, None, 302, "Found", {}, "http://androidpublisher.googleapis.com/next")
+
+    class _FakeOpener:
+        def open(self, r: urllib.request.Request, timeout: int = 0) -> _FakeResponse:
+            assert r is req and timeout == 12
+            return _FakeResponse({"ok": True})
+
+    monkeypatch.setattr(play.urllib.request, "build_opener", lambda *h: _FakeOpener())
+    with play._open_url(req, timeout=12) as resp:
+        assert json.loads(resp.read().decode("utf-8")) == {"ok": True}

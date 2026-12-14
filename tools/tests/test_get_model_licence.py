@@ -173,6 +173,25 @@ def test_https_downgrade_or_non_http_redirect_is_refused(target):
         handler.redirect_request(req, None, 302, "Found", {}, target)
 
 
+def test_invalid_redirect_url_and_safe_opener(monkeypatch):
+    handler = get_model._SameOriginAuthRedirectHandler()
+    req = urllib.request.Request("https://huggingface.co/org/m/f.gguf")
+    with pytest.raises(urllib.error.HTTPError, match="invalid redirect URL"):
+        handler.redirect_request(req, None, 302, "Found", {}, "https://huggingface.co:badport/f.gguf")
+
+    opener = get_model._safe_opener()
+    assert any(isinstance(h, get_model._SameOriginAuthRedirectHandler) for h in opener.handlers)
+
+    class _FakeOpener:
+        def open(self, r, timeout=0):
+            assert r is req and timeout == 15
+            return Reply(b"ok")
+
+    monkeypatch.setattr(get_model, "_safe_opener", _FakeOpener)
+    with get_model._open_url(req, timeout=15) as resp:
+        assert resp.read() == b"ok"
+
+
 def test_download_sha256_mismatch_removes_part_and_never_touches_dest(tmp_path, monkeypatch):
     url = "https://huggingface.co/org/m/resolve/rev/f.gguf"
     payload = b"corrupted model bytes"

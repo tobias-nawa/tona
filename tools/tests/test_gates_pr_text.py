@@ -218,3 +218,32 @@ def test_change_type_none_may_omit_models_section():
 def test_engine_change_type_still_requires_models_section():
     body = "## What and why\n\nFaster kernel.\n\nChange type: technique\n\n## AI use\n\nAI use: none\n"
     assert any("`## Models` is missing" in p for p in pr_text.check(body))
+
+
+def test_redirect_handler_and_open_url(monkeypatch):
+    import urllib.request
+
+    handler = pr_text._SameOriginAuthRedirectHandler()
+    req = urllib.request.Request(
+        "https://api.github.com/repos/o/r/issues/1",
+        headers={"Authorization": "Bearer gh-tok", "Cookie": "sid=1"},
+    )
+    same = handler.redirect_request(req, None, 302, "Found", {}, "https://api.github.com:443/repos/o/r/issues/2")
+    assert same is not None and same.get_header("Authorization") == "Bearer gh-tok"
+
+    cross = handler.redirect_request(req, None, 302, "Found", {}, "https://other.example/issues/2")
+    assert cross is not None
+    assert "authorization" not in {k.lower() for k in (*cross.headers, *cross.unredirected_hdrs)}
+    assert "cookie" not in {k.lower() for k in (*cross.headers, *cross.unredirected_hdrs)}
+
+    with pytest.raises(urllib.error.HTTPError, match="refused redirect"):
+        handler.redirect_request(req, None, 302, "Found", {}, "http://api.github.com/repos/o/r/issues/2")
+
+    class _FakeOpener:
+        def open(self, r, timeout=0):
+            assert r is req and timeout == 7
+            return Response(["accepted"])
+
+    monkeypatch.setattr(pr_text.urllib.request, "build_opener", lambda *h: _FakeOpener())
+    with pr_text._open_url(req, timeout=7) as resp:
+        assert json.load(resp)["labels"] == [{"name": "accepted"}]
