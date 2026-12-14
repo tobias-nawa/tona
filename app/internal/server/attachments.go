@@ -55,18 +55,15 @@ var allowedImageMimes = map[string]bool{
 	"image/webp": true,
 }
 
-func validateAttachments(items []rawAttachment, srcStore *sources.Store, chatID string) (validatedAttachments, error) {
+func validateAttachments(items []rawAttachment, srcStore *sources.Store, chatID, msgScope string) (validatedAttachments, error) {
 	if len(items) > maxAttachments {
 		return validatedAttachments{}, fmt.Errorf("at most %d attachments per message", maxAttachments)
 	}
 	var out validatedAttachments
 	for _, it := range items {
-		scope, err := chats.NormalizeScope(it.Scope)
+		scope, err := effectiveAttachmentScope(it, msgScope)
 		if err != nil {
-			return validatedAttachments{}, errors.New("attachment scope must be shared or local")
-		}
-		if scope == chats.ScopeShared {
-			scope = ""
+			return validatedAttachments{}, err
 		}
 		switch it.Kind {
 		case "image":
@@ -94,6 +91,32 @@ func validateAttachments(items []rawAttachment, srcStore *sources.Store, chatID 
 		}
 	}
 	return out, nil
+}
+
+func isInlineAttachment(it rawAttachment) bool {
+	switch it.Kind {
+	case "text":
+		return strings.TrimSpace(it.SourceID) == ""
+	case "image":
+		return strings.TrimSpace(it.DataURL) != "" || strings.TrimSpace(it.SourceID) == ""
+	default:
+		return false
+	}
+}
+
+func effectiveAttachmentScope(it rawAttachment, msgScope string) (string, error) {
+	scope, err := chats.NormalizeScope(it.Scope)
+	if err != nil {
+		return "", errors.New("attachment scope must be shared or local")
+	}
+	if scope == chats.ScopeShared {
+		scope = ""
+	}
+	// Newly uploaded inline content inherits local scope from a local turn without downgrading referenced shared sources.
+	if scope == "" && msgScope == chats.ScopeLocal && isInlineAttachment(it) {
+		return chats.ScopeLocal, nil
+	}
+	return scope, nil
 }
 
 type sourceValidator func(rawAttachment, *sources.Store, string) (chats.Attachment, string, error)

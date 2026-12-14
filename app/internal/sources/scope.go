@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: MIT
 package sources
 
-import "strings"
+import (
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+)
 
 // Scope values for per-source isolation (#606).
 const (
@@ -122,4 +128,90 @@ func (s *Store) PeekText(id string) (string, error) {
 		return "", ErrNotFound
 	}
 	return s.readText(id)
+}
+
+type addRequest struct {
+	name, kind, origin string
+	r                  io.Reader
+	scope, owner       string
+}
+
+// AddScoped stores an upload with an initial scope ("shared" or "local") and optional owner atomically,
+// so a local source is never visible as shared or indexed in shared search.
+func (s *Store) AddScoped(name, kind, origin string, r io.Reader, scope, owner string) (Source, error) {
+	return s.addWithScope(context.Background(), addRequest{
+		name: name, kind: kind, origin: origin, r: r, scope: scope, owner: owner,
+	})
+}
+
+func normalizeInitialScope(rawScope, rawOwner string) (string, string, error) {
+	if strings.TrimSpace(rawScope) == "" {
+		return "", "", nil
+	}
+	norm, err := NormalizeScope(rawScope)
+	if err != nil {
+		return "", "", err
+	}
+	if norm == ScopeLocal {
+		return ScopeLocal, strings.TrimSpace(rawOwner), nil
+	}
+	return "", "", nil
+}
+
+func readUploadBytes(r io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, MaxFileBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > MaxFileBytes {
+		return nil, ErrTooLarge
+	}
+	return data, nil
+}
+
+func (s *Store) addWithScope(ctx context.Context, req addRequest) (Source, error) {
+	scope, owner, err := normalizeInitialScope(req.scope, req.owner)
+	if err != nil {
+		return Source{}, err
+	}
+	name, err := CleanName(req.name)
+	if err != nil {
+		return Source{}, err
+	}
+	s.mu.Lock()
+	full := len(s.metas) >= s.max
+	transcriber, parser := s.Transcriber, s.Parser
+	s.mu.Unlock()
+	if full {
+		return Source{}, ErrFull
+	}
+	data, err := readUploadBytes(req.r)
+	if err != nil {
+		return Source{}, err
+	}
+	id, err := newID()
+	if err != nil {
+		return Source{}, err
+	}
+	text, pages, hasText, err := extractSourceText(ctx, name, data, transcriber, parser)
+	if err != nil {
+		return Source{}, err
+	}
+	if err := s.writeFiles(id, data, text, hasText); err != nil {
+		_ = os.RemoveAll(filepath.Join(s.dir, id))
+		return Source{}, err
+	}
+	draft := Source{
+		ID: id, Name: name, Kind: req.kind, Origin: req.origin, Size: int64(len(data)),
+		Pages: pages, HasText: hasText, Scope: scope, ScopeOwner: owner,
+	}
+	src, idx, err := s.commitAdded(draft)
+	if err != nil {
+		_ = os.RemoveAll(filepath.Join(s.dir, id))
+		return Source{}, err
+	}
+	if hasText && idx != nil && !src.IsLocal() {
+		_ = idx.Put(id, name, text) // the index catches up later (#48); a failure does not lose the source
+	}
+	return src, nil
 }

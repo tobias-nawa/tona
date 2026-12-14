@@ -49,12 +49,18 @@ def test_scope_lock_toggles_and_isolation(env) -> None:
     expect(sent_lock.get_attribute("aria-pressed") == "true", "sent attachment chip stays local")
     expect(sent_lock.get_attribute("title") == "Remembered in this chat only", "sent chip active title")
 
-    # Lock assistant message row and verify persistence + global search exclusion.
+    # Assistant reply to a local-attachment turn automatically inherits local-only scope and stays toggleable.
     asst_lock = page.locator("li.msg.assistant .msg-act-scope").last
-    expect(asst_lock.get_attribute("aria-pressed") == "false", "assistant message starts shared")
-    asst_lock.click()
-    wait_until(lambda: asst_lock.get_attribute("aria-pressed") == "true", "assistant message locked")
+    expect(
+        asst_lock.get_attribute("aria-pressed") == "true",
+        "assistant reply to local attachment inherits local scope",
+    )
     expect("This chat only" in asst_lock.inner_text(), "locked message shows This chat only label")
+    asst_lock.click()
+    wait_until(lambda: asst_lock.get_attribute("aria-pressed") == "false", "assistant message unlocked to shared")
+    asst_lock.click()
+    wait_until(lambda: asst_lock.get_attribute("aria-pressed") == "true", "assistant message re-locked")
+    expect("This chat only" in asst_lock.inner_text(), "re-locked message shows This chat only label")
 
     hits = page.evaluate(
         "async () => (await (await fetch('/api/search?q=quokka', {headers:{'X-Tona-App':'1'}})).json()).hits"

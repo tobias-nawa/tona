@@ -46,7 +46,7 @@ func (s *api) decodeSendMessage(w http.ResponseWriter, r *http.Request) (sendMes
 		writeError(w, http.StatusBadRequest, "bad_scope", "Scope must be shared or local.")
 		return sendMessageReq{}, false
 	}
-	att, err := validateAttachments(body.Attachments, s.cfg.Sources, r.PathValue("id"))
+	att, err := validateAttachments(body.Attachments, s.cfg.Sources, r.PathValue("id"), scope)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_attachment", err.Error())
 		return sendMessageReq{}, false
@@ -110,7 +110,7 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer.Time = now()
-	if req.scope == chats.ScopeLocal {
+	if isLocalTurn(req.scope, msgScope, req.att.meta) {
 		answer.Scope = chats.ScopeLocal
 	}
 	if isEmptyAnswer(answer) {
@@ -130,6 +130,19 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 
 func isEmptyAnswer(m chats.Message) bool {
 	return m.Content == "" && m.Reasoning == "" && len(m.Ran) == 0 && len(m.Citations) == 0
+}
+
+func hasLocalAttachment(atts []chats.Attachment) bool {
+	for _, att := range atts {
+		if att.Scope == chats.ScopeLocal {
+			return true
+		}
+	}
+	return false
+}
+
+func isLocalTurn(reqScope, msgScope string, atts []chats.Attachment) bool {
+	return reqScope == chats.ScopeLocal || msgScope == chats.ScopeLocal || hasLocalAttachment(atts)
 }
 
 func storedUserContent(content string, atts []chats.Attachment, reqScope string) (stored, scope string) {

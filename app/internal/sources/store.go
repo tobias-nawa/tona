@@ -183,46 +183,7 @@ func (s *Store) Add(name, kind, origin string, r io.Reader) (Source, error) {
 
 // AddContext stores an upload with request context for optional audio transcription and returns its metadata.
 func (s *Store) AddContext(ctx context.Context, name, kind, origin string, r io.Reader) (Source, error) {
-	name, err := CleanName(name)
-	if err != nil {
-		return Source{}, err
-	}
-	s.mu.Lock()
-	full := len(s.metas) >= s.max
-	transcriber, parser := s.Transcriber, s.Parser
-	s.mu.Unlock()
-	if full {
-		return Source{}, ErrFull
-	}
-	data, err := io.ReadAll(io.LimitReader(r, MaxFileBytes+1))
-	if err != nil {
-		return Source{}, err
-	}
-	if len(data) > MaxFileBytes {
-		return Source{}, ErrTooLarge
-	}
-	id, err := newID()
-	if err != nil {
-		return Source{}, err
-	}
-	text, pages, hasText, err := extractSourceText(ctx, name, data, transcriber, parser)
-	if err != nil {
-		return Source{}, err
-	}
-	if err := s.writeFiles(id, data, text, hasText); err != nil {
-		_ = os.RemoveAll(filepath.Join(s.dir, id))
-		return Source{}, err
-	}
-	draft := Source{ID: id, Name: name, Kind: kind, Origin: origin, Size: int64(len(data)), Pages: pages, HasText: hasText}
-	src, idx, err := s.commitAdded(draft)
-	if err != nil {
-		_ = os.RemoveAll(filepath.Join(s.dir, id))
-		return Source{}, err
-	}
-	if hasText && idx != nil {
-		_ = idx.Put(id, name, text) // the index catches up later (#48); a failure does not lose the source
-	}
-	return src, nil
+	return s.addWithScope(ctx, addRequest{name: name, kind: kind, origin: origin, r: r})
 }
 
 func (s *Store) commitAdded(src Source) (Source, Index, error) {
