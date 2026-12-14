@@ -157,7 +157,7 @@ export class Sources {
       this.selected = id;
       this.show1(src, text);
       this.draw();
-      this.screen("source");
+      if ($("app")?.dataset.section === "sources") this.screen("source");
     } catch (err) {
       if (seq !== this.pickSeq) return;
       this.notice(err.message || String(err));
@@ -276,7 +276,7 @@ export class Sources {
         this.srcText = null;
         $("src-body").hidden = true;
         $("src-welcome").hidden = false;
-        this.screen("sources");
+        if ($("app")?.dataset.section === "sources") this.screen("sources");
       }
       await this.load();
     });

@@ -49,18 +49,37 @@ export class Canvas {
     $("wgt-history")?.addEventListener("close", () => { this.historySeq += 1; });
   }
 
-  async open(chat, title) {
+  async fetch(chat, signal) {
+    if (!chat) return { widgets: [], deleted: [], err: "" };
+    try {
+      const res = await api.list(chat, signal);
+      return { widgets: res.widgets, deleted: res.deleted, err: "" };
+    } catch (err) {
+      if (err?.name === "AbortError") throw err;
+      return { widgets: [], deleted: [], err: err.message || String(err) };
+    }
+  }
+
+  apply(chat, title, state = null) {
     this.reloadSeq += 1;
     this.historySeq += 1;
     this.chat = chat;
     this.title = title || t("nav.canvas");
+    this.widgets = state?.widgets || [];
+    this.deleted = state?.deleted || [];
+    this.notice(state?.err || "");
+    this.draw();
+  }
+
+  async open(chat, title, signal) {
     if (!chat) {
-      this.widgets = [];
-      this.deleted = [];
-      this.draw();
+      this.apply(null, "");
       return;
     }
-    await this.reload();
+    const seq = ++this.reloadSeq;
+    const state = await this.fetch(chat, signal);
+    if (seq !== this.reloadSeq) return;
+    this.apply(chat, title, state);
   }
 
   setTitle(title) {
@@ -139,12 +158,8 @@ export class Canvas {
       ["Edit", () => this.openEditor(w)],
       ["History", () => this.openHistory(w)],
     ];
-    if (i > 0) {
-      actions.push(["Up", () => this.move(w, i - 1)]);
-    }
-    if (!last) {
-      actions.push(["Down", () => this.move(w, i + 1)]);
-    }
+    if (i > 0) actions.push(["Up", () => this.move(w, i - 1)]);
+    if (!last) actions.push(["Down", () => this.move(w, i + 1)]);
     actions.push(["Delete", () => this.remove(w)]);
     const chartHandlers = {
       onExportSVG: (wgt) => this.exportChart(wgt, "svg"),
@@ -168,23 +183,15 @@ export class Canvas {
 
   focusCalculatorInput(widgetId, selectText = false) {
     const input = this.activeRoot()?.querySelector(`.widget[data-id="${widgetId}"] .calc-input`);
-    if (!input) {
-      return;
-    }
+    if (!input) return;
     input.scrollIntoView({ block: "nearest" });
     input.focus();
-    if (selectText && input.value) {
-      input.select();
-    }
+    if (selectText && input.value) input.select();
   }
 
   async openCalculator() {
-    if (!this.chat) {
-      return;
-    }
-    if (!$("canvas-sheet").open) {
-      this.cb.onOpen?.();
-    }
+    if (!this.chat) return;
+    if (!$("canvas-sheet").open) this.cb.onOpen?.();
     const existing = this.widgets.find((w) => w.type === "calculator");
     if (existing) {
       this.focusCalculatorInput(existing.id, false);
@@ -220,12 +227,8 @@ export class Canvas {
   }
 
   async addClockWidget() {
-    if (!this.chat) {
-      return;
-    }
-    if (!$("canvas-sheet").open) {
-      this.cb.onOpen?.();
-    }
+    if (!this.chat) return;
+    if (!$("canvas-sheet").open) this.cb.onOpen?.();
     await this.act(async () => {
       await api.add(this.chat, {
         type: "clock",
@@ -275,9 +278,7 @@ export class Canvas {
   }
 
   jump(seconds, source) {
-    if (!$("canvas-sheet").open) {
-      this.cb.onOpen?.();
-    }
+    if (!$("canvas-sheet").open) this.cb.onOpen?.();
     const root = $("canvas-sheet").open ? $("canvas-sheet") : document.querySelector(".canvas");
     const players = [...root.querySelectorAll("audio")];
     const audio = players.find((a) => source && a.dataset.source === source) || players[0];
@@ -343,19 +344,13 @@ export class Canvas {
     const want = type === "image" ? IMAGE : AUDIO;
     try {
       const { sources } = await sourcesApi.list("", "");
-      if (seq !== this.sourceSeq || $("wgt-type").value !== type) {
-        return;
-      }
+      if (seq !== this.sourceSeq || $("wgt-type").value !== type) return;
       const options = sources.filter((s) => want.test(s.name)).map((s) => new Option(s.name, s.id));
       const none = new Option(t(type === "transcript" ? "canvas.no_audio" : "canvas.choose_file"), "");
       select.replaceChildren(none, ...options);
-      if (this.editing && this.editing.content.source) {
-        select.value = this.editing.content.source;
-      }
+      if (this.editing && this.editing.content.source) select.value = this.editing.content.source;
     } catch (err) {
-      if (seq !== this.sourceSeq || $("wgt-type").value !== type) {
-        return;
-      }
+      if (seq !== this.sourceSeq || $("wgt-type").value !== type) return;
       $("wgt-error").textContent = err.message;
       $("wgt-error").hidden = false;
     }

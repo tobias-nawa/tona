@@ -74,13 +74,25 @@ function applyTodoAskEvent(st, entry, coalescer, name, data) {
   }
 }
 
+function finishAbortedTodoAsk(st, entry, coalescer) {
+  entry.pending = false;
+  entry.error = !st.acc;
+  if (!st.acc) {
+    entry.a = tr("notes.chat_stopped");
+  }
+  coalescer.flushNow();
+}
+
 export async function streamTodoAsk(run, signal, entry, coalescer) {
   const st = { acc: "", done: false, errored: false };
   try {
     await run((name, data) => {
       if (!signal.aborted) applyTodoAskEvent(st, entry, coalescer, name, data);
     });
-    if (signal.aborted) return;
+    if (signal.aborted) {
+      finishAbortedTodoAsk(st, entry, coalescer);
+      return;
+    }
     entry.pending = false;
     if (!st.done && !st.errored && !st.acc) {
       entry.a = tr("todos.error_engine");
@@ -89,7 +101,10 @@ export async function streamTodoAsk(run, signal, entry, coalescer) {
     coalescer.flushNow();
   } catch (err) {
     coalescer.cancel();
-    if (err?.name === "AbortError" || signal.aborted) return;
+    if (err?.name === "AbortError" || signal.aborted) {
+      finishAbortedTodoAsk(st, entry, coalescer);
+      return;
+    }
     entry.pending = false;
     entry.error = true;
     entry.a = st.acc || err?.message || tr("todos.error_engine");
@@ -322,6 +337,7 @@ export class TodoDetail {
     const history = todoChatHistory(this.chats.get(todoId));
     const entry = { q, a: tr("common.thinking"), pending: true, error: false };
     const list = [...(this.chats.get(todoId) || []), entry];
+    const entryIdx = list.length - 1;
     this.chats.set(todoId, list);
     this.renderChat(todoId);
     const host = $("todo-chat-thread");
@@ -332,7 +348,7 @@ export class TodoDetail {
     this.askAbort = ac;
     const coalescer = createStreamCoalescer(() => {
       if (this.current?.id !== todoId) return;
-      const target = ansEl?.isConnected ? ansEl : host.lastElementChild;
+      const target = ansEl?.isConnected ? ansEl : host.querySelectorAll(".todo-chat-a")[entryIdx];
       if (target) {
         target.textContent = entry.a;
         host.scrollTop = host.scrollHeight;

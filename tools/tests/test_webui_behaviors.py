@@ -330,11 +330,14 @@ assert.equal(silentEntry.pending, false);
 const abortedAc = new AbortController();
 abortedAc.abort();
 const abortedEntry = { q: "Q3", a: "Thinking...", pending: true, error: false };
+const c3 = mkCoalescer();
 await streamTodoAsk(async (onEv) => {
   onEv("error", { message: "late error" });
-}, abortedAc.signal, abortedEntry, mkCoalescer());
-assert.equal(abortedEntry.a, "Thinking...", "aborted stream must ignore late error frame");
-assert.equal(abortedEntry.pending, true);
+}, abortedAc.signal, abortedEntry, c3);
+assert.equal(abortedEntry.a, "notes.chat_stopped", "aborted stream must settle stopped label and ignore late error");
+assert.equal(abortedEntry.pending, false);
+assert.equal(abortedEntry.error, true);
+assert.ok(c3.flushes >= 1);
 
 const okEntry = { q: "Q4", a: "Done!", pending: false, error: false };
 assert.deepEqual(todoChatHistory([errEntry, silentEntry, abortedEntry, okEntry]), [

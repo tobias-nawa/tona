@@ -259,11 +259,19 @@ export class NotesHistory {
   }
 
   async open() {
+    const seq = ++this.reqSeq;
+    const startPath = this.pagePath;
     if (!(await this.cb.settle())) {
+      return;
+    }
+    if (seq !== this.reqSeq || this.pagePath !== startPath) {
       return;
     }
     if (this.cb.refreshVersions) {
       await this.cb.refreshVersions();
+      if (seq !== this.reqSeq || this.pagePath !== startPath) {
+        return;
+      }
     }
     this.cb.exitEdit();
     this.active = true;
@@ -273,15 +281,22 @@ export class NotesHistory {
     $("note-history-bar").hidden = false;
     $("note-versions-open").setAttribute("aria-expanded", "true");
     await this.showIndex(this.index);
+    if (!this.active || this.pagePath !== startPath) {
+      return;
+    }
     const focusEl = total > 1 ? $("note-history-slider") : $("note-history-done");
     focusEl.focus();
   }
 
-  close(restoreView = true) {
+  close(restoreView = true, nextPath = null) {
     const wasActive = this.active;
     this.active = false;
     this.showDiff = false;
     this.reqSeq += 1;
+    if (nextPath !== null && nextPath !== this.pagePath) {
+      this.pagePath = nextPath;
+      this.cache.clear();
+    }
     $("note-history-bar").hidden = true;
     $("note-versions-open").setAttribute("aria-expanded", "false");
     $("note-history-diff").setAttribute("aria-pressed", "false");

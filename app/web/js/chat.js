@@ -361,7 +361,7 @@ export class ChatView {
         await this.cb.reload(id);
       }
     }
-    await this.afterStream(id, sendNow, manualStop, state.keepCard);
+    await this.afterStream(id, sendNow, manualStop, state.keepCard, state.errored);
   }
 
   replaceFinishedAnswer(state) {
@@ -377,8 +377,8 @@ export class ChatView {
     this.scroll();
   }
 
-  async afterStream(id, sendNow, manualStop, keepCard) {
-    if (keepCard || this.activeChatId !== id || !this.queue.hasItems()) return;
+  async afterStream(id, sendNow, manualStop, keepCard, errored = false) {
+    if (keepCard || errored || this.activeChatId !== id || !this.queue.hasItems()) return;
     if (manualStop) {
       if (this.input.value === "") this.cancelQueued();
       return;
@@ -412,6 +412,7 @@ export class ChatView {
     } else if (name === "model_missing" && data?.model) {
       this.showModelCard(state, data.model, data.task || "");
     } else if (name === "error") {
+      state.errored = true;
       this.notice(data.message);
     }
   }
@@ -470,6 +471,7 @@ export class ChatView {
 
   failed(state, err) {
     if (err.name === "AbortError") return;
+    state.errored = true;
     if (err.code === "coding_active") {
       this.dropUnsentUserNode(state, false);
       mountCodingGuard(this, state, err.data || {});

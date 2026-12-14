@@ -143,7 +143,7 @@ export class NotesChat {
     this.pendingText = "";
     this.busy(false);
     try {
-      await api.chatReset();
+      await api.chatReset(this.cb.page?.() || "");
       if (gen !== this.resetGen) {
         return;
       }

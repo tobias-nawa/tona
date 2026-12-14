@@ -455,6 +455,7 @@ export class Todos {
     const history = todoChatHistory(this.listChats);
     const entry = { q, a: tr("common.thinking"), pending: true, error: false };
     this.listChats.push(entry);
+    const entryIdx = this.listChats.length - 1;
     this.renderListChat();
     const host = $("todo-list-chat-thread");
     const ansEl = host.lastElementChild;
@@ -463,8 +464,9 @@ export class Todos {
     const ac = new AbortController();
     this.listAskAbort = ac;
     const coalescer = createStreamCoalescer(() => {
-      if (ansEl?.isConnected) {
-        ansEl.textContent = entry.a;
+      const target = ansEl?.isConnected ? ansEl : host.querySelectorAll(".todo-chat-a")[entryIdx];
+      if (target) {
+        target.textContent = entry.a;
         host.scrollTop = host.scrollHeight;
       }
     });

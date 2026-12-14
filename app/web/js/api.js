@@ -57,7 +57,7 @@ export const notesApi = {
   undo: () => json("POST", "/api/notes/undo", {}),
   untrash: (entry) => json("POST", "/api/notes/trash/restore", { entry }),
   chat: (page = "") => json("GET", page ? `/api/notes/chat?${q({ page })}` : "/api/notes/chat"),
-  chatReset: () => json("POST", "/api/notes/chat/reset", {}),
+  chatReset: (page = "") => json("POST", "/api/notes/chat/reset", page ? { page } : {}),
   chatAnswer: (id, allow) => json("POST", "/api/notes/chat/answer", { id, allow }),
   undoTask: (task) => json("POST", "/api/notes/undo-task", { task }),
   attachSource: (path, source_id) => json("POST", "/api/notes/attach-source", { path, source_id }),
@@ -151,7 +151,7 @@ export const sourcesApi = {
 const cv = (chat, widget = "") => `/api/chats/${sid(chat)}/canvas${widget ? `/${sid(widget)}` : ""}`;
 
 export const canvasApi = {
-  list: (chat) => json("GET", cv(chat)),
+  list: (chat, signal) => json("GET", cv(chat), undefined, signal),
   add: (chat, body) => json("POST", cv(chat), body),
   edit: (chat, widget, body) => json("PUT", cv(chat, widget), body),
   remove: (chat, widget) => json("DELETE", cv(chat, widget)),

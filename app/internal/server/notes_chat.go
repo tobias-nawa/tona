@@ -7,13 +7,17 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/httpx"
+	"github.com/tobias-nawa/tona/app/internal/notes"
 )
 
 // maxNoteChat caps a request to the notes chat: one message of the size of a chat message.
 const maxNoteChat = 64<<10 + 4<<10
+
+var noteChatResetMu sync.Mutex
 
 // noteChatRoutes registers the chat about the notes. The model's functions run here, in the program, against the
 // notes store; the browser only sends the message and the answers to questions.
@@ -77,16 +81,93 @@ func (s *api) noteChatAnswer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) noteChatReset(w http.ResponseWriter, r *http.Request) {
-	var body struct{}
-	if !readJSONMax(w, r, &body, 1<<10) {
+	var body struct {
+		Page string `json:"page"`
+	}
+	if !readJSONMax(w, r, &body, 4<<10) {
 		return
 	}
-	if err := s.cfg.Agent.History.Reset(); err != nil {
+	page := body.Page
+	if strings.TrimSpace(page) == "" {
+		page = r.URL.Query().Get("page")
+	}
+	if err := s.resetNoteChatScope(page); err != nil {
 		log.Printf("notes chat: %v", err)
 		writeError(w, http.StatusInternalServerError, "store", "tona-app could not save the conversation.")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *api) resetNoteChatScope(page string) error {
+	noteChatResetMu.Lock()
+	defer noteChatResetMu.Unlock()
+	curPage := normalizeNotePage(page)
+	isLocalPage := curPage != "" && s.cfg.Notes != nil && s.cfg.Notes.IsLocal(curPage)
+	msgs := s.cfg.Agent.History.Messages()
+	kept := make([]agent.Msg, 0, len(msgs))
+	for start := 0; start < len(msgs); {
+		end := start + 1
+		for end < len(msgs) && msgs[end].Role != "user" {
+			end++
+		}
+		turn := msgs[start:end]
+		if !s.shouldClearNoteTurn(turn, curPage, isLocalPage) {
+			kept = append(kept, turn...)
+		}
+		start = end
+	}
+	if len(kept) == len(msgs) {
+		return nil
+	}
+	if err := s.cfg.Agent.History.Reset(); err != nil {
+		return err
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	return s.cfg.Agent.History.Add(kept...)
+}
+
+func (s *api) shouldClearNoteTurn(turn []agent.Msg, curPage string, isLocalPage bool) bool {
+	if isLocalPage {
+		return !s.noteTurnVisible(turn, "") && s.noteTurnVisible(turn, curPage)
+	}
+	return s.noteTurnVisible(turn, curPage)
+}
+
+func (s *api) noteTurnVisible(turn []agent.Msg, curPage string) bool {
+	for _, m := range turn {
+		if m.Scope == notes.ScopeLocal && (curPage == "" || normalizeNotePage(m.Page) != curPage) {
+			return false
+		}
+		if s.isNotePageRestricted(m.Page, curPage) {
+			return false
+		}
+		for _, p := range m.Pages {
+			if s.isNotePageRestricted(p, curPage) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (s *api) isNotePageRestricted(p, curPage string) bool {
+	norm := normalizeNotePage(p)
+	if norm == "" || s.cfg.Notes == nil {
+		return false
+	}
+	return s.cfg.Notes.IsLocal(norm) && norm != curPage
+}
+
+func normalizeNotePage(p string) string {
+	clean := strings.TrimSuffix(strings.TrimSpace(p), ".md")
+	segs, err := notes.ParsePath(clean)
+	if err != nil {
+		return ""
+	}
+	return strings.Join(segs, "/")
 }
 
 func (s *api) noteUndoTask(w http.ResponseWriter, r *http.Request) {
