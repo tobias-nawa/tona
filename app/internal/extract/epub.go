@@ -4,6 +4,7 @@ package extract
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -11,9 +12,16 @@ import (
 	"strings"
 )
 
-const maxEPUBChapters = 256
+const (
+	maxEPUBChapters      = 256
+	maxEPUBSpineItems    = 2048
+	maxEPUBManifestItems = 10000
+)
 
-func extractEPUB(data []byte) (*Result, error) {
+func extractEPUB(ctx context.Context, data []byte) (*Result, error) {
+	if ctx != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	a, err := openSafeZip(data)
 	if err != nil {
 		return nil, err
@@ -37,7 +45,7 @@ func extractEPUB(data []byte) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	pages, err := readEPUBSpine(a, opfPath, pkg)
+	pages, err := readEPUBSpine(ctx, a, opfPath, pkg)
 	if err != nil {
 		return nil, err
 	}
@@ -135,21 +143,43 @@ func startEPUBOPF(se xml.StartElement, pkg *epubOPF) string {
 	case "title", "creator":
 		return se.Name.Local
 	case "item":
-		if id, href := xmlAttr(se, "id"), xmlAttr(se, "href"); id != "" && href != "" {
-			pkg.manifest[id] = href
+		if len(pkg.manifest) < maxEPUBManifestItems {
+			if id, href := xmlAttr(se, "id"), xmlAttr(se, "href"); id != "" && href != "" {
+				pkg.manifest[id] = href
+			}
 		}
 	case "itemref":
-		if idref := xmlAttr(se, "idref"); idref != "" {
-			pkg.spine = append(pkg.spine, idref)
+		if len(pkg.spine) < maxEPUBSpineItems {
+			if idref := xmlAttr(se, "idref"); idref != "" {
+				pkg.spine = append(pkg.spine, idref)
+			}
 		}
 	}
 	return ""
 }
 
-func readEPUBSpine(a *safeArchive, opfPath string, pkg epubOPF) ([]Page, error) {
+func prependEPUBHeader(txt string, pkg epubOPF) string {
+	if pkg.title == "" && pkg.creator == "" {
+		return txt
+	}
+	var hdr strings.Builder
+	if pkg.title != "" {
+		hdr.WriteString("# " + pkg.title + "\n")
+	}
+	if pkg.creator != "" {
+		hdr.WriteString("From: " + pkg.creator + "\n")
+	}
+	return strings.TrimSpace(hdr.String()) + "\n\n" + txt
+}
+
+func readEPUBSpine(ctx context.Context, a *safeArchive, opfPath string, pkg epubOPF) ([]Page, error) {
 	var pages []Page
 	total := 0
+	seen := make(map[string]bool, min(len(pkg.spine), maxEPUBSpineItems))
 	for _, idref := range pkg.spine {
+		if ctx != nil && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if len(pages) >= maxEPUBChapters || total >= maxExtractedText {
 			break
 		}
@@ -158,9 +188,10 @@ func readEPUBSpine(a *safeArchive, opfPath string, pkg epubOPF) ([]Page, error) 
 			continue
 		}
 		partPath := resolveZipRel(opfPath, href)
-		if !a.has(partPath) {
+		if seen[partPath] || !a.has(partPath) {
 			continue
 		}
+		seen[partPath] = true
 		raw, err := a.readPart(partPath)
 		if err != nil {
 			return nil, err
@@ -169,15 +200,8 @@ func readEPUBSpine(a *safeArchive, opfPath string, pkg epubOPF) ([]Page, error) 
 		if txt == "" {
 			continue
 		}
-		if len(pages) == 0 && (pkg.title != "" || pkg.creator != "") {
-			var hdr strings.Builder
-			if pkg.title != "" {
-				hdr.WriteString("# " + pkg.title + "\n")
-			}
-			if pkg.creator != "" {
-				hdr.WriteString("From: " + pkg.creator + "\n")
-			}
-			txt = strings.TrimSpace(hdr.String()) + "\n\n" + txt
+		if len(pages) == 0 {
+			txt = prependEPUBHeader(txt, pkg)
 		}
 		txt = strings.TrimSpace(clipText(txt, maxExtractedText-total))
 		if txt == "" {

@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	maxColumn = 16384 // XFD, the last column of XLSX
-	maxSheets = 1000
+	maxColumn        = 16384 // XFD, the last column of XLSX
+	maxSheets        = 1000
+	maxSheetWarnings = 64
 )
 
 // ParseXLSX reads an XLSX (or XLSM) workbook. Formula cells give their stored result. A limit that is hit ends the
@@ -39,14 +40,15 @@ func ParseXLSX(data []byte) (*doc.Result, error) {
 }
 
 type xlsx struct {
-	a        *archive
-	res      *doc.Result
-	budget   *doc.Budget
-	wb       *workbook
-	rels     map[string]string
-	shared   []sharedString
-	dateXf   []bool
-	date1904 bool
+	a              *archive
+	res            *doc.Result
+	budget         *doc.Budget
+	wb             *workbook
+	rels           map[string]string
+	shared         []sharedString
+	dateXf         []bool
+	date1904       bool
+	warningsCapped bool
 }
 
 // load reads the workbook, its relationships, the shared strings and the styles. Only the workbook is required.
@@ -95,25 +97,41 @@ func optionalPart[T any](a *archive, name string, parse func(io.Reader) (T, erro
 	return v, nil
 }
 
+func (x *xlsx) addWarning(msg string) {
+	if len(x.res.Warnings) < maxSheetWarnings {
+		x.res.Warnings = append(x.res.Warnings, msg)
+		return
+	}
+	if !x.warningsCapped {
+		x.warningsCapped = true
+		x.res.Truncated = true
+		x.res.Warnings = append(x.res.Warnings, fmt.Sprintf("additional sheet warnings omitted (limit %d)", maxSheetWarnings))
+	}
+}
+
 // sheets reads every worksheet in workbook order up to maxSheets, rejecting duplicate targets.
 func (x *xlsx) sheets() error {
+	if x.wb.truncated {
+		x.res.Truncated = true
+		x.addWarning(fmt.Sprintf("workbook exceeds %d sheet reference limit", maxWorkbookSheetRefs))
+	}
 	seenTarget := make(map[string]bool, min(len(x.wb.sheets), maxSheets))
 	readCount := 0
 	for _, ref := range x.wb.sheets {
 		if readCount >= maxSheets {
 			x.res.Truncated = true
-			x.res.Warnings = append(x.res.Warnings, fmt.Sprintf("workbook exceeds %d sheet limit", maxSheets))
+			x.addWarning(fmt.Sprintf("workbook exceeds %d sheet limit", maxSheets))
 			return nil
 		}
 		target, ok := x.rels[ref.rid]
 		if !ok {
-			x.res.Warnings = append(x.res.Warnings, "sheet "+ref.name+": no part")
+			x.addWarning("sheet " + ref.name + ": no part")
 			continue
 		}
 		part := resolve("xl/workbook.xml", target)
 		partKey := strings.ToLower(part)
 		if seenTarget[partKey] {
-			x.res.Warnings = append(x.res.Warnings, "sheet "+ref.name+": duplicate target")
+			x.addWarning("sheet " + ref.name + ": duplicate target")
 			continue
 		}
 		seenTarget[partKey] = true
@@ -135,10 +153,10 @@ func (x *xlsx) handleSheetErr(name string, err error) bool {
 	}
 	if errors.Is(err, doc.ErrBudget) || errors.Is(err, errTooBig) || errors.Is(err, errDepth) {
 		x.res.Truncated = true
-		x.res.Warnings = append(x.res.Warnings, "sheet "+name+": "+err.Error())
+		x.addWarning("sheet " + name + ": " + err.Error())
 		return errors.Is(err, doc.ErrBudget) || x.a.totalRead >= maxTotalRead
 	}
-	x.res.Warnings = append(x.res.Warnings, "sheet "+name+": "+err.Error())
+	x.addWarning("sheet " + name + ": " + err.Error())
 	return false
 }
 

@@ -14,6 +14,12 @@ import (
 	"github.com/tobias-nawa/tona/parse/internal/doc"
 )
 
+const (
+	maxEPUBChapters      = 256
+	maxEPUBSpineItems    = 2048
+	maxEPUBManifestItems = 10000
+)
+
 // ParseRTF strips RTF control sequences into plain text pages.
 func ParseRTF(data []byte) (*doc.Result, error) {
 	return singlePageResult("rtf", stripRTFSimple(data)), nil
@@ -36,11 +42,11 @@ func ParseEPUB(data []byte) (*doc.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	manifest, spine, err := parseOPF(opf)
+	manifest, spine, truncated, err := parseOPF(opf)
 	if err != nil {
 		return nil, err
 	}
-	return collectEPUBChapters(a, opfPath, manifest, spine)
+	return collectEPUBChapters(a, opfPath, manifest, spine, truncated)
 }
 
 func checkEPUBEncryption(a *archive) error {
@@ -58,14 +64,24 @@ func checkEPUBEncryption(a *archive) error {
 	return nil
 }
 
-func collectEPUBChapters(a *archive, opfPath string, manifest map[string]string, spine []string) (*doc.Result, error) {
-	res := &doc.Result{Kind: "epub"}
+func collectEPUBChapters(a *archive, opfPath string, manifest map[string]string, spine []string, truncated bool) (*doc.Result, error) {
+	res := &doc.Result{Kind: "epub", Truncated: truncated}
 	budget := &doc.Budget{}
+	seen := make(map[string]bool, min(len(spine), maxEPUBSpineItems))
 	for _, idref := range spine {
-		part := resolveRel(opfPath, manifest[idref])
-		if manifest[idref] == "" || !a.has(part) {
+		if len(res.Pages) >= maxEPUBChapters {
+			res.Truncated = true
+			break
+		}
+		href := manifest[idref]
+		if href == "" {
 			continue
 		}
+		part := resolveRel(opfPath, href)
+		if seen[part] || !a.has(part) {
+			continue
+		}
+		seen[part] = true
 		raw, err := a.read(part)
 		if err != nil {
 			return nil, err
@@ -106,31 +122,43 @@ func epubRootfile(a *archive) (string, error) {
 	return "", errors.New("not an EPUB file: rootfile path missing")
 }
 
-func parseOPF(data []byte) (map[string]string, []string, error) {
+func parseOPF(data []byte) (map[string]string, []string, bool, error) {
 	x := newXMLStream(data)
 	manifest := map[string]string{}
 	var spine []string
+	truncated := false
 	for {
 		tok, err := x.next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
 		se, ok := tok.(xml.StartElement)
 		if !ok {
 			continue
 		}
-		if se.Name.Local == "item" {
-			manifest[attr(se, "id")] = attr(se, "href")
-		} else if se.Name.Local == "itemref" {
+		switch se.Name.Local {
+		case "item":
+			if len(manifest) >= maxEPUBManifestItems {
+				truncated = true
+				continue
+			}
+			if id, href := attr(se, "id"), attr(se, "href"); id != "" && href != "" {
+				manifest[id] = href
+			}
+		case "itemref":
 			if id := attr(se, "idref"); id != "" {
+				if len(spine) >= maxEPUBSpineItems {
+					truncated = true
+					continue
+				}
 				spine = append(spine, id)
 			}
 		}
 	}
-	return manifest, spine, nil
+	return manifest, spine, truncated, nil
 }
 
 type rtfStripState struct {

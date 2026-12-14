@@ -11,6 +11,8 @@ import (
 	"github.com/tobias-nawa/tona/parse/internal/doc"
 )
 
+const maxWorkbookSheetRefs = maxSheets * 4
+
 // sheetRef is one <sheet> of workbook.xml.
 type sheetRef struct {
 	name, rid string
@@ -18,8 +20,9 @@ type sheetRef struct {
 }
 
 type workbook struct {
-	sheets   []sheetRef
-	date1904 bool
+	sheets    []sheetRef
+	date1904  bool
+	truncated bool
 }
 
 func parseWorkbook(r io.Reader) (*workbook, error) {
@@ -41,6 +44,10 @@ func parseWorkbook(r io.Reader) (*workbook, error) {
 		case "workbookPr":
 			wb.date1904 = attr(se, "date1904") == "1" || attr(se, "date1904") == "true"
 		case "sheet":
+			if len(wb.sheets) >= maxWorkbookSheetRefs {
+				wb.truncated = true
+				continue
+			}
 			wb.sheets = append(wb.sheets, sheetRef{
 				name:   attr(se, "name"),
 				rid:    attr(se, "id"),
