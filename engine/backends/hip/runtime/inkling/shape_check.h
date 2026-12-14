@@ -3,6 +3,8 @@
 // Pure host shape validation against HIP inkling::Forward and inkling::DSpark static kernel limits.
 #pragma once
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 
@@ -72,7 +74,8 @@ inline void check_forward_shapes(const Inkling2Hparams& h) {
 inline void check_dspark_backbone(const DsparkShape& s) {
     if (s.n_layer != kDsparkLayers || s.n_targets != kDsparkTargets)
         throw std::runtime_error("DSpark: expected 3 layers and 4 target_layers");
-    if (s.d <= 0 || s.ff <= 0) throw std::runtime_error("DSpark: non-positive hidden or FFN dimension");
+    if (s.d <= 0 || s.ff <= 0 || (s.d % 32) != 0 || (s.ff % 32) != 0)
+        throw std::runtime_error("DSpark: d and ff must be positive multiples of 32");
     if (s.target_d > 0 && s.d != s.target_d) throw std::runtime_error("DSpark: hidden dim does not match target model");
     if (s.nh <= 0 || s.nkv <= 0 || s.nh % s.nkv != 0) throw std::runtime_error("DSpark: invalid head counts");
     if (s.hd != kDsparkHeadDim) throw std::runtime_error("DSpark: head_dim must be 128");
@@ -88,6 +91,24 @@ inline void check_dspark_markov(const DsparkShape& s) {
 inline void check_dspark_shapes(const DsparkShape& s) {
     check_dspark_backbone(s);
     check_dspark_markov(s);
+}
+
+struct DsparkScratchLayout {
+    size_t max_k = 0;
+    size_t xh_elems = 0;
+    size_t xq_bytes = 0;
+    size_t xm_count = 0;
+};
+
+// Scratch sizing for DSpark F16/Q8 matvec and GEMM inputs across all projections (in = D, nh*hd, or FF).
+inline DsparkScratchLayout dspark_scratch_layout(size_t d, size_t qd, size_t ff, size_t chunk, size_t max_block) {
+    const size_t max_k = std::max({d, qd, ff});
+    return {
+        max_k,
+        std::max(chunk * d, max_block * max_k),
+        max_block * max_k,
+        max_block * ((max_k + 31) / 32),
+    };
 }
 
 }  // namespace tona::gpu::inkling

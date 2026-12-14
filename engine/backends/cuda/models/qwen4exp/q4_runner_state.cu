@@ -72,6 +72,7 @@ Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpMode
     : dev_(dev), w_(w), model_(m), h_(m.hp()), layout_(compute_q4_seq_layout(h_)), max_ctx_(max_ctx) {
     if (h_.n_expert > 512) throw std::runtime_error("CUDA qwen4exp: n_expert > 512 is not supported");
     if (h_.head_dim > 256) throw std::runtime_error("CUDA qwen4exp: head_dim > 256 is not supported");
+    q4_check_ple_shapes(h_);
     kern::upload_quant_tables();
     ensure_quant_tables();
     use_graphs_ = (env::integer("TONA_CUDA_GRAPH", 1) != 0);

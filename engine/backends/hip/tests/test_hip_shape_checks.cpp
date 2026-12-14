@@ -148,6 +148,15 @@ void test_hip_dspark_shapes() {
     EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
 
     s = base;
+    s.d = 2300;
+    s.target_d = 2300;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+
+    s = base;
+    s.ff = 4600;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+
+    s = base;
     s.target_d = 1024;
     EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
 
@@ -170,6 +179,37 @@ void test_hip_dspark_shapes() {
     s = base;
     s.markov_w1_rows = s.vocab_real - 1;
     EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+}
+
+void test_hip_dspark_scratch_layout() {
+    using tona::gpu::inkling::dspark_scratch_layout;
+
+    // Stock: FF (4608) > QD (3072) > D (2304), chunk * D dominates xh_elems.
+    const auto stock = dspark_scratch_layout(2304, 24 * 128, 4608, 512, 8);
+    EXPECT(stock.max_k == 4608);
+    EXPECT(stock.xh_elems == 512 * 2304);
+    EXPECT(stock.xq_bytes == 8 * 4608);
+    EXPECT(stock.xm_count == 8 * (4608 / 32));
+
+    // ff < nh * hd: QD (24 * 128 = 3072) must govern xq_, xm_, and xh_.
+    const auto wide_q = dspark_scratch_layout(1024, 24 * 128, 1024, 8, 8);
+    EXPECT(wide_q.max_k == 3072);
+    EXPECT(wide_q.xh_elems == 8 * 3072);
+    EXPECT(wide_q.xq_bytes == 8 * 3072);
+    EXPECT(wide_q.xm_count == 8 * (3072 / 32));
+
+    // ff < d: D (2304) must govern xq_, xm_, and xh_.
+    const auto narrow_ff = dspark_scratch_layout(2304, 1024, 512, 4, 8);
+    EXPECT(narrow_ff.max_k == 2304);
+    EXPECT(narrow_ff.xh_elems == 8 * 2304);
+    EXPECT(narrow_ff.xq_bytes == 8 * 2304);
+    EXPECT(narrow_ff.xm_count == 8 * (2304 / 32));
+
+    // Non-32-aligned ff: xm_count rounds up ((max_k + 31) / 32).
+    const auto unaligned = dspark_scratch_layout(100, 128, 130, 1, 8);
+    EXPECT(unaligned.max_k == 130);
+    EXPECT(unaligned.xq_bytes == 8 * 130);
+    EXPECT(unaligned.xm_count == 8 * 5);
 }
 
 void test_hip_ministral3_shapes() {
@@ -205,6 +245,7 @@ int main() {
         test_hip_inkling_attn_shapes();
         test_hip_inkling_moe_loop_shapes();
         test_hip_dspark_shapes();
+        test_hip_dspark_scratch_layout();
         test_hip_ministral3_shapes();
     });
 }

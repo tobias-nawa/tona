@@ -7,7 +7,9 @@
 #include <cstdint>
 #include <vector>
 
+#include "backends/metal/attn_slice.h"
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/switches.h"
 #include "testing/test_support.h"
 
 namespace test_metal_params {
@@ -188,11 +190,52 @@ inline void test_ple_ring_rollback_matches_single_token() {
     }
 }
 
+inline void test_attn_slice_alignment_and_env() {
+    using tona::metal::attn_slice_from_env;
+    using tona::metal::AttnSliceSizer;
+
+    EXPECT(AttnSliceSizer::align_fixed(0u) == 0u);
+    const struct {
+        uint32_t in;
+        uint32_t want;
+    } cases[] = {
+        {1u, 16u},  {8u, 16u},   {15u, 16u},   {16u, 16u},   {17u, 16u},     {31u, 16u},
+        {32u, 32u}, {100u, 96u}, {512u, 512u}, {513u, 512u}, {2048u, 2048u}, {4096u, 2048u},
+    };
+    for (const auto& c : cases) {
+        EXPECT(AttnSliceSizer::align_fixed(c.in) == c.want);
+        const AttnSliceSizer s(c.in);
+        const uint32_t got = s.next(0, AttnSliceSizer::kMaxSlice);
+        EXPECT(got == c.want);
+        EXPECT(got % AttnSliceSizer::kAlign == 0u);
+        EXPECT(got >= AttnSliceSizer::kAlign && got <= AttnSliceSizer::kMaxSlice);
+        // Partial final chunk smaller than kAlign returns rem directly.
+        EXPECT(s.next(64, 7) == 7u);
+    }
+
+    tona::test::unset_env("TONA_METAL_ATTN_SLICE");
+    EXPECT(attn_slice_from_env() == 0u);
+    tona::test::set_env("TONA_METAL_ATTN_SLICE", "0");
+    EXPECT(attn_slice_from_env() == 0u);
+    tona::test::set_env("TONA_METAL_ATTN_SLICE", "-5");
+    EXPECT(attn_slice_from_env() == 0u);
+    tona::test::set_env("TONA_METAL_ATTN_SLICE", "1");
+    EXPECT(attn_slice_from_env() == 16u);
+    tona::test::set_env("TONA_METAL_ATTN_SLICE", "100");
+    EXPECT(attn_slice_from_env() == 96u);
+    tona::test::set_env("TONA_METAL_ATTN_SLICE", "513");
+    EXPECT(attn_slice_from_env() == 512u);
+    tona::test::set_env("TONA_METAL_ATTN_SLICE", "999999");
+    EXPECT(attn_slice_from_env() == AttnSliceSizer::kMaxSlice);
+    tona::test::unset_env("TONA_METAL_ATTN_SLICE");
+}
+
 inline void run_all() {
     test_attn_gparts_boundaries();
     test_ink_attn_max_parts_boundaries();
     test_dflash_max_parts_boundaries();
     test_ple_ring_rollback_matches_single_token();
+    test_attn_slice_alignment_and_env();
 }
 
 }  // namespace test_metal_params

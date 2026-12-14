@@ -36,9 +36,12 @@ inline bool fuse_add_from_env() { return env::integer("TONA_METAL_FUSE_ADD", 1) 
 // tiled FlashAttention kernel (kernels/attend_prefill.metal); for A/B and quality checks
 inline bool prefill_tiled_from_env() { return env::integer("TONA_METAL_PREFILL_TILED", 1) != 0; }
 // TONA_METAL_ATTN_SLICE: 0 (default) sizes prefill attention slices from measured GPU buffer time (#179); > 0 fixes
-// the slice token count (e.g. 512 for A/B against the old fixed split).
+// the slice token count (aligned to AttnSliceSizer::kAlign = 16 in [16, kMaxSlice] for tiled prefill kernels).
 inline uint32_t attn_slice_from_env() {
-    return (uint32_t)std::clamp<int64_t>(env::integer("TONA_METAL_ATTN_SLICE", 0), 0, AttnSliceSizer::kMaxSlice);
+    const int64_t raw = env::integer("TONA_METAL_ATTN_SLICE", 0);
+    if (raw <= 0) return 0;
+    return AttnSliceSizer::align_fixed(
+        (uint32_t)std::clamp<int64_t>(raw, AttnSliceSizer::kAlign, AttnSliceSizer::kMaxSlice));
 }
 // TONA_METAL_KV_FP16=1: store Ornith and Bolt KV caches in IEEE FP16 (half4) instead of f32 (half the cache memory and
 // read bytes with hardware half4->float4 widening on Apple silicon; off by default pending Rule 3 and speed A/B)

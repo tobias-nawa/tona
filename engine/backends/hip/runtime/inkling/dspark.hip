@@ -130,9 +130,10 @@ void DSpark::alloc_scratch(size_t v_alloc, int chunk) {
     out_prob_dev_ = static_cast<float*>(alloc_dev(kMaxBlock * sizeof(float)));
     HIPCHECK(hipHostMalloc(reinterpret_cast<void**>(&out_tok_pin_), kMaxBlock * sizeof(int32_t)));
     HIPCHECK(hipHostMalloc(reinterpret_cast<void**>(&out_prob_pin_), kMaxBlock * sizeof(float)));
-    xh_ = static_cast<_Float16*>(alloc_dev(std::max(C * D, (size_t)kMaxBlock * FF) * sizeof(_Float16)));
-    xq_ = static_cast<int8_t*>(alloc_dev((size_t)kMaxBlock * FF));
-    xm_ = static_cast<tona::gpu::Q8Meta*>(alloc_dev((size_t)kMaxBlock * (FF / 32) * sizeof(tona::gpu::Q8Meta)));
+    const DsparkScratchLayout sc = dspark_scratch_layout(D, QD, FF, C, (size_t)kMaxBlock);
+    xh_ = static_cast<_Float16*>(alloc_dev(sc.xh_elems * sizeof(_Float16)));
+    xq_ = static_cast<int8_t*>(alloc_dev(sc.xq_bytes));
+    xm_ = static_cast<tona::gpu::Q8Meta*>(alloc_dev(sc.xm_count * sizeof(tona::gpu::Q8Meta)));
 }
 
 DSpark::DSpark(const Gguf& g, int64_t max_ctx, int64_t target_d, int64_t vocab_real, int64_t vocab_pad, int chunk)

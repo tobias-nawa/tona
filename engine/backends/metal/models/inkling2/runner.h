@@ -55,6 +55,7 @@ public:
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok);
     void commit(int m);
     void prefill(const int32_t* tok, int n, std::vector<float>* nll);
+    void inject_dspark(int m);
     void draft(int m, int32_t anchor, const float* emb, int nb, std::vector<int32_t>& toks, std::vector<float>& probs);
 
     void reset();

@@ -329,6 +329,65 @@ void test_metal_inkling_shapes() {
     EXPECT(throws_runtime([&] { tona::metal::ink::check_shapes(h); }));
 }
 
+void test_metal_dspark_shapes() {
+    using tona::metal::ink::check_dspark_shapes;
+    using tona::metal::ink::DsparkShape;
+
+    DsparkShape base{};
+    base.n_layer = 3, base.n_targets = 4, base.d = 2304, base.target_d = 2304, base.ff = 4608;
+    base.nh = 24, base.nkv = 8, base.hd = 128, base.rank = 128;
+    base.markov_w1_rows = 201024, base.vocab_real = 200058;
+    check_dspark_shapes(base);
+
+    auto mini = base;
+    mini.d = 64, mini.target_d = 64, mini.ff = 128, mini.nh = 4, mini.nkv = 2, mini.hd = 64, mini.rank = 16;
+    mini.markov_w1_rows = 256, mini.vocab_real = 256;
+    check_dspark_shapes(mini);
+
+    auto s = base;
+    s.n_layer = 2;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+    s = base;
+    s.n_targets = 3;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+    s = base;
+    s.d = 0;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+    s = base;
+    s.ff = 0;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+    s = base;
+    s.target_d = 1024;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+    s = base;
+    s.nh = 0;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+    s = base;
+    s.nkv = 0;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+    s = base;
+    s.nh = 25;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+    s = base;
+    s.nh = 33 * s.nkv;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+    s = base;
+    s.hd = 0;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+    s = base;
+    s.hd = 127;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+    s = base;
+    s.hd = 258;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+    s = base;
+    s.rank = 0;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+    s = base;
+    s.markov_w1_rows = s.vocab_real - 1;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+}
+
 }  // namespace
 
 int main() {
@@ -337,6 +396,7 @@ int main() {
         test_unified_memory_plans();
         test_gguf_weight_accounting();
         test_metal_inkling_shapes();
+        test_metal_dspark_shapes();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL: unexpected exception: %s\n", e.what());
         return 1;

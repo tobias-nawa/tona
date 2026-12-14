@@ -13,6 +13,14 @@
 
 namespace tona::metal::ink {
 
+struct DsparkCfg {
+    int64_t max_ctx = 0;
+    int64_t target_d = 0;
+    int64_t vocab_real = 0;
+    int64_t vocab_pad = 0;
+    int chunk = 0;
+};
+
 struct DsparkDraftReq {
     int32_t last_tok = 0;
     const float* anchor_emb = nullptr;
@@ -27,7 +35,7 @@ public:
     static constexpr int kTargets = 4;
     static constexpr int kMaxBlock = 8;
 
-    DSpark(Device& dev, const Gguf& g, int64_t max_ctx, int64_t vocab_real, int64_t vocab_pad, int chunk);
+    DSpark(Device& dev, const Gguf& g, const DsparkCfg& cfg);
 
     void inject(const Buf& feats, int n, int feat_stride, int64_t pos0);
     void draft(const DsparkDraftReq& req, std::vector<int32_t>& out_tokens, std::vector<float>& out_probs);

@@ -53,7 +53,9 @@ Pass::Pass(Device& dev, Weights& w, const Mistral3Model& m, int64_t max_ctx, int
     const uint64_t d = h.d, nq = (uint64_t)h.n_head * h.head_dim, nkv = (uint64_t)h.n_head_kv * h.head_dim;
     auto per_token = [&](uint64_t n) { return dev.floats(n * (uint64_t)cap_); };
     R_ = per_token(d), xn_ = per_token(d), y_ = per_token(d);
-    q_ = per_token(nq), k_ = per_token(nkv), v_ = per_token(nkv), o_ = per_token(nq);
+    // +16 tail-tile slack rows for 8x8/16x8 simdgroup prefill loads
+    q_ = dev.floats(nq * (uint64_t)(cap_ + 16)), k_ = per_token(nkv), v_ = per_token(nkv);
+    o_ = dev.floats(nq * (uint64_t)(cap_ + 16));
     g_ = per_token(h.d_ff), u_ = per_token(h.d_ff);
     attn_part_ = dev.floats((uint64_t)BMAX * h.n_head * ATTN_GPARTS * (h.head_dim + 2));
     tok_ = per_token(1);

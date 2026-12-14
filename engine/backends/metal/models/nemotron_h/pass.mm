@@ -52,7 +52,8 @@ Pass::Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx,
     auto per_token = [&](uint64_t n) { return dev.floats(n * cap_); };
     R_ = per_token(d), xn_ = per_token(d), y_ = per_token(d);
     zx_ = per_token(in_dim_), xbc_ = per_token(conv_dim_), ys_ = per_token(h.ssm_inner);
-    q_ = per_token(nq), o_ = per_token(nq);
+    // +16 tail-tile slack rows for 8x8/16x8 simdgroup prefill loads
+    q_ = dev.floats(nq * (uint64_t)(cap_ + 16)), o_ = dev.floats(nq * (uint64_t)(cap_ + 16));
     moe_group_fast_ = moe_group_fast_from_env();
     kv_fp16_ = kv_fp16_from_env();
     if (kv_max > 0) {

@@ -70,8 +70,9 @@ Runner::Runner(Device& dev, Weights& w, const Inkling2LoopModel& m, const Runner
         slots_.back()->st = pass_.make_state();
     }
     if (cfg.drafter) {
-        dspark_ = std::make_unique<DSpark>(dev_, *cfg.drafter, max_ctx_, (int64_t)m.hp().vocab_real,
-                                           (int64_t)m.hp().vocab, chunk_);
+        dspark_ = std::make_unique<DSpark>(
+            dev_, *cfg.drafter,
+            DsparkCfg{max_ctx_, (int64_t)m.hp().d, (int64_t)m.hp().vocab_real, (int64_t)m.hp().vocab, chunk_});
         pass_.set_feat_targets(dspark_->target_layers());
     }
 }
@@ -230,6 +231,15 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
         s.tokens.insert(s.tokens.end(), tok + done, tok + done + nb);
         s.pos += nb, done += nb;
     }
+}
+
+void Runner::inject_dspark(int m) {
+    if (!dspark_ || m <= 0) return;
+    dev_.touch();
+    const Slot& s = cur();
+    if (m > last_feat_stride_ || m > s.pos)
+        throw std::logic_error("Metal backend (inkling2_loop): invalid DSpark inject count");
+    dspark_->inject(pass_.feat_buf(), m, last_feat_stride_, s.pos - m);
 }
 
 void Runner::draft(int m, int32_t anchor, const float* emb, int nb, std::vector<int32_t>& toks,

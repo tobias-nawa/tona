@@ -9,6 +9,7 @@
 #include <string>
 
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/models/inkling2/shape_check.h"
 #include "base/env.h"
 #include "models/binder.h"
 
@@ -28,8 +29,8 @@ void finish(id<MTLCommandBuffer> cb) {
 
 }  // namespace
 
-DSpark::DSpark(Device& dev, const Gguf& g, int64_t max_ctx, int64_t vocab_real, int64_t vocab_pad, int chunk)
-    : dev_(dev), w_(dev, g), vocab_(vocab_real), max_ctx_(max_ctx), cap_(std::max(chunk, kMaxBlock)) {
+DSpark::DSpark(Device& dev, const Gguf& g, const DsparkCfg& cfg)
+    : dev_(dev), w_(dev, g), vocab_(cfg.vocab_real), max_ctx_(cfg.max_ctx), cap_(std::max(cfg.chunk, kMaxBlock)) {
     d_ = (int64_t)g.get_uint("dflash.embedding_length");
     ff_ = (int64_t)g.get_uint("dflash.feed_forward_length");
     nh_ = (int64_t)g.get_uint("dflash.attention.head_count");
@@ -40,14 +41,16 @@ DSpark::DSpark(Device& dev, const Gguf& g, int64_t max_ctx, int64_t vocab_real, 
     rope_base_ = (float)g.get_float("dflash.rope.freq_base");
     softcap_ = g.has("dflash.final_logit_softcapping") ? (float)g.get_float("dflash.final_logit_softcapping") : 30.0f;
     target_layers_ = g.get_int_array("dflash.target_layers");
-    if ((int)g.get_uint("dflash.block_count") != kLayers || (int)target_layers_.size() != kTargets)
-        throw std::runtime_error("Metal DSpark: expected 3 layers and 4 target_layers");
+    const TensorInfo* w1_meta = g.find("markov_w1.weight");
+    if (!w1_meta || w1_meta->dims.size() != 2) throw std::runtime_error("Metal DSpark: missing markov_w1.weight");
+    check_dspark_shapes({(int64_t)g.get_uint("dflash.block_count"), (int64_t)target_layers_.size(), d_, cfg.target_d,
+                         ff_, nh_, nkv_, hd_, (int64_t)w1_meta->dims[0], (int64_t)w1_meta->dims[1], cfg.vocab_real});
     mvc_.mma = env::integer("TONA_METAL_MMA", 1) != 0 && !env::flag("TONA_DETERMINISTIC");
     mvc_.mma_tokens = env::flag("TONA_METAL_MMA_WIDE") ? 16 : 8;
     mvc_.mv5 = env::integer("TONA_METAL_MV5", 1) != 0;
-    mvc_.vocab = (uint32_t)vocab_pad;
+    mvc_.vocab = (uint32_t)cfg.vocab_pad;
     load_weights(g);
-    alloc_scratch(std::max((size_t)markov_w1_.rows, (size_t)vocab_pad));
+    alloc_scratch(std::max((size_t)markov_w1_.rows, (size_t)cfg.vocab_pad));
 }
 
 void DSpark::load_weights(const Gguf& g) {

@@ -95,12 +95,16 @@ public:
         if (run_.chunk() > 0) return run_.prefill(tokens, n, nll);
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         const int slot = run_.slot();
+        const int64_t end = run_.cur().pos + n;
+        const int64_t swa = run_.dflash_swa();
+        const int64_t win0 = swa > 0 ? std::max<int64_t>(run_.cur().pos, end - swa) : run_.cur().pos;
         for (int i = 0; i < n; i += nh::BMAX) {
             const int nb = std::min(nh::BMAX, n - i);
             const float* lg = run_.forward(&slot, &nb, 1, tokens + i, false);
             for (int t = 0; nll && t < nb && i + t + 1 < n; t++)
                 (*nll)[i + t] = (float)backend::neg_log_p(lg + (size_t)t * vocab_, vocab_, tokens[i + t + 1]);
             run_.commit(nb);
+            if (run_.has_dflash() && run_.cur().pos > win0) run_.draft(nb, nullptr, 0);
         }
     }
     int prefill_chunk() const override { return run_.chunk(); }

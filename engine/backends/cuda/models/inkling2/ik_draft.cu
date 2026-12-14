@@ -11,6 +11,7 @@
 
 #include "backends/cuda/kernels/ik_head.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"
+#include "backends/cuda/models/inkling2/ik_draft_plan.h"
 #include "models/ref/ref_ops.h"
 
 namespace tona::cuda {
@@ -43,17 +44,6 @@ const TensorInfo& need_typed(const Gguf& g, std::string_view name, uint32_t want
 void check_dims(int n_layer, int ff, int nh, int nkv) {
     if (n_layer <= 0 || ff <= 0 || nh <= 0 || nkv <= 0 || (nh % nkv) != 0)
         throw std::runtime_error("IkDrafter: invalid DSpark layer or head dimensions");
-}
-
-std::vector<bool> read_swa_pattern(const Gguf& g, int n_layer) {
-    std::vector<bool> pat((size_t)n_layer, false);
-    const auto it = g.kv().find("dflash.attention.sliding_window_pattern");
-    if (it == g.kv().end()) return pat;
-    if (const auto* arr = std::get_if<std::vector<GgufValue>>(&it->second.v)) {
-        for (size_t i = 0; i < arr->size() && i < pat.size(); ++i)
-            if (const auto* b = std::get_if<bool>(&(*arr)[i].v)) pat[i] = *b;
-    }
-    return pat;
 }
 
 }  // namespace
@@ -145,7 +135,7 @@ void IkDrafter::load_shared_weights(const Gguf& g) {
 void IkDrafter::load_layers(const Gguf& g, int n_layer) {
     const int swa_val =
         g.has("dflash.attention.sliding_window") ? (int)g.get_uint("dflash.attention.sliding_window") : 0;
-    const std::vector<bool> swa_pat = read_swa_pattern(g, n_layer);
+    const std::vector<bool> swa_pat = ik_dspark_swa_pattern(g.kv(), n_layer, swa_val);
     const uint64_t ud = (uint64_t)d_, qd = (uint64_t)nh_ * kIkDraftHd;
     const uint64_t kvd = (uint64_t)nkv_ * kIkDraftHd, uff = (uint64_t)ff_;
     const uint64_t uhd = (uint64_t)kIkDraftHd, utaps = (uint64_t)kIkDraftTaps;
@@ -350,7 +340,7 @@ void IkDrafter::draft(const IkDraftReq& req, std::vector<int32_t>& out_tokens, s
             {q_.as<float>(), L.q_norm.as<float>(), nullptr, nh_, 0, req.pos, rope_base_, eps_});
         k_ik_dspark_qk_rope<<<dim3(nkv_, nb), kIkDraftHd, 0, st>>>(
             {k_.as<float>(), L.k_norm.as<float>(), nullptr, nkv_, 0, req.pos, rope_base_, eps_});
-        const int64_t span = L.swa > 0 && req.pos > L.swa ? L.swa : req.pos;
+        const int64_t span = ik_dspark_swa_span(req.pos, L.swa);
         const int splits = span >= 256 ? kIkDraftAttnSplits : 1;
         const IkDraftAttnArgs aa{q_.as<float>(),
                                  k_.as<float>(),
