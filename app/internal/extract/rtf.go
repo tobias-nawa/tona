@@ -68,7 +68,7 @@ func stripRTF(data []byte) string {
 			i++
 		}
 	}
-	return collapseBlankLines(out.String())
+	return clipText(collapseBlankLines(out.String()), maxExtractedText)
 }
 
 func handleRTFEscape(data []byte, i int, stack *[]rtfGroup, out *strings.Builder) int {

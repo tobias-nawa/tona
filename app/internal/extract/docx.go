@@ -27,14 +27,7 @@ func extractDOCX(data []byte) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	if a.has("word/footnotes.xml") {
-		if fnBytes, ferr := a.readPart("word/footnotes.xml"); ferr == nil {
-			if fnText := parseDOCXFootnotes(fnBytes); fnText != "" && len(pages) > 0 {
-				last := &pages[len(pages)-1]
-				last.Text = strings.TrimSpace(last.Text) + "\n\n## Footnotes\n\n" + fnText
-			}
-		}
-	}
+	appendDOCXFootnotes(a, pages)
 	return &Result{
 		Category: CategoryOffice,
 		Mime:     MimeOf(".docx"),
@@ -42,14 +35,42 @@ func extractDOCX(data []byte) (*Result, error) {
 	}, nil
 }
 
+func appendDOCXFootnotes(a *safeArchive, pages []Page) {
+	if len(pages) == 0 || !a.has("word/footnotes.xml") {
+		return
+	}
+	totalBytes := 0
+	for _, p := range pages {
+		totalBytes += len(p.Text)
+	}
+	rem := maxExtractedText - totalBytes
+	if rem <= 0 {
+		return
+	}
+	fnBytes, err := a.readPart("word/footnotes.xml")
+	if err != nil {
+		return
+	}
+	fnText := parseDOCXFootnotes(fnBytes, rem)
+	if fnText == "" {
+		return
+	}
+	last := &pages[len(pages)-1]
+	lastMax := len(last.Text) + rem
+	combined := strings.TrimSpace(last.Text) + "\n\n## Footnotes\n\n" + fnText
+	last.Text = strings.TrimSpace(clipText(combined, lastMax))
+}
+
 type docxParser struct {
 	pages      []string
+	totalBytes int
 	cur        strings.Builder
 	inPara     bool
 	para       strings.Builder
 	headingLvl int
 	inTable    bool
 	rowCells   []string
+	rowBytes   int
 	cellBuf    strings.Builder
 	inCell     bool
 	tableRows  int
@@ -58,7 +79,7 @@ type docxParser struct {
 func parseDOCXDocument(data []byte) ([]Page, error) {
 	x := newSafeXML(data)
 	p := &docxParser{}
-	for {
+	for p.totalBytes+p.cur.Len() < maxExtractedText && len(p.pages) < maxExtractedPages {
 		tok, err := x.next()
 		if errors.Is(err, io.EOF) {
 			break
@@ -67,31 +88,25 @@ func parseDOCXDocument(data []byte) ([]Page, error) {
 			return nil, fmt.Errorf("parse docx xml: %w", err)
 		}
 		p.handleToken(tok)
-		if p.cur.Len() > maxExtractedText {
-			break
-		}
 	}
-	p.flushPage(true)
+	p.flushPage(len(p.pages) == 0)
 	if len(p.pages) == 0 {
 		p.pages = []string{""}
 	}
 	out := make([]Page, len(p.pages))
 	for i, txt := range p.pages {
-		out[i] = Page{N: i + 1, Text: clipText(strings.TrimSpace(txt), maxExtractedText)}
+		out[i] = Page{N: i + 1, Text: txt}
 	}
 	return out, nil
 }
 
 func (p *docxParser) handleToken(tok xml.Token) {
-	switch v := tok.(type) {
-	case xml.StartElement:
-		p.startElem(v)
-	case xml.EndElement:
-		p.endElem(v)
-	case xml.CharData:
-		if p.inPara {
-			p.para.Write(v)
-		}
+	if se, ok := tok.(xml.StartElement); ok {
+		p.startElem(se)
+	} else if ee, ok := tok.(xml.EndElement); ok {
+		p.endElem(ee)
+	} else if cd, ok := tok.(xml.CharData); ok && p.inPara {
+		writeCappedUTF8(&p.para, cd, maxExtractedText)
 	}
 }
 
@@ -102,6 +117,7 @@ func (p *docxParser) startElem(se xml.StartElement) {
 		p.tableRows = 0
 	case "tr":
 		p.rowCells = p.rowCells[:0]
+		p.rowBytes = 0
 	case "tc":
 		p.inCell = true
 		p.cellBuf.Reset()
@@ -122,14 +138,14 @@ func (p *docxParser) startInline(se xml.StartElement) {
 	switch se.Name.Local {
 	case "tab":
 		if p.inPara {
-			p.para.WriteByte('\t')
+			writeCappedUTF8(&p.para, []byte("\t"), maxExtractedText)
 		}
 	case "br":
 		if xmlAttr(se, "type") == "page" && !p.inTable {
 			p.flushPara()
 			p.flushPage(false)
 		} else if p.inPara {
-			p.para.WriteByte('\n')
+			writeCappedUTF8(&p.para, []byte("\n"), maxExtractedText)
 		}
 	case "lastRenderedPageBreak":
 		if !p.inTable && p.cur.Len() > 0 {
@@ -138,7 +154,7 @@ func (p *docxParser) startInline(se xml.StartElement) {
 		}
 	case "footnoteReference":
 		if id := xmlAttr(se, "id"); id != "" && p.inPara {
-			p.para.WriteString("[" + id + "]")
+			writeCappedUTF8(&p.para, []byte("["+id+"]"), maxExtractedText)
 		}
 	}
 }
@@ -149,21 +165,38 @@ func (p *docxParser) endElem(se xml.EndElement) {
 		p.flushPara()
 		p.inPara = false
 	case "tc":
-		p.rowCells = append(p.rowCells, strings.TrimSpace(p.cellBuf.String()))
+		if p.inCell {
+			cell := strings.TrimSpace(p.cellBuf.String())
+			if len(p.rowCells) < maxODSCols && p.rowBytes < maxExtractedText {
+				cell = clipText(cell, maxExtractedText-p.rowBytes)
+				p.rowCells = append(p.rowCells, cell)
+				p.rowBytes += len(cell)
+			}
+		}
+		p.cellBuf.Reset()
 		p.inCell = false
 	case "tr":
 		if len(p.rowCells) > 0 {
-			p.cur.WriteString(formatPipeRow(p.rowCells))
-			p.cur.WriteByte('\n')
+			p.writeCur(formatPipeRow(p.rowCells) + "\n")
 			if p.tableRows == 0 {
-				p.cur.WriteString("|" + strings.Repeat(" --- |", len(p.rowCells)) + "\n")
+				p.writeCur("|" + strings.Repeat(" --- |", len(p.rowCells)) + "\n")
 			}
 			p.tableRows++
 		}
+		p.rowCells = p.rowCells[:0]
+		p.rowBytes = 0
 	case "tbl":
 		p.inTable = false
-		p.cur.WriteByte('\n')
+		p.writeCur("\n")
 	}
+}
+
+func (p *docxParser) writeCur(s string) {
+	rem := maxExtractedText - p.totalBytes
+	if rem <= 0 {
+		return
+	}
+	writeCappedUTF8(&p.cur, []byte(s), rem)
 }
 
 func (p *docxParser) flushPara() {
@@ -173,25 +206,41 @@ func (p *docxParser) flushPara() {
 		return
 	}
 	if p.inCell {
-		if p.cellBuf.Len() > 0 {
+		if p.cellBuf.Len() > 0 && p.cellBuf.Len() < maxExtractedText {
 			p.cellBuf.WriteByte(' ')
 		}
-		p.cellBuf.WriteString(txt)
+		writeCappedUTF8(&p.cellBuf, []byte(txt), maxExtractedText)
 		return
 	}
 	if p.headingLvl > 0 {
-		p.cur.WriteString(strings.Repeat("#", p.headingLvl) + " " + txt + "\n\n")
+		p.writeCur(strings.Repeat("#", p.headingLvl) + " " + txt + "\n\n")
 		return
 	}
-	p.cur.WriteString(txt + "\n\n")
+	p.writeCur(txt + "\n\n")
 }
 
 func (p *docxParser) flushPage(force bool) {
 	txt := strings.TrimSpace(p.cur.String())
 	p.cur.Reset()
-	if txt != "" || force {
-		p.pages = append(p.pages, txt)
+	if len(p.pages) >= maxExtractedPages {
+		return
 	}
+	if txt == "" && !force {
+		return
+	}
+	rem := maxExtractedText - p.totalBytes
+	if rem <= 0 {
+		if force && len(p.pages) == 0 {
+			p.pages = append(p.pages, "")
+		}
+		return
+	}
+	txt = strings.TrimSpace(clipText(txt, rem))
+	if txt == "" && !force {
+		return
+	}
+	p.totalBytes += len(txt)
+	p.pages = append(p.pages, txt)
 }
 
 func docxHeadingLevel(style string) int {
@@ -210,13 +259,17 @@ func docxHeadingLevel(style string) int {
 	return 0
 }
 
-func parseDOCXFootnotes(data []byte) string {
+func parseDOCXFootnotes(data []byte, limit int) string {
+	limit = min(limit, maxExtractedText)
+	if limit <= 0 {
+		return ""
+	}
 	x := newSafeXML(data)
-	var lines []string
+	var out strings.Builder
 	var cur strings.Builder
 	curID := ""
 	skip := false
-	for {
+	for out.Len() < limit {
 		tok, err := x.next()
 		if err != nil {
 			break
@@ -231,16 +284,26 @@ func parseDOCXFootnotes(data []byte) string {
 			}
 		case xml.CharData:
 			if curID != "" && !skip {
-				cur.Write(v)
+				writeCappedUTF8(&cur, v, limit)
 			}
 		case xml.EndElement:
 			if v.Name.Local == "footnote" {
-				if txt := strings.TrimSpace(cur.String()); txt != "" && !skip {
-					lines = append(lines, fmt.Sprintf("[%s] %s", curID, txt))
-				}
+				appendDOCXFootnote(&out, curID, skip, &cur, limit)
 				curID, skip = "", false
 			}
 		}
 	}
-	return strings.Join(lines, "\n")
+	return strings.TrimSpace(out.String())
+}
+
+func appendDOCXFootnote(out *strings.Builder, id string, skip bool, cur *strings.Builder, limit int) {
+	txt := strings.TrimSpace(cur.String())
+	cur.Reset()
+	if id == "" || skip || txt == "" || out.Len() >= limit {
+		return
+	}
+	if out.Len() > 0 {
+		writeCappedUTF8(out, []byte("\n"), limit)
+	}
+	writeCappedUTF8(out, []byte(fmt.Sprintf("[%s] %s", id, txt)), limit)
 }

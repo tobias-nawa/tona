@@ -80,6 +80,7 @@ type SheetData struct {
 }
 
 // Markdown renders all extracted text pages into one clean Markdown string for Sources and search indexing.
+// Output is capped at maxExtractedText so multi-page results cannot expand unboundedly in memory.
 func (r *Result) Markdown() string {
 	if r == nil || len(r.Pages) == 0 {
 		return ""
@@ -87,15 +88,20 @@ func (r *Result) Markdown() string {
 	var sb strings.Builder
 	multi := len(r.Pages) > 1
 	for _, p := range r.Pages {
+		if sb.Len() >= maxExtractedText {
+			break
+		}
 		txt := strings.TrimSpace(p.Text)
 		if txt == "" {
 			continue
 		}
 		if multi {
-			fmt.Fprintf(&sb, "## Page %d\n\n%s\n\n", p.N, txt)
+			writeCappedUTF8(&sb, []byte(fmt.Sprintf("## Page %d\n\n", p.N)), maxExtractedText)
+			writeCappedUTF8(&sb, []byte(txt), maxExtractedText)
+			writeCappedUTF8(&sb, []byte("\n\n"), maxExtractedText)
 		} else {
-			sb.WriteString(txt)
-			sb.WriteString("\n")
+			writeCappedUTF8(&sb, []byte(txt), maxExtractedText)
+			writeCappedUTF8(&sb, []byte("\n"), maxExtractedText)
 		}
 	}
 	return strings.TrimSpace(sb.String())

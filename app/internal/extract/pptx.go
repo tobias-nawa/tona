@@ -27,30 +27,47 @@ func extractPPTX(data []byte) (*Result, error) {
 	if len(slides) == 0 {
 		return nil, errors.New("not a valid PPTX file: no slides found")
 	}
-	pages := make([]Page, 0, len(slides))
+	totalBytes := 0
+	pages := make([]Page, 0, min(len(slides), maxExtractedPages))
 	for i, sl := range slides {
-		slideBytes, err := a.readPart(sl.name)
+		if totalBytes >= maxExtractedText || len(pages) >= maxExtractedPages {
+			break
+		}
+		rem := maxExtractedText - totalBytes
+		pageText, err := extractPPTXSlide(a, sl, i+1, rem)
 		if err != nil {
 			return nil, err
 		}
-		text, err := parseDrawingMLText(slideBytes)
-		if err != nil {
-			return nil, fmt.Errorf("slide %d: %w", sl.num, err)
-		}
-		notes := readSlideNotes(a, sl)
-		var sb strings.Builder
-		fmt.Fprintf(&sb, "## Slide %d\n\n%s", i+1, text)
-		if notes != "" {
-			sb.WriteString("\n\nSpeaker Notes:\n")
-			sb.WriteString(notes)
-		}
-		pages = append(pages, Page{N: i + 1, Text: strings.TrimSpace(sb.String())})
+		totalBytes += len(pageText)
+		pages = append(pages, Page{N: i + 1, Text: pageText})
 	}
 	return &Result{
 		Category: CategoryOffice,
 		Mime:     MimeOf(".pptx"),
 		Pages:    pages,
 	}, nil
+}
+
+func extractPPTXSlide(a *safeArchive, sl numberedPart, num, limit int) (string, error) {
+	slideBytes, err := a.readPart(sl.name)
+	if err != nil {
+		return "", err
+	}
+	text, err := parseDrawingMLTextLimit(slideBytes, limit)
+	if err != nil {
+		return "", fmt.Errorf("slide %d: %w", sl.num, err)
+	}
+	var sb strings.Builder
+	writeCappedUTF8(&sb, []byte(fmt.Sprintf("## Slide %d\n\n", num)), limit)
+	writeCappedUTF8(&sb, []byte(text), limit)
+	const notesHeader = "\n\nSpeaker Notes:\n"
+	if notesRem := limit - sb.Len() - len(notesHeader); notesRem > 0 {
+		if notes := readSlideNotes(a, sl, notesRem); notes != "" {
+			writeCappedUTF8(&sb, []byte(notesHeader), limit)
+			writeCappedUTF8(&sb, []byte(notes), limit)
+		}
+	}
+	return strings.TrimSpace(clipText(sb.String(), limit)), nil
 }
 
 func findNumberedParts(names []string, prefix, suffix string) []numberedPart {
@@ -73,14 +90,14 @@ func findNumberedParts(names []string, prefix, suffix string) []numberedPart {
 	return out
 }
 
-func readSlideNotes(a *safeArchive, sl numberedPart) string {
+func readSlideNotes(a *safeArchive, sl numberedPart, limit int) string {
 	relPath := path.Join("ppt/slides/_rels", path.Base(sl.name)+".rels")
 	if a.has(relPath) {
 		if relBytes, err := a.readPart(relPath); err == nil {
 			if target := findNotesTarget(relBytes); target != "" {
 				resolved := resolveZipRel(sl.name, target)
 				if nb, err := a.readPart(resolved); err == nil {
-					if txt, err := parseDrawingMLText(nb); err == nil {
+					if txt, err := parseDrawingMLTextLimit(nb, limit); err == nil {
 						return txt
 					}
 				}
@@ -90,7 +107,7 @@ func readSlideNotes(a *safeArchive, sl numberedPart) string {
 	fallback := fmt.Sprintf("ppt/notesSlides/notesSlide%d.xml", sl.num)
 	if a.has(fallback) {
 		if nb, err := a.readPart(fallback); err == nil {
-			if txt, err := parseDrawingMLText(nb); err == nil {
+			if txt, err := parseDrawingMLTextLimit(nb, limit); err == nil {
 				return txt
 			}
 		}
@@ -120,15 +137,25 @@ type drawingMLParser struct {
 	para      strings.Builder
 	cellBuf   strings.Builder
 	rowCells  []string
+	rowBytes  int
+	limit     int
 	inT       bool
 	inCell    bool
 	tableRows int
 }
 
 func parseDrawingMLText(data []byte) (string, error) {
+	return parseDrawingMLTextLimit(data, maxExtractedText)
+}
+
+func parseDrawingMLTextLimit(data []byte, limit int) (string, error) {
+	limit = min(limit, maxExtractedText)
+	if limit <= 0 {
+		return "", nil
+	}
 	x := newSafeXML(data)
-	p := &drawingMLParser{}
-	for {
+	p := &drawingMLParser{limit: limit}
+	for p.out.Len() < p.limit {
 		tok, err := x.next()
 		if errors.Is(err, io.EOF) {
 			break
@@ -137,11 +164,8 @@ func parseDrawingMLText(data []byte) (string, error) {
 			return "", err
 		}
 		p.step(tok)
-		if p.out.Len() > maxExtractedText {
-			break
-		}
 	}
-	return strings.TrimSpace(p.out.String()), nil
+	return strings.TrimSpace(clipText(p.out.String(), p.limit)), nil
 }
 
 func (p *drawingMLParser) step(tok xml.Token) {
@@ -150,7 +174,7 @@ func (p *drawingMLParser) step(tok xml.Token) {
 		p.start(v)
 	case xml.CharData:
 		if p.inT {
-			p.para.Write(v)
+			writeCappedUTF8(&p.para, v, p.limit)
 		}
 	case xml.EndElement:
 		p.end(v)
@@ -163,6 +187,7 @@ func (p *drawingMLParser) start(se xml.StartElement) {
 		p.tableRows = 0
 	case "tr":
 		p.rowCells = p.rowCells[:0]
+		p.rowBytes = 0
 	case "tc":
 		p.inCell = true
 		p.cellBuf.Reset()
@@ -171,7 +196,7 @@ func (p *drawingMLParser) start(se xml.StartElement) {
 	case "t":
 		p.inT = true
 	case "br":
-		p.para.WriteByte('\n')
+		writeCappedUTF8(&p.para, []byte("\n"), p.limit)
 	}
 }
 
@@ -180,40 +205,51 @@ func (p *drawingMLParser) end(se xml.EndElement) {
 	case "t":
 		p.inT = false
 	case "p":
-		flushDrawingPara(&p.out, &p.cellBuf, &p.para, p.inCell)
+		flushDrawingPara(&p.out, &p.cellBuf, &p.para, p.inCell, p.limit)
 	case "tc":
-		p.rowCells = append(p.rowCells, strings.TrimSpace(p.cellBuf.String()))
+		if p.inCell {
+			cell := strings.TrimSpace(p.cellBuf.String())
+			if len(p.rowCells) < maxODSCols && p.rowBytes < p.limit {
+				cell = clipText(cell, p.limit-p.rowBytes)
+				p.rowCells = append(p.rowCells, cell)
+				p.rowBytes += len(cell)
+			}
+		}
+		p.cellBuf.Reset()
 		p.inCell = false
 	case "tr":
-		writeDrawingRow(&p.out, p.rowCells, &p.tableRows)
+		writeDrawingRow(&p.out, p.rowCells, &p.tableRows, p.limit)
+		p.rowCells = p.rowCells[:0]
+		p.rowBytes = 0
 	case "tbl":
-		p.out.WriteByte('\n')
+		writeCappedUTF8(&p.out, []byte("\n"), p.limit)
 	}
 }
 
-func flushDrawingPara(out, cellBuf, para *strings.Builder, inCell bool) {
+func flushDrawingPara(out, cellBuf, para *strings.Builder, inCell bool, limit int) {
 	txt := strings.TrimSpace(para.String())
 	para.Reset()
 	if txt == "" {
 		return
 	}
 	if inCell {
-		if cellBuf.Len() > 0 {
+		if cellBuf.Len() > 0 && cellBuf.Len() < limit {
 			cellBuf.WriteByte(' ')
 		}
-		cellBuf.WriteString(txt)
+		writeCappedUTF8(cellBuf, []byte(txt), limit)
 		return
 	}
-	out.WriteString(txt + "\n")
+	writeCappedUTF8(out, []byte(txt), limit)
+	writeCappedUTF8(out, []byte("\n"), limit)
 }
 
-func writeDrawingRow(out *strings.Builder, cells []string, tableRows *int) {
+func writeDrawingRow(out *strings.Builder, cells []string, tableRows *int, limit int) {
 	if len(cells) == 0 {
 		return
 	}
-	out.WriteString(formatPipeRow(cells) + "\n")
+	writeCappedUTF8(out, []byte(formatPipeRow(cells)+"\n"), limit)
 	if *tableRows == 0 {
-		out.WriteString("|" + strings.Repeat(" --- |", len(cells)) + "\n")
+		writeCappedUTF8(out, []byte("|"+strings.Repeat(" --- |", len(cells))+"\n"), limit)
 	}
 	*tableRows++
 }
