@@ -15,3 +15,14 @@ def test_modeldb_files_need_no_golden_but_the_unit_and_installer_tests():
 
 def test_other_data_still_triggers_everything():
     assert select_rules.outside_engine("data/unknown/file.bin").everything
+
+
+def test_installer_and_offer_code_generators_run_unit_and_installer_tests():
+    for path in (
+        "tools/gen_installer_data.py",
+        "tools/gen_offer_data.py",
+        "tools/gen_app_icons.py",
+    ):
+        verdict = select_rules.outside_engine(path)
+        assert verdict is not None and verdict.cls == "C1" and not verdict.everything
+        assert verdict.goldens == [] and verdict.unit_all and verdict.installer and verdict.python

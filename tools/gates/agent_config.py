@@ -97,7 +97,7 @@ EXECUTED = [
         r"^tools/(select_rules|select_checks|select_cmake|select_graph|hw_status_report)\.py$",
         "CI check selection or hardware status script",
     ),
-    (r"^tools/(check_hardening|gen_app_icons)\.py$", "CI or build helper script"),
+    (r"^tools/(check_hardening|gen_app_icons|gen_installer_data|gen_offer_data)\.py$", "CI or build helper script"),
     (r"^release/", "release signing public key or metadata"),
 ]
 _AGENT_RULE_ALTS = "|".join(re.escape(n) for n in sorted(AGENT_RULE_FILENAMES_LOWER))

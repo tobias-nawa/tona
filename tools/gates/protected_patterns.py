@@ -15,16 +15,15 @@ from pathlib import PurePosixPath
 # Regular documentation about agents, not an instruction channel.
 EXEMPT_EXACT_PATHS = frozenset({"docs/agents.md"})
 
-INSTRUCTION_FILENAMES_LOWER = frozenset(
-    {
-        "agents.md",
-        "agents.override.md",
-        "claude.md",
-        "claude.local.md",
-        "gemini.md",
-        "skill.md",
-    }
+INSTRUCTION_FILENAMES = (
+    "AGENTS.md",
+    "AGENTS.override.md",
+    "CLAUDE.md",
+    "CLAUDE.local.md",
+    "GEMINI.md",
+    "SKILL.md",
 )
+INSTRUCTION_FILENAMES_LOWER = frozenset(name.lower() for name in INSTRUCTION_FILENAMES)
 
 AGENT_RULE_FILENAMES_LOWER = frozenset(
     {

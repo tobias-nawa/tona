@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """CMake diff checks of tools/select_checks.py and tools/select_cmake.py."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ import select_checks as sc
 import select_cmake as cm
 import select_graph as sg
 
+ROOT = Path(__file__).resolve().parents[2]
 ALL = ["gpu", "cpu plan", "prefill", "prefill dflash", "server"]
 
 
@@ -107,9 +109,76 @@ def test_select_cmake_configures_from_the_archive_without_shell_interpolation(tm
     build = cm.configure(tmp_path / "repo", "abc; $(touch pwn)", dest)
     assert build == dest / "build" and (dest / "src/work").is_symlink()
     assert seen_unpack == [(tmp_path / "repo", "abc; $(touch pwn)", dest / "src")]
-    assert seen_run[0][:4] == ["bash", "-c", 'source toolchain/env.sh && cmake -S "$1" -B "$2" -G Ninja', "_"]
+    assert seen_run[0][:4] == ["bash", "-c", 'source toolchain/env.sh && cmake -S "$1" -B "$2" -G Ninja "${@:3}"', "_"]
     assert seen_run[0][4:] == [str(dest / "src/engine"), str(dest / "build")]
     with pytest.raises(sg.GraphError):
         real_run(["bash", "-c", "exit 3"], tmp_path)
     with pytest.raises(sg.GraphError, match="invalid revision"):
         real_unpack(tmp_path, "--exec=touch pwn", tmp_path)
+
+
+def _is_covered_by_source_dirs(rel: str) -> bool:
+    return any(rel == entry or rel.startswith(entry.rstrip("/") + "/") for entry in cm.SOURCE_DIRS)
+
+
+def test_source_dirs_covers_every_parent_include_across_engine_cmake():
+    set_re = re.compile(r"\bset\(\s*([A-Za-z0-9_]+)\s+\$\{PROJECT_SOURCE_DIR\}/\.\./([^\s)]+)\s*\)")
+    inc_re = re.compile(r"\binclude\(\s*([^\s)]+)\s*\)")
+    checked_includes: list[str] = []
+    cmake_files = [*sorted((ROOT / "engine").rglob("*.cmake")), ROOT / "engine/CMakeLists.txt"]
+    for path in cmake_files:
+        text = "\n".join(line.split("#", 1)[0] for line in path.read_text(encoding="utf-8").splitlines())
+        vars_map = {m.group(1): m.group(2).rstrip("/") for m in set_re.finditer(text)}
+        for m in inc_re.finditer(text):
+            target = m.group(1).strip('"')
+            if target.startswith("${PROJECT_SOURCE_DIR}/../"):
+                rel = target.removeprefix("${PROJECT_SOURCE_DIR}/../")
+                checked_includes.append(rel)
+                assert _is_covered_by_source_dirs(rel), f"{path}: {rel} missing from SOURCE_DIRS"
+            for var, prefix in vars_map.items():
+                token = f"${{{var}}}/"
+                if target.startswith(token):
+                    rel = f"{prefix}/{target.removeprefix(token)}"
+                    checked_includes.append(rel)
+                    assert _is_covered_by_source_dirs(rel), f"{path}: {rel} missing from SOURCE_DIRS"
+    assert "installer/core.cmake" in checked_includes
+    assert "installer/setup.cmake" in checked_includes
+
+
+def test_unpack_archive_on_head_produces_all_configure_inputs(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    cm._unpack_archive(ROOT, "HEAD", src)
+    required = (
+        "engine/CMakeLists.txt",
+        "installer/core.cmake",
+        "installer/setup.cmake",
+        "bench/corpus/python-stdlib-3.14.txt",
+        "toolchain/models.toml",
+        "data/modeldb/offer.json",
+        "docs/brand/tona-mark.svg",
+        "tools/gen_installer_data.py",
+        "tools/gen_offer_data.py",
+        "tools/gen_app_icons.py",
+    )
+    for rel in required:
+        assert (src / rel).is_file(), f"missing unpacked configure input: {rel}"
+
+
+def test_configure_reuses_cached_fetchcontent_dirs_when_present(tmp_path, monkeypatch):
+    seen_run: list[list[str]] = []
+    monkeypatch.setattr(cm, "_unpack_archive", lambda repo, rev, src: None)
+    monkeypatch.setattr(cm, "run", lambda cmd, cwd: seen_run.append(cmd) or "")
+    repo = tmp_path / "repo"
+    ftxui = repo / "work/build/engine/_deps/ftxui-src"
+    opus = repo / "work/build/engine/_deps/opus-src"
+    ftxui.mkdir(parents=True)
+    opus.mkdir(parents=True)
+    dest = tmp_path / "out"
+    cm.configure(repo, "HEAD", dest)
+    assert seen_run[0][4:] == [
+        str(dest / "src/engine"),
+        str(dest / "build"),
+        f"-DFETCHCONTENT_SOURCE_DIR_FTXUI={ftxui}",
+        f"-DFETCHCONTENT_SOURCE_DIR_OPUS={opus}",
+    ]

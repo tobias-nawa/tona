@@ -20,8 +20,23 @@ GOLDEN_TARGETS = ("tona-hip-gen", "tona-server")
 SCRATCH = Path(
     os.environ.get("TONA_SELECT_SCRATCH", str(Path(__file__).resolve().parent.parent / "work/tmp/select-checks"))
 )  # not /tmp: that can be RAM
-# What engine/CMakeLists.txt reads next to engine/: the benchmark corpus (a fuzz test) and work/ (models, sources)
-SOURCE_DIRS = ("engine", "bench/corpus")
+# What engine/CMakeLists.txt and included module/installer CMake files read outside engine/ (plus work/ via symlink)
+SOURCE_DIRS = (
+    "engine",
+    "installer",
+    "bench/corpus",
+    "toolchain",
+    "data/modeldb/offer.json",
+    "docs/brand/tona-mark.svg",
+    "tools/gen_installer_data.py",
+    "tools/gen_offer_data.py",
+    "tools/gen_app_icons.py",
+)
+# Reuse cached FetchContent checkouts from the main engine build so scratch configures stay offline and fast
+CACHED_FETCHCONTENT = (
+    ("FTXUI", "work/build/engine/_deps/ftxui-src"),
+    ("OPUS", "work/build/engine/_deps/opus-src"),
+)
 
 
 def run(cmd: list[str], cwd: Path) -> str:
@@ -59,14 +74,18 @@ def configure(repo: Path, rev: str, dest: Path) -> Path:
     src.mkdir(parents=True)
     _unpack_archive(repo, rev, src)
     (src / "work").symlink_to(repo / "work")  # the model and sources the CMake file looks for
+    extra = [
+        f"-DFETCHCONTENT_SOURCE_DIR_{name}={repo / rel}" for name, rel in CACHED_FETCHCONTENT if (repo / rel).is_dir()
+    ]
     run(
         [
             "bash",
             "-c",
-            'source toolchain/env.sh && cmake -S "$1" -B "$2" -G Ninja',
+            'source toolchain/env.sh && cmake -S "$1" -B "$2" -G Ninja "${@:3}"',
             "_",
             str(src / "engine"),
             str(build),
+            *extra,
         ],
         repo,
     )

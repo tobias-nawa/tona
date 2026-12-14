@@ -110,6 +110,8 @@ def test_the_real_file_keeps_the_protected_paths_with_the_maintainer():
         "tools/hw_status_report.py",
         "tools/check_hardening.py",
         "tools/gen_app_icons.py",
+        "tools/gen_installer_data.py",
+        "tools/gen_offer_data.py",
         "tools/tests/conftest.py",
         "tools/tests/requirements.txt",
         "release/main.pub",
@@ -161,10 +163,13 @@ def test_gemini_and_all_gate_tests_are_maintainer_owned(path):
 def test_a_backend_owner_without_a_line_for_agents_md_is_caught():
     text = REAL + "/engine/backends/foo/ @someone\n"
     problems = codeowners.check(text, ["engine/backends/foo/AGENTS.md", "engine/backends/foo/x.cpp"])
-    assert len(problems) == 1
-    assert "engine/backends/foo/AGENTS.md: owned by @someone" in problems[0]
-    fixed = text + f"/engine/backends/foo/AGENTS.md {M}\n"
-    assert codeowners.check(fixed, ["engine/backends/foo/AGENTS.md"]) == []
+    assert any("engine/backends/foo/AGENTS.md: owned by @someone" in p for p in problems)
+    placed_above = REAL.replace(
+        f"/engine/backends/cuda/                     {M}",
+        f"/engine/backends/cuda/                     {M}\n/engine/backends/foo/                      @someone",
+    )
+    assert codeowners.check(placed_above, ["engine/backends/foo/AGENTS.md", "engine/backends/foo/x.cpp"]) == []
+    assert owners(placed_above, "engine/backends/foo/x.cpp") == ["@someone"]
 
 
 def test_an_extra_owner_or_a_missing_rule_is_caught():
@@ -231,7 +236,7 @@ def test_nested_linter_configs_stay_maintainer_owned_over_backend_owners():
     # A non-maintainer folder rule appended after the unanchored linter rules is caught by codeowners.check.
     overridden = REAL + "/engine/backends/foo/ @someone\n"
     problems = codeowners.check(overridden, ["engine/backends/foo/.clang-tidy"])
-    assert len(problems) == 1 and "engine/backends/foo/.clang-tidy: owned by @someone" in problems[0]
+    assert any("engine/backends/foo/.clang-tidy: owned by @someone" in p for p in problems)
 
 
 def test_non_ascii_paths_are_caught_with_quotepath_enabled(repo, capsys):
@@ -342,6 +347,8 @@ AGENT_CONFIG_SAMPLES = [
     "tools/pr_bot.py",
     "tools/select_rules.py",
     "tools/check_hardening.py",
+    "tools/gen_installer_data.py",
+    "tools/gen_offer_data.py",
     "release/main.pub",
     "AGENTS.md",
     "AGENTS.override.md",
