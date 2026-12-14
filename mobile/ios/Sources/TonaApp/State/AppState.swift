@@ -54,12 +54,13 @@ public final class AppState: ObservableObject {
             uiTesting: uiTesting,
             uiTestingOffline: uiTestingOffline
         )
-        self.auth = AuthCoordinator(
+        let authCoordinator = AuthCoordinator(
             sessionStore: sessionStore,
             initialClient: setup.client,
             showOnboarding: setup.showOnboarding,
             isDemoMode: setup.isDemoMode
         )
+        self.auth = authCoordinator
         self.navigation = NavigationRouter()
         self.sync = SyncCoordinator(
             offlineStore: setup.offlineStore,
@@ -71,7 +72,10 @@ public final class AppState: ObservableObject {
         self.workspaceVM = WorkspaceViewModel(
             client: setup.client,
             offlineStore: setup.offlineStore,
-            syncEngine: setup.syncEngine
+            syncEngine: setup.syncEngine,
+            isSessionActive: { [weak authCoordinator] in
+                !(authCoordinator?.showOnboarding ?? true)
+            }
         )
 
         self.auth.applyColdLaunchLockIfNeeded(
@@ -241,6 +245,7 @@ public final class AppState: ObservableObject {
         ) else {
             return
         }
+        workspaceVM.invalidateSession()
         await sync.attachTransport(nil)
         await sync.resetManualOffline()
         sync.resetCompatibility()
@@ -271,6 +276,7 @@ public final class AppState: ObservableObject {
         await sync.resetManualOffline()
         sync.resetCompatibility()
         let demo = OfflineDemoClient()
+        auth.showOnboarding = true
         switchClient(to: demo, isDemo: true)
         await auth.signOut(
             outgoingClient: outgoingClient,
@@ -352,6 +358,8 @@ public final class AppState: ObservableObject {
     }
 
     private func handleAuthRevoked() async {
+        auth.showOnboarding = true
+        workspaceVM.invalidateSession()
         await sync.stopReachabilityMonitoring()
         await sync.attachTransport(nil)
         await sync.resetManualOffline()

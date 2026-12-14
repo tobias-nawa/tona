@@ -289,6 +289,27 @@ extension OfflineWorkspaceStore {
         return (cached.asNotePage, op)
     }
 
+    public func saveNoteOfflineIfCurrent(
+        path: String,
+        name: String,
+        text: String,
+        baseRev: String,
+        syncRev: Int64? = nil,
+        expectedStoreGeneration: UInt64
+    ) throws -> (NotePage, SyncOperation)? {
+        ensureLoaded()
+        guard storeGeneration == expectedStoreGeneration else {
+            return nil
+        }
+        return try saveNoteOffline(
+            path: path,
+            name: name,
+            text: text,
+            baseRev: baseRev,
+            syncRev: syncRev
+        )
+    }
+
     private func resolveNoteSyncRev(syncRev: Int64?, existing: CachedNote?, baseRev: String) -> Int64 {
         if let syncRev, syncRev > 0 { return syncRev }
         if let existingSync = existing?.syncRev, existingSync > 0 { return existingSync }

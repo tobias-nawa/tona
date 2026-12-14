@@ -26,24 +26,28 @@ public final class WorkspaceViewModel: ObservableObject {
     private var client: TonaClientProtocol
     private let offlineStore: OfflineWorkspaceStore
     private let syncEngine: SyncEngine
+    private let isSessionActive: @MainActor () -> Bool
     private var searchTask: Task<Void, Never>?
     private var sessionGeneration: UInt64 = 0
+
+    public var currentSessionGeneration: UInt64 { sessionGeneration }
 
     public init(
         client: TonaClientProtocol,
         offlineStore: OfflineWorkspaceStore,
-        syncEngine: SyncEngine
+        syncEngine: SyncEngine,
+        isSessionActive: @MainActor @escaping () -> Bool = { true }
     ) {
         self.client = client
         self.offlineStore = offlineStore
         self.syncEngine = syncEngine
+        self.isSessionActive = isSessionActive
     }
 
-    public func replaceClient(_ newClient: TonaClientProtocol) {
+    public func invalidateSession() {
         searchTask?.cancel()
         searchTask = nil
         sessionGeneration &+= 1
-        self.client = newClient
         self.todos = []
         self.todoCounts = TodoCounts()
         self.todoLists = []
@@ -55,6 +59,19 @@ public final class WorkspaceViewModel: ObservableObject {
         self.searchQuery = ""
         self.searchHits = []
         self.errorMessage = nil
+    }
+
+    public func replaceClient(_ newClient: TonaClientProtocol) {
+        self.client = newClient
+        invalidateSession()
+    }
+
+    public func canMutate(expectedSessionGeneration: UInt64? = nil) -> Bool {
+        guard isSessionActive() else { return false }
+        if let expected = expectedSessionGeneration, expected != sessionGeneration {
+            return false
+        }
+        return true
     }
 
     private func isCurrentSession(_ generation: UInt64) -> Bool {
@@ -87,7 +104,8 @@ public final class WorkspaceViewModel: ObservableObject {
         todoLists = cached.lists
     }
 
-    public func addTodo(raw: String) async {
+    public func addTodo(raw: String, expectedSessionGeneration: UInt64? = nil) async {
+        guard canMutate(expectedSessionGeneration: expectedSessionGeneration) else { return }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let gen = sessionGeneration
@@ -102,7 +120,8 @@ public final class WorkspaceViewModel: ObservableObject {
         }
     }
 
-    public func toggleTodo(_ item: TodoItem) async {
+    public func toggleTodo(_ item: TodoItem, expectedSessionGeneration: UInt64? = nil) async {
+        guard canMutate(expectedSessionGeneration: expectedSessionGeneration) else { return }
         let gen = sessionGeneration
         do {
             _ = try await syncEngine.toggleTodo(id: item.id)
@@ -114,7 +133,12 @@ public final class WorkspaceViewModel: ObservableObject {
         }
     }
 
-    public func updateTodo(id: String, request: TodoUpdateRequest) async -> TodoItem? {
+    public func updateTodo(
+        id: String,
+        request: TodoUpdateRequest,
+        expectedSessionGeneration: UInt64? = nil
+    ) async -> TodoItem? {
+        guard canMutate(expectedSessionGeneration: expectedSessionGeneration) else { return nil }
         let gen = sessionGeneration
         do {
             let updated = try await syncEngine.updateTodo(id: id, request: request)
@@ -128,7 +152,8 @@ public final class WorkspaceViewModel: ObservableObject {
         }
     }
 
-    public func deleteTodo(id: String) async {
+    public func deleteTodo(id: String, expectedSessionGeneration: UInt64? = nil) async {
+        guard canMutate(expectedSessionGeneration: expectedSessionGeneration) else { return }
         let gen = sessionGeneration
         do {
             try await syncEngine.deleteTodo(id: id)
@@ -140,7 +165,13 @@ public final class WorkspaceViewModel: ObservableObject {
         }
     }
 
-    public func reorderTodo(id: String, beforeID: String?, afterID: String?) async {
+    public func reorderTodo(
+        id: String,
+        beforeID: String?,
+        afterID: String?,
+        expectedSessionGeneration: UInt64? = nil
+    ) async {
+        guard canMutate(expectedSessionGeneration: expectedSessionGeneration) else { return }
         let gen = sessionGeneration
         do {
             _ = try await syncEngine.reorderTodo(id: id, beforeID: beforeID, afterID: afterID)
@@ -190,8 +221,10 @@ public final class WorkspaceViewModel: ObservableObject {
         pdfData: Data,
         mimeType: String = "application/pdf",
         isOnline: Bool,
-        isDemoMode: Bool
+        isDemoMode: Bool,
+        expectedSessionGeneration: UInt64? = nil
     ) async -> (document: TonaDocument?, queued: Bool) {
+        guard canMutate(expectedSessionGeneration: expectedSessionGeneration) else { return (nil, false) }
         let gen = sessionGeneration
         if isDemoMode && isOnline {
             if let doc = try? await client.uploadDocument(filename: filename, data: pdfData) {
@@ -324,17 +357,24 @@ public final class WorkspaceViewModel: ObservableObject {
         name: String,
         text: String,
         rev: String,
-        syncRev: Int64? = nil
+        syncRev: Int64? = nil,
+        expectedSessionGeneration: UInt64? = nil
     ) async -> NotePage? {
+        guard canMutate(expectedSessionGeneration: expectedSessionGeneration) else { return nil }
         let gen = sessionGeneration
+        let storeGen = await offlineStore.storeGeneration
+        guard sessionGeneration == gen, isSessionActive() else { return nil }
         do {
-            let saved = try await syncEngine.saveNote(
+            guard let saved = try await syncEngine.saveNoteIfCurrent(
                 path: path,
                 name: name,
                 text: text,
                 baseRev: rev,
-                syncRev: syncRev
-            )
+                syncRev: syncRev,
+                expectedStoreGeneration: storeGen
+            ) else {
+                return nil
+            }
             guard sessionGeneration == gen else { return nil }
             await loadNotes()
             return saved

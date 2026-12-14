@@ -94,6 +94,7 @@ public actor OfflineWorkspaceStore {
     private var pendingCachePersistTask: Task<Void, Never>?
     private var hasDirtyCacheWrite: Bool = false
     public private(set) var diskWriteCount: Int = 0
+    public private(set) var storeGeneration: UInt64 = 0
 
     public init(
         directoryURL: URL? = nil,
@@ -421,6 +422,7 @@ public actor OfflineWorkspaceStore {
         pendingCachePersistTask = nil
         hasDirtyCacheWrite = false
         isLoaded = true
+        storeGeneration &+= 1
         inFlightOpIDs.removeAll()
         state = OfflineWorkspaceState()
         try? FileManager.default.removeItem(at: uploadsDirectoryURL)

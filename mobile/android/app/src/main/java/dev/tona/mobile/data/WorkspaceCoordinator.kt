@@ -29,10 +29,17 @@ internal class WorkspaceCoordinator(
         }
     }
 
+    private fun isSessionWriteBlocked(): Boolean {
+        val s = host.state.value
+        return s.showOnboarding || s.authRevoked
+    }
+
     fun selectModel(option: ModelOption) {
+        if (host.state.value.authRevoked) return
+        val activeClient = host.client
+        if (host.state.value.showOnboarding && activeClient == null) return
         host.state.update { it.copy(activeModel = option.name) }
-        val activeClient = host.client ?: return
-        if (!syncEngine.isOnline()) return
+        if (activeClient == null || !syncEngine.isOnline()) return
         host.launchSession { suspendRunCatching { activeClient.selectModel(option.id) } }
     }
 
@@ -46,25 +53,27 @@ internal class WorkspaceCoordinator(
     }
 
     fun sendChatMessage(rawText: String) {
+        if (isSessionWriteBlocked()) return
         val prompt = rawText.trim()
         if (prompt.isEmpty() || streamJob?.isActive == true) return
         if (host.state.value.hostOnlyActionsDisabled) {
             host.state.update { it.copy(statusBanner = host.str(R.string.offline_host_required)) }
             return
         }
-        val activeClient = host.client
-        if (host.state.value.offlineDemo || activeClient == null) {
+        if (host.state.value.offlineDemo) {
             host.state.update {
                 TonaStateReducers.appendDemoReply(it, prompt, System.currentTimeMillis().toString())
             }
             return
         }
+        val activeClient = host.client ?: return
         streamJob = host.launchSession {
             TonaRemoteActions.streamLiveMessage(activeClient, syncEngine, prompt, host.state, host.streamingText, host::str)
         }
     }
 
     fun updateCalculatorExpression(widgetId: String, expression: String, recordHistory: Boolean) {
+        if (isSessionWriteBlocked()) return
         host.state.update { TonaStateReducers.updateCalculator(it, widgetId, expression, recordHistory) }
         if (!recordHistory) return
         val activeClient = host.client ?: return
@@ -88,13 +97,18 @@ internal class WorkspaceCoordinator(
         )
         host.launchSession {
             val saved = suspendRunCatching { activeClient.updateCalculatorWidget(request) }.getOrNull() ?: return@launchSession
+            if (isSessionWriteBlocked()) return@launchSession
             host.state.update { cur -> TonaStateReducers.applySavedCalculator(cur, chatId, saved) }
         }
     }
 
-    fun toggleTodo(id: String) = launchTodoMutation { syncEngine.toggleTodo(id) }
+    fun toggleTodo(id: String) {
+        if (isSessionWriteBlocked() || host.state.value.todos.none { it.id == id }) return
+        launchTodoMutation { syncEngine.toggleTodo(id) }
+    }
 
     fun addTodo(title: String) {
+        if (isSessionWriteBlocked()) return
         val clean = title.trim()
         if (clean.isEmpty()) return
         val bucket = if (host.state.value.todoView == TodoViewFilter.UPCOMING) "week" else "today"
@@ -102,11 +116,17 @@ internal class WorkspaceCoordinator(
         launchTodoMutation { syncEngine.upsertTodo(clean, bucket, due, CANONICAL_DEFAULT_LIST) }
     }
 
-    fun updateTodo(updated: TodoItem) = launchTodoMutation { syncEngine.patchTodo(updated) }
+    fun updateTodo(updated: TodoItem) {
+        if (isSessionWriteBlocked() || host.state.value.todos.none { it.id == updated.id }) return
+        launchTodoMutation { syncEngine.patchTodo(updated) }
+    }
 
     fun deleteTodo(id: String) {
+        if (isSessionWriteBlocked() || host.state.value.todos.none { it.id == id }) return
         host.launchSession {
+            if (isSessionWriteBlocked()) return@launchSession
             syncEngine.deleteTodo(id)
+            if (isSessionWriteBlocked()) return@launchSession
             host.state.update { cur ->
                 cur.copy(
                     todos = syncEngine.visibleTodos(),
@@ -117,41 +137,53 @@ internal class WorkspaceCoordinator(
         }
     }
 
-    fun moveTodo(id: String, moveUp: Boolean, siblingIds: List<String>? = null) = launchTodoMutation {
-        val orderedIds = siblingIds ?: syncEngine.visibleTodos().map { it.id }
-        val idx = orderedIds.indexOf(id)
-        val targetIdx = if (moveUp) idx - 1 else idx + 1
-        if (idx < 0 || targetIdx !in orderedIds.indices) return@launchTodoMutation
-        val without = orderedIds.filterNot { it == id }
-        val prevId = if (targetIdx > 0) without[targetIdx - 1] else null
-        val nextId = if (targetIdx < without.size) without[targetIdx] else null
-        syncEngine.reorderTodo(id = id, prevId = prevId, nextId = nextId)
+    fun moveTodo(id: String, moveUp: Boolean, siblingIds: List<String>? = null) {
+        if (isSessionWriteBlocked() || host.state.value.todos.none { it.id == id }) return
+        launchTodoMutation {
+            val orderedIds = siblingIds ?: syncEngine.visibleTodos().map { it.id }
+            val idx = orderedIds.indexOf(id)
+            val targetIdx = if (moveUp) idx - 1 else idx + 1
+            if (idx < 0 || targetIdx !in orderedIds.indices) return@launchTodoMutation
+            val without = orderedIds.filterNot { it == id }
+            val prevId = if (targetIdx > 0) without[targetIdx - 1] else null
+            val nextId = if (targetIdx < without.size) without[targetIdx] else null
+            syncEngine.reorderTodo(id = id, prevId = prevId, nextId = nextId)
+        }
     }
 
     private fun launchTodoMutation(action: suspend () -> Unit) {
+        if (isSessionWriteBlocked()) return
         host.launchSession {
+            if (isSessionWriteBlocked()) return@launchSession
             action()
+            if (isSessionWriteBlocked()) return@launchSession
             host.state.update { it.copy(todos = syncEngine.visibleTodos()) }
             if (syncEngine.isOnline()) onSyncNow()
         }
     }
 
-    fun uploadCapturedDocument(filename: String, bytes: ByteArray, mimeType: String = "image/jpeg") {
-        val activeClient = host.client
-        if (!syncEngine.isOnline()) {
-            host.launchSession {
-                syncEngine.queueUpload(filename, mimeType, bytes, suggestedFolder = "Inbox")
-                host.state.update {
-                    it.copy(
-                        pendingUploads = syncEngine.snapshot.value.pendingUploads,
-                        activeTab = MainTab.DOCS,
-                        statusBanner = host.str(R.string.upload_queued_badge),
-                    )
-                }
+    private fun queueOfflineUpload(filename: String, mimeType: String, bytes: ByteArray) {
+        host.launchSession {
+            if (isSessionWriteBlocked()) return@launchSession
+            syncEngine.queueUpload(filename, mimeType, bytes, suggestedFolder = "Inbox")
+            if (isSessionWriteBlocked()) return@launchSession
+            host.state.update {
+                it.copy(
+                    pendingUploads = syncEngine.snapshot.value.pendingUploads,
+                    activeTab = MainTab.DOCS,
+                    statusBanner = host.str(R.string.upload_queued_badge),
+                )
             }
-            return
         }
-        if (host.state.value.offlineDemo || activeClient == null) {
+    }
+
+    fun uploadCapturedDocument(filename: String, bytes: ByteArray, mimeType: String = "image/jpeg") {
+        if (isSessionWriteBlocked()) return
+        if (host.state.value.offlineDemo) {
+            if (!syncEngine.isOnline()) {
+                queueOfflineUpload(filename, mimeType, bytes)
+                return
+            }
             val base = DemoRepository.demoScannedDocument(System.currentTimeMillis().toString())
             val added = if (filename.isNotBlank()) base.copy(title = filename, filename = filename) else base
             host.state.update {
@@ -163,7 +195,15 @@ internal class WorkspaceCoordinator(
             }
             return
         }
+        val activeClient = host.client
+        if (!syncEngine.isOnline()) {
+            if (activeClient == null && !syncEngine.hasTransport()) return
+            queueOfflineUpload(filename, mimeType, bytes)
+            return
+        }
+        if (activeClient == null) return
         host.launchSession {
+            if (isSessionWriteBlocked()) return@launchSession
             TonaRemoteActions.uploadOrQueueDocument(
                 activeClient,
                 syncEngine,
@@ -177,9 +217,12 @@ internal class WorkspaceCoordinator(
     }
 
     fun saveNoteBody(noteId: String, versionIndex: Int, body: String) {
+        if (isSessionWriteBlocked()) return
         val target = host.state.value.notes.firstOrNull { it.id == noteId } ?: return
         host.launchSession {
+            if (isSessionWriteBlocked()) return@launchSession
             syncEngine.saveNote(target, body, versionIndex)
+            if (isSessionWriteBlocked()) return@launchSession
             host.state.update { it.copy(notes = syncEngine.visibleNotes()) }
             if (syncEngine.isOnline()) onSyncNow()
         }
@@ -187,48 +230,58 @@ internal class WorkspaceCoordinator(
 
     fun updateSearchQuery(query: String) {
         searchJob?.cancel()
+        if (isSessionWriteBlocked()) {
+            host.state.update { it.copy(searchQuery = "", searchHits = emptyList()) }
+            return
+        }
         host.state.update { it.copy(searchQuery = query) }
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
             host.state.update { it.copy(searchHits = emptyList()) }
             return
         }
-        val activeClient = host.client
-        if (host.state.value.offlineDemo || activeClient == null || !syncEngine.isOnline()) {
+        if (host.state.value.offlineDemo || !syncEngine.isOnline()) {
             val s = host.state.value
             host.state.update {
                 it.copy(searchHits = DemoRepository.demoSearch(trimmed, s.chats, s.documents, s.notes))
             }
             return
         }
+        val activeClient = host.client ?: run {
+            host.state.update { it.copy(searchHits = emptyList()) }
+            return
+        }
         searchJob = host.launchSession {
             delay(searchDebounceMs)
-            if (host.state.value.searchQuery.trim() != trimmed) return@launchSession
+            if (isSessionWriteBlocked() || host.state.value.searchQuery.trim() != trimmed) return@launchSession
             val hits = suspendRunCatching { activeClient.search(trimmed) }.getOrDefault(emptyList())
-            if (host.state.value.searchQuery.trim() == trimmed) {
+            if (!isSessionWriteBlocked() && host.state.value.searchQuery.trim() == trimmed) {
                 host.state.update { it.copy(searchHits = hits) }
             }
         }
     }
 
     suspend fun transcribeVoice(wavBytes: ByteArray): Result<String> {
-        if (host.state.value.hostOnlyActionsDisabled) {
+        if (isSessionWriteBlocked() || host.state.value.hostOnlyActionsDisabled) {
             return Result.failure(IllegalStateException(host.str(R.string.offline_host_required)))
         }
-        val activeClient = host.client
-        if (host.state.value.offlineDemo || activeClient == null) {
+        if (host.state.value.offlineDemo) {
             return Result.success(host.str(R.string.voice_sample_transcript))
         }
+        val activeClient = host.client
+            ?: return Result.failure(IllegalStateException(host.str(R.string.offline_host_required)))
         return suspendRunCatching { activeClient.transcribeAudio(wavBytes, host.state.value.language.tag) }
     }
 
     fun askAboutContext(prefix: String, question: String, onOpenChat: () -> Unit) {
+        if (isSessionWriteBlocked()) return
         val clean = question.trim()
         if (clean.isEmpty()) return
         if (host.state.value.hostOnlyActionsDisabled) {
             host.state.update { it.copy(statusBanner = host.str(R.string.offline_host_required)) }
             return
         }
+        if (!host.state.value.offlineDemo && host.client == null) return
         onOpenChat()
         sendChatMessage("[$prefix] $clean")
     }

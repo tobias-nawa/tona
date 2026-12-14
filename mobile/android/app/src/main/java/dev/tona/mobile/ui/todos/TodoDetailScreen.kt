@@ -93,6 +93,8 @@ fun TodoDetailScreen(
     var deleted by remember(item.id) { mutableStateOf(false) }
     val latestItemRef = remember(item.id) { mutableStateOf(item) }.apply { value = item }
     val latestDraftRef = remember(item.id) { mutableStateOf(titleDraft) }.apply { value = titleDraft }
+    val openedServerUrl = remember(item.id) { viewModel.state.value.server.baseUrl }
+    val openedOfflineDemo = remember(item.id) { viewModel.state.value.offlineDemo }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     LaunchedEffect(item.id, item.title) {
@@ -104,7 +106,13 @@ fun TodoDetailScreen(
 
     fun commitTitleIfChanged() {
         if (deleted) return
+        val uiState = viewModel.state.value
         val currentItem = latestItemRef.value
+        val sessionChanged = uiState.showOnboarding ||
+            uiState.authRevoked ||
+            uiState.server.baseUrl != openedServerUrl ||
+            uiState.offlineDemo != openedOfflineDemo
+        if (sessionChanged || uiState.todos.none { it.id == currentItem.id }) return
         val trimmed = latestDraftRef.value.trim()
         if (trimmed.isNotEmpty() && trimmed != currentItem.title && trimmed != lastCommittedTitle) {
             lastCommittedTitle = trimmed

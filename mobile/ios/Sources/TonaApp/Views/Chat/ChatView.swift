@@ -23,6 +23,7 @@ public struct ChatView: View {
     @State private var showAttachSheet = false
     @State private var showDocScanner = false
     @State private var showFileImporter = false
+    @State private var attachSessionGeneration: UInt64?
     @State private var pendingAttachAction: PendingAttachAction?
     @FocusState private var composerFocused: Bool
 
@@ -83,8 +84,10 @@ public struct ChatView: View {
             pendingAttachAction = nil
             switch action {
             case .scanDocument:
+                attachSessionGeneration = workspaceVM.currentSessionGeneration
                 showDocScanner = true
             case .pickFile:
+                attachSessionGeneration = workspaceVM.currentSessionGeneration
                 showFileImporter = true
             }
         }) {
@@ -116,7 +119,8 @@ public struct ChatView: View {
                         filename: "scan.pdf",
                         data: pdfData,
                         mimeType: "application/pdf",
-                        openOnSuccess: true
+                        openOnSuccess: true,
+                        expectedSessionGeneration: attachSessionGeneration
                     )
                 },
                 onCancel: { showDocScanner = false }
@@ -125,9 +129,18 @@ public struct ChatView: View {
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.pdf, .image, .plainText]) { result in
             switch result {
             case let .success(url):
-                importFileOffMainActor(url: url)
+                importFileOffMainActor(url: url, expectedSessionGeneration: attachSessionGeneration)
             case let .failure(error):
                 appState.showToast(error.localizedDescription)
+            }
+        }
+        .onChange(of: appState.showOnboarding) { _, onboarding in
+            if onboarding {
+                showVoiceSheet = false
+                showAttachSheet = false
+                showDocScanner = false
+                showFileImporter = false
+                pendingAttachAction = nil
             }
         }
     }
@@ -347,16 +360,21 @@ public struct ChatView: View {
         filename: String,
         data: Data,
         mimeType: String,
-        openOnSuccess: Bool
+        openOnSuccess: Bool,
+        expectedSessionGeneration: UInt64? = nil
     ) {
+        let capturedGen = expectedSessionGeneration ?? workspaceVM.currentSessionGeneration
+        guard !appState.showOnboarding, workspaceVM.currentSessionGeneration == capturedGen else { return }
         Task {
             let outcome = await workspaceVM.uploadScannedDocument(
                 filename: filename,
                 pdfData: data,
                 mimeType: mimeType,
                 isOnline: appState.isHostReachable,
-                isDemoMode: appState.isDemoMode
+                isDemoMode: appState.isDemoMode,
+                expectedSessionGeneration: capturedGen
             )
+            guard !appState.showOnboarding, workspaceVM.currentSessionGeneration == capturedGen else { return }
             if let doc = outcome.document {
                 if openOnSuccess {
                     appState.showToast(appState.t("docs.savedToast", args: ["folder": doc.folder]))
@@ -378,7 +396,8 @@ public struct ChatView: View {
         case tooLarge
     }
 
-    private func importFileOffMainActor(url: URL) {
+    private func importFileOffMainActor(url: URL, expectedSessionGeneration: UInt64? = nil) {
+        let capturedGen = expectedSessionGeneration ?? workspaceVM.currentSessionGeneration
         let tooLargeToast = appState.t("chat.fileTooLarge")
         let readFailedToast = appState.t("chat.fileReadFailed")
         let maxBytes = Self.maxImportFileBytes
@@ -403,11 +422,13 @@ public struct ChatView: View {
                     }
                     return (url.lastPathComponent, data, Self.mimeType(for: url))
                 }.value
+                guard !appState.showOnboarding, workspaceVM.currentSessionGeneration == capturedGen else { return }
                 uploadAttachment(
                     filename: loaded.filename,
                     data: loaded.data,
                     mimeType: loaded.mimeType,
-                    openOnSuccess: false
+                    openOnSuccess: false,
+                    expectedSessionGeneration: capturedGen
                 )
             } catch FileImportError.tooLarge {
                 appState.showToast(tooLargeToast)
