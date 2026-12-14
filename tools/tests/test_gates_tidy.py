@@ -127,6 +127,45 @@ def test_include_graph(repo):
     assert tidy.resolve_include("engine/a.cpp", "missing.h", "engine/") is None
 
 
+def test_include_graph_covers_objective_cpp_direct_and_transitive(repo):
+    write(repo, "engine/backends/metal/base.h")
+    write(repo, "engine/backends/metal/mid.h", '#include "base.h"\n')
+    write(repo, "engine/backends/metal/direct.mm", '#include "base.h"\n')
+    write(repo, "engine/backends/metal/pass.mm", '#include "mid.h"\n')
+    write(repo, "engine/backends/metal/notes.txt", '#include "base.h"\n')
+    commit_all(repo)
+    users = tidy.reverse_includes("engine/")
+    assert users["engine/backends/metal/base.h"] == {
+        "engine/backends/metal/mid.h",
+        "engine/backends/metal/direct.mm",
+    }
+    assert users["engine/backends/metal/mid.h"] == {"engine/backends/metal/pass.mm"}
+    assert tidy.including_sources("engine/backends/metal/base.h", "engine/", users) == {
+        "engine/backends/metal/direct.mm",
+        "engine/backends/metal/pass.mm",
+    }
+    known = {str(repo / "engine/backends/metal/direct.mm"), str(repo / "engine/backends/metal/pass.mm")}
+    sources, orphans = tidy.plan_sources(["engine/backends/metal/base.h"], known)
+    assert sources == ["engine/backends/metal/direct.mm", "engine/backends/metal/pass.mm"]
+    assert orphans == []
+
+
+def test_reverse_includes_finds_untracked_and_skips_unstaged_deletions(repo):
+    write(repo, ".gitignore", "engine/ignored.cpp\n")
+    write(repo, "engine/util.h")
+    write(repo, "engine/keep.cpp", '#include "util.h"\n')
+    write(repo, "engine/deleted.cpp", '#include "util.h"\n')
+    commit_all(repo)
+    (repo / "engine/deleted.cpp").unlink()
+    write(repo, "engine/fresh.cpp", '#include "util.h"\n')
+    write(repo, "engine/backends/metal/fresh.mm", '#include "util.h"\n')
+    write(repo, "engine/ignored.cpp", '#include "util.h"\n')
+    users = tidy.reverse_includes("engine/")
+    expected = {"engine/keep.cpp", "engine/fresh.cpp", "engine/backends/metal/fresh.mm"}
+    assert users["engine/util.h"] == expected
+    assert tidy.including_sources("engine/util.h", "engine/", users) == expected
+
+
 def test_plan_sources_lints_headers_through_their_includers(repo):
     write(repo, "engine/util.h")
     write(repo, "engine/lonely.h")

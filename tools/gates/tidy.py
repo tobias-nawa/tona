@@ -303,10 +303,13 @@ def reverse_includes(tree: str) -> dict[str, set[str]]:
     """Header -> files of the tree that include it directly (quoted includes only)."""
     root = repo_root()
     users: dict[str, set[str]] = {}
-    for name in git("ls-files", "-z", "--", tree):
-        if not name.endswith(CPP_SUFFIXES):
+    for name in git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", tree):
+        if not name.endswith(TIDY_SUFFIXES):
             continue
-        for inc in INCLUDE.findall((root / name).read_text(errors="replace")):
+        path = root / name
+        if not path.is_file():
+            continue
+        for inc in INCLUDE.findall(path.read_text(errors="replace")):
             target = resolve_include(name, inc, tree)
             if target:
                 users.setdefault(target, set()).add(name)
