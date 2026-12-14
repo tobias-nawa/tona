@@ -9,4 +9,4 @@ list(APPEND TONA_MODEL_REF_SOURCES
 list(APPEND TONA_MODEL_CHAT_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/chat_register.cpp)
 tona_unit_test(ple_prefetch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_ple_prefetch.cpp)
-tona_unit_test(qwen4exp_hparams SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_qwen4exp_hparams.cpp LIBS tona_model)
+tona_unit_test(qwen4exp_hparams SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_qwen4exp_hparams.cpp LIBS tona_cpu)

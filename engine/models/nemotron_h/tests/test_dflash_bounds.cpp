@@ -38,39 +38,48 @@ struct MetaCfg {
     uint64_t block_count = 1;
     std::vector<int32_t> target_layers{0, 1};
     uint32_t sel_topk = 4;
+    uint64_t head_count = 2;
+    bool head_count_as_u64 = false;
+    uint32_t key_length = 4;
+    uint64_t ff_length = 8;
+    bool ff_as_u64 = false;
+    uint64_t sel_rank = 4;
+    bool sel_rank_as_u64 = false;
+    bool omit_swa = false;
 };
 
-// Writes a metadata-only DFlash2 GGUF with arbitrary uint64 mask_token_id and block_count (no layer tensors needed for
-// early load-time rejection checks).
+// Writes a metadata-only DFlash2 GGUF with arbitrary uint64 fields (no layer tensors needed for early load-time
+// rejection checks).
 std::string write_meta_draft(const tona::test::TempDir& dir, const std::string& file, const MetaCfg& c) {
     tona::test::GgufWriter w;
-    w.header(0, 18);
+    w.header(0, c.omit_swa ? 17 : 18);
     w.kv_str("general.architecture", "dflash");
-    // GGUF v3 type 10 is UINT64; write uint64_t directly for large block_count / mask_token_id tests.
+    // GGUF v3 type 10 is UINT64; write uint64_t directly for large metadata bounds tests.
     constexpr uint32_t kGgufU64 = 10;
-    w.str("dflash.block_count");
-    w.put<uint32_t>(kGgufU64);
-    w.put<uint64_t>(c.block_count);
+    auto put_u64_or_u32 = [&](const char* key, uint64_t val, bool as_u64) {
+        if (as_u64) {
+            w.str(key);
+            w.put<uint32_t>(kGgufU64);
+            w.put<uint64_t>(val);
+        } else {
+            w.kv_u32(key, static_cast<uint32_t>(val));
+        }
+    };
+    put_u64_or_u32("dflash.block_count", c.block_count, true);
     w.kv_u32("dflash.embedding_length", D);
-    w.kv_u32("dflash.feed_forward_length", 8);
-    w.kv_u32("dflash.attention.head_count", 2);
+    put_u64_or_u32("dflash.feed_forward_length", c.ff_length, c.ff_as_u64);
+    put_u64_or_u32("dflash.attention.head_count", c.head_count, c.head_count_as_u64);
     w.kv_u32("dflash.attention.head_count_kv", 1);
-    w.kv_u32("dflash.attention.key_length", 4);
-    w.kv_u32("dflash.attention.sliding_window", 16);
+    w.kv_u32("dflash.attention.key_length", c.key_length);
+    if (!c.omit_swa) w.kv_u32("dflash.attention.sliding_window", 16);
     w.kv_u32("dflash.block_size", 4);
     w.kv_u32("dflash.conv_kernel_size", 2);
     w.kv_u32("dflash.conv_group_size", 4);
-    w.kv_u32("dflash.selector_rank", 4);
+    put_u64_or_u32("dflash.selector_rank", c.sel_rank, c.sel_rank_as_u64);
     w.kv_u32("dflash.selector_top_k", c.sel_topk);
     w.kv_f32("dflash.attention.layer_norm_rms_epsilon", 1e-6f);
     w.kv_f32("dflash.rope.freq_base", 10000.0f);
-    if (c.mask_as_u64) {
-        w.str("tokenizer.ggml.mask_token_id");
-        w.put<uint32_t>(kGgufU64);
-        w.put<uint64_t>(c.mask_id);
-    } else {
-        w.kv_u32("tokenizer.ggml.mask_token_id", static_cast<uint32_t>(c.mask_id));
-    }
+    put_u64_or_u32("tokenizer.ggml.mask_token_id", c.mask_id, c.mask_as_u64);
     w.kv_arr_i32("dflash.target_layers", c.target_layers);
     w.kv_bool("dflash.attention.causal", false);
     w.align();
@@ -249,6 +258,43 @@ void test_lilicorr_layer_bounds_and_overflow(const tona::test::TempDir& dir, con
         "overflow"));
 }
 
+void test_hparam_overflow_and_odd_head_dim(const tona::test::TempDir& dir, const tona::ModelBase& base) {
+    // head_count = (1ULL << 58) + 1 would overflow signed 64-bit n_head_ * hd_ without Binder::u32 bounds.
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] {
+            tona::ref::DFlash(tona::Gguf(write_meta_draft(dir, "hc_ovf.gguf",
+                                                          {.head_count = (1ULL << 58) + 1, .head_count_as_u64 = true})),
+                              base);
+        },
+        "too large"));
+    // Odd key_length must fail because draft_rope rotates pairs of dimensions.
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] { tona::ref::DFlash(tona::Gguf(write_meta_draft(dir, "hd_odd.gguf", {.key_length = 63})), base); },
+        "head dim"));
+    // Required and optional u64 keys > UINT32_MAX must fail cleanly.
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] {
+            tona::ref::DFlash(
+                tona::Gguf(write_meta_draft(dir, "ff_u64.gguf", {.ff_length = 0x100000001ULL, .ff_as_u64 = true})),
+                base);
+        },
+        "too large"));
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] {
+            tona::ref::DFlash(
+                tona::Gguf(write_meta_draft(dir, "rk_u64.gguf", {.sel_rank = 0x100000001ULL, .sel_rank_as_u64 = true})),
+                base);
+        },
+        "too large"));
+    // Missing optional sliding_window exercises the default-zero path cleanly before block_count check.
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] {
+            tona::ref::DFlash(tona::Gguf(write_meta_draft(dir, "no_swa.gguf", {.block_count = 0, .omit_swa = true})),
+                              base);
+        },
+        "block_count"));
+}
+
 }  // namespace
 
 int main() {
@@ -259,5 +305,6 @@ int main() {
         test_target_layers_and_block_count(dir, *base);
         test_selector_top_k_and_runtime_bounds(dir, *base);
         test_lilicorr_layer_bounds_and_overflow(dir, *base);
+        test_hparam_overflow_and_odd_head_dim(dir, *base);
     });
 }

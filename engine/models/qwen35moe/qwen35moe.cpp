@@ -47,6 +47,7 @@ void check_assumptions(const Binder& b, Qwen35Hparams& h) {
     b.check(h.dn_head_dim > 0 && b.u32(p + "ssm.inner_size") == (uint64_t)h.dn_v_heads * h.dn_head_dim,
             "ssm.inner_size != V heads x head dim");
     b.check(h.dn_k_heads > 0 && h.dn_v_heads % h.dn_k_heads == 0, "DeltaNet: V heads are not a multiple of K heads");
+    b.check(h.dn_conv >= 2, "ssm.conv_kernel must be at least 2");
     b.check(h.n_head_kv > 0 && h.n_head % h.n_head_kv == 0, "attention: Q heads are not a multiple of KV heads");
     b.check(h.n_expert_used <= h.n_expert, "more active than available experts");
     // The oracle and the kernels rotate with one position for all sections: text only (no image or video positions)

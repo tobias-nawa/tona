@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -13,6 +14,7 @@
 
 #include "gguf/gguf.h"
 #include "models/audio/parakeet/model.h"
+#include "models/audio/parakeet/tdt_decode.h"
 #include "models/audio/parakeet/vad.h"
 #include "models/audio/registry.h"
 #include "models/audio/tests/mini_parakeet_fixture.h"
@@ -246,6 +248,28 @@ void test_vad_edge_duration_and_invalid_hparams() {
     std::filesystem::remove(bad_blank, ec);
 }
 
+void test_tdt_decode_large_duration_no_overflow() {
+    const std::string path = (std::filesystem::temp_directory_path() / "tona_parakeet_tdt_dur.gguf").string();
+    write_mini_parakeet_gguf(path);
+    {
+        auto m = std::make_unique<ParakeetModel>(std::make_unique<Gguf>(path));
+        const std::vector<float> enc(static_cast<size_t>(4) * MiniDims::kD, 0.0f);
+        ParakeetHparams hp = m->hparams();
+        hp.durations[2] = std::numeric_limits<int>::max();
+        // Non-blank with INT_MAX duration emits one token and advances cleanly in 64-bit without overflow.
+        const auto emitted = run_tdt_decode(hp, m->weights(), enc.data(), 4, 1);
+        check(emitted.size() == 1 && emitted[0].start_frame == 0 &&
+                  emitted[0].end_frame == std::numeric_limits<int32_t>::max(),
+              "run_tdt_decode handles large duration without signed 32-bit overflow");
+        // Blank token with INT_MAX duration also advances in 64-bit without overflow.
+        hp.blank_id = 1;
+        const auto blanks = run_tdt_decode(hp, m->weights(), enc.data(), 4, 1);
+        check(blanks.empty(), "run_tdt_decode blank branch advances in 64-bit without overflow");
+    }
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
+
 }  // namespace
 
 int main() {
@@ -253,6 +277,7 @@ int main() {
     test_parakeet_end_to_end_and_determinism();
     test_vad_and_long_form_segmenter();
     test_vad_edge_duration_and_invalid_hparams();
+    test_tdt_decode_large_duration_no_overflow();
     if (g_failures > 0) {
         std::fprintf(stderr, "test_parakeet_mini: %d failure(s)\n", g_failures);
         return EXIT_FAILURE;

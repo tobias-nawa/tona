@@ -77,6 +77,15 @@ public:
         ++n_kv_;
     }
 
+    void kv_i64_arr(const std::string& k, const std::vector<int64_t>& vals) {
+        append_str(kv_buf_, k);
+        append_u32(kv_buf_, 9);
+        append_u32(kv_buf_, 11);
+        append_u64(kv_buf_, vals.size());
+        for (int64_t v : vals) append_raw(kv_buf_, &v, sizeof(v));
+        ++n_kv_;
+    }
+
     void kv_str_arr(const std::string& k, const std::vector<std::string>& vals) {
         append_str(kv_buf_, k);
         append_u32(kv_buf_, 9);

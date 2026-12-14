@@ -3,8 +3,10 @@
 // The shared operations of the CPU reference (cpu/ref_ops.h) on small hand-computed cases: no model, no GPU.
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
+#include "models/ref/ref_blocks.h"
 #include "models/ref/ref_ops.h"
 #include "testing/test_support.h"
 
@@ -123,6 +125,22 @@ void test_matvec_and_dequant() {
     EXPECT(near(ref::sigmoid(0.0f), 0.5) && near(ref::softplus(30.0f), 30.0) && near(ref::silu(0.0f), 0.0));
 }
 
+void test_deltanet_block_conv_guard() {
+    const tona::DeltaNetWeights empty_w{};
+    const float x[4] = {0, 0, 0, 0};
+    float state[4] = {0, 0, 0, 0};
+    float conv[4] = {0, 0, 0, 0};
+    for (uint32_t bad_k : {0u, 1u}) {
+        bool threw = false;
+        try {
+            (void)ref::deltanet_block(empty_w, {4, 1, 1, 2, bad_k}, 1e-6f, ref::OutGate::Sigmoid, x, {state, conv});
+        } catch (const std::invalid_argument&) {
+            threw = true;
+        }
+        EXPECT(threw);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -132,6 +150,7 @@ int main() {
         test_norm();
         test_deltanet();
         test_deltanet_silu_gate();
+        test_deltanet_block_conv_guard();
         test_swiglu();
         test_matvec_and_dequant();
     });

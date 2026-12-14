@@ -109,6 +109,34 @@ void test_parakeet_hparam_invariants() {
                   "parakeet rejects sub-sample max_segment_s");
     check_bad_seg("stt.parakeet.segmenter.scan_block_seconds", std::numeric_limits<float>::quiet_NaN(),
                   "tona_bad_parakeet_nan_scan.gguf", "parakeet rejects NaN scan_block_s");
+    {
+        MiniGgufBuilder b;
+        add_mini_hparams(b, {});
+        b.kv_i32_arr("stt.parakeet.tdt.durations", {-1, 1, 2});
+        check(load_throws_with(b, "tona_bad_parakeet_neg_dur.gguf", "tdt.durations"),
+              "parakeet rejects negative TDT duration");
+    }
+    {
+        MiniGgufBuilder b;
+        add_mini_hparams(b, {});
+        b.kv_i32_arr("stt.parakeet.tdt.durations", {0, std::numeric_limits<int32_t>::max()});
+        check(load_throws_with(b, "tona_bad_parakeet_max_dur.gguf", "tdt.durations"),
+              "parakeet rejects INT_MAX TDT duration");
+    }
+    {
+        MiniGgufBuilder b;
+        add_mini_hparams(b, {});
+        b.kv_i64_arr("stt.parakeet.tdt.durations", {0, 0x100000001LL});
+        check(load_throws_with(b, "tona_bad_parakeet_i64_dur.gguf", "tdt.durations"),
+              "parakeet rejects 64-bit TDT duration before narrowing");
+    }
+    {
+        MiniGgufBuilder b;
+        add_mini_hparams(b, {});
+        b.kv_i32("stt.parakeet.joint.num_extra_outputs", 3);
+        check(load_throws_with(b, "tona_bad_parakeet_dur_cnt.gguf", "num_extra_outputs"),
+              "parakeet rejects durations.size() > num_extra_outputs");
+    }
 }
 
 void test_cohere_undersized_conv() {

@@ -472,7 +472,8 @@ void test_context_ledger_active_and_persisted() {
 
 namespace tona::server {
 void test_context_ledger_tenant_isolation();
-}
+void test_job_cancel_when_finished_full();
+}  // namespace tona::server
 
 int main() {
     try {
@@ -484,10 +485,8 @@ int main() {
         test_context_ledger_disabled();
         test_context_ledger_active_and_persisted();
         tona::server::test_context_ledger_tenant_isolation();
-        if (g_fails > 0) {
-            fprintf(stderr, "%d tona_v1 test assertion(s) failed\n", g_fails);
-            return 1;
-        }
+        tona::server::test_job_cancel_when_finished_full();
+        if (g_fails > 0) return fprintf(stderr, "%d tona_v1 test assertion(s) failed\n", g_fails), 1;
         printf("tona_v1 tests passed\n");
         return 0;
     } catch (const std::exception& e) {

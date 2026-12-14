@@ -61,7 +61,7 @@ public:
     bool update_progress(const std::string& id, double progress, std::string message = {});
     bool complete(const std::string& id, json result = nullptr, std::string message = {});
     bool fail(const std::string& id, std::string error);
-    CancelJobResult cancel(const std::string& id);
+    CancelJobResult cancel(const std::string& id, BgJobSnapshot* out_snap = nullptr);
 
     std::optional<BgJobSnapshot> get(const std::string& id) const;
     std::vector<BgJobSnapshot> list(std::string_view status_filter = {}, std::string_view kind_filter = {}) const;
@@ -72,6 +72,7 @@ private:
     struct Record {
         BgJobSnapshot snap;
         std::shared_ptr<std::atomic<bool>> cancel_flag;
+        uint64_t finished_seq = 0;
     };
 
     Record* find_locked(const std::string& id);
@@ -83,6 +84,7 @@ private:
     size_t max_active_ = kDefaultMaxActive;
     mutable std::mutex mu_;
     uint64_t next_seq_ = 1;
+    uint64_t finished_seq_ = 0;
     std::vector<Record> jobs_;
 };
 

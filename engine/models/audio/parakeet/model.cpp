@@ -106,6 +106,9 @@ void validate_hparams(const ParakeetHparams& hp, size_t n_tensors) {
         hp.blank_id < 0 || hp.blank_id >= hp.pred_vocab) {
         throw std::runtime_error("parakeet: invalid predictor / joint hyperparameters");
     }
+    if (hp.num_extra_outputs < 0 || hp.durations.size() > static_cast<size_t>(hp.num_extra_outputs)) {
+        throw std::runtime_error("parakeet: tdt.durations count exceeds joint.num_extra_outputs");
+    }
     if (!valid_segmenter_hparams(hp)) {
         throw std::runtime_error("parakeet: invalid VAD / segmenter hyperparameters");
     }
@@ -147,9 +150,17 @@ ParakeetHparams parse_hparams(const Gguf& g) {
     hp.max_symbols = get_int_or(g, "stt.parakeet.tdt.max_symbols", 10);
     hp.global_symbol_budget = (get_str_or(g, "stt.parakeet.tdt.symbol_budget", "global") == "global");
     if (g.has("stt.parakeet.tdt.durations")) {
+        // NeMo TDT duration bins are small frame skips (typically 0..4); cap at 1024 frames (~82 s at 80 ms/frame).
+        constexpr int64_t kMaxTdtDuration = 1024;
         const auto raw = g.get_int_array("stt.parakeet.tdt.durations");
         hp.durations.clear();
-        for (int64_t v : raw) hp.durations.push_back(static_cast<int>(v));
+        hp.durations.reserve(raw.size());
+        for (int64_t v : raw) {
+            if (v < 0 || v > kMaxTdtDuration) {
+                throw std::runtime_error("parakeet: stt.parakeet.tdt.durations entry out of range");
+            }
+            hp.durations.push_back(static_cast<int>(v));
+        }
     }
 
     hp.has_vad = (g.find("vad.proj.weight") != nullptr);
