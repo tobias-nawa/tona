@@ -9,6 +9,7 @@ public struct RootShellView: View {
     @EnvironmentObject private var chatVM: ChatViewModel
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
 
     public init() {}
 
@@ -233,11 +234,13 @@ public struct RootShellView: View {
                 }
             }
             .buttonStyle(TonaPrimaryButtonStyle())
+            .disabled(appState.lockManager.isAuthenticating)
             .accessibilityIdentifier("lock.unlockButton")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.sheet.ignoresSafeArea())
-        .task {
+        .task(id: scenePhase) {
+            guard scenePhase == .active && appState.lockManager.isLocked else { return }
             await appState.unlockBiometrics()
         }
     }

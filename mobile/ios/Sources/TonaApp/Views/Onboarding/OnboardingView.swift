@@ -172,6 +172,7 @@ public struct OnboardingView: View {
             .font(TonaFont.subheadline(weight: .medium))
             .foregroundStyle(palette.muted)
             .frame(minHeight: 44)
+            .disabled(appState.isPairing)
             .accessibilityIdentifier("onboarding.tryDemoButton")
 
             if let repoURL = URL(string: "https://github.com/tobias-nawa/tona/blob/main/docs/desktop-server.md") {

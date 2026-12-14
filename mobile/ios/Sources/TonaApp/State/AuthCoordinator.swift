@@ -180,6 +180,7 @@ public final class AuthCoordinator: ObservableObject {
         serverName: String? = nil,
         offlineStore: OfflineWorkspaceStore,
         onAuthRevoked: (@Sendable () async -> Void)? = nil,
+        shouldCommit: (@MainActor () -> Bool)? = nil,
         beforeCommit: (@MainActor () async -> Void)? = nil
     ) async -> PairingOutcome? {
         isPairing = true
@@ -200,9 +201,15 @@ public final class AuthCoordinator: ObservableObject {
                 serverName: serverName,
                 deviceName: deviceName
             )
+            if let shouldCommit, !shouldCommit() {
+                return nil
+            }
             // Detach outgoing client, view models, and sync transport before wiping store or saving Keychain.
             if let beforeCommit {
                 await beforeCommit()
+            }
+            if let shouldCommit, !shouldCommit() {
+                return nil
             }
             if PairingPolicy.shouldResetOfflineStore(
                 wasDemoMode: wasDemoMode,

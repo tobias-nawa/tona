@@ -304,14 +304,37 @@ public enum DocumentDetailHydrator: Sendable {
             return cached
         }
         guard isOnline else { return cached }
-        if let remote = try? await client.getDocument(id: id) {
+        return await refreshDocument(
+            id: id,
+            store: store,
+            client: client,
+            expectedStoreGeneration: expectedStoreGeneration,
+            shouldCommit: shouldCommit
+        )
+    }
+
+    public static func refreshDocument(
+        id: String,
+        store: OfflineWorkspaceStore,
+        client: TonaClientProtocol,
+        expectedStoreGeneration: UInt64? = nil,
+        shouldCommit: @Sendable () async -> Bool = { true }
+    ) async -> TonaDocument? {
+        let cached = await store.cachedDocument(id: id)
+        do {
+            let remote = try await client.getDocument(id: id)
             guard await shouldCommit() else { return nil }
             try? await store.cacheDocument(remote, expectedStoreGeneration: expectedStoreGeneration)
             if remote.isLocalScope {
                 return nil
             }
             return await store.cachedDocument(id: id) ?? remote
+        } catch let apiError as TonaAPIError where apiError.statusCode == 403 || apiError.statusCode == 404 {
+            guard await shouldCommit() else { return nil }
+            try? await store.evictDocument(id: id, expectedStoreGeneration: expectedStoreGeneration)
+            return nil
+        } catch {
+            return cached
         }
-        return cached
     }
 }

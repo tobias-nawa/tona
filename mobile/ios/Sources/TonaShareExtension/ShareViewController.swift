@@ -222,6 +222,7 @@ private struct ShareSheetView: View {
     @State private var attachments: [StagedAttachment] = []
     @State private var statusMessage: String?
     @State private var isUploading = false
+    @State private var hasAttemptedUpload = false
 
     init(
         requireBiometrics: Bool,
@@ -350,11 +351,11 @@ private struct ShareSheetView: View {
             Spacer()
 
             Button {
-                upload()
+                if hasAttemptedUpload && attachments.isEmpty { onFinished() } else { upload() }
             } label: {
                 HStack {
                     if isUploading { ProgressView().tint(.white) }
-                    Text(L10n.t(isUploading ? "share.uploading" : "share.title", language: language))
+                    Text(primaryButtonTitle)
                         .font(.system(.callout).weight(.semibold))
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -362,8 +363,14 @@ private struct ShareSheetView: View {
                 .background(Color(red: 0.063, green: 0.165, blue: 0.263))
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
-            .disabled(session == nil || attachments.isEmpty || isUploading)
+            .disabled(isUploading || (!attachments.isEmpty && session == nil) || (attachments.isEmpty && !hasAttemptedUpload))
         }
+    }
+
+    private var primaryButtonTitle: String {
+        if isUploading { return L10n.t("share.uploading", language: language) }
+        if hasAttemptedUpload && attachments.isEmpty { return L10n.t("common.close", language: language) }
+        return L10n.t("share.title", language: language)
     }
 
     private func loadIfUnlocked() async {
@@ -437,9 +444,7 @@ private struct ShareSheetView: View {
         guard isUnlocked, let session, !attachments.isEmpty else { return }
         isUploading = true
         statusMessage = nil
-        let batchItems = attachments.map {
-            ShareUploadBatchItem(fileURL: $0.fileURL, filename: $0.filename, mimeType: $0.mimeType)
-        }
+        let batchItems = attachments.map { ShareUploadBatchItem(fileURL: $0.fileURL, filename: $0.filename, mimeType: $0.mimeType) }
         let unauthorizedMessage = L10n.t("error.pairing.unverifiedSession", language: language)
         Task {
             let client = TonaHTTPClient(pairedSession: session, sessionStore: sessionStore)
@@ -453,34 +458,35 @@ private struct ShareSheetView: View {
                 try await Self.uploadSingleStagedItem(item, using: client)
             }
 
+            hasAttemptedUpload = true
             if summary.authRevoked {
                 self.session = nil
                 attachments = []
                 statusMessage = summary.lastError ?? unauthorizedMessage
                 isUploading = false
             } else if summary.queuedCount == 0 && summary.uploadedCount > 0 && summary.lastError == nil {
+                attachments = []
                 statusMessage = summary.uploadedCount == 1
                     ? L10n.t("share.filedStatus", language: language, args: ["folder": summary.lastFolder])
                     : L10n.count("share.filedManyStatus", summary.uploadedCount, language: language)
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 onFinished()
             } else if summary.queuedCount > 0 {
+                attachments = ShareUploadPolicy.remainingItems(attachments, fileURL: \.fileURL)
                 statusMessage = summary.queuedCount == 1
                     ? L10n.t("share.queuedStatus", language: language)
                     : L10n.count("share.queuedManyStatus", summary.queuedCount, language: language)
                 try? await Task.sleep(nanoseconds: 700_000_000)
                 onFinished()
             } else {
+                attachments = ShareUploadPolicy.remainingItems(attachments, fileURL: \.fileURL)
                 statusMessage = summary.lastError ?? L10n.t("chat.uploadFailedToast", language: language)
                 isUploading = false
             }
         }
     }
 
-    private nonisolated static func uploadSingleStagedItem(
-        _ item: ShareUploadBatchItem,
-        using client: TonaHTTPClient
-    ) async throws -> TonaDocument {
+    private nonisolated static func uploadSingleStagedItem(_ item: ShareUploadBatchItem, using client: TonaHTTPClient) async throws -> TonaDocument {
         let data = try Data(contentsOf: item.fileURL, options: .mappedIfSafe)
         return try await client.uploadDocument(filename: item.filename, data: data)
     }

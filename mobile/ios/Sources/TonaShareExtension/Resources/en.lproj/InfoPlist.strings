@@ -1,0 +1,4 @@
+/* Copyright the Tona contributors. */
+/* SPDX-License-Identifier: MIT */
+
+"NSFaceIDUsageDescription" = "Unlock your local tona workspace with Face ID.";

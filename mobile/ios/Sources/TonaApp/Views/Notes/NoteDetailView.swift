@@ -11,6 +11,7 @@ public struct NoteDetailView: View {
     @EnvironmentObject private var workspaceVM: WorkspaceViewModel
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
 
     @State private var page: NotePage?
     @State private var bodyText: String = ""
@@ -102,11 +103,7 @@ public struct NoteDetailView: View {
                 if !versions.isEmpty {
                     Button {
                         withAnimation(.easeInOut(duration: 0.14)) {
-                            if showHistory {
-                                closeHistoryAndRestoreCurrent()
-                            } else {
-                                showHistory = true
-                            }
+                            if showHistory { closeHistoryAndRestoreCurrent() } else { showHistory = true }
                         }
                     } label: {
                         Image(systemName: "clock.arrow.circlepath")
@@ -144,9 +141,7 @@ public struct NoteDetailView: View {
         }
         .onChange(of: appState.syncSnapshot) { _, _ in
             reloadTask?.cancel()
-            reloadTask = Task {
-                await reloadIfInvalidated()
-            }
+            reloadTask = Task { await reloadIfInvalidated() }
         }
     }
 
@@ -222,13 +217,19 @@ public struct NoteDetailView: View {
         showHistory = false
         versionIndex = Double(max(0, versions.count - 1))
         bodyText = page?.text ?? ""
-        if page == nil {
-            isBodyLoaded = false
-        }
+        if page == nil { isBodyLoaded = false }
         reloadTask?.cancel()
-        reloadTask = Task {
-            await reloadIfInvalidated()
-        }
+        reloadTask = Task { await reloadIfInvalidated() }
+    }
+
+    private func clearUnavailableNote() {
+        page = nil
+        isBodyLoaded = false
+        bodyText = ""
+        editBaselineText = ""
+        versions = []
+        versionIndex = 0
+        showHistory = false
     }
 
     private func loadNote() async {
@@ -250,24 +251,22 @@ public struct NoteDetailView: View {
             }
         }
         let online = appState.isHostReachable
-        async let fetchedPage = workspaceVM.fetchNotePage(path: expectedPath, isOnline: online)
-        async let fetchedVersions = workspaceVM.fetchNoteVersions(path: expectedPath, isOnline: online)
-        let (loadedPage, loadedVersions) = await (fetchedPage, fetchedVersions)
+        let loadedPage = await workspaceVM.fetchNotePage(path: expectedPath, isOnline: online)
         guard !Task.isCancelled, isCurrent(generation, path: expectedPath) else { return }
-        let targetPath = loadedPage?.path ?? expectedPath
-        let needsFetch = await workspaceVM.noteNeedsRemoteFetch(path: targetPath)
+        guard let loadedPage else {
+            clearUnavailableNote()
+            dismiss()
+            return
+        }
+        let needsFetch = await workspaceVM.noteNeedsRemoteFetch(path: loadedPage.path)
         guard !Task.isCancelled, isCurrent(generation, path: expectedPath) else { return }
         page = loadedPage
-        isBodyLoaded = loadedPage != nil && !needsFetch
+        isBodyLoaded = !needsFetch
         if !isEditing {
-            bodyText = loadedPage?.text ?? ""
+            bodyText = loadedPage.text
             editBaselineText = bodyText
         }
-        versions = NoteVersion.chronologicalTimeline(
-            from: loadedVersions,
-            currentLabel: appState.t("notes.versionCurrent")
-        )
-        versionIndex = Double(max(0, versions.count - 1))
+        await refreshVersions(isOnline: online, path: expectedPath, generation: generation)
     }
 
     private func commitPendingEdit(exitEditing: Bool) {
@@ -349,6 +348,9 @@ public struct NoteDetailView: View {
                 bodyText = refreshed.text
             }
             await refreshVersions(isOnline: true, path: expectedPath, generation: generation)
+        } else if refreshed == nil {
+            clearUnavailableNote()
+            dismiss()
         }
     }
 
@@ -379,11 +381,7 @@ public struct NoteDetailView: View {
         let pathToSave = page?.path ?? expectedPath
         let textToSave = bodyText
         editBaselineText = textToSave
-        let priorConflictIDs = Set(
-            appState.syncSnapshot.conflictNotices
-                .filter { $0.originalPath == pathToSave }
-                .map(\.id)
-        )
+        let priorConflictIDs = Set(appState.syncSnapshot.conflictNotices.filter { $0.originalPath == pathToSave }.map(\.id))
         isReloading = true
         saveTask?.cancel()
         saveTask = Task {

@@ -13,6 +13,7 @@ public enum BiometryDisplayKind: Equatable, Sendable {
 @MainActor
 public final class BiometricLockManager: ObservableObject {
     @Published public var isLocked: Bool = false
+    @Published public private(set) var isAuthenticating: Bool = false
     @Published public var lastError: String?
 
     public init() {}
@@ -51,6 +52,10 @@ public final class BiometricLockManager: ObservableObject {
     }
 
     public func unlock(reason: String) async -> Bool {
+        guard isLocked, !isAuthenticating else { return false }
+        isAuthenticating = true
+        defer { isAuthenticating = false }
+
         let context = LAContext()
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {

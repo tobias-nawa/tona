@@ -1,0 +1,4 @@
+/* Copyright the Tona contributors. */
+/* SPDX-License-Identifier: MIT */
+
+"NSFaceIDUsageDescription" = "Entsperre deinen lokalen tona-Arbeitsbereich mit Face ID.";

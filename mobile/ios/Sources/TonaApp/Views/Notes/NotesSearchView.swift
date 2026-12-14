@@ -76,10 +76,14 @@ public struct NotesSearchView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .onTapGesture { searchFocused = false }
                 .refreshable {
-                    await workspaceVM.loadNotes(
-                        isOnline: appState.isHostReachable,
-                        isDemoMode: appState.isDemoMode || appState.isUITesting
-                    )
+                    if appState.isHostReachable && !appState.isDemoMode && !appState.isUITesting {
+                        await appState.syncNow()
+                    } else {
+                        await workspaceVM.loadNotes(
+                            isOnline: appState.isHostReachable,
+                            isDemoMode: appState.isDemoMode || appState.isUITesting
+                        )
+                    }
                 }
             }
             .background(palette.sheet.ignoresSafeArea())

@@ -60,6 +60,10 @@ public enum ShareUploadPolicy: Sendable {
         return .enqueueOffline
     }
 
+    public static func remainingItems<T>(_ items: [T], fileURL: (T) -> URL) -> [T] {
+        items.filter { FileManager.default.fileExists(atPath: fileURL($0).path) }
+    }
+
     public static func processBatch(
         items: [ShareUploadBatchItem],
         unauthorizedMessage: String,

@@ -347,4 +347,9 @@ public enum ChatSelectionPolicy: Sendable {
         }
         return refreshedChats.first?.id
     }
+
+    public static func sanitizedStreamMessage(_ message: ChatMessage) -> ChatMessage? {
+        guard !message.isLocalScope else { return nil }
+        return message.filteringLocalScope()
+    }
 }
