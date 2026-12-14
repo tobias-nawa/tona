@@ -128,6 +128,40 @@ def test_ignores_files_outside_webui_js():
     assert webui_safety.check_file("app/other/file.js", 'el.innerHTML = "<b>x</b>";\n') == []
 
 
+@pytest.mark.parametrize(
+    ("src", "expected"),
+    [
+        ("await navigator.clipboard?.writeText(text);\n", "navigator.clipboard?.writeText("),
+        ("navigator?.clipboard?.writeText(text);\n", "navigator?.clipboard?.writeText("),
+        ("navigator?.clipboard.writeText(text);\n", "navigator?.clipboard.writeText("),
+        ("navigator.clipboard.writeText?.(text);\n", "navigator.clipboard.writeText?.("),
+        ("const s = `${navigator.clipboard?.writeText(x)}`;\n", "navigator.clipboard?.writeText("),
+    ],
+)
+def test_rule3_flags_silent_optional_clipboard_calls(src, expected):
+    problems = webui_safety.check_file("app/web/js/view.js", src)
+    assert len(problems) == 1
+    assert "silent optional-chaining clipboard call" in problems[0]
+    assert expected in problems[0]
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        "if (navigator.clipboard?.writeText) {\n  await navigator.clipboard.writeText(text);\n}\n",
+        (
+            "if (navigator.clipboard && navigator.clipboard.writeText) {\n"
+            "  return navigator.clipboard.writeText(text);\n}\n"
+        ),
+        "// Avoid navigator.clipboard?.writeText(text) on HTTP LAN.\n",
+        'const note = "navigator.clipboard?.writeText(text)";\n',
+        "const re = /navigator\\.clipboard\\?\\.writeText\\(/;\n",
+    ],
+)
+def test_rule3_allows_explicit_clipboard_checks_and_non_code(src):
+    assert webui_safety.check_file("app/web/js/view.js", src) == []
+
+
 def test_cli_runs_on_repo(repo):
     write(repo, "app/web/js/ok.js", 'el.textContent = t("ok.key", null, "All good");\n')
     commit_all(repo)

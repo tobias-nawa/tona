@@ -19,7 +19,10 @@ func (c *Canvas) registerDocTools(reg *ToolRegistry) {
 	if c.Documents == nil {
 		return
 	}
-	reg.MustRegisterFunc(queryDocumentsTool(), func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+	reg.MustRegisterFunc(queryDocumentsTool(), func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		if errRes := canceledResult(ctx); errRes != nil {
+			return *errRes
+		}
 		return c.queryDocuments(string(raw))
 	})
 }

@@ -13,7 +13,10 @@ import (
 )
 
 func (c *Canvas) registerCalcTools(reg *ToolRegistry) {
-	reg.MustRegisterFunc(calculateTool(), func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+	reg.MustRegisterFunc(calculateTool(), func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		if errRes := canceledResult(ctx); errRes != nil {
+			return *errRes
+		}
 		return c.callCalculate(string(raw))
 	})
 }

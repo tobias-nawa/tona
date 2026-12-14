@@ -1,6 +1,6 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Tests for backup os.Remove and extractor/parseclient strings.Split/Fields rules in tools/gates/go_safety.py."""
+"""Tests for backup remove, extractor split, and agent tool context rules in tools/gates/go_safety.py."""
 
 import go_safety
 
@@ -133,6 +133,117 @@ def test_rule_h_allows_bounded_helpers_comments_tests_and_other_packages():
         (
             "app/internal/server/routes.go",
             'package server\nfunc f(s string) []string { return strings.Split(s, ",") }\n',
+        ),
+    ]
+    for path, src in clean_cases:
+        assert go_safety.check_file(path, src) == [], f"unexpected violation for {path}"
+
+
+def test_rule_i_flags_discarded_or_unused_agent_tool_context():
+    cases = [
+        (
+            "package agent\nfunc regTools(reg *ToolRegistry) {\n"
+            "\treg.MustRegisterFunc(specs[0], func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {\n"
+            "\t\treturn runIt(string(raw))\n\t})\n}\n",
+            "discards context.Context",
+        ),
+        (
+            "package agent\nfunc regTools(reg *ToolRegistry) {\n"
+            '\t_ = reg.RegisterFunc(tool("a", "b", "{}"), func(context.Context, json.RawMessage, EmitFunc) Result {\n'
+            "\t\treturn Result{}\n\t})\n}\n",
+            "discards context.Context",
+        ),
+        (
+            "package agent\nfunc mk() ToolHandler {\n"
+            '\treturn NewToolHandler(\n\t\tengine.Tool{Type: "function"},\n'
+            "\t\tfunc(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {\n"
+            "\t\t\treturn Result{}\n\t\t},\n\t)\n}\n",
+            "discards context.Context",
+        ),
+        (
+            "package agent\nfunc regTools(reg *ToolRegistry) {\n"
+            "\treg.MustRegisterFunc(spec, func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {\n"
+            "\t\treturn runIt(string(raw))\n\t})\n}\n",
+            "does not use `ctx`",
+        ),
+        (
+            "package agent\nfunc regTools(reg *ToolRegistry) {\n"
+            "\treg.MustRegisterFunc(spec, func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {\n"
+            "\t\t_ = ctx\n\t\treturn runIt(string(raw))\n\t})\n}\n",
+            "does not use `ctx`",
+        ),
+        (
+            "package agent\nfunc (h myHandler) Run(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {\n"
+            "\treturn Result{}\n}\n",
+            "discards context.Context",
+        ),
+        (
+            "package agent\nfunc (h myHandler) Run(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {\n"
+            "\treturn h.exec(other.ctx, raw)\n}\n",
+            "does not use `ctx`",
+        ),
+    ]
+    for src, expected in cases:
+        problems = go_safety.check_file("app/internal/agent/todo_tools.go", src)
+        assert len(problems) == 1, f"expected 1 violation for:\n{src}\ngot: {problems}"
+        assert expected in problems[0]
+
+
+def test_rule_i_allows_used_context_method_values_signatures_tests_and_other_packages():
+    clean_cases = [
+        (
+            "app/internal/agent/todo_tools.go",
+            (
+                "package agent\nfunc regTools(reg *ToolRegistry) {\n"
+                "\treg.MustRegisterFunc(specs[1], func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {\n"
+                "\t\treturn c.callAddTodo(ctx, string(raw))\n\t})\n"
+                "\treg.MustRegisterFunc(specs[0], c.handleList)\n"
+                "\treg.MustRegisterFunc(specs[2])\n"
+                "}\n"
+            ),
+        ),
+        (
+            "app/internal/agent/registry.go",
+            (
+                "package agent\n"
+                "type H func(engine.Tool, func(context.Context, json.RawMessage, EmitFunc) Result) ToolHandler\n"
+                "func NewToolHandler(spec engine.Tool, "
+                "run func(ctx context.Context, raw json.RawMessage, emit EmitFunc) Result) ToolHandler {\n"
+                "\treturn funcHandler{spec: spec, run: run}\n}\n"
+                "func (h funcHandler) Run(ctx context.Context, raw json.RawMessage, emit EmitFunc) Result {\n"
+                "\treturn h.run(ctx, raw, emit)\n}\n"
+                "func (h helper) Run(name string) string { return name }\n"
+                "func (r *ToolRegistry) wrap(spec engine.Tool) {\n"
+                "\treg.MustRegisterFunc(spec, func(name string) { _ = name })\n"
+                "\t_ = NewToolHandler(spec, func(context.Context, json.RawMessage, EmitFunc) Result)\n"
+                "}\n"
+            ),
+        ),
+        (
+            "app/internal/agent/todo_tools.go",
+            (
+                "package agent\n"
+                "// reg.MustRegisterFunc(s, func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {\n"
+                "//   return Result{}\n// })\n"
+            ),
+        ),
+        (
+            "app/internal/agent/registry_test.go",
+            (
+                "package agent\nfunc TestX(t *testing.T) {\n"
+                "\treg.MustRegisterFunc(spec, func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {\n"
+                "\t\treturn Result{}\n\t})\n"
+                "}\n"
+            ),
+        ),
+        (
+            "app/internal/server/tools.go",
+            (
+                "package server\nfunc f(reg *Registry) {\n"
+                "\treg.MustRegisterFunc(spec, func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {\n"
+                "\t\treturn Result{}\n\t})\n"
+                "}\n"
+            ),
         ),
     ]
     for path, src in clean_cases:

@@ -1,6 +1,6 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""WebUI safety gate: forbid DOM XSS sinks and hardcoded unlocalized English UI literals in app/web/js/.
+"""WebUI safety gate: forbid DOM XSS sinks, unlocalized English UI literals, and silent clipboard calls in app/web/js/.
 
 Usage: webui_safety.py [FILE...]  (no arguments: all tracked JS files under app/web/js/)
 
@@ -11,6 +11,9 @@ Rules:
 2. Unlocalized UI prose: reject raw string or template literals assigned directly to .textContent,
    .placeholder, .title, setAttribute("aria-label", ...), or passed to new Error(...) when the static
    text looks like human-readable English prose (use t(...) from ./i18n.js instead).
+3. Explicit clipboard availability checks: reject silent optional-chaining clipboard calls such as
+   `navigator.clipboard?.writeText(...)` because optional chaining resolves to `undefined` on plain HTTP LAN
+   contexts instead of throwing or falling back.
 """
 
 import re
@@ -35,6 +38,9 @@ XSS_SINK_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(?P<new>\bnew\s+)?(?:(?<!\.)\b|\b(?:window|globalThis|self)\s*\.\s*)Function\s*\("), "Function("),
     (re.compile(r"\bDOMParser\b"), "DOMParser"),
     (re.compile(r"\.\s*srcdoc\b"), ".srcdoc"),
+)
+SILENT_CLIPBOARD_CALL_RE = re.compile(
+    r"\bnavigator\s*(?:\?\.|\.)\s*clipboard\s*(?:\?\.|\.)\s*writeText\s*(?:\?\.\s*)?\("
 )
 
 UI_LITERAL_SINK_RE = re.compile(
@@ -324,12 +330,32 @@ def _check_unlocalized_literals(rel: str, code_only: str, source: str) -> list[s
     return problems
 
 
+def _check_silent_clipboard(rel: str, code_only: str) -> list[str]:
+    if "clipboard" not in code_only:
+        return []
+    problems: list[str] = []
+    for m in SILENT_CLIPBOARD_CALL_RE.finditer(code_only):
+        if "?." not in m.group(0):
+            continue
+        line = code_only.count("\n", 0, m.start()) + 1
+        call = re.sub(r"\s+", "", m.group(0))
+        problems.append(
+            f"{rel}:{line}: silent optional-chaining clipboard call `{call}...)` "
+            "(check navigator.clipboard?.writeText explicitly and handle unavailable/fallback instead)"
+        )
+    return problems
+
+
 def check_file(rel: str, source: str) -> list[str]:
-    """Return all WebUI XSS sink and unlocalized-literal violations for one JS file."""
+    """Return all WebUI XSS sink, unlocalized-literal, and silent-clipboard violations for one JS file."""
     if not rel.startswith(WEBUI_JS_PREFIX) or not rel.endswith(".js"):
         return []
     code_only, _with_strings = _scan_js_source(source)
-    return _check_xss_sinks(rel, code_only) + _check_unlocalized_literals(rel, code_only, source)
+    return (
+        _check_xss_sinks(rel, code_only)
+        + _check_unlocalized_literals(rel, code_only, source)
+        + _check_silent_clipboard(rel, code_only)
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -347,7 +373,7 @@ def main(argv: list[str] | None = None) -> int:
         "webui-safety",
         problems,
         len(files),
-        "Avoid DOM XSS sinks and localize user-facing strings via t(...) from ./i18n.js.",
+        "Avoid DOM XSS sinks, silent navigator.clipboard?.writeText(...) calls, and unlocalized UI strings.",
     )
 
 

@@ -14,10 +14,16 @@ import (
 )
 
 func (c *Canvas) registerClockTools(reg *ToolRegistry) {
-	reg.MustRegisterFunc(currentTimeTool(), func(context.Context, json.RawMessage, EmitFunc) Result {
+	reg.MustRegisterFunc(currentTimeTool(), func(ctx context.Context, _ json.RawMessage, _ EmitFunc) Result {
+		if errRes := canceledResult(ctx); errRes != nil {
+			return *errRes
+		}
 		return c.callCurrentTime()
 	})
-	reg.MustRegisterFunc(clockTool(), func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+	reg.MustRegisterFunc(clockTool(), func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		if errRes := canceledResult(ctx); errRes != nil {
+			return *errRes
+		}
 		return c.addClock(string(raw))
 	})
 }

@@ -195,3 +195,37 @@ func TestChatRunnerExtraToolEndToEnd(t *testing.T) {
 		t.Fatalf("sawTool=%v sawChanged=%v ans=%+v", sawToolName, sawDomainChanged, ans)
 	}
 }
+
+func TestCanvasToolsHonorContextCancellation(t *testing.T) {
+	fx := newAudit1118Fixture(t)
+	c := &Canvas{
+		Store:     fx.canvas,
+		Sources:   fx.sources,
+		Documents: fx.docs,
+		Todos:     fx.todos,
+		Chat:      testChat,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	tools := []string{
+		"calculate",
+		"list_canvas",
+		"inspect_spreadsheet",
+		"create_chart",
+		"update_chart",
+		"get_current_time",
+		"add_clock_widget",
+		"query_documents",
+		"list_sources",
+		"read_source",
+		"list_todos",
+		"complete_todo",
+	}
+	for _, name := range tools {
+		res := c.CallWithContext(ctx, name, `{}`, nil)
+		if !res.Failed || !strings.Contains(strings.ToLower(res.Text), "canceled") {
+			t.Errorf("%s with canceled ctx: got failed=%v text=%q", name, res.Failed, res.Text)
+		}
+	}
+}

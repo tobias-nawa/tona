@@ -30,12 +30,16 @@ Rules:
 8. Bounded splitting in extractors and parseclient (app/internal/extract/ and app/internal/parseclient/, non-test):
    Forbid unbounded strings.Split / strings.SplitAfter / strings.Fields / strings.FieldsFunc calls on
    untrusted document text; use bounded streaming scans or strings.SplitN with an explicit cap.
+9. Agent tool-handler context propagation (app/internal/agent/, non-test):
+   Forbid RegisterFunc / MustRegisterFunc / NewToolHandler callbacks and ToolHandler Run methods from discarding
+   or ignoring context.Context so local-scope taint and cancellation context reach every tool handler.
 """
 
 import re
 import sys
 
 from common import fail_if_empty, gate_files, repo_root, report
+from go_safety_agent import check_agent_tool_context
 
 INTERNAL_PREFIX = "app/internal/"
 PARSE_PREFIX = "app/parse/"
@@ -436,6 +440,7 @@ def check_file(rel: str, source: str) -> list[str]:
             problems.extend(_check_backup_discarded_remove(rel, code))
         if rel.startswith(UNBOUNDED_SPLIT_PREFIXES):
             problems.extend(_check_unbounded_strings_split(rel, code))
+        problems.extend(check_agent_tool_context(rel, code, _find_matching_delim, _find_func_body_brace))
         problems.extend(_check_sql_like_escape(rel, strings))
         problems.extend(_check_sql_sum_coalesce(rel, code, strings))
     return problems
@@ -457,7 +462,7 @@ def main(argv: list[str] | None = None) -> int:
         problems,
         len(files),
         "Fix Go safety findings (HTTP read deadlines, SQL LIKE ESCAPE, SQLite SUM coalesce, bounded JSON/splits, "
-        "context-bounded backup SQL, checked backup removes, and scoped engine session IDs).",
+        "context-bounded backup SQL, checked backup removes, scoped engine session IDs, and agent tool contexts).",
     )
 
 
