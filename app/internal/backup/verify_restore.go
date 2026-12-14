@@ -112,7 +112,7 @@ func RollbackRestore(dataDir, safetyPath string) error {
 		return wrapWorkspaceRenameError("restore previous workspace from safety backup", err)
 	}
 	if failedPath != "" {
-		_ = os.RemoveAll(failedPath)
+		defer os.RemoveAll(failedPath)
 	}
 	if err := rotateWorkspaceEpochs(absData); err != nil {
 		return fmt.Errorf("rotate sync epoch on rollback: %w", err)

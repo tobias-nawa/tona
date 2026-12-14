@@ -45,6 +45,7 @@ int first_gpu_cus(const std::string& root) {
     std::sort(ids.begin(), ids.end());
     for (const int id : ids) {
         std::ifstream in(std::format("{}/{}/properties", root, id));
+        if (!in) continue;
         std::stringstream text;
         text << in.rdbuf();
         if (const int cus = kfd_node_cus(text.str()); cus > 0) return cus;

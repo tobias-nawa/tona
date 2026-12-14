@@ -104,3 +104,31 @@ func TestExtractCapsRTFAndWordAmplification(t *testing.T) {
 		}
 	})
 }
+
+func TestExtractCapsStructuredNewlineAmplification(t *testing.T) {
+	data := bytes.Repeat([]byte{'\n'}, 4<<20)
+	for _, name := range []string{"hostile.yaml", "hostile.jsonl", "hostile.ics"} {
+		t.Run(name, func(t *testing.T) {
+			runtime.GC()
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			start := time.Now()
+			res, err := Extract(context.Background(), name, data)
+			took := time.Since(start)
+			runtime.ReadMemStats(&after)
+
+			if err != nil {
+				t.Fatalf("Extract %s: %v", name, err)
+			}
+			if len(res.Pages) != 1 {
+				t.Fatalf("%s: got %d pages, want 1", name, len(res.Pages))
+			}
+			if took > 5*time.Second {
+				t.Fatalf("%s took %v, want < 5s", name, took)
+			}
+			if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 32<<20 {
+				t.Fatalf("%s allocated %d bytes, want < 32 MiB", name, alloc)
+			}
+		})
+	}
+}

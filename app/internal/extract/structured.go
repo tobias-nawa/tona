@@ -140,6 +140,20 @@ func extractJSON(data []byte, filename string) (*Result, error) {
 	}, nil
 }
 
+func nextLine(s string) (line, rest string, ok bool) {
+	if len(s) == 0 {
+		return "", "", false
+	}
+	idx := strings.IndexAny(s, "\r\n")
+	if idx < 0 {
+		return s, "", true
+	}
+	if s[idx] == '\r' && idx+1 < len(s) && s[idx+1] == '\n' {
+		return s[:idx], s[idx+2:], true
+	}
+	return s[:idx], s[idx+1:], true
+}
+
 func extractConfigKV(ext, raw, filename string) (*Result, error) {
 	sep := ":"
 	if ext == ".toml" {
@@ -147,15 +161,20 @@ func extractConfigKV(ext, raw, filename string) (*Result, error) {
 	}
 	fields := map[string]any{"format": strings.TrimPrefix(ext, ".")}
 	kv := map[string]string{}
-	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
+	for rest := raw; len(kv) < 64; {
+		line, next, ok := nextLine(rest)
+		if !ok {
+			break
+		}
+		rest = next
 		t := strings.TrimSpace(line)
 		if t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "[") {
 			continue
 		}
-		if k, v, ok := strings.Cut(t, sep); ok {
+		if k, v, found := strings.Cut(t, sep); found {
 			k = strings.TrimSpace(k)
 			v = strings.Trim(strings.TrimSpace(v), `"'`)
-			if k != "" && v != "" && len(kv) < 64 {
+			if k != "" && v != "" {
 				kv[k] = v
 			}
 		}
@@ -172,9 +191,15 @@ func extractConfigKV(ext, raw, filename string) (*Result, error) {
 }
 
 func extractJSONL(data []byte, filename string) (*Result, error) {
-	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
 	var sb strings.Builder
-	for i, line := range lines {
+	lineNo := 0
+	for rest := string(data); ; {
+		line, next, ok := nextLine(rest)
+		if !ok {
+			break
+		}
+		rest = next
+		lineNo++
 		t := strings.TrimSpace(line)
 		if t == "" {
 			continue
@@ -184,9 +209,9 @@ func extractJSONL(data []byte, filename string) (*Result, error) {
 		}
 		var pretty bytes.Buffer
 		if len(t) <= 4096 && json.Compact(&pretty, []byte(t)) == nil {
-			fmt.Fprintf(&sb, "[%d] %s\n", i+1, pretty.String())
+			fmt.Fprintf(&sb, "[%d] %s\n", lineNo, pretty.String())
 		} else {
-			fmt.Fprintf(&sb, "[%d] %s\n", i+1, t)
+			fmt.Fprintf(&sb, "[%d] %s\n", lineNo, t)
 		}
 	}
 	return &Result{
@@ -356,13 +381,16 @@ func writeVCard(sb *strings.Builder, card map[string][]string) {
 }
 
 func unfoldFoldedLines(raw string) []string {
-	raw = strings.ReplaceAll(strings.ReplaceAll(raw, "\r\n", "\n"), "\r", "\n")
-	rawLines := strings.Split(raw, "\n")
 	var out []string
 	var cur strings.Builder
 	hasCur := false
 	total := 0
-	for _, ln := range rawLines {
+	for rest := raw; ; {
+		ln, next, ok := nextLine(rest)
+		if !ok {
+			break
+		}
+		rest = next
 		if len(ln) > 0 && (ln[0] == ' ' || ln[0] == '\t') && hasCur {
 			rem := maxExtractedText - total
 			if rem <= 0 {
@@ -373,13 +401,16 @@ func unfoldFoldedLines(raw string) []string {
 			total += len(part)
 			continue
 		}
-		if hasCur {
+		if hasCur && cur.Len() > 0 {
 			out = append(out, cur.String())
-			cur.Reset()
+		}
+		cur.Reset()
+		hasCur = false
+		if len(ln) == 0 {
+			continue
 		}
 		rem := maxExtractedText - total
 		if rem <= 0 {
-			hasCur = false
 			break
 		}
 		part := clipText(ln, rem)
@@ -387,7 +418,7 @@ func unfoldFoldedLines(raw string) []string {
 		total += len(part)
 		hasCur = true
 	}
-	if hasCur {
+	if hasCur && cur.Len() > 0 {
 		out = append(out, cur.String())
 	}
 	return out
