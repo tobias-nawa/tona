@@ -104,6 +104,9 @@ func (o *odsReader) run() error {
 			}
 		} else if ee, ok := tok.(xml.EndElement); ok && ee.Name.Local == "table-row" && o.cur != nil {
 			o.appendRow(o.row, o.rowRep)
+			o.row = o.row[:0]
+			o.rowRep = 1
+			o.pad = 0
 		}
 	}
 	return nil

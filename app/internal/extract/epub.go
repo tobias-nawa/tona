@@ -179,6 +179,10 @@ func readEPUBSpine(a *safeArchive, opfPath string, pkg epubOPF) ([]Page, error) 
 			}
 			txt = strings.TrimSpace(hdr.String()) + "\n\n" + txt
 		}
+		txt = strings.TrimSpace(clipText(txt, maxExtractedText-total))
+		if txt == "" {
+			continue
+		}
 		pages = append(pages, Page{N: len(pages) + 1, Text: txt})
 		total += len(txt)
 	}

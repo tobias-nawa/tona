@@ -81,7 +81,8 @@ func extractEML(data []byte) (*Result, error) {
 }
 
 type emlCollector struct {
-	plain, html, attach []string
+	plain, html, attach   []string
+	plainBytes, htmlBytes int
 }
 
 func (c *emlCollector) walk(ct, cte string, body io.Reader, depth int) {
@@ -104,12 +105,16 @@ func (c *emlCollector) walk(ct, cte string, body io.Reader, depth int) {
 	decoded := decodeCharsetBytes(raw, params["charset"])
 	switch mt {
 	case "text/plain":
-		if t := strings.TrimSpace(decoded); t != "" {
+		if t := strings.TrimSpace(decoded); t != "" && c.plainBytes < maxExtractedText {
+			t = clipText(t, maxExtractedText-c.plainBytes)
 			c.plain = append(c.plain, t)
+			c.plainBytes += len(t)
 		}
 	case "text/html":
-		if t := strings.TrimSpace(decoded); t != "" {
+		if t := strings.TrimSpace(decoded); t != "" && c.htmlBytes < maxExtractedText {
+			t = clipText(t, maxExtractedText-c.htmlBytes)
 			c.html = append(c.html, t)
+			c.htmlBytes += len(t)
 		}
 	}
 }

@@ -122,26 +122,30 @@ func (s *odtState) end(se xml.EndElement) {
 		s.flushText()
 		s.inText = false
 	case "table-cell":
-		cell := strings.TrimSpace(s.cellBuf.String())
-		if len(s.rowCells) < maxODSCols && s.rowBytes < maxExtractedText {
-			rem := maxExtractedText - s.rowBytes
-			cell = clipText(cell, rem)
-			s.rowCells = append(s.rowCells, cell)
-			s.rowBytes += len(cell)
+		if s.inCell {
+			cell := strings.TrimSpace(s.cellBuf.String())
+			if len(s.rowCells) < maxODSCols && s.rowBytes < maxExtractedText {
+				rem := maxExtractedText - s.rowBytes
+				cell = clipText(cell, rem)
+				s.rowCells = append(s.rowCells, cell)
+				s.rowBytes += len(cell)
+			}
 		}
 		s.cellBuf.Reset()
 		s.inCell = false
 	case "table-row":
 		if len(s.rowCells) > 0 {
-			s.out.WriteString(formatPipeRow(s.rowCells) + "\n")
+			writeCappedUTF8(&s.out, []byte(formatPipeRow(s.rowCells)+"\n"), maxExtractedText)
 			if s.tableRows == 0 {
-				s.out.WriteString("|" + strings.Repeat(" --- |", len(s.rowCells)) + "\n")
+				writeCappedUTF8(&s.out, []byte("|"+strings.Repeat(" --- |", len(s.rowCells))+"\n"), maxExtractedText)
 			}
 			s.tableRows++
 		}
+		s.rowCells = s.rowCells[:0]
+		s.rowBytes = 0
 	case "table":
 		s.inTable = false
-		s.out.WriteByte('\n')
+		writeCappedUTF8(&s.out, []byte("\n"), maxExtractedText)
 	}
 }
 
@@ -159,10 +163,10 @@ func (s *odtState) flushText() {
 		return
 	}
 	if s.headingLvl > 0 {
-		s.out.WriteString(strings.Repeat("#", s.headingLvl) + " " + txt + "\n\n")
+		writeCappedUTF8(&s.out, []byte(strings.Repeat("#", s.headingLvl)+" "+txt+"\n\n"), maxExtractedText)
 		return
 	}
-	s.out.WriteString(txt + "\n\n")
+	writeCappedUTF8(&s.out, []byte(txt+"\n\n"), maxExtractedText)
 }
 
 func extractODP(data []byte) (*Result, error) {
@@ -196,7 +200,7 @@ type odpState struct {
 func parseODPContent(data []byte) ([]Page, error) {
 	x := newSafeXML(data)
 	st := &odpState{}
-	for st.totalBytes < maxExtractedText {
+	for st.totalBytes < maxExtractedText && len(st.pages) < maxExtractedPages {
 		tok, err := x.next()
 		if errors.Is(err, io.EOF) {
 			break
@@ -272,7 +276,7 @@ func (s *odpState) end(se xml.EndElement) {
 
 func (s *odpState) finishSlide() {
 	rem := maxExtractedText - s.totalBytes
-	if rem <= 0 {
+	if rem <= 0 || len(s.pages) >= maxExtractedPages {
 		return
 	}
 	n := len(s.pages) + 1

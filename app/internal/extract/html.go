@@ -142,29 +142,37 @@ func parseTagName(s string) string {
 }
 
 func writeHTMLText(out *strings.Builder, chunk string) {
+	if out.Len() >= maxExtractedText {
+		return
+	}
 	decoded := html.UnescapeString(chunk)
 	space := false
 	for _, r := range decoded {
+		if out.Len() >= maxExtractedText {
+			return
+		}
 		if r == ' ' || r == '\t' || r == '\r' || r == '\n' {
 			space = true
 			continue
 		}
 		if space {
-			if out.Len() > 0 {
-				last := out.String()[out.Len()-1]
-				if last != '\n' && last != ' ' {
-					out.WriteByte(' ')
-				}
-			}
+			appendHTMLSpace(out)
 			space = false
 		}
 		out.WriteRune(r)
 	}
-	if space && out.Len() > 0 {
-		last := out.String()[out.Len()-1]
-		if last != '\n' && last != ' ' {
-			out.WriteByte(' ')
-		}
+	if space {
+		appendHTMLSpace(out)
+	}
+}
+
+func appendHTMLSpace(out *strings.Builder) {
+	if out.Len() == 0 || out.Len() >= maxExtractedText {
+		return
+	}
+	last := out.String()[out.Len()-1]
+	if last != '\n' && last != ' ' {
+		out.WriteByte(' ')
 	}
 }
 
