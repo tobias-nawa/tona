@@ -289,15 +289,15 @@ func lowerTokenIntegrity() error {
 		uintptr(unsafe.Pointer(&buf.Label)),
 		unsafe.Sizeof(buf.Label)+unsafe.Sizeof(buf.Sid),
 	)
-	runtime.KeepAlive(&buf)
+	runtime.KeepAlive(buf)
 	if r == 0 {
 		return fmt.Errorf("SetTokenInformation(TokenIntegrityLevel) failed: %w", err)
 	}
 	return nil
 }
 
-func untrustedMandatoryLabel() mandatoryLabelBuf {
-	buf := mandatoryLabelBuf{
+func untrustedMandatoryLabel() *mandatoryLabelBuf {
+	buf := &mandatoryLabelBuf{
 		Sid: mandatorySID{
 			Revision:            1,
 			SubAuthorityCount:   1,
