@@ -54,18 +54,20 @@ void test_usage_and_input_errors() {
 }
 
 struct Capture {
-    std::string filename, model, lang, format, diarize, speakers, auth;
+    std::string filename, model, lang, format, diarize, speakers, auth, error_body;
     bool return_error = false;
 
     void handle(const httplib::Request& req, httplib::Response& res) {
         auth = req.get_header_value("Authorization");
         if (return_error) {
             res.status = 503;
-            res.set_content(
-                nlohmann::json(
-                    {{"error", {{"message", "audio runtime not installed"}, {"code", "audio_runtime_missing"}}}})
-                    .dump(),
-                "application/json");
+            const std::string body =
+                error_body.empty()
+                    ? nlohmann::json(
+                          {{"error", {{"message", "audio runtime not installed"}, {"code", "audio_runtime_missing"}}}})
+                          .dump()
+                    : error_body;
+            res.set_content(body, "application/json");
             return;
         }
         filename = req.form.has_file("file") ? req.form.get_file("file").filename : "";
@@ -150,6 +152,38 @@ void test_upload_and_server_responses() {
     EXPECT(down.err.contains("tona start"));
 }
 
+void test_transcribe_rejects_deep_and_oversized_error_json() {
+    const tona::test::TempDir tmp("cli-transcribe-errjson");
+    const fs::path wav_file = tmp.path() / "clip.wav";
+    {
+        std::ofstream f(wav_file, std::ios::binary);
+        static constexpr char kHeader[] = {'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' '};
+        f.write(kHeader, sizeof(kHeader));
+    }
+    httplib::Server svr;
+    Capture cap;
+    cap.return_error = true;
+    svr.Post("/v1/audio/transcriptions",
+             [&](const httplib::Request& req, httplib::Response& res) { cap.handle(req, res); });
+    const int port = svr.bind_to_any_port("127.0.0.1");
+    std::thread th([&] { svr.listen_after_bind(); });
+    svr.wait_until_ready();
+
+    Env env = Env::for_checkout(tmp.path().string());
+    env.port = port;
+
+    cap.error_body = std::string(2000, '[') + std::string(2000, ']');
+    const RunResult deep_err = exec_cmd({"transcribe", wav_file.string()}, env);
+    EXPECT(deep_err.code == kExitFailed && deep_err.err.contains("HTTP 503"));
+
+    cap.error_body = std::string(R"({"error":{"message":")") + std::string(size_t(2) << 20, 'a') + R"("}})";
+    const RunResult huge_err = exec_cmd({"transcribe", wav_file.string()}, env);
+    EXPECT(huge_err.code == kExitFailed && huge_err.err.contains("HTTP 503"));
+
+    svr.stop();
+    th.join();
+}
+
 void test_transcribe_api_key_isolation_and_none() {
     const tona::test::TempDir tmp("cli-transcribe-auth");
     const fs::path wav_file = tmp.path() / "clip.wav";
@@ -227,6 +261,7 @@ int main() {
     return tona::test::run("test_client_transcribe", [] {
         test_usage_and_input_errors();
         test_upload_and_server_responses();
+        test_transcribe_rejects_deep_and_oversized_error_json();
         test_transcribe_api_key_isolation_and_none();
     });
 }

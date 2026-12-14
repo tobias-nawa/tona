@@ -16,7 +16,7 @@
 #include <string>
 
 #include "base/io/httplib_include.h"
-#include "third_party/nlohmann/json.hpp"
+#include "base/json_safe.h"
 #include "update/switch.h"
 
 namespace tona::install {
@@ -29,25 +29,27 @@ std::function<PortState(int)>& probe_override() {
 }
 
 constexpr int kSearch = 50;
+constexpr size_t kMaxProbeBodyBytes = size_t(2) << 20;  // 2 MiB cap on /health and /status probe bodies
 
 bool is_tona_status_response(const std::string& body) {
-    const auto j = nlohmann::json::parse(body, nullptr, false);
+    if (body.size() > kMaxProbeBodyBytes) return false;
+    const auto j = tona::safe_json_parse(body);
     return j.is_object() && j.contains("ready") && j["ready"].is_boolean();
 }
 
-bool probe_tona_http(int port, const std::string& api_key) {
+bool probe_tona_http(int port) {
     // The URL form: the (host, port) constructor of httplib trips a GCC array-bounds false positive with -Werror
     httplib::Client c("http://127.0.0.1:" + std::to_string(port));
     c.set_connection_timeout(0, 300000);
     c.set_read_timeout(1, 0);
-    // Probe unauthenticated /health first so scanning never leaks API keys to unrelated local servers.
+    // Probe unauthenticated /health and loopback /status only; never send Authorization to an unverified listener.
     const auto h = c.Get("/health");
     if (!h) return false;
-    if (update::is_tona_health_response(h->status, h->body)) return true;
+    if (h->body.size() <= kMaxProbeBodyBytes && tona::check_json_depth(h->body) &&
+        update::is_tona_health_response(h->status, h->body))
+        return true;
     if (h->status != 404 && h->status != 405) return false;
-    httplib::Headers headers;
-    if (!api_key.empty()) headers.emplace("Authorization", "Bearer " + api_key);
-    const auto r = c.Get("/status", headers);
+    const auto r = c.Get("/status");
     return r && r->status == 200 && is_tona_status_response(r->body);
 }
 
@@ -55,9 +57,9 @@ bool probe_tona_http(int port, const std::string& api_key) {
 
 void set_port_probe(std::function<PortState(int)> probe) { probe_override() = std::move(probe); }
 
-PortState probe_port(int port, const std::string& api_key) {
+PortState probe_port(int port) {
     if (probe_override()) return probe_override()(port);
-    if (probe_tona_http(port, api_key)) return PortState::Ours;
+    if (probe_tona_http(port)) return PortState::Ours;
 #if defined(_WIN32)
     const SOCKET fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (fd == INVALID_SOCKET) return PortState::Free;  // cannot tell: do not claim a conflict
@@ -81,10 +83,7 @@ PortState probe_port(int port, const std::string& api_key) {
     return bound ? PortState::Free : PortState::Busy;
 }
 
-PortState probe_port(int port) {
-    if (probe_override()) return probe_override()(port);
-    return probe_port(port, "");
-}
+PortState probe_port(int port, const std::string& /*api_key*/) { return probe_port(port); }
 
 int next_free_port(int from) {
     for (int p = from; p < from + kSearch && p <= 65535; p++)

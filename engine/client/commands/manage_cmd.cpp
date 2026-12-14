@@ -281,11 +281,13 @@ void remove_desktop_and_path(const Env& env, const fs::path& root, std::ostream&
                                        [&](const std::string& l) { out << l << "\n"; });
 }
 
-int confirm_uninstall(const Env& env, bool yes, Io& io) {
+int confirm_uninstall(const Env& env, bool yes, bool with_models, Io& io) {
     if (yes) return kExitOk;
+    const std::string tail =
+        with_models ? "App data stays; models in " + env.models_dir + " will be removed." : "App data and models stay.";
     const std::string question = "Stop the server and remove Tona (" + env.root +
                                  ", the service, the settings and the API key in " +
-                                 fs::path(env.conf).parent_path().string() + ")? App data and models stay.";
+                                 fs::path(env.conf).parent_path().string() + ")? " + tail;
     if (!io.ask) return *io.err << "tona: " << question << " Run it with --yes to answer yes.\n", kExitNeedsConfirm;
     return io.ask(question) ? kExitOk : kExitUsage;  // kExitUsage sentinel: caller turns into kExitOk decline
 }
@@ -309,7 +311,7 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
     if (!env.release) return *io.err << "tona: uninstall is for a release installation\n", kExitFailed;
     if (!looks_like_installation(root))
         return *io.err << "tona: " << env.root << " is not a Tona installation (no versions/ folder)\n", kExitFailed;
-    if (const int c = confirm_uninstall(env, yes, io); c != kExitOk) return c == kExitUsage ? kExitOk : c;
+    if (const int c = confirm_uninstall(env, yes, with_models, io); c != kExitOk) return c == kExitUsage ? kExitOk : c;
     bool models = with_models;
     std::error_code ec;
     if (!yes && !models && io.ask && fs::exists(fs::path(env.models_dir), ec))

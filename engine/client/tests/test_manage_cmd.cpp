@@ -190,6 +190,55 @@ void test_uninstall_preserves_root_models_when_models_dir_is_external() {
     EXPECT(fs::exists(ext_models / "external.gguf"));
 }
 
+void test_uninstall_models_prompt_warns_about_removal() {
+    TempDir dir("manage-models-prompt");
+    const fs::path root = dir.path() / "install";
+    fs::create_directories(root / "versions/0.0.1/bin");
+    fs::create_directories(root / "models");
+    std::ofstream(root / "models/m.gguf") << "model-data";
+
+    Env env = Env::for_release(root.string());
+    env.macos = true;
+    env.no_systemd = true;
+    env.port = 1;
+    env.state_dir = (dir.path() / "state").string();
+    env.conf = (dir.path() / "cfg/tona.conf").string();
+    NoopControl ctl;
+    const std::string expected_warn = "App data stays; models in " + env.models_dir + " will be removed.";
+
+    // Non-interactive `tona uninstall --models` must warn that models will be removed, never promise they stay
+    {
+        std::ostringstream out, err;
+        Io io{&out, &err, nullptr};
+        EXPECT(run_uninstall(env, ctl, {"--models"}, io) == kExitNeedsConfirm);
+        EXPECT(!err.str().contains("App data and models stay."));
+        EXPECT(err.str().contains(expected_warn));
+        EXPECT(fs::exists(root / "models/m.gguf"));
+    }
+
+    // Interactive `tona uninstall --models` must pass the same accurate warning to the confirmation prompt
+    {
+        std::ostringstream out, err;
+        std::string asked;
+        Io io{&out, &err, [&](const std::string& q) {
+                  asked = q;
+                  return false;
+              }};
+        EXPECT(run_uninstall(env, ctl, {"--models"}, io) == kExitOk);
+        EXPECT(!asked.contains("App data and models stay."));
+        EXPECT(asked.contains(expected_warn));
+        EXPECT(fs::exists(root / "models/m.gguf"));
+    }
+
+    // Without `--models`, the prompt still reports that app data and models stay
+    {
+        std::ostringstream out, err;
+        Io io{&out, &err, nullptr};
+        EXPECT(run_uninstall(env, ctl, {}, io) == kExitNeedsConfirm);
+        EXPECT(err.str().contains("App data and models stay."));
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -197,6 +246,7 @@ int main() {
         test_release_root_normalization();
         test_env_detect_for_custom_install_dir();
         test_uninstall_preserves_root_models_when_models_dir_is_external();
+        test_uninstall_models_prompt_warns_about_removal();
 #ifndef _WIN32
         test_uninstall_removes_links_with_trailing_slash_root();
 #endif

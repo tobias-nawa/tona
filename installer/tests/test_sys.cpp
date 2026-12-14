@@ -164,18 +164,14 @@ void test_win_utf16_env_block() {
 }
 
 void test_probe_port_authenticated() {
-    // Authenticated /status only (no /health): Busy without explicit key; 1-arg probe_port must never send API keys
+    // Authenticated /status only (no /health): never send Authorization, even when api_key is passed
     {
         std::atomic<int> leaked_auth{0};
         httplib::Server svr;
         svr.Get("/status", [&](const httplib::Request& req, httplib::Response& res) {
-            if (req.get_header_value("Authorization") != "Bearer secret-key") {
-                res.status = 401;
-                res.set_content(R"({"error":"unauthorized"})", "application/json");
-                return;
-            }
-            leaked_auth++;
-            res.set_content(R"({"ready":true})", "application/json");
+            if (req.has_header("Authorization")) leaked_auth++;
+            res.status = 401;
+            res.set_content(R"({"error":"unauthorized"})", "application/json");
         });
         const int port = svr.bind_to_any_port("127.0.0.1");
         EXPECT(port > 0);
@@ -191,8 +187,27 @@ void test_probe_port_authenticated() {
         unset_env("TONA_API_KEY_FILE");
 
         EXPECT(in::probe_port(port, "") == in::PortState::Busy);
-        EXPECT(in::probe_port(port, "secret-key") == in::PortState::Ours);
-        EXPECT(leaked_auth.load() == 1);
+        EXPECT(in::probe_port(port, "secret-key") == in::PortState::Busy);
+        EXPECT(leaked_auth.load() == 0);
+
+        svr.stop();
+        t.join();
+    }
+    // Loopback /status fallback (404 /health, unauthenticated /status): recognized as Ours without Authorization
+    {
+        std::atomic<int> saw_auth{0};
+        httplib::Server svr;
+        svr.Get("/status", [&](const httplib::Request& req, httplib::Response& res) {
+            if (req.has_header("Authorization")) saw_auth++;
+            res.set_content(R"({"ready":true})", "application/json");
+        });
+        const int port = svr.bind_to_any_port("127.0.0.1");
+        EXPECT(port > 0);
+        std::thread t([&] { svr.listen_after_bind(); });
+        svr.wait_until_ready();
+
+        EXPECT(in::probe_port(port) == in::PortState::Ours && saw_auth.load() == 0);
+        EXPECT(in::probe_port(port, "secret-key") == in::PortState::Ours && saw_auth.load() == 0);
 
         svr.stop();
         t.join();
@@ -200,13 +215,13 @@ void test_probe_port_authenticated() {
 }
 
 void test_probe_port_health_and_foreign() {
-    // Non-Tona server returning 200 on /status must be Busy and must never receive an Authorization header
-    {
+    // Non-Tona server returning 404/405 on /health and 200 on /status must be Busy and never receive Authorization
+    for (const int health_status : {404, 405}) {
         std::atomic<int> saw_auth{0};
         httplib::Server svr;
-        svr.Get("/health", [&](const httplib::Request& req, httplib::Response& res) {
+        svr.Get("/health", [&, health_status](const httplib::Request& req, httplib::Response& res) {
             if (req.has_header("Authorization")) saw_auth++;
-            res.status = 404;
+            res.status = health_status;
         });
         svr.Get("/status", [&](const httplib::Request& req, httplib::Response& res) {
             if (req.has_header("Authorization")) saw_auth++;
@@ -216,7 +231,7 @@ void test_probe_port_health_and_foreign() {
         std::thread t([&] { svr.listen_after_bind(); });
         svr.wait_until_ready();
         EXPECT(in::probe_port(port) == in::PortState::Busy && saw_auth.load() == 0);
-        EXPECT(in::probe_port(port, "secret-key") == in::PortState::Busy);
+        EXPECT(in::probe_port(port, "secret-key") == in::PortState::Busy && saw_auth.load() == 0);
         svr.stop();
         t.join();
     }
@@ -250,6 +265,43 @@ void test_probe_port_health_and_foreign() {
         svr.stop();
         t.join();
     }
+}
+
+void test_probe_port_rejects_deep_and_oversized_json() {
+    const std::string deep = std::string(2000, '[') + std::string(2000, ']');
+    const std::string oversized = std::string(R"({"ready":true,"pad":")") + std::string(size_t(2) << 20, 'a') + R"("})";
+    std::string health_body;
+    std::string status_body;
+    int health_code = 404;
+
+    httplib::Server svr;
+    svr.Get("/health", [&](const httplib::Request&, httplib::Response& res) {
+        res.status = health_code;
+        res.set_content(health_body, "application/json");
+    });
+    svr.Get("/status",
+            [&](const httplib::Request&, httplib::Response& res) { res.set_content(status_body, "application/json"); });
+    const int port = svr.bind_to_any_port("127.0.0.1");
+    EXPECT(port > 0);
+    std::thread t([&] { svr.listen_after_bind(); });
+    svr.wait_until_ready();
+
+    // Deeply nested and oversized /status responses (with 404 /health) are rejected safely as Busy
+    health_code = 404;
+    status_body = deep;
+    EXPECT(in::probe_port(port) == in::PortState::Busy);
+    status_body = oversized;
+    EXPECT(in::probe_port(port) == in::PortState::Busy);
+
+    // Deeply nested and oversized /health responses are rejected safely as Busy
+    health_code = 200;
+    health_body = deep;
+    EXPECT(in::probe_port(port) == in::PortState::Busy);
+    health_body = oversized;
+    EXPECT(in::probe_port(port) == in::PortState::Busy);
+
+    svr.stop();
+    t.join();
 }
 
 void test_format_cmd_detached_cmdline() {
@@ -297,6 +349,7 @@ int main() {
             test_win_utf16_env_block();
             test_probe_port_authenticated();
             test_probe_port_health_and_foreign();
+            test_probe_port_rejects_deep_and_oversized_json();
             test_format_cmd_detached_cmdline();
         });
     });

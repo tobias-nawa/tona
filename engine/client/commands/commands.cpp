@@ -6,6 +6,7 @@
 #include <ostream>
 
 #include "base/io/httplib_include.h"
+#include "base/json_safe.h"
 #include "client/commands/commands_internal.h"
 #include "client/commands/licence_app.h"
 #include "client/commands/update_notice.h"
@@ -19,6 +20,10 @@
 namespace tona::client {
 
 using nlohmann::json;
+
+namespace {
+constexpr size_t kMaxStatusBodyBytes = size_t(2) << 20;  // 2 MiB cap on /status JSON body
+}  // namespace
 
 ServerView fetch_server_view(const std::string& url, const std::string& api_key) {
     httplib::Client c(url);
@@ -35,7 +40,8 @@ ServerView fetch_server_view(const std::string& url, const std::string& api_key)
         return parse_status({}, false, absent ? "" : httplib::to_string(res.error()));
     }
     if (res->status != 200) return parse_status({}, false, "HTTP " + std::to_string(res->status));
-    const json status = json::parse(res->body, nullptr, false);
+    if (res->body.size() > kMaxStatusBodyBytes) return parse_status({}, false, "status response exceeds size limit");
+    const json status = tona::safe_json_parse(res->body);
     if (status.is_discarded()) return parse_status({}, false, "answer is not JSON");
     return parse_status(status, true, "");
 }
