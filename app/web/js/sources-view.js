@@ -60,14 +60,15 @@ const TYPES = {
   md: "Markdown",
   markdown: "Markdown",
   txt: "Text",
-  jpg: "Image",
-  jpeg: "Image",
-  png: "Image",
 };
+const IMAGE_EXTS = new Set(["jpg", "jpeg", "png"]);
 
 export function typeName(name) {
   const ext = name.includes(".") ? name.split(".").pop().toLowerCase() : "";
-  return TYPES[ext] || (ext ? ext.toUpperCase() : "File");
+  if (IMAGE_EXTS.has(ext)) {
+    return t("sources.type_image", null, "Image");
+  }
+  return TYPES[ext] || (ext ? ext.toUpperCase() : t("sources.type_file", null, "File"));
 }
 
 export function facts(src) {

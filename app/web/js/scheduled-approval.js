@@ -60,16 +60,62 @@ function buildProposalItem(item) {
   return box;
 }
 
-// buildScheduleApprovalCard renders the inline "Schedule these?" approval card in chat (#292).
+const APPROVAL_ACTIONS = {
+  add: {
+    title: "scheduled.approval_title",
+    allow: "scheduled.schedule_btn",
+    decline: "scheduled.dont_schedule",
+    approvedHeading: "nav.scheduled",
+    declinedHeading: "scheduled.not_scheduled",
+    approvedOne: "scheduled.approved_one",
+    approvedOther: "scheduled.approved_other",
+    declinedDetail: "scheduled.declined_detail",
+  },
+  delete: {
+    title: "scheduled.approval_delete_title",
+    allow: "common.delete",
+    decline: "scheduled.keep_entry",
+    approvedHeading: "scheduled.deleted_heading",
+    declinedHeading: "scheduled.not_deleted",
+    approvedOne: "scheduled.deleted_one",
+    approvedOther: "scheduled.deleted_other",
+    declinedDetail: "scheduled.declined_unchanged",
+  },
+  pause: {
+    title: "scheduled.approval_pause_title",
+    allow: "scheduled.pause",
+    decline: "scheduled.keep_active",
+    approvedHeading: "scheduled.paused",
+    declinedHeading: "scheduled.not_paused",
+    approvedOne: "scheduled.paused_one",
+    approvedOther: "scheduled.paused_other",
+    declinedDetail: "scheduled.declined_unchanged",
+  },
+  resume: {
+    title: "scheduled.approval_resume_title",
+    allow: "scheduled.resume",
+    decline: "scheduled.keep_paused",
+    approvedHeading: "scheduled.resumed_heading",
+    declinedHeading: "scheduled.not_resumed",
+    approvedOne: "scheduled.resumed_one",
+    approvedOther: "scheduled.resumed_other",
+    declinedDetail: "scheduled.declined_unchanged",
+  },
+};
+
+// buildScheduleApprovalCard renders the inline schedule approval card in chat (#292).
 export function buildScheduleApprovalCard(data, opts = {}) {
   const items = data.items || [];
+  const action = Object.hasOwn(APPROVAL_ACTIONS, data.action) ? data.action : "add";
+  const copy = APPROVAL_ACTIONS[action];
   const card = el("div", "sched-card");
   card.dataset.approvalId = data.id;
+  card.dataset.approvalAction = action;
 
   const head = el("div", "sched-card-head");
   head.append(
     el("p", "sched-card-eyebrow", t("scheduled.approval_eyebrow")),
-    el("h4", "sched-card-title", t("scheduled.approval_title")),
+    el("h4", "sched-card-title", t(copy.title)),
   );
   card.append(head);
 
@@ -79,9 +125,9 @@ export function buildScheduleApprovalCard(data, opts = {}) {
   }
   card.append(list);
 
-  const declineBtn = el("button", "ghost", t("scheduled.dont_schedule"));
+  const declineBtn = el("button", "ghost", t(copy.decline));
   declineBtn.type = "button";
-  const allowBtn = el("button", "send", t("scheduled.schedule_btn"));
+  const allowBtn = el("button", "send", t(copy.allow));
   allowBtn.type = "button";
   const acts = el("div", "sched-card-acts");
   acts.append(declineBtn, allowBtn);
@@ -92,10 +138,10 @@ export function buildScheduleApprovalCard(data, opts = {}) {
     try {
       await scheduledApi.resolveApproval(data.id, allow);
       card.classList.add("resolved");
-      const heading = t(allow ? "nav.scheduled" : "scheduled.not_scheduled");
+      const heading = t(allow ? copy.approvedHeading : copy.declinedHeading);
       const detail = allow
-        ? t(items.length === 1 ? "scheduled.approved_one" : "scheduled.approved_other", { count: items.length })
-        : t("scheduled.declined_detail");
+        ? t(items.length === 1 ? copy.approvedOne : copy.approvedOther, { count: items.length })
+        : t(copy.declinedDetail);
       card.replaceChildren(el("h4", "sched-card-title", heading), el("p", "sched-card-status", detail));
       opts.onResolved?.(allow);
     } catch (err) {

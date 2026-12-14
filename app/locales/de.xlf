@@ -10753,5 +10753,185 @@
         <target>Ungültiger Ausdruck</target>
       </segment>
     </unit>
+    <unit id="scheduled.approval_delete_title">
+      <notes>
+        <note category="context">Heading of the inline schedule approval card when deleting a scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Delete scheduled entry?</source>
+        <target>Geplanten Eintrag löschen?</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.keep_entry">
+      <notes>
+        <note category="context">Decline button on the inline schedule approval card when deleting a scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Keep entry</source>
+        <target>Behalten</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.deleted_heading">
+      <notes>
+        <note category="context">Resolved card heading after approving deletion of a scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Deleted</source>
+        <target>Gelöscht</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.not_deleted">
+      <notes>
+        <note category="context">Resolved card heading after declining deletion of a scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Not deleted</source>
+        <target>Nicht gelöscht</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.deleted_one">
+      <notes>
+        <note category="context">Resolved card detail after approving deletion of one scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Deleted 1 entry.</source>
+        <target>1 Eintrag gelöscht.</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.deleted_other">
+      <notes>
+        <note category="context">Resolved card detail after approving deletion of multiple scheduled entries. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>Deleted {count} entries.</source>
+        <target>{count} Einträge gelöscht.</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.approval_pause_title">
+      <notes>
+        <note category="context">Heading of the inline schedule approval card when pausing a scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Pause scheduled entry?</source>
+        <target>Geplanten Eintrag pausieren?</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.keep_active">
+      <notes>
+        <note category="context">Decline button on the inline schedule approval card when pausing a scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Keep active</source>
+        <target>Aktiv lassen</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.not_paused">
+      <notes>
+        <note category="context">Resolved card heading after declining pausing a scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Not paused</source>
+        <target>Nicht pausiert</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.paused_one">
+      <notes>
+        <note category="context">Resolved card detail after approving pausing one scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Paused 1 entry.</source>
+        <target>1 Eintrag pausiert.</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.paused_other">
+      <notes>
+        <note category="context">Resolved card detail after approving pausing multiple scheduled entries. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>Paused {count} entries.</source>
+        <target>{count} Einträge pausiert.</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.approval_resume_title">
+      <notes>
+        <note category="context">Heading of the inline schedule approval card when resuming a scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Resume scheduled entry?</source>
+        <target>Geplanten Eintrag fortsetzen?</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.keep_paused">
+      <notes>
+        <note category="context">Decline button on the inline schedule approval card when resuming a scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Keep paused</source>
+        <target>Pausiert lassen</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.resumed_heading">
+      <notes>
+        <note category="context">Resolved card heading after approving resuming a scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Resumed</source>
+        <target>Fortgesetzt</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.not_resumed">
+      <notes>
+        <note category="context">Resolved card heading after declining resuming a scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Not resumed</source>
+        <target>Nicht fortgesetzt</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.resumed_one">
+      <notes>
+        <note category="context">Resolved card detail after approving resuming one scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Resumed 1 entry.</source>
+        <target>1 Eintrag fortgesetzt.</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.resumed_other">
+      <notes>
+        <note category="context">Resolved card detail after approving resuming multiple scheduled entries. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>Resumed {count} entries.</source>
+        <target>{count} Einträge fortgesetzt.</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.declined_unchanged">
+      <notes>
+        <note category="context">Resolved card detail after declining a delete, pause, or resume schedule approval.</note>
+      </notes>
+      <segment>
+        <source>Declined. Nothing was changed.</source>
+        <target>Abgelehnt. Nichts wurde geändert.</target>
+      </segment>
+    </unit>
+    <unit id="sources.type_image">
+      <notes>
+        <note category="context">File type label for image files in the Sources detail pane.</note>
+      </notes>
+      <segment>
+        <source>Image</source>
+        <target>Bild</target>
+      </segment>
+    </unit>
+    <unit id="sources.type_file">
+      <notes>
+        <note category="context">Fallback file type label for files without an extension in the Sources detail pane.</note>
+      </notes>
+      <segment>
+        <source>File</source>
+        <target>Datei</target>
+      </segment>
+    </unit>
   </file>
 </xliff>

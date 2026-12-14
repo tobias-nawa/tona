@@ -70,16 +70,17 @@ export function decode(type, text) {
   }
 }
 
-export function encode(type, c) {
+export function encode(type, content) {
+  const c = content || {};
   switch (type) {
     case "text":
       return c.text || "";
     case "table":
-      return [c.columns.join(" | "), ...c.rows.map((r) => r.join(" | "))].join("\n");
+      return [(c.columns || []).join(" | "), ...(c.rows || []).map((r) => (r || []).join(" | "))].join("\n");
     case "transcript":
-      return c.lines.map((l) => `${formatTime(l.t)} | ${l.who || ""} | ${l.text}`).join("\n");
+      return (c.lines || []).map((l) => `${formatTime(l.t ?? 0)} | ${l.who || ""} | ${l.text || ""}`).join("\n");
     case "keypoints":
-      return c.points.map((p) => (p.t === undefined || p.t === null ? p.text : `${formatTime(p.t)} | ${p.text}`)).join("\n");
+      return (c.points || []).map((p) => (p.t === undefined || p.t === null ? p.text || "" : `${formatTime(p.t)} | ${p.text || ""}`)).join("\n");
     case "calculator":
       return c.expression || "";
     default:

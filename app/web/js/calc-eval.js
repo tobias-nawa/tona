@@ -123,15 +123,20 @@ const UNARY_FUNCS = Object.assign(Object.create(null), {
   tan: Math.tan,
 });
 
+function roundHalfAway(x) {
+  const res = x < 0 ? -Math.round(-x) : Math.round(x);
+  return res === 0 ? 0 : res;
+}
+
 function evalRound(args) {
   if (args.length === 1) {
-    return Math.round(args[0]);
+    return roundHalfAway(args[0]);
   }
   if (args.length !== 2 || !Number.isInteger(args[1]) || args[1] < -12 || args[1] > 12) {
     throw new Error(t("calc.err_round_args"));
   }
   const scale = 10 ** args[1];
-  return Math.round(args[0] * scale) / scale;
+  return roundHalfAway(args[0] * scale) / scale;
 }
 
 function evalPow(args) {

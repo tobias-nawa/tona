@@ -7,9 +7,11 @@ import { renderMarkdown } from "./markdown.js";
 
 const EMPTY_LINKS = new Map();
 const MD_RENDER_INTERVAL_MS = 100;
+const FENCE_RE = new RegExp("^(`{3,}|~{3,})");
+const WS_RE = new RegExp("\\s+");
 
 // createStreamCoalescer batches high-frequency stream deltas to at most one DOM update per animation frame.
-export function createStreamCoalescer(onFlush) {
+export function createStreamCoalescer(onFlush, onCancel = null) {
   let frame = 0;
   let dirty = false;
 
@@ -47,6 +49,7 @@ export function createStreamCoalescer(onFlush) {
         frame = 0;
       }
       dirty = false;
+      onCancel?.();
     },
   };
 }
@@ -201,7 +204,7 @@ export function splitCompletedMarkdownPrefix(text, startIdx = 0) {
     const line = text.slice(pos, lineEnd);
     const trimmed = line.trimStart();
     if (!inFence) {
-      const m = trimmed.match(/^(`{3,}|~{3,})/);
+      const m = trimmed.match(FENCE_RE);
       if (m) {
         inFence = true;
         fenceChar = m[1][0];
@@ -238,13 +241,13 @@ export function parseOpenFenceTail(tail) {
     const line = tail.slice(pos, lineEnd);
     const trimmed = line.trimStart();
     if (!inFence) {
-      const m = trimmed.match(/^(`{3,}|~{3,})/);
+      const m = trimmed.match(FENCE_RE);
       if (m) {
         inFence = true;
         fenceChar = m[1][0];
         fenceLen = m[1].length;
         fenceStart = pos;
-        fenceLang = trimmed.slice(m[0].length).trim().split(/\s+/)[0] || "";
+        fenceLang = trimmed.slice(m[0].length).trim().split(WS_RE)[0] || "";
         codeStart = nl === -1 ? -1 : nl + 1;
       }
     } else if (trimmed.startsWith(fenceChar.repeat(fenceLen)) && trimmed.slice(fenceLen).trim() === "") {
@@ -353,6 +356,14 @@ function updateStreamingMarkdown(state, thinkLabels, force) {
   updateStreamingTail(state, state.text.slice(state.committedLen), opts, force);
 }
 
+export function clearStreamTimers(state) {
+  if (state.mdTimer) {
+    clearTimeout(state.mdTimer);
+    state.mdTimer = 0;
+  }
+  state.coalescer?.cancel();
+}
+
 export function newStreamState(fields, thinkLabels, onScroll) {
   const state = {
     ...fields,
@@ -377,6 +388,14 @@ export function newStreamState(fields, thinkLabels, onScroll) {
     thinkDone: false,
     coalescer: null,
   };
-  state.coalescer = createStreamCoalescer((force) => flushStreamDelta(state, thinkLabels, onScroll, force));
+  state.coalescer = createStreamCoalescer(
+    (force) => flushStreamDelta(state, thinkLabels, onScroll, force),
+    () => {
+      if (state.mdTimer) {
+        clearTimeout(state.mdTimer);
+        state.mdTimer = 0;
+      }
+    },
+  );
   return state;
 }
