@@ -274,6 +274,10 @@ await navNotes;
 assert.deepEqual(openedAfterShow, [], "stale async route must not open item after tab switch");
 assert.equal(router.setScreen("note", "notes"), false, "setScreen must reject mismatched section");
 assert.equal(app.dataset.screen, "list");
+app.dataset.section = "settings";
+app.dataset.screen = "settings";
+assert.equal(router.setScreen("list"), true, "global phone menu screen('list') must work from any section");
+assert.equal(app.dataset.screen, "list");
 
 // Direct async panel methods also refuse to overwrite screen when section moved away.
 const notes = new Notes(router.screenFor("notes"));
@@ -337,6 +341,10 @@ const insp = globalThis.document.getElementById("kg-inspector");
 assert.equal(insp.hidden, false);
 assert.equal(globalThis.document.getElementById("kg-insp-title").textContent, "Acme");
 assert.equal(globalThis.document.getElementById("kg-graph-chat-dock").hidden, true);
+await kg.select("");
+assert.equal(insp.hidden, true, "closing inspector via select('') hides inspector");
+assert.equal(globalThis.document.getElementById("kg-insp-title").textContent, "Acme");
+await kg.select("e1");
 await kg.refresh();
 assert.equal(kg.selectedID, "");
 assert.equal(insp.hidden, true, "refresh with missing entity must hide inspector");

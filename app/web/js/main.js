@@ -69,7 +69,7 @@ const emit = (event, detail) => router.emit(event, detail);
 const shell = new ShellChrome({
   onOpenScheduled: () => nav({ section: "scheduled" }),
   onOpenSettings: () => nav({ section: "settings" }),
-  onPhoneMenu: () => screen("list", "chats"),
+  onPhoneMenu: () => screen("list"),
   onOpenCanvasSheet: () => canvas.draw(),
 });
 

@@ -240,7 +240,7 @@ export class KnowledgeGraph {
     const wasHidden = inspector.hidden;
     if (!nextID) {
       this.detail = null;
-      this.hideInspector();
+      inspector.hidden = true;
       this.renderComposerVisibility();
       this.syncSelectionStates();
       if (!wasHidden && this.effectiveMode() === "graph") {
