@@ -61,8 +61,8 @@ Facts gather_facts(const Env& env, const install::Settings& s) {
     const std::vector<install::ModelInfo> cat = installed_catalog(env);
     f.model_id = s.model, f.drafter_id = install::drafter_entry_id(s.drafter, s.model);
     f.model_present = present(cat, f.model_id), f.drafter_present = present(cat, f.drafter_id);
-    f.profile_needed = fs::exists(fs::path(env.release ? env.root : env.repo) /
-                                  (env.release ? "profiles" : "toolchain/profiles") / (s.model + ".bin"));
+    f.profile_needed = env.release ? (install::find_profile(s.model) != nullptr)
+                                   : fs::exists(fs::path(env.repo) / "toolchain/profiles" / (s.model + ".bin"));
     f.profile_path = install::native_path(env.release ? env.root + "/profiles/" + s.model + ".bin"
                                                       : env.repo + "/work/profile/" + s.model + ".bin");
     f.profile_exists = fs::exists(f.profile_path);

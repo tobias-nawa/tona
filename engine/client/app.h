@@ -35,6 +35,11 @@ struct ExecRequest {
     std::vector<std::pair<std::string, std::string>> env;
 };
 
+#ifndef _WIN32
+// Waits up to timeout_ms for bytes from a POSIX input fd; sets eof on hangup, EOF, or fatal error.
+std::string read_posix_input(int fd, int timeout_ms, bool& eof);
+#endif
+
 class Center {
 public:
     Center(const Env& env, CenterOptions opts);
@@ -101,6 +106,8 @@ private:
     bool stop_on_exit_ = false;
 #ifdef _WIN32
     uint16_t win_high_surrogate_ = 0;
+#else
+    int input_fd_ = -1;  // negative means STDIN_FILENO; tests override with a pipe fd
 #endif
     top::KeyConfirm confirm_;
     std::unique_ptr<update::Updater> updater_;  // after sh_ and quit_: its threads never outlive them

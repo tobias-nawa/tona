@@ -1,10 +1,16 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Windows console key event translation and remote-URL TUI key/view guards.
+#include "client/app.h"
 #include "client/tests/client_testkit.h"
 #include "client/tests/client_viewkit.h"
 #include "client/views/screen.h"
 #include "client/views/text.h"
+
+#ifndef _WIN32
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 using namespace tona::client;
 using namespace tona::test;
@@ -171,6 +177,40 @@ void test_remote_views() {
     EXPECT(api_key_display(s) == "abcd...wxyz  [v] show");
 }
 
+#ifndef _WIN32
+void test_read_posix_input() {
+    int fds[2] = {-1, -1};
+    EXPECT(::pipe(fds) == 0);
+    bool eof = true;
+
+    // Empty open pipe times out without signaling EOF
+    EXPECT(read_posix_input(fds[0], 5, eof).empty() && !eof);
+
+    // Valid bytes are read without setting EOF
+    EXPECT(::write(fds[1], "ab", 2) == 2);
+    EXPECT(read_posix_input(fds[0], 50, eof) == "ab" && !eof);
+
+    // Buffered byte followed by peer close delivers the byte first, then reports POLLHUP as EOF
+    EXPECT(::write(fds[1], "q", 1) == 1);
+    EXPECT(::close(fds[1]) == 0);
+    EXPECT(read_posix_input(fds[0], 50, eof) == "q" && !eof);
+    EXPECT(read_posix_input(fds[0], 50, eof).empty() && eof);
+
+    // Closed fd reports POLLNVAL as EOF
+    const int closed_fd = fds[0];
+    EXPECT(::close(closed_fd) == 0);
+    eof = false;
+    EXPECT(read_posix_input(closed_fd, 50, eof).empty() && eof);
+
+    // Regular device at EOF reports POLLIN with read() == 0 as EOF
+    const int dev_null = ::open("/dev/null", O_RDONLY);
+    EXPECT(dev_null >= 0);
+    eof = false;
+    EXPECT(read_posix_input(dev_null, 50, eof).empty() && eof);
+    EXPECT(::close(dev_null) == 0);
+}
+#endif
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -180,5 +220,8 @@ int main(int argc, char** argv) {
         test_local_start_keys();
         test_remote_quit_and_keys();
         test_remote_views();
+#ifndef _WIN32
+        test_read_posix_input();
+#endif
     });
 }

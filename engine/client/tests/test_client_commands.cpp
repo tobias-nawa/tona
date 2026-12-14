@@ -350,8 +350,8 @@ void test_doctor_windows_facts() {
     const Facts co = gather_facts(Env::for_checkout(dir.path().string()), s);
     EXPECT(!co.release && has(co.toolchain_path, "hipconfig") && has(co.profile_path, "coder-iq1_m.bin"));
     const Facts rel = gather_facts(Env::for_release(dir.path().string()), s);
-    EXPECT(rel.release && !rel.toolchain_needed && has(rel.profile_path, "profiles") &&
-           has(rel.profile_path, "coder-iq1_m.bin"));
+    EXPECT(rel.release && !rel.toolchain_needed && rel.profile_needed && !rel.profile_exists &&
+           has(rel.profile_path, "profiles") && has(rel.profile_path, "coder-iq1_m.bin"));
 }
 
 // The offer of the test with a licence on Bolt, the model that is not on the disk

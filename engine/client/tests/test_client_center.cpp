@@ -7,6 +7,9 @@
 #include <filesystem>
 #include <fstream>
 #include <thread>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #include "client/app.h"
 #include "client/control.h"
@@ -68,6 +71,9 @@ struct CenterProbe {
     static void background(Center& c, const std::string& w, std::function<std::string()> fn) {
         c.background(w, std::move(fn));
     }
+#ifndef _WIN32
+    static void read_keys_from(Center& c, int fd) { c.input_fd_ = fd, c.read_keys(); }
+#endif
 };
 
 }  // namespace tona::client
@@ -454,6 +460,22 @@ void test_remote_url_blocks_local_server_control() {
     EXPECT(fake->starts == 0 && fake->restarts == 0 && fake->stops == 0);
 }
 
+#ifndef _WIN32
+void test_read_keys_eof_and_input() {
+    TempDir dir("center-read-keys");
+    Center c(checkout_on(dir), local_opts(), std::make_unique<FakeControl>());
+    CenterProbe::ui(c).width = 80, CenterProbe::ui(c).height = 24;
+    int fds[2] = {-1, -1};
+    EXPECT(::pipe(fds) == 0 && ::write(fds[1], "l", 1) == 1);
+    CenterProbe::read_keys_from(c, fds[0]);
+    EXPECT(CenterProbe::show_log(c) && !CenterProbe::quit(c));
+    EXPECT(::close(fds[1]) == 0);
+    CenterProbe::read_keys_from(c, fds[0]);
+    EXPECT(CenterProbe::quit(c));
+    EXPECT(::close(fds[0]) == 0);
+}
+#endif
+
 }  // namespace
 
 int main() {
@@ -468,6 +490,7 @@ int main() {
         test_checkout_download_enforces_policy();
 #ifndef _WIN32
         test_system_control_start_refreshes_saved_port();
+        test_read_keys_eof_and_input();
 #endif
         test_center_stop_threads_and_port_sync();
         test_remote_url_blocks_local_server_control();
