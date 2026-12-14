@@ -228,4 +228,8 @@ void nvfp4_round(float* x, int64_t n) {
     }
 }
 
+void check_deltanet_conv(int64_t conv) {
+    if (conv < 2) throw std::invalid_argument("ref::deltanet: conv kernel must be at least 2");
+}
+
 }  // namespace tona::ref

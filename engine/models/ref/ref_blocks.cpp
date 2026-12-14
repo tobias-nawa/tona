@@ -16,7 +16,7 @@ std::vector<float> deltanet_block(const DeltaNetWeights& w, const DeltaNetDims& 
     const int64_t kd = (int64_t)D.k_dim(), vd = (int64_t)D.v_dim(), ch = 2 * kd + vd;
     const int64_t nk = (int64_t)D.k_heads, nv = (int64_t)D.v_heads, S = (int64_t)D.head_dim, K = (int64_t)D.conv;
     if (nk <= 0) throw std::runtime_error("ref::deltanet: no K heads");
-    if (K < 2) throw std::invalid_argument("ref::deltanet: conv kernel must be at least 2");
+    check_deltanet_conv(K);
 
     std::vector<float> qkv(ch), z(vd), b(nv), a(nv);
     matvec(*w.qkv, x, qkv.data());
