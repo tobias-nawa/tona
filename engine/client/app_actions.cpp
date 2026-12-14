@@ -19,16 +19,21 @@ namespace fs = std::filesystem;
 namespace tona::client {
 
 void Center::do_quit(bool stop_server, const std::string& remember) {
-    if (!remember.empty()) {
-        set_value(ui_.config, "close", stop_server ? "stop" : "keep");
+    const bool stop = local_ && stop_server;
+    if (local_ && !remember.empty()) {
+        set_value(ui_.config, "close", stop ? "stop" : "keep");
         if (const std::string err = save_config(env_, ui_.config); !err.empty())
             std::fprintf(stderr, "%s\n", err.c_str());
     }
-    stop_on_exit_ = stop_server;
+    stop_on_exit_ = stop;
     request_quit();
 }
 
 void Center::do_switch(const std::string& id) {
+    if (!local_) {
+        ui_.message = tr("msg_remote_readonly");
+        return;
+    }
     const bool cancel = id == ui_.switching_from;  // Esc while loading: the old model comes back
     if (!cancel && id == ui_.loaded_id) {
         ui_.message = tr("msg_already_loaded");
@@ -92,6 +97,10 @@ void Center::do_accept_policy(const std::string& id) {
 }
 
 void Center::do_start(bool free_port) {
+    if (!local_) {
+        ui_.message = tr("msg_remote_readonly");
+        return;
+    }
     if (!free_port) {
         background(tr("job_start"), [this] { return control_->start(); });
         return;

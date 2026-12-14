@@ -27,6 +27,7 @@ bool is_move(Key key) {
 
 // Server down: three ways forward (design: start on a free port, try again, read the log)
 bool start_server_down(UiState& s, Key key, Action& out) {
+    if (!s.local) return false;
     if (is_move(key)) return move_cursor(s.start_cursor, key, 3), true;
     if (is_char(key, 'l')) return out = act(ActionKind::ToggleLog), true;
     if (key.code != KeyCode::Enter) return false;
@@ -46,42 +47,28 @@ bool start_empty(UiState& s, Key key, Action& out) {
     return true;
 }
 
+bool is_local_start_key(char ch) { return ch == 'u' || ch == 'c' || ch == 'R' || ch == 'r' || ch == 'x' || ch == 's'; }
+
+bool start_local_key(UiState& s, char ch, Action& out) {
+    if (ch == 'u')
+        return out = s.update.available ? ask_for(s, Ask::Update, "") : act(ActionKind::UpdateKey, "u"), true;
+    if (ch == 'c' || ch == 'R') return out = act(ActionKind::UpdateKey, ch == 'R' ? "r" : "c"), true;
+    if (ch == 'r') return out = ask_for(s, Ask::Restart, ""), true;
+    if (ch == 'x') return out = ask_for(s, Ask::StopServer, ""), true;
+    if (ch == 's') return (out = s.server.up ? Action{} : act(ActionKind::StartServer)), true;
+    return false;
+}
+
 bool start_running(UiState& s, Key key, Action& out) {
     if (key.code != KeyCode::Char) return false;
-    switch (key.ch) {
-        case 'a':
-            s.tab = Tab::Agents;
-            return true;
-        case 'u':
-            if (s.update.available)
-                out = ask_for(s, Ask::Update, "");
-            else
-                out = act(ActionKind::UpdateKey, "u");
-            return true;
-        case 'c':
-            out = act(ActionKind::UpdateKey, "c");
-            return true;
-        case 'R':
-            out = act(ActionKind::UpdateKey, "r");
-            return true;
-        case 'r':
-            out = ask_for(s, Ask::Restart, "");
-            return true;
-        case 'x':
-            out = ask_for(s, Ask::StopServer, "");
-            return true;
-        case 'l':
-            out = act(ActionKind::ToggleLog);
-            return true;
-        case 'p':
-            s.project_view = (s.project_view + 1) % ((int)s.projects.size() + 1);
-            return true;
-        case 's':
-            if (!s.server.up) out = act(ActionKind::StartServer);
-            return true;
-        default:
-            return false;
+    if (is_local_start_key(key.ch)) {
+        if (!s.local) return s.message = tr("msg_remote_readonly"), true;
+        return start_local_key(s, key.ch, out);
     }
+    if (key.ch == 'a') return s.tab = Tab::Agents, true;
+    if (key.ch == 'l') return out = act(ActionKind::ToggleLog), true;
+    if (key.ch == 'p') return s.project_view = (s.project_view + 1) % ((int)s.projects.size() + 1), true;
+    return false;
 }
 
 bool handle_start(UiState& s, Key key, Action& out) {
@@ -102,6 +89,8 @@ bool models_enter(UiState& s, const ModelRow& row, Action& out) {
         s.message = tr("msg_already_loaded");
     else if (row.section == ModelRow::Section::ToDownload)
         s.message = tr("msg_download_first");
+    else if (!s.local)
+        s.message = tr("msg_remote_readonly");
     else
         out = ask_for(s, Ask::SwitchModel, c.id);
     return true;
@@ -250,7 +239,10 @@ bool handle_settings(UiState& s, Key key, Action& out) {
     if (is_char(key, ' ')) return settings_change(s, 1);
     if (is_char(key, 's')) return out = act(ActionKind::SaveConfig), true;
     if (is_char(key, 'z')) return out = act(ActionKind::ApplyRecommendation), true;
-    if (is_char(key, 'r')) return out = ask_for(s, Ask::Restart, ""), true;
+    if (is_char(key, 'r')) {
+        if (!s.local) return s.message = tr("msg_remote_readonly"), true;
+        return out = ask_for(s, Ask::Restart, ""), true;
+    }
     return false;
 }
 
@@ -276,7 +268,7 @@ Action handle_models_search(UiState& s, Key key) {
 }
 
 Action switch_key(UiState& s) {
-    if (s.tab == Tab::Agents) {
+    if (s.local && s.tab == Tab::Agents) {
         if (const ModelCard* c = suggest_model(s)) return ask_for(s, Ask::SwitchModel, c->id);
     }
     s.tab = Tab::Models, s.message.clear();

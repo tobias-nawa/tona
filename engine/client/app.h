@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -52,7 +53,8 @@ private:
     void draw();
     void read_keys();
     void apply(const Action& action);
-    void apply_page(const Action& action);  // the actions that are not about the model or the server
+    bool apply_local_server(const Action& action);  // local server lifecycle actions (blocked for remote URLs)
+    void apply_page(const Action& action);          // the actions that are not about the model or the server
     void post(std::function<void(UiState&)> change);
     void background(const std::string& what, std::function<std::string()> work, bool restarts = false);
     void drain_posted();
@@ -97,6 +99,9 @@ private:
     ExecRequest exec_;
     bool local_ = true;
     bool stop_on_exit_ = false;
+#ifdef _WIN32
+    uint16_t win_high_surrogate_ = 0;
+#endif
     top::KeyConfirm confirm_;
     std::unique_ptr<update::Updater> updater_;  // after sh_ and quit_: its threads never outlive them
 };

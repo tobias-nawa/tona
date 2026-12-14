@@ -5,6 +5,7 @@
 // are tested without a terminal.
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -45,6 +46,17 @@ struct Key {
 };
 // Bytes read from the terminal to keys (escape sequences for arrows, \r and \n as Enter, DEL and ^H as Backspace)
 std::vector<Key> parse_keys(const std::string& bytes);
+
+// Cross-platform mirror of Win32 KEY_EVENT_RECORD fields for non-blocking console input translation and unit tests.
+struct WinKeyEvent {
+    bool key_down = false;
+    uint16_t repeat_count = 1;
+    uint16_t vk = 0;
+    uint16_t unicode_char = 0;
+    uint32_t control_state = 0;
+};
+// Translates one Windows console key event to UTF-8 / ANSI bytes for parse_keys(); tracks UTF-16 high surrogates.
+std::string win_key_event_to_bytes(const WinKeyEvent& ev, uint16_t& high_surrogate);
 
 enum class Modal { None, Help, Close, Confirm, Policy };
 
@@ -178,6 +190,7 @@ struct UiState {
     bool show_log = false;
     bool show_api_key = false;  // toggled with [k] on Agents and Settings pages
     bool restarting = false;    // the job restarts the server (restart, switching the model): it is down on purpose
+    bool local = true;          // false when watching a remote server (--url http://<remote>)
 };
 
 // Formatted API key line value for Agents and Settings pages (masked unless show_api_key is true)

@@ -3,6 +3,7 @@
 // Keys: bytes from the terminal to Key values, and the reducer for the keys that work on every page and in the dialogs.
 // The pages' own keys are in keys_pages.cpp.
 #include <algorithm>
+#include <array>
 
 #include "client/views/keys_internal.h"
 #include "client/views/text.h"
@@ -80,6 +81,95 @@ std::vector<Key> parse_keys(const std::string& bytes) {
         if (k.code != KeyCode::None) keys.push_back(k);
     }
     return keys;
+}
+
+namespace {
+
+// WinUser.h / WinCon.h virtual-key and modifier ABI constants (fixed Windows ABI).
+constexpr uint16_t kWinVkBack = 0x08;
+constexpr uint16_t kWinVkTab = 0x09;
+constexpr uint16_t kWinVkReturn = 0x0D;
+constexpr uint16_t kWinVkEscape = 0x1B;
+constexpr uint16_t kWinVkPrior = 0x21;
+constexpr uint16_t kWinVkNext = 0x22;
+constexpr uint16_t kWinVkEnd = 0x23;
+constexpr uint16_t kWinVkHome = 0x24;
+constexpr uint16_t kWinVkLeft = 0x25;
+constexpr uint16_t kWinVkUp = 0x26;
+constexpr uint16_t kWinVkRight = 0x27;
+constexpr uint16_t kWinVkDown = 0x28;
+constexpr uint32_t kWinShiftPressed = 0x0010;
+constexpr uint16_t kWinMaxRepeat = 64;
+
+const char* win_vk_sequence(uint16_t vk, uint32_t control_state) {
+    if (vk == kWinVkTab) return (control_state & kWinShiftPressed) ? "\x1b[Z" : "\t";
+    struct Entry {
+        uint16_t vk;
+        const char* seq;
+    };
+    static constexpr std::array<Entry, 11> kMap{{
+        {kWinVkBack, "\x7f"},
+        {kWinVkReturn, "\r"},
+        {kWinVkEscape, "\x1b"},
+        {kWinVkPrior, "\x1b[5~"},
+        {kWinVkNext, "\x1b[6~"},
+        {kWinVkEnd, "\x1b[F"},
+        {kWinVkHome, "\x1b[H"},
+        {kWinVkLeft, "\x1b[D"},
+        {kWinVkUp, "\x1b[A"},
+        {kWinVkRight, "\x1b[C"},
+        {kWinVkDown, "\x1b[B"},
+    }};
+    for (const Entry& e : kMap)
+        if (e.vk == vk) return e.seq;
+    return nullptr;
+}
+
+std::string encode_utf8(uint32_t cp) {
+    if (cp < 0x80) return std::string(1, static_cast<char>(cp));
+    if (cp < 0x800) {
+        return {static_cast<char>(0xC0 | (cp >> 6)), static_cast<char>(0x80 | (cp & 0x3F))};
+    }
+    if (cp < 0x10000) {
+        return {static_cast<char>(0xE0 | (cp >> 12)), static_cast<char>(0x80 | ((cp >> 6) & 0x3F)),
+                static_cast<char>(0x80 | (cp & 0x3F))};
+    }
+    return {static_cast<char>(0xF0 | (cp >> 18)), static_cast<char>(0x80 | ((cp >> 12) & 0x3F)),
+            static_cast<char>(0x80 | ((cp >> 6) & 0x3F)), static_cast<char>(0x80 | (cp & 0x3F))};
+}
+
+std::string repeat_bytes(const std::string& unit, uint16_t repeat_count) {
+    const uint16_t count = repeat_count == 0 ? 1 : std::min<uint16_t>(repeat_count, kWinMaxRepeat);
+    if (count == 1) return unit;
+    std::string out;
+    out.reserve(unit.size() * count);
+    for (uint16_t i = 0; i < count; ++i) out += unit;
+    return out;
+}
+
+}  // namespace
+
+std::string win_key_event_to_bytes(const WinKeyEvent& ev, uint16_t& high_surrogate) {
+    if (!ev.key_down) return {};
+    if (const char* seq = win_vk_sequence(ev.vk, ev.control_state)) {
+        high_surrogate = 0;
+        return repeat_bytes(seq, ev.repeat_count);
+    }
+    const uint16_t ch = ev.unicode_char;
+    if (ch == 0) return {};
+    if (ch >= 0xD800 && ch <= 0xDBFF) {
+        high_surrogate = ch;
+        return {};
+    }
+    uint32_t cp = ch;
+    if (ch >= 0xDC00 && ch <= 0xDFFF) {
+        if (high_surrogate == 0) return {};
+        cp = 0x10000u + ((static_cast<uint32_t>(high_surrogate - 0xD800u) << 10) | static_cast<uint32_t>(ch - 0xDC00u));
+        high_surrogate = 0;
+    } else {
+        high_surrogate = 0;
+    }
+    return repeat_bytes(encode_utf8(cp), ev.repeat_count);
 }
 
 namespace {
@@ -227,7 +317,7 @@ Action ask_confirm(UiState& s, Ask ask, std::string arg) {
 
 // Close: the saved choice (Settings > Start) decides without asking; a remote server is never ours to stop
 Action handle_quit(UiState& s) {
-    if (!s.server.up) return act(ActionKind::Quit);
+    if (!s.local || !s.server.up) return act(ActionKind::Quit);
     const std::string choice = get_value(s.config, "close");
     if (choice == "keep") return act(ActionKind::Quit);
     if (choice == "stop") return act(ActionKind::QuitAndStop);

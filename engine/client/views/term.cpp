@@ -219,6 +219,8 @@ namespace {
 #ifdef _WIN32
 DWORD saved_in_mode = 0;
 DWORD saved_out_mode = 0;
+bool saved_in_ok = false;
+bool saved_out_ok = false;
 bool terminal_raw = false;
 
 void write_terminal(const char* s) {
@@ -244,8 +246,8 @@ void term_restore() {
     if (!terminal_raw) return;
     terminal_raw = false;
 #ifdef _WIN32
-    SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), saved_in_mode);
-    SetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), saved_out_mode);
+    if (saved_in_ok) SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), saved_in_mode);
+    if (saved_out_ok) SetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), saved_out_mode);
 #else
     tcsetattr(STDIN_FILENO, TCSANOW, &saved_termios);
 #endif
@@ -255,11 +257,16 @@ void term_restore() {
 void term_setup() {
 #ifdef _WIN32
     HANDLE hin = GetStdHandle(STD_INPUT_HANDLE), hout = GetStdHandle(STD_OUTPUT_HANDLE);
-    GetConsoleMode(hin, &saved_in_mode);
-    GetConsoleMode(hout, &saved_out_mode);
-    const DWORD in_mode = (saved_in_mode & ~(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT)) | ENABLE_VIRTUAL_TERMINAL_INPUT;
-    SetConsoleMode(hin, in_mode);
-    SetConsoleMode(hout, saved_out_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    saved_in_ok = GetConsoleMode(hin, &saved_in_mode) != 0;
+    saved_out_ok = GetConsoleMode(hout, &saved_out_mode) != 0;
+    if (saved_in_ok) {
+        // Clear line/echo, mouse/window events, and VT input so ReadConsoleInputW gets structured KEY_EVENTs without
+        // waking on mouse or resize noise. Keep ENABLE_PROCESSED_INPUT so Ctrl+C still raises SIGINT.
+        const DWORD in_mode = saved_in_mode & ~(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_MOUSE_INPUT |
+                                                ENABLE_WINDOW_INPUT | ENABLE_VIRTUAL_TERMINAL_INPUT);
+        SetConsoleMode(hin, in_mode);
+    }
+    if (saved_out_ok) SetConsoleMode(hout, saved_out_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
     terminal_raw = true;
     std::atexit(term_restore);
     for (int s : {SIGINT, SIGTERM}) signal(s, on_signal);
