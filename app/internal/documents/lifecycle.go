@@ -198,5 +198,6 @@ func (s *Store) Undo(id string) (Document, error) {
 	}
 	s.gen.Add(1)
 	s.indexDoc(prev)
+	s.syncDeadlineReminder(prev)
 	return prev, nil
 }
