@@ -207,6 +207,11 @@ export function wireScheduledDrawer({ onOpen }) {
     if (backdrop) {
       backdrop.hidden = true;
     }
+    const err = $("sched-drawer-error");
+    if (err) {
+      err.textContent = "";
+      err.hidden = true;
+    }
     setModalActive("sched-drawer", false);
     $("btn-sched-new")?.focus();
   };

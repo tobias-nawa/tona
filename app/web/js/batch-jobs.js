@@ -142,6 +142,7 @@ export class BatchJobs {
     $("sched-mode-batch").setAttribute("aria-selected", String(isBatch));
     $("sched-drawer-reminder").hidden = isBatch;
     $("sched-drawer-batch").hidden = !isBatch;
+    this.drawerError("");
   }
 
   setPaneVisible(visible) {
@@ -180,6 +181,15 @@ export class BatchJobs {
     box.hidden = !msg;
   }
 
+  drawerError(msg) {
+    const box = $("sched-drawer-error");
+    if (!box) {
+      return;
+    }
+    box.textContent = msg || "";
+    box.hidden = !msg;
+  }
+
   formPayload() {
     return {
       folder: $("bj-folder").value.trim(),
@@ -192,16 +202,16 @@ export class BatchJobs {
   async runPreview() {
     const { folder, task } = this.formPayload();
     if (!folder) {
-      this.notice(t("scheduled.batch_enter_folder"));
+      this.drawerError(t("scheduled.batch_enter_folder"));
       return;
     }
-    this.notice("");
+    this.drawerError("");
     $("bj-preview-btn").disabled = true;
     try {
       const res = await batchJobsApi.preview({ folder, task });
       this.renderPreview(res);
     } catch (err) {
-      this.notice(err.message);
+      this.drawerError(err.message);
     } finally {
       $("bj-preview-btn").disabled = false;
     }
@@ -226,10 +236,10 @@ export class BatchJobs {
   async startJob() {
     const payload = this.formPayload();
     if (!payload.folder) {
-      this.notice(t("scheduled.batch_enter_folder"));
+      this.drawerError(t("scheduled.batch_enter_folder"));
       return;
     }
-    this.notice("");
+    this.drawerError("");
     $("bj-start-btn").disabled = true;
     try {
       const res = await batchJobsApi.create(payload);
@@ -240,7 +250,7 @@ export class BatchJobs {
       this.onStarted?.();
       await this.refresh();
     } catch (err) {
-      this.notice(err.message);
+      this.drawerError(err.message);
     } finally {
       $("bj-start-btn").disabled = false;
     }

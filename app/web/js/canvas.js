@@ -325,7 +325,7 @@ export class Canvas {
     $("wgt-chart-fields").hidden = !isChart;
     if (isChart) {
       $("wgt-hint").textContent = t("canvas.hint_chart");
-      this.chartHelper.loadSources(this.editing);
+      this.chartHelper.loadSources(this.editing, this.chat);
       return;
     }
     if (isClock) {
@@ -343,7 +343,7 @@ export class Canvas {
     const select = $("wgt-source");
     const want = type === "image" ? IMAGE : AUDIO;
     try {
-      const { sources } = await sourcesApi.list("", "");
+      const { sources } = await sourcesApi.list("", "", this.chat || "");
       if (seq !== this.sourceSeq || $("wgt-type").value !== type) return;
       const options = sources.filter((s) => want.test(s.name)).map((s) => new Option(s.name, s.id));
       const none = new Option(t(type === "transcript" ? "canvas.no_audio" : "canvas.choose_file"), "");
