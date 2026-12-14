@@ -388,6 +388,42 @@ void test_metal_dspark_shapes() {
     EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
 }
 
+void test_metal_dspark_inject_window() {
+    using tona::metal::ink::dspark_inject_window;
+
+    // Full-attention layer (ring == 0): inject all tokens unchanged.
+    const auto full = dspark_inject_window(2048, 300, 0);
+    EXPECT(full.off == 0 && full.count == 2048 && full.pos == 300);
+
+    // SWA layer with n < ring and n == ring: no overlap, inject all tokens unchanged.
+    const auto under = dspark_inject_window(512, 700, 1032);
+    EXPECT(under.off == 0 && under.count == 512 && under.pos == 700);
+    const auto exact = dspark_inject_window(1032, 100, 1032);
+    EXPECT(exact.off == 0 && exact.count == 1032 && exact.pos == 100);
+
+    // SWA layer with n > ring: keep only the trailing ring tokens so every mapped cell is unique
+    // and matches sequential injection.
+    const int n = 2048, ring = 1032;
+    const int64_t pos0 = 500;
+    const auto clamped = dspark_inject_window(n, pos0, ring);
+    EXPECT(clamped.off == n - ring && clamped.count == ring && clamped.pos == pos0 + (n - ring));
+
+    std::vector<int> seq_ring(ring, -1);
+    for (int t = 0; t < n; t++) seq_ring[(pos0 + t) % ring] = t;
+
+    std::vector<int> par_ring(ring, -1);
+    std::vector<int> writes(ring, 0);
+    for (int t = 0; t < clamped.count; t++) {
+        const int64_t cell = (clamped.pos + t) % ring;
+        writes[cell]++;
+        par_ring[cell] = clamped.off + t;
+    }
+    for (int c = 0; c < ring; c++) {
+        EXPECT(writes[c] == 1);
+        EXPECT(par_ring[c] == seq_ring[c]);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -397,6 +433,7 @@ int main() {
         test_gguf_weight_accounting();
         test_metal_inkling_shapes();
         test_metal_dspark_shapes();
+        test_metal_dspark_inject_window();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL: unexpected exception: %s\n", e.what());
         return 1;

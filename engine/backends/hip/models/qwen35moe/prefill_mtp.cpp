@@ -41,10 +41,12 @@ void PrefillRun::Step<Qwen35MoePrefillTag>::mtp_part(const Qwen35MtpBufs& mb, in
     r_.gemmq_f16(Q.k, B.mixed16, D.d, mb.tk, D.nkv * D.hd, S);
     r_.gemmq_f16(Q.v, B.mixed16, D.d, mb.tv, D.nkv * D.hd, S);
     const int64_t p0 = r_.pos_all + (int64_t)j * C + t0;
+    // Rotate K with the same M-RoPE positions as the trunk: image (t, h, w) triples, else cache index + delta
+    const int32_t* axes = M.rope_ax_.upload(M.image_rows_, p0, S, st);
     launch_qsa_prep({nullptr, nullptr, nullptr, nullptr, mb.tk,   Q.k_norm, mb.tv,      M.mtp_kv_, M.kv_row_,
                      nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,  S,          p0,        0,
                      D.nkv,   D.hd,    0,       0,       INT_MAX, D.eps,    Q.rope_base},
-                    st);
+                    st, {M.rope_.delta, axes});
 }
 
 // Parts of C/2 tokens (room in the phase area). TONA_MTP_PF_MEGA=1: passes of the megakernel as before

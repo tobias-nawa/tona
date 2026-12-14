@@ -27,7 +27,7 @@ inline int kv_tokens_before(const KvCut& c, int64_t pos0, int n) {
     return c.cold ? (int)std::clamp<int64_t>(c.hot - pos0, 0, n) : n;
 }
 
-inline void launch_qsa_prep_cut(QsaPrepArgs a, const KvCut& c, hipStream_t st, QsaMrope m = {}) {
+inline void launch_qsa_prep_cut(QsaPrepArgs a, const KvCut& c, hipStream_t st, QsaMrope m) {
     const int n1 = kv_tokens_before(c, a.pos0, a.n);
     if (n1 == a.n) return launch_qsa_prep(a, st, m);
     QsaPrepArgs rest = a;

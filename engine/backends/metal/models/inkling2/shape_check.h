@@ -87,4 +87,19 @@ inline void check_dspark_shapes(const DsparkShape& s) {
     check_dspark_markov(s);
 }
 
+struct DsparkInjectWindow {
+    int off = 0;
+    int count = 0;
+    int64_t pos = 0;
+};
+
+// Trailing non-overlapping window for parallel SWA ring KV injection (avoids write-write races when n > ring).
+inline DsparkInjectWindow dspark_inject_window(int n, int64_t pos0, int64_t ring) {
+    if (ring > 0 && n > ring) {
+        const int off = n - static_cast<int>(ring);
+        return {off, static_cast<int>(ring), pos0 + off};
+    }
+    return {0, n, pos0};
+}
+
 }  // namespace tona::metal::ink
