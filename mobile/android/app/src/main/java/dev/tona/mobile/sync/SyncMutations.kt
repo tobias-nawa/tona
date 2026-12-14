@@ -24,11 +24,7 @@ internal object SyncMutations {
         chats: List<ChatThread>,
         now: Long,
     ): WorkspaceSnapshot {
-        val keys = FractionalIndex.initial(todos.size)
-        val cachedTodos = todos.mapIndexed { idx, t ->
-            val key = if (FractionalIndex.isValidKey(t.sortKey)) t.sortKey else keys[idx]
-            CachedTodo.fromTodoItem(t.copy(sortKey = key))
-        }
+        val cachedTodos = TodoSortKeyRebalancer.assignDistinctSortKeys(todos)
         return cur.copy(
             todos = cachedTodos,
             notes = notes.map { CachedNote.fromNoteItem(it, now) },
@@ -46,15 +42,7 @@ internal object SyncMutations {
         now: Long,
     ): WorkspaceSnapshot {
         val existingById = cur.todos.associateBy { it.id }
-        val keys = FractionalIndex.initial(todos.size)
-        val remoteTodos = todos.mapIndexed { idx, t ->
-            val validKey = when {
-                FractionalIndex.isValidKey(t.sortKey) -> t.sortKey
-                existingById[t.id] != null -> existingById.getValue(t.id).sortKey
-                else -> keys[idx]
-            }
-            CachedTodo.fromTodoItem(t.copy(sortKey = validKey))
-        }
+        val remoteTodos = TodoSortKeyRebalancer.assignDistinctSortKeys(todos, existingById)
         val pendingTodoIds = cur.outbox.filter { it.kind.startsWith("todo.") }.map { it.entityId }.toSet()
         val pendingNotePaths = cur.outbox.filter { it.kind == SyncOpKind.NOTE_SAVE }.map { it.entityId }.toSet()
         return cur.copy(
@@ -466,26 +454,34 @@ internal object SyncMutations {
         nextId: String?,
         now: Long,
     ): Pair<WorkspaceSnapshot, String?> {
-        val active = cur.todos.filter { it.deletedAt == null }
+        val active = SyncMerge.sortTodos(cur.todos.filter { it.deletedAt == null })
         val target = active.firstOrNull { it.id == id } ?: return cur to null
         val prevKey = prevId?.let { pid -> active.firstOrNull { it.id == pid }?.sortKey }
         val nextKey = nextId?.let { nid -> active.firstOrNull { it.id == nid }?.sortKey }
-        val newSortKey = runCatching { FractionalIndex.between(prevKey, nextKey) }.getOrElse {
-            SyncMerge.rebalanceAndComputeKey(active, id, prevId, nextId)
+        val directKey = runCatching { FractionalIndex.between(prevKey, nextKey) }.getOrNull()
+        val updatedById = LinkedHashMap<String, CachedTodo>()
+        val newSortKey = if (directKey != null) {
+            directKey
+        } else {
+            val plan = TodoSortKeyRebalancer.rebalanceForReorder(active, id, prevId, nextId, now)
+            plan.updatedTodos.forEach { updatedById[it.id] = it }
+            plan.targetSortKey
         }
-        val updated = target.copy(sortKey = newSortKey, fieldClocks = target.fieldClocks + ("sort_key" to now))
-        val op = SyncOperation(
-            opId = UuidV7.generate(now),
-            kind = SyncOpKind.TODO_REORDER,
-            entityId = id,
-            timestampMs = now,
-            payload = buildJsonObject {
-                put("sort_key", newSortKey)
-                put("field_clock", now)
-            },
-        )
-        val nextList = cur.todos.map { if (it.id == id) updated else it }.sortedBy { it.sortKey }
-        return cur.copy(todos = nextList, outbox = cur.outbox + op) to newSortKey
+        updatedById[id] = target.copy(sortKey = newSortKey, fieldClocks = target.fieldClocks + ("sort_key" to now))
+        val ops = updatedById.values.map { item ->
+            SyncOperation(
+                opId = UuidV7.generate(now),
+                kind = SyncOpKind.TODO_REORDER,
+                entityId = item.id,
+                timestampMs = now,
+                payload = buildJsonObject {
+                    put("sort_key", item.sortKey)
+                    put("field_clock", now)
+                },
+            )
+        }
+        val nextList = SyncMerge.sortTodos(cur.todos.map { updatedById[it.id] ?: it })
+        return cur.copy(todos = nextList, outbox = cur.outbox + ops) to newSortKey
     }
 
     private const val STATUS_CONFLICT_COPY = "conflict_copy"

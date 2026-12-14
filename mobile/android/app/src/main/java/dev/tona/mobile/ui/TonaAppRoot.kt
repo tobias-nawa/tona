@@ -4,6 +4,9 @@
 package dev.tona.mobile.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -92,6 +95,20 @@ fun TonaAppRoot(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isTablet = widthSizeClass != WindowWidthSizeClass.Compact
+    val openDocumentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.handlePickedAttachment(uri, "application/pdf")
+    }
+    val pickPhotoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) viewModel.handlePickedAttachment(uri, "image/jpeg")
+    }
+    val onPickFile: () -> Unit = {
+        runCatching { openDocumentLauncher.launch(arrayOf("application/pdf", "image/*", "text/plain")) }
+    }
+    val onPickPhoto: () -> Unit = {
+        runCatching {
+            pickPhotoLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+    }
 
     TonaAppTheme(themeMode = state.themeMode, language = state.language) {
         if (state.isInitializing) {
@@ -107,7 +124,13 @@ fun TonaAppRoot(
             BiometricLockScreen(errorText = state.biometricError, onUnlock = onRequestBiometricUnlock)
             return@TonaAppTheme
         }
-        AppContentRouter(state = state, viewModel = viewModel, isTablet = isTablet)
+        AppContentRouter(
+            state = state,
+            viewModel = viewModel,
+            isTablet = isTablet,
+            onPickFile = onPickFile,
+            onPickPhoto = onPickPhoto,
+        )
     }
 }
 
@@ -117,6 +140,8 @@ private fun AppContentRouter(
     state: TonaUiState,
     viewModel: TonaAppViewModel,
     isTablet: Boolean,
+    onPickFile: () -> Unit,
+    onPickPhoto: () -> Unit,
 ) {
     var showQrScanner by rememberSaveable { mutableStateOf(false) }
     var showDocScanner by rememberSaveable { mutableStateOf(false) }
@@ -182,6 +207,8 @@ private fun AppContentRouter(
                 onOpenVoiceSheet = { showVoiceSheet = true },
                 onOpenDocScanner = { showDocScanner = true },
                 onOpenDocZoom = { zoomDocId = state.activeDocument?.id },
+                onPickFile = onPickFile,
+                onPickPhoto = onPickPhoto,
             ),
         )
     }

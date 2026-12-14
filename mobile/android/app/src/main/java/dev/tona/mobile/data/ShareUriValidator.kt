@@ -4,10 +4,19 @@
 package dev.tona.mobile.data
 
 import android.content.ContentResolver
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+
+internal data class PickedAttachment(
+    val filename: String,
+    val mimeType: String,
+    val bytes: ByteArray,
+)
 
 /**
  * Security validator for Android Share Intent URIs and stream reads (TONA-2026-12-A2-002).
@@ -110,5 +119,24 @@ object ShareUriValidator {
             runCatching { targetFile.delete() }
             throw err
         }
+    }
+
+    internal fun readPickedUri(context: Context, uri: Uri, fallbackMime: String): PickedAttachment? {
+        if (!isAllowedUri(uri.scheme, uri.authority, context.packageName)) return null
+        val bytes = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { readBoundedBytes(it) }
+        }.getOrNull() ?: return null
+        val displayName = runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()
+        val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull() ?: fallbackMime
+        val fallbackName = if (mime.startsWith("image/")) "attached-photo.jpg" else "attached-document.pdf"
+        return PickedAttachment(
+            filename = displayName?.ifBlank { null } ?: fallbackName,
+            mimeType = mime,
+            bytes = bytes,
+        )
     }
 }

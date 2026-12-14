@@ -4,6 +4,7 @@
 package dev.tona.mobile.data
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.tona.mobile.R
@@ -68,7 +69,12 @@ class TonaAppViewModel internal constructor(
         syncEngine = syncEngine,
         onActiveNoteInvalidated = navigation::reloadNoteIfUnloaded,
     )
-    internal val workspace: WorkspaceCoordinator = WorkspaceCoordinator(sessionHost, syncEngine, onSyncNow = sync::syncNow)
+    internal val workspace: WorkspaceCoordinator = WorkspaceCoordinator(
+        host = sessionHost,
+        syncEngine = syncEngine,
+        onSyncNow = sync::syncNow,
+        readPickedUri = { uri, fallbackMime -> ShareUriValidator.readPickedUri(getApplication(), uri, fallbackMime) },
+    )
     internal val auth = AuthCoordinator(
         host = sessionHost,
         store = store,
@@ -168,6 +174,9 @@ class TonaAppViewModel internal constructor(
     fun setDocFolder(folder: String) = navigation.setDocFolder(folder)
 
     fun openDocument(docId: String?) = navigation.openDocument(docId)
+
+    fun handlePickedAttachment(uri: Uri, fallbackMime: String) =
+        workspace.handlePickedAttachment(uri, fallbackMime)
 
     fun uploadCapturedDocument(filename: String, bytes: ByteArray, mimeType: String = "image/jpeg") =
         workspace.uploadCapturedDocument(filename, bytes, mimeType)

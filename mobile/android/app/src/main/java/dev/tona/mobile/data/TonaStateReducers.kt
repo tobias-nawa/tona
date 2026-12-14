@@ -255,6 +255,7 @@ internal object TonaStateReducers {
     }
 
     fun clearWorkspaceFields(state: TonaUiState, clearModels: Boolean = true): TonaUiState = state.copy(
+        isBusy = false,
         isStreaming = false,
         canvasOpen = false,
         compatibility = CompatibilityState.Unknown,
@@ -293,6 +294,7 @@ internal object TonaStateReducers {
         state.update {
             it.copy(
                 isInitializing = false,
+                isBusy = false,
                 showOnboarding = false,
                 offlineDemo = offlineDemo,
                 authRevoked = false,

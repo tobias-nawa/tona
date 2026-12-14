@@ -3,11 +3,16 @@
 
 package dev.tona.mobile.data
 
+import android.net.Uri
 import dev.tona.mobile.R
 import dev.tona.mobile.sync.SyncEngine
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 
 /**
  * Coordinates workspace feature actions (chat streaming, model selection, calculator widgets,
@@ -18,6 +23,8 @@ internal class WorkspaceCoordinator(
     private val syncEngine: SyncEngine,
     private val onSyncNow: () -> Unit,
     private val searchDebounceMs: Long = TonaAppViewModel.SEARCH_DEBOUNCE_MS,
+    private val readPickedUri: (Uri, String) -> PickedAttachment? = { _, _ -> null },
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private var streamJob: Job? = null
     private var searchJob: Job? = null
@@ -182,6 +189,24 @@ internal class WorkspaceCoordinator(
                     activeTab = MainTab.DOCS,
                     statusBanner = host.str(R.string.upload_queued_badge),
                 )
+            }
+        }
+    }
+
+    fun handlePickedAttachment(uri: Uri, fallbackMime: String) {
+        if (isSessionWriteBlocked()) return
+        val sessionGen = host.sessionGeneration
+        host.launchSession {
+            val picked = withContext(ioDispatcher) { readPickedUri(uri, fallbackMime) }
+            if (!host.isCurrentSession(sessionGen) || isSessionWriteBlocked()) return@launchSession
+            if (host.state.value.isLocked) {
+                host.state.first { !it.isLocked || it.showOnboarding || it.authRevoked }
+            }
+            if (!host.isCurrentSession(sessionGen) || isSessionWriteBlocked()) return@launchSession
+            if (picked != null) {
+                uploadCapturedDocument(picked.filename, picked.bytes, picked.mimeType)
+            } else {
+                host.state.update { it.copy(statusBanner = host.str(R.string.attach_file_too_large)) }
             }
         }
     }

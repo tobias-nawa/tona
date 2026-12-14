@@ -12,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -31,6 +32,7 @@ internal class AuthCoordinator(
     private var bootstrapJob: Job? = null
     private var discoveryJob: Job? = null
     private var pairJob: Job? = null
+    private val pairGeneration = AtomicLong(0L)
     private val pendingOnConnected = AtomicReference<(() -> Unit)?>(null)
 
     init {
@@ -46,7 +48,11 @@ internal class AuthCoordinator(
 
     private suspend fun initializeFromDisk(onConnected: () -> Unit) {
         val bootstrap = store.loadBootstrapAsync()
-        syncEngine.ensureLoaded()
+        if (bootstrap.session == null && !bootstrap.hasUnreadablePersistedSession) {
+            syncEngine.clearLocalWorkspace()
+        } else {
+            syncEngine.ensureLoaded()
+        }
         host.state.value = TonaStateReducers.buildInitialUiState(
             bootstrap,
             syncEngine,
@@ -85,6 +91,7 @@ internal class AuthCoordinator(
     }
 
     private fun handleAuthRevoked() {
+        pairGeneration.incrementAndGet()
         pairJob?.cancel()
         pairJob = null
         host.replaceClient(null)
@@ -94,6 +101,7 @@ internal class AuthCoordinator(
         host.state.update {
             TonaStateReducers.clearWorkspaceFields(it).copy(
                 isInitializing = false,
+                isBusy = false,
                 showOnboarding = true,
                 offlineDemo = false,
                 authRevoked = true,
@@ -154,6 +162,7 @@ internal class AuthCoordinator(
     }
 
     fun enterOfflineDemo() {
+        pairGeneration.incrementAndGet()
         pairJob?.cancel()
         pairJob = null
         host.cancelSessionJobs()
@@ -205,12 +214,13 @@ internal class AuthCoordinator(
 
     fun openOnboarding() {
         bootstrapJob?.cancel()
+        pairGeneration.incrementAndGet()
         pairJob?.cancel()
         pairJob = null
         host.cancelSessionJobs()
         host.replaceClient(null)
         syncEngine.attachTransport(null)
-        host.state.update { it.copy(isInitializing = false, showOnboarding = true, errorMessage = null) }
+        host.state.update { it.copy(isInitializing = false, isBusy = false, showOnboarding = true, errorMessage = null) }
         if (enableNsdDiscovery) startDiscovery()
     }
 
@@ -223,6 +233,7 @@ internal class AuthCoordinator(
         }
         val info = (parsed as PairingParseResult.Valid).value
         bootstrapJob?.cancel()
+        val gen = pairGeneration.incrementAndGet()
         pairJob?.cancel()
         pairJob = host.scope.launch {
             val config = TonaRemoteActions.PairingConfig(
@@ -235,6 +246,7 @@ internal class AuthCoordinator(
             )
             val lifecycle = TonaRemoteActions.PairingLifecycle(
                 isClientActive = { c -> host.client === c && !c.isDetached() },
+                isPairingActive = { pairGeneration.get() == gen },
                 onBeforeCommit = {
                     host.cancelSessionJobs()
                     host.replaceClient(null)
@@ -259,12 +271,14 @@ internal class AuthCoordinator(
     }
 
     fun signOut(revokeAll: Boolean = false) {
+        pairGeneration.incrementAndGet()
         pairJob?.cancel()
         pairJob = null
         val activeClient = host.replaceClient(null)
         host.cancelSessionJobs()
         syncEngine.attachTransport(null)
         syncEngine.setOfflineOverride(null)
+        host.state.update { it.copy(isBusy = false) }
         val banner = host.str(if (revokeAll) R.string.signed_out_all_banner else R.string.signed_out_banner)
         host.scope.launch {
             TonaRemoteActions.clearLocalSignOutState(syncEngine, store, host.state, banner)

@@ -3,11 +3,7 @@
 
 package dev.tona.mobile
 
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.provider.OpenableColumns
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -28,7 +24,6 @@ import dev.tona.mobile.data.SessionBootstrap
 import dev.tona.mobile.data.ShareBatchResult
 import dev.tona.mobile.data.ShareBatchUploader
 import dev.tona.mobile.data.ShareSpoolViewModel
-import dev.tona.mobile.data.ShareUriValidator
 import dev.tona.mobile.data.StoredSession
 import dev.tona.mobile.data.TonaClient
 import dev.tona.mobile.data.suspendRunCatching
@@ -41,7 +36,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -61,11 +55,15 @@ class ShareReceiverActivity : AppCompatActivity() {
     }
 
     internal var beforeExtractForTest: (() -> Unit)? = null
+    internal var afterInitialBootstrapForTest: (suspend () -> Unit)? = null
     internal var afterUnlockBootstrapForTest: (suspend () -> Unit)? = null
     internal val extractCountForTest = AtomicInteger(0)
 
     internal val isUnlockedForTest: Boolean
         get() = unlockedState.value
+
+    internal val isLoadingItemsForTest: Boolean
+        get() = loadingItemsState.value
 
     internal val currentSessionForTest: StoredSession?
         get() = bootstrapState.value?.session
@@ -134,10 +132,15 @@ class ShareReceiverActivity : AppCompatActivity() {
     }
 
     private suspend fun loadInitialBootstrap(restoredUnlocked: Boolean) {
+        val capturedStopGen = stopGeneration.get()
         val loaded = appGraph.sessionStore.loadBootstrapAsync()
+        afterInitialBootstrapForTest?.invoke()
         biometricEnabled = loaded.biometricEnabled
         bootstrapState.value = loaded
-        unlockedState.value = if (loaded.biometricEnabled) restoredUnlocked else true
+        val canRestoreUnlocked = restoredUnlocked &&
+            stopGeneration.get() == capturedStopGen &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        unlockedState.value = if (loaded.biometricEnabled) canRestoreUnlocked else true
         if (loaded.session == null) {
             clearSpooledState()
             return
@@ -182,11 +185,13 @@ class ShareReceiverActivity : AppCompatActivity() {
         loadingItemsState.value = true
         val job = lifecycleScope.launch(start = CoroutineStart.LAZY) {
             try {
-                val extracted = withContext(Dispatchers.IO) {
-                    beforeExtractForTest?.invoke()
-                    extractCountForTest.incrementAndGet()
-                    extractSharedItems(intent)
-                }
+                val extracted = suspendRunCatching {
+                    withContext(Dispatchers.IO) {
+                        beforeExtractForTest?.invoke()
+                        extractCountForTest.incrementAndGet()
+                        ShareIntentExtractor.extractSharedItems(this@ShareReceiverActivity, spoolViewModel, intent)
+                    }
+                }.getOrElse { emptyList() }
                 if (!unlockedState.value || bootstrapState.value?.session == null) {
                     clearSpooledState()
                     return@launch
@@ -197,6 +202,7 @@ class ShareReceiverActivity : AppCompatActivity() {
             } finally {
                 if (extractJob === coroutineContext[Job]) {
                     extractJob = null
+                    loadingItemsState.value = false
                 }
             }
         }
@@ -327,7 +333,7 @@ class ShareReceiverActivity : AppCompatActivity() {
                             sessionStore = graph.sessionStore,
                             syncEngine = graph.syncEngine,
                             onRevoked = onRevoked,
-                            expectedSession = session,
+                            expectedSession = session.copy(deviceId = client.currentDeviceId()),
                         )
                     }
                 },
@@ -336,6 +342,13 @@ class ShareReceiverActivity : AppCompatActivity() {
             client.detach()
         }
     }
+
+    internal suspend fun uploadSharedBatchForTest(
+        graph: TonaAppGraph,
+        session: StoredSession,
+        items: List<PendingShareItem>,
+        onRevoked: () -> Unit = {},
+    ): ShareBatchResult = uploadSharedBatch(graph, session, items, onRevoked)
 
     internal suspend fun queueItemsOfflineForTest(
         graph: TonaAppGraph,
@@ -377,101 +390,6 @@ class ShareReceiverActivity : AppCompatActivity() {
         }
         return OfflineQueueOutcome.Queued(queuedCount)
     }
-
-    private fun extractSharedItems(intent: Intent?): List<PendingShareItem> {
-        if (intent == null) return emptyList()
-        val spoolDir = File(cacheDir, SPOOL_DIR_NAME).apply { mkdirs() }
-        ShareSpoolViewModel.pruneStaleSpoolFiles(spoolDir, keepPaths = spoolViewModel.activeFilePaths())
-        val uris = mutableListOf<Uri>()
-        when (intent.action) {
-            Intent.ACTION_SEND -> {
-                parcelableUri(intent, Intent.EXTRA_STREAM)?.let { uris.add(it) }
-                if (uris.isEmpty()) {
-                    val plain = intent.getStringExtra(Intent.EXTRA_TEXT)
-                    if (!plain.isNullOrBlank()) {
-                        val bytes = plain.toByteArray(Charsets.UTF_8)
-                        if (bytes.size.toLong() <= ShareUriValidator.MAX_SHARE_BYTES) {
-                            val file = createSpoolFile(spoolDir)
-                            val written = ShareUriValidator.copyBoundedToFile(
-                                ByteArrayInputStream(bytes),
-                                file,
-                                ShareUriValidator.MAX_SHARE_BYTES,
-                            ) ?: return emptyList()
-                            return listOf(PendingShareItem("shared-note.txt", "text/plain", written, file))
-                        }
-                    }
-                }
-            }
-            Intent.ACTION_SEND_MULTIPLE -> uris.addAll(
-                parcelableUriList(intent, Intent.EXTRA_STREAM).take(ShareUriValidator.MAX_SHARE_ITEMS),
-            )
-        }
-        var remainingBudget = ShareUriValidator.MAX_AGGREGATE_SHARE_BYTES
-        val extracted = mutableListOf<PendingShareItem>()
-        for (uri in uris.take(ShareUriValidator.MAX_SHARE_ITEMS)) {
-            if (remainingBudget <= 0L) break
-            val perFileLimit = minOf(ShareUriValidator.MAX_SHARE_BYTES, remainingBudget)
-            val item = spoolUri(uri, intent.type ?: "application/octet-stream", spoolDir, perFileLimit) ?: continue
-            remainingBudget -= item.sizeBytes
-            extracted.add(item)
-        }
-        return extracted
-    }
-
-    private fun createSpoolFile(spoolDir: File): File {
-        val file = File.createTempFile("share-", ".bin", spoolDir)
-        file.setReadable(false, false)
-        file.setWritable(false, false)
-        file.setReadable(true, true)
-        file.setWritable(true, true)
-        spoolViewModel.trackFile(file)
-        return file
-    }
-
-    @Suppress("DEPRECATION")
-    private fun parcelableUri(intent: Intent, key: String): Uri? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableExtra(key, Uri::class.java)
-        } else {
-            intent.getParcelableExtra(key)
-        }
-
-    @Suppress("DEPRECATION")
-    private fun parcelableUriList(intent: Intent, key: String): List<Uri> =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableArrayListExtra(key, Uri::class.java).orEmpty()
-        } else {
-            intent.getParcelableArrayListExtra<Uri>(key).orEmpty()
-        }
-
-    private fun spoolUri(
-        uri: Uri,
-        fallbackMime: String,
-        spoolDir: File,
-        maxBytes: Long,
-    ): PendingShareItem? {
-        if (!ShareUriValidator.isAllowedUri(uri.scheme, uri.authority, packageName)) {
-            return null
-        }
-        val target = createSpoolFile(spoolDir)
-        val written = runCatching {
-            contentResolver.openInputStream(uri)?.use { ShareUriValidator.copyBoundedToFile(it, target, maxBytes) }
-        }.getOrNull()
-        if (written == null) {
-            spoolViewModel.untrackAndDelete(target)
-            return null
-        }
-        val filename = queryDisplayName(uri) ?: "shared-document.pdf"
-        val mime = contentResolver.getType(uri) ?: fallbackMime
-        return PendingShareItem(filename, mime, written, target)
-    }
-
-    private fun queryDisplayName(uri: Uri): String? =
-        runCatching {
-            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) c.getString(0) else null
-            }
-        }.getOrNull()
 
     companion object {
         internal const val KEY_UNLOCKED = "share_biometric_unlocked"
