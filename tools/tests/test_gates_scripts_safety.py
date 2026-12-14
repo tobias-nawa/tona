@@ -80,6 +80,45 @@ def test_rule1_flags_dynamic_shell_c_interpolation(src):
 @pytest.mark.parametrize(
     "src",
     [
+        (
+            "import subprocess\n"
+            "def run(x):\n"
+            '    cmd = f"echo {x}"\n'
+            '    cmd = subprocess.check_output(["bash", "-c", cmd])\n'
+            "    return cmd\n"
+        ),
+        (
+            "import subprocess\n"
+            "def run(x):\n"
+            '    cmd = ["bash", "-c", f"echo {x}"]\n'
+            "    cmd = subprocess.run(cmd, check=True)\n"
+            "    return cmd\n"
+        ),
+        (
+            "import subprocess\n"
+            "def run(x):\n"
+            '    cmd = f"echo {x}"\n'
+            '    cmd: bytes = subprocess.check_output(["bash", "-c", cmd])\n'
+            "    return cmd\n"
+        ),
+        (
+            "import subprocess\n"
+            "def run(x):\n"
+            '    cmd = f"echo {x}"\n'
+            '    cmd += subprocess.check_output(["bash", "-c", cmd], text=True)\n'
+            "    return cmd\n"
+        ),
+    ],
+)
+def test_rule1_flags_self_reassignment_rhs_before_lhs(src):
+    problems = scripts_safety.check_file("scripts/helper.py", src)
+    assert len(problems) == 1
+    assert "dynamic string interpolation" in problems[0]
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
         'import subprocess\nsubprocess.run(["bash", "-c", \'cat "$@" > /dev/null\', "_", *files])\n',
         'import subprocess\nsubprocess.run(["bash", "scripts/check.sh", f"{arg}"])\n',
         'import subprocess\nsubprocess.run(["bash", "-c", "set -e\\n" + "echo ok"])\n',

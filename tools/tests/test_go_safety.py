@@ -187,6 +187,79 @@ def test_rule_c_allows_coalesced_ifnull_and_sql_null_scans():
         assert go_safety.check_file("app/internal/documents/query.go", src) == []
 
 
+def test_scan_go_source_preserves_offsets_across_comments():
+    src = (
+        "// Copyright the Tona contributors.\n"
+        "// SPDX-License-Identifier: MIT\n"
+        "/* Multi-line block comment\n"
+        "   with extra text and braces { } */\n"
+        "package documents\n"
+        "const r = 'x'\n"
+        'const a = "first"\n'
+        "const b = `second\nline`\n"
+        "// trailing comment without newline"
+    )
+    code, strings = go_safety._scan_go_source(src)
+    assert len(code) == len(src)
+    assert code.count("\n") == src.count("\n")
+    assert [val for _, _, val in strings] == ["first", "second\nline"]
+    for line, offset, _ in strings:
+        assert src[offset] in ('"', "`")
+        assert src.count("\n", 0, offset) + 1 == line
+
+
+def test_rule_c_preserves_offsets_with_header_comments():
+    valid_null_int = (
+        "// Copyright the Tona contributors.\n"
+        "// SPDX-License-Identifier: MIT\n"
+        "// Package documents queries aggregate file sizes.\n"
+        "// Totals can be NULL when no rows match.\n"
+        "package documents\n"
+        "func total(db *sql.DB) (int64, error) {\n"
+        "\tvar n sql.NullInt64\n"
+        '\terr := db.QueryRow("SELECT SUM(size) FROM files").Scan(&n)\n'
+        "\treturn n.Int64, err\n"
+        "}\n"
+    )
+    assert go_safety.check_file("app/internal/documents/query.go", valid_null_int) == []
+
+    valid_null_float = (
+        "/* Copyright the Tona contributors.\n"
+        " * SPDX-License-Identifier: MIT\n"
+        " * Aggregate totals helper.\n"
+        " */\n"
+        "package documents\n"
+        "func amount(db *sql.DB) (float64, error) {\n"
+        "\tvar v sql.NullFloat64\n"
+        '\terr := db.QueryRow("SELECT SUM(amount) FROM invoices").Scan(&v)\n'
+        "\treturn v.Float64, err\n"
+        "}\n"
+    )
+    assert go_safety.check_file("app/internal/documents/query.go", valid_null_float) == []
+
+    bypass_attempt = (
+        "// Copyright the Tona contributors.\n"
+        "// SPDX-License-Identifier: MIT\n"
+        "/* Package documents computes totals.\n"
+        "   First function scans into plain int64. */\n"
+        "package documents\n"
+        "func badTotal(db *sql.DB) (int64, error) {\n"
+        "\tvar n int64\n"
+        '\terr := db.QueryRow("SELECT SUM(size) FROM files").Scan(&n)\n'
+        "\treturn n, err\n"
+        "}\n"
+        "func unrelated(db *sql.DB) (int64, error) {\n"
+        "\tvar ok sql.NullInt64\n"
+        "\t_ = ok\n"
+        "\treturn 0, nil\n"
+        "}\n"
+    )
+    problems = go_safety.check_file("app/internal/documents/query.go", bypass_attempt)
+    assert len(problems) == 1
+    assert "app/internal/documents/query.go:8:" in problems[0]
+    assert "uncoalesced SQLite SUM" in problems[0]
+
+
 def test_cli_runs_on_repo(repo):
     write(
         repo,

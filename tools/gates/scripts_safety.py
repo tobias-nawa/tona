@@ -326,11 +326,11 @@ def _walk_scope(stmts: list[ast.stmt], rel: str, imports: _Imports, inherited: B
             cls_probs, _ = _walk_scope(stmt.body, rel, imports, bindings)
             problems.extend(cls_probs)
             continue
+        problems.extend(_check_expr_calls(stmt, rel, imports, bindings))
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
             bindings[stmt.targets[0].id] = [stmt.value]
         elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.value is not None:
             bindings[stmt.target.id] = [stmt.value]
-        problems.extend(_check_expr_calls(stmt, rel, imports, bindings))
         sub_probs, bindings = _walk_compound(stmt, rel, imports, bindings)
         problems.extend(sub_probs)
     return problems, bindings

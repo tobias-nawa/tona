@@ -61,7 +61,7 @@ def _blank_preserving_newlines(text: str) -> str:
 
 
 def _scan_go_source(source: str) -> tuple[str, list[tuple[int, int, str]]]:
-    """Strip comments and string contents (preserving line numbers) and return all string literals with offsets."""
+    """Blank comments and string contents (preserving 1:1 offsets and lines) and return string literals with offsets."""
     code: list[str] = []
     strings: list[tuple[int, int, str]] = []
     i, n, line = 0, len(source), 1
@@ -69,13 +69,15 @@ def _scan_go_source(source: str) -> tuple[str, list[tuple[int, int, str]]]:
         ch, two = source[i], source[i : i + 2]
         if two == "//":
             end = source.find("\n", i)
-            i = n if end < 0 else end
+            stop = n if end < 0 else end
+            code.append(_blank_preserving_newlines(source[i:stop]))
+            i = stop
         elif two == "/*":
             end = source.find("*/", i + 2)
             stop = n if end < 0 else end + 2
-            nl = source.count("\n", i, stop)
-            code.append("\n" * nl + " ")
-            line += nl
+            seg = source[i:stop]
+            code.append(_blank_preserving_newlines(seg))
+            line += seg.count("\n")
             i = stop
         elif ch in ('"', "'"):
             end = _read_quoted(source, i, ch)
@@ -84,6 +86,7 @@ def _scan_go_source(source: str) -> tuple[str, list[tuple[int, int, str]]]:
                 val = lit[1:-1] if len(lit) >= 2 and lit.endswith('"') else lit[1:]
                 strings.append((line, i, val))
             code.append(_blank_preserving_newlines(lit))
+            line += lit.count("\n")
             i = end
         elif ch == "`":
             end = source.find("`", i + 1)
