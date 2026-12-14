@@ -162,6 +162,29 @@ void test_poller_catches_invalid_url_scheme() {
     EXPECT(!sh.up && !sh.error.empty() && has(sh.error, "ftp"));
 }
 
+void test_fetch_server_view_rejects_deep_and_oversized_json() {
+    std::string body;
+    httplib::Server svr;
+    svr.Get("/status",
+            [&](const httplib::Request&, httplib::Response& res) { res.set_content(body, "application/json"); });
+    const int port = svr.bind_to_any_port("127.0.0.1");
+    EXPECT(port > 0);
+    std::thread http([&] { svr.listen_after_bind(); });
+    svr.wait_until_ready();
+    const std::string url = "http://127.0.0.1:" + std::to_string(port);
+
+    body = std::string(2000, '[') + std::string(2000, ']');
+    const ServerView deep = fetch_server_view(url);
+    EXPECT(!deep.up && deep.error == "answer is not JSON");
+
+    body = std::string(R"({"ready":true,"pad":")") + std::string(size_t(2) << 20, 'a') + R"("})";
+    const ServerView huge = fetch_server_view(url);
+    EXPECT(!huge.up && huge.error == "status response exceeds size limit");
+
+    svr.stop();
+    http.join();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -171,5 +194,6 @@ int main(int argc, char** argv) {
         test_poller_feeds_the_start_page();
         test_authenticated_status_clients();
         test_poller_catches_invalid_url_scheme();
+        test_fetch_server_view_rejects_deep_and_oversized_json();
     });
 }

@@ -15,6 +15,7 @@
 #include <fstream>
 #include <vector>
 
+#include "base/json_safe.h"
 #include "base/sha256.h"
 #include "core/licence.h"
 #include "core/policy/use_policy.h"
@@ -29,8 +30,9 @@ namespace tona::install {
 namespace {
 
 constexpr size_t kChunk = 16 << 20;
-constexpr int kTransferSeconds = 24 * 3600;   // 29 GB on a slow line; a stall is caught by the read timeout
-constexpr const char* kGatedMark = "gated:";  // download_rest -> fetch_file: "gated:<status>", never retried
+constexpr size_t kMaxMarkBytes = size_t(64) << 10;  // 64 KiB cap on .sha256ok sidecar JSON
+constexpr int kTransferSeconds = 24 * 3600;         // 29 GB on a slow line; a stall is caught by the read timeout
+constexpr const char* kGatedMark = "gated:";        // download_rest -> fetch_file: "gated:<status>", never retried
 
 // Bytes of the whole model per phase, for the progress of the screen: `base` is what earlier files already contributed
 struct Totals {
@@ -266,9 +268,16 @@ bool file_marked_verified(const fs::path& file, const ModelFile& want) {
     std::error_code ec;
     const fs::path resolved = fs::canonical(file, ec);
     if (ec) return false;
-    std::ifstream in(mark_of(file));
+    const fs::path mark = mark_of(file);
+    if (!fs::is_regular_file(mark, ec) || ec) return false;
+    std::ifstream in(mark, std::ios::binary);
     if (!in) return false;
-    const auto got = nlohmann::json::parse(in, nullptr, false);
+    std::string raw(kMaxMarkBytes + 1, '\0');
+    in.read(raw.data(), static_cast<std::streamsize>(raw.size()));
+    const size_t n = static_cast<size_t>(in.gcount());
+    if (in.bad() || n > kMaxMarkBytes) return false;
+    raw.resize(n);
+    const auto got = tona::safe_json_parse(raw);
     return !got.is_discarded() && got == mark_value(resolved, want);
 }
 

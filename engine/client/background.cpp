@@ -43,8 +43,7 @@ bool survives_start(uint32_t pid) {
 // The server is the child of the process that was ended and goes with it a moment later; `tona stop` returns when it is
 // gone, so that the next `tona status` or `tona start` does not meet a dying server
 void wait_for_server_gone(const Env& env) {
-    const std::string key = load_local_api_key(env);
-    for (int waited = 0; waited < kGoneWaitMs && install::probe_port(env.port, key) == install::PortState::Ours;
+    for (int waited = 0; waited < kGoneWaitMs && install::probe_port(env.port) == install::PortState::Ours;
          waited += 100)
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
 }

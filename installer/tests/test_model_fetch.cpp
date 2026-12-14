@@ -116,6 +116,38 @@ void test_permission_error_does_not_throw(const fs::path& dir) {
 }
 #endif
 
+void test_file_marked_verified_rejects_deep_and_oversized_mark(const fs::path& dir) {
+    const std::string body(1024, 'v');
+    const in::CatalogEntry e = make_entry("mark-safe", body);
+    TestServer srv;
+    srv.set(entry_url(e), Route(body));
+
+    const fs::path models = dir / "mmark";
+    EXPECT(in::fetch_model(e, models.string(), loopback_source(srv, 1), "", [](const std::string&) {}).empty());
+    const fs::path model_path = models / e.id / (e.id + ".gguf");
+    const fs::path mark_path = models / e.id / (e.id + ".gguf.sha256ok");
+    EXPECT(in::file_marked_verified(model_path, e.files[0]));
+
+    // Deeply nested JSON sidecar must be rejected safely without stack overflow
+    {
+        std::ofstream out(mark_path, std::ios::binary | std::ios::trunc);
+        out << std::string(2000, '[') << std::string(2000, ']');
+    }
+    EXPECT(!in::file_marked_verified(model_path, e.files[0]));
+
+    // Oversized (> 64 KiB) sidecar file must be rejected
+    {
+        std::ofstream out(mark_path, std::ios::binary | std::ios::trunc);
+        out << std::string((size_t(64) << 10) + 64, ' ');
+    }
+    EXPECT(!in::file_marked_verified(model_path, e.files[0]));
+
+    // Non-regular sidecar (directory) must be rejected
+    fs::remove(mark_path);
+    fs::create_directory(mark_path);
+    EXPECT(!in::file_marked_verified(model_path, e.files[0]));
+}
+
 }  // namespace
 
 int main() {
@@ -127,6 +159,7 @@ int main() {
 #ifndef _WIN32
             test_permission_error_does_not_throw(dir.path());
 #endif
+            test_file_marked_verified_rejects_deep_and_oversized_mark(dir.path());
         });
     });
 }

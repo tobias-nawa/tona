@@ -19,7 +19,7 @@
 #include <vector>
 
 #include "base/io/httplib_include.h"
-#include "third_party/nlohmann/json.hpp"
+#include "base/json_safe.h"
 
 namespace tona::client {
 
@@ -29,6 +29,7 @@ using nlohmann::json;
 namespace {
 
 constexpr uint64_t kMaxTranscribeFileBytes = 256ULL << 20;
+constexpr size_t kMaxErrorBodyBytes = size_t(2) << 20;  // 2 MiB cap on HTTP error JSON bodies
 
 struct TranscribeOptions {
     std::string file;
@@ -150,7 +151,8 @@ httplib::UploadFormDataItems build_form(const TranscribeOptions& o, std::string 
 }
 
 std::string extract_error_message(const std::string& body, int status) {
-    const json j = json::parse(body, nullptr, false);
+    if (body.size() > kMaxErrorBodyBytes) return "HTTP " + std::to_string(status);
+    const json j = tona::safe_json_parse(body);
     if (j.is_object() && j.contains("error") && j["error"].is_object() && j["error"].contains("message") &&
         j["error"]["message"].is_string()) {
         return j["error"]["message"].get<std::string>();
