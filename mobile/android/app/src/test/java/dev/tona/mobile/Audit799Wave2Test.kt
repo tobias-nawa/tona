@@ -201,7 +201,7 @@ class Audit799Wave2Test {
     fun permanent4xxUploadIsQuarantinedAndPullDeltaAlwaysRuns() = runTest {
         val store = OfflineWorkspaceStore(tempFolder.newFolder("upload_quarantine_store"))
         val engine = SyncEngine(store, StaticConnectivityObserver(true))
-        val badUpload = engine.queueUpload("unsupported.exe", "application/octet-stream", byteArrayOf(1, 2, 3))
+        val badUpload = requireNotNull(engine.queueUpload("unsupported.exe", "application/octet-stream", byteArrayOf(1, 2, 3)))
         engine.queueUpload("valid.pdf", "application/pdf", byteArrayOf(4, 5, 6))
         val pullCalls = AtomicInteger(0)
 

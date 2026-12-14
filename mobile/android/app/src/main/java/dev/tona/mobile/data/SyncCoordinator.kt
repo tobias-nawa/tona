@@ -42,6 +42,10 @@ internal class SyncCoordinator(
                     host.state.update { cur ->
                         if (cur.authRevoked) cur else TonaRemoteActions.mergeSnapshotIntoUiState(cur, snap, syncEngine)
                     }
+                    val previewDocId = host.docPreview.value?.docId
+                    if (previewDocId != null && host.state.value.documents.none { it.id == previewDocId }) {
+                        host.docPreview.value = null
+                    }
                     reloadActiveNoteIfUnloaded()
                 }
             }

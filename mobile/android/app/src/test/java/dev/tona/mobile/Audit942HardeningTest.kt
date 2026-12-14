@@ -8,6 +8,7 @@ import com.sun.net.httpserver.HttpServer
 import dev.tona.mobile.data.DocumentItem
 import dev.tona.mobile.data.SessionHost
 import dev.tona.mobile.data.SessionStore
+import dev.tona.mobile.data.OfflineQueueOutcome
 import dev.tona.mobile.data.ShareBatchResult
 import dev.tona.mobile.data.ShareBatchUploader
 import dev.tona.mobile.data.StoredSession
@@ -53,7 +54,10 @@ class Audit942HardeningTest {
                 uploadItem = { name ->
                     if (name == "b.pdf") throw TonaApiException(code, "HTTP $code rejected")
                 },
-                queueOffline = { queued.addAll(it) },
+                queueOffline = {
+                    queued.addAll(it)
+                    OfflineQueueOutcome.Queued(it.size)
+                },
             )
             assertTrue("Expected Failed for HTTP $code, got $result", result is ShareBatchResult.Failed)
             val failed = result as ShareBatchResult.Failed
@@ -71,7 +75,10 @@ class Audit942HardeningTest {
             uploadItem = { name ->
                 if (name == "two.pdf") throw IOException("LAN unreachable")
             },
-            queueOffline = { queuedNet.addAll(it) },
+            queueOffline = {
+                queuedNet.addAll(it)
+                OfflineQueueOutcome.Queued(it.size)
+            },
         )
         assertEquals(ShareBatchResult.QueuedRemainder(uploadedCount = 1, queuedCount = 2), netResult)
         assertEquals(listOf("two.pdf", "three.pdf"), queuedNet)
@@ -80,7 +87,10 @@ class Audit942HardeningTest {
         val serverResult = ShareBatchUploader.uploadWithOfflineFallback(
             items = listOf("one.pdf", "two.pdf"),
             uploadItem = { throw TonaApiException(503, "Service unavailable") },
-            queueOffline = { queued503.addAll(it) },
+            queueOffline = {
+                queued503.addAll(it)
+                OfflineQueueOutcome.Queued(it.size)
+            },
         )
         assertEquals(ShareBatchResult.QueuedRemainder(uploadedCount = 0, queuedCount = 2), serverResult)
         assertEquals(listOf("one.pdf", "two.pdf"), queued503)
@@ -124,7 +134,10 @@ class Audit942HardeningTest {
             val result = ShareBatchUploader.uploadWithOfflineFallback(
                 items = listOf("invoice.pdf"),
                 uploadItem = { client.uploadDocumentFile("invoice.pdf", tmpFile) },
-                queueOffline = { queued.addAll(it) },
+                queueOffline = {
+                    queued.addAll(it)
+                    OfflineQueueOutcome.Queued(it.size)
+                },
             )
 
             assertTrue(result is ShareBatchResult.Failed)

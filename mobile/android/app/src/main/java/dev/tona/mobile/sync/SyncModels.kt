@@ -14,6 +14,7 @@ import dev.tona.mobile.data.TodoItem
 import dev.tona.mobile.data.TodoStep
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 
 object SyncOpKind {
@@ -68,7 +69,10 @@ data class CachedTodo(
     @SerialName("source_id") val sourceId: String? = null,
     @SerialName("source_label") val sourceLabel: String? = null,
     val steps: List<CachedTodoStep> = emptyList(),
+    @Transient val localScopeExcluded: Boolean = false,
 ) {
+    fun isLocalScopeExcluded(): Boolean = localScopeExcluded || deletedAt == SyncWireMappers.LOCAL_SCOPE_TOMBSTONE_MS
+
     fun toTodoItem(pendingSync: Boolean = false): TodoItem = TodoItem(
         id = id,
         title = title,
@@ -141,6 +145,7 @@ data class CachedNote(
     val versions: List<CachedNoteVersion> = emptyList(),
     val deleted: Boolean = false,
     @SerialName("body_loaded") val bodyLoaded: Boolean = content.isNotEmpty() || versions.any { it.id == "current" && it.loaded },
+    @Transient val localScopeExcluded: Boolean = false,
 ) {
     fun toNoteItem(pendingSync: Boolean = false): NoteItem {
         val resolvedVersions = versions.ifEmpty {

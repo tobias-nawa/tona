@@ -16,6 +16,14 @@ internal sealed interface ShareBatchResult {
     data class Failed(val uploadedCount: Int, val code: Int, val message: String) : ShareBatchResult
 }
 
+internal sealed interface OfflineQueueOutcome {
+    data class Queued(val count: Int) : OfflineQueueOutcome
+
+    data object SessionMismatch : OfflineQueueOutcome
+
+    data class Failed(val message: String) : OfflineQueueOutcome
+}
+
 /**
  * Uploads shared items sequentially. If item `i` fails with a transient error, ONLY the
  * un-uploaded remainder (`items.subList(i, items.size)`) is queued offline so already-uploaded
@@ -96,7 +104,7 @@ internal object ShareBatchUploader {
     suspend fun <T> uploadWithOfflineFallback(
         items: List<T>,
         uploadItem: suspend (T) -> Unit,
-        queueOffline: suspend (List<T>) -> Unit,
+        queueOffline: suspend (List<T>) -> OfflineQueueOutcome,
         onAuthRevoked: suspend () -> Unit = {},
     ): ShareBatchResult {
         var failedAt = -1
@@ -127,7 +135,20 @@ internal object ShareBatchUploader {
             return ShareBatchResult.AllUploaded
         }
         val remainder = items.subList(failedAt, items.size)
-        queueOffline(remainder)
-        return ShareBatchResult.QueuedRemainder(uploadedCount = failedAt, queuedCount = remainder.size)
+        return when (val outcome = queueOffline(remainder)) {
+            is OfflineQueueOutcome.Queued -> {
+                if (outcome.count >= remainder.size) {
+                    ShareBatchResult.QueuedRemainder(uploadedCount = failedAt, queuedCount = outcome.count)
+                } else {
+                    ShareBatchResult.Failed(uploadedCount = failedAt, code = 0, message = "")
+                }
+            }
+            OfflineQueueOutcome.SessionMismatch -> ShareBatchResult.Failed(uploadedCount = failedAt, code = 401, message = "")
+            is OfflineQueueOutcome.Failed -> ShareBatchResult.Failed(
+                uploadedCount = failedAt,
+                code = 0,
+                message = outcome.message,
+            )
+        }
     }
 }

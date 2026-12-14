@@ -357,7 +357,7 @@ internal object SyncMutations {
                 n.copy(content = "", syncRev = 0L, contentRev = "", versions = emptyList(), bodyLoaded = false)
             } else {
                 val newRev = acceptedNoteRevs[n.path] ?: acceptedNoteRevs[n.id]
-                if (newRev != null) n.copy(syncRev = newRev) else n
+                if (newRev != null && newRev != n.syncRev) n.copy(syncRev = newRev, contentRev = "") else n
             }
         }
     }
@@ -405,8 +405,9 @@ internal object SyncMutations {
     }
 
     fun applyDelta(cur: WorkspaceSnapshot, delta: SyncDeltaResponse): WorkspaceSnapshot {
-        val pendingTodoIds = cur.outbox.filter { it.kind.startsWith("todo.") }.map { it.entityId }.toSet()
-        val pendingNotePaths = cur.outbox.filter { it.kind == SyncOpKind.NOTE_SAVE }.map { it.entityId }.toSet()
+        val outbox = SyncMerge.dropLocalScopeOutboxOps(cur.outbox, delta.todos, delta.notes, cur.notes)
+        val pendingTodoIds = outbox.filter { it.kind.startsWith("todo.") }.map { it.entityId }.toSet()
+        val pendingNotePaths = outbox.filter { it.kind == SyncOpKind.NOTE_SAVE }.map { it.entityId }.toSet()
         if (delta.reset) {
             val pendingTodos = cur.todos.filter { it.id in pendingTodoIds }
             val pendingNotes = cur.notes.filter { it.path in pendingNotePaths || it.id in pendingNotePaths }
@@ -417,6 +418,7 @@ internal object SyncMutations {
                 notes = SyncMerge.mergeNotes(pendingNotes, delta.notes, pendingNotePaths),
                 documents = delta.documents.filterNot { it.deleted }.map { SyncMerge.normalizeNewDocument(it) },
                 chats = delta.chats.filterNot { it.deleted },
+                outbox = outbox,
             )
         }
         return cur.copy(
@@ -426,6 +428,7 @@ internal object SyncMutations {
             notes = SyncMerge.mergeNotes(cur.notes, delta.notes, pendingNotePaths),
             documents = SyncMerge.mergeDocuments(cur.documents, delta.documents, sparse = true),
             chats = SyncMerge.mergeChats(cur.chats, delta.chats),
+            outbox = outbox,
         )
     }
 
@@ -437,10 +440,7 @@ internal object SyncMutations {
             kind = SyncOpKind.TODO_PATCH,
             entityId = id,
             timestampMs = now,
-            payload = buildJsonObject {
-                put("done", updated.done)
-                put("field_clock", now)
-            },
+            payload = buildJsonObject { put("done", updated.done); put("field_clock", now) },
         )
         return cur.copy(todos = cur.todos.map { if (it.id == id) updated else it }, outbox = cur.outbox + op) to
             updated.toTodoItem(pendingSync = true)
@@ -448,10 +448,7 @@ internal object SyncMutations {
 
     fun deleteTodo(cur: WorkspaceSnapshot, id: String, now: Long): Pair<WorkspaceSnapshot, Unit> {
         val existing = cur.todos.firstOrNull { it.id == id && it.deletedAt == null } ?: return cur to Unit
-        val tombstoned = existing.copy(
-            deletedAt = now,
-            fieldClocks = existing.fieldClocks + ("deleted_at" to now),
-        )
+        val tombstoned = existing.copy(deletedAt = now, fieldClocks = existing.fieldClocks + ("deleted_at" to now))
         val op = SyncOperation(
             opId = UuidV7.generate(now),
             kind = SyncOpKind.TODO_DELETE,

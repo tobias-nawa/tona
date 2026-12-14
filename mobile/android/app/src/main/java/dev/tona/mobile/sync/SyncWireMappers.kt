@@ -112,7 +112,7 @@ internal object SyncWireMappers {
             k to ts
         }.toMap()
 
-    private const val LOCAL_SCOPE_TOMBSTONE_MS = 4_102_444_800_000L
+    internal const val LOCAL_SCOPE_TOMBSTONE_MS = 4_102_444_800_000L
 
     private fun parseCachedTodo(obj: JsonObject?): CachedTodo? {
         if (obj == null) return null
@@ -124,9 +124,14 @@ internal object SyncWireMappers {
                 id = id,
                 title = "",
                 done = false,
-                fieldClocks = clocks + ("deleted_at" to tomb),
+                bucket = "",
+                due = "",
+                listName = "",
+                sortKey = "",
+                fieldClocks = mapOf("deleted_at" to tomb),
                 deletedAt = tomb,
                 syncRev = obj.long("sync_rev", 0L),
+                localScopeExcluded = true,
             )
         }
         val steps = (obj["subtasks"] as? JsonArray).orEmpty().mapNotNull { st ->
@@ -156,7 +161,24 @@ internal object SyncWireMappers {
     private fun parseCachedNote(obj: JsonObject?): CachedNote? {
         if (obj == null) return null
         val path = obj.str("path").ifBlank { return null }
-        val deleted = obj.bool("deleted") || obj.isLocalScope()
+        val localScope = obj.isLocalScope()
+        if (localScope) {
+            return CachedNote(
+                id = path,
+                path = path,
+                title = "",
+                content = "",
+                syncRev = obj.long("rev", 0L),
+                contentRev = "",
+                updatedAt = 0L,
+                updatedLabel = "",
+                versions = emptyList(),
+                deleted = true,
+                bodyLoaded = false,
+                localScopeExcluded = true,
+            )
+        }
+        val deleted = obj.bool("deleted")
         val updatedEl = obj["updated_at"]?.jsonPrimitive
         val updatedAt = parseTimestampMs(updatedEl?.contentOrNull, updatedEl?.longOrNull) ?: 0L
         return CachedNote(

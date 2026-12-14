@@ -198,10 +198,10 @@ private fun TodosGroupedList(
         modifier = modifier,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
     ) {
-        groups.forEach { (header, items) ->
+        groups.forEachIndexed { groupIdx, (header, items) ->
             val siblingIds = items.map { it.id }
             if (header != null) {
-                item(key = "hdr-$header") {
+                item(key = "hdr-$groupIdx-$header") {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
