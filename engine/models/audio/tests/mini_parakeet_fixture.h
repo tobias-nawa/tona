@@ -40,6 +40,20 @@ public:
         ++n_kv_;
     }
 
+    void kv_u64(const std::string& k, uint64_t v) {
+        append_str(kv_buf_, k);
+        append_u32(kv_buf_, 10);
+        append_raw(kv_buf_, &v, sizeof(v));
+        ++n_kv_;
+    }
+
+    void kv_i64(const std::string& k, int64_t v) {
+        append_str(kv_buf_, k);
+        append_u32(kv_buf_, 11);
+        append_raw(kv_buf_, &v, sizeof(v));
+        ++n_kv_;
+    }
+
     void kv_f32(const std::string& k, float v) {
         append_str(kv_buf_, k);
         append_u32(kv_buf_, 6);

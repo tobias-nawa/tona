@@ -197,6 +197,48 @@ void test_zero_head_count_rejected() {
     EXPECT(tona::test::throws([&] { tona::load_model(path.string()); }));
 }
 
+void write_ministral3_meta(const std::filesystem::path& path, uint64_t block_count, bool u64_blocks,
+                           uint64_t ctx_len = 16384, bool u64_ctx = false) {
+    constexpr uint32_t kGgufU64 = 10;
+    GgufWriter w;
+    w.header(0, 7);
+    w.kv_str("general.architecture", "mistral3");
+    if (u64_blocks) {
+        w.str("mistral3.block_count");
+        w.put<uint32_t>(kGgufU64);
+        w.put<uint64_t>(block_count);
+    } else {
+        w.kv_u32("mistral3.block_count", static_cast<uint32_t>(block_count));
+    }
+    w.kv_u32("mistral3.embedding_length", (uint32_t)D);
+    w.kv_u32("mistral3.feed_forward_length", (uint32_t)FF);
+    w.kv_u32("mistral3.attention.head_count", (uint32_t)HEADS);
+    w.kv_u32("mistral3.attention.head_count_kv", (uint32_t)KV_HEADS);
+    if (u64_ctx) {
+        w.str("mistral3.context_length");
+        w.put<uint32_t>(kGgufU64);
+        w.put<uint64_t>(ctx_len);
+    } else {
+        w.kv_u32("mistral3.context_length", static_cast<uint32_t>(ctx_len));
+    }
+    w.save(path);
+}
+
+void test_metadata_bounds_rejected() {
+    const tona::test::TempDir dir("ministral3-bounds");
+    const auto huge_blocks = dir.path() / "huge_blocks.gguf";
+    write_ministral3_meta(huge_blocks, 0x7FFFFFFFu, false);
+    EXPECT(tona::test::throws([&] { (void)tona::load_model(huge_blocks.string()); }));
+
+    const auto u64_blocks = dir.path() / "u64_blocks.gguf";
+    write_ministral3_meta(u64_blocks, 0x100000002ULL, true);
+    EXPECT(tona::test::throws([&] { (void)tona::load_model(u64_blocks.string()); }));
+
+    const auto u64_ctx = dir.path() / "u64_ctx.gguf";
+    write_ministral3_meta(u64_ctx, LAYERS, false, 0x100000001ULL, true);
+    EXPECT(tona::test::throws([&] { (void)tona::load_model(u64_ctx.string()); }));
+}
+
 }  // namespace
 
 int main() {
@@ -205,5 +247,6 @@ int main() {
         test_chat_format();
         test_forced_call_pieces();
         test_zero_head_count_rejected();
+        test_metadata_bounds_rejected();
     });
 }

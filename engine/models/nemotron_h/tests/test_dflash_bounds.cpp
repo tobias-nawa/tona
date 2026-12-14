@@ -11,8 +11,10 @@
 #include <vector>
 
 #include "gguf/gguf.h"
+#include "models/binder.h"
 #include "models/model_registry.h"
 #include "models/nemotron_h/dflash.h"
+#include "models/nemotron_h/ref/lilicorr.h"
 #include "testing/lilicorr_fixture.h"
 #include "testing/test_support.h"
 
@@ -195,6 +197,58 @@ void test_selector_top_k_and_runtime_bounds(const tona::test::TempDir& dir, cons
         [&] { (void)dfl_full.select(static_cast<int32_t>(VOCAB), logits.data(), gate.data(), 4); }, "selector"));
 }
 
+void test_lilicorr_layer_bounds_and_overflow(const tona::test::TempDir& dir, const tona::ModelBase& base) {
+    const tona::Gguf empty_g(write_meta_draft(dir, "lc_empty.gguf", {}));
+    const tona::Gguf valid_g(write_draft(dir, "lc_one_tensor.gguf", make_dflash2_cfg()));
+    auto make_params = [](int64_t n_layer_base, int64_t layers) {
+        tona::ref::LiLiCorrParams p{};
+        p.n_embd = D;
+        p.n_layer_base = n_layer_base;
+        p.block_size = 4;
+        p.hidden = D;
+        p.top_k = 4;
+        p.heads = 2;
+        p.layers = layers;
+        p.factor_dim = 4;
+        p.mlp_hidden = 8;
+        return p;
+    };
+
+    // Huge layer count (0x7FFFFFFF), > 256, and > tensor count must fail before layers_ allocation
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] {
+            tona::Binder b(valid_g, "LiLiCorr");
+            (void)tona::ref::LiLiCorr(b, base, make_params(1, 0x7FFFFFFF));
+        },
+        "num_layers"));
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] {
+            tona::Binder b(valid_g, "LiLiCorr");
+            (void)tona::ref::LiLiCorr(b, base, make_params(1, 257));
+        },
+        "num_layers"));
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] {
+            tona::Binder b(empty_g, "LiLiCorr");
+            (void)tona::ref::LiLiCorr(b, base, make_params(1, 1));
+        },
+        "num_layers"));
+
+    // Signed overflow (n_layer_base + layers > INT64_MAX) and negative n_layer_base must fail cleanly
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] {
+            tona::Binder b(valid_g, "LiLiCorr");
+            (void)tona::ref::LiLiCorr(b, base, make_params(std::numeric_limits<int64_t>::max(), 1));
+        },
+        "overflow"));
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] {
+            tona::Binder b(valid_g, "LiLiCorr");
+            (void)tona::ref::LiLiCorr(b, base, make_params(-1, 1));
+        },
+        "overflow"));
+}
+
 }  // namespace
 
 int main() {
@@ -204,5 +258,6 @@ int main() {
         test_mask_token_validation(dir, *base);
         test_target_layers_and_block_count(dir, *base);
         test_selector_top_k_and_runtime_bounds(dir, *base);
+        test_lilicorr_layer_bounds_and_overflow(dir, *base);
     });
 }

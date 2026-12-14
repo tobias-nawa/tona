@@ -4,12 +4,32 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
+#include <variant>
 
 #include "gguf/gguf.h"
 
 namespace tona::models::audio {
+
+inline int get_checked_int_or(const Gguf& g, const char* tag, const std::string& key, int fallback) {
+    auto it = g.kv().find(key);
+    if (it == g.kv().end()) return fallback;
+    if (const auto* u = std::get_if<uint64_t>(&it->second.v)) {
+        if (*u > static_cast<uint64_t>(std::numeric_limits<int>::max())) {
+            throw std::runtime_error(std::string(tag) + ": integer key '" + key + "' out of range");
+        }
+        return static_cast<int>(*u);
+    }
+    if (const auto* i = std::get_if<int64_t>(&it->second.v)) {
+        if (*i < std::numeric_limits<int>::min() || *i > std::numeric_limits<int>::max()) {
+            throw std::runtime_error(std::string(tag) + ": integer key '" + key + "' out of range");
+        }
+        return static_cast<int>(*i);
+    }
+    return fallback;
+}
 
 inline const TensorInfo* req_tensor(const Gguf& g, const char* tag, const std::string& name) {
     const TensorInfo* t = g.find(name);

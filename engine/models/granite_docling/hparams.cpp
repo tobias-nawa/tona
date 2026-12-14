@@ -2,15 +2,18 @@
 // SPDX-License-Identifier: MIT
 #include "models/granite_docling/hparams.h"
 
+#include <limits>
 #include <stdexcept>
 #include <string>
+
+#include "models/binder.h"
 
 namespace tona {
 
 namespace {
 
-uint32_t opt_u32(const Gguf& g, const std::string& key, uint32_t fallback) {
-    return g.has(key) ? static_cast<uint32_t>(g.get_uint(key)) : fallback;
+uint32_t opt_u32(const Binder& b, const std::string& key, uint32_t fallback) {
+    return b.gguf().has(key) ? b.u32(key) : fallback;
 }
 
 float opt_f32(const Gguf& g, const std::string& key, float fallback) {
@@ -61,24 +64,26 @@ void validate_text_hparams(const GraniteDoclingHparams& h) {
         throw std::runtime_error("GraniteDoclingModel: non-positive muP multiplier");
 }
 
-GraniteDoclingVisionHparams read_vision_hparams(const Gguf& g, uint32_t text_d) {
+GraniteDoclingVisionHparams read_vision_hparams(const Binder& b, uint32_t text_d) {
+    const Gguf& g = b.gguf();
     GraniteDoclingVisionHparams v{};
-    v.n_layer = static_cast<uint32_t>(g.get_uint("granite_docling.vision.block_count"));
-    v.d = static_cast<uint32_t>(g.get_uint("granite_docling.vision.embedding_length"));
-    v.d_ff = static_cast<uint32_t>(g.get_uint("granite_docling.vision.feed_forward_length"));
-    v.n_head = static_cast<uint32_t>(g.get_uint("granite_docling.vision.attention.head_count"));
-    v.image_size = opt_u32(g, "granite_docling.vision.image_size", 512);
-    v.patch_size = opt_u32(g, "granite_docling.vision.patch_size", 16);
-    v.num_channels = opt_u32(g, "granite_docling.vision.num_channels", 3);
-    v.out_d = opt_u32(g, "granite_docling.vision.out_hidden_size", text_d);
-    v.scale_factor = opt_u32(g, "granite_docling.vision.scale_factor", 4);
+    v.n_layer = b.u32("granite_docling.vision.block_count");
+    v.d = b.u32("granite_docling.vision.embedding_length");
+    v.d_ff = b.u32("granite_docling.vision.feed_forward_length");
+    v.n_head = b.u32("granite_docling.vision.attention.head_count");
+    v.image_size = opt_u32(b, "granite_docling.vision.image_size", 512);
+    v.patch_size = opt_u32(b, "granite_docling.vision.patch_size", 16);
+    v.num_channels = opt_u32(b, "granite_docling.vision.num_channels", 3);
+    v.out_d = opt_u32(b, "granite_docling.vision.out_hidden_size", text_d);
+    v.scale_factor = opt_u32(b, "granite_docling.vision.scale_factor", 4);
     v.use_fine_route = opt_bool(g, "granite_docling.vision.use_fine_route", false);
     v.layer_norm_eps = opt_f32(g, "granite_docling.vision.layer_norm_epsilon", 1e-6f);
-    v.density_router_d = opt_u32(g, "granite_docling.vision.density_router_hidden_size", 0);
+    v.density_router_d = opt_u32(b, "granite_docling.vision.density_router_hidden_size", 0);
     v.density_router_thr = opt_f32(g, "granite_docling.vision.density_router_threshold", 0.4f);
     if (g.has("granite_docling.vision.deepstack_visual_indexes")) {
         for (int64_t idx : g.get_int_array("granite_docling.vision.deepstack_visual_indexes")) {
-            if (idx < 0) throw std::runtime_error("GraniteDocling: negative deepstack index");
+            if (idx < 0 || idx > std::numeric_limits<uint32_t>::max())
+                throw std::runtime_error("GraniteDocling: deepstack index out of range");
             v.deepstack_indexes.push_back(static_cast<uint32_t>(idx));
         }
     }
@@ -91,15 +96,16 @@ GraniteDoclingVisionHparams read_vision_hparams(const Gguf& g, uint32_t text_d) 
 GraniteDoclingHparams read_granite_docling_hparams(const Gguf& g) {
     const std::string arch = g.get_string("general.architecture");
     if (arch != "granite_docling") throw std::runtime_error("GraniteDoclingModel: unexpected architecture " + arch);
+    const Binder b(g, "GraniteDocling");
     GraniteDoclingHparams h{};
-    h.n_layer = static_cast<uint32_t>(g.get_uint("granite_docling.block_count"));
-    h.d = static_cast<uint32_t>(g.get_uint("granite_docling.embedding_length"));
-    h.d_ff = static_cast<uint32_t>(g.get_uint("granite_docling.feed_forward_length"));
-    h.n_head = static_cast<uint32_t>(g.get_uint("granite_docling.attention.head_count"));
-    h.n_head_kv = static_cast<uint32_t>(g.get_uint("granite_docling.attention.head_count_kv"));
-    h.head_dim = opt_u32(g, "granite_docling.attention.key_length", h.n_head ? h.d / h.n_head : 0);
-    h.n_rot = opt_u32(g, "granite_docling.rope.dimension_count", h.head_dim);
-    h.native_context = opt_u32(g, "granite_docling.context_length", 32768);
+    h.n_layer = b.u32("granite_docling.block_count");
+    h.d = b.u32("granite_docling.embedding_length");
+    h.d_ff = b.u32("granite_docling.feed_forward_length");
+    h.n_head = b.u32("granite_docling.attention.head_count");
+    h.n_head_kv = b.u32("granite_docling.attention.head_count_kv");
+    h.head_dim = opt_u32(b, "granite_docling.attention.key_length", h.n_head ? h.d / h.n_head : 0);
+    h.n_rot = opt_u32(b, "granite_docling.rope.dimension_count", h.head_dim);
+    h.native_context = opt_u32(b, "granite_docling.context_length", 32768);
     h.rms_eps = opt_f32(g, "granite_docling.attention.layer_norm_rms_epsilon", 1e-5f);
     h.rope_base = opt_f32(g, "granite_docling.rope.freq_base", 1e7f);
     h.embedding_multiplier =
@@ -110,12 +116,14 @@ GraniteDoclingHparams read_granite_docling_hparams(const Gguf& g) {
     h.attention_multiplier =
         opt_f32_pair(g, "granite_docling.attention.scale", "granite_docling.attention_multiplier", default_attn);
     h.logits_scaling = opt_f32_pair(g, "granite_docling.logit_scale", "granite_docling.logits_scaling", 1.0f);
-    h.image_token_id = static_cast<int32_t>(opt_u32(g, "granite_docling.image_token_id", 100337));
-    h.num_mtp_layers = opt_u32(g, "granite_docling.mtp_layer_count", 0);
+    const uint32_t img_tok = opt_u32(b, "granite_docling.image_token_id", 100337);
+    b.check(img_tok <= static_cast<uint32_t>(std::numeric_limits<int32_t>::max()), "image_token_id out of range");
+    h.image_token_id = static_cast<int32_t>(img_tok);
+    h.num_mtp_layers = opt_u32(b, "granite_docling.mtp_layer_count", 0);
     validate_text_hparams(h);
     if (g.has("granite_docling.vision.block_count")) {
         h.has_vision = true;
-        h.vision = read_vision_hparams(g, h.d);
+        h.vision = read_vision_hparams(b, h.d);
     }
     return h;
 }

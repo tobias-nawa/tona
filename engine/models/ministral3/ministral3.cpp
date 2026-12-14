@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "models/ministral3/ministral3.h"
 
+#include <cstdint>
 #include <format>
 #include <stdexcept>
 
@@ -9,30 +10,31 @@ namespace tona {
 
 namespace {
 
-uint32_t opt_u32(const Gguf& g, const std::string& key, uint32_t fallback) {
-    return g.has(key) ? (uint32_t)g.get_uint(key) : fallback;
+uint32_t opt_u32(const Binder& b, const std::string& key, uint32_t fallback) {
+    return b.gguf().has(key) ? b.u32(key) : fallback;
 }
 
 float opt_f32(const Gguf& g, const std::string& key, float fallback) {
     return g.has(key) ? g.get_float(key) : fallback;
 }
 
-Mistral3Hparams read_hparams(const Gguf& g) {
+Mistral3Hparams read_hparams(const Binder& b) {
+    const Gguf& g = b.gguf();
     const std::string arch = g.get_string("general.architecture");
     if (arch != "mistral3") throw std::runtime_error("Mistral3Model: unexpected architecture " + arch);
     Mistral3Hparams h{};
-    h.n_layer = (uint32_t)g.get_uint("mistral3.block_count");
-    h.d = (uint32_t)g.get_uint("mistral3.embedding_length");
-    h.d_ff = (uint32_t)g.get_uint("mistral3.feed_forward_length");
-    h.n_head = (uint32_t)g.get_uint("mistral3.attention.head_count");
-    h.n_head_kv = (uint32_t)g.get_uint("mistral3.attention.head_count_kv");
-    h.head_dim = opt_u32(g, "mistral3.attention.key_length", h.n_head ? h.d / h.n_head : 0);
-    h.n_rot = opt_u32(g, "mistral3.rope.dimension_count", h.head_dim);
-    h.native_context = opt_u32(g, "mistral3.context_length", 16384);
+    h.n_layer = b.u32("mistral3.block_count");
+    h.d = b.u32("mistral3.embedding_length");
+    h.d_ff = b.u32("mistral3.feed_forward_length");
+    h.n_head = b.u32("mistral3.attention.head_count");
+    h.n_head_kv = b.u32("mistral3.attention.head_count_kv");
+    h.head_dim = opt_u32(b, "mistral3.attention.key_length", h.n_head ? h.d / h.n_head : 0);
+    h.n_rot = opt_u32(b, "mistral3.rope.dimension_count", h.head_dim);
+    h.native_context = opt_u32(b, "mistral3.context_length", 16384);
     h.rms_eps = opt_f32(g, "mistral3.attention.layer_norm_rms_epsilon", 1e-5f);
     h.rope_base = opt_f32(g, "mistral3.rope.freq_base", 1e6f);
     h.rope_factor = opt_f32(g, "mistral3.rope.scaling.factor", 1.0f);
-    h.yarn_orig_ctx = opt_u32(g, "mistral3.rope.scaling.original_context_length", h.native_context);
+    h.yarn_orig_ctx = opt_u32(b, "mistral3.rope.scaling.original_context_length", h.native_context);
     h.yarn_beta_fast = opt_f32(g, "mistral3.rope.scaling.yarn_beta_fast", 32.0f);
     h.yarn_beta_slow = opt_f32(g, "mistral3.rope.scaling.yarn_beta_slow", 1.0f);
     h.attn_temp_scale = opt_f32(g, "mistral3.attention.temperature_scale", 0.0f);
@@ -40,6 +42,7 @@ Mistral3Hparams read_hparams(const Gguf& g) {
         throw std::runtime_error("Mistral3Model: zero dimension in hyperparameters");
     if (h.n_head % h.n_head_kv != 0 || h.n_rot == 0 || h.n_rot > h.head_dim || h.n_rot % 2 != 0)
         throw std::runtime_error("Mistral3Model: invalid head or RoPE geometry");
+    b.check(h.n_layer <= g.tensors().size(), "block_count exceeds tensor count");
     return h;
 }
 
@@ -47,10 +50,11 @@ Mistral3Hparams read_hparams(const Gguf& g) {
 
 Mistral3Model::Mistral3Model(Gguf&& gguf_in) : ModelBase(ArchId::Mistral3, std::move(gguf_in)) {
     const Gguf& g = gguf();
-    hp_ = read_hparams(g);
     Binder b(g, "Mistral3");
+    hp_ = read_hparams(b);
     tok_embd_ = g.find("token_embd.weight");
-    b.check(tok_embd_ && tok_embd_->dims.size() == 2 && tok_embd_->dims[0] == hp_.d,
+    b.check(tok_embd_ && tok_embd_->dims.size() == 2 && tok_embd_->dims[0] == hp_.d && tok_embd_->dims[1] > 0 &&
+                tok_embd_->dims[1] <= UINT32_MAX,
             "Mistral3: unexpected token_embd.weight shape");
     hp_.vocab = (uint32_t)tok_embd_->dims[1];
     b.mark_used("token_embd.weight");
@@ -59,10 +63,9 @@ Mistral3Model::Mistral3Model(Gguf&& gguf_in) : ModelBase(ArchId::Mistral3, std::
 
     const uint64_t qd = (uint64_t)hp_.n_head * hp_.head_dim;
     const uint64_t kvd = (uint64_t)hp_.n_head_kv * hp_.head_dim;
-    layers_.resize(hp_.n_layer);
     for (uint32_t l = 0; l < hp_.n_layer; ++l) {
         const std::string p = "blk." + std::to_string(l) + ".";
-        Mistral3Layer& L = layers_[l];
+        Mistral3Layer L{};
         L.attn_norm = b.need(p + "attn_norm.weight", {hp_.d});
         L.attn_q = b.need(p + "attn_q.weight", {hp_.d, qd});
         L.attn_k = b.need(p + "attn_k.weight", {hp_.d, kvd});
@@ -72,6 +75,7 @@ Mistral3Model::Mistral3Model(Gguf&& gguf_in) : ModelBase(ArchId::Mistral3, std::
         L.ffn_gate = b.need(p + "ffn_gate.weight", {hp_.d, hp_.d_ff});
         L.ffn_up = b.need(p + "ffn_up.weight", {hp_.d, hp_.d_ff});
         L.ffn_down = b.need(p + "ffn_down.weight", {hp_.d_ff, hp_.d});
+        layers_.push_back(L);
     }
     b.expect_all_used();
     set_dims({hp_.vocab, hp_.d, hp_.n_layer, hp_.native_context, hp_.rope_base, hp_.rms_eps});

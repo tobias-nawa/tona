@@ -228,16 +228,16 @@ GraniteDoclingConnectorPathWeights bind_connector_path(Binder& b, const std::str
     GraniteDoclingConnectorPathWeights p{};
     const uint64_t merged_d = static_cast<uint64_t>(v.d) * scale * scale;
     p.proj_w = b.need(prefix + "proj.weight", {merged_d, v.out_d});
-    p.deepstack_mergers.resize(v.deepstack_indexes.size());
     for (size_t k = 0; k < v.deepstack_indexes.size(); ++k) {
         const std::string dp = prefix + "ds." + std::to_string(k) + ".";
-        auto& m = p.deepstack_mergers[k];
+        GraniteDoclingDeepStackMergerWeights m{};
         m.ln_w = b.need(dp + "ln.weight", {merged_d});
         m.ln_b = b.need(dp + "ln.bias", {merged_d});
         m.fc1_w = b.need(dp + "fc1.weight", {merged_d, v.out_d});
         m.fc1_b = b.need(dp + "fc1.bias", {v.out_d});
         m.fc2_w = b.need(dp + "fc2.weight", {v.out_d, v.out_d});
         m.fc2_b = b.need(dp + "fc2.bias", {v.out_d});
+        p.deepstack_mergers.push_back(m);
     }
     return p;
 }
@@ -303,14 +303,14 @@ void validate_tile_input(const GraniteDoclingVisionWeights& w, const GraniteDocl
 }  // namespace
 
 GraniteDoclingVisionWeights bind_vision_weights(Binder& b, const GraniteDoclingVisionHparams& v) {
+    b.check(v.n_layer <= b.gguf().tensors().size(), "vision block_count exceeds tensor count");
     GraniteDoclingVisionWeights w{};
     w.patch_embd_w = b.need("v.patch_embd.weight", {v.patch_size, v.patch_size, v.num_channels, v.d});
     w.patch_embd_b = b.need("v.patch_embd.bias", {v.d});
     w.pos_embd_w = b.need("v.position_embd.weight", {v.d, v.num_patches()});
-    w.layers.resize(v.n_layer);
     for (uint32_t l = 0; l < v.n_layer; ++l) {
         const std::string p = "v.blk." + std::to_string(l) + ".";
-        auto& L = w.layers[l];
+        GraniteDoclingVisionLayer L{};
         L.ln1_w = b.need(p + "ln1.weight", {v.d});
         L.ln1_b = b.need(p + "ln1.bias", {v.d});
         L.attn_q_w = b.need(p + "attn_q.weight", {v.d, v.d});
@@ -327,6 +327,7 @@ GraniteDoclingVisionWeights bind_vision_weights(Binder& b, const GraniteDoclingV
         L.ffn_up_b = b.need(p + "ffn_up.bias", {v.d_ff});
         L.ffn_down_w = b.need(p + "ffn_down.weight", {v.d_ff, v.d});
         L.ffn_down_b = b.need(p + "ffn_down.bias", {v.d});
+        w.layers.push_back(L);
     }
     w.post_ln_w = b.need("v.post_ln.weight", {v.d});
     w.post_ln_b = b.need("v.post_ln.bias", {v.d});

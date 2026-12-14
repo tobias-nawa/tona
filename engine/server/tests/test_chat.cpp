@@ -7,6 +7,7 @@
 #include "models/chat/chat.h"
 #include "models/chat/chat_format.h"
 #include "server/api.h"
+#include "server/tests/chat_sentinel_test.h"
 
 using tona::server::json;
 using tona::server::OutputParser;
@@ -465,6 +466,7 @@ static void run_all() {
     test_tool_choice(pr);
     test_deeply_nested_tool_call_safe();
     test_malformed_tools_no_throw();
+    tona::test::chat_sentinel::run_all_family_sentinel_tests(expect);
 }
 
 int main() {

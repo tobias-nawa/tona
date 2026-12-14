@@ -18,12 +18,10 @@ namespace tona::models::audio::parakeet {
 
 namespace {
 
+constexpr const char* kTag = "parakeet";
+
 int get_int_or(const Gguf& g, const std::string& key, int fallback) {
-    auto it = g.kv().find(key);
-    if (it == g.kv().end()) return fallback;
-    if (const auto* u = std::get_if<uint64_t>(&it->second.v)) return static_cast<int>(*u);
-    if (const auto* i = std::get_if<int64_t>(&it->second.v)) return static_cast<int>(*i);
-    return fallback;
+    return get_checked_int_or(g, kTag, key, fallback);
 }
 
 float get_float_or(const Gguf& g, const std::string& key, float fallback) {
@@ -64,8 +62,6 @@ std::vector<std::string> load_vocab(const Gguf& g) {
     return vocab;
 }
 
-constexpr const char* kTag = "parakeet";
-
 const float* req_f32(const Gguf& g, const std::string& name, uint64_t expected) {
     return req_f32_elems(g, kTag, name, expected);
 }
@@ -92,7 +88,7 @@ bool valid_segmenter_hparams(const ParakeetHparams& hp) {
     return !hp.has_vad || (all_positive({hp.vad_hidden, hp.vad_ctx_kernel}) && (hp.vad_ctx_kernel & 1) == 1);
 }
 
-void validate_hparams(const ParakeetHparams& hp) {
+void validate_hparams(const ParakeetHparams& hp, size_t n_tensors) {
     if (!all_positive({hp.sample_rate, hp.hop_length, hp.n_fft, hp.win_length, hp.n_mels})) {
         throw std::runtime_error("parakeet: invalid frontend audio hyperparameters");
     }
@@ -112,6 +108,9 @@ void validate_hparams(const ParakeetHparams& hp) {
     }
     if (!valid_segmenter_hparams(hp)) {
         throw std::runtime_error("parakeet: invalid VAD / segmenter hyperparameters");
+    }
+    if (static_cast<size_t>(hp.n_layers) > n_tensors || static_cast<size_t>(hp.pred_layers) > n_tensors) {
+        throw std::runtime_error("parakeet: layer count exceeds tensor count");
     }
 }
 
@@ -164,7 +163,7 @@ ParakeetHparams parse_hparams(const Gguf& g) {
     hp.min_pause_s = get_float_or(g, "stt.parakeet.segmenter.min_pause_seconds", 0.2f);
     hp.scan_block_s = get_float_or(g, "stt.parakeet.segmenter.scan_block_seconds", 120.0f);
 
-    validate_hparams(hp);
+    validate_hparams(hp, g.tensors().size());
     return hp;
 }
 
@@ -235,15 +234,15 @@ ParakeetWeights load_weights(const Gguf& g, const ParakeetHparams& hp) {
     w.sub_out_w = req_lin(g, "enc.pre_encode.out.weight", flat_d, d);
     w.sub_out_b = req_f32(g, "enc.pre_encode.out.bias", d);
 
-    w.blocks.reserve(static_cast<size_t>(hp.n_layers));
     for (int i = 0; i < hp.n_layers; ++i) w.blocks.push_back(load_block(g, i, hp));
 
     w.pred_embed = req_lin(g, "pred.embed.weight", ph, pv);
-    w.lstm.resize(static_cast<size_t>(hp.pred_layers));
     for (int l = 0; l < hp.pred_layers; ++l) {
         const std::string p = "pred.lstm." + std::to_string(l) + ".";
-        w.lstm[static_cast<size_t>(l)] = {req_lin(g, p + "Wx", ph, 4 * ph), req_lin(g, p + "Wh", ph, 4 * ph),
-                                          req_f32(g, p + "bias", 4 * ph)};
+        const TensorInfo* wx = req_lin(g, p + "Wx", ph, 4 * ph);
+        const TensorInfo* wh = req_lin(g, p + "Wh", ph, 4 * ph);
+        const float* bias = req_f32(g, p + "bias", 4 * ph);
+        w.lstm.push_back({wx, wh, bias});
     }
 
     w.joint_enc_w = req_lin(g, "joint.enc.weight", d, jh);
