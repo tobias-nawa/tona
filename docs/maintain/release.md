@@ -18,7 +18,7 @@ Linux ROCm (`linux-x86_64-hip`, built by `scripts/release-build.sh`):
 | Asset | Path in the manifest | Notes |
 |---|---|---|
 | `tona-server` | `bin/tona-server` | the ROCm server |
-| `linux-x86_64-hip-tona` | `bin/tona` | installed `tona` binary for AMD ROCm (`tona update` stays on `linux-x86_64-hip`); OpenSSL 3 linked statically |
+| `linux-x86_64-tona` | `bin/tona` | universal Linux bootstrap and installed `tona` binary for AMD ROCm (`tona update` stays on `linux-x86_64-hip`; links neither ROCm nor CUDA; OpenSSL 3 linked statically; fetched by `install.sh` on Linux and reproduced locally by `release-verify-build.sh`) |
 | `linux-x86_64-hip-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
 | `linux-x86_64-hip-tona-agent` | `bin/tona-agent` | always-on schedule and notification daemon (Go static PIE) |
 | `linux-x86_64-hip-tona-parse`, `linux-x86_64-hip-libpdfium.so` | `bin/tona-parse`, `bin/libpdfium.so` | sandboxed document parser (Go PIE with cgo) and pinned PDFium (`chromium/8152`) |
@@ -33,7 +33,7 @@ Linux CUDA (`linux-x86_64-cuda`, built on Ubuntu 24.04 `glibc 2.39` by `scripts/
 | Asset | Path in the manifest | Notes |
 |---|---|---|
 | `linux-x86_64-cuda-tona-server` | `bin/tona-server` | CUDA backend, fatbinary for `sm_80`, `sm_86`, `sm_89`, `sm_120`, `cudart_static` linked in |
-| `linux-x86_64-tona` | `bin/tona` | installed `tona` binary for Linux (Ubuntu 24.04 `glibc 2.39`, links neither ROCm nor CUDA; OpenSSL 3 linked statically; also fetched by `install.sh` on Linux) |
+| `linux-x86_64-cuda-tona` | `bin/tona` | installed `tona` binary for NVIDIA CUDA (`tona update` stays on `linux-x86_64-cuda`; Ubuntu 24.04 `glibc 2.39`, links neither ROCm nor CUDA; OpenSSL 3 linked statically) |
 | `linux-x86_64-cuda-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
 | `linux-x86_64-cuda-tona-agent` | `bin/tona-agent` | always-on schedule and notification daemon (Go static PIE) |
 | `linux-x86_64-cuda-tona-parse`, `linux-x86_64-cuda-libpdfium.so` | `bin/tona-parse`, `bin/libpdfium.so` | sandboxed document parser (Go PIE with cgo) and pinned PDFium (`chromium/8152`) |
@@ -84,7 +84,7 @@ Windows (x86-64, NVIDIA CUDA and AMD HIP): prefixes `windows-x86_64-` (unified e
 
 The Mac has no `runtime/`, and neither has Windows. Official macOS release binaries are Developer ID signed and notarized
 (local dry-runs without `TONA_REQUIRE_SIGNING=1` still use ad-hoc signing). Homebrew packages are unpinned, so the attestation is the proof there
-(`release-verify-build.sh` rebuilds Linux only). The same holds for Windows: the Visual Studio of the runner image is not
+(`release-verify-build.sh` rebuilds `linux-x86_64-hip` assets and `linux-x86_64-tona` locally). The same holds for `linux-x86_64-cuda` and Windows: the runner image packages (and Visual Studio on Windows) are not
 pinned by this repository (OpenSSL, the CUDA archives and the toolkit are, with hashes), so the attestation is the proof
 there; `TONA_RELEASE` still makes the PE files deterministic (`/Brepro`, `/pathmap`).
 
@@ -235,11 +235,12 @@ computed from the log since the last `vX.Y.Z` tag.
    (`scripts/release-build.sh` copies them into the signed manifest; no section, no build: `scripts/release_notes.py`).
 2. **Tag.** `git tag -s vX.Y.Z && git push origin vX.Y.Z` (not below the proposal; only admins can tag).
 3. **Wait** for workflow `release` (15 to 30 min): draft with assets and attestations.
-4. **Rebuild locally (required):** `scripts/release-verify-build.sh vX.Y.Z` compares SHA-256 of every Linux asset and
+4. **Rebuild locally (required):** `scripts/release-verify-build.sh vX.Y.Z` reproduces `linux-x86_64-hip` assets and
+   the universal Linux bootstrap `linux-x86_64-tona` locally, compares their SHA-256 digests against the draft, and
    writes a proof into `~/.local/state/tona/release/`. `release-sign.sh` refuses without it. A mismatch: do not sign
-   (`diffoscope`, `readelf`). macOS and Windows assets cannot be rebuilt here and keep the attestation check only.
-   Before signing, read the changes to `scripts/release-*`, `engine/update/keys.h` and `release/*.pub` since the last tag in
-   your editor. Anything you did not make yourself: do not sign.
+   (`diffoscope`, `readelf`). `linux-x86_64-cuda`, macOS, and Windows assets are verified via GitHub build attestation
+   only. Before signing, read the changes to `scripts/release-*`, `engine/update/keys.h` and `release/*.pub` since the
+   last tag in your editor. Anything you did not make yourself: do not sign.
 5. **Test.** Install the draft into a scratch `~/.local/share/tona`, start `tona-server`, run `scripts/golden.sh compare`.
    On a Mac: `macos-arm64-tona`, `tona start`, one request (Metal library found, no Homebrew path left). On Windows (clean
    user, no CUDA Toolkit): `windows-x86_64-tona.exe`, setup, `tona start`, one request, `tona status`.

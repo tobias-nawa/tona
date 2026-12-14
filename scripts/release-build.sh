@@ -123,9 +123,10 @@ add_program() { # SOURCE ASSET PATH
     if [ "$(head -c4 "$1" | tail -c3)" = ELF ]; then binaries+=("$out/$2"); fi
 }
 add_program "$engine_build/tona-server" tona-server
-# The one program of the user: setup, control centre, commands, coding agents and updater. Its asset carries the platform
-# in the name because it is the file a user downloads first (docs/use/install.md); inside the release it is bin/tona.
-add_program "$engine_build/tona" "$p-tona" bin/tona
+# Universal Linux bootstrap and installed `tona` binary for linux-x86_64-hip (links neither ROCm nor CUDA; OpenSSL 3
+# linked statically). Built in the pinned Ubuntu 24.04 container and reproduced locally by scripts/release-verify-build.sh;
+# scripts/install.sh fetches linux-x86_64-tona for all Linux x86-64 users.
+add_program "$engine_build/tona" linux-x86_64-tona bin/tona
 # Static Go PIE (no glibc, so checked for PIE and RUNPATH rather than C++ glibc FORTIFY/CET symbols below)
 for pair in "$app_bin:tona-app" "$agent_bin:tona-agent"; do
     bin_path=${pair%%:*}
