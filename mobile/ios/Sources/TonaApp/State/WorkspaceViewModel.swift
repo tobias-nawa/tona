@@ -372,7 +372,8 @@ public final class WorkspaceViewModel: ObservableObject {
             return cached
         }
         guard isOnline else { return cached }
-        if let remote = try? await client.getNotePage(path: cleanPath) {
+        do {
+            let remote = try await client.getNotePage(path: cleanPath)
             guard sessionGeneration == gen else { return nil }
             try? await offlineStore.cacheNotePage(remote, expectedStoreGeneration: storeGen)
             guard sessionGeneration == gen else { return nil }
@@ -381,9 +382,16 @@ public final class WorkspaceViewModel: ObservableObject {
                 return nil
             }
             return await offlineStore.cachedNotePage(path: cleanPath) ?? remote
+        } catch let apiError as TonaAPIError where apiError.statusCode == 403 || apiError.statusCode == 404 {
+            guard sessionGeneration == gen else { return nil }
+            try? await offlineStore.evictNote(path: cleanPath, expectedStoreGeneration: storeGen)
+            guard sessionGeneration == gen else { return nil }
+            notePages.removeAll { $0.path == cleanPath }
+            return nil
+        } catch {
+            guard sessionGeneration == gen else { return nil }
+            return await offlineStore.cachedNotePage(path: cleanPath)
         }
-        guard sessionGeneration == gen else { return nil }
-        return await offlineStore.cachedNotePage(path: cleanPath)
     }
 
     public func saveNotePage(

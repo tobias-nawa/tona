@@ -98,7 +98,7 @@ final class Audit953HardeningTests: XCTestCase {
             XCTAssertNil(sessionStore.load(), "Session must be cleared on HTTP \(statusCode)")
             let remainingTodos = await store.activeTodos()
             XCTAssertTrue(remainingTodos.isEmpty, "Offline workspace must be wiped on HTTP \(statusCode)")
-            let drained = try await store.drainShareInbox()
+            let drained = try await store.drainShareInbox(expectedOrigin: "http://127.0.0.1:8667")
             XCTAssertTrue(drained.isEmpty, "ShareInbox must not receive files on HTTP \(statusCode)")
             XCTAssertFalse(FileManager.default.fileExists(atPath: file1.path))
             XCTAssertFalse(FileManager.default.fileExists(atPath: file2.path))
@@ -115,6 +115,15 @@ final class Audit953HardeningTests: XCTestCase {
 
         let store = OfflineWorkspaceStore(directoryURL: baseDir, cachePersistDebounceNanoseconds: 0)
         try await store.cacheRemoteSnapshot(todos: [TodoItem(id: "t-keep", title: "Keep me")])
+        let hostSession = PairedSession(
+            serverName: "Home",
+            baseURL: URL(string: "http://127.0.0.1:8667")!,
+            cookieHeader: "tona_app_8667=ok",
+            transport: .lan,
+            deviceToken: "dev-tok",
+            deviceID: "dev-953"
+        )
+        let sessionStore = InMemorySessionStore(initial: hostSession)
 
         for code in [400, 413, 415, 422] {
             let file = try stageTempFile(in: stageDir, name: "bad-\(code).pdf")
@@ -123,7 +132,9 @@ final class Audit953HardeningTests: XCTestCase {
                 items: [item],
                 unauthorizedMessage: "Re-pair required",
                 baseDirectory: baseDir,
-                offlineStore: store
+                offlineStore: store,
+                sessionStore: sessionStore,
+                expectedSession: hostSession
             ) { _ in
                 throw TonaAPIError(statusCode: code, code: "http_\(code)", message: "Permanent \(code)")
             }
@@ -135,7 +146,10 @@ final class Audit953HardeningTests: XCTestCase {
         }
         let todosAfterPermanent = await store.activeTodos()
         XCTAssertEqual(todosAfterPermanent.count, 1, "Permanent 4xx must not wipe offline store")
-        let inboxAfterPermanent = try await store.drainShareInbox()
+        let inboxAfterPermanent = try await store.drainShareInbox(
+            expectedOrigin: "http://127.0.0.1:8667",
+            expectedDeviceID: "dev-953"
+        )
         XCTAssertTrue(inboxAfterPermanent.isEmpty, "Permanent 4xx must not enqueue into ShareInbox")
 
         let transientFile = try stageTempFile(in: stageDir, name: "offline.pdf")
@@ -148,14 +162,19 @@ final class Audit953HardeningTests: XCTestCase {
             items: [transientItem],
             unauthorizedMessage: "Re-pair required",
             baseDirectory: baseDir,
-            offlineStore: store
+            offlineStore: store,
+            sessionStore: sessionStore,
+            expectedSession: hostSession
         ) { _ in
             throw TonaAPIError(statusCode: 503, code: "http_503", message: "Host asleep")
         }
 
         XCTAssertFalse(queuedSummary.authRevoked)
         XCTAssertEqual(queuedSummary.queuedCount, 1)
-        let drained = try await store.drainShareInbox()
+        let drained = try await store.drainShareInbox(
+            expectedOrigin: "http://127.0.0.1:8667",
+            expectedDeviceID: "dev-953"
+        )
         XCTAssertEqual(drained.count, 1)
         XCTAssertEqual(drained.first?.filename, "offline.pdf")
     }

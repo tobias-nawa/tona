@@ -267,8 +267,15 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
 
     public func verifySession() async throws -> Bool {
         let req = makeRequest(path: "/api/session", method: "GET")
-        let (_, http) = try await sendRaw(req)
-        return (200...299).contains(http.statusCode)
+        let (data, http) = try await sendRaw(req)
+        if (200...299).contains(http.statusCode) {
+            return true
+        }
+        if http.statusCode == 401 || http.statusCode == 403 {
+            return false
+        }
+        try ensureSuccess(http: http, data: data)
+        return false
     }
 
     public static let signOutTimeoutInterval: TimeInterval = 4.0

@@ -20,6 +20,7 @@ final class ReliabilityAuditTests: XCTestCase {
             payload,
             filename: "contract.pdf",
             mimeType: "application/pdf",
+            targetOrigin: "http://192.168.1.50:8667",
             baseDirectory: dir
         )
 
@@ -38,7 +39,7 @@ final class ReliabilityAuditTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: metaURL.path))
 
         let store = OfflineWorkspaceStore(directoryURL: dir, cachePersistDebounceNanoseconds: 0)
-        let recovered = try await store.drainShareInbox()
+        let recovered = try await store.drainShareInbox(expectedOrigin: "http://192.168.1.50:8667")
         XCTAssertEqual(recovered.count, 1)
         XCTAssertEqual(recovered.first?.id, meta.id)
         XCTAssertFalse(fm.fileExists(atPath: metaURL.path), "Metadata must be deleted only after persist succeeds")

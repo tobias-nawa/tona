@@ -159,16 +159,18 @@ public final class AppState: ObservableObject {
             return
         }
 
-        await sync.prepareLiveBootstrap()
-        if !isDemoMode && isHostReachable {
-            guard await auth.verifySessionIfNeeded(
-                isHostReachable: true,
-                offlineStore: offlineStore
-            ) else {
-                await handleAuthRevoked()
-                return
+        if !isDemoMode {
+            await sync.prepareLiveBootstrap(isDemoMode: false)
+            if isHostReachable {
+                guard await auth.verifySessionIfNeeded(
+                    isHostReachable: true,
+                    offlineStore: offlineStore
+                ) else {
+                    await handleAuthRevoked()
+                    return
+                }
+                await checkServerCompatibility()
             }
-            await checkServerCompatibility()
         }
         await refreshAll()
     }
@@ -307,7 +309,7 @@ public final class AppState: ObservableObject {
     }
 
     public func signOut(revokeAll: Bool) async {
-        _ = beginSessionTransition()
+        let token = beginSessionTransition()
         let outgoingClient = auth.client
         if let outgoingHTTP = outgoingClient as? TonaHTTPClient {
             outgoingHTTP.setOnAuthRevoked(nil)
@@ -318,12 +320,12 @@ public final class AppState: ObservableObject {
         let wasDemoMode = isDemoMode
         let wasReachable = isHostReachable
         await sync.stopReachabilityMonitoring()
+        guard sessionTransitionToken == token else { return }
         await sync.attachTransport(nil)
+        guard sessionTransitionToken == token else { return }
         await sync.resetManualOffline()
+        guard sessionTransitionToken == token else { return }
         sync.resetCompatibility()
-        let demo = OfflineDemoClient()
-        auth.showOnboarding = true
-        switchClient(to: demo, isDemo: true)
         await auth.signOut(
             outgoingClient: outgoingClient,
             wasDemoMode: wasDemoMode,
@@ -331,6 +333,9 @@ public final class AppState: ObservableObject {
             isHostReachable: wasReachable,
             offlineStore: offlineStore
         )
+        guard sessionTransitionToken == token else { return }
+        let demo = OfflineDemoClient()
+        switchClient(to: demo, isDemo: true)
         auth.showOnboarding = true
         showToast(t(revokeAll ? "settings.revokedAllToast" : "settings.signedOutToast"))
     }
@@ -404,18 +409,21 @@ public final class AppState: ObservableObject {
     }
 
     private func handleAuthRevoked() async {
-        _ = beginSessionTransition()
+        let token = beginSessionTransition()
         if let outgoingHTTP = auth.client as? TonaHTTPClient {
             outgoingHTTP.detach()
         }
-        auth.showOnboarding = true
         workspaceVM.invalidateSession()
         chatVM.invalidateSession()
         await sync.stopReachabilityMonitoring()
+        guard sessionTransitionToken == token else { return }
         await sync.attachTransport(nil)
+        guard sessionTransitionToken == token else { return }
         await sync.resetManualOffline()
+        guard sessionTransitionToken == token else { return }
         sync.resetCompatibility()
         let demo = await auth.clearRevokedSession(offlineStore: offlineStore)
+        guard sessionTransitionToken == token else { return }
         switchClient(to: demo, isDemo: true)
         auth.showOnboarding = true
     }

@@ -134,6 +134,29 @@ extension OfflineWorkspaceStore {
         scheduleCoalescedPersist()
     }
 
+    public func evictChat(
+        id: String,
+        expectedStoreGeneration: UInt64? = nil
+    ) throws {
+        ensureLoaded()
+        guard matchesStoreGeneration(expectedStoreGeneration) else { return }
+        state.chats.removeAll { $0.id == id }
+        state.chatDetails.removeValue(forKey: id)
+        state.canvasWidgets.removeValue(forKey: id)
+        scheduleCoalescedPersist()
+    }
+
+    public func evictNote(
+        path: String,
+        expectedStoreGeneration: UInt64? = nil
+    ) throws {
+        ensureLoaded()
+        guard matchesStoreGeneration(expectedStoreGeneration) else { return }
+        let cleanPath = NotePage.stripLineFragment(path)
+        state.notes.removeValue(forKey: cleanPath)
+        scheduleCoalescedPersist()
+    }
+
     private func replaceRemoteTodosSnapshot(_ incoming: [TodoItem]) {
         let pendingTodoIDs = Set(state.outbox.filter { $0.kind != .noteSave }.map(\.entityID))
         let incomingSharedIDs = Set(incoming.filter { !$0.isLocalScope }.map(\.id))

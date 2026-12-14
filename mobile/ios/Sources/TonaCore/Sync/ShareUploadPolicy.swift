@@ -64,6 +64,15 @@ public enum ShareUploadPolicy: Sendable {
         items.filter { FileManager.default.fileExists(atPath: fileURL($0).path) }
     }
 
+    public static func sessionMatches(_ candidate: PairedSession?, expected: PairedSession) -> Bool {
+        guard let candidate else { return false }
+        return sessionIdentityMatches(
+            candidate,
+            expectedBaseURL: expected.baseURL.absoluteString,
+            expectedDeviceID: expected.deviceID
+        )
+    }
+
     public static func processBatch(
         items: [ShareUploadBatchItem],
         unauthorizedMessage: String,
@@ -105,7 +114,25 @@ public enum ShareUploadPolicy: Sendable {
                     try? FileManager.default.removeItem(at: item.fileURL)
                     lastError = message
                 case .enqueueOffline:
-                    if enqueueAndRemove(item: item, baseDirectory: baseDirectory) {
+                    guard let verifiedSession = resolveEnqueueSession(
+                        sessionStore: sessionStore,
+                        expectedSession: expectedSession
+                    ) else {
+                        removeStagedItems(items[index...])
+                        return ShareUploadBatchSummary(
+                            uploadedCount: uploadedCount,
+                            queuedCount: queuedCount,
+                            lastFolder: lastFolder,
+                            authRevoked: true,
+                            lastError: unauthorizedMessage
+                        )
+                    }
+                    if enqueueAndRemove(
+                        item: item,
+                        targetOrigin: PairingURLParser.originString(for: verifiedSession.baseURL),
+                        targetDeviceID: verifiedSession.deviceID,
+                        baseDirectory: baseDirectory
+                    ) {
                         queuedCount += 1
                     } else {
                         lastError = error.localizedDescription
@@ -121,6 +148,25 @@ public enum ShareUploadPolicy: Sendable {
             authRevoked: false,
             lastError: lastError
         )
+    }
+
+    private static func resolveEnqueueSession(
+        sessionStore: SessionStoreProtocol?,
+        expectedSession: PairedSession?
+    ) -> PairedSession? {
+        if let expectedSession {
+            guard let sessionStore else { return expectedSession }
+            let liveSession = sessionStore.load()
+            guard sessionMatches(liveSession, expected: expectedSession) else { return nil }
+            return liveSession
+        }
+        return sessionStore?.load()
+    }
+
+    private static func removeStagedItems(_ items: ArraySlice<ShareUploadBatchItem>) {
+        for item in items {
+            try? FileManager.default.removeItem(at: item.fileURL)
+        }
     }
 
     private static func handleRevocation(
@@ -148,19 +194,21 @@ public enum ShareUploadPolicy: Sendable {
             let store = offlineStore ?? OfflineWorkspaceStore(directoryURL: baseDirectory)
             try? await store.reset()
         }
-        for item in remainingItems {
-            try? FileManager.default.removeItem(at: item.fileURL)
-        }
+        removeStagedItems(remainingItems)
     }
 
     private static func enqueueAndRemove(
         item: ShareUploadBatchItem,
+        targetOrigin: String,
+        targetDeviceID: String?,
         baseDirectory: URL
     ) -> Bool {
         guard (try? ShareInbox.enqueueFile(
             at: item.fileURL,
             filename: item.filename,
             mimeType: item.mimeType,
+            targetOrigin: targetOrigin,
+            targetDeviceID: targetDeviceID,
             baseDirectory: baseDirectory
         )) != nil else {
             return false

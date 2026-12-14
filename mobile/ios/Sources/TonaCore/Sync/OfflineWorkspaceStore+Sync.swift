@@ -49,6 +49,7 @@ extension OfflineWorkspaceStore {
         let byOpID = Dictionary(response.results.map { ($0.opID, $0) }, uniquingKeysWith: { _, latest in latest })
         var newConflicts: [NoteConflictNotice] = []
         var completedOps: [(SyncOperation, SyncPushResultItem)] = []
+        var rejectedOps: [(SyncOperation, SyncPushResultItem)] = []
         var remaining: [SyncOperation] = []
 
         for op in state.outbox {
@@ -60,6 +61,7 @@ extension OfflineWorkspaceStore {
                 completedOps.append((op, res))
             } else if res.isRejected {
                 quarantineRejectedOp(op: op, result: res)
+                rejectedOps.append((op, res))
             } else {
                 remaining.append(op)
             }
@@ -85,6 +87,16 @@ extension OfflineWorkspaceStore {
                 hasPendingNoteSave: pendingNotePaths.contains(op.entityID),
                 newConflicts: &newConflicts
             )
+        }
+        for (op, _) in rejectedOps {
+            if op.kind == .noteSave && !pendingNotePaths.contains(op.entityID),
+               var note = state.notes[op.entityID] {
+                note.text = ""
+                note.syncRev = 0
+                note.contentRev = ""
+                note.bodyLoaded = false
+                state.notes[op.entityID] = note
+            }
         }
         state.outbox = rebasePendingNoteSaves(remaining, acceptedNoteRevs: acceptedNoteRevs)
         // Do not advance state.syncCursor from POST /api/sync/push: cursor advances exclusively

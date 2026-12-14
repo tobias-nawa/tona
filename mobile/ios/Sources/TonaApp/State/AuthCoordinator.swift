@@ -114,7 +114,6 @@ public final class AuthCoordinator: ObservableObject {
             sessionStore: sessionStore,
             offlineStore: offlineStore
         )
-        showOnboarding = true
         return OfflineDemoClient()
     }
 
@@ -218,6 +217,9 @@ public final class AuthCoordinator: ObservableObject {
             ) {
                 try? await offlineStore.reset()
             }
+            if let shouldCommit, !shouldCommit() {
+                return nil
+            }
             try sessionStore.save(session)
             let httpClient = TonaHTTPClient(
                 pairedSession: session,
@@ -240,13 +242,11 @@ public final class AuthCoordinator: ObservableObject {
         offlineStore: OfflineWorkspaceStore
     ) async -> Task<Void, Never>? {
         let clientToRevoke: TonaClientProtocol? = (!wasDemoMode && isHostReachable) ? outgoingClient : nil
-        let revocationTask = await PairingPolicy.signOutLocallyAndRevokeInBackground(
+        return await PairingPolicy.signOutLocallyAndRevokeInBackground(
             sessionStore: sessionStore,
             offlineStore: offlineStore,
             outgoingClient: clientToRevoke,
             revokeAll: revokeAll
         )
-        showOnboarding = true
-        return revocationTask
     }
 }
