@@ -318,15 +318,13 @@ void handle_v1_job_get(ServerContext& ctx, const httplib::Request& req, httplib:
 
 void handle_v1_job_cancel(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     const std::string id = req.matches[1];
-    const CancelJobResult r = ctx.jobs.cancel(id);
+    BgJobSnapshot snap;
+    const CancelJobResult r = ctx.jobs.cancel(id, &snap);
     if (r == CancelJobResult::NotFound) {
         return send_error(res, 404, {{"api_version", kApiVersion}, {"error", "job_not_found"}, {"id", id}});
     }
-    const auto snap = ctx.jobs.get(id);
-    if (!snap) return send_error(res, 404, {{"api_version", kApiVersion}, {"error", "job_not_found"}, {"id", id}});
     res.set_content(
-        json(
-            {{"api_version", kApiVersion}, {"cancelled", r == CancelJobResult::Cancelled}, {"job", bg_job_json(*snap)}})
+        json({{"api_version", kApiVersion}, {"cancelled", r == CancelJobResult::Cancelled}, {"job", bg_job_json(snap)}})
             .dump(),
         "application/json");
 }

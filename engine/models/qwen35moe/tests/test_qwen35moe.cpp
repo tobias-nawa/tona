@@ -77,6 +77,7 @@ Spec tiny_tensors() {
 
 struct Keys {
     uint32_t interval = 2;
+    uint32_t dn_conv = 4;
     std::vector<int32_t> sections{1, 1, 0, 0};
 };
 
@@ -110,7 +111,7 @@ std::string write_model(const tona::test::TempDir& dir, const std::string& file,
     w.kv_u32("qwen35moe.ssm.group_count", 2);
     w.kv_u32("qwen35moe.ssm.time_step_rank", 4);
     w.kv_u32("qwen35moe.ssm.state_size", 4);
-    w.kv_u32("qwen35moe.ssm.conv_kernel", 4);
+    w.kv_u32("qwen35moe.ssm.conv_kernel", k.dn_conv);
     w.kv_u32("qwen35moe.ssm.inner_size", 16);
     w.kv_u32("qwen35moe.attention.head_count", 2);
     w.kv_u32("qwen35moe.attention.head_count_kv", 1);
@@ -201,6 +202,10 @@ void test_refusals(const tona::test::TempDir& dir) {
     Keys sections;
     sections.sections = {1, 1, 1, 0};
     EXPECT(throws([&] { tona::load_model(write_model(dir, "rope.gguf", tiny_tensors(), sections)); }));
+
+    Keys bad_conv;
+    bad_conv.dn_conv = 1;
+    EXPECT(throws([&] { tona::load_model(write_model(dir, "conv1.gguf", tiny_tensors(), bad_conv)); }));
 }
 
 bool all_finite(const std::vector<float>& v) {

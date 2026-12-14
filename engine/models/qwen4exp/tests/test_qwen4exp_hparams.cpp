@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "models/qwen4exp/qwen4exp.h"
+#include "models/ref/ref.h"
 #include "testing/test_support.h"
 
 using tona::test::GgufWriter;
@@ -20,9 +21,13 @@ struct HparamCfg {
     const char* pre = nullptr;
     uint32_t full_attn_interval = 2;
     uint32_t dn_k_heads = 2;
+    uint32_t dn_conv = 4;
     uint32_t n_head_kv = 2;
+    uint32_t head_dim = 4;
+    uint32_t rope_dims = 4;
     uint32_t ple_ngram = 3;
     uint32_t ple_heads_per_ngram = 2;
+    uint32_t ple_conv = 4;
     std::vector<int32_t> ple_mult = {1, 2, 3};
     std::vector<int32_t> ple_vocab = {10, 10, 10, 10};
     std::vector<int32_t> ple_offsets = {0, 10, 20, 30};
@@ -43,13 +48,13 @@ void write_keys(GgufWriter& w, const HparamCfg& c) {
                                                        {"ssm.group_count", c.dn_k_heads},
                                                        {"ssm.time_step_rank", 4},
                                                        {"ssm.state_size", 4},
-                                                       {"ssm.conv_kernel", 4},
+                                                       {"ssm.conv_kernel", c.dn_conv},
                                                        {"ssm.inner_size", 16},
                                                        {"attention.head_count", 4},
                                                        {"attention.head_count_kv", c.n_head_kv},
-                                                       {"attention.key_length", 4},
-                                                       {"attention.value_length", 4},
-                                                       {"rope.dimension_count", 4},
+                                                       {"attention.key_length", c.head_dim},
+                                                       {"attention.value_length", c.head_dim},
+                                                       {"rope.dimension_count", c.rope_dims},
                                                        {"attention.indexer.head_count", 4},
                                                        {"attention.indexer.key_length", 128},
                                                        {"attention.indexer.top_k", 8},
@@ -60,7 +65,7 @@ void write_keys(GgufWriter& w, const HparamCfg& c) {
                                                        {"embedding_length_per_layer_input", 2},
                                                        {"ple.ngram_size", c.ple_ngram},
                                                        {"ple.heads_per_ngram", c.ple_heads_per_ngram},
-                                                       {"ple.conv_kernel", 4},
+                                                       {"ple.conv_kernel", c.ple_conv},
                                                        {"ple.eos_token_id", 1},
                                                        {"ple.image_token_id", 7}})
         w.kv_u32(p + k, v);
@@ -161,6 +166,8 @@ void test_fused_tensors(const tona::test::TempDir& dir) {
     EXPECT(dn.gate->data == dn.qkv->data + dn.qkv->bytes);
     EXPECT(dn.beta->dims == (std::vector<uint64_t>{8, 4}) && dn.alpha->dims == (std::vector<uint64_t>{8, 4}));
     EXPECT(dn.alpha->data == dn.beta->data + dn.beta->bytes);
+    const auto oracle = tona::ref::make_oracle(m);
+    EXPECT(oracle->step(0).size() == 16);
 
     GgufWriter wq;
     write_keys(wq, true, ts.size(), 2, "qwen4");
@@ -241,6 +248,26 @@ void test_ple_ngram2_and_malformed_hparams(const tona::test::TempDir& dir) {
     HparamCfg bad_off_neg;
     bad_off_neg.ple_offsets = {-1, 9, 19, 29};
     EXPECT(tona::test::throws([&] { read_cfg(dir, "bad_off_neg.gguf", bad_off_neg); }));
+
+    HparamCfg bad_dn_conv;
+    bad_dn_conv.dn_conv = 1;
+    EXPECT(tona::test::throws([&] { read_cfg(dir, "bad_dn_conv.gguf", bad_dn_conv); }));
+
+    HparamCfg bad_ple_conv;
+    bad_ple_conv.ple_conv = 1;
+    EXPECT(tona::test::throws([&] { read_cfg(dir, "bad_ple_conv.gguf", bad_ple_conv); }));
+
+    HparamCfg bad_rope_hi;
+    bad_rope_hi.rope_dims = 256;
+    EXPECT(tona::test::throws([&] { read_cfg(dir, "bad_rope_hi.gguf", bad_rope_hi); }));
+
+    HparamCfg bad_rope_idx;
+    bad_rope_idx.head_dim = 256, bad_rope_idx.rope_dims = 256;
+    EXPECT(tona::test::throws([&] { read_cfg(dir, "bad_rope_idx.gguf", bad_rope_idx); }));
+
+    HparamCfg bad_rope_odd;
+    bad_rope_odd.rope_dims = 3;
+    EXPECT(tona::test::throws([&] { read_cfg(dir, "bad_rope_odd.gguf", bad_rope_odd); }));
 }
 
 }  // namespace

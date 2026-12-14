@@ -216,4 +216,42 @@ void test_context_ledger_tenant_isolation() {
     fs::remove_all(tmp, ec);
 }
 
+void test_job_cancel_when_finished_full() {
+    // 1. Direct JobStore(64): start job-1, finish 64 newer jobs (job-2..job-65), then cancel job-1.
+    JobStore store(64);
+    const std::string job1 = store.create("transcription", "LongCall.wav", "queued");
+    CHECK_V1(store.start(job1, "running"));
+    std::string first_finished;
+    for (int i = 0; i < 64; ++i) {
+        const std::string jid = store.create("custom", "done-" + std::to_string(i));
+        if (i == 0) first_finished = jid;
+        CHECK_V1(!jid.empty() && store.complete(jid, json::object(), "ok"));
+    }
+    BgJobSnapshot snap;
+    CHECK_V1(store.cancel(job1, &snap) == CancelJobResult::Cancelled);
+    CHECK_V1(snap.id == job1 && snap.status == BgJobStatus::Cancelled && snap.cancel_requested);
+    CHECK_V1(store.get(job1).has_value() && !store.get(first_finished).has_value());
+    BgJobSnapshot already;
+    CHECK_V1(store.cancel(job1, &already) == CancelJobResult::AlreadyFinished && already.id == job1);
+
+    // 2. HTTP DELETE /tona/v1/jobs/<id> must return 200 with the cancelled snapshot even when finished history is full.
+    LedgerTestServer srv;
+    srv.ctx.ready = true;
+    srv.start();
+    httplib::Client cli("127.0.0.1", srv.port);
+    const json created = expect_http(
+        cli.Post("/tona/v1/jobs", R"({"kind":"transcription","label":"OldActive.wav"})", "application/json"), 201);
+    const std::string old_id = created["job"]["id"].get<std::string>();
+    CHECK_V1(srv.ctx.jobs.start(old_id, "running"));
+    for (size_t i = 0; i < JobStore::kDefaultMaxFinished; ++i) {
+        const std::string jid = srv.ctx.jobs.create("custom", "newer-" + std::to_string(i));
+        CHECK_V1(!jid.empty() && srv.ctx.jobs.complete(jid, json::object()));
+    }
+    const json cancelled = expect_http(cli.Delete("/tona/v1/jobs/" + old_id), 200);
+    CHECK_V1(cancelled["api_version"] == "1" && cancelled["cancelled"] == true);
+    CHECK_V1(cancelled["job"]["id"] == old_id && cancelled["job"]["status"] == "cancelled");
+    const json fetched = expect_http(cli.Get("/tona/v1/jobs/" + old_id), 200);
+    CHECK_V1(fetched["job"]["id"] == old_id && fetched["job"]["status"] == "cancelled");
+}
+
 }  // namespace tona::server

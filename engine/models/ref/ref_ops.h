@@ -65,6 +65,8 @@ struct DeltaNetInputs {
 };
 // state: [v_heads][S (value)][S (key)], updated in place; o: [v_heads x S]
 void deltanet_recurrence(const DeltaNetInputs& in, float* state, float* o);
+// Kept out-of-line so GCC does not alter FMA/loop codegen in deltanet_block's causal conv.
+void check_deltanet_conv(int64_t conv);
 
 // Softmax attention of one query token over cached cells. K and V hold [position][n_head_kv x head_dim]; query head
 // h reads KV head h / (n_head / n_head_kv). Returns [n_head x head_dim].

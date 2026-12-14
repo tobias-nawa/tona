@@ -130,8 +130,10 @@ void Qwen4ExpOracle::ple(std::vector<float>& R) {
         }
         R[ch] += gated[ch] + silu(acc);
     }
-    ple_hist_.erase(ple_hist_.begin());
-    ple_hist_.push_back(std::move(normed));
+    if (!ple_hist_.empty()) {
+        ple_hist_.erase(ple_hist_.begin());
+        ple_hist_.push_back(std::move(normed));
+    }
 }
 
 std::vector<float> Qwen4ExpOracle::deltanet(uint32_t l, const std::vector<float>& x) {

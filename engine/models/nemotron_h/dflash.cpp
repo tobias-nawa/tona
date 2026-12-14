@@ -104,21 +104,18 @@ int32_t validate_target_indices(const std::vector<int64_t>& target_layers, uint3
 
 uint64_t DFlash::read_hparams(const Gguf& g) {
     if (g.get_string("general.architecture") != "dflash") throw std::runtime_error("DFlash: not a dflash file");
-    d_ = (int64_t)g.get_uint("dflash.embedding_length");
-    n_head_ = (int64_t)g.get_uint("dflash.attention.head_count");
-    n_kv_ = (int64_t)g.get_uint("dflash.attention.head_count_kv");
-    hd_ = (int64_t)g.get_uint("dflash.attention.key_length");
-    ff_ = (int64_t)g.get_uint("dflash.feed_forward_length");
-    n_swa_ = g.has("dflash.attention.sliding_window") ? (int64_t)g.get_uint("dflash.attention.sliding_window") : 0;
+    const Binder b(g, "DFlash");
+    auto opt_u32 = [&](const char* key) -> int64_t { return g.has(key) ? b.u32(key) : 0; };
+    d_ = b.u32("dflash.embedding_length"), n_head_ = b.u32("dflash.attention.head_count");
+    n_kv_ = b.u32("dflash.attention.head_count_kv"), hd_ = b.u32("dflash.attention.key_length");
+    ff_ = b.u32("dflash.feed_forward_length"), n_swa_ = opt_u32("dflash.attention.sliding_window");
     const uint64_t raw_bs = g.has("dflash.block_size") ? g.get_uint("dflash.block_size") : 16u;
     if (raw_bs < 2u || raw_bs > (uint64_t)std::numeric_limits<int>::max())
         throw std::runtime_error("DFlash: invalid block_size");
     block_size_ = (int)raw_bs;
     is_dspark_ = g.has("dflash.has_markov_context") && std::get<bool>(g.kv().at("dflash.has_markov_context").v);
-    block_kernel_ = g.has("dflash.conv_kernel_size") ? (int64_t)g.get_uint("dflash.conv_kernel_size") : 0;
-    group_ = g.has("dflash.conv_group_size") ? (int64_t)g.get_uint("dflash.conv_group_size") : 0;
-    rank_ = g.has("dflash.selector_rank") ? (int64_t)g.get_uint("dflash.selector_rank") : 0;
-    top_k_ = g.has("dflash.selector_top_k") ? (int64_t)g.get_uint("dflash.selector_top_k") : 0;
+    block_kernel_ = opt_u32("dflash.conv_kernel_size"), group_ = opt_u32("dflash.conv_group_size");
+    rank_ = opt_u32("dflash.selector_rank"), top_k_ = opt_u32("dflash.selector_top_k");
     eps_ = (float)g.get_float("dflash.attention.layer_norm_rms_epsilon");
     rope_base_ = (float)g.get_float("dflash.rope.freq_base");
     target_layers_ = g.get_int_array("dflash.target_layers");
@@ -144,7 +141,7 @@ void DFlash::check_target_shapes(uint64_t raw_mask) {
         throw std::runtime_error("DFlash: shapes do not match the target model");
     mask_token_ =
         validate_target_indices(target_layers_, target_.dims().n_layer, raw_mask, target_.embedding_table()->dims[1]);
-    if (n_head_ <= 0 || n_kv_ <= 0 || n_head_ % n_kv_ != 0 || hd_ <= 0 || block_size_ < 2)
+    if (n_head_ <= 0 || n_kv_ <= 0 || n_head_ % n_kv_ != 0 || hd_ <= 0 || hd_ % 2 != 0 || block_size_ < 2)
         throw std::runtime_error("DFlash: invalid attention heads, head dim, or block_size");
     if (!is_dspark_ && (block_kernel_ != 2 || group_ <= 0 || d_ % group_ != 0))
         throw std::runtime_error("DFlash: shapes do not match the target model");
@@ -182,8 +179,10 @@ DFlash::DFlash(const Gguf& g, const ModelBase& target) : target_(target) {
 }
 
 void DFlash::bind_layers(Binder& b, int64_t n_layer) {
-    const uint64_t D = (uint64_t)d_, QD = (uint64_t)(n_head_ * hd_), KVD = (uint64_t)(n_kv_ * hd_);
-    const uint64_t P = (uint64_t)(2 * block_kernel_ * (d_ / group_));
+    const uint64_t D = static_cast<uint64_t>(d_);
+    const uint64_t QD = static_cast<uint64_t>(n_head_) * static_cast<uint64_t>(hd_);
+    const uint64_t KVD = static_cast<uint64_t>(n_kv_) * static_cast<uint64_t>(hd_);
+    const uint64_t P = 2ULL * static_cast<uint64_t>(block_kernel_) * static_cast<uint64_t>(d_ / group_);
     layers_.resize((size_t)n_layer);
     for (int64_t l = 0; l < n_layer; l++) {
         Layer& L = layers_[(size_t)l];

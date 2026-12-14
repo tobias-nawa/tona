@@ -119,12 +119,14 @@ std::vector<dsp::TimedToken> run_tdt_decode(const ParakeetHparams& hp, const Par
     ops::Q8Matrix q_joint;
     std::vector<dsp::TimedToken> out;
 
-    const int max_total_symbols = hp.global_symbol_budget ? (t_enc * hp.max_symbols) : std::numeric_limits<int>::max();
-    int t = 0;
+    const int64_t t_enc64 = static_cast<int64_t>(t_enc);
+    const int64_t max_total_symbols = hp.global_symbol_budget ? (t_enc64 * static_cast<int64_t>(hp.max_symbols))
+                                                              : std::numeric_limits<int64_t>::max();
+    int64_t t = 0;
     int symbols_on_frame = 0;
-    int total_symbols = 0;
+    int64_t total_symbols = 0;
 
-    while (t < t_enc && total_symbols < max_total_symbols) {
+    while (t < t_enc64 && total_symbols < max_total_symbols) {
         const float* ep = enc_proj.data() + static_cast<size_t>(t) * static_cast<size_t>(jh);
         for (int i = 0; i < jh; ++i) {
             const float sum = ep[i] + pred.pred_proj[static_cast<size_t>(i)];
@@ -135,14 +137,15 @@ std::vector<dsp::TimedToken> run_tdt_decode(const ParakeetHparams& hp, const Par
 
         const int tok = argmax_range(logits.data(), n_tok);
         const int dur_idx = (n_dur > 0) ? argmax_range(logits.data() + n_tok, n_dur) : 0;
-        const int dur = (n_dur > 0) ? hp.durations[static_cast<size_t>(dur_idx)] : 1;
+        const int64_t dur = (n_dur > 0) ? static_cast<int64_t>(hp.durations[static_cast<size_t>(dur_idx)]) : 1;
 
         if (tok == hp.blank_id) {
-            t += std::max(1, dur);
+            t += std::max<int64_t>(1, dur);
             symbols_on_frame = 0;
             continue;
         }
-        out.push_back(dsp::TimedToken{tok, t, t + std::max(1, dur)});
+        const int64_t end_frame = std::min<int64_t>(t + std::max<int64_t>(1, dur), std::numeric_limits<int32_t>::max());
+        out.push_back(dsp::TimedToken{tok, static_cast<int32_t>(t), static_cast<int32_t>(end_frame)});
         predictor_step(w, tok, pred, n_threads);
         ++total_symbols;
 

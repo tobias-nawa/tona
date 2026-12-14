@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <tuple>
 #include <utility>
 
 namespace tona::server {
@@ -92,20 +93,25 @@ const JobStore::Record* JobStore::find_locked(const std::string& id) const {
 }
 
 void JobStore::prune_finished_locked() {
-    size_t finished = 0;
-    for (const auto& rec : jobs_) {
-        if (is_terminal_job_status(rec.snap.status)) finished++;
+    std::vector<size_t> finished_idx;
+    for (size_t i = 0; i < jobs_.size(); ++i) {
+        if (is_terminal_job_status(jobs_[i].snap.status)) finished_idx.push_back(i);
     }
-    if (finished <= max_finished_) return;
-    size_t to_drop = finished - max_finished_;
+    if (finished_idx.size() <= max_finished_) return;
+    const size_t to_drop = finished_idx.size() - max_finished_;
+    std::partial_sort(finished_idx.begin(), finished_idx.begin() + static_cast<std::ptrdiff_t>(to_drop),
+                      finished_idx.end(), [this](size_t a, size_t b) {
+                          const auto& ra = jobs_[a];
+                          const auto& rb = jobs_[b];
+                          return std::tie(ra.snap.updated_at, ra.finished_seq) <
+                                 std::tie(rb.snap.updated_at, rb.finished_seq);
+                      });
+    std::vector<bool> drop(jobs_.size(), false);
+    for (size_t i = 0; i < to_drop; ++i) drop[finished_idx[i]] = true;
     std::vector<Record> kept;
     kept.reserve(jobs_.size() - to_drop);
-    for (auto& rec : jobs_) {
-        if (to_drop > 0 && is_terminal_job_status(rec.snap.status)) {
-            to_drop--;
-            continue;
-        }
-        kept.push_back(std::move(rec));
+    for (size_t i = 0; i < jobs_.size(); ++i) {
+        if (!drop[i]) kept.push_back(std::move(jobs_[i]));
     }
     jobs_ = std::move(kept);
 }
@@ -161,6 +167,7 @@ bool JobStore::complete(const std::string& id, json result, std::string message)
     rec->snap.result = std::move(result);
     if (!message.empty()) rec->snap.message = clamp_text(std::move(message), kMaxMessageBytes);
     rec->snap.updated_at = epoch_now_s();
+    rec->finished_seq = ++finished_seq_;
     prune_finished_locked();
     return true;
 }
@@ -172,19 +179,25 @@ bool JobStore::fail(const std::string& id, std::string error) {
     rec->snap.status = BgJobStatus::Failed;
     rec->snap.error = clamp_text(std::move(error), kMaxMessageBytes);
     rec->snap.updated_at = epoch_now_s();
+    rec->finished_seq = ++finished_seq_;
     prune_finished_locked();
     return true;
 }
 
-CancelJobResult JobStore::cancel(const std::string& id) {
+CancelJobResult JobStore::cancel(const std::string& id, BgJobSnapshot* out_snap) {
     std::lock_guard lk(mu_);
     Record* rec = find_locked(id);
     if (!rec) return CancelJobResult::NotFound;
-    if (is_terminal_job_status(rec->snap.status)) return CancelJobResult::AlreadyFinished;
+    if (is_terminal_job_status(rec->snap.status)) {
+        if (out_snap) *out_snap = rec->snap;
+        return CancelJobResult::AlreadyFinished;
+    }
     rec->cancel_flag->store(true, std::memory_order_release);
     rec->snap.cancel_requested = true;
     rec->snap.status = BgJobStatus::Cancelled;
     rec->snap.updated_at = epoch_now_s();
+    rec->finished_seq = ++finished_seq_;
+    if (out_snap) *out_snap = rec->snap;
     prune_finished_locked();
     return CancelJobResult::Cancelled;
 }

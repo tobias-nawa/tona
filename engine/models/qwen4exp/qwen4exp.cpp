@@ -63,11 +63,15 @@ void check_assumptions(const Binder& b, const Hparams& h) {
     b.check(b.u32(p + "attention.value_length") == h.head_dim, "value_length != key_length");
     b.check(b.u32(p + "ssm.inner_size") == h.dn_v_dim(), "ssm.inner_size != V heads x head dim");
     b.check(h.dn_k_heads > 0 && h.dn_v_heads % h.dn_k_heads == 0, "DeltaNet: V heads are not a multiple of K heads");
+    b.check(h.dn_conv >= 2, "ssm.conv_kernel must be at least 2");
     b.check(h.n_head_kv > 0 && h.n_head % h.n_head_kv == 0, "QSA: Q heads are not a multiple of KV heads");
     b.check(h.idx_heads == 4 && h.idx_dim == 128,
             "QSA: the indexer kernels of the megakernel score 4 heads of 128 values");
+    b.check(h.rope_dims >= 2 && h.rope_dims % 2 == 0 && h.rope_dims <= h.head_dim && h.rope_dims <= h.idx_dim,
+            "rope.dimension_count does not fit head or indexer");
     b.check(h.n_expert_used <= h.n_expert, "more active than available experts");
     b.check(h.ple_heads * h.ple_dim == h.d, "PLE: heads x row width != d");
+    b.check(h.ple_conv >= 2, "ple.conv_kernel must be at least 2");
 }
 
 void read_compress_ratios(const Binder& b, Hparams& h) {
