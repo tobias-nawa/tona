@@ -28,11 +28,27 @@ object ShareUriValidator {
         }
         val auth = authority?.trim()?.lowercase().orEmpty()
         if (auth.isEmpty()) return false
+        val hostAuth = extractValidatedHostAuthority(auth) ?: return false
+        val baseHost = hostAuth.substringBefore(':')
         val own = ownPackageName.trim().lowercase()
-        if (own.isNotEmpty() && (auth == own || auth.startsWith("$own."))) {
+        if (own.isNotEmpty() && (baseHost == own || baseHost.startsWith("$own."))) {
             return false
         }
         return true
+    }
+
+    private fun extractValidatedHostAuthority(auth: String): String? {
+        val atIdx = auth.indexOf('@')
+        val hostAuth = if (atIdx >= 0) {
+            if (auth.lastIndexOf('@') != atIdx) return null
+            val userInfo = auth.substring(0, atIdx)
+            if (userInfo.isEmpty() || !userInfo.all { it in '0'..'9' }) return null
+            auth.substring(atIdx + 1)
+        } else {
+            auth
+        }
+        if (hostAuth.isEmpty() || hostAuth.any { it.isWhitespace() }) return null
+        return hostAuth
     }
 
     /**

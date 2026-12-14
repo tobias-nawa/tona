@@ -15,6 +15,11 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var snippet: String?
     public var deletedAt: Date?
     public var bodyLoaded: Bool
+    public var scope: String?
+
+    public var isLocalScope: Bool {
+        scope?.lowercased() == "local"
+    }
 
     public var rev: String {
         get {
@@ -30,7 +35,7 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case path, name, text, rev, snippet, deleted
+        case path, name, text, rev, snippet, deleted, scope
         case syncRev = "sync_rev"
         case contentRev = "content_rev"
         case updatedAt = "updated_at"
@@ -50,7 +55,8 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
         updatedLabel: String? = nil,
         snippet: String? = nil,
         deletedAt: Date? = nil,
-        bodyLoaded: Bool? = nil
+        bodyLoaded: Bool? = nil,
+        scope: String? = nil
     ) {
         self.path = path
         self.name = name
@@ -68,6 +74,7 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.snippet = snippet
         self.deletedAt = deletedAt
         self.bodyLoaded = bodyLoaded ?? !text.isEmpty
+        self.scope = scope
     }
 
     public init(from decoder: Decoder) throws {
@@ -75,7 +82,10 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.path = try container.decode(String.self, forKey: .path)
         self.name = try container.decodeIfPresent(String.self, forKey: .name)
             ?? (self.path.split(separator: "/").last.map(String.init) ?? self.path)
-        self.text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
+        let decodedScope = try container.decodeIfPresent(String.self, forKey: .scope)
+        self.scope = decodedScope
+        let isLocal = decodedScope?.lowercased() == "local"
+        self.text = isLocal ? "" : (try container.decodeIfPresent(String.self, forKey: .text) ?? "")
 
         let explicitSyncRev = try? container.decodeIfPresent(Int64.self, forKey: .syncRev)
         let explicitContentRev = try? container.decodeIfPresent(String.self, forKey: .contentRev)
@@ -93,8 +103,8 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
 
         self.updatedAt = (try? container.decodeIfPresent(Date.self, forKey: .updatedAt)) ?? Date()
         self.updatedLabel = try container.decodeIfPresent(String.self, forKey: .updatedLabel)
-        self.snippet = try container.decodeIfPresent(String.self, forKey: .snippet)
-        let deletedFlag = try container.decodeIfPresent(Bool.self, forKey: .deleted) ?? false
+        self.snippet = isLocal ? nil : (try container.decodeIfPresent(String.self, forKey: .snippet))
+        let deletedFlag = (try container.decodeIfPresent(Bool.self, forKey: .deleted) ?? false) || isLocal
         if let explicitDeleted = try? container.decodeIfPresent(Date.self, forKey: .deletedAt) {
             self.deletedAt = explicitDeleted
         } else if deletedFlag {
@@ -102,7 +112,7 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
         } else {
             self.deletedAt = nil
         }
-        self.bodyLoaded = try container.decodeIfPresent(Bool.self, forKey: .bodyLoaded) ?? !self.text.isEmpty
+        self.bodyLoaded = isLocal ? false : (try container.decodeIfPresent(Bool.self, forKey: .bodyLoaded) ?? !self.text.isEmpty)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -118,6 +128,7 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
         try container.encodeIfPresent(snippet, forKey: .snippet)
         try container.encodeIfPresent(deletedAt, forKey: .deletedAt)
         try container.encode(bodyLoaded, forKey: .bodyLoaded)
+        try container.encodeIfPresent(scope, forKey: .scope)
     }
 
     public var asNotePage: NotePage {

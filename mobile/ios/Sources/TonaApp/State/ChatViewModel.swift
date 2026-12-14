@@ -83,10 +83,9 @@ public final class ChatViewModel: ObservableObject {
         self.offlineStore = offlineStore
     }
 
-    public func replaceClient(_ newClient: TonaClientProtocol) {
+    public func invalidateSession() {
         cancelActiveStream()
         selectionGeneration &+= 1
-        self.client = newClient
         self.chats = []
         self.activeChat = nil
         self.widgets = []
@@ -97,8 +96,15 @@ public final class ChatViewModel: ObservableObject {
         self.isCanvasOpen = false
     }
 
+    public func replaceClient(_ newClient: TonaClientProtocol) {
+        self.client = newClient
+        invalidateSession()
+    }
+
     public func loadInitial(isOnline: Bool = true, useSyncedChatList: Bool = false) async {
         let gen = selectionGeneration
+        let storeGen = await offlineStore.storeGeneration
+        guard selectionGeneration == gen else { return }
         if isOnline {
             do {
                 if useSyncedChatList {
@@ -113,11 +119,12 @@ public final class ChatViewModel: ObservableObject {
                 }
                 async let loadedModels = client.listModels()
                 async let loadedChats = client.listChats()
-                let (modelList, chatList) = try await (loadedModels, loadedChats)
+                let (modelList, rawChats) = try await (loadedModels, loadedChats)
                 guard selectionGeneration == gen else { return }
+                let chatList = rawChats.filter { !$0.isDeleted && !$0.isLocalScope }
                 applyModels(modelList)
                 applyChatList(chatList)
-                try? await offlineStore.cacheRemoteSnapshot(chats: chatList)
+                try? await offlineStore.cacheRemoteSnapshot(chats: chatList, expectedStoreGeneration: storeGen)
                 guard selectionGeneration == gen else { return }
                 await reconcileActiveChat(against: chatList, isOnline: true)
                 return
@@ -169,17 +176,28 @@ public final class ChatViewModel: ObservableObject {
         cancelActiveStream()
         selectionGeneration &+= 1
         let generation = selectionGeneration
+        let storeGen = await offlineStore.storeGeneration
+        guard generation == selectionGeneration else { return }
 
         if isOnline {
             do {
                 async let detail = client.getChat(id: id)
                 async let canvas = client.listCanvasWidgets(chatID: id)
-                let (chat, canvasWidgets) = try await (detail, canvas)
+                let (rawChat, canvasWidgets) = try await (detail, canvas)
                 guard generation == selectionGeneration else { return }
+                if rawChat.isLocalScope {
+                    try? await offlineStore.cacheChatDetail(rawChat, expectedStoreGeneration: storeGen)
+                    chats.removeAll { $0.id == id }
+                    activeChat = nil
+                    widgets = []
+                    isDrawerOpen = false
+                    return
+                }
+                let chat = rawChat.filteringLocalScope()
                 activeChat = chat
                 widgets = canvasWidgets
                 isDrawerOpen = false
-                try? await offlineStore.cacheChatDetail(chat, widgets: canvasWidgets)
+                try? await offlineStore.cacheChatDetail(chat, widgets: canvasWidgets, expectedStoreGeneration: storeGen)
                 return
             } catch {
                 guard generation == selectionGeneration else { return }
@@ -354,16 +372,25 @@ public final class ChatViewModel: ObservableObject {
     }
 
     private func refreshAfterStream(chatID: String, generation: UInt64) async {
-        if let updated = try? await client.getChat(id: chatID) {
+        let storeGen = await offlineStore.storeGeneration
+        guard !Task.isCancelled, generation == selectionGeneration else { return }
+        if let rawUpdated = try? await client.getChat(id: chatID) {
             guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == chatID else { return }
-            activeChat = updated
-            if let updatedWidgets = try? await client.listCanvasWidgets(chatID: chatID) {
-                guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == chatID else { return }
-                widgets = updatedWidgets
-                try? await offlineStore.cacheChatDetail(updated, widgets: updatedWidgets)
+            if rawUpdated.isLocalScope {
+                try? await offlineStore.cacheChatDetail(rawUpdated, expectedStoreGeneration: storeGen)
+                activeChat = nil
+                widgets = []
             } else {
-                guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == chatID else { return }
-                try? await offlineStore.cacheChatDetail(updated)
+                let updated = rawUpdated.filteringLocalScope()
+                activeChat = updated
+                if let updatedWidgets = try? await client.listCanvasWidgets(chatID: chatID) {
+                    guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == chatID else { return }
+                    widgets = updatedWidgets
+                    try? await offlineStore.cacheChatDetail(updated, widgets: updatedWidgets, expectedStoreGeneration: storeGen)
+                } else {
+                    guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == chatID else { return }
+                    try? await offlineStore.cacheChatDetail(updated, expectedStoreGeneration: storeGen)
+                }
             }
         }
         guard !Task.isCancelled, generation == selectionGeneration else { return }

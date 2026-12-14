@@ -36,7 +36,6 @@ internal class AuthCoordinator(
     init {
         host.registerSessionReset {
             bootstrapJob = null
-            pairJob = null
             pendingOnConnected.set(null)
         }
     }
@@ -55,15 +54,14 @@ internal class AuthCoordinator(
         )
         val saved = bootstrap.session
         if (saved != null) {
-            val live = TonaRemoteActions.buildClient(
-                saved,
-                store,
-                host.state,
-                syncEngine,
+            val live = TonaRemoteActions.buildClientForHost(
+                session = saved,
+                host = host,
+                store = store,
+                syncEngine = syncEngine,
                 onRevoked = ::handleAuthRevoked,
-                stringProvider = host::str,
             )
-            host.client = live
+            host.replaceClient(live)
             syncEngine.attachTransport(live)
             if (host.state.value.isLocked) {
                 pendingOnConnected.set(onConnected)
@@ -79,13 +77,17 @@ internal class AuthCoordinator(
     fun observeRevocations() {
         host.scope.launch {
             store.authRevokedEvents.collect {
-                handleAuthRevoked()
+                if (store.loadSessionAsync() == null) {
+                    handleAuthRevoked()
+                }
             }
         }
     }
 
     private fun handleAuthRevoked() {
-        host.client = null
+        pairJob?.cancel()
+        pairJob = null
+        host.replaceClient(null)
         host.cancelSessionJobs()
         syncEngine.attachTransport(null)
         syncEngine.setOfflineOverride(null)
@@ -147,14 +149,16 @@ internal class AuthCoordinator(
     }
 
     fun attachClientForTest(testClient: TonaClient?) {
-        host.client = testClient
+        host.replaceClient(testClient)
         syncEngine.attachTransport(testClient)
     }
 
     fun enterOfflineDemo() {
+        pairJob?.cancel()
+        pairJob = null
         host.cancelSessionJobs()
         stopDiscovery()
-        host.client = null
+        host.replaceClient(null)
         syncEngine.attachTransport(null)
         syncEngine.setOfflineOverride(null)
         loadSeededWorkspace(
@@ -168,7 +172,7 @@ internal class AuthCoordinator(
     fun enterPairedWorkspaceForTest(serverName: String, transport: SyncTransport) {
         bootstrapJob?.cancel()
         stopDiscovery()
-        host.client = null
+        host.replaceClient(null)
         loadSeededWorkspace(
             offlineDemo = false,
             server = ServerProfile(serverName, "http://192.168.1.50:8667", "192.168.1.50:8667", "LAN"),
@@ -201,6 +205,11 @@ internal class AuthCoordinator(
 
     fun openOnboarding() {
         bootstrapJob?.cancel()
+        pairJob?.cancel()
+        pairJob = null
+        host.cancelSessionJobs()
+        host.replaceClient(null)
+        syncEngine.attachTransport(null)
         host.state.update { it.copy(isInitializing = false, showOnboarding = true, errorMessage = null) }
         if (enableNsdDiscovery) startDiscovery()
     }
@@ -215,7 +224,7 @@ internal class AuthCoordinator(
         val info = (parsed as PairingParseResult.Valid).value
         bootstrapJob?.cancel()
         pairJob?.cancel()
-        pairJob = host.launchSession {
+        pairJob = host.scope.launch {
             val config = TonaRemoteActions.PairingConfig(
                 info = info,
                 displayName = displayName,
@@ -224,6 +233,15 @@ internal class AuthCoordinator(
                 connectionFailed = host.str(R.string.connection_failed),
                 pairedBannerOf = host.pairedBannerOf,
             )
+            val lifecycle = TonaRemoteActions.PairingLifecycle(
+                isClientActive = { c -> host.client === c && !c.isDetached() },
+                onBeforeCommit = {
+                    host.cancelSessionJobs()
+                    host.replaceClient(null)
+                    syncEngine.attachTransport(null)
+                },
+                onClientReady = { next -> host.replaceClient(next) },
+            )
             val paired = TonaRemoteActions.completePairing(
                 config,
                 store,
@@ -231,19 +249,20 @@ internal class AuthCoordinator(
                 host.state,
                 stringProvider = host::str,
                 onRevoked = ::handleAuthRevoked,
+                lifecycle = lifecycle,
             )
             if (paired != null) {
                 stopDiscovery()
-                host.client = paired
                 onPaired()
             }
         }
     }
 
     fun signOut(revokeAll: Boolean = false) {
-        val activeClient = host.client
+        pairJob?.cancel()
+        pairJob = null
+        val activeClient = host.replaceClient(null)
         host.cancelSessionJobs()
-        host.client = null
         syncEngine.attachTransport(null)
         syncEngine.setOfflineOverride(null)
         val banner = host.str(if (revokeAll) R.string.signed_out_all_banner else R.string.signed_out_banner)

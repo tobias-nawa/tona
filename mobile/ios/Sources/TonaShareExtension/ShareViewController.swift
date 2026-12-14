@@ -443,10 +443,12 @@ private struct ShareSheetView: View {
         let unauthorizedMessage = L10n.t("error.pairing.unverifiedSession", language: language)
         Task {
             let client = TonaHTTPClient(pairedSession: session, sessionStore: sessionStore)
+            defer { client.detach() }
             let summary = await ShareUploadPolicy.processBatch(
                 items: batchItems,
                 unauthorizedMessage: unauthorizedMessage,
-                sessionStore: sessionStore
+                sessionStore: sessionStore,
+                expectedSession: session
             ) { item in
                 try await Self.uploadSingleStagedItem(item, using: client)
             }

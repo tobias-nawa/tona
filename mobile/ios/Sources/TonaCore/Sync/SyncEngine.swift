@@ -54,7 +54,7 @@ public actor SyncEngine {
         await broadcastSnapshot()
     }
 
-    private func isCurrentGeneration(_ generation: UInt64) -> Bool {
+    internal func isCurrentGeneration(_ generation: UInt64) -> Bool {
         generation == transportGeneration && transport != nil
     }
 
@@ -251,22 +251,28 @@ public actor SyncEngine {
     }
 
     private func performSyncPass(using activeTransport: SyncTransportProtocol, generation: UInt64) async throws -> String? {
+        let storeGen = await store.storeGeneration
         // 1. Push pending outbox operations idempotently within count and byte caps.
-        let pushError = try await pushPendingOutbox(using: activeTransport, generation: generation)
-        guard isCurrentGeneration(generation) else { return nil }
+        let pushError = try await pushPendingOutbox(using: activeTransport, generation: generation, storeGeneration: storeGen)
+        guard await isCurrentSync(generation: generation, storeGeneration: storeGen) else { return nil }
         // 2. Flush queued camera scans and Share Sheet uploads without blocking delta pull.
-        let uploadError = await flushPendingUploads(using: activeTransport, generation: generation)
-        guard isCurrentGeneration(generation) else { return nil }
+        let uploadError = await flushPendingUploads(using: activeTransport, generation: generation, storeGeneration: storeGen)
+        guard await isCurrentSync(generation: generation, storeGeneration: storeGen) else { return nil }
         // 3. Pull delta changes since last cursor and workspace epoch, handling 410 cursor resets.
-        try await pullRemoteDelta(using: activeTransport, generation: generation)
+        try await pullRemoteDelta(using: activeTransport, generation: generation, storeGeneration: storeGen)
         return pushError ?? uploadError
     }
 
-    private func pushPendingOutbox(using activeTransport: SyncTransportProtocol, generation: UInt64) async throws -> String? {
+    private func pushPendingOutbox(
+        using activeTransport: SyncTransportProtocol,
+        generation: UInt64,
+        storeGeneration: UInt64
+    ) async throws -> String? {
         var firstError: String?
-        while isCurrentGeneration(generation) {
+        while await isCurrentSync(generation: generation, storeGeneration: storeGeneration) {
             let (clientID, initialBatch) = await store.beginPushBatch()
-            guard !initialBatch.isEmpty, isCurrentGeneration(generation) else {
+            guard !initialBatch.isEmpty,
+                  await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else {
                 await store.setInFlightOutboxOpIDs([])
                 break
             }
@@ -274,7 +280,8 @@ public actor SyncEngine {
                 initialBatch,
                 clientID: clientID,
                 using: activeTransport,
-                generation: generation
+                generation: generation,
+                storeGeneration: storeGeneration
             )
             if firstError == nil {
                 firstError = outcome.nonFatalError
@@ -290,18 +297,23 @@ public actor SyncEngine {
         _ initialBatch: [SyncOperation],
         clientID: String,
         using activeTransport: SyncTransportProtocol,
-        generation: UInt64
+        generation: UInt64,
+        storeGeneration: UInt64
     ) async throws -> (madeProgress: Bool, nonFatalError: String?) {
         var batch = initialBatch
         while !batch.isEmpty && isCurrentGeneration(generation) {
+            guard await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else {
+                await store.setInFlightOutboxOpIDs([])
+                return (false, nil)
+            }
             await store.setInFlightOutboxOpIDs(Set(batch.map(\.opID)))
             do {
                 let pushResp = try await activeTransport.pushSyncOps(SyncPushRequest(clientID: clientID, ops: batch))
-                guard isCurrentGeneration(generation) else {
+                guard await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else {
                     await store.setInFlightOutboxOpIDs([])
                     return (false, nil)
                 }
-                _ = try await store.recordPushResults(pushResp)
+                _ = try await store.recordPushResults(pushResp, expectedStoreGeneration: storeGeneration)
                 await store.setInFlightOutboxOpIDs([])
                 let remainingIDs = Set(await store.outbox().map(\.opID))
                 let removedAny = batch.contains(where: { !remainingIDs.contains($0.opID) })
@@ -312,10 +324,16 @@ public actor SyncEngine {
                     batch = Array(batch.prefix(max(1, batch.count / 2)))
                     continue
                 }
-                guard isCurrentGeneration(generation) else { return (false, nil) }
+                guard await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else {
+                    return (false, nil)
+                }
                 if let oversized = batch.first {
                     let reason = apiError.errorDescription ?? L10n.t("error.sync.payloadTooLarge", language: L10n.systemDefault())
-                    try await store.quarantineOutboxOp(opID: oversized.opID, reason: reason)
+                    try await store.quarantineOutboxOp(
+                        opID: oversized.opID,
+                        reason: reason,
+                        expectedStoreGeneration: storeGeneration
+                    )
                     return (true, reason)
                 }
                 return (false, nil)
@@ -328,61 +346,40 @@ public actor SyncEngine {
         return (false, nil)
     }
 
-    private func flushPendingUploads(using activeTransport: SyncTransportProtocol, generation: UInt64) async -> String? {
+    private func flushPendingUploads(
+        using activeTransport: SyncTransportProtocol,
+        generation: UInt64,
+        storeGeneration: UInt64
+    ) async -> String? {
         let uploads = await store.pendingUploads()
         var firstError: String?
         for upload in uploads {
-            guard isCurrentGeneration(generation) else { return firstError }
+            guard await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else { return firstError }
             guard let data = await store.readUploadData(id: upload.id) else {
-                guard isCurrentGeneration(generation) else { return firstError }
+                guard await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else { return firstError }
                 let notice = L10n.t("error.sync.uploadFileMissing", language: L10n.systemDefault(), args: ["filename": upload.filename])
-                try? await store.quarantineUpload(id: upload.id, reason: notice)
+                try? await store.quarantineUpload(id: upload.id, reason: notice, expectedStoreGeneration: storeGeneration)
                 firstError = firstError ?? notice
                 continue
             }
             do {
                 let doc = try await activeTransport.uploadPendingDocument(filename: upload.filename, data: data)
-                guard isCurrentGeneration(generation) else { return firstError }
-                try await store.completeUpload(id: upload.id, uploadedDocument: doc)
+                guard await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else { return firstError }
+                try await store.completeUpload(id: upload.id, uploadedDocument: doc, expectedStoreGeneration: storeGeneration)
                 recordRecentUpload(id: upload.id, document: doc)
             } catch let apiError as TonaAPIError where apiError.isPermanentUploadFailure {
-                guard isCurrentGeneration(generation) else { return firstError }
+                guard await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else { return firstError }
                 let notice = "\(upload.filename): \(apiError.errorDescription ?? "HTTP \(apiError.statusCode)")"
-                try? await store.quarantineUpload(id: upload.id, reason: notice)
+                try? await store.quarantineUpload(id: upload.id, reason: notice, expectedStoreGeneration: storeGeneration)
                 firstError = firstError ?? notice
             } catch {
-                guard isCurrentGeneration(generation) else { return firstError }
+                guard await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else { return firstError }
                 let detail = error.localizedDescription
-                try? await store.recordUploadFailure(id: upload.id, message: detail)
+                try? await store.recordUploadFailure(id: upload.id, message: detail, expectedStoreGeneration: storeGeneration)
                 firstError = firstError ?? detail
             }
         }
         return firstError
-    }
-
-    private func pullRemoteDelta(using activeTransport: SyncTransportProtocol, generation: UInt64) async throws {
-        guard isCurrentGeneration(generation) else { return }
-        let cursor = await store.syncCursor()
-        let epoch = await store.syncEpoch()
-        guard isCurrentGeneration(generation) else { return }
-        let delta: SyncPullResponse
-        do {
-            delta = try await activeTransport.pullSyncDelta(since: cursor, epoch: epoch)
-        } catch let apiError as TonaAPIError where apiError.statusCode == 410 {
-            guard isCurrentGeneration(generation) else { return }
-            let full = try await activeTransport.pullSyncDelta(since: 0, epoch: nil)
-            delta = SyncPullResponse(
-                cursor: full.cursor,
-                epoch: full.epoch,
-                reset: true,
-                todos: full.todos,
-                notes: full.notes,
-                documents: full.documents,
-                chats: full.chats
-            )
-        }
-        guard isCurrentGeneration(generation) else { return }
-        try await store.applyPullDelta(delta)
     }
 
     private func recordRecentUpload(id: String, document: TonaDocument) {

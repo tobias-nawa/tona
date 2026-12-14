@@ -51,9 +51,10 @@ public struct TodoItem: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var fieldClocks: [String: String]?
     public var deletedAt: Date?
     public var syncRev: Int64?
+    public var scope: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, done, subtasks, excerpt
+        case id, title, done, subtasks, excerpt, scope
         case dueDate = "due_date"
         case dueBucket = "due_bucket"
         case dueLabel = "due_label"
@@ -77,7 +78,8 @@ public struct TodoItem: Codable, Equatable, Hashable, Identifiable, Sendable {
         sortKey: String? = nil,
         fieldClocks: [String: String]? = nil,
         deletedAt: Date? = nil,
-        syncRev: Int64? = nil
+        syncRev: Int64? = nil,
+        scope: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -95,6 +97,7 @@ public struct TodoItem: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.fieldClocks = fieldClocks
         self.deletedAt = deletedAt
         self.syncRev = syncRev
+        self.scope = scope
     }
 
     public init(from decoder: Decoder) throws {
@@ -126,10 +129,15 @@ public struct TodoItem: Codable, Equatable, Hashable, Identifiable, Sendable {
             self.deletedAt = try? container.decodeIfPresent(Date.self, forKey: .deletedAt)
         }
         self.syncRev = try container.decodeIfPresent(Int64.self, forKey: .syncRev)
+        self.scope = try container.decodeIfPresent(String.self, forKey: .scope)
     }
 
     public var isDeleted: Bool {
         deletedAt != nil
+    }
+
+    public var isLocalScope: Bool {
+        scope?.lowercased() == "local"
     }
 
     public func withSource(_ source: TodoSource, dueDate: String? = nil) -> TodoItem {
@@ -247,6 +255,10 @@ public struct TodoListResponse: Codable, Equatable, Sendable {
     public let todos: [TodoItem]
     public let counts: TodoCounts
     public let lists: [TodoListEntry]
+
+    public var sharedTodos: [TodoItem] {
+        todos.filter { !$0.isLocalScope }
+    }
 
     public init(todos: [TodoItem], counts: TodoCounts, lists: [TodoListEntry]) {
         self.todos = todos

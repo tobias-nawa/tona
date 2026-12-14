@@ -341,3 +341,35 @@ data class SyncStatus(
 ) {
     val totalPending: Int get() = pendingCount + pendingUploadsCount
 }
+
+interface SyncTransport {
+    suspend fun pushSync(clientId: String, ops: List<SyncOperation>): SyncPushResponse
+
+    suspend fun pullSync(since: Long, epoch: String = ""): SyncDeltaResponse
+
+    suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem
+}
+
+internal fun buildSyncStatus(
+    snap: WorkspaceSnapshot,
+    online: Boolean,
+    syncing: Boolean,
+    conflicts: List<String> = emptyList(),
+    rejected: List<String> = emptyList(),
+): SyncStatus {
+    val total = snap.outbox.size + snap.pendingUploads.size
+    val phase = when {
+        !online -> SyncPhase.Offline(total)
+        syncing -> SyncPhase.Syncing
+        else -> SyncPhase.Synced
+    }
+    return SyncStatus(
+        isOnline = online,
+        pendingCount = snap.outbox.size,
+        pendingUploadsCount = snap.pendingUploads.size,
+        lastSyncEpochMs = snap.lastSyncEpochMs,
+        phase = phase,
+        conflictCopies = conflicts,
+        rejectedNotices = rejected,
+    )
+}

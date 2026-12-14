@@ -112,10 +112,23 @@ internal object SyncWireMappers {
             k to ts
         }.toMap()
 
+    private const val LOCAL_SCOPE_TOMBSTONE_MS = 4_102_444_800_000L
+
     private fun parseCachedTodo(obj: JsonObject?): CachedTodo? {
         if (obj == null) return null
         val id = obj.str("id").ifBlank { return null }
         val clocks = parseFieldClocks(obj["field_clocks"] as? JsonObject)
+        if (obj.isLocalScope()) {
+            val tomb = LOCAL_SCOPE_TOMBSTONE_MS
+            return CachedTodo(
+                id = id,
+                title = "",
+                done = false,
+                fieldClocks = clocks + ("deleted_at" to tomb),
+                deletedAt = tomb,
+                syncRev = obj.long("sync_rev", 0L),
+            )
+        }
         val steps = (obj["subtasks"] as? JsonArray).orEmpty().mapNotNull { st ->
             val so = st as? JsonObject ?: return@mapNotNull null
             CachedTodoStep(text = so.str("text"), done = so.bool("done"))
@@ -143,7 +156,7 @@ internal object SyncWireMappers {
     private fun parseCachedNote(obj: JsonObject?): CachedNote? {
         if (obj == null) return null
         val path = obj.str("path").ifBlank { return null }
-        val deleted = obj.bool("deleted")
+        val deleted = obj.bool("deleted") || obj.isLocalScope()
         val updatedEl = obj["updated_at"]?.jsonPrimitive
         val updatedAt = parseTimestampMs(updatedEl?.contentOrNull, updatedEl?.longOrNull) ?: 0L
         return CachedNote(
@@ -163,7 +176,7 @@ internal object SyncWireMappers {
     private fun parseCachedDocument(obj: JsonObject?): CachedDocument? {
         if (obj == null) return null
         val id = obj.str("id").ifBlank { return null }
-        if (obj.bool("deleted")) {
+        if (obj.bool("deleted") || obj.isLocalScope()) {
             return CachedDocument(id = id, title = "", filename = "", folder = "", date = "", amount = "", deleted = true)
         }
         val parsed = TonaJsonMappers.parseDocumentObject(obj) ?: return null
@@ -180,7 +193,7 @@ internal object SyncWireMappers {
     private fun parseCachedChat(obj: JsonObject?): CachedChat? {
         if (obj == null) return null
         val id = obj.str("id").ifBlank { return null }
-        if (obj.bool("deleted")) {
+        if (obj.bool("deleted") || obj.isLocalScope()) {
             return CachedChat(id = id, title = "", deleted = true)
         }
         return TonaJsonMappers.parseChatObject(obj)?.let { CachedChat.fromChatThread(it) }
@@ -188,6 +201,9 @@ internal object SyncWireMappers {
 
     private fun JsonObject.str(key: String): String =
         this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+
+    private fun JsonObject.isLocalScope(): Boolean =
+        str("scope").equals("local", ignoreCase = true)
 
     private fun JsonObject.bool(key: String): Boolean =
         this[key]?.jsonPrimitive?.booleanOrNull ?: false

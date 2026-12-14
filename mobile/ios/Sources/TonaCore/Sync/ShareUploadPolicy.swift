@@ -66,6 +66,7 @@ public enum ShareUploadPolicy: Sendable {
         baseDirectory: URL = OfflineWorkspaceStore.defaultDirectoryURL(),
         offlineStore: OfflineWorkspaceStore? = nil,
         sessionStore: SessionStoreProtocol? = nil,
+        expectedSession: PairedSession? = nil,
         upload: (ShareUploadBatchItem) async throws -> TonaDocument
     ) async -> ShareUploadBatchSummary {
         var uploadedCount = 0
@@ -86,7 +87,8 @@ public enum ShareUploadPolicy: Sendable {
                         remainingItems: items[index...],
                         baseDirectory: baseDirectory,
                         offlineStore: offlineStore,
-                        sessionStore: sessionStore
+                        sessionStore: sessionStore,
+                        expectedSession: expectedSession
                     )
                     return ShareUploadBatchSummary(
                         uploadedCount: uploadedCount,
@@ -121,11 +123,27 @@ public enum ShareUploadPolicy: Sendable {
         remainingItems: ArraySlice<ShareUploadBatchItem>,
         baseDirectory: URL,
         offlineStore: OfflineWorkspaceStore?,
-        sessionStore: SessionStoreProtocol?
+        sessionStore: SessionStoreProtocol?,
+        expectedSession: PairedSession?
     ) async {
-        try? sessionStore?.clear()
-        let store = offlineStore ?? OfflineWorkspaceStore(directoryURL: baseDirectory)
-        try? await store.reset()
+        var shouldWipeWorkspace = true
+        if let sessionStore {
+            if let expectedSession {
+                let cleared = (try? sessionStore.clearIfMatching(
+                    baseURL: expectedSession.baseURL.absoluteString,
+                    deviceID: expectedSession.deviceID
+                )) ?? false
+                if !cleared && sessionStore.load() != nil {
+                    shouldWipeWorkspace = false
+                }
+            } else {
+                try? sessionStore.clear()
+            }
+        }
+        if shouldWipeWorkspace {
+            let store = offlineStore ?? OfflineWorkspaceStore(directoryURL: baseDirectory)
+            try? await store.reset()
+        }
         for item in remainingItems {
             try? FileManager.default.removeItem(at: item.fileURL)
         }

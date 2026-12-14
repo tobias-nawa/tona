@@ -192,7 +192,7 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
     }
 
     public var isLocalScope: Bool {
-        scope == "local"
+        scope?.lowercased() == "local"
     }
 
     public func mergingSyncDelta(_ incoming: TonaDocument) -> TonaDocument {
@@ -296,6 +296,7 @@ public enum DocumentDetailHydrator: Sendable {
         isOnline: Bool,
         store: OfflineWorkspaceStore,
         client: TonaClientProtocol,
+        expectedStoreGeneration: UInt64? = nil,
         shouldCommit: @Sendable () async -> Bool = { true }
     ) async -> TonaDocument? {
         let cached = await store.cachedDocument(id: id)
@@ -305,7 +306,10 @@ public enum DocumentDetailHydrator: Sendable {
         guard isOnline else { return cached }
         if let remote = try? await client.getDocument(id: id) {
             guard await shouldCommit() else { return nil }
-            try? await store.cacheDocument(remote)
+            try? await store.cacheDocument(remote, expectedStoreGeneration: expectedStoreGeneration)
+            if remote.isLocalScope {
+                return nil
+            }
             return await store.cachedDocument(id: id) ?? remote
         }
         return cached

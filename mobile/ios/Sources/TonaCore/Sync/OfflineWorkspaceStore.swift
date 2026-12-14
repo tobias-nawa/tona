@@ -152,7 +152,14 @@ public actor OfflineWorkspaceStore {
     public func rejectedUploads() -> [RejectedUpload] { ensureLoaded(); return state.rejectedUploads }
     public func pendingCount() -> Int { ensureLoaded(); return state.outbox.count + state.pendingUploads.count }
     public func pendingNotePaths() -> Set<String> { ensureLoaded(); return Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID)) }
-    public func activeTodos() -> [TodoItem] { ensureLoaded(); return SyncMerge.sortTodos(state.todos.filter { !$0.isDeleted }) }
+    public func activeTodos() -> [TodoItem] {
+        ensureLoaded()
+        return SyncMerge.sortTodos(state.todos.filter { !$0.isDeleted && !$0.isLocalScope })
+    }
+
+    internal func matchesStoreGeneration(_ expected: UInt64?) -> Bool {
+        expected == nil || storeGeneration == expected
+    }
 
     public func todoListResponse(view: String, listName: String?) -> TodoListResponse {
         let active = activeTodos()
@@ -200,14 +207,14 @@ public actor OfflineWorkspaceStore {
     public func cachedNoteNodes() -> [NoteNode] {
         ensureLoaded()
         return state.notes.values
-            .filter { $0.deletedAt == nil }
+            .filter { $0.deletedAt == nil && !$0.isLocalScope }
             .sorted { $0.updatedAt > $1.updatedAt }
             .map(\.asNoteNode)
     }
 
     public func cachedNote(path: String) -> CachedNote? {
         ensureLoaded()
-        guard let note = state.notes[path], note.deletedAt == nil else { return nil }
+        guard let note = state.notes[path], note.deletedAt == nil, !note.isLocalScope else { return nil }
         return note
     }
 
@@ -217,7 +224,7 @@ public actor OfflineWorkspaceStore {
 
     public func cachedChats() -> [ChatMeta] {
         ensureLoaded()
-        return state.chats.sorted { $0.updated > $1.updated }
+        return state.chats.filter { !$0.isDeleted && !$0.isLocalScope }.sorted { $0.updated > $1.updated }
     }
 
     public func cachedChatDetail(id: String) -> ChatDetail? {
@@ -270,83 +277,17 @@ public actor OfflineWorkspaceStore {
         guard state.todos.isEmpty && state.notes.isEmpty && state.documents.isEmpty && state.chats.isEmpty else {
             return
         }
-        state.todos = SyncMerge.assignMissingSortKeys(Self.deduplicateKeepingLatest(todos))
-        for note in notes {
+        state.todos = SyncMerge.assignMissingSortKeys(Self.deduplicateKeepingLatest(todos.filter { !$0.isLocalScope }))
+        for note in notes where !note.isLocalScope {
             state.notes[note.path] = note
         }
         state.documents = Self.deduplicateKeepingLatest(documents.filter { !$0.isDeleted && !$0.isLocalScope })
-        state.chats = Self.deduplicateKeepingLatest(chats.filter { !$0.isDeleted })
-        for detail in chatDetails {
-            state.chatDetails[detail.id] = detail
+        state.chats = Self.deduplicateKeepingLatest(chats.filter { !$0.isDeleted && !$0.isLocalScope })
+        for detail in chatDetails where !detail.isLocalScope {
+            state.chatDetails[detail.id] = detail.filteringLocalScope()
         }
         state.canvasWidgets = widgets
         try persist()
-    }
-
-    public func cacheRemoteSnapshot(
-        todos: [TodoItem]? = nil,
-        notes: [CachedNote]? = nil,
-        documents: [TonaDocument]? = nil,
-        chats: [ChatMeta]? = nil
-    ) throws {
-        ensureLoaded()
-        if let todos { mergeRemoteTodos(todos) }
-        if let notes { mergeRemoteNotes(notes) }
-        if let documents { mergeRemoteDocuments(documents) }
-        if let chats { state.chats = Self.deduplicateKeepingLatest(chats.filter { !$0.isDeleted }) }
-        scheduleCoalescedPersist()
-    }
-
-    public func cacheChatDetail(_ detail: ChatDetail, widgets: [CanvasWidget]? = nil) throws {
-        ensureLoaded()
-        state.chatDetails[detail.id] = detail
-        if let idx = state.chats.firstIndex(where: { $0.id == detail.id }) {
-            state.chats[idx] = detail.meta
-        } else {
-            state.chats.insert(detail.meta, at: 0)
-        }
-        if let widgets {
-            state.canvasWidgets[detail.id] = widgets
-        }
-        scheduleCoalescedPersist()
-    }
-
-    public func cacheNotePage(_ page: NotePage) throws {
-        ensureLoaded()
-        let existing = state.notes[page.path]
-        if pendingNotePaths().contains(page.path) {
-            if var preserved = existing {
-                if !page.name.isEmpty {
-                    preserved.name = page.name
-                }
-                state.notes[page.path] = preserved
-                scheduleCoalescedPersist()
-            }
-            return
-        }
-        let resolvedSyncRev: Int64
-        if let remoteSync = page.syncRev, remoteSync > 0 {
-            resolvedSyncRev = remoteSync
-        } else if let existingSync = existing?.syncRev, existingSync > 0 {
-            resolvedSyncRev = existingSync
-        } else if let parsed = Int64(page.rev), parsed > 0 {
-            resolvedSyncRev = parsed
-        } else {
-            resolvedSyncRev = 0
-        }
-        state.notes[page.path] = CachedNote(
-            path: page.path,
-            name: page.name,
-            text: page.text,
-            rev: page.rev,
-            syncRev: resolvedSyncRev,
-            contentRev: page.rev,
-            updatedAt: existing?.updatedAt ?? Date(),
-            updatedLabel: existing?.updatedLabel,
-            snippet: existing?.snippet,
-            bodyLoaded: true
-        )
-        scheduleCoalescedPersist()
     }
 
     public func queueUpload(filename: String, mimeType: String = "application/pdf", data: Data) throws -> PendingUpload {
@@ -375,23 +316,35 @@ public actor OfflineWorkspaceStore {
         return try? Data(contentsOf: fileURL)
     }
 
-    public func completeUpload(id: String, uploadedDocument: TonaDocument) throws {
+    public func completeUpload(
+        id: String,
+        uploadedDocument: TonaDocument,
+        expectedStoreGeneration: UInt64? = nil
+    ) throws {
         ensureLoaded()
+        guard matchesStoreGeneration(expectedStoreGeneration) else { return }
         if let item = state.pendingUploads.first(where: { $0.id == id }) {
             let fileURL = uploadsDirectoryURL.appendingPathComponent(item.localFileName)
             try? FileManager.default.removeItem(at: fileURL)
         }
         state.pendingUploads.removeAll { $0.id == id }
-        if let idx = state.documents.firstIndex(where: { $0.id == uploadedDocument.id }) {
-            state.documents[idx] = uploadedDocument
-        } else {
-            state.documents.insert(uploadedDocument, at: 0)
+        if !uploadedDocument.isLocalScope {
+            if let idx = state.documents.firstIndex(where: { $0.id == uploadedDocument.id }) {
+                state.documents[idx] = uploadedDocument
+            } else {
+                state.documents.insert(uploadedDocument, at: 0)
+            }
         }
         try persist()
     }
 
-    public func recordUploadFailure(id: String, message: String) throws {
+    public func recordUploadFailure(
+        id: String,
+        message: String,
+        expectedStoreGeneration: UInt64? = nil
+    ) throws {
         ensureLoaded()
+        guard matchesStoreGeneration(expectedStoreGeneration) else { return }
         if let idx = state.pendingUploads.firstIndex(where: { $0.id == id }) {
             state.pendingUploads[idx].attempts += 1
             state.pendingUploads[idx].lastError = message

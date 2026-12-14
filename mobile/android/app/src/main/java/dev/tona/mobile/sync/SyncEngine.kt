@@ -23,14 +23,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
-interface SyncTransport {
-    suspend fun pushSync(clientId: String, ops: List<SyncOperation>): SyncPushResponse
-
-    suspend fun pullSync(since: Long, epoch: String = ""): SyncDeltaResponse
-
-    suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem
-}
-
 class SyncEngine(
     private val store: OfflineWorkspaceStore,
     private val connectivity: ConnectivityObserver,
@@ -56,10 +48,12 @@ class SyncEngine(
     private val _snapshot = MutableStateFlow(WorkspaceSnapshot())
     val snapshot: StateFlow<WorkspaceSnapshot> = _snapshot.asStateFlow()
 
-    private val _status = MutableStateFlow(buildStatus(_snapshot.value, connectivity.isOnline.value))
+    private val _status = MutableStateFlow(buildSyncStatus(_snapshot.value, connectivity.isOnline.value, syncing = false))
     val status: StateFlow<SyncStatus> = _status.asStateFlow()
 
     suspend fun ensureLoaded(): WorkspaceSnapshot = stateMutex.withLock { ensureLoadedLocked() }
+
+    fun currentTransportGeneration(): Long = transportGeneration.get()
 
     fun attachTransport(syncTransport: SyncTransport?) {
         transport = syncTransport
@@ -92,7 +86,7 @@ class SyncEngine(
         loaded = true
         val empty = WorkspaceSnapshot()
         _snapshot.value = empty
-        _status.value = buildStatus(empty, connectivity.isOnline.value)
+        _status.value = buildSyncStatus(empty, connectivity.isOnline.value, syncing)
     }
 
     suspend fun seedWorkspace(
@@ -113,25 +107,32 @@ class SyncEngine(
         notes: List<NoteItem>,
         documents: List<DocumentItem>,
         chats: List<ChatThread>,
-    ) = mutateSnapshot(durable = false) { cur ->
-        SyncMutations.mergeRemoteSnapshot(cur, todos, notes, documents, chats, clockMs()) to Unit
+        expectedGeneration: Long? = null,
+    ): Boolean = mutateIfGeneration(expectedGeneration) { cur ->
+        SyncMutations.mergeRemoteSnapshot(cur, todos, notes, documents, chats, clockMs())
     }
 
-    suspend fun updateCachedNote(note: NoteItem) = mutateSnapshot(durable = false) { cur ->
-        val pendingPaths = cur.outbox.filter { it.kind == SyncOpKind.NOTE_SAVE }.map { it.entityId }.toSet()
-        val updated = SyncMerge.mergeNotes(cur.notes, listOf(CachedNote.fromNoteItem(note, clockMs())), pendingPaths)
-        cur.copy(notes = updated) to Unit
-    }
+    suspend fun updateCachedNote(note: NoteItem, expectedGeneration: Long? = null): Boolean =
+        mutateIfGeneration(expectedGeneration) { cur ->
+            val pendingPaths = cur.outbox.filter { it.kind == SyncOpKind.NOTE_SAVE }.map { it.entityId }.toSet()
+            val updated = SyncMerge.mergeNotes(cur.notes, listOf(CachedNote.fromNoteItem(note, clockMs())), pendingPaths)
+            cur.copy(notes = updated)
+        }
 
-    suspend fun updateCachedDocument(doc: DocumentItem) = mutateSnapshot(durable = false) { cur ->
-        val updated = SyncMerge.upsertDocument(cur.documents, CachedDocument.fromDocumentItem(doc))
-        cur.copy(documents = updated) to Unit
-    }
+    suspend fun updateCachedDocument(doc: DocumentItem, expectedGeneration: Long? = null): Boolean =
+        mutateIfGeneration(expectedGeneration) { it.copy(documents = SyncMerge.upsertDocument(it.documents, CachedDocument.fromDocumentItem(doc))) }
 
-    suspend fun upsertCachedChat(chat: ChatThread) = mutateSnapshot(durable = false) { cur ->
-        val updated = SyncMerge.upsertChat(cur.chats, CachedChat.fromChatThread(chat))
-        cur.copy(chats = updated) to Unit
-    }
+    suspend fun upsertCachedChat(chat: ChatThread, expectedGeneration: Long? = null): Boolean =
+        mutateIfGeneration(expectedGeneration) { it.copy(chats = SyncMerge.upsertChat(it.chats, CachedChat.fromChatThread(chat))) }
+
+    suspend fun evictCachedDocument(docId: String, expectedGeneration: Long? = null): Boolean =
+        mutateIfGeneration(expectedGeneration) { it.copy(documents = it.documents.filterNot { d -> d.id == docId }) }
+
+    suspend fun evictCachedNote(pathOrId: String, expectedGeneration: Long? = null): Boolean =
+        mutateIfGeneration(expectedGeneration) { it.copy(notes = it.notes.filterNot { n -> n.path == pathOrId || n.id == pathOrId }) }
+
+    suspend fun evictCachedChat(chatId: String, expectedGeneration: Long? = null): Boolean =
+        mutateIfGeneration(expectedGeneration) { it.copy(chats = it.chats.filterNot { c -> c.id == chatId }) }
 
     suspend fun upsertTodo(title: String, bucket: String, due: String, listName: String): TodoItem =
         mutateSnapshot { cur -> SyncMutations.upsertTodo(cur, title, bucket, due, listName, clockMs()) }
@@ -211,9 +212,10 @@ class SyncEngine(
             val now = clockMs()
             mutateForSync(gen, durable = true) { cur -> cur.copy(lastSyncEpochMs = now) to Unit }
             syncing = false
-            val next = buildStatus(
+            val next = buildSyncStatus(
                 snap = _snapshot.value,
                 online = connectivity.isOnline.value,
+                syncing = false,
                 conflicts = if (isCurrentGeneration(gen)) conflicts else emptyList(),
                 rejected = _status.value.rejectedNotices,
             )
@@ -430,6 +432,17 @@ class SyncEngine(
         return _snapshot.value
     }
 
+    private suspend fun mutateIfGeneration(
+        expectedGeneration: Long?,
+        transform: (WorkspaceSnapshot) -> WorkspaceSnapshot,
+    ): Boolean = stateMutex.withLock {
+        if (expectedGeneration != null && expectedGeneration != transportGeneration.get()) {
+            return@withLock false
+        }
+        applyMutationLocked(durable = false) { cur -> transform(cur) to Unit }
+        true
+    }
+
     private suspend fun <T> mutateSnapshot(
         durable: Boolean = true,
         transform: (WorkspaceSnapshot) -> Pair<WorkspaceSnapshot, T>,
@@ -456,37 +469,14 @@ class SyncEngine(
 
     fun refreshStatus(): SyncStatus {
         val cur = _status.value
-        val next = buildStatus(_snapshot.value, connectivity.isOnline.value, cur.conflictCopies, cur.rejectedNotices)
+        val next = buildSyncStatus(_snapshot.value, connectivity.isOnline.value, syncing, cur.conflictCopies, cur.rejectedNotices)
         _status.value = next
         return next
     }
 
     private fun refreshStatusLocked(snap: WorkspaceSnapshot) {
         val cur = _status.value
-        _status.value = buildStatus(snap, connectivity.isOnline.value, cur.conflictCopies, cur.rejectedNotices)
-    }
-
-    private fun buildStatus(
-        snap: WorkspaceSnapshot,
-        online: Boolean,
-        conflicts: List<String> = emptyList(),
-        rejected: List<String> = emptyList(),
-    ): SyncStatus {
-        val total = snap.outbox.size + snap.pendingUploads.size
-        val phase = when {
-            !online -> SyncPhase.Offline(total)
-            syncing -> SyncPhase.Syncing
-            else -> SyncPhase.Synced
-        }
-        return SyncStatus(
-            isOnline = online,
-            pendingCount = snap.outbox.size,
-            pendingUploadsCount = snap.pendingUploads.size,
-            lastSyncEpochMs = snap.lastSyncEpochMs,
-            phase = phase,
-            conflictCopies = conflicts,
-            rejectedNotices = rejected,
-        )
+        _status.value = buildSyncStatus(snap, connectivity.isOnline.value, syncing, cur.conflictCopies, cur.rejectedNotices)
     }
 
     companion object {

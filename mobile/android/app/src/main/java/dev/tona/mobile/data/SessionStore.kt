@@ -26,7 +26,16 @@ data class StoredSession(
     val transport: String,
     val deviceToken: String? = null,
     val deviceId: String? = null,
-)
+) {
+    internal fun matchesIdentity(expectedBaseUrl: String, expectedDeviceId: String?): Boolean {
+        val normalizedSelf = baseUrl.trim().trimEnd('/')
+        val normalizedExpected = expectedBaseUrl.trim().trimEnd('/')
+        if (!normalizedSelf.equals(normalizedExpected, ignoreCase = true)) {
+            return false
+        }
+        return deviceId == expectedDeviceId
+    }
+}
 
 internal data class SessionBootstrap(
     val session: StoredSession?,
@@ -121,15 +130,24 @@ class SessionStore private constructor(
 
     suspend fun clearSessionAsync() = withContext(ioDispatcher) { clearSession() }
 
+    suspend fun clearSessionIfMatchingAsync(
+        expectedBaseUrl: String,
+        expectedDeviceId: String?,
+    ): Boolean = withContext(ioDispatcher) {
+        clearSessionIfMatching(expectedBaseUrl, expectedDeviceId)
+    }
+
     suspend fun saveLanguageAsync(language: AppLanguage) = withContext(ioDispatcher) { saveLanguage(language) }
 
     suspend fun saveThemeAsync(theme: AppThemeMode) = withContext(ioDispatcher) { saveTheme(theme) }
 
     suspend fun setBiometricEnabledAsync(enabled: Boolean) = withContext(ioDispatcher) { setBiometricEnabled(enabled) }
 
-    fun loadSession(): StoredSession? {
+    fun loadSession(): StoredSession? = synchronized(storageLock) { loadSessionLocked() }
+
+    private fun loadSessionLocked(): StoredSession? {
         inMemorySession?.let { return it }
-        ensureSecureStorage()
+        ensureSecureStorageLocked()
         val prefs = resolvedSecurePrefs ?: return null
         val activeCipher = resolvedCipher ?: return null
         val envelope = readEnvelopeOrClear(prefs) ?: return null
@@ -158,9 +176,13 @@ class SessionStore private constructor(
      * Encrypts and persists the session when Android Keystore is available; returns `false` if
      * Keystore is unavailable or encryption fails, keeping the session in memory only.
      */
-    fun saveSession(session: StoredSession): Boolean {
+    fun saveSession(session: StoredSession): Boolean = synchronized(storageLock) {
+        saveSessionLocked(session)
+    }
+
+    private fun saveSessionLocked(session: StoredSession): Boolean {
         inMemorySession = session
-        ensureSecureStorage()
+        ensureSecureStorageLocked()
         val prefs = resolvedSecurePrefs ?: return false
         val activeCipher = resolvedCipher ?: return false
         val envelope = activeCipher.encrypt(encodeSession(session), SESSION_AAD) ?: return false
@@ -171,9 +193,11 @@ class SessionStore private constructor(
         return true
     }
 
-    fun clearSession() {
+    fun clearSession() = synchronized(storageLock) { clearSessionLocked() }
+
+    private fun clearSessionLocked() {
         inMemorySession = null
-        ensureSecureStorage()
+        ensureSecureStorageLocked()
         val prefs = resolvedSecurePrefs
         if (prefs != null) {
             prefs.edit().clear().apply()
@@ -185,6 +209,34 @@ class SessionStore private constructor(
             runCatching { File(ctx.dataDir, "shared_prefs/$SECURE_PREFS_NAME.xml").delete() }
         }
     }
+
+    fun matchesSession(expectedBaseUrl: String, expectedDeviceId: String?): Boolean = synchronized(storageLock) {
+        val current = loadSessionLocked() ?: return@synchronized false
+        current.matchesIdentity(expectedBaseUrl, expectedDeviceId)
+    }
+
+    fun saveSessionIfMatching(
+        updated: StoredSession,
+        expectedBaseUrl: String,
+        expectedDeviceId: String?,
+    ): Boolean = synchronized(storageLock) {
+        val current = loadSessionLocked() ?: return@synchronized false
+        if (!current.matchesIdentity(expectedBaseUrl, expectedDeviceId)) {
+            return@synchronized false
+        }
+        saveSessionLocked(updated)
+        true
+    }
+
+    fun clearSessionIfMatching(expectedBaseUrl: String, expectedDeviceId: String?): Boolean =
+        synchronized(storageLock) {
+            val current = loadSessionLocked() ?: return@synchronized false
+            if (!current.matchesIdentity(expectedBaseUrl, expectedDeviceId)) {
+                return@synchronized false
+            }
+            clearSessionLocked()
+            true
+        }
 
     fun isBiometricEnabled(): Boolean = uiPrefs().getBoolean(KEY_BIOMETRIC, false)
 
@@ -222,17 +274,19 @@ class SessionStore private constructor(
 
     private fun ensureSecureStorage() {
         if (secureInitialized) return
-        synchronized(storageLock) {
-            if (secureInitialized) return
-            val ctx = appContext ?: run {
-                secureInitialized = true
-                return
-            }
-            val opened = openSecureStorage(ctx)
-            resolvedSecurePrefs = opened?.first
-            resolvedCipher = opened?.second
+        synchronized(storageLock) { ensureSecureStorageLocked() }
+    }
+
+    private fun ensureSecureStorageLocked() {
+        if (secureInitialized) return
+        val ctx = appContext ?: run {
             secureInitialized = true
+            return
         }
+        val opened = openSecureStorage(ctx)
+        resolvedSecurePrefs = opened?.first
+        resolvedCipher = opened?.second
+        secureInitialized = true
     }
 
     private fun readEnvelopeOrClear(prefs: SharedPreferences): String? {

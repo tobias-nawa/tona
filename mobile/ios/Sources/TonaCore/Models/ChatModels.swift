@@ -9,18 +9,27 @@ public struct ChatMeta: Codable, Equatable, Hashable, Identifiable, Sendable {
     public let created: Date
     public var updated: Date
     public var deleted: Bool?
+    public var scope: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, created, updated, deleted
+        case id, title, created, updated, deleted, scope
         case updatedAt = "updated_at"
     }
 
-    public init(id: String, title: String, created: Date = Date(), updated: Date = Date(), deleted: Bool? = nil) {
+    public init(
+        id: String,
+        title: String,
+        created: Date = Date(),
+        updated: Date = Date(),
+        deleted: Bool? = nil,
+        scope: String? = nil
+    ) {
         self.id = id
         self.title = title
         self.created = created
         self.updated = updated
         self.deleted = deleted
+        self.scope = scope
     }
 
     public init(from decoder: Decoder) throws {
@@ -33,6 +42,7 @@ public struct ChatMeta: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.updated = decodedUpdated
         self.created = (try? container.decodeIfPresent(Date.self, forKey: .created)) ?? decodedUpdated
         self.deleted = try container.decodeIfPresent(Bool.self, forKey: .deleted)
+        self.scope = try container.decodeIfPresent(String.self, forKey: .scope)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -42,10 +52,15 @@ public struct ChatMeta: Codable, Equatable, Hashable, Identifiable, Sendable {
         try container.encode(created, forKey: .created)
         try container.encode(updated, forKey: .updated)
         try container.encodeIfPresent(deleted, forKey: .deleted)
+        try container.encodeIfPresent(scope, forKey: .scope)
     }
 
     public var isDeleted: Bool {
         deleted == true
+    }
+
+    public var isLocalScope: Bool {
+        scope?.lowercased() == "local"
     }
 }
 
@@ -77,6 +92,10 @@ public struct ChatAttachment: Codable, Equatable, Hashable, Sendable {
         self.sourceID = sourceID
         self.scope = scope
     }
+
+    public var isLocalScope: Bool {
+        scope?.lowercased() == "local"
+    }
 }
 
 public struct Citation: Codable, Equatable, Hashable, Identifiable, Sendable {
@@ -84,12 +103,18 @@ public struct Citation: Codable, Equatable, Hashable, Identifiable, Sendable {
     public let id: String
     public let title: String
     public let page: Int?
+    public let scope: String?
 
-    public init(kind: String, id: String, title: String, page: Int? = nil) {
+    public init(kind: String, id: String, title: String, page: Int? = nil, scope: String? = nil) {
         self.kind = kind
         self.id = id
         self.title = title
         self.page = page
+        self.scope = scope
+    }
+
+    public var isLocalScope: Bool {
+        scope?.lowercased() == "local"
     }
 
     public var displayLabel: String {
@@ -157,9 +182,10 @@ public struct ChatMessage: Codable, Equatable, Hashable, Identifiable, Sendable 
     public var citations: [Citation]?
     public var time: Date
     public var stopped: Bool?
+    public var scope: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, role, content, reasoning, attachments, ran, sources, citations, time, stopped
+        case id, role, content, reasoning, attachments, ran, sources, citations, time, stopped, scope
     }
 
     public init(
@@ -168,7 +194,8 @@ public struct ChatMessage: Codable, Equatable, Hashable, Identifiable, Sendable 
         content: String,
         attachments: [ChatAttachment]? = nil,
         citations: [Citation]? = nil,
-        time: Date = Date()
+        time: Date = Date(),
+        scope: String? = nil
     ) {
         self.id = id
         self.role = role
@@ -180,6 +207,24 @@ public struct ChatMessage: Codable, Equatable, Hashable, Identifiable, Sendable 
         self.citations = citations
         self.time = time
         self.stopped = nil
+        self.scope = scope
+    }
+
+    public var isLocalScope: Bool {
+        scope?.lowercased() == "local"
+    }
+
+    public func filteringLocalScope() -> ChatMessage {
+        var copy = self
+        if let attachments = copy.attachments {
+            let shared = attachments.filter { !$0.isLocalScope }
+            copy.attachments = shared.isEmpty ? nil : shared
+        }
+        if let citations = copy.citations {
+            let shared = citations.filter { !$0.isLocalScope }
+            copy.citations = shared.isEmpty ? nil : shared
+        }
+        return copy
     }
 
     /// Deterministic FNV-1a 64-bit fallback ID stable across process launches when server JSON omits `id`.
@@ -219,6 +264,7 @@ public struct ChatMessage: Codable, Equatable, Hashable, Identifiable, Sendable 
         self.citations = try container.decodeIfPresent([Citation].self, forKey: .citations)
         self.time = decodedTime
         self.stopped = try container.decodeIfPresent(Bool.self, forKey: .stopped)
+        self.scope = try container.decodeIfPresent(String.self, forKey: .scope)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -233,6 +279,7 @@ public struct ChatMessage: Codable, Equatable, Hashable, Identifiable, Sendable 
         try container.encodeIfPresent(citations, forKey: .citations)
         try container.encode(time, forKey: .time)
         try container.encodeIfPresent(stopped, forKey: .stopped)
+        try container.encodeIfPresent(scope, forKey: .scope)
     }
 }
 
@@ -242,23 +289,38 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     public let created: Date
     public var updated: Date
     public var messages: [ChatMessage]
+    public var scope: String?
 
     public init(
         id: String,
         title: String,
         created: Date = Date(),
         updated: Date = Date(),
-        messages: [ChatMessage] = []
+        messages: [ChatMessage] = [],
+        scope: String? = nil
     ) {
         self.id = id
         self.title = title
         self.created = created
         self.updated = updated
         self.messages = messages
+        self.scope = scope
+    }
+
+    public var isLocalScope: Bool {
+        scope?.lowercased() == "local"
+    }
+
+    public func filteringLocalScope() -> ChatDetail {
+        var copy = self
+        copy.messages = messages
+            .filter { !$0.isLocalScope }
+            .map { $0.filteringLocalScope() }
+        return copy
     }
 
     public var meta: ChatMeta {
-        ChatMeta(id: id, title: title, created: created, updated: updated)
+        ChatMeta(id: id, title: title, created: created, updated: updated, scope: scope)
     }
 }
 

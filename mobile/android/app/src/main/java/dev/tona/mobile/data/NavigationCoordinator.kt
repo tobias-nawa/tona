@@ -53,12 +53,22 @@ internal class NavigationCoordinator(
         host.state.update { it.copy(activeChatId = chatId, activeTab = MainTab.CHAT) }
         val activeClient = host.client ?: return
         if (!syncEngine.isOnline()) return
+        val gen = host.sessionGeneration
+        val syncGen = syncEngine.currentTransportGeneration()
         detailJob?.cancel()
         detailJob = host.launchSession {
             suspendRunCatching { activeClient.getChat(chatId) }.onSuccess { full ->
-                syncEngine.upsertCachedChat(full)
+                if (!host.isCurrentSession(gen, activeClient)) return@onSuccess
+                syncEngine.upsertCachedChat(full, expectedGeneration = syncGen)
                 host.state.update { cur ->
-                    cur.copy(chats = cur.chats.map { if (it.id == full.id) full else it })
+                    if (!host.isCurrentSession(gen, activeClient)) cur else cur.copy(chats = cur.chats.map { if (it.id == full.id) full else it })
+                }
+            }.onFailure { err ->
+                if (err is LocalScopeExcludedException && host.isCurrentSession(gen, activeClient)) {
+                    syncEngine.evictCachedChat(chatId, expectedGeneration = syncGen)
+                    host.state.update { cur ->
+                        if (!host.isCurrentSession(gen, activeClient)) cur else TonaStateReducers.evictChat(cur, chatId)
+                    }
                 }
             }
         }
@@ -85,6 +95,7 @@ internal class NavigationCoordinator(
         val id = docId ?: return
         val activeClient = host.client ?: return
         if (!syncEngine.isOnline()) return
+        val gen = host.sessionGeneration
         detailJob?.cancel()
         detailJob = host.launchSession {
             coroutineScope {
@@ -93,7 +104,7 @@ internal class NavigationCoordinator(
                 }
                 launch {
                     val bytes = suspendRunCatching { activeClient.fetchDocumentPreview(id) }.getOrNull()
-                    if (bytes != null && host.state.value.activeDocId == id) {
+                    if (bytes != null && host.isCurrentSession(gen, activeClient) && host.state.value.activeDocId == id) {
                         host.docPreview.value = DocumentPreviewData(docId = id, page = 1, bytes = bytes)
                     }
                 }

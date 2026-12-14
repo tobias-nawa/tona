@@ -107,9 +107,15 @@ internal class SyncCoordinator(
     fun refreshFromServer() {
         val activeClient = host.client ?: return
         if (!syncEngine.isOnline()) return
+        val gen = host.sessionGeneration
         refreshJob?.cancel()
         refreshJob = host.launchSession {
-            TonaRemoteActions.fetchRemoteSnapshot(activeClient, syncEngine, host.state)
+            TonaRemoteActions.fetchRemoteSnapshot(
+                activeClient = activeClient,
+                syncEngine = syncEngine,
+                state = host.state,
+                isSessionCurrent = { host.isCurrentSession(gen, activeClient) },
+            )
         }
     }
 

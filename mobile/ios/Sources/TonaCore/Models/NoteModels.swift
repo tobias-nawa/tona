@@ -37,7 +37,7 @@ public struct NoteNode: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 
     public func flattenedPages() -> [NoteNode] {
-        if scope == "local" {
+        if scope?.lowercased() == "local" {
             return []
         }
         var result: [NoteNode] = []
@@ -58,18 +58,31 @@ public struct NotePage: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var text: String
     public var rev: String
     public var syncRev: Int64?
+    public var scope: String?
 
     enum CodingKeys: String, CodingKey {
-        case path, name, text, rev
+        case path, name, text, rev, scope
         case syncRev = "sync_rev"
     }
 
-    public init(path: String, name: String, text: String, rev: String = "1", syncRev: Int64? = nil) {
+    public init(
+        path: String,
+        name: String,
+        text: String,
+        rev: String = "1",
+        syncRev: Int64? = nil,
+        scope: String? = nil
+    ) {
         self.path = path
         self.name = name
         self.text = text
         self.rev = rev
         self.syncRev = syncRev
+        self.scope = scope
+    }
+
+    public var isLocalScope: Bool {
+        scope?.lowercased() == "local"
     }
 
     public static func stripLineFragment(_ ref: String) -> String {
@@ -135,6 +148,7 @@ public struct SearchHit: Codable, Equatable, Hashable, Identifiable, Sendable {
     public let page: Int?
     public let snippet: String
     public let score: Double
+    public let scope: String?
 
     public init(
         kind: String,
@@ -142,7 +156,8 @@ public struct SearchHit: Codable, Equatable, Hashable, Identifiable, Sendable {
         title: String,
         snippet: String = "",
         page: Int? = nil,
-        score: Double = 1.0
+        score: Double = 1.0,
+        scope: String? = nil
     ) {
         self.kind = kind
         self.src = src
@@ -151,6 +166,11 @@ public struct SearchHit: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.page = page
         self.snippet = snippet
         self.score = score
+        self.scope = scope
+    }
+
+    public var isLocalScope: Bool {
+        scope?.lowercased() == "local"
     }
 }
 

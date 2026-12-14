@@ -194,6 +194,11 @@ public final class AppState: ObservableObject {
     }
 
     public func enterOfflineDemo() async {
+        if let outgoingHTTP = auth.client as? TonaHTTPClient {
+            outgoingHTTP.detach()
+        }
+        workspaceVM.invalidateSession()
+        chatVM.invalidateSession()
         await sync.stopReachabilityMonitoring()
         await sync.attachTransport(nil)
         await sync.resetManualOffline()
@@ -241,12 +246,20 @@ public final class AppState: ObservableObject {
         guard let outcome = await auth.pair(
             rawURL: rawURL,
             serverName: serverName,
-            offlineStore: offlineStore
+            offlineStore: offlineStore,
+            beforeCommit: { [weak self] in
+                guard let self else { return }
+                if let outgoingHTTP = self.auth.client as? TonaHTTPClient {
+                    outgoingHTTP.detach()
+                }
+                self.workspaceVM.invalidateSession()
+                self.chatVM.invalidateSession()
+                await self.sync.stopReachabilityMonitoring()
+                await self.sync.attachTransport(nil)
+            }
         ) else {
             return
         }
-        workspaceVM.invalidateSession()
-        await sync.attachTransport(nil)
         await sync.resetManualOffline()
         sync.resetCompatibility()
         switchClient(to: outcome.client, isDemo: false)
@@ -268,7 +281,10 @@ public final class AppState: ObservableObject {
         let outgoingClient = auth.client
         if let outgoingHTTP = outgoingClient as? TonaHTTPClient {
             outgoingHTTP.setOnAuthRevoked(nil)
+            outgoingHTTP.detach(invalidateSession: false)
         }
+        workspaceVM.invalidateSession()
+        chatVM.invalidateSession()
         let wasDemoMode = isDemoMode
         let wasReachable = isHostReachable
         await sync.stopReachabilityMonitoring()
@@ -358,8 +374,12 @@ public final class AppState: ObservableObject {
     }
 
     private func handleAuthRevoked() async {
+        if let outgoingHTTP = auth.client as? TonaHTTPClient {
+            outgoingHTTP.detach()
+        }
         auth.showOnboarding = true
         workspaceVM.invalidateSession()
+        chatVM.invalidateSession()
         await sync.stopReachabilityMonitoring()
         await sync.attachTransport(nil)
         await sync.resetManualOffline()

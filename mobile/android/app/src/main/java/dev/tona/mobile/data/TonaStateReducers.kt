@@ -161,6 +161,88 @@ internal object TonaStateReducers {
         return if (missing && stale) state.copy(activeNoteId = null) else state
     }
 
+    fun evictDocument(state: TonaUiState, docId: String): TonaUiState = state.copy(
+        documents = state.documents.filterNot { it.id == docId },
+        activeDocId = if (state.activeDocId == docId) null else state.activeDocId,
+    )
+
+    fun evictNote(state: TonaUiState, note: NoteItem): TonaUiState = state.copy(
+        notes = state.notes.filterNot { it.id == note.id || it.path == note.path },
+        activeNoteId = if (state.activeNoteId == note.id || state.activeNoteId == note.path) null else state.activeNoteId,
+    )
+
+    fun evictChat(state: TonaUiState, chatId: String): TonaUiState = state.copy(
+        chats = state.chats.filterNot { it.id == chatId },
+        activeChatId = if (state.activeChatId == chatId) null else state.activeChatId,
+    )
+
+    fun mergeDocumentDetail(existing: DocumentItem, detailed: DocumentItem): DocumentItem = existing.copy(
+        title = detailed.title.ifBlank { existing.title },
+        filename = detailed.filename.ifBlank { existing.filename },
+        folder = detailed.folder.ifBlank { existing.folder },
+        date = detailed.date.ifBlank { existing.date },
+        amount = detailed.amount.ifBlank { existing.amount },
+        pages = if (detailed.pages > 0) detailed.pages else existing.pages,
+        summary = detailed.summary.ifBlank { existing.summary },
+        lineItems = detailed.lineItems.ifEmpty { existing.lineItems },
+    )
+
+    fun mergeSnapshotIntoUiState(
+        cur: TonaUiState,
+        snap: dev.tona.mobile.sync.WorkspaceSnapshot,
+        syncEngine: SyncEngine,
+    ): TonaUiState {
+        val authoritative = snap.syncCursor > 0L || snap.lastSyncEpochMs > 0L
+        val todos = syncEngine.visibleTodos()
+        val notes = syncEngine.visibleNotes()
+        val docs = syncEngine.visibleDocuments()
+        val chats = syncEngine.visibleChats()
+        val nextChats = if (authoritative) {
+            mergeChatsPreservingDetails(cur.chats, chats, cur.isStreaming, cur.activeChatId)
+        } else {
+            cur.chats
+        }
+        val nextActiveChatId = if (authoritative) {
+            resolveActiveChatId(cur.activeChatId, nextChats, cur.isStreaming)
+        } else {
+            cur.activeChatId
+        }
+        return cur.copy(
+            todos = if (authoritative || todos.isNotEmpty() || snap.todos.isNotEmpty()) todos else cur.todos,
+            notes = if (authoritative || notes.isNotEmpty() || snap.notes.isNotEmpty()) notes else cur.notes,
+            documents = if (authoritative || docs.isNotEmpty() || snap.documents.isNotEmpty()) docs else cur.documents,
+            chats = nextChats,
+            activeChatId = nextActiveChatId,
+            pendingUploads = snap.pendingUploads,
+        )
+    }
+
+    fun mergeChatsPreservingDetails(
+        existing: List<ChatThread>,
+        incoming: List<ChatThread>,
+        isStreaming: Boolean = false,
+        activeChatId: String? = null,
+    ): List<ChatThread> {
+        val existingById = existing.associateBy { it.id }
+        val merged = incoming.map { snapChat ->
+            val prev = existingById[snapChat.id] ?: return@map snapChat
+            val keepPrevMessages = prev.messages.any { it.streaming } ||
+                (prev.messages.isNotEmpty() && (snapChat.messages.isEmpty() || prev.messages.size >= snapChat.messages.size))
+            snapChat.copy(
+                title = snapChat.title.ifBlank { prev.title },
+                group = snapChat.group.ifBlank { prev.group },
+                updated = snapChat.updated.ifBlank { prev.updated },
+                messages = if (keepPrevMessages) prev.messages else snapChat.messages,
+                widgets = snapChat.widgets.ifEmpty { prev.widgets },
+            )
+        }
+        if (isStreaming && activeChatId != null && merged.none { it.id == activeChatId }) {
+            val active = existingById[activeChatId]
+            if (active != null) return listOf(active) + merged
+        }
+        return merged
+    }
+
     fun resolveActiveChatId(
         currentActiveId: String?,
         refreshedChats: List<ChatThread>,
