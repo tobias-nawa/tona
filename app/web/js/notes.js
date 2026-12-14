@@ -37,10 +37,7 @@ export class Notes {
     this.versionHistory = new NotesHistory({
       settle: () => this.settle(),
       refreshVersions: () => this.versions(),
-      exitEdit: () => {
-        this.editing = false;
-        this.mode();
-      },
+      exitEdit: () => { this.editing = false; this.mode(); },
       renderSnapshot: (text) => this.renderPageView(text),
       onRestore: (v) => this.restoreVersion(v),
       onExit: () => this.page && this.renderPageView(this.page.text),
@@ -193,6 +190,8 @@ export class Notes {
     if (answer === "discard") {
       this.dirty = false;
       this.editing = false;
+      $("note-editor").value = this.page ? this.page.text : "";
+      this.mode();
       return true;
     }
     return false;

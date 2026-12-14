@@ -18,6 +18,31 @@ function platformLabel(platform) {
   return PLATFORM_BRANDS[platform] || t("settings.device_platform_other", null, "Device");
 }
 
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fallback below when clipboard permission is unavailable on plain HTTP.
+    }
+  }
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.className = "sr";
+  area.setAttribute("readonly", "");
+  document.body.append(area);
+  area.select?.();
+  let ok = false;
+  try {
+    ok = typeof document.execCommand === "function" && Boolean(document.execCommand("copy"));
+  } catch {
+    ok = false;
+  }
+  area.remove();
+  return ok;
+}
+
 function buildQRSVG(modules) {
   const size = Array.isArray(modules) ? modules.length : 0;
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -289,7 +314,10 @@ export class DevicesPanel {
     }
     const btn = $("devices-qr-copy");
     try {
-      await navigator.clipboard?.writeText(this.pairURL);
+      this.setError("");
+      if (!(await copyTextToClipboard(this.pairURL))) {
+        throw new Error("copy_failed");
+      }
       if (btn) {
         btn.textContent = t("common.copied", null, "Copied");
         clearTimeout(this.copyTimer);

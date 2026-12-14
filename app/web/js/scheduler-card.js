@@ -62,6 +62,10 @@ export function mountCodingGuard(chat, state, info) {
     onAnswer: () => {
       card.remove();
       chat.dropUnsentUserNode(state);
+      if (chat.controller || chat.starting || chat.compacting) {
+        chat.queue?.push({ content: state.promptContent, attachments: state.promptAttachments, opts: { force: true } });
+        return;
+      }
       chat.sendContent(state.promptContent, state.promptAttachments, { force: true });
     },
     onCancel: () => {

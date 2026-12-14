@@ -290,10 +290,13 @@ export class NotesHistory {
 
   close(restoreView = true, nextPath = null) {
     const wasActive = this.active;
+    const pathChanged = nextPath !== null && nextPath !== this.pagePath;
     this.active = false;
     this.showDiff = false;
-    this.reqSeq += 1;
-    if (nextPath !== null && nextPath !== this.pagePath) {
+    if (wasActive || pathChanged || nextPath === null) {
+      this.reqSeq += 1;
+    }
+    if (pathChanged) {
       this.pagePath = nextPath;
       this.cache.clear();
     }

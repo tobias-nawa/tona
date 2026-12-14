@@ -135,8 +135,10 @@ export class ChatView {
     }
   }
 
+  isBusy() { return Boolean(this.controller || this.starting || this.compacting); }
+
   sendNow() {
-    if (!this.queue.hasItems()) return;
+    if (!this.queue.hasItems() || this.starting || this.compacting) return;
     if (this.controller) {
       this.sendQueuedNow = true;
       this.abortedByUser = false;
@@ -144,7 +146,7 @@ export class ChatView {
       return;
     }
     const next = this.queue.shift();
-    if (next) this.sendContent(next.content, next.attachments);
+    if (next) this.sendContent(next.content, next.attachments, next.opts);
   }
 
   cancelQueued() {
@@ -247,7 +249,7 @@ export class ChatView {
   }
 
   async regenerate() {
-    if ((!this.lastUserPrompt && this.lastUserAttachments.length === 0) || this.controller || this.starting) return;
+    if ((!this.lastUserPrompt && this.lastUserAttachments.length === 0) || this.isBusy()) return;
     await this.sendContent(this.lastUserPrompt, this.lastUserAttachments);
   }
 
@@ -257,7 +259,7 @@ export class ChatView {
     const attachments = this.attach.take();
     this.input.value = "";
     this.grow();
-    if (this.controller || this.starting || this.compacting) {
+    if (this.isBusy()) {
       this.queue.push({ content, attachments });
       return;
     }
@@ -385,7 +387,7 @@ export class ChatView {
     }
     if (sendNow || !manualStop) {
       const next = this.queue.shift();
-      if (next) await this.sendContent(next.content, next.attachments);
+      if (next) await this.sendContent(next.content, next.attachments, next.opts);
     }
   }
 

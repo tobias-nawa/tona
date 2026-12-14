@@ -196,6 +196,13 @@ function selectTabWithContent(name) {
 
 function restoreView() {
   shell.restoreView(selectTabWithContent, screen);
+  if ($("app")?.dataset.section === "scheduled") {
+    if (scheduled.filter === "batch") {
+      batchJobs.setPaneVisible(true);
+    } else if (scheduled.listDirty) {
+      scheduled.renderList();
+    }
+  }
 }
 
 function openKindTarget(kind, id) {
@@ -442,6 +449,7 @@ async function start() {
   new Search((hit) => openKindTarget(hit.kind, hit.src), {
     onOpenView: () => activateOverlay("search", { remember: true, keepCanvas: true }),
     onCloseView: restoreView,
+    router,
   });
   wireDialogs({
     api, view, list, shell,
