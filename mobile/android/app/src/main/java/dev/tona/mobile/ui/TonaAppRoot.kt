@@ -123,11 +123,20 @@ private fun AppContentRouter(
     var showVoiceSheet by rememberSaveable { mutableStateOf(false) }
     var showDocZoom by rememberSaveable { mutableStateOf(false) }
 
-    BackHandler(enabled = showQrScanner || showDocScanner || showDocZoom || showVoiceSheet) {
+    val overlayBlocked = state.showOnboarding || state.authRevoked
+    LaunchedEffect(state.showOnboarding, state.authRevoked) {
+        if (state.showOnboarding || state.authRevoked) {
+            showDocScanner = false
+            showVoiceSheet = false
+            showDocZoom = false
+        }
+    }
+
+    BackHandler(enabled = showQrScanner || (!overlayBlocked && (showDocScanner || showDocZoom || showVoiceSheet))) {
         when {
-            showVoiceSheet -> showVoiceSheet = false
-            showDocZoom -> showDocZoom = false
-            showDocScanner -> showDocScanner = false
+            !overlayBlocked && showVoiceSheet -> showVoiceSheet = false
+            !overlayBlocked && showDocZoom -> showDocZoom = false
+            !overlayBlocked && showDocScanner -> showDocScanner = false
             showQrScanner -> showQrScanner = false
         }
     }
@@ -138,11 +147,18 @@ private fun AppContentRouter(
             onSimulateDemo = { showQrScanner = false; viewModel.enterOfflineDemo() },
             onCancel = { showQrScanner = false },
         )
-        showDocScanner -> DocumentScannerScreen(
+        state.showOnboarding -> OnboardingScreen(
+            state = state,
+            onSelectLanguage = viewModel::setLanguage,
+            onOpenQrScanner = { showQrScanner = true },
+            onPairServer = { url, name -> viewModel.pairWithUrl(url, name) },
+            onEnterOfflineDemo = viewModel::enterOfflineDemo,
+        )
+        showDocScanner && !state.authRevoked -> DocumentScannerScreen(
             onSaveScan = { name, bytes -> showDocScanner = false; viewModel.uploadCapturedDocument(name, bytes) },
             onCancel = { showDocScanner = false },
         )
-        showDocZoom && state.activeDocument != null -> {
+        showDocZoom && !state.authRevoked && state.activeDocument != null -> {
             val activeDoc = state.activeDocument!!
             val preview by viewModel.docPreview.collectAsStateWithLifecycle()
             DocumentZoomViewer(
@@ -151,13 +167,6 @@ private fun AppContentRouter(
                 onClose = { showDocZoom = false },
             )
         }
-        state.showOnboarding -> OnboardingScreen(
-            state = state,
-            onSelectLanguage = viewModel::setLanguage,
-            onOpenQrScanner = { showQrScanner = true },
-            onPairServer = { url, name -> viewModel.pairWithUrl(url, name) },
-            onEnterOfflineDemo = viewModel::enterOfflineDemo,
-        )
         else -> AdaptiveMainShell(
             state = state,
             viewModel = viewModel,
@@ -171,7 +180,7 @@ private fun AppContentRouter(
         )
     }
 
-    if (showVoiceSheet) {
+    if (showVoiceSheet && !overlayBlocked) {
         ModalBottomSheet(
             onDismissRequest = { showVoiceSheet = false },
             containerColor = TonaTheme.colors.sheet,

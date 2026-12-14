@@ -10,6 +10,7 @@ public struct TodoDetailView: View {
     @State private var lastSavedTitle: String
     @State private var newStepText = ""
     @State private var askText = ""
+    @State private var sessionGeneration: UInt64?
 
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var workspaceVM: WorkspaceViewModel
@@ -57,8 +58,9 @@ public struct TodoDetailView: View {
                     stepsSection(palette: palette)
 
                     Button(role: .destructive) {
+                        let capturedGen = sessionGeneration ?? workspaceVM.currentSessionGeneration
                         Task {
-                            await workspaceVM.deleteTodo(id: item.id)
+                            await workspaceVM.deleteTodo(id: item.id, expectedSessionGeneration: capturedGen)
                             dismiss()
                         }
                     } label: {
@@ -88,8 +90,13 @@ public struct TodoDetailView: View {
                     let trimmed = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
                     let pendingTitle = (!trimmed.isEmpty && trimmed != lastSavedTitle) ? trimmed : nil
                     let request = TodoUpdateRequest(title: pendingTitle, done: !item.done)
+                    let capturedGen = sessionGeneration ?? workspaceVM.currentSessionGeneration
                     Task {
-                        if let updated = await workspaceVM.updateTodo(id: item.id, request: request) {
+                        if let updated = await workspaceVM.updateTodo(
+                            id: item.id,
+                            request: request,
+                            expectedSessionGeneration: capturedGen
+                        ) {
                             item = updated
                             lastSavedTitle = updated.title
                         }
@@ -98,6 +105,11 @@ public struct TodoDetailView: View {
                 .font(TonaFont.subheadline(weight: .medium))
                 .foregroundStyle(palette.accent)
                 .accessibilityIdentifier("todo.detail.doneButton")
+            }
+        }
+        .onAppear {
+            if sessionGeneration == nil {
+                sessionGeneration = workspaceVM.currentSessionGeneration
             }
         }
         .onDisappear {
@@ -305,6 +317,11 @@ public struct TodoDetailView: View {
     private func saveTitle(normalizeField: Bool = true) {
         let trimmed = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != lastSavedTitle else { return }
+        guard !appState.showOnboarding,
+              let capturedGen = sessionGeneration,
+              workspaceVM.currentSessionGeneration == capturedGen else {
+            return
+        }
         if normalizeField {
             item.title = trimmed
         }
@@ -312,7 +329,11 @@ public struct TodoDetailView: View {
         let todoID = item.id
         let vm = workspaceVM
         Task {
-            _ = await vm.updateTodo(id: todoID, request: TodoUpdateRequest(title: trimmed))
+            _ = await vm.updateTodo(
+                id: todoID,
+                request: TodoUpdateRequest(title: trimmed),
+                expectedSessionGeneration: capturedGen
+            )
         }
     }
 
@@ -325,8 +346,14 @@ public struct TodoDetailView: View {
     }
 
     private func saveSubtasks() {
+        let capturedGen = sessionGeneration ?? workspaceVM.currentSessionGeneration
+        guard !appState.showOnboarding, workspaceVM.currentSessionGeneration == capturedGen else { return }
         Task {
-            _ = await workspaceVM.updateTodo(id: item.id, request: TodoUpdateRequest(subtasks: item.subtasks))
+            _ = await workspaceVM.updateTodo(
+                id: item.id,
+                request: TodoUpdateRequest(subtasks: item.subtasks),
+                expectedSessionGeneration: capturedGen
+            )
         }
     }
 

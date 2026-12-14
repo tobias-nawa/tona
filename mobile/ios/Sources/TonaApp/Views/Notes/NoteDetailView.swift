@@ -23,6 +23,7 @@ public struct NoteDetailView: View {
     @State private var isBodyLoaded = false
     @State private var activePath: String
     @State private var loadGeneration = UUID()
+    @State private var editSessionGeneration: UInt64?
     @State private var saveTask: Task<Void, Never>?
     @State private var reloadTask: Task<Void, Never>?
     @State private var editTask: Task<Void, Never>?
@@ -235,8 +236,10 @@ public struct NoteDetailView: View {
         cancelPendingTasks()
         let generation = UUID()
         let expectedPath = notePath
+        let sessionGen = workspaceVM.currentSessionGeneration
         loadGeneration = generation
         activePath = expectedPath
+        editSessionGeneration = sessionGen
         showHistory = false
         isEditing = false
         isBodyLoaded = false
@@ -271,6 +274,12 @@ public struct NoteDetailView: View {
         guard isEditing, isBodyLoaded, let outgoingPage = page, bodyText != editBaselineText else {
             return
         }
+        guard !appState.showOnboarding,
+              let capturedSessionGen = editSessionGeneration,
+              workspaceVM.currentSessionGeneration == capturedSessionGen else {
+            if exitEditing { isEditing = false }
+            return
+        }
         let generation = loadGeneration
         let expectedPath = activePath
         let pathToSave = outgoingPage.path
@@ -289,7 +298,8 @@ public struct NoteDetailView: View {
                 name: nameToSave,
                 text: textToSave,
                 rev: revToSave,
-                syncRev: syncRevToSave
+                syncRev: syncRevToSave,
+                expectedSessionGeneration: capturedSessionGen
             )
             if !exitEditing, !Task.isCancelled, isCurrent(generation, path: expectedPath),
                let saved, page?.path == pathToSave {
@@ -359,6 +369,8 @@ public struct NoteDetailView: View {
             }
             return
         }
+        let capturedSessionGen = editSessionGeneration ?? workspaceVM.currentSessionGeneration
+        guard !appState.showOnboarding, workspaceVM.currentSessionGeneration == capturedSessionGen else { return }
         let generation = loadGeneration
         let expectedPath = activePath
         let currentName = page?.name ?? expectedPath
@@ -385,7 +397,8 @@ public struct NoteDetailView: View {
                 name: currentName,
                 text: textToSave,
                 rev: currentRev,
-                syncRev: currentSyncRev
+                syncRev: currentSyncRev,
+                expectedSessionGeneration: capturedSessionGen
             ) else {
                 guard !Task.isCancelled, isCurrent(generation, path: expectedPath) else { return }
                 let needsFetch = await workspaceVM.noteNeedsRemoteFetch(path: pathToSave)
@@ -477,6 +490,7 @@ public struct NoteDetailView: View {
                 bodyText = currentText
             }
             editBaselineText = bodyText
+            editSessionGeneration = workspaceVM.currentSessionGeneration
             isEditing = true
         }
     }

@@ -392,7 +392,7 @@ public actor SyncEngine {
         recentUploadedDocuments[id] = document
     }
 
-    private func finishLocalMutation() async {
+    internal func finishLocalMutation() async {
         await broadcastSnapshot()
         if isOnline {
             _ = await syncNow()

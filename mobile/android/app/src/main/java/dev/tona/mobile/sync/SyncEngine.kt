@@ -73,6 +73,7 @@ class SyncEngine(
     }
 
     fun isOnline(): Boolean = connectivity.isOnline.value
+    fun hasTransport(): Boolean = transport != null
 
     fun dismissConflictNotices() {
         _status.update { it.copy(conflictCopies = emptyList()) }

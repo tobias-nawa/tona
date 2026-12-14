@@ -11,6 +11,7 @@ public struct DocumentsView: View {
 
     @State private var navigationPath: [TonaDocument] = []
     @State private var showScanner = false
+    @State private var scanSessionGeneration: UInt64?
 
     public init() {}
 
@@ -65,6 +66,7 @@ public struct DocumentsView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        scanSessionGeneration = workspaceVM.currentSessionGeneration
                         showScanner = true
                     } label: {
                         Label(appState.t("docs.scan"), systemImage: "doc.viewfinder")
@@ -77,13 +79,21 @@ public struct DocumentsView: View {
                 DocumentScannerView(
                     onCompletedPDF: { pdfData in
                         showScanner = false
+                        let capturedGen = scanSessionGeneration ?? workspaceVM.currentSessionGeneration
+                        guard !appState.showOnboarding, workspaceVM.currentSessionGeneration == capturedGen else {
+                            return
+                        }
                         Task {
                             let result = await workspaceVM.uploadScannedDocument(
                                 filename: "scan.pdf",
                                 pdfData: pdfData,
                                 isOnline: appState.isHostReachable,
-                                isDemoMode: appState.isDemoMode
+                                isDemoMode: appState.isDemoMode,
+                                expectedSessionGeneration: capturedGen
                             )
+                            guard !appState.showOnboarding, workspaceVM.currentSessionGeneration == capturedGen else {
+                                return
+                            }
                             if let doc = result.document {
                                 appState.showToast(appState.t("docs.savedToast", args: ["folder": doc.folder]))
                                 navigationPath = [doc]
@@ -96,6 +106,11 @@ public struct DocumentsView: View {
                     },
                     onCancel: { showScanner = false }
                 )
+            }
+            .onChange(of: appState.showOnboarding) { _, onboarding in
+                if onboarding {
+                    showScanner = false
+                }
             }
             .onChange(of: appState.pendingDocumentID) { _, newID in
                 openPendingDocument(id: newID)

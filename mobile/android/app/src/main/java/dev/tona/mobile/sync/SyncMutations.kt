@@ -111,28 +111,29 @@ internal object SyncMutations {
     }
 
     fun patchTodo(cur: WorkspaceSnapshot, item: TodoItem, now: Long): Pair<WorkspaceSnapshot, TodoItem> {
-        val existing = cur.todos.firstOrNull { it.id == item.id }
+        val existing = cur.todos.firstOrNull { it.id == item.id && it.deletedAt == null }
+            ?: return cur to item
         val normalizedBucket = SyncMerge.normalizeDueBucket(item.bucket)
-        val existingNormalizedBucket = existing?.let { SyncMerge.normalizeDueBucket(it.bucket) }
-        val clocks = (existing?.fieldClocks ?: item.fieldClocks).toMutableMap()
-        val titleChanged = existing == null || existing.title != item.title
-        val doneChanged = existing == null || existing.done != item.done
+        val existingNormalizedBucket = SyncMerge.normalizeDueBucket(existing.bucket)
+        val clocks = existing.fieldClocks.toMutableMap()
+        val titleChanged = existing.title != item.title
+        val doneChanged = existing.done != item.done
         val resolvedDue = if (normalizedBucket == "none") "" else item.due
-        val dueChanged = existing == null || existing.due != resolvedDue || existingNormalizedBucket != normalizedBucket
-        val listChanged = existing == null || existing.listName != item.listName
-        val stepsChanged = existing == null || existing.steps.map { it.text to it.done } != item.steps.map { it.text to it.done }
+        val dueChanged = existing.due != resolvedDue || existingNormalizedBucket != normalizedBucket
+        val listChanged = existing.listName != item.listName
+        val stepsChanged = existing.steps.map { it.text to it.done } != item.steps.map { it.text to it.done }
         if (titleChanged) clocks["title"] = now
         if (doneChanged) clocks["done"] = now
         if (dueChanged) clocks["due_date"] = now
         if (listChanged) clocks["list_name"] = now
         if (stepsChanged) clocks["subtasks"] = now
-        val effectiveBucket = if (existing == null || dueChanged) normalizedBucket else existing.bucket
+        val effectiveBucket = if (dueChanged) normalizedBucket else existing.bucket
         val cached = CachedTodo.fromTodoItem(item.copy(bucket = effectiveBucket, due = resolvedDue)).copy(
-            sortKey = existing?.sortKey ?: item.sortKey,
+            sortKey = existing.sortKey,
             fieldClocks = clocks,
         )
         val payload = SyncMerge.todoPatchPayload(existing, cached)
-        if (existing != null && payload.isEmpty()) {
+        if (payload.isEmpty()) {
             val isPending = cur.outbox.any { it.entityId == existing.id && it.kind.startsWith("todo.") }
             return cur to existing.toTodoItem(pendingSync = isPending)
         }
@@ -446,7 +447,7 @@ internal object SyncMutations {
     }
 
     fun deleteTodo(cur: WorkspaceSnapshot, id: String, now: Long): Pair<WorkspaceSnapshot, Unit> {
-        val existing = cur.todos.firstOrNull { it.id == id } ?: return cur to Unit
+        val existing = cur.todos.firstOrNull { it.id == id && it.deletedAt == null } ?: return cur to Unit
         val tombstoned = existing.copy(
             deletedAt = now,
             fieldClocks = existing.fieldClocks + ("deleted_at" to now),

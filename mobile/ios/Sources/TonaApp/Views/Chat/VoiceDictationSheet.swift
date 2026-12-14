@@ -90,6 +90,12 @@ public struct VoiceDictationSheet: View {
                 recorder.cancel()
             }
         }
+        .onChange(of: appState.showOnboarding) { _, onboarding in
+            if onboarding {
+                cancelAndCleanup()
+                dismiss()
+            }
+        }
         .onDisappear {
             cancelAndCleanup()
         }

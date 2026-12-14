@@ -77,10 +77,18 @@ fun NoteDetailScreen(
     var editBaselineBody by rememberSaveable(note.id) { mutableStateOf("") }
     val latestNoteRef = remember(note.id) { mutableStateOf(note) }.apply { value = note }
     val latestMaxIdxRef = remember(note.id) { mutableIntStateOf(maxIdx) }.apply { intValue = maxIdx }
+    val openedServerUrl = remember(note.id) { viewModel.state.value.server.baseUrl }
+    val openedOfflineDemo = remember(note.id) { viewModel.state.value.offlineDemo }
     val commitGuard = remember(note.id) { AtomicBoolean(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     fun commitPendingEdit(exitEditing: Boolean = true) {
+        val uiState = viewModel.state.value
+        val sessionChanged = uiState.showOnboarding ||
+            uiState.authRevoked ||
+            uiState.server.baseUrl != openedServerUrl ||
+            uiState.offlineDemo != openedOfflineDemo
+        if (sessionChanged || uiState.notes.none { it.id == latestNoteRef.value.id }) return
         val bodyToSave = draftBody
         if (!editing || bodyToSave == editBaselineBody) return
         if (exitEditing && !commitGuard.compareAndSet(false, true)) return
