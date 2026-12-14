@@ -203,6 +203,29 @@ def test_scrub_windows_paths_and_json():
     assert json.loads(rendered)["limits"]["env"]["TONA_MODEL"] == r"~\models\m.gguf"
 
 
+def test_scrub_delimiters_outside_home_and_mixed_case_windows():
+    text = (
+        "`TONA_DIR=/mnt/tobias` and '/mnt/tobias' and [\"/var/tobias\"] "
+        "and (/opt/tobias), /srv/tobias;\n/data/tobias\n/srv/tobias_extra"
+    )
+    out = hw.scrub(text, home="/home/tobias", user="tobias")
+    assert out == (
+        "`TONA_DIR=/mnt/<user>` and '/mnt/<user>' and [\"/var/<user>\"] "
+        "and (/opt/<user>), /srv/<user>;\n/data/<user>\n/srv/tobias_extra"
+    )
+    rep = json.loads(json.dumps(REPORT))
+    rep["limits"]["env"] = {"TONA_DIR": "/mnt/tobias"}
+    md = hw.render_markdown(rep, home="/home/tobias", user="tobias")
+    js = hw.render_json(rep, home="/home/tobias", user="tobias")
+    assert "tobias" not in md and "`TONA_DIR=/mnt/<user>`" in md
+    assert "tobias" not in js and json.loads(js)["limits"]["env"]["TONA_DIR"] == "/mnt/<user>"
+
+    win_text = r'C:\Users\Tobias\work\m.gguf "C:\\Users\\TOBIAS\\x" C:/Users/Tobias/y D:\data\Tobias'
+    win_out = hw.scrub(win_text, home=r"C:\Users\tobias", user="tobias")
+    assert "tobias" not in win_out.lower()
+    assert win_out == r'~\work\m.gguf "~\\x" ~/y D:\data\<user>'
+
+
 def test_win32_parsers():
     import hw_win32
 

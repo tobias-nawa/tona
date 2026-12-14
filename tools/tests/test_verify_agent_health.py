@@ -257,7 +257,7 @@ def test_spawn_stop_and_cli_modes(monkeypatch) -> None:
         return FakeResp(b'{"ready": true}')
 
     monkeypatch.setattr(vah.time, "sleep", lambda _s: None)
-    monkeypatch.setattr(vah.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(vah, "_open_url", fake_urlopen)
     monkeypatch.setattr(vah.subprocess, "Popen", lambda *_a, **_k: FakeProc())
     ns = SimpleNamespace(
         spawn_server="/bin/tona-server", model="m.gguf", mtp="a.gguf", dflash="", ctx=4096, timeout=5.0
@@ -270,7 +270,7 @@ def test_spawn_stop_and_cli_modes(monkeypatch) -> None:
         vah.spawn_tona_server(ns, {})  # type: ignore[arg-type]
 
     monkeypatch.setattr(vah.subprocess, "Popen", lambda *_a, **_k: FakeProc())
-    monkeypatch.setattr(vah.urllib.request, "urlopen", lambda *_a, **_k: FakeResp(b'{"ready": false}'))
+    monkeypatch.setattr(vah, "_open_url", lambda *_a, **_k: FakeResp(b'{"ready": false}'))
     ns_to = SimpleNamespace(spawn_server="/bin/tona-server", model="m.gguf", mtp="", dflash="", ctx=4096, timeout=-1.0)
     with pytest.raises(RuntimeError, match="timed out"):
         vah.spawn_tona_server(ns_to, {})  # type: ignore[arg-type]

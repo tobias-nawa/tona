@@ -146,7 +146,7 @@ def fake_api(monkeypatch, outcome):
             raise outcome
         return Response(outcome)
 
-    monkeypatch.setattr(pr_text.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(pr_text, "_open_url", urlopen)
 
 
 def accepted(title="feat: add x (#3)", association="NONE"):

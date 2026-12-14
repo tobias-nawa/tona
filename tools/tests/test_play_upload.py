@@ -53,7 +53,7 @@ def test_upload_bundle_happy_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
             return _FakeResponse({"id": "edit-42"})
         raise AssertionError(f"unexpected URL {req.full_url}")
 
-    monkeypatch.setattr(play.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(play, "_open_url", fake_urlopen)
     bearer = "test-token"
     result = play.upload_bundle(
         package="com.tobiasnawa.tona.mobile",
@@ -99,7 +99,7 @@ def test_upload_bundle_deletes_edit_on_track_failure(tmp_path: Path, monkeypatch
             return _FakeResponse({})
         raise AssertionError(f"unexpected call {req.get_method()} {req.full_url}")
 
-    monkeypatch.setattr(play.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(play, "_open_url", fake_urlopen)
     with pytest.raises(play.PlayApiError, match="HTTP 403"):
         play.upload_bundle("com.tobiasnawa.tona.mobile", aab, "secret-token")
     assert methods[-1][0] == "DELETE"
