@@ -1,8 +1,9 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Tests for backup remove, extractor split, and agent tool context rules in tools/gates/go_safety.py."""
+"""Tests for backup remove, extractor split, agent tool context, and atomic source scoping rules in go_safety.py."""
 
 import go_safety
+from common import repo_root
 
 
 def test_rule_g_flags_discarded_backup_remove():
@@ -248,3 +249,154 @@ def test_rule_i_allows_used_context_method_values_signatures_tests_and_other_pac
     ]
     for path, src in clean_cases:
         assert go_safety.check_file(path, src) == [], f"unexpected violation for {path}"
+
+
+def test_rule_j_flags_non_atomic_sources_add_and_set_scope():
+    cases = [
+        (
+            "package server\nfunc (s *api) export(chatID string) error {\n"
+            '\tsrc, err := s.cfg.Sources.Add("chart.png", sources.Uploaded, "origin", r)\n'
+            "\tif err != nil { return err }\n"
+            "\t_, err = s.cfg.Sources.SetScope(src.ID, sources.ScopeLocal, chatID)\n"
+            "\treturn err\n}\n",
+            "Sources.Add(...)",
+        ),
+        (
+            "package server\nfunc export(chatID string) {\n"
+            '\tsrc, _ := Sources.Add("a.png", sources.Uploaded, "origin", r)\n'
+            "\t_, _ = Sources.SetScope(src.ID, sources.ScopeLocal, chatID)\n}\n",
+            "Sources.Add(...)",
+        ),
+        (
+            "package server\nfunc (s *api) upload(ctx context.Context, chatID string) {\n"
+            '\tsrc, _ := s.cfg.Sources.AddContext(ctx, "a.png", sources.Uploaded, "origin", body)\n'
+            "\t_, _ = s.cfg.Sources.SetScope(src.ID, sources.ScopeLocal, chatID)\n}\n",
+            "Sources.AddContext(...)",
+        ),
+        (
+            "package server\nfunc (s *api) export(chatID string) {\n"
+            "\tstore := s.cfg.Sources\n"
+            '\tsrc, _ := s.cfg.Sources.Add("a.png", sources.Uploaded, "origin", r)\n'
+            "\t_, _ = store.SetScope(src.ID, sources.ScopeLocal, chatID)\n}\n",
+            "Sources.Add(...)",
+        ),
+        (
+            "package server\nfunc (s *api) routes(mux *http.ServeMux) {\n"
+            '\tmux.HandleFunc("/up", func(w http.ResponseWriter, r *http.Request) {\n'
+            '\t\tsrc, _ := s.cfg.Sources.Add("a.png", sources.Uploaded, "origin", buf)\n'
+            '\t\t_, _ = s.cfg.Sources.SetScope(src.ID, sources.ScopeLocal, "c1")\n'
+            "\t})\n}\n",
+            "Sources.Add(...)",
+        ),
+        (
+            "package server\nfunc (s *api) asyncScope(chatID string) {\n"
+            '\tsrc, _ := s.cfg.Sources.Add("a.png", sources.Uploaded, "origin", buf)\n'
+            "\tgo func() { _, _ = s.cfg.Sources.SetScope(src.ID, sources.ScopeLocal, chatID) }()\n}\n",
+            "Sources.Add(...)",
+        ),
+    ]
+    for src, expected in cases:
+        problems = go_safety.check_file("app/internal/server/canvas_charts.go", src)
+        assert len(problems) == 1, f"expected 1 violation for:\n{src}\ngot: {problems}"
+        assert expected in problems[0]
+        assert "Sources.AddScoped" in problems[0]
+
+
+def test_rule_j_allows_atomic_add_scoped_separate_funcs_comments_tests_and_other_dirs():
+    clean_cases = [
+        (
+            "app/internal/server/canvas_charts.go",
+            (
+                "package server\nfunc (s *api) export(chatID string) error {\n"
+                '\t_, err := s.cfg.Sources.AddScoped("chart.png", sources.Uploaded, "origin", r, '
+                "sources.ScopeLocal, chatID)\n"
+                "\treturn err\n}\n"
+            ),
+        ),
+        (
+            "app/internal/server/sources.go",
+            (
+                "package server\n"
+                "func (s *api) addIt() {\n"
+                '\t_, _ = s.cfg.Sources.Add("a.txt", sources.Uploaded, "origin", buf)\n}\n'
+                "func (s *api) scopeIt(id, chatID string) {\n"
+                "\t_, _ = s.cfg.Sources.SetScope(id, sources.ScopeLocal, chatID)\n}\n"
+            ),
+        ),
+        (
+            "app/internal/server/routes.go",
+            (
+                "package server\nfunc (s *api) register(mux *http.ServeMux) {\n"
+                '\tmux.HandleFunc("/add", func(w http.ResponseWriter, r *http.Request) {\n'
+                '\t\t_, _ = s.cfg.Sources.Add("a.txt", sources.Uploaded, "origin", buf)\n'
+                "\t})\n"
+                '\tmux.HandleFunc("/scope", func(w http.ResponseWriter, r *http.Request) {\n'
+                '\t\t_, _ = s.cfg.Sources.SetScope("id", sources.ScopeLocal, "c1")\n'
+                "\t})\n}\n"
+            ),
+        ),
+        (
+            "app/internal/server/sources.go",
+            (
+                "package server\nfunc (s *api) addOnly() {\n"
+                '\t_, _ = s.cfg.Sources.Add("a.txt", sources.Uploaded, "origin", buf)\n'
+                "\t// s.cfg.Sources.SetScope(id, sources.ScopeLocal, chatID)\n"
+                '\tconst note = "s.cfg.Sources.SetScope(id, local, c)"\n}\n'
+            ),
+        ),
+        (
+            "app/internal/server/canvas.go",
+            (
+                "package server\nfunc (s *api) insertNote(id string) {\n"
+                '\t_, _ = s.cfg.Canvas.Add(id, "you", "chart", "T", content, "")\n'
+                '\t_, _ = s.cfg.Notes.SetScope("path.md", "local")\n}\n'
+            ),
+        ),
+        (
+            "app/internal/server/canvas_charts_test.go",
+            (
+                "package server\nfunc TestX(t *testing.T) {\n"
+                '\tsrc, _ := f.Sources.Add("a.png", sources.Uploaded, "origin", buf)\n'
+                '\t_, _ = f.Sources.SetScope(src.ID, sources.ScopeLocal, "c1")\n}\n'
+            ),
+        ),
+        (
+            "app/internal/server/sub/helper.go",
+            (
+                "package sub\nfunc f() {\n"
+                '\tsrc, _ := s.Sources.Add("a.png", sources.Uploaded, "origin", buf)\n'
+                '\t_, _ = s.Sources.SetScope(src.ID, sources.ScopeLocal, "c1")\n}\n'
+            ),
+        ),
+        (
+            "app/internal/sources/scope.go",
+            (
+                "package sources\nfunc f() {\n"
+                '\tsrc, _ := s.Sources.Add("a.png", Uploaded, "origin", buf)\n'
+                '\t_, _ = s.Sources.SetScope(src.ID, ScopeLocal, "c1")\n}\n'
+            ),
+        ),
+    ]
+    for path, src in clean_cases:
+        assert go_safety.check_file(path, src) == [], f"unexpected violation for {path}"
+
+
+def test_rule_j_live_canvas_charts_passes_and_non_atomic_mutation_fails():
+    rel = "app/internal/server/canvas_charts.go"
+    src = (repo_root() / rel).read_text(encoding="utf-8")
+    assert go_safety.check_file(rel, src) == []
+    needle = (
+        'src, err := s.cfg.Sources.AddScoped(chartSlug(wgt.Title)+".png", sources.Uploaded, '
+        '"Chart export", bytes.NewReader(pngBytes), scope, owner)'
+    )
+    assert needle in src
+    mutated = src.replace(
+        needle,
+        'src, err := s.cfg.Sources.Add(chartSlug(wgt.Title)+".png", sources.Uploaded, '
+        '"Chart export", bytes.NewReader(pngBytes))\n'
+        "\tif err == nil && local { _, err = s.cfg.Sources.SetScope(src.ID, scope, owner) }",
+    )
+    problems = go_safety.check_file(rel, mutated)
+    assert len(problems) == 1
+    assert "Sources.Add(...)" in problems[0]
+    assert "Sources.AddScoped" in problems[0]

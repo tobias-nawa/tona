@@ -33,6 +33,9 @@ Rules:
 9. Agent tool-handler context propagation (app/internal/agent/, non-test):
    Forbid RegisterFunc / MustRegisterFunc / NewToolHandler callbacks and ToolHandler Run methods from discarding
    or ignoring context.Context so local-scope taint and cancellation context reach every tool handler.
+10. Atomic local-scope source registration (app/internal/server/*.go, non-test):
+    Reject functions that call Sources.Add(...) or Sources.AddContext(...) together with .SetScope(...) in the
+    same function body; require atomic Sources.AddScoped(...) so local-scope files never appear shared.
 """
 
 import re
@@ -40,6 +43,7 @@ import sys
 
 from common import fail_if_empty, gate_files, repo_root, report
 from go_safety_agent import check_agent_tool_context
+from go_safety_scope import check_atomic_source_scope
 
 INTERNAL_PREFIX = "app/internal/"
 PARSE_PREFIX = "app/parse/"
@@ -441,6 +445,7 @@ def check_file(rel: str, source: str) -> list[str]:
         if rel.startswith(UNBOUNDED_SPLIT_PREFIXES):
             problems.extend(_check_unbounded_strings_split(rel, code))
         problems.extend(check_agent_tool_context(rel, code, _find_matching_delim, _find_func_body_brace))
+        problems.extend(check_atomic_source_scope(rel, code, _collect_checked_funcs, _blank_inner_spans))
         problems.extend(_check_sql_like_escape(rel, strings))
         problems.extend(_check_sql_sum_coalesce(rel, code, strings))
     return problems
@@ -462,7 +467,8 @@ def main(argv: list[str] | None = None) -> int:
         problems,
         len(files),
         "Fix Go safety findings (HTTP read deadlines, SQL LIKE ESCAPE, SQLite SUM coalesce, bounded JSON/splits, "
-        "context-bounded backup SQL, checked backup removes, scoped engine session IDs, and agent tool contexts).",
+        "context-bounded backup SQL, checked backup removes, scoped engine session IDs, agent tool contexts, and "
+        "atomic source scoping).",
     )
 
 

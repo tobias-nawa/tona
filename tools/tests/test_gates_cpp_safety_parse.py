@@ -1,0 +1,177 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
+"""Tests for Rule 6 (Windows parser AppContainer sandbox guard) in cpp_safety.py and cpp_safety_parse.py."""
+
+import cpp_safety as gate
+import pytest
+from common import repo_root
+
+WIN_PROC_REL = "engine/client/commands/ocr_parse_proc_win.h"
+POSIX_PROC_REL = "engine/client/commands/ocr_parse_proc.h"
+
+
+def test_rule6_passes_live_ocr_parse_proc_headers():
+    root = repo_root()
+    for rel in (POSIX_PROC_REL, WIN_PROC_REL):
+        src = (root / rel).read_text(encoding="utf-8")
+        assert gate.check_file(rel, src) == [], f"unexpected violation in live {rel}"
+
+
+@pytest.mark.parametrize(
+    ("needle", "replacement", "expected"),
+    [
+        ("EXTENDED_STARTUPINFO_PRESENT", "0", "EXTENDED_STARTUPINFO_PRESENT"),
+        (
+            "PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES",
+            "0",
+            "PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES",
+        ),
+        ("PROC_THREAD_ATTRIBUTE_HANDLE_LIST", "0", "PROC_THREAD_ATTRIBUTE_HANDLE_LIST"),
+        ("UpdateProcThreadAttribute", "other_proc_attr_fn", "UpdateProcThreadAttribute"),
+    ],
+)
+def test_rule6_flags_mutated_live_ocr_parse_proc_win(needle, replacement, expected):
+    src = (repo_root() / WIN_PROC_REL).read_text(encoding="utf-8")
+    assert needle in src
+    mutated = src.replace(needle, replacement)
+    problems = gate.check_file(WIN_PROC_REL, mutated)
+    assert len(problems) == 1
+    assert "CreateProcessW" in problems[0]
+    assert expected in problems[0]
+
+
+@pytest.mark.parametrize(
+    ("rel", "src", "expected_call", "expected_missing"),
+    [
+        (
+            WIN_PROC_REL,
+            "bool launch() {\n    return CreateProcessW(a, b, 0, 0, TRUE, CREATE_NO_WINDOW, 0, 0, &si, &pi);\n}\n",
+            "CreateProcessW",
+            (
+                "EXTENDED_STARTUPINFO_PRESENT",
+                "UpdateProcThreadAttribute",
+                "PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES",
+                "PROC_THREAD_ATTRIBUTE_HANDLE_LIST",
+            ),
+        ),
+        (
+            "engine/client/commands/ocr_parse_proc.cpp",
+            "bool launch() {\n    return CreateProcessA(a, b, 0, 0, TRUE, 0, 0, 0, &si, &pi);\n}\n",
+            "CreateProcessA",
+            ("EXTENDED_STARTUPINFO_PRESENT",),
+        ),
+        (
+            POSIX_PROC_REL,
+            "bool launch() {\n    return CreateProcess(a, b, 0, 0, TRUE, 0, 0, 0, &si, &pi);\n}\n",
+            "CreateProcess",
+            ("EXTENDED_STARTUPINFO_PRESENT",),
+        ),
+        (
+            WIN_PROC_REL,
+            (
+                "bool init() {\n"
+                "    UpdateProcThreadAttribute(l, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &sc, 8, 0, 0);\n"
+                "    UpdateProcThreadAttribute(l, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, hs, 8, 0, 0);\n"
+                "    return true;\n"
+                "}\n"
+                "bool safe_launch() {\n"
+                "    DWORD f = EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW;\n"
+                "    return CreateProcessW(a, b, 0, 0, TRUE, f, 0, 0, &si, &pi);\n"
+                "}\n"
+                "bool fallback_launch() {\n"
+                "    return CreateProcessW(a, b, 0, 0, TRUE, CREATE_NO_WINDOW, 0, 0, &si, &pi);\n"
+                "}\n"
+            ),
+            "CreateProcessW",
+            ("EXTENDED_STARTUPINFO_PRESENT",),
+        ),
+        (
+            WIN_PROC_REL,
+            (
+                "bool launch() {\n"
+                "    // UpdateProcThreadAttribute PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES\n"
+                '    const char* s = "PROC_THREAD_ATTRIBUTE_HANDLE_LIST EXTENDED_STARTUPINFO_PRESENT";\n'
+                "    return CreateProcessW(a, b, 0, 0, TRUE, 0, 0, 0, &si, &pi);\n"
+                "}\n"
+            ),
+            "CreateProcessW",
+            (
+                "EXTENDED_STARTUPINFO_PRESENT",
+                "UpdateProcThreadAttribute",
+                "PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES",
+                "PROC_THREAD_ATTRIBUTE_HANDLE_LIST",
+            ),
+        ),
+        (
+            WIN_PROC_REL,
+            "bool truncated() { CreateProcessW(a, b\n",
+            "CreateProcessW",
+            ("EXTENDED_STARTUPINFO_PRESENT",),
+        ),
+    ],
+)
+def test_rule6_flags_unsandboxed_parser_create_process(rel, src, expected_call, expected_missing):
+    problems = gate.check_file(rel, src)
+    assert len(problems) == 1
+    assert expected_call in problems[0]
+    for item in expected_missing:
+        assert item in problems[0]
+
+
+@pytest.mark.parametrize(
+    ("rel", "src"),
+    [
+        (
+            WIN_PROC_REL,
+            (
+                "bool launch() {\n"
+                "    UpdateProcThreadAttribute(l, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &sc, 8, 0, 0);\n"
+                "    UpdateProcThreadAttribute(l, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, hs, 8, 0, 0);\n"
+                "    return CreateProcessW(a, b, 0, 0, TRUE, EXTENDED_STARTUPINFO_PRESENT, 0, 0, &si, &pi);\n"
+                "}\n"
+            ),
+        ),
+        (
+            WIN_PROC_REL,
+            (
+                "bool launch() {\n"
+                "    // CreateProcessW(a, b, 0, 0, TRUE, 0, 0, 0, &si, &pi);\n"
+                '    const char* msg = "CreateProcessA(a, b)";\n'
+                "    return msg != nullptr;\n"
+                "}\n"
+            ),
+        ),
+        (
+            WIN_PROC_REL,
+            (
+                "std::string read_it(const char* p) {\n"
+                "    std::ifstream f(p);\n"
+                "    if (!f) return {};\n"
+                "    std::ostringstream oss;\n"
+                "    oss << f.rdbuf();\n"
+                "    return oss.str();\n"
+                "}\n"
+            ),
+        ),
+        (
+            "engine/client/commands/app_cmd_proc.h",
+            (
+                "int launch() {\n"
+                "    CreateProcessW(a, b, 0, 0, TRUE, CREATE_NO_WINDOW, 0, 0, &si, &pi);\n"
+                "    WaitForSingleObject(pi.hProcess, INFINITE);\n"
+                "    return 0;\n"
+                "}\n"
+            ),
+        ),
+        (
+            "engine/client/tests/test_ocr_parse_proc.cpp",
+            "void t() { CreateProcessW(a, b, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n",
+        ),
+        (
+            "engine/client/commands/test_ocr_parse_proc.cpp",
+            "void t() { CreateProcessW(a, b, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n",
+        ),
+    ],
+)
+def test_rule6_allows_sandboxed_comments_other_launchers_and_tests(rel, src):
+    assert gate.check_file(rel, src) == []

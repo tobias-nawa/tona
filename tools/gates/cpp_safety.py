@@ -24,6 +24,10 @@ Rules:
    type_error when the key exists with a different JSON type (check contains/find and type before extracting), and
    reject direct nlohmann::json::parse(...) / json::parse(...) calls (use depth-limited tona::safe_json_parse or
    tona::safe_json_parse_or_throw instead).
+6. Windows parser subprocess AppContainer sandbox guard (engine/client/commands/ocr_parse_proc*, non-test):
+   Every CreateProcessW / CreateProcessA call in the parser launcher must use EXTENDED_STARTUPINFO_PRESENT and
+   configure both PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES and PROC_THREAD_ATTRIBUTE_HANDLE_LIST via
+   UpdateProcThreadAttribute so tona-parse.exe never launches outside its AppContainer sandbox.
 """
 
 import re
@@ -40,6 +44,7 @@ from common import (
     report,
 )
 from cpp_safety_json import check_json_safety
+from cpp_safety_parse import PARSE_PROC_PREFIX, check_parse_proc_sandbox
 
 SCAN_SUFFIXES = (".h", ".hpp", ".c", ".cc", ".cpp", ".cu", ".hip", ".mm")
 SCAN_PREFIXES = ("engine/", "installer/")
@@ -427,7 +432,7 @@ def _check_win_ctrl_wait(rel: str, code: str, funcs: list[tuple[int, int]]) -> l
 
 
 def check_file(rel: str, source: str) -> list[str]:
-    """Check one C++ source file against all five C++ safety invariants."""
+    """Check one C++ source file against all six C++ safety invariants."""
     if not rel.startswith(SCAN_PREFIXES) or rel.startswith(EXCLUDED_PREFIXES) or _is_test_file(rel):
         return []
     code = strip_comments_and_strings(source)
@@ -438,11 +443,13 @@ def check_file(rel: str, source: str) -> list[str]:
         "istreambuf_iterator" in code
         or "rdbuf" in code
         or (rel.startswith(CLIENT_PREFIX) and "WaitForSingleObject" in code)
+        or (rel.startswith(PARSE_PROC_PREFIX) and "CreateProcess" in code)
     )
     if need_funcs:
         funcs = _find_func_spans(code)
         problems.extend(_check_ifstream_reads(rel, code, funcs))
         problems.extend(_check_win_ctrl_wait(rel, code, funcs))
+        problems.extend(check_parse_proc_sandbox(rel, code, funcs, _match_delim, _enclosing_span))
     return problems
 
 
@@ -460,7 +467,8 @@ def main(argv: list[str] | None = None) -> int:
     hint = (
         "Validate token/pos parity in snap_fits, avoid SetEnvironmentVariable*, throwing json::value(key, default), "
         "and direct json::parse(...), check std::ifstream/fstream state before istreambuf_iterator or << .rdbuf() "
-        "reads, and bracket interactive Windows child waits with SetConsoleCtrlHandler."
+        "reads, bracket interactive Windows child waits with SetConsoleCtrlHandler, and launch tona-parse.exe inside "
+        "its AppContainer sandbox."
     )
     return report("cpp-safety", problems, len(files), hint)
 
