@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Scheduled view, quick-add plain-words preview, edit dialog and in-app due/catch-up banners (#290).
 import { scheduledApi } from "./api.js";
-import { t } from "./i18n.js";
+import { onLocaleChange, t } from "./i18n.js";
 import { openRunHistoryDialog } from "./scheduled-approval.js";
 import { ScheduledNotifyBar, wireScheduledDrawer } from "./scheduled-notify.js";
 
@@ -56,6 +56,11 @@ export class Scheduled {
       },
     });
     this.wire();
+    onLocaleChange(() => {
+      this.renderBanners();
+      if ($("app")?.dataset.section === "scheduled" && this.filter !== "batch") this.renderList();
+      else this.listDirty = true;
+    });
   }
 
   wire() {

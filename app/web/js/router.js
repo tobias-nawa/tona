@@ -126,7 +126,11 @@ export class AppRouter {
   setSection(name) {
     const app = this.appEl();
     if (app) {
+      const prev = app.dataset.section || "";
       app.dataset.section = name;
+      if (prev !== name) {
+        this.bus.emit("section:change", { from: prev, to: name });
+      }
     }
   }
 

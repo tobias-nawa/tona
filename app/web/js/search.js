@@ -18,7 +18,7 @@ const DEBOUNCE_MS = 150;
 
 export class Search {
   // go(hit) opens the hit in its own area.
-  constructor(go, { onOpenView, onCloseView } = {}) {
+  constructor(go, { onOpenView, onCloseView, router } = {}) {
     this.go = go;
     this.onOpenView = onOpenView;
     this.onCloseView = onCloseView;
@@ -33,6 +33,16 @@ export class Search {
     this.results = $("search-results");
     this.count = $("search-count");
     this.wire();
+    router?.onNavigate?.((target) => {
+      if (target?.section !== "search") {
+        this.deactivate();
+      }
+    });
+    router?.on?.("section:change", ({ to } = {}) => {
+      if (to !== "search") {
+        this.deactivate();
+      }
+    });
     onLocaleChange(() => this.renderHits());
   }
 
@@ -49,7 +59,12 @@ export class Search {
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
         ev.preventDefault();
         this.open();
-      } else if (ev.key === "Escape" && this.active && !document.querySelector("dialog[open]")) {
+      } else if (
+        ev.key === "Escape" &&
+        this.active &&
+        $("app")?.dataset.section === "search" &&
+        !document.querySelector("dialog[open]")
+      ) {
         ev.preventDefault();
         this.close();
       }
@@ -89,18 +104,28 @@ export class Search {
     this.input.focus();
   }
 
+  deactivate() {
+    this.active = false;
+    clearTimeout(this.timer);
+    this.timer = null;
+    this.abort?.abort();
+    this.abort = null;
+  }
+
   close() {
     if (!this.active) {
       return;
     }
-    this.active = false;
-    this.abort?.abort();
+    this.deactivate();
     this.onCloseView?.();
   }
 
   typed() {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.run(), DEBOUNCE_MS);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.run();
+    }, DEBOUNCE_MS);
   }
 
   async run() {
@@ -110,13 +135,21 @@ export class Search {
       this.show([], "");
       return;
     }
-    this.abort = new AbortController();
+    const ac = new AbortController();
+    this.abort = ac;
     try {
-      const { hits } = await api.search(query, this.abort.signal);
+      const { hits } = await api.search(query, ac.signal);
+      if (ac.signal.aborted || this.abort !== ac) {
+        return;
+      }
       this.show(hits, query);
     } catch (err) {
-      if (err.name !== "AbortError") {
+      if (err.name !== "AbortError" && !ac.signal.aborted && this.abort === ac) {
         this.message(err.message);
+      }
+    } finally {
+      if (this.abort === ac) {
+        this.abort = null;
       }
     }
   }
@@ -222,8 +255,7 @@ export class Search {
   pick(i) {
     const hit = this.hits?.[i];
     if (hit) {
-      this.active = false;
-      this.abort?.abort();
+      this.deactivate();
       this.go(hit);
     }
   }

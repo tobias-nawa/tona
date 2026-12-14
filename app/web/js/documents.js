@@ -70,7 +70,11 @@ export class Documents {
 
   wire() {
     $("doc-add").addEventListener("click", () => $("doc-file-input").click());
-    $("doc-file-input").addEventListener("change", (ev) => this.handleFiles(ev.target.files));
+    $("doc-file-input").addEventListener("change", (ev) => {
+      const files = [...(ev.target.files || [])];
+      ev.target.value = "";
+      this.handleFiles(files);
+    });
     $("doc-export-ics").addEventListener("click", () => docsApi.exportICS().catch((err) => this.notice(err.message)));
     $("doc-filter-input").addEventListener("input", (ev) => {
       this.filter = ev.target.value;
@@ -152,9 +156,7 @@ export class Documents {
       return this._refreshing.then(() => (this._refreshQueued ? this.refresh() : undefined));
     }
     this._refreshQueued = false;
-    this._refreshing = this.doRefresh().finally(() => {
-      this._refreshing = null;
-    });
+    this._refreshing = this.doRefresh().finally(() => { this._refreshing = null; });
     return this._refreshing;
   }
 
@@ -445,11 +447,7 @@ export class Documents {
         lastDoc = res.document || lastDoc;
         autoAttached = Boolean(res.auto_attached);
       }
-      $("doc-file-input").value = "";
-      if (this.view === "reorganize") {
-        this.view = "all";
-        this.syncModeVisibility();
-      }
+      if (this.view === "reorganize") { this.view = "all"; this.syncModeVisibility(); }
       if (lastDoc?.folder) {
         const top = lastDoc.folder.split("/")[0];
         if (top) this.expanded.add(top);
