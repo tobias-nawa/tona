@@ -312,14 +312,16 @@
     },
     "documents_list": {
       "counts": {
-        "all": 1,
+        "all": 2,
         "attention": 0,
         "by_type": {
-          "Invoice": 1
+          "Invoice": 1,
+          "Other": 1
         },
         "deadlines": 1,
         "duplicates": 0,
         "folders": {
+          "Documents": 1,
           "Invoices": 1,
           "Invoices/Acme Cloud": 1
         },
@@ -358,9 +360,38 @@
           "updated_at": "2026-11-01T10:00:00Z",
           "version": 4,
           "version_count": 1
+        },
+        {
+          "amount": "",
+          "created_at": "2026-11-01T10:00:00Z",
+          "currency": "",
+          "deadline": "",
+          "doc_date": "",
+          "doc_type": "Other",
+          "file_ext": "pdf",
+          "folder": "Documents",
+          "has_preview": true,
+          "id": "doc_contract_local_001",
+          "mime": "application/pdf",
+          "orig_name": "local-secret-memo.pdf",
+          "page_count": 1,
+          "rel_path": "Documents/private-beacon-salary-memo.pdf",
+          "scope": "local",
+          "sender": "",
+          "sha256": "90026394356e1645fd40880deeca1422febe0fd0f5c6cd67704b2220d94d4dff",
+          "size_bytes": 48,
+          "state": "filed",
+          "summary": "Confidential local document.",
+          "tags": [],
+          "title": "Private Beacon Salary Memo",
+          "uncertain": [],
+          "updated_at": "2026-11-01T10:00:00Z",
+          "version": 2,
+          "version_count": 1
         }
       ],
       "folders": [
+        "Documents",
         "Invoices",
         "Invoices/Acme Cloud"
       ],
@@ -373,6 +404,19 @@
     "notes_tree": {
       "skipped": [],
       "tree": [
+        {
+          "children": [
+            {
+              "children": [],
+              "name": "Secret",
+              "path": "Private/Secret",
+              "scope": "local"
+            }
+          ],
+          "name": "Private",
+          "path": "Private",
+          "scope": "local"
+        },
         {
           "children": [
             {

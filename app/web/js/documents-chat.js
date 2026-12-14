@@ -79,6 +79,15 @@ export class DocumentsChat {
     if (btn) btn.disabled = on;
   }
 
+  async ensureChat(entry, doc, isLocalDoc) {
+    if (entry.chatId) return;
+    const chat = await api.createChat();
+    entry.chatId = chat.id;
+    if (!isLocalDoc) {
+      await api.rename(chat.id, doc.title || doc.orig_name || t("docs.chat_default_title")).catch(() => null);
+    }
+  }
+
   async submit() {
     const doc = this.cb.getDoc();
     const input = $("doc-chat-input");
@@ -105,12 +114,10 @@ export class DocumentsChat {
       }
     });
     try {
-      if (!entry.chatId) {
-        const chat = await api.createChat();
-        entry.chatId = chat.id;
-        await api.rename(chat.id, doc.title || doc.orig_name || t("docs.chat_default_title")).catch(() => null);
-      }
+      const isLocalDoc = doc.scope === "local";
+      await this.ensureChat(entry, doc, isLocalDoc);
       const prompt = this.buildPrompt(doc, question, entry.turns.length === 1);
+      const sendOpts = isLocalDoc ? { scope: "local" } : undefined;
       await send(entry.chatId, prompt, this.controller.signal, (name, data) => {
         if (name === "delta" && data?.text) {
           turn.a += data.text;
@@ -119,7 +126,7 @@ export class DocumentsChat {
           turn.a = turn.a || data.message;
           coalescer.schedule();
         }
-      });
+      }, [], sendOpts);
       coalescer.flushNow();
       if (!turn.a.trim()) {
         turn.a = this.fallbackAnswer(doc);

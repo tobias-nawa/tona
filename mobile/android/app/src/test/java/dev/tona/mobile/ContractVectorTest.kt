@@ -297,6 +297,11 @@ class ContractVectorTest {
         assertTrue(setOf("note", "document", "chat").all { k -> hits.any { it.kind == k } })
         assertEquals("doc_contract_pdf_001", hits.first { it.kind == "document" }.id)
 
+        val rawDocs = endpoints["documents_list"]!!.jsonObject["documents"]!!.jsonArray
+        assertTrue(
+            "live wire documents_list must include a scope=local fixture to verify client filtering",
+            rawDocs.any { it.jsonObject["scope"]?.jsonPrimitive?.contentOrNull == "local" },
+        )
         val docs = TonaJsonMappers.parseDocuments(endpoints["documents_list"]!!.jsonObject)
         assertEquals(1, docs.size)
         assertEquals("acme-q4-invoice.pdf", docs[0].filename)
@@ -333,6 +338,15 @@ class ContractVectorTest {
         assertEquals(2, chat.messages.size)
         assertEquals("doc_contract_pdf_001", chat.messages[1].sources.first().docId)
 
+        val rawTree = endpoints["notes_tree"]!!.jsonObject["tree"]!!.jsonArray
+        assertTrue(
+            "live wire notes_tree must include a scope=local fixture with children",
+            rawTree.any {
+                val obj = it.jsonObject
+                obj["scope"]?.jsonPrimitive?.contentOrNull == "local" &&
+                    obj["children"]?.jsonArray?.isNotEmpty() == true
+            },
+        )
         val notes = TonaJsonMappers.parseNotesTree(endpoints["notes_tree"]!!.jsonObject)
         assertEquals(listOf("Projects/Roadmap", "Welcome"), notes.map { it.path })
 

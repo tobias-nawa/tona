@@ -56,7 +56,7 @@ export const notesApi = {
   journal: () => json("GET", "/api/notes/journal"),
   undo: () => json("POST", "/api/notes/undo", {}),
   untrash: (entry) => json("POST", "/api/notes/trash/restore", { entry }),
-  chat: () => json("GET", "/api/notes/chat"),
+  chat: (page = "") => json("GET", page ? `/api/notes/chat?${q({ page })}` : "/api/notes/chat"),
   chatReset: () => json("POST", "/api/notes/chat/reset", {}),
   chatAnswer: (id, allow) => json("POST", "/api/notes/chat/answer", { id, allow }),
   undoTask: (task) => json("POST", "/api/notes/undo-task", { task }),
@@ -108,9 +108,9 @@ export const audioApi = {
   },
 };
 
-// send posts a message (plus optional attachments and { force, reasoningEffort }) and calls onEvent for each SSE event.
+// send posts a message (plus optional attachments and { force, reasoningEffort, scope }) and calls onEvent for each SSE event.
 export async function send(id, content, signal, onEvent, attachments = [], opts = false) {
-  const { force = false, reasoningEffort = "" } = typeof opts === "boolean" ? { force: opts } : opts || {};
+  const { force = false, reasoningEffort = "", scope = "" } = typeof opts === "boolean" ? { force: opts } : opts || {};
   const body = { content };
   if (attachments && attachments.length > 0) {
     body.attachments = attachments;
@@ -120,6 +120,9 @@ export async function send(id, content, signal, onEvent, attachments = [], opts 
   }
   if (reasoningEffort) {
     body.reasoning_effort = reasoningEffort;
+  }
+  if (scope) {
+    body.scope = scope;
   }
   return stream(`/api/chats/${sid(id)}/messages`, body, signal, onEvent);
 }

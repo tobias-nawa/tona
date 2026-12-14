@@ -209,15 +209,7 @@ func (d *chatsSyncDomain) ApplyOp(_ *syncstore.Store, op syncpkg.PushOp, _ strin
 }
 
 func isAllLocalChat(c chats.Chat) bool {
-	if len(c.Messages) == 0 {
-		return false
-	}
-	for _, m := range c.Messages {
-		if !m.IsLocal() && m.Role != chats.RoleCompact {
-			return false
-		}
-	}
-	return true
+	return chats.IsAllLocal(c)
 }
 
 func syncChatTitle(c chats.Chat) string {

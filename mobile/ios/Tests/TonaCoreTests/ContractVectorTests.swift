@@ -463,9 +463,11 @@ final class ContractVectorTests: XCTestCase {
         XCTAssertTrue(hitKinds.isSuperset(of: ["note", "document", "chat"]))
         XCTAssertEqual(ep.search.hits.first { $0.kind == "document" }?.src, "doc_contract_pdf_001")
 
-        XCTAssertEqual(ep.documentsList.documents.count, 1)
-        XCTAssertEqual(ep.documentsList.documents[0].origName, "acme-q4-invoice.pdf")
-        XCTAssertEqual(ep.documentsList.documents[0].pageCount, 3)
+        XCTAssertTrue(ep.documentsList.documents.contains { $0.id == "doc_contract_local_001" && $0.scope == "local" })
+        let visibleDocs = ep.documentsList.sharedDocuments
+        XCTAssertEqual(visibleDocs.count, 1)
+        XCTAssertEqual(visibleDocs[0].origName, "acme-q4-invoice.pdf")
+        XCTAssertEqual(visibleDocs[0].pageCount, 3)
 
         let detail = ep.documentDetail.document
         XCTAssertEqual(detail.origName, "acme-q4-invoice.pdf")
@@ -488,6 +490,7 @@ final class ContractVectorTests: XCTestCase {
         XCTAssertEqual(ep.chatDetail.messages[1].citations?.first?.id, "doc_contract_pdf_001")
         XCTAssertGreaterThan(ep.chatDetail.updated.timeIntervalSince1970, 1_700_000_000)
 
+        XCTAssertTrue(ep.notesTree.tree.contains { $0.path == "Private" && $0.scope == "local" })
         XCTAssertTrue(ep.notesTree.tree.contains { $0.path == "Projects" && $0.virtual == true })
         let flatPages = ep.notesTree.tree.flatMap { $0.flattenedPages() }.map(\.path)
         XCTAssertEqual(flatPages, ["Projects/Roadmap", "Welcome"])

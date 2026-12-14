@@ -5,6 +5,7 @@ package dev.tona.mobile.data
 
 import dev.tona.mobile.R
 import dev.tona.mobile.sync.SyncEngine
+import dev.tona.mobile.sync.SyncPhase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -162,28 +163,19 @@ internal object TonaRemoteActions {
             val syncSupported = compat !is CompatibilityState.ServerUpdateRequired &&
                 compat !is CompatibilityState.AppUpdateRequired &&
                 !(compat is CompatibilityState.Degraded && ApiCompatibility.CAP_SYNC_V1 in compat.missingCapabilities)
-            if (syncSupported) {
-                syncEngine.syncNow()
-            }
+            val syncStatus = if (syncSupported) syncEngine.syncNow() else null
+            val syncSucceeded = syncStatus != null &&
+                syncStatus.phase is SyncPhase.Synced &&
+                syncStatus.lastSyncEpochMs > 0L
             if (state.value.authRevoked) return
             val models = suspendRunCatching { activeClient.listModels() }.getOrDefault(emptyList())
-            val chats = suspendRunCatching { activeClient.listChats() }.getOrDefault(emptyList())
-            val todos = suspendRunCatching { activeClient.listTodos() }.getOrDefault(emptyList())
-            val docs = suspendRunCatching { activeClient.listDocuments() }.getOrDefault(emptyList())
-            val notes = suspendRunCatching { activeClient.listNotes() }.getOrDefault(emptyList())
-            if (state.value.authRevoked) return
-            val targetChat = state.value.activeChatId?.let { id -> chats.firstOrNull { it.id == id } } ?: chats.firstOrNull()
-            val hydratedChat = targetChat?.let { c ->
-                suspendRunCatching { activeClient.getChat(c.id) }.getOrDefault(c)
-            }
-            if (state.value.authRevoked) return
-            val mergedChats = if (hydratedChat != null) {
-                chats.map { if (it.id == hydratedChat.id) hydratedChat else it }
+            val mergedChats = if (syncSucceeded) {
+                val (hydratedChats, hydratedActive) = hydrateActiveChat(activeClient, syncEngine.visibleChats(), state.value.activeChatId)
+                if (state.value.authRevoked) return
+                if (hydratedActive != null) syncEngine.upsertCachedChat(hydratedActive)
+                hydratedChats
             } else {
-                chats
-            }
-            if (todos.isNotEmpty() || notes.isNotEmpty() || docs.isNotEmpty() || mergedChats.isNotEmpty()) {
-                syncEngine.mergeRemoteRefresh(todos = todos, notes = notes, documents = docs, chats = mergedChats)
+                refreshFromRestFallback(activeClient, syncEngine, state) ?: return
             }
             if (state.value.authRevoked) return
             val modelName = models.firstOrNull { it.loaded }?.name
@@ -191,10 +183,10 @@ internal object TonaRemoteActions {
                 ?: state.value.activeModel
             state.update {
                 if (it.authRevoked) return@update it
-                val nextChats = if (mergedChats.isEmpty()) {
-                    it.chats
-                } else {
+                val nextChats = if (syncSucceeded || mergedChats.isNotEmpty()) {
                     mergeChatsPreservingDetails(it.chats, mergedChats, it.isStreaming, it.activeChatId)
+                } else {
+                    it.chats
                 }
                 it.copy(
                     models = models.ifEmpty { it.models },
@@ -209,6 +201,31 @@ internal object TonaRemoteActions {
         } finally {
             state.update { it.copy(isBusy = false) }
         }
+    }
+
+    private suspend fun refreshFromRestFallback(
+        activeClient: TonaClient, syncEngine: SyncEngine, state: MutableStateFlow<TonaUiState>,
+    ): List<ChatThread>? {
+        val chats = suspendRunCatching { activeClient.listChats() }.getOrDefault(emptyList())
+        val todos = suspendRunCatching { activeClient.listTodos() }.getOrDefault(emptyList())
+        val docs = suspendRunCatching { activeClient.listDocuments() }.getOrDefault(emptyList())
+        val notes = suspendRunCatching { activeClient.listNotes() }.getOrDefault(emptyList())
+        if (state.value.authRevoked) return null
+        val (mergedChats, _) = hydrateActiveChat(activeClient, chats, state.value.activeChatId)
+        if (state.value.authRevoked) return null
+        if (todos.isNotEmpty() || notes.isNotEmpty() || docs.isNotEmpty() || mergedChats.isNotEmpty()) {
+            syncEngine.mergeRemoteRefresh(todos = todos, notes = notes, documents = docs, chats = mergedChats)
+        }
+        return mergedChats
+    }
+
+    private suspend fun hydrateActiveChat(
+        activeClient: TonaClient, chats: List<ChatThread>, activeChatId: String?,
+    ): Pair<List<ChatThread>, ChatThread?> {
+        val target = activeChatId?.let { id -> chats.firstOrNull { it.id == id } } ?: chats.firstOrNull()
+        val hydrated = target?.let { c -> suspendRunCatching { activeClient.getChat(c.id) }.getOrDefault(c) }
+            ?: return chats to null
+        return chats.map { if (it.id == hydrated.id) hydrated else it } to hydrated
     }
 
     suspend fun streamLiveMessage(
@@ -431,25 +448,15 @@ internal object TonaRemoteActions {
     }
 
     fun mergeSnapshotIntoUiState(
-        cur: TonaUiState,
-        snap: dev.tona.mobile.sync.WorkspaceSnapshot,
-        syncEngine: SyncEngine,
+        cur: TonaUiState, snap: dev.tona.mobile.sync.WorkspaceSnapshot, syncEngine: SyncEngine,
     ): TonaUiState {
         val authoritative = snap.syncCursor > 0L || snap.lastSyncEpochMs > 0L
         val todos = syncEngine.visibleTodos()
         val notes = syncEngine.visibleNotes()
         val docs = syncEngine.visibleDocuments()
         val chats = syncEngine.visibleChats()
-        val nextChats = if (authoritative) {
-            mergeChatsPreservingDetails(cur.chats, chats, cur.isStreaming, cur.activeChatId)
-        } else {
-            cur.chats
-        }
-        val nextActiveChatId = if (authoritative) {
-            TonaStateReducers.resolveActiveChatId(cur.activeChatId, nextChats, cur.isStreaming)
-        } else {
-            cur.activeChatId
-        }
+        val nextChats = if (authoritative) mergeChatsPreservingDetails(cur.chats, chats, cur.isStreaming, cur.activeChatId) else cur.chats
+        val nextActiveChatId = if (authoritative) TonaStateReducers.resolveActiveChatId(cur.activeChatId, nextChats, cur.isStreaming) else cur.activeChatId
         return cur.copy(
             todos = if (authoritative || todos.isNotEmpty() || snap.todos.isNotEmpty()) todos else cur.todos,
             notes = if (authoritative || notes.isNotEmpty() || snap.notes.isNotEmpty()) notes else cur.notes,

@@ -53,10 +53,11 @@ public final class SyncCoordinator: ObservableObject {
         let ingested = await syncEngine.drainShareInbox()
         if !ingested.isEmpty {
             let online = await syncEngine.isOnline
-            if online && !isDemoMode {
-                _ = await syncEngine.syncNow()
-            }
-            await workspaceVM.loadDocuments(isOnline: online, isDemoMode: isDemoMode)
+            let syncedAuthoritative = await runAuthoritativeSyncIfSupported(online: online, isDemoMode: isDemoMode)
+            await workspaceVM.loadDocuments(
+                isOnline: online && !syncedAuthoritative,
+                isDemoMode: isDemoMode
+            )
         }
     }
 
@@ -98,13 +99,37 @@ public final class SyncCoordinator: ObservableObject {
         await syncEngine.stopReachabilityMonitoring()
     }
 
+    private var isSyncV1Supported: Bool {
+        switch compatibilityStatus {
+        case .compatible:
+            return true
+        case let .degraded(missingCapabilities):
+            return !missingCapabilities.contains("sync_v1")
+        case .serverUpdateRequired, .appUpdateRequired:
+            return false
+        }
+    }
+
+    private func runAuthoritativeSyncIfSupported(online: Bool, isDemoMode: Bool) async -> Bool {
+        guard online && !isDemoMode && !isUITesting && isSyncV1Supported else {
+            return false
+        }
+        let prevSyncDate = await offlineStore.lastSyncDate()
+        let snap = await syncEngine.syncNow()
+        guard let lastSync = snap.lastSyncDate else {
+            return false
+        }
+        return snap.syncState == .synced || lastSync != prevSyncDate
+    }
+
     public func refreshAll(isDemoMode: Bool, chatVM: ChatViewModel, workspaceVM: WorkspaceViewModel) async {
         let online = await syncEngine.isOnline
-        if online && !isDemoMode {
-            _ = await syncEngine.syncNow()
-        }
-        await chatVM.loadInitial(isOnline: online || isDemoMode)
-        await workspaceVM.loadAll(isOnline: online, isDemoMode: isDemoMode || isUITesting)
+        let syncedAuthoritative = await runAuthoritativeSyncIfSupported(online: online, isDemoMode: isDemoMode)
+        await chatVM.loadInitial(isOnline: online || isDemoMode, useSyncedChatList: syncedAuthoritative)
+        await workspaceVM.loadAll(
+            isOnline: online && !syncedAuthoritative,
+            isDemoMode: isDemoMode || isUITesting
+        )
     }
 
     public func setManualOffline(
@@ -115,17 +140,30 @@ public final class SyncCoordinator: ObservableObject {
         workspaceVM: WorkspaceViewModel
     ) async {
         isManualOffline = offline
+        let prevSyncDate = await offlineStore.lastSyncDate()
         await syncEngine.setManualOffline(offline)
         let online = await syncEngine.isOnline
+        var syncedAuthoritative = false
         if online {
             if isDemoMode && !isUITesting {
                 _ = await syncEngine.flushDemoOutbox()
             } else {
                 await checkServerCompatibility(client: client, isDemoMode: isDemoMode)
+                if isSyncV1Supported {
+                    let snap = await syncEngine.snapshot()
+                    if let lastSync = snap.lastSyncDate, snap.syncState == .synced || lastSync != prevSyncDate {
+                        syncedAuthoritative = true
+                    } else {
+                        syncedAuthoritative = await runAuthoritativeSyncIfSupported(online: online, isDemoMode: isDemoMode)
+                    }
+                }
             }
         }
-        await workspaceVM.loadAll(isOnline: online, isDemoMode: isDemoMode || isUITesting)
-        await chatVM.loadInitial(isOnline: online || isDemoMode)
+        await workspaceVM.loadAll(
+            isOnline: online && !syncedAuthoritative,
+            isDemoMode: isDemoMode || isUITesting
+        )
+        await chatVM.loadInitial(isOnline: online || isDemoMode, useSyncedChatList: syncedAuthoritative)
     }
 
     public func syncNow(
@@ -140,9 +178,12 @@ public final class SyncCoordinator: ObservableObject {
             return
         }
         await checkServerCompatibility(client: client, isDemoMode: isDemoMode)
-        _ = await syncEngine.syncNow()
         let online = await syncEngine.isOnline
-        await workspaceVM.loadAll(isOnline: online, isDemoMode: isDemoMode || isUITesting)
+        let syncedAuthoritative = await runAuthoritativeSyncIfSupported(online: online, isDemoMode: isDemoMode)
+        await workspaceVM.loadAll(
+            isOnline: online && !syncedAuthoritative,
+            isDemoMode: isDemoMode || isUITesting
+        )
     }
 
     public func dismissConflictNotice(id: String) async {

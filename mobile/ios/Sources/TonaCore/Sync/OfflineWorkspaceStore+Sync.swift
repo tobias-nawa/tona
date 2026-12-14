@@ -25,9 +25,24 @@ extension OfflineWorkspaceStore {
         return (state.clientID, batch)
     }
 
+    internal static func deduplicateKeepingLatest<T: Identifiable>(_ items: [T]) -> [T] where T.ID: Hashable {
+        var indexByID: [T.ID: Int] = [:]
+        var result: [T] = []
+        result.reserveCapacity(items.count)
+        for item in items {
+            if let idx = indexByID[item.id] {
+                result[idx] = item
+            } else {
+                indexByID[item.id] = result.count
+                result.append(item)
+            }
+        }
+        return result
+    }
+
     public func recordPushResults(_ response: SyncPushResponse) throws -> [NoteConflictNotice] {
         ensureLoaded()
-        let byOpID = Dictionary(uniqueKeysWithValues: response.results.map { ($0.opID, $0) })
+        let byOpID = Dictionary(response.results.map { ($0.opID, $0) }, uniquingKeysWith: { _, latest in latest })
         var newConflicts: [NoteConflictNotice] = []
         var completedOps: [(SyncOperation, SyncPushResultItem)] = []
         var remaining: [SyncOperation] = []
@@ -215,7 +230,7 @@ extension OfflineWorkspaceStore {
         let pendingNotePaths = Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID))
 
         let pendingTodos = state.todos.filter { pendingTodoIDs.contains($0.id) }
-        state.todos = SyncMerge.assignMissingSortKeys(pendingTodos)
+        state.todos = SyncMerge.assignMissingSortKeys(Self.deduplicateKeepingLatest(pendingTodos))
         mergeRemoteTodos(delta.todos)
 
         var pendingNotes: [String: CachedNote] = [:]
@@ -230,12 +245,12 @@ extension OfflineWorkspaceStore {
             note.deletedAt == nil || pendingNotePaths.contains(path)
         }
 
-        state.documents = delta.documents
-            .filter { !$0.isDeleted }
-            .sorted { $0.docDate > $1.docDate }
-        state.chats = delta.chats
-            .filter { !$0.isDeleted }
-            .sorted { $0.updated > $1.updated }
+        state.documents = Self.deduplicateKeepingLatest(
+            delta.documents.filter { !$0.isDeleted && !$0.isLocalScope }
+        ).sorted { $0.docDate > $1.docDate }
+        state.chats = Self.deduplicateKeepingLatest(
+            delta.chats.filter { !$0.isDeleted }
+        ).sorted { $0.updated > $1.updated }
         state.chatDetails = [:]
         state.canvasWidgets = [:]
         state.syncCursor = delta.cursor
@@ -246,9 +261,9 @@ extension OfflineWorkspaceStore {
         mergeRemoteTodos(delta.todos)
         mergeRemoteNotes(delta.notes)
         if !delta.documents.isEmpty {
-            var docsByID = Dictionary(uniqueKeysWithValues: state.documents.map { ($0.id, $0) })
+            var docsByID = Dictionary(state.documents.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
             for doc in delta.documents {
-                if doc.isDeleted {
+                if doc.isDeleted || doc.isLocalScope {
                     docsByID.removeValue(forKey: doc.id)
                 } else if let existing = docsByID[doc.id] {
                     docsByID[doc.id] = existing.mergingSyncDelta(doc)
@@ -259,7 +274,7 @@ extension OfflineWorkspaceStore {
             state.documents = Array(docsByID.values).sorted { $0.docDate > $1.docDate }
         }
         if !delta.chats.isEmpty {
-            var chatsByID = Dictionary(uniqueKeysWithValues: state.chats.map { ($0.id, $0) })
+            var chatsByID = Dictionary(state.chats.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
             for chat in delta.chats {
                 if chat.isDeleted {
                     chatsByID.removeValue(forKey: chat.id)
@@ -281,11 +296,16 @@ extension OfflineWorkspaceStore {
 
     public func cachedDocument(id: String) -> TonaDocument? {
         ensureLoaded()
-        return state.documents.first(where: { $0.id == id && !$0.isDeleted })
+        return state.documents.first(where: { $0.id == id && !$0.isDeleted && !$0.isLocalScope })
     }
 
     public func cacheDocument(_ document: TonaDocument) throws {
         ensureLoaded()
+        if document.isLocalScope {
+            state.documents.removeAll { $0.id == document.id }
+            scheduleCoalescedPersist()
+            return
+        }
         if let idx = state.documents.firstIndex(where: { $0.id == document.id }) {
             state.documents[idx] = document.preservingDetails(from: state.documents[idx])
         } else {
@@ -295,21 +315,21 @@ extension OfflineWorkspaceStore {
     }
 
     internal func mergeRemoteDocuments(_ incoming: [TonaDocument]) {
-        let existingByID = Dictionary(uniqueKeysWithValues: state.documents.map { ($0.id, $0) })
-        state.documents = incoming
-            .filter { !$0.isDeleted }
-            .map { doc in
-                if let existing = existingByID[doc.id] {
-                    return doc.preservingDetails(from: existing)
-                }
-                return doc
+        let existingByID = Dictionary(state.documents.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        state.documents = Self.deduplicateKeepingLatest(
+            incoming.filter { !$0.isDeleted && !$0.isLocalScope }
+        ).map { doc in
+            if let existing = existingByID[doc.id] {
+                return doc.preservingDetails(from: existing)
             }
+            return doc
+        }
     }
 
     internal func mergeRemoteTodos(_ incoming: [TodoItem]) {
         guard !incoming.isEmpty else { return }
         let pendingTodoIDs = Set(state.outbox.filter { $0.kind != .noteSave }.map(\.entityID))
-        var byID = Dictionary(uniqueKeysWithValues: state.todos.map { ($0.id, $0) })
+        var byID = Dictionary(state.todos.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         for remote in incoming {
             if let local = byID[remote.id] {
                 byID[remote.id] = SyncMerge.mergeTodo(

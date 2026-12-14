@@ -316,7 +316,7 @@ internal object TonaJsonMappers {
         val arr = root["documents"] as? JsonArray ?: return emptyList()
         return arr.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
-            if (obj.bool("deleted")) return@mapNotNull null
+            if (obj.bool("deleted") || obj.str("scope").equals("local", ignoreCase = true)) return@mapNotNull null
             parseDocumentObject(obj)
         }
     }
@@ -397,6 +397,7 @@ internal object TonaJsonMappers {
     private fun collectNotes(arr: JsonArray, out: MutableList<NoteItem>) {
         for (el in arr) {
             val obj = el as? JsonObject ?: continue
+            if (obj.str("scope").equals("local", ignoreCase = true)) continue
             val path = obj.str("path")
             val name = obj.str("name").ifBlank { path.substringAfterLast('/') }
             if (path.isNotBlank() && !obj.bool("virtual")) {

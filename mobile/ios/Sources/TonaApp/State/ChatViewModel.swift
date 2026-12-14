@@ -97,23 +97,26 @@ public final class ChatViewModel: ObservableObject {
         self.isCanvasOpen = false
     }
 
-    public func loadInitial(isOnline: Bool = true) async {
+    public func loadInitial(isOnline: Bool = true, useSyncedChatList: Bool = false) async {
         let gen = selectionGeneration
         if isOnline {
             do {
+                if useSyncedChatList {
+                    let modelList = try await client.listModels()
+                    guard selectionGeneration == gen else { return }
+                    applyModels(modelList)
+                    let syncedChats = await offlineStore.cachedChats()
+                    guard selectionGeneration == gen else { return }
+                    applyChatList(syncedChats)
+                    await reconcileActiveChat(against: syncedChats, isOnline: true)
+                    return
+                }
                 async let loadedModels = client.listModels()
                 async let loadedChats = client.listChats()
                 let (modelList, chatList) = try await (loadedModels, loadedChats)
                 guard selectionGeneration == gen else { return }
-                models = modelList
-                if let loaded = modelList.first(where: \.isLoaded) ?? modelList.first {
-                    activeModelName = loaded.name
-                }
-                if isStreaming, let active = activeChat, !chatList.contains(where: { $0.id == active.id }) {
-                    chats = [active.meta] + chatList
-                } else {
-                    chats = chatList
-                }
+                applyModels(modelList)
+                applyChatList(chatList)
                 try? await offlineStore.cacheRemoteSnapshot(chats: chatList)
                 guard selectionGeneration == gen else { return }
                 await reconcileActiveChat(against: chatList, isOnline: true)
@@ -126,12 +129,23 @@ public final class ChatViewModel: ObservableObject {
 
         let cachedChats = await offlineStore.cachedChats()
         guard selectionGeneration == gen else { return }
-        if isStreaming, let active = activeChat, !cachedChats.contains(where: { $0.id == active.id }) {
-            chats = [active.meta] + cachedChats
-        } else {
-            chats = cachedChats
-        }
+        applyChatList(cachedChats)
         await reconcileActiveChat(against: cachedChats, isOnline: false)
+    }
+
+    private func applyModels(_ modelList: [ModelInfo]) {
+        models = modelList
+        if let loaded = modelList.first(where: \.isLoaded) ?? modelList.first {
+            activeModelName = loaded.name
+        }
+    }
+
+    private func applyChatList(_ chatList: [ChatMeta]) {
+        if isStreaming, let active = activeChat, !chatList.contains(where: { $0.id == active.id }) {
+            chats = [active.meta] + chatList
+        } else {
+            chats = chatList
+        }
     }
 
     private func reconcileActiveChat(against chatList: [ChatMeta], isOnline: Bool) async {
@@ -353,11 +367,7 @@ public final class ChatViewModel: ObservableObject {
             }
         }
         guard !Task.isCancelled, generation == selectionGeneration else { return }
-        if let refreshedChats = try? await client.listChats() {
-            guard !Task.isCancelled, generation == selectionGeneration else { return }
-            chats = refreshedChats
-            try? await offlineStore.cacheRemoteSnapshot(chats: refreshedChats)
-        }
+        chats = await offlineStore.cachedChats()
     }
 
     private func handleStreamEvent(_ event: ChatStreamEvent, chatID: String) {
