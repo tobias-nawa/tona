@@ -11,7 +11,7 @@
 #
 # What it ships (flat asset names, docs/maintain/release.md):
 #   linux-x86_64-cuda-tona-server       the server with the CUDA backend linked in (fatbinary for --cuda-archs)
-#   linux-x86_64-tona                   setup, control center, commands, agents and updater in one program (links neither ROCm nor CUDA)
+#   linux-x86_64-cuda-tona              setup, control center, commands, agents and updater for linux-x86_64-cuda (universal linux-x86_64-tona ships from scripts/release-build.sh)
 #   linux-x86_64-cuda-tona-app          local browser chat and notes app (Go static PIE)
 #   linux-x86_64-cuda-tona-agent        always-on schedule and notification daemon (Go static PIE)
 #   linux-x86_64-cuda-tona-parse        sandboxed document parser (Go PIE with cgo)
@@ -123,7 +123,7 @@ add_program() { # SOURCE ASSET PATH
     if [ "$(head -c4 "$1" | tail -c3)" = ELF ]; then binaries+=("$out/$2"); fi
 }
 add_program "$engine_build/tona-server" "$p-tona-server" bin/tona-server
-add_program "$engine_build/tona" "linux-x86_64-tona" bin/tona
+add_program "$engine_build/tona" "$p-tona" bin/tona
 # Static Go PIE (no glibc, so checked for PIE and RUNPATH rather than C++ glibc FORTIFY/CET symbols below)
 for pair in "$app_bin:tona-app" "$agent_bin:tona-agent"; do
     bin_path=${pair%%:*}
@@ -152,7 +152,7 @@ python3 "$src/scripts/release_needed.py" "$out/$p-libpdfium.so" libpdfium.so ||
 # libcudart_static.a(cudart_static.o), which ships without .note.gnu.property (forcing -z ibt would crash on CET CPUs),
 # so check_hardening.py waives only the ELF-wide CET note while still verifying PIE, full RELRO, NX, canary, FORTIFY,
 # and endbr64 CET instrumentation across all Tona code.
-python3 -I "$src/tools/check_hardening.py" "$out/linux-x86_64-tona" ||
+python3 -I "$src/tools/check_hardening.py" "$out/$p-tona" ||
     die "tona is not hardened (see above)"
 python3 -I "$src/tools/check_hardening.py" --allow-no-cet-note "$out/$p-tona-server" ||
     die "tona-server is not hardened (see above)"
@@ -160,7 +160,7 @@ python3 -I "$src/tools/check_hardening.py" --allow-no-cet-note "$out/$p-tona-ser
 # tona-server links cudart_static and tona links OpenSSL statically; only base-system libraries may appear in DT_NEEDED.
 python3 "$src/scripts/release_needed.py" "$out/$p-tona-server" ||
     die "tona-server needs a library that the release does not ship (see above)"
-python3 "$src/scripts/release_needed.py" "$out/linux-x86_64-tona" ||
+python3 "$src/scripts/release_needed.py" "$out/$p-tona" ||
     die "tona needs an unshipped library or has a non-\$ORIGIN RUNPATH (see above)"
 
 own=$p-tona-LICENSES.txt

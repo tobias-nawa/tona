@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-# Maintainer, required before release-sign.sh: rebuild a tag on this machine and compare every asset of the draft
-# release with the local result (SHA-256). A difference means the CI build and this build disagree: do not sign.
+# Maintainer, required before release-sign.sh: rebuild a tag on this machine via scripts/release-build.sh (producing
+# linux-x86_64-hip assets and the universal Linux bootstrap linux-x86_64-tona) and compare their SHA-256 digests with
+# the draft release. linux-x86_64-cuda, macOS, and Windows assets are verified via GitHub build attestation in
+# release-sign.sh. A difference means the CI build and this build disagree: do not sign.
 # On success it writes the proof file (tag, commit, SHA-256 of the draft's SHA256SUMS) that release-sign.sh checks; on a
 # difference it removes a stale proof of this tag.
 #
@@ -98,14 +100,15 @@ else
 fi
 
 echo "== Compare SHA256SUMS"
-# The draft also holds the macOS and Windows assets, built on runners from packages that are not pinned: they
-# cannot be rebuilt here and are proved by their build attestation (release-sign.sh checks it). Everything this build
-# makes must match the draft exactly.
+# Reproduces linux-x86_64-hip assets and the universal Linux bootstrap linux-x86_64-tona locally.
+# The draft also holds linux-x86_64-cuda, macOS, and Windows assets, built on runners whose OS packages are not pinned
+# by container digest: those are verified via GitHub build attestation in release-sign.sh. Everything this build
+# produces must match the draft exactly.
 missing=$(sort "$work/local/SHA256SUMS" | comm -23 - <(sort "$reference/SHA256SUMS")) || true
 if [ -z "$missing" ]; then
     echo "identical: all $(wc -l <"$work/local/SHA256SUMS") assets built here match the draft"
     other=$(comm -13 <(awk '{print $2}' "$work/local/SHA256SUMS" | sort) <(awk '{print $2}' "$reference/SHA256SUMS" | sort))
-    [ -z "$other" ] || printf 'not rebuilt here (other platform, attestation only):\n%s\n' "$other"
+    [ -z "$other" ] || printf 'not rebuilt here (linux-x86_64-cuda, macOS, Windows, or merged metadata; attestation only):\n%s\n' "$other"
 else
     printf '%s\n' "$missing" >&2
     die "the local build differs from the draft (lines above exist only locally); do not sign"

@@ -390,3 +390,31 @@ def test_local_dry_run_allows_missing_install_scripts(proof_env) -> None:
     )
     assert "missing files" not in r.stderr
     assert "== 5. Manifest and signature" in r.stdout
+
+
+def test_verify_build_checks_linux_bootstrap_tona_and_lists_cuda_as_attestation_only(proof_env) -> None:
+    tona_bytes = b"reproducible-linux-tona\n"
+    cuda_bytes = b"cuda-server\n"
+    tona_sha = hashlib.sha256(tona_bytes).hexdigest()
+    cuda_sha = hashlib.sha256(cuda_bytes).hexdigest()
+    local_sums = "".join(sorted([SUMS, f"{tona_sha}  linux-x86_64-tona\n"], key=lambda s: s.split()[1]))
+    draft_sums = "".join(
+        sorted(
+            [SUMS, f"{tona_sha}  linux-x86_64-tona\n", f"{cuda_sha}  linux-x86_64-cuda-tona-server\n"],
+            key=lambda s: s.split()[1],
+        )
+    )
+    proof_env["local_sums"].write_text(local_sums, encoding="utf-8")
+    (proof_env["draft"] / "SHA256SUMS").write_text(draft_sums, encoding="utf-8")
+
+    ok = verify(proof_env)
+    assert ok.returncode == 0, ok.stderr
+    assert "linux-x86_64-cuda-tona-server" in ok.stdout
+    assert "attestation only" in ok.stdout
+
+    tampered = draft_sums.replace(tona_sha, "1" * 64)
+    (proof_env["draft"] / "SHA256SUMS").write_text(tampered, encoding="utf-8")
+    bad = verify(proof_env)
+    assert bad.returncode != 0
+    assert "linux-x86_64-tona" in bad.stderr
+    assert not (proof_env["proofs"] / f"{TAG}.proof").exists()

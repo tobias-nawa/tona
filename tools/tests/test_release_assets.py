@@ -165,12 +165,116 @@ def test_linux_release_builds_link_static_openssl_and_check_needed_libs() -> Non
         assert "-DOPENSSL_USE_STATIC_LIBS=TRUE" in script
         assert 'release_needed.py" --runpath-only "$engine_build/tona"' not in script
         assert 'release_needed.py" --runpath-only "$out/linux-x86_64-tona"' not in script
+        assert 'release_needed.py" --runpath-only "$out/$p-tona"' not in script
     cuda_script = (ROOT / "scripts/release-build-linux-cuda.sh").read_text(encoding="utf-8")
     assert "libgomp.so.1" not in cuda_script
     for job_name in ("build", "build-linux-cuda"):
         job = _extract_job_block(ROOT / ".github/workflows/release.yml", job_name)
         assert "scripts/ci-openssl-linux.sh" in job
         assert "libssl-dev" not in job
+
+
+def test_linux_bootstrap_tona_emitted_only_by_reproducible_release_build() -> None:
+    install_sh = (ROOT / "scripts/install.sh").read_text(encoding="utf-8")
+    linux_match = re.search(r'Linux:x86_64\)\s+asset="([^"]+)"', install_sh)
+    assert linux_match, "Linux:x86_64 asset assignment not found in scripts/install.sh"
+    bootstrap_asset = linux_match.group(1)
+    assert bootstrap_asset == "linux-x86_64-tona"
+
+    hip_script = (ROOT / "scripts/release-build.sh").read_text(encoding="utf-8")
+    assert f'add_program "$engine_build/tona" {bootstrap_asset} bin/tona' in hip_script
+    assert 'add_program "$engine_build/tona" "$p-tona" bin/tona' not in hip_script
+
+    cuda_script = (ROOT / "scripts/release-build-linux-cuda.sh").read_text(encoding="utf-8")
+    assert 'add_program "$engine_build/tona" "$p-tona" bin/tona' in cuda_script
+    assert f'add_program "$engine_build/tona" "{bootstrap_asset}"' not in cuda_script
+    assert f'add_program "$engine_build/tona" {bootstrap_asset}' not in cuda_script
+    assert f'"$out/{bootstrap_asset}"' not in cuda_script
+
+    build_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "build")
+    container_match = re.search(r"^\s*container:\s*(\S+)$", build_job, re.MULTILINE)
+    assert container_match, "pinned container not found in release.yml build job"
+    verify_script = (ROOT / "scripts/release-verify-build.sh").read_text(encoding="utf-8")
+    assert f'RELEASE_CONTAINER="{container_match.group(1)}"' in verify_script
+    assert "release-build.sh" in verify_script
+    assert bootstrap_asset in verify_script
+
+    release_doc = (ROOT / "docs/maintain/release.md").read_text(encoding="utf-8")
+    assert "compares SHA-256 of every Linux asset" not in release_doc
+    assert "`linux-x86_64-hip-tona`" not in release_doc
+    assert "`linux-x86_64-cuda-tona`" in release_doc
+
+
+def test_release_merge_joins_linux_hip_bootstrap_and_cuda_without_collision(tmp_path: Path) -> None:
+    part_hip, part_cuda, merged = tmp_path / "linux-hip", tmp_path / "linux-cuda", tmp_path / "merged"
+    for d in (part_hip, part_cuda):
+        d.mkdir()
+    for name, content in (
+        ("tona-server", b"hip server\n"),
+        ("linux-x86_64-tona", b"universal linux bootstrap\n"),
+    ):
+        (part_hip / name).write_bytes(content)
+    for name, content in (
+        ("linux-x86_64-cuda-tona-server", b"cuda server\n"),
+        ("linux-x86_64-cuda-tona", b"cuda tona\n"),
+    ):
+        (part_cuda / name).write_bytes(content)
+    for part_dir, specs in (
+        (
+            part_hip,
+            [
+                "tona-server:bin/tona-server:0755:linux-x86_64-hip",
+                "linux-x86_64-tona:bin/tona:0755:linux-x86_64-hip",
+            ],
+        ),
+        (
+            part_cuda,
+            [
+                "linux-x86_64-cuda-tona-server:bin/tona-server:0755:linux-x86_64-cuda",
+                "linux-x86_64-cuda-tona:bin/tona:0755:linux-x86_64-cuda",
+            ],
+        ),
+    ):
+        subprocess.run(
+            [
+                "python3",
+                str(ROOT / "scripts/release_manifest.py"),
+                "create",
+                "--dir",
+                str(part_dir),
+                "--output",
+                str(part_dir / "manifest.json"),
+                "--version",
+                "1.0.0",
+                "--seq",
+                "1",
+                "--expires-days",
+                "180",
+                "--source-date-epoch",
+                "1793836800",
+                "--commit",
+                "a" * 40,
+                "--changelog",
+                "Release 1.0.0",
+                *[arg for spec in specs for arg in ("--file", spec)],
+            ],
+            check=True,
+        )
+
+    subprocess.run(
+        ["bash", str(ROOT / "scripts/release-merge.sh"), str(merged), str(part_hip), str(part_cuda)],
+        check=True,
+    )
+    manifest = json.loads((merged / "manifest.json").read_text(encoding="utf-8"))
+    by_plat = {(e["platform"], e["path"]): e["asset"] for e in manifest["files"]}
+    assert by_plat[("linux-x86_64-hip", "bin/tona")] == "linux-x86_64-tona"
+    assert by_plat[("linux-x86_64-cuda", "bin/tona")] == "linux-x86_64-cuda-tona"
+    sums = (merged / "SHA256SUMS").read_text(encoding="utf-8")
+    assert "  linux-x86_64-tona\n" in sums
+    assert "  linux-x86_64-cuda-tona\n" in sums
+    sbom = json.loads((merged / "tona-sbom.spdx.json").read_text(encoding="utf-8"))
+    sbom_names = {pkg["name"] for pkg in sbom["packages"]}
+    assert {"linux-x86_64-tona", "linux-x86_64-cuda-tona"} <= sbom_names
 
 
 def test_linux_openssl_is_reproducible_across_ci_and_verify_build() -> None:
