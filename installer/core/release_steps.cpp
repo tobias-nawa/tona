@@ -200,9 +200,7 @@ Step run_key_step(const Settings& s, const Target& t) {
     const std::string title =
         s.service ? "Start the server at every login (and now)" : "No autostart: start the server with tona start";
     return {title, "(HKCU Run key Tona)", false, [s = s, t = t](const LineFn& out) {
-                const std::string err = set_autostart(false, t.root, s.service, s.service, out);
-                if (!err.empty()) out("Failed: " + err);
-                return err.empty() ? 0 : 1;
+                return install_login_autostart(false, t.root, s.service, s.service, out);
             }};
 }
 
@@ -211,11 +209,8 @@ Step run_key_step(const Settings& s, const Target& t) {
 Step login_agent_step(const Settings& s, const Target& t) {
     const std::string title =
         s.service ? "Start the server at every login (and now)" : "No autostart: start the server with tona start";
-    return {title, "(" + launch_agent_path() + ")", false, [s = s, t = t](const LineFn& out) {
-                const std::string err = set_autostart(true, t.root, s.service, true, out);
-                if (!err.empty()) out("Failed: " + err);
-                return err.empty() ? 0 : 1;
-            }};
+    return {title, "(" + launch_agent_path() + ")", false,
+            [s = s, t = t](const LineFn& out) { return install_login_autostart(true, t.root, s.service, true, out); }};
 }
 
 // ~/.local/bin/tona points into current/, so it follows every update (`tona app` launches tona-app)

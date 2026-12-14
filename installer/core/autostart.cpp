@@ -3,7 +3,10 @@
 #include "core/autostart.h"
 
 #ifdef _WIN32
+#include <tlhelp32.h>
 #include <windows.h>
+
+#include <cwchar>
 #else
 #include <chrono>
 #include <thread>
@@ -142,6 +145,34 @@ std::string set_agent_run_key(const std::string& root, bool on) {
     return set_run_entry(kAgentRunValue, "\"" + agent + "\"", on);
 }
 
+bool win_process_running(const wchar_t* exe_file) {
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return false;
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof pe;
+    bool found = false;
+    for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe)) {
+        if (_wcsicmp(pe.szExeFile, exe_file) == 0) {
+            found = true;
+            break;
+        }
+    }
+    CloseHandle(snap);
+    return found;
+}
+
+std::string start_agent_win32(const std::string& root, const LineFn& out) {
+    const std::string agent = native_path(exe_name(root + "/current/bin/tona-agent"));
+    std::error_code ec;
+    if (!fs::is_regular_file(agent, ec)) return "";
+    if (win_process_running(L"tona-agent.exe")) return "";
+    const std::string log = native_path(update::state_dir() + "/agent.log");
+    const uint32_t pid = spawn_detached({agent}, {{"TONA_INSTALL_DIR", root}}, log);
+    if (pid == 0) return "cannot start tona-agent.exe";
+    if (out) out("started: " + agent);
+    return "";
+}
+
 bool query_run_value(const wchar_t* value_name) {
     HKEY key = nullptr;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunSubkey, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return false;
@@ -230,6 +261,7 @@ std::string set_agent_autostart(bool macos, const std::string& root, bool on, bo
 #ifdef _WIN32
     (void)macos;
     if (std::string err = set_agent_run_key(root, on); !err.empty()) return err;
+    if (on && now) return start_agent_win32(root, out);
     if (!on && now) run("taskkill /F /IM tona-agent.exe >NUL 2>&1", out);
     return "";
 #else
@@ -260,6 +292,34 @@ bool agent_autostart_on(bool macos) {
 #endif
 }
 
+bool agent_binary_present(const std::string& root) {
+    std::error_code ec;
+    return fs::is_regular_file(fs::path(root) / "current/bin" / exe_name("tona-agent"), ec);
+}
+
+namespace {
+
+int enable_agent_if_present(bool macos, const std::string& root, const LineFn& out) {
+    if (!agent_binary_present(root)) return 0;
+    const std::string err = set_agent_autostart(macos, root, true, true, out);
+    if (!err.empty()) {
+        if (out) out("Failed: " + err);
+        return 1;
+    }
+    return 0;
+}
+
+}  // namespace
+
+int install_login_autostart(bool macos, const std::string& root, bool service, bool now, const LineFn& out) {
+    const std::string err = set_autostart(macos, root, service, now, out);
+    if (!err.empty()) {
+        if (out) out("Failed: " + err);
+        return 1;
+    }
+    return enable_agent_if_present(macos, root, out);
+}
+
 int install_systemd_unit(const std::string& root, const std::string& unit_dir, bool enable, const LineFn& out) {
     const std::string file = unit_dir + "/" + kUnitName + ".service";
     const std::string err = write_unit_file(root, unit_dir);
@@ -269,23 +329,21 @@ int install_systemd_unit(const std::string& root, const std::string& unit_dir, b
     }
     if (out) out("written: " + file);
     if (!update::systemd_user_available()) {
-        if (!enable) {
-            if (out)
-                out("warning: systemd --user is not available (skipping systemctl --user daemon-reload; "
-                    "start the server with tona start)");
-            return 0;
-        }
-        if (out) out("Failed: systemd --user is not available; enable systemd or rerun without --autostart");
-        return 1;
+        if (out)
+            out(enable ? "Failed: systemd --user is not available; enable systemd or rerun without --autostart"
+                       : "warning: systemd --user is not available (skipping systemctl --user daemon-reload; "
+                         "start the server with tona start)");
+        return enable ? 1 : 0;
     }
+    const int reload_rc = run("systemctl --user daemon-reload", out).status;
+    if (reload_rc != 0) return reload_rc;
     if (enable) {
-        return run(std::string("systemctl --user daemon-reload && systemctl --user enable --now ") + kUnitName, out)
-            .status;
+        if (const int rc = run(std::string("systemctl --user enable --now ") + kUnitName, out).status; rc != 0)
+            return rc;
+    } else if (autostart_on(false)) {
+        if (const int rc = run(std::string("systemctl --user disable ") + kUnitName, out).status; rc != 0) return rc;
     }
-    const int rc = run("systemctl --user daemon-reload", out).status;
-    if (rc != 0) return rc;
-    if (autostart_on(false)) return run(std::string("systemctl --user disable ") + kUnitName, out).status;
-    return 0;
+    return enable_agent_if_present(false, root, out);
 }
 
 }  // namespace tona::install

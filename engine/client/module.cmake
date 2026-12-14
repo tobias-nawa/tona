@@ -64,6 +64,7 @@ tona_embed_win32_manifest(tona)
 tona_unit_test(client_update SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_update.cpp LIBS tona_client)
 tona_unit_test(agent_commands SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_agent_commands.cpp LIBS tona_client)
 tona_unit_test(agent_launch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_agent_launch.cpp LIBS tona_client)
+tona_unit_test(agent_wake SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_agent_wake.cpp LIBS tona_client)
 tona_unit_test(service_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_service_cmd.cpp LIBS tona_client)
 tona_unit_test(manage_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_manage_cmd.cpp LIBS tona_client)
 # The server that test_background starts is a program of ours (tests/fake_server.cpp), copied as tona-server

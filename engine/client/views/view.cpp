@@ -36,6 +36,7 @@ std::string status_badge(const UiState& s, int max_width) {
     if (nothing_installed(s)) return paint_info("● " + tr("status_ready")) + dim(" · no model");
     if (!v.up && restarting(s)) return paint_info("▸ " + tr("status_restarting"));
     if (!v.up) return paint_bad("● " + tr("status_down"));
+    if (v.unloaded) return with_model(paint_info("● " + tr("status_unloaded")), loaded_name(s), max_width);
     if (v.loading()) {
         const std::string head =
             paint_info("▸ " + tr("status_loading") + " " + std::format("{:.0f}%", 100 * v.load_fraction()));

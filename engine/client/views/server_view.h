@@ -61,6 +61,8 @@ struct KvPoolView {
 struct ServerView {
     bool up = false;         // /status answered
     bool ready = false;      // model loaded
+    bool unloaded = false;   // server idle with model unloaded (state == "unloaded")
+    std::string state;       // lifecycle state from /status ("unloaded", "loading", "loaded", ...)
     std::string error;       // why not reachable, or the load error
     std::string model_file;  // file name of the loaded model (config.model)
     std::string drafter;
@@ -73,8 +75,8 @@ struct ServerView {
     Memory mem;
     KvPoolView kv_pool;
 
-    // Loading: server up, model not ready, no error. Progress is the mean over the phases.
-    bool loading() const { return up && !ready && error.empty(); }
+    // Loading: server up, model not ready and not idle-unloaded, no error. Progress is the mean over the phases.
+    bool loading() const { return up && !ready && !unloaded && error.empty(); }
     double load_fraction() const;
     // Running conversations (decode or prefill), not the waiting ones
     int conversation_count() const;

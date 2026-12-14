@@ -131,7 +131,11 @@ json conversation_json(const Conversation& c) {
 }
 
 std::string state_word(const ServerView& v) {
-    return !v.up ? "down" : v.loading() ? "loading" : !v.error.empty() ? "failed" : "running";
+    if (!v.up) return "down";
+    if (v.unloaded) return "unloaded";
+    if (v.loading()) return "loading";
+    if (!v.error.empty()) return "failed";
+    return "running";
 }
 
 json status_json(const Env& env, const ServerView& v, const std::string& model_id) {

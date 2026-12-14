@@ -117,7 +117,7 @@ void parse_kv_pool(const json& status, ServerView& v) {
 
 double ServerView::load_fraction() const {
     if (ready) return 1;
-    if (phases.empty()) return 0;
+    if (unloaded || phases.empty()) return 0;
     double sum = 0;
     for (const LoadPhase& p : phases) sum += p.fraction;
     return sum / (double)phases.size();
@@ -147,6 +147,8 @@ ServerView parse_status(const json& status, bool up, const std::string& error) {
     v.up = up, v.error = sanitize_terminal_text(error);
     if (!up || !status.is_object()) return v;
     v.ready = jbool(status, "ready");
+    v.state = jclean(status, "state");
+    v.unloaded = !v.ready && v.state == "unloaded";
     v.uptime = jnum(status, "uptime");
     if (status.contains("error")) v.error = jclean(status, "error");
     const json cfg = status.contains("config") && status["config"].is_object() ? status["config"] : json::object();
