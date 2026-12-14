@@ -2,16 +2,13 @@
 // SPDX-License-Identifier: MIT
 #include "core/sys.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#else
+#ifndef _WIN32
 #include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef __APPLE__
 #include <crt_externs.h>
 #include <libproc.h>
-#include <mach-o/dyld.h>
 #endif
 #endif
 
@@ -19,7 +16,6 @@
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -28,6 +24,8 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+#include "update/config.h"
 
 #if !defined(_WIN32) && !defined(__APPLE__)
 extern char** environ;
@@ -57,28 +55,7 @@ std::string home() {
     return {};
 }
 
-std::string self_exe() {
-    std::error_code ec;
-#if defined(_WIN32)
-    char buf[32768];
-    const DWORD n = GetModuleFileNameA(nullptr, buf, sizeof buf);
-    if (n == 0 || n >= sizeof buf) return {};
-    const std::filesystem::path real = std::filesystem::canonical(std::string(buf, n), ec);
-    return ec ? std::string() : real.string();
-#elif defined(__APPLE__)
-    // macOS has no /proc: the loader holds the path, and canonical resolves its links as readlink does on Linux
-    uint32_t n = 0;
-    _NSGetExecutablePath(nullptr, &n);
-    std::string p(n, '\0');
-    if (_NSGetExecutablePath(p.data(), &n) != 0) return {};
-    p.resize(std::strlen(p.c_str()));
-    const std::filesystem::path real = std::filesystem::canonical(p, ec);
-    return ec ? std::string() : real.string();
-#else
-    const std::filesystem::path real = std::filesystem::read_symlink("/proc/self/exe", ec);
-    return ec ? std::string() : real.string();
-#endif
-}
+std::string self_exe() { return update::self_exe(); }
 
 std::optional<std::string> which(const std::string& cmd) {
     const char* path = std::getenv("PATH");

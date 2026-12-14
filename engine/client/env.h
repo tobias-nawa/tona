@@ -57,6 +57,7 @@ struct Env {
 
     // From the place of the running program and the settings file
     static Env detect();
+    static Env detect_for(const std::string& exe);
     static Env for_checkout(const std::string& repo);
     static Env for_release(const std::string& root);
 };
