@@ -286,6 +286,78 @@ void test_make_and_load_scorer(const std::filesystem::path& dir) {
     tona::test::unset_env("XDG_CACHE_HOME");
 }
 
+void test_win_replace_retry() {
+    EXPECT(detail::should_retry_win_replace(detail::kWinErrorSharingViolation, false));
+    EXPECT(detail::should_retry_win_replace(detail::kWinErrorAccessDenied, false));
+    EXPECT(!detail::should_retry_win_replace(detail::kWinErrorSharingViolation, true));
+    EXPECT(!detail::should_retry_win_replace(detail::kWinErrorAccessDenied, true));
+    EXPECT(!detail::should_retry_win_replace(2, false));  // ERROR_FILE_NOT_FOUND
+
+    // Transient sharing and access-denied errors succeed after bounded retries with linear backoff.
+    int attempts = 0;
+    std::vector<int> waits;
+    const auto record_wait = [&](int ms) { waits.push_back(ms); };
+    EXPECT(detail::retry_win_replace(
+        detail::kWinReplaceMaxAttempts,
+        [&](uint32_t& err, bool& dst_is_dir) {
+            ++attempts;
+            dst_is_dir = false;
+            if (attempts == 1) {
+                err = detail::kWinErrorSharingViolation;
+                return false;
+            }
+            if (attempts == 2) {
+                err = detail::kWinErrorAccessDenied;
+                return false;
+            }
+            return true;
+        },
+        record_wait));
+    EXPECT(attempts == 3 && waits == std::vector<int>({1, 2}));
+
+    // Occupied destination directory fails immediately without sleeping.
+    attempts = 0;
+    waits.clear();
+    EXPECT(!detail::retry_win_replace(
+        detail::kWinReplaceMaxAttempts,
+        [&](uint32_t& err, bool& dst_is_dir) {
+            ++attempts;
+            err = detail::kWinErrorAccessDenied;
+            dst_is_dir = true;
+            return false;
+        },
+        record_wait));
+    EXPECT(attempts == 1 && waits.empty());
+
+    // Non-retryable error fails immediately without sleeping.
+    attempts = 0;
+    waits.clear();
+    EXPECT(!detail::retry_win_replace(
+        detail::kWinReplaceMaxAttempts,
+        [&](uint32_t& err, bool& dst_is_dir) {
+            ++attempts;
+            err = 3;  // ERROR_PATH_NOT_FOUND
+            dst_is_dir = false;
+            return false;
+        },
+        record_wait));
+    EXPECT(attempts == 1 && waits.empty());
+
+    // Exhausted attempts fail cleanly without sleeping after the final attempt.
+    attempts = 0;
+    waits.clear();
+    EXPECT(!detail::retry_win_replace(
+        4,
+        [&](uint32_t& err, bool& dst_is_dir) {
+            ++attempts;
+            err = detail::kWinErrorSharingViolation;
+            dst_is_dir = false;
+            return false;
+        },
+        record_wait));
+    EXPECT(attempts == 4 && waits == std::vector<int>({1, 2, 3}));
+}
+
 }  // namespace
 
 int main() {
@@ -295,5 +367,6 @@ int main() {
         test_file(dir.path());
         test_symlink_permissions_and_concurrency(dir.path());
         test_make_and_load_scorer(dir.path());
+        test_win_replace_retry();
     });
 }

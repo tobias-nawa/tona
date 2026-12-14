@@ -202,6 +202,27 @@ MtpScorer read_mtp_scorer(const std::string& path, int rank, int d, size_t vocab
     return s;
 }
 
+namespace detail {
+
+bool should_retry_win_replace(uint32_t err, bool dst_is_dir) {
+    if (dst_is_dir) return false;
+    return err == kWinErrorSharingViolation || err == kWinErrorAccessDenied;
+}
+
+bool retry_win_replace(int max_attempts, const std::function<bool(uint32_t&, bool&)>& try_move,
+                       const std::function<void(int)>& wait_ms) {
+    for (int attempt = 0; attempt < max_attempts; ++attempt) {
+        uint32_t err = 0;
+        bool dst_is_dir = false;
+        if (try_move(err, dst_is_dir)) return true;
+        if (!should_retry_win_replace(err, dst_is_dir)) return false;
+        if (attempt + 1 < max_attempts) wait_ms(attempt + 1);
+    }
+    return false;
+}
+
+}  // namespace detail
+
 namespace {
 
 struct ByteChunk {
@@ -268,8 +289,20 @@ bool write_private_chunks(const std::string& path, const std::array<ByteChunk, 4
 }
 
 bool atomic_replace(const std::string& tmp, const std::string& dst) {
-    return MoveFileExW(std::filesystem::path(tmp).c_str(), std::filesystem::path(dst).c_str(),
-                       MOVEFILE_REPLACE_EXISTING) != 0;
+    static_assert(detail::kWinErrorAccessDenied == static_cast<uint32_t>(ERROR_ACCESS_DENIED));
+    static_assert(detail::kWinErrorSharingViolation == static_cast<uint32_t>(ERROR_SHARING_VIOLATION));
+    const std::wstring wtmp = std::filesystem::path(tmp).wstring();
+    const std::wstring wdst = std::filesystem::path(dst).wstring();
+    return detail::retry_win_replace(
+        detail::kWinReplaceMaxAttempts,
+        [&](uint32_t& err, bool& dst_is_dir) {
+            if (MoveFileExW(wtmp.c_str(), wdst.c_str(), MOVEFILE_REPLACE_EXISTING) != 0) return true;
+            err = static_cast<uint32_t>(GetLastError());
+            const DWORD attr = GetFileAttributesW(wdst.c_str());
+            dst_is_dir = (attr != INVALID_FILE_ATTRIBUTES) && ((attr & FILE_ATTRIBUTE_DIRECTORY) != 0);
+            return false;
+        },
+        [](int ms) { Sleep(static_cast<DWORD>(ms)); });
 }
 #else
 bool write_fd_all(int fd, const void* data, size_t size) {
