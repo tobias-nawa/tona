@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: MIT
 """Tests for tools/gates/mobile_i18n.py."""
 
+import plistlib
+
+import ios_privacy
 import mobile_i18n
 from conftest import commit_all, write
 
@@ -204,3 +207,180 @@ def test_check_repo_runs_ui_literal_check_alongside_bundles(repo):
     commit_all(repo)
     problems, _ = mobile_i18n.check_repo(repo)
     assert any("Bad.swift:1" in p and "Hardcoded UI sentence" in p for p in problems)
+
+
+def _plist_xml(obj: object) -> str:
+    return plistlib.dumps(obj).decode("utf-8")
+
+
+def _full_privacy_plist(ud_reasons: list[str] | None = None, ts_reasons: list[str] | None = None) -> str:
+    api_types = []
+    if ud_reasons is not None:
+        api_types.append(
+            {
+                "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+                "NSPrivacyAccessedAPITypeReasons": ud_reasons,
+            }
+        )
+    if ts_reasons is not None:
+        api_types.append(
+            {
+                "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+                "NSPrivacyAccessedAPITypeReasons": ts_reasons,
+            }
+        )
+    return _plist_xml({"NSPrivacyTracking": False, "NSPrivacyAccessedAPITypes": api_types})
+
+
+def _seed_valid_ios_privacy_repo(repo):
+    write(repo, "mobile/ios/Sources/TonaApp/Resources/en.lproj/Localizable.strings", '"ok" = "OK";\n')
+    write(repo, "mobile/ios/Sources/TonaApp/Resources/de.lproj/Localizable.strings", '"ok" = "OK";\n')
+    write(repo, "mobile/ios/Sources/TonaCore/Resources/en.lproj/Localizable.strings", '"ok" = "OK";\n')
+    write(repo, "mobile/ios/Sources/TonaCore/Resources/de.lproj/Localizable.strings", '"ok" = "OK";\n')
+    write(
+        repo,
+        "mobile/ios/Sources/TonaCore/Storage/Policy.swift",
+        'func load(std: UserDefaults = .standard) { _ = UserDefaults(suiteName: "group.tona") }\n'
+        "let keys = [.contentModificationDateKey, .creationDateKey]\n",
+    )
+    for target, import_line in (
+        ("TonaApp", "import LocalAuthentication\nlet d = UserDefaults.standard\n"),
+        ("TonaShareExtension", "@preconcurrency import LocalAuthentication\n"),
+    ):
+        write(repo, f"mobile/ios/Sources/{target}/Main.swift", import_line)
+        write(
+            repo,
+            f"mobile/ios/Sources/{target}/PrivacyInfo.xcprivacy",
+            _full_privacy_plist(["CA92.1", "1C8F.1"], ["C617.1"]),
+        )
+        write(
+            repo,
+            f"mobile/ios/Sources/{target}/Info.plist",
+            _plist_xml({"NSFaceIDUsageDescription": "Unlock with Face ID."}),
+        )
+        write(
+            repo,
+            f"mobile/ios/Sources/{target}/Resources/en.lproj/InfoPlist.strings",
+            '"NSFaceIDUsageDescription" = "Unlock with Face ID.";\n',
+        )
+        write(
+            repo,
+            f"mobile/ios/Sources/{target}/Resources/de.lproj/InfoPlist.strings",
+            '"NSFaceIDUsageDescription" = "Mit Face ID entsperren.";\n',
+        )
+
+
+def test_ios_privacy_strips_swift_comments_and_strings():
+    src = (
+        "// UserDefaults.standard\n"
+        "/* outer /* import LocalAuthentication */ contentModificationDateKey */\n"
+        'let a = "UserDefaults(suiteName: \\"g\\")"\n'
+        'let b = """\nimport LocalAuthentication\n\\"\\"\\"\ncreationDateKey\n"""\n'
+        'let c = "unterminated\n'
+        'let d = """unterminated\n'
+    )
+    stripped = ios_privacy._strip_swift_comments_and_strings(src)
+    assert "UserDefaults" not in stripped
+    assert "LocalAuthentication" not in stripped
+    assert "contentModificationDateKey" not in stripped
+    assert "creationDateKey" not in stripped
+
+
+def test_ios_privacy_passes_valid_targets_and_flags_missing_reasons(repo):
+    _seed_valid_ios_privacy_repo(repo)
+    commit_all(repo)
+    assert mobile_i18n.main() == 0
+
+    write(
+        repo,
+        "mobile/ios/Sources/TonaApp/PrivacyInfo.xcprivacy",
+        _full_privacy_plist(["CA92.1"], []),
+    )
+    commit_all(repo)
+    problems, _ = mobile_i18n.check_repo(repo)
+    assert any("1C8F.1" in p and "TonaApp/PrivacyInfo.xcprivacy" in p for p in problems)
+    assert any("C617.1" in p and "TonaApp/PrivacyInfo.xcprivacy" in p for p in problems)
+
+    (repo / "mobile/ios/Sources/TonaShareExtension/PrivacyInfo.xcprivacy").unlink()
+    commit_all(repo)
+    problems, _ = mobile_i18n.check_repo(repo)
+    assert any("missing PrivacyInfo.xcprivacy" in p and "TonaShareExtension" in p for p in problems)
+
+
+def test_ios_privacy_flags_invalid_plists_and_missing_face_id_entries(repo):
+    _seed_valid_ios_privacy_repo(repo)
+    write(repo, "mobile/ios/Sources/TonaApp/PrivacyInfo.xcprivacy", "<not-valid-plist")
+    write(repo, "mobile/ios/Sources/TonaShareExtension/Info.plist", _plist_xml({}))
+    (repo / "mobile/ios/Sources/TonaShareExtension/Resources/de.lproj/InfoPlist.strings").unlink()
+    write(
+        repo,
+        "mobile/ios/Sources/TonaShareExtension/Resources/en.lproj/InfoPlist.strings",
+        '"OtherKey" = "Value";\n',
+    )
+    commit_all(repo)
+    problems, _ = mobile_i18n.check_repo(repo)
+    assert any("TonaApp/PrivacyInfo.xcprivacy: invalid plist" in p for p in problems)
+    assert any("TonaShareExtension/Info.plist: missing or empty NSFaceIDUsageDescription" in p for p in problems)
+    assert any("de.lproj/InfoPlist.strings: missing InfoPlist.strings" in p for p in problems)
+    assert any("en.lproj/InfoPlist.strings: missing or empty NSFaceIDUsageDescription" in p for p in problems)
+
+
+def test_ios_privacy_handles_non_dict_plists_bad_arrays_and_minimal_targets(repo):
+    write(repo, "mobile/ios/Sources/MinimalTarget/Resources/en.lproj/Localizable.strings", '"ok" = "OK";\n')
+    write(repo, "mobile/ios/Sources/MinimalTarget/Resources/de.lproj/Localizable.strings", '"ok" = "OK";\n')
+    write(repo, "mobile/ios/Sources/MinimalTarget/Info.plist", _plist_xml({"CFBundleName": "Minimal"}))
+    write(repo, "mobile/ios/Sources/MinimalTarget/Main.swift", "let x = 1\n")
+    commit_all(repo)
+    assert mobile_i18n.main() == 0
+
+    write(
+        repo,
+        "mobile/ios/Sources/MinimalTarget/Main.swift",
+        "import LocalAuthentication\nlet d = UserDefaults.standard\n",
+    )
+    write(repo, "mobile/ios/Sources/MinimalTarget/PrivacyInfo.xcprivacy", _plist_xml(["not-a-dict"]))
+    write(repo, "mobile/ios/Sources/MinimalTarget/Info.plist", _plist_xml(["not-a-dict"]))
+    commit_all(repo)
+    problems, _ = mobile_i18n.check_repo(repo)
+    assert any("PrivacyInfo.xcprivacy: plist top-level object must be a dictionary" in p for p in problems)
+    assert any("Info.plist: plist top-level object must be a dictionary" in p for p in problems)
+
+    write(
+        repo, "mobile/ios/Sources/MinimalTarget/PrivacyInfo.xcprivacy", _plist_xml({"NSPrivacyAccessedAPITypes": "bad"})
+    )
+    write(repo, "mobile/ios/Sources/MinimalTarget/Info.plist", _plist_xml({"NSFaceIDUsageDescription": "Unlock"}))
+    write(repo, "mobile/ios/Sources/MinimalTarget/Resources/en.lproj/InfoPlist.strings", '"broken')
+    write(
+        repo,
+        "mobile/ios/Sources/MinimalTarget/Resources/de.lproj/InfoPlist.strings",
+        '"NSFaceIDUsageDescription" = "OK";\n',
+    )
+    commit_all(repo)
+    problems, _ = mobile_i18n.check_repo(repo)
+    assert any("missing or invalid NSPrivacyAccessedAPITypes" in p for p in problems)
+    assert any("en.lproj/InfoPlist.strings" in p and "unterminated string literal" in p for p in problems)
+
+    write(
+        repo,
+        "mobile/ios/Sources/MinimalTarget/PrivacyInfo.xcprivacy",
+        _plist_xml(
+            {
+                "NSPrivacyAccessedAPITypes": [
+                    "skip-non-dict",
+                    {
+                        "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+                        "NSPrivacyAccessedAPITypeReasons": ["CA92.1"],
+                    },
+                ]
+            }
+        ),
+    )
+    write(
+        repo,
+        "mobile/ios/Sources/MinimalTarget/Resources/en.lproj/InfoPlist.strings",
+        '"NSFaceIDUsageDescription" = "OK";\n',
+    )
+    commit_all(repo)
+    problems, _ = mobile_i18n.check_repo(repo)
+    assert problems == []
+    assert ios_privacy.check_ios_targets(repo, ["other/Bad.swift"], mobile_i18n.parse_ios_strings)[0] == []
