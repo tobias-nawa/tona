@@ -282,7 +282,7 @@ class Audit844Wave3Test {
                   "due_bucket": "none",
                   "due_date": "",
                   "list_name": "Inbox",
-                  "sort_key": "a0",
+                  "sort_key": "a1",
                   "sync_rev": 7,
                   "field_clocks": {
                     "title": "2026-04-02T10:00:00Z",
@@ -306,7 +306,7 @@ class Audit844Wave3Test {
         assertEquals(2, todos.size)
         assertEquals("none", todos[0].bucket)
         assertEquals("", todos[0].due)
-        assertEquals("a0", todos[0].sortKey)
+        assertEquals("a1", todos[0].sortKey)
         assertEquals(7L, todos[0].syncRev)
         assertTrue("title" in todos[0].fieldClocks)
         assertTrue("due_bucket" !in todos[0].fieldClocks)

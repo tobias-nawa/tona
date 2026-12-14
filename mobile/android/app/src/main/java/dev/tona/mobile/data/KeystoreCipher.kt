@@ -6,12 +6,17 @@ package dev.tona.mobile.data
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
+import java.io.IOException
 import java.security.GeneralSecurityException
+import java.security.InvalidAlgorithmParameterException
 import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.security.UnrecoverableKeyException
 import java.util.Base64
+import javax.crypto.AEADBadTagException
+import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
+import javax.crypto.IllegalBlockSizeException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -64,6 +69,8 @@ class AesGcmSessionCipher internal constructor(
             ENVELOPE_PREFIX + Base64.getEncoder().encodeToString(combined)
         } catch (_: GeneralSecurityException) {
             null
+        } catch (_: IOException) {
+            null
         } catch (_: RuntimeException) {
             null
         }
@@ -91,11 +98,14 @@ class AesGcmSessionCipher internal constructor(
                 cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
             }
             DecryptResult.Success(String(cipher.doFinal(ciphertext), Charsets.UTF_8))
-        } catch (_: GeneralSecurityException) {
-            DecryptResult.Corrupt
-        } catch (_: RuntimeException) {
-            // Transient Keystore/TEE IPC or ProviderException: do not wipe valid stored ciphertext.
+        } catch (err: GeneralSecurityException) {
+            if (isCorruptOrInvalidKeyFailure(err)) DecryptResult.Corrupt else DecryptResult.TransientError
+        } catch (_: IOException) {
+            // Transient KeyStore.load() I/O failure: do not wipe valid stored ciphertext.
             DecryptResult.TransientError
+        } catch (err: RuntimeException) {
+            // Transient Keystore/TEE IPC or ProviderException: preserve ciphertext unless key is permanently invalid.
+            if (isPermanentKeyInvalidation(err)) DecryptResult.Corrupt else DecryptResult.TransientError
         }
     }
 
@@ -159,6 +169,13 @@ class AesGcmSessionCipher internal constructor(
                     cause is UnrecoverableKeyException ||
                     cause is InvalidKeyException
             }
+
+        private fun isCorruptOrInvalidKeyFailure(error: Throwable): Boolean =
+            error is AEADBadTagException ||
+                error is BadPaddingException ||
+                error is IllegalBlockSizeException ||
+                error is InvalidAlgorithmParameterException ||
+                isPermanentKeyInvalidation(error)
 
         internal fun forTestKey(secretKey: SecretKey): AesGcmSessionCipher =
             AesGcmSessionCipher { secretKey }

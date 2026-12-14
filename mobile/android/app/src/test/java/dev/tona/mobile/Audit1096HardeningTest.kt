@@ -344,11 +344,14 @@ class Audit1096HardeningTest {
         controller.create(savedState).start().resume()
         try {
             waitForCondition { hookRan.get() }
+            waitForCondition { !activity.isExtractingOrClearingForTest }
             ShadowLooper.idleMainLooper()
             assertFalse("Activity stopped during loadInitialBootstrap must stay locked", activity.isUnlockedForTest)
             assertTrue("Must not extract shared items when locked", activity.spooledItemsForTest.isEmpty())
         } finally {
+            waitForCondition { !activity.isExtractingOrClearingForTest }
             controller.destroy()
+            ShadowLooper.idleMainLooper()
         }
     }
 
@@ -376,19 +379,23 @@ class Audit1096HardeningTest {
             ex.responseBody.use { it.write(bytes) }
         }
         server.start()
+        val graph = TonaAppGraph.get(app())
+        val session = StoredSession(
+            serverName = "Studio",
+            baseUrl = "http://127.0.0.1:${server.address.port}",
+            cookieHeader = "tona_app_8667=cookie1",
+            transport = "LAN",
+            deviceToken = "tona_dev_1",
+            deviceId = "dev-1",
+        )
+        graph.sessionStore.saveSession(session)
+        graph.sessionStore.setBiometricEnabled(false)
+        graph.syncEngine.upsertTodo("Private local todo", "today", "Today", "General")
+
         val controller = Robolectric.buildActivity(ShareReceiverActivity::class.java).create()
+        val activity = controller.get()
         try {
-            val graph = TonaAppGraph.get(app())
-            val session = StoredSession(
-                serverName = "Studio",
-                baseUrl = "http://127.0.0.1:${server.address.port}",
-                cookieHeader = "tona_app_8667=cookie1",
-                transport = "LAN",
-                deviceToken = "tona_dev_1",
-                deviceId = "dev-1",
-            )
-            graph.sessionStore.saveSession(session)
-            graph.syncEngine.upsertTodo("Private local todo", "today", "Today", "General")
+            waitForCondition { activity.currentSessionForTest != null && !activity.isExtractingOrClearingForTest }
 
             val f1 = tempFolder.newFile("one.pdf").apply { writeBytes(byteArrayOf(1, 2, 3)) }
             val f2 = tempFolder.newFile("two.pdf").apply { writeBytes(byteArrayOf(4, 5, 6)) }
@@ -397,7 +404,7 @@ class Audit1096HardeningTest {
                 PendingShareItem("two.pdf", "application/pdf", f2.length(), f2),
             )
             val revokedCallback = AtomicBoolean(false)
-            val res = controller.get().uploadSharedBatchForTest(graph, session, items) {
+            val res = activity.uploadSharedBatchForTest(graph, session, items) {
                 revokedCallback.set(true)
             }
 
@@ -406,7 +413,9 @@ class Audit1096HardeningTest {
             assertNull("SessionStore must be wiped after 403 on refreshed deviceId", graph.sessionStore.loadSession())
             assertTrue("Workspace must be wiped after 403", graph.syncEngine.snapshot.value.todos.isEmpty())
         } finally {
+            waitForCondition { !activity.isExtractingOrClearingForTest }
             controller.destroy()
+            ShadowLooper.idleMainLooper()
             server.stop(0)
         }
     }

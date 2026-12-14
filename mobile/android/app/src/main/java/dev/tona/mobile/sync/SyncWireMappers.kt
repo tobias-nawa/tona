@@ -147,7 +147,7 @@ internal object SyncWireMappers {
             bucket = obj.str("due_bucket").ifBlank { "today" },
             due = obj.str("due_date"),
             listName = obj.str("list_name").ifBlank { "General" },
-            sortKey = obj.str("sort_key").ifBlank { "V" },
+            sortKey = obj.str("sort_key").takeIf(FractionalIndex::isValidKey) ?: "V",
             fieldClocks = clocks,
             deletedAt = deletedAt,
             syncRev = obj.long("sync_rev", 0L),

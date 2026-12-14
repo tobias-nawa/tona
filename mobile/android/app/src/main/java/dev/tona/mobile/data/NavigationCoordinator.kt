@@ -62,7 +62,7 @@ internal class NavigationCoordinator(
                     if (!host.isCurrentSession(gen, activeClient)) cur else cur.copy(chats = cur.chats.map { if (it.id == full.id) full else it })
                 }
             }.onFailure { err ->
-                if (err is LocalScopeExcludedException && host.isCurrentSession(gen, activeClient)) {
+                if (isEntityEvictionError(err) && host.isCurrentSession(gen, activeClient)) {
                     syncEngine.evictCachedChat(chatId, expectedGeneration = syncGen)
                     host.state.update { cur ->
                         if (!host.isCurrentSession(gen, activeClient)) cur else TonaStateReducers.evictChat(cur, chatId)

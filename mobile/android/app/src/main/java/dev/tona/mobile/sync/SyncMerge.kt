@@ -261,8 +261,9 @@ internal object SyncMerge {
                     title = incoming.title.ifBlank { existing.title },
                     group = incoming.group.ifBlank { existing.group },
                     updated = incoming.updated.ifBlank { existing.updated },
-                    messages = incoming.messages.ifEmpty { existing.messages },
+                    messages = if (incoming.messagesLoaded) incoming.messages else existing.messages,
                     deleted = false,
+                    messagesLoaded = incoming.messagesLoaded || existing.messagesLoaded,
                 )
             }
         }
@@ -276,13 +277,15 @@ internal object SyncMerge {
 
     fun upsertChat(local: List<CachedChat>, incoming: CachedChat): List<CachedChat> {
         val active = local.filterNot { it.deleted }
-        val existing = active.firstOrNull { it.id == incoming.id } ?: return listOf(incoming) + active
+        val hydrated = incoming.copy(deleted = false, messagesLoaded = true)
+        val existing = active.firstOrNull { it.id == incoming.id } ?: return listOf(hydrated) + active
         val merged = existing.copy(
             title = incoming.title.ifBlank { existing.title },
             group = incoming.group.ifBlank { existing.group },
             updated = incoming.updated.ifBlank { existing.updated },
-            messages = incoming.messages.ifEmpty { existing.messages },
+            messages = incoming.messages,
             deleted = false,
+            messagesLoaded = true,
         )
         return active.map { if (it.id == incoming.id) merged else it }
     }
