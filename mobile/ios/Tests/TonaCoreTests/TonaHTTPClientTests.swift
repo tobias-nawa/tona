@@ -137,10 +137,15 @@ final class TonaHTTPClientTests: XCTestCase {
                 }
                 return (response, Data(#"{"models":[]}"#.utf8))
             }
-            guard let unauthorized = HTTPURLResponse(url: url, statusCode: 401, httpVersion: nil, headerFields: nil) else {
+            guard let unauthorized = HTTPURLResponse(
+                url: url,
+                statusCode: 401,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json; charset=utf-8"]
+            ) else {
                 throw URLError(.badServerResponse)
             }
-            return (unauthorized, Data(#"{"error":"unauthorized"}"#.utf8))
+            return (unauthorized, Data(#"{"error":"signed_out","message":"Session expired."}"#.utf8))
         }
 
         let results: [[ModelInfo]] = try await withThrowingTaskGroup(of: [ModelInfo].self) { group in

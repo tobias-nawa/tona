@@ -59,13 +59,11 @@ extension TonaHTTPClient {
         guard let deviceToken = snapshot.deviceToken, !deviceToken.isEmpty else {
             // Legacy cookie-only or tokenless open-LAN sessions cannot refresh after 401;
             // revoke at most once when this client owns a stored session or revocation callback.
-            if claimRevocationIfNeeded(hasLegacyCookie: !snapshot.cookieHeader.isEmpty) {
-                let cleared = clearStoredSession(expectedBaseURL: expectedBase, expectedDeviceID: expectedDevice)
-                if cleared, !isDetached, let handler = authRevokedHandler() {
-                    await handler()
-                }
-            }
-            return isDetached ? .detached : .revoked
+            return await handleVerifiedRevocation(
+                hasLegacyCookie: !snapshot.cookieHeader.isEmpty,
+                expectedBase: expectedBase,
+                expectedDevice: expectedDevice
+            )
         }
         let endpoint = snapshot.baseURL.appendingPathComponent("api/auth")
         var body: [String: String] = [
@@ -89,17 +87,17 @@ extension TonaHTTPClient {
             return isDetached ? .detached : .transientFailure(error)
         }
         guard !isDetached else { return .detached }
-        if http.statusCode == 401 || http.statusCode == 403 {
-            if claimRevocationIfNeeded(hasLegacyCookie: true) {
-                let cleared = clearStoredSession(expectedBaseURL: expectedBase, expectedDeviceID: expectedDevice)
-                if cleared, !isDetached, let handler = authRevokedHandler() {
-                    await handler()
-                }
-            }
-            return isDetached ? .detached : .revoked
+        if TonaAPIError.isServerAuthRevocation(statusCode: http.statusCode, response: http, data: data) {
+            return await handleVerifiedRevocation(
+                hasLegacyCookie: true,
+                expectedBase: expectedBase,
+                expectedDevice: expectedDevice
+            )
         }
         guard (200...299).contains(http.statusCode) else {
-            return .transientFailure(TonaAPIError.decode(statusCode: http.statusCode, data: data))
+            return .transientFailure(
+                TonaAPIError.decode(statusCode: http.statusCode, response: http, data: data)
+            )
         }
         let newCookie = Self.extractCookie(from: http, url: usedURL)
         let decoded = try? JSONDecoder().decode(PairExchangeResponse.self, from: data)
@@ -117,6 +115,20 @@ extension TonaHTTPClient {
             return .detached
         }
         return .refreshed(updated)
+    }
+
+    private func handleVerifiedRevocation(
+        hasLegacyCookie: Bool,
+        expectedBase: String,
+        expectedDevice: String?
+    ) async -> AuthRefreshOutcome {
+        if claimRevocationIfNeeded(hasLegacyCookie: hasLegacyCookie) {
+            let cleared = clearStoredSession(expectedBaseURL: expectedBase, expectedDeviceID: expectedDevice)
+            if cleared, !isDetached, let handler = authRevokedHandler() {
+                await handler()
+            }
+        }
+        return isDetached ? .detached : .revoked
     }
 
     internal static func postPairingRequest(

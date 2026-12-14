@@ -58,8 +58,13 @@ final class Audit1115HardeningTests: XCTestCase {
             if request.url?.path == "/api/auth" {
                 throw URLError(.timedOut)
             }
-            let resp = HTTPURLResponse(url: request.url ?? baseURL, statusCode: 401, httpVersion: nil, headerFields: nil)!
-            return (resp, Data(#"{"error":"expired"}"#.utf8))
+            let resp = HTTPURLResponse(
+                url: request.url ?? baseURL,
+                statusCode: 401,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json; charset=utf-8"]
+            )!
+            return (resp, Data(#"{"error":"signed_out","message":"Session expired."}"#.utf8))
         }
         do {
             _ = try await client.verifySession()
@@ -77,8 +82,13 @@ final class Audit1115HardeningTests: XCTestCase {
                     let resp = HTTPURLResponse(url: request.url ?? baseURL, statusCode: status, httpVersion: nil, headerFields: headers)!
                     return (resp, Data(#"{"error":"transient"}"#.utf8))
                 }
-                let resp = HTTPURLResponse(url: request.url ?? baseURL, statusCode: 401, httpVersion: nil, headerFields: nil)!
-                return (resp, Data(#"{"error":"expired"}"#.utf8))
+                let resp = HTTPURLResponse(
+                    url: request.url ?? baseURL,
+                    statusCode: 401,
+                    httpVersion: nil,
+                    headerFields: ["Content-Type": "application/json; charset=utf-8"]
+                )!
+                return (resp, Data(#"{"error":"signed_out","message":"Session expired."}"#.utf8))
             }
             do {
                 _ = try await client.verifySession()
@@ -94,10 +104,15 @@ final class Audit1115HardeningTests: XCTestCase {
         let revokesBeforeGenuine = await revokedCounter.value()
         XCTAssertEqual(revokesBeforeGenuine, 0)
 
-        // 3. Genuine 401 from /api/auth still revokes, clears store, fires callback, and returns false.
+        // 3. Genuine Tona JSON 401 from /api/auth still revokes, clears store, fires callback, and returns false.
         Audit1115MockURLProtocol.handlerBox.set { request in
-            let resp = HTTPURLResponse(url: request.url ?? baseURL, statusCode: 401, httpVersion: nil, headerFields: nil)!
-            return (resp, Data(#"{"error":"revoked"}"#.utf8))
+            let resp = HTTPURLResponse(
+                url: request.url ?? baseURL,
+                statusCode: 401,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json; charset=utf-8"]
+            )!
+            return (resp, Data(#"{"error":"bad_token","message":"Revoked."}"#.utf8))
         }
         let verified = try await client.verifySession()
         XCTAssertFalse(verified)
@@ -134,9 +149,16 @@ final class Audit1115HardeningTests: XCTestCase {
         )
 
         Audit1115MockURLProtocol.handlerBox.set { request in
-            let code = request.url?.path == "/api/auth" ? 503 : 401
-            let resp = HTTPURLResponse(url: request.url ?? baseURL, statusCode: code, httpVersion: nil, headerFields: nil)!
-            return (resp, Data(#"{"error":"unavailable"}"#.utf8))
+            let isAuth = request.url?.path == "/api/auth"
+            let code = isAuth ? 503 : 401
+            let body = isAuth ? #"{"error":"unavailable"}"# : #"{"error":"signed_out","message":"Sign in again."}"#
+            let resp = HTTPURLResponse(
+                url: request.url ?? baseURL,
+                statusCode: code,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json; charset=utf-8"]
+            )!
+            return (resp, Data(body.utf8))
         }
 
         let stagedURL = dir.appendingPathComponent("receipt.pdf")
@@ -195,8 +217,13 @@ final class Audit1115HardeningTests: XCTestCase {
             if request.url?.path == "/api/auth" {
                 clientA.detach(invalidateSession: false)
             }
-            let resp = HTTPURLResponse(url: request.url ?? urlA, statusCode: 401, httpVersion: nil, headerFields: nil)!
-            return (resp, Data(#"{"error":"revoked"}"#.utf8))
+            let resp = HTTPURLResponse(
+                url: request.url ?? urlA,
+                statusCode: 401,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json; charset=utf-8"]
+            )!
+            return (resp, Data(#"{"error":"bad_token","message":"Revoked."}"#.utf8))
         }
         do {
             _ = try await clientA.verifySession()

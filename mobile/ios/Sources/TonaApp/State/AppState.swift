@@ -35,6 +35,7 @@ public final class AppState: ObservableObject {
     private var cancellables: Set<AnyCancellable> = []
     private var sessionTransitionToken: UInt64 = 0
     private weak var pendingDeferredRevocationClient: TonaHTTPClient?
+    private var postUnlockTask: Task<Void, Never>?
 
     public init(
         sessionStore: SessionStoreProtocol = KeychainSessionStore(accessGroup: nil),
@@ -115,6 +116,8 @@ public final class AppState: ObservableObject {
     }
 
     public var isDemoMode: Bool { auth.isDemoMode }
+    public var canDismissOnboarding: Bool { auth.canDismissOnboarding }
+    public var hasActivePairedSession: Bool { auth.hasActivePairedSession }
     public var toastMessage: String? { navigation.toastMessage }
     public var pairingError: String? { auth.pairingError }
     public var isPairing: Bool { auth.isPairing }
@@ -241,7 +244,7 @@ public final class AppState: ObservableObject {
         sync.resetCompatibility()
         let demo = await auth.enterOfflineDemo(offlineStore: offlineStore)
         guard sessionTransitionToken == token else { return }
-        switchClient(to: demo, isDemo: true)
+        switchClient(to: demo, isDemo: true, isActiveDemo: true)
         await sync.seedStoreFromDemoIfNeeded()
         guard sessionTransitionToken == token else { return }
         auth.showOnboarding = false
@@ -273,6 +276,14 @@ public final class AppState: ObservableObject {
             showToast: { showToast($0) }
         )
         guard unlocked else { return }
+        postUnlockTask?.cancel()
+        postUnlockTask = Task { @MainActor [weak self] in
+            await self?.completePostUnlockBootstrap()
+        }
+        await postUnlockTask?.value
+    }
+
+    private func completePostUnlockBootstrap() async {
         if !isDemoMode && !showOnboarding && !isUITesting && auth.sessionStore.load() == nil {
             await handleAuthRevoked()
             return
@@ -380,21 +391,12 @@ public final class AppState: ObservableObject {
         await sync.syncNow(client: auth.client, isDemoMode: isDemoMode, workspaceVM: workspaceVM)
     }
 
-    public func dismissConflictNotice(id: String) async {
-        await sync.dismissConflictNotice(id: id)
-    }
-
-    public func openDocument(id: String) {
-        navigation.openDocument(id: id)
-    }
-
-    public func openNote(path: String) {
-        navigation.openNote(path: NotePage.stripLineFragment(path))
-    }
-
-    public func openChat(id: String) {
-        navigation.openChat(id: id, isOnline: isHostReachable || isDemoMode, chatVM: chatVM)
-    }
+    public func dismissOnboarding() { auth.dismissOnboarding() }
+    public func dismissConflictNotice(id: String) async { await sync.dismissConflictNotice(id: id) }
+    public func openDocument(id: String) { navigation.openDocument(id: id) }
+    public func openNote(path: String) { navigation.openNote(path: NotePage.stripLineFragment(path)) }
+    public func openChat(id: String) { navigation.openChat(id: id, isOnline: isHostReachable || isDemoMode, chatVM: chatVM) }
+    public func showToast(_ message: String) { navigation.showToast(message) }
 
     public func askInChat(prompt: String) {
         navigation.askInChat(
@@ -405,16 +407,12 @@ public final class AppState: ObservableObject {
         )
     }
 
-    public func showToast(_ message: String) {
-        navigation.showToast(message)
-    }
-
-    private func switchClient(to newClient: TonaClientProtocol, isDemo: Bool) {
+    private func switchClient(to newClient: TonaClientProtocol, isDemo: Bool, isActiveDemo: Bool = false) {
         pendingDeferredRevocationClient = nil
         if !isDemo {
             attachAuthRevokedHandler(to: newClient)
         }
-        auth.replaceClient(with: newClient, isDemo: isDemo)
+        auth.replaceClient(with: newClient, isDemo: isDemo, isActiveDemo: isActiveDemo)
         chatVM.replaceClient(newClient)
         workspaceVM.replaceClient(newClient)
     }

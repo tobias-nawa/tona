@@ -34,7 +34,7 @@ final class Audit1093HardeningTests: XCTestCase {
         super.tearDown()
     }
 
-    func testVerifySessionReturnsFalseOnlyOn401And403AndThrowsOnTransientErrors() async throws {
+    func testVerifySessionReturnsFalseOnlyOnTonaJSON401AndThrowsOn403AndTransientErrors() async throws {
         let baseURL = try XCTUnwrap(URL(string: "http://192.168.1.50:8667"))
         let session = PairedSession(
             serverName: "Studio Mac",
@@ -91,7 +91,32 @@ final class Audit1093HardeningTests: XCTestCase {
             XCTAssertEqual(err, .unverifiedSession)
         }
 
-        for status in [401, 403] {
+        // HTTP 403 must throw TonaAPIError and preserve the stored session.
+        let store403 = InMemorySessionStore(initial: session)
+        let client403 = TonaHTTPClient(
+            pairedSession: session,
+            urlSession: makeMockSession(),
+            sessionStore: store403
+        )
+        Audit1093MockURLProtocol.handlerBox.set { request in
+            let resp = HTTPURLResponse(
+                url: request.url ?? baseURL,
+                statusCode: 403,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json; charset=utf-8"]
+            )!
+            return (resp, Data(#"{"error":"forbidden","message":"Forbidden"}"#.utf8))
+        }
+        do {
+            _ = try await client403.verifySession()
+            XCTFail("Expected HTTP 403 to throw TonaAPIError instead of returning false")
+        } catch let apiError as TonaAPIError {
+            XCTAssertEqual(apiError.statusCode, 403)
+            XCTAssertFalse(apiError.isServerAuthRevocation)
+        }
+        XCTAssertNotNil(store403.load(), "HTTP 403 must preserve stored session")
+
+        for errorCode in ["signed_out", "bad_token"] {
             let authStore = InMemorySessionStore(initial: session)
             let authClient = TonaHTTPClient(
                 pairedSession: session,
@@ -99,11 +124,16 @@ final class Audit1093HardeningTests: XCTestCase {
                 sessionStore: authStore
             )
             Audit1093MockURLProtocol.handlerBox.set { request in
-                let resp = HTTPURLResponse(url: request.url ?? baseURL, statusCode: status, httpVersion: nil, headerFields: nil)!
-                return (resp, Data(#"{"error":"unauthorized"}"#.utf8))
+                let resp = HTTPURLResponse(
+                    url: request.url ?? baseURL,
+                    statusCode: 401,
+                    httpVersion: nil,
+                    headerFields: ["Content-Type": "application/json; charset=utf-8"]
+                )!
+                return (resp, Data(#"{"error":"\#(errorCode)","message":"Revoked"}"#.utf8))
             }
             let ok = try await authClient.verifySession()
-            XCTAssertFalse(ok, "Expected HTTP \(status) to return false")
+            XCTAssertFalse(ok, "Expected Tona JSON 401 (\(errorCode)) to return false")
         }
     }
 

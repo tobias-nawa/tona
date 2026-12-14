@@ -16,6 +16,9 @@
 "onboarding.rescan" = "Scan again";
 "onboarding.enterManual" = "Enter host URL manually";
 "onboarding.tryDemo" = "Try offline demo";
+"onboarding.demoWipeTitle" = "Switch to offline demo?";
+"onboarding.demoWipeMessage" = "This disconnects from {host} and clears your cached offline workspace and pending changes on this device.";
+"onboarding.demoWipeConfirm" = "Disconnect & open demo";
 "onboarding.getServer" = "Need the desktop server? Get tona on GitHub";
 "onboarding.connect" = "Connect";
 "onboarding.urlPlaceholder" = "http://192.168.1.50:8667/#token=example";

@@ -198,7 +198,13 @@ final class APICompatibilityTests: XCTestCase {
                 XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer tona_dev_secret_token")
                 if modelsAttempts == 1 {
                     // Simulate 401 from expired session cookie after host restart.
-                    return (HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!, Data())
+                    let resp = HTTPURLResponse(
+                        url: request.url!,
+                        statusCode: 401,
+                        httpVersion: nil,
+                        headerFields: ["Content-Type": "application/json; charset=utf-8"]
+                    )!
+                    return (resp, Data(#"{"error":"signed_out","message":"Sign in again."}"#.utf8))
                 }
                 XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "tona_app_8667=fresh_after_reboot")
                 let payload = #"{"models":[{"id":"m1","name":"Ornith 1.5","state":"loaded"}]}"#

@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 extension SyncEngine {
     @discardableResult
@@ -119,6 +122,16 @@ extension SyncEngine {
         }
     }
 
+    internal static func isCancellationError(_ error: Error) -> Bool {
+        if error is CancellationError {
+            return true
+        }
+        if let urlError = error as? URLError, urlError.code == .cancelled {
+            return true
+        }
+        return false
+    }
+
     internal func runSyncLoop() async {
         isSyncing = true
         lastErrorMessage = nil
@@ -145,7 +158,11 @@ extension SyncEngine {
                     lastErrorMessage = passError
                 }
             } catch {
-                if isCurrentGeneration(generation) {
+                if Self.isCancellationError(error) {
+                    if isCurrentGeneration(generation) {
+                        needsResync = false
+                    }
+                } else if isCurrentGeneration(generation) {
                     lastErrorMessage = error.localizedDescription
                     needsResync = false
                 }

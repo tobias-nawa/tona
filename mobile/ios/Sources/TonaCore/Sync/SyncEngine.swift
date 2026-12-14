@@ -348,6 +348,7 @@ public actor SyncEngine {
                 try? await store.quarantineUpload(id: upload.id, reason: notice, expectedStoreGeneration: storeGeneration)
                 firstError = firstError ?? notice
             } catch {
+                guard !Self.isCancellationError(error) else { return firstError }
                 guard await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else { return firstError }
                 let detail = error.localizedDescription
                 try? await store.recordUploadFailure(id: upload.id, message: detail, expectedStoreGeneration: storeGeneration)

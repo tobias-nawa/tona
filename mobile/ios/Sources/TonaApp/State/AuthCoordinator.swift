@@ -22,6 +22,7 @@ public struct PairingOutcome {
 public final class AuthCoordinator: ObservableObject {
     @Published public var showOnboarding: Bool
     @Published public var isDemoMode: Bool
+    @Published public private(set) var hasActiveDemoSession: Bool = false
     @Published public var pairingError: String?
     @Published public var isPairing: Bool = false
     @Published public var pendingPairingRequest: PendingPairingRequest?
@@ -67,9 +68,24 @@ public final class AuthCoordinator: ObservableObject {
         return !(http.currentSession.deviceToken ?? "").isEmpty
     }
 
-    public func replaceClient(with newClient: TonaClientProtocol, isDemo: Bool) {
+    public var canDismissOnboarding: Bool {
+        !isDemoMode || hasActiveDemoSession
+    }
+
+    public var hasActivePairedSession: Bool {
+        !isDemoMode
+    }
+
+    public func dismissOnboarding() {
+        guard canDismissOnboarding, !isPairing else { return }
+        pairingError = nil
+        showOnboarding = false
+    }
+
+    public func replaceClient(with newClient: TonaClientProtocol, isDemo: Bool, isActiveDemo: Bool = false) {
         client = newClient
         isDemoMode = isDemo
+        hasActiveDemoSession = isDemo && isActiveDemo
     }
 
     public func applyColdLaunchLockIfNeeded(requireBiometrics: Bool, isUITesting: Bool) {

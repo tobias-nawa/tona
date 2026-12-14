@@ -269,16 +269,28 @@ final class Wave6AuditTests: XCTestCase {
 
         Wave6MockURLProtocol.handlerBox.set { request in
             let path = request.url?.path ?? ""
-            let code = path == "/api/auth" ? 503 : 401
-            let resp = HTTPURLResponse(url: request.url ?? baseURL, statusCode: code, httpVersion: nil, headerFields: nil)!
-            return (resp, Data(#"{"error":"unavailable"}"#.utf8))
+            let isAuth = path == "/api/auth"
+            let code = isAuth ? 503 : 401
+            let body = isAuth ? #"{"error":"unavailable"}"# : #"{"error":"signed_out","message":"Sign in again."}"#
+            let resp = HTTPURLResponse(
+                url: request.url ?? baseURL,
+                statusCode: code,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json; charset=utf-8"]
+            )!
+            return (resp, Data(body.utf8))
         }
         _ = try? await client.listModels()
         XCTAssertEqual(liveStore.load()?.deviceToken, "prod-device-token")
 
         Wave6MockURLProtocol.handlerBox.set { request in
-            let resp = HTTPURLResponse(url: request.url ?? baseURL, statusCode: 401, httpVersion: nil, headerFields: nil)!
-            return (resp, Data(#"{"error":"revoked"}"#.utf8))
+            let resp = HTTPURLResponse(
+                url: request.url ?? baseURL,
+                statusCode: 401,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json; charset=utf-8"]
+            )!
+            return (resp, Data(#"{"error":"bad_token","message":"Revoked."}"#.utf8))
         }
         _ = try? await client.listModels()
         XCTAssertNil(liveStore.load())

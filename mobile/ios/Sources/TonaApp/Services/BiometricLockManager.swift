@@ -59,10 +59,14 @@ public final class BiometricLockManager: ObservableObject {
         let context = LAContext()
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
-            // Release lock when the device has no passcode or biometrics enrolled so users cannot be locked out.
-            isLocked = false
-            lastError = nil
-            return true
+            if let laError = error as? LAError, laError.code == .passcodeNotSet {
+                // Release lock only when no device passcode is enrolled so users cannot be locked out.
+                isLocked = false
+                lastError = nil
+                return true
+            }
+            lastError = error?.localizedDescription
+            return false
         }
 
         do {
