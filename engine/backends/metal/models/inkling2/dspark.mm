@@ -212,8 +212,6 @@ void DSpark::write_rope(int64_t pos0, int n) {
 void DSpark::inject(const Buf& feats, int n, int feat_stride, int64_t pos0) {
     if (n <= 0) return;
     write_rope(pos0, n);
-    MvConfig cfg = mvc_;
-    cfg.gemm = n > kMaxBlock;
     const uint32_t kvd = (uint32_t)(nkv_ * hd_);
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
@@ -226,14 +224,21 @@ void DSpark::inject(const Buf& feats, int n, int feat_stride, int64_t pos0) {
               n1(ceil_div((uint64_t)d_, 256)), n1(256));
         for (int l = 0; l < kLayers; l++) {
             Layer& L = layers_[l];
-            d.run("dspark_ctx_mix", {feats, L.ctx_mix, L.ctx_norm, ctx_tmp_}, mp, n1(n), n1(256));
-            metal::mv(d, cfg, L.k_ctx, ctx_tmp_, kv_tmp_, n);
-            const DsparkRopeParams rp{(uint32_t)n, (uint32_t)nkv_, (uint32_t)hd_, (uint32_t)pos0, L.ring, 1u, eps_};
-            d.run("dspark_head_norm_rope", {kv_tmp_, L.k_ctx_norm, cs_, L.K_cache}, rp, MTLSizeMake(nkv_, n, 1),
+            const DsparkInjectWindow w = dspark_inject_window(n, pos0, static_cast<int64_t>(L.ring));
+            MvConfig cfg = mvc_;
+            cfg.gemm = w.count > kMaxBlock;
+            const Buf feats_w = feats.at((uint64_t)w.off * (uint64_t)d_ * sizeof(float));
+            const Buf cs_w = cs_.at((uint64_t)w.off * (uint64_t)hd_ * sizeof(float));
+            const DsparkMixParams lmp{(uint32_t)w.count, (uint32_t)feat_stride, (uint32_t)d_, eps_};
+            d.run("dspark_ctx_mix", {feats_w, L.ctx_mix, L.ctx_norm, ctx_tmp_}, lmp, n1(w.count), n1(256));
+            metal::mv(d, cfg, L.k_ctx, ctx_tmp_, kv_tmp_, w.count);
+            const DsparkRopeParams rp{
+                (uint32_t)w.count, (uint32_t)nkv_, (uint32_t)hd_, (uint32_t)w.pos, L.ring, 1u, eps_};
+            d.run("dspark_head_norm_rope", {kv_tmp_, L.k_ctx_norm, cs_w, L.K_cache}, rp, MTLSizeMake(nkv_, w.count, 1),
                   n1(256));
-            metal::mv(d, cfg, L.v_ctx, ctx_tmp_, kv_tmp_, n);
-            const DsparkKvParams kp{(uint32_t)n, kvd, (uint32_t)pos0, L.ring};
-            d.run("dspark_kv_write_f16", {kv_tmp_, L.V_cache}, kp, n1(ceil_div((uint64_t)n * kvd, 256)), n1(256));
+            metal::mv(d, cfg, L.v_ctx, ctx_tmp_, kv_tmp_, w.count);
+            const DsparkKvParams kp{(uint32_t)w.count, kvd, (uint32_t)w.pos, L.ring};
+            d.run("dspark_kv_write_f16", {kv_tmp_, L.V_cache}, kp, n1(ceil_div((uint64_t)w.count * kvd, 256)), n1(256));
         }
         enc_guard.end();
         finish(cb);

@@ -287,14 +287,16 @@ void DSpark::inject(const float* feats_dev, int n, int feat_stride, int64_t pos0
         st);
     for (int l = 0; l < kLayers; l++) {
         Layer& L = layers_[l];
-        dspark_ctx_mix({feats_dev, L.ctx_mix, L.ctx_norm, ctx_tmp_, n, feat_stride, (int)d_, eps_}, st);
-        mm_q(L.k_ctx, ctx_tmp_, kv_tmp_, n, st, false);
+        const DsparkInjectWindow w = dspark_inject_window(n, pos0, L.ring);
+        dspark_ctx_mix(
+            {feats_dev + (size_t)w.off * d_, L.ctx_mix, L.ctx_norm, ctx_tmp_, w.count, feat_stride, (int)d_, eps_}, st);
+        mm_q(L.k_ctx, ctx_tmp_, kv_tmp_, w.count, st, false);
         dspark_head_norm_rope(
-            {kv_tmp_, L.k_ctx_norm, L.K_cache, n, (int)nkv_, (int)hd_, pos0, L.ring, eps_, rope_base_}, st);
+            {kv_tmp_, L.k_ctx_norm, L.K_cache, w.count, (int)nkv_, (int)hd_, w.pos, L.ring, eps_, rope_base_}, st);
         const bool same_path =
-            (n > kMaxBlock) || (matvec_q8_supported(L.k_ctx.type) == matvec_q8_supported(L.v_ctx.type));
-        mm_q(L.v_ctx, ctx_tmp_, kv_tmp_, n, st, same_path);
-        dspark_kv_write_f16({kv_tmp_, L.V_cache, n, kvd, pos0, L.ring}, st);
+            (w.count > kMaxBlock) || (matvec_q8_supported(L.k_ctx.type) == matvec_q8_supported(L.v_ctx.type));
+        mm_q(L.v_ctx, ctx_tmp_, kv_tmp_, w.count, st, same_path);
+        dspark_kv_write_f16({kv_tmp_, L.V_cache, w.count, kvd, w.pos, L.ring}, st);
     }
 }
 

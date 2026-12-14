@@ -253,7 +253,7 @@ struct QsaMrope {
 // YaRN table of the RoPE in launch_qsa_prep (constant memory of this translation unit); native until set
 void set_prefill_yarn(const rope::YarnTable& t);
 void check_prefill_yarn(const rope::YarnTable& t);  // read-back; throws if the upload did not happen
-void launch_qsa_prep(const QsaPrepArgs& a, hipStream_t st, const QsaMrope& m = {});
+void launch_qsa_prep(const QsaPrepArgs& a, hipStream_t st, const QsaMrope& m);
 
 // Score of (token t0 + tt, pool block pb): sum over heads of ReLU(q_h . k_b) / sqrt(dim), only for tokens with a
 // selection
