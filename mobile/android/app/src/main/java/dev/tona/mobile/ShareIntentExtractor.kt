@@ -24,8 +24,9 @@ internal object ShareIntentExtractor {
         context: Context,
         spoolViewModel: ShareSpoolViewModel,
         intent: Intent?,
+        isActive: () -> Boolean = { true },
     ): List<PendingShareItem> {
-        if (intent == null) return emptyList()
+        if (intent == null || !isActive()) return emptyList()
         val spoolDir = File(context.cacheDir, ShareReceiverActivity.SPOOL_DIR_NAME).apply { mkdirs() }
         ShareSpoolViewModel.pruneStaleSpoolFiles(spoolDir, keepPaths = spoolViewModel.activeFilePaths())
         val uris = mutableListOf<Uri>()
@@ -33,23 +34,56 @@ internal object ShareIntentExtractor {
             Intent.ACTION_SEND -> {
                 parcelableUri(intent, Intent.EXTRA_STREAM)?.let { uris.add(it) }
                 if (uris.isEmpty()) {
-                    val plain = runCatching { intent.getStringExtra(Intent.EXTRA_TEXT) }.getOrNull()
-                    if (!plain.isNullOrBlank()) {
-                        return listOfNotNull(spoolSharedText(plain, spoolDir, spoolViewModel))
-                    }
+                    return extractSharedTextIfPresent(intent, spoolDir, spoolViewModel, isActive)
                 }
             }
             Intent.ACTION_SEND_MULTIPLE -> uris.addAll(
                 parcelableUriList(intent, Intent.EXTRA_STREAM).take(ShareUriValidator.MAX_SHARE_ITEMS),
             )
         }
+        return spoolUriList(context, spoolViewModel, intent, uris, spoolDir, isActive)
+    }
+
+    private fun extractSharedTextIfPresent(
+        intent: Intent,
+        spoolDir: File,
+        spoolViewModel: ShareSpoolViewModel,
+        isActive: () -> Boolean,
+    ): List<PendingShareItem> {
+        val plain = runCatching { intent.getStringExtra(Intent.EXTRA_TEXT) }.getOrNull()
+        if (plain.isNullOrBlank() || !isActive()) return emptyList()
+        val item = spoolSharedText(plain, spoolDir, spoolViewModel) ?: return emptyList()
+        if (!isActive()) {
+            spoolViewModel.untrackAndDelete(item.spooledFile)
+            return emptyList()
+        }
+        return listOf(item)
+    }
+
+    private fun spoolUriList(
+        context: Context,
+        spoolViewModel: ShareSpoolViewModel,
+        intent: Intent,
+        uris: List<Uri>,
+        spoolDir: File,
+        isActive: () -> Boolean,
+    ): List<PendingShareItem> {
         var remainingBudget = ShareUriValidator.MAX_AGGREGATE_SHARE_BYTES
         val extracted = mutableListOf<PendingShareItem>()
         val fallbackMime = runCatching { intent.type }.getOrNull() ?: "application/octet-stream"
         for (uri in uris.take(ShareUriValidator.MAX_SHARE_ITEMS)) {
             if (remainingBudget <= 0L) break
+            if (!isActive()) {
+                extracted.forEach { spoolViewModel.untrackAndDelete(it.spooledFile) }
+                return emptyList()
+            }
             val perFileLimit = minOf(ShareUriValidator.MAX_SHARE_BYTES, remainingBudget)
             val item = spoolUri(context, spoolViewModel, uri, fallbackMime, spoolDir, perFileLimit) ?: continue
+            if (!isActive()) {
+                spoolViewModel.untrackAndDelete(item.spooledFile)
+                extracted.forEach { spoolViewModel.untrackAndDelete(it.spooledFile) }
+                return emptyList()
+            }
             remainingBudget -= item.sizeBytes
             extracted.add(item)
         }

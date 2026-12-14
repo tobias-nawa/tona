@@ -37,8 +37,9 @@ import dev.tona.mobile.sync.toCached
 import dev.tona.mobile.ui.chat.routeMessageSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -268,7 +269,7 @@ class Audit858Wave4Test {
             assertEquals("Historical body v1", cachedVersion.body)
             assertTrue(cachedVersion.loaded)
         } finally {
-            scope.cancel()
+            scope.coroutineContext[Job]?.cancelAndJoin()
             server.stop(0)
         }
     }
@@ -370,7 +371,7 @@ class Audit858Wave4Test {
             assertEquals(listOf(DocumentLineItem("EC2", "EUR 58.00"), DocumentLineItem("S3", "EUR 30.00")), hydrated.lineItems)
             assertEquals(2, engine.visibleDocuments().single().lineItems.size)
         } finally {
-            scope.cancel()
+            scope.coroutineContext[Job]?.cancelAndJoin()
             server.stop(0)
         }
     }

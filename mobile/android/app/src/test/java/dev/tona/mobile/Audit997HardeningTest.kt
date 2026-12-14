@@ -32,8 +32,9 @@ import dev.tona.mobile.sync.SyncTransport
 import dev.tona.mobile.sync.WorkspaceSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
@@ -175,13 +176,36 @@ class Audit997HardeningTest {
             waitForCondition {
                 activity2.currentSessionForTest == null &&
                     activity2.spooledItemsForTest.isEmpty() &&
+                    !activity2.isExtractingOrClearingForTest &&
                     spoolDir.listFiles().orEmpty().isEmpty()
             }
+            assertEquals("Cancelled extraction must not run extractor after revocation", 0, activity2.extractCountForTest.get())
             assertTrue("Revocation during extraction must wipe spool dir", spoolDir.listFiles().orEmpty().isEmpty())
         } finally {
             releaseSecond.countDown()
             controller2.pause().stop().destroy()
         }
+    }
+
+    @Test
+    fun shareIntentExtractorCleansUpWhenCancelledMidExtraction() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "Receipt #997 mid-extraction cancel")
+        }
+        val spoolVm = dev.tona.mobile.data.ShareSpoolViewModel()
+        var activeChecks = 0
+        val cancelledItems = ShareIntentExtractor.extractSharedItems(
+            context = app,
+            spoolViewModel = spoolVm,
+            intent = shareIntent,
+            isActive = { ++activeChecks <= 2 },
+        )
+        assertTrue("Mid-extraction cancellation must return empty items", cancelledItems.isEmpty())
+        assertTrue("Mid-extraction cancellation must leave zero tracked files", spoolVm.activeFilePaths().isEmpty())
+        val spoolDirFinal = File(app.cacheDir, OfflineWorkspaceStore.SHARE_SPOOL_DIR)
+        assertTrue("Mid-extraction cancellation must leave spool dir empty", spoolDirFinal.listFiles().orEmpty().isEmpty())
     }
 
     @Test
@@ -225,7 +249,7 @@ class Audit997HardeningTest {
             auth.pairWithUrl("http://example.com:8667/") {}
             assertEquals(deCtx.getString(R.string.error_pairing_public_http_blocked), state.value.errorMessage)
         } finally {
-            scope.cancel()
+            scope.coroutineContext[Job]?.cancelAndJoin()
         }
 
         // Verify TonaClient localized errors for missing session cookie/token and revoked device reauth.

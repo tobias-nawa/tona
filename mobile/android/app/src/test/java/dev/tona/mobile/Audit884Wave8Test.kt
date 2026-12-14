@@ -25,8 +25,9 @@ import dev.tona.mobile.sync.SyncPushResponse
 import dev.tona.mobile.sync.SyncTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -191,7 +192,7 @@ class Audit884Wave8Test {
             assertTrue("Expected /api/notes/page refetch", pageFetches.get() >= 1)
             assertTrue(engine.status.value.conflictCopies.contains("ops/runbook-conflict.md"))
         } finally {
-            scope.cancel()
+            scope.coroutineContext[Job]?.cancelAndJoin()
             server.stop(0)
         }
     }
@@ -326,7 +327,7 @@ class Audit884Wave8Test {
             assertTrue(engine.visibleNotes().first { it.id == "ops/plan.md" }.versions.last().loaded)
             assertFalse(calledVersionCurrent.get())
         } finally {
-            scope.cancel()
+            scope.coroutineContext[Job]?.cancelAndJoin()
             server.stop(0)
         }
     }
@@ -383,7 +384,7 @@ class Audit884Wave8Test {
             assertFalse(calledVersionCurrent.get())
             assertEquals(1, pageFetches.get())
         } finally {
-            scope.cancel()
+            scope.coroutineContext[Job]?.cancelAndJoin()
             server.stop(0)
         }
     }

@@ -36,8 +36,9 @@ import dev.tona.mobile.sync.SyncMutations
 import dev.tona.mobile.sync.WorkspaceSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
@@ -137,7 +138,7 @@ class Audit1096HardeningTest {
             assertFalse("signOut must clear isBusy", state.value.isBusy)
         } finally {
             gate.countDown()
-            scope.cancel()
+            scope.coroutineContext[Job]?.cancelAndJoin()
             server.stop(0)
         }
     }
@@ -165,7 +166,7 @@ class Audit1096HardeningTest {
             vm1.setOfflineOverride(true)
             vm1.addTodo("Demo-only private task")
             waitForCondition { engine1.snapshot.value.outbox.isNotEmpty() }
-            vm1.cancelForTest()
+            vm1.cancelForTest()?.join()
 
             // 2. Recreate VM on the same workspace folder: startup clears demo leftovers.
             val engine2 = newSyncEngine(wsDir)
@@ -193,7 +194,7 @@ class Audit1096HardeningTest {
 
             assertTrue("No demo outbox ops may be pushed to real server", pushedBodies.isEmpty())
             assertTrue("No demo todos may remain after pairing", engine2.visibleTodos().isEmpty())
-            vm2.cancelForTest()
+            vm2.cancelForTest()?.join()
         } finally {
             server.stop(0)
         }
@@ -268,7 +269,7 @@ class Audit1096HardeningTest {
             waitForCondition { vm.state.value.todos.map { it.id }.take(3) == listOf("t2", "t1", "t3") }
             assertEquals(listOf("t2", "t1", "t3", "t4", "t5"), engine.visibleTodos().map { it.id })
         } finally {
-            vm.cancelForTest()
+            vm.cancelForTest()?.join()
         }
     }
 
@@ -453,7 +454,7 @@ class Audit1096HardeningTest {
         val vmTransient = TonaAppViewModel(app(), restartedTransient, StaticConnectivityObserver(true), transientEngine, enableNsdDiscovery = false)
         waitForCondition { !vmTransient.state.value.isInitializing }
         assertEquals(1, transientEngine.visibleTodos().size)
-        vmTransient.cancelForTest()
+        vmTransient.cancelForTest()?.join()
         transientDecrypt.set(false)
 
         // When encryption fails saving Server B, stale Server A ciphertext must be wiped from disk.

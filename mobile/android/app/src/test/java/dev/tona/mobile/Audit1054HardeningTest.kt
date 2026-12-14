@@ -24,8 +24,9 @@ import dev.tona.mobile.sync.SyncTransport
 import dev.tona.mobile.sync.WorkspaceSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -139,7 +140,7 @@ class Audit1054HardeningTest {
                 assertEquals("Original", engine.visibleTodos().single().title)
                 assertEquals("v1", engine.visibleNotes().single().versions.single().body)
             } finally {
-                scope.cancel()
+                scope.coroutineContext[Job]?.cancelAndJoin()
             }
         }
     }
@@ -207,7 +208,7 @@ class Audit1054HardeningTest {
             assertEquals(1, engine.snapshot.value.pendingUploads.size)
             assertEquals("paired-offline.jpg", engine.snapshot.value.pendingUploads.single().filename)
         } finally {
-            scope.cancel()
+            scope.coroutineContext[Job]?.cancelAndJoin()
         }
     }
 

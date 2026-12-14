@@ -34,6 +34,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -48,6 +50,7 @@ class ShareReceiverActivity : AppCompatActivity() {
     private val itemsState = mutableStateOf<List<PendingShareItem>>(emptyList())
     private var biometricEnabled = false
     private var extractJob: Job? = null
+    private val clearInFlight = AtomicInteger(0)
     private val stopGeneration = AtomicInteger(0)
     private lateinit var appGraph: TonaAppGraph
     private val spoolViewModel: ShareSpoolViewModel by lazy {
@@ -64,6 +67,9 @@ class ShareReceiverActivity : AppCompatActivity() {
 
     internal val isLoadingItemsForTest: Boolean
         get() = loadingItemsState.value
+
+    internal val isExtractingOrClearingForTest: Boolean
+        get() = extractJob?.isActive == true || clearInFlight.get() > 0
 
     internal val currentSessionForTest: StoredSession?
         get() = bootstrapState.value?.session
@@ -188,8 +194,14 @@ class ShareReceiverActivity : AppCompatActivity() {
                 val extracted = suspendRunCatching {
                     withContext(Dispatchers.IO) {
                         beforeExtractForTest?.invoke()
+                        coroutineContext.ensureActive()
                         extractCountForTest.incrementAndGet()
-                        ShareIntentExtractor.extractSharedItems(this@ShareReceiverActivity, spoolViewModel, intent)
+                        ShareIntentExtractor.extractSharedItems(
+                            this@ShareReceiverActivity,
+                            spoolViewModel,
+                            intent,
+                            isActive = { coroutineContext.isActive },
+                        )
                     }
                 }.getOrElse { emptyList() }
                 if (!unlockedState.value || bootstrapState.value?.session == null) {
@@ -216,21 +228,26 @@ class ShareReceiverActivity : AppCompatActivity() {
     }
 
     private suspend fun clearSpooledState() {
-        val currentJob = currentCoroutineContext()[Job]
-        val activeExtract = extractJob
-        extractJob = null
-        if (activeExtract != null && activeExtract !== currentJob) {
-            activeExtract.cancel()
-        }
-        itemsState.value = emptyList()
-        loadingItemsState.value = false
-        withContext(NonCancellable + Dispatchers.IO) {
+        clearInFlight.incrementAndGet()
+        try {
+            val currentJob = currentCoroutineContext()[Job]
+            val activeExtract = extractJob
+            extractJob = null
             if (activeExtract != null && activeExtract !== currentJob) {
-                activeExtract.join()
+                activeExtract.cancel()
             }
-            spoolViewModel.clearAndReset()
-            val spoolDir = File(cacheDir, SPOOL_DIR_NAME)
-            if (spoolDir.exists()) spoolDir.deleteRecursively()
+            itemsState.value = emptyList()
+            loadingItemsState.value = false
+            withContext(NonCancellable + Dispatchers.IO) {
+                if (activeExtract != null && activeExtract !== currentJob) {
+                    activeExtract.join()
+                }
+                spoolViewModel.clearAndReset()
+                val spoolDir = File(cacheDir, SPOOL_DIR_NAME)
+                if (spoolDir.exists()) spoolDir.deleteRecursively()
+            }
+        } finally {
+            clearInFlight.decrementAndGet()
         }
     }
 

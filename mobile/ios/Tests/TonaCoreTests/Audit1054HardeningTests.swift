@@ -116,7 +116,7 @@ final class Audit1054HardeningTests: XCTestCase {
         let serverBPushCount = await serverBTransport.pushCallCount
         XCTAssertEqual(serverBPushCount, 0, "Stale Server A write must never push to Server B")
         let serverBNotes = await serverBTransport.currentServerNotes()
-        XCTAssertEqual(serverBNotes.map(\.path), ["personal/journal.md"])
+        XCTAssertEqual(Array(serverBNotes.keys).sorted(), ["personal/journal.md"])
         let storeNotes = await store.cachedNoteNodes()
         XCTAssertEqual(storeNotes.map(\.path), ["personal/journal.md"])
         let remainingOutbox = await store.outbox()
@@ -134,7 +134,7 @@ final class Audit1054HardeningTests: XCTestCase {
         )
         XCTAssertEqual(serverBSaved?.text, "Server B updated journal")
         let updatedServerBNotes = await serverBTransport.currentServerNotes()
-        XCTAssertEqual(updatedServerBNotes.first(where: { $0.path == "personal/journal.md" })?.text, "Server B updated journal")
+        XCTAssertEqual(updatedServerBNotes["personal/journal.md"]?.text, "Server B updated journal")
     }
 
     func testNoteDetailAndWorkspaceViewModelSessionIsolationGuards() throws {
