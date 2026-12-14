@@ -17,6 +17,18 @@ using tona::cuda::mark_prefetch_mask;
 using tona::cuda::plan_prefetch_copies;
 using tona::cuda::PrefetchRequest;
 
+struct CopyRecorder {
+    std::vector<std::pair<int, int>>* copies = nullptr;
+    int k_experts = 0;
+    int k_slots = 0;
+
+    void operator()(int e, int slot) const {
+        if (k_experts > 0) EXPECT(e >= 0 && e < k_experts);
+        if (k_slots > 0) EXPECT(slot >= 0 && slot < k_slots);
+        if (copies) copies->emplace_back(e, slot);
+    }
+};
+
 void test_out_of_range_candidates_skipped() {
     constexpr int kExperts = 16;
     constexpr int kSlots = 4;
@@ -38,11 +50,8 @@ void test_out_of_range_candidates_skipped() {
     cand[8] = 2;  // resident and protected in mask
 
     std::vector<std::pair<int, int>> copies;
-    const int issued = plan_prefetch_copies({cand.data(), 1, kStride, 8, 4}, cache, mask, seen, [&](int e, int slot) {
-        EXPECT(e >= 0 && e < kExperts);
-        EXPECT(slot >= 0 && slot < kSlots);
-        copies.emplace_back(e, slot);
-    });
+    const int issued = plan_prefetch_copies({cand.data(), 1, kStride, 8, 4}, cache, mask, seen,
+                                            CopyRecorder{&copies, kExperts, kSlots});
 
     EXPECT(issued == 2);
     EXPECT(copies.size() == 2);
@@ -74,14 +83,14 @@ void test_small_expert_count_dedup_and_rank_order() {
     cand[kStride + 1] = 7;
     cand[kStride + 2] = 5;
 
-    std::vector<int> copied;
-    const int issued = plan_prefetch_copies({cand.data(), kNb, kStride, 8, 3}, cache, mask, seen,
-                                            [&](int e, int) { copied.push_back(e); });
+    std::vector<std::pair<int, int>> copies;
+    const int issued =
+        plan_prefetch_copies({cand.data(), kNb, kStride, 8, 3}, cache, mask, seen, CopyRecorder{&copies});
 
     // Rank 0 visits token 0 -> 5, token 1 -> 6; rank 1 visits token 0 -> 6 (dedup), token 1 -> 7.
     EXPECT(issued == 3);
-    EXPECT(copied.size() == 3);
-    EXPECT(copied[0] == 5 && copied[1] == 6 && copied[2] == 7);
+    EXPECT(copies.size() == 3);
+    EXPECT(copies[0].first == 5 && copies[1].first == 6 && copies[2].first == 7);
     EXPECT(cache.lookup(5) >= 0 && cache.lookup(6) >= 0 && cache.lookup(7) >= 0);
 }
 
@@ -100,12 +109,11 @@ void test_uneven_moe_rejects_ids_above_layer_n_expert() {
     cand[1] = 255;  // < n_expert_max, still invalid for this layer
     cand[2] = 9;    // valid non-resident
 
-    std::vector<int> copied;
-    const int issued = plan_prefetch_copies({cand.data(), 1, kStride, 8, 4}, cache, mask, seen,
-                                            [&](int e, int) { copied.push_back(e); });
+    std::vector<std::pair<int, int>> copies;
+    const int issued = plan_prefetch_copies({cand.data(), 1, kStride, 8, 4}, cache, mask, seen, CopyRecorder{&copies});
 
     EXPECT(issued == 1);
-    EXPECT(copied.size() == 1 && copied[0] == 9);
+    EXPECT(copies.size() == 1 && copies[0].first == 9);
     EXPECT(mask[9] == 1 && mask[12] == 0 && mask[255] == 0);
 }
 
@@ -120,12 +128,11 @@ void test_rank_limit_clamped_and_full_cache_returns_partial() {
     // Protect resident 0 and 1 via cand; only slot holding 2 is evictable.
     // Request rank_limit = 64 (> stride = 4) and max_copies = 4: must clamp rank and return 1 after 2 is evicted.
     const std::vector<int> cand = {0, 1, 10, 11};
-    std::vector<int> copied;
-    const int issued = plan_prefetch_copies({cand.data(), 1, kStride, 64, 4}, cache, mask, seen,
-                                            [&](int e, int) { copied.push_back(e); });
+    std::vector<std::pair<int, int>> copies;
+    const int issued = plan_prefetch_copies({cand.data(), 1, kStride, 64, 4}, cache, mask, seen, CopyRecorder{&copies});
 
     EXPECT(issued == 1);
-    EXPECT(copied.size() == 1 && copied[0] == 10);
+    EXPECT(copies.size() == 1 && copies[0].first == 10);
     EXPECT(cache.lookup(0) >= 0 && cache.lookup(1) >= 0 && cache.lookup(10) >= 0);
     EXPECT(cache.lookup(2) < 0 && cache.lookup(11) < 0);
 }
@@ -134,17 +141,18 @@ void test_degenerate_requests_noop() {
     LruCache cache(8, 2);
     std::vector<uint8_t> mask(8, 1);
     std::vector<uint8_t> seen(8, 0);
+    std::vector<uint8_t> empty;
     const std::vector<int> cand(24, 5);
-    int calls = 0;
-    auto noop = [&](int, int) { ++calls; };
+    std::vector<std::pair<int, int>> copies;
 
-    EXPECT(plan_prefetch_copies({nullptr, 1, 24, 8, 2}, cache, mask, seen, noop) == 0);
-    EXPECT(plan_prefetch_copies({cand.data(), 0, 24, 8, 2}, cache, mask, seen, noop) == 0);
-    EXPECT(plan_prefetch_copies({cand.data(), 1, 0, 8, 2}, cache, mask, seen, noop) == 0);
-    EXPECT(plan_prefetch_copies({cand.data(), 1, 24, 8, 0}, cache, mask, seen, noop) == 0);
+    EXPECT(plan_prefetch_copies({nullptr, 1, 24, 8, 2}, cache, mask, seen, CopyRecorder{&copies}) == 0);
+    EXPECT(plan_prefetch_copies({cand.data(), 0, 24, 8, 2}, cache, mask, seen, CopyRecorder{&copies}) == 0);
+    EXPECT(plan_prefetch_copies({cand.data(), 1, 0, 8, 2}, cache, mask, seen, CopyRecorder{&copies}) == 0);
+    EXPECT(plan_prefetch_copies({cand.data(), 1, 24, 8, 0}, cache, mask, seen, CopyRecorder{&copies}) == 0);
+    EXPECT(plan_prefetch_copies({cand.data(), 1, 24, 8, 2}, cache, empty, seen, CopyRecorder{&copies}) == 0);
     mark_prefetch_mask(PrefetchRequest{nullptr, 1, 24, 8, 2}, 8, mask);
     for (uint8_t v : mask) EXPECT(v == 0);
-    EXPECT(calls == 0);
+    EXPECT(copies.empty());
 }
 
 }  // namespace
