@@ -140,6 +140,13 @@ public final class ChatViewModel: ObservableObject {
         await reconcileActiveChat(against: cachedChats, isOnline: false)
     }
 
+    public func reloadCachedChatList() async {
+        let gen = selectionGeneration
+        let cachedChats = await offlineStore.cachedChats()
+        guard selectionGeneration == gen else { return }
+        applyChatList(cachedChats)
+    }
+
     private func applyModels(_ modelList: [ModelInfo]) {
         models = modelList
         if let loaded = modelList.first(where: \.isLoaded) ?? modelList.first {

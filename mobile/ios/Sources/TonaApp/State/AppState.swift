@@ -34,6 +34,7 @@ public final class AppState: ObservableObject {
 
     private var cancellables: Set<AnyCancellable> = []
     private var sessionTransitionToken: UInt64 = 0
+    private weak var pendingDeferredRevocationClient: TonaHTTPClient?
 
     public init(
         sessionStore: SessionStoreProtocol = KeychainSessionStore(accessGroup: nil),
@@ -85,6 +86,9 @@ public final class AppState: ObservableObject {
         )
         forwardCoordinatorChanges()
         attachAuthRevokedHandler(to: setup.client)
+        sync.setOnSyncCompleted { [weak self] in
+            await self?.handleBackgroundSyncCompleted()
+        }
     }
 
     public var offlineStore: OfflineWorkspaceStore { sync.offlineStore }
@@ -287,6 +291,7 @@ public final class AppState: ObservableObject {
             },
             beforeCommit: { [weak self] in
                 guard let self, self.sessionTransitionToken == token else { return }
+                self.pendingDeferredRevocationClient = nil
                 if let outgoingHTTP = self.auth.client as? TonaHTTPClient {
                     outgoingHTTP.detach()
                 }
@@ -297,8 +302,10 @@ public final class AppState: ObservableObject {
                 await self.sync.attachTransport(nil)
             }
         ) else {
+            await flushDeferredRevocationIfNeeded()
             return
         }
+        pendingDeferredRevocationClient = nil
         guard sessionTransitionToken == token else {
             outcome.client.detach()
             return
@@ -403,12 +410,20 @@ public final class AppState: ObservableObject {
     }
 
     private func switchClient(to newClient: TonaClientProtocol, isDemo: Bool) {
+        pendingDeferredRevocationClient = nil
         if !isDemo {
             attachAuthRevokedHandler(to: newClient)
         }
         auth.replaceClient(with: newClient, isDemo: isDemo)
         chatVM.replaceClient(newClient)
         workspaceVM.replaceClient(newClient)
+    }
+
+    private func handleBackgroundSyncCompleted() async {
+        guard !showOnboarding, !lockManager.isLocked, !isPairing else { return }
+        await workspaceVM.loadAll(isOnline: false, isDemoMode: isDemoMode || isUITesting)
+        guard !showOnboarding, !lockManager.isLocked, !isPairing else { return }
+        await chatVM.reloadCachedChatList()
     }
 
     private func attachAuthRevokedHandler(to client: TonaClientProtocol) {
@@ -424,10 +439,26 @@ public final class AppState: ObservableObject {
               activeHTTP === revokedClient else {
             return
         }
+        if auth.isPairing {
+            pendingDeferredRevocationClient = revokedClient
+            return
+        }
         await handleAuthRevoked()
     }
 
+    private func flushDeferredRevocationIfNeeded() async {
+        guard !auth.isPairing,
+              let deferredClient = pendingDeferredRevocationClient else {
+            return
+        }
+        pendingDeferredRevocationClient = nil
+        if let activeHTTP = auth.client as? TonaHTTPClient, activeHTTP === deferredClient {
+            await handleAuthRevoked()
+        }
+    }
+
     private func handleAuthRevoked() async {
+        pendingDeferredRevocationClient = nil
         let token = beginSessionTransition()
         if let outgoingHTTP = auth.client as? TonaHTTPClient {
             outgoingHTTP.detach()

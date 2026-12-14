@@ -18,6 +18,7 @@ public final class SyncCoordinator: ObservableObject {
     public let isUITesting: Bool
 
     private var syncObserverTask: Task<Void, Never>?
+    private var onSyncCompleted: (@MainActor () async -> Void)?
 
     public init(
         offlineStore: OfflineWorkspaceStore,
@@ -33,6 +34,10 @@ public final class SyncCoordinator: ObservableObject {
     }
 
     public var isHostReachable: Bool { syncSnapshot.isOnline }
+
+    public func setOnSyncCompleted(_ handler: (@MainActor () async -> Void)?) {
+        onSyncCompleted = handler
+    }
 
     public func preloadStore() async {
         await offlineStore.preload()
@@ -125,7 +130,7 @@ public final class SyncCoordinator: ObservableObject {
             return false
         }
         let prevSyncDate = await offlineStore.lastSyncDate()
-        let snap = await syncEngine.syncNow()
+        let snap = await syncEngine.syncNow(waitIfInFlight: true)
         guard let lastSync = snap.lastSyncDate else {
             return false
         }
@@ -220,9 +225,16 @@ public final class SyncCoordinator: ObservableObject {
         let engine = self.syncEngine
         syncObserverTask = Task { [weak self] in
             let stream = await engine.stateStream()
+            var previousSnapshot: SyncSnapshot?
             for await snap in stream {
                 guard let self, !Task.isCancelled else { break }
                 self.syncSnapshot = snap
+                let prev = previousSnapshot
+                previousSnapshot = snap
+                if let prev, SyncSnapshot.shouldReloadWorkspace(from: prev, to: snap),
+                   let handler = self.onSyncCompleted {
+                    await handler()
+                }
             }
         }
     }

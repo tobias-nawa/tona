@@ -296,6 +296,12 @@ public struct SyncSnapshot: Equatable, Sendable {
         self.conflictNotices = conflictNotices
         self.pendingNotePaths = pendingNotePaths
     }
+
+    public static func shouldReloadWorkspace(from previous: SyncSnapshot, to current: SyncSnapshot) -> Bool {
+        let syncDateChanged = current.lastSyncDate != nil && current.lastSyncDate != previous.lastSyncDate
+        let uploadsDrained = current.pendingUploadsCount < previous.pendingUploadsCount
+        return syncDateChanged || uploadsDrained
+    }
 }
 
 public protocol SyncTransportProtocol: Sendable {

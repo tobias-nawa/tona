@@ -57,8 +57,9 @@ extension TonaHTTPClient {
         let expectedBase = snapshot.baseURL.absoluteString
         let expectedDevice = snapshot.deviceID
         guard let deviceToken = snapshot.deviceToken, !deviceToken.isEmpty else {
-            // Legacy cookie-only session: a 401 cannot be refreshed, so revoke once and clear stored credentials.
-            if !snapshot.cookieHeader.isEmpty {
+            // Legacy cookie-only or tokenless open-LAN sessions cannot refresh after 401;
+            // revoke at most once when this client owns a stored session or revocation callback.
+            if claimRevocationIfNeeded(hasLegacyCookie: !snapshot.cookieHeader.isEmpty) {
                 let cleared = clearStoredSession(expectedBaseURL: expectedBase, expectedDeviceID: expectedDevice)
                 if cleared, !isDetached, let handler = authRevokedHandler() {
                     await handler()
@@ -89,9 +90,11 @@ extension TonaHTTPClient {
         }
         guard !isDetached else { return .detached }
         if http.statusCode == 401 || http.statusCode == 403 {
-            let cleared = clearStoredSession(expectedBaseURL: expectedBase, expectedDeviceID: expectedDevice)
-            if cleared, !isDetached, let handler = authRevokedHandler() {
-                await handler()
+            if claimRevocationIfNeeded(hasLegacyCookie: true) {
+                let cleared = clearStoredSession(expectedBaseURL: expectedBase, expectedDeviceID: expectedDevice)
+                if cleared, !isDetached, let handler = authRevokedHandler() {
+                    await handler()
+                }
             }
             return isDetached ? .detached : .revoked
         }

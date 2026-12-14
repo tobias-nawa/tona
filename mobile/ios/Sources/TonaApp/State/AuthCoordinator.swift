@@ -32,6 +32,7 @@ public final class AuthCoordinator: ObservableObject {
     public let sessionStore: SessionStoreProtocol
 
     private var deferredDeepLinkURL: URL?
+    private var pairingAttemptID: UInt64 = 0
     private var cancellables: Set<AnyCancellable> = []
 
     public init(
@@ -207,9 +208,15 @@ public final class AuthCoordinator: ObservableObject {
         shouldCommit: (@MainActor () -> Bool)? = nil,
         beforeCommit: (@MainActor () async -> Void)? = nil
     ) async -> PairingOutcome? {
+        pairingAttemptID &+= 1
+        let attemptID = pairingAttemptID
         isPairing = true
         pairingError = nil
-        defer { isPairing = false }
+        defer {
+            if pairingAttemptID == attemptID {
+                isPairing = false
+            }
+        }
 
         let wasDemoMode = isDemoMode
         let previousBaseURL = (client as? TonaHTTPClient)?.currentSession.baseURL ?? sessionStore.load()?.baseURL
@@ -253,7 +260,9 @@ public final class AuthCoordinator: ObservableObject {
             )
             return PairingOutcome(client: httpClient, session: session)
         } catch {
-            pairingError = error.localizedDescription
+            if pairingAttemptID == attemptID {
+                pairingError = error.localizedDescription
+            }
             return nil
         }
     }

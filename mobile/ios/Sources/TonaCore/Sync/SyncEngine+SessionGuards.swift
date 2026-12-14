@@ -102,4 +102,54 @@ extension SyncEngine {
         let cached = await store.cachedNotePage(path: cleanPath)
         return cached ?? page
     }
+
+    internal func waitForSyncCompletion() async {
+        guard isSyncing else { return }
+        await withCheckedContinuation { continuation in
+            syncCompletionWaiters.append(continuation)
+        }
+    }
+
+    internal func resumeSyncCompletionWaiters() {
+        guard !syncCompletionWaiters.isEmpty else { return }
+        let waiters = syncCompletionWaiters
+        syncCompletionWaiters = []
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    internal func runSyncLoop() async {
+        isSyncing = true
+        lastErrorMessage = nil
+        defer {
+            isSyncing = false
+            resumeSyncCompletionWaiters()
+        }
+        await broadcastSnapshot()
+
+        repeat {
+            needsResync = false
+            guard isOnline, let activeTransport = transport else {
+                break
+            }
+            let generation = transportGeneration
+            do {
+                _ = await drainShareInboxForActiveTransport()
+                guard isCurrentGeneration(generation) else {
+                    if needsResync && transport != nil { continue }
+                    break
+                }
+                let passError = try await performSyncPass(using: activeTransport, generation: generation)
+                if isCurrentGeneration(generation) {
+                    lastErrorMessage = passError
+                }
+            } catch {
+                if isCurrentGeneration(generation) {
+                    lastErrorMessage = error.localizedDescription
+                    needsResync = false
+                }
+            }
+        } while needsResync
+    }
 }

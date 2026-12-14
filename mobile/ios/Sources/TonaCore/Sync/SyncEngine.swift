@@ -15,12 +15,13 @@ public actor SyncEngine {
     public let store: OfflineWorkspaceStore
 
     internal var transport: SyncTransportProtocol?
-    private var transportGeneration: UInt64 = 0
+    internal var transportGeneration: UInt64 = 0
     private var networkReachable: Bool = true
     private var manualOffline: Bool = false
-    private var isSyncing: Bool = false
-    private var needsResync: Bool = false
-    private var lastErrorMessage: String?
+    internal var isSyncing: Bool = false
+    internal var needsResync: Bool = false
+    internal var lastErrorMessage: String?
+    internal var syncCompletionWaiters: [CheckedContinuation<Void, Never>] = []
     private var recentUploadedDocuments: [String: TonaDocument] = [:]
     private var subscribers: [UUID: AsyncStream<SyncSnapshot>.Continuation] = [:]
     private var reachabilityMonitoringActive: Bool = false
@@ -168,7 +169,7 @@ public actor SyncEngine {
         return await snapshot()
     }
 
-    public func syncNow() async -> SyncSnapshot {
+    public func syncNow(waitIfInFlight: Bool = false) async -> SyncSnapshot {
         guard isOnline else {
             _ = await drainShareInboxForActiveTransport()
             await broadcastSnapshot()
@@ -180,38 +181,13 @@ public actor SyncEngine {
         }
         if isSyncing {
             needsResync = true
+            if waitIfInFlight {
+                await waitForSyncCompletion()
+            }
             return await snapshot()
         }
 
-        isSyncing = true
-        lastErrorMessage = nil
-        await broadcastSnapshot()
-
-        repeat {
-            needsResync = false
-            guard isOnline, let activeTransport = transport else {
-                break
-            }
-            let generation = transportGeneration
-            do {
-                _ = await drainShareInboxForActiveTransport()
-                guard isCurrentGeneration(generation) else {
-                    if needsResync && transport != nil { continue }
-                    break
-                }
-                let passError = try await performSyncPass(using: activeTransport, generation: generation)
-                if isCurrentGeneration(generation) {
-                    lastErrorMessage = passError
-                }
-            } catch {
-                if isCurrentGeneration(generation) {
-                    lastErrorMessage = error.localizedDescription
-                    needsResync = false
-                }
-            }
-        } while needsResync
-
-        isSyncing = false
+        await runSyncLoop()
         await broadcastSnapshot()
         return await snapshot()
     }
@@ -246,7 +222,7 @@ public actor SyncEngine {
         return batch
     }
 
-    private func performSyncPass(using activeTransport: SyncTransportProtocol, generation: UInt64) async throws -> String? {
+    internal func performSyncPass(using activeTransport: SyncTransportProtocol, generation: UInt64) async throws -> String? {
         let storeGen = await store.storeGeneration
         // 1. Push pending outbox operations idempotently within count and byte caps.
         let pushError = try await pushPendingOutbox(using: activeTransport, generation: generation, storeGeneration: storeGen)
@@ -450,7 +426,7 @@ public actor SyncEngine {
         let queued = try await store.queueUpload(filename: filename, mimeType: mimeType, data: data)
         await broadcastSnapshot()
         if isOnline && transport != nil {
-            _ = await syncNow()
+            _ = await syncNow(waitIfInFlight: true)
             let uploaded = recentUploadedDocuments.removeValue(forKey: queued.id)
             return (queued, uploaded)
         }
