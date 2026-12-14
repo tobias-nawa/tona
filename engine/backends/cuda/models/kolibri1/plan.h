@@ -121,4 +121,45 @@ inline backend::PassCosts cuda_pass_costs_kolibri1(double bw_gbps = 448.0, bool 
     return c;
 }
 
+constexpr int kKolibriNllRowTileCap = 4096;
+
+struct NllTileCaps {
+    int vocab = 0;
+    int k = 0;
+    int sub_toks = 0;
+    size_t w_sc_elems = 0;
+    size_t tile_out_floats = 0;
+    int max_tile = kKolibriNllRowTileCap;
+};
+
+struct NllStripPlan {
+    int row_tile = 0;
+    int n_strips = 0;
+};
+
+struct NllStripSlice {
+    int row_off = 0;
+    int rows = 0;
+    int64_t byte_off = 0;
+};
+
+// Derive LM-head NLL strip height from w_sc_ (halves) and tile output scratch (floats) capacities.
+inline NllStripPlan plan_kolibri_nll_strips(const NllTileCaps& c) {
+    if (c.vocab <= 0 || c.k <= 0 || c.sub_toks <= 0 || c.max_tile <= 0) return {};
+    const size_t by_w = c.w_sc_elems / static_cast<size_t>(c.k);
+    const size_t by_y = c.tile_out_floats / static_cast<size_t>(c.sub_toks);
+    const size_t cap = std::min({static_cast<size_t>(c.vocab), static_cast<size_t>(c.max_tile), by_w, by_y});
+    if (cap == 0) return {};
+    const int rt = static_cast<int>(cap);
+    return {rt, static_cast<int>((static_cast<int64_t>(c.vocab) + rt - 1) / rt)};
+}
+
+inline NllStripSlice kolibri_nll_strip(int vocab, int row_tile, int64_t row_bytes, int strip_idx) {
+    if (vocab <= 0 || row_tile <= 0 || row_bytes < 0 || strip_idx < 0) return {};
+    const int64_t r0 = static_cast<int64_t>(strip_idx) * row_tile;
+    if (r0 >= vocab) return {};
+    const int nr = static_cast<int>(std::min<int64_t>(row_tile, vocab - r0));
+    return {static_cast<int>(r0), nr, r0 * row_bytes};
+}
+
 }  // namespace tona::cuda::kolibri

@@ -381,7 +381,9 @@ __device__ __forceinline__ int compact_union_keys(const KolibriSparsePfArgs& a, 
         us.mask[pos] = m;
     }
     __syncthreads();
-    return us.cnt;
+    const int cnt = us.cnt;
+    __syncthreads();
+    return cnt;
 }
 
 __device__ __forceinline__ void sparse_sub_step(fw::State<128>& s, const _Float16* Ks, const _Float16* Vt,
