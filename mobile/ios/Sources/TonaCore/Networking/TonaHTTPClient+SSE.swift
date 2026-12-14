@@ -94,7 +94,13 @@ extension TonaHTTPClient {
     private func openSSEStreamBytes(
         for request: URLRequest
     ) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
+        if isDetached {
+            throw CancellationError()
+        }
         let (initialBytes, initialResponse) = try await urlSession.bytes(for: request)
+        if isDetached {
+            throw CancellationError()
+        }
         guard let initialHTTP = initialResponse as? HTTPURLResponse else {
             throw TonaAPIError(
                 statusCode: 0,
@@ -102,25 +108,37 @@ extension TonaHTTPClient {
                 message: L10n.t("error.api.invalidStream", language: L10n.systemDefault())
             )
         }
-        if initialHTTP.statusCode == 401,
-           let refreshed = await attemptSilentDeviceTokenRefresh(
-               failedCookie: request.value(forHTTPHeaderField: "Cookie") ?? "",
-               failedAuthorization: request.value(forHTTPHeaderField: "Authorization")
-           ) {
+        if initialHTTP.statusCode == 401 {
+            let outcome = await attemptSilentDeviceTokenRefresh(
+                failedCookie: request.value(forHTTPHeaderField: "Cookie") ?? "",
+                failedAuthorization: request.value(forHTTPHeaderField: "Authorization")
+            )
             if isDetached {
                 throw CancellationError()
             }
-            var retried = request
-            applyAuthHeaders(to: &retried, session: refreshed)
-            let (retryBytes, retryResponse) = try await urlSession.bytes(for: retried)
-            guard let retryHTTP = retryResponse as? HTTPURLResponse else {
-                throw TonaAPIError(
-                    statusCode: 0,
-                    code: "network",
-                    message: L10n.t("error.api.invalidStream", language: L10n.systemDefault())
-                )
+            switch outcome {
+            case let .refreshed(refreshed):
+                var retried = request
+                applyAuthHeaders(to: &retried, session: refreshed)
+                let (retryBytes, retryResponse) = try await urlSession.bytes(for: retried)
+                if isDetached {
+                    throw CancellationError()
+                }
+                guard let retryHTTP = retryResponse as? HTTPURLResponse else {
+                    throw TonaAPIError(
+                        statusCode: 0,
+                        code: "network",
+                        message: L10n.t("error.api.invalidStream", language: L10n.systemDefault())
+                    )
+                }
+                return (retryBytes, retryHTTP)
+            case .detached:
+                throw CancellationError()
+            case let .transientFailure(refreshError):
+                throw refreshError
+            case .revoked:
+                return (initialBytes, initialHTTP)
             }
-            return (retryBytes, retryHTTP)
         }
         return (initialBytes, initialHTTP)
     }

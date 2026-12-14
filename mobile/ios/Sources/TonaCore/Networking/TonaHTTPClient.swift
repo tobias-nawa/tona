@@ -421,17 +421,26 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
                 message: L10n.t("error.api.invalidResponse", language: L10n.systemDefault())
             )
         }
-        if http.statusCode == 401 && allowAuthRetry,
-           let refreshed = await attemptSilentDeviceTokenRefresh(
-               failedCookie: request.value(forHTTPHeaderField: "Cookie") ?? "",
-               failedAuthorization: request.value(forHTTPHeaderField: "Authorization")
-           ) {
+        if http.statusCode == 401 && allowAuthRetry {
+            let outcome = await attemptSilentDeviceTokenRefresh(
+                failedCookie: request.value(forHTTPHeaderField: "Cookie") ?? "",
+                failedAuthorization: request.value(forHTTPHeaderField: "Authorization")
+            )
             if !allowWhenDetached && isDetached {
                 throw CancellationError()
             }
-            var retried = request
-            applyAuthHeaders(to: &retried, session: refreshed)
-            return try await sendRaw(retried, allowAuthRetry: false, allowWhenDetached: allowWhenDetached)
+            switch outcome {
+            case let .refreshed(refreshed):
+                var retried = request
+                applyAuthHeaders(to: &retried, session: refreshed)
+                return try await sendRaw(retried, allowAuthRetry: false, allowWhenDetached: allowWhenDetached)
+            case .detached:
+                throw CancellationError()
+            case let .transientFailure(refreshError):
+                throw refreshError
+            case .revoked:
+                return (data, http)
+            }
         }
         return (data, http)
     }
