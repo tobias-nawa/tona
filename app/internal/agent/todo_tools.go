@@ -18,13 +18,19 @@ func (c *Canvas) registerTodoTools(reg *ToolRegistry) {
 		return
 	}
 	specs := todoTools()
-	reg.MustRegisterFunc(specs[0], func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+	reg.MustRegisterFunc(specs[0], func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		if errRes := canceledResult(ctx); errRes != nil {
+			return *errRes
+		}
 		return c.callListTodos(string(raw))
 	})
 	reg.MustRegisterFunc(specs[1], func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {
 		return c.callAddTodo(ctx, string(raw))
 	})
-	reg.MustRegisterFunc(specs[2], func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+	reg.MustRegisterFunc(specs[2], func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		if errRes := canceledResult(ctx); errRes != nil {
+			return *errRes
+		}
 		return c.callCompleteTodo(string(raw))
 	})
 }

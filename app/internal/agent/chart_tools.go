@@ -17,13 +17,22 @@ import (
 
 func (c *Canvas) registerChartTools(reg *ToolRegistry) {
 	specs := chartTools()
-	reg.MustRegisterFunc(specs[0], func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+	reg.MustRegisterFunc(specs[0], func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		if errRes := canceledResult(ctx); errRes != nil {
+			return *errRes
+		}
 		return c.inspectSpreadsheet(string(raw))
 	})
-	reg.MustRegisterFunc(specs[1], func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+	reg.MustRegisterFunc(specs[1], func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		if errRes := canceledResult(ctx); errRes != nil {
+			return *errRes
+		}
 		return c.createChart(string(raw))
 	})
-	reg.MustRegisterFunc(specs[2], func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+	reg.MustRegisterFunc(specs[2], func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		if errRes := canceledResult(ctx); errRes != nil {
+			return *errRes
+		}
 		return c.updateChart(string(raw))
 	})
 }

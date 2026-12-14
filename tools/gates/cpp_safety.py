@@ -19,9 +19,11 @@ Rules:
 4. Windows Ctrl+C wait guard in interactive client launchers (engine/client/, non-test):
    Any function calling WaitForSingleObject(..., INFINITE) on an interactive child process handle must bracket
    the wait with SetConsoleCtrlHandler(...) before and after the wait.
-5. No throwing nlohmann::json::value(key, default) in client and installer (engine/client/ and installer/, non-test):
+5. Safe JSON parsing and extraction in client and installer (engine/client/ and installer/, non-test):
    Reject 2-argument .value(key, default) / ->value(key, default) calls because nlohmann::json::value throws
-   type_error when the key exists with a different JSON type; check contains/find and type before extracting.
+   type_error when the key exists with a different JSON type (check contains/find and type before extracting), and
+   reject direct nlohmann::json::parse(...) / json::parse(...) calls (use depth-limited tona::safe_json_parse or
+   tona::safe_json_parse_or_throw instead).
 """
 
 import re
@@ -37,13 +39,12 @@ from common import (
     repo_root,
     report,
 )
+from cpp_safety_json import check_json_safety
 
 SCAN_SUFFIXES = (".h", ".hpp", ".c", ".cc", ".cpp", ".cu", ".hip", ".mm")
 SCAN_PREFIXES = ("engine/", "installer/")
 BACKENDS_PREFIX = "engine/backends/"
 CLIENT_PREFIX = "engine/client/"
-INSTALLER_PREFIX = "installer/"
-JSON_VALUE_PREFIXES = (CLIENT_PREFIX, INSTALLER_PREFIX)
 
 PREPROC_LINE_RE = re.compile(r"^[ \t]*#[^\n]*", re.MULTILINE)
 ACCESS_LABEL_RE = re.compile(r"^(?:public|private|protected)\s*:\s*")
@@ -79,7 +80,6 @@ PROC_HANDLE_RE = re.compile(
 )
 NON_INTERACTIVE_SPAWN_RE = re.compile(r"\b(?:CREATE_NO_WINDOW|DETACHED_PROCESS|CREATE_NEW_CONSOLE)\b")
 SET_CTRL_HANDLER_RE = re.compile(r"\bSetConsoleCtrlHandler\s*\(")
-JSON_VALUE_CALL_RE = re.compile(r"(?:\.|->)\s*(?:template\s+)?value\s*(?:<[^>]*>\s*)?\(")
 
 
 def _is_test_file(rel: str) -> bool:
@@ -426,22 +426,6 @@ def _check_win_ctrl_wait(rel: str, code: str, funcs: list[tuple[int, int]]) -> l
     return problems
 
 
-def _check_json_value(rel: str, code: str) -> list[str]:
-    if not rel.startswith(JSON_VALUE_PREFIXES) or "value" not in code:
-        return []
-    problems: list[str] = []
-    for m in JSON_VALUE_CALL_RE.finditer(code):
-        close = _match_delim(code, m.end() - 1, "(", ")")
-        if close < 0 or len(_split_top_args(code[m.end() : close])) != 2:
-            continue
-        line = _line_of(code, m.start())
-        problems.append(
-            f"{rel}:{line}: throwing nlohmann::json::value(key, default) call "
-            "(check contains/find and type before extracting instead)"
-        )
-    return problems
-
-
 def check_file(rel: str, source: str) -> list[str]:
     """Check one C++ source file against all five C++ safety invariants."""
     if not rel.startswith(SCAN_PREFIXES) or rel.startswith(EXCLUDED_PREFIXES) or _is_test_file(rel):
@@ -449,7 +433,7 @@ def check_file(rel: str, source: str) -> list[str]:
     code = strip_comments_and_strings(source)
     problems = _check_snap_fits(rel, code)
     problems.extend(_check_set_env_var(rel, code))
-    problems.extend(_check_json_value(rel, code))
+    problems.extend(check_json_safety(rel, code, _match_delim, _split_top_args))
     need_funcs = (
         "istreambuf_iterator" in code
         or "rdbuf" in code
@@ -474,9 +458,9 @@ def main(argv: list[str] | None = None) -> int:
         text = (root / rel).read_text(encoding="utf-8", errors="replace")
         problems.extend(check_file(rel, text))
     hint = (
-        "Validate token/pos parity in snap_fits, avoid SetEnvironmentVariable* and throwing json::value(key, default), "
-        "check std::ifstream/fstream state before istreambuf_iterator or << .rdbuf() reads, and bracket interactive "
-        "Windows child waits with SetConsoleCtrlHandler."
+        "Validate token/pos parity in snap_fits, avoid SetEnvironmentVariable*, throwing json::value(key, default), "
+        "and direct json::parse(...), check std::ifstream/fstream state before istreambuf_iterator or << .rdbuf() "
+        "reads, and bracket interactive Windows child waits with SetConsoleCtrlHandler."
     )
     return report("cpp-safety", problems, len(files), hint)
 

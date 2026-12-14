@@ -170,7 +170,10 @@ func (c *Canvas) registerCanvasTools(reg *ToolRegistry) {
 	idProp := `"id":{"type":"string"}`
 	add := func(spec engine.Tool, fn func(canvasArgs) Result) {
 		name := spec.Function.Name
-		reg.MustRegisterFunc(spec, func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		reg.MustRegisterFunc(spec, func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {
+			if errRes := canceledResult(ctx); errRes != nil {
+				return *errRes
+			}
 			a, errRes := parseCanvasArgs(name, raw)
 			if errRes != nil {
 				return *errRes

@@ -26,7 +26,10 @@ func (c *Canvas) registerSourceTools(reg *ToolRegistry) {
 	reg.MustRegisterFunc(
 		tool("list_sources", "List uploaded files (id, name, kind) to find ids for media, spreadsheets, or reading.",
 			jsonObj(jsonStr("query", "Optional substring filter."))),
-		func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {
+			if errRes := canceledResult(ctx); errRes != nil {
+				return *errRes
+			}
 			a, errRes := parseCanvasArgs("list_sources", raw)
 			if errRes != nil {
 				return *errRes
@@ -34,7 +37,10 @@ func (c *Canvas) registerSourceTools(reg *ToolRegistry) {
 			return c.listSources(a)
 		},
 	)
-	reg.MustRegisterFunc(readSourceTool(), func(_ context.Context, raw json.RawMessage, _ EmitFunc) Result {
+	reg.MustRegisterFunc(readSourceTool(), func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {
+		if errRes := canceledResult(ctx); errRes != nil {
+			return *errRes
+		}
 		return c.readSourcePaginated(string(raw))
 	})
 }

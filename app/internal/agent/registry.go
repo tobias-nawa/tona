@@ -113,6 +113,14 @@ func (r *ToolRegistry) Run(ctx context.Context, name string, rawArgs json.RawMes
 	return h.Run(ctx, rawArgs, emit)
 }
 
+func canceledResult(ctx context.Context) *Result {
+	if ctx != nil && ctx.Err() != nil {
+		res := fail("Tool canceled", "Error: request canceled.")
+		return &res
+	}
+	return nil
+}
+
 // HasChanged reports whether domain is recorded in r.ChangedDomains.
 func (r Result) HasChanged(domain string) bool {
 	for _, d := range r.ChangedDomains {
