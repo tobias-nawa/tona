@@ -126,7 +126,9 @@ func preserveMachineLocalFiles(absData, extractDir string) error {
 		"devices.db", "devices.db-wal", "devices.db-shm", "devices.db-journal",
 		ConfigFilename, PassphraseFilename, RemoteSecretsFilename,
 	} {
-		_ = os.Remove(filepath.Join(extractDir, name))
+		if err := os.RemoveAll(filepath.Join(extractDir, name)); err != nil {
+			return err
+		}
 	}
 	srcDevices := filepath.Join(absData, "devices.db")
 	dstDevices := filepath.Join(extractDir, "devices.db")
@@ -361,7 +363,12 @@ func (st *extractState) handleFile(f *zip.File) error {
 	if f.FileInfo().IsDir() {
 		trimmed := strings.TrimSuffix(f.Name, "/")
 		if trimmed != "" {
-			return validateZipPath(trimmed)
+			if err := validateZipPath(trimmed); err != nil {
+				return err
+			}
+			if isForbiddenArchiveEntry(f.Name) {
+				return fmt.Errorf("%w: forbidden archive entry %q", ErrCorruptArchive, f.Name)
+			}
 		}
 		return nil
 	}

@@ -41,3 +41,31 @@ func TestMandatoryLabelABI(t *testing.T) {
 		t.Fatalf("unexpected untrusted SID: %+v", buf.Sid)
 	}
 }
+
+func TestAppContainerABIAndSID(t *testing.T) {
+	if unsafe.Sizeof(uintptr(0)) == 8 {
+		if got := unsafe.Sizeof(acSecurityCapabilities{}); got != 24 {
+			t.Fatalf("sizeof(acSecurityCapabilities) = %d, want 24", got)
+		}
+		if got := unsafe.Sizeof(acStartupInfoEx{}); got != 112 {
+			t.Fatalf("sizeof(acStartupInfoEx) = %d, want 112", got)
+		}
+		if got := unsafe.Sizeof(acTrusteeW{}); got != 32 {
+			t.Fatalf("sizeof(acTrusteeW) = %d, want 32", got)
+		}
+		if got := unsafe.Sizeof(acExplicitAccessW{}); got != 48 {
+			t.Fatalf("sizeof(acExplicitAccessW) = %d, want 48", got)
+		}
+	}
+	if isAppContainerProcess() {
+		t.Fatal("test runner should not already be in an AppContainer")
+	}
+	sid, err := ensureAppContainerSID()
+	if err != nil {
+		t.Fatalf("ensureAppContainerSID: %v", err)
+	}
+	defer freeSID(sid)
+	if sid == 0 {
+		t.Fatal("expected non-zero AppContainer SID")
+	}
+}

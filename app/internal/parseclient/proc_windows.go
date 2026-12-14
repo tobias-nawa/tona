@@ -5,116 +5,319 @@
 package parseclient
 
 import (
+	"context"
+	"errors"
 	"fmt"
-	"os/exec"
+	"io"
+	"os"
 	"runtime"
+	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
-const (
-	// Win32 token access masks and restricted token flags (winnt.h).
-	winTokenAssignPrimary  = 0x0001
-	winTokenDuplicate      = 0x0002
-	winTokenQuery          = 0x0008
-	winTokenAdjustDefault  = 0x0080
-	winDisableMaxPrivilege = 0x0001
-	winTokenIntegrityLevel = 25
-	winSEGroupIntegrity    = 0x00000020
-)
-
-// Win32 SID with one subauthority (12 bytes): S-1-16-0x0 (Untrusted Mandatory Level).
-type winMandatorySID struct {
-	Revision            byte
-	SubAuthorityCount   byte
-	IdentifierAuthority [6]byte
-	SubAuthority        [1]uint32
+type childExitError struct {
+	code int
 }
 
-type winSIDAndAttributes struct {
-	Sid        *winMandatorySID
-	Attributes uint32
+func (e childExitError) Error() string { return fmt.Sprintf("exit status %d", e.code) }
+func (e childExitError) ExitCode() int { return e.code }
+
+type childIO struct {
+	stdin  []byte
+	stdout io.Writer
+	stderr io.Writer
 }
 
-type winTokenMandatoryLabel struct {
-	Label winSIDAndAttributes
+type childPipes struct {
+	stdinR, stdinW   *os.File
+	stdoutR, stdoutW *os.File
+	stderrR, stderrW *os.File
 }
 
-type winMandatoryLabelBuf struct {
-	Label winTokenMandatoryLabel
-	Sid   winMandatorySID
-}
-
-var (
-	winKernel32              = syscall.NewLazyDLL("kernel32.dll")
-	procWinGetCurrentProcess = winKernel32.NewProc("GetCurrentProcess")
-	winAdvapi32              = syscall.NewLazyDLL("advapi32.dll")
-	procWinOpenProcessToken  = winAdvapi32.NewProc("OpenProcessToken")
-	procWinCreateRestricted  = winAdvapi32.NewProc("CreateRestrictedToken")
-	procWinSetTokenInfo      = winAdvapi32.NewProc("SetTokenInformation")
-)
-
-// configureChildProcess attaches a restricted Untrusted-IL token so tona-parse.exe starts confined
-// before executing its first instruction.
-func configureChildProcess(cmd *exec.Cmd) (func(), error) {
-	tok, err := createUntrustedToken()
+func openChildPipes() (*childPipes, error) {
+	inR, inW, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Token:      tok,
-		HideWindow: true,
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		_ = inR.Close()
+		_ = inW.Close()
+		return nil, err
 	}
-	return func() { _ = syscall.CloseHandle(syscall.Handle(tok)) }, nil
+	errR, errW, err := os.Pipe()
+	if err != nil {
+		_ = inR.Close()
+		_ = inW.Close()
+		_ = outR.Close()
+		_ = outW.Close()
+		return nil, err
+	}
+	p := &childPipes{stdinR: inR, stdinW: inW, stdoutR: outR, stdoutW: outW, stderrR: errR, stderrW: errW}
+	for _, f := range []*os.File{p.stdinR, p.stdoutW, p.stderrW} {
+		r, _, callErr := procWinSetHandleInfo.Call(f.Fd(), winHandleFlagInherit, winHandleFlagInherit)
+		if r == 0 {
+			p.closeAll()
+			return nil, fmt.Errorf("SetHandleInformation failed: %w", callErr)
+		}
+	}
+	return p, nil
 }
 
-func createUntrustedToken() (syscall.Token, error) {
-	self, _, _ := procWinGetCurrentProcess.Call()
-	var curTok syscall.Handle
-	access := uintptr(winTokenDuplicate | winTokenAssignPrimary | winTokenQuery | winTokenAdjustDefault)
-	r, _, err := procWinOpenProcessToken.Call(self, access, uintptr(unsafe.Pointer(&curTok)))
-	if r == 0 {
-		return 0, fmt.Errorf("OpenProcessToken failed: %w", err)
-	}
-	defer func() { _ = syscall.CloseHandle(curTok) }()
+func (p *childPipes) closeChildEnds() {
+	_ = p.stdinR.Close()
+	_ = p.stdoutW.Close()
+	_ = p.stderrW.Close()
+}
 
-	var restricted syscall.Handle
-	r, _, err = procWinCreateRestricted.Call(
-		uintptr(curTok),
-		uintptr(winDisableMaxPrivilege),
-		0, 0, 0, 0, 0, 0,
-		uintptr(unsafe.Pointer(&restricted)),
-	)
-	if r == 0 {
-		return 0, fmt.Errorf("CreateRestrictedToken failed: %w", err)
+func (p *childPipes) closeParentEnds() {
+	_ = p.stdinW.Close()
+	_ = p.stdoutR.Close()
+	_ = p.stderrR.Close()
+}
+
+func (p *childPipes) closeAll() {
+	p.closeChildEnds()
+	p.closeParentEnds()
+}
+
+// runChildProcess launches tona-parse.exe inside a zero-capability Windows AppContainer with
+// explicit stdio handle inheritance and a parent-owned Job Object attached before thread resume.
+func runChildProcess(ctx context.Context, binary string, args []string, stdin []byte, stdout, stderr io.Writer) error {
+	acSid, err := ensureAppContainerSID()
+	if err != nil {
+		return fmt.Errorf("configure document reader sandbox: %w", err)
 	}
-	ok := false
+	defer freeWinSID(acSid)
+
+	if err := grantAppContainerReadExec(binary, acSid); err != nil {
+		return fmt.Errorf("configure document reader sandbox: %w", err)
+	}
+	job, err := createSandboxJobObject()
+	if err != nil {
+		return fmt.Errorf("configure document reader sandbox: %w", err)
+	}
+	defer func() { _ = syscall.CloseHandle(job) }()
+
+	pipes, err := openChildPipes()
+	if err != nil {
+		return err
+	}
+	pi, err := createAppContainerProcess(binary, args, acSid, pipes)
+	if err != nil {
+		pipes.closeAll()
+		return err
+	}
+	pipes.closeChildEnds()
+	defer func() { _ = syscall.CloseHandle(pi.Process) }()
+
+	if err := attachJobAndResume(job, pi); err != nil {
+		pipes.closeParentEnds()
+		return fmt.Errorf("configure document reader sandbox: %w", err)
+	}
+	return waitAndDrainChild(ctx, job, pi.Process, pipes, childIO{stdin: stdin, stdout: stdout, stderr: stderr})
+}
+
+func createAppContainerProcess(binary string, args []string, acSid uintptr, pipes *childPipes) (*syscall.ProcessInformation, error) {
+	appName, err := syscall.UTF16PtrFromString(binary)
+	if err != nil {
+		return nil, err
+	}
+	cmdLine, err := syscall.UTF16FromString(buildWindowsCmdLine(binary, args))
+	if err != nil {
+		return nil, err
+	}
+	envBlock := buildMinimalWindowsEnv()
+	secCap := &winSecurityCapabilities{AppContainerSid: acSid}
+	handles := []syscall.Handle{
+		syscall.Handle(pipes.stdinR.Fd()),
+		syscall.Handle(pipes.stdoutW.Fd()),
+		syscall.Handle(pipes.stderrW.Fd()),
+	}
+	attrBuf, err := buildProcThreadAttrList(secCap, handles)
+	if err != nil {
+		return nil, err
+	}
 	defer func() {
-		if !ok {
-			_ = syscall.CloseHandle(restricted)
-		}
+		_, _, _ = procWinDeleteProcAttrList.Call(uintptr(unsafe.Pointer(&attrBuf[0])))
+		runtime.KeepAlive(secCap)
+		runtime.KeepAlive(handles)
+		runtime.KeepAlive(attrBuf)
 	}()
 
-	buf := winMandatoryLabelBuf{
-		Sid: winMandatorySID{
-			Revision:            1,
-			SubAuthorityCount:   1,
-			IdentifierAuthority: [6]byte{0, 0, 0, 0, 0, 16}, // SECURITY_MANDATORY_LABEL_AUTHORITY
-			SubAuthority:        [1]uint32{0},               // SECURITY_MANDATORY_UNTRUSTED_RID
+	si := winStartupInfoEx{
+		StartupInfo: syscall.StartupInfo{
+			Flags:      winStartFUseStdHandles | winStartFUseShowWindow,
+			ShowWindow: winSWHide,
+			StdInput:   handles[0],
+			StdOutput:  handles[1],
+			StdErr:     handles[2],
 		},
+		AttributeList: &attrBuf[0],
 	}
-	buf.Label.Label.Sid = &buf.Sid
-	buf.Label.Label.Attributes = winSEGroupIntegrity
-	r, _, err = procWinSetTokenInfo.Call(
-		uintptr(restricted),
-		uintptr(winTokenIntegrityLevel),
-		uintptr(unsafe.Pointer(&buf.Label)),
-		unsafe.Sizeof(buf.Label)+unsafe.Sizeof(buf.Sid),
+	si.Cb = uint32(unsafe.Sizeof(si))
+
+	var pi syscall.ProcessInformation
+	flags := uintptr(winExtendedStartupInfoPresent | winCreateSuspended | winCreateNoWindow | winCreateUnicodeEnv)
+	r, _, callErr := procWinCreateProcessW.Call(
+		uintptr(unsafe.Pointer(appName)),
+		uintptr(unsafe.Pointer(&cmdLine[0])),
+		0, 0,
+		1, // bInheritHandles = TRUE (restricted by PROC_THREAD_ATTRIBUTE_HANDLE_LIST)
+		flags,
+		uintptr(unsafe.Pointer(&envBlock[0])),
+		0,
+		uintptr(unsafe.Pointer(&si)),
+		uintptr(unsafe.Pointer(&pi)),
 	)
-	runtime.KeepAlive(&buf)
+	runtime.KeepAlive(appName)
+	runtime.KeepAlive(cmdLine)
+	runtime.KeepAlive(envBlock)
+	runtime.KeepAlive(&si)
+	runtime.KeepAlive(pipes)
 	if r == 0 {
-		return 0, fmt.Errorf("SetTokenInformation(TokenIntegrityLevel) failed: %w", err)
+		return nil, fmt.Errorf("CreateProcessW failed: %w", callErr)
 	}
-	ok = true
-	return syscall.Token(restricted), nil
+	return &pi, nil
+}
+
+func buildProcThreadAttrList(secCap *winSecurityCapabilities, handles []syscall.Handle) ([]uintptr, error) {
+	var size uintptr
+	r, _, err := procWinInitProcAttrList.Call(0, 2, 0, uintptr(unsafe.Pointer(&size)))
+	if r != 0 {
+		return nil, errors.New("InitializeProcThreadAttributeList unexpectedly succeeded with nil buffer")
+	}
+	if !errors.Is(err, winErrInsufficientBuffer) || size == 0 {
+		return nil, fmt.Errorf("InitializeProcThreadAttributeList(size) failed: %w", err)
+	}
+	wordSize := unsafe.Sizeof(uintptr(0))
+	buf := make([]uintptr, (size+wordSize-1)/wordSize)
+	r, _, err = procWinInitProcAttrList.Call(uintptr(unsafe.Pointer(&buf[0])), 2, 0, uintptr(unsafe.Pointer(&size)))
+	if r == 0 {
+		return nil, fmt.Errorf("InitializeProcThreadAttributeList failed: %w", err)
+	}
+	if err := updateProcAttr(buf, winProcThreadAttrSecurityCap, unsafe.Pointer(secCap), unsafe.Sizeof(*secCap)); err != nil {
+		_, _, _ = procWinDeleteProcAttrList.Call(uintptr(unsafe.Pointer(&buf[0])))
+		return nil, fmt.Errorf("UpdateProcThreadAttribute(SECURITY_CAPABILITIES) failed: %w", err)
+	}
+	handleBytes := uintptr(len(handles)) * unsafe.Sizeof(handles[0])
+	if err := updateProcAttr(buf, winProcThreadAttrHandleList, unsafe.Pointer(&handles[0]), handleBytes); err != nil {
+		_, _, _ = procWinDeleteProcAttrList.Call(uintptr(unsafe.Pointer(&buf[0])))
+		return nil, fmt.Errorf("UpdateProcThreadAttribute(HANDLE_LIST) failed: %w", err)
+	}
+	return buf, nil
+}
+
+func updateProcAttr(buf []uintptr, attr uintptr, val unsafe.Pointer, size uintptr) error {
+	r, _, err := procWinUpdateProcAttr.Call(
+		uintptr(unsafe.Pointer(&buf[0])),
+		0,
+		attr,
+		uintptr(val),
+		size,
+		0, 0,
+	)
+	if r == 0 {
+		return err
+	}
+	return nil
+}
+
+func attachJobAndResume(job syscall.Handle, pi *syscall.ProcessInformation) error {
+	defer func() { _ = syscall.CloseHandle(pi.Thread) }()
+	r, _, err := procWinAssignProcessJob.Call(uintptr(job), uintptr(pi.Process))
+	if r == 0 {
+		_ = syscall.TerminateProcess(pi.Process, 1)
+		return fmt.Errorf("AssignProcessToJobObject failed: %w", err)
+	}
+	r, _, err = procWinResumeThread.Call(uintptr(pi.Thread))
+	if uint32(r) == 0xFFFFFFFF {
+		_ = syscall.TerminateProcess(pi.Process, 1)
+		return fmt.Errorf("ResumeThread failed: %w", err)
+	}
+	return nil
+}
+
+func waitAndDrainChild(ctx context.Context, job, proc syscall.Handle, pipes *childPipes, cio childIO) error {
+	stdinDone := make(chan struct{})
+	go func() {
+		defer close(stdinDone)
+		if len(cio.stdin) > 0 {
+			_, _ = pipes.stdinW.Write(cio.stdin)
+		}
+		_ = pipes.stdinW.Close()
+	}()
+	stdoutDone := make(chan struct{})
+	go func() {
+		defer close(stdoutDone)
+		_, _ = io.Copy(cio.stdout, pipes.stdoutR)
+		_ = pipes.stdoutR.Close()
+	}()
+	stderrDone := make(chan struct{})
+	go func() {
+		defer close(stderrDone)
+		_, _ = io.Copy(cio.stderr, pipes.stderrR)
+		_ = pipes.stderrR.Close()
+	}()
+	procDone := make(chan struct{})
+	go func() {
+		defer close(procDone)
+		_, _ = syscall.WaitForSingleObject(proc, syscall.INFINITE)
+	}()
+
+	select {
+	case <-procDone:
+	case <-ctx.Done():
+		_, _, _ = procWinTerminateJob.Call(uintptr(job), 1)
+		_ = syscall.TerminateProcess(proc, 1)
+		<-procDone
+	}
+
+	var exitCode uint32
+	if err := syscall.GetExitCodeProcess(proc, &exitCode); err != nil {
+		pipes.closeParentEnds()
+		return fmt.Errorf("GetExitCodeProcess failed: %w", err)
+	}
+
+	waitPipeDone(stdoutDone, pipes.stdoutR)
+	waitPipeDone(stderrDone, pipes.stderrR)
+	waitPipeDone(stdinDone, pipes.stdinW)
+	if exitCode != 0 {
+		return childExitError{code: int(exitCode)}
+	}
+	return nil
+}
+
+func waitPipeDone(done <-chan struct{}, f *os.File) {
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		_ = f.Close()
+		<-done
+	}
+}
+
+func buildWindowsCmdLine(binary string, args []string) string {
+	parts := make([]string, 0, len(args)+1)
+	parts = append(parts, syscall.EscapeArg(binary))
+	for _, a := range args {
+		parts = append(parts, syscall.EscapeArg(a))
+	}
+	return strings.Join(parts, " ")
+}
+
+// buildMinimalWindowsEnv passes only SYSTEMROOT (matching os/exec addCriticalEnv) so Windows DLL
+// loading works without inheriting any tokens, secrets, or user paths.
+func buildMinimalWindowsEnv() []uint16 {
+	sysRoot := os.Getenv("SYSTEMROOT")
+	if sysRoot == "" {
+		return []uint16{0, 0}
+	}
+	entry, err := syscall.UTF16FromString("SYSTEMROOT=" + sysRoot)
+	if err != nil {
+		return []uint16{0, 0}
+	}
+	return append(entry, 0)
 }

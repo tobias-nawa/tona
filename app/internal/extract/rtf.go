@@ -24,17 +24,7 @@ var rtfSkipDest = map[string]bool{
 
 func extractRTF(data []byte) (*Result, error) {
 	raw := stripRTF(data)
-	parts := strings.Split(raw, "\f")
-	pages := make([]Page, 0, len(parts))
-	for _, part := range parts {
-		txt := strings.TrimSpace(part)
-		if txt != "" {
-			pages = append(pages, Page{N: len(pages) + 1, Text: txt})
-		}
-	}
-	if len(pages) == 0 {
-		pages = []Page{{N: 1, Text: ""}}
-	}
+	pages := splitFormFeedBounded(raw, maxExtractedPages, true)
 	return &Result{
 		Category: CategoryOffice,
 		Mime:     MimeOf(".rtf"),
@@ -207,20 +197,31 @@ func isASCIIAlpha(b byte) bool {
 }
 
 func collapseBlankLines(s string) string {
-	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
-	var out []string
+	norm := strings.ReplaceAll(s, "\r\n", "\n")
+	var out strings.Builder
 	blank := 0
-	for _, ln := range lines {
+	wrote := false
+	for rest := norm; len(rest) > 0; {
+		var ln string
+		if idx := strings.IndexByte(rest, '\n'); idx >= 0 {
+			ln, rest = rest[:idx], rest[idx+1:]
+		} else {
+			ln, rest = rest, ""
+		}
 		t := strings.TrimRight(ln, " \t")
 		if strings.TrimSpace(t) == "" {
 			blank++
-			if blank <= 1 && len(out) > 0 {
-				out = append(out, "")
-			}
 			continue
 		}
+		if wrote {
+			out.WriteByte('\n')
+			if blank > 0 {
+				out.WriteByte('\n')
+			}
+		}
 		blank = 0
-		out = append(out, t)
+		wrote = true
+		out.WriteString(t)
 	}
-	return strings.TrimSpace(strings.Join(out, "\n"))
+	return strings.TrimSpace(out.String())
 }

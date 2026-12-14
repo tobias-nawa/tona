@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"strings"
 	"time"
 )
@@ -108,19 +107,9 @@ func (c *Client) runChild(ctx context.Context, data []byte, outLimit int, args .
 	ctx, cancel := context.WithTimeout(ctx, wall)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, c.Binary, args...)
-	cmd.Env = []string{} // nothing is inherited: no tokens, no paths
-	cmd.Stdin = bytes.NewReader(data)
 	out := &capped{limit: outLimit, cancel: cancel}
 	errOut := &capped{limit: maxStderr}
-	cmd.Stdout, cmd.Stderr = out, errOut
-	cmd.WaitDelay = 2 * time.Second
-	cleanup, err := configureChildProcess(cmd)
-	if err != nil {
-		return nil, fmt.Errorf("configure document reader sandbox: %w", err)
-	}
-	defer cleanup()
-	err = cmd.Run()
+	err := runChildProcess(ctx, c.Binary, args, data, out, errOut)
 	switch {
 	case out.over:
 		return nil, fmt.Errorf("document reader wrote more than %d MiB", outLimit>>20)
@@ -132,9 +121,13 @@ func (c *Client) runChild(ctx context.Context, data []byte, outLimit int, args .
 	return out.Bytes(), nil
 }
 
+type exitCoder interface {
+	ExitCode() int
+}
+
 func runError(err error, stderr string) error {
-	var ee *exec.ExitError
-	if errors.As(err, &ee) && ee.ExitCode() == exitSandbox {
+	var ec exitCoder
+	if errors.As(err, &ec) && ec.ExitCode() == exitSandbox {
 		return ErrNoSandbox
 	}
 	msg := strings.TrimSpace(stderr)
