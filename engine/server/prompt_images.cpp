@@ -44,14 +44,25 @@ PromptIds encode_prompt(const Tokenizer& tok, const std::vector<ChatPiece>& piec
                         const VisionSetup* vision, size_t max_tokens) {
     const PromptBudget lim{std::min(q.images.size(), kMaxRequestImages), max_tokens};
     PromptIds out;
-    for (const ChatPiece& p : pieces) {
-        if (p.image < 0) {
-            const auto t = tok.encode(p.text, p.content ? Tokenizer::Special::none : Tokenizer::Special::all);
-            check_token_budget(out.ids.size(), t.size(), lim.max_tokens);
-            out.ids.insert(out.ids.end(), t.begin(), t.end());
+    for (size_t i = 0; i < pieces.size();) {
+        if (pieces[i].image >= 0) {
+            append_image_piece(pieces[i], q, vision, lim, out);
+            ++i;
             continue;
         }
-        append_image_piece(p, q, vision, lim, out);
+        const bool content = pieces[i].content;
+        std::string merged;
+        const std::string* src = &pieces[i].text;
+        if (i + 1 < pieces.size() && pieces[i + 1].image < 0 && pieces[i + 1].content == content) {
+            merged = pieces[i].text;
+            while (i + 1 < pieces.size() && pieces[i + 1].image < 0 && pieces[i + 1].content == content)
+                merged += pieces[++i].text;
+            src = &merged;
+        }
+        const auto t = tok.encode(*src, content ? Tokenizer::Special::none : Tokenizer::Special::all);
+        check_token_budget(out.ids.size(), t.size(), lim.max_tokens);
+        out.ids.insert(out.ids.end(), t.begin(), t.end());
+        ++i;
     }
     return out;
 }

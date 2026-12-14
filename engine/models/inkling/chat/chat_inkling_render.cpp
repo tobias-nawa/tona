@@ -50,10 +50,15 @@ const char* role_token(const std::string& role) {
 }
 
 void block(Segments& b, const char* role_tok, const std::string& name, const char* content_token,
-           const std::string& text) {
+           const std::string& text, bool allow_images) {
     b.scaffold(role_tok);
     if (!name.empty()) b.value(name);
-    b.scaffold(content_token), b.value(text), b.scaffold(kEnd);
+    b.scaffold(content_token);
+    if (allow_images)
+        b.content(text);
+    else
+        b.value(text);
+    b.scaffold(kEnd);
 }
 
 void render_tools(Segments& b, const json& tools) {
@@ -105,9 +110,9 @@ void render_message(Segments& b, const std::vector<Message>& msgs, const Message
     const char* role_tok = role_token(m.role);
     const std::string name = m.role == "tool" ? tool_name(msgs, m) : std::string();
     const bool assistant = m.role == "assistant";
-    if (assistant && !m.reasoning.empty()) block(b, role_tok, name, "<|content_thinking|>", m.reasoning);
+    if (assistant && !m.reasoning.empty()) block(b, role_tok, name, "<|content_thinking|>", m.reasoning, false);
     if (!m.content.empty() || !(assistant && (!m.calls.empty() || !m.reasoning.empty())))
-        block(b, role_tok, name, "<|content_text|>", m.content);
+        block(b, role_tok, name, "<|content_text|>", m.content, true);
     if (assistant) {
         for (const ToolCall& c : m.calls) render_call(b, c);
         b.scaffold("<|content_model_end_sampling|>");

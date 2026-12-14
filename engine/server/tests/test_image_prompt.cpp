@@ -7,6 +7,7 @@
 
 #include "gguf/tokenizer.h"
 #include "media/image/tests/vision_fixture.h"
+#include "models/chat/chat_tokens.h"
 #include "models/model_registry.h"
 #include "server/image_rows.h"
 #include "server/prompt_images.h"
@@ -89,6 +90,12 @@ void test_prompt(const Tokenizer& tok, const TowerDims& d) {
     const auto rp = server::request_pieces(server::chat_format(ChatFamily::Qwen3Coder), req);
     const server::PromptIds encoded = server::encode_prompt(tok, rp, req, &v);
     EXPECT(encoded.spans.size() == 1);
+
+    // Adjacent non-image pieces with equal content flag coalesce cleanly in both encode_chat and encode_prompt.
+    const std::vector<server::ChatPiece> split_adj = {{"ab", true, -1, true}, {"cd", true, -1, false}};
+    const std::vector<server::ChatPiece> joined_adj = {{"abcd", true, -1, true}};
+    EXPECT(server::encode_chat(tok, split_adj) == server::encode_chat(tok, joined_adj));
+    EXPECT(server::encode_prompt(tok, split_adj, req, &v).ids == server::encode_prompt(tok, joined_adj, req, &v).ids);
 }
 
 void test_rows(const Mmproj& m) {

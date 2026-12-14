@@ -44,7 +44,7 @@ std::string strip_newlines(const std::string& s, bool left, bool right) {
 
 void render_system(Segments& b, const Message* system, const std::string& sentence, const json& tools) {
     b.scaffold("<|im_start|>system\n");
-    if (system) b.value(system->content);
+    if (system) b.content(system->content);
     b.scaffold(std::string(system ? "\n\n" : "") + "# Reasoning effort\n\n" + sentence);
     if (tools.is_array() && !tools.empty()) {
         b.scaffold(std::string("\n\n") + kToolsIntro);
@@ -65,14 +65,21 @@ void split_think(Message& m) {
 }
 
 void render_assistant(Segments& b, Message m, bool keep_think) {
+    const bool reasoning_from_content = m.reasoning.empty() && m.content.contains("</think>");
     split_think(m);
     b.scaffold("<|im_start|>assistant\n");
     if (keep_think) {
         b.scaffold("<think>\n");
-        if (!trim(m.reasoning).empty()) b.value(strip_newlines(m.reasoning, true, true));
+        if (!trim(m.reasoning).empty()) {
+            const std::string r = strip_newlines(m.reasoning, true, true);
+            if (reasoning_from_content)
+                b.content(r);
+            else
+                b.value(r);
+        }
         b.scaffold("\n</think>\n\n");
     }
-    b.value(strip_newlines(m.content, true, false));
+    b.content(strip_newlines(m.content, true, false));
     for (size_t k = 0; k < m.calls.size(); k++) {
         const ToolCall& c = m.calls[k];
         if (k > 0 || !m.content.empty()) b.scaffold("\n");
@@ -99,12 +106,12 @@ int64_t last_query_index(const std::vector<Message>& msgs) {
 void render_message(Segments& b, const std::vector<Message>& msgs, size_t i, int64_t last_query) {
     const Message& m = msgs[i];
     if (m.role == "user" || (m.role == "system" && i > 0)) {
-        b.scaffold("<|im_start|>" + m.role + "\n"), b.value(m.content), b.scaffold("<|im_end|>\n");
+        b.scaffold("<|im_start|>" + m.role + "\n"), b.content(m.content), b.scaffold("<|im_end|>\n");
     } else if (m.role == "assistant") {
         render_assistant(b, m, (int64_t)i > last_query);
     } else if (m.role == "tool") {
         if (i == 0 || msgs[i - 1].role != "tool") b.scaffold("<|im_start|>user");
-        b.scaffold("\n<tool_response>\n"), b.value(m.content), b.scaffold("\n</tool_response>");
+        b.scaffold("\n<tool_response>\n"), b.content(m.content), b.scaffold("\n</tool_response>");
         if (i + 1 == msgs.size() || msgs[i + 1].role != "tool") b.scaffold("<|im_end|>\n");
     }
 }

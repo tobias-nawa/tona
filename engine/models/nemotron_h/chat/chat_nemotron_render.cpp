@@ -129,7 +129,7 @@ constexpr const char* kToolsFormat =
     "do not tell the user about function calls\n</IMPORTANT>";
 
 void render_system(Segments& b, const std::string& system, const json& tools) {
-    b.scaffold("<|im_start|>system\n"), b.value(system);
+    b.scaffold("<|im_start|>system\n"), b.content(system);
     if (tools.is_array() && !tools.empty()) {
         if (!system.empty()) b.scaffold("\n\n");
         b.scaffold("# Tools\n\nYou have access to the following functions:\n\n<tools>");
@@ -153,21 +153,21 @@ std::string rtrim(const std::string& s) {
     return s.substr(0, b);
 }
 
-// Split embedded <think>...</think> into scaffold delimiters + value body so untrusted text never enters scaffold.
+// Split embedded <think>...</think> into scaffold delimiters + content body so untrusted text never enters scaffold.
 void emit_embedded_think(Segments& b, const std::string& text) {
     constexpr std::string_view kOpen = "<think>";
     constexpr std::string_view kClose = "</think>";
     const size_t open = text.find(kOpen);
     const size_t close = text.rfind(kClose);
     if (open != std::string::npos && close != std::string::npos && open < close) {
-        b.value(text.substr(0, open));
+        b.content(text.substr(0, open));
         b.scaffold(std::string(kOpen));
-        b.value(text.substr(open + kOpen.size(), close - (open + kOpen.size())));
+        b.content(text.substr(open + kOpen.size(), close - (open + kOpen.size())));
         b.scaffold(std::string(kClose));
-        b.value(text.substr(close + kClose.size()));
+        b.content(text.substr(close + kClose.size()));
         return;
     }
-    b.value(text);
+    b.content(text);
 }
 
 // The history before the last user message keeps no reasoning (truncate_history_thinking, on by default).
@@ -177,9 +177,9 @@ void render_assistant_content(Segments& b, const Message& m, bool truncated) {
     const bool has_close = has(m.content, "</think>");
     if (!truncated) {
         if (has_reasoning) {
-            b.scaffold("<think>\n"), b.value(m.reasoning), b.scaffold("</think>"), b.value(rtrim(m.content));
+            b.scaffold("<think>\n"), b.value(m.reasoning), b.scaffold("</think>"), b.content(rtrim(m.content));
         } else if (!has_open && !has_close) {
-            b.scaffold("<think></think>"), b.value(rtrim(m.content));
+            b.scaffold("<think></think>"), b.content(rtrim(m.content));
         } else {
             emit_embedded_think(b, trim(m.content));
         }
@@ -187,17 +187,17 @@ void render_assistant_content(Segments& b, const Message& m, bool truncated) {
     }
     if (m.calls.empty()) {
         if (!has_reasoning && has_open != has_close) {
-            b.value(trim(m.content));
+            b.content(trim(m.content));
             return;
         }
-        b.scaffold("<think></think>"), b.value(rtrim(after_last(m.content, "</think>")));
+        b.scaffold("<think></think>"), b.content(rtrim(after_last(m.content, "</think>")));
         return;
     }
     b.scaffold("<think></think>");
     if (!has_reasoning && !has_close && has_open)
-        b.value(m.content.substr(0, m.content.find("<think>")));
+        b.content(m.content.substr(0, m.content.find("<think>")));
     else
-        b.value(after_last(m.content, "</think>"));
+        b.content(after_last(m.content, "</think>"));
 }
 
 void render_calls(Segments& b, const std::vector<ToolCall>& calls) {
@@ -237,11 +237,11 @@ void render_message(Segments& b, const Turn& t, size_t i) {
         render_assistant(b, m, at < t.last_user);
     } else if (m.role == "tool") {
         if (i > 0 && t.msgs[i - 1].role != "tool") b.scaffold("<|im_start|>user\n");
-        b.scaffold("<tool_response>\n"), b.value(m.content), b.scaffold("\n</tool_response>\n");
+        b.scaffold("<tool_response>\n"), b.content(m.content), b.scaffold("\n</tool_response>\n");
         if (i + 1 == t.msgs.size() || t.msgs[i + 1].role != "tool") b.scaffold("<|im_end|>\n");
     } else {
-        b.scaffold("<|im_start|>"), b.value(m.role + "\n" + m.content);
-        if (m.role == "user" && at == t.last_user && t.medium) b.value("\n\n{reasoning effort: efficient}");
+        b.scaffold("<|im_start|>"), b.content(m.role + "\n" + m.content);
+        if (m.role == "user" && at == t.last_user && t.medium) b.scaffold("\n\n{reasoning effort: efficient}");
         b.scaffold("<|im_end|>\n");
     }
 }

@@ -44,6 +44,8 @@ std::string add_image(ImageSink& sink, const json& block);
 std::string escape_image_marks(std::string_view s);
 // Collapses escaped "\x1f\x1f" pairs back to literal U+001F bytes.
 std::string unescape_image_marks(std::string_view s);
+// Unescapes "\x1f\x1f" -> "\x1f" and replaces each active in-band image_mark(i) once with `replacement`.
+std::string strip_image_marks(std::string_view raw, std::vector<bool>& used, std::string_view replacement);
 
 // Validates that role is a canonical chat role (system, user, assistant, tool); throws std::invalid_argument otherwise
 // so arbitrary client role strings never reach ChatFormat::render_pieces().

@@ -14,13 +14,15 @@ namespace {
 
 struct PieceBuilder {
     std::vector<ChatPiece> out;
-    void put(const std::string& x, bool content) {
+    void put(const std::string& x, bool content, bool allow_images = false) {
         if (x.empty()) return;
-        if (out.empty() || out.back().content != content) out.push_back({std::string(), content});
+        if (out.empty() || out.back().content != content || out.back().allow_images != allow_images)
+            out.push_back({std::string(), content, -1, allow_images});
         out.back().text += x;
     }
-    void scaffold(const std::string& x) { put(x, false); }
-    void content(const std::string& x) { put(x, true); }
+    void scaffold(const std::string& x) { put(x, false, false); }
+    void value(const std::string& x) { put(x, true, false); }
+    void content(const std::string& x) { put(x, true, true); }
 };
 
 constexpr const char* kToolsIntro =
@@ -45,31 +47,31 @@ void render_preamble(PieceBuilder& b, const std::string& eff, const json& tools)
     if (tools.is_array() && !tools.empty()) {
         b.scaffold("\n\n");
         b.scaffold(kToolsIntro);
-        for (const auto& t : tools) b.content(to_pyjson(t)), b.scaffold("\n");
+        for (const auto& t : tools) b.value(to_pyjson(t)), b.scaffold("\n");
         b.scaffold(kToolsFormat);
     }
     b.scaffold("<|im_end|>\n");
 }
 
-// Emit only structural template tags as scaffold; all client-supplied assistant fields go through content so special
-// tokens and image marks cannot be injected via history.
+// Emit only structural template tags as scaffold; all client-supplied assistant fields go through value/content so
+// special tokens cannot be injected and only Message::content is eligible for image marks.
 void render_assistant(PieceBuilder& b, const Message& m) {
     const std::string reasoning = trim(m.reasoning);
     const std::string content = trim(m.content);
     b.scaffold("<|im_start|>assistant\n<think>");
-    b.content(reasoning);
+    b.value(reasoning);
     b.scaffold("</think>");
     b.content(content);
     for (const ToolCall& c : m.calls) {
         b.scaffold("<tool_call>\n<function=");
-        b.content(c.name);
+        b.value(c.name);
         b.scaffold(">\n");
         if (c.args.is_object())
             for (auto it = c.args.begin(); it != c.args.end(); ++it) {
                 b.scaffold("<parameter=");
-                b.content(it.key());
+                b.value(it.key());
                 b.scaffold(">\n");
-                b.content(it.value().is_string() ? it.value().get<std::string>() : to_pyjson(it.value()));
+                b.value(it.value().is_string() ? it.value().get<std::string>() : to_pyjson(it.value()));
                 b.scaffold("\n</parameter>\n");
             }
         b.scaffold("</function>\n</tool_call>");

@@ -8,8 +8,8 @@ namespace tona::server {
 
 namespace {
 
-void push_piece(std::vector<ChatPiece>& out, std::string text, bool content) {
-    if (!text.empty()) out.push_back({std::move(text), content});
+void push_piece(std::vector<ChatPiece>& out, std::string text, bool content, bool allow_images = false) {
+    if (!text.empty()) out.push_back({std::move(text), content, -1, allow_images});
 }
 
 const char* canonical_role(const std::string& role) {
@@ -47,7 +47,7 @@ std::vector<ChatPiece> GraniteDoclingFormat::render_pieces(const std::vector<Mes
     for (const Message& m : msgs) {
         const char* role = canonical_role(m.role);
         push_piece(out, std::string("<|start_of_role|>") + role + "<|end_of_role|>", false);
-        push_piece(out, m.content, true);
+        push_piece(out, m.content, true, true);
         push_piece(out, "<|end_of_text|>\n", false);
     }
     push_piece(out, "<|start_of_role|>assistant<|end_of_role|>", false);
