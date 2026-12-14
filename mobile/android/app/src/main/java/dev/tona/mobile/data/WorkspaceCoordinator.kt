@@ -46,6 +46,8 @@ internal class WorkspaceCoordinator(
     fun cancelActiveStream() {
         streamJob?.cancel()
         streamJob = null
+        // Clear the shared streaming indicator immediately for chat switches; streamLiveMessage
+        // keeps its own snapshot so its CancellationException handler still commits partial text.
         host.streamingText.value = ""
         if (host.state.value.isStreaming) {
             host.state.update { it.copy(isStreaming = false) }
@@ -163,10 +165,17 @@ internal class WorkspaceCoordinator(
     }
 
     private fun queueOfflineUpload(filename: String, mimeType: String, bytes: ByteArray) {
+        val syncGen = syncEngine.currentTransportGeneration()
         host.launchSession {
             if (isSessionWriteBlocked()) return@launchSession
-            syncEngine.queueUpload(filename, mimeType, bytes, suggestedFolder = "Inbox")
-            if (isSessionWriteBlocked()) return@launchSession
+            val queued = syncEngine.queueUpload(
+                filename,
+                mimeType,
+                bytes,
+                suggestedFolder = "Inbox",
+                expectedGeneration = syncGen,
+            ) ?: return@launchSession
+            if (isSessionWriteBlocked() || queued.id.isBlank()) return@launchSession
             host.state.update {
                 it.copy(
                     pendingUploads = syncEngine.snapshot.value.pendingUploads,

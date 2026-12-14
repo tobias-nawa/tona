@@ -6,9 +6,7 @@ package dev.tona.mobile.data
 import dev.tona.mobile.sync.CachedNote
 import dev.tona.mobile.sync.SyncEngine
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /**
  * Coordinates tab selection, active detail selection, remote detail hydration (chat, document
@@ -98,16 +96,14 @@ internal class NavigationCoordinator(
         val gen = host.sessionGeneration
         detailJob?.cancel()
         detailJob = host.launchSession {
-            coroutineScope {
-                launch {
-                    TonaRemoteActions.loadDocumentDetailAndCache(activeClient, syncEngine, id, host.state)
-                }
-                launch {
-                    val bytes = suspendRunCatching { activeClient.fetchDocumentPreview(id) }.getOrNull()
-                    if (bytes != null && host.isCurrentSession(gen, activeClient) && host.state.value.activeDocId == id) {
-                        host.docPreview.value = DocumentPreviewData(docId = id, page = 1, bytes = bytes)
-                    }
-                }
+            val loaded = TonaRemoteActions.loadDocumentDetailAndCache(activeClient, syncEngine, id, host.state, host.docPreview)
+            if (!loaded || !host.isCurrentSession(gen, activeClient) || host.state.value.activeDocId != id) {
+                if (host.docPreview.value?.docId == id) host.docPreview.value = null
+                return@launchSession
+            }
+            val bytes = suspendRunCatching { activeClient.fetchDocumentPreview(id) }.getOrNull()
+            if (bytes != null && host.isCurrentSession(gen, activeClient) && host.state.value.activeDocId == id) {
+                host.docPreview.value = DocumentPreviewData(docId = id, page = 1, bytes = bytes)
             }
         }
     }

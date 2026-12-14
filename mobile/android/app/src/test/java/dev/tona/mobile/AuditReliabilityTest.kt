@@ -14,6 +14,7 @@ import dev.tona.mobile.data.NoteItem
 import dev.tona.mobile.data.NoteVersion
 import dev.tona.mobile.data.SessionCipher
 import dev.tona.mobile.data.SessionStore
+import dev.tona.mobile.data.OfflineQueueOutcome
 import dev.tona.mobile.data.ShareBatchResult
 import dev.tona.mobile.data.ShareBatchUploader
 import dev.tona.mobile.data.ShareUriValidator
@@ -194,7 +195,10 @@ class AuditReliabilityTest {
                 if (name == "b.pdf") throw IOException("network drop")
                 uploaded.add(name)
             },
-            queueOffline = { rem -> queued.addAll(rem) },
+            queueOffline = { rem ->
+                queued.addAll(rem)
+                OfflineQueueOutcome.Queued(rem.size)
+            },
         )
         assertEquals(listOf("a.pdf"), uploaded)
         assertEquals(listOf("b.pdf", "c.pdf"), queued)
@@ -206,7 +210,10 @@ class AuditReliabilityTest {
             ShareBatchUploader.uploadWithOfflineFallback(
                 items = listOf("a.pdf", "b.pdf"),
                 uploadItem = { name -> if (name == "b.pdf") throw CancellationException("abort") },
-                queueOffline = { rem -> queuedOnCancel.addAll(rem) },
+                queueOffline = { rem ->
+                    queuedOnCancel.addAll(rem)
+                    OfflineQueueOutcome.Queued(rem.size)
+                },
             )
             fail("Expected CancellationException")
         } catch (_: CancellationException) {

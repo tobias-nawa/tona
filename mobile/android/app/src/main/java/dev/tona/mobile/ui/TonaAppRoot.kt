@@ -121,21 +121,28 @@ private fun AppContentRouter(
     var showQrScanner by rememberSaveable { mutableStateOf(false) }
     var showDocScanner by rememberSaveable { mutableStateOf(false) }
     var showVoiceSheet by rememberSaveable { mutableStateOf(false) }
-    var showDocZoom by rememberSaveable { mutableStateOf(false) }
+    var zoomDocId by rememberSaveable { mutableStateOf<String?>(null) }
 
+    val activeDoc = state.activeDocument
+    val showDocZoom = zoomDocId != null && activeDoc?.id == zoomDocId
     val overlayBlocked = state.showOnboarding || state.authRevoked
     LaunchedEffect(state.showOnboarding, state.authRevoked) {
         if (state.showOnboarding || state.authRevoked) {
             showDocScanner = false
             showVoiceSheet = false
-            showDocZoom = false
+            zoomDocId = null
+        }
+    }
+    LaunchedEffect(activeDoc?.id) {
+        if (zoomDocId != null && (activeDoc == null || activeDoc.id != zoomDocId)) {
+            zoomDocId = null
         }
     }
 
     BackHandler(enabled = showQrScanner || (!overlayBlocked && (showDocScanner || showDocZoom || showVoiceSheet))) {
         when {
             !overlayBlocked && showVoiceSheet -> showVoiceSheet = false
-            !overlayBlocked && showDocZoom -> showDocZoom = false
+            !overlayBlocked && showDocZoom -> zoomDocId = null
             !overlayBlocked && showDocScanner -> showDocScanner = false
             showQrScanner -> showQrScanner = false
         }
@@ -158,13 +165,12 @@ private fun AppContentRouter(
             onSaveScan = { name, bytes -> showDocScanner = false; viewModel.uploadCapturedDocument(name, bytes) },
             onCancel = { showDocScanner = false },
         )
-        showDocZoom && !state.authRevoked && state.activeDocument != null -> {
-            val activeDoc = state.activeDocument!!
+        showDocZoom && !state.authRevoked && activeDoc != null -> {
             val preview by viewModel.docPreview.collectAsStateWithLifecycle()
             DocumentZoomViewer(
                 doc = activeDoc,
                 previewBytes = preview?.takeIf { it.docId == activeDoc.id }?.bytes,
-                onClose = { showDocZoom = false },
+                onClose = { zoomDocId = null },
             )
         }
         else -> AdaptiveMainShell(
@@ -175,23 +181,34 @@ private fun AppContentRouter(
                 onOpenDrawer = {},
                 onOpenVoiceSheet = { showVoiceSheet = true },
                 onOpenDocScanner = { showDocScanner = true },
-                onOpenDocZoom = { showDocZoom = true },
+                onOpenDocZoom = { zoomDocId = state.activeDocument?.id },
             ),
         )
     }
 
     if (showVoiceSheet && !overlayBlocked) {
-        ModalBottomSheet(
-            onDismissRequest = { showVoiceSheet = false },
-            containerColor = TonaTheme.colors.sheet,
-        ) {
-            VoiceDictationSheetContent(
-                offlineDemo = state.offlineDemo,
-                onTranscribe = { wav -> viewModel.transcribeVoice(wav) },
-                onSendTranscript = { txt -> showVoiceSheet = false; viewModel.sendChatMessage(txt) },
-                onCancel = { showVoiceSheet = false },
-            )
-        }
+        VoiceDictationOverlay(
+            offlineDemo = state.offlineDemo,
+            viewModel = viewModel,
+            onDismiss = { showVoiceSheet = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VoiceDictationOverlay(
+    offlineDemo: Boolean,
+    viewModel: TonaAppViewModel,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = TonaTheme.colors.sheet) {
+        VoiceDictationSheetContent(
+            offlineDemo = offlineDemo,
+            onTranscribe = { wav -> viewModel.transcribeVoice(wav) },
+            onSendTranscript = { txt -> onDismiss(); viewModel.sendChatMessage(txt) },
+            onCancel = onDismiss,
+        )
     }
 }
 

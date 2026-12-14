@@ -77,7 +77,7 @@ internal class AuthCoordinator(
     fun observeRevocations() {
         host.scope.launch {
             store.authRevokedEvents.collect {
-                if (store.loadSessionAsync() == null) {
+                if (store.loadSessionAsync() == null && !host.state.value.showOnboarding) {
                     handleAuthRevoked()
                 }
             }

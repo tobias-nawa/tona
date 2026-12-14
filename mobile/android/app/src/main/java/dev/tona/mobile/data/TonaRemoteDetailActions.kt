@@ -8,6 +8,7 @@ import dev.tona.mobile.sync.SyncEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Session-guarded detail hydration, chat streaming, and document upload helpers delegated from
@@ -42,8 +43,10 @@ internal object TonaRemoteDetailActions {
         state.update {
             TonaStateReducers.appendMessages(it, chatId, listOf(userMsg, draftMsg)).copy(isStreaming = true)
         }
+        val lastSnapshot = AtomicReference("")
         try {
             val full = activeClient.streamMessage(chatId, prompt) { snapshot ->
+                lastSnapshot.set(snapshot)
                 if (isCurrent()) streamingText.value = snapshot
             }
             if (!isCurrent()) return
@@ -51,8 +54,14 @@ internal object TonaRemoteDetailActions {
             state.update {
                 if (!isCurrent()) it else TonaStateReducers.updateStreaming(it, chatId, draftMsg.id, full, false).copy(isStreaming = false)
             }
-            val synced = suspendRunCatching { activeClient.getChat(chatId) }.getOrNull()
+            val syncedResult = suspendRunCatching { activeClient.getChat(chatId) }
             if (!isCurrent()) return
+            if (syncedResult.exceptionOrNull() is LocalScopeExcludedException) {
+                syncEngine.evictCachedChat(chatId, expectedGeneration = syncGen)
+                state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictChat(cur, chatId) }
+                return
+            }
+            val synced = syncedResult.getOrNull()
             if (synced != null) {
                 syncEngine.upsertCachedChat(synced, expectedGeneration = syncGen)
                 state.update { cur -> if (!isCurrent()) cur else cur.copy(chats = cur.chats.map { if (it.id == synced.id) synced else it }) }
@@ -61,10 +70,12 @@ internal object TonaRemoteDetailActions {
             }
         } catch (err: CancellationException) {
             if (isCurrent()) {
-                val partial = streamingText.value
-                streamingText.value = ""
-                state.update {
-                    TonaStateReducers.updateStreaming(it, chatId, draftMsg.id, partial, false).copy(isStreaming = false)
+                val partial = lastSnapshot.get().ifEmpty { streamingText.value }
+                if (streamingText.value == partial) streamingText.value = ""
+                state.update { cur ->
+                    val updated = TonaStateReducers.updateStreaming(cur, chatId, draftMsg.id, partial, false)
+                    val stillStreaming = updated.chats.any { c -> c.messages.any { m -> m.streaming } }
+                    updated.copy(isStreaming = stillStreaming)
                 }
             }
             throw err
@@ -137,7 +148,14 @@ internal object TonaRemoteDetailActions {
                     }
                     return@onFailure
                 }
-                syncEngine.queueUpload(filename, mimeType, bytes, suggestedFolder = "Inbox")
+                val queued = syncEngine.queueUpload(
+                    filename,
+                    mimeType,
+                    bytes,
+                    suggestedFolder = "Inbox",
+                    expectedGeneration = syncGen,
+                )
+                if (queued == null || !isCurrent()) return@onFailure
                 state.update {
                     if (!isCurrent()) return@update it
                     it.copy(
@@ -159,16 +177,18 @@ internal object TonaRemoteDetailActions {
         syncEngine: SyncEngine,
         docId: String,
         state: MutableStateFlow<TonaUiState>,
-    ) {
+        docPreview: MutableStateFlow<DocumentPreviewData?>? = null,
+    ): Boolean {
         val syncGen = syncEngine.currentTransportGeneration()
         fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, syncGen)
         val result = suspendRunCatching { activeClient.getDocument(docId) }
-        if (result.isFailure || !isCurrent()) return
+        if (result.isFailure || !isCurrent()) return false
         val detailed = result.getOrNull()
         if (detailed == null) {
             syncEngine.evictCachedDocument(docId, expectedGeneration = syncGen)
+            if (docPreview?.value?.docId == docId) docPreview.value = null
             state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictDocument(cur, docId) }
-            return
+            return false
         }
         syncEngine.updateCachedDocument(detailed, expectedGeneration = syncGen)
         state.update { cur ->
@@ -181,6 +201,7 @@ internal object TonaRemoteDetailActions {
             }
             cur.copy(documents = nextDocs)
         }
+        return true
     }
 
     suspend fun loadNoteDetailAndCache(

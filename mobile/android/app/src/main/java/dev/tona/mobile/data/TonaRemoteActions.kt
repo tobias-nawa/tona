@@ -5,6 +5,7 @@ package dev.tona.mobile.data
 
 import dev.tona.mobile.sync.SyncEngine
 import dev.tona.mobile.sync.SyncPhase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
@@ -28,7 +29,13 @@ internal object TonaRemoteActions {
         store = store,
         state = state,
         syncEngine = syncEngine,
-        hooks = ClientHooks(stringProvider = stringProvider, onRevoked = onRevoked),
+        hooks = ClientHooks(
+            stringProvider = stringProvider,
+            onRevoked = {
+                state.update { TonaStateReducers.clearWorkspaceFields(it).copy(authRevoked = true) }
+                onRevoked()
+            },
+        ),
     )
 
     internal fun buildClientForHost(
@@ -89,11 +96,11 @@ internal object TonaRemoteActions {
                 if (self != null && hooks.isClientActive(self)) {
                     val cleared = store.clearSessionIfMatching(session.baseUrl, expectedDeviceId.get())
                     if (cleared) {
-                        hooks.onRevoked()
                         syncEngine?.attachTransport(null)
                         syncEngine?.setOfflineOverride(null)
                         if (syncEngine != null) runBlocking { syncEngine.clearLocalWorkspace() }
-                        state.update { TonaStateReducers.clearWorkspaceFields(it).copy(authRevoked = true) }
+                        store.notifyAuthRevoked()
+                        hooks.onRevoked()
                     }
                 }
             },
@@ -244,10 +251,15 @@ internal object TonaRemoteActions {
             if (!isCurrent()) return
             val models = suspendRunCatching { activeClient.listModels() }.getOrDefault(emptyList())
             val mergedChats = if (syncSucceeded) {
-                val (hydratedChats, hydratedActive) = hydrateActiveChat(activeClient, syncEngine.visibleChats(), state.value.activeChatId)
+                val hydrated = hydrateActiveChat(activeClient, syncEngine.visibleChats(), state.value.activeChatId)
                 if (!isCurrent()) return
-                if (hydratedActive != null) syncEngine.upsertCachedChat(hydratedActive, expectedGeneration = syncGen)
-                hydratedChats
+                if (hydrated.evictedChatId != null) {
+                    syncEngine.evictCachedChat(hydrated.evictedChatId, expectedGeneration = syncGen)
+                    state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictChat(cur, hydrated.evictedChatId) }
+                } else if (hydrated.hydratedActive != null) {
+                    syncEngine.upsertCachedChat(hydrated.hydratedActive, expectedGeneration = syncGen)
+                }
+                hydrated.chats
             } else {
                 refreshFromRestFallback(activeClient, syncEngine, state, syncGen, ::isCurrent) ?: return
             }
@@ -291,23 +303,49 @@ internal object TonaRemoteActions {
         val docs = suspendRunCatching { activeClient.listDocuments() }.getOrDefault(emptyList())
         val notes = suspendRunCatching { activeClient.listNotes() }.getOrDefault(emptyList())
         if (!isCurrent()) return null
-        val (mergedChats, _) = hydrateActiveChat(activeClient, chats, state.value.activeChatId)
+        val hydrated = hydrateActiveChat(activeClient, chats, state.value.activeChatId)
         if (!isCurrent()) return null
+        if (hydrated.evictedChatId != null) {
+            syncEngine.evictCachedChat(hydrated.evictedChatId, expectedGeneration = syncGen)
+            state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictChat(cur, hydrated.evictedChatId) }
+        }
+        val mergedChats = hydrated.chats
         if (todos.isNotEmpty() || notes.isNotEmpty() || docs.isNotEmpty() || mergedChats.isNotEmpty()) {
             syncEngine.mergeRemoteRefresh(todos, notes, docs, mergedChats, expectedGeneration = syncGen)
         }
         return mergedChats
     }
 
+    private data class HydratedChatsResult(
+        val chats: List<ChatThread>,
+        val hydratedActive: ChatThread?,
+        val evictedChatId: String? = null,
+    )
+
     private suspend fun hydrateActiveChat(
         activeClient: TonaClient,
         chats: List<ChatThread>,
         activeChatId: String?,
-    ): Pair<List<ChatThread>, ChatThread?> {
+    ): HydratedChatsResult {
         val target = activeChatId?.let { id -> chats.firstOrNull { it.id == id } } ?: chats.firstOrNull()
-        val hydrated = target?.let { c -> suspendRunCatching { activeClient.getChat(c.id) }.getOrDefault(c) }
-            ?: return chats to null
-        return chats.map { if (it.id == hydrated.id) hydrated else it } to hydrated
+            ?: return HydratedChatsResult(chats, null)
+        return try {
+            val hydrated = activeClient.getChat(target.id)
+            HydratedChatsResult(
+                chats = chats.map { if (it.id == hydrated.id) hydrated else it },
+                hydratedActive = hydrated,
+            )
+        } catch (err: CancellationException) {
+            throw err
+        } catch (_: LocalScopeExcludedException) {
+            HydratedChatsResult(
+                chats = chats.filterNot { it.id == target.id },
+                hydratedActive = null,
+                evictedChatId = target.id,
+            )
+        } catch (_: Exception) {
+            HydratedChatsResult(chats = chats, hydratedActive = target)
+        }
     }
 
     suspend fun streamLiveMessage(
@@ -358,6 +396,7 @@ internal object TonaRemoteActions {
                 statusBanner = banner,
             )
         }
+        store.notifyAuthRevoked()
     }
 
     internal suspend fun revokeRemoteBestEffort(
@@ -377,7 +416,8 @@ internal object TonaRemoteActions {
         syncEngine: SyncEngine,
         docId: String,
         state: MutableStateFlow<TonaUiState>,
-    ) = TonaRemoteDetailActions.loadDocumentDetailAndCache(activeClient, syncEngine, docId, state)
+        docPreview: MutableStateFlow<DocumentPreviewData?>? = null,
+    ): Boolean = TonaRemoteDetailActions.loadDocumentDetailAndCache(activeClient, syncEngine, docId, state, docPreview)
 
     suspend fun loadNoteDetailAndCache(
         activeClient: TonaClient,

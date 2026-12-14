@@ -115,10 +115,9 @@ fun VoiceDictationSheetContent(
                 Lifecycle.Event.ON_STOP -> {
                     if (!offlineDemo && capturedWav == null) {
                         stoppedWhileCapturing = true
-                        if (recorderStarted) {
-                            recorderStarted = false
-                            CoroutineScope(Dispatchers.IO).launch { recorder.cancel() }
-                        }
+                        recorderStarted = false
+                        recorder.invalidatePendingStart()
+                        CoroutineScope(Dispatchers.IO).launch { recorder.cancel() }
                     }
                 }
                 else -> Unit
@@ -133,9 +132,11 @@ fun VoiceDictationSheetContent(
         }
     }
     LaunchedEffect(hasPermission, offlineDemo, capturedWav, resumeToken) {
-        if (!offlineDemo && hasPermission && capturedWav == null) {
+        if (!offlineDemo && hasPermission && capturedWav == null && !stoppedWhileCapturing) {
+            val startGen = recorder.currentGeneration()
             val started = withContext(Dispatchers.IO) {
-                recorder.start(
+                recorder.startIfGeneration(
+                    expectedGeneration = startGen,
                     onAmplitude = { amp ->
                         scope.launch {
                             if (bars.isNotEmpty()) bars.removeAt(0)
@@ -158,8 +159,10 @@ fun VoiceDictationSheetContent(
                     },
                 )
             }
-            recorderStarted = started
-            errorText = if (!started) micUnavailableMsg else null
+            if (!stoppedWhileCapturing && recorder.currentGeneration() == startGen) {
+                recorderStarted = started
+                errorText = if (!started) micUnavailableMsg else null
+            }
         } else if (!offlineDemo && !hasPermission) {
             recorderStarted = false
         }
@@ -178,7 +181,10 @@ fun VoiceDictationSheetContent(
         }
     }
     DisposableEffect(Unit) {
-        onDispose { CoroutineScope(Dispatchers.IO).launch { recorder.cancel() } }
+        onDispose {
+            recorder.markDisposed()
+            CoroutineScope(Dispatchers.IO).launch { recorder.close() }
+        }
     }
 
     Column(
@@ -222,7 +228,8 @@ fun VoiceDictationSheetContent(
                 capturedWav = null
                 transcriptionFailed = false
                 recorderStarted = false
-                CoroutineScope(Dispatchers.IO).launch { recorder.cancel() }
+                recorder.markDisposed()
+                CoroutineScope(Dispatchers.IO).launch { recorder.close() }
                 onCancel()
             },
             onSend = {

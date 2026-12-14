@@ -78,6 +78,10 @@ internal object SyncMerge {
         if (remote.isEmpty()) return sortTodos(local)
         val byId = local.associateBy { it.id }.toMutableMap()
         for (incoming in remote) {
+            if (incoming.isLocalScopeExcluded()) {
+                byId.remove(incoming.id)
+                continue
+            }
             val current = byId[incoming.id]
             byId[incoming.id] = if (current == null) {
                 incoming
@@ -93,6 +97,22 @@ internal object SyncMerge {
         remote: CachedTodo,
         hasPendingLocal: Boolean = false,
     ): CachedTodo {
+        if (remote.isLocalScopeExcluded()) {
+            val tomb = remote.deletedAt ?: SyncWireMappers.LOCAL_SCOPE_TOMBSTONE_MS
+            return CachedTodo(
+                id = local.id,
+                title = "",
+                done = false,
+                bucket = "",
+                due = "",
+                listName = "",
+                sortKey = "",
+                fieldClocks = mapOf("deleted_at" to tomb),
+                deletedAt = tomb,
+                syncRev = maxOf(local.syncRev, remote.syncRev),
+                localScopeExcluded = true,
+            )
+        }
         val localClocks = cleanClocks(local.fieldClocks)
         val remoteClocks = cleanClocks(remote.fieldClocks)
         val mergedClocks = localClocks.toMutableMap()
@@ -147,6 +167,10 @@ internal object SyncMerge {
         for (incoming in remote) {
             val current = byPath[incoming.path]
             val hasPending = incoming.path in pendingPaths || (current != null && current.id in pendingPaths)
+            if (incoming.localScopeExcluded) {
+                byPath.remove(incoming.path)
+                continue
+            }
             if (incoming.deleted) {
                 if (!hasPending) {
                     byPath.remove(incoming.path)
@@ -415,6 +439,46 @@ internal object SyncMerge {
                 put("subtasks", encodeSubtasks(updated.steps))
             }
         }
+    }
+
+    fun dropLocalScopeOutboxOps(
+        outbox: List<SyncOperation>,
+        deltaTodos: List<CachedTodo>,
+        deltaNotes: List<CachedNote>,
+        existingNotes: List<CachedNote>,
+    ): List<SyncOperation> {
+        val excludedTodoIds = deltaTodos.filter { it.isLocalScopeExcluded() }.map { it.id }.toSet()
+        val excludedNoteKeys = HashSet<String>()
+        for (n in deltaNotes) {
+            if (n.localScopeExcluded) {
+                excludedNoteKeys.add(n.path)
+                excludedNoteKeys.add(n.id)
+            }
+        }
+        if (excludedNoteKeys.isNotEmpty()) {
+            for (existing in existingNotes) {
+                if (existing.path in excludedNoteKeys || existing.id in excludedNoteKeys) {
+                    excludedNoteKeys.add(existing.path)
+                    excludedNoteKeys.add(existing.id)
+                }
+            }
+        }
+        if (excludedTodoIds.isEmpty() && excludedNoteKeys.isEmpty()) return outbox
+        return outbox.filterNot { op ->
+            (op.kind.startsWith("todo.") && op.entityId in excludedTodoIds) ||
+                (op.kind == SyncOpKind.NOTE_SAVE && op.entityId in excludedNoteKeys)
+        }
+    }
+
+    fun evictNoteAndOutbox(cur: WorkspaceSnapshot, pathOrId: String): WorkspaceSnapshot {
+        val keys = buildSet {
+            add(pathOrId)
+            cur.notes.filter { it.path == pathOrId || it.id == pathOrId }.forEach { add(it.path); add(it.id) }
+        }
+        return cur.copy(
+            notes = cur.notes.filterNot { n -> n.path in keys || n.id in keys },
+            outbox = cur.outbox.filterNot { op -> op.kind == SyncOpKind.NOTE_SAVE && op.entityId in keys },
+        )
     }
 
     private fun encodeSubtasks(steps: List<CachedTodoStep>): JsonArray = JsonArray(
