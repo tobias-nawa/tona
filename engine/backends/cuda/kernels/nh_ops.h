@@ -93,6 +93,10 @@ __device__ __forceinline__ RouteCand nh_load_route_item(const float* row, const 
     return {nh_route_key(sc, bias ? bias[idx] : 0.0f), idx, sc};
 }
 
+__device__ __forceinline__ int nh_valid_expert(int idx, int n_expert) {
+    return (idx >= 0 && idx < n_expert) ? idx : -1;
+}
+
 // Bit-exact 256-thread (8-warp, <=2 items/thread) sigmoid + bias top-k routing (n_expert <= 512, n_used <= 32).
 // Body of one token's routing: a block of 256 threads, b is the token. Shared by the standalone kernel and the fused
 // router kernel (nh_router_fused.h).
@@ -123,7 +127,7 @@ static __device__ __forceinline__ void nh_router_topk_token(const SigmoidRouterA
         if (best.idx == c1.idx) c1.idx = 1 << 30;
         if (warp == 0) {
             sum += best.score;
-            if (lane == k) ids[k] = best.idx, my_sc = best.score;
+            if (lane == k) ids[k] = nh_valid_expert(best.idx, a.n_expert), my_sc = best.score;
         }
     }
     if (tid < a.n_used) ws[tid] = nh_route_weight(my_sc, sum, a.scale);
