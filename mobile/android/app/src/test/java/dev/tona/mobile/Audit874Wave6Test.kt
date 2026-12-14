@@ -28,8 +28,9 @@ import dev.tona.mobile.sync.SyncTransport
 import dev.tona.mobile.ui.notes.groupSupportedSearchHits
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -179,7 +180,7 @@ class Audit874Wave6Test {
             assertTrue("Private paired tasks must not leak into Demo", engine.visibleTodos().none { it.title == "Private paired task" })
             assertTrue("Demo workspace must seed cleanly", engine.visibleTodos().isNotEmpty())
         } finally {
-            scope.cancel()
+            scope.coroutineContext[Job]?.cancelAndJoin()
         }
     }
 

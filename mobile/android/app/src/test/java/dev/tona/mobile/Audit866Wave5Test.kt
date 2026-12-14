@@ -25,8 +25,9 @@ import dev.tona.mobile.sync.SyncEngine
 import dev.tona.mobile.sync.WorkspaceSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -223,7 +224,7 @@ class Audit866Wave5Test {
             val cachedOld = engine.visibleChats().first { it.id == "c-old" }
             assertEquals(listOf("Hello old"), cachedOld.messages.map { it.text })
         } finally {
-            scope.cancel()
+            scope.coroutineContext[Job]?.cancelAndJoin()
             server.stop(0)
         }
     }
@@ -310,7 +311,7 @@ class Audit866Wave5Test {
             }
             assertEquals(listOf(t1.id, t3.id), engine.visibleTodos().filter { it.bucket == "today" }.map { it.id })
         } finally {
-            scope.cancel()
+            scope.coroutineContext[Job]?.cancelAndJoin()
         }
     }
 

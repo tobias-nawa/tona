@@ -25,8 +25,9 @@ import dev.tona.mobile.sync.StaticConnectivityObserver
 import dev.tona.mobile.sync.SyncEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
@@ -180,7 +181,7 @@ class Audit1007HardeningTest {
             assertTrue("POST /api/sessions/revoke-all should have been sent", revokeAllReceived.await(2, TimeUnit.SECONDS))
         } finally {
             releaseServer.countDown()
-            scope.cancel()
+            runBlocking { scope.coroutineContext[Job]?.cancelAndJoin() }
             server.stop(0)
         }
     }

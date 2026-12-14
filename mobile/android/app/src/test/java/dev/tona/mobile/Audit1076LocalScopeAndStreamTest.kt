@@ -30,8 +30,9 @@ import dev.tona.mobile.sync.SyncWireMappers
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -86,7 +87,7 @@ class Audit1076LocalScopeAndStreamTest {
             assertTrue("streamLiveMessage must evict local-scope chat from engine", engine.visibleChats().isEmpty())
             assertTrue("streamLiveMessage must evict local-scope chat from state", state.value.chats.isEmpty())
         } finally {
-            scope.cancel()
+            scope.coroutineContext[Job]?.cancelAndJoin()
             server.stop(0)
         }
     }
@@ -209,7 +210,7 @@ class Audit1076LocalScopeAndStreamTest {
             assertEquals("", streamingText.value)
         } finally {
             releaseServer.countDown()
-            scope.cancel()
+            scope.coroutineContext[Job]?.cancelAndJoin()
             server.stop(0)
         }
     }

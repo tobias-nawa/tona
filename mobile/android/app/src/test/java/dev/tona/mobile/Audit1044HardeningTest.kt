@@ -18,8 +18,9 @@ import dev.tona.mobile.sync.StaticConnectivityObserver
 import dev.tona.mobile.sync.SyncEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -78,7 +79,7 @@ class Audit1044HardeningTest {
             assertEquals(2, state.value.notes.size)
             assertTrue(engine.visibleNotes().any { it.id == "projects/uncached.md" })
         } finally {
-            scope.cancel()
+            scope.coroutineContext[Job]?.cancelAndJoin()
             server.stop(0)
         }
     }
@@ -101,7 +102,7 @@ class Audit1044HardeningTest {
             assertNull(state.value.activeNote)
             assertTrue(state.value.notes.isEmpty())
         } finally {
-            scope.cancel()
+            scope.coroutineContext[Job]?.cancelAndJoin()
             server.stop(0)
         }
     }
@@ -134,7 +135,7 @@ class Audit1044HardeningTest {
             assertEquals("projects/cached.md", state.value.activeNoteId)
             assertEquals("Cached", state.value.activeNote?.versions?.last()?.body)
         } finally {
-            scope.cancel()
+            scope.coroutineContext[Job]?.cancelAndJoin()
         }
     }
 
