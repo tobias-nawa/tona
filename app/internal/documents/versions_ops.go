@@ -14,7 +14,6 @@ import (
 )
 
 type histRenderReq struct {
-	raw    []byte
 	page   int
 	maxDim int
 }
@@ -39,24 +38,36 @@ func (s *Store) renderHistoricalPDFPage(ctx context.Context, d Document, fv File
 	if renderer == nil {
 		return nil, ErrPreviewUnavailable
 	}
-	rendered, err := renderer.RenderPDFPage(ctx, req.raw, req.page, dim)
-	if err != nil {
-		return nil, classifyRenderError(err)
-	}
-	if !validRasterBytes(rendered.ImageMime, rendered.ImageData) {
-		return nil, errors.New("rendered PDF page failed image validation")
-	}
-	if !d.IsLocal() && rendered.ImageMime == "image/png" {
-		_ = s.writeThumbCache(cacheKey, req.page, dim, rendered.ImageData)
-	}
-	return &PreviewData{
-		Data:      rendered.ImageData,
-		Mime:      rendered.ImageMime,
-		Page:      rendered.Page,
-		PageCount: rendered.PageCount,
-		Width:     rendered.Width,
-		Height:    rendered.Height,
-	}, nil
+	key := pdfRenderKey{docID: cacheKey, page: req.page, maxDim: dim}
+	return s.renders.do(ctx, key, func(rctx context.Context) (*PreviewData, error) {
+		if !d.IsLocal() {
+			if cached, ok := s.readThumbCache(cacheKey, req.page, dim); ok {
+				return &PreviewData{Data: cached, Mime: "image/png", Page: req.page, PageCount: fv.PageCount}, nil
+			}
+		}
+		raw, err := s.readFileRel(fv.StoredRelPath)
+		if err != nil {
+			return nil, err
+		}
+		rendered, err := renderer.RenderPDFPage(rctx, raw, req.page, dim)
+		if err != nil {
+			return nil, classifyRenderError(err)
+		}
+		if !validRasterBytes(rendered.ImageMime, rendered.ImageData) {
+			return nil, errors.New("rendered PDF page failed image validation")
+		}
+		if !d.IsLocal() && rendered.ImageMime == "image/png" {
+			_ = s.writeThumbCache(cacheKey, req.page, dim, rendered.ImageData)
+		}
+		return &PreviewData{
+			Data:      rendered.ImageData,
+			Mime:      rendered.ImageMime,
+			Page:      rendered.Page,
+			PageCount: rendered.PageCount,
+			Width:     rendered.Width,
+			Height:    rendered.Height,
+		}, nil
+	})
 }
 
 // RestoreFileVersion promotes a historical version as the new latest version (v<N+1>), archiving current vN untouched.
@@ -216,6 +227,16 @@ func (s *Store) ResolveVersionCandidate(ctx context.Context, id, action string, 
 	}
 	switch action {
 	case VersionResolveAttach:
+		if d.IsLocal() {
+			return Document{}, errors.New("cannot attach a local-only document as a version")
+		}
+		targetDoc, err := s.Get(d.VersionOf)
+		if err != nil {
+			return Document{}, err
+		}
+		if targetDoc.IsLocal() {
+			return Document{}, errors.New("cannot attach a version to a local-only document")
+		}
 		raw, _, err := s.FileBytes(d.ID)
 		if err != nil {
 			return Document{}, err
@@ -269,7 +290,7 @@ func (s *Store) populateVersionOfMeta(d *Document) {
 	}
 	var title, orig string
 	var vc int
-	err := s.db.QueryRow(`SELECT title, orig_name, version_count FROM documents WHERE id = ?`, d.VersionOf).Scan(&title, &orig, &vc)
+	err := s.db.QueryRow(`SELECT title, orig_name, version_count FROM documents WHERE id = ? AND scope != 'local'`, d.VersionOf).Scan(&title, &orig, &vc)
 	if err != nil {
 		return
 	}
@@ -286,7 +307,7 @@ func populateVersionOfMetaList(all []Document) {
 		if all[i].VersionOf == "" {
 			continue
 		}
-		if target, ok := byID[all[i].VersionOf]; ok {
+		if target, ok := byID[all[i].VersionOf]; ok && !target.IsLocal() {
 			all[i].VersionOfTitle = firstNonEmpty(target.Title, target.OrigName)
 			all[i].VersionOfNext = max(target.VersionCount, 1) + 1
 		}

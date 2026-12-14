@@ -85,8 +85,9 @@ func (s *api) handleAuth(w http.ResponseWriter, r *http.Request, alwaysJSON bool
 		s.authDeviceToken(w, tok)
 		return
 	}
-	if s.sessions.pairs.Redeem(tok) {
-		s.finishPairRedeem(w, r, body, alwaysJSON)
+	name, platform := resolveDeviceIdentity(r, body)
+	if res := s.sessions.redeemPair(w, tok, name, platform); res.redeemed {
+		s.writePairRedeemResponse(w, res, alwaysJSON)
 		return
 	}
 	writeError(w, http.StatusUnauthorized, "bad_token", "This link is not valid. Open the link that tona-app prints.")
@@ -98,11 +99,13 @@ func (s *api) pairExchange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tok := pickAuthToken(body)
-	if !s.sessions.pairs.Redeem(tok) {
+	name, platform := resolveDeviceIdentity(r, body)
+	res := s.sessions.redeemPair(w, tok, name, platform)
+	if !res.redeemed {
 		writeError(w, http.StatusUnauthorized, "bad_token", "This pairing code is invalid or expired.")
 		return
 	}
-	s.finishPairRedeem(w, r, body, true)
+	s.writePairRedeemResponse(w, res, true)
 }
 
 func (s *api) authDeviceToken(w http.ResponseWriter, rawToken string) {
@@ -149,13 +152,20 @@ func authResponsePayload(extra map[string]any) map[string]any {
 	return out
 }
 
-func (s *api) finishPairRedeem(w http.ResponseWriter, r *http.Request, body authRequest, alwaysJSON bool) {
-	devStore := s.sessions.deviceStore()
-	if devStore == nil {
-		if !s.sessions.issueSession(w, "") {
-			writeError(w, http.StatusInternalServerError, "session_failed", "Could not start a session.")
+func (s *api) writePairRedeemResponse(w http.ResponseWriter, res pairRedeemResult, alwaysJSON bool) {
+	if res.err != nil {
+		if errors.Is(res.err, devices.ErrDeviceLimit) {
+			writeError(w, http.StatusConflict, "device_limit", "Maximum paired devices reached. Remove an old device in Settings -> Devices first.")
 			return
 		}
+		writeError(w, http.StatusInternalServerError, "device_error", "Could not save paired device.")
+		return
+	}
+	if !res.sessionOK {
+		writeError(w, http.StatusInternalServerError, "session_failed", "Could not start a session.")
+		return
+	}
+	if res.unbound {
 		if alwaysJSON {
 			writeJSON(w, http.StatusOK, authResponsePayload(nil))
 			return
@@ -163,30 +173,11 @@ func (s *api) finishPairRedeem(w http.ResponseWriter, r *http.Request, body auth
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	name, platform := resolveDeviceIdentity(r, body)
-	dev, rawToken, err := devStore.Create(name, platform)
-	if err != nil {
-		if errors.Is(err, devices.ErrDeviceLimit) {
-			writeError(w, http.StatusConflict, "device_limit", "Maximum paired devices reached. Remove an old device in Settings -> Devices first.")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "device_error", "Could not save paired device.")
-		return
-	}
-	issued, active := s.sessions.issueDeviceSession(w, dev.ID)
-	if !active {
-		writeError(w, http.StatusUnauthorized, "bad_token", "This device has been revoked or is no longer recognized.")
-		return
-	}
-	if !issued {
-		writeError(w, http.StatusInternalServerError, "session_failed", "Could not start a session.")
-		return
-	}
 	writeJSON(w, http.StatusOK, authResponsePayload(map[string]any{
-		"device_id":    dev.ID,
-		"device_token": rawToken,
-		"device_name":  dev.Name,
-		"platform":     dev.Platform,
+		"device_id":    res.device.ID,
+		"device_token": res.deviceToken,
+		"device_name":  res.device.Name,
+		"platform":     res.device.Platform,
 	}))
 }
 
@@ -299,9 +290,13 @@ func (s *api) createPair(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &body) {
 		return
 	}
-	tok, exp, err := s.sessions.pairs.Create()
+	tok, exp, active, err := s.sessions.createPairToken(currentDeviceID(r.Context()))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "pair_failed", "Could not create a pairing code.")
+		return
+	}
+	if !active {
+		writeError(w, http.StatusUnauthorized, "bad_token", "This device has been revoked or is no longer recognized.")
 		return
 	}
 	// Fragment (#token=) never travels to servers, proxies, or Referer headers.

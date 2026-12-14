@@ -204,25 +204,49 @@ func (s *Store) ResolveDuplicate(id, action string) (Document, error) {
 	}
 	switch action {
 	case ResolveKeepExisting:
-		existing, err := s.Get(d.DuplicateOf)
-		if err != nil {
-			return Document{}, err
-		}
-		if err := s.deleteLocked(d.ID); err != nil {
-			return Document{}, err
-		}
-		return existing, nil
+		return s.resolveDuplicateKeepExistingLocked(d)
 	case ResolveKeepNew:
-		oldID := d.DuplicateOf
-		if err := s.deleteLocked(oldID); err != nil && !errors.Is(err, ErrNotFound) {
-			return Document{}, err
-		}
-		return s.clearDuplicateFlag(d, "Kept new version and removed duplicate "+oldID)
+		return s.resolveDuplicateKeepNewLocked(d)
 	case ResolveKeepBoth:
 		return s.clearDuplicateFlag(d, "Kept both versions")
 	default:
 		return Document{}, fmt.Errorf("unknown duplicate action %q (use keep_new, keep_existing, or keep_both)", action)
 	}
+}
+
+func (s *Store) resolveDuplicateKeepExistingLocked(d Document) (Document, error) {
+	if d.IsLocal() {
+		return Document{}, errors.New("cannot resolve duplicates across local-only scope")
+	}
+	existing, err := s.Get(d.DuplicateOf)
+	if err != nil {
+		return Document{}, err
+	}
+	if existing.IsLocal() {
+		return Document{}, errors.New("cannot resolve duplicates across local-only scope")
+	}
+	if err := s.deleteLocked(d.ID); err != nil {
+		return Document{}, err
+	}
+	return existing, nil
+}
+
+func (s *Store) resolveDuplicateKeepNewLocked(d Document) (Document, error) {
+	if d.IsLocal() {
+		return Document{}, errors.New("cannot resolve duplicates across local-only scope")
+	}
+	oldID := d.DuplicateOf
+	existing, err := s.Get(oldID)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return Document{}, err
+	}
+	if err == nil && existing.IsLocal() {
+		return Document{}, errors.New("cannot resolve duplicates across local-only scope")
+	}
+	if err := s.deleteLocked(oldID); err != nil && !errors.Is(err, ErrNotFound) {
+		return Document{}, err
+	}
+	return s.clearDuplicateFlag(d, "Kept new version and removed duplicate "+oldID)
 }
 
 func (s *Store) clearDuplicateFlag(d Document, summary string) (Document, error) {

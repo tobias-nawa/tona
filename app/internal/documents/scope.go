@@ -3,6 +3,8 @@
 package documents
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -84,15 +86,112 @@ func (s *Store) SetScope(id, scope, owner string) (Document, error) {
 		if cleaned := strings.TrimSpace(owner); cleaned != "" {
 			d.ScopeOwner = cleaned
 		}
+		clearLocalLinkFields(&d)
 	} else {
 		d.Scope = ScopeShared
 		d.ScopeOwner = ""
 	}
 	d.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	if _, err := s.db.Exec(`UPDATE documents SET scope=?, scope_owner=?, updated_at=? WHERE id=?`,
-		d.Scope, d.ScopeOwner, d.UpdatedAt, d.ID); err != nil {
+	if err := s.persistScopeChange(d); err != nil {
 		return Document{}, err
 	}
+	s.syncAfterScopeChange(d)
+	return d, nil
+}
+
+func clearLocalLinkFields(d *Document) {
+	d.VersionOf, d.VersionOfTitle, d.VersionOfNext = "", "", 0
+	d.VersionScore, d.VersionReason = 0, ""
+	d.DuplicateOf, d.DuplicateKind, d.DuplicateScore = "", "", 0
+	d.Uncertain = removeItem(removeItem(d.Uncertain, "possible_version"), "duplicate")
+}
+
+func (s *Store) persistScopeChange(d Document) error {
+	if !d.IsLocal() {
+		_, err := s.db.Exec(`UPDATE documents SET scope=?, scope_owner=?, updated_at=? WHERE id=?`,
+			d.Scope, d.ScopeOwner, d.UpdatedAt, d.ID)
+		return err
+	}
+	tx, err := s.db.BeginTx(context.Background(), nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	uncert, _ := json.Marshal(nonNil(d.Uncertain))
+	if _, err := tx.Exec(`UPDATE documents SET
+		scope=?, scope_owner=?,
+		version_of='', version_score=0, version_reason='',
+		duplicate_of='', duplicate_kind='', duplicate_score=0,
+		uncertain_json=?, updated_at=? WHERE id=?`,
+		d.Scope, d.ScopeOwner, string(uncert), d.UpdatedAt, d.ID); err != nil {
+		return err
+	}
+	if err := clearIncomingLinksToLocalTx(tx, d.ID, d.UpdatedAt); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type linkedDocRow struct {
+	id            string
+	versionOf     string
+	duplicateOf   string
+	uncertainJSON string
+}
+
+func clearIncomingLinksToLocalTx(tx *sql.Tx, targetID, updatedAt string) error {
+	rows, err := tx.Query(`SELECT id, version_of, duplicate_of, uncertain_json FROM documents WHERE version_of = ? OR duplicate_of = ?`,
+		targetID, targetID)
+	if err != nil {
+		return err
+	}
+	var linked []linkedDocRow
+	for rows.Next() {
+		var r linkedDocRow
+		if err := rows.Scan(&r.id, &r.versionOf, &r.duplicateOf, &r.uncertainJSON); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		linked = append(linked, r)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, r := range linked {
+		if err := clearIncomingLinkRowTx(tx, r, targetID, updatedAt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func clearIncomingLinkRowTx(tx *sql.Tx, r linkedDocRow, targetID, updatedAt string) error {
+	var uncertain []string
+	_ = json.Unmarshal([]byte(r.uncertainJSON), &uncertain)
+	if r.versionOf == targetID {
+		uncertain = removeItem(uncertain, "possible_version")
+		b, _ := json.Marshal(nonNil(uncertain))
+		if _, err := tx.Exec(`UPDATE documents SET version_of='', version_score=0, version_reason='', uncertain_json=?, updated_at=? WHERE id=?`,
+			string(b), updatedAt, r.id); err != nil {
+			return err
+		}
+	}
+	if r.duplicateOf == targetID {
+		uncertain = removeItem(uncertain, "duplicate")
+		b, _ := json.Marshal(nonNil(uncertain))
+		if _, err := tx.Exec(`UPDATE documents SET duplicate_of='', duplicate_kind='', duplicate_score=0, uncertain_json=?, updated_at=? WHERE id=?`,
+			string(b), updatedAt, r.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) syncAfterScopeChange(d Document) {
 	s.gen.Add(1)
 	if s.Index != nil {
 		if d.IsLocal() {
@@ -107,7 +206,6 @@ func (s *Store) SetScope(id, scope, owner string) (Document, error) {
 	} else {
 		s.syncDeadlineReminder(d)
 	}
-	return d, nil
 }
 
 // filterVisibleHits double-checks search hits against current document scope before returning them.

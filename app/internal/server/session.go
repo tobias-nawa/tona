@@ -85,9 +85,13 @@ func (s *sessions) deviceStore() *devices.Store {
 	return s.devices
 }
 
-// setDevices swaps the devices store after live workspace restore and evicts device-bound sessions
-// that belonged to the previous workspace while keeping unbound local browser sessions active.
+// setDevices swaps the devices store after live workspace restore, clears pending pairing tokens,
+// and evicts device-bound sessions that belonged to the previous workspace while keeping unbound
+// local browser sessions active.
 func (s *sessions) setDevices(devStore *devices.Store) {
+	s.revokeMu.Lock()
+	defer s.revokeMu.Unlock()
+	s.pairs.Clear()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.devices = devStore
@@ -155,7 +159,69 @@ func (s *sessions) issueDeviceSession(w http.ResponseWriter, deviceID string) (i
 	return s.issueSession(w, deviceID), true
 }
 
-// revokeDeviceWithStore atomically revokes deviceID in devices.db and evicts its sessions under revokeMu.
+type pairRedeemResult struct {
+	redeemed    bool
+	unbound     bool
+	sessionOK   bool
+	device      devices.Device
+	deviceToken string
+	err         error
+}
+
+// createPairToken mints a pairing token under revokeMu so a concurrently revoked device cannot
+// leave behind a live pairing code after revocation completes.
+func (s *sessions) createPairToken(creatorDeviceID string) (string, time.Time, bool, error) {
+	s.revokeMu.Lock()
+	defer s.revokeMu.Unlock()
+	if creatorDeviceID != "" {
+		if devStore := s.deviceStore(); devStore != nil {
+			active, err := devStore.IsActive(creatorDeviceID)
+			if err != nil {
+				return "", time.Time{}, false, err
+			}
+			if !active {
+				return "", time.Time{}, false, nil
+			}
+		}
+	}
+	tok, exp, err := s.pairs.CreateFor(creatorDeviceID)
+	if err != nil {
+		return "", time.Time{}, true, err
+	}
+	return tok, exp, true, nil
+}
+
+// redeemPair atomically redeems a pairing token, creates the paired device record, and issues
+// its session cookie under revokeMu so revokeAll, single-device revoke, and restore cannot race
+// with an in-flight pairing exchange.
+func (s *sessions) redeemPair(w http.ResponseWriter, tok, name, platform string) pairRedeemResult {
+	s.revokeMu.Lock()
+	defer s.revokeMu.Unlock()
+	if !s.pairs.Redeem(tok) {
+		return pairRedeemResult{}
+	}
+	devStore := s.deviceStore()
+	if devStore == nil {
+		return pairRedeemResult{
+			redeemed:  true,
+			unbound:   true,
+			sessionOK: s.issueSession(w, ""),
+		}
+	}
+	dev, rawToken, err := devStore.Create(name, platform)
+	if err != nil {
+		return pairRedeemResult{redeemed: true, err: err}
+	}
+	return pairRedeemResult{
+		redeemed:    true,
+		sessionOK:   s.issueSession(w, dev.ID),
+		device:      dev,
+		deviceToken: rawToken,
+	}
+}
+
+// revokeDeviceWithStore atomically revokes deviceID in devices.db, invalidates any pairing tokens
+// it created, and evicts its sessions under revokeMu.
 func (s *sessions) revokeDeviceWithStore(deviceID string) (found bool, evicted int, err error) {
 	s.revokeMu.Lock()
 	defer s.revokeMu.Unlock()
@@ -167,6 +233,7 @@ func (s *sessions) revokeDeviceWithStore(deviceID string) (found bool, evicted i
 	if err != nil || !found {
 		return found, 0, err
 	}
+	s.pairs.RevokeByCreator(deviceID)
 	return true, s.revokeDevice(deviceID), nil
 }
 
@@ -187,11 +254,12 @@ func (s *sessions) revokeDevice(deviceID string) int {
 	return evicted
 }
 
-// revokeAll immediately revokes all persistent device tokens before clearing in-memory sessions,
-// preventing concurrent device logins from minting a fresh session after clear(s.ids).
+// revokeAll clears pending pairing tokens and revokes all persistent device tokens before clearing
+// in-memory sessions, preventing concurrent logins or pairing exchanges from surviving revocation.
 func (s *sessions) revokeAll(w http.ResponseWriter) (int, int, error) {
 	s.revokeMu.Lock()
 	defer s.revokeMu.Unlock()
+	s.pairs.Clear()
 	var revDevices int
 	if devStore := s.deviceStore(); devStore != nil {
 		var err error
