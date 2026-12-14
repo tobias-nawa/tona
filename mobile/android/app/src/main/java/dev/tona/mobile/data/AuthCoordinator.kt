@@ -12,6 +12,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -32,6 +34,9 @@ internal class AuthCoordinator(
     private var bootstrapJob: Job? = null
     private var discoveryJob: Job? = null
     private var pairJob: Job? = null
+    private var pendingWipeJob: Job? = null
+    private val storageMutex = Mutex()
+    private val sessionTransitionGen = AtomicLong(0L)
     private val pairGeneration = AtomicLong(0L)
     private val pendingOnConnected = AtomicReference<(() -> Unit)?>(null)
 
@@ -83,7 +88,16 @@ internal class AuthCoordinator(
     fun observeRevocations() {
         host.scope.launch {
             store.authRevokedEvents.collect {
-                if (store.loadSessionAsync() == null && !host.state.value.showOnboarding) {
+                val before = host.state.value
+                if (before.showOnboarding || before.offlineDemo) return@collect
+                val beforeGen = sessionTransitionGen.get()
+                if (store.loadSessionAsync() != null) return@collect
+                val after = host.state.value
+                if (
+                    sessionTransitionGen.get() == beforeGen &&
+                    !after.showOnboarding &&
+                    !after.offlineDemo
+                ) {
                     handleAuthRevoked()
                 }
             }
@@ -91,6 +105,7 @@ internal class AuthCoordinator(
     }
 
     private fun handleAuthRevoked() {
+        sessionTransitionGen.incrementAndGet()
         pairGeneration.incrementAndGet()
         pairJob?.cancel()
         pairJob = null
@@ -98,6 +113,7 @@ internal class AuthCoordinator(
         host.cancelSessionJobs()
         syncEngine.attachTransport(null)
         syncEngine.setOfflineOverride(null)
+        val notice = host.str(R.string.auth_revoked_notice).ifBlank { null }
         host.state.update {
             TonaStateReducers.clearWorkspaceFields(it).copy(
                 isInitializing = false,
@@ -107,6 +123,8 @@ internal class AuthCoordinator(
                 showOnboarding = true,
                 offlineDemo = false,
                 authRevoked = true,
+                errorMessage = notice,
+                statusBanner = null,
             )
         }
         if (enableNsdDiscovery) startDiscovery()
@@ -164,6 +182,8 @@ internal class AuthCoordinator(
     }
 
     fun enterOfflineDemo() {
+        val transitionGen = sessionTransitionGen.incrementAndGet()
+        val wipeToAwait = pendingWipeJob
         pairGeneration.incrementAndGet()
         pairJob?.cancel()
         pairJob = null
@@ -177,11 +197,18 @@ internal class AuthCoordinator(
             server = ServerProfile(host.str(R.string.connected_demo), "", "", "Demo"),
             transport = null,
             resetBeforeSeed = true,
+            transitionGen = transitionGen,
+            wipeToAwait = wipeToAwait,
         )
     }
 
     fun enterPairedWorkspaceForTest(serverName: String, transport: SyncTransport) {
+        val transitionGen = sessionTransitionGen.incrementAndGet()
+        val wipeToAwait = pendingWipeJob
         bootstrapJob?.cancel()
+        pairGeneration.incrementAndGet()
+        pairJob?.cancel()
+        pairJob = null
         stopDiscovery()
         host.replaceClient(null)
         loadSeededWorkspace(
@@ -189,6 +216,8 @@ internal class AuthCoordinator(
             server = ServerProfile(serverName, "http://192.168.1.50:8667", "192.168.1.50:8667", "LAN"),
             transport = transport,
             resetBeforeSeed = false,
+            transitionGen = transitionGen,
+            wipeToAwait = wipeToAwait,
         )
     }
 
@@ -197,6 +226,8 @@ internal class AuthCoordinator(
         server: ServerProfile,
         transport: SyncTransport?,
         resetBeforeSeed: Boolean,
+        transitionGen: Long,
+        wipeToAwait: Job?,
     ) {
         syncEngine.attachTransport(transport)
         val seeded = TonaStateReducers.applySeededWorkspace(
@@ -206,16 +237,21 @@ internal class AuthCoordinator(
             server,
         )
         host.launchSession {
-            if (resetBeforeSeed) {
-                store.clearSessionAsync()
-                syncEngine.clearLocalWorkspace()
+            wipeToAwait?.join()
+            storageMutex.withLock {
+                if (sessionTransitionGen.get() != transitionGen) return@withLock
+                if (resetBeforeSeed) {
+                    store.clearSessionAsync()
+                    syncEngine.clearLocalWorkspace()
+                }
+                syncEngine.seedWorkspace(seeded.todos, seeded.notes, seeded.documents, seeded.chats)
             }
-            syncEngine.seedWorkspace(seeded.todos, seeded.notes, seeded.documents, seeded.chats)
         }
     }
 
     fun openOnboarding() {
         bootstrapJob?.cancel()
+        sessionTransitionGen.incrementAndGet()
         pairGeneration.incrementAndGet()
         pairJob?.cancel()
         pairJob = null
@@ -235,9 +271,12 @@ internal class AuthCoordinator(
         }
         val info = (parsed as PairingParseResult.Valid).value
         bootstrapJob?.cancel()
+        val wipeToAwait = pendingWipeJob
+        val transitionGen = sessionTransitionGen.incrementAndGet()
         val gen = pairGeneration.incrementAndGet()
         pairJob?.cancel()
         pairJob = host.scope.launch {
+            val isActive = { pairGeneration.get() == gen && sessionTransitionGen.get() == transitionGen }
             val config = TonaRemoteActions.PairingConfig(
                 info = info,
                 displayName = displayName,
@@ -248,12 +287,16 @@ internal class AuthCoordinator(
             )
             val lifecycle = TonaRemoteActions.PairingLifecycle(
                 isClientActive = { c -> host.client === c && !c.isDetached() },
-                isPairingActive = { pairGeneration.get() == gen },
+                isPairingActive = isActive,
                 onBeforeCommit = {
-                    host.cancelSessionJobs()
-                    host.replaceClient(null)
-                    syncEngine.attachTransport(null)
+                    wipeToAwait?.join()
+                    if (isActive()) {
+                        host.cancelSessionJobs()
+                        host.replaceClient(null)
+                        syncEngine.attachTransport(null)
+                    }
                 },
+                withStorageLock = { block -> storageMutex.withLock { block() } },
                 onClientReady = { next -> host.replaceClient(next) },
             )
             val paired = TonaRemoteActions.completePairing(
@@ -265,7 +308,7 @@ internal class AuthCoordinator(
                 onRevoked = ::handleAuthRevoked,
                 lifecycle = lifecycle,
             )
-            if (paired != null) {
+            if (paired != null && isActive()) {
                 stopDiscovery()
                 onPaired()
             }
@@ -273,6 +316,7 @@ internal class AuthCoordinator(
     }
 
     fun signOut(revokeAll: Boolean = false) {
+        val myGen = sessionTransitionGen.incrementAndGet()
         pairGeneration.incrementAndGet()
         pairJob?.cancel()
         pairJob = null
@@ -280,15 +324,38 @@ internal class AuthCoordinator(
         host.cancelSessionJobs()
         syncEngine.attachTransport(null)
         syncEngine.setOfflineOverride(null)
-        host.state.update { it.copy(isBusy = false) }
+        host.state.update {
+            TonaStateReducers.clearWorkspaceFields(it).copy(
+                isInitializing = false,
+                isBusy = false,
+                isLocked = false,
+                biometricError = null,
+                showOnboarding = true,
+                offlineDemo = false,
+                authRevoked = false,
+                errorMessage = null,
+            )
+        }
         val banner = host.str(if (revokeAll) R.string.signed_out_all_banner else R.string.signed_out_banner)
-        host.scope.launch {
-            TonaRemoteActions.clearLocalSignOutState(syncEngine, store, host.state, banner)
-            if (enableNsdDiscovery) startDiscovery()
-            if (activeClient != null) {
-                host.scope.launch {
-                    TonaRemoteActions.revokeRemoteBestEffort(activeClient, revokeAll)
-                }
+        val previousWipe = pendingWipeJob
+        pendingWipeJob = host.scope.launch {
+            previousWipe?.join()
+            storageMutex.withLock {
+                TonaRemoteActions.clearLocalSignOutState(
+                    syncEngine = syncEngine,
+                    store = store,
+                    state = host.state,
+                    banner = banner,
+                    isCurrent = { sessionTransitionGen.get() == myGen },
+                )
+            }
+            if (sessionTransitionGen.get() == myGen && enableNsdDiscovery) {
+                startDiscovery()
+            }
+        }
+        if (activeClient != null) {
+            host.scope.launch {
+                TonaRemoteActions.revokeRemoteBestEffort(activeClient, revokeAll)
             }
         }
     }

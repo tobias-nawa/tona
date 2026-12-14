@@ -18,13 +18,18 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import dev.tona.mobile.TonaAppGraph
 import dev.tona.mobile.data.AppThemeMode
+import dev.tona.mobile.data.DocumentItem
 import dev.tona.mobile.data.MainTab
 import dev.tona.mobile.data.SessionStore
 import dev.tona.mobile.data.TodoItem
 import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.sync.OfflineWorkspaceStore
 import dev.tona.mobile.sync.StaticConnectivityObserver
+import dev.tona.mobile.sync.SyncDeltaResponse
 import dev.tona.mobile.sync.SyncEngine
+import dev.tona.mobile.sync.SyncOperation
+import dev.tona.mobile.sync.SyncPushResponse
+import dev.tona.mobile.sync.SyncTransport
 import dev.tona.mobile.ui.theme.TonaAppTheme
 import dev.tona.mobile.ui.todos.TodoDetailScreen
 import kotlinx.coroutines.Dispatchers
@@ -90,7 +95,7 @@ class Audit1054RevocationIsolationUiTest {
             enableNsdDiscovery = false,
         )
         createdViewModels += vm
-        vm.enterOfflineDemo()
+        vm.enterPairedWorkspaceForTest("Studio", noopTransport())
         waitForCondition { !vm.state.value.showOnboarding && vm.state.value.todos.isNotEmpty() }
         val activeItem = vm.state.value.todos.first()
 
@@ -150,7 +155,7 @@ class Audit1054RevocationIsolationUiTest {
             enableNsdDiscovery = false,
         )
         createdViewModels += vm
-        vm.enterOfflineDemo()
+        vm.enterPairedWorkspaceForTest("Studio", noopTransport())
         waitForCondition { !vm.state.value.showOnboarding }
 
         composeRule.setContent {
@@ -176,8 +181,8 @@ class Audit1054RevocationIsolationUiTest {
         composeRule.onAllNodesWithTag(TestTags.SCANNER_GRANT_PERMISSION).assertCountEquals(0)
         composeRule.onNodeWithTag(TestTags.ONBOARDING_DEMO_BUTTON).assertIsDisplayed()
 
-        // Re-enter demo mode and open VoiceDictationSheet from Chat tab.
-        vm.enterOfflineDemo()
+        // Re-enter paired mode and open VoiceDictationSheet from Chat tab.
+        vm.enterPairedWorkspaceForTest("Studio", noopTransport())
         waitForCondition { !vm.state.value.showOnboarding }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(TestTags.CHAT_VOICE_BUTTON).performClick()
@@ -190,6 +195,13 @@ class Audit1054RevocationIsolationUiTest {
         composeRule.waitForIdle()
         composeRule.onAllNodesWithTag(TestTags.VOICE_SEND_BUTTON).assertCountEquals(0)
         composeRule.onNodeWithTag(TestTags.ONBOARDING_DEMO_BUTTON).assertIsDisplayed()
+    }
+
+    private fun noopTransport(): SyncTransport = object : SyncTransport {
+        override suspend fun pushSync(clientId: String, ops: List<SyncOperation>): SyncPushResponse =
+            SyncPushResponse(results = emptyList())
+        override suspend fun pullSync(since: Long, epoch: String): SyncDeltaResponse = SyncDeltaResponse(cursor = since)
+        override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem = error("unused")
     }
 
     private fun waitForCondition(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {

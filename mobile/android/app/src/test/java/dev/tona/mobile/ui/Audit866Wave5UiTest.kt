@@ -182,6 +182,12 @@ class Audit866Wave5UiTest {
             override fun cancel() {
                 cancels.incrementAndGet()
             }
+
+            override fun cancelIfGeneration(expectedGeneration: Long): Boolean {
+                val cancelled = super.cancelIfGeneration(expectedGeneration)
+                if (cancelled) cancels.incrementAndGet()
+                return cancelled
+            }
         }
         val owner = object : LifecycleOwner {
             val registry = LifecycleRegistry(this)
