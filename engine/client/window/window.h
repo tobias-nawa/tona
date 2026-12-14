@@ -41,7 +41,7 @@ struct DisplayEnv {
     bool no_window_env = false;
 };
 
-// Strictly allow loopback HTTP URLs: http://127.0.0.1:<port>/... or http://localhost:<port>/...
+// Strictly allow loopback HTTP(S) URLs: http(s)://127.0.0.1:<port>/..., localhost:<port>/..., or [::1]:<port>/...
 // Rejects non-loopback hosts, userinfo, other schemes, control characters, and invalid ports.
 bool is_allowed_loopback_url(std::string_view url);
 

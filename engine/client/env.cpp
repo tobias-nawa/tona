@@ -3,14 +3,16 @@
 #include "client/env.h"
 
 #include <cctype>
+#include <charconv>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <optional>
 
 #include "base/env.h"
-#include "client/views/format.h"
 #include "core/config.h"
 #include "core/release_steps.h"
 #include "core/sys.h"
@@ -43,11 +45,30 @@ std::string find_repo(const std::string& exe_path) {
     return {};
 }
 
+std::optional<int> parse_valid_port(std::string_view text) {
+    if (text.empty()) return std::nullopt;
+    int value = 0;
+    const char* begin = text.data();
+    const char* end = begin + text.size();
+    const auto r = std::from_chars(begin, end, value);
+    if (r.ec != std::errc() || r.ptr != end || value < 1 || value > 65535) return std::nullopt;
+    return value;
+}
+
 int port_from(const std::string& conf) {
-    if (const char* p = tona::env::text("TONA_PORT")) return to_int(p);
+    const char* p = tona::env::text("TONA_PORT");
+    if (p != nullptr) {
+        if (const auto env_port = parse_valid_port(p)) return *env_port;
+    }
+    int fallback = tona::kDefaultPort;
     const install::Values v = install::read_values(conf);
-    if (const auto it = v.find("TONA_PORT"); it != v.end() && to_int(it->second) > 0) return to_int(it->second);
-    return tona::kDefaultPort;
+    if (const auto it = v.find("TONA_PORT"); it != v.end()) {
+        if (const auto conf_port = parse_valid_port(it->second)) fallback = *conf_port;
+    }
+    if (p != nullptr) {
+        std::fprintf(stderr, "TONA_PORT: \"%s\" is not a valid port (1..65535), using %d\n", p, fallback);
+    }
+    return fallback;
 }
 
 std::string dir_from(const install::Values& v, const char* key, const std::string& fallback) {

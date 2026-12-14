@@ -118,4 +118,29 @@ int run_app_command(const Env& env, const std::vector<std::string>& args, std::o
     return run_app_command_with(env, args, err, self_exe, AppRuntime{});
 }
 
+namespace detail {
+
+bool forward_non_signin_line(std::string_view line, std::FILE* out) {
+    if (line.empty() || out == nullptr || line.starts_with("Sign in:")) return false;
+    std::fwrite(line.data(), 1, line.size(), out);
+    std::fflush(out);
+    return true;
+}
+
+void drain_stream_lines(std::FILE* stream, std::FILE* out) {
+    if (stream == nullptr) return;
+    std::string line;
+    char buf[1024];
+    while (std::fgets(buf, sizeof buf, stream) != nullptr) {
+        line.append(buf);
+        if (!line.empty() && line.back() == '\n') {
+            forward_non_signin_line(line, out);
+            line.clear();
+        }
+    }
+    forward_non_signin_line(line, out);
+}
+
+}  // namespace detail
+
 }  // namespace tona::client

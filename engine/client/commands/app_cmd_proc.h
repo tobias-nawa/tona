@@ -111,8 +111,7 @@ inline UrlReadState wait_sign_in_url_win32(HANDLE read_end, std::string& url_out
     while (read_pipe_line_win32(read_end, line)) {
         const UrlReadState st = classify_app_line(line, url_out);
         if (st == UrlReadState::Ready || st == UrlReadState::Invalid) return st;
-        std::fwrite(line.data(), 1, line.size(), stdout);
-        std::fflush(stdout);
+        forward_non_signin_line(line, stdout);
     }
     return UrlReadState::Eof;
 }
@@ -178,10 +177,8 @@ struct NativeGuardWin32 {
         HANDLE h = read_end;
         read_end = nullptr;
         drain = std::thread([h]() {
-            char buf[256];
-            DWORD got = 0;
-            while (ReadFile(h, buf, sizeof buf, &got, nullptr) && got > 0) {
-            }
+            std::string line;
+            while (read_pipe_line_win32(h, line)) forward_non_signin_line(line, stdout);
             CloseHandle(h);
         });
     }
@@ -342,8 +339,7 @@ inline UrlReadState wait_sign_in_url_posix(FILE* stream, std::string& url_out) {
         const std::string_view line(buf);
         const UrlReadState st = classify_app_line(line, url_out);
         if (st == UrlReadState::Ready || st == UrlReadState::Invalid) return st;
-        std::fwrite(line.data(), 1, line.size(), stdout);
-        std::fflush(stdout);
+        forward_non_signin_line(line, stdout);
     }
     return UrlReadState::Eof;
 }
@@ -411,9 +407,7 @@ struct NativeGuardPosix {
         FILE* s = stream;
         stream = nullptr;
         drain = std::thread([s]() {
-            char buf[256];
-            while (std::fgets(buf, sizeof buf, s) != nullptr) {
-            }
+            drain_stream_lines(s, stdout);
             std::fclose(s);
         });
     }
