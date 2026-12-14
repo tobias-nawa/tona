@@ -18,6 +18,7 @@ public struct AttachSheetView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var isLoadingPhoto = false
+    @State private var photoLoadTask: Task<Void, Never>?
 
     public var body: some View {
         let palette = TonaPalette.forScheme(scheme)
@@ -70,31 +71,53 @@ public struct AttachSheetView: View {
             selectedPhoto = nil
             loadPhoto(item)
         }
+        .onChange(of: appState.showOnboarding) { _, onboarding in
+            if onboarding {
+                cancelPhotoLoad()
+            }
+        }
+        .onDisappear {
+            cancelPhotoLoad()
+        }
+    }
+
+    private func cancelPhotoLoad() {
+        photoLoadTask?.cancel()
+        photoLoadTask = nil
+        isLoadingPhoto = false
     }
 
     private func loadPhoto(_ item: PhotosPickerItem) {
+        photoLoadTask?.cancel()
         isLoadingPhoto = true
         let fallbackError = appState.t("chat.photoLoadFailed")
-        Task {
+        photoLoadTask = Task {
+            defer {
+                if !Task.isCancelled {
+                    isLoadingPhoto = false
+                    photoLoadTask = nil
+                }
+            }
             do {
                 guard let rawData = try await item.loadTransferable(type: Data.self),
                       !rawData.isEmpty else {
-                    isLoadingPhoto = false
+                    guard !Task.isCancelled, !appState.showOnboarding else { return }
                     onPhotoError(fallbackError)
                     return
                 }
+                guard !Task.isCancelled, !appState.showOnboarding else { return }
                 let stamp = Int(Date().timeIntervalSince1970)
                 let encoded = await Task.detached(priority: .userInitiated) {
                     Self.transcodePhotoToStandardFormat(rawData: rawData, stamp: stamp)
                 }.value
-                isLoadingPhoto = false
+                guard !Task.isCancelled, !appState.showOnboarding else { return }
                 if let encoded {
                     onPhotoLoaded(encoded.filename, encoded.data, encoded.mimeType)
                 } else {
                     onPhotoError(fallbackError)
                 }
             } catch {
-                isLoadingPhoto = false
+                guard !Task.isCancelled, !appState.showOnboarding else { return }
                 onPhotoError(fallbackError)
             }
         }

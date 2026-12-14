@@ -33,6 +33,7 @@ public final class AppState: ObservableObject {
     public let workspaceVM: WorkspaceViewModel
 
     private var cancellables: Set<AnyCancellable> = []
+    private var sessionTransitionToken: UInt64 = 0
 
     public init(
         sessionStore: SessionStoreProtocol = KeychainSessionStore(accessGroup: nil),
@@ -193,19 +194,31 @@ public final class AppState: ObservableObject {
         await sync.refreshAll(isDemoMode: isDemoMode, chatVM: chatVM, workspaceVM: workspaceVM)
     }
 
+    private func beginSessionTransition() -> UInt64 {
+        sessionTransitionToken &+= 1
+        return sessionTransitionToken
+    }
+
     public func enterOfflineDemo() async {
+        guard !isPairing else { return }
+        let token = beginSessionTransition()
         if let outgoingHTTP = auth.client as? TonaHTTPClient {
             outgoingHTTP.detach()
         }
         workspaceVM.invalidateSession()
         chatVM.invalidateSession()
         await sync.stopReachabilityMonitoring()
+        guard sessionTransitionToken == token else { return }
         await sync.attachTransport(nil)
+        guard sessionTransitionToken == token else { return }
         await sync.resetManualOffline()
+        guard sessionTransitionToken == token else { return }
         sync.resetCompatibility()
         let demo = await auth.enterOfflineDemo(offlineStore: offlineStore)
+        guard sessionTransitionToken == token else { return }
         switchClient(to: demo, isDemo: true)
         await sync.seedStoreFromDemoIfNeeded()
+        guard sessionTransitionToken == token else { return }
         auth.showOnboarding = false
         navigation.resetToChat()
         await refreshAll()
@@ -243,27 +256,41 @@ public final class AppState: ObservableObject {
     }
 
     public func pair(rawURL: String, serverName: String? = nil) async {
+        let token = beginSessionTransition()
         guard let outcome = await auth.pair(
             rawURL: rawURL,
             serverName: serverName,
             offlineStore: offlineStore,
+            shouldCommit: { [weak self] in
+                self?.sessionTransitionToken == token
+            },
             beforeCommit: { [weak self] in
-                guard let self else { return }
+                guard let self, self.sessionTransitionToken == token else { return }
                 if let outgoingHTTP = self.auth.client as? TonaHTTPClient {
                     outgoingHTTP.detach()
                 }
                 self.workspaceVM.invalidateSession()
                 self.chatVM.invalidateSession()
                 await self.sync.stopReachabilityMonitoring()
+                guard self.sessionTransitionToken == token else { return }
                 await self.sync.attachTransport(nil)
             }
         ) else {
             return
         }
+        guard sessionTransitionToken == token else {
+            outcome.client.detach()
+            return
+        }
         await sync.resetManualOffline()
+        guard sessionTransitionToken == token else {
+            outcome.client.detach()
+            return
+        }
         sync.resetCompatibility()
         switchClient(to: outcome.client, isDemo: false)
         await sync.attachTransport(outcome.client)
+        guard sessionTransitionToken == token else { return }
         auth.showOnboarding = false
         navigation.resetToChat()
         showToast(t("pairing.pairedToast", args: [
@@ -272,12 +299,15 @@ public final class AppState: ObservableObject {
         ]))
         if !isUITesting {
             await sync.prepareLiveBootstrap()
+            guard sessionTransitionToken == token else { return }
         }
         await checkServerCompatibility()
+        guard sessionTransitionToken == token else { return }
         await refreshAll()
     }
 
     public func signOut(revokeAll: Bool) async {
+        _ = beginSessionTransition()
         let outgoingClient = auth.client
         if let outgoingHTTP = outgoingClient as? TonaHTTPClient {
             outgoingHTTP.setOnAuthRevoked(nil)
@@ -374,6 +404,7 @@ public final class AppState: ObservableObject {
     }
 
     private func handleAuthRevoked() async {
+        _ = beginSessionTransition()
         if let outgoingHTTP = auth.client as? TonaHTTPClient {
             outgoingHTTP.detach()
         }

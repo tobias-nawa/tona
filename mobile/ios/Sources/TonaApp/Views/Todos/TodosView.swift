@@ -75,10 +75,14 @@ public struct TodosView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .onTapGesture { quickAddFocused = false }
                 .refreshable {
-                    await workspaceVM.loadTodos(
-                        isOnline: appState.isHostReachable,
-                        isDemoMode: appState.isDemoMode || appState.isUITesting
-                    )
+                    if appState.isHostReachable && !appState.isDemoMode && !appState.isUITesting {
+                        await appState.syncNow()
+                    } else {
+                        await workspaceVM.loadTodos(
+                            isOnline: appState.isHostReachable,
+                            isDemoMode: appState.isDemoMode || appState.isUITesting
+                        )
+                    }
                 }
             }
             .background(palette.sheet.ignoresSafeArea())

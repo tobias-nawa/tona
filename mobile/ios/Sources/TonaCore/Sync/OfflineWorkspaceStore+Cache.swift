@@ -13,8 +13,8 @@ extension OfflineWorkspaceStore {
     ) throws {
         ensureLoaded()
         guard matchesStoreGeneration(expectedStoreGeneration) else { return }
-        if let todos { mergeRemoteTodos(todos) }
-        if let notes { mergeRemoteNotes(notes) }
+        if let todos { replaceRemoteTodosSnapshot(todos) }
+        if let notes { replaceRemoteNotesSnapshot(notes) }
         if let documents { mergeRemoteDocuments(documents) }
         if let chats {
             let visible = Self.deduplicateKeepingLatest(chats.filter { !$0.isDeleted && !$0.isLocalScope })
@@ -122,6 +122,42 @@ extension OfflineWorkspaceStore {
             state.documents.insert(document, at: 0)
         }
         scheduleCoalescedPersist()
+    }
+
+    public func evictDocument(
+        id: String,
+        expectedStoreGeneration: UInt64? = nil
+    ) throws {
+        ensureLoaded()
+        guard matchesStoreGeneration(expectedStoreGeneration) else { return }
+        state.documents.removeAll { $0.id == id }
+        scheduleCoalescedPersist()
+    }
+
+    private func replaceRemoteTodosSnapshot(_ incoming: [TodoItem]) {
+        let pendingTodoIDs = Set(state.outbox.filter { $0.kind != .noteSave }.map(\.entityID))
+        let incomingSharedIDs = Set(incoming.filter { !$0.isLocalScope }.map(\.id))
+        state.todos = state.todos.filter { todo in
+            pendingTodoIDs.contains(todo.id) || incomingSharedIDs.contains(todo.id)
+        }
+        mergeRemoteTodos(incoming)
+        state.todos = SyncMerge.assignMissingSortKeys(state.todos)
+    }
+
+    private func replaceRemoteNotesSnapshot(_ incoming: [CachedNote]) {
+        let pendingPaths = pendingNotePaths()
+        let incomingSharedPaths = Set(
+            incoming
+                .filter { !$0.isLocalScope && $0.deletedAt == nil }
+                .map(\.path)
+        )
+        state.notes = state.notes.filter { path, _ in
+            pendingPaths.contains(path) || incomingSharedPaths.contains(path)
+        }
+        mergeRemoteNotes(incoming)
+        state.notes = state.notes.filter { path, note in
+            (!note.isLocalScope && note.deletedAt == nil) || pendingPaths.contains(path)
+        }
     }
 
     internal func mergeRemoteDocuments(_ incoming: [TonaDocument]) {

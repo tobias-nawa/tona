@@ -400,6 +400,16 @@ public final class ChatViewModel: ObservableObject {
     private func handleStreamEvent(_ event: ChatStreamEvent, chatID: String) {
         switch event {
         case let .start(meta):
+            if meta.isLocalScope {
+                chats.removeAll { $0.id == meta.id }
+                if activeChat?.id == meta.id {
+                    activeChat = nil
+                    widgets = []
+                    streamBuffer.reset()
+                    isStreaming = false
+                }
+                return
+            }
             if let idx = chats.firstIndex(where: { $0.id == meta.id }) {
                 chats[idx] = meta
             }
@@ -408,8 +418,9 @@ public final class ChatViewModel: ObservableObject {
         case let .done(message):
             streamBuffer.reset()
             isStreaming = false
+            guard let sanitized = ChatSelectionPolicy.sanitizedStreamMessage(message) else { return }
             if activeChat?.id == chatID {
-                activeChat?.messages.append(message)
+                activeChat?.messages.append(sanitized)
             }
         case let .contextTooLong(message, _):
             errorMessage = message

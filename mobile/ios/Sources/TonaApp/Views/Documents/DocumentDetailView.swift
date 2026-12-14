@@ -18,11 +18,13 @@ public struct DocumentDetailView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var workspaceVM: WorkspaceViewModel
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dismiss) private var dismiss
 
     @State private var detailTab: DocDetailTab = .summary
     @State private var hydratedDocument: TonaDocument?
     @State private var previewImage: UIImage?
     @State private var showZoomViewer = false
+    @State private var isUnavailable = false
     @State private var askText = ""
     @FocusState private var askFocused: Bool
 
@@ -84,20 +86,37 @@ public struct DocumentDetailView: View {
         .task(id: document.id) {
             hydratedDocument = nil
             previewImage = nil
+            showZoomViewer = false
+            isUnavailable = false
             let requestedID = document.id
-            if activeDocument.lineItems == nil, appState.isHostReachable {
-                if let detailed = await workspaceVM.fetchDocument(id: requestedID, isOnline: true),
-                   !Task.isCancelled,
-                   detailed.id == document.id {
-                    hydratedDocument = detailed
-                }
+            if document.isLocalScope {
+                isUnavailable = true
+                dismiss()
+                return
             }
-            guard !Task.isCancelled else { return }
+            if appState.isHostReachable {
+                guard let detailed = await workspaceVM.fetchDocument(
+                    id: requestedID,
+                    isOnline: true,
+                    forceRemote: true
+                ) else {
+                    guard !Task.isCancelled, requestedID == document.id else { return }
+                    hydratedDocument = nil
+                    previewImage = nil
+                    showZoomViewer = false
+                    isUnavailable = true
+                    dismiss()
+                    return
+                }
+                guard !Task.isCancelled, detailed.id == document.id else { return }
+                hydratedDocument = detailed
+            }
+            guard !Task.isCancelled, !isUnavailable else { return }
             if let data = await workspaceVM.fetchPreviewData(documentID: requestedID, isOnline: appState.isHostReachable) {
                 let decoded = await Task.detached(priority: .userInitiated) {
                     Self.decodeThumbnail(from: data, maxPixelSize: 600)
                 }.value
-                if !Task.isCancelled, requestedID == document.id, let decoded {
+                if !Task.isCancelled, !isUnavailable, requestedID == document.id, let decoded {
                     previewImage = decoded
                 }
             }
@@ -109,6 +128,7 @@ public struct DocumentDetailView: View {
 
     private func previewCard(palette: TonaPalette) -> some View {
         Button {
+            guard !isUnavailable else { return }
             showZoomViewer = true
         } label: {
             HStack(spacing: 14) {
@@ -155,6 +175,7 @@ public struct DocumentDetailView: View {
             .clipShape(RoundedRectangle(cornerRadius: TonaRadius.md, style: .continuous))
         }
         .buttonStyle(.plain)
+        .disabled(isUnavailable)
     }
 
     private var paperPlaceholderThumb: some View {

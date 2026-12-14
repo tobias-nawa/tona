@@ -194,12 +194,13 @@ public actor OfflineWorkspaceStore {
 
     public func cachedDocuments(folder: String? = nil) -> DocumentListResponse {
         ensureLoaded()
-        let allFolders = Array(Set(state.documents.map(\.folder))).sorted()
+        let visibleDocs = state.documents.filter { !$0.isDeleted && !$0.isLocalScope }
+        let allFolders = Array(Set(visibleDocs.map(\.folder))).sorted()
         let filtered: [TonaDocument]
         if let folder, !folder.isEmpty, folder != "all" {
-            filtered = state.documents.filter { $0.folder == folder }
+            filtered = visibleDocs.filter { $0.folder == folder }
         } else {
-            filtered = state.documents
+            filtered = visibleDocs
         }
         return DocumentListResponse(documents: filtered, folders: allFolders)
     }
@@ -229,11 +230,23 @@ public actor OfflineWorkspaceStore {
 
     public func cachedChatDetail(id: String) -> ChatDetail? {
         ensureLoaded()
-        return state.chatDetails[id]
+        if let meta = state.chats.first(where: { $0.id == id }), meta.isDeleted || meta.isLocalScope {
+            return nil
+        }
+        guard let detail = state.chatDetails[id], !detail.isLocalScope else {
+            return nil
+        }
+        return detail.filteringLocalScope()
     }
 
     public func cachedCanvasWidgets(chatID: String) -> [CanvasWidget] {
         ensureLoaded()
+        if let meta = state.chats.first(where: { $0.id == chatID }), meta.isDeleted || meta.isLocalScope {
+            return []
+        }
+        if let detail = state.chatDetails[chatID], detail.isLocalScope {
+            return []
+        }
         return state.canvasWidgets[chatID] ?? []
     }
 
@@ -242,24 +255,25 @@ public actor OfflineWorkspaceStore {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !needle.isEmpty else { return [] }
         var hits: [SearchHit] = []
-        for note in state.notes.values where note.deletedAt == nil {
+        for note in state.notes.values where note.deletedAt == nil && !note.isLocalScope {
             if note.name.lowercased().contains(needle) || note.text.lowercased().contains(needle) {
                 hits.append(SearchHit(kind: "note", src: note.path, title: note.name, snippet: String(note.text.prefix(120))))
             }
         }
-        for doc in state.documents {
+        for doc in state.documents where !doc.isDeleted && !doc.isLocalScope {
             let haystack = "\(doc.title) \(doc.folder) \(doc.summary ?? "")".lowercased()
             if haystack.contains(needle) {
                 hits.append(SearchHit(kind: "document", src: doc.id, title: doc.displayTitle, snippet: "\(doc.folder) \u{00B7} \(doc.displayAmount)"))
             }
         }
-        for chat in state.chats {
-            let detail = state.chatDetails[chat.id]
+        for chat in state.chats where !chat.isDeleted && !chat.isLocalScope {
+            let rawDetail = state.chatDetails[chat.id]
+            if rawDetail?.isLocalScope == true { continue }
+            let visibleMessages = rawDetail?.filteringLocalScope().messages ?? []
             let matchesTitle = chat.title.lowercased().contains(needle)
-            let matchesBody = detail?.messages.contains { $0.content.lowercased().contains(needle) } ?? false
+            let matchesBody = visibleMessages.contains { $0.content.lowercased().contains(needle) }
             if matchesTitle || matchesBody {
-                let count = detail?.messages.count ?? 0
-                hits.append(SearchHit(kind: "chat", src: chat.id, title: chat.title, snippet: "\(count)"))
+                hits.append(SearchHit(kind: "chat", src: chat.id, title: chat.title, snippet: "\(visibleMessages.count)"))
             }
         }
         return Array(hits.prefix(max(1, limit * 3)))

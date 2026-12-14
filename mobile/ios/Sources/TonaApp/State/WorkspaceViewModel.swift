@@ -230,10 +230,12 @@ public final class WorkspaceViewModel: ObservableObject {
     ) async -> (document: TonaDocument?, queued: Bool) {
         guard canMutate(expectedSessionGeneration: expectedSessionGeneration) else { return (nil, false) }
         let gen = sessionGeneration
+        let storeGen = await offlineStore.storeGeneration
+        guard sessionGeneration == gen else { return (nil, false) }
         if isDemoMode && isOnline {
             if let doc = try? await client.uploadDocument(filename: filename, data: pdfData) {
                 guard sessionGeneration == gen else { return (nil, false) }
-                try? await offlineStore.cacheRemoteSnapshot(documents: [doc] + documents.filter { $0.id != doc.id })
+                try? await offlineStore.cacheDocument(doc, expectedStoreGeneration: storeGen)
                 guard sessionGeneration == gen else { return (nil, false) }
                 selectedFolder = doc.folder.isEmpty ? "all" : doc.folder
                 await loadDocuments()
@@ -262,23 +264,38 @@ public final class WorkspaceViewModel: ObservableObject {
         }
     }
 
-    public func fetchDocument(id: String, isOnline: Bool = false) async -> TonaDocument? {
-        if let local = documents.first(where: { $0.id == id && !$0.isLocalScope }), !isOnline || local.lineItems != nil {
+    public func fetchDocument(id: String, isOnline: Bool = false, forceRemote: Bool = false) async -> TonaDocument? {
+        if !forceRemote,
+           let local = documents.first(where: { $0.id == id && !$0.isLocalScope }),
+           !isOnline || local.lineItems != nil {
             return local
         }
         let gen = sessionGeneration
         let storeGen = await offlineStore.storeGeneration
         guard sessionGeneration == gen else { return nil }
-        let fetched = await DocumentDetailHydrator.fetchDocument(
-            id: id,
-            isOnline: isOnline,
-            store: offlineStore,
-            client: client,
-            expectedStoreGeneration: storeGen,
-            shouldCommit: { [weak self] in
-                await self?.isCurrentSession(gen) ?? false
-            }
-        )
+        let fetched: TonaDocument?
+        if isOnline && forceRemote {
+            fetched = await DocumentDetailHydrator.refreshDocument(
+                id: id,
+                store: offlineStore,
+                client: client,
+                expectedStoreGeneration: storeGen,
+                shouldCommit: { [weak self] in
+                    await self?.isCurrentSession(gen) ?? false
+                }
+            )
+        } else {
+            fetched = await DocumentDetailHydrator.fetchDocument(
+                id: id,
+                isOnline: isOnline,
+                store: offlineStore,
+                client: client,
+                expectedStoreGeneration: storeGen,
+                shouldCommit: { [weak self] in
+                    await self?.isCurrentSession(gen) ?? false
+                }
+            )
+        }
         guard sessionGeneration == gen else { return nil }
         if let fetched, !fetched.isLocalScope {
             if let idx = documents.firstIndex(where: { $0.id == fetched.id }) {

@@ -44,5 +44,7 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).ShareViewController</string>
 	</dict>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlock your local tona workspace with Face ID.</string>
 </dict>
 </plist>
