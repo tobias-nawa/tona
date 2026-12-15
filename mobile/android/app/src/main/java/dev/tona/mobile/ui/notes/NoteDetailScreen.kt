@@ -72,7 +72,8 @@ fun NoteDetailScreen(
     var showHistory by rememberSaveable(note.id) { mutableStateOf(false) }
     var editing by rememberSaveable(note.id) { mutableStateOf(false) }
     val maxIdx = (note.versions.size - 1).coerceAtLeast(0)
-    var versionIdx by rememberSaveable(note.id, note.versions.size) { mutableIntStateOf(maxIdx) }
+    val currentIdx = note.versions.indexOfLast { it.id == "current" }.takeIf { it >= 0 } ?: maxIdx
+    var versionIdx by rememberSaveable(note.id, note.versions.size) { mutableIntStateOf(currentIdx) }
     val currentVersion = note.versions.getOrNull(versionIdx.coerceIn(0, maxIdx))
     var draftBody by rememberSaveable(note.id) { mutableStateOf(currentVersion?.body.orEmpty()) }
     var editBaselineBody by rememberSaveable(note.id) { mutableStateOf("") }
@@ -134,7 +135,7 @@ fun NoteDetailScreen(
             autosaveSeenPending = true
             return@LaunchedEffect
         }
-        val latest = note.versions.lastOrNull()
+        val latest = note.versions.lastOrNull { it.id == "current" } ?: note.versions.lastOrNull()
         val settledWithOurBody = latest != null && latest.loaded && latest.body == expectedBody
         val revChanged = note.syncRev > editBaseSyncRev || note.rev != editBaseContentRev
         if (settledWithOurBody && (autosaveSeenPending || revChanged)) {
@@ -211,13 +212,13 @@ fun NoteDetailScreen(
                         )
                     }
                 } else {
-                    val latestVersion = note.versions.getOrNull(maxIdx)
+                    val latestVersion = note.versions.lastOrNull { it.id == "current" } ?: note.versions.getOrNull(maxIdx)
                     if (latestVersion != null && !latestVersion.loaded) {
                         viewModel.loadNoteVersion(note.id, latestVersion.id)
                         return@NoteDetailTopBar
                     }
                     showHistory = false
-                    versionIdx = maxIdx
+                    versionIdx = currentIdx
                     val latestBody = latestVersion?.body.orEmpty()
                     draftBody = latestBody
                     editBaselineBody = latestBody

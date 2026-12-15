@@ -37,6 +37,21 @@ internal class ShareSpoolViewModel : ViewModel() {
         extracted = true
     }
 
+    fun pruneUploadedItems(count: Int): Pair<List<PendingShareItem>, List<File>> {
+        val current = items
+        val safeCount = count.coerceIn(0, current.size)
+        if (safeCount == 0) return current to emptyList()
+        val uploaded = current.subList(0, safeCount)
+        val remainder = current.subList(safeCount, current.size).toList()
+        items = remainder
+        val filesToDelete = uploaded.map { it.spooledFile }
+        val deletePaths = filesToDelete.map { it.absolutePath }.toSet()
+        synchronized(trackedFiles) {
+            trackedFiles.removeAll { it.absolutePath in deletePaths }
+        }
+        return remainder to filesToDelete
+    }
+
     fun clearAndReset(): Int {
         items = emptyList()
         extracted = false

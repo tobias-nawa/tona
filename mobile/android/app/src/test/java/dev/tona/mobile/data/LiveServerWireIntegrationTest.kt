@@ -333,7 +333,7 @@ class LiveServerWireIntegrationTest {
 
         override suspend fun pullSync(since: Long, epoch: String): SyncDeltaResponse = delegate.pullSync(since, epoch)
 
-        override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem =
+        override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem? =
             delegate.uploadDocument(filename, bytes)
     }
 

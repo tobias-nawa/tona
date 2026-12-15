@@ -8,13 +8,16 @@ import androidx.core.os.LocaleListCompat
 import dev.tona.mobile.R
 import dev.tona.mobile.sync.SyncEngine
 import dev.tona.mobile.sync.SyncTransport
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -40,6 +43,7 @@ internal class AuthCoordinator(
     private val storageMutex = Mutex()
     private val sessionTransitionGen = AtomicLong(0L)
     private val pairGeneration = AtomicLong(0L)
+    private val switchingFromPairedSession = AtomicBoolean(false)
     private val pendingOnConnected = AtomicReference<(() -> Unit)?>(null)
 
     init {
@@ -98,13 +102,15 @@ internal class AuthCoordinator(
         host.scope.launch {
             store.authRevokedEvents.collect {
                 val before = host.state.value
-                if (before.showOnboarding || before.offlineDemo) return@collect
+                val switchingLive = before.showOnboarding && switchingFromPairedSession.get()
+                if ((before.showOnboarding && !switchingLive) || before.offlineDemo) return@collect
                 val beforeGen = sessionTransitionGen.get()
                 if (store.loadSessionAsync() != null) return@collect
                 val after = host.state.value
+                val stillSwitchingLive = after.showOnboarding && switchingFromPairedSession.get()
                 if (
                     sessionTransitionGen.get() == beforeGen &&
-                    !after.showOnboarding &&
+                    (!after.showOnboarding || stillSwitchingLive) &&
                     !after.offlineDemo
                 ) {
                     handleAuthRevoked()
@@ -114,6 +120,7 @@ internal class AuthCoordinator(
     }
 
     private fun handleAuthRevoked() {
+        switchingFromPairedSession.set(false)
         sessionTransitionGen.incrementAndGet()
         pairGeneration.incrementAndGet()
         pairJob?.cancel()
@@ -210,6 +217,7 @@ internal class AuthCoordinator(
     }
 
     fun enterOfflineDemo() {
+        switchingFromPairedSession.set(false)
         val transitionGen = sessionTransitionGen.incrementAndGet()
         val wipeToAwait = pendingWipeJob
         pairGeneration.incrementAndGet()
@@ -281,6 +289,8 @@ internal class AuthCoordinator(
 
     fun openOnboarding() {
         bootstrapJob?.cancel()
+        val prev = host.state.value
+        switchingFromPairedSession.set(!prev.showOnboarding && !prev.offlineDemo && prev.server.baseUrl.isNotBlank())
         sessionTransitionGen.incrementAndGet()
         pairGeneration.incrementAndGet()
         pairJob?.cancel()
@@ -343,6 +353,7 @@ internal class AuthCoordinator(
                 lifecycle = lifecycle,
             )
             if (paired != null && isActive()) {
+                switchingFromPairedSession.set(false)
                 stopDiscovery()
                 onPaired()
             }
@@ -380,6 +391,7 @@ internal class AuthCoordinator(
     }
 
     private fun signOutLocalDevice(banner: String, revokeRemote: Boolean) {
+        switchingFromPairedSession.set(false)
         val myGen = sessionTransitionGen.incrementAndGet()
         pairGeneration.incrementAndGet()
         pairJob?.cancel()
@@ -406,6 +418,9 @@ internal class AuthCoordinator(
         pendingWipeJob = host.scope.launch {
             previousWipe?.join()
             storageMutex.withLock {
+                if (revokeRemote && activeClient != null) {
+                    withContext(Dispatchers.IO) { activeClient.syncCredentialsFromStore(store) }
+                }
                 TonaRemoteActions.clearLocalSignOutState(
                     syncEngine = syncEngine,
                     store = store,
@@ -414,13 +429,13 @@ internal class AuthCoordinator(
                     isCurrent = { sessionTransitionGen.get() == myGen },
                 )
             }
+            if (revokeRemote && activeClient != null) {
+                host.scope.launch {
+                    TonaRemoteActions.revokeRemoteBestEffort(activeClient, revokeAll = false)
+                }
+            }
             if (sessionTransitionGen.get() == myGen && enableNsdDiscovery) {
                 startDiscovery()
-            }
-        }
-        if (revokeRemote && activeClient != null) {
-            host.scope.launch {
-                TonaRemoteActions.revokeRemoteBestEffort(activeClient, revokeAll = false)
             }
         }
     }

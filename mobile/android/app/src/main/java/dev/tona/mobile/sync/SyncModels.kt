@@ -376,9 +376,9 @@ interface SyncTransport {
 
     suspend fun pullSync(since: Long, epoch: String = ""): SyncDeltaResponse
 
-    suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem
+    suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem?
 
-    suspend fun uploadDocumentFile(filename: String, file: File): DocumentItem =
+    suspend fun uploadDocumentFile(filename: String, file: File): DocumentItem? =
         uploadDocument(filename, file.readBytes())
 }
 

@@ -165,7 +165,6 @@ internal object SyncMutations {
     ): WorkspaceSnapshot {
         val note = req.note
         val body = req.body
-        val versionIndex = req.versionIndex
         val existing = cur.notes.firstOrNull { it.id == note.id || it.path == note.path }
         val pendingOp = cur.outbox.firstOrNull {
             it.kind == SyncOpKind.NOTE_SAVE && it.entityId == note.path && it.opId !in inFlightOpIds
@@ -200,7 +199,8 @@ internal object SyncMutations {
                 val versions = if (cached.versions.isEmpty()) {
                     listOf(CachedNoteVersion("current", CachedNote.LABEL_CURRENT, body, loaded = true))
                 } else {
-                    cached.versions.mapIndexed { idx, v -> if (idx == versionIndex) v.copy(body = body, loaded = true) else v }
+                    val targetIdx = cached.versions.indexOfLast { it.id == "current" }.takeIf { it >= 0 } ?: cached.versions.lastIndex
+                    cached.versions.mapIndexed { idx, v -> if (idx == targetIdx) v.copy(body = body, loaded = true) else v }
                 }
                 cached.copy(
                     content = body,

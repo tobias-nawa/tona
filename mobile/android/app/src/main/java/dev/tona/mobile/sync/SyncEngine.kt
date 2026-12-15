@@ -356,11 +356,11 @@ class SyncEngine(
             try {
                 val uploaded = activeTransport.uploadDocumentFile(item.filename, file)
                 val committed = mutateForSync(gen) { cur ->
-                    val cached = CachedDocument.fromDocumentItem(uploaded)
-                    cur.copy(
-                        pendingUploads = cur.pendingUploads.filterNot { it.id == item.id },
-                        documents = listOf(cached) + cur.documents.filterNot { it.id == cached.id },
-                    ) to Unit
+                    val nextDocs = uploaded?.let {
+                        val cached = CachedDocument.fromDocumentItem(it)
+                        listOf(cached) + cur.documents.filterNot { d -> d.id == cached.id }
+                    } ?: cur.documents
+                    cur.copy(pendingUploads = cur.pendingUploads.filterNot { it.id == item.id }, documents = nextDocs) to Unit
                 } ?: return null
                 if (committed == Unit) withContext(NonCancellable + ioDispatcher) { store.deleteUploadBlob(item.relativeFile) }
             } catch (err: CancellationException) {

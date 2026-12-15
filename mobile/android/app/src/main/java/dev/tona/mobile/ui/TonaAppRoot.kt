@@ -52,6 +52,7 @@ import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -156,12 +157,10 @@ private fun AppContentRouter(
     val activeDoc = state.activeDocument
     val showDocZoom = zoomDocId != null && activeDoc?.id == zoomDocId
     val overlayBlocked = state.showOnboarding || state.authRevoked
-    LaunchedEffect(state.showOnboarding, state.authRevoked) {
-        if (state.showOnboarding || state.authRevoked) {
-            showDocScanner = false
-            showVoiceSheet = false
-            zoomDocId = null
-        }
+    LaunchedEffect(state.showOnboarding, state.authRevoked, state.server.baseUrl, state.offlineDemo) {
+        showDocScanner = false
+        showVoiceSheet = false
+        zoomDocId = null
     }
     LaunchedEffect(activeDoc?.id) {
         if (zoomDocId != null && (activeDoc == null || activeDoc.id != zoomDocId)) {
@@ -203,19 +202,21 @@ private fun AppContentRouter(
                 onClose = { zoomDocId = null },
             )
         }
-        else -> AdaptiveMainShell(
-            state = state,
-            viewModel = viewModel,
-            isTablet = isTablet,
-            callbacks = ShellCallbacks(
-                onOpenDrawer = {},
-                onOpenVoiceSheet = { showVoiceSheet = true },
-                onOpenDocScanner = { showDocScanner = true },
-                onOpenDocZoom = { zoomDocId = state.activeDocument?.id },
-                onPickFile = onPickFile,
-                onPickPhoto = onPickPhoto,
-            ),
-        )
+        else -> key(state.server.baseUrl, state.offlineDemo) {
+            AdaptiveMainShell(
+                state = state,
+                viewModel = viewModel,
+                isTablet = isTablet,
+                callbacks = ShellCallbacks(
+                    onOpenDrawer = {},
+                    onOpenVoiceSheet = { showVoiceSheet = true },
+                    onOpenDocScanner = { showDocScanner = true },
+                    onOpenDocZoom = { zoomDocId = state.activeDocument?.id },
+                    onPickFile = onPickFile,
+                    onPickPhoto = onPickPhoto,
+                ),
+            )
+        }
     }
 
     if (showVoiceSheet && !overlayBlocked) {

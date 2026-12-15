@@ -166,6 +166,11 @@
     <string name="keystore_error_notice">Secure storage unavailable; session kept in memory only.</string>
     <string name="sign_out_disconnect">Sign out &amp; disconnect</string>
     <string name="sign_out_all_devices">Sign out all devices</string>
+    <string name="sign_out_confirm_action">Sign out</string>
+    <string name="sign_out_confirm_message">This will disconnect this device and clear locally cached data.</string>
+    <string name="sign_out_confirm_pending_message">You have %1$d unsynced local changes. Signing out will disconnect this device and clear local data.</string>
+    <string name="sign_out_all_confirm_message">This will revoke every paired device on your server and clear local data on this device. You will need to pair each device again.</string>
+    <string name="sign_out_all_confirm_pending_message">This will revoke every paired device on your server and clear local data on this device, including %1$d unsynced local changes.</string>
     <string name="signed_out_banner">Signed out</string>
     <string name="signed_out_all_banner">Signed out all devices</string>
     <string name="revoke_all_failed">Could not sign out all devices. Check your connection and try again.</string>

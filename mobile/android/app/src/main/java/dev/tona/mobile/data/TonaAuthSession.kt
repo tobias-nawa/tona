@@ -17,6 +17,7 @@ internal class TonaAuthSession(
     @Volatile var cookieHeader: String,
     @Volatile var deviceToken: String?,
     @Volatile var deviceId: String?,
+    @Volatile var tokenlessLan: Boolean = false,
 ) {
     private val localReauthMutex = Mutex()
 
@@ -33,6 +34,7 @@ internal class TonaAuthSession(
         cookieHeader = ""
         deviceToken = null
         deviceId = null
+        tokenlessLan = false
     }
 
     fun attachAuthHeaders(builder: Request.Builder) {
@@ -41,8 +43,8 @@ internal class TonaAuthSession(
         if (!bearer.isNullOrBlank()) builder.header("Authorization", "Bearer $bearer")
     }
 
-    fun syncFromStore() {
-        val stored = sessionStore?.loadSession() ?: return
+    fun syncFromStore(storeOverride: SessionStore? = null) {
+        val stored = (storeOverride ?: sessionStore)?.loadSession() ?: return
         if (!stored.matchesIdentity(cleanBase, lastKnownDeviceId())) return
         if (stored.cookieHeader != cookieHeader) cookieHeader = stored.cookieHeader
         if (stored.deviceToken != deviceToken) {
@@ -52,6 +54,9 @@ internal class TonaAuthSession(
         if (stored.deviceId != null && stored.deviceId != deviceId) {
             deviceId = stored.deviceId
             lastKnownDeviceId = stored.deviceId
+        }
+        if (stored.tokenlessLan != tokenlessLan) {
+            tokenlessLan = stored.tokenlessLan
         }
     }
 
@@ -82,14 +87,21 @@ internal class TonaAuthSession(
 
     fun captureSessionCookie(resp: Response) {
         val cookiePair = extractSessionCookieHeader(resp)
-        if (cookiePair.isNotEmpty()) cookieHeader = cookiePair
+        if (cookiePair.isNotEmpty()) {
+            cookieHeader = cookiePair
+            tokenlessLan = false
+        }
     }
 
     private fun applyCredentials(cookiePair: String, devToken: String?, devId: String?) {
-        if (cookiePair.isNotEmpty()) cookieHeader = cookiePair
+        if (cookiePair.isNotEmpty()) {
+            cookieHeader = cookiePair
+            tokenlessLan = false
+        }
         if (devToken != null) {
             deviceToken = devToken
             lastKnownDeviceToken = devToken
+            tokenlessLan = false
         }
         if (devId != null) {
             deviceId = devId

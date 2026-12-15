@@ -166,6 +166,11 @@
     <string name="keystore_error_notice">Sicherer Speicher nicht verfügbar; Sitzung nur im Arbeitsspeicher.</string>
     <string name="sign_out_disconnect">Abmelden &amp; trennen</string>
     <string name="sign_out_all_devices">Alle Geräte abmelden</string>
+    <string name="sign_out_confirm_action">Abmelden</string>
+    <string name="sign_out_confirm_message">Dieses Gerät wird getrennt und lokal zwischengespeicherte Daten werden gelöscht.</string>
+    <string name="sign_out_confirm_pending_message">Du hast %1$d nicht synchronisierte lokale Änderungen. Durch das Abmelden wird dieses Gerät getrennt und lokale Daten werden gelöscht.</string>
+    <string name="sign_out_all_confirm_message">Dadurch werden alle gekoppelten Geräte auf deinem Server widerrufen und lokale Daten auf diesem Gerät gelöscht. Jedes Gerät muss danach erneut gekoppelt werden.</string>
+    <string name="sign_out_all_confirm_pending_message">Dadurch werden alle gekoppelten Geräte auf deinem Server widerrufen und lokale Daten auf diesem Gerät gelöscht, einschließlich %1$d nicht synchronisierter lokaler Änderungen.</string>
     <string name="signed_out_banner">Abgemeldet</string>
     <string name="signed_out_all_banner">Alle Geräte abgemeldet</string>
     <string name="revoke_all_failed">Alle Geräte konnten nicht abgemeldet werden. Prüfe deine Verbindung und versuche es erneut.</string>
