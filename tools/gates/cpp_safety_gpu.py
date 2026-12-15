@@ -1,6 +1,6 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""GPU shared-memory barrier rules (Rules 7 and 8) for tools/gates/cpp_safety.py."""
+"""GPU shared-memory and wavefront barrier rules (Rules 7, 8, and 9) for tools/gates/cpp_safety.py."""
 
 import itertools
 import re
@@ -13,6 +13,10 @@ PREPROC_LINE_RE = re.compile(r"^[ \t]*#[^\n]*", re.MULTILINE)
 DEVICE_QUAL_RE = re.compile(r"\b__device__\b")
 GLOBAL_QUAL_RE = re.compile(r"\b__global__\b")
 BARRIER_RE = re.compile(r"\b(?:__syncthreads|lds_sync)\s*\(\s*\)")
+WAVE_FENCE_RE = re.compile(r"\b(?:__syncthreads|lds_sync|wave_mem_fence|__builtin_amdgcn_wave_barrier)\s*\(\s*\)")
+WAVE_PACK_RE = re.compile(r"\bnvfp4_pack_head_wave\s*\(")
+WAVE_NORM_RE = re.compile(r"\b\w*norm_head128\w*\s*\(\s*(?P<arg>[A-Za-z_]\w*)\b")
+NVFP4_READ_RE = re.compile(r"\b(?:nvfp4_read_val|nvfp4_dot128)\s*\(")
 SHARED_DECL_RE = re.compile(r"\b__shared__\b")
 RETURN_RE = re.compile(r"\breturn\b")
 ARRAY_REF_PARAM_RE = re.compile(r"\(\s*&\s*(?P<name>[A-Za-z_]\w*)\s*\)\s*\[")
@@ -24,16 +28,16 @@ PARAM_QUALS = frozenset({"const", "volatile", "__restrict__", "__restrict", "res
 
 
 def is_gpu_backend_file(rel: str) -> bool:
-    """Return True for HIP or CUDA backend source/header files covered by Rules 7 and 8."""
+    """Return True for HIP or CUDA backend source/header files covered by Rules 7, 8, and 9."""
     return rel.startswith(GPU_BACKEND_PREFIXES) and rel.endswith(GPU_SUFFIXES)
 
 
 def needs_gpu_safety(rel: str, code: str) -> bool:
-    """Return True when a file may trigger Rule 7 or Rule 8 and needs function-span parsing."""
+    """Return True when a file may trigger Rules 7, 8, or 9 and needs function-span parsing."""
     if not is_gpu_backend_file(rel):
         return False
     has_return_trigger = "__device__" in code and ("__syncthreads" in code or "lds_sync" in code)
-    return has_return_trigger or "__shared__" in code
+    return has_return_trigger or "__shared__" in code or "nvfp4_pack_head_wave" in code
 
 
 def _extract_func_header(code: str, open_brace: int) -> str:
@@ -344,14 +348,65 @@ def check_gpu_shared_war(
     return problems
 
 
+def _src_written_in_epoch(before: str, src: str) -> bool:
+    if any(m.group("arg") == src for m in WAVE_NORM_RE.finditer(before)):
+        return True
+    return _is_written_before(before, src, "ptr")
+
+
+def _wave_pack_hazards(body: str) -> list[tuple[int, str]]:
+    cuts = [0, *(m.end() for m in WAVE_FENCE_RE.finditer(body)), len(body)]
+    hazards: list[tuple[int, str]] = []
+    for start, end in itertools.pairwise(cuts):
+        seg = body[start:end]
+        for pm in WAVE_PACK_RE.finditer(seg):
+            arg_m = re.match(r"\s*([A-Za-z_]\w*)\s*,", seg[pm.end() :])
+            if arg_m and _src_written_in_epoch(seg[: pm.start()], arg_m.group(1)):
+                hazards.append(
+                    (
+                        start + pm.start(),
+                        f"cross-lane nvfp4_pack_head_wave('{arg_m.group(1)}') reads buffer written earlier in the "
+                        "same wave without a fence (call wave_mem_fence() or __syncthreads() first)",
+                    )
+                )
+            if NVFP4_READ_RE.search(seg[pm.end() :]):
+                hazards.append(
+                    (
+                        start + pm.start(),
+                        "cross-lane NVFP4 read follows nvfp4_pack_head_wave() in the same epoch without a fence "
+                        "(call wave_mem_fence() or __syncthreads() first)",
+                    )
+                )
+    return hazards
+
+
+def check_gpu_wave_pack_fence(rel: str, code: str, funcs: list[tuple[int, int]]) -> list[str]:
+    """Reject cross-lane NVFP4 wave packs without a fence after prior writes or before subsequent reads."""
+    if not is_gpu_backend_file(rel) or "nvfp4_pack_head_wave" not in code:
+        return []
+    problems: list[str] = []
+    for open_brace, close_brace in funcs:
+        body = code[open_brace + 1 : close_brace]
+        if "nvfp4_pack_head_wave" not in body:
+            continue
+        header = _extract_func_header(code, open_brace)
+        if not DEVICE_QUAL_RE.search(header) and not GLOBAL_QUAL_RE.search(header):
+            continue
+        for rel_pos, msg in _wave_pack_hazards(body):
+            line = code.count("\n", 0, open_brace + 1 + rel_pos) + 1
+            problems.append(f"{rel}:{line}: {msg}")
+    return problems
+
+
 def check_gpu_safety(
     rel: str,
     code: str,
     funcs: list[tuple[int, int]],
     split_top_args: Callable[[str], list[str]],
 ) -> list[str]:
-    """Run all GPU shared-memory barrier rules (Rules 7 and 8) on one file."""
+    """Run all GPU barrier rules (Rules 7, 8, and 9) on one file."""
     return [
         *check_gpu_shared_return(rel, code, funcs, split_top_args),
         *check_gpu_shared_war(rel, code, funcs, split_top_args),
+        *check_gpu_wave_pack_fence(rel, code, funcs),
     ]

@@ -91,12 +91,6 @@ __device__ __forceinline__ float kolibri_wave_score_k0(const float* qr_sm, int n
     return total * inv;
 }
 
-__device__ __forceinline__ void kolibri_wave_mem_fence() {
-    __builtin_amdgcn_fence(__ATOMIC_RELEASE, "wavefront");
-    __builtin_amdgcn_wave_barrier();
-    __builtin_amdgcn_fence(__ATOMIC_ACQUIRE, "wavefront");
-}
-
 __device__ __forceinline__ void kolibri_prep_kv_head0(const MegaOp& op, const Ctx& c, int nkv, int raw_cap, int pblk,
                                                       int64_t kv_stride) {
     float* k = (float*)op.p[2];
@@ -111,7 +105,7 @@ __device__ __forceinline__ void kolibri_prep_kv_head0(const MegaOp& op, const Ct
         float* kh = k + (int64_t)b * nkv * 128;
         const float* vh = v + (int64_t)b * nkv * 128;
         kolibri_norm_head128(kh, kn, {eps, 0.0f, 0, false}, c.lane);
-        kolibri_wave_mem_fence();
+        kolibri::wave_mem_fence();
         const int64_t pos = c.pos + b;
         uint8_t* row = kv + pos * kv_stride;
         kolibri::nvfp4_pack_head_wave(kh, row, c.lane);
@@ -119,12 +113,12 @@ __device__ __forceinline__ void kolibri_prep_kv_head0(const MegaOp& op, const Ct
         if (raw_k0 && raw_cap > 0) {
             float* dst = raw_k0 + (pos % raw_cap) * 128;
             for (int off = c.lane; off < 128; off += WAVE) dst[off] = kh[off];
-            kolibri_wave_mem_fence();
+            kolibri::wave_mem_fence();
             if (c.lane == 0 && blk_sum && pblk > 0 && (pos + 1) % pblk == 0)
                 kolibri_write_block_summary(raw_k0, raw_cap, pos, pblk,
                                             blk_sum + (pos / pblk) * kolibri::kNvfp4HeadBytes);
         }
-        kolibri_wave_mem_fence();
+        kolibri::wave_mem_fence();
     }
 }
 
@@ -150,7 +144,7 @@ __device__ __noinline__ void op_kolibri_sparse_prep(const MegaOp& op, const Ctx&
             const int b = id / nh, h = id % nh;
             float* qh = q + ((int64_t)b * nh + h) * 128;
             kolibri_norm_head128(qh, qn, {eps, 0.0f, 0, false}, c.lane);
-            kolibri_wave_mem_fence();
+            kolibri::wave_mem_fence();
             if (h < n_route && q_route)
                 kolibri::nvfp4_pack_head_wave(
                     qh, q_route + ((int64_t)b * kKolibriRouteMax + h) * kolibri::kNvfp4HeadBytes, c.lane);
@@ -161,7 +155,7 @@ __device__ __noinline__ void op_kolibri_sparse_prep(const MegaOp& op, const Ctx&
             float* kh = k + ((int64_t)b * nkv + h) * 128;
             const float* vh = v + ((int64_t)b * nkv + h) * 128;
             kolibri_norm_head128(kh, kn, {eps, 0.0f, 0, false}, c.lane);
-            kolibri_wave_mem_fence();
+            kolibri::wave_mem_fence();
             uint8_t* row = kv + (c.pos + b) * kv_stride;
             kolibri::nvfp4_pack_head_wave(kh, row + (int64_t)h * kolibri::kNvfp4HeadBytes, c.lane);
             kolibri::nvfp4_pack_head_wave(vh, row + (int64_t)(nkv + h) * kolibri::kNvfp4HeadBytes, c.lane);

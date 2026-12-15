@@ -230,6 +230,7 @@ __global__ void k_kolibri_sparse_prep(KolibriSparsePfArgs a) {
         float* kh = a.k + ((int64_t)b * a.nkv + h) * 128;
         const float* vh = a.v + ((int64_t)b * a.nkv + h) * 128;
         pf_norm_head128(kh, a.k_norm, {a.eps, 0.0f, 0, false}, lane);
+        kolibri::wave_mem_fence();
         uint8_t* row = a.kv + (a.pos0 + b) * kv_stride;
         kolibri::nvfp4_pack_head_wave(kh, row + (int64_t)h * kolibri::kNvfp4HeadBytes, lane);
         kolibri::nvfp4_pack_head_wave(vh, row + (int64_t)(a.nkv + h) * kolibri::kNvfp4HeadBytes, lane);

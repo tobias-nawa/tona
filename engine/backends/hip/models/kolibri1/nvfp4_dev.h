@@ -112,6 +112,16 @@ TONA_HD inline void nvfp4_pack_head(const float* src, uint8_t* dst) {
     for (int b = 0; b < kHeadDim / kNvfp4Blk; b++) nvfp4_pack16(src + b * 16, dst + b * 8, scales + b);
 }
 
+#if defined(__HIPCC__)
+// Wavefront-scoped release/acquire memory fence and wave barrier for cross-lane global and LDS visibility on RDNA
+// (orders split GFX12 s_wait_storecnt / s_wait_loadcnt / s_wait_dscnt across lanes of one wave32).
+__device__ __forceinline__ void wave_mem_fence() {
+    __builtin_amdgcn_fence(__ATOMIC_RELEASE, "wavefront");
+    __builtin_amdgcn_wave_barrier();
+    __builtin_amdgcn_fence(__ATOMIC_ACQUIRE, "wavefront");
+}
+#endif
+
 #if defined(__HIPCC__) || defined(__CUDACC__)
 // Wave-parallel (32 lanes) NVFP4 pack of one 128-dim head: 4 lanes per 16-value block (8 blocks simultaneously).
 __device__ __forceinline__ void nvfp4_pack_head_wave(const float* src, uint8_t* dst, int lane) {
