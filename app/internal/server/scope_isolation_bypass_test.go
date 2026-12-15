@@ -178,7 +178,7 @@ func assertSpreadsheetAttachmentBlocked(t *testing.T, f *fixture, chatAID string
 		t.Fatalf("expected 400 for cross-chat spreadsheet attachment, got %d %s", res.Code, res.Body)
 	}
 	srv := &api{cfg: f.cfg}
-	srv.recordAttachmentSources(chatB.ID, chatB.Title, []chats.Attachment{{SourceID: csvID, Scope: chats.ScopeLocal}})
+	srv.recordAttachmentSources(chatB, []chats.Attachment{{SourceID: csvID, Scope: chats.ScopeLocal}}, false)
 	got, err := f.files.Get(csvID)
 	if err != nil || got.ScopeOwner != chatAID {
 		t.Fatalf("recordAttachmentSources overwrote ScopeOwner: got %+v err=%v", got, err)
