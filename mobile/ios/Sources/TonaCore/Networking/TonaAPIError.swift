@@ -166,14 +166,54 @@ public enum TonaJSONCoding {
         return encoder
     }
 
-    private static func parseISO8601(_ value: String) -> Date? {
+    public static func parseISO8601(_ value: String) -> Date? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let candidate = stripHLCSuffix(trimmed)
         let fractional = ISO8601DateFormatter()
         fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: value) {
+        if let date = fractional.date(from: candidate) {
             return date
         }
         let standard = ISO8601DateFormatter()
         standard.formatOptions = [.withInternetDateTime]
-        return standard.date(from: value)
+        if let date = standard.date(from: candidate) {
+            return date
+        }
+        return SyncMerge.parseDate(trimmed)
+    }
+
+    /// Decodes an optional `deleted_at` tombstone field, supporting RFC3339/ISO8601 and Sync v1
+    /// HLC timestamps (`<RFC3339Nano>-<suffix>`), treating missing/null/empty strings as active
+    /// (`nil`), and failing closed to Unix epoch (`Date(timeIntervalSince1970: 0)`) on unparseable
+    /// non-empty tombstones so deleted items never resurrect as active records.
+    public static func decodeTombstoneDate<K: CodingKey>(
+        from container: KeyedDecodingContainer<K>,
+        forKey key: K
+    ) -> Date? {
+        guard container.contains(key) else { return nil }
+        if (try? container.decodeNil(forKey: key)) == true {
+            return nil
+        }
+        if let rawDeleted = try? container.decode(String.self, forKey: key) {
+            let trimmed = rawDeleted.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                return nil
+            }
+            return parseISO8601(trimmed) ?? Date(timeIntervalSince1970: 0)
+        }
+        if let decodedDate = try? container.decode(Date.self, forKey: key) {
+            return decodedDate
+        }
+        return Date(timeIntervalSince1970: 0)
+    }
+
+    /// Strips a Sync v1 HLC suffix (`-<suffix>`) following `Z` in `<RFC3339Nano>-<suffix>` strings.
+    private static func stripHLCSuffix(_ value: String) -> String {
+        let bytes = Array(value.utf8)
+        if let zIdx = bytes.firstIndex(of: 90), zIdx > 0, zIdx + 2 < bytes.count, bytes[zIdx + 1] == 45 {
+            return String(decoding: bytes[0...zIdx], as: UTF8.self)
+        }
+        return value
     }
 }

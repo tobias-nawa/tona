@@ -19,17 +19,20 @@ public final class SyncCoordinator: ObservableObject {
 
     private var syncObserverTask: Task<Void, Never>?
     private var onSyncCompleted: (@MainActor () async -> Void)?
+    private var shouldResetOrphanedStore: Bool
 
     public init(
         offlineStore: OfflineWorkspaceStore,
         syncEngine: SyncEngine,
         isUITesting: Bool,
-        initialManualOffline: Bool
+        initialManualOffline: Bool,
+        shouldResetOrphanedStore: Bool = false
     ) {
         self.offlineStore = offlineStore
         self.syncEngine = syncEngine
         self.isUITesting = isUITesting
         self.isManualOffline = initialManualOffline
+        self.shouldResetOrphanedStore = shouldResetOrphanedStore
         if !isUITesting {
             ShareUploadPolicy.saveManualOffline(initialManualOffline)
         }
@@ -42,7 +45,14 @@ public final class SyncCoordinator: ObservableObject {
         onSyncCompleted = handler
     }
 
-    public func preloadStore() async {
+    public func preloadStore(allowOrphanedReset: Bool = false) async {
+        if shouldResetOrphanedStore {
+            shouldResetOrphanedStore = false
+            if allowOrphanedReset {
+                try? await offlineStore.reset()
+                return
+            }
+        }
         await offlineStore.preload()
     }
 
