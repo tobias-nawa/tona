@@ -13,14 +13,18 @@ public enum TodoFallbackHydrator: Sendable {
         expectedStoreGeneration: UInt64? = nil,
         shouldCommit: @Sendable () async -> Bool = { true }
     ) async -> Bool {
+        let syncGen = await store.syncMutationGeneration
         do {
             async let openTask = client.listTodos(view: "all", listName: nil)
             async let completedTask = client.listTodos(view: "completed", listName: nil)
             let (openResp, completedResp) = try await (openTask, completedTask)
             guard await shouldCommit() else { return false }
             let merged = mergeSnapshot(open: openResp.sharedTodos, completed: completedResp.sharedTodos)
-            try await store.cacheRemoteSnapshot(todos: merged, expectedStoreGeneration: expectedStoreGeneration)
-            return true
+            return try await store.cacheRemoteSnapshot(
+                todos: merged,
+                expectedStoreGeneration: expectedStoreGeneration,
+                expectedSyncMutationGeneration: syncGen
+            )
         } catch {
             return false
         }

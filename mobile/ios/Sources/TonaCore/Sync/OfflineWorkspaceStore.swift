@@ -99,6 +99,7 @@ public actor OfflineWorkspaceStore {
     private var hasDirtyCacheWrite: Bool = false
     public private(set) var diskWriteCount: Int = 0
     public private(set) var storeGeneration: UInt64 = 0
+    public private(set) var syncMutationGeneration: UInt64 = 0
 
     public init(
         directoryURL: URL? = nil,
@@ -165,6 +166,18 @@ public actor OfflineWorkspaceStore {
 
     internal func matchesStoreGeneration(_ expected: UInt64?) -> Bool {
         expected == nil || storeGeneration == expected
+    }
+
+    internal func matchesSyncMutationGeneration(_ expected: UInt64?) -> Bool {
+        expected == nil || syncMutationGeneration == expected
+    }
+
+    internal func matchesMutationGuard(
+        expectedStoreGeneration: UInt64?,
+        expectedSyncMutationGeneration: UInt64?
+    ) -> Bool {
+        matchesStoreGeneration(expectedStoreGeneration)
+            && matchesSyncMutationGeneration(expectedSyncMutationGeneration)
     }
 
     public func todoListResponse(view: String, listName: String?) -> TodoListResponse {
@@ -405,6 +418,7 @@ public actor OfflineWorkspaceStore {
         hasDirtyCacheWrite = false
         isLoaded = true
         storeGeneration &+= 1
+        syncMutationGeneration &+= 1
         inFlightOpIDs.removeAll()
         state = OfflineWorkspaceState()
         try? FileManager.default.removeItem(at: uploadsDirectoryURL)
