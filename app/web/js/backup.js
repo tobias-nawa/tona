@@ -37,6 +37,7 @@ export class BackupPanel {
     this.wired = false;
     this.schedule = "off";
     this.hasPassphrase = false;
+    this.localEncryptEnabled = false;
     this.dialogSourceFile = "";
     this.dialogSourceIsRemote = false;
     this.verified = false;
@@ -127,15 +128,19 @@ export class BackupPanel {
     $("backup-hour").value = String(Number(cfg.hour ?? 2));
     $("backup-target-dir").value = cfg.target_dir || "";
     $("backup-keep-count").value = String(Number(cfg.keep_count || 7));
-    const enc = Boolean(cfg.encrypt_enabled) || (cfg.target_type && cfg.target_type !== "local");
+    const isLocal = !cfg.target_type || cfg.target_type === "local";
+    if (isLocal) this.localEncryptEnabled = Boolean(cfg.encrypt_enabled);
+    const enc = isLocal ? this.localEncryptEnabled : true;
     $("backup-sched-encrypt").setAttribute("aria-checked", String(enc));
     this.remote.applyConfig(cfg);
     const passInput = $("backup-sched-pass");
     passInput.value = "";
     passInput.placeholder = t(this.hasPassphrase ? "backup.sched_pass_saved_placeholder" : "backup.sched_pass_placeholder");
     this.renderLastStatus(cfg);
-    if (!cfg.target_type || cfg.target_type === "local") {
+    if (isLocal) {
       this.renderBackups(cfg.backups || [], false);
+    } else {
+      this.renderBackups([], true);
     }
   }
 
@@ -146,8 +151,8 @@ export class BackupPanel {
       $("backup-sched-encrypt").setAttribute("aria-checked", "true");
       $("backup-sched-pass-row").hidden = false;
     } else {
-      const enc = $("backup-sched-encrypt").getAttribute("aria-checked") === "true";
-      $("backup-sched-pass-row").hidden = !enc;
+      $("backup-sched-encrypt").setAttribute("aria-checked", String(this.localEncryptEnabled));
+      $("backup-sched-pass-row").hidden = !this.localEncryptEnabled;
     }
   }
 
@@ -243,6 +248,7 @@ export class BackupPanel {
     if (this.remote.isRemote()) return;
     const sw = $("backup-sched-encrypt");
     const next = sw.getAttribute("aria-checked") !== "true";
+    this.localEncryptEnabled = next;
     sw.setAttribute("aria-checked", String(next));
     $("backup-sched-pass-row").hidden = !next;
     if (next) $("backup-sched-pass")?.focus();
@@ -319,6 +325,7 @@ export class BackupPanel {
   }
 
   async loadRemoteArchives(showErrors) {
+    if (this.remote.isRemote()) this.renderBackups([], true);
     const btn = $("backup-refresh-list-btn");
     if (btn) btn.disabled = true;
     try {
