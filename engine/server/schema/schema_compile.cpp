@@ -262,6 +262,8 @@ private:
                                             "' missing from properties with additionalProperties: false");
             add_object_prop(props, k, add_node, true);
         }
+        std::sort(props.begin(), props.end(),
+                  [](const PropSpec& a, const PropSpec& b) { return a.key_lit < b.key_lit; });
         const uint16_t id = alloc_node(NodeKind::Object);
         out_->nodes[id].props = std::move(props);
         out_->nodes[id].additional_node = add_node;

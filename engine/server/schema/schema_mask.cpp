@@ -104,18 +104,27 @@ void collect_number_first(const CompiledSchema& s, const Frame& f, FirstBytes& f
 
 void collect_array_first(const CompiledSchema& s, const Branch& br, const SchemaNode& node, FirstBytes& fb) {
     const Frame& f = br.frames[br.depth - 1];
-    if (f.phase == detail::kArrAfterItem) return fb.set(','), fb.set(']');
+    const bool can_item = br.depth < kMaxStack && detail::prop_fits_depth(s, node.item_node, br.nesting);
+    if (f.phase == detail::kArrAfterItem) {
+        fb.set(']');
+        if (can_item) fb.set(',');
+        return;
+    }
     if (f.phase == detail::kArrAfterOpen) fb.set(']');
-    if (br.depth < kMaxStack && node.item_node < s.nodes.size()) {
+    if (can_item) {
         Branch sub = br;
         sub.frames[sub.depth++] = Frame{node.item_node, 0, 0, 0, detail::kValStart, kMaxWs};
         collect_val_start_first(s, sub, fb);
     }
 }
 
-void collect_object_first(const Frame& f, const SchemaNode& node, FirstBytes& fb) {
-    const bool has_more = f.a < node.props.size() || node.additional_node != kNoNode;
-    if (f.phase == detail::kObjAfterKey) return fb.set(':');
+void collect_object_first(const CompiledSchema& s, const Branch& br, const SchemaNode& node, FirstBytes& fb) {
+    const Frame& f = br.frames[br.depth - 1];
+    if (f.phase == detail::kObjAfterKey) {
+        if (br.depth < kMaxStack) fb.set(':');
+        return;
+    }
+    const bool has_more = br.depth < kMaxStack && detail::obj_has_reachable_prop(s, node, f.a, br.nesting);
     if (f.phase == detail::kObjAfterVal) {
         if (detail::obj_can_close(node, f.a)) fb.set('}');
         if (has_more) fb.set(',');
@@ -130,13 +139,16 @@ void collect_container_first(const CompiledSchema& s, const Branch& br, FirstByt
     if (f.node >= s.nodes.size()) return;
     const SchemaNode& node = s.nodes[f.node];
     if (f.phase == detail::kObjKey) {
-        if (f.a < node.props.size() && f.pos < node.props[f.a].key_lit.size())
-            fb.set(static_cast<uint8_t>(node.props[f.a].key_lit[f.pos]));
+        const size_t hi = std::min<size_t>(f.b, node.props.size());
+        for (size_t i = f.a; i < hi; i++) {
+            if (!detail::prop_fits_depth(s, node.props[i].value_node, br.nesting)) continue;
+            if (f.pos < node.props[i].key_lit.size()) fb.set(static_cast<uint8_t>(node.props[i].key_lit[f.pos]));
+        }
         return;
     }
     if (f.sub < kMaxWs) fb.set_ws();
     if (f.phase <= detail::kArrAfterComma) return collect_array_first(s, br, node, fb);
-    collect_object_first(f, node, fb);
+    collect_object_first(s, br, node, fb);
 }
 
 void collect_branch_first(const CompiledSchema& s, const Branch& br, FirstBytes& fb) {

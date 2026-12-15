@@ -33,17 +33,6 @@ bool is_branch_complete(const CompiledSchema& s, const Branch& br) {
     return i == 0;
 }
 
-std::pair<uint16_t, uint16_t> narrow_enum(const std::vector<std::string>& lits, uint16_t lo, uint16_t hi, uint16_t pos,
-                                          uint8_t c) {
-    while (lo < hi && lits[lo].size() <= pos) lo++;
-    const auto beg = lits.begin() + lo, end = lits.begin() + hi;
-    const auto cmp_lo = [pos](const std::string& s, uint8_t b) { return static_cast<uint8_t>(s[pos]) < b; };
-    const auto cmp_hi = [pos](uint8_t b, const std::string& s) { return b < static_cast<uint8_t>(s[pos]); };
-    const auto nlo = std::lower_bound(beg, end, c, cmp_lo);
-    const auto nhi = std::upper_bound(nlo, end, c, cmp_hi);
-    return {static_cast<uint16_t>(nlo - lits.begin()), static_cast<uint16_t>(nhi - lits.begin())};
-}
-
 void step_val_start_number(NodeKind kind, const Branch& br, uint8_t c, std::vector<Branch>& out);
 void step_branch(const CompiledSchema& s, const Branch& br, uint8_t c, std::vector<Branch>& out);
 
@@ -255,6 +244,8 @@ void step_array_phase(const CompiledSchema& s, const Branch& br, uint8_t c, std:
         next.depth--, next.nesting--, push_unique(out, next);
         return;
     }
+    const uint16_t item_node = s.nodes[f0.node].item_node;
+    if (br.depth >= kMaxStack || !prop_fits_depth(s, item_node, br.nesting)) return;
     if (f0.phase == kArrAfterItem) {
         if (c == ',') {
             Branch next = br;
@@ -263,14 +254,10 @@ void step_array_phase(const CompiledSchema& s, const Branch& br, uint8_t c, std:
         }
         return;
     }
-    if (br.depth < kMaxStack) {
-        const uint16_t item_node = s.nodes[f0.node].item_node;
-        if (item_node >= s.nodes.size()) return;
-        Branch next = br;
-        next.frames[next.depth - 1].phase = kArrAfterItem, next.frames[next.depth - 1].sub = 0;
-        next.frames[next.depth++] = Frame{item_node, 0, 0, 0, kValStart, 0};
-        step_branch(s, next, c, out);
-    }
+    Branch next = br;
+    next.frames[next.depth - 1].phase = kArrAfterItem, next.frames[next.depth - 1].sub = 0;
+    next.frames[next.depth++] = Frame{item_node, 0, 0, 0, kValStart, 0};
+    step_branch(s, next, c, out);
 }
 
 void step_obj_open_or_comma(const CompiledSchema& s, const Branch& br, uint8_t c, std::vector<Branch>& out) {
@@ -289,20 +276,37 @@ void step_obj_open_or_comma(const CompiledSchema& s, const Branch& br, uint8_t c
         next.depth--, next.nesting--, push_unique(out, next);
         return;
     }
-    if (c != '"') return;
-    const size_t nprops = std::min<size_t>(node.props.size(), kMaxPropsPerObject);
-    for (size_t j = f0.a; j < nprops; j++) {
+    if (c != '"' || br.depth >= kMaxStack) return;
+    bool hit_req = false;
+    uint16_t lo = f0.a;
+    uint16_t hi = obj_key_stop(node, f0.a, hit_req);
+    while (lo < hi && !prop_fits_depth(s, node.props[lo].value_node, br.nesting)) lo++;
+    while (lo < hi && !prop_fits_depth(s, node.props[hi - 1].value_node, br.nesting)) hi--;
+    if (lo < hi) {
         Branch next = br;
-        next.frames[next.depth - 1] = Frame{f0.node, static_cast<uint16_t>(j), 0, 1, kObjKey, 0};
+        next.frames[next.depth - 1] = Frame{f0.node, lo, hi, 1, kObjKey, 0};
         push_unique(out, next);
-        if (node.props[j].required) return;
     }
-    if (node.additional_node < s.nodes.size() && br.depth < kMaxStack) {
+    if (!hit_req && prop_fits_depth(s, node.additional_node, br.nesting)) {
         Branch next = br;
         next.frames[next.depth - 1] = Frame{f0.node, kAddProp, 0, 0, kObjAfterKey, 0};
         next.frames[next.depth++] = Frame{s.any_string_node, 0, 0, 0, kStrBody, kUtf8Ready};
         push_unique(out, next);
     }
+}
+
+void step_obj_key(const CompiledSchema& s, const SchemaNode& node, const Branch& br, uint8_t c,
+                  std::vector<Branch>& out) {
+    const Frame& f0 = br.frames[br.depth - 1];
+    const auto [lo, hi] = narrow_obj_keys(s, node, f0, br.nesting, c);
+    if (lo >= hi) return;
+    Branch next = br;
+    const uint16_t npos = static_cast<uint16_t>(f0.pos + 1);
+    if (lo + 1 == hi && node.props[lo].key_lit.size() == npos)
+        next.frames[next.depth - 1] = Frame{f0.node, lo, 0, 0, kObjAfterKey, 0};
+    else
+        next.frames[next.depth - 1] = Frame{f0.node, lo, hi, npos, kObjKey, 0};
+    push_unique(out, next);
 }
 
 void step_obj_after_key_or_val(const CompiledSchema& s, const SchemaNode& node, const Branch& br, uint8_t c,
@@ -312,7 +316,7 @@ void step_obj_after_key_or_val(const CompiledSchema& s, const SchemaNode& node, 
         if (c != ':' || br.depth >= kMaxStack) return;
         if (f0.a != kAddProp && f0.a >= node.props.size()) return;
         const uint16_t val = f0.a == kAddProp ? node.additional_node : node.props[f0.a].value_node;
-        if (val >= s.nodes.size()) return;
+        if (!prop_fits_depth(s, val, br.nesting)) return;
         Branch next = br;
         const uint16_t nxt = f0.a == kAddProp
                                  ? static_cast<uint16_t>(std::min<size_t>(node.props.size(), kMaxPropsPerObject))
@@ -323,7 +327,7 @@ void step_obj_after_key_or_val(const CompiledSchema& s, const SchemaNode& node, 
     } else if (c == '}' && obj_can_close(node, f0.a)) {
         Branch next = br;
         next.depth--, next.nesting--, push_unique(out, next);
-    } else if (c == ',' && (f0.a < node.props.size() || node.additional_node < s.nodes.size())) {
+    } else if (c == ',' && br.depth < kMaxStack && obj_has_reachable_prop(s, node, f0.a, br.nesting)) {
         Branch next = br;
         next.frames[next.depth - 1].phase = kObjAfterComma, next.frames[next.depth - 1].sub = 0;
         push_unique(out, next);
@@ -334,16 +338,7 @@ void step_object_phase(const CompiledSchema& s, const Branch& br, uint8_t c, std
     const Frame& f0 = br.frames[br.depth - 1];
     const SchemaNode& node = s.nodes[f0.node];
     if (f0.phase == kObjAfterOpen || f0.phase == kObjAfterComma) return step_obj_open_or_comma(s, br, c, out);
-    if (f0.phase == kObjKey) {
-        if (f0.a >= node.props.size()) return;
-        const std::string& lit = node.props[f0.a].key_lit;
-        if (f0.pos >= lit.size() || c != static_cast<uint8_t>(lit[f0.pos])) return;
-        Branch next = br;
-        Frame& f = next.frames[next.depth - 1];
-        if (++f.pos == lit.size()) f.phase = kObjAfterKey, f.pos = 0, f.sub = 0;
-        push_unique(out, next);
-        return;
-    }
+    if (f0.phase == kObjKey) return step_obj_key(s, node, br, c, out);
     if (is_ws(c)) {
         if (f0.sub < kMaxWs) {
             Branch next = br;
