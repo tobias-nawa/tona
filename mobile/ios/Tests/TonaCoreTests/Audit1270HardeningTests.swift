@@ -264,9 +264,14 @@ final class Audit1270HardeningTests: XCTestCase {
             contentsOf: root.appendingPathComponent("Sources/TonaApp/State/WorkspaceViewModel.swift"),
             encoding: .utf8
         )
-        XCTAssertTrue(workspaceVM.contains("public func removeSearchHit(kind: String, src: String)"))
-        XCTAssertTrue(workspaceVM.contains("public func pruneUnavailableSearchHits() async"))
-        XCTAssertTrue(workspaceVM.contains("offlineStore.filterAvailableSearchHits("))
+        _ = workspaceVM
+        let workspaceSearch = try String(
+            contentsOf: root.appendingPathComponent("Sources/TonaApp/State/WorkspaceViewModel+Search.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(workspaceSearch.contains("public func removeSearchHit(kind: String, src: String)"))
+        XCTAssertTrue(workspaceSearch.contains("public func pruneUnavailableSearchHits() async"))
+        XCTAssertTrue(workspaceSearch.contains("offlineStore.filterAvailableSearchHits("))
 
         let appState = try String(
             contentsOf: root.appendingPathComponent("Sources/TonaApp/State/AppState.swift"),

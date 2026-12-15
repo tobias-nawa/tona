@@ -21,6 +21,7 @@ public struct NoteDetailView: View {
     @State private var versionIndex: Double = 0
     @State private var isEditing = false
     @State private var isReloading = false
+    @State private var reloadPending = false
     @State private var isBodyLoaded = false
     @State private var activePath: String
     @State private var loadGeneration = UUID()
@@ -143,6 +144,13 @@ public struct NoteDetailView: View {
             reloadTask?.cancel()
             reloadTask = Task { await reloadIfInvalidated() }
         }
+        .onChange(of: isReloading) { _, nowReloading in
+            // A sync change that arrived mid-reload would otherwise be lost.
+            guard !nowReloading, reloadPending else { return }
+            reloadPending = false
+            reloadTask?.cancel()
+            reloadTask = Task { await reloadIfInvalidated() }
+        }
     }
 
     private func versionScrubber(palette: TonaPalette) -> some View {
@@ -194,6 +202,10 @@ public struct NoteDetailView: View {
         .background(palette.subpane)
     }
 
+    private func endReload(_ generation: UUID, path expectedPath: String) {
+        if isCurrent(generation, path: expectedPath) { isReloading = false }
+    }
+
     private func isCurrent(_ generation: UUID, path expectedPath: String) -> Bool {
         loadGeneration == generation && activePath == expectedPath
     }
@@ -243,11 +255,7 @@ public struct NoteDetailView: View {
         isEditing = false
         isBodyLoaded = false
         isReloading = true
-        defer {
-            if isCurrent(generation, path: expectedPath) {
-                isReloading = false
-            }
-        }
+        defer { endReload(generation, path: expectedPath) }
         let online = appState.isHostReachable
         let loadedPage = await workspaceVM.fetchNotePage(path: expectedPath, isOnline: online)
         guard !Task.isCancelled, isCurrent(generation, path: expectedPath) else { return }
@@ -302,12 +310,16 @@ public struct NoteDetailView: View {
 
     private func refreshVersions(isOnline: Bool, path expectedPath: String, generation: UUID) async {
         let loadedVersions = await workspaceVM.fetchNoteVersions(path: expectedPath, isOnline: isOnline)
+        var isCached = true
+        if isOnline { isCached = await appState.offlineStore.cachedNote(path: NotePage.stripLineFragment(expectedPath)) != nil }
         guard !Task.isCancelled, isCurrent(generation, path: expectedPath) else { return }
+        guard isCached else { return dismissUnavailableNote() }
         versions = NoteVersion.chronologicalTimeline(from: loadedVersions, currentLabel: appState.t("notes.versionCurrent"))
         versionIndex = Double(max(0, versions.count - 1))
     }
 
     private func reloadIfInvalidated() async {
+        if isReloading { reloadPending = true }
         guard !isEditing, !isReloading else { return }
         let generation = loadGeneration
         let expectedPath = activePath
@@ -327,11 +339,7 @@ public struct NoteDetailView: View {
         isBodyLoaded = false
         guard appState.isHostReachable else { return }
         isReloading = true
-        defer {
-            if isCurrent(generation, path: expectedPath) {
-                isReloading = false
-            }
-        }
+        defer { endReload(generation, path: expectedPath) }
         let refreshed = await workspaceVM.fetchNotePage(path: cleanPath, isOnline: true)
         guard !Task.isCancelled, isCurrent(generation, path: expectedPath) else { return }
         let stillNeedsFetch = await workspaceVM.noteNeedsRemoteFetch(path: cleanPath)
@@ -372,11 +380,7 @@ public struct NoteDetailView: View {
         isReloading = true
         saveTask?.cancel()
         saveTask = Task {
-            defer {
-                if isCurrent(generation, path: expectedPath) {
-                    isReloading = false
-                }
-            }
+            defer { endReload(generation, path: expectedPath) }
             let saved = await workspaceVM.saveNotePage(
                 path: pathToSave, name: currentName, text: textToSave,
                 rev: currentRev, syncRev: currentSyncRev, expectedSessionGeneration: capturedSessionGen
@@ -446,11 +450,7 @@ public struct NoteDetailView: View {
         isReloading = true
         editTask?.cancel()
         editTask = Task {
-            defer {
-                if isCurrent(generation, path: expectedPath) {
-                    isReloading = false
-                }
-            }
+            defer { endReload(generation, path: expectedPath) }
             guard !isEditing else { return }
             let needsFetch = await workspaceVM.noteNeedsRemoteFetch(path: cleanPath)
             guard !Task.isCancelled, isCurrent(generation, path: expectedPath) else { return }

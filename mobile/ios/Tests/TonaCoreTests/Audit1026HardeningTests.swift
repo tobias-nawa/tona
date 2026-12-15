@@ -44,16 +44,14 @@ final class Audit1026HardeningTests: XCTestCase {
             "All post-await mutations in loadNote, reloadIfInvalidated, finishEditingAndSave, and helpers must check cancellation and generation"
         )
         let guardedDeferCount = detailView.components(
-            separatedBy: "if isCurrent(generation, path: expectedPath) {\n                    isReloading = false"
-        ).count - 1
-        let guardedLoadDeferCount = detailView.components(
-            separatedBy: "if isCurrent(generation, path: expectedPath) {\n                isReloading = false"
+            separatedBy: "defer { endReload(generation, path: expectedPath) }"
         ).count - 1
         XCTAssertGreaterThanOrEqual(
-            guardedDeferCount + guardedLoadDeferCount,
+            guardedDeferCount,
             4,
             "Every defer resetting isReloading must verify current generation and activePath"
         )
+        XCTAssertTrue(detailView.contains("if isCurrent(generation, path: expectedPath) { isReloading = false }"))
     }
 
     func testVoiceDictationSheetCancelsAndGuardsInFlightTranscription() throws {

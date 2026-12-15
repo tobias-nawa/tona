@@ -10,6 +10,8 @@ import Foundation
 public final class ChatStreamBuffer: ObservableObject {
     @Published public private(set) var text: String = ""
 
+    /// True once the server marked the streamed message as local scope; later text is discarded.
+    public private(set) var isDropped = false
     private var pendingText: String = ""
     private var flushTask: Task<Void, Never>?
     private var lastFlushUptime: UInt64 = 0
@@ -18,7 +20,7 @@ public final class ChatStreamBuffer: ObservableObject {
     public init() {}
 
     public func append(_ delta: String) {
-        guard !delta.isEmpty else { return }
+        guard !delta.isEmpty, !isDropped else { return }
         pendingText += delta
         let now = DispatchTime.now().uptimeNanoseconds
         if lastFlushUptime == 0 || now &- lastFlushUptime >= throttleNanoseconds {
@@ -45,7 +47,13 @@ public final class ChatStreamBuffer: ObservableObject {
         lastFlushUptime = DispatchTime.now().uptimeNanoseconds
     }
 
+    public func drop() {
+        reset()
+        isDropped = true
+    }
+
     public func reset() {
+        isDropped = false
         flushTask?.cancel()
         flushTask = nil
         pendingText = ""
