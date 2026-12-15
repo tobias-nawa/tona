@@ -11,6 +11,7 @@
 #include "backends/cuda/kernels/prefill_ops.h"
 #include "backends/cuda/models/kolibri1/prefill.h"
 #include "backends/cuda/models/kolibri1/prefill_attn.h"
+#include "backends/cuda/token_check.h"
 #include "base/env.h"
 #include "core/host_logits.h"
 
@@ -423,6 +424,7 @@ void KolibriPrefillEngine::prefill(KolibriSeqState& st, KolibriOffload* offload,
                                    std::vector<float>* nll, cudaStream_t s) {
     if (n <= 0) return;
     if (st.pos + n > max_ctx_) throw std::runtime_error("CUDA kolibri1: context length exceeded");
+    check_token_ids(tokens, n, h_.vocab, "CUDA kolibri1 prefill");
     if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
     const int d = static_cast<int>(h_.d);
     const DevMat& emb = w_.tok_embd();

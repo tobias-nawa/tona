@@ -12,6 +12,7 @@
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
 #include "backends/cuda/prefill.h"
+#include "backends/cuda/token_check.h"
 #include "base/env.h"
 #include "core/host_logits.h"
 
@@ -427,6 +428,7 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
     if (req.n <= 0) return;
     SeqState& seq = *req.seq;
     if (seq.pending_nb != 0) throw std::logic_error("CUDA prefill: uncommitted pass");
+    check_token_ids(req.tokens, req.n, h_.vocab, "CUDA prefill");
     if (req.offload) {
         if (borrowed_) {
             req.offload->evict_tail_layers(w_.borrow_layers());

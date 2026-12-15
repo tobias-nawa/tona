@@ -83,7 +83,7 @@ public:
     }
     void recover() {
         (void)cudaGetLastError();
-        if (offload_) offload_->sync_copies();
+        if (offload_) offload_->reset_caches();
         for (auto& row : graphs_)
             for (auto& g : row) g.reset();
         cuda_check(cudaDeviceSynchronize(), "kolibri recover sync");

@@ -184,7 +184,7 @@ void Q4Runner::encode_qsa_proj(int slot_idx, uint32_t l, uint32_t qsa_idx, int n
                               static_cast<int>(h_.rope_dims),
                               w_.rope_mscale(),
                               h_.rms_eps};
-    kern::k_qsa_idx_update<<<1, std::max<int>(128, static_cast<int>(h_.idx_dim)), 0, st>>>(ua);
+    kern::k_qsa_idx_update<<<1, kern::q4_qsa_idx_threads(static_cast<int>(h_.idx_dim)), 0, st>>>(ua);
 
     kern::AttnPrepArgs pa{sc_.qfull.as<float>(),
                           sc_.k.as<float>(),
@@ -224,7 +224,8 @@ void Q4Runner::encode_qsa(int slot_idx, uint32_t l, uint32_t qsa_idx, int nb) {
                           static_cast<int>(h_.rope_dims),
                           w_.rope_mscale(),
                           h_.rms_eps};
-    kern::k_qsa_idx_q_prep<<<dim3(h_.idx_heads, nb), std::max<int>(128, static_cast<int>(h_.idx_dim)), 0, st>>>(iqa);
+    kern::k_qsa_idx_q_prep<<<dim3(h_.idx_heads, nb), kern::q4_qsa_idx_threads(static_cast<int>(h_.idx_dim)), 0, st>>>(
+        iqa);
 
     kern::QsaScoreArgs sa{sc_.idx_q.as<float>(),
                           slots_[slot_idx].idx_pool[qsa_idx].as<float>(),

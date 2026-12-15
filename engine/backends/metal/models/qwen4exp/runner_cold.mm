@@ -164,8 +164,10 @@ void Runner::run_cold(Slot& s, id<MTLCommandBuffer> cb, const PassIn& in) {
             }
         }
     } catch (...) {
+        arena_->abort_pass();          // null all GPU table entries before unblocking remaining encoders
         ev.signaledValue = cold_val_;  // release the GPU's remaining waits
         [cb waitUntilCompleted];
+        arena_->restore_after_abort();
         throw;
     }
     [cb waitUntilCompleted];

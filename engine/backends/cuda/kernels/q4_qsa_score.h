@@ -146,27 +146,29 @@ inline void launch_qsa_score_blocks(const QsaScoreArgs& sa, int n_pool_max, int 
 // Parallel prefill indexer block pooling (1 block per completed idx_block, bit-exact to k_qsa_idx_update).
 static __global__ void k_qsa_idx_update_pool(QsaIdxUpdateArgs a) {
     const int tid = threadIdx.x;
-    if (tid >= a.idim) return;
+    const bool active = (tid < a.idim);
     const int pos0 = a.step->pos;
     const int first_blk = pos0 / a.blk;
     const int blk_id = first_blk + static_cast<int>(blockIdx.x);
     const int b0 = blk_id * a.blk;
     const int cap = q4_idx_effective_cap(a.blk, a.ring_cap);
-    float avg = 0.0f;
-    for (int m = 0; m < a.blk; ++m) {
-        const int pos = b0 + m;
-        const float v = (pos < pos0) ? a.raw_ring[static_cast<int64_t>(pos % cap) * a.idim + tid]
-                                     : a.raw_in[static_cast<int64_t>(pos - pos0) * a.idim + tid];
-        avg += v;
+    __shared__ float s_x[kQ4QsaIdxMaxDim];
+    if (active) {
+        float avg = 0.0f;
+        for (int m = 0; m < a.blk; ++m) {
+            const int pos = b0 + m;
+            const float v = (pos < pos0) ? a.raw_ring[static_cast<int64_t>(pos % cap) * a.idim + tid]
+                                         : a.raw_in[static_cast<int64_t>(pos - pos0) * a.idim + tid];
+            avg += v;
+        }
+        s_x[tid] = avg / static_cast<float>(a.blk);
     }
-    __shared__ float s_x[256];
-    s_x[tid] = avg / static_cast<float>(a.blk);
     __syncthreads();
     const float inv = q4_blk_rms_inv(s_x, a.idim, a.eps);
-    s_x[tid] = s_x[tid] * inv * (a.k_norm ? a.k_norm[tid] : 1.0f);
+    if (active) s_x[tid] = s_x[tid] * inv * (a.k_norm ? a.k_norm[tid] : 1.0f);
     __syncthreads();
     q4_rope_vec(s_x, a.inv_freq, a.rope_dims, b0, a.mscale);
-    a.pool[static_cast<int64_t>(blk_id) * a.idim + tid] = s_x[tid];
+    if (active) a.pool[static_cast<int64_t>(blk_id) * a.idim + tid] = s_x[tid];
 }
 
 // Updates raw_ring with the last min(nb, cap) tokens so the ring state is byte-equal to sequential k_qsa_idx_update.
@@ -184,7 +186,7 @@ static __global__ void k_qsa_idx_update_tail(QsaIdxUpdateArgs a) {
 }
 
 inline void launch_qsa_idx_update_batch(const QsaIdxUpdateArgs& ua, int64_t pos0, int n_tok, cudaStream_t st) {
-    const int threads = std::max<int>(128, ua.idim);
+    const int threads = q4_qsa_idx_threads(ua.idim);
     const int64_t first_blk = pos0 / ua.blk;
     const int64_t end_blk = (pos0 + n_tok) / ua.blk;
     const int n_blocks = static_cast<int>(end_blk - first_blk);

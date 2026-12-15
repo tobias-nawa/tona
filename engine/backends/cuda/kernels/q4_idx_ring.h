@@ -18,6 +18,15 @@ namespace tona::cuda::kern {
 // Minimum MTP raw-key ring capacity (matches HIP MEGA_RAW_RING = 16).
 constexpr int kQ4MtpIdxRingMin = 16;
 
+// Maximum QSA indexer dimension supported by k_qsa_idx_* shared memory s_x[256] and ws[8] (8 warps = 256 threads).
+constexpr int kQ4QsaIdxMaxDim = 256;
+
+// Warp-aligned launch block size in [32, 256] so blockDim.x is always a multiple of 32 and fits ws[8] / s_x[256].
+inline int q4_qsa_idx_threads(int idim) {
+    const int clamped = std::clamp(idim, 1, kQ4QsaIdxMaxDim);
+    return ((clamped + 31) / 32) * 32;
+}
+
 // MTP raw-key ring holds at least idx_block + BMAX rows so speculative draft steps never overwrite committed keys in
 // the current incomplete block before rollback.
 inline int q4_mtp_idx_raw_ring_cap(int idx_block, int bmax) { return std::max(idx_block + bmax, kQ4MtpIdxRingMin); }

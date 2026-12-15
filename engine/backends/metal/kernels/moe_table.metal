@@ -20,6 +20,11 @@ kernel void mvt(device const float* x [[buffer(0)]], device float* y [[buffer(1)
     uint r0 = (tg.x * nsg + sg) * R;
     if (r0 >= P.rows) return;
     device const uchar* ws = tab[ids[tg.y]].p;
+    if (!ws) {
+        if (lane == 0)
+            for (int r = 0; r < R; ++r) y[tg.y * P.rows + r0 + r] = 0.0f;
+        return;
+    }
     float a[R][1];
     rows_dot<T, 1, R>(ws, r0, P.row_bytes, x + (tg.y / P.xdiv) * P.xstride, P.k, lane, a);
     if (lane == 0)
@@ -37,7 +42,9 @@ kernel void mvgt(device const float* x [[buffer(0)]], device float* y [[buffer(1
     const uint r0 = (tg.x * nsg + sg) * R;
     if (g < 0 || r0 >= P.rows) return;
     const int e = g & 0xffff, split = int(P.tokens);
-    const MvgIo io{tab[e].p, x, y, perm};
+    device const uchar* ws = tab[e].p;
+    if (!ws) return;
+    const MvgIo io{ws, x, y, perm};
     int at = off[e] + (g >> 16) * split;
     const int end = split ? min(off[e + 1], at + split) : off[e + 1];
     for (; end - at >= MB; at += MB) mvg_slots<T, R, MB>(io, at, r0, P, lane);
@@ -54,6 +61,8 @@ kernel void gemmxt(device const float* x [[buffer(0)]], device float* y [[buffer
                    uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
     const int first = off[tg.z] + int(tg.y * GT), n = off[tg.z + 1] - first;
     if (n <= 0) return;
+    device const uchar* w = tab[tg.z].p;
+    if (!w) return;
     using E = typename GemmElem<T>::type;
     threadgroup E ws[GM * GS], xs[GT * GS];
     threadgroup int xr[GT], yr[GT];
@@ -62,7 +71,7 @@ kernel void gemmxt(device const float* x [[buffer(0)]], device float* y [[buffer
         xr[tid] = s >= 0 ? s / int(P.xdiv) : -1;
         yr[tid] = s;
     }
-    gemm_body<T>(tab[tg.z].p, x, y, P, GemmTg<E>{ws, xs, xr, yr}, GemmAt{tg.x * GM, tid, sg, lane, false});
+    gemm_body<T>(w, x, y, P, GemmTg<E>{ws, xs, xr, yr}, GemmAt{tg.x * GM, tid, sg, lane, false});
 }
 
 // clang-format off

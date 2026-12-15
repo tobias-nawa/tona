@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <stdexcept>
 
+#include "backends/cuda/kernels/q4_idx_ring.h"
 #include "backends/cuda/plan.h"
 #include "models/qwen4exp/qwen4exp.h"
 
@@ -26,6 +27,12 @@ inline void q4_check_mtp_prefill_shapes(const Hparams& h) { q4_check_mtp_shapes(
 inline void q4_check_ple_shapes(const Hparams& h) {
     if (h.ple_conv == 0 || static_cast<uint64_t>(h.ple_conv - 1) * h.ple_ngram > kQ4PleMaxHist)
         throw std::runtime_error("CUDA qwen4exp PLE: history length exceeds static ring limit 16");
+}
+
+inline void q4_check_qsa_shapes(const Hparams& h) {
+    if (h.idx_dim == 0 || h.idx_dim > static_cast<uint32_t>(kern::kQ4QsaIdxMaxDim))
+        throw std::runtime_error("CUDA qwen4exp QSA: idx_dim must be in 1..256");
+    if (h.rope_dims > h.idx_dim) throw std::runtime_error("CUDA qwen4exp QSA: rope_dims exceeds idx_dim");
 }
 
 struct Q4SeqLayout {

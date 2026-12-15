@@ -19,6 +19,7 @@
 #include <thread>
 #include <vector>
 
+#include "backends/metal/arena_txn.h"
 #include "backends/metal/device.h"
 #include "backends/metal/guards.h"
 #include "core/memory/ram_governor.h"
@@ -87,6 +88,10 @@ public:
     // Lookahead: starts reading the cold experts that ids[0..n) predict for layer l into its cache, in the background;
     // the next read_cold waits for them first
     void prefetch(uint32_t l, const int32_t* ids, int n);
+    // Abort safety for run_cold(): zero every GPU address table entry before releasing waiting encoders so kernels
+    // never read unloaded, volatile, or purged blocks; restore valid entries once the command buffer has completed.
+    void abort_pass() noexcept;
+    void restore_after_abort() noexcept;
     // A stop's wait for the GPU (commit to completion); TONA_METAL_ARENA_LOG=n: a line every n stops
     void note_stop(double waited, double gpu);
     uint64_t bytes() const { return held_.load(); }
@@ -119,12 +124,15 @@ private:
     void fill_in_steps();
     int64_t drop_cache() const;
     void trace(uint32_t l, const int32_t* ids, int n, const std::vector<uint8_t>& cold);
-    // Where cold expert e of layer l goes: its cache slot (read = false on a hit), a free or the least recently used
-    // cache slot, or the next staging slot at `*staging` (nullptr when only probing cache slots, as in prefetch)
-    uint64_t place(uint32_t l, int e, bool keep, uint64_t* staging, bool& read);
     using Jobs = std::vector<std::pair<const ExpertPiece*, uint8_t*>>;
     static void read_pieces(const Jobs& jobs);
+    void queue_reads(uint32_t l, int e, uint64_t at, Jobs& jobs);
     void point(uint32_t l, int e, uint64_t at, Jobs* jobs);  // the table at offset `at`, reads into it if jobs
+    void clear_tab(uint32_t l, int e) noexcept;
+    void stage_cold_miss(uint32_t l, int e, bool keep, uint64_t& staging, std::vector<StagedExpert>& staged,
+                         Jobs& jobs);
+    void commit_staged(const std::vector<StagedExpert>& staged, uint64_t tick);
+    void restore_entry(uint32_t l, uint32_t e) noexcept;
     void finish_ahead();
     const ExpertPiece& piece(uint32_t l, int m, int e) const { return pieces_[((size_t)l * 3 + m) * experts_ + e]; }
     uint64_t* tab(uint32_t l, int m) const { return (uint64_t*)tab_.contents + ((size_t)l * 3 + m) * experts_; }
@@ -209,13 +217,12 @@ private:
     // same experts; at equal memory it saved more reads than more pins (2026-11-15-mac-coder-arena.md). Slot-major,
     // so freeing the last blocks takes the same slots from every layer
     int lru_ = 0;
-    std::vector<uint64_t> coff_;   // [layer][slot]: offset of the slot
-    std::vector<int> cexp_;        // [layer][slot]: expert in the slot, -1: free, -2: its block is freed
-    std::vector<uint64_t> ctick_;  // [layer][slot]: stop of the last use
-    std::vector<int16_t> cof_;     // [layer][expert]: its cache slot, -1: none
+    ArenaLru lru_cache_;
     uint64_t tick_ = 0;
-    bool ticked_ = false;             // prefetch() advanced tick_ for the next stop
-    Jobs ahead_;                      // the reads in flight
+    bool ticked_ = false;  // prefetch() advanced tick_ for the next stop
+    Jobs ahead_;           // the reads in flight
+    std::vector<StagedExpert> ahead_staged_;
+    uint64_t ahead_tick_ = 0;
     std::vector<uint8_t> ahead_set_;  // [expert] of the layer they are for
     uint32_t ahead_layer_ = UINT32_MAX;
     id ahead_group_ = nil;  // dispatch_group_t of the reads

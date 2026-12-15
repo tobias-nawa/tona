@@ -15,6 +15,7 @@
 #include "backends/cuda/kernels/q4_qsa_score.h"
 #include "backends/cuda/models/qwen4exp/q4_dense_mv.h"
 #include "backends/cuda/models/qwen4exp/q4_mtp.h"
+#include "backends/cuda/token_check.h"
 #include "base/env.h"
 
 namespace tona::cuda {
@@ -55,6 +56,7 @@ Q4MtpEngine::Q4MtpEngine(const Qwen4ExpModel& m, const Q4Weights& w, Q4Scratch& 
       idx_raw_ring_cap_(kern::q4_mtp_idx_raw_ring_cap(static_cast<int>(h_.idx_block), backend::BMAX)),
       use_graphs_(cfg.use_graphs) {
     q4_check_mtp_shapes(h_);
+    q4_check_qsa_shapes(h_);
     kern::upload_quant_tables();
     init_head(st);
     const size_t B = backend::BMAX;
@@ -178,7 +180,7 @@ void Q4MtpEngine::encode_qsa_proj(int slot, int nb, bool kv_only, cudaStream_t s
                               mtp.rope_mscale,
                               h_.rms_eps,
                               idx_raw_ring_cap_};
-    kern::k_qsa_idx_update<<<1, std::max<int>(128, static_cast<int>(h_.idx_dim)), 0, st>>>(ua);
+    kern::k_qsa_idx_update<<<1, kern::q4_qsa_idx_threads(static_cast<int>(h_.idx_dim)), 0, st>>>(ua);
 
     kern::AttnPrepArgs pa{sc_.qfull.as<float>(),
                           sc_.k.as<float>(),
@@ -207,11 +209,9 @@ void Q4MtpEngine::encode_qsa_proj(int slot, int nb, bool kv_only, cudaStream_t s
 void Q4MtpEngine::encode_qsa(int slot, int nb, bool kv_only, cudaStream_t st) {
     encode_qsa_proj(slot, nb, kv_only, st);
     if (kv_only) return;
-    const int d = static_cast<int>(h_.d);
-    const int hc = static_cast<int>(h_.n_hc);
-    const int nh = static_cast<int>(h_.n_head);
-    const int nkv = static_cast<int>(h_.n_head_kv);
-    const int hd = static_cast<int>(h_.head_dim);
+    const int d = static_cast<int>(h_.d), hc = static_cast<int>(h_.n_hc);
+    const int nh = static_cast<int>(h_.n_head), nkv = static_cast<int>(h_.n_head_kv),
+              hd = static_cast<int>(h_.head_dim);
     const Q4DevMtp& mtp = w_.mtp();
     const DevQsa& qsa = mtp.layer.qsa;
     Q4MtpSlot& sl = slots_[slot];
@@ -226,7 +226,8 @@ void Q4MtpEngine::encode_qsa(int slot, int nb, bool kv_only, cudaStream_t st) {
                           static_cast<int>(h_.rope_dims),
                           mtp.rope_mscale,
                           h_.rms_eps};
-    kern::k_qsa_idx_q_prep<<<dim3(h_.idx_heads, 1), std::max<int>(128, static_cast<int>(h_.idx_dim)), 0, st>>>(iqa);
+    kern::k_qsa_idx_q_prep<<<dim3(h_.idx_heads, 1), kern::q4_qsa_idx_threads(static_cast<int>(h_.idx_dim)), 0, st>>>(
+        iqa);
 
     kern::QsaScoreArgs sa{sc_.idx_q.as<float>(),
                           sl.idx_pool.as<float>(),
@@ -370,6 +371,7 @@ void Q4MtpEngine::run_pass(const MtpPassReq& req, cudaStream_t st) {
     const int64_t pos0 = req.pos0;
     const bool kv_only = req.kv_only;
     if (nb < 1 || nb > backend::BMAX || pos0 + nb > max_ctx_) throw std::runtime_error("CUDA q4 MTP: out of range");
+    check_token_ids(req.toks, nb, h_.vocab, "CUDA q4 MTP");
     const size_t hcd_bytes = static_cast<size_t>(h_.n_hc) * h_.d * sizeof(float);
     uint8_t hv[backend::BMAX] = {};
     for (int b = 0; b < nb; ++b) {
@@ -460,6 +462,7 @@ backend::MtpPick Q4MtpEngine::step(int slot, int32_t tok, cudaStream_t st) {
     if (sl.trk.nb == 0) throw std::logic_error("CUDA q4 MTP: step without fill");
     const int64_t pos0 = sl.trk.next_pos();
     if (pos0 >= max_ctx_) throw std::runtime_error("CUDA q4 MTP: context full");
+    check_token_id(tok, h_.vocab, "CUDA q4 MTP");
     kern::StepParams sp{};
     sp.pos = static_cast<int32_t>(pos0);
     sp.nb = 1;
