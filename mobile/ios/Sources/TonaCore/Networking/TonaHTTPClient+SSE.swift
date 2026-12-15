@@ -40,10 +40,12 @@ extension TonaHTTPClient {
             let errorData = try await collectErrorBytes(from: bytes)
             throw TonaAPIError.decode(statusCode: http.statusCode, response: http, data: errorData)
         }
+        try Self.ensureEventStreamContentType(http: http)
         try await consumeSSEBytes(bytes, continuation: continuation)
         #else
         let (data, http) = try await sendRaw(request)
         try ensureSuccess(http: http, data: data)
+        try Self.ensureEventStreamContentType(http: http)
         let text = String(data: data, encoding: .utf8) ?? ""
         var parser = SSEParser()
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
@@ -157,6 +159,16 @@ extension TonaHTTPClient {
         try await Self.collectBoundedBytes(from: bytes, limit: limit)
     }
     #endif
+
+    internal static func ensureEventStreamContentType(http: HTTPURLResponse) throws {
+        guard TonaAPIError.isEventStreamContentType(in: http) else {
+            throw TonaAPIError(
+                statusCode: http.statusCode,
+                code: "invalid_stream",
+                message: L10n.t("error.api.invalidStream", language: L10n.systemDefault())
+            )
+        }
+    }
 
     internal static func collectBoundedBytes<S: AsyncSequence>(
         from bytes: S,

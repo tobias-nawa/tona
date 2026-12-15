@@ -64,6 +64,19 @@ public struct TonaAPIError: Error, Equatable, LocalizedError, Sendable {
         return mediaType == "application/json" || mediaType.hasSuffix("+json")
     }
 
+    /// Returns true when the response declares an SSE media type (`text/event-stream`).
+    public static func isEventStreamContentType(in response: HTTPURLResponse?) -> Bool {
+        guard let raw = response?.value(forHTTPHeaderField: "Content-Type") else {
+            return false
+        }
+        let mediaType = raw
+            .split(separator: ";", maxSplits: 1)
+            .first?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased() ?? ""
+        return mediaType == "text/event-stream"
+    }
+
     /// Returns true only for HTTP 401 responses carrying a Tona JSON error envelope whose `error`
     /// code is `"signed_out"` or `"bad_token"`. Rejects HTTP 403, HTML/text captive portals,
     /// Basic-Auth challenges, and foreign LAN hosts so credentials and offline data stay intact.

@@ -157,6 +157,29 @@ extension OfflineWorkspaceStore {
         scheduleCoalescedPersist()
     }
 
+    /// Filters search hits down to entities that remain cached and visible (non-deleted, non-local).
+    public func filterAvailableSearchHits(_ hits: [SearchHit]) -> [SearchHit] {
+        ensureLoaded()
+        guard !hits.isEmpty else { return [] }
+        let visibleDocIDs = Set(state.documents.filter { !$0.isDeleted && !$0.isLocalScope }.map(\.id))
+        let visibleChatIDs = Set(state.chats.filter { !$0.isDeleted && !$0.isLocalScope }.map(\.id))
+        return hits.filter { hit in
+            guard !hit.isLocalScope else { return false }
+            switch hit.kind {
+            case "note":
+                let cleanPath = NotePage.stripLineFragment(hit.src)
+                guard let note = state.notes[cleanPath] else { return false }
+                return note.deletedAt == nil && !note.isLocalScope
+            case "document":
+                return visibleDocIDs.contains(hit.src)
+            case "chat":
+                return visibleChatIDs.contains(hit.src)
+            default:
+                return false
+            }
+        }
+    }
+
     private func replaceRemoteTodosSnapshot(_ incoming: [TodoItem]) {
         let pendingTodoIDs = Set(state.outbox.filter { $0.kind != .noteSave }.map(\.entityID))
         let incomingSharedIDs = Set(incoming.filter { !$0.isLocalScope }.map(\.id))

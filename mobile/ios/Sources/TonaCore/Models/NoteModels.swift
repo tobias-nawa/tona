@@ -172,6 +172,14 @@ public struct SearchHit: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var isLocalScope: Bool {
         scope?.lowercased() == "local"
     }
+
+    public func matches(kind targetKind: String, src targetSrc: String) -> Bool {
+        guard kind == targetKind else { return false }
+        if kind == "note" {
+            return NotePage.stripLineFragment(src) == NotePage.stripLineFragment(targetSrc)
+        }
+        return src == targetSrc
+    }
 }
 
 public struct AudioTranscript: Codable, Equatable, Sendable {
