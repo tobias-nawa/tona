@@ -12,6 +12,7 @@
 #include <string>
 
 #include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/dflash_validate.h"
 #include "backends/hip/platform/cu_mask.h"
 #include "backends/hip/platform/gtt.h"
 #include "backends/hip/platform/hip_device.h"
@@ -139,8 +140,11 @@ Mega::Mega(const ModelBase& m, MegaOptions opt)
 void Mega::check_shapes() const {
     if (mtp_ && !mega_route_shape_ok(mtp_->n_expert, mtp_->n_used, BMAX, UMAX))
         throw std::runtime_error("gpu::Mega: the MTP experts do not fit UMAX or the LDS of the routing");
-    if (drafter_ && feat_layers_ != drafter_->get_int_array("dflash.target_layers"))
-        throw std::runtime_error("gpu::Mega: feat_layers do not match the drafter");
+    if (drafter_) {
+        check_dflash_flags(*drafter_);
+        if (feat_layers_ != drafter_->get_int_array("dflash.target_layers"))
+            throw std::runtime_error("gpu::Mega: feat_layers do not match the drafter");
+    }
     if (mtp_ && mtp_->rope_base != h_.rope_base && rope::yarn_active(h_.rope_base).factor > 1.0)
         throw std::runtime_error(
             "gpu::Mega: the MTP head has another RoPE base than the model, the YaRN table is shared");

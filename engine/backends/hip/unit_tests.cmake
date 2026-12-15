@@ -41,5 +41,6 @@ tona_unit_test(granite_docling_hip_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/
 tona_unit_test(hip_scoped_handle SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hip_scoped_handle.cpp)
 tona_unit_test(inkling_vram_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_inkling_vram_plan.cpp)
 tona_unit_test(hip_shape_checks SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hip_shape_checks.cpp LIBS tona_model)
+tona_unit_test(hip_dflash_validate SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hip_dflash_validate.cpp LIBS tona_model)
 tona_unit_test(mega_invariants SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mega_invariants.cpp)
 tona_unit_test(hip_vision_attn_tile SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hip_vision_attn_tile.cpp)

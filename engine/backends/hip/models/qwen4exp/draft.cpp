@@ -6,11 +6,14 @@
 #include <string_view>
 
 #include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/dflash_validate.h"
 #include "backends/hip/models/qwen4exp/program.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
 
 namespace tona::gpu {
+
+static_assert(kDflashMaxCells == MAX_CELLS, "dflash_validate.h kDflashMaxCells must match MAX_CELLS");
 
 namespace {
 
@@ -27,23 +30,22 @@ const TensorInfo& block_tensor(const Gguf& G, int l, const char* name) {
 }  // namespace
 
 Qwen4ExpProgram::DraftDims Qwen4ExpProgram::draft_dims(const Gguf& G) {
+    const DflashTargetSpec spec{
+        .target_d = dm_.d,
+        .target_n_layer = static_cast<int>(h_.n_layer),
+        .max_ctx = g_.max_ctx_,
+        .allow_lilicorr = false,
+        .allow_extra_quants = false,
+        .allow_scales = false,
+        .allow_sinks = false,
+    };
+    const ValidatedDflashDims V = validate_dflash_program(G, spec, g_.feat_layers_);
     DraftDims D{};
-    D.nh = (int)G.get_uint("dflash.attention.head_count"), D.nkv = (int)G.get_uint("dflash.attention.head_count_kv");
-    D.hd = (int)G.get_uint("dflash.attention.key_length"), D.ff = (int)G.get_uint("dflash.feed_forward_length");
-    D.layers = (int)G.get_uint("dflash.block_count"), D.group = (int)G.get_uint("dflash.conv_group_size");
-    D.swa = G.has("dflash.attention.sliding_window") ? (int)G.get_uint("dflash.attention.sliding_window") : 0;
+    D.nh = V.nh, D.nkv = V.nkv, D.hd = V.hd, D.ff = V.ff, D.layers = V.layers, D.group = V.group;
+    D.swa = V.swa, D.ring = V.ring, D.p4 = V.p4, D.qd = V.qd, D.kvd = V.kvd;
+    D.eps = V.eps, D.base = V.base;
     g_.dswa_ = D.swa;
-    g_.drank_ = (int)G.get_uint("dflash.selector_rank");
-    D.eps = (float)G.get_float("dflash.attention.layer_norm_rms_epsilon");
-    D.base = (float)G.get_float("dflash.rope.freq_base");
-    if (D.hd != 128 || G.get_uint("dflash.conv_kernel_size") != 2 ||
-        (int)G.get_uint("dflash.embedding_length") != dm_.d ||
-        (D.swa > 0 ? D.swa + MEGA_BMAX : g_.max_ctx_) > MAX_CELLS - 512)
-        throw std::runtime_error("gpu::Mega: the drafter does not match the fixed kernel assumptions");
-    D.qd = D.nh * D.hd, D.kvd = D.nkv * D.hd, D.p4 = 4 * (dm_.d / D.group);
-    // KV of the drafter as a ring: it sees only the window (2,048) plus the block; with 2 * BMAX buffers the block
-    // overwrites no position that is still in the window
-    D.ring = D.swa > 0 ? (int)std::min<int64_t>(D.swa + 2 * MEGA_BMAX, g_.max_ctx_) : (int)g_.max_ctx_;
+    g_.drank_ = V.rank;
     // TONA_ATTN=old: old drafter attention; split-K needs head dim 128
     const char* mode = env::text("TONA_ATTN");
     D.attn_old = (mode && std::string_view(mode) == "old") || D.hd != 128;
