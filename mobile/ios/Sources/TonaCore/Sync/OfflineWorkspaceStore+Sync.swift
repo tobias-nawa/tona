@@ -351,10 +351,12 @@ extension OfflineWorkspaceStore {
         state.notes = state.notes.filter { path, note in
             (!note.isLocalScope && !note.isDeleted) || pendingNotePaths.contains(path)
         }
+        let localScopePaths = Set(delta.notes.filter(\.isLocalScope).map { NotePage.stripLineFragment($0.path) })
         for droppedPath in previousNotePaths.subtracting(state.notes.keys) {
-            evictNoteArtifacts(path: droppedPath)
+            evictNoteArtifacts(path: droppedPath, keepDrafts: !localScopePaths.contains(droppedPath))
         }
         pruneResetOrphanedDiagnostics(
+            localScopeNotePaths: localScopePaths,
             pendingTodoIDs: pendingTodoIDs,
             evictedTodoIDs: evictedTodoIDs,
             keepPendingTodoUpsert: keepPendingTodoUpsert
@@ -382,6 +384,7 @@ extension OfflineWorkspaceStore {
     }
 
     private func pruneResetOrphanedDiagnostics(
+        localScopeNotePaths: Set<String>,
         pendingTodoIDs: Set<String>,
         evictedTodoIDs: Set<String>,
         keepPendingTodoUpsert: Bool
@@ -393,6 +396,9 @@ extension OfflineWorkspaceStore {
 
         state.rejectedOps.removeAll { op in
             if op.kind == .noteSave {
+                let path = NotePage.stripLineFragment(op.entityID)
+                // A draft of a note that vanished from the server is the only copy of the offline edit.
+                if op.draftText != nil { return localScopeNotePaths.contains(path) }
                 return !survivingNotePaths.contains(NotePage.stripLineFragment(op.entityID))
             }
             if evictedTodoIDs.contains(op.entityID) {

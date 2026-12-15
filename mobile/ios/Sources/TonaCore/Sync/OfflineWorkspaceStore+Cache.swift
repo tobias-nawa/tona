@@ -89,7 +89,7 @@ extension OfflineWorkspaceStore {
         guard matchesStoreGeneration(expectedStoreGeneration) else { return false }
         let cleanPath = NotePage.stripLineFragment(page.path)
         if page.isLocalScope {
-            evictNoteArtifacts(path: cleanPath)
+            evictNoteArtifacts(path: cleanPath, keepDrafts: false)
             syncMutationGeneration &+= 1
             scheduleCoalescedPersist()
             return false
@@ -206,7 +206,8 @@ extension OfflineWorkspaceStore {
     ) throws {
         ensureLoaded()
         guard matchesStoreGeneration(expectedStoreGeneration) else { return }
-        evictNoteArtifacts(path: path)
+        // Only the local-scope exclusion path calls this, so a draft of the now desktop-only note goes too.
+        evictNoteArtifacts(path: path, keepDrafts: false)
         syncMutationGeneration &+= 1
         scheduleCoalescedPersist()
     }
@@ -221,7 +222,7 @@ extension OfflineWorkspaceStore {
         let hasQueued = state.outbox.contains { $0.kind == .noteSave && NotePage.stripLineFragment($0.entityID) == cleanPath }
         let hasDraft = state.rejectedOps.contains { $0.kind == .noteSave && NotePage.stripLineFragment($0.entityID) == cleanPath }
         guard !hasQueued, !hasDraft, matchesStoreGeneration(expectedStoreGeneration) else { return false }
-        evictNoteArtifacts(path: cleanPath)
+        evictNoteArtifacts(path: cleanPath, keepDrafts: true)
         syncMutationGeneration &+= 1
         scheduleCoalescedPersist()
         return true
@@ -263,7 +264,10 @@ extension OfflineWorkspaceStore {
         state.canvasWidgets = state.canvasWidgets.filter { visibleIDs.contains($0.key) && !staleIDs.contains($0.key) }
     }
 
-    internal func evictNoteArtifacts(path: String) {
+    /// `keepDrafts` is true when the note is gone on the server: a rejected `note.save` draft is then the only copy
+    /// of the user's offline edit. It is false when the note became local-scope (desktop-only), whose text must
+    /// not stay on the phone.
+    internal func evictNoteArtifacts(path: String, keepDrafts: Bool) {
         let cleanPath = NotePage.stripLineFragment(path)
         state.notes.removeValue(forKey: cleanPath)
         state.conflictNotices.removeAll {
@@ -272,6 +276,7 @@ extension OfflineWorkspaceStore {
         }
         state.rejectedOps.removeAll {
             $0.kind == .noteSave && NotePage.stripLineFragment($0.entityID) == cleanPath
+                && !(keepDrafts && $0.draftText != nil)
         }
     }
 
@@ -329,15 +334,16 @@ extension OfflineWorkspaceStore {
                 .map(\.path)
         )
         let removedPaths = state.notes.keys.filter { !pendingPaths.contains($0) && !incomingSharedPaths.contains($0) }
+        let localScopePaths = Set(incoming.filter(\.isLocalScope).map(\.path))
         for path in removedPaths {
-            evictNoteArtifacts(path: path)
+            evictNoteArtifacts(path: path, keepDrafts: !localScopePaths.contains(path))
         }
         mergeRemoteNotes(incoming)
         let droppedPaths = state.notes.compactMap { path, note -> String? in
             ((!note.isLocalScope && !note.isDeleted) || pendingPaths.contains(path)) ? nil : path
         }
         for path in droppedPaths {
-            evictNoteArtifacts(path: path)
+            evictNoteArtifacts(path: path, keepDrafts: !localScopePaths.contains(path))
         }
     }
 
@@ -413,13 +419,13 @@ extension OfflineWorkspaceStore {
 
     private func mergeSingleRemoteNote(_ remote: CachedNote, pendingPaths: Set<String>) {
         if remote.isLocalScope {
-            evictNoteArtifacts(path: remote.path)
+            evictNoteArtifacts(path: remote.path, keepDrafts: false)
             return
         }
         let hasPending = pendingPaths.contains(remote.path)
         if remote.isDeleted {
             if !hasPending {
-                evictNoteArtifacts(path: remote.path)
+                evictNoteArtifacts(path: remote.path, keepDrafts: true)
             }
             return
         }
