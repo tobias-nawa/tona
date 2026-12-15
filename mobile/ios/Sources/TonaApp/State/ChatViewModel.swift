@@ -165,8 +165,9 @@ public final class ChatViewModel: ObservableObject {
 
     private func isCurrentSelection(_ generation: UInt64) -> Bool { selectionGeneration == generation }
 
-    private func updateChatMeta(_ chat: ChatDetail) {
-        if let idx = chats.firstIndex(where: { $0.id == chat.id }) { chats[idx] = chat.meta }
+    private func updateChatMeta(_ chat: ChatDetail?) {
+        guard let chat else { return }
+        chats = ChatSelectionPolicy.upsertChatMeta(chat.meta, into: chats)
     }
 
     private func applyModels(_ modelList: [ModelInfo]) {
@@ -260,6 +261,7 @@ public final class ChatViewModel: ObservableObject {
         let cachedWidgets = await offlineStore.cachedCanvasWidgets(chatID: id)
         guard generation == selectionGeneration else { return }
         activeChat = cachedDetail
+        updateChatMeta(cachedDetail)
         widgets = cachedWidgets
         isDrawerOpen = false
     }
@@ -362,7 +364,7 @@ public final class ChatViewModel: ObservableObject {
             if let existing = activeChat {
                 current = existing
             } else {
-                let title = trimmed.count > 40 ? String(trimmed.prefix(39)) + "\u{2026}" : trimmed
+                let title = ChatDetail.derivedTitle(from: trimmed)
                 let created = try await client.createChat(title: title)
                 guard !Task.isCancelled, generation == selectionGeneration, activeChat == nil else { return }
                 current = created
@@ -474,9 +476,7 @@ public final class ChatViewModel: ObservableObject {
                 try? await offlineStore.evictChat(id: meta.id, expectedStoreGeneration: storeGeneration)
                 return
             }
-            if let idx = chats.firstIndex(where: { $0.id == meta.id }) {
-                chats[idx] = meta
-            }
+            chats = ChatSelectionPolicy.upsertChatMeta(meta, into: chats)
         case let .delta(text, _):
             streamBuffer.append(text)
         case let .done(message):
