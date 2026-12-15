@@ -62,7 +62,11 @@ func extractPPTXSlide(a *safeArchive, sl numberedPart, num, limit int) (string, 
 	writeCappedUTF8(&sb, []byte(text), limit)
 	const notesHeader = "\n\nSpeaker Notes:\n"
 	if notesRem := limit - sb.Len() - len(notesHeader); notesRem > 0 {
-		if notes := readSlideNotes(a, sl, notesRem); notes != "" {
+		notes, err := readSlideNotes(a, sl, notesRem)
+		if err != nil {
+			return "", err
+		}
+		if notes != "" {
 			writeCappedUTF8(&sb, []byte(notesHeader), limit)
 			writeCappedUTF8(&sb, []byte(notes), limit)
 		}
@@ -90,34 +94,68 @@ func findNumberedParts(names []string, prefix, suffix string) []numberedPart {
 	return out
 }
 
-func readSlideNotes(a *safeArchive, sl numberedPart, limit int) string {
+// maxSlideRels caps the number of Relationship elements inspected per slide .rels file.
+const maxSlideRels = 256
+
+func readSlideNotes(a *safeArchive, sl numberedPart, limit int) (string, error) {
 	relPath := path.Join("ppt/slides/_rels", path.Base(sl.name)+".rels")
 	if a.has(relPath) {
-		if relBytes, err := a.readPart(relPath); err == nil {
-			if target := findNotesTarget(relBytes); target != "" {
-				resolved := resolveZipRel(sl.name, target)
-				if nb, err := a.readPart(resolved); err == nil {
-					if txt, err := parseDrawingMLTextLimit(nb, limit); err == nil {
-						return txt
-					}
-				}
-			}
+		txt, err := readSlideNotesFromRel(a, sl, relPath, limit)
+		if err != nil || txt != "" {
+			return txt, err
 		}
 	}
 	fallback := fmt.Sprintf("ppt/notesSlides/notesSlide%d.xml", sl.num)
-	if a.has(fallback) {
-		if nb, err := a.readPart(fallback); err == nil {
-			if txt, err := parseDrawingMLTextLimit(nb, limit); err == nil {
-				return txt
-			}
-		}
+	if !a.has(fallback) {
+		return "", nil
 	}
-	return ""
+	nb, err := a.readPart(fallback)
+	if err != nil {
+		if isHardZipErr(err) {
+			return "", err
+		}
+		return "", nil
+	}
+	txt, err := parseDrawingMLTextLimit(nb, limit)
+	if err != nil {
+		return "", nil
+	}
+	return txt, nil
+}
+
+func readSlideNotesFromRel(a *safeArchive, sl numberedPart, relPath string, limit int) (string, error) {
+	relBytes, err := a.readPart(relPath)
+	if err != nil {
+		if isHardZipErr(err) {
+			return "", err
+		}
+		return "", nil
+	}
+	target := findNotesTarget(relBytes)
+	if target == "" {
+		return "", nil
+	}
+	resolved := resolveZipRel(sl.name, target)
+	if !a.has(resolved) {
+		return "", nil
+	}
+	nb, err := a.readPart(resolved)
+	if err != nil {
+		if isHardZipErr(err) {
+			return "", err
+		}
+		return "", nil
+	}
+	txt, err := parseDrawingMLTextLimit(nb, limit)
+	if err != nil {
+		return "", nil
+	}
+	return txt, nil
 }
 
 func findNotesTarget(relBytes []byte) string {
 	x := newSafeXML(relBytes)
-	for {
+	for seen := 0; seen < maxSlideRels; {
 		tok, err := x.next()
 		if err != nil {
 			return ""
@@ -126,10 +164,12 @@ func findNotesTarget(relBytes []byte) string {
 		if !ok || se.Name.Local != "Relationship" {
 			continue
 		}
+		seen++
 		if strings.Contains(strings.ToLower(xmlAttr(se, "Type")), "notesslide") {
 			return xmlAttr(se, "Target")
 		}
 	}
+	return ""
 }
 
 type drawingMLParser struct {

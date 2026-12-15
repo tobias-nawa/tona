@@ -125,7 +125,9 @@ func runRender(data []byte, page, maxDim int, deadline time.Time, out, errOut io
 }
 
 func writeJSON(v any, out, errOut io.Writer) int {
-	if err := json.NewEncoder(out).Encode(v); err != nil {
+	enc := json.NewEncoder(out)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
 		fmt.Fprintf(errOut, "tona-parse: %v\n", err)
 		return exitFailed
 	}

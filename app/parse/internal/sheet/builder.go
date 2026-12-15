@@ -25,7 +25,7 @@ func (b *builder) add(cells []string, times int) error {
 	if err := b.budget.Cells(n); err != nil {
 		return err
 	}
-	size := 0
+	rawSize, jsonSize := 0, 0
 	for i, c := range cells {
 		// Check remaining text budget before cloning an oversized cell so a wide row cannot spike memory.
 		if len(c) > doc.MaxCellBytes && b.budget.TextRemaining() < doc.MaxCellBytes-3 {
@@ -34,17 +34,19 @@ func (b *builder) add(cells []string, times int) error {
 		var cut bool
 		cells[i], cut = doc.Clip(c)
 		b.clipped = b.clipped || cut
-		if err := b.budget.Text(len(cells[i])); err != nil {
+		escLen := doc.JSONEscapedLen(cells[i])
+		if err := b.budget.TextBytes(len(cells[i]), escLen); err != nil {
 			return err
 		}
-		size += len(cells[i])
+		rawSize += len(cells[i])
+		jsonSize += escLen
 	}
 	b.rows = append(b.rows, append([]string(nil), cells...))
 	for times--; times > 0; times-- {
 		if err := b.budget.Cells(n); err != nil {
 			return err
 		}
-		if err := b.budget.Text(size); err != nil {
+		if err := b.budget.TextBytes(rawSize, jsonSize); err != nil {
 			return err
 		}
 		b.rows = append(b.rows, append([]string(nil), cells...))

@@ -15,9 +15,22 @@ import (
 const (
 	// MaxInput is the largest file tona-parse reads (the Sources upload cap of tona-app).
 	MaxInput = 50 << 20
-	// MaxText is the most text bytes one result carries; JSON adds escapes, so the read cap of the client
-	// is never reached by a valid result.
+	// MaxText is the most text bytes one result carries; JSON escapes and framing are tracked
+	// separately against MaxJSONBytes so valid results stay below the client read cap.
 	MaxText = 12 << 20
+	// MaxJSONBytes caps total estimated serialized JSON output across text, positioned words,
+	// scanned page images, and structural framing so tona-parse stays safely below parseclient's
+	// 16 MiB read limit (leaving 1 MiB for envelope metadata and warnings).
+	MaxJSONBytes = 15 << 20
+	// MaxPages caps total pages emitted in one result, matching parseclient's maxPages limit.
+	MaxPages = 200_000
+	// PageJSONOverhead upper-bounds the JSON framing bytes of one Page entry excluding its text,
+	// words, and base64 image payload.
+	PageJSONOverhead = 168
+	// CellJSONOverhead upper-bounds per-cell and amortized per-row JSON framing (`"",` plus `[],`).
+	CellJSONOverhead = 5
+	// SheetJSONOverhead upper-bounds the JSON framing bytes of one Sheet entry excluding name and rows.
+	SheetJSONOverhead = 48
 	// MaxPageImageBytes caps one rendered or extracted scanned PDF page image (raw bytes before base64).
 	MaxPageImageBytes = 2 << 20
 	// MaxImageBytes caps total raw scanned-page image bytes across one PDF result (base64 stays within the 16 MiB client cap).
@@ -107,41 +120,82 @@ type Sheet struct {
 // ErrBudget is returned by a Budget that has run out; the caller keeps what it has and sets Truncated.
 var ErrBudget = errors.New("size limit reached")
 
-// Budget counts the text bytes, words, word JSON bytes, cells and scanned page image bytes of one run.
+// Budget counts the text bytes, cells, words, word JSON bytes, scanned page image bytes, and
+// shared estimated serialized JSON bytes of one run.
 type Budget struct {
-	text, cells, words, wordBytes, images int
+	text, cells, words, wordBytes, images, jsonBytes int
 }
 
-// Text charges n bytes of text.
-func (b *Budget) Text(n int) error {
-	b.text += n
-	if b.text > MaxText {
+// JSONRemaining reports how many estimated serialized JSON bytes remain before MaxJSONBytes is exceeded.
+func (b *Budget) JSONRemaining() int {
+	return max(0, MaxJSONBytes-b.jsonBytes)
+}
+
+func (b *Budget) chargeJSON(n int) error {
+	if n < 0 || n > MaxJSONBytes-b.jsonBytes {
 		return ErrBudget
 	}
+	b.jsonBytes += n
 	return nil
 }
 
-// TextRemaining reports how many text bytes remain before MaxText is exceeded.
-func (b *Budget) TextRemaining() int {
-	return max(0, MaxText-b.text)
+// Text charges n bytes of text (assuming 1:1 JSON encoding).
+// Prefer TextString, Page, or TextBytes when charging actual string content.
+func (b *Budget) Text(n int) error {
+	return b.TextBytes(n, n)
 }
 
-// Cells charges n cells.
-func (b *Budget) Cells(n int) error {
-	b.cells += n
-	if b.cells > MaxCells {
+// TextBytes charges rawLen UTF-8 text bytes against MaxText and jsonLen serialized bytes against MaxJSONBytes.
+func (b *Budget) TextBytes(rawLen, jsonLen int) error {
+	if rawLen < 0 || jsonLen < 0 || rawLen > MaxText-b.text || jsonLen > MaxJSONBytes-b.jsonBytes {
 		return ErrBudget
 	}
+	b.text += rawLen
+	b.jsonBytes += jsonLen
+	return nil
+}
+
+// TextString charges s against both MaxText (UTF-8 length) and MaxJSONBytes (JSON-escaped length).
+func (b *Budget) TextString(s string) error {
+	return b.TextBytes(len(s), jsonEscapedLen(s))
+}
+
+// Page charges one Page entry's text and JSON framing overhead against MaxText and MaxJSONBytes.
+func (b *Budget) Page(text string) error {
+	return b.TextBytes(len(text), PageJSONOverhead+jsonEscapedLen(text))
+}
+
+// Sheet charges one Sheet entry's name and JSON framing overhead against MaxJSONBytes.
+func (b *Budget) Sheet(name string) error {
+	return b.chargeJSON(SheetJSONOverhead + jsonEscapedLen(name))
+}
+
+// TextRemaining reports how many text bytes remain before MaxText or MaxJSONBytes is exceeded.
+func (b *Budget) TextRemaining() int {
+	return min(max(0, MaxText-b.text), b.JSONRemaining())
+}
+
+// Cells charges n cells and their JSON framing overhead.
+func (b *Budget) Cells(n int) error {
+	if n < 0 || n > MaxCells-b.cells {
+		return ErrBudget
+	}
+	if n > (MaxJSONBytes-b.jsonBytes)/CellJSONOverhead {
+		return ErrBudget
+	}
+	b.cells += n
+	b.jsonBytes += n * CellJSONOverhead
 	return nil
 }
 
 // Words charges count positioned words and bytes of serialized word JSON.
 func (b *Budget) Words(count, bytes int) error {
-	if count < 0 || bytes < 0 || count > MaxWords-b.words || bytes > MaxWordBytes-b.wordBytes {
+	if count < 0 || bytes < 0 || count > MaxWords-b.words || bytes > MaxWordBytes-b.wordBytes || bytes > MaxJSONBytes-b.jsonBytes {
 		return ErrBudget
 	}
 	b.words += count
 	b.wordBytes += bytes
+	b.jsonBytes += bytes
 	return nil
 }
 
@@ -150,9 +204,9 @@ func (b *Budget) WordsRemaining() int {
 	return max(0, MaxWords-b.words)
 }
 
-// WordBytesRemaining reports how many serialized word JSON bytes remain before MaxWordBytes is exceeded.
+// WordBytesRemaining reports how many serialized word JSON bytes remain before MaxWordBytes or MaxJSONBytes is exceeded.
 func (b *Budget) WordBytesRemaining() int {
-	return max(0, MaxWordBytes-b.wordBytes)
+	return min(max(0, MaxWordBytes-b.wordBytes), b.JSONRemaining())
 }
 
 // WordJSONBytes returns an upper bound on the JSON-encoded size of w in a JSON array,
@@ -213,18 +267,38 @@ func jsonFloatLen(v float64) int {
 	return len(strconv.AppendFloat(buf[:0], v, fmtByte, -1, 64))
 }
 
-// Image charges n raw image bytes for a scanned page.
+// JSONEscapedLen returns an upper bound on the JSON-encoded byte length of s (excluding surrounding quotes).
+func JSONEscapedLen(s string) int {
+	return jsonEscapedLen(s)
+}
+
+// Base64Len returns the exact standard base64-encoded byte length of n raw bytes.
+func Base64Len(n int) int {
+	if n <= 0 {
+		return 0
+	}
+	return 4 * ((n + 2) / 3)
+}
+
+// Image charges n raw image bytes and their base64-encoded JSON bytes for a scanned page.
 func (b *Budget) Image(n int) error {
-	if n > MaxPageImageBytes || b.images+n > MaxImageBytes {
+	if n < 0 || n > MaxPageImageBytes || n > MaxImageBytes-b.images {
+		return ErrBudget
+	}
+	b64 := Base64Len(n)
+	if b64 > MaxJSONBytes-b.jsonBytes {
 		return ErrBudget
 	}
 	b.images += n
+	b.jsonBytes += b64
 	return nil
 }
 
-// ImagesRemaining reports how many raw scanned-page image bytes remain before MaxImageBytes is exceeded.
+// ImagesRemaining reports how many raw scanned-page image bytes remain before MaxImageBytes or MaxJSONBytes is exceeded.
 func (b *Budget) ImagesRemaining() int {
-	return max(0, MaxImageBytes-b.images)
+	rawRem := max(0, MaxImageBytes-b.images)
+	jsonRawRem := (b.JSONRemaining() / 4) * 3
+	return min(rawRem, jsonRawRem)
 }
 
 // Clip shortens s to MaxCellBytes at a rune boundary and reports whether it did.
