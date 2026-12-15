@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "backends/hip/kernels/mega_invariants.h"
+#include "backends/hip/models/kolibri1/shape_check.h"
+#include "backends/hip/models/ministral3/shape_check.h"
 #include "backends/hip/models/nemotron_h/shape_check.h"
 #include "backends/hip/models/qwen35moe/shape_check.h"
 #include "backends/hip/models/qwen4exp/shape_check.h"
@@ -186,7 +188,9 @@ void test_nemotron_h_per_layer_alignment() {
     mixed[1].expert_ff = 0;
     EXPECT(!nemotron_h_latent_shapes_ok(4096, 1024, 5376, mixed, 496));
 
-    // Unaligned or zero shexp_ff, d, and latent must be rejected.
+    // Unaligned or zero shexp_ff, d, and latent must be rejected (latent == 0 would dereference null latent_down/up).
+    EXPECT(!nemotron_h_latent_shapes_ok(4096, 0, 5376, stock, 496));
+    EXPECT(!nemotron_h_latent_shapes_ok(4096, 0, 5376, {}, 0));
     EXPECT(!nemotron_h_latent_shapes_ok(4096, 1024, 0, stock, 496));
     EXPECT(!nemotron_h_latent_shapes_ok(4096, 1024, 5360, stock, 496));
     EXPECT(!nemotron_h_latent_shapes_ok(0, 1024, 5376, stock, 496));
@@ -200,6 +204,122 @@ void test_nemotron_h_per_layer_alignment() {
     mixed = stock;
     mixed[2].n_expert = 513;
     EXPECT(!nemotron_h_latent_shapes_ok(4096, 1024, 5376, mixed, 513));
+}
+
+void test_prefill_carve_moe_latent() {
+    using tona::gpu::moe_carve_elems;
+    using tona::gpu::MoeCarveDims;
+
+    // Non-latent MoE (lat == 0): classic sizing unchanged.
+    const auto plain = moe_carve_elems(MoeCarveDims{2560, 512, 512, 8, 256, 0}, 64);
+    EXPECT(plain.xg == 64ULL * 8 * 2560);
+    EXPECT(plain.G == 64ULL * 8 * 512);
+    EXPECT(plain.A16 == 64ULL * 8 * 512);
+    EXPECT(plain.O == 64ULL * 8 * 2560);
+
+    // Stock Bolt (lat = 1024 <= d = 4096 and lat <= ne * ff = 9 * 1536): d and ne * ff dominate.
+    const auto bolt = moe_carve_elems(MoeCarveDims{4096, 1536, 5376, 9, 512, 1024}, 32);
+    EXPECT(bolt.xg == 32ULL * 9 * 4096);
+    EXPECT(bolt.G == 32ULL * 9 * 1536);
+    EXPECT(bolt.A16 == 32ULL * 9 * 1536);
+    EXPECT(bolt.O == 32ULL * 9 * 4096);
+
+    // Wide latent with lat > ne * ff (lat = 2048, ne = 2, ff = 256 => ne * ff = 512): G and A16 must fit C * lat.
+    const auto lat_gt_neff = moe_carve_elems(MoeCarveDims{4096, 256, 512, 2, 128, 2048}, 16);
+    EXPECT(lat_gt_neff.G == 16ULL * 2048);
+    EXPECT(lat_gt_neff.A16 == 16ULL * 2048);
+    EXPECT(lat_gt_neff.xg == 16ULL * 2 * 4096);
+    EXPECT(lat_gt_neff.O == 16ULL * 2 * 4096);
+
+    // Latent wider than d AND ne * ff (d = 512, ne = 2, ff = 128, lat = 1024): xg/O fit C*ne*lat, G/A16 fit C*lat.
+    const auto lat_gt_d = moe_carve_elems(MoeCarveDims{512, 128, 256, 2, 64, 1024}, 8);
+    EXPECT(lat_gt_d.xg == 8ULL * 2 * 1024);
+    EXPECT(lat_gt_d.O == 8ULL * 2 * 1024);
+    EXPECT(lat_gt_d.G == 8ULL * 1024);
+    EXPECT(lat_gt_d.A16 == 8ULL * 1024);
+}
+
+void test_kolibri1_uses_iq_extra_all_tensors() {
+    using tona::gpu::kolibri1_uses_iq_extra;
+
+    auto mk = [](const char* name, uint32_t type) {
+        tona::TensorInfo t{};
+        t.name = name;
+        t.type = type;
+        return t;
+    };
+
+    // Base types only across attention, dense FFN, routed experts, and LM head.
+    const std::vector<tona::TensorInfo> base = {
+        mk("token_embd.weight", 8),           mk("blk.0.attn_q.weight", 12), mk("blk.0.ffn_gate.weight", 14),
+        mk("blk.2.ffn_gate_exps.weight", 12), mk("output.weight", 14),
+    };
+    EXPECT(!kolibri1_uses_iq_extra(base));
+
+    // Any ExtraQuants::kKolibri type {16, 17, 19, 29} on a non-expert tensor must select kolibri1_iq_kernels().
+    for (uint32_t iq : {16u, 17u, 19u, 29u}) {
+        auto attn = base;
+        attn[1].type = iq;
+        EXPECT(kolibri1_uses_iq_extra(attn));
+
+        auto dense = base;
+        dense[2].type = iq;
+        EXPECT(kolibri1_uses_iq_extra(dense));
+
+        auto head = base;
+        head[4].type = iq;
+        EXPECT(kolibri1_uses_iq_extra(head));
+    }
+}
+
+void test_ministral3_32_alignment() {
+    using tona::gpu::ministral3::m3_check_shapes;
+    tona::Mistral3Hparams base{};
+    base.n_layer = 40;
+    base.d = 5120;
+    base.d_ff = 16384;
+    base.n_head = 32;
+    base.n_head_kv = 8;
+    base.head_dim = 128;
+    base.n_rot = 128;
+    base.vocab = 131072;
+    m3_check_shapes(base);
+
+    for (uint32_t bad : {16u, 48u, 100u, 5100u}) {
+        auto h = base;
+        h.d = bad;
+        EXPECT(throws_runtime([&] { m3_check_shapes(h); }));
+
+        h = base;
+        h.d_ff = bad;
+        EXPECT(throws_runtime([&] { m3_check_shapes(h); }));
+    }
+    // n_head * head_dim = 2 * 12 = 24 (even head_dim <= 128, but not 32-aligned).
+    auto h = base;
+    h.n_head = 2;
+    h.n_head_kv = 2;
+    h.head_dim = 12;
+    h.n_rot = 12;
+    EXPECT(throws_runtime([&] { m3_check_shapes(h); }));
+}
+
+void test_inkling_f16_alignment_parity() {
+    using tona::gpu::inkling::inkling_mat_aligned;
+    using tona::gpu::inkling::inkling_small_gemm_type_ok;
+
+    // F32 (0), F16 (1), and BF16 (30) run via small_gemm for any positive row length, including non-32-aligned dims.
+    for (uint32_t ft : {0u, 1u, 30u}) {
+        EXPECT(inkling_small_gemm_type_ok(ft));
+        EXPECT(!inkling_mat_aligned(ft, 0));
+        EXPECT(!inkling_mat_aligned(ft, -32));
+        for (int64_t len : {1, 8, 16, 24, 32, 48, 64, 2304}) EXPECT(inkling_mat_aligned(ft, len));
+    }
+    // Quantized formats require positive multiples of 32.
+    for (uint32_t qt : {8u, 12u, 13u, 14u, 16u, 17u, 18u, 19u, 20u, 21u, 22u, 23u, 42u}) {
+        EXPECT(!inkling_small_gemm_type_ok(qt));
+        for (int64_t bad : {0, 1, 16, 24, 31, 48}) EXPECT(!inkling_mat_aligned(qt, bad));
+        for (int64_t ok : {32, 64, 256, 2304}) EXPECT(inkling_mat_aligned(qt, ok));
+    }
 }
 
 void test_upload_q8_0_dims() {
@@ -225,6 +345,10 @@ int main() {
         test_qwen4exp_alignment();
         test_qwen35moe_alignment();
         test_nemotron_h_per_layer_alignment();
+        test_prefill_carve_moe_latent();
+        test_kolibri1_uses_iq_extra_all_tensors();
+        test_ministral3_32_alignment();
+        test_inkling_f16_alignment_parity();
         test_upload_q8_0_dims();
     });
 }

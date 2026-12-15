@@ -213,6 +213,64 @@ inline bool mega_upload_q8_0_dims_ok(const std::vector<uint64_t>& dims) {
     return true;
 }
 
+struct MoeCarveDims {
+    int d = 0;
+    int ff = 0;
+    int sff = 0;
+    int ne = 0;
+    int max_e = 0;
+    int lat = 0;
+};
+
+struct MoeCarveElems {
+    size_t rl = 0;
+    size_t sel = 0;
+    size_t sw = 0;
+    size_t rowmap = 0;
+    size_t xg = 0;
+    size_t G = 0;
+    size_t U = 0;
+    size_t A16 = 0;
+    size_t O = 0;
+    size_t sg = 0;
+    size_t su = 0;
+    size_t sa16 = 0;
+    size_t sho = 0;
+    size_t shi = 0;
+};
+
+// Element counts carved for one MoE prefill chunk of C tokens (carve_moe in runtime/prefill_plan.cpp).
+// Latent MoE (nemotron_h) stages lat_down(x) into b.G (float) and b.A16 (f16) for C * lat elements, and scatters
+// expert inputs/outputs of width lat into b.xg (f16) and b.O (float) for C * ne * lat elements, so sizing with
+// std::max prevents overflow even when lat > ne * ff or lat > d.
+inline MoeCarveElems moe_carve_elems(const MoeCarveDims& D, int C) {
+    const size_t c = static_cast<size_t>(std::max(0, C));
+    const size_t d = static_cast<size_t>(std::max(0, D.d));
+    const size_t ff = static_cast<size_t>(std::max(0, D.ff));
+    const size_t sff = static_cast<size_t>(std::max(0, D.sff));
+    const size_t ne = static_cast<size_t>(std::max(0, D.ne));
+    const size_t max_e = static_cast<size_t>(std::max(0, D.max_e));
+    const size_t lat = static_cast<size_t>(std::max(0, D.lat));
+    const size_t exp_w = std::max(d, lat);
+    const size_t ff_or_lat = std::max(c * ne * ff, c * lat);
+    return {
+        c * max_e,
+        c * ne,
+        c * ne,
+        c * ne,
+        std::max(c * ne * exp_w, c * lat),
+        ff_or_lat,
+        c * ne * ff,
+        ff_or_lat,
+        c * ne * exp_w,
+        c * sff,
+        c * sff,
+        c * sff,
+        c * d,
+        c,
+    };
+}
+
 }  // namespace tona::gpu
 
 #undef TONA_MEGA_HD

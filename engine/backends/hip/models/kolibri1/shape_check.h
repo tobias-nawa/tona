@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <climits>
 #include <cstdint>
+#include <vector>
 
 #include "backends/hip/kernels/mega_invariants.h"
 #include "backends/hip/runtime/mega_mailbox_fwd.h"
@@ -51,6 +52,19 @@ inline bool kolibri1_shapes_ok(const Kolibri1Hparams& h, uint32_t max_experts) {
 inline int64_t kolibri1_scores_stride(int64_t max_ctx, uint32_t pool_block) {
     if (max_ctx <= 0 || pool_block == 0) return std::max<int64_t>(max_ctx, 0);
     return std::max<int64_t>(max_ctx, max_ctx / static_cast<int64_t>(pool_block) + 1);
+}
+
+// ExtraQuants::kKolibri quant types (IQ2_XXS=16, IQ2_XS=17, IQ1_S=19, IQ1_M=29) requiring kolibri1_iq_kernels().
+inline constexpr bool kolibri1_is_iq_extra_type(uint32_t type) {
+    return type == 16 || type == 17 || type == 19 || type == 29;
+}
+
+// Scan every tensor in the GGUF (not only routed experts) so non-expert IQ1/IQ2 tensors select kolibri1_iq_kernels().
+inline bool kolibri1_uses_iq_extra(const std::vector<TensorInfo>& tensors) {
+    for (const TensorInfo& t : tensors) {
+        if (kolibri1_is_iq_extra_type(t.type)) return true;
+    }
+    return false;
 }
 
 }  // namespace tona::gpu

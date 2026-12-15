@@ -54,8 +54,12 @@ public:
     const float* forward(const int32_t* tokens, int nb) override {
         if (nb < 1 || nb > backend::BMAX) throw std::logic_error("HIP mistral3: pass width out of range");
         if (pos() + nb > max_ctx_) throw std::runtime_error("HIP mistral3: context length exceeded");
-        pending_.assign(tokens, tokens + nb);
+        if (!pending_.empty()) {
+            fw_->set_pos(static_cast<int64_t>(tokens_.size()));
+            pending_.clear();
+        }
         fw_->run(tokens, nb, nb, logits_.data());
+        pending_.assign(tokens, tokens + nb);
         stats_.launches += nb;
         return logits_.data();
     }
@@ -76,6 +80,10 @@ public:
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("HIP mistral3: context length exceeded");
+        if (!pending_.empty()) {
+            fw_->set_pos(static_cast<int64_t>(tokens_.size()));
+            pending_.clear();
+        }
         if (nll) nll->assign((size_t)n - 1, 0.0f);
         const int chunk = nll ? 64 : fw_->prefill_chunk();
         std::vector<float> buf;
@@ -105,6 +113,7 @@ public:
     const std::vector<int32_t>& tokens() const override { return tokens_; }
 
     void save_state() override {
+        if (!pending_.empty()) throw std::logic_error("HIP mistral3: save_state with uncommitted pass");
         has_saved_ = true;
         snap_tokens_ = tokens_;
     }

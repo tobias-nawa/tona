@@ -293,6 +293,23 @@ void test_shape_validation() {
     bad = h500;
     bad.n_rot = 63;
     EXPECT(throws_runtime([&] { gd::gd_check_shapes(bad); }));
+
+    // Non-32-aligned d, d_ff, or n_head * head_dim must fail at load time (gpu::matvec / gemm_q require % 32 == 0).
+    for (uint32_t unaligned : {16u, 48u, 100u, 2000u}) {
+        bad = h2b;
+        bad.d = unaligned;
+        EXPECT(throws_runtime([&] { gd::gd_check_shapes(bad); }));
+
+        bad = h2b;
+        bad.d_ff = unaligned;
+        EXPECT(throws_runtime([&] { gd::gd_check_shapes(bad); }));
+    }
+    bad = h500;
+    bad.n_head = 2;
+    bad.n_head_kv = 2;
+    bad.head_dim = 12;
+    bad.n_rot = 12;
+    EXPECT(throws_runtime([&] { gd::gd_check_shapes(bad); }));
 }
 
 }  // namespace
