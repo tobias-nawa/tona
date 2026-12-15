@@ -187,10 +187,18 @@ public final class AuthCoordinator: ObservableObject {
         }
     }
 
-    public func consumePendingPairingRequest() -> PendingPairingRequest? {
-        guard let request = pendingPairingRequest else { return nil }
-        pendingPairingRequest = nil
-        return request
+    public func consumePendingPairingRequest(matchingID id: String? = nil) -> PendingPairingRequest? {
+        var slot = PendingPairingSlot(pending: pendingPairingRequest)
+        let consumed = slot.consume(matchingID: id)
+        pendingPairingRequest = slot.pending
+        return consumed
+    }
+
+    public func confirmPendingPairingRequest(_ captured: PendingPairingRequest? = nil) -> PendingPairingRequest? {
+        var slot = PendingPairingSlot(pending: pendingPairingRequest)
+        let confirmed = slot.confirm(captured: captured)
+        pendingPairingRequest = slot.pending
+        return confirmed
     }
 
     public func cancelPendingPairing() {

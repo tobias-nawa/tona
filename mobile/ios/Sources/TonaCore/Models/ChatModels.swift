@@ -352,4 +352,19 @@ public enum ChatSelectionPolicy: Sendable {
         guard !message.isLocalScope else { return nil }
         return message.filteringLocalScope()
     }
+
+    /// Returns true when a non-streaming active chat should be evicted after a background sync
+    /// because it is absent from both the synced chat list and cached detail store.
+    public static func shouldEvictActiveChatAfterSync(
+        activeChatID: String?,
+        cachedChats: [ChatMeta],
+        hasCachedDetail: Bool,
+        isStreaming: Bool
+    ) -> Bool {
+        guard let activeChatID, !isStreaming else { return false }
+        if cachedChats.contains(where: { $0.id == activeChatID }) {
+            return false
+        }
+        return !hasCachedDetail
+    }
 }

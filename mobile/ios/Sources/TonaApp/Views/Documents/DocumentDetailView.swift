@@ -25,6 +25,7 @@ public struct DocumentDetailView: View {
     @State private var previewImage: UIImage?
     @State private var showZoomViewer = false
     @State private var isUnavailable = false
+    @State private var syncEvictTask: Task<Void, Never>?
     @State private var askText = ""
     @FocusState private var askFocused: Bool
 
@@ -84,47 +85,90 @@ public struct DocumentDetailView: View {
             }
         }
         .task(id: document.id) {
-            hydratedDocument = nil
-            previewImage = nil
-            showZoomViewer = false
-            isUnavailable = false
-            let requestedID = document.id
-            if document.isLocalScope {
-                isUnavailable = true
-                dismiss()
-                return
-            }
-            if appState.isHostReachable {
-                guard let detailed = await workspaceVM.fetchDocument(
-                    id: requestedID,
-                    isOnline: true,
-                    forceRemote: true
-                ) else {
-                    guard !Task.isCancelled, requestedID == document.id else { return }
-                    hydratedDocument = nil
-                    previewImage = nil
-                    showZoomViewer = false
-                    isUnavailable = true
-                    dismiss()
-                    return
-                }
-                guard !Task.isCancelled, detailed.id == document.id else { return }
-                hydratedDocument = detailed
-            }
-            guard !Task.isCancelled, !isUnavailable else { return }
-            if let data = await workspaceVM.fetchPreviewData(documentID: requestedID, isOnline: appState.isHostReachable) {
-                let decoded = await Task.detached(priority: .userInitiated) {
-                    Self.decodeThumbnail(from: data, maxPixelSize: 600)
-                }.value
-                if !Task.isCancelled, !isUnavailable, requestedID == document.id, let decoded {
-                    previewImage = decoded
-                }
-            }
+            await loadDocument()
+        }
+        .onChange(of: appState.syncSnapshot.lastSyncDate) { _, newDate in
+            guard newDate != nil else { return }
+            syncEvictTask?.cancel()
+            syncEvictTask = Task { await reconcileAfterSync() }
+        }
+        .onDisappear {
+            syncEvictTask?.cancel()
+            syncEvictTask = nil
         }
         .fullScreenCover(isPresented: $showZoomViewer) {
             DocumentZoomViewer(document: activeDocument, initialImage: previewImage)
                 .tonaPrivacyCurtain()
         }
+    }
+
+    private func evictUnavailableDocument() {
+        hydratedDocument = nil
+        previewImage = nil
+        showZoomViewer = false
+        isUnavailable = true
+        workspaceVM.removeSearchHit(kind: "document", src: document.id)
+        dismiss()
+    }
+
+    private func loadDocument() async {
+        syncEvictTask?.cancel()
+        syncEvictTask = nil
+        hydratedDocument = nil
+        previewImage = nil
+        showZoomViewer = false
+        isUnavailable = false
+        let requestedID = document.id
+        if document.isLocalScope {
+            evictUnavailableDocument()
+            return
+        }
+        if appState.isHostReachable {
+            guard let detailed = await workspaceVM.fetchDocument(
+                id: requestedID,
+                isOnline: true,
+                forceRemote: true
+            ) else {
+                guard !Task.isCancelled, requestedID == document.id else { return }
+                evictUnavailableDocument()
+                return
+            }
+            guard !Task.isCancelled, detailed.id == document.id else { return }
+            hydratedDocument = detailed
+        }
+        guard !Task.isCancelled, !isUnavailable else { return }
+        if let data = await workspaceVM.fetchPreviewData(documentID: requestedID, isOnline: appState.isHostReachable) {
+            let decoded = await Task.detached(priority: .userInitiated) {
+                Self.decodeThumbnail(from: data, maxPixelSize: 600)
+            }.value
+            if !Task.isCancelled, !isUnavailable, requestedID == document.id, let decoded {
+                previewImage = decoded
+            }
+        }
+    }
+
+    private func reconcileAfterSync() async {
+        guard !appState.isDemoMode, !appState.isUITesting, !isUnavailable else { return }
+        let requestedID = document.id
+        if let cached = await appState.offlineStore.cachedDocument(id: requestedID) {
+            guard !Task.isCancelled, requestedID == document.id, !isUnavailable else { return }
+            hydratedDocument = hydratedDocument.map { cached.preservingDetails(from: $0) } ?? cached
+            return
+        }
+        guard !Task.isCancelled, requestedID == document.id, !isUnavailable else { return }
+        if appState.isHostReachable {
+            if let detailed = await workspaceVM.fetchDocument(
+                id: requestedID,
+                isOnline: true,
+                forceRemote: true
+            ) {
+                guard !Task.isCancelled, detailed.id == document.id, !isUnavailable else { return }
+                hydratedDocument = detailed
+                return
+            }
+        }
+        guard !Task.isCancelled, requestedID == document.id, !isUnavailable else { return }
+        evictUnavailableDocument()
     }
 
     private func previewCard(palette: TonaPalette) -> some View {

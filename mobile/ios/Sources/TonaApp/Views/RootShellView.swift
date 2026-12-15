@@ -45,12 +45,13 @@ public struct RootShellView: View {
                 set: { if !$0 { appState.cancelPendingPairing() } }
             ),
             presenting: appState.pendingPairingRequest
-        ) { _ in
+        ) { request in
             Button(appState.t("common.cancel"), role: .cancel) {
                 appState.cancelPendingPairing()
             }
             Button(appState.t("pairing.confirmAction")) {
-                Task { await appState.confirmPendingPairing() }
+                appState.cancelPendingPairing()
+                Task { await appState.confirmPendingPairing(request) }
             }
         } message: { request in
             if let existing = request.replacesExistingHost, !existing.isEmpty {

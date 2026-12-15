@@ -77,6 +77,7 @@ public final class AppState: ObservableObject {
         self.auth.applyColdLaunchLockIfNeeded(requireBiometrics: self.requireBiometrics, isUITesting: uiTesting)
         forwardCoordinatorChanges()
         attachAuthRevokedHandler(to: setup.client)
+        chatVM.setOnChatEvicted { [weak self] id in self?.workspaceVM.removeSearchHit(kind: "chat", src: id) }
         sync.setOnSyncCompleted { [weak self] in await self?.handleBackgroundSyncCompleted() }
     }
 
@@ -230,16 +231,17 @@ public final class AppState: ObservableObject {
     }
 
     public func handleIncomingPairingURL(_ url: URL) {
-        auth.handleIncomingPairingURL(
-            url,
-            lockedNotice: t("pairing.lockedNotice"),
-            showToast: { showToast($0) }
-        )
+        auth.handleIncomingPairingURL(url, lockedNotice: t("pairing.lockedNotice"), showToast: { showToast($0) })
     }
 
     public func confirmPendingPairing() async {
-        guard let request = auth.consumePendingPairingRequest() else { return }
+        guard let request = auth.confirmPendingPairingRequest() else { return }
         await pair(rawURL: request.rawURL)
+    }
+
+    public func confirmPendingPairing(_ request: PendingPairingRequest) async {
+        guard let confirmed = auth.confirmPendingPairingRequest(request) else { return }
+        await pair(rawURL: confirmed.rawURL)
     }
     public func cancelPendingPairing() { auth.cancelPendingPairing() }
 

@@ -218,6 +218,7 @@ public final class WorkspaceViewModel: ObservableObject {
         documents = cached.documents
         documentFolders = cached.folders
         pendingUploads = uploads
+        await pruneUnavailableSearchHits()
     }
 
     public func uploadScannedDocument(
@@ -308,6 +309,7 @@ public final class WorkspaceViewModel: ObservableObject {
             return fetched
         }
         documents.removeAll { $0.id == id }
+        removeSearchHit(kind: "document", src: id)
         return nil
     }
 
@@ -335,15 +337,8 @@ public final class WorkspaceViewModel: ObservableObject {
             if let tree = try? await client.listNoteTree() {
                 guard sessionGeneration == gen else { return }
                 let nodes = tree.flatMap { $0.flattenedPages() }
-                let cachedNotes = nodes.map { node in
-                    CachedNote(
-                        path: node.path,
-                        name: node.name,
-                        text: "",
-                        rev: "",
-                        updatedLabel: node.updatedLabel,
-                        snippet: node.snippet
-                    )
+                let cachedNotes = nodes.map {
+                    CachedNote(path: $0.path, name: $0.name, text: "", rev: "", updatedLabel: $0.updatedLabel, snippet: $0.snippet)
                 }
                 try? await offlineStore.cacheRemoteSnapshot(notes: cachedNotes, expectedStoreGeneration: storeGen)
                 guard sessionGeneration == gen else { return }
@@ -353,6 +348,7 @@ public final class WorkspaceViewModel: ObservableObject {
         let loadedPages = await offlineStore.cachedNoteNodes()
         guard sessionGeneration == gen else { return }
         notePages = loadedPages
+        await pruneUnavailableSearchHits()
     }
 
     public func noteNeedsRemoteFetch(path: String) async -> Bool {
@@ -381,6 +377,7 @@ public final class WorkspaceViewModel: ObservableObject {
             guard sessionGeneration == gen else { return nil }
             if remote.isLocalScope {
                 notePages.removeAll { $0.path == cleanPath }
+                removeSearchHit(kind: "note", src: cleanPath)
                 return nil
             }
             return await offlineStore.cachedNotePage(path: cleanPath) ?? remote
@@ -389,6 +386,7 @@ public final class WorkspaceViewModel: ObservableObject {
             try? await offlineStore.evictNote(path: cleanPath, expectedStoreGeneration: storeGen)
             guard sessionGeneration == gen else { return nil }
             notePages.removeAll { $0.path == cleanPath }
+            removeSearchHit(kind: "note", src: cleanPath)
             return nil
         } catch {
             guard sessionGeneration == gen else { return nil }
@@ -410,15 +408,8 @@ public final class WorkspaceViewModel: ObservableObject {
         guard sessionGeneration == gen, isSessionActive() else { return nil }
         do {
             guard let saved = try await syncEngine.saveNoteIfCurrent(
-                path: path,
-                name: name,
-                text: text,
-                baseRev: rev,
-                syncRev: syncRev,
-                expectedStoreGeneration: storeGen
-            ) else {
-                return nil
-            }
+                path: path, name: name, text: text, baseRev: rev, syncRev: syncRev, expectedStoreGeneration: storeGen
+            ) else { return nil }
             guard sessionGeneration == gen else { return nil }
             await loadNotes()
             return saved
@@ -445,16 +436,22 @@ public final class WorkspaceViewModel: ObservableObject {
         return text
     }
 
-    public func cancelSearch() {
-        searchTask?.cancel()
-        searchTask = nil
+    public func removeSearchHit(kind: String, src: String) {
+        searchHits.removeAll { $0.matches(kind: kind, src: src) }
     }
 
-    public func scheduleSearch(
-        _ query: String,
-        isOnline: Bool,
-        debounceNanoseconds: UInt64 = 200_000_000
-    ) {
+    public func pruneUnavailableSearchHits() async {
+        guard !searchHits.isEmpty else { return }
+        let gen = sessionGeneration
+        let current = searchHits
+        let filtered = await offlineStore.filterAvailableSearchHits(current)
+        guard sessionGeneration == gen, searchHits == current else { return }
+        searchHits = filtered
+    }
+
+    public func cancelSearch() { searchTask?.cancel(); searchTask = nil }
+
+    public func scheduleSearch(_ query: String, isOnline: Bool, debounceNanoseconds: UInt64 = 200_000_000) {
         searchTask?.cancel()
         searchQuery = query
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)

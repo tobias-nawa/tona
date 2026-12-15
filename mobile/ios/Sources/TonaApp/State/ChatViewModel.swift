@@ -77,10 +77,15 @@ public final class ChatViewModel: ObservableObject {
     private let offlineStore: OfflineWorkspaceStore
     private var streamTask: Task<Void, Never>?
     private var selectionGeneration: UInt64 = 0
+    private var onChatEvicted: (@MainActor (String) -> Void)?
 
     public init(client: TonaClientProtocol, offlineStore: OfflineWorkspaceStore) {
         self.client = client
         self.offlineStore = offlineStore
+    }
+
+    public func setOnChatEvicted(_ handler: (@MainActor (String) -> Void)?) {
+        onChatEvicted = handler
     }
 
     public func invalidateSession() {
@@ -145,6 +150,16 @@ public final class ChatViewModel: ObservableObject {
         let cachedChats = await offlineStore.cachedChats()
         guard selectionGeneration == gen else { return }
         applyChatList(cachedChats)
+        guard !isStreaming, let activeID = activeChat?.id,
+              !cachedChats.contains(where: { $0.id == activeID }) else { return }
+        let hasCachedDetail = await offlineStore.cachedChatDetail(id: activeID) != nil
+        guard selectionGeneration == gen, activeChat?.id == activeID,
+              ChatSelectionPolicy.shouldEvictActiveChatAfterSync(
+                  activeChatID: activeID, cachedChats: cachedChats,
+                  hasCachedDetail: hasCachedDetail, isStreaming: isStreaming
+              ) else { return }
+        clearEvictedActiveChat()
+        onChatEvicted?(activeID)
     }
 
     private func applyModels(_ modelList: [ModelInfo]) {
@@ -172,11 +187,16 @@ public final class ChatViewModel: ObservableObject {
             isStreaming: isStreaming
         )
         guard let targetID else {
-            activeChat = nil
-            widgets = []
+            clearEvictedActiveChat()
             return
         }
         await selectChat(id: targetID, isOnline: isOnline)
+    }
+
+    private func clearEvictedActiveChat() {
+        activeChat = nil
+        widgets = []
+        isCanvasOpen = false
     }
 
     public func selectChat(id: String, isOnline: Bool = true) async {
@@ -193,9 +213,9 @@ public final class ChatViewModel: ObservableObject {
                 if rawChat.isLocalScope {
                     try? await offlineStore.evictChat(id: id, expectedStoreGeneration: storeGen)
                     chats.removeAll { $0.id == id }
-                    activeChat = nil
-                    widgets = []
+                    clearEvictedActiveChat()
                     isDrawerOpen = false
+                    onChatEvicted?(id)
                     return
                 }
                 let chat = rawChat.filteringLocalScope()
@@ -212,19 +232,15 @@ public final class ChatViewModel: ObservableObject {
                 activeChat = chat
                 widgets = resolvedWidgets
                 isDrawerOpen = false
-                try? await offlineStore.cacheChatDetail(
-                    chat,
-                    widgets: remoteWidgets,
-                    expectedStoreGeneration: storeGen
-                )
+                try? await offlineStore.cacheChatDetail(chat, widgets: remoteWidgets, expectedStoreGeneration: storeGen)
                 return
             } catch let apiError as TonaAPIError where apiError.statusCode == 403 || apiError.statusCode == 404 {
                 guard generation == selectionGeneration else { return }
                 try? await offlineStore.evictChat(id: id, expectedStoreGeneration: storeGen)
                 chats.removeAll { $0.id == id }
-                activeChat = nil
-                widgets = []
+                clearEvictedActiveChat()
                 isDrawerOpen = false
+                onChatEvicted?(id)
                 return
             } catch {
                 guard generation == selectionGeneration else { return }
@@ -243,10 +259,8 @@ public final class ChatViewModel: ObservableObject {
     public func startNewChat() {
         cancelActiveStream()
         selectionGeneration &+= 1
-        activeChat = nil
-        widgets = []
+        clearEvictedActiveChat()
         isDrawerOpen = false
-        isCanvasOpen = false
     }
 
     public func selectModel(_ model: ModelInfo, isOnline: Bool) async {
@@ -274,11 +288,7 @@ public final class ChatViewModel: ObservableObject {
         let generation = selectionGeneration
         let task: Task<Void, Never> = Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.runSendMessage(
-                trimmed: trimmed,
-                attachments: attachments,
-                generation: generation
-            )
+            await self.runSendMessage(trimmed: trimmed, attachments: attachments, generation: generation)
         }
         streamTask = task
         await task.value
@@ -305,12 +315,8 @@ public final class ChatViewModel: ObservableObject {
         guard isOnline else { return }
         let gen = selectionGeneration
         let updateReq = CalculatorUpdateRequest(
-            chatID: chatID,
-            widgetID: widgetID,
-            title: widget.title,
-            expression: expression,
-            result: result,
-            history: history
+            chatID: chatID, widgetID: widgetID, title: widget.title,
+            expression: expression, result: result, history: history
         ).withRevision(widget.rev)
         if let saved = try? await client.updateCalculatorWidget(updateReq),
            selectionGeneration == gen,
@@ -321,11 +327,7 @@ public final class ChatViewModel: ObservableObject {
     }
 
     public func transcribeWAV(_ data: Data, language: AppLanguage) async throws -> String {
-        let transcript = try await client.transcribeAudio(
-            wavData: data,
-            filename: "dictation.wav",
-            language: language.rawValue
-        )
+        let transcript = try await client.transcribeAudio(wavData: data, filename: "dictation.wav", language: language.rawValue)
         return transcript.text
     }
 
@@ -342,11 +344,7 @@ public final class ChatViewModel: ObservableObject {
         streamBuffer.reset()
     }
 
-    private func runSendMessage(
-        trimmed: String,
-        attachments: [ChatAttachment],
-        generation: UInt64
-    ) async {
+    private func runSendMessage(trimmed: String, attachments: [ChatAttachment], generation: UInt64) async {
         errorMessage = nil
         let storeGen = await offlineStore.storeGeneration
         guard !Task.isCancelled, generation == selectionGeneration else { return }
@@ -393,10 +391,8 @@ public final class ChatViewModel: ObservableObject {
                 try? await offlineStore.evictChat(id: evictedID, expectedStoreGeneration: storeGen)
                 guard !Task.isCancelled, generation == selectionGeneration else { return }
                 chats.removeAll { $0.id == evictedID }
-                if activeChat?.id == evictedID {
-                    activeChat = nil
-                    widgets = []
-                }
+                if activeChat?.id == evictedID { clearEvictedActiveChat() }
+                onChatEvicted?(evictedID)
             }
             isStreaming = false
             streamBuffer.reset()
@@ -423,8 +419,8 @@ public final class ChatViewModel: ObservableObject {
             if rawUpdated.isLocalScope {
                 try? await offlineStore.evictChat(id: chatID, expectedStoreGeneration: storeGen)
                 chats.removeAll { $0.id == chatID }
-                activeChat = nil
-                widgets = []
+                clearEvictedActiveChat()
+                onChatEvicted?(chatID)
                 return
             }
             let updated = rawUpdated.filteringLocalScope()
@@ -442,10 +438,8 @@ public final class ChatViewModel: ObservableObject {
             guard !Task.isCancelled, generation == selectionGeneration else { return }
             try? await offlineStore.evictChat(id: chatID, expectedStoreGeneration: storeGen)
             chats.removeAll { $0.id == chatID }
-            if activeChat?.id == chatID {
-                activeChat = nil
-                widgets = []
-            }
+            if activeChat?.id == chatID { clearEvictedActiveChat() }
+            onChatEvicted?(chatID)
             return
         } catch {
             // Keep streamed messages on transient post-stream refresh failure.
@@ -464,11 +458,11 @@ public final class ChatViewModel: ObservableObject {
             if meta.isLocalScope {
                 chats.removeAll { $0.id == meta.id }
                 if activeChat?.id == meta.id {
-                    activeChat = nil
-                    widgets = []
+                    clearEvictedActiveChat()
                     streamBuffer.reset()
                     isStreaming = false
                 }
+                onChatEvicted?(meta.id)
                 try? await offlineStore.evictChat(id: meta.id, expectedStoreGeneration: storeGeneration)
                 return
             }

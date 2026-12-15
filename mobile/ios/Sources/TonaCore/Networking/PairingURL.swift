@@ -51,6 +51,39 @@ public struct PendingPairingRequest: Equatable, Identifiable, Sendable {
     }
 }
 
+/// Tracks a staged deep-link pairing request across alert dismissal where `isPresented.set(false)`
+/// can clear the slot synchronously before the confirm action's async task executes.
+public struct PendingPairingSlot: Equatable, Sendable {
+    public private(set) var pending: PendingPairingRequest?
+
+    public init(pending: PendingPairingRequest? = nil) {
+        self.pending = pending
+    }
+
+    public mutating func stage(_ request: PendingPairingRequest) {
+        pending = request
+    }
+
+    public mutating func cancel() {
+        pending = nil
+    }
+
+    public mutating func consume(matchingID id: String? = nil) -> PendingPairingRequest? {
+        guard let request = pending else { return nil }
+        if let id, request.id != id { return nil }
+        pending = nil
+        return request
+    }
+
+    public mutating func confirm(captured: PendingPairingRequest? = nil) -> PendingPairingRequest? {
+        if let captured {
+            _ = consume(matchingID: captured.id)
+            return captured
+        }
+        return consume()
+    }
+}
+
 public enum PairingURLError: Error, Equatable, LocalizedError, Sendable {
     case emptyInput
     case invalidURL
