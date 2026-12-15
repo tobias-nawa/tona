@@ -184,8 +184,9 @@ class TonaClient(
     suspend fun listChats(): List<ChatThread> = withContext(Dispatchers.IO) { TonaJsonMappers.parseChatList(getJson(apiUrl("api", "chats")), stringProvider) }
 
     suspend fun createChat(title: String): ChatThread = withContext(Dispatchers.IO) {
-        val root = postJson(apiUrl("api", "chats"), buildJsonObject { put("title", title) }.toString())
-        if (isLocalScope(root) || isAllLocalChat(root)) throw LocalScopeExcludedException(title)
+        val sanitizedTitle = LocalScopeFilters.cleanChatTitle(title) ?: LocalScopeFilters.titleFromMessage(title)
+        val root = postJson(apiUrl("api", "chats"), buildJsonObject { put("title", sanitizedTitle) }.toString())
+        if (isLocalScope(root) || isAllLocalChat(root)) throw LocalScopeExcludedException(sanitizedTitle)
         val chat = TonaJsonMappers.parseChatDetail(root, stringProvider)
         if (chat.id.isBlank()) throw TonaApiException(200, "Server returned a chat without an id.")
         chat
@@ -243,7 +244,7 @@ class TonaClient(
         }
     }
 
-    suspend fun listTodos(): List<TodoItem> = withContext(Dispatchers.IO) { TonaJsonMappers.parseTodos(getJson(apiUrl("api", "todos", query = mapOf("view" to "all")))) }
+    suspend fun listTodos(view: String = "all"): List<TodoItem> = withContext(Dispatchers.IO) { TonaJsonMappers.parseTodos(getJson(apiUrl("api", "todos", query = mapOf("view" to view)))) }
 
     suspend fun createTodo(rawTitle: String, bucket: String): TodoItem = withContext(Dispatchers.IO) {
         val payload = buildJsonObject { put("raw", rawTitle); put("due_bucket", bucket) }.toString()

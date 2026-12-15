@@ -62,11 +62,11 @@ object PairingUrl {
         } catch (_: Exception) {
             return PairingParseResult.Invalid(PairingError.MALFORMED_URL)
         }
-        val scheme = uri.scheme?.lowercase() ?: ""
+        val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: ""
         if (scheme != "http" && scheme != "https") {
             return PairingParseResult.Invalid(PairingError.UNSUPPORTED_SCHEME)
         }
-        val host = uri.host?.lowercase()?.trimEnd('.')
+        val host = uri.host?.lowercase(Locale.ROOT)?.trimEnd('.')
             ?: return PairingParseResult.Invalid(PairingError.MISSING_HOST)
         val isHttps = scheme == "https"
         if (!isHttps && !isPrivateLanHost(host)) {

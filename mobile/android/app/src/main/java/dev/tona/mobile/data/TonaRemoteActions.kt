@@ -353,7 +353,7 @@ internal object TonaRemoteActions {
         isCurrent: () -> Boolean,
     ): RestFallbackOutcome? {
         val chatsRes = suspendRunCatching { activeClient.listChats() }
-        val todosRes = suspendRunCatching { activeClient.listTodos() }
+        val todos = fetchAllRestTodos(activeClient)
         val docsRes = suspendRunCatching { activeClient.listDocuments() }
         val notesRes = suspendRunCatching { activeClient.listNotes() }
         if (!isCurrent()) return null
@@ -361,13 +361,21 @@ internal object TonaRemoteActions {
             ChatFallbackHydrator.loadVerifiedSharedChats(activeClient, fetchedChats, syncEngine, state, syncGen, isCurrent)
                 ?: if (!isCurrent()) return null else null
         }
-        val todos = todosRes.getOrNull()
         val notes = notesRes.getOrNull()
         val docs = docsRes.getOrNull()
         if (todos != null || notes != null || docs != null || mergedChats != null) {
             syncEngine.mergeRemoteRefresh(todos, notes, docs, mergedChats, expectedGeneration = syncGen)
         }
         return RestFallbackOutcome(mergedChats, todos != null, notes != null, docs != null)
+    }
+
+    private suspend fun fetchAllRestTodos(activeClient: TonaClient): List<TodoItem>? {
+        val open = suspendRunCatching { activeClient.listTodos("all") }.getOrNull() ?: return null
+        val completed = suspendRunCatching { activeClient.listTodos("completed") }.getOrNull() ?: return null
+        val byId = LinkedHashMap<String, TodoItem>(open.size + completed.size)
+        for (item in open) byId[item.id] = item
+        for (item in completed) byId[item.id] = item
+        return byId.values.toList()
     }
 
     private data class HydratedChatsResult(

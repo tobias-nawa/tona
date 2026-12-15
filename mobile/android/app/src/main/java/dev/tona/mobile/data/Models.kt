@@ -5,6 +5,7 @@ package dev.tona.mobile.data
 
 import androidx.compose.runtime.Immutable
 import java.io.File
+import java.util.Locale
 
 enum class MainTab {
     CHAT,
@@ -33,7 +34,7 @@ enum class AppLanguage(val tag: String) {
 
     companion object {
         fun fromTag(value: String?): AppLanguage =
-            if (value?.lowercase()?.startsWith("de") == true) DE else EN
+            if (value?.lowercase(Locale.ROOT)?.startsWith("de") == true) DE else EN
     }
 }
 

@@ -118,7 +118,7 @@ internal object TonaJsonMappers {
     internal fun parseWidget(obj: JsonObject, stringProvider: (Int) -> String = { "" }): CanvasWidget? {
         if (obj.isLocalScope() || obj.bool("local")) return null
         val id = obj.str("id").ifBlank { return null }
-        val type = obj.str("type").lowercase()
+        val type = obj.str("type").lowercase(Locale.ROOT)
         val defaultTitle = resolveLocalizedString(R.string.default_widget_title, stringProvider, "Widget")
         val title = obj.str("title").ifBlank { defaultTitle }
         val content = obj["content"] as? JsonObject ?: JsonObject(emptyMap())
@@ -185,7 +185,7 @@ internal object TonaJsonMappers {
             .ifBlank { spec.str("type") }
             .ifBlank { chart.str("kind") }
             .ifBlank { chart.str("type") }
-            .lowercase()
+            .lowercase(Locale.ROOT)
         val labels = extractChartLabels(chart, spec)
         val values = extractChartValues(chart, spec)
         val points = if (labels.isNotEmpty()) {

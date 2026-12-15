@@ -109,17 +109,7 @@ internal class NavigationCoordinator(
                         if (!host.isCurrentSession(gen, activeClient)) {
                             cur
                         } else {
-                            cur.copy(
-                                chats = cur.chats.map { existing ->
-                                    if (existing.id != full.id) {
-                                        existing
-                                    } else if (full.widgetsLoadFailed) {
-                                        full.copy(widgets = existing.widgets, widgetsLoadFailed = false)
-                                    } else {
-                                        full
-                                    }
-                                },
-                            )
+                            cur.copy(chats = upsertHydratedChat(cur.chats, full))
                         }
                     }
                 }.onFailure { err ->
@@ -134,6 +124,19 @@ internal class NavigationCoordinator(
                 if (chatReloadSeq == seq) activeReloadChatId = null
             }
         }
+    }
+
+    private fun upsertHydratedChat(chats: List<ChatThread>, full: ChatThread): List<ChatThread> {
+        if (chats.any { it.id == full.id }) {
+            return chats.map { existing ->
+                when {
+                    existing.id != full.id -> existing
+                    full.widgetsLoadFailed -> full.copy(widgets = existing.widgets, widgetsLoadFailed = false)
+                    else -> full
+                }
+            }
+        }
+        return listOf(full.copy(widgetsLoadFailed = false)) + chats
     }
 
     fun setCanvasOpen(open: Boolean) = host.state.update { it.copy(canvasOpen = open) }
