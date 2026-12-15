@@ -3,6 +3,7 @@
 // The sandbox of tona-parse; see sandbox_linux.go for what it does and why it runs in a constructor.
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
 #include <linux/audit.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
