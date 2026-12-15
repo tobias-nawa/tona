@@ -13,6 +13,12 @@ import dev.tona.mobile.sync.CachedTodo
 import dev.tona.mobile.sync.CachedTodoStep
 import dev.tona.mobile.sync.FractionalIndex
 import dev.tona.mobile.sync.SyncMerge
+import dev.tona.mobile.sync.SyncMutations
+import dev.tona.mobile.sync.SyncOpKind
+import dev.tona.mobile.sync.SyncOperation
+import dev.tona.mobile.sync.SyncPushOpResult
+import dev.tona.mobile.sync.SyncPushResponse
+import dev.tona.mobile.sync.WorkspaceSnapshot
 import dev.tona.mobile.sync.SyncWireMappers
 import java.io.File
 import kotlinx.serialization.json.JsonArray
@@ -43,6 +49,29 @@ class ContractVectorTest {
             dir = dir.parentFile
         }
         error("Contract vector file not found: $filename")
+    }
+
+    @Test
+    fun syncPushStatusVectorsMatchContract() {
+        val doc = loadVectorObject("sync_push_status_vectors.json")
+        assertEquals(doc["max_note_bytes"]!!.jsonPrimitive.int, SyncMutations.MAX_NOTE_BYTES)
+        val statuses = doc["statuses"]!!.jsonArray
+        assertTrue(statuses.isNotEmpty())
+
+        fun kept(status: String): Boolean {
+            val op = SyncOperation(opId = "vector-op", kind = SyncOpKind.NOTE_SAVE, entityId = "vector.md", timestampMs = 1L)
+            val snap = WorkspaceSnapshot(outbox = listOf(op))
+            val resp = SyncPushResponse(results = listOf(SyncPushOpResult(opId = "vector-op", status = status)))
+            val outcome = SyncMutations.applyPushBatch(snap, listOf(op), resp, now = 2L)
+            return outcome.snapshot.outbox.any { it.opId == "vector-op" }
+        }
+
+        for (el in statuses) {
+            val entry = el.jsonObject
+            val status = entry["status"]!!.jsonPrimitive.content
+            assertEquals(status, entry["keep_in_outbox"]!!.jsonPrimitive.boolean, kept(status))
+        }
+        assertTrue("unknown status must stay queued", kept("status-from-a-newer-server"))
     }
 
     @Test
