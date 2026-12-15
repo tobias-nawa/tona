@@ -20,10 +20,12 @@ func openODFContent(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	if a.has("meta-inf/manifest.xml") {
-		if m, merr := a.readPart("meta-inf/manifest.xml"); merr == nil {
-			if bytes.Contains(bytes.ToLower(m), []byte("encryption-data")) {
-				return nil, ErrPasswordProtected
-			}
+		m, merr := a.readPart("meta-inf/manifest.xml")
+		if isHardZipErr(merr) {
+			return nil, merr
+		}
+		if merr == nil && bytes.Contains(bytes.ToLower(m), []byte("encryption-data")) {
+			return nil, ErrPasswordProtected
 		}
 	}
 	if !a.has("content.xml") {

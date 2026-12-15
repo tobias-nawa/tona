@@ -23,16 +23,23 @@ func ParseDOCX(data []byte) (*doc.Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !a.has("word/document.xml") {
+		return nil, errors.New("not a DOCX file: word/document.xml is missing")
+	}
 	raw, err := a.read("word/document.xml")
 	if err != nil {
-		return nil, errors.New("not a DOCX file: word/document.xml is missing")
+		return nil, err
 	}
 	text, err := collectXMLText(raw, "p", "t")
 	if err != nil {
 		return nil, err
 	}
 	if a.has("word/footnotes.xml") {
-		if fn, ferr := a.read("word/footnotes.xml"); ferr == nil {
+		fn, ferr := a.read("word/footnotes.xml")
+		if isHardArchiveErr(ferr) {
+			return nil, ferr
+		}
+		if ferr == nil {
 			if fnTxt, _ := collectXMLText(fn, "p", "t"); fnTxt != "" {
 				text = strings.TrimSpace(text) + "\n\nFootnotes:\n" + fnTxt
 			}
@@ -62,15 +69,19 @@ func ParsePPTX(data []byte) (*doc.Result, error) {
 		if err != nil {
 			return nil, err
 		}
-		notes := readPPTXNotes(a, sl)
+		notes, err := readPPTXNotes(a, sl)
+		if err != nil {
+			return nil, err
+		}
 		if notes != "" {
 			txt = strings.TrimSpace(txt) + "\n\nSpeaker Notes:\n" + notes
 		}
-		if err := budget.Text(len(txt)); err != nil {
+		pageText := strings.TrimSpace(txt)
+		if err := budget.Page(pageText); err != nil {
 			res.Truncated = true
 			break
 		}
-		res.Pages = append(res.Pages, doc.Page{N: i + 1, Text: strings.TrimSpace(txt)})
+		res.Pages = append(res.Pages, doc.Page{N: i + 1, Text: pageText})
 	}
 	return res, nil
 }
@@ -160,7 +171,7 @@ func (c *odpCollector) onEnd(local string) bool {
 		return true
 	}
 	t := strings.TrimSpace(c.cur.String())
-	if err := c.budget.Text(len(t)); err != nil {
+	if err := c.budget.Page(t); err != nil {
 		c.res.Truncated = true
 		return true
 	}
@@ -174,11 +185,16 @@ func openODF(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	if a.has("meta-inf/manifest.xml") {
-		if m, err := a.read("meta-inf/manifest.xml"); err == nil {
-			if bytes.Contains(bytes.ToLower(m), []byte("encryption-data")) {
-				return nil, errPassword
-			}
+		m, merr := a.read("meta-inf/manifest.xml")
+		if isHardArchiveErr(merr) {
+			return nil, merr
 		}
+		if merr == nil && bytes.Contains(bytes.ToLower(m), []byte("encryption-data")) {
+			return nil, errPassword
+		}
+	}
+	if !a.has("content.xml") {
+		return nil, errors.New("not an OpenDocument file: content.xml is missing")
 	}
 	return a.read("content.xml")
 }
@@ -278,42 +294,80 @@ func numberedParts(names []string, prefix, suffix string) []numPart {
 	return out
 }
 
-func readPPTXNotes(a *archive, sl numPart) string {
+// maxSlideRels caps the number of Relationship elements inspected per slide .rels file.
+const maxSlideRels = 256
+
+func readPPTXNotes(a *archive, sl numPart) (string, error) {
 	rel := path.Join("ppt/slides/_rels", path.Base(sl.name)+".rels")
 	if a.has(rel) {
-		if rb, err := a.read(rel); err == nil {
-			x := newXMLStream(rb)
-			for {
-				tok, err := x.next()
-				if err != nil {
-					break
-				}
-				if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "Relationship" &&
-					strings.Contains(strings.ToLower(attr(se, "Type")), "notesslide") {
-					target := resolveRel(sl.name, attr(se, "Target"))
-					if nb, err := a.read(target); err == nil {
-						if txt, err := collectXMLText(nb, "p", "t"); err == nil {
-							return txt
-						}
-					}
-				}
-			}
+		txt, err := readPPTXNotesFromRel(a, sl, rel)
+		if err != nil || txt != "" {
+			return txt, err
 		}
 	}
 	fb := fmt.Sprintf("ppt/notesSlides/notesSlide%d.xml", sl.num)
-	if a.has(fb) {
-		if nb, err := a.read(fb); err == nil {
-			if txt, err := collectXMLText(nb, "p", "t"); err == nil {
-				return txt
-			}
-		}
+	if !a.has(fb) {
+		return "", nil
 	}
-	return ""
+	nb, err := a.read(fb)
+	if err != nil {
+		if isHardArchiveErr(err) {
+			return "", err
+		}
+		return "", nil
+	}
+	txt, err := collectXMLText(nb, "p", "t")
+	if err != nil {
+		return "", nil
+	}
+	return txt, nil
+}
+
+func readPPTXNotesFromRel(a *archive, sl numPart, rel string) (string, error) {
+	rb, err := a.read(rel)
+	if err != nil {
+		if isHardArchiveErr(err) {
+			return "", err
+		}
+		return "", nil
+	}
+	x := newXMLStream(rb)
+	for seen := 0; seen < maxSlideRels; {
+		tok, err := x.next()
+		if err != nil {
+			return "", nil
+		}
+		se, ok := tok.(xml.StartElement)
+		if !ok || se.Name.Local != "Relationship" {
+			continue
+		}
+		seen++
+		if !strings.Contains(strings.ToLower(attr(se, "Type")), "notesslide") {
+			continue
+		}
+		target := resolveRel(sl.name, attr(se, "Target"))
+		if !a.has(target) {
+			continue
+		}
+		nb, rerr := a.read(target)
+		if rerr != nil {
+			if isHardArchiveErr(rerr) {
+				return "", rerr
+			}
+			return "", nil
+		}
+		if txt, perr := collectXMLText(nb, "p", "t"); perr == nil && txt != "" {
+			return txt, nil
+		}
+		return "", nil
+	}
+	return "", nil
 }
 
 func singlePageResult(kind, text string) *doc.Result {
 	text = strings.TrimSpace(text)
 	res := &doc.Result{Kind: kind}
+	budget := &doc.Budget{}
 	if len(text) > doc.MaxText {
 		text = clipUTF8(text, doc.MaxText)
 		res.Truncated = true
@@ -334,7 +388,12 @@ func singlePageResult(kind, text string) *doc.Result {
 			}
 			chunk = chunk[:cut]
 		}
-		res.Pages = append(res.Pages, doc.Page{N: len(res.Pages) + 1, Text: strings.TrimSpace(chunk)})
+		pageText := strings.TrimSpace(chunk)
+		if err := budget.Page(pageText); err != nil {
+			res.Truncated = true
+			break
+		}
+		res.Pages = append(res.Pages, doc.Page{N: len(res.Pages) + 1, Text: pageText})
 		text = text[len(chunk):]
 	}
 	return res

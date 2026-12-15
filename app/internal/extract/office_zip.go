@@ -118,6 +118,14 @@ func (a *SafeArchive) Names() []string {
 	return out
 }
 
+func isHardZipErr(err error) bool {
+	return errors.Is(err, ErrZipBomb) || errors.Is(err, ErrPasswordProtected)
+}
+
+func exceedsZipRatio(readBytes int64, comp uint64) bool {
+	return readBytes > zipBombFloor && uint64(readBytes) > max(comp, 1)*zipBombRatio
+}
+
 // ReadPart reads one archive entry while enforcing per-entry, cumulative, and actual inflation limits.
 func (a *SafeArchive) ReadPart(name string) ([]byte, error) {
 	if a.partReads >= maxPartReads {
@@ -131,42 +139,49 @@ func (a *SafeArchive) ReadPart(name string) ([]byte, error) {
 	if f.Flags&0x1 != 0 {
 		return nil, ErrPasswordProtected
 	}
-	rem := maxTotalUncompressed - a.totalRead
-	if rem <= 0 {
+	if a.totalRead >= maxTotalUncompressed {
 		return nil, fmt.Errorf("%w: total uncompressed limit reached", ErrZipBomb)
 	}
-	limit := min(int64(maxEntryUncompressed), rem)
+	return a.readFile(f, name)
+}
+
+func (a *SafeArchive) readFile(f *zip.File, name string) ([]byte, error) {
+	var readBytes int64
+	defer func() {
+		if readBytes < minPartReadCharge {
+			a.totalRead += minPartReadCharge - readBytes
+		}
+	}()
+	limit := min(int64(maxEntryUncompressed), maxTotalUncompressed-a.totalRead)
 	rc, err := f.Open()
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", name, err)
 	}
 	defer rc.Close()
 
+	comp := min(f.CompressedSize64, a.archiveSize)
 	var buf bytes.Buffer
 	chunk := make([]byte, 32<<10)
-	var readBytes int64
 	for {
 		n, rerr := rc.Read(chunk)
 		if n > 0 {
 			readBytes += int64(n)
-			if readBytes > limit {
+			a.totalRead += int64(n)
+			if readBytes > maxEntryUncompressed || a.totalRead > maxTotalUncompressed {
 				return nil, fmt.Errorf("%w: %s exceeds %d bytes", ErrZipBomb, name, limit)
 			}
-			comp := min(f.CompressedSize64, a.archiveSize)
-			if readBytes > zipBombFloor && uint64(readBytes) > max(comp, 1)*zipBombRatio {
+			if exceedsZipRatio(readBytes, comp) {
 				return nil, fmt.Errorf("%w: %s actual inflation exceeds safe ratio", ErrZipBomb, name)
 			}
 			buf.Write(chunk[:n])
 		}
 		if errors.Is(rerr, io.EOF) {
-			break
+			return buf.Bytes(), nil
 		}
 		if rerr != nil {
 			return nil, fmt.Errorf("read %s: %w", name, rerr)
 		}
 	}
-	a.totalRead += max(readBytes, minPartReadCharge)
-	return buf.Bytes(), nil
 }
 
 func (a *SafeArchive) readPart(name string) ([]byte, error) { return a.ReadPart(name) }

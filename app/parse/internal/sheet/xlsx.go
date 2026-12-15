@@ -91,6 +91,9 @@ func optionalPart[T any](a *archive, name string, parse func(io.Reader) (T, erro
 	}
 	v, err := readPart(a, name, parse)
 	if err != nil {
+		if errors.Is(err, errBomb) {
+			return zero, err
+		}
 		res.Warnings = append(res.Warnings, err.Error())
 		return zero, nil
 	}
@@ -136,11 +139,18 @@ func (x *xlsx) sheets() error {
 		}
 		seenTarget[partKey] = true
 		readCount++
+		name, nameClipped := doc.Clip(ref.name)
+		x.res.Truncated = x.res.Truncated || nameClipped
+		if err := x.budget.Sheet(name); err != nil {
+			x.res.Truncated = true
+			x.addWarning("sheet " + name + ": " + err.Error())
+			return nil
+		}
 		b := &builder{budget: x.budget}
 		err := x.readSheet(part, b)
-		x.res.Sheets = append(x.res.Sheets, doc.Sheet{Name: ref.name, Hidden: ref.hidden, Rows: b.rows})
+		x.res.Sheets = append(x.res.Sheets, doc.Sheet{Name: name, Hidden: ref.hidden, Rows: b.rows})
 		x.res.Truncated = x.res.Truncated || b.clipped
-		if x.handleSheetErr(ref.name, err) {
+		if x.handleSheetErr(name, err) {
 			return nil
 		}
 	}
