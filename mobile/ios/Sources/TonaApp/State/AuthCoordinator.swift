@@ -215,7 +215,11 @@ public final class AuthCoordinator: ObservableObject {
         offlineStore: OfflineWorkspaceStore
     ) async -> Bool {
         guard let parsed = try? PairingURLParser.parse(rawURL) else { return false }
+        // A reset or another pairing during the awaits would make the pending count stale.
+        let startGeneration = await offlineStore.storeGeneration
         let pending = await offlineStore.pendingCount()
+        let endGeneration = await offlineStore.storeGeneration
+        guard endGeneration == startGeneration else { return false }
         let previous = (client as? TonaHTTPClient)?.currentSession.baseURL ?? sessionStore.load()?.baseURL
         guard PairingPolicy.requiresPendingLossConfirmation(
             wasDemoMode: isDemoMode,
