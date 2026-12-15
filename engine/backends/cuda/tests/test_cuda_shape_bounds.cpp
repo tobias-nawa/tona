@@ -7,6 +7,7 @@
 
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "backends/cuda/models/ministral3/shape_check.h"
+#include "backends/cuda/models/nemotron_h/nh_draft_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
 #include "backends/cuda/models/qwen3_embed/shape_check.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
@@ -30,15 +31,23 @@ tona::Hparams valid_q4_hp() {
     h.n_layer = 48;
     h.d = 2560;
     h.n_hc = 4;
+    h.hc_rank = 320;
+    h.dn_k_heads = 16;
+    h.dn_v_heads = 48;
+    h.dn_head_dim = 128;
     h.dn_conv = 4;
     h.n_head = 24;
     h.n_head_kv = 2;
     h.head_dim = 256;
     h.rope_dims = 64;
+    h.idx_heads = 4;
     h.idx_dim = 128;
     h.idx_block = 4;
+    h.idx_top_k = 2048;
     h.n_expert = 512;
     h.n_expert_used = 10;
+    h.expert_ff = 768;
+    h.shexp_ff = 768;
     h.ple_conv = 4;
     h.ple_ngram = 3;
     h.ple_heads = 16;
@@ -268,6 +277,11 @@ void test_sibling_model_shape_bounds() {
     kbad = kh;
     kbad.pool_block = 0;
     EXPECT(throws_runtime([&] { tona::cuda::kolibri::kolibri_check_shapes(kbad); }));
+    kbad.pool_block = 1;
+    EXPECT(throws_runtime([&] { tona::cuda::kolibri::kolibri_check_shapes(kbad); }));
+    auto kok = kh;
+    kok.pool_block = 2;
+    tona::cuda::kolibri::kolibri_check_shapes(kok);
 
     tona::Mistral3Hparams m3{};
     m3.n_layer = 40, m3.d = 5120, m3.d_ff = 16384, m3.n_head = 32, m3.n_head_kv = 8;
@@ -291,14 +305,115 @@ void test_sibling_model_shape_bounds() {
     EXPECT(throws_runtime([&] { tona::qwen3_embed::cu::check_cuda_embed_shapes(ebad); }));
 }
 
+void test_q4_qsa_and_prefill_bounds() {
+    const tona::Hparams base = valid_q4_hp();
+    auto ok = base;
+    ok.idx_block = 1;
+    ok.idx_top_k = 1;
+    tona::cuda::q4_check_runner_shapes(ok);
+    ok.idx_block = 256;
+    ok.idx_top_k = 256;
+    tona::cuda::q4_check_runner_shapes(ok);
+    ok.idx_block = 4;
+    ok.idx_top_k = static_cast<uint32_t>(std::numeric_limits<int32_t>::max()) - 4;
+    tona::cuda::q4_check_qsa_shapes(ok);
+
+    auto bad = base;
+    bad.idx_block = 257;
+    bad.idx_top_k = 2048;
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_qsa_shapes(bad); }));
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_runner_shapes(bad); }));
+    bad = base;
+    bad.idx_block = 4;
+    bad.idx_top_k = 0;
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_qsa_shapes(bad); }));
+    bad.idx_top_k = 3;
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_qsa_shapes(bad); }));
+    bad.idx_block = 256;
+    bad.idx_top_k = 255;
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_qsa_shapes(bad); }));
+    bad = base;
+    bad.idx_block = 1;
+    bad.idx_top_k = static_cast<uint32_t>(std::numeric_limits<int32_t>::max());
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_qsa_shapes(bad); }));
+    bad.idx_block = 4;
+    bad.idx_top_k = std::numeric_limits<uint32_t>::max();
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_qsa_shapes(bad); }));
+    bad = base;
+    bad.hc_rank = 0;
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_runner_shapes(bad); }));
+
+    const size_t base_ch = 2 * static_cast<size_t>(base.dn_k_dim()) + base.dn_v_dim();
+    const size_t base_hcd = static_cast<size_t>(base.n_hc) * base.d;
+    EXPECT(tona::cuda::q4_prefill_dn_qkv_cols(base) == std::max(base_ch, base_hcd));
+    EXPECT(tona::cuda::q4_prefill_max_in_cols(base) == base_hcd);
+    EXPECT(tona::cuda::q4_prefill_router_cols(base) == base.n_expert);
+
+    auto wide = base;
+    wide.hc_rank = 16384;  // exceeds max(ch, hcd), max_in, and n_expert
+    EXPECT(tona::cuda::q4_prefill_dn_qkv_cols(wide) == 16384u);
+    EXPECT(tona::cuda::q4_prefill_max_in_cols(wide) == 16384u);
+    EXPECT(tona::cuda::q4_prefill_router_cols(wide) == 16384u);
+    EXPECT(tona::cuda::estimate_q4_prefill_pool_bytes(wide, 64, 4096, 1024, 1) >
+           tona::cuda::estimate_q4_prefill_pool_bytes(base, 64, 4096, 1024, 1));
+}
+
+void test_lilicorr_dim_bounds() {
+    tona::ref::LiLiCorrParams base{};
+    base.n_embd = 4096;
+    base.block_size = 8;
+    base.hidden = 512;
+    base.top_k = 8;
+    base.heads = 8;
+    base.layers = 2;
+    base.factor_dim = 128;
+    base.mlp_hidden = 1024;
+    tona::cuda::check_lilicorr_dims(base, 131072);
+    tona::cuda::check_lilicorr_dims(base, base.top_k);
+
+    EXPECT(throws_runtime([&] { tona::cuda::check_lilicorr_dims(base, 0); }));
+    EXPECT(throws_runtime([&] { tona::cuda::check_lilicorr_dims(base, -1); }));
+    EXPECT(throws_runtime([&] { tona::cuda::check_lilicorr_dims(base, base.top_k - 1); }));
+    EXPECT(throws_runtime(
+        [&] { tona::cuda::check_lilicorr_dims(base, static_cast<int64_t>(std::numeric_limits<int32_t>::max()) + 1); }));
+
+    auto bad = base;
+    bad.block_size = 1;
+    EXPECT(throws_runtime([&] { tona::cuda::check_lilicorr_dims(bad, 131072); }));
+    bad.block_size = std::numeric_limits<int64_t>::max();
+    EXPECT(throws_runtime([&] { tona::cuda::check_lilicorr_dims(bad, 131072); }));
+    bad = base;
+    bad.top_k = 0;
+    EXPECT(throws_runtime([&] { tona::cuda::check_lilicorr_dims(bad, 131072); }));
+    bad.top_k = 17;
+    EXPECT(throws_runtime([&] { tona::cuda::check_lilicorr_dims(bad, 131072); }));
+    bad = base;
+    bad.block_size = 6;
+    bad.top_k = 13;  // 5 * 13 = 65 > 64
+    EXPECT(throws_runtime([&] { tona::cuda::check_lilicorr_dims(bad, 131072); }));
+    bad = base;
+    bad.heads = 0;
+    EXPECT(throws_runtime([&] { tona::cuda::check_lilicorr_dims(bad, 131072); }));
+    bad.heads = 3;
+    EXPECT(throws_runtime([&] { tona::cuda::check_lilicorr_dims(bad, 131072); }));
+    bad = base;
+    bad.n_embd = 0;
+    EXPECT(throws_runtime([&] { tona::cuda::check_lilicorr_dims(bad, 131072); }));
+    bad = base;
+    bad.layers = -1;
+    EXPECT(throws_runtime([&] { tona::cuda::check_lilicorr_dims(bad, 131072); }));
+}
+
 }  // namespace
 
 int main() {
     return tona::test::run("cuda_shape_bounds", [] {
         test_q4_router_and_mtp_bounds();
         test_q4_conv_attn_and_ple_bounds();
+        test_q4_qsa_and_prefill_bounds();
         test_q35_shape_bounds();
         test_nh_shape_bounds();
+        test_lilicorr_dim_bounds();
         test_sibling_model_shape_bounds();
     });
 }

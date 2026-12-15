@@ -334,7 +334,7 @@ void test_cuda_shape_validation() {
 
 void test_q4_qsa_and_token_validation() {
     tona::Hparams q4{};
-    q4.idx_dim = 128, q4.rope_dims = 64;
+    q4.idx_dim = 128, q4.rope_dims = 64, q4.idx_block = 4, q4.idx_top_k = 2048;
     tona::cuda::q4_check_qsa_shapes(q4);
     q4.idx_dim = 256, q4.rope_dims = 256;
     tona::cuda::q4_check_qsa_shapes(q4);
