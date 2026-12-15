@@ -152,20 +152,26 @@ internal object ShareBatchUploader {
             return ShareBatchResult.AllUploaded
         }
         val remainder = items.subList(failedAt, items.size)
-        return when (val outcome = queueOffline(remainder)) {
-            is OfflineQueueOutcome.Queued -> {
-                if (outcome.count >= remainder.size) {
-                    ShareBatchResult.QueuedRemainder(uploadedCount = failedAt, queuedCount = outcome.count)
-                } else {
-                    ShareBatchResult.Failed(uploadedCount = failedAt + outcome.count, code = 0, message = "")
-                }
+        return mapOfflineQueueOutcome(queueOffline(remainder), remainder.size, uploadedPrefix = failedAt)
+    }
+
+    internal fun mapOfflineQueueOutcome(
+        outcome: OfflineQueueOutcome,
+        expectedCount: Int,
+        uploadedPrefix: Int = 0,
+    ): ShareBatchResult = when (outcome) {
+        is OfflineQueueOutcome.Queued -> {
+            if (outcome.count >= expectedCount) {
+                ShareBatchResult.QueuedRemainder(uploadedCount = uploadedPrefix, queuedCount = outcome.count)
+            } else {
+                ShareBatchResult.Failed(uploadedCount = uploadedPrefix + outcome.count, code = 0, message = "")
             }
-            OfflineQueueOutcome.SessionMismatch -> ShareBatchResult.Failed(uploadedCount = failedAt, code = 401, message = "")
-            is OfflineQueueOutcome.Failed -> ShareBatchResult.Failed(
-                uploadedCount = failedAt + outcome.queuedCount,
-                code = 0,
-                message = outcome.message,
-            )
         }
+        OfflineQueueOutcome.SessionMismatch -> ShareBatchResult.Failed(uploadedCount = uploadedPrefix, code = 401, message = "")
+        is OfflineQueueOutcome.Failed -> ShareBatchResult.Failed(
+            uploadedCount = uploadedPrefix + outcome.queuedCount,
+            code = 0,
+            message = outcome.message,
+        )
     }
 }

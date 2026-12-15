@@ -26,6 +26,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -42,6 +43,22 @@ internal sealed interface ReauthOutcome {
 }
 
 private const val MAX_AUTH_PEEK_BYTES = 4_096L
+internal const val MAX_ERROR_BODY_BYTES = 65_536
+
+internal fun readBoundedErrorBody(resp: Response, maxBytes: Int = MAX_ERROR_BODY_BYTES): String {
+    val body = resp.body ?: return ""
+    val stream = body.byteStream()
+    val buf = ByteArray(minOf(maxBytes, 8_192))
+    val out = ByteArrayOutputStream(minOf(maxBytes, 4_096))
+    var remaining = maxBytes
+    while (remaining > 0) {
+        val n = stream.read(buf, 0, minOf(buf.size, remaining))
+        if (n <= 0) break
+        out.write(buf, 0, n)
+        remaining -= n
+    }
+    return out.toString(Charsets.UTF_8.name())
+}
 
 internal fun isLocalScope(obj: JsonObject): Boolean =
     (obj["scope"] as? JsonPrimitive)?.contentOrNull.equals("local", ignoreCase = true)
@@ -278,7 +295,7 @@ internal fun ensureHttpSuccess(resp: Response) {
         throw TonaApiException(resp.code, "Blocked unexpected HTTP redirect (${resp.code}).")
     }
     if (!resp.isSuccessful) {
-        val raw = resp.body?.string().orEmpty()
+        val raw = readBoundedErrorBody(resp)
         val obj = TonaJsonMappers.parseObject(raw)
         val errorCode = (obj["error"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
         val nestedMsg = ((obj["error"] as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)

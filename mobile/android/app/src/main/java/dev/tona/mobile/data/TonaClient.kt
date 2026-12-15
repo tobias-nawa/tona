@@ -119,6 +119,7 @@ class TonaClient(
             withAutoReauth(buildRequest = {
                 requestBuilder(apiUrl("api", "session"), mutating = false).get().build()
             }) { resp ->
+                if (!resp.isSuccessful) return@withAutoReauth false
                 val rawBody = resp.body?.string().orEmpty()
                 if (!isValidSessionProbeResponse(resp, rawBody)) return@withAutoReauth false
                 auth.captureSessionCookie(resp)
@@ -446,7 +447,7 @@ class TonaClient(
             if (resp.isSuccessful) {
                 return@executeCancellableDetached auth.applyRefreshed(resp, stringProvider, detached::get, onSessionRefreshed)
             }
-            val rawBody = resp.body?.string().orEmpty()
+            val rawBody = readBoundedErrorBody(resp)
             if (isTonaAuthRevocationResponse(resp, rawBody)) {
                 auth.clear()
                 if (!detached.get() && revokedFired.compareAndSet(false, true)) onAuthRevoked?.invoke()

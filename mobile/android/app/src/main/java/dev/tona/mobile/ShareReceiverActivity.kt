@@ -382,17 +382,8 @@ class ShareReceiverActivity : AppCompatActivity() {
         }
     }
 
-    private fun mapOfflineQueueOutcome(outcome: OfflineQueueOutcome, expectedCount: Int): ShareBatchResult = when (outcome) {
-        is OfflineQueueOutcome.Queued -> {
-            if (outcome.count >= expectedCount) {
-                ShareBatchResult.QueuedRemainder(uploadedCount = 0, queuedCount = outcome.count)
-            } else {
-                ShareBatchResult.Failed(uploadedCount = 0, code = 0, message = "")
-            }
-        }
-        OfflineQueueOutcome.SessionMismatch -> ShareBatchResult.Failed(uploadedCount = 0, code = 401, message = "")
-        is OfflineQueueOutcome.Failed -> ShareBatchResult.Failed(uploadedCount = 0, code = 0, message = outcome.message)
-    }
+    internal fun mapOfflineQueueOutcome(outcome: OfflineQueueOutcome, expectedCount: Int): ShareBatchResult =
+        ShareBatchUploader.mapOfflineQueueOutcome(outcome, expectedCount)
 
     internal suspend fun uploadSharedBatchForTest(
         graph: TonaAppGraph,

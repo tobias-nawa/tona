@@ -143,6 +143,9 @@ internal object TonaRemoteActions {
 
     private data class PairedCandidate(val client: TonaClient, val session: StoredSession, val wasOfflineDemo: Boolean)
 
+    @Volatile
+    internal var pairingProbeClientForTest: ((String) -> TonaClient)? = null
+
     suspend fun pairWithHost(
         config: PairingConfig,
         store: SessionStore,
@@ -153,7 +156,8 @@ internal object TonaRemoteActions {
         isClientActive: (TonaClient) -> Boolean = { !it.isDetached() },
     ): Result<Pair<TonaClient, StoredSession>> = suspendRunCatching {
         val info = config.info
-        val candidate = TonaClient(info.baseUrl).also { it.stringProvider = stringProvider }
+        val candidate = (pairingProbeClientForTest?.invoke(info.baseUrl) ?: TonaClient(info.baseUrl))
+            .also { it.stringProvider = stringProvider }
         val token = info.token
         val auth = if (token != null) {
             candidate.exchangePairingToken(token)
@@ -167,6 +171,9 @@ internal object TonaRemoteActions {
         }
         val name = config.displayName?.ifBlank { null } ?: info.host
         val isTokenless = token == null && auth.cookieHeader.isBlank() && auth.deviceToken == null
+        if (isTokenless && (!PairingUrl.isPrivateLanHost(info.host) || !SessionStore.isPrivateLanBaseUrl(info.baseUrl))) {
+            throw TonaApiException(401, config.qrHint)
+        }
         val session = StoredSession(
             serverName = name,
             baseUrl = info.baseUrl,

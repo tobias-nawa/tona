@@ -441,7 +441,7 @@ class SessionStore private constructor(
             )
         }
 
-        private fun isPrivateLanBaseUrl(baseUrl: String): Boolean {
+        internal fun isPrivateLanBaseUrl(baseUrl: String): Boolean {
             val parsed = PairingUrl.parse(baseUrl, requireToken = false) as? PairingParseResult.Valid ?: return false
             return PairingUrl.isPrivateLanHost(parsed.value.host)
         }
