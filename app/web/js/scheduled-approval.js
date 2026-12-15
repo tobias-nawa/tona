@@ -135,6 +135,7 @@ export function buildScheduleApprovalCard(data, opts = {}) {
 
   const resolve = async (allow) => {
     allowBtn.disabled = declineBtn.disabled = true;
+    card.classList.add("resolving");
     try {
       await scheduledApi.resolveApproval(data.id, allow);
       card.classList.add("resolved");
@@ -154,6 +155,7 @@ export function buildScheduleApprovalCard(data, opts = {}) {
         opts.onResolved?.(false);
         return;
       }
+      card.classList.remove("resolving");
       allowBtn.disabled = declineBtn.disabled = false;
       opts.onError?.(err.message);
     }

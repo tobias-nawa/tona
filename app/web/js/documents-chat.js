@@ -37,7 +37,8 @@ export class DocumentsChat {
   dropUnresolvedCards(turn) {
     if (!turn?.cards?.length) return;
     turn.cards = turn.cards.filter((card) => {
-      if (card.classList?.contains("resolved")) return true;
+      // A card whose answer is in flight settles itself once the request returns.
+      if (card.classList?.contains("resolved") || card.classList?.contains("resolving")) return true;
       card.remove?.();
       return false;
     });

@@ -160,6 +160,7 @@ function buildSearchApprovalCard(data, opts) {
     const queries = allow ? qList.values() : [];
     const alwaysSkip = Boolean(allow && skip.checked());
     submitBtn.disabled = cancelBtn.disabled = qList.addBtn.disabled = true;
+    card.classList.add("resolving");
     try {
       await webSearchApi.resolve(data.id, { allow, queries, always_skip: alwaysSkip });
       if (allow) {
@@ -178,6 +179,7 @@ function buildSearchApprovalCard(data, opts) {
         opts.onResolved?.();
         return;
       }
+      card.classList.remove("resolving");
       cancelBtn.disabled = qList.addBtn.disabled = false;
       sync();
       opts.onError?.(err.message);
@@ -214,6 +216,7 @@ function buildFetchApprovalCard(data, opts) {
   card.append(actions);
   const finish = async (allow) => {
     allowBtn.disabled = cancelBtn.disabled = true;
+    card.classList.add("resolving");
     try {
       await webSearchApi.resolve(data.id, { allow });
       const title = t(allow ? "web.link_approved" : "web.fetch_declined");
@@ -226,6 +229,7 @@ function buildFetchApprovalCard(data, opts) {
         opts.onResolved?.();
         return;
       }
+      card.classList.remove("resolving");
       allowBtn.disabled = cancelBtn.disabled = false;
       opts.onError?.(err.message);
     }
