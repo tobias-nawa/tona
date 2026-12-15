@@ -68,7 +68,7 @@ final class AuditA33HardeningTests: XCTestCase {
         let queuedOps = await store.outbox()
         let opID = try XCTUnwrap(queuedOps.first?.opID)
         try await store.markPushAttempted([opID])
-        let reloaded = OfflineWorkspaceStore(directoryURL: store.directoryURL)
+        let reloaded = OfflineWorkspaceStore(directoryURL: await store.directoryURL)
         let attempted = await reloaded.attemptedOpIDs()
         XCTAssertEqual(attempted, [opID])
 
