@@ -36,17 +36,6 @@ void test_virtual_ids() {
     EXPECT(!is_virtual_id(151936) && !is_virtual_id(0));
 }
 
-// Two images whose first row ids collide (forced here; found by a 2^30 search in an attack) still differ on the rows
-// after it, so a prefix match over their ids fails instead of reusing the other image's cached state
-void test_first_row_collision() {
-    const Poly x{12345u, 7u, 8u}, y{12345u, 9u, 2u};
-    EXPECT(virtual_id(x, 0) == virtual_id(y, 0));
-    EXPECT(virtual_id(x, 1) != virtual_id(y, 1) && virtual_id(x, 2) != virtual_id(y, 2));
-    std::set<int32_t> seen;
-    for (int k = 0; k < 4096; k++) seen.insert(virtual_id(x, k));
-    EXPECT(seen.size() == 4096);  // odd/even coefficients keep rows of one image distinct
-}
-
 void check_positions(size_t n, const std::vector<ImageSpan>& spans);
 
 void test_append_and_positions() {
@@ -73,17 +62,19 @@ void check_positions(size_t n, const std::vector<ImageSpan>& spans) {
     EXPECT(mrope_positions(3, {}).size() == 3 && mrope_positions(3, {})[2].t == 2);
 }
 
-void test_large_image_distinct_ids() {
+void test_large_image_contiguous_ids() {
     Plan big;
     big.px_w = 5120, big.px_h = 4096, big.grid_w = 320, big.grid_h = 256;  // 20,480 merged image rows
     EXPECT(big.tokens() == 20480);
     const Digest h = hash_of(42);
     const int32_t first = virtual_id(h, big, 0);
+    const uint32_t base = static_cast<uint32_t>(first - kVirtualBase);
     std::unordered_set<int32_t> seen;
     seen.reserve(static_cast<size_t>(big.tokens()));
     for (int k = 0; k < big.tokens(); k++) {
         const int32_t id = virtual_id(h, big, k);
         EXPECT(is_virtual_id(id) && id >= 0);
+        EXPECT(id == (kVirtualBase | int32_t((base + static_cast<uint32_t>(k)) & 0x3fffffffu)));
         EXPECT(id == virtual_id(h, big, k));  // deterministic across calls
         EXPECT(seen.insert(id).second);
     }
@@ -103,8 +94,7 @@ void test_large_image_distinct_ids() {
 int main() {
     return tona::test::run("vision_tokens", [] {
         test_virtual_ids();
-        test_first_row_collision();
         test_append_and_positions();
-        test_large_image_distinct_ids();
+        test_large_image_contiguous_ids();
     });
 }

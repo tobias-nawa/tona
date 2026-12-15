@@ -170,12 +170,12 @@ void test_duplicate_and_colliding_spans(const Mmproj& m) {
     EXPECT(row0 && r->lookup(dup_ids[7]) == row0 && backend::image_row(r, dup_ids[2]) == row0 + d.proj_dim);
     cache.end();
 
-    // Two distinct digests that share one virtual id at 8x8 (row 1 of the first == row 2 of the second).
+    // Two distinct digests whose 30-bit virtual bases for 8x8 differ by 3 (row 3 of h1 == row 0 of h2).
     auto im_a = std::make_shared<Image>(*picture(0, 0));
     auto im_b = std::make_shared<Image>(*picture(1, 0));
-    im_a->hash = digest_u32(2430);
-    im_b->hash = digest_u32(3032);
-    EXPECT(virtual_id(im_a->hash, plan, 1) == virtual_id(im_b->hash, plan, 2));
+    im_a->hash = digest_u32(19114);
+    im_b->hash = digest_u32(35179);
+    EXPECT(virtual_id(im_a->hash, plan, 3) == virtual_id(im_b->hash, plan, 0));
     std::vector<server::ImagePart> col_imgs = {{im_a, 0}, {im_b, 0}};
     ImageSpan sp_a, sp_b;
     sp_a.image = 0, sp_a.hash = im_a->hash, sp_a.plan = plan, sp_a.rows = plan.tokens();

@@ -20,14 +20,6 @@ namespace tona::vision {
 constexpr int32_t kVirtualBase = backend::kVirtualIdBase;
 constexpr bool is_virtual_id(int32_t id) { return backend::is_virtual_token(id); }
 
-// Id of row k is a 30-bit polynomial in k whose coefficients come from the digest, so two images share a prefix of
-// ids only when their digests agree on every row of that prefix (not on the first 30 bits alone). `Poly` is public
-// so a test can force a first-row collision.
-struct Poly {
-    uint32_t a, b, c;
-};
-int32_t virtual_id(const Poly& p, int k);
-
 // Row k of the image with this pixel hash and plan
 int32_t virtual_id(const Digest& hash, const Plan& plan, int k);
 
