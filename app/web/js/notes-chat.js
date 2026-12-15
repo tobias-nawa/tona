@@ -4,6 +4,7 @@
 // tona-app runs; this file only shows the conversation, the questions before big deletes and the undo of a task. All
 // text goes in with textContent.
 import { notesApi as api, stream } from "./api.js";
+import { isPaired } from "./paired.js";
 import { t } from "./i18n.js";
 import { ScrollPinner, createStreamCoalescer } from "./stream-buffer.js";
 
@@ -75,6 +76,9 @@ export class NotesChat {
     this.busy(false);
     this.list.replaceChildren();
     this.notice("");
+    if (isPaired()) {
+      return; // GET /api/notes/chat is desktop-only; the chat pane is hidden on a paired device
+    }
     try {
       const { messages } = await api.chat(page);
       if (gen !== this.resetGen) {

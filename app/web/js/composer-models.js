@@ -192,7 +192,7 @@ export class ModelSwitcher {
     clearTimeout(this.timer);
     this.timer = setTimeout(async () => {
       try {
-        const { job } = await modelsApi.job();
+        const { job } = await modelsApi.list(); // GET /api/models carries the job and is open to paired devices
         if (!job || job.id !== id || job.state === "ok") {
           await this.finish();
         } else if (job.state === "running") {

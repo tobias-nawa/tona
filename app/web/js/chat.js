@@ -488,6 +488,7 @@ export class ChatView {
     }
     if (!state.started && !state.text && !state.reasoning && !PERSISTED_SEND_ERRORS.has(err?.code)) {
       this.dropUnsentUserNode(state);
+      this.restoreIfEmpty(state.promptContent, state.promptAttachments);
     }
     this.notice(err.message);
   }

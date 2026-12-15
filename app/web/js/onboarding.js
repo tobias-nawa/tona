@@ -3,7 +3,7 @@
 // Single-screen first-run onboarding overlay: live language preview, theme toggle, and one Continue CTA.
 import { api } from "./api.js";
 import { setModalActive, trapFocusKeydown } from "./dialogs.js";
-import { getLocale, previewLocale, syncLocaleSelects } from "./i18n.js";
+import { getLocale, persistLocale, previewLocale, syncLocaleSelects } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -49,7 +49,7 @@ export function showOnboarding(i18nState, onDone) {
       errEl.textContent = "";
     }
     try {
-      await api.updateSettings({ locale: getLocale(), onboarded: true });
+      await persistLocale({ locale: getLocale(), onboarded: true });
       overlay.hidden = true;
       setModalActive("onboarding", false);
       document.removeEventListener("keydown", onKeydown);
