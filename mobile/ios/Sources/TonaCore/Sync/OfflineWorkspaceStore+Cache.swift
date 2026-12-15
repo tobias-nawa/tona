@@ -207,12 +207,15 @@ extension OfflineWorkspaceStore {
     private func replaceRemoteTodosSnapshot(_ incoming: [TodoItem]) {
         let pendingTodoIDs = Set(state.outbox.filter { $0.kind != .noteSave }.map(\.entityID))
         let incomingSharedIDs = Set(incoming.filter { !$0.isLocalScope && !$0.isDeleted }.map(\.id))
-        let removedIDs = state.todos
-            .filter { !pendingTodoIDs.contains($0.id) && !incomingSharedIDs.contains($0.id) }
-            .map(\.id)
-        state.todos = state.todos.filter { todo in
-            pendingTodoIDs.contains(todo.id) || incomingSharedIDs.contains(todo.id)
+        let kept = state.todos.filter { todo in
+            !todo.isLocalScope && (
+                pendingTodoIDs.contains(todo.id)
+                    || (!todo.isDeleted && incomingSharedIDs.contains(todo.id))
+            )
         }
+        let keptIDs = Set(kept.map(\.id))
+        let removedIDs = state.todos.map(\.id).filter { !keptIDs.contains($0) }
+        state.todos = kept
         for id in removedIDs {
             scrubRejectedTodoOps(id: id)
         }
@@ -253,9 +256,18 @@ extension OfflineWorkspaceStore {
     }
 
     internal func mergeRemoteTodos(_ incoming: [TodoItem]) {
-        guard !incoming.isEmpty else { return }
         let pendingTodoIDs = Set(state.outbox.filter { $0.kind != .noteSave }.map(\.entityID))
-        var byID = Dictionary(state.todos.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        let pendingDeleteIDs = Set(state.outbox.filter { $0.kind == .todoDelete }.map(\.entityID))
+        let activeOrPending = state.todos.filter {
+            !$0.isLocalScope && (!$0.isDeleted || pendingTodoIDs.contains($0.id))
+        }
+        if incoming.isEmpty {
+            if activeOrPending.count != state.todos.count {
+                state.todos = SyncMerge.assignMissingSortKeys(activeOrPending)
+            }
+            return
+        }
+        var byID = Dictionary(activeOrPending.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         for remote in incoming {
             let hasPending = pendingTodoIDs.contains(remote.id)
             if remote.isLocalScope || (remote.isDeleted && !hasPending) {
@@ -269,13 +281,13 @@ extension OfflineWorkspaceStore {
                     remote: remote,
                     hasPendingLocal: hasPending
                 )
-                if merged.isDeleted {
+                if merged.isDeleted && !hasPending {
                     byID.removeValue(forKey: remote.id)
                     scrubRejectedTodoOps(id: remote.id)
                 } else {
                     byID[remote.id] = merged
                 }
-            } else if !remote.isDeleted {
+            } else if !remote.isDeleted && !pendingDeleteIDs.contains(remote.id) {
                 byID[remote.id] = remote
             }
         }

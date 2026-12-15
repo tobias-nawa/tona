@@ -311,7 +311,7 @@ extension OfflineWorkspaceStore {
         let pendingTodoIDs = Set(state.outbox.filter { $0.kind != .noteSave }.map(\.entityID))
         let pendingNotePaths = Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID))
 
-        let pendingTodos = state.todos.filter { pendingTodoIDs.contains($0.id) && !$0.isDeleted && !$0.isLocalScope }
+        let pendingTodos = state.todos.filter { pendingTodoIDs.contains($0.id) && !$0.isLocalScope }
         state.todos = SyncMerge.assignMissingSortKeys(Self.deduplicateKeepingLatest(pendingTodos))
         mergeRemoteTodos(delta.todos)
 
