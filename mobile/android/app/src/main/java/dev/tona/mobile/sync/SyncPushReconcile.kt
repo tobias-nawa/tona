@@ -3,7 +3,9 @@
 
 package dev.tona.mobile.sync
 
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * Push-batch settlement and quarantine reconciliation helpers extracted from [SyncMutations]
@@ -71,7 +73,10 @@ internal object SyncPushReconcile {
             conflictNotices = mergedConflicts,
             needsResetPull = cur.needsResetPull || acc.requiresResetPull,
         )
-        return SyncMutations.PushBatchOutcome(next, settledIds, conflicts, notices, acc.requiresResetPull)
+        // Anything the server did not settle (retry, or a status this client does not know) stays queued
+        // under the same op_id; the engine backs off before the next attempt.
+        val retryIds = resp.results.filter { it.status !in SETTLED_STATUSES && it.opId in opById }.map { it.opId }.toSet()
+        return SyncMutations.PushBatchOutcome(next, settledIds, conflicts, notices, acc.requiresResetPull, retryIds)
     }
 
     fun quarantineOp(
@@ -197,7 +202,7 @@ internal object SyncPushReconcile {
         if (res.status == STATUS_REJECTED) {
             if (!isLocalScopeRejection(res.error)) {
                 acc.newlyQuarantined.add(
-                    QuarantinedSyncOp(op.opId, op.kind, op.entityId, res.error.orEmpty(), acc.now),
+                    QuarantinedSyncOp(op.opId, op.kind, op.entityId, res.error.orEmpty(), acc.now, draftTextOf(op)),
                 )
             }
             recordRejectedOp(op, res.error, acc)
@@ -214,9 +219,9 @@ internal object SyncPushReconcile {
                 acc.acceptedNoteRevs.remove(op.entityId)
                 acc.conflictedNotePaths.remove(op.entityId)
                 acc.evictedNotePaths.add(op.entityId)
-            } else if (op.entityId !in acc.pendingNotePaths) {
+            } else {
+                // Keep the cached text: it is the user's edit, and blanking it would lose it.
                 acc.acceptedNoteRevs.remove(op.entityId)
-                acc.conflictedNotePaths.add(op.entityId)
             }
         } else if (op.kind.startsWith("todo.")) {
             acc.requiresResetPull = true
@@ -328,6 +333,9 @@ internal object SyncPushReconcile {
 
     private fun invalidateCachedNote(note: CachedNote): CachedNote =
         note.copy(content = "", syncRev = 0L, contentRev = "", versions = emptyList(), bodyLoaded = false)
+
+    private fun draftTextOf(op: SyncOperation): String =
+        if (op.kind == SyncOpKind.NOTE_SAVE) (op.payload["text"] as? JsonPrimitive)?.contentOrNull.orEmpty() else ""
 
     private fun isLocalScopeRejection(error: String?): Boolean =
         error?.contains("local", ignoreCase = true) == true

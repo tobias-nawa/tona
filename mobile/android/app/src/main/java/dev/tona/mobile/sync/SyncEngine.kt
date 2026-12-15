@@ -41,6 +41,7 @@ class SyncEngine(
     private val completedPullGeneration = AtomicLong(0L)
     private val syncMutationGeneration = AtomicLong(0L)
     private var inFlightOpIds: Set<String> = emptySet()
+    private val pushBackoff = PushBackoff()
     @Volatile private var cycleNoticeOpIds: Set<String> = emptySet()
     @Volatile private var evictedNoteKeys: Set<String> = emptySet()
 
@@ -80,6 +81,7 @@ class SyncEngine(
         transportGeneration.incrementAndGet()
         syncMutationGeneration.incrementAndGet()
         inFlightOpIds = emptySet()
+        pushBackoff.reset()
         cycleNoticeOpIds = emptySet()
         evictedNoteKeys = emptySet()
         withContext(ioDispatcher) { store.clear() }
@@ -263,7 +265,7 @@ class SyncEngine(
 
     private suspend fun pushOutbox(activeTransport: SyncTransport, gen: Long) {
         var batchCap = MAX_PUSH_BATCH_SIZE
-        while (isCurrentGeneration(gen)) {
+        while (isCurrentGeneration(gen) && !pushBackoff.blocked(clockMs())) {
             val (clientId, batch) = selectPushBatchLocked(gen, batchCap) ?: break
             if (batch.size == 1 &&
                 SyncWireMappers.encodedPushBodyByteSize(clientId, batch) > MAX_SERVER_PUSH_BODY_BYTES
@@ -307,7 +309,8 @@ class SyncEngine(
                     )
                 }
             }
-            if (outcome.settledIds.isEmpty()) break
+            if (outcome.retryOpIds.isNotEmpty()) pushBackoff.onRetry(clockMs()) else pushBackoff.reset()
+            if (outcome.settledIds.isEmpty() || outcome.retryOpIds.isNotEmpty()) break
         }
     }
 
@@ -320,6 +323,7 @@ class SyncEngine(
             val oversized = chosen.size == 1 &&
                 SyncWireMappers.encodedPushBodyByteSize(snap.clientId, chosen) > MAX_SERVER_PUSH_BODY_BYTES
             inFlightOpIds = if (oversized) emptySet() else chosen.map { it.opId }.toSet()
+            if (!oversized) applyMutationLocked(durable = true) { cur -> SyncMutations.markSentAttempted(cur, inFlightOpIds) to Unit }
             snap.clientId to chosen
         }
 

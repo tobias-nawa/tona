@@ -212,11 +212,9 @@ class AuditA25HardeningTest {
         )
         val outcome = SyncMutations.applyPushBatch(snap, listOf(opA, opB), resp, now = 10_000L)
         val updatedA = outcome.snapshot.notes.first { it.path == "notes/a.md" }
-        assertEquals("", updatedA.content)
-        assertEquals(0L, updatedA.syncRev)
-        assertEquals("", updatedA.contentRev)
-        assertTrue(updatedA.versions.isEmpty())
-        assertFalse(updatedA.bodyLoaded)
+        // A rejected save must not blank the user's edit; it stays visible and is also kept as a draft.
+        assertEquals("bad draft A", updatedA.content)
+        assertEquals("bad draft A", outcome.snapshot.quarantinedOps.single { it.entityId == "notes/a.md" }.draftText)
         assertTrue("Local-only rejected note must be evicted immediately", outcome.snapshot.notes.none { it.path == "notes/b.md" })
 
         // Quarantining a single note op directly also invalidates the cached note and marks reset pull.

@@ -279,8 +279,10 @@ internal class AuthCoordinator(
             storageMutex.withLock {
                 if (sessionTransitionGen.get() != transitionGen) return@withLock
                 if (resetBeforeSeed) {
+                    val stale = store.loadSessionAsync()
                     store.clearSessionAsync()
                     syncEngine.clearLocalWorkspace()
+                    host.scope.launch { StaleSessionRevoker.revoke(stale) }
                 }
                 syncEngine.seedWorkspace(seeded.todos, seeded.notes, seeded.documents, seeded.chats)
             }
@@ -342,6 +344,8 @@ internal class AuthCoordinator(
                 },
                 withStorageLock = { block -> storageMutex.withLock { block() } },
                 onClientReady = { next -> host.replaceClient(next) },
+                // The old server may be unreachable; never hold the pairing UI for the revoke call.
+                revokeStale = { old, new -> host.scope.launch { StaleSessionRevoker.revoke(old, new) } },
             )
             val paired = TonaRemoteActions.completePairing(
                 config,

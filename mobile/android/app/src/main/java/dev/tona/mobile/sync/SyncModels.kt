@@ -34,6 +34,8 @@ data class SyncOperation(
     @SerialName("ts_ms") val timestampMs: Long,
     @SerialName("base_rev") val baseRev: Long = 0L,
     val payload: JsonObject = JsonObject(emptyMap()),
+    /** Set before the first push; the server may have applied the op even if the response was lost. */
+    @SerialName("sent_attempted") val sentAttempted: Boolean = false,
 )
 
 @Immutable
@@ -286,6 +288,8 @@ data class QuarantinedSyncOp(
     @SerialName("entity_id") val entityId: String,
     val error: String = "",
     @SerialName("quarantined_at_ms") val quarantinedAtMs: Long = 0L,
+    /** Text of a rejected note.save so the user's edit stays recoverable. */
+    @SerialName("draft_text") val draftText: String = "",
 )
 
 @Immutable
