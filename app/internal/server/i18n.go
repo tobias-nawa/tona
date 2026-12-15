@@ -237,7 +237,7 @@ func writeSettingsFile(path string, st AppSettings) error {
 }
 
 func (s *api) i18nRoutes(r RouteRegistrar) {
-	r.HandleDesktop("GET /api/i18n", s.getI18n)
+	r.HandleScoped("GET /api/i18n", s.getI18n)
 	r.HandleDesktop("GET /api/settings", s.getSettings)
 	r.HandleDesktop("PATCH /api/settings", s.patchSettings)
 }
@@ -281,11 +281,15 @@ func (s *api) getI18n(w http.ResponseWriter, r *http.Request) {
 		requested = s.effectiveLocale(r, st)
 	}
 	active, strs := s.catalog.Resolve(requested)
+	needsOnboarding := !st.Onboarded && !s.hasWorkspaceData()
+	if isPairedDeviceRequest(r) {
+		needsOnboarding = false
+	}
 	writeJSON(w, http.StatusOK, i18nResponse{
 		Locale:          active,
 		Locales:         s.catalog.Locales(),
 		Onboarded:       st.Onboarded,
-		NeedsOnboarding: !st.Onboarded && !s.hasWorkspaceData(),
+		NeedsOnboarding: needsOnboarding,
 		Strings:         strs,
 	})
 }

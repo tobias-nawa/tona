@@ -64,12 +64,23 @@ func (s *api) getChat(w http.ResponseWriter, r *http.Request) {
 			storeError(w, chats.ErrNotFound)
 			return
 		}
-		c = filterChatForPairedDevice(c)
+		c = s.filterChatForPairedDevice(c)
 	}
 	writeJSON(w, http.StatusOK, c)
 }
 
-func filterChatForPairedDevice(c chats.Chat) chats.Chat {
+func (s *api) attachmentIsLocal(att chats.Attachment) bool {
+	if att.Scope == chats.ScopeLocal {
+		return true
+	}
+	if att.SourceID == "" || s.cfg.Sources == nil {
+		return false
+	}
+	src, err := s.cfg.Sources.Get(att.SourceID)
+	return err == nil && src.IsLocal()
+}
+
+func (s *api) filterChatForPairedDevice(c chats.Chat) chats.Chat {
 	c.Title = syncChatTitle(c)
 	msgs := make([]chats.Message, 0, len(c.Messages))
 	seenLocal := false
@@ -84,7 +95,7 @@ func filterChatForPairedDevice(c chats.Chat) chats.Chat {
 		if len(m.Attachments) > 0 {
 			atts := make([]chats.Attachment, 0, len(m.Attachments))
 			for _, att := range m.Attachments {
-				if att.Scope == chats.ScopeLocal {
+				if s.attachmentIsLocal(att) {
 					seenLocal = true
 					continue
 				}

@@ -44,22 +44,12 @@ func (s *api) noteTree(w http.ResponseWriter, r *http.Request) {
 		noteError(w, err)
 		return
 	}
+	skipped := s.cfg.Notes.SkippedNames()
 	if isPairedDeviceRequest(r) {
 		tree = s.filterSharedNoteTree(tree)
+		skipped = s.filterSharedSkippedNames(skipped, tree)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tree": tree, "skipped": s.cfg.Notes.SkippedNames()})
-}
-
-func (s *api) filterSharedNoteTree(nodes []notes.Node) []notes.Node {
-	out := make([]notes.Node, 0, len(nodes))
-	for _, n := range nodes {
-		if n.Scope == notes.ScopeLocal || s.cfg.Notes.IsLocal(n.Path) {
-			continue
-		}
-		n.Children = s.filterSharedNoteTree(n.Children)
-		out = append(out, n)
-	}
-	return out
+	writeJSON(w, http.StatusOK, map[string]any{"tree": tree, "skipped": skipped})
 }
 
 func (s *api) noteGet(w http.ResponseWriter, r *http.Request) {
@@ -75,29 +65,6 @@ func (s *api) noteGet(w http.ResponseWriter, r *http.Request) {
 		s.attachNoteSyncRev(&pg)
 	}
 	reply(w, http.StatusOK, pg, err)
-}
-
-func (s *api) redactPairedNotePage(pg notes.Page) notes.Page {
-	if len(pg.Backlinks) > 0 {
-		shared := make([]notes.Ref, 0, len(pg.Backlinks))
-		for _, b := range pg.Backlinks {
-			if !s.cfg.Notes.IsLocal(b.Path) {
-				shared = append(shared, b)
-			}
-		}
-		pg.Backlinks = shared
-	}
-	if len(pg.Links) > 0 {
-		links := make([]notes.LinkInfo, len(pg.Links))
-		copy(links, pg.Links)
-		for i := range links {
-			if links[i].Path != "" && s.cfg.Notes.IsLocal(links[i].Path) {
-				links[i].Exists = false
-			}
-		}
-		pg.Links = links
-	}
-	return pg
 }
 
 func (s *api) noteCreate(w http.ResponseWriter, r *http.Request) {
@@ -200,8 +167,7 @@ func (s *api) noteRename(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &b, 4<<10) {
 		return
 	}
-	if isPairedDeviceRequest(r) && s.cfg.Notes.IsLocal(b.Path) {
-		noteError(w, notes.ErrNotFound)
+	if s.rejectPairedLocalSubtree(w, r, b.Path) {
 		return
 	}
 	to, err := s.cfg.Notes.Rename(b.Path, b.Name)
@@ -213,7 +179,10 @@ func (s *api) noteMove(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &b, 4<<10) {
 		return
 	}
-	if isPairedDeviceRequest(r) && (s.cfg.Notes.IsLocal(b.Path) || (b.Parent != "" && s.cfg.Notes.IsLocal(b.Parent))) {
+	if s.rejectPairedLocalSubtree(w, r, b.Path) {
+		return
+	}
+	if isPairedDeviceRequest(r) && b.Parent != "" && s.cfg.Notes.IsLocal(b.Parent) {
 		noteError(w, notes.ErrNotFound)
 		return
 	}
@@ -229,8 +198,7 @@ func (s *api) noteDelete(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &b, 4<<10) {
 		return
 	}
-	if isPairedDeviceRequest(r) && s.cfg.Notes.IsLocal(b.Path) {
-		noteError(w, notes.ErrNotFound)
+	if s.rejectPairedLocalSubtree(w, r, b.Path) {
 		return
 	}
 	e, err := s.cfg.Notes.Delete(b.Path, b.Children)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
 func (c *Canvas) registerCalcTools(reg *ToolRegistry) {
@@ -17,7 +18,7 @@ func (c *Canvas) registerCalcTools(reg *ToolRegistry) {
 		if errRes := canceledResult(ctx); errRes != nil {
 			return *errRes
 		}
-		return c.callCalculate(string(raw))
+		return c.callCalculate(ctx, string(raw))
 	})
 }
 
@@ -45,7 +46,7 @@ type calcToolOutput struct {
 	WidgetID   string `json:"widget_id"`
 }
 
-func (c *Canvas) callCalculate(raw string) Result {
+func (c *Canvas) callCalculate(ctx context.Context, raw string) Result {
 	var a calcToolArgs
 	if len(raw) > canvas.MaxFileBytes || json.Unmarshal([]byte(raw), &a) != nil {
 		return fail("Calculation failed", "Error: send a valid JSON object for calculate.")
@@ -53,14 +54,15 @@ func (c *Canvas) callCalculate(raw string) Result {
 	showInCanvas := a.ShowInCanvas == nil || *a.ShowInCanvas
 	expr := strings.TrimSpace(a.Expression)
 	label := strings.TrimSpace(a.Label)
+	isLocal := websearch.LocalScopeFromContext(ctx)
 
 	if expr == "" {
-		return c.openEmptyCalculator(showInCanvas)
+		return c.openEmptyCalculator(showInCanvas, isLocal)
 	}
 	if !showInCanvas {
-		return c.evalInlineOnly(expr)
+		return c.evalInlineOnly(expr, isLocal)
 	}
-	w, entry, err := c.Store.RecordCalc(c.Chat, canvas.Model, expr, label)
+	w, entry, err := c.Store.RecordCalcScoped(c.Chat, canvas.Model, expr, label, isLocal)
 	if err != nil {
 		return fail("Calculation failed: "+err.Error(), "Error: "+err.Error())
 	}
@@ -69,14 +71,15 @@ func (c *Canvas) callCalculate(raw string) Result {
 		Text:    string(out),
 		Summary: fmt.Sprintf("Calculated %s = %s", entry.Expression, entry.Result),
 		Changed: true,
+		Local:   isLocal || w.Content.Local,
 	}
 }
 
-func (c *Canvas) openEmptyCalculator(showInCanvas bool) Result {
+func (c *Canvas) openEmptyCalculator(showInCanvas, isLocal bool) Result {
 	if !showInCanvas {
 		return fail("Calculation failed", "Error: give a math expression to evaluate.")
 	}
-	w, _, err := c.Store.RecordCalc(c.Chat, canvas.Model, "", "")
+	w, _, err := c.Store.RecordCalcScoped(c.Chat, canvas.Model, "", "", isLocal)
 	if err != nil {
 		return canvasProblem("Opening the calculator", err)
 	}
@@ -85,12 +88,13 @@ func (c *Canvas) openEmptyCalculator(showInCanvas bool) Result {
 		Text:    string(out),
 		Summary: "Opened the calculator on the canvas",
 		Changed: true,
+		Local:   isLocal || w.Content.Local,
 	}
 }
 
-func (c *Canvas) evalInlineOnly(expr string) Result {
+func (c *Canvas) evalInlineOnly(expr string, isLocal bool) Result {
 	var prev *float64
-	if c.Store != nil {
+	if c.Store != nil && !c.Paired {
 		prev, _ = c.Store.LastCalcAnswer(c.Chat)
 	}
 	_, formatted, err := canvas.EvalCalc(expr, prev)
@@ -102,5 +106,6 @@ func (c *Canvas) evalInlineOnly(expr string) Result {
 		Text:    string(out),
 		Summary: fmt.Sprintf("Calculated %s = %s", expr, formatted),
 		Changed: false,
+		Local:   isLocal,
 	}
 }

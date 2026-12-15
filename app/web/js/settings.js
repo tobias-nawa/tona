@@ -12,9 +12,11 @@ export class SettingsPanels {
     this.about = new AboutLicenses();
   }
 
-  load() {
+  load(pairedDevice = false) {
     this.devices.load();
-    this.backup.load();
+    if (!pairedDevice) {
+      this.backup.load();
+    }
     this.about.load();
   }
 }

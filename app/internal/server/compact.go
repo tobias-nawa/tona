@@ -51,7 +51,7 @@ func (s *api) compactChat(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Engine.StatusInfo(r.Context()).LookbackEnabled {
 		respChat := c
 		if paired {
-			respChat = filterChatForPairedDevice(c)
+			respChat = s.filterChatForPairedDevice(c)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"chat":            respChat,
@@ -80,7 +80,7 @@ func (s *api) compactChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if paired {
-		updated = filterChatForPairedDevice(updated)
+		updated = s.filterChatForPairedDevice(updated)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"chat":            updated,

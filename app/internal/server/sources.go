@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/extract"
 	"github.com/tobias-nawa/tona/app/internal/httpx"
 	"github.com/tobias-nawa/tona/app/internal/sources"
@@ -50,6 +51,42 @@ func (s *api) view(src sources.Source) sourceView {
 	return sourceView{Source: src, ForgottenSoon: s.cfg.Sources.ForgottenSoon(src)}
 }
 
+func (s *api) viewForRequest(r *http.Request, src sources.Source) sourceView {
+	if isPairedDeviceRequest(r) {
+		src.UsedIn = s.filterSharedSourceUses(src.UsedIn)
+	}
+	return s.view(src)
+}
+
+func (s *api) filterSharedSourceUses(uses []sources.Use) []sources.Use {
+	if len(uses) == 0 {
+		return uses
+	}
+	out := make([]sources.Use, 0, len(uses))
+	for _, u := range uses {
+		switch u.Kind {
+		case "note":
+			if s.cfg.Notes != nil && s.cfg.Notes.IsLocal(u.Ref) {
+				continue
+			}
+			out = append(out, u)
+		case "chat":
+			if s.cfg.Chats == nil {
+				continue
+			}
+			c, err := s.cfg.Chats.Get(u.Ref)
+			if err != nil || chats.IsAllLocal(c) {
+				continue
+			}
+			u.Title = syncChatTitle(c)
+			out = append(out, u)
+		default:
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
 func (s *api) sourceList(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	kind := q.Get("kind")
@@ -75,7 +112,7 @@ func (s *api) sourceList(w http.ResponseWriter, r *http.Request) {
 	}
 	views := make([]sourceView, 0, len(list))
 	for _, src := range list {
-		views = append(views, s.view(src))
+		views = append(views, s.viewForRequest(r, src))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"sources": views, "settings": s.cfg.Sources.Settings()})
 }
@@ -120,7 +157,7 @@ func (s *api) sourceUpload(w http.ResponseWriter, r *http.Request) {
 		sourceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, s.view(src))
+	writeJSON(w, http.StatusCreated, s.viewForRequest(r, src))
 }
 
 func (s *api) sourceGet(w http.ResponseWriter, r *http.Request) {
@@ -132,7 +169,7 @@ func (s *api) sourceGet(w http.ResponseWriter, r *http.Request) {
 		sourceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.view(src))
+	writeJSON(w, http.StatusOK, s.viewForRequest(r, src))
 }
 
 func (s *api) sourceText(w http.ResponseWriter, r *http.Request) {
@@ -204,7 +241,7 @@ func (s *api) sourceKeep(w http.ResponseWriter, r *http.Request) {
 		sourceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.view(src))
+	writeJSON(w, http.StatusOK, s.viewForRequest(r, src))
 }
 
 func (s *api) sourceDelete(w http.ResponseWriter, r *http.Request) {

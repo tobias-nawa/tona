@@ -81,13 +81,14 @@ export class EngineControl {
     this.seenStatus = false;
     this.wasReady = false;
     this.lastModel = "";
+    this.desktopOnly = false;
     $("engine-start").addEventListener("click", () => this.begin(api.engineStart));
     $("engine-start-settings").addEventListener("click", () => this.begin(api.engineStart));
     $("engine-stop").addEventListener("click", () => this.askStop());
     $("scheduler-yield")?.addEventListener("click", () => this.yieldGPU());
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
-        this.refresh();
+        if (!this.desktopOnly) this.refresh();
       } else {
         clearTimeout(this.timer);
       }
@@ -95,7 +96,7 @@ export class EngineControl {
     onLocaleChange(() => {
       this.paintRailStatus();
       this.paintSchedulerBanner();
-      if (this.seenStatus) {
+      if (this.seenStatus && !this.desktopOnly) {
         this.refresh();
       }
     });
@@ -207,6 +208,9 @@ export class EngineControl {
 
   async refresh() {
     clearTimeout(this.timer);
+    if (this.desktopOnly) {
+      return;
+    }
     let fast = false;
     try {
       const data = await api.status();
@@ -216,6 +220,15 @@ export class EngineControl {
       $("engine-state").textContent = engineState(status);
       fast = this.paint(status, control, job) || this.codingWaiting > 0;
     } catch (err) {
+      if (err?.status === 403 || err?.code === "desktop_only") {
+        this.desktopOnly = true;
+        this.engineDown = false;
+        this.engineLoading = false;
+        this.seenStatus = false;
+        const btn = $("rail-status");
+        if (btn) btn.hidden = true;
+        return;
+      }
       $("engine-state").textContent = err.message;
       this.seenStatus = true;
       this.wasReady = false;
