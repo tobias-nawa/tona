@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <format>
+#include <limits>
 #include <variant>
 
 namespace tona {
@@ -59,9 +60,13 @@ void check_assumptions(const Binder& b, const NemotronHparams& h) {
             "grouped expert selection is not supported");
     b.check(b.u32(p + "expert_shared_count") == 1, "expert_shared_count is not 1");
     b.check(b.u32(p + "attention.value_length") == h.head_dim, "value_length != key_length");
-    b.check(h.ssm_heads > 0 && h.ssm_inner % h.ssm_heads == 0, "ssm.inner_size is not a multiple of the heads");
+    b.check(h.ssm_heads > 0 && h.ssm_inner > 0 && h.ssm_inner % h.ssm_heads == 0,
+            "ssm.inner_size is not a multiple of the heads");
     b.check(h.ssm_groups > 0 && h.ssm_heads % h.ssm_groups == 0 && h.ssm_inner % h.ssm_groups == 0,
             "Mamba-2: heads or inner size are not a multiple of the groups");
+    b.check(
+        h.ssm_state > 0 && static_cast<uint64_t>(h.ssm_groups) * h.ssm_state <= std::numeric_limits<uint32_t>::max(),
+        "Mamba-2: state_size must be positive and groups x state_size must fit in uint32");
     b.check(h.ssm_conv >= 2, "ssm.conv_kernel is below 2");
     b.check(h.n_head > 0 && h.head_dim > 0, "attention heads or head size are 0");
     b.check(h.n_expert_max > 0, "expert_count is 0");

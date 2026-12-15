@@ -237,8 +237,8 @@ public:
     }
     // After an exception: reset the megakernel; the next prefill computes from scratch
     void recover() {
+        pending() = 0;
         backend_.recover();
-        pending_.fill(0);
     }
     double tokens_per_pass() const { return passes_ ? (double)gen_tokens_ / passes_ : 0; }
     // Counters since start: passes, generated tokens, passes with a draft from the history and their tokens
