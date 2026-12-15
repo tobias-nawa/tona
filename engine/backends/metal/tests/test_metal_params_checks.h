@@ -3,6 +3,7 @@
 // Host unit tests for Metal split-K partition sizing and qwen4exp PLE ring rollback (no Metal SDK required).
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -230,12 +231,60 @@ inline void test_attn_slice_alignment_and_env() {
     tona::test::unset_env("TONA_METAL_ATTN_SLICE");
 }
 
+inline void test_mv_experts_params() {
+    using tona::metal::make_mv_experts_params;
+    using tona::metal::MvExpertsSpec;
+    using tona::metal::MvParams;
+
+    // Ungrouped routed expert dispatch: use_ids = 1, tokens = 0.
+    const MvParams ungrouped = make_mv_experts_params(MvExpertsSpec{
+        .rows = 1024u,
+        .k = 2048u,
+        .row_bytes = 1152u,
+        .ebytes = 1179648u,
+        .xstride = 2048u,
+        .xdiv = 8u,
+        .mvg_split = 0u,
+    });
+    EXPECT(ungrouped.rows == 1024u && ungrouped.k == 2048u && ungrouped.row_bytes == 1152u);
+    EXPECT(ungrouped.ebytes == 1179648u && ungrouped.xstride == 2048u);
+    EXPECT(ungrouped.use_ids == 1u && ungrouped.xdiv == 8u && ungrouped.tokens == 0u);
+
+    // Grouped dispatch (mvg / mvg_swiglu_q4k): use_ids stays 1 and mvg_split goes into tokens (never swapped).
+    const MvParams grouped = make_mv_experts_params(MvExpertsSpec{
+        .rows = 1024u,
+        .k = 2048u,
+        .row_bytes = 1152u,
+        .ebytes = 1179648u,
+        .xstride = 2048u,
+        .xdiv = 8u,
+        .mvg_split = 2u,
+    });
+    EXPECT(grouped.rows == 1024u && grouped.k == 2048u && grouped.row_bytes == 1152u);
+    EXPECT(grouped.ebytes == 1179648u && grouped.xstride == 2048u);
+    EXPECT(grouped.use_ids == 1u && grouped.xdiv == 8u && grouped.tokens == 2u);
+
+    // Mirror mvg_swiglu_q4k slice indexing over P.tokens: 5 slots for one expert split into 3 disjoint glist entries.
+    const int off0 = 10;
+    const int off1 = 15;
+    const int split = static_cast<int>(grouped.tokens);
+    int covered = 0;
+    for (int chunk = 0; chunk < 3; ++chunk) {
+        const int at = off0 + chunk * split;
+        const int end = split ? std::min(off1, at + split) : off1;
+        EXPECT(at == off0 + covered);
+        covered += end - at;
+    }
+    EXPECT(covered == off1 - off0);
+}
+
 inline void run_all() {
     test_attn_gparts_boundaries();
     test_ink_attn_max_parts_boundaries();
     test_dflash_max_parts_boundaries();
     test_ple_ring_rollback_matches_single_token();
     test_attn_slice_alignment_and_env();
+    test_mv_experts_params();
 }
 
 }  // namespace test_metal_params
