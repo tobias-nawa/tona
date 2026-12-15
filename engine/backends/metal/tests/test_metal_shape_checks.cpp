@@ -14,6 +14,7 @@
 #include "backends/metal/models/nemotron_h/shape_check.h"
 #include "backends/metal/models/qwen35moe/shape_check.h"
 #include "backends/metal/models/qwen4exp/shape_check.h"
+#include "backends/metal/tests/test_metal_policy_checks.h"
 
 namespace {
 
@@ -467,6 +468,7 @@ int main() {
         test_ministral3_shapes();
         test_granite_docling_shapes();
         test_metal_use_mma_shape();
+        test_metal_policy::run_all(g_fail);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL: unexpected exception: %s\n", e.what());
         return 1;

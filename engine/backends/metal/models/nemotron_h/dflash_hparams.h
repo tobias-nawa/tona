@@ -37,6 +37,18 @@ inline int64_t read_nonneg_i64(const Gguf& g, const char* key, const char* msg) 
     return (int64_t)v;
 }
 
+inline void check_dflash_target_layers(const std::vector<int64_t>& taps, uint32_t n_layer) {
+    if (taps.empty()) throw std::runtime_error("Metal DFlash: target_layers must not be empty");
+    for (size_t i = 0; i < taps.size(); ++i) {
+        const int64_t l = taps[i];
+        if (l < 0 || l >= static_cast<int64_t>(n_layer))
+            throw std::runtime_error("Metal: DFlash target_layer out of range");
+        for (size_t j = 0; j < i; ++j) {
+            if (taps[j] == l) throw std::runtime_error("Metal: DFlash duplicate target_layer");
+        }
+    }
+}
+
 inline void validate_metal_dflash_shapes(const DFlashHparams& h, int64_t target_d) {
     const char* bad = "Metal DFlash: unsupported drafter shapes";
     if (h.d != target_d || h.n_head <= 0 || h.n_kv <= 0 || h.hd <= 0 || h.ff <= 0 || h.target_layers.empty())

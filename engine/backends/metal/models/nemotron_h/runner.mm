@@ -78,6 +78,8 @@ Runner::Runner(Device& dev, Weights& w, const NemotronHMoeModel& m, const Runner
             lilicorr_ = std::make_unique<LiLiCorrPass>(dev, w, dflash_->binder(), *cfg.drafter, m, init);
         }
         dflash_->finalize_binding();
+        if (!cfg.feat_layers.empty() && cfg.feat_layers.size() != dflash_->target_layers().size())
+            throw std::runtime_error("Metal: DFlash feat_layers count does not match drafter target_layers");
         const std::vector<int64_t>& fl = cfg.feat_layers.empty() ? dflash_->target_layers() : cfg.feat_layers;
         const int cap = std::max(cfg.chunk, BMAX);
         const int tap_cap = dflash_->swa() > 0 ? (int)std::min<int64_t>(cap, dflash_->swa()) : cap;

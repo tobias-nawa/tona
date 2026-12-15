@@ -28,6 +28,7 @@ void blit_buf(id<MTLBlitCommandEncoder> b, const Buf& src, const Buf& dst, uint6
 DFlashPass::DFlashPass(Device& dev, Weights& w, const Gguf& g, const NemotronHMoeModel& m, int64_t max_ctx)
     : dev_(dev), w_(w), vocab_(m.hp().vocab) {
     read_hparams(g, max_ctx, (int64_t)m.hp().d);
+    check_dflash_target_layers(target_layers_, m.hp().n_layer);
     mvc_ = {false, mma_from_env(), mma_tokens_from_env(), mv5_from_env(), 0, UINT32_MAX, 0, 1024};
     binder_ = std::make_unique<Binder>(g, "Metal DFlash");
     bind_tensors(g);

@@ -70,9 +70,10 @@ Runner::Runner(Device& dev, Weights& w, const Inkling2LoopModel& m, const Runner
         slots_.back()->st = pass_.make_state();
     }
     if (cfg.drafter) {
-        dspark_ = std::make_unique<DSpark>(
-            dev_, *cfg.drafter,
-            DsparkCfg{max_ctx_, (int64_t)m.hp().d, (int64_t)m.hp().vocab_real, (int64_t)m.hp().vocab, chunk_});
+        dspark_ =
+            std::make_unique<DSpark>(dev_, *cfg.drafter,
+                                     DsparkCfg{max_ctx_, (int64_t)m.hp().d, (int64_t)m.hp().vocab_real,
+                                               (int64_t)m.hp().vocab, chunk_, static_cast<int64_t>(pass_.visits())});
         pass_.set_feat_targets(dspark_->target_layers());
     }
 }
