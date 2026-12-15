@@ -18,10 +18,10 @@ import (
 )
 
 func (s *api) scopeRoutes(r RouteRegistrar) {
-	r.Handle("PATCH /api/chats/{id}/messages/{index}/scope", s.setChatMessageScope)
-	r.Handle("PATCH /api/sources/{id}/scope", s.requireSources(s.setSourceScope))
-	r.Handle("PATCH /api/documents/{id}/scope", s.setDocumentScope)
-	r.Handle("PATCH /api/notes/scope", s.setNoteScope)
+	r.HandleDesktop("PATCH /api/chats/{id}/messages/{index}/scope", s.setChatMessageScope)
+	r.HandleDesktop("PATCH /api/sources/{id}/scope", s.requireSources(s.setSourceScope))
+	r.HandleDesktop("PATCH /api/documents/{id}/scope", s.setDocumentScope)
+	r.HandleDesktop("PATCH /api/notes/scope", s.setNoteScope)
 }
 
 func (s *api) setChatMessageScope(w http.ResponseWriter, r *http.Request) {

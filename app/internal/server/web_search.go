@@ -22,9 +22,9 @@ func (s *api) requireWebSearch(next http.HandlerFunc) http.HandlerFunc {
 
 func (s *api) webSearchRoutes(r RouteRegistrar) {
 	req := s.requireWebSearch
-	r.Handle("GET /api/web-search/settings", req(s.webSearchSettings))
-	r.Handle("PUT /api/web-search/settings", req(s.webSearchSetSettings))
-	r.Handle("POST /api/web-search/approvals/{id}", req(s.webSearchResolveApproval))
+	r.HandleDesktop("GET /api/web-search/settings", req(s.webSearchSettings))
+	r.HandleDesktop("PUT /api/web-search/settings", req(s.webSearchSetSettings))
+	r.HandleDesktop("POST /api/web-search/approvals/{id}", req(s.webSearchResolveApproval))
 }
 
 func (s *api) webSearchSettings(w http.ResponseWriter, _ *http.Request) {

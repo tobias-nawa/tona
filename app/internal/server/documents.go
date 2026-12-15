@@ -21,45 +21,45 @@ import (
 const maxDocBody = 28 << 20
 
 func (s *api) documentRoutes(r RouteRegistrar) {
-	r.Handle("GET /api/documents", s.listDocuments)
-	r.Handle("POST /api/documents", s.uploadDocument)
-	r.Handle("PATCH /api/documents/settings", s.updateDocumentSettings)
-	r.Handle("GET /api/documents/schemas", s.getDocumentSchemas)
-	r.Handle("PUT /api/documents/schemas", s.updateDocumentSchemas)
-	r.Handle("GET /api/documents/fields", s.queryDocumentFields)
-	r.HandleStream("POST /api/documents/query", s.queryDocuments)
-	r.Handle("GET /api/documents/deadlines", s.listDocumentDeadlines)
-	r.Handle("GET /api/documents/deadlines.ics", s.exportDocumentDeadlinesICS)
-	r.Handle("GET /api/documents/retention", s.getDocumentRetention)
-	r.Handle("PUT /api/documents/retention", s.updateDocumentRetention)
-	r.Handle("GET /api/documents/rules", s.listDocumentRules)
-	r.Handle("POST /api/documents/rules", s.createDocumentRule)
-	r.Handle("DELETE /api/documents/rules/{id}", s.deleteDocumentRule)
-	r.Handle("POST /api/documents/folders", s.createDocumentFolder)
-	r.Handle("DELETE /api/documents/folders", s.deleteDocumentFolder)
-	r.HandleStream("POST /api/documents/reorganize/propose", s.proposeDocumentReorganize)
-	r.Handle("POST /api/documents/reorganize/apply", s.applyDocumentReorganize)
-	r.Handle("POST /api/documents/reorganize/undo", s.undoDocumentReorganize)
-	r.Handle("GET /api/documents/{id}", s.getDocument)
-	r.Handle("GET /api/documents/{id}/preview", s.documentPreview)
-	r.Handle("GET /api/documents/{id}/page/{n}", s.documentPage)
-	r.Handle("GET /api/documents/{id}/download", s.documentDownload)
-	r.Handle("GET /api/documents/{id}/versions", s.listDocumentVersions)
-	r.Handle("POST /api/documents/{id}/versions", s.uploadDocumentVersion)
-	r.Handle("GET /api/documents/{id}/versions/{num}/download", s.downloadDocumentVersion)
-	r.Handle("GET /api/documents/{id}/versions/{num}/preview", s.previewDocumentVersion)
-	r.Handle("POST /api/documents/{id}/versions/{num}/restore", s.restoreDocumentVersion)
-	r.Handle("POST /api/documents/{id}/versions/{num}/split", s.splitDocumentVersion)
-	r.Handle("POST /api/documents/{id}/resolve-version", s.resolveDocumentVersion)
-	r.Handle("PATCH /api/documents/{id}", s.patchDocument)
-	r.Handle("PUT /api/documents/{id}", s.patchDocument)
-	r.Handle("POST /api/documents/{id}/file", s.fileDocument)
-	r.Handle("POST /api/documents/{id}/retry", s.retryDocument)
-	r.Handle("POST /api/documents/{id}/undo", s.undoDocument)
-	r.Handle("POST /api/documents/{id}/resolve-duplicate", s.resolveDocumentDuplicate)
-	r.Handle("GET /api/documents/{id}/line-items", s.getDocumentLineItems)
-	r.Handle("PUT /api/documents/{seg1}/{seg2}", s.putDocumentSubroute)
-	r.Handle("DELETE /api/documents/{id}", s.deleteDocument)
+	r.HandleScoped("GET /api/documents", s.listDocuments)
+	r.HandleScoped("POST /api/documents", s.uploadDocument)
+	r.HandleDesktop("PATCH /api/documents/settings", s.updateDocumentSettings)
+	r.HandleDesktop("GET /api/documents/schemas", s.getDocumentSchemas)
+	r.HandleDesktop("PUT /api/documents/schemas", s.updateDocumentSchemas)
+	r.HandleDesktop("GET /api/documents/fields", s.queryDocumentFields)
+	r.HandleDesktopStream("POST /api/documents/query", s.queryDocuments)
+	r.HandleDesktop("GET /api/documents/deadlines", s.listDocumentDeadlines)
+	r.HandleDesktop("GET /api/documents/deadlines.ics", s.exportDocumentDeadlinesICS)
+	r.HandleDesktop("GET /api/documents/retention", s.getDocumentRetention)
+	r.HandleDesktop("PUT /api/documents/retention", s.updateDocumentRetention)
+	r.HandleDesktop("GET /api/documents/rules", s.listDocumentRules)
+	r.HandleDesktop("POST /api/documents/rules", s.createDocumentRule)
+	r.HandleDesktop("DELETE /api/documents/rules/{id}", s.deleteDocumentRule)
+	r.HandleDesktop("POST /api/documents/folders", s.createDocumentFolder)
+	r.HandleDesktop("DELETE /api/documents/folders", s.deleteDocumentFolder)
+	r.HandleDesktopStream("POST /api/documents/reorganize/propose", s.proposeDocumentReorganize)
+	r.HandleDesktop("POST /api/documents/reorganize/apply", s.applyDocumentReorganize)
+	r.HandleDesktop("POST /api/documents/reorganize/undo", s.undoDocumentReorganize)
+	r.HandleScoped("GET /api/documents/{id}", s.getDocument)
+	r.HandleScoped("GET /api/documents/{id}/preview", s.documentPreview)
+	r.HandleScoped("GET /api/documents/{id}/page/{n}", s.documentPage)
+	r.HandleScoped("GET /api/documents/{id}/download", s.documentDownload)
+	r.HandleScoped("GET /api/documents/{id}/versions", s.listDocumentVersions)
+	r.HandleDesktop("POST /api/documents/{id}/versions", s.uploadDocumentVersion)
+	r.HandleDesktop("GET /api/documents/{id}/versions/{num}/download", s.downloadDocumentVersion)
+	r.HandleDesktop("GET /api/documents/{id}/versions/{num}/preview", s.previewDocumentVersion)
+	r.HandleDesktop("POST /api/documents/{id}/versions/{num}/restore", s.restoreDocumentVersion)
+	r.HandleDesktop("POST /api/documents/{id}/versions/{num}/split", s.splitDocumentVersion)
+	r.HandleDesktop("POST /api/documents/{id}/resolve-version", s.resolveDocumentVersion)
+	r.HandleScoped("PATCH /api/documents/{id}", s.patchDocument)
+	r.HandleScoped("PUT /api/documents/{id}", s.patchDocument)
+	r.HandleScoped("POST /api/documents/{id}/file", s.fileDocument)
+	r.HandleScoped("POST /api/documents/{id}/retry", s.retryDocument)
+	r.HandleScoped("POST /api/documents/{id}/undo", s.undoDocument)
+	r.HandleDesktop("POST /api/documents/{id}/resolve-duplicate", s.resolveDocumentDuplicate)
+	r.HandleScoped("GET /api/documents/{id}/line-items", s.getDocumentLineItems)
+	r.HandleScoped("PUT /api/documents/{seg1}/{seg2}", s.putDocumentSubroute)
+	r.HandleScoped("DELETE /api/documents/{id}", s.deleteDocument)
 }
 
 func (s *api) requireDocuments(w http.ResponseWriter) bool {
@@ -85,7 +85,7 @@ func (s *api) listDocuments(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "store_error", "Could not read documents.")
 		return
 	}
-	folders, err := s.cfg.Documents.Folders()
+	folders, err := s.cfg.Documents.FoldersFiltered(isPairedDeviceRequest(r))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "store_error", "Could not read document folders.")
 		return
@@ -194,7 +194,8 @@ func (s *api) getDocument(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) patchDocument(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDocuments(w) {
+	existing, ok := s.loadVisibleDocument(w, r)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -234,7 +235,7 @@ func (s *api) patchDocument(w http.ResponseWriter, r *http.Request) {
 		patch.Uncertain = *body.Uncertain
 		patch.HasUncert = true
 	}
-	doc, err := s.cfg.Documents.UpdateFields(r.PathValue("id"), patch, "user")
+	doc, err := s.cfg.Documents.UpdateFields(existing.ID, patch, "user")
 	if err != nil {
 		writeDocError(w, err)
 		return
@@ -243,10 +244,11 @@ func (s *api) patchDocument(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) fileDocument(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDocuments(w) {
+	existing, ok := s.loadVisibleDocument(w, r)
+	if !ok {
 		return
 	}
-	doc, err := s.cfg.Documents.File(r.PathValue("id"), "user")
+	doc, err := s.cfg.Documents.File(existing.ID, "user")
 	if err != nil {
 		writeDocError(w, err)
 		return
@@ -255,13 +257,8 @@ func (s *api) fileDocument(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) retryDocument(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDocuments(w) {
-		return
-	}
-	docID := r.PathValue("id")
-	existing, err := s.cfg.Documents.Get(docID)
-	if err != nil {
-		writeDocError(w, err)
+	existing, ok := s.loadVisibleDocument(w, r)
+	if !ok {
 		return
 	}
 	docCtx := engine.WithScopedSessionID(r.Context(), "tona-doc-"+existing.ID, existing.IsLocal())
@@ -274,10 +271,11 @@ func (s *api) retryDocument(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) undoDocument(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDocuments(w) {
+	existing, ok := s.loadVisibleDocument(w, r)
+	if !ok {
 		return
 	}
-	doc, err := s.cfg.Documents.Undo(r.PathValue("id"))
+	doc, err := s.cfg.Documents.Undo(existing.ID)
 	if err != nil {
 		writeDocError(w, err)
 		return
@@ -286,10 +284,11 @@ func (s *api) undoDocument(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) deleteDocument(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDocuments(w) {
+	existing, ok := s.loadVisibleDocument(w, r)
+	if !ok {
 		return
 	}
-	id := r.PathValue("id")
+	id := existing.ID
 	if err := s.cfg.Documents.Delete(id); err != nil {
 		writeDocError(w, err)
 		return

@@ -91,7 +91,7 @@ func pairDeviceVia(t *testing.T, f *fixture, route, name, platform string) (pair
 	return out, cookies[0]
 }
 
-func assertDeviceListSafeAndCurrent(t *testing.T, f *fixture, req *http.Request, wantCount int, wantCurrentID string, forbiddenSecrets ...string) {
+func assertDeviceListSafe(t *testing.T, f *fixture, req *http.Request, wantCount int, forbiddenSecrets ...string) {
 	t.Helper()
 	res := f.do(t, req)
 	if res.Code != http.StatusOK {
@@ -109,15 +109,6 @@ func assertDeviceListSafeAndCurrent(t *testing.T, f *fixture, req *http.Request,
 	}
 	if len(list.Devices) != wantCount {
 		t.Fatalf("device count = %d, want %d", len(list.Devices), wantCount)
-	}
-	currentIDs := []string{}
-	for _, d := range list.Devices {
-		if d.Current {
-			currentIDs = append(currentIDs, d.ID)
-		}
-	}
-	if len(currentIDs) != 1 || currentIDs[0] != wantCurrentID {
-		t.Fatalf("current devices = %v, want [%s]", currentIDs, wantCurrentID)
 	}
 }
 
@@ -164,8 +155,11 @@ func TestDevicePairExchangeAndSingleUse(t *testing.T) {
 		}
 	}
 
-	assertDeviceListSafeAndCurrent(t, f, lanAPIRequest(http.MethodGet, "/api/devices", "", cookieA),
-		2, devA.DeviceID, devA.DeviceToken, devB.DeviceToken)
+	// Paired devices cannot list all paired devices (desktop-only); desktop can without leaking secrets.
+	if got := f.do(t, lanAPIRequest(http.MethodGet, "/api/devices", "", cookieA)); got.Code != http.StatusForbidden {
+		t.Fatalf("paired GET /api/devices = %d %s, want 403", got.Code, got.Body)
+	}
+	assertDeviceListSafe(t, f, f.api(http.MethodGet, "/api/devices", ""), 2, devA.DeviceToken, devB.DeviceToken)
 }
 
 func assertAuthTokensAdvertiseCapabilities(t *testing.T, f *fixture, tokens ...string) {
@@ -200,9 +194,15 @@ func TestDeviceSeamlessReconnectAfterServerRestart(t *testing.T) {
 		t.Fatalf("old cookie after restart = %d, want 401", res.Code)
 	}
 
-	// 1. Direct Authorization: Bearer <device_token> works immediately after restart without re-scanning QR.
-	assertDeviceListSafeAndCurrent(t, f2, lanBearerRequest(http.MethodGet, "/api/devices", "", paired.DeviceToken),
-		1, paired.DeviceID, paired.DeviceToken)
+	// 1. Direct Authorization: Bearer <device_token> works immediately after restart without re-scanning QR,
+	// while desktop-only GET /api/devices remains forbidden to paired devices.
+	if infoRes := f2.do(t, lanBearerRequest(http.MethodGet, "/api/devices/info", "", paired.DeviceToken)); infoRes.Code != http.StatusOK {
+		t.Fatalf("Bearer GET /api/devices/info = %d %s", infoRes.Code, infoRes.Body)
+	}
+	if devRes := f2.do(t, lanBearerRequest(http.MethodGet, "/api/devices", "", paired.DeviceToken)); devRes.Code != http.StatusForbidden {
+		t.Fatalf("Bearer GET /api/devices = %d %s, want 403", devRes.Code, devRes.Body)
+	}
+	assertDeviceListSafe(t, f2, f2.api(http.MethodGet, "/api/devices", ""), 1, paired.DeviceToken)
 	if chatsRes := f2.do(t, lanBearerRequest(http.MethodGet, "/api/chats", "", paired.DeviceToken)); chatsRes.Code != http.StatusOK {
 		t.Fatalf("Bearer GET /api/chats = %d %s", chatsRes.Code, chatsRes.Body)
 	}

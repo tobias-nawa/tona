@@ -229,7 +229,7 @@ func jsonEscapedLen(s string) int {
 		r, size := utf8.DecodeRuneInString(s[i:])
 		switch {
 		case r == utf8.RuneError && size == 1:
-			n += 3
+			n += 6
 		case r == '\u2028' || r == '\u2029':
 			n += 6
 		default:

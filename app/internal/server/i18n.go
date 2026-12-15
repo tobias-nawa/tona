@@ -237,9 +237,9 @@ func writeSettingsFile(path string, st AppSettings) error {
 }
 
 func (s *api) i18nRoutes(r RouteRegistrar) {
-	r.Handle("GET /api/i18n", s.getI18n)
-	r.Handle("GET /api/settings", s.getSettings)
-	r.Handle("PATCH /api/settings", s.patchSettings)
+	r.HandleDesktop("GET /api/i18n", s.getI18n)
+	r.HandleDesktop("GET /api/settings", s.getSettings)
+	r.HandleDesktop("PATCH /api/settings", s.patchSettings)
 }
 
 func (s *api) hasWorkspaceData() bool {

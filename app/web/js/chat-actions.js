@@ -84,7 +84,8 @@ export function assistantActions(text, opts = {}) {
     row.append(
       actionButton(ICONS.note, t("chat.save_to_notes", null, "Save to notes"), async (btn, label) => {
         btn.disabled = true;
-        const ok = await onSaveNote(text);
+        const isLocal = Boolean(btn.closest("li.msg")?.classList.contains("is-local")) || scope === "local";
+        const ok = await onSaveNote(text, { local: isLocal });
         btn.disabled = false;
         if (ok) {
           flashLabel(label, t("common.saved", null, "Saved"), 1800);
@@ -103,7 +104,8 @@ export function assistantActions(text, opts = {}) {
   if (onSendCanvas) {
     const btn = actionButton(ICONS.canvas, t("chat.send_to_canvas", null, "Send to canvas"), async (b, label) => {
       b.disabled = true;
-      const ok = await onSendCanvas(text);
+      const isLocal = Boolean(b.closest("li.msg")?.classList.contains("is-local")) || scope === "local";
+      const ok = await onSendCanvas(text, { local: isLocal });
       b.disabled = false;
       if (ok) {
         b.classList.add("is-flashing");
@@ -192,14 +194,15 @@ export function canvasTitleFrom(content) {
 }
 
 // sendChatToCanvas creates a new Canvas text widget from an assistant reply without an extra LLM call.
-export async function sendChatToCanvas(canvasApi, ensureChat, content, onSent, onError) {
+export async function sendChatToCanvas(canvasApi, ensureChat, content, onSent, onError, opts = {}) {
   try {
     const chatId = await ensureChat();
     if (!chatId) {
       return false;
     }
     const title = canvasTitleFrom(content);
-    await canvasApi.add(chatId, { type: "text", title, content: { text: content }, after: "" });
+    const widgetContent = opts?.local ? { text: content, local: true } : { text: content };
+    await canvasApi.add(chatId, { type: "text", title, content: widgetContent, after: "" });
     await onSent?.();
     return true;
   } catch (err) {
@@ -209,16 +212,17 @@ export async function sendChatToCanvas(canvasApi, ensureChat, content, onSent, o
 }
 
 // saveChatNote persists an assistant answer into Notes, adding a time suffix on name collision.
-export async function saveChatNote(notesApi, base, content, onSaved, onError) {
+export async function saveChatNote(notesApi, base, content, onSaved, onError, opts = {}) {
+  const scope = opts?.local ? "local" : "";
   try {
-    await notesApi.create("", base, content);
+    await notesApi.create("", base, content, scope);
     onSaved?.();
     return true;
   } catch (err) {
     if (err.status === 409) {
       const stamp = new Date().toISOString().slice(11, 19).replaceAll(":", "");
       try {
-        await notesApi.create("", `${base} ${stamp}`, content);
+        await notesApi.create("", `${base} ${stamp}`, content, scope);
         onSaved?.();
         return true;
       } catch (err2) {

@@ -31,14 +31,30 @@ func (s *api) compactChat(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
+	paired := isPairedDeviceRequest(r)
+	chatLocal := chatContainsLocal(c, s.cfg.Sources)
+	if paired {
+		if chats.IsAllLocal(c) {
+			storeError(w, chats.ErrNotFound)
+			return
+		}
+		if chatLocal {
+			writeError(w, http.StatusForbidden, "desktop_only", "Chats containing local messages can only be compacted on the host desktop.")
+			return
+		}
+	}
 	win := chats.ActiveWindow(c)
 	if len(win.Messages) < 2 {
 		writeError(w, http.StatusBadRequest, "nothing_to_compact", "Not enough messages to compact yet.")
 		return
 	}
 	if s.cfg.Engine.StatusInfo(r.Context()).LookbackEnabled {
+		respChat := c
+		if paired {
+			respChat = filterChatForPairedDevice(c)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"chat":            c,
+			"chat":            respChat,
 			"summary":         "",
 			"compacted_count": 0,
 			"skipped":         true,
@@ -52,7 +68,7 @@ func (s *api) compactChat(w http.ResponseWriter, r *http.Request) {
 		cut = len(c.Messages) - compactKeepRecent
 		toCompact = win.Messages[:len(win.Messages)-compactKeepRecent]
 	}
-	compactCtx := engine.WithScopedSessionID(r.Context(), "tona-chat-"+c.ID, chatContainsLocal(c, s.cfg.Sources))
+	compactCtx := engine.WithScopedSessionID(r.Context(), "tona-chat-"+c.ID, chatLocal)
 	summary, err := s.summarizeTurns(compactCtx, win.Summary, toCompact)
 	if err != nil {
 		engineError(w, err)
@@ -62,6 +78,9 @@ func (s *api) compactChat(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		storeError(w, err)
 		return
+	}
+	if paired {
+		updated = filterChatForPairedDevice(updated)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"chat":            updated,

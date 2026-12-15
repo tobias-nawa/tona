@@ -47,9 +47,22 @@ func (s *api) decodeSendMessage(w http.ResponseWriter, r *http.Request) (sendMes
 		writeError(w, http.StatusBadRequest, "bad_scope", "Scope must be shared or local.")
 		return sendMessageReq{}, false
 	}
-	att, err := validateAttachments(body.Attachments, s.cfg.Sources, r.PathValue("id"), scope)
+	paired := isPairedDeviceRequest(r)
+	if paired && scope == chats.ScopeLocal {
+		writeError(w, http.StatusForbidden, "desktop_only", "Local messages can only be sent from the host desktop.")
+		return sendMessageReq{}, false
+	}
+	scopeOwner := r.PathValue("id")
+	if paired {
+		scopeOwner = ""
+	}
+	att, err := validateAttachments(body.Attachments, s.cfg.Sources, scopeOwner, scope)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_attachment", err.Error())
+		return sendMessageReq{}, false
+	}
+	if paired && hasLocalAttachment(att.meta) {
+		writeError(w, http.StatusForbidden, "desktop_only", "Local attachments can only be sent from the host desktop.")
 		return sendMessageReq{}, false
 	}
 	if strings.TrimSpace(body.Content) == "" && len(att.meta) == 0 {
@@ -57,6 +70,25 @@ func (s *api) decodeSendMessage(w http.ResponseWriter, r *http.Request) (sendMes
 		return sendMessageReq{}, false
 	}
 	return sendMessageReq{content: body.Content, att: att, force: body.Force, effort: effort, scope: scope}, true
+}
+
+func (s *api) prepareChatPrompt(r *http.Request, c chats.Chat, req sendMessageReq, turnLocal, paired bool) (context.Context, string, []engine.Message, bool) {
+	historyChat := c
+	agentScope := c.ID
+	if paired {
+		historyChat = filterChatForPairedDevice(c)
+		historyChat.ID = ""
+		agentScope = ""
+	}
+	msgs := composeEngineHistory(historyChat, req.att, s.cfg.Sources)
+	chatLocal := chatContainsLocal(c, s.cfg.Sources)
+	sessionLocal := turnLocal || chatLocal
+	promptLocal := turnLocal || (!paired && chatLocal)
+	reqCtx := engine.WithForceContext(r.Context(), req.force)
+	reqCtx = engine.WithReasoningEffortContext(reqCtx, req.effort)
+	reqCtx = engine.WithScopedSessionID(reqCtx, "tona-chat-"+c.ID, sessionLocal)
+	reqCtx = websearch.WithLocalScope(reqCtx, promptLocal)
+	return reqCtx, agentScope, msgs, promptLocal
 }
 
 // sendMessage stores the user's message, asks the engine and streams the answer to the browser as server-sent events:
@@ -67,7 +99,11 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	chatID := r.PathValue("id")
-	if !s.cfg.Chats.Has(chatID) {
+	paired := isPairedDeviceRequest(r)
+	if s.rejectAllLocalChatForPaired(w, r, chatID) {
+		return
+	}
+	if !paired && !s.cfg.Chats.Has(chatID) {
 		storeError(w, chats.ErrNotFound)
 		return
 	}
@@ -84,12 +120,16 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 	s.recordAttachmentSources(c, req.att.meta, turnLocal)
 	httpx.SetSSEHeaders(w)
 	out := httpx.NewSSE(w)
+	startMeta := c.Meta
+	if paired {
+		startMeta.Title = syncChatTitle(c)
+	}
 	started := false
 	emit := func(event string, v any) {
 		if !started {
 			started = true
 			w.WriteHeader(http.StatusOK)
-			out.Send("start", c.Meta)
+			out.Send("start", startMeta)
 		}
 		out.Send(event, v)
 	}
@@ -97,15 +137,10 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		s.cfg.ForegroundBusy.Add(1)
 		defer s.cfg.ForegroundBusy.Add(-1)
 	}
-	msgs := composeEngineHistory(c, req.att, s.cfg.Sources)
-	isLocal := turnLocal || chatContainsLocal(c, s.cfg.Sources)
-	reqCtx := engine.WithForceContext(r.Context(), req.force)
-	reqCtx = engine.WithReasoningEffortContext(reqCtx, req.effort)
-	reqCtx = engine.WithScopedSessionID(reqCtx, "tona-chat-"+c.ID, isLocal)
-	reqCtx = websearch.WithLocalScope(reqCtx, isLocal)
+	reqCtx, agentScope, msgs, promptLocal := s.prepareChatPrompt(r, c, req, turnLocal, paired)
 	var answer chats.Message
 	if s.cfg.ChatAgent != nil {
-		answer, err = s.cfg.ChatAgent.Run(reqCtx, c.ID, msgs, emit)
+		answer, err = s.cfg.ChatAgent.Run(reqCtx, agentScope, msgs, emit)
 	} else {
 		answer, err = s.streamPlain(reqCtx, msgs, emit)
 	}
@@ -114,7 +149,7 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer.Time = now()
-	if isLocal || answer.IsLocal() {
+	if promptLocal || answer.IsLocal() {
 		answer.Scope = chats.ScopeLocal
 	}
 	if isEmptyAnswer(answer) {

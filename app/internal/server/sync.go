@@ -21,8 +21,8 @@ import (
 const maxSyncPushBody = 4 << 20
 
 func (s *api) syncRoutes(r RouteRegistrar) {
-	r.Handle("GET /api/sync", s.syncPull)
-	r.Handle("POST /api/sync/push", s.syncPush)
+	r.HandleScoped("GET /api/sync", s.syncPull)
+	r.HandleScoped("POST /api/sync/push", s.syncPush)
 }
 
 func (s *api) requireSync(w http.ResponseWriter) bool {

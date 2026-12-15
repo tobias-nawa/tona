@@ -11,13 +11,13 @@ import (
 )
 
 func (s *api) chatRoutes(r RouteRegistrar) {
-	r.Handle("GET /api/chats", s.listChats)
-	r.Handle("POST /api/chats", s.createChat)
-	r.Handle("GET /api/chats/{id}", s.getChat)
-	r.Handle("PATCH /api/chats/{id}", s.renameChat)
-	r.Handle("DELETE /api/chats/{id}", s.deleteChat)
-	r.HandleStream("POST /api/chats/{id}/messages", s.sendMessage)
-	r.HandleStream("POST /api/chats/{id}/compact", s.compactChat)
+	r.HandleScoped("GET /api/chats", s.listChats)
+	r.HandleScoped("POST /api/chats", s.createChat)
+	r.HandleScoped("GET /api/chats/{id}", s.getChat)
+	r.HandleScoped("PATCH /api/chats/{id}", s.renameChat)
+	r.HandleScoped("DELETE /api/chats/{id}", s.deleteChat)
+	r.HandleScopedStream("POST /api/chats/{id}/messages", s.sendMessage)
+	r.HandleScopedStream("POST /api/chats/{id}/compact", s.compactChat)
 }
 
 func (s *api) listChats(w http.ResponseWriter, r *http.Request) {
@@ -72,16 +72,23 @@ func (s *api) getChat(w http.ResponseWriter, r *http.Request) {
 func filterChatForPairedDevice(c chats.Chat) chats.Chat {
 	c.Title = syncChatTitle(c)
 	msgs := make([]chats.Message, 0, len(c.Messages))
+	seenLocal := false
 	for _, m := range c.Messages {
 		if m.IsLocal() {
+			seenLocal = true
+			continue
+		}
+		if m.Role == chats.RoleCompact && seenLocal {
 			continue
 		}
 		if len(m.Attachments) > 0 {
 			atts := make([]chats.Attachment, 0, len(m.Attachments))
 			for _, att := range m.Attachments {
-				if att.Scope != chats.ScopeLocal {
-					atts = append(atts, att)
+				if att.Scope == chats.ScopeLocal {
+					seenLocal = true
+					continue
 				}
+				atts = append(atts, att)
 			}
 			m.Attachments = atts
 		}
@@ -91,14 +98,34 @@ func filterChatForPairedDevice(c chats.Chat) chats.Chat {
 	return c
 }
 
+func (s *api) rejectAllLocalChatForPaired(w http.ResponseWriter, r *http.Request, id string) bool {
+	if !isPairedDeviceRequest(r) {
+		return false
+	}
+	c, err := s.cfg.Chats.Get(id)
+	if err != nil {
+		storeError(w, err)
+		return true
+	}
+	if chats.IsAllLocal(c) {
+		storeError(w, chats.ErrNotFound)
+		return true
+	}
+	return false
+}
+
 func (s *api) renameChat(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if s.rejectAllLocalChatForPaired(w, r, id) {
+		return
+	}
 	var body struct {
 		Title string `json:"title"`
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	m, err := s.cfg.Chats.Rename(r.PathValue("id"), body.Title)
+	m, err := s.cfg.Chats.Rename(id, body.Title)
 	if err != nil {
 		storeError(w, err)
 		return
@@ -108,6 +135,9 @@ func (s *api) renameChat(w http.ResponseWriter, r *http.Request) {
 
 func (s *api) deleteChat(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if s.rejectAllLocalChatForPaired(w, r, id) {
+		return
+	}
 	if err := s.cfg.Chats.Delete(id); err != nil {
 		storeError(w, err)
 		return

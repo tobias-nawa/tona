@@ -18,7 +18,7 @@ type Searcher interface {
 }
 
 func (s *api) searchRoutes(r RouteRegistrar) {
-	r.Handle("GET /api/search", s.search)
+	r.HandleScoped("GET /api/search", s.search)
 }
 
 // search answers the search field: hits grouped by kind, a few per group. The query travels in the URL query, never

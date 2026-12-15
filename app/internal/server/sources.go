@@ -35,15 +35,15 @@ func (s *api) requireSources(next http.HandlerFunc) http.HandlerFunc {
 
 func (s *api) sourceRoutes(r RouteRegistrar) {
 	req := s.requireSources
-	r.Handle("GET /api/sources", req(s.sourceList))
-	r.Handle("POST /api/sources", req(s.sourceUpload))
-	r.Handle("GET /api/sources/settings", req(s.sourceSettings))
-	r.Handle("PUT /api/sources/settings", req(s.sourceSetSettings))
-	r.Handle("GET /api/sources/{id}", req(s.sourceGet))
-	r.Handle("DELETE /api/sources/{id}", req(s.sourceDelete))
-	r.Handle("GET /api/sources/{id}/text", req(s.sourceText))
-	r.Handle("GET /api/sources/{id}/original", req(s.sourceOriginal))
-	r.Handle("PUT /api/sources/{id}/keep", req(s.sourceKeep))
+	r.HandleScoped("GET /api/sources", req(s.sourceList))
+	r.HandleScoped("POST /api/sources", req(s.sourceUpload))
+	r.HandleDesktop("GET /api/sources/settings", req(s.sourceSettings))
+	r.HandleDesktop("PUT /api/sources/settings", req(s.sourceSetSettings))
+	r.HandleScoped("GET /api/sources/{id}", req(s.sourceGet))
+	r.HandleScoped("DELETE /api/sources/{id}", req(s.sourceDelete))
+	r.HandleScoped("GET /api/sources/{id}/text", req(s.sourceText))
+	r.HandleScoped("GET /api/sources/{id}/original", req(s.sourceOriginal))
+	r.HandleScoped("PUT /api/sources/{id}/keep", req(s.sourceKeep))
 }
 
 func (s *api) view(src sources.Source) sourceView {
@@ -91,6 +91,10 @@ func (s *api) sourceUpload(w http.ResponseWriter, r *http.Request) {
 	scope, err := sources.NormalizeScope(q.Get("scope"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid", "Scope must be shared or local.")
+		return
+	}
+	if isPairedDeviceRequest(r) && scope == sources.ScopeLocal {
+		writeError(w, http.StatusForbidden, "desktop_only", "Local sources can only be uploaded from the host desktop.")
 		return
 	}
 	scopeOwner := strings.TrimSpace(q.Get("scope_owner"))
@@ -181,11 +185,21 @@ func asciiName(name string) string {
 }
 
 func (s *api) sourceKeep(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if isPairedDeviceRequest(r) {
+		if existing, err := s.cfg.Sources.Get(id); err != nil || existing.IsLocal() {
+			if err == nil {
+				err = sources.ErrNotFound
+			}
+			sourceError(w, err)
+			return
+		}
+	}
 	var body struct{ Keep bool }
 	if !readJSONMax(w, r, &body, 1<<10) {
 		return
 	}
-	src, err := s.cfg.Sources.SetKeep(r.PathValue("id"), body.Keep)
+	src, err := s.cfg.Sources.SetKeep(id, body.Keep)
 	if err != nil {
 		sourceError(w, err)
 		return
@@ -195,6 +209,15 @@ func (s *api) sourceKeep(w http.ResponseWriter, r *http.Request) {
 
 func (s *api) sourceDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if isPairedDeviceRequest(r) {
+		if existing, err := s.cfg.Sources.Get(id); err != nil || existing.IsLocal() {
+			if err == nil {
+				err = sources.ErrNotFound
+			}
+			sourceError(w, err)
+			return
+		}
+	}
 	if err := s.cfg.Sources.Delete(id); err != nil {
 		sourceError(w, err)
 		return

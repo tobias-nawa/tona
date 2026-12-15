@@ -118,6 +118,7 @@ export class TodoDetail {
     this.current = null;
     this.lists = [];
     this.chats = new Map();
+    this.subtaskQueues = new Map();
     this.askAbort = null;
     this.askCoalescer = null;
     this.wire();
@@ -152,7 +153,8 @@ export class TodoDetail {
   }
 
   render(todo, lists) {
-    this.current = todo || null;
+    const queued = todo && this.subtaskQueues.get(todo.id);
+    this.current = queued?.pending > 0 ? { ...todo, subtasks: queued.subtasks } : (todo || null);
     this.lists = lists || [];
     const pane = $("todo-detail");
     if (!this.current) {
@@ -309,21 +311,43 @@ export class TodoDetail {
     }
   }
 
-  async toggleSubtask(idx) {
-    if (!this.current) return;
-    const next = (this.current.subtasks || []).map((st, i) => (i === idx ? { ...st, done: !st.done } : st));
-    await this.cb.onPatch(this.current.id, { subtasks: next });
+  queueSubtaskUpdate(next) {
+    if (!this.current) return Promise.resolve();
+    const todoId = this.current.id;
+    const snapshot = next.map((st) => ({ ...st }));
+    this.current = { ...this.current, subtasks: snapshot };
+    this.renderSubtasks(this.current);
+    const entry = this.subtaskQueues.get(todoId) || { chain: Promise.resolve(), pending: 0, subtasks: snapshot };
+    entry.pending += 1;
+    entry.subtasks = snapshot;
+    entry.chain = entry.chain
+      .catch(() => null)
+      .then(() => this.cb.onPatch(todoId, { subtasks: snapshot }))
+      .finally(() => {
+        entry.pending -= 1;
+        if (entry.pending <= 0 && this.subtaskQueues.get(todoId) === entry) {
+          this.subtaskQueues.delete(todoId);
+        }
+      });
+    this.subtaskQueues.set(todoId, entry);
+    return entry.chain;
   }
 
-  async addSubtask(ev) {
+  toggleSubtask(idx) {
+    if (!this.current) return Promise.resolve();
+    const next = (this.current.subtasks || []).map((st, i) => (i === idx ? { ...st, done: !st.done } : st));
+    return this.queueSubtaskUpdate(next);
+  }
+
+  addSubtask(ev) {
     ev.preventDefault();
-    if (!this.current) return;
+    if (!this.current) return Promise.resolve();
     const inp = $("todo-subtask-input");
     const text = inp.value.trim();
-    if (!text) return;
+    if (!text) return Promise.resolve();
     const next = [...(this.current.subtasks || []), { text, done: false }];
     inp.value = "";
-    await this.cb.onPatch(this.current.id, { subtasks: next });
+    return this.queueSubtaskUpdate(next);
   }
 
   async askTaskAI(ev) {

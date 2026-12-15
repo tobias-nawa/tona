@@ -7,7 +7,7 @@ import { saveChatNote, sendChatToCanvas, userActions, welcomeScreen } from "./ch
 import { CompactRecovery, compactDivider } from "./chat-compact.js";
 import { MessageQueue } from "./chat-queue.js";
 import { messageNode, noteNameFrom, ranLine } from "./chat-render.js";
-import { ComposerAttachments } from "./composer-attach.js";
+import { ComposerAttachments, uploadPendingAttachments } from "./composer-attach.js";
 import { onLocaleChange, t } from "./i18n.js";
 import { buildModelCard } from "./model-card.js";
 import { buildWebApprovalCard, decorateAutoRanLine } from "./web-approval.js";
@@ -57,13 +57,8 @@ export class ChatView {
   }
 
   onKey(ev) {
-    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
-      ev.preventDefault();
-      this.submit();
-    } else if (ev.key === "ArrowUp" && this.input.value === "" && this.lastUserPrompt && !this.controller) {
-      ev.preventDefault();
-      this.editPrompt(this.lastUserPrompt);
-    }
+    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); this.submit(); }
+    else if (ev.key === "ArrowUp" && this.input.value === "" && this.lastUserPrompt && !this.controller) { ev.preventDefault(); this.editPrompt(this.lastUserPrompt); }
   }
 
   editPrompt(text) {
@@ -82,12 +77,7 @@ export class ChatView {
   }
 
   // cancelForSwitch clears any queued message and stops an active stream when switching to another chat.
-  cancelForSwitch() {
-    this.switchGen++;
-    this.queue.clear();
-    this.recovery.hide();
-    this.stop();
-  }
+  cancelForSwitch() { this.switchGen++; this.queue.clear(); this.recovery.hide(); this.stop(); }
 
   // autoSummarizeAndRetry summarizes earlier turns in the background once and retries the pending message.
   async autoSummarizeAndRetry(pending) {
@@ -108,7 +98,10 @@ export class ChatView {
     } catch {
       this.compacting = false;
       if (!this.controller) this.cb.onStreaming?.(false);
-      if (gen === this.switchGen && this.activeChatId === pending.id) this.recovery.showTooLong();
+      if (gen === this.switchGen && this.activeChatId === pending.id) {
+        this.recovery.showTooLong();
+        this.restoreIfEmpty(pending.content, pending.attachments);
+      }
     } finally {
       if (this.compacting) {
         this.compacting = false;
@@ -149,18 +142,22 @@ export class ChatView {
     }
   }
 
+  restoreIfEmpty(content, attachments = []) {
+    if (this.input.value === "" && !this.attach.hasItems()) this.restoreUnsent(content, attachments || [], {});
+  }
+
   grow() {
     $("compose").classList.toggle("has-text", this.input.value !== "" || this.attach.hasItems());
     this.input.style.height = "auto";
     this.input.style.height = `${this.input.scrollHeight}px`;
   }
 
-  saveToNotes(content) {
-    return saveChatNote(notesApi, noteNameFrom(this.chatTitle, content), content, this.cb.noteSaved, (m) => this.notice(m));
+  saveToNotes(content, opts = {}) {
+    return saveChatNote(notesApi, noteNameFrom(this.chatTitle, content), content, this.cb.noteSaved, (m) => this.notice(m), opts);
   }
 
-  sendToCanvas(content) {
-    return sendChatToCanvas(canvasApi, () => this.activeChatId || this.cb.ensureChat(), content, () => this.cb.canvas?.changed(), (m) => this.notice(m));
+  sendToCanvas(content, opts = {}) {
+    return sendChatToCanvas(canvasApi, () => this.activeChatId || this.cb.ensureChat(), content, () => this.cb.canvas?.changed(), (m) => this.notice(m), opts);
   }
 
   msgOpts(chatId, idx, canRegenerate, isLastUser = false) {
@@ -171,8 +168,8 @@ export class ChatView {
       marks: this.cb.canvas,
       onEdit: (text) => this.editPrompt(text),
       onRegenerate: () => this.regenerate(),
-      onSaveNote: (text) => this.saveToNotes(text),
-      onSendCanvas: (text) => this.sendToCanvas(text),
+      onSaveNote: (text, opts) => this.saveToNotes(text, opts),
+      onSendCanvas: (text, opts) => this.sendToCanvas(text, opts),
       onToggleScope: chatId ? (sc) => api.setMessageScope(chatId, idx, sc).then(() => true, (e) => (this.notice(e.message), false)) : null,
       onToggleAttachmentScope: chatId ? (ai, sc) => api.setAttachmentScope(chatId, idx, ai, sc).then(() => true, (e) => (this.notice(e.message), false)) : null,
       onOpenSource: (id) => this.cb.openSource?.(id),
@@ -224,15 +221,9 @@ export class ChatView {
   }
 
   // notice shows one line above the messages; kind "engine" lets the engine check clear its own line later.
-  notice(text, kind = "") {
-    this.noticeKind = text ? kind : "";
-    $("notice").textContent = text || "";
-    $("notice").hidden = !text;
-  }
+  notice(text, kind = "") { this.noticeKind = text ? kind : ""; $("notice").textContent = text || ""; $("notice").hidden = !text; }
 
-  scroll(force = false) {
-    this.pinner.scrollToBottom(force);
-  }
+  scroll(force = false) { this.pinner.scrollToBottom(force); }
 
   busy(on) {
     $("stop").hidden = !on;
@@ -253,10 +244,7 @@ export class ChatView {
     const attachments = this.attach.take();
     this.input.value = "";
     this.grow();
-    if (this.isBusy()) {
-      this.queue.push({ content, attachments });
-      return;
-    }
+    if (this.isBusy()) { this.queue.push({ content, attachments }); return; }
     await this.sendContent(content, attachments);
   }
 
@@ -264,22 +252,24 @@ export class ChatView {
     this.notice("");
     this.recovery.hide();
     const gen = this.switchGen;
-    let id;
-    // A second Enter while the chat is being created queues cleanly instead of creating a second chat
+    let id, wireAttachments;
+    // A second Enter while the chat is being created or files upload queues cleanly instead of racing
     this.starting = true;
     this.startingGen = gen;
     try {
       id = await this.cb.ensureChat();
+      if (!id || gen !== this.switchGen) {
+        return;
+      }
+      this.activeChatId = id;
+      wireAttachments = await uploadPendingAttachments(attachments, id);
     } catch (err) {
       if (gen === this.switchGen) { this.restoreUnsent(content, attachments, opts); this.notice(err.message); }
       return;
     } finally {
       this.starting = false;
     }
-    if (!id || gen !== this.switchGen) {
-      return;
-    }
-    this.activeChatId = id;
+    if (gen !== this.switchGen) return;
     if (content.trim() !== "" || attachments.length > 0) {
       this.lastUserPrompt = content;
       this.lastUserAttachments = attachments.slice();
@@ -287,13 +277,15 @@ export class ChatView {
     this.pinner.pin();
     this.list.querySelector(".welcome")?.remove();
     const display = content.trim() !== "" ? content : (attachments[0]?.name || "");
+    const implicitLocal = content.trim() === "" && attachments.length > 0 && attachments.every((a) => a.scope === "local");
+    const userScope = implicitLocal ? "local" : "";
     const userIdx = this.messageCount;
     this.messageCount += 1;
-    const userNode = messageNode({ role: "user", content: display, attachments }, {
+    const userNode = messageNode({ role: "user", content: display, attachments, scope: userScope }, {
       onToggleAttachmentScope: (ai, sc) => api.setAttachmentScope(id, userIdx, ai, sc).then(() => true, (e) => (this.notice(e.message), false)),
     }).li;
     this.list.append(userNode);
-    await this.stream(id, content, attachments, userNode, { ...opts, userDisplay: display });
+    await this.stream(id, content, wireAttachments, userNode, { ...opts, userDisplay: display, userScope, rawAttachments: attachments });
   }
 
   async stream(id, content, attachments = [], userNode = null, opts = {}) {
@@ -312,7 +304,8 @@ export class ChatView {
       id, controller, idx: asstIdx, switchGen: this.switchGen, answer, userNode,
       started: false, userCountDropped: false,
       userDisplay: opts.userDisplay || content,
-      promptContent: content, promptAttachments: attachments,
+      userScope: opts.userScope || "",
+      promptContent: content, promptAttachments: opts.rawAttachments || attachments,
       autoSummarized: Boolean(opts.autoSummarized),
       onOpenDocument: (docId, page) => this.cb.openDocument?.(docId, page),
       onOpenNote: (path) => this.cb.openNote?.(path),
@@ -369,6 +362,7 @@ export class ChatView {
     if (state.userNode?.isConnected && state.userDisplay && !state.userNode.querySelector(".msg-acts-user")) {
       const userIdx = Math.max(0, state.idx - 1);
       state.userNode.append(userActions(state.userDisplay, (t) => this.editPrompt(t), {
+        scope: state.userScope || "",
         onToggleScope: (sc) => api.setMessageScope(state.id, userIdx, sc).then(() => true, (e) => (this.notice(e.message), false)),
       }));
     }
@@ -458,6 +452,7 @@ export class ChatView {
     this.dropUnsentUserNode(state);
     if (state.autoSummarized || data?.lookback_enabled) {
       this.recovery.showTooLong(Boolean(data?.lookback_enabled));
+      this.restoreIfEmpty(state.promptContent, state.promptAttachments);
       return;
     }
     state.autoSummarize = { id: state.id, content: state.promptContent, attachments: state.promptAttachments };

@@ -13,8 +13,8 @@ import (
 )
 
 func (s *api) agentStatusRoutes(r RouteRegistrar) {
-	r.Handle("GET /api/agent/status", s.getAgentStatus)
-	r.Handle("POST /api/agent/notifications", s.updateAgentNotifications)
+	r.HandleDesktop("GET /api/agent/status", s.getAgentStatus)
+	r.HandleDesktop("POST /api/agent/notifications", s.updateAgentNotifications)
 }
 
 type agentStatusDTO struct {

@@ -11,10 +11,10 @@ import (
 )
 
 func (s *api) scheduledRunRoutes(r RouteRegistrar) {
-	r.Handle("POST /api/scheduled/approval", s.resolveScheduleApproval)
-	r.Handle("GET /api/scheduled/{id}/runs", s.listScheduleRuns)
-	r.Handle("POST /api/scheduled/{id}/run", s.runScheduledJobNow)
-	r.Handle("POST /api/scheduled/{id}/runs/{run_id}/undo", s.undoScheduledRun)
+	r.HandleDesktop("POST /api/scheduled/approval", s.resolveScheduleApproval)
+	r.HandleDesktop("GET /api/scheduled/{id}/runs", s.listScheduleRuns)
+	r.HandleDesktop("POST /api/scheduled/{id}/run", s.runScheduledJobNow)
+	r.HandleDesktop("POST /api/scheduled/{id}/runs/{run_id}/undo", s.undoScheduledRun)
 }
 
 type runRecordDTO struct {
