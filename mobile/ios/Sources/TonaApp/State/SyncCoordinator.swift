@@ -112,6 +112,11 @@ public final class SyncCoordinator: ObservableObject {
         await syncEngine.setManualOffline(false)
     }
 
+    public func resetForUnauthenticatedSession() async {
+        await resetManualOffline()
+        resetCompatibility()
+    }
+
     public func attachTransport(_ transport: SyncTransportProtocol?) async {
         await syncEngine.setTransport(transport)
     }
