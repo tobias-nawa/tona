@@ -67,7 +67,7 @@ Prints the calls; `--apply` needs `gh auth login` as admin and can rerun any tim
 maintainer. Required checks are listed at the top of the script (`tools/tests/test_required_checks.py` fails on a name
 that is no workflow job).
 
-Required checks: `check-ok`, `tests-ok` and `pr-meta-ok`, green when every job of their workflow passed or was skipped.
+Required checks: `check-ok`, `tests-ok`, `pr-meta-ok` and `mobile-ok`, green when every job of their workflow passed or was skipped.
 Jobs run only for the areas a change reaches (`scripts/ci-changes.sh`; the table is at the top of `tests.yml`): a
 pull request runs the Linux jobs for what it changes, and the Windows, macOS, sanitizer and hardening jobs only for
 their own areas; `main` gets the full matrix after every merge ([testing.md](testing.md#ci-tiers)). A README change runs
@@ -83,7 +83,7 @@ The step "ccache statistics" in each compile job log shows the hit rate; `clang-
 
 | Setting | Value |
 |---|---|
-| Ruleset `main` | PR only, squash only, linear history, no force push or deletion, threads resolved, checks `check-ok`, `tests-ok`, `pr-meta-ok`, status `maintainer-verify`, no CodeQL alerts of severity high or above (rule `code_scanning`) |
+| Ruleset `main` | PR only, squash only, linear history, no force push or deletion, threads resolved, checks `check-ok`, `tests-ok`, `pr-meta-ok`, `mobile-ok`, status `maintainer-verify`, no CodeQL alerts of severity high or above (rule `code_scanning`) |
 | Ruleset `release tags` | `v*`, `mobile-v*`: only admins create, nobody moves or deletes |
 | Secret scanning, push protection, Dependabot alerts and security updates, private vulnerability reporting | on |
 | Immutable releases | on (draft, attach assets, publish) |

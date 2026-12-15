@@ -3,23 +3,12 @@ name: mobile
 # Runs Android (JVM unit, localization parity, Compose + Robolectric UI tests, live wire sync, debug APK)
 # and iOS (SwiftPM unit tests, live wire sync, XcodeGen project generation, Simulator build/XCUITest)
 # when mobile/ or the tona-app wire-protocol packages change.
+# Pull requests always trigger the workflow so `mobile-ok` reports unconditionally for the `main` ruleset;
+# `changes` skips `android-tests` and `ios-tests` when no mobile or wire-protocol path changed.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "mobile/**"
-      - "data/contracts/**"
-      - "app/cmd/tona-app/**"
-      - "app/internal/server/**"
-      - "app/internal/sync/**"
-      - "app/internal/syncstore/**"
-      - "app/internal/httpx/**"
-      - "app/internal/devices/**"
-      - "app/internal/todos/**"
-      - "app/internal/notes/**"
-      - "scripts/test-mobile-wire.sh"
-      - ".github/workflows/mobile.yml"
   push:
     branches: [main]
     paths:
@@ -35,6 +24,7 @@ on:
       - "app/internal/notes/**"
       - "scripts/test-mobile-wire.sh"
       - ".github/workflows/mobile.yml"
+  workflow_dispatch:
 
 permissions: {}
 
@@ -43,7 +33,48 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.filter.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the merge base of the pull request must exist
+      - name: Check mobile and wire-protocol paths
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base=$(git show "refs/remotes/origin/${BASE_REF}:scripts/pr-base.sh" | bash -s -- "$EVENT" "$BASE_REF")
+          mapfile -d '' -t files < <(git diff -z --no-renames --name-only "$base...$PR_HEAD")
+          wait $!
+          run=false
+          for f in "${files[@]}"; do
+            case "$f" in
+              mobile/* | data/contracts/* | app/cmd/tona-app/* | app/internal/server/* | app/internal/sync/* | app/internal/syncstore/* | app/internal/httpx/* | app/internal/devices/* | app/internal/todos/* | app/internal/notes/* | scripts/test-mobile-wire.sh | .github/workflows/mobile.yml)
+                run=true
+                break
+                ;;
+            esac
+          done
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   android-tests:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     name: android-tests
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -125,6 +156,8 @@ jobs:
           key: go-mobile-wire-${{ runner.os }}-${{ hashFiles('toolchain/go.toml', 'app/go.sum') }}
 
   ios-tests:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     name: ios-tests
     runs-on: macos-15
     timeout-minutes: 30
@@ -196,3 +229,61 @@ jobs:
             work/go
             ~/go/pkg/mod
           key: go-mobile-wire-${{ runner.os }}-${{ hashFiles('toolchain/go.toml', 'app/go.sum') }}
+
+  mobile-ok:
+    # The one check the ruleset requires for this workflow: skipped jobs count as fine, failed or cancelled ones do not.
+    name: mobile-ok
+    if: always()
+    needs: [changes, android-tests, ios-tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      outcome: ${{ steps.classify.outputs.outcome }}
+    steps:
+      - name: Classify the needed jobs
+        # Never fails, so main-health can tell a real failure from a run that a newer push cancelled (#932)
+        id: classify
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          case " $RESULTS " in
+            *" failure "*) outcome=failure ;;
+            *" cancelled "*) outcome=cancelled ;;
+            *) outcome=success ;;
+          esac
+          echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
+      - name: Every needed job passed or was skipped
+        env:
+          OUTCOME: ${{ steps.classify.outputs.outcome }}
+        run: test "$OUTCOME" = success
+
+  main-health:
+    # A push run on main opens one issue for this workflow when it fails and closes it when a later run passes, so a red
+    # main is seen at once (docs/contribute/testing.md#ci-tiers). A cancelled run says nothing. Pull requests skip it.
+    name: main-health
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [mobile-ok]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write # open, comment on and close the main-red issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open or close the main-red issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          WORKFLOW: ${{ github.workflow }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUTCOME: ${{ needs.mobile-ok.outputs.outcome }}
+        run: |
+          case "$OUTCOME" in
+            success) scripts/ci-main-health.sh green ;;
+            failure) scripts/ci-main-health.sh red ;;
+          esac

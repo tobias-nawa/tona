@@ -33,7 +33,13 @@
 /scripts/ci-*.sh                           @tobias-nawa
 /scripts/ci-windows-toolchain.ps1          @tobias-nawa
 /scripts/pr-base.sh                        @tobias-nawa
-/scripts/build-lock.sh                     @tobias-nawa
+/scripts/build-*.sh                        @tobias-nawa
+/scripts/fuzz.sh                           @tobias-nawa
+/scripts/test-*.sh                         @tobias-nawa
+/scripts/golden.sh                         @tobias-nawa
+/scripts/golden-server.sh                  @tobias-nawa
+/scripts/diag-clean.sh                     @tobias-nawa
+/scripts/debug-setup.sh                    @tobias-nawa
 /scripts/sync-labels.sh                    @tobias-nawa
 /mobile/android/gradlew                    @tobias-nawa
 /mobile/android/gradlew.bat                @tobias-nawa
@@ -58,6 +64,8 @@
 /scripts/play-upload.py                    @tobias-nawa
 /scripts/install.sh                        @tobias-nawa
 /scripts/install.ps1                       @tobias-nawa
+/scripts/install-local.sh                  @tobias-nawa
+/scripts/tona-service.sh                   @tobias-nawa
 /scripts/github-setup.sh                   @tobias-nawa
 /scripts/setup.sh                          @tobias-nawa
 /scripts/go.sh                             @tobias-nawa

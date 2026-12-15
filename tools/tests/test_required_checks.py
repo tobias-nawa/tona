@@ -88,6 +88,13 @@ def test_job_name_parser():
         "main-health",
     ]
     assert job_names(ROOT / ".github/workflows/pr-meta.yml") == ["prior-art", "pr-text", "pr-meta-ok"]
+    assert job_names(ROOT / ".github/workflows/mobile.yml") == [
+        "changes",
+        "android-tests",
+        "ios-tests",
+        "mobile-ok",
+        "main-health",
+    ]
 
 
 def test_workflows_use_github_hosted_runners_only():
@@ -100,7 +107,7 @@ def test_workflows_use_github_hosted_runners_only():
 
 def test_summary_jobs_need_every_other_job():
     # A job missing from `needs` of its summary job could fail without blocking a merge
-    for wf in ("tests", "check", "fuzz", "pr-meta"):
+    for wf in ("tests", "check", "fuzz", "pr-meta", "mobile"):
         text = (ROOT / f".github/workflows/{wf}.yml").read_text(encoding="utf-8")
         m = re.search(rf"^  {wf}-ok:.*?needs: \[([^\]]*)\]", text, re.MULTILINE | re.DOTALL)
         assert m, f"{wf}-ok not found"
@@ -151,14 +158,11 @@ def _dry_run_main_ruleset_checks(extra_env: dict[str, str] | None = None) -> lis
 
 
 def test_github_setup_maintainer_verify_toggle():
-    assert _dry_run_main_ruleset_checks() == ["check-ok", "tests-ok", "pr-meta-ok", "maintainer-verify"]
-    assert _dry_run_main_ruleset_checks({"REQUIRE_MAINTAINER_VERIFY": "1"}) == [
-        "check-ok",
-        "tests-ok",
-        "pr-meta-ok",
-        "maintainer-verify",
-    ]
-    assert _dry_run_main_ruleset_checks({"REQUIRE_MAINTAINER_VERIFY": "0"}) == ["check-ok", "tests-ok", "pr-meta-ok"]
+    expected_with_mv = ["check-ok", "tests-ok", "pr-meta-ok", "mobile-ok", "maintainer-verify"]
+    expected_without_mv = ["check-ok", "tests-ok", "pr-meta-ok", "mobile-ok"]
+    assert _dry_run_main_ruleset_checks() == expected_with_mv
+    assert _dry_run_main_ruleset_checks({"REQUIRE_MAINTAINER_VERIFY": "1"}) == expected_with_mv
+    assert _dry_run_main_ruleset_checks({"REQUIRE_MAINTAINER_VERIFY": "0"}) == expected_without_mv
     env = {**os.environ, "REQUIRE_MAINTAINER_VERIFY": "2"}
     bad = subprocess.run(
         ["bash", str(ROOT / "scripts/github-setup.sh"), "owner/repo"],
@@ -168,3 +172,12 @@ def test_github_setup_maintainer_verify_toggle():
         check=False,
     )
     assert bad.returncode == 2
+
+
+def test_mobile_workflow_has_unconditional_pr_trigger_and_main_health():
+    text = (ROOT / ".github/workflows/mobile.yml").read_text(encoding="utf-8")
+    pr_section = text.split("  pull_request:\n", 1)[1].split("  push:\n", 1)[0]
+    assert "paths:" not in pr_section, "mobile.yml pull_request trigger must not filter paths (mobile-ok is required)"
+    assert "if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'" in text
+    assert "scripts/ci-main-health.sh green" in text
+    assert "scripts/ci-main-health.sh red" in text

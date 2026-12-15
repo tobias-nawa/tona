@@ -306,6 +306,7 @@ AGENT_CONFIG_SAMPLES = [
     "scripts/build-lock.sh",
     "scripts/pdfium.sh",
     "scripts/sync-labels.sh",
+    *protected_patterns.PROTECTED_CI_INSTALL_SERVICE_SCRIPTS,
     "go.work",
     "go.work.sum",
     "engine/backends/cuda/go.work",

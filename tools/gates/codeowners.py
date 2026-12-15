@@ -34,6 +34,7 @@ from protected_patterns import (
     GUARDED_NAMES_LOWER,
     GUARDED_ROOT_PREFIXES,
     INSTRUCTION_FILENAMES,
+    PROTECTED_CI_INSTALL_SERVICE_SCRIPTS,
     TEST_SECURITY_CONFIG_FILENAMES_LOWER,
     codeowners_sample_paths,
     hidden_chars_sample_paths,
@@ -196,6 +197,7 @@ PROTECTED = [
     "scripts/go.sh",
     "scripts/install.sh",
     "scripts/install.ps1",
+    *PROTECTED_CI_INSTALL_SERVICE_SCRIPTS,
 ]
 
 

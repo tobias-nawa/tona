@@ -2,8 +2,13 @@
 # SPDX-License-Identifier: MIT
 """Tests for tools/gates/go_safety.py."""
 
+import re
+from pathlib import Path
+
 import go_safety
 from conftest import commit_all, write
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_rule_a_flags_raw_body_reads_without_deadline():
@@ -431,3 +436,32 @@ def test_cli_runs_on_repo(repo):
     )
     commit_all(repo)
     assert go_safety.main([]) == 1
+
+
+def test_pre_commit_go_safety_hook_covers_internal_and_parse_and_excludes_tests():
+    cfg = (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    m = re.search(r"- id: go-safety\n((?:[ \t]+.*\n)+)", cfg)
+    assert m, "go-safety hook not found in .pre-commit-config.yaml"
+    block = m.group(1)
+    files_m = re.search(r"^\s+files:\s*(.+)$", block, re.MULTILINE)
+    exclude_m = re.search(r"^\s+exclude:\s*(.+)$", block, re.MULTILINE)
+    assert files_m and exclude_m
+    files_re = re.compile(files_m.group(1).strip())
+    exclude_re = re.compile(exclude_m.group(1).strip())
+
+    for path in (
+        "app/internal/server/handler.go",
+        "app/internal/extract/fmt.go",
+        "app/parse/cmd/tona-parse/main.go",
+        "app/parse/internal/doc/fmt.go",
+    ):
+        assert files_re.search(path), f"go-safety files regex missed {path}"
+        assert not exclude_re.search(path), f"go-safety exclude regex unexpectedly excluded {path}"
+
+    for test_path in (
+        "app/internal/server/handler_test.go",
+        "app/parse/internal/doc/fmt_test.go",
+    ):
+        assert exclude_re.search(test_path), f"go-safety exclude regex missed {test_path}"
+
+    assert not files_re.search("app/cmd/tona-app/main.go")

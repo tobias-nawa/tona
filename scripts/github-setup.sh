@@ -20,7 +20,7 @@ set -euo pipefail
 # passed, so a pull request that skips the heavy jobs is not blocked; scripts/ci-changes.sh says which run).
 # "maintainer-verify" is a commit status that the maintainers post by hand after
 # scripts/golden.sh (no runner has the GPU). The code scanning result of CodeQL is required through its own rule.
-REQUIRED_CHECKS=(check-ok tests-ok pr-meta-ok maintainer-verify)
+REQUIRED_CHECKS=(check-ok tests-ok pr-meta-ok mobile-ok maintainer-verify)
 REQUIRE_MAINTAINER_VERIFY=${REQUIRE_MAINTAINER_VERIFY:-1}
 REQUIRED_APPROVALS=${REQUIRED_APPROVALS:-0}
 # "active" enforces; "evaluate" only records what the rules would have blocked (first day, docs/contribute/github.md)
@@ -46,7 +46,7 @@ fi
 [[ "$ENFORCEMENT" == active || "$ENFORCEMENT" == evaluate ]] || { echo "ENFORCEMENT must be active or evaluate" >&2; exit 2; }
 [[ "$REQUIRE_MAINTAINER_VERIFY" == 0 || "$REQUIRE_MAINTAINER_VERIFY" == 1 ]] || { echo "REQUIRE_MAINTAINER_VERIFY must be 0 or 1" >&2; exit 2; }
 if ((!REQUIRE_MAINTAINER_VERIFY)); then
-    REQUIRED_CHECKS=(check-ok tests-ok pr-meta-ok)
+    REQUIRED_CHECKS=(check-ok tests-ok pr-meta-ok mobile-ok)
 fi
 
 if ((apply)); then
