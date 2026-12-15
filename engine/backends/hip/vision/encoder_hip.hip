@@ -145,8 +145,8 @@ void block(const TowerDims& d, int n, const Mats& m, const Small& s, const DevBu
     gemm_t<dev::Epilogue::Bias>(m.type, {w.h.as(), m.qkv.as(), s.qkv_b.as(), w.qkv.as(), n, 3 * E, E});
     hipLaunchKernelGGL(dev::k_rope, dim3(n), dim3(d.head_dim()), 0, nullptr,
                        dev::RopeArgs{w.qkv.as(), pos.as<int2>(), n, d.n_head, d.head_dim(), E});
-    hipLaunchKernelGGL(dev::k_attention, dim3(n, d.n_head), dim3(256), size_t(n) * 4, nullptr,
-                       dev::AttnArgs{w.qkv.as(), w.att.as(), n, d.n_head, d.head_dim(), E});
+    hipLaunchKernelGGL(dev::k_attention, dim3(n, d.n_head), dim3(dev::kAttnBlockThreads), dev::attn_dynamic_lds_bytes(),
+                       nullptr, dev::AttnArgs{w.qkv.as(), w.att.as(), n, d.n_head, d.head_dim(), E});
     gemm_t<dev::Epilogue::BiasAdd>(m.type, {w.att.as(), m.out.as(), s.out_b.as(), w.x.as(), n, E, E});
     layer_norm(w.x.as(), s.ln2_w, s.ln2_b, w.h.as(), n, d);
     gemm_t<dev::Epilogue::BiasGelu>(m.type, {w.h.as(), m.up.as(), s.up_b.as(), w.up.as(), n, d.n_ff, E});
@@ -157,8 +157,9 @@ void block(const TowerDims& d, int n, const Mats& m, const Small& s, const DevBu
 
 std::vector<float> HipEncoder::Impl::run(const Image& resized, const Plan& plan) {
     const TowerDims& d = tower.dims();
+    if (!dev::attn_grid_valid(plan.grid_w, plan.grid_h)) throw std::invalid_argument("HipEncoder: invalid patch grid");
+    if (!dev::attn_head_valid(d.n_embd, d.n_head)) throw std::runtime_error("HipEncoder: unsupported head size");
     const int n = plan.grid_w * plan.grid_h, E = d.n_embd;
-    if (E / d.n_head > 128 || d.head_dim() % 4 != 0) throw std::runtime_error("HipEncoder: unsupported head size");
     const auto order = patch_positions(plan);
     std::vector<int2> pos(order.size());
     for (size_t i = 0; i < order.size(); i++) pos[i] = {order[i].y, order[i].x};

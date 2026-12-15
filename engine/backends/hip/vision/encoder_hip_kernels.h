@@ -7,6 +7,8 @@
 
 #include <cstdint>
 
+#include "backends/hip/vision/attn_tile.h"
+
 namespace tona::vision::dev {
 
 // Weight element types of the mmproj file (GGUF type ids)
@@ -94,6 +96,16 @@ __device__ __forceinline__ float block_sum(float v, float* red) {
     return s;
 }
 
+__device__ __forceinline__ float block_max(float v, float* red) {
+    for (int o = warpSize / 2; o > 0; o >>= 1) v = fmaxf(v, __shfl_xor(v, o));
+    if (threadIdx.x % warpSize == 0) red[threadIdx.x / warpSize] = v;
+    __syncthreads();
+    float mx = red[0];
+    for (int i = 1; i < int(blockDim.x) / warpSize; i++) mx = fmaxf(mx, red[i]);
+    __syncthreads();
+    return mx;
+}
+
 // One block per row: y = (x - mean) / sqrt(var + eps) * w + b
 __global__ void k_layer_norm(const float* x, const float* w, const float* b, float* y, int d, float eps) {
     __shared__ float red[32];
@@ -131,43 +143,56 @@ __global__ void k_rope(RopeArgs a) {
     }
 }
 
-struct AttnArgs {
-    const float* qkv;  // [n][3 E], Q and K already rotated
-    float* out;        // [n][E]
-    int n, heads, D, E;
-};
+__device__ __forceinline__ float qk_dot(const float* qv, const float* k, int D) {
+    float s = 0.0f;
+    for (int d = 0; d < D; d++) s += qv[d] * k[d];
+    return s;
+}
 
-// One block per (query, head): scores in dynamic LDS (n floats), softmax, weighted sum of V
-__global__ __launch_bounds__(256) void k_attention(AttnArgs a) {
-    extern __shared__ float sc[];
-    __shared__ float red[32], qv[128];
-    const int i = blockIdx.x, h = blockIdx.y;
-    const float* q = a.qkv + size_t(i) * 3 * a.E + size_t(h) * a.D;
-    for (int d = threadIdx.x; d < a.D; d += blockDim.x) qv[d] = q[d];
+// One block per (query, head): tiled online-softmax attention over fixed kAttnTile K/V tiles.
+// Uses constant static LDS (attn_static_lds_bytes() == 1664 B) and zero dynamic LDS for any sequence length n.
+__global__ __launch_bounds__(kAttnBlockThreads) void k_attention(AttnArgs a) {
+    __shared__ float red[kAttnMaxWaves];
+    __shared__ float qv[kAttnMaxHeadDim];
+    __shared__ float sc[kAttnTile];
+    const int i = blockIdx.x, h = blockIdx.y, tid = threadIdx.x;
+    const size_t qkv_stride = size_t(3) * size_t(a.E);
+    const float* q = a.qkv + size_t(i) * qkv_stride + size_t(h) * size_t(a.D);
+    if (tid < a.D) qv[tid] = q[tid];
     __syncthreads();
+
     const float scale = 1.0f / sqrtf(float(a.D));
-    float mx = -INFINITY;
-    for (int j = threadIdx.x; j < a.n; j += blockDim.x) {
-        const float* k = a.qkv + size_t(j) * 3 * a.E + a.E + size_t(h) * a.D;
-        float s = 0;
-        for (int d = 0; d < a.D; d++) s += qv[d] * k[d];
-        sc[j] = s * scale;
-        mx = fmaxf(mx, sc[j]);
+    const float* k_base = a.qkv + size_t(a.E) + size_t(h) * size_t(a.D);
+    const float* v_base = a.qkv + size_t(2) * size_t(a.E) + size_t(h) * size_t(a.D);
+    float m_prev = -INFINITY, l_prev = 0.0f, acc = 0.0f;
+
+    for (int t0 = 0; t0 < a.n; t0 += kAttnTile) {
+        const int tile_len = (a.n - t0 < kAttnTile) ? (a.n - t0) : kAttnTile;
+        float score = -INFINITY;
+        if (tid < tile_len) score = qk_dot(qv, k_base + size_t(t0 + tid) * qkv_stride, a.D) * scale;
+        const float tile_max = block_max(score, red);
+        const float m_new = fmaxf(m_prev, tile_max);
+        const float alpha = (l_prev > 0.0f) ? expf(m_prev - m_new) : 0.0f;
+
+        float p = 0.0f;
+        if (tid < tile_len) {
+            p = (m_new > -INFINITY) ? expf(score - m_new) : 0.0f;
+            sc[tid] = p;
+        }
+        const float tile_sum = block_sum(p, red);
+
+        if (tid < a.D) {
+            acc *= alpha;
+            for (int j = 0; j < tile_len; j++) acc += sc[j] * v_base[size_t(t0 + j) * qkv_stride + size_t(tid)];
+        }
+        l_prev = l_prev * alpha + tile_sum;
+        m_prev = m_new;
+        __syncthreads();
     }
-    for (int o = warpSize / 2; o > 0; o >>= 1) mx = fmaxf(mx, __shfl_xor(mx, o));
-    if (threadIdx.x % warpSize == 0) red[threadIdx.x / warpSize] = mx;
-    __syncthreads();
-    mx = red[0];
-    for (int w = 1; w < int(blockDim.x) / warpSize; w++) mx = fmaxf(mx, red[w]);
-    __syncthreads();
-    float sum = 0;
-    for (int j = threadIdx.x; j < a.n; j += blockDim.x) sum += (sc[j] = expf(sc[j] - mx));
-    sum = block_sum(sum, red);
-    for (int d = threadIdx.x; d < a.D; d += blockDim.x) {
-        const float* v = a.qkv + 2 * size_t(a.E) + size_t(h) * a.D + d;
-        float o = 0;
-        for (int j = 0; j < a.n; j++) o += sc[j] / sum * v[size_t(j) * 3 * a.E];
-        a.out[size_t(i) * a.E + size_t(h) * a.D + d] = o;
+
+    if (tid < a.D) {
+        const float out_v = (l_prev > 0.0f) ? (acc / l_prev) : 0.0f;
+        a.out[size_t(i) * size_t(a.E) + size_t(h) * size_t(a.D) + size_t(tid)] = out_v;
     }
 }
 
