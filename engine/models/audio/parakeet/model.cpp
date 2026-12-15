@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -78,13 +79,23 @@ bool all_positive(std::initializer_list<int> vals) {
     return std::all_of(vals.begin(), vals.end(), [](int v) { return v > 0; });
 }
 
+bool valid_segment_duration_s(float seconds, int sample_rate, bool require_positive) {
+    if (!std::isfinite(seconds)) return false;
+    // Cap at INT_MAX samples (~37.3 h at 16 kHz) so size_t sample counts and int frame counts cannot overflow.
+    constexpr double kMaxSegmentSamples = static_cast<double>(std::numeric_limits<int>::max());
+    const double samples = static_cast<double>(seconds) * static_cast<double>(sample_rate);
+    const double min_samples = require_positive ? 1.0 : 0.0;
+    return (require_positive ? (seconds > 0.0f) : (seconds >= 0.0f)) && samples >= min_samples &&
+           samples <= kMaxSegmentSamples;
+}
+
 bool valid_segmenter_hparams(const ParakeetHparams& hp) {
-    if (!std::isfinite(hp.max_segment_s) || !std::isfinite(hp.min_segment_s) || !std::isfinite(hp.scan_block_s) ||
-        !std::isfinite(hp.min_pause_s)) {
+    if (!valid_segment_duration_s(hp.max_segment_s, hp.sample_rate, true) ||
+        !valid_segment_duration_s(hp.scan_block_s, hp.sample_rate, true) ||
+        !valid_segment_duration_s(hp.min_segment_s, hp.sample_rate, false) ||
+        !valid_segment_duration_s(hp.min_pause_s, hp.sample_rate, false)) {
         return false;
     }
-    if (hp.max_segment_s <= 0.0f || hp.max_segment_s * static_cast<float>(hp.sample_rate) < 1.0f) return false;
-    if (hp.min_segment_s < 0.0f || hp.scan_block_s <= 0.0f || hp.min_pause_s < 0.0f) return false;
     return !hp.has_vad || (all_positive({hp.vad_hidden, hp.vad_ctx_kernel}) && (hp.vad_ctx_kernel & 1) == 1);
 }
 
@@ -95,8 +106,8 @@ void validate_hparams(const ParakeetHparams& hp, size_t n_tensors) {
     if (hp.subsampling_factor != 8) {
         throw std::runtime_error("parakeet: only 8x Conv2D subsampling is supported");
     }
-    if ((hp.hop_length * hp.subsampling_factor * 1000) / hp.sample_rate <= 0) {
-        throw std::runtime_error("parakeet: derived frame_ms must be positive");
+    if (checked_audio_frame_ms(hp.hop_length, hp.subsampling_factor, hp.sample_rate) <= 0) {
+        throw std::runtime_error("parakeet: derived frame_ms must be positive and within range");
     }
     if (!all_positive({hp.d_model, hp.n_heads, hp.n_layers, hp.d_ff, hp.conv_kernel, hp.subsampling_channels}) ||
         hp.d_model % hp.n_heads != 0 || (hp.conv_kernel & 1) != 1) {
@@ -307,7 +318,7 @@ AudioTranscript ParakeetModel::transcribe(const float* pcm16k, size_t n_samples,
 
     const int n_threads = resolve_audio_threads(opts.n_threads);
     const dsp::MelConfig mel_cfg = make_mel_config(hp_);
-    const int frame_ms = (hp_.hop_length * hp_.subsampling_factor * 1000) / hp_.sample_rate;
+    const int frame_ms = checked_audio_frame_ms(hp_.hop_length, hp_.subsampling_factor, hp_.sample_rate);
 
     std::vector<SampleSpan> spans;
     if (res.duration_s > static_cast<double>(hp_.max_segment_s)) {

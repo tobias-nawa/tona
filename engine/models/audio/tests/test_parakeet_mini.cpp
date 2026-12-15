@@ -270,6 +270,30 @@ void test_tdt_decode_large_duration_no_overflow() {
     std::filesystem::remove(path, ec);
 }
 
+void test_vad_segmenter_large_durations_no_overflow() {
+    const std::string path = (std::filesystem::temp_directory_path() / "tona_parakeet_vad_ovf.gguf").string();
+    write_mini_parakeet_gguf(path);
+    {
+        auto m = std::make_unique<ParakeetModel>(std::make_unique<Gguf>(path));
+        const std::vector<float> pcm(16000, 0.01f);
+        ParakeetHparams hp = m->hparams();
+        hp.max_segment_s = 1e35f;
+        const auto single = segment_long_audio(hp, m->weights(), pcm.data(), pcm.size(), 1);
+        check(single.size() == 1 && single[0].start == 0 && single[0].end == pcm.size(),
+              "segment_long_audio clamps huge max_segment_s in double without UB");
+
+        hp.max_segment_s = 0.24f;
+        hp.scan_block_s = 1e35f;
+        hp.min_segment_s = 1e35f;
+        hp.min_pause_s = 1e35f;
+        const auto split = segment_long_audio(hp, m->weights(), pcm.data(), pcm.size(), 1);
+        check(split.size() >= 2 && split.front().start == 0 && split.back().end == pcm.size(),
+              "segment_long_audio clamps huge scan_block/min_segment/min_pause in VAD loop without UB");
+    }
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
+
 }  // namespace
 
 int main() {
@@ -278,6 +302,7 @@ int main() {
     test_vad_and_long_form_segmenter();
     test_vad_edge_duration_and_invalid_hparams();
     test_tdt_decode_large_duration_no_overflow();
+    test_vad_segmenter_large_durations_no_overflow();
     if (g_failures > 0) {
         std::fprintf(stderr, "test_parakeet_mini: %d failure(s)\n", g_failures);
         return EXIT_FAILURE;

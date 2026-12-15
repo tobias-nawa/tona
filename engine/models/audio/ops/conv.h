@@ -58,7 +58,7 @@ struct Conv1dArgs {
     int c_out = 0;
     int kernel = 1;
     int stride = 1;
-    int pad = 0;
+    int64_t pad = 0;
     int dilation = 1;
     const FoldedBatchNorm1d* bn = nullptr;  // optional fused affine BN after depthwise conv
     int n_threads = 1;

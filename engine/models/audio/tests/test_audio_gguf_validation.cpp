@@ -348,6 +348,61 @@ void test_parakeet_and_diar_layer_bounds() {
     }
 }
 
+void test_audio_overflow_guards() {
+    auto check_parakeet_seg = [](const char* key, float val, const char* file, const char* msg) {
+        MiniGgufBuilder b;
+        add_mini_hparams(b, {});
+        b.kv_f32(key, val);
+        check(load_throws_with(b, file, "invalid VAD"), msg);
+    };
+    check_parakeet_seg("stt.parakeet.segmenter.max_segment_seconds", 1e35f, "tona_bad_p_huge_max_seg.gguf",
+                       "parakeet rejects huge max_segment_seconds");
+    check_parakeet_seg("stt.parakeet.segmenter.scan_block_seconds", 1e35f, "tona_bad_p_huge_scan_seg.gguf",
+                       "parakeet rejects huge scan_block_seconds");
+    check_parakeet_seg("stt.parakeet.segmenter.min_segment_seconds", 1e35f, "tona_bad_p_huge_min_seg.gguf",
+                       "parakeet rejects huge min_segment_seconds");
+    check_parakeet_seg("stt.parakeet.segmenter.min_pause_seconds", 1e35f, "tona_bad_p_huge_pause_seg.gguf",
+                       "parakeet rejects huge min_pause_seconds");
+
+    for (int hop : {268436, 536873, 268435456}) {
+        MiniGgufBuilder b;
+        add_mini_hparams(b, {});
+        b.kv_i32("stt.frontend.hop_length", hop);
+        check(load_throws_with(b, "tona_bad_p_hop_ovf.gguf", "derived frame_ms"),
+              "parakeet rejects overflowing hop_length cleanly");
+    }
+    {
+        MiniGgufBuilder b;
+        add_base_cohere_hparams(b);
+        b.kv_i32("stt.frontend.hop_length", 2147484);
+        check(load_throws_with(b, "tona_bad_c_hop_ovf.gguf", "invalid frontend"),
+              "cohere_v2 rejects overflowing hop_length cleanly");
+    }
+    {
+        MiniGgufBuilder b;
+        add_base_cohere_hparams(b);
+        b.tensor_f32("ts.boundary.enc_proj.weight", {1}, {0.0f});
+        b.kv_i32_arr("stt.cohere_v2.ts.boundary.dilations", {1073741825});
+        check(load_throws_with(b, "tona_bad_c_bdil_ovf.gguf", "invalid boundary"),
+              "cohere_v2 rejects overflowing ts.boundary.dilations cleanly");
+    }
+    {
+        MiniGgufBuilder b;
+        add_base_cohere_hparams(b);
+        b.tensor_f32("ts.boundary.enc_proj.weight", {1}, {0.0f});
+        b.kv_i64_arr("stt.cohere_v2.ts.boundary.dilations", {0x100000001LL});
+        check(load_throws_with(b, "tona_bad_c_bdil_i64.gguf", "out of range"),
+              "cohere_v2 rejects 64-bit ts.boundary.dilations before narrowing");
+    }
+    {
+        MiniGgufBuilder b;
+        add_mini_diar_hparams(b);
+        b.kv_i32("stt.nemotron3_diar.output_hop", 2147484);
+        check(load_throws_with(b, "tona_bad_d_hop_ovf.gguf", "invalid frontend"),
+              "nemotron_diar rejects overflowing output_hop cleanly");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -360,6 +415,7 @@ int main() {
     test_nemotron_diar_feat_in_mismatch();
     test_cohere_layer_bounds();
     test_parakeet_and_diar_layer_bounds();
+    test_audio_overflow_guards();
     if (g_failures > 0) {
         std::fprintf(stderr, "test_audio_gguf_validation: %d failure(s)\n", g_failures);
         return 1;
