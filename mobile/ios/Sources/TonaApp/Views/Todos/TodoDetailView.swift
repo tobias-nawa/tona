@@ -11,6 +11,8 @@ public struct TodoDetailView: View {
     @State private var newStepText = ""
     @State private var askText = ""
     @State private var sessionGeneration: UInt64?
+    @State private var isUnavailable = false
+    @State private var syncReconcileTask: Task<Void, Never>?
 
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var workspaceVM: WorkspaceViewModel
@@ -58,6 +60,8 @@ public struct TodoDetailView: View {
                     stepsSection(palette: palette)
 
                     Button(role: .destructive) {
+                        guard !isUnavailable else { return }
+                        isUnavailable = true
                         let capturedGen = sessionGeneration ?? workspaceVM.currentSessionGeneration
                         Task {
                             await workspaceVM.deleteTodo(id: item.id, expectedSessionGeneration: capturedGen)
@@ -87,6 +91,7 @@ public struct TodoDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(item.done ? appState.t("todos.reopen") : appState.t("common.done")) {
+                    guard !isUnavailable else { return }
                     let trimmed = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
                     let pendingTitle = (!trimmed.isEmpty && trimmed != lastSavedTitle) ? trimmed : nil
                     let request = TodoUpdateRequest(title: pendingTitle, done: !item.done)
@@ -112,11 +117,20 @@ public struct TodoDetailView: View {
                 sessionGeneration = workspaceVM.currentSessionGeneration
             }
         }
+        .onChange(of: appState.syncSnapshot.lastSyncDate) { _, newDate in
+            guard newDate != nil else { return }
+            syncReconcileTask?.cancel()
+            syncReconcileTask = Task { await reconcileAfterSync() }
+        }
         .onDisappear {
-            saveTitle()
+            syncReconcileTask?.cancel()
+            syncReconcileTask = nil
+            if !isUnavailable {
+                saveTitle()
+            }
         }
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .inactive || newPhase == .background {
+            if (newPhase == .inactive || newPhase == .background) && !isUnavailable {
                 saveTitle(normalizeField: false)
             }
         }
@@ -140,6 +154,7 @@ public struct TodoDetailView: View {
                 Menu {
                     ForEach(dueOptions) { opt in
                         Button(opt.displayLabel) {
+                            guard !isUnavailable else { return }
                             item.dueDate = opt.isoDate
                             if opt.bucket == "today" {
                                 item.dueLabel = "Today"
@@ -149,10 +164,12 @@ public struct TodoDetailView: View {
                                 item.dueLabel = opt.displayLabel
                             }
                             item.dueBucket = opt.bucket
+                            let capturedGen = sessionGeneration ?? workspaceVM.currentSessionGeneration
                             Task {
                                 _ = await workspaceVM.updateTodo(
                                     id: item.id,
-                                    request: TodoUpdateRequest(dueDate: opt.isoDate, dueBucket: opt.bucket)
+                                    request: TodoUpdateRequest(dueDate: opt.isoDate, dueBucket: opt.bucket),
+                                    expectedSessionGeneration: capturedGen
                                 )
                             }
                         }
@@ -170,9 +187,15 @@ public struct TodoDetailView: View {
                 Menu {
                     ForEach(listOptions, id: \.self) { opt in
                         Button(opt == "General" ? appState.t("todos.general") : opt) {
+                            guard !isUnavailable else { return }
                             item.listName = opt
+                            let capturedGen = sessionGeneration ?? workspaceVM.currentSessionGeneration
                             Task {
-                                _ = await workspaceVM.updateTodo(id: item.id, request: TodoUpdateRequest(listName: opt))
+                                _ = await workspaceVM.updateTodo(
+                                    id: item.id,
+                                    request: TodoUpdateRequest(listName: opt),
+                                    expectedSessionGeneration: capturedGen
+                                )
                             }
                         }
                     }
@@ -314,7 +337,26 @@ public struct TodoDetailView: View {
         .background(palette.sheet)
     }
 
+    private func reconcileAfterSync() async {
+        guard !appState.isDemoMode, !appState.isUITesting, !isUnavailable else { return }
+        let currentID = item.id
+        let cached = await appState.offlineStore.activeTodos().first(where: { $0.id == currentID })
+        guard !Task.isCancelled, item.id == currentID, !isUnavailable else { return }
+        guard let reconciled = TodoItem.reconcileAfterSync(
+            current: item,
+            lastSavedTitle: lastSavedTitle,
+            cached: cached
+        ) else {
+            isUnavailable = true
+            dismiss()
+            return
+        }
+        item = reconciled.item
+        lastSavedTitle = reconciled.lastSavedTitle
+    }
+
     private func saveTitle(normalizeField: Bool = true) {
+        guard !isUnavailable else { return }
         let trimmed = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != lastSavedTitle else { return }
         guard !appState.showOnboarding,
@@ -346,6 +388,7 @@ public struct TodoDetailView: View {
     }
 
     private func saveSubtasks() {
+        guard !isUnavailable else { return }
         let capturedGen = sessionGeneration ?? workspaceVM.currentSessionGeneration
         guard !appState.showOnboarding, workspaceVM.currentSessionGeneration == capturedGen else { return }
         Task {

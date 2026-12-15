@@ -19,11 +19,12 @@ public struct OfflineWorkspaceState: Codable, Equatable, Sendable {
     public var conflictNotices: [NoteConflictNotice]
     public var rejectedOps: [RejectedSyncOp]
     public var rejectedUploads: [RejectedUpload]
+    public var needsResetPull: Bool
 
     enum CodingKeys: String, CodingKey {
         case clientID, syncCursor, syncEpoch, lastSyncDate, todos, notes
         case documents, chats, chatDetails, canvasWidgets, outbox
-        case pendingUploads, conflictNotices, rejectedOps, rejectedUploads
+        case pendingUploads, conflictNotices, rejectedOps, rejectedUploads, needsResetPull
     }
 
     public init(
@@ -41,7 +42,8 @@ public struct OfflineWorkspaceState: Codable, Equatable, Sendable {
         pendingUploads: [PendingUpload] = [],
         conflictNotices: [NoteConflictNotice] = [],
         rejectedOps: [RejectedSyncOp] = [],
-        rejectedUploads: [RejectedUpload] = []
+        rejectedUploads: [RejectedUpload] = [],
+        needsResetPull: Bool = false
     ) {
         self.clientID = clientID
         self.syncCursor = syncCursor
@@ -58,6 +60,7 @@ public struct OfflineWorkspaceState: Codable, Equatable, Sendable {
         self.conflictNotices = conflictNotices
         self.rejectedOps = rejectedOps
         self.rejectedUploads = rejectedUploads
+        self.needsResetPull = needsResetPull
     }
 
     public init(from decoder: Decoder) throws {
@@ -77,6 +80,7 @@ public struct OfflineWorkspaceState: Codable, Equatable, Sendable {
         self.conflictNotices = try container.decodeIfPresent([NoteConflictNotice].self, forKey: .conflictNotices) ?? []
         self.rejectedOps = try container.decodeIfPresent([RejectedSyncOp].self, forKey: .rejectedOps) ?? []
         self.rejectedUploads = try container.decodeIfPresent([RejectedUpload].self, forKey: .rejectedUploads) ?? []
+        self.needsResetPull = try container.decodeIfPresent(Bool.self, forKey: .needsResetPull) ?? false
     }
 }
 
@@ -144,6 +148,7 @@ public actor OfflineWorkspaceStore {
     public func clientID() -> String { ensureLoaded(); return state.clientID }
     public func syncCursor() -> Int64 { ensureLoaded(); return state.syncCursor }
     public func syncEpoch() -> String? { ensureLoaded(); return state.syncEpoch }
+    public func needsResetPull() -> Bool { ensureLoaded(); return state.needsResetPull }
     public func lastSyncDate() -> Date? { ensureLoaded(); return state.lastSyncDate }
     public func outbox() -> [SyncOperation] { ensureLoaded(); return state.outbox }
     public func pendingUploads() -> [PendingUpload] { ensureLoaded(); return state.pendingUploads }

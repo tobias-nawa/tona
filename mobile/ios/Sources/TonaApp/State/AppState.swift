@@ -430,7 +430,7 @@ public final class AppState: ObservableObject {
         guard !showOnboarding, !lockManager.isLocked, !isPairing else { return }
         await workspaceVM.loadAll(isOnline: false, isDemoMode: isDemoMode || isUITesting)
         guard !showOnboarding, !lockManager.isLocked, !isPairing else { return }
-        await chatVM.reloadCachedChatList()
+        await chatVM.reloadCachedChatList(isOnline: isHostReachable && !isDemoMode && !isUITesting)
     }
 
     private func attachAuthRevokedHandler(to client: TonaClientProtocol) {
