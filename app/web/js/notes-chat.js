@@ -258,18 +258,28 @@ export class NotesChat {
     const card = el("li", "approve");
     card.append(el("h4", "", t("notes.chat_allow_title")), el("p", "", data.text));
     const buttons = el("div", "btns");
+    const controls = [];
+    const resolve = async (allow) => {
+      for (const btn of controls) btn.disabled = true;
+      this.notice("");
+      try {
+        await api.chatAnswer(data.id, allow);
+        if (!card.isConnected) return;
+        buttons.remove();
+        card.append(el("p", "muted small", t(allow ? "notes.chat_allowed" : "notes.chat_not_allowed")));
+      } catch (err) {
+        if (!card.isConnected) return;
+        if (err?.status !== 404) {
+          for (const btn of controls) btn.disabled = false;
+        }
+        this.notice(err.message);
+      }
+    };
     for (const [label, allow, cls] of [[t("notes.chat_deny"), false, "ghost"], [t("notes.chat_allow"), true, "send"]]) {
       const b = el("button", cls, label);
       b.type = "button";
-      b.addEventListener("click", async () => {
-        buttons.remove();
-        card.append(el("p", "muted small", t(allow ? "notes.chat_allowed" : "notes.chat_not_allowed")));
-        try {
-          await api.chatAnswer(data.id, allow);
-        } catch (err) {
-          this.notice(err.message);
-        }
-      });
+      b.addEventListener("click", () => resolve(allow));
+      controls.push(b);
       buttons.append(b);
     }
     card.append(buttons);

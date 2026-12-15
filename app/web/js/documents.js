@@ -133,9 +133,15 @@ export class Documents {
     }
   }
 
+  dropChat(chatId) {
+    this.chat.dropChat(chatId);
+  }
+
   syncModeVisibility() {
     const isReorg = this.view === "reorganize";
     if (isReorg) this.chat.abort(false); else this.reorg.close();
+    const root = $("view-documents");
+    if (root) root.dataset.view = this.view;
     $("doc-reorg-workspace").hidden = !isReorg;
     $("doc-list-main").hidden = isReorg;
     $("doc-detail-main").hidden = isReorg;

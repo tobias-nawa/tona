@@ -44,11 +44,13 @@ export class BackupPanel {
     this.verifiedTarget = null;
     this.verifySeq = 0;
     this.lastCfg = null;
+    this.lastBackups = [];
+    this.lastRemote = false;
     this.remote = new BackupRemoteForm(
       (kind) => this.syncEncryptionForTarget(kind),
       (msg, kind) => this.setNotice(msg, kind),
     );
-    onLocaleChange(() => this.lastCfg && this.applyConfig(this.lastCfg));
+    onLocaleChange(() => this.relocalize());
   }
 
   wire() {
@@ -133,15 +135,30 @@ export class BackupPanel {
     const enc = isLocal ? this.localEncryptEnabled : true;
     $("backup-sched-encrypt").setAttribute("aria-checked", String(enc));
     this.remote.applyConfig(cfg);
-    const passInput = $("backup-sched-pass");
-    passInput.value = "";
-    passInput.placeholder = t(this.hasPassphrase ? "backup.sched_pass_saved_placeholder" : "backup.sched_pass_placeholder");
+    $("backup-sched-pass").value = "";
+    this.syncPassPlaceholder();
     this.renderLastStatus(cfg);
     if (isLocal) {
       this.renderBackups(cfg.backups || [], false);
     } else {
       this.renderBackups([], true);
     }
+  }
+
+  syncPassPlaceholder() {
+    const passInput = $("backup-sched-pass");
+    if (passInput) {
+      passInput.placeholder = t(this.hasPassphrase ? "backup.sched_pass_saved_placeholder" : "backup.sched_pass_placeholder");
+    }
+  }
+
+  relocalize() {
+    if (!this.lastCfg) return;
+    $("backup-head-status").textContent = scheduleHeadText(this.lastCfg);
+    this.syncPassPlaceholder();
+    this.remote.relocalize();
+    this.renderLastStatus(this.lastCfg);
+    this.renderBackups(this.lastBackups, this.lastRemote);
   }
 
   syncEncryptionForTarget(kind) {
@@ -188,17 +205,12 @@ export class BackupPanel {
   }
 
   renderBackups(list, isRemote) {
+    this.lastBackups = Array.isArray(list) ? list.slice() : [];
+    this.lastRemote = Boolean(isRemote);
     const ul = $("backup-list");
     if (!ul) return;
-    ul.replaceChildren();
-    if (!Array.isArray(list) || list.length === 0) {
-      ul.hidden = true;
-      return;
-    }
-    for (const item of list) {
-      ul.append(this.buildBackupRow(item, isRemote));
-    }
-    ul.hidden = false;
+    ul.replaceChildren(...this.lastBackups.map((item) => this.buildBackupRow(item, this.lastRemote)));
+    ul.hidden = this.lastBackups.length === 0;
   }
 
   buildBackupRow(item, isRemote) {

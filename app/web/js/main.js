@@ -469,6 +469,7 @@ async function start() {
     openSettings: () => nav({ section: "settings" }),
     newChat,
     getCurrent: () => current,
+    onChatDeleted: (id) => docs.dropChat(id),
     restoreView,
   });
   $("new-chat").addEventListener("click", newChat);

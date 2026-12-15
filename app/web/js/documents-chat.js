@@ -139,6 +139,23 @@ export class DocumentsChat {
     if (stopBtn) stopBtn.hidden = !on;
   }
 
+  dropChat(chatId) {
+    if (!chatId) return;
+    let changedActive = false;
+    const curDoc = this.cb.getDoc();
+    for (const [docId, entry] of this.threads) {
+      if (entry.chatId !== chatId) continue;
+      entry.chatId = "";
+      entry.contextSent = false;
+      if (curDoc?.id === docId) {
+        changedActive = true;
+      }
+    }
+    if (changedActive && curDoc) {
+      this.render(curDoc);
+    }
+  }
+
   async ensureChat(entry, doc, isLocalDoc) {
     if (entry.chatId) return;
     const chat = await api.createChat();
@@ -210,17 +227,35 @@ export class DocumentsChat {
     }
   }
 
-  async runTurn(entry, doc, question, turn, signal) {
-    const isLocalDoc = doc.scope === "local";
+  async sendOnce(entry, doc, question, turn, { isLocalDoc, sendOpts, signal }) {
     await this.ensureChat(entry, doc, isLocalDoc);
     if (signal.aborted) {
       this.dropUnresolvedCards(turn);
-      return;
+      return null;
     }
     const prompt = this.buildPrompt(doc, question, !entry.contextSent);
-    const sendOpts = isLocalDoc ? { scope: "local" } : undefined;
-    const ok = await this.streamQuestion(entry, doc, prompt, turn, { sendOpts, signal });
-    if (signal.aborted) {
+    return this.streamQuestion(entry, doc, prompt, turn, { sendOpts, signal });
+  }
+
+  async runTurn(entry, doc, question, turn, signal) {
+    const isLocalDoc = doc.scope === "local";
+    const opts = { isLocalDoc, sendOpts: isLocalDoc ? { scope: "local" } : undefined, signal };
+    const hadChat = Boolean(entry.chatId);
+    let ok;
+    try {
+      ok = await this.sendOnce(entry, doc, question, turn, opts);
+    } catch (err) {
+      const staleChat = hadChat && (err?.status === 404 || err?.code === "not_found");
+      if (!staleChat || signal.aborted) {
+        throw err;
+      }
+      entry.chatId = "";
+      entry.contextSent = false;
+      turn.a = "";
+      this.dropUnresolvedCards(turn);
+      ok = await this.sendOnce(entry, doc, question, turn, opts);
+    }
+    if (ok === null || signal.aborted) {
       this.dropUnresolvedCards(turn);
       return;
     }
