@@ -259,9 +259,9 @@ private fun AdaptiveMainShell(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val hasDetailOpen = !isTablet && (
-        (state.activeTab == MainTab.TODOS && state.activeTodoId != null) ||
-            (state.activeTab == MainTab.DOCS && state.activeDocId != null) ||
-            (state.activeTab == MainTab.NOTES && state.activeNoteId != null)
+        (state.activeTab == MainTab.TODOS && state.activeTodo != null) ||
+            (state.activeTab == MainTab.DOCS && state.activeDocument != null) ||
+            (state.activeTab == MainTab.NOTES && state.activeNote != null)
         )
     BackHandler(enabled = drawerState.isOpen || state.canvasOpen || hasDetailOpen) {
         when {

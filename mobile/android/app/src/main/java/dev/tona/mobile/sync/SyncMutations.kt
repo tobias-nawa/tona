@@ -36,26 +36,25 @@ internal object SyncMutations {
 
     fun mergeRemoteSnapshot(
         cur: WorkspaceSnapshot,
-        todos: List<TodoItem>,
-        notes: List<NoteItem>,
-        documents: List<DocumentItem>,
-        chats: List<ChatThread>,
+        todos: List<TodoItem>?,
+        notes: List<NoteItem>?,
+        documents: List<DocumentItem>?,
+        chats: List<ChatThread>?,
         now: Long,
     ): WorkspaceSnapshot {
-        val existingById = cur.todos.associateBy { it.id }
-        val remoteTodos = TodoSortKeyRebalancer.assignDistinctSortKeys(todos, existingById)
-        val pendingTodoIds = cur.outbox.filter { it.kind.startsWith("todo.") }.map { it.entityId }.toSet()
-        val pendingNotePaths = cur.outbox.filter { it.kind == SyncOpKind.NOTE_SAVE }.map { it.entityId }.toSet()
-        return cur.copy(
-            todos = SyncMerge.mergeTodos(cur.todos, remoteTodos, pendingTodoIds),
-            notes = SyncMerge.mergeNotes(cur.notes, notes.map { CachedNote.fromNoteItem(it, now) }, pendingNotePaths),
-            documents = SyncMerge.mergeDocuments(
-                cur.documents,
-                documents.map { CachedDocument.fromDocumentItem(it) },
-                sparse = false,
-            ),
-            chats = SyncMerge.mergeChats(cur.chats, chats.map { CachedChat.fromChatThread(it) }),
-        )
+        val nextTodos = SyncRemoteRefresh.mergeTodos(cur, todos)
+        val nextNotes = SyncRemoteRefresh.mergeNotes(cur, notes, now)
+        val nextDocs = SyncRemoteRefresh.mergeDocuments(cur, documents)
+        val nextChats = SyncRemoteRefresh.mergeChats(cur, chats)
+        val unchanged = nextTodos == cur.todos &&
+            nextNotes == cur.notes &&
+            nextDocs == cur.documents &&
+            nextChats == cur.chats
+        return if (unchanged) {
+            cur
+        } else {
+            cur.copy(todos = nextTodos, notes = nextNotes, documents = nextDocs, chats = nextChats)
+        }
     }
 
     fun upsertTodo(

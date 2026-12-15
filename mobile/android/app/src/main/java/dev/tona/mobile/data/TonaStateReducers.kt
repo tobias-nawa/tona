@@ -165,17 +165,112 @@ internal object TonaStateReducers {
     fun evictDocument(state: TonaUiState, docId: String): TonaUiState = state.copy(
         documents = state.documents.filterNot { it.id == docId },
         activeDocId = if (state.activeDocId == docId) null else state.activeDocId,
+        searchHits = state.searchHits.filterNot { it.kind == "document" && it.id == docId },
     )
 
     fun evictNote(state: TonaUiState, note: NoteItem): TonaUiState = state.copy(
         notes = state.notes.filterNot { it.id == note.id || it.path == note.path },
         activeNoteId = if (state.activeNoteId == note.id || state.activeNoteId == note.path) null else state.activeNoteId,
+        searchHits = state.searchHits.filterNot {
+            it.kind == "note" && (it.id.substringBefore("#") == note.id || it.id.substringBefore("#") == note.path)
+        },
     )
 
     fun evictChat(state: TonaUiState, chatId: String): TonaUiState = state.copy(
         chats = state.chats.filterNot { it.id == chatId },
         activeChatId = if (state.activeChatId == chatId) null else state.activeChatId,
+        searchHits = state.searchHits.filterNot { it.kind == "chat" && it.id == chatId },
     )
+
+    internal data class RemoteRefreshUpdate(
+        val models: List<ModelOption>,
+        val activeModel: String,
+        val todos: List<TodoItem>,
+        val documents: List<DocumentItem>,
+        val notes: List<NoteItem>,
+        val chats: List<ChatThread>?,
+        val todosAuthoritative: Boolean,
+        val notesAuthoritative: Boolean,
+        val docsAuthoritative: Boolean,
+    )
+
+    fun applyRemoteRefresh(cur: TonaUiState, update: RemoteRefreshUpdate): TonaUiState {
+        val chatsAuthoritative = update.chats != null
+        val nextChats = if (chatsAuthoritative) {
+            mergeChatsPreservingDetails(cur.chats, update.chats.orEmpty(), cur.isStreaming, cur.activeChatId)
+        } else {
+            cur.chats
+        }
+        val nextTodos = if (update.todosAuthoritative) update.todos else update.todos.ifEmpty { cur.todos }
+        val nextDocs = if (update.docsAuthoritative) update.documents else update.documents.ifEmpty { cur.documents }
+        val nextNotes = if (update.notesAuthoritative) update.notes else update.notes.ifEmpty { cur.notes }
+        val nextHits = pruneSearchHitsForCollections(
+            hits = cur.searchHits,
+            notes = if (update.notesAuthoritative) nextNotes else null,
+            documents = if (update.docsAuthoritative) nextDocs else null,
+            chats = if (chatsAuthoritative) nextChats else null,
+        )
+        return cur.copy(
+            models = update.models.ifEmpty { cur.models },
+            activeModel = update.activeModel,
+            chats = nextChats,
+            activeChatId = resolveActiveChatId(cur.activeChatId, nextChats, cur.isStreaming),
+            todos = nextTodos,
+            activeTodoId = resolveSurvivingId(cur.activeTodoId, update.todosAuthoritative, cur.todos, nextTodos) { it.id },
+            documents = nextDocs,
+            activeDocId = resolveSurvivingId(cur.activeDocId, update.docsAuthoritative, cur.documents, nextDocs) { it.id },
+            notes = nextNotes,
+            activeNoteId = resolveSurvivingNoteId(cur.activeNoteId, update.notesAuthoritative, cur.notes, nextNotes),
+            searchHits = nextHits,
+        )
+    }
+
+    internal fun pruneSearchHitsForCollections(
+        hits: List<SearchHitItem>,
+        notes: List<NoteItem>?,
+        documents: List<DocumentItem>?,
+        chats: List<ChatThread>?,
+    ): List<SearchHitItem> {
+        if (hits.isEmpty()) return hits
+        val noteKeys = notes?.let { list ->
+            buildSet { list.forEach { add(it.id); add(it.path) } }
+        }
+        val docIds = documents?.mapTo(HashSet()) { it.id }
+        val chatIds = chats?.mapTo(HashSet()) { it.id }
+        return hits.filter { hit ->
+            when (hit.kind) {
+                "note" -> noteKeys == null || hit.id.substringBefore("#") in noteKeys
+                "document" -> docIds == null || hit.id in docIds
+                "chat" -> chatIds == null || hit.id in chatIds
+                else -> true
+            }
+        }
+    }
+
+    private fun <T> resolveSurvivingId(
+        activeId: String?,
+        authoritative: Boolean,
+        previous: List<T>,
+        next: List<T>,
+        idOf: (T) -> String,
+    ): String? {
+        if (!authoritative || activeId == null) return activeId
+        val wasPresent = previous.any { idOf(it) == activeId }
+        val stillPresent = next.any { idOf(it) == activeId }
+        return if (wasPresent && !stillPresent) null else activeId
+    }
+
+    private fun resolveSurvivingNoteId(
+        activeId: String?,
+        authoritative: Boolean,
+        previous: List<NoteItem>,
+        next: List<NoteItem>,
+    ): String? {
+        if (!authoritative || activeId == null) return activeId
+        val wasPresent = previous.any { it.id == activeId || it.path == activeId }
+        val stillPresent = next.any { it.id == activeId || it.path == activeId }
+        return if (wasPresent && !stillPresent) null else activeId
+    }
 
     fun mergeDocumentDetail(existing: DocumentItem, detailed: DocumentItem): DocumentItem = existing.copy(
         title = detailed.title.ifBlank { existing.title },
@@ -198,6 +293,9 @@ internal object TonaStateReducers {
         val notes = syncEngine.visibleNotes()
         val docs = syncEngine.visibleDocuments()
         val chats = syncEngine.visibleChats()
+        val nextTodos = if (authoritative || todos.isNotEmpty() || snap.todos.isNotEmpty()) todos else cur.todos
+        val nextNotes = if (authoritative || notes.isNotEmpty() || snap.notes.isNotEmpty()) notes else cur.notes
+        val nextDocs = if (authoritative || docs.isNotEmpty() || snap.documents.isNotEmpty()) docs else cur.documents
         val nextChats = if (authoritative) {
             mergeChatsPreservingDetails(cur.chats, chats, cur.isStreaming, cur.activeChatId)
         } else {
@@ -208,12 +306,21 @@ internal object TonaStateReducers {
         } else {
             cur.activeChatId
         }
+        val nextSearchHits = if (authoritative) {
+            pruneSearchHitsForCollections(cur.searchHits, nextNotes, nextDocs, nextChats)
+        } else {
+            cur.searchHits
+        }
         return cur.copy(
-            todos = if (authoritative || todos.isNotEmpty() || snap.todos.isNotEmpty()) todos else cur.todos,
-            notes = if (authoritative || notes.isNotEmpty() || snap.notes.isNotEmpty()) notes else cur.notes,
-            documents = if (authoritative || docs.isNotEmpty() || snap.documents.isNotEmpty()) docs else cur.documents,
+            todos = nextTodos,
+            activeTodoId = resolveSurvivingId(cur.activeTodoId, authoritative, cur.todos, nextTodos) { it.id },
+            notes = nextNotes,
+            activeNoteId = resolveSurvivingNoteId(cur.activeNoteId, authoritative, cur.notes, nextNotes),
+            documents = nextDocs,
+            activeDocId = resolveSurvivingId(cur.activeDocId, authoritative, cur.documents, nextDocs) { it.id },
             chats = nextChats,
             activeChatId = nextActiveChatId,
+            searchHits = nextSearchHits,
             pendingUploads = snap.pendingUploads,
         )
     }

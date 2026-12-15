@@ -154,7 +154,7 @@ class TonaClient(
                         .post("{}".toRequestBody(jsonMedia))
                         .build()
                 },
-            ) { it.isSuccessful }
+            ) { isValidRevokeAllResponse(it) }
         }.getOrDefault(false)
         if (ok) auth.clear()
         ok
@@ -227,7 +227,7 @@ class TonaClient(
                     .build()
             },
         ) { resp ->
-            ensureHttpSuccess(resp)
+            ensureEventStreamResponse(resp)
             val reader = resp.body?.charStream()?.buffered() ?: return@withAutoReauth ""
             val parser = SseParser()
             reader.useLines { lines ->

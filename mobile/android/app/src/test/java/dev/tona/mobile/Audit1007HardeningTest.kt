@@ -96,8 +96,10 @@ class Audit1007HardeningTest {
             revokeAllReceived.countDown()
             releaseServer.await(20, TimeUnit.SECONDS)
             runCatching {
-                ex.sendResponseHeaders(200, 2)
-                ex.responseBody.use { it.write("{}".toByteArray()) }
+                val body = """{"revoked":1}""".toByteArray(Charsets.UTF_8)
+                ex.responseHeaders.add("Content-Type", "application/json")
+                ex.sendResponseHeaders(200, body.size.toLong())
+                ex.responseBody.use { it.write(body) }
             }
         }
         server.start()
