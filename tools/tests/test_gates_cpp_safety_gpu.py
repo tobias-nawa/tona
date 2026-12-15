@@ -1,6 +1,6 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Tests for Rule 7 (GPU __device__ shared-memory return barrier guard) in cpp_safety.py and cpp_safety_gpu.py."""
+"""Tests for GPU shared-memory barrier guards (Rules 7 and 8) in cpp_safety.py and cpp_safety_gpu.py."""
 
 import cpp_safety as gate
 import cpp_safety_gpu as gpu_gate
@@ -263,3 +263,147 @@ def test_rule7_helper_edge_cases():
     assert gpu_gate._find_return_hazard("__syncthreads(); return sm[0]", [15], [], [("sm", "ptr")]) == []
     assert gpu_gate._find_unbarriered_capture("const float x = 1.0f;", "x", [("sm", "ptr")]) is None
     assert gpu_gate._find_unbarriered_capture("const float y = 1.0f;", "x", [("sm", "ptr")]) is None
+
+
+def test_rule8_passes_live_gpu_files():
+    root = repo_root()
+    for rel in (
+        MTP_OPS_REL,
+        "engine/backends/hip/kernels/ops/mega_op_wait.h",
+        "engine/backends/hip/models/granite_docling/vision_kernels.h",
+        "engine/backends/hip/runtime/inkling/kernels.hip",
+        "engine/backends/cuda/models/granite_docling/vision_kernels.h",
+        "engine/backends/cuda/models/kolibri1/kernels_sliding.h",
+        "engine/backends/cuda/models/kolibri1/kernels_sparse.h",
+    ):
+        src = (root / rel).read_text(encoding="utf-8")
+        assert gate.check_file(rel, src) == [], f"unexpected Rule 8 violation in live {rel}"
+
+
+def test_rule8_flags_mutated_mtp_ops():
+    src = (repo_root() / MTP_OPS_REL).read_text(encoding="utf-8")
+    fixed = (
+        "    const float bmax = s_v[0];\n"
+        "    __syncthreads();  // Finish reading s_v[0] before warps overwrite s_v below.\n"
+    )
+    broken = "    const float bmax = s_v[0];\n"
+    assert fixed in src
+    problems = gate.check_file(MTP_OPS_REL, src.replace(fixed, broken, 1))
+    assert len(problems) == 1
+    assert "'s_v'" in problems[0]
+
+
+@pytest.mark.parametrize(
+    ("rel", "src", "expected_var"),
+    [
+        (
+            "engine/backends/cuda/kernels/synth.h",
+            "__global__ void k(float* out) {\n"
+            "    __shared__ float sm[8];\n"
+            "    sm[threadIdx.x] = 1.0f;\n"
+            "    __syncthreads();\n"
+            "    const float m = sm[0];\n"
+            "    if ((threadIdx.x & 31) == 0) sm[threadIdx.x / 32] = m;\n"
+            "    __syncthreads();\n"
+            "    out[0] = sm[0];\n"
+            "}\n",
+            "sm",
+        ),
+        (
+            "engine/backends/hip/kernels/synth.hip",
+            "__device__ void f(float* out) {\n"
+            "    __shared__ float s_val;\n"
+            "    if (threadIdx.x == 0) s_val = 1.0f;\n"
+            "    __syncthreads();\n"
+            "    const float v = s_val;\n"
+            "    if (threadIdx.x == 0) s_val = 2.0f;\n"
+            "    __syncthreads();\n"
+            "    out[threadIdx.x] = v + s_val;\n"
+            "}\n",
+            "s_val",
+        ),
+    ],
+)
+def test_rule8_flags_shared_war_hazards(rel, src, expected_var):
+    problems = gate.check_file(rel, src)
+    assert len(problems) == 1
+    assert f"'{expected_var}'" in problems[0]
+
+
+@pytest.mark.parametrize(
+    ("rel", "src"),
+    [
+        (
+            "engine/backends/cuda/kernels/synth.h",
+            "__global__ void ok_tid0_block(float* out) {\n"
+            "    __shared__ float sm[8];\n"
+            "    if (tid == 0) {\n"
+            "        float g = sm[0];\n"
+            "        for (int w = 1; w < 8; ++w) { g += sm[w]; }\n"
+            "        sm[0] = g;\n"
+            "    }\n"
+            "    __syncthreads();\n"
+            "    out[0] = sm[0];\n"
+            "}\n",
+        ),
+        (
+            "engine/backends/hip/kernels/synth.hip",
+            "__device__ void sync_helper() { __syncthreads(); }\n"
+            "__device__ void sync_helper_dup() { __syncthreads(); }\n"
+            "__device__ void no_sync_helper() {}\n"
+            "__global__ void ok_via_helper(float* out) {\n"
+            "    __shared__ int flag;\n"
+            "    if (tid == 0) flag = 0;\n"
+            "    __syncthreads();\n"
+            "    if (flag) return;\n"
+            "    sync_helper();\n"
+            "    if (tid == 0) flag = 1;\n"
+            "    __syncthreads();\n"
+            "    out[0] = flag;\n"
+            "}\n",
+        ),
+        (
+            "engine/backends/hip/kernels/synth.hip",
+            "__global__ void ok_no_shared_decl(float* out) { out[0] = 1.0f; }\n"
+            "void ok_host_with_shared() {\n"
+            "    __shared__ float sm[4];\n"
+            "    float x = sm[0];\n"
+            "    sm[0] = x;\n"
+            "}\n"
+            "__global__ void ok_declared_later() {\n"
+            "    __syncthreads();\n"
+            "    __shared__ float sm[4];\n"
+            "    sm[0] = 1.0f;\n"
+            "}\n"
+            "__global__ void ok_unclosed_tid0() {\n"
+            "    __shared__ float sm[4];\n"
+            "    if (tid == 0) sm[0] = sm[0] + 1.0f;\n"
+            "}\n",
+        ),
+    ],
+)
+def test_rule8_allows_safe_patterns(rel, src):
+    assert gate.check_file(rel, src) == []
+
+
+def test_rule8_helper_edge_cases():
+    assert gpu_gate.check_gpu_shared_war("engine/core/x.h", "__shared__ float sm[4];", [], gate._split_top_args) == []
+    assert gpu_gate.check_gpu_shared_war("engine/backends/hip/x.hip", "int x;", [], gate._split_top_args) == []
+    assert gpu_gate._extract_func_name("__device__ float f(int a)") == "f"
+    assert gpu_gate._extract_func_name("__device__ (int a)") == ""
+    assert gpu_gate._extract_func_name("__device__ broken)") == ""
+    assert gpu_gate._mask_tid0_blocks("if (tid == 0) { x = 1;") == "                      "
+    assert gpu_gate._mask_tid0_blocks("if (tid == 0) x = 1;\nnext();") == "                    \nnext();"
+    assert (
+        gpu_gate.check_gpu_shared_war(
+            "engine/backends/hip/x.hip",
+            "__global__ void k() { __shared__ ; }",
+            [(20, 35)],
+            gate._split_top_args,
+        )
+        == []
+    )
+    assert gpu_gate._barrier_helper_pattern("__device__ () { __syncthreads(); }", [(14, 33)]) is None
+    dup = "__device__ void h() { __syncthreads(); }\n__device__ void h() { __syncthreads(); }"
+    pat = gpu_gate._barrier_helper_pattern(dup, [(20, 39), (61, 80)])
+    assert pat is not None and pat.search("h()") is not None

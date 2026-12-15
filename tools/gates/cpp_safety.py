@@ -46,7 +46,7 @@ from common import (
     repo_root,
     report,
 )
-from cpp_safety_gpu import check_gpu_shared_return, is_gpu_backend_file
+from cpp_safety_gpu import check_gpu_safety, needs_gpu_safety
 from cpp_safety_json import check_json_safety
 from cpp_safety_parse import PARSE_PROC_PREFIX, check_parse_proc_sandbox
 
@@ -436,30 +436,28 @@ def _check_win_ctrl_wait(rel: str, code: str, funcs: list[tuple[int, int]]) -> l
 
 
 def check_file(rel: str, source: str) -> list[str]:
-    """Check one C++ source file against all seven C++ safety invariants."""
+    """Check one C++ source file against all eight C++ safety invariants."""
     if not rel.startswith(SCAN_PREFIXES) or rel.startswith(EXCLUDED_PREFIXES) or _is_test_file(rel):
         return []
     code = strip_comments_and_strings(source)
     problems = _check_snap_fits(rel, code)
     problems.extend(_check_set_env_var(rel, code))
     problems.extend(check_json_safety(rel, code, _match_delim, _split_top_args))
-    need_gpu_check = (
-        is_gpu_backend_file(rel) and "__device__" in code and ("__syncthreads" in code or "lds_sync" in code)
-    )
+    need_gpu = needs_gpu_safety(rel, code)
     need_funcs = (
         "istreambuf_iterator" in code
         or "rdbuf" in code
         or (rel.startswith(CLIENT_PREFIX) and "WaitForSingleObject" in code)
         or (rel.startswith(PARSE_PROC_PREFIX) and "CreateProcess" in code)
-        or need_gpu_check
+        or need_gpu
     )
     if need_funcs:
         funcs = _find_func_spans(code)
         problems.extend(_check_ifstream_reads(rel, code, funcs))
         problems.extend(_check_win_ctrl_wait(rel, code, funcs))
         problems.extend(check_parse_proc_sandbox(rel, code, funcs, _match_delim, _enclosing_span))
-        if need_gpu_check:
-            problems.extend(check_gpu_shared_return(rel, code, funcs, _split_top_args))
+        if need_gpu:
+            problems.extend(check_gpu_safety(rel, code, funcs, _split_top_args))
     return problems
 
 

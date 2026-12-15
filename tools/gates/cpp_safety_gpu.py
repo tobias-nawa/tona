@@ -1,7 +1,8 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""GPU __device__ helper shared-memory return barrier rule (Rule 7) for tools/gates/cpp_safety.py."""
+"""GPU shared-memory barrier rules (Rules 7 and 8) for tools/gates/cpp_safety.py."""
 
+import itertools
 import re
 from collections.abc import Callable
 
@@ -18,12 +19,21 @@ ARRAY_REF_PARAM_RE = re.compile(r"\(\s*&\s*(?P<name>[A-Za-z_]\w*)\s*\)\s*\[")
 IDENT_RE = re.compile(r"[A-Za-z_]\w*")
 SIMPLE_IDENT_RE = re.compile(r"^[A-Za-z_]\w*$")
 CONTROL_FLOW_RE = re.compile(r"\b(?:for|while|if|switch)\b")
+TID0_IF_RE = re.compile(r"\bif\s*\(\s*(?:tid|threadIdx\.x|t|lane)\s*==\s*0\s*\)\s*(?:\{|[^;]+;)")
 PARAM_QUALS = frozenset({"const", "volatile", "__restrict__", "__restrict", "restrict"})
 
 
 def is_gpu_backend_file(rel: str) -> bool:
-    """Return True for HIP or CUDA backend source/header files covered by Rule 7."""
+    """Return True for HIP or CUDA backend source/header files covered by Rules 7 and 8."""
     return rel.startswith(GPU_BACKEND_PREFIXES) and rel.endswith(GPU_SUFFIXES)
+
+
+def needs_gpu_safety(rel: str, code: str) -> bool:
+    """Return True when a file may trigger Rule 7 or Rule 8 and needs function-span parsing."""
+    if not is_gpu_backend_file(rel):
+        return False
+    has_return_trigger = "__device__" in code and ("__syncthreads" in code or "lds_sync" in code)
+    return has_return_trigger or "__shared__" in code
 
 
 def _extract_func_header(code: str, open_brace: int) -> str:
@@ -201,3 +211,147 @@ def check_gpu_shared_return(
                 "barrier (capture into a local variable and call __syncthreads() before returning)"
             )
     return problems
+
+
+FUNC_QUALS = frozenset({"__device__", "__global__", "__host__", "__forceinline__", "__inline__", "inline", "static"})
+
+
+def _extract_func_name(header: str) -> str:
+    close_idx = header.rfind(")")
+    depth = 0
+    for i in range(close_idx, -1, -1):
+        ch = header[i]
+        if ch == ")":
+            depth += 1
+        elif ch == "(":
+            depth -= 1
+            if depth == 0:
+                tokens = [t for t in IDENT_RE.findall(header[:i]) if t not in FUNC_QUALS]
+                return tokens[-1] if tokens else ""
+    return ""
+
+
+def _barrier_helper_pattern(code: str, funcs: list[tuple[int, int]]) -> re.Pattern[str] | None:
+    names: list[str] = []
+    for open_brace, close_brace in funcs:
+        if not BARRIER_RE.search(code[open_brace + 1 : close_brace]):
+            continue
+        header = _extract_func_header(code, open_brace)
+        if not DEVICE_QUAL_RE.search(header) or GLOBAL_QUAL_RE.search(header):
+            continue
+        name = _extract_func_name(header)
+        if name and name not in names:
+            names.append(name)
+    if not names:
+        return None
+    joined = "|".join(re.escape(n) for n in names)
+    return re.compile(rf"\b(?:{joined})\s*\(")
+
+
+def _mask_tid0_blocks(seg: str) -> str:
+    out = list(seg)
+    for m in TID0_IF_RE.finditer(seg):
+        if seg[m.end() - 1] == "{":
+            depth = 0
+            end = len(seg)
+            for i in range(m.end() - 1, len(seg)):
+                if seg[i] == "{":
+                    depth += 1
+                elif seg[i] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        end = i + 1
+                        break
+        else:
+            end = m.end()
+        for i in range(m.start(), end):
+            if out[i] != "\n":
+                out[i] = " "
+    return "".join(out)
+
+
+def _epoch_bounds(body: str, helper_re: re.Pattern[str] | None) -> list[int]:
+    cuts = [m.end() for m in BARRIER_RE.finditer(body)]
+    if helper_re is not None:
+        cuts.extend(m.end() for m in helper_re.finditer(body))
+    return [0, *sorted(cuts), len(body)]
+
+
+def _war_in_segment(raw_seg: str, read_seg: str, start: int, decl_semi: int, name: str, kind: str) -> int | None:
+    read_offset = max(0, decl_semi + 1 - start)
+    n = re.escape(name)
+    if kind == "array":
+        read_pat = rf"(?<![.>\w]){n}\s*\[\s*0\s*\](?!\s*(?:[+\-*/%&|^]?=(?!=)|\+\+|--))"
+        write_pat = rf"(?<![.>\w]){n}\s*\[[^\]]*\]\s*(?:[+\-*/%&|^]?=(?!=)|\+\+|--)"
+    else:
+        read_pat = rf"(?<![.&>\w]){n}\b(?!\s*(?:[+\-*/%&|^]?=(?!=)|\+\+|--|\[))"
+        write_pat = rf"(?<![.>\w]){n}\s*(?:[+\-*/%&|^]?=(?!=)|\+\+|--)"
+    rm = re.search(read_pat, read_seg[read_offset:])
+    if rm is None:
+        return None
+    read_end = read_offset + rm.end()
+    wm = re.search(write_pat, raw_seg[read_end:])
+    return start + read_end + wm.start() if wm is not None else None
+
+
+def _find_war_hazards(
+    body: str,
+    cuts: list[int],
+    local_shared: list[tuple[int, str, str]],
+) -> list[tuple[int, str]]:
+    hazards: list[tuple[int, str]] = []
+    for start, end in itertools.pairwise(cuts):
+        raw_seg = body[start:end]
+        read_seg = _mask_tid0_blocks(raw_seg)
+        for decl_pos, name, kind in local_shared:
+            decl_semi = body.find(";", decl_pos)
+            if end <= decl_semi + 1:
+                continue
+            pos = _war_in_segment(raw_seg, read_seg, start, decl_semi, name, kind)
+            if pos is not None:
+                hazards.append((pos, name))
+    return hazards
+
+
+def check_gpu_shared_war(
+    rel: str,
+    code: str,
+    funcs: list[tuple[int, int]],
+    split_top_args: Callable[[str], list[str]],
+) -> list[str]:
+    """Reject GPU functions that write a local __shared__ variable after an unguarded read in the same barrier epoch."""
+    if not is_gpu_backend_file(rel) or "__shared__" not in code:
+        return []
+    helper_re = _barrier_helper_pattern(code, funcs)
+    problems: list[str] = []
+    for open_brace, close_brace in funcs:
+        body = code[open_brace + 1 : close_brace]
+        if "__shared__" not in body:
+            continue
+        header = _extract_func_header(code, open_brace)
+        if not DEVICE_QUAL_RE.search(header) and not GLOBAL_QUAL_RE.search(header):
+            continue
+        local_shared = _parse_local_shared(body, split_top_args)
+        if not local_shared:
+            continue
+        cuts = _epoch_bounds(body, helper_re)
+        for rel_pos, var in _find_war_hazards(body, cuts, local_shared):
+            line = code.count("\n", 0, open_brace + 1 + rel_pos) + 1
+            problems.append(
+                f"{rel}:{line}: GPU function writes to __shared__ '{var}' after an unguarded read in the same "
+                f"barrier epoch (call __syncthreads() before reusing '{var}')"
+            )
+    return problems
+
+
+def check_gpu_safety(
+    rel: str,
+    code: str,
+    funcs: list[tuple[int, int]],
+    split_top_args: Callable[[str], list[str]],
+) -> list[str]:
+    """Run all GPU shared-memory barrier rules (Rules 7 and 8) on one file."""
+    return [
+        *check_gpu_shared_return(rel, code, funcs, split_top_args),
+        *check_gpu_shared_war(rel, code, funcs, split_top_args),
+    ]
