@@ -286,8 +286,17 @@ bool render_single_pdf_page(const fs::path& parse_bin, const std::string& pdf_by
     return parse_rendered_page(res.stdout_data, page_num, page_out, page_count_out, err);
 }
 
-bool render_pdf_pages(const Env& env, const std::string& pdf_bytes, std::vector<PageInput>& pages, std::string& err) {
-    if (pdf_bytes.size() > kMaxPdfInputBytes) {
+// One page at a time: a 2000-page scan held as base64 images would need several GB before the first request.
+struct PageSource {
+    std::string raw;
+    std::string mime;
+    fs::path parse_bin;
+    bool pdf = false;
+    int count = 1;  // known after the first PDF page is rendered
+};
+
+bool open_pdf_source(const Env& env, PageSource& src, std::string& err) {
+    if (src.raw.size() > kMaxPdfInputBytes) {
         err = "PDF exceeds 50 MiB limit for tona-parse";
         return false;
     }
@@ -297,16 +306,19 @@ bool render_pdf_pages(const Env& env, const std::string& pdf_bytes, std::vector<
                           : "PDF OCR requires tona-parse (not built yet; run just parse)";
         return false;
     }
-    PageInput first;
-    int page_count = 0;
-    if (!render_single_pdf_page(*parse_bin, pdf_bytes, 1, first, page_count, err)) return false;
-    pages.push_back(std::move(first));
-    for (int p = 2; p <= page_count; ++p) {
-        PageInput next;
-        int next_count = 0;
-        if (!render_single_pdf_page(*parse_bin, pdf_bytes, p, next, next_count, err)) return false;
-        pages.push_back(std::move(next));
+    src.parse_bin = *parse_bin;
+    src.pdf = true;
+    return true;
+}
+
+bool fetch_page(PageSource& src, int page_num, PageInput& page, std::string& err) {
+    if (!src.pdf) {
+        page = {src.mime, base64_encode(src.raw)};
+        return true;
     }
+    int page_count = 0;
+    if (!render_single_pdf_page(src.parse_bin, src.raw, page_num, page, page_count, err)) return false;
+    if (page_num == 1) src.count = page_count;
     return true;
 }
 
@@ -332,15 +344,10 @@ std::string format_output(const OcrOptions& o, const std::string& model, const s
     return out;
 }
 
-bool load_page_inputs(const Env& env, const OcrOptions& o, const std::string& mime, std::vector<PageInput>& pages,
-                      std::string& err) {
-    std::string raw_file;
-    if (!read_file_bounded(o.file, raw_file, err)) return false;
-    if (mime != "application/pdf") {
-        pages.push_back({mime, base64_encode(raw_file)});
-        return true;
-    }
-    return render_pdf_pages(env, raw_file, pages, err);
+bool open_page_source(const Env& env, const OcrOptions& o, const std::string& mime, PageSource& src, std::string& err) {
+    if (!read_file_bounded(o.file, src.raw, err)) return false;
+    src.mime = mime;
+    return mime != "application/pdf" || open_pdf_source(env, src, err);
 }
 
 bool write_ocr_output(const std::string& out_path, const std::string& output, Io& io, std::string& err) {
@@ -400,8 +407,8 @@ int run_ocr(const std::vector<std::string>& args, const Env& env, Io& io) {
                 << "' (supported: png, jpg, jpeg, webp, bmp, tif, tiff, pdf)\n";
         return kExitUsage;
     }
-    std::vector<PageInput> page_inputs;
-    if (!load_page_inputs(env, o, mime, page_inputs, err)) return *io.err << "tona ocr: " << err << "\n", kExitFailed;
+    PageSource source;
+    if (!open_page_source(env, o, mime, source, err)) return *io.err << "tona ocr: " << err << "\n", kExitFailed;
 
     const std::string base_url = o.url.empty() ? env.url() : o.url;
     httplib::Client cli(base_url);
@@ -415,14 +422,15 @@ int run_ocr(const std::vector<std::string>& args, const Env& env, Io& io) {
 
     std::vector<PageResult> results;
     std::string used_model = o.model;
-    for (size_t i = 0; i < page_inputs.size(); ++i) {
+    for (int page_num = 1; page_num <= source.count; ++page_num) {
+        PageInput page;
+        if (!fetch_page(source, page_num, page, err)) return *io.err << "tona ocr: " << err << "\n", kExitFailed;
         std::string raw_out;
-        const int rc = post_ocr_page(ctx, page_inputs[i], raw_out, used_model, err);
+        const int rc = post_ocr_page(ctx, page, raw_out, used_model, err);
         if (rc != kExitOk) return *io.err << "tona ocr: " << err << "\n", rc;
         OcrPageText conv;
         if (o.format != "doclang") conv = convert_doclang(raw_out);
-        results.push_back(
-            {static_cast<int>(i) + 1, std::move(raw_out), std::move(conv.markdown), std::move(conv.text)});
+        results.push_back({page_num, std::move(raw_out), std::move(conv.markdown), std::move(conv.text)});
     }
     if (!write_ocr_output(o.out_path, format_output(o, used_model, results), io, err))
         return *io.err << "tona ocr: " << err << "\n", kExitFailed;
