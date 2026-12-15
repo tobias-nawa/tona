@@ -70,6 +70,7 @@ void check_assumptions(const Binder& b, const Kolibri1Hparams& h) {
     b.check(b.u32(p + "expert_shared_count") == 1, "expert_shared_count is not 1");
     b.check(b.u32(p + "attention.value_length") == h.head_dim, "value_length != key_length");
     b.check(b.u32(p + "rope.dimension_count") == h.head_dim, "RoPE does not rotate the whole head");
+    b.check(h.n_head >= 12, "at least 12 Q heads are required for indexer routing");
     b.check(h.n_head_kv > 0 && h.n_head % h.n_head_kv == 0, "Q heads are not a multiple of the KV heads");
     b.check(h.head_dim % 16 == 0, "head_dim is not a multiple of 16 (NVFP4 blocks)");
     b.check(h.n_expert_used > 0 && h.n_expert_used <= h.n_expert, "expert_used_count is out of range");

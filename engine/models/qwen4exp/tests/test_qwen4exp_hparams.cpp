@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 // The hyperparameters of qwen4exp from the metadata alone (no tensors): the M-RoPE sections and the image token id of
 // the PLE hash reach the Hparams and the MoeShape, and a file without sections leaves them 0.
+#include <exception>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -28,6 +30,10 @@ struct HparamCfg {
     uint32_t ple_ngram = 3;
     uint32_t ple_heads_per_ngram = 2;
     uint32_t ple_conv = 4;
+    uint32_t n_expert = 4;
+    uint32_t n_expert_used = 2;
+    std::vector<int32_t> compress_ratios;
+    std::vector<int32_t> ple_layers = {0};
     std::vector<int32_t> ple_mult = {1, 2, 3};
     std::vector<int32_t> ple_vocab = {10, 10, 10, 10};
     std::vector<int32_t> ple_offsets = {0, 10, 20, 30};
@@ -58,8 +64,8 @@ void write_keys(GgufWriter& w, const HparamCfg& c) {
                                                        {"attention.indexer.head_count", 4},
                                                        {"attention.indexer.key_length", 128},
                                                        {"attention.indexer.top_k", 8},
-                                                       {"expert_count", 4},
-                                                       {"expert_used_count", 2},
+                                                       {"expert_count", c.n_expert},
+                                                       {"expert_used_count", c.n_expert_used},
                                                        {"expert_feed_forward_length", 4},
                                                        {"expert_shared_feed_forward_length", 4},
                                                        {"embedding_length_per_layer_input", 2},
@@ -71,10 +77,13 @@ void write_keys(GgufWriter& w, const HparamCfg& c) {
         w.kv_u32(p + k, v);
     w.kv_f32(p + "attention.layer_norm_rms_epsilon", 1e-6f);
     w.kv_f32(p + "rope.freq_base", 10000.0f);
-    std::vector<int32_t> ratios(c.n_layer, 0);
-    for (uint32_t l = 1; l < c.n_layer; l += 2) ratios[l] = 4;
+    std::vector<int32_t> ratios = c.compress_ratios;
+    if (ratios.empty()) {
+        ratios.assign(c.n_layer, 0);
+        for (uint32_t l = 1; l < c.n_layer; l += 2) ratios[l] = 4;
+    }
     w.kv_arr_i32(p + "attention.compress_ratios", ratios);
-    w.kv_arr_i32(p + "ple.layers", {0});
+    w.kv_arr_i32(p + "ple.layers", c.ple_layers);
     w.kv_arr_i32(p + "ple.layer_multipliers", c.ple_mult);
     w.kv_arr_i32(p + "ple.head_vocab_sizes", c.ple_vocab);
     w.kv_arr_i32(p + "ple.head_offsets", c.ple_offsets);
@@ -270,6 +279,96 @@ void test_ple_ngram2_and_malformed_hparams(const tona::test::TempDir& dir) {
     EXPECT(tona::test::throws([&] { read_cfg(dir, "bad_rope_odd.gguf", bad_rope_odd); }));
 }
 
+bool throws_with(const std::function<void()>& fn, const std::string& want) {
+    try {
+        fn();
+    } catch (const std::exception& e) {
+        return std::string(e.what()).contains(want);
+    }
+    return false;
+}
+
+void test_structural_hparams(const tona::test::TempDir& dir) {
+    HparamCfg zero_layers;
+    zero_layers.n_layer = 0;
+    EXPECT(throws_with([&] { read_cfg(dir, "zero_layers.gguf", zero_layers); }, "block_count"));
+
+    HparamCfg zero_experts;
+    zero_experts.n_expert = 0, zero_experts.n_expert_used = 0;
+    EXPECT(throws_with([&] { read_cfg(dir, "zero_experts.gguf", zero_experts); }, "expert_count"));
+
+    HparamCfg zero_used;
+    zero_used.n_expert_used = 0;
+    EXPECT(throws_with([&] { read_cfg(dir, "zero_used.gguf", zero_used); }, "expert_used_count"));
+
+    HparamCfg too_many_used;
+    too_many_used.n_expert = 4, too_many_used.n_expert_used = 5;
+    EXPECT(throws_with([&] { read_cfg(dir, "too_many_used.gguf", too_many_used); }, "expert_used_count"));
+
+    HparamCfg neg_ratio;
+    neg_ratio.compress_ratios = {0, -4, 0, 4};
+    EXPECT(throws_with([&] { read_cfg(dir, "neg_ratio.gguf", neg_ratio); }, "non-negative"));
+
+    HparamCfg no_qsa;
+    no_qsa.n_layer = 2, no_qsa.full_attn_interval = 4, no_qsa.compress_ratios = {0, 0};
+    EXPECT(throws_with([&] { read_cfg(dir, "no_qsa.gguf", no_qsa); }, "at least one QSA layer"));
+
+    HparamCfg ple_oob;
+    ple_oob.ple_layers = {4};
+    EXPECT(throws_with([&] { read_cfg(dir, "ple_oob.gguf", ple_oob); }, "ple.layers"));
+
+    HparamCfg ple_neg;
+    ple_neg.ple_layers = {-1};
+    EXPECT(throws_with([&] { read_cfg(dir, "ple_neg.gguf", ple_neg); }, "ple.layers"));
+
+    HparamCfg ple_multi;
+    ple_multi.ple_layers = {0, 1};
+    EXPECT(throws_with([&] { read_cfg(dir, "ple_multi.gguf", ple_multi); }, "ple.layers"));
+}
+
+std::string write_mtp(const tona::test::TempDir& dir, const std::string& name, const tona::Hparams& h,
+                      uint32_t n_expert, uint32_t n_used) {
+    GgufWriter w;
+    const std::string p = "qwen4exp.";
+    w.header(0, 15);
+    w.kv_str("general.architecture", "qwen4exp");
+    w.kv_u32(p + "nextn_predict_layers", 1);
+    w.kv_u32(p + "block_count", h.n_layer + 1);
+    w.kv_u32(p + "embedding_length", h.d);
+    w.kv_u32(p + "attention.head_count", h.n_head);
+    w.kv_u32(p + "attention.head_count_kv", h.n_head_kv);
+    w.kv_u32(p + "attention.key_length", h.head_dim);
+    w.kv_u32(p + "expert_feed_forward_length", h.expert_ff);
+    w.kv_u32(p + "expert_shared_feed_forward_length", h.shexp_ff);
+    w.kv_u32(p + "hyper_connection.count", h.n_hc);
+    w.kv_u32(p + "hyper_connection.low_rank", h.hc_rank);
+    w.kv_u32(p + "attention.indexer.top_k", h.idx_top_k_gguf);
+    w.kv_u32(p + "expert_count", n_expert);
+    w.kv_u32(p + "expert_used_count", n_used);
+    w.kv_f32(p + "rope.freq_base", 10000.0f);
+    const auto path = dir.path() / name;
+    w.save(path);
+    return path.string();
+}
+
+void test_mtp_hparams(const tona::test::TempDir& dir) {
+    tona::Hparams h = read(dir, false);
+    h.idx_top_k_gguf = h.idx_top_k;
+
+    const std::string p_zero = write_mtp(dir, "mtp_zero_used.gguf", h, 4, 0);
+    EXPECT(throws_with([&] { tona::MtpHead(p_zero, h); }, "MTP: expert_used_count"));
+
+    const std::string p_hi = write_mtp(dir, "mtp_too_many.gguf", h, 4, 5);
+    EXPECT(throws_with([&] { tona::MtpHead(p_hi, h); }, "MTP: expert_used_count"));
+
+    const std::string p_empty = write_mtp(dir, "mtp_zero_exp.gguf", h, 0, 0);
+    EXPECT(throws_with([&] { tona::MtpHead(p_empty, h); }, "MTP: expert_used_count"));
+
+    // Valid expert counts pass the hparam check and proceed to tensor binding
+    const std::string p_ok = write_mtp(dir, "mtp_ok_hparams.gguf", h, 4, 2);
+    EXPECT(throws_with([&] { tona::MtpHead(p_ok, h); }, "hc_attn_down_inject.weight"));
+}
+
 }  // namespace
 
 int main() {
@@ -279,5 +378,7 @@ int main() {
         test_no_sections(dir);
         test_fused_tensors(dir);
         test_ple_ngram2_and_malformed_hparams(dir);
+        test_structural_hparams(dir);
+        test_mtp_hparams(dir);
     });
 }
