@@ -35,6 +35,7 @@ def test_all_skills_are_generated_next_to_the_first(repo):
             "local-tool-design",
             "agent-files",
             "security-audit",
+            "deep-code-audit",
         )
         for d in (".agents/skills", ".claude/skills", ".github/skills")
     )

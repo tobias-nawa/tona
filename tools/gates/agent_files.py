@@ -37,6 +37,7 @@ SKILLS = (
     "local-tool-design",
     "agent-files",
     "security-audit",
+    "deep-code-audit",
 )
 TEMPLATE_DIR = Path("tools/agent_files")
 SKILL_DIRS = (".agents/skills", ".claude/skills", ".github/skills")
