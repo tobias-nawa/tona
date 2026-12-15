@@ -6,12 +6,13 @@ package dev.tona.mobile.ui
 import dev.tona.mobile.data.AppLanguage
 import dev.tona.mobile.data.AppThemeMode
 import dev.tona.mobile.data.MainTab
+import java.util.Locale
 
 /**
  * Centralized deterministic `Modifier.testTag` identifiers for Compose UI tests.
  */
 object TestTags {
-    fun navTab(tab: MainTab): String = "nav_tab_${tab.name.lowercase()}"
+    fun navTab(tab: MainTab): String = "nav_tab_${tab.name.lowercase(Locale.ROOT)}"
 
     const val OFFLINE_BANNER = "offline_sync_banner"
     const val SYNC_NOW_BUTTON = "sync_now_button"

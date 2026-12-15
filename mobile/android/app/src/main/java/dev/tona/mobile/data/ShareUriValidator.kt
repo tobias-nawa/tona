@@ -12,6 +12,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.util.Locale
 
 internal data class PickedAttachment(
     val filename: String,
@@ -42,11 +43,11 @@ object ShareUriValidator {
         if (!scheme.equals(ContentResolver.SCHEME_CONTENT, ignoreCase = true)) {
             return false
         }
-        val auth = authority?.trim()?.lowercase().orEmpty()
+        val auth = authority?.trim()?.lowercase(Locale.ROOT).orEmpty()
         if (auth.isEmpty()) return false
         val hostAuth = extractValidatedHostAuthority(auth) ?: return false
         val baseHost = hostAuth.substringBefore(':')
-        val own = ownPackageName.trim().lowercase()
+        val own = ownPackageName.trim().lowercase(Locale.ROOT)
         if (own.isNotEmpty() && (baseHost == own || baseHost.startsWith("$own."))) {
             return false
         }

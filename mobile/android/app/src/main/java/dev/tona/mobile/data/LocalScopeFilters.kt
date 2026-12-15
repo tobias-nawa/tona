@@ -22,7 +22,9 @@ internal object LocalScopeFilters {
 
     private fun isControlOrFormat(cp: Int): Boolean {
         val type = Character.getType(cp)
-        return type == Character.CONTROL.toInt() || type == Character.FORMAT.toInt()
+        return type == Character.CONTROL.toInt() ||
+            type == Character.FORMAT.toInt() ||
+            type == Character.SURROGATE.toInt()
     }
 
     private fun isTitleSplitCodePoint(cp: Int): Boolean =

@@ -126,15 +126,20 @@ internal object TonaRemoteDetailActions {
         }
     }
 
-    private fun applySyncedChat(cur: TonaUiState, synced: ChatThread): TonaUiState = cur.copy(
-        chats = cur.chats.map { existing ->
-            when {
-                existing.id != synced.id -> existing
-                synced.widgetsLoadFailed -> synced.copy(widgets = existing.widgets, widgetsLoadFailed = false)
-                else -> synced
+    private fun applySyncedChat(cur: TonaUiState, synced: ChatThread): TonaUiState {
+        val nextChats = if (cur.chats.any { it.id == synced.id }) {
+            cur.chats.map { existing ->
+                when {
+                    existing.id != synced.id -> existing
+                    synced.widgetsLoadFailed -> synced.copy(widgets = existing.widgets, widgetsLoadFailed = false)
+                    else -> synced
+                }
             }
-        },
-    )
+        } else {
+            listOf(synced.copy(widgetsLoadFailed = false)) + cur.chats
+        }
+        return cur.copy(chats = nextChats)
+    }
 
     private suspend fun ensureLiveChat(
         activeClient: TonaClient,
@@ -144,7 +149,7 @@ internal object TonaRemoteDetailActions {
         syncGen: Long,
     ): String? {
         state.value.activeChat?.id?.let { return it }
-        val created = suspendRunCatching { activeClient.createChat(prompt.take(48)) }
+        val created = suspendRunCatching { activeClient.createChat(LocalScopeFilters.titleFromMessage(prompt)) }
             .onFailure { err ->
                 if (isCurrentSession(activeClient, syncEngine, state, syncGen)) {
                     state.update { it.copy(errorMessage = err.message) }
