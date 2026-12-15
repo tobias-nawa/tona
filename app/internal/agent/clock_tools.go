@@ -106,7 +106,7 @@ func (c *Canvas) addClock(ctx context.Context, raw string) Result {
 		return fail("Adding clock failed: "+errMsg, "Error: "+errMsg)
 	}
 	isLocal := websearch.LocalScopeFromContext(ctx)
-	w, err := c.Store.Add(c.Chat, canvas.Model, canvas.Clock, a.Title, canvas.Content{Clock: cl, Local: isLocal}, a.After)
+	w, err := c.cs().Add(c.Chat, canvas.Model, canvas.Clock, a.Title, canvas.Content{Clock: cl, Local: isLocal}, a.After)
 	if err != nil {
 		return canvasProblem("Adding clock", err)
 	}

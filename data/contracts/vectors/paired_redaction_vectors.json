@@ -1,0 +1,277 @@
+{
+  "version": 1,
+  "description": "Golden vectors for paired-device chat redaction. A paired device never receives local-scope messages or local attachments, and never receives a compact summary written after local content, because the summary can quote it. input and expected are chat message arrays in the GET /api/chats/{id} wire shape; expected is the exact message array a paired device receives. Attachment locality in these vectors comes from the attachment scope field only.",
+  "cases": [
+    {
+      "name": "local_message_then_compact_is_dropped",
+      "input": [
+        {
+          "role": "user",
+          "content": "Shared question",
+          "time": "2026-12-01T10:00:00Z"
+        },
+        {
+          "role": "assistant",
+          "content": "Shared answer",
+          "time": "2026-12-01T10:01:00Z"
+        },
+        {
+          "role": "user",
+          "content": "Private medical detail",
+          "scope": "local",
+          "time": "2026-12-01T10:02:00Z"
+        },
+        {
+          "role": "assistant",
+          "content": "Private reply",
+          "scope": "local",
+          "time": "2026-12-01T10:03:00Z"
+        },
+        {
+          "role": "compact",
+          "content": "Summary that covers the private turns",
+          "compacted_count": 4,
+          "time": "2026-12-01T10:04:00Z"
+        },
+        {
+          "role": "user",
+          "content": "Shared follow-up",
+          "time": "2026-12-01T10:05:00Z"
+        }
+      ],
+      "expected": [
+        {
+          "role": "user",
+          "content": "Shared question",
+          "time": "2026-12-01T10:00:00Z"
+        },
+        {
+          "role": "assistant",
+          "content": "Shared answer",
+          "time": "2026-12-01T10:01:00Z"
+        },
+        {
+          "role": "user",
+          "content": "Shared follow-up",
+          "time": "2026-12-01T10:05:00Z"
+        }
+      ]
+    },
+    {
+      "name": "local_attachment_then_compact_is_dropped",
+      "input": [
+        {
+          "role": "user",
+          "content": "Look at these files",
+          "attachments": [
+            {
+              "name": "private.txt",
+              "kind": "text",
+              "mime": "text/plain",
+              "scope": "local"
+            },
+            {
+              "name": "public.txt",
+              "kind": "text",
+              "mime": "text/plain"
+            }
+          ],
+          "time": "2026-12-01T10:00:00Z"
+        },
+        {
+          "role": "assistant",
+          "content": "Read both",
+          "time": "2026-12-01T10:01:00Z"
+        },
+        {
+          "role": "compact",
+          "content": "Summary that quotes private.txt",
+          "compacted_count": 2,
+          "time": "2026-12-01T10:02:00Z"
+        },
+        {
+          "role": "user",
+          "content": "Next question",
+          "time": "2026-12-01T10:03:00Z"
+        }
+      ],
+      "expected": [
+        {
+          "role": "user",
+          "content": "Look at these files",
+          "attachments": [
+            {
+              "name": "public.txt",
+              "kind": "text",
+              "mime": "text/plain"
+            }
+          ],
+          "time": "2026-12-01T10:00:00Z"
+        },
+        {
+          "role": "assistant",
+          "content": "Read both",
+          "time": "2026-12-01T10:01:00Z"
+        },
+        {
+          "role": "user",
+          "content": "Next question",
+          "time": "2026-12-01T10:03:00Z"
+        }
+      ]
+    },
+    {
+      "name": "local_quote_then_compact_is_dropped",
+      "input": [
+        {
+          "role": "user",
+          "content": "Shared start",
+          "time": "2026-12-01T10:00:00Z"
+        },
+        {
+          "role": "assistant",
+          "content": "Shared answer to quote",
+          "time": "2026-12-01T10:01:00Z"
+        },
+        {
+          "role": "user",
+          "content": "> Shared answer to quote\n\nWhat does my private lab result mean?",
+          "scope": "local",
+          "time": "2026-12-01T10:02:00Z"
+        },
+        {
+          "role": "compact",
+          "content": "Summary of the quoted exchange",
+          "compacted_count": 3,
+          "time": "2026-12-01T10:03:00Z"
+        },
+        {
+          "role": "assistant",
+          "content": "Shared closing",
+          "time": "2026-12-01T10:04:00Z"
+        }
+      ],
+      "expected": [
+        {
+          "role": "user",
+          "content": "Shared start",
+          "time": "2026-12-01T10:00:00Z"
+        },
+        {
+          "role": "assistant",
+          "content": "Shared answer to quote",
+          "time": "2026-12-01T10:01:00Z"
+        },
+        {
+          "role": "assistant",
+          "content": "Shared closing",
+          "time": "2026-12-01T10:04:00Z"
+        }
+      ]
+    },
+    {
+      "name": "compact_before_any_local_content_is_kept",
+      "input": [
+        {
+          "role": "user",
+          "content": "Shared one",
+          "time": "2026-12-01T10:00:00Z"
+        },
+        {
+          "role": "assistant",
+          "content": "Shared two",
+          "time": "2026-12-01T10:01:00Z"
+        },
+        {
+          "role": "compact",
+          "content": "Summary of shared turns",
+          "compacted_count": 2,
+          "time": "2026-12-01T10:02:00Z"
+        },
+        {
+          "role": "user",
+          "content": "Private later",
+          "scope": "local",
+          "time": "2026-12-01T10:03:00Z"
+        },
+        {
+          "role": "assistant",
+          "content": "Shared reply",
+          "time": "2026-12-01T10:04:00Z"
+        }
+      ],
+      "expected": [
+        {
+          "role": "user",
+          "content": "Shared one",
+          "time": "2026-12-01T10:00:00Z"
+        },
+        {
+          "role": "assistant",
+          "content": "Shared two",
+          "time": "2026-12-01T10:01:00Z"
+        },
+        {
+          "role": "compact",
+          "content": "Summary of shared turns",
+          "compacted_count": 2,
+          "time": "2026-12-01T10:02:00Z"
+        },
+        {
+          "role": "assistant",
+          "content": "Shared reply",
+          "time": "2026-12-01T10:04:00Z"
+        }
+      ]
+    },
+    {
+      "name": "all_shared_chat_is_unchanged",
+      "input": [
+        {
+          "role": "user",
+          "content": "Hi",
+          "time": "2026-12-01T10:00:00Z"
+        },
+        {
+          "role": "assistant",
+          "content": "Hello",
+          "time": "2026-12-01T10:01:00Z"
+        },
+        {
+          "role": "compact",
+          "content": "Summary",
+          "compacted_count": 2,
+          "time": "2026-12-01T10:02:00Z"
+        },
+        {
+          "role": "user",
+          "content": "More",
+          "time": "2026-12-01T10:03:00Z"
+        }
+      ],
+      "expected": [
+        {
+          "role": "user",
+          "content": "Hi",
+          "time": "2026-12-01T10:00:00Z"
+        },
+        {
+          "role": "assistant",
+          "content": "Hello",
+          "time": "2026-12-01T10:01:00Z"
+        },
+        {
+          "role": "compact",
+          "content": "Summary",
+          "compacted_count": 2,
+          "time": "2026-12-01T10:02:00Z"
+        },
+        {
+          "role": "user",
+          "content": "More",
+          "time": "2026-12-01T10:03:00Z"
+        }
+      ]
+    }
+  ]
+}

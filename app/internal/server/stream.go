@@ -79,7 +79,6 @@ func (s *api) prepareChatPrompt(r *http.Request, c chats.Chat, req sendMessageRe
 	if paired {
 		historyChat = s.filterChatForPairedDevice(c)
 		historyChat.ID = ""
-		agentScope = ""
 	}
 	msgs := composeEngineHistory(historyChat, req.att, s.cfg.Sources)
 	chatLocal := chatContainsLocal(c, s.cfg.Sources)

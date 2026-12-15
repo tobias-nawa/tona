@@ -272,7 +272,7 @@ func canvasProblem(what string, err error) Result {
 
 func (c *Canvas) scopeOwner() string {
 	if c.Paired {
-		return ""
+		return "" // paired devices see shared notes and todos only, never chat-scoped local ones
 	}
 	return c.Chat
 }
@@ -282,7 +282,7 @@ func (c *Canvas) widgetIsLocal(w canvas.Widget) bool {
 }
 
 func (c *Canvas) list() Result {
-	widgets, err := c.Store.List(c.Chat)
+	widgets, err := c.cs().List(c.Chat)
 	if err != nil {
 		return canvasProblem("Listing the canvas", err)
 	}
@@ -332,7 +332,7 @@ func (c *Canvas) add(ctx context.Context, typ string, a canvasArgs) Result {
 	content := a.content()
 	isLocal := websearch.LocalScopeFromContext(ctx) || c.sourceIsLocal(a.Source)
 	content.Local = isLocal
-	w, err := c.Store.Add(c.Chat, canvas.Model, typ, a.Title, content, a.After)
+	w, err := c.cs().Add(c.Chat, canvas.Model, typ, a.Title, content, a.After)
 	if err != nil {
 		return canvasProblem("Adding "+typeNames[typ], err)
 	}
@@ -349,7 +349,7 @@ func (c *Canvas) edit(ctx context.Context, a canvasArgs) Result {
 		return fail("Changing a widget failed: source not available in this chat", "Error: that source does not exist or is restricted to another chat")
 	}
 	if c.Paired {
-		if cur, err := c.Store.Get(c.Chat, a.ID); err == nil && c.widgetIsLocal(cur) {
+		if cur, err := c.cs().Get(c.Chat, a.ID); err == nil && c.widgetIsLocal(cur) {
 			return canvasProblem("Changing a widget", canvas.ErrNotFound)
 		}
 	}
@@ -360,7 +360,7 @@ func (c *Canvas) edit(ctx context.Context, a canvasArgs) Result {
 	turnLocal := websearch.LocalScopeFromContext(ctx)
 	content := a.content()
 	content.Local = turnLocal || c.sourceIsLocal(a.Source)
-	w, err := c.Store.Edit(c.Chat, a.ID, canvas.Model, title, c.merge(a.ID, content), 0)
+	w, err := c.cs().Edit(c.Chat, a.ID, canvas.Model, title, c.merge(a.ID, content), 0)
 	if err != nil {
 		return canvasProblem("Changing a widget", err)
 	}
@@ -378,7 +378,7 @@ func (c *Canvas) merge(id string, in canvas.Content) *canvas.Content {
 	if !in.Local && in.Text == "" && in.Columns == nil && in.Rows == nil && in.Lines == nil && in.Points == nil && in.Caption == "" && in.Source == "" {
 		return nil
 	}
-	widgets, err := c.Store.List(c.Chat)
+	widgets, err := c.cs().List(c.Chat)
 	if err != nil {
 		return &in
 	}
@@ -422,11 +422,11 @@ func overlay(cur, in canvas.Content) canvas.Content {
 
 func (c *Canvas) remove(a canvasArgs) Result {
 	if c.Paired {
-		if cur, err := c.Store.Get(c.Chat, a.ID); err == nil && c.widgetIsLocal(cur) {
+		if cur, err := c.cs().Get(c.Chat, a.ID); err == nil && c.widgetIsLocal(cur) {
 			return canvasProblem("Removing a widget", canvas.ErrNotFound)
 		}
 	}
-	if err := c.Store.Delete(c.Chat, a.ID, canvas.Model); err != nil {
+	if err := c.cs().Delete(c.Chat, a.ID, canvas.Model); err != nil {
 		return canvasProblem("Removing a widget", err)
 	}
 	return Result{Text: "Removed. The user can bring it back.", Summary: "Removed a widget from the canvas", Changed: true}

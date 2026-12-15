@@ -79,13 +79,27 @@ func (s *api) canvasClockFire(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, 1<<10) {
 		return
 	}
-	wgt, firedNow, err := s.cfg.Canvas.FireClock(id, r.PathValue("widget"), time.Now())
+	paired := isPairedDeviceRequest(r)
+	if _, ok := s.loadVisibleCanvasWidget(w, r, id, r.PathValue("widget"), false); !ok {
+		return
+	}
+	var (
+		wgt      canvas.Widget
+		firedNow bool
+		err      error
+	)
+	if paired {
+		wgt, firedNow, err = s.cfg.Canvas.Paired().FireClock(id, r.PathValue("widget"), time.Now())
+	} else {
+		wgt, firedNow, err = s.cfg.Canvas.FireClock(id, r.PathValue("widget"), time.Now())
+	}
 	if err != nil {
 		canvasError(w, err)
 		return
 	}
 	notified := false
-	if firedNow {
+	// The desktop notification belongs to the host, not to a phone browser that happened to fire the clock.
+	if firedNow && !paired {
 		notified = DeliverClockNotification(r.Context(), s.cfg.Notifier, wgt)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

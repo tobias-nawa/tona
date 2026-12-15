@@ -44,7 +44,7 @@ func (s *api) canvasRoutes(r RouteRegistrar) {
 	r.HandleScoped("GET "+base+"/{widget}/chart.svg", req(s.canvasChartSVG))
 	r.HandleScoped("GET "+base+"/{widget}/chart.png", req(s.canvasChartPNG))
 	r.HandleScoped("POST "+base+"/{widget}/insert-note", req(s.canvasChartInsertNote))
-	r.HandleDesktop("POST "+base+"/{widget}/clock/fire", req(s.canvasClockFire))
+	r.HandleScoped("POST "+base+"/{widget}/clock/fire", req(s.canvasClockFire))
 	r.HandleScoped("GET /api/sources/{id}/sheets", s.requireSources(s.sourceSheets))
 	r.HandleScoped("GET /media/{id}", s.requireSources(s.media))
 }

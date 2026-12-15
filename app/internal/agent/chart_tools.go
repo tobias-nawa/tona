@@ -173,7 +173,7 @@ func (c *Canvas) createChart(ctx context.Context, raw string) Result {
 	if !strings.HasPrefix(sourceRef, "doc:") {
 		srcID = sourceRef
 	}
-	w, err := c.Store.Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Source: srcID, Chart: computed, Local: local}, a.After)
+	w, err := c.cs().Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Source: srcID, Chart: computed, Local: local}, a.After)
 	if err != nil {
 		res := canvasProblem("Adding chart", err)
 		res.Local = local
@@ -209,7 +209,7 @@ func (c *Canvas) createInlineChart(ctx context.Context, a chartArgs) Result {
 		res.Local = isLocal
 		return res
 	}
-	w, err := c.Store.Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Chart: computed, Local: isLocal}, a.After)
+	w, err := c.cs().Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Chart: computed, Local: isLocal}, a.After)
 	if err != nil {
 		res := canvasProblem("Adding chart", err)
 		res.Local = isLocal
@@ -228,7 +228,7 @@ func (c *Canvas) updateChart(ctx context.Context, raw string) Result {
 	if len(raw) > canvas.MaxFileBytes || json.Unmarshal([]byte(raw), &a) != nil || strings.TrimSpace(a.ID) == "" {
 		return fail("Updating chart failed", "Error: send a valid JSON object with id and changed chart fields.")
 	}
-	cur, err := c.Store.Get(c.Chat, a.ID)
+	cur, err := c.cs().Get(c.Chat, a.ID)
 	if err != nil {
 		return canvasProblem("Updating chart", err)
 	}
@@ -268,7 +268,7 @@ func (c *Canvas) updateWorkbookChart(ctx context.Context, cur canvas.Widget, a c
 		srcID = sourceRef
 	}
 	next := canvas.Content{Source: srcID, Chart: computed, Local: local}
-	w, err := c.Store.Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
+	w, err := c.cs().Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
 	if err != nil {
 		res := canvasProblem("Updating chart", err)
 		res.Local = local
@@ -319,7 +319,7 @@ func (c *Canvas) updateInlineChart(ctx context.Context, cur canvas.Widget, a cha
 	}
 	computed.Spec.Source = prev.Spec.Source
 	next := canvas.Content{Source: cur.Content.Source, Chart: computed, Local: isLocal}
-	w, err := c.Store.Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
+	w, err := c.cs().Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
 	if err != nil {
 		res := canvasProblem("Updating chart", err)
 		res.Local = isLocal
