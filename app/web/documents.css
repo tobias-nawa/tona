@@ -132,7 +132,7 @@
 }
 .doc-detail-topbar { min-height: 36px; flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); }
 .doc-detail-top-left { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; flex: 1 1 auto; position: relative; }
-.doc-detail-top-acts { display: flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; position: relative; }
+.doc-detail-top-acts { display: flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; margin-left: auto; position: relative; }
 
 .doc-crumb-wrap { position: relative; min-width: 0; }
 .doc-folder-crumb {
@@ -428,6 +428,7 @@
   .doc-list-head, .doc-filter-row { padding-left: var(--sp-4); padding-right: var(--sp-4); }
   .doc-rows { padding: 0 var(--sp-4) var(--sp-4); }
   .doc-detail-scroll { padding: var(--sp-3) var(--sp-4) var(--sp-4); }
+  .doc-popover { max-width: min(280px, calc(100vw - 32px)); }
   .doc-chat-dock { padding: 10px var(--sp-4) var(--sp-3); }
   .doc-reorg-head, .doc-reorg-scroll, .doc-reorg-dock { padding-left: var(--sp-4); padding-right: var(--sp-4); }
   .doc-meta-strip, .doc-edit-form { grid-template-columns: minmax(0, 1fr); }
