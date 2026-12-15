@@ -69,7 +69,7 @@ extension OfflineWorkspaceStore {
         ensureLoaded()
         guard matchesStoreGeneration(expectedStoreGeneration) else { return }
         if page.isLocalScope {
-            state.notes.removeValue(forKey: page.path)
+            evictNoteArtifacts(path: page.path)
             scheduleCoalescedPersist()
             return
         }
@@ -161,9 +161,24 @@ extension OfflineWorkspaceStore {
     ) throws {
         ensureLoaded()
         guard matchesStoreGeneration(expectedStoreGeneration) else { return }
+        evictNoteArtifacts(path: path)
+        scheduleCoalescedPersist()
+    }
+
+    internal func evictNoteArtifacts(path: String) {
         let cleanPath = NotePage.stripLineFragment(path)
         state.notes.removeValue(forKey: cleanPath)
-        scheduleCoalescedPersist()
+        state.conflictNotices.removeAll {
+            NotePage.stripLineFragment($0.originalPath) == cleanPath
+                || NotePage.stripLineFragment($0.conflictCopyPath) == cleanPath
+        }
+        state.rejectedOps.removeAll {
+            $0.kind == .noteSave && NotePage.stripLineFragment($0.entityID) == cleanPath
+        }
+    }
+
+    internal func scrubRejectedTodoOps(id: String) {
+        state.rejectedOps.removeAll { $0.kind != .noteSave && $0.entityID == id }
     }
 
     /// Filters search hits down to entities that remain cached and visible (non-deleted, non-local).
@@ -191,9 +206,15 @@ extension OfflineWorkspaceStore {
 
     private func replaceRemoteTodosSnapshot(_ incoming: [TodoItem]) {
         let pendingTodoIDs = Set(state.outbox.filter { $0.kind != .noteSave }.map(\.entityID))
-        let incomingSharedIDs = Set(incoming.filter { !$0.isLocalScope }.map(\.id))
+        let incomingSharedIDs = Set(incoming.filter { !$0.isLocalScope && !$0.isDeleted }.map(\.id))
+        let removedIDs = state.todos
+            .filter { !pendingTodoIDs.contains($0.id) && !incomingSharedIDs.contains($0.id) }
+            .map(\.id)
         state.todos = state.todos.filter { todo in
             pendingTodoIDs.contains(todo.id) || incomingSharedIDs.contains(todo.id)
+        }
+        for id in removedIDs {
+            scrubRejectedTodoOps(id: id)
         }
         mergeRemoteTodos(incoming)
         state.todos = SyncMerge.assignMissingSortKeys(state.todos)
@@ -203,15 +224,19 @@ extension OfflineWorkspaceStore {
         let pendingPaths = pendingNotePaths()
         let incomingSharedPaths = Set(
             incoming
-                .filter { !$0.isLocalScope && $0.deletedAt == nil }
+                .filter { !$0.isLocalScope && !$0.isDeleted }
                 .map(\.path)
         )
-        state.notes = state.notes.filter { path, _ in
-            pendingPaths.contains(path) || incomingSharedPaths.contains(path)
+        let removedPaths = state.notes.keys.filter { !pendingPaths.contains($0) && !incomingSharedPaths.contains($0) }
+        for path in removedPaths {
+            evictNoteArtifacts(path: path)
         }
         mergeRemoteNotes(incoming)
-        state.notes = state.notes.filter { path, note in
-            (!note.isLocalScope && note.deletedAt == nil) || pendingPaths.contains(path)
+        let droppedPaths = state.notes.compactMap { path, note -> String? in
+            ((!note.isLocalScope && !note.isDeleted) || pendingPaths.contains(path)) ? nil : path
+        }
+        for path in droppedPaths {
+            evictNoteArtifacts(path: path)
         }
     }
 
@@ -232,17 +257,25 @@ extension OfflineWorkspaceStore {
         let pendingTodoIDs = Set(state.outbox.filter { $0.kind != .noteSave }.map(\.entityID))
         var byID = Dictionary(state.todos.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         for remote in incoming {
-            if remote.isLocalScope {
+            let hasPending = pendingTodoIDs.contains(remote.id)
+            if remote.isLocalScope || (remote.isDeleted && !hasPending) {
                 byID.removeValue(forKey: remote.id)
+                scrubRejectedTodoOps(id: remote.id)
                 continue
             }
             if let local = byID[remote.id] {
-                byID[remote.id] = SyncMerge.mergeTodo(
+                let merged = SyncMerge.mergeTodo(
                     local: local,
                     remote: remote,
-                    hasPendingLocal: pendingTodoIDs.contains(remote.id)
+                    hasPendingLocal: hasPending
                 )
-            } else {
+                if merged.isDeleted {
+                    byID.removeValue(forKey: remote.id)
+                    scrubRejectedTodoOps(id: remote.id)
+                } else {
+                    byID[remote.id] = merged
+                }
+            } else if !remote.isDeleted {
                 byID[remote.id] = remote
             }
         }
@@ -265,10 +298,16 @@ extension OfflineWorkspaceStore {
         let pendingNotePaths = Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID))
         for remote in incoming {
             if remote.isLocalScope {
-                state.notes.removeValue(forKey: remote.path)
+                evictNoteArtifacts(path: remote.path)
                 continue
             }
             let hasPending = pendingNotePaths.contains(remote.path)
+            if remote.isDeleted {
+                if !hasPending {
+                    evictNoteArtifacts(path: remote.path)
+                }
+                continue
+            }
             if let existing = state.notes[remote.path], remote.text.isEmpty && !remote.bodyLoaded {
                 var merged = existing
                 if !existing.bodyLoaded && !hasPending {
@@ -292,9 +331,6 @@ extension OfflineWorkspaceStore {
                 merged.updatedAt = remote.updatedAt
                 merged.updatedLabel = remote.updatedLabel ?? existing.updatedLabel
                 merged.snippet = remote.snippet ?? existing.snippet
-                if !hasPending {
-                    merged.deletedAt = remote.deletedAt
-                }
                 state.notes[remote.path] = merged
             } else if let existing = state.notes[remote.path], hasPending {
                 var merged = existing

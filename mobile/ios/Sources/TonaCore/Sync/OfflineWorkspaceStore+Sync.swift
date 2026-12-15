@@ -50,6 +50,7 @@ extension OfflineWorkspaceStore {
         var newConflicts: [NoteConflictNotice] = []
         var completedOps: [(SyncOperation, SyncPushResultItem)] = []
         var rejectedOps: [(SyncOperation, SyncPushResultItem)] = []
+        var evictedLocalNotePaths: Set<String> = []
         var remaining: [SyncOperation] = []
 
         for op in state.outbox {
@@ -60,10 +61,19 @@ extension OfflineWorkspaceStore {
             if res.isCompleted {
                 completedOps.append((op, res))
             } else if res.isRejected {
-                quarantineRejectedOp(op: op, result: res)
-                rejectedOps.append((op, res))
+                if op.kind == .noteSave && Self.isLocalScopeRejection(res.message) {
+                    evictedLocalNotePaths.insert(NotePage.stripLineFragment(op.entityID))
+                } else {
+                    quarantineRejectedOp(op: op, result: res)
+                    rejectedOps.append((op, res))
+                }
             } else {
                 remaining.append(op)
+            }
+        }
+        if !evictedLocalNotePaths.isEmpty {
+            remaining.removeAll { op in
+                op.kind == .noteSave && evictedLocalNotePaths.contains(NotePage.stripLineFragment(op.entityID))
             }
         }
         var acceptedNoteRevs: [String: (syncRev: Int64?, contentRev: String?)] = [:]
@@ -90,6 +100,14 @@ extension OfflineWorkspaceStore {
         }
         for (op, _) in rejectedOps {
             reconcileRejectedOp(op, pendingNotePaths: pendingNotePaths)
+        }
+        for path in evictedLocalNotePaths {
+            evictNoteArtifacts(path: path)
+            acceptedNoteRevs.removeValue(forKey: path)
+            newConflicts.removeAll {
+                NotePage.stripLineFragment($0.originalPath) == path
+                    || NotePage.stripLineFragment($0.conflictCopyPath) == path
+            }
         }
         state.outbox = rebasePendingNoteSaves(remaining, acceptedNoteRevs: acceptedNoteRevs)
         // Do not advance state.syncCursor from POST /api/sync/push: cursor advances exclusively
@@ -130,6 +148,13 @@ extension OfflineWorkspaceStore {
         guard matchesStoreGeneration(expectedStoreGeneration) else { return }
         guard let idx = state.outbox.firstIndex(where: { $0.opID == opID }) else { return }
         let op = state.outbox.remove(at: idx)
+        if op.kind == .noteSave && Self.isLocalScopeRejection(reason) {
+            let cleanPath = NotePage.stripLineFragment(op.entityID)
+            state.outbox.removeAll { $0.kind == .noteSave && NotePage.stripLineFragment($0.entityID) == cleanPath }
+            evictNoteArtifacts(path: cleanPath)
+            try persist()
+            return
+        }
         let pendingNotePaths = Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID))
         reconcileRejectedOp(op, pendingNotePaths: pendingNotePaths)
         let record = RejectedSyncOp(
@@ -251,6 +276,10 @@ extension OfflineWorkspaceStore {
         }
     }
 
+    private static func isLocalScopeRejection(_ reason: String?) -> Bool {
+        reason?.lowercased().contains("local") == true
+    }
+
     private func quarantineRejectedOp(op: SyncOperation, result: SyncPushResultItem) {
         let reason = (result.message?.isEmpty == false) ? result.message! : "rejected"
         let record = RejectedSyncOp(
@@ -282,10 +311,11 @@ extension OfflineWorkspaceStore {
         let pendingTodoIDs = Set(state.outbox.filter { $0.kind != .noteSave }.map(\.entityID))
         let pendingNotePaths = Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID))
 
-        let pendingTodos = state.todos.filter { pendingTodoIDs.contains($0.id) }
+        let pendingTodos = state.todos.filter { pendingTodoIDs.contains($0.id) && !$0.isDeleted && !$0.isLocalScope }
         state.todos = SyncMerge.assignMissingSortKeys(Self.deduplicateKeepingLatest(pendingTodos))
         mergeRemoteTodos(delta.todos)
 
+        let previousNotePaths = Set(state.notes.keys)
         var pendingNotes: [String: CachedNote] = [:]
         for path in pendingNotePaths {
             if let note = state.notes[path] {
@@ -295,7 +325,10 @@ extension OfflineWorkspaceStore {
         state.notes = pendingNotes
         mergeRemoteNotes(delta.notes)
         state.notes = state.notes.filter { path, note in
-            note.deletedAt == nil || pendingNotePaths.contains(path)
+            (!note.isLocalScope && !note.isDeleted) || pendingNotePaths.contains(path)
+        }
+        for droppedPath in previousNotePaths.subtracting(state.notes.keys) {
+            evictNoteArtifacts(path: droppedPath)
         }
 
         state.documents = Self.deduplicateKeepingLatest(

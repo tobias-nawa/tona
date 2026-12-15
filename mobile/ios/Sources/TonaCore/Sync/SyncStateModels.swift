@@ -17,6 +17,10 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var bodyLoaded: Bool
     public var scope: String?
 
+    public var isDeleted: Bool {
+        deletedAt != nil
+    }
+
     public var isLocalScope: Bool {
         scope?.lowercased() == "local"
     }

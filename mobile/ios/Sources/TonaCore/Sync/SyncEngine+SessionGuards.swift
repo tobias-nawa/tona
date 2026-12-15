@@ -90,6 +90,7 @@ extension SyncEngine {
 
     /// Saves a note only when the underlying store has not been reset since the edit began.
     /// Prevents stale view teardown tasks from writing edits across server switches or revocation wipes.
+    /// Returns nil when the store generation changed or the note was evicted during sync.
     public func saveNoteIfCurrent(
         path: String,
         name: String,
@@ -99,14 +100,14 @@ extension SyncEngine {
         expectedStoreGeneration: UInt64
     ) async throws -> NotePage? {
         let cleanPath = NotePage.stripLineFragment(path)
-        guard let (page, _) = try await store.saveNoteOfflineIfCurrent(
+        guard try await store.saveNoteOfflineIfCurrent(
             path: cleanPath,
             name: name,
             text: text,
             baseRev: baseRev,
             syncRev: syncRev,
             expectedStoreGeneration: expectedStoreGeneration
-        ) else {
+        ) != nil else {
             return nil
         }
         guard await store.storeGeneration == expectedStoreGeneration else {
@@ -116,8 +117,7 @@ extension SyncEngine {
         guard await store.storeGeneration == expectedStoreGeneration else {
             return nil
         }
-        let cached = await store.cachedNotePage(path: cleanPath)
-        return cached ?? page
+        return await store.cachedNotePage(path: cleanPath)
     }
 
     internal func waitForSyncCompletion() async {

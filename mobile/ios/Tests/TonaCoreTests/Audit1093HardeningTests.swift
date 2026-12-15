@@ -340,13 +340,13 @@ final class Audit1093HardeningTests: XCTestCase {
         )
 
         _ = try await store.saveNoteOffline(path: "ops/plan.md", name: "Plan", text: "Rejected draft", baseRev: "r3", syncRev: 3)
-        let transport = Audit1093RejectingSyncTransport(reason: "note is local-only")
+        let transport = Audit1093RejectingSyncTransport(reason: "could not save note")
         let engine = SyncEngine(store: store, transport: transport, initialOffline: false)
 
         let snap = await engine.syncNow()
-        XCTAssertEqual(snap.syncState, .error("note is local-only"))
+        XCTAssertEqual(snap.syncState, .error("could not save note"))
         XCTAssertEqual(snap.rejectedOpsCount, 1)
-        XCTAssertEqual(snap.lastRejectedMessage, "note is local-only")
+        XCTAssertEqual(snap.lastRejectedMessage, "could not save note")
 
         let needsFetch = await store.noteNeedsRemoteFetch(path: "ops/plan.md")
         XCTAssertTrue(needsFetch, "Rejected note save must invalidate cached body for reload")

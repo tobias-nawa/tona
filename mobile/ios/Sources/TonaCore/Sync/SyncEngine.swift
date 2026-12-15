@@ -289,8 +289,16 @@ public actor SyncEngine {
                 await store.setInFlightOutboxOpIDs([])
                 let remainingIDs = Set(await store.outbox().map(\.opID))
                 let removedAny = batch.contains(where: { !remainingIDs.contains($0.opID) })
+                let batchByOpID = Dictionary(batch.map { ($0.opID, $0) }, uniquingKeysWith: { _, latest in latest })
                 let rejectedError: String? = pushResp.results
-                    .first(where: \.isRejected)
+                    .first(where: { res in
+                        guard res.isRejected else { return false }
+                        if batchByOpID[res.opID]?.kind == .noteSave,
+                           res.message?.lowercased().contains("local") == true {
+                            return false
+                        }
+                        return true
+                    })
                     .map { ($0.message?.isEmpty == false) ? $0.message! : "rejected" }
                 return (removedAny, rejectedError)
             } catch let apiError as TonaAPIError where apiError.statusCode == 413 {

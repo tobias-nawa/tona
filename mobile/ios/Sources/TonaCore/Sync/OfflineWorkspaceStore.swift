@@ -220,7 +220,8 @@ public actor OfflineWorkspaceStore {
 
     public func cachedNote(path: String) -> CachedNote? {
         ensureLoaded()
-        guard let note = state.notes[path], note.deletedAt == nil, !note.isLocalScope else { return nil }
+        let cleanPath = NotePage.stripLineFragment(path)
+        guard let note = state.notes[cleanPath], note.deletedAt == nil, !note.isLocalScope else { return nil }
         return note
     }
 
@@ -296,8 +297,10 @@ public actor OfflineWorkspaceStore {
         guard state.todos.isEmpty && state.notes.isEmpty && state.documents.isEmpty && state.chats.isEmpty else {
             return
         }
-        state.todos = SyncMerge.assignMissingSortKeys(Self.deduplicateKeepingLatest(todos.filter { !$0.isLocalScope }))
-        for note in notes where !note.isLocalScope {
+        state.todos = SyncMerge.assignMissingSortKeys(
+            Self.deduplicateKeepingLatest(todos.filter { !$0.isDeleted && !$0.isLocalScope })
+        )
+        for note in notes where !note.isDeleted && !note.isLocalScope {
             state.notes[note.path] = note
         }
         state.documents = Self.deduplicateKeepingLatest(documents.filter { !$0.isDeleted && !$0.isLocalScope })

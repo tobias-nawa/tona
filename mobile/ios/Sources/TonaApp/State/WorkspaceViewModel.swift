@@ -315,9 +315,9 @@ public final class WorkspaceViewModel: ObservableObject {
         let storeGen = await offlineStore.storeGeneration
         guard sessionGeneration == gen, isSessionActive() else { return nil }
         do {
-            guard let saved = try await syncEngine.saveNoteIfCurrent(
+            let saved = try await syncEngine.saveNoteIfCurrent(
                 path: path, name: name, text: text, baseRev: rev, syncRev: syncRev, expectedStoreGeneration: storeGen
-            ) else { return nil }
+            )
             guard sessionGeneration == gen else { return nil }
             await loadNotes()
             return saved
