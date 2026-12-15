@@ -35,7 +35,7 @@ export class Search {
     this.count = $("search-count");
     this.wire();
     router?.onNavigate?.((target) => {
-      if (target?.section !== "search") {
+      if (target?.section !== "search" && $("app")?.dataset.section !== "search") {
         this.deactivate();
       }
     });
@@ -44,6 +44,7 @@ export class Search {
         this.deactivate();
       }
     });
+    router?.on?.("search:notice", (msg) => this.notice(msg || ""));
     onLocaleChange(() => this.renderHits());
   }
 
@@ -63,7 +64,7 @@ export class Search {
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
         ev.preventDefault();
         this.open();
-      } else if (ev.key === "Escape" && this.active && $("app")?.dataset.section === "search") {
+      } else if (ev.key === "Escape" && $("app")?.dataset.section === "search") {
         ev.preventDefault();
         this.close();
       }
@@ -96,8 +97,25 @@ export class Search {
     }
   }
 
+  notice(text) {
+    const n = $("search-notice");
+    if (!n) {
+      return;
+    }
+    n.textContent = text || "";
+    n.hidden = !text;
+  }
+
+  cancelPending() {
+    clearTimeout(this.timer);
+    this.timer = null;
+    this.abort?.abort();
+    this.abort = null;
+  }
+
   open() {
     this.active = true;
+    this.notice("");
     this.onOpenView?.();
     this.input.select();
     this.input.focus();
@@ -105,14 +123,12 @@ export class Search {
 
   deactivate() {
     this.active = false;
-    clearTimeout(this.timer);
-    this.timer = null;
-    this.abort?.abort();
-    this.abort = null;
+    this.cancelPending();
+    this.notice("");
   }
 
   close() {
-    if (!this.active) {
+    if (!this.active && $("app")?.dataset.section !== "search") {
       return;
     }
     this.deactivate();
@@ -120,6 +136,7 @@ export class Search {
   }
 
   typed() {
+    this.notice("");
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = null;
@@ -256,9 +273,21 @@ export class Search {
 
   pick(i) {
     const hit = this.hits?.[i];
-    if (hit) {
-      this.deactivate();
-      this.go(hit);
+    if (!hit) {
+      return;
+    }
+    this.cancelPending();
+    this.notice("");
+    try {
+      Promise.resolve(this.go(hit)).catch((err) => {
+        if ($("app")?.dataset.section === "search") {
+          this.notice(err?.message || String(err));
+        }
+      });
+    } catch (err) {
+      if ($("app")?.dataset.section === "search") {
+        this.notice(err?.message || String(err));
+      }
     }
   }
 }

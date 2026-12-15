@@ -27,6 +27,7 @@ export class ChatView {
     this.pinner = new ScrollPinner(this.list);
     this.controller = null;
     this.starting = false;
+    this.startingGen = 0;
     this.switchGen = 0;
     this.lastUserPrompt = "";
     this.lastUserAttachments = [];
@@ -41,23 +42,15 @@ export class ChatView {
       onError: (msg) => this.notice(msg),
       onAudioFile: (file) => this.cb.onAudioFile?.(file),
     });
-    this.queue = new MessageQueue({
-      onSendNow: () => this.sendNow(),
-      onCancel: () => this.cancelQueued(),
-    });
-    this.recovery = new CompactRecovery({
-      onNewChat: () => this.cb.onNewChat?.(),
-    });
+    this.queue = new MessageQueue({ onSendNow: () => this.sendNow(), onCancel: () => this.cancelQueued() });
+    this.recovery = new CompactRecovery({ onNewChat: () => this.cb.onNewChat?.() });
     this.compacting = false;
     this.wire();
     onLocaleChange(() => { $("chat-title").textContent = this.activeChatId ? this.chatTitle : t("nav.new_chat"); if (!this.activeChatId) this.list.querySelector(".welcome")?.replaceWith(welcomeScreen()); });
   }
 
   wire() {
-    $("compose").addEventListener("submit", (ev) => {
-      ev.preventDefault();
-      this.submit();
-    });
+    $("compose").addEventListener("submit", (ev) => { ev.preventDefault(); this.submit(); });
     this.input.addEventListener("keydown", (ev) => this.onKey(ev));
     this.input.addEventListener("input", () => this.grow());
     $("stop").addEventListener("click", () => this.stop());
@@ -93,11 +86,7 @@ export class ChatView {
     this.switchGen++;
     this.queue.clear();
     this.recovery.hide();
-    if (this.controller) {
-      this.abortedByUser = true;
-      this.sendQueuedNow = false;
-      this.controller.abort();
-    }
+    this.stop();
   }
 
   // autoSummarizeAndRetry summarizes earlier turns in the background once and retries the pending message.
@@ -144,8 +133,19 @@ export class ChatView {
 
   cancelQueued() {
     const item = this.queue.shift();
-    if (item && this.input.value === "" && item.content) {
-      this.editPrompt(item.content);
+    if (!item) return;
+    if (item.attachments?.length && !this.attach.hasItems()) this.attach.restore(item.attachments);
+    if (this.input.value === "" && item.content) this.editPrompt(item.content);
+  }
+
+  restoreUnsent(content, attachments, opts) {
+    if (!content && attachments.length === 0) return;
+    if (this.input.value === "" && !this.attach.hasItems()) {
+      if (attachments.length) this.attach.restore(attachments);
+      if (content) this.editPrompt(content);
+      else this.grow();
+    } else {
+      this.queue.unshift({ content, attachments, opts });
     }
   }
 
@@ -201,10 +201,11 @@ export class ChatView {
     });
   }
 
-  show(chat) {
+  show(chat, { preserveQueue = false } = {}) {
     const nextId = chat ? chat.id : null;
     if (nextId !== this.activeChatId) {
-      this.queue.clear();
+      const creating = this.starting && this.startingGen === this.switchGen && this.activeChatId === null && nextId !== null;
+      if (!preserveQueue && !creating) this.queue.clear();
       this.recovery.hide();
       this.lastUserAttachments = [];
       this.activeChatId = nextId;
@@ -266,10 +267,11 @@ export class ChatView {
     let id;
     // A second Enter while the chat is being created queues cleanly instead of creating a second chat
     this.starting = true;
+    this.startingGen = gen;
     try {
       id = await this.cb.ensureChat();
     } catch (err) {
-      this.notice(err.message);
+      if (gen === this.switchGen) { this.restoreUnsent(content, attachments, opts); this.notice(err.message); }
       return;
     } finally {
       this.starting = false;

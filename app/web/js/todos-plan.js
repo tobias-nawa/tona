@@ -9,7 +9,7 @@ const $ = (id) => document.getElementById(id);
 export class TodoPlanner {
   constructor(cb) {
     this.cb = cb;
-    this.proposal = { focus_ids: [], defer_ids: [], note: "" };
+    this.proposal = null;
     this.turns = [];
     this.history = [];
     this.allByID = new Map();
@@ -17,8 +17,12 @@ export class TodoPlanner {
     this.seq = 0;
     this.wire();
     onLocaleChange(() => {
-      if (!$("todo-plan-workspace")?.hidden && !this.busy) this.render();
+      if (!$("todo-plan-workspace")?.hidden && !this.busy && this.proposal) this.render();
     });
+  }
+
+  syncApplyButton() {
+    $("todo-plan-apply").disabled = this.busy || !this.proposal;
   }
 
   wire() {
@@ -33,16 +37,18 @@ export class TodoPlanner {
   cancel() {
     this.seq += 1;
     this.busy = false;
-    $("todo-plan-apply").disabled = false;
+    this.syncApplyButton();
   }
 
   async open() {
     const seq = ++this.seq;
     this.busy = true;
-    $("todo-plan-apply").disabled = true;
+    this.proposal = null;
+    this.syncApplyButton();
     this.turns = [];
     this.history = [];
     $("todo-plan-note").textContent = tr("todos.plan_building");
+    if ($("todo-plan-cap")) $("todo-plan-cap").textContent = "";
     $("todo-plan-focus").replaceChildren();
     $("todo-plan-defer").replaceChildren();
     $("todo-plan-defer-wrap").hidden = true;
@@ -52,7 +58,7 @@ export class TodoPlanner {
     } catch (err) {
       if (seq !== this.seq || $("todo-plan-workspace")?.hidden) return;
       this.busy = false;
-      $("todo-plan-apply").disabled = false;
+      this.syncApplyButton();
       $("todo-plan-note").textContent = err?.message || tr("todos.plan_error_build");
       return;
     }
@@ -72,7 +78,7 @@ export class TodoPlanner {
   async fetchProposal(instruction) {
     const seq = ++this.seq;
     this.busy = true;
-    $("todo-plan-apply").disabled = true;
+    this.syncApplyButton();
     try {
       const prop = await todosApi.proposePlan({ instruction, history: this.history });
       if (seq !== this.seq || $("todo-plan-workspace")?.hidden) return;
@@ -94,7 +100,7 @@ export class TodoPlanner {
     } finally {
       if (seq === this.seq) {
         this.busy = false;
-        $("todo-plan-apply").disabled = false;
+        this.syncApplyButton();
       }
     }
   }
@@ -112,10 +118,10 @@ export class TodoPlanner {
   }
 
   async apply() {
-    if (this.busy) return;
+    if (this.busy || !this.proposal) return;
     const seq = ++this.seq;
     this.busy = true;
-    $("todo-plan-apply").disabled = true;
+    this.syncApplyButton();
     try {
       const res = await todosApi.applyPlan({
         focus_ids: this.proposal.focus_ids,
@@ -129,12 +135,13 @@ export class TodoPlanner {
     } finally {
       if (seq === this.seq) {
         this.busy = false;
-        $("todo-plan-apply").disabled = false;
+        this.syncApplyButton();
       }
     }
   }
 
   render() {
+    if (!this.proposal) return;
     $("todo-plan-note").textContent = this.proposal.note;
     const focus = this.proposal.focus_ids.map((id) => this.allByID.get(id)).filter(Boolean);
     const defer = this.proposal.defer_ids.map((id) => this.allByID.get(id)).filter(Boolean);

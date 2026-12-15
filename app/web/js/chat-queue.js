@@ -25,6 +25,11 @@ export class MessageQueue {
     this.render();
   }
 
+  unshift(item) {
+    this.items.unshift(item);
+    this.render();
+  }
+
   shift() {
     const item = this.items.shift() || null;
     this.render();

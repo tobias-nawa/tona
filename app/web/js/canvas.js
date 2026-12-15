@@ -98,8 +98,10 @@ export class Canvas {
     try {
       this.notice("");
       await work();
+      return true;
     } catch (err) {
       this.notice(err.message || String(err));
+      return false;
     }
   }
 
@@ -248,12 +250,13 @@ export class Canvas {
   }
 
   async fireClock(w) {
-    await this.act(async () => {
+    let fired = false;
+    const ok = await this.act(async () => {
       const res = await api.fireClock(this.chat, w.id);
-      if (res && res.widget) {
-        this.replaceWidget(res.widget);
-      }
+      if (res?.widget) this.replaceWidget(res.widget);
+      fired = Boolean(res?.fired || res?.widget?.content?.clock?.fired);
     });
+    return ok && fired;
   }
 
   async exportChart(w, ext) {

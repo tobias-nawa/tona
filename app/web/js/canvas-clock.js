@@ -4,7 +4,9 @@
 import {
   MAX_DURATION,
   MAX_LAPS,
+  clearClockFireRetries,
   computeNextAlarm,
+  createClockFireTrigger,
   defaultAlarmTime,
   formatAlarmStatus,
   formatCountdown,
@@ -27,8 +29,6 @@ const PRESETS = [
   ["15m", 900],
   ["25m", 1500],
 ];
-
-const firingKeys = new Set();
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -292,24 +292,6 @@ function makeCommitter(widget, handlers) {
   };
 }
 
-function makeFireTrigger(widget, cl, handlers) {
-  return async () => {
-    if (!handlers.onFire || cl.fired) {
-      return;
-    }
-    const key = `${widget.id}:${cl.target_at}`;
-    if (firingKeys.has(key)) {
-      return;
-    }
-    firingKeys.add(key);
-    try {
-      await handlers.onFire(widget);
-    } finally {
-      firingKeys.delete(key);
-    }
-  };
-}
-
 function buildReadout(root, mode) {
   const readout = el("div", "clk-readout");
   readout.setAttribute("aria-live", "off");
@@ -331,6 +313,7 @@ function buildReadout(root, mode) {
 
 export function renderClockWidget(widget, handlers = {}) {
   const cl = normalizeClockState(widget.content?.clock);
+  clearClockFireRetries(widget.id, cl.running && !cl.fired ? `${widget.id}:${cl.target_at}` : "");
   const root = el("div", "clk-widget");
   root.dataset.mode = cl.mode;
   root.dataset.running = String(cl.running);
@@ -338,7 +321,7 @@ export function renderClockWidget(widget, handlers = {}) {
 
   const draft = { durationSec: cl.duration_sec, alarmTime: cl.alarm_time || defaultAlarmTime(), message: cl.message };
   const commit = makeCommitter(widget, handlers);
-  const triggerFire = makeFireTrigger(widget, cl, handlers);
+  const triggerFire = createClockFireTrigger(widget, cl, handlers);
   const onSwitchMode = (mode) =>
     commit(
       idleClock(
