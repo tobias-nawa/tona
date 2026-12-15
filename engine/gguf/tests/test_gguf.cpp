@@ -196,6 +196,26 @@ void test_security_bounds(const fs::path& dir) {
         w.save(dir / "short_nested_arr.gguf");
         EXPECT(throws([&] { tona::Gguf((dir / "short_nested_arr.gguf").string()); }));
     }
+    // One byte on disk becomes a 40-byte value in RAM: 14M bytes of U8 claim 560 MB of metadata and are refused
+    // with the memory message, while a vocabulary-sized array loads
+    for (const uint64_t n : {uint64_t{300000}, uint64_t{14} << 20}) {
+        Writer w;
+        w.header(0, 1);
+        w.str("a");
+        w.put<uint32_t>(9);  // ARR
+        w.put<uint32_t>(0);  // U8
+        w.put<uint64_t>(n);
+        w.b.resize(w.b.size() + n);
+        w.save(dir / "big_arr.gguf");
+        std::string why;
+        try {
+            tona::Gguf g((dir / "big_arr.gguf").string());
+        } catch (const std::exception& e) {
+            why = e.what();
+        }
+        EXPECT(why.empty() == (n < 1000000));
+        EXPECT(n < 1000000 || why.contains("MiB of memory"));
+    }
     // Overflow-safe Gguf::read accepts in-bounds reads and rejects offset + n wraparound
     {
         Writer w;
