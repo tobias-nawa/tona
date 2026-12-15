@@ -388,6 +388,12 @@ func (s *Store) changeGuarded(chat, id, by, note string, opts changeOpts, apply 
 
 // Move puts a widget at position to among the live widgets (0 is the top).
 func (s *Store) Move(chat, id string, to int) error {
+	return s.MoveAmong(chat, id, to, nil)
+}
+
+// MoveAmong is Move where to counts only the live widgets for which visible returns true (nil means all). A paired
+// device sees a filtered list, so its index must not be applied to the full file.
+func (s *Store) MoveAmong(chat, id string, to int, visible func(Widget) bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.load(chat)
@@ -400,9 +406,9 @@ func (s *Store) Move(chat, id string, to int) error {
 	}
 	w := f.Widgets[i]
 	f.Widgets = slices.Delete(f.Widgets, i, i+1)
-	var liveAt []int // positions of live widgets in the file
+	var liveAt []int // positions of counted widgets in the file
 	for j, o := range f.Widgets {
-		if !o.Deleted {
+		if !o.Deleted && (visible == nil || visible(o.View())) {
 			liveAt = append(liveAt, j)
 		}
 	}

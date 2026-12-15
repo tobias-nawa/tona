@@ -24,6 +24,7 @@ from i18n_audit import I18N_AUDIT
 from i18n_views import I18N
 from knowledge_views import KNOWLEDGE
 from live_views import LIVE
+from paired_static import STATIC
 from paired_views import PAIRED
 from scheduled_jobs_views import SCHEDULED_JOBS
 from scheduler_views import SCHEDULER
@@ -469,6 +470,7 @@ ALL = [
     *HISTORY,
     *DEVICES,
     *PAIRED,
+    *STATIC,
     *TODOS,
     *BACKUP,
     *I18N,

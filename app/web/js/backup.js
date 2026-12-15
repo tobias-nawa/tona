@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Settings -> Backup & Restore: manual download, local and remote scheduled backups, verify and restore (#680, #681).
 import { backupApi } from "./api.js";
+import { backupErrorText, lastBackupText } from "./backup-errors.js";
 import { BackupRemoteForm } from "./backup-remote.js";
 import { onLocaleChange, t } from "./i18n.js";
 
@@ -199,9 +200,7 @@ export class BackupPanel {
       el.textContent = t("backup.last_failed", { when, error: cfg.last_error || t("backup.unknown_error") });
       return;
     }
-    el.textContent = cfg.last_file
-      ? t("backup.last_backup_file", { when, file: cfg.last_file })
-      : t("backup.last_backup", { when });
+    el.textContent = lastBackupText(cfg, when);
   }
 
   renderBackups(list, isRemote) {
@@ -281,7 +280,7 @@ export class BackupPanel {
       const filename = await backupApi.download(pass);
       this.setNotice(t("backup.msg_downloaded", { file: filename }), "ok");
     } catch (err) {
-      this.setNotice(err?.message || t("backup.err_create"), "error");
+      this.setNotice(backupErrorText(err, "backup.err_create"), "error");
     } finally {
       btn.disabled = false;
     }
@@ -330,7 +329,7 @@ export class BackupPanel {
       if (this.remote.isRemote()) await this.loadRemoteArchives(false);
       this.setNotice(t("backup.msg_created", { file: res.filename, count: res.file_count, size: formatBytes(res.size) }), "ok");
     } catch (err) {
-      this.setNotice(err?.message || t("backup.err_run"), "error");
+      this.setNotice(backupErrorText(err, "backup.err_run"), "error");
     } finally {
       btn.disabled = false;
     }
@@ -432,7 +431,7 @@ export class BackupPanel {
       $("backup-restore-confirm").disabled = !ok;
     } catch (err) {
       if (seq !== this.verifySeq || !$("backup-restore-dialog").open) return;
-      this.setDialogError(err?.message || t("backup.err_verify"));
+      this.setDialogError(backupErrorText(err, "backup.err_verify"));
     } finally {
       if (seq === this.verifySeq) btn.disabled = false;
     }
@@ -471,7 +470,7 @@ export class BackupPanel {
       this.verified = false;
       this.verifiedTarget = null;
     } catch (err) {
-      this.setDialogError(err?.message || t("backup.err_restore"));
+      this.setDialogError(backupErrorText(err, "backup.err_restore"));
       btn.disabled = false;
     }
   }

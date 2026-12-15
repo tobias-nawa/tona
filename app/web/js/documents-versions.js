@@ -6,6 +6,7 @@ import { docsApi } from "./api.js";
 import { el } from "./documents-meta.js";
 import { attachDropZone } from "./drop-overlay.js";
 import { onLocaleChange, t } from "./i18n.js";
+import { isPaired } from "./paired.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -39,7 +40,7 @@ export class DocumentsVersions {
     attachDropZone($("doc-detail-main"), {
       title: () => t("docs.ver_drop_title"),
       subtitle: () => t("docs.ver_drop_sub"),
-      canDrop: () => Boolean(this.doc),
+      canDrop: () => Boolean(this.doc) && !isPaired(),
       onDrop: (files) => {
         if (files?.[0]) this.uploadFile(files[0]);
       },

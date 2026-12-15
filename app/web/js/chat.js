@@ -10,6 +10,7 @@ import { messageNode, noteNameFrom, ranLine } from "./chat-render.js";
 import { ComposerAttachments, uploadPendingAttachments } from "./composer-attach.js";
 import { onLocaleChange, t } from "./i18n.js";
 import { buildModelCard } from "./model-card.js";
+import { isPaired } from "./paired.js";
 import { buildWebApprovalCard, decorateAutoRanLine } from "./web-approval.js";
 import { buildScheduleApprovalCard } from "./scheduled-approval.js";
 import { mountCodingGuard } from "./scheduler-card.js";
@@ -459,6 +460,10 @@ export class ChatView {
   }
 
   showModelCard(state, model, task) {
+    if (isPaired()) { // the install routes are desktop-only: point to the host instead of a dead card
+      state.errored = true;
+      return this.notice(t("chat.model_missing_paired"));
+    }
     state.keepCard = true;
     const card = buildModelCard({ model, task, onInstalled: () => this.cb.engineDown() });
     this.list.append(card);

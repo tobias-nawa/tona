@@ -259,7 +259,12 @@ func (s *api) canvasMove(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, 1<<10) {
 		return
 	}
-	if err := s.cfg.Canvas.Move(id, widgetID, body.To); err != nil {
+	var visible func(canvas.Widget) bool
+	if isPairedDeviceRequest(r) {
+		// The phone's index counts the filtered list it was shown.
+		visible = func(o canvas.Widget) bool { return s.canvasContentAllowed("", o.Content) }
+	}
+	if err := s.cfg.Canvas.MoveAmong(id, widgetID, body.To, visible); err != nil {
 		canvasError(w, err)
 		return
 	}

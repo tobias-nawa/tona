@@ -3,6 +3,7 @@
 // Unified Workspace Todos controller: 4 core views, user lists, quick-add parser preview, 2-way note sync, and undo.
 import { todosApi } from "./api.js";
 import { onLocaleChange, t as tr } from "./i18n.js";
+import { isPaired } from "./paired.js";
 import { createStreamCoalescer } from "./stream-buffer.js";
 import { TodoDetail, buildTodoRow, makeListIconSvg, streamTodoAsk, todoChatHistory } from "./todos-detail.js";
 import { TodoPlanner } from "./todos-plan.js";
@@ -175,6 +176,7 @@ export class Todos {
   }
 
   async openPlan() {
+    if (isPaired()) return;
     this.refreshSeq += 1;
     this.view = "plan";
     this.selectedId = null;

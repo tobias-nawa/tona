@@ -22,6 +22,7 @@ from audit_1249_views import AUDIT_1249
 from audit_1264_views import AUDIT_1264
 from audit_a26_views import AUDIT_A26
 from audit_a32_views import AUDIT_A32
+from audit_a33_views import AUDIT_A33
 from workspace_a11y_views import WORKSPACE_A11Y
 
 AUDIT_SUITES = [
@@ -43,5 +44,6 @@ AUDIT_SUITES = [
     *AUDIT_1264,
     *AUDIT_A26,
     *AUDIT_A32,
+    *AUDIT_A33,
     *WORKSPACE_A11Y,
 ]

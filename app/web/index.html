@@ -476,7 +476,7 @@
       <section id="todo-list-pane" class="todo-list-pane" aria-label="Todo list" data-i18n-aria="todos.list_aria">
         <div class="todo-phone-bar">
           <button id="todo-phone-views" class="btn btn-ghost" type="button" data-i18n="todos.views_mobile">Views</button>
-          <button id="todo-phone-plan" class="btn btn-ghost" type="button" data-i18n="todos.plan_my_day">Plan my day</button>
+          <button id="todo-phone-plan" data-desktop-only class="btn btn-ghost" type="button" data-i18n="todos.plan_my_day">Plan my day</button>
         </div>
         <div class="todo-list-shell">
           <div class="todo-list-head">
@@ -668,7 +668,7 @@
           <h2 id="note-title" class="note-title" data-i18n="notes.page">Page</h2>
           <p id="note-mark" class="added" hidden>
             <span id="note-mark-text"></span>
-            <button id="note-mark-undo" class="textlink" type="button" data-i18n="common.undo">Undo</button>
+            <button id="note-mark-undo" data-desktop-only class="textlink" type="button" data-i18n="common.undo">Undo</button>
           </p>
           <button id="note-ask" data-desktop-only class="textlink phone askbtn" type="button" data-i18n="notes.ask_about_page">Ask tona about this page</button>
           <div id="note-history-bar" class="nh-bar" role="region" aria-label="Version history" data-i18n-aria="notes.version_history_aria" hidden>
@@ -854,7 +854,7 @@
                 <div id="doc-more-menu" class="doc-popover align-right" role="menu" hidden>
                   <button id="doc-act-viewer" class="doc-pop-item" type="button" role="menuitem" data-i18n="docs.open_in_viewer">Open in viewer</button>
                   <button id="doc-act-download" class="doc-pop-item" type="button" role="menuitem" data-i18n="common.download">Download</button>
-                  <button id="doc-act-upload-ver" class="doc-pop-item" type="button" role="menuitem" data-i18n="docs.replace_file">Replace file</button>
+                  <button id="doc-act-upload-ver" data-desktop-only class="doc-pop-item" type="button" role="menuitem" data-i18n="docs.replace_file">Replace file</button>
                   <button id="doc-act-edit" class="doc-pop-item" type="button" role="menuitem" data-i18n="docs.edit_details">Edit details</button>
                   <button id="doc-act-text" class="doc-pop-item" type="button" role="menuitem" data-i18n="docs.view_extracted_text">View extracted text</button>
                   <button id="doc-act-undo" class="doc-pop-item" type="button" role="menuitem" data-i18n="common.undo">Undo</button>
@@ -1953,6 +1953,7 @@
     <label for="sched-edit-when" class="lbl" data-i18n="scheduled.schedule_blank_hint">Schedule (leave blank to keep current)</label>
     <input id="sched-edit-when" maxlength="120" placeholder="e.g. every first Monday 9:00" data-i18n-placeholder="scheduled.when_placeholder" autocomplete="off">
     <p id="sched-edit-preview" class="sched-preview muted small" aria-live="polite" hidden></p>
+    <p id="sched-edit-error" class="notice sched-notice" role="alert" hidden></p>
     <label for="sched-edit-policy" class="lbl" data-i18n="scheduled.if_closed">If tona was closed</label>
     <select id="sched-edit-policy">
       <option value="catch_up" data-i18n="scheduled.policy_catch_up">Catch up at start</option>

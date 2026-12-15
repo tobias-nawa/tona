@@ -462,3 +462,36 @@ func TestPairedPhoneBrowserBootEndpoints(t *testing.T) {
 		}
 	}
 }
+
+// The phone's Up/Down index counts the list it was shown, which hides local widgets.
+func TestPairedDeviceCanvasMoveCountsVisibleWidgets(t *testing.T) {
+	f, _, dev, _ := newPairedPrivacyFixture(t)
+	chatID := seedLocalChat(t, f, "Shared Chat", chats.Message{Role: "user", Content: "Hello", Time: time.Now().UTC()})
+	var ids []string
+	for _, c := range []struct{ title, local string }{{"A", "false"}, {"H", "true"}, {"B", "false"}, {"C", "false"}} {
+		body := `{"type":"text","title":"` + c.title + `","content":{"text":"t` + c.title + `","local":` + c.local + `}}`
+		res := f.do(t, f.api(http.MethodPost, "/api/chats/"+chatID+"/canvas", body))
+		var w canvas.Widget
+		if res.Code != http.StatusCreated || json.Unmarshal(res.Body.Bytes(), &w) != nil {
+			t.Fatalf("add %s = %d %s", c.title, res.Code, res.Body)
+		}
+		ids = append(ids, w.ID)
+	}
+	// The phone sees A, B, C; moving C to index 1 means "between A and B", never before the hidden H.
+	res := f.do(t, lanBearerRequest(http.MethodPost, "/api/chats/"+chatID+"/canvas/"+ids[3]+"/move", `{"to":1}`, dev.DeviceToken))
+	if res.Code != http.StatusNoContent {
+		t.Fatalf("paired move = %d %s", res.Code, res.Body)
+	}
+	list := f.do(t, f.api(http.MethodGet, "/api/chats/"+chatID+"/canvas", ""))
+	var out struct{ Widgets []canvas.Widget }
+	if err := json.Unmarshal(list.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	var order string
+	for _, w := range out.Widgets {
+		order += w.Title
+	}
+	if order != "AHCB" {
+		t.Fatalf("order after paired move = %s, want C placed second among the visible widgets", order)
+	}
+}

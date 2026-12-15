@@ -5,8 +5,13 @@
 // editReloading sends an edit; after a 409 conflict it reloads the widgets so the next edit carries the current rev,
 // then rethrows so the caller shows the message.
 export async function editReloading(api, chat, widget, reload, body) {
+  return reloadOnConflict(() => api.edit(chat, widget.id, body), reload);
+}
+
+// reloadOnConflict runs a write and, on a 409, reloads before rethrowing so the dialog can pick up the current rev.
+export async function reloadOnConflict(call, reload) {
   try {
-    return await api.edit(chat, widget.id, body);
+    return await call();
   } catch (err) {
     if (err?.status !== 409) throw err;
     await reload();
