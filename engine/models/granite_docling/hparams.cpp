@@ -38,6 +38,10 @@ void validate_vision_grid(const GraniteDoclingVisionHparams& v, uint32_t text_d)
     if (v.num_channels == 0 || v.out_d != text_d || v.out_d % 4 != 0)
         throw std::runtime_error("GraniteDocling: invalid vision channel or output projection size");
     const uint32_t side = v.grid_side();
+    if (side == 0 || side > GraniteDoclingVisionHparams::kMaxGridSide)
+        throw std::runtime_error("GraniteDocling: vision grid side out of range");
+    if (static_cast<uint64_t>(side) * side > std::numeric_limits<uint32_t>::max())
+        throw std::runtime_error("GraniteDocling: vision patch count exceeds uint32_t");
     if (v.scale_factor == 0 || side % v.scale_factor != 0)
         throw std::runtime_error("GraniteDocling: vision grid side not divisible by scale_factor");
     if (v.use_fine_route && (v.scale_factor < 2 || v.scale_factor % 2 != 0))
@@ -50,7 +54,8 @@ void validate_vision_grid(const GraniteDoclingVisionHparams& v, uint32_t text_d)
 void validate_vision(const GraniteDoclingVisionHparams& v, uint32_t text_d) {
     if (v.n_layer == 0 || v.d == 0 || v.d_ff == 0 || v.n_head == 0)
         throw std::runtime_error("GraniteDocling: zero dimension in vision hyperparameters");
-    if (v.d % v.n_head != 0 || v.patch_size == 0 || v.image_size == 0 || v.image_size % v.patch_size != 0)
+    if (v.d % v.n_head != 0 || v.patch_size == 0 || v.image_size == 0 ||
+        v.image_size > GraniteDoclingVisionHparams::kMaxImageSize || v.image_size % v.patch_size != 0)
         throw std::runtime_error("GraniteDocling: invalid vision head or patch geometry");
     validate_vision_grid(v, text_d);
 }

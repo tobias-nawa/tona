@@ -39,6 +39,7 @@
 using tona::server::CliAction;
 using tona::server::LifecycleConfig;
 using tona::server::ModelSlot;
+using tona::server::ModelSlotSpec;
 using tona::server::ServerContext;
 using tona::server::ServerOptions;
 
@@ -46,15 +47,15 @@ namespace {
 
 // The tower of the model: explicit mmproj, else the one mmproj*.gguf next to the model file. A tower that fails to load
 // turns vision off with a warning, except when the user named it (then the error stops the start).
-void load_tower(const ServerOptions& opt, ModelSlot& c) {
+void load_tower(const ServerOptions& opt, const ModelSlotSpec& spec, ModelSlot& c) {
     if (!opt.vision) return;
-    const std::string explicit_path = !c.spec.mmproj_path.empty() ? c.spec.mmproj_path : opt.mmproj_path;
+    const std::string explicit_path = !spec.mmproj_path.empty() ? spec.mmproj_path : opt.mmproj_path;
     std::string path = explicit_path;
     if (path.empty()) {
         std::vector<std::string> found;
         std::error_code ec;
         for (const auto& f :
-             std::filesystem::directory_iterator(std::filesystem::path(c.spec.model_path).parent_path(), ec)) {
+             std::filesystem::directory_iterator(std::filesystem::path(spec.model_path).parent_path(), ec)) {
             const std::string name = f.path().filename().string();
             if (name.starts_with("mmproj") && name.ends_with(".gguf")) found.push_back(f.path().string());
         }
@@ -112,7 +113,8 @@ void load_embedder(ServerContext& ctx, ModelSlot& slot) {
     tona::progress::begin("Open model");
     if (!ctx.opt.dflash_path.empty() || !ctx.opt.mtp_path.empty())
         throw std::runtime_error("an embedding model takes no drafter");
-    auto model = std::make_unique<tona::qwen3_embed::Model>(slot.spec.model_path);
+    const ModelSlotSpec spec = ctx.pool.spec_of(slot);
+    auto model = std::make_unique<tona::qwen3_embed::Model>(spec.model_path);
     auto embedder = tona::backend::registry::create_embed(ctx.opt.backend, *model);
     slot.embed = std::make_unique<tona::qwen3_embed::EmbeddingService>(std::move(model), std::move(embedder));
     const auto ident = tona::server::identity_of(slot.embed->model().name());
@@ -131,15 +133,16 @@ void load_embedder(ServerContext& ctx, ModelSlot& slot) {
     fprintf(stderr, "embedding model loaded in %.1f s on %s\n", load_s, slot.embed->backend().c_str());
 }
 
-void publish_loaded_config(ServerContext& ctx, const ModelSlot& c, double load_s, double warm_s, int64_t slot_ctx) {
+void publish_loaded_config(ServerContext& ctx, const ModelSlot& c, const ModelSlotSpec& spec, double load_s,
+                           double warm_s, int64_t slot_ctx) {
     const auto& info = c.backend->info();
-    const std::string drafter = c.spec.drafter_flag == "--dflash" ? "dflash"
-                                : c.spec.drafter_flag == "--mtp"  ? "mtp"
-                                                                  : "none";
+    const std::string drafter = spec.drafter_flag == "--dflash" ? "dflash"
+                                : spec.drafter_flag == "--mtp"  ? "mtp"
+                                                                : "none";
     {
         std::lock_guard lk(ctx.load_mu);
         ctx.load_error.clear();
-        ctx.config["model"] = std::filesystem::path(c.spec.model_path).filename().string();
+        ctx.config["model"] = std::filesystem::path(spec.model_path).filename().string();
         ctx.config["drafter"] = drafter;
         ctx.config["n_ctx"] = slot_ctx;
         ctx.config["kv_gb"] = info.kv_bytes / 1e9;
@@ -171,10 +174,11 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
     } guard{c};
     const auto t0 = std::chrono::steady_clock::now();
     tona::progress::begin("Open model");
-    const std::string dflash_path = c.spec.drafter_flag == "--dflash" ? c.spec.drafter_path : std::string{};
-    const std::string mtp_path = c.spec.drafter_flag == "--mtp" ? c.spec.drafter_path : std::string{};
-    const int64_t slot_ctx = c.spec.n_ctx > 0 ? c.spec.n_ctx : opt.ctx;
-    c.model = tona::load_model(c.spec.model_path.c_str());
+    const ModelSlotSpec spec = ctx.pool.spec_of(c);
+    const std::string dflash_path = spec.drafter_flag == "--dflash" ? spec.drafter_path : std::string{};
+    const std::string mtp_path = spec.drafter_flag == "--mtp" ? spec.drafter_path : std::string{};
+    const int64_t slot_ctx = spec.n_ctx > 0 ? spec.n_ctx : opt.ctx;
+    c.model = tona::load_model(spec.model_path.c_str());
     // The model declares which drafter files it takes (ModelBase::drafters); make_drafters builds them after this check
     const std::string drafter_err = tona::server::drafter_error(
         c.model->drafters(), std::string(tona::arch_name(c.model->arch())), !dflash_path.empty(), !mtp_path.empty());
@@ -190,7 +194,7 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
     c.chat = &tona::server::chat_format(c.model->chat_family());
     c.tok = std::make_unique<tona::Tokenizer>(c.model->gguf());
     c.wm_gates = tona::watermark::gate_tables(*c.tok);
-    load_tower(opt, c);
+    load_tower(opt, spec, c);
     tona::server::Drafters dr = tona::server::make_drafters(*c.model, dflash_path, mtp_path);
     c.dg = std::move(dr.dflash_file), c.dfl = std::move(dr.dflash), c.mtp = std::move(dr.mtp);
     tona::backend::CreateOptions bo;
@@ -198,7 +202,7 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
     bo.feat_layers = c.dfl ? c.dfl->target_layers() : std::vector<int64_t>{};
     bo.drafter = c.dg.get();
     bo.mtp = c.mtp.get();
-    bo.profile_path = !c.spec.profile_path.empty() ? c.spec.profile_path : opt.profile_path;
+    bo.profile_path = !spec.profile_path.empty() ? spec.profile_path : opt.profile_path;
     c.backend = tona::backend::registry::create(opt.backend, *c.model, bo);
     c.gen = std::make_unique<tona::server::Generator>(*c.model, *c.backend, c.dfl.get(), *c.tok, *c.chat);
     const double warm_s = tona::server::warm_up(
@@ -209,7 +213,7 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
     tona::progress::finish();
     fprintf(stderr, "warm-up: %.2f s, stashed conversations %d\n", warm_s, c.gen->stashed());
     const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    publish_loaded_config(ctx, c, load_s, warm_s, slot_ctx);
+    publish_loaded_config(ctx, c, spec, load_s, warm_s, slot_ctx);
     tona::server::refresh_scheduler_co_residency(ctx);
     guard.armed = false;
     ctx.ready = true;

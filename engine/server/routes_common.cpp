@@ -326,9 +326,7 @@ int64_t model_disk_bytes(const std::string& model_path) {
     return total;
 }
 
-}  // namespace
-
-ModelFootprint estimate_slot_footprint(const ModelSlot& slot, bool unified) {
+ModelFootprint estimate_slot_footprint_for_path(const ModelSlot& slot, const std::string& model_path, bool unified) {
     const auto lease = slot.lifecycle ? slot.lifecycle->try_lease() : ModelLifecycle::Lease{};
     const bool loaded = !slot.lifecycle || static_cast<bool>(lease);
     if (loaded && slot.backend) {
@@ -337,11 +335,17 @@ ModelFootprint estimate_slot_footprint(const ModelSlot& slot, bool unified) {
         const int64_t ram = static_cast<int64_t>(info.pinned_bytes + (info.kv_host ? info.kv_bytes : 0));
         return {vram, ram};
     }
-    const int64_t disk = model_disk_bytes(slot.spec.model_path);
+    const int64_t disk = model_disk_bytes(model_path);
     if (disk <= 0) return {};
     // 15% overhead covers runtime scratch buffers and default KV cache allocation.
     const int64_t est = disk + disk * 15 / 100;
     return unified ? ModelFootprint{0, est} : ModelFootprint{est, est / 4};
+}
+
+}  // namespace
+
+ModelFootprint estimate_slot_footprint(const ModelSlot& slot, bool unified) {
+    return estimate_slot_footprint_for_path(slot, slot.spec.model_path, unified);
 }
 
 void refresh_scheduler_co_residency(ServerContext& ctx) {
@@ -353,7 +357,10 @@ void refresh_scheduler_co_residency(ServerContext& ctx) {
     const HardwareBudget hw = hardware_budget_from_status(system_status());
     std::vector<ModelFootprint> footprints;
     footprints.reserve(slots.size());
-    for (const auto& slot : slots) footprints.push_back(estimate_slot_footprint(*slot, hw.unified));
+    for (const auto& slot : slots) {
+        const ModelSlotSpec spec = ctx.pool.spec_of(*slot);
+        footprints.push_back(estimate_slot_footprint_for_path(*slot, spec.model_path, hw.unified));
+    }
     ctx.scheduler.update_co_residency(hw, footprints);
 }
 

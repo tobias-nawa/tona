@@ -75,13 +75,15 @@ int64_t effective_n_ctx(const ServerContext& ctx, const ModelSlot& slot, bool lo
     if (ctx.audio_only) return 0;
     if (loaded && slot.engine) return slot.engine->max_ctx();
     if (ctx.embedding) return static_cast<int64_t>(tona::qwen3_embed::kMaxSeqTokens);
-    return slot.spec.n_ctx > 0 ? slot.spec.n_ctx : ctx.opt.ctx;
+    const ModelSlotSpec spec = ctx.pool.spec_of(slot);
+    return spec.n_ctx > 0 ? spec.n_ctx : ctx.opt.ctx;
 }
 
 bool slot_has_vision(const ServerContext& ctx, const ModelSlot& slot, bool loaded) {
     if (!ctx.opt.vision) return false;
     if (loaded && slot.tower && slot.vision_encoder) return true;
-    return !slot.spec.mmproj_path.empty() || !ctx.opt.mmproj_path.empty();
+    const ModelSlotSpec spec = ctx.pool.spec_of(slot);
+    return !spec.mmproj_path.empty() || !ctx.opt.mmproj_path.empty();
 }
 
 json v1_model_json(const ServerContext& ctx, const ModelSlot& slot, bool loaded, const char* state_name) {

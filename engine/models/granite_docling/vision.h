@@ -87,6 +87,10 @@ std::vector<float> normalize_rgb_tile(const uint8_t* rgb, uint32_t height, uint3
 // (float64->f32).
 std::vector<float> build_2d_sinusoidal_pos_embed(uint32_t grid_h, uint32_t grid_w, uint32_t embed_dim);
 
+// Bicubic 2D interpolation of a square [src_side * src_side, d] learned position table onto [dst_h * dst_w, d].
+std::vector<float> interpolate_pos_2d(const std::vector<float>& table, uint32_t src_side, uint32_t dst_h,
+                                      uint32_t dst_w, uint32_t d);
+
 // Spatial pixel shuffle: [grid_h * grid_w, d] -> [(grid_h/s) * (grid_w/s), d * s * s].
 std::vector<float> pixel_shuffle(const std::vector<float>& x, uint32_t grid_h, uint32_t grid_w, uint32_t d,
                                  uint32_t scale);
