@@ -146,6 +146,7 @@ static __global__ void k_mtp_pick_p1(const float* __restrict__ logits, const int
     __shared__ float s_v[8];
     block_reduce_pick(best_r, best_v, s_r, s_v);
     const float bmax = s_v[0];
+    __syncthreads();  // Finish reading s_v[0] before warps overwrite s_v below.
     float sum = 0.0f;
     if (s_r[0] >= 0) {
         for (int r = blockIdx.x * blockDim.x + tid; r < n_rows; r += stride) {

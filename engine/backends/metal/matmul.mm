@@ -120,7 +120,16 @@ void mv_experts(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, cons
     // Grouped by expert: a threadgroup row per expert the pass uses, at most one per slot. One token: a row per slot
     // with mv, the same arithmetic as mvg with one slot, so widths stay bit-identical
     const uint32_t R = w.rows % 4 == 0 ? 4 : 1;
-    const MvParams p{w.rows, w.k, w.row_bytes, (uint32_t)w.expert_bytes, sl.xstride, 1, sl.xdiv, 0};
+    const MvExpertsSpec spec{
+        .rows = w.rows,
+        .k = w.k,
+        .row_bytes = w.row_bytes,
+        .ebytes = static_cast<uint32_t>(w.expert_bytes),
+        .xstride = sl.xstride,
+        .xdiv = sl.xdiv,
+        .mvg_split = 0u,
+    };
+    const MvParams p = make_mv_experts_params(spec);
     const MTLSize grid = MTLSizeMake(ceil_div(w.rows, 4ull * R), sl.n, 1);
     const std::string tr = w.kernel_type + "_r" + std::to_string(R);
     if (!sl.grouped) {
@@ -132,9 +141,10 @@ void mv_experts(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, cons
             d.run("mv_" + tr + "_b1", {w.w, x, y, sl.ids}, p, grid, n1(128));
         return;
     }
-    MvParams pg = p;
-    pg.tokens = c.mvg_split;  // slots per glist entry
-    if (sl.tab.b) {           // one instance of at most 4 slots per weight pass (moe_table.metal)
+    MvExpertsSpec gspec = spec;
+    gspec.mvg_split = c.mvg_split;  // slots per glist entry
+    const MvParams pg = make_mv_experts_params(gspec);
+    if (sl.tab.b) {  // one instance of at most 4 slots per weight pass (moe_table.metal)
         d.run("mvgt_" + tr, {x, y, g.goff, g.perm, g.glist, sl.tab}, pg, grid, n1(128));
         return;
     }
@@ -152,15 +162,26 @@ bool mv_experts_swiglu(Dispatch& d, const MvConfig& c, const MatPair& w, const B
         wg.expert_bytes != wu.expert_bytes)
         return false;
     const MTLSize grid = MTLSizeMake(ceil_div(wg.rows, 8), sl.n, 1);
+    const MvExpertsSpec spec{
+        .rows = wg.rows,
+        .k = wg.k,
+        .row_bytes = wg.row_bytes,
+        .ebytes = static_cast<uint32_t>(wg.expert_bytes),
+        .xstride = sl.xstride,
+        .xdiv = sl.xdiv,
+        .mvg_split = 0u,
+    };
     if (!sl.grouped) {
-        const MvParams p{wg.rows, wg.k, wg.row_bytes, (uint32_t)wg.expert_bytes, sl.xstride, 1, sl.xdiv, 0};
+        const MvParams p = make_mv_experts_params(spec);
         d.run("mve_swiglu_q4k", {wg.w, wu.w, x, y, sl.ids}, p, grid, n1(128));
         return true;
     }
     // At b = 2 (<= 2 slots/expert), mvg2_Q4K_r4 (4 rows/SG) beats 2-row mvg_swiglu_q4k; at b >= 3, mvg_swiglu_q4k
     // avoids mvg_Q4K_r4's B=3..4 register spills and eliminates the second dispatch + swiglu_v4 pass.
     if (sl.xdiv == 0 || sl.n < 3u * sl.xdiv) return false;
-    const MvParams pg{wg.rows, wg.k, wg.row_bytes, (uint32_t)wg.expert_bytes, sl.xstride, c.mvg_split, sl.xdiv, 0};
+    MvExpertsSpec gspec = spec;
+    gspec.mvg_split = c.mvg_split;
+    const MvParams pg = make_mv_experts_params(gspec);
     d.run("mvg_swiglu_q4k", {wg.w, wu.w, x, y, r.g.goff, r.g.perm, r.g.glist}, pg, grid, n1(128));
     return true;
 }

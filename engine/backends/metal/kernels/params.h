@@ -30,8 +30,36 @@ struct MvParams {
     uint xstride;  // floats between the inputs of two slots; 0: all slots read the same x
     uint use_ids;  // 1: slot s reads expert ids[s]
     uint xdiv;     // slot s reads input s / xdiv (experts of token b: xdiv = experts per token)
-    uint tokens;   // mvm only: tokens of the dispatch, 1 to 8 (columns of its 8x8 tile)
+    uint tokens;   // mvm: tokens of the dispatch, 1 to 8; mvg: slots per glist entry (0: all slots)
 };
+
+#ifndef __METAL_VERSION__
+// Host descriptor for routed expert mat-vec parameters (grouped or ungrouped).
+struct MvExpertsSpec {
+    uint rows = 0;
+    uint k = 0;
+    uint row_bytes = 0;
+    uint ebytes = 0;
+    uint xstride = 0;
+    uint xdiv = 1;
+    uint mvg_split = 0;  // 0: ungrouped or single glist entry per expert; >0: slots per glist entry
+};
+
+// Build MvParams for routed expert kernels (mve/mvg/mve_swiglu_q4k/mvg_swiglu_q4k), always setting use_ids = 1 and
+// placing mvg_split in tokens so grouped split offsets cannot swap with use_ids.
+inline MvParams make_mv_experts_params(const MvExpertsSpec& s) {
+    return MvParams{
+        .rows = s.rows,
+        .k = s.k,
+        .row_bytes = s.row_bytes,
+        .ebytes = s.ebytes,
+        .xstride = s.xstride,
+        .use_ids = 1u,
+        .xdiv = s.xdiv,
+        .tokens = s.mvg_split,
+    };
+}
+#endif
 
 struct GemmParams {
     uint rows, k, row_bytes, tokens;
