@@ -144,6 +144,10 @@ inline std::vector<int64_t> validate_dflash_taps(const Gguf& g, const DflashTarg
         if (layer < 0 || layer >= static_cast<int64_t>(spec.target_n_layer))
             throw std::runtime_error("gpu::Mega: drafter target_layers entry out of range");
     }
+    std::vector<int64_t> sorted = taps;
+    std::sort(sorted.begin(), sorted.end());
+    if (std::adjacent_find(sorted.begin(), sorted.end()) != sorted.end())
+        throw std::runtime_error("gpu::Mega: duplicate entry in drafter target_layers");
     if (feat_layers != taps) throw std::runtime_error("gpu::Mega: feat_layers do not match the drafter");
     const uint64_t max_taps =
         static_cast<uint64_t>(std::numeric_limits<int>::max()) / static_cast<uint64_t>(spec.target_d);

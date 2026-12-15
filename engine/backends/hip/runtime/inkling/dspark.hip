@@ -160,8 +160,8 @@ void DSpark::alloc_scratch(size_t v_alloc, int chunk) {
     xm_ = static_cast<tona::gpu::Q8Meta*>(alloc_dev(sc.xm_count * sizeof(tona::gpu::Q8Meta)));
 }
 
-DSpark::DSpark(const Gguf& g, int64_t max_ctx, int64_t target_d, int64_t vocab_real, int64_t vocab_pad, int chunk)
-    : vocab_(vocab_real), max_ctx_(max_ctx), graph_on_(env::integer("TONA_INKLING_GRAPH", 1) != 0) {
+DSpark::DSpark(const Gguf& g, const DsparkCfg& cfg)
+    : vocab_(cfg.vocab_real), max_ctx_(cfg.max_ctx), graph_on_(env::integer("TONA_INKLING_GRAPH", 1) != 0) {
     try {
         d_ = read_dspark_u32(g, "dflash.embedding_length");
         ff_ = read_dspark_u32(g, "dflash.feed_forward_length");
@@ -179,11 +179,12 @@ DSpark::DSpark(const Gguf& g, int64_t max_ctx, int64_t target_d, int64_t vocab_r
             w1_meta->dims[0] > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()) ||
             w1_meta->dims[1] > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()))
             throw std::runtime_error("DSpark: missing or invalid markov_w1.weight");
-        check_dspark_shapes({read_dspark_u32(g, "dflash.block_count"), (int64_t)target_layers_.size(), d_, target_d,
+        check_dspark_shapes({read_dspark_u32(g, "dflash.block_count"), (int64_t)target_layers_.size(), d_, cfg.target_d,
                              ff_, nh_, nkv_, hd_, swa_, (int64_t)w1_meta->dims[0], (int64_t)w1_meta->dims[1],
-                             w1_meta->type, vocab_real});
+                             w1_meta->type, cfg.vocab_real});
+        dspark_check_target_layers(target_layers_, cfg.target_n_visits);
         load_weights(g);
-        alloc_scratch(std::max((size_t)markov_w1_.rows, (size_t)vocab_pad), chunk);
+        alloc_scratch(std::max((size_t)markov_w1_.rows, (size_t)cfg.vocab_pad), cfg.chunk);
     } catch (...) {
         release();
         throw;
