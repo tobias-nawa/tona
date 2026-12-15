@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "server/schema/json_schema.h"
+#include "server/tests/schema/json_schema_addprop_tests.h"
 #include "testing/test_support.h"
 
 using tona::server::schema::check_json_depth;
@@ -488,5 +489,6 @@ int main() {
         test_depth_liveness_optional_props_and_containers();
         test_many_optional_props_before_required_and_additional();
         test_deterministic_liveness_fuzz();
+        tona::test::schema_addprop::run_all();
     });
 }

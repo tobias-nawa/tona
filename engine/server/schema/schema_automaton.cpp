@@ -18,19 +18,9 @@ namespace {
 
 constexpr size_t kMaxBranches = 64;
 
-bool is_ws(uint8_t c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
-
-bool is_hex(uint8_t c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
-
 void push_unique(std::vector<Branch>& out, const Branch& br) {
     if (out.size() >= kMaxBranches) return;
     if (std::find(out.begin(), out.end(), br) == out.end()) out.push_back(br);
-}
-
-bool is_branch_complete(const CompiledSchema& s, const Branch& br) {
-    uint8_t i = br.depth;
-    while (i > 0 && can_pop(s, br.frames[i - 1])) i--;
-    return i == 0;
 }
 
 void step_val_start_number(NodeKind kind, const Branch& br, uint8_t c, std::vector<Branch>& out);
@@ -260,6 +250,20 @@ void step_array_phase(const CompiledSchema& s, const Branch& br, uint8_t c, std:
     step_branch(s, next, c, out);
 }
 
+void push_obj_add_key(const CompiledSchema& s, const SchemaNode& node, const Branch& br, std::vector<Branch>& out) {
+    if (s.any_string_node >= s.nodes.size() || !prop_fits_depth(s, node.additional_node, br.nesting)) return;
+    Branch next = br;
+    const uint16_t obj_node = br.frames[br.depth - 1].node;
+    const auto nprops = static_cast<uint16_t>(std::min<size_t>(node.props.size(), kMaxPropsPerObject));
+    if (nprops == 0) {
+        next.frames[next.depth - 1] = Frame{obj_node, kAddProp, 0, 0, kObjAfterKey, 0};
+        next.frames[next.depth++] = Frame{s.any_string_node, 0, 0, 0, kStrBody, kUtf8Ready};
+    } else {
+        next.frames[next.depth - 1] = Frame{obj_node, 0, nprops, 1, kObjAddKey, kUtf8Ready};
+    }
+    push_unique(out, next);
+}
+
 void step_obj_open_or_comma(const CompiledSchema& s, const Branch& br, uint8_t c, std::vector<Branch>& out) {
     const Frame& f0 = br.frames[br.depth - 1];
     const SchemaNode& node = s.nodes[f0.node];
@@ -287,12 +291,62 @@ void step_obj_open_or_comma(const CompiledSchema& s, const Branch& br, uint8_t c
         next.frames[next.depth - 1] = Frame{f0.node, lo, hi, 1, kObjKey, 0};
         push_unique(out, next);
     }
-    if (!hit_req && prop_fits_depth(s, node.additional_node, br.nesting)) {
+    if (!hit_req) push_obj_add_key(s, node, br, out);
+}
+
+void diverge_obj_add_key(const CompiledSchema& s, const Branch& br, uint8_t utf8_sub, std::vector<Branch>& out) {
+    if (br.depth >= kMaxStack || s.any_string_node >= s.nodes.size()) return;
+    Branch next = br;
+    const uint16_t obj_node = next.frames[next.depth - 1].node;
+    next.frames[next.depth - 1] = Frame{obj_node, kAddProp, 0, 0, kObjAfterKey, 0};
+    next.frames[next.depth++] = Frame{s.any_string_node, 0, 0, 0, kStrBody, utf8_sub};
+    push_unique(out, next);
+}
+
+void step_obj_add_key_esc(const CompiledSchema& s, const SchemaNode& node, const Branch& br, uint8_t c,
+                          std::vector<Branch>& out) {
+    const Frame& f0 = br.frames[br.depth - 1];
+    // Reject \uXXXX while still matching declared-key prefixes so escapes cannot alias a declared key.
+    static constexpr std::string_view kCanonEsc = "\"\\bfnrt";
+    if (c == '/') {
+        const auto [lo, hi] = narrow_props_byte(node.props, f0.a, f0.b, f0.pos, '/');
+        if (lo >= hi) return diverge_obj_add_key(s, br, kUtf8Ready, out);
+        Branch next = br;
+        next.frames[next.depth - 1] = Frame{f0.node, lo, hi, static_cast<uint16_t>(f0.pos + 1), kObjAddKey, kUtf8Ready};
+        return push_unique(out, next);
+    }
+    if (!kCanonEsc.contains(static_cast<char>(c))) return;
+    const auto [lo1, hi1] = narrow_props_byte(node.props, f0.a, f0.b, f0.pos, '\\');
+    const auto [lo2, hi2] = lo1 < hi1 ? narrow_props_byte(node.props, lo1, hi1, static_cast<uint16_t>(f0.pos + 1), c)
+                                      : std::pair<uint16_t, uint16_t>{0, 0};
+    if (lo2 >= hi2) return diverge_obj_add_key(s, br, kUtf8Ready, out);
+    Branch next = br;
+    next.frames[next.depth - 1] = Frame{f0.node, lo2, hi2, static_cast<uint16_t>(f0.pos + 2), kObjAddKey, kUtf8Ready};
+    push_unique(out, next);
+}
+
+void step_obj_add_key(const CompiledSchema& s, const SchemaNode& node, const Branch& br, uint8_t c,
+                      std::vector<Branch>& out) {
+    const Frame& f0 = br.frames[br.depth - 1];
+    if (f0.phase == kObjAddKeyEsc) return step_obj_add_key_esc(s, node, br, c, out);
+    if (f0.sub == kUtf8Ready && c == '"') {
+        if (add_key_exact_match(node.props, f0.a, f0.b, f0.pos)) return;
         Branch next = br;
         next.frames[next.depth - 1] = Frame{f0.node, kAddProp, 0, 0, kObjAfterKey, 0};
-        next.frames[next.depth++] = Frame{s.any_string_node, 0, 0, 0, kStrBody, kUtf8Ready};
-        push_unique(out, next);
+        return push_unique(out, next);
     }
+    if (f0.sub == kUtf8Ready && c == '\\') {
+        Branch next = br;
+        next.frames[next.depth - 1].phase = kObjAddKeyEsc;
+        return push_unique(out, next);
+    }
+    uint8_t nsub = 0;
+    if (!utf8_step(f0.sub, c, nsub)) return;
+    const auto [lo, hi] = narrow_props_byte(node.props, f0.a, f0.b, f0.pos, c);
+    if (lo >= hi) return diverge_obj_add_key(s, br, nsub, out);
+    Branch next = br;
+    next.frames[next.depth - 1] = Frame{f0.node, lo, hi, static_cast<uint16_t>(f0.pos + 1), kObjAddKey, nsub};
+    push_unique(out, next);
 }
 
 void step_obj_key(const CompiledSchema& s, const SchemaNode& node, const Branch& br, uint8_t c,
@@ -339,6 +393,7 @@ void step_object_phase(const CompiledSchema& s, const Branch& br, uint8_t c, std
     const SchemaNode& node = s.nodes[f0.node];
     if (f0.phase == kObjAfterOpen || f0.phase == kObjAfterComma) return step_obj_open_or_comma(s, br, c, out);
     if (f0.phase == kObjKey) return step_obj_key(s, node, br, c, out);
+    if (f0.phase == kObjAddKey || f0.phase == kObjAddKeyEsc) return step_obj_add_key(s, node, br, c, out);
     if (is_ws(c)) {
         if (f0.sub < kMaxWs) {
             Branch next = br;
@@ -390,54 +445,6 @@ void step_branch(const CompiledSchema& s, const Branch& br, uint8_t c, std::vect
 }
 
 }  // namespace
-
-bool utf8_lead(uint8_t c, uint8_t& next) {
-    if (c < 0x20) return false;
-    if (c < 0x80) return next = kUtf8Ready, true;
-    if (c >= 0xC2 && c <= 0xDF) return next = kUtf8Cont1, true;
-    if (c == 0xE0) return next = kUtf8E0, true;
-    if ((c >= 0xE1 && c <= 0xEC) || c == 0xEE || c == 0xEF) return next = kUtf8Cont2, true;
-    if (c == 0xED) return next = kUtf8ED, true;
-    if (c == 0xF0) return next = kUtf8F0, true;
-    if (c >= 0xF1 && c <= 0xF3) return next = kUtf8Cont3, true;
-    if (c == 0xF4) return next = kUtf8F4, true;
-    return false;
-}
-
-bool utf8_cont(uint8_t state, uint8_t c, uint8_t& next) {
-    if (state == kUtf8Cont1) return (c & 0xC0) == 0x80 ? (next = kUtf8Ready, true) : false;
-    if (state == kUtf8Cont2) return (c & 0xC0) == 0x80 ? (next = kUtf8Cont1, true) : false;
-    if (state == kUtf8Cont3) return (c & 0xC0) == 0x80 ? (next = kUtf8Cont2, true) : false;
-    if (state == kUtf8E0) return c >= 0xA0 && c <= 0xBF ? (next = kUtf8Cont1, true) : false;
-    if (state == kUtf8ED) return c >= 0x80 && c <= 0x9F ? (next = kUtf8Cont1, true) : false;
-    if (state == kUtf8F0) return c >= 0x90 && c <= 0xBF ? (next = kUtf8Cont2, true) : false;
-    if (state == kUtf8F4) return c >= 0x80 && c <= 0x8F ? (next = kUtf8Cont2, true) : false;
-    return false;
-}
-
-bool utf8_step(uint8_t state, uint8_t c, uint8_t& next) {
-    return state == kUtf8Ready ? utf8_lead(c, next) : utf8_cont(state, c, next);
-}
-
-bool is_pure_string_piece(std::string_view piece) {
-    if (piece.empty()) return false;
-    uint8_t st = kUtf8Ready;
-    for (const char ch : piece) {
-        const auto c = static_cast<uint8_t>(ch);
-        if (st == kUtf8Ready && (c == '"' || c == '\\')) return false;
-        if (!utf8_step(st, c, st)) return false;
-    }
-    return st == kUtf8Ready;
-}
-
-bool has_plain_str_body(const std::vector<Branch>& branches) {
-    for (const Branch& br : branches)
-        if (br.depth > 0) {
-            const Frame& f = br.frames[br.depth - 1];
-            if (f.phase == kStrBody && f.sub == kUtf8Ready) return true;
-        }
-    return false;
-}
 
 void step_branches(const CompiledSchema& s, const std::vector<Branch>& in, uint8_t c, std::vector<Branch>& out) {
     out.clear();

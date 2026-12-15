@@ -64,27 +64,45 @@ void collect_val_start_first(const CompiledSchema& s, const Branch& br, FirstByt
     collect_val_start_complex(s, br, node, fb, visited);
 }
 
+void collect_utf8_cont_first(uint8_t sub, FirstBytes& fb) {
+    if (sub == detail::kUtf8E0)
+        fb.set_range(0xA0, 0xBF);
+    else if (sub == detail::kUtf8ED)
+        fb.set_range(0x80, 0x9F);
+    else if (sub == detail::kUtf8F0)
+        fb.set_range(0x90, 0xBF);
+    else if (sub == detail::kUtf8F4)
+        fb.set_range(0x80, 0x8F);
+    else
+        fb.set_range(0x80, 0xBF);
+}
+
 void collect_string_first(const Frame& f, FirstBytes& fb) {
     if (f.phase == detail::kStrBody) {
         if (f.sub == detail::kUtf8Ready) {
             fb.plain_str = true;
             fb.set_range(0x20, 0x7F), fb.set_range(0xC2, 0xF4);
-        } else if (f.sub == detail::kUtf8E0) {
-            fb.set_range(0xA0, 0xBF);
-        } else if (f.sub == detail::kUtf8ED) {
-            fb.set_range(0x80, 0x9F);
-        } else if (f.sub == detail::kUtf8F0) {
-            fb.set_range(0x90, 0xBF);
-        } else if (f.sub == detail::kUtf8F4) {
-            fb.set_range(0x80, 0x8F);
         } else {
-            fb.set_range(0x80, 0xBF);
+            collect_utf8_cont_first(f.sub, fb);
         }
     } else if (f.phase == detail::kStrEscape) {
         for (const char ch : std::string_view("\"\\/bfnrtu")) fb.set(static_cast<uint8_t>(ch));
     } else if (f.phase == detail::kStrHex) {
         fb.set_range('0', '9'), fb.set_range('a', 'f'), fb.set_range('A', 'F');
     }
+}
+
+void collect_add_key_first(const SchemaNode& node, const Frame& f, FirstBytes& fb) {
+    if (f.phase == detail::kObjAddKeyEsc) {
+        for (const char ch : std::string_view("\"\\/bfnrt")) fb.set(static_cast<uint8_t>(ch));
+        return;
+    }
+    if (f.sub != detail::kUtf8Ready) return collect_utf8_cont_first(f.sub, fb);
+    fb.plain_str = true;
+    fb.set_range(0x20, static_cast<uint8_t>('"' - 1));
+    fb.set_range(static_cast<uint8_t>('"' + 1), 0x7F);
+    fb.set_range(0xC2, 0xF4);
+    if (!detail::add_key_exact_match(node.props, f.a, f.b, f.pos)) fb.set('"');
 }
 
 void collect_number_first(const CompiledSchema& s, const Frame& f, FirstBytes& fb) {
@@ -146,6 +164,7 @@ void collect_container_first(const CompiledSchema& s, const Branch& br, FirstByt
         }
         return;
     }
+    if (f.phase == detail::kObjAddKey || f.phase == detail::kObjAddKeyEsc) return collect_add_key_first(node, f, fb);
     if (f.sub < kMaxWs) fb.set_ws();
     if (f.phase <= detail::kArrAfterComma) return collect_array_first(s, br, node, fb);
     collect_object_first(s, br, node, fb);
