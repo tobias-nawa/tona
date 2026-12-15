@@ -358,11 +358,9 @@ void test_checkout_download_enforces_policy() {
     const tona::install::UsePolicy pol = tona::install::use_policy_of(*entry);
     const tona::install::PolicyText text{true, "accepted terms", tona::install::policy_hash("accepted terms")};
     EXPECT(tona::install::record_acceptance(*entry, pol, text, env.models_dir, "2026-01-01T00:00:00Z").empty());
-#ifndef _WIN32
     const std::string after = ctrl->download(id, "", [](const std::string&) {});
     EXPECT(after.empty());
     EXPECT(fs::exists(marker));
-#endif
 }
 
 #ifndef _WIN32

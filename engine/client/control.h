@@ -35,6 +35,9 @@ std::string space_error(const std::string& what, uint64_t need, uint64_t free_by
 
 std::unique_ptr<Control> system_control(const Env& env);
 
+// Direct argv for fetching a model in a checkout via tools/get_model.py (no shell; python on Windows, python3 on POSIX)
+std::vector<std::string> checkout_fetch_argv(const std::string& repo, const std::string& id, bool windows);
+
 // Models of the installation: every catalog entry of kind "model" with `present`
 std::vector<install::ModelInfo> installed_catalog(const Env& env);
 
