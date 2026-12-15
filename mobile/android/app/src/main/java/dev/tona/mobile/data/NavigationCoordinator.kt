@@ -17,30 +17,61 @@ internal class NavigationCoordinator(
     private val syncEngine: SyncEngine,
     private val onCancelStream: () -> Unit = {},
 ) {
-    private var detailJob: Job? = null
+    private var chatDetailJob: Job? = null
+    private var docDetailJob: Job? = null
+    private var noteDetailJob: Job? = null
     private var activeReloadNoteId: String? = null
     private var activeReloadChatId: String? = null
+    private var chatReloadSeq: Long = 0L
+    private var noteReloadSeq: Long = 0L
 
     init {
-        host.registerSessionReset {
-            detailJob = null
-            activeReloadNoteId = null
-            activeReloadChatId = null
-        }
+        host.registerSessionReset { cancelDetailJobs() }
     }
 
-    fun selectTab(tab: MainTab) = host.state.update {
-        it.copy(
-            activeTab = tab,
-            activeTodoId = null,
-            activeDocId = null,
-            activeNoteId = null,
-            canvasOpen = false,
-        )
+    private fun cancelChatDetailJob() {
+        chatReloadSeq++
+        chatDetailJob?.cancel()
+        chatDetailJob = null
+        activeReloadChatId = null
+    }
+
+    private fun cancelDocDetailJob() {
+        docDetailJob?.cancel()
+        docDetailJob = null
+    }
+
+    private fun cancelNoteDetailJob() {
+        noteReloadSeq++
+        noteDetailJob?.cancel()
+        noteDetailJob = null
+        activeReloadNoteId = null
+    }
+
+    private fun cancelDetailJobs() {
+        cancelChatDetailJob()
+        cancelDocDetailJob()
+        cancelNoteDetailJob()
+    }
+
+    fun selectTab(tab: MainTab) {
+        cancelDocDetailJob()
+        cancelNoteDetailJob()
+        host.docPreview.value = null
+        host.state.update {
+            it.copy(
+                activeTab = tab,
+                activeTodoId = null,
+                activeDocId = null,
+                activeNoteId = null,
+                canvasOpen = false,
+            )
+        }
     }
 
     fun startNewChat() {
         onCancelStream()
+        cancelChatDetailJob()
         host.state.update {
             it.copy(activeChatId = null, canvasOpen = false, activeTab = MainTab.CHAT, isStreaming = false)
         }
@@ -63,12 +94,13 @@ internal class NavigationCoordinator(
     private fun hydrateChat(chatId: String, deduplicate: Boolean) {
         val activeClient = host.client ?: return
         if (!syncEngine.isOnline()) return
-        if (deduplicate && detailJob?.isActive == true && activeReloadChatId == chatId) return
+        if (deduplicate && chatDetailJob?.isActive == true && activeReloadChatId == chatId) return
         val gen = host.sessionGeneration
         val syncGen = syncEngine.currentTransportGeneration()
+        val seq = ++chatReloadSeq
         activeReloadChatId = chatId
-        detailJob?.cancel()
-        detailJob = host.launchSession {
+        chatDetailJob?.cancel()
+        chatDetailJob = host.launchSession {
             try {
                 suspendRunCatching { activeClient.getChat(chatId) }.onSuccess { full ->
                     if (!host.isCurrentSession(gen, activeClient)) return@onSuccess
@@ -99,7 +131,7 @@ internal class NavigationCoordinator(
                     }
                 }
             } finally {
-                if (activeReloadChatId == chatId) activeReloadChatId = null
+                if (chatReloadSeq == seq) activeReloadChatId = null
             }
         }
     }
@@ -113,6 +145,7 @@ internal class NavigationCoordinator(
     fun setDocFolder(folder: String) = host.state.update { it.copy(selectedDocFolder = folder) }
 
     fun openDocument(docId: String?) {
+        cancelDocDetailJob()
         host.docPreview.value = null
         host.state.update {
             it.copy(
@@ -126,8 +159,7 @@ internal class NavigationCoordinator(
         val activeClient = host.client ?: return
         if (!syncEngine.isOnline()) return
         val gen = host.sessionGeneration
-        detailJob?.cancel()
-        detailJob = host.launchSession {
+        docDetailJob = host.launchSession {
             val loaded = TonaRemoteActions.loadDocumentDetailAndCache(activeClient, syncEngine, id, host.state, host.docPreview)
             if (!loaded || !host.isCurrentSession(gen, activeClient) || host.state.value.activeDocId != id) {
                 if (host.docPreview.value?.docId == id) host.docPreview.value = null
@@ -143,6 +175,7 @@ internal class NavigationCoordinator(
     fun openNote(noteId: String?) {
         val normalizedId = noteId?.substringBefore("#")
         if (normalizedId == null) {
+            cancelNoteDetailJob()
             host.state.update { it.copy(activeNoteId = null, activeTodoId = null, activeDocId = null) }
             return
         }
@@ -151,6 +184,7 @@ internal class NavigationCoordinator(
         val activeClient = host.client
         val canFetch = activeClient != null && syncEngine.isOnline()
         if (cached == null && !canFetch) {
+            cancelNoteDetailJob()
             host.state.update {
                 it.copy(
                     activeNoteId = null,
@@ -170,16 +204,11 @@ internal class NavigationCoordinator(
                 activeDocId = null,
             )
         }
-        if (activeClient == null || !syncEngine.isOnline()) return
-        activeReloadNoteId = targetNote.id
-        detailJob?.cancel()
-        detailJob = host.launchSession {
-            try {
-                TonaRemoteActions.loadNoteDetailAndCache(activeClient, syncEngine, targetNote, host.state)
-            } finally {
-                if (activeReloadNoteId == targetNote.id) activeReloadNoteId = null
-            }
+        if (activeClient == null || !syncEngine.isOnline()) {
+            cancelNoteDetailJob()
+            return
         }
+        launchNoteDetailLoad(activeClient, targetNote)
     }
 
     private fun placeholderNote(id: String): NoteItem = NoteItem(
@@ -204,14 +233,19 @@ internal class NavigationCoordinator(
         if (note.pendingSync) return
         val latest = note.versions.lastOrNull()
         if (latest != null && latest.loaded) return
-        if (detailJob?.isActive == true && activeReloadNoteId == note.id) return
+        if (noteDetailJob?.isActive == true && activeReloadNoteId == note.id) return
+        launchNoteDetailLoad(activeClient, note)
+    }
+
+    private fun launchNoteDetailLoad(activeClient: TonaClient, note: NoteItem) {
+        val seq = ++noteReloadSeq
         activeReloadNoteId = note.id
-        detailJob?.cancel()
-        detailJob = host.launchSession {
+        noteDetailJob?.cancel()
+        noteDetailJob = host.launchSession {
             try {
                 TonaRemoteActions.loadNoteDetailAndCache(activeClient, syncEngine, note, host.state)
             } finally {
-                if (activeReloadNoteId == note.id) activeReloadNoteId = null
+                if (noteReloadSeq == seq) activeReloadNoteId = null
             }
         }
     }
@@ -226,15 +260,18 @@ internal class NavigationCoordinator(
             reloadNoteIfUnloaded(note.id)
             return
         }
-        activeReloadNoteId = null
-        detailJob?.cancel()
-        detailJob = host.launchSession {
+        cancelNoteDetailJob()
+        noteDetailJob = host.launchSession {
             TonaRemoteActions.loadNoteVersionBody(activeClient, syncEngine, note, versionId, host.state)
         }
     }
 
-    fun openChatForContext() = host.state.update {
-        it.copy(activeTab = MainTab.CHAT, activeTodoId = null, activeDocId = null)
+    fun openChatForContext() {
+        cancelDocDetailJob()
+        host.docPreview.value = null
+        host.state.update {
+            it.copy(activeTab = MainTab.CHAT, activeTodoId = null, activeDocId = null)
+        }
     }
 
     fun showBanner(message: String) = host.state.update { it.copy(statusBanner = message) }

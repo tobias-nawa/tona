@@ -74,7 +74,7 @@ internal class SyncCoordinator(
     private fun reloadActiveChatIfInvalidated(snap: WorkspaceSnapshot) {
         val state = host.state.value
         val activeId = state.activeChatId ?: return
-        if (state.showOnboarding || state.isInitializing || state.offlineDemo || state.isStreaming) return
+        if (state.showOnboarding || state.isInitializing || state.offlineDemo || state.isLocked || state.isStreaming) return
         val cached = snap.chats.firstOrNull { it.id == activeId && !it.deleted } ?: return
         if (cached.detailInvalidated) {
             onActiveChatInvalidated(activeId)
@@ -84,7 +84,7 @@ internal class SyncCoordinator(
     private fun reloadActiveNoteIfUnloaded() {
         val state = host.state.value
         val activeId = state.activeNoteId ?: return
-        if (state.showOnboarding || state.isInitializing || state.offlineDemo) return
+        if (state.showOnboarding || state.isInitializing || state.offlineDemo || state.isLocked) return
         val activeNote = state.notes.firstOrNull { it.id == activeId || it.path == activeId } ?: return
         val latest = activeNote.versions.lastOrNull()
         if (!activeNote.pendingSync && latest != null && !latest.loaded) {
