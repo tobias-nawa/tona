@@ -13,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 const (
@@ -131,17 +133,17 @@ type winJobBasicUIRestrictions struct {
 }
 
 var (
-	winUserenv             = syscall.NewLazyDLL("userenv.dll")
+	winUserenv             = windows.NewLazySystemDLL("userenv.dll")
 	procWinCreateACProfile = winUserenv.NewProc("CreateAppContainerProfile")
 	procWinDeriveACSID     = winUserenv.NewProc("DeriveAppContainerSidFromAppContainerName")
 
-	winAdvapi32             = syscall.NewLazyDLL("advapi32.dll")
+	winAdvapi32             = windows.NewLazySystemDLL("advapi32.dll")
 	procWinFreeSid          = winAdvapi32.NewProc("FreeSid")
 	procWinGetNamedSecInfoW = winAdvapi32.NewProc("GetNamedSecurityInfoW")
 	procWinSetEntriesInAclW = winAdvapi32.NewProc("SetEntriesInAclW")
 	procWinSetNamedSecInfoW = winAdvapi32.NewProc("SetNamedSecurityInfoW")
 
-	winKernel32               = syscall.NewLazyDLL("kernel32.dll")
+	winKernel32               = windows.NewLazySystemDLL("kernel32.dll")
 	procWinCreateProcessW     = winKernel32.NewProc("CreateProcessW")
 	procWinInitProcAttrList   = winKernel32.NewProc("InitializeProcThreadAttributeList")
 	procWinUpdateProcAttr     = winKernel32.NewProc("UpdateProcThreadAttribute")

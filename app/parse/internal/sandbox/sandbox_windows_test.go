@@ -75,3 +75,16 @@ func TestAppContainerABIAndSID(t *testing.T) {
 		t.Fatal("expected non-zero AppContainer SID")
 	}
 }
+
+func TestLoadSystemDLLRejectsPaths(t *testing.T) {
+	for _, bad := range []string{"", `..\userenv.dll`, `C:\Windows\System32\userenv.dll`, "sub/userenv.dll"} {
+		if _, err := loadSystemDLL(bad); err == nil {
+			t.Fatalf("loadSystemDLL(%q) unexpectedly succeeded", bad)
+		}
+	}
+	for _, dll := range []*lazySystemDLL{kernel32, advapi32, userenv} {
+		if err := dll.Load(); err != nil {
+			t.Fatalf("Load(%s): %v", dll.name, err)
+		}
+	}
+}
