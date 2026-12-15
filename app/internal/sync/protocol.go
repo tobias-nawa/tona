@@ -45,6 +45,9 @@ const (
 	StatusDuplicate    = "duplicate"
 	StatusConflictCopy = "conflict_copy"
 	StatusRejected     = "rejected"
+	// StatusRetry marks a transient server-side failure (I/O error, store unavailable). The server does not record
+	// it in the idempotency table, so a resend with the same op_id is processed again, and clients keep the op.
+	StatusRetry = "retry"
 )
 
 // MaxPushOps caps the number of operations accepted in a single POST /api/sync/push batch.

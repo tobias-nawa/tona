@@ -151,7 +151,7 @@ func (s *api) applyTodoUpsertOp(op syncpkg.PushOp, clientTS string) syncpkg.OpRe
 	}
 	t, err := s.cfg.Todos.ApplySyncUpsert(op.EntityID, payload, clientTS)
 	if err != nil {
-		return rejectedResult(op.OpID, op.EntityID, syncErrText(err))
+		return todoErrResult(op, err)
 	}
 	return appliedTodoResult(op.OpID, t)
 }
@@ -165,7 +165,7 @@ func (s *api) applyTodoPatchOp(op syncpkg.PushOp, clientTS string) syncpkg.OpRes
 	}
 	t, err := s.cfg.Todos.ApplySyncPatch(op.EntityID, payload, clientTS)
 	if err != nil {
-		return rejectedResult(op.OpID, op.EntityID, syncErrText(err))
+		return todoErrResult(op, err)
 	}
 	return appliedTodoResult(op.OpID, t)
 }
@@ -173,7 +173,7 @@ func (s *api) applyTodoPatchOp(op syncpkg.PushOp, clientTS string) syncpkg.OpRes
 func (s *api) applyTodoDeleteOp(op syncpkg.PushOp, clientTS string) syncpkg.OpResult {
 	t, err := s.cfg.Todos.ApplySyncDelete(op.EntityID, clientTS)
 	if err != nil {
-		return rejectedResult(op.OpID, op.EntityID, syncErrText(err))
+		return todoErrResult(op, err)
 	}
 	return appliedTodoResult(op.OpID, t)
 }
@@ -187,7 +187,7 @@ func (s *api) applyTodoReorderOp(op syncpkg.PushOp, clientTS string) syncpkg.OpR
 	}
 	t, err := s.cfg.Todos.ApplySyncReorder(op.EntityID, payload, clientTS)
 	if err != nil {
-		return rejectedResult(op.OpID, op.EntityID, syncErrText(err))
+		return todoErrResult(op, err)
 	}
 	return appliedTodoResult(op.OpID, t)
 }
@@ -224,7 +224,7 @@ func parseNoteSaveOp(op syncpkg.PushOp) (parsedNoteSave, *syncpkg.OpResult) {
 		return parsedNoteSave{}, &res
 	}
 	if notes.HasLocalFrontmatter(text) {
-		res := rejectedResult(op.OpID, notePath, "note is local-only")
+		res := rejectedResult(op.OpID, notePath, msgNoteNotWritable)
 		return parsedNoteSave{}, &res
 	}
 	return parsedNoteSave{
@@ -241,7 +241,7 @@ func noteSaveMatchesBase(baseRev, curRev int64, reqContentRev, curContentRev str
 
 func (s *api) applyNoteSaveOp(store *syncstore.Store, op syncpkg.PushOp, now time.Time) syncpkg.OpResult {
 	if s.cfg.Notes == nil {
-		return rejectedResult(op.OpID, op.EntityID, "notes store unavailable")
+		return retryResult(op.OpID, op.EntityID, "notes store unavailable")
 	}
 	req, rej := parseNoteSaveOp(op)
 	if rej != nil {
@@ -251,22 +251,22 @@ func (s *api) applyNoteSaveOp(store *syncstore.Store, op syncpkg.PushOp, now tim
 	info, isLocal, err := s.cfg.Notes.PageSyncInfo(req.notePath)
 	if errors.Is(err, notes.ErrNotFound) {
 		if s.cfg.Notes.IsLocal(req.notePath) {
-			return rejectedResult(op.OpID, req.notePath, "note is local-only")
+			return rejectedResult(op.OpID, req.notePath, msgNoteNotWritable)
 		}
 		return s.createSyncedNote(store, op.OpID, actor, req.notePath, req.text, now)
 	}
 	if err != nil {
-		return rejectedResult(op.OpID, req.notePath, "could not read note")
+		return noteErrResult(op.OpID, req.notePath, err, "could not read note")
 	}
 	if isLocal {
-		return rejectedResult(op.OpID, req.notePath, "note is local-only")
+		return rejectedResult(op.OpID, req.notePath, msgNoteNotWritable)
 	}
 	curRev, err := s.syncNoteRev(store, syncstore.NoteLiveState{
 		Path: info.Path, ContentHash: info.ContentRev, VersionCount: info.VersionCount,
 		UpdatedAt: info.ModTime.UTC().Format(time.RFC3339),
 	})
 	if err != nil {
-		return rejectedResult(op.OpID, info.Path, "could not read note revision")
+		return retryResult(op.OpID, info.Path, "could not read note revision")
 	}
 	if noteSaveMatchesBase(op.BaseRev, curRev, req.contentRev, info.ContentRev) {
 		saved, saveErr := s.cfg.Notes.SaveAs(actor, info.Path, req.text, info.ContentRev)
@@ -274,7 +274,7 @@ func (s *api) applyNoteSaveOp(store *syncstore.Store, op syncpkg.PushOp, now tim
 			return s.finishSyncedNoteSave(store, op.OpID, saved.Path, now)
 		}
 		if !errors.Is(saveErr, notes.ErrChanged) {
-			return rejectedResult(op.OpID, info.Path, "could not save note")
+			return noteErrResult(op.OpID, info.Path, saveErr, "could not save note")
 		}
 	}
 	return s.saveNoteConflictCopy(store, noteConflictReq{
@@ -295,7 +295,7 @@ type noteConflictReq struct {
 func (s *api) createSyncedNote(store *syncstore.Store, opID string, actor notes.Actor, notePath, text string, now time.Time) syncpkg.OpResult {
 	pg, err := s.cfg.Notes.CreatePathAs(actor, notePath, text)
 	if err != nil {
-		return rejectedResult(opID, notePath, "could not create note")
+		return noteErrResult(opID, notePath, err, "could not create note")
 	}
 	return s.finishSyncedNoteSave(store, opID, pg.Path, now)
 }
@@ -306,7 +306,7 @@ func (s *api) finishSyncedNoteSave(store *syncstore.Store, opID, notePath string
 		return rejectedResult(opID, notePath, "could not read saved note")
 	}
 	if isLocal {
-		return rejectedResult(opID, info.Path, "note is local-only")
+		return rejectedResult(opID, info.Path, msgNoteNotWritable)
 	}
 	rev, err := s.syncNoteRev(store, syncstore.NoteLiveState{
 		Path: info.Path, ContentHash: info.ContentRev, VersionCount: info.VersionCount,
@@ -325,7 +325,7 @@ func (s *api) finishSyncedNoteSave(store *syncstore.Store, opID, notePath string
 
 func (s *api) saveNoteConflictCopy(store *syncstore.Store, req noteConflictReq) syncpkg.OpResult {
 	if notes.HasLocalFrontmatter(req.text) || s.cfg.Notes.IsLocal(req.origPath) {
-		return rejectedResult(req.opID, req.origPath, "note is local-only")
+		return rejectedResult(req.opID, req.origPath, msgNoteNotWritable)
 	}
 	parent := strings.Join(req.segs[:len(req.segs)-1], "/")
 	base := req.segs[len(req.segs)-1]
@@ -336,19 +336,19 @@ func (s *api) saveNoteConflictCopy(store *syncstore.Store, req noteConflictReq) 
 			conflictPath = parent + "/" + name
 		}
 		if s.cfg.Notes.IsLocal(conflictPath) {
-			return rejectedResult(req.opID, req.origPath, "note is local-only")
+			return rejectedResult(req.opID, req.origPath, msgNoteNotWritable)
 		}
 		pg, err := s.cfg.Notes.CreatePathAs(req.actor, conflictPath, req.text)
 		if errors.Is(err, notes.ErrExists) {
 			continue
 		}
 		if err != nil {
-			return rejectedResult(req.opID, req.origPath, "could not create conflict copy")
+			return noteErrResult(req.opID, req.origPath, err, "could not create conflict copy")
 		}
 		info, isLocal, infoErr := s.cfg.Notes.PageSyncInfo(pg.Path)
 		if infoErr == nil {
 			if isLocal {
-				return rejectedResult(req.opID, req.origPath, "note is local-only")
+				return rejectedResult(req.opID, req.origPath, msgNoteNotWritable)
 			}
 			_, _ = s.syncNoteRev(store, syncstore.NoteLiveState{
 				Path: info.Path, ContentHash: info.ContentRev, VersionCount: info.VersionCount,
@@ -363,7 +363,7 @@ func (s *api) saveNoteConflictCopy(store *syncstore.Store, req noteConflictReq) 
 			NoteRev:      req.curRev,
 		}
 	}
-	return rejectedResult(req.opID, req.origPath, "could not allocate conflict copy name")
+	return retryResult(req.opID, req.origPath, "could not allocate conflict copy name")
 }
 
 func extractNoteText(p syncpkg.NoteSavePayload) (string, bool) {
@@ -383,6 +383,44 @@ func appliedTodoResult(opID string, t todos.Todo) syncpkg.OpResult {
 		Status:   syncpkg.StatusApplied,
 		EntityID: t.ID,
 		Todo:     raw,
+	}
+}
+
+// msgNoteNotWritable is the one rejection text for a note path a paired device may not write, local or otherwise,
+// so a push cannot tell a local page from one that cannot be created.
+const msgNoteNotWritable = "note cannot be saved here"
+
+// retryResult answers a transient server-side failure; the idempotency store does not keep it.
+func retryResult(opID, entityID, msg string) syncpkg.OpResult {
+	return syncpkg.OpResult{
+		OpID:     opID,
+		Status:   syncpkg.StatusRetry,
+		EntityID: entityID,
+		Error:    msg,
+	}
+}
+
+// noteErrResult maps a notes store error: rules the store refuses are permanent, anything else (I/O) is transient.
+func noteErrResult(opID, entityID string, err error, transientMsg string) syncpkg.OpResult {
+	switch {
+	case errors.Is(err, notes.ErrInvalid), errors.Is(err, notes.ErrTooLarge):
+		return rejectedResult(opID, entityID, "invalid note text")
+	case errors.Is(err, notes.ErrNotFound), errors.Is(err, notes.ErrExists), errors.Is(err, notes.ErrConflict),
+		errors.Is(err, notes.ErrUnsafe), errors.Is(err, notes.ErrChanged):
+		return rejectedResult(opID, entityID, msgNoteNotWritable)
+	default:
+		return retryResult(opID, entityID, transientMsg)
+	}
+}
+
+// todoErrResult maps a todo store error: refusals are permanent, anything else is transient.
+func todoErrResult(op syncpkg.PushOp, err error) syncpkg.OpResult {
+	switch {
+	case errors.Is(err, todos.ErrNotFound), errors.Is(err, todos.ErrLocalHidden), errors.Is(err, todos.ErrInvalid),
+		errors.Is(err, todos.ErrTooMany), errors.Is(err, todos.ErrExists), errors.Is(err, notes.ErrChanged):
+		return rejectedResult(op.OpID, op.EntityID, syncErrText(err))
+	default:
+		return retryResult(op.OpID, op.EntityID, "could not apply operation")
 	}
 }
 

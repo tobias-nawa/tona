@@ -144,9 +144,43 @@ func (s *api) renameChat(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, m)
 }
 
+// canvasHasHiddenWidget reports whether the chat's canvas holds a widget (live or deleted) that paired devices
+// must not see, so deleting the chat from a paired device would destroy host-only content.
+func (s *api) canvasHasHiddenWidget(chatID string) bool {
+	if s.cfg.Canvas == nil {
+		return false
+	}
+	live, err := s.cfg.Canvas.List(chatID)
+	if err != nil {
+		return true
+	}
+	gone, err := s.cfg.Canvas.Deleted(chatID)
+	if err != nil {
+		return true
+	}
+	return len(s.filterSharedWidgets(live)) != len(live) || len(s.filterSharedWidgets(gone)) != len(gone)
+}
+
+// rejectMixedChatForPaired answers 403 when a paired device would destroy local content by deleting the chat.
+func (s *api) rejectMixedChatForPaired(w http.ResponseWriter, r *http.Request, id string) bool {
+	if !isPairedDeviceRequest(r) {
+		return false
+	}
+	c, err := s.cfg.Chats.Get(id)
+	if err != nil {
+		storeError(w, err)
+		return true
+	}
+	if chatContainsLocal(c, s.cfg.Sources) || s.canvasHasHiddenWidget(id) {
+		writeError(w, http.StatusForbidden, "desktop_only", "Chats containing local content can only be deleted on the host desktop.")
+		return true
+	}
+	return false
+}
+
 func (s *api) deleteChat(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if s.rejectAllLocalChatForPaired(w, r, id) {
+	if s.rejectAllLocalChatForPaired(w, r, id) || s.rejectMixedChatForPaired(w, r, id) {
 		return
 	}
 	if err := s.cfg.Chats.Delete(id); err != nil {

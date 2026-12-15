@@ -109,3 +109,25 @@ func (s *api) rejectPairedLocalSubtree(w http.ResponseWriter, r *http.Request, p
 	}
 	return false
 }
+
+// virtualPageHasSharedChild reports whether a folder page holds at least one page a paired device may see. A folder
+// whose children are all local answers 404, so its existence does not leak.
+func (s *api) virtualPageHasSharedChild(path string) bool {
+	tree, err := s.cfg.Notes.Tree()
+	if err != nil {
+		return false
+	}
+	return nodeHasSharedChild(s.filterSharedNoteTree(tree), path)
+}
+
+func nodeHasSharedChild(nodes []notes.Node, path string) bool {
+	for _, n := range nodes {
+		if strings.EqualFold(n.Path, path) {
+			return len(n.Children) > 0
+		}
+		if nodeHasSharedChild(n.Children, path) {
+			return true
+		}
+	}
+	return false
+}

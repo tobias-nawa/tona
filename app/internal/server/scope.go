@@ -47,10 +47,49 @@ func (s *api) setChatMessageScope(w http.ResponseWriter, r *http.Request) {
 		scopeChatError(w, err)
 		return
 	}
+	if msg.Scope == chats.ScopeLocal {
+		msg = s.localizeMessageAttachments(chatID, idx, msg)
+	}
 	if s.cfg.Knowledge != nil {
 		_ = s.cfg.Knowledge.SyncChat(chatID)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"message": msg, "scope": msg.EffectiveScope()})
+}
+
+// localizeMessageAttachments carries a message's local scope to its attachments and their sources, so an inline
+// image stays out of the shared source list, /media, and the agent tools that a paired device reaches.
+func (s *api) localizeMessageAttachments(chatID string, msgIdx int, msg chats.Message) chats.Message {
+	for i := range msg.Attachments {
+		updated, err := s.cfg.Chats.SetAttachmentScope(chatID, msgIdx, i, chats.ScopeLocal)
+		if err != nil {
+			continue
+		}
+		msg.Attachments[i] = updated
+		s.localizeAttachmentSource(chatID, updated)
+	}
+	return msg
+}
+
+// localizeAttachmentSource makes a chat's source local unless a note or another chat also uses it.
+func (s *api) localizeAttachmentSource(chatID string, att chats.Attachment) {
+	if att.SourceID == "" || s.cfg.Sources == nil {
+		return
+	}
+	src, err := s.cfg.Sources.Get(att.SourceID)
+	if err != nil || !src.VisibleTo(chatID) || src.IsLocal() {
+		return
+	}
+	for _, u := range src.UsedIn {
+		if u.Kind != "chat" || u.Ref != chatID {
+			return
+		}
+	}
+	if _, err := s.cfg.Sources.SetScope(att.SourceID, sources.ScopeLocal, chatID); err != nil {
+		return
+	}
+	if s.cfg.Knowledge != nil {
+		_ = s.cfg.Knowledge.PurgeSourceItem(att.SourceID)
+	}
 }
 
 func (s *api) setChatAttachmentScope(w http.ResponseWriter, chatID string, msgIdx, attIdx int, scope string) {
