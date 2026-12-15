@@ -371,6 +371,10 @@ void test_oracle_multimodal_parity(const TempDir& dir) {
     EXPECT(throws([&] { (void)oracle.prefill_batch({}); }));
     EXPECT(throws([&] { (void)oracle.prefill_batch({IMG_TOK, IMG_TOK}, &vis_coarse); }));
     EXPECT(throws([&] { (void)oracle.prefill_batch({1, 2}, &vis_coarse); }));
+    EXPECT(throws([&] { (void)oracle.step(-1); }));
+    EXPECT(throws([&] { (void)oracle.step(static_cast<int32_t>(VOCAB)); }));
+    EXPECT(throws([&] { (void)oracle.prefill_batch({1, -1}); }));
+    EXPECT(throws([&] { (void)oracle.prefill_batch({1, static_cast<int32_t>(VOCAB)}); }));
 }
 
 void test_mup_scaling_and_variants(const TempDir& dir) {

@@ -78,6 +78,8 @@ Spec tiny_tensors() {
 struct Keys {
     uint32_t interval = 2;
     uint32_t dn_conv = 4;
+    uint32_t expert_count = 4;
+    uint32_t expert_used = 2;
     std::vector<int32_t> sections{1, 1, 0, 0};
 };
 
@@ -120,8 +122,8 @@ std::string write_model(const tona::test::TempDir& dir, const std::string& file,
     w.kv_u32("qwen35moe.rope.dimension_count", 4);
     w.kv_f32("qwen35moe.rope.freq_base", 10000.0f);
     w.kv_arr_i32("qwen35moe.rope.dimension_sections", k.sections);
-    w.kv_u32("qwen35moe.expert_count", 4);
-    w.kv_u32("qwen35moe.expert_used_count", 2);
+    w.kv_u32("qwen35moe.expert_count", k.expert_count);
+    w.kv_u32("qwen35moe.expert_used_count", k.expert_used);
     w.kv_u32("qwen35moe.expert_feed_forward_length", 4);
     w.kv_u32("qwen35moe.expert_shared_feed_forward_length", 4);
     uint64_t off = 0;
@@ -206,6 +208,19 @@ void test_refusals(const tona::test::TempDir& dir) {
     Keys bad_conv;
     bad_conv.dn_conv = 1;
     EXPECT(throws([&] { tona::load_model(write_model(dir, "conv1.gguf", tiny_tensors(), bad_conv)); }));
+
+    Keys zero_used;
+    zero_used.expert_used = 0;
+    EXPECT(throws([&] { tona::load_model(write_model(dir, "zero_used.gguf", tiny_tensors(), zero_used)); }));
+
+    Keys zero_both;
+    zero_both.expert_count = 0;
+    zero_both.expert_used = 0;
+    EXPECT(throws([&] { tona::load_model(write_model(dir, "zero_exps.gguf", tiny_tensors(), zero_both)); }));
+
+    Keys too_many_used;
+    too_many_used.expert_used = 5;
+    EXPECT(throws([&] { tona::load_model(write_model(dir, "many_used.gguf", tiny_tensors(), too_many_used)); }));
 }
 
 bool all_finite(const std::vector<float>& v) {

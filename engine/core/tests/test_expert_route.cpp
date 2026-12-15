@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -173,6 +174,54 @@ void one_case(std::mt19937& rng) {
     }
 }
 
+void test_invalid_shapes() {
+    const std::vector<RouteShape> bad = {
+        {0, 1, 1, kUmax},                         // n_expert == 0
+        {-4, 1, 1, kUmax},                        // n_expert < 0
+        {16, 0, 1, kUmax},                        // n_used == 0
+        {16, -1, 1, kUmax},                       // n_used < 0
+        {8, 9, 1, kUmax},                         // n_used > n_expert
+        {256, 129, 1, kUmax},                     // n_used > kMaxUsed
+        {16, 2, -1, kUmax},                       // nb < 0
+        {16, 2, tona::backend::BMAX + 1, kUmax},  // nb > BMAX
+        {16, 2, 1, -1},                           // umax < 0
+    };
+    for (const RouteShape& s : bad) {
+        bool threw = false;
+        try {
+            const ExpertRoute route(s);
+            (void)route;
+        } catch (const std::invalid_argument&) {
+            threw = true;
+        }
+        EXPECT(threw);
+    }
+    // nb == 0 is valid and does not allocate
+    const ExpertRoute empty(RouteShape{16, 2, 0, kUmax});
+    EXPECT(empty.uni().empty());
+
+    // Out-of-range token indices are rejected
+    ExpertRoute single(RouteShape{8, 2, 1, kUmax});
+    const std::vector<float> logits(8, 0.0f);
+    for (int bad_b : {-1, 1}) {
+        bool threw_mark = false;
+        try {
+            single.mark_first_row(bad_b);
+        } catch (const std::out_of_range&) {
+            threw_mark = true;
+        }
+        EXPECT(threw_mark);
+
+        bool threw_rank = false;
+        try {
+            (void)single.rank_token(bad_b, logits.data(), [](int) { return false; });
+        } catch (const std::out_of_range&) {
+            threw_rank = true;
+        }
+        EXPECT(threw_rank);
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -185,6 +234,7 @@ int main(int argc, char** argv) {
             tona::test::set_env("TONA_OEA_HITS", "0");
         }
         return tona::test::run("test_expert_route", [] {
+            test_invalid_shapes();
             std::mt19937 rng(7);
             for (int i = 0; i < 4000; i++) one_case(rng);
         });

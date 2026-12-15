@@ -49,7 +49,7 @@ void check_assumptions(const Binder& b, Qwen35Hparams& h) {
     b.check(h.dn_k_heads > 0 && h.dn_v_heads % h.dn_k_heads == 0, "DeltaNet: V heads are not a multiple of K heads");
     b.check(h.dn_conv >= 2, "ssm.conv_kernel must be at least 2");
     b.check(h.n_head_kv > 0 && h.n_head % h.n_head_kv == 0, "attention: Q heads are not a multiple of KV heads");
-    b.check(h.n_expert_used <= h.n_expert, "more active than available experts");
+    b.check(h.n_expert_used > 0 && h.n_expert_used <= h.n_expert, "expert_used_count is out of range");
     // The oracle and the kernels rotate with one position for all sections: text only (no image or video positions)
     const auto sections = b.gguf().get_int_array(p + "rope.dimension_sections");
     b.check(sections.size() == h.rope_sections.size(), "rope.dimension_sections: expected 4 values");

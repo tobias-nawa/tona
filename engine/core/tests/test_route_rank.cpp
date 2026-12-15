@@ -115,11 +115,52 @@ void test_unusable() {
     for (float v : p) EXPECT(v == v);
 }
 
+void test_bounds_and_wide() {
+    const std::vector<float> p4 = {0.1f, 0.4f, 0.2f, 0.3f};
+    std::vector<int> idx(6, -99);
+    tona::backend::route_top(p4.data(), 4, 0, idx.data());
+    tona::backend::route_top(p4.data(), 4, -2, idx.data());
+    tona::backend::route_top(p4.data(), 0, 2, idx.data());
+    tona::backend::route_top(p4.data(), -3, 2, idx.data());
+    for (int v : idx) EXPECT(v == -99);
+
+    // k > E ranks all E entries without reading or writing past E
+    tona::backend::route_top(p4.data(), 4, 6, idx.data());
+    EXPECT(idx[0] == 1 && idx[1] == 3 && idx[2] == 2 && idx[3] == 0);
+    EXPECT(idx[4] == -99 && idx[5] == -99);
+
+    // E <= 0 in route_softmax returns 0 without touching output
+    float out_guard = -7.0f;
+    EXPECT(tona::backend::route_softmax(nullptr, 0, &out_guard) == 0 && out_guard == -7.0f);
+    EXPECT(tona::backend::route_softmax(nullptr, -5, &out_guard) == 0 && out_guard == -7.0f);
+
+    // E > 512 with NaN and +inf uses the heap fallback cleanly (no stack buffer overflow)
+    constexpr int kWide = 600;
+    std::vector<float> r(kWide, 0.0f);
+    for (int e = 0; e < kWide; e++) r[e] = static_cast<float>(e % 17) * 0.25f;
+    r[10] = std::nanf("");
+    r[550] = INFINITY;
+    r[599] = std::nanf("");
+    std::vector<float> p(kWide, -1.0f);
+    std::vector<int> top(4, -1);
+    EXPECT(tona::backend::route_softmax(r.data(), kWide, p.data()) == 3);
+    for (float v : p) EXPECT(v == v);
+    EXPECT(p[10] == 0.0f && p[599] == 0.0f);
+    tona::backend::route_top(p.data(), kWide, 4, top.data());
+    EXPECT(top[0] == 550);
+
+    // All-NaN wide row becomes uniform
+    const std::vector<float> all_nan(kWide, std::nanf(""));
+    EXPECT(tona::backend::route_softmax(all_nan.data(), kWide, p.data()) == kWide);
+    for (float v : p) EXPECT(v == 1.0f / static_cast<float>(kWide));
+}
+
 }  // namespace
 
 int main() {
     return tona::test::guard("route_rank", [&] {
         test_unusable();
+        test_bounds_and_wide();
         test_random();
         test_ties();
         test_extremes();

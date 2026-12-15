@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <vector>
 
 #include "models/nemotron_h/route_policy.h"
 
@@ -17,13 +18,20 @@ namespace tona::backend {
 // below keeps a strict total order (partial_sort on NaN is undefined). A row without any usable logit becomes
 // uniform. For rows of finite logits (and -inf) the result is the same bits as the plain softmax.
 inline int route_softmax(const float* r, int E, float* p) {
-    constexpr int kMax = 512;  // E <= 512 as in op_route
-    float clean[kMax];
+    if (E <= 0) return 0;
+    constexpr int kMax = 512;  // fast stack buffer for E <= 512 as in op_route
+    float stack_clean[kMax];
+    std::vector<float> heap_clean;
     int bad = 0;
     for (int e = 0; e < E; e++) bad += !(r[e] == r[e]) || r[e] == INFINITY;
     if (bad > 0) {
-        for (int e = 0; e < E; e++) clean[e] = r[e] != r[e] ? -INFINITY : std::min(r[e], FLT_MAX);
-        r = clean;
+        float* dst = stack_clean;
+        if (E > kMax) {
+            heap_clean.resize(static_cast<size_t>(E));
+            dst = heap_clean.data();
+        }
+        for (int e = 0; e < E; e++) dst[e] = r[e] != r[e] ? -INFINITY : std::min(r[e], FLT_MAX);
+        r = dst;
     }
     const float mx = *std::max_element(r, r + E);
     if (mx == -INFINITY) {  // all -inf: nothing to rank by
@@ -62,9 +70,11 @@ inline int route_sigmoid_raw(const float* r, const float* bias, int E, float* sc
 
 // The k best experts by p, descending; on a tie the smaller index first (the order partial_sort gave with that
 // comparison, which is a strict total order, so the result is the same). One pass over p: an expert enters only when
-// it beats the current k-th, which most do not; k >= 1. idx[k..E) is not written. p must not contain NaN (route_softmax
-// guarantees that).
+// it beats the current k-th, which most do not. k <= 0 or E <= 0 is a no-op; k is clamped to E. idx[k..E) is not
+// written. p must not contain NaN (route_softmax guarantees that).
 inline void route_top(const float* p, int E, int k, int* idx) {
+    if (k <= 0 || E <= 0) return;
+    k = std::min(k, E);
     int n = 0;
     for (int e = 0; e < E; e++) {
         const float v = p[e];
