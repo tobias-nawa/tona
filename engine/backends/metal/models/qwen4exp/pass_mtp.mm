@@ -9,6 +9,7 @@
 
 #include "backends/metal/kernels/params.h"
 #include "backends/metal/models/qwen4exp/pass.h"
+#include "backends/metal/models/qwen4exp/shape_check.h"
 
 namespace tona::metal {
 
@@ -19,9 +20,8 @@ MTLSize n1(uint64_t n) { return MTLSizeMake(n, 1, 1); }
 }  // namespace
 
 void Pass::mtp_init(const MtpHead& m) {
+    check_qwen4exp_mtp_shapes(h_, {m.n_expert, m.n_used, m.rope_base});
     const uint64_t hcd = (uint64_t)h_.n_hc * h_.d * std::max(BMAX, mtp_part());
-    if (m.n_used != h_.n_expert_used) throw std::runtime_error("Metal: the MTP head routes to another expert count");
-    if (m.rope_base != h_.rope_base) throw std::runtime_error("Metal: the MTP head has another RoPE base");
     mb_.e = dev_.floats(hcd);
     mb_.hin = dev_.floats(hcd);
     mb_.x = dev_.floats(2 * hcd);

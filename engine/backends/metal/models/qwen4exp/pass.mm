@@ -11,6 +11,7 @@
 #include "backends/metal/guards.h"
 #include "backends/metal/host_math.h"
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/models/qwen4exp/shape_check.h"
 #include "models/qwen4exp/ple_prefetch.h"
 
 namespace tona::metal {
@@ -20,31 +21,24 @@ namespace {
 MTLSize n1(uint64_t n) { return MTLSizeMake(n, 1, 1); }
 uint64_t ceil_div(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
 
-void check_shapes(const Hparams& h) {
-    if (h.dn_head_dim != 128) throw std::runtime_error("Metal: DeltaNet head dim must be 128");
-    if (h.n_expert > 1024) throw std::runtime_error("Metal: more than 1024 experts");
-    if (h.idx_dim > 512 || h.rope_dims > h.idx_dim) throw std::runtime_error("Metal: indexer dim above 512");
-    if ((uint64_t)h.ple_heads * h.ple_dim > h.d) throw std::runtime_error("Metal: n-gram embedding wider than d");
-}
-
 }  // namespace
 
 Pass::Pass(Device& dev, Weights& w, const Qwen4ExpModel& m, const MtpHead* mtp, int64_t max_ctx, int cap)
     : dev_(dev), w_(w), m_(m), h_(m.hp()), mtp_(mtp), max_ctx_(max_ctx), cap_(std::max(cap, BMAX)) {
     const Hparams& h = h_;
-    check_shapes(h);
+    check_qwen4exp_shapes(h);
+    if (mtp) check_qwen4exp_mtp_shapes(h, {mtp->n_expert, mtp->n_used, mtp->rope_base});
     ple_ = w.mat(m.ple_embd());
     const uint64_t d = h.d, hc = h.n_hc, vd = h.dn_v_dim(), ch = 2 * (uint64_t)h.dn_k_dim() + vd;
     const uint64_t nq = (uint64_t)h.n_head * h.head_dim, used = h.n_expert_used;
     cell_cap_ = h.idx_top_k / h.idx_block * h.idx_block + h.idx_block;
     pool_cap_ = (uint32_t)ceil_div(max_ctx / h.idx_block + 1, 32) * 32;
-    if (cell_cap_ > ATTN_MAX_CELLS) throw std::runtime_error("Metal: more indexer cells than attend_part() holds");
-    if (h.head_dim % 128) throw std::runtime_error("Metal: attend_part needs head_dim a multiple of 128");
     attn_part_ = dev.floats((uint64_t)h.n_head * ATTN_PARTS * (h.head_dim + 2));
     // Default 2: 27 to 28 tok/s against 23 without and 24 with =1 (2026-11-15-mac-coder-arena.md); 0 turns it off
     const int64_t ahead = w.arena() ? env::integer("TONA_METAL_ARENA_AHEAD", 2) : 0;
     if (ahead > 0) {
-        ahead_k_ = (uint32_t)std::clamp<int64_t>(env::integer("TONA_METAL_ARENA_AHEAD_K", (int64_t)used), 1, 32);
+        const int64_t max_ahead = std::min<int64_t>(32, h.n_expert);
+        ahead_k_ = (uint32_t)std::clamp<int64_t>(env::integer("TONA_METAL_ARENA_AHEAD_K", (int64_t)used), 1, max_ahead);
         ahead_logits_ = dev.floats((uint64_t)BMAX * h.n_expert), ahead_ids_ = dev.floats((uint64_t)BMAX * ahead_k_);
         ahead_ew_ = dev.floats((uint64_t)BMAX * ahead_k_), ahead_nan_ = dev.floats(1);
         if (ahead == 2)

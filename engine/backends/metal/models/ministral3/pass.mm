@@ -9,6 +9,7 @@
 
 #include "backends/metal/guards.h"
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/models/ministral3/shape_check.h"
 #include "backends/metal/switches.h"
 #include "base/env.h"
 
@@ -24,14 +25,6 @@ bool can_fuse_qkv(bool gemm, int nb, const Mat& mq, const Mat& mk) {
            mk.rows % 16 == 0 && mq.k % 256 == 0;
 }
 
-void check_shapes(const Mistral3Hparams& h) {
-    if (h.head_dim != 128) throw std::runtime_error("Metal: mistral3 attention needs head dim 128");
-    if (h.n_head % h.n_head_kv != 0) throw std::runtime_error("Metal: Q heads not a multiple of KV heads");
-    if (h.n_head / h.n_head_kv > 32) throw std::runtime_error("Metal: mistral3 GQA group exceeds 32 simdgroups");
-    if (h.n_rot == 0 || h.n_rot > h.head_dim || h.n_rot % 2 != 0)
-        throw std::runtime_error("Metal: mistral3 invalid RoPE dimension count");
-}
-
 }  // namespace
 
 Pass::Pass(Device& dev, Weights& w, const Mistral3Model& m, int64_t max_ctx, int cap)
@@ -44,10 +37,10 @@ Pass::Pass(Device& dev, Weights& w, const Mistral3Model& m, int64_t max_ctx, int
       kv_fp16_(env::integer("TONA_METAL_KV_FP16", 1) != 0),
       attn_multi_(attn_multi_from_env()),
       attn_mb_(attn_mb_from_env(4, 4)),
-      attn_sizer_(attn_slice_from_env()),
-      inv_freq_(h_.yarn_inv_freqs()) {
+      attn_sizer_(attn_slice_from_env()) {
     const Mistral3Hparams& h = h_;
     check_shapes(h);
+    inv_freq_ = h_.yarn_inv_freqs();
     mvc_ = {false, mma_from_env(), mma_tokens_from_env(), mv5_from_env(), mvg_split_from_env(), h.vocab, 1};
 
     const uint64_t d = h.d, nq = (uint64_t)h.n_head * h.head_dim, nkv = (uint64_t)h.n_head_kv * h.head_dim;

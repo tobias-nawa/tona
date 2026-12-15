@@ -8,6 +8,7 @@
 #include <string>
 
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/models/granite_docling/shape_check.h"
 #include "backends/metal/switches.h"
 #include "base/env.h"
 #include "gguf/quant.h"
@@ -18,17 +19,6 @@ namespace {
 
 MTLSize n1(uint64_t n) { return MTLSizeMake(n, 1, 1); }
 uint64_t ceil_div(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
-
-void check_shapes(const GraniteDoclingHparams& h) {
-    if (h.head_dim < 2 || h.head_dim % 2 != 0 || h.head_dim > 256)
-        throw std::runtime_error("Metal (granite_docling): head_dim must be even and <= 256");
-    if (h.n_head % h.n_head_kv != 0)
-        throw std::runtime_error("Metal (granite_docling): Q heads not a multiple of KV heads");
-    if (h.n_head / h.n_head_kv > 32)
-        throw std::runtime_error("Metal (granite_docling): GQA group exceeds 32 simdgroups");
-    if (h.n_rot == 0 || h.n_rot > h.head_dim || h.n_rot % 2 != 0)
-        throw std::runtime_error("Metal (granite_docling): invalid RoPE dimension count");
-}
 
 bool has_virtual_tokens(const int32_t* tokens, int nb) {
     for (int t = 0; t < nb; ++t) {
@@ -52,9 +42,9 @@ Pass::Pass(Device& dev, Weights& w, const GraniteDoclingModel& m, int64_t max_ct
       kv_fp16_(env::integer("TONA_METAL_KV_FP16", 1) != 0),
       attn_multi_(attn_multi_from_env()),
       attn_mb_(attn_mb_from_env(4, 4)),
-      attn_sizer_(attn_slice_from_env()),
-      inv_freq_(gd_build_inv_freq(h_.n_rot, h_.rope_base)) {
+      attn_sizer_(attn_slice_from_env()) {
     check_shapes(h_);
+    inv_freq_ = gd_build_inv_freq(h_.n_rot, h_.rope_base);
     mvc_ = {false, mma_from_env(), mma_tokens_from_env(), mv5_from_env(), mvg_split_from_env(), h_.vocab, 1};
 
     const uint64_t d = h_.d;

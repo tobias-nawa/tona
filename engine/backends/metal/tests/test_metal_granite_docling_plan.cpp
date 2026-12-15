@@ -335,7 +335,7 @@ void test_metal_dspark_shapes() {
 
     DsparkShape base{};
     base.n_layer = 3, base.n_targets = 4, base.d = 2304, base.target_d = 2304, base.ff = 4608;
-    base.nh = 24, base.nkv = 8, base.hd = 128, base.rank = 128;
+    base.nh = 24, base.nkv = 8, base.hd = 128, base.swa = 1024, base.rank = 128;
     base.markov_w1_rows = 201024, base.markov_w1_type = tona::metal::ink::kGgmlTypeBf16, base.vocab_real = 200058;
     check_dspark_shapes(base);
 
@@ -384,6 +384,11 @@ void test_metal_dspark_shapes() {
     s = base;
     s.hd = 258;
     EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+    for (int64_t bad_swa : {int64_t{0}, int64_t{-1}, tona::metal::ink::kDsparkMaxSwa + 1}) {
+        s = base;
+        s.swa = bad_swa;
+        EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+    }
     s = base;
     s.rank = 0;
     EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));

@@ -9,6 +9,7 @@
 #include "backends/metal/guards.h"
 #include "backends/metal/host_math.h"
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/models/kolibri1/shape_check.h"
 #include "backends/metal/switches.h"
 
 namespace tona::metal::kol {
@@ -17,14 +18,6 @@ namespace {
 
 MTLSize n1(uint64_t n) { return MTLSizeMake(n, 1, 1); }
 uint64_t ceil_div(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
-
-void check_shapes(const Kolibri1Hparams& h) {
-    if (h.head_dim != 128) throw std::runtime_error("Metal: kolibri1 attention needs head dim 128");
-    if (h.n_expert > 1024) throw std::runtime_error("Metal: kolibri1 supports at most 1024 experts");
-    if (h.n_head_kv == 0 || h.n_head % h.n_head_kv != 0)
-        throw std::runtime_error("Metal: Q heads not a multiple of KV heads");
-    if (h.n_head / h.n_head_kv > 16) throw std::runtime_error("Metal: kolibri1 GQA group exceeds 16 rows");
-}
 
 }  // namespace
 

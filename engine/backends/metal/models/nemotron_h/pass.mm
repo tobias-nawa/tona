@@ -7,6 +7,7 @@
 
 #include "backends/metal/guards.h"
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/models/nemotron_h/shape_check.h"
 #include "backends/metal/switches.h"
 
 namespace tona::metal::nh {
@@ -16,28 +17,11 @@ namespace {
 MTLSize n1(uint64_t n) { return MTLSizeMake(n, 1, 1); }
 uint64_t ceil_div(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
 
-// The shapes the kernels of mamba2.metal hold: a lane per 4 of 128 state values and of 128 head dimensions, a conv
-// window of at most 3 inputs, a router of at most 1024 experts
-void check_shapes(const NemotronHMoeModel& m) {
-    const NemotronHparams& h = m.hp();
-    if (h.ssm_state != 128) throw std::runtime_error("Metal: Mamba-2 state size must be 128");
-    if (h.ssm_conv < 2 || h.ssm_conv > 4) throw std::runtime_error("Metal: Mamba-2 conv kernel must be 2 to 4");
-    if (h.ssm_head_dim() % 8 || h.ssm_heads % h.ssm_groups) throw std::runtime_error("Metal: Mamba-2 head shape");
-    if (h.head_dim != 128) throw std::runtime_error("Metal: nemotron_h attention needs head dim 128");
-    if (h.latent == 0) throw std::runtime_error("Metal: nemotron_h without a latent MoE");
-    for (const NemotronLayer& L : m.layers()) {
-        if (L.kind == BoltBlockKind::Attention && (L.n_kv == 0 || h.n_head % L.n_kv))
-            throw std::runtime_error("Metal: Q heads not a multiple of the KV heads");
-        if (L.kind == BoltBlockKind::Moe && L.n_expert > 1024)
-            throw std::runtime_error("Metal: more than 1024 experts");
-    }
-}
-
 }  // namespace
 
 Pass::Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx, int cap)
     : dev_(dev), w_(w), m_(m), h_(m.hp()), max_ctx_(max_ctx), cap_(std::max(cap, BMAX)) {
-    check_shapes(m);
+    check_shapes(m.hp(), m.layers());
     const NemotronHparams& h = h_;
     const Mamba2Dims D = h.mamba2();
     in_dim_ = (uint32_t)D.in_proj_dim(), conv_dim_ = (uint32_t)D.conv_dim();

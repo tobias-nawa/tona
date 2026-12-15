@@ -23,6 +23,7 @@ option(TONA_BACKEND_METAL "Metal backend for Apple silicon (engine/backends/meta
 tona_unit_test(metal_arena_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_arena_plan.cpp LIBS tona_model)
 tona_unit_test(metal_granite_docling_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_granite_docling_plan.cpp LIBS tona_model)
 tona_unit_test(metal_guards SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_guards.cpp)
+tona_unit_test(metal_shape_checks SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_shape_checks.cpp LIBS tona_model)
 if(APPLE AND TONA_BACKEND_METAL)
     add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/metal)
 endif()

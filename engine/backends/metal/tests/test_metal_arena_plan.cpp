@@ -273,6 +273,7 @@ void test_metal_dflash_hparams_validation(const TempDir& dir) {
     bad_df("df_nkv_rem.gguf", [](DraftMeta& m) { m.n_head = 3, m.n_kv = 2; });
     bad_df("df_gqa33.gguf", [](DraftMeta& m) { m.n_head = 33, m.n_kv = 1; });
     bad_df("df_hd0.gguf", [](DraftMeta& m) { m.hd = 0; });
+    bad_df("df_hd3.gguf", [](DraftMeta& m) { m.hd = 3; });
     bad_df("df_hd64.gguf", [](DraftMeta& m) { m.hd = 64; });
     bad_df("df_bs0.gguf", [](DraftMeta& m) { m.block_size = 0; });
     bad_df("df_bs1.gguf", [](DraftMeta& m) { m.block_size = 1; });
