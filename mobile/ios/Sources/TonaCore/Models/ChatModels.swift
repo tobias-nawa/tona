@@ -367,4 +367,16 @@ public enum ChatSelectionPolicy: Sendable {
         }
         return !hasCachedDetail
     }
+
+    /// Returns true when a non-streaming active chat still appears in the synced list
+    /// but its cached detail/widgets were invalidated by a sync delta and must be refreshed.
+    public static func shouldRefreshInvalidatedActiveChatAfterSync(
+        activeChatID: String?,
+        cachedChats: [ChatMeta],
+        hasCachedDetail: Bool,
+        isStreaming: Bool
+    ) -> Bool {
+        guard let activeChatID, !isStreaming else { return false }
+        return cachedChats.contains(where: { $0.id == activeChatID }) && !hasCachedDetail
+    }
 }

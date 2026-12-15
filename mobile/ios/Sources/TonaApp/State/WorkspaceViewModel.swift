@@ -25,7 +25,7 @@ public final class WorkspaceViewModel: ObservableObject {
 
     private var client: TonaClientProtocol
     private let offlineStore: OfflineWorkspaceStore
-    private let syncEngine: SyncEngine
+    internal let syncEngine: SyncEngine
     private let isSessionActive: @MainActor () -> Bool
     private var searchTask: Task<Void, Never>?
     private var sessionGeneration: UInt64 = 0
@@ -104,98 +104,6 @@ public final class WorkspaceViewModel: ObservableObject {
         todos = cached.todos
         todoCounts = cached.counts
         todoLists = cached.lists
-    }
-
-    public func addTodo(raw: String, expectedSessionGeneration: UInt64? = nil) async {
-        guard canMutate(expectedSessionGeneration: expectedSessionGeneration) else { return }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let gen = sessionGeneration
-        let bucket = todoFilter == .upcoming ? "week" : "today"
-        do {
-            _ = try await syncEngine.createTodo(title: trimmed, dueBucket: bucket, listName: nil)
-            guard sessionGeneration == gen else { return }
-            await loadTodos()
-        } catch {
-            guard sessionGeneration == gen else { return }
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    public func toggleTodo(_ item: TodoItem, expectedSessionGeneration: UInt64? = nil) async {
-        guard canMutate(expectedSessionGeneration: expectedSessionGeneration) else { return }
-        let gen = sessionGeneration
-        do {
-            _ = try await syncEngine.toggleTodo(id: item.id)
-            guard sessionGeneration == gen else { return }
-            await loadTodos()
-        } catch {
-            guard sessionGeneration == gen else { return }
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    public func updateTodo(
-        id: String,
-        request: TodoUpdateRequest,
-        expectedSessionGeneration: UInt64? = nil
-    ) async -> TodoItem? {
-        guard canMutate(expectedSessionGeneration: expectedSessionGeneration) else { return nil }
-        let gen = sessionGeneration
-        do {
-            let updated = try await syncEngine.updateTodo(id: id, request: request)
-            guard sessionGeneration == gen else { return nil }
-            await loadTodos()
-            return updated
-        } catch {
-            guard sessionGeneration == gen else { return nil }
-            errorMessage = error.localizedDescription
-            return nil
-        }
-    }
-
-    public func deleteTodo(id: String, expectedSessionGeneration: UInt64? = nil) async {
-        guard canMutate(expectedSessionGeneration: expectedSessionGeneration) else { return }
-        let gen = sessionGeneration
-        do {
-            try await syncEngine.deleteTodo(id: id)
-            guard sessionGeneration == gen else { return }
-            await loadTodos()
-        } catch {
-            guard sessionGeneration == gen else { return }
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    public func reorderTodo(
-        id: String,
-        beforeID: String?,
-        afterID: String?,
-        expectedSessionGeneration: UInt64? = nil
-    ) async {
-        guard canMutate(expectedSessionGeneration: expectedSessionGeneration) else { return }
-        let gen = sessionGeneration
-        do {
-            _ = try await syncEngine.reorderTodo(id: id, beforeID: beforeID, afterID: afterID)
-            guard sessionGeneration == gen else { return }
-            await loadTodos()
-        } catch {
-            guard sessionGeneration == gen else { return }
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    public func moveTodo(in list: [TodoItem], fromIndex: Int, toIndex: Int) async {
-        guard fromIndex >= 0, fromIndex < list.count, toIndex >= 0, toIndex < list.count, fromIndex != toIndex else {
-            return
-        }
-        let moving = list[fromIndex]
-        var remaining = list
-        remaining.remove(at: fromIndex)
-        let insertionIndex = min(toIndex, remaining.count)
-        let beforeID = insertionIndex > 0 ? remaining[insertionIndex - 1].id : nil
-        let afterID = insertionIndex < remaining.count ? remaining[insertionIndex].id : nil
-        await reorderTodo(id: moving.id, beforeID: beforeID, afterID: afterID)
     }
 
     public func loadDocuments(isOnline: Bool = false, isDemoMode: Bool = false) async {
@@ -477,13 +385,21 @@ public final class WorkspaceViewModel: ObservableObject {
             searchHits = []
             return
         }
-        if isOnline, let remoteHits = try? await client.search(query: trimmed, limit: 6) {
-            guard !Task.isCancelled, sessionGeneration == gen, searchQuery == query else { return }
-            let filteredHits = remoteHits.filter { Self.supportedSearchKinds.contains($0.kind) }
-                .filter { !$0.isLocalScope }
-            if !filteredHits.isEmpty {
+        if isOnline {
+            do {
+                let remoteHits = try await client.search(query: trimmed, limit: 6)
+                guard !Task.isCancelled, sessionGeneration == gen, searchQuery == query else { return }
+                let filteredHits = remoteHits.filter { Self.supportedSearchKinds.contains($0.kind) }
+                    .filter { !$0.isLocalScope }
                 searchHits = filteredHits
                 return
+            } catch is CancellationError {
+                return
+            } catch let urlError as URLError where urlError.code == .cancelled {
+                return
+            } catch {
+                guard !Task.isCancelled, sessionGeneration == gen, searchQuery == query else { return }
+                // Fall back to offline search only when the remote request fails.
             }
         }
         guard !Task.isCancelled, sessionGeneration == gen, searchQuery == query else { return }
