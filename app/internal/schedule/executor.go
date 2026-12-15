@@ -126,7 +126,7 @@ func (r *jobRunState) loop(ctx context.Context) (summary, status, resultRef stri
 	var final strings.Builder
 	calls := 0
 	for step := 0; step < jobMaxSteps; step++ {
-		stream, err := r.exec.Engine.ChatTools(ctx, convo, tools)
+		stream, err := r.exec.Engine.ChatModel(ctx, r.job.Model, convo, tools)
 		if err != nil {
 			return "Engine error: " + err.Error(), "error", r.lastNotePath
 		}
