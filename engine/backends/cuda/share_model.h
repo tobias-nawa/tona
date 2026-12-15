@@ -110,6 +110,7 @@ double robust_median(Sample&& sample, int k = 5, int retries = 4, double factor 
     };
     sample();
     std::vector<double> v;
+    v.reserve(static_cast<size_t>(k));
     for (int i = 0; i < k; ++i) v.push_back(sample());
     for (int r = 0; r < retries; ++r) {
         const double m = median(v);
@@ -149,6 +150,20 @@ inline int choose_keep(int setting, const ShareModel& m, int n, double t = 1, in
     if (setting >= 0 || setting == -1) return setting;
     if (m.cheap_cpu_call()) return -1;
     return m.valid ? m.keep_for(n, t, nb) : 0;
+}
+
+// Wraps a synthetic calibration expert index into [0, n_expert) so startup share calibration stays in bounds on
+// models with fewer than 4 experts.
+inline int calibration_expert_index(int i, size_t n_expert) {
+    return n_expert > 0 ? static_cast<int>(static_cast<size_t>(i) % n_expert) : 0;
+}
+
+// Populates `cpu_exps` for a calibration call of `n` synthetic experts, wrapping indices modulo `n_expert`.
+inline void fill_calibration_experts(std::vector<int>& cpu_exps, int n, size_t n_expert) {
+    cpu_exps.clear();
+    if (n <= 0 || n_expert == 0) return;
+    cpu_exps.reserve(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) cpu_exps.push_back(calibration_expert_index(i, n_expert));
 }
 
 }  // namespace tona::cuda

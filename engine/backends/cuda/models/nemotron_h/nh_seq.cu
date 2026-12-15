@@ -359,9 +359,9 @@ void NhOffloadEngine::calibrate_share() {
         },
         [&](int n, int nb, int t) {
             LayerWorkPlan lp;
-            for (int i = 0; i < n; ++i) lp.cpu_exps.push_back(i);
-            lp.n_cpu_exps = n;
-            calibration_weights(lp, n, nb, t);
+            fill_calibration_experts(lp.cpu_exps, n, n_exp);
+            lp.n_cpu_exps = static_cast<int>(lp.cpu_exps.size());
+            calibration_weights(lp, lp.n_cpu_exps, nb, t);
             run_cpu_misses(0, nb, lp);
         },
         cst);

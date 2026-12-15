@@ -8,6 +8,7 @@
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "backends/cuda/plan.h"
+#include "backends/cuda/tests/test_cuda_nh_draft_plan.h"
 #include "testing/test_support.h"
 
 namespace tona::cuda::test_plan_nh {
@@ -116,6 +117,7 @@ inline void test_nh_plan() {
     EXPECT(pp.dflash_pass[4] < 2.0 * pp.dflash_pass[1]);
     for (int i = 1; i < tona::backend::BMAX; ++i) EXPECT(pp.dflash_pass[i + 1] > pp.dflash_pass[i]);
     EXPECT(cuda_pass_costs_nemotron_h(427.0, false, false).dflash_gate);
+    test_nh_draft_plan::run_all();
 }
 
 inline void test_resident_never_borrows(const tona::Qwen35Hparams& ohp, const tona::Hparams& q4hp) {
