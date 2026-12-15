@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "backends/hip/kernels/matvec/matvec_types.h"
+
 namespace tona::gpu {
 
 bool matvec_supported(uint32_t type);
@@ -29,8 +31,10 @@ struct Q8Vec {
     int8_t* q;     // [n], 16-byte aligned
     Q8Meta* meta;  // [n / 32]
 };
-// n a multiple of 32
+// n a positive multiple of 32 (see quantize_q8_len_supported)
 void quantize_q8(const float* x, int64_t n, Q8Vec out, hipStream_t stream = nullptr);
+// Megakernel Q8 type set (includes ExtraQuants); standalone callers use matvec_q8_direct_supported /
+// matvec_q8_batch_supported from matvec_types.h.
 bool matvec_q8_supported(uint32_t type);
 
 // One matvec: rows rows of in elements in the ggml format type (w, rows packed one after the other), x: [in] float

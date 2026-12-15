@@ -52,26 +52,27 @@ void Forward::run_narrow_legacy(int64_t cur_pos, bool want_logits, const std::ve
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         const LayerWeights& L = layers_[l];
         launch_rmsnorm({x_.get(), L.attn_norm, xn_.get(), nullptr, d, 1, h_.rms_eps}, st_.get());
-        quantize_q8(xn_.get(), d, {xq_buf_.get(), xq_meta_.get()}, st_.get());
-        mv(L.q, xn_.get(), q_.get(), true);
-        mv(L.k, xn_.get(), k_.get(), true);
-        mv(L.v, xn_.get(), v_.get(), true);
+        const bool q8_a = maybe_quantize_q8(xn_.get(), d, {xq_buf_.get(), xq_meta_.get()}, st_.get());
+        mv(L.q, xn_.get(), q_.get(), q8_a);
+        mv(L.k, xn_.get(), k_.get(), q8_a);
+        mv(L.v, xn_.get(), v_.get(), q8_a);
         launch_rope_kv(
             {q_.get(), k_.get(), v_.get(), kc_[l], vc_[l], inv_freq_dev_.get(), nh, nkv, hd, (int)h_.n_rot, 1, cur_pos},
             st_.get());
         launch_attn_decode({q_.get(), kc_[l], vc_[l], part_o_.get(), part_m_.get(), part_s_.get(), attn_o_.get(),
                             nullptr, nh, nkv, hd, 1, splits, cur_pos, sc_.attention},
                            st_.get());
-        quantize_q8(attn_o_.get(), (int64_t)nh * hd, {xq_buf_.get(), xq_meta_.get()}, st_.get());
-        mv(L.o, attn_o_.get(), xn_.get(), true);
+        const bool q8_o =
+            maybe_quantize_q8(attn_o_.get(), (int64_t)nh * hd, {xq_buf_.get(), xq_meta_.get()}, st_.get());
+        mv(L.o, attn_o_.get(), xn_.get(), q8_o);
         launch_scaled_add(x_.get(), xn_.get(), sc_.residual, d, st_.get());
         launch_rmsnorm({x_.get(), L.ffn_norm, xn_.get(), nullptr, d, 1, h_.rms_eps}, st_.get());
-        quantize_q8(xn_.get(), d, {xq_buf_.get(), xq_meta_.get()}, st_.get());
-        mv(L.gate, xn_.get(), g_.get(), true);
-        mv(L.up, xn_.get(), u_.get(), true);
+        const bool q8_f = maybe_quantize_q8(xn_.get(), d, {xq_buf_.get(), xq_meta_.get()}, st_.get());
+        mv(L.gate, xn_.get(), g_.get(), q8_f);
+        mv(L.up, xn_.get(), u_.get(), q8_f);
         launch_swiglu(g_.get(), u_.get(), act_.get(), nullptr, ff, st_.get());
-        quantize_q8(act_.get(), ff, {xq_buf_.get(), xq_meta_.get()}, st_.get());
-        mv(L.down, act_.get(), xn_.get(), true);
+        const bool q8_d = maybe_quantize_q8(act_.get(), ff, {xq_buf_.get(), xq_meta_.get()}, st_.get());
+        mv(L.down, act_.get(), xn_.get(), q8_d);
         launch_scaled_add(x_.get(), xn_.get(), sc_.residual, d, st_.get());
         if (ds_host && l < ds_host->size() && (*ds_host)[l] != nullptr) {
             HIPCHECK(
@@ -81,8 +82,8 @@ void Forward::run_narrow_legacy(int64_t cur_pos, bool want_logits, const std::ve
     }
     if (want_logits) {
         launch_rmsnorm({x_.get(), out_norm_, xn_.get(), nullptr, d, 1, h_.rms_eps}, st_.get());
-        quantize_q8(xn_.get(), d, {xq_buf_.get(), xq_meta_.get()}, st_.get());
-        mv(lm_head_, xn_.get(), logits_.get(), true);
+        const bool q8_lm = maybe_quantize_q8(xn_.get(), d, {xq_buf_.get(), xq_meta_.get()}, st_.get());
+        mv(lm_head_, xn_.get(), logits_.get(), q8_lm);
         if (sc_.inv_logits != 1.0f) launch_scale(logits_.get(), sc_.inv_logits, h_.vocab, st_.get());
     }
 }

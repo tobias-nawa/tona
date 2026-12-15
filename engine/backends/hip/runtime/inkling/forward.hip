@@ -21,7 +21,6 @@ namespace tona::gpu::inkling {
 namespace {
 
 constexpr int kRingLimit = 12;  // block states the depth attention can hold (the loop pushes 4 at most)
-constexpr uint32_t kGemmTypes[] = {16, 17, 19};  // IQ2_XXS, IQ2_XS, IQ1_S: no standalone matvec, the GEMM at width 1
 
 size_t max_gemm_in(const Inkling2Hparams& h) {
     return std::max<size_t>({2 * (size_t)h.d, (size_t)h.n_head * h.head_dim, (size_t)h.expert_ff, (size_t)h.gate_rank});
@@ -32,8 +31,9 @@ const Inkling2Hparams& validated_hp(const Inkling2LoopModel& m) {
     return m.hp();
 }
 
-bool gemm_type(uint32_t type) {
-    return std::find(std::begin(kGemmTypes), std::end(kGemmTypes), type) != std::end(kGemmTypes);
+bool can_q8_batch(const DevMat& m, int t, int64_t max_in) {
+    return t <= Forward::kVerify && quantize_q8_len_supported(m.in) && matvec_q8_batch_supported(m.type) &&
+           m.in <= max_in;
 }
 
 }  // namespace
@@ -225,9 +225,9 @@ void Forward::draft(int m, int32_t last_tok, const float* anchor_emb, int nb, st
     dspark_->draft({last_tok, anchor_emb_dev_, pos_, nb, &w_.output}, tokens, probs, st_);
 }
 
-// Matvec of the decode path (one token); IQ2_XXS, IQ2_XS and IQ1_S go through the GEMM at width 1
+// Matvec of the decode path (one token); formats without standalone float matvec go through the GEMM at width 1
 void Forward::mv(const DevMat& m, const float* x, float* y) {
-    if (!gemm_type(m.type)) {
+    if (matvec_float_supported(m.type)) {
         matvec({m.type, m.in, m.rows, m.w, x, y}, st_);
         return;
     }
@@ -244,13 +244,16 @@ void Forward::mv(const DevMat& m, const float* x, float* y) {
     gemm_q(m.type, &seg, 1, st_);
 }
 
-void Forward::qa_quantize(const float* x, int n, int slot) { quantize_q8(x, n, {qa_q_[slot], qa_m_[slot]}, st_); }
+void Forward::qa_quantize(const float* x, int n, int slot) {
+    (void)maybe_quantize_q8(x, n, {qa_q_[slot], qa_m_[slot]}, st_);
+}
 
 // mm for the decode path with the input x already rounded to int8 in slot (formats without the int8 path run on x)
 void Forward::mmq(const DevMat& m, const float* x, float* y, int slot) {
-    if (qa_ && T_ == 1 && decoding_ && matvec_q8_supported(m.type))
+    if (qa_ && T_ == 1 && decoding_ && quantize_q8_len_supported(m.in) && matvec_q8_direct_supported(m.type))
         matvec_q8({m.type, m.in, m.rows, m.w, x, y, {qa_q_[slot], qa_m_[slot]}}, st_);
-    else if (qa_ && T_ > 1 && T_ <= kVerify && verifying_ && matvec_q8_supported(m.type))
+    else if (qa_ && T_ > 1 && T_ <= kVerify && verifying_ && quantize_q8_len_supported(m.in) &&
+             matvec_q8_batch_supported(m.type))
         matvec_q8_batch({m.type, m.in, m.rows, m.w, qa_q_[slot], qa_m_[slot], y, T_}, st_);
     else
         mm(m, x, y);
@@ -280,7 +283,7 @@ void Forward::mm(const DevMat& m, const float* x, float* y) {
                    st_);
         return;
     }
-    if (fast_ && T_ <= kVerify && matvec_q8_supported(m.type) && m.in <= (int64_t)h_.n_head * h_.head_dim) {
+    if (fast_ && can_q8_batch(m, T_, (int64_t)h_.n_head * h_.head_dim)) {
         quantize_q8(x, (int64_t)T_ * m.in, {qa_q_[0], qa_m_[0]}, st_);
         matvec_q8_batch({m.type, m.in, m.rows, m.w, qa_q_[0], qa_m_[0], y, T_}, st_);
         return;

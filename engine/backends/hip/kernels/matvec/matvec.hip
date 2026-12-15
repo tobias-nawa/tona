@@ -207,7 +207,7 @@ void check_task(const MatvecTask& t) {
 
 // base: position of the task in the flat unit sequence of its phase
 DevTask make_dev_task(const MatvecTask& t, int64_t base) {
-    const bool q8 = t.xq.q && matvec_q8_supported(t.type);
+    const bool q8 = t.xq.q && matvec_q8_direct_supported(t.type);
     const int L = q8 ? lanes_per_row(t.in) : WAVE;
     const int64_t units = q8 ? (t.rows + WAVE / L - 1) / (WAVE / L) : t.rows;
     return {static_cast<const uint8_t*>(t.w),
@@ -280,7 +280,7 @@ MatvecChain::~MatvecChain() {
 
 void MatvecChain::run_single(hipStream_t s) {
     for (const MatvecTask& t : tasks_)
-        if (t.xq.q && matvec_q8_supported(t.type))
+        if (t.xq.q && matvec_q8_direct_supported(t.type))
             matvec_q8(t, s);
         else
             matvec(t, s);
@@ -323,20 +323,18 @@ void MatvecChain::reset_diag() {
 bool matvec_supported(uint32_t type) { return row_bytes_of(type, 256) > 0; }
 
 void quantize_q8(const float* x, int64_t n, Q8Vec out, hipStream_t st) {
-    if (n % 32) throw std::runtime_error(std::format("gpu::quantize_q8: length {}", n));
+    if (!quantize_q8_len_supported(n)) throw std::runtime_error(std::format("gpu::quantize_q8: length {}", n));
     hipLaunchKernelGGL(k_quantize_q8, dim3((unsigned)((n + 255) / 256)), dim3(256), 0, st, x, n, out.q, out.meta);
 }
 
-// NVFP4, IQ2_XXS, IQ2_XS and IQ1_S (40, 16, 17, 19) count as supported for the program builder of the megakernel, whose
-// kernel for a model that has them runs the loops (ExtraQuants); matvec_q8 and the chain kernels of this unit have none
-bool matvec_q8_supported(uint32_t type) {
-    static constexpr uint32_t kTypes[] = {8, 12, 13, 14, 20, 23, 22, 18, 21, 42, 1019, 16, 17, 19, 29, 40};
-    return std::find(std::begin(kTypes), std::end(kTypes), type) != std::end(kTypes);
-}
+// NVFP4, IQ2_XXS, IQ2_XS, IQ1_S and IQ1_M (40, 16, 17, 19, 29) count as supported for the program builder of the
+// megakernel, whose kernel for a model that has them runs the loops (ExtraQuants); matvec_q8 and the chain kernels
+// of this unit have none.
+bool matvec_q8_supported(uint32_t type) { return matvec_q8_mega_supported(type); }
 
 void matvec_q8(const MatvecTask& t, hipStream_t st) {
     upload_tables();
-    if (t.in % 32 != 0) throw std::runtime_error(std::format("gpu::matvec_q8: row length {}", t.in));
+    if (!quantize_q8_len_supported(t.in)) throw std::runtime_error(std::format("gpu::matvec_q8: row length {}", t.in));
     switch (t.type) {
         case 8:
             return launch_q8<8>(t.w, t.xq, t.y, t.in, t.rows, st);
@@ -420,7 +418,7 @@ void launch_float(const MatvecTask& t, hipStream_t st) {
 
 void matvec(const MatvecTask& t, hipStream_t st) {
     upload_tables();
-    if (t.in % 32 != 0) throw std::runtime_error(std::format("gpu::matvec: row length {}", t.in));
+    if (!quantize_q8_len_supported(t.in)) throw std::runtime_error(std::format("gpu::matvec: row length {}", t.in));
     if (!matvec_v1(t, st)) launch_float(t, st);
 }
 

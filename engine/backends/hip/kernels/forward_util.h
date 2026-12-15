@@ -17,9 +17,16 @@
 
 namespace tona::gpu {
 
-// Matvec through the int8 path if x is available as int8 and the format has the path, otherwise through float
+// Quantize x to int8 only when n is a positive multiple of 32; returns true if out was populated.
+inline bool maybe_quantize_q8(const float* x, int64_t n, Q8Vec out, hipStream_t stream = nullptr) {
+    if (!quantize_q8_len_supported(n)) return false;
+    quantize_q8(x, n, out, stream);
+    return true;
+}
+
+// Matvec through the int8 path if x is available as int8 and the format has the direct path, otherwise through float
 inline void run_matvec(MatvecTask t, const Q8Vec* xq) {
-    if (xq && matvec_q8_supported(t.type)) {
+    if (xq && quantize_q8_len_supported(t.in) && matvec_q8_direct_supported(t.type)) {
         t.xq = *xq;
         matvec_q8(t);
     } else {

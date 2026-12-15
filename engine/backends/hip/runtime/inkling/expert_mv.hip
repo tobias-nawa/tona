@@ -260,13 +260,14 @@ void dispatch_q8_type(uint32_t type, const char* name, Launch&& fn) {
 
 void expert_mv(const ExpertMv& a, hipStream_t st) {
     upload_tables();
-    if (a.in % 32 != 0) throw std::runtime_error(std::format("inkling::expert_mv: row length {}", a.in));
+    if (!quantize_q8_len_supported(a.in))
+        throw std::runtime_error(std::format("inkling::expert_mv: row length {}", a.in));
     dispatch_q8_type(a.type, "expert_mv", [&]<uint32_t T>() { launch<T>(a, st); });
 }
 
 void matvec_q8_batch(const BatchMv& a, hipStream_t st) {
     upload_tables();
-    if (a.in % 32 != 0 || a.nb < 1 || a.nb > 8)
+    if (!quantize_q8_len_supported(a.in) || a.nb < 1 || a.nb > 8)
         throw std::runtime_error(std::format("inkling::matvec_q8_batch: in={} nb={}", a.in, a.nb));
     dispatch_q8_type(a.type, "matvec_q8_batch", [&]<uint32_t T>() { launch_batch<T>(a, st); });
 }
@@ -277,7 +278,7 @@ void group_experts(const int32_t* idx, int tokens, int n_used, int n_expert, Exp
 
 void expert_mv_uniq(const ExpertMvUniq& a, hipStream_t st) {
     upload_tables();
-    if (a.in % 32 != 0 || a.nb < 1 || a.nb > 8)
+    if (!quantize_q8_len_supported(a.in) || a.nb < 1 || a.nb > 8)
         throw std::runtime_error(std::format("inkling::expert_mv_uniq: in={} nb={}", a.in, a.nb));
     dispatch_q8_type(a.type, "expert_mv_uniq", [&]<uint32_t T>() { launch_uniq<T>(a, st); });
 }
