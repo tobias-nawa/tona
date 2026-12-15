@@ -238,8 +238,11 @@
 "error.sync.payloadTooLarge" = "Payload too large (HTTP 413).";
 "error.sync.uploadFileMissing" = "{filename}: local file missing";
 "error.offline.noteBodyNotLoaded" = "Note body is not loaded yet for {path}.";
+"error.offline.todoTitleTooLong" = "This to-do text is longer than {limit} characters and cannot be saved. Shorten it.";
+"error.offline.todoListNameTooLong" = "This list name is longer than {limit} characters and cannot be saved. Shorten it.";
+"error.offline.todoTooManySubtasks" = "A to-do can have at most {limit} subtasks. Remove some before saving.";
 "error.offline.noteTooLarge" = "This note is larger than {limit} KiB and cannot be saved. Shorten it or split it into several notes.";
-"sync.draftsTitle" = "Rejected note edits";
+"sync.draftsTitle" = "Rejected edits";
 "sync.draftsHint" = "The host rejected these edits. Copy the text before discarding it.";
 "sync.draftCopy" = "Copy text";
 "sync.draftDiscard" = "Discard";

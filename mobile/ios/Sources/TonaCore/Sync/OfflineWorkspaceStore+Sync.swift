@@ -70,7 +70,6 @@ extension OfflineWorkspaceStore {
         var newConflicts: [NoteConflictNotice] = []
         var completedOps: [(SyncOperation, SyncPushResultItem)] = []
         var rejectedOps: [(SyncOperation, SyncPushResultItem)] = []
-        var evictedLocalNotePaths: Set<String> = []
         var remaining: [SyncOperation] = []
 
         for op in state.outbox {
@@ -81,19 +80,11 @@ extension OfflineWorkspaceStore {
             if res.isCompleted {
                 completedOps.append((op, res))
             } else if res.isRejected {
-                if op.kind == .noteSave && Self.isLocalScopeRejection(res.message) {
-                    evictedLocalNotePaths.insert(NotePage.stripLineFragment(op.entityID))
-                } else {
-                    quarantineRejectedOp(op: op, result: res)
-                    rejectedOps.append((op, res))
-                }
+                // Every rejected save keeps its text as a recoverable draft, whatever the server wording.
+                quarantineRejectedOp(op: op, result: res)
+                rejectedOps.append((op, res))
             } else {
                 remaining.append(op)
-            }
-        }
-        if !evictedLocalNotePaths.isEmpty {
-            remaining.removeAll { op in
-                op.kind == .noteSave && evictedLocalNotePaths.contains(NotePage.stripLineFragment(op.entityID))
             }
         }
         var acceptedNoteRevs: [String: (syncRev: Int64?, contentRev: String?)] = [:]
@@ -121,17 +112,9 @@ extension OfflineWorkspaceStore {
         for (op, _) in rejectedOps {
             reconcileRejectedOp(op, pendingNotePaths: pendingNotePaths)
         }
-        for path in evictedLocalNotePaths {
-            evictNoteArtifacts(path: path)
-            acceptedNoteRevs.removeValue(forKey: path)
-            newConflicts.removeAll {
-                NotePage.stripLineFragment($0.originalPath) == path
-                    || NotePage.stripLineFragment($0.conflictCopyPath) == path
-            }
-        }
         state.outbox = rebasePendingNoteSaves(remaining, acceptedNoteRevs: acceptedNoteRevs)
         pruneAttemptedOpIDs()
-        if !evictedLocalNotePaths.isEmpty || !completedOps.isEmpty || !rejectedOps.isEmpty {
+        if !completedOps.isEmpty || !rejectedOps.isEmpty {
             syncMutationGeneration &+= 1
         }
         // Do not advance state.syncCursor from POST /api/sync/push: cursor advances exclusively
@@ -173,14 +156,6 @@ extension OfflineWorkspaceStore {
         guard let idx = state.outbox.firstIndex(where: { $0.opID == opID }) else { return }
         let op = state.outbox.remove(at: idx)
         pruneAttemptedOpIDs()
-        if op.kind == .noteSave && Self.isLocalScopeRejection(reason) {
-            let cleanPath = NotePage.stripLineFragment(op.entityID)
-            state.outbox.removeAll { $0.kind == .noteSave && NotePage.stripLineFragment($0.entityID) == cleanPath }
-            evictNoteArtifacts(path: cleanPath)
-            syncMutationGeneration &+= 1
-            try persist()
-            return
-        }
         let pendingNotePaths = Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID))
         reconcileRejectedOp(op, pendingNotePaths: pendingNotePaths)
         syncMutationGeneration &+= 1
@@ -306,10 +281,16 @@ extension OfflineWorkspaceStore {
         }
     }
 
-    /// The text of a rejected note save is the only copy of the user's offline edit once the cached body
+    /// The text of a rejected note save or to-do edit is the only copy of the user's offline edit once the cached body
     /// is invalidated, so it is kept on the rejection record until the user copies or discards it.
     private static func recoverableDraft(of op: SyncOperation) -> String? {
-        guard op.kind == .noteSave, let text = op.payload.text, !text.isEmpty else { return nil }
+        let text: String?
+        switch op.kind {
+        case .noteSave: text = op.payload.text
+        case .todoUpsert, .todoPatch: text = op.payload.title
+        default: text = nil
+        }
+        guard let text, !text.isEmpty else { return nil }
         return text
     }
 
@@ -317,10 +298,6 @@ extension OfflineWorkspaceStore {
         ensureLoaded()
         state.rejectedOps.removeAll { $0.opID == opID }
         try persist()
-    }
-
-    private static func isLocalScopeRejection(_ reason: String?) -> Bool {
-        reason?.lowercased().contains("local") == true
     }
 
     private func quarantineRejectedOp(op: SyncOperation, result: SyncPushResultItem) {

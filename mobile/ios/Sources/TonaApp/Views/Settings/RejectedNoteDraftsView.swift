@@ -59,6 +59,6 @@ struct RejectedNoteDraftsView: View {
 
     private func reload() async {
         let rejected = await appState.offlineStore.rejectedOps()
-        drafts = rejected.filter { $0.kind == .noteSave && ($0.draftText?.isEmpty == false) }
+        drafts = rejected.filter { ($0.draftText?.isEmpty == false) }
     }
 }

@@ -329,8 +329,9 @@ public final class WorkspaceViewModel: ObservableObject {
             return current
         } catch let apiError as TonaAPIError where apiError.statusCode == 403 || apiError.statusCode == 404 {
             guard sessionGeneration == gen else { return nil }
-            try? await offlineStore.evictNote(path: cleanPath, expectedStoreGeneration: storeGen)
+            let evicted = await offlineStore.evictNoteUnlessUnsaved(path: cleanPath, expectedStoreGeneration: storeGen)
             guard sessionGeneration == gen else { return nil }
+            guard evicted else { return await offlineStore.cachedNotePage(path: cleanPath) }
             removeNoteFromState(cleanPath)
             return nil
         } catch {
@@ -405,7 +406,9 @@ public final class WorkspaceViewModel: ObservableObject {
             let text = try await client.getNoteVersionText(path: cleanPath, versionID: versionID)
             guard sessionGeneration == gen else { return nil }
             if NotePage.hasLocalFrontmatter(text) {
-                await evictUnavailableNote(path: cleanPath, storeGeneration: storeGen, sessionGeneration: gen)
+                await evictUnavailableNote(
+                    path: cleanPath, storeGeneration: storeGen, sessionGeneration: gen, localScope: true
+                )
                 return nil
             }
             if await offlineStore.syncMutationGeneration != syncGen {
@@ -422,8 +425,15 @@ public final class WorkspaceViewModel: ObservableObject {
         }
     }
 
-    private func evictUnavailableNote(path cleanPath: String, storeGeneration: UInt64, sessionGeneration gen: UInt64) async {
-        try? await offlineStore.evictNote(path: cleanPath, expectedStoreGeneration: storeGeneration)
+    /// `localScope` marks an explicit local-scope exclusion, the only case that may drop unsaved text.
+    private func evictUnavailableNote(
+        path cleanPath: String, storeGeneration: UInt64, sessionGeneration gen: UInt64, localScope: Bool = false
+    ) async {
+        if localScope {
+            try? await offlineStore.evictNote(path: cleanPath, expectedStoreGeneration: storeGeneration)
+        } else if !(await offlineStore.evictNoteUnlessUnsaved(path: cleanPath, expectedStoreGeneration: storeGeneration)) {
+            return
+        }
         guard sessionGeneration == gen else { return }
         notePages.removeAll { $0.path == cleanPath }
         removeSearchHit(kind: "note", src: cleanPath)

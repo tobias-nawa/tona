@@ -41,19 +41,20 @@ final class AuditA26HardeningTests: XCTestCase {
         try await store.seedIfEmpty(todos: [], notes: [note], documents: [], chats: [])
         let gen1 = await store.storeGeneration
 
-        // Case A: Server rejects note.save as local-only during finishLocalMutation().
+        // Case A: Server rejects note.save during finishLocalMutation(); the text stays as a recoverable draft.
         let localRejectTransport = AuditA26SyncTransport(
-            rejectNoteReason: "note is local-only",
+            rejectNoteReason: "note cannot be saved here",
             pullResponse: SyncPullResponse(cursor: 10)
         )
         let engine = SyncEngine(store: store, transport: localRejectTransport, initialOffline: false)
-        let savedLocal = try await engine.saveNoteIfCurrent(
+        _ = try await engine.saveNoteIfCurrent(
             path: "private/secret-note.md", name: "SecretNote", text: "Updated secret draft",
             baseRev: "r1", syncRev: 1, expectedStoreGeneration: gen1
         )
-        XCTAssertNil(savedLocal, "saveNoteIfCurrent must return nil when note is evicted as local-only")
-        let cachedAfterLocal = await store.cachedNote(path: "private/secret-note.md")
-        XCTAssertNil(cachedAfterLocal)
+        let draftsAfterReject = await store.rejectedOps()
+        XCTAssertEqual(draftsAfterReject.first?.draftText, "Updated secret draft")
+        try await store.removeRejectedOp(opID: try XCTUnwrap(draftsAfterReject.first?.opID))
+        try await store.evictNote(path: "private/secret-note.md")
 
         // Case B: Server pull delta deletes the note during finishLocalMutation().
         try await store.cacheNotePage(NotePage(path: "shared/ephemeral.md", name: "Ephemeral", text: "Body v1", rev: "r1", syncRev: 1))
@@ -262,80 +263,46 @@ final class AuditA26HardeningTests: XCTestCase {
         XCTAssertThrowsError(try PairingURLParser.parse("http://127.0.0.1%2eattacker.com:8667/#token=\(token)"))
     }
 
-    // MARK: - 4. Sibling A: Local-only note rejections never persist paths or notices
+    // MARK: - 4. Every rejected note.save keeps its text, independent of the server wording
 
-    func testLocalScopeNoteRejectionNeverPersistsPathOrNotice() async throws {
+    func testRejectedNoteSaveKeepsDraftWhateverTheReasonSays() async throws {
         let dir = makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = OfflineWorkspaceStore(directoryURL: dir, cachePersistDebounceNanoseconds: 0)
-
         let note = CachedNote(
             path: "private/payroll-2026.md", name: "Payroll", text: "Draft v1",
             rev: "r1", syncRev: 1, contentRev: "r1", bodyLoaded: true
         )
         try await store.seedIfEmpty(todos: [], notes: [note], documents: [], chats: [])
-
-        // Seed an earlier non-local rejection and conflict notice for the same path.
-        let (_, earlierOp) = try await store.saveNoteOffline(
-            path: "private/payroll-2026.md", name: "Payroll", text: "Oversized", baseRev: "r1", syncRev: 1
+        for reason in ["note is local-only", "note cannot be saved here"] {
+            try await store.cacheNotePage(note.asNotePage)
+            let (_, op) = try await store.saveNoteOffline(
+                path: "private/payroll-2026.md", name: "Payroll", text: "Edit \(reason)", baseRev: "r1", syncRev: 1
+            )
+            try await store.quarantineOutboxOp(opID: op.opID, reason: reason)
+            let drafts = await store.rejectedOps()
+            XCTAssertEqual(drafts.first?.draftText, "Edit \(reason)")
+            XCTAssertEqual(drafts.first?.reason, reason)
+            let outbox = await store.outbox()
+            XCTAssertTrue(outbox.isEmpty)
+        }
+        let transport = AuditA26SyncTransport(
+            rejectNoteReason: "note is local-only", pullResponse: SyncPullResponse(cursor: 40)
         )
-        try await store.quarantineOutboxOp(opID: earlierOp.opID, reason: "HTTP 413")
-        try await store.cacheNotePage(note.asNotePage)
-        let (_, conflictOp) = try await store.saveNoteOffline(
-            path: "private/payroll-2026.md", name: "Payroll", text: "Conflict draft", baseRev: "r1", syncRev: 1
-        )
-        _ = try await store.recordPushResults(SyncPushResponse(results: [
-            SyncPushResultItem(
-                opID: conflictOp.opID, status: "conflict_copy",
-                entityID: "private/payroll-2026.md", conflictCopy: "private/payroll-2026-conflict.md"
-            ),
-        ]))
-
-        // Queue two edits and sync when server rejects as local-only.
-        try await store.cacheNotePage(note.asNotePage)
-        let (_, firstOp) = try await store.saveNoteOffline(
-            path: "private/payroll-2026.md", name: "Payroll", text: "Edit 1", baseRev: "r1", syncRev: 1
-        )
-        await store.setInFlightOutboxOpIDs([firstOp.opID])
-        _ = try await store.saveNoteOffline(
-            path: "private/payroll-2026.md", name: "Payroll", text: "Edit 2", baseRev: "r1", syncRev: 1
-        )
-
-        let transport = AuditA26SyncTransport(rejectNoteReason: "note is local-only", pullResponse: SyncPullResponse(cursor: 40))
         let engine = SyncEngine(store: store, transport: transport, initialOffline: false)
-        let snap = await engine.syncNow()
-
-        XCTAssertEqual(snap.syncState, .synced)
-        XCTAssertEqual(snap.rejectedOpsCount, 0)
-        XCTAssertNil(snap.lastRejectedMessage)
-        XCTAssertTrue(snap.conflictNotices.isEmpty)
-
-        let outboxAfter = await store.outbox()
-        let rejectedAfter = await store.rejectedOps()
-        let cachedAfter = await store.cachedNote(path: "private/payroll-2026.md")
-        XCTAssertTrue(outboxAfter.isEmpty)
-        XCTAssertTrue(rejectedAfter.isEmpty)
-        XCTAssertNil(cachedAfter)
-
-        let rawJSON = try readWorkspaceStateText(in: dir)
-        XCTAssertFalse(rawJSON.contains("private/payroll-2026.md"))
-        XCTAssertFalse(rawJSON.contains("payroll-2026"))
+        try await store.cacheNotePage(note.asNotePage)
+        _ = try await store.saveNoteOffline(
+            path: "private/payroll-2026.md", name: "Payroll", text: "Pushed edit", baseRev: "r1", syncRev: 1
+        )
+        _ = await engine.syncNow()
+        let afterPush = await store.rejectedOps()
+        XCTAssertTrue(afterPush.contains { $0.draftText == "Pushed edit" })
     }
 
-    func testQuarantineOutboxLocalReasonAndEntityEvictionScrubRejectedOps() async throws {
+    func testQuarantineScrubsRejectedNoteOpsButKeepsTodoDrafts() async throws {
         let dir = makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = OfflineWorkspaceStore(directoryURL: dir, cachePersistDebounceNanoseconds: 0)
-
-        let (_, directOp) = try await store.saveNoteOffline(
-            path: "private/direct-local.md", name: "Direct", text: "Secret", baseRev: "0", syncRev: 0
-        )
-        try await store.quarantineOutboxOp(opID: directOp.opID, reason: "note is local-only")
-        let rejectedAfterDirect = await store.rejectedOps()
-        let cachedAfterDirect = await store.cachedNote(path: "private/direct-local.md")
-        XCTAssertTrue(rejectedAfterDirect.isEmpty)
-        XCTAssertNil(cachedAfterDirect)
-
         let (_, scrubNoteOp) = try await store.saveNoteOffline(
             path: "notes/evicted-later.md", name: "Evicted", text: "Draft", baseRev: "0", syncRev: 0
         )
@@ -351,7 +318,7 @@ final class AuditA26HardeningTests: XCTestCase {
             todos: [TodoItem(id: scrubTodo.id, title: "", deletedAt: Date(), syncRev: 2)]
         ))
         let afterEvictRejected = await store.rejectedOps()
-        XCTAssertTrue(afterEvictRejected.isEmpty)
+        XCTAssertEqual(afterEvictRejected.map(\.draftText), ["Later evicted todo"], "a rejected to-do keeps its text")
     }
 
     // MARK: - 5. Sibling B: SSE done event with scope "local" is dropped and never cached
