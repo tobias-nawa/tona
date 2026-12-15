@@ -76,7 +76,7 @@ func (s *Scheduler) runRemoteLocked(ctx context.Context, cfg Config, now time.Ti
 		return nil, err
 	}
 	_, _ = PruneRemote(ctx, target, cfg.KeepCount)
-	_ = s.store.UpdateStatus(now.UTC().Format(time.RFC3339), "ok", "", res.Filename)
+	_ = s.store.UpdateStatusWarning(now.UTC().Format(time.RFC3339), "ok", "", res.Filename, warningSummary(res.Warnings))
 	return res, nil
 }
 
@@ -95,6 +95,9 @@ func (s *Scheduler) createAndUploadRemote(ctx context.Context, target RemoteTarg
 		Now:        func() time.Time { return now },
 	})
 	if err != nil {
+		return nil, err
+	}
+	if err := verifyCreated(res, passphrase); err != nil {
 		return nil, err
 	}
 	f, err := os.Open(res.Path)

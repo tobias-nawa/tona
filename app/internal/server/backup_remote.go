@@ -354,7 +354,7 @@ func (s *api) backupRemoteVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filename := strings.TrimSpace(body.Filename)
-	if err := backup.ValidateRemoteFilename(filename); err != nil {
+	if err := backup.ValidateEncryptedRemoteFilename(filename); err != nil {
 		writeBackupError(w, err)
 		return
 	}
@@ -394,7 +394,7 @@ func (s *api) backupRemoteRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filename := strings.TrimSpace(body.Filename)
-	if err := backup.ValidateRemoteFilename(filename); err != nil {
+	if err := backup.ValidateEncryptedRemoteFilename(filename); err != nil {
 		writeBackupError(w, err)
 		return
 	}

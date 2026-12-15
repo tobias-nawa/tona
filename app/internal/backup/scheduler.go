@@ -117,24 +117,6 @@ func (cs *ConfigStore) Save(cfg Config) error {
 	return cs.saveLocked(cfg)
 }
 
-// UpdateStatus reloads backup-config.json under cs.mu, updates only the Last* run-status fields,
-// and saves atomically so concurrent user edits are not clobbered.
-func (cs *ConfigStore) UpdateStatus(lastRunAt, status, errMsg, lastFile string) error {
-	cs.mu.Lock()
-	defer cs.mu.Unlock()
-	cfg, err := cs.loadLocked()
-	if err != nil {
-		return err
-	}
-	cfg.LastRunAt = lastRunAt
-	cfg.LastStatus = status
-	cfg.LastError = errMsg
-	if lastFile != "" {
-		cfg.LastFile = lastFile
-	}
-	return cs.saveLocked(cfg)
-}
-
 func (cs *ConfigStore) saveLocked(cfg Config) error {
 	if err := refuseUnsupportedExistingVersion(cs.configPath(), ConfigFilename); err != nil {
 		return err
@@ -473,8 +455,12 @@ func (s *Scheduler) RunNow(ctx context.Context, overridePassphrase string) (*Cre
 		s.recordError(now, err)
 		return nil, err
 	}
+	if err := verifyCreated(res, passphrase); err != nil {
+		s.recordError(now, err)
+		return nil, err
+	}
 	_, _ = Prune(cfg.TargetDir, cfg.KeepCount)
-	_ = s.store.UpdateStatus(now.UTC().Format(time.RFC3339), "ok", "", res.Filename)
+	_ = s.store.UpdateStatusWarning(now.UTC().Format(time.RFC3339), "ok", "", res.Filename, warningSummary(res.Warnings))
 	return res, nil
 }
 
