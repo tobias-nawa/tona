@@ -10,6 +10,7 @@
 #include "backends/metal/guards.h"
 #include "backends/metal/host_math.h"
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/models/qwen35moe/shape_check.h"
 #include "backends/metal/switches.h"
 
 namespace tona::metal::q35 {
@@ -18,14 +19,6 @@ namespace {
 
 MTLSize n1(uint64_t n) { return MTLSizeMake(n, 1, 1); }
 uint64_t ceil_div(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
-
-void check_shapes(const Qwen35Hparams& h) {
-    if (h.dn_head_dim != 128) throw std::runtime_error("Metal: DeltaNet head dim must be 128");
-    if (h.n_expert > 1024) throw std::runtime_error("Metal: more than 1024 experts");
-    // attend_t (kernels/qsa_prefill.metal) holds head dim 256; attend_dpart reads float4 rows of whole simdgroups
-    if (h.head_dim != 256) throw std::runtime_error("Metal: qwen35moe attention needs head dim 256");
-    if (h.n_head % h.n_head_kv) throw std::runtime_error("Metal: Q heads not a multiple of the KV heads");
-}
 
 // Dense causal attention through attend_t: blocks of 8 cells, every block selected (one bitmap row for all tokens)
 constexpr uint32_t DENSE_BLOCK = 8;

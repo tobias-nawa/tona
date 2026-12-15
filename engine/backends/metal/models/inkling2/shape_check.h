@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 
 #include "models/inkling/inkling2_loop.h"
@@ -50,6 +51,8 @@ inline void check_shapes(const Inkling2Hparams& h) {
 
 constexpr int64_t kDsparkLayers = 3;
 constexpr int64_t kDsparkTargets = 4;
+constexpr int64_t kDsparkMaxBlock = 8;
+constexpr int64_t kDsparkMaxSwa = std::numeric_limits<int32_t>::max() - kDsparkMaxBlock;
 constexpr uint32_t kGgmlTypeF32 = 0;    // GGML_TYPE_F32
 constexpr uint32_t kGgmlTypeBf16 = 30;  // GGML_TYPE_BF16
 
@@ -62,21 +65,28 @@ struct DsparkShape {
     int64_t nh = 0;
     int64_t nkv = 0;
     int64_t hd = 0;
+    int64_t swa = 0;
     int64_t rank = 0;
     int64_t markov_w1_rows = 0;
     uint32_t markov_w1_type = UINT32_MAX;
     int64_t vocab_real = 0;
 };
 
+inline void check_dspark_attn(const DsparkShape& s) {
+    if (s.nh <= 0 || s.nkv <= 0 || s.nh % s.nkv != 0 || s.nh / s.nkv > static_cast<int64_t>(kInkMaxGqaGroup))
+        throw std::runtime_error("Metal DSpark: invalid attention head counts");
+    if (s.hd <= 0 || s.hd > static_cast<int64_t>(kInkMaxHeadDim) || (s.hd % 2) != 0)
+        throw std::runtime_error("Metal DSpark: head_dim must be even and in [2, 256]");
+    if (s.swa <= 0 || s.swa > kDsparkMaxSwa)
+        throw std::runtime_error("Metal DSpark: sliding_window outside [1, INT32_MAX - 8]");
+}
+
 inline void check_dspark_backbone(const DsparkShape& s) {
     if (s.n_layer != kDsparkLayers || s.n_targets != kDsparkTargets)
         throw std::runtime_error("Metal DSpark: expected 3 layers and 4 target_layers");
     if (s.d <= 0 || s.ff <= 0) throw std::runtime_error("Metal DSpark: non-positive hidden or FFN dimension");
     if (s.d != s.target_d) throw std::runtime_error("Metal DSpark: hidden dim does not match target model");
-    if (s.nh <= 0 || s.nkv <= 0 || s.nh % s.nkv != 0 || s.nh / s.nkv > static_cast<int64_t>(kInkMaxGqaGroup))
-        throw std::runtime_error("Metal DSpark: invalid attention head counts");
-    if (s.hd <= 0 || s.hd > static_cast<int64_t>(kInkMaxHeadDim) || (s.hd % 2) != 0)
-        throw std::runtime_error("Metal DSpark: head_dim must be even and in [2, 256]");
+    check_dspark_attn(s);
 }
 
 inline void check_dspark_markov(const DsparkShape& s) {

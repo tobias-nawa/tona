@@ -9,6 +9,7 @@
 #include <string>
 
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/models/granite_docling/shape_check.h"
 #include "gguf/gguf.h"
 #include "gguf/quant.h"
 
@@ -113,8 +114,7 @@ TileGrid validate_tile(const VisionTileInput& in, const GraniteDoclingVisionHpar
 
 VisionForward::VisionForward(Device& dev, const GraniteDoclingVisionWeights& w, const GraniteDoclingVisionHparams& v)
     : dev_(dev), v_(v), has_fine_(w.has_fine), has_router_(w.has_router) {
-    if (v_.head_dim() > 256)
-        throw std::runtime_error("Metal (granite_docling): vision head_dim exceeds 256-dim MHA limit");
+    check_vision_shapes(v_, has_fine_);
     dummy_bias_ = dev_.floats(1);
     const uint32_t patch_k = v_.num_channels * v_.patch_size * v_.patch_size;
     patch_w_ = upload_mat(w.patch_embd_w, v_.d, patch_k);
