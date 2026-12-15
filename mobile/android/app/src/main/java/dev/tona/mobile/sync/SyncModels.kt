@@ -298,6 +298,14 @@ data class WorkspaceSnapshot(
     @SerialName("last_sync_epoch_ms") val lastSyncEpochMs: Long = 0L,
 )
 
+internal data class NoteSaveRequest(
+    val note: NoteItem,
+    val body: String,
+    val versionIndex: Int,
+    val baseSyncRev: Long? = null,
+    val baseContentRev: String? = null,
+)
+
 data class SyncPushOpResult(
     val opId: String,
     val status: String,

@@ -14,7 +14,6 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
@@ -138,7 +137,7 @@ internal object SyncWireMappers {
             val so = st as? JsonObject ?: return@mapNotNull null
             CachedTodoStep(text = so.str("text"), done = so.bool("done"))
         }
-        val deletedEl = obj["deleted_at"]?.jsonPrimitive
+        val deletedEl = obj["deleted_at"] as? JsonPrimitive
         val deletedAt = parseTimestampMs(deletedEl?.contentOrNull, deletedEl?.longOrNull)
         return CachedTodo(
             id = id,
@@ -179,7 +178,7 @@ internal object SyncWireMappers {
             )
         }
         val deleted = obj.bool("deleted")
-        val updatedEl = obj["updated_at"]?.jsonPrimitive
+        val updatedEl = obj["updated_at"] as? JsonPrimitive
         val updatedAt = parseTimestampMs(updatedEl?.contentOrNull, updatedEl?.longOrNull) ?: 0L
         return CachedNote(
             id = path,
@@ -222,19 +221,19 @@ internal object SyncWireMappers {
     }
 
     private fun JsonObject.str(key: String): String =
-        this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+        (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
     private fun JsonObject.isLocalScope(): Boolean =
         str("scope").equals("local", ignoreCase = true)
 
     private fun JsonObject.bool(key: String): Boolean =
-        this[key]?.jsonPrimitive?.booleanOrNull ?: false
+        (this[key] as? JsonPrimitive)?.booleanOrNull ?: false
 
     private fun JsonObject.int(key: String, fallback: Int): Int =
-        this[key]?.jsonPrimitive?.intOrNull ?: fallback
+        (this[key] as? JsonPrimitive)?.intOrNull ?: fallback
 
     private fun JsonObject.long(key: String, fallback: Long): Long =
-        this[key]?.jsonPrimitive?.longOrNull ?: fallback
+        (this[key] as? JsonPrimitive)?.longOrNull ?: fallback
 
     internal fun parseTimestampMs(raw: String?, numeric: Long?): Long? {
         if (numeric != null) return numeric

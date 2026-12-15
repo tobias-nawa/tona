@@ -6,9 +6,9 @@ package dev.tona.mobile.data
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 data class ServerInfo(
     val apiVersion: Int = 0,
@@ -18,12 +18,12 @@ data class ServerInfo(
 ) {
     companion object {
         fun fromJson(obj: JsonObject): ServerInfo {
-            val apiVersion = obj["api_version"]?.jsonPrimitive?.intOrNull ?: 0
-            val minClientApi = obj["min_client_api"]?.jsonPrimitive?.intOrNull ?: 0
+            val apiVersion = (obj["api_version"] as? JsonPrimitive)?.intOrNull ?: 0
+            val minClientApi = (obj["min_client_api"] as? JsonPrimitive)?.intOrNull ?: 0
             val caps = (obj["capabilities"] as? JsonArray).orEmpty().mapNotNull { el ->
-                runCatching { el.jsonPrimitive.contentOrNull }.getOrNull()?.takeIf { it.isNotBlank() }
+                (el as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
             }.toSet()
-            val version = obj["version"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val version = (obj["version"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             return ServerInfo(
                 apiVersion = apiVersion,
                 minClientApi = minClientApi,

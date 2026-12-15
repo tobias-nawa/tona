@@ -14,9 +14,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -41,7 +41,7 @@ internal sealed interface ReauthOutcome {
 private const val MAX_AUTH_PEEK_BYTES = 4_096L
 
 internal fun isLocalScope(obj: JsonObject): Boolean =
-    obj["scope"]?.jsonPrimitive?.contentOrNull.equals("local", ignoreCase = true)
+    (obj["scope"] as? JsonPrimitive)?.contentOrNull.equals("local", ignoreCase = true)
 
 internal fun isAllLocalChat(root: JsonObject): Boolean {
     val messages = root["messages"] as? JsonArray ?: return false
@@ -49,7 +49,7 @@ internal fun isAllLocalChat(root: JsonObject): Boolean {
     for (el in messages) {
         val msg = el as? JsonObject ?: continue
         hasMessageObject = true
-        val role = msg["role"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val role = (msg["role"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
         if (!isLocalScope(msg) && !role.equals("compact", ignoreCase = true)) {
             return false
         }
@@ -60,7 +60,7 @@ internal fun isAllLocalChat(root: JsonObject): Boolean {
 internal fun isTonaAuthRevocationResponse(resp: Response, rawBody: String): Boolean {
     if (resp.code != 401 || resp.header("WWW-Authenticate") != null) return false
     val obj = TonaJsonMappers.parseObject(rawBody)
-    val errorCode = obj["error"]?.jsonPrimitive?.contentOrNull
+    val errorCode = (obj["error"] as? JsonPrimitive)?.contentOrNull
     return isTonaAuthErrorCode(errorCode)
 }
 
@@ -90,8 +90,8 @@ internal fun buildNoteVersionList(versRoot: JsonObject?, currentBody: String): L
     val chronological = versArr?.mapNotNull { it as? JsonObject }?.asReversed().orEmpty()
     return buildList {
         chronological.forEachIndexed { idx, vObj ->
-            val vId = vObj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val label = "v${idx + 1} · ${vObj["time"]?.jsonPrimitive?.contentOrNull.orEmpty().take(10)}"
+            val vId = (vObj["id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val label = "v${idx + 1} · ${(vObj["time"] as? JsonPrimitive)?.contentOrNull.orEmpty().take(10)}"
             add(NoteVersion(id = vId.ifBlank { "v$idx" }, label = label, body = "", loaded = false))
         }
         add(NoteVersion(id = "current", label = CachedNote.LABEL_CURRENT, body = currentBody, loaded = true))
@@ -100,7 +100,9 @@ internal fun buildNoteVersionList(versRoot: JsonObject?, currentBody: String): L
 
 internal fun resolveRefreshFailureMessage(code: Int, rawBody: String, stringProvider: (Int) -> String): String {
     val obj = TonaJsonMappers.parseObject(rawBody)
-    return obj["message"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
+    val nestedMsg = ((obj["error"] as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+    return (obj["message"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+        ?: nestedMsg
         ?: formatLocalizedInt(
             R.string.error_api_session_refresh_http,
             code,
@@ -154,8 +156,11 @@ internal fun ensureHttpSuccess(resp: Response) {
     if (!resp.isSuccessful) {
         val raw = resp.body?.string().orEmpty()
         val obj = TonaJsonMappers.parseObject(raw)
-        val errorCode = obj["error"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
-        val msg = obj["message"]?.jsonPrimitive?.contentOrNull ?: "Server returned HTTP ${resp.code}."
+        val errorCode = (obj["error"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+        val nestedMsg = ((obj["error"] as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+        val msg = (obj["message"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+            ?: nestedMsg
+            ?: "Server returned HTTP ${resp.code}."
         throw TonaApiException(
             code = resp.code,
             message = msg,

@@ -78,6 +78,9 @@ class SessionStore private constructor(
     private var inMemorySession: StoredSession? = null
 
     @Volatile
+    private var cachedLanguage: AppLanguage? = null
+
+    @Volatile
     internal var secureStorageOpenerForTest: ((Context) -> Pair<SharedPreferences, SessionCipher>?)? = null
 
     private val _authRevokedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -289,15 +292,24 @@ class SessionStore private constructor(
 
     fun loadLanguage(): AppLanguage {
         val saved = uiPrefs().getString(KEY_LANGUAGE, null)
-        return if (saved.isNullOrBlank()) {
+        val resolved = if (saved.isNullOrBlank()) {
             AppLanguage.fromTag(Locale.getDefault().language)
         } else {
             AppLanguage.fromTag(saved)
         }
+        cachedLanguage = resolved
+        return resolved
     }
 
     fun saveLanguage(language: AppLanguage) {
+        cachedLanguage = language
         uiPrefs().edit().putString(KEY_LANGUAGE, language.tag).apply()
+    }
+
+    internal fun currentLanguage(): AppLanguage = cachedLanguage ?: loadLanguage()
+
+    internal fun updateCachedLanguage(language: AppLanguage) {
+        cachedLanguage = language
     }
 
     fun loadTheme(): AppThemeMode = AppThemeMode.fromId(uiPrefs().getString(KEY_THEME, "system"))

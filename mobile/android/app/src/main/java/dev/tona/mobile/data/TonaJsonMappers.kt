@@ -19,7 +19,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.time.LocalDate
@@ -487,8 +486,8 @@ internal object TonaJsonMappers {
         (this[key] as? JsonPrimitive)?.longOrNull ?: fallback
 
     private fun JsonElement.primStr(): String =
-        runCatching { jsonPrimitive.contentOrNull.orEmpty() }.getOrDefault("")
+        (this as? JsonPrimitive)?.contentOrNull.orEmpty()
 
     private fun JsonElement.primDouble(): Double =
-        runCatching { jsonPrimitive.doubleOrNull ?: 0.0 }.getOrDefault(0.0)
+        (this as? JsonPrimitive)?.doubleOrNull ?: 0.0
 }

@@ -5,6 +5,7 @@ package dev.tona.mobile
 
 import android.app.Application
 import android.content.Context
+import dev.tona.mobile.data.LocalizedStringResolver
 import dev.tona.mobile.data.SessionStore
 import dev.tona.mobile.sync.AndroidConnectivityObserver
 import dev.tona.mobile.sync.ConnectivityObserver
@@ -21,7 +22,9 @@ class TonaAppGraph private constructor(appContext: Context) {
     val sessionStore: SessionStore = SessionStore(appContext)
     val offlineStore: OfflineWorkspaceStore = OfflineWorkspaceStore(appContext)
     val connectivity: ConnectivityObserver = AndroidConnectivityObserver(appContext)
-    val syncEngine: SyncEngine = SyncEngine(offlineStore, connectivity, stringProvider = appContext::getString)
+    internal val stringResolver: LocalizedStringResolver =
+        LocalizedStringResolver(appContext) { sessionStore.currentLanguage() }
+    val syncEngine: SyncEngine = SyncEngine(offlineStore, connectivity, stringProvider = stringResolver::getString)
     val authRevokedEvents: SharedFlow<Unit>
         get() = sessionStore.authRevokedEvents
 
