@@ -89,6 +89,7 @@ fun TodoDetailScreen(
     val focusManager = LocalFocusManager.current
     var askText by rememberSaveable(item.id) { mutableStateOf("") }
     var titleDraft by rememberSaveable(item.id) { mutableStateOf(item.title) }
+    var lastSyncedTitle by rememberSaveable(item.id) { mutableStateOf(item.title) }
     var lastCommittedTitle by rememberSaveable(item.id) { mutableStateOf(item.title) }
     var titleFocused by remember(item.id) { mutableStateOf(false) }
     var deleted by remember(item.id) { mutableStateOf(false) }
@@ -99,10 +100,9 @@ fun TodoDetailScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     LaunchedEffect(item.id, item.title) {
+        titleDraft = reconcileTodoTitleDraft(titleDraft, lastSyncedTitle, item.title, titleFocused)
+        lastSyncedTitle = item.title
         lastCommittedTitle = item.title
-        if (!titleFocused) {
-            titleDraft = item.title
-        }
     }
 
     fun commitTitleIfChanged() {
@@ -285,6 +285,16 @@ private fun TodoPropertyStrip(
             },
         )
     }
+}
+
+internal fun reconcileTodoTitleDraft(
+    draft: String,
+    lastSyncedTitle: String,
+    incomingTitle: String,
+    titleFocused: Boolean,
+): String {
+    val hadLocalDraft = draft.trim() != lastSyncedTitle.trim()
+    return if (!titleFocused || !hadLocalDraft) incomingTitle else draft
 }
 
 internal fun displayTodoListName(raw: String, generalLabel: String): String =

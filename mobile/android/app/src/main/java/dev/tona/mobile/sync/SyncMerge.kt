@@ -238,9 +238,16 @@ internal object SyncMerge {
         )
     }
 
+    fun isChatTimestampUpdated(existingUpdatedAt: String, incomingUpdatedAt: String): Boolean {
+        if (incomingUpdatedAt.isBlank()) return false
+        if (existingUpdatedAt.isBlank()) return true
+        return compareTS(incomingUpdatedAt, existingUpdatedAt) != 0
+    }
+
     fun mergeChats(
         local: List<CachedChat>,
         remote: List<CachedChat>,
+        invalidateTimestamped: Boolean = false,
     ): List<CachedChat> {
         if (remote.isEmpty()) return local.filterNot { it.deleted }
         val localById = local.filterNot { it.deleted }.associateBy { it.id }
@@ -254,18 +261,7 @@ internal object SyncMerge {
             }
             deletedIds.remove(incoming.id)
             val existing = map[incoming.id] ?: localById[incoming.id]
-            map[incoming.id] = if (existing == null) {
-                incoming
-            } else {
-                existing.copy(
-                    title = incoming.title.ifBlank { existing.title },
-                    group = incoming.group.ifBlank { existing.group },
-                    updated = incoming.updated.ifBlank { existing.updated },
-                    messages = if (incoming.messagesLoaded) incoming.messages else existing.messages,
-                    deleted = false,
-                    messagesLoaded = incoming.messagesLoaded || existing.messagesLoaded,
-                )
-            }
+            map[incoming.id] = mergeSingleChat(existing, incoming, invalidateTimestamped)
         }
         for (item in local) {
             if (item.id !in map && item.id !in deletedIds && !item.deleted) {
@@ -275,17 +271,51 @@ internal object SyncMerge {
         return map.values.toList()
     }
 
+    private fun mergeSingleChat(
+        existing: CachedChat?,
+        incoming: CachedChat,
+        invalidateTimestamped: Boolean,
+    ): CachedChat {
+        if (existing == null) return incoming
+        if (incoming.messagesLoaded) {
+            return existing.copy(
+                title = incoming.title.ifBlank { existing.title },
+                group = incoming.group.ifBlank { existing.group },
+                updated = incoming.updated.ifBlank { existing.updated },
+                updatedAt = incoming.updatedAt.ifBlank { existing.updatedAt },
+                messages = incoming.messages,
+                deleted = false,
+                messagesLoaded = true,
+                detailInvalidated = false,
+            )
+        }
+        val shouldInvalidate = (invalidateTimestamped && incoming.updatedAt.isNotBlank()) ||
+            isChatTimestampUpdated(existing.updatedAt, incoming.updatedAt)
+        return existing.copy(
+            title = incoming.title.ifBlank { existing.title },
+            group = incoming.group.ifBlank { existing.group },
+            updated = incoming.updated.ifBlank { existing.updated },
+            updatedAt = incoming.updatedAt.ifBlank { existing.updatedAt },
+            messages = if (shouldInvalidate) emptyList() else existing.messages,
+            deleted = false,
+            messagesLoaded = if (shouldInvalidate) false else existing.messagesLoaded,
+            detailInvalidated = if (shouldInvalidate) true else existing.detailInvalidated,
+        )
+    }
+
     fun upsertChat(local: List<CachedChat>, incoming: CachedChat): List<CachedChat> {
         val active = local.filterNot { it.deleted }
-        val hydrated = incoming.copy(deleted = false, messagesLoaded = true)
+        val hydrated = incoming.copy(deleted = false, messagesLoaded = true, detailInvalidated = false)
         val existing = active.firstOrNull { it.id == incoming.id } ?: return listOf(hydrated) + active
         val merged = existing.copy(
             title = incoming.title.ifBlank { existing.title },
             group = incoming.group.ifBlank { existing.group },
             updated = incoming.updated.ifBlank { existing.updated },
+            updatedAt = incoming.updatedAt.ifBlank { existing.updatedAt },
             messages = incoming.messages,
             deleted = false,
             messagesLoaded = true,
+            detailInvalidated = false,
         )
         return active.map { if (it.id == incoming.id) merged else it }
     }
@@ -352,34 +382,6 @@ internal object SyncMerge {
         lineItems = incoming.lineItems.ifEmpty { existing.lineItems },
         deleted = false,
     )
-
-    fun <T> mergeById(
-        local: List<T>,
-        remote: List<T>,
-        idOf: (T) -> String,
-        isDeleted: (T) -> Boolean = { false },
-    ): List<T> {
-        if (remote.isEmpty()) return local.filterNot(isDeleted)
-        val map = LinkedHashMap<String, T>()
-        val deletedIds = HashSet<String>()
-        for (item in remote) {
-            val id = idOf(item)
-            if (isDeleted(item)) {
-                deletedIds.add(id)
-                map.remove(id)
-            } else {
-                deletedIds.remove(id)
-                map[id] = item
-            }
-        }
-        for (item in local) {
-            val id = idOf(item)
-            if (id !in map && id !in deletedIds && !isDeleted(item)) {
-                map[id] = item
-            }
-        }
-        return map.values.toList()
-    }
 
     fun normalizeDueBucket(raw: String): String = when (raw) {
         "", "today", "tomorrow", "week", "none" -> raw

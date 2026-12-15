@@ -5,6 +5,7 @@ package dev.tona.mobile.data
 
 import dev.tona.mobile.sync.ConnectivityObserver
 import dev.tona.mobile.sync.SyncEngine
+import dev.tona.mobile.sync.WorkspaceSnapshot
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
@@ -19,6 +20,7 @@ internal class SyncCoordinator(
     private val connectivity: ConnectivityObserver,
     private val syncEngine: SyncEngine,
     private val onActiveNoteInvalidated: (String) -> Unit = {},
+    private val onActiveChatInvalidated: (String) -> Unit = {},
 ) {
     private var refreshJob: Job? = null
     private var syncJob: Job? = null
@@ -47,6 +49,7 @@ internal class SyncCoordinator(
                         host.docPreview.value = null
                     }
                     reloadActiveNoteIfUnloaded()
+                    reloadActiveChatIfInvalidated(snap)
                 }
             }
         }
@@ -62,8 +65,19 @@ internal class SyncCoordinator(
                 ) {
                     if (host.client != null) refreshFromServer() else syncNow()
                     reloadActiveNoteIfUnloaded()
+                    reloadActiveChatIfInvalidated(syncEngine.snapshot.value)
                 }
             }
+        }
+    }
+
+    private fun reloadActiveChatIfInvalidated(snap: WorkspaceSnapshot) {
+        val state = host.state.value
+        val activeId = state.activeChatId ?: return
+        if (state.showOnboarding || state.isInitializing || state.offlineDemo || state.isStreaming) return
+        val cached = snap.chats.firstOrNull { it.id == activeId && !it.deleted } ?: return
+        if (cached.detailInvalidated) {
+            onActiveChatInvalidated(activeId)
         }
     }
 
