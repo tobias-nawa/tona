@@ -397,6 +397,30 @@ void test_audit_edge_cases_and_packed_conv() {
           "Reusable SdpaScratch bit-identical across calls");
 }
 
+void test_conv1d_large_dilation_no_overflow() {
+    constexpr int kT = 4, kC = 2, kK = 5, kDil = 1073741825;
+    constexpr int64_t kPad = static_cast<int64_t>(kK / 2) * kDil;
+    const std::vector<float> in = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f};
+    // Only the center tap (k=2) lands in [0, kT); set center tap weights to 2.0 for both channels.
+    std::vector<float> w_gen(static_cast<size_t>(kC) * kC * kK, 0.0f);
+    w_gen[0 * kC * kK + 0 * kK + 2] = 2.0f;
+    w_gen[1 * kC * kK + 1 * kK + 2] = 2.0f;
+    std::vector<float> out(in.size(), 0.0f);
+    conv1d_f32(Conv1dArgs{in.data(), w_gen.data(), nullptr, out.data(), kT, kC, kC, kK, 1, kPad, kDil, nullptr, 1});
+    bool gen_ok = true;
+    for (size_t i = 0; i < in.size(); ++i) gen_ok = gen_ok && (std::fabs(out[i] - 2.0f * in[i]) < 1e-6f);
+    check(gen_ok, "conv1d_f32 large dilation computes center tap in 64-bit without overflow");
+
+    std::vector<float> w_dw(static_cast<size_t>(kC) * kK, 0.0f);
+    w_dw[0 * kK + 2] = 3.0f;
+    w_dw[1 * kK + 2] = 3.0f;
+    std::fill(out.begin(), out.end(), 0.0f);
+    dw_conv1d_f32(Conv1dArgs{in.data(), w_dw.data(), nullptr, out.data(), kT, kC, kC, kK, 1, kPad, kDil, nullptr, 1});
+    bool dw_ok = true;
+    for (size_t i = 0; i < in.size(); ++i) dw_ok = dw_ok && (std::fabs(out[i] - 3.0f * in[i]) < 1e-6f);
+    check(dw_ok, "dw_conv1d_f32 large dilation computes center tap in 64-bit without overflow");
+}
+
 }  // namespace
 
 int main() {
@@ -408,6 +432,7 @@ int main() {
     test_conv_variants();
     test_sdpa_and_norm_variants();
     test_audit_edge_cases_and_packed_conv();
+    test_conv1d_large_dilation_no_overflow();
     if (g_failures > 0) {
         std::fprintf(stderr, "test_audio_ops: %d failure(s)\n", g_failures);
         return EXIT_FAILURE;

@@ -13,6 +13,20 @@
 
 namespace tona::models::audio {
 
+// Max acoustic frame step (60 s in ms); real ASR and diarization models use 10 to 80 ms.
+constexpr int64_t kMaxAudioFrameMs = 60000;
+
+// Computes (hop_samples * subsampling * 1000) / sample_rate in 64-bit arithmetic without signed overflow.
+// Returns 0 when inputs are non-positive, hop_samples * subsampling exceeds int, or frame_ms is out of range.
+inline int checked_audio_frame_ms(int hop_samples, int subsampling, int sample_rate) {
+    if (hop_samples <= 0 || subsampling <= 0 || sample_rate <= 0) return 0;
+    const int64_t samples_per_frame = static_cast<int64_t>(hop_samples) * static_cast<int64_t>(subsampling);
+    if (samples_per_frame > std::numeric_limits<int>::max()) return 0;
+    const int64_t frame_ms = (samples_per_frame * 1000) / static_cast<int64_t>(sample_rate);
+    if (frame_ms <= 0 || frame_ms > kMaxAudioFrameMs) return 0;
+    return static_cast<int>(frame_ms);
+}
+
 inline int get_checked_int_or(const Gguf& g, const char* tag, const std::string& key, int fallback) {
     auto it = g.kv().find(key);
     if (it == g.kv().end()) return fallback;

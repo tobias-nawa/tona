@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <vector>
 
 #include "models/audio/dsp/mel.h"
@@ -33,13 +35,26 @@ dsp::MelConfig make_vad_mel_config(const ParakeetHparams& hp) {
     return cfg;
 }
 
+size_t clamped_duration_samples(float seconds, int sample_rate, size_t min_samples) {
+    constexpr double kMaxSamples = static_cast<double>(std::numeric_limits<int>::max());
+    if (!std::isfinite(seconds) || seconds <= 0.0f || sample_rate <= 0) return min_samples;
+    const double raw = static_cast<double>(seconds) * static_cast<double>(sample_rate);
+    return static_cast<size_t>(std::clamp(raw, static_cast<double>(min_samples), kMaxSamples));
+}
+
 // Finds the best pause frame in [min_f, max_f] by locating the lowest-probability contiguous silence run.
 int choose_split_frame(const std::vector<float>& probs, int start_f, int min_f, int max_f, const ParakeetHparams& hp) {
     const int n = static_cast<int>(probs.size());
     const int lo = std::clamp(min_f, start_f + 1, n - 1);
     const int hi = std::clamp(max_f, lo, n - 1);
-    const double frame_s = static_cast<double>(hp.hop_length * hp.subsampling_factor) / hp.sample_rate;
-    const int min_pause_frames = std::max(1, static_cast<int>(std::round(hp.min_pause_s / frame_s)));
+    const int64_t samples_per_frame =
+        std::max<int64_t>(1, static_cast<int64_t>(hp.hop_length) * static_cast<int64_t>(hp.subsampling_factor));
+    const double frame_s = static_cast<double>(samples_per_frame) / static_cast<double>(hp.sample_rate);
+    const double raw_pause = (std::isfinite(hp.min_pause_s) && hp.min_pause_s > 0.0f && frame_s > 0.0)
+                                 ? std::round(static_cast<double>(hp.min_pause_s) / frame_s)
+                                 : 1.0;
+    const int min_pause_frames =
+        static_cast<int>(std::clamp(raw_pause, 1.0, static_cast<double>(std::numeric_limits<int>::max())));
 
     // Prefer the latest pause run of length >= min_pause_frames in [lo, hi] so segments stay close to max_segment_s.
     int best_frame = -1;
@@ -110,16 +125,19 @@ std::vector<float> run_vad_head(const ParakeetHparams& hp, const ParakeetWeights
 
 std::vector<SampleSpan> segment_long_audio(const ParakeetHparams& hp, const ParakeetWeights& w, const float* pcm16k,
                                            size_t n_samples, int n_threads) {
-    const size_t max_samples =
-        std::max<size_t>(1, static_cast<size_t>(hp.max_segment_s * static_cast<float>(hp.sample_rate)));
+    const size_t max_samples = clamped_duration_samples(hp.max_segment_s, hp.sample_rate, 1);
     if (n_samples <= max_samples) return {SampleSpan{0, n_samples}};
     if (!hp.has_vad) return fixed_window_spans(n_samples, max_samples);
 
-    const size_t block_samples = std::max(max_samples, static_cast<size_t>(hp.scan_block_s * hp.sample_rate));
-    const size_t samples_per_frame = static_cast<size_t>(hp.hop_length) * hp.subsampling_factor;
-    const int max_frames = std::max(1, static_cast<int>(max_samples / samples_per_frame));
+    const size_t block_samples = std::max(max_samples, clamped_duration_samples(hp.scan_block_s, hp.sample_rate, 1));
+    const size_t min_samples = clamped_duration_samples(hp.min_segment_s, hp.sample_rate, 0);
+    const int64_t samples_per_frame_i64 =
+        std::max<int64_t>(1, static_cast<int64_t>(hp.hop_length) * static_cast<int64_t>(hp.subsampling_factor));
+    const size_t samples_per_frame = static_cast<size_t>(samples_per_frame_i64);
+    const int max_frames = static_cast<int>(std::clamp<int64_t>(
+        static_cast<int64_t>(max_samples) / samples_per_frame_i64, 1, std::numeric_limits<int>::max()));
     const int min_frames =
-        std::max(1, static_cast<int>(static_cast<size_t>(hp.min_segment_s * hp.sample_rate) / samples_per_frame));
+        static_cast<int>(std::clamp<int64_t>(static_cast<int64_t>(min_samples) / samples_per_frame_i64, 1, max_frames));
     const dsp::MelConfig mel_cfg = make_vad_mel_config(hp);
 
     std::vector<SampleSpan> spans;

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -58,7 +59,12 @@ std::vector<int32_t> get_i32_array_or(const Gguf& g, const std::string& key) {
     if (!g.has(key)) return out;
     const auto raw = g.get_int_array(key);
     out.reserve(raw.size());
-    for (int64_t v : raw) out.push_back(static_cast<int32_t>(v));
+    for (int64_t v : raw) {
+        if (v < std::numeric_limits<int32_t>::min() || v > std::numeric_limits<int32_t>::max()) {
+            throw std::runtime_error("cohere_v2: integer array '" + key + "' entry out of range");
+        }
+        out.push_back(static_cast<int32_t>(v));
+    }
     return out;
 }
 
@@ -128,8 +134,12 @@ void validate_timestamp_hparams(const CohereHparams& hp) {
         throw std::runtime_error("cohere_v2: invalid CTC timestamp hyperparameters");
     }
     if (!hp.has_boundary) return;
-    const bool bad_dil =
-        std::any_of(hp.ts_boundary_dilations.begin(), hp.ts_boundary_dilations.end(), [](int d) { return d <= 0; });
+    // Real Cohere V2 boundary heads use small dilations (1..8); cap at 4096 and ensure padded span fits in int.
+    constexpr int kMaxBoundaryDilation = 4096;
+    const bool bad_dil = std::any_of(hp.ts_boundary_dilations.begin(), hp.ts_boundary_dilations.end(), [&](int d) {
+        return d <= 0 || d > kMaxBoundaryDilation ||
+               (static_cast<int64_t>(hp.ts_boundary_kernel) - 1) * d > std::numeric_limits<int>::max() / 2;
+    });
     if (!all_positive(
             {hp.ts_boundary_hidden, hp.ts_boundary_kernel, hp.ts_boundary_mel_kernel, hp.ts_boundary_gn_groups}) ||
         !is_odd(hp.ts_boundary_kernel) || !is_odd(hp.ts_boundary_mel_kernel) ||
@@ -140,7 +150,7 @@ void validate_timestamp_hparams(const CohereHparams& hp) {
 
 void validate_hparams(const CohereHparams& hp, size_t n_tensors) {
     if (!all_positive({hp.sample_rate, hp.hop_length, hp.n_fft, hp.win_length, hp.n_mels}) ||
-        (hp.hop_length * 1000) / hp.sample_rate <= 0) {
+        checked_audio_frame_ms(hp.hop_length, 1, hp.sample_rate) <= 0) {
         throw std::runtime_error("cohere_v2: invalid frontend audio hyperparameters");
     }
     validate_encoder_hparams(hp);

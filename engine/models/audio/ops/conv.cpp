@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "cpu/team_pool.h"
@@ -80,6 +81,16 @@ void dw_conv2d_row(const Conv2dArgs& args, const float* w_k_c, int ho, int w_out
     }
 }
 
+int64_t conv1d_out_len(const Conv1dArgs& args) {
+    if (args.t_in <= 0 || args.kernel <= 0 || args.stride <= 0 || args.dilation <= 0 || args.pad < 0 ||
+        args.pad > std::numeric_limits<int64_t>::max() / 4) {
+        return 0;
+    }
+    const int64_t eff_k = static_cast<int64_t>(args.kernel - 1) * args.dilation + 1;
+    const int64_t num = static_cast<int64_t>(args.t_in) + 2 * args.pad - eff_k;
+    return (num < 0) ? 0 : (num / args.stride + 1);
+}
+
 void dw_conv1d_step(const Conv1dArgs& args, const float* w_k_c, int to) {
     const int c = args.c_in;
     float* dst = args.out + static_cast<size_t>(to) * c;
@@ -89,7 +100,7 @@ void dw_conv1d_step(const Conv1dArgs& args, const float* w_k_c, int to) {
         std::fill_n(dst, c, 0.0f);
     }
     for (int k = 0; k < args.kernel; ++k) {
-        const int ti = to * args.stride + k * args.dilation - args.pad;
+        const int64_t ti = static_cast<int64_t>(to) * args.stride + static_cast<int64_t>(k) * args.dilation - args.pad;
         if (ti < 0 || ti >= args.t_in) continue;
         const float* x = args.in + static_cast<size_t>(ti) * c;
         const float* w = w_k_c + static_cast<size_t>(k) * c;
@@ -250,7 +261,8 @@ void conv1d_step(const Conv1dArgs& args, const float* w_okc, int to) {
     for (int oc = 0; oc < args.c_out; ++oc) {
         float acc = args.bias ? args.bias[oc] : 0.0f;
         for (int k = 0; k < args.kernel; ++k) {
-            const int ti = to * args.stride + k * args.dilation - args.pad;
+            const int64_t ti =
+                static_cast<int64_t>(to) * args.stride + static_cast<int64_t>(k) * args.dilation - args.pad;
             if (ti < 0 || ti >= args.t_in) continue;
             const float* x = args.in + static_cast<size_t>(ti) * args.c_in;
             const float* w = w_okc + (static_cast<size_t>(oc) * args.kernel + k) * args.c_in;
@@ -261,9 +273,9 @@ void conv1d_step(const Conv1dArgs& args, const float* w_okc, int to) {
 }
 
 void conv1d_f32(const Conv1dArgs& args) {
-    const int eff_k = (args.kernel - 1) * args.dilation + 1;
-    const int t_out = (args.t_in + 2 * args.pad - eff_k) / args.stride + 1;
-    if (t_out <= 0) return;
+    const int64_t t_out_i64 = conv1d_out_len(args);
+    if (t_out_i64 <= 0 || t_out_i64 > std::numeric_limits<int>::max()) return;
+    const int t_out = static_cast<int>(t_out_i64);
     std::vector<float> tmp;
     const float* w_okc = args.weight;
     if (!args.weight_packed) {
@@ -282,9 +294,9 @@ void conv1d_f32(const Conv1dArgs& args) {
 
 void dw_conv1d_f32(const Conv1dArgs& args) {
     if (args.c_in != args.c_out) throw std::invalid_argument("dw_conv1d_f32: c_in must equal c_out");
-    const int eff_k = (args.kernel - 1) * args.dilation + 1;
-    const int t_out = (args.t_in + 2 * args.pad - eff_k) / args.stride + 1;
-    if (t_out <= 0) return;
+    const int64_t t_out_i64 = conv1d_out_len(args);
+    if (t_out_i64 <= 0 || t_out_i64 > std::numeric_limits<int>::max()) return;
+    const int t_out = static_cast<int>(t_out_i64);
     std::vector<float> tmp;
     const float* w_k_c = args.weight;
     if (!args.weight_packed) {

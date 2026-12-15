@@ -303,7 +303,7 @@ BoundaryScores run_boundary_head(const CohereHparams& hp, const CohereWeights& w
     for (size_t b = 0; b < w.bnd_blocks.size(); ++b) {
         const auto& blk = w.bnd_blocks[b];
         const int dil = (b < hp.ts_boundary_dilations.size()) ? hp.ts_boundary_dilations[b] : 1;
-        const int pad = (hp.ts_boundary_kernel / 2) * dil;
+        const int64_t pad = static_cast<int64_t>(hp.ts_boundary_kernel / 2) * dil;
         ops::group_norm(ops::GroupNormArgs{x.data(), blk.norm_w, blk.norm_b, buf_norm.data(), t_mel, h,
                                            hp.ts_boundary_gn_groups, hp.ts_boundary_gn_eps});
         const bool c_pk = !blk.conv_w_packed.empty();
@@ -485,7 +485,7 @@ std::vector<AudioWord> align_word_timestamps(const CohereHparams& hp, const Cohe
     if (grouped.words.empty()) return words;
 
     const auto spans = compute_word_spans(hp, w, grouped, input);
-    const int mel_frame_ms = (hp.hop_length * 1000) / hp.sample_rate;
+    const int64_t mel_frame_ms = (static_cast<int64_t>(hp.hop_length) * 1000) / hp.sample_rate;
     words.reserve(grouped.words.size());
     for (size_t i = 0; i < grouped.words.size(); ++i) {
         const int64_t t0 = input.offset_ms + static_cast<int64_t>(spans[i].start) * mel_frame_ms;

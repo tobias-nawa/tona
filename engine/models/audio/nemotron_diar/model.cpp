@@ -63,7 +63,7 @@ bool all_positive(std::initializer_list<int> vals) {
 
 void validate_hparams(const NemotronDiarHparams& hp, size_t n_tensors) {
     if (!all_positive({hp.sample_rate, hp.hop_length, hp.n_fft, hp.win_length, hp.n_mels, hp.output_hop}) ||
-        (hp.output_hop * 1000) / hp.sample_rate <= 0) {
+        checked_audio_frame_ms(hp.output_hop, 1, hp.sample_rate) <= 0) {
         throw std::runtime_error("nemotron_diar: invalid frontend audio hyperparameters");
     }
     if (!all_positive({hp.d_model, hp.n_heads, hp.n_layers, hp.d_ff, hp.head_d_model, hp.max_speakers,
@@ -241,7 +241,7 @@ std::vector<AudioSpeakerSpan> NemotronDiarModel::diarize(const float* pcm16k, si
     if (n_frames_10ms <= 0) return {};
 
     HysteresisConfig hcfg;
-    hcfg.frame_ms = (hp_.output_hop * 1000) / hp_.sample_rate;
+    hcfg.frame_ms = checked_audio_frame_ms(hp_.output_hop, 1, hp_.sample_rate);
     return extract_speaker_spans(probs.data(), n_frames_10ms, hp_.max_speakers, hcfg);
 }
 
