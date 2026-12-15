@@ -90,9 +90,10 @@ void test_rows_of_several_blocks() {
     const tona::GgmlTypeInfo* ti = tona::ggml_type_info(8);
     std::vector<uint8_t> row;
     for (int b = 0; b < 3; b++) {
-        auto block = pattern_block(*ti, 8);
-        put_fp16(block, 0, b == 1 ? FP16_SIXTEENTH : FP16_HALF);
+        const auto block = pattern_block(*ti, 8);
+        const size_t at = row.size();
         row.insert(row.end(), block.begin(), block.end());
+        put_fp16(row, at, b == 1 ? FP16_SIXTEENTH : FP16_HALF);
     }
     std::vector<float> out(96), single(32);
     tona::dequantize_row(8, row.data(), out.data(), 96);
