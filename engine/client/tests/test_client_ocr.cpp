@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -404,6 +405,34 @@ void test_pdf_multipage_via_tona_parse() {
     tona::test::set_env("PATH", old_path.c_str());
 }
 
+void test_pdf_pages_are_rendered_and_posted_one_at_a_time() {
+    const tona::test::TempDir tmp("cli-ocr-pdf-stream");
+    const fs::path pdf_file = tmp.path() / "scan.pdf";
+    write_text_file(pdf_file, "%PDF-1.4\n%%EOF\n");
+    const fs::path log = tmp.path() / "renders.log";
+    const fs::path stub = tmp.path() / "work" / "build" / "parse" / "tona-parse";
+    write_parse_stub(stub,
+                     "#!/bin/sh\npage=1\n"
+                     "while [ $# -gt 0 ]; do case \"$1\" in --page) page=\"$2\"; shift 2;; *) shift;; esac; done\n"
+                     "echo \"$page\" >> '" +
+                         log.string() +
+                         "'\n"
+                         "printf '{\"kind\":\"pdf-render\",\"page\":%s,\"page_count\":3,\"width\":100,\"height\":200,"
+                         "\"image_mime\":\"image/png\",\"image_base64\":\"iVBORw0KGgo=\"}\\n' \"$page\"\n");
+    Env env = Env::for_checkout(tmp.path().string());
+    // Renders seen by the server at each request: all pages rendered up front would show 3 at the first request.
+    std::vector<size_t> renders_at_request;
+    ScopedOcrServer srv("127.0.0.1", [&](const httplib::Request&, httplib::Response& res) {
+        std::ifstream in(log);
+        renders_at_request.push_back(static_cast<size_t>(std::count(std::istreambuf_iterator<char>(in), {}, '\n')));
+        res.set_content(ocr_json_reply("granite-docling-v2", "<doctag><text>x</text></doctag>"), "application/json");
+    });
+    env.port = srv.port;
+    const RunResult r = exec_cmd({"ocr", pdf_file.string()}, env);
+    EXPECT(r.code == kExitOk);
+    EXPECT((renders_at_request == std::vector<size_t>{1, 2, 3}));
+}
+
 void test_pdf_render_error_paths() {
     const tona::test::TempDir tmp("cli-ocr-pdf-err");
     const fs::path pdf_file = tmp.path() / "bad.pdf";
@@ -464,6 +493,7 @@ int main() {
         test_windows_appcontainer_sandbox();
 #else
         test_pdf_multipage_via_tona_parse();
+        test_pdf_pages_are_rendered_and_posted_one_at_a_time();
         test_pdf_render_error_paths();
 #endif
     });
