@@ -58,14 +58,14 @@ struct DefaultInitAllocator : std::allocator<T> {
         // 1..15-byte buffer of a vector::resize (-Wstringop-overflow, false positive in the dead move loop).
         if constexpr (std::is_trivially_copyable_v<U> && sizeof...(A) == 1 &&
                       (std::is_same_v<std::remove_cvref_t<A>, U> && ...)) {
-            // g++ 14 reports this store as 1 byte into a region of size 0 (dead path of vector::resize, GCC bug 114945,
-            // fixed in later releases); the location is this line, so the pragma silences only this one store there
-#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ == 14
+            // g++ 14+ reports this store on the dead move path of vector::resize (GCC bug 114945);
+            // the location is this line, so the pragma silences only this one store there
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 14
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wstringop-overflow"
 #endif
             (std::memcpy(static_cast<void*>(p), std::addressof(a), sizeof(U)), ...);
-#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ == 14
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 14
 #pragma GCC diagnostic pop
 #endif
         } else {
