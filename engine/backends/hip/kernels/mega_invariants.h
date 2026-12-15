@@ -86,4 +86,26 @@ inline int apply_bypass_slot_evictions(const MissRange& miss, OwnerMap& owner, B
     return mn;
 }
 
+// op_route LDS layout (mega_op_moe.h): ROUTE_PER = 16 values per lane across WAVE = 32 lanes (u_of[512] at
+// sm+256..768) and top/tw [BMAX][16] at sm+0..256.
+inline constexpr int kMegaRouteMaxExperts = 512;
+inline constexpr int kMegaRouteMaxK = 16;
+
+inline bool mega_route_shape_ok(int64_t n_expert, int64_t n_used, int bmax, int umax) {
+    return n_expert > 0 && n_expert <= kMegaRouteMaxExperts && n_used > 0 && n_used <= kMegaRouteMaxK &&
+           n_used <= n_expert && n_used * bmax <= umax;
+}
+
+// Action Mega::load_state() takes for dring_bufs_ based on whether the active restore point has a valid drafter ring.
+enum class DringLoadAction { None, RestoreFromSnap, ZeroVram };
+
+inline DringLoadAction dring_load_action(bool has_dring_bufs, bool snap_dring_valid, bool has_snap_buf) {
+    if (!has_dring_bufs) return DringLoadAction::None;
+    return (snap_dring_valid && has_snap_buf) ? DringLoadAction::RestoreFromSnap : DringLoadAction::ZeroVram;
+}
+
+inline size_t dring_stash_bytes(bool snap_dring_valid, bool has_snap_buf, size_t dring_bytes) {
+    return (snap_dring_valid && has_snap_buf) ? dring_bytes : 0u;
+}
+
 }  // namespace tona::gpu

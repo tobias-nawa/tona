@@ -137,7 +137,7 @@ Mega::Mega(const ModelBase& m, MegaOptions opt)
 
 // The kernels assume fixed shapes of the model
 void Mega::check_shapes() const {
-    if (mtp_ && (mtp_->n_used * BMAX > UMAX || 64 + 2 * (int)mtp_->n_expert + 32 + (int)mtp_->n_used > SM_FLOATS))
+    if (mtp_ && !mega_route_shape_ok(mtp_->n_expert, mtp_->n_used, BMAX, UMAX))
         throw std::runtime_error("gpu::Mega: the MTP experts do not fit UMAX or the LDS of the routing");
     if (drafter_ && feat_layers_ != drafter_->get_int_array("dflash.target_layers"))
         throw std::runtime_error("gpu::Mega: feat_layers do not match the drafter");

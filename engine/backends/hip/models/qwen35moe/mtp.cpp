@@ -29,9 +29,9 @@ namespace tona::gpu {
 void Qwen35MoeProgram::build_mtp() {
     if (!h_.n_mtp) throw std::runtime_error("gpu::Mega: the model file has no MTP layer");
     const Qwen35Mtp& M = m_.mtp();
-    // The route op keeps its top-k and the expert weights in sm (as the Coder's MTP head checks at start)
-    if (64 + 2 * (int)h_.n_expert + 32 + (int)h_.n_expert_used > SM_FLOATS)
-        throw std::runtime_error("gpu::Mega: the MTP head has more experts than the route step holds");
+    // The route op keeps top-k [BMAX][16] and u_of[E <= 512] in sm (same limits Mega::check_shapes enforces)
+    if (!mega_route_shape_ok(h_.n_expert, h_.n_expert_used, BMAX, UMAX))
+        throw std::runtime_error("gpu::Mega: the MTP experts do not fit UMAX or the LDS of the routing");
     g_.h_trunk_ = b_.R[cur_];  // the residual of the target after the last layer, before the output norm
     mtp_enter();
     mtp_input(M);

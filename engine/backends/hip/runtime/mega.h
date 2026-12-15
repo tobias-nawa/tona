@@ -348,6 +348,7 @@ private:
     std::vector<std::pair<void*, size_t>> state_bufs_;
     std::vector<std::pair<void*, size_t>> dring_bufs_;  // KV ring of the drafter (K and V per layer)
     uint8_t* snap_dring_ = nullptr;  // pinned: drafter ring of the restore point (in VRAM it cost ~1.5 expert slots)
+    bool snap_dring_valid_ = false;
     std::vector<uint8_t*> kv_hptr_;  // KV per QSA layer, host pointer (empty: KV in VRAM)
     uint8_t* snap_ = nullptr;
     bool snap_valid_ = false;
