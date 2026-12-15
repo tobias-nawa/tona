@@ -85,7 +85,7 @@ size_t Q4PrefillEngine::bind_workspace(uint8_t* base) {
     const size_t moe_out = std::max({d, static_cast<size_t>(h_.expert_ff), static_cast<size_t>(h_.shexp_ff)});
     const size_t max_in =
         std::max({hcd, 2 * d, vd, aq, static_cast<size_t>(h_.expert_ff), static_cast<size_t>(h_.shexp_ff)});
-    const size_t max_w = std::max({ch * d, 2 * aq * d, aq * d, vd * d, hcd * h_.hc_rank, size_t{4096} * d});
+    const size_t max_w = q4_prefill_max_w_elems(h_);
 
     size_t off = 0;
     m_.toks = q4_bump<int32_t>(base, off, T * sizeof(int32_t));

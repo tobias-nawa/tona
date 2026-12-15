@@ -48,8 +48,7 @@ void NhPrefillEngine::bind_workspace(uint8_t* base, size_t cap) {
     const size_t max_eff = w_.plan().max_expert_ff;
     const size_t max_in =
         std::max({d, static_cast<size_t>(md.inner), aq, static_cast<size_t>(h_.shexp_ff), max_eff, lat});
-    const size_t max_w = std::max({in_dim * d, static_cast<size_t>(md.inner) * d, aq * d,
-                                   static_cast<size_t>(h_.shexp_ff) * d, max_eff * lat, size_t{4096} * d});
+    const size_t max_w = nh_prefill_max_w_elems(h_, w_.plan().max_expert_ff, max_nkv_);
     NhPoolCarver c{base, cap, 0};
     m_.toks = c.take<int32_t>(T);
     m_.step = c.take<uint8_t>(64);

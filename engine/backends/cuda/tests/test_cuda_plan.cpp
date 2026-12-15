@@ -16,6 +16,7 @@
 #include "backends/cuda/split_pick.h"
 #include "backends/cuda/tests/test_cuda_lru.h"
 #include "backends/cuda/tests/test_cuda_plan_nh.h"
+#include "backends/cuda/tests/test_cuda_prefill_scratch.h"
 #include "backends/cuda/tests/test_cuda_stability.h"
 #include "backends/cuda/tests/test_cuda_subwarp_mask.h"
 #include "testing/test_support.h"
@@ -488,6 +489,7 @@ int main() {
         test_q4_plan();
         test_q4_resident_mtp_plan();
         test_plan_nh::test_nh_plan();
+        test_prefill_scratch::run_all();
         test_cuda_adaptive_startup_reserve();
         test_fp8_dequant_limits();
         test_subwarp_mask::run_all();

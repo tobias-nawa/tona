@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <random>
+#include <stdexcept>
 #include <vector>
 
 #include "backends/cuda/models/kolibri1/nvfp4_dev.h"
@@ -212,6 +214,47 @@ void test_nll_strip_tiling() {
     EXPECT(kolibri_nll_strip(128, 64, 128, -1).rows == 0);
 }
 
+void test_prefill_max_w_elems() {
+    // Standard Kolibri 1.1 shape: aq (6144) > dense_ff (3584) > shexp_ff (512) > n_expert (384).
+    const Kolibri1Hparams base = kolibri_hp();
+    EXPECT(kolibri_prefill_max_w_elems(base) == size_t{6144} * 2560);
+
+    // Regression (#1240): shared expert wider than max(aq, dense_ff) must fit in w_sc_.
+    Kolibri1Hparams wide_sh = base;
+    wide_sh.shexp_ff = 8192;
+    EXPECT(kolibri_prefill_max_w_elems(wide_sh) == size_t{8192} * 2560);
+
+    // Regression (#1240): MoE router with n_expert > max(aq, dense_ff) must fit in w_sc_.
+    Kolibri1Hparams wide_router = base;
+    wide_router.n_head = 2;
+    wide_router.n_head_kv = 1;
+    wide_router.head_dim = 128;  // aq = 256
+    wide_router.dense_ff = 256;
+    wide_router.shexp_ff = 256;
+    wide_router.d = 128;
+    wide_router.n_expert = 512;
+    EXPECT(kolibri_prefill_max_w_elems(wide_router) == size_t{512} * 128);
+
+    // Dense FFN dominates when larger than aq, shexp_ff, and n_expert.
+    Kolibri1Hparams wide_dense = base;
+    wide_dense.dense_ff = 7168;
+    EXPECT(kolibri_prefill_max_w_elems(wide_dense) == size_t{7168} * 2560);
+
+    // K/V projection dominates if n_head_kv > n_head in a degenerate config.
+    Kolibri1Hparams wide_kv = wide_router;
+    wide_kv.n_head_kv = 8;  // akv = 1024 > n_expert (512)
+    EXPECT(kolibri_prefill_max_w_elems(wide_kv) == size_t{1024} * 128);
+
+    // Overflow guard on huge dimensions.
+    bool threw = false;
+    try {
+        (void)checked_f16_elems(std::numeric_limits<size_t>::max() / 2 + 1, "test");
+    } catch (const std::overflow_error&) {
+        threw = true;
+    }
+    EXPECT(threw);
+}
+
 }  // namespace
 
 int main() {
@@ -220,5 +263,6 @@ int main() {
         test_kolibri_layout_and_plan();
         test_sigmoid_raw_routing();
         test_nll_strip_tiling();
+        test_prefill_max_w_elems();
     });
 }

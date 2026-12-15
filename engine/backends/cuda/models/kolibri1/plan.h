@@ -121,6 +121,18 @@ inline backend::PassCosts cuda_pass_costs_kolibri1(double bw_gbps = 448.0, bool 
     return c;
 }
 
+// Worst-case FP16 element count for Kolibri 1.1 prefill w_sc_ dequantization scratch.
+// Covers attention Q/K/V/O, dense FFN, shared expert, and MoE router projections (LM head NLL is strip-tiled).
+inline size_t kolibri_prefill_max_w_elems(const Kolibri1Hparams& h) {
+    constexpr const char* kCtx = "CUDA kolibri1 prefill";
+    const size_t d = static_cast<size_t>(h.d);
+    const size_t aq = checked_mul_size(static_cast<size_t>(h.n_head), static_cast<size_t>(h.head_dim), kCtx);
+    const size_t akv = checked_mul_size(static_cast<size_t>(h.n_head_kv), static_cast<size_t>(h.head_dim), kCtx);
+    const size_t max_rows = std::max({d, aq, akv, static_cast<size_t>(h.dense_ff), static_cast<size_t>(h.shexp_ff),
+                                      static_cast<size_t>(h.n_expert)});
+    return checked_f16_elems(checked_mul_size(max_rows, d, kCtx), kCtx);
+}
+
 constexpr int kKolibriNllRowTileCap = 4096;
 
 struct NllTileCaps {

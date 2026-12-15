@@ -93,8 +93,7 @@ size_t PrefillEngine::bind_workspace(uint8_t* base) {
     const size_t moe_out = std::max({d, static_cast<size_t>(h_.expert_ff), static_cast<size_t>(h_.shexp_ff)});
     const size_t max_in =
         std::max({2 * d, vd, aq, static_cast<size_t>(h_.expert_ff), static_cast<size_t>(h_.shexp_ff)});
-    const size_t max_out = std::max({ch, 2 * aq, moe_out});
-    const size_t max_w = std::max({ch * d, 2 * aq * d, aq * d, vd * d, size_t{4096} * d});
+    const size_t max_w = qwen35_prefill_max_w_elems(h_);
     w_f16_elems_ = max_w;
     a_f16_elems_ = T * max_in;
     y_elems_ = T * moe_out;
@@ -143,10 +142,15 @@ size_t PrefillEngine::bind_workspace(uint8_t* base) {
 
 void PrefillEngine::alloc_buffers() {
     if (!w_.resident() && !w_.layers().empty()) {
-        const HostLayerExps& he = w_.layers()[0].host_exps;
-        stage_up_off_ = align256(static_cast<size_t>(he.gate_eb));
-        stage_down_off_ = stage_up_off_ + align256(static_cast<size_t>(he.up_eb));
-        stage_exp_stride_ = stage_down_off_ + align256(static_cast<size_t>(he.down_eb));
+        size_t max_g = 0, max_u = 0, max_d = 0;
+        for (const auto& dl : w_.layers()) {
+            max_g = std::max(max_g, static_cast<size_t>(dl.host_exps.gate_eb));
+            max_u = std::max(max_u, static_cast<size_t>(dl.host_exps.up_eb));
+            max_d = std::max(max_d, static_cast<size_t>(dl.host_exps.down_eb));
+        }
+        stage_up_off_ = align256(max_g);
+        stage_down_off_ = stage_up_off_ + align256(max_u);
+        stage_exp_stride_ = stage_down_off_ + align256(max_d);
     }
     const size_t pool_bytes = bind_workspace(nullptr);
     alloc_bytes_ = 0;
