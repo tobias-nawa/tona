@@ -155,6 +155,8 @@ tona_unit_test(json_schema_gen
                LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB})
 target_link_options(test_json_schema_gen PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(api_common SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_common.cpp LIBS tona_chat_lib)
+tona_unit_test(chat_families SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/families/test_chat_families.cpp LIBS tona_chat_lib)
+tona_unit_test(stop_match SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/families/test_stop_match.cpp)
 tona_unit_test(api_images SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_images.cpp LIBS tona_chat_lib)
 tona_unit_test(image_prompt SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_image_prompt.cpp
     ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp LIBS tona_chat_lib tona_model)

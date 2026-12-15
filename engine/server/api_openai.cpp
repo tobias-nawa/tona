@@ -51,10 +51,7 @@ void read_thinking(Request& q, const json& r, bool think_default) {
 
 void read_stops(Request& q, const json& r) {
     if (!r.contains("stop")) return;
-    if (r["stop"].is_string())
-        q.stops.push_back(r["stop"]);
-    else if (r["stop"].is_array())
-        for (const auto& s : r["stop"]) q.stops.push_back(s);
+    add_stops(q, r["stop"], "stop");
 }
 
 void read_json_schema_format(Request& q, const json& rf) {

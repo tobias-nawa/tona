@@ -9,6 +9,7 @@
 #include "base/progress.h"
 #include "core/memory/priority.h"
 #include "server/http_util.h"
+#include "server/scheduler/stop_match.h"
 
 namespace tona::server {
 
@@ -441,15 +442,16 @@ bool Engine::on_token(Act& a, int32_t t) {
     j.live_out = ++j.out_tokens;
     if (a.in_think) t == think_end ? (void)(a.in_think = false) : (void)j.think_tokens++;
     std::string& pend = a.pend;
-    pend += tok_.decode(t);
-    for (const auto& s : j.stops)
-        if (const size_t p = pend.find(s); !s.empty() && p != std::string::npos) {
-            j.push(pend.substr(0, p));
-            pend.clear();
-            j.stop_seq = s;
-            a.hit = true;
-            return false;
-        }
+    const std::string piece = tok_.decode(t);
+    pend += piece;
+    size_t stop_index = 0;
+    if (const size_t p = find_new_stop(pend, piece.size(), a.hold, j.stops, stop_index); p != std::string::npos) {
+        j.push(pend.substr(0, p));
+        pend.clear();
+        j.stop_seq = j.stops[stop_index];
+        a.hit = true;
+        return false;
+    }
     const size_t hold = a.hold;
     size_t n = utf8_complete(pend);
     n = n > (hold ? hold - 1 : 0) ? n - (hold ? hold - 1 : 0) : 0;
