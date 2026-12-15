@@ -119,6 +119,36 @@ void test_neg_log_p() {
     const double z = std::exp(0.0 - 2) + 1 + std::exp(1.0 - 2);
     EXPECT(std::fabs(backend::neg_log_p(lg, 3, 1) - std::log(z)) < 1e-12);
     EXPECT(backend::neg_log_p(lg, 3, 0) > backend::neg_log_p(lg, 3, 2));
+    for (const int32_t bad : {-1, 3, 1 << 30}) {
+        bool threw = false;
+        try {
+            backend::neg_log_p(lg, 3, bad);
+        } catch (const std::out_of_range&) {
+            threw = true;
+        }
+        EXPECT(threw);
+    }
+}
+
+void test_check_prompt_ids() {
+    const int32_t ok[3] = {0, 4, 9};
+    backend::check_prompt_ids(ok, 3, 10, false, "t");
+    backend::check_prompt_ids(nullptr, 0, 10, false, "t");
+    const auto rejects = [](const int32_t* t, int n, bool virt) {
+        try {
+            backend::check_prompt_ids(t, n, 10, virt, "t");
+        } catch (const std::runtime_error&) {
+            return true;
+        }
+        return false;
+    };
+    // The bad id sits in the second chunk of a 64-row perplexity prefill: the first chunk's last NLL row reads it.
+    std::vector<int32_t> long_ids(130, 1);
+    long_ids[64] = 10;
+    EXPECT(rejects(long_ids.data(), 130, false));
+    const int32_t neg[2] = {1, -1}, img[2] = {1, backend::kVirtualIdBase};
+    EXPECT(rejects(neg, 2, true) && rejects(nullptr, 1, false));
+    EXPECT(rejects(img, 2, false) && !rejects(img, 2, true));
 }
 
 void test_iq4() {
@@ -173,6 +203,7 @@ int main() {
         test_ple_against_old_code();
         test_snap_layout();
         test_neg_log_p();
+        test_check_prompt_ids();
         test_iq4();
         test_rope_pair();
         test_cells_and_sizes();

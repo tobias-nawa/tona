@@ -238,6 +238,7 @@ public:
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA inkling2_loop: context length exceeded");
+        if (nll) backend::check_prompt_ids(tokens, n, h_.vocab_real, false, "CUDA inkling2_loop prefill");
         rewind_pending();
         if (nll) nll->assign((size_t)n - 1, 0.0f);
         const bool det = env::flag("TONA_DETERMINISTIC");
