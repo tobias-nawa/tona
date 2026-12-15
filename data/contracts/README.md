@@ -33,8 +33,9 @@ No code generation step is required. Each platform keeps native types and execut
 | Go | `app/internal/server/paired_redaction_contract_test.go` | `paired_redaction` (`filterChatForPairedDevice`) |
 | Go | `app/internal/agent/calc_contracts_test.go` | `formula_eval` (core + extended) |
 | Web JS | `tools/tests/test_web_contracts.py` | schemas, `formula_eval` (core + extended) via `app/web/js/calc-eval.js` |
+| iOS Swift | `mobile/ios/Tests/TonaCoreTests/PairedRedactionVectorTests.swift` | `paired_redaction` (`ChatDetail.filteringLocalScope`) |
 | iOS Swift | `mobile/ios/Tests/TonaCoreTests/ContractVectorTests.swift` | `api_compat`, `fracindex`, `sync_merge`, `sync_wire`, `formula_eval` (core), `live_wire_responses` |
-| Android Kotlin | `mobile/android/app/src/test/java/dev/tona/mobile/ContractVectorTest.kt` | `api_compat`, `fracindex`, `sync_merge`, `sync_wire`, `formula_eval` (core), `live_wire_responses` |
+| Android Kotlin | `mobile/android/app/src/test/java/dev/tona/mobile/ContractVectorTest.kt` | `paired_redaction` (`parseChatDetail`), `api_compat`, `fracindex`, `sync_merge`, `sync_wire`, `formula_eval` (core), `live_wire_responses` |
 
 ## Evolving contracts safely
 

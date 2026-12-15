@@ -17,6 +17,7 @@ import dev.tona.mobile.sync.SyncWireMappers
 import java.io.File
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
@@ -387,5 +388,30 @@ class ContractVectorTest {
             text = obj["text"]!!.jsonPrimitive.content,
             done = obj["done"]!!.jsonPrimitive.boolean,
         )
+    }
+
+    @Test
+    fun pairedRedactionVectorsMatchContract() {
+        val doc = loadVectorObject("paired_redaction_vectors.json")
+        val cases = doc["cases"]!!.jsonArray
+        assertTrue(cases.isNotEmpty())
+
+        for (el in cases) {
+            val tc = el.jsonObject
+            val name = tc["name"]!!.jsonPrimitive.content
+            val root = JsonObject(
+                mapOf(
+                    "id" to JsonPrimitive("vector"),
+                    "title" to JsonPrimitive("Vector"),
+                    "messages" to tc["input"]!!.jsonArray,
+                ),
+            )
+            val actual = TonaJsonMappers.parseChatDetail(root).messages.map { it.role to it.text }
+            val expected = tc["expected"]!!.jsonArray.map {
+                val m = it.jsonObject
+                m["role"]!!.jsonPrimitive.content to m["content"]!!.jsonPrimitive.content
+            }
+            assertEquals(name, expected, actual)
+        }
     }
 }
