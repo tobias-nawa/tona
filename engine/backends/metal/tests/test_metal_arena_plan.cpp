@@ -26,6 +26,7 @@ using tona::metal::plan_piece_window;
 using tona::metal::nh::DF_BMAX;
 using tona::metal::nh::read_metal_dflash_hparams;
 using tona::metal::nh::read_metal_lilicorr_params;
+using tona::metal::nh::validate_metal_lilicorr_dims;
 using tona::test::GgufWriter;
 using tona::test::TempDir;
 using tona::test::throws;
@@ -309,6 +310,18 @@ void test_metal_lilicorr_hparams_validation(const TempDir& dir) {
     bad_lc("lc_f0.gguf", [](DraftMeta& m) { m.lc_factor = 0; });
     bad_lc("lc_mlp0.gguf", [](DraftMeta& m) { m.lc_mlp = 0; });
     bad_lc("lc_hid_u64.gguf", [](DraftMeta& m) { m.lc_hidden = 0x8000000000000080ull; });
+
+    validate_metal_lilicorr_dims(p, p.top_k);
+    validate_metal_lilicorr_dims(p, 131072);
+    EXPECT(throws([&] { validate_metal_lilicorr_dims(p, 0); }));
+    EXPECT(throws([&] { validate_metal_lilicorr_dims(p, -1); }));
+    EXPECT(throws([&] { validate_metal_lilicorr_dims(p, p.top_k - 1); }));
+    EXPECT(throws([&] { validate_metal_lilicorr_dims(p, (int64_t)std::numeric_limits<int32_t>::max() + 1); }));
+    auto p_bad = p;
+    p_bad.top_k = 0;
+    EXPECT(throws([&] { validate_metal_lilicorr_dims(p_bad, 128); }));
+    p_bad.top_k = tona::metal::LC_TOPK_MAX + 1;
+    EXPECT(throws([&] { validate_metal_lilicorr_dims(p_bad, 128); }));
 }
 
 }  // namespace

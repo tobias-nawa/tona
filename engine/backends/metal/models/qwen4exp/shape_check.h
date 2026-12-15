@@ -35,6 +35,7 @@ inline void check_qwen4exp_indexer(const Hparams& h) {
     if (h.idx_dim == 0 || h.idx_dim > kQ4MaxIdxDim || h.idx_dim % 8 != 0)
         throw std::runtime_error("Metal: indexer dim must be a multiple of 8 in [8, 512]");
     if (h.idx_block == 0) throw std::runtime_error("Metal: indexer block size must be positive");
+    if (h.idx_top_k < h.idx_block) throw std::runtime_error("Metal: indexer top_k must cover at least one block");
     if (h.rope_dims == 0 || h.rope_dims % 2 != 0 || h.rope_dims > h.idx_dim || h.rope_dims > h.head_dim)
         throw std::runtime_error("Metal: invalid RoPE dimension count");
     const uint64_t cell_cap = static_cast<uint64_t>(h.idx_top_k / h.idx_block) * h.idx_block + h.idx_block;

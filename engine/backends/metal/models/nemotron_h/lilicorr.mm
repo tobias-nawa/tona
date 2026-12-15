@@ -36,6 +36,7 @@ LiLiCorrPass::LiLiCorrPass(Device& dev, Weights& w, Binder& b, const Gguf& g, co
       w_(w),
       vocab_(m.hp().vocab),
       p_(read_metal_lilicorr_params(g, m.hp().d, init.n_layer_base, init.block_size, init.rms_eps)) {
+    validate_metal_lilicorr_dims(p_, vocab_);
     const int64_t S = p_.slots(), K = p_.top_k, N = p_.nodes(), H = p_.hidden;
     // f32 accumulators (mma = false) for scorer precision; gemm handles N >= 16 on simdgroup_float8x8
     mvc_ = {false, false, 4, mv5_from_env(), 0, vocab_, 0};
