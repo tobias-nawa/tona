@@ -191,7 +191,7 @@ void Forward::embed_token_into(int32_t token, float* dst) const {
 
 void Forward::mv(const WeightView& w, const float* x, float* y, bool use_xq) const {
     MatvecTask t{w.type, w.in, w.out, w.ptr, x, y, {}};
-    if (use_xq && matvec_q8_supported(w.type)) {
+    if (use_xq && quantize_q8_len_supported(w.in) && matvec_q8_direct_supported(w.type)) {
         t.xq = {xq_buf_.get(), xq_meta_.get()};
         matvec_q8(t, st_.get());
     } else {
@@ -264,7 +264,8 @@ void Forward::finish_logits(float* dst) const {
 void Forward::decode_layer(uint32_t l, int64_t cur_pos, const int64_t* pos_dev, int splits) {
     const int d = (int)h_.d, ff = (int)h_.d_ff, nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim;
     const LayerWeights& L = layers_[l];
-    const bool qkv_q8 = matvec_q8_supported(L.q.type) && matvec_q8_supported(L.k.type) && matvec_q8_supported(L.v.type);
+    const bool qkv_q8 = matvec_q8_direct_supported(L.q.type) && matvec_q8_direct_supported(L.k.type) &&
+                        matvec_q8_direct_supported(L.v.type);
     launch_add_rmsnorm_q8({x_.get(), l > 0 ? xn_.get() : nullptr, L.attn_norm, qkv_q8 ? nullptr : xn_.get(),
                            xq_buf_.get(), xq_meta_.get(), d, h_.rms_eps, sc_.residual},
                           st_.get());
@@ -274,7 +275,7 @@ void Forward::decode_layer(uint32_t l, int64_t cur_pos, const int64_t* pos_dev, 
     launch_rope_kv({q_.get(), k_.get(), v_.get(), kc_[l], vc_[l], inv_freq_dev_.get(), nh, nkv, hd, (int)h_.n_rot, 1,
                     cur_pos, pos_dev},
                    st_.get());
-    const bool o_q8 = matvec_q8_supported(L.o.type);
+    const bool o_q8 = matvec_q8_direct_supported(L.o.type);
     const AttnArgs aa{q_.get(),
                       kc_[l],
                       vc_[l],
@@ -293,22 +294,23 @@ void Forward::decode_layer(uint32_t l, int64_t cur_pos, const int64_t* pos_dev, 
                       pos_dev,
                       xq_buf_.get(),
                       xq_meta_.get()};
+    bool o_xq = true;
     if (!launch_attn_decode_gqa(aa, st_.get())) {
         AttnArgs la = aa;
         la.out = attn_o_.get();
         la.xq = nullptr;
         la.xqm = nullptr;
         launch_attn_decode(la, st_.get());
-        quantize_q8(attn_o_.get(), (int64_t)nh * hd, {xq_buf_.get(), xq_meta_.get()}, st_.get());
+        o_xq = maybe_quantize_q8(attn_o_.get(), (int64_t)nh * hd, {xq_buf_.get(), xq_meta_.get()}, st_.get());
     }
-    mv(L.o, attn_o_.get(), xn_.get(), true);
-    const bool gu_q8 = matvec_q8_supported(L.gate.type) && matvec_q8_supported(L.up.type);
+    mv(L.o, attn_o_.get(), xn_.get(), o_xq);
+    const bool gu_q8 = matvec_q8_direct_supported(L.gate.type) && matvec_q8_direct_supported(L.up.type);
     launch_add_rmsnorm_q8({x_.get(), xn_.get(), L.ffn_norm, gu_q8 ? nullptr : xn_.get(), xq_buf_.get(), xq_meta_.get(),
                            d, h_.rms_eps, sc_.residual},
                           st_.get());
     mv(L.gate, xn_.get(), g_.get(), true);
     mv(L.up, xn_.get(), u_.get(), true);
-    const bool dn_q8 = matvec_q8_supported(L.down.type);
+    const bool dn_q8 = matvec_q8_direct_supported(L.down.type);
     launch_swiglu_q8({g_.get(), u_.get(), dn_q8 ? nullptr : act_.get(), xq_buf_.get(), xq_meta_.get(), ff}, st_.get());
     mv(L.down, act_.get(), xn_.get(), true);
 }
@@ -318,7 +320,7 @@ void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool w
     const int splits = pos_dev ? attn_splits_ : ((cur_pos + 1 >= 64) ? attn_splits_ : 1);
     for (uint32_t l = 0; l < h_.n_layer; ++l) decode_layer(l, cur_pos, pos_dev, splits);
     if (with_logits) {
-        const bool lm_q8 = matvec_q8_supported(lm_head_.type);
+        const bool lm_q8 = matvec_q8_direct_supported(lm_head_.type);
         launch_add_rmsnorm_q8({x_.get(), xn_.get(), out_norm_, lm_q8 ? nullptr : xn_.get(), xq_buf_.get(),
                                xq_meta_.get(), d, h_.rms_eps, sc_.residual},
                               st_.get());
@@ -453,8 +455,8 @@ void Forward::run_wide_embedded(const float* host_emb, int n, int n_logits, floa
     if (!flushed) launch_scaled_add(x_.get(), xn_.get(), sc_.residual, (int64_t)n * d, st_.get());
     for (int t = n - n_logits; t < n; ++t) {
         launch_rmsnorm({x_.get() + (size_t)t * d, out_norm_, xn_.get(), nullptr, d, 1, h_.rms_eps}, st_.get());
-        quantize_q8(xn_.get(), d, {xq_buf_.get(), xq_meta_.get()}, st_.get());
-        mv(lm_head_, xn_.get(), logits_.get(), true);
+        const bool lm_xq = maybe_quantize_q8(xn_.get(), d, {xq_buf_.get(), xq_meta_.get()}, st_.get());
+        mv(lm_head_, xn_.get(), logits_.get(), lm_xq);
         finish_logits(logits_out + (size_t)(t - (n - n_logits)) * h_.vocab);
     }
     pos_ += n;
