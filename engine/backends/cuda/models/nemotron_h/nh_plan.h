@@ -63,6 +63,24 @@ struct NhOffloadPlan {
 
 inline size_t nh_align256(size_t v) { return (v + 255) & ~size_t{255}; }
 
+// Worst-case FP16 element count for Nemotron-H MoE prefill w_f16 dequantization scratch.
+// Covers Mamba-2 in/out, GQA Q/K/V/O, router, latent projections, shared/routed experts, and 4096-row LM head NLL.
+inline size_t nh_prefill_max_w_elems(const NemotronHparams& h, uint32_t max_eff, uint32_t max_nkv) {
+    constexpr const char* kCtx = "CUDA nemotron_h prefill";
+    const size_t d = static_cast<size_t>(h.d);
+    const size_t lat = h.latent ? static_cast<size_t>(h.latent) : d;
+    const Mamba2Dims m = h.mamba2();
+    const size_t in_dim = m.in_proj_dim();
+    const size_t aq = checked_mul_size(static_cast<size_t>(h.n_head), static_cast<size_t>(h.head_dim), kCtx);
+    const size_t akv = checked_mul_size(static_cast<size_t>(max_nkv), static_cast<size_t>(h.head_dim), kCtx);
+    const size_t max_d_rows =
+        std::max({in_dim, static_cast<size_t>(m.inner), aq, akv, lat, static_cast<size_t>(h.shexp_ff),
+                  static_cast<size_t>(h.n_expert_max), size_t{4096}});
+    const size_t max_elems =
+        std::max(checked_mul_size(max_d_rows, d, kCtx), checked_mul_size(static_cast<size_t>(max_eff), lat, kCtx));
+    return checked_f16_elems(max_elems, kCtx);
+}
+
 inline size_t estimate_nh_prefill_pool_bytes(const NemotronHparams& h, int chunk, size_t max_exp_bytes,
                                              uint32_t max_eff, uint32_t max_n_used, uint32_t max_nkv) {
     if (chunk <= 0) return 0;
@@ -76,9 +94,7 @@ inline size_t estimate_nh_prefill_pool_bytes(const NemotronHparams& h, int chunk
     const size_t akv = static_cast<size_t>(max_nkv) * h.head_dim;
     const size_t max_in = std::max(
         {d, static_cast<size_t>(m.inner), aq, static_cast<size_t>(h.shexp_ff), static_cast<size_t>(max_eff), lat});
-    const size_t max_w =
-        std::max({in_dim * d, static_cast<size_t>(m.inner) * d, aq * d, static_cast<size_t>(h.shexp_ff) * d,
-                  static_cast<size_t>(max_eff) * lat, size_t{4096} * d});
+    const size_t max_w = nh_prefill_max_w_elems(h, max_eff, max_nkv);
     const size_t base = nh_align256(T * sizeof(int32_t)) + nh_align256(64) + nh_align256(sizeof(int)) +
                         nh_align256(T * d * 4) + nh_align256(T * d * 4) + nh_align256(T * d * 2) +
                         nh_align256(max_w * 2) + nh_align256(T * max_in * 2);

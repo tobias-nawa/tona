@@ -56,7 +56,7 @@ void KolibriPrefillEngine::alloc_workspace() {
     const size_t aq = static_cast<size_t>(h_.n_head) * h_.head_dim;
     const size_t akv = static_cast<size_t>(h_.n_head_kv) * h_.head_dim;
     const size_t x_w = std::max({d, aq, static_cast<size_t>(h_.dense_ff), static_cast<size_t>(h_.shexp_ff)});
-    const size_t max_w_elems = std::max(aq, static_cast<size_t>(h_.dense_ff)) * d;
+    const size_t max_w_elems = kolibri_prefill_max_w_elems(h_);
     const size_t sb = static_cast<size_t>(score_batch_);
     const size_t nu = C * h_.n_expert_used;
     const size_t ffn_elems =

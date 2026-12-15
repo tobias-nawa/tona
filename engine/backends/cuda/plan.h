@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "backends/cuda/prefill_scratch.h"
 #include "core/backend_types.h"
 #include "core/memory/vram_reserve.h"
 #include "models/model_base.h"
@@ -208,7 +209,7 @@ inline size_t estimate_prefill_pool_bytes(const Qwen35Hparams& h, int chunk, siz
     const size_t aq = static_cast<size_t>(h.n_head) * h.head_dim;
     const size_t akv = static_cast<size_t>(h.n_head_kv) * h.head_dim;
     const size_t max_in = std::max({2 * d, vd, aq, static_cast<size_t>(h.expert_ff), static_cast<size_t>(h.shexp_ff)});
-    const size_t max_w = std::max({ch * d, 2 * aq * d, aq * d, vd * d, size_t{4096} * d});
+    const size_t max_w = qwen35_prefill_max_w_elems(h);
     const size_t base = a256(T * sizeof(int32_t)) + a256(64) + a256(sizeof(int)) + a256(T * d * sizeof(float)) +
                         a256(T * d * 2) + a256(max_w * 2) + a256(T * max_in * 2);
     const size_t ph_dn = a256(T * ch * 4) + a256(T * ch * 4) + a256(T * vd * 4) + a256(T * 2 * h.dn_v_heads * 4);

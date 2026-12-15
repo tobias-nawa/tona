@@ -97,6 +97,28 @@ inline size_t stage_apart_bytes(size_t expert_bytes) {
     return size_t{2} * 16 * (expert_bytes + expert_bytes / 3 + 4096);
 }
 
+// Worst-case FP16 element count for Qwen4Exp prefill w_f16 dequantization scratch.
+// Covers DeltaNet, QSA (+ indexer), PLE key/value, GR down/up/inject, MTP eh_proj, router, shared/routed experts, and
+// 4096-row LM head NLL tiles.
+inline size_t q4_prefill_max_w_elems(const Hparams& h) {
+    constexpr const char* kCtx = "CUDA qwen4exp prefill";
+    const size_t d = static_cast<size_t>(h.d);
+    const size_t hcd = checked_mul_size(static_cast<size_t>(h.n_hc), d, kCtx);
+    const size_t kd = checked_mul_size(static_cast<size_t>(h.dn_k_heads), static_cast<size_t>(h.dn_head_dim), kCtx);
+    const size_t vd = checked_mul_size(static_cast<size_t>(h.dn_v_heads), static_cast<size_t>(h.dn_head_dim), kCtx);
+    const size_t ch = checked_add_size(checked_mul_size(2, kd, kCtx), vd, kCtx);
+    const size_t aq = checked_mul_size(static_cast<size_t>(h.n_head), static_cast<size_t>(h.head_dim), kCtx);
+    const size_t akv = checked_mul_size(static_cast<size_t>(h.n_head_kv), static_cast<size_t>(h.head_dim), kCtx);
+    const size_t idx_q = checked_mul_size(static_cast<size_t>(h.idx_heads), static_cast<size_t>(h.idx_dim), kCtx);
+    const size_t max_d_rows =
+        std::max({ch, checked_mul_size(2, aq, kCtx), akv, hcd, checked_mul_size(2, d, kCtx), idx_q,
+                  static_cast<size_t>(h.idx_dim), static_cast<size_t>(h.shexp_ff), static_cast<size_t>(h.expert_ff),
+                  static_cast<size_t>(h.n_expert), size_t{4096}});
+    const size_t gr_cols = std::max(static_cast<size_t>(h.hc_rank), static_cast<size_t>(h.n_hc));
+    const size_t max_elems = std::max(checked_mul_size(max_d_rows, d, kCtx), checked_mul_size(hcd, gr_cols, kCtx));
+    return checked_f16_elems(max_elems, kCtx);
+}
+
 inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_t max_ctx, size_t expert_bytes,
                                              int sweep) {
     if (chunk <= 0) return 0;
@@ -111,7 +133,7 @@ inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_
     const size_t moe_out = std::max({d, static_cast<size_t>(h.expert_ff), static_cast<size_t>(h.shexp_ff)});
     const size_t max_in =
         std::max({hcd, 2 * d, vd, aq, static_cast<size_t>(h.expert_ff), static_cast<size_t>(h.shexp_ff)});
-    const size_t max_w = std::max({ch * d, 2 * aq * d, aq * d, vd * d, hcd * h.hc_rank, size_t{4096} * d});
+    const size_t max_w = q4_prefill_max_w_elems(h);
     // two lanes of buffers that live from a chunk's attention half to its experts (layer-major sweeps)
     const size_t lanes = sweep > 1 ? static_cast<size_t>(std::max(2, sweep)) * (2 * a256(T * d * 4) + a256(T * d * 2) +
                                                                                 a256(T * h.n_hc * 4) + a256(T * d * 8))
