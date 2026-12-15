@@ -18,8 +18,8 @@ inline void m3_check_shapes(const Mistral3Hparams& h) {
         throw std::runtime_error("HIP mistral3: zero model dimension");
     if (h.n_head == 0 || h.n_head_kv == 0 || h.n_head % h.n_head_kv != 0)
         throw std::runtime_error("HIP mistral3: invalid attention head counts");
-    if (h.head_dim == 0 || h.head_dim > kMaxHeadDim)
-        throw std::runtime_error("HIP mistral3: head_dim exceeds kernel limit 128");
+    if (h.head_dim == 0 || h.head_dim > kMaxHeadDim || (h.head_dim % 2) != 0)
+        throw std::runtime_error("HIP mistral3: head_dim must be even and in [2, 128]");
     if (h.n_rot > kMaxRopeDim || h.n_rot > h.head_dim || (h.n_rot % 2) != 0)
         throw std::runtime_error("HIP mistral3: invalid RoPE n_rot (must be even, <= head_dim, <= 256)");
 }

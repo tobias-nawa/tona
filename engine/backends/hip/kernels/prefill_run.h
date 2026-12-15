@@ -23,9 +23,9 @@
 
 namespace tona::gpu {
 
-constexpr int EB = 8;          // size of w16 in experts (slices of dense matrices, copy buffers of the experts)
-constexpr int MB = 32;         // experts per batch in the MoE at most (staging buffer in RAM: 40)
-constexpr int SCORE_TOK = 32;  // tokens per pass when scoring the indexer blocks
+constexpr int EB = kMegaPrefillEb;  // size of w16 in experts (slices of dense matrices, copy buffers of the experts)
+constexpr int MB = 32;              // experts per batch in the MoE at most (staging buffer in RAM: 40)
+constexpr int SCORE_TOK = 32;       // tokens per pass when scoring the indexer blocks
 
 // Areas of the workspace; with base = nullptr it only measures
 struct Carve {

@@ -7,6 +7,7 @@
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/models/kolibri1/nvfp4_dev.h"
 #include "backends/hip/models/kolibri1/program.h"
+#include "backends/hip/models/kolibri1/shape_check.h"
 #include "backends/hip/runtime/mega_util.h"
 
 namespace tona::gpu {
@@ -40,10 +41,10 @@ void Kolibri1Program::alloc_attn_buffers() {
     b_.attn_part = g_.alloc_b((size_t)s.nh * 32 * (s.hd + 2));  // kKolibriSpl = 32 Split-K partials
     b_.q_o = g_.alloc_q8_b((size_t)s.nh * s.hd);
     // Routing Q (up to 12 NVFP4 heads per token), pool mask, scores, and selected cell indices (per-token row stride)
-    g_.sstride_ = g_.max_ctx_;
+    g_.sstride_ = kolibri1_scores_stride(g_.max_ctx_, h_.pool_block);
     b_.q_route = reinterpret_cast<uint8_t*>(g_.alloc_b((size_t)12 * kolibri::kNvfp4HeadBytes / 4));
     b_.pool_mask = reinterpret_cast<uint8_t*>(g_.alloc_b((size_t)s.max_blk / 4));
-    b_.scores = g_.alloc_b(g_.max_ctx_);
+    b_.scores = g_.alloc_b(g_.sstride_);
     b_.cells = reinterpret_cast<int32_t*>(g_.alloc_b(MEGA_MAX_CELLS));
 }
 

@@ -21,6 +21,13 @@ namespace tona::gpu {
 // Matches BAR_DONE (256 words in mega_ops.h) and mtp_pick_merge (THREADS >= 256 in mega_op_mtp.h).
 inline constexpr int kMegaMaxBlocks = 256;
 
+// Fixed megakernel buffer capacities shared between device code (mega_types.h / mega_ops.h) and host shape validators.
+inline constexpr int kMegaUmax = 128;       // union of routed experts per layer and pass (>= n_expert_used * BMAX)
+inline constexpr int kMegaMaxCells = 4096;  // selected KV cells per token (top-k blocks + tail or sinks + recent)
+inline constexpr int kMegaRawRing = 16;     // raw indexer key ring slots per QSA layer
+inline constexpr int kMegaDnHeadDim = 128;  // DeltaNet head dimension (DS)
+inline constexpr int kMegaPrefillEb = 8;    // prefill w16 scratch capacity in experts (3 * EB * expert_ff * d)
+
 inline int clamp_mega_blocks(int blocks) { return std::clamp(blocks, 1, kMegaMaxBlocks); }
 
 // Partial pick buffer stride in floats for OP_MTP_PICK: 3 floats per block across the widest launch grid.
