@@ -361,8 +361,8 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
 
     public func createChat(title: String) async throws -> ChatDetail {
         struct Body: Encodable { let title: String }
-        let req = try makeJSONRequest(path: "/api/chats", method: "POST", body: Body(title: title))
-        return try await sendJSON(req)
+        let body = Body(title: ChatDetail.sanitizedCreateTitle(title))
+        return try await sendJSON(try makeJSONRequest(path: "/api/chats", method: "POST", body: body))
     }
 
     public func getChat(id: String) async throws -> ChatDetail {

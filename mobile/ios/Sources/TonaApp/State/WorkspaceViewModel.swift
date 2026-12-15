@@ -92,11 +92,15 @@ public final class WorkspaceViewModel: ObservableObject {
         let storeGen = await offlineStore.storeGeneration
         guard sessionGeneration == gen else { return }
         if isOnline && !isDemoMode {
-            if let resp = try? await client.listTodos(view: "all", listName: nil) {
-                guard sessionGeneration == gen else { return }
-                try? await offlineStore.cacheRemoteSnapshot(todos: resp.todos, expectedStoreGeneration: storeGen)
-                guard sessionGeneration == gen else { return }
-            }
+            _ = await TodoFallbackHydrator.refreshSnapshot(
+                client: client,
+                store: offlineStore,
+                expectedStoreGeneration: storeGen,
+                shouldCommit: { [weak self] in
+                    await self?.isCurrentSession(gen) ?? false
+                }
+            )
+            guard sessionGeneration == gen else { return }
         }
         guard sessionGeneration == gen else { return }
         let cached = await offlineStore.todoListResponse(view: todoFilter.rawValue, listName: nil)

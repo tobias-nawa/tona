@@ -105,7 +105,7 @@ public struct TodosView: View {
             .onChange(of: workspaceVM.todoFilter) { _, _ in
                 Task {
                     await workspaceVM.loadTodos(
-                        isOnline: appState.isHostReachable,
+                        isOnline: false,
                         isDemoMode: appState.isDemoMode || appState.isUITesting
                     )
                 }

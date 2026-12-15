@@ -372,6 +372,11 @@ public struct ChatDetail: Codable, Equatable, Sendable {
         return trimmed
     }
 
+    /// Returns a title accepted by Go `chats.Create` (`CleanTitle` or `""` for server default).
+    public static func sanitizedCreateTitle(_ raw: String) -> String {
+        cleanTitle(raw) ?? derivedTitle(from: raw)
+    }
+
     /// Mirrors Go `chats.Chat.SafeTitle`: redacts the title when it was auto-derived from a local-only first message.
     public var safeTitle: String {
         guard let first = messages.first, first.isLocalScope else {
@@ -461,5 +466,20 @@ public enum ChatSelectionPolicy: Sendable {
     ) -> Bool {
         guard let activeChatID, !isStreaming else { return false }
         return cachedChats.contains(where: { $0.id == activeChatID }) && !hasCachedDetail
+    }
+
+    /// Upserts a hydrated chat's metadata into the chat list, preserving recency order when inserting.
+    public static func upsertChatMeta(_ meta: ChatMeta, into chats: [ChatMeta]) -> [ChatMeta] {
+        guard !meta.isDeleted, !meta.isLocalScope else {
+            return chats.filter { $0.id != meta.id }
+        }
+        var updated = chats
+        if let idx = updated.firstIndex(where: { $0.id == meta.id }) {
+            updated[idx] = meta
+        } else {
+            let insertIdx = updated.firstIndex(where: { meta.updated > $0.updated }) ?? updated.endIndex
+            updated.insert(meta, at: insertIdx)
+        }
+        return updated
     }
 }
