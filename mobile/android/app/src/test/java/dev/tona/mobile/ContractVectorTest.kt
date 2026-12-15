@@ -52,6 +52,15 @@ class ContractVectorTest {
     }
 
     @Test
+    fun todoLimitsVectorsMatchMirroredConstants() {
+        val doc = loadVectorObject("todo_limits_vectors.json")
+        assertEquals(doc["max_title"]!!.jsonPrimitive.int, SyncMutations.MAX_TODO_TITLE)
+        assertEquals(doc["max_subtasks"]!!.jsonPrimitive.int, SyncMutations.MAX_TODO_SUBTASKS)
+        assertEquals(doc["max_list_name"]!!.jsonPrimitive.int, SyncMutations.MAX_TODO_LIST_NAME)
+        assertEquals(doc["max_subtask_text"]!!.jsonPrimitive.int, SyncMutations.MAX_TODO_SUBTASK_TEXT)
+    }
+
+    @Test
     fun syncPushStatusVectorsMatchContract() {
         val doc = loadVectorObject("sync_push_status_vectors.json")
         assertEquals(doc["max_note_bytes"]!!.jsonPrimitive.int, SyncMutations.MAX_NOTE_BYTES)

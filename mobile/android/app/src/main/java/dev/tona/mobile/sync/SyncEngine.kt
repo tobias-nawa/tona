@@ -131,8 +131,17 @@ class SyncEngine(
     suspend fun evictCachedDocument(docId: String, expectedGeneration: Long? = null): Boolean =
         mutateIfGeneration(expectedGeneration, durable = true, bumpSyncMutation = true) { SyncPushReconcile.evictDocumentAndQuarantine(it, docId) }
 
-    suspend fun evictCachedNote(pathOrId: String, expectedGeneration: Long? = null): Boolean =
-        mutateIfGeneration(expectedGeneration, durable = true, bumpSyncMutation = true) { SyncMerge.evictNoteAndOutbox(it, pathOrId) }
+    suspend fun evictCachedNote(
+        pathOrId: String, expectedGeneration: Long? = null, localScopeExcluded: Boolean = false,
+    ): Boolean = mutateIfGeneration(expectedGeneration, durable = true, bumpSyncMutation = true) {
+        SyncMerge.evictNoteAndOutbox(it, pathOrId, localScopeExcluded)
+    }
+
+    fun hasPendingNoteSave(vararg keys: String): Boolean =
+        _snapshot.value.outbox.any { it.kind == SyncOpKind.NOTE_SAVE && it.entityId in keys }
+
+    suspend fun saveDraft(draft: DraftEntry) = mutateSnapshot { cur -> SyncDrafts.add(cur, draft) to Unit }
+    suspend fun discardDraft(id: String) = mutateSnapshot { cur -> SyncDrafts.discard(cur, id) to Unit }
 
     suspend fun evictCachedChat(chatId: String, expectedGeneration: Long? = null): Boolean =
         mutateIfGeneration(expectedGeneration, durable = true, bumpSyncMutation = true) { SyncPushReconcile.evictChatAndQuarantine(it, chatId) }
@@ -244,20 +253,9 @@ class SyncEngine(
         }
     }
 
-    fun visibleTodos(): List<TodoItem> {
-        val snap = _snapshot.value
-        val pendingIds = snap.outbox.filter { it.kind.startsWith("todo.") }.map { it.entityId }.toSet()
-        return SyncMerge.sortTodos(snap.todos.filter { it.deletedAt == null })
-            .map { it.toTodoItem(pendingSync = it.id in pendingIds) }
-    }
+    fun visibleTodos(): List<TodoItem> = SyncDrafts.visibleTodos(_snapshot.value)
 
-    fun visibleNotes(): List<NoteItem> {
-        val snap = _snapshot.value
-        val pendingPaths = snap.outbox.filter { it.kind == SyncOpKind.NOTE_SAVE }.map { it.entityId }.toSet()
-        return snap.notes
-            .filterNot { it.deleted }
-            .map { it.toNoteItem(pendingSync = it.path in pendingPaths || it.id in pendingPaths) }
-    }
+    fun visibleNotes(): List<NoteItem> = SyncDrafts.visibleNotes(_snapshot.value)
 
     fun visibleDocuments(): List<DocumentItem> = _snapshot.value.documents.filterNot { it.deleted }.map { it.toDocumentItem() }
 

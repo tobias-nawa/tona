@@ -13,9 +13,13 @@ data class SseEvent(
     val data: String,
 )
 
+/** A line or an event frame grew past its cap; the stream is cut so a bad peer cannot exhaust memory. */
+class SseOverflowException(message: String) : Exception(message)
+
 class SseParser {
     private var currentEvent: String = "message"
     private val dataLines = mutableListOf<String>()
+    private var dataChars = 0
 
     fun feedLine(rawLine: String): SseEvent? {
         val line = rawLine.trimEnd('\r')
@@ -31,12 +35,17 @@ class SseParser {
         val value = if (rawValue.startsWith(' ')) rawValue.substring(1) else rawValue
         when (field) {
             "event" -> currentEvent = value.ifEmpty { "message" }
-            "data" -> dataLines.add(value)
+            "data" -> {
+                dataChars += value.length + 1
+                if (dataChars > MAX_FRAME_CHARS) throw SseOverflowException("SSE frame exceeds $MAX_FRAME_CHARS characters")
+                dataLines.add(value)
+            }
         }
         return null
     }
 
     fun flush(): SseEvent? {
+        dataChars = 0
         if (dataLines.isEmpty()) {
             currentEvent = "message"
             return null
@@ -51,6 +60,44 @@ class SseParser {
     }
 
     companion object {
+        /** Cap for one line and for the data of one frame (characters; 1 Mi chars is far above any chat delta). */
+        const val MAX_LINE_CHARS = 1024 * 1024
+        const val MAX_FRAME_CHARS = 1024 * 1024
+
+        /** Reads lines like [java.io.BufferedReader.readLine] but throws [SseOverflowException] past [maxChars]. */
+        fun readBoundedLines(reader: java.io.Reader, maxChars: Int = MAX_LINE_CHARS, onLine: (String) -> Unit) {
+            val buf = CharArray(8192)
+            val line = StringBuilder()
+            var sawCr = false
+            while (true) {
+                val n = reader.read(buf)
+                if (n < 0) break
+                for (i in 0 until n) {
+                    val ch = buf[i]
+                    if (sawCr) {
+                        sawCr = false
+                        if (ch == '\n') continue
+                    }
+                    if (ch == '\n' || ch == '\r') {
+                        onLine(line.toString())
+                        line.setLength(0)
+                        sawCr = ch == '\r'
+                    } else {
+                        if (line.length >= maxChars) throw SseOverflowException("SSE line exceeds $maxChars characters")
+                        line.append(ch)
+                    }
+                }
+            }
+            if (line.isNotEmpty()) onLine(line.toString())
+        }
+
+        /** Feeds [reader] through a parser with bounded lines and frames and passes each event to [onEvent]. */
+        fun pump(reader: java.io.Reader, onEvent: (SseEvent) -> Unit) {
+            val parser = SseParser()
+            readBoundedLines(reader) { line -> parser.feedLine(line)?.let(onEvent) }
+            parser.flush()?.let(onEvent)
+        }
+
         fun parseAll(payload: String): List<SseEvent> {
             val parser = SseParser()
             val out = mutableListOf<SseEvent>()

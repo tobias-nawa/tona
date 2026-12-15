@@ -229,16 +229,13 @@ class TonaClient(
             },
         ) { resp ->
             ensureEventStreamResponse(resp)
-            val reader = resp.body?.charStream()?.buffered() ?: return@withAutoReauth ""
-            val parser = SseParser()
-            reader.useLines { lines ->
-                for (line in lines) {
-                    currentCoroutineContext().ensureActive()
-                    val ev = parser.feedLine(line) ?: continue
-                    accumulator.accept(ev)
-                }
+            val reader = resp.body?.charStream() ?: return@withAutoReauth ""
+            val callerContext = currentCoroutineContext()
+            try {
+                reader.use { SseParser.pump(it) { ev -> callerContext.ensureActive(); accumulator.accept(ev) } }
+            } catch (_: SseOverflowException) {
+                throw localizedApiError(500, R.string.error_stream_interrupted, stringProvider)
             }
-            parser.flush()?.let { accumulator.accept(it) }
             val text = accumulator.finish()
             if (accumulator.localScopeDropped) throw LocalScopeReplyExcludedException(chatId)
             text

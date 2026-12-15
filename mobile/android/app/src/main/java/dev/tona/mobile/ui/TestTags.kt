@@ -68,6 +68,8 @@ object TestTags {
     const val SETTINGS_OFFLINE_TOGGLE = "settings_offline_toggle"
     const val SETTINGS_BIOMETRIC_TOGGLE = "settings_biometric_toggle"
     const val SETTINGS_SYNC_NOW = "settings_sync_now"
+    const val SETTINGS_DRAFT_COPY = "settings_draft_copy"
+    const val SETTINGS_DRAFT_DISCARD = "settings_draft_discard"
     const val SETTINGS_SIGN_OUT = "settings_sign_out"
     const val SETTINGS_SIGN_OUT_ALL = "settings_sign_out_all"
     const val SETTINGS_SIGN_OUT_CONFIRM = "settings_sign_out_confirm"

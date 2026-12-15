@@ -393,8 +393,7 @@ internal object TonaRemoteDetailActions {
         }.onFailure { err ->
             if (!isCurrent()) return@onFailure
             if (isEntityEvictionError(err)) {
-                syncEngine.evictCachedNote(note.path, expectedGeneration = transportGen)
-                state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictNote(cur, note) }
+                evictNoteUnlessPending(syncEngine, state, note, err, transportGen, ::isCurrent)
             } else {
                 state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.clearMissingActiveNote(cur, note) }
             }
@@ -437,9 +436,26 @@ internal object TonaRemoteDetailActions {
             }
         }.onFailure { err ->
             if (isEntityEvictionError(err) && isCurrent()) {
-                syncEngine.evictCachedNote(note.path, expectedGeneration = transportGen)
-                state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictNote(cur, note) }
+                evictNoteUnlessPending(syncEngine, state, note, err, transportGen, ::isCurrent)
             }
         }
+    }
+
+    /**
+     * A 403/404 on a detail fetch must not discard text the user typed offline. Only a local-scope
+     * exclusion may drop a note that still has a queued save.
+     */
+    internal suspend fun evictNoteUnlessPending(
+        syncEngine: SyncEngine,
+        state: MutableStateFlow<TonaUiState>,
+        note: NoteItem,
+        err: Throwable?,
+        transportGen: Long,
+        isCurrent: () -> Boolean,
+    ) {
+        val scopeExcluded = err is LocalScopeExcludedException
+        if (!scopeExcluded && syncEngine.hasPendingNoteSave(note.path, note.id)) return
+        syncEngine.evictCachedNote(note.path, expectedGeneration = transportGen, localScopeExcluded = scopeExcluded)
+        state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictNote(cur, note) }
     }
 }

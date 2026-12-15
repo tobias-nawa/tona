@@ -20,6 +20,12 @@ internal object SyncMutations {
     /** Mirrors `MaxNoteBytes` in `app/internal/notes/names.go`; the server refuses longer text. */
     const val MAX_NOTE_BYTES = 256 * 1024
 
+    /** Mirror `MaxTitle`, `MaxSubtasks`, and `MaxListName` in `app/internal/todos/schema.go`; subtask text shares the title cap. */
+    const val MAX_TODO_TITLE = 300
+    const val MAX_TODO_SUBTASKS = 50
+    const val MAX_TODO_LIST_NAME = 60
+    const val MAX_TODO_SUBTASK_TEXT = MAX_TODO_TITLE
+
     fun seedSnapshot(
         cur: WorkspaceSnapshot,
         todos: List<TodoItem>,
@@ -329,7 +335,12 @@ internal object SyncMutations {
                 outbox = outbox,
             )
         }
+        val scopedNoteKeys = SyncQuarantineScrubber.collectEvictedNoteKeys(
+            cur.notes, delta.notes.filter { it.localScopeExcluded }.mapTo(HashSet()) { it.path },
+        )
+        val scopedTodoIds = delta.todos.filter { it.isLocalScopeExcluded() }.mapTo(HashSet()) { it.id }
         return candidate.copy(
+            drafts = SyncDrafts.dropLocalScoped(cur.drafts, scopedNoteKeys, scopedTodoIds),
             quarantinedOps = SyncPushReconcile.scrubQuarantinedForDelta(cur, delta, candidate),
             conflictNotices = SyncQuarantineScrubber.scrubConflictNoticesForDelta(cur, delta, candidate),
         )

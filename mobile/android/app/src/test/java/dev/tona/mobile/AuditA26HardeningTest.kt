@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -100,15 +101,19 @@ class AuditA26HardeningTest {
                     SyncPushResponse(
                         results = ops.map { op ->
                             if (op.entityId == secretNote.path) {
-                                SyncPushOpResult(op.opId, "rejected", error = "note is local-only")
+                                SyncPushOpResult(op.opId, "retry")
                             } else {
                                 SyncPushOpResult(op.opId, "rejected", error = "invalid note text")
                             }
                         },
                     )
 
-                override suspend fun pullSync(since: Long, epoch: String): SyncDeltaResponse =
-                    SyncDeltaResponse(cursor = 5L, epoch = "e1")
+                // Local scope arrives as an excluded note in the delta, not through rejection wording.
+                override suspend fun pullSync(since: Long, epoch: String): SyncDeltaResponse = SyncDeltaResponse(
+                    cursor = 5L,
+                    epoch = "e1",
+                    notes = listOf(CachedNote(secretNote.path, secretNote.path, "", deleted = true, localScopeExcluded = true)),
+                )
 
                 override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem = error("unused")
             },
@@ -123,19 +128,16 @@ class AuditA26HardeningTest {
         val diskJson = wsDir.resolve("workspace.json").readText()
         assertFalse("Local-scope note path must not leak to workspace.json", diskJson.contains(secretNote.path))
 
-        // Direct quarantineOp on a local-scope rejection must also avoid recording or notifying.
+        // A rejection is never read as "local scope": the text stays cached and recoverable as a draft.
         val snapWithPrior = SyncMutations.saveNote(
-            WorkspaceSnapshot(
-                notes = listOf(CachedNote.fromNoteItem(secretNote)),
-                quarantinedOps = listOf(QuarantinedSyncOp("old-q", SyncOpKind.NOTE_SAVE, secretNote.path, "4 MiB", 1L)),
-            ),
+            WorkspaceSnapshot(notes = listOf(CachedNote.fromNoteItem(secretNote))),
             NoteSaveRequest(secretNote, "draft", 0),
             now = 2_000L,
         )
         val (afterQuarantine, notice) = SyncMutations.quarantineOp(snapWithPrior, snapWithPrior.outbox.single(), "local scope blocked", now = 3_000L)
-        assertNull(notice)
-        assertTrue(afterQuarantine.notes.isEmpty())
-        assertTrue(afterQuarantine.quarantinedOps.isEmpty())
+        assertNotNull(notice)
+        assertEquals(listOf("draft"), afterQuarantine.drafts.map { it.text })
+        assertTrue(afterQuarantine.notes.isNotEmpty())
     }
 
     @Test
@@ -383,27 +385,14 @@ class AuditA26HardeningTest {
     }
 
     @Test
-    fun evictedActiveNoteClosesDetailStateAndBlocksRacingResurrectionSave() = runBlocking {
+    fun evictedActiveNoteClosesDetailStateButStillQueuesTypedText() = runBlocking {
         val wsDir = tempFolder.newFolder("a26_evicted_note_close")
         val store = OfflineWorkspaceStore(wsDir, coalesceDelayMs = 0L)
         val engine = SyncEngine(store, StaticConnectivityObserver(true), ioDispatcher = Dispatchers.Unconfined)
         val secretNote = NoteItem("notes/local.md", "notes/local.md", "Local", "Today", versions = listOf(NoteVersion("current", "@current", "Secret content", true)))
         engine.seedWorkspace(emptyList(), listOf(secretNote), emptyList(), emptyList())
         engine.saveNote(secretNote, "Edited content", 0)
-
-        engine.attachTransport(
-            object : SyncTransport {
-                override suspend fun pushSync(clientId: String, ops: List<SyncOperation>): SyncPushResponse =
-                    SyncPushResponse(results = ops.map { SyncPushOpResult(it.opId, "rejected", error = "note is local-only") })
-
-                override suspend fun pullSync(since: Long, epoch: String): SyncDeltaResponse =
-                    throw IOException("transient network drop before pull")
-
-                override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem = error("unused")
-            },
-        )
-        engine.syncNow()
-        assertEquals(0L, engine.snapshot.value.syncCursor)
+        engine.evictCachedNote(secretNote.path, localScopeExcluded = true)
         assertTrue(engine.snapshot.value.notes.isEmpty())
 
         val openNoteState = TonaUiState(
@@ -418,15 +407,14 @@ class AuditA26HardeningTest {
         assertNull(reconciled.activeNote)
         assertTrue(reconciled.searchHits.isEmpty())
 
-        // A racing WorkspaceCoordinator.saveNoteBody must not resurrect an already-evicted note.
+        // Text typed in an editor that still shows the note is queued: the server recreates it or rejects it into a draft.
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val staleUiState = MutableStateFlow(openNoteState)
             val host = SessionHost(scope, staleUiState, MutableStateFlow(""), MutableStateFlow(null), { "" }, { a, b -> "$a $b" })
             val workspace = WorkspaceCoordinator(host, engine, onSyncNow = {})
             workspace.saveNoteBody(secretNote.id, 0, "Resurrected body")
-            assertTrue("Evicted note must not be resurrected into snapshot.notes", engine.snapshot.value.notes.isEmpty())
-            assertTrue("Evicted note must not enqueue a new outbox op", engine.snapshot.value.outbox.isEmpty())
+            assertEquals("typed text must reach the outbox", 1, engine.snapshot.value.outbox.size)
         } finally {
             scope.coroutineContext[Job]?.cancelAndJoin()
         }

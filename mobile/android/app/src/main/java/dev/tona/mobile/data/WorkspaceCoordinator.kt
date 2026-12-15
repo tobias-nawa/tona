@@ -7,7 +7,10 @@ import android.net.Uri
 import dev.tona.mobile.R
 import dev.tona.mobile.sync.PendingUpload
 import dev.tona.mobile.sync.SyncEngine
+import dev.tona.mobile.sync.DraftEntry
 import dev.tona.mobile.sync.SyncMutations
+import dev.tona.mobile.sync.SyncOpKind
+import dev.tona.mobile.sync.TodoLimits
 import dev.tona.mobile.sync.TodoFieldPatch
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -122,10 +125,24 @@ internal class WorkspaceCoordinator(
         launchTodoMutation { syncEngine.toggleTodo(id) }
     }
 
+    /** Reports a todo limit violation as a visible message; returns true when the input must not be queued. */
+    private fun rejectTodoViolation(violation: TodoLimits.Violation?): Boolean {
+        if (violation == null) return false
+        val (res, limit) = when (violation) {
+            TodoLimits.Violation.TITLE -> R.string.todo_title_too_long to SyncMutations.MAX_TODO_TITLE
+            TodoLimits.Violation.LIST_NAME -> R.string.todo_list_name_too_long to SyncMutations.MAX_TODO_LIST_NAME
+            TodoLimits.Violation.SUBTASKS -> R.string.todo_too_many_steps to SyncMutations.MAX_TODO_SUBTASKS
+            TodoLimits.Violation.SUBTASK_TEXT -> R.string.todo_step_too_long to SyncMutations.MAX_TODO_SUBTASK_TEXT
+        }
+        host.state.update { it.copy(errorMessage = String.format(host.str(res), limit)) }
+        return true
+    }
+
     fun addTodo(title: String) {
         if (isSessionWriteBlocked()) return
         val clean = title.trim()
         if (clean.isEmpty()) return
+        if (rejectTodoViolation(TodoLimits.violation(clean, CANONICAL_DEFAULT_LIST, null))) return
         val bucket = if (host.state.value.todoView == TodoViewFilter.UPCOMING) "week" else "today"
         val due = if (bucket == "week") host.str(R.string.next_week) else host.str(R.string.today)
         launchTodoMutation { syncEngine.upsertTodo(clean, bucket, due, CANONICAL_DEFAULT_LIST) }
@@ -133,11 +150,14 @@ internal class WorkspaceCoordinator(
 
     fun updateTodo(updated: TodoItem) {
         if (isSessionWriteBlocked() || host.state.value.todos.none { it.id == updated.id }) return
+        if (rejectTodoViolation(TodoLimits.violation(updated.title, updated.listName, updated.steps.map { it.text }))) return
         launchTodoMutation { syncEngine.patchTodo(updated) }
     }
 
     fun patchTodo(id: String, patch: TodoFieldPatch) {
-        if (isSessionWriteBlocked() || host.state.value.todos.none { it.id == id }) return
+        val existing = host.state.value.todos.firstOrNull { it.id == id }
+        if (isSessionWriteBlocked() || existing == null) return
+        if (rejectTodoViolation(TodoLimits.violation(existing, patch))) return
         launchTodoMutation { syncEngine.patchTodoFields(id, patch) }
     }
 
@@ -307,27 +327,39 @@ internal class WorkspaceCoordinator(
         }
     }
 
+    /**
+     * Queues a note save. Returns false when the text was not queued (blocked session, unknown note,
+     * or over the size cap); an oversize body is kept as a draft so the caller can keep the editor open.
+     * [fallbackNote] is the editor's copy, used when a pull removed the note while the user was typing:
+     * the save is queued anyway and the server recreates the note or makes a conflict copy.
+     */
     fun saveNoteBody(
         noteId: String,
         versionIndex: Int,
         body: String,
         baseSyncRev: Long? = null,
         baseContentRev: String? = null,
-    ) {
-        if (isSessionWriteBlocked()) return
-        val target = host.state.value.notes.firstOrNull { it.id == noteId } ?: return
+        fallbackNote: NoteItem? = null,
+    ): Boolean {
+        if (isSessionWriteBlocked()) return false
+        val target = host.state.value.notes.firstOrNull { it.id == noteId } ?: fallbackNote?.takeIf { it.id == noteId } ?: return false
         if (body.toByteArray(Charsets.UTF_8).size > SyncMutations.MAX_NOTE_BYTES) {
             host.state.update { it.copy(errorMessage = host.str(R.string.note_too_large)) }
-            return
+            host.launchSession {
+                syncEngine.saveDraft(
+                    DraftEntry("oversize:${target.path}", SyncOpKind.NOTE_SAVE, target.path, body, "too large", System.currentTimeMillis()),
+                )
+            }
+            return false
         }
         host.launchSession {
-            val evicted = syncEngine.evictedNoteKeys()
-            if (isSessionWriteBlocked() || target.id in evicted || target.path in evicted) return@launchSession
+            if (isSessionWriteBlocked()) return@launchSession
             syncEngine.saveNote(target, body, versionIndex, baseSyncRev, baseContentRev)
             if (isSessionWriteBlocked()) return@launchSession
             host.state.update { it.copy(notes = syncEngine.visibleNotes()) }
             if (syncEngine.isOnline()) onSyncNow()
         }
+        return true
     }
 
     fun updateSearchQuery(query: String) {
