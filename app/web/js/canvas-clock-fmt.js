@@ -5,8 +5,12 @@ import { t } from "./i18n.js";
 
 export const MAX_DURATION = 86400;
 export const MAX_LAPS = 50;
+export const FIRE_BASE_BACKOFF_MS = 2000;
+export const FIRE_MAX_BACKOFF_MS = 32000;
+export const FIRE_MAX_ATTEMPTS = 5;
 
 const activeWidgets = new Set();
+const fireRetryState = new Map();
 let tickerId = null;
 
 function pad2(n) {
@@ -141,4 +145,54 @@ export function registerTicker(node, tick) {
       tickerId = null;
     }
   }, 100);
+}
+
+export function clearClockFireRetries(widgetId, keepKey = "") {
+  const prefix = `${widgetId}:`;
+  for (const key of [...fireRetryState.keys()]) {
+    if (key.startsWith(prefix) && key !== keepKey) {
+      fireRetryState.delete(key);
+    }
+  }
+}
+
+export function createClockFireTrigger(widget, cl, handlers) {
+  let fired = false;
+  return async () => {
+    if (!handlers.onFire || cl.fired || fired) {
+      return;
+    }
+    const key = `${widget.id}:${cl.target_at}`;
+    const now = Date.now();
+    let state = fireRetryState.get(key);
+    if (state && (state.inFlight || state.done || state.attempts >= FIRE_MAX_ATTEMPTS || now < state.nextAt)) {
+      return;
+    }
+    if (!state) {
+      state = { inFlight: false, attempts: 0, nextAt: 0, done: false };
+      fireRetryState.set(key, state);
+    }
+    state.inFlight = true;
+    let ok = false;
+    try {
+      const res = await handlers.onFire(widget);
+      ok = res !== false;
+    } catch {
+      ok = false;
+    } finally {
+      state.inFlight = false;
+      if (ok) {
+        fired = true;
+      }
+      if (fireRetryState.get(key) === state) {
+        if (ok) {
+          state.done = true;
+        } else {
+          state.attempts += 1;
+          const delay = Math.min(FIRE_MAX_BACKOFF_MS, FIRE_BASE_BACKOFF_MS * (2 ** (state.attempts - 1)));
+          state.nextAt = Date.now() + delay;
+        }
+      }
+    }
+  };
 }

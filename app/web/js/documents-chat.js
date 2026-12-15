@@ -11,7 +11,7 @@ const $ = (id) => document.getElementById(id);
 export class DocumentsChat {
   constructor(cb) {
     this.cb = cb; // { getDoc(), openChat(chatId), onNotice(msg) }
-    this.threads = new Map(); // docId -> { chatId, turns: [{ q, a, error }] }
+    this.threads = new Map(); // docId -> { chatId, turns: [{ q, a, error }], contextSent }
     this.controller = null;
     this.wire();
   }
@@ -88,6 +88,40 @@ export class DocumentsChat {
     }
   }
 
+  async streamQuestion(entry, doc, prompt, turn, sendOpts) {
+    const coalescer = createStreamCoalescer(() => {
+      if (this.cb.getDoc()?.id !== doc.id || !turn._bodyEl?.isConnected) return;
+      turn._bodyEl.textContent = turn.a || t("common.thinking");
+      const thread = $("doc-chat-thread");
+      if (thread) thread.scrollTop = thread.scrollHeight;
+    });
+    let receivedContent = false;
+    let errored = false;
+    try {
+      await send(entry.chatId, prompt, this.controller.signal, (name, data) => {
+        if (name === "delta" && data?.text) {
+          receivedContent = true;
+          turn.a += data.text;
+          coalescer.schedule();
+        } else if (name === "done" && data?.content && !turn.a) {
+          receivedContent = true;
+          turn.a = data.content;
+          coalescer.schedule();
+        } else if (name === "error" || name === "context_too_long" || name === "model_missing") {
+          errored = true;
+          if (data?.message && !turn.a) {
+            turn.a = data.message;
+            coalescer.schedule();
+          }
+        }
+      }, [], sendOpts);
+      coalescer.flushNow();
+      return !errored && receivedContent;
+    } finally {
+      coalescer.cancel();
+    }
+  }
+
   async submit() {
     const doc = this.cb.getDoc();
     const input = $("doc-chat-input");
@@ -97,7 +131,7 @@ export class DocumentsChat {
     input.value = "";
     let entry = this.threads.get(doc.id);
     if (!entry) {
-      entry = { chatId: "", turns: [] };
+      entry = { chatId: "", turns: [], contextSent: false };
       this.threads.set(doc.id, entry);
     }
     const turn = { q: question, a: "", streaming: true, _bodyEl: null };
@@ -105,29 +139,15 @@ export class DocumentsChat {
     this.render(doc);
     this.setBusy(true);
     this.controller = new AbortController();
-    const coalescer = createStreamCoalescer(() => {
-      if (this.cb.getDoc()?.id !== doc.id) return;
-      if (turn._bodyEl?.isConnected) {
-        turn._bodyEl.textContent = turn.a || t("common.thinking");
-        const thread = $("doc-chat-thread");
-        if (thread) thread.scrollTop = thread.scrollHeight;
-      }
-    });
     try {
       const isLocalDoc = doc.scope === "local";
       await this.ensureChat(entry, doc, isLocalDoc);
-      const prompt = this.buildPrompt(doc, question, entry.turns.length === 1);
+      const prompt = this.buildPrompt(doc, question, !entry.contextSent);
       const sendOpts = isLocalDoc ? { scope: "local" } : undefined;
-      await send(entry.chatId, prompt, this.controller.signal, (name, data) => {
-        if (name === "delta" && data?.text) {
-          turn.a += data.text;
-          coalescer.schedule();
-        } else if (name === "error" && data?.message) {
-          turn.a = turn.a || data.message;
-          coalescer.schedule();
-        }
-      }, [], sendOpts);
-      coalescer.flushNow();
+      const ok = await this.streamQuestion(entry, doc, prompt, turn, sendOpts);
+      if (ok) {
+        entry.contextSent = true;
+      }
       if (!turn.a.trim()) {
         turn.a = this.fallbackAnswer(doc);
       }
@@ -136,7 +156,6 @@ export class DocumentsChat {
         turn.a = turn.a || err.message || this.fallbackAnswer(doc);
       }
     } finally {
-      coalescer.cancel();
       turn._bodyEl = null;
       turn.streaming = false;
       this.controller = null;

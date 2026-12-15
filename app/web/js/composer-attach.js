@@ -289,6 +289,14 @@ export class ComposerAttachments {
     this.render();
   }
 
+  restore(items) {
+    if (!items?.length) {
+      return;
+    }
+    this.items = [...this.items, ...items].slice(0, MAX_FILES);
+    this.render();
+  }
+
   render() {
     this.chips.hidden = this.items.length === 0;
     const nodes = this.items.map((att, idx) => {

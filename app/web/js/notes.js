@@ -360,19 +360,18 @@ export class Notes {
   }
 
   async versions() {
-    if (!this.page) return;
+    if (!this.page) return false;
     const path = this.page.path;
     const seq = ++this.versionsSeq;
     const loadSeq = this.loadSeq;
     try {
       const { versions } = await api.versions(path);
-      if (seq === this.versionsSeq && loadSeq === this.loadSeq && this.page && this.page.path === path) {
-        this.versionHistory.setVersions(path, versions);
-      }
+      if (seq !== this.versionsSeq || loadSeq !== this.loadSeq || !this.page || this.page.path !== path) return false;
+      this.versionHistory.setVersions(path, versions);
+      return true;
     } catch (err) {
-      if (seq === this.versionsSeq && loadSeq === this.loadSeq && this.page && this.page.path === path) {
-        this.fail(err);
-      }
+      if (seq === this.versionsSeq && loadSeq === this.loadSeq && this.page && this.page.path === path) this.fail(err);
+      return false;
     }
   }
 

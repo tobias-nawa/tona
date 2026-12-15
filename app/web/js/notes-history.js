@@ -248,6 +248,7 @@ export class NotesHistory {
     this.pagePath = "";
     this.versions = [];
     this.cache.clear();
+    this.paintCount();
   }
 
   async toggle() {
@@ -268,8 +269,16 @@ export class NotesHistory {
       return;
     }
     if (this.cb.refreshVersions) {
-      await this.cb.refreshVersions();
-      if (seq !== this.reqSeq || this.pagePath !== startPath) {
+      let ok;
+      try {
+        ok = await this.cb.refreshVersions();
+      } catch (err) {
+        if (seq === this.reqSeq && this.pagePath === startPath) {
+          this.cb.onError?.(err);
+        }
+        return;
+      }
+      if (ok === false || seq !== this.reqSeq || this.pagePath !== startPath) {
         return;
       }
     }
@@ -298,7 +307,9 @@ export class NotesHistory {
     }
     if (pathChanged) {
       this.pagePath = nextPath;
+      this.versions = [];
       this.cache.clear();
+      this.paintCount();
     }
     $("note-history-bar").hidden = true;
     $("note-versions-open").setAttribute("aria-expanded", "false");

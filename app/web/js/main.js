@@ -362,7 +362,7 @@ async function ensureChat() {
     }
     current = chat.id;
     list.select(chat.id);
-    view.show(chat);
+    view.show(chat, { preserveQueue: true });
     try {
       canvas.apply(chat.id, chat.title, canvasState);
     } catch (err) {
@@ -381,6 +381,8 @@ async function ensureChat() {
     }
   }
 }
+
+const reportOpenChatError = (msg) => ($("app")?.dataset.section === "search" ? emit("search:notice", msg) : view.notice(msg));
 
 async function openChat(id, isReload = false) {
   if (isReload && openAbort && !openIsReload) {
@@ -415,7 +417,7 @@ async function openChat(id, isReload = false) {
     if (seq !== openSeq || err?.name === "AbortError") {
       return;
     }
-    view.notice(err.message);
+    reportOpenChatError(err.message);
   } finally {
     if (openAbort === ac) {
       openAbort = null;
