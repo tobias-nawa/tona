@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <vector>
 
@@ -16,6 +17,7 @@
 #include "backends/cuda/kernels/draft_ops.h"
 #include "backends/cuda/kernels/matvec.h"
 #include "backends/cuda/models/nemotron_h/lilicorr.h"
+#include "backends/cuda/models/nemotron_h/nh_draft_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
 #include "gguf/gguf.h"
 
@@ -63,9 +65,9 @@ private:
         DevBuf attn_norm, ffn_norm, q_norm, k_norm, sinks, attn_base, ffn_base, Kc, Vc;
         float q_s = 1, k_s = 1, v_s = 1, o_s = 1, g_s = 1, u_s = 1, d_s = 1;
     };
-    DevMat upload_mat(const TensorInfo& t);
-    DevBuf upload_f32(const TensorInfo& t);
-    void load_layers(const Gguf& g);
+    DevMat upload_mat(const TensorInfo& t, uint64_t want_k, uint64_t want_out_rows);
+    DevBuf upload_f32(const TensorInfo& t, std::initializer_list<uint64_t> want_dims);
+    void load_layers(const Gguf& g, size_t n_layer);
     void alloc_buffers();
     void quant(const float* x, int k, int nb);
     void mv(const DevMat& m, const float* x, float* y, int nb, bool quantize = true);

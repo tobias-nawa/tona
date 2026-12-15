@@ -42,7 +42,7 @@ const TensorInfo& need_typed(const Gguf& g, std::string_view name, uint32_t want
 }
 
 void check_dims(int n_layer, int ff, int nh, int nkv) {
-    if (n_layer <= 0 || ff <= 0 || nh <= 0 || nkv <= 0 || (nh % nkv) != 0)
+    if (n_layer <= 0 || n_layer > 256 || ff <= 0 || nh <= 0 || nkv <= 0 || (nh % nkv) != 0)
         throw std::runtime_error("IkDrafter: invalid DSpark layer or head dimensions");
 }
 
@@ -182,7 +182,7 @@ void IkDrafter::alloc_scratch() {
     part_m_.alloc(8 * (size_t)nh_ * kIkDraftAttnSplits * 4);
     part_s_.alloc(8 * (size_t)nh_ * kIkDraftAttnSplits * 4);
     g_.alloc(8 * (size_t)ff_ * 4), u_.alloc(8 * (size_t)ff_ * 4), act_.alloc(8 * (size_t)ff_ * 4);
-    xq_.alloc(8 * max_k), xm_.alloc(8 * (max_k / 32) * sizeof(kern::Q8Meta));
+    xq_.alloc(8 * max_k), xm_.alloc(8 * ((max_k + 31) / 32) * sizeof(kern::Q8Meta));
     hidden_.alloc(8 * (size_t)d_ * 4);
     base_logits_.alloc(7 * (size_t)vocab_real_ * 4);
     rnn_state_.alloc((size_t)markov_rank_ * 4);

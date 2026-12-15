@@ -132,7 +132,7 @@ void NhDrafter::encode_ffn(const Layer& L) {
     kern::k_dr_conv<<<cb, 256, 0, st_>>>(
         {hn_.as<float>(), dyn_.as<float>(), L.ffn_base.as<float>(), h2_.as<float>(), d_, group_, nb, 0, false, 1.0f});
     mv(L.gate, h2_.as<float>(), fg_.as<float>(), nb);
-    mv(L.up, h2_.as<float>(), fu_.as<float>(), nb, false);  // same input, quantized once by the gate
+    mv(L.up, h2_.as<float>(), fu_.as<float>(), nb, !needs_q8(L.gate.type));
     kern::k_dr_swiglu<<<(unsigned)((nb * ff_ + 255) / 256), 256, 0, st_>>>(
         {fg_.as<float>(), fu_.as<float>(), fa_.as<float>(), nb * ff_, L.g_s, L.u_s});
     mv(L.down, fa_.as<float>(), ab_.as<float>(), nb);
