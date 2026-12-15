@@ -86,15 +86,18 @@ public:
     void commit(int m) override { run_.commit(m); }
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
+        if (nll) backend::check_prompt_ids(tokens, n, vocab_, true, "Metal granite_docling prefill");
         if (run_.chunk() > 0) return run_.prefill(tokens, n, nll);
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         const int slot = run_.slot();
         for (int i = 0; i < n; i += gd::BMAX) {
             const int nb = std::min(gd::BMAX, n - i);
             const float* lg = run_.forward(&slot, &nb, 1, tokens + i);
-            for (int t = 0; nll && t < nb && i + t + 1 < n; ++t)
+            for (int t = 0; nll && t < nb && i + t + 1 < n; ++t) {
+                if (backend::is_virtual_token(tokens[i + t + 1])) continue;  // image row: no logit target
                 (*nll)[i + t] = static_cast<float>(
                     backend::neg_log_p(lg + static_cast<size_t>(t) * vocab_, vocab_, tokens[i + t + 1]));
+            }
             run_.commit(nb);
         }
     }
