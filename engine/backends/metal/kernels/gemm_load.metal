@@ -251,7 +251,8 @@ inline void gemm_load_w<IQ4XS>(device const uchar* w, constant GemmParams& P, ui
     const uint sh = uint(*(device const ushort*)(blk + 2u));
     const int ls = ((blk[4u + (ib >> 1)] >> ((ib & 1u) << 2)) & 0xFu) | (((sh >> (ib << 1)) & 3u) << 4);
     const half dl = *(device const half*)blk * half(ls - 32);
-    const uint4 q = *(device const uint4*)(blk + 8u + (ib << 4));
+    // IQ4_XS blocks are 136 bytes (8 mod 16), so blk + 8u is only 8-byte aligned.
+    const uint4 q = uint4(*(device const packed_uint4*)(blk + 8u + (ib << 4)));
     const uchar4 a0 = as_type<uchar4>((q.x >> s4) & 0x0F0F0F0Fu);
     const uchar4 a1 = as_type<uchar4>((q.y >> s4) & 0x0F0F0F0Fu);
     const uchar4 a2 = as_type<uchar4>((q.z >> s4) & 0x0F0F0F0Fu);
@@ -300,8 +301,9 @@ inline void gemm_load_w<NVFP4>(device const uchar* w, constant GemmParams& P, ui
     const uint sb = k0 >> 6, s = ((k0 >> 4) & 3u) + h16;
     device const uchar* blk = w + ulong(r0 + r) * P.row_bytes + sb * 36u;
     const half d = half(ue4m3_half(blk[s]));
-    const uint2 q = *(device const uint2*)(blk + 4u + (s << 3));
-    const uint q0 = q.x, q1 = q.y;
+    // NVFP4 blocks are 36 bytes (4 mod 8), so blk + 4u is only 4-byte aligned.
+    const packed_uint2 q = *(device const packed_uint2*)(blk + 4u + (s << 3));
+    const uint q0 = q[0], q1 = q[1];
     dst[0] = half4(kfp4_doubled[q0 & 15u], kfp4_doubled[(q0 >> 8) & 15u], kfp4_doubled[(q0 >> 16) & 15u],
                    kfp4_doubled[(q0 >> 24) & 15u]) *
              d;
