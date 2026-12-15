@@ -67,19 +67,26 @@ int tona_pdf_page_size(struct tona_pdf* h, int i, double* width, double* height)
     return 1;
 }
 
-// TONA_MAX_PAGE_CHARS caps per-page character allocations from untrusted PDFs (80 MiB max for char boxes).
+// TONA_MAX_PAGE_CHARS caps per-page character allocations from untrusted PDFs.
 #define TONA_MAX_PAGE_CHARS 2000000
 
-// tona_pdf_page_char_boxes returns the character code and PDF-space bounding box of each char on page i.
-struct tona_char_box* tona_pdf_page_char_boxes(struct tona_pdf* h, int i, int* count) {
+// tona_pdf_page_char_boxes returns at most max_chars character codes and PDF-space bounding boxes from page i.
+// When the page has more characters than the cap, *truncated is set to 1.
+struct tona_char_box* tona_pdf_page_char_boxes(struct tona_pdf* h, int i, int max_chars, int* count, int* truncated) {
     *count = 0;
+    if (truncated != NULL) *truncated = 0;
+    int limit = max_chars;
+    if (limit <= 0 || limit > TONA_MAX_PAGE_CHARS) limit = TONA_MAX_PAGE_CHARS;
     FPDF_PAGE page = FPDF_LoadPage(h->doc, i);
     if (page == NULL) return NULL;
     struct tona_char_box* out = NULL;
     FPDF_TEXTPAGE tp = FPDFText_LoadPage(page);
     if (tp != NULL) {
         int n = FPDFText_CountChars(tp);
-        if (n > TONA_MAX_PAGE_CHARS) n = TONA_MAX_PAGE_CHARS;
+        if (n > limit) {
+            n = limit;
+            if (truncated != NULL) *truncated = 1;
+        }
         if (n > 0 && (out = calloc((size_t)n, sizeof *out)) != NULL) {
             for (int k = 0; k < n; k++) {
                 out[k].ch = FPDFText_GetUnicode(tp, k);

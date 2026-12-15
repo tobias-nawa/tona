@@ -20,7 +20,7 @@ struct tona_pdf *tona_pdf_open(const void *data, unsigned long long size, unsign
 void tona_pdf_close(struct tona_pdf *h);
 int tona_pdf_pages(struct tona_pdf *h);
 int tona_pdf_page_size(struct tona_pdf *h, int i, double *width, double *height);
-struct tona_char_box *tona_pdf_page_char_boxes(struct tona_pdf *h, int i, int *count);
+struct tona_char_box *tona_pdf_page_char_boxes(struct tona_pdf *h, int i, int max_chars, int *count, int *truncated);
 unsigned short *tona_pdf_page_text(struct tona_pdf *h, int i, int *units);
 unsigned char *tona_pdf_render_page(struct tona_pdf *h, int i, int width, int height);
 */
@@ -30,11 +30,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"math"
 	"runtime"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf16"
 	"unsafe"
 
@@ -65,6 +63,10 @@ func Parse(data []byte, deadline time.Time) (*doc.Result, error) {
 	count := int(C.tona_pdf_pages(h))
 	res := &doc.Result{Kind: "pdf", PageCount: count}
 	budget := &doc.Budget{}
+	wordExtractor := &wordState{
+		budget: budget,
+		res:    res,
+	}
 	scans := &scanState{
 		xobjs:  &lazyXObjects{data: data, hasImage: HasImageXObject(data)},
 		budget: budget,
@@ -84,10 +86,9 @@ func Parse(data []byte, deadline time.Time) (*doc.Result, error) {
 			break
 		}
 		w, ht := pageSize(h, i)
-		words := pageWords(h, i, ht)
-		if err := budget.Words(len(words)); err != nil {
-			words = nil
-			res.Truncated = true
+		var words []doc.Word
+		if text != "" {
+			words = wordExtractor.extract(h, i, ht)
 		}
 		page := doc.Page{N: i + 1, Text: text, Width: w, Height: ht, Words: words}
 		scans.attach(h, i, &page)
@@ -247,59 +248,36 @@ func renderPageImageAt(h *C.struct_tona_pdf, i, w, ht int) (ExtractedImage, bool
 	return EncodeBGRAImage(raw, w, ht)
 }
 
-// pageWords groups contiguous non-whitespace characters into word bounding boxes in top-left page points.
-func pageWords(h *C.struct_tona_pdf, i int, pageH float64) []doc.Word {
-	var count C.int
-	raw := C.tona_pdf_page_char_boxes(h, C.int(i), &count)
+func (s *wordState) extract(h *C.struct_tona_pdf, i int, pageH float64) []doc.Word {
+	return s.extractWith(func(maxWords, maxWordBytes int) wordPageResult {
+		return pageWords(h, i, pageH, maxWords, maxWordBytes)
+	})
+}
+
+// pageWords groups contiguous non-whitespace characters into word bounding boxes in top-left page points,
+// enforcing per-word, per-page, and remaining document word budgets.
+func pageWords(h *C.struct_tona_pdf, i int, pageH float64, maxWords, maxWordBytes int) wordPageResult {
+	var count, cTruncated C.int
+	raw := C.tona_pdf_page_char_boxes(h, C.int(i), C.int(maxPageCharBoxes), &count, &cTruncated)
 	if raw == nil || count <= 0 {
-		return nil
+		return wordPageResult{pageTruncated: cTruncated != 0}
 	}
 	defer C.tona_free(unsafe.Pointer(raw))
 	boxes := unsafe.Slice(raw, int(count))
-	var words []doc.Word
-	var sb strings.Builder
-	var minX, minY, maxX, maxY float64
-	inWord := false
-	flush := func() {
-		if !inWord || sb.Len() == 0 {
-			return
-		}
-		words = append(words, doc.Word{
-			Text: sb.String(),
-			X:    round2(minX),
-			Y:    round2(minY),
-			W:    round2(max(0, maxX-minX)),
-			H:    round2(max(0, maxY-minY)),
-		})
-		sb.Reset()
-		inWord = false
-	}
+	wb := newWordBuilder(pageH, maxWords, maxWordBytes)
 	for _, b := range boxes {
-		r := rune(b.ch)
-		if r == 0 || unicode.IsSpace(r) || unicode.IsControl(r) {
-			flush()
-			continue
+		wb.add(charBox{
+			ch:     rune(b.ch),
+			left:   float64(b.left),
+			right:  float64(b.right),
+			bottom: float64(b.bottom),
+			top:    float64(b.top),
+		})
+		if wb.done() {
+			break
 		}
-		x0, x1 := float64(b.left), float64(b.right)
-		y0, y1 := pageH-float64(b.top), pageH-float64(b.bottom)
-		if !inWord {
-			minX, minY, maxX, maxY = x0, y0, x1, y1
-			inWord = true
-		} else {
-			minX, minY = min(minX, x0), min(minY, y0)
-			maxX, maxY = max(maxX, x1), max(maxY, y1)
-		}
-		sb.WriteRune(r)
 	}
-	flush()
-	return words
-}
-
-func round2(v float64) float64 {
-	if math.IsNaN(v) || math.IsInf(v, 0) {
-		return 0
-	}
-	return math.Round(v*100) / 100
+	return wb.finish(cTruncated != 0)
 }
 
 // Error codes of FPDF_GetLastError (fpdfview.h).
