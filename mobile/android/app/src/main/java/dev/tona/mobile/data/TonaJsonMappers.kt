@@ -62,7 +62,7 @@ internal object TonaJsonMappers {
         val untitled = resolveLocalizedString(R.string.untitled_chat, stringProvider, "Untitled chat")
         return ChatThread(
             id = id,
-            title = obj.str("title").ifBlank { untitled },
+            title = LocalScopeFilters.safeChatTitle(obj, obj.str("title")).ifBlank { untitled },
             group = classifyChatGroup(rawUpdated),
             updated = formatShortTime(rawUpdated),
             messages = emptyList(),
@@ -75,7 +75,7 @@ internal object TonaJsonMappers {
     fun parseChatDetail(root: JsonObject, stringProvider: (Int) -> String = { "" }): ChatThread {
         val id = root.str("id")
         val untitled = resolveLocalizedString(R.string.untitled_chat, stringProvider, "Untitled chat")
-        val title = root.str("title").ifBlank { untitled }
+        val title = LocalScopeFilters.safeChatTitle(root, root.str("title")).ifBlank { untitled }
         val rawUpdated = root.str("updated").ifBlank { root.str("updated_at") }
         val msgs = (root["messages"] as? JsonArray).orEmpty().mapIndexedNotNull { idx, el ->
             val obj = el as? JsonObject ?: return@mapIndexedNotNull null

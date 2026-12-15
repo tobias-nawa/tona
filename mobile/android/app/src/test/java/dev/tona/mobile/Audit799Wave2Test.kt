@@ -15,6 +15,7 @@ import dev.tona.mobile.data.TodoItem
 import dev.tona.mobile.data.TodoViewFilter
 import dev.tona.mobile.data.TonaApiException
 import dev.tona.mobile.data.TonaClient
+import dev.tona.mobile.sync.CachedDocument
 import dev.tona.mobile.sync.CachedNote
 import dev.tona.mobile.sync.CachedNoteVersion
 import dev.tona.mobile.sync.CachedTodo
@@ -215,6 +216,9 @@ class Audit799Wave2Test {
                     return SyncDeltaResponse(
                         cursor = 12L,
                         todos = listOf(CachedTodo(id = "from-pull", title = "Pulled despite upload error", done = false)),
+                        documents = listOf(
+                            CachedDocument("doc-ok", "valid.pdf", "valid.pdf", "Inbox", "Today", "1 pp", 1),
+                        ),
                     )
                 }
 

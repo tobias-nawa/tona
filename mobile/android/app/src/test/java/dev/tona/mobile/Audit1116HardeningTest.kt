@@ -162,8 +162,10 @@ class Audit1116HardeningTest {
         server.start()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
+            val wsStore = OfflineWorkspaceStore(tempFolder.newFolder("f1_e2e_ws"), coalesceDelayMs = 0L)
+            wsStore.save(WorkspaceSnapshot(syncCursor = 1L, syncEpoch = "e1"))
             val engine = SyncEngine(
-                OfflineWorkspaceStore(tempFolder.newFolder("f1_e2e_ws"), coalesceDelayMs = 0L),
+                wsStore,
                 StaticConnectivityObserver(true),
                 ioDispatcher = Dispatchers.Unconfined,
             )

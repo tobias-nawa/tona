@@ -86,6 +86,7 @@ class AuditA26HardeningTest {
     fun localScopePushAndQuarantineNeverPersistPathOrSurfaceNotice() = runBlocking {
         val wsDir = tempFolder.newFolder("a26_local_quarantine")
         val store = OfflineWorkspaceStore(wsDir, coalesceDelayMs = 0L)
+        store.save(WorkspaceSnapshot(syncCursor = 1L, syncEpoch = "e1"))
         val engine = SyncEngine(store, StaticConnectivityObserver(true), ioDispatcher = Dispatchers.Unconfined)
         val secretNote = NoteItem("notes/local-secret.md", "notes/local-secret.md", "Secret", "Today", versions = listOf(NoteVersion("current", "@current", "top secret", true)))
         val keepNote = NoteItem("notes/shared-keep.md", "notes/shared-keep.md", "Keep", "Today", versions = listOf(NoteVersion("current", "@current", "shared", true)))

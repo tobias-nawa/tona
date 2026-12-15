@@ -288,6 +288,13 @@ data class QuarantinedSyncOp(
     @SerialName("quarantined_at_ms") val quarantinedAtMs: Long = 0L,
 )
 
+@Immutable
+@Serializable
+data class NoteConflictNotice(
+    @SerialName("original_path") val originalPath: String,
+    @SerialName("conflict_path") val conflictPath: String,
+)
+
 @Serializable
 data class WorkspaceSnapshot(
     @SerialName("client_id") val clientId: String = UuidV7.generate(),
@@ -299,6 +306,7 @@ data class WorkspaceSnapshot(
     val chats: List<CachedChat> = emptyList(),
     val outbox: List<SyncOperation> = emptyList(),
     @SerialName("quarantined_ops") val quarantinedOps: List<QuarantinedSyncOp> = emptyList(),
+    @SerialName("conflict_notices") val conflictNotices: List<NoteConflictNotice> = emptyList(),
     @SerialName("pending_uploads") val pendingUploads: List<PendingUpload> = emptyList(),
     @SerialName("last_sync_epoch_ms") val lastSyncEpochMs: Long = 0L,
     @SerialName("needs_reset_pull") val needsResetPull: Boolean = false,
@@ -372,6 +380,7 @@ data class SyncStatus(
     val phase: SyncPhase = SyncPhase.Synced,
     val conflictCopies: List<String> = emptyList(),
     val rejectedNotices: List<String> = emptyList(),
+    val pullGeneration: Long = 0L,
 ) {
     val totalPending: Int get() = pendingCount + pendingUploadsCount
 }
@@ -391,8 +400,9 @@ internal fun buildSyncStatus(
     snap: WorkspaceSnapshot,
     online: Boolean,
     syncing: Boolean,
-    conflicts: List<String> = emptyList(),
+    conflicts: List<String> = snap.conflictNotices.map { it.conflictPath },
     rejected: List<String> = emptyList(),
+    pullGeneration: Long = 0L,
 ): SyncStatus {
     val total = snap.outbox.size + snap.pendingUploads.size
     val phase = when {
@@ -408,5 +418,6 @@ internal fun buildSyncStatus(
         phase = phase,
         conflictCopies = conflicts,
         rejectedNotices = rejected,
+        pullGeneration = pullGeneration,
     )
 }
