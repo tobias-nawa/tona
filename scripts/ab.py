@@ -435,8 +435,8 @@ def execute(args: argparse.Namespace, plan: Plan, measure, data: dict, noise: di
                 print("warm-up start of A (discarded)", file=sys.stderr, flush=True)
                 data["warmup"] = measure("A")[0]
                 getattr(measure, "backup_seen", lambda: None)()  # a backup during the warm-up spoils no round
-            primary = [p for p in args.primary.split(",") if p]
-            stop = Stop(primary, noise, ab_plan.parse_expect(args.expect), round_warmup=round_warmup(args))
+            primary, expect = [p for p in args.primary.split(",") if p], ab_plan.parse_expect(args.expect)
+            stop = Stop(primary, noise, expect, fixed=args.fixed_rounds, round_warmup=round_warmup(args))
             stop = replace(stop, discard=getattr(measure, "backup_seen", None), discarded=data["discarded"])
             data["stop_reason"] = run_rounds(measure, plan, data["rounds"], announce(plan), stop)
     except KeyboardInterrupt:
