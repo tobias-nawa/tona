@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <format>
+#include <limits>
 #include <set>
 #include <stdexcept>
 
@@ -51,10 +52,28 @@ void read_scalars(const Binder& b, Hparams& h) {
     h.shexp_ff = b.u32(p + "expert_shared_feed_forward_length");
     h.ple_dim = b.u32(p + "embedding_length_per_layer_input");
     h.ple_ngram = b.u32(p + "ple.ngram_size");
-    h.ple_heads = h.ple_ngram > 0 ? b.u32(p + "ple.heads_per_ngram") * (h.ple_ngram - 1) : 0;
+    b.check(h.ple_ngram >= 2 && h.ple_ngram <= h.ple_mult.size(), "ple.ngram_size: expected 2 to 3 (ple_mult)");
+    const uint64_t ple_heads = static_cast<uint64_t>(b.u32(p + "ple.heads_per_ngram")) * (h.ple_ngram - 1);
+    b.check(ple_heads > 0 && ple_heads <= std::numeric_limits<uint32_t>::max(),
+            "ple.heads_per_ngram must be positive and fit in uint32");
+    h.ple_heads = static_cast<uint32_t>(ple_heads);
     h.ple_conv = b.u32(p + "ple.conv_kernel");
     h.ple_eos = b.u32(p + "ple.eos_token_id");
     h.ple_image_token = b.u32(p + "ple.image_token_id");
+}
+
+void check_deltanet_and_ple(const Binder& b, const Hparams& h) {
+    const std::string p = prefix();
+    const uint64_t dn_v_dim = static_cast<uint64_t>(h.dn_v_heads) * h.dn_head_dim;
+    const uint64_t dn_k_dim = static_cast<uint64_t>(h.dn_k_heads) * h.dn_head_dim;
+    b.check(h.dn_head_dim > 0 && h.dn_v_heads > 0 && b.u32(p + "ssm.inner_size") == dn_v_dim,
+            "ssm.inner_size != V heads x head dim");
+    b.check(h.dn_k_heads > 0 && h.dn_v_heads % h.dn_k_heads == 0 && dn_k_dim <= std::numeric_limits<uint32_t>::max(),
+            "DeltaNet: V heads are not a multiple of K heads or K dim overflows uint32");
+    b.check(h.dn_conv >= 2, "ssm.conv_kernel must be at least 2");
+    b.check(h.ple_heads > 0 && h.ple_dim > 0 && static_cast<uint64_t>(h.ple_heads) * h.ple_dim == h.d,
+            "PLE: heads x row width != d");
+    b.check(h.ple_conv >= 2, "ple.conv_kernel must be at least 2");
 }
 
 // Assumptions of the engine that do not follow from single keys
@@ -63,9 +82,7 @@ void check_assumptions(const Binder& b, const Hparams& h) {
     b.check(h.n_layer > 0, "block_count must be positive");
     b.check(h.full_attn_interval > 0, "full_attention_interval must be positive");
     b.check(b.u32(p + "attention.value_length") == h.head_dim, "value_length != key_length");
-    b.check(b.u32(p + "ssm.inner_size") == h.dn_v_dim(), "ssm.inner_size != V heads x head dim");
-    b.check(h.dn_k_heads > 0 && h.dn_v_heads % h.dn_k_heads == 0, "DeltaNet: V heads are not a multiple of K heads");
-    b.check(h.dn_conv >= 2, "ssm.conv_kernel must be at least 2");
+    check_deltanet_and_ple(b, h);
     b.check(h.n_head_kv > 0 && h.n_head % h.n_head_kv == 0, "QSA: Q heads are not a multiple of KV heads");
     b.check(h.idx_heads == 4 && h.idx_dim == 128,
             "QSA: the indexer kernels of the megakernel score 4 heads of 128 values");
@@ -73,8 +90,6 @@ void check_assumptions(const Binder& b, const Hparams& h) {
             "rope.dimension_count does not fit head or indexer");
     b.check(h.n_expert > 0, "expert_count must be positive");
     b.check(h.n_expert_used > 0 && h.n_expert_used <= h.n_expert, "expert_used_count is out of range");
-    b.check(h.ple_heads * h.ple_dim == h.d, "PLE: heads x row width != d");
-    b.check(h.ple_conv >= 2, "ple.conv_kernel must be at least 2");
 }
 
 void read_compress_ratios(const Binder& b, Hparams& h) {
@@ -272,6 +287,7 @@ Qwen4ExpModel::Qwen4ExpModel(Gguf&& file) : ModelBase(ARCH, std::move(file)) {
     output_ = b.need("output.weight", {D.d, h.vocab});
     gr_head_ = {b.need("output_hc_norm.weight", {D.hc}), b.need("output_hc_down.weight", {D.hc, D.r}),
                 b.need("output_hc_up.weight", {D.r, D.hc}), nullptr};
+    b.check(!h.ple_head_offset.empty() && !h.ple_head_vocab.empty(), "PLE head tables are empty");
     const uint64_t ple_rows = h.ple_head_offset.back() + h.ple_head_vocab.back();
     ple_embd_ = g.find("per_layer_token_embd.weight");
     b.check(

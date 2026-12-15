@@ -223,14 +223,16 @@ void Generator::abort_prefill(PrefillSession& s, bool recover) {
     s.finished = true;
     if (slot >= 0) snap_logits_[slot].clear();
     if (recover) {
-        pending_.fill(0);
         if (slot >= 0) {
+            pending_[static_cast<size_t>(slot)] = 0;
             try {
                 backend_.use_slot(slot);
             } catch (const std::exception&) {
                 backend_.recover();
                 throw;
             }
+        } else {
+            pending() = 0;
         }
         backend_.recover();
         return;
