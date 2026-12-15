@@ -39,6 +39,7 @@ class SyncEngine(
 
     private val transportGeneration = AtomicLong(0L)
     private val completedPullGeneration = AtomicLong(0L)
+    private val syncMutationGeneration = AtomicLong(0L)
     private var inFlightOpIds: Set<String> = emptySet()
     @Volatile private var cycleNoticeOpIds: Set<String> = emptySet()
     @Volatile private var evictedNoteKeys: Set<String> = emptySet()
@@ -53,6 +54,7 @@ class SyncEngine(
 
     fun currentTransportGeneration(): Long = transportGeneration.get()
     fun currentPullGeneration(): Long = completedPullGeneration.get()
+    fun currentSyncMutationGeneration(): Long = syncMutationGeneration.get()
     internal fun evictedNoteKeys(): Set<String> = evictedNoteKeys
 
     fun attachTransport(syncTransport: SyncTransport?) {
@@ -76,6 +78,7 @@ class SyncEngine(
 
     suspend fun clearLocalWorkspace() = stateMutex.withLock {
         transportGeneration.incrementAndGet()
+        syncMutationGeneration.incrementAndGet()
         inFlightOpIds = emptySet()
         cycleNoticeOpIds = emptySet()
         evictedNoteKeys = emptySet()
@@ -97,87 +100,71 @@ class SyncEngine(
     /** Merges a full remote snapshot into the local cache without clobbering outbox, clocks, or tombstones. */
     suspend fun mergeRemoteRefresh(
         todos: List<TodoItem>? = null, notes: List<NoteItem>? = null,
-        documents: List<DocumentItem>? = null, chats: List<ChatThread>? = null, expectedGeneration: Long? = null,
-    ): Boolean = mutateIfGeneration(expectedGeneration, durable = true) { cur ->
+        documents: List<DocumentItem>? = null, chats: List<ChatThread>? = null,
+        expectedGeneration: Long? = null, expectedSyncGeneration: Long? = null,
+    ): Boolean = mutateIfGeneration(expectedGeneration, expectedSyncGeneration, durable = true, bumpSyncMutation = true) { cur ->
         SyncMutations.mergeRemoteSnapshot(cur, todos, notes, documents, chats, clockMs())
     }
 
-    suspend fun updateCachedNote(note: NoteItem, expectedGeneration: Long? = null): Boolean =
-        mutateIfGeneration(expectedGeneration) { cur ->
-            val pendingPaths = cur.outbox.filter { it.kind == SyncOpKind.NOTE_SAVE }.map { it.entityId }.toSet()
-            val updated = SyncMerge.mergeNotes(cur.notes, listOf(CachedNote.fromNoteItem(note, clockMs())), pendingPaths)
-            cur.copy(notes = updated)
-        }
+    suspend fun updateCachedNote(
+        note: NoteItem, expectedGeneration: Long? = null, expectedSyncGeneration: Long? = null,
+    ): Boolean = mutateIfGeneration(expectedGeneration, expectedSyncGeneration) { cur ->
+        val pendingPaths = cur.outbox.filter { it.kind == SyncOpKind.NOTE_SAVE }.map { it.entityId }.toSet()
+        val updated = SyncMerge.mergeNotes(cur.notes, listOf(CachedNote.fromNoteItem(note, clockMs())), pendingPaths)
+        cur.copy(notes = updated)
+    }
 
-    suspend fun updateCachedDocument(doc: DocumentItem, expectedGeneration: Long? = null): Boolean =
-        mutateIfGeneration(expectedGeneration) { it.copy(documents = SyncMerge.upsertDocument(it.documents, CachedDocument.fromDocumentItem(doc))) }
+    suspend fun updateCachedDocument(
+        doc: DocumentItem, expectedGeneration: Long? = null, expectedSyncGeneration: Long? = null,
+    ): Boolean = mutateIfGeneration(expectedGeneration, expectedSyncGeneration) {
+        it.copy(documents = SyncMerge.upsertDocument(it.documents, CachedDocument.fromDocumentItem(doc)))
+    }
 
-    suspend fun upsertCachedChat(chat: ChatThread, expectedGeneration: Long? = null): Boolean =
-        mutateIfGeneration(expectedGeneration) { it.copy(chats = SyncMerge.upsertChat(it.chats, CachedChat.fromChatThread(chat))) }
+    suspend fun upsertCachedChat(
+        chat: ChatThread, expectedGeneration: Long? = null, expectedSyncGeneration: Long? = null,
+    ): Boolean = mutateIfGeneration(expectedGeneration, expectedSyncGeneration) {
+        it.copy(chats = SyncMerge.upsertChat(it.chats, CachedChat.fromChatThread(chat)))
+    }
 
     suspend fun evictCachedDocument(docId: String, expectedGeneration: Long? = null): Boolean =
-        mutateIfGeneration(expectedGeneration, durable = true) { SyncPushReconcile.evictDocumentAndQuarantine(it, docId) }
+        mutateIfGeneration(expectedGeneration, durable = true, bumpSyncMutation = true) { SyncPushReconcile.evictDocumentAndQuarantine(it, docId) }
 
     suspend fun evictCachedNote(pathOrId: String, expectedGeneration: Long? = null): Boolean =
-        mutateIfGeneration(expectedGeneration, durable = true) { SyncMerge.evictNoteAndOutbox(it, pathOrId) }
+        mutateIfGeneration(expectedGeneration, durable = true, bumpSyncMutation = true) { SyncMerge.evictNoteAndOutbox(it, pathOrId) }
 
     suspend fun evictCachedChat(chatId: String, expectedGeneration: Long? = null): Boolean =
-        mutateIfGeneration(expectedGeneration, durable = true) { SyncPushReconcile.evictChatAndQuarantine(it, chatId) }
+        mutateIfGeneration(expectedGeneration, durable = true, bumpSyncMutation = true) { SyncPushReconcile.evictChatAndQuarantine(it, chatId) }
 
     suspend fun upsertTodo(title: String, bucket: String, due: String, listName: String): TodoItem =
         mutateSnapshot { cur -> SyncMutations.upsertTodo(cur, title, bucket, due, listName, clockMs()) }
-
-    suspend fun toggleTodo(id: String): TodoItem? =
-        mutateSnapshot { cur -> SyncMutations.toggleTodo(cur, id, clockMs()) }
-
-    suspend fun patchTodo(item: TodoItem): TodoItem =
-        mutateSnapshot { cur -> SyncMutations.patchTodo(cur, item, clockMs()) }
-
+    suspend fun toggleTodo(id: String): TodoItem? = mutateSnapshot { cur -> SyncMutations.toggleTodo(cur, id, clockMs()) }
+    suspend fun patchTodo(item: TodoItem): TodoItem = mutateSnapshot { cur -> SyncMutations.patchTodo(cur, item, clockMs()) }
     suspend fun patchTodoFields(id: String, patch: TodoFieldPatch): TodoItem? =
         mutateSnapshot { cur -> SyncMutations.patchTodoFields(cur, id, patch, clockMs()) }
-
-    suspend fun deleteTodo(id: String) =
-        mutateSnapshot { cur -> SyncMutations.deleteTodo(cur, id, clockMs()) }
-
+    suspend fun deleteTodo(id: String) = mutateSnapshot { cur -> SyncMutations.deleteTodo(cur, id, clockMs()) }
     suspend fun reorderTodo(id: String, prevId: String?, nextId: String?): String? =
         mutateSnapshot { cur -> SyncMutations.reorderTodo(cur, id, prevId, nextId, clockMs()) }
 
     suspend fun saveNote(
-        note: NoteItem,
-        body: String,
-        versionIndex: Int,
-        baseSyncRev: Long? = null,
-        baseContentRev: String? = null,
+        note: NoteItem, body: String, versionIndex: Int, baseSyncRev: Long? = null, baseContentRev: String? = null,
     ) = mutateSnapshot { cur ->
-        val req = NoteSaveRequest(note, body, versionIndex, baseSyncRev, baseContentRev)
-        SyncMutations.saveNote(cur, req, clockMs(), inFlightOpIds) to Unit
+        SyncMutations.saveNote(cur, NoteSaveRequest(note, body, versionIndex, baseSyncRev, baseContentRev), clockMs(), inFlightOpIds) to Unit
     }
 
     suspend fun queueUpload(
-        filename: String,
-        mimeType: String,
-        bytes: ByteArray,
-        suggestedFolder: String = "Inbox",
-        expectedGeneration: Long? = null,
+        filename: String, mimeType: String, bytes: ByteArray, suggestedFolder: String = "Inbox", expectedGeneration: Long? = null,
     ): PendingUpload? = queueUploadWithWriter(filename, mimeType, suggestedFolder, expectedGeneration) { id ->
         bytes.size.toLong() to store.saveUploadBlob(id, bytes)
     }
 
     suspend fun queueUploadFile(
-        filename: String,
-        mimeType: String,
-        sourceFile: File,
-        suggestedFolder: String = "Inbox",
-        expectedGeneration: Long? = null,
+        filename: String, mimeType: String, sourceFile: File, suggestedFolder: String = "Inbox", expectedGeneration: Long? = null,
     ): PendingUpload? = queueUploadWithWriter(filename, mimeType, suggestedFolder, expectedGeneration) { id ->
         sourceFile.length() to store.saveUploadBlobFromFile(id, sourceFile)
     }
 
     private suspend fun queueUploadWithWriter(
-        filename: String,
-        mimeType: String,
-        suggestedFolder: String,
-        expectedGeneration: Long?,
+        filename: String, mimeType: String, suggestedFolder: String, expectedGeneration: Long?,
         writeBlob: (String) -> Pair<Long, String>,
     ): PendingUpload? {
         if (expectedGeneration != null && expectedGeneration != transportGeneration.get()) return null
@@ -303,6 +290,9 @@ class SyncEngine(
                 val now = clockMs()
                 mutateForSync(gen, durable = true) { cur ->
                     val applied = SyncMutations.applyPushBatch(cur, batch, resp, now)
+                    if (applied.snapshot.notes != cur.notes || applied.snapshot.todos != cur.todos) {
+                        syncMutationGeneration.incrementAndGet()
+                    }
                     applied.snapshot to applied
                 } ?: break
             } finally {
@@ -374,7 +364,9 @@ class SyncEngine(
     }
 
     private suspend fun quarantineOutboxOp(op: SyncOperation, reason: String, gen: Long) {
-        val notice = mutateForSync(gen, durable = true) { cur -> SyncMutations.quarantineOp(cur, op, reason, clockMs()) } ?: return
+        val notice = mutateForSync(gen, durable = true, bumpSyncMutation = true) { cur ->
+            SyncMutations.quarantineOp(cur, op, reason, clockMs())
+        } ?: return
         cycleNoticeOpIds = cycleNoticeOpIds + op.opId
         _status.update { it.copy(rejectedNotices = (it.rejectedNotices + notice).distinct()) }
     }
@@ -411,7 +403,9 @@ class SyncEngine(
             delta.notes.any { it.localScopeExcluded || it.deleted } ||
             delta.documents.any { it.deleted } ||
             delta.chats.any { it.deleted || it.updatedAt.isNotBlank() }
-        val applied = mutateForSync(gen, durable = needsDurablePersist) { cur -> SyncMutations.applyDelta(cur, delta) to true }
+        val applied = mutateForSync(gen, durable = needsDurablePersist, bumpSyncMutation = true) { cur ->
+            SyncMutations.applyDelta(cur, delta) to true
+        }
         if (applied == true && isCurrentGeneration(gen)) {
             completedPullGeneration.incrementAndGet()
             refreshStatus()
@@ -420,8 +414,17 @@ class SyncEngine(
 
     private fun isCurrentGeneration(gen: Long): Boolean = gen == transportGeneration.get() && transport != null
 
-    private suspend fun <T> mutateForSync(gen: Long, durable: Boolean = true, transform: (WorkspaceSnapshot) -> Pair<WorkspaceSnapshot, T>): T? =
-        stateMutex.withLock { if (!isCurrentGeneration(gen)) null else applyMutationLocked(durable, transform = transform) }
+    private suspend fun <T> mutateForSync(
+        gen: Long, durable: Boolean = true, bumpSyncMutation: Boolean = false,
+        transform: (WorkspaceSnapshot) -> Pair<WorkspaceSnapshot, T>,
+    ): T? = stateMutex.withLock {
+        if (!isCurrentGeneration(gen)) {
+            null
+        } else {
+            if (bumpSyncMutation) syncMutationGeneration.incrementAndGet()
+            applyMutationLocked(durable, transform = transform)
+        }
+    }
 
     private suspend fun ensureLoadedLocked(): WorkspaceSnapshot {
         if (!loaded) {
@@ -433,12 +436,17 @@ class SyncEngine(
         return _snapshot.value
     }
 
-    private suspend fun mutateIfGeneration(expectedGeneration: Long?, durable: Boolean = false, transform: (WorkspaceSnapshot) -> WorkspaceSnapshot): Boolean =
-        stateMutex.withLock {
-            if (expectedGeneration != null && expectedGeneration != transportGeneration.get()) return@withLock false
-            applyMutationLocked(durable = durable) { cur -> transform(cur) to Unit }
-            true
-        }
+    private suspend fun mutateIfGeneration(
+        expectedGeneration: Long?, expectedSyncGeneration: Long? = null,
+        durable: Boolean = false, bumpSyncMutation: Boolean = false,
+        transform: (WorkspaceSnapshot) -> WorkspaceSnapshot,
+    ): Boolean = stateMutex.withLock {
+        if (expectedGeneration != null && expectedGeneration != transportGeneration.get()) return@withLock false
+        if (expectedSyncGeneration != null && expectedSyncGeneration != syncMutationGeneration.get()) return@withLock false
+        if (bumpSyncMutation) syncMutationGeneration.incrementAndGet()
+        applyMutationLocked(durable = durable) { cur -> transform(cur) to Unit }
+        true
+    }
 
     private suspend fun <T> mutateSnapshot(durable: Boolean = true, transform: (WorkspaceSnapshot) -> Pair<WorkspaceSnapshot, T>): T =
         stateMutex.withLock { applyMutationLocked(durable, transform = transform) }

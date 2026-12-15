@@ -21,7 +21,9 @@ internal class NavigationCoordinator(
     private var docDetailJob: Job? = null
     private var noteDetailJob: Job? = null
     private var activeReloadNoteId: String? = null
+    private var activeReloadNoteSyncGen: Long = -1L
     private var activeReloadChatId: String? = null
+    private var activeReloadChatSyncGen: Long = -1L
     private var chatReloadSeq: Long = 0L
     private var noteReloadSeq: Long = 0L
 
@@ -34,6 +36,7 @@ internal class NavigationCoordinator(
         chatDetailJob?.cancel()
         chatDetailJob = null
         activeReloadChatId = null
+        activeReloadChatSyncGen = -1L
     }
 
     private fun cancelDocDetailJob() {
@@ -46,6 +49,7 @@ internal class NavigationCoordinator(
         noteDetailJob?.cancel()
         noteDetailJob = null
         activeReloadNoteId = null
+        activeReloadNoteSyncGen = -1L
     }
 
     private fun cancelDetailJobs() {
@@ -94,19 +98,26 @@ internal class NavigationCoordinator(
     private fun hydrateChat(chatId: String, deduplicate: Boolean) {
         val activeClient = host.client ?: return
         if (!syncEngine.isOnline()) return
-        if (deduplicate && chatDetailJob?.isActive == true && activeReloadChatId == chatId) return
+        val syncGen = syncEngine.currentSyncMutationGeneration()
+        if (deduplicate && chatDetailJob?.isActive == true && activeReloadChatId == chatId && activeReloadChatSyncGen == syncGen) return
         val gen = host.sessionGeneration
-        val syncGen = syncEngine.currentTransportGeneration()
+        val transportGen = syncEngine.currentTransportGeneration()
         val seq = ++chatReloadSeq
         activeReloadChatId = chatId
+        activeReloadChatSyncGen = syncGen
         chatDetailJob?.cancel()
         chatDetailJob = host.launchSession {
             try {
                 suspendRunCatching { activeClient.getChat(chatId) }.onSuccess { full ->
                     if (!host.isCurrentSession(gen, activeClient)) return@onSuccess
-                    syncEngine.upsertCachedChat(full, expectedGeneration = syncGen)
+                    val committed = syncEngine.upsertCachedChat(
+                        full,
+                        expectedGeneration = transportGen,
+                        expectedSyncGeneration = syncGen,
+                    )
+                    if (!committed) return@onSuccess
                     host.state.update { cur ->
-                        if (!host.isCurrentSession(gen, activeClient)) {
+                        if (!host.isCurrentSession(gen, activeClient) || syncEngine.currentSyncMutationGeneration() != syncGen) {
                             cur
                         } else {
                             cur.copy(chats = upsertHydratedChat(cur.chats, full))
@@ -114,14 +125,17 @@ internal class NavigationCoordinator(
                     }
                 }.onFailure { err ->
                     if (isEntityEvictionError(err) && host.isCurrentSession(gen, activeClient)) {
-                        syncEngine.evictCachedChat(chatId, expectedGeneration = syncGen)
+                        syncEngine.evictCachedChat(chatId, expectedGeneration = transportGen)
                         host.state.update { cur ->
                             if (!host.isCurrentSession(gen, activeClient)) cur else TonaStateReducers.evictChat(cur, chatId)
                         }
                     }
                 }
             } finally {
-                if (chatReloadSeq == seq) activeReloadChatId = null
+                if (chatReloadSeq == seq) {
+                    activeReloadChatId = null
+                    activeReloadChatSyncGen = -1L
+                }
             }
         }
     }
@@ -168,8 +182,15 @@ internal class NavigationCoordinator(
                 if (host.docPreview.value?.docId == id) host.docPreview.value = null
                 return@launchSession
             }
+            val previewSyncGen = syncEngine.currentSyncMutationGeneration()
             val bytes = suspendRunCatching { activeClient.fetchDocumentPreview(id) }.getOrNull()
-            if (bytes != null && host.isCurrentSession(gen, activeClient) && host.state.value.activeDocId == id) {
+            if (
+                bytes != null &&
+                host.isCurrentSession(gen, activeClient) &&
+                syncEngine.currentSyncMutationGeneration() == previewSyncGen &&
+                host.state.value.activeDocId == id &&
+                syncEngine.visibleDocuments().any { it.id == id }
+            ) {
                 host.docPreview.value = DocumentPreviewData(docId = id, page = 1, bytes = bytes)
             }
         }
@@ -236,19 +257,24 @@ internal class NavigationCoordinator(
         if (note.pendingSync) return
         val latest = note.versions.lastOrNull()
         if (latest != null && latest.loaded) return
-        if (noteDetailJob?.isActive == true && activeReloadNoteId == note.id) return
+        val curSyncGen = syncEngine.currentSyncMutationGeneration()
+        if (noteDetailJob?.isActive == true && activeReloadNoteId == note.id && activeReloadNoteSyncGen == curSyncGen) return
         launchNoteDetailLoad(activeClient, note)
     }
 
     private fun launchNoteDetailLoad(activeClient: TonaClient, note: NoteItem) {
         val seq = ++noteReloadSeq
         activeReloadNoteId = note.id
+        activeReloadNoteSyncGen = syncEngine.currentSyncMutationGeneration()
         noteDetailJob?.cancel()
         noteDetailJob = host.launchSession {
             try {
                 TonaRemoteActions.loadNoteDetailAndCache(activeClient, syncEngine, note, host.state)
             } finally {
-                if (noteReloadSeq == seq) activeReloadNoteId = null
+                if (noteReloadSeq == seq) {
+                    activeReloadNoteId = null
+                    activeReloadNoteSyncGen = -1L
+                }
             }
         }
     }

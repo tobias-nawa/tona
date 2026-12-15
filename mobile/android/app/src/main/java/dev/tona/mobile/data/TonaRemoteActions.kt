@@ -313,15 +313,8 @@ internal object TonaRemoteActions {
             if (!isCurrent()) return
             val models = suspendRunCatching { activeClient.listModels() }.getOrDefault(emptyList())
             val refresh = if (syncSucceeded) {
-                val hydrated = hydrateActiveChat(activeClient, syncEngine.visibleChats(), state.value.activeChatId)
-                if (!isCurrent()) return
-                if (hydrated.evictedChatId != null) {
-                    syncEngine.evictCachedChat(hydrated.evictedChatId, expectedGeneration = syncGen)
-                    state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictChat(cur, hydrated.evictedChatId) }
-                } else if (hydrated.hydratedActive != null) {
-                    syncEngine.upsertCachedChat(hydrated.hydratedActive, expectedGeneration = syncGen)
-                }
-                RestFallbackOutcome(hydrated.chats, todosUpdated = true, notesUpdated = true, docsUpdated = true)
+                val chats = hydrateActiveChat(activeClient, syncEngine, state, syncGen, ::isCurrent) ?: return
+                RestFallbackOutcome(chats, todosUpdated = true, notesUpdated = true, docsUpdated = true)
             } else {
                 refreshFromRestFallback(activeClient, syncEngine, state, syncGen, ::isCurrent) ?: return
             }
@@ -346,25 +339,30 @@ internal object TonaRemoteActions {
     )
 
     private suspend fun refreshFromRestFallback(
-        activeClient: TonaClient,
-        syncEngine: SyncEngine,
-        state: MutableStateFlow<TonaUiState>,
-        syncGen: Long,
-        isCurrent: () -> Boolean,
+        activeClient: TonaClient, syncEngine: SyncEngine, state: MutableStateFlow<TonaUiState>,
+        syncGen: Long, isCurrent: () -> Boolean,
     ): RestFallbackOutcome? {
+        val expectedSyncGen = syncEngine.currentSyncMutationGeneration()
         val chatsRes = suspendRunCatching { activeClient.listChats() }
         val todos = fetchAllRestTodos(activeClient)
         val docsRes = suspendRunCatching { activeClient.listDocuments() }
         val notesRes = suspendRunCatching { activeClient.listNotes() }
         if (!isCurrent()) return null
+        var selfEvictions = 0
         val mergedChats = chatsRes.getOrNull()?.let { fetchedChats ->
-            ChatFallbackHydrator.loadVerifiedSharedChats(activeClient, fetchedChats, syncEngine, state, syncGen, isCurrent)
+            val ctx = ChatFallbackHydrator.HydrationContext(
+                syncEngine, state, syncGen, expectedSyncGen, isCurrent, onEvicted = { selfEvictions++ },
+            )
+            ChatFallbackHydrator.loadVerifiedSharedChats(activeClient, fetchedChats, ctx)
                 ?: if (!isCurrent()) return null else null
         }
         val notes = notesRes.getOrNull()
         val docs = docsRes.getOrNull()
         if (todos != null || notes != null || docs != null || mergedChats != null) {
-            syncEngine.mergeRemoteRefresh(todos, notes, docs, mergedChats, expectedGeneration = syncGen)
+            val committed = syncEngine.mergeRemoteRefresh(
+                todos, notes, docs, mergedChats, syncGen, expectedSyncGen + selfEvictions,
+            )
+            if (!committed) return null
         }
         return RestFallbackOutcome(mergedChats, todos != null, notes != null, docs != null)
     }
@@ -378,37 +376,28 @@ internal object TonaRemoteActions {
         return byId.values.toList()
     }
 
-    private data class HydratedChatsResult(
-        val chats: List<ChatThread>,
-        val hydratedActive: ChatThread?,
-        val evictedChatId: String? = null,
-    )
-
     private suspend fun hydrateActiveChat(
-        activeClient: TonaClient,
-        chats: List<ChatThread>,
-        activeChatId: String?,
-    ): HydratedChatsResult {
-        val target = activeChatId?.let { id -> chats.firstOrNull { it.id == id } } ?: chats.firstOrNull()
-            ?: return HydratedChatsResult(chats, null)
+        activeClient: TonaClient, syncEngine: SyncEngine, state: MutableStateFlow<TonaUiState>,
+        syncGen: Long, isCurrent: () -> Boolean,
+    ): List<ChatThread>? {
+        val hydrateSyncGen = syncEngine.currentSyncMutationGeneration()
+        val chats = syncEngine.visibleChats()
+        val target = state.value.activeChatId?.let { id -> chats.firstOrNull { it.id == id } } ?: chats.firstOrNull()
+            ?: return chats
         return try {
             val hydrated = activeClient.getChat(target.id)
-            HydratedChatsResult(
-                chats = chats.map { if (it.id == hydrated.id) hydrated else it },
-                hydratedActive = hydrated,
-            )
+            if (!isCurrent()) return null
+            val committed = syncEngine.upsertCachedChat(hydrated, expectedGeneration = syncGen, expectedSyncGeneration = hydrateSyncGen)
+            if (committed) chats.map { if (it.id == hydrated.id) hydrated else it } else syncEngine.visibleChats()
         } catch (err: CancellationException) {
             throw err
         } catch (err: Exception) {
+            if (!isCurrent()) return null
             if (isEntityEvictionError(err)) {
-                HydratedChatsResult(
-                    chats = chats.filterNot { it.id == target.id },
-                    hydratedActive = null,
-                    evictedChatId = target.id,
-                )
-            } else {
-                HydratedChatsResult(chats = chats, hydratedActive = null)
+                syncEngine.evictCachedChat(target.id, expectedGeneration = syncGen)
+                state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictChat(cur, target.id) }
             }
+            syncEngine.visibleChats()
         }
     }
 

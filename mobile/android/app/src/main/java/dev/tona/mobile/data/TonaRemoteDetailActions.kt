@@ -26,6 +26,13 @@ internal object TonaRemoteDetailActions {
         !state.value.authRevoked &&
         syncEngine.currentTransportGeneration() == syncGen
 
+    private data class StreamReconcileArgs(
+        val chatId: String,
+        val localReplyDropped: Boolean,
+        val transportGen: Long,
+        val streamStartSyncGen: Long,
+    )
+
     suspend fun streamLiveMessage(
         activeClient: TonaClient,
         syncEngine: SyncEngine,
@@ -34,10 +41,11 @@ internal object TonaRemoteDetailActions {
         streamingText: MutableStateFlow<String>,
         stringProvider: (Int) -> String = { "" },
     ) {
-        val syncGen = syncEngine.currentTransportGeneration()
-        fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, syncGen)
-        val chatId = ensureLiveChat(activeClient, syncEngine, prompt, state, syncGen) ?: return
+        val transportGen = syncEngine.currentTransportGeneration()
+        fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, transportGen)
+        val chatId = ensureLiveChat(activeClient, syncEngine, prompt, state, transportGen) ?: return
         if (!isCurrent()) return
+        val streamStartSyncGen = syncEngine.currentSyncMutationGeneration()
         val stamp = System.currentTimeMillis().toString()
         val userMsg = ChatMessage(id = "u-$stamp", role = "user", text = prompt)
         val draftMsg = ChatMessage(id = "a-$stamp", role = "assistant", streaming = true)
@@ -60,15 +68,14 @@ internal object TonaRemoteDetailActions {
             if (!isCurrent()) return
             streamingText.value = ""
             state.update {
-                if (!isCurrent()) {
-                    it
-                } else if (localReplyDropped) {
-                    TonaStateReducers.removeMessage(it, chatId, draftMsg.id).copy(isStreaming = false)
-                } else {
-                    TonaStateReducers.updateStreaming(it, chatId, draftMsg.id, full, false).copy(isStreaming = false)
+                when {
+                    !isCurrent() -> it
+                    localReplyDropped -> TonaStateReducers.removeMessage(it, chatId, draftMsg.id).copy(isStreaming = false)
+                    else -> TonaStateReducers.updateStreaming(it, chatId, draftMsg.id, full, false).copy(isStreaming = false)
                 }
             }
-            reconcileStreamedChat(activeClient, syncEngine, chatId, localReplyDropped, state, syncGen)
+            val args = StreamReconcileArgs(chatId, localReplyDropped, transportGen, streamStartSyncGen)
+            reconcileStreamedChat(activeClient, syncEngine, state, args)
         } catch (err: CancellationException) {
             if (isCurrent()) {
                 val partial = lastSnapshot.get().ifEmpty { streamingText.value }
@@ -78,13 +85,14 @@ internal object TonaRemoteDetailActions {
                     val stillStreaming = updated.chats.any { c -> c.messages.any { m -> m.streaming } }
                     updated.copy(isStreaming = stillStreaming)
                 }
+                evictStreamedChatIfRemoved(syncEngine, state, chatId, streamStartSyncGen, ::isCurrent)
             }
             throw err
         } catch (err: Exception) {
             if (!isCurrent()) return
             streamingText.value = ""
             if (isEntityEvictionError(err)) {
-                syncEngine.evictCachedChat(chatId, expectedGeneration = syncGen)
+                syncEngine.evictCachedChat(chatId, expectedGeneration = transportGen)
                 state.update { cur ->
                     if (!isCurrent()) cur else TonaStateReducers.evictChat(cur, chatId).copy(isStreaming = false)
                 }
@@ -96,37 +104,73 @@ internal object TonaRemoteDetailActions {
             state.update {
                 TonaStateReducers.updateStreaming(it, chatId, draftMsg.id, msg, false).copy(isStreaming = false)
             }
+            evictStreamedChatIfRemoved(syncEngine, state, chatId, streamStartSyncGen, ::isCurrent)
         }
+    }
+
+    private fun evictStreamedChatIfRemoved(
+        syncEngine: SyncEngine,
+        state: MutableStateFlow<TonaUiState>,
+        chatId: String,
+        streamStartSyncGen: Long,
+        isCurrent: () -> Boolean,
+    ) {
+        if (syncEngine.currentSyncMutationGeneration() == streamStartSyncGen) return
+        if (syncEngine.snapshot.value.chats.any { it.id == chatId && !it.deleted }) return
+        state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictChat(cur, chatId) }
     }
 
     private suspend fun reconcileStreamedChat(
         activeClient: TonaClient,
         syncEngine: SyncEngine,
-        chatId: String,
-        localReplyDropped: Boolean,
         state: MutableStateFlow<TonaUiState>,
-        syncGen: Long,
+        args: StreamReconcileArgs,
     ) {
-        fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, syncGen)
-        val syncedResult = suspendRunCatching { activeClient.getChat(chatId) }
+        fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, args.transportGen)
+        val getSyncGen = syncEngine.currentSyncMutationGeneration()
+        val syncedResult = suspendRunCatching { activeClient.getChat(args.chatId) }
         if (!isCurrent()) return
         if (isEntityEvictionError(syncedResult.exceptionOrNull())) {
-            syncEngine.evictCachedChat(chatId, expectedGeneration = syncGen)
-            state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictChat(cur, chatId) }
+            syncEngine.evictCachedChat(args.chatId, expectedGeneration = args.transportGen)
+            state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictChat(cur, args.chatId) }
             return
         }
         val synced = syncedResult.getOrNull()
         if (synced != null) {
-            syncEngine.upsertCachedChat(synced, expectedGeneration = syncGen)
-            state.update { cur ->
-                if (!isCurrent()) cur else applySyncedChat(cur, synced)
+            val committed = syncEngine.upsertCachedChat(
+                synced,
+                expectedGeneration = args.transportGen,
+                expectedSyncGeneration = getSyncGen,
+            )
+            if (committed) {
+                state.update { cur ->
+                    if (!isCurrent() || syncEngine.currentSyncMutationGeneration() != getSyncGen) cur else applySyncedChat(cur, synced)
+                }
+            } else {
+                evictStreamedChatIfRemoved(syncEngine, state, args.chatId, getSyncGen, ::isCurrent)
             }
-        } else if (!localReplyDropped) {
-            state.value.chats.firstOrNull { it.id == chatId }?.let { syncEngine.upsertCachedChat(it, expectedGeneration = syncGen) }
+            return
+        }
+        val chatInSnapshot = syncEngine.snapshot.value.chats.any { it.id == args.chatId && !it.deleted }
+        val genAdvanced = syncEngine.currentSyncMutationGeneration() != args.streamStartSyncGen
+        if (!chatInSnapshot || genAdvanced) {
+            if (!chatInSnapshot) {
+                state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictChat(cur, args.chatId) }
+            }
+            return
+        }
+        if (!args.localReplyDropped) {
+            state.value.chats.firstOrNull { it.id == args.chatId }?.let { localChat ->
+                syncEngine.upsertCachedChat(
+                    localChat,
+                    expectedGeneration = args.transportGen,
+                    expectedSyncGeneration = args.streamStartSyncGen,
+                )
+            }
         }
     }
 
-    private fun applySyncedChat(cur: TonaUiState, synced: ChatThread): TonaUiState {
+    internal fun applySyncedChat(cur: TonaUiState, synced: ChatThread): TonaUiState {
         val nextChats = if (cur.chats.any { it.id == synced.id }) {
             cur.chats.map { existing ->
                 when {
@@ -281,22 +325,28 @@ internal object TonaRemoteDetailActions {
         state: MutableStateFlow<TonaUiState>,
         docPreview: MutableStateFlow<DocumentPreviewData?>? = null,
     ): Boolean {
-        val syncGen = syncEngine.currentTransportGeneration()
-        fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, syncGen)
+        val transportGen = syncEngine.currentTransportGeneration()
+        val syncGen = syncEngine.currentSyncMutationGeneration()
+        fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, transportGen)
         val result = suspendRunCatching { activeClient.getDocument(docId) }
         if (!isCurrent()) return false
         val shouldEvict = isEntityEvictionError(result.exceptionOrNull()) ||
             (result.isSuccess && result.getOrNull() == null)
         if (shouldEvict) {
-            syncEngine.evictCachedDocument(docId, expectedGeneration = syncGen)
+            syncEngine.evictCachedDocument(docId, expectedGeneration = transportGen)
             if (docPreview?.value?.docId == docId) docPreview.value = null
             state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictDocument(cur, docId) }
             return false
         }
         val detailed = result.getOrNull() ?: return false
-        syncEngine.updateCachedDocument(detailed, expectedGeneration = syncGen)
+        val committed = syncEngine.updateCachedDocument(
+            detailed,
+            expectedGeneration = transportGen,
+            expectedSyncGeneration = syncGen,
+        )
+        if (!committed) return false
         state.update { cur ->
-            if (!isCurrent()) return@update cur
+            if (!isCurrent() || syncEngine.currentSyncMutationGeneration() != syncGen) return@update cur
             val exists = cur.documents.any { it.id == detailed.id }
             val nextDocs = if (exists) {
                 cur.documents.map { if (it.id == detailed.id) TonaStateReducers.mergeDocumentDetail(it, detailed) else it }
@@ -314,18 +364,30 @@ internal object TonaRemoteDetailActions {
         note: NoteItem,
         state: MutableStateFlow<TonaUiState>,
     ) {
-        val syncGen = syncEngine.currentTransportGeneration()
-        fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, syncGen)
+        val transportGen = syncEngine.currentTransportGeneration()
+        val syncGen = syncEngine.currentSyncMutationGeneration()
+        fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, transportGen)
         suspendRunCatching { activeClient.loadNoteDetail(note) }.onSuccess { loaded ->
             if (!isCurrent()) return@onSuccess
-            syncEngine.updateCachedNote(loaded, expectedGeneration = syncGen)
+            val committed = syncEngine.updateCachedNote(
+                loaded,
+                expectedGeneration = transportGen,
+                expectedSyncGeneration = syncGen,
+            )
+            if (!committed) return@onSuccess
             val resolved = syncEngine.visibleNotes()
-                .firstOrNull { it.id == loaded.id || it.path == loaded.path } ?: loaded
-            state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.upsertNote(cur, note, resolved) }
+                .firstOrNull { it.id == loaded.id || it.path == loaded.path } ?: return@onSuccess
+            state.update { cur ->
+                if (!isCurrent() || syncEngine.currentSyncMutationGeneration() != syncGen) {
+                    cur
+                } else {
+                    TonaStateReducers.upsertNote(cur, note, resolved)
+                }
+            }
         }.onFailure { err ->
             if (!isCurrent()) return@onFailure
             if (isEntityEvictionError(err)) {
-                syncEngine.evictCachedNote(note.path, expectedGeneration = syncGen)
+                syncEngine.evictCachedNote(note.path, expectedGeneration = transportGen)
                 state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictNote(cur, note) }
             } else {
                 state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.clearMissingActiveNote(cur, note) }
@@ -340,23 +402,33 @@ internal object TonaRemoteDetailActions {
         versionId: String,
         state: MutableStateFlow<TonaUiState>,
     ) {
-        val syncGen = syncEngine.currentTransportGeneration()
-        fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, syncGen)
+        val transportGen = syncEngine.currentTransportGeneration()
+        val syncGen = syncEngine.currentSyncMutationGeneration()
+        fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, transportGen)
         suspendRunCatching { activeClient.loadNoteVersion(note.path, versionId) }.onSuccess { body ->
             if (!isCurrent()) return@onSuccess
-            val current = state.value.notes.firstOrNull { it.id == note.id } ?: note
+            val current = state.value.notes.firstOrNull { it.id == note.id } ?: return@onSuccess
             val updatedNote = current.copy(
                 versions = current.versions.map { v ->
                     if (v.id == versionId) v.copy(body = body, loaded = true) else v
                 },
             )
-            syncEngine.updateCachedNote(updatedNote, expectedGeneration = syncGen)
+            val committed = syncEngine.updateCachedNote(
+                updatedNote,
+                expectedGeneration = transportGen,
+                expectedSyncGeneration = syncGen,
+            )
+            if (!committed) return@onSuccess
             state.update { cur ->
-                if (!isCurrent()) cur else cur.copy(notes = cur.notes.map { n -> if (n.id == updatedNote.id) updatedNote else n })
+                if (!isCurrent() || syncEngine.currentSyncMutationGeneration() != syncGen) {
+                    cur
+                } else {
+                    cur.copy(notes = cur.notes.map { n -> if (n.id == updatedNote.id) updatedNote else n })
+                }
             }
         }.onFailure { err ->
             if (isEntityEvictionError(err) && isCurrent()) {
-                syncEngine.evictCachedNote(note.path, expectedGeneration = syncGen)
+                syncEngine.evictCachedNote(note.path, expectedGeneration = transportGen)
                 state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictNote(cur, note) }
             }
         }
