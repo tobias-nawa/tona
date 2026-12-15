@@ -281,6 +281,9 @@ func (c *Canvas) updateWorkbookChart(ctx context.Context, cur canvas.Widget, a c
 
 func (c *Canvas) updateInlineChart(ctx context.Context, cur canvas.Widget, a chartArgs) Result {
 	prev := cur.Content.Chart
+	if !c.sourceRefAllowed(cur.Content.Source) || !c.sourceRefAllowed(prev.Spec.Source) {
+		return fail("Updating chart failed", "Error: this chart's source is restricted to another chat.")
+	}
 	isLocal := cur.Content.Local || c.sourceRefIsLocal(cur.Content.Source) || c.sourceRefIsLocal(prev.Spec.Source) || websearch.LocalScopeFromContext(ctx)
 	spec := mergeChartSpec(prev.Spec, a)
 	cats := prev.Categories
@@ -361,6 +364,38 @@ func mergeChartSpec(base charts.Spec, a chartArgs) charts.Spec {
 		base.Unit = strings.TrimSpace(a.Unit)
 	}
 	return base
+}
+
+func (c *Canvas) sourceRefAllowed(sourceRef string) bool {
+	ref := strings.TrimSpace(sourceRef)
+	if ref == "" {
+		return true
+	}
+	if docID, isDoc := strings.CutPrefix(ref, "doc:"); isDoc {
+		return c.docAllowed(docID)
+	}
+	if c.Sources != nil {
+		src, err := c.Sources.Get(ref)
+		if err == nil {
+			return src.VisibleTo(c.Chat)
+		}
+		if !errors.Is(err, sources.ErrNotFound) {
+			return false
+		}
+	}
+	return c.docAllowed(ref)
+}
+
+func (c *Canvas) docAllowed(docID string) bool {
+	docID = strings.TrimSpace(docID)
+	if docID == "" || c.Documents == nil {
+		return true
+	}
+	doc, err := c.Documents.Get(docID)
+	if err != nil {
+		return errors.Is(err, documents.ErrNotFound)
+	}
+	return doc.VisibleTo(c.Chat)
 }
 
 func (c *Canvas) sourceRefIsLocal(sourceRef string) bool {

@@ -200,6 +200,10 @@ func (s *api) getChartWidget(w http.ResponseWriter, r *http.Request) (canvas.Wid
 		writeError(w, http.StatusBadRequest, "not_chart", "This widget is not a chart.")
 		return canvas.Widget{}, false
 	}
+	if !s.canvasContentAllowed(id, wgt.Content) {
+		writeError(w, http.StatusForbidden, "source_restricted", "This source is restricted to another chat.")
+		return canvas.Widget{}, false
+	}
 	return wgt, true
 }
 
@@ -352,10 +356,6 @@ func (s *api) canvasChartInsertNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	chatID := r.PathValue("id")
-	if !s.canvasContentAllowed(chatID, wgt.Content) {
-		writeError(w, http.StatusForbidden, "source_restricted", "This source is restricted to another chat.")
-		return
-	}
 	var body struct {
 		Path  string `json:"path"`
 		Name  string `json:"name"`

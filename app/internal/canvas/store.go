@@ -214,6 +214,40 @@ func (s *Store) Get(chat, id string) (Widget, error) {
 	return f.Widgets[i].View(), nil
 }
 
+// GetAny returns a single widget by id whether live or deleted, without its version history.
+func (s *Store) GetAny(chat, id string) (Widget, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.load(chat)
+	if err != nil {
+		return Widget{}, err
+	}
+	i, err := s.index(f, id)
+	if err != nil {
+		return Widget{}, err
+	}
+	return f.Widgets[i].View(), nil
+}
+
+// GetVersion returns one historical version of a live widget by version id.
+func (s *Store) GetVersion(chat, id, version string) (Version, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.load(chat)
+	if err != nil {
+		return Version{}, err
+	}
+	i, err := s.index(f, id)
+	if err != nil || f.Widgets[i].Deleted {
+		return Version{}, ErrNotFound
+	}
+	vi := slices.IndexFunc(f.Widgets[i].Versions, func(v Version) bool { return v.ID == version })
+	if vi < 0 {
+		return Version{}, ErrNotFound
+	}
+	return f.Widgets[i].Versions[vi], nil
+}
+
 // Deleted returns the deleted widgets, which can be brought back.
 func (s *Store) Deleted(chat string) ([]Widget, error) {
 	s.mu.Lock()

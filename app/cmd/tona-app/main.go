@@ -437,14 +437,21 @@ func mediaCheck(files *sources.Store) canvas.SourceCheck {
 
 // recordCanvasUse tells Sources that a chat's canvas shows a source.
 func recordCanvasUse(files *sources.Store, store *chats.Store, chat, source string) {
-	if src, err := files.Get(source); err == nil && !src.VisibleTo(chat) {
+	if files == nil || store == nil {
 		return
 	}
-	title := "Chat"
-	if c, err := store.Get(chat); err == nil {
-		title = safeUseChatTitle(c)
+	src, err := files.Get(source)
+	if err != nil || !src.VisibleTo(chat) {
+		return
 	}
-	if err := files.RecordUse(source, sources.Use{Kind: "chat", Ref: chat, Title: title}); err != nil {
+	c, err := store.Get(chat)
+	if err != nil {
+		return
+	}
+	if !src.IsLocal() && (chats.IsAllLocal(c) || c.HasLocalContent()) {
+		return
+	}
+	if err := files.RecordUse(source, sources.Use{Kind: "chat", Ref: chat, Title: safeUseChatTitle(c)}); err != nil {
 		log.Printf("sources: %v", err)
 	}
 }
