@@ -295,16 +295,14 @@ __device__ __noinline__ void op_attn_split(const MegaOp& op, const Ctx& c) {
         const float4 qa = qp[0], qb = qp[1];
         const SplitChunk t{kv, cells, sw, row, c0, n, kvh, nkv * 2 * hd, l};
         const float mx = split_scores(t, qa, qb, op);
-        __builtin_amdgcn_fence(__ATOMIC_RELEASE, "wavefront");
-        __builtin_amdgcn_wave_barrier();
-        __builtin_amdgcn_fence(__ATOMIC_ACQUIRE, "wavefront");
+        wave_lds_barrier();
         float acc[8] = {}, sum = 0;
         split_values(t, mx, acc, sum);
         float* dst = part + (((int64_t)b * nh + h) * ATT_SPL + s) * (hd + 2);
         reinterpret_cast<float4*>(dst + 8 * l)[0] = make_float4(acc[0], acc[1], acc[2], acc[3]);
         reinterpret_cast<float4*>(dst + 8 * l)[1] = make_float4(acc[4], acc[5], acc[6], acc[7]);
         if (l == 0) dst[hd] = mx, dst[hd + 1] = sum;
-        __builtin_amdgcn_wave_barrier();  // reuse sw only after all lanes have read it
+        wave_lds_barrier();  // reuse sw only after all lanes have read it
     }
 }
 

@@ -20,6 +20,7 @@ static_assert(static_cast<int>(kIkShapeMaxStates) == kIkMaxStates);
 static_assert(static_cast<int>(kIkShapeMaxDim) == kIkMixPer * 32);
 static_assert(static_cast<int>(kIkShapeMaxExperts) == kIkMaxExperts);
 static_assert(static_cast<int>(kIkShapeMaxUsed) == kIkMaxUsed);
+static_assert(kIkGemmShapeBk == kIkGemmBk);
 }  // namespace
 
 IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_pass_, int vram_experts_,
@@ -169,7 +170,7 @@ void IkForward::Impl::quantize_q8(IkQuantX& q, const float* x, int k, int n_vecs
 
 void IkForward::Impl::mv(const TensorInfo& w, IkQuantX& q, int vec, const float* x, float* y) {
     const int in = (int)w.dims[0], out = (int)w.dims[1];
-    if (wide_pass && ik_gemm_supported(w.type)) {
+    if (wide_pass && ik_gemm_supported(w.type) && ik_gemm_shape_ok(in, out)) {
         gemm_dense(w, q, vec, y);
         return;
     }
@@ -179,7 +180,6 @@ void IkForward::Impl::mv(const TensorInfo& w, IkQuantX& q, int vec, const float*
         return;
     }
     for (int c = 0; c < nt; c += 8) mv_chunk(w, q, vec, x, y, {c, std::min(8, nt - c)});
-    (void)in, (void)out;
 }
 
 // nb tokens from token c on through the matvec

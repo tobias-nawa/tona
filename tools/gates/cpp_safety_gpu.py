@@ -1,6 +1,6 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""GPU shared-memory, wavefront barrier, and collective rules (Rules 7-10) for tools/gates/cpp_safety.py."""
+"""GPU shared-memory, wavefront barrier, and collective rules (Rules 7-11) for tools/gates/cpp_safety.py."""
 
 import itertools
 import re
@@ -9,13 +9,25 @@ from collections.abc import Callable
 from cpp_safety_gpu_collective import check_gpu_divergent_collective, needs_gpu_collective_check
 
 GPU_BACKEND_PREFIXES = ("engine/backends/hip/", "engine/backends/cuda/")
+HIP_BACKEND_PREFIX = "engine/backends/hip/"
 GPU_SUFFIXES = (".hip", ".cu", ".h", ".hpp")
 
 PREPROC_LINE_RE = re.compile(r"^[ \t]*#[^\n]*", re.MULTILINE)
 DEVICE_QUAL_RE = re.compile(r"\b__device__\b")
 GLOBAL_QUAL_RE = re.compile(r"\b__global__\b")
 BARRIER_RE = re.compile(r"\b(?:__syncthreads|lds_sync)\s*\(\s*\)")
-WAVE_FENCE_RE = re.compile(r"\b(?:__syncthreads|lds_sync|wave_mem_fence|__builtin_amdgcn_wave_barrier)\s*\(\s*\)")
+WAVE_FENCE_RE = re.compile(
+    r"\b(?:__syncthreads|lds_sync|wave_mem_fence|wave_lds_barrier|__builtin_amdgcn_wave_barrier)\s*\(\s*\)"
+)
+WAVE_BARRIER_RE = re.compile(r"\b__builtin_amdgcn_wave_barrier\s*\(\s*\)")
+LDS_USE_RE = re.compile(r"\b__shared__\b|\bc\s*\.\s*sm\b")
+LDS_PARAM_RE = re.compile(r"\blds\b")
+PRE_WAVE_FENCE_RE = re.compile(
+    r"\b__builtin_amdgcn_fence\s*\(\s*(?:__ATOMIC_RELEASE|__ATOMIC_ACQ_REL|__ATOMIC_SEQ_CST)\s*,[^)]*\)\s*;\s*$"
+)
+POST_WAVE_FENCE_RE = re.compile(
+    r"^\s*;\s*__builtin_amdgcn_fence\s*\(\s*(?:__ATOMIC_ACQUIRE|__ATOMIC_ACQ_REL|__ATOMIC_SEQ_CST)\s*,[^)]*\)\s*;"
+)
 WAVE_PACK_RE = re.compile(r"\bnvfp4_pack_head_wave\s*\(")
 WAVE_NORM_RE = re.compile(r"\b\w*norm_head128\w*\s*\(\s*(?P<arg>[A-Za-z_]\w*)\b")
 NVFP4_READ_RE = re.compile(r"\b(?:nvfp4_read_val|nvfp4_dot128)\s*\(")
@@ -35,13 +47,14 @@ def is_gpu_backend_file(rel: str) -> bool:
 
 
 def needs_gpu_safety(rel: str, code: str) -> bool:
-    """Return True when a file may trigger Rules 7-10 and needs GPU safety checks."""
+    """Return True when a file may trigger Rules 7-11 and needs GPU safety checks."""
     if needs_gpu_collective_check(rel, code):
         return True
     if not is_gpu_backend_file(rel):
         return False
     has_return_trigger = "__device__" in code and ("__syncthreads" in code or "lds_sync" in code)
-    return has_return_trigger or "__shared__" in code or "nvfp4_pack_head_wave" in code
+    has_hip_wave = rel.startswith(HIP_BACKEND_PREFIX) and "__builtin_amdgcn_wave_barrier" in code
+    return has_return_trigger or "__shared__" in code or "nvfp4_pack_head_wave" in code or has_hip_wave
 
 
 def _extract_func_header(code: str, open_brace: int) -> str:
@@ -402,16 +415,48 @@ def check_gpu_wave_pack_fence(rel: str, code: str, funcs: list[tuple[int, int]])
     return problems
 
 
+def _is_wave_barrier_fenced(body: str, start: int, end: int) -> bool:
+    return bool(PRE_WAVE_FENCE_RE.search(body[:start])) and bool(POST_WAVE_FENCE_RE.match(body[end:]))
+
+
+def check_gpu_wave_lds_fence(rel: str, code: str, funcs: list[tuple[int, int]]) -> list[str]:
+    """Reject bare __builtin_amdgcn_wave_barrier() inside HIP functions touching __shared__/LDS memory (Rule 11)."""
+    if not (rel.startswith(HIP_BACKEND_PREFIX) and rel.endswith(GPU_SUFFIXES)):
+        return []
+    if "__builtin_amdgcn_wave_barrier" not in code:
+        return []
+    problems: list[str] = []
+    for open_brace, close_brace in funcs:
+        body = code[open_brace + 1 : close_brace]
+        if "__builtin_amdgcn_wave_barrier" not in body:
+            continue
+        header = _extract_func_header(code, open_brace)
+        if not DEVICE_QUAL_RE.search(header) and not GLOBAL_QUAL_RE.search(header):
+            continue
+        if not LDS_USE_RE.search(body) and not LDS_PARAM_RE.search(_extract_param_str(header)):
+            continue
+        for m in WAVE_BARRIER_RE.finditer(body):
+            if not _is_wave_barrier_fenced(body, m.start(), m.end()):
+                line = code.count("\n", 0, open_brace + 1 + m.start()) + 1
+                problems.append(
+                    f"{rel}:{line}: bare __builtin_amdgcn_wave_barrier() in HIP LDS function without "
+                    "release/acquire wavefront fences (use wave_lds_barrier() or bracket with "
+                    '__builtin_amdgcn_fence(__ATOMIC_RELEASE/ACQUIRE, "wavefront"))'
+                )
+    return problems
+
+
 def check_gpu_safety(
     rel: str,
     code: str,
     funcs: list[tuple[int, int]],
     split_top_args: Callable[[str], list[str]],
 ) -> list[str]:
-    """Run all GPU barrier and collective rules (Rules 7, 8, 9, and 10) on one file."""
+    """Run all GPU barrier and collective rules (Rules 7, 8, 9, 10, and 11) on one file."""
     return [
         *check_gpu_shared_return(rel, code, funcs, split_top_args),
         *check_gpu_shared_war(rel, code, funcs, split_top_args),
         *check_gpu_wave_pack_fence(rel, code, funcs),
         *check_gpu_divergent_collective(rel, code),
+        *check_gpu_wave_lds_fence(rel, code, funcs),
     ]

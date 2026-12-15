@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "backends/metal/matmul_policy.h"
 #include "backends/metal/models/granite_docling/shape_check.h"
 #include "backends/metal/models/kolibri1/shape_check.h"
 #include "backends/metal/models/ministral3/shape_check.h"
@@ -435,6 +436,25 @@ void test_granite_docling_shapes() {
     EXPECT(throws_runtime([&] { check_vision_shapes(fine_bad, true); }));
 }
 
+void test_metal_use_mma_shape() {
+    using tona::metal::metal_use_mma_shape;
+    // K must be a positive multiple of 32 (mvm_* loops over P.k / 32 chunks).
+    EXPECT(!metal_use_mma_shape(0, 512, 256, 32000, 4));
+    EXPECT(!metal_use_mma_shape(16, 512, 256, 32000, 4));
+    EXPECT(!metal_use_mma_shape(24, 512, 256, 32000, 4));
+    EXPECT(metal_use_mma_shape(32, 512, 256, 32000, 4));
+    EXPECT(!metal_use_mma_shape(48, 512, 256, 32000, 4));
+    EXPECT(metal_use_mma_shape(64, 512, 256, 32000, 4));
+
+    // Token threshold, 8-row tiling, positive rows, min_rows, and vocab exclusion.
+    EXPECT(!metal_use_mma_shape(64, 512, 256, 32000, 2));
+    EXPECT(metal_use_mma_shape(64, 512, 256, 32000, 3));
+    EXPECT(!metal_use_mma_shape(64, 0, 0, 32000, 4));
+    EXPECT(!metal_use_mma_shape(64, 248, 256, 32000, 4));
+    EXPECT(!metal_use_mma_shape(64, 260, 256, 32000, 4));
+    EXPECT(!metal_use_mma_shape(64, 32000, 256, 32000, 4));
+}
+
 }  // namespace
 
 int main() {
@@ -446,6 +466,7 @@ int main() {
         test_kolibri1_shapes();
         test_ministral3_shapes();
         test_granite_docling_shapes();
+        test_metal_use_mma_shape();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL: unexpected exception: %s\n", e.what());
         return 1;

@@ -9,6 +9,7 @@
 
 #include "backends/metal/host_math.h"
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/matmul_policy.h"
 #include "base/env.h"
 
 namespace tona::metal {
@@ -26,13 +27,12 @@ int mv_chunk(const MvConfig& c, int n) {
     return (n + chunks - 1) / chunks;
 }
 
-// The half MMA kernel: at least 3 tokens left, a matrix of whole 8-row tiles, a type it has an instance for
+// The half MMA kernel: at least 3 tokens left, K a positive multiple of 32, whole 8-row tiles, supported type
 bool use_mma(const MvConfig& c, const Mat& w, int nb) {
     static const std::set<std::string> types = {"F16", "BF16", "Q80",   "Q4K",   "Q5K",
                                                 "Q6K", "Q6KT", "IQ4XS", "IQ4NL", "NVFP4"};
     // not the LM head: its 151k rows ran 2.0 ms slower per pass (research/measurements/2026-11-12-mac-q6k-tile.md)
-    return c.mma && nb >= 3 && w.rows >= c.mma_min_rows && w.rows < c.vocab && w.rows % 8 == 0 &&
-           types.contains(w.kernel_type);
+    return c.mma && metal_use_mma_shape(w.k, w.rows, c.mma_min_rows, c.vocab, nb) && types.contains(w.kernel_type);
 }
 
 bool use_dequant_gemm(const Mat& w, int nb) {
