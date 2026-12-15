@@ -12,10 +12,19 @@
 
 namespace tona::gpu {
 
+inline bool qwen4exp_aligned_pos(uint32_t v, uint32_t align) { return v > 0 && (v % align) == 0; }
+
+// Q8 quantization and megakernel wave-32 ops (op_combine_norm, op_hc_mix_quant, op_act_quant, op_quant, upload_q8_0)
+// require d, expert_ff, shexp_ff, and hc_rank to be positive multiples of 32.
+inline bool qwen4exp_align_shapes_ok(const Hparams& h) {
+    return qwen4exp_aligned_pos(h.d, 32) && qwen4exp_aligned_pos(h.expert_ff, 32) &&
+           qwen4exp_aligned_pos(h.shexp_ff, 32) && qwen4exp_aligned_pos(h.hc_rank, 32);
+}
+
 // Fixed kernel assumptions for DeltaNet, QSA head geometry, residual streams, and MoE union bounds.
 inline bool qwen4exp_fixed_shapes_ok(const Hparams& h, uint32_t max_experts) {
     if (h.dn_head_dim != kMegaDnHeadDim || h.head_dim != 256 || h.rope_dims != 64 || h.idx_dim != 128) return false;
-    if (h.n_hc == 0 || h.n_hc > 4 || h.d == 0 || h.expert_ff == 0 || h.hc_rank == 0) return false;
+    if (h.n_hc == 0 || h.n_hc > 4 || !qwen4exp_align_shapes_ok(h)) return false;
     const uint64_t w16_elems = static_cast<uint64_t>(3) * static_cast<uint64_t>(kMegaPrefillEb) * h.expert_ff * h.d;
     if (static_cast<uint64_t>(h.hc_rank) > w16_elems) return false;
     const uint64_t exp_slots = static_cast<uint64_t>(h.n_expert_used) * static_cast<uint64_t>(backend::BMAX);

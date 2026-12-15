@@ -45,3 +45,5 @@ tona_unit_test(hip_dflash_validate SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_
 tona_unit_test(mega_invariants SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mega_invariants.cpp)
 tona_unit_test(hip_vision_attn_tile SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hip_vision_attn_tile.cpp)
 tona_unit_test(hip_matvec_types SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hip_matvec_types.cpp)
+tona_unit_test(hip_alignment_guards SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hip_alignment_guards.cpp
+    LIBS tona_model)

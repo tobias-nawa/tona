@@ -8,6 +8,7 @@
 #include <fstream>
 #include <regex>
 
+#include "backends/hip/kernels/mega_invariants.h"
 #include "backends/hip/platform/sysfs_vram.h"
 #include "backends/hip/runtime/mega.h"
 #include "backends/hip/runtime/mega_util.h"
@@ -186,8 +187,12 @@ const float* Mega::upload_f32(const TensorInfo& t) {
 
 // BF16 -> Q8_0 (blocks of 32, f16 scale = max|w| / 127, like ggml quantize_row_q8_0)
 const void* Mega::upload_q8_0(const TensorInfo& t) {
+    if (!mega_upload_q8_0_dims_ok(t.dims))
+        throw std::runtime_error(std::format("gpu::Mega: upload_q8_0 requires row length % 32 == 0: {}", t.name));
     progress::add((double)t.bytes);
     const auto v = dequant_host(t);
+    if ((v.size() % 32) != 0)
+        throw std::runtime_error(std::format("gpu::Mega: upload_q8_0 element count not multiple of 32: {}", t.name));
     const size_t nb = v.size() / 32;
     std::vector<uint8_t> out(nb * 34);
 #pragma omp parallel for schedule(static)

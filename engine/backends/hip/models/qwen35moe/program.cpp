@@ -9,6 +9,7 @@
 
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/models/qwen35moe/prefill.h"
+#include "backends/hip/models/qwen35moe/shape_check.h"
 #include "backends/hip/runtime/mega_tap.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
@@ -16,10 +17,7 @@
 namespace tona::gpu {
 
 void qwen35moe_check_shapes(const Qwen35MoeModel& m, const backend::ExpertLayout& experts) {
-    const Qwen35Hparams& h = m.hp();
-    if (h.dn_head_dim != DS || h.head_dim != 256 || h.rope_dims != 64 || h.d % 128 != 0 ||
-        h.n_expert_used * BMAX > UMAX || experts.max_experts() > (uint32_t)MEGA_MAX_EXPERTS ||
-        h.n_head / std::max<uint32_t>(h.n_head_kv, 1) > 16 || h.dn_conv < 2)
+    if (!qwen35moe_shapes_ok(m.hp(), experts.max_experts()))
         throw std::runtime_error("gpu::Mega: shapes of the model do not match the fixed kernel assumptions");
 }
 

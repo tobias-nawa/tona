@@ -36,6 +36,26 @@ bool can_q8_batch(const DevMat& m, int t, int64_t max_in) {
            m.in <= max_in;
 }
 
+bool fast_moe_ready(const Inkling2Hparams& h, const Weights& w) {
+    std::vector<uint32_t> gu, dn;
+    gu.reserve(w.layers.size()), dn.reserve(w.layers.size());
+    for (const DevLayer& L : w.layers) gu.push_back(L.gate_up.type), dn.push_back(L.down.type);
+    return inkling_fast_moe_supported(h.d, h.expert_ff, gu, dn);
+}
+
+void run_gemm_q1(const DevMat& m, const _Float16* xh, float* y, int t, hipStream_t st) {
+    const GemmQSeg seg{xh,
+                       static_cast<const uint8_t*>(m.w),
+                       y,
+                       t,
+                       (int32_t)m.rows,
+                       (int32_t)m.in,
+                       (int32_t)m.in,
+                       (int32_t)m.rows,
+                       type_row_bytes(m.type, m.in)};
+    gemm_q(m.type, &seg, 1, st);
+}
+
 }  // namespace
 
 float* Forward::alloc(size_t floats) {
@@ -123,16 +143,17 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
       max_ctx_(max_ctx),
       chunk_(std::max(1, chunk)),
       prof_(std::make_unique<Prof>()),
-      fast_(env::integer("TONA_INKLING_FAST", 1) != 0),
+      fast_(env::integer("TONA_INKLING_FAST", 1) != 0 && fast_moe_ready(h_, w_)),
       graph_on_(fast_ && env::integer("TONA_INKLING_GRAPH", 1) != 0) {
     try {
-        qa_ = fast_ && env::integer("TONA_INKLING_QA", 1) != 0;
+        qa_ = fast_ && quantize_q8_len_supported(h_.d) && env::integer("TONA_INKLING_QA", 1) != 0;
         fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 185) : 0;
         alloc_buffers();
         alloc_slots(max_ctx);
         if (drafter) {
-            dspark_ = std::make_unique<DSpark>(*drafter, max_ctx, (int64_t)h_.d, (int64_t)h_.vocab_real,
-                                               (int64_t)h_.vocab, chunk_);
+            dspark_ = std::make_unique<DSpark>(*drafter, DsparkCfg{max_ctx, (int64_t)h_.d, (int64_t)h_.n_visits(),
+                                                                   (int64_t)h_.vocab_real, (int64_t)h_.vocab, chunk_});
+            dspark_check_target_layers(dspark_->target_layers(), (int64_t)h_.n_visits());
             feat_buf_ = alloc((size_t)DSpark::kTargets * (size_t)chunk_ * h_.d);
             anchor_emb_dev_ = alloc(h_.d);
         }
@@ -166,16 +187,6 @@ void Forward::release() noexcept {
     allocs_.clear(), dspark_.reset();
 }
 
-int64_t Forward::fixed_bytes(const Inkling2LoopModel& m, int chunk_w) {
-    const Inkling2Hparams& h = m.hp();
-    const int64_t kv = (int64_t)h.n_head_kv * h.head_dim, d = h.d, T = chunk_w;
-    const int64_t local = h.n_visits() - h.n_global_visits();
-    const int64_t max_in = (int64_t)max_gemm_in(h);
-    const int64_t chunk = T * 4 * (60 * d + h.n_used * (2 * d + 3 * h.expert_ff) + 3 * max_in / 2);  // work buffers
-    return local * (h.window + T) * kv * 4 + (int64_t)h.n_visits() * (h.conv - 1) * (2 * kv + 2 * d) * 8 + chunk +
-           (int64_t)h.vocab * 4;
-}
-
 void Forward::reset() {
     pos_ = 0;
     const uint32_t n_core = h_.loop_end - h_.loop_start;
@@ -188,6 +199,8 @@ void Forward::reset() {
         HIPCHECK(hipMemsetAsync(slots_[slot].K, 0, ring_bytes, st_));
         HIPCHECK(hipMemsetAsync(slots_[slot].V, 0, ring_bytes, st_));
     }
+    if (feat_buf_)
+        HIPCHECK(hipMemsetAsync(feat_buf_, 0, (size_t)DSpark::kTargets * (size_t)chunk_ * h_.d * sizeof(float), st_));
     if (dspark_) dspark_->reset_state(st_);
     HIPCHECK(hipStreamSynchronize(st_));
 }
@@ -227,21 +240,16 @@ void Forward::draft(int m, int32_t last_tok, const float* anchor_emb, int nb, st
 
 // Matvec of the decode path (one token); formats without standalone float matvec go through the GEMM at width 1
 void Forward::mv(const DevMat& m, const float* x, float* y) {
-    if (matvec_float_supported(m.type)) {
+    if ((m.type == 0 || m.type == 30) && !quantize_q8_len_supported(m.in)) {
+        small_gemm({m.w, m.type, x, y, (int)m.in, (int)m.rows, 1, (int)m.in, (int)m.rows, nullptr}, st_);
+        return;
+    }
+    if (matvec_float_supported(m.type) && quantize_q8_len_supported(m.in)) {
         matvec({m.type, m.in, m.rows, m.w, x, y}, st_);
         return;
     }
     to_f16(x, xh_, (int)m.in, st_);
-    const GemmQSeg seg{xh_,
-                       static_cast<const uint8_t*>(m.w),
-                       y,
-                       1,
-                       (int32_t)m.rows,
-                       (int32_t)m.in,
-                       (int32_t)m.in,
-                       (int32_t)m.rows,
-                       type_row_bytes(m.type, m.in)};
-    gemm_q(m.type, &seg, 1, st_);
+    run_gemm_q1(m, xh_, y, 1, st_);
 }
 
 void Forward::qa_quantize(const float* x, int n, int slot) {
@@ -296,16 +304,7 @@ void Forward::mm(const DevMat& m, const float* x, float* y) {
         return;
     }
     ensure_xh(x, T_ * (int)m.in);
-    const GemmQSeg seg{xh_,
-                       static_cast<const uint8_t*>(m.w),
-                       y,
-                       T_,
-                       (int32_t)m.rows,
-                       (int32_t)m.in,
-                       (int32_t)m.in,
-                       (int32_t)m.rows,
-                       type_row_bytes(m.type, m.in)};
-    gemm_q(m.type, &seg, 1, st_);
+    run_gemm_q1(m, xh_, y, T_, st_);
 }
 
 void Forward::note(const char* name, uint32_t slot, const float* p, size_t n) {

@@ -400,6 +400,7 @@ tona::Hparams stock_qwen4exp_hp() {
     h.n_expert = 256;
     h.n_expert_used = 8;
     h.expert_ff = 512;
+    h.shexp_ff = 512;
     h.ple_layer = 0;
     return h;
 }
@@ -459,9 +460,12 @@ void test_hip_qwen4exp_shapes() {
     h.n_hc = 0;
     EXPECT(!qwen4exp_fixed_shapes_ok(h, 256));
     h = base;
-    h.d = 64;
-    h.expert_ff = 1;
-    h.hc_rank = 24 * 64 + 1;
+    h.d = 32;
+    h.expert_ff = 32;
+    h.shexp_ff = 32;
+    h.hc_rank = 24 * 32 * 32;
+    EXPECT(qwen4exp_fixed_shapes_ok(h, 256));
+    h.hc_rank = 24 * 32 * 32 + 32;
     EXPECT(!qwen4exp_fixed_shapes_ok(h, 256));
 }
 

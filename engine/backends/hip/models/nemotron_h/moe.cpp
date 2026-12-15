@@ -24,6 +24,7 @@
 #include <stdexcept>
 
 #include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/nemotron_h/shape_check.h"
 #include "backends/hip/runtime/mega_util.h"
 
 namespace tona::gpu {
@@ -48,10 +49,14 @@ LatentMax latent_max(const NemotronHMoeModel& m) {
 }
 
 void latent_check_shapes(const NemotronHMoeModel& m) {
-    const LatentMax x = latent_max(m);
-    const bool ok = x.lat % 128 == 0 && x.ff % 32 == 0 && x.sff % 32 == 0 && m.hp().d % 128 == 0 &&
-                    x.k * BMAX <= UMAX && m.moe_shape().n_expert <= (uint32_t)MEGA_MAX_EXPERTS_WIDE;
-    if (!ok) throw std::runtime_error("gpu::Mega: shapes of the latent MoE do not match the fixed kernel assumptions");
+    std::vector<NemotronLatentLayer> layers;
+    layers.reserve(m.count(BoltBlockKind::Moe));
+    for (uint32_t i = 0; i < m.count(BoltBlockKind::Moe); i++) {
+        const NemotronLayer& L = m.layers()[m.moe_layer(i)];
+        layers.push_back({L.expert_ff, L.n_used, L.n_expert});
+    }
+    if (!nemotron_h_latent_shapes_ok(m.hp().d, m.hp().latent, m.hp().shexp_ff, layers, m.moe_shape().n_expert))
+        throw std::runtime_error("gpu::Mega: shapes of the latent MoE do not match the fixed kernel assumptions");
 }
 
 LatentMoe::LatentMoe(ProgramBuilder& pb, const NemotronHMoeModel& m)

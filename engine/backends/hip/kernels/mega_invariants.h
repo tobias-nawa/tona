@@ -203,6 +203,16 @@ TONA_MEGA_HD constexpr uint32_t mega_abort_tag(uint64_t seq, uint32_t stride) {
     return static_cast<uint32_t>(seq + stride - 1u);
 }
 
+// Row-aligned Q8_0 repacking requires non-empty dims with inner row length dims[0] a positive multiple of 32 so
+// 32-element Q8_0 blocks never straddle across rows.
+inline bool mega_upload_q8_0_dims_ok(const std::vector<uint64_t>& dims) {
+    if (dims.empty() || dims[0] == 0u || (dims[0] % 32u) != 0u) return false;
+    for (size_t i = 1; i < dims.size(); i++) {
+        if (dims[i] == 0u) return false;
+    }
+    return true;
+}
+
 }  // namespace tona::gpu
 
 #undef TONA_MEGA_HD

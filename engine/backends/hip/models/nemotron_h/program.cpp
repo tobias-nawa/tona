@@ -8,6 +8,7 @@
 
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/models/nemotron_h/prefill.h"
+#include "backends/hip/models/nemotron_h/shape_check.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
 
@@ -19,8 +20,8 @@ void nemotron_h_check_shapes(const NemotronHMoeModel& m, const backend::ExpertLa
     uint32_t kv = 0;
     for (const NemotronLayer& L : m.layers())
         if (L.kind == BoltBlockKind::Attention) kv = kv ? kv : L.n_kv;
-    bool ok = h.head_dim == 128 && h.d % 128 == 0 && kv > 0 && h.n_head / kv <= 16 &&
-              experts.max_experts() <= (uint32_t)MEGA_MAX_EXPERTS_WIDE && h.ssm_conv >= 2 && h.ssm_inner % 32 == 0;
+    bool ok = nemotron_h_attn_ssm_shapes_ok(h.d, h.head_dim, h.n_head, kv, h.ssm_conv, h.ssm_inner) &&
+              experts.max_experts() <= (uint32_t)MEGA_MAX_EXPERTS_WIDE;
     // One KV row geometry for all attention blocks (Mega::kv_row_)
     for (const NemotronLayer& L : m.layers()) ok = ok && (L.kind != BoltBlockKind::Attention || L.n_kv == kv);
     if (!ok) throw std::runtime_error("gpu::Mega: shapes of the model do not match the fixed kernel assumptions");
