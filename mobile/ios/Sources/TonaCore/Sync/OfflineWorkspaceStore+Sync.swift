@@ -110,6 +110,9 @@ extension OfflineWorkspaceStore {
             }
         }
         state.outbox = rebasePendingNoteSaves(remaining, acceptedNoteRevs: acceptedNoteRevs)
+        if !evictedLocalNotePaths.isEmpty || !completedOps.isEmpty || !rejectedOps.isEmpty {
+            syncMutationGeneration &+= 1
+        }
         // Do not advance state.syncCursor from POST /api/sync/push: cursor advances exclusively
         // from GET /api/sync (applyPullDelta) so concurrent desktop changes are never skipped.
         try persist()
@@ -152,11 +155,13 @@ extension OfflineWorkspaceStore {
             let cleanPath = NotePage.stripLineFragment(op.entityID)
             state.outbox.removeAll { $0.kind == .noteSave && NotePage.stripLineFragment($0.entityID) == cleanPath }
             evictNoteArtifacts(path: cleanPath)
+            syncMutationGeneration &+= 1
             try persist()
             return
         }
         let pendingNotePaths = Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID))
         reconcileRejectedOp(op, pendingNotePaths: pendingNotePaths)
+        syncMutationGeneration &+= 1
         let record = RejectedSyncOp(
             opID: op.opID,
             kind: op.kind,
@@ -222,6 +227,7 @@ extension OfflineWorkspaceStore {
         } else {
             applyIncrementalDelta(delta)
         }
+        syncMutationGeneration &+= 1
         state.lastSyncDate = now
         try persist()
     }

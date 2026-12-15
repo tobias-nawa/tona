@@ -113,12 +113,17 @@ public final class WorkspaceViewModel: ObservableObject {
     public func loadDocuments(isOnline: Bool = false, isDemoMode: Bool = false) async {
         let gen = sessionGeneration
         let storeGen = await offlineStore.storeGeneration
+        let syncGen = await offlineStore.syncMutationGeneration
         guard sessionGeneration == gen else { return }
         if isOnline && !isDemoMode {
             if let resp = try? await client.listDocuments(folder: nil) {
                 guard sessionGeneration == gen else { return }
                 let sharedDocs = resp.sharedDocuments
-                try? await offlineStore.cacheRemoteSnapshot(documents: sharedDocs, expectedStoreGeneration: storeGen)
+                try? await offlineStore.cacheRemoteSnapshot(
+                    documents: sharedDocs,
+                    expectedStoreGeneration: storeGen,
+                    expectedSyncMutationGeneration: syncGen
+                )
                 guard sessionGeneration == gen else { return }
             }
         }
@@ -228,22 +233,33 @@ public final class WorkspaceViewModel: ObservableObject {
     public func fetchPreviewData(documentID: String, isOnline: Bool) async -> Data? {
         guard isOnline else { return nil }
         let gen = sessionGeneration
-        let data = try? await client.fetchDocumentPreview(id: documentID)
+        let syncGen = await offlineStore.syncMutationGeneration
         guard sessionGeneration == gen else { return nil }
-        return data
+        let data = try? await client.fetchDocumentPreview(id: documentID)
+        return await validatedDocumentBinary(data, id: documentID, gen: gen, syncGen: syncGen)
     }
 
     public func fetchPageData(documentID: String, page: Int, isOnline: Bool) async -> Data? {
         guard isOnline else { return nil }
         let gen = sessionGeneration
-        let data = try? await client.fetchDocumentPage(id: documentID, page: page, maxDim: 1600)
+        let syncGen = await offlineStore.syncMutationGeneration
         guard sessionGeneration == gen else { return nil }
+        let data = try? await client.fetchDocumentPage(id: documentID, page: page, maxDim: 1600)
+        return await validatedDocumentBinary(data, id: documentID, gen: gen, syncGen: syncGen)
+    }
+
+    private func validatedDocumentBinary(_ data: Data?, id: String, gen: UInt64, syncGen: UInt64) async -> Data? {
+        guard sessionGeneration == gen else { return nil }
+        if await offlineStore.syncMutationGeneration != syncGen {
+            guard await offlineStore.cachedDocument(id: id) != nil, sessionGeneration == gen else { return nil }
+        }
         return data
     }
 
     public func loadNotes(isOnline: Bool = false, isDemoMode: Bool = false) async {
         let gen = sessionGeneration
         let storeGen = await offlineStore.storeGeneration
+        let syncGen = await offlineStore.syncMutationGeneration
         guard sessionGeneration == gen else { return }
         if isOnline && !isDemoMode {
             if let tree = try? await client.listNoteTree() {
@@ -252,7 +268,11 @@ public final class WorkspaceViewModel: ObservableObject {
                 let cachedNotes = nodes.map {
                     CachedNote(path: $0.path, name: $0.name, text: "", rev: "", updatedLabel: $0.updatedLabel, snippet: $0.snippet)
                 }
-                try? await offlineStore.cacheRemoteSnapshot(notes: cachedNotes, expectedStoreGeneration: storeGen)
+                try? await offlineStore.cacheRemoteSnapshot(
+                    notes: cachedNotes,
+                    expectedStoreGeneration: storeGen,
+                    expectedSyncMutationGeneration: syncGen
+                )
                 guard sessionGeneration == gen else { return }
             }
         }
@@ -275,35 +295,51 @@ public final class WorkspaceViewModel: ObservableObject {
         let hasPendingSave = await offlineStore.pendingNotePaths().contains(cleanPath)
         guard sessionGeneration == gen else { return nil }
         let needsFetch = forceRemote ? true : await offlineStore.noteNeedsRemoteFetch(path: cleanPath)
-        guard sessionGeneration == gen else { return nil }
         let cached = await offlineStore.cachedNotePage(path: cleanPath)
         guard sessionGeneration == gen else { return nil }
         if let cached, hasPendingSave || !needsFetch || !isOnline {
             return cached
         }
         guard isOnline else { return cached }
+        return await fetchRemoteNotePage(cleanPath: cleanPath, gen: gen, storeGen: storeGen)
+    }
+
+    private func fetchRemoteNotePage(cleanPath: String, gen: UInt64, storeGen: UInt64) async -> NotePage? {
+        let syncGen = await offlineStore.syncMutationGeneration
+        guard sessionGeneration == gen else { return nil }
         do {
             let remote = try await client.getNotePage(path: cleanPath)
             guard sessionGeneration == gen else { return nil }
-            try? await offlineStore.cacheNotePage(remote, expectedStoreGeneration: storeGen)
+            let committed = (try? await offlineStore.cacheNotePage(
+                remote, expectedStoreGeneration: storeGen, expectedSyncMutationGeneration: syncGen
+            )) ?? false
             guard sessionGeneration == gen else { return nil }
             if remote.isLocalScope {
-                notePages.removeAll { $0.path == cleanPath }
-                removeSearchHit(kind: "note", src: cleanPath)
+                removeNoteFromState(cleanPath)
                 return nil
             }
-            return await offlineStore.cachedNotePage(path: cleanPath) ?? remote
+            if committed {
+                return await offlineStore.cachedNotePage(path: cleanPath) ?? remote
+            }
+            let current = await offlineStore.cachedNotePage(path: cleanPath)
+            guard sessionGeneration == gen else { return nil }
+            if current == nil { removeNoteFromState(cleanPath) }
+            return current
         } catch let apiError as TonaAPIError where apiError.statusCode == 403 || apiError.statusCode == 404 {
             guard sessionGeneration == gen else { return nil }
             try? await offlineStore.evictNote(path: cleanPath, expectedStoreGeneration: storeGen)
             guard sessionGeneration == gen else { return nil }
-            notePages.removeAll { $0.path == cleanPath }
-            removeSearchHit(kind: "note", src: cleanPath)
+            removeNoteFromState(cleanPath)
             return nil
         } catch {
             guard sessionGeneration == gen else { return nil }
             return await offlineStore.cachedNotePage(path: cleanPath)
         }
+    }
+
+    private func removeNoteFromState(_ cleanPath: String) {
+        notePages.removeAll { $0.path == cleanPath }
+        removeSearchHit(kind: "note", src: cleanPath)
     }
 
     public func saveNotePage(
@@ -336,11 +372,16 @@ public final class WorkspaceViewModel: ObservableObject {
         guard isOnline else { return [] }
         let gen = sessionGeneration
         let storeGen = await offlineStore.storeGeneration
+        let syncGen = await offlineStore.syncMutationGeneration
         guard sessionGeneration == gen else { return [] }
         let cleanPath = NotePage.stripLineFragment(path)
         do {
             let versions = try await client.listNoteVersions(path: cleanPath)
             guard sessionGeneration == gen else { return [] }
+            if await offlineStore.syncMutationGeneration != syncGen {
+                guard await offlineStore.cachedNote(path: cleanPath) != nil else { return [] }
+                guard sessionGeneration == gen else { return [] }
+            }
             return versions
         } catch let apiError as TonaAPIError where apiError.statusCode == 403 || apiError.statusCode == 404 {
             guard sessionGeneration == gen else { return [] }
@@ -355,6 +396,7 @@ public final class WorkspaceViewModel: ObservableObject {
         guard isOnline else { return nil }
         let gen = sessionGeneration
         let storeGen = await offlineStore.storeGeneration
+        let syncGen = await offlineStore.syncMutationGeneration
         guard sessionGeneration == gen else { return nil }
         let cleanPath = NotePage.stripLineFragment(path)
         do {
@@ -363,6 +405,10 @@ public final class WorkspaceViewModel: ObservableObject {
             if NotePage.hasLocalFrontmatter(text) {
                 await evictUnavailableNote(path: cleanPath, storeGeneration: storeGen, sessionGeneration: gen)
                 return nil
+            }
+            if await offlineStore.syncMutationGeneration != syncGen {
+                guard await offlineStore.cachedNote(path: cleanPath) != nil else { return nil }
+                guard sessionGeneration == gen else { return nil }
             }
             return text
         } catch let apiError as TonaAPIError where apiError.statusCode == 403 || apiError.statusCode == 404 {
@@ -423,11 +469,17 @@ public final class WorkspaceViewModel: ObservableObject {
             return
         }
         if isOnline {
+            let syncGen = await offlineStore.syncMutationGeneration
+            guard !Task.isCancelled, sessionGeneration == gen, searchQuery == query else { return }
             do {
                 let remoteHits = try await client.search(query: trimmed, limit: 6)
                 guard !Task.isCancelled, sessionGeneration == gen, searchQuery == query else { return }
-                let filteredHits = remoteHits.filter { Self.supportedSearchKinds.contains($0.kind) }
+                var filteredHits = remoteHits.filter { Self.supportedSearchKinds.contains($0.kind) }
                     .filter { !$0.isLocalScope }
+                if await offlineStore.syncMutationGeneration != syncGen {
+                    filteredHits = await offlineStore.filterAvailableSearchHits(filteredHits)
+                    guard !Task.isCancelled, sessionGeneration == gen, searchQuery == query else { return }
+                }
                 searchHits = filteredHits
                 return
             } catch is CancellationError {

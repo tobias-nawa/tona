@@ -12,36 +12,77 @@ public enum ChatFallbackHydrator: Sendable {
         client: TonaClientProtocol,
         store: OfflineWorkspaceStore,
         expectedStoreGeneration: UInt64? = nil,
+        expectedSyncMutationGeneration: UInt64? = nil,
         shouldCommit: @Sendable () async -> Bool = { true }
     ) async -> [ChatMeta] {
+        var activeSyncGen: UInt64
+        if let expectedSyncMutationGeneration {
+            activeSyncGen = expectedSyncMutationGeneration
+        } else {
+            activeSyncGen = await store.syncMutationGeneration
+        }
+        var syncInvalidated = false
         var verified: [ChatMeta] = []
-        var hadTransientFailure = false
+        var transientFailedIDs = Set<String>()
         for meta in rawChats {
             guard await shouldCommit() else { return [] }
             if meta.isDeleted || meta.isLocalScope {
-                try? await store.evictChat(id: meta.id, expectedStoreGeneration: expectedStoreGeneration)
+                (activeSyncGen, syncInvalidated) = await evictAndTrack(
+                    id: meta.id, store: store, storeGen: expectedStoreGeneration,
+                    activeSyncGen: activeSyncGen, invalidated: syncInvalidated
+                )
                 continue
             }
             do {
                 let rawDetail = try await client.getChat(id: meta.id)
                 guard await shouldCommit() else { return [] }
                 if rawDetail.isLocalScope {
-                    try? await store.evictChat(id: meta.id, expectedStoreGeneration: expectedStoreGeneration)
+                    (activeSyncGen, syncInvalidated) = await evictAndTrack(
+                        id: meta.id, store: store, storeGen: expectedStoreGeneration,
+                        activeSyncGen: activeSyncGen, invalidated: syncInvalidated
+                    )
                     continue
                 }
                 verified.append(rawDetail.filteringLocalScope().meta)
             } catch let apiError as TonaAPIError where apiError.statusCode == 403 || apiError.statusCode == 404 {
                 guard await shouldCommit() else { return [] }
-                try? await store.evictChat(id: meta.id, expectedStoreGeneration: expectedStoreGeneration)
+                (activeSyncGen, syncInvalidated) = await evictAndTrack(
+                    id: meta.id, store: store, storeGen: expectedStoreGeneration,
+                    activeSyncGen: activeSyncGen, invalidated: syncInvalidated
+                )
             } catch {
-                // Fail closed: never persist unhydrated chats whose scope could not be verified.
-                hadTransientFailure = true
+                // Fail closed: never persist unhydrated chats whose scope could not be verified,
+                // while preserving previously cached chats if per-chat hydration hits a transient error.
+                transientFailedIDs.insert(meta.id)
             }
         }
         guard await shouldCommit() else { return [] }
-        if rawChats.isEmpty || !hadTransientFailure || !verified.isEmpty {
-            try? await store.cacheRemoteSnapshot(chats: verified, expectedStoreGeneration: expectedStoreGeneration)
+        if !syncInvalidated {
+            try? await store.cacheFallbackChats(
+                verified: verified,
+                preservingChatIDs: transientFailedIDs,
+                expectedStoreGeneration: expectedStoreGeneration,
+                expectedSyncMutationGeneration: activeSyncGen
+            )
         }
         return await store.cachedChats()
+    }
+
+    private static func evictAndTrack(
+        id: String,
+        store: OfflineWorkspaceStore,
+        storeGen: UInt64?,
+        activeSyncGen: UInt64,
+        invalidated: Bool
+    ) async -> (UInt64, Bool) {
+        let expected: UInt64? = invalidated ? nil : activeSyncGen
+        if let nextGen = try? await store.evictChatAdvancingGeneration(
+            id: id,
+            expectedStoreGeneration: storeGen,
+            expectedSyncMutationGeneration: expected
+        ), !invalidated {
+            return (nextGen, false)
+        }
+        return (activeSyncGen, true)
     }
 }
