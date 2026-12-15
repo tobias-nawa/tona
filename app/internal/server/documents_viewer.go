@@ -25,10 +25,14 @@ func (s *api) pdfRenderer() parseclient.PDFRenderer {
 }
 
 func (s *api) loadVisibleDocument(w http.ResponseWriter, r *http.Request) (documents.Document, bool) {
+	return s.loadVisibleDocumentByID(w, r, r.PathValue("id"))
+}
+
+func (s *api) loadVisibleDocumentByID(w http.ResponseWriter, r *http.Request, rawID string) (documents.Document, bool) {
 	if !s.requireDocuments(w) {
 		return documents.Document{}, false
 	}
-	id := strings.TrimSpace(r.PathValue("id"))
+	id := strings.TrimSpace(rawID)
 	if id == "" || strings.Contains(id, "..") || strings.ContainsAny(id, `/\`) {
 		writeError(w, http.StatusBadRequest, "bad_request", "Invalid document id.")
 		return documents.Document{}, false

@@ -40,12 +40,12 @@ type deviceListItem struct {
 func (s *api) deviceRoutes(r RouteRegistrar) {
 	r.HandlePublic("POST /api/auth", s.loginAuth)
 	r.HandlePublic("POST /api/pair/exchange", s.pairExchange)
-	r.Handle("GET /api/devices/info", s.devicesInfo)
-	r.Handle("GET /api/devices", s.listDevices)
-	r.Handle("DELETE /api/devices/{id}", s.revokeDevice)
-	r.Handle("POST /api/pair/create", s.createPair)
-	r.Handle("POST /api/sessions/revoke-all", s.revokeAllSessions)
-	r.Handle("POST /api/sessions/revoke", s.revokeAllSessions)
+	r.HandleScoped("GET /api/devices/info", s.devicesInfo)
+	r.HandleDesktop("GET /api/devices", s.listDevices)
+	r.HandleScoped("DELETE /api/devices/{id}", s.revokeDevice)
+	r.HandleDesktop("POST /api/pair/create", s.createPair)
+	r.HandleScoped("POST /api/sessions/revoke-all", s.revokeAllSessions)
+	r.HandleDesktop("POST /api/sessions/revoke", s.revokeAllSessions)
 }
 
 func pickAuthToken(body authRequest) string {
@@ -260,6 +260,10 @@ func (s *api) revokeDevice(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !devices.IsValidID(id) {
 		writeError(w, http.StatusBadRequest, "bad_request", "Invalid device ID.")
+		return
+	}
+	if isPairedDeviceRequest(r) && id != currentDeviceID(r.Context()) {
+		writeError(w, http.StatusForbidden, "desktop_only", "A paired device can only revoke itself.")
 		return
 	}
 	if s.sessions.deviceStore() == nil {

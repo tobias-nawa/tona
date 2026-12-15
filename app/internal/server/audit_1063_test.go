@@ -4,36 +4,15 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 
 	"github.com/tobias-nawa/tona/app/internal/devices"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 )
-
-func createPairTokenWithReq(t *testing.T, f *fixture, req *http.Request) string {
-	t.Helper()
-	res := f.do(t, req)
-	if res.Code != http.StatusOK {
-		t.Fatalf("POST /api/pair/create: %d %s", res.Code, res.Body)
-	}
-	var pair struct {
-		URL string `json:"url"`
-	}
-	if err := json.Unmarshal(res.Body.Bytes(), &pair); err != nil {
-		t.Fatal(err)
-	}
-	parts := strings.SplitN(pair.URL, "#token=", 2)
-	if len(parts) != 2 || parts[1] == "" {
-		t.Fatalf("unexpected pair URL: %q", pair.URL)
-	}
-	return parts[1]
-}
 
 func TestPairTokenInvalidatedOnRevokeAll(t *testing.T) {
 	f, devStore := newPersistentLANFixture(t, filepath.Join(t.TempDir(), "devices.db"))
@@ -60,25 +39,34 @@ func TestPairTokenInvalidatedOnCreatorDeviceRevoke(t *testing.T) {
 	f, devStore := newPersistentLANFixture(t, filepath.Join(t.TempDir(), "devices.db"))
 	defer devStore.Close()
 
-	// Pair device A and have it mint a pairing code, while master also mints a separate pairing code.
+	// Paired devices cannot mint new pairing codes over HTTP (PairedDesktopOnly -> 403).
 	devA, _ := pairDeviceVia(t, f, "/api/pair/exchange", "Phone A", "ios")
-	devAPairTok := createPairTokenWithReq(t, f, lanBearerRequest(http.MethodPost, "/api/pair/create", `{}`, devA.DeviceToken))
-	masterPairTok := createPairToken(t, f)
+	if res := f.do(t, lanBearerRequest(http.MethodPost, "/api/pair/create", `{}`, devA.DeviceToken)); res.Code != http.StatusForbidden {
+		t.Fatalf("paired POST /api/pair/create = %d %s, want 403", res.Code, res.Body)
+	}
+
+	// Verify store-level creator-bound pairing token invalidation when a device is revoked.
+	ps := NewPairStore()
+	sess := newSessions(testToken, testPort, false, ps, devStore)
+	devAPairTok, _, active, err := sess.createPairToken(devA.DeviceID)
+	if err != nil || !active {
+		t.Fatalf("createPairToken(devA): active=%v err=%v", active, err)
+	}
+	masterPairTok, _, active, err := sess.createPairToken("")
+	if err != nil || !active {
+		t.Fatalf("createPairToken(master): active=%v err=%v", active, err)
+	}
 
 	// Revoking device A must invalidate device A's pending pairing token without breaking master's token.
-	delRes := f.do(t, f.api(http.MethodDelete, "/api/devices/"+devA.DeviceID, ""))
-	if delRes.Code != http.StatusOK {
-		t.Fatalf("DELETE /api/devices/%s: %d %s", devA.DeviceID, delRes.Code, delRes.Body)
+	found, _, err := sess.revokeDeviceWithStore(devA.DeviceID)
+	if err != nil || !found {
+		t.Fatalf("revokeDeviceWithStore(%s): found=%v err=%v", devA.DeviceID, found, err)
 	}
-
-	badPayload := `{"token":"` + devAPairTok + `","device_name":"Phone B","platform":"android"}`
-	if res := f.do(t, lanAPIRequest(http.MethodPost, "/api/pair/exchange", badPayload, nil)); res.Code != http.StatusUnauthorized {
-		t.Fatalf("pair/exchange for revoked creator = %d, want 401 (body=%s)", res.Code, res.Body)
+	if res := sess.redeemPair(httptest.NewRecorder(), devAPairTok, "Phone B", "android"); res.redeemed {
+		t.Fatalf("redeemPair succeeded for revoked creator: %+v", res)
 	}
-
-	okPayload := `{"token":"` + masterPairTok + `","device_name":"Tablet C","platform":"ios"}`
-	if res := f.do(t, lanAPIRequest(http.MethodPost, "/api/pair/exchange", okPayload, nil)); res.Code != http.StatusOK {
-		t.Fatalf("pair/exchange for master token = %d, want 200 (body=%s)", res.Code, res.Body)
+	if res := sess.redeemPair(httptest.NewRecorder(), masterPairTok, "Tablet C", "ios"); !res.redeemed || res.err != nil {
+		t.Fatalf("redeemPair failed for master token: %+v", res)
 	}
 }
 

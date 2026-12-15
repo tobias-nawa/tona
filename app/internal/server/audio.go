@@ -24,7 +24,7 @@ var audioExts = map[string]bool{
 }
 
 func (s *api) audioRoutes(r RouteRegistrar) {
-	r.HandleStream("POST /api/audio/transcriptions", s.transcribeAudio)
+	r.HandleScopedStream("POST /api/audio/transcriptions", s.transcribeAudio)
 }
 
 // transcribeAudio proxies a multipart audio upload (up to 256 MB) to tona-server's POST /v1/audio/transcriptions.

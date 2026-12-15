@@ -27,16 +27,16 @@ var (
 )
 
 func (s *api) backupRoutes(r RouteRegistrar) {
-	r.Handle("GET /api/backup/config", s.backupGetConfig)
-	r.Handle("PATCH /api/backup/config", s.backupUpdateConfig)
-	r.Handle("PUT /api/backup/config", s.backupUpdateConfig)
-	r.Handle("POST /api/backup/create", s.backupCreate)
-	r.Handle("POST /api/backup/run", s.backupRun)
-	r.Handle("GET /api/backup/archives", s.backupListArchives)
-	r.Handle("POST /api/backup/remote/test", s.backupRemoteTest)
-	r.Handle("POST /api/backup/remote/verify", s.backupRemoteVerify)
+	r.HandleDesktop("GET /api/backup/config", s.backupGetConfig)
+	r.HandleDesktop("PATCH /api/backup/config", s.backupUpdateConfig)
+	r.HandleDesktop("PUT /api/backup/config", s.backupUpdateConfig)
+	r.HandleDesktop("POST /api/backup/create", s.backupCreate)
+	r.HandleDesktop("POST /api/backup/run", s.backupRun)
+	r.HandleDesktop("GET /api/backup/archives", s.backupListArchives)
+	r.HandleDesktop("POST /api/backup/remote/test", s.backupRemoteTest)
+	r.HandleDesktop("POST /api/backup/remote/verify", s.backupRemoteVerify)
 	r.HandleRestore("POST /api/backup/remote/restore", s.backupRemoteRestore)
-	r.Handle("POST /api/backup/verify", s.backupVerify)
+	r.HandleDesktop("POST /api/backup/verify", s.backupVerify)
 	r.HandleRestore("POST /api/backup/restore", s.backupRestore)
 }
 
@@ -50,7 +50,8 @@ func (s *api) requireForRestore(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if devID != "" {
-			r = withDeviceID(r, devID)
+			writeError(w, http.StatusForbidden, "desktop_only", "This action is only available on the host desktop.")
+			return
 		}
 		next(w, r)
 	}

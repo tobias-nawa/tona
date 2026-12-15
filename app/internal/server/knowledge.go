@@ -13,13 +13,13 @@ import (
 )
 
 func (s *api) workspaceKnowledgeRoutes(r RouteRegistrar) {
-	r.Handle("GET /api/knowledge", s.getWorkspaceKnowledge)
-	r.Handle("GET /api/knowledge/entities/{id}", s.getKnowledgeEntity)
-	r.Handle("POST /api/knowledge/entities/{id}/pin", s.pinKnowledgeEntity)
-	r.HandleStream("POST /api/knowledge/ask", s.askKnowledge)
-	r.Handle("POST /api/knowledge/rebuild", s.rebuildKnowledge)
-	r.Handle("GET /api/knowledge/export", s.exportKnowledge)
-	r.Handle("POST /api/knowledge/reset", s.resetKnowledge)
+	r.HandleDesktop("GET /api/knowledge", s.getWorkspaceKnowledge)
+	r.HandleDesktop("GET /api/knowledge/entities/{id}", s.getKnowledgeEntity)
+	r.HandleDesktop("POST /api/knowledge/entities/{id}/pin", s.pinKnowledgeEntity)
+	r.HandleDesktopStream("POST /api/knowledge/ask", s.askKnowledge)
+	r.HandleDesktop("POST /api/knowledge/rebuild", s.rebuildKnowledge)
+	r.HandleDesktop("GET /api/knowledge/export", s.exportKnowledge)
+	r.HandleDesktop("POST /api/knowledge/reset", s.resetKnowledge)
 }
 
 func (s *api) requireKnowledge(w http.ResponseWriter) bool {

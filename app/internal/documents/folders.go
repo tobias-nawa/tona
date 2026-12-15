@@ -203,6 +203,17 @@ func hasItem(list []string, target string) bool {
 
 // Folders returns the sorted union of explicit folders and folders inferred from stored documents.
 func (s *Store) Folders() ([]string, error) {
+	return s.FoldersFiltered(false)
+}
+
+// SharedFolders returns the sorted union of explicit folders and folders inferred from shared (non-local) documents.
+func (s *Store) SharedFolders() ([]string, error) {
+	return s.FoldersFiltered(true)
+}
+
+// FoldersFiltered returns the sorted union of explicit folders and folders inferred from documents.
+// When sharedOnly is true, local-scoped documents are excluded.
+func (s *Store) FoldersFiltered(sharedOnly bool) ([]string, error) {
 	seen := map[string]string{}
 	add := func(raw string) {
 		clean, err := SanitizeFolderPath(raw)
@@ -221,7 +232,11 @@ func (s *Store) Folders() ([]string, error) {
 			add(p)
 		}
 	}
-	rows, err := s.db.Query(`SELECT DISTINCT folder FROM documents WHERE folder != ''`)
+	query := `SELECT DISTINCT folder FROM documents WHERE folder != ''`
+	if sharedOnly {
+		query += ` AND scope != 'local'`
+	}
+	rows, err := s.db.Query(query)
 	if err != nil {
 		return nil, err
 	}

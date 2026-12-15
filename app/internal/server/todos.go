@@ -18,18 +18,18 @@ import (
 )
 
 func (s *api) todoRoutes(r RouteRegistrar) {
-	r.Handle("GET /api/todos", s.listTodos)
-	r.Handle("POST /api/todos", s.createTodo)
-	r.Handle("POST /api/todos/restore", s.restoreTodo)
-	r.Handle("POST /api/todos/lists", s.createTodoList)
-	r.Handle("POST /api/todos/plan/propose", s.proposeTodoPlan)
-	r.Handle("POST /api/todos/plan/apply", s.applyTodoPlan)
-	r.HandleStream("POST /api/todos/ask", s.askTodoList)
-	r.Handle("PATCH /api/todos/{id}", s.updateTodo)
-	r.Handle("POST /api/todos/{id}/toggle", s.toggleTodo)
-	r.Handle("POST /api/todos/{id}/reorder", s.reorderTodo)
-	r.Handle("DELETE /api/todos/{id}", s.deleteTodo)
-	r.HandleStream("POST /api/todos/{id}/ask", s.askTodo)
+	r.HandleScoped("GET /api/todos", s.listTodos)
+	r.HandleScoped("POST /api/todos", s.createTodo)
+	r.HandleDesktop("POST /api/todos/restore", s.restoreTodo)
+	r.HandleDesktop("POST /api/todos/lists", s.createTodoList)
+	r.HandleDesktop("POST /api/todos/plan/propose", s.proposeTodoPlan)
+	r.HandleDesktop("POST /api/todos/plan/apply", s.applyTodoPlan)
+	r.HandleDesktopStream("POST /api/todos/ask", s.askTodoList)
+	r.HandleScoped("PATCH /api/todos/{id}", s.updateTodo)
+	r.HandleScoped("POST /api/todos/{id}/toggle", s.toggleTodo)
+	r.HandleDesktop("POST /api/todos/{id}/reorder", s.reorderTodo)
+	r.HandleScoped("DELETE /api/todos/{id}", s.deleteTodo)
+	r.HandleDesktopStream("POST /api/todos/{id}/ask", s.askTodo)
 }
 
 func (s *api) requireTodos(w http.ResponseWriter) bool {

@@ -44,7 +44,8 @@ api.search = async (query, signal) => (await call("GET", `/api/search?${q({ q: q
 export const notesApi = {
   tree: () => json("GET", "/api/notes"),
   page: (path) => json("GET", `/api/notes/page?${q({ path })}`),
-  create: (parent, name, text) => json("POST", "/api/notes/pages", { parent, name, text }),
+  create: (parent, name, text, scope = "") =>
+    json("POST", "/api/notes/pages", scope ? { parent, name, text, scope } : { parent, name, text }),
   save: (path, text, rev) => json("PUT", "/api/notes/page", { path, text, rev }),
   setScope: (path, scope) => json("PATCH", `/api/notes/scope?${q({ path })}`, { scope }),
   rename: (path, name) => json("POST", "/api/notes/rename", { path, name }),

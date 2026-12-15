@@ -57,6 +57,10 @@ func (s *api) putDocumentSubroute(w http.ResponseWriter, r *http.Request) {
 	seg1, seg2 := r.PathValue("seg1"), r.PathValue("seg2")
 	switch {
 	case seg1 == "rules":
+		if isPairedDeviceRequest(r) {
+			writeError(w, http.StatusForbidden, "desktop_only", "This action is only available on the host desktop.")
+			return
+		}
 		s.updateDocumentRule(w, r, seg2)
 	case seg2 == "line-items":
 		s.updateDocumentLineItems(w, r, seg1)
@@ -66,7 +70,8 @@ func (s *api) putDocumentSubroute(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) updateDocumentLineItems(w http.ResponseWriter, r *http.Request, id string) {
-	if !s.requireDocuments(w) {
+	existing, ok := s.loadVisibleDocumentByID(w, r, id)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -75,7 +80,7 @@ func (s *api) updateDocumentLineItems(w http.ResponseWriter, r *http.Request, id
 	if !readJSON(w, r, &body) {
 		return
 	}
-	doc, sc, err := s.cfg.Documents.UpdateLineItems(id, body.LineItems)
+	doc, sc, err := s.cfg.Documents.UpdateLineItems(existing.ID, body.LineItems)
 	if err != nil {
 		writeDocError(w, err)
 		return

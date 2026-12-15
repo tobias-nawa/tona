@@ -103,7 +103,8 @@ func (s *api) canvasChartCreate(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, maxCanvasBody) {
 		return
 	}
-	wb, sourceRef, err := s.loadChartWorkbook(body.Spec.Source, id)
+	scopeOwner := canvasScopeOwner(r, id)
+	wb, sourceRef, err := s.loadChartWorkbook(body.Spec.Source, scopeOwner)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_spreadsheet", err.Error())
 		return
@@ -126,7 +127,7 @@ func (s *api) canvasChartCreate(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(sourceRef, "doc:") {
 		srcID = sourceRef
 	}
-	chartLocal := s.chartSourceRefIsLocal(sourceRef) || s.chatHasLocalContent(id)
+	chartLocal := s.chartSourceRefIsLocal(sourceRef) || (!isPairedDeviceRequest(r) && s.chatHasLocalContent(id))
 	b, err := s.cfg.Canvas.Add(id, canvas.You, canvas.Chart, title, canvas.Content{Source: srcID, Chart: computed, Local: chartLocal}, body.After)
 	if err != nil {
 		canvasError(w, err)
@@ -140,9 +141,8 @@ func (s *api) canvasChartUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	cur, err := s.cfg.Canvas.Get(id, r.PathValue("widget"))
-	if err != nil {
-		canvasError(w, err)
+	cur, ok := s.loadVisibleCanvasWidget(w, r, id, r.PathValue("widget"), false)
+	if !ok {
 		return
 	}
 	if cur.Type != canvas.Chart || cur.Content.Chart == nil {
@@ -160,7 +160,7 @@ func (s *api) canvasChartUpdate(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(body.Spec.Source) == "" {
 		body.Spec.Source = cur.Content.Chart.Spec.Source
 	}
-	wb, sourceRef, err := s.loadChartWorkbook(body.Spec.Source, id)
+	wb, sourceRef, err := s.loadChartWorkbook(body.Spec.Source, canvasScopeOwner(r, id))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_spreadsheet", err.Error())
 		return
@@ -180,7 +180,7 @@ func (s *api) canvasChartUpdate(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(sourceRef, "doc:") {
 		srcID = sourceRef
 	}
-	chartLocal := s.chartContentIsLocal(cur.Content) || s.chartSourceRefIsLocal(sourceRef) || s.chatHasLocalContent(id)
+	chartLocal := s.chartContentIsLocal(cur.Content) || s.chartSourceRefIsLocal(sourceRef) || (!isPairedDeviceRequest(r) && s.chatHasLocalContent(id))
 	content := canvas.Content{Source: srcID, Chart: computed, Local: chartLocal}
 	b, err := s.cfg.Canvas.Edit(id, cur.ID, canvas.You, &title, &content, body.Rev)
 	if err != nil {
@@ -195,17 +195,12 @@ func (s *api) getChartWidget(w http.ResponseWriter, r *http.Request) (canvas.Wid
 	if !ok {
 		return canvas.Widget{}, false
 	}
-	wgt, err := s.cfg.Canvas.Get(id, r.PathValue("widget"))
-	if err != nil {
-		canvasError(w, err)
+	wgt, ok := s.loadVisibleCanvasWidget(w, r, id, r.PathValue("widget"), false)
+	if !ok {
 		return canvas.Widget{}, false
 	}
 	if wgt.Type != canvas.Chart || wgt.Content.Chart == nil {
 		writeError(w, http.StatusBadRequest, "not_chart", "This widget is not a chart.")
-		return canvas.Widget{}, false
-	}
-	if !s.canvasContentAllowed(id, wgt.Content) {
-		writeError(w, http.StatusForbidden, "source_restricted", "This source is restricted to another chat.")
 		return canvas.Widget{}, false
 	}
 	return wgt, true
@@ -368,9 +363,14 @@ func (s *api) canvasChartInsertNote(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, 8<<10) {
 		return
 	}
-	chartLocal := s.chartContentIsLocal(wgt.Content) || s.chatHasLocalContent(chatID)
+	paired := isPairedDeviceRequest(r)
+	chartLocal := s.chartContentIsLocal(wgt.Content) || (!paired && s.chatHasLocalContent(chatID))
 	existing, noteIsLocal, ok := s.validateChartNoteTarget(w, body.Path, chartLocal)
 	if !ok {
+		return
+	}
+	if paired && existing != nil && noteIsLocal {
+		noteError(w, notes.ErrNotFound)
 		return
 	}
 	pngSourceID, err := s.createChartPNGSource(wgt, body.Theme, chartLocal || noteIsLocal, chatID)
