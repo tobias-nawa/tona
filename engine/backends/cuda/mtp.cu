@@ -12,6 +12,7 @@
 #include "backends/cuda/kernels/mtp_ops.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/mtp.h"
+#include "backends/cuda/q35_shape_check.h"
 #include "base/env.h"
 #include "gguf/quant.h"
 
@@ -50,6 +51,7 @@ void mtp_norm_q8(const float* x, const float* w, const Scratch& sc, const Qwen35
 
 MtpEngine::MtpEngine(const Qwen35MoeModel& m, const Weights& w, Scratch& sc, const MtpConfig& cfg, cudaStream_t st)
     : w_(w), sc_(sc), h_(m.hp()), layout_(compute_seq_layout(h_)), max_ctx_(cfg.max_ctx), use_graphs_(cfg.use_graphs) {
+    q35_check_shapes(h_);
     kern::upload_quant_tables();
     const int seqs = cfg.seqs;
     init_head(m, st);

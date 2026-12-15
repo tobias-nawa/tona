@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 
 #include "backends/cuda/kernels/q4_idx_ring.h"
 #include "backends/cuda/plan.h"
@@ -14,25 +15,69 @@
 
 namespace tona::cuda {
 
-constexpr int kQ4MtpMaxDim = 4096;      // k_q4_mtp_in / k_q4_mtp_in_batch __shared__ float s_emb[kQ4MtpMaxDim]
-constexpr uint32_t kQ4PleMaxHist = 16;  // k_ple_conv_silu / k_ple_hist_only float ring[kQ4PleMaxHist]
+constexpr int kQ4MtpMaxDim = 4096;         // k_q4_mtp_in / k_q4_mtp_in_batch __shared__ float s_emb[kQ4MtpMaxDim]
+constexpr uint32_t kQ4PleMaxHist = 16;     // k_ple_conv_silu / k_ple_hist_only float ring[kQ4PleMaxHist]
+constexpr uint32_t kQ4PleMaxHeads = 32;    // q4_ple.h collect_ple_rows int64_t rows[kQ4PleMaxHeads]
+constexpr uint32_t kQ4PleMaxNgram = 8;     // models/qwen4exp/ple.h ple::MAX_NGRAM int64_t ctx[8]
+constexpr uint32_t kQ4MaxExperts = 512;    // ops.h k_router_topk float vals[16] * 32 warp lanes
+constexpr uint32_t kQ4MaxExpertUsed = 32;  // ops.h k_router_topk lane == k (32 warp lanes)
+constexpr uint32_t kQ4MaxHeadDim = 256;    // ops.h k_attn_prep_q / k_attn_prep_kv __shared__ float s_x[256]
+constexpr uint32_t kQ4MinDnConv = 2;       // ops.h / prefill_fast.h km1 = k_size - 1 >= 1
+constexpr uint32_t kQ4MaxDnConv = 8;       // prefill_fast.h float wc[8], win[7], s[7]; ops.h float s[7]
+
+inline void q4_check_router_shapes(uint32_t n_expert, uint32_t n_used, const char* ctx) {
+    if (n_expert == 0 || n_expert > kQ4MaxExperts)
+        throw std::runtime_error(std::string(ctx) + ": n_expert must be in [1, 512]");
+    if (n_used == 0 || n_used > kQ4MaxExpertUsed || n_used > n_expert)
+        throw std::runtime_error(std::string(ctx) + ": n_expert_used must be in [1, min(32, n_expert)]");
+}
 
 inline void q4_check_mtp_shapes(const Hparams& h) {
     if (h.d == 0 || h.d > static_cast<uint32_t>(kQ4MtpMaxDim))
         throw std::runtime_error("CUDA qwen4exp MTP: hidden dim exceeds shared memory limit 4096");
 }
 
+inline void q4_check_mtp_shapes(const Hparams& h, uint32_t mtp_n_expert, uint32_t mtp_n_used) {
+    q4_check_mtp_shapes(h);
+    q4_check_router_shapes(mtp_n_expert, mtp_n_used, "CUDA qwen4exp MTP");
+}
+
 inline void q4_check_mtp_prefill_shapes(const Hparams& h) { q4_check_mtp_shapes(h); }
 
 inline void q4_check_ple_shapes(const Hparams& h) {
-    if (h.ple_conv == 0 || static_cast<uint64_t>(h.ple_conv - 1) * h.ple_ngram > kQ4PleMaxHist)
+    if (h.ple_conv == 0 || h.ple_ngram > kQ4PleMaxNgram ||
+        static_cast<uint64_t>(h.ple_conv - 1) * h.ple_ngram > kQ4PleMaxHist)
         throw std::runtime_error("CUDA qwen4exp PLE: history length exceeds static ring limit 16");
+    if (h.ple_heads > kQ4PleMaxHeads)
+        throw std::runtime_error("CUDA qwen4exp PLE: ple_heads exceeds static row buffer limit 32");
 }
 
 inline void q4_check_qsa_shapes(const Hparams& h) {
     if (h.idx_dim == 0 || h.idx_dim > static_cast<uint32_t>(kern::kQ4QsaIdxMaxDim))
         throw std::runtime_error("CUDA qwen4exp QSA: idx_dim must be in 1..256");
     if (h.rope_dims > h.idx_dim) throw std::runtime_error("CUDA qwen4exp QSA: rope_dims exceeds idx_dim");
+}
+
+inline void q4_check_attn_dn_shapes(const Hparams& h) {
+    if (h.d == 0 || h.n_hc == 0) throw std::runtime_error("CUDA qwen4exp: hidden dim and n_hc must be positive");
+    if (h.dn_conv < kQ4MinDnConv || h.dn_conv > kQ4MaxDnConv)
+        throw std::runtime_error("CUDA qwen4exp: dn_conv must be in [2, 8]");
+    if (h.n_head == 0 || h.n_head_kv == 0 || (h.n_head % h.n_head_kv) != 0)
+        throw std::runtime_error("CUDA qwen4exp: invalid attention head counts");
+    if (h.head_dim == 0 || h.head_dim > kQ4MaxHeadDim)
+        throw std::runtime_error("CUDA qwen4exp: head_dim must be in [1, 256]");
+    if (h.rope_dims > h.head_dim || (h.rope_dims % 2) != 0)
+        throw std::runtime_error("CUDA qwen4exp: rope_dims must be even and <= head_dim");
+    if (h.idx_block == 0) throw std::runtime_error("CUDA qwen4exp QSA: idx_block must be positive");
+}
+
+inline void q4_check_runner_shapes(const Hparams& h, bool has_mtp = false, uint32_t mtp_n_expert = 0,
+                                   uint32_t mtp_n_used = 0) {
+    q4_check_router_shapes(h.n_expert, h.n_expert_used, "CUDA qwen4exp");
+    q4_check_attn_dn_shapes(h);
+    q4_check_ple_shapes(h);
+    q4_check_qsa_shapes(h);
+    if (has_mtp) q4_check_mtp_shapes(h, mtp_n_expert, mtp_n_used);
 }
 
 struct Q4SeqLayout {

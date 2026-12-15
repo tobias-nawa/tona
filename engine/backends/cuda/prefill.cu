@@ -12,6 +12,7 @@
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
 #include "backends/cuda/prefill.h"
+#include "backends/cuda/q35_shape_check.h"
 #include "backends/cuda/token_check.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -41,6 +42,7 @@ PrefillEngine::PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk
                              bool has_watchdog)
     : w_(w), h_(h), chunk_size_(chunk_size), has_watchdog_(has_watchdog) {
     (void)st;
+    q35_check_shapes(h_);
     kern::upload_quant_tables();
     flash_tc_ = (env::integer("TONA_CUDA_FLASH_TC", 1) != 0);
     moe_tc_ = (env::integer("TONA_CUDA_MOE_TC", 1) != 0);

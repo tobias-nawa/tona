@@ -99,6 +99,7 @@ void NhPrefillEngine::bind_workspace(uint8_t* base, size_t cap) {
 NhPrefillEngine::NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w, int chunk_size, int64_t max_ctx,
                                  cudaStream_t st)
     : w_(w), h_(m.hp()), chunk_size_(chunk_size), max_ctx_(max_ctx) {
+    nh_check_shapes(h_, w_.plan(), compute_nh_seq_layout(h_, m.layers()));
     if (chunk_size_ <= 0) return;
     mamba_idx_map_.assign(h_.n_layer, 0);
     attn_idx_map_.assign(h_.n_layer, 0);

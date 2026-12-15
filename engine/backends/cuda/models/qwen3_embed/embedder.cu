@@ -17,6 +17,7 @@
 #include "backends/cuda/models/qwen3_embed/attn.h"
 #include "backends/cuda/models/qwen3_embed/gemm.h"
 #include "backends/cuda/models/qwen3_embed/ops.h"
+#include "backends/cuda/models/qwen3_embed/shape_check.h"
 #include "gguf/quant.h"
 #include "models/qwen3_embed/embedder.h"
 #include "models/qwen3_embed/q8.h"
@@ -155,11 +156,9 @@ public:
         cudaDeviceProp p{};
         TONA_CK(cudaGetDeviceProperties(&p, device));
         name_ = std::format("cuda-sm{}{}", p.major, p.minor);
-        if (dm_.head_dim != kAttnHeadDim) throw std::runtime_error("the CUDA path needs head_dim 128");
-        if (dm_.n_head % dm_.n_head_kv || kAttnRows % (dm_.n_head / dm_.n_head_kv))
-            throw std::runtime_error("the CUDA path needs a GQA group size that divides 64");
-        if (dm_.d > 4096 || dm_.d % 128 || dm_.q_dim() % 128 || dm_.ff % 128 || dm_.kv_dim() % 64)
-            throw std::runtime_error("the CUDA path needs d <= 4096 and widths that are multiples of 128");
+        static_assert(kEmbedShapeHeadDim == static_cast<uint32_t>(kAttnHeadDim));
+        static_assert(kEmbedShapeAttnRows == static_cast<uint32_t>(kAttnRows));
+        check_cuda_embed_shapes(dm_);
         const RopeTable rt = make_rope_table((int)dm_.head_dim, dm_.rope_base, kMaxSeqTokens);
         cos_.alloc(rt.cos.size()), sin_.alloc(rt.sin.size());
         cos_.upload(rt.cos.data(), rt.cos.size()), sin_.upload(rt.sin.data(), rt.sin.size());

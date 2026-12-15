@@ -8,8 +8,10 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <stdexcept>
 #include <vector>
 
+#include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "base/env.h"
 #include "gguf/quant.h"
 #include "models/qwen4exp/ple.h"
@@ -30,9 +32,10 @@ inline void collect_ple_rows(const Hparams& h, const std::vector<int32_t>& prefi
     if (keep > 0) std::memcpy(seq.data(), prefix.data() + (prefix.size() - keep), keep * sizeof(int32_t));
     std::memcpy(seq.data() + keep, tokens, static_cast<size_t>(n) * sizeof(int32_t));
     const uint32_t nheads = h.ple_heads;
+    if (nheads > kQ4PleMaxHeads) throw std::runtime_error("CUDA qwen4exp PLE: ple_heads exceeds row buffer limit 32");
     out_rows.resize(static_cast<size_t>(n) * nheads);
     for (int i = 0; i < n; ++i) {
-        int64_t rows[32];
+        int64_t rows[kQ4PleMaxHeads];
         ple::rows_at(h, seq.data(), static_cast<int64_t>(keep) + i, rows);
         for (uint32_t hh = 0; hh < nheads; ++hh) {
             out_rows[static_cast<size_t>(i) * nheads + hh] = static_cast<int32_t>(rows[hh]);

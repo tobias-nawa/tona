@@ -9,6 +9,7 @@
 #include "backends/cuda/kernels/dequant_q8.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/models/qwen35moe/runner.h"
+#include "backends/cuda/q35_shape_check.h"
 #include "base/env.h"
 
 namespace tona::cuda {
@@ -16,9 +17,7 @@ namespace tona::cuda {
 Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int seqs,
                bool enable_mtp)
     : dev_(dev), w_(w), h_(m.hp()), layout_(compute_seq_layout(h_)), max_ctx_(max_ctx) {
-    if (h_.n_expert > 512) throw std::runtime_error("CUDA backend: n_expert > 512 is not supported");
-    if (h_.head_dim > 256) throw std::runtime_error("CUDA backend: head_dim > 256 is not supported");
-    if (h_.dn_conv > 8) throw std::runtime_error("CUDA backend: dn_conv > 8 is not supported");
+    q35_check_shapes(h_);
     kern::upload_quant_tables();
     use_graphs_ = (env::integer("TONA_CUDA_GRAPH", 1) != 0);
     split_hits_ = (env::integer("TONA_CUDA_SPLIT_HITS", 1) != 0);

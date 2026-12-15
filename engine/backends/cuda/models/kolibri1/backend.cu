@@ -48,14 +48,7 @@ OffloadLimits kolibri_read_limits(const DeviceInfo& dev, int64_t max_ctx, int se
     return lim;
 }
 
-void kolibri_check_shapes(const Kolibri1Hparams& h) {
-    const bool ok = h.head_dim == 128 && (h.d % 32) == 0 && (h.dense_ff % 32) == 0 && (h.expert_ff % 32) == 0 &&
-                    (h.shexp_ff % 32) == 0 && h.n_head_kv > 0 && (h.n_head % h.n_head_kv) == 0 &&
-                    (h.n_head / h.n_head_kv) <= 12 && h.n_expert <= 512 && h.n_expert_used <= 32 &&
-                    h.index_topk + Kolibri1Hparams::N_SINK + Kolibri1Hparams::N_RECENT <=
-                        static_cast<uint32_t>(kolibri::kKolibriMaxCells);
-    if (!ok) throw std::runtime_error("CUDA kolibri1: shapes do not match kernel assumptions");
-}
+static_assert(kolibri::kKolibriShapeMaxCells == static_cast<uint32_t>(kolibri::kKolibriMaxCells));
 
 class KolibriCudaBackend final : public backend::Backend {
 public:
@@ -63,7 +56,7 @@ public:
         : dev_(init_device()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
         if (o.drafter || !o.feat_layers.empty()) kolibri_unsupported("the DFlash drafter");
         if (o.mtp) kolibri_unsupported("an external MTP head");
-        kolibri_check_shapes(m.hp());
+        kolibri::kolibri_check_shapes(m.hp());
         const int seqs = kolibri_seqs_from_env();
         const kolibri::KolibriSeqLayout sl = kolibri::compute_kolibri_seq_layout(m.hp(), max_ctx_);
         const OffloadLimits lim = kolibri_read_limits(dev_, max_ctx_, seqs);
