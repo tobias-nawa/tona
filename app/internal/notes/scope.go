@@ -263,6 +263,39 @@ func (s *Store) IsLocal(p string) bool {
 	return s.isLocalLocked(dirOf(segs), segs, false)
 }
 
+// HasLocalSubtree reports whether path or any descendant page or folder under path is local-only via sidecar metadata
+// or YAML frontmatter.
+func (s *Store) HasLocalSubtree(p string) bool {
+	segs, err := ParsePage(p)
+	if err != nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	target := dirOf(segs)
+	if s.isLocalLocked(target, segs, false) {
+		return true
+	}
+	for k, v := range s.scopes {
+		if v == ScopeLocal && isPrefixFold(k, target) {
+			return true
+		}
+	}
+	all, err := s.pages(false)
+	if err != nil {
+		return true // fail closed if the notes tree cannot be scanned
+	}
+	for _, ps := range all {
+		if !isPrefixFold(dirOf(ps), target) {
+			continue
+		}
+		if text, rerr := s.readText(ps); rerr == nil && HasLocalFrontmatter(text) {
+			return true
+		}
+	}
+	return false
+}
+
 // LocalPaths returns all note paths marked local-only via sidecar scopes or YAML frontmatter
 // (used to keep shared graph exports and agent subtree checks clean).
 func (s *Store) LocalPaths() []string {

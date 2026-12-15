@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/httpx"
@@ -76,7 +77,7 @@ func (s *api) prepareChatPrompt(r *http.Request, c chats.Chat, req sendMessageRe
 	historyChat := c
 	agentScope := c.ID
 	if paired {
-		historyChat = filterChatForPairedDevice(c)
+		historyChat = s.filterChatForPairedDevice(c)
 		historyChat.ID = ""
 		agentScope = ""
 	}
@@ -88,6 +89,9 @@ func (s *api) prepareChatPrompt(r *http.Request, c chats.Chat, req sendMessageRe
 	reqCtx = engine.WithReasoningEffortContext(reqCtx, req.effort)
 	reqCtx = engine.WithScopedSessionID(reqCtx, "tona-chat-"+c.ID, sessionLocal)
 	reqCtx = websearch.WithLocalScope(reqCtx, promptLocal)
+	if paired {
+		reqCtx = agent.WithPairedDevice(reqCtx)
+	}
 	return reqCtx, agentScope, msgs, promptLocal
 }
 

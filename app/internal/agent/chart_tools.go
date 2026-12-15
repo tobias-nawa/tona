@@ -232,6 +232,9 @@ func (c *Canvas) updateChart(ctx context.Context, raw string) Result {
 	if err != nil {
 		return canvasProblem("Updating chart", err)
 	}
+	if c.Paired && c.widgetIsLocal(cur) {
+		return canvasProblem("Updating chart", canvas.ErrNotFound)
+	}
 	if cur.Type != canvas.Chart || cur.Content.Chart == nil {
 		return fail("Updating chart failed", "Error: that widget is not a chart; use edit_widget for other widget types.")
 	}
@@ -377,7 +380,7 @@ func (c *Canvas) sourceRefAllowed(sourceRef string) bool {
 	if c.Sources != nil {
 		src, err := c.Sources.Get(ref)
 		if err == nil {
-			return src.VisibleTo(c.Chat)
+			return src.VisibleTo(c.scopeOwner())
 		}
 		if !errors.Is(err, sources.ErrNotFound) {
 			return false
@@ -395,7 +398,7 @@ func (c *Canvas) docAllowed(docID string) bool {
 	if err != nil {
 		return errors.Is(err, documents.ErrNotFound)
 	}
-	return doc.VisibleTo(c.Chat)
+	return doc.VisibleTo(c.scopeOwner())
 }
 
 func (c *Canvas) sourceRefIsLocal(sourceRef string) bool {
@@ -440,7 +443,7 @@ func (c *Canvas) loadWorkbook(sourceRef string) (*charts.Workbook, string, bool,
 	if c.Sources != nil {
 		if f, src, err := c.Sources.Original(ref); err == nil {
 			defer f.Close()
-			if !src.VisibleTo(c.Chat) {
+			if !src.VisibleTo(c.scopeOwner()) {
 				return nil, "", false, fmt.Errorf("spreadsheet source %q is restricted to another chat", ref)
 			}
 			data, rerr := io.ReadAll(io.LimitReader(f, sources.MaxFileBytes+1))
@@ -467,7 +470,7 @@ func (c *Canvas) loadDocumentWorkbook(docID string) (*charts.Workbook, string, b
 	if err != nil {
 		return nil, "", false, err
 	}
-	if !doc.VisibleTo(c.Chat) {
+	if !doc.VisibleTo(c.scopeOwner()) {
 		return nil, "", false, fmt.Errorf("document %q is restricted to another chat", docID)
 	}
 	wb, err := charts.ParseWorkbook(doc.OrigName, data)

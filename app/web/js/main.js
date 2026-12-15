@@ -28,23 +28,20 @@ import { Todos } from "./todos.js";
 import { UpdateBanner } from "./update-banner.js";
 
 const $ = (id) => document.getElementById(id);
-
-const KIND_TO_SECTION = {
-  note: "notes",
-  chat: "chats",
-  document: "documents",
-  source: "sources",
-};
+const KIND_TO_SECTION = { note: "notes", chat: "chats", document: "documents", source: "sources" };
+const PAIRED_HIDDEN_NAV = [
+  "scheduled-open", "knowledge-open", "scheduled-open-phone",
+  "scheduled-open-notes", "scheduled-open-documents", "scheduled-open-sources",
+];
 
 let current = null; // id of the open chat, or null for a new one
 let openSeq = 0; // monotonic sequence guarding async openChat transitions
 let openAbort = null; // AbortController for the latest in-flight openChat fetch
 let openIsReload = false; // true while a background reload of the current chat is in flight
+let pairedDevice = false; // true when booted from a paired phone/LAN device session
 
 function cancelPendingOpenChat() {
-  if (!openAbort || openIsReload) {
-    return;
-  }
+  if (!openAbort || openIsReload) return;
   openSeq += 1;
   openAbort.abort();
   openAbort = null;
@@ -87,9 +84,13 @@ const canvas = new Canvas({
   },
 });
 const docs = new Documents(router.screenFor("documents"), async (chatId) => {
-  const { chats } = await api.chats();
-  list.set(chats);
-  await nav({ section: "chats", id: chatId });
+  try {
+    const { chats } = await api.chats();
+    list.set(chats);
+    await nav({ section: "chats", id: chatId });
+  } catch (err) {
+    docs.notice(err?.message || t("error.load_chats"));
+  }
 });
 const sources = new Sources(router.screenFor("sources"));
 const todos = new Todos({
@@ -163,22 +164,14 @@ const settingsPanels = new SettingsPanels();
 
 function activateOverlay(section, { remember = false, keepCanvas = false, keepBatch = false } = {}) {
   cancelPendingOpenChat();
-  if (remember) {
-    shell.rememberView();
-  }
+  if (remember) shell.rememberView();
   shell.closeChatMenu();
-  if (!keepCanvas) {
-    shell.setCanvas(false);
-  }
-  if (!keepBatch) {
-    batchJobs.setPaneVisible(false);
-  }
+  if (!keepCanvas) shell.setCanvas(false);
+  if (!keepBatch) batchJobs.setPaneVisible(false);
   router.setSection(section);
   screen(section);
   shell.syncRail();
-  if (keepBatch) {
-    batchJobs.setPaneVisible(true);
-  }
+  if (keepBatch) batchJobs.setPaneVisible(true);
 }
 
 function showTabContent(name) {
@@ -263,9 +256,11 @@ function registerRoutes() {
   router.register("knowledge", () => knowledge.openView());
   router.register("settings", () => {
     activateOverlay("settings", { remember: true, keepCanvas: true });
-    engine.refresh();
-    sources.loadForget();
-    settingsPanels.load();
+    if (!pairedDevice) {
+      engine.refresh();
+      sources.loadForget();
+    }
+    settingsPanels.load(pairedDevice);
   });
   router.register("audio", ({ file } = {}) => {
     router.selectTab("chats");
@@ -287,16 +282,12 @@ function wireBusEvents() {
   });
   router.on("canvas:count", (n) => {
     const el = $("canvas-toggle-count");
-    if (el) {
-      el.textContent = n > 0 ? String(n) : "";
-    }
+    if (el) el.textContent = n > 0 ? String(n) : "";
   });
-  router.on("engine:refresh", () => engine.refresh());
+  router.on("engine:refresh", () => !pairedDevice && engine.refresh());
   router.on("engine:ready", () => {
-    if (view.noticeKind === "engine") {
-      view.notice("");
-    }
-    models.refresh();
+    if (view.noticeKind === "engine") view.notice("");
+    if (!pairedDevice) models.refresh();
   });
   router.on("engine:streaming", (on) => engine.setStreaming(on));
   router.on("chat:updated", (meta) => {
@@ -342,9 +333,7 @@ async function signIn() {
 }
 
 async function ensureChat() {
-  if (current) {
-    return current;
-  }
+  if (current) return current;
   const seq = ++openSeq;
   openAbort?.abort();
   const ac = new AbortController();
@@ -370,9 +359,7 @@ async function ensureChat() {
     }
     return chat.id;
   } catch (err) {
-    if (seq !== openSeq || err?.name === "AbortError") {
-      return null;
-    }
+    if (seq !== openSeq || err?.name === "AbortError") return null;
     throw err;
   } finally {
     if (openAbort === ac) {
@@ -385,22 +372,16 @@ async function ensureChat() {
 const reportOpenChatError = (msg) => ($("app")?.dataset.section === "search" ? emit("search:notice", msg) : view.notice(msg));
 
 async function openChat(id, isReload = false) {
-  if (isReload && openAbort && !openIsReload) {
-    return;
-  }
+  if (isReload && openAbort && !openIsReload) return;
   const seq = ++openSeq;
   openAbort?.abort();
   const ac = new AbortController();
   openAbort = ac;
   openIsReload = isReload;
-  if (!isReload && id !== current) {
-    view.cancelForSwitch();
-  }
+  if (!isReload && id !== current) view.cancelForSwitch();
   try {
     const [chat, canvasState] = await Promise.all([api.chat(id, ac.signal), canvas.fetch(id, ac.signal)]);
-    if (seq !== openSeq) {
-      return;
-    }
+    if (seq !== openSeq) return;
     current = id;
     list.select(id);
     view.show(chat);
@@ -414,9 +395,7 @@ async function openChat(id, isReload = false) {
       screen("chat", "chats");
     }
   } catch (err) {
-    if (seq !== openSeq || err?.name === "AbortError") {
-      return;
-    }
+    if (seq !== openSeq || err?.name === "AbortError") return;
     reportOpenChatError(err.message);
   } finally {
     if (openAbort === ac) {
@@ -442,22 +421,37 @@ function newChat() {
   $("input").focus();
 }
 
+function wireNavigationChrome() {
+  $("app").hidden = false;
+  $("search-open").hidden = false;
+  $("settings-open").hidden = false;
+  if (pairedDevice) {
+    for (const id of PAIRED_HIDDEN_NAV) {
+      const node = $(id);
+      if (node) node.hidden = true;
+    }
+    return;
+  }
+  $("scheduled-open").hidden = false;
+  $("knowledge-open").hidden = false;
+  $("scheduled-open").addEventListener("click", () => nav({ section: "scheduled" }));
+  $("knowledge-open").addEventListener("click", () => nav({ section: "knowledge" }));
+}
+
 async function start() {
   initTheme();
   if (!(await signIn())) {
     $("signin").hidden = false;
     return;
   }
-  const i18nState = await initI18n();
+  const [i18nState, devInfo] = await Promise.all([
+    initI18n(),
+    api.devicesInfo().catch(() => null),
+  ]);
+  pairedDevice = Boolean(devInfo?.paired_device);
   registerRoutes();
   wireBusEvents();
-  $("app").hidden = false;
-  $("scheduled-open").hidden = false;
-  $("knowledge-open").hidden = false;
-  $("search-open").hidden = false;
-  $("settings-open").hidden = false;
-  $("scheduled-open").addEventListener("click", () => nav({ section: "scheduled" }));
-  $("knowledge-open").addEventListener("click", () => nav({ section: "knowledge" }));
+  wireNavigationChrome();
   router.wireTabs();
   new Search((hit) => openKindTarget(hit.kind, hit.src, hit.page || null), {
     onOpenView: () => activateOverlay("search", { remember: true, keepCanvas: true }),
@@ -482,18 +476,16 @@ async function start() {
     chatsErr = err?.message || t("error.load_chats");
   }
   newChat();
-  if (chatsErr) {
-    view.notice(chatsErr);
-  }
+  if (chatsErr) view.notice(chatsErr);
   showOnboarding(i18nState, () => $("input")?.focus());
-  engine.refresh().then(() => {
-    if (!models.loaded) {
-      models.refresh();
-    }
-  });
-  scheduled.start();
+  if (!pairedDevice) {
+    engine.refresh().then(() => {
+      if (!models.loaded) models.refresh();
+    });
+    scheduled.start();
+    updateBanner.check();
+  }
   todos.refreshCount();
-  updateBanner.check();
 }
 
 start();

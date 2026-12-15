@@ -127,7 +127,7 @@ export class DocumentsDetail {
     this.doc = doc;
     this.versions = versions || [];
     this.citedPage = citedPage ? Number(citedPage) : null;
-    this.editing = false;
+    this.editing = sameDoc && this.editing;
     this.showExtracted = this.citedPage ? true : sameDoc && this.showExtracted;
     this.versionUI.setDocument(doc, fileVersions);
     this.render();
@@ -150,6 +150,7 @@ export class DocumentsDetail {
     if (!this.doc) return;
     this.closePopovers();
     this.editing = true;
+    this.fillEditForm(this.doc);
     this.render();
     if (focusId) $(focusId)?.focus();
   }
@@ -254,7 +255,7 @@ export class DocumentsDetail {
       this.renderMetadataStrip(strip, d);
       return;
     }
-    this.fillEditForm(d);
+    this.renderEditFormNotes(d);
   }
 
   renderMetadataStrip(strip, d) {
@@ -287,6 +288,10 @@ export class DocumentsDetail {
     $("doc-f-amount").value = d.amount || "";
     $("doc-f-deadline").value = d.deadline || "";
     $("doc-f-tags").value = (d.tags || []).join(", ");
+    this.renderEditFormNotes(d);
+  }
+
+  renderEditFormNotes(d) {
     const calcEl = $("doc-deadline-calc");
     calcEl.textContent = d.deadline_calc ? t("docs.deadline_calc", { value: d.deadline_calc }) : "";
     calcEl.hidden = !d.deadline_calc;

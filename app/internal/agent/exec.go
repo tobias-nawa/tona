@@ -233,6 +233,9 @@ func (e *Env) read(a args) Result {
 }
 
 func (e *Env) create(ctx context.Context, a args) Result {
+	if PairedDeviceFromContext(ctx) && notes.HasLocalFrontmatter(a.Text) {
+		return fail("Creating "+a.Name+" blocked", "Error: local-only notes can only be created on the host desktop.")
+	}
 	localTurn := e.isLocalTurn(ctx)
 	text := a.Text
 	needsFrontmatter := localTurn && (a.Parent == "" || !e.isPathLocal(a.Parent))
@@ -299,21 +302,37 @@ func (e *Env) ensureCreateParents(parent, name, text string, localTurn bool) (Re
 	return Result{}, false
 }
 
-func (e *Env) write(ctx context.Context, a args) Result {
+func (e *Env) validateWriteAccess(ctx context.Context, a args) (notes.Page, bool, bool, *Result) {
+	if PairedDeviceFromContext(ctx) && notes.HasLocalFrontmatter(a.Text) {
+		r := fail("Writing "+a.Path+" blocked", "Error: local-only notes can only be edited on the host desktop.")
+		return notes.Page{}, false, false, &r
+	}
 	if !e.canAccess(a.Path) {
-		return localBlocked("Writing " + a.Path)
+		r := localBlocked("Writing " + a.Path)
+		return notes.Page{}, false, false, &r
 	}
 	localTurn := e.isLocalTurn(ctx)
 	if localTurn && !e.isPathLocal(a.Path) {
-		return localWriteBlocked("Writing "+a.Path, a.Path)
+		r := localWriteBlocked("Writing "+a.Path, a.Path)
+		return notes.Page{}, false, false, &r
 	}
 	pg, err := e.Notes.Page(a.Path)
 	if err != nil {
-		return problem("Writing "+a.Path, err)
+		r := problem("Writing "+a.Path, err)
+		return notes.Page{}, false, false, &r
 	}
 	noteIsLocal := e.isNoteLocal(pg)
 	if localTurn && !noteIsLocal {
-		return localWriteBlocked("Writing "+a.Path, pg.Path)
+		r := localWriteBlocked("Writing "+a.Path, pg.Path)
+		return notes.Page{}, false, false, &r
+	}
+	return pg, localTurn, noteIsLocal, nil
+}
+
+func (e *Env) write(ctx context.Context, a args) Result {
+	pg, localTurn, noteIsLocal, blocked := e.validateWriteAccess(ctx, a)
+	if blocked != nil {
+		return *blocked
 	}
 	if q := shrink(len(pg.Text), len(a.Text)); q != "" && (e.Ask == nil || !e.Ask(fmt.Sprintf("Replace the text of %s? %s", a.Path, q))) {
 		return declined("Kept " + a.Path + " (not allowed)")

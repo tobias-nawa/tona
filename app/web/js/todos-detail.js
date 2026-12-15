@@ -311,18 +311,26 @@ export class TodoDetail {
     }
   }
 
+  dropPendingSubtasks(todoId) {
+    const entry = this.subtaskQueues.get(todoId);
+    if (entry) {
+      entry.aborted = true;
+      this.subtaskQueues.delete(todoId);
+    }
+  }
+
   queueSubtaskUpdate(next) {
     if (!this.current) return Promise.resolve();
     const todoId = this.current.id;
     const snapshot = next.map((st) => ({ ...st }));
     this.current = { ...this.current, subtasks: snapshot };
     this.renderSubtasks(this.current);
-    const entry = this.subtaskQueues.get(todoId) || { chain: Promise.resolve(), pending: 0, subtasks: snapshot };
+    const entry = this.subtaskQueues.get(todoId) || { chain: Promise.resolve(), pending: 0, subtasks: snapshot, aborted: false };
     entry.pending += 1;
     entry.subtasks = snapshot;
     entry.chain = entry.chain
       .catch(() => null)
-      .then(() => this.cb.onPatch(todoId, { subtasks: snapshot }))
+      .then(() => (entry.aborted ? null : this.cb.onPatch(todoId, { subtasks: snapshot })))
       .finally(() => {
         entry.pending -= 1;
         if (entry.pending <= 0 && this.subtaskQueues.get(todoId) === entry) {

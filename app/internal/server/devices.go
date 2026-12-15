@@ -210,7 +210,7 @@ func (s *api) isHTTPS() bool {
 	return s.cfg.TLS || strings.HasPrefix(strings.ToLower(s.cfg.PublicURL), "https://")
 }
 
-func (s *api) devicesInfo(w http.ResponseWriter, _ *http.Request) {
+func (s *api) devicesInfo(w http.ResponseWriter, r *http.Request) {
 	pairedCount := 0
 	if devStore := s.sessions.deviceStore(); devStore != nil {
 		if n, err := devStore.ActiveCount(); err == nil {
@@ -224,6 +224,7 @@ func (s *api) devicesInfo(w http.ResponseWriter, _ *http.Request) {
 		"public_url":      s.cfg.PublicURL,
 		"active_sessions": s.sessions.count(),
 		"paired_devices":  pairedCount,
+		"paired_device":   isPairedDeviceRequest(r),
 		"api_version":     APIVersion,
 		"min_client_api":  MinClientAPI,
 		"capabilities":    apiCapabilities,

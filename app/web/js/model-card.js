@@ -138,12 +138,14 @@ class CardController {
     this.setStatus(t("modelcard.dismissed"), "muted");
   }
 
-  async startPreview() {
+  async startPreview({ preserveStatus = false } = {}) {
     if (this.stopped) {
       return;
     }
     this.r.dlBtn.disabled = true;
-    this.setStatus("");
+    if (!preserveStatus) {
+      this.setStatus("");
+    }
     try {
       await modelsApi.preview(this.r.model.id);
       if (this.stopped) {
@@ -180,7 +182,7 @@ class CardController {
       this.r.dlBtn.textContent = t("common.download");
       if (err.code === "licence_first" || err.code === "licence_changed") {
         this.setStatus(err.message, "err");
-        this.startPreview();
+        this.startPreview({ preserveStatus: true });
         return;
       }
       this.showError(err.message);

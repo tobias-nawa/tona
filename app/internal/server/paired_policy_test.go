@@ -14,11 +14,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/sources"
+	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
 var reRouteParam = regexp.MustCompile(`\{[^}]+\}`)
@@ -347,6 +350,115 @@ func TestPairedDeviceF7CanvasLocalCharts(t *testing.T) {
 	} {
 		if res := f.do(t, lanBearerRequest(tc.method, tc.path, tc.body, dev.DeviceToken)); res.Code != http.StatusNotFound {
 			t.Fatalf("paired %s %s = %d %s, want 404", tc.method, tc.path, res.Code, res.Body)
+		}
+	}
+}
+
+func TestPairedDeviceAgentToolPolicyParity(t *testing.T) {
+	schedStore, err := schedule.Open(filepath.Join(t.TempDir(), "sched.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = schedStore.Close() })
+	c := &agent.Canvas{
+		Web:      &websearch.Service{},
+		Schedule: schedStore,
+	}
+	deskReg := c.RegistryFor(false)
+	pairedReg := c.RegistryFor(true)
+	desktopOnlyTools := []string{"schedule", "web_search", "web_fetch"}
+	for _, name := range desktopOnlyTools {
+		if _, ok := deskReg.Get(name); !ok {
+			t.Fatalf("desktop registry missing expected tool %q", name)
+		}
+		if _, ok := pairedReg.Get(name); ok {
+			t.Fatalf("paired registry must omit desktop-only tool %q", name)
+		}
+	}
+	// Verify ChatRunner.Run omits desktop-only tools from the /v1/chat/completions payload on paired requests.
+	var seenReq string
+	engSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/chat/completions":
+			raw, _ := io.ReadAll(r.Body)
+			seenReq = string(raw)
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"OK\"},\"finish_reason\":null}]}\n\n"))
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"))
+			_, _ = w.Write([]byte("data: [DONE]\n\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer engSrv.Close()
+
+	f, _, dev, _ := newPairedPrivacyFixture(t)
+	engFixture := newFixture(t, engSrv.URL, "")
+	f.cfg.Engine = engFixture.cfg.Engine
+	f.cfg.ChatAgent = &agent.ChatRunner{
+		Engine:   engFixture.cfg.Engine,
+		Canvas:   f.cfg.Canvas,
+		Sources:  f.files,
+		Notes:    f.notes,
+		Web:      &websearch.Service{},
+		Schedule: schedStore,
+	}
+	f.h = New(f.cfg)
+	chatID := seedLocalChat(t, f, "Shared Chat", chats.Message{Role: "user", Content: "Hi", Time: time.Now().UTC()})
+	res := f.do(t, lanBearerRequest(http.MethodPost, "/api/chats/"+chatID+"/messages", `{"content":"Check schedule"}`, dev.DeviceToken))
+	if res.Code != http.StatusOK {
+		t.Fatalf("paired chat send = %d %s", res.Code, res.Body)
+	}
+	for _, name := range desktopOnlyTools {
+		if strings.Contains(seenReq, `"name":"`+name+`"`) {
+			t.Fatalf("paired ChatRunner sent desktop-only tool %q to engine: %s", name, seenReq)
+		}
+	}
+}
+
+func assertPairedI18nOK(t *testing.T, f *fixture, label string, req *http.Request) {
+	t.Helper()
+	res := f.do(t, req)
+	if res.Code != http.StatusOK {
+		t.Fatalf("paired %s GET /api/i18n = %d %s, want 200", label, res.Code, res.Body)
+	}
+	var payload struct {
+		Locale          string            `json:"locale"`
+		NeedsOnboarding bool              `json:"needs_onboarding"`
+		Strings         map[string]string `json:"strings"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("paired %s GET /api/i18n decode: %v", label, err)
+	}
+	if payload.NeedsOnboarding || payload.Locale == "" || len(payload.Strings) == 0 {
+		t.Fatalf("paired %s GET /api/i18n unexpected payload: locale=%q needs_onboarding=%v strings=%d",
+			label, payload.Locale, payload.NeedsOnboarding, len(payload.Strings))
+	}
+}
+
+func TestPairedPhoneBrowserBootEndpoints(t *testing.T) {
+	f, _, dev, devCookie := newPairedPrivacyFixture(t)
+	if deskI18n := f.do(t, f.api(http.MethodGet, "/api/i18n", "")); deskI18n.Code != http.StatusOK {
+		t.Fatalf("desktop GET /api/i18n = %d %s", deskI18n.Code, deskI18n.Body)
+	}
+	assertPairedI18nOK(t, f, "cookie", lanAPIRequest(http.MethodGet, "/api/i18n", "", devCookie))
+	assertPairedI18nOK(t, f, "bearer", lanBearerRequest(http.MethodGet, "/api/i18n", "", dev.DeviceToken))
+
+	if res := f.do(t, lanAPIRequest(http.MethodGet, "/api/session", "", devCookie)); res.Code != http.StatusNoContent {
+		t.Fatalf("paired cookie GET /api/session = %d, want 204", res.Code)
+	}
+	infoRes := f.do(t, lanAPIRequest(http.MethodGet, "/api/devices/info", "", devCookie))
+	if infoRes.Code != http.StatusOK || !strings.Contains(infoRes.Body.String(), `"paired_device":true`) {
+		t.Fatalf("paired GET /api/devices/info = %d %s, want paired_device:true", infoRes.Code, infoRes.Body)
+	}
+	deskInfoRes := f.do(t, f.api(http.MethodGet, "/api/devices/info", ""))
+	if deskInfoRes.Code != http.StatusOK || !strings.Contains(deskInfoRes.Body.String(), `"paired_device":false`) {
+		t.Fatalf("desktop GET /api/devices/info = %d %s, want paired_device:false", deskInfoRes.Code, deskInfoRes.Body)
+	}
+	for _, path := range []string{"/api/engine", "/api/status", "/api/devices"} {
+		res := f.do(t, lanAPIRequest(http.MethodGet, path, "", devCookie))
+		if res.Code != http.StatusForbidden || !strings.Contains(res.Body.String(), `"desktop_only"`) {
+			t.Fatalf("paired cookie GET %s = %d %s, want 403 desktop_only", path, res.Code, res.Body)
 		}
 	}
 }

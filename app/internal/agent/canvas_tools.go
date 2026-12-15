@@ -41,6 +41,7 @@ type Canvas struct {
 	Todos             *todos.Store
 	ExtraTools        []ToolHandler
 	Chat              string // the chat id, made by the app
+	Paired            bool   // true when called on behalf of a paired mobile/LAN device
 	directReminders   int
 }
 
@@ -112,6 +113,12 @@ var timeDoc = `Seconds from audio start (e.g. 751).`
 
 // Registry builds the declarative ToolRegistry for this chat canvas in deterministic domain order.
 func (c *Canvas) Registry() *ToolRegistry {
+	return c.RegistryFor(c.Paired)
+}
+
+// RegistryFor builds the ToolRegistry for this chat canvas; when paired is true, desktop-only tools
+// (web_search, web_fetch, schedule) are omitted to preserve PairedDesktopOnly parity.
+func (c *Canvas) RegistryFor(paired bool) *ToolRegistry {
 	reg := NewToolRegistry()
 	c.registerCanvasTools(reg)
 	c.registerSourceTools(reg)
@@ -119,8 +126,10 @@ func (c *Canvas) Registry() *ToolRegistry {
 	c.registerClockTools(reg)
 	c.registerChartTools(reg)
 	c.registerDocTools(reg)
-	c.registerWebTools(reg)
-	c.registerScheduleTools(reg)
+	if !paired {
+		c.registerWebTools(reg)
+		c.registerScheduleTools(reg)
+	}
 	c.registerNoteTools(reg)
 	c.registerTodoTools(reg)
 	for _, h := range c.ExtraTools {
@@ -168,7 +177,7 @@ func (c *Canvas) registerCanvasTools(reg *ToolRegistry) {
 		`"lines":{"type":"array","items":{"type":"object","properties":{"t":{"type":"integer"},"who":{"type":"string"},"text":{"type":"string"}},"required":["t","text"]}},` +
 		`"points":{"type":"array","items":{"type":"object","properties":{"text":{"type":"string"},"t":{"type":"integer"}},"required":["text"]}}`
 	idProp := `"id":{"type":"string"}`
-	add := func(spec engine.Tool, fn func(canvasArgs) Result) {
+	add := func(spec engine.Tool, fn func(context.Context, canvasArgs) Result) {
 		name := spec.Function.Name
 		reg.MustRegisterFunc(spec, func(ctx context.Context, raw json.RawMessage, _ EmitFunc) Result {
 			if errRes := canceledResult(ctx); errRes != nil {
@@ -178,20 +187,20 @@ func (c *Canvas) registerCanvasTools(reg *ToolRegistry) {
 			if errRes != nil {
 				return *errRes
 			}
-			return fn(a)
+			return fn(ctx, a)
 		})
 	}
-	add(tool("list_canvas", "List canvas widgets (id, type, title).", jsonObj("")), func(canvasArgs) Result { return c.list() })
-	add(tool("add_text_widget", "Add a Markdown text widget to the canvas.", jsonObj(title+`,"text":{"type":"string"},`+after, "title", "text")), func(a canvasArgs) Result { return c.add(canvas.Text, a) })
-	add(tool("add_table_widget", "Add a table widget to the canvas.", jsonObj(title+","+table+","+after, "title", "columns", "rows")), func(a canvasArgs) Result { return c.add(canvas.Table, a) })
-	add(tool("add_image_widget", "Add an image widget from Sources.", jsonObj(title+","+src+`,"caption":{"type":"string"},`+after, "title", "source")), func(a canvasArgs) Result { return c.add(canvas.Image, a) })
-	add(tool("add_audio_widget", "Add an audio widget from Sources.", jsonObj(title+","+src+`,"caption":{"type":"string"},`+after, "title", "source")), func(a canvasArgs) Result { return c.add(canvas.Audio, a) })
+	add(tool("list_canvas", "List canvas widgets (id, type, title).", jsonObj("")), func(context.Context, canvasArgs) Result { return c.list() })
+	add(tool("add_text_widget", "Add a Markdown text widget to the canvas.", jsonObj(title+`,"text":{"type":"string"},`+after, "title", "text")), func(ctx context.Context, a canvasArgs) Result { return c.add(ctx, canvas.Text, a) })
+	add(tool("add_table_widget", "Add a table widget to the canvas.", jsonObj(title+","+table+","+after, "title", "columns", "rows")), func(ctx context.Context, a canvasArgs) Result { return c.add(ctx, canvas.Table, a) })
+	add(tool("add_image_widget", "Add an image widget from Sources.", jsonObj(title+","+src+`,"caption":{"type":"string"},`+after, "title", "source")), func(ctx context.Context, a canvasArgs) Result { return c.add(ctx, canvas.Image, a) })
+	add(tool("add_audio_widget", "Add an audio widget from Sources.", jsonObj(title+","+src+`,"caption":{"type":"string"},`+after, "title", "source")), func(ctx context.Context, a canvasArgs) Result { return c.add(ctx, canvas.Audio, a) })
 	add(tool("add_transcript_widget", "Add a timestamped transcript widget to the canvas.",
-		jsonObj(title+","+lines+","+jsonStr("source", "Optional audio source id from list_sources.")+","+after, "title", "lines")), func(a canvasArgs) Result { return c.add(canvas.Transcript, a) })
-	add(tool("add_keypoints_widget", "Add a bullet list of key points to the canvas.", jsonObj(title+","+points+","+after, "title", "points")), func(a canvasArgs) Result { return c.add(canvas.KeyPoints, a) })
+		jsonObj(title+","+lines+","+jsonStr("source", "Optional audio source id from list_sources.")+","+after, "title", "lines")), func(ctx context.Context, a canvasArgs) Result { return c.add(ctx, canvas.Transcript, a) })
+	add(tool("add_keypoints_widget", "Add a bullet list of key points to the canvas.", jsonObj(title+","+points+","+after, "title", "points")), func(ctx context.Context, a canvasArgs) Result { return c.add(ctx, canvas.KeyPoints, a) })
 	add(tool("edit_widget", "Edit a non-chart canvas widget by id (pass only fields to change).",
 		jsonObj(idProp+","+title+`,"text":{"type":"string"},`+editFields+`,"caption":{"type":"string"}`, "id")), c.edit)
-	add(tool("delete_widget", "Delete a canvas widget by id.", jsonObj(idProp, "id")), c.remove)
+	add(tool("delete_widget", "Delete a canvas widget by id.", jsonObj(idProp, "id")), func(_ context.Context, a canvasArgs) Result { return c.remove(a) })
 }
 
 func (c *Canvas) registerNoteTools(reg *ToolRegistry) {
@@ -238,7 +247,7 @@ func (c *Canvas) attachSourceToPage(ctx context.Context, raw string) Result {
 	sid := firstNonEmptyStr(a.SourceID, a.Source, a.ID)
 	res := attachSourceToNote(attachNoteReq{
 		notes: c.Notes, sources: c.Sources, actor: notes.Actor{By: "model", Label: "Attach source from chat"},
-		owner: c.Chat, path: a.Path, sourceID: sid, localTurn: websearch.LocalScopeFromContext(ctx),
+		owner: c.scopeOwner(), path: a.Path, sourceID: sid, localTurn: websearch.LocalScopeFromContext(ctx),
 	})
 	res.Changed = false // avoid opening the chat canvas when only a note changed
 	return res
@@ -261,19 +270,35 @@ func canvasProblem(what string, err error) Result {
 	return fail(what+" failed: "+msg, "Error: "+msg)
 }
 
+func (c *Canvas) scopeOwner() string {
+	if c.Paired {
+		return ""
+	}
+	return c.Chat
+}
+
+func (c *Canvas) widgetIsLocal(w canvas.Widget) bool {
+	return w.Content.Local || c.sourceRefIsLocal(w.Content.Source) || (w.Content.Chart != nil && c.sourceRefIsLocal(w.Content.Chart.Spec.Source))
+}
+
 func (c *Canvas) list() Result {
 	widgets, err := c.Store.List(c.Chat)
 	if err != nil {
 		return canvasProblem("Listing the canvas", err)
 	}
 	var b strings.Builder
+	shown := 0
 	for _, w := range widgets {
+		if c.Paired && c.widgetIsLocal(w) {
+			continue
+		}
+		shown++
 		fmt.Fprintf(&b, "%s | %s | %s | by %s\n", w.ID, w.Type, w.Title, w.By)
 	}
-	if len(widgets) == 0 {
+	if shown == 0 {
 		b.WriteString("The canvas is empty.")
 	}
-	return Result{Text: b.String(), Summary: fmt.Sprintf("Looked at the canvas, %d widgets", len(widgets))}
+	return Result{Text: b.String(), Summary: fmt.Sprintf("Looked at the canvas, %d widgets", shown)}
 }
 
 var typeNames = map[string]string{
@@ -289,7 +314,7 @@ func (c *Canvas) sourceAllowed(id string) bool {
 	if err != nil {
 		return true // let canvas.Store report canvas.ErrSource
 	}
-	return src.VisibleTo(c.Chat)
+	return src.VisibleTo(c.scopeOwner())
 }
 
 func (c *Canvas) sourceIsLocal(id string) bool {
@@ -300,11 +325,14 @@ func (c *Canvas) sourceIsLocal(id string) bool {
 	return err == nil && src.IsLocal()
 }
 
-func (c *Canvas) add(typ string, a canvasArgs) Result {
+func (c *Canvas) add(ctx context.Context, typ string, a canvasArgs) Result {
 	if !c.sourceAllowed(a.Source) {
 		return fail("Adding "+typeNames[typ]+" failed: source not available in this chat", "Error: that source does not exist or is restricted to another chat")
 	}
-	w, err := c.Store.Add(c.Chat, canvas.Model, typ, a.Title, a.content(), a.After)
+	content := a.content()
+	isLocal := websearch.LocalScopeFromContext(ctx) || c.sourceIsLocal(a.Source)
+	content.Local = isLocal
+	w, err := c.Store.Add(c.Chat, canvas.Model, typ, a.Title, content, a.After)
 	if err != nil {
 		return canvasProblem("Adding "+typeNames[typ], err)
 	}
@@ -312,19 +340,26 @@ func (c *Canvas) add(typ string, a canvasArgs) Result {
 		Text:    "Added widget " + w.ID,
 		Summary: fmt.Sprintf("Added %s %q to the canvas", typeNames[typ], w.Title),
 		Changed: true,
-		Local:   c.sourceIsLocal(a.Source),
+		Local:   isLocal,
 	}
 }
 
-func (c *Canvas) edit(a canvasArgs) Result {
+func (c *Canvas) edit(ctx context.Context, a canvasArgs) Result {
 	if !c.sourceAllowed(a.Source) {
 		return fail("Changing a widget failed: source not available in this chat", "Error: that source does not exist or is restricted to another chat")
+	}
+	if c.Paired {
+		if cur, err := c.Store.Get(c.Chat, a.ID); err == nil && c.widgetIsLocal(cur) {
+			return canvasProblem("Changing a widget", canvas.ErrNotFound)
+		}
 	}
 	var title *string
 	if a.Title != "" {
 		title = &a.Title
 	}
+	turnLocal := websearch.LocalScopeFromContext(ctx)
 	content := a.content()
+	content.Local = turnLocal || c.sourceIsLocal(a.Source)
 	w, err := c.Store.Edit(c.Chat, a.ID, canvas.Model, title, c.merge(a.ID, content), 0)
 	if err != nil {
 		return canvasProblem("Changing a widget", err)
@@ -333,14 +368,14 @@ func (c *Canvas) edit(a canvasArgs) Result {
 		Text:    "Changed widget " + w.ID,
 		Summary: fmt.Sprintf("Changed %q on the canvas", w.Title),
 		Changed: true,
-		Local:   c.sourceIsLocal(a.Source) || c.sourceIsLocal(w.Content.Source),
+		Local:   turnLocal || w.Content.Local || c.sourceIsLocal(a.Source) || c.sourceIsLocal(w.Content.Source),
 	}
 }
 
 // merge fills what the call left out from the current widget, so a change to the caption keeps the source. When the
-// call gave no content field at all, the content stays as it is (nil).
+// call gave no content field at all, the content stays as it is (nil) unless Local must be set.
 func (c *Canvas) merge(id string, in canvas.Content) *canvas.Content {
-	if in.Text == "" && in.Columns == nil && in.Rows == nil && in.Lines == nil && in.Points == nil && in.Caption == "" && in.Source == "" {
+	if !in.Local && in.Text == "" && in.Columns == nil && in.Rows == nil && in.Lines == nil && in.Points == nil && in.Caption == "" && in.Source == "" {
 		return nil
 	}
 	widgets, err := c.Store.List(c.Chat)
@@ -379,10 +414,18 @@ func overlay(cur, in canvas.Content) canvas.Content {
 	if in.Source != "" {
 		cur.Source = in.Source
 	}
+	if in.Local {
+		cur.Local = true
+	}
 	return cur
 }
 
 func (c *Canvas) remove(a canvasArgs) Result {
+	if c.Paired {
+		if cur, err := c.Store.Get(c.Chat, a.ID); err == nil && c.widgetIsLocal(cur) {
+			return canvasProblem("Removing a widget", canvas.ErrNotFound)
+		}
+	}
 	if err := c.Store.Delete(c.Chat, a.ID, canvas.Model); err != nil {
 		return canvasProblem("Removing a widget", err)
 	}
@@ -390,7 +433,8 @@ func (c *Canvas) remove(a canvasArgs) Result {
 }
 
 func (c *Canvas) listSources(a canvasArgs) Result {
-	list, err := c.Sources.List(sources.Filter{Query: a.Query, VisibleTo: c.Chat, SharedOnly: c.Chat == ""})
+	owner := c.scopeOwner()
+	list, err := c.Sources.List(sources.Filter{Query: a.Query, VisibleTo: owner, SharedOnly: owner == ""})
 	if err != nil {
 		return canvasProblem("Listing sources", err)
 	}

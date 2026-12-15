@@ -145,9 +145,9 @@ export class Todos {
     badge.hidden = n <= 0;
   }
 
-  async refresh() {
+  async refresh({ keepNotice = false } = {}) {
     const seq = ++this.refreshSeq;
-    this.notice("");
+    if (!keepNotice) this.notice("");
     if (this.view === "plan") { this.renderChrome(); return; }
     const isList = this.view.startsWith("list:");
     const qView = isList ? "list" : this.view;
@@ -161,7 +161,9 @@ export class Todos {
       this.render();
     } catch (err) {
       if (seq !== this.refreshSeq) return;
-      this.notice(err.message || tr("todos.error_load"));
+      if (!keepNotice) {
+        this.notice(err.message || tr("todos.error_load"));
+      }
     }
   }
 
@@ -376,7 +378,12 @@ export class Todos {
       if (updated.source_kind === "note") this.cb.onNoteChanged?.();
       await this.refresh();
     } catch (err) {
-      this.notice(err.message);
+      this.notice(err?.message || tr("todos.error_load"));
+      this.detail.dropPendingSubtasks(id);
+      if (this.selectedId === id) {
+        this.detail.render(this.todos.find((t) => t.id === id) || null, this.lists);
+      }
+      await this.refresh({ keepNotice: true });
     }
   }
 
