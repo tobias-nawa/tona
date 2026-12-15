@@ -110,8 +110,8 @@ private:
 
 struct Frame {
     uint16_t node = 0;
-    uint16_t a = 0;    // Object: prop_idx (or kAddProp) or kObjKey lo | Enum: lo
-    uint16_t b = 0;    // Object kObjKey: hi | Enum: hi
+    uint16_t a = 0;    // Object: prop_idx (or kAddProp) or kObjKey/kObjAddKey lo | Enum: lo
+    uint16_t b = 0;    // Object kObjKey/kObjAddKey: hi | Enum: hi
     uint16_t pos = 0;  // byte offset inside literal/key/keyword
     uint8_t phase = 0;
     uint8_t sub = 0;  // ws count | UTF-8/escape sub-state | keyword choice
