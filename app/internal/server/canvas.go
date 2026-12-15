@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/tobias-nawa/tona/app/internal/canvas"
+	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
@@ -48,9 +49,17 @@ func (s *api) canvasRoutes(r RouteRegistrar) {
 	r.Handle("GET /media/{id}", s.requireSources(s.media))
 }
 
-// chatID returns the id of an existing chat, or answers 404.
+// chatID returns the id of an existing chat, or answers 404. Paired mobile devices cannot access all-local chats.
 func (s *api) chatID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id := r.PathValue("id")
+	if isPairedDeviceRequest(r) {
+		c, err := s.cfg.Chats.Get(id)
+		if err != nil || chats.IsAllLocal(c) {
+			writeError(w, http.StatusNotFound, "not_found", "This chat does not exist.")
+			return "", false
+		}
+		return id, true
+	}
 	if !s.cfg.Chats.Has(id) {
 		writeError(w, http.StatusNotFound, "not_found", "This chat does not exist.")
 		return "", false
@@ -73,7 +82,21 @@ func (s *api) canvasList(w http.ResponseWriter, r *http.Request) {
 		canvasError(w, err)
 		return
 	}
+	if isPairedDeviceRequest(r) {
+		widgets = s.filterSharedWidgets(widgets)
+		gone = s.filterSharedWidgets(gone)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"widgets": widgets, "deleted": gone})
+}
+
+func (s *api) filterSharedWidgets(in []canvas.Widget) []canvas.Widget {
+	out := make([]canvas.Widget, 0, len(in))
+	for _, wgt := range in {
+		if s.canvasContentAllowed("", wgt.Content) {
+			out = append(out, wgt)
+		}
+	}
+	return out
 }
 
 func (s *api) canvasDocAllowed(chatID, docID string) bool {
@@ -273,6 +296,10 @@ func (s *api) media(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
+	if isPairedDeviceRequest(r) && src.IsLocal() {
+		sourceError(w, sources.ErrNotFound)
+		return
+	}
 	kind, mt := sources.MediaType(src.Name)
 	if kind == "" {
 		writeError(w, http.StatusUnsupportedMediaType, "not_media", "This source is not an image or audio file.")

@@ -359,7 +359,7 @@ export class ChatView {
     }
     if (!state.keepCard && this.activeChatId === id) {
       if (state.doneMessage && state.answer.li.isConnected) this.replaceFinishedAnswer(state);
-      else if (state.text || state.reasoning) await this.cb.reload(id);
+      else if (state.text || state.reasoning || state.hasTool) await this.cb.reload(id);
     }
     await this.afterStream(id, sendNow, manualStop, state.keepCard, state.errored);
   }
@@ -418,6 +418,7 @@ export class ChatView {
   }
 
   handleToolEvent(state, data) {
+    state.hasTool = true;
     clearAnswerPrefill(state);
     const line = ranLine(data.summary, data.failed);
     if (data.auto_approved) decorateAutoRanLine(line, () => this.cb.onWebSettings?.(), (m) => this.notice(m));
@@ -437,7 +438,7 @@ export class ChatView {
   }
 
   dropEmptyAnswer(state, id) {
-    if (state.text || state.reasoning || state.doneMessage) return;
+    if (state.text || state.reasoning || state.hasTool || state.doneMessage) return;
     const hadAnswer = state.answer.li.isConnected;
     state.answer.li.remove();
     if (hadAnswer && this.activeChatId === id) this.messageCount = Math.max(0, this.messageCount - 1);

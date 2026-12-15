@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -310,7 +311,7 @@ func (x *xlsx) render(kind, style, v, inline string) string {
 // date shows an Excel serial number as a date and time; text that is not a number stays as it is.
 func (x *xlsx) date(v string) string {
 	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	if err != nil || f < 0 || f > 2958465 {
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > 2958465 {
 		return v
 	}
 	epoch := time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)

@@ -136,11 +136,28 @@ type addRequest struct {
 	scope, owner       string
 }
 
+// AddOptions configures an atomic scoped source upload via AddScopedContext.
+type AddOptions struct {
+	Name       string
+	Kind       string
+	Origin     string
+	Scope      string
+	ScopeOwner string
+}
+
 // AddScoped stores an upload with an initial scope ("shared" or "local") and optional owner atomically,
 // so a local source is never visible as shared or indexed in shared search.
 func (s *Store) AddScoped(name, kind, origin string, r io.Reader, scope, owner string) (Source, error) {
 	return s.addWithScope(context.Background(), addRequest{
 		name: name, kind: kind, origin: origin, r: r, scope: scope, owner: owner,
+	})
+}
+
+// AddScopedContext stores an upload with request context and an initial scope ("shared" or "local") atomically,
+// so a local source is never visible as shared or indexed in shared search.
+func (s *Store) AddScopedContext(ctx context.Context, opts AddOptions, r io.Reader) (Source, error) {
+	return s.addWithScope(ctx, addRequest{
+		name: opts.Name, kind: opts.Kind, origin: opts.Origin, r: r, scope: opts.Scope, owner: opts.ScopeOwner,
 	})
 }
 

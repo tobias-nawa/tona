@@ -20,8 +20,22 @@ func (s *api) chatRoutes(r RouteRegistrar) {
 	r.HandleStream("POST /api/chats/{id}/compact", s.compactChat)
 }
 
-func (s *api) listChats(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"chats": s.cfg.Chats.List()})
+func (s *api) listChats(w http.ResponseWriter, r *http.Request) {
+	metas := s.cfg.Chats.List()
+	if !isPairedDeviceRequest(r) {
+		writeJSON(w, http.StatusOK, map[string]any{"chats": metas})
+		return
+	}
+	filtered := make([]chats.Meta, 0, len(metas))
+	for _, m := range metas {
+		c, err := s.cfg.Chats.Get(m.ID)
+		if err != nil || chats.IsAllLocal(c) {
+			continue
+		}
+		m.Title = syncChatTitle(c)
+		filtered = append(filtered, m)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"chats": filtered})
 }
 
 func (s *api) createChat(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +59,36 @@ func (s *api) getChat(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
+	if isPairedDeviceRequest(r) {
+		if chats.IsAllLocal(c) {
+			storeError(w, chats.ErrNotFound)
+			return
+		}
+		c = filterChatForPairedDevice(c)
+	}
 	writeJSON(w, http.StatusOK, c)
+}
+
+func filterChatForPairedDevice(c chats.Chat) chats.Chat {
+	c.Title = syncChatTitle(c)
+	msgs := make([]chats.Message, 0, len(c.Messages))
+	for _, m := range c.Messages {
+		if m.IsLocal() {
+			continue
+		}
+		if len(m.Attachments) > 0 {
+			atts := make([]chats.Attachment, 0, len(m.Attachments))
+			for _, att := range m.Attachments {
+				if att.Scope != chats.ScopeLocal {
+					atts = append(atts, att)
+				}
+			}
+			m.Attachments = atts
+		}
+		msgs = append(msgs, m)
+	}
+	c.Messages = msgs
+	return c
 }
 
 func (s *api) renameChat(w http.ResponseWriter, r *http.Request) {

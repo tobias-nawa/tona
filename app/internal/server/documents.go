@@ -76,9 +76,10 @@ func (s *api) listDocuments(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	docs, counts, err := s.cfg.Documents.List(documents.Filter{
-		View:    q.Get("view"),
-		Folder:  q.Get("folder"),
-		DocType: q.Get("type"),
+		View:       q.Get("view"),
+		Folder:     q.Get("folder"),
+		DocType:    q.Get("type"),
+		SharedOnly: isPairedDeviceRequest(r),
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "store_error", "Could not read documents.")
@@ -167,6 +168,10 @@ func (s *api) getDocument(w http.ResponseWriter, r *http.Request) {
 	doc, err := s.cfg.Documents.Get(id)
 	if err != nil {
 		writeDocError(w, err)
+		return
+	}
+	if isPairedDeviceRequest(r) && doc.IsLocal() {
+		writeDocError(w, documents.ErrNotFound)
 		return
 	}
 	vers, err := s.cfg.Documents.Versions(id)

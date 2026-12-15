@@ -146,7 +146,16 @@ export const sourcesApi = {
   setForget: (days) => json("PUT", "/api/sources/settings", { forget_days: days }),
   sheets: (id, chatId = "") =>
     json("GET", chatId ? `/api/sources/${sid(id)}/sheets?${q({ chat_id: chatId })}` : `/api/sources/${sid(id)}/sheets`),
-  upload: (file) => postRaw(`/api/sources?${q({ name: file.name })}`, file),
+  upload: (file, opts = {}) => {
+    const params = { name: file.name };
+    if (opts?.scope) {
+      params.scope = opts.scope;
+    }
+    if (opts?.scopeOwner) {
+      params.scope_owner = opts.scopeOwner;
+    }
+    return postRaw(`/api/sources?${q(params)}`, file);
+  },
   // download saves the stored original as a browser download, never rendered on this origin.
   async download(id, name) {
     const res = await call("GET", `/api/sources/${sid(id)}/original`);

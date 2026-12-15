@@ -38,6 +38,10 @@ func (s *api) loadVisibleDocument(w http.ResponseWriter, r *http.Request) (docum
 		writeDocError(w, err)
 		return documents.Document{}, false
 	}
+	if isPairedDeviceRequest(r) && doc.IsLocal() {
+		writeError(w, http.StatusNotFound, "not_found", "Document not found.")
+		return documents.Document{}, false
+	}
 	if owner := strings.TrimSpace(r.URL.Query().Get("owner")); owner != "" && !doc.VisibleTo(owner) {
 		writeError(w, http.StatusNotFound, "not_found", "Document not found.")
 		return documents.Document{}, false
