@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -174,6 +175,28 @@ internal fun extractSessionCookieHeader(resp: Response): String {
 internal fun isJsonContentType(contentType: String?): Boolean {
     val mediaType = contentType?.substringBefore(';')?.trim()?.lowercase(Locale.US).orEmpty()
     return mediaType == "application/json" || mediaType.endsWith("+json")
+}
+
+internal fun isEventStreamContentType(contentType: String?): Boolean {
+    val mediaType = contentType?.substringBefore(';')?.trim()?.lowercase(Locale.US).orEmpty()
+    return mediaType == "text/event-stream"
+}
+
+internal fun ensureEventStreamResponse(resp: Response) {
+    ensureHttpSuccess(resp)
+    val contentType = resp.header("Content-Type")
+    if (!isEventStreamContentType(contentType)) {
+        val label = contentType?.substringBefore(';')?.trim()?.ifEmpty { "missing" } ?: "missing"
+        throw TonaApiException(resp.code, "Unexpected non-event-stream response ($label).")
+    }
+}
+
+internal fun isValidRevokeAllResponse(resp: Response): Boolean {
+    ensureHttpSuccess(resp)
+    if (!isJsonContentType(resp.header("Content-Type"))) return false
+    val obj = parseStrictJsonResponse(resp)
+    val revoked = obj["revoked"] as? JsonPrimitive ?: return false
+    return !revoked.isString && (revoked.intOrNull ?: -1) >= 0
 }
 
 private val strictJson = Json { ignoreUnknownKeys = true }

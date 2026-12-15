@@ -92,12 +92,12 @@ class SyncEngine(
      * outbox mutations, local field clocks, or tombstones.
      */
     suspend fun mergeRemoteRefresh(
-        todos: List<TodoItem>,
-        notes: List<NoteItem>,
-        documents: List<DocumentItem>,
-        chats: List<ChatThread>,
+        todos: List<TodoItem>? = null,
+        notes: List<NoteItem>? = null,
+        documents: List<DocumentItem>? = null,
+        chats: List<ChatThread>? = null,
         expectedGeneration: Long? = null,
-    ): Boolean = mutateIfGeneration(expectedGeneration) { cur ->
+    ): Boolean = mutateIfGeneration(expectedGeneration, durable = true) { cur ->
         SyncMutations.mergeRemoteSnapshot(cur, todos, notes, documents, chats, clockMs())
     }
 
