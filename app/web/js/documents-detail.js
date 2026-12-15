@@ -313,7 +313,7 @@ export class DocumentsDetail {
     const clean = (term || "").trim();
     if (clean === this.highlight) return;
     this.highlight = clean;
-    this.renderPages();
+    this.renderPages(this.versionUI.activeVersion());
   }
 
   renderPages(version = null) {

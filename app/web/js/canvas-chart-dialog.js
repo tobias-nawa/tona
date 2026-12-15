@@ -5,7 +5,7 @@ import { canvasApi, notesApi, sourcesApi } from "./api.js";
 import { t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
-const SHEET_EXT = /\.(xlsx|xlsm|csv|tsv)$/i;
+const SHEET_EXT = /\.(xlsx|xlsm|ods|csv|tsv)$/i;
 
 export function currentTheme() {
   const explicit = document.documentElement.getAttribute("data-theme");
@@ -217,8 +217,9 @@ export class ChartDialogHelper {
 function populateSourceSelect(select, sources, editing, spec) {
   const sheets = sources.filter((s) => SHEET_EXT.test(s.name));
   const opts = sheets.map((s) => new Option(s.name, s.id));
-  if (spec?.source?.startsWith("doc:") && !opts.some((o) => o.value === spec.source)) {
-    opts.push(new Option(editing?.content?.chart?.file || spec.source, spec.source));
+  if (spec?.source && !opts.some((o) => o.value === spec.source)) {
+    const matched = sources.find((s) => s.id === spec.source);
+    opts.push(new Option(matched?.name || editing?.content?.chart?.file || spec.source, spec.source));
   }
   select.replaceChildren(new Option(t("canvas.chart_choose_spreadsheet"), ""), ...opts);
   if (spec?.source) {

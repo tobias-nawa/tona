@@ -187,8 +187,17 @@ class CardController {
     }
   }
 
+  stopIfDetached() {
+    if (this.stopped || !this.r.status.isConnected) {
+      this.stopped = true;
+      this.clearPoll();
+      return true;
+    }
+    return false;
+  }
+
   poll(phase) {
-    if (this.stopped) {
+    if (this.stopIfDetached()) {
       return;
     }
     this.clearPoll();
@@ -196,12 +205,12 @@ class CardController {
   }
 
   async checkJob(phase) {
-    if (this.stopped) {
+    if (this.stopIfDetached()) {
       return;
     }
     try {
       const { job } = await modelsApi.job();
-      if (this.stopped) {
+      if (this.stopIfDetached()) {
         return;
       }
       if (!job || job.id !== this.r.model.id) {
@@ -210,7 +219,7 @@ class CardController {
       }
       this.applyJob(job, phase);
     } catch (err) {
-      if (this.stopped) {
+      if (this.stopIfDetached()) {
         return;
       }
       this.showError(err.message);
