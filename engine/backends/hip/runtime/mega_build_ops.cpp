@@ -23,6 +23,20 @@ bool wide_type(uint32_t type) {
            type == 40;
 }
 
+void check_norm_war_race(const MegaOp& o) {
+    if (o.kind == OP_RES_NORM && res_norm_has_war_race(o.p[0], o.p[1], o.p[2], o.p[3]))
+        throw std::invalid_argument(
+            "gpu::Mega: OP_RES_NORM Rout must not alias R when y and w are non-null (cross-block WAR race)");
+    if (o.kind == OP_SANDWICH_NORM && sandwich_norm_has_war_race(o.p[0], o.p[1], o.p[3], o.p[4]))
+        throw std::invalid_argument(
+            "gpu::Mega: OP_SANDWICH_NORM Rout must not alias R when y and w_next are non-null (cross-block WAR race)");
+    if (o.kind == OP_COMBINE_NORM && res_norm_has_war_race(o.p[0], o.p[1], o.p[4], o.p[3]))
+        throw std::invalid_argument(
+            "gpu::Mega: OP_COMBINE_NORM Rout must not alias R when y and w are non-null (cross-block WAR race)");
+    if (o.kind == OP_NORM && norm_has_war_race(o.p[0], o.p[2]))
+        throw std::invalid_argument("gpu::Mega: OP_NORM out must not alias x (cross-block WAR race)");
+}
+
 }  // namespace
 
 void ProgramBuilder::mv_begin() { phase0_ = (int)tg_.tasks->size(); }
@@ -74,9 +88,7 @@ void ProgramBuilder::op(int kind, std::initializer_list<void*> p, std::initializ
     for (int v : i) o.i[k++] = v;
     k = 0;
     for (float v : f) o.f[k++] = v;
-    if (kind == OP_RES_NORM && res_norm_has_war_race(o.p[0], o.p[1], o.p[2], o.p[3]))
-        throw std::invalid_argument(
-            "gpu::Mega: OP_RES_NORM Rout must not alias R when y and w are non-null (cross-block WAR race)");
+    check_norm_war_race(o);
     tg_.ops->push_back(o);
     tg_.labels->emplace_back(kind_names[kind]);
 }

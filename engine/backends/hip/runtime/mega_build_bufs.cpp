@@ -160,6 +160,8 @@ void ProgramBuilder::alloc_io() {
     HIPCHECK(trace::host_malloc(reinterpret_cast<void**>(&g_.params_host_), sizeof(MegaParams), hipHostMallocDefault));
     std::memset(g_.params_host_, 0, sizeof(MegaParams));
     g_.params_host_->aborted = &g_.mbox_dev_->aborted;
+    g_.params_host_->n_moe = (int32_t)h_.n_layer;
+    g_.params_host_->seq_stride = mega_pass_seq_stride(h_.n_layer);
     // Deadline per pass (default 1,500 ms, 0 = none): below the 2 s limit of the driver
     g_.params_host_->budget_ms = (int32_t)env::integer("TONA_MEGA_BUDGET_MS", 1500);
     // Yield instead of abort after waiting this long for the CPU (default 100, 0 = abort as before): the kernel
@@ -212,8 +214,13 @@ bool gpu_bypass_allowed(bool cpu_mode, uint32_t n_layer, uint32_t n_used) {
 // Misses: the CPU reads them here, the GPU copies them into their slots itself
 void ProgramBuilder::setup_host_io() {
     max_slot_ = 0;
-    for (const auto& C : g_.cache_) max_slot_ = std::max(max_slot_, C.slot_bytes);
-    HIPCHECK(trace::host_malloc(reinterpret_cast<void**>(&g_.staging_), max_slot_ * std::min(UMAX, ne_ * MEGA_BMAX),
+    int max_ne = ne_;
+    for (const auto& C : g_.cache_) {
+        max_slot_ = std::max(max_slot_, C.slot_bytes);
+        max_ne = std::max(max_ne, C.n_used);
+    }
+    g_.staging_slots_ = mega_staging_slots(max_ne, MEGA_BMAX, UMAX);
+    HIPCHECK(trace::host_malloc(reinterpret_cast<void**>(&g_.staging_), max_slot_ * g_.staging_slots_,
                                 hipHostMallocMapped | hipHostMallocCoherent));
     HIPCHECK(hipHostGetDevicePointer(reinterpret_cast<void**>(&g_.staging_dev_), g_.staging_, 0));
     // CPU mode: cpu/experts must know all formats of the experts

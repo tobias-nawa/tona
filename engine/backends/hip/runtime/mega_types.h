@@ -61,10 +61,10 @@ struct MegaParams {
     float ew[MEGA_BMAX * MEGA_UMAX];  // weight of expert u for token b: ew[b * UMAX + u], 0 = not chosen
     int32_t miss_slot[MEGA_UMAX];
     unsigned long long* arr;  // TONA_BAR_PROF: arrival of each block at each barrier ([step * blocks + block])
-    uint32_t* aborted;        // mailbox (target model only): seq + 63 after an abort, so the CPU does not wait 10 s
-    int32_t nobar_all;        // TONA_MEGA_NOBAR=1: measuring mode without barriers (output is meaningless)
-    int32_t wide_min;         // from this many tokens the dense int8 tasks run on WMMA (TONA_WIDE_MIN, 0: never)
-    const float* mtp_h;       // MTP: h per token [nb][hc * d] (target or last MTP step), null: 0
+    uint32_t* aborted;   // mailbox (target model only): seq + seq_stride - 1 after an abort (avoids 10 s host wait)
+    int32_t nobar_all;   // TONA_MEGA_NOBAR=1: measuring mode without barriers (output is meaningless)
+    int32_t wide_min;    // from this many tokens the dense int8 tasks run on WMMA (TONA_WIDE_MIN, 0: never)
+    const float* mtp_h;  // MTP: h per token [nb][hc * d] (target or last MTP step), null: 0
     // several sequences in one pass: nseq > 0; per slot first row, tokens, committed count, half, position
     int32_t nseq;
     int32_t sb0[MEGA_SMAX], snb[MEGA_SMAX], scommit[MEGA_SMAX], sparity[MEGA_SMAX];
@@ -80,7 +80,8 @@ struct MegaParams {
     // GPU-side all-hit bypass (single-token non-CPU-mode passes): non-null signals the kernel to bypass the host
     // mailbox whenever all top-k experts are already in VRAM and post seq + n_moe + 1 at pass end.
     MegaMailbox* done_mb;
-    int32_t n_moe, pad_bypass_;
+    int32_t n_moe;
+    uint32_t seq_stride;
 };
 
 // Mailbox in host memory (coherent, mapped): at the router the GPU reports gpu_seq and waits for cpu_seq; in
@@ -93,7 +94,7 @@ struct MegaMailboxT {
     int32_t n_u, n_miss, n_cpu, fill_half, pad2[12];
     uint32_t cpu_done, pad3[15];  // the CPU has computed its experts of the layer (sequence number as cpu_seq)
     uint32_t aborted, pad4[15];   // pass aborted (MegaParams::aborted)
-    uint32_t yield_seq, yield_op, pad5[14];  // yield (MegaParams::yield_ms): seq + 62, step to continue at
+    uint32_t yield_seq, yield_op, pad5[14];  // yield (MegaParams::yield_ms): seq + seq_stride - 2, step to continue at
     int32_t slot[MEGA_UMAX];
     uint32_t umask[MEGA_UMAX];
     float ew[MEGA_BMAX * MEGA_UMAX];

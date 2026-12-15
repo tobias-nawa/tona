@@ -35,7 +35,7 @@ private:
         float eps, base;
     };
     struct Bufs {
-        float *R = nullptr, *xn = nullptr, *y = nullptr;
+        float *R[2] = {nullptr, nullptr}, *xn = nullptr, *y = nullptr;
         Q8Vec qxn{};
         float *t_q = nullptr, *t_k = nullptr, *t_v = nullptr, *t_o = nullptr, *attn_part = nullptr;
         Q8Vec q_o{};
@@ -74,6 +74,7 @@ private:
     const Kolibri1Hparams& h_;
     const Dims dm_;
     Bufs b_;
+    int cur_ = 0;  // active residual buffer index in b_.R[2]
     Kolibri1PfRes* res_ = nullptr;
     std::vector<std::pair<const void*, uint32_t>> router_dev_;
     std::vector<uint8_t*> sparse_kv_;

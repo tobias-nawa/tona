@@ -44,8 +44,8 @@ struct PrefillRun::LayerLoader {
         : M(m), lbuf(lb), max_sb(msb), ready(m.h_.n_layer, false) {
         int max_ne = 1;
         for (const LayerCache& LC : M.cache_) max_ne = std::max(max_ne, LC.n_used);
-        const int stg_slots = std::min(MEGA_UMAX, max_ne * MEGA_BMAX);
-        half = std::max(1, stg_slots / 2);
+        const size_t stg_slots = M.staging_slots_ ? M.staging_slots_ : mega_staging_slots(max_ne, MEGA_BMAX, MEGA_UMAX);
+        half = std::max(1, (int)(stg_slots / 2));
         // Non-coherent pinned bounce buffer: CPU pread writes at full cached RAM speed instead of uncached coherent
         // staging_ writes, while hipMemcpyAsync DMAs it over PCIe into lbuf[l & 1].
         if (hipHostMalloc(reinterpret_cast<void**>(&bounce), 2 * (size_t)half * max_sb, hipHostMallocNonCoherent) !=

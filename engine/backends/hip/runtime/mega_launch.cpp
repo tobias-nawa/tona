@@ -179,7 +179,8 @@ void Mega::launch_program(const LaunchArgs& a, int o0, const MegaParams* hparams
 }
 
 bool Mega::resume_if_yielded(uint64_t pass_seq) {
-    if (__atomic_load_n(&mbox_host_->yield_seq, __ATOMIC_ACQUIRE) != (uint32_t)(pass_seq + 62)) return false;
+    if (__atomic_load_n(&mbox_host_->yield_seq, __ATOMIC_ACQUIRE) != mega_yield_tag(pass_seq, pass_seq_stride()))
+        return false;
     // all blocks end without the CPU (bar[2]); afterwards no kernel is running that waits for it
     HIPCHECK(hipStreamSynchronize(nullptr));
     const LaunchArgs a = last_launch_;

@@ -184,7 +184,8 @@ __device__ __forceinline__ void g2_mix_epilogue(const Gemm2Ctx<BN2> c, const flo
 #pragma unroll
         for (int j = 0; j < Shape2<BN2>::FJ; j++)
 #pragma unroll
-            for (int e = 0; e < 8; e++) ls[((c.tid >> 7) * 16 + f.kh + e) * LS + f.wn + j * 16 + f.r] = acc[i][j][e];
+            for (int e = 0; e < 8; e++)
+                ls[((c.tid >> 7) * 16 + wmma_row(f.kh, e)) * LS + f.wn + j * 16 + f.r] = acc[i][j][e];
         lds_sync();
         for (int tl = c.tid >> 6; tl < 32; tl += 4) {
             const int t = c.o.t0 + (tl >> 4) * WT + i * 16 + (tl & 15), kk = k0 + kl;

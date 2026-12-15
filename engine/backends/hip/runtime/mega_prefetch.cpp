@@ -248,15 +248,8 @@ void Mega::prefetch_settle(uint32_t l, const std::vector<int>& uni) {
 
 // Per token the top 16 of the predicted router: votes and best logit per expert
 void Mega::vote_predicted(int nb, std::vector<int>& cnt, std::vector<float>& best) const {
-    std::vector<int> ix(cnt.size());
-    for (int b = 0; b < nb; b++) {
-        const float* r = mrows_.pred_row(b);
-        std::iota(ix.begin(), ix.end(), 0);
-        // The GPU clamps the copy in the mailbox (op_host_wait); the comparison stays valid for NaN anyway
-        const auto v = [&](int a) { return tona::nan::clean_one(r[a]); };
-        std::partial_sort(ix.begin(), ix.begin() + 16, ix.end(), [&](int a, int c) { return v(a) > v(c); });
-        for (int k = 0; k < 16; k++) cnt[ix[k]]++, best[ix[k]] = std::max(best[ix[k]], v(ix[k]));
-    }
+    // The GPU clamps the copy in the mailbox (op_host_wait); clean_one keeps the comparison valid for NaN anyway
+    vote_predicted_rows(nb, 16, [&](int b) { return mrows_.pred_row(b); }, tona::nan::clean_one, cnt, best);
 }
 
 // Pinned in RAM, not in the cache and not already queued for a refill
@@ -357,8 +350,9 @@ void Mega::predict_next(uint32_t l, int nb) {
         auto& p = pred_[b];
         p.resize(E);
         std::iota(p.begin(), p.end(), 0);
-        std::partial_sort(p.begin(), p.begin() + 32, p.end(), [&](int a, int c) { return lg[a] > lg[c]; });
-        p.resize(32);
+        const int top = clamp_topk(32, p.size());
+        std::partial_sort(p.begin(), p.begin() + top, p.end(), [&](int a, int c) { return lg[a] > lg[c]; });
+        p.resize(top);
     }
     pred_layer_ = l + 1;
 }

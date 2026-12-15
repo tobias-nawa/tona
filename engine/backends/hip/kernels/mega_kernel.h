@@ -124,7 +124,9 @@ __device__ __forceinline__ void report_abort(MegaParams* P, unsigned* bar, int o
         atomicCAS(&bar[3], 0u, (unsigned)(o + 1));
         if (P->aborted && !__hip_atomic_load(&bar[BAR_YIELD], __ATOMIC_ACQUIRE, __HIP_MEMORY_SCOPE_AGENT)) {
             __threadfence_system();
-            __hip_atomic_store(P->aborted, (uint32_t)(P->seq + 63), __ATOMIC_RELEASE, __HIP_MEMORY_SCOPE_SYSTEM);
+            const uint32_t stride = mega_effective_seq_stride(P->seq_stride, P->n_moe);
+            __hip_atomic_store(P->aborted, mega_abort_tag(static_cast<uint64_t>(P->seq), stride), __ATOMIC_RELEASE,
+                               __HIP_MEMORY_SCOPE_SYSTEM);
         }
     }
 }
