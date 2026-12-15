@@ -63,8 +63,8 @@ public final class AppState: ObservableObject {
         self.auth = authCoordinator
         self.navigation = NavigationRouter()
         self.sync = SyncCoordinator(
-            offlineStore: setup.offlineStore, syncEngine: setup.syncEngine,
-            isUITesting: uiTesting, initialManualOffline: setup.isManualOffline
+            offlineStore: setup.offlineStore, syncEngine: setup.syncEngine, isUITesting: uiTesting,
+            initialManualOffline: setup.isManualOffline, shouldResetOrphanedStore: setup.shouldResetOrphanedStore
         )
         self.chatVM = ChatViewModel(client: setup.client, offlineStore: setup.offlineStore)
         self.workspaceVM = WorkspaceViewModel(
@@ -127,7 +127,7 @@ public final class AppState: ObservableObject {
 
     public func bootstrap() async {
         let token = sessionTransitionToken
-        await sync.preloadStore()
+        await sync.preloadStore(allowOrphanedReset: AppBootstrap.shouldResetOrphanedOfflineStore(auth: auth, isUITesting: isUITesting))
         guard sessionTransitionToken == token else { return }
         if !isUITesting {
             let baseDir = await offlineStore.directoryURL

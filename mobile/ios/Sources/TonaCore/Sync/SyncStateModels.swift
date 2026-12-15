@@ -109,7 +109,7 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.updatedLabel = try container.decodeIfPresent(String.self, forKey: .updatedLabel)
         self.snippet = isLocal ? nil : (try container.decodeIfPresent(String.self, forKey: .snippet))
         let deletedFlag = (try container.decodeIfPresent(Bool.self, forKey: .deleted) ?? false) || isLocal
-        if let explicitDeleted = try? container.decodeIfPresent(Date.self, forKey: .deletedAt) {
+        if let explicitDeleted = TonaJSONCoding.decodeTombstoneDate(from: container, forKey: .deletedAt) {
             self.deletedAt = explicitDeleted
         } else if deletedFlag {
             self.deletedAt = self.updatedAt

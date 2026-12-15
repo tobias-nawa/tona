@@ -123,6 +123,7 @@ public actor OfflineWorkspaceStore {
         guard !isLoaded else { return }
         isLoaded = true
         Self.ensureDirectories(base: directoryURL, uploads: uploadsDirectoryURL)
+        LocalStorageProtection.excludeFromBackup(stateFileURL)
         if let data = try? Data(contentsOf: stateFileURL),
            let loaded = try? decoder.decode(OfflineWorkspaceState.self, from: data) {
             state = loaded
@@ -467,6 +468,8 @@ public actor OfflineWorkspaceStore {
         #endif
         try? fm.createDirectory(at: base, withIntermediateDirectories: true, attributes: attrs)
         try? fm.createDirectory(at: uploads, withIntermediateDirectories: true, attributes: attrs)
+        LocalStorageProtection.excludeFromBackup(base)
+        LocalStorageProtection.excludeFromBackup(uploads)
     }
 
     private static func writeProtected(data: Data, to url: URL) throws {
@@ -475,5 +478,6 @@ public actor OfflineWorkspaceStore {
         #else
         try data.write(to: url, options: [.atomic])
         #endif
+        LocalStorageProtection.excludeFromBackup(url)
     }
 }

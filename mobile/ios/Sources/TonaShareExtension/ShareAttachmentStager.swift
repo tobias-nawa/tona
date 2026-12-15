@@ -38,6 +38,14 @@ internal enum ShareAttachmentStager: Sendable {
             .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
         ]
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: attrs)
+        let parent = url.deletingLastPathComponent()
+        if parent.lastPathComponent == "share-staging" {
+            LocalStorageProtection.excludeFromBackup(parent.deletingLastPathComponent())
+            LocalStorageProtection.excludeFromBackup(parent)
+        } else if url.lastPathComponent == "share-staging" {
+            LocalStorageProtection.excludeFromBackup(parent)
+        }
+        LocalStorageProtection.excludeFromBackup(url)
     }
 
     static func stageFileOnDisk(
