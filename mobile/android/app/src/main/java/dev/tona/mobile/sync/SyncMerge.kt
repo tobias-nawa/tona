@@ -468,14 +468,18 @@ internal object SyncMerge {
     }
 
     fun evictNoteAndOutbox(cur: WorkspaceSnapshot, pathOrId: String): WorkspaceSnapshot {
-        val keys = buildSet {
-            add(pathOrId)
-            cur.notes.filter { it.path == pathOrId || it.id == pathOrId }.forEach { add(it.path); add(it.id) }
-        }
+        val keys = SyncQuarantineScrubber.collectEvictedNoteKeys(cur.notes, setOf(pathOrId))
         return cur.copy(
             notes = cur.notes.filterNot { n -> n.path in keys || n.id in keys },
-            outbox = cur.outbox.filterNot { op -> op.kind == SyncOpKind.NOTE_SAVE && op.entityId in keys },
-            quarantinedOps = cur.quarantinedOps.filterNot { q -> q.kind == SyncOpKind.NOTE_SAVE && q.entityId in keys },
+            outbox = cur.outbox.filterNot { op ->
+                op.kind == SyncOpKind.NOTE_SAVE &&
+                    (op.entityId in keys || SyncQuarantineScrubber.normalizeNoteKey(op.entityId) in keys)
+            },
+            quarantinedOps = cur.quarantinedOps.filterNot { q ->
+                q.kind == SyncOpKind.NOTE_SAVE &&
+                    (q.entityId in keys || SyncQuarantineScrubber.normalizeNoteKey(q.entityId) in keys)
+            },
+            conflictNotices = SyncQuarantineScrubber.filterEvictedConflicts(cur.conflictNotices, keys),
         )
     }
 

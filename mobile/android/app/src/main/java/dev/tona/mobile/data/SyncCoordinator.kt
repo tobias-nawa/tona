@@ -137,7 +137,10 @@ internal class SyncCoordinator(
         }
     }
 
-    fun dismissConflictNotice() = syncEngine.dismissConflictNotices()
+    fun dismissConflictNotice() {
+        syncEngine.dismissConflictNotices()
+        host.scope.launch { syncEngine.clearConflictNotices() }
+    }
 
     fun dismissRejectedNotices() = syncEngine.dismissRejectedNotices()
 }

@@ -184,10 +184,9 @@ class TonaClient(
     suspend fun listChats(): List<ChatThread> = withContext(Dispatchers.IO) { TonaJsonMappers.parseChatList(getJson(apiUrl("api", "chats")), stringProvider) }
 
     suspend fun createChat(title: String): ChatThread = withContext(Dispatchers.IO) {
-        val chat = TonaJsonMappers.parseChatDetail(
-            postJson(apiUrl("api", "chats"), buildJsonObject { put("title", title) }.toString()),
-            stringProvider,
-        )
+        val root = postJson(apiUrl("api", "chats"), buildJsonObject { put("title", title) }.toString())
+        if (isLocalScope(root) || isAllLocalChat(root)) throw LocalScopeExcludedException(title)
+        val chat = TonaJsonMappers.parseChatDetail(root, stringProvider)
         if (chat.id.isBlank()) throw TonaApiException(200, "Server returned a chat without an id.")
         chat
     }
@@ -306,12 +305,13 @@ class TonaClient(
         if (isLocalScope(page)) throw LocalScopeExcludedException(note.path)
         if (!page.containsKey("text")) throw TonaApiException(200, "Note payload is missing text.")
         val text = (page["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        if (LocalScopeFilters.hasLocalNoteFrontmatter(text)) throw LocalScopeExcludedException(note.path)
         val contentRev = (page["rev"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val syncRev = (page["sync_rev"] as? JsonPrimitive)?.longOrNull ?: note.syncRev
-        val versRoot = suspendRunCatching {
-            getJson(apiUrl("api", "notes", "versions", query = mapOf("path" to note.path)))
-        }.getOrNull()
-        note.copy(rev = contentRev, syncRev = syncRev, versions = buildNoteVersionList(versRoot, text))
+        val versRes = suspendRunCatching { getJson(apiUrl("api", "notes", "versions", query = mapOf("path" to note.path))) }
+        val versErr = versRes.exceptionOrNull()
+        if (versErr is LocalScopeExcludedException || (versErr is TonaApiException && versErr.code == 403)) throw versErr
+        note.copy(rev = contentRev, syncRev = syncRev, versions = buildNoteVersionList(versRes.getOrNull(), text))
     }
 
     suspend fun loadNoteVersion(path: String, versionId: String): String = withContext(Dispatchers.IO) {
@@ -319,7 +319,9 @@ class TonaClient(
         val obj = getJson(vUrl)
         if (isLocalScope(obj)) throw LocalScopeExcludedException(path)
         if (!obj.containsKey("text")) throw TonaApiException(200, "Note version payload is missing text.")
-        (obj["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val text = (obj["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        if (LocalScopeFilters.hasLocalNoteFrontmatter(text)) throw LocalScopeExcludedException(path)
+        text
     }
 
     suspend fun saveNote(path: String, text: String, rev: String): String = withContext(Dispatchers.IO) {

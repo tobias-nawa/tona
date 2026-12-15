@@ -28,6 +28,7 @@ import dev.tona.mobile.sync.SyncPushOpResult
 import dev.tona.mobile.sync.SyncPushResponse
 import dev.tona.mobile.sync.SyncTransport
 import dev.tona.mobile.sync.SyncWireMappers
+import dev.tona.mobile.sync.WorkspaceSnapshot
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -78,6 +79,7 @@ class Audit779SyncProtocolTest {
             assertEquals(1, versionBodyHits.get())
 
             val store = OfflineWorkspaceStore(tempFolder.newFolder("note_rev_store"))
+            store.save(WorkspaceSnapshot(syncCursor = 1L, syncEpoch = "ep-note"))
             val engine = SyncEngine(store, StaticConnectivityObserver(true))
             engine.seedWorkspace(emptyList(), listOf(detailed), emptyList(), emptyList())
             engine.saveNote(detailed, "Edited locally", versionIndex = 2)
@@ -118,6 +120,7 @@ class Audit779SyncProtocolTest {
     @Test
     fun deltaTombstonesRemoveNotesDocumentsAndChatsWhileProtectingPendingNoteSaves() = runTest {
         val store = OfflineWorkspaceStore(tempFolder.newFolder("tombstone_store"))
+        store.save(WorkspaceSnapshot(syncCursor = 1L, syncEpoch = "ep-1"))
         val engine = SyncEngine(store, StaticConnectivityObserver(true))
         engine.seedWorkspace(
             todos = emptyList(),

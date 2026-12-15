@@ -305,10 +305,11 @@ internal object TonaRemoteActions {
             val syncSupported = compat !is CompatibilityState.ServerUpdateRequired &&
                 compat !is CompatibilityState.AppUpdateRequired &&
                 !(compat is CompatibilityState.Degraded && ApiCompatibility.CAP_SYNC_V1 in compat.missingCapabilities)
+            val prevPullGen = syncEngine.currentPullGeneration()
             val syncStatus = if (syncSupported) syncEngine.syncNow() else null
+            val pullAdvanced = syncStatus != null && syncStatus.pullGeneration != prevPullGen
             val syncSucceeded = syncStatus != null &&
-                syncStatus.phase is SyncPhase.Synced &&
-                syncStatus.lastSyncEpochMs > 0L
+                (pullAdvanced || (syncStatus.phase is SyncPhase.Synced && syncStatus.lastSyncEpochMs > 0L))
             if (!isCurrent()) return
             val models = suspendRunCatching { activeClient.listModels() }.getOrDefault(emptyList())
             val refresh = if (syncSucceeded) {
@@ -357,13 +358,8 @@ internal object TonaRemoteActions {
         val notesRes = suspendRunCatching { activeClient.listNotes() }
         if (!isCurrent()) return null
         val mergedChats = chatsRes.getOrNull()?.let { fetchedChats ->
-            val hydrated = hydrateActiveChat(activeClient, fetchedChats, state.value.activeChatId)
-            if (!isCurrent()) return null
-            if (hydrated.evictedChatId != null) {
-                syncEngine.evictCachedChat(hydrated.evictedChatId, expectedGeneration = syncGen)
-                state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictChat(cur, hydrated.evictedChatId) }
-            }
-            hydrated.chats
+            ChatFallbackHydrator.loadVerifiedSharedChats(activeClient, fetchedChats, syncEngine, state, syncGen, isCurrent)
+                ?: if (!isCurrent()) return null else null
         }
         val todos = todosRes.getOrNull()
         val notes = notesRes.getOrNull()

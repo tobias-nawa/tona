@@ -3,6 +3,7 @@
 
 package dev.tona.mobile.sync
 
+import dev.tona.mobile.data.LocalScopeFilters
 import dev.tona.mobile.data.TonaJsonMappers
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -160,7 +161,7 @@ internal object SyncWireMappers {
     private fun parseCachedNote(obj: JsonObject?): CachedNote? {
         if (obj == null) return null
         val path = obj.str("path").ifBlank { return null }
-        val localScope = obj.isLocalScope()
+        val localScope = obj.isLocalScope() || LocalScopeFilters.hasLocalNoteFrontmatter(obj.str("text"))
         if (localScope) {
             return CachedNote(
                 id = path,

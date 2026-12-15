@@ -42,6 +42,7 @@ import dev.tona.mobile.sync.SyncOperation
 import dev.tona.mobile.sync.SyncPushOpResult
 import dev.tona.mobile.sync.SyncPushResponse
 import dev.tona.mobile.sync.SyncTransport
+import dev.tona.mobile.sync.WorkspaceSnapshot
 import dev.tona.mobile.ui.notes.NoteDetailScreen
 import dev.tona.mobile.ui.settings.SettingsScreen
 import dev.tona.mobile.ui.theme.TonaAppTheme
@@ -119,8 +120,10 @@ class Audit1193UiHardeningTest {
         )
         val store = SessionStore(null, testPrefs("a1193_ui_f3_${System.nanoTime()}"), keystoreUnavailable = true)
         val conn = StaticConnectivityObserver(true)
+        val wsStore = OfflineWorkspaceStore(tempFolder.newFolder("a1193_ui_f3_ws"), coalesceDelayMs = 0L)
+        wsStore.save(WorkspaceSnapshot(syncCursor = 5L, syncEpoch = "ep-1193"))
         val engine = SyncEngine(
-            OfflineWorkspaceStore(tempFolder.newFolder("a1193_ui_f3_ws"), coalesceDelayMs = 0L),
+            wsStore,
             conn,
             ioDispatcher = Dispatchers.Unconfined,
         )

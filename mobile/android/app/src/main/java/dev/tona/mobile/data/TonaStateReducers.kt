@@ -187,6 +187,7 @@ internal object TonaStateReducers {
     fun evictChat(state: TonaUiState, chatId: String): TonaUiState = state.copy(
         chats = state.chats.filterNot { it.id == chatId },
         activeChatId = if (state.activeChatId == chatId) null else state.activeChatId,
+        canvasOpen = if (state.activeChatId == chatId) false else state.canvasOpen,
         searchHits = state.searchHits.filterNot { it.kind == "chat" && it.id == chatId },
     )
 
@@ -296,7 +297,7 @@ internal object TonaStateReducers {
         snap: dev.tona.mobile.sync.WorkspaceSnapshot,
         syncEngine: SyncEngine,
     ): TonaUiState {
-        val authoritative = snap.syncCursor > 0L || snap.lastSyncEpochMs > 0L
+        val authoritative = snap.syncCursor > 0L || snap.lastSyncEpochMs > 0L || snap.syncEpoch.isNotBlank()
         val evictedNotes = syncEngine.evictedNoteKeys()
         val todos = syncEngine.visibleTodos()
         val notes = syncEngine.visibleNotes()

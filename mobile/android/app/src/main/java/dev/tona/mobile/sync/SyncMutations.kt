@@ -55,12 +55,14 @@ internal object SyncMutations {
             refreshDocs = documents != null,
             refreshChats = chats != null,
         )
+        val nextConflicts = SyncQuarantineScrubber.scrubConflictNoticesForRefresh(cur, candidate, notes != null)
         val unchanged = nextTodos == cur.todos &&
             nextNotes == cur.notes &&
             nextDocs == cur.documents &&
             nextChats == cur.chats &&
-            nextQuarantined == cur.quarantinedOps
-        return if (unchanged) cur else candidate.copy(quarantinedOps = nextQuarantined)
+            nextQuarantined == cur.quarantinedOps &&
+            nextConflicts == cur.conflictNotices
+        return if (unchanged) cur else candidate.copy(quarantinedOps = nextQuarantined, conflictNotices = nextConflicts)
     }
 
     fun upsertTodo(
@@ -316,7 +318,10 @@ internal object SyncMutations {
                 outbox = outbox,
             )
         }
-        return candidate.copy(quarantinedOps = SyncPushReconcile.scrubQuarantinedForDelta(cur, delta, candidate))
+        return candidate.copy(
+            quarantinedOps = SyncPushReconcile.scrubQuarantinedForDelta(cur, delta, candidate),
+            conflictNotices = SyncQuarantineScrubber.scrubConflictNoticesForDelta(cur, delta, candidate),
+        )
     }
 
     fun toggleTodo(cur: WorkspaceSnapshot, id: String, now: Long): Pair<WorkspaceSnapshot, TodoItem?> {
