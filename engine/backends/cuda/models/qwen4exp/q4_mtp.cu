@@ -55,7 +55,7 @@ Q4MtpEngine::Q4MtpEngine(const Qwen4ExpModel& m, const Q4Weights& w, Q4Scratch& 
       max_ctx_(cfg.max_ctx),
       idx_raw_ring_cap_(kern::q4_mtp_idx_raw_ring_cap(static_cast<int>(h_.idx_block), backend::BMAX)),
       use_graphs_(cfg.use_graphs) {
-    q4_check_mtp_shapes(h_);
+    q4_check_mtp_shapes(h_, w_.mtp().n_expert, w_.mtp().n_used);
     q4_check_qsa_shapes(h_);
     kern::upload_quant_tables();
     init_head(st);

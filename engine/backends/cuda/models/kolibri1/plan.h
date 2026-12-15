@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 
 #include "backends/cuda/models/kolibri1/nvfp4_dev.h"
 #include "backends/cuda/plan.h"
@@ -15,6 +16,41 @@
 namespace tona::cuda::kolibri {
 
 constexpr size_t kKolibriScratchBytes = 384ull * 1024 * 1024;  // decode + batched prefill scratch + offload staging
+constexpr uint32_t kKolibriShapeHeadDim = 128;                 // kernels_sliding.h / kernels_sparse.h s_x[128]
+constexpr uint32_t kKolibriShapeMaxGqa = 12;                   // kernels_sliding.h 384-thread (12-warp) block
+constexpr uint32_t kKolibriShapeMaxExperts = 512;              // kernels_norm_moe.h 256 threads * 2 items/thread
+constexpr uint32_t kKolibriShapeMaxUsed = 32;                  // kernels_norm_moe.h top-k lane limit
+constexpr uint32_t kKolibriShapeMaxCells = 2560;               // kernels_sparse.h kKolibriMaxCells
+
+inline void kolibri_check_attn_shapes(const Kolibri1Hparams& h) {
+    if (h.n_layer == 0 || h.d == 0 || (h.d % 32) != 0)
+        throw std::runtime_error("CUDA kolibri1: n_layer and d (multiple of 32) must be positive");
+    if (h.head_dim != kKolibriShapeHeadDim) throw std::runtime_error("CUDA kolibri1: head_dim must be 128");
+    if (h.n_head == 0 || h.n_head_kv == 0 || (h.n_head % h.n_head_kv) != 0 ||
+        (h.n_head / h.n_head_kv) > kKolibriShapeMaxGqa)
+        throw std::runtime_error("CUDA kolibri1: invalid attention head counts");
+    if (h.window == 0 || h.pool_block == 0)
+        throw std::runtime_error("CUDA kolibri1: window and pool_block must be positive");
+    const uint64_t cells = static_cast<uint64_t>(h.index_topk) + Kolibri1Hparams::N_SINK + Kolibri1Hparams::N_RECENT;
+    if (cells > kKolibriShapeMaxCells)
+        throw std::runtime_error("CUDA kolibri1: sparse cell budget exceeds kernel limit 2560");
+}
+
+inline void kolibri_check_ffn_moe_shapes(const Kolibri1Hparams& h) {
+    if ((h.dense_ff % 32) != 0 || (h.n_dense > 0 && h.dense_ff == 0))
+        throw std::runtime_error("CUDA kolibri1: invalid dense_ff");
+    if (h.expert_ff == 0 || (h.expert_ff % 32) != 0 || h.shexp_ff == 0 || (h.shexp_ff % 32) != 0)
+        throw std::runtime_error("CUDA kolibri1: expert_ff and shexp_ff must be positive multiples of 32");
+    if (h.n_expert == 0 || h.n_expert > kKolibriShapeMaxExperts)
+        throw std::runtime_error("CUDA kolibri1: n_expert must be in [1, 512]");
+    if (h.n_expert_used == 0 || h.n_expert_used > kKolibriShapeMaxUsed || h.n_expert_used > h.n_expert)
+        throw std::runtime_error("CUDA kolibri1: n_expert_used must be in [1, min(32, n_expert)]");
+}
+
+inline void kolibri_check_shapes(const Kolibri1Hparams& h) {
+    kolibri_check_attn_shapes(h);
+    kolibri_check_ffn_moe_shapes(h);
+}
 
 struct KolibriSeqLayout {
     uint32_t n_window = 0;

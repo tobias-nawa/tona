@@ -93,7 +93,7 @@ void NhRunner::exec_moe_hit(int moe_idx, uint32_t l, int nb) {
 
 NhRunner::NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoeModel& m, int64_t max_ctx, int seqs)
     : dev_(dev), w_(w), h_(m.hp()), layout_(compute_nh_seq_layout(h_, m.layers())), max_ctx_(max_ctx) {
-    if (h_.n_expert_max > 512) throw std::runtime_error("CUDA nemotron_h_moe: n_expert > 512 is not supported");
+    nh_check_shapes(h_, w_.plan(), layout_);
     use_graphs_ = (env::integer("TONA_CUDA_GRAPH", 1) != 0);
     split_hits_ = (env::integer("TONA_CUDA_SPLIT_HITS", 1) != 0);
     lookahead_ = (env::integer("TONA_CUDA_LOOKAHEAD", 0) != 0);
