@@ -204,7 +204,17 @@ func (s *api) canvasUndelete(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, 1<<10) {
 		return
 	}
-	wgt, err := s.cfg.Canvas.Undelete(id, r.PathValue("widget"), canvas.You)
+	widgetID := r.PathValue("widget")
+	cur, err := s.cfg.Canvas.GetAny(id, widgetID)
+	if err != nil {
+		canvasError(w, err)
+		return
+	}
+	if !s.canvasContentAllowed(id, cur.Content) {
+		writeError(w, http.StatusForbidden, "source_restricted", "This source is restricted to another chat.")
+		return
+	}
+	wgt, err := s.cfg.Canvas.Undelete(id, widgetID, canvas.You)
 	if err != nil {
 		canvasError(w, err)
 		return
@@ -234,7 +244,17 @@ func (s *api) canvasRestore(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, 1<<10) {
 		return
 	}
-	wgt, err := s.cfg.Canvas.Restore(id, r.PathValue("widget"), canvas.You, body.Version)
+	widgetID := r.PathValue("widget")
+	ver, err := s.cfg.Canvas.GetVersion(id, widgetID, body.Version)
+	if err != nil {
+		canvasError(w, err)
+		return
+	}
+	if !s.canvasContentAllowed(id, ver.Content) {
+		writeError(w, http.StatusForbidden, "source_restricted", "This source is restricted to another chat.")
+		return
+	}
+	wgt, err := s.cfg.Canvas.Restore(id, widgetID, canvas.You, body.Version)
 	if err != nil {
 		canvasError(w, err)
 		return
