@@ -156,6 +156,54 @@ void test_bypass_slot_evictions_sync() {
         "handles null host_row safely");
 }
 
+void test_mega_route_shape_checks() {
+    using tona::gpu::kMegaRouteMaxExperts;
+    using tona::gpu::kMegaRouteMaxK;
+    using tona::gpu::mega_route_shape_ok;
+
+    constexpr int kBmax = 8, kUmax = 128;
+    check(kMegaRouteMaxExperts == 512 && kMegaRouteMaxK == 16, "route limits match RouteLds layout");
+    // Valid shapes: E < 32, unaligned E, and maximum RouteLds bounds
+    check(mega_route_shape_ok(1, 1, kBmax, kUmax), "accepts E=1 K=1");
+    check(mega_route_shape_ok(16, 4, kBmax, kUmax), "accepts E<32");
+    check(mega_route_shape_ok(40, 8, kBmax, kUmax), "accepts unaligned E%32!=0");
+    check(mega_route_shape_ok(256, 8, kBmax, kUmax), "accepts stock 256/8");
+    check(mega_route_shape_ok(512, 16, kBmax, kUmax), "accepts max E=512 K=16");
+    // Invalid shapes that previously slipped past the stale SM_FLOATS formula or would overflow RouteLds
+    check(!mega_route_shape_ok(0, 1, kBmax, kUmax), "rejects E=0");
+    check(!mega_route_shape_ok(513, 8, kBmax, kUmax), "rejects E>512 (u_of LDS overflow)");
+    check(!mega_route_shape_ok(1024, 8, kBmax, kUmax), "rejects E=1024");
+    check(!mega_route_shape_ok(64, 0, kBmax, kUmax), "rejects K=0");
+    check(!mega_route_shape_ok(64, 17, kBmax, kUmax), "rejects K>16 (top/tw LDS overflow)");
+    check(!mega_route_shape_ok(4, 8, kBmax, kUmax), "rejects K>E");
+    check(!mega_route_shape_ok(64, 9, kBmax, 64), "rejects K*BMAX>UMAX");
+}
+
+void test_dring_snap_policy() {
+    using tona::gpu::dring_load_action;
+    using tona::gpu::dring_stash_bytes;
+    using tona::gpu::DringLoadAction;
+
+    constexpr size_t kRingBytes = 4096;
+    // Backend without a drafter ring never copies or zeros dring buffers
+    check(dring_load_action(false, false, false) == DringLoadAction::None, "no dring bufs: none");
+    check(dring_load_action(false, true, true) == DringLoadAction::None, "no dring bufs ignores flags");
+    check(dring_stash_bytes(false, false, 0) == 0u, "no dring bufs stashes 0 bytes");
+
+    // Backend with a drafter ring before any save_state (snap_dring_ unallocated): zero VRAM, stash 0
+    check(dring_load_action(true, false, false) == DringLoadAction::ZeroVram, "unallocated snap zeroes VRAM");
+    check(dring_stash_bytes(false, false, kRingBytes) == 0u, "unallocated snap stashes 0");
+
+    // After save_state() or unstash() with non-empty dring: restore from snap and export dring_bytes
+    check(dring_load_action(true, true, true) == DringLoadAction::RestoreFromSnap, "valid snap restores H2D");
+    check(dring_stash_bytes(true, true, kRingBytes) == kRingBytes, "valid snap exports ring bytes");
+
+    // Cross-session stale snap_dring_ (allocated from prior session, invalidated by reset or empty-dring unstash):
+    // must zero VRAM and export 0 bytes instead of leaking stale drafter ring data.
+    check(dring_load_action(true, false, true) == DringLoadAction::ZeroVram, "stale allocated snap zeroes VRAM");
+    check(dring_stash_bytes(false, true, kRingBytes) == 0u, "stale allocated snap exports 0 bytes");
+}
+
 }  // namespace
 
 int main() {
@@ -164,6 +212,8 @@ int main() {
     test_kolibri_pool_mask_layout();
     test_pass_has_mrope_delta();
     test_bypass_slot_evictions_sync();
+    test_mega_route_shape_checks();
+    test_dring_snap_policy();
     std::printf("test_mega_invariants: %s\n", fails ? "FAILED" : "ok");
     return fails ? 1 : 0;
 }

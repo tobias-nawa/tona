@@ -430,6 +430,7 @@ void Mega::recover() {
     seq_ += 64;  // do not reuse the sequence numbers of the aborted pass
     awaiting_commit_ = false;
     snap_valid_ = false;
+    snap_dring_valid_ = false;
     slot_map_dirty_ = true;
     reset();
 }

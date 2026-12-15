@@ -348,6 +348,7 @@ private:
     std::vector<std::pair<void*, size_t>> state_bufs_;
     std::vector<std::pair<void*, size_t>> dring_bufs_;  // KV ring of the drafter (K and V per layer)
     uint8_t* snap_dring_ = nullptr;  // pinned: drafter ring of the restore point (in VRAM it cost ~1.5 expert slots)
+    bool snap_dring_valid_ = false;
     std::vector<uint8_t*> kv_hptr_;  // KV per QSA layer, host pointer (empty: KV in VRAM)
     uint8_t* snap_ = nullptr;
     bool snap_valid_ = false;
@@ -398,7 +399,7 @@ private:
     void mtp_multi_check(const int* slots, const int32_t* toks, int k, const int64_t* pos, const MtpPick* out);
     std::vector<std::pair<uint8_t*, float*>> qsa_bufs() const;
     size_t kv_vram_bytes(size_t i, size_t n, int64_t pos) const;  // of buffer i of n: bytes of pos rows in VRAM
-    void ensure_snap_dring(size_t bytes), save_drafter_ring();
+    void ensure_snap_dring(size_t bytes), save_drafter_ring(), load_drafter_ring();
     bool restore_state(const HostSnap& s);
 
     uint8_t* staging_ = nullptr;

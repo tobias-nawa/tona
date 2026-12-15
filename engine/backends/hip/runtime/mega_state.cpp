@@ -90,6 +90,19 @@ void Mega::save_drafter_ring() {
     }
 }
 
+void Mega::load_drafter_ring() {
+    const DringLoadAction da = dring_load_action(!dring_bufs_.empty(), snap_dring_valid_, snap_dring_ != nullptr);
+    if (da == DringLoadAction::RestoreFromSnap) {
+        size_t db = 0;
+        for (const auto& [p, bytes] : dring_bufs_) {
+            HIPCHECK(hipMemcpyAsync(p, snap_dring_ + db, bytes, hipMemcpyHostToDevice, nullptr));
+            db += bytes;
+        }
+    } else if (da == DringLoadAction::ZeroVram) {
+        for (const auto& [p, bytes] : dring_bufs_) HIPCHECK(hipMemsetAsync(p, 0, bytes, nullptr));
+    }
+}
+
 void Mega::save_state() {
     if (awaiting_commit_) throw std::runtime_error("gpu::Mega: save_state before commit");
     size_t off = 0;
@@ -98,12 +111,14 @@ void Mega::save_state() {
         off += bytes;
     }
     // Drafter ring: the generation after the restore point overwrites places that the window there still needs
+    snap_dring_valid_ = false;
     if (!dring_bufs_.empty()) save_drafter_ring();
     beat("save-state", -1);
     HIPCHECK(hipStreamSynchronize(nullptr));
     snap_pos_ = pos_, snap_tokens_ = tokens_, snap_commit_ = pending_commit_, snap_parity_ = parity_;
     rope_.snap_delta = rope_.delta;
     mtrk_.on_save();
+    snap_dring_valid_ = !dring_bufs_.empty();
     snap_valid_ = true;
 }
 
@@ -115,13 +130,7 @@ void Mega::load_state() {
         HIPCHECK(hipMemcpyAsync(p, snap_ + off, bytes, hipMemcpyDefault, nullptr));
         off += bytes;
     }
-    if (snap_dring_) {
-        size_t db = 0;
-        for (const auto& [p, bytes] : dring_bufs_) {
-            HIPCHECK(hipMemcpyAsync(p, snap_dring_ + db, bytes, hipMemcpyHostToDevice, nullptr));
-            db += bytes;
-        }
-    }
+    load_drafter_ring();
     beat("load-state", -1);
     if (!GuardedCopy::get().wait_idle({nullptr}, backend::chunk_deadline_s(state_bytes()), nullptr))
         throw backend::CopyStalled("gpu::Mega: load_state stalled");
@@ -170,9 +179,8 @@ void Mega::stash(HostSnap& s) const {
         s = HostSnap{};
         throw;
     }
-    size_t db = 0;
-    for (const auto& [p, bytes] : dring_bufs_) db += bytes;
-    if (snap_dring_)
+    const size_t db = dring_stash_bytes(snap_dring_valid_, snap_dring_ != nullptr, dring_bytes());
+    if (db > 0)
         s.dring.assign(snap_dring_, snap_dring_ + db);
     else
         s.dring.clear();
@@ -181,7 +189,7 @@ void Mega::stash(HostSnap& s) const {
 
 size_t Mega::stash_bytes() const {
     if (!snap_valid_) return 0;
-    size_t b = state_bytes() + (snap_dring_ ? dring_bytes() : 0);
+    const size_t b = state_bytes() + dring_stash_bytes(snap_dring_valid_, snap_dring_ != nullptr, dring_bytes());
     const size_t kvb = (size_t)snap_pos_ * kv_row_, poolb = pool_bytes_of(h_, snap_pos_);
     return backend::snap_total_bytes(b, qsa_bufs().size() * kvb, qsa_bufs().size() * poolb);
 }
@@ -228,6 +236,7 @@ void Mega::unstash(const HostSnap& s) {
     if (!snap_fits(s)) throw std::runtime_error("gpu::Mega: unstash with foreign sizes");
     GuardedCopy& gc = GuardedCopy::get();
     snap_valid_ = false;
+    snap_dring_valid_ = false;
     if (!gc.wait_idle({nullptr, pre_st_, pf_cs_}, backend::STREAM_IDLE_S, nullptr))
         throw backend::CopyStalled("gpu::Mega: unstash stalled");
     ensure_kv_capacity(cur_slot_, s.pos);
@@ -235,6 +244,7 @@ void Mega::unstash(const HostSnap& s) {
     if (!s.dring.empty()) {
         ensure_snap_dring(s.dring.size());
         std::memcpy(snap_dring_, s.dring.data(), s.dring.size());  // load_state writes it into VRAM
+        snap_dring_valid_ = true;
     }
     snap_tokens_ = s.tokens, snap_pos_ = s.pos, snap_commit_ = s.commit, snap_parity_ = s.parity;
     rope_.snap_delta = s.rope_delta;
@@ -271,6 +281,7 @@ bool Mega::set_image_rows(const backend::ImageRows* rows) {
 void Mega::reset() {
     HIPCHECK(hipDeviceSynchronize());
     for (const auto& [p, bytes] : state_bufs_) HIPCHECK(hipMemset(p, 0, bytes));
+    for (const auto& [p, bytes] : dring_bufs_) HIPCHECK(hipMemset(p, 0, bytes));
     pos_ = 0;
     rope_.delta = 0;
     tokens_.clear();
@@ -281,6 +292,7 @@ void Mega::reset() {
     mtrk_.on_reset();
     trunk_ok_ = false;
     snap_valid_ = false;
+    snap_dring_valid_ = false;
     snap_tokens_.clear();
     stats_.nan_reported = false;  // one warning per request
     shrink_slot_kv(cur_slot_);

@@ -5,6 +5,7 @@
 // -> its own head mixer -> LM head of the target. Intermediate buffers are those of the target (the programs run one
 // after the other), the residual streams are its own.
 #include <algorithm>
+#include <stdexcept>
 #include <string_view>
 
 #include "backends/hip/kernels/matvec/matvec_dev.h"
@@ -113,6 +114,8 @@ void Qwen4ExpProgram::mtp_attention(const Layer& S, const MtpHead& M) {
 void Qwen4ExpProgram::mtp_moe(const Layer& S) {
     const int d = dm_.d, ff = dm_.ff;
     const MtpHead& M = *g_.mtp_;
+    if (!mega_route_shape_ok(M.n_expert, M.n_used, BMAX, UMAX))
+        throw std::runtime_error("gpu::Mega: the MTP experts do not fit UMAX or the LDS of the routing");
     pb_.mv_begin();
     pb_.addw(*S.router, g_.upload(*S.router), b_.mixed, &b_.qmix, mtp_router_);
     pb_.mv_end("mtp.router");

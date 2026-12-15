@@ -217,7 +217,7 @@ struct Route {
     int nan_total;
 };
 
-Route run_route(const std::vector<float>& logits, int nb, bool all) {
+Route run_route(const std::vector<float>& logits, int nb, bool all, int e = E, int k = K) {
     DeviceBuffer d_lg(logits.size() * 4), d_flags(kB * 4), d_P(sizeof(g::MegaParams));
     CHECK(hipMemcpy(d_lg.get(), logits.data(), logits.size() * 4, hipMemcpyHostToDevice));
     CHECK(hipMemset(d_flags.get(), 0x7f, kB * 4));  // stale counts must be overwritten
@@ -225,7 +225,7 @@ Route run_route(const std::vector<float>& logits, int nb, bool all) {
     P.nseq = all ? nb : 0;
     CHECK(hipMemcpy(d_P.get(), &P, sizeof P, hipMemcpyHostToDevice));
     g::MegaOp op;
-    op.i[0] = E, op.i[1] = K;
+    op.i[0] = e, op.i[1] = k;
     op.p[0] = d_lg.get(), op.p[1] = d_flags.get();
     k_route<<<1, g::THREADS>>>(op, d_P.get<g::MegaParams>(), nb);
     CHECK(hipDeviceSynchronize());
@@ -240,10 +240,10 @@ Route run_route(const std::vector<float>& logits, int nb, bool all) {
     return r;
 }
 
-bool route_valid(const Route& r) {
+bool route_valid(const Route& r, int e = E) {
     if (r.n_u < 1 || r.n_u > g::MEGA_UMAX) return false;
     for (int u = 0; u < r.n_u; u++)
-        if (r.slot[u] < 0 || r.slot[u] >= E) return false;
+        if (r.slot[u] < 0 || r.slot[u] >= e) return false;
     return true;
 }
 
@@ -299,6 +299,38 @@ void test_route_bad_rows() {
     EXPECT(route_valid(r) && r.nan_total == E);
 }
 
+void check_route_case(int e, int k) {
+    std::vector<float> v = normal_row(e, static_cast<uint32_t>(100 + e));
+    // Put the highest logits in the tail so dropping E % 32 experts fails immediately.
+    for (int i = 0; i < k; i++) v[static_cast<size_t>(e - 1 - i)] = 20.0f + static_cast<float>(i);
+    const Route r = run_route(v, 1, false, e, k);
+    std::vector<int> idx(static_cast<size_t>(e));
+    std::iota(idx.begin(), idx.end(), 0);
+    std::sort(idx.begin(), idx.end(), [&](int a, int b) { return v[a] > v[b]; });
+    const std::set<int> want(idx.begin(), idx.begin() + k), got(r.slot, r.slot + r.n_u);
+    double wsum = 0;
+    bool finite = true;
+    for (int u = 0; u < r.n_u; u++) {
+        finite = finite && std::isfinite(r.ew[u]) && r.ew[u] >= 0.0f;
+        wsum += r.ew[u];
+    }
+    EXPECT(route_valid(r, e) && r.n_u == k && want == got);
+    EXPECT(finite && std::fabs(wsum - 1.0) < 1e-5 && r.nan_total == 0);
+}
+
+void test_route_small_and_unaligned_e() {
+    struct RouteCase {
+        int e, k;
+    };
+    for (const RouteCase c :
+         {RouteCase{8, 2}, RouteCase{16, 4}, RouteCase{31, 4}, RouteCase{40, 6}, RouteCase{512, 16}})
+        check_route_case(c.e, c.k);
+    const Route nan16 = run_route(std::vector<float>(16, std::nanf("")), 1, false, 16, 4);
+    bool finite = true;
+    for (int u = 0; u < nan16.n_u; u++) finite = finite && std::isfinite(nan16.ew[u]);
+    EXPECT(route_valid(nan16, 16) && nan16.n_u == 4 && finite && nan16.nan_total == 16);
+}
+
 // the copy of the router logits into the mailbox (op_host_wait)
 
 __global__ void __launch_bounds__(g::THREADS) k_copy(const float* src, float* dst, int nb, int E, int* nan_total) {
@@ -343,6 +375,7 @@ int main() {
     test_pick_inf();
     test_route_finite_and_one_nan();
     test_route_bad_rows();
+    test_route_small_and_unaligned_e();
     std::printf("test_gpu_mtp_nan: %s\n", fails ? "FAILED" : "ok");
     return fails ? 1 : 0;
 }

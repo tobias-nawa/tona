@@ -31,36 +31,45 @@ __device__ __noinline__ void op_act_quant(const MegaOp& op, const Ctx& c) {
 struct RouteLds {
     int* top;      // [BMAX][16]
     float* tw;     // [BMAX][16]
-    int* u_of;     // E
+    int* u_of;     // E (<= 512)
     int* slot;     // UMAX
     uint32_t* um;  // UMAX
     float* ew;     // BMAX * UMAX
 };
+static_assert(BMAX * kMegaRouteMaxK * 2 <= 256, "RouteLds top/tw must fit before u_of");
+static_assert(256 + kMegaRouteMaxExperts <= 768, "RouteLds u_of must fit before slot");
+static_assert(768 + 2 * UMAX <= 1024, "RouteLds slot/um must fit before ew");
 static_assert(1024 + BMAX * UMAX <= SM_FLOATS, "op_route must fit in sm");
 
-// Softmax and top-k of the logits r of one token (E <= 512, E/32 values per lane in registers); ties go to the smaller
-// index, the weights are renormalized later
+// Softmax and top-k of the logits r of one token (1 <= E <= 512, up to 16 values per lane in registers); ties go to
+// the smaller index, the weights are renormalized later
 constexpr int ROUTE_PER = 16;  // E <= 512
+static_assert(ROUTE_PER * WAVE == kMegaRouteMaxExperts, "route_softmax register width must match kMegaRouteMaxExperts");
 
 // Softmax of the logits r over E values spread over the lanes (j-th value of lane l at j * WAVE + l); unused slots
 // get -1. Returns the sum of the exponentials. The logits are clamped (NaN = -FLT_MAX, +-inf = +-FLT_MAX): every
 // exponential is a number between 0 and 1, the sum is at least 1, and a row of NaN selects the experts 0 ... K - 1
 // instead of an index outside the experts. nan_n: NaN logits of this lane.
 __device__ __forceinline__ float route_softmax(float (&v)[ROUTE_PER], const float* r, int E, int lane, int& nan_n) {
-    const int per = E / WAVE;
     float mx = -INFINITY;
     nan_n = 0;
 #pragma unroll
     for (int j = 0; j < ROUTE_PER; j++) {
-        const float raw = j < per ? r[j * WAVE + lane] : -INFINITY;
+        const int idx = j * WAVE + lane;
+        const bool ok = idx < E;
+        const float raw = ok ? r[idx] : -INFINITY;
         nan_n += raw != raw;
-        v[j] = j < per ? logit_clamp(raw) : raw;
+        v[j] = ok ? logit_clamp(raw) : raw;
         mx = fmaxf(mx, v[j]);
     }
     mx = wave_max(mx);
     float s = 0;
 #pragma unroll
-    for (int j = 0; j < ROUTE_PER; j++) v[j] = j < per ? expf(v[j] - mx) : -1.0f, s += j < per ? v[j] : 0.0f;
+    for (int j = 0; j < ROUTE_PER; j++) {
+        const bool ok = j * WAVE + lane < E;
+        v[j] = ok ? expf(v[j] - mx) : -1.0f;
+        s += ok ? v[j] : 0.0f;
+    }
     return wave_sum(s);
 }
 
