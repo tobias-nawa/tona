@@ -250,6 +250,8 @@ data class CachedChat(
     val messages: List<CachedChatMessage> = emptyList(),
     val deleted: Boolean = false,
     @SerialName("messages_loaded") val messagesLoaded: Boolean = messages.isNotEmpty(),
+    @SerialName("updated_at") val updatedAt: String = "",
+    @SerialName("detail_invalidated") val detailInvalidated: Boolean = false,
 ) {
     fun toChatThread(): ChatThread = ChatThread(
         id = id,
@@ -260,6 +262,7 @@ data class CachedChat(
         widgets = emptyList(),
         // Offline cache omits citations, paragraphs, and canvas widgets; only live getChat responses are authoritative.
         messagesLoaded = false,
+        updatedAt = updatedAt,
     )
 
     companion object {
@@ -270,6 +273,7 @@ data class CachedChat(
             updated = chat.updated,
             messages = chat.messages.map { CachedChatMessage(it.id, it.role, it.text) },
             messagesLoaded = chat.messagesLoaded,
+            updatedAt = chat.updatedAt,
         )
     }
 }
@@ -297,6 +301,7 @@ data class WorkspaceSnapshot(
     @SerialName("quarantined_ops") val quarantinedOps: List<QuarantinedSyncOp> = emptyList(),
     @SerialName("pending_uploads") val pendingUploads: List<PendingUpload> = emptyList(),
     @SerialName("last_sync_epoch_ms") val lastSyncEpochMs: Long = 0L,
+    @SerialName("needs_reset_pull") val needsResetPull: Boolean = false,
 )
 
 internal data class NoteSaveRequest(
