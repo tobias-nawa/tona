@@ -151,7 +151,11 @@ public final class SyncCoordinator: ObservableObject {
             return false
         }
         let prevSyncDate = await offlineStore.lastSyncDate()
+        let prevPullGen = await syncEngine.currentPullGeneration()
         let snap = await syncEngine.syncNow(waitIfInFlight: true)
+        if snap.pullGeneration != prevPullGen {
+            return true
+        }
         guard let lastSync = snap.lastSyncDate else {
             return false
         }
@@ -180,6 +184,7 @@ public final class SyncCoordinator: ObservableObject {
             ShareUploadPolicy.saveManualOffline(offline)
         }
         let prevSyncDate = await offlineStore.lastSyncDate()
+        let prevPullGen = await syncEngine.currentPullGeneration()
         await syncEngine.setManualOffline(offline)
         let online = await syncEngine.isOnline
         var syncedAuthoritative = false
@@ -190,7 +195,10 @@ public final class SyncCoordinator: ObservableObject {
                 await checkServerCompatibility(client: client, isDemoMode: isDemoMode)
                 if isSyncV1Supported {
                     let snap = await syncEngine.snapshot()
-                    if let lastSync = snap.lastSyncDate, snap.syncState == .synced || lastSync != prevSyncDate {
+                    let pullAdvanced = snap.pullGeneration != prevPullGen
+                    let dateAdvanced = snap.lastSyncDate != nil
+                        && (snap.syncState == .synced || snap.lastSyncDate != prevSyncDate)
+                    if pullAdvanced || dateAdvanced {
                         syncedAuthoritative = true
                     } else {
                         syncedAuthoritative = await runAuthoritativeSyncIfSupported(online: online, isDemoMode: isDemoMode)

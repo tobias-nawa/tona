@@ -22,7 +22,7 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 
     public var isLocalScope: Bool {
-        scope?.lowercased() == "local"
+        scope?.lowercased() == "local" || NotePage.hasLocalFrontmatter(text)
     }
 
     public var rev: String {
@@ -87,9 +87,10 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.name = try container.decodeIfPresent(String.self, forKey: .name)
             ?? (self.path.split(separator: "/").last.map(String.init) ?? self.path)
         let decodedScope = try container.decodeIfPresent(String.self, forKey: .scope)
-        self.scope = decodedScope
-        let isLocal = decodedScope?.lowercased() == "local"
-        self.text = isLocal ? "" : (try container.decodeIfPresent(String.self, forKey: .text) ?? "")
+        let decodedText = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
+        let isLocal = decodedScope?.lowercased() == "local" || NotePage.hasLocalFrontmatter(decodedText)
+        self.scope = isLocal ? "local" : decodedScope
+        self.text = isLocal ? "" : decodedText
 
         let explicitSyncRev = try? container.decodeIfPresent(Int64.self, forKey: .syncRev)
         let explicitContentRev = try? container.decodeIfPresent(String.self, forKey: .contentRev)
@@ -277,6 +278,7 @@ public struct SyncSnapshot: Equatable, Sendable {
     public let syncState: SyncStatusState
     public let conflictNotices: [NoteConflictNotice]
     public let pendingNotePaths: Set<String>
+    public let pullGeneration: UInt64
 
     public init(
         isOnline: Bool = true,
@@ -290,7 +292,8 @@ public struct SyncSnapshot: Equatable, Sendable {
         lastSyncDate: Date? = nil,
         syncState: SyncStatusState = .synced,
         conflictNotices: [NoteConflictNotice] = [],
-        pendingNotePaths: Set<String> = []
+        pendingNotePaths: Set<String> = [],
+        pullGeneration: UInt64 = 0
     ) {
         self.isOnline = isOnline
         self.pendingCount = pendingCount
@@ -304,12 +307,14 @@ public struct SyncSnapshot: Equatable, Sendable {
         self.syncState = syncState
         self.conflictNotices = conflictNotices
         self.pendingNotePaths = pendingNotePaths
+        self.pullGeneration = pullGeneration
     }
 
     public static func shouldReloadWorkspace(from previous: SyncSnapshot, to current: SyncSnapshot) -> Bool {
+        let pullChanged = current.pullGeneration != previous.pullGeneration
         let syncDateChanged = current.lastSyncDate != nil && current.lastSyncDate != previous.lastSyncDate
         let uploadsDrained = current.pendingUploadsCount < previous.pendingUploadsCount
-        return syncDateChanged || uploadsDrained
+        return pullChanged || syncDateChanged || uploadsDrained
     }
 }
 

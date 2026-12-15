@@ -310,6 +310,9 @@ extension OfflineWorkspaceStore {
         // Replace cached entities on backup restore while preserving pending outbox and uploads.
         let pendingTodoIDs = Set(state.outbox.filter { $0.kind != .noteSave }.map(\.entityID))
         let pendingNotePaths = Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID))
+        let epochChanged = hasEpochChanged(incomingEpoch: delta.epoch)
+        let keepPendingTodoUpsert = state.needsResetPull && !epochChanged
+        let evictedTodoIDs = Set(delta.todos.filter { $0.isDeleted || $0.isLocalScope }.map(\.id))
 
         let pendingTodos = state.todos.filter { pendingTodoIDs.contains($0.id) && !$0.isLocalScope }
         state.todos = SyncMerge.assignMissingSortKeys(Self.deduplicateKeepingLatest(pendingTodos))
@@ -330,6 +333,11 @@ extension OfflineWorkspaceStore {
         for droppedPath in previousNotePaths.subtracting(state.notes.keys) {
             evictNoteArtifacts(path: droppedPath)
         }
+        pruneResetOrphanedDiagnostics(
+            pendingTodoIDs: pendingTodoIDs,
+            evictedTodoIDs: evictedTodoIDs,
+            keepPendingTodoUpsert: keepPendingTodoUpsert
+        )
 
         state.documents = Self.deduplicateKeepingLatest(
             delta.documents.filter { !$0.isDeleted && !$0.isLocalScope }
@@ -342,6 +350,41 @@ extension OfflineWorkspaceStore {
         state.syncCursor = delta.cursor
         state.syncEpoch = delta.epoch
         state.needsResetPull = false
+    }
+
+    private func hasEpochChanged(incomingEpoch: String?) -> Bool {
+        guard let incoming = incomingEpoch, !incoming.isEmpty,
+              let local = state.syncEpoch, !local.isEmpty else {
+            return false
+        }
+        return incoming != local
+    }
+
+    private func pruneResetOrphanedDiagnostics(
+        pendingTodoIDs: Set<String>,
+        evictedTodoIDs: Set<String>,
+        keepPendingTodoUpsert: Bool
+    ) {
+        let survivingTodoIDs = Set(
+            state.todos.filter { !$0.isDeleted && !$0.isLocalScope }.map(\.id)
+        ).union(pendingTodoIDs)
+        let survivingNotePaths = Set(state.notes.keys.map { NotePage.stripLineFragment($0) })
+
+        state.rejectedOps.removeAll { op in
+            if op.kind == .noteSave {
+                return !survivingNotePaths.contains(NotePage.stripLineFragment(op.entityID))
+            }
+            if evictedTodoIDs.contains(op.entityID) {
+                return true
+            }
+            if survivingTodoIDs.contains(op.entityID) {
+                return false
+            }
+            return !(op.kind == .todoUpsert && keepPendingTodoUpsert)
+        }
+        state.conflictNotices.removeAll { notice in
+            !survivingNotePaths.contains(NotePage.stripLineFragment(notice.originalPath))
+        }
     }
 
     private func applyIncrementalDelta(_ delta: SyncPullResponse) {

@@ -204,7 +204,10 @@ extension TonaHTTPClient {
     }
 
     public func getNoteVersionText(path: String, versionID: String) async throws -> String {
-        struct VersionTextResp: Decodable { let text: String }
+        struct VersionTextResp: Decodable {
+            let text: String
+            let scope: String?
+        }
         let req = makeRequest(
             path: "/api/notes/version",
             method: "GET",
@@ -214,6 +217,13 @@ extension TonaHTTPClient {
             ]
         )
         let resp: VersionTextResp = try await sendJSON(req)
+        if resp.scope?.lowercased() == "local" || NotePage.hasLocalFrontmatter(resp.text) {
+            throw TonaAPIError(
+                statusCode: 403,
+                code: "local_scope",
+                message: L10n.t("error.api.httpStatus", language: L10n.systemDefault(), args: ["code": "403"])
+            )
+        }
         return resp.text
     }
 

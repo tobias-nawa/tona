@@ -174,13 +174,15 @@ public struct NoteDetailView: View {
                         let expectedPath = activePath
                         versionPreviewTask?.cancel()
                         versionPreviewTask = Task {
-                            if let text = await workspaceVM.fetchNoteVersionText(
+                            let text = await workspaceVM.fetchNoteVersionText(
                                 path: expectedPath, versionID: selected.id, isOnline: appState.isHostReachable
-                            ) {
+                            )
+                            guard !Task.isCancelled, isCurrent(generation, path: expectedPath) else { return }
+                            if let text {
+                                if !isEditing && showHistory && Int(versionIndex.rounded()) == expectedIndex { bodyText = text }
+                            } else if await appState.offlineStore.cachedNote(path: expectedPath) == nil {
                                 guard !Task.isCancelled, isCurrent(generation, path: expectedPath) else { return }
-                                if !isEditing && showHistory && Int(versionIndex.rounded()) == expectedIndex {
-                                    bodyText = text
-                                }
+                                dismissUnavailableNote()
                             }
                         }
                     }
