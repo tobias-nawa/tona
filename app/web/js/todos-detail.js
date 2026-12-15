@@ -358,3 +358,66 @@ export class TodoDetail {
     await streamTodoAsk((onEv) => todosApi.ask(todoId, { content: q, history }, ac.signal, onEv), ac.signal, entry, coalescer);
   }
 }
+
+function buildTodoRowSub(t, view) {
+  const meta = [];
+  if (t.source_label) meta.push(t.source_label);
+  const dupList = t.source_label && t.list_name && t.source_label.toLowerCase().includes(t.list_name.toLowerCase());
+  if (!view.startsWith("list:") && t.list_name && !dupList) meta.push(t.list_name);
+  if (!meta.length) return null;
+  const sub = document.createElement("span");
+  sub.className = "todo-sub";
+  meta.forEach((part, idx) => {
+    if (idx > 0) {
+      const dot = document.createElement("span");
+      dot.className = "todo-meta-dot";
+      dot.setAttribute("aria-hidden", "true");
+      dot.textContent = "\u00b7";
+      sub.append(dot);
+    }
+    const span = document.createElement("span");
+    span.textContent = part;
+    sub.append(span);
+  });
+  return sub;
+}
+
+export function buildTodoRow(t, opts) {
+  const { selectedId, view, hideDue, onSelect, onToggle } = opts;
+  const isSelected = t.id === selectedId;
+  const li = document.createElement("li");
+  li.className = `todo-row${t.done ? " is-done" : ""}`;
+  li.dataset.todoId = t.id;
+  li.setAttribute("aria-current", isSelected ? "true" : "false");
+  li.addEventListener("click", () => onSelect(t.id));
+  const chk = document.createElement("button");
+  chk.type = "button";
+  chk.className = "todo-chk";
+  chk.setAttribute("role", "checkbox");
+  chk.setAttribute("aria-checked", String(Boolean(t.done)));
+  chk.setAttribute("aria-label", tr(t.done ? "todos.reopen_task_aria" : "todos.complete_task_aria"));
+  if (t.done) chk.append(makeCheckSvg());
+  chk.addEventListener("click", (ev) => { ev.stopPropagation(); onToggle(t); });
+  const main = document.createElement("button");
+  main.type = "button";
+  main.className = "todo-main";
+  main.setAttribute("aria-expanded", String(isSelected));
+  main.addEventListener("click", (ev) => { ev.stopPropagation(); onSelect(t.id); });
+  const top = document.createElement("span");
+  top.className = "todo-top";
+  const title = document.createElement("span");
+  title.className = "todo-title";
+  title.textContent = t.title;
+  top.append(title);
+  if (t.due_label && !hideDue) {
+    const due = document.createElement("span");
+    due.className = `todo-due${t.due_bucket === "overdue" ? " is-overdue" : ""}`;
+    due.textContent = t.due_label;
+    top.append(due);
+  }
+  main.append(top);
+  const sub = buildTodoRowSub(t, view);
+  if (sub) main.append(sub);
+  li.append(chk, main);
+  return li;
+}

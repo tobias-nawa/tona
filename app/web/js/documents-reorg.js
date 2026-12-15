@@ -113,13 +113,14 @@ export class DocumentsReorg {
     const seq = ++this.seq;
     this.loading = true;
     this.setBusy(true);
+    this.cb.onNotice("");
     try {
       const res = await docsApi.reorgApply(this.proposal.moves || [], this.proposal.preferences || "");
       if (seq !== this.seq) return;
       this.cb.onApplied(res);
     } catch (err) {
       if (seq !== this.seq) return;
-      this.cb.onNotice(err?.message);
+      this.cb.onNotice(err?.message || String(err));
     } finally {
       if (seq === this.seq) {
         this.loading = false;
