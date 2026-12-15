@@ -238,7 +238,9 @@ class TonaClient(
                 }
             }
             parser.flush()?.let { accumulator.accept(it) }
-            accumulator.finish()
+            val text = accumulator.finish()
+            if (accumulator.localScopeDropped) throw LocalScopeReplyExcludedException(chatId)
+            text
         }
     }
 

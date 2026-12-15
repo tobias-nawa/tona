@@ -7,6 +7,7 @@ import androidx.annotation.StringRes
 import dev.tona.mobile.R
 import java.net.InetAddress
 import java.net.URI
+import java.util.Locale
 
 data class ParsedPairingUrl(
     val baseUrl: String,
@@ -47,6 +48,8 @@ object PairingUrl {
     // RFC 4193 ULA (fc00::/7) and RFC 4291 link-local (fe80::/10) require a full 4-hex-digit first group.
     private val IPV6_ULA = Regex("^f[cd][0-9a-f]{2}:[0-9a-f:]+$")
     private val IPV6_LINK_LOCAL = Regex("^fe[89ab][0-9a-f]:[0-9a-f:]+$")
+    // RFC 6874 unreserved characters allowed in an IPv6 scope zone identifier.
+    private val IPV6_ZONE_ID = Regex("^[a-z0-9._~-]+$")
 
     fun parse(rawInput: String, requireToken: Boolean = false): PairingParseResult {
         val trimmed = rawInput.trim()
@@ -91,16 +94,37 @@ object PairingUrl {
     }
 
     fun isPrivateLanHost(rawHost: String): Boolean {
-        val cleaned = rawHost.trim().lowercase().trim('[', ']').substringBefore('%').trimEnd('.')
-        if (cleaned == "localhost" || cleaned == "::1") return true
-        if (cleaned.endsWith(".local") || cleaned.endsWith(".lan") || cleaned.endsWith(".home.arpa")) {
-            return true
+        val trimmed = rawHost.trim().lowercase(Locale.US)
+        val bracketed = trimmed.startsWith('[') && trimmed.endsWith(']')
+        val unbracketed = if (bracketed) trimmed.substring(1, trimmed.length - 1) else trimmed
+        if (unbracketed.isEmpty() || '[' in unbracketed || ']' in unbracketed) return false
+        if (bracketed && ':' !in unbracketed) return false
+        val percentIdx = unbracketed.indexOf('%')
+        if (percentIdx >= 0) {
+            val addr = stripValidIpv6Zone(unbracketed, percentIdx) ?: return false
+            return isPrivateIpv6Literal(addr)
         }
-        if (IPV6_ULA.matches(cleaned) || IPV6_LINK_LOCAL.matches(cleaned)) {
+        if (':' in unbracketed) {
+            return isPrivateIpv6Literal(unbracketed)
+        }
+        val cleaned = unbracketed.trimEnd('.')
+        if (cleaned == "localhost") return true
+        if (cleaned.endsWith(".local") || cleaned.endsWith(".lan") || cleaned.endsWith(".home.arpa")) {
             return true
         }
         return isPrivateIpv4(cleaned)
     }
+
+    private fun stripValidIpv6Zone(host: String, percentIdx: Int): String? {
+        val addr = host.substring(0, percentIdx)
+        if (':' !in addr) return null
+        val rawZone = host.substring(percentIdx + 1)
+        val zone = if (rawZone.startsWith("25")) rawZone.substring(2) else rawZone
+        return if (IPV6_ZONE_ID.matches(zone)) addr else null
+    }
+
+    private fun isPrivateIpv6Literal(addr: String): Boolean =
+        addr == "::1" || IPV6_ULA.matches(addr) || IPV6_LINK_LOCAL.matches(addr)
 
     fun isPrivateLanAddress(addr: InetAddress): Boolean {
         val bytes = addr.address

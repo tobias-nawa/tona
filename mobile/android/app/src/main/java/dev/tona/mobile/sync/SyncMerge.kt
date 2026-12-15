@@ -75,18 +75,24 @@ internal object SyncMerge {
         remote: List<CachedTodo>,
         pendingTodoIds: Set<String> = emptySet(),
     ): List<CachedTodo> {
-        if (remote.isEmpty()) return sortTodos(local)
-        val byId = local.associateBy { it.id }.toMutableMap()
+        val activeOrPending = local.filter { it.deletedAt == null || it.id in pendingTodoIds }
+        if (remote.isEmpty()) return sortTodos(activeOrPending)
+        val byId = activeOrPending.associateBy { it.id }.toMutableMap()
         for (incoming in remote) {
             if (incoming.isLocalScopeExcluded()) {
                 byId.remove(incoming.id)
                 continue
             }
             val current = byId[incoming.id]
-            byId[incoming.id] = if (current == null) {
+            val merged = if (current == null) {
                 incoming
             } else {
                 mergeTodoFields(current, incoming, hasPendingLocal = incoming.id in pendingTodoIds)
+            }
+            if (merged.deletedAt != null && incoming.id !in pendingTodoIds) {
+                byId.remove(incoming.id)
+            } else {
+                byId[incoming.id] = merged
             }
         }
         return sortTodos(byId.values.toList())
@@ -469,6 +475,7 @@ internal object SyncMerge {
         return cur.copy(
             notes = cur.notes.filterNot { n -> n.path in keys || n.id in keys },
             outbox = cur.outbox.filterNot { op -> op.kind == SyncOpKind.NOTE_SAVE && op.entityId in keys },
+            quarantinedOps = cur.quarantinedOps.filterNot { q -> q.kind == SyncOpKind.NOTE_SAVE && q.entityId in keys },
         )
     }
 

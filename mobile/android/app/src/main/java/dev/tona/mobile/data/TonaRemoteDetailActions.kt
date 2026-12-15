@@ -47,45 +47,28 @@ internal object TonaRemoteDetailActions {
         }
         val lastSnapshot = AtomicReference("")
         try {
-            val full = activeClient.streamMessage(chatId, prompt) { snapshot ->
-                lastSnapshot.set(snapshot)
-                if (isCurrent()) streamingText.value = snapshot
+            var localReplyDropped = false
+            val full = try {
+                activeClient.streamMessage(chatId, prompt) { snapshot ->
+                    lastSnapshot.set(snapshot)
+                    if (isCurrent()) streamingText.value = snapshot
+                }
+            } catch (_: LocalScopeReplyExcludedException) {
+                localReplyDropped = true
+                ""
             }
             if (!isCurrent()) return
             streamingText.value = ""
             state.update {
-                if (!isCurrent()) it else TonaStateReducers.updateStreaming(it, chatId, draftMsg.id, full, false).copy(isStreaming = false)
-            }
-            val syncedResult = suspendRunCatching { activeClient.getChat(chatId) }
-            if (!isCurrent()) return
-            if (isEntityEvictionError(syncedResult.exceptionOrNull())) {
-                syncEngine.evictCachedChat(chatId, expectedGeneration = syncGen)
-                state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictChat(cur, chatId) }
-                return
-            }
-            val synced = syncedResult.getOrNull()
-            if (synced != null) {
-                syncEngine.upsertCachedChat(synced, expectedGeneration = syncGen)
-                state.update { cur ->
-                    if (!isCurrent()) {
-                        cur
-                    } else {
-                        cur.copy(
-                            chats = cur.chats.map { existing ->
-                                if (existing.id != synced.id) {
-                                    existing
-                                } else if (synced.widgetsLoadFailed) {
-                                    synced.copy(widgets = existing.widgets, widgetsLoadFailed = false)
-                                } else {
-                                    synced
-                                }
-                            },
-                        )
-                    }
+                if (!isCurrent()) {
+                    it
+                } else if (localReplyDropped) {
+                    TonaStateReducers.removeMessage(it, chatId, draftMsg.id).copy(isStreaming = false)
+                } else {
+                    TonaStateReducers.updateStreaming(it, chatId, draftMsg.id, full, false).copy(isStreaming = false)
                 }
-            } else {
-                state.value.chats.firstOrNull { it.id == chatId }?.let { syncEngine.upsertCachedChat(it, expectedGeneration = syncGen) }
             }
+            reconcileStreamedChat(activeClient, syncEngine, chatId, localReplyDropped, state, syncGen)
         } catch (err: CancellationException) {
             if (isCurrent()) {
                 val partial = lastSnapshot.get().ifEmpty { streamingText.value }
@@ -115,6 +98,43 @@ internal object TonaRemoteDetailActions {
             }
         }
     }
+
+    private suspend fun reconcileStreamedChat(
+        activeClient: TonaClient,
+        syncEngine: SyncEngine,
+        chatId: String,
+        localReplyDropped: Boolean,
+        state: MutableStateFlow<TonaUiState>,
+        syncGen: Long,
+    ) {
+        fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, syncGen)
+        val syncedResult = suspendRunCatching { activeClient.getChat(chatId) }
+        if (!isCurrent()) return
+        if (isEntityEvictionError(syncedResult.exceptionOrNull())) {
+            syncEngine.evictCachedChat(chatId, expectedGeneration = syncGen)
+            state.update { cur -> if (!isCurrent()) cur else TonaStateReducers.evictChat(cur, chatId) }
+            return
+        }
+        val synced = syncedResult.getOrNull()
+        if (synced != null) {
+            syncEngine.upsertCachedChat(synced, expectedGeneration = syncGen)
+            state.update { cur ->
+                if (!isCurrent()) cur else applySyncedChat(cur, synced)
+            }
+        } else if (!localReplyDropped) {
+            state.value.chats.firstOrNull { it.id == chatId }?.let { syncEngine.upsertCachedChat(it, expectedGeneration = syncGen) }
+        }
+    }
+
+    private fun applySyncedChat(cur: TonaUiState, synced: ChatThread): TonaUiState = cur.copy(
+        chats = cur.chats.map { existing ->
+            when {
+                existing.id != synced.id -> existing
+                synced.widgetsLoadFailed -> synced.copy(widgets = existing.widgets, widgetsLoadFailed = false)
+                else -> synced
+            }
+        },
+    )
 
     private suspend fun ensureLiveChat(
         activeClient: TonaClient,

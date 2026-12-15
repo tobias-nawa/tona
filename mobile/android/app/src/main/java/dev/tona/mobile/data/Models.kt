@@ -60,7 +60,9 @@ data class DiscoveredServer(
 ) {
     private val formattedHost: String
         get() {
-            val clean = host.trim().trim('[', ']').substringBefore('%')
+            val trimmed = host.trim().trim('[', ']')
+            val beforeZone = trimmed.substringBefore('%')
+            val clean = if (':' in beforeZone) beforeZone else trimmed
             return if (':' in clean) "[$clean]" else clean
         }
 
