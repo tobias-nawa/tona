@@ -253,9 +253,9 @@ void test_edge_cases_and_utf8_ranges() {
             ]}
         }
     })"));
-    EXPECT(accepts_complete(cs, {R"(  {"code": 1, "tag": "fixed", "req_extra": -0, "extra": 7})"}));
+    EXPECT(accepts_complete(cs, {R"(  {"code": 1, "req_extra": -0, "tag": "fixed", "extra": 7})"}));
     EXPECT(accepts_complete(
-        cs, {R"({"code": 10, "opt_a": "hi", "tag": "fixed", "u": {"k": "b", "v": 0}, "req_extra": 42})"}));
+        cs, {R"({"code": 10, "opt_a": "hi", "req_extra": 42, "tag": "fixed", "u": {"k": "b", "v": 0}})"}));
     // Whitespace cap (kMaxWs = 16) prevents infinite whitespace loops
     JsonSchemaConstrainer ws(cs);
     EXPECT(ws.advance(std::string(16, ' ')));
