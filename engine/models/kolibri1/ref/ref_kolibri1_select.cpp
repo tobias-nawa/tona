@@ -39,8 +39,10 @@ std::vector<uint8_t> top_k_mask(const std::vector<float>& scores, int64_t k) {
 
 std::vector<uint8_t> select_pool(const Kolibri1Hparams& h, const float* q_route, const std::vector<float>& k0,
                                  int64_t n) {
-    const int64_t hd = h.head_dim, bs = h.pool_block, pool_keys = (int64_t)h.pool_blocks * bs;
-    if (n <= pool_keys) return std::vector<uint8_t>(n, 1);
+    const int64_t hd = h.head_dim, bs = h.pool_block;
+    const uint64_t pool_keys = static_cast<uint64_t>(h.pool_blocks) * static_cast<uint64_t>(h.pool_block);
+    if (n <= 0 || static_cast<uint64_t>(n) <= pool_keys)
+        return std::vector<uint8_t>(static_cast<size_t>(std::max<int64_t>(n, 0)), 1);
     const int64_t n_full = n / bs, n_blk = n_full + 1;  // the partial last block, if any, is the extra entry
     std::vector<float> score(n_blk, 0.0f);
     for (int64_t b = 0; b < n_full; b++) {
@@ -62,7 +64,8 @@ std::vector<uint8_t> select_pool(const Kolibri1Hparams& h, const float* q_route,
 std::vector<uint8_t> select_keys(const Kolibri1Hparams& h, const float* q_route, const std::vector<float>& k0,
                                  int64_t n, const std::vector<uint8_t>& pool) {
     const int64_t hd = h.head_dim, sink = Kolibri1Hparams::N_SINK, recent = Kolibri1Hparams::N_RECENT;
-    if (n <= (int64_t)h.index_topk + sink + recent) return std::vector<uint8_t>(n, 1);
+    if (n <= static_cast<int64_t>(h.index_topk) + sink + recent)
+        return std::vector<uint8_t>(static_cast<size_t>(std::max<int64_t>(n, 0)), 1);
     std::vector<float> score(n, -std::numeric_limits<float>::infinity());
     std::vector<float> key(hd);
     for (int64_t j = sink; j < n - recent; j++) {

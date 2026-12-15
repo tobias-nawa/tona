@@ -3,6 +3,7 @@
 // The kolibri1 model module on a tiny hand-written F32 GGUF: hyperparameter and layer binding (window, indexed pool
 // source, and KV-sharing layers; dense prefix + MoE), weight plan, CPU reference oracle with trace and reset, sparse
 // key/pool selection, IQ1_M dequantization, and Gguf::get_bool_array error paths.
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -44,7 +45,7 @@ void kv_arr_bool(GgufWriter& w, const std::string& k, const bool* v, size_t n) {
     for (size_t i = 0; i < n; i++) w.put<uint8_t>(v[i] ? 1 : 0);
 }
 
-void add_layer(Spec& s, uint32_t l) {
+void add_layer(Spec& s, uint32_t l, bool owns_kv) {
     const std::string p = "blk." + std::to_string(l) + ".";
     s.push_back({p + "attn_norm.weight", {D}});
     s.push_back({p + "post_attention_norm.weight", {D}});
@@ -53,7 +54,7 @@ void add_layer(Spec& s, uint32_t l) {
     s.push_back({p + "attn_q.weight", {D, HEADS * HD}});
     s.push_back({p + "attn_q_norm.weight", {HD}});
     s.push_back({p + "attn_output.weight", {HEADS * HD, D}});
-    if (KV_SRC[l] == (int32_t)l) {
+    if (owns_kv) {
         s.push_back({p + "attn_k.weight", {D, KV_HEADS * HD}});
         s.push_back({p + "attn_v.weight", {D, KV_HEADS * HD}});
         s.push_back({p + "attn_k_norm.weight", {HD}});
@@ -74,9 +75,9 @@ void add_layer(Spec& s, uint32_t l) {
     }
 }
 
-Spec tiny_tensors() {
+Spec tiny_tensors(const std::array<int32_t, LAYERS>& kv_src = {KV_SRC[0], KV_SRC[1], KV_SRC[2]}) {
     Spec s{{"token_embd.weight", {D, VOCAB}}, {"output_norm.weight", {D}}, {"output.weight", {D, VOCAB}}};
-    for (uint32_t l = 0; l < LAYERS; l++) add_layer(s, l);
+    for (uint32_t l = 0; l < LAYERS; l++) add_layer(s, l, kv_src[l] == (int32_t)l);
     return s;
 }
 
@@ -103,13 +104,16 @@ void write_tensors(GgufWriter& w, const Spec& tensors, bool random_weights) {
     }
 }
 
-struct HeadCfg {
+struct ModelCfg {
     uint32_t q = HEADS;
     uint32_t kv = KV_HEADS;
+    std::array<bool, LAYERS> is_win = {IS_WIN[0], IS_WIN[1], IS_WIN[2]};
+    std::array<bool, LAYERS> is_pool = {IS_POOL[0], IS_POOL[1], IS_POOL[2]};
+    std::array<int32_t, LAYERS> kv_src = {KV_SRC[0], KV_SRC[1], KV_SRC[2]};
 };
 
 std::string write_model(const tona::test::TempDir& dir, const std::string& file, const Spec& tensors,
-                        bool random_weights = false, HeadCfg heads = {}) {
+                        bool random_weights = false, const ModelCfg& cfg = {}) {
     GgufWriter w;
     const std::string a = "kolibri1.";
     w.header(tensors.size(), 28);
@@ -118,8 +122,8 @@ std::string write_model(const tona::test::TempDir& dir, const std::string& file,
     w.kv_u32(a + "context_length", 1024);
     w.kv_u32(a + "embedding_length", D);
     w.kv_f32(a + "attention.layer_norm_rms_epsilon", 1e-6f);
-    w.kv_u32(a + "attention.head_count", heads.q);
-    w.kv_u32(a + "attention.head_count_kv", heads.kv);
+    w.kv_u32(a + "attention.head_count", cfg.q);
+    w.kv_u32(a + "attention.head_count_kv", cfg.kv);
     w.kv_u32(a + "attention.key_length", HD);
     w.kv_u32(a + "attention.value_length", HD);
     w.kv_f32(a + "rope.freq_base", 10000.0f);
@@ -138,9 +142,9 @@ std::string write_model(const tona::test::TempDir& dir, const std::string& file,
     w.kv_u32(a + "attention.indexer.top_k", 4);
     w.kv_u32(a + "attention.indexer.candidate_block_size", 4);
     w.kv_u32(a + "attention.indexer.candidate_top_k_blocks", 2);
-    kv_arr_bool(w, a + "attention.sliding_window_pattern", IS_WIN, LAYERS);
-    kv_arr_bool(w, a + "attention.indexer.types", IS_POOL, LAYERS);
-    w.kv_arr_i32(a + "attention.kv_source_map", {KV_SRC, KV_SRC + LAYERS});
+    kv_arr_bool(w, a + "attention.sliding_window_pattern", cfg.is_win.data(), LAYERS);
+    kv_arr_bool(w, a + "attention.indexer.types", cfg.is_pool.data(), LAYERS);
+    w.kv_arr_i32(a + "attention.kv_source_map", {cfg.kv_src.begin(), cfg.kv_src.end()});
     write_tensors(w, tensors, random_weights);
     const std::string path = (dir.path() / file).string();
     w.save(path);
@@ -238,9 +242,12 @@ void test_iq1_m_dequant() {
 }
 
 void test_invalid_routing_heads(const tona::test::TempDir& dir) {
-    for (const HeadCfg bad : {HeadCfg{4, 2}, HeadCfg{11, 1}}) {
-        const std::string file = "bad_heads_" + std::to_string(bad.q) + ".gguf";
-        const std::string path = write_model(dir, file, {}, false, bad);
+    for (const auto [q, kv] : std::array<std::pair<uint32_t, uint32_t>, 2>{{{4, 2}, {11, 1}}}) {
+        ModelCfg cfg;
+        cfg.q = q;
+        cfg.kv = kv;
+        const std::string file = "bad_heads_" + std::to_string(cfg.q) + ".gguf";
+        const std::string path = write_model(dir, file, {}, false, cfg);
         bool caught = false;
         try {
             (void)tona::load_model(path);
@@ -251,6 +258,35 @@ void test_invalid_routing_heads(const tona::test::TempDir& dir) {
     }
 }
 
+void test_transitive_kv_source(const tona::test::TempDir& dir) {
+    ModelCfg cfg;
+    cfg.is_win = {false, false, false};
+    cfg.is_pool = {true, false, false};
+    cfg.kv_src = {0, 0, 1};
+    const std::string path = write_model(dir, "bad_kv_src_transitive.gguf", tiny_tensors(cfg.kv_src), false, cfg);
+    bool caught = false;
+    try {
+        (void)tona::load_model(path);
+    } catch (const std::exception& e) {
+        caught = std::string(e.what()).contains("does not own K/V");
+    }
+    EXPECT(caught);
+}
+
+void test_select_pool_overflow() {
+    tona::Kolibri1Hparams h;
+    h.head_dim = HD;
+    h.index_topk = 4;
+    h.pool_block = 0x80000001u;
+    h.pool_blocks = 0xFFFFFFFFu;
+    std::vector<float> q(12 * HD, 0.25f);
+    std::vector<float> k0(HD, 0.5f);
+    const auto pool = tona::ref::select_pool(h, q.data(), k0, 1);
+    EXPECT(pool.size() == 1 && pool[0] == 1);
+    const auto empty = tona::ref::select_pool(h, q.data(), k0, 0);
+    EXPECT(empty.empty());
+}
+
 }  // namespace
 
 int main() {
@@ -258,8 +294,10 @@ int main() {
         tona::test::TempDir dir("kolibri1");
         test_model_and_plan(dir);
         test_invalid_routing_heads(dir);
+        test_transitive_kv_source(dir);
         test_oracle_and_gguf_errors(dir);
         test_indexer_select();
+        test_select_pool_overflow();
         test_iq1_m_dequant();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "UNCAUGHT: %s\n", e.what());

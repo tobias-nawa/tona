@@ -51,9 +51,10 @@ void read_layer_arrays(const Binder& b, Kolibri1Hparams& h) {
         b.check(src[l] >= 0 && src[l] <= (int64_t)l, std::format("layer {}: kv_source_map holds {}", l, src[l]));
         h.kv_source.push_back((uint32_t)src[l]);
         const uint32_t s = h.kv_source[l];
-        // A window layer has its own K/V and scores no pool; a sparse layer reads K/V of a sparse layer
+        // A window layer has its own K/V and scores no pool; a sparse layer reads K/V of a sparse layer that owns K/V
         b.check(!swa[l] || (s == l && !idx[l]), std::format("layer {}: a window layer shares K/V or scores a pool", l));
         b.check(swa[l] || !swa[s], std::format("layer {}: reads the K/V of window layer {}", l, s));
+        b.check(h.owns_kv(s), std::format("layer {}: reads the K/V of layer {}, which does not own K/V", l, s));
         pool_seen = pool_seen || (!swa[l] && idx[l]);
         b.check(swa[l] || pool_seen, std::format("layer {}: sparse layer without a preceding pool layer", l));
     }
