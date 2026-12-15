@@ -131,10 +131,20 @@ func (s *Store) prepareCreateLocked(ps, segs []string, name string) error {
 	if err := s.freeName(ps, name, ""); err != nil {
 		return err
 	}
+	s.dropStaleVersions(segs)
 	if len(ps) > 0 {
 		return s.mkdirAll(dirOf(ps))
 	}
 	return nil
+}
+
+// dropStaleVersions removes history left under a free path, so a new page never inherits the versions of an
+// earlier page that may have been local.
+func (s *Store) dropStaleVersions(segs []string) {
+	_ = s.root.RemoveAll(vpage(segs))
+	if !s.isDir(dirOf(segs)) {
+		_ = s.root.RemoveAll(vkids(segs))
+	}
 }
 
 // CreatePathAs creates a page at full path pagePath, creating any missing parent folders safely under the notes root.
@@ -164,6 +174,7 @@ func (s *Store) CreatePathAs(a Actor, pagePath, text string) (Page, error) {
 			return Page{}, err
 		}
 	}
+	s.dropStaleVersions(segs)
 	if err := s.writeFileNew(fileOf(segs), []byte(text)); err != nil {
 		return Page{}, err
 	}

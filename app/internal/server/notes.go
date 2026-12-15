@@ -56,7 +56,7 @@ func (s *api) noteGet(w http.ResponseWriter, r *http.Request) {
 	pg, err := s.cfg.Notes.Page(r.URL.Query().Get("path"))
 	if err == nil {
 		if isPairedDeviceRequest(r) {
-			if pg.Scope == notes.ScopeLocal || s.cfg.Notes.IsLocal(pg.Path) {
+			if pg.Scope == notes.ScopeLocal || s.cfg.Notes.IsLocal(pg.Path) || (pg.Virtual && !s.virtualPageHasSharedChild(pg.Path)) {
 				noteError(w, notes.ErrNotFound)
 				return
 			}
@@ -219,7 +219,7 @@ func (s *api) noteVersions(w http.ResponseWriter, r *http.Request) {
 		filtered := make([]notes.Version, 0, len(vs))
 		for _, v := range vs {
 			txt, verr := s.cfg.Notes.Version(path, v.ID)
-			if verr == nil && !notes.HasLocalFrontmatter(txt) {
+			if verr == nil && !v.Local && !notes.HasLocalFrontmatter(txt) {
 				filtered = append(filtered, v)
 			}
 		}
@@ -236,7 +236,7 @@ func (s *api) noteVersion(w http.ResponseWriter, r *http.Request) {
 		noteError(w, err)
 		return
 	}
-	isLocal := s.cfg.Notes.IsLocal(path) || notes.HasLocalFrontmatter(text)
+	isLocal := s.cfg.Notes.IsLocal(path) || notes.HasLocalFrontmatter(text) || s.cfg.Notes.VersionIsLocal(path, q.Get("id"))
 	if isLocal && isPairedDeviceRequest(r) {
 		noteError(w, notes.ErrNotFound)
 		return
@@ -263,7 +263,7 @@ func (s *api) noteRestore(w http.ResponseWriter, r *http.Request) {
 			noteError(w, verr)
 			return
 		}
-		if notes.HasLocalFrontmatter(txt) {
+		if notes.HasLocalFrontmatter(txt) || s.cfg.Notes.VersionIsLocal(b.Path, b.Version) {
 			noteError(w, notes.ErrNotFound)
 			return
 		}

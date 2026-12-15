@@ -66,7 +66,8 @@ When `tona-app` or external clients call `tona-server` (`/v1/chat/completions` o
   - `applied`: mutation committed and assigned a new `sync_rev`.
   - `duplicate`: `op_id` was already processed within the 30-day idempotency window; cached outcome returned without re-applying.
   - `conflict_copy`: `note.save` arrived with a stale `base_rev`; the server preserved both versions by writing a conflict copy at `conflict_path`.
-  - `rejected`: invalid payload, disallowed path, or failed validation (`error` carries the reason).
+  - `rejected`: invalid payload, disallowed path, or failed validation (`error` carries the reason). The client drops the op.
+  - `retry`: transient server-side failure (I/O error, store unavailable). The server does not record it in the idempotency table; the client keeps the op in its outbox and resends it with the same `op_id` on the next sync.
 
 ### Server-Sent Events (SSE)
 
