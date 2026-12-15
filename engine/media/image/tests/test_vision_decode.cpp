@@ -104,6 +104,65 @@ void test_refusals() {
     EXPECT(throws([&] { decode_image(png.data(), png.size(), tight); }));
 }
 
+std::string why_refused(const std::vector<uint8_t>& bytes) {
+    try {
+        decode_image(bytes.data(), bytes.size());
+    } catch (const std::invalid_argument& e) {
+        return e.what();
+    }
+    return "";
+}
+
+void put_be32(std::vector<uint8_t>& v, uint32_t x) {
+    for (int sh = 24; sh >= 0; sh -= 8) v.push_back(uint8_t(x >> sh));
+}
+
+void png_chunk(std::vector<uint8_t>& png, const char* type, const std::vector<uint8_t>& body) {
+    put_be32(png, uint32_t(body.size()));
+    png.insert(png.end(), type, type + 4);
+    png.insert(png.end(), body.begin(), body.end());
+    put_be32(png, 0);  // stb does not check the CRC
+}
+
+// A 1x1 RGB PNG whose zlib stream is stored blocks of zeros: the header allows 4 bytes, the stream inflates to 3 MB
+void test_inflate_bomb() {
+    std::vector<uint8_t> png = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+    std::vector<uint8_t> ihdr;
+    put_be32(ihdr, 1), put_be32(ihdr, 1);
+    ihdr.insert(ihdr.end(), {8, 2, 0, 0, 0});
+    png_chunk(png, "IHDR", ihdr);
+    std::vector<uint8_t> z = {0x78, 0x01};
+    constexpr size_t kBlocks = 48, kBlock = 65535;  // ~3 MB inflated
+    for (size_t i = 0; i < kBlocks; i++) {
+        z.push_back(i + 1 == kBlocks ? 1 : 0);
+        z.insert(z.end(), {uint8_t(kBlock & 255), uint8_t(kBlock >> 8), uint8_t(~kBlock & 255), uint8_t(~kBlock >> 8)});
+        z.insert(z.end(), kBlock, 0);
+    }
+    put_be32(z, 0);
+    png_chunk(png, "IDAT", z);
+    png_chunk(png, "IEND", {});
+    EXPECT(why_refused(png) == "damaged image");
+    // The cap is per decode: an ordinary image still decodes right after the refused one
+    const auto ok = base64_decode(kPng);
+    EXPECT(why_refused(ok).empty());
+}
+
+// SOI, a progressive SOF for one 8x8 component, then `scans` SOS segments, each followed by one entropy byte
+std::vector<uint8_t> jpeg_with_scans(int scans) {
+    std::vector<uint8_t> j = {0xFF, 0xD8, 0xFF, 0xC2, 0x00, 0x0B, 8, 0, 8, 0, 8, 1, 1, 0x11, 0};
+    for (int i = 0; i < scans; i++) {
+        j.insert(j.end(), {0xFF, 0xDA, 0x00, 0x08, 1, 1, 0x00, 0, 0x3F, 0x00, 0x12, 0xFF, 0x00});
+    }
+    j.insert(j.end(), {0xFF, 0xD9});
+    return j;
+}
+
+void test_scan_limit() {
+    EXPECT(why_refused(jpeg_with_scans(200000)) == "JPEG has too many scans");
+    EXPECT(why_refused(jpeg_with_scans(1001)) == "JPEG has too many scans");
+    EXPECT(why_refused(jpeg_with_scans(10)) != "JPEG has too many scans");
+}
+
 }  // namespace
 
 int main() {
@@ -112,5 +171,7 @@ int main() {
     test_data_uri();
     test_decode();
     test_refusals();
+    test_inflate_bomb();
+    test_scan_limit();
     return tona::test::finish("vision_decode");
 }

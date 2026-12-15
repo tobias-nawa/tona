@@ -17,6 +17,7 @@
 #include <regex>
 #include <stdexcept>
 
+#include "gguf/gguf_cursor.h"
 #include "gguf/quant.h"
 
 namespace tona {
@@ -72,32 +73,6 @@ constexpr TypeEntry kTypes[] = {
 
 enum : uint32_t { U8, I8, U16, I16, U32, I32, F32, BOOL, STR, ARR, U64, I64, F64 };
 
-struct Cursor {
-    const uint8_t* p;
-    const uint8_t* end;
-    const std::string& path;
-
-    void need(uint64_t n) const {
-        if ((uint64_t)(end - p) < n)
-            throw std::runtime_error(std::format("{}: file ends in the middle of the header", path));
-    }
-    template <class T>
-    T get() {
-        need(sizeof(T));
-        T v;
-        std::memcpy(&v, p, sizeof(T));
-        p += sizeof(T);
-        return v;
-    }
-    std::string str() {
-        uint64_t n = get<uint64_t>();
-        need(n);
-        std::string s(reinterpret_cast<const char*>(p), n);
-        p += n;
-        return s;
-    }
-};
-
 GgufValue read_value(Cursor& c, uint32_t t, int depth = 0);
 
 uint64_t min_wire_size(uint32_t t) {
@@ -116,6 +91,13 @@ GgufValue read_array(Cursor& c, int depth) {
     if (elem_min == 0) throw std::runtime_error(std::format("{}: unknown GGUF value type {}", c.path, et));
     const uint64_t rem = static_cast<uint64_t>(c.end - c.p);
     if (n > rem / elem_min) throw std::runtime_error(std::format("{}: array too long", c.path));
+    // One byte on disk becomes a 40-byte GgufValue; real vocabularies stay near 1M entries (~40 MB), so 512 MiB only
+    // stops files built to exhaust RAM.
+    static constexpr uint64_t kMaxMetaBytes = 512ull << 20;
+    if (n > (kMaxMetaBytes - c.meta_bytes) / sizeof(GgufValue))
+        throw std::runtime_error(
+            std::format("{}: metadata arrays need more than {} MiB of memory", c.path, kMaxMetaBytes >> 20));
+    c.meta_bytes += n * sizeof(GgufValue);
     GgufArray a;
     a.reserve(std::min<uint64_t>(n, 4096));
     for (uint64_t i = 0; i < n; i++) a.push_back(read_value(c, et, depth + 1));

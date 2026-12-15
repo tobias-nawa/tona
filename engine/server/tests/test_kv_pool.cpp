@@ -297,8 +297,10 @@ void test_disk_scan_orphans_and_warm_cache() {
     {
         tona::test::preempt::PreemptBackend be(2, tona::test::lc::VOCAB, 2048, false);
         tona::server::Generator gen(*model, be, nullptr, tok, chat);
-        EXPECT(!std::filesystem::exists(cache_dir / "stale.tmp"));
-        EXPECT(!std::filesystem::exists(cache_dir / "stale.park"));
+        // No fingerprint prefix: not ours, so another model's files are left alone (own leftovers are swept, see
+        // test_prompt_cache_recovery)
+        EXPECT(std::filesystem::exists(cache_dir / "stale.tmp"));
+        EXPECT(std::filesystem::exists(cache_dir / "stale.park"));
         EXPECT(std::filesystem::exists(cache_dir / "keep.txt"));
         can_stash = tona::backend::stash_fits(be.stash_bytes(), tona::backend::prompt_ram_gb(),
                                               tona::backend::free_ram_bytes(), 0);
