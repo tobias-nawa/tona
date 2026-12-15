@@ -118,6 +118,14 @@ void test_limits_and_sampling() {
     EXPECT((with(R"("stop": "END")").stops == std::vector<std::string>{"END"}));
     EXPECT((with(R"("stop": ["a", "b"])").stops == std::vector<std::string>{"a", "b"}));
     EXPECT(with(R"("stop": 5)").stops.empty());
+    EXPECT(throws([] { with(R"("stop": ["a", 5])"); }));
+    EXPECT(throws([] { with(R"("stop": [null])"); }));
+    EXPECT(throws([] { with("\"stop\": \"" + std::string(257, 'x') + "\""); }));
+    EXPECT(with("\"stop\": \"" + std::string(256, 'x') + "\"").stops.size() == 1);
+    std::string many = R"("stop": [)";
+    for (int i = 0; i < 17; ++i) many += (i ? ",\"s\"" : "\"s\"");
+    EXPECT(throws([&] { with(many + "]"); }));
+    EXPECT(with(many.substr(0, many.size() - 4) + "]").stops.size() == 16);
 }
 
 void test_thinking_settings() {

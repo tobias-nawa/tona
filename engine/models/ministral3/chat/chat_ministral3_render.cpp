@@ -1,5 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
+#include <algorithm>
 #include <string_view>
 
 #include "base/json_safe.h"
@@ -55,11 +56,15 @@ std::vector<ChatPiece> Mistral3Format::render_pieces(const std::vector<Message>&
     std::vector<ChatPiece> out;
     push(out, "<s>", false);
     size_t i = 0;
-    if (!msgs.empty() && msgs[0].role == "system") {
+    std::string system;
+    for (; i < msgs.size() && (msgs[i].role == "system" || msgs[i].role == "developer"); ++i) {
+        if (!system.empty() && !msgs[i].content.empty()) system += "\n\n";
+        system += msgs[i].content;
+    }
+    if (i > 0) {
         push(out, "[SYSTEM_PROMPT]", false);
-        push(out, msgs[0].content, true, true);
+        push(out, std::move(system), true, true);
         push(out, "[/SYSTEM_PROMPT]", false);
-        i = 1;
     }
     if (!tools.is_null() && tools.is_array() && !tools.empty()) {
         push(out, "[AVAILABLE_TOOLS]", false);
@@ -109,8 +114,15 @@ std::vector<OutputParser::Event> Mistral3Parser::feed(const std::string& piece) 
         in_tools_ = true;
         return out;
     }
-    // Hold back at most kToolCallsTag.size() - 1 bytes so a split [TOOL_CALLS] tag is never leaked as text.
-    const size_t hold = kToolCallsTag.size() - 1;
+    // Hold back only a suffix that could still grow into [TOOL_CALLS]. It starts with the ASCII '[', so the cut
+    // never lands inside a multi-byte UTF-8 sequence and ordinary text streams without delay.
+    size_t hold = 0;
+    for (size_t k = std::min(kToolCallsTag.size() - 1, buf_.size()); k > 0; --k) {
+        if (std::string_view(buf_).substr(buf_.size() - k) == kToolCallsTag.substr(0, k)) {
+            hold = k;
+            break;
+        }
+    }
     if (buf_.size() > hold) {
         const size_t emit = buf_.size() - hold;
         out.push_back({Event::text, buf_.substr(0, emit), {}});

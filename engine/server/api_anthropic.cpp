@@ -128,8 +128,7 @@ Request from_anthropic(const json& r, bool think_default) {
     read_thinking(q, r, think_default);
     q.max_tokens = opt(r, "max_tokens", 4096);
     read_sampling(q, r);
-    if (r.contains("stop_sequences") && r["stop_sequences"].is_array())
-        for (const auto& s : r["stop_sequences"]) q.stops.push_back(s);
+    if (r.contains("stop_sequences")) add_stops(q, r["stop_sequences"], "stop_sequences");
     std::string choice = "auto", name;
     if (r.contains("tool_choice") && r["tool_choice"].is_object())
         choice = r["tool_choice"].value("type", "auto"), name = r["tool_choice"].value("name", "");

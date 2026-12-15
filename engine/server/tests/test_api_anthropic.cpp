@@ -39,6 +39,15 @@ void test_defaults_and_sampling_fields() {
                                      false);
     EXPECT(q.temperature == 0.25f && q.top_p == 0.5f && q.top_k == 7 && q.seed == 42 && q.stream);
     EXPECT((q.stops == std::vector<std::string>{"END", "STOP"}));
+    const auto stop_req = [](const std::string& stops) {
+        return from_anthropic(
+            json::parse(R"({"messages": [{"role": "user", "content": "x"}], "stop_sequences": )" + stops + "}"), false);
+    };
+    EXPECT(throws([&] { stop_req(R"(["a", 1])"); }));
+    EXPECT(throws([&] { stop_req("[\"" + std::string(257, 'x') + "\"]"); }));
+    std::string many = "[\"s\"";
+    for (int i = 0; i < 16; ++i) many += ",\"s\"";
+    EXPECT(throws([&] { stop_req(many + "]"); }));
     // Some proxies send null instead of leaving a field out
     const Request n = from_anthropic(J(R"({"messages": [{"role": "user", "content": "x"}], "max_tokens": null,
         "temperature": null, "stream": null})"),
