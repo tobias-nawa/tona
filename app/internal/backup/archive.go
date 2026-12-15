@@ -200,7 +200,10 @@ func shouldSkipFile(relPosix, name string) bool {
 			return true
 		}
 	}
-	for _, suffix := range []string{"-wal", "-shm", "-journal", ".tmp", ".part", ".lock", ".gguf", ".safetensors"} {
+	if isSQLiteSidecar(lower) {
+		return true
+	}
+	for _, suffix := range []string{".tmp", ".part", ".lock", ".gguf", ".safetensors"} {
 		if strings.HasSuffix(lower, suffix) {
 			return true
 		}

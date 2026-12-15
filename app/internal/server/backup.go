@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -210,42 +209,6 @@ func (s *api) backupCreateToFolder(w http.ResponseWriter, r *http.Request, passp
 		"created_at": res.CreatedAt,
 		"config":     resp,
 	})
-}
-
-func (s *api) backupCreateDownload(w http.ResponseWriter, passphrase string) {
-	tmpDir, err := backup.MakeStagingDir(stageParentForDataDir(s.cfg.Backup.DataDir()), ".tona-dl-backup-*")
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "backup_error", "Could not prepare backup download.")
-		return
-	}
-	defer os.RemoveAll(tmpDir)
-	res, err := backup.Create(backup.CreateOptions{
-		DataDir:    s.cfg.Backup.DataDir(),
-		OutPath:    tmpDir,
-		Passphrase: passphrase,
-		AppVersion: s.cfg.Version,
-	})
-	if err != nil {
-		writeBackupError(w, err)
-		return
-	}
-	f, err := os.Open(res.Path)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "backup_error", "Could not open backup archive.")
-		return
-	}
-	defer f.Close()
-	ctype := "application/zip"
-	if res.Encrypted {
-		ctype = "application/octet-stream"
-	}
-	w.Header().Set("Content-Type", ctype)
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, res.Filename))
-	w.Header().Set("Content-Length", strconv.FormatInt(res.Size, 10))
-	w.Header().Set("X-Backup-Filename", res.Filename)
-	w.Header().Set("X-Backup-File-Count", strconv.Itoa(res.FileCount))
-	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, f)
 }
 
 type backupArchiveInput struct {
