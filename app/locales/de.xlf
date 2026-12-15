@@ -1852,6 +1852,24 @@
         <target>Ordner</target>
       </segment>
     </unit>
+    <unit id="docs.collapse_folder">
+      <notes>
+        <note category="context">ARIA label for the folder tree toggle button when a folder subtree is expanded.</note>
+      </notes>
+      <segment>
+        <source>Collapse {name}</source>
+        <target>{name} einklappen</target>
+      </segment>
+    </unit>
+    <unit id="docs.expand_folder">
+      <notes>
+        <note category="context">ARIA label for the folder tree toggle button when a folder subtree is collapsed.</note>
+      </notes>
+      <segment>
+        <source>Expand {name}</source>
+        <target>{name} ausklappen</target>
+      </segment>
+    </unit>
     <unit id="docs.new_folder">
       <notes>
         <note category="context">Tooltip and ARIA label for creating a new document folder.</note>

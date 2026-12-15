@@ -111,12 +111,17 @@
 .todo-chk[aria-checked="true"] { background: var(--ink-soft); border-color: var(--ink-soft); }
 .todo-chk svg { width: 11px; height: 11px; stroke: currentColor; stroke-width: 2.3; fill: none; }
 
-.todo-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.todo-top { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.todo-main {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;
+  align-items: stretch; justify-content: flex-start; border: 0; padding: 0; margin: 0;
+  background: transparent; text-align: left; color: inherit;
+}
+.todo-main:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; border-radius: var(--r-xs); }
+.todo-top { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; width: 100%; }
 .todo-title { font-size: 14px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .todo-due { font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--todo-muted); white-space: nowrap; flex: none; }
 .todo-due.is-overdue { color: var(--danger); font-weight: 500; }
-.todo-sub { font-size: 12.5px; color: var(--todo-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.todo-sub { display: block; width: 100%; font-size: 12.5px; color: var(--todo-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .todo-meta-dot { margin: 0 5px; color: var(--todo-faint); }
 
 /* Sticky List Chat Dock (aligned to max-width 680px column; hidden whenever detail or plan is open) */

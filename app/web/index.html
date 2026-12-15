@@ -428,7 +428,9 @@
       </div>
     </section>
 
-    <section id="view-todos" class="workspace-sheet" data-phone-screen="list" aria-label="Workspace Todos" data-i18n-aria="todos.workspace_aria">
+    <section id="view-todos" class="workspace-sheet workspace-col" data-phone-screen="list" aria-label="Workspace Todos" data-i18n-aria="todos.workspace_aria">
+      <p id="todo-notice" class="notice workspace-notice" role="alert" hidden></p>
+      <div class="workspace-panes todo-panes">
       <aside id="panel-todos" class="todo-nav-pane" role="tabpanel" aria-labelledby="tab-todos" aria-label="Todo views" data-i18n-aria="todos.views_aria">
         <div class="todo-nav-section">
           <button class="todo-view-btn" type="button" data-todo-view="today" aria-current="true">
@@ -487,7 +489,6 @@
             <input id="todo-quick-add-input" type="text" placeholder="New task… (e.g. tomorrow #Personal)" data-i18n-placeholder="todos.quick_add_placeholder" autocomplete="off" maxlength="300">
             <span id="todo-quick-add-hint" class="todo-quick-hint" hidden></span>
           </form>
-          <p id="todo-notice" class="notice" role="alert" hidden></p>
           <div id="todo-scroll" class="todo-scroll"></div>
         </div>
         <div id="todo-list-chat-dock" class="todo-list-chat-dock">
@@ -607,9 +608,12 @@
         <span id="todo-toast-msg"></span>
         <button id="todo-toast-undo" class="todo-toast-btn" type="button" data-i18n="common.undo" hidden>Undo</button>
       </div>
+      </div>
     </section>
 
-    <section id="view-notes" class="workspace-sheet" aria-label="Notes" data-i18n-aria="nav.notes">
+    <section id="view-notes" class="workspace-sheet workspace-col" aria-label="Notes" data-i18n-aria="nav.notes">
+      <p id="note-notice" class="notice workspace-notice" role="alert" hidden></p>
+      <div class="workspace-panes">
       <aside id="panel-notes" class="sheet-subpane" role="tabpanel" aria-labelledby="tab-notes">
         <div class="panel-head phone">
           <h2 data-i18n="nav.notes">Notes</h2>
@@ -667,7 +671,6 @@
             <button id="note-mark-undo" class="textlink" type="button" data-i18n="common.undo">Undo</button>
           </p>
           <button id="note-ask" class="textlink phone askbtn" type="button" data-i18n="notes.ask_about_page">Ask tona about this page</button>
-          <p id="note-notice" class="notice" role="alert" hidden></p>
           <div id="note-history-bar" class="nh-bar" role="region" aria-label="Version history" data-i18n-aria="notes.version_history_aria" hidden>
             <div class="nh-top">
               <div class="nh-info">
@@ -735,9 +738,12 @@
           <button id="note-chat-send" class="send sm" type="submit" data-i18n="common.send">Send</button>
         </form>
       </aside>
+      </div>
     </section>
 
-    <section id="view-documents" class="workspace-sheet" aria-label="Documents" data-i18n-aria="nav.documents">
+    <section id="view-documents" class="workspace-sheet workspace-col" aria-label="Documents" data-i18n-aria="nav.documents">
+      <p id="doc-notice" class="notice workspace-notice" role="alert" hidden></p>
+      <div class="workspace-panes doc-panes">
       <aside id="panel-documents" class="sheet-subpane doc-tree-pane" role="tabpanel" aria-labelledby="tab-documents">
         <div class="panel-head phone">
           <h2 data-i18n="nav.documents">Documents</h2>
@@ -800,7 +806,6 @@
             <button id="doc-export-ics" class="doc-btn-ghost" type="button" data-i18n="docs.export_ics" hidden>Export .ics</button>
           </div>
         </div>
-        <p id="doc-notice" class="notice doc-notice" role="alert" hidden></p>
         <div class="doc-filter-row">
           <div class="doc-filter-wrap">
             <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7.2" cy="7.2" r="4.5"/><path d="M13.2 13.2l-2.6-2.6"/></svg>
@@ -1006,6 +1011,7 @@
       <div id="doc-toast" class="doc-toast" role="status" hidden>
         <span id="doc-toast-msg" class="doc-toast-msg"></span>
         <button id="doc-toast-undo" class="doc-toast-btn" type="button" data-i18n="common.undo" hidden>Undo</button>
+      </div>
       </div>
     </section>
 
