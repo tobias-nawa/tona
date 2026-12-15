@@ -241,11 +241,15 @@ class Audit1155HardeningTest {
         composeRule.setContent {
             TonaAppTheme(themeMode = AppThemeMode.LIGHT) {
                 ShareUploadScreen(
-                    loadingItems = false,
-                    items = listOf(item),
-                    session = session,
-                    onUploadBatch = { _, _, _ -> ShareBatchResult.Failed(0, 403, "Host blocked", authRevoked = false) },
-                    onClose = {},
+                    state = ShareUploadState(
+                        loadingItems = false,
+                        items = listOf(item),
+                        session = session,
+                    ),
+                    callbacks = ShareUploadCallbacks(
+                        onUploadBatch = { _, _, _ -> ShareBatchResult.Failed(0, 403, "Host blocked", authRevoked = false) },
+                        onClose = {},
+                    ),
                 )
             }
         }

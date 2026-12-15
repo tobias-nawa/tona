@@ -42,6 +42,7 @@ import dev.tona.mobile.data.ShareBatchResult
 import dev.tona.mobile.data.StoredSession
 import dev.tona.mobile.ui.components.TonaAppIconTile
 import dev.tona.mobile.ui.theme.TonaTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -96,26 +97,54 @@ internal fun ShareBiometricGate(
     }
 }
 
+internal data class ShareUploadState(
+    val loadingItems: Boolean,
+    val items: List<PendingShareItem>,
+    val session: StoredSession?,
+    val completed: Boolean = false,
+)
+
+internal data class ShareUploadCallbacks(
+    val onUploadBatch: suspend (StoredSession, List<PendingShareItem>, () -> Unit) -> ShareBatchResult,
+    val onPruneSettled: (List<PendingShareItem>) -> Unit = {},
+    val onMarkCompleted: () -> Unit = {},
+    val onClose: () -> Unit,
+)
+
+private data class ShareStatusMessages(
+    val queued: String,
+    val pairFirst: String,
+    val uploadFailed: String,
+)
+
+private class ShareUploadStatusHolder {
+    var uploading by mutableStateOf(false)
+    var closing by mutableStateOf(false)
+    var statusText by mutableStateOf<String?>(null)
+    var isErrorStatus by mutableStateOf(false)
+}
+
 @Composable
 internal fun ShareUploadScreen(
-    loadingItems: Boolean,
-    items: List<PendingShareItem>,
-    session: StoredSession?,
-    onUploadBatch: suspend (StoredSession, List<PendingShareItem>, () -> Unit) -> ShareBatchResult,
-    onPruneUploaded: (Int) -> Unit = {},
-    onClose: () -> Unit,
+    state: ShareUploadState,
+    callbacks: ShareUploadCallbacks,
 ) {
     val colors = TonaTheme.colors
     val scope = rememberCoroutineScope()
-    var activeSession by remember(session) { mutableStateOf(session) }
-    var uploading by remember { mutableStateOf(false) }
-    var closing by remember { mutableStateOf(false) }
-    var statusText by remember { mutableStateOf<String?>(null) }
-    var isErrorStatus by remember { mutableStateOf(false) }
-    val queuedMsg = stringResource(R.string.share_queued_offline)
-    val pairFirstMsg = stringResource(R.string.share_pair_first)
-    val uploadFailedMsg = stringResource(R.string.share_upload_failed)
+    var activeSession by remember(state.session) { mutableStateOf(state.session) }
+    val status = remember { ShareUploadStatusHolder() }
+    val messages = ShareStatusMessages(
+        queued = stringResource(R.string.share_queued_offline),
+        pairFirst = stringResource(R.string.share_pair_first),
+        uploadFailed = stringResource(R.string.share_upload_failed),
+    )
     val pairedSession = activeSession?.takeIf { it.baseUrl.isNotBlank() }
+
+    LaunchedEffect(state.completed, status.uploading, status.closing) {
+        if (state.completed && !status.uploading && !status.closing) {
+            callbacks.onClose()
+        }
+    }
 
     Box(
         modifier = Modifier.fillMaxSize().background(colors.shell).statusBarsPadding().navigationBarsPadding(),
@@ -129,44 +158,71 @@ internal fun ShareUploadScreen(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            ShareHeaderRow(loadingItems = loadingItems, items = items)
+            ShareHeaderRow(loadingItems = state.loadingItems, items = state.items)
             ShareDestinationCard(session = pairedSession)
-            if (!loadingItems && items.isEmpty()) {
+            val showNoFiles = !state.loadingItems && !status.uploading && !status.closing && !state.completed && state.items.isEmpty()
+            if (showNoFiles) {
                 Text(stringResource(R.string.share_no_supported_files), color = colors.danger, fontSize = 13.sp)
             }
-            statusText?.let { Text(it, color = if (isErrorStatus) colors.danger else colors.accent, fontSize = 13.sp) }
+            status.statusText?.let { Text(it, color = if (status.isErrorStatus) colors.danger else colors.accent, fontSize = 13.sp) }
             ShareActionButtons(
-                uploading = uploading || loadingItems,
-                enabled = pairedSession != null && !loadingItems && !closing && items.isNotEmpty(),
-                onCancel = onClose,
+                uploading = status.uploading || state.loadingItems,
+                enabled = pairedSession != null && !state.loadingItems && !status.closing && !state.completed && state.items.isNotEmpty(),
+                onCancel = callbacks.onClose,
                 onSave = {
                     val current = pairedSession ?: return@ShareActionButtons
-                    uploading = true
-                    statusText = null
-                    isErrorStatus = false
+                    val batch = state.items
+                    status.uploading = true
+                    status.statusText = null
+                    status.isErrorStatus = false
                     scope.launch {
-                        val outcome = onUploadBatch(current, items) { activeSession = null }
-                        uploading = false
-                        when (outcome) {
-                            ShareBatchResult.AllUploaded -> onClose()
-                            is ShareBatchResult.QueuedRemainder -> {
-                                if (outcome.uploadedCount > 0) onPruneUploaded(outcome.uploadedCount)
-                                closing = true
-                                statusText = queuedMsg
-                                delay(1_200L)
-                                onClose()
-                            }
-                            is ShareBatchResult.Failed -> {
-                                if (outcome.uploadedCount > 0) onPruneUploaded(outcome.uploadedCount)
-                                isErrorStatus = true
-                                if (outcome.authRevoked) activeSession = null
-                                statusText = if (outcome.authRevoked) pairFirstMsg else outcome.message.ifBlank { uploadFailedMsg }
-                            }
-                        }
+                        runShareSave(current, batch, callbacks, status, messages) { activeSession = null }
                     }
                 },
             )
             Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+private suspend fun runShareSave(
+    session: StoredSession,
+    batch: List<PendingShareItem>,
+    callbacks: ShareUploadCallbacks,
+    status: ShareUploadStatusHolder,
+    messages: ShareStatusMessages,
+    onRevoked: () -> Unit,
+) {
+    val outcome = try {
+        callbacks.onUploadBatch(session, batch, onRevoked)
+    } catch (e: CancellationException) {
+        status.uploading = false
+        throw e
+    }
+    when (outcome) {
+        ShareBatchResult.AllUploaded -> {
+            callbacks.onPruneSettled(batch)
+            callbacks.onMarkCompleted()
+            status.closing = true
+            status.uploading = false
+            callbacks.onClose()
+        }
+        is ShareBatchResult.QueuedRemainder -> {
+            val settledCount = outcome.uploadedCount + outcome.queuedCount
+            if (settledCount > 0) callbacks.onPruneSettled(batch.take(settledCount))
+            if (settledCount >= batch.size) callbacks.onMarkCompleted()
+            status.closing = true
+            status.uploading = false
+            status.statusText = messages.queued
+            delay(1_200L)
+            callbacks.onClose()
+        }
+        is ShareBatchResult.Failed -> {
+            if (outcome.uploadedCount > 0) callbacks.onPruneSettled(batch.take(outcome.uploadedCount))
+            status.uploading = false
+            status.isErrorStatus = true
+            if (outcome.authRevoked) onRevoked()
+            status.statusText = if (outcome.authRevoked) messages.pairFirst else outcome.message.ifBlank { messages.uploadFailed }
         }
     }
 }
