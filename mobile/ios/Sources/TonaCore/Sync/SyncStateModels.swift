@@ -248,6 +248,11 @@ public struct RejectedUpload: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+public enum QueuedUploadDisposition: Equatable, Sendable {
+    case pending
+    case rejected(String?)
+}
+
 public enum SyncStatusState: Equatable, Sendable {
     case synced
     case syncing

@@ -74,8 +74,10 @@ public struct RootShellView: View {
                 OnboardingView()
             } else if sizeClass == .regular {
                 ipadSplitShell(palette: palette)
+                    .id(appState.sessionID)
             } else {
                 iphoneTabShell(palette: palette)
+                    .id(appState.sessionID)
             }
 
             if let toast = appState.toastMessage {

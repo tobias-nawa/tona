@@ -27,6 +27,8 @@ public final class NavigationRouter: ObservableObject {
     public init() {}
 
     public func resetToChat() {
+        pendingDocumentID = nil
+        pendingNotePath = nil
         selectedTab = .chat
     }
 

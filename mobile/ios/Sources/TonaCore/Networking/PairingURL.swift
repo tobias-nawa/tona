@@ -253,6 +253,19 @@ public enum PairingPolicy: Sendable {
         return outcome
     }
 
+    /// Returns true when an active non-demo session's persisted credentials have been cleared
+    /// (for example by the Share Extension after server revocation) and local cleanup must run,
+    /// even if the user currently has "Switch Server" (`OnboardingView`) open.
+    public static func shouldRevokeMissingSession(
+        isDemoMode: Bool,
+        isLocked: Bool,
+        isPairing: Bool,
+        isUITesting: Bool,
+        isStoredSessionMissing: @autoclosure () -> Bool
+    ) -> Bool {
+        !isDemoMode && !isLocked && !isPairing && !isUITesting && isStoredSessionMissing()
+    }
+
     /// Wipes local credentials and offline workspace immediately, then fires best-effort
     /// server-side revocation in a detached task bounded by `revocationTimeoutNanoseconds`.
     @discardableResult
@@ -263,6 +276,9 @@ public enum PairingPolicy: Sendable {
         revokeAll: Bool,
         revocationTimeoutNanoseconds: UInt64 = signOutRevocationTimeoutNanoseconds
     ) async -> Task<Void, Never>? {
+        if let httpClient = outgoingClient as? TonaHTTPClient {
+            _ = httpClient.adoptLatestMatchingSessionFromStore(from: sessionStore, allowWhenDetached: true)
+        }
         await clearSessionAndWorkspace(sessionStore: sessionStore, offlineStore: offlineStore)
         guard let outgoingClient else { return nil }
         return Task.detached(priority: .utility) {

@@ -8,6 +8,9 @@ public struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.colorScheme) private var scheme
 
+    @State private var showSignOutAlert = false
+    @State private var showRevokeAllAlert = false
+
     public init() {}
 
     public var body: some View {
@@ -45,7 +48,7 @@ public struct SettingsView: View {
                     Divider().overlay(palette.lineSubtle)
 
                     Button {
-                        Task { await appState.signOut(revokeAll: false) }
+                        showSignOutAlert = true
                     } label: {
                         HStack {
                             Text(appState.t("settings.signOut"))
@@ -57,11 +60,12 @@ public struct SettingsView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings.signOutButton")
                     Divider().overlay(palette.lineSubtle)
 
                     if !appState.isDemoMode {
                         Button {
-                            Task { await appState.signOut(revokeAll: true) }
+                            showRevokeAllAlert = true
                         } label: {
                             HStack {
                                 Text(appState.t("settings.revokeAll"))
@@ -165,7 +169,43 @@ public struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(palette.sheet, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
+            .alert(
+                appState.t("settings.signOutConfirmTitle"),
+                isPresented: $showSignOutAlert
+            ) {
+                Button(appState.t("common.cancel"), role: .cancel) {}
+                Button(appState.t("settings.signOutConfirmAction"), role: .destructive) {
+                    Task { await appState.signOut(revokeAll: false) }
+                }
+            } message: {
+                Text(signOutConfirmationMessage)
+            }
+            .alert(
+                appState.t("settings.revokeAllConfirmTitle"),
+                isPresented: $showRevokeAllAlert
+            ) {
+                Button(appState.t("common.cancel"), role: .cancel) {}
+                Button(appState.t("settings.revokeAllConfirmAction"), role: .destructive) {
+                    Task { await appState.signOut(revokeAll: true) }
+                }
+            } message: {
+                Text(revokeAllConfirmationMessage)
+            }
         }
+    }
+
+    private var signOutConfirmationMessage: String {
+        let pending = appState.syncSnapshot.pendingCount
+        if pending == 1 { return appState.t("settings.signOutConfirmPendingOne") }
+        if pending > 1 { return appState.tf("settings.signOutConfirmPendingMany", count: pending) }
+        return appState.t("settings.signOutConfirmMessage")
+    }
+
+    private var revokeAllConfirmationMessage: String {
+        let pending = appState.syncSnapshot.pendingCount
+        if pending == 1 { return appState.t("settings.revokeAllConfirmPendingOne") }
+        if pending > 1 { return appState.tf("settings.revokeAllConfirmPendingMany", count: pending) }
+        return appState.t("settings.revokeAllConfirmMessage")
     }
 
     private func syncSection(palette: TonaPalette) -> some View {

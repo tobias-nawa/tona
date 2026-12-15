@@ -299,28 +299,38 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     public static let signOutTimeoutInterval: TimeInterval = 4.0
 
     public func signOut() async throws {
-        let deviceID = currentSession.deviceID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        _ = adoptLatestMatchingSessionFromStore(allowWhenDetached: true)
+        var activeSession = currentSession
+        var didRefresh = false
+        let deviceID = activeSession.deviceID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !deviceID.isEmpty {
-            var deviceReq = makeRequest(path: "/api/devices/\(escapePath(deviceID))", method: "DELETE")
-            deviceReq.timeoutInterval = Self.signOutTimeoutInterval
-            let (_, http) = try await sendRaw(deviceReq, allowAuthRetry: false, allowWhenDetached: true)
-            if http.statusCode != 404 && http.statusCode != 405 {
+            let (status, refreshed) = try await sendSignOutDelete(
+                path: "/api/devices/\(escapePath(deviceID))",
+                session: activeSession
+            )
+            if let refreshed {
+                activeSession = refreshed
+                didRefresh = true
+            }
+            if status != 404 && status != 405 {
                 return
             }
         }
-        var req = makeRequest(path: "/api/session", method: "DELETE")
+        var req = makeRequest(path: "/api/session", method: "DELETE", session: activeSession)
         req.timeoutInterval = Self.signOutTimeoutInterval
-        _ = try await sendRaw(req, allowAuthRetry: false, allowWhenDetached: true)
+        _ = try await sendSignOutDelete(request: req, session: activeSession, allowRefresh: !didRefresh)
     }
 
     public func revokeAllSessions() async throws -> Int {
         struct RevokeResp: Decodable { let revoked: Int }
+        _ = adoptLatestMatchingSessionFromStore(allowWhenDetached: true)
         var req = try makeJSONRequest(path: "/api/sessions/revoke-all", method: "POST", body: EmptyBody())
         req.timeoutInterval = Self.signOutTimeoutInterval
-        let (data, http) = try await sendRaw(req, allowAuthRetry: false, allowWhenDetached: true)
+        let (data, http) = try await sendRaw(
+            req, allowAuthRetry: true, allowWhenDetached: true, authRefreshTimeoutInterval: Self.signOutTimeoutInterval
+        )
         try ensureSuccess(http: http, data: data)
-        let resp = try decoder.decode(RevokeResp.self, from: data)
-        return resp.revoked
+        return try decoder.decode(RevokeResp.self, from: data).revoked
     }
 
     public func fetchDevicesInfo() async throws -> DevicesInfo {
@@ -390,8 +400,10 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         }
     }
 
-    internal func makeRequest(path: String, method: String, queryItems: [URLQueryItem] = []) -> URLRequest {
-        let activeSession = currentSession
+    internal func makeRequest(
+        path: String, method: String, queryItems: [URLQueryItem] = [], session: PairedSession? = nil
+    ) -> URLRequest {
+        let activeSession = session ?? currentSession
         let url: URL
         if var components = URLComponents(url: activeSession.baseURL, resolvingAgainstBaseURL: false) {
             components.percentEncodedPath = path
@@ -423,7 +435,8 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     internal func sendRaw(
         _ request: URLRequest,
         allowAuthRetry: Bool = true,
-        allowWhenDetached: Bool = false
+        allowWhenDetached: Bool = false,
+        authRefreshTimeoutInterval: TimeInterval? = nil
     ) async throws -> (Data, HTTPURLResponse) {
         if !allowWhenDetached && isDetached {
             throw CancellationError()
@@ -440,25 +453,13 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
             )
         }
         if allowAuthRetry && TonaAPIError.isServerAuthRevocation(statusCode: http.statusCode, response: http, data: data) {
-            let outcome = await attemptSilentDeviceTokenRefresh(
-                failedCookie: request.value(forHTTPHeaderField: "Cookie") ?? "",
-                failedAuthorization: request.value(forHTTPHeaderField: "Authorization")
+            return try await retryAfterAuthRevocation(
+                request: request,
+                data: data,
+                http: http,
+                allowWhenDetached: allowWhenDetached,
+                timeoutInterval: authRefreshTimeoutInterval
             )
-            if !allowWhenDetached && isDetached {
-                throw CancellationError()
-            }
-            switch outcome {
-            case let .refreshed(refreshed):
-                var retried = request
-                applyAuthHeaders(to: &retried, session: refreshed)
-                return try await sendRaw(retried, allowAuthRetry: false, allowWhenDetached: allowWhenDetached)
-            case .detached:
-                throw CancellationError()
-            case let .transientFailure(refreshError):
-                throw refreshError
-            case .revoked:
-                return (data, http)
-            }
         }
         return (data, http)
     }

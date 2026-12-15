@@ -119,6 +119,152 @@ extension TonaHTTPClient {
         return true
     }
 
+    /// Adopts fresher matching `(baseURL, deviceID)` credentials from `sessionStore` (for example
+    /// after Share Extension token rotation) without overwriting unrelated server sessions.
+    @discardableResult
+    public func adoptLatestMatchingSessionFromStore(
+        from storeOverride: SessionStoreProtocol? = nil,
+        allowWhenDetached: Bool = false
+    ) -> PairedSession? {
+        sessionLock.lock()
+        let wasDetached = detached
+        let current = pairedSession
+        sessionLock.unlock()
+        guard allowWhenDetached || !wasDetached else { return nil }
+        guard let stored = (storeOverride ?? sessionStore)?.load(),
+              sessionIdentityMatches(
+                  stored,
+                  expectedBaseURL: current.baseURL.absoluteString,
+                  expectedDeviceID: current.deviceID
+              ) else {
+            return nil
+        }
+        let hasNewerCookie = !stored.cookieHeader.isEmpty && stored.cookieHeader != current.cookieHeader
+        let hasNewerToken = !(stored.deviceToken ?? "").isEmpty && stored.deviceToken != current.deviceToken
+        guard hasNewerCookie || hasNewerToken else {
+            return nil
+        }
+        sessionLock.lock()
+        defer { sessionLock.unlock() }
+        guard allowWhenDetached || !detached else { return nil }
+        pairedSession = stored
+        return stored
+    }
+
+    internal func retryAfterAuthRevocation(
+        request: URLRequest,
+        data: Data,
+        http: HTTPURLResponse,
+        allowWhenDetached: Bool,
+        timeoutInterval: TimeInterval?
+    ) async throws -> (Data, HTTPURLResponse) {
+        if isDetached {
+            guard allowWhenDetached else { throw CancellationError() }
+            guard let refreshed = await performEphemeralRefreshForSignOut(
+                snapshot: currentSession,
+                timeoutInterval: timeoutInterval ?? Self.signOutTimeoutInterval
+            ) else {
+                return (data, http)
+            }
+            var retried = request
+            replaceAuthHeaders(on: &retried, with: refreshed)
+            return try await sendRaw(retried, allowAuthRetry: false, allowWhenDetached: true)
+        }
+        let outcome = await attemptSilentDeviceTokenRefresh(
+            failedCookie: request.value(forHTTPHeaderField: "Cookie") ?? "",
+            failedAuthorization: request.value(forHTTPHeaderField: "Authorization"),
+            timeoutInterval: timeoutInterval
+        )
+        if !allowWhenDetached && isDetached {
+            throw CancellationError()
+        }
+        switch outcome {
+        case let .refreshed(refreshed):
+            var retried = request
+            replaceAuthHeaders(on: &retried, with: refreshed)
+            return try await sendRaw(retried, allowAuthRetry: false, allowWhenDetached: allowWhenDetached)
+        case .detached:
+            throw CancellationError()
+        case let .transientFailure(refreshError):
+            throw refreshError
+        case .revoked:
+            return (data, http)
+        }
+    }
+
+    internal func sendSignOutDelete(
+        path: String,
+        session: PairedSession
+    ) async throws -> (statusCode: Int, refreshed: PairedSession?) {
+        var req = makeRequest(path: path, method: "DELETE", session: session)
+        req.timeoutInterval = Self.signOutTimeoutInterval
+        return try await sendSignOutDelete(request: req, session: session)
+    }
+
+    internal func sendSignOutDelete(
+        request: URLRequest,
+        session: PairedSession,
+        allowRefresh: Bool = true
+    ) async throws -> (statusCode: Int, refreshed: PairedSession?) {
+        let (data, http) = try await sendRaw(request, allowAuthRetry: false, allowWhenDetached: true)
+        if allowRefresh,
+           TonaAPIError.isServerAuthRevocation(statusCode: http.statusCode, response: http, data: data),
+           let refreshed = await performEphemeralRefreshForSignOut(
+               snapshot: session,
+               timeoutInterval: Self.signOutTimeoutInterval
+           ) {
+            var retried = request
+            replaceAuthHeaders(on: &retried, with: refreshed)
+            let (_, retryHTTP) = try await sendRaw(retried, allowAuthRetry: false, allowWhenDetached: true)
+            return (retryHTTP.statusCode, refreshed)
+        }
+        return (http.statusCode, nil)
+    }
+
+    /// Performs one bounded `/api/auth` refresh exclusively for outgoing sign-out revocation
+    /// without persisting refreshed credentials back to Keychain or firing `onAuthRevoked`.
+    internal func performEphemeralRefreshForSignOut(
+        snapshot: PairedSession,
+        timeoutInterval: TimeInterval = TonaHTTPClient.signOutTimeoutInterval
+    ) async -> PairedSession? {
+        guard let deviceToken = snapshot.deviceToken, !deviceToken.isEmpty else {
+            return nil
+        }
+        let endpoint = snapshot.baseURL.appendingPathComponent("api/auth")
+        var body: [String: String] = [
+            "token": deviceToken,
+            "platform": "ios",
+        ]
+        if let deviceName = snapshot.deviceName, !deviceName.isEmpty {
+            body["device_name"] = deviceName
+        }
+        guard let (data, http, usedURL) = try? await Self.postPairingRequest(
+            endpoint: endpoint,
+            origin: origin,
+            body: body,
+            urlSession: urlSession,
+            timeoutInterval: timeoutInterval
+        ), (200...299).contains(http.statusCode) else {
+            return nil
+        }
+        let newCookie = Self.extractCookie(from: http, url: usedURL)
+        let decoded = try? JSONDecoder().decode(PairExchangeResponse.self, from: data)
+        guard Self.isValidPairingConfirmation(cookie: newCookie ?? "", response: http, decoded: decoded) else {
+            return nil
+        }
+        return snapshot.updatingCredentials(
+            cookieHeader: newCookie,
+            deviceToken: decoded?.deviceToken,
+            deviceID: decoded?.deviceID
+        )
+    }
+
+    private func replaceAuthHeaders(on request: inout URLRequest, with session: PairedSession) {
+        request.setValue(nil, forHTTPHeaderField: "Authorization")
+        request.setValue(nil, forHTTPHeaderField: "Cookie")
+        applyAuthHeaders(to: &request, session: session)
+    }
+
     internal func reloadNewerSessionFromStore(
         matching snapshot: PairedSession,
         failedCookie: String,
@@ -143,7 +289,8 @@ extension TonaHTTPClient {
 
     internal func attemptSilentDeviceTokenRefresh(
         failedCookie: String,
-        failedAuthorization: String?
+        failedAuthorization: String?,
+        timeoutInterval: TimeInterval? = nil
     ) async -> AuthRefreshOutcome {
         guard !isDetached else { return .detached }
         return await refreshCoordinator.refresh { [weak self] in
@@ -161,11 +308,14 @@ extension TonaHTTPClient {
             ) {
                 return .refreshed(fromStore)
             }
-            return await self.performDeviceTokenRefresh(snapshot: latest)
+            return await self.performDeviceTokenRefresh(snapshot: latest, timeoutInterval: timeoutInterval)
         }
     }
 
-    private func performDeviceTokenRefresh(snapshot: PairedSession) async -> AuthRefreshOutcome {
+    private func performDeviceTokenRefresh(
+        snapshot: PairedSession,
+        timeoutInterval: TimeInterval? = nil
+    ) async -> AuthRefreshOutcome {
         guard !isDetached else { return .detached }
         let expectedBase = snapshot.baseURL.absoluteString
         let expectedDevice = snapshot.deviceID
@@ -195,7 +345,8 @@ extension TonaHTTPClient {
                 endpoint: endpoint,
                 origin: origin,
                 body: body,
-                urlSession: urlSession
+                urlSession: urlSession,
+                timeoutInterval: timeoutInterval
             )
         } catch {
             return isDetached ? .detached : .transientFailure(error)
@@ -275,11 +426,15 @@ extension TonaHTTPClient {
         endpoint: URL,
         origin: String,
         body: [String: String],
-        urlSession: URLSession
+        urlSession: URLSession,
+        timeoutInterval: TimeInterval? = nil
     ) async throws -> (Data, HTTPURLResponse, URL) {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.httpShouldHandleCookies = false
+        if let timeoutInterval {
+            request.timeoutInterval = timeoutInterval
+        }
         request.setValue("1", forHTTPHeaderField: "X-Tona-App")
         request.setValue(origin, forHTTPHeaderField: "Origin")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

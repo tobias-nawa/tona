@@ -244,18 +244,20 @@ public final class WorkspaceViewModel: ObservableObject {
         }
         guard sessionGeneration == gen else { return (nil, false) }
         do {
-            let outcome = try await syncEngine.queueDocumentUpload(
-                filename: filename,
-                mimeType: mimeType,
-                data: pdfData
-            )
+            let outcome = try await syncEngine.queueDocumentUpload(filename: filename, mimeType: mimeType, data: pdfData)
             guard sessionGeneration == gen else { return (nil, false) }
             if let doc = outcome.uploadedDocument {
                 selectedFolder = doc.folder.isEmpty ? "all" : doc.folder
                 await loadDocuments()
                 return (doc, false)
             }
+            let disposition = await offlineStore.uploadDisposition(id: outcome.upload.id)
+            guard sessionGeneration == gen else { return (nil, false) }
             await loadDocuments()
+            if case let .rejected(reason) = disposition {
+                errorMessage = reason
+                return (nil, false)
+            }
             return (nil, true)
         } catch {
             guard sessionGeneration == gen else { return (nil, false) }
