@@ -59,6 +59,7 @@ void read_scalars(const Binder& b, Hparams& h) {
 // Assumptions of the engine that do not follow from single keys
 void check_assumptions(const Binder& b, const Hparams& h) {
     const std::string p = prefix();
+    b.check(h.n_layer > 0, "block_count must be positive");
     b.check(h.full_attn_interval > 0, "full_attention_interval must be positive");
     b.check(b.u32(p + "attention.value_length") == h.head_dim, "value_length != key_length");
     b.check(b.u32(p + "ssm.inner_size") == h.dn_v_dim(), "ssm.inner_size != V heads x head dim");
@@ -69,7 +70,8 @@ void check_assumptions(const Binder& b, const Hparams& h) {
             "QSA: the indexer kernels of the megakernel score 4 heads of 128 values");
     b.check(h.rope_dims >= 2 && h.rope_dims % 2 == 0 && h.rope_dims <= h.head_dim && h.rope_dims <= h.idx_dim,
             "rope.dimension_count does not fit head or indexer");
-    b.check(h.n_expert_used <= h.n_expert, "more active than available experts");
+    b.check(h.n_expert > 0, "expert_count must be positive");
+    b.check(h.n_expert_used > 0 && h.n_expert_used <= h.n_expert, "expert_used_count is out of range");
     b.check(h.ple_heads * h.ple_dim == h.d, "PLE: heads x row width != d");
     b.check(h.ple_conv >= 2, "ple.conv_kernel must be at least 2");
 }
@@ -80,6 +82,7 @@ void read_compress_ratios(const Binder& b, Hparams& h) {
     h.idx_block = 0;
     for (uint32_t l = 0; l < h.n_layer; l++) {
         // QSA layers carry the indexer block size, DeltaNet layers 0
+        b.check(ratios[l] >= 0, std::format("compress_ratios[{}] must be non-negative", l));
         b.check((ratios[l] != 0) == h.is_qsa(l),
                 std::format("compress_ratios[{}] does not match the layer pattern", l));
         if (ratios[l]) {
@@ -87,6 +90,7 @@ void read_compress_ratios(const Binder& b, Hparams& h) {
             h.idx_block = (uint32_t)ratios[l];
         }
     }
+    b.check(h.idx_block > 0, "at least one QSA layer is required");
 }
 
 // TONA_IDX_TOPK=<tokens>: how many tokens each query may attend to through the indexer (default: the model's value,
@@ -104,7 +108,8 @@ void apply_idx_topk_env(Hparams& h) {
 void read_ple_tables(const Binder& b, Hparams& h) {
     const std::string p = prefix();
     const auto ple_layers = b.gguf().get_int_array(p + "ple.layers");
-    b.check(ple_layers.size() == 1 && ple_layers[0] >= 0, "PLE in more than one layer is not supported");
+    b.check(ple_layers.size() == 1 && ple_layers[0] >= 0 && ple_layers[0] < (int64_t)h.n_layer,
+            "ple.layers must name exactly one valid layer");
     h.ple_layer = (uint32_t)ple_layers[0];
     const auto mult = b.gguf().get_int_array(p + "ple.layer_multipliers");
     b.check(mult.size() == h.ple_ngram, "ple.layer_multipliers: wrong length");
@@ -296,6 +301,7 @@ MtpHead::MtpHead(const std::string& path, const Hparams& h) : gguf(path) {
             "MTP: shapes do not match the target model");
     n_expert = b.u32(p + "expert_count");
     n_used = b.u32(p + "expert_used_count");
+    b.check(n_used > 0 && n_used <= n_expert, "MTP: expert_used_count is out of range");
     rope_base = (float)g.get_float(p + "rope.freq_base");
     const Dims D = dims_of(h, n_expert);
     const std::string s = std::format("blk.{}.", h.n_layer);

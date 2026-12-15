@@ -103,8 +103,13 @@ void write_tensors(GgufWriter& w, const Spec& tensors, bool random_weights) {
     }
 }
 
+struct HeadCfg {
+    uint32_t q = HEADS;
+    uint32_t kv = KV_HEADS;
+};
+
 std::string write_model(const tona::test::TempDir& dir, const std::string& file, const Spec& tensors,
-                        bool random_weights = false) {
+                        bool random_weights = false, HeadCfg heads = {}) {
     GgufWriter w;
     const std::string a = "kolibri1.";
     w.header(tensors.size(), 28);
@@ -113,8 +118,8 @@ std::string write_model(const tona::test::TempDir& dir, const std::string& file,
     w.kv_u32(a + "context_length", 1024);
     w.kv_u32(a + "embedding_length", D);
     w.kv_f32(a + "attention.layer_norm_rms_epsilon", 1e-6f);
-    w.kv_u32(a + "attention.head_count", HEADS);
-    w.kv_u32(a + "attention.head_count_kv", KV_HEADS);
+    w.kv_u32(a + "attention.head_count", heads.q);
+    w.kv_u32(a + "attention.head_count_kv", heads.kv);
     w.kv_u32(a + "attention.key_length", HD);
     w.kv_u32(a + "attention.value_length", HD);
     w.kv_f32(a + "rope.freq_base", 10000.0f);
@@ -232,12 +237,27 @@ void test_iq1_m_dequant() {
     EXPECT(any_nonzero);
 }
 
+void test_invalid_routing_heads(const tona::test::TempDir& dir) {
+    for (const HeadCfg bad : {HeadCfg{4, 2}, HeadCfg{11, 1}}) {
+        const std::string file = "bad_heads_" + std::to_string(bad.q) + ".gguf";
+        const std::string path = write_model(dir, file, {}, false, bad);
+        bool caught = false;
+        try {
+            (void)tona::load_model(path);
+        } catch (const std::exception& e) {
+            caught = std::string(e.what()).contains("12 Q heads");
+        }
+        EXPECT(caught);
+    }
+}
+
 }  // namespace
 
 int main() {
     try {
         tona::test::TempDir dir("kolibri1");
         test_model_and_plan(dir);
+        test_invalid_routing_heads(dir);
         test_oracle_and_gguf_errors(dir);
         test_indexer_select();
         test_iq1_m_dequant();
