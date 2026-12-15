@@ -45,6 +45,25 @@ FILE* logit_trace() {
     return f;
 }
 
+bool pred_contains(const std::vector<int>& pr, int limit, int e) {
+    const int n = clamp_topk(limit, pr.size());
+    return std::find(pr.begin(), pr.begin() + n, e) != pr.begin() + n;
+}
+
+void score_pred_token(const float* r, int E, int ne, const std::vector<int>& pr, double (&hits)[4]) {
+    std::vector<int> act(E);
+    std::iota(act.begin(), act.end(), 0);
+    const int k_act = clamp_topk(ne, act.size());
+    if (k_act <= 0) return;
+    std::partial_sort(act.begin(), act.begin() + k_act, act.end(), [&](int a, int c) { return r[a] > r[c]; });
+    static constexpr int Ks[4] = {10, 16, 24, 32};
+    for (int q = 0; q < 4; q++) {
+        int h = 0;
+        for (int k = 0; k < k_act; k++) h += pred_contains(pr, Ks[q], act[k]);
+        hits[q] += (double)h / k_act;
+    }
+}
+
 }  // namespace
 
 ExpertSelect::ExpertSelect(Mega& g, uint32_t l, int nb)
@@ -183,25 +202,13 @@ void ExpertSelect::predict_stats() {
     if (!on || !g_.cpu_mode_) return;
     if (g_.pred_layer_ == l_ && (int)g_.pred_.size() == nb_) {
         for (int b = 0; b < nb_; b++) {
-            const float* r = g_.mrows_.router_row(b);
-            std::vector<int> act(E_);
-            std::iota(act.begin(), act.end(), 0);
-            std::partial_sort(act.begin(), act.begin() + ne_, act.end(), [&](int a, int c) { return r[a] > r[c]; });
-            const int Ks[4] = {10, 16, 24, 32};
-            for (int q = 0; q < 4; q++) {
-                int h = 0;
-                const auto& pr = g_.pred_[b];
-                for (int k = 0; k < ne_; k++)
-                    h += std::find(pr.begin(), pr.begin() + Ks[q], act[k]) != pr.begin() + Ks[q];
-                g_.pred_hit_[q] += (double)h / ne_;
-            }
+            score_pred_token(g_.mrows_.router_row(b), E_, ne_, g_.pred_[b], g_.pred_hit_);
             g_.pred_n_++;
         }
         for (int e : uni_) {
             if (C_.where.contains(e)) continue;
             bool in = false;
-            for (int b = 0; b < nb_ && !in; b++)
-                in = std::find(g_.pred_[b].begin(), g_.pred_[b].begin() + 24, e) != g_.pred_[b].begin() + 24;
+            for (int b = 0; b < nb_ && !in; b++) in = pred_contains(g_.pred_[b], 24, e);
             g_.pred_ms_hit_ += in, g_.pred_ms_n_++;
         }
     }
@@ -343,7 +350,7 @@ uint32_t Mega::wait_bypass_seq(uint32_t next_l, uint32_t n_moe) {
         __builtin_ia32_pause();
         if (resume_if_yielded(seq_)) continue;
         evict_serve(mbox_host_);
-        if (__atomic_load_n(&mbox_host_->aborted, __ATOMIC_ACQUIRE) == (uint32_t)(seq_ + 63)) {
+        if (__atomic_load_n(&mbox_host_->aborted, __ATOMIC_ACQUIRE) == mega_abort_tag(seq_, pass_seq_stride())) {
             beat("gpu-aborted", (int)next_l);
             (void)hipDeviceSynchronize();
             check_aborts();
@@ -384,7 +391,7 @@ void Mega::serve_bypass_pass() {
         stall.report("router", (int)l, pos_);
         next_l = l + 1;
     }
-    seq_ += 64;
+    seq_ += pass_seq_stride();
 }
 
 void ExpertSelect::read_misses(const std::vector<std::pair<int, int>>& miss) {

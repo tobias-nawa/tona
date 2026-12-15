@@ -161,6 +161,7 @@ void Mega::begin_pass(const int32_t* tokens, int nb) {
     bypass_misses_.clear();
     params_host_->done_mb = bypass_pass_ ? mbox_dev_ : nullptr;
     params_host_->n_moe = (int32_t)h_.n_layer;
+    params_host_->seq_stride = pass_seq_stride();
     if (bypass_pass_ && slot_map_dirty_) sync_slot_map();
     for (int s = 0; s < n_seqs_; s++)
         if (s != cur_slot_) seq_host_[s].trunk_ok = false;  // h_trunk_ now belongs to this pass
@@ -209,7 +210,7 @@ void Mega::serve_pass(int nb) {
             __builtin_ia32_pause();
             if (resume_if_yielded(seq_)) continue;
             evict_serve(mbox_host_);
-            if (__atomic_load_n(&mbox_host_->aborted, __ATOMIC_ACQUIRE) == (uint32_t)(seq_ + 63)) {
+            if (__atomic_load_n(&mbox_host_->aborted, __ATOMIC_ACQUIRE) == mega_abort_tag(seq_, pass_seq_stride())) {
                 beat("gpu-aborted", (int)l);
                 (void)hipDeviceSynchronize();  // the kernel ends without the CPU (all blocks see bar[2])
                 check_aborts();
@@ -244,14 +245,14 @@ void Mega::serve_pass(int nb) {
         backend::HostTrace::mark("cpu_experts_done", (int)l);
         stall.report("router", (int)l, pos_);
     }
-    seq_ += 64;
+    seq_ += pass_seq_stride();
 }
 
 // After the sync of the pass: if the kernel yielded after the last router (the CPU finished just after), run the
 // rest; true then, and the copies are to be fetched again. The CPU has served all layers
 bool Mega::finish_yields() {
     bool any = false;
-    while (resume_if_yielded(seq_ - 64)) {  // serve_pass has already advanced seq_
+    while (resume_if_yielded(seq_ - pass_seq_stride())) {  // serve_pass has already advanced seq_
         any = true;
         evict_sync(mbox_host_);
     }
@@ -327,7 +328,7 @@ const float* Mega::forward_multi(const int* slots, const int* n, int k, const in
     HIPCHECK(hipMemcpyAsync(d_xops_, xops_host_, xops_.size() * sizeof(MegaOp), hipMemcpyHostToDevice, nullptr));
     P.pos = P.spos[slots[0]], P.rdelta = P.srdelta[slots[0]], P.seq = (int64_t)seq_, P.nb = nb, P.nseq = k,
     P.commit = 0, P.parity = 0, P.arr = nullptr;  // arr: TONA_BAR_PROF measures one sequence only
-    P.done_mb = nullptr, P.n_moe = (int32_t)h_.n_layer, bypass_pass_ = false;
+    P.done_mb = nullptr, P.n_moe = (int32_t)h_.n_layer, P.seq_stride = pass_seq_stride(), bypass_pass_ = false;
     launch_program({nb, (int)xops_.size(), d_xops_, d_tasks_, d_params_, nullptr}, 0, params_host_);
     multi_pass_ = true;
     serve_pass(nb);
@@ -427,7 +428,7 @@ void Mega::recover() {
         for (int e : C.installed) drop(C, e);
         C.installed.clear();
     }
-    seq_ += 64;  // do not reuse the sequence numbers of the aborted pass
+    seq_ += pass_seq_stride();  // do not reuse the sequence numbers of the aborted pass
     awaiting_commit_ = false;
     snap_valid_ = false;
     snap_dring_valid_ = false;

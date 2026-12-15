@@ -49,7 +49,8 @@ void Kolibri1Program::build_target() {
     res_ = &Kolibri1PfRes::reset(g_.pf_arch_, h_.n_layer);
     const float* first = g_.upload_f32(*m_.layers()[0].attn_norm);
     res_->norm_attn[0] = first;
-    pb_.op(OP_SANDWICH_NORM, {g_.e_, nullptr, nullptr, (void*)first, b_.R, b_.xn, b_.qxn.q, b_.qxn.meta}, {dm_.d},
+    cur_ = 0;
+    pb_.op(OP_SANDWICH_NORM, {g_.e_, nullptr, nullptr, (void*)first, b_.R[0], b_.xn, b_.qxn.q, b_.qxn.meta}, {dm_.d},
            {dm_.eps});
     for (uint32_t l = 0; l < h_.n_layer; l++) layer(l);
     head();
@@ -65,8 +66,10 @@ void Kolibri1Program::layer(uint32_t l) {
     const float* ffn_norm = g_.upload_f32(*S.ffn_norm);
     res_->post_attn[l] = post_attn;
     res_->norm_ffn[l] = ffn_norm;
-    pb_.op(OP_SANDWICH_NORM, {b_.R, b_.y, (void*)post_attn, (void*)ffn_norm, b_.R, b_.xn, b_.qxn.q, b_.qxn.meta},
-           {dm_.d}, {dm_.eps});
+    pb_.op(OP_SANDWICH_NORM,
+           {b_.R[cur_], b_.y, (void*)post_attn, (void*)ffn_norm, b_.R[cur_ ^ 1], b_.xn, b_.qxn.q, b_.qxn.meta}, {dm_.d},
+           {dm_.eps});
+    cur_ ^= 1;
     if (h_.is_moe(l))
         layer_moe(l, (uint32_t)m_.moe_ordinal(l), S);
     else
@@ -76,8 +79,10 @@ void Kolibri1Program::layer(uint32_t l) {
     const float* next = g_.upload_f32(last ? *m_.output_norm() : *m_.layers()[l + 1].attn_norm);
     res_->post_ffn[l] = post_ffn;
     (last ? res_->head_norm : res_->norm_attn[l + 1]) = next;
-    pb_.op(OP_SANDWICH_NORM, {b_.R, b_.y, (void*)post_ffn, (void*)next, b_.R, b_.xn, b_.qxn.q, b_.qxn.meta}, {dm_.d},
+    pb_.op(OP_SANDWICH_NORM,
+           {b_.R[cur_], b_.y, (void*)post_ffn, (void*)next, b_.R[cur_ ^ 1], b_.xn, b_.qxn.q, b_.qxn.meta}, {dm_.d},
            {dm_.eps});
+    cur_ ^= 1;
 }
 
 void Kolibri1Program::head() {

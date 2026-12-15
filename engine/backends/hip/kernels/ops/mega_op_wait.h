@@ -65,7 +65,8 @@ __device__ bool wait_cpu(const HostWait hw, const Ctx& c) {
     while (__hip_atomic_load(cnt, __ATOMIC_ACQUIRE, __HIP_MEMORY_SCOPE_SYSTEM) != want) {
         const uint64_t now = wall_clock64(), dt = now - t0;
         if (c.P->yield_ms > 0 && (dt > ylim || now > ydl)) {
-            yield_pass(bar, mb, o, (uint32_t)(c.P->seq + 62));
+            const uint32_t stride = mega_effective_seq_stride(c.P->seq_stride, c.P->n_moe);
+            yield_pass(bar, mb, o, mega_yield_tag(static_cast<uint64_t>(c.P->seq), stride));
             return false;
         }
         if (dt > lim) {

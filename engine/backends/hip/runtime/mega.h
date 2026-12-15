@@ -332,8 +332,10 @@ private:
     static int kix(int nb) { return nb == 1 ? 0 : nb <= 4 ? 1 : 2; }
     bool int8_;
     MegaMailbox *mbox_host_ = nullptr, *mbox_dev_ = nullptr;
-    uint8_t* staging_dev_ = nullptr;
+    uint8_t *staging_ = nullptr, *staging_dev_ = nullptr;
+    size_t staging_slots_ = 0;
     uint64_t seq_ = 0;
+    uint32_t pass_seq_stride() const { return mega_pass_seq_stride(h_.n_layer); }
     std::vector<LayerCache> cache_;
     std::vector<int32_t> tokens_;  // accepted tokens
     std::vector<int32_t> batch_;   // tokens of the last forward
@@ -402,7 +404,6 @@ private:
     void ensure_snap_dring(size_t bytes), save_drafter_ring(), load_drafter_ring();
     bool restore_state(const HostSnap& s);
 
-    uint8_t* staging_ = nullptr;
     // CPU mode (TONA_CPU_EXPERTS, default on): the CPU computes misses from RAM (cpu/experts), the cache is filled on
     // the side: per layer up to fill_n_ of the misses, read after computing, entered in the next pass
     bool cpu_mode_ = false;

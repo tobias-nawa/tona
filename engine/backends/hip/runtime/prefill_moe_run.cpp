@@ -326,9 +326,11 @@ void PrefillRun::moe_experts(uint32_t l, int j, const MoeBufs& b, const std::vec
         return;
     }
     ensure_copy_stream();
-    // As many experts per batch as two copy buffers in w16 hold, at most MB: with 8 experts per batch gate and up had
-    // only 40 blocks for 32 CUs
-    const int mb = (int)std::min<size_t>(MB, B.w16_elems * sizeof(_Float16) / (2 * sb));
+    // As many experts per batch as two copy buffers in w16 and host staging_ hold, at most MB: with 8 experts per batch
+    // gate and up had only 40 blocks for 32 CUs
+    const size_t stg_slots =
+        M.staging_slots_ ? M.staging_slots_ : mega_staging_slots((int)M.h_.n_expert_used, MEGA_BMAX, MEGA_UMAX);
+    const int mb = prefill_moe_batch_limit(MB, B.w16_elems * sizeof(_Float16), sb, stg_slots);
     if (mb < 1) throw std::runtime_error("gpu::Mega: prefill staging buffer too small for a batch of experts");
     uint8_t* w16 = reinterpret_cast<uint8_t*>(B.w16);
     HIPCHECK(hipEventRecord(M.pf_ev_[0], st));  // w16 free: the shared expert is done

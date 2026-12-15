@@ -7,6 +7,14 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
+#include <vector>
+
+#ifdef __HIPCC__
+#define TONA_MEGA_HD __host__ __device__
+#else
+#define TONA_MEGA_HD
+#endif
 
 namespace tona::gpu {
 
@@ -25,6 +33,15 @@ inline size_t mtp_pick_part_floats(int b0, int b1, int b2) {
 inline bool res_norm_has_war_race(const void* R, const void* y, const void* w, const void* Rout) {
     return Rout != nullptr && Rout == R && y != nullptr && w != nullptr;
 }
+
+// OP_SANDWICH_NORM (p[0]=R, p[1]=y, p[3]=w_next, p[4]=Rout) and OP_COMBINE_NORM (p[0]=R, p[1]=y, p[3]=Rout, p[4]=w)
+// share the same per-block scale reduction without a grid barrier before writing Rout.
+inline bool sandwich_norm_has_war_race(const void* R, const void* y, const void* w_next, const void* Rout) {
+    return res_norm_has_war_race(R, y, w_next, Rout);
+}
+
+// OP_NORM computes per-block RMS scales over x before writing out without a grid barrier.
+inline bool norm_has_war_race(const void* x, const void* out) { return out != nullptr && out == x; }
 
 // Stage-1 Kolibri 1.1 prefill pool_mask geometry for a PrefillRun group reaching position `group_end`.
 inline int kolibri_pf_pool_max_blk(int64_t group_end, int pblk) { return static_cast<int>(group_end / pblk) + 1; }
@@ -108,4 +125,60 @@ inline size_t dring_stash_bytes(bool snap_dring_valid, bool has_snap_buf, size_t
     return (snap_dring_valid && has_snap_buf) ? dring_bytes : 0u;
 }
 
+// Bounded top-k count for std::partial_sort / std::find slices over expert lists smaller than the nominal cap.
+inline int clamp_topk(int k, size_t n) {
+    return k <= 0 ? 0 : static_cast<int>(std::min<size_t>(static_cast<size_t>(k), n));
+}
+
+// Accumulate per-expert vote counts and max cleaned logit over the top `max_k` predicted experts of each token row.
+template <class RowFn, class CleanFn>
+inline void vote_predicted_rows(int nb, int max_k, RowFn&& row_fn, CleanFn&& clean_fn, std::vector<int>& cnt,
+                                std::vector<float>& best) {
+    const int top = clamp_topk(max_k, cnt.size());
+    if (top <= 0) return;
+    std::vector<int> ix(cnt.size());
+    for (int b = 0; b < nb; b++) {
+        const float* r = row_fn(b);
+        std::iota(ix.begin(), ix.end(), 0);
+        const auto v = [&](int a) { return clean_fn(r[a]); };
+        std::partial_sort(ix.begin(), ix.begin() + top, ix.end(), [&](int a, int c) { return v(a) > v(c); });
+        for (int k = 0; k < top; k++) cnt[ix[k]]++, best[ix[k]] = std::max(best[ix[k]], v(ix[k]));
+    }
+}
+
+// Allocated host staging slots for expert misses and chunk-by-chunk prefill, and the resulting prefill batch cap.
+inline size_t mega_staging_slots(int n_expert_used, int bmax, int umax) {
+    if (n_expert_used <= 0 || bmax <= 0 || umax <= 0) return 0u;
+    return std::min<size_t>(static_cast<size_t>(umax), static_cast<size_t>(n_expert_used) * static_cast<size_t>(bmax));
+}
+
+inline int prefill_moe_batch_limit(int max_batch, size_t w16_bytes, size_t slot_bytes, size_t staging_slots) {
+    if (max_batch <= 0 || slot_bytes == 0 || staging_slots == 0) return 0;
+    const size_t w16_cap = w16_bytes / (2u * slot_bytes);
+    return static_cast<int>(std::min<size_t>({static_cast<size_t>(max_batch), w16_cap, staging_slots}));
+}
+
+// Per-pass mailbox sequence stride: power of 2 >= max(64, n_layer + 4) so layer handshakes [1..n_layer], bypass done
+// (n_layer + 1), yield (stride - 2), and abort (stride - 1) never collide across passes or wrap onto 0.
+TONA_MEGA_HD constexpr uint32_t mega_pass_seq_stride(uint32_t n_layer) {
+    const uint32_t need = n_layer + 4u;
+    uint32_t s = 64u;
+    while (s < need && s < (1u << 30)) s <<= 1;
+    return s;
+}
+
+TONA_MEGA_HD constexpr uint32_t mega_effective_seq_stride(uint32_t seq_stride, int32_t n_moe) {
+    return seq_stride != 0u ? seq_stride : mega_pass_seq_stride(n_moe > 0 ? static_cast<uint32_t>(n_moe) : 0u);
+}
+
+TONA_MEGA_HD constexpr uint32_t mega_yield_tag(uint64_t seq, uint32_t stride) {
+    return static_cast<uint32_t>(seq + stride - 2u);
+}
+
+TONA_MEGA_HD constexpr uint32_t mega_abort_tag(uint64_t seq, uint32_t stride) {
+    return static_cast<uint32_t>(seq + stride - 1u);
+}
+
 }  // namespace tona::gpu
+
+#undef TONA_MEGA_HD

@@ -4,10 +4,13 @@
 //   1. OP_RES_NORM cross-block WAR race guard (rejects Rout == R when y && w are both set)
 //   2. kblocks_ clamp to [1, 256] and dynamic OP_MTP_PICK ppart sizing for >64-block GPUs
 //   3. Kolibri 1.1 Stage-1 prefill pool_mask sizing and per-chunk offsets in chunked and layered modes
+#include <cfloat>
 #include <climits>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -25,7 +28,9 @@ void check(bool ok, const char* what) {
 }
 
 void test_res_norm_war_guard() {
+    using tona::gpu::norm_has_war_race;
     using tona::gpu::res_norm_has_war_race;
+    using tona::gpu::sandwich_norm_has_war_race;
     float r_buf[4]{}, r_alt[4]{}, y_buf[4]{}, w_buf[4]{};
     // Aliased Rout == R with both y and w triggers cross-block WAR race
     check(res_norm_has_war_race(r_buf, y_buf, w_buf, r_buf), "rejects in-place Rout==R when y and w are set");
@@ -38,6 +43,18 @@ void test_res_norm_war_guard() {
     check(!res_norm_has_war_race(r_buf, nullptr, nullptr, r_alt), "accepts copy mode");
     // Norm only (Rout == nullptr) does not write R
     check(!res_norm_has_war_race(r_buf, y_buf, w_buf, nullptr), "accepts Rout==nullptr");
+
+    // OP_SANDWICH_NORM: p[0]=R, p[1]=y, p[3]=w_next, p[4]=Rout (#1239)
+    check(sandwich_norm_has_war_race(r_buf, y_buf, w_buf, r_buf), "sandwich rejects Rout==R when y and w_next are set");
+    check(!sandwich_norm_has_war_race(r_buf, y_buf, w_buf, r_alt), "sandwich accepts double-buffered Rout!=R");
+    check(!sandwich_norm_has_war_race(r_buf, nullptr, w_buf, r_buf), "sandwich accepts y==nullptr (embedding norm)");
+    check(!sandwich_norm_has_war_race(r_buf, y_buf, nullptr, r_buf), "sandwich accepts w_next==nullptr");
+    check(!sandwich_norm_has_war_race(r_buf, y_buf, w_buf, nullptr), "sandwich accepts Rout==nullptr");
+
+    // OP_NORM: out must not alias x
+    check(norm_has_war_race(r_buf, r_buf), "norm rejects out==x");
+    check(!norm_has_war_race(r_buf, r_alt), "norm accepts out!=x");
+    check(!norm_has_war_race(r_buf, nullptr), "norm accepts out==nullptr");
 }
 
 void test_mega_blocks_and_ppart() {
@@ -204,6 +221,108 @@ void test_dring_snap_policy() {
     check(dring_stash_bytes(false, true, kRingBytes) == 0u, "stale allocated snap exports 0 bytes");
 }
 
+void test_vote_predicted_small_experts() {
+    using tona::gpu::clamp_topk;
+    using tona::gpu::vote_predicted_rows;
+
+    check(clamp_topk(16, 0u) == 0, "clamp_topk handles empty list");
+    check(clamp_topk(16, 4u) == 4, "clamp_topk clamps 16 to 4 experts");
+    check(clamp_topk(32, 12u) == 12, "clamp_topk clamps 32 to 12 experts");
+    check(clamp_topk(16, 64u) == 16, "clamp_topk keeps 16 for 64 experts");
+
+    const auto clean = [](float v) { return std::isfinite(v) ? v : -FLT_MAX; };
+
+    // n_expert = 4 (< 16) across 2 tokens with a NaN logit must not go OOB in partial_sort
+    const float rows4[2][4] = {{1.0f, 3.0f, NAN, 2.0f}, {4.0f, -1.0f, 0.5f, 2.5f}};
+    std::vector<int> cnt4(4, 0);
+    std::vector<float> best4(4, -INFINITY);
+    vote_predicted_rows(2, 16, [&](int b) { return rows4[b]; }, clean, cnt4, best4);
+    check(cnt4[0] == 2 && cnt4[1] == 2 && cnt4[2] == 2 && cnt4[3] == 2, "all 4 experts receive 2 votes");
+    check(best4[0] == 4.0f && best4[1] == 3.0f && best4[2] == 0.5f && best4[3] == 2.5f,
+          "best logit tracks max finite value per expert");
+
+    // n_expert = 20 (> 16): only the top 16 receive a vote
+    std::vector<float> row20(20, 0.0f);
+    for (int i = 0; i < 20; i++) row20[static_cast<size_t>(i)] = static_cast<float>(i);
+    std::vector<int> cnt20(20, 0);
+    std::vector<float> best20(20, -INFINITY);
+    vote_predicted_rows(1, 16, [&](int) { return row20.data(); }, clean, cnt20, best20);
+    int voted = 0;
+    for (int i = 0; i < 20; i++) voted += cnt20[static_cast<size_t>(i)];
+    check(voted == 16 && cnt20[0] == 0 && cnt20[3] == 0 && cnt20[4] == 1 && cnt20[19] == 1,
+          "top 16 of 20 experts selected");
+}
+
+void test_staging_slot_cap() {
+    using tona::gpu::mega_staging_slots;
+    using tona::gpu::prefill_moe_batch_limit;
+
+    constexpr int kMb = 32, kBmax = 8, kUmax = 128;
+    constexpr size_t kSlotBytes = 1024u * 1024u;
+    constexpr size_t kLargeW16 = 256u * kSlotBytes;
+
+    // n_expert_used <= 3: staging_ holds ne * BMAX < MB slots, so prefill batch must cap at staging_slots (#1239)
+    check(mega_staging_slots(1, kBmax, kUmax) == 8u, "ne=1 allocates 8 staging slots");
+    check(mega_staging_slots(2, kBmax, kUmax) == 16u, "ne=2 allocates 16 staging slots");
+    check(mega_staging_slots(3, kBmax, kUmax) == 24u, "ne=3 allocates 24 staging slots");
+    check(prefill_moe_batch_limit(kMb, kLargeW16, kSlotBytes, mega_staging_slots(1, kBmax, kUmax)) == 8,
+          "ne=1 caps prefill batch to 8");
+    check(prefill_moe_batch_limit(kMb, kLargeW16, kSlotBytes, mega_staging_slots(2, kBmax, kUmax)) == 16,
+          "ne=2 caps prefill batch to 16");
+    check(prefill_moe_batch_limit(kMb, kLargeW16, kSlotBytes, mega_staging_slots(3, kBmax, kUmax)) == 24,
+          "ne=3 caps prefill batch to 24");
+
+    // n_expert_used >= 4: staging_slots >= MB, so MB and w16 capacity govern
+    check(mega_staging_slots(4, kBmax, kUmax) == 32u, "ne=4 allocates 32 staging slots");
+    check(mega_staging_slots(24, kBmax, kUmax) == 128u, "ne=24 clamps staging slots to UMAX");
+    check(prefill_moe_batch_limit(kMb, kLargeW16, kSlotBytes, mega_staging_slots(8, kBmax, kUmax)) == 32,
+          "ne=8 uses full MB=32");
+    check(prefill_moe_batch_limit(kMb, 6u * kSlotBytes, kSlotBytes, mega_staging_slots(2, kBmax, kUmax)) == 3,
+          "small w16 caps below staging_slots");
+}
+
+void test_mailbox_seq_stride() {
+    using tona::gpu::mega_abort_tag;
+    using tona::gpu::mega_effective_seq_stride;
+    using tona::gpu::mega_pass_seq_stride;
+    using tona::gpu::mega_yield_tag;
+
+    // <= 60 layers preserves exact legacy stride 64 (yield +62, abort +63)
+    check(mega_pass_seq_stride(0u) == 64u, "0 layers uses stride 64");
+    check(mega_pass_seq_stride(48u) == 64u, "48 layers uses stride 64");
+    check(mega_pass_seq_stride(60u) == 64u, "60 layers uses stride 64");
+    check(mega_yield_tag(0u, 64u) == 62u && mega_abort_tag(0u, 64u) == 63u, "stride 64 keeps legacy +62/+63 tags");
+
+    // > 60 layers (including 65 = 64*1 + 1) expands stride so consecutive passes never collide (#1239)
+    check(mega_pass_seq_stride(61u) == 128u, "61 layers expands stride to 128");
+    check(mega_pass_seq_stride(65u) == 128u, "65 layers expands stride to 128");
+    check(mega_pass_seq_stride(124u) == 128u, "124 layers fits in stride 128");
+    check(mega_pass_seq_stride(125u) == 256u, "125 layers expands stride to 256");
+
+    // Device fallback matches host stride when seq_stride is explicit or zero
+    check(mega_effective_seq_stride(128u, 65) == 128u, "explicit seq_stride used verbatim");
+    check(mega_effective_seq_stride(0u, 65) == 128u, "zero seq_stride derives from n_moe=65");
+    check(mega_effective_seq_stride(0u, 0) == 64u, "zero seq_stride and n_moe defaults to 64");
+
+    // Verify all tags for n_layer=65 across 3 passes (including 32-bit wrap boundary) are strictly disjoint and
+    // non-zero
+    const uint32_t nl = 65u, stride = mega_pass_seq_stride(nl);
+    std::unordered_set<uint32_t> seen;
+    const uint64_t starts[3] = {0ull, stride, 0x100000000ull - stride};
+    for (uint64_t seq : starts) {
+        for (uint32_t l = 0; l < nl; l++) {
+            const uint32_t tag = static_cast<uint32_t>(seq + l + 1u);
+            check(tag != 0u && seen.insert(tag).second, "layer seq tag unique and non-zero for n_layer=65");
+        }
+        const uint32_t done_tag = static_cast<uint32_t>(seq + nl + 1u);
+        const uint32_t y_tag = mega_yield_tag(seq, stride);
+        const uint32_t a_tag = mega_abort_tag(seq, stride);
+        check(done_tag != 0u && seen.insert(done_tag).second, "bypass done tag unique and non-zero");
+        check(y_tag != 0u && seen.insert(y_tag).second, "yield tag unique and non-zero");
+        check(a_tag != 0u && seen.insert(a_tag).second, "abort tag unique and non-zero");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -214,6 +333,9 @@ int main() {
     test_bypass_slot_evictions_sync();
     test_mega_route_shape_checks();
     test_dring_snap_policy();
+    test_vote_predicted_small_experts();
+    test_staging_slot_cap();
+    test_mailbox_seq_stride();
     std::printf("test_mega_invariants: %s\n", fails ? "FAILED" : "ok");
     return fails ? 1 : 0;
 }
