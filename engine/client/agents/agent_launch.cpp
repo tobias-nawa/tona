@@ -231,7 +231,7 @@ bool resolve_npm_cmd_shim(const std::string& cmd_path, std::string& out_node, st
 }
 
 bool build_win_cmdline_checked(const std::string& exe, const std::vector<std::string>& args, std::string& out,
-                               std::string& err) {
+                               std::string& err, const std::string& cmd_exe) {
     out.clear();
     err.clear();
     if (!is_win_batch(exe)) {
@@ -253,7 +253,7 @@ bool build_win_cmdline_checked(const std::string& exe, const std::vector<std::st
     std::string inner = quote_cmd_arg(exe);
     for (const std::string& a : args) inner += " " + quote_cmd_arg(a);
     // cmd.exe /d /s /c "<inner>" strips only the outer quotes, keeping safe quoted paths and arguments intact.
-    out = "cmd.exe /d /s /c \"" + inner + "\"";
+    out = install::quote_win_arg(cmd_exe) + " /d /s /c \"" + inner + "\"";
     return true;
 }
 
@@ -315,6 +315,15 @@ std::vector<char> build_win_env_block(const std::vector<std::string>& existing, 
 #ifdef _WIN32
 namespace {
 
+std::string win_system_cmd_exe() {
+    char sys_dir[MAX_PATH];
+    const UINT n = GetSystemDirectoryA(sys_dir, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return {};
+    std::string p(sys_dir, n);
+    if (!p.empty() && p.back() != '\\') p.push_back('\\');
+    return p + "cmd.exe";
+}
+
 std::vector<char> build_win_env(const std::string& cwd, const std::vector<std::pair<std::string, std::string>>& extra) {
     std::vector<std::string> existing;
     if (LPCH raw = GetEnvironmentStringsA()) {
@@ -324,7 +333,9 @@ std::vector<char> build_win_env(const std::string& cwd, const std::vector<std::p
         }
         FreeEnvironmentStringsA(raw);
     }
-    return build_win_env_block(existing, cwd, extra);
+    std::vector<std::pair<std::string, std::string>> merged = extra;
+    merged.emplace_back("NoDefaultCurrentDirectoryInExePath", "1");
+    return build_win_env_block(existing, cwd, merged);
 }
 
 int spawn_agent_win32(const AgentCommand& cmd, const std::string& cwd, std::ostream& err) {
@@ -337,19 +348,21 @@ int spawn_agent_win32(const AgentCommand& cmd, const std::string& cwd, std::ostr
         args.insert(args.begin(), std::move(script_path));
     }
     const bool batch = is_win_batch(exe);
+    std::error_code ec;
+    if (!fs::is_regular_file(exe, ec)) return err << "tona: cannot start " << cmd.program << "\n", 127;
+    const std::string app_path = batch ? win_system_cmd_exe() : exe;
+    if (app_path.empty() || !fs::is_regular_file(app_path, ec))
+        return err << "tona: cannot resolve System32\\cmd.exe\n", 127;
     std::string cmdline, cmd_err;
-    if (!build_win_cmdline_checked(exe, args, cmdline, cmd_err)) {
-        err << "tona: " << cmd_err << "\n";
-        return 1;
-    }
+    if (!build_win_cmdline_checked(exe, args, cmdline, cmd_err, app_path)) return err << "tona: " << cmd_err << "\n", 1;
     std::vector<char> env = build_win_env(cwd, cmd.env);
     STARTUPINFOA si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
-    const char* app = batch ? nullptr : (fs::exists(exe) ? exe.c_str() : nullptr);
     DWORD old_mode = 0;
     const BOOL mode_set = SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX, &old_mode);
-    const BOOL ok = CreateProcessA(app, cmdline.data(), nullptr, nullptr, TRUE, 0, env.data(), nullptr, &si, &pi);
+    const BOOL ok =
+        CreateProcessA(app_path.c_str(), cmdline.data(), nullptr, nullptr, TRUE, 0, env.data(), nullptr, &si, &pi);
     if (mode_set) SetThreadErrorMode(old_mode, nullptr);
     if (!ok) {
         err << "tona: cannot start " << cmd.program << "\n";

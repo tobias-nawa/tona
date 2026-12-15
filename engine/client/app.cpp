@@ -417,15 +417,30 @@ void Center::apply_page(const Action& a) {
 #ifdef _WIN32
 namespace {
 
+std::string resolve_handoff_exe_win32(const std::string& prog) {
+    if (prog.empty()) return {};
+    std::error_code ec;
+    if (prog.find_first_of("/\\:") != std::string::npos) {
+        const fs::path abs = fs::absolute(prog, ec);
+        return !ec && fs::is_regular_file(abs, ec) ? abs.string() : std::string();
+    }
+    const std::optional<std::string> found = install::which(prog);
+    return found && fs::is_regular_file(*found, ec) ? *found : std::string();
+}
+
 int exec_handoff_win32(std::vector<std::string>& argv_in, const std::vector<std::pair<std::string, std::string>>& env,
                        const std::string& chdir_to) {
+    if (argv_in.empty()) return 127;
+    const std::string app = resolve_handoff_exe_win32(argv_in[0]);
+    if (app.empty()) return 127;
     for (const auto& [k, v] : env) _putenv_s(k.c_str(), v.c_str());
+    _putenv_s("NoDefaultCurrentDirectoryInExePath", "1");
     if (!chdir_to.empty() && _chdir(chdir_to.c_str()) != 0) return 1;
     std::string cmd = install::join_win_cmdline(argv_in);
     STARTUPINFOA si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessA(nullptr, cmd.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) return 127;
+    if (!CreateProcessA(app.c_str(), cmd.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) return 127;
     SetConsoleCtrlHandler(nullptr, TRUE);
     WaitForSingleObject(pi.hProcess, INFINITE);
     SetConsoleCtrlHandler(nullptr, FALSE);

@@ -108,31 +108,21 @@ void remove_unit(const Env& env, std::ostream& out) {
     if (removed_any && !env.no_systemd) install::run("systemctl --user daemon-reload 2>/dev/null");
 }
 
-#ifdef _WIN32
 bool safe_cmd_path(const std::string& p) { return !p.empty() && p.find_first_of("\"%&|<>^\r\n") == std::string::npos; }
 
+#ifdef _WIN32
 // Windows does not delete a program that runs: the files tona.exe of this very run sits in stay, and a detached cmd
 // removes them a few seconds after this process has ended (the ping is the portable sleep of cmd)
 void remove_later(const std::vector<fs::path>& paths, const fs::path& root, bool models, std::ostream& out) {
-    std::string script = "ping -n 4 127.0.0.1 >NUL";
-    for (const fs::path& p : paths) {
-        const std::string np = install::native_path(p.string());
-        if (!safe_cmd_path(np)) {
-            out << "could not schedule the removal of " << np << "; delete it by hand\n";
-            return;
-        }
-        script += " & rmdir /s /q \"" + np + "\"";
-    }
-    if (models) {
-        const std::string nr = install::native_path(root.string());
-        if (!safe_cmd_path(nr)) {
-            out << "could not schedule the removal of " << nr << "; delete it by hand\n";
-            return;
-        }
-        script += " & rmdir \"" + nr + "\"";
-    }
-    if (!install::spawn_cmd_detached(script)) {
-        out << "could not schedule the removal of " << install::native_path(root.string()) << "; delete it by hand\n";
+    const std::optional<std::string> ping_exe = install::win_system_exe("ping.exe");
+    std::vector<std::string> native_paths;
+    native_paths.reserve(paths.size());
+    for (const fs::path& p : paths) native_paths.push_back(install::native_path(p.string()));
+    const std::string nr = install::native_path(root.string());
+    const std::string script =
+        ping_exe ? build_win_remove_later_script(*ping_exe, native_paths, nr, models) : std::string();
+    if (script.empty() || !install::spawn_cmd_detached(script)) {
+        out << "could not schedule the removal of " << nr << "; delete it by hand\n";
         return;
     }
     out << "the program files of this run are removed a few seconds after it ends\n";
@@ -360,6 +350,21 @@ std::string version_line(const std::string& exe) {
         st.ok && update::is_known_platform(st.state.platform))
         platform = st.state.platform;
     return "tona " + version_of_exe(exe) + " " + platform + " " + backend + "\n";
+}
+
+std::string build_win_remove_later_script(const std::string& ping_exe, const std::vector<std::string>& paths,
+                                          const std::string& root, bool models) {
+    if (!safe_cmd_path(ping_exe)) return {};
+    std::string script = "\"" + ping_exe + "\" -n 4 127.0.0.1 >NUL";
+    for (const std::string& np : paths) {
+        if (!safe_cmd_path(np)) return {};
+        script += " & rmdir /s /q \"" + np + "\"";
+    }
+    if (models) {
+        if (!safe_cmd_path(root)) return {};
+        script += " & rmdir \"" + root + "\"";
+    }
+    return script;
 }
 
 }  // namespace tona::client

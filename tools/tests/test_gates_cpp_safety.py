@@ -307,7 +307,7 @@ def test_rule3_allows_checked_ifstream_and_non_ifstream_streams(src):
         """\
 int spawn_win32() {
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessA(nullptr, cmd, nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) return 127;
+    if (!CreateProcessA(app.c_str(), cmd, nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) return 127;
     WaitForSingleObject(pi.hProcess, INFINITE);
     return 0;
 }
@@ -335,7 +335,7 @@ def test_rule4_flags_unguarded_interactive_wait(src):
             """\
 int spawn_win32() {
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessA(nullptr, cmd, nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) return 127;
+    if (!CreateProcessA(app.c_str(), cmd, nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) return 127;
     SetConsoleCtrlHandler(nullptr, TRUE);
     WaitForSingleObject(pi.hProcess, INFINITE);
     SetConsoleCtrlHandler(nullptr, FALSE);
@@ -348,7 +348,7 @@ int spawn_win32() {
             """\
 int run_in_job() {
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessA(nullptr, cmd, nullptr, nullptr, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW,
+    if (!CreateProcessA(app.c_str(), cmd, nullptr, nullptr, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW,
                         nullptr, nullptr, &si, &pi)) return 1;
     WaitForSingleObject(pi.hProcess, INFINITE);
     return 0;

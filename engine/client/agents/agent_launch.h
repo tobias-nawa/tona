@@ -47,9 +47,9 @@ std::string quote_cmd_arg(const std::string& arg);
 bool resolve_npm_cmd_shim(const std::string& cmd_path, std::string& out_node, std::string& out_script);
 
 // Builds a Windows CreateProcess command line, failing closed on .cmd/.bat arguments containing ", %, !, CR, or LF
-// (CVE-2024-24576 / cmd.exe %VAR% expansion).
+// (CVE-2024-24576 / cmd.exe %VAR% expansion). Callers pass an explicit System32\cmd.exe path for `cmd_exe`.
 bool build_win_cmdline_checked(const std::string& exe, const std::vector<std::string>& args, std::string& out,
-                               std::string& err);
+                               std::string& err, const std::string& cmd_exe = "cmd.exe");
 
 // Convenience wrapper returning the command line or an empty string if batch validation rejects an argument.
 std::string build_win_cmdline(const std::string& exe, const std::vector<std::string>& args);

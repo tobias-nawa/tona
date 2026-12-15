@@ -73,6 +73,29 @@ void test_detection_rows() {
     // a row without a card is dropped when sysfs is the source of the cards
     in::apply_nvidia_rows(sysfs, in::parse::nvidia_rows("A, 1, 0\nB, 2, 0\n"), false);
     EXPECT(sysfs.size() == 1);
+    EXPECT(std::string(in::parse::kNvidiaQueryFlag) + " " + in::parse::kNvidiaFormatFlag ==
+           in::parse::kNvidiaQueryArgs);
+    EXPECT(std::string(in::parse::kNvidiaQueryOldFlag) + " " + in::parse::kNvidiaFormatFlag ==
+           in::parse::kNvidiaQueryOldArgs);
+#ifndef _WIN32
+    // detect_nvidia resolves nvidia-smi from PATH and launches it directly via run_process (handles spaces in PATH)
+    TempDir tmp("nvidia-smi-path");
+    const fs::path bin = tmp.path() / "bin with spaces";
+    fs::create_directories(bin);
+    const fs::path fake_smi = bin / "nvidia-smi";
+    std::ofstream(fake_smi) << "#!/bin/sh\necho 'GeForce RTX 5090, 32607, 512, 12.0, 0x2B8510DE'\n";
+    fs::permissions(fake_smi, fs::perms::owner_all);
+    const char* old_path = std::getenv("PATH");
+    const std::string saved_path = old_path ? old_path : "";
+    set_env("PATH", bin.string().c_str());
+    in::Hardware probed;
+    in::detect_nvidia(probed, true);
+    if (old_path)
+        set_env("PATH", saved_path.c_str());
+    else
+        unset_env("PATH");
+    EXPECT(probed.gpus.size() == 1 && probed.gpus[0].name == "GeForce RTX 5090" && probed.gpus[0].arch == "sm120");
+#endif
 }
 
 void test_module() {

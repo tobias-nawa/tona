@@ -25,7 +25,7 @@ bool has_amd_gpu(const std::vector<Gpu>& gpus, const parse::RocmRow& row) {
 }
 
 std::string find_rocminfo() {
-    if (which("rocminfo")) return "rocminfo";
+    if (const auto p = which("rocminfo")) return *p;
 #if !defined(__APPLE__) && !defined(_WIN32)
     constexpr const char* kOptRocm = "/opt/rocm/bin/rocminfo";
     if (access(kOptRocm, X_OK) == 0) return kOptRocm;
@@ -54,7 +54,7 @@ void apply_rocm_rows(std::vector<Gpu>& gpus, const std::vector<parse::RocmRow>& 
 void detect_rocm(Hardware& h) {
     const std::string cmd = find_rocminfo();
     if (cmd.empty()) return;
-    const RunResult r = run(cmd);
+    const RunResult r = run_process({cmd});
     if (r.status != 0) return;
     apply_rocm_rows(h.gpus, parse::rocm_rows(r.out));
 }

@@ -264,7 +264,9 @@ std::string set_agent_autostart(bool macos, const std::string& root, bool on, bo
     (void)macos;
     if (std::string err = set_agent_run_key(root, on); !err.empty()) return err;
     if (on && now) return start_agent_win32(root, out);
-    if (!on && now) run("taskkill /F /IM tona-agent.exe >NUL 2>&1", out);
+    if (!on && now) {
+        if (const auto tk = win_system_exe("taskkill.exe")) run_process({*tk, "/F", "/IM", "tona-agent.exe"});
+    }
     return "";
 #else
     if (macos) return set_agent_launch_plist(root, on, now, out);

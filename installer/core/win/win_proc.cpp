@@ -107,17 +107,50 @@ std::vector<char16_t> build_child_win_env(const std::vector<std::pair<std::strin
         FreeEnvironmentStringsW(raw);
     }
     std::vector<std::pair<std::u16string, std::u16string>> overrides;
-    overrides.reserve(env.size());
+    overrides.reserve(env.size() + 1);
     for (const auto& [name, value] : env) overrides.emplace_back(wide16(name), wide16(value));
+    // Defense-in-depth against CWE-427: prevent cmd.exe and NeedCurrentDirectoryForExePath from searching CWD first.
+    overrides.emplace_back(u"NoDefaultCurrentDirectoryInExePath", u"1");
     return build_win_utf16_env_block(existing, overrides);
 }
 
 std::string narrow(const std::wstring& w) {
     if (w.empty()) return {};
     const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    if (n <= 0) return {};
     std::string s(static_cast<size_t>(n), '\0');
     WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
     return s;
+}
+
+std::optional<std::wstring> win_system_exe_w(const std::wstring& name) {
+    if (name.empty() || name.find_first_of(L"\\/:") != std::wstring::npos) return std::nullopt;
+    wchar_t buf[MAX_PATH];
+    const UINT n = GetSystemDirectoryW(buf, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return std::nullopt;
+    std::wstring path(buf, n);
+    if (!path.empty() && path.back() != L'\\') path.push_back(L'\\');
+    path += name;
+    return path;
+}
+
+std::optional<std::wstring> resolve_win_app(const std::string& prog) {
+    if (prog.empty()) return std::nullopt;
+    std::error_code ec;
+    if (prog.find_first_of("/\\:") != std::string::npos) {
+        const std::filesystem::path p(wide(prog));
+        if (std::filesystem::is_regular_file(p, ec)) return p.wstring();
+        if (p.extension().empty()) {
+            std::filesystem::path p_exe = p;
+            p_exe += L".exe";
+            if (std::filesystem::is_regular_file(p_exe, ec)) return p_exe.wstring();
+        }
+        return std::nullopt;
+    }
+    const std::optional<std::string> found = which(prog);
+    if (!found) return std::nullopt;
+    const std::wstring wfound = wide(*found);
+    return std::filesystem::is_regular_file(wfound, ec) ? std::optional<std::wstring>(wfound) : std::nullopt;
 }
 
 void feed_chunk(const char* buf, DWORD n, RunResult& r, std::string& line,
@@ -134,8 +167,10 @@ void feed_chunk(const char* buf, DWORD n, RunResult& r, std::string& line,
     }
 }
 
-RunResult run_win_cmdline(const std::string& cmdline, const std::function<void(const std::string&)>& on_line) {
+RunResult run_win_cmdline(const std::wstring& app, const std::string& cmdline,
+                          const std::function<void(const std::string&)>& on_line) {
     RunResult r;
+    if (app.empty()) return r;
     SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     HANDLE rd = nullptr, wr = nullptr;
     if (!CreatePipe(&rd, &wr, &sa, 0)) return r;
@@ -145,9 +180,10 @@ RunResult run_win_cmdline(const std::string& cmdline, const std::function<void(c
     si.dwFlags = STARTF_USESTDHANDLES;
     si.hStdOutput = wr, si.hStdError = wr, si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
     std::wstring wline = wide(cmdline);
+    std::vector<char16_t> env_block = build_child_win_env({});
     PROCESS_INFORMATION pi{};
-    const bool ok =
-        CreateProcessW(nullptr, wline.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+    const bool ok = CreateProcessW(app.c_str(), wline.data(), nullptr, nullptr, TRUE,
+                                   CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, env_block.data(), nullptr, &si, &pi);
     CloseHandle(wr);
     if (!ok) return CloseHandle(rd), r;
     std::string line;
@@ -169,10 +205,19 @@ HANDLE open_inheritable(const std::wstring& path, DWORD access, DWORD dispositio
                        FILE_ATTRIBUTE_NORMAL, nullptr);
 }
 
+struct DetachedSpec {
+    const std::wstring& app;
+    std::wstring& line;
+    HANDLE in = nullptr;
+    HANDLE log = nullptr;
+    LPVOID env_block = nullptr;
+};
+
 // Creates the process with only `handles` inherited (the caller reads a pipe until it closes: a server that held the
 // pipe would keep the caller waiting for as long as it runs). Outside the caller's job when the job allows it.
-bool create_detached(std::wstring& line, HANDLE in, HANDLE log, LPVOID env_block, PROCESS_INFORMATION& pi) {
-    HANDLE handles[2] = {in, log};
+bool create_detached(const DetachedSpec& spec, PROCESS_INFORMATION& pi) {
+    if (spec.app.empty()) return false;
+    HANDLE handles[2] = {spec.in, spec.log};
     SIZE_T size = 0;
     InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
     std::vector<char> storage(size);
@@ -182,22 +227,23 @@ bool create_detached(std::wstring& line, HANDLE in, HANDLE log, LPVOID env_block
     STARTUPINFOEXW si{};
     si.StartupInfo.cb = sizeof si;
     si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    si.StartupInfo.hStdInput = in, si.StartupInfo.hStdOutput = log, si.StartupInfo.hStdError = log;
+    si.StartupInfo.hStdInput = spec.in, si.StartupInfo.hStdOutput = spec.log, si.StartupInfo.hStdError = spec.log;
     si.lpAttributeList = list;
     DWORD base = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | EXTENDED_STARTUPINFO_PRESENT;
-    if (env_block != nullptr) base |= CREATE_UNICODE_ENVIRONMENT;
-    bool ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, base | CREATE_BREAKAWAY_FROM_JOB, env_block,
-                             nullptr, &si.StartupInfo, &pi) != 0;
+    if (spec.env_block != nullptr) base |= CREATE_UNICODE_ENVIRONMENT;
+    bool ok = CreateProcessW(spec.app.c_str(), spec.line.data(), nullptr, nullptr, TRUE,
+                             base | CREATE_BREAKAWAY_FROM_JOB, spec.env_block, nullptr, &si.StartupInfo, &pi) != 0;
     if (!ok)  // a job that forbids breakaway: the process stays in it, which is what the job asked for
-        ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, base, env_block, nullptr, &si.StartupInfo,
-                            &pi) != 0;
+        ok = CreateProcessW(spec.app.c_str(), spec.line.data(), nullptr, nullptr, TRUE, base, spec.env_block, nullptr,
+                            &si.StartupInfo, &pi) != 0;
     DeleteProcThreadAttributeList(list);
     return ok;
 }
 
-uint32_t spawn_detached_cmdline(const std::string& cmdline, const std::vector<std::pair<std::string, std::string>>& env,
+uint32_t spawn_detached_cmdline(const std::wstring& app, const std::string& cmdline,
+                                const std::vector<std::pair<std::string, std::string>>& env,
                                 const std::string& log_file) {
-    if (cmdline.empty()) return 0;
+    if (app.empty() || cmdline.empty()) return 0;
     const bool nul_log = log_file == "NUL";
     std::error_code ec;
     if (!nul_log) std::filesystem::create_directories(std::filesystem::path(log_file).parent_path(), ec);
@@ -209,15 +255,10 @@ uint32_t spawn_detached_cmdline(const std::string& cmdline, const std::vector<st
         if (in != INVALID_HANDLE_VALUE) CloseHandle(in);
         return 0;
     }
-    std::vector<char16_t> env_block;
-    LPVOID env_ptr = nullptr;
-    if (!env.empty()) {
-        env_block = build_child_win_env(env);
-        env_ptr = env_block.data();
-    }
+    std::vector<char16_t> env_block = build_child_win_env(env);
     std::wstring line = wide(cmdline);
     PROCESS_INFORMATION pi{};
-    const bool ok = create_detached(line, in, log, env_ptr, pi);
+    const bool ok = create_detached({app, line, in, log, env_block.data()}, pi);
     CloseHandle(log), CloseHandle(in);
     if (!ok) return 0;
     CloseHandle(pi.hThread), CloseHandle(pi.hProcess);
@@ -226,21 +267,37 @@ uint32_t spawn_detached_cmdline(const std::string& cmdline, const std::vector<st
 
 }  // namespace
 
+std::optional<std::string> win_system_exe(const std::string& name) {
+    const std::optional<std::wstring> wpath = win_system_exe_w(wide(name));
+    return wpath ? std::optional<std::string>(narrow(*wpath)) : std::nullopt;
+}
+
 RunResult run_process(const std::vector<std::string>& argv, const std::function<void(const std::string&)>& on_line) {
-    return argv.empty() ? RunResult{} : run_win_cmdline(join_win_cmdline(argv), on_line);
+    if (argv.empty()) return {};
+    const std::optional<std::wstring> app = resolve_win_app(argv[0]);
+    if (!app) return {};
+    return run_win_cmdline(*app, join_win_cmdline(argv), on_line);
 }
 
 RunResult run(const std::string& cmd, const std::function<void(const std::string&)>& on_line) {
-    return run_win_cmdline(format_cmd_run_cmdline(cmd), on_line);
+    const std::optional<std::wstring> cmd_exe = win_system_exe_w(L"cmd.exe");
+    if (!cmd_exe) return {};
+    return run_win_cmdline(*cmd_exe, format_cmd_run_cmdline(cmd, narrow(*cmd_exe)), on_line);
 }
 
 uint32_t spawn_detached(const std::vector<std::string>& argv,
                         const std::vector<std::pair<std::string, std::string>>& env, const std::string& log_file) {
-    return argv.empty() ? 0 : spawn_detached_cmdline(join_win_cmdline(argv), env, log_file);
+    if (argv.empty()) return 0;
+    const std::optional<std::wstring> app = resolve_win_app(argv[0]);
+    if (!app) return 0;
+    return spawn_detached_cmdline(*app, join_win_cmdline(argv), env, log_file);
 }
 
 uint32_t spawn_cmd_detached(const std::string& script) {
-    return script.empty() ? 0 : spawn_detached_cmdline(format_cmd_detached_cmdline(script), {}, "NUL");
+    if (script.empty()) return 0;
+    const std::optional<std::wstring> cmd_exe = win_system_exe_w(L"cmd.exe");
+    if (!cmd_exe) return 0;
+    return spawn_detached_cmdline(*cmd_exe, format_cmd_detached_cmdline(script, narrow(*cmd_exe)), {}, "NUL");
 }
 
 bool process_alive(uint32_t pid) {

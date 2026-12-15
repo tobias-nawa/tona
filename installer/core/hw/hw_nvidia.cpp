@@ -19,7 +19,7 @@ namespace tona::install {
 namespace {
 
 std::string find_nvidia_smi() {
-    if (which("nvidia-smi")) return "nvidia-smi";
+    if (const auto p = which("nvidia-smi")) return *p;
 #if !defined(__APPLE__) && !defined(_WIN32)
     // WSL2 mounts the Windows NVIDIA driver utilities under /usr/lib/wsl/lib, which may be absent from non-login PATH.
     constexpr const char* kWslSmi = "/usr/lib/wsl/lib/nvidia-smi";
@@ -53,8 +53,9 @@ void apply_nvidia_rows(std::vector<Gpu>& gpus, const std::vector<parse::NvidiaRo
 void detect_nvidia(Hardware& h, bool add_missing) {
     const std::string smi = find_nvidia_smi();
     if (smi.empty()) return;
-    RunResult r = run(smi + " " + parse::kNvidiaQueryArgs);
-    if (r.status != 0) r = run(smi + " " + parse::kNvidiaQueryOldArgs);  // a driver that does not know compute_cap
+    RunResult r = run_process({smi, parse::kNvidiaQueryFlag, parse::kNvidiaFormatFlag});
+    if (r.status != 0)
+        r = run_process({smi, parse::kNvidiaQueryOldFlag, parse::kNvidiaFormatFlag});  // driver without compute_cap
     if (r.status != 0) return;
     apply_nvidia_rows(h.gpus, parse::nvidia_rows(r.out), add_missing);
 }

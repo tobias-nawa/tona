@@ -31,6 +31,8 @@ Rules:
 7. GPU __device__ helper shared-memory return barrier guard (engine/backends/{hip,cuda}/, non-test .hip/.cu/.h/.hpp):
    Every __device__ helper that synchronizes with __syncthreads() or lds_sync() must capture any shared-memory
    value into a local variable and issue a trailing barrier before returning it.
+9. Explicit lpApplicationName on CreateProcessA/W (engine/client/ and installer/, non-test):
+   Reject CreateProcessA/CreateProcessW calls whose first argument is nullptr, NULL, or 0 (CWE-427).
 """
 
 import re
@@ -48,7 +50,7 @@ from common import (
 )
 from cpp_safety_gpu import check_gpu_safety, needs_gpu_safety
 from cpp_safety_json import check_json_safety
-from cpp_safety_parse import PARSE_PROC_PREFIX, check_parse_proc_sandbox
+from cpp_safety_parse import PARSE_PROC_PREFIX, check_parse_proc_sandbox, check_win_create_process_app
 
 SCAN_SUFFIXES = (".h", ".hpp", ".c", ".cc", ".cpp", ".cu", ".hip", ".mm")
 SCAN_PREFIXES = ("engine/", "installer/")
@@ -436,13 +438,14 @@ def _check_win_ctrl_wait(rel: str, code: str, funcs: list[tuple[int, int]]) -> l
 
 
 def check_file(rel: str, source: str) -> list[str]:
-    """Check one C++ source file against all eight C++ safety invariants."""
+    """Check one C++ source file against all nine C++ safety invariants."""
     if not rel.startswith(SCAN_PREFIXES) or rel.startswith(EXCLUDED_PREFIXES) or _is_test_file(rel):
         return []
     code = strip_comments_and_strings(source)
     problems = _check_snap_fits(rel, code)
     problems.extend(_check_set_env_var(rel, code))
     problems.extend(check_json_safety(rel, code, _match_delim, _split_top_args))
+    problems.extend(check_win_create_process_app(rel, code, _match_delim, _split_top_args))
     need_gpu = needs_gpu_safety(rel, code)
     need_funcs = (
         "istreambuf_iterator" in code
@@ -474,9 +477,10 @@ def main(argv: list[str] | None = None) -> int:
         problems.extend(check_file(rel, text))
     hint = (
         "Validate token/pos parity in snap_fits, avoid SetEnvironmentVariable*, throwing json::value(key, default), "
-        "and direct json::parse(...), check std::ifstream/fstream state before istreambuf_iterator or << .rdbuf() "
-        "reads, bracket interactive Windows child waits with SetConsoleCtrlHandler, launch tona-parse.exe inside "
-        "its AppContainer sandbox, and add a trailing barrier after reading shared memory in __device__ returns."
+        "direct json::parse(...), and null lpApplicationName in CreateProcess*, check std::ifstream/fstream state "
+        "before istreambuf_iterator or << .rdbuf() reads, bracket interactive Windows child waits with "
+        "SetConsoleCtrlHandler, launch tona-parse.exe inside its AppContainer sandbox, and add a trailing barrier "
+        "after reading shared memory in __device__ returns."
     )
     return report("cpp-safety", problems, len(files), hint)
 
