@@ -94,7 +94,7 @@ final class LocalizationParityTests: XCTestCase {
     func testLocalizedErrorDescriptionsResolveFromCatalog() {
         let pairingCases: [PairingURLError] = [
             .emptyInput, .invalidURL, .unsupportedScheme, .missingHost,
-            .invalidToken, .missingToken, .appLocked, .unverifiedSession,
+            .publicHTTPBlocked, .invalidToken, .missingToken, .appLocked, .unverifiedSession,
         ]
         for err in pairingCases {
             let desc = err.errorDescription ?? ""

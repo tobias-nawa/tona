@@ -17,11 +17,20 @@ extension OfflineWorkspaceStore {
         if let notes { replaceRemoteNotesSnapshot(notes) }
         if let documents { mergeRemoteDocuments(documents) }
         if let chats {
+            let previousByID = Dictionary(state.chats.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
             let visible = Self.deduplicateKeepingLatest(chats.filter { !$0.isDeleted && !$0.isLocalScope })
             let visibleIDs = Set(visible.map(\.id))
+            var staleIDs = Set<String>()
+            for chat in visible {
+                let metaChanged = previousByID[chat.id].map { $0.updated != chat.updated || $0.title != chat.title } ?? false
+                let detailChanged = state.chatDetails[chat.id].map { $0.updated != chat.updated || $0.title != chat.title } ?? false
+                if metaChanged || detailChanged {
+                    staleIDs.insert(chat.id)
+                }
+            }
             state.chats = visible
-            state.chatDetails = state.chatDetails.filter { visibleIDs.contains($0.key) }
-            state.canvasWidgets = state.canvasWidgets.filter { visibleIDs.contains($0.key) }
+            state.chatDetails = state.chatDetails.filter { visibleIDs.contains($0.key) && !staleIDs.contains($0.key) }
+            state.canvasWidgets = state.canvasWidgets.filter { visibleIDs.contains($0.key) && !staleIDs.contains($0.key) }
         }
         scheduleCoalescedPersist()
     }

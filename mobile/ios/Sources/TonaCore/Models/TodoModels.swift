@@ -158,6 +158,37 @@ public struct TodoItem: Codable, Equatable, Hashable, Identifiable, Sendable {
         if let date = dueDate, !date.isEmpty { return date }
         return dueBucket == "today" ? "Today" : ""
     }
+
+    /// Reconciles an open todo editor state against an updated cached item after sync,
+    /// preserving an unsaved in-progress title edit while adopting updated remote fields.
+    public static func reconcileAfterSync(
+        current: TodoItem,
+        lastSavedTitle: String,
+        cached: TodoItem?
+    ) -> TodoSyncReconciliation? {
+        guard let cached, !cached.isDeleted, !cached.isLocalScope else {
+            return nil
+        }
+        var merged = cached
+        let hasDirtyTitle = current.title != lastSavedTitle
+        if hasDirtyTitle {
+            merged.title = current.title
+        }
+        return TodoSyncReconciliation(
+            item: merged,
+            lastSavedTitle: hasDirtyTitle ? lastSavedTitle : cached.title
+        )
+    }
+}
+
+public struct TodoSyncReconciliation: Equatable, Sendable {
+    public let item: TodoItem
+    public let lastSavedTitle: String
+
+    public init(item: TodoItem, lastSavedTitle: String) {
+        self.item = item
+        self.lastSavedTitle = lastSavedTitle
+    }
 }
 
 public struct TodoDueOption: Identifiable, Equatable, Sendable {

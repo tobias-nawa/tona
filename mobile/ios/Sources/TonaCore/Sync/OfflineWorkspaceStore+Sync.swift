@@ -89,14 +89,7 @@ extension OfflineWorkspaceStore {
             )
         }
         for (op, _) in rejectedOps {
-            if op.kind == .noteSave && !pendingNotePaths.contains(op.entityID),
-               var note = state.notes[op.entityID] {
-                note.text = ""
-                note.syncRev = 0
-                note.contentRev = ""
-                note.bodyLoaded = false
-                state.notes[op.entityID] = note
-            }
+            reconcileRejectedOp(op, pendingNotePaths: pendingNotePaths)
         }
         state.outbox = rebasePendingNoteSaves(remaining, acceptedNoteRevs: acceptedNoteRevs)
         // Do not advance state.syncCursor from POST /api/sync/push: cursor advances exclusively
@@ -137,6 +130,8 @@ extension OfflineWorkspaceStore {
         guard matchesStoreGeneration(expectedStoreGeneration) else { return }
         guard let idx = state.outbox.firstIndex(where: { $0.opID == opID }) else { return }
         let op = state.outbox.remove(at: idx)
+        let pendingNotePaths = Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID))
+        reconcileRejectedOp(op, pendingNotePaths: pendingNotePaths)
         let record = RejectedSyncOp(
             opID: op.opID,
             kind: op.kind,
@@ -240,6 +235,22 @@ extension OfflineWorkspaceStore {
         }
     }
 
+    private func reconcileRejectedOp(_ op: SyncOperation, pendingNotePaths: Set<String>) {
+        if op.kind == .noteSave {
+            if !pendingNotePaths.contains(op.entityID), var note = state.notes[op.entityID] {
+                note.text = ""
+                note.syncRev = 0
+                note.contentRev = ""
+                note.bodyLoaded = false
+                state.notes[op.entityID] = note
+            }
+        } else {
+            // Rejected or quarantined todo mutations leave optimistic local state without a
+            // matching server delta; force a reset pull to restore authoritative server todos.
+            state.needsResetPull = true
+        }
+    }
+
     private func quarantineRejectedOp(op: SyncOperation, result: SyncPushResultItem) {
         let reason = (result.message?.isEmpty == false) ? result.message! : "rejected"
         let record = RejectedSyncOp(
@@ -297,6 +308,7 @@ extension OfflineWorkspaceStore {
         state.canvasWidgets = [:]
         state.syncCursor = delta.cursor
         state.syncEpoch = delta.epoch
+        state.needsResetPull = false
     }
 
     private func applyIncrementalDelta(_ delta: SyncPullResponse) {
@@ -316,6 +328,7 @@ extension OfflineWorkspaceStore {
             state.documents = Array(docsByID.values).sorted { $0.docDate > $1.docDate }
         }
         if !delta.chats.isEmpty {
+            let isIncremental = state.syncCursor > 0
             var chatsByID = Dictionary(state.chats.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
             for chat in delta.chats {
                 if chat.isDeleted || chat.isLocalScope {
@@ -323,6 +336,14 @@ extension OfflineWorkspaceStore {
                     state.chatDetails.removeValue(forKey: chat.id)
                     state.canvasWidgets.removeValue(forKey: chat.id)
                 } else {
+                    let existingMeta = chatsByID[chat.id]
+                    let existingDetail = state.chatDetails[chat.id]
+                    let metaChanged = existingMeta.map { $0.updated != chat.updated || $0.title != chat.title } ?? false
+                    let detailChanged = existingDetail.map { $0.updated != chat.updated || $0.title != chat.title } ?? false
+                    if isIncremental || metaChanged || detailChanged {
+                        state.chatDetails.removeValue(forKey: chat.id)
+                        state.canvasWidgets.removeValue(forKey: chat.id)
+                    }
                     chatsByID[chat.id] = chat
                 }
             }

@@ -89,6 +89,7 @@ public enum PairingURLError: Error, Equatable, LocalizedError, Sendable {
     case invalidURL
     case unsupportedScheme
     case missingHost
+    case publicHTTPBlocked
     case invalidToken
     case missingToken
     case appLocked
@@ -101,6 +102,7 @@ public enum PairingURLError: Error, Equatable, LocalizedError, Sendable {
         case .invalidURL: return L10n.t("error.pairing.invalidURL", language: lang)
         case .unsupportedScheme: return L10n.t("error.pairing.unsupportedScheme", language: lang)
         case .missingHost: return L10n.t("error.pairing.missingHost", language: lang)
+        case .publicHTTPBlocked: return L10n.t("error.pairing.publicHTTPBlocked", language: lang)
         case .invalidToken: return L10n.t("error.pairing.invalidToken", language: lang)
         case .missingToken: return L10n.t("error.pairing.missingToken", language: lang)
         case .appLocked: return L10n.t("error.pairing.appLocked", language: lang)
@@ -360,6 +362,9 @@ public enum PairingURLParser: Sendable {
         }
         guard let host = components.host, !host.isEmpty else {
             throw PairingURLError.missingHost
+        }
+        if scheme == "http" && !isPrivateLANHost(host) {
+            throw PairingURLError.publicHTTPBlocked
         }
 
         let token = try extractToken(from: components)

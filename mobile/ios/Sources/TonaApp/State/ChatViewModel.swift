@@ -4,58 +4,6 @@
 import Foundation
 import TonaCore
 
-/// Dedicated leaf observable that batches streaming tokens (~30 Hz) so only `StreamingBubbleView`
-/// invalidates during token generation instead of re-rendering the entire `ChatView` tree.
-@MainActor
-public final class ChatStreamBuffer: ObservableObject {
-    @Published public private(set) var text: String = ""
-
-    private var pendingText: String = ""
-    private var flushTask: Task<Void, Never>?
-    private var lastFlushUptime: UInt64 = 0
-    private let throttleNanoseconds: UInt64 = 33_000_000
-
-    public init() {}
-
-    public func append(_ delta: String) {
-        guard !delta.isEmpty else { return }
-        pendingText += delta
-        let now = DispatchTime.now().uptimeNanoseconds
-        if lastFlushUptime == 0 || now &- lastFlushUptime >= throttleNanoseconds {
-            flushNow()
-        } else if flushTask == nil {
-            let elapsed = now &- lastFlushUptime
-            let remaining = elapsed < throttleNanoseconds ? (throttleNanoseconds - elapsed) : 0
-            flushTask = Task { @MainActor [weak self] in
-                if remaining > 0 {
-                    try? await Task.sleep(nanoseconds: remaining)
-                }
-                guard let self, !Task.isCancelled else { return }
-                self.flushNow()
-            }
-        }
-    }
-
-    public func flushNow() {
-        flushTask?.cancel()
-        flushTask = nil
-        guard !pendingText.isEmpty else { return }
-        text += pendingText
-        pendingText = ""
-        lastFlushUptime = DispatchTime.now().uptimeNanoseconds
-    }
-
-    public func reset() {
-        flushTask?.cancel()
-        flushTask = nil
-        pendingText = ""
-        lastFlushUptime = 0
-        if !text.isEmpty {
-            text = ""
-        }
-    }
-}
-
 @MainActor
 public final class ChatViewModel: ObservableObject {
     @Published public var chats: [ChatMeta] = []
@@ -146,20 +94,70 @@ public final class ChatViewModel: ObservableObject {
     }
 
     public func reloadCachedChatList() async {
+        await reloadCachedChatList(isOnline: false)
+    }
+
+    public func reloadCachedChatList(isOnline: Bool) async {
         let gen = selectionGeneration
         let cachedChats = await offlineStore.cachedChats()
         guard selectionGeneration == gen else { return }
         applyChatList(cachedChats)
-        guard !isStreaming, let activeID = activeChat?.id,
-              !cachedChats.contains(where: { $0.id == activeID }) else { return }
+        guard !isStreaming, let activeID = activeChat?.id else { return }
         let hasCachedDetail = await offlineStore.cachedChatDetail(id: activeID) != nil
-        guard selectionGeneration == gen, activeChat?.id == activeID,
-              ChatSelectionPolicy.shouldEvictActiveChatAfterSync(
-                  activeChatID: activeID, cachedChats: cachedChats,
-                  hasCachedDetail: hasCachedDetail, isStreaming: isStreaming
-              ) else { return }
-        clearEvictedActiveChat()
-        onChatEvicted?(activeID)
+        guard selectionGeneration == gen, !isStreaming, activeChat?.id == activeID else { return }
+        if ChatSelectionPolicy.shouldEvictActiveChatAfterSync(
+            activeChatID: activeID, cachedChats: cachedChats,
+            hasCachedDetail: hasCachedDetail, isStreaming: isStreaming
+        ) {
+            clearEvictedActiveChat()
+            onChatEvicted?(activeID)
+            return
+        }
+        guard ChatSelectionPolicy.shouldRefreshInvalidatedActiveChatAfterSync(
+            activeChatID: activeID, cachedChats: cachedChats,
+            hasCachedDetail: hasCachedDetail, isStreaming: isStreaming
+        ) else { return }
+        await refreshInvalidatedActiveChat(id: activeID, isOnline: isOnline, generation: gen)
+    }
+
+    private func refreshInvalidatedActiveChat(id: String, isOnline: Bool, generation: UInt64) async {
+        guard isOnline else {
+            clearEvictedActiveChat()
+            return
+        }
+        let storeGen = await offlineStore.storeGeneration
+        guard selectionGeneration == generation, !isStreaming, activeChat?.id == id else { return }
+        do {
+            let rawChat = try await client.getChat(id: id)
+            guard selectionGeneration == generation, !isStreaming, activeChat?.id == id else { return }
+            if rawChat.isLocalScope {
+                try? await offlineStore.evictChat(id: id, expectedStoreGeneration: storeGen)
+                chats.removeAll { $0.id == id }
+                clearEvictedActiveChat()
+                onChatEvicted?(id)
+                return
+            }
+            let chat = rawChat.filteringLocalScope()
+            let remoteWidgets = (try? await client.listCanvasWidgets(chatID: id))?
+                .filter { !$0.isLocalScope }
+            guard selectionGeneration == generation, !isStreaming, activeChat?.id == id else { return }
+            let resolvedWidgets = remoteWidgets ?? []
+            activeChat = chat
+            widgets = resolvedWidgets
+            if resolvedWidgets.isEmpty {
+                isCanvasOpen = false
+            }
+            try? await offlineStore.cacheChatDetail(chat, widgets: remoteWidgets, expectedStoreGeneration: storeGen)
+        } catch let apiError as TonaAPIError where apiError.statusCode == 403 || apiError.statusCode == 404 {
+            guard selectionGeneration == generation, !isStreaming, activeChat?.id == id else { return }
+            try? await offlineStore.evictChat(id: id, expectedStoreGeneration: storeGen)
+            chats.removeAll { $0.id == id }
+            clearEvictedActiveChat()
+            onChatEvicted?(id)
+        } catch {
+            guard selectionGeneration == generation, !isStreaming, activeChat?.id == id else { return }
+            clearEvictedActiveChat()
+        }
     }
 
     private func applyModels(_ modelList: [ModelInfo]) {
