@@ -26,6 +26,8 @@ public final class AppState: ObservableObject {
         }
     }
 
+    @Published public private(set) var sessionID: UInt64 = 0
+
     public let auth: AuthCoordinator
     public let navigation: NavigationRouter
     public let sync: SyncCoordinator
@@ -185,11 +187,15 @@ public final class AppState: ObservableObject {
     }
 
     public func handleSceneActive() async {
-        guard !showOnboarding, !lockManager.isLocked, !isUITesting else { return }
-        if !isDemoMode && auth.sessionStore.load() == nil {
+        guard !lockManager.isLocked, !isUITesting else { return }
+        if PairingPolicy.shouldRevokeMissingSession(
+            isDemoMode: isDemoMode, isLocked: lockManager.isLocked, isPairing: auth.isPairing,
+            isUITesting: isUITesting, isStoredSessionMissing: auth.sessionStore.load() == nil
+        ) {
             await handleAuthRevoked()
             return
         }
+        guard !showOnboarding else { return }
         await sync.handleSceneActive(isDemoMode: isDemoMode, workspaceVM: workspaceVM)
     }
 
@@ -204,13 +210,8 @@ public final class AppState: ObservableObject {
         )
     }
 
-    public func dismissCompatibilityBanner() {
-        sync.dismissCompatibilityBanner()
-    }
-
-    public func refreshAll() async {
-        await sync.refreshAll(isDemoMode: isDemoMode, chatVM: chatVM, workspaceVM: workspaceVM)
-    }
+    public func dismissCompatibilityBanner() { sync.dismissCompatibilityBanner() }
+    public func refreshAll() async { await sync.refreshAll(isDemoMode: isDemoMode, chatVM: chatVM, workspaceVM: workspaceVM) }
 
     private func beginSessionTransition() -> UInt64 {
         sessionTransitionToken &+= 1
@@ -254,10 +255,7 @@ public final class AppState: ObservableObject {
         guard let request = auth.consumePendingPairingRequest() else { return }
         await pair(rawURL: request.rawURL)
     }
-
-    public func cancelPendingPairing() {
-        auth.cancelPendingPairing()
-    }
+    public func cancelPendingPairing() { auth.cancelPendingPairing() }
 
     public func unlockBiometrics() async {
         let unlocked = await auth.unlockBiometrics(
@@ -274,7 +272,10 @@ public final class AppState: ObservableObject {
     }
 
     private func completePostUnlockBootstrap() async {
-        if !isDemoMode && !showOnboarding && !isUITesting && auth.sessionStore.load() == nil {
+        if PairingPolicy.shouldRevokeMissingSession(
+            isDemoMode: isDemoMode, isLocked: lockManager.isLocked, isPairing: auth.isPairing,
+            isUITesting: isUITesting, isStoredSessionMissing: auth.sessionStore.load() == nil
+        ) {
             await handleAuthRevoked()
             return
         }
@@ -351,6 +352,7 @@ public final class AppState: ObservableObject {
         let token = beginSessionTransition()
         let outgoingClient = auth.client
         if let outgoingHTTP = outgoingClient as? TonaHTTPClient {
+            _ = outgoingHTTP.adoptLatestMatchingSessionFromStore(from: auth.sessionStore)
             outgoingHTTP.setOnAuthRevoked(nil)
             outgoingHTTP.detach(invalidateSession: false)
         }
@@ -380,37 +382,35 @@ public final class AppState: ObservableObject {
     }
 
     public func setManualOffline(_ offline: Bool) async {
-        await sync.setManualOffline(
-            offline,
-            client: auth.client,
-            isDemoMode: isDemoMode,
-            chatVM: chatVM,
-            workspaceVM: workspaceVM
-        )
+        await sync.setManualOffline(offline, client: auth.client, isDemoMode: isDemoMode, chatVM: chatVM, workspaceVM: workspaceVM)
     }
 
-    public func syncNow() async {
-        await sync.syncNow(client: auth.client, isDemoMode: isDemoMode, workspaceVM: workspaceVM)
-    }
+    public func syncNow() async { await sync.syncNow(client: auth.client, isDemoMode: isDemoMode, workspaceVM: workspaceVM) }
 
-    public func dismissOnboarding() { auth.dismissOnboarding() }
+    public func dismissOnboarding() {
+        guard !auth.isPairing else { return }
+        if PairingPolicy.shouldRevokeMissingSession(
+            isDemoMode: isDemoMode, isLocked: lockManager.isLocked, isPairing: auth.isPairing,
+            isUITesting: isUITesting, isStoredSessionMissing: auth.sessionStore.load() == nil
+        ) {
+            Task { await handleAuthRevoked() }
+            return
+        }
+        auth.dismissOnboarding()
+    }
     public func dismissConflictNotice(id: String) async { await sync.dismissConflictNotice(id: id) }
     public func openDocument(id: String) { navigation.openDocument(id: id) }
     public func openNote(path: String) { navigation.openNote(path: NotePage.stripLineFragment(path)) }
     public func openChat(id: String) { navigation.openChat(id: id, isOnline: isHostReachable || isDemoMode, chatVM: chatVM) }
     public func showToast(_ message: String) { navigation.showToast(message) }
-
     public func askInChat(prompt: String) {
-        navigation.askInChat(
-            prompt: prompt,
-            isHostReachable: isHostReachable,
-            offlineNotice: t("hostOnly.notice"),
-            chatVM: chatVM
-        )
+        navigation.askInChat(prompt: prompt, isHostReachable: isHostReachable, offlineNotice: t("hostOnly.notice"), chatVM: chatVM)
     }
 
     private func switchClient(to newClient: TonaClientProtocol, isDemo: Bool, isActiveDemo: Bool = false) {
         pendingDeferredRevocationClient = nil
+        sessionID &+= 1
+        navigation.resetToChat()
         if !isDemo {
             attachAuthRevokedHandler(to: newClient)
         }

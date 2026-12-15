@@ -150,6 +150,15 @@ extension OfflineWorkspaceStore {
         try persist()
     }
 
+    public func uploadDisposition(id: String) -> QueuedUploadDisposition {
+        ensureLoaded()
+        if state.pendingUploads.contains(where: { $0.id == id }) {
+            return .pending
+        }
+        let reason = state.rejectedUploads.first(where: { $0.id == id })?.reason
+        return .rejected(reason)
+    }
+
     public func quarantineUpload(
         id: String,
         reason: String,
