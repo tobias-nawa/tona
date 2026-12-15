@@ -31,7 +31,7 @@ Rules:
 7. GPU __device__ helper shared-memory return barrier guard (engine/backends/{hip,cuda}/, non-test .hip/.cu/.h/.hpp):
    Every __device__ helper that synchronizes with __syncthreads() or lds_sync() must capture any shared-memory
    value into a local variable and issue a trailing barrier before returning it.
-9. Explicit lpApplicationName on CreateProcessA/W (engine/client/ and installer/, non-test):
+9. Explicit lpApplicationName on CreateProcessA/W (engine/ and installer/, non-test):
    Reject CreateProcessA/CreateProcessW calls whose first argument is nullptr, NULL, or 0 (CWE-427).
 """
 

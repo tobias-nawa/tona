@@ -247,6 +247,7 @@ void test_run_command() {
     EXPECT(!up::run_command({"cmd.exe", "/c", "exit", "1"}, 5, why));
     EXPECT(why.contains("failed"));
     EXPECT(!up::run_command({"tona-no-such-program-xyz"}, 5, why));
+    EXPECT(why.contains("cannot find"));
     const auto begin = std::chrono::steady_clock::now();
     EXPECT(!up::run_command({"ping", "-n", "10", "127.0.0.1"}, 1, why));
 #else
@@ -319,6 +320,51 @@ void test_systemd_user_available() {
     EXPECT(up::systemd_user_available(sysd, "", xdg.string()));
 }
 
+void test_resolve_win_executable() {
+    TempDir dir("switch-win-resolve");
+    const fs::path sys = dir.path() / "sys";
+    const fs::path bin1 = dir.path() / "bin1";
+    const fs::path bin2 = dir.path() / "bin2";
+    const fs::path cwd = dir.path() / "cwd";
+    fs::create_directories(sys);
+    fs::create_directories(bin1);
+    fs::create_directories(bin2);
+    fs::create_directories(cwd);
+    std::ofstream(sys / "cmd.exe") << "sys-cmd";
+    std::ofstream(sys / "ping.exe") << "sys-ping";
+    std::ofstream(bin1 / "cmd.exe") << "path-cmd";
+    std::ofstream(bin1 / "tool.exe") << "bin1-tool";
+    std::ofstream(bin2 / "other") << "bin2-other";
+    std::ofstream(cwd / "hijack.exe") << "cwd-hijack";
+
+    const fs::path old_cwd = fs::current_path();
+    fs::current_path(cwd);
+    const std::string path_env = ".;./sub;;\"" + bin1.string() + "\";" + bin2.string() + ";relative/dir";
+
+    // System directory wins over PATH, and bare names without extension match .exe
+    EXPECT(up::resolve_win_executable("cmd.exe", sys.string(), path_env) == (sys / "cmd.exe").string());
+    EXPECT(up::resolve_win_executable("ping", sys.string(), path_env) == (sys / "ping.exe").string());
+    // Quoted and unquoted absolute PATH entries resolve; CWD and relative PATH entries are skipped
+    EXPECT(up::resolve_win_executable("tool", sys.string(), path_env) == (bin1 / "tool.exe").string());
+    EXPECT(up::resolve_win_executable("other", sys.string(), path_env) == (bin2 / "other").string());
+    EXPECT(up::resolve_win_executable("hijack", sys.string(), path_env).empty());
+    EXPECT(up::resolve_win_executable("hijack.exe", sys.string(), path_env).empty());
+    // Explicit absolute path resolves directly (and with .exe fallback), while missing/directory/relative fail closed
+    EXPECT(up::resolve_win_executable((bin1 / "tool.exe").string(), sys.string(), "").ends_with("tool.exe"));
+    EXPECT(up::resolve_win_executable((bin1 / "tool").string(), sys.string(), "").ends_with("tool.exe"));
+    EXPECT(up::resolve_win_executable((bin1 / "missing.exe").string(), sys.string(), "").empty());
+    EXPECT(up::resolve_win_executable(bin1.string(), sys.string(), "").empty());
+    EXPECT(up::resolve_win_executable("./hijack.exe", sys.string(), path_env).empty());
+    EXPECT(up::resolve_win_executable("sub\\hijack.exe", sys.string(), path_env).empty());
+    EXPECT(up::resolve_win_executable("C:hijack.exe", sys.string(), path_env).empty());
+    EXPECT(up::resolve_win_executable("\\hijack.exe", sys.string(), path_env).empty());
+    EXPECT(up::resolve_win_executable("", sys.string(), path_env).empty());
+    EXPECT(up::resolve_win_executable(".", sys.string(), path_env).empty());
+    EXPECT(up::resolve_win_executable("..", sys.string(), path_env).empty());
+    EXPECT(up::resolve_win_executable(std::string_view("cmd\0.exe", 8), sys.string(), path_env).empty());
+    fs::current_path(old_cwd);
+}
+
 }  // namespace
 
 int main() {
@@ -340,5 +386,6 @@ int main() {
 #endif
         test_activate_links();
         test_systemd_user_available();
+        test_resolve_win_executable();
     });
 }

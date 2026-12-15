@@ -98,7 +98,64 @@ bool restart_and_wait(const SwitchConfig& cfg, std::string& why) {
     return false;
 }
 
+bool is_ascii_alpha(char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); }
+
+// Rooted absolute path check that rejects drive-relative ("C:foo", "\foo") and CWD-relative (".", "sub/foo") paths.
+bool is_rooted_abs_path(std::string_view p) {
+    if (p.size() >= 3 && is_ascii_alpha(p[0]) && p[1] == ':' && (p[2] == '\\' || p[2] == '/')) return true;
+    if (p.size() >= 2 && ((p[0] == '\\' && p[1] == '\\') || (p[0] == '/' && p[1] == '/'))) return true;
+#ifndef _WIN32
+    return !p.empty() && p[0] == '/';
+#else
+    return false;
+#endif
+}
+
+std::string probe_exe_file(const std::filesystem::path& cand) {
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(cand, ec)) return cand.string();
+    if (cand.extension().empty()) {
+        std::filesystem::path with_exe = cand;
+        with_exe += ".exe";
+        if (std::filesystem::is_regular_file(with_exe, ec)) return with_exe.string();
+    }
+    return {};
+}
+
+std::string_view unquote_path_entry(std::string_view seg) {
+    if (seg.size() >= 2 && seg.front() == '"' && seg.back() == '"') return seg.substr(1, seg.size() - 2);
+    return seg;
+}
+
+std::string search_win_path_env(std::string_view program, std::string_view path_env) {
+    size_t pos = 0;
+    while (pos <= path_env.size()) {
+        const size_t sep = path_env.find(';', pos);
+        const std::string_view raw =
+            sep == std::string_view::npos ? path_env.substr(pos) : path_env.substr(pos, sep - pos);
+        const std::string_view seg = unquote_path_entry(raw);
+        if (is_rooted_abs_path(seg)) {
+            if (std::string hit = probe_exe_file(std::filesystem::path(seg) / program); !hit.empty()) return hit;
+        }
+        if (sep == std::string_view::npos) break;
+        pos = sep + 1;
+    }
+    return {};
+}
+
 }  // namespace
+
+std::string resolve_win_executable(std::string_view program, std::string_view system_dir, std::string_view path_env) {
+    if (program.empty() || program.contains('\0')) return {};
+    if (program.find_first_of("/\\:") != std::string_view::npos) {
+        return is_rooted_abs_path(program) ? probe_exe_file(std::filesystem::path(program)) : std::string();
+    }
+    if (program == "." || program == "..") return {};
+    if (is_rooted_abs_path(system_dir)) {
+        if (std::string hit = probe_exe_file(std::filesystem::path(system_dir) / program); !hit.empty()) return hit;
+    }
+    return search_win_path_env(program, path_env);
+}
 
 bool is_tona_health_response(int status, const std::string& body) {
     if (status != 200 && status != 503) return false;
