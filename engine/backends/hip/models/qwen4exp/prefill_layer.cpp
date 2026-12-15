@@ -328,7 +328,9 @@ size_t gated_res_bytes(const WcSizer& w, const PfGR& g, bool mix_fused) {
 size_t Qwen4ExpPrefill::wcache_bytes(const std::vector<PfLayer>& layers, const std::any& arch, const MoeShape& h,
                                      const WcSizer& w) const {
     const Qwen4ExpPfRes& res = Qwen4ExpPfRes::of(arch);
-    const bool mix = qwen4exp_mix_fused(h.n_hc, h.d);
+    const uint32_t hc_rank =
+        res.layers.empty() ? static_cast<uint32_t>(res.head.up.in) : static_cast<uint32_t>(res.layers[0].attn.up.in);
+    const bool mix = qwen4exp_mix_fused(h.n_hc, h.d, hc_rank, h.expert_ff);
     size_t most = 0;
     for (uint32_t l = 2; l < h.n_layer; l++) {
         const PfLayer& F = layers[l];

@@ -1,10 +1,13 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Host unit tests for HIP inkling, DSpark, and mistral3 static kernel shape validation.
+// Host unit tests for HIP inkling, DSpark, mistral3, kolibri1, and qwen4exp static kernel shape validation.
+#include <climits>
 #include <stdexcept>
 #include <vector>
 
+#include "backends/hip/models/kolibri1/shape_check.h"
 #include "backends/hip/models/ministral3/shape_check.h"
+#include "backends/hip/models/qwen4exp/shape_check.h"
 #include "backends/hip/runtime/inkling/shape_check.h"
 #include "testing/test_support.h"
 
@@ -294,12 +297,164 @@ void test_hip_ministral3_shapes() {
     EXPECT(throws_runtime([&] { m3_check_shapes(h); }));
 
     h = base;
+    h.head_dim = 63;
+    h.n_rot = 62;
+    EXPECT(throws_runtime([&] { m3_check_shapes(h); }));
+
+    h = base;
     h.n_rot = 258;
     EXPECT(throws_runtime([&] { m3_check_shapes(h); }));
 
     h = base;
     h.n_rot = 63;
     EXPECT(throws_runtime([&] { m3_check_shapes(h); }));
+}
+
+tona::Kolibri1Hparams stock_kolibri1_hp() {
+    tona::Kolibri1Hparams h{};
+    h.n_layer = 50;
+    h.d = 2560;
+    h.n_head = 48;
+    h.n_head_kv = 4;
+    h.head_dim = 128;
+    h.window = 513;
+    h.n_dense = 2;
+    h.dense_ff = 3584;
+    h.n_expert = 384;
+    h.n_expert_used = 6;
+    h.expert_ff = 512;
+    h.shexp_ff = 512;
+    h.index_topk = 2048;
+    h.pool_block = 16;
+    h.pool_blocks = 1024;
+    return h;
+}
+
+void test_hip_kolibri1_shapes() {
+    using tona::gpu::kolibri1_scores_stride;
+    using tona::gpu::kolibri1_shapes_ok;
+    const auto base = stock_kolibri1_hp();
+    EXPECT(kolibri1_shapes_ok(base, 384));
+
+    // pool_block == 0 or 1 would write sc[max_ctx] OOB at full context (n_blk = n / pool_block + 1).
+    auto h = base;
+    h.pool_block = 0;
+    EXPECT(!kolibri1_shapes_ok(h, 384));
+    h.pool_block = 1;
+    EXPECT(!kolibri1_shapes_ok(h, 384));
+    h.pool_block = 2;
+    EXPECT(kolibri1_shapes_ok(h, 384));
+
+    // With pool_block >= 2, max_ctx / pool_block + 1 <= max_ctx for every positive context length.
+    for (const int64_t ctx : {int64_t{1}, int64_t{2}, int64_t{3}, int64_t{16384}, int64_t{262144}}) {
+        EXPECT(kolibri1_scores_stride(ctx, 2) == ctx);
+        EXPECT(kolibri1_scores_stride(ctx, 16) == ctx);
+    }
+    EXPECT(kolibri1_scores_stride(4096, 1) == 4097);
+
+    // Overflow in index_topk + N_SINK + N_RECENT, pool_blocks * pool_block, and n_expert_used * BMAX.
+    h = base;
+    h.index_topk = UINT32_MAX - 10u;
+    EXPECT(!kolibri1_shapes_ok(h, 384));
+
+    h = base;
+    h.pool_blocks = 0;
+    EXPECT(!kolibri1_shapes_ok(h, 384));
+    h.pool_blocks = 0x40000000u;
+    h.pool_block = 4;
+    EXPECT(!kolibri1_shapes_ok(h, 384));
+
+    h = base;
+    h.n_expert_used = 0x20000001u;
+    EXPECT(!kolibri1_shapes_ok(h, 384));
+
+    h = base;
+    h.n_head_kv = 0;
+    EXPECT(!kolibri1_shapes_ok(h, 384));
+    h.n_head_kv = 5;
+    EXPECT(!kolibri1_shapes_ok(h, 384));
+}
+
+tona::Hparams stock_qwen4exp_hp() {
+    tona::Hparams h{};
+    h.n_layer = 48;
+    h.d = 2560;
+    h.n_hc = 4;
+    h.hc_rank = 320;
+    h.dn_head_dim = 128;
+    h.n_head = 24;
+    h.n_head_kv = 2;
+    h.head_dim = 256;
+    h.rope_dims = 64;
+    h.idx_dim = 128;
+    h.idx_block = 4;
+    h.idx_top_k = 2048;
+    h.n_expert = 256;
+    h.n_expert_used = 8;
+    h.expert_ff = 512;
+    h.ple_layer = 0;
+    return h;
+}
+
+void test_hip_qwen4exp_shapes() {
+    using tona::gpu::qwen4exp_attention_shapes_ok;
+    using tona::gpu::qwen4exp_fixed_shapes_ok;
+    using tona::gpu::qwen4exp_mix_fused_fits;
+    const auto base = stock_qwen4exp_hp();
+    EXPECT(qwen4exp_fixed_shapes_ok(base, 256));
+    EXPECT(qwen4exp_attention_shapes_ok(base));
+
+    // idx_block must be in [1, kMegaRawRing] (16).
+    auto h = base;
+    h.idx_block = 0;
+    EXPECT(!qwen4exp_attention_shapes_ok(h));
+    h.idx_block = 16;
+    EXPECT(qwen4exp_attention_shapes_ok(h));
+    h.idx_block = 17;
+    EXPECT(!qwen4exp_attention_shapes_ok(h));
+
+    // idx_top_k < idx_block would yield n_top == 0 in op_topk / k_topk and uninitialized LDS pick.
+    h = base;
+    h.idx_block = 8;
+    h.idx_top_k = 7;
+    EXPECT(!qwen4exp_attention_shapes_ok(h));
+    h.idx_top_k = 8;
+    EXPECT(qwen4exp_attention_shapes_ok(h));
+
+    // uint32 wraparound in idx_top_k + idx_block - 1 must be rejected, and exact MAX_CELLS boundary checked.
+    h = base;
+    h.idx_block = 4;
+    h.idx_top_k = UINT32_MAX - 1u;
+    EXPECT(!qwen4exp_attention_shapes_ok(h));
+    h.idx_top_k = 4093;
+    EXPECT(qwen4exp_attention_shapes_ok(h));
+    h.idx_top_k = 4094;
+    EXPECT(!qwen4exp_attention_shapes_ok(h));
+
+    // GQA head divisibility and zero-head guards.
+    h = base;
+    h.n_head_kv = 0;
+    EXPECT(!qwen4exp_attention_shapes_ok(h));
+    h.n_head_kv = 5;
+    EXPECT(!qwen4exp_attention_shapes_ok(h));
+    h.n_head = 34;
+    h.n_head_kv = 2;
+    EXPECT(!qwen4exp_attention_shapes_ok(h));
+
+    // Sibling hc_rank workspace bounds: fused gr.up + mix requires n_hc * hc_rank <= 3 * EB * expert_ff.
+    EXPECT(qwen4exp_mix_fused_fits(4, 2560, 320, 512, 8));
+    EXPECT(qwen4exp_mix_fused_fits(4, 2560, 384, 64, 8));
+    EXPECT(!qwen4exp_mix_fused_fits(4, 2560, 385, 64, 8));
+    EXPECT(!qwen4exp_mix_fused_fits(4, 2560, 0, 512, 8));
+
+    h = base;
+    h.n_hc = 0;
+    EXPECT(!qwen4exp_fixed_shapes_ok(h, 256));
+    h = base;
+    h.d = 64;
+    h.expert_ff = 1;
+    h.hc_rank = 24 * 64 + 1;
+    EXPECT(!qwen4exp_fixed_shapes_ok(h, 256));
 }
 
 }  // namespace
@@ -312,5 +467,7 @@ int main() {
         test_hip_dspark_scratch_layout();
         test_hip_dspark_inject_window();
         test_hip_ministral3_shapes();
+        test_hip_kolibri1_shapes();
+        test_hip_qwen4exp_shapes();
     });
 }
