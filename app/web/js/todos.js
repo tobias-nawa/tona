@@ -4,7 +4,7 @@
 import { todosApi } from "./api.js";
 import { onLocaleChange, t as tr } from "./i18n.js";
 import { createStreamCoalescer } from "./stream-buffer.js";
-import { TodoDetail, makeCheckSvg, makeListIconSvg, streamTodoAsk, todoChatHistory } from "./todos-detail.js";
+import { TodoDetail, buildTodoRow, makeListIconSvg, streamTodoAsk, todoChatHistory } from "./todos-detail.js";
 import { TodoPlanner } from "./todos-plan.js";
 
 const $ = (id) => document.getElementById(id);
@@ -258,6 +258,9 @@ export class Todos {
     const n = this.todos.length;
     $("todo-list-meta").textContent = tr(n === 1 ? "todos.count_one" : "todos.count_other", { count: n });
     const host = $("todo-scroll");
+    const active = document.activeElement;
+    const focusRowId = active?.closest?.("#todo-scroll [data-todo-id]")?.dataset.todoId || "";
+    const focusCls = active?.classList?.contains("todo-chk") ? ".todo-chk" : ".todo-main";
     host.replaceChildren();
     if (n === 0) {
       const p = document.createElement("p");
@@ -290,69 +293,28 @@ export class Todos {
     } else {
       addGroup("", this.todos, false, false);
     }
+    if (focusRowId && host.offsetParent !== null) {
+      const row = [...host.querySelectorAll("[data-todo-id]")].find((el) => el.dataset.todoId === focusRowId);
+      row?.querySelector(focusCls)?.focus({ preventScroll: true });
+    }
+  }
+
+  selectTodo(id) {
+    this.selectedId = this.selectedId === id ? null : id;
+    this.setPhoneScreen(this.selectedId ? "detail" : "list");
+    this.renderList();
+    this.detail.render(this.todos.find((x) => x.id === this.selectedId) || null, this.lists);
+    this.syncListChatDock();
   }
 
   buildRow(t, hideDue) {
-    const li = document.createElement("li");
-    li.className = `todo-row${t.done ? " is-done" : ""}`;
-    li.dataset.todoId = t.id;
-    li.setAttribute("aria-current", t.id === this.selectedId ? "true" : "false");
-    li.addEventListener("click", () => {
-      this.selectedId = this.selectedId === t.id ? null : t.id;
-      this.setPhoneScreen(this.selectedId ? "detail" : "list");
-      this.renderList();
-      this.detail.render(this.todos.find((x) => x.id === this.selectedId) || null, this.lists);
-      this.syncListChatDock();
+    return buildTodoRow(t, {
+      selectedId: this.selectedId,
+      view: this.view,
+      hideDue,
+      onSelect: (id) => this.selectTodo(id),
+      onToggle: (item) => this.toggleTodo(item),
     });
-    const chk = document.createElement("button");
-    chk.type = "button";
-    chk.className = "todo-chk";
-    chk.setAttribute("role", "checkbox");
-    chk.setAttribute("aria-checked", String(Boolean(t.done)));
-    chk.setAttribute("aria-label", tr(t.done ? "todos.reopen_task_aria" : "todos.complete_task_aria"));
-    if (t.done) chk.append(makeCheckSvg());
-    chk.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      this.toggleTodo(t);
-    });
-    const main = document.createElement("div");
-    main.className = "todo-main";
-    const top = document.createElement("div");
-    top.className = "todo-top";
-    const title = document.createElement("span");
-    title.className = "todo-title";
-    title.textContent = t.title;
-    top.append(title);
-    if (t.due_label && !hideDue) {
-      const due = document.createElement("span");
-      due.className = `todo-due${t.due_bucket === "overdue" ? " is-overdue" : ""}`;
-      due.textContent = t.due_label;
-      top.append(due);
-    }
-    main.append(top);
-    const meta = [];
-    if (t.source_label) meta.push(t.source_label);
-    const dupList = t.source_label && t.list_name && t.source_label.toLowerCase().includes(t.list_name.toLowerCase());
-    if (!this.view.startsWith("list:") && t.list_name && !dupList) meta.push(t.list_name);
-    if (meta.length) {
-      const sub = document.createElement("div");
-      sub.className = "todo-sub";
-      meta.forEach((part, idx) => {
-        if (idx > 0) {
-          const dot = document.createElement("span");
-          dot.className = "todo-meta-dot";
-          dot.setAttribute("aria-hidden", "true");
-          dot.textContent = "\u00b7";
-          sub.append(dot);
-        }
-        const span = document.createElement("span");
-        span.textContent = part;
-        sub.append(span);
-      });
-      main.append(sub);
-    }
-    li.append(chk, main);
-    return li;
   }
 
   updateQuickHint() {
