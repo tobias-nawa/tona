@@ -468,18 +468,20 @@ internal object SyncMerge {
         }
     }
 
-    fun evictNoteAndOutbox(cur: WorkspaceSnapshot, pathOrId: String): WorkspaceSnapshot {
+    /**
+     * Drops a cached note. Unless the note left through the local scope, a note with a queued
+     * save stays, so the user's text reaches the server (conflict copy or recreate).
+     */
+    fun evictNoteAndOutbox(cur: WorkspaceSnapshot, pathOrId: String, localScopeExcluded: Boolean = false): WorkspaceSnapshot {
         val keys = SyncQuarantineScrubber.collectEvictedNoteKeys(cur.notes, setOf(pathOrId))
+        fun forNote(kind: String, entityId: String) = kind == SyncOpKind.NOTE_SAVE &&
+            (entityId in keys || SyncQuarantineScrubber.normalizeNoteKey(entityId) in keys)
+        if (!localScopeExcluded && cur.outbox.any { forNote(it.kind, it.entityId) }) return cur
         return cur.copy(
             notes = cur.notes.filterNot { n -> n.path in keys || n.id in keys },
-            outbox = cur.outbox.filterNot { op ->
-                op.kind == SyncOpKind.NOTE_SAVE &&
-                    (op.entityId in keys || SyncQuarantineScrubber.normalizeNoteKey(op.entityId) in keys)
-            },
-            quarantinedOps = cur.quarantinedOps.filterNot { q ->
-                q.kind == SyncOpKind.NOTE_SAVE &&
-                    (q.entityId in keys || SyncQuarantineScrubber.normalizeNoteKey(q.entityId) in keys)
-            },
+            outbox = cur.outbox.filterNot { forNote(it.kind, it.entityId) },
+            quarantinedOps = cur.quarantinedOps.filterNot { forNote(it.kind, it.entityId) },
+            drafts = if (localScopeExcluded) SyncDrafts.dropLocalScoped(cur.drafts, keys, emptySet()) else cur.drafts,
             conflictNotices = SyncQuarantineScrubber.filterEvictedConflicts(cur.conflictNotices, keys),
         )
     }

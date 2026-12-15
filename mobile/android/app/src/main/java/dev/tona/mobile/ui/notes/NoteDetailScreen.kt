@@ -94,10 +94,25 @@ fun NoteDetailScreen(
             uiState.authRevoked ||
             uiState.server.baseUrl != openedServerUrl ||
             uiState.offlineDemo != openedOfflineDemo
-        if (sessionChanged || uiState.notes.none { it.id == latestNoteRef.value.id }) return
+        if (sessionChanged) return
         val bodyToSave = draftBody
         if (!editing || bodyToSave == editBaselineBody) return
         if (exitEditing && !commitGuard.compareAndSet(false, true)) return
+        // The editor's copy is passed along: a pull may have removed the note while the user typed,
+        // and the text must still be queued (the server recreates the note or makes a conflict copy).
+        val queued = viewModel.saveNoteBody(
+            latestNoteRef.value.id,
+            latestMaxIdxRef.intValue,
+            bodyToSave,
+            baseSyncRev = editBaseSyncRev,
+            baseContentRev = editBaseContentRev,
+            fallbackNote = latestNoteRef.value,
+        )
+        if (!queued) {
+            // Over the size cap or blocked: stay in edit mode with the draft instead of dropping it.
+            if (exitEditing) commitGuard.set(false)
+            return
+        }
         editBaselineBody = bodyToSave
         if (exitEditing) {
             editing = false
@@ -107,13 +122,6 @@ fun NoteDetailScreen(
             pendingAutosaveBody = bodyToSave
             autosaveSeenPending = latestNoteRef.value.pendingSync
         }
-        viewModel.saveNoteBody(
-            latestNoteRef.value.id,
-            latestMaxIdxRef.intValue,
-            bodyToSave,
-            baseSyncRev = editBaseSyncRev,
-            baseContentRev = editBaseContentRev,
-        )
     }
 
     LaunchedEffect(
@@ -197,19 +205,23 @@ fun NoteDetailScreen(
             onToggleEdit = {
                 if (editing) {
                     val bodyToSave = draftBody
-                    editing = false
-                    pendingAutosaveBody = null
-                    autosaveSeenPending = false
-                    if (bodyToSave != editBaselineBody) {
-                        editBaselineBody = bodyToSave
-                        commitGuard.set(true)
-                        viewModel.saveNoteBody(
-                            note.id,
-                            maxIdx,
-                            bodyToSave,
-                            baseSyncRev = editBaseSyncRev,
-                            baseContentRev = editBaseContentRev,
-                        )
+                    val queued = bodyToSave == editBaselineBody || viewModel.saveNoteBody(
+                        note.id,
+                        maxIdx,
+                        bodyToSave,
+                        baseSyncRev = editBaseSyncRev,
+                        baseContentRev = editBaseContentRev,
+                        fallbackNote = note,
+                    )
+                    // A rejected save (over the size cap) keeps the editor open with the draft.
+                    if (queued) {
+                        editing = false
+                        pendingAutosaveBody = null
+                        autosaveSeenPending = false
+                        if (bodyToSave != editBaselineBody) {
+                            editBaselineBody = bodyToSave
+                            commitGuard.set(true)
+                        }
                     }
                 } else {
                     val latestVersion = note.versions.lastOrNull { it.id == "current" } ?: note.versions.getOrNull(maxIdx)

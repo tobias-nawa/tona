@@ -50,7 +50,14 @@
     <string name="error_server_unreachable">Server nicht erreichbar.</string>
     <string name="offline_host_required">Erfordert Verbindung zu deinem Tona-Host (LAN oder VPN)</string>
     <string name="upload_queued_badge">Wartet auf Upload bei Verbindung per LAN/VPN</string>
-    <string name="note_too_large">Diese Notiz überschreitet das Limit von 256 KiB und wurde nicht gespeichert. Kürze sie und versuche es erneut.</string>
+    <string name="note_too_large">Diese Notiz überschreitet das Limit von 256 KiB und wurde nicht gespeichert. Kürze sie und versuche es erneut; der Text bleibt im Editor und unter Einstellungen erhalten.</string>
+    <string name="todo_title_too_long">Ein Aufgabentitel darf höchstens %1$d Zeichen haben. Kürze ihn; die Änderung wurde nicht gespeichert.</string>
+    <string name="todo_list_name_too_long">Ein Listenname darf höchstens %1$d Zeichen haben. Kürze ihn; die Änderung wurde nicht gespeichert.</string>
+    <string name="todo_too_many_steps">Eine Aufgabe darf höchstens %1$d Schritte haben. Entferne zuerst einen; die Änderung wurde nicht gespeichert.</string>
+    <string name="todo_step_too_long">Ein Schritt darf höchstens %1$d Zeichen haben. Kürze ihn; die Änderung wurde nicht gespeichert.</string>
+    <string name="settings_drafts">Nicht gespeicherter Text</string>
+    <string name="draft_copy">Kopieren</string>
+    <string name="draft_discard">Verwerfen</string>
     <string name="pending_uploads_heading">Ausstehende Uploads</string>
     <string name="pending_sync_badge">Wartet auf Sync</string>
     <string name="compat_server_update_required">Aktualisiere Tona auf deinem PC (tona update) für diese App.</string>

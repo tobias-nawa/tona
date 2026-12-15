@@ -78,6 +78,7 @@ fun SettingsScreen(
             Column(modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
                 ServerSettingsSection(state, viewModel::openOnboarding)
                 SyncSettingsSection(state, viewModel)
+                DraftsSettingsSection(viewModel)
                 SecuritySettingsSection(state, viewModel)
                 PreferencesSettingsSection(state, viewModel)
                 LegalSettingsSection()
@@ -399,7 +400,7 @@ private fun LegalSettingsSection() {
 }
 
 @Composable
-private fun SectionLabel(text: String) {
+internal fun SectionLabel(text: String) {
     Text(
         text = text,
         color = TonaTheme.colors.muted,

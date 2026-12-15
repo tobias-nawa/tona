@@ -3,9 +3,7 @@
 
 package dev.tona.mobile.sync
 
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 
 /**
  * Push-batch settlement and quarantine reconciliation helpers extracted from [SyncMutations]
@@ -19,8 +17,6 @@ internal object SyncPushReconcile {
     ) {
         val acceptedNoteRevs = LinkedHashMap<String, Long>()
         val conflictedNotePaths = LinkedHashSet<String>()
-        val evictedNotePaths = LinkedHashSet<String>()
-        val evictedTodoIds = LinkedHashSet<String>()
         val newlyQuarantined = mutableListOf<QuarantinedSyncOp>()
         var requiresResetPull = false
     }
@@ -49,27 +45,18 @@ internal object SyncPushReconcile {
             val op = opById[res.opId] ?: continue
             recordPushResult(op, res, acc)
         }
-        val evictedNoteKeys = SyncQuarantineScrubber.collectEvictedNoteKeys(cur.notes, acc.evictedNotePaths)
-        val filteredOutbox = filterEvictedOutbox(remainingOutbox, evictedNoteKeys, acc.evictedTodoIds)
-        val rebasedOutbox = rebasePendingNoteSaves(filteredOutbox, acc.acceptedNoteRevs)
-        val updatedTodos = if (acc.evictedTodoIds.isEmpty()) cur.todos else cur.todos.filterNot { it.id in acc.evictedTodoIds }
-        val updatedNotes = applyNotePushOutcomes(
-            cur.notes,
-            acc.acceptedNoteRevs,
-            acc.conflictedNotePaths,
-            evictedNoteKeys,
-        )
-        val baseQuarantined = filterEvictedQuarantined(cur.quarantinedOps, evictedNoteKeys, acc.evictedTodoIds)
-        val quarantined = (baseQuarantined + acc.newlyQuarantined).takeLast(MAX_QUARANTINED_OPS)
-        val mergedConflicts = (SyncQuarantineScrubber.filterEvictedConflicts(cur.conflictNotices, evictedNoteKeys) + newConflictNotices)
+        val rebasedOutbox = rebasePendingNoteSaves(remainingOutbox, acc.acceptedNoteRevs)
+        val updatedNotes = applyNotePushOutcomes(cur.notes, acc.acceptedNoteRevs, acc.conflictedNotePaths)
+        val quarantined = (cur.quarantinedOps + acc.newlyQuarantined).takeLast(MAX_QUARANTINED_OPS)
+        val mergedConflicts = (cur.conflictNotices + newConflictNotices)
             .distinctBy { it.conflictPath }
             .takeLast(MAX_QUARANTINED_OPS)
         val notices = acc.newlyQuarantined.map { SyncQuarantineScrubber.formatRejectedNotice(it) }
         val next = cur.copy(
-            todos = updatedTodos,
             notes = updatedNotes,
             outbox = rebasedOutbox,
             quarantinedOps = quarantined,
+            drafts = SyncDrafts.append(cur.drafts, acc.newlyQuarantined),
             conflictNotices = mergedConflicts,
             needsResetPull = cur.needsResetPull || acc.requiresResetPull,
         )
@@ -88,33 +75,12 @@ internal object SyncPushReconcile {
         val cleanReason = reason.ifBlank { "rejected" }
         val remainingOutbox = cur.outbox.filterNot { it.opId == op.opId }
         val (nextNotes, nextOutbox) = reconcileQuarantinedEntity(cur.notes, remainingOutbox, op, cleanReason)
-        if (isLocalScopeRejection(cleanReason)) {
-            val evictedNoteKeys = if (op.kind == SyncOpKind.NOTE_SAVE) {
-                SyncQuarantineScrubber.collectEvictedNoteKeys(cur.notes, setOf(op.entityId))
-            } else {
-                emptySet()
-            }
-            val evictedTodoIds = if (op.kind.startsWith("todo.")) setOf(op.entityId) else emptySet()
-            val nextTodos = if (evictedTodoIds.isEmpty()) cur.todos else cur.todos.filterNot { it.id in evictedTodoIds }
-            val cleanedOutbox = filterEvictedOutbox(nextOutbox, evictedNoteKeys, evictedTodoIds)
-            val cleanedQuarantined = filterEvictedQuarantined(cur.quarantinedOps, evictedNoteKeys, evictedTodoIds)
-                .filterNot { it.kind == op.kind && it.entityId == op.entityId }
-            val cleanedConflicts = SyncQuarantineScrubber.filterEvictedConflicts(cur.conflictNotices, evictedNoteKeys)
-            val next = cur.copy(
-                todos = nextTodos,
-                notes = nextNotes,
-                outbox = cleanedOutbox,
-                quarantinedOps = cleanedQuarantined,
-                conflictNotices = cleanedConflicts,
-                needsResetPull = true,
-            )
-            return next to null
-        }
-        val entry = QuarantinedSyncOp(op.opId, op.kind, op.entityId, cleanReason, now)
+        val entry = QuarantinedSyncOp(op.opId, op.kind, op.entityId, cleanReason, now, SyncDrafts.textOf(op))
         val next = cur.copy(
             notes = nextNotes,
             outbox = nextOutbox,
             quarantinedOps = (cur.quarantinedOps + entry).takeLast(MAX_QUARANTINED_OPS),
+            drafts = SyncDrafts.append(cur.drafts, listOf(entry)),
             needsResetPull = true,
         )
         return next to "${op.kind} (${op.entityId}): $cleanReason"
@@ -128,13 +94,6 @@ internal object SyncPushReconcile {
     ): Pair<WorkspaceSnapshot, String?> {
         val cleanReason = reason.ifBlank { "rejected" }
         val remainingUploads = cur.pendingUploads.filterNot { it.id == upload.id }
-        if (isLocalScopeRejection(cleanReason)) {
-            val cleanedQuarantined = cur.quarantinedOps.filterNot {
-                it.kind == UPLOAD_KIND && (it.entityId == upload.filename || it.entityId == upload.id)
-            }
-            val next = cur.copy(pendingUploads = remainingUploads, quarantinedOps = cleanedQuarantined)
-            return next to null
-        }
         val entry = QuarantinedSyncOp(upload.id, UPLOAD_KIND, upload.filename, cleanReason, now)
         val next = cur.copy(
             pendingUploads = remainingUploads,
@@ -150,12 +109,6 @@ internal object SyncPushReconcile {
         reason: String,
     ): Pair<List<CachedNote>, List<SyncOperation>> {
         if (op.kind != SyncOpKind.NOTE_SAVE) return notes to remainingOutbox
-        if (isLocalScopeRejection(reason)) {
-            val keys = SyncQuarantineScrubber.collectEvictedNoteKeys(notes, setOf(op.entityId))
-            val filteredNotes = notes.filterNot { it.path in keys || it.id in keys }
-            val filteredOutbox = remainingOutbox.filterNot { it.kind == SyncOpKind.NOTE_SAVE && it.entityId in keys }
-            return filteredNotes to filteredOutbox
-        }
         val hasRemaining = remainingOutbox.any { it.kind == SyncOpKind.NOTE_SAVE && it.entityId == op.entityId }
         if (hasRemaining) return notes to remainingOutbox
         val invalidated = notes.map { n ->
@@ -200,58 +153,19 @@ internal object SyncPushReconcile {
             return
         }
         if (res.status == STATUS_REJECTED) {
-            if (!isLocalScopeRejection(res.error)) {
-                acc.newlyQuarantined.add(
-                    QuarantinedSyncOp(op.opId, op.kind, op.entityId, res.error.orEmpty(), acc.now, draftTextOf(op)),
-                )
-            }
-            recordRejectedOp(op, res.error, acc)
+            acc.newlyQuarantined.add(
+                QuarantinedSyncOp(op.opId, op.kind, op.entityId, res.error.orEmpty(), acc.now, SyncDrafts.textOf(op)),
+            )
+            recordRejectedOp(op, acc)
         }
     }
 
-    private fun recordRejectedOp(
-        op: SyncOperation,
-        error: String?,
-        acc: PushBatchAccumulator,
-    ) {
+    private fun recordRejectedOp(op: SyncOperation, acc: PushBatchAccumulator) {
         if (op.kind == SyncOpKind.NOTE_SAVE) {
-            if (isLocalScopeRejection(error)) {
-                acc.acceptedNoteRevs.remove(op.entityId)
-                acc.conflictedNotePaths.remove(op.entityId)
-                acc.evictedNotePaths.add(op.entityId)
-            } else {
-                // Keep the cached text: it is the user's edit, and blanking it would lose it.
-                acc.acceptedNoteRevs.remove(op.entityId)
-            }
+            // Keep the cached text: it is the user's edit, and blanking it would lose it.
+            acc.acceptedNoteRevs.remove(op.entityId)
         } else if (op.kind.startsWith("todo.")) {
             acc.requiresResetPull = true
-            if (isLocalScopeRejection(error)) {
-                acc.evictedTodoIds.add(op.entityId)
-            }
-        }
-    }
-
-    private fun filterEvictedOutbox(
-        outbox: List<SyncOperation>,
-        evictedNoteKeys: Set<String>,
-        evictedTodoIds: Set<String>,
-    ): List<SyncOperation> {
-        if (evictedNoteKeys.isEmpty() && evictedTodoIds.isEmpty()) return outbox
-        return outbox.filterNot { op ->
-            (op.kind == SyncOpKind.NOTE_SAVE && op.entityId in evictedNoteKeys) ||
-                (op.kind.startsWith("todo.") && op.entityId in evictedTodoIds)
-        }
-    }
-
-    private fun filterEvictedQuarantined(
-        quarantined: List<QuarantinedSyncOp>,
-        evictedNoteKeys: Set<String>,
-        evictedTodoIds: Set<String>,
-    ): List<QuarantinedSyncOp> {
-        if (quarantined.isEmpty() || (evictedNoteKeys.isEmpty() && evictedTodoIds.isEmpty())) return quarantined
-        return quarantined.filterNot { q ->
-            (q.kind == SyncOpKind.NOTE_SAVE && q.entityId in evictedNoteKeys) ||
-                (q.kind.startsWith("todo.") && q.entityId in evictedTodoIds)
         }
     }
 
@@ -316,13 +230,10 @@ internal object SyncPushReconcile {
         notes: List<CachedNote>,
         acceptedNoteRevs: Map<String, Long>,
         conflictedNotePaths: Set<String>,
-        evictedNoteKeys: Set<String>,
     ): List<CachedNote> {
-        if (acceptedNoteRevs.isEmpty() && conflictedNotePaths.isEmpty() && evictedNoteKeys.isEmpty()) return notes
-        return notes.mapNotNull { n ->
-            if (n.path in evictedNoteKeys || n.id in evictedNoteKeys) {
-                null
-            } else if (n.path in conflictedNotePaths || n.id in conflictedNotePaths) {
+        if (acceptedNoteRevs.isEmpty() && conflictedNotePaths.isEmpty()) return notes
+        return notes.map { n ->
+            if (n.path in conflictedNotePaths || n.id in conflictedNotePaths) {
                 invalidateCachedNote(n)
             } else {
                 val newRev = acceptedNoteRevs[n.path] ?: acceptedNoteRevs[n.id]
@@ -333,12 +244,6 @@ internal object SyncPushReconcile {
 
     private fun invalidateCachedNote(note: CachedNote): CachedNote =
         note.copy(content = "", syncRev = 0L, contentRev = "", versions = emptyList(), bodyLoaded = false)
-
-    private fun draftTextOf(op: SyncOperation): String =
-        if (op.kind == SyncOpKind.NOTE_SAVE) (op.payload["text"] as? JsonPrimitive)?.contentOrNull.orEmpty() else ""
-
-    private fun isLocalScopeRejection(error: String?): Boolean =
-        error?.contains("local", ignoreCase = true) == true
 
     private const val STATUS_CONFLICT_COPY = "conflict_copy"
     private const val STATUS_REJECTED = "rejected"

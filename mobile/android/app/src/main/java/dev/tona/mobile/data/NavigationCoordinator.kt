@@ -232,6 +232,11 @@ internal class NavigationCoordinator(
             cancelNoteDetailJob()
             return
         }
+        // A queued save is the newest text; a detail fetch could 404 or overwrite it.
+        if (targetNote.pendingSync) {
+            cancelNoteDetailJob()
+            return
+        }
         launchNoteDetailLoad(activeClient, targetNote)
     }
 
@@ -284,7 +289,7 @@ internal class NavigationCoordinator(
         if (!syncEngine.isOnline()) return
         val note = host.state.value.notes.firstOrNull { it.id == noteId } ?: return
         val version = note.versions.firstOrNull { it.id == versionId } ?: return
-        if (version.loaded) return
+        if (version.loaded || note.pendingSync) return
         if (versionId == "current" || versionId == "latest") {
             reloadNoteIfUnloaded(note.id)
             return

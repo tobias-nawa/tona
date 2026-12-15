@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "description": "Todo input limits enforced by the server (app/internal/todos); mobile clients mirror them and refuse to queue longer input. Lengths count Unicode code points after whitespace is collapsed and trimmed.",
+  "max_title": 300,
+  "max_subtasks": 50,
+  "max_list_name": 60,
+  "max_subtask_text": 300
+}

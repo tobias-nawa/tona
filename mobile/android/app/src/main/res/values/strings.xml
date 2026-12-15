@@ -50,7 +50,14 @@
     <string name="error_server_unreachable">Could not reach server.</string>
     <string name="offline_host_required">Requires connection to your Tona host (LAN or VPN)</string>
     <string name="upload_queued_badge">Queued for upload when back on LAN/VPN</string>
-    <string name="note_too_large">This note is over the 256 KiB limit and was not saved. Shorten it and try again.</string>
+    <string name="note_too_large">This note is over the 256 KiB limit and was not saved. Shorten it and try again; the text stays in the editor and under Settings.</string>
+    <string name="todo_title_too_long">A task title can have up to %1$d characters. Shorten it; the change was not saved.</string>
+    <string name="todo_list_name_too_long">A list name can have up to %1$d characters. Shorten it; the change was not saved.</string>
+    <string name="todo_too_many_steps">A task can have up to %1$d steps. Remove one first; the change was not saved.</string>
+    <string name="todo_step_too_long">A step can have up to %1$d characters. Shorten it; the change was not saved.</string>
+    <string name="settings_drafts">Unsaved text</string>
+    <string name="draft_copy">Copy</string>
+    <string name="draft_discard">Discard</string>
     <string name="pending_uploads_heading">Queued uploads</string>
     <string name="pending_sync_badge">Pending sync</string>
     <string name="compat_server_update_required">Update Tona on your PC (tona update) to connect to this app.</string>

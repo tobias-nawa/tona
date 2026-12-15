@@ -311,6 +311,8 @@ data class WorkspaceSnapshot(
     val outbox: List<SyncOperation> = emptyList(),
     @SerialName("quarantined_ops") val quarantinedOps: List<QuarantinedSyncOp> = emptyList(),
     @SerialName("conflict_notices") val conflictNotices: List<NoteConflictNotice> = emptyList(),
+    /** Text of edits that could not be queued or were rejected; kept until the user copies or discards it. */
+    val drafts: List<DraftEntry> = emptyList(),
     @SerialName("pending_uploads") val pendingUploads: List<PendingUpload> = emptyList(),
     @SerialName("last_sync_epoch_ms") val lastSyncEpochMs: Long = 0L,
     @SerialName("needs_reset_pull") val needsResetPull: Boolean = false,
