@@ -7,6 +7,7 @@
 #include "backends/cuda/kernels/dequant_elem.h"
 #include "backends/cuda/kernels/lc_topk.h"
 #include "backends/cuda/models/nemotron_h/lilicorr.h"
+#include "backends/cuda/models/nemotron_h/nh_draft_plan.h"
 #include "base/nan_guard.h"
 #include "models/ref/ref_ops.h"
 
@@ -14,18 +15,9 @@ namespace tona::cuda {
 
 namespace {
 
-constexpr int64_t kMaxTopK = 16;
 constexpr int64_t kPartFloats = 1 << 20;  // split-K partials of the scorer's linear layers (4 MiB)
 
-void check_lilicorr_dims(const ref::LiLiCorrParams& p) {
-    if (p.n_embd <= 0 || p.hidden <= 0 || p.factor_dim <= 0 || p.mlp_hidden <= 0 || p.layers < 0)
-        throw std::runtime_error("CUDA LiLiCorr: non-positive model dimension");
-    if (p.block_size < 2 || p.top_k <= 0 || p.top_k > kMaxTopK || p.heads <= 0 || p.hidden % p.heads != 0 ||
-        p.nodes() > 64)
-        throw std::runtime_error("CUDA LiLiCorr: unsupported dimensions");
-}
-
-ref::LiLiCorrParams read_params(const Gguf& g) {
+ref::LiLiCorrParams read_params(const Gguf& g, int64_t vocab) {
     ref::LiLiCorrParams p;
     p.n_embd = (int64_t)g.get_uint("dflash.embedding_length");
     p.n_layer_base = (int64_t)g.get_uint("dflash.block_count");
@@ -39,7 +31,7 @@ ref::LiLiCorrParams read_params(const Gguf& g) {
     p.rms_eps = (float)g.get_float("dflash.attention.layer_norm_rms_epsilon");
     p.vector_eps = g.has("lilicorr.vector_eps") ? (float)g.get_float("lilicorr.vector_eps") : 1.0e-4f;
     p.logit_scale = g.has("lilicorr.logit_scale") ? (float)g.get_float("lilicorr.logit_scale") : 8.0f;
-    check_lilicorr_dims(p);
+    check_lilicorr_dims(p, vocab);
     return p;
 }
 
@@ -141,7 +133,7 @@ void LilicorrCuda::alloc_scratch() {
     h_nan_.alloc(sizeof(uint32_t));
 }
 
-LilicorrCuda::LilicorrCuda(const Gguf& draft, const LcEmbed& emb) : emb_(emb), p_(read_params(draft)) {
+LilicorrCuda::LilicorrCuda(const Gguf& draft, const LcEmbed& emb) : emb_(emb), p_(read_params(draft, emb.vocab)) {
     bufs_.reserve(256);
     bind_weights(draft);
     alloc_scratch();

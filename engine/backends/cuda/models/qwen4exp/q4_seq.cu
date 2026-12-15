@@ -159,7 +159,7 @@ Q4Scratch alloc_q4_scratch(const Hparams& h, const Q4ScratchCfg& cfg, cudaStream
     sc.part_ml = q4_alloc(B * h.n_head * kern::attn_splits() * 2 * sizeof(float), tot);
 
     sc.score_stride = static_cast<int>(std::max<int64_t>(1, cfg.max_ctx) / std::max<uint32_t>(1, h.idx_block) + 1);
-    sc.max_cells = static_cast<int>(h.idx_top_k + h.idx_block);
+    sc.max_cells = static_cast<int>(static_cast<uint64_t>(h.idx_top_k) + h.idx_block);
     sc.idx_k_raw = q4_alloc(B * h.idx_dim * sizeof(float), tot);
     sc.idx_q = q4_alloc(B * h.idx_heads * h.idx_dim * sizeof(float), tot);
     sc.idx_scores = q4_alloc(B * static_cast<size_t>(sc.score_stride) * sizeof(float), tot);

@@ -21,6 +21,7 @@ constexpr uint32_t kKolibriShapeMaxGqa = 12;                   // kernels_slidin
 constexpr uint32_t kKolibriShapeMaxExperts = 512;              // kernels_norm_moe.h 256 threads * 2 items/thread
 constexpr uint32_t kKolibriShapeMaxUsed = 32;                  // kernels_norm_moe.h top-k lane limit
 constexpr uint32_t kKolibriShapeMaxCells = 2560;               // kernels_sparse.h kKolibriMaxCells
+constexpr uint32_t kKolibriMinPoolBlock = 2;  // keeps n_blk = ctx / pool_block + 1 <= max_ctx for scores
 
 inline void kolibri_check_attn_shapes(const Kolibri1Hparams& h) {
     if (h.n_layer == 0 || h.d == 0 || (h.d % 32) != 0)
@@ -29,8 +30,8 @@ inline void kolibri_check_attn_shapes(const Kolibri1Hparams& h) {
     if (h.n_head == 0 || h.n_head_kv == 0 || (h.n_head % h.n_head_kv) != 0 ||
         (h.n_head / h.n_head_kv) > kKolibriShapeMaxGqa)
         throw std::runtime_error("CUDA kolibri1: invalid attention head counts");
-    if (h.window == 0 || h.pool_block == 0)
-        throw std::runtime_error("CUDA kolibri1: window and pool_block must be positive");
+    if (h.window == 0 || h.pool_block < kKolibriMinPoolBlock)
+        throw std::runtime_error("CUDA kolibri1: window must be positive and pool_block must be >= 2");
     const uint64_t cells = static_cast<uint64_t>(h.index_topk) + Kolibri1Hparams::N_SINK + Kolibri1Hparams::N_RECENT;
     if (cells > kKolibriShapeMaxCells)
         throw std::runtime_error("CUDA kolibri1: sparse cell budget exceeds kernel limit 2560");
