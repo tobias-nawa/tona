@@ -21,6 +21,7 @@ No code generation step is required. Each platform keeps native types and execut
   - `sync_merge_vectors.json`: RFC3339Nano/HLC timestamp comparison, per-field LWW todo merge, legacy key stripping, and sort order.
   - `sync_wire_vectors.json`: Canonical `GET /api/sync` pull and `POST /api/sync/push` payloads (notes, todos, tombstones, conflict copies, epoch reset).
   - `sync_push_status_vectors.json`: Per-operation push statuses (`applied`, `duplicate`, `conflict_copy`, `rejected`, `retry`) with the client outbox rule (`keep_in_outbox`), the server idempotency rule (`idempotency_recorded`), `max_note_bytes`, and server scenarios that produce each status.
+  - `todo_limits_vectors.json`: Todo input limits (`max_title`, `max_subtasks`, `max_list_name`, `max_subtask_text`) that mobile clients mirror before queueing; checked by `app/internal/todos/todo_limits_vectors_test.go`, `TodoLimitsVectorTests.swift`, and `ContractVectorTest.kt`.
   - `formula_eval_vectors.json`: Core arithmetic expressions (all 4 platforms) and extended calculator formulas (Go and Web JS).
   - `paired_redaction_vectors.json`: Paired-device chat redaction (`input` and `expected` message arrays): local messages, local attachments (`scope: local`), local quotes, and the `compact` summary after local content are dropped; a `compact` before any local content stays.
   - `live_wire_responses.json`: Real Go HTTP handler responses (`/api/search`, `/api/documents`, `/api/documents/{id}`, `/api/todos`, `/api/chats/{id}`, `/api/notes`, `/api/sync`) verified by Go, iOS, and Android mappers.
