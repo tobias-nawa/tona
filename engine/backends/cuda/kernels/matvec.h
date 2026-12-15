@@ -19,6 +19,7 @@
 #include "backends/cuda/kernels/matvec_kquant_smem.h"
 #include "backends/cuda/kernels/matvec_warp.h"
 #include "backends/cuda/kernels/matvec_wide.h"
+#include "backends/cuda/kernels/subwarp_mask.h"
 
 namespace tona::cuda::kern {
 
@@ -53,8 +54,9 @@ __global__ void k_matvec_q8_exp(MatvecArgs a) {
             acc = apply_sub_q8<T>(o1, xi1, mb[sub0 + L], acc);
         }
     }
+    const uint32_t mask = subwarp_lane_mask(L, lane);
 #pragma unroll
-    for (int off = L / 2; off > 0; off >>= 1) acc += __shfl_xor_sync(0xFFFFFFFFu, acc, off);
+    for (int off = L / 2; off > 0; off >>= 1) acc += __shfl_xor_sync(mask, acc, off);
     if (j == 0) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row] = acc;
 }
 
@@ -95,8 +97,9 @@ __global__ void k_matvec_f32_exp(MatvecArgs a) {
     const float* xb = a.xf + static_cast<int64_t>(x_idx) * a.k;
     float acc = 0.0f;
     for (int i = j; i < a.k; i += L) acc = fmaf(wrow[i], xb[i], acc);
+    const uint32_t mask = subwarp_lane_mask(L, lane);
 #pragma unroll
-    for (int off = L / 2; off > 0; off >>= 1) acc += __shfl_xor_sync(0xFFFFFFFFu, acc, off);
+    for (int off = L / 2; off > 0; off >>= 1) acc += __shfl_xor_sync(mask, acc, off);
     if (j == 0) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row] = acc;
 }
 
@@ -141,8 +144,9 @@ __global__ void k_matvec_f16_exp(MatvecArgs a) {
         const float wv = IsBf16 ? bf16_bits_to_f32(wrow[i]) : fp16_bits_to_f32(wrow[i]);
         acc = fmaf(wv, xb[i], acc);
     }
+    const uint32_t mask = subwarp_lane_mask(L, lane);
 #pragma unroll
-    for (int off = L / 2; off > 0; off >>= 1) acc += __shfl_xor_sync(0xFFFFFFFFu, acc, off);
+    for (int off = L / 2; off > 0; off >>= 1) acc += __shfl_xor_sync(mask, acc, off);
     if (j == 0) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row] = acc;
 }
 

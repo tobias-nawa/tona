@@ -12,6 +12,7 @@
 #include "backends/cuda/kernels/matvec.h"
 #include "backends/cuda/kernels/moe_ops.h"
 #include "backends/cuda/kernels/ops.h"
+#include "backends/cuda/kernels/subwarp_mask.h"
 
 namespace tona::cuda::kern {
 
@@ -192,8 +193,9 @@ __global__ void k_matvec_q8_exp_pair(MatvecPairArgs p) {
             acc = apply_sub_q8<T>(o1, xi1, mb[sub0 + L], acc);
         }
     }
+    const uint32_t mask = subwarp_lane_mask(L, lane);
 #pragma unroll
-    for (int off = L / 2; off > 0; off >>= 1) acc += __shfl_xor_sync(0xFFFFFFFFu, acc, off);
+    for (int off = L / 2; off > 0; off >>= 1) acc += __shfl_xor_sync(mask, acc, off);
     if (j == 0) y[static_cast<int64_t>(work_idx) * out_rows + row] = acc;
 }
 
