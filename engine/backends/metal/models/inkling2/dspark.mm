@@ -44,7 +44,7 @@ DSpark::DSpark(Device& dev, const Gguf& g, const DsparkCfg& cfg)
     const TensorInfo* w1_meta = g.find("markov_w1.weight");
     if (!w1_meta || w1_meta->dims.size() != 2) throw std::runtime_error("Metal DSpark: missing markov_w1.weight");
     check_dspark_shapes({(int64_t)g.get_uint("dflash.block_count"), (int64_t)target_layers_.size(), d_, cfg.target_d,
-                         ff_, nh_, nkv_, hd_, (int64_t)w1_meta->dims[0], (int64_t)w1_meta->dims[1], w1_meta->type,
+                         ff_, nh_, nkv_, hd_, swa_, (int64_t)w1_meta->dims[0], (int64_t)w1_meta->dims[1], w1_meta->type,
                          cfg.vocab_real});
     mvc_.mma = env::integer("TONA_METAL_MMA", 1) != 0 && !env::flag("TONA_DETERMINISTIC");
     mvc_.mma_tokens = env::flag("TONA_METAL_MMA_WIDE") ? 16 : 8;

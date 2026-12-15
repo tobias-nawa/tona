@@ -41,7 +41,8 @@ inline void validate_metal_dflash_shapes(const DFlashHparams& h, int64_t target_
     const char* bad = "Metal DFlash: unsupported drafter shapes";
     if (h.d != target_d || h.n_head <= 0 || h.n_kv <= 0 || h.hd <= 0 || h.ff <= 0 || h.target_layers.empty())
         throw std::runtime_error(bad);
-    if ((h.hd != 128 && h.hd > 32) || h.n_head % h.n_kv != 0 || h.n_head / h.n_kv > 32) throw std::runtime_error(bad);
+    if ((h.hd != 128 && h.hd > 32) || (h.hd % 2) != 0 || h.n_head % h.n_kv != 0 || h.n_head / h.n_kv > 32)
+        throw std::runtime_error(bad);
 }
 
 inline DFlashHparams read_metal_dflash_hparams(const Gguf& g, int64_t target_d) {
