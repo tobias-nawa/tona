@@ -336,8 +336,12 @@ void test_metal_dspark_shapes() {
     DsparkShape base{};
     base.n_layer = 3, base.n_targets = 4, base.d = 2304, base.target_d = 2304, base.ff = 4608;
     base.nh = 24, base.nkv = 8, base.hd = 128, base.rank = 128;
-    base.markov_w1_rows = 201024, base.vocab_real = 200058;
+    base.markov_w1_rows = 201024, base.markov_w1_type = tona::metal::ink::kGgmlTypeBf16, base.vocab_real = 200058;
     check_dspark_shapes(base);
+
+    auto f32_base = base;
+    f32_base.markov_w1_type = tona::metal::ink::kGgmlTypeF32;
+    check_dspark_shapes(f32_base);
 
     auto mini = base;
     mini.d = 64, mini.target_d = 64, mini.ff = 128, mini.nh = 4, mini.nkv = 2, mini.hd = 64, mini.rank = 16;
@@ -386,6 +390,11 @@ void test_metal_dspark_shapes() {
     s = base;
     s.markov_w1_rows = s.vocab_real - 1;
     EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+    for (uint32_t bad_type : {1u, 8u, 12u, UINT32_MAX}) {  // F16, Q8_0, Q4_K, unset
+        s = base;
+        s.markov_w1_type = bad_type;
+        EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+    }
 }
 
 void test_metal_dspark_inject_window() {

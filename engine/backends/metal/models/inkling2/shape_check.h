@@ -50,6 +50,8 @@ inline void check_shapes(const Inkling2Hparams& h) {
 
 constexpr int64_t kDsparkLayers = 3;
 constexpr int64_t kDsparkTargets = 4;
+constexpr uint32_t kGgmlTypeF32 = 0;    // GGML_TYPE_F32
+constexpr uint32_t kGgmlTypeBf16 = 30;  // GGML_TYPE_BF16
 
 struct DsparkShape {
     int64_t n_layer = 0;
@@ -62,6 +64,7 @@ struct DsparkShape {
     int64_t hd = 0;
     int64_t rank = 0;
     int64_t markov_w1_rows = 0;
+    uint32_t markov_w1_type = UINT32_MAX;
     int64_t vocab_real = 0;
 };
 
@@ -77,6 +80,8 @@ inline void check_dspark_backbone(const DsparkShape& s) {
 }
 
 inline void check_dspark_markov(const DsparkShape& s) {
+    if (s.markov_w1_type != kGgmlTypeF32 && s.markov_w1_type != kGgmlTypeBf16)
+        throw std::runtime_error("Metal DSpark: markov_w1.weight must be F32 (type 0) or BF16 (type 30)");
     if (s.rank <= 0) throw std::runtime_error("Metal DSpark: markov rank must be positive");
     if (s.markov_w1_rows < s.vocab_real)
         throw std::runtime_error("Metal DSpark: markov_w1.weight rows smaller than target vocab_real");

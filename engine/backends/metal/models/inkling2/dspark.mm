@@ -44,7 +44,8 @@ DSpark::DSpark(Device& dev, const Gguf& g, const DsparkCfg& cfg)
     const TensorInfo* w1_meta = g.find("markov_w1.weight");
     if (!w1_meta || w1_meta->dims.size() != 2) throw std::runtime_error("Metal DSpark: missing markov_w1.weight");
     check_dspark_shapes({(int64_t)g.get_uint("dflash.block_count"), (int64_t)target_layers_.size(), d_, cfg.target_d,
-                         ff_, nh_, nkv_, hd_, (int64_t)w1_meta->dims[0], (int64_t)w1_meta->dims[1], cfg.vocab_real});
+                         ff_, nh_, nkv_, hd_, (int64_t)w1_meta->dims[0], (int64_t)w1_meta->dims[1], w1_meta->type,
+                         cfg.vocab_real});
     mvc_.mma = env::integer("TONA_METAL_MMA", 1) != 0 && !env::flag("TONA_DETERMINISTIC");
     mvc_.mma_tokens = env::flag("TONA_METAL_MMA_WIDE") ? 16 : 8;
     mvc_.mv5 = env::integer("TONA_METAL_MV5", 1) != 0;
@@ -63,8 +64,10 @@ void DSpark::load_weights(const Gguf& g) {
     markov_ctx_norm_ = w_.vec(b.need("markov_ctx_norm.weight", {D}));
     const TensorInfo* w1_meta = g.find("markov_w1.weight");
     if (!w1_meta || w1_meta->dims.size() != 2) throw std::runtime_error("Metal DSpark: missing markov_w1.weight");
+    if (w1_meta->type != kGgmlTypeF32 && w1_meta->type != kGgmlTypeBf16)
+        throw std::runtime_error("Metal DSpark: markov_w1.weight must be F32 (type 0) or BF16 (type 30)");
     rank_ = (int64_t)w1_meta->dims[0];
-    w1_bf16_ = w1_meta->type == 30 ? 1u : 0u;
+    w1_bf16_ = w1_meta->type == kGgmlTypeBf16 ? 1u : 0u;
     const TensorInfo* w1 = b.need("markov_w1.weight", {(uint64_t)rank_, w1_meta->dims[1]});
     markov_w1_ = w_.mat(w1);
     markov_w2_ = w_.mat(b.need("markov_w2.weight", {(uint64_t)rank_, w1->dims[1]}));
