@@ -1,10 +1,12 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""GPU shared-memory and wavefront barrier rules (Rules 7, 8, and 9) for tools/gates/cpp_safety.py."""
+"""GPU shared-memory, wavefront barrier, and collective rules (Rules 7-10) for tools/gates/cpp_safety.py."""
 
 import itertools
 import re
 from collections.abc import Callable
+
+from cpp_safety_gpu_collective import check_gpu_divergent_collective, needs_gpu_collective_check
 
 GPU_BACKEND_PREFIXES = ("engine/backends/hip/", "engine/backends/cuda/")
 GPU_SUFFIXES = (".hip", ".cu", ".h", ".hpp")
@@ -33,7 +35,9 @@ def is_gpu_backend_file(rel: str) -> bool:
 
 
 def needs_gpu_safety(rel: str, code: str) -> bool:
-    """Return True when a file may trigger Rules 7, 8, or 9 and needs function-span parsing."""
+    """Return True when a file may trigger Rules 7-10 and needs GPU safety checks."""
+    if needs_gpu_collective_check(rel, code):
+        return True
     if not is_gpu_backend_file(rel):
         return False
     has_return_trigger = "__device__" in code and ("__syncthreads" in code or "lds_sync" in code)
@@ -404,9 +408,10 @@ def check_gpu_safety(
     funcs: list[tuple[int, int]],
     split_top_args: Callable[[str], list[str]],
 ) -> list[str]:
-    """Run all GPU barrier rules (Rules 7, 8, and 9) on one file."""
+    """Run all GPU barrier and collective rules (Rules 7, 8, 9, and 10) on one file."""
     return [
         *check_gpu_shared_return(rel, code, funcs, split_top_args),
         *check_gpu_shared_war(rel, code, funcs, split_top_args),
         *check_gpu_wave_pack_fence(rel, code, funcs),
+        *check_gpu_divergent_collective(rel, code),
     ]
