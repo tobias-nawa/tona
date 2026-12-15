@@ -55,6 +55,8 @@ std::vector<std::vector<float>> embed_prefill_tokens(const GraniteDoclingModel& 
             for (uint32_t i = 0; i < h.d; ++i) states[s][i] = feat[i] * h.embedding_multiplier;
             img_slot[s] = img_cursor++;
         } else {
+            if (tokens[s] < 0 || static_cast<uint64_t>(tokens[s]) >= h.vocab)
+                throw std::runtime_error("ref::step: token outside the vocabulary");
             const std::vector<float> emb = dequant(*m.tok_embd(), tokens[s], h.d);
             for (uint32_t i = 0; i < h.d; ++i) states[s][i] = emb[i] * h.embedding_multiplier;
         }
@@ -168,6 +170,8 @@ std::vector<float> GraniteDoclingOracle::final_logits(const std::vector<float>& 
 }
 
 std::vector<float> GraniteDoclingOracle::step(int32_t token, Trace* trace) {
+    if (token < 0 || static_cast<uint64_t>(token) >= h_.vocab)
+        throw std::runtime_error("ref::step: token outside the vocabulary");
     const std::vector<float> emb = dequant(*m_.tok_embd(), token, h_.d);
     return step_embed(emb.data(), {}, trace);
 }

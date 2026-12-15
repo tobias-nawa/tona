@@ -118,6 +118,8 @@ void test_model_and_oracle() {
         EXPECT(oracle->pos() == 0);
         const std::vector<float> l0b = oracle->step(1, nullptr);
         EXPECT(l0 == l0b);
+        EXPECT(tona::test::throws([&] { (void)oracle->step(-1, nullptr); }));
+        EXPECT(tona::test::throws([&] { (void)oracle->step(static_cast<int32_t>(VOCAB), nullptr); }));
     }
     std::filesystem::remove(path);
 }

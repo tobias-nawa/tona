@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <numeric>
+#include <stdexcept>
 
 #include "base/env.h"
 #include "cpu/team_pool.h"
@@ -15,6 +16,8 @@
 namespace tona::ref {
 
 std::vector<float> dequant(const TensorInfo& t, int64_t row, int64_t n) {
+    if (row < 0 || (t.dims.size() == 1 && row > 0) || (t.dims.size() >= 2 && static_cast<uint64_t>(row) >= t.dims[1]))
+        throw std::runtime_error("ref::dequant: row outside tensor bounds");
     std::vector<float> out(n);
     dequantize_rows(t.type, t.data, row, 1, n, out.data());
     return out;

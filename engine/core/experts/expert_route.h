@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <stdexcept>
 #include <vector>
 
 #include "base/env.h"
@@ -43,16 +44,7 @@ struct RouteShape {
 
 class ExpertRoute {
 public:
-    explicit ExpertRoute(const RouteShape& s)
-        : E_(s.n_expert),
-          ne_(s.n_used),
-          nb_(s.nb),
-          umax_(s.umax),
-          policy_(s.policy),
-          p_((size_t)s.nb * s.n_expert),
-          key_(s.policy.gate != Gate::Softmax ? (size_t)s.nb * s.n_expert : 0),
-          idx_((size_t)s.nb * s.n_expert),
-          u_of_(s.n_expert, -1) {}
+    explicit ExpertRoute(const RouteShape& s) : ExpertRoute(check_shape(s), Validated{}) {}
 
     // OEA (arXiv 2511.02237): in passes of several sequences each token keeps its best k0 experts; it fills the other
     // places, in its ranking, only from the union of these base sets, weights renormalized over the chosen ones. Fewer
@@ -65,13 +57,17 @@ public:
         oea_ = true, k0_ = k0;
         base_.assign(E_, 0);
     }
-    void mark_first_row(int b) { row0_[b] = true; }
+    void mark_first_row(int b) {
+        if (b < 0 || b >= nb_) throw std::out_of_range("ExpertRoute: token index out of range");
+        row0_[b] = true;
+    }
 
     // The policy's choice: softmax, top-k, renormalize (as cpu/ref.cpp), or sigmoid, top-k of score + bias, scaled
     // weights. r: the router logits of token b. resident(e): is expert e in fast memory (for OEA_HITS). Returns the
     // number of unusable logits (NaN or infinite), for the backend to report.
     template <class Resident>
     int rank_token(int b, const float* r, Resident&& resident) {
+        if (b < 0 || b >= nb_) throw std::out_of_range("ExpertRoute: token index out of range");
         float* p = p_.data() + (size_t)b * E_;
         int* idx = idx_.data() + (size_t)b * E_;
         if (policy_.gate == Gate::Sigmoid || policy_.gate == Gate::SigmoidRaw) {
@@ -121,6 +117,28 @@ public:
     int oea_short() const { return oea_short_; }      // places OEA could not fill
 
 private:
+    struct Validated {};
+
+    static RouteShape check_shape(const RouteShape& s) {
+        if (s.n_expert <= 0) throw std::invalid_argument("ExpertRoute: n_expert must be positive");
+        if (s.n_used <= 0 || s.n_used > s.n_expert || s.n_used > kMaxUsed)
+            throw std::invalid_argument("ExpertRoute: n_used out of range");
+        if (s.nb < 0 || s.nb > BMAX) throw std::invalid_argument("ExpertRoute: nb out of range");
+        if (s.umax < 0) throw std::invalid_argument("ExpertRoute: umax must be non-negative");
+        return s;
+    }
+
+    ExpertRoute(const RouteShape& s, Validated)
+        : E_(s.n_expert),
+          ne_(s.n_used),
+          nb_(s.nb),
+          umax_(s.umax),
+          policy_(s.policy),
+          p_((size_t)s.nb * s.n_expert),
+          key_(s.policy.gate != Gate::Softmax ? (size_t)s.nb * s.n_expert : 0),
+          idx_((size_t)s.nb * s.n_expert),
+          u_of_(s.n_expert, -1) {}
+
     // Keep the best k0 and more by variant; stable to the front, the ranking stays
     template <class Resident>
     void oea_keep(int b, Resident&& resident) {

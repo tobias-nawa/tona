@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 #include "models/ref/ref_ops.h"
 
@@ -77,6 +78,8 @@ std::vector<float> Mistral3Oracle::ffn(uint32_t l, const std::vector<float>& x) 
 }
 
 std::vector<float> Mistral3Oracle::step(int32_t token, Trace* trace) {
+    if (token < 0 || static_cast<uint64_t>(token) >= h_.vocab)
+        throw std::runtime_error("ref::step: token outside the vocabulary");
     std::vector<float> x = dequant(*m_.tok_embd(), token, h_.d);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         const Mistral3Layer& L = m_.layers()[l];

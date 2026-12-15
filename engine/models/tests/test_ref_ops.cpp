@@ -125,6 +125,34 @@ void test_matvec_and_dequant() {
     EXPECT(near(ref::sigmoid(0.0f), 0.5) && near(ref::softplus(30.0f), 30.0) && near(ref::silu(0.0f), 0.0));
 }
 
+void test_dequant_bounds() {
+    const std::vector<float> w2 = {1, 2, 3, 4, 5, 6};
+    const auto t2 = f32_tensor(w2, {3, 2});
+    EXPECT(ref::dequant(t2, 0, 3).size() == 3);
+    EXPECT(ref::dequant(t2, 1, 3).size() == 3);
+    for (int64_t bad_row : {int64_t{-1}, int64_t{2}, int64_t{100}}) {
+        bool threw = false;
+        try {
+            (void)ref::dequant(t2, bad_row, 3);
+        } catch (const std::runtime_error&) {
+            threw = true;
+        }
+        EXPECT(threw);
+    }
+    const std::vector<float> w1 = {7, 8, 9};
+    const auto t1 = f32_tensor(w1, {3});
+    EXPECT(ref::dequant(t1, 0, 3).size() == 3);
+    for (int64_t bad_row : {int64_t{-1}, int64_t{1}}) {
+        bool threw = false;
+        try {
+            (void)ref::dequant(t1, bad_row, 3);
+        } catch (const std::runtime_error&) {
+            threw = true;
+        }
+        EXPECT(threw);
+    }
+}
+
 void test_deltanet_block_conv_guard() {
     const tona::DeltaNetWeights empty_w{};
     const float x[4] = {0, 0, 0, 0};
@@ -153,5 +181,6 @@ int main() {
         test_deltanet_block_conv_guard();
         test_swiglu();
         test_matvec_and_dequant();
+        test_dequant_bounds();
     });
 }
