@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "backends/metal/guards.h"
+#include "backends/metal/tests/test_metal_kernel_types.h"
 #include "backends/metal/tests/test_metal_params_checks.h"
 #include "testing/test_support.h"
 
@@ -377,7 +378,9 @@ int main(int argc, char** argv) {
     test_cb_drain_guard_unwind();
     test_cb_drain_guard_wait_chunk_error();
     test_validate_tokens_bounds();
-    test_m2_ssd_prefill_diag_barrier(argc > 1 ? argv[1] : nullptr);
+    const char* kernel_dir = argc > 1 ? argv[1] : nullptr;
+    test_m2_ssd_prefill_diag_barrier(kernel_dir);
+    test_metal_kernel_types::run_all(find_metal_kernel(kernel_dir, "matvec.metal").parent_path().parent_path());
     test_metal_params::run_all();
     return tona::test::finish("metal_guards");
 }
