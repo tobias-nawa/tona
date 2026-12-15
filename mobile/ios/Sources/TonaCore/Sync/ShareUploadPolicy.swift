@@ -44,6 +44,29 @@ public struct ShareUploadBatchSummary: Equatable, Sendable {
 }
 
 public enum ShareUploadPolicy: Sendable {
+    public static let manualOfflinePreferenceKey = "tona.mobile.manualOffline"
+
+    /// Mirrors the manual offline toggle into App Group defaults so the Share Extension avoids host traffic.
+    public static func saveManualOffline(
+        _ offline: Bool,
+        standard: UserDefaults = .standard,
+        shared: UserDefaults? = AppLockPolicy.sharedDefaults()
+    ) {
+        standard.set(offline, forKey: manualOfflinePreferenceKey)
+        shared?.set(offline, forKey: manualOfflinePreferenceKey)
+    }
+
+    /// Reads the manual offline setting inside the Share Extension process.
+    public static func isManualOfflineForExtension(
+        shared: UserDefaults? = AppLockPolicy.sharedDefaults(),
+        standard: UserDefaults = .standard
+    ) -> Bool {
+        if let shared, shared.object(forKey: manualOfflinePreferenceKey) != nil {
+            return shared.bool(forKey: manualOfflinePreferenceKey)
+        }
+        return standard.bool(forKey: manualOfflinePreferenceKey)
+    }
+
     public static func classify(
         error: Error,
         unauthorizedMessage: String
@@ -145,6 +168,52 @@ public enum ShareUploadPolicy: Sendable {
             uploadedCount: uploadedCount,
             queuedCount: queuedCount,
             lastFolder: lastFolder,
+            authRevoked: false,
+            lastError: lastError
+        )
+    }
+
+    /// Enqueues staged attachments directly into the offline ShareInbox without issuing host
+    /// network traffic (used when manual offline mode is active). Still aborts fail-closed if
+    /// the stored session was cleared or switched to another host/device.
+    public static func enqueueBatchOffline(
+        items: [ShareUploadBatchItem],
+        unauthorizedMessage: String,
+        baseDirectory: URL = OfflineWorkspaceStore.defaultDirectoryURL(),
+        sessionStore: SessionStoreProtocol? = nil,
+        expectedSession: PairedSession? = nil
+    ) -> ShareUploadBatchSummary {
+        var queuedCount = 0
+        var lastError: String?
+        for (index, item) in items.enumerated() {
+            guard let verifiedSession = resolveEnqueueSession(
+                sessionStore: sessionStore,
+                expectedSession: expectedSession
+            ) else {
+                removeStagedItems(items[index...])
+                return ShareUploadBatchSummary(
+                    uploadedCount: 0,
+                    queuedCount: queuedCount,
+                    lastFolder: "",
+                    authRevoked: true,
+                    lastError: unauthorizedMessage
+                )
+            }
+            if enqueueAndRemove(
+                item: item,
+                targetOrigin: PairingURLParser.originString(for: verifiedSession.baseURL),
+                targetDeviceID: verifiedSession.deviceID,
+                baseDirectory: baseDirectory
+            ) {
+                queuedCount += 1
+            } else {
+                lastError = L10n.t("chat.uploadFailedToast", language: L10n.systemDefault())
+            }
+        }
+        return ShareUploadBatchSummary(
+            uploadedCount: 0,
+            queuedCount: queuedCount,
+            lastFolder: "",
             authRevoked: false,
             lastError: lastError
         )

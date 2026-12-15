@@ -64,6 +64,7 @@ public struct OnboardingView: View {
                 },
                 onCancel: { showQRScanner = false }
             )
+            .tonaPrivacyCurtain()
         }
         .alert(
             appState.t("onboarding.demoWipeTitle"),

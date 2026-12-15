@@ -24,6 +24,21 @@ public enum AppLockPolicy: Sendable {
         hasActivePairedSession && requireBiometrics && !isUITesting
     }
 
+    /// Returns true whenever an opaque privacy curtain must cover app or extension content
+    /// (for example in App Switcher, Control Center, Stage Manager, or background snapshots).
+    public static func shouldShowPrivacyCurtain(
+        scenePhaseIsActive: Bool,
+        hasActivePairedSession: Bool,
+        requireBiometrics: Bool,
+        isUITesting: Bool = false
+    ) -> Bool {
+        !scenePhaseIsActive && shouldLockOnBackground(
+            hasActivePairedSession: hasActivePairedSession,
+            requireBiometrics: requireBiometrics,
+            isUITesting: isUITesting
+        )
+    }
+
     public static func sharedDefaults() -> UserDefaults? {
         UserDefaults(suiteName: OfflineWorkspaceStore.appGroupIdentifier)
     }

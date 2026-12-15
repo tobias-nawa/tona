@@ -30,6 +30,9 @@ public final class SyncCoordinator: ObservableObject {
         self.syncEngine = syncEngine
         self.isUITesting = isUITesting
         self.isManualOffline = initialManualOffline
+        if !isUITesting {
+            ShareUploadPolicy.saveManualOffline(initialManualOffline)
+        }
         startObservingSync()
     }
 
@@ -103,6 +106,9 @@ public final class SyncCoordinator: ObservableObject {
 
     public func resetManualOffline() async {
         isManualOffline = false
+        if !isUITesting {
+            ShareUploadPolicy.saveManualOffline(false)
+        }
         await syncEngine.setManualOffline(false)
     }
 
@@ -155,6 +161,9 @@ public final class SyncCoordinator: ObservableObject {
         workspaceVM: WorkspaceViewModel
     ) async {
         isManualOffline = offline
+        if !isUITesting {
+            ShareUploadPolicy.saveManualOffline(offline)
+        }
         let prevSyncDate = await offlineStore.lastSyncDate()
         await syncEngine.setManualOffline(offline)
         let online = await syncEngine.isOnline

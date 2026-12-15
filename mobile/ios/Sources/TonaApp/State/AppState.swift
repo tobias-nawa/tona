@@ -98,22 +98,10 @@ public final class AppState: ObservableObject {
     public var bonjour: BonjourBrowser { auth.bonjour }
     public var isUITesting: Bool { sync.isUITesting }
 
-    public var selectedTab: AppTab {
-        get { navigation.selectedTab }
-        set { navigation.selectedTab = newValue }
-    }
-    public var showOnboarding: Bool {
-        get { auth.showOnboarding }
-        set { auth.showOnboarding = newValue }
-    }
-    public var pendingDocumentID: String? {
-        get { navigation.pendingDocumentID }
-        set { navigation.pendingDocumentID = newValue }
-    }
-    public var pendingNotePath: String? {
-        get { navigation.pendingNotePath }
-        set { navigation.pendingNotePath = newValue }
-    }
+    public var selectedTab: AppTab { get { navigation.selectedTab } set { navigation.selectedTab = newValue } }
+    public var showOnboarding: Bool { get { auth.showOnboarding } set { auth.showOnboarding = newValue } }
+    public var pendingDocumentID: String? { get { navigation.pendingDocumentID } set { navigation.pendingDocumentID = newValue } }
+    public var pendingNotePath: String? { get { navigation.pendingNotePath } set { navigation.pendingNotePath = newValue } }
 
     public var isDemoMode: Bool { auth.isDemoMode }
     public var canDismissOnboarding: Bool { auth.canDismissOnboarding }
@@ -121,6 +109,8 @@ public final class AppState: ObservableObject {
     public var toastMessage: String? { navigation.toastMessage }
     public var pairingError: String? { auth.pairingError }
     public var isPairing: Bool { auth.isPairing }
+    public var isRevokingAll: Bool { auth.isRevokingAll }
+    public var revokeAllError: String? { auth.revokeAllError }
     public var pendingPairingRequest: PendingPairingRequest? { auth.pendingPairingRequest }
     public var syncSnapshot: SyncSnapshot { sync.syncSnapshot }
     public var isManualOffline: Bool { sync.isManualOffline }
@@ -346,6 +336,18 @@ public final class AppState: ObservableObject {
     }
 
     public func signOut(revokeAll: Bool) async {
+        if revokeAll && !isDemoMode {
+            guard !auth.isRevokingAll else { return }
+            let preToken = sessionTransitionToken
+            let confirmed = await auth.confirmRevokeAllSessions(outgoingClient: auth.client)
+            guard sessionTransitionToken == preToken else { return }
+            guard confirmed else {
+                let message = t("settings.revokeAllFailed")
+                auth.revokeAllError = message
+                showToast(message)
+                return
+            }
+        }
         let token = beginSessionTransition()
         let outgoingClient = auth.client
         if let outgoingHTTP = outgoingClient as? TonaHTTPClient {
@@ -365,8 +367,8 @@ public final class AppState: ObservableObject {
         sync.resetCompatibility()
         await auth.signOut(
             outgoingClient: outgoingClient,
-            wasDemoMode: wasDemoMode,
-            revokeAll: revokeAll,
+            wasDemoMode: wasDemoMode || revokeAll,
+            revokeAll: false,
             isHostReachable: wasReachable,
             offlineStore: offlineStore
         )

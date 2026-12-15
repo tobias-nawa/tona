@@ -76,6 +76,11 @@ public enum PairingURLError: Error, Equatable, LocalizedError, Sendable {
     }
 }
 
+public enum RevokeAllOutcome: Equatable, Sendable {
+    case revoked(Int)
+    case failed(String)
+}
+
 /// Security policy guarding deep-link pairing and preventing unverified tokenless session persistence.
 public enum PairingPolicy: Sendable {
     public static func stageDeepLink(
@@ -120,7 +125,7 @@ public enum PairingPolicy: Sendable {
             )
         }
 
-        // Reject unverified tokenless manual URLs unless the host explicitly confirms an open session.
+        // Reject unverified tokenless manual URLs unless the host confirms a valid Tona JSON session.
         let candidate = PairedSession(
             serverName: serverName?.isEmpty == false ? serverName! : (parsed.baseURL.host ?? "Tona Host"),
             baseURL: parsed.baseURL,
@@ -128,7 +133,7 @@ public enum PairingPolicy: Sendable {
             transport: parsed.transport
         )
         let probeClient = TonaHTTPClient(pairedSession: candidate, urlSession: urlSession)
-        let verified = (try? await probeClient.verifySession()) ?? false
+        let verified = (try? await probeClient.verifySessionForTokenlessPairing()) ?? false
         guard verified else {
             throw PairingURLError.unverifiedSession
         }
@@ -200,6 +205,52 @@ public enum PairingPolicy: Sendable {
         }
         try? await offlineStore.reset()
         return true
+    }
+
+    /// Awaits server confirmation of `POST /api/sessions/revoke-all` within a bounded timeout.
+    public static func confirmRevokeAll(
+        outgoingClient: TonaClientProtocol,
+        timeoutNanoseconds: UInt64 = signOutRevocationTimeoutNanoseconds
+    ) async -> RevokeAllOutcome {
+        await withTaskGroup(of: RevokeAllOutcome.self) { group in
+            group.addTask {
+                do {
+                    return .revoked(try await outgoingClient.revokeAllSessions())
+                } catch {
+                    return .failed(error.localizedDescription)
+                }
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: timeoutNanoseconds)
+                return .failed(URLError(.timedOut).localizedDescription)
+            }
+            let first = await group.next() ?? .failed(URLError(.timedOut).localizedDescription)
+            group.cancelAll()
+            return first
+        }
+    }
+
+    /// Awaits server confirmation of `POST /api/sessions/revoke-all` within a bounded timeout
+    /// before clearing local credentials and offline workspace. Preserves the local session and
+    /// workspace whenever revocation fails or times out so callers never confirm a failed revoke.
+    public static func revokeAllSessionsWithConfirmation(
+        sessionStore: SessionStoreProtocol,
+        offlineStore: OfflineWorkspaceStore,
+        outgoingClient: TonaClientProtocol,
+        timeoutNanoseconds: UInt64 = signOutRevocationTimeoutNanoseconds,
+        beforeLocalClear: (@Sendable () async -> Bool)? = nil
+    ) async -> RevokeAllOutcome {
+        let outcome = await confirmRevokeAll(
+            outgoingClient: outgoingClient,
+            timeoutNanoseconds: timeoutNanoseconds
+        )
+        if case .revoked = outcome {
+            if let beforeLocalClear, !(await beforeLocalClear()) {
+                return outcome
+            }
+            await clearSessionAndWorkspace(sessionStore: sessionStore, offlineStore: offlineStore)
+        }
+        return outcome
     }
 
     /// Wipes local credentials and offline workspace immediately, then fires best-effort

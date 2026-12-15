@@ -25,6 +25,8 @@ public final class AuthCoordinator: ObservableObject {
     @Published public private(set) var hasActiveDemoSession: Bool = false
     @Published public var pairingError: String?
     @Published public var isPairing: Bool = false
+    @Published public var isRevokingAll: Bool = false
+    @Published public var revokeAllError: String?
     @Published public var pendingPairingRequest: PendingPairingRequest?
 
     public private(set) var client: TonaClientProtocol
@@ -86,6 +88,7 @@ public final class AuthCoordinator: ObservableObject {
         client = newClient
         isDemoMode = isDemo
         hasActiveDemoSession = isDemo && isActiveDemo
+        revokeAllError = nil
     }
 
     public func applyColdLaunchLockIfNeeded(requireBiometrics: Bool, isUITesting: Bool) {
@@ -283,6 +286,18 @@ public final class AuthCoordinator: ObservableObject {
         }
     }
 
+    /// Awaits server-side `POST /api/sessions/revoke-all` confirmation within a bounded timeout.
+    /// Does not depend on cached reachability or manual offline mode.
+    public func confirmRevokeAllSessions(outgoingClient: TonaClientProtocol) async -> Bool {
+        isRevokingAll = true
+        revokeAllError = nil
+        defer { isRevokingAll = false }
+        if case .revoked = await PairingPolicy.confirmRevokeAll(outgoingClient: outgoingClient) {
+            return true
+        }
+        return false
+    }
+
     @discardableResult
     public func signOut(
         outgoingClient: TonaClientProtocol,
@@ -291,6 +306,7 @@ public final class AuthCoordinator: ObservableObject {
         isHostReachable: Bool,
         offlineStore: OfflineWorkspaceStore
     ) async -> Task<Void, Never>? {
+        revokeAllError = nil
         let clientToRevoke: TonaClientProtocol? = (!wasDemoMode && isHostReachable) ? outgoingClient : nil
         return await PairingPolicy.signOutLocallyAndRevokeInBackground(
             sessionStore: sessionStore,
