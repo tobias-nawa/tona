@@ -179,13 +179,13 @@ final class AuditA25HardeningTests: XCTestCase {
         )
 
         let workspaceVM = try String(
-            contentsOf: root.appendingPathComponent("Sources/TonaApp/State/WorkspaceViewModel.swift"),
+            contentsOf: root.appendingPathComponent("Sources/TonaApp/State/WorkspaceViewModel+Search.swift"),
             encoding: .utf8
         )
         let searchStart = try XCTUnwrap(workspaceVM.range(of: "public func performSearch("))
         let searchSlice = String(workspaceVM[searchStart.lowerBound...])
         XCTAssertTrue(searchSlice.contains("let remoteHits = try await client.search(query: trimmed, limit: 6)"))
-        XCTAssertTrue(searchSlice.contains("searchHits = filteredHits"))
+        XCTAssertTrue(workspaceVM.contains("searchHits = visible"))
         XCTAssertFalse(searchSlice.contains("if !filteredHits.isEmpty"))
         XCTAssertTrue(searchSlice.contains("catch is CancellationError"))
         XCTAssertTrue(searchSlice.contains("urlError.code == .cancelled"))

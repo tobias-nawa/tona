@@ -193,7 +193,7 @@ public final class ChatViewModel: ObservableObject {
         } else if !cachedChats.contains(where: { $0.id == id }) {
             if activeChat?.id == id { clearEvictedActiveChat() }
             onChatEvicted?(id)
-        }
+        } else if activeChat?.id == id { clearEvictedActiveChat() } // invalidated, no cached detail: fail closed
     }
 
     private func isCurrentSelection(_ generation: UInt64) -> Bool { selectionGeneration == generation }
@@ -477,9 +477,13 @@ public final class ChatViewModel: ObservableObject {
             chats = ChatSelectionPolicy.upsertChatMeta(meta, into: chats)
         case let .delta(text, _):
             streamBuffer.append(text)
+        case .droppedLocalScope:
+            streamBuffer.drop()
         case let .done(message):
+            let wasDropped = streamBuffer.isDropped
             streamBuffer.reset()
             isStreaming = false
+            guard !wasDropped else { return }
             guard let sanitized = ChatSelectionPolicy.sanitizedStreamMessage(message) else { return }
             if activeChat?.id == chatID {
                 activeChat?.messages.append(sanitized)

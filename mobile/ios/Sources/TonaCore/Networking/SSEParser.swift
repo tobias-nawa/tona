@@ -103,8 +103,10 @@ public struct SSEParser: Sendable {
             struct DeltaPayload: Decodable {
                 let text: String?
                 let reasoning: String?
+                let scope: String?
             }
             if let delta = decoder.decode(DeltaPayload.self, from: payload) {
+                if delta.scope?.lowercased() == "local" { return .droppedLocalScope }
                 return .delta(text: delta.text ?? "", reasoning: delta.reasoning ?? "")
             }
         case "done":

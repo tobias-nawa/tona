@@ -21,14 +21,16 @@ public final class WorkspaceViewModel: ObservableObject {
     @Published public var searchHits: [SearchHit] = []
     @Published public var errorMessage: String?
 
-    private static let supportedSearchKinds: Set<String> = ["note", "document", "chat"]
+    static let supportedSearchKinds: Set<String> = ["note", "document", "chat"]
 
-    private var client: TonaClientProtocol
-    private let offlineStore: OfflineWorkspaceStore
+    var client: TonaClientProtocol
+    let offlineStore: OfflineWorkspaceStore
     internal let syncEngine: SyncEngine
     private let isSessionActive: @MainActor () -> Bool
-    private var searchTask: Task<Void, Never>?
-    private var sessionGeneration: UInt64 = 0
+    var searchTask: Task<Void, Never>?
+    var sessionGeneration: UInt64 = 0
+    /// Bumped when a search hit is evicted locally so an in-flight search cannot write it back.
+    var searchEvictionGeneration: UInt64 = 0
 
     public var currentSessionGeneration: UInt64 { sessionGeneration }
 
@@ -425,75 +427,5 @@ public final class WorkspaceViewModel: ObservableObject {
         guard sessionGeneration == gen else { return }
         notePages.removeAll { $0.path == cleanPath }
         removeSearchHit(kind: "note", src: cleanPath)
-    }
-
-    public func removeSearchHit(kind: String, src: String) {
-        searchHits.removeAll { $0.matches(kind: kind, src: src) }
-    }
-
-    public func pruneUnavailableSearchHits() async {
-        guard !searchHits.isEmpty else { return }
-        let gen = sessionGeneration
-        let current = searchHits
-        let filtered = await offlineStore.filterAvailableSearchHits(current)
-        guard sessionGeneration == gen, searchHits == current else { return }
-        searchHits = filtered
-    }
-
-    public func cancelSearch() { searchTask?.cancel(); searchTask = nil }
-
-    public func scheduleSearch(_ query: String, isOnline: Bool, debounceNanoseconds: UInt64 = 200_000_000) {
-        searchTask?.cancel()
-        searchQuery = query
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            searchTask = nil
-            searchHits = []
-            return
-        }
-        searchTask = Task { [weak self] in
-            if debounceNanoseconds > 0 {
-                try? await Task.sleep(nanoseconds: debounceNanoseconds)
-            }
-            guard let self, !Task.isCancelled else { return }
-            await self.performSearch(query, isOnline: isOnline)
-        }
-    }
-
-    public func performSearch(_ query: String, isOnline: Bool) async {
-        let gen = sessionGeneration
-        searchQuery = query
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            searchHits = []
-            return
-        }
-        if isOnline {
-            let syncGen = await offlineStore.syncMutationGeneration
-            guard !Task.isCancelled, sessionGeneration == gen, searchQuery == query else { return }
-            do {
-                let remoteHits = try await client.search(query: trimmed, limit: 6)
-                guard !Task.isCancelled, sessionGeneration == gen, searchQuery == query else { return }
-                var filteredHits = remoteHits.filter { Self.supportedSearchKinds.contains($0.kind) }
-                    .filter { !$0.isLocalScope }
-                if await offlineStore.syncMutationGeneration != syncGen {
-                    filteredHits = await offlineStore.filterAvailableSearchHits(filteredHits)
-                    guard !Task.isCancelled, sessionGeneration == gen, searchQuery == query else { return }
-                }
-                searchHits = filteredHits
-                return
-            } catch is CancellationError {
-                return
-            } catch let urlError as URLError where urlError.code == .cancelled {
-                return
-            } catch {
-                guard !Task.isCancelled, sessionGeneration == gen, searchQuery == query else { return }
-                // Fall back to offline search only when the remote request fails.
-            }
-        }
-        guard !Task.isCancelled, sessionGeneration == gen, searchQuery == query else { return }
-        let offlineHits = await offlineStore.searchOffline(query: trimmed, limit: 6)
-        guard !Task.isCancelled, sessionGeneration == gen, searchQuery == query else { return }
-        searchHits = offlineHits
     }
 }

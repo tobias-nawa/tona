@@ -401,9 +401,25 @@ public struct ChatDetail: Codable, Equatable, Sendable {
             return copy
         }
         copy.title = safeTitle
-        copy.messages = messages
-            .filter { !$0.isLocalScope }
-            .map { $0.filteringLocalScope() }
+        // Mirrors Go filterChatForPairedDevice: a compact summary written after local
+        // content may paraphrase it, so it is dropped once any local message or
+        // attachment was seen.
+        var seenLocal = false
+        var visible: [ChatMessage] = []
+        for message in messages {
+            if message.isLocalScope {
+                seenLocal = true
+                continue
+            }
+            if message.role == "compact" && seenLocal {
+                continue
+            }
+            if message.attachments?.contains(where: { $0.isLocalScope }) == true {
+                seenLocal = true
+            }
+            visible.append(message.filteringLocalScope())
+        }
+        copy.messages = visible
         return copy
     }
 
@@ -417,6 +433,8 @@ public enum ChatStreamEvent: Equatable, Sendable {
     case delta(text: String, reasoning: String)
     case done(ChatMessage)
     case contextTooLong(message: String, lookbackEnabled: Bool)
+    /// The server marked the message being streamed as local scope; the client discards it.
+    case droppedLocalScope
     case error(code: String, message: String)
 }
 
