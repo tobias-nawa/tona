@@ -171,20 +171,21 @@ final class AuditA29HardeningTests: XCTestCase {
         let droppedTodo = TodoItem(id: "t-drop", title: "Drop Todo", sortKey: "V", syncRev: 1)
         let keepNote = CachedNote(path: "notes/keep.md", name: "Keep", text: "Keep", rev: "1", syncRev: 1)
         let initialState = OfflineWorkspaceState(
+            syncCursor: 20,
+            syncEpoch: "ep-1",
             todos: [keepTodo, droppedTodo],
             notes: ["notes/keep.md": keepNote],
+            conflictNotices: [
+                NoteConflictNotice(originalPath: "notes/keep.md", conflictCopyPath: "notes/keep-conflict.md"),
+                NoteConflictNotice(originalPath: "private/orphan.md#L1", conflictCopyPath: "private/orphan-conflict.md"),
+            ],
             rejectedOps: [
                 RejectedSyncOp(opID: "op-todo-keep", kind: .todoPatch, entityID: "t-keep", reason: "keep todo err"),
                 RejectedSyncOp(opID: "op-todo-drop", kind: .todoPatch, entityID: "t-drop", reason: "DroppedTodoSecretReason"),
                 RejectedSyncOp(opID: "op-todo-ghost", kind: .todoUpsert, entityID: "t-ghost", reason: "GhostTodoSecretReason"),
                 RejectedSyncOp(opID: "op-note-keep", kind: .noteSave, entityID: "notes/keep.md#L2", reason: "keep note err"),
                 RejectedSyncOp(opID: "op-note-orphan", kind: .noteSave, entityID: "private/orphan.md#L5", reason: "OrphanNoteSecretReason"),
-            ],
-            conflictNotices: [
-                NoteConflictNotice(originalPath: "notes/keep.md", conflictCopyPath: "notes/keep-conflict.md"),
-                NoteConflictNotice(originalPath: "private/orphan.md#L1", conflictCopyPath: "private/orphan-conflict.md"),
-            ],
-            syncCursor: 20, syncEpoch: "ep-1"
+            ]
         )
         let data = try TonaJSONCoding.makeEncoder().encode(initialState)
         try data.write(to: dir.appendingPathComponent("workspace-state.json"), options: [.atomic])
