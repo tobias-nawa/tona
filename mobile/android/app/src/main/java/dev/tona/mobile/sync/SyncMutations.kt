@@ -46,15 +46,21 @@ internal object SyncMutations {
         val nextNotes = SyncRemoteRefresh.mergeNotes(cur, notes, now)
         val nextDocs = SyncRemoteRefresh.mergeDocuments(cur, documents)
         val nextChats = SyncRemoteRefresh.mergeChats(cur, chats)
+        val candidate = cur.copy(todos = nextTodos, notes = nextNotes, documents = nextDocs, chats = nextChats)
+        val nextQuarantined = SyncPushReconcile.scrubQuarantinedForRefresh(
+            cur = cur,
+            next = candidate,
+            refreshNotes = notes != null,
+            refreshTodos = todos != null,
+            refreshDocs = documents != null,
+            refreshChats = chats != null,
+        )
         val unchanged = nextTodos == cur.todos &&
             nextNotes == cur.notes &&
             nextDocs == cur.documents &&
-            nextChats == cur.chats
-        return if (unchanged) {
-            cur
-        } else {
-            cur.copy(todos = nextTodos, notes = nextNotes, documents = nextDocs, chats = nextChats)
-        }
+            nextChats == cur.chats &&
+            nextQuarantined == cur.quarantinedOps
+        return if (unchanged) cur else candidate.copy(quarantinedOps = nextQuarantined)
     }
 
     fun upsertTodo(
@@ -273,23 +279,23 @@ internal object SyncMutations {
         now: Long,
     ): PushBatchOutcome = SyncPushReconcile.applyPushBatch(cur, batch, resp, now)
 
-    fun quarantineOp(cur: WorkspaceSnapshot, op: SyncOperation, reason: String, now: Long): Pair<WorkspaceSnapshot, String> =
+    fun quarantineOp(cur: WorkspaceSnapshot, op: SyncOperation, reason: String, now: Long): Pair<WorkspaceSnapshot, String?> =
         SyncPushReconcile.quarantineOp(cur, op, reason, now)
 
-    fun quarantineUpload(cur: WorkspaceSnapshot, upload: PendingUpload, reason: String, now: Long): Pair<WorkspaceSnapshot, String> =
+    fun quarantineUpload(cur: WorkspaceSnapshot, upload: PendingUpload, reason: String, now: Long): Pair<WorkspaceSnapshot, String?> =
         SyncPushReconcile.quarantineUpload(cur, upload, reason, now)
 
     fun applyDelta(cur: WorkspaceSnapshot, delta: SyncDeltaResponse): WorkspaceSnapshot {
         val outbox = SyncMerge.dropLocalScopeOutboxOps(cur.outbox, delta.todos, delta.notes, cur.notes)
         val pendingTodoIds = outbox.filter { it.kind.startsWith("todo.") }.map { it.entityId }.toSet()
         val pendingNotePaths = outbox.filter { it.kind == SyncOpKind.NOTE_SAVE }.map { it.entityId }.toSet()
-        if (delta.reset) {
+        val candidate = if (delta.reset) {
             val pendingTodos = cur.todos.filter { it.id in pendingTodoIds }
             val pendingNotes = cur.notes.filter { it.path in pendingNotePaths || it.id in pendingNotePaths }
             val resetChats = delta.chats.filterNot { it.deleted }.map { chat ->
                 if (chat.messagesLoaded) chat else chat.copy(messages = emptyList(), detailInvalidated = true)
             }
-            return cur.copy(
+            cur.copy(
                 syncCursor = delta.cursor,
                 syncEpoch = delta.epoch,
                 todos = SyncMerge.mergeTodos(pendingTodos, delta.todos, pendingTodoIds),
@@ -299,16 +305,18 @@ internal object SyncMutations {
                 outbox = outbox,
                 needsResetPull = false,
             )
+        } else {
+            cur.copy(
+                syncCursor = maxOf(cur.syncCursor, delta.cursor),
+                syncEpoch = delta.epoch.ifBlank { cur.syncEpoch },
+                todos = SyncMerge.mergeTodos(cur.todos, delta.todos, pendingTodoIds),
+                notes = SyncMerge.mergeNotes(cur.notes, delta.notes, pendingNotePaths),
+                documents = SyncMerge.mergeDocuments(cur.documents, delta.documents, sparse = true),
+                chats = SyncMerge.mergeChats(cur.chats, delta.chats, invalidateTimestamped = true),
+                outbox = outbox,
+            )
         }
-        return cur.copy(
-            syncCursor = maxOf(cur.syncCursor, delta.cursor),
-            syncEpoch = delta.epoch.ifBlank { cur.syncEpoch },
-            todos = SyncMerge.mergeTodos(cur.todos, delta.todos, pendingTodoIds),
-            notes = SyncMerge.mergeNotes(cur.notes, delta.notes, pendingNotePaths),
-            documents = SyncMerge.mergeDocuments(cur.documents, delta.documents, sparse = true),
-            chats = SyncMerge.mergeChats(cur.chats, delta.chats, invalidateTimestamped = true),
-            outbox = outbox,
-        )
+        return candidate.copy(quarantinedOps = SyncPushReconcile.scrubQuarantinedForDelta(cur, delta, candidate))
     }
 
     fun toggleTodo(cur: WorkspaceSnapshot, id: String, now: Long): Pair<WorkspaceSnapshot, TodoItem?> {

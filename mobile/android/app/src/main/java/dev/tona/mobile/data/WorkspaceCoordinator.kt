@@ -315,7 +315,8 @@ internal class WorkspaceCoordinator(
         if (isSessionWriteBlocked()) return
         val target = host.state.value.notes.firstOrNull { it.id == noteId } ?: return
         host.launchSession {
-            if (isSessionWriteBlocked()) return@launchSession
+            val evicted = syncEngine.evictedNoteKeys()
+            if (isSessionWriteBlocked() || target.id in evicted || target.path in evicted) return@launchSession
             syncEngine.saveNote(target, body, versionIndex, baseSyncRev, baseContentRev)
             if (isSessionWriteBlocked()) return@launchSession
             host.state.update { it.copy(notes = syncEngine.visibleNotes()) }

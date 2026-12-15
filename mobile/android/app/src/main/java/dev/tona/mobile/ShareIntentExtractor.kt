@@ -51,7 +51,7 @@ internal object ShareIntentExtractor {
         spoolViewModel: ShareSpoolViewModel,
         isActive: () -> Boolean,
     ): List<PendingShareItem> {
-        val plain = runCatching { intent.getStringExtra(Intent.EXTRA_TEXT) }.getOrNull()
+        val plain = runCatching { intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() }.getOrNull()
         if (plain.isNullOrBlank() || !isActive()) return emptyList()
         val item = spoolSharedText(plain, spoolDir, spoolViewModel) ?: return emptyList()
         if (!isActive()) {
