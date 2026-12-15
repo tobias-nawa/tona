@@ -32,7 +32,8 @@ namespace {
 constexpr uint64_t kMaxOcrFileBytes = 64ULL << 20;
 constexpr uint64_t kMaxPdfInputBytes = 50ULL << 20;  // matches tona-parse doc.MaxInput
 constexpr size_t kMaxPageImageB64 = 3ULL << 20;      // matches parseclient::maxPageImageB64
-constexpr int kPdfRenderMaxDim = 1600;               // matches parseclient::DefaultRenderDim
+constexpr size_t kMaxOcrResponseBytes = 16ULL << 20;
+constexpr int kPdfRenderMaxDim = 1600;  // matches parseclient::DefaultRenderDim
 constexpr int kMaxPdfPages = 2000;
 // Exact Granite Docling V2 page-to-DocLang instruction (app/internal/documents/ocr.go).
 constexpr const char* kGraniteDoclingPrompt = "Convert this page to docling.";
@@ -191,9 +192,17 @@ int post_ocr_page(const OcrClientCtx& ctx, const PageInput& page, std::string& r
     if (!ctx.model.empty()) body["model"] = ctx.model;
     const auto res = ctx.cli.Post("/v1/chat/completions", ctx.headers, body.dump(), "application/json");
     if (!res) {
+        if (res.error() == httplib::Error::ExceedMaxPayloadSize) {
+            err = "server response exceeded 16 MiB limit";
+            return kExitFailed;
+        }
         err =
             "server not reachable at " + ctx.base_url + " (" + httplib::to_string(res.error()) + "); run `tona start`";
         return kExitServerDown;
+    }
+    if (res->body.size() > kMaxOcrResponseBytes) {
+        err = "server response exceeded 16 MiB limit";
+        return kExitFailed;
     }
     if (res->status != 200) {
         err = format_http_error(res->body, res->status);
@@ -398,6 +407,7 @@ int run_ocr(const std::vector<std::string>& args, const Env& env, Io& io) {
     httplib::Client cli(base_url);
     cli.set_connection_timeout(5, 0);
     cli.set_read_timeout(600, 0);
+    cli.set_payload_max_length(kMaxOcrResponseBytes);
     httplib::Headers headers;
     if (const std::string key = load_api_key_for_url(env, base_url); !key.empty())
         headers.emplace("Authorization", "Bearer " + key);
@@ -409,8 +419,10 @@ int run_ocr(const std::vector<std::string>& args, const Env& env, Io& io) {
         std::string raw_out;
         const int rc = post_ocr_page(ctx, page_inputs[i], raw_out, used_model, err);
         if (rc != kExitOk) return *io.err << "tona ocr: " << err << "\n", rc;
-        const OcrPageText conv = convert_doclang(raw_out);
-        results.push_back({static_cast<int>(i) + 1, std::move(raw_out), conv.markdown, conv.text});
+        OcrPageText conv;
+        if (o.format != "doclang") conv = convert_doclang(raw_out);
+        results.push_back(
+            {static_cast<int>(i) + 1, std::move(raw_out), std::move(conv.markdown), std::move(conv.text)});
     }
     if (!write_ocr_output(o.out_path, format_output(o, used_model, results), io, err))
         return *io.err << "tona ocr: " << err << "\n", kExitFailed;

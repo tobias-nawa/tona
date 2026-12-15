@@ -165,9 +165,23 @@ std::string read_otsl_cell_text(std::string_view s, size_t& pos) {
     return text;
 }
 
+// Hard caps for OTSL tables matching models/granite_docling/doclang.cpp to prevent quadratic memory growth.
+constexpr size_t kMaxTableRows = 4096;
+constexpr size_t kMaxTableCols = 256;
+constexpr size_t kMaxTableCells = 65536;
+
+bool otsl_within_limits(size_t next_rows, size_t next_cols) {
+    return next_rows <= kMaxTableRows && next_cols <= kMaxTableCols && next_rows * next_cols <= kMaxTableCells;
+}
+
+bool is_empty_otsl_cell(std::string_view name) {
+    return name == "ecel" || name == "lcel" || name == "ucel" || name == "xcel";
+}
+
 std::vector<std::vector<std::string>> parse_otsl_rows(std::string_view s) {
     std::vector<std::vector<std::string>> rows;
     std::vector<std::string> cur;
+    size_t max_cols = 0;
     size_t pos = 0;
     while (pos < s.size()) {
         const size_t lt = s.find('<', pos);
@@ -177,17 +191,23 @@ std::vector<std::vector<std::string>> parse_otsl_rows(std::string_view s) {
         pos = tag.end_pos;
         if (tag.closing) continue;
         if (tag.name == "nl") {
-            if (!cur.empty()) rows.push_back(std::move(cur)), cur.clear();
+            if (!cur.empty()) {
+                rows.push_back(std::move(cur));
+                cur.clear();
+                if (!otsl_within_limits(rows.size() + 1, std::max<size_t>(max_cols, 1))) break;
+            }
             continue;
         }
         if (!is_otsl_tag(tag.name)) continue;
-        if (tag.name == "ecel" || tag.name == "lcel" || tag.name == "ucel" || tag.name == "xcel") {
+        const size_t next_cols = std::max(max_cols, cur.size() + 1);
+        if (!otsl_within_limits(rows.size() + 1, next_cols)) continue;
+        max_cols = next_cols;
+        if (is_empty_otsl_cell(tag.name))
             cur.emplace_back();
-            continue;
-        }
-        cur.push_back(read_otsl_cell_text(s, pos));
+        else
+            cur.push_back(read_otsl_cell_text(s, pos));
     }
-    if (!cur.empty()) rows.push_back(std::move(cur));
+    if (!cur.empty() && otsl_within_limits(rows.size() + 1, max_cols)) rows.push_back(std::move(cur));
     return rows;
 }
 
@@ -206,14 +226,19 @@ void append_table(std::string_view inner, std::vector<std::string>& md_blocks, s
     if (rows.empty()) return;
     size_t cols = 0;
     for (const auto& r : rows) cols = std::max(cols, r.size());
+    cols = std::min(cols, kMaxTableCols);
     if (cols == 0) return;
+    const size_t row_count = std::min(rows.size(), std::min(kMaxTableRows, kMaxTableCells / cols));
+    if (row_count == 0) return;
 
     std::string md, txt;
-    for (size_t ri = 0; ri < rows.size(); ++ri) {
+    for (size_t ri = 0; ri < row_count; ++ri) {
         md += '|';
         for (size_t ci = 0; ci < cols; ++ci) {
-            const std::string cell = ci < rows[ri].size() ? rows[ri][ci] : "";
-            md += " " + escape_md_cell(cell) + " |";
+            const std::string_view cell = ci < rows[ri].size() ? std::string_view(rows[ri][ci]) : std::string_view{};
+            md += ' ';
+            md += escape_md_cell(cell);
+            md += " |";
             if (ci > 0) txt += '\t';
             txt += cell;
         }

@@ -2,41 +2,34 @@
 // SPDX-License-Identifier: MIT
 // Unit tests for `tona ocr` CLI command and DocLang/OTSL converter (argument parsing, base64/MIME,
 // Markdown/text/doclang/JSON rendering, --out, server errors, and server-down handling).
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
-#include <sstream>
 #include <string>
-#include <thread>
+#include <string_view>
 #include <vector>
 
-#include "base/io/httplib_include.h"
 #include "client/commands/commands.h"
 #include "client/commands/ocr_cmd.h"
 #include "client/commands/ocr_doclang.h"
 #include "client/commands/ocr_parse_proc.h"
+#include "client/tests/ocr_testkit.h"
 #include "core/sys.h"
 #include "testing/test_support.h"
 #include "third_party/nlohmann/json.hpp"
 
 using namespace tona::client;
+using tona::test::ocr_json_reply;
+using tona::test::OcrCapture;
+using tona::test::ScopedOcrServer;
+using tona::test::write_text_file;
+using tona::test::write_tiny_png;
+using RunResult = tona::test::OcrRunResult;
 namespace fs = std::filesystem;
 
 namespace {
 
-struct RunResult {
-    int code = 0;
-    std::string out, err;
-};
-
-RunResult exec_cmd(const std::vector<std::string>& args, const Env& env) {
-    Services svc;
-    std::ostringstream out, err;
-    Io io;
-    io.out = &out;
-    io.err = &err;
-    const int code = run_command(args, env, svc, io);
-    return {code, out.str(), err.str()};
-}
+RunResult exec_cmd(const std::vector<std::string>& args, const Env& env) { return tona::test::exec_ocr_cmd(args, env); }
 
 constexpr const char* kSampleDoclang =
     "<doctag>"
@@ -105,51 +98,51 @@ void test_usage_and_input_errors() {
     EXPECT(missing.code == kExitFailed && missing.err.contains("file not found"));
 }
 
-void write_tiny_png(const fs::path& path) {
-    std::ofstream f(path, std::ios::binary);
-    static constexpr unsigned char kPng[] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
-    f.write(reinterpret_cast<const char*>(kPng), sizeof(kPng));
+size_t count_lines(std::string_view s) {
+    if (s.empty()) return 0;
+    return static_cast<size_t>(std::count(s.begin(), s.end(), '\n')) + 1;
 }
 
-std::string ocr_json_reply(const std::string& model, const std::string& content) {
-    return nlohmann::json(
-               {{"model", model},
-                {"choices",
-                 nlohmann::json::array({{{"index", 0}, {"message", {{"role", "assistant"}, {"content", content}}}}})}})
-        .dump();
-}
-
-struct OcrCapture {
-    std::string model, prompt, image_url, auth, raw_response;
-    int status = 200;
-    std::string error_msg;
-
-    void handle(const httplib::Request& req, httplib::Response& res) {
-        auth = req.get_header_value("Authorization");
-        if (status != 200) {
-            res.status = status;
-            res.set_content(nlohmann::json({{"error", {{"message", error_msg}}}}).dump(), "application/json");
-            return;
-        }
-        if (!raw_response.empty()) {
-            res.set_content(raw_response, "application/json");
-            return;
-        }
-        const auto j = nlohmann::json::parse(req.body, nullptr, false);
-        model = j.contains("model") && j["model"].is_string() ? j["model"].get<std::string>() : "";
-        if (j.contains("messages") && j["messages"].is_array() && !j["messages"].empty()) {
-            const auto& content = j["messages"][0]["content"];
-            if (content.is_array()) {
-                for (const auto& part : content) {
-                    if (part["type"] == "text") prompt = part["text"].get<std::string>();
-                    if (part["type"] == "image_url") image_url = part["image_url"]["url"].get<std::string>();
-                }
-            }
-        }
-        res.set_content(ocr_json_reply(model.empty() ? "granite-docling-v2" : model, kSampleDoclang),
-                        "application/json");
+void test_otsl_table_bounds() {
+    // Adversarial wide payload: 16,000 <fcel> + 16,000 <nl> + <fcel>end must cap at 256 cols and 2 rows.
+    std::string wide = "<doclang><otsl>";
+    wide.reserve(16000 * 10 + 64);
+    for (int i = 0; i < 16000; ++i) wide += "<fcel>";
+    for (int i = 0; i < 16000; ++i) wide += "<nl>";
+    wide += "<fcel>end</otsl></doclang>";
+    const OcrPageText wide_out = convert_doclang(wide);
+    EXPECT(count_lines(wide_out.markdown) == 3);
+    const size_t first_nl = wide_out.markdown.find('\n');
+    EXPECT(first_nl != std::string::npos);
+    if (first_nl != std::string::npos) {
+        const std::string_view header = std::string_view(wide_out.markdown).substr(0, first_nl);
+        EXPECT(static_cast<size_t>(std::count(header.begin(), header.end(), '|')) == 257);
     }
-};
+    EXPECT(wide_out.markdown.contains("| end |"));
+    EXPECT(wide_out.text == "end");
+
+    // Adversarial tall payload: 8,000 single-column rows must cap at 4,096 rows.
+    std::string tall = "<doclang><otsl>";
+    tall.reserve(8000 * 12 + 32);
+    for (int i = 0; i < 8000; ++i) tall += "<fcel>x<nl>";
+    tall += "</otsl></doclang>";
+    const OcrPageText tall_out = convert_doclang(tall);
+    EXPECT(count_lines(tall_out.text) == 4096);
+    EXPECT(count_lines(tall_out.markdown) == 4097);
+
+    // Rectangular cell cap: 300 rows x 256 cols must cap at 256 rows x 256 cols (65,536 cells).
+    std::string one_row = "<fcel>r";
+    one_row.reserve(256 * 6 + 8);
+    for (int c = 1; c < 256; ++c) one_row += "<fcel>";
+    one_row += "<nl>";
+    std::string grid = "<doclang><otsl>";
+    grid.reserve(300 * one_row.size() + 32);
+    for (int r = 0; r < 300; ++r) grid += one_row;
+    grid += "</otsl></doclang>";
+    const OcrPageText grid_out = convert_doclang(grid);
+    EXPECT(count_lines(grid_out.text) == 256);
+    EXPECT(count_lines(grid_out.markdown) == 257);
+}
 
 void check_ocr_error_responses(OcrCapture& cap, const fs::path& png_file, const Env& env) {
     // HTTP 400 (non-vision model) includes actionable vision model hint
@@ -169,27 +162,12 @@ void check_ocr_error_responses(OcrCapture& cap, const fs::path& png_file, const 
         cap.raw_response = bad;
         EXPECT(exec_cmd({"ocr", png_file.string()}, env).code == kExitFailed);
     }
+    // Oversized HTTP response (> 16 MiB) must be rejected cleanly before JSON parsing
+    cap.raw_response.assign((16ULL << 20) + 1024, 'a');
+    const RunResult big = exec_cmd({"ocr", png_file.string()}, env);
+    EXPECT(big.code == kExitFailed && big.err.contains("16 MiB"));
     cap.raw_response.clear();
 }
-
-struct ScopedOcrServer {
-    httplib::Server svr;
-    std::thread th;
-    int port = -1;
-    template <typename Fn>
-    ScopedOcrServer(const char* host, Fn&& fn) {
-        svr.Post("/v1/chat/completions", std::forward<Fn>(fn));
-        port = svr.bind_to_any_port(host);
-        if (port > 0) {
-            th = std::thread([this] { svr.listen_after_bind(); });
-            svr.wait_until_ready();
-        }
-    }
-    void stop() {
-        if (th.joinable()) svr.stop(), th.join();
-    }
-    ~ScopedOcrServer() { stop(); }
-};
 
 void test_server_roundtrip_and_formats() {
     const tona::test::TempDir tmp("cli-ocr");
@@ -197,6 +175,7 @@ void test_server_roundtrip_and_formats() {
     write_tiny_png(png_file);
 
     OcrCapture cap;
+    cap.default_doclang = kSampleDoclang;
     ScopedOcrServer srv("127.0.0.1", [&](const httplib::Request& q, httplib::Response& r) { cap.handle(q, r); });
     Env env = Env::for_checkout(tmp.path().string());
     env.port = srv.port;
@@ -212,7 +191,7 @@ void test_server_roundtrip_and_formats() {
     const RunResult txt = exec_cmd({"ocr", png_file.string(), "--format", "text"}, env);
     EXPECT(txt.code == kExitOk && txt.out.contains("Invoice & Receipt") && txt.out.contains("Item\tQty\tPrice"));
     const RunResult raw = exec_cmd({"ocr", png_file.string(), "--format", "doclang"}, env);
-    EXPECT(raw.code == kExitOk && raw.out.contains("<doctag>") && raw.out.contains("<otsl>"));
+    EXPECT(raw.code == kExitOk && raw.out == std::string(kSampleDoclang) + "\n");
     const fs::path out_file = tmp.path() / "ocr.json";
     const RunResult jf = exec_cmd({"ocr", png_file.string(), "--format", "json", "--out", out_file.string()}, env);
     EXPECT(jf.code == kExitOk && jf.out.empty());
@@ -246,6 +225,7 @@ void test_ocr_api_key_isolation_and_none() {
     fs::create_directories(tmp.path() / "work");
 
     OcrCapture cap;
+    cap.default_doclang = kSampleDoclang;
     ScopedOcrServer srv("127.0.0.1", [&](const httplib::Request& q, httplib::Response& r) { cap.handle(q, r); });
     Env env = Env::for_checkout(tmp.path().string());
     env.port = srv.port;
@@ -275,6 +255,7 @@ void test_ocr_api_key_isolation_and_none() {
     srv.stop();
 #ifdef __linux__
     OcrCapture rcap;
+    rcap.default_doclang = kSampleDoclang;
     ScopedOcrServer remote("127.0.0.2", [&](const httplib::Request& q, httplib::Response& r) { rcap.handle(q, r); });
     if (remote.port > 0) {
         std::ofstream(env.conf) << "TONA_API_KEY_FILE=" << local_key.string() << "\n";
@@ -282,12 +263,6 @@ void test_ocr_api_key_isolation_and_none() {
         EXPECT(exec_cmd({"ocr", png_file.string(), "--url", rurl}, env).code == kExitOk && rcap.auth.empty());
     }
 #endif
-}
-
-void write_text_file(const fs::path& path, const std::string& body) {
-    fs::create_directories(path.parent_path());
-    std::ofstream f(path, std::ios::binary);
-    f << body;
 }
 
 void test_find_parse_binary() {
@@ -479,6 +454,7 @@ void test_pdf_render_error_paths() {
 int main() {
     return tona::test::run("test_client_ocr", [] {
         test_doclang_and_helpers();
+        test_otsl_table_bounds();
         test_usage_and_input_errors();
         test_server_roundtrip_and_formats();
         test_ocr_api_key_isolation_and_none();
