@@ -40,11 +40,13 @@ std::vector<std::string> models_of(const Settings& s) {
 std::vector<ModelInfo> load_catalog(const std::string& repo) {
     // one source for catalog and checksums: toolchain/models.toml through tools/get_model.py
 #ifdef _WIN32
-    const RunResult r = run("python -I \"" + repo + "/tools/get_model.py\" --list");
+    const std::optional<std::string> py = which("python");
 #else
-    const RunResult r = run("python3 -I " + quote(repo + "/tools/get_model.py") + " --list");
+    const std::optional<std::string> py = which("python3");
 #endif
     std::vector<ModelInfo> out;
+    if (!py) return out;
+    const RunResult r = run_process({*py, "-I", repo + "/tools/get_model.py", "--list"});
     if (r.status != 0) return out;
     const json j = tona::safe_json_parse(r.out);
     if (!j.is_array()) return out;

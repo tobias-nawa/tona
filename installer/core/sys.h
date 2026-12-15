@@ -77,12 +77,17 @@ inline std::string join_win_cmdline(const std::vector<std::string>& argv) {
 }
 
 // Raw cmd.exe command line for install::run() on Windows: /D skips AutoRun, /S strips only the outer quotes,
-// preserving embedded double quotes around paths and arguments verbatim.
-inline std::string format_cmd_run_cmdline(const std::string& cmd) { return "cmd.exe /D /S /C \"" + cmd + "\""; }
+// preserving embedded double quotes around paths and arguments verbatim. Callers pass an explicit System32\cmd.exe
+// path as both `cmd_exe` and CreateProcessW's lpApplicationName to prevent CWD hijacking.
+inline std::string format_cmd_run_cmdline(const std::string& cmd, const std::string& cmd_exe = "cmd.exe") {
+    return quote_win_arg(cmd_exe) + " /D /S /C \"" + cmd + "\"";
+}
 
 // Raw cmd.exe command line for CreateProcessW: /D skips AutoRun, /S strips only the outer quotes, preserving
 // embedded double quotes around paths without CommandLineToArgvW backslash escaping.
-inline std::string format_cmd_detached_cmdline(const std::string& script) { return format_cmd_run_cmdline(script); }
+inline std::string format_cmd_detached_cmdline(const std::string& script, const std::string& cmd_exe = "cmd.exe") {
+    return format_cmd_run_cmdline(script, cmd_exe);
+}
 
 // Merges Windows environment entries ("KEY=VALUE") with `overrides` using ASCII case-insensitive key matching and
 // returns a double-NUL-terminated UTF-16 block for CreateProcessW with CREATE_UNICODE_ENVIRONMENT.
@@ -105,8 +110,10 @@ std::string absolute_dir(const std::string& path);
 uint32_t spawn_detached(const std::vector<std::string>& argv,
                         const std::vector<std::pair<std::string, std::string>>& env, const std::string& log_file);
 #ifdef _WIN32
-// Runs `script` in a detached cmd.exe process via format_cmd_detached_cmdline(script) directly with CreateProcessW
-// and NUL stdio redirection (no quote_win_arg backslash escaping). Returns the pid, 0 on failure.
+// Resolves `<SystemDirectory>\<name>` via GetSystemDirectoryW; returns nullopt on failure, truncation, or separators.
+std::optional<std::string> win_system_exe(const std::string& name);
+// Runs `script` in a detached cmd.exe process via format_cmd_detached_cmdline(script, cmd_exe) directly with
+// CreateProcessW and NUL stdio redirection (no quote_win_arg backslash escaping). Returns the pid, 0 on failure.
 uint32_t spawn_cmd_detached(const std::string& script);
 #endif
 bool process_alive(uint32_t pid);

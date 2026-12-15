@@ -128,7 +128,7 @@ int run_step(const Step& st, const std::string& repo, const LineFn& on_line) {
     std::error_code ec;
     fs::create_directories(script.parent_path(), ec);
     std::ofstream(script, std::ios::binary) << windows_step_script(repo, st.cmd);
-    const int status = run(bash_command_line(with_separator(*bash, '\\'), script.string()), on_line).status;
+    const int status = run_process({with_separator(*bash, '\\'), script.string()}, on_line).status;
     fs::remove(script, ec);
     return status;
 #else

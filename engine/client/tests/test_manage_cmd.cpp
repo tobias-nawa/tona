@@ -239,6 +239,25 @@ void test_uninstall_models_prompt_warns_about_removal() {
     }
 }
 
+void test_build_win_remove_later_script() {
+    const std::string ping = R"(C:\Windows\System32\ping.exe)";
+    const std::string root = R"(C:\Users\Jane Doe\AppData\Local\tona)";
+    const std::string versions = root + R"(\versions)";
+    const std::string with_models = build_win_remove_later_script(ping, {versions}, root, true);
+    EXPECT(
+        with_models ==
+        R"("C:\Windows\System32\ping.exe" -n 4 127.0.0.1 >NUL & rmdir /s /q "C:\Users\Jane Doe\AppData\Local\tona\versions" & rmdir "C:\Users\Jane Doe\AppData\Local\tona")");
+    const std::string keep_models = build_win_remove_later_script(ping, {versions}, root, false);
+    EXPECT(
+        keep_models ==
+        R"("C:\Windows\System32\ping.exe" -n 4 127.0.0.1 >NUL & rmdir /s /q "C:\Users\Jane Doe\AppData\Local\tona\versions")");
+    // Fail closed when ping_exe or any path is empty or contains cmd metacharacters
+    EXPECT(build_win_remove_later_script("", {versions}, root, false).empty());
+    EXPECT(build_win_remove_later_script(R"(C:\bad&dir\ping.exe)", {versions}, root, false).empty());
+    EXPECT(build_win_remove_later_script(ping, {R"(C:\bad"path)"}, root, false).empty());
+    EXPECT(build_win_remove_later_script(ping, {versions}, R"(C:\bad%root)", true).empty());
+}
+
 }  // namespace
 
 int main() {
@@ -247,6 +266,7 @@ int main() {
         test_env_detect_for_custom_install_dir();
         test_uninstall_preserves_root_models_when_models_dir_is_external();
         test_uninstall_models_prompt_warns_about_removal();
+        test_build_win_remove_later_script();
 #ifndef _WIN32
         test_uninstall_removes_links_with_trailing_slash_root();
 #endif

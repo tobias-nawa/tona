@@ -181,6 +181,9 @@ namespace {
 // (a child of a terminated process would otherwise run on). The server gets this process's standard handles, which
 // `tona start` pointed at server.log.
 int run_in_job(const std::vector<std::string>& argv, std::ostream& err) {
+    std::error_code ec;
+    if (argv.empty() || !fs::is_regular_file(argv[0], ec))
+        return err << "tona: cannot start " << (argv.empty() ? std::string("server") : argv[0]) << "\n", 1;
     std::string cmd = install::join_win_cmdline(argv);
     HANDLE job = CreateJobObjectA(nullptr, nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
@@ -197,8 +200,8 @@ int run_in_job(const std::vector<std::string>& argv, std::ostream& err) {
     si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
     PROCESS_INFORMATION pi{};
     // suspended, so that the server is in the job before it can start a child of its own
-    if (!CreateProcessA(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW, nullptr,
-                        nullptr, &si, &pi)) {
+    if (!CreateProcessA(argv[0].c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW,
+                        nullptr, nullptr, &si, &pi)) {
         const DWORD e = GetLastError();
         CloseHandle(job);
         err << "tona: cannot start " << argv[0] << ": error " << e << "\n";
@@ -235,6 +238,7 @@ int run_foreground(const Env& env, std::ostream& err) {
         limit_memory(p.ram_gb, err);
 #ifdef _WIN32
     for (const auto& [name, value] : p.launch.env) _putenv_s(name.c_str(), value.c_str());
+    _putenv_s("NoDefaultCurrentDirectoryInExePath", "1");
     if (_chdir(p.launch.workdir.c_str()) != 0) return err << "tona: cannot enter " << p.launch.workdir << "\n", 1;
     const int code = run_in_job(p.launch.argv, err);
     std::error_code ec;

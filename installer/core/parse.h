@@ -101,6 +101,9 @@ inline std::string win32_os_name(std::string product, const std::string& build) 
 }
 
 // The query of nvidia-smi that nvidia_rows reads (args only so callers can specify /usr/lib/wsl/lib/nvidia-smi)
+inline constexpr const char* kNvidiaQueryFlag = "--query-gpu=name,memory.total,memory.used,compute_cap,pci.device_id";
+inline constexpr const char* kNvidiaQueryOldFlag = "--query-gpu=name,memory.total,memory.used";
+inline constexpr const char* kNvidiaFormatFlag = "--format=csv,noheader,nounits";
 inline constexpr const char* kNvidiaQueryArgs =
     "--query-gpu=name,memory.total,memory.used,compute_cap,pci.device_id --format=csv,noheader,nounits";
 // The same without the two fields that drivers before 2020 do not know

@@ -1,6 +1,6 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Tests for Rule 6 (Windows parser AppContainer sandbox guard) in cpp_safety.py and cpp_safety_parse.py."""
+"""Tests for Rules 6 and 9 (Windows CreateProcess guards) in cpp_safety.py and cpp_safety_parse.py."""
 
 import cpp_safety as gate
 import pytest
@@ -174,4 +174,136 @@ def test_rule6_flags_unsandboxed_parser_create_process(rel, src, expected_call, 
     ],
 )
 def test_rule6_allows_sandboxed_comments_other_launchers_and_tests(rel, src):
+    assert gate.check_file(rel, src) == []
+
+
+def test_rule9_passes_live_client_and_installer_files():
+    root = repo_root()
+    for rel in (
+        "installer/core/win/win_proc.cpp",
+        "engine/client/agents/agent_launch.cpp",
+        "engine/client/app.cpp",
+        "engine/client/foreground.cpp",
+        "engine/client/commands/app_cmd_proc.h",
+        WIN_PROC_REL,
+    ):
+        src = (root / rel).read_text(encoding="utf-8")
+        assert gate.check_file(rel, src) == [], f"unexpected violation in live {rel}"
+
+
+@pytest.mark.parametrize(
+    ("rel", "src", "expected_call"),
+    [
+        (
+            "installer/core/win/win_proc.cpp",
+            "bool f() { return CreateProcessW(nullptr, cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n",
+            "CreateProcessW",
+        ),
+        (
+            "engine/client/agents/agent_launch.cpp",
+            "bool f() { return CreateProcessA(NULL, cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n",
+            "CreateProcessA",
+        ),
+        (
+            "engine/client/app.cpp",
+            "bool f() { return CreateProcess(0, cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n",
+            "CreateProcess",
+        ),
+        (
+            "installer/core/win/win_proc.cpp",
+            "bool f() { return CreateProcessW(0x0, cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n",
+            "CreateProcessW",
+        ),
+        (
+            "installer/core/win/win_proc.cpp",
+            "bool f() { return CreateProcessW(((nullptr)), cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n",
+            "CreateProcessW",
+        ),
+        (
+            "installer/core/win/win_proc.cpp",
+            "bool f() { return CreateProcessW((LPCWSTR)nullptr, cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n",
+            "CreateProcessW",
+        ),
+        (
+            "engine/client/foreground.cpp",
+            "bool f() { return CreateProcessA(static_cast<LPCSTR>(0), cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n",
+            "CreateProcessA",
+        ),
+        (
+            "engine/client/foreground.cpp",
+            "bool f() { return CreateProcessA(reinterpret_cast<LPCSTR>(NULL), cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n",
+            "CreateProcessA",
+        ),
+        (
+            "engine/client/agents/agent_launch.cpp",
+            "bool f(bool b) { return CreateProcessA(b ? nullptr : exe.c_str(), cmd, 0, 0, 1, 0, 0, 0, &si, &pi); }\n",
+            "CreateProcessA",
+        ),
+        (
+            "engine/client/agents/agent_launch.cpp",
+            "bool f(bool b) { return CreateProcessA((b) ? exe.c_str() : NULL, cmd, 0, 0, 1, 0, 0, 0, &si, &pi); }\n",
+            "CreateProcessA",
+        ),
+    ],
+)
+def test_rule9_flags_null_application_name(rel, src, expected_call):
+    problems = gate.check_file(rel, src)
+    assert len(problems) == 1
+    assert expected_call in problems[0]
+    assert "lpApplicationName" in problems[0]
+    assert "CWE-427" in problems[0]
+
+
+@pytest.mark.parametrize(
+    ("rel", "src"),
+    [
+        (
+            "installer/core/win/win_proc.cpp",
+            "bool f() { return CreateProcessW(app.c_str(), cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n",
+        ),
+        (
+            "engine/client/agents/agent_launch.cpp",
+            "bool f() { return CreateProcessA(app_path.c_str(), cmd, 0, 0, TRUE, 0, env.data(), 0, &si, &pi); }\n",
+        ),
+        (
+            "installer/core/win/win_proc.cpp",
+            'bool f() { return CreateProcessW(L"C:\\\\Win\\\\cmd.exe", cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n',
+        ),
+        (
+            "installer/core/win/win_proc.cpp",
+            "bool f() { return CreateProcessW((a).c_str(), cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n",
+        ),
+        (
+            "installer/core/win/win_proc.cpp",
+            "bool f() { return CreateProcessHelper(nullptr, cmd); }\n",
+        ),
+        (
+            "installer/core/win/win_proc.cpp",
+            "bool truncated() { CreateProcessW(nullptr, cmd\n",
+        ),
+        (
+            "installer/core/win/win_proc.cpp",
+            (
+                "bool f() {\n"
+                "    // CreateProcessW(nullptr, cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi);\n"
+                '    const char* s = "CreateProcessA(nullptr, cmd)";\n'
+                "    return s != nullptr;\n"
+                "}\n"
+            ),
+        ),
+        (
+            "installer/tests/test_sys.cpp",
+            "bool f() { return CreateProcessW(nullptr, cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n",
+        ),
+        (
+            "engine/client/tests/test_agent_launch.cpp",
+            "bool f() { return CreateProcessA(nullptr, cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n",
+        ),
+        (
+            "engine/update/proc_win32.cpp",
+            "bool f() { return CreateProcessA(nullptr, cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n",
+        ),
+    ],
+)
+def test_rule9_allows_explicit_app_comments_tests_and_other_dirs(rel, src):
     assert gate.check_file(rel, src) == []

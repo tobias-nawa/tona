@@ -25,4 +25,9 @@ std::string version_of_exe(const std::string& exe, std::string_view fallback);
 // The line of `tona --version`: version, platform, backend
 std::string version_line(const std::string& exe);
 
+// Formats the detached Windows cmd.exe script that removes locked install paths after exit, using an explicit
+// System32 ping.exe path. Returns empty string if ping_exe or any path is empty or contains cmd metacharacters.
+std::string build_win_remove_later_script(const std::string& ping_exe, const std::vector<std::string>& paths,
+                                          const std::string& root, bool models);
+
 }  // namespace tona::client

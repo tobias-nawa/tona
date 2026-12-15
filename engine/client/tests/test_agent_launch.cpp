@@ -392,6 +392,14 @@ void test_win_cmdline_quoting() {
     EXPECT(
         bat ==
         R"(cmd.exe /d /s /c ""C:\Users\Jane Doe\AppData\Roaming\npm\claude.cmd" --append-system-prompt "foo&bar" C:\dir\")");
+    // Explicit System32\cmd.exe path is used when supplied by spawn_agent_win32
+    std::string explicit_out, explicit_err;
+    EXPECT(build_win_cmdline_checked(R"(C:\npm\claude.cmd)", {"-p", "hi"}, explicit_out, explicit_err,
+                                     R"(C:\Windows\System32\cmd.exe)"));
+    EXPECT(explicit_out == R"(C:\Windows\System32\cmd.exe /d /s /c "C:\npm\claude.cmd -p hi")" && explicit_err.empty());
+    EXPECT(build_win_cmdline_checked(R"(C:\npm\claude.cmd)", {"-p", "hi"}, explicit_out, explicit_err,
+                                     R"(C:\Win Dir\System32\cmd.exe)"));
+    EXPECT(explicit_out == R"("C:\Win Dir\System32\cmd.exe" /d /s /c "C:\npm\claude.cmd -p hi")");
     // Plain .exe is not wrapped in cmd.exe and safely accepts quotes, %, !, and newlines
     const std::string exe =
         build_win_cmdline(R"(C:\Program Files\tona\claude.exe)", {"-p", R"(say "hi" %PATH% & calc)"});

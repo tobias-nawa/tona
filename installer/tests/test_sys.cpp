@@ -319,6 +319,12 @@ void test_format_cmd_detached_cmdline() {
         in::quote_cmd_arg(R"(C:\Users\Jane Doe\AppData\Local\tona\current\bin\tona.exe)") + " start --detach";
     EXPECT(in::format_cmd_run_cmdline(start_cmd) ==
            R"(cmd.exe /D /S /C ""C:\Users\Jane Doe\AppData\Local\tona\current\bin\tona.exe" start --detach")");
+    // Explicit System32\cmd.exe path is preserved verbatim (and quoted when it contains spaces)
+    EXPECT(
+        in::format_cmd_run_cmdline(start_cmd, R"(C:\Windows\System32\cmd.exe)") ==
+        R"(C:\Windows\System32\cmd.exe /D /S /C ""C:\Users\Jane Doe\AppData\Local\tona\current\bin\tona.exe" start --detach")");
+    EXPECT(in::format_cmd_detached_cmdline(script, R"(C:\Win Dir\System32\cmd.exe)") ==
+           std::string(R"("C:\Win Dir\System32\cmd.exe" /D /S /C ")") + script + "\"");
     EXPECT(in::quote_cmd_arg("a\"b\r\nc") == "\"abc\"");
 #ifndef _WIN32
     // Direct run_process bypasses the shell: spaces, $, and % stay literal

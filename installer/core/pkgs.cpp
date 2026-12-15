@@ -17,7 +17,16 @@ namespace {
 
 // first version number in the output of "prog --version"
 std::string version_of(const std::string& prog) {
-    const RunResult r = run(shell_arg(prog) + " --version");
+    std::string exe;
+#ifndef _WIN32
+    if (!prog.empty() && prog.front() == '/') exe = prog;
+#endif
+    if (exe.empty()) {
+        const std::optional<std::string> resolved = which(prog);
+        if (!resolved) return "";
+        exe = *resolved;
+    }
+    const RunResult r = run_process({exe, "--version"});
     std::smatch m;
     static const std::regex re(R"((\d+)\.(\d+)(\.\d+)?)");
     return std::regex_search(r.out, m, re) ? m.str(0) : "";
