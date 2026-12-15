@@ -37,6 +37,10 @@ struct ChatPiece {
     // >= 0: this piece is image number `image` of the request (text is empty); set by request_pieces for the marks in
     // the content, never by a chat format
     int image = -1;
+    // true: came from Message::content where request parsers insert image_mark(i) and escape literal U+001F bytes as
+    // "\x1f\x1f". False for scaffold, tools, tool calls, and reasoning so literal U+001F bytes there never hijack
+    // image marks or get collapsed.
+    bool allow_images = false;
 };
 // json like Jinja's tojson (Python json.dumps: ", " and ": ", non-ASCII unchanged)
 std::string to_pyjson(const json& j);

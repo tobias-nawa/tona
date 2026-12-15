@@ -22,7 +22,7 @@ void add_block(Request& q, Message& cur, const json& b, bool& after_image) {
         cur.content += escape_image_marks(b.value("text", ""));
         after_image = false;
     } else if (t == "thinking") {
-        cur.reasoning += escape_image_marks(b.value("thinking", ""));
+        cur.reasoning += b.value("thinking", "");
     } else if (t == "tool_use") {
         cur.calls.push_back({b.value("id", ""), b.value("name", ""), b.value("input", json::object())});
     } else if (t == "image") {

@@ -11,16 +11,19 @@ namespace tona::server {
 
 namespace {
 
-// Collects pieces: template scaffold (special tokens apply) and foreign content (no special tokens)
+// Collects pieces: template scaffold (special tokens apply) and foreign content (no special tokens).
+// Only Message::content sets allow_images so tool schemas, tool calls, and reasoning never hijack image marks.
 struct PieceBuilder {
     std::vector<ChatPiece> out;
-    void put(const std::string& x, bool content) {
+    void put(const std::string& x, bool content, bool allow_images = false) {
         if (x.empty()) return;
-        if (out.empty() || out.back().content != content) out.push_back({std::string(), content});
+        if (out.empty() || out.back().content != content || out.back().allow_images != allow_images)
+            out.push_back({std::string(), content, -1, allow_images});
         out.back().text += x;
     }
-    void scaffold(const std::string& x) { put(x, false); }
-    void content(const std::string& x) { put(x, true); }
+    void scaffold(const std::string& x) { put(x, false, false); }
+    void value(const std::string& x) { put(x, true, false); }
+    void content(const std::string& x) { put(x, true, true); }
 };
 
 constexpr const char* kToolsIntro = "# Tools\n\nYou have access to the following functions:\n\n<tools>";
@@ -67,7 +70,7 @@ void render_system(PieceBuilder& b, const std::string& merged, const std::string
         b.scaffold("<|im_start|>system\n");
         if (!reasoning.empty()) b.scaffold(reasoning + "\n\n");
         b.scaffold(kToolsIntro);
-        for (const auto& t : tools) b.scaffold("\n"), b.content(to_pyjson(t));
+        for (const auto& t : tools) b.scaffold("\n"), b.value(to_pyjson(t));
         b.scaffold(kToolsFormat);
         if (!merged.empty()) b.scaffold("\n\n"), b.content(merged);
         b.scaffold("<|im_end|>\n");
@@ -81,11 +84,10 @@ void render_system(PieceBuilder& b, const std::string& merged, const std::string
 }
 
 // Emit structural template delimiters as scaffold (special tokens enabled) and untrusted history fields as content
-// (special tokens disabled) so client-supplied assistant turns cannot inject control tokens or bypass image-mark
-// stripping.
+// (special tokens disabled) so client-supplied assistant turns cannot inject control tokens or hijack image marks.
 void render_assistant(PieceBuilder& b, const Message& m, const std::string& content) {
     b.scaffold("<|im_start|>assistant\n<think>\n");
-    b.content(trim(m.reasoning));
+    b.value(trim(m.reasoning));
     b.scaffold("\n</think>\n\n");
     b.content(content);
     for (size_t k = 0; k < m.calls.size(); k++) {
@@ -94,14 +96,14 @@ void render_assistant(PieceBuilder& b, const Message& m, const std::string& cont
             b.scaffold(content.empty() ? "<tool_call>\n<function=" : "\n\n<tool_call>\n<function=");
         else
             b.scaffold("\n<tool_call>\n<function=");
-        b.content(c.name);
+        b.value(c.name);
         b.scaffold(">\n");
         if (c.args.is_object())
             for (auto it = c.args.begin(); it != c.args.end(); ++it) {
                 b.scaffold("<parameter=");
-                b.content(it.key());
+                b.value(it.key());
                 b.scaffold(">\n");
-                b.content(it.value().is_string() ? it.value().get<std::string>() : to_pyjson(it.value()));
+                b.value(it.value().is_string() ? it.value().get<std::string>() : to_pyjson(it.value()));
                 b.scaffold("\n</parameter>\n");
             }
         b.scaffold("</function>\n</tool_call>");

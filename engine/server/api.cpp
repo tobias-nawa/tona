@@ -108,7 +108,7 @@ void merge_users(std::vector<Message>& msgs) {
 namespace {
 
 // The mark at text[i] (U+001F, digits, U+001F): its image index and the position after it; false if there is none
-bool read_mark(const std::string& text, size_t i, size_t n_images, size_t& idx, size_t& next) {
+bool read_mark(std::string_view text, size_t i, size_t n_images, size_t& idx, size_t& next) {
     if (text[i] != '\x1f') return false;
     size_t j = i + 1;
     idx = 0;
@@ -129,29 +129,25 @@ void split_content_piece(const std::string& raw, std::vector<bool>& used, std::v
         }
         if (read_mark(raw, i, used.size(), idx, next) && !used[idx]) {
             used[idx] = true;
-            if (!text.empty()) out.push_back({std::move(text), true}), text.clear();
-            out.push_back({"", true, int(idx)});
+            if (!text.empty()) out.push_back({std::move(text), true, -1, true}), text.clear();
+            out.push_back({"", true, int(idx), true});
             i = next;
             continue;
         }
         text += raw[i++];
     }
-    if (!text.empty()) out.push_back({std::move(text), true});
+    if (!text.empty()) out.push_back({std::move(text), true, -1, true});
 }
 
-// Splits foreign content at image marks into text and image pieces, unescaping literal "\x1f\x1f" back to "\x1f".
+// Splits Message::content pieces at image marks into text and image pieces, unescaping literal "\x1f\x1f" back to
+// "\x1f". Non-content pieces (scaffold, tools, tool calls, reasoning) have allow_images == false and stay verbatim.
 // Each image index 0..min(n_images, kMaxRequestImages)-1 can emit at most one image piece; extra or out-of-range
 // marks stay plain text.
 std::vector<ChatPiece> split_image_marks(std::vector<ChatPiece> in, size_t n_images) {
     std::vector<bool> used(std::min(n_images, kMaxRequestImages), false);
     std::vector<ChatPiece> out;
     for (ChatPiece& p : in) {
-        if (!p.text.contains('\x1f')) {
-            out.push_back(std::move(p));
-            continue;
-        }
-        if (!p.content) {
-            p.text = unescape_image_marks(p.text);
+        if (!p.allow_images || !p.content || !p.text.contains('\x1f')) {
             out.push_back(std::move(p));
             continue;
         }
@@ -161,6 +157,27 @@ std::vector<ChatPiece> split_image_marks(std::vector<ChatPiece> in, size_t n_ima
 }
 
 }  // namespace
+
+std::string strip_image_marks(std::string_view raw, std::vector<bool>& used, std::string_view replacement) {
+    if (!raw.contains('\x1f')) return std::string(raw);
+    std::string out;
+    out.reserve(raw.size());
+    for (size_t i = 0, idx = 0, next = 0; i < raw.size();) {
+        if (raw[i] == '\x1f' && i + 1 < raw.size() && raw[i + 1] == '\x1f') {
+            out += '\x1f';
+            i += 2;
+            continue;
+        }
+        if (read_mark(raw, i, used.size(), idx, next) && !used[idx]) {
+            used[idx] = true;
+            out += replacement;
+            i = next;
+            continue;
+        }
+        out += raw[i++];
+    }
+    return out;
+}
 
 std::vector<ChatPiece> request_pieces(const ChatFormat& fmt, const Request& q) {
     auto pieces = fmt.render_pieces(q.msgs, q.tools, q.thinking, q.effort);
@@ -196,7 +213,6 @@ void take_prefill(Request& q) {
 void unescape_messages(std::vector<Message>& msgs) {
     for (Message& m : msgs) {
         if (m.content.contains('\x1f')) m.content = unescape_image_marks(m.content);
-        if (m.reasoning.contains('\x1f')) m.reasoning = unescape_image_marks(m.reasoning);
     }
 }
 

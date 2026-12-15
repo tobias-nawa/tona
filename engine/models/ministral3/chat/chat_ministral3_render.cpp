@@ -12,17 +12,17 @@ namespace {
 constexpr std::string_view kToolCallsTag = "[TOOL_CALLS]";
 constexpr std::string_view kArgsTag = "[ARGS]";
 
-void push(std::vector<ChatPiece>& out, std::string text, bool content) {
-    if (!text.empty()) out.push_back({std::move(text), content});
+void push(std::vector<ChatPiece>& out, std::string text, bool content, bool allow_images = false) {
+    if (!text.empty()) out.push_back({std::move(text), content, -1, allow_images});
 }
 
 void render_assistant(std::vector<ChatPiece>& out, const Message& m) {
-    push(out, m.content, true);
+    push(out, m.content, true, true);
     for (const ToolCall& tc : m.calls) {
         push(out, std::string(kToolCallsTag), false);
-        push(out, tc.name, true);
+        push(out, tc.name, true, false);
         push(out, std::string(kArgsTag), false);
-        push(out, tc.args.is_null() ? "{}" : to_pyjson(tc.args), true);
+        push(out, tc.args.is_null() ? "{}" : to_pyjson(tc.args), true, false);
     }
     push(out, "</s>", false);
 }
@@ -57,26 +57,26 @@ std::vector<ChatPiece> Mistral3Format::render_pieces(const std::vector<Message>&
     size_t i = 0;
     if (!msgs.empty() && msgs[0].role == "system") {
         push(out, "[SYSTEM_PROMPT]", false);
-        push(out, msgs[0].content, true);
+        push(out, msgs[0].content, true, true);
         push(out, "[/SYSTEM_PROMPT]", false);
         i = 1;
     }
     if (!tools.is_null() && tools.is_array() && !tools.empty()) {
         push(out, "[AVAILABLE_TOOLS]", false);
-        push(out, to_pyjson(tools), true);
+        push(out, to_pyjson(tools), true, false);
         push(out, "[/AVAILABLE_TOOLS]", false);
     }
     for (; i < msgs.size(); ++i) {
         const Message& m = msgs[i];
         if (m.role == "user") {
             push(out, "[INST]", false);
-            push(out, m.content, true);
+            push(out, m.content, true, true);
             push(out, "[/INST]", false);
         } else if (m.role == "assistant") {
             render_assistant(out, m);
         } else if (m.role == "tool") {
             push(out, "[TOOL_RESULTS]", false);
-            push(out, m.content, true);
+            push(out, m.content, true, true);
             push(out, "[/TOOL_RESULTS]", false);
         }
     }

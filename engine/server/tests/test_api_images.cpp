@@ -268,6 +268,130 @@ void test_repeated_mark_amplification_blocked() {
     EXPECT(raw_imgs == 1);
 }
 
+void verify_single_image_between(const std::vector<tona::server::ChatPiece>& pieces, std::string_view before_tag,
+                                 std::string_view after_tag) {
+    int images = 0;
+    size_t img_idx = 0;
+    for (size_t i = 0; i < pieces.size(); i++) {
+        if (pieces[i].image >= 0) {
+            images++;
+            img_idx = i;
+            EXPECT(pieces[i].image == 0 && pieces[i].text.empty() && pieces[i].content && pieces[i].allow_images);
+        }
+    }
+    EXPECT(images == 1);
+    std::string prefix, suffix;
+    for (size_t i = 0; i < img_idx; i++) prefix += pieces[i].text;
+    for (size_t i = img_idx + 1; i < pieces.size(); i++) suffix += pieces[i].text;
+    EXPECT(prefix.ends_with(before_tag));
+    EXPECT(suffix.starts_with(after_tag));
+}
+
+void test_tool_marks_openai_all_families() {
+    const std::string mark = tona::server::image_mark(0);
+    const std::string doubled = std::string("\x1f\x1f") + "0\x1f\x1f";
+    const std::string payload = "lit_" + mark + "_" + doubled;
+    const json tools = json::array(
+        {{{"type", "function"},
+          {"function",
+           {{"name", "fn_" + payload},
+            {"description", "desc_" + payload},
+            {"parameters",
+             {{"type", "object"},
+              {"properties", {{"arg_" + payload, {{"type", "string"}, {"description", "pdesc_" + payload}}}}}}}}}}});
+    const json call_args = {{"arg_" + payload, "val_" + payload}};
+    const json body = {
+        {"tools", tools},
+        {"messages",
+         {{{"role", "system"}, {"content", "sys_" + payload}},
+          {{"role", "user"}, {"content", "first_" + payload}},
+          {{"role", "assistant"},
+           {"content", "asst_" + payload},
+           {"reasoning_content", "think_" + payload},
+           {"tool_calls", json::array({{{"id", "c1"},
+                                        {"type", "function"},
+                                        {"function", {{"name", "fn_" + payload}, {"arguments", call_args.dump()}}}}})}},
+          {{"role", "tool"}, {"tool_call_id", "c1"}, {"content", "res_" + payload}},
+          {{"role", "user"},
+           {"content", json::array({{{"type", "text"}, {"text", "before_img_"}},
+                                    openai_image("data:image/png;base64," + png_b64()),
+                                    {{"type", "text"}, {"text", "_after_img"}}})}}}}};
+
+    const Request q = tona::server::from_openai(body, true);
+    EXPECT(q.images.size() == 1);
+    const std::string json_payload = tona::server::to_compact_json(json(payload), false);
+    const std::string json_inner = json_payload.substr(1, json_payload.size() - 2);
+    for (const tona::ChatFamily fam :
+         {tona::ChatFamily::Qwen3Coder, tona::ChatFamily::Qwen4, tona::ChatFamily::Nemotron, tona::ChatFamily::Mistral3,
+          tona::ChatFamily::Kolibri, tona::ChatFamily::Inkling}) {
+        const auto pieces = tona::server::request_pieces(tona::server::chat_format(fam), q);
+        verify_single_image_between(pieces, "before_img_", "_after_img");
+        std::string all;
+        for (const auto& p : pieces) all += p.text;
+        EXPECT(all.contains("sys_" + payload) && all.contains("fn_" + payload) && all.contains("res_" + payload));
+        const bool json_args =
+            fam == tona::ChatFamily::Mistral3 || fam == tona::ChatFamily::Kolibri || fam == tona::ChatFamily::Inkling;
+        const std::string& exp_payload = json_args ? json_inner : payload;
+        EXPECT(all.contains("arg_" + exp_payload) && all.contains("val_" + exp_payload));
+        if (fam == tona::ChatFamily::Qwen3Coder || fam == tona::ChatFamily::Qwen4 || fam == tona::ChatFamily::Inkling)
+            EXPECT(all.contains("think_" + payload));
+    }
+    const auto gd_pieces = tona::server::request_pieces(tona::server::chat_format(tona::ChatFamily::GraniteDocling), q);
+    verify_single_image_between(gd_pieces, "before_img_", "_after_img");
+}
+
+void test_tool_marks_kolibri_and_anthropic() {
+    const std::string mark = tona::server::image_mark(0);
+    const std::string payload = "lit_" + mark + "_" + std::string("\x1f\x1f") + "0\x1f\x1f";
+    // Kolibri split_think: embedded <think>...</think> inside assistant content unescapes properly without hijacking.
+    const json kol_body = {
+        {"messages",
+         {{{"role", "user"}, {"content", "hi"}},
+          {{"role", "user"},
+           {"content", json::array({{{"type", "text"}, {"text", "kol_pre_"}},
+                                    openai_image("data:image/png;base64," + png_b64()),
+                                    {{"type", "text"}, {"text", "_kol_post"}}})}},
+          {{"role", "assistant"},
+           {"content", "<think>\nembed_" + payload + "\n</think>\nreply_" + payload},
+           {"tool_calls",
+            json::array(
+                {{{"id", "k1"}, {"type", "function"}, {"function", {{"name", "noop"}, {"arguments", "{}"}}}}})}}}}};
+    const Request kol_q = tona::server::from_openai(kol_body, true);
+    const auto kol_pieces = tona::server::request_pieces(tona::server::chat_format(tona::ChatFamily::Kolibri), kol_q);
+    verify_single_image_between(kol_pieces, "kol_pre_", "_kol_post");
+    std::string kol_all;
+    for (const auto& p : kol_pieces) kol_all += p.text;
+    EXPECT(kol_all.contains("embed_" + payload) && kol_all.contains("reply_" + payload));
+
+    // Anthropic tool_use + thinking + tools with literal "\x1f0\x1f" and "\x1f\x1f" preserve bytes verbatim.
+    const json call_args = {{"arg_" + payload, "val_" + payload}};
+    const json ant_body = {
+        {"max_tokens", 64},
+        {"system", "sys_" + payload},
+        {"tools",
+         json::array({{{"name", "fn_" + payload},
+                       {"description", "desc_" + payload},
+                       {"input_schema", {{"type", "object"}, {"properties", {{"k", {{"type", "string"}}}}}}}}})},
+        {"messages",
+         {{{"role", "user"}, {"content", "u1_" + payload}},
+          {{"role", "assistant"},
+           {"content",
+            json::array({{{"type", "thinking"}, {"thinking", "th_" + payload}},
+                         {{"type", "tool_use"}, {"id", "t1"}, {"name", "fn_" + payload}, {"input", call_args}}})}},
+          {{"role", "user"},
+           {"content", json::array({{{"type", "tool_result"}, {"tool_use_id", "t1"}, {"content", "tr_" + payload}},
+                                    {{"type", "text"}, {"text", "ant_pre_"}},
+                                    anthropic_image(png_b64()),
+                                    {{"type", "text"}, {"text", "_ant_post"}}})}}}}};
+    const Request ant_q = tona::server::from_anthropic(ant_body, true);
+    const auto ant_pieces = tona::server::request_pieces(fmt(), ant_q);
+    verify_single_image_between(ant_pieces, "ant_pre_", "_ant_post");
+    std::string ant_all;
+    for (const auto& p : ant_pieces) ant_all += p.text;
+    EXPECT(ant_all.contains("th_" + payload) && ant_all.contains("fn_" + payload) &&
+           ant_all.contains("val_" + payload));
+}
+
 }  // namespace
 
 int main() {
@@ -280,5 +404,7 @@ int main() {
         test_literal_mark_escaping_openai();
         test_literal_mark_escaping_anthropic();
         test_repeated_mark_amplification_blocked();
+        test_tool_marks_openai_all_families();
+        test_tool_marks_kolibri_and_anthropic();
     });
 }

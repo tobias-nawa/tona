@@ -473,7 +473,8 @@ void test_queued_coding_sse_keeps_foreground_guard_and_checks_tok() {
 
 namespace tona::server::tests {
 void test_graceful_shutdown_cancels_active_idle_job();
-}
+void test_lookback_compaction_image_mark_isolation();
+}  // namespace tona::server::tests
 
 int main() {
     try {
@@ -488,6 +489,7 @@ int main() {
         test_rewrite_tenant_and_session_isolation();
         test_queued_coding_sse_keeps_foreground_guard_and_checks_tok();
         tona::server::tests::test_graceful_shutdown_cancels_active_idle_job();
+        tona::server::tests::test_lookback_compaction_image_mark_isolation();
         std::puts("test_context_hook: all checks passed");
         return 0;
     } catch (const std::exception& e) {

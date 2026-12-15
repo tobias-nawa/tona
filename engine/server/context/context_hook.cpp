@@ -10,6 +10,7 @@
 #include "context/ledger.h"
 #include "context/persist.h"
 #include "context/summary.h"
+#include "server/api_internal.h"
 #include "server/http_util.h"
 #include "server/request_options.h"
 #include "server/schema/json_schema.h"
@@ -85,6 +86,47 @@ std::shared_ptr<context::PersistStore> make_persist_store(const ContextSettings&
     cfg.enabled = true;
     if (!s.cache_dir.empty()) cfg.dir = s.cache_dir;
     return std::make_shared<context::PersistStore>(std::move(cfg));
+}
+
+struct MultimodalView {
+    std::vector<Message> clean;
+    const std::vector<Message>* orig = nullptr;
+    bool active = false;
+    const std::vector<Message>& msgs() const { return active ? clean : *orig; }
+};
+
+// Unescapes literal "\x1f\x1f" -> "\x1f" and replaces active image marks with "[image]" for plain-text SessionStore.
+MultimodalView prepare_context_view(const Request& q) {
+    if (q.images.empty()) return {{}, &q.msgs, false};
+    std::vector<bool> used(std::min(q.images.size(), kMaxRequestImages), false);
+    MultimodalView mv{q.msgs, &q.msgs, true};
+    for (Message& m : mv.clean) {
+        if (m.content.contains('\x1f')) m.content = strip_image_marks(m.content, used, "[image]");
+    }
+    return mv;
+}
+
+size_t compaction_cut(const context::Snapshot& snap, const context::Compacted& c, const std::vector<Message>& clean) {
+    if (c.fresh) return c.frozen.cut;
+    if (snap.frozen.valid() && snap.frozen.cut <= clean.size()) return snap.frozen.cut;
+    if (!c.recalled.keys.empty()) return context::body_start(clean);
+    return 0;
+}
+
+// Restores multimodal marks on verbatim messages and escapes literal "\x1f" in synthetic or rewritten messages.
+void restore_multimodal_messages(const std::vector<Message>& orig, const MultimodalView& mv,
+                                 const context::Snapshot& snap, context::Compacted& c) {
+    if (!mv.active) return;
+    const size_t cut = std::min(compaction_cut(snap, c, mv.clean), mv.clean.size());
+    const size_t body = context::body_start(mv.clean);
+    const size_t tail_len = mv.clean.size() - cut;
+    const size_t tail_begin = c.msgs.size() >= tail_len ? c.msgs.size() - tail_len : c.msgs.size();
+    for (size_t i = 0; i < c.msgs.size(); i++) {
+        const size_t qi = i >= tail_begin ? cut + (i - tail_begin) : i;
+        const bool verbatim = (i >= tail_begin || i < body) && qi < orig.size() &&
+                              c.msgs[i].role == mv.clean[qi].role && c.msgs[i].content == mv.clean[qi].content;
+        c.msgs[i].content = verbatim ? orig[qi].content : escape_image_marks(c.msgs[i].content);
+    }
 }
 
 }  // namespace
@@ -281,9 +323,11 @@ void ContextHook::rewrite(const ModelSlot& slot, Request& q, const context::Sess
             ? 0
             : context::reserved_output_budget(q.thinking, q.think_budget, q.effort, q.max_tokens, params.n_ctx);
 
+    const MultimodalView mv = prepare_context_view(q);
+    const std::vector<Message>& view = mv.msgs();
     const size_t overhead = count(q.tools.dump()) + 64;
-    const context::Snapshot snap = store_.observe(q.msgs, count, scope);
-    context::Compacted c = context::compact(snap, q.msgs, overhead, params, count);
+    const context::Snapshot snap = store_.observe(view, count, scope);
+    context::Compacted c = context::compact(snap, view, overhead, params, count);
     if (c.recall_changed && !c.fresh &&
         store_.set_recalled(snap.id, c.recalled, snap.hashes.size(),
                             context::prefix_hash(snap.hashes, snap.hashes.size()))) {
@@ -298,6 +342,7 @@ void ContextHook::rewrite(const ModelSlot& slot, Request& q, const context::Sess
     }
     if (c.masked_tools > 0) masked_tools_ += static_cast<int64_t>(c.masked_tools);
     if (!c.rewritten) return;
+    restore_multimodal_messages(q.msgs, mv, snap, c);
     rewritten_++;
     q.msgs = std::move(c.msgs);
 }
