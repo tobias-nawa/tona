@@ -37,6 +37,7 @@ Q4PrefillEngine::Q4PrefillEngine(const Qwen4ExpModel& model, const Q4Weights& w,
     : model_(model), w_(w), h_(model.hp()), chunk_size_(chunk_size), ring_plan_(ring_plan) {
     (void)st;
     q4_check_ple_shapes(h_);
+    q4_check_qsa_shapes(h_);
     if (w_.has_mtp_weights()) q4_check_mtp_shapes(h_);
     kern::upload_quant_tables();
     flash_tc_ = (env::integer("TONA_CUDA_FLASH_TC", 1) != 0);
@@ -321,8 +322,8 @@ void Q4PrefillEngine::run_qsa_sparse_attn(Q4SeqState& seq, const DevQsa& qsa, ui
                               static_cast<int>(h_.rope_dims),
                               w_.rope_mscale(),
                               h_.rms_eps};
-        kern::k_qsa_idx_q_prep<<<dim3(h_.idx_heads, n_tok), std::max<int>(128, static_cast<int>(h_.idx_dim)), 0, st>>>(
-            iqa);
+        kern::k_qsa_idx_q_prep<<<dim3(h_.idx_heads, n_tok), kern::q4_qsa_idx_threads(static_cast<int>(h_.idx_dim)), 0,
+                                 st>>>(iqa);
         const int n_pool_max = static_cast<int>((pos0 + n_tok) / h_.idx_block);
         kern::QsaScoreArgs sa{m_.idx_q,
                               seq.idx_pool[qsa_idx].as<float>(),

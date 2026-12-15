@@ -10,6 +10,7 @@
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
 #include "backends/cuda/models/nemotron_h/nh_prefill.h"
+#include "backends/cuda/token_check.h"
 #include "base/env.h"
 
 namespace tona::cuda {
@@ -294,6 +295,7 @@ void NhPrefillEngine::tap_features(const NhPrefillTaps& t, uint32_t l, int nt, i
 
 void NhPrefillEngine::run(const NhPrefillRunReq& req, cudaStream_t st) {
     if (req.n <= 0) return;
+    check_token_ids(req.tokens, req.n, h_.vocab, "CUDA nemotron_h prefill");
     if (borrow_ && req.offload && w_.borrow_layers() > 0) req.offload->evict_tail_layers(w_.borrow_layers());
     if (req.nll) req.nll->assign(req.n > 1 ? req.n - 1 : 0, 0.0f);
     const int d = static_cast<int>(h_.d);

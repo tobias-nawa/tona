@@ -64,29 +64,33 @@ struct QsaIdxUpdateArgs {
     int ring_cap = 0;
 };
 
-// Sequential raw indexer key ring update + block pooling + RMSNorm + RoPE (1 block of 128 threads, bit-exact).
+// Sequential raw indexer key ring update + block pooling + RMSNorm + RoPE (1 warp-aligned block <= 256 threads).
 static __global__ void k_qsa_idx_update(QsaIdxUpdateArgs a) {
     const int tid = threadIdx.x;
-    if (tid >= a.idim) return;
-    __shared__ float s_x[256];
+    const bool active = (tid < a.idim);
+    __shared__ float s_x[kQ4QsaIdxMaxDim];
     const int pos0 = a.step->pos;
     const int nb = a.step->nb;
     const int cap = q4_idx_effective_cap(a.blk, a.ring_cap);
     for (int b = 0; b < nb; ++b) {
         const int pos = pos0 + b;
-        a.raw_ring[static_cast<int64_t>(pos % cap) * a.idim + tid] = a.raw_in[static_cast<int64_t>(b) * a.idim + tid];
+        if (active)
+            a.raw_ring[static_cast<int64_t>(pos % cap) * a.idim + tid] =
+                a.raw_in[static_cast<int64_t>(b) * a.idim + tid];
         __syncthreads();
         if ((pos + 1) % a.blk == 0) {
             const int b0 = pos + 1 - a.blk;
-            float avg = 0.0f;
-            for (int m = 0; m < a.blk; ++m) avg += a.raw_ring[static_cast<int64_t>((b0 + m) % cap) * a.idim + tid];
-            s_x[tid] = avg / static_cast<float>(a.blk);
+            if (active) {
+                float avg = 0.0f;
+                for (int m = 0; m < a.blk; ++m) avg += a.raw_ring[static_cast<int64_t>((b0 + m) % cap) * a.idim + tid];
+                s_x[tid] = avg / static_cast<float>(a.blk);
+            }
             __syncthreads();
             const float inv = q4_blk_rms_inv(s_x, a.idim, a.eps);
-            s_x[tid] = s_x[tid] * inv * (a.k_norm ? a.k_norm[tid] : 1.0f);
+            if (active) s_x[tid] = s_x[tid] * inv * (a.k_norm ? a.k_norm[tid] : 1.0f);
             __syncthreads();
             q4_rope_vec(s_x, a.inv_freq, a.rope_dims, b0, a.mscale);
-            a.pool[static_cast<int64_t>(b0 / a.blk) * a.idim + tid] = s_x[tid];
+            if (active) a.pool[static_cast<int64_t>(b0 / a.blk) * a.idim + tid] = s_x[tid];
             __syncthreads();
         }
     }
@@ -104,21 +108,21 @@ struct QsaIdxQArgs {
     float eps;
 };
 
-// RMSNorm + RoPE on indexer Q heads in-place. Grid: (idx_heads, nb), block = 128.
+// RMSNorm + RoPE on indexer Q heads in-place. Grid: (idx_heads, nb), block = q4_qsa_idx_threads(idim).
 static __global__ void k_qsa_idx_q_prep(QsaIdxQArgs a) {
     const int hh = blockIdx.x;
     const int b = blockIdx.y;
     const int tid = threadIdx.x;
-    if (tid >= a.idim) return;
+    const bool active = (tid < a.idim);
     float* qh = a.idx_q + (static_cast<int64_t>(b) * a.idx_heads + hh) * a.idim;
-    __shared__ float s_x[256];
-    s_x[tid] = qh[tid];
+    __shared__ float s_x[kQ4QsaIdxMaxDim];
+    if (active) s_x[tid] = qh[tid];
     __syncthreads();
     const float inv = q4_blk_rms_inv(s_x, a.idim, a.eps);
-    s_x[tid] = s_x[tid] * inv * (a.q_norm ? a.q_norm[tid] : 1.0f);
+    if (active) s_x[tid] = s_x[tid] * inv * (a.q_norm ? a.q_norm[tid] : 1.0f);
     __syncthreads();
     q4_rope_vec(s_x, a.inv_freq, a.rope_dims, a.step->pos + b, a.mscale);
-    qh[tid] = s_x[tid];
+    if (active) qh[tid] = s_x[tid];
 }
 
 struct QsaScoreArgs {

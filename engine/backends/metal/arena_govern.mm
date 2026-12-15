@@ -309,14 +309,18 @@ void Arena::free_block(size_t k) {
             if (in(pin_at_[i])) {
                 const auto [l, e] = pins_[i];
                 slot_[(size_t)l * experts_ + e] = -1;
-                point(l, e, staging_, nullptr);
+                if (!pin_ok_.empty()) pin_ok_[i] = 0;
+                clear_tab(l, e);
             }
     } else {
-        for (size_t i = 0; i < coff_.size(); i++)
-            if (in(coff_[i])) {
+        for (size_t i = 0; i < lru_cache_.coff.size(); i++)
+            if (in(lru_cache_.coff[i])) {
                 const auto l = (uint32_t)(i / lru_);
-                if (cexp_[i] >= 0) cof_[(size_t)l * experts_ + cexp_[i]] = -1, point(l, cexp_[i], staging_, nullptr);
-                cexp_[i] = -2;
+                if (lru_cache_.cexp[i] >= 0) {
+                    lru_cache_.cof[(size_t)l * experts_ + lru_cache_.cexp[i]] = -1;
+                    clear_tab(l, lru_cache_.cexp[i]);
+                }
+                lru_cache_.cexp[i] = -2;
             }
     }
     residency(b.buf, false);
@@ -333,8 +337,8 @@ bool Arena::read_block(size_t k) {
     residency(b.buf, true);
     const auto in = [&](uint64_t at) { return at >= b.at && at < b.at + b.bytes; };
     if (b.at >= cache_at_) {
-        for (size_t i = 0; i < coff_.size(); i++)
-            if (in(coff_[i])) cexp_[i] = -1, ctick_[i] = 0;
+        for (size_t i = 0; i < lru_cache_.coff.size(); i++)
+            if (in(lru_cache_.coff[i])) lru_cache_.cexp[i] = -1, lru_cache_.ctick[i] = 0;
         return true;
     }
     try {
@@ -351,15 +355,21 @@ void Arena::read_pins(size_t k) {
     const ArenaBlock& b = blocks_[k];
     const auto in = [&](uint64_t at) { return at >= b.at && at < b.at + b.bytes; };
     Jobs jobs;
+    std::vector<size_t> loaded;
     for (size_t i = 0; i < pins_.size(); i++) {
         if (!in(pin_at_[i])) continue;
         const auto [l, e] = pins_[i];
-        if (int16_t& c = cof_[(size_t)l * experts_ + e]; c >= 0) cexp_[(size_t)l * lru_ + c] = -1, c = -1;
-        slot_[(size_t)l * experts_ + e] = (int64_t)pin_at_[i];
-        point(l, e, pin_at_[i], &jobs);
-        if (!pin_ok_.empty()) pin_ok_[i] = 1;
+        lru_cache_.evict_expert(l, e);
+        queue_reads(l, e, pin_at_[i], jobs);
+        loaded.push_back(i);
     }
     read_pieces(jobs);
+    for (size_t i : loaded) {
+        const auto [l, e] = pins_[i];
+        slot_[(size_t)l * experts_ + e] = (int64_t)pin_at_[i];
+        point(l, e, pin_at_[i], nullptr);
+        if (!pin_ok_.empty()) pin_ok_[i] = 1;
+    }
 }
 
 void Arena::residency(id<MTLBuffer> b, bool add) {

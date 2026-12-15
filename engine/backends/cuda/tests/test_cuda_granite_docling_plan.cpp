@@ -11,6 +11,7 @@
 #include "backends/cuda/models/granite_docling/plan.h"
 #include "backends/cuda/models/ministral3/shape_check.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
+#include "backends/cuda/token_check.h"
 #include "models/granite_docling/granite_docling.h"
 #include "models/granite_docling/hparams.h"
 #include "testing/test_support.h"
@@ -331,6 +332,46 @@ void test_cuda_shape_validation() {
     EXPECT(throws_runtime([&] { tona::cuda::q4_check_ple_shapes(q4); }));
 }
 
+void test_q4_qsa_and_token_validation() {
+    tona::Hparams q4{};
+    q4.idx_dim = 128, q4.rope_dims = 64;
+    tona::cuda::q4_check_qsa_shapes(q4);
+    q4.idx_dim = 256, q4.rope_dims = 256;
+    tona::cuda::q4_check_qsa_shapes(q4);
+    q4.idx_dim = 0, q4.rope_dims = 0;
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_qsa_shapes(q4); }));
+    q4.idx_dim = 257, q4.rope_dims = 64;
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_qsa_shapes(q4); }));
+    q4.idx_dim = 64, q4.rope_dims = 128;
+    EXPECT(throws_runtime([&] { tona::cuda::q4_check_qsa_shapes(q4); }));
+
+    for (int idim = 1; idim <= 256; ++idim) {
+        const int t = tona::cuda::kern::q4_qsa_idx_threads(idim);
+        EXPECT(t >= idim);
+        EXPECT(t >= 32);
+        EXPECT(t <= 256);
+        EXPECT((t % 32) == 0);
+    }
+    EXPECT(tona::cuda::kern::q4_qsa_idx_threads(48) == 64);
+    EXPECT(tona::cuda::kern::q4_qsa_idx_threads(128) == 128);
+    EXPECT(tona::cuda::kern::q4_qsa_idx_threads(129) == 160);
+    EXPECT(tona::cuda::kern::q4_qsa_idx_threads(0) == 32);
+    EXPECT(tona::cuda::kern::q4_qsa_idx_threads(512) == 256);
+
+    const int32_t ok_toks[3] = {0, 42, 99};
+    tona::cuda::check_token_ids(ok_toks, 3, 100, "test");
+    tona::cuda::check_token_ids(nullptr, 0, 100, "test");
+    tona::cuda::check_token_id(99, 100, "test");
+    EXPECT(throws_runtime([&] { tona::cuda::check_token_ids(nullptr, 1, 100, "test"); }));
+    const int32_t neg_tok[2] = {1, -1};
+    EXPECT(throws_runtime([&] { tona::cuda::check_token_ids(neg_tok, 2, 100, "test"); }));
+    const int32_t hi_tok[2] = {1, 100};
+    EXPECT(throws_runtime([&] { tona::cuda::check_token_ids(hi_tok, 2, 100, "test"); }));
+    EXPECT(throws_runtime([&] { tona::cuda::check_token_id(-1, 100, "test"); }));
+    EXPECT(throws_runtime([&] { tona::cuda::check_token_id(100, 100, "test"); }));
+    EXPECT(throws_runtime([&] { tona::cuda::check_token_id(0, 0, "test"); }));
+}
+
 }  // namespace
 
 int main() {
@@ -340,5 +381,6 @@ int main() {
         test_vram_planning_8gb_16gb_24gb();
         test_synthetic_model_weight_sizing();
         test_cuda_shape_validation();
+        test_q4_qsa_and_token_validation();
     });
 }

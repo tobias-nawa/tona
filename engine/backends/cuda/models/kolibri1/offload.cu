@@ -10,6 +10,25 @@
 
 namespace tona::cuda::kolibri {
 
+namespace {
+
+void choose_kolibri_fills(const LruCache& cache, int fill_k, const std::vector<int>& cpu_exps,
+                          std::vector<uint8_t>& pinned_mask, LayerWorkPlan& plan) {
+    std::vector<uint8_t> taken(static_cast<size_t>(cache.n_slots()), 0);
+    for (int e : cpu_exps) {
+        if (static_cast<int>(plan.fill_exps.size()) >= fill_k) break;
+        const int victim = cache.pick_victim(pinned_mask, &taken);
+        if (victim < 0) break;
+        taken[victim] = 1;
+        const int old_e = cache.slot_expert(victim);
+        if (old_e >= 0) pinned_mask[old_e] = 1;
+        plan.fill_exps.push_back(e);
+        plan.fill_slots.push_back(victim);
+    }
+}
+
+}  // namespace
+
 KolibriOffload::KolibriOffload(const KolibriWeights& w, const Kolibri1Hparams& h) : w_(w), h_(h) {
     fill_k_ = static_cast<int>(std::clamp<int64_t>(env::integer("TONA_CUDA_FILL_K", 2), 0, 8));
     work_cap_ = static_cast<size_t>(backend::BMAX) * h_.n_expert_used;
@@ -108,15 +127,7 @@ void KolibriOffload::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStr
             }
         }
     }
-    for (int e : plan.cpu_exps) {
-        if (static_cast<int>(plan.fill_exps.size()) >= fill_k_) break;
-        const int victim = cache.pick_victim(pinned_mask_);
-        if (victim < 0) break;
-        cache.install(victim, e);
-        pinned_mask_[e] = 1;
-        plan.fill_exps.push_back(e);
-        plan.fill_slots.push_back(victim);
-    }
+    choose_kolibri_fills(cache, fill_k_, plan.cpu_exps, pinned_mask_, plan);
     cuda_check(cudaStreamWaitEvent(compute_st, ev_fill_done_[ord], 0), "kolibri wait ev_fill");
     cuda_check(cudaMemcpyAsync(d_work_.as<int>(), h_work_.as<int>(), 3 * work_cap_ * sizeof(int),
                                cudaMemcpyHostToDevice, compute_st),
@@ -180,6 +191,7 @@ void KolibriOffload::schedule_fills(uint32_t l, const LayerWorkPlan& plan, cudaS
                                    he.down + static_cast<int64_t>(e) * he.down_eb, he.down_eb, cudaMemcpyHostToDevice,
                                    copy_stream_.get()),
                    "kolibri fill down");
+        caches_[ord].install(s, e);
         ++stats_.fills;
         stats_.upload_bytes += static_cast<double>(he.gate_eb + he.up_eb + he.down_eb);
     }
@@ -187,5 +199,10 @@ void KolibriOffload::schedule_fills(uint32_t l, const LayerWorkPlan& plan, cudaS
 }
 
 void KolibriOffload::sync_copies() { copy_stream_.sync(); }
+
+void KolibriOffload::reset_caches() {
+    (void)cudaStreamSynchronize(copy_stream_.get());
+    for (auto& c : caches_) c.invalidate_all();
+}
 
 }  // namespace tona::cuda::kolibri

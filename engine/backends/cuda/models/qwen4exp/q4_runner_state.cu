@@ -73,6 +73,7 @@ Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpMode
     if (h_.n_expert > 512) throw std::runtime_error("CUDA qwen4exp: n_expert > 512 is not supported");
     if (h_.head_dim > 256) throw std::runtime_error("CUDA qwen4exp: head_dim > 256 is not supported");
     q4_check_ple_shapes(h_);
+    q4_check_qsa_shapes(h_);
     kern::upload_quant_tables();
     ensure_quant_tables();
     use_graphs_ = (env::integer("TONA_CUDA_GRAPH", 1) != 0);
@@ -168,7 +169,7 @@ void Q4Runner::replay_recurrent(int slot_idx, int m) {
                                           static_cast<int>(h_.rope_dims),
                                           w_.rope_mscale(),
                                           h_.rms_eps};
-                kern::k_qsa_idx_update<<<1, std::max<int>(128, static_cast<int>(h_.idx_dim)), 0, st>>>(ua);
+                kern::k_qsa_idx_update<<<1, kern::q4_qsa_idx_threads(static_cast<int>(h_.idx_dim)), 0, st>>>(ua);
                 continue;
             }
             const uint32_t di = dn_idx_map_[l];

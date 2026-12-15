@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "backends/metal/arena_txn.h"
 #include "backends/metal/attn_slice.h"
 #include "backends/metal/kernels/params.h"
 #include "backends/metal/switches.h"
@@ -278,6 +279,92 @@ inline void test_mv_experts_params() {
     EXPECT(covered == off1 - off0);
 }
 
+inline tona::metal::ArenaLru make_test_arena_lru() {
+    tona::metal::ArenaLru cache;
+    cache.reset(2, 8, 2);
+    for (uint32_t l = 0; l < 2; ++l)
+        for (int s = 0; s < 2; ++s) cache.coff[(size_t)l * 2 + (size_t)s] = 1000ull + l * 100ull + (uint64_t)s * 10ull;
+    return cache;
+}
+
+inline void test_arena_txn_lru_rollback() {
+    using namespace tona::metal;
+    ArenaLru cache = make_test_arena_lru();
+    int ev0 = -1, ev1 = -1;
+    uint64_t at0 = 0, at1 = 0;
+    const int s0 = cache.stage_slot(0, 1, &ev0, &at0);
+    const int s1 = cache.stage_slot(0, 1, &ev1, &at1);
+    EXPECT(s0 == 0);
+    EXPECT(s1 == 1);
+    EXPECT(ev0 == -1);
+    EXPECT(ev1 == -1);
+    EXPECT(at0 == 1000ull);
+    EXPECT(at1 == 1010ull);
+    // Before commit, staged experts must not be visible as cache hits.
+    EXPECT(cache.lookup(0, 3) == -1);
+    EXPECT(cache.lookup(0, 5) == -1);
+    EXPECT(cache.cexp[0] == -1);
+    EXPECT(cache.cexp[1] == -1);
+    // Failed read_pieces() rolls back: slots become free and immediately reusable.
+    cache.rollback({{0, 3, s0, at0}, {0, 5, s1, at1}});
+    EXPECT(cache.lookup(0, 3) == -1);
+    EXPECT(cache.lookup(0, 5) == -1);
+    EXPECT(cache.ctick[0] == 0);
+    EXPECT(cache.ctick[1] == 0);
+}
+
+inline void test_arena_txn_lru_commit_and_evict_rollback() {
+    using namespace tona::metal;
+    ArenaLru cache = make_test_arena_lru();
+    int ev0 = -1, ev1 = -1;
+    uint64_t at0 = 0, at1 = 0;
+    const int c0 = cache.stage_slot(0, 2, &ev0, &at0);
+    const int c1 = cache.stage_slot(0, 2, &ev1, &at1);
+    cache.commit({{0, 3, c0, at0}, {0, 5, c1, at1}}, 2);
+    EXPECT(cache.lookup(0, 3) == 0);
+    EXPECT(cache.lookup(0, 5) == 1);
+    EXPECT(cache.cexp[0] == 3);
+    EXPECT(cache.cexp[1] == 5);
+
+    // Touch expert 3, then simulate failed prefetch of expert 7 displacing expert 5 (slot 1).
+    EXPECT(cache.touch(0, 3, 3) == 1000ull);
+    int evicted = -1;
+    uint64_t at2 = 0;
+    const int v = cache.stage_slot(0, 3, &evicted, &at2);
+    EXPECT(v == 1);
+    EXPECT(evicted == 5);
+    EXPECT(at2 == 1010ull);
+    EXPECT(cache.lookup(0, 5) == -1);
+    EXPECT(cache.lookup(0, 7) == -1);
+    EXPECT(cache.lookup(0, 3) == 0);
+    cache.rollback({{0, 7, v, at2}});
+    EXPECT(cache.lookup(0, 7) == -1);
+    EXPECT(cache.lookup(0, 5) == -1);
+    EXPECT(cache.lookup(0, 3) == 0);
+    EXPECT(cache.cexp[1] == -1);
+    EXPECT(cache.ctick[1] == 0);
+}
+
+inline void test_arena_abort_table_and_pin_commit() {
+    using namespace tona::metal;
+    constexpr uint32_t kLayers = 2, kExperts = 4;
+    std::vector<uint64_t> tab((size_t)kLayers * 3u * kExperts, 0x123456789abcdef0ull);
+    arena_zero_table(tab.data(), kLayers, kExperts);
+    for (uint64_t addr : tab) EXPECT(addr == 0u);
+    arena_zero_table(nullptr, kLayers, kExperts);
+
+    std::vector<uint8_t> pin_ok = {0, 0, 1, 0};
+    EXPECT(pin_ok[0] == 0);
+    EXPECT(pin_ok[1] == 0);
+    EXPECT(pin_ok[2] == 1);
+    EXPECT(pin_ok[3] == 0);
+    arena_commit_pins(pin_ok, {0, 3, -1, 99});
+    EXPECT(pin_ok[0] == 1);
+    EXPECT(pin_ok[1] == 0);
+    EXPECT(pin_ok[2] == 1);
+    EXPECT(pin_ok[3] == 1);
+}
+
 inline void run_all() {
     test_attn_gparts_boundaries();
     test_ink_attn_max_parts_boundaries();
@@ -285,6 +372,9 @@ inline void run_all() {
     test_ple_ring_rollback_matches_single_token();
     test_attn_slice_alignment_and_env();
     test_mv_experts_params();
+    test_arena_txn_lru_rollback();
+    test_arena_txn_lru_commit_and_evict_rollback();
+    test_arena_abort_table_and_pin_commit();
 }
 
 }  // namespace test_metal_params

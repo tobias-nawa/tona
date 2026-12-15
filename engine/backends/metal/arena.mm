@@ -330,9 +330,9 @@ uint64_t Arena::lay_out(size_t n) {
     for (size_t i = 0; i < n; i++) pin_at_[i] = next(span_[pins_[i].first]);
     cache_at_ = at;
     if (lru_ > 0) starts_.push_back(at);  // the cache in blocks of its own
-    coff_.assign((size_t)layers_ * lru_, 0);
+    lru_cache_.reset(layers_, experts_, lru_);
     for (int s = 0; s < lru_; s++)
-        for (uint32_t l = 0; l < layers_; l++) coff_[(size_t)l * lru_ + s] = next(span_[l]);
+        for (uint32_t l = 0; l < layers_; l++) lru_cache_.coff[(size_t)l * lru_ + s] = next(span_[l]);
     staging_ = at;
     size_ = staging_ + staging_bytes_;
     return size_;
@@ -388,6 +388,13 @@ uint64_t Arena::gpu(uint64_t at) {
     return b.buf.gpuAddress + (at - b.at);
 }
 
+void Arena::queue_reads(uint32_t l, int e, uint64_t at, Jobs& jobs) {
+    for (int k = 0; k < 3; k++) {
+        jobs.emplace_back(&piece(l, k, e), host(at));
+        at += mslot_[(size_t)l * 3 + k];
+    }
+}
+
 void Arena::point(uint32_t l, int e, uint64_t at, Jobs* jobs) {
     for (int k = 0; k < 3; k++) {
         const ExpertPiece& p = piece(l, k, e);
@@ -397,20 +404,27 @@ void Arena::point(uint32_t l, int e, uint64_t at, Jobs* jobs) {
     }
 }
 
-// Every resident expert of an allocated block read once; the others point at the first staging slot until a pass
-// reads them or their block comes
+void Arena::clear_tab(uint32_t l, int e) noexcept {
+    if (!tab_) return;
+    for (int k = 0; k < 3; k++) tab(l, k)[e] = 0;
+}
+
+// Every resident expert of an allocated block read once; cold entries stay null until read_cold() loads them
 void Arena::fill() {
     Jobs jobs;
     for (uint32_t l = 0; l < layers_; l++)
         for (uint32_t e = 0; e < experts_; e++) {
             int64_t& s = slot_[(size_t)l * experts_ + e];
             if (s >= 0 && !block((uint64_t)s).buf) s = -1;
-            point(l, (int)e, s >= 0 ? (uint64_t)s : staging_, s >= 0 ? &jobs : nullptr);
+            if (s >= 0) {
+                point(l, (int)e, (uint64_t)s, &jobs);
+            } else {
+                clear_tab(l, (int)e);
+            }
         }
-    cexp_.assign((size_t)layers_ * lru_, -1), ctick_.assign((size_t)layers_ * lru_, 0);
-    cof_.assign((size_t)layers_ * experts_, -1);
-    for (size_t i = 0; i < coff_.size(); i++)
-        if (!block(coff_[i]).buf) cexp_[i] = -2;
+    lru_cache_.clear_entries();
+    for (size_t i = 0; i < lru_cache_.coff.size(); i++)
+        if (!block(lru_cache_.coff[i]).buf) lru_cache_.cexp[i] = -2;
     const double t0 = now_s();
     read_pieces(jobs);
     std::fprintf(stderr, "Metal arena: resident experts read in %.1f s\n", now_s() - t0);

@@ -80,7 +80,13 @@ bool Arena::wake_block(size_t k) {
 void Arena::wake(uint32_t l, const int32_t* ids, int n) {
     if (!purge_) return;
     const double t0 = now_s();
+    struct PendingPin {
+        int e;
+        uint64_t at;
+        int32_t p;
+    };
     Jobs jobs;
+    std::vector<PendingPin> pending;
     std::unique_lock<std::mutex> hold(state_mu_);
     for (int i = 0; i < n; i++) {
         const int e = ids[i];
@@ -89,12 +95,24 @@ void Arena::wake(uint32_t l, const int32_t* ids, int n) {
         const int32_t p = pin_of_[(size_t)l * experts_ + e];
         if (s < 0 || p < 0) continue;
         if (!wake_block((size_t)(&block((uint64_t)s) - blocks_.data()))) continue;
-        if (!pin_ok_[p]) point(l, e, (uint64_t)s, &jobs), pin_ok_[p] = 1, stats_.refilled++;
+        const bool queued = std::any_of(pending.begin(), pending.end(), [&](const PendingPin& q) { return q.p == p; });
+        if (!pin_ok_[p] && !queued) {
+            queue_reads(l, e, (uint64_t)s, jobs);
+            pending.push_back({e, (uint64_t)s, p});
+        }
     }
     hold.unlock();
     for (const auto& [piece, dst] : jobs) refill_bytes_ += (int64_t)piece->bytes;
-    read_pieces(jobs);
+    if (!jobs.empty()) read_pieces(jobs);
     hold.lock();
+    std::vector<int32_t> refilled;
+    refilled.reserve(pending.size());
+    for (const PendingPin& pp : pending) {
+        point(l, pp.e, pp.at, nullptr);
+        refilled.push_back(pp.p);
+    }
+    arena_commit_pins(pin_ok_, refilled);
+    stats_.refilled += pending.size();
     stats_.wake_s += now_s() - t0;
 }
 
