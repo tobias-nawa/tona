@@ -5,6 +5,10 @@ const $ = (id) => document.getElementById(id);
 const activeModals = new Set();
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+export function isModalActive() {
+  return Boolean(document.querySelector("dialog[open]")) || activeModals.size > 0 || Boolean($("app")?.inert);
+}
+
 export function setModalActive(key, active) {
   if (active) {
     activeModals.add(key);
@@ -98,7 +102,7 @@ export function wireDialogs(deps) {
 
 export function wireGlobalKeys(view, newChat) {
   document.addEventListener("keydown", (ev) => {
-    if (ev.defaultPrevented || document.querySelector("dialog[open]") || activeModals.size > 0) {
+    if (ev.defaultPrevented || isModalActive()) {
       return;
     }
     if (ev.key === "Escape") {

@@ -4,6 +4,7 @@
 // per group; Enter opens the first one. The server answers from its index, so a hit is never older than the last save.
 import { api } from "./api.js";
 import { isApplePlatform } from "./chat-actions.js";
+import { isModalActive } from "./dialogs.js";
 import { onLocaleChange, t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
@@ -56,15 +57,13 @@ export class Search {
       btn?.setAttribute("aria-keyshortcuts", "Meta+K");
     }
     document.addEventListener("keydown", (ev) => {
+      if (ev.defaultPrevented || isModalActive()) {
+        return;
+      }
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
         ev.preventDefault();
         this.open();
-      } else if (
-        ev.key === "Escape" &&
-        this.active &&
-        $("app")?.dataset.section === "search" &&
-        !document.querySelector("dialog[open]")
-      ) {
+      } else if (ev.key === "Escape" && this.active && $("app")?.dataset.section === "search") {
         ev.preventDefault();
         this.close();
       }
@@ -230,6 +229,9 @@ export class Search {
   }
 
   keys(ev) {
+    if (ev.defaultPrevented || isModalActive()) {
+      return;
+    }
     if (ev.key === "Escape") {
       ev.preventDefault();
       this.close();
