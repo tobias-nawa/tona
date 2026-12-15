@@ -65,6 +65,23 @@ func (o *ods) finish() {
 	}
 }
 
+func (o *ods) startTable(v xml.StartElement) (bool, error) {
+	o.finish()
+	if len(o.res.Sheets) >= maxSheets {
+		o.res.Truncated = true
+		o.res.Warnings = append(o.res.Warnings, fmt.Sprintf("workbook exceeds %d sheet limit", maxSheets))
+		return true, nil
+	}
+	name, nameClipped := doc.Clip(attr(v, "name"))
+	o.res.Truncated = o.res.Truncated || nameClipped
+	if err := o.budget.Sheet(name); err != nil {
+		return false, err
+	}
+	o.name = name
+	o.cur = &builder{budget: o.budget}
+	return false, nil
+}
+
 func (o *ods) run() error {
 	var row []string
 	rowRepeat := 1
@@ -80,14 +97,10 @@ func (o *ods) run() error {
 		case xml.StartElement:
 			switch v.Name.Local {
 			case "table":
-				o.finish()
-				if len(o.res.Sheets) >= maxSheets {
-					o.res.Truncated = true
-					o.res.Warnings = append(o.res.Warnings, fmt.Sprintf("workbook exceeds %d sheet limit", maxSheets))
-					return nil
+				stop, err := o.startTable(v)
+				if err != nil || stop {
+					return err
 				}
-				o.name = attr(v, "name")
-				o.cur = &builder{budget: o.budget}
 			case "table-row":
 				row, rowRepeat, o.pad = row[:0], repeat(v, "number-rows-repeated"), 0
 			case "table-cell", "covered-table-cell":

@@ -27,10 +27,12 @@ func extractEPUB(ctx context.Context, data []byte) (*Result, error) {
 		return nil, err
 	}
 	if a.has("meta-inf/encryption.xml") {
-		if enc, eerr := a.readPart("meta-inf/encryption.xml"); eerr == nil {
-			if epubHasEncryptedContent(enc) {
-				return nil, ErrPasswordProtected
-			}
+		enc, eerr := a.readPart("meta-inf/encryption.xml")
+		if isHardZipErr(eerr) {
+			return nil, eerr
+		}
+		if eerr == nil && epubHasEncryptedContent(enc) {
+			return nil, ErrPasswordProtected
 		}
 	}
 	opfPath, err := findEPUBRootfile(a)

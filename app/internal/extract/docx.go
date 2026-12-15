@@ -27,7 +27,9 @@ func extractDOCX(data []byte) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	appendDOCXFootnotes(a, pages)
+	if err := appendDOCXFootnotes(a, pages); err != nil {
+		return nil, err
+	}
 	return &Result{
 		Category: CategoryOffice,
 		Mime:     MimeOf(".docx"),
@@ -35,9 +37,9 @@ func extractDOCX(data []byte) (*Result, error) {
 	}, nil
 }
 
-func appendDOCXFootnotes(a *safeArchive, pages []Page) {
+func appendDOCXFootnotes(a *safeArchive, pages []Page) error {
 	if len(pages) == 0 || !a.has("word/footnotes.xml") {
-		return
+		return nil
 	}
 	totalBytes := 0
 	for _, p := range pages {
@@ -45,20 +47,24 @@ func appendDOCXFootnotes(a *safeArchive, pages []Page) {
 	}
 	rem := maxExtractedText - totalBytes
 	if rem <= 0 {
-		return
+		return nil
 	}
 	fnBytes, err := a.readPart("word/footnotes.xml")
 	if err != nil {
-		return
+		if isHardZipErr(err) {
+			return err
+		}
+		return nil
 	}
 	fnText := parseDOCXFootnotes(fnBytes, rem)
 	if fnText == "" {
-		return
+		return nil
 	}
 	last := &pages[len(pages)-1]
 	lastMax := len(last.Text) + rem
 	combined := strings.TrimSpace(last.Text) + "\n\n## Footnotes\n\n" + fnText
 	last.Text = strings.TrimSpace(clipText(combined, lastMax))
+	return nil
 }
 
 type docxParser struct {

@@ -244,6 +244,8 @@
   display: none; flex: 1; min-width: 0; min-height: 0;
   position: relative; background: var(--sheet-bg); color: var(--ink);
 }
+.workspace-sheet.workspace-col { flex-direction: column; }
+.workspace-panes { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
 .workspace-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; }
 .list-page-inner {
   width: 100%; padding: var(--sp-8) 40px var(--sp-12);

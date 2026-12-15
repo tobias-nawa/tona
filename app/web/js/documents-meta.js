@@ -141,3 +141,84 @@ export function buildDocMoreRow(remaining, onMore) {
   li.append(btn);
   return li;
 }
+
+export function buildFolderTreeRow(child, opts) {
+  const { hasKids, isExp, isCurrent, onToggle, onOpen, onDrop } = opts;
+  const row = el("div", "doc-folder-row");
+  if (hasKids) {
+    const chev = el("button", "doc-chev-btn");
+    chev.type = "button";
+    chev.dataset.folderToggle = child.path;
+    chev.setAttribute("aria-expanded", String(isExp));
+    chev.setAttribute("aria-label", t(isExp ? "docs.collapse_folder" : "docs.expand_folder", { name: child.name }));
+    chev.append(svgIcon(CHEVRON_ICON, "ic ic-xs"));
+    chev.addEventListener("click", () => onToggle(child.path));
+    row.append(chev);
+  } else {
+    const spacer = el("span", "doc-chev-spacer");
+    spacer.setAttribute("aria-hidden", "true");
+    row.append(spacer);
+  }
+  const btn = el("button", "doc-tree-btn doc-folder-btn");
+  btn.type = "button";
+  btn.dataset.folderPath = child.path;
+  btn.setAttribute("aria-current", isCurrent ? "true" : "false");
+  btn.append(svgIcon(FOLDER_ICON), el("span", "doc-tree-name", child.name), el("span", "doc-tree-count", String(child.count)));
+  btn.addEventListener("click", () => onOpen(child.path));
+  row.addEventListener("dragover", (ev) => {
+    if (ev.dataTransfer?.types.includes("text/tona-doc-id")) { ev.preventDefault(); row.classList.add("is-drop-target"); }
+  });
+  row.addEventListener("dragleave", () => row.classList.remove("is-drop-target"));
+  row.addEventListener("drop", (ev) => {
+    ev.preventDefault();
+    row.classList.remove("is-drop-target");
+    const docId = ev.dataTransfer?.getData("text/tona-doc-id");
+    if (docId) onDrop(docId, child.path);
+  });
+  row.append(btn);
+  return row;
+}
+
+function buildDocRowMeta(d, amt, view, folder) {
+  const meta = el("div", "doc-row-meta");
+  const left = el("span", "doc-row-meta-left");
+  const parts = [];
+  if (d.folder && (view !== "folder" || d.folder !== folder)) parts.push(el("span", "doc-meta-folder", formatFolderLabel(d.folder)));
+  if (d.sender) parts.push(el("span", "", d.sender));
+  parts.forEach((node, idx) => {
+    if (idx > 0) left.append(el("span", "doc-meta-sep", "·"));
+    left.append(node);
+  });
+  meta.append(left);
+  const right = buildRowRightCue(d, amt);
+  if (right) meta.append(right);
+  return meta;
+}
+
+export function buildDocRow(d, opts) {
+  const { selectedId, view, folder, onOpen } = opts;
+  const li = el("li", "doc-row");
+  li.draggable = true;
+  li.tabIndex = 0;
+  li.setAttribute("role", "button");
+  li.dataset.docId = d.id;
+  li.setAttribute("aria-current", selectedId === d.id ? "true" : "false");
+  li.addEventListener("dragstart", (ev) => {
+    ev.dataTransfer?.setData("text/tona-doc-id", d.id);
+    li.classList.add("is-dragging");
+  });
+  li.addEventListener("dragend", () => li.classList.remove("is-dragging"));
+  li.addEventListener("click", () => onOpen(d.id));
+  li.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      onOpen(d.id);
+    }
+  });
+  const top = el("div", "doc-row-top");
+  top.append(el("span", "doc-row-title", d.title || d.orig_name));
+  const amt = d.amount ? `${d.amount} ${d.currency || ""}`.trim() : "";
+  top.append(el("span", "doc-row-right", amt || d.doc_date || ""));
+  li.append(top, buildDocRowMeta(d, amt, view, folder));
+  return li;
+}
