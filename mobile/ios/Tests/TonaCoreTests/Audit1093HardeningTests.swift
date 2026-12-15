@@ -403,7 +403,7 @@ final class Audit1093HardeningTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(chatVM.components(separatedBy: "apiError.statusCode == 403 || apiError.statusCode == 404").count - 1, 2)
 
         let workspaceVM = try String(contentsOf: root.appendingPathComponent("Sources/TonaApp/State/WorkspaceViewModel.swift"), encoding: .utf8)
-        XCTAssertTrue(workspaceVM.contains("offlineStore.evictNote(path: cleanPath, expectedStoreGeneration: storeGen)"))
+        XCTAssertTrue(workspaceVM.contains("offlineStore.evictNoteUnlessUnsaved(path: cleanPath, expectedStoreGeneration: storeGen)"))
         XCTAssertTrue(workspaceVM.contains("apiError.statusCode == 403 || apiError.statusCode == 404"))
 
         let shareVC = try String(contentsOf: root.appendingPathComponent("Sources/TonaShareExtension/ShareViewController.swift"), encoding: .utf8)

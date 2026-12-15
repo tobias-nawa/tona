@@ -44,7 +44,8 @@ final class AuditA26HardeningTests: XCTestCase {
         // Case A: Server rejects note.save during finishLocalMutation(); the text stays as a recoverable draft.
         let localRejectTransport = AuditA26SyncTransport(
             rejectNoteReason: "note cannot be saved here",
-            pullResponse: SyncPullResponse(cursor: 10)
+            // The first sync pulls a full snapshot (cursor 0); the server still lists the note, so it is not evicted.
+            pullResponse: SyncPullResponse(cursor: 10, notes: [note])
         )
         let engine = SyncEngine(store: store, transport: localRejectTransport, initialOffline: false)
         _ = try await engine.saveNoteIfCurrent(
@@ -287,7 +288,7 @@ final class AuditA26HardeningTests: XCTestCase {
             XCTAssertTrue(outbox.isEmpty)
         }
         let transport = AuditA26SyncTransport(
-            rejectNoteReason: "note is local-only", pullResponse: SyncPullResponse(cursor: 40)
+            rejectNoteReason: "note is local-only", pullResponse: SyncPullResponse(cursor: 40, notes: [note])
         )
         let engine = SyncEngine(store: store, transport: transport, initialOffline: false)
         try await store.cacheNotePage(note.asNotePage)
