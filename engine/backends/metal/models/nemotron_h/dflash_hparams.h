@@ -97,4 +97,12 @@ inline ref::LiLiCorrParams read_metal_lilicorr_params(const Gguf& g, int64_t d, 
     return p;
 }
 
+inline void validate_metal_lilicorr_dims(const ref::LiLiCorrParams& p, int64_t vocab) {
+    if (p.top_k <= 0 || p.top_k > LC_TOPK_MAX) throw std::runtime_error("Metal LiLiCorr: unsupported dimensions");
+    if (vocab <= 0 || vocab < p.top_k)
+        throw std::runtime_error("Metal LiLiCorr: vocabulary smaller than candidate_topk");
+    if (vocab > std::numeric_limits<int32_t>::max())
+        throw std::runtime_error("Metal LiLiCorr: vocabulary exceeds int32 token index limit");
+}
+
 }  // namespace tona::metal::nh

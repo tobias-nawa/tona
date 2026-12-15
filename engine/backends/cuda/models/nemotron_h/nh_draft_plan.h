@@ -15,12 +15,15 @@
 
 #include "backends/cuda/prefill_scratch.h"
 #include "gguf/gguf.h"
+#include "models/nemotron_h/ref/lilicorr.h"
 
 namespace tona::cuda {
 
 constexpr int kNhDraftHeadDim = 128;
 constexpr int kNhDraftMaxRows = 8;
 constexpr int kNhDraftMaxLayers = 256;
+constexpr int64_t kLilicorrMaxTopK = 16;   // lc_topk.h kMaxTopK
+constexpr int64_t kLilicorrMaxNodes = 64;  // lc_ops.h static node scratch limit
 // Static shared memory of k_dr_attn (draft_ops.h): red[32] (128 B) + part[8][32] float4 (4096 B) = 4224 B.
 constexpr size_t kNhDraftAttnStaticSmemBytes = size_t{32} * sizeof(float) + size_t{8} * 32 * 4 * sizeof(float);
 // Default per-block shared memory limit on all CUDA SMs without cudaFuncSetAttribute (CUDA C++ Programming Guide).
@@ -141,6 +144,21 @@ inline void validate_nh_drafter_hparams(const NhDrafterHparams& h) {
     validate_nh_drafter_dims(h);
     validate_nh_drafter_attn(h);
     (void)nh_drafter_max_q8_k(h.n_taps, static_cast<size_t>(h.d), static_cast<size_t>(h.ff), static_cast<size_t>(h.nh));
+}
+
+inline void check_lilicorr_model_dims(const ref::LiLiCorrParams& p) {
+    if (p.n_embd <= 0 || p.hidden <= 0 || p.factor_dim <= 0 || p.mlp_hidden <= 0 || p.layers < 0)
+        throw std::runtime_error("CUDA LiLiCorr: non-positive model dimension");
+    if (p.heads <= 0 || (p.hidden % p.heads) != 0) throw std::runtime_error("CUDA LiLiCorr: unsupported dimensions");
+}
+
+inline void check_lilicorr_dims(const ref::LiLiCorrParams& p, int64_t vocab) {
+    check_lilicorr_model_dims(p);
+    if (p.block_size < 2 || p.top_k <= 0 || p.top_k > kLilicorrMaxTopK || p.slots() > kLilicorrMaxNodes ||
+        p.nodes() > kLilicorrMaxNodes)
+        throw std::runtime_error("CUDA LiLiCorr: unsupported dimensions");
+    if (vocab <= 0 || vocab < p.top_k || vocab > std::numeric_limits<int32_t>::max())
+        throw std::runtime_error("CUDA LiLiCorr: vocabulary smaller than candidate_topk or out of range");
 }
 
 inline void validate_nh_drafter_mat(const TensorInfo& t, uint64_t want_k, uint64_t want_out_rows) {
