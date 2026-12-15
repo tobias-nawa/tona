@@ -83,6 +83,7 @@ void test_qwen4exp_shapes() {
     Hparams ok = base;
     ok.head_dim = 128;
     ok.idx_dim = 512;
+    ok.idx_top_k = ok.idx_block;
     ok.rope_dims = 128;
     ok.n_expert = 1024;
     check_qwen4exp_shapes(ok);
@@ -107,6 +108,8 @@ void test_qwen4exp_shapes() {
     bad([](Hparams& h) { h.idx_dim = 12; });
     bad([](Hparams& h) { h.idx_dim = 520; });
     bad([](Hparams& h) { h.idx_block = 0; });
+    bad([](Hparams& h) { h.idx_top_k = 0; });
+    bad([](Hparams& h) { h.idx_top_k = h.idx_block - 1; });
     bad([](Hparams& h) { h.rope_dims = 0; });
     bad([](Hparams& h) { h.rope_dims = 63; });
     bad([](Hparams& h) { h.rope_dims = 130; });
@@ -282,6 +285,7 @@ void test_kolibri1_shapes() {
 
     Kolibri1Hparams ok = base;
     ok.n_expert = 1024;
+    ok.pool_block = 2;
     check_shapes(ok);
 
     auto bad = [&](auto mut) { expect_bad(base, check_shapes, mut); };
@@ -299,6 +303,7 @@ void test_kolibri1_shapes() {
     bad([](Kolibri1Hparams& h) { h.n_expert_used = h.n_expert + 1; });
     bad([](Kolibri1Hparams& h) { h.window = 0; });
     bad([](Kolibri1Hparams& h) { h.pool_block = 0; });
+    bad([](Kolibri1Hparams& h) { h.pool_block = 1; });
 }
 
 void test_ministral3_shapes() {
