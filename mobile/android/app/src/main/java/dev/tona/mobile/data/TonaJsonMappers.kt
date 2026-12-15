@@ -77,10 +77,17 @@ internal object TonaJsonMappers {
         val untitled = resolveLocalizedString(R.string.untitled_chat, stringProvider, "Untitled chat")
         val title = LocalScopeFilters.safeChatTitle(root, root.str("title")).ifBlank { untitled }
         val rawUpdated = root.str("updated").ifBlank { root.str("updated_at") }
+        // Mirrors Go filterChatForPairedDevice: a compact summary after local content may carry it.
+        var seenLocal = false
         val msgs = (root["messages"] as? JsonArray).orEmpty().mapIndexedNotNull { idx, el ->
             val obj = el as? JsonObject ?: return@mapIndexedNotNull null
-            if (obj.isLocalScope()) return@mapIndexedNotNull null
+            if (obj.isLocalScope()) {
+                seenLocal = true
+                return@mapIndexedNotNull null
+            }
+            if (hasLocalAttachment(obj)) seenLocal = true
             val role = obj.str("role").ifBlank { "assistant" }
+            if (seenLocal && role.equals("compact", ignoreCase = true)) return@mapIndexedNotNull null
             val content = obj.str("content")
             val cites = (obj["citations"] as? JsonArray).orEmpty().mapNotNull { cEl ->
                 val c = cEl as? JsonObject ?: return@mapNotNull null
@@ -474,6 +481,9 @@ internal object TonaJsonMappers {
 
     private fun JsonObject.str(key: String): String =
         (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
+
+    private fun hasLocalAttachment(msg: JsonObject): Boolean =
+        (msg["attachments"] as? JsonArray).orEmpty().any { (it as? JsonObject)?.isLocalScope() == true }
 
     private fun JsonObject.isLocalScope(): Boolean =
         str("scope").equals("local", ignoreCase = true)
