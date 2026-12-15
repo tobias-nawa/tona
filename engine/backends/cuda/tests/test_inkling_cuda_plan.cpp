@@ -389,6 +389,43 @@ void test_ik_gemm_shape_ok() {
     expect(!ik_gemm_shape_ok(32, 1), "ik_gemm rejects k=32 and odd out_rows");
 }
 
+void test_ik_expert_dispatch_predicates() {
+    using tona::cuda::ik_down_act_mode;
+    using tona::cuda::ik_experts_use_gemm;
+    using tona::cuda::ik_gemm_supported;
+    using tona::cuda::ik_type_needs_q8;
+    using tona::cuda::IkExpertActMode;
+
+    // Float types (F32=0, F16=1, BF16=30) never use Q8 or fused int8-dequant GEMM.
+    for (uint32_t ft : {0u, 1u, 30u}) {
+        expect(!ik_type_needs_q8(ft), "float weight type does not need Q8");
+        expect(!ik_gemm_supported(ft), "float weight type is not ik_gemm supported");
+        expect(!ik_experts_use_gemm(ft, 1152, 2304), "float expert falls back to matvec");
+        expect(ik_down_act_mode(false, ft, 1152, 2304) == IkExpertActMode::Float, "narrow float down uses Float SITU");
+        expect(ik_down_act_mode(true, ft, 1152, 2304) == IkExpertActMode::Float, "wide float down uses Float SITU");
+        expect(ik_down_act_mode(true, ft, 32, 63) == IkExpertActMode::Float, "unaligned float down uses Float SITU");
+    }
+
+    // Supported quantized GEMM types (Q8_0=8, Q4_K=12, Q6_K=14, IQ3_S=21, NVFP4=40, MXFP4=42).
+    for (uint32_t qt : {8u, 12u, 14u, 21u, 40u, 42u}) {
+        expect(ik_type_needs_q8(qt), "quantized weight type needs Q8 on matvec");
+        expect(ik_gemm_supported(qt), "quantized weight type is ik_gemm supported");
+        expect(ik_experts_use_gemm(qt, 1152, 2304), "aligned quantized expert uses GEMM");
+        expect(!ik_experts_use_gemm(qt, 32, 2304), "k=32 quantized expert falls back to matvec");
+        expect(!ik_experts_use_gemm(qt, 1152, 63), "odd out_rows quantized expert falls back to matvec");
+        expect(ik_down_act_mode(false, qt, 1152, 2304) == IkExpertActMode::Q8, "narrow quantized down uses Q8 SITU");
+        expect(ik_down_act_mode(true, qt, 1152, 2304) == IkExpertActMode::Half, "wide aligned down uses Half SITU");
+        expect(ik_down_act_mode(true, qt, 32, 2304) == IkExpertActMode::Q8, "wide k=32 down falls back to Q8 SITU");
+        expect(ik_down_act_mode(true, qt, 64, 63) == IkExpertActMode::Q8, "wide odd-d down falls back to Q8 SITU");
+    }
+
+    // Quantized type outside ik_gemm_supported (e.g. Q4_0=2) falls back to Q8 matvec even on wide aligned shapes.
+    expect(ik_type_needs_q8(2u), "unsupported quant type needs Q8");
+    expect(!ik_gemm_supported(2u), "Q4_0 is not ik_gemm supported");
+    expect(!ik_experts_use_gemm(2u, 1152, 2304), "unsupported quant expert falls back to matvec");
+    expect(ik_down_act_mode(true, 2u, 1152, 2304) == IkExpertActMode::Q8, "wide unsupported quant down uses Q8 SITU");
+}
+
 }  // namespace
 
 int main() {
@@ -406,6 +443,7 @@ int main() {
         test_ik_dspark_swa_and_pattern();
         test_ik_dspark_swa_bounds();
         test_ik_gemm_shape_ok();
+        test_ik_expert_dispatch_predicates();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "test_inkling_cuda_plan: unexpected exception: %s\n", e.what());
         return 1;

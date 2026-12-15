@@ -170,7 +170,7 @@ void IkForward::Impl::quantize_q8(IkQuantX& q, const float* x, int k, int n_vecs
 
 void IkForward::Impl::mv(const TensorInfo& w, IkQuantX& q, int vec, const float* x, float* y) {
     const int in = (int)w.dims[0], out = (int)w.dims[1];
-    if (wide_pass && ik_gemm_supported(w.type) && ik_gemm_shape_ok(in, out)) {
+    if (wide_pass && ik_experts_use_gemm(w.type, in, out)) {
         gemm_dense(w, q, vec, y);
         return;
     }

@@ -55,7 +55,8 @@ struct GraniteMeta {
     bool with_vision = false;
     uint64_t vision_blocks = 1;
     bool vision_u64 = false;
-    bool bad_deepstack = false;
+    bool has_deepstack = false;
+    std::vector<int64_t> deepstack = {};
     uint32_t image_size = 8;
     uint32_t patch_size = 2;
     uint32_t scale_factor = 4;
@@ -63,7 +64,7 @@ struct GraniteMeta {
 
 std::string write_meta(const TempDir& dir, const std::string& name, const GraniteMeta& m) {
     uint64_t n_kv = 7;
-    if (m.with_vision) n_kv += m.bad_deepstack ? 8 : 7;
+    if (m.with_vision) n_kv += m.has_deepstack ? 8 : 7;
     GgufWriter w;
     w.header(0, n_kv);
     w.kv_str("general.architecture", "granite_docling");
@@ -87,9 +88,7 @@ std::string write_meta(const TempDir& dir, const std::string& name, const Granit
         w.kv_u32("granite_docling.vision.image_size", m.image_size);
         w.kv_u32("granite_docling.vision.patch_size", m.patch_size);
         w.kv_u32("granite_docling.vision.scale_factor", m.scale_factor);
-        if (m.bad_deepstack)
-            write_i64_arr_kv(w, "granite_docling.vision.deepstack_visual_indexes",
-                             {std::numeric_limits<int64_t>::max()});
+        if (m.has_deepstack) write_i64_arr_kv(w, "granite_docling.vision.deepstack_visual_indexes", m.deepstack);
     }
     const std::string path = (dir.path() / name).string();
     w.save(path);
@@ -132,8 +131,11 @@ void test_vision_bounds(const TempDir& dir) {
     // DeepStack index > UINT32_MAX (INT64_MAX) must throw
     EXPECT(throws_msg(
         [&] {
-            (void)tona::load_model(
-                write_meta(dir, "gd_v_ds.gguf", {.with_vision = true, .vision_blocks = 2, .bad_deepstack = true}));
+            (void)tona::load_model(write_meta(dir, "gd_v_ds.gguf",
+                                              {.with_vision = true,
+                                               .vision_blocks = 2,
+                                               .has_deepstack = true,
+                                               .deepstack = {std::numeric_limits<int64_t>::max()}}));
         },
         "deepstack"));
 
@@ -144,6 +146,50 @@ void test_vision_bounds(const TempDir& dir) {
     tona::GraniteDoclingVisionHparams v = tona::granite_docling_500m_preset().vision;
     v.n_layer = 0x7FFFFFFFu;
     EXPECT(throws_msg([&] { (void)tona::bind_vision_weights(b, v); }, "vision block_count"));
+}
+
+void test_deepstack_indexes(const TempDir& dir) {
+    // Duplicate and unsorted deepstack_visual_indexes must be rejected; strictly ascending and empty must pass.
+    EXPECT(throws_msg(
+        [&] {
+            const std::string p =
+                write_meta(dir, "gd_v_ds_dup.gguf",
+                           {.with_vision = true, .vision_blocks = 3, .has_deepstack = true, .deepstack = {0, 0}});
+            (void)tona::read_granite_docling_hparams(tona::Gguf(p));
+        },
+        "strictly ascending"));
+    EXPECT(throws_msg(
+        [&] {
+            const std::string p =
+                write_meta(dir, "gd_v_ds_unsorted.gguf",
+                           {.with_vision = true, .vision_blocks = 3, .has_deepstack = true, .deepstack = {2, 0}});
+            (void)tona::read_granite_docling_hparams(tona::Gguf(p));
+        },
+        "strictly ascending"));
+    EXPECT(throws_msg(
+        [&] {
+            const std::string p =
+                write_meta(dir, "gd_v_ds_oob.gguf",
+                           {.with_vision = true, .vision_blocks = 3, .has_deepstack = true, .deepstack = {0, 3}});
+            (void)tona::read_granite_docling_hparams(tona::Gguf(p));
+        },
+        "out of range"));
+    {
+        const std::string p =
+            write_meta(dir, "gd_v_ds_ok.gguf",
+                       {.with_vision = true, .vision_blocks = 4, .has_deepstack = true, .deepstack = {0, 2, 3}});
+        const auto hp = tona::read_granite_docling_hparams(tona::Gguf(p));
+        EXPECT(hp.has_vision);
+        EXPECT(hp.vision.deepstack_indexes == std::vector<uint32_t>({0, 2, 3}));
+    }
+    {
+        const std::string p =
+            write_meta(dir, "gd_v_ds_empty.gguf",
+                       {.with_vision = true, .vision_blocks = 2, .has_deepstack = true, .deepstack = {}});
+        const auto hp = tona::read_granite_docling_hparams(tona::Gguf(p));
+        EXPECT(hp.has_vision);
+        EXPECT(hp.vision.deepstack_indexes.empty());
+    }
 }
 
 void test_vision_grid_and_pos_bounds(const TempDir& dir) {
@@ -199,6 +245,7 @@ int main() {
         const TempDir dir("granite_docling_bounds");
         test_text_bounds(dir);
         test_vision_bounds(dir);
+        test_deepstack_indexes(dir);
         test_vision_grid_and_pos_bounds(dir);
     });
 }

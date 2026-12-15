@@ -404,9 +404,7 @@ void NhRunner::encode_pass_resident(int slot_idx, int nb, uint32_t l0, uint32_t 
     for (uint32_t l = l0; l < l1; ++l) {
         const NhDevLayer& dl = w_.layers()[l];
         tap_features(l, nb);
-        kern::launch_rmsnorm_q8({sc_.R.as<float>(), dl.attn_norm.as<float>(), sc_.xn.as<float>(), sc_.xq.as<int8_t>(),
-                                 sc_.xmeta.as<kern::Q8Meta>(), d, h_.rms_eps},
-                                nb, st);
+        launch_norm_q8(dl.attn_norm.as<float>(), nb, st);
         if (dl.kind == BoltBlockKind::Mamba2) {
             encode_mamba(slot_idx, l, mamba_idx_map_[l], nb);
         } else if (dl.kind == BoltBlockKind::Attention) {
@@ -417,9 +415,7 @@ void NhRunner::encode_pass_resident(int slot_idx, int nb, uint32_t l0, uint32_t 
         }
     }
     if (l1 < h_.n_layer) return;
-    kern::launch_rmsnorm_q8({sc_.R.as<float>(), w_.output_norm().as<float>(), sc_.xn.as<float>(), sc_.xq.as<int8_t>(),
-                             sc_.xmeta.as<kern::Q8Meta>(), d, h_.rms_eps},
-                            nb, st);
+    launch_norm_q8(w_.output_norm().as<float>(), nb, st);
     kern::launch_matvec(w_.output().type, nh_dense_mv(w_.output(), sc_, sc_.xn.as<float>(), sc_.logits.as<float>(), nb),
                         st);
 }
@@ -455,9 +451,7 @@ void NhRunner::run_pass_offload(int slot_idx, int nb) {
             launch_moe_finish(l, nb, true, work_plan_.n_cpu_exps > 0);
         }
     }
-    kern::launch_rmsnorm_q8({sc_.R.as<float>(), w_.output_norm().as<float>(), sc_.xn.as<float>(), sc_.xq.as<int8_t>(),
-                             sc_.xmeta.as<kern::Q8Meta>(), d, h_.rms_eps},
-                            nb, st);
+    launch_norm_q8(w_.output_norm().as<float>(), nb, st);
     kern::launch_matvec(w_.output().type, nh_dense_mv(w_.output(), sc_, sc_.xn.as<float>(), sc_.logits.as<float>(), nb),
                         st);
 }
