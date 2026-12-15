@@ -36,11 +36,21 @@ const DUE_OPTIONS = [
   ["none", "todos.no_due_date"],
 ];
 
+// TODO_HISTORY_BYTES matches maxTodoHistoryBytes in app/internal/server/todos_history.go.
+export const TODO_HISTORY_BYTES = 24 * 1024;
+
+const utf8Len = (s) => new TextEncoder().encode(s || "").length;
+
+// todoChatHistory returns the most recent finished turns whose content fits TODO_HISTORY_BYTES.
 export function todoChatHistory(entries) {
   const out = [];
-  for (const m of entries || []) {
-    if (m.pending || m.error) continue;
-    out.push({ role: "user", content: m.q }, { role: "assistant", content: m.a });
+  let used = 0;
+  const done = (entries || []).filter((m) => !m.pending && !m.error);
+  for (let i = done.length - 1; i >= 0; i--) {
+    const cost = utf8Len(done[i].q) + utf8Len(done[i].a);
+    if (used + cost > TODO_HISTORY_BYTES) break;
+    used += cost;
+    out.unshift({ role: "user", content: done[i].q }, { role: "assistant", content: done[i].a });
   }
   return out;
 }

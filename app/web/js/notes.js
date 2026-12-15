@@ -9,6 +9,7 @@ import { isAudioFile } from "./audio-transcript.js";
 import { attachDropZone, attachFilesToNote } from "./drop-overlay.js";
 import { onLocaleChange, t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
+import { adoptChangedRev } from "./notes-conflict.js";
 import { NotesChat } from "./notes-chat.js";
 import { askDirty, askName, confirmDelete } from "./notes-dialogs.js";
 import { NotesHistory } from "./notes-history.js";
@@ -121,9 +122,8 @@ export class Notes {
     await this.loadTree();
     const path = this.page && this.page.path;
     if (!path || this.dirty) return;
-    if (flatten(this.tree).some((n) => n.path === path)) {
-      await this.load(path, this.editing, false);
-    } else {
+    if (flatten(this.tree).some((n) => n.path === path)) await this.load(path, this.editing, false);
+    else {
       this.clear();
       if ($("app")?.dataset.section === "notes" && $("app").dataset.screen === "note") this.screen("notes");
     }
@@ -343,7 +343,9 @@ export class Notes {
       this.versions();
       return true;
     } catch (err) {
-      if (loadSeq === this.loadSeq && this.page && this.page.path === path) this.fail(err);
+      if (loadSeq !== this.loadSeq || !this.page || this.page.path !== path) return false;
+      if (err.status !== 409 || err.code !== "changed") this.fail(err);
+      else await adoptChangedRev(this, path, loadSeq, $("note-editor"));
       return false;
     }
   }

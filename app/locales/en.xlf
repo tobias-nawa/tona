@@ -7911,6 +7911,30 @@
         <source>{count} entries in the folder are not shown (links or odd names).</source>
       </segment>
     </unit>
+    <unit id="notes.changed_elsewhere">
+      <notes>
+        <note category="context">Notice after a save hit a newer version of the open note; saving again overwrites it.</note>
+      </notes>
+      <segment>
+        <source>This page changed elsewhere. Save again to overwrite it.</source>
+      </segment>
+    </unit>
+    <unit id="web.approval_expired">
+      <notes>
+        <note category="context">Heading of an approval card whose pending request is gone.</note>
+      </notes>
+      <segment>
+        <source>Request expired</source>
+      </segment>
+    </unit>
+    <unit id="web.approval_expired_detail">
+      <notes>
+        <note category="context">Detail line of an expired approval card.</note>
+      </notes>
+      <segment>
+        <source>This request is no longer waiting. Nothing was sent.</source>
+      </segment>
+    </unit>
     <unit id="notes.changed_by_tona">
       <notes>
         <note category="context">Banner text when tona edited the currently open note.</note>

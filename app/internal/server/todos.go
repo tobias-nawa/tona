@@ -234,11 +234,11 @@ func (s *api) proposeTodoPlan(w http.ResponseWriter, r *http.Request) {
 		Instruction string           `json:"instruction,omitempty"`
 		History     []todos.PlanTurn `json:"history,omitempty"`
 	}
-	if !readJSONMax(w, r, &body, 32<<10) {
+	if !readJSONMax(w, r, &body, maxTodoBody) {
 		return
 	}
 	planCtx := engine.WithScopedSessionID(r.Context(), "tona-todos-plan", false)
-	prop, err := s.cfg.Todos.ProposePlan(planCtx, s.cfg.Engine, body.Instruction, body.History)
+	prop, err := s.cfg.Todos.ProposePlan(planCtx, s.cfg.Engine, body.Instruction, trimTodoHistory(body.History))
 	if err != nil {
 		writeTodoError(w, err)
 		return
@@ -285,7 +285,7 @@ func (s *api) askTodoList(w http.ResponseWriter, r *http.Request) {
 		Content string           `json:"content"`
 		History []todos.PlanTurn `json:"history,omitempty"`
 	}
-	if !readJSONMax(w, r, &body, 32<<10) {
+	if !readJSONMax(w, r, &body, maxTodoBody) {
 		return
 	}
 	q := strings.TrimSpace(body.Content)
@@ -302,7 +302,7 @@ func (s *api) askTodoList(w http.ResponseWriter, r *http.Request) {
 		writeTodoError(w, err)
 		return
 	}
-	msgs := buildTodoListAskMessages(body.View, body.List, resp.Todos, q, body.History)
+	msgs := buildTodoListAskMessages(body.View, body.List, resp.Todos, q, trimTodoHistory(body.History))
 	s.streamTodoAnswer(w, engine.WithScopedSessionID(r.Context(), "tona-todos-list", false), msgs)
 }
 
@@ -371,7 +371,7 @@ func (s *api) askTodo(w http.ResponseWriter, r *http.Request) {
 		Content string           `json:"content"`
 		History []todos.PlanTurn `json:"history,omitempty"`
 	}
-	if !readJSONMax(w, r, &body, 32<<10) {
+	if !readJSONMax(w, r, &body, maxTodoBody) {
 		return
 	}
 	q := strings.TrimSpace(body.Content)
@@ -386,7 +386,7 @@ func (s *api) askTodo(w http.ResponseWriter, r *http.Request) {
 	s.streamTodoAnswer(
 		w,
 		engine.WithScopedSessionID(r.Context(), todoAskSessionID(todo), todo.Scope == todos.ScopeLocal),
-		s.buildTodoAskMessages(todo, q, body.History),
+		s.buildTodoAskMessages(todo, q, trimTodoHistory(body.History)),
 	)
 }
 

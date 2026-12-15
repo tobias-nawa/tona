@@ -37,7 +37,8 @@ export class DocumentsChat {
   dropUnresolvedCards(turn) {
     if (!turn?.cards?.length) return;
     turn.cards = turn.cards.filter((card) => {
-      if (card.classList?.contains("resolved")) return true;
+      // A card whose answer is in flight settles itself once the request returns.
+      if (card.classList?.contains("resolved") || card.classList?.contains("resolving")) return true;
       card.remove?.();
       return false;
     });
@@ -268,6 +269,8 @@ export class DocumentsChat {
   }
 
   finishSubmit(controller, doc, turn, input) {
+    // The server drops pending approvals when the turn ends, so an unresolved card could only 404 later.
+    this.dropUnresolvedCards(turn);
     turn._bodyEl = null;
     turn._cardsEl = null;
     turn.streaming = false;
