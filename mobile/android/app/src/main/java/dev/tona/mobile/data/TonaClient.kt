@@ -14,7 +14,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -40,9 +39,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class TonaClient(
     private val baseUrl: String,
-    @Volatile private var cookieHeader: String = "",
-    @Volatile private var deviceToken: String? = null,
-    @Volatile private var deviceId: String? = null,
+    cookieHeader: String = "",
+    deviceToken: String? = null,
+    deviceId: String? = null,
     private val onSessionRefreshed: ((PairingAuthResult) -> Unit)? = null,
     private val onAuthRevoked: (() -> Unit)? = null,
 ) : SyncTransport {
@@ -51,18 +50,24 @@ class TonaClient(
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
     private val octetMedia = "application/octet-stream".toMediaType()
     private val lanGuard = PrivateLanCleartextInterceptor(baseHttpUrl)
-    private val reauthMutex = Mutex()
+    private val auth = TonaAuthSession(cleanBase, cookieHeader, deviceToken, deviceId)
     private val detached = AtomicBoolean(false)
     @Volatile internal var stringProvider: (Int) -> String = { "" }
+
+    internal var sessionStore: SessionStore?
+        get() = auth.sessionStore
+        set(value) { auth.sessionStore = value }
 
     // Refuse HTTP redirects and register the cleartext guard on both app and network layers (TONA-2026-12-A2-005).
     private val client = buildHardenedHttpClient(lanGuard)
     private val streamClient = client.newBuilder().readTimeout(0, TimeUnit.SECONDS).build()
     private val signOutClient = buildSignOutHttpClient(client, SIGN_OUT_TIMEOUT_MS)
 
-    fun currentCookie(): String = cookieHeader
-    fun currentDeviceToken(): String? = deviceToken
-    fun currentDeviceId(): String? = deviceId
+    fun currentCookie(): String = auth.cookieHeader
+    fun currentDeviceToken(): String? = auth.deviceToken
+    fun currentDeviceId(): String? = auth.deviceId
+    internal fun lastKnownDeviceToken(): String? = auth.lastKnownDeviceToken()
+    internal fun lastKnownDeviceId(): String? = auth.lastKnownDeviceId()
     fun isDetached(): Boolean = detached.get()
 
     fun detach() {
@@ -107,12 +112,17 @@ class TonaClient(
         suspendRunCatching {
             withAutoReauth(buildRequest = {
                 requestBuilder(apiUrl("api", "session"), mutating = false).get().build()
-            }) { it.isSuccessful }
+            }) { resp ->
+                val rawBody = resp.body?.string().orEmpty()
+                if (!isValidSessionProbeResponse(resp, rawBody)) return@withAutoReauth false
+                auth.captureSessionCookie(resp)
+                true
+            }
         }.getOrDefault(false)
     }
 
     suspend fun signOut() = withContext(Dispatchers.IO) {
-        val currentId = deviceId?.trim()?.takeIf { it.isNotEmpty() }
+        val currentId = auth.deviceId?.trim()?.takeIf { it.isNotEmpty() }
         var fallbackToSession = currentId == null
         if (currentId != null) {
             val deviceReq = requestBuilder(apiUrl("api", "devices", currentId), mutating = true).delete().build()
@@ -123,15 +133,21 @@ class TonaClient(
             val req = requestBuilder(apiUrl("api", "session"), mutating = true).delete().build()
             suspendRunCatching { executeCancellableCall(signOutClient, { req }) { Unit } }
         }
-        clearCredentials()
+        auth.clear()
     }
 
     suspend fun revokeAllSessions(): Boolean = withContext(Dispatchers.IO) {
-        val req = requestBuilder(apiUrl("api", "sessions", "revoke-all"), mutating = true)
-            .post("{}".toRequestBody(jsonMedia))
-            .build()
-        val ok = suspendRunCatching { executeCancellableCall(signOutClient, { req }) { it.isSuccessful } }.getOrDefault(false)
-        clearCredentials()
+        val ok = suspendRunCatching {
+            withAutoReauth(
+                httpClient = signOutClient,
+                buildRequest = {
+                    requestBuilder(apiUrl("api", "sessions", "revoke-all"), mutating = true)
+                        .post("{}".toRequestBody(jsonMedia))
+                        .build()
+                },
+            ) { it.isSuccessful }
+        }.getOrDefault(false)
+        if (ok) auth.clear()
         ok
     }
 
@@ -166,7 +182,11 @@ class TonaClient(
         val root = getJson(apiUrl("api", "chats", chatId))
         if (isLocalScope(root) || isAllLocalChat(root)) throw LocalScopeExcludedException(chatId)
         val chat = TonaJsonMappers.parseChatDetail(root, stringProvider)
-        chat.copy(widgets = suspendRunCatching { getCanvas(chatId) }.getOrDefault(emptyList()))
+        val canvasResult = suspendRunCatching { getCanvas(chatId) }
+        chat.copy(
+            widgets = canvasResult.getOrDefault(emptyList()),
+            widgetsLoadFailed = canvasResult.isFailure,
+        )
     }
 
     suspend fun getCanvas(chatId: String): List<CanvasWidget> = withContext(Dispatchers.IO) { TonaJsonMappers.parseCanvasWidgets(getJson(apiUrl("api", "chats", chatId, "canvas")), stringProvider) }
@@ -230,7 +250,7 @@ class TonaClient(
     override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem =
         uploadDocumentBody(filename, bytes.toRequestBody(octetMedia))
 
-    suspend fun uploadDocumentFile(filename: String, file: File): DocumentItem =
+    override suspend fun uploadDocumentFile(filename: String, file: File): DocumentItem =
         uploadDocumentBody(filename, file.asRequestBody(octetMedia))
 
     private suspend fun uploadDocumentBody(filename: String, body: RequestBody): DocumentItem =
@@ -332,32 +352,15 @@ class TonaClient(
         return builder.build()
     }
 
-    private fun parseAuthExchangeResponse(resp: Response): PairingAuthResult {
-        ensureHttpSuccess(resp)
-        val cookiePair = extractSessionCookieHeader(resp)
-        val obj = TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
-        val devToken = (obj["device_token"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-        val devId = (obj["device_id"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-        if (cookiePair.isEmpty() && devToken == null) {
-            throw localizedApiError(resp.code, R.string.error_api_missing_session_token, stringProvider)
-        }
-        if (cookiePair.isNotEmpty()) cookieHeader = cookiePair
-        if (devToken != null) deviceToken = devToken
-        if (devId != null) deviceId = devId
-        return PairingAuthResult(cookieHeader = cookieHeader, deviceToken = deviceToken, deviceId = deviceId)
-    }
+    private fun parseAuthExchangeResponse(resp: Response): PairingAuthResult =
+        auth.applyExchange(resp, stringProvider)
 
-    private fun clearCredentials() {
-        cookieHeader = ""
-        deviceToken = null
-        deviceId = null
-    }
-
-    private suspend fun revokeLegacyCookieSession(attemptedCookie: String) = reauthMutex.withLock {
-        if (detached.get() || !deviceToken.isNullOrBlank()) return@withLock
-        if (cookieHeader.isBlank() && attemptedCookie.isBlank()) return@withLock
-        if (attemptedCookie.isNotBlank() && cookieHeader != attemptedCookie) return@withLock
-        clearCredentials()
+    private suspend fun revokeLegacyCookieSession(attemptedCookie: String) = auth.reauthLock().withLock {
+        auth.syncFromStore()
+        if (detached.get() || !auth.deviceToken.isNullOrBlank()) return@withLock
+        if (auth.cookieHeader.isBlank() && attemptedCookie.isBlank()) return@withLock
+        if (attemptedCookie.isNotBlank() && auth.cookieHeader != attemptedCookie) return@withLock
+        auth.clear()
         onAuthRevoked?.invoke()
     }
 
@@ -367,13 +370,14 @@ class TonaClient(
         useResponse: suspend (Response) -> T,
     ): T {
         if (detached.get()) throw CancellationException("Client detached")
-        val attemptedCookie = cookieHeader
-        val attemptedToken = deviceToken
+        auth.syncFromStore()
+        val attemptedCookie = auth.cookieHeader
+        val attemptedToken = auth.deviceToken
         var retry = false
         val firstResult = executeCancellableDetached(httpClient, buildRequest) { resp ->
             val canSilentReauth = resp.code == 401 &&
                 resp.header("WWW-Authenticate") == null &&
-                (!attemptedToken.isNullOrBlank() || !deviceToken.isNullOrBlank())
+                (!attemptedToken.isNullOrBlank() || !auth.deviceToken.isNullOrBlank())
             if (canSilentReauth) {
                 retry = true
                 null
@@ -415,19 +419,22 @@ class TonaClient(
     private suspend fun attemptSilentDeviceReauth(
         attemptedCookie: String,
         attemptedToken: String?,
-    ): ReauthOutcome = reauthMutex.withLock {
+    ): ReauthOutcome = auth.reauthLock().withLock {
         if (detached.get()) throw CancellationException("Client detached")
-        val tok = deviceToken?.takeIf { it.isNotBlank() } ?: return@withLock ReauthOutcome.Revoked
-        if (cookieHeader != attemptedCookie || tok != attemptedToken) return@withLock ReauthOutcome.Refreshed
+        auth.syncFromStore()
+        val tok = auth.deviceToken?.takeIf { it.isNotBlank() } ?: return@withLock ReauthOutcome.Revoked
+        if (auth.cookieHeader != attemptedCookie || tok != attemptedToken) return@withLock ReauthOutcome.Refreshed
         val payload = encodeDeviceAuthPayload(tok, defaultDeviceName())
         val req = requestBuilder(apiUrl("api", "auth"), mutating = true, includeAuth = false)
             .post(payload.toRequestBody(jsonMedia))
             .build()
         executeCancellableDetached(client, { req }) { resp ->
-            if (resp.isSuccessful) return@executeCancellableDetached applyRefreshedSession(resp)
+            if (resp.isSuccessful) {
+                return@executeCancellableDetached auth.applyRefreshed(resp, stringProvider, detached::get, onSessionRefreshed)
+            }
             val rawBody = resp.body?.string().orEmpty()
             if (isTonaAuthRevocationResponse(resp, rawBody)) {
-                clearCredentials()
+                auth.clear()
                 if (!detached.get()) onAuthRevoked?.invoke()
                 ReauthOutcome.Revoked
             } else {
@@ -436,40 +443,19 @@ class TonaClient(
         }
     }
 
-    private fun applyRefreshedSession(resp: Response): ReauthOutcome {
-        if (detached.get()) throw CancellationException("Client detached")
-        val cookiePair = extractSessionCookieHeader(resp)
-        val obj = TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
-        val rotatedToken = (obj["device_token"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-        val returnedId = (obj["device_id"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-        if (cookiePair.isNotEmpty()) cookieHeader = cookiePair
-        if (rotatedToken != null) deviceToken = rotatedToken
-        if (returnedId != null) deviceId = returnedId
-        if (!detached.get()) onSessionRefreshed?.invoke(PairingAuthResult(cookieHeader, deviceToken, deviceId))
-        return ReauthOutcome.Refreshed
-    }
-
-    private suspend fun getJson(url: HttpUrl): JsonObject =
-        withAutoReauth(buildRequest = { requestBuilder(url, mutating = false).get().build() }) { resp ->
+    private suspend fun jsonRequest(url: HttpUrl, mutating: Boolean, configure: Request.Builder.() -> Unit): JsonObject =
+        withAutoReauth(buildRequest = { requestBuilder(url, mutating = mutating).apply(configure).build() }) { resp ->
             ensureSuccess(resp)
             TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
         }
+
+    private suspend fun getJson(url: HttpUrl): JsonObject = jsonRequest(url, mutating = false) { get() }
 
     private suspend fun postJson(url: HttpUrl, payload: String): JsonObject =
-        withAutoReauth(buildRequest = {
-            requestBuilder(url, mutating = true).post(payload.toRequestBody(jsonMedia)).build()
-        }) { resp ->
-            ensureSuccess(resp)
-            TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
-        }
+        jsonRequest(url, mutating = true) { post(payload.toRequestBody(jsonMedia)) }
 
     private suspend fun putJson(url: HttpUrl, payload: String): JsonObject =
-        withAutoReauth(buildRequest = {
-            requestBuilder(url, mutating = true).put(payload.toRequestBody(jsonMedia)).build()
-        }) { resp ->
-            ensureSuccess(resp)
-            TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
-        }
+        jsonRequest(url, mutating = true) { put(payload.toRequestBody(jsonMedia)) }
 
     private suspend fun fetchBytes(url: HttpUrl): ByteArray? =
         withAutoReauth(buildRequest = { requestBuilder(url, mutating = false).get().build() }) { resp ->
@@ -481,11 +467,7 @@ class TonaClient(
             .url(url)
             .header("X-Tona-App", "1")
         if (mutating) builder.header("Origin", cleanBase)
-        if (includeAuth) {
-            if (cookieHeader.isNotBlank()) builder.header("Cookie", cookieHeader)
-            val bearer = deviceToken
-            if (!bearer.isNullOrBlank()) builder.header("Authorization", "Bearer $bearer")
-        }
+        if (includeAuth) auth.attachAuthHeaders(builder)
         return builder
     }
 

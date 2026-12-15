@@ -10,14 +10,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 data class StoredSession(
     val serverName: String,
@@ -26,6 +29,7 @@ data class StoredSession(
     val transport: String,
     val deviceToken: String? = null,
     val deviceId: String? = null,
+    val tokenlessLan: Boolean = false,
 ) {
     internal fun matchesIdentity(expectedBaseUrl: String, expectedDeviceId: String?): Boolean {
         val normalizedSelf = baseUrl.trim().trimEnd('/')
@@ -61,6 +65,12 @@ class SessionStore private constructor(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val storageLock = Any()
+    private val reauthMutexes = ConcurrentHashMap<String, Mutex>()
+
+    internal fun reauthMutexFor(baseUrl: String, deviceId: String?): Mutex {
+        val key = "${baseUrl.trim().trimEnd('/').lowercase(Locale.US)}|${deviceId.orEmpty()}"
+        return reauthMutexes.computeIfAbsent(key) { Mutex() }
+    }
 
     @Volatile
     private var secureInitialized = appContext == null
@@ -146,8 +156,9 @@ class SessionStore private constructor(
     suspend fun clearSessionIfMatchingAsync(
         expectedBaseUrl: String,
         expectedDeviceId: String?,
+        expectedDeviceToken: String? = UNSPECIFIED_TOKEN,
     ): Boolean = withContext(ioDispatcher) {
-        clearSessionIfMatching(expectedBaseUrl, expectedDeviceId)
+        clearSessionIfMatching(expectedBaseUrl, expectedDeviceId, expectedDeviceToken)
     }
 
     suspend fun saveLanguageAsync(language: AppLanguage) = withContext(ioDispatcher) { saveLanguage(language) }
@@ -274,15 +285,21 @@ class SessionStore private constructor(
         true
     }
 
-    fun clearSessionIfMatching(expectedBaseUrl: String, expectedDeviceId: String?): Boolean =
-        synchronized(storageLock) {
-            val current = loadSessionLocked() ?: return@synchronized false
-            if (!current.matchesIdentity(expectedBaseUrl, expectedDeviceId)) {
-                return@synchronized false
-            }
-            clearSessionLocked()
-            true
+    fun clearSessionIfMatching(
+        expectedBaseUrl: String,
+        expectedDeviceId: String?,
+        expectedDeviceToken: String? = UNSPECIFIED_TOKEN,
+    ): Boolean = synchronized(storageLock) {
+        val current = loadSessionLocked() ?: return@synchronized false
+        if (!current.matchesIdentity(expectedBaseUrl, expectedDeviceId)) {
+            return@synchronized false
         }
+        if (expectedDeviceToken != UNSPECIFIED_TOKEN && current.deviceToken != expectedDeviceToken) {
+            return@synchronized false
+        }
+        clearSessionLocked()
+        true
+    }
 
     fun isBiometricEnabled(): Boolean = uiPrefs().getBoolean(KEY_BIOMETRIC, false)
 
@@ -373,9 +390,11 @@ class SessionStore private constructor(
         private const val KEY_TRANSPORT = "transport"
         private const val KEY_DEVICE_TOKEN = "device_token"
         private const val KEY_DEVICE_ID = "device_id"
+        private const val KEY_TOKENLESS_LAN = "tokenless_lan"
         private const val KEY_BIOMETRIC = "biometric_lock"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_THEME = "theme"
+        internal const val UNSPECIFIED_TOKEN = "\u0000__unspecified__"
 
         private fun openSecureStorage(appContext: Context): Pair<SharedPreferences, SessionCipher>? {
             val cipher = AesGcmSessionCipher.openAndroidKeystore(
@@ -394,6 +413,7 @@ class SessionStore private constructor(
             put(KEY_TRANSPORT, session.transport)
             session.deviceToken?.let { put(KEY_DEVICE_TOKEN, it) }
             session.deviceId?.let { put(KEY_DEVICE_ID, it) }
+            if (session.tokenlessLan) put(KEY_TOKENLESS_LAN, true)
         }.toString()
 
         private fun decodeSession(payload: String): StoredSession? {
@@ -403,7 +423,8 @@ class SessionStore private constructor(
             val baseUrl = obj.optionalString(KEY_BASE_URL)?.takeIf { it.isNotBlank() } ?: return null
             val cookie = obj.optionalString(KEY_COOKIE).orEmpty()
             val deviceToken = obj.optionalString(KEY_DEVICE_TOKEN)?.takeIf { it.isNotBlank() }
-            if (cookie.isBlank() && deviceToken == null) return null
+            val tokenlessLan = obj.optionalBoolean(KEY_TOKENLESS_LAN) == true && isPrivateLanBaseUrl(baseUrl)
+            if (cookie.isBlank() && deviceToken == null && !tokenlessLan) return null
             val deviceId = obj.optionalString(KEY_DEVICE_ID)?.takeIf { it.isNotBlank() }
             val name = obj.optionalString(KEY_SERVER_NAME).orEmpty().ifBlank { "tona" }
             val transport = obj.optionalString(KEY_TRANSPORT).orEmpty().ifBlank {
@@ -416,10 +437,19 @@ class SessionStore private constructor(
                 transport = transport,
                 deviceToken = deviceToken,
                 deviceId = deviceId,
+                tokenlessLan = tokenlessLan,
             )
+        }
+
+        private fun isPrivateLanBaseUrl(baseUrl: String): Boolean {
+            val parsed = PairingUrl.parse(baseUrl, requireToken = false) as? PairingParseResult.Valid ?: return false
+            return PairingUrl.isPrivateLanHost(parsed.value.host)
         }
 
         private fun JsonObject.optionalString(key: String): String? =
             (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+        private fun JsonObject.optionalBoolean(key: String): Boolean? =
+            (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
     }
 }

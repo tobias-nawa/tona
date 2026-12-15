@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -40,6 +41,7 @@ import dev.tona.mobile.R
 import dev.tona.mobile.data.ApiCompatibility
 import dev.tona.mobile.data.AppLanguage
 import dev.tona.mobile.data.AppThemeMode
+import dev.tona.mobile.data.BiometricPolicy
 import dev.tona.mobile.data.CompatibilityState
 import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.data.TonaUiState
@@ -180,6 +182,7 @@ private fun SyncSettingsSection(state: TonaUiState, viewModel: TonaAppViewModel)
 @Composable
 private fun SecuritySettingsSection(state: TonaUiState, viewModel: TonaAppViewModel) {
     val colors = TonaTheme.colors
+    val context = LocalContext.current
     SectionLabel(stringResource(R.string.settings_security))
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -188,8 +191,15 @@ private fun SecuritySettingsSection(state: TonaUiState, viewModel: TonaAppViewMo
     ) {
         Text(stringResource(R.string.biometric_unlock), color = colors.ink, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
         Switch(
+            modifier = Modifier.testTag(TestTags.SETTINGS_BIOMETRIC_TOGGLE),
             checked = state.biometricEnabled,
-            onCheckedChange = viewModel::setBiometricEnabled,
+            onCheckedChange = { enabled ->
+                if (enabled) {
+                    viewModel.setBiometricEnabled(true, canAuthenticateStatus = BiometricPolicy.checkAvailability(context))
+                } else {
+                    viewModel.setBiometricEnabled(false)
+                }
+            },
             colors = SwitchDefaults.colors(
                 checkedThumbColor = colors.sheet,
                 checkedTrackColor = colors.accent,

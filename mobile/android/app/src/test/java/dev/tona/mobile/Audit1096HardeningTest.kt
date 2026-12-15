@@ -399,6 +399,7 @@ class Audit1096HardeningTest {
         )
         graph.sessionStore.saveSession(session)
         graph.sessionStore.setBiometricEnabled(false)
+        graph.syncEngine.setOfflineOverride(false)
         graph.syncEngine.upsertTodo("Private local todo", "today", "Today", "General")
 
         val controller = Robolectric.buildActivity(ShareReceiverActivity::class.java).create()

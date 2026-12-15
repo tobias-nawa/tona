@@ -181,6 +181,7 @@ data class ChatThread(
     val messages: List<ChatMessage>,
     val widgets: List<CanvasWidget>,
     val messagesLoaded: Boolean = false,
+    val widgetsLoadFailed: Boolean = false,
 )
 
 @Immutable

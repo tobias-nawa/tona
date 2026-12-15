@@ -168,6 +168,7 @@
     <string name="sign_out_all_devices">Sign out all devices</string>
     <string name="signed_out_banner">Signed out</string>
     <string name="signed_out_all_banner">Signed out all devices</string>
+    <string name="revoke_all_failed">Could not sign out all devices. Check your connection and try again.</string>
     <string name="paired_banner">Paired with %1$s (%2$s)</string>
     <string name="settings_preferences">Preferences</string>
     <string name="language">Language</string>

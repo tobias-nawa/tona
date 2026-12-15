@@ -78,6 +78,8 @@ fun NoteDetailScreen(
     var editBaselineBody by rememberSaveable(note.id) { mutableStateOf("") }
     var editBaseSyncRev by rememberSaveable(note.id) { mutableLongStateOf(note.syncRev) }
     var editBaseContentRev by rememberSaveable(note.id) { mutableStateOf(note.rev) }
+    var pendingAutosaveBody by rememberSaveable(note.id) { mutableStateOf<String?>(null) }
+    var autosaveSeenPending by rememberSaveable(note.id) { mutableStateOf(false) }
     val latestNoteRef = remember(note.id) { mutableStateOf(note) }.apply { value = note }
     val latestMaxIdxRef = remember(note.id) { mutableIntStateOf(maxIdx) }.apply { intValue = maxIdx }
     val openedServerUrl = remember(note.id) { viewModel.state.value.server.baseUrl }
@@ -98,6 +100,11 @@ fun NoteDetailScreen(
         editBaselineBody = bodyToSave
         if (exitEditing) {
             editing = false
+            pendingAutosaveBody = null
+            autosaveSeenPending = false
+        } else {
+            pendingAutosaveBody = bodyToSave
+            autosaveSeenPending = latestNoteRef.value.pendingSync
         }
         viewModel.saveNoteBody(
             latestNoteRef.value.id,
@@ -106,6 +113,40 @@ fun NoteDetailScreen(
             baseSyncRev = editBaseSyncRev,
             baseContentRev = editBaseContentRev,
         )
+    }
+
+    LaunchedEffect(
+        note.id,
+        editing,
+        note.pendingSync,
+        note.syncRev,
+        note.rev,
+        note.versions.lastOrNull()?.body,
+        note.versions.lastOrNull()?.loaded,
+    ) {
+        val expectedBody = pendingAutosaveBody ?: return@LaunchedEffect
+        if (!editing) {
+            pendingAutosaveBody = null
+            autosaveSeenPending = false
+            return@LaunchedEffect
+        }
+        if (note.pendingSync) {
+            autosaveSeenPending = true
+            return@LaunchedEffect
+        }
+        val latest = note.versions.lastOrNull()
+        val settledWithOurBody = latest != null && latest.loaded && latest.body == expectedBody
+        val revChanged = note.syncRev > editBaseSyncRev || note.rev != editBaseContentRev
+        if (settledWithOurBody && (autosaveSeenPending || revChanged)) {
+            editBaseSyncRev = note.syncRev
+            editBaseContentRev = note.rev
+            pendingAutosaveBody = null
+            autosaveSeenPending = false
+        } else if (autosaveSeenPending) {
+            // Autosave conflicted or diverged on server; keep original base revision for conflict detection.
+            pendingAutosaveBody = null
+            autosaveSeenPending = false
+        }
     }
 
     LaunchedEffect(note.id, currentVersion?.id, currentVersion?.loaded) {
@@ -156,6 +197,8 @@ fun NoteDetailScreen(
                 if (editing) {
                     val bodyToSave = draftBody
                     editing = false
+                    pendingAutosaveBody = null
+                    autosaveSeenPending = false
                     if (bodyToSave != editBaselineBody) {
                         editBaselineBody = bodyToSave
                         commitGuard.set(true)
@@ -180,6 +223,8 @@ fun NoteDetailScreen(
                     editBaselineBody = latestBody
                     editBaseSyncRev = note.syncRev
                     editBaseContentRev = note.rev
+                    pendingAutosaveBody = null
+                    autosaveSeenPending = false
                     commitGuard.set(false)
                     editing = true
                 }

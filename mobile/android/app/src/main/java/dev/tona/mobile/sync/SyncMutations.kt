@@ -7,6 +7,7 @@ import dev.tona.mobile.data.ChatThread
 import dev.tona.mobile.data.DocumentItem
 import dev.tona.mobile.data.NoteItem
 import dev.tona.mobile.data.TodoItem
+import dev.tona.mobile.data.TodoStep
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -103,23 +104,44 @@ internal object SyncMutations {
         return next to todo.toTodoItem(pendingSync = true)
     }
 
+    fun patchTodoFields(cur: WorkspaceSnapshot, id: String, patch: TodoFieldPatch, now: Long): Pair<WorkspaceSnapshot, TodoItem?> {
+        val existing = cur.todos.firstOrNull { it.id == id && it.deletedAt == null } ?: return cur to null
+        val hasDue = patch.due != null || patch.bucket != null
+        val nextBucket = if (hasDue) SyncMerge.normalizeDueBucket(patch.bucket ?: existing.bucket) else existing.bucket
+        val nextDue = if (hasDue) (if (nextBucket == "none") "" else (patch.due ?: existing.due)) else existing.due
+        val mergedItem = existing.toTodoItem().copy(
+            title = patch.title ?: existing.title,
+            done = patch.done ?: existing.done,
+            bucket = nextBucket,
+            due = nextDue,
+            listName = patch.listName ?: existing.listName,
+            steps = resolvePatchedSteps(existing.steps, patch),
+        )
+        return patchTodo(cur, mergedItem, now)
+    }
+
+    private fun resolvePatchedSteps(existing: List<CachedTodoStep>, patch: TodoFieldPatch): List<TodoStep> {
+        val base = (patch.steps ?: existing.map { TodoStep(it.text, it.done) }).toMutableList()
+        val toggleIdx = patch.toggleStepIndex
+        if (toggleIdx != null && toggleIdx in base.indices) base[toggleIdx] = base[toggleIdx].copy(done = !base[toggleIdx].done)
+        val appendText = patch.appendStepText?.trim()
+        if (!appendText.isNullOrEmpty()) base.add(TodoStep(appendText, false))
+        return base
+    }
+
     fun patchTodo(cur: WorkspaceSnapshot, item: TodoItem, now: Long): Pair<WorkspaceSnapshot, TodoItem> {
         val existing = cur.todos.firstOrNull { it.id == item.id && it.deletedAt == null }
             ?: return cur to item
         val normalizedBucket = SyncMerge.normalizeDueBucket(item.bucket)
         val existingNormalizedBucket = SyncMerge.normalizeDueBucket(existing.bucket)
         val clocks = existing.fieldClocks.toMutableMap()
-        val titleChanged = existing.title != item.title
-        val doneChanged = existing.done != item.done
         val resolvedDue = if (normalizedBucket == "none") "" else item.due
         val dueChanged = existing.due != resolvedDue || existingNormalizedBucket != normalizedBucket
-        val listChanged = existing.listName != item.listName
-        val stepsChanged = existing.steps.map { it.text to it.done } != item.steps.map { it.text to it.done }
-        if (titleChanged) clocks["title"] = now
-        if (doneChanged) clocks["done"] = now
+        if (existing.title != item.title) clocks["title"] = now
+        if (existing.done != item.done) clocks["done"] = now
         if (dueChanged) clocks["due_date"] = now
-        if (listChanged) clocks["list_name"] = now
-        if (stepsChanged) clocks["subtasks"] = now
+        if (existing.listName != item.listName) clocks["list_name"] = now
+        if (existing.steps.map { it.text to it.done } != item.steps.map { it.text to it.done }) clocks["subtasks"] = now
         val effectiveBucket = if (dueChanged) normalizedBucket else existing.bucket
         val cached = CachedTodo.fromTodoItem(item.copy(bucket = effectiveBucket, due = resolvedDue)).copy(
             sortKey = existing.sortKey,
@@ -130,17 +152,8 @@ internal object SyncMutations {
             val isPending = cur.outbox.any { it.entityId == existing.id && it.kind.startsWith("todo.") }
             return cur to existing.toTodoItem(pendingSync = isPending)
         }
-        val op = SyncOperation(
-            opId = UuidV7.generate(now),
-            kind = SyncOpKind.TODO_PATCH,
-            entityId = item.id,
-            timestampMs = now,
-            payload = payload,
-        )
-        val next = cur.copy(
-            todos = cur.todos.map { if (it.id == item.id) cached else it },
-            outbox = cur.outbox + op,
-        )
+        val op = SyncOperation(UuidV7.generate(now), SyncOpKind.TODO_PATCH, item.id, now, payload = payload)
+        val next = cur.copy(todos = cur.todos.map { if (it.id == item.id) cached else it }, outbox = cur.outbox + op)
         return next to cached.toTodoItem(pendingSync = true)
     }
 

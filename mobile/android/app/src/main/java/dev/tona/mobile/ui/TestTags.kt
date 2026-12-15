@@ -65,8 +65,10 @@ object TestTags {
     fun pendingUploadRow(id: String): String = "pending_upload_$id"
 
     const val SETTINGS_OFFLINE_TOGGLE = "settings_offline_toggle"
+    const val SETTINGS_BIOMETRIC_TOGGLE = "settings_biometric_toggle"
     const val SETTINGS_SYNC_NOW = "settings_sync_now"
     const val SETTINGS_PRIVACY_POLICY = "settings_privacy_policy"
+    const val BIOMETRIC_LOCK_SIGN_OUT = "biometric_lock_sign_out"
 
     const val SCANNER_SHUTTER_BUTTON = "scanner_shutter_button"
     const val SCANNER_GRANT_PERMISSION = "scanner_grant_permission"

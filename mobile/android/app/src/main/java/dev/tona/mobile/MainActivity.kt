@@ -8,14 +8,18 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
-import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import dev.tona.mobile.data.BiometricPolicy
 import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.ui.TonaAppRoot
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNot
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
     private val viewModel: TonaAppViewModel by viewModels()
@@ -24,6 +28,14 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        BiometricPolicy.applyWindowSecurity(this, TonaAppGraph.get(applicationContext).sessionStore.isBiometricEnabled())
+        lifecycleScope.launch {
+            viewModel.state
+                .filterNot { it.isInitializing }
+                .map { it.biometricEnabled }
+                .distinctUntilChanged()
+                .collect { enabled -> BiometricPolicy.applyWindowSecurity(this@MainActivity, enabled) }
+        }
         setContent {
             val sizeClass = calculateWindowSizeClass(this)
             TonaAppRoot(
@@ -45,9 +57,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun promptBiometricUnlock() {
-        val manager = BiometricManager.from(this)
-        val status = manager.canAuthenticate(BiometricPolicy.AUTHENTICATORS)
-        if (BiometricPolicy.shouldAutoUnlock(status)) {
+        val status = BiometricPolicy.checkAvailability(this)
+        val deviceSecure = BiometricPolicy.isDeviceSecured(this)
+        if (BiometricPolicy.shouldAutoUnlock(status, deviceSecure)) {
             viewModel.unlockBiometric()
             return
         }
@@ -71,7 +83,7 @@ class MainActivity : AppCompatActivity() {
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle(getString(R.string.biometric_unlock))
             .setSubtitle(getString(R.string.biometric_prompt_subtitle))
-            .setAllowedAuthenticators(BiometricPolicy.AUTHENTICATORS)
+            .setAllowedAuthenticators(BiometricPolicy.allowedAuthenticators())
             .build()
         prompt.authenticate(info)
     }

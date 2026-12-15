@@ -69,6 +69,7 @@ import dev.tona.mobile.data.TodoItem
 import dev.tona.mobile.data.TodoStep
 import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.data.WorkspaceCoordinator
+import dev.tona.mobile.sync.TodoFieldPatch
 import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.components.HostOnlyDisabledNotice
 import dev.tona.mobile.ui.theme.TonaTheme
@@ -116,7 +117,7 @@ fun TodoDetailScreen(
         val trimmed = latestDraftRef.value.trim()
         if (trimmed.isNotEmpty() && trimmed != currentItem.title && trimmed != lastCommittedTitle) {
             lastCommittedTitle = trimmed
-            viewModel.updateTodo(currentItem.copy(title = trimmed))
+            viewModel.patchTodo(currentItem.id, TodoFieldPatch(title = trimmed))
         }
     }
 
@@ -172,10 +173,17 @@ fun TodoDetailScreen(
                         titleFocused = state.isFocused
                     },
             )
-            TodoPropertyStrip(item = item, availableLists = availableLists, onUpdate = viewModel::updateTodo)
+            TodoPropertyStrip(
+                item = item,
+                availableLists = availableLists,
+                onPatch = { patch -> viewModel.patchTodo(item.id, patch) },
+            )
             HorizontalDivider(color = colors.lineSubtle)
             TodoSourceCard(item = item, onJumpSource = onJumpSource)
-            TodoStepsSection(item = item, onUpdate = viewModel::updateTodo)
+            TodoStepsSection(
+                item = item,
+                onPatch = { patch -> viewModel.patchTodo(item.id, patch) },
+            )
         }
 
         HorizontalDivider(color = colors.lineSubtle)
@@ -233,7 +241,7 @@ private fun TodoDetailTopBar(
 private fun TodoPropertyStrip(
     item: TodoItem,
     availableLists: List<String>,
-    onUpdate: (TodoItem) -> Unit,
+    onPatch: (TodoFieldPatch) -> Unit,
 ) {
     val today = remember { LocalDate.now() }
     val todayIso = today.toString()
@@ -264,7 +272,7 @@ private fun TodoPropertyStrip(
             options = dueOptions.map { it.first },
             onSelect = { selected ->
                 val target = dueOptions.firstOrNull { it.first == selected }?.second ?: return@PropertyChipMenu
-                onUpdate(item.copy(due = target.first, bucket = target.second))
+                onPatch(TodoFieldPatch(due = target.first, bucket = target.second))
             },
         )
         PropertyChipMenu(
@@ -273,7 +281,7 @@ private fun TodoPropertyStrip(
             options = listOptions.map { it.first },
             onSelect = { selected ->
                 val canonical = listOptions.firstOrNull { it.first == selected }?.second ?: return@PropertyChipMenu
-                onUpdate(item.copy(listName = canonical))
+                onPatch(TodoFieldPatch(listName = canonical))
             },
         )
     }
@@ -348,7 +356,7 @@ private fun TodoSourceCard(item: TodoItem, onJumpSource: (String, String) -> Uni
 }
 
 @Composable
-private fun TodoStepsSection(item: TodoItem, onUpdate: (TodoItem) -> Unit) {
+private fun TodoStepsSection(item: TodoItem, onPatch: (TodoFieldPatch) -> Unit) {
     val colors = TonaTheme.colors
     var newStep by rememberSaveable(item.id) { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -357,16 +365,13 @@ private fun TodoStepsSection(item: TodoItem, onUpdate: (TodoItem) -> Unit) {
             Text(item.steps.size.toString(), color = colors.muted, fontSize = 12.sp)
         }
         item.steps.forEachIndexed { idx, step ->
-            TodoStepRow(step) {
-                val next = item.steps.mapIndexed { i, st -> if (i == idx) st.copy(done = !st.done) else st }
-                onUpdate(item.copy(steps = next))
-            }
+            TodoStepRow(step) { onPatch(TodoFieldPatch(toggleStepIndex = idx)) }
             HorizontalDivider(color = colors.lineSubtle)
         }
         AddStepField(value = newStep, onValueChange = { newStep = it }) {
             val clean = newStep.trim()
             if (clean.isNotEmpty()) {
-                onUpdate(item.copy(steps = item.steps + TodoStep(clean, false)))
+                onPatch(TodoFieldPatch(appendStepText = clean))
                 newStep = ""
             }
         }

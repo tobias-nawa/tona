@@ -7,7 +7,6 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
-import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +76,7 @@ class ShareReceiverActivity : AppCompatActivity() {
 
     internal fun setUnlockedForTest(unlocked: Boolean, biometricRequired: Boolean) {
         biometricEnabled = biometricRequired
+        BiometricPolicy.applyWindowSecurity(this, biometricRequired)
         unlockedState.value = unlocked
     }
 
@@ -88,6 +88,7 @@ class ShareReceiverActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         appGraph = TonaAppGraph.get(applicationContext)
+        BiometricPolicy.applyWindowSecurity(this, appGraph.sessionStore.isBiometricEnabled())
         // Initialize on Main so ViewModelStore is never touched from Dispatchers.IO during clearSpooledState.
         spoolViewModel = ViewModelProvider(this)[ShareSpoolViewModel::class.java]
         val restoredUnlocked = savedInstanceState?.getBoolean(KEY_UNLOCKED, false) ?: false
@@ -142,6 +143,7 @@ class ShareReceiverActivity : AppCompatActivity() {
         val loaded = appGraph.sessionStore.loadBootstrapAsync()
         afterInitialBootstrapForTest?.invoke()
         biometricEnabled = loaded.biometricEnabled
+        BiometricPolicy.applyWindowSecurity(this, loaded.biometricEnabled)
         bootstrapState.value = loaded
         val canRestoreUnlocked = restoredUnlocked &&
             stopGeneration.get() == capturedStopGen &&
@@ -171,6 +173,7 @@ class ShareReceiverActivity : AppCompatActivity() {
     private fun applyRefreshedBootstrap(fresh: SessionBootstrap) {
         val wasBiometricEnabled = biometricEnabled
         biometricEnabled = fresh.biometricEnabled
+        BiometricPolicy.applyWindowSecurity(this, fresh.biometricEnabled)
         bootstrapState.value = fresh
         if (!fresh.biometricEnabled) {
             unlockedState.value = true
@@ -266,9 +269,9 @@ class ShareReceiverActivity : AppCompatActivity() {
     }
 
     private fun promptBiometricUnlock() {
-        val manager = BiometricManager.from(this)
-        val status = manager.canAuthenticate(BiometricPolicy.AUTHENTICATORS)
-        if (BiometricPolicy.shouldAutoUnlock(status)) {
+        val status = BiometricPolicy.checkAvailability(this)
+        val deviceSecure = BiometricPolicy.isDeviceSecured(this)
+        if (BiometricPolicy.shouldAutoUnlock(status, deviceSecure)) {
             onBiometricUnlocked()
             return
         }
@@ -292,7 +295,7 @@ class ShareReceiverActivity : AppCompatActivity() {
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle(getString(R.string.biometric_unlock))
             .setSubtitle(getString(R.string.biometric_prompt_subtitle))
-            .setAllowedAuthenticators(BiometricPolicy.AUTHENTICATORS)
+            .setAllowedAuthenticators(BiometricPolicy.allowedAuthenticators())
             .build()
         prompt.authenticate(info)
     }
@@ -322,8 +325,11 @@ class ShareReceiverActivity : AppCompatActivity() {
         items: List<PendingShareItem>,
         onRevoked: () -> Unit,
     ): ShareBatchResult {
-        val wiped = AtomicBoolean(false)
         val syncGen = graph.syncEngine.currentTransportGeneration()
+        if (!graph.syncEngine.isOnline()) {
+            return mapOfflineQueueOutcome(queueItemsOfflineByIdentity(graph, session.baseUrl, session.deviceId, syncGen, items), items.size)
+        }
+        val wiped = AtomicBoolean(false)
         val client = ShareBatchUploader.buildClient(
             session = session,
             sessionStore = graph.sessionStore,
@@ -338,7 +344,7 @@ class ShareReceiverActivity : AppCompatActivity() {
                 items = items,
                 uploadItem = { item ->
                     val uploaded = client.uploadDocumentFile(item.filename, item.spooledFile)
-                    if (graph.sessionStore.matchesSession(session.baseUrl, client.currentDeviceId())) {
+                    if (graph.sessionStore.matchesSession(session.baseUrl, client.lastKnownDeviceId())) {
                         graph.syncEngine.updateCachedDocument(uploaded, expectedGeneration = syncGen)
                     }
                 },
@@ -351,7 +357,10 @@ class ShareReceiverActivity : AppCompatActivity() {
                             sessionStore = graph.sessionStore,
                             syncEngine = graph.syncEngine,
                             onRevoked = onRevoked,
-                            expectedSession = session.copy(deviceId = client.currentDeviceId()),
+                            expectedSession = session.copy(
+                                deviceId = client.lastKnownDeviceId(),
+                                deviceToken = client.lastKnownDeviceToken(),
+                            ),
                         )
                     }
                 },
@@ -359,6 +368,18 @@ class ShareReceiverActivity : AppCompatActivity() {
         } finally {
             client.detach()
         }
+    }
+
+    private fun mapOfflineQueueOutcome(outcome: OfflineQueueOutcome, expectedCount: Int): ShareBatchResult = when (outcome) {
+        is OfflineQueueOutcome.Queued -> {
+            if (outcome.count >= expectedCount) {
+                ShareBatchResult.QueuedRemainder(uploadedCount = 0, queuedCount = outcome.count)
+            } else {
+                ShareBatchResult.Failed(uploadedCount = 0, code = 0, message = "")
+            }
+        }
+        OfflineQueueOutcome.SessionMismatch -> ShareBatchResult.Failed(uploadedCount = 0, code = 401, message = "")
+        is OfflineQueueOutcome.Failed -> ShareBatchResult.Failed(uploadedCount = 0, code = 0, message = outcome.message)
     }
 
     internal suspend fun uploadSharedBatchForTest(
@@ -382,10 +403,18 @@ class ShareReceiverActivity : AppCompatActivity() {
         client: TonaClient,
         syncGen: Long,
         items: List<PendingShareItem>,
+    ): OfflineQueueOutcome = queueItemsOfflineByIdentity(graph, session.baseUrl, client.lastKnownDeviceId(), syncGen, items)
+
+    private suspend fun queueItemsOfflineByIdentity(
+        graph: TonaAppGraph,
+        baseUrl: String,
+        deviceId: String?,
+        syncGen: Long,
+        items: List<PendingShareItem>,
     ): OfflineQueueOutcome {
         var queuedCount = 0
         for (item in items) {
-            if (!graph.sessionStore.matchesSession(session.baseUrl, client.currentDeviceId())) {
+            if (!graph.sessionStore.matchesSession(baseUrl, deviceId)) {
                 return OfflineQueueOutcome.SessionMismatch
             }
             val result = suspendRunCatching {

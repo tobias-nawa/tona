@@ -16,6 +16,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
+import java.io.File
 
 object SyncOpKind {
     const val TODO_UPSERT = "todo.upsert"
@@ -306,6 +307,17 @@ internal data class NoteSaveRequest(
     val baseContentRev: String? = null,
 )
 
+data class TodoFieldPatch(
+    val title: String? = null,
+    val done: Boolean? = null,
+    val due: String? = null,
+    val bucket: String? = null,
+    val listName: String? = null,
+    val steps: List<TodoStep>? = null,
+    val toggleStepIndex: Int? = null,
+    val appendStepText: String? = null,
+)
+
 data class SyncPushOpResult(
     val opId: String,
     val status: String,
@@ -365,6 +377,9 @@ interface SyncTransport {
     suspend fun pullSync(since: Long, epoch: String = ""): SyncDeltaResponse
 
     suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem
+
+    suspend fun uploadDocumentFile(filename: String, file: File): DocumentItem =
+        uploadDocument(filename, file.readBytes())
 }
 
 internal fun buildSyncStatus(

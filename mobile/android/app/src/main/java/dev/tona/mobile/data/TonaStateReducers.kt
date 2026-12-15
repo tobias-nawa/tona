@@ -230,13 +230,15 @@ internal object TonaStateReducers {
             val incomingHydrated = snapChat.messagesLoaded || snapChat.id in hydratedChatIds
             val keepPrevMessages = prev.messages.any { it.streaming } ||
                 (prev.messages.isNotEmpty() && !incomingHydrated)
+            val keepPrevWidgets = !incomingHydrated || snapChat.widgetsLoadFailed
             snapChat.copy(
                 title = snapChat.title.ifBlank { prev.title },
                 group = snapChat.group.ifBlank { prev.group },
                 updated = snapChat.updated.ifBlank { prev.updated },
                 messages = if (keepPrevMessages) prev.messages else snapChat.messages,
-                widgets = snapChat.widgets.ifEmpty { prev.widgets },
+                widgets = if (keepPrevWidgets) snapChat.widgets.ifEmpty { prev.widgets } else snapChat.widgets,
                 messagesLoaded = if (keepPrevMessages) prev.messagesLoaded else incomingHydrated,
+                widgetsLoadFailed = false,
             )
         }
         if (isStreaming && activeChatId != null && merged.none { it.id == activeChatId }) {
