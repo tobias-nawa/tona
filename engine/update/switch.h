@@ -53,6 +53,11 @@ bool systemd_user_available(const std::filesystem::path& systemd_dir, std::strin
 // Runs argv (no shell) and waits at most `seconds`
 bool run_command(const std::vector<std::string>& argv, int seconds, std::string& why);
 
+// Resolves `program` to an explicit executable path for Windows CreateProcessA lpApplicationName without searching
+// the current working directory (CWE-427). Bare names check `system_dir` first, then rooted absolute entries in
+// semicolon-delimited `path_env` (skipping "." and relative paths). Returns empty string if unresolved.
+std::string resolve_win_executable(std::string_view program, std::string_view system_dir, std::string_view path_env);
+
 // After install_release: restart onto `current`; if the new version is not ready in time, point `current` back at
 // `previous`, restart again and report RolledBack.
 SwitchOutcome switch_to_current(const Layout& layout, const SwitchConfig& cfg);

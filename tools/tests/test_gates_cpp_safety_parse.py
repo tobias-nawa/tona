@@ -3,6 +3,7 @@
 """Tests for Rules 6 and 9 (Windows CreateProcess guards) in cpp_safety.py and cpp_safety_parse.py."""
 
 import cpp_safety as gate
+import cpp_safety_parse as parse_gate
 import pytest
 from common import repo_root
 
@@ -177,7 +178,7 @@ def test_rule6_allows_sandboxed_comments_other_launchers_and_tests(rel, src):
     assert gate.check_file(rel, src) == []
 
 
-def test_rule9_passes_live_client_and_installer_files():
+def test_rule9_passes_live_engine_and_installer_files():
     root = repo_root()
     for rel in (
         "installer/core/win/win_proc.cpp",
@@ -185,6 +186,7 @@ def test_rule9_passes_live_client_and_installer_files():
         "engine/client/app.cpp",
         "engine/client/foreground.cpp",
         "engine/client/commands/app_cmd_proc.h",
+        "engine/update/proc_win32.cpp",
         WIN_PROC_REL,
     ):
         src = (root / rel).read_text(encoding="utf-8")
@@ -244,6 +246,16 @@ def test_rule9_passes_live_client_and_installer_files():
             "bool f(bool b) { return CreateProcessA((b) ? exe.c_str() : NULL, cmd, 0, 0, 1, 0, 0, 0, &si, &pi); }\n",
             "CreateProcessA",
         ),
+        (
+            "engine/update/proc_win32.cpp",
+            "bool f() { return CreateProcessA(nullptr, cmd, 0, 0, FALSE, 0, 0, 0, &si, &pi); }\n",
+            "CreateProcessA",
+        ),
+        (
+            "engine/core/proc.cpp",
+            "bool f() { return CreateProcessW(NULL, cmd, 0, 0, FALSE, 0, 0, 0, &si, &pi); }\n",
+            "CreateProcessW",
+        ),
     ],
 )
 def test_rule9_flags_null_application_name(rel, src, expected_call):
@@ -300,10 +312,18 @@ def test_rule9_flags_null_application_name(rel, src, expected_call):
             "bool f() { return CreateProcessA(nullptr, cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n",
         ),
         (
-            "engine/update/proc_win32.cpp",
+            "engine/update/tests/test_update_switch.cpp",
             "bool f() { return CreateProcessA(nullptr, cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n",
         ),
     ],
 )
-def test_rule9_allows_explicit_app_comments_tests_and_other_dirs(rel, src):
+def test_rule9_allows_explicit_app_comments_and_tests(rel, src):
     assert gate.check_file(rel, src) == []
+
+
+def test_rule9_ignores_non_engine_installer_prefixes():
+    src = "bool f() { return CreateProcessA(nullptr, cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi); }\n"
+    assert (
+        parse_gate.check_win_create_process_app("app/win/proc.cpp", src, gate._match_delim, gate._split_top_args) == []
+    )
+    assert gate.check_file("app/win/proc.cpp", src) == []

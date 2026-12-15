@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable
 
 PARSE_PROC_PREFIX = "engine/client/commands/ocr_parse_proc"
-WIN_CREATE_PROCESS_PREFIXES = ("engine/client/", "installer/")
+WIN_CREATE_PROCESS_PREFIXES = ("engine/", "installer/")
 CREATE_PROCESS_RE = re.compile(r"\b(CreateProcess[AW]?)\s*\(")
 EXTENDED_STARTUPINFO_PRESENT_RE = re.compile(r"\bEXTENDED_STARTUPINFO_PRESENT\b")
 UPDATE_ATTR_CALL_RE = re.compile(r"\bUpdateProcThreadAttribute\s*\(")
@@ -43,7 +43,7 @@ def check_win_create_process_app(
     match_delim: Callable[[str, int, str, str], int],
     split_top_args: Callable[[str], list[str]],
 ) -> list[str]:
-    """Reject CreateProcessA/CreateProcessW calls with a null lpApplicationName in engine/client/ and installer/."""
+    """Reject CreateProcessA/CreateProcessW calls with a null lpApplicationName in engine/ and installer/."""
     if not rel.startswith(WIN_CREATE_PROCESS_PREFIXES) or "CreateProcess" not in code:
         return []
     problems: list[str] = []

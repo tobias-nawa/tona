@@ -138,15 +138,38 @@ bool create_service_process(const std::string& program, std::string& cmd, std::v
     return ok;
 }
 
+std::string win_system_dir() {
+    char buf[MAX_PATH];
+    const UINT n = GetSystemDirectoryA(buf, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return {};
+    return std::string(buf, n);
+}
+
+std::string win_path_env() {
+    const DWORD needed = GetEnvironmentVariableA("PATH", nullptr, 0);
+    if (needed == 0) return {};
+    std::string out(needed, '\0');
+    const DWORD got = GetEnvironmentVariableA("PATH", out.data(), needed);
+    if (got == 0 || got >= needed) return {};
+    out.resize(got);
+    return out;
+}
+
 }  // namespace
 
 bool run_command(const std::vector<std::string>& argv, int seconds, std::string& why) {
     if (argv.empty()) return false;
+    const std::string app = resolve_win_executable(argv[0], win_system_dir(), win_path_env());
+    if (app.empty()) {
+        why = "cannot find " + argv[0];
+        return false;
+    }
     std::string cmd = build_cmdline(argv);
     STARTUPINFOA si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessA(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+    if (!CreateProcessA(app.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si,
+                        &pi)) {
         why = "cannot start " + argv[0];
         return false;
     }
