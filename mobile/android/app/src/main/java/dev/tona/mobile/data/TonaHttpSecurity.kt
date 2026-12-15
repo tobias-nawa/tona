@@ -5,11 +5,14 @@ package dev.tona.mobile.data
 
 import androidx.annotation.StringRes
 import dev.tona.mobile.R
+import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import java.io.IOException
+import java.net.InetAddress
+import java.net.UnknownHostException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -46,8 +49,24 @@ internal fun formatLocalizedInt(
     return runCatching { String.format(Locale.getDefault(), template, value) }.getOrDefault(fallback)
 }
 
-internal fun buildHardenedHttpClient(lanGuard: PrivateLanCleartextInterceptor): OkHttpClient =
-    OkHttpClient.Builder()
+internal class PrivateLanDns(
+    private val delegate: Dns = Dns.SYSTEM,
+) : Dns {
+    override fun lookup(hostname: String): List<InetAddress> {
+        val resolved = delegate.lookup(hostname)
+        val privateOnly = resolved.filter { PairingUrl.isPrivateLanAddress(it) }
+        if (privateOnly.isEmpty()) {
+            throw UnknownHostException("Blocked cleartext HTTP DNS resolution to non-private IP for host: $hostname")
+        }
+        return privateOnly
+    }
+}
+
+internal fun buildHardenedHttpClient(
+    lanGuard: PrivateLanCleartextInterceptor,
+    dns: Dns = Dns.SYSTEM,
+): OkHttpClient {
+    val builder = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)
         .addInterceptor(lanGuard)
@@ -55,7 +74,13 @@ internal fun buildHardenedHttpClient(lanGuard: PrivateLanCleartextInterceptor): 
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
-        .build()
+    if (lanGuard.enforcesPrivateLanDns) {
+        builder.dns(PrivateLanDns(dns))
+    } else if (dns !== Dns.SYSTEM) {
+        builder.dns(dns)
+    }
+    return builder.build()
+}
 
 internal fun buildSignOutHttpClient(baseClient: OkHttpClient, timeoutMs: Long): OkHttpClient =
     baseClient.newBuilder()
@@ -95,10 +120,20 @@ data class PairingAuthResult(
 class PrivateLanCleartextInterceptor(
     private val expectedOrigin: HttpUrl? = null,
 ) : Interceptor {
+    internal val enforcesPrivateLanDns: Boolean
+        get() = expectedOrigin != null && !expectedOrigin.isHttps
+
     override fun intercept(chain: Interceptor.Chain): Response {
         val req = chain.request()
-        if (!req.url.isHttps && !PairingUrl.isPrivateLanHost(req.url.host)) {
-            throw IOException("Blocked cleartext HTTP request to non-private host: ${req.url.host}")
+        if (!req.url.isHttps) {
+            if (!PairingUrl.isPrivateLanHost(req.url.host)) {
+                throw IOException("Blocked cleartext HTTP request to non-private host: ${req.url.host}")
+            }
+            val peerAddress = chain.connection()?.socket()?.inetAddress
+                ?: chain.connection()?.route()?.socketAddress?.address
+            if (peerAddress != null && !PairingUrl.isPrivateLanAddress(peerAddress)) {
+                throw IOException("Blocked cleartext HTTP connection to non-private address: ${peerAddress.hostAddress}")
+            }
         }
         val carriesAuth = req.header("Cookie") != null || req.header("Authorization") != null
         if (expectedOrigin != null && carriesAuth && !sameOrigin(req.url, expectedOrigin)) {

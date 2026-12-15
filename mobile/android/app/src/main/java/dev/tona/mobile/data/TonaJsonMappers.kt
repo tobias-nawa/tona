@@ -68,6 +68,7 @@ internal object TonaJsonMappers {
             messages = emptyList(),
             widgets = emptyList(),
             messagesLoaded = false,
+            updatedAt = rawUpdated,
         )
     }
 
@@ -105,6 +106,7 @@ internal object TonaJsonMappers {
             messages = msgs,
             widgets = emptyList(),
             messagesLoaded = true,
+            updatedAt = rawUpdated,
         )
     }
 

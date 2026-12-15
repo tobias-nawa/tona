@@ -19,11 +19,13 @@ internal class NavigationCoordinator(
 ) {
     private var detailJob: Job? = null
     private var activeReloadNoteId: String? = null
+    private var activeReloadChatId: String? = null
 
     init {
         host.registerSessionReset {
             detailJob = null
             activeReloadNoteId = null
+            activeReloadChatId = null
         }
     }
 
@@ -49,39 +51,55 @@ internal class NavigationCoordinator(
             onCancelStream()
         }
         host.state.update { it.copy(activeChatId = chatId, activeTab = MainTab.CHAT) }
+        hydrateChat(chatId, deduplicate = false)
+    }
+
+    fun reloadChatIfInvalidated(chatId: String) {
+        if (host.state.value.isStreaming) return
+        if (host.state.value.activeChatId != chatId) return
+        hydrateChat(chatId, deduplicate = true)
+    }
+
+    private fun hydrateChat(chatId: String, deduplicate: Boolean) {
         val activeClient = host.client ?: return
         if (!syncEngine.isOnline()) return
+        if (deduplicate && detailJob?.isActive == true && activeReloadChatId == chatId) return
         val gen = host.sessionGeneration
         val syncGen = syncEngine.currentTransportGeneration()
+        activeReloadChatId = chatId
         detailJob?.cancel()
         detailJob = host.launchSession {
-            suspendRunCatching { activeClient.getChat(chatId) }.onSuccess { full ->
-                if (!host.isCurrentSession(gen, activeClient)) return@onSuccess
-                syncEngine.upsertCachedChat(full, expectedGeneration = syncGen)
-                host.state.update { cur ->
-                    if (!host.isCurrentSession(gen, activeClient)) {
-                        cur
-                    } else {
-                        cur.copy(
-                            chats = cur.chats.map { existing ->
-                                if (existing.id != full.id) {
-                                    existing
-                                } else if (full.widgetsLoadFailed) {
-                                    full.copy(widgets = existing.widgets, widgetsLoadFailed = false)
-                                } else {
-                                    full
-                                }
-                            },
-                        )
-                    }
-                }
-            }.onFailure { err ->
-                if (isEntityEvictionError(err) && host.isCurrentSession(gen, activeClient)) {
-                    syncEngine.evictCachedChat(chatId, expectedGeneration = syncGen)
+            try {
+                suspendRunCatching { activeClient.getChat(chatId) }.onSuccess { full ->
+                    if (!host.isCurrentSession(gen, activeClient)) return@onSuccess
+                    syncEngine.upsertCachedChat(full, expectedGeneration = syncGen)
                     host.state.update { cur ->
-                        if (!host.isCurrentSession(gen, activeClient)) cur else TonaStateReducers.evictChat(cur, chatId)
+                        if (!host.isCurrentSession(gen, activeClient)) {
+                            cur
+                        } else {
+                            cur.copy(
+                                chats = cur.chats.map { existing ->
+                                    if (existing.id != full.id) {
+                                        existing
+                                    } else if (full.widgetsLoadFailed) {
+                                        full.copy(widgets = existing.widgets, widgetsLoadFailed = false)
+                                    } else {
+                                        full
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }.onFailure { err ->
+                    if (isEntityEvictionError(err) && host.isCurrentSession(gen, activeClient)) {
+                        syncEngine.evictCachedChat(chatId, expectedGeneration = syncGen)
+                        host.state.update { cur ->
+                            if (!host.isCurrentSession(gen, activeClient)) cur else TonaStateReducers.evictChat(cur, chatId)
+                        }
                     }
                 }
+            } finally {
+                if (activeReloadChatId == chatId) activeReloadChatId = null
             }
         }
     }

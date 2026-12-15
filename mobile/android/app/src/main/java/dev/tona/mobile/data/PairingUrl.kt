@@ -5,6 +5,7 @@ package dev.tona.mobile.data
 
 import androidx.annotation.StringRes
 import dev.tona.mobile.R
+import java.net.InetAddress
 import java.net.URI
 
 data class ParsedPairingUrl(
@@ -101,17 +102,50 @@ object PairingUrl {
         return isPrivateIpv4(cleaned)
     }
 
+    fun isPrivateLanAddress(addr: InetAddress): Boolean {
+        val bytes = addr.address
+        return when (bytes.size) {
+            4 -> isPrivateIpv4Bytes(bytes, 0)
+            16 -> isPrivateIpv6Bytes(bytes)
+            else -> false
+        }
+    }
+
     private fun isPrivateIpv4(host: String): Boolean {
         val match = IPV4.matchEntire(host) ?: return false
-        val octets = match.groupValues.drop(1).mapNotNull { it.toIntOrNull() }
+        val parts = match.groupValues.drop(1)
+        if (parts.any { it.length > 1 && it.startsWith('0') }) return false
+        val octets = parts.mapNotNull { it.toIntOrNull() }
         if (octets.size != 4 || octets.any { it !in 0..255 }) return false
-        val a = octets[0]
-        val b = octets[1]
-        return a == 10 ||
+        return isPrivateIpv4Octets(octets[0], octets[1], allowLinkLocal = false)
+    }
+
+    private fun isPrivateIpv4Bytes(bytes: ByteArray, offset: Int): Boolean {
+        val a = bytes[offset].toInt() and 0xFF
+        val b = bytes[offset + 1].toInt() and 0xFF
+        return isPrivateIpv4Octets(a, b, allowLinkLocal = true)
+    }
+
+    private fun isPrivateIpv4Octets(a: Int, b: Int, allowLinkLocal: Boolean): Boolean =
+        a == 10 ||
             a == 127 ||
             (a == 192 && b == 168) ||
             (a == 172 && b in 16..31) ||
-            (a == 100 && b in 64..127)
+            (a == 100 && b in 64..127) ||
+            (allowLinkLocal && a == 169 && b == 254)
+
+    private fun isPrivateIpv6Bytes(bytes: ByteArray): Boolean {
+        val isIpv4Mapped = (0 until 10).all { bytes[it] == 0.toByte() } &&
+            bytes[10] == 0xFF.toByte() &&
+            bytes[11] == 0xFF.toByte()
+        if (isIpv4Mapped) return isPrivateIpv4Bytes(bytes, 12)
+        val isLoopback = (0 until 15).all { bytes[it] == 0.toByte() } && bytes[15] == 1.toByte()
+        if (isLoopback) return true
+        val first = bytes[0].toInt() and 0xFF
+        val second = bytes[1].toInt() and 0xFF
+        val isUla = (first and 0xFE) == 0xFC
+        val isLinkLocal = first == 0xFE && (second and 0xC0) == 0x80
+        return isUla || isLinkLocal
     }
 
     private fun normalizePort(scheme: String, rawPort: Int): Int? {
