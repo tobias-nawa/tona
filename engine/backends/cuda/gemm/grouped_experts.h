@@ -34,7 +34,7 @@ struct GxWeights {
 };
 
 inline bool gx_mixed_up(const GxWeights& w) {
-    if (!w.gate || !w.type_u) return false;
+    if (!w.gate || (w.row_u <= 0 && w.eb_u <= 0 && !w.type_u)) return false;
     return w.type_u != w.type_gu || (w.row_u > 0 && w.row_u != w.row_gu) || (w.eb_u > 0 && w.eb_u != w.eb_gu);
 }
 

@@ -302,6 +302,7 @@ void NhPrefillEngine::tap_features(const NhPrefillTaps& t, uint32_t l, int nt, i
 
 void NhPrefillEngine::run(const NhPrefillRunReq& req, cudaStream_t st) {
     if (req.n <= 0) return;
+    if (req.seq->pending_nb != 0) throw std::logic_error("CUDA nemotron_h_moe: prefill with uncommitted pass");
     check_token_ids(req.tokens, req.n, h_.vocab, "CUDA nemotron_h prefill");
     validate_prefill_taps(req.taps, h_.n_layer);
     if (borrow_ && req.offload && w_.borrow_layers() > 0) req.offload->evict_tail_layers(w_.borrow_layers());

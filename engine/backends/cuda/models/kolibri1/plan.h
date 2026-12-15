@@ -10,6 +10,7 @@
 #include <limits>
 #include <stdexcept>
 
+#include "backends/cuda/kernels/ik_gemm_check.h"
 #include "backends/cuda/models/kolibri1/nvfp4_dev.h"
 #include "backends/cuda/plan.h"
 #include "models/kolibri1/kolibri1.h"
@@ -63,6 +64,30 @@ inline void kolibri_check_ffn_moe_shapes(const Kolibri1Hparams& h) {
 inline void kolibri_check_shapes(const Kolibri1Hparams& h) {
     kolibri_check_attn_shapes(h);
     kolibri_check_ffn_moe_shapes(h);
+}
+
+// Batched Kolibri prefill routes MoE experts through GroupedExperts (ik_expert_gemm), which requires 64-aligned hidden
+// and expert widths and quantized types supported by ik_gemm_supported. When false for any MoE layer, KolibriRunner
+// skips KolibriPrefillEngine and falls back to chunked decode prefill.
+inline bool kolibri_prefill_moe_supported(uint32_t d, uint32_t expert_ff, uint32_t gate_type, uint32_t up_type,
+                                          uint32_t down_type) {
+    const uint32_t align = static_cast<uint32_t>(kIkGemmShapeBk);
+    return d > 0 && (d % align) == 0 && expert_ff > 0 && (expert_ff % align) == 0 && ik_gemm_supported(gate_type) &&
+           ik_gemm_supported(up_type) && ik_gemm_supported(down_type);
+}
+
+inline bool kolibri_prefill_supported(const Kolibri1Model& m) {
+    const Kolibri1Hparams& h = m.hp();
+    for (uint32_t l = 0; l < h.n_layer; ++l) {
+        if (!h.is_moe(l)) continue;
+        const MoeWeights& mw = m.layers()[l].moe;
+        if (!mw.gate_exps || !mw.up_exps || !mw.down_exps) return false;
+        if (!kolibri_prefill_moe_supported(h.d, h.expert_ff, mw.gate_exps->type, mw.up_exps->type,
+                                           mw.down_exps->type)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 struct KolibriSeqLayout {

@@ -207,10 +207,11 @@ public:
     const float* forward(const int32_t* tokens, int nb) override {
         if (nb < 1 || nb > backend::BMAX) throw std::logic_error("CUDA inkling2_loop: pass width out of range");
         if (pos() + nb > max_ctx_) throw std::runtime_error("CUDA inkling2_loop: context length exceeded");
+        rewind_pending();
         last_pos_ = pos();
-        pending_.assign(tokens, tokens + nb);
         padded_.resize((size_t)nb * h_.vocab);
         fw_->forward(tokens, nb, nb, padded_.data());
+        pending_.assign(tokens, tokens + nb);
         for (int i = 0; i < nb; ++i)  // rows of the tokenizer's vocabulary, as the server reads them
             std::memcpy(logits_.data() + (size_t)i * h_.vocab_real, padded_.data() + (size_t)i * h_.vocab,
                         (size_t)h_.vocab_real * sizeof(float));
@@ -237,6 +238,7 @@ public:
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA inkling2_loop: context length exceeded");
+        rewind_pending();
         if (nll) nll->assign((size_t)n - 1, 0.0f);
         const bool det = env::flag("TONA_DETERMINISTIC");
         const int chunk = ik_prefill_step_chunk(chunk_, nll != nullptr, det, backend::BMAX);
@@ -281,6 +283,7 @@ public:
     const std::vector<int32_t>& tokens() const override { return tokens_; }
 
     void save_state() override {
+        if (!pending_.empty()) throw std::logic_error("CUDA inkling2_loop: save_state with uncommitted pass");
         fw_->save();
         if (dr_) dr_->save(static_cast<cudaStream_t>(fw_->stream_raw()));
         has_saved_ = true;
@@ -410,6 +413,13 @@ public:
     int32_t mtp_token(size_t) const override { return -1; }
 
 private:
+    void rewind_pending() {
+        if (pending_.empty()) return;
+        fw_->commit_hist(0);
+        fw_->set_pos(pos());
+        pending_.clear();
+    }
+
     [[noreturn]] static void unsupported(const char* what) {
         throw std::runtime_error(std::string("CUDA inkling2_loop: ") + what + " is not supported");
     }
