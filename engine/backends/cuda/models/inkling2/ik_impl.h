@@ -157,6 +157,7 @@ struct IkForward::Impl {
     void attention_inputs(const Inkling2Visit& v, float* in[3]);
     void attention(const Inkling2Visit& v, float* in[3], float* out);
     void attention_core(const Inkling2Visit& v, float* in[3]);
+    void prepare_down_act(const float* gu, uint32_t down_type, kern::MatvecArgs& b, const __half*& xh_out);
     void moe(uint32_t layer, const Inkling2Layer& L, float* y, float* out);
     void head(int n_logits);
     int tap_slot(int64_t visit_idx) const;

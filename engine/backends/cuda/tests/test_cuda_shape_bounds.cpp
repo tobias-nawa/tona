@@ -328,10 +328,31 @@ void test_ik_dspark_swa_bounds() {
 }
 
 void test_sibling_model_shape_bounds() {
+    using tona::cuda::ministral3::m3_check_matrix_q8_align;
+    using tona::cuda::ministral3::m3_check_shapes;
+    using tona::cuda::ministral3::m3_q8_aligned;
+    using tona::cuda::ministral3::m3_type_needs_q8;
+
     tona::Mistral3Hparams m3{};
     m3.n_layer = 40, m3.d = 5120, m3.d_ff = 16384, m3.n_head = 32, m3.n_head_kv = 8;
-    m3.head_dim = 127, m3.n_rot = 64, m3.vocab = 131072;
-    EXPECT(throws_runtime([&] { tona::cuda::ministral3::m3_check_shapes(m3); }));
+    m3.head_dim = 128, m3.n_rot = 64, m3.vocab = 131072;
+    m3_check_shapes(m3);
+    m3.head_dim = 127;
+    EXPECT(throws_runtime([&] { m3_check_shapes(m3); }));
+
+    EXPECT(!m3_q8_aligned(0) && !m3_q8_aligned(16) && !m3_q8_aligned(48) && m3_q8_aligned(32) && m3_q8_aligned(5120));
+    for (uint32_t ft : {0u, 1u, 30u}) {
+        EXPECT(!m3_type_needs_q8(ft));
+        m3_check_matrix_q8_align(ft, 16);
+        m3_check_matrix_q8_align(ft, 48);
+    }
+    for (uint32_t qt : {8u, 12u, 14u, 21u, 40u}) {
+        EXPECT(m3_type_needs_q8(qt));
+        m3_check_matrix_q8_align(qt, 32);
+        m3_check_matrix_q8_align(qt, 5120);
+        EXPECT(throws_runtime([&] { m3_check_matrix_q8_align(qt, 16); }));
+        EXPECT(throws_runtime([&] { m3_check_matrix_q8_align(qt, 48); }));
+    }
 
     tona::qwen3_embed::Dims em{};
     em.d = 4096, em.n_head = 32, em.n_head_kv = 8, em.head_dim = 128, em.ff = 12288;

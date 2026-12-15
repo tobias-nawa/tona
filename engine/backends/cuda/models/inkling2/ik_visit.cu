@@ -14,7 +14,7 @@ namespace tona::cuda {
 namespace {
 
 bool tensor_needs_q8_fallback(const TensorInfo* t, int k) {
-    return t && t->type != 0 && t->type != 1 && t->type != 30 && !ik_gemm_shape_ok(k, (int)t->dims[1]);
+    return t && ik_type_needs_q8(t->type) && !ik_experts_use_gemm(t->type, k, (int)t->dims[1]);
 }
 
 bool attn_in_needs_q8(const Inkling2Layer& L, int d) {
@@ -234,11 +234,38 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
     prof.mark(kPartOproj);
 }
 
+void IkForward::Impl::prepare_down_act(const float* gu, uint32_t down_type, kern::MatvecArgs& b,
+                                       const __half*& xh_out) {
+    const int ff = (int)h.expert_ff, nw = b.n_work;
+    const IkExpertActMode mode = ik_down_act_mode(wide_pass, down_type, ff, (int)h.d);
+    const unsigned blocks = static_cast<unsigned>(((size_t)nw * ff + 255) / 256);
+    b.xq = nullptr, b.meta = nullptr, b.xf = nullptr, xh_out = nullptr;
+    if (mode == IkExpertActMode::Half) {
+        if (qx_act.ensure_half((size_t)nw * ff)) invalidate_graphs();
+        __half* xh = qx_act.xh.as<__half>();
+        k_ik_situ_quant<<<blocks, 256, 0, st>>>({gu, nullptr, nullptr, ff, nw, h.situ_gate, h.situ_up, xh});
+        xh_out = xh;
+    } else if (mode == IkExpertActMode::Q8) {
+        if (qx_act.ensure((size_t)nw * ff)) invalidate_graphs();
+        k_ik_situ_quant<<<blocks, 256, 0, st>>>(
+            {gu, qx_act.xq.as<int8_t>(), qx_act.meta.as<kern::Q8Meta>(), ff, nw, h.situ_gate, h.situ_up, nullptr});
+        b.xq = qx_act.xq.as<int8_t>();
+        b.meta = qx_act.meta.as<kern::Q8Meta>();
+    } else {
+        float* act_f = sc("act_f", (size_t)nw * ff);
+        k_ik_situ<<<blocks, 256, 0, st>>>(gu, act_f, ff, nw, h.situ_gate, h.situ_up);
+        b.xf = act_f;
+    }
+    prof.mark(kKindMisc);
+}
+
 void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, float* out) {
     const int d = (int)h.d, ff = (int)h.expert_ff, nu = (int)h.n_used, nw = nt * nu;  // nw: (token, expert) pairs
     const MoeWeights& w = L.moe;
-    // Wide passes fused F16 conversion into run_visit; narrow passes (or wide non-GEMM shapes) quantize Q8 here
-    if (!wide_pass || !ik_gemm_shape_ok(d, 2 * ff)) quantize_q8(qx_y, y, d, nt);
+    const bool wide_gate = wide_pass && ik_experts_use_gemm(w.gate_exps->type, d, 2 * ff);
+    const bool wide_down = wide_pass && ik_experts_use_gemm(w.down_exps->type, ff, d);
+    // Wide GEMM passes fused F16 conversion into run_visit; quantized matvec fallbacks quantize Q8 here
+    if (!wide_gate && ik_type_needs_q8(w.gate_exps->type)) quantize_q8(qx_y, y, d, nt);
     prof.mark(kPartQuantY);
     int* ids = reinterpret_cast<int*>(sc("ids", (size_t)nw));
     float* wts = sc("wts", (size_t)nw);
@@ -266,22 +293,18 @@ void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, floa
     a.w = a.exp_ptrs ? nullptr : raw(*w.gate_exps).as<uint8_t>();
     a.y = sc("gu", (size_t)nw * 2 * ff);
     a.row_bytes = type_row_bytes(w.gate_exps->type, d), a.exp_bytes = a.row_bytes * 2 * ff;
-    if (wide_pass && (ik_gemm_shape_ok(d, 2 * ff) || ik_gemm_shape_ok(ff, d))) group_experts(ids, nw);
-    launch_experts(w.gate_exps->type, a, qx_y.xh.bytes() ? qx_y.xh.as<__half>() : nullptr);
+    if (wide_gate || wide_down) group_experts(ids, nw);
+    launch_experts(w.gate_exps->type, a, wide_gate ? qx_y.xh.as<__half>() : nullptr);
     prof.mark(kKindMv);
-    qx_act.ensure((size_t)nw * ff);
-    qx_act.ensure_half(wide_pass ? (size_t)nw * ff : 0);
-    k_ik_situ_quant<<<(unsigned)(((size_t)nw * ff + 255) / 256), 256, 0, st>>>(
-        {a.y, qx_act.xq.as<int8_t>(), qx_act.meta.as<kern::Q8Meta>(), ff, nw, h.situ_gate, h.situ_up,
-         wide_pass ? qx_act.xh.as<__half>() : nullptr});
-    prof.mark(kKindMisc);
     kern::MatvecArgs b = a;
-    b.xq = qx_act.xq.as<int8_t>(), b.meta = qx_act.meta.as<kern::Q8Meta>(), b.x_div = 1, b.k = ff, b.out_rows = d;
+    b.x_div = 1, b.k = ff, b.out_rows = d;
     b.exp_ptrs = exp_ptrs(layer, *w.down_exps);
     b.w = b.exp_ptrs ? nullptr : raw(*w.down_exps).as<uint8_t>();
     b.y = sc("ey", (size_t)nw * d);
     b.row_bytes = type_row_bytes(w.down_exps->type, ff), b.exp_bytes = b.row_bytes * d;
-    launch_experts(w.down_exps->type, b, qx_act.xh.bytes() ? qx_act.xh.as<__half>() : nullptr);
+    const __half* down_xh = nullptr;
+    prepare_down_act(a.y, w.down_exps->type, b, down_xh);
+    launch_experts(w.down_exps->type, b, down_xh);
     prof.mark(kKindMv);
     if (out) {  // otherwise the combine is part of the FFN convolution
         k_ik_moe_combine<<<(unsigned)(((size_t)nt * d + 255) / 256), 256, 0, st>>>(b.y, wts, out, d, nu, nt);

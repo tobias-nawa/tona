@@ -22,10 +22,6 @@ namespace {
 
 size_t align256(size_t n) { return (n + 255u) & ~size_t{255}; }
 
-bool is_ik_gemm_type(uint32_t t) {
-    return t == 8 || t == 12 || t == 13 || t == 14 || (t >= 16 && t <= 23) || t == 29 || t == 40 || t == 42;
-}
-
 size_t tensor_arena_bytes(const TensorInfo& t, bool as_f32_1d) {
     return align256(as_f32_1d ? static_cast<size_t>(t.dims[0]) * sizeof(float) : t.bytes);
 }
@@ -88,6 +84,7 @@ Forward::Forward(const Mistral3Model& m, int64_t max_ctx, int prefill_chunk, boo
       attn_splits_(std::clamp(attn_splits, 1, kM3AttnSplitsMax)),
       wddm_flush_stride_(std::max(0, wddm_flush_stride)) {
     m3_check_shapes(h_);
+    m3_check_weights(m_);
     try {
         cuda_check(cudaStreamCreateWithFlags(&st_, cudaStreamNonBlocking), "cudaStreamCreateWithFlags");
         alloc_and_upload_weights();
@@ -128,9 +125,10 @@ void Forward::alloc_and_upload_weights() {
         dst.gate = upload_weight(*src.ffn_gate, base, off, st_);
         dst.up = upload_weight(*src.ffn_up, base, off, st_);
         dst.down = upload_weight(*src.ffn_down, base, off, st_);
-        wide_types_ok_ = wide_types_ok_ && is_ik_gemm_type(dst.q.type) && is_ik_gemm_type(dst.k.type) &&
-                         is_ik_gemm_type(dst.v.type) && is_ik_gemm_type(dst.o.type) && is_ik_gemm_type(dst.gate.type) &&
-                         is_ik_gemm_type(dst.up.type) && is_ik_gemm_type(dst.down.type);
+        wide_types_ok_ = wide_types_ok_ && ik_gemm_supported(dst.q.type) && ik_gemm_supported(dst.k.type) &&
+                         ik_gemm_supported(dst.v.type) && ik_gemm_supported(dst.o.type) &&
+                         ik_gemm_supported(dst.gate.type) && ik_gemm_supported(dst.up.type) &&
+                         ik_gemm_supported(dst.down.type);
     }
     out_norm_ = upload_norm(*m_.output_norm(), base, off, st_);
     lm_head_ = upload_weight(*m_.output(), base, off, st_);
@@ -230,6 +228,28 @@ void Forward::gemm_wide_fp8(const WeightView& w, const uint8_t* x8, const float*
     launch_fp8_gemm({x8, sx, w_scratch_.as<uint8_t>(), w_scale_.as<float>(), y, nt, w.out, w.in}, st_);
 }
 
+void Forward::emit_norm_q8(const float* src, const float* w, int nb) {
+    const int d = static_cast<int>(h_.d);
+    if (m3_q8_aligned(d)) {
+        kern::launch_rmsnorm_q8({src, w, xn_.as<float>(), xq_.as<int8_t>(), xq_meta_.as<kern::Q8Meta>(), d, h_.rms_eps},
+                                nb, st_);
+        return;
+    }
+    launch_rmsnorm_f16({src, w, nullptr, d, nb, h_.rms_eps, xn_.as<float>()}, st_);
+}
+
+void Forward::emit_add_norm_q8(float* res, const float* add, const float* w, int nb) {
+    const int d = static_cast<int>(h_.d);
+    if (m3_q8_aligned(d)) {
+        kern::launch_rmsnorm_q8(
+            {nullptr, w, xn_.as<float>(), xq_.as<int8_t>(), xq_meta_.as<kern::Q8Meta>(), d, h_.rms_eps, res, add}, nb,
+            st_);
+        return;
+    }
+    launch_add(res, add, static_cast<int64_t>(nb) * d, st_);
+    launch_rmsnorm_f16({res, w, nullptr, d, nb, h_.rms_eps, xn_.as<float>()}, st_);
+}
+
 void Forward::emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int n_logits) {
     const int d = static_cast<int>(h_.d), ff = static_cast<int>(h_.d_ff);
     const int nh = static_cast<int>(h_.n_head), nkv = static_cast<int>(h_.n_head_kv);
@@ -240,7 +260,7 @@ void Forward::emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int
     kern::Q8Meta* md = xq_meta_.as<kern::Q8Meta>();
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         const LayerWeights& L = layers_[l];
-        kern::launch_rmsnorm_q8({xd, L.attn_norm, xnd, xqd, md, d, h_.rms_eps}, nb, st_);
+        emit_norm_q8(xd, L.attn_norm, nb);
         mv(L.q, xnd, q_.as<float>(), nb);
         mv(L.k, xnd, k_.as<float>(), nb);
         mv(L.v, xnd, v_.as<float>(), nb);
@@ -253,7 +273,7 @@ void Forward::emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int
                            st_);
         kern::launch_quantize_q8(attn_o_.as<float>(), xqd, md, nh * hd, nb, st_);
         mv(L.o, attn_o_.as<float>(), xnd, nb);
-        kern::launch_rmsnorm_q8({nullptr, L.ffn_norm, xnd, xqd, md, d, h_.rms_eps, xd, xnd}, nb, st_);
+        emit_add_norm_q8(xd, xnd, L.ffn_norm, nb);
         mv(L.gate, xnd, g_.as<float>(), nb);
         mv(L.up, xnd, u_.as<float>(), nb);
         launch_swiglu(g_.as<float>(), u_.as<float>(), act_.as<float>(), nullptr, static_cast<int64_t>(nb) * ff, st_);
@@ -263,7 +283,7 @@ void Forward::emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int
     }
     if (n_logits > 0) {
         const float* tail_x = xd + static_cast<size_t>(nb - n_logits) * d;
-        kern::launch_rmsnorm_q8({tail_x, out_norm_, xnd, xqd, md, d, h_.rms_eps}, n_logits, st_);
+        emit_norm_q8(tail_x, out_norm_, n_logits);
         mv(lm_head_, xnd, logits_.as<float>(), n_logits);
     }
 }
@@ -386,9 +406,7 @@ void Forward::run_wide(const int32_t* tokens, int n, int n_logits, float* logits
         }
     }
     for (int t = n - n_logits; t < n; ++t) {
-        kern::launch_rmsnorm_q8({xd + static_cast<size_t>(t) * d, out_norm_, xnd, xq_.as<int8_t>(),
-                                 xq_meta_.as<kern::Q8Meta>(), d, h_.rms_eps},
-                                1, st_);
+        emit_norm_q8(xd + static_cast<size_t>(t) * d, out_norm_, 1);
         mv(lm_head_, xnd, logits_.as<float>(), 1);
         float* dst = logits_out + static_cast<size_t>(t - (n - n_logits)) * h_.vocab;
         cuda_check(cudaMemcpyAsync(dst, logits_.raw(), static_cast<size_t>(h_.vocab) * sizeof(float),

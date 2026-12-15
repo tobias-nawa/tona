@@ -85,7 +85,7 @@ void IkForward::Impl::group_experts(const int* ids, int n_pairs) {
 
 // The expert matvec of the narrow passes, else the grouped GEMM over the pairs grouped by group_experts
 void IkForward::Impl::launch_experts(uint32_t type, const kern::MatvecArgs& m, const __half* xh) {
-    if (!wide_pass || !ik_gemm_shape_ok(m.k, m.out_rows)) {
+    if (!wide_pass || !ik_experts_use_gemm(type, m.k, m.out_rows)) {
         kern::launch_matvec(type, m, st);
         return;
     }
