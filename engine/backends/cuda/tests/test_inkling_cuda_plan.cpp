@@ -1,8 +1,10 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Unit tests for CUDA Inkling-2-Mini VRAM planner (ik_vram_plan.h): 24 GB / 16 GB full VRAM, 12 GB & 8 GB offload.
+#include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <limits>
 #include <stdexcept>
 
 #include "backends/cuda/kernels/ik_attn_tc_check.h"
@@ -349,6 +351,27 @@ void test_ik_dspark_swa_and_pattern() {
     expect(ik_dspark_swa_pattern(kv, 3, 128) == std::vector<bool>({false, false, false}), "non-array pattern");
 }
 
+void test_ik_dspark_swa_bounds() {
+    using tona::cuda::ik_check_dspark_swa;
+    constexpr int32_t kMaxSwa = std::numeric_limits<int32_t>::max() - 16;
+
+    expect(ik_check_dspark_swa(0) == 0, "DSpark SWA accepts 0 when pattern disabled");
+    expect(ik_check_dspark_swa(1, true) == 1, "DSpark SWA accepts 1 when pattern enabled");
+    expect(ik_check_dspark_swa(128, true) == 128, "DSpark SWA accepts 128");
+    expect(ik_check_dspark_swa(static_cast<uint64_t>(kMaxSwa)) == kMaxSwa, "DSpark SWA accepts INT32_MAX - 16");
+    expect(ik_check_dspark_swa(static_cast<uint64_t>(kMaxSwa), true) == kMaxSwa,
+           "DSpark SWA accepts INT32_MAX - 16 when pattern enabled");
+
+    expect(throws_runtime([] { (void)ik_check_dspark_swa(0x7FFFFFF0u); }),
+           "DSpark SWA rejects INT32_MAX - 15 (L.ring overflow)");
+    expect(throws_runtime([] { (void)ik_check_dspark_swa(0x7FFFFFF0u, true); }),
+           "DSpark SWA rejects INT32_MAX - 15 when pattern enabled");
+    expect(throws_runtime([] { (void)ik_check_dspark_swa(0xFFFFFFFFu); }), "DSpark SWA rejects UINT32_MAX");
+    expect(throws_runtime([] { (void)ik_check_dspark_swa(uint64_t{1} << 32); }), "DSpark SWA rejects 2^32");
+    expect(throws_runtime([] { (void)ik_check_dspark_swa(0, true); }),
+           "DSpark SWA rejects 0 when SWA pattern is enabled");
+}
+
 }  // namespace
 
 int main() {
@@ -364,6 +387,7 @@ int main() {
         test_ik_shape_validation();
         test_ik_tc_attention_shape_guard();
         test_ik_dspark_swa_and_pattern();
+        test_ik_dspark_swa_bounds();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "test_inkling_cuda_plan: unexpected exception: %s\n", e.what());
         return 1;

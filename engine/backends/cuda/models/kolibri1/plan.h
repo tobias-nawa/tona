@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 
 #include "backends/cuda/models/kolibri1/nvfp4_dev.h"
@@ -22,6 +23,21 @@ constexpr uint32_t kKolibriShapeMaxExperts = 512;              // kernels_norm_m
 constexpr uint32_t kKolibriShapeMaxUsed = 32;                  // kernels_norm_moe.h top-k lane limit
 constexpr uint32_t kKolibriShapeMaxCells = 2560;               // kernels_sparse.h kKolibriMaxCells
 constexpr uint32_t kKolibriMinPoolBlock = 2;  // keeps n_blk = ctx / pool_block + 1 <= max_ctx for scores
+// Upper bound on window and pool_block so ring_cap = window + BMAX and raw_cap = pool_block + BMAX fit signed int32.
+constexpr uint32_t kKolibriMaxRingDim = static_cast<uint32_t>(std::numeric_limits<int32_t>::max() - backend::BMAX);
+
+inline void kolibri_check_indexer_shapes(const Kolibri1Hparams& h) {
+    if (h.window == 0 || h.window > kKolibriMaxRingDim)
+        throw std::runtime_error("CUDA kolibri1: window outside [1, INT32_MAX - BMAX]");
+    if (h.pool_block < kKolibriMinPoolBlock || h.pool_block > kKolibriMaxRingDim)
+        throw std::runtime_error("CUDA kolibri1: pool_block outside [2, INT32_MAX - BMAX]");
+    const uint64_t pool_keys = static_cast<uint64_t>(h.pool_blocks) * static_cast<uint64_t>(h.pool_block);
+    if (h.pool_blocks == 0 || pool_keys > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()))
+        throw std::runtime_error("CUDA kolibri1: pool_blocks * pool_block must be in [1, INT32_MAX]");
+    const uint64_t cells = static_cast<uint64_t>(h.index_topk) + Kolibri1Hparams::N_SINK + Kolibri1Hparams::N_RECENT;
+    if (cells > kKolibriShapeMaxCells)
+        throw std::runtime_error("CUDA kolibri1: sparse cell budget exceeds kernel limit 2560");
+}
 
 inline void kolibri_check_attn_shapes(const Kolibri1Hparams& h) {
     if (h.n_layer == 0 || h.d == 0 || (h.d % 32) != 0)
@@ -30,11 +46,7 @@ inline void kolibri_check_attn_shapes(const Kolibri1Hparams& h) {
     if (h.n_head == 0 || h.n_head_kv == 0 || (h.n_head % h.n_head_kv) != 0 ||
         (h.n_head / h.n_head_kv) > kKolibriShapeMaxGqa)
         throw std::runtime_error("CUDA kolibri1: invalid attention head counts");
-    if (h.window == 0 || h.pool_block < kKolibriMinPoolBlock)
-        throw std::runtime_error("CUDA kolibri1: window must be positive and pool_block must be >= 2");
-    const uint64_t cells = static_cast<uint64_t>(h.index_topk) + Kolibri1Hparams::N_SINK + Kolibri1Hparams::N_RECENT;
-    if (cells > kKolibriShapeMaxCells)
-        throw std::runtime_error("CUDA kolibri1: sparse cell budget exceeds kernel limit 2560");
+    kolibri_check_indexer_shapes(h);
 }
 
 inline void kolibri_check_ffn_moe_shapes(const Kolibri1Hparams& h) {
@@ -83,10 +95,11 @@ inline KolibriSeqLayout compute_kolibri_seq_layout(const Kolibri1Hparams& h, int
         }
         if (h.is_moe(i)) ++l.n_moe;
     }
-    const int64_t ctx = std::max<int64_t>(1, max_ctx);
+    const uint64_t ctx = static_cast<uint64_t>(std::max<int64_t>(1, max_ctx));
+    const uint64_t pblk = std::max<uint64_t>(1, h.pool_block);
     l.ring_cap = static_cast<int>(h.window) + backend::BMAX;
     l.raw_cap = static_cast<int>(h.pool_block) + backend::BMAX;
-    l.max_blk = static_cast<int>((ctx + h.pool_block - 1) / h.pool_block) + 1;
+    l.max_blk = static_cast<int>((ctx + pblk - 1) / pblk + 1);
     l.ring_one = align256(static_cast<size_t>(l.ring_cap) * 2 * h.n_head_kv * h.head_dim * sizeof(uint16_t));
     l.raw_one = align256(static_cast<size_t>(l.raw_cap) * h.head_dim * sizeof(float));
     l.blk_sum_one = align256(static_cast<size_t>(l.max_blk) * kNvfp4HeadBytes);

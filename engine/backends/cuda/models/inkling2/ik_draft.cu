@@ -6,12 +6,14 @@
 #include <cstring>
 #include <format>
 #include <initializer_list>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
 #include "backends/cuda/kernels/ik_head.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"
 #include "backends/cuda/models/inkling2/ik_draft_plan.h"
+#include "backends/cuda/models/inkling2/ik_shape_check.h"
 #include "models/ref/ref_ops.h"
 
 namespace tona::cuda {
@@ -39,6 +41,13 @@ const TensorInfo& need_typed(const Gguf& g, std::string_view name, uint32_t want
     if (t.type != want_type)
         throw std::runtime_error(std::format("IkDrafter: {} has ggml type {}, expected {}", name, t.type, want_type));
     return t;
+}
+
+int read_dspark_int(const Gguf& g, const char* key, int lo, int hi) {
+    const uint64_t v = g.get_uint(key);
+    if (v < static_cast<uint64_t>(lo) || v > static_cast<uint64_t>(hi))
+        throw std::runtime_error(std::format("IkDrafter: {} out of range: {}", key, v));
+    return static_cast<int>(v);
 }
 
 void check_dims(int n_layer, int ff, int nh, int nkv) {
@@ -90,21 +99,27 @@ void IkDrafter::mv(const Mat& m, const float* x, float* y, int nb, cudaStream_t 
 IkDrafter::IkDrafter(const Gguf& g, const Inkling2LoopModel& target, int64_t max_ctx)
     : target_(target), max_ctx_(max_ctx) {
     if (g.get_string("general.architecture") != "dflash") throw std::runtime_error("IkDrafter: not a dflash GGUF");
-    const int n_layer = (int)g.get_uint("dflash.block_count");
-    d_ = (int)g.get_uint("dflash.embedding_length");
-    ff_ = (int)g.get_uint("dflash.feed_forward_length");
-    nh_ = (int)g.get_uint("dflash.attention.head_count");
-    nkv_ = (int)g.get_uint("dflash.attention.head_count_kv");
-    block_size_ = (int)g.get_uint("dflash.block_size");
+    if (max_ctx_ <= 0) throw std::runtime_error("IkDrafter: max_ctx must be positive");
+    const int n_layer = read_dspark_int(g, "dflash.block_count", 1, 256);
+    const uint64_t embd_u64 = g.get_uint("dflash.embedding_length");
+    ff_ = read_dspark_int(g, "dflash.feed_forward_length", 1, std::numeric_limits<int32_t>::max());
+    nh_ = read_dspark_int(g, "dflash.attention.head_count", 1, std::numeric_limits<int32_t>::max() / kIkDraftHd);
+    nkv_ = read_dspark_int(g, "dflash.attention.head_count_kv", 1, nh_);
+    block_size_ = read_dspark_int(g, "dflash.block_size", 2, 8);
     eps_ = (float)g.get_float("dflash.attention.layer_norm_rms_epsilon");
     rope_base_ = (float)g.get_float("dflash.rope.freq_base");
     softcap_ = g.has("dflash.final_logit_softcapping") ? (float)g.get_float("dflash.final_logit_softcapping") : 30.0f;
     taps_ = g.get_int_array("dflash.target_layers");
-    vocab_real_ = (int)target.hp().vocab_real;
+    if (target.hp().vocab_real == 0 ||
+        target.hp().vocab_real > static_cast<uint32_t>(std::numeric_limits<int32_t>::max()))
+        throw std::runtime_error("IkDrafter: invalid target vocab_real");
+    vocab_real_ = static_cast<int>(target.hp().vocab_real);
     check_dims(n_layer, ff_, nh_, nkv_);
-    if (d_ != (int)target.hp().d || (int)g.get_uint("dflash.attention.key_length") != kIkDraftHd ||
-        (int)taps_.size() != kIkDraftTaps || block_size_ < 2 || block_size_ > 8)
+    if (embd_u64 != static_cast<uint64_t>(target.hp().d) ||
+        g.get_uint("dflash.attention.key_length") != static_cast<uint64_t>(kIkDraftHd) ||
+        taps_.size() != static_cast<size_t>(kIkDraftTaps))
         throw std::runtime_error("IkDrafter: unsupported DSpark hyperparameters");
+    d_ = static_cast<int>(target.hp().d);
     load_shared_weights(g);
     load_layers(g, n_layer);
     alloc_scratch();
@@ -133,9 +148,12 @@ void IkDrafter::load_shared_weights(const Gguf& g) {
 }
 
 void IkDrafter::load_layers(const Gguf& g, int n_layer) {
-    const int swa_val =
-        g.has("dflash.attention.sliding_window") ? (int)g.get_uint("dflash.attention.sliding_window") : 0;
+    const uint64_t swa_u64 =
+        g.has("dflash.attention.sliding_window") ? g.get_uint("dflash.attention.sliding_window") : 0u;
+    const int swa_val = ik_check_dspark_swa(swa_u64);
     const std::vector<bool> swa_pat = ik_dspark_swa_pattern(g.kv(), n_layer, swa_val);
+    const bool any_swa = std::any_of(swa_pat.begin(), swa_pat.end(), [](bool v) { return v; });
+    (void)ik_check_dspark_swa(swa_u64, any_swa);
     const uint64_t ud = (uint64_t)d_, qd = (uint64_t)nh_ * kIkDraftHd;
     const uint64_t kvd = (uint64_t)nkv_ * kIkDraftHd, uff = (uint64_t)ff_;
     const uint64_t uhd = (uint64_t)kIkDraftHd, utaps = (uint64_t)kIkDraftTaps;
@@ -160,7 +178,7 @@ void IkDrafter::load_layers(const Gguf& g, int n_layer) {
         L.ctx_mix = upload_f32(need_typed(g, n("ctx_mix.weight"), kGgmlF32, {utaps}));
         L.ctx_norm = upload_f32(need_typed(g, n("ctx_norm.weight"), kGgmlF32, {ud}));
         L.swa = swa_pat[(size_t)l] ? swa_val : 0;
-        L.ring = L.swa > 0 ? L.swa + 16 : 0;
+        L.ring = L.swa > 0 ? L.swa + kIkDsparkRingPad : 0;
         const int64_t rows = L.ring > 0 ? L.ring : max_ctx_;
         const size_t kvb = (size_t)rows * nkv_ * kIkDraftHd * sizeof(__half);
         L.kc.alloc(kvb), L.vc.alloc(kvb);
