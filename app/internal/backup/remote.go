@@ -188,24 +188,33 @@ func NewRemoteTarget(cfg Config, sec RemoteSecrets) (RemoteTarget, error) {
 
 // PruneRemote deletes old Tona backup archives beyond keepCount on a RemoteTarget.
 func PruneRemote(ctx context.Context, target RemoteTarget, keepCount int) (int, error) {
+	n, _, err := PruneRemoteKeeping(ctx, target, keepCount, "")
+	return n, err
+}
+
+// PruneRemoteKeeping is PruneRemote that never deletes the archive named protect and reports a
+// warning when that archive would otherwise have been removed.
+func PruneRemoteKeeping(ctx context.Context, target RemoteTarget, keepCount int, protect string) (int, string, error) {
 	if keepCount < MinKeepCount {
 		keepCount = MinKeepCount
 	}
 	list, err := target.List(ctx)
-	if err != nil || len(list) <= keepCount {
-		return 0, err
+	if err != nil {
+		return 0, "", err
 	}
+	names := make([]string, len(list))
+	for i, e := range list {
+		names[i] = e.Filename
+	}
+	victims, warn := pruneVictims(names, keepCount, protect)
 	removed := 0
-	for _, old := range list[keepCount:] {
-		if !ArchiveNamePattern.MatchString(old.Filename) {
-			continue
-		}
-		if err := target.Delete(ctx, old.Filename); err != nil {
-			return removed, err
+	for _, name := range victims {
+		if err := target.Delete(ctx, name); err != nil {
+			return removed, warn, err
 		}
 		removed++
 	}
-	return removed, nil
+	return removed, warn, nil
 }
 
 // DownloadRemoteToTemp fetches filename from target into a private 0700 temp directory capped at MaxEncryptedBytes.

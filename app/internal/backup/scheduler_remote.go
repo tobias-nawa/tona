@@ -75,7 +75,8 @@ func (s *Scheduler) runRemoteLocked(ctx context.Context, cfg Config, now time.Ti
 		s.recordError(now, err)
 		return nil, err
 	}
-	_, _ = PruneRemote(ctx, target, cfg.KeepCount)
+	_, pruneWarn, _ := PruneRemoteKeeping(ctx, target, cfg.KeepCount, res.Filename)
+	res.Warnings = appendWarning(res.Warnings, pruneWarn)
 	_ = s.store.UpdateStatusWarning(now.UTC().Format(time.RFC3339), "ok", "", res.Filename, warningSummary(res.Warnings))
 	return res, nil
 }
@@ -87,7 +88,7 @@ func (s *Scheduler) createAndUploadRemote(ctx context.Context, target RemoteTarg
 	}
 	defer os.RemoveAll(stageDir)
 
-	res, err := Create(CreateOptions{
+	res, err := CreateVerified(CreateOptions{
 		DataDir:    s.dataDir,
 		OutPath:    stageDir,
 		Passphrase: passphrase,
@@ -95,9 +96,6 @@ func (s *Scheduler) createAndUploadRemote(ctx context.Context, target RemoteTarg
 		Now:        func() time.Time { return now },
 	})
 	if err != nil {
-		return nil, err
-	}
-	if err := verifyCreated(res, passphrase); err != nil {
 		return nil, err
 	}
 	f, err := os.Open(res.Path)

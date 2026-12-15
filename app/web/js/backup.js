@@ -277,8 +277,9 @@ export class BackupPanel {
     const btn = $("backup-download-btn");
     btn.disabled = true;
     try {
-      const filename = await backupApi.download(pass);
-      this.setNotice(t("backup.msg_downloaded", { file: filename }), "ok");
+      const { name, warning } = await backupApi.download(pass);
+      const done = t("backup.msg_downloaded", { file: name });
+      this.setNotice(warning ? `${done} ${t("backup.last_warning", { warning })}` : done, "ok");
     } catch (err) {
       this.setNotice(backupErrorText(err, "backup.err_create"), "error");
     } finally {

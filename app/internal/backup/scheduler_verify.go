@@ -5,6 +5,7 @@ package backup
 import (
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 )
 
@@ -21,4 +22,46 @@ func verifyCreated(res *CreateResult, passphrase string) error {
 // warningSummary joins create warnings for the run status shown to the user.
 func warningSummary(warnings []string) string {
 	return strings.Join(warnings, "; ")
+}
+
+// CreateVerified writes an archive and proves it restorable before any caller streams, uploads, or
+// prunes around it. Every non-test caller of Create goes through here (checked by a source scan test).
+func CreateVerified(opts CreateOptions) (*CreateResult, error) {
+	res, err := Create(opts)
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyCreated(res, opts.Passphrase); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// pruneVictims returns the archive names beyond keepCount (names sorted newest first) except
+// protect. warn is set when protect itself would have been pruned, which happens when older
+// archives carry later names, for example after the clock moved backward.
+func pruneVictims(names []string, keepCount int, protect string) (victims []string, warn string) {
+	if len(names) <= keepCount {
+		return nil, ""
+	}
+	names = append([]string(nil), names...)
+	sort.Sort(sort.Reverse(sort.StringSlice(names)))
+	for _, name := range names[keepCount:] {
+		if !ArchiveNamePattern.MatchString(name) {
+			continue
+		}
+		if name == protect {
+			warn = fmt.Sprintf("the new backup %s sorts after %d existing archives (system clock behind?) and was kept; retention left extra archives", name, keepCount)
+			continue
+		}
+		victims = append(victims, name)
+	}
+	return victims, warn
+}
+
+func appendWarning(warnings []string, w string) []string {
+	if w == "" {
+		return warnings
+	}
+	return append(warnings, w)
 }
