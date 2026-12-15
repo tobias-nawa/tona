@@ -224,3 +224,56 @@ def test_start_allows_empty_or_unset_drafter(tmp_path):
                 break
             time.sleep(0.05)
         assert log.read_text().splitlines() == ["m.gguf", "--port", "59871", "--ctx", "262144"]
+
+
+def test_install_escapes_dollar_only_in_exec_lines(tmp_path):
+    base = tmp_path / "dir$repo"
+    base.mkdir()
+    repo, fake = make_repo(base, "exit 0\n")
+    (fake / "uname").write_text('#!/bin/sh\n[ "$1" = -s ] && echo Linux || exec /usr/bin/uname "$@"\n')
+    (fake / "uname").chmod(0o755)
+    sc = fake / "systemctl"
+    sc.write_text('#!/bin/sh\n[ "$2" = is-active ] && exit 3\nexit 0\n')
+    sc.chmod(0o755)
+
+    home = tmp_path / "home"
+    home.mkdir()
+    clean_env = {k: v for k, v in os.environ.items() if not k.startswith("TONA_")}
+    diag_dir = f"{repo}/work/diag$1"
+    env = {
+        **clean_env,
+        "HOME": str(home),
+        "PATH": f"{fake}:{os.environ['PATH']}",
+        "TONA_MODEL": 'model$1%p"q\\r.gguf',
+        "TONA_PORT": "59871",
+        "TONA_RAM_GB": "16",
+        "TONA_API_KEY_FILE": "none",
+        "TONA_DIAG": "1",
+        "TONA_DIAG_DIR": diag_dir,
+        "TONA_DUMP_DIR": 'dump$a%p"b\\c',
+    }
+    res = subprocess.run(
+        ["bash", str(repo / "scripts/tona-service.sh"), "install"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+
+    lines = (home / ".config/systemd/user/tona-server.service").read_text().splitlines()
+    env_lines = [line for line in lines if line.startswith("Environment=")]
+    exec_pre = next(line for line in lines if line.startswith("ExecStartPre="))
+    exec_start = next(line for line in lines if line.startswith("ExecStart="))
+
+    # Environment= does not expand $, so $$ would pass two literal dollar signs to the process.
+    assert 'Environment="TONA_DUMP_DIR=dump$a%%p\\"b\\\\c"' in env_lines
+    assert f'Environment="TONA_DIAG_DIR={diag_dir}"' in env_lines
+    assert f'Environment="TONA_PROMPT_CACHE={repo}/work/prompt-cache"' in env_lines
+    assert all("$$" not in line for line in env_lines)
+
+    # ExecStartPre= and ExecStart= expand $ variables, so literal $ must be doubled to $$.
+    escaped_repo = str(repo).replace("$", "$$")
+    assert exec_pre == f'ExecStartPre="{escaped_repo}/scripts/tona-service.sh" rotate-diag'
+    assert f'"{escaped_repo}/work/build/engine/tona-server"' in exec_start
+    assert '"model$$1%%p\\"q\\\\r.gguf"' in exec_start

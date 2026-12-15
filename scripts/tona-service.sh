@@ -93,13 +93,19 @@ check_no_newlines() {
     done
 }
 
-systemd_quote() {
+# systemd unescapes %% in all unit values, but only expands $ and unescapes $$ in Exec*= lines (systemd.service(5)).
+systemd_quote_env() {
     local s=$1
     s=${s//\\/\\\\}
     s=${s//\"/\\\"}
     s=${s//%/%%}
-    s=${s//\$/\$\$}
     printf '"%s"' "$s"
+}
+
+systemd_quote_exec() {
+    local s=$1
+    s=${s//\$/\$\$}
+    systemd_quote_env "$s"
 }
 
 ctx=${TONA_CTX:-262144}
@@ -197,7 +203,7 @@ install)
     mkdir -p "$(dirname "$file")"
     exec_start=""
     for arg in "${cmd[@]}"; do
-        q=$(systemd_quote "$arg")
+        q=$(systemd_quote_exec "$arg")
         exec_start="${exec_start:+$exec_start }$q"
     done
     {
@@ -209,10 +215,10 @@ install)
         echo "[Service]"
         printf 'WorkingDirectory=%s\n' "${repo//%/%%}"
         # systemd expands %p in a unit file (to the unit prefix), so a literal %p is written as %%p
-        for e in "${envs[@]}"; do printf 'Environment=%s\n' "$(systemd_quote "$e")"; done
+        for e in "${envs[@]}"; do printf 'Environment=%s\n' "$(systemd_quote_env "$e")"; done
         if [ -n "$diag" ]; then
-            printf 'ExecStartPre=%s rotate-diag\n' "$(systemd_quote "$repo/scripts/tona-service.sh")"
-            printf 'Environment=%s\n' "$(systemd_quote "TONA_DIAG_DIR=$diag")"
+            printf 'ExecStartPre=%s rotate-diag\n' "$(systemd_quote_exec "$repo/scripts/tona-service.sh")"
+            printf 'Environment=%s\n' "$(systemd_quote_env "TONA_DIAG_DIR=$diag")"
             echo "LimitCORE=infinity"
         fi
         printf 'ExecStart=%s\n' "$exec_start"
