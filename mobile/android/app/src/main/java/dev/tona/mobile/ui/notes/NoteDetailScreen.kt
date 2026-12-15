@@ -32,6 +32,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -75,6 +76,8 @@ fun NoteDetailScreen(
     val currentVersion = note.versions.getOrNull(versionIdx.coerceIn(0, maxIdx))
     var draftBody by rememberSaveable(note.id) { mutableStateOf(currentVersion?.body.orEmpty()) }
     var editBaselineBody by rememberSaveable(note.id) { mutableStateOf("") }
+    var editBaseSyncRev by rememberSaveable(note.id) { mutableLongStateOf(note.syncRev) }
+    var editBaseContentRev by rememberSaveable(note.id) { mutableStateOf(note.rev) }
     val latestNoteRef = remember(note.id) { mutableStateOf(note) }.apply { value = note }
     val latestMaxIdxRef = remember(note.id) { mutableIntStateOf(maxIdx) }.apply { intValue = maxIdx }
     val openedServerUrl = remember(note.id) { viewModel.state.value.server.baseUrl }
@@ -96,7 +99,13 @@ fun NoteDetailScreen(
         if (exitEditing) {
             editing = false
         }
-        viewModel.saveNoteBody(latestNoteRef.value.id, latestMaxIdxRef.intValue, bodyToSave)
+        viewModel.saveNoteBody(
+            latestNoteRef.value.id,
+            latestMaxIdxRef.intValue,
+            bodyToSave,
+            baseSyncRev = editBaseSyncRev,
+            baseContentRev = editBaseContentRev,
+        )
     }
 
     LaunchedEffect(note.id, currentVersion?.id, currentVersion?.loaded) {
@@ -150,7 +159,13 @@ fun NoteDetailScreen(
                     if (bodyToSave != editBaselineBody) {
                         editBaselineBody = bodyToSave
                         commitGuard.set(true)
-                        viewModel.saveNoteBody(note.id, maxIdx, bodyToSave)
+                        viewModel.saveNoteBody(
+                            note.id,
+                            maxIdx,
+                            bodyToSave,
+                            baseSyncRev = editBaseSyncRev,
+                            baseContentRev = editBaseContentRev,
+                        )
                     }
                 } else {
                     val latestVersion = note.versions.getOrNull(maxIdx)
@@ -163,6 +178,8 @@ fun NoteDetailScreen(
                     val latestBody = latestVersion?.body.orEmpty()
                     draftBody = latestBody
                     editBaselineBody = latestBody
+                    editBaseSyncRev = note.syncRev
+                    editBaseContentRev = note.rev
                     commitGuard.set(false)
                     editing = true
                 }

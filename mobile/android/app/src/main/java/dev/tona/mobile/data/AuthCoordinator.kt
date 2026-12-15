@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -53,6 +54,13 @@ internal class AuthCoordinator(
 
     private suspend fun initializeFromDisk(onConnected: () -> Unit) {
         val bootstrap = store.loadBootstrapAsync()
+        store.updateCachedLanguage(bootstrap.language)
+        if (host.state.value.language != bootstrap.language) {
+            host.state.update { it.copy(language = bootstrap.language) }
+        }
+        if (currentActiveLocaleLanguage() != bootstrap.language) {
+            applyLocale(bootstrap.language)
+        }
         if (bootstrap.session == null && !bootstrap.hasUnreadablePersistedSession) {
             syncEngine.clearLocalWorkspace()
         } else {
@@ -161,9 +169,20 @@ internal class AuthCoordinator(
     }
 
     fun setLanguage(language: AppLanguage) {
+        store.updateCachedLanguage(language)
         host.state.update { it.copy(language = language) }
         host.scope.launch { store.saveLanguageAsync(language) }
         applyLocale(language)
+    }
+
+    private fun currentActiveLocaleLanguage(): AppLanguage {
+        val appLocales = runCatching { AppCompatDelegate.getApplicationLocales() }.getOrNull()
+        val tag = if (appLocales != null && !appLocales.isEmpty) {
+            appLocales.toLanguageTags()
+        } else {
+            Locale.getDefault().language
+        }
+        return AppLanguage.fromTag(tag)
     }
 
     fun setThemeMode(mode: AppThemeMode) {

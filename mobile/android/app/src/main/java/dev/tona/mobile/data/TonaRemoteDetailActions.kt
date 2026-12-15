@@ -155,13 +155,28 @@ internal object TonaRemoteDetailActions {
                     }
                     return@onFailure
                 }
-                val queued = syncEngine.queueUpload(
-                    filename,
-                    mimeType,
-                    bytes,
-                    suggestedFolder = "Inbox",
-                    expectedGeneration = syncGen,
-                )
+                val queuedResult = suspendRunCatching {
+                    syncEngine.queueUpload(
+                        filename,
+                        mimeType,
+                        bytes,
+                        suggestedFolder = "Inbox",
+                        expectedGeneration = syncGen,
+                    )
+                }
+                val queueErr = queuedResult.exceptionOrNull()
+                if (queueErr != null) {
+                    if (isCurrent()) {
+                        val msg = queueErr.message?.takeIf(String::isNotBlank)
+                            ?: err.message?.takeIf(String::isNotBlank)
+                            ?: "Upload failed."
+                        state.update {
+                            if (!isCurrent()) it else it.copy(errorMessage = msg, statusBanner = null)
+                        }
+                    }
+                    return@onFailure
+                }
+                val queued = queuedResult.getOrNull()
                 if (queued == null || !isCurrent()) return@onFailure
                 state.update {
                     if (!isCurrent()) return@update it

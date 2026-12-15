@@ -19,9 +19,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
@@ -262,9 +262,9 @@ class TonaClient(
     suspend fun loadNoteDetail(note: NoteItem): NoteItem = withContext(Dispatchers.IO) {
         val page = getJson(apiUrl("api", "notes", "page", query = mapOf("path" to note.path)))
         if (isLocalScope(page)) throw LocalScopeExcludedException(note.path)
-        val text = page["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val contentRev = page["rev"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val syncRev = page["sync_rev"]?.jsonPrimitive?.longOrNull ?: note.syncRev
+        val text = (page["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val contentRev = (page["rev"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val syncRev = (page["sync_rev"] as? JsonPrimitive)?.longOrNull ?: note.syncRev
         val versRoot = suspendRunCatching {
             getJson(apiUrl("api", "notes", "versions", query = mapOf("path" to note.path)))
         }.getOrNull()
@@ -275,7 +275,7 @@ class TonaClient(
         val vUrl = apiUrl("api", "notes", "version", query = mapOf("path" to path, "id" to versionId))
         val obj = getJson(vUrl)
         if (isLocalScope(obj)) throw LocalScopeExcludedException(path)
-        obj["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        (obj["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
     }
 
     suspend fun saveNote(path: String, text: String, rev: String): String = withContext(Dispatchers.IO) {
@@ -284,7 +284,7 @@ class TonaClient(
             put("Text", text)
             put("Rev", rev)
         }.toString()
-        putJson(apiUrl("api", "notes", "page"), payload)["rev"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        (putJson(apiUrl("api", "notes", "page"), payload)["rev"] as? JsonPrimitive)?.contentOrNull.orEmpty()
     }
 
     suspend fun search(query: String): List<SearchHitItem> = withContext(Dispatchers.IO) {
@@ -308,7 +308,7 @@ class TonaClient(
                         null
                     } else {
                         ensureSuccess(resp)
-                        TonaJsonMappers.parseObject(resp.body?.string().orEmpty())["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        (TonaJsonMappers.parseObject(resp.body?.string().orEmpty())["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                     }
                 }
                 if (text != null) return@withContext text
@@ -336,8 +336,8 @@ class TonaClient(
         ensureHttpSuccess(resp)
         val cookiePair = extractSessionCookieHeader(resp)
         val obj = TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
-        val devToken = obj["device_token"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-        val devId = obj["device_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val devToken = (obj["device_token"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        val devId = (obj["device_id"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
         if (cookiePair.isEmpty() && devToken == null) {
             throw localizedApiError(resp.code, R.string.error_api_missing_session_token, stringProvider)
         }
@@ -440,8 +440,8 @@ class TonaClient(
         if (detached.get()) throw CancellationException("Client detached")
         val cookiePair = extractSessionCookieHeader(resp)
         val obj = TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
-        val rotatedToken = obj["device_token"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-        val returnedId = obj["device_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val rotatedToken = (obj["device_token"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        val returnedId = (obj["device_id"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
         if (cookiePair.isNotEmpty()) cookieHeader = cookiePair
         if (rotatedToken != null) deviceToken = rotatedToken
         if (returnedId != null) deviceId = returnedId

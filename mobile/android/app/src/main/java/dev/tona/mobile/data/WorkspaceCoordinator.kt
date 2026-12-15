@@ -175,13 +175,25 @@ internal class WorkspaceCoordinator(
         val syncGen = syncEngine.currentTransportGeneration()
         host.launchSession {
             if (isSessionWriteBlocked()) return@launchSession
-            val queued = syncEngine.queueUpload(
-                filename,
-                mimeType,
-                bytes,
-                suggestedFolder = "Inbox",
-                expectedGeneration = syncGen,
-            ) ?: return@launchSession
+            val result = suspendRunCatching {
+                syncEngine.queueUpload(
+                    filename,
+                    mimeType,
+                    bytes,
+                    suggestedFolder = "Inbox",
+                    expectedGeneration = syncGen,
+                )
+            }
+            val err = result.exceptionOrNull()
+            if (err != null) {
+                if (!isSessionWriteBlocked() && syncEngine.currentTransportGeneration() == syncGen) {
+                    val msg = err.message?.takeIf(String::isNotBlank)
+                        ?: host.str(R.string.share_upload_failed).ifBlank { "Upload failed." }
+                    host.state.update { it.copy(errorMessage = msg, statusBanner = null) }
+                }
+                return@launchSession
+            }
+            val queued = result.getOrNull() ?: return@launchSession
             if (isSessionWriteBlocked() || queued.id.isBlank()) return@launchSession
             host.state.update {
                 it.copy(
@@ -250,12 +262,18 @@ internal class WorkspaceCoordinator(
         }
     }
 
-    fun saveNoteBody(noteId: String, versionIndex: Int, body: String) {
+    fun saveNoteBody(
+        noteId: String,
+        versionIndex: Int,
+        body: String,
+        baseSyncRev: Long? = null,
+        baseContentRev: String? = null,
+    ) {
         if (isSessionWriteBlocked()) return
         val target = host.state.value.notes.firstOrNull { it.id == noteId } ?: return
         host.launchSession {
             if (isSessionWriteBlocked()) return@launchSession
-            syncEngine.saveNote(target, body, versionIndex)
+            syncEngine.saveNote(target, body, versionIndex, baseSyncRev, baseContentRev)
             if (isSessionWriteBlocked()) return@launchSession
             host.state.update { it.copy(notes = syncEngine.visibleNotes()) }
             if (syncEngine.isOnline()) onSyncNow()

@@ -4,8 +4,8 @@
 package dev.tona.mobile.data
 
 import dev.tona.mobile.R
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 data class SseEvent(
     val event: String,
@@ -80,7 +80,7 @@ internal class SseDeltaAccumulator(
         val obj = TonaJsonMappers.parseObject(ev.data)
         when (ev.event) {
             "delta" -> {
-                val chunk = obj["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val chunk = (obj["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                 if (chunk.isEmpty()) return
                 fullText.append(chunk)
                 val now = nanoClock()
@@ -93,7 +93,7 @@ internal class SseDeltaAccumulator(
                 }
             }
             "done" -> {
-                val finalContent = obj["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val finalContent = (obj["content"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                 if (finalContent.isNotEmpty()) {
                     fullText.clear()
                     fullText.append(finalContent)
@@ -103,7 +103,7 @@ internal class SseDeltaAccumulator(
                 }
             }
             "error", "context_too_long" -> {
-                val explicit = obj["message"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
+                val explicit = (obj["message"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
                 if (explicit != null) {
                     throw TonaApiException(500, explicit)
                 }

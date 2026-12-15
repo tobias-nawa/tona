@@ -7,9 +7,9 @@ import dev.tona.mobile.data.ChatThread
 import dev.tona.mobile.data.DocumentItem
 import dev.tona.mobile.data.NoteItem
 import dev.tona.mobile.data.TodoItem
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -146,22 +146,27 @@ internal object SyncMutations {
 
     fun saveNote(
         cur: WorkspaceSnapshot,
-        note: NoteItem,
-        body: String,
-        versionIndex: Int,
+        req: NoteSaveRequest,
         now: Long,
         inFlightOpIds: Set<String> = emptySet(),
     ): WorkspaceSnapshot {
+        val note = req.note
+        val body = req.body
+        val versionIndex = req.versionIndex
         val existing = cur.notes.firstOrNull { it.id == note.id || it.path == note.path }
         val pendingOp = cur.outbox.firstOrNull {
             it.kind == SyncOpKind.NOTE_SAVE && it.entityId == note.path && it.opId !in inFlightOpIds
         } ?: cur.outbox.firstOrNull { it.kind == SyncOpKind.NOTE_SAVE && it.entityId == note.path }
-        val resolvedSyncRev = pendingOp?.baseRev
-            ?: if (note.syncRev > 0L) note.syncRev else (existing?.syncRev ?: 0L)
-        val resolvedContentRev = if (pendingOp != null) {
-            pendingOp.payload["content_rev"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        } else {
-            note.rev.ifBlank { existing?.contentRev.orEmpty() }
+        val resolvedSyncRev = when {
+            pendingOp != null -> pendingOp.baseRev
+            req.baseSyncRev != null -> req.baseSyncRev
+            note.syncRev > 0L -> note.syncRev
+            else -> existing?.syncRev ?: 0L
+        }
+        val resolvedContentRev = when {
+            pendingOp != null -> (pendingOp.payload["content_rev"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            req.baseContentRev != null -> req.baseContentRev
+            else -> note.rev.ifBlank { existing?.contentRev.orEmpty() }
         }
         val op = SyncOperation(
             opId = UuidV7.generate(now),
@@ -312,27 +317,23 @@ internal object SyncMutations {
         res: SyncPushOpResult,
         acc: PushBatchAccumulator,
     ) {
-        if (op.kind == SyncOpKind.NOTE_SAVE && res.status in ACCEPTED_STATUSES) {
-            acc.conflictedNotePaths.remove(op.entityId)
-            if (res.rev > 0L) acc.acceptedNoteRevs[op.entityId] = res.rev
-            return
-        }
-        if (op.kind == SyncOpKind.NOTE_SAVE && res.status == STATUS_CONFLICT_COPY) {
+        val isConflictCopy = res.status == STATUS_CONFLICT_COPY ||
+            (res.status in ACCEPTED_STATUSES && !res.conflictCopyPath.isNullOrBlank())
+        if (op.kind == SyncOpKind.NOTE_SAVE && isConflictCopy) {
             if (op.entityId !in acc.pendingNotePaths) {
                 acc.acceptedNoteRevs.remove(op.entityId)
                 acc.conflictedNotePaths.add(op.entityId)
             }
             return
         }
+        if (op.kind == SyncOpKind.NOTE_SAVE && res.status in ACCEPTED_STATUSES) {
+            acc.conflictedNotePaths.remove(op.entityId)
+            if (res.rev > 0L) acc.acceptedNoteRevs[op.entityId] = res.rev
+            return
+        }
         if (res.status == STATUS_REJECTED) {
             acc.newlyQuarantined.add(
-                QuarantinedSyncOp(
-                    opId = op.opId,
-                    kind = op.kind,
-                    entityId = op.entityId,
-                    error = res.error.orEmpty(),
-                    quarantinedAtMs = acc.now,
-                ),
+                QuarantinedSyncOp(op.opId, op.kind, op.entityId, res.error.orEmpty(), acc.now),
             )
         }
     }
@@ -355,20 +356,9 @@ internal object SyncMutations {
         }
     }
 
-    fun quarantineOp(
-        cur: WorkspaceSnapshot,
-        op: SyncOperation,
-        reason: String,
-        now: Long,
-    ): Pair<WorkspaceSnapshot, String> {
+    fun quarantineOp(cur: WorkspaceSnapshot, op: SyncOperation, reason: String, now: Long): Pair<WorkspaceSnapshot, String> {
         val cleanReason = reason.ifBlank { "rejected" }
-        val entry = QuarantinedSyncOp(
-            opId = op.opId,
-            kind = op.kind,
-            entityId = op.entityId,
-            error = cleanReason,
-            quarantinedAtMs = now,
-        )
+        val entry = QuarantinedSyncOp(op.opId, op.kind, op.entityId, cleanReason, now)
         val next = cur.copy(
             outbox = cur.outbox.filterNot { it.opId == op.opId },
             quarantinedOps = (cur.quarantinedOps + entry).takeLast(MAX_QUARANTINED_OPS),
@@ -376,20 +366,9 @@ internal object SyncMutations {
         return next to "${op.kind} (${op.entityId}): $cleanReason"
     }
 
-    fun quarantineUpload(
-        cur: WorkspaceSnapshot,
-        upload: PendingUpload,
-        reason: String,
-        now: Long,
-    ): Pair<WorkspaceSnapshot, String> {
+    fun quarantineUpload(cur: WorkspaceSnapshot, upload: PendingUpload, reason: String, now: Long): Pair<WorkspaceSnapshot, String> {
         val cleanReason = reason.ifBlank { "rejected" }
-        val entry = QuarantinedSyncOp(
-            opId = upload.id,
-            kind = UPLOAD_KIND,
-            entityId = upload.filename,
-            error = cleanReason,
-            quarantinedAtMs = now,
-        )
+        val entry = QuarantinedSyncOp(upload.id, UPLOAD_KIND, upload.filename, cleanReason, now)
         val next = cur.copy(
             pendingUploads = cur.pendingUploads.filterNot { it.id == upload.id },
             quarantinedOps = (cur.quarantinedOps + entry).takeLast(MAX_QUARANTINED_OPS),

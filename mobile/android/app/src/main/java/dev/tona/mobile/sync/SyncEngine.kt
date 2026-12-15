@@ -33,14 +33,9 @@ class SyncEngine(
     private val syncMutex = Mutex()
     private val stateMutex = Mutex()
 
-    @Volatile
-    private var loaded = false
-
-    @Volatile
-    private var syncing = false
-
-    @Volatile
-    private var transport: SyncTransport? = null
+    @Volatile private var loaded = false
+    @Volatile private var syncing = false
+    @Volatile private var transport: SyncTransport? = null
 
     private val transportGeneration = AtomicLong(0L)
     private var inFlightOpIds: Set<String> = emptySet()
@@ -69,14 +64,8 @@ class SyncEngine(
     fun isOnline(): Boolean = connectivity.isOnline.value
     fun hasTransport(): Boolean = transport != null
 
-    fun dismissConflictNotices() {
-        _status.update { it.copy(conflictCopies = emptyList()) }
-    }
-
-    fun dismissRejectedNotices() {
-        _status.update { it.copy(rejectedNotices = emptyList()) }
-    }
-
+    fun dismissConflictNotices() = _status.update { it.copy(conflictCopies = emptyList()) }
+    fun dismissRejectedNotices() = _status.update { it.copy(rejectedNotices = emptyList()) }
     suspend fun flushPendingWrites() = withContext(ioDispatcher) { store.flushPending() }
 
     suspend fun clearLocalWorkspace() = stateMutex.withLock {
@@ -149,8 +138,16 @@ class SyncEngine(
     suspend fun reorderTodo(id: String, prevId: String?, nextId: String?): String? =
         mutateSnapshot { cur -> SyncMutations.reorderTodo(cur, id, prevId, nextId, clockMs()) }
 
-    suspend fun saveNote(note: NoteItem, body: String, versionIndex: Int) =
-        mutateSnapshot { cur -> SyncMutations.saveNote(cur, note, body, versionIndex, clockMs(), inFlightOpIds) to Unit }
+    suspend fun saveNote(
+        note: NoteItem,
+        body: String,
+        versionIndex: Int,
+        baseSyncRev: Long? = null,
+        baseContentRev: String? = null,
+    ) = mutateSnapshot { cur ->
+        val req = NoteSaveRequest(note, body, versionIndex, baseSyncRev, baseContentRev)
+        SyncMutations.saveNote(cur, req, clockMs(), inFlightOpIds) to Unit
+    }
 
     suspend fun queueUpload(
         filename: String,
@@ -202,7 +199,12 @@ class SyncEngine(
     suspend fun flushDemoOutbox(): SyncStatus {
         if (!connectivity.isOnline.value) return refreshStatus()
         val now = clockMs()
-        mutateSnapshot { cur -> cur.copy(outbox = emptyList(), pendingUploads = emptyList(), lastSyncEpochMs = now) to Unit }
+        val removed = mutateSnapshot { cur ->
+            cur.copy(outbox = emptyList(), pendingUploads = emptyList(), lastSyncEpochMs = now) to cur.pendingUploads
+        }
+        if (removed.isNotEmpty()) {
+            withContext(NonCancellable + ioDispatcher) { removed.forEach { store.deleteUploadBlob(it.relativeFile) } }
+        }
         return _status.value
     }
 

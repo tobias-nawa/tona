@@ -49,13 +49,15 @@ class TonaAppViewModel internal constructor(
     private val _docPreview = MutableStateFlow<DocumentPreviewData?>(null)
     val docPreview: StateFlow<DocumentPreviewData?> = _docPreview.asStateFlow()
 
+    private val stringResolver = LocalizedStringResolver(application) { _state.value.language }
+
     private val sessionHost = SessionHost(
         scope = viewModelScope,
         state = _state,
         streamingText = _streamingText,
         docPreview = _docPreview,
-        stringProvider = { resId -> getApplication<Application>().getString(resId) },
-        pairedBannerOf = { name, host -> getApplication<Application>().getString(R.string.paired_banner, name, host) },
+        stringProvider = stringResolver::getString,
+        pairedBannerOf = { name, host -> stringResolver.getString(R.string.paired_banner, name, host) },
     )
 
     internal val navigation: NavigationCoordinator = NavigationCoordinator(
@@ -185,8 +187,13 @@ class TonaAppViewModel internal constructor(
 
     fun loadNoteVersion(noteId: String, versionId: String) = navigation.loadNoteVersion(noteId, versionId)
 
-    fun saveNoteBody(noteId: String, versionIndex: Int, body: String) =
-        workspace.saveNoteBody(noteId, versionIndex, body)
+    fun saveNoteBody(
+        noteId: String,
+        versionIndex: Int,
+        body: String,
+        baseSyncRev: Long? = null,
+        baseContentRev: String? = null,
+    ) = workspace.saveNoteBody(noteId, versionIndex, body, baseSyncRev, baseContentRev)
 
     fun updateSearchQuery(query: String) = workspace.updateSearchQuery(query)
 
