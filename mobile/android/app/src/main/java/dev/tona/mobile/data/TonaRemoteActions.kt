@@ -139,6 +139,7 @@ internal object TonaRemoteActions {
         val onBeforeCommit: suspend () -> Unit = {},
         val withStorageLock: suspend (suspend () -> TonaClient?) -> TonaClient? = { block -> block() },
         val onClientReady: (TonaClient) -> Unit = {},
+        val revokeStale: suspend (StoredSession, StoredSession) -> Unit = { old, new -> StaleSessionRevoker.revoke(old, new) },
     )
 
     private data class PairedCandidate(val client: TonaClient, val session: StoredSession, val wasOfflineDemo: Boolean)
@@ -241,7 +242,8 @@ internal object TonaRemoteActions {
         lifecycle.onBeforeCommit()
         return lifecycle.withStorageLock {
             if (!lifecycle.isPairingActive()) return@withStorageLock null
-            val previousBaseUrl = store.loadSessionAsync()?.baseUrl?.trim()?.trimEnd('/').orEmpty()
+            val previousSession = store.loadSessionAsync()
+            val previousBaseUrl = previousSession?.baseUrl?.trim()?.trimEnd('/').orEmpty()
             val nextBaseUrl = config.info.baseUrl.trim().trimEnd('/')
             val resetWorkspace = paired.wasOfflineDemo ||
                 previousBaseUrl.isEmpty() ||
@@ -252,6 +254,7 @@ internal object TonaRemoteActions {
             lifecycle.onClientReady(paired.client)
             syncEngine.attachTransport(paired.client)
             val persisted = store.saveSessionAsync(paired.session)
+            previousSession?.let { lifecycle.revokeStale(it, paired.session) }
             val banner = if (persisted) config.pairedBannerOf(paired.session.serverName, config.info.hostLabel) else config.keystoreNotice
             if (!lifecycle.isPairingActive()) return@withStorageLock null
             state.update { cur ->
