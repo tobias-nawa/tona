@@ -323,8 +323,12 @@ def test_fuzz_and_installer_jobs():
 
 def test_mobile_workflow_watches_contracts_syncstore_and_httpx():
     text = (ROOT / ".github/workflows/mobile.yml").read_text(encoding="utf-8")
-    for pattern in ('"data/contracts/**"', '"app/internal/syncstore/**"', '"app/internal/httpx/**"'):
-        assert text.count(pattern) == 2, f"expected {pattern} in both pull_request and push paths"
+    push_block = text.split("  push:\n", 1)[1].split("\npermissions:", 1)[0]
+    changes_block = text.split("  changes:\n", 1)[1].split("  android-tests:\n", 1)[0]
+    for pattern in ("data/contracts/", "app/internal/syncstore/", "app/internal/httpx/"):
+        assert f'"{pattern}**"' in push_block, f"expected {pattern}** in push paths"
+        assert f"{pattern}*" in changes_block, f"expected {pattern}* in mobile changes job"
+    assert 'git show "refs/remotes/origin/${BASE_REF}:scripts/pr-base.sh"' in changes_block
 
 
 def test_every_area_a_job_reads_is_an_output_of_its_changes_job():

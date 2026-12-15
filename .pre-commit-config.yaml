@@ -232,7 +232,7 @@ repos:
         name: Go server HTTP body deadlines, SQL LIKE ESCAPE, and SQLite SUM coalesce
         language: python
         entry: python tools/gates/go_safety.py
-        files: ^app/internal/.*\.go$
+        files: ^app/(?:internal|parse)/.*\.go$
         exclude: _test\.go$
 
       # The whole tree each time: a moved file or a changed table changes the verdict for files nobody touched

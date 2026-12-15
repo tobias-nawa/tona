@@ -4,6 +4,7 @@
 
 from pathlib import Path
 
+import agent_config
 import codeowners
 import protected_patterns
 from conftest import commit_all, write
@@ -114,3 +115,24 @@ def test_unprotected_cmake_build_script_is_caught_by_gate_and_main(repo, capsys)
     )
     commit_all(repo)
     assert codeowners.main() == 0
+
+
+def test_protected_ci_install_and_service_scripts_are_owned_and_classified():
+    scripts = protected_patterns.PROTECTED_CI_INSTALL_SERVICE_SCRIPTS
+    assert len(scripts) == 13
+    for rel in scripts:
+        assert (ROOT / rel).is_file(), f"missing tracked script {rel}"
+        assert rel in codeowners.PROTECTED
+        assert _owners(REAL, rel) == [M], rel
+        assert agent_config.classify(rel), f"{rel} missing from agent_config"
+    # Dropping any script protection rule from CODEOWNERS is caught immediately.
+    for rule_line, expected_path in (
+        (f"/scripts/install-local.sh                  {M}\n", "scripts/install-local.sh"),
+        (f"/scripts/tona-service.sh                   {M}\n", "scripts/tona-service.sh"),
+        (f"/scripts/test-*.sh                         {M}\n", "scripts/test-mobile-wire.sh"),
+        (f"/scripts/fuzz.sh                           {M}\n", "scripts/fuzz.sh"),
+        (f"/scripts/build-*.sh                        {M}\n", "scripts/build-fresh.sh"),
+    ):
+        assert rule_line in REAL
+        problems = codeowners.check(REAL.replace(rule_line, ""), [])
+        assert any(f"{expected_path}: owned by nobody" in p for p in problems)

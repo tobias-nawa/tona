@@ -132,6 +132,22 @@ GUARDED_ROOT_PREFIXES = (
 
 DEPENDENCY_LOCKFILE_EXACT_PATHS_LOWER = frozenset({"app/uitest/setup_browser.py"})
 
+PROTECTED_CI_INSTALL_SERVICE_SCRIPTS = (
+    "scripts/build-fresh.sh",
+    "scripts/build-llama-logits-dump.sh",
+    "scripts/build-llamacpp.sh",
+    "scripts/debug-setup.sh",
+    "scripts/diag-clean.sh",
+    "scripts/fuzz.sh",
+    "scripts/golden-server.sh",
+    "scripts/golden.sh",
+    "scripts/install-local.sh",
+    "scripts/test-backup-containers.sh",
+    "scripts/test-fullstack.sh",
+    "scripts/test-mobile-wire.sh",
+    "scripts/tona-service.sh",
+)
+
 HIDDEN_CHARS_ROOT_PREFIXES = (
     ".github/skills/",
     "tools/agent_files/",
