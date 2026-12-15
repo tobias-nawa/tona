@@ -67,8 +67,12 @@ def is_desktop_only(routes, method: str, path: str) -> bool:
     return any(m == method and rx.match(path) for m, rx in routes)
 
 
-def _pair(env, lan_fx):
-    """Redeem a single-use QR pairing URL in a fresh phone-like context; returns (context, page)."""
+# The wide layout shows every control in the rail; the phone layout shows phone-only ones such as "Plan my day".
+SIZES = {"desktop": (1280, 800), "phone": (390, 844)}
+
+
+def _pair(env, lan_fx, size):
+    """Redeem a single-use QR pairing URL in a fresh context of the given size; returns (context, pairing URL)."""
     browser = env.ctx.browser
     desk_ctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="en-US")
     desk = desk_ctx.new_page()
@@ -80,7 +84,7 @@ def _pair(env, lan_fx):
     desk.wait_for_selector("#devices-qr-panel:not([hidden])", timeout=WAIT)
     pair_url = desk.get_attribute("#devices-qr-panel", "data-pair-url") or ""
     desk_ctx.close()
-    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="en-US", reduced_motion="reduce")
+    ctx = browser.new_context(viewport={"width": size[0], "height": size[1]}, locale="en-US", reduced_motion="reduce")
     return ctx, pair_url
 
 
@@ -133,12 +137,22 @@ def _fresh(page) -> None:
 
 
 def _seed(base: str, ctx) -> None:
-    """A note, a todo and a canvas widget so the detail panes and their controls render."""
-    ctx.request.post(f"{base}/api/notes", data={"title": "Paired probe", "body": "text"})
+    """A note and a todo so the detail panes render; the fixture adds a model-made note and an auto-approved search."""
+    ctx.request.post(f"{base}/api/notes/pages", data={"parent": "", "name": "Paired probe", "text": "text"})
     ctx.request.post(f"{base}/api/todos", data={"title": "Paired probe"})
 
 
-def _walk(page, state: dict) -> int:
+def _sweep_model_note(page, state: dict) -> int:
+    """Opens the note a chat task changed, so its Undo mark is on screen when the sweep clicks."""
+    _fresh(page)
+    page.click("#tab-notes")
+    page.locator("#note-tree").get_by_text("Paired model note").first.click(timeout=WAIT)
+    page.wait_for_timeout(400)
+    state["label"] = "notes model edit"
+    return _sweep(page)
+
+
+def _walk(page, state: dict, phone: bool = False) -> int:
     """Sweeps chats, one chat, every tab (list, then first item), and Settings; returns the clicks that landed."""
     clicked = 0
     state["label"] = "chats"
@@ -160,6 +174,8 @@ def _walk(page, state: dict) -> int:
         page.wait_for_timeout(400)
         state["label"] = f"{tab} detail"
         clicked += _sweep(page)
+        if tab == "notes":
+            clicked += _sweep_model_note(page, state)
     _fresh(page)
     page.click("#settings-open")
     page.wait_for_selector("#view-settings", state="visible", timeout=WAIT)
@@ -169,14 +185,19 @@ def _walk(page, state: dict) -> int:
 
 
 def test_paired_browser_calls_no_desktop_only_route(env) -> None:
-    """A paired phone browser walks every tab, panel, and control without one request to a desktop-only route."""
+    """A paired browser walks every tab, panel, and control, wide and phone-sized, without a desktop-only request."""
     if env.phone:
-        return  # the paired context always uses the wide layout so every tab button is reachable
+        return  # each size gets its own paired context below, so the harness width does not matter
     routes = desktop_only_routes()
     expect(len(routes) > 40, f"route parser found only {len(routes)} desktop-only routes")
+    for label, size in SIZES.items():
+        _paired_walk(env, routes, label, size)
+
+
+def _paired_walk(env, routes, label: str, size: tuple[int, int]) -> None:
     lan_fx = Fixture(fixture_binary(), extra_args=["-lan-test"])
     try:
-        pair_ctx, pair_url = _pair(env, lan_fx)
+        pair_ctx, pair_url = _pair(env, lan_fx, size)
         violations: list[str] = []
         state = {"label": "boot"}
         page = pair_ctx.new_page()
@@ -205,9 +226,9 @@ def test_paired_browser_calls_no_desktop_only_route(env) -> None:
         _seed(f"http://127.0.0.1:{lan_fx.port}", pair_ctx)
         page.reload(wait_until="networkidle")
         page.wait_for_selector("#app:not([hidden])", timeout=WAIT)
-        clicked = _walk(page, state)
-        expect(clicked > 40, f"the walk clicked only {clicked} controls")
-        expect(not violations, f"paired browser hit desktop-only routes: {sorted(set(violations))}")
+        clicked = _walk(page, state, label == "phone")
+        expect(clicked > 40, f"the {label} walk clicked only {clicked} controls")
+        expect(not violations, f"paired {label} browser hit desktop-only routes: {sorted(set(violations))}")
         pair_ctx.close()
     finally:
         lan_fx.close()

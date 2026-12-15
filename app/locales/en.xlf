@@ -5767,6 +5767,38 @@
         <source>Downloaded {file}.</source>
       </segment>
     </unit>
+    <unit id="backup.err_too_large">
+      <notes>
+        <note category="context">Error when creating a backup of a workspace over the restore size limit.</note>
+      </notes>
+      <segment>
+        <source>The workspace is larger than the backup limit, so no backup was created.</source>
+      </segment>
+    </unit>
+    <unit id="backup.err_plaintext">
+      <notes>
+        <note category="context">Error when verifying or restoring an unencrypted archive.</note>
+      </notes>
+      <segment>
+        <source>This archive is not encrypted and cannot be restored. Create an encrypted backup instead.</source>
+      </segment>
+    </unit>
+    <unit id="backup.err_remote_plaintext">
+      <notes>
+        <note category="context">Error when a remote backup would be unencrypted.</note>
+      </notes>
+      <segment>
+        <source>Remote backups must be encrypted. Set a passphrase and try again.</source>
+      </segment>
+    </unit>
+    <unit id="backup.last_warning">
+      <notes>
+        <note category="context">Appended to the last backup status when files were skipped; the warning text comes from the server.</note>
+      </notes>
+      <segment>
+        <source>Warning: {warning}</source>
+      </segment>
+    </unit>
     <unit id="backup.err_create">
       <notes>
         <note category="context">Error banner shown when creating a downloadable workspace backup fails.</note>
@@ -6639,6 +6671,14 @@
         <source>Could not understand that schedule.</source>
       </segment>
     </unit>
+    <unit id="scheduled.err_update">
+      <notes>
+        <note category="context">Fallback error in the edit dialog when saving a scheduled entry fails without a message.</note>
+      </notes>
+      <segment>
+        <source>Could not save changes.</source>
+      </segment>
+    </unit>
     <unit id="scheduled.err_create">
       <notes>
         <note category="context">Fallback error shown inside the New scheduled job drawer if creation fails.</note>
@@ -7221,6 +7261,14 @@
       </notes>
       <segment>
         <source>Fetching {target}.</source>
+      </segment>
+    </unit>
+    <unit id="chat.model_missing_paired">
+      <notes>
+        <note category="context">Notice in a paired phone browser when no model is installed; models are installed on the host desktop.</note>
+      </notes>
+      <segment>
+        <source>No model is installed yet. Install one on the host desktop to answer.</source>
       </segment>
     </unit>
     <unit id="web.ask_before_searching">

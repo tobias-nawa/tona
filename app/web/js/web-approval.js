@@ -228,6 +228,7 @@ export function buildWebApprovalCard(data, opts = {}) {
 export function decorateAutoRanLine(line, onSettingsChanged, onError) {
   const btn = el("button", "ran-action", t("web.ask_before_searching"));
   btn.type = "button";
+  btn.dataset.desktopOnly = "";
   btn.addEventListener("click", async () => {
     btn.disabled = true;
     try {
