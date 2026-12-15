@@ -57,7 +57,7 @@ export function trapFocusKeydown(ev, container) {
 }
 
 export function wireDialogs(deps) {
-  const { api, view, list, shell, openSettings, getCurrent, newChat, restoreView } = deps;
+  const { api, view, list, shell, openSettings, getCurrent, newChat, restoreView, onChatDeleted } = deps;
   $("settings-open").addEventListener("click", openSettings);
   $("rail-status").addEventListener("click", openSettings);
   $("settings-close").addEventListener("click", restoreView);
@@ -90,6 +90,7 @@ export function wireDialogs(deps) {
     try {
       await api.remove(id);
       list.drop(id);
+      onChatDeleted?.(id);
       if (getCurrent() === id) {
         newChat();
       }
