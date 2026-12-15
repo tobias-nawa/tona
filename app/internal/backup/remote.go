@@ -216,7 +216,7 @@ func DownloadRemoteToTemp(ctx context.Context, target RemoteTarget, filename str
 // DownloadRemoteToDir fetches filename from target into a private 0700 staging directory under parentDir
 // (falling back to os.TempDir() only when parentDir is empty or unwritable), capped at MaxEncryptedBytes.
 func DownloadRemoteToDir(ctx context.Context, target RemoteTarget, filename, parentDir string) (string, func(), error) {
-	if err := ValidateRemoteFilename(filename); err != nil {
+	if err := ValidateEncryptedRemoteFilename(filename); err != nil {
 		return "", nil, err
 	}
 	tmpDir, err := MakeStagingDir(parentDir, ".tona-remote-dl-*")
@@ -242,6 +242,17 @@ func DownloadRemoteToDir(ctx context.Context, target RemoteTarget, filename, par
 	if closeErr != nil {
 		cleanup()
 		return "", nil, closeErr
+	}
+	// A storage-side attacker can swap in a plaintext zip under an encrypted name; only the
+	// client-side envelope authenticates the content, so refuse anything without it.
+	enc, err := IsEncryptedFile(dstPath)
+	if err != nil {
+		cleanup()
+		return "", nil, fmt.Errorf("inspect downloaded archive: %w", err)
+	}
+	if !enc {
+		cleanup()
+		return "", nil, ErrRemoteEncryptionRequired
 	}
 	return dstPath, cleanup, nil
 }

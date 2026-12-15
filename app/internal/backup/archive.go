@@ -60,6 +60,7 @@ func Create(opts CreateOptions) (*CreateResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	items, warnings := restorableItems(items)
 	createdAt := now.Format(time.RFC3339)
 	fileCount, size, err := writeFinalArchive(finalPath, items, createdAt, opts.AppVersion, opts.Passphrase)
 	if err != nil {
@@ -72,6 +73,7 @@ func Create(opts CreateOptions) (*CreateResult, error) {
 		Encrypted: encrypted,
 		FileCount: fileCount,
 		CreatedAt: createdAt,
+		Warnings:  warnings,
 	}, nil
 }
 
@@ -247,7 +249,12 @@ func writeFinalArchive(finalPath string, items []sourceItem, createdAt, appVersi
 }
 
 func writeBackupZipTo(w io.Writer, items []sourceItem, createdAt, appVersion string) (int, error) {
+	// Verify rejects archives with more entries than this (manifest included).
+	if len(items)+1 > MaxArchiveEntries {
+		return 0, fmt.Errorf("%w: %d files exceed the %d entry limit", ErrBackupTooLarge, len(items), MaxArchiveEntries)
+	}
 	zw := zip.NewWriter(w)
+	var total int64
 	manifest := Manifest{
 		Version:    FormatVersion,
 		CreatedAt:  createdAt,
@@ -255,7 +262,7 @@ func writeBackupZipTo(w io.Writer, items []sourceItem, createdAt, appVersion str
 		Files:      make([]ManifestEntry, 0, len(items)),
 	}
 	for _, item := range items {
-		entry, err := addFileToZip(zw, item)
+		entry, err := addFileToZip(zw, item, &total)
 		if err != nil {
 			_ = zw.Close()
 			return 0, err
@@ -272,7 +279,9 @@ func writeBackupZipTo(w io.Writer, items []sourceItem, createdAt, appVersion str
 	return len(manifest.Files), nil
 }
 
-func addFileToZip(zw *zip.Writer, item sourceItem) (ManifestEntry, error) {
+// addFileToZip copies one file and adds its size to *total, failing once the archive would pass
+// MaxUncompressedBytes, the limit Verify and Restore enforce while extracting.
+func addFileToZip(zw *zip.Writer, item sourceItem, total *int64) (ManifestEntry, error) {
 	src, err := os.Open(item.diskPath)
 	if err != nil {
 		return ManifestEntry{}, fmt.Errorf("open %s: %w", item.relPosix, err)
@@ -289,10 +298,15 @@ func addFileToZip(zw *zip.Writer, item sourceItem) (ManifestEntry, error) {
 		return ManifestEntry{}, fmt.Errorf("add %s to zip: %w", item.relPosix, err)
 	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(w, h), src)
+	remaining := MaxUncompressedBytes - *total
+	n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(src, remaining+1))
 	if err != nil {
 		return ManifestEntry{}, fmt.Errorf("write %s to zip: %w", item.relPosix, err)
 	}
+	if n > remaining {
+		return ManifestEntry{}, fmt.Errorf("%w: reached the %d byte limit at %q", ErrBackupTooLarge, MaxUncompressedBytes, item.relPosix)
+	}
+	*total += n
 	return ManifestEntry{
 		Path:   item.relPosix,
 		Size:   n,
@@ -306,6 +320,9 @@ func writeManifestToZip(zw *zip.Writer, m Manifest) error {
 		return fmt.Errorf("encode manifest: %w", err)
 	}
 	raw = append(raw, '\n')
+	if int64(len(raw)) > MaxManifestBytes {
+		return fmt.Errorf("%w: manifest exceeds %d bytes", ErrBackupTooLarge, MaxManifestBytes)
+	}
 	hdr := &zip.FileHeader{
 		Name:   ManifestName,
 		Method: zip.Deflate,

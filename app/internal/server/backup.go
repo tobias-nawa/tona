@@ -477,6 +477,8 @@ var backupErrMappings = []struct {
 	{target: backup.ErrRemoteNotFound, status: http.StatusNotFound, code: "not_found"},
 	{target: backup.ErrInvalidConfig, status: http.StatusBadRequest, code: "invalid_config"},
 	{target: backup.ErrZipSlip, status: http.StatusBadRequest, code: "invalid_backup"},
+	{target: backup.ErrBackupTooLarge, status: http.StatusBadRequest, code: "backup_too_large"},
+	{target: backup.ErrPlaintextArchive, status: http.StatusBadRequest, code: "plaintext_archive"},
 	{target: backup.ErrZipBomb, status: http.StatusBadRequest, code: "invalid_backup"},
 	{target: backup.ErrCorruptArchive, status: http.StatusBadRequest, code: "invalid_backup"},
 }
