@@ -72,6 +72,9 @@ object TestTags {
     const val SETTINGS_SIGN_OUT_ALL = "settings_sign_out_all"
     const val SETTINGS_SIGN_OUT_CONFIRM = "settings_sign_out_confirm"
     const val SETTINGS_SIGN_OUT_CANCEL = "settings_sign_out_cancel"
+    const val SETTINGS_SWITCH_SERVER = "settings_switch_server"
+    const val SETTINGS_SWITCH_SERVER_CONFIRM = "settings_switch_server_confirm"
+    const val SETTINGS_SWITCH_SERVER_CANCEL = "settings_switch_server_cancel"
     const val SETTINGS_PRIVACY_POLICY = "settings_privacy_policy"
     const val BIOMETRIC_LOCK_SIGN_OUT = "biometric_lock_sign_out"
 

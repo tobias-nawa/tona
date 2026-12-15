@@ -7,6 +7,7 @@ import android.net.Uri
 import dev.tona.mobile.R
 import dev.tona.mobile.sync.PendingUpload
 import dev.tona.mobile.sync.SyncEngine
+import dev.tona.mobile.sync.SyncMutations
 import dev.tona.mobile.sync.TodoFieldPatch
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -315,6 +316,10 @@ internal class WorkspaceCoordinator(
     ) {
         if (isSessionWriteBlocked()) return
         val target = host.state.value.notes.firstOrNull { it.id == noteId } ?: return
+        if (body.toByteArray(Charsets.UTF_8).size > SyncMutations.MAX_NOTE_BYTES) {
+            host.state.update { it.copy(errorMessage = host.str(R.string.note_too_large)) }
+            return
+        }
         host.launchSession {
             val evicted = syncEngine.evictedNoteKeys()
             if (isSessionWriteBlocked() || target.id in evicted || target.path in evicted) return@launchSession

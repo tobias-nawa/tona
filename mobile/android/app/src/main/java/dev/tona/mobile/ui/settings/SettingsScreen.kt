@@ -99,6 +99,9 @@ fun SettingsScreen(
 @Composable
 private fun ServerSettingsSection(state: TonaUiState, onSwitchServer: () -> Unit) {
     val colors = TonaTheme.colors
+    var confirmSwitch by remember { mutableStateOf(false) }
+    // Pairing another server resets the local store, so unsynced work needs an explicit go-ahead.
+    val pendingCount = if (state.offlineDemo) 0 else state.syncStatus.totalPending
     SectionLabel(stringResource(R.string.settings_server))
     Column(modifier = Modifier.padding(vertical = 10.dp)) {
         Text(state.server.name, color = colors.ink, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
@@ -113,10 +116,44 @@ private fun ServerSettingsSection(state: TonaUiState, onSwitchServer: () -> Unit
         Text(subtitle, color = colors.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
     }
     HorizontalDivider(color = colors.lineSubtle)
-    Row(modifier = Modifier.fillMaxWidth().clickable(onClick = onSwitchServer).padding(vertical = 14.dp)) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(TestTags.SETTINGS_SWITCH_SERVER)
+            .clickable { if (pendingCount > 0) confirmSwitch = true else onSwitchServer() }
+            .padding(vertical = 14.dp),
+    ) {
         Text(stringResource(R.string.switch_server), color = colors.accent, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
     }
     HorizontalDivider(color = colors.lineSubtle)
+    if (confirmSwitch) {
+        SwitchServerConfirmDialog(
+            pendingCount = pendingCount,
+            onDismiss = { confirmSwitch = false },
+            onConfirm = { confirmSwitch = false; onSwitchServer() },
+        )
+    }
+}
+
+@Composable
+private fun SwitchServerConfirmDialog(pendingCount: Int, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val colors = TonaTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.sheet,
+        title = { Text(stringResource(R.string.switch_server), color = colors.ink, fontWeight = FontWeight.SemiBold) },
+        text = { Text(stringResource(R.string.switch_server_pending_message, pendingCount), color = colors.inkBody, fontSize = 14.sp) },
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = Modifier.testTag(TestTags.SETTINGS_SWITCH_SERVER_CONFIRM)) {
+                Text(stringResource(R.string.switch_server_confirm_action), color = colors.danger, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag(TestTags.SETTINGS_SWITCH_SERVER_CANCEL)) {
+                Text(stringResource(R.string.cancel), color = colors.inkSoft)
+            }
+        },
+    )
 }
 
 @Composable

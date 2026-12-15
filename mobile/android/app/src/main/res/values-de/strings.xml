@@ -50,6 +50,7 @@
     <string name="error_server_unreachable">Server nicht erreichbar.</string>
     <string name="offline_host_required">Erfordert Verbindung zu deinem Tona-Host (LAN oder VPN)</string>
     <string name="upload_queued_badge">Wartet auf Upload bei Verbindung per LAN/VPN</string>
+    <string name="note_too_large">Diese Notiz überschreitet das Limit von 256 KiB und wurde nicht gespeichert. Kürze sie und versuche es erneut.</string>
     <string name="pending_uploads_heading">Ausstehende Uploads</string>
     <string name="pending_sync_badge">Wartet auf Sync</string>
     <string name="compat_server_update_required">Aktualisiere Tona auf deinem PC (tona update) für diese App.</string>
@@ -156,6 +157,8 @@
     <string name="connected_demo">Offline-Demomodus</string>
     <string name="connection_failed">Verbindung fehlgeschlagen.</string>
     <string name="sync_failed_default">Synchronisierung fehlgeschlagen.</string>
+    <string name="switch_server_pending_message">Du hast %1$d nicht synchronisierte lokale Änderungen. Beim Wechsel zu einem anderen Server werden sie von diesem Gerät gelöscht. Synchronisiere zuerst, wenn du sie behalten willst.</string>
+    <string name="switch_server_confirm_action">Server wechseln</string>
     <string name="switch_server">Server wechseln / neu koppeln</string>
     <string name="settings_security">Sicherheit</string>
     <string name="biometric_unlock">Biometrische Entsperrung</string>

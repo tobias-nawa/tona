@@ -50,6 +50,7 @@
     <string name="error_server_unreachable">Could not reach server.</string>
     <string name="offline_host_required">Requires connection to your Tona host (LAN or VPN)</string>
     <string name="upload_queued_badge">Queued for upload when back on LAN/VPN</string>
+    <string name="note_too_large">This note is over the 256 KiB limit and was not saved. Shorten it and try again.</string>
     <string name="pending_uploads_heading">Queued uploads</string>
     <string name="pending_sync_badge">Pending sync</string>
     <string name="compat_server_update_required">Update Tona on your PC (tona update) to connect to this app.</string>
@@ -156,6 +157,8 @@
     <string name="connected_demo">Offline demo mode</string>
     <string name="connection_failed">Connection failed.</string>
     <string name="sync_failed_default">Sync failed.</string>
+    <string name="switch_server_pending_message">You have %1$d unsynced local changes. Switching to another server clears them from this device. Sync first if you want to keep them.</string>
+    <string name="switch_server_confirm_action">Switch server</string>
     <string name="switch_server">Switch / Pair new server</string>
     <string name="settings_security">Security</string>
     <string name="biometric_unlock">Biometric unlock</string>

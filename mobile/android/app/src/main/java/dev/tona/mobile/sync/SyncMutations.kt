@@ -17,6 +17,9 @@ import kotlinx.serialization.json.put
  * Pure snapshot transformation helpers for [SyncEngine] mutations and remote merges.
  */
 internal object SyncMutations {
+    /** Mirrors `MaxNoteBytes` in `app/internal/notes/names.go`; the server refuses longer text. */
+    const val MAX_NOTE_BYTES = 256 * 1024
+
     fun seedSnapshot(
         cur: WorkspaceSnapshot,
         todos: List<TodoItem>,
@@ -173,8 +176,10 @@ internal object SyncMutations {
         val note = req.note
         val body = req.body
         val existing = cur.notes.firstOrNull { it.id == note.id || it.path == note.path }
+        // An op that was ever pushed keeps its op_id so the server's idempotency table still matches a retry.
+        val protectedOpIds = inFlightOpIds + cur.outbox.filter { it.sentAttempted }.map { it.opId }
         val pendingOp = cur.outbox.firstOrNull {
-            it.kind == SyncOpKind.NOTE_SAVE && it.entityId == note.path && it.opId !in inFlightOpIds
+            it.kind == SyncOpKind.NOTE_SAVE && it.entityId == note.path && it.opId !in protectedOpIds
         } ?: cur.outbox.firstOrNull { it.kind == SyncOpKind.NOTE_SAVE && it.entityId == note.path }
         val resolvedSyncRev = when {
             pendingOp != null -> pendingOp.baseRev
@@ -239,7 +244,7 @@ internal object SyncMutations {
                 ),
             ) + nextNotes
         }
-        return cur.copy(notes = finalNotes, outbox = coalesceNoteSaveOp(cur.outbox, op, inFlightOpIds))
+        return cur.copy(notes = finalNotes, outbox = coalesceNoteSaveOp(cur.outbox, op, protectedOpIds))
     }
 
     /**
@@ -266,12 +271,18 @@ internal object SyncMutations {
         }
     }
 
+    fun markSentAttempted(cur: WorkspaceSnapshot, opIds: Set<String>): WorkspaceSnapshot {
+        if (cur.outbox.none { it.opId in opIds && !it.sentAttempted }) return cur
+        return cur.copy(outbox = cur.outbox.map { if (it.opId in opIds) it.copy(sentAttempted = true) else it })
+    }
+
     internal data class PushBatchOutcome(
         val snapshot: WorkspaceSnapshot,
         val settledIds: Set<String>,
         val conflicts: List<String>,
         val rejectedNotices: List<String>,
         val requiresResetPull: Boolean = false,
+        val retryOpIds: Set<String> = emptySet(),
     )
 
     fun applyPushBatch(
