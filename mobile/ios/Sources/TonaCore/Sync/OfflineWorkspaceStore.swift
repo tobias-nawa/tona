@@ -247,7 +247,7 @@ public actor OfflineWorkspaceStore {
         if let detail = state.chatDetails[chatID], detail.isLocalScope {
             return []
         }
-        return state.canvasWidgets[chatID] ?? []
+        return (state.canvasWidgets[chatID] ?? []).filter { !$0.isLocalScope }
     }
 
     public func searchOffline(query: String, limit: Int = 6) -> [SearchHit] {
@@ -300,7 +300,13 @@ public actor OfflineWorkspaceStore {
         for detail in chatDetails where !detail.isLocalScope {
             state.chatDetails[detail.id] = detail.filteringLocalScope()
         }
+        let excludedChatIDs = Set(
+            chats.filter { $0.isDeleted || $0.isLocalScope }.map(\.id)
+                + chatDetails.filter(\.isLocalScope).map(\.id)
+        )
         state.canvasWidgets = widgets
+            .filter { !excludedChatIDs.contains($0.key) }
+            .mapValues { $0.filter { !$0.isLocalScope } }
         try persist()
     }
 

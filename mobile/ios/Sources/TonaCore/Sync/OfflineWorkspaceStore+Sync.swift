@@ -69,7 +69,7 @@ extension OfflineWorkspaceStore {
         var acceptedNoteRevs: [String: (syncRev: Int64?, contentRev: String?)] = [:]
         let pendingNotePaths = Set(remaining.filter { $0.kind == .noteSave }.map(\.entityID))
         for (op, res) in completedOps {
-            if op.kind == .noteSave && res.isAppliedOrDuplicate {
+            if op.kind == .noteSave && !res.isConflictCopy && res.isAppliedOrDuplicate {
                 let newSyncRev = res.resolvedNoteSyncRev
                 let explicitContentRev: String?
                 if let rev = res.rev, !rev.isEmpty, newSyncRev.map(String.init) != rev {
@@ -204,21 +204,23 @@ extension OfflineWorkspaceStore {
         newConflicts: inout [NoteConflictNotice]
     ) {
         if op.kind == .noteSave, var note = state.notes[op.entityID] {
-            if result.isAppliedOrDuplicate {
+            if result.isConflictCopy {
+                if !hasPendingNoteSave {
+                    // Rejected client draft was preserved as a conflict copy; invalidate local text and
+                    // rev so opening the note refetches the server's current page and sync_rev.
+                    note.text = ""
+                    note.syncRev = 0
+                    note.contentRev = ""
+                    note.bodyLoaded = false
+                    state.notes[op.entityID] = note
+                }
+            } else if result.isAppliedOrDuplicate {
                 if let newSyncRev = result.resolvedNoteSyncRev, newSyncRev > 0 {
                     note.syncRev = newSyncRev
                 }
                 if let rev = result.rev, !rev.isEmpty {
                     note.contentRev = rev
                 }
-                state.notes[op.entityID] = note
-            } else if result.isConflictCopy && !hasPendingNoteSave {
-                // Rejected client draft was preserved as a conflict copy; invalidate local text and
-                // rev so opening the note refetches the server's current page and sync_rev.
-                note.text = ""
-                note.syncRev = 0
-                note.contentRev = ""
-                note.bodyLoaded = false
                 state.notes[op.entityID] = note
             }
         }

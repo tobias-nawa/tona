@@ -29,10 +29,11 @@ public struct TonaCompanionApp: App {
                     if newPhase == .background {
                         Task { try? await appState.offlineStore.flushPendingPersist() }
                         appState.lockManager.lockIfRequired(
-                            enabled: appState.requireBiometrics
-                                && !appState.showOnboarding
-                                && !appState.isDemoMode
-                                && !appState.isUITesting
+                            enabled: AppLockPolicy.shouldLockOnBackground(
+                                hasActivePairedSession: appState.hasActivePairedSession,
+                                requireBiometrics: appState.requireBiometrics,
+                                isUITesting: appState.isUITesting
+                            )
                         )
                     } else if newPhase == .active {
                         Task { await appState.handleSceneActive() }

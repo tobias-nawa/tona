@@ -218,11 +218,11 @@ public struct SyncPushResultItem: Codable, Equatable, Sendable {
     }
 
     public var isAppliedOrDuplicate: Bool {
-        status == "applied" || status == "duplicate"
+        status == "applied" || (status == "duplicate" && (conflictCopy ?? "").isEmpty)
     }
 
     public var isConflictCopy: Bool {
-        status == "conflict_copy"
+        status == "conflict_copy" || (status == "duplicate" && !(conflictCopy ?? "").isEmpty)
     }
 
     public var isCompleted: Bool {

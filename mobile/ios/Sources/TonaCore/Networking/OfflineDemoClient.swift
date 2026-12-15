@@ -150,7 +150,7 @@ public actor OfflineDemoClient: TonaClientProtocol {
     }
 
     public func listCanvasWidgets(chatID: String) async throws -> [CanvasWidget] {
-        widgetsByChat[chatID] ?? []
+        (widgetsByChat[chatID] ?? []).filter { !$0.isLocalScope }
     }
 
     public func updateCalculatorWidget(_ request: CalculatorUpdateRequest) async throws -> CanvasWidget {
