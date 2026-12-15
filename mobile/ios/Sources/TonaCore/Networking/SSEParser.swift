@@ -29,7 +29,15 @@ public struct SSEParser: Sendable {
 
     private var currentEvent: String = "message"
     private var dataLines: [String] = []
+    private var dataBytes = 0
     private let decoderBox = LockedSSEDecoder()
+
+    /// Per-frame cap on accumulated `data:` bytes. A chat delta is a few KiB; 4 MiB leaves room for a long
+    /// `done` message while a hostile or broken server cannot grow memory without bound.
+    public static let maxFrameBytes = 4 * 1024 * 1024
+
+    /// Set once a frame exceeded `maxFrameBytes`; the caller must end the stream with `invalid_stream`.
+    public private(set) var overflowed = false
 
     public init() {}
 
@@ -48,6 +56,12 @@ public struct SSEParser: Sendable {
         if line.hasPrefix("data:") {
             let value = String(line.dropFirst(5))
             let trimmed = value.hasPrefix(" ") ? String(value.dropFirst()) : value
+            dataBytes += trimmed.utf8.count + 1
+            if dataBytes > Self.maxFrameBytes {
+                overflowed = true
+                dataLines.removeAll()
+                return nil
+            }
             dataLines.append(trimmed)
             return nil
         }
@@ -74,6 +88,7 @@ public struct SSEParser: Sendable {
     }
 
     private mutating func flushFrame() -> RawSSEFrame? {
+        dataBytes = 0
         guard !dataLines.isEmpty else {
             currentEvent = "message"
             return nil

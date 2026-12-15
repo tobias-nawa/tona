@@ -141,15 +141,13 @@ public struct NoteDetailView: View {
             }
         }
         .onChange(of: appState.syncSnapshot) { _, _ in
-            reloadTask?.cancel()
-            reloadTask = Task { await reloadIfInvalidated() }
+            scheduleReload()
         }
         .onChange(of: isReloading) { _, nowReloading in
             // A sync change that arrived mid-reload would otherwise be lost.
             guard !nowReloading, reloadPending else { return }
             reloadPending = false
-            reloadTask?.cancel()
-            reloadTask = Task { await reloadIfInvalidated() }
+            scheduleReload()
         }
     }
 
@@ -206,6 +204,8 @@ public struct NoteDetailView: View {
         if isCurrent(generation, path: expectedPath) { isReloading = false }
     }
 
+    private func scheduleReload() { reloadTask?.cancel(); reloadTask = Task { await reloadIfInvalidated() } }
+
     private func isCurrent(_ generation: UUID, path expectedPath: String) -> Bool {
         loadGeneration == generation && activePath == expectedPath
     }
@@ -222,8 +222,7 @@ public struct NoteDetailView: View {
         versionIndex = Double(max(0, versions.count - 1))
         bodyText = page?.text ?? ""
         if page == nil { isBodyLoaded = false }
-        reloadTask?.cancel()
-        reloadTask = Task { await reloadIfInvalidated() }
+        scheduleReload()
     }
 
     private func clearUnavailableNote() {
@@ -288,6 +287,7 @@ public struct NoteDetailView: View {
         let expectedPath = activePath
         let pathToSave = outgoingPage.path
         let textToSave = bodyText
+        let previousBaseline = editBaselineText
         editBaselineText = textToSave
         if exitEditing { isEditing = false }
         let vm = workspaceVM
@@ -298,13 +298,8 @@ public struct NoteDetailView: View {
             )
             guard !exitEditing, !Task.isCancelled, isCurrent(generation, path: expectedPath),
                   page?.path == pathToSave else { return }
-            if let saved {
-                page = saved
-            } else {
-                let isCached = await appState.offlineStore.cachedNote(path: pathToSave) != nil
-                guard !Task.isCancelled, isCurrent(generation, path: expectedPath) else { return }
-                if !isCached { dismissUnavailableNote() }
-            }
+            // A failed save keeps the text and the old baseline so the next commit retries it.
+            if let saved { page = saved } else { editBaselineText = previousBaseline }
         }
     }
 
@@ -363,8 +358,7 @@ public struct NoteDetailView: View {
         guard !workspaceVM.refusesOversizedNote(bodyText) else { return }
         isEditing = false
         guard bodyText != editBaselineText else {
-            reloadTask?.cancel()
-            reloadTask = Task { await reloadIfInvalidated() }
+            scheduleReload()
             return
         }
         let capturedSessionGen = editSessionGeneration ?? workspaceVM.currentSessionGeneration
@@ -376,6 +370,7 @@ public struct NoteDetailView: View {
         let currentSyncRev = page?.syncRev
         let pathToSave = NotePage.stripLineFragment(page?.path ?? expectedPath)
         let textToSave = bodyText
+        let previousBaseline = editBaselineText
         editBaselineText = textToSave
         let priorConflictIDs = Set(appState.syncSnapshot.conflictNotices.filter { $0.originalPath == pathToSave }.map(\.id))
         isReloading = true
@@ -389,20 +384,25 @@ public struct NoteDetailView: View {
             guard !Task.isCancelled, isCurrent(generation, path: expectedPath) else { return }
             await resolvePostSave(
                 saved: saved, pathToSave: pathToSave, expectedPath: expectedPath,
-                generation: generation, priorConflictIDs: priorConflictIDs
+                generation: generation, priorConflictIDs: priorConflictIDs, previousBaseline: previousBaseline
             )
         }
     }
 
     private func resolvePostSave(
-        saved: NotePage?, pathToSave: String, expectedPath: String, generation: UUID, priorConflictIDs: Set<String>
+        saved: NotePage?, pathToSave: String, expectedPath: String, generation: UUID,
+        priorConflictIDs: Set<String>, previousBaseline: String
     ) async {
         let isCachedAfterSave = await appState.offlineStore.cachedNote(path: pathToSave) != nil
         guard !Task.isCancelled, isCurrent(generation, path: expectedPath) else { return }
-        guard let saved, isCachedAfterSave else {
-            dismissUnavailableNote()
+        guard let saved else {
+            // The save was refused: stay in the editor with the typed text instead of dismissing it.
+            guard editSessionGeneration == workspaceVM.currentSessionGeneration else { return dismissUnavailableNote() }
+            editBaselineText = previousBaseline
+            isEditing = true
             return
         }
+        guard isCachedAfterSave else { return dismissUnavailableNote() }
         let online = appState.isHostReachable
         let hasNewConflict = hasNewConflictNotice(path: pathToSave, priorConflictIDs: priorConflictIDs)
         let needsReload = await workspaceVM.noteNeedsRemoteFetch(path: pathToSave)

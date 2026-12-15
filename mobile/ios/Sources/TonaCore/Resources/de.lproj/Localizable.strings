@@ -238,8 +238,11 @@
 "error.sync.payloadTooLarge" = "Nutzlast zu gro\U00df (HTTP 413).";
 "error.sync.uploadFileMissing" = "{filename}: lokale Datei fehlt";
 "error.offline.noteBodyNotLoaded" = "Notizinhalt f\U00fcr {path} wurde noch nicht geladen.";
+"error.offline.todoTitleTooLong" = "Dieser To-do-Text ist l\U00e4nger als {limit} Zeichen und kann nicht gespeichert werden. K\U00fcrze ihn.";
+"error.offline.todoListNameTooLong" = "Dieser Listenname ist l\U00e4nger als {limit} Zeichen und kann nicht gespeichert werden. K\U00fcrze ihn.";
+"error.offline.todoTooManySubtasks" = "Ein To-do kann h\U00f6chstens {limit} Unteraufgaben haben. Entferne einige vor dem Speichern.";
 "error.offline.noteTooLarge" = "Diese Notiz ist gr\U00f6\U00dfer als {limit} KiB und kann nicht gespeichert werden. K\U00fcrze sie oder teile sie in mehrere Notizen.";
-"sync.draftsTitle" = "Abgelehnte Notizbearbeitungen";
+"sync.draftsTitle" = "Abgelehnte Bearbeitungen";
 "sync.draftsHint" = "Der Host hat diese \U00c4nderungen abgelehnt. Kopiere den Text, bevor du ihn verwirfst.";
 "sync.draftCopy" = "Text kopieren";
 "sync.draftDiscard" = "Verwerfen";

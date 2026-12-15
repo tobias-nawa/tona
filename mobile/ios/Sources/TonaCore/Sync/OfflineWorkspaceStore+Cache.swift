@@ -211,6 +211,22 @@ extension OfflineWorkspaceStore {
         scheduleCoalescedPersist()
     }
 
+    /// Evicts a note the server reported as gone (403/404) unless the user's text still depends on it.
+    /// A queued save is pushed anyway (the server recreates a missing note) and a rejected save is a draft
+    /// the user can recover, so both keep the cached note. Returns true when the note was evicted.
+    @discardableResult
+    public func evictNoteUnlessUnsaved(path: String, expectedStoreGeneration: UInt64? = nil) -> Bool {
+        ensureLoaded()
+        let cleanPath = NotePage.stripLineFragment(path)
+        let hasQueued = state.outbox.contains { $0.kind == .noteSave && NotePage.stripLineFragment($0.entityID) == cleanPath }
+        let hasDraft = state.rejectedOps.contains { $0.kind == .noteSave && NotePage.stripLineFragment($0.entityID) == cleanPath }
+        guard !hasQueued, !hasDraft, matchesStoreGeneration(expectedStoreGeneration) else { return false }
+        evictNoteArtifacts(path: cleanPath)
+        syncMutationGeneration &+= 1
+        scheduleCoalescedPersist()
+        return true
+    }
+
     private static func incomingNoteSyncRev(for page: NotePage) -> Int64 {
         if let remoteSync = page.syncRev, remoteSync > 0 {
             return remoteSync
@@ -260,7 +276,7 @@ extension OfflineWorkspaceStore {
     }
 
     internal func scrubRejectedTodoOps(id: String) {
-        state.rejectedOps.removeAll { $0.kind != .noteSave && $0.entityID == id }
+        state.rejectedOps.removeAll { $0.kind != .noteSave && $0.draftText == nil && $0.entityID == id }
     }
 
     /// Filters search hits down to entities that remain cached and visible (non-deleted, non-local).

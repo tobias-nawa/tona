@@ -306,6 +306,12 @@ public struct TodosView: View {
         let raw = quickAddText
         quickAddText = ""
         quickAddFocused = false
-        Task { await workspaceVM.addTodo(raw: raw) }
+        Task {
+            // A refused add (for example an over-long title) puts the text back instead of losing it.
+            let queued = await workspaceVM.addTodo(raw: raw)
+            if !queued && quickAddText.isEmpty && !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                quickAddText = raw
+            }
+        }
     }
 }
