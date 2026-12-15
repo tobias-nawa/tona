@@ -135,7 +135,7 @@ export class Documents {
 
   syncModeVisibility() {
     const isReorg = this.view === "reorganize";
-    if (!isReorg) this.reorg.close();
+    if (isReorg) this.chat.abort(false); else this.reorg.close();
     $("doc-reorg-workspace").hidden = !isReorg;
     $("doc-list-main").hidden = isReorg;
     $("doc-detail-main").hidden = isReorg;
