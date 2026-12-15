@@ -315,7 +315,7 @@ static __global__ void k_qsa_topk_blocks(QsaScoreArgs a) {
     q4_emit_topk_parallel(sc, s_ord, a, n_pool, th, out);
     const int tail_start = n_pool * a.blk;
     const int tail_cnt = pos + 1 - tail_start;
-    if (tid < tail_cnt) out[top_blks * a.blk + tid] = tail_start + tid;
+    for (int i = tid; i < tail_cnt; i += blockDim.x) out[top_blks * a.blk + i] = tail_start + i;
     if (tid == 0) a.n_cells[b] = top_blks * a.blk + tail_cnt;
 }
 

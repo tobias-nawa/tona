@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -24,6 +25,7 @@ constexpr uint32_t kQ4MaxExpertUsed = 32;  // ops.h k_router_topk lane == k (32 
 constexpr uint32_t kQ4MaxHeadDim = 256;    // ops.h k_attn_prep_q / k_attn_prep_kv __shared__ float s_x[256]
 constexpr uint32_t kQ4MinDnConv = 2;       // ops.h / prefill_fast.h km1 = k_size - 1 >= 1
 constexpr uint32_t kQ4MaxDnConv = 8;       // prefill_fast.h float wc[8], win[7], s[7]; ops.h float s[7]
+constexpr uint32_t kQ4MaxIdxBlock = 256;   // q4_qsa_ops.h k_qsa_topk_blocks 256-thread block tail limit
 
 inline void q4_check_router_shapes(uint32_t n_expert, uint32_t n_used, const char* ctx) {
     if (n_expert == 0 || n_expert > kQ4MaxExperts)
@@ -56,10 +58,16 @@ inline void q4_check_qsa_shapes(const Hparams& h) {
     if (h.idx_dim == 0 || h.idx_dim > static_cast<uint32_t>(kern::kQ4QsaIdxMaxDim))
         throw std::runtime_error("CUDA qwen4exp QSA: idx_dim must be in 1..256");
     if (h.rope_dims > h.idx_dim) throw std::runtime_error("CUDA qwen4exp QSA: rope_dims exceeds idx_dim");
+    if (h.idx_block == 0 || h.idx_block > kQ4MaxIdxBlock)
+        throw std::runtime_error("CUDA qwen4exp QSA: idx_block must be in [1, 256]");
+    if (h.idx_top_k < h.idx_block) throw std::runtime_error("CUDA qwen4exp QSA: idx_top_k must be >= idx_block");
+    if (static_cast<uint64_t>(h.idx_top_k) + h.idx_block > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()))
+        throw std::runtime_error("CUDA qwen4exp QSA: idx_top_k + idx_block exceeds int32 range");
 }
 
 inline void q4_check_attn_dn_shapes(const Hparams& h) {
-    if (h.d == 0 || h.n_hc == 0) throw std::runtime_error("CUDA qwen4exp: hidden dim and n_hc must be positive");
+    if (h.d == 0 || h.n_hc == 0 || h.hc_rank == 0)
+        throw std::runtime_error("CUDA qwen4exp: hidden dim, n_hc, and hc_rank must be positive");
     if (h.dn_conv < kQ4MinDnConv || h.dn_conv > kQ4MaxDnConv)
         throw std::runtime_error("CUDA qwen4exp: dn_conv must be in [2, 8]");
     if (h.n_head == 0 || h.n_head_kv == 0 || (h.n_head % h.n_head_kv) != 0)
@@ -68,7 +76,6 @@ inline void q4_check_attn_dn_shapes(const Hparams& h) {
         throw std::runtime_error("CUDA qwen4exp: head_dim must be in [1, 256]");
     if (h.rope_dims > h.head_dim || (h.rope_dims % 2) != 0)
         throw std::runtime_error("CUDA qwen4exp: rope_dims must be even and <= head_dim");
-    if (h.idx_block == 0) throw std::runtime_error("CUDA qwen4exp QSA: idx_block must be positive");
 }
 
 inline void q4_check_runner_shapes(const Hparams& h, bool has_mtp = false, uint32_t mtp_n_expert = 0,
@@ -164,6 +171,28 @@ inline size_t q4_prefill_max_w_elems(const Hparams& h) {
     return checked_f16_elems(max_elems, kCtx);
 }
 
+// Worst-case per-token FP16 input width for Qwen4Exp prefill a_f16 scratch (includes hc_rank for GR up).
+inline size_t q4_prefill_max_in_cols(const Hparams& h) {
+    const size_t d = static_cast<size_t>(h.d);
+    const size_t hcd = static_cast<size_t>(h.n_hc) * d;
+    const size_t vd = h.dn_v_dim();
+    const size_t aq = static_cast<size_t>(h.n_head) * h.head_dim;
+    return std::max({hcd, 2 * d, vd, aq, static_cast<size_t>(h.expert_ff), static_cast<size_t>(h.shexp_ff),
+                     static_cast<size_t>(h.hc_rank)});
+}
+
+// Worst-case per-token FP32 width for Qwen4Exp prefill dn_qkv scratch (DeltaNet QKV, PLE key, and GR down).
+inline size_t q4_prefill_dn_qkv_cols(const Hparams& h) {
+    const size_t hcd = static_cast<size_t>(h.n_hc) * h.d;
+    const size_t ch = 2 * static_cast<size_t>(h.dn_k_dim()) + h.dn_v_dim();
+    return std::max({ch, hcd, static_cast<size_t>(h.hc_rank)});
+}
+
+// Worst-case per-token FP32 width for Qwen4Exp prefill router scratch (MoE router logits and MTP GR down).
+inline size_t q4_prefill_router_cols(const Hparams& h) {
+    return std::max(static_cast<size_t>(h.n_expert), static_cast<size_t>(h.hc_rank));
+}
+
 inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_t max_ctx, size_t expert_bytes,
                                              int sweep) {
     if (chunk <= 0) return 0;
@@ -176,8 +205,7 @@ inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_
     const size_t aq = static_cast<size_t>(h.n_head) * h.head_dim;
     const size_t akv = static_cast<size_t>(h.n_head_kv) * h.head_dim;
     const size_t moe_out = std::max({d, static_cast<size_t>(h.expert_ff), static_cast<size_t>(h.shexp_ff)});
-    const size_t max_in =
-        std::max({hcd, 2 * d, vd, aq, static_cast<size_t>(h.expert_ff), static_cast<size_t>(h.shexp_ff)});
+    const size_t max_in = q4_prefill_max_in_cols(h);
     const size_t max_w = q4_prefill_max_w_elems(h);
     // two lanes of buffers that live from a chunk's attention half to its experts (layer-major sweeps)
     const size_t lanes = sweep > 1 ? static_cast<size_t>(std::max(2, sweep)) * (2 * a256(T * d * 4) + a256(T * d * 2) +
@@ -187,7 +215,7 @@ inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_
                         a256(T * hcd * 4 * static_cast<size_t>(std::max(1, sweep))) + a256(T * hcd * 4) +
                         a256(T * d * 4) + a256(T * d * 2) + a256(max_w * 2) + a256(T * max_in * 2) +
                         a256(T * h.n_hc * 4) + lanes + (sweep > 1 ? a256(stage_apart_bytes(expert_bytes)) : 0);
-    const size_t ph_dn = a256(std::max(T * ch, T * hcd) * 4) + a256(std::max(T * ch, T * hcd) * 4) +
+    const size_t ph_dn = a256(T * q4_prefill_dn_qkv_cols(h) * 4) + a256(std::max(T * ch, T * hcd) * 4) +
                          a256(std::max(T * vd, T * hcd) * 4) + a256(T * 2 * h.dn_v_heads * 4);
     const size_t stride = static_cast<size_t>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, h.idx_block) + 1);
     const size_t max_cells = static_cast<size_t>(h.idx_top_k) + h.idx_block;
@@ -197,7 +225,7 @@ inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_
     const size_t stage_b = stage_b_of(expert_bytes);
     const size_t ph_moe = a256(T * d * 4) + a256(std::max({T * d * 8, 2 * T * akv * 4, T * hcd * 4})) +
                           a256(std::max({T * moe_out * 4, T * hcd * 4, size_t{32} * 4096 * 4})) +
-                          a256(std::max(T * moe_out * 4, T * h.idx_dim * 4)) + a256(T * h.n_expert * 4) +
+                          a256(std::max(T * moe_out * 4, T * h.idx_dim * 4)) + a256(T * q4_prefill_router_cols(h) * 4) +
                           4 * a256(T * h.n_expert_used * 4) + (sweep > 1 ? 0 : a256(stage_b));
     return base + std::max({ph_dn, ph_qsa, ph_moe}) + (8ull * 1024 * 1024);
 }

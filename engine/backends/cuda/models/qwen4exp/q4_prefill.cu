@@ -42,7 +42,7 @@ Q4PrefillEngine::Q4PrefillEngine(const Qwen4ExpModel& model, const Q4Weights& w,
     kern::upload_quant_tables();
     flash_tc_ = (env::integer("TONA_CUDA_FLASH_TC", 1) != 0);
     score_stride_ = static_cast<int>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, h_.idx_block) + 1);
-    max_cells_ = static_cast<int>(h_.idx_top_k + h_.idx_block);
+    max_cells_ = static_cast<int>(static_cast<uint64_t>(h_.idx_top_k) + h_.idx_block);
     dn_idx_map_.assign(h_.n_layer, 0);
     qsa_idx_map_.assign(h_.n_layer, 0);
     uint32_t dn_i = 0, qs_i = 0;
@@ -83,8 +83,7 @@ size_t Q4PrefillEngine::bind_workspace(uint8_t* base) {
     const size_t aq = static_cast<size_t>(h_.n_head) * h_.head_dim;
     const size_t akv = static_cast<size_t>(h_.n_head_kv) * h_.head_dim;
     const size_t moe_out = std::max({d, static_cast<size_t>(h_.expert_ff), static_cast<size_t>(h_.shexp_ff)});
-    const size_t max_in =
-        std::max({hcd, 2 * d, vd, aq, static_cast<size_t>(h_.expert_ff), static_cast<size_t>(h_.shexp_ff)});
+    const size_t max_in = q4_prefill_max_in_cols(h_);
     const size_t max_w = q4_prefill_max_w_elems(h_);
 
     size_t off = 0;
@@ -115,7 +114,7 @@ size_t Q4PrefillEngine::bind_workspace(uint8_t* base) {
 
     const size_t ph0 = off;
     size_t dn_off = ph0;
-    m_.dn_qkv = q4_bump<float>(base, dn_off, std::max(T * ch, T * hcd) * sizeof(float));
+    m_.dn_qkv = q4_bump<float>(base, dn_off, T * q4_prefill_dn_qkv_cols(h_) * sizeof(float));
     m_.dn_conv = q4_bump<float>(base, dn_off, std::max(T * ch, T * hcd) * sizeof(float));
     m_.dn_gate = q4_bump<float>(base, dn_off, std::max(T * vd, T * hcd) * sizeof(float));
     m_.dn_ba = q4_bump<float>(base, dn_off, T * 2 * h_.dn_v_heads * sizeof(float));
@@ -141,7 +140,7 @@ size_t Q4PrefillEngine::bind_workspace(uint8_t* base) {
         base, moe_off,
         std::max({T * moe_out * sizeof(float), T * hcd * sizeof(float), size_t{32} * 4096 * sizeof(float)}));
     m_.y1 = q4_bump<float>(base, moe_off, std::max(T * moe_out * sizeof(float), T * h_.idx_dim * sizeof(float)));
-    m_.router = q4_bump<float>(base, moe_off, T * h_.n_expert * sizeof(float));
+    m_.router = q4_bump<float>(base, moe_off, T * q4_prefill_router_cols(h_) * sizeof(float));
     m_.exp_ids = q4_bump<int>(base, moe_off, max_nu * sizeof(int));
     m_.exp_w = q4_bump<float>(base, moe_off, max_nu * sizeof(float));
     m_.all_idx = q4_bump<int32_t>(base, moe_off, max_nu * sizeof(int32_t));
