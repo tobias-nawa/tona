@@ -191,6 +191,7 @@ internal object SyncMerge {
     private fun mergeSingleNote(current: CachedNote?, incoming: CachedNote, hasPending: Boolean): CachedNote {
         if (current == null) return incoming
         if (hasPending) return mergePendingNote(current, incoming)
+        if (incoming.syncRev > 0L && current.syncRev > 0L && incoming.syncRev < current.syncRev) return current
         val mergedSyncRev = if (incoming.syncRev > 0L) incoming.syncRev else current.syncRev
         if (!incoming.bodyLoaded && incoming.content.isEmpty()) {
             if (incoming.syncRev > current.syncRev) {
