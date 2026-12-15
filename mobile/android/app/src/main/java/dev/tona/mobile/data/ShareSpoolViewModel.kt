@@ -18,9 +18,14 @@ internal class ShareSpoolViewModel : ViewModel() {
         private set
 
     @Volatile
+    var completed: Boolean = false
+        private set
+
+    @Volatile
     var items: List<PendingShareItem> = emptyList()
         private set
 
+    private val itemsLock = Any()
     private val trackedFiles: MutableList<File> = Collections.synchronizedList(mutableListOf())
 
     fun trackFile(file: File) {
@@ -33,29 +38,68 @@ internal class ShareSpoolViewModel : ViewModel() {
     }
 
     fun setExtractedItems(result: List<PendingShareItem>) {
-        items = result
-        extracted = true
+        synchronized(itemsLock) {
+            items = result
+            extracted = true
+            completed = false
+        }
+    }
+
+    fun markCompleted() {
+        synchronized(itemsLock) {
+            completed = true
+        }
     }
 
     fun pruneUploadedItems(count: Int): Pair<List<PendingShareItem>, List<File>> {
-        val current = items
-        val safeCount = count.coerceIn(0, current.size)
-        if (safeCount == 0) return current to emptyList()
-        val uploaded = current.subList(0, safeCount)
-        val remainder = current.subList(safeCount, current.size).toList()
-        items = remainder
-        val filesToDelete = uploaded.map { it.spooledFile }
-        val deletePaths = filesToDelete.map { it.absolutePath }.toSet()
-        synchronized(trackedFiles) {
-            trackedFiles.removeAll { it.absolutePath in deletePaths }
+        val (remainder, filesToDelete) = synchronized(itemsLock) {
+            val current = items
+            val safeCount = count.coerceIn(0, current.size)
+            if (safeCount == 0) return current to emptyList()
+            val uploaded = current.subList(0, safeCount)
+            val remaining = current.subList(safeCount, current.size).toList()
+            items = remaining
+            if (remaining.isEmpty()) {
+                completed = true
+            }
+            remaining to uploaded.map { it.spooledFile }
         }
+        untrackPaths(filesToDelete)
+        return remainder to filesToDelete
+    }
+
+    fun pruneSettledItems(settled: Collection<PendingShareItem>): Pair<List<PendingShareItem>, List<File>> {
+        if (settled.isEmpty()) return items to emptyList()
+        val settledPaths = settled.map { it.spooledFile.absolutePath }.toSet()
+        val (remainder, filesToDelete) = synchronized(itemsLock) {
+            val current = items
+            val removed = current.filter { it.spooledFile.absolutePath in settledPaths }
+            if (removed.isEmpty()) return current to emptyList()
+            val remaining = current.filterNot { it.spooledFile.absolutePath in settledPaths }
+            items = remaining
+            if (remaining.isEmpty()) {
+                completed = true
+            }
+            remaining to removed.map { it.spooledFile }
+        }
+        untrackPaths(filesToDelete)
         return remainder to filesToDelete
     }
 
     fun clearAndReset(): Int {
-        items = emptyList()
-        extracted = false
+        synchronized(itemsLock) {
+            items = emptyList()
+            extracted = false
+            completed = false
+        }
         return clearTrackedFilesSync()
+    }
+
+    private fun untrackPaths(files: List<File>) {
+        val deletePaths = files.map { it.absolutePath }.toSet()
+        synchronized(trackedFiles) {
+            trackedFiles.removeAll { it.absolutePath in deletePaths }
+        }
     }
 
     fun activeFilePaths(): Set<String> = synchronized(trackedFiles) {

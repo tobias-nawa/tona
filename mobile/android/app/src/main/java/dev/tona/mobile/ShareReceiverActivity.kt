@@ -18,6 +18,7 @@ import dev.tona.mobile.data.AppLanguage
 import dev.tona.mobile.data.AppThemeMode
 import dev.tona.mobile.data.BiometricPolicy
 import dev.tona.mobile.data.OfflineQueueOutcome
+import dev.tona.mobile.data.OfflineQueueTarget
 import dev.tona.mobile.data.PendingShareItem
 import dev.tona.mobile.data.SessionBootstrap
 import dev.tona.mobile.data.ShareBatchResult
@@ -38,6 +39,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -47,6 +49,7 @@ class ShareReceiverActivity : AppCompatActivity() {
     private val bootstrapState = mutableStateOf<SessionBootstrap?>(null)
     private val loadingItemsState = mutableStateOf(false)
     private val itemsState = mutableStateOf<List<PendingShareItem>>(emptyList())
+    private val completedState = mutableStateOf(false)
     private var biometricEnabled = false
     private var extractJob: Job? = null
     private val clearInFlight = AtomicInteger(0)
@@ -74,6 +77,16 @@ class ShareReceiverActivity : AppCompatActivity() {
     internal val spooledItemsForTest: List<PendingShareItem>
         get() = itemsState.value
 
+    internal val isCompletedForTest: Boolean
+        get() = completedState.value || spoolViewModel.completed
+
+    internal fun setSpooledItemsForTest(items: List<PendingShareItem>) {
+        items.forEach { spoolViewModel.trackFile(it.spooledFile) }
+        spoolViewModel.setExtractedItems(items)
+        itemsState.value = items
+        completedState.value = false
+    }
+
     internal fun setUnlockedForTest(unlocked: Boolean, biometricRequired: Boolean) {
         biometricEnabled = biometricRequired
         BiometricPolicy.applyWindowSecurity(this, biometricRequired)
@@ -91,6 +104,7 @@ class ShareReceiverActivity : AppCompatActivity() {
         BiometricPolicy.applyWindowSecurity(this, appGraph.sessionStore.isBiometricEnabled())
         // Initialize on Main so ViewModelStore is never touched from Dispatchers.IO during clearSpooledState.
         spoolViewModel = ViewModelProvider(this)[ShareSpoolViewModel::class.java]
+        if (finishIfCompleted()) return
         val restoredUnlocked = savedInstanceState?.getBoolean(KEY_UNLOCKED, false) ?: false
         lifecycleScope.launch {
             appGraph.authRevokedEvents.collect { handleSessionRevoked() }
@@ -103,6 +117,7 @@ class ShareReceiverActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (finishIfCompleted()) return
         if (bootstrapState.value != null) {
             lifecycleScope.launch { reloadBootstrapAndMaybeExtract() }
         }
@@ -123,17 +138,28 @@ class ShareReceiverActivity : AppCompatActivity() {
                     onCancel = ::finish,
                 )
                 else -> ShareUploadScreen(
-                    loadingItems = loadingItemsState.value,
-                    items = itemsState.value,
-                    session = currentBootstrap.session,
-                    onUploadBatch = { activeSession, batch, onRevoked ->
-                        uploadSharedBatch(appGraph, activeSession, batch) {
-                            lifecycleScope.launch { handleSessionRevoked() }
-                            onRevoked()
-                        }
-                    },
-                    onPruneUploaded = ::pruneUploadedShareItems,
-                    onClose = ::finish,
+                    state = ShareUploadState(
+                        loadingItems = loadingItemsState.value,
+                        items = itemsState.value,
+                        session = currentBootstrap.session,
+                        completed = completedState.value,
+                    ),
+                    callbacks = ShareUploadCallbacks(
+                        onUploadBatch = { activeSession, batch, onRevoked ->
+                            uploadSharedBatch(
+                                graph = appGraph,
+                                session = activeSession,
+                                items = batch,
+                                onRevoked = {
+                                    lifecycleScope.launch { handleSessionRevoked() }
+                                    onRevoked()
+                                },
+                            )
+                        },
+                        onPruneSettled = ::pruneSettledShareItems,
+                        onMarkCompleted = ::markShareCompleted,
+                        onClose = ::finish,
+                    ),
                 )
             }
         }
@@ -184,6 +210,7 @@ class ShareReceiverActivity : AppCompatActivity() {
     }
 
     private fun extractAndPublishItems() {
+        if (finishIfCompleted()) return
         if (spoolViewModel.extracted) {
             itemsState.value = spoolViewModel.items
             loadingItemsState.value = false
@@ -226,10 +253,31 @@ class ShareReceiverActivity : AppCompatActivity() {
         job.start()
     }
 
-    private fun pruneUploadedShareItems(uploadedCount: Int) {
-        if (uploadedCount <= 0) return
-        val (remainder, filesToDelete) = spoolViewModel.pruneUploadedItems(uploadedCount)
+    private fun finishIfCompleted(): Boolean {
+        if (!spoolViewModel.completed) return false
+        completedState.value = true
+        itemsState.value = emptyList()
+        loadingItemsState.value = false
+        finish()
+        return true
+    }
+
+    private fun markShareCompleted() {
+        spoolViewModel.markCompleted()
+        completedState.value = true
+    }
+
+    private fun pruneSettledShareItem(item: PendingShareItem) {
+        pruneSettledShareItems(listOf(item))
+    }
+
+    private fun pruneSettledShareItems(settledItems: Collection<PendingShareItem>) {
+        if (settledItems.isEmpty()) return
+        val (remainder, filesToDelete) = spoolViewModel.pruneSettledItems(settledItems)
         itemsState.value = remainder
+        if (spoolViewModel.completed) {
+            completedState.value = true
+        }
         if (filesToDelete.isNotEmpty()) {
             lifecycleScope.launch(NonCancellable + Dispatchers.IO) {
                 filesToDelete.forEach { runCatching { it.delete() } }
@@ -238,6 +286,7 @@ class ShareReceiverActivity : AppCompatActivity() {
     }
 
     private suspend fun handleSessionRevoked() {
+        if (finishIfCompleted()) return
         bootstrapState.value = bootstrapState.value?.copy(session = null)
         clearSpooledState()
     }
@@ -253,6 +302,7 @@ class ShareReceiverActivity : AppCompatActivity() {
             }
             itemsState.value = emptyList()
             loadingItemsState.value = false
+            completedState.value = false
             val spool = spoolViewModel
             val spoolDir = File(cacheDir, SPOOL_DIR_NAME)
             withContext(NonCancellable + Dispatchers.IO) {
@@ -313,6 +363,7 @@ class ShareReceiverActivity : AppCompatActivity() {
     }
 
     private fun onBiometricUnlocked() {
+        if (finishIfCompleted()) return
         bioErrorState.value = null
         val capturedStopGen = stopGeneration.get()
         lifecycleScope.launch {
@@ -321,6 +372,7 @@ class ShareReceiverActivity : AppCompatActivity() {
             if (stopGeneration.get() != capturedStopGen || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 return@launch
             }
+            if (finishIfCompleted()) return@launch
             applyRefreshedBootstrap(fresh)
             unlockedState.value = true
             if (fresh.session == null) {
@@ -336,19 +388,23 @@ class ShareReceiverActivity : AppCompatActivity() {
         session: StoredSession,
         items: List<PendingShareItem>,
         onRevoked: () -> Unit,
+        onItemSettled: (PendingShareItem) -> Unit = ::pruneSettledShareItem,
     ): ShareBatchResult {
         val syncGen = graph.syncEngine.currentTransportGeneration()
+        val settledPaths = Collections.synchronizedSet(HashSet<String>())
+        val notifySettled: (PendingShareItem) -> Unit = { item ->
+            if (settledPaths.add(item.spooledFile.absolutePath)) onItemSettled(item)
+        }
         if (!graph.syncEngine.isOnline()) {
-            return mapOfflineQueueOutcome(queueItemsOfflineByIdentity(graph, session.baseUrl, session.deviceId, syncGen, items), items.size)
+            val target = OfflineQueueTarget(graph.sessionStore, graph.syncEngine, session.baseUrl, session.deviceId, syncGen)
+            return mapOfflineQueueOutcome(ShareBatchUploader.queueItemsOffline(target, items, notifySettled), items.size)
         }
         val wiped = AtomicBoolean(false)
         val client = ShareBatchUploader.buildClient(
             session = session,
             sessionStore = graph.sessionStore,
             syncEngine = graph.syncEngine,
-            onRevoked = {
-                if (wiped.compareAndSet(false, true)) onRevoked()
-            },
+            onRevoked = { if (wiped.compareAndSet(false, true)) onRevoked() },
             stringProvider = ::getString,
         )
         return try {
@@ -356,12 +412,20 @@ class ShareReceiverActivity : AppCompatActivity() {
                 items = items,
                 uploadItem = { item ->
                     val uploaded = client.uploadDocumentFile(item.filename, item.spooledFile)
+                    notifySettled(item)
                     if (uploaded != null && graph.sessionStore.matchesSession(session.baseUrl, client.lastKnownDeviceId())) {
                         graph.syncEngine.updateCachedDocument(uploaded, expectedGeneration = syncGen)
                     }
                 },
                 queueOffline = { pending ->
-                    queueItemsOffline(graph, session, client, syncGen, pending)
+                    val target = OfflineQueueTarget(
+                        graph.sessionStore,
+                        graph.syncEngine,
+                        session.baseUrl,
+                        client.lastKnownDeviceId(),
+                        syncGen,
+                    )
+                    ShareBatchUploader.queueItemsOffline(target, pending, notifySettled)
                 },
                 onAuthRevoked = {
                     if (wiped.compareAndSet(false, true)) {
@@ -376,6 +440,7 @@ class ShareReceiverActivity : AppCompatActivity() {
                         )
                     }
                 },
+                onItemSettled = notifySettled,
             )
         } finally {
             client.detach()
@@ -398,48 +463,10 @@ class ShareReceiverActivity : AppCompatActivity() {
         client: TonaClient,
         syncGen: Long,
         items: List<PendingShareItem>,
-    ): OfflineQueueOutcome = queueItemsOffline(graph, session, client, syncGen, items)
-
-    private suspend fun queueItemsOffline(
-        graph: TonaAppGraph,
-        session: StoredSession,
-        client: TonaClient,
-        syncGen: Long,
-        items: List<PendingShareItem>,
-    ): OfflineQueueOutcome = queueItemsOfflineByIdentity(graph, session.baseUrl, client.lastKnownDeviceId(), syncGen, items)
-
-    private suspend fun queueItemsOfflineByIdentity(
-        graph: TonaAppGraph,
-        baseUrl: String,
-        deviceId: String?,
-        syncGen: Long,
-        items: List<PendingShareItem>,
-    ): OfflineQueueOutcome {
-        var queuedCount = 0
-        for (item in items) {
-            if (!graph.sessionStore.matchesSession(baseUrl, deviceId)) {
-                return OfflineQueueOutcome.SessionMismatch
-            }
-            val result = suspendRunCatching {
-                graph.syncEngine.queueUploadFile(
-                    filename = item.filename,
-                    mimeType = item.mimeType,
-                    sourceFile = item.spooledFile,
-                    suggestedFolder = item.suggestedFolder,
-                    expectedGeneration = syncGen,
-                )
-            }
-            val err = result.exceptionOrNull()
-            if (err != null) {
-                return OfflineQueueOutcome.Failed(err.message.orEmpty(), queuedCount = queuedCount)
-            }
-            if (result.getOrNull() == null) {
-                return OfflineQueueOutcome.SessionMismatch
-            }
-            queuedCount += 1
-        }
-        return OfflineQueueOutcome.Queued(queuedCount)
-    }
+    ): OfflineQueueOutcome = ShareBatchUploader.queueItemsOffline(
+        OfflineQueueTarget(graph.sessionStore, graph.syncEngine, session.baseUrl, client.lastKnownDeviceId(), syncGen),
+        items,
+    )
 
     companion object {
         internal const val KEY_UNLOCKED = "share_biometric_unlocked"

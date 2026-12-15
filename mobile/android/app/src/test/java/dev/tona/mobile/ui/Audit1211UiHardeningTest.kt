@@ -21,7 +21,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import dev.tona.mobile.R
+import dev.tona.mobile.ShareUploadCallbacks
 import dev.tona.mobile.ShareUploadScreen
+import dev.tona.mobile.ShareUploadState
 import dev.tona.mobile.TonaAppGraph
 import dev.tona.mobile.data.AppThemeMode
 import dev.tona.mobile.data.DocumentItem
@@ -178,19 +180,26 @@ class Audit1211UiHardeningTest {
         composeRule.setContent {
             TonaAppTheme(themeMode = AppThemeMode.LIGHT) {
                 ShareUploadScreen(
-                    loadingItems = false,
-                    items = items,
-                    session = session,
-                    onUploadBatch = { _, batch, _ ->
-                        attemptedBatches += batch.map { it.filename }
-                        if (attemptedBatches.size == 1) {
-                            ShareBatchResult.Failed(uploadedCount = 1, code = 413, message = "File too large")
-                        } else {
-                            ShareBatchResult.AllUploaded
-                        }
-                    },
-                    onPruneUploaded = { count -> items = items.drop(count) },
-                    onClose = { closed = true },
+                    state = ShareUploadState(
+                        loadingItems = false,
+                        items = items,
+                        session = session,
+                    ),
+                    callbacks = ShareUploadCallbacks(
+                        onUploadBatch = { _, batch, _ ->
+                            attemptedBatches += batch.map { it.filename }
+                            if (attemptedBatches.size == 1) {
+                                ShareBatchResult.Failed(uploadedCount = 1, code = 413, message = "File too large")
+                            } else {
+                                ShareBatchResult.AllUploaded
+                            }
+                        },
+                        onPruneSettled = { settled ->
+                            val paths = settled.map { it.spooledFile.absolutePath }.toSet()
+                            items = items.filterNot { it.spooledFile.absolutePath in paths }
+                        },
+                        onClose = { closed = true },
+                    ),
                 )
             }
         }

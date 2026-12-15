@@ -29,6 +29,14 @@ internal sealed interface OfflineQueueOutcome {
     data class Failed(val message: String, val queuedCount: Int = 0) : OfflineQueueOutcome
 }
 
+internal data class OfflineQueueTarget(
+    val sessionStore: SessionStore,
+    val syncEngine: SyncEngine,
+    val baseUrl: String,
+    val deviceId: String?,
+    val syncGen: Long,
+)
+
 /**
  * Uploads shared items sequentially. If item `i` fails with a transient error, ONLY the
  * un-uploaded remainder (`items.subList(i, items.size)`) is queued offline so already-uploaded
@@ -121,11 +129,13 @@ internal object ShareBatchUploader {
         uploadItem: suspend (T) -> Unit,
         queueOffline: suspend (List<T>) -> OfflineQueueOutcome,
         onAuthRevoked: suspend () -> Unit = {},
+        onItemSettled: (T) -> Unit = {},
     ): ShareBatchResult {
         var failedAt = -1
         for (idx in items.indices) {
             try {
                 uploadItem(items[idx])
+                onItemSettled(items[idx])
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TonaApiException) {
@@ -152,7 +162,48 @@ internal object ShareBatchUploader {
             return ShareBatchResult.AllUploaded
         }
         val remainder = items.subList(failedAt, items.size)
-        return mapOfflineQueueOutcome(queueOffline(remainder), remainder.size, uploadedPrefix = failedAt)
+        val queueOutcome = queueOffline(remainder)
+        val queuedCount = when (queueOutcome) {
+            is OfflineQueueOutcome.Queued -> queueOutcome.count
+            is OfflineQueueOutcome.Failed -> queueOutcome.queuedCount
+            OfflineQueueOutcome.SessionMismatch -> 0
+        }.coerceIn(0, remainder.size)
+        for (offset in 0 until queuedCount) {
+            onItemSettled(remainder[offset])
+        }
+        return mapOfflineQueueOutcome(queueOutcome, remainder.size, uploadedPrefix = failedAt)
+    }
+
+    suspend fun queueItemsOffline(
+        target: OfflineQueueTarget,
+        items: List<PendingShareItem>,
+        onItemSettled: (PendingShareItem) -> Unit = {},
+    ): OfflineQueueOutcome {
+        var queuedCount = 0
+        for (item in items) {
+            if (!target.sessionStore.matchesSession(target.baseUrl, target.deviceId)) {
+                return OfflineQueueOutcome.SessionMismatch
+            }
+            val result = suspendRunCatching {
+                target.syncEngine.queueUploadFile(
+                    filename = item.filename,
+                    mimeType = item.mimeType,
+                    sourceFile = item.spooledFile,
+                    suggestedFolder = item.suggestedFolder,
+                    expectedGeneration = target.syncGen,
+                )
+            }
+            val err = result.exceptionOrNull()
+            if (err != null) {
+                return OfflineQueueOutcome.Failed(err.message.orEmpty(), queuedCount = queuedCount)
+            }
+            if (result.getOrNull() == null) {
+                return OfflineQueueOutcome.SessionMismatch
+            }
+            queuedCount += 1
+            onItemSettled(item)
+        }
+        return OfflineQueueOutcome.Queued(queuedCount)
     }
 
     internal fun mapOfflineQueueOutcome(
