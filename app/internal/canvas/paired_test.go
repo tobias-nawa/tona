@@ -102,3 +102,52 @@ func TestPairedStoreCalcUsesSharedCalculator(t *testing.T) {
 		t.Fatalf("LastCalcAnswer = %v err=%v, want 6", prev, err)
 	}
 }
+
+// TestPairedAllowingChecksUnderLock flips the rule between the handler's earlier check and the write: the write
+// must see the new rule, because it runs under the store lock.
+func TestPairedAllowingChecksUnderLock(t *testing.T) {
+	s, err := Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := "0123456789abcdef0123456789abcdef"
+	w, err := s.Add(chat, Model, Text, "Note", Content{Text: "ok"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.Add(chat, Model, Text, "Other", Content{Text: "ok"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	restricted := false
+	p := s.PairedAllowing(func(c Content) bool { return !restricted && c.Text != "blocked" })
+	if _, err := p.Edit(chat, w.ID, You, nil, &Content{Text: "blocked"}, 0); !errors.Is(err, ErrRestricted) {
+		t.Fatalf("edit to restricted content = %v, want ErrRestricted", err)
+	}
+	restricted = true // the scope changed after the handler looked
+	title := "x"
+	if _, err := p.Edit(chat, w.ID, You, &title, nil, 0); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("edit of a widget that became restricted = %v, want ErrNotFound", err)
+	}
+	if err := p.Delete(chat, w.ID, You); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("delete = %v, want ErrNotFound", err)
+	}
+	if err := p.MoveAmong(chat, w.ID, 0); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("move = %v, want ErrNotFound", err)
+	}
+	if _, err := p.Restore(chat, w.ID, You, "none"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("restore = %v, want ErrNotFound", err)
+	}
+	restricted = false
+	if err := p.Delete(chat, other.ID, You); err != nil {
+		t.Fatal(err)
+	}
+	restricted = true
+	if _, err := p.Undelete(chat, other.ID, You); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("undelete = %v, want ErrNotFound", err)
+	}
+	got, err := s.Get(chat, w.ID)
+	if err != nil || got.Title != "Note" || got.Rev != w.Rev {
+		t.Fatalf("restricted widget changed: %+v %v", got, err)
+	}
+}

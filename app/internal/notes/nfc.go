@@ -170,6 +170,9 @@ func composePair(a, b rune, m *nfcMaps) (rune, bool) {
 	return c, ok
 }
 
+// NamesEqual reports whether two page names collide on disk: equal after NFC normalization and without case.
+func NamesEqual(a, b string) bool { return equalFoldNFC(a, b) }
+
 func equalFoldNFC(a, b string) bool {
 	return strings.EqualFold(NormalizeNFC(a), NormalizeNFC(b))
 }

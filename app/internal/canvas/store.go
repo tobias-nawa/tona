@@ -333,6 +333,9 @@ func (s *Store) edit(chat, id, by string, title *string, c *Content, opts change
 			w.Title = t
 		}
 		if c != nil {
+			if opts.allow != nil && !opts.allow(*c) {
+				return ErrRestricted
+			}
 			nc, err := clean(w.Type, *c, s.check)
 			if err != nil {
 				return err
@@ -352,6 +355,7 @@ func (s *Store) change(chat, id, by, note string, rev int, apply func(*Widget) e
 type changeOpts struct {
 	rev       int
 	denyLocal bool
+	allow     func(Content) bool // extra rule checked under the lock on the stored content; nil allows all
 }
 
 // changeGuarded is change with an optional check, made under the same lock, that hides local-scope widgets.
@@ -373,7 +377,7 @@ func (s *Store) changeGuarded(chat, id, by, note string, opts changeOpts, apply 
 	if w.Deleted && note != "brought back" {
 		return Widget{}, ErrNotFound
 	}
-	if opts.denyLocal && w.Content.Local {
+	if (opts.denyLocal && w.Content.Local) || (opts.allow != nil && !opts.allow(w.Content)) {
 		return Widget{}, ErrNotFound
 	}
 	if opts.rev != 0 && opts.rev != w.Rev {
@@ -394,6 +398,11 @@ func (s *Store) Move(chat, id string, to int) error {
 // MoveAmong is Move where to counts only the live widgets for which visible returns true (nil means all). A paired
 // device sees a filtered list, so its index must not be applied to the full file.
 func (s *Store) MoveAmong(chat, id string, to int, visible func(Widget) bool) error {
+	return s.moveAmong(chat, id, to, visible, nil)
+}
+
+// moveAmong is MoveAmong plus hide, evaluated under the lock on the moved widget; true answers ErrNotFound.
+func (s *Store) moveAmong(chat, id string, to int, visible, hide func(Widget) bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.load(chat)
@@ -401,7 +410,7 @@ func (s *Store) MoveAmong(chat, id string, to int, visible func(Widget) bool) er
 		return err
 	}
 	i, err := s.index(f, id)
-	if err != nil || f.Widgets[i].Deleted {
+	if err != nil || f.Widgets[i].Deleted || (hide != nil && hide(f.Widgets[i].View())) {
 		return ErrNotFound
 	}
 	w := f.Widgets[i]
@@ -451,14 +460,20 @@ func (s *Store) Versions(chat, id string) ([]Version, error) {
 
 // Restore makes an earlier version the current state; that is a new version, so nothing is lost.
 func (s *Store) Restore(chat, id, by, version string) (Widget, error) {
-	return s.change(chat, id, by, "restored", 0, func(w *Widget) error {
-		i := slices.IndexFunc(w.Versions, func(v Version) bool { return v.ID == version })
-		if i < 0 {
-			return ErrNotFound
-		}
-		w.Title, w.Content = w.Versions[i].Title, w.Versions[i].Content
-		return nil
-	})
+	return s.change(chat, id, by, "restored", 0, func(w *Widget) error { return restoreVersion(w, version, nil) })
+}
+
+// restoreVersion copies a version into the widget; allow, when set, may refuse that version's content.
+func restoreVersion(w *Widget, version string, allow func(Content) bool) error {
+	i := slices.IndexFunc(w.Versions, func(v Version) bool { return v.ID == version })
+	if i < 0 {
+		return ErrNotFound
+	}
+	if allow != nil && !allow(w.Versions[i].Content) {
+		return ErrRestricted
+	}
+	w.Title, w.Content = w.Versions[i].Title, w.Versions[i].Content
+	return nil
 }
 
 // DeleteChat removes the canvas of a deleted chat from the disk.

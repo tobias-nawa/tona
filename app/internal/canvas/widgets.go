@@ -57,6 +57,8 @@ var (
 	ErrConflict = errors.New("canvas: the widget changed meanwhile")
 	ErrFull     = errors.New("canvas: too many widgets")
 	ErrSource   = errors.New("canvas: no such image or audio source")
+	// ErrRestricted is a paired write whose new content points at a source or document the device must not use.
+	ErrRestricted = errors.New("canvas: the content uses a restricted source")
 )
 
 // Line is one line of a transcript: T is the second it starts at.

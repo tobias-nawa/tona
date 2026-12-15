@@ -3,7 +3,9 @@
 package server
 
 import (
+	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/tobias-nawa/tona/app/internal/notes"
@@ -131,3 +133,53 @@ func nodeHasSharedChild(nodes []notes.Node, path string) bool {
 	}
 	return false
 }
+
+// sharedSiblingExists reports whether the paired-visible tree has an entry called name directly below parent
+// ("" for the top level). Names compare the way the store compares them.
+func (s *api) sharedSiblingExists(parent, name string) bool {
+	tree, err := s.cfg.Notes.Tree()
+	if err != nil {
+		return false
+	}
+	level := s.filterSharedNoteTree(tree)
+	if parent != "" {
+		segs, err := notes.ParsePath(parent)
+		if err != nil {
+			return false
+		}
+		for _, seg := range segs {
+			i := slices.IndexFunc(level, func(n notes.Node) bool { return notes.NamesEqual(n.Name, seg) })
+			if i < 0 {
+				return false
+			}
+			level = level[i].Children
+		}
+	}
+	return slices.ContainsFunc(level, func(n notes.Node) bool { return notes.NamesEqual(n.Name, name) })
+}
+
+// pairedNameErr hides a name collision with an entry the paired device cannot see. It answers as a path the device
+// may not write (not found, as under a local parent), so create, rename, and move are no oracle for local names.
+func (s *api) pairedNameErr(r *http.Request, err error, parent, name string) error {
+	if !isPairedDeviceRequest(r) || !errors.Is(err, notes.ErrExists) {
+		return err
+	}
+	if clean, cerr := notes.CleanName(name); cerr == nil {
+		name = clean
+	}
+	if s.sharedSiblingExists(parent, name) {
+		return err
+	}
+	return notes.ErrNotFound
+}
+
+// parentOfPath is the page path without its last segment ("" for a top-level page).
+func parentOfPath(p string) string {
+	i := strings.LastIndex(p, "/")
+	if i < 0 {
+		return ""
+	}
+	return p[:i]
+}
+
+func lastSegment(p string) string { return p[strings.LastIndex(p, "/")+1:] }
