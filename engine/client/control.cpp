@@ -3,11 +3,11 @@
 #include "client/control.h"
 
 #include <algorithm>
-#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <sstream>
 
+#include "base/env.h"
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
 #include "client/background.h"
@@ -54,6 +54,12 @@ bool valid_model_id(std::string_view id) {
     return std::all_of(id.begin(), id.end(), [](char c) { return is_model_id_char(static_cast<unsigned char>(c)); });
 }
 
+#ifdef _WIN32
+constexpr bool kHostWindows = true;
+#else
+constexpr bool kHostWindows = false;
+#endif
+
 class SystemControl : public Control {
 public:
     explicit SystemControl(Env env) : env_(std::move(env)) {}
@@ -62,10 +68,11 @@ public:
         if (const std::string err = policy_gate(); !err.empty()) return err;
         if (const std::string err = env_.refresh_unit(); !err.empty()) return err;
         const Env env = current_env();
-        if (env.release && env.windows && !std::getenv("TONA_START_CMD")) {
+        if (env.release && env.windows && !tona::env::text("TONA_START_CMD")) {
             std::ostringstream bg;
             return start_background(env, bg) == 0 ? "" : "start failed: " + last_line(bg.str());
         }
+        if (!env.release && !tona::env::text("TONA_START_CMD")) return run_checked(env.just_argv("start"), "start");
         return shell(env.start_command(), "start");
     }
     std::string stop() override {
@@ -74,6 +81,7 @@ public:
             std::ostringstream bg;
             return stop_background(env, bg) == 0 ? "" : "stop failed: " + last_line(bg.str());
         }
+        if (!env.release) return run_checked(env.just_argv("stop"), "stop");
         return shell(env.stop_command(), "stop");
     }
 
@@ -137,6 +145,11 @@ private:
         return r.status == 0 ? "" : std::format("{} failed ({}): {}", what, r.status, last_line(r.out));
     }
 
+    std::string run_checked(const std::vector<std::string>& argv, const char* what) const {
+        const install::RunResult r = install::run_process(argv);
+        return r.status == 0 ? "" : std::format("{} failed ({}): {}", what, r.status, last_line(r.out));
+    }
+
     std::string fetch_release(const std::string& id, const LineFn& line) const {
         const install::CatalogEntry* e = install::find_entry(id);
         if (!e) return "unknown model: " + id;
@@ -144,8 +157,8 @@ private:
     }
 
     std::string fetch_checkout(const std::string& id, const LineFn& line) const {
-        const install::RunResult r = install::run(
-            "cd " + install::quote(env_.repo) + " && python3 -I tools/get_model.py " + install::quote(id), line);
+        // tools/get_model.py resolves REPO from __file__, so it needs no working-directory change or shell
+        const install::RunResult r = install::run_process(checkout_fetch_argv(env_.repo, id, kHostWindows), line);
         return r.status == 0 ? "" : "download of " + id + " failed: " + last_line(r.out);
     }
 
@@ -198,6 +211,10 @@ std::string space_error(const std::string& what, uint64_t need, uint64_t free_by
 }
 
 std::unique_ptr<Control> system_control(const Env& env) { return std::make_unique<SystemControl>(env); }
+
+std::vector<std::string> checkout_fetch_argv(const std::string& repo, const std::string& id, bool windows) {
+    return {windows ? "python" : "python3", "-I", repo + "/tools/get_model.py", id};
+}
 
 std::vector<install::ModelInfo> installed_catalog(const Env& env) { return install::catalog_of(env.target()); }
 

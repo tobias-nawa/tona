@@ -210,7 +210,7 @@ std::string Env::start_command() const {
     if (release && macos) return macos_start(*this);
     if (release && no_systemd) return install::shell_arg(launcher()) + " start --detach";
     if (release) return "systemctl --user reset-failed tona-server 2>/dev/null; systemctl --user start tona-server";
-    return std::format("just -f {} port={} start", install::quote(repo + "/justfile"), port);
+    return std::format("just -f {} port={} start", install::shell_arg(repo + "/justfile"), port);
 }
 
 std::string Env::restart_command() const {
@@ -231,7 +231,11 @@ std::string Env::stop_command() const {
             install::quote(server_pid()));
     if (release && no_systemd) return install::shell_arg(launcher()) + " stop --detach";
     if (release) return "systemctl --user stop tona-server";
-    return std::format("just -f {} port={} stop", install::quote(repo + "/justfile"), port);
+    return std::format("just -f {} port={} stop", install::shell_arg(repo + "/justfile"), port);
+}
+
+std::vector<std::string> Env::just_argv(const std::string& recipe) const {
+    return {"just", "-f", repo + "/justfile", "port=" + std::to_string(port), recipe};
 }
 
 std::string Env::refresh_unit() const {

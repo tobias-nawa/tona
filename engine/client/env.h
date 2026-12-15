@@ -8,6 +8,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "base/net.h"
 #include "core/plan.h"
@@ -50,6 +51,8 @@ struct Env {
     std::string start_command() const;
     std::string restart_command() const;  // release unit; the start limit is reset first
     std::string stop_command() const;
+    // Direct argv for running a checkout `just` recipe without a shell
+    std::vector<std::string> just_argv(const std::string& recipe) const;
     // Linux release: a unit written by an older tona holds the settings itself; it is written again in the form that
     // runs `tona start --foreground`, so that `tona use` and the settings take effect. Returns an error text, empty if
     // nothing was needed or it worked.

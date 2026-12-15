@@ -3,13 +3,13 @@
 #include "client/commands/service_cmd.h"
 
 #include <chrono>
-#include <cstdlib>
 #include <filesystem>
-#include <format>
 #include <ostream>
 #include <sstream>
 #include <thread>
+#include <vector>
 
+#include "base/env.h"
 #include "client/background.h"
 #include "core/autostart.h"
 #include "core/catalog.h"
@@ -27,8 +27,14 @@ int relay(const std::string& cmd, std::ostream& out) {
     return install::run(cmd, [&out](const std::string& line) { out << line << "\n"; }).status == 0 ? 0 : 1;
 }
 
-std::string just(const Env& env, const std::string& recipe) {
-    return std::format("just -f {} port={} {}", install::quote(env.repo + "/justfile"), env.port, recipe);
+// Runs an executable directly without a shell and relays its output; the exit status is the result
+int relay_process(const std::vector<std::string>& argv, std::ostream& out) {
+    return install::run_process(argv, [&out](const std::string& line) { out << line << "\n"; }).status == 0 ? 0 : 1;
+}
+
+int relay_checkout_start(const Env& env, std::ostream& out) {
+    if (const char* custom = tona::env::text("TONA_START_CMD")) return relay(custom, out);
+    return relay_process(env.just_argv("start"), out);
 }
 
 bool wait_for_pid_file(const Env& env) {
@@ -55,7 +61,7 @@ int start_release(const Env& env, std::ostream& out) {
     if (const std::string err = start_policy_error(env); !err.empty()) return out << err << "\n", 1;
     if (const std::string err = env.refresh_unit(); !err.empty()) return out << err << "\n", 1;
     bool running = false;
-    if (env.windows && !std::getenv("TONA_START_CMD")) {
+    if (env.windows && !tona::env::text("TONA_START_CMD")) {
         std::ostringstream bg;
         const int rc = start_background(env, bg);
         const std::string text = bg.str();
@@ -71,7 +77,7 @@ int start_release(const Env& env, std::ostream& out) {
     }
     if (running) return 0;
     // The started program writes the pid file itself; `tona stop` right after this command needs it
-    if (env.background() && !env.windows && !std::getenv("TONA_START_CMD") && !wait_for_pid_file(env)) {
+    if (env.background() && !env.windows && !tona::env::text("TONA_START_CMD") && !wait_for_pid_file(env)) {
         out << "the server did not start (no " << env.server_pid() << " after 3 s); see " << env.server_log() << "\n";
         return 1;
     }
@@ -173,8 +179,9 @@ int run_service_command(const Env& env, const std::string& action, std::ostream&
         if (const std::string err = start_policy_error(env); !err.empty()) return out << err << "\n", 1;
     }
     // `just start` builds first and writes the unit of the checkout; its own messages are the output
-    if (action == "restart") return relay(just(env, "stop"), out) != 0 ? 1 : relay(env.start_command(), out);
-    return relay(action == "start" ? env.start_command() : just(env, action), out);
+    if (action == "restart") return relay_process(env.just_argv("stop"), out) != 0 ? 1 : relay_checkout_start(env, out);
+    if (action == "start") return relay_checkout_start(env, out);
+    return relay_process(env.just_argv(action), out);
 }
 
 }  // namespace tona::client
