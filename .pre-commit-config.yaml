@@ -192,10 +192,10 @@ repos:
         files: ^(engine|installer)/.*\.(cpp|h|hpp|hip|cu|mm)$
 
       - id: cpp-safety
-        name: C++ snap_fits parity, Windows env/Ctrl+C guards, and checked ifstream reads
+        name: C++ and GPU safety invariants (snap_fits, Windows, ifstream, barriers, collectives)
         language: python
         entry: python tools/gates/cpp_safety.py
-        files: ^(?:engine|installer)/.*\.(?:h|hpp|c|cc|cpp|cu|hip|mm)$
+        files: ^(?:engine|installer)/.*\.(?:h|hpp|c|cc|cpp|cu|hip|mm|metal)$
 
       - id: mobile-i18n
         name: mobile localization parity and UI literals (iOS and Android)

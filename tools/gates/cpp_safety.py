@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """C++ safety gate: enforce recurring C++ invariants across engine/ and installer/.
 
-Usage: cpp_safety.py [FILE...]  (no arguments: all tracked non-test C++/HIP/CUDA/ObjC++ files in engine/ and installer/)
+Usage: cpp_safety.py [FILE...]  (default: tracked non-test C++/HIP/CUDA/ObjC++/Metal files in engine/ and installer/)
 
 Rules:
 1. Backend snap_fits pos/tokens parity (engine/backends/, non-test):
@@ -33,6 +33,8 @@ Rules:
    value into a local variable and issue a trailing barrier before returning it.
 9. Explicit lpApplicationName on CreateProcessA/W (engine/ and installer/, non-test):
    Reject CreateProcessA/CreateProcessW calls whose first argument is nullptr, NULL, or 0 (CWE-427).
+10. Lane-divergent GPU SIMD/warp collectives (engine/backends/{hip,cuda,metal}/, non-test .metal/.hip/.cu/.h/.hpp):
+    Reject simd_* and __shfl* collectives nested inside sub-warp lane guards (if or ternary with N < 32).
 """
 
 import re
@@ -52,7 +54,7 @@ from cpp_safety_gpu import check_gpu_safety, needs_gpu_safety
 from cpp_safety_json import check_json_safety
 from cpp_safety_parse import PARSE_PROC_PREFIX, check_parse_proc_sandbox, check_win_create_process_app
 
-SCAN_SUFFIXES = (".h", ".hpp", ".c", ".cc", ".cpp", ".cu", ".hip", ".mm")
+SCAN_SUFFIXES = (".h", ".hpp", ".c", ".cc", ".cpp", ".cu", ".hip", ".mm", ".metal")
 SCAN_PREFIXES = ("engine/", "installer/")
 BACKENDS_PREFIX = "engine/backends/"
 CLIENT_PREFIX = "engine/client/"
@@ -438,7 +440,7 @@ def _check_win_ctrl_wait(rel: str, code: str, funcs: list[tuple[int, int]]) -> l
 
 
 def check_file(rel: str, source: str) -> list[str]:
-    """Check one C++ source file against all nine C++ safety invariants."""
+    """Check one C++/GPU source file against all ten safety invariants."""
     if not rel.startswith(SCAN_PREFIXES) or rel.startswith(EXCLUDED_PREFIXES) or _is_test_file(rel):
         return []
     code = strip_comments_and_strings(source)
@@ -479,8 +481,8 @@ def main(argv: list[str] | None = None) -> int:
         "Validate token/pos parity in snap_fits, avoid SetEnvironmentVariable*, throwing json::value(key, default), "
         "direct json::parse(...), and null lpApplicationName in CreateProcess*, check std::ifstream/fstream state "
         "before istreambuf_iterator or << .rdbuf() reads, bracket interactive Windows child waits with "
-        "SetConsoleCtrlHandler, launch tona-parse.exe inside its AppContainer sandbox, and add a trailing barrier "
-        "after reading shared memory in __device__ returns."
+        "SetConsoleCtrlHandler, launch tona-parse.exe inside its AppContainer sandbox, add a trailing barrier "
+        "after reading shared memory in __device__ returns, and keep GPU collectives outside sub-warp lane guards."
     )
     return report("cpp-safety", problems, len(files), hint)
 
