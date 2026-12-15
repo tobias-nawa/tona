@@ -94,21 +94,24 @@ if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
 fi
 # The goldens run on --build, so the status is only true for $sha if that build was made from exactly $sha: the sources
 # of the build (CMAKE_HOME_DIRECTORY) must be a clean checkout of it. The check above looks at this checkout only.
-cache=$build/CMakeCache.txt
-[[ -f $cache ]] || { echo "gpu-status: $build has no CMakeCache.txt, so its sources cannot be checked against $sha" >&2; exit 2; }
-home=$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$cache")
-build_top=$(git -C "$home" rev-parse --show-toplevel 2>/dev/null) || {
-    echo "gpu-status: the sources of $build ($home) are gone or not a git checkout" >&2
-    exit 2
-}
-build_sha=$(git -C "$build_top" rev-parse HEAD)
-if [[ $build_sha != "$sha" ]]; then
-    echo "gpu-status: $build was built from ${build_sha:0:12}, not from $sha; rebuild from that commit before posting" >&2
-    exit 2
-fi
-if [[ -n $(git -C "$build_top" status --porcelain --untracked-files=no) ]]; then
-    echo "gpu-status: the sources of $build have uncommitted changes, so the build is not $sha" >&2
-    exit 2
+# A dry run posts nothing, so it may use any build.
+if [[ $post -eq 1 ]]; then
+    cache=$build/CMakeCache.txt
+    [[ -f $cache ]] || { echo "gpu-status: $build has no CMakeCache.txt, so its sources cannot be checked against $sha" >&2; exit 2; }
+    home=$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$cache")
+    build_top=$(git -C "$home" rev-parse --show-toplevel 2>/dev/null) || {
+        echo "gpu-status: the sources of $build ($home) are gone or not a git checkout" >&2
+        exit 2
+    }
+    build_sha=$(git -C "$build_top" rev-parse HEAD)
+    if [[ $build_sha != "$sha" ]]; then
+        echo "gpu-status: $build was built from ${build_sha:0:12}, not from $sha; rebuild from that commit before posting" >&2
+        exit 2
+    fi
+    if [[ -n $(git -C "$build_top" status --porcelain --untracked-files=no) ]]; then
+        echo "gpu-status: the sources of $build have uncommitted changes, so the build is not $sha" >&2
+        exit 2
+    fi
 fi
 
 state=success
