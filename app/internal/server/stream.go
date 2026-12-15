@@ -80,7 +80,8 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
-	s.recordAttachmentSources(c.ID, syncChatTitle(c), req.att.meta)
+	turnLocal := isLocalTurn(req.scope, msgScope, req.att.meta)
+	s.recordAttachmentSources(c, req.att.meta, turnLocal)
 	httpx.SetSSEHeaders(w)
 	out := httpx.NewSSE(w)
 	started := false
@@ -97,7 +98,7 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		defer s.cfg.ForegroundBusy.Add(-1)
 	}
 	msgs := composeEngineHistory(c, req.att, s.cfg.Sources)
-	isLocal := isLocalTurn(req.scope, msgScope, req.att.meta) || chatContainsLocal(c, s.cfg.Sources)
+	isLocal := turnLocal || chatContainsLocal(c, s.cfg.Sources)
 	reqCtx := engine.WithForceContext(r.Context(), req.force)
 	reqCtx = engine.WithReasoningEffortContext(reqCtx, req.effort)
 	reqCtx = engine.WithScopedSessionID(reqCtx, "tona-chat-"+c.ID, isLocal)
@@ -186,27 +187,51 @@ func storedUserContent(content string, atts []chats.Attachment, reqScope string)
 	return atts[0].Name, chats.ScopeLocal
 }
 
-func (s *api) recordAttachmentSources(chatID, title string, atts []chats.Attachment) {
+func attachmentUseChatTitle(c chats.Chat) string {
+	if chats.IsAllLocal(c) {
+		return "Chat"
+	}
+	return syncChatTitle(c)
+}
+
+func (s *api) recordAttachmentSources(c chats.Chat, atts []chats.Attachment, localTurn bool) {
 	if s.cfg.Sources == nil {
 		return
 	}
 	if s.cfg.Chats != nil {
-		if c, err := s.cfg.Chats.Get(chatID); err == nil {
-			title = syncChatTitle(c)
+		if fresh, err := s.cfg.Chats.Get(c.ID); err == nil {
+			c = fresh
 		}
 	}
+	localCtx := chats.IsAllLocal(c) || localTurn
+	title := attachmentUseChatTitle(c)
 	for _, att := range atts {
-		if att.SourceID == "" {
-			continue
+		s.recordOneAttachmentSource(c.ID, title, att, localCtx)
+	}
+}
+
+func (s *api) recordOneAttachmentSource(chatID, title string, att chats.Attachment, localCtx bool) {
+	if att.SourceID == "" {
+		return
+	}
+	src, err := s.cfg.Sources.Get(att.SourceID)
+	if err != nil || !src.VisibleTo(chatID) {
+		return
+	}
+	if att.Scope == chats.ScopeLocal {
+		updated, setErr := s.cfg.Sources.SetScope(att.SourceID, sources.ScopeLocal, chatID)
+		if setErr != nil {
+			return
 		}
-		if src, err := s.cfg.Sources.Get(att.SourceID); err == nil && !src.VisibleTo(chatID) {
-			continue
-		}
-		_ = s.cfg.Sources.RecordUse(att.SourceID, sources.Use{Kind: "chat", Ref: chatID, Title: title})
-		if att.Scope == chats.ScopeLocal {
-			_, _ = s.cfg.Sources.SetScope(att.SourceID, sources.ScopeLocal, chatID)
+		src = updated
+		if src.IsLocal() && s.cfg.Knowledge != nil {
+			_ = s.cfg.Knowledge.PurgeSourceItem(att.SourceID)
 		}
 	}
+	if localCtx && !src.IsLocal() {
+		return
+	}
+	_ = s.cfg.Sources.RecordUse(att.SourceID, sources.Use{Kind: "chat", Ref: chatID, Title: title})
 }
 
 func (s *api) streamPlain(ctx context.Context, msgs []engine.Message, emit func(string, any)) (chats.Message, error) {
