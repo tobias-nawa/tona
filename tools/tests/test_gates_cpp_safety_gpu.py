@@ -407,3 +407,79 @@ def test_rule8_helper_edge_cases():
     dup = "__device__ void h() { __syncthreads(); }\n__device__ void h() { __syncthreads(); }"
     pat = gpu_gate._barrier_helper_pattern(dup, [(20, 39), (61, 80)])
     assert pat is not None and pat.search("h()") is not None
+
+
+KOLIBRI_MEGA_SPARSE_REL = "engine/backends/hip/models/kolibri1/mega_op_sparse.h"
+KOLIBRI_NVFP4_REL = "engine/backends/hip/models/kolibri1/nvfp4_dev.h"
+
+
+def test_rule9_passes_live_kolibri_files():
+    root = repo_root()
+    for rel in (KOLIBRI_KERNELS_REL, KOLIBRI_WMMA_REL, KOLIBRI_MEGA_SPARSE_REL, KOLIBRI_NVFP4_REL):
+        src = (root / rel).read_text(encoding="utf-8")
+        assert gate.check_file(rel, src) == [], f"unexpected Rule 9 violation in live {rel}"
+
+
+@pytest.mark.parametrize(
+    ("rel", "fixed_snippet", "broken_snippet", "expected_substr"),
+    [
+        (
+            KOLIBRI_KERNELS_REL,
+            "        pf_norm_head128(kh, a.k_norm, {a.eps, 0.0f, 0, false}, lane);\n"
+            "        kolibri::wave_mem_fence();\n",
+            "        pf_norm_head128(kh, a.k_norm, {a.eps, 0.0f, 0, false}, lane);\n",
+            "nvfp4_pack_head_wave('kh')",
+        ),
+        (
+            KOLIBRI_KERNELS_REL,
+            "    mean[i] = acc * (1.0f / (float)a.pblk);\n    __syncthreads();\n",
+            "    mean[i] = acc * (1.0f / (float)a.pblk);\n",
+            "nvfp4_pack_head_wave('mean')",
+        ),
+        (
+            KOLIBRI_WMMA_REL,
+            "    }\n    kolibri::wave_mem_fence();\n    const bool valid = (b < a.n) && (r16 < n_route);\n",
+            "    }\n    const bool valid = (b < a.n) && (r16 < n_route);\n",
+            "cross-lane NVFP4 read follows nvfp4_pack_head_wave()",
+        ),
+        (
+            KOLIBRI_MEGA_SPARSE_REL,
+            "        kolibri_norm_head128(kh, kn, {eps, 0.0f, 0, false}, c.lane);\n"
+            "        kolibri::wave_mem_fence();\n",
+            "        kolibri_norm_head128(kh, kn, {eps, 0.0f, 0, false}, c.lane);\n",
+            "nvfp4_pack_head_wave('kh')",
+        ),
+    ],
+)
+def test_rule9_flags_mutated_live_kolibri_files(rel, fixed_snippet, broken_snippet, expected_substr):
+    src = (repo_root() / rel).read_text(encoding="utf-8")
+    assert fixed_snippet in src
+    problems = gate.check_file(rel, src.replace(fixed_snippet, broken_snippet, 1))
+    assert len(problems) == 1, f"expected 1 violation for {rel}, got: {problems}"
+    assert expected_substr in problems[0]
+
+
+def test_rule9_synthetic_and_edge_cases():
+    rel = "engine/backends/hip/models/kolibri1/synth.hip"
+    bad_dot = (
+        "__device__ float f(const float* q, uint8_t* dst, const uint8_t* k, int lane) {\n"
+        "    kolibri::nvfp4_pack_head_wave(q, dst, lane);\n"
+        "    return kolibri::nvfp4_dot128(dst, k);\n"
+        "}\n"
+    )
+    assert len(gate.check_file(rel, bad_dot)) == 1
+    ok_host = (
+        "void host_fn(float* x, uint8_t* dst, int lane) {\n"
+        "    x[lane] = 1.0f;\n"
+        "    kolibri::nvfp4_pack_head_wave(x, dst, lane);\n"
+        "}\n"
+        "__device__ void ok_fenced(float* x, uint8_t* dst, int lane) {\n"
+        "    x[lane] = 1.0f;\n"
+        "    kolibri::wave_mem_fence();\n"
+        "    kolibri::nvfp4_pack_head_wave(x, dst, lane);\n"
+        "    __builtin_amdgcn_wave_barrier();\n"
+        "    (void)kolibri::nvfp4_read_val(dst, lane);\n"
+        "}\n"
+    )
+    assert gate.check_file(rel, ok_host) == []
+    assert gpu_gate.check_gpu_wave_pack_fence("engine/core/x.h", "nvfp4_pack_head_wave(a, b, 0);", []) == []

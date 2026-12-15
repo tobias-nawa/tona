@@ -170,6 +170,7 @@ __device__ __forceinline__ void load_route_q_nvfp4(fw::State<128>& s, const Koli
                                           lane);
         }
     }
+    kolibri::wave_mem_fence();
     const bool valid = (b < a.n) && (r16 < n_route);
     const uint8_t* const head = valid ? qbuf + r16 * kolibri::kNvfp4HeadBytes : nullptr;
 #ifdef TONA_HIP_RDNA3
