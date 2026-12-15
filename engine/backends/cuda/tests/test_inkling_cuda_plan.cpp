@@ -426,6 +426,27 @@ void test_ik_expert_dispatch_predicates() {
     expect(ik_down_act_mode(true, 2u, 1152, 2304) == IkExpertActMode::Q8, "wide unsupported quant down uses Q8 SITU");
 }
 
+void test_ik_target_layers_validation() {
+    using tona::cuda::ik_check_target_layers;
+    auto throws = [](auto&& fn) {
+        try {
+            fn();
+            return false;
+        } catch (const std::runtime_error&) {
+            return true;
+        }
+    };
+    ik_check_target_layers({0, 4, 8, 12}, 12);
+    ik_check_target_layers({12, 0, 5, 11}, 12);
+    expect(throws([] { ik_check_target_layers({0, 1, 2, 3}, 0); }), "zero n_visits throws");
+    expect(throws([] { ik_check_target_layers({}, 12); }), "empty target_layers throws");
+    expect(throws([] { ik_check_target_layers({0, 4, 8}, 12); }), "too few target_layers throws");
+    expect(throws([] { ik_check_target_layers({0, 2, 4, 8, 12}, 12); }), "too many target_layers throws");
+    expect(throws([] { ik_check_target_layers({-1, 0, 4, 8}, 12); }), "negative target_layer throws");
+    expect(throws([] { ik_check_target_layers({0, 4, 8, 13}, 12); }), "target_layer > n_visits throws");
+    expect(throws([] { ik_check_target_layers({0, 4, 4, 12}, 12); }), "duplicate target_layer throws");
+}
+
 }  // namespace
 
 int main() {
@@ -444,6 +465,7 @@ int main() {
         test_ik_dspark_swa_bounds();
         test_ik_gemm_shape_ok();
         test_ik_expert_dispatch_predicates();
+        test_ik_target_layers_validation();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "test_inkling_cuda_plan: unexpected exception: %s\n", e.what());
         return 1;

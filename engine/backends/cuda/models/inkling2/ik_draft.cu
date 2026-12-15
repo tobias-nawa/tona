@@ -21,6 +21,7 @@ namespace tona::cuda {
 namespace {
 
 constexpr uint32_t kGgmlF32 = 0, kGgmlBF16 = 30;
+static_assert(kIkShapeDraftTaps == static_cast<size_t>(kIkDraftTaps));
 
 const TensorInfo& need(const Gguf& g, std::string_view name) {
     const TensorInfo* t = g.find(std::string(name));
@@ -110,14 +111,14 @@ IkDrafter::IkDrafter(const Gguf& g, const Inkling2LoopModel& target, int64_t max
     rope_base_ = (float)g.get_float("dflash.rope.freq_base");
     softcap_ = g.has("dflash.final_logit_softcapping") ? (float)g.get_float("dflash.final_logit_softcapping") : 30.0f;
     taps_ = g.get_int_array("dflash.target_layers");
+    ik_check_target_layers(taps_, target.hp().n_visits(), static_cast<size_t>(kIkDraftTaps));
     if (target.hp().vocab_real == 0 ||
         target.hp().vocab_real > static_cast<uint32_t>(std::numeric_limits<int32_t>::max()))
         throw std::runtime_error("IkDrafter: invalid target vocab_real");
     vocab_real_ = static_cast<int>(target.hp().vocab_real);
     check_dims(n_layer, ff_, nh_, nkv_);
     if (embd_u64 != static_cast<uint64_t>(target.hp().d) ||
-        g.get_uint("dflash.attention.key_length") != static_cast<uint64_t>(kIkDraftHd) ||
-        taps_.size() != static_cast<size_t>(kIkDraftTaps))
+        g.get_uint("dflash.attention.key_length") != static_cast<uint64_t>(kIkDraftHd))
         throw std::runtime_error("IkDrafter: unsupported DSpark hyperparameters");
     d_ = static_cast<int>(target.hp().d);
     load_shared_weights(g);
@@ -313,6 +314,7 @@ void IkDrafter::import_kv(const uint8_t* host, int64_t n_pos, cudaStream_t st) {
 
 void IkDrafter::inject(const float* feats_dev, int n_tok, int64_t pos_start, cudaStream_t st) {
     if (n_tok <= 0) return;
+    if (!feats_dev) throw std::runtime_error("IkDrafter: null target feature buffer");
     // Update f_rnn from the last committed token (anchor context for the next draft block)
     const float* last_feat = feats_dev + (int64_t)(n_tok - 1) * kIkDraftTaps * d_;
     k_ik_dspark_ctx_mix<<<1, 256, 0, st>>>(last_feat, markov_ctx_mix_.as<float>(), markov_ctx_norm_.as<float>(),

@@ -303,7 +303,11 @@ void IkForward::Impl::capture_tap(int64_t visit_idx, const float* src) {
     const int slot = tap_slot(visit_idx);
     if (slot < 0) return;
     const size_t need = (size_t)max_pass * feat_taps.size() * h.d * 4;
-    if (feat_buf.bytes() < need) feat_buf.alloc(need);
+    if (feat_buf.bytes() < need) {
+        if (feat_buf.bytes() > 0) invalidate_graphs();
+        feat_buf.alloc(need);
+        feat_buf.zero(st);
+    }
     k_ik_copy_tap<<<(unsigned)(((size_t)nt * h.d + 255) / 256), 256, 0, st>>>(src, feat_buf.as<float>(), (int)h.d,
                                                                               (int)feat_taps.size(), slot, nt);
 }
@@ -483,10 +487,5 @@ void IkForward::forward(const int32_t* tokens, int n, int n_log, float* out, boo
 int64_t IkForward::pos() const { return p_->pos; }
 void IkForward::reset() { p_->reset(); }
 void IkForward::prof_clear() { p_->prof.clear(); }
-void IkForward::set_feat_taps(std::vector<int64_t> taps) { p_->feat_taps = std::move(taps); }
-const float* IkForward::feat_dev() const { return p_->feat_buf.as<float>(); }
-const void* IkForward::lm_head_buf() const { return &p_->raw(*p_->m.output()); }
-uint32_t IkForward::lm_head_type() const { return p_->m.output()->type; }
-void* IkForward::stream_raw() const { return p_->st; }
 
 }  // namespace tona::cuda
