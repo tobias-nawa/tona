@@ -214,10 +214,11 @@ class TonaClient(
     suspend fun streamMessage(
         chatId: String,
         content: String,
+        onLocalScopeDropped: () -> Unit = {},
         onDelta: (String) -> Unit,
     ): String = withContext(Dispatchers.IO) {
         val payload = buildJsonObject { put("content", content) }.toString()
-        val accumulator = SseDeltaAccumulator(onDelta = onDelta, stringProvider = stringProvider)
+        val accumulator = SseDeltaAccumulator(onDelta = onDelta, onDropped = onLocalScopeDropped, stringProvider = stringProvider)
         withAutoReauth(
             httpClient = streamClient,
             buildRequest = {
@@ -311,7 +312,8 @@ class TonaClient(
         val syncRev = (page["sync_rev"] as? JsonPrimitive)?.longOrNull ?: note.syncRev
         val versRes = suspendRunCatching { getJson(apiUrl("api", "notes", "versions", query = mapOf("path" to note.path))) }
         val versErr = versRes.exceptionOrNull()
-        if (versErr is LocalScopeExcludedException || (versErr is TonaApiException && versErr.code == 403)) throw versErr
+        // 403 and 404 both mean the note left this device's scope; treat like the page request.
+        if (versErr != null && isEntityEvictionError(versErr)) throw versErr
         note.copy(rev = contentRev, syncRev = syncRev, versions = buildNoteVersionList(versRes.getOrNull(), text))
     }
 

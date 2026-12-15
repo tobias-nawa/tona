@@ -69,6 +69,7 @@ class SseParser {
  */
 internal class SseDeltaAccumulator(
     private val onDelta: (String) -> Unit,
+    private val onDropped: () -> Unit = {},
     private val throttleNs: Long = DEFAULT_THROTTLE_NS,
     private val nanoClock: () -> Long = { System.nanoTime() },
     private val stringProvider: (Int) -> String = { "" },
@@ -131,9 +132,13 @@ internal class SseDeltaAccumulator(
     }
 
     private fun dropLocalScope() {
+        onDropped()
+        // Text already shown must be cleared in the UI too, otherwise it stays in the streaming bubble.
+        val hadEmitted = lastEmitNs != 0L || fullText.isNotEmpty()
         localScopeDropped = true
         fullText.clear()
         dirty = false
+        if (hadEmitted) onDelta("")
     }
 
     fun finish(): String {

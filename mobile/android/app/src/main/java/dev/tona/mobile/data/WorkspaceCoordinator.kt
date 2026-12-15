@@ -108,9 +108,10 @@ internal class WorkspaceCoordinator(
             history = widget.history,
             rev = widget.rev,
         )
+        val sessionGen = host.sessionGeneration
         host.launchSession {
             val saved = suspendRunCatching { activeClient.updateCalculatorWidget(request) }.getOrNull() ?: return@launchSession
-            if (isSessionWriteBlocked()) return@launchSession
+            if (isSessionWriteBlocked() || !host.isCurrentSession(sessionGen)) return@launchSession
             host.state.update { cur -> TonaStateReducers.applySavedCalculator(cur, chatId, saved) }
         }
     }
@@ -347,12 +348,20 @@ internal class WorkspaceCoordinator(
             host.state.update { it.copy(searchHits = emptyList()) }
             return
         }
+        val sessionGen = host.sessionGeneration
+        val transportGen = syncEngine.currentTransportGeneration()
         searchJob = host.launchSession {
             delay(searchDebounceMs)
-            if (isSessionWriteBlocked() || host.state.value.searchQuery.trim() != trimmed) return@launchSession
+            fun stale() = isSessionWriteBlocked() || !host.isCurrentSession(sessionGen) ||
+                syncEngine.currentTransportGeneration() != transportGen
+            if (stale() || host.state.value.searchQuery.trim() != trimmed) return@launchSession
             val hits = suspendRunCatching { activeClient.search(trimmed) }.getOrDefault(emptyList())
-            if (!isSessionWriteBlocked() && host.state.value.searchQuery.trim() == trimmed) {
-                host.state.update { it.copy(searchHits = hits) }
+            if (stale() || host.state.value.searchQuery.trim() != trimmed) return@launchSession
+            // Entries evicted or turned local during the request must not reappear as hits.
+            val evicted = syncEngine.evictedNoteKeys()
+            host.state.update { cur ->
+                val live = TonaStateReducers.pruneSearchHitsForCollections(hits, cur.notes, cur.documents, cur.chats)
+                cur.copy(searchHits = live.filterNot { it.kind == "note" && it.id.substringBefore("#") in evicted })
             }
         }
     }

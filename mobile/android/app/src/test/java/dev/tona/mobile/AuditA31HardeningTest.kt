@@ -166,6 +166,8 @@ class AuditA31HardeningTest {
             val body = """{"cursor":10,"epoch":"e1","reset":false,"notes":[{"path":"plan.md","title":"Plan","rev":6}]}"""
             writeResponse(ex, 200, "application/json", body)
         }
+        // A missing versions endpoint (404) now counts as eviction, so serve an empty list.
+        server.createContext("/api/notes/versions") { ex -> writeResponse(ex, 200, "application/json", """{"versions":[]}""") }
         server.createContext("/api/notes/page") { ex ->
             entered.countDown()
             release.await(5, TimeUnit.SECONDS)

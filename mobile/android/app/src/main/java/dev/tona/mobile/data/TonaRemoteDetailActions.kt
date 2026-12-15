@@ -10,6 +10,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -54,10 +55,11 @@ internal object TonaRemoteDetailActions {
             TonaStateReducers.appendMessages(it, chatId, listOf(userMsg, draftMsg)).copy(isStreaming = true)
         }
         val lastSnapshot = AtomicReference("")
+        val scopeDropped = AtomicBoolean(false)
         try {
             var localReplyDropped = false
             val full = try {
-                activeClient.streamMessage(chatId, prompt) { snapshot ->
+                activeClient.streamMessage(chatId, prompt, onLocalScopeDropped = { scopeDropped.set(true) }) { snapshot ->
                     lastSnapshot.set(snapshot)
                     if (isCurrent()) streamingText.value = snapshot
                 }
@@ -78,10 +80,14 @@ internal object TonaRemoteDetailActions {
             reconcileStreamedChat(activeClient, syncEngine, state, args)
         } catch (err: CancellationException) {
             if (isCurrent()) {
-                val partial = lastSnapshot.get().ifEmpty { streamingText.value }
+                val partial = if (scopeDropped.get()) "" else lastSnapshot.get().ifEmpty { streamingText.value }
                 if (streamingText.value == partial) streamingText.value = ""
                 state.update { cur ->
-                    val updated = TonaStateReducers.updateStreaming(cur, chatId, draftMsg.id, partial, false)
+                    val updated = if (scopeDropped.get()) {
+                        TonaStateReducers.removeMessage(cur, chatId, draftMsg.id)
+                    } else {
+                        TonaStateReducers.updateStreaming(cur, chatId, draftMsg.id, partial, false)
+                    }
                     val stillStreaming = updated.chats.any { c -> c.messages.any { m -> m.streaming } }
                     updated.copy(isStreaming = stillStreaming)
                 }
@@ -407,14 +413,17 @@ internal object TonaRemoteDetailActions {
         fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, transportGen)
         suspendRunCatching { activeClient.loadNoteVersion(note.path, versionId) }.onSuccess { body ->
             if (!isCurrent()) return@onSuccess
-            val current = state.value.notes.firstOrNull { it.id == note.id } ?: return@onSuccess
-            val updatedNote = current.copy(
-                versions = current.versions.map { v ->
-                    if (v.id == versionId) v.copy(body = body, loaded = true) else v
-                },
-            )
+            val patch = { n: NoteItem ->
+                n.copy(
+                    versions = n.versions.map { v ->
+                        if (v.id == versionId) v.copy(body = body, loaded = true) else v
+                    },
+                )
+            }
+            // Patch only the version entry on the live note so a concurrent save is not overwritten.
+            val liveNote = state.value.notes.firstOrNull { it.id == note.id } ?: return@onSuccess
             val committed = syncEngine.updateCachedNote(
-                updatedNote,
+                patch(liveNote),
                 expectedGeneration = transportGen,
                 expectedSyncGeneration = syncGen,
             )
@@ -423,7 +432,7 @@ internal object TonaRemoteDetailActions {
                 if (!isCurrent() || syncEngine.currentSyncMutationGeneration() != syncGen) {
                     cur
                 } else {
-                    cur.copy(notes = cur.notes.map { n -> if (n.id == updatedNote.id) updatedNote else n })
+                    cur.copy(notes = cur.notes.map { n -> if (n.id == note.id) patch(n) else n })
                 }
             }
         }.onFailure { err ->
