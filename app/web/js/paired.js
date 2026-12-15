@@ -4,5 +4,6 @@
 // GET /api/devices/info; CSS hides every [data-desktop-only] control, and code that would call a desktop-only route
 // checks isPaired() first.
 export function isPaired() {
-  return document.documentElement.dataset.paired === "true";
+  // Node behavior tests run modules with a minimal fake document that has no dataset.
+  return document.documentElement?.dataset?.paired === "true";
 }
