@@ -374,15 +374,14 @@ void test_catalog_publish_atomicity_and_load_active_and_coresident() {
     }
     ModelPool cat_pool;
     std::atomic<int> init_calls{0};
-    std::atomic<bool> saw_partial{false};
-    std::atomic<bool> stop_read{false};
+    std::atomic<bool> saw_partial{false}, stop_read{false};
     std::thread reader([&] {
         while (!stop_read.load(std::memory_order_acquire)) {
             for (const auto& s : cat_pool.all()) {
-                if (s->id.starts_with("cat-") &&
-                    (s->display_name.empty() || s->task.empty() || s->spec.model_path.empty() || !s->lifecycle)) {
-                    saw_partial.store(true, std::memory_order_release);
-                }
+                const auto id = cat_pool.identity_of(*s);
+                const bool bad = id.display_name.empty() || id.task.empty() ||
+                                 cat_pool.spec_of(*s).model_path.empty() || !s->lifecycle;
+                if (id.id.starts_with("cat-") && bad) saw_partial.store(true, std::memory_order_release);
             }
         }
     });
@@ -395,8 +394,7 @@ void test_catalog_publish_atomicity_and_load_active_and_coresident() {
         });
     };
     std::thread t1(do_reg), t2(do_reg);
-    t1.join();
-    t2.join();
+    t1.join(), t2.join();
     stop_read.store(true, std::memory_order_release);
     reader.join();
     EXPECT(!saw_partial.load() && init_calls.load() == 6 && cat_pool.size() == 7);
@@ -473,13 +471,16 @@ void test_coresident_remove_blocks_reload_vram_leak() {
     unload_gate.release();
     for (std::thread* th : {&remover, &t1, &t2, &t3}) th->join();
 
-    EXPECT(acquired.load() == 0);
-    EXPECT(loads.load() == 1 && unloads.load() == 1 && loaded_now.load() == 0);
+    EXPECT(acquired.load() == 0 && loads.load() == 1 && unloads.load() == 1 && loaded_now.load() == 0);
     EXPECT(slot_ref->lifecycle->state() == ModelState::Exiting);
     pool.shutdown_all();
 }
 
 }  // namespace
+
+namespace tona::server {
+void test_model_pool_spec_sync();
+}  // namespace tona::server
 
 int main() {
     return tona::test::run("model_pool", [] {
@@ -493,5 +494,6 @@ int main() {
         test_concurrent_remove_switch_lease_stress();
         test_catalog_publish_atomicity_and_load_active_and_coresident();
         test_coresident_remove_blocks_reload_vram_leak();
+        tona::server::test_model_pool_spec_sync();
     });
 }

@@ -107,6 +107,8 @@ struct RemoveResult {
     std::string error;
 };
 
+struct ModelCatalogEntry;
+
 class ModelPool {
 public:
     ModelPool();
@@ -130,6 +132,10 @@ public:
     void set_slot_task(ModelSlot& slot, std::string task);
     // Thread-safe snapshot of a slot's identity fields (avoids concurrent reads while identity updates run).
     SlotIdentity identity_of(const ModelSlot& slot) const;
+    // Thread-safe snapshot of a slot's load specification (avoids concurrent reads while catalog refresh runs).
+    ModelSlotSpec spec_of(const ModelSlot& slot) const;
+    // Fills empty spec fields on an existing slot from a catalog entry under mu_ without overwriting primary values.
+    void fill_slot_spec(ModelSlot& slot, const ModelCatalogEntry& entry);
 
     void set_active(const ModelSlot& slot);
     bool is_active(const ModelSlot& slot) const;

@@ -129,7 +129,8 @@ int64_t slot_n_ctx(const ServerContext& ctx, const ModelSlot& slot, bool loaded)
     if (ctx.audio_only) return 0;
     if (loaded && slot.engine) return slot.engine->max_ctx();
     if (ctx.embedding) return (int64_t)tona::qwen3_embed::kMaxSeqTokens;
-    return slot.spec.n_ctx > 0 ? slot.spec.n_ctx : ctx.opt.ctx;
+    const ModelSlotSpec spec = ctx.pool.spec_of(slot);
+    return spec.n_ctx > 0 ? spec.n_ctx : ctx.opt.ctx;
 }
 
 void handle_health(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {

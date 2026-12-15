@@ -6,6 +6,8 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
+#include <stdexcept>
 #include <vector>
 
 #include "gguf/gguf.h"
@@ -13,6 +15,12 @@
 namespace tona {
 
 struct GraniteDoclingVisionHparams {
+    // Upper bounds on vision geometry (upstream Granite Docling uses image_size = 512, grid_side = 32);
+    // kMaxGridSide * kMaxGridSide = 16,777,216 <= UINT32_MAX prevents uint32_t wraparound in num_patches().
+    static constexpr uint32_t kMaxImageSize = 65536;
+    static constexpr uint32_t kMaxGridSide = 4096;
+    static_assert(static_cast<uint64_t>(kMaxGridSide) * kMaxGridSide <= std::numeric_limits<uint32_t>::max());
+
     uint32_t n_layer = 0;                     // 12 (500M) or 27 (2B)
     uint32_t d = 0;                           // 768 (500M) or 1152 (2B)
     uint32_t d_ff = 0;                        // 3072 (500M) or 4304 (2B)
@@ -31,15 +39,21 @@ struct GraniteDoclingVisionHparams {
     uint32_t head_dim() const { return n_head ? d / n_head : 0; }
     uint32_t grid_side() const { return patch_size ? image_size / patch_size : 0; }
     uint32_t num_patches() const {
-        const uint32_t side = grid_side();
-        return side * side;
+        const uint64_t side = grid_side();
+        const uint64_t patches = side * side;
+        if (patches > std::numeric_limits<uint32_t>::max())
+            throw std::overflow_error("GraniteDoclingVisionHparams::num_patches exceeds uint32_t");
+        return static_cast<uint32_t>(patches);
     }
     uint32_t route_scale(bool fine) const { return (fine && use_fine_route) ? (scale_factor / 2) : scale_factor; }
     uint32_t tokens_per_tile(bool fine = false) const {
         const uint32_t s = route_scale(fine);
         if (s == 0) return 0;
-        const uint32_t out_side = grid_side() / s;
-        return out_side * out_side;
+        const uint64_t out_side = grid_side() / s;
+        const uint64_t tokens = out_side * out_side;
+        if (tokens > std::numeric_limits<uint32_t>::max())
+            throw std::overflow_error("GraniteDoclingVisionHparams::tokens_per_tile exceeds uint32_t");
+        return static_cast<uint32_t>(tokens);
     }
 };
 

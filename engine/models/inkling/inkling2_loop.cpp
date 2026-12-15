@@ -8,21 +8,29 @@
 namespace tona {
 
 uint32_t Inkling2Hparams::layer_of_visit(uint32_t v) const {
-    const uint32_t core = loop_end - loop_start;
-    if (v < loop_start) return v;
-    if (v < loop_start + loop_count * core) return loop_start + (v - loop_start) % core;
-    return v - (loop_count - 1) * core;
+    if (loop_count <= 1 || loop_end <= loop_start) return v;
+    const uint64_t core = static_cast<uint64_t>(loop_end) - loop_start;
+    const uint64_t vv = v;
+    const uint64_t core_end = static_cast<uint64_t>(loop_start) + static_cast<uint64_t>(loop_count) * core;
+    if (vv < loop_start) return v;
+    if (vv < core_end) return static_cast<uint32_t>(loop_start + (vv - loop_start) % core);
+    return static_cast<uint32_t>(vv - static_cast<uint64_t>(loop_count - 1) * core);
 }
 
 uint32_t Inkling2Hparams::pass_of_visit(uint32_t v) const {
-    const uint32_t core = loop_end - loop_start;
-    return v >= loop_start && v < loop_start + loop_count * core ? (v - loop_start) / core : 0;
+    if (loop_count <= 1 || loop_end <= loop_start) return 0;
+    const uint64_t core = static_cast<uint64_t>(loop_end) - loop_start;
+    const uint64_t vv = v;
+    const uint64_t core_end = static_cast<uint64_t>(loop_start) + static_cast<uint64_t>(loop_count) * core;
+    return vv >= loop_start && vv < core_end ? static_cast<uint32_t>((vv - loop_start) / core) : 0;
 }
 
 std::vector<Inkling2Visit> Inkling2Hparams::schedule() const {
-    const uint32_t core = loop_end - loop_start;
+    const uint64_t core = loop_end > loop_start ? static_cast<uint64_t>(loop_end) - loop_start : 0;
+    const uint32_t total = n_visits();
     std::vector<Inkling2Visit> list;
-    for (uint32_t v = 0; v < n_visits(); v++) {
+    list.reserve(total);
+    for (uint32_t v = 0; v < total; v++) {
         Inkling2Visit x;
         x.index = v;
         x.layer = layer_of_visit(v);
@@ -30,7 +38,9 @@ std::vector<Inkling2Visit> Inkling2Hparams::schedule() const {
         x.in_core = x.layer >= loop_start && x.layer < loop_end;
         x.messages = x.in_core && x.pass > 0;
         x.starts_pass = x.messages && x.layer == loop_start;
-        x.slot = x.messages ? n_layer + (x.pass - 1) * core + (x.layer - loop_start) : x.layer;
+        x.slot = x.messages ? static_cast<uint32_t>(static_cast<uint64_t>(n_layer) +
+                                                    static_cast<uint64_t>(x.pass - 1) * core + (x.layer - loop_start))
+                            : x.layer;
         x.pushes_block = x.layer % res_block == 0;
         list.push_back(x);
     }
@@ -128,11 +138,19 @@ void check_attention(const Binder& b, Inkling2Hparams& h) {
 
 // The loop and the MoE: the core must be whole depth blocks inside the layers and run at least twice
 void check_loop_and_moe(const Binder& b, const Inkling2Hparams& h) {
+    // Upper bounds on loop fan-out (Inkling-2-Mini uses loop_count = 3 and 48 visits) to prevent uint32_t wraparound
+    // and unbounded per-visit state allocation from crafted GGUF metadata.
+    constexpr uint32_t kMaxLoopCount = 64;
+    constexpr uint64_t kMaxVisits = 1024;
     const std::string p = prefix();
     b.check(h.n_used > 0 && h.n_used <= h.n_expert && h.expert_ff > 0, "expert counts are implausible");
     b.check(h.loop_start > 0 && h.loop_start < h.loop_end && h.loop_end <= h.n_layer && h.loop_count >= 2 &&
                 h.gate_rank > 0 && h.loop_start % h.res_block == 0 && h.loop_end % h.res_block == 0,
             "the loop core must be whole blocks inside the layers, run at least twice");
+    b.check(h.loop_count <= kMaxLoopCount, "loop.count exceeds the supported maximum");
+    const uint64_t core = static_cast<uint64_t>(h.loop_end) - h.loop_start;
+    const uint64_t total_visits = static_cast<uint64_t>(h.n_layer) + static_cast<uint64_t>(h.loop_count - 1) * core;
+    b.check(total_visits <= kMaxVisits, "total loop visits exceed the supported maximum");
     b.check(!b.gguf().has(p + "loop.varying") || !std::get<bool>(b.gguf().kv().at(p + "loop.varying").v),
             "a variable loop is not supported");
     b.check(!b.gguf().has(p + "expert_shared_count") || b.u32(p + "expert_shared_count") == 0,

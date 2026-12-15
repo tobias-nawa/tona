@@ -225,6 +225,7 @@ tona_unit_test(model_scheduler
                LIBS tona_cpu tona_chat_lib tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_model_scheduler PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(model_pool SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_model_pool.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/tests/test_model_pool_spec.cpp
     ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp
     ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/idle_recal.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/prefill_interleave.cpp ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp
     ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp

@@ -56,6 +56,9 @@ struct GraniteMeta {
     uint64_t vision_blocks = 1;
     bool vision_u64 = false;
     bool bad_deepstack = false;
+    uint32_t image_size = 8;
+    uint32_t patch_size = 2;
+    uint32_t scale_factor = 4;
 };
 
 std::string write_meta(const TempDir& dir, const std::string& name, const GraniteMeta& m) {
@@ -81,9 +84,9 @@ std::string write_meta(const TempDir& dir, const std::string& name, const Granit
         w.kv_u32("granite_docling.vision.embedding_length", 8);
         w.kv_u32("granite_docling.vision.feed_forward_length", 16);
         w.kv_u32("granite_docling.vision.attention.head_count", 2);
-        w.kv_u32("granite_docling.vision.image_size", 8);
-        w.kv_u32("granite_docling.vision.patch_size", 2);
-        w.kv_u32("granite_docling.vision.scale_factor", 4);
+        w.kv_u32("granite_docling.vision.image_size", m.image_size);
+        w.kv_u32("granite_docling.vision.patch_size", m.patch_size);
+        w.kv_u32("granite_docling.vision.scale_factor", m.scale_factor);
         if (m.bad_deepstack)
             write_i64_arr_kv(w, "granite_docling.vision.deepstack_visual_indexes",
                              {std::numeric_limits<int64_t>::max()});
@@ -143,6 +146,52 @@ void test_vision_bounds(const TempDir& dir) {
     EXPECT(throws_msg([&] { (void)tona::bind_vision_weights(b, v); }, "vision block_count"));
 }
 
+void test_vision_grid_and_pos_bounds(const TempDir& dir) {
+    // image_size > 65536 and wrapping uint32_t values must be rejected in validate_vision().
+    EXPECT(throws_msg(
+        [&] {
+            (void)tona::load_model(
+                write_meta(dir, "gd_v_img_65537.gguf",
+                           {.with_vision = true, .image_size = 65537u, .patch_size = 1, .scale_factor = 1}));
+        },
+        "patch geometry"));
+    EXPECT(throws_msg(
+        [&] {
+            (void)tona::load_model(
+                write_meta(dir, "gd_v_img_hi.gguf",
+                           {.with_vision = true, .image_size = 0x80000001u, .patch_size = 1, .scale_factor = 1}));
+        },
+        "patch geometry"));
+    // grid_side > 4096 with image_size <= 65536 must be rejected in validate_vision_grid().
+    EXPECT(throws_msg(
+        [&] {
+            (void)tona::load_model(
+                write_meta(dir, "gd_v_grid_hi.gguf",
+                           {.with_vision = true, .image_size = 4097u, .patch_size = 1, .scale_factor = 1}));
+        },
+        "grid side"));
+
+    // Direct struct helpers throw overflow_error instead of wrapping uint32_t.
+    tona::GraniteDoclingVisionHparams hp = tona::granite_docling_500m_preset().vision;
+    hp.image_size = 65537u;
+    hp.patch_size = 1u;
+    hp.scale_factor = 1u;
+    EXPECT(throws_msg([&] { (void)hp.num_patches(); }, "num_patches"));
+    EXPECT(throws_msg([&] { (void)hp.tokens_per_tile(false); }, "tokens_per_tile"));
+
+    // interpolate_pos_2d rejects src_side == 0, src_side > 4096, and table.size() mismatch.
+    const std::vector<float> valid_table(size_t{4} * 2, 1.0f);
+    EXPECT(tona::interpolate_pos_2d(valid_table, 2, 4, 4, 2).size() == size_t{16} * 2);
+    EXPECT(throws_msg([&] { (void)tona::interpolate_pos_2d({}, 0, 2, 2, 2); }, "interpolation grid"));
+    EXPECT(throws_msg([&] { (void)tona::interpolate_pos_2d({}, 4097, 2, 2, 2); }, "interpolation grid"));
+    EXPECT(throws_msg([&] { (void)tona::interpolate_pos_2d(valid_table, 2, 4, 4, 4); }, "size mismatch"));
+    EXPECT(throws_msg([&] { (void)tona::interpolate_pos_2d({1.0f}, 2, 2, 2, 2); }, "size mismatch"));
+
+    // pixel_shuffle rejects 32-bit/size_t multiply overflow cleanly.
+    const std::vector<float> empty;
+    EXPECT(throws_msg([&] { (void)tona::pixel_shuffle(empty, 0x80000000u, 0x80000000u, 16u, 2u); }, "overflow"));
+}
+
 }  // namespace
 
 int main() {
@@ -150,5 +199,6 @@ int main() {
         const TempDir dir("granite_docling_bounds");
         test_text_bounds(dir);
         test_vision_bounds(dir);
+        test_vision_grid_and_pos_bounds(dir);
     });
 }

@@ -250,6 +250,74 @@ void test_refusals(const tona::test::TempDir& dir) {
     EXPECT(throws([&] { tona::load_model(write_model(dir, "once.gguf", tiny_tensors(), once)); }));
 }
 
+void test_loop_bounds(const tona::test::TempDir& dir) {
+    // Overflowing and out-of-range loop.count values must be rejected before n_visits() wraps uint32_t.
+    for (uint32_t bad_count : {65u, 0x80000001u, 0xFFFFFFFFu}) {
+        Keys k;
+        k.loop_count = bad_count;
+        EXPECT(throws([&] { tona::load_model(write_model(dir, "loop_hi.gguf", tiny_tensors(), k)); }));
+    }
+    // total_visits > 1024 (20 + 63 * 16 = 1028) must be rejected even when loop.count <= 64.
+    {
+        GgufWriter w;
+        const std::string a = "inkling2_loop.";
+        constexpr uint32_t kLayers = 20;
+        w.header(0, 36);
+        w.kv_str("general.architecture", "inkling2_loop");
+        w.kv_u32(a + "block_count", kLayers);
+        w.kv_u32(a + "context_length", 4096);
+        w.kv_u32(a + "embedding_length", D);
+        w.kv_arr_i32(a + "attention.head_count", std::vector<int32_t>(kLayers, HEADS));
+        w.kv_arr_i32(a + "attention.head_count_kv", std::vector<int32_t>(kLayers, 1));
+        w.kv_f32(a + "attention.layer_norm_rms_epsilon", 1e-6f);
+        w.kv_u32(a + "attention.key_length", HD);
+        w.kv_u32(a + "attention.value_length", HD);
+        w.kv_u32(a + "attention.key_length_swa", HD);
+        w.kv_u32(a + "attention.value_length_swa", HD);
+        w.kv_u32(a + "expert_count", E);
+        w.kv_u32(a + "expert_used_count", 2);
+        w.kv_u32(a + "expert_feed_forward_length", FF);
+        w.kv_u32(a + "vocab_size", VOCAB);
+        w.kv_u32(a + "vocab_size_unpadded", REAL);
+        w.kv_u32(a + "rope.dimension_count", 0);
+        w.kv_u32(a + "attention.sliding_window", WIN);
+        w.kv_arr_i32(a + "attention.sliding_window_pattern", std::vector<int32_t>(kLayers, 1));
+        w.kv_u32(a + "shortconv.l_cache", CONV);
+        w.kv_f32(a + "expert_weights_scale", 8.0f);
+        w.kv_f32(a + "activation.situ_beta", 4.0f);
+        w.kv_f32(a + "activation.situ_linear_beta", 25.0f);
+        w.kv_u32(a + "attn_res.block_size", 2);
+        w.kv_f32(a + "final_logit_softcapping", 30.0f);
+        w.kv_u32(a + "attention.relative_length", REL);
+        w.kv_u32(a + "attention.relative_extent", WIN);
+        w.kv_f32(a + "attention.qk_clip", 22.6f);
+        w.kv_f32(a + "attention.relative_clip", 8.0f);
+        w.kv_u32(a + "attention.log_scale_floor", 8192);
+        w.kv_f32(a + "attention.log_scale_alpha", 0.1f);
+        w.kv_u32(a + "loop.start", 2);
+        w.kv_u32(a + "loop.end", 18);
+        w.kv_u32(a + "loop.count", 64);
+        w.kv_u32(a + "loop.gate_rank", RANK);
+        w.kv_bool(a + "loop.varying", false);
+        const std::string path = (dir.path() / "visits_hi.gguf").string();
+        w.save(path);
+        EXPECT(throws([&] { tona::load_model(path); }));
+    }
+    // Direct Inkling2Hparams arithmetic must use uint64_t intermediates without uint32_t wraparound.
+    {
+        tona::Inkling2Hparams h;
+        h.n_layer = 6;
+        h.loop_start = 2;
+        h.loop_end = 4;
+        h.loop_count = 0x80000001u;
+        EXPECT(throws([&] { (void)h.n_visits(); }));
+        EXPECT(h.layer_of_visit(0) == 0 && h.pass_of_visit(0) == 0);
+        EXPECT(h.layer_of_visit(2) == 2 && h.pass_of_visit(2) == 0);
+        EXPECT(h.layer_of_visit(4) == 2 && h.pass_of_visit(4) == 1);
+        EXPECT(h.layer_of_visit(5) == 3 && h.pass_of_visit(5) == 1);
+    }
+}
+
 // The CPU oracle on random weights: finite logits of the real vocabulary, -inf on the padding, the same logits after a
 // reset, a trace with the named tensors, more tokens than the window (4) holds
 void test_oracle(const tona::test::TempDir& dir) {
@@ -286,6 +354,7 @@ int main() {
         test_schedule_matches_oracle(dir);
         test_plan(dir);
         test_refusals(dir);
+        test_loop_bounds(dir);
         test_oracle(dir);
     });
 }

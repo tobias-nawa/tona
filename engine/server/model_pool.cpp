@@ -96,6 +96,23 @@ SlotIdentity ModelPool::identity_of(const ModelSlot& slot) const {
     return {slot.id, slot.display_name, slot.task};
 }
 
+ModelSlotSpec ModelPool::spec_of(const ModelSlot& slot) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return slot.spec;
+}
+
+void ModelPool::fill_slot_spec(ModelSlot& slot, const ModelCatalogEntry& entry) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (slot.spec.model_path.empty()) slot.spec.model_path = entry.spec.model_path;
+    if (slot.spec.drafter_flag.empty() && !entry.spec.drafter_flag.empty()) {
+        slot.spec.drafter_flag = entry.spec.drafter_flag;
+        slot.spec.drafter_path = entry.spec.drafter_path;
+    }
+    if (slot.spec.mmproj_path.empty()) slot.spec.mmproj_path = entry.spec.mmproj_path;
+    if (slot.spec.profile_path.empty()) slot.spec.profile_path = entry.spec.profile_path;
+    if (slot.spec.n_ctx == 0) slot.spec.n_ctx = entry.spec.n_ctx;
+}
+
 void ModelPool::set_active(const ModelSlot& slot) {
     std::lock_guard<std::mutex> lock(mu_);
     for (size_t i = 0; i < slots_.size(); ++i) {
@@ -371,17 +388,6 @@ bool parse_catalog_entry(const json& item, ModelCatalogEntry& out) {
     return true;
 }
 
-void fill_primary_spec(ModelSlot& slot, const ModelCatalogEntry& entry) {
-    if (slot.spec.model_path.empty()) slot.spec.model_path = entry.spec.model_path;
-    if (slot.spec.drafter_flag.empty() && !entry.spec.drafter_flag.empty()) {
-        slot.spec.drafter_flag = entry.spec.drafter_flag;
-        slot.spec.drafter_path = entry.spec.drafter_path;
-    }
-    if (slot.spec.mmproj_path.empty()) slot.spec.mmproj_path = entry.spec.mmproj_path;
-    if (slot.spec.profile_path.empty()) slot.spec.profile_path = entry.spec.profile_path;
-    if (slot.spec.n_ctx == 0) slot.spec.n_ctx = entry.spec.n_ctx;
-}
-
 bool check_catalog_version(const json& doc, std::string* error) {
     if (!doc.contains("version")) return true;
     const json& v = doc["version"];
@@ -458,9 +464,9 @@ size_t register_catalog_entries(ModelPool& pool, const std::vector<ModelCatalogE
         const bool is_primary = !primary_norm.empty() && norm_path(e.spec.model_path) == primary_norm;
         const auto active_slot = pool.active();
         if (is_primary && pool.identity_of(*active_slot).id == "default") {
-            pool.set_default_identity(e.id, e.display_name);
+            pool.fill_slot_spec(*active_slot, e);
             pool.set_slot_task(*active_slot, e.task);
-            fill_primary_spec(*active_slot, e);
+            pool.set_default_identity(e.id, e.display_name);
             continue;
         }
         if (auto existing = pool.find(e.id)) {

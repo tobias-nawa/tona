@@ -10,6 +10,8 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -64,7 +66,14 @@ struct Inkling2Hparams {
     uint32_t loop_start = 0, loop_end = 0, loop_count = 0, gate_rank = 0;  // 6, 18, 3, 64
 
     bool is_local(uint32_t l) const { return local[l]; }
-    uint32_t n_visits() const { return n_layer + (loop_count - 1) * (loop_end - loop_start); }
+    uint32_t n_visits() const {
+        if (loop_count <= 1 || loop_end <= loop_start) return n_layer;
+        const uint64_t core = static_cast<uint64_t>(loop_end) - loop_start;
+        const uint64_t total = static_cast<uint64_t>(n_layer) + static_cast<uint64_t>(loop_count - 1) * core;
+        if (total > std::numeric_limits<uint32_t>::max())
+            throw std::overflow_error("Inkling2Hparams::n_visits exceeds uint32_t");
+        return static_cast<uint32_t>(total);
+    }
     // Physical layer of visit v (0-based, in execution order)
     uint32_t layer_of_visit(uint32_t v) const;
     // Pass of visit v: the index of the core pass, 0 for the layers before and after the core

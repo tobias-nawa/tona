@@ -103,22 +103,6 @@ void sample_bicubic_pixel(const std::vector<float>& table, uint32_t src_side, ui
     }
 }
 
-std::vector<float> interpolate_pos_2d(const std::vector<float>& table, uint32_t src_side, uint32_t dst_h,
-                                      uint32_t dst_w, uint32_t d) {
-    if (dst_h == src_side && dst_w == src_side) return table;
-    std::vector<float> out(static_cast<size_t>(dst_h) * dst_w * d, 0.0f);
-    const float sy = static_cast<float>(src_side) / static_cast<float>(dst_h);
-    const float sx = static_cast<float>(src_side) / static_cast<float>(dst_w);
-    for (uint32_t dy = 0; dy < dst_h; ++dy) {
-        const float fy = (static_cast<float>(dy) + 0.5f) * sy - 0.5f;
-        for (uint32_t dx = 0; dx < dst_w; ++dx) {
-            const float fx = (static_cast<float>(dx) + 0.5f) * sx - 0.5f;
-            sample_bicubic_pixel(table, src_side, d, fy, fx, &out[(static_cast<size_t>(dy) * dst_w + dx) * d]);
-        }
-    }
-    return out;
-}
-
 float patch_channel_dot(const std::vector<float>& kw, const VisionTileInput& in, const GraniteDoclingVisionHparams& v,
                         uint32_t py, uint32_t px, uint32_t e) {
     const uint32_t p = v.patch_size;
@@ -226,7 +210,10 @@ float run_density_router(const std::vector<float>& x, uint32_t n_tok, uint32_t d
 GraniteDoclingConnectorPathWeights bind_connector_path(Binder& b, const std::string& prefix,
                                                        const GraniteDoclingVisionHparams& v, uint32_t scale) {
     GraniteDoclingConnectorPathWeights p{};
-    const uint64_t merged_d = static_cast<uint64_t>(v.d) * scale * scale;
+    const uint64_t scale_sq = static_cast<uint64_t>(scale) * scale;
+    if (v.d > 0 && scale_sq > std::numeric_limits<uint64_t>::max() / v.d)
+        throw std::overflow_error("GraniteDocling: connector merged dimension overflow");
+    const uint64_t merged_d = static_cast<uint64_t>(v.d) * scale_sq;
     p.proj_w = b.need(prefix + "proj.weight", {merged_d, v.out_d});
     for (size_t k = 0; k < v.deepstack_indexes.size(); ++k) {
         const std::string dp = prefix + "ds." + std::to_string(k) + ".";
@@ -417,15 +404,45 @@ std::vector<float> build_2d_sinusoidal_pos_embed(uint32_t grid_h, uint32_t grid_
     return out;
 }
 
+std::vector<float> interpolate_pos_2d(const std::vector<float>& table, uint32_t src_side, uint32_t dst_h,
+                                      uint32_t dst_w, uint32_t d) {
+    if (src_side == 0 || src_side > GraniteDoclingVisionHparams::kMaxGridSide || dst_h == 0 || dst_w == 0 || d == 0)
+        throw std::runtime_error("GraniteDocling: invalid position embedding interpolation grid");
+    const uint64_t expected = static_cast<uint64_t>(src_side) * src_side * d;
+    if (expected > std::numeric_limits<size_t>::max() || table.size() != static_cast<size_t>(expected))
+        throw std::runtime_error("GraniteDocling: position embedding table size mismatch");
+    if (dst_h == src_side && dst_w == src_side) return table;
+    const uint64_t out_patches = static_cast<uint64_t>(dst_h) * dst_w;
+    if (out_patches > std::numeric_limits<size_t>::max() / d)
+        throw std::runtime_error("GraniteDocling: interpolated position embedding size overflow");
+    std::vector<float> out(static_cast<size_t>(out_patches) * d, 0.0f);
+    const float sy = static_cast<float>(src_side) / static_cast<float>(dst_h);
+    const float sx = static_cast<float>(src_side) / static_cast<float>(dst_w);
+    for (uint32_t dy = 0; dy < dst_h; ++dy) {
+        const float fy = (static_cast<float>(dy) + 0.5f) * sy - 0.5f;
+        for (uint32_t dx = 0; dx < dst_w; ++dx) {
+            const float fx = (static_cast<float>(dx) + 0.5f) * sx - 0.5f;
+            sample_bicubic_pixel(table, src_side, d, fy, fx, &out[(static_cast<size_t>(dy) * dst_w + dx) * d]);
+        }
+    }
+    return out;
+}
+
 std::vector<float> pixel_shuffle(const std::vector<float>& x, uint32_t grid_h, uint32_t grid_w, uint32_t d,
                                  uint32_t scale) {
     if (scale == 0 || grid_h % scale != 0 || grid_w % scale != 0)
         throw std::invalid_argument("GraniteDocling: vision grid not divisible by pixel_shuffle scale");
-    if (x.size() != static_cast<size_t>(grid_h) * grid_w * d)
+    const uint64_t grid_n = static_cast<uint64_t>(grid_h) * grid_w;
+    if (d > 0 && grid_n > std::numeric_limits<size_t>::max() / d)
+        throw std::overflow_error("GraniteDocling: pixel_shuffle input size overflow");
+    if (x.size() != static_cast<size_t>(grid_n) * d)
         throw std::invalid_argument("GraniteDocling: pixel_shuffle input size mismatch");
     const uint32_t out_h = grid_h / scale;
     const uint32_t out_w = grid_w / scale;
-    const uint32_t out_d = d * scale * scale;
+    const uint64_t scale_sq = static_cast<uint64_t>(scale) * scale;
+    if (d > 0 && scale_sq > std::numeric_limits<size_t>::max() / d)
+        throw std::overflow_error("GraniteDocling: pixel_shuffle output dimension overflow");
+    const size_t out_d = static_cast<size_t>(scale_sq) * d;
     std::vector<float> out(static_cast<size_t>(out_h) * out_w * out_d, 0.0f);
     for (uint32_t by = 0; by < out_h; ++by) {
         for (uint32_t bx = 0; bx < out_w; ++bx) {
@@ -433,7 +450,7 @@ std::vector<float> pixel_shuffle(const std::vector<float>& x, uint32_t grid_h, u
             for (uint32_t dy = 0; dy < scale; ++dy) {
                 for (uint32_t dx = 0; dx < scale; ++dx) {
                     const size_t src_tok = static_cast<size_t>(by * scale + dy) * grid_w + (bx * scale + dx);
-                    const size_t dst_off = static_cast<size_t>(dy * scale + dx) * d;
+                    const size_t dst_off = (static_cast<size_t>(dy) * scale + dx) * d;
                     std::copy_n(&x[src_tok * d], d, dst + dst_off);
                 }
             }
