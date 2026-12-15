@@ -3,7 +3,7 @@
 
 import Foundation
 
-/// Policy deciding whether the biometric lock screen must engage on cold launch
+/// Policy deciding whether the biometric lock screen must engage on cold launch or backgrounding
 /// and syncing the biometric lock preference with the App Group for the Share Extension.
 public enum AppLockPolicy: Sendable {
     public static let biometricsPreferenceKey = "tona.mobile.biometrics"
@@ -14,6 +14,14 @@ public enum AppLockPolicy: Sendable {
         isUITesting: Bool = false
     ) -> Bool {
         hasExistingSession && requireBiometrics && !isUITesting
+    }
+
+    public static func shouldLockOnBackground(
+        hasActivePairedSession: Bool,
+        requireBiometrics: Bool,
+        isUITesting: Bool = false
+    ) -> Bool {
+        hasActivePairedSession && requireBiometrics && !isUITesting
     }
 
     public static func sharedDefaults() -> UserDefaults? {

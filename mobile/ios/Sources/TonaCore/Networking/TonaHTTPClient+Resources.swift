@@ -44,7 +44,7 @@ extension TonaHTTPClient {
         struct CanvasResp: Decodable { let widgets: [CanvasWidget]? }
         let req = makeRequest(path: "/api/chats/\(escapePath(chatID))/canvas", method: "GET")
         let resp: CanvasResp = try await sendJSON(req)
-        return resp.widgets ?? []
+        return (resp.widgets ?? []).filter { !$0.isLocalScope }
     }
 
     public func updateCalculatorWidget(_ request: CalculatorUpdateRequest) async throws -> CanvasWidget {

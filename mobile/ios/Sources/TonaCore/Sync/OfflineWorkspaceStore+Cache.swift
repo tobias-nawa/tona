@@ -48,7 +48,7 @@ extension OfflineWorkspaceStore {
             state.chats.insert(filtered.meta, at: 0)
         }
         if let widgets {
-            state.canvasWidgets[filtered.id] = widgets
+            state.canvasWidgets[filtered.id] = widgets.filter { !$0.isLocalScope }
         }
         scheduleCoalescedPersist()
     }

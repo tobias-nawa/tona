@@ -104,10 +104,16 @@ public struct CanvasContent: Codable, Equatable, Hashable, Sendable {
     public var result: String?
     public var history: [CalcEntry]?
     public var caption: String?
+    public var local: Bool?
 
-    public init(text: String? = nil, caption: String? = nil) {
+    enum CodingKeys: String, CodingKey {
+        case text, columns, rows, chart, points, expression, result, history, caption, local
+    }
+
+    public init(text: String? = nil, caption: String? = nil, local: Bool? = nil) {
         self.text = text
         self.caption = caption
+        self.local = local
     }
 
     public static func chart(_ chart: ComputedChart) -> CanvasContent {
@@ -140,6 +146,7 @@ public struct CanvasWidget: Codable, Equatable, Hashable, Identifiable, Sendable
     public var rev: Int
     public let created: Date?
     public var updated: Date?
+    public var scope: String?
 
     public init(
         id: String,
@@ -147,7 +154,8 @@ public struct CanvasWidget: Codable, Equatable, Hashable, Identifiable, Sendable
         title: String,
         content: CanvasContent,
         rev: Int = 1,
-        by: String? = nil
+        by: String? = nil,
+        scope: String? = nil
     ) {
         self.id = id
         self.type = type
@@ -157,6 +165,11 @@ public struct CanvasWidget: Codable, Equatable, Hashable, Identifiable, Sendable
         self.rev = rev
         self.created = nil
         self.updated = nil
+        self.scope = scope
+    }
+
+    public var isLocalScope: Bool {
+        content.local == true || scope?.lowercased() == "local"
     }
 }
 

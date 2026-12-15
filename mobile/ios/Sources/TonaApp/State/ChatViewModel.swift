@@ -199,7 +199,8 @@ public final class ChatViewModel: ObservableObject {
                     return
                 }
                 let chat = rawChat.filteringLocalScope()
-                let remoteWidgets = try? await client.listCanvasWidgets(chatID: id)
+                let remoteWidgets = (try? await client.listCanvasWidgets(chatID: id))?
+                    .filter { !$0.isLocalScope }
                 guard generation == selectionGeneration else { return }
                 let resolvedWidgets: [CanvasWidget]
                 if let remoteWidgets {
@@ -428,8 +429,9 @@ public final class ChatViewModel: ObservableObject {
             }
             let updated = rawUpdated.filteringLocalScope()
             activeChat = updated
-            if let updatedWidgets = try? await client.listCanvasWidgets(chatID: chatID) {
+            if let rawWidgets = try? await client.listCanvasWidgets(chatID: chatID) {
                 guard !Task.isCancelled, generation == selectionGeneration, activeChat?.id == chatID else { return }
+                let updatedWidgets = rawWidgets.filter { !$0.isLocalScope }
                 widgets = updatedWidgets
                 try? await offlineStore.cacheChatDetail(updated, widgets: updatedWidgets, expectedStoreGeneration: storeGen)
             } else {
