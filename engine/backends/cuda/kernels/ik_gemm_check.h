@@ -1,13 +1,15 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Pure host type and shape predicates for CUDA Inkling F16 tensor-core GEMM and expert dispatch (no CUDA headers).
+// Pure host type and shape predicates for CUDA Inkling F16 tensor-core GEMM, row-GEMM, and expert dispatch (no CUDA
+// headers).
 #pragma once
 
 #include <cstdint>
+#include <limits>
 
 namespace tona::cuda {
 
-constexpr int kIkGemmShapeBk = 64;  // ik_gemm.h kIkGemmBk (64-column K chunks)
+constexpr int kIkGemmShapeBk = 64;  // ik_gemm.h kIkGemmBk and ik_rowgemm.h kIkRowK (64-column K chunks)
 
 // GGML types supported by the fused F16 tensor-core GEMM (types whose decoder yields int8 sub-blocks).
 inline bool ik_gemm_supported(uint32_t type) {
@@ -21,6 +23,16 @@ inline bool ik_gemm_supported(uint32_t type) {
 // Fused ik_gemm kernels step K in 64-element chunks (kIkGemmBk) and require even out_rows.
 inline bool ik_gemm_shape_ok(int k, int out_rows) {
     return k > 0 && (k % kIkGemmShapeBk) == 0 && out_rows > 0 && (out_rows % 2) == 0;
+}
+
+// Row-GEMM (ik_rowgemm.h) steps K in 64-element tiles (kIkRowK) with 16-byte vector loads.
+inline bool ik_rowgemm_supported(int d) { return d > 0 && (d % kIkGemmShapeBk) == 0; }
+
+// Wide loop controller (ik_mix.h) runs row-GEMM on K = 2 * d (down) and k_ik_ctl_up_blend on K = rank (gain/forget).
+inline bool ik_ctl_wide_shape_ok(int d, int rank) {
+    if (rank <= 0 || (rank % kIkGemmShapeBk) != 0) return false;
+    if (d <= 0 || d > std::numeric_limits<int>::max() / 2) return false;
+    return ik_rowgemm_supported(2 * d);
 }
 
 // Float weight types (F32=0, F16=1, BF16=30) read FP32 activations (a.xf); quantized types read Q8 (a.xq / a.meta).

@@ -252,7 +252,7 @@ IkCtlArgs IkForward::Impl::ctl_args(const Inkling2Loop& L, int c, float* x, cons
                 rank,
                 nt};
     if (use_bf16) a.down_bf16 = db, a.gain_bf16 = gb, a.forget_bf16 = fb;
-    if (wide_pass) {  // the three controllers of a visit share the scratch: they run one after the other
+    if (wide_pass && ik_ctl_wide_shape_ok(d, rank)) {  // the three controllers share scratch: they run sequentially
         a.xn = sc("ctl_xn", 2 * (size_t)nt * d);
         a.part = row_part(st);
     }

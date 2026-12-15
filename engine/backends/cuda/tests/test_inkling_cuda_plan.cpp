@@ -447,6 +447,25 @@ void test_ik_target_layers_validation() {
     expect(throws([] { ik_check_target_layers({0, 4, 4, 12}, 12); }), "duplicate target_layer throws");
 }
 
+void test_ik_ctl_wide_shape_ok() {
+    using tona::cuda::ik_ctl_wide_shape_ok;
+    using tona::cuda::ik_rowgemm_supported;
+    expect(ik_rowgemm_supported(64) && ik_rowgemm_supported(2304), "ik_rowgemm accepts positive multiples of 64");
+    expect(!ik_rowgemm_supported(0) && !ik_rowgemm_supported(-64) && !ik_rowgemm_supported(32),
+           "ik_rowgemm rejects non-positive and non-64-aligned d");
+    for (int d : {32, 64, 2304}) {
+        expect(ik_ctl_wide_shape_ok(d, 64), "wide ctl accepts d % 32 == 0 with rank = 64");
+        expect(!ik_ctl_wide_shape_ok(d, 32), "wide ctl rejects rank = 32");
+        expect(!ik_ctl_wide_shape_ok(d, 0), "wide ctl rejects rank = 0");
+        expect(!ik_ctl_wide_shape_ok(d, -64), "wide ctl rejects negative rank");
+    }
+    for (int d : {0, -32, 16, 33, 48, std::numeric_limits<int>::max()}) {
+        expect(!ik_ctl_wide_shape_ok(d, 64), "wide ctl rejects unaligned or invalid d with rank = 64");
+        expect(!ik_ctl_wide_shape_ok(d, 32), "wide ctl rejects unaligned d with rank = 32");
+        expect(!ik_ctl_wide_shape_ok(d, 0), "wide ctl rejects unaligned d with rank = 0");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -466,6 +485,7 @@ int main() {
         test_ik_gemm_shape_ok();
         test_ik_expert_dispatch_predicates();
         test_ik_target_layers_validation();
+        test_ik_ctl_wide_shape_ok();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "test_inkling_cuda_plan: unexpected exception: %s\n", e.what());
         return 1;

@@ -11,6 +11,7 @@
 #include <cstdint>
 
 #include "backends/cuda/kernels/ik_common.h"
+#include "backends/cuda/kernels/ik_gemm_check.h"
 #include "backends/cuda/kernels/ik_rowgemm.h"
 
 namespace tona::cuda {
@@ -344,7 +345,7 @@ static __global__ void k_ik_ctl_up_blend(IkCtlArgs a) {
     }
 }
 
-inline bool ik_ctl_wide(const IkCtlArgs& a) { return a.xn && a.rank % kIkRowK == 0; }
+inline bool ik_ctl_wide(const IkCtlArgs& a) { return a.xn && ik_ctl_wide_shape_ok(a.d, a.rank); }
 
 inline void launch_ik_controller_wide(const IkCtlArgs& a, cudaStream_t s) {
     k_ik_ctl_norm_cat<<<dim3(a.n_tok, 2), 128, 0, s>>>(a);
@@ -363,7 +364,9 @@ inline void launch_ik_controller(const IkCtlArgs& a, cudaStream_t s);
 inline void launch_ik_controllers(const IkCtlBatch& b, cudaStream_t s) {
     if (b.n <= 0) return;
     const IkCtlArgs& a = b.item[0];
-    if (ik_ctl_wide(a)) {
+    bool all_wide = true;
+    for (int i = 0; i < b.n; ++i) all_wide = all_wide && ik_ctl_wide(b.item[i]);
+    if (all_wide) {
         for (int i = 0; i < b.n; ++i) launch_ik_controller_wide(b.item[i], s);
         return;
     }

@@ -12,10 +12,12 @@
 #include <cstdint>
 
 #include "backends/cuda/kernels/flash_attn_tc.h"
+#include "backends/cuda/kernels/ik_gemm_check.h"
 
 namespace tona::cuda {
 
 constexpr int kIkRowTok = 8, kIkRowK = 64, kIkRowStride = kIkRowK + 4;
+static_assert(kIkRowK == kIkGemmShapeBk, "kIkRowK must match kIkGemmShapeBk");
 
 // `part`: scratch of kIkRowPartFloats floats for the partial sums of a split-K launch (null: no split). Launches on
 // different streams run side by side, so each stream passes its own.
@@ -24,8 +26,6 @@ struct IkRowShape {
     int d, rows, n_tok;
     float* part = nullptr;
 };
-
-inline bool ik_rowgemm_supported(int d) { return d % kIkRowK == 0; }
 
 // 8 weights of a row from global memory to shared floats
 template <bool Bf16>
