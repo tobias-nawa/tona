@@ -182,7 +182,7 @@ func (s *api) canvasChartUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	chartLocal := s.chartContentIsLocal(cur.Content) || s.chartSourceRefIsLocal(sourceRef) || (!isPairedDeviceRequest(r) && s.chatHasLocalContent(id))
 	content := canvas.Content{Source: srcID, Chart: computed, Local: chartLocal}
-	b, err := s.cfg.Canvas.Edit(id, cur.ID, canvas.You, &title, &content, body.Rev)
+	b, err := s.canvasWriterFor(r).Edit(id, cur.ID, canvas.You, &title, &content, body.Rev)
 	if err != nil {
 		canvasError(w, err)
 		return

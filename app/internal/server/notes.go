@@ -93,6 +93,7 @@ func (s *api) noteCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	pg, err := s.cfg.Notes.CreateScoped(b.Parent, b.Name, b.Text, scope)
+	err = s.pairedNameErr(r, err, b.Parent, b.Name)
 	if err == nil {
 		if isPairedDeviceRequest(r) {
 			pg = s.redactPairedNotePage(pg)
@@ -171,6 +172,7 @@ func (s *api) noteRename(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	to, err := s.cfg.Notes.Rename(b.Path, b.Name)
+	err = s.pairedNameErr(r, err, parentOfPath(b.Path), b.Name)
 	reply(w, http.StatusOK, map[string]string{"path": to}, err)
 }
 
@@ -187,6 +189,7 @@ func (s *api) noteMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	to, err := s.cfg.Notes.Move(b.Path, b.Parent)
+	err = s.pairedNameErr(r, err, b.Parent, lastSegment(b.Path))
 	reply(w, http.StatusOK, map[string]string{"path": to}, err)
 }
 

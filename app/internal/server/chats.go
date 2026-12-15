@@ -8,6 +8,8 @@ import (
 	"net/http"
 
 	"github.com/tobias-nawa/tona/app/internal/chats"
+	"github.com/tobias-nawa/tona/app/internal/documents"
+	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
 func (s *api) chatRoutes(r RouteRegistrar) {
@@ -80,6 +82,37 @@ func (s *api) attachmentIsLocal(att chats.Attachment) bool {
 	return err == nil && src.IsLocal()
 }
 
+// citationIsLocal reports whether a citation's document or note is local now. The check is live because a scope
+// transition does not rewrite stored chats; an unreadable target counts as local so nothing leaks on a store error.
+func (s *api) citationIsLocal(c chats.Citation) bool {
+	switch c.Kind {
+	case "document":
+		if s.cfg.Documents == nil {
+			return false
+		}
+		doc, err := s.cfg.Documents.Get(c.ID)
+		if err != nil {
+			return !errors.Is(err, documents.ErrNotFound)
+		}
+		return doc.IsLocal()
+	case "note":
+		return s.cfg.Notes != nil && s.cfg.Notes.IsLocal(c.ID)
+	}
+	return false
+}
+
+// webSourceIsLocal is the live check for a stored web source id.
+func (s *api) webSourceIsLocal(ws chats.WebSource) bool {
+	if ws.ID == "" || s.cfg.Sources == nil {
+		return false
+	}
+	src, err := s.cfg.Sources.Get(ws.ID)
+	if err != nil {
+		return !errors.Is(err, sources.ErrNotFound)
+	}
+	return src.IsLocal()
+}
+
 func (s *api) filterChatForPairedDevice(c chats.Chat) chats.Chat {
 	c.Title = syncChatTitle(c)
 	msgs := make([]chats.Message, 0, len(c.Messages))
@@ -103,10 +136,23 @@ func (s *api) filterChatForPairedDevice(c chats.Chat) chats.Chat {
 			}
 			m.Attachments = atts
 		}
+		m.Citations = dropMatching(m.Citations, s.citationIsLocal)
+		m.Sources = dropMatching(m.Sources, s.webSourceIsLocal)
 		msgs = append(msgs, m)
 	}
 	c.Messages = msgs
 	return c
+}
+
+// dropMatching returns the entries for which drop is false; an empty result is nil so the wire shape omits it.
+func dropMatching[T any](in []T, drop func(T) bool) []T {
+	var out []T
+	for _, v := range in {
+		if !drop(v) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func (s *api) rejectAllLocalChatForPaired(w http.ResponseWriter, r *http.Request, id string) bool {

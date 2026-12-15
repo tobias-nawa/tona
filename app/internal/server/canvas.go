@@ -222,7 +222,7 @@ func (s *api) canvasEdit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "source_restricted", "This source is restricted to another chat.")
 		return
 	}
-	wgt, err := s.cfg.Canvas.Edit(id, widgetID, canvas.You, body.Title, body.Content, body.Rev)
+	wgt, err := s.canvasWriterFor(r).Edit(id, widgetID, canvas.You, body.Title, body.Content, body.Rev)
 	if err != nil {
 		canvasError(w, err)
 		return
@@ -239,7 +239,7 @@ func (s *api) canvasDelete(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.loadVisibleCanvasWidget(w, r, id, widgetID, false); !ok {
 		return
 	}
-	if err := s.cfg.Canvas.Delete(id, widgetID, canvas.You); err != nil {
+	if err := s.canvasWriterFor(r).Delete(id, widgetID, canvas.You); err != nil {
 		canvasError(w, err)
 		return
 	}
@@ -259,12 +259,7 @@ func (s *api) canvasMove(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, 1<<10) {
 		return
 	}
-	var visible func(canvas.Widget) bool
-	if isPairedDeviceRequest(r) {
-		// The phone's index counts the filtered list it was shown.
-		visible = func(o canvas.Widget) bool { return s.canvasContentAllowed("", o.Content) }
-	}
-	if err := s.cfg.Canvas.MoveAmong(id, widgetID, body.To, visible); err != nil {
+	if err := s.canvasWriterFor(r).MoveAmong(id, widgetID, body.To); err != nil {
 		canvasError(w, err)
 		return
 	}
@@ -284,7 +279,7 @@ func (s *api) canvasUndelete(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.loadVisibleCanvasWidget(w, r, id, widgetID, true); !ok {
 		return
 	}
-	wgt, err := s.cfg.Canvas.Undelete(id, widgetID, canvas.You)
+	wgt, err := s.canvasWriterFor(r).Undelete(id, widgetID, canvas.You)
 	if err != nil {
 		canvasError(w, err)
 		return
@@ -341,7 +336,7 @@ func (s *api) canvasRestore(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "source_restricted", "This source is restricted to another chat.")
 		return
 	}
-	wgt, err := s.cfg.Canvas.Restore(id, widgetID, canvas.You, body.Version)
+	wgt, err := s.canvasWriterFor(r).Restore(id, widgetID, canvas.You, body.Version)
 	if err != nil {
 		canvasError(w, err)
 		return
@@ -385,6 +380,8 @@ func canvasError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalid", "Give a title and content within the limits of the widget type.")
 	case errors.Is(err, canvas.ErrSource):
 		writeError(w, http.StatusBadRequest, "source", "Choose an image or audio file from Sources.")
+	case errors.Is(err, canvas.ErrRestricted):
+		writeError(w, http.StatusForbidden, "source_restricted", "This source is restricted to another chat.")
 	case errors.Is(err, canvas.ErrConflict):
 		writeError(w, http.StatusConflict, "conflict", "The widget changed meanwhile. Reload it and try again.")
 	case errors.Is(err, canvas.ErrFull):
