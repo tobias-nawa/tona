@@ -12,6 +12,7 @@ import dev.tona.mobile.TonaAppGraph
 import dev.tona.mobile.sync.ConnectivityObserver
 import dev.tona.mobile.sync.SyncEngine
 import dev.tona.mobile.sync.SyncTransport
+import dev.tona.mobile.sync.TodoFieldPatch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,7 +76,7 @@ class TonaAppViewModel internal constructor(
         host = sessionHost,
         syncEngine = syncEngine,
         onSyncNow = sync::syncNow,
-        readPickedUri = { uri, fallbackMime -> ShareUriValidator.readPickedUri(getApplication(), uri, fallbackMime) },
+        spoolPickedUri = { uri, fallbackMime -> ShareUriValidator.spoolPickedUri(getApplication(), uri, fallbackMime) },
     )
     internal val auth = AuthCoordinator(
         host = sessionHost,
@@ -117,7 +118,8 @@ class TonaAppViewModel internal constructor(
 
     fun setThemeMode(mode: AppThemeMode) = auth.setThemeMode(mode)
 
-    fun setBiometricEnabled(enabled: Boolean) = auth.setBiometricEnabled(enabled)
+    fun setBiometricEnabled(enabled: Boolean, canAuthenticateStatus: Int? = null): Boolean =
+        auth.setBiometricEnabled(enabled, canAuthenticateStatus)
 
     fun setOfflineOverride(offline: Boolean?) = sync.setOfflineOverride(offline)
 
@@ -167,6 +169,8 @@ class TonaAppViewModel internal constructor(
     fun addTodo(title: String) = workspace.addTodo(title)
 
     fun updateTodo(updated: TodoItem) = workspace.updateTodo(updated)
+
+    fun patchTodo(id: String, patch: TodoFieldPatch) = workspace.patchTodo(id, patch)
 
     fun deleteTodo(id: String) = workspace.deleteTodo(id)
 

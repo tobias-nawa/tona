@@ -132,6 +132,9 @@ class SyncEngine(
     suspend fun patchTodo(item: TodoItem): TodoItem =
         mutateSnapshot { cur -> SyncMutations.patchTodo(cur, item, clockMs()) }
 
+    suspend fun patchTodoFields(id: String, patch: TodoFieldPatch): TodoItem? =
+        mutateSnapshot { cur -> SyncMutations.patchTodoFields(cur, id, patch, clockMs()) }
+
     suspend fun deleteTodo(id: String) =
         mutateSnapshot { cur -> SyncMutations.deleteTodo(cur, id, clockMs()) }
 
@@ -342,15 +345,16 @@ class SyncEngine(
         var firstTransient: Exception? = null
         for (item in queue) {
             if (!isCurrentGeneration(gen)) return null
-            val bytes = withContext(ioDispatcher) { store.readUploadBlob(item.relativeFile) }
-            if (bytes == null) {
+            val file = withContext(ioDispatcher) { store.resolveUploadFileForRead(item.relativeFile) }
+            if (file == null) {
                 mutateForSync(gen) { cur ->
                     cur.copy(pendingUploads = cur.pendingUploads.filterNot { it.id == item.id }) to Unit
                 } ?: return null
+                withContext(NonCancellable + ioDispatcher) { store.deleteUploadBlob(item.relativeFile) }
                 continue
             }
             try {
-                val uploaded = activeTransport.uploadDocument(item.filename, bytes)
+                val uploaded = activeTransport.uploadDocumentFile(item.filename, file)
                 val committed = mutateForSync(gen) { cur ->
                     val cached = CachedDocument.fromDocumentItem(uploaded)
                     cur.copy(
@@ -358,9 +362,7 @@ class SyncEngine(
                         documents = listOf(cached) + cur.documents.filterNot { it.id == cached.id },
                     ) to Unit
                 } ?: return null
-                if (committed == Unit) {
-                    withContext(ioDispatcher) { store.deleteUploadBlob(item.relativeFile) }
-                }
+                if (committed == Unit) withContext(NonCancellable + ioDispatcher) { store.deleteUploadBlob(item.relativeFile) }
             } catch (err: CancellationException) {
                 throw err
             } catch (err: TonaApiException) {

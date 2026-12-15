@@ -47,6 +47,7 @@ internal object ShareBatchUploader {
     ): TonaClient {
         val clientRef = AtomicReference<TonaClient?>(null)
         val expectedDeviceId = AtomicReference<String?>(session.deviceId)
+        val expectedDeviceToken = AtomicReference<String?>(session.deviceToken)
         val client = TonaClient(
             baseUrl = session.baseUrl,
             cookieHeader = session.cookieHeader,
@@ -55,20 +56,26 @@ internal object ShareBatchUploader {
             onSessionRefreshed = { auth ->
                 val self = clientRef.get()
                 if (self != null && !self.isDetached()) {
+                    val nextToken = auth.deviceToken ?: expectedDeviceToken.get()
+                    val nextId = auth.deviceId ?: expectedDeviceId.get()
                     val updated = session.copy(
                         cookieHeader = auth.cookieHeader,
-                        deviceToken = auth.deviceToken ?: session.deviceToken,
-                        deviceId = auth.deviceId ?: expectedDeviceId.get(),
+                        deviceToken = nextToken,
+                        deviceId = nextId,
+                        tokenlessLan = session.tokenlessLan && auth.cookieHeader.isBlank() && nextToken == null,
                     )
                     if (sessionStore.saveSessionIfMatching(updated, session.baseUrl, expectedDeviceId.get())) {
-                        if (auth.deviceId != null) expectedDeviceId.set(auth.deviceId)
+                        expectedDeviceId.set(nextId)
+                        expectedDeviceToken.set(nextToken)
                     }
                 }
             },
             onAuthRevoked = {
                 val self = clientRef.get()
                 if (self != null && !self.isDetached()) {
-                    val cleared = sessionStore.clearSessionIfMatching(session.baseUrl, expectedDeviceId.get())
+                    val devId = self.lastKnownDeviceId() ?: expectedDeviceId.get()
+                    val devToken = self.lastKnownDeviceToken()
+                    val cleared = sessionStore.clearSessionIfMatching(session.baseUrl, devId, expectedDeviceToken = devToken)
                     if (cleared) {
                         syncEngine.attachTransport(null)
                         runBlocking { syncEngine.clearLocalWorkspace() }
@@ -79,6 +86,7 @@ internal object ShareBatchUploader {
             },
         )
         client.stringProvider = stringProvider
+        client.sessionStore = sessionStore
         clientRef.set(client)
         return client
     }
@@ -93,6 +101,7 @@ internal object ShareBatchUploader {
             val cleared = sessionStore.clearSessionIfMatchingAsync(
                 expectedBaseUrl = expectedSession.baseUrl,
                 expectedDeviceId = expectedSession.deviceId,
+                expectedDeviceToken = expectedSession.deviceToken,
             )
             if (!cleared && sessionStore.loadSessionAsync() != null) {
                 return

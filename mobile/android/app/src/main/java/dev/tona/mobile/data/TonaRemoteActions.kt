@@ -77,6 +77,7 @@ internal object TonaRemoteActions {
     ): TonaClient {
         val clientRef = AtomicReference<TonaClient?>(null)
         val expectedDeviceId = AtomicReference<String?>(session.deviceId)
+        val expectedDeviceToken = AtomicReference<String?>(session.deviceToken)
         val client = TonaClient(
             baseUrl = session.baseUrl,
             cookieHeader = session.cookieHeader,
@@ -85,14 +86,17 @@ internal object TonaRemoteActions {
             onSessionRefreshed = { auth ->
                 val self = clientRef.get()
                 if (self != null && hooks.isClientActive(self)) {
+                    val nextToken = auth.deviceToken ?: expectedDeviceToken.get()
+                    val nextId = auth.deviceId ?: expectedDeviceId.get()
                     val updated = session.copy(
                         cookieHeader = auth.cookieHeader,
-                        deviceToken = auth.deviceToken ?: session.deviceToken,
-                        deviceId = auth.deviceId ?: expectedDeviceId.get(),
+                        deviceToken = nextToken,
+                        deviceId = nextId,
+                        tokenlessLan = session.tokenlessLan && auth.cookieHeader.isBlank() && nextToken == null,
                     )
-                    val saved = store.saveSessionIfMatching(updated, session.baseUrl, expectedDeviceId.get())
-                    if (saved) {
-                        if (auth.deviceId != null) expectedDeviceId.set(auth.deviceId)
+                    if (store.saveSessionIfMatching(updated, session.baseUrl, expectedDeviceId.get())) {
+                        expectedDeviceId.set(nextId)
+                        expectedDeviceToken.set(nextToken)
                         if (hooks.isClientActive(self)) state.update { it.copy(authRevoked = false) }
                     }
                 }
@@ -100,7 +104,9 @@ internal object TonaRemoteActions {
             onAuthRevoked = {
                 val self = clientRef.get()
                 if (self != null && hooks.isClientActive(self)) {
-                    val cleared = store.clearSessionIfMatching(session.baseUrl, expectedDeviceId.get())
+                    val devId = self.lastKnownDeviceId() ?: expectedDeviceId.get()
+                    val devToken = self.lastKnownDeviceToken()
+                    val cleared = store.clearSessionIfMatching(session.baseUrl, devId, expectedDeviceToken = devToken)
                     if (cleared) {
                         syncEngine?.attachTransport(null)
                         syncEngine?.setOfflineOverride(null)
@@ -112,6 +118,7 @@ internal object TonaRemoteActions {
             },
         )
         client.stringProvider = hooks.stringProvider
+        client.sessionStore = store
         clientRef.set(client)
         return client
     }
@@ -151,9 +158,14 @@ internal object TonaRemoteActions {
             candidate.exchangePairingToken(token)
         } else {
             if (!candidate.checkSession()) throw TonaApiException(401, config.qrHint)
-            PairingAuthResult(cookieHeader = "")
+            PairingAuthResult(
+                cookieHeader = candidate.currentCookie(),
+                deviceToken = candidate.currentDeviceToken(),
+                deviceId = candidate.currentDeviceId(),
+            )
         }
         val name = config.displayName?.ifBlank { null } ?: info.host
+        val isTokenless = token == null && auth.cookieHeader.isBlank() && auth.deviceToken == null
         val session = StoredSession(
             serverName = name,
             baseUrl = info.baseUrl,
@@ -161,6 +173,7 @@ internal object TonaRemoteActions {
             transport = info.transport,
             deviceToken = auth.deviceToken,
             deviceId = auth.deviceId,
+            tokenlessLan = isTokenless,
         )
         val hooks = ClientHooks(
             stringProvider = stringProvider,
@@ -384,22 +397,14 @@ internal object TonaRemoteActions {
     }
 
     suspend fun streamLiveMessage(
-        activeClient: TonaClient,
-        syncEngine: SyncEngine,
-        prompt: String,
-        state: MutableStateFlow<TonaUiState>,
-        streamingText: MutableStateFlow<String>,
+        activeClient: TonaClient, syncEngine: SyncEngine, prompt: String,
+        state: MutableStateFlow<TonaUiState>, streamingText: MutableStateFlow<String>,
         stringProvider: (Int) -> String = { "" },
     ) = TonaRemoteDetailActions.streamLiveMessage(activeClient, syncEngine, prompt, state, streamingText, stringProvider)
 
     suspend fun uploadOrQueueDocument(
-        activeClient: TonaClient,
-        syncEngine: SyncEngine,
-        state: MutableStateFlow<TonaUiState>,
-        filename: String,
-        mimeType: String,
-        bytes: ByteArray,
-        queuedBanner: String,
+        activeClient: TonaClient, syncEngine: SyncEngine, state: MutableStateFlow<TonaUiState>,
+        filename: String, mimeType: String, bytes: ByteArray, queuedBanner: String,
     ) = TonaRemoteDetailActions.uploadOrQueueDocument(activeClient, syncEngine, state, filename, mimeType, bytes, queuedBanner)
 
     suspend fun signOutAndClear(
@@ -409,17 +414,21 @@ internal object TonaRemoteActions {
         store: SessionStore,
         state: MutableStateFlow<TonaUiState>,
         banner: String,
-    ) {
+    ): Boolean {
+        if (revokeAll) {
+            val revoked = activeClient != null && activeClient.revokeAllSessions()
+            if (!revoked) return false
+            clearLocalSignOutState(syncEngine, store, state, banner)
+            return true
+        }
         clearLocalSignOutState(syncEngine, store, state, banner)
-        if (activeClient != null) revokeRemoteBestEffort(activeClient, revokeAll)
+        if (activeClient != null) revokeRemoteBestEffort(activeClient, revokeAll = false)
+        return true
     }
 
     internal suspend fun clearLocalSignOutState(
-        syncEngine: SyncEngine,
-        store: SessionStore,
-        state: MutableStateFlow<TonaUiState>,
-        banner: String,
-        isCurrent: () -> Boolean = { true },
+        syncEngine: SyncEngine, store: SessionStore, state: MutableStateFlow<TonaUiState>,
+        banner: String, isCurrent: () -> Boolean = { true },
     ) {
         syncEngine.setOfflineOverride(null)
         syncEngine.clearLocalWorkspace()
@@ -428,65 +437,42 @@ internal object TonaRemoteActions {
         state.update {
             if (!isCurrent()) return@update it
             TonaStateReducers.clearWorkspaceFields(it).copy(
-                isInitializing = false,
-                isBusy = false,
-                isLocked = false,
-                biometricError = null,
-                showOnboarding = true,
-                offlineDemo = false,
-                statusBanner = banner,
+                isInitializing = false, isBusy = false, isLocked = false, biometricError = null,
+                showOnboarding = true, offlineDemo = false, statusBanner = banner,
             )
         }
         if (isCurrent()) store.notifyAuthRevoked()
     }
 
     internal suspend fun revokeRemoteBestEffort(
-        activeClient: TonaClient,
-        revokeAll: Boolean,
-        timeoutMs: Long = TonaClient.SIGN_OUT_TIMEOUT_MS,
+        activeClient: TonaClient, revokeAll: Boolean, timeoutMs: Long = TonaClient.SIGN_OUT_TIMEOUT_MS,
     ) {
         withTimeoutOrNull(timeoutMs) {
-            suspendRunCatching {
-                if (revokeAll) activeClient.revokeAllSessions() else activeClient.signOut()
-            }
+            suspendRunCatching { if (revokeAll) activeClient.revokeAllSessions() else activeClient.signOut() }
         }
     }
 
     suspend fun loadDocumentDetailAndCache(
-        activeClient: TonaClient,
-        syncEngine: SyncEngine,
-        docId: String,
-        state: MutableStateFlow<TonaUiState>,
-        docPreview: MutableStateFlow<DocumentPreviewData?>? = null,
+        activeClient: TonaClient, syncEngine: SyncEngine, docId: String,
+        state: MutableStateFlow<TonaUiState>, docPreview: MutableStateFlow<DocumentPreviewData?>? = null,
     ): Boolean = TonaRemoteDetailActions.loadDocumentDetailAndCache(activeClient, syncEngine, docId, state, docPreview)
 
     suspend fun loadNoteDetailAndCache(
-        activeClient: TonaClient,
-        syncEngine: SyncEngine,
-        note: NoteItem,
-        state: MutableStateFlow<TonaUiState>,
+        activeClient: TonaClient, syncEngine: SyncEngine, note: NoteItem, state: MutableStateFlow<TonaUiState>,
     ) = TonaRemoteDetailActions.loadNoteDetailAndCache(activeClient, syncEngine, note, state)
 
     suspend fun loadNoteVersionBody(
-        activeClient: TonaClient,
-        syncEngine: SyncEngine,
-        note: NoteItem,
-        versionId: String,
+        activeClient: TonaClient, syncEngine: SyncEngine, note: NoteItem, versionId: String,
         state: MutableStateFlow<TonaUiState>,
     ) = TonaRemoteDetailActions.loadNoteVersionBody(activeClient, syncEngine, note, versionId, state)
 
     fun mergeSnapshotIntoUiState(
-        cur: TonaUiState,
-        snap: dev.tona.mobile.sync.WorkspaceSnapshot,
-        syncEngine: SyncEngine,
+        cur: TonaUiState, snap: dev.tona.mobile.sync.WorkspaceSnapshot, syncEngine: SyncEngine,
     ): TonaUiState = TonaStateReducers.mergeSnapshotIntoUiState(cur, snap, syncEngine)
 
     internal fun mergeChatsPreservingDetails(
-        existing: List<ChatThread>,
-        incoming: List<ChatThread>,
-        isStreaming: Boolean = false,
-        activeChatId: String? = null,
-        hydratedChatIds: Set<String> = emptySet(),
+        existing: List<ChatThread>, incoming: List<ChatThread>,
+        isStreaming: Boolean = false, activeChatId: String? = null, hydratedChatIds: Set<String> = emptySet(),
     ): List<ChatThread> =
         TonaStateReducers.mergeChatsPreservingDetails(existing, incoming, isStreaming, activeChatId, hydratedChatIds)
 }

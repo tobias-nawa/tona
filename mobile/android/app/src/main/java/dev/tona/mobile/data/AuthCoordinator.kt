@@ -35,6 +35,7 @@ internal class AuthCoordinator(
     private var bootstrapJob: Job? = null
     private var discoveryJob: Job? = null
     private var pairJob: Job? = null
+    private var revokeAllJob: Job? = null
     private var pendingWipeJob: Job? = null
     private val storageMutex = Mutex()
     private val sessionTransitionGen = AtomicLong(0L)
@@ -117,6 +118,8 @@ internal class AuthCoordinator(
         pairGeneration.incrementAndGet()
         pairJob?.cancel()
         pairJob = null
+        revokeAllJob?.cancel()
+        revokeAllJob = null
         host.replaceClient(null)
         host.cancelSessionJobs()
         syncEngine.attachTransport(null)
@@ -190,9 +193,15 @@ internal class AuthCoordinator(
         host.scope.launch { store.saveThemeAsync(mode) }
     }
 
-    fun setBiometricEnabled(enabled: Boolean) {
+    fun setBiometricEnabled(enabled: Boolean, canAuthenticateStatus: Int? = null): Boolean {
+        if (enabled && canAuthenticateStatus != null && !BiometricPolicy.canPrompt(canAuthenticateStatus)) {
+            val msg = host.str(R.string.biometric_unavailable_error).ifBlank { "Biometric authentication is unavailable." }
+            host.state.update { it.copy(statusBanner = msg) }
+            return false
+        }
         host.state.update { it.copy(biometricEnabled = enabled) }
         host.scope.launch { store.setBiometricEnabledAsync(enabled) }
+        return true
     }
 
     fun attachClientForTest(testClient: TonaClient?) {
@@ -206,6 +215,8 @@ internal class AuthCoordinator(
         pairGeneration.incrementAndGet()
         pairJob?.cancel()
         pairJob = null
+        revokeAllJob?.cancel()
+        revokeAllJob = null
         host.cancelSessionJobs()
         stopDiscovery()
         host.replaceClient(null)
@@ -274,6 +285,8 @@ internal class AuthCoordinator(
         pairGeneration.incrementAndGet()
         pairJob?.cancel()
         pairJob = null
+        revokeAllJob?.cancel()
+        revokeAllJob = null
         host.cancelSessionJobs()
         host.replaceClient(null)
         syncEngine.attachTransport(null)
@@ -293,6 +306,8 @@ internal class AuthCoordinator(
         val wipeToAwait = pendingWipeJob
         val transitionGen = sessionTransitionGen.incrementAndGet()
         val gen = pairGeneration.incrementAndGet()
+        revokeAllJob?.cancel()
+        revokeAllJob = null
         pairJob?.cancel()
         pairJob = host.scope.launch {
             val isActive = { pairGeneration.get() == gen && sessionTransitionGen.get() == transitionGen }
@@ -335,10 +350,42 @@ internal class AuthCoordinator(
     }
 
     fun signOut(revokeAll: Boolean = false) {
+        if (revokeAll) {
+            revokeAllDevicesAndSignOut()
+            return
+        }
+        signOutLocalDevice(banner = host.str(R.string.signed_out_banner), revokeRemote = true)
+    }
+
+    private fun revokeAllDevicesAndSignOut() {
+        val activeClient = host.client
+        if (activeClient == null) {
+            val msg = host.str(R.string.revoke_all_failed).ifBlank { host.str(R.string.error_server_unreachable) }
+            host.state.update { it.copy(errorMessage = msg, statusBanner = null) }
+            return
+        }
+        val expectedGen = sessionTransitionGen.get()
+        revokeAllJob?.cancel()
+        host.state.update { it.copy(isBusy = true, errorMessage = null, statusBanner = null) }
+        revokeAllJob = host.scope.launch {
+            val revoked = suspendRunCatching { activeClient.revokeAllSessions() }.getOrDefault(false)
+            if (sessionTransitionGen.get() != expectedGen || host.client !== activeClient) return@launch
+            if (!revoked) {
+                val msg = host.str(R.string.revoke_all_failed).ifBlank { host.str(R.string.error_server_unreachable) }
+                host.state.update { it.copy(isBusy = false, errorMessage = msg, statusBanner = null) }
+                return@launch
+            }
+            signOutLocalDevice(banner = host.str(R.string.signed_out_all_banner), revokeRemote = false)
+        }
+    }
+
+    private fun signOutLocalDevice(banner: String, revokeRemote: Boolean) {
         val myGen = sessionTransitionGen.incrementAndGet()
         pairGeneration.incrementAndGet()
         pairJob?.cancel()
         pairJob = null
+        revokeAllJob?.cancel()
+        revokeAllJob = null
         val activeClient = host.replaceClient(null)
         host.cancelSessionJobs()
         syncEngine.attachTransport(null)
@@ -355,7 +402,6 @@ internal class AuthCoordinator(
                 errorMessage = null,
             )
         }
-        val banner = host.str(if (revokeAll) R.string.signed_out_all_banner else R.string.signed_out_banner)
         val previousWipe = pendingWipeJob
         pendingWipeJob = host.scope.launch {
             previousWipe?.join()
@@ -372,9 +418,9 @@ internal class AuthCoordinator(
                 startDiscovery()
             }
         }
-        if (activeClient != null) {
+        if (revokeRemote && activeClient != null) {
             host.scope.launch {
-                TonaRemoteActions.revokeRemoteBestEffort(activeClient, revokeAll)
+                TonaRemoteActions.revokeRemoteBestEffort(activeClient, revokeAll = false)
             }
         }
     }

@@ -45,6 +45,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
@@ -121,7 +122,11 @@ fun TonaAppRoot(
             return@TonaAppTheme
         }
         if (state.isLocked) {
-            BiometricLockScreen(errorText = state.biometricError, onUnlock = onRequestBiometricUnlock)
+            BiometricLockScreen(
+                errorText = state.biometricError,
+                onUnlock = onRequestBiometricUnlock,
+                onSignOut = { viewModel.signOut(false) },
+            )
             return@TonaAppTheme
         }
         AppContentRouter(
@@ -403,7 +408,11 @@ private fun TonaNavRail(activeTab: MainTab, onSelectTab: (MainTab) -> Unit) {
 }
 
 @Composable
-private fun BiometricLockScreen(errorText: String?, onUnlock: () -> Unit) {
+private fun BiometricLockScreen(
+    errorText: String?,
+    onUnlock: () -> Unit,
+    onSignOut: () -> Unit = {},
+) {
     val colors = TonaTheme.colors
     LaunchedEffect(Unit) { onUnlock() }
     Column(
@@ -435,6 +444,15 @@ private fun BiometricLockScreen(errorText: String?, onUnlock: () -> Unit) {
             colors = ButtonDefaults.buttonColors(containerColor = colors.cta, contentColor = colors.ctaInk),
         ) {
             Text(text = stringResource(R.string.biometric_unlock_cta))
+        }
+        if (errorText != null) {
+            Spacer(Modifier.height(8.dp))
+            TextButton(
+                onClick = onSignOut,
+                modifier = Modifier.testTag(TestTags.BIOMETRIC_LOCK_SIGN_OUT),
+            ) {
+                Text(text = stringResource(R.string.sign_out_disconnect), color = colors.danger)
+            }
         }
     }
 }

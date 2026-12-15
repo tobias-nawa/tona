@@ -168,6 +168,7 @@
     <string name="sign_out_all_devices">Alle Geräte abmelden</string>
     <string name="signed_out_banner">Abgemeldet</string>
     <string name="signed_out_all_banner">Alle Geräte abgemeldet</string>
+    <string name="revoke_all_failed">Alle Geräte konnten nicht abgemeldet werden. Prüfe deine Verbindung und versuche es erneut.</string>
     <string name="paired_banner">Gekoppelt mit %1$s (%2$s)</string>
     <string name="settings_preferences">Präferenzen</string>
     <string name="language">Sprache</string>

@@ -148,9 +148,14 @@ class OfflineWorkspaceStore(
         targetInfo.first
     }
 
-    fun readUploadBlob(relativeFile: String): ByteArray? = synchronized(lock) {
+    fun resolveUploadFileForRead(relativeFile: String): File? = synchronized(lock) {
         val target = resolveUploadFile(relativeFile) ?: return null
         if (!target.isFile) return null
+        target
+    }
+
+    fun readUploadBlob(relativeFile: String): ByteArray? = synchronized(lock) {
+        val target = resolveUploadFileForRead(relativeFile) ?: return null
         return runCatching { target.readBytes() }.getOrNull()
     }
 

@@ -25,6 +25,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal class LocalScopeExcludedException(val entityId: String) : Exception("Excluded local-scope entity")
@@ -146,7 +147,53 @@ internal fun extractSessionCookieHeader(resp: Response): String {
     val pairs = resp.headers("Set-Cookie")
         .map { it.substringBefore(';').trim() }
         .filter { it.isNotEmpty() }
-    return pairs.firstOrNull { it.startsWith("tona_app_") } ?: pairs.firstOrNull().orEmpty()
+    return pairs.firstOrNull { it.startsWith("tona_app_") }
+        ?: pairs.firstOrNull { it.startsWith("tona_session") }
+        ?: ""
+}
+
+internal fun isJsonContentType(contentType: String?): Boolean {
+    val mediaType = contentType?.substringBefore(';')?.trim()?.lowercase(Locale.US).orEmpty()
+    return mediaType == "application/json" || mediaType.endsWith("+json")
+}
+
+internal fun parseStrictJsonObject(raw: String): JsonObject? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    return runCatching { TonaJsonMappers.json.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
+}
+
+internal fun isValidSessionProbeResponse(resp: Response, rawBody: String): Boolean {
+    if (!resp.isSuccessful) return false
+    val contentType = resp.header("Content-Type")
+    if (!contentType.isNullOrBlank() && !isJsonContentType(contentType)) return false
+    if (resp.code == 204) return rawBody.isBlank()
+    return parseStrictJsonObject(rawBody) != null
+}
+
+internal fun parseValidatedAuthPayload(
+    resp: Response,
+    stringProvider: (Int) -> String,
+): Triple<String, String?, String?> {
+    ensureHttpSuccess(resp)
+    val contentType = resp.header("Content-Type")
+    if (!contentType.isNullOrBlank() && !isJsonContentType(contentType)) {
+        throw localizedApiError(resp.code, R.string.error_api_missing_session_token, stringProvider)
+    }
+    val rawBody = resp.body?.string().orEmpty()
+    val obj = if (rawBody.isBlank()) {
+        JsonObject(emptyMap())
+    } else {
+        parseStrictJsonObject(rawBody)
+            ?: throw localizedApiError(resp.code, R.string.error_api_missing_session_token, stringProvider)
+    }
+    val cookiePair = extractSessionCookieHeader(resp)
+    val devToken = (obj["device_token"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+    val devId = (obj["device_id"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+    if (cookiePair.isEmpty() && devToken == null) {
+        throw localizedApiError(resp.code, R.string.error_api_missing_session_token, stringProvider)
+    }
+    return Triple(cookiePair, devToken, devId)
 }
 
 internal fun ensureHttpSuccess(resp: Response) {

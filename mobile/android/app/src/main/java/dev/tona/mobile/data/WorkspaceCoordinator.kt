@@ -5,14 +5,18 @@ package dev.tona.mobile.data
 
 import android.net.Uri
 import dev.tona.mobile.R
+import dev.tona.mobile.sync.PendingUpload
 import dev.tona.mobile.sync.SyncEngine
+import dev.tona.mobile.sync.TodoFieldPatch
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * Coordinates workspace feature actions (chat streaming, model selection, calculator widgets,
@@ -23,7 +27,7 @@ internal class WorkspaceCoordinator(
     private val syncEngine: SyncEngine,
     private val onSyncNow: () -> Unit,
     private val searchDebounceMs: Long = TonaAppViewModel.SEARCH_DEBOUNCE_MS,
-    private val readPickedUri: (Uri, String) -> PickedAttachment? = { _, _ -> null },
+    private val spoolPickedUri: (Uri, String) -> PickedFileAttachment? = { _, _ -> null },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private var streamJob: Job? = null
@@ -130,6 +134,11 @@ internal class WorkspaceCoordinator(
         launchTodoMutation { syncEngine.patchTodo(updated) }
     }
 
+    fun patchTodo(id: String, patch: TodoFieldPatch) {
+        if (isSessionWriteBlocked() || host.state.value.todos.none { it.id == id }) return
+        launchTodoMutation { syncEngine.patchTodoFields(id, patch) }
+    }
+
     fun deleteTodo(id: String) {
         if (isSessionWriteBlocked() || host.state.value.todos.none { it.id == id }) return
         host.launchSession {
@@ -171,36 +180,34 @@ internal class WorkspaceCoordinator(
         }
     }
 
+    private suspend fun commitOfflineUpload(syncGen: Long, enqueue: suspend () -> PendingUpload?) {
+        if (isSessionWriteBlocked()) return
+        val result = suspendRunCatching { enqueue() }
+        val err = result.exceptionOrNull()
+        if (err != null) {
+            if (!isSessionWriteBlocked() && syncEngine.currentTransportGeneration() == syncGen) {
+                val msg = err.message?.takeIf(String::isNotBlank)
+                    ?: host.str(R.string.share_upload_failed).ifBlank { "Upload failed." }
+                host.state.update { it.copy(errorMessage = msg, statusBanner = null) }
+            }
+            return
+        }
+        val queued = result.getOrNull() ?: return
+        if (isSessionWriteBlocked() || queued.id.isBlank()) return
+        host.state.update {
+            it.copy(
+                pendingUploads = syncEngine.snapshot.value.pendingUploads,
+                activeTab = MainTab.DOCS,
+                statusBanner = host.str(R.string.upload_queued_badge),
+            )
+        }
+    }
+
     private fun queueOfflineUpload(filename: String, mimeType: String, bytes: ByteArray) {
         val syncGen = syncEngine.currentTransportGeneration()
         host.launchSession {
-            if (isSessionWriteBlocked()) return@launchSession
-            val result = suspendRunCatching {
-                syncEngine.queueUpload(
-                    filename,
-                    mimeType,
-                    bytes,
-                    suggestedFolder = "Inbox",
-                    expectedGeneration = syncGen,
-                )
-            }
-            val err = result.exceptionOrNull()
-            if (err != null) {
-                if (!isSessionWriteBlocked() && syncEngine.currentTransportGeneration() == syncGen) {
-                    val msg = err.message?.takeIf(String::isNotBlank)
-                        ?: host.str(R.string.share_upload_failed).ifBlank { "Upload failed." }
-                    host.state.update { it.copy(errorMessage = msg, statusBanner = null) }
-                }
-                return@launchSession
-            }
-            val queued = result.getOrNull() ?: return@launchSession
-            if (isSessionWriteBlocked() || queued.id.isBlank()) return@launchSession
-            host.state.update {
-                it.copy(
-                    pendingUploads = syncEngine.snapshot.value.pendingUploads,
-                    activeTab = MainTab.DOCS,
-                    statusBanner = host.str(R.string.upload_queued_badge),
-                )
+            commitOfflineUpload(syncGen) {
+                syncEngine.queueUpload(filename, mimeType, bytes, suggestedFolder = "Inbox", expectedGeneration = syncGen)
             }
         }
     }
@@ -209,17 +216,61 @@ internal class WorkspaceCoordinator(
         if (isSessionWriteBlocked()) return
         val sessionGen = host.sessionGeneration
         host.launchSession {
-            val picked = withContext(ioDispatcher) { readPickedUri(uri, fallbackMime) }
-            if (!host.isCurrentSession(sessionGen) || isSessionWriteBlocked()) return@launchSession
-            if (host.state.value.isLocked) {
-                host.state.first { !it.isLocked || it.showOnboarding || it.authRevoked }
+            val picked = withContext(ioDispatcher) { spoolPickedUri(uri, fallbackMime) }
+            if (picked == null) {
+                if (host.isCurrentSession(sessionGen) && !isSessionWriteBlocked()) {
+                    host.state.update { it.copy(statusBanner = host.str(R.string.attach_file_too_large)) }
+                }
+                return@launchSession
             }
-            if (!host.isCurrentSession(sessionGen) || isSessionWriteBlocked()) return@launchSession
-            if (picked != null) {
-                uploadCapturedDocument(picked.filename, picked.bytes, picked.mimeType)
-            } else {
-                host.state.update { it.copy(statusBanner = host.str(R.string.attach_file_too_large)) }
+            try {
+                if (!host.isCurrentSession(sessionGen) || isSessionWriteBlocked()) return@launchSession
+                if (host.state.value.isLocked) {
+                    host.state.first { !it.isLocked || it.showOnboarding || it.authRevoked }
+                }
+                if (!host.isCurrentSession(sessionGen) || isSessionWriteBlocked()) return@launchSession
+                uploadSpooledDocumentFile(picked.filename, picked.tempFile, picked.mimeType)
+            } finally {
+                withContext(NonCancellable + ioDispatcher) { runCatching { picked.tempFile.delete() } }
             }
+        }
+    }
+
+    private suspend fun uploadSpooledDocumentFile(filename: String, file: File, mimeType: String) {
+        val syncGen = syncEngine.currentTransportGeneration()
+        if (host.state.value.offlineDemo) {
+            if (!syncEngine.isOnline()) {
+                commitOfflineUpload(syncGen) {
+                    syncEngine.queueUploadFile(filename, mimeType, file, suggestedFolder = "Inbox", expectedGeneration = syncGen)
+                }
+                return
+            }
+            addDemoScannedDocument(filename)
+            return
+        }
+        val activeClient = host.client
+        if (!syncEngine.isOnline()) {
+            if (activeClient == null && !syncEngine.hasTransport()) return
+            commitOfflineUpload(syncGen) {
+                syncEngine.queueUploadFile(filename, mimeType, file, suggestedFolder = "Inbox", expectedGeneration = syncGen)
+            }
+            return
+        }
+        if (activeClient == null) return
+        TonaRemoteDetailActions.uploadOrQueueDocumentFile(
+            activeClient, syncEngine, host.state, filename, mimeType, file, host.str(R.string.upload_queued_badge),
+        )
+    }
+
+    private fun addDemoScannedDocument(filename: String) {
+        val base = DemoRepository.demoScannedDocument(System.currentTimeMillis().toString())
+        val added = if (filename.isNotBlank()) base.copy(title = filename, filename = filename) else base
+        host.state.update {
+            it.copy(
+                documents = listOf(added) + it.documents,
+                activeTab = MainTab.DOCS,
+                selectedDocFolder = added.folder,
+            )
         }
     }
 
@@ -230,15 +281,7 @@ internal class WorkspaceCoordinator(
                 queueOfflineUpload(filename, mimeType, bytes)
                 return
             }
-            val base = DemoRepository.demoScannedDocument(System.currentTimeMillis().toString())
-            val added = if (filename.isNotBlank()) base.copy(title = filename, filename = filename) else base
-            host.state.update {
-                it.copy(
-                    documents = listOf(added) + it.documents,
-                    activeTab = MainTab.DOCS,
-                    selectedDocFolder = added.folder,
-                )
-            }
+            addDemoScannedDocument(filename)
             return
         }
         val activeClient = host.client

@@ -59,7 +59,21 @@ internal class NavigationCoordinator(
                 if (!host.isCurrentSession(gen, activeClient)) return@onSuccess
                 syncEngine.upsertCachedChat(full, expectedGeneration = syncGen)
                 host.state.update { cur ->
-                    if (!host.isCurrentSession(gen, activeClient)) cur else cur.copy(chats = cur.chats.map { if (it.id == full.id) full else it })
+                    if (!host.isCurrentSession(gen, activeClient)) {
+                        cur
+                    } else {
+                        cur.copy(
+                            chats = cur.chats.map { existing ->
+                                if (existing.id != full.id) {
+                                    existing
+                                } else if (full.widgetsLoadFailed) {
+                                    full.copy(widgets = existing.widgets, widgetsLoadFailed = false)
+                                } else {
+                                    full
+                                }
+                            },
+                        )
+                    }
                 }
             }.onFailure { err ->
                 if (isEntityEvictionError(err) && host.isCurrentSession(gen, activeClient)) {

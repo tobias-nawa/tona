@@ -4,10 +4,12 @@
 package dev.tona.mobile.data
 
 import dev.tona.mobile.R
+import dev.tona.mobile.sync.PendingUpload
 import dev.tona.mobile.sync.SyncEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -64,7 +66,23 @@ internal object TonaRemoteDetailActions {
             val synced = syncedResult.getOrNull()
             if (synced != null) {
                 syncEngine.upsertCachedChat(synced, expectedGeneration = syncGen)
-                state.update { cur -> if (!isCurrent()) cur else cur.copy(chats = cur.chats.map { if (it.id == synced.id) synced else it }) }
+                state.update { cur ->
+                    if (!isCurrent()) {
+                        cur
+                    } else {
+                        cur.copy(
+                            chats = cur.chats.map { existing ->
+                                if (existing.id != synced.id) {
+                                    existing
+                                } else if (synced.widgetsLoadFailed) {
+                                    synced.copy(widgets = existing.widgets, widgetsLoadFailed = false)
+                                } else {
+                                    synced
+                                }
+                            },
+                        )
+                    }
+                }
             } else {
                 state.value.chats.firstOrNull { it.id == chatId }?.let { syncEngine.upsertCachedChat(it, expectedGeneration = syncGen) }
             }
@@ -129,13 +147,50 @@ internal object TonaRemoteDetailActions {
         mimeType: String,
         bytes: ByteArray,
         queuedBanner: String,
+    ) = uploadOrQueueDocumentWith(
+        activeClient = activeClient,
+        syncEngine = syncEngine,
+        state = state,
+        queuedBanner = queuedBanner,
+        upload = { activeClient.uploadDocument(filename, bytes) },
+        queue = { syncGen ->
+            syncEngine.queueUpload(filename, mimeType, bytes, suggestedFolder = "Inbox", expectedGeneration = syncGen)
+        },
+    )
+
+    suspend fun uploadOrQueueDocumentFile(
+        activeClient: TonaClient,
+        syncEngine: SyncEngine,
+        state: MutableStateFlow<TonaUiState>,
+        filename: String,
+        mimeType: String,
+        file: File,
+        queuedBanner: String,
+    ) = uploadOrQueueDocumentWith(
+        activeClient = activeClient,
+        syncEngine = syncEngine,
+        state = state,
+        queuedBanner = queuedBanner,
+        upload = { activeClient.uploadDocumentFile(filename, file) },
+        queue = { syncGen ->
+            syncEngine.queueUploadFile(filename, mimeType, file, suggestedFolder = "Inbox", expectedGeneration = syncGen)
+        },
+    )
+
+    private suspend fun uploadOrQueueDocumentWith(
+        activeClient: TonaClient,
+        syncEngine: SyncEngine,
+        state: MutableStateFlow<TonaUiState>,
+        queuedBanner: String,
+        upload: suspend () -> DocumentItem,
+        queue: suspend (Long) -> PendingUpload?,
     ) {
         val syncGen = syncEngine.currentTransportGeneration()
         fun isCurrent(): Boolean = isCurrentSession(activeClient, syncEngine, state, syncGen)
         if (!isCurrent()) return
         state.update { it.copy(isBusy = true) }
         try {
-            suspendRunCatching { activeClient.uploadDocument(filename, bytes) }.onSuccess { doc ->
+            suspendRunCatching { upload() }.onSuccess { doc ->
                 if (!isCurrent()) return@onSuccess
                 syncEngine.updateCachedDocument(doc, expectedGeneration = syncGen)
                 state.update {
@@ -155,15 +210,7 @@ internal object TonaRemoteDetailActions {
                     }
                     return@onFailure
                 }
-                val queuedResult = suspendRunCatching {
-                    syncEngine.queueUpload(
-                        filename,
-                        mimeType,
-                        bytes,
-                        suggestedFolder = "Inbox",
-                        expectedGeneration = syncGen,
-                    )
-                }
+                val queuedResult = suspendRunCatching { queue(syncGen) }
                 val queueErr = queuedResult.exceptionOrNull()
                 if (queueErr != null) {
                     if (isCurrent()) {
