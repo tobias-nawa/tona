@@ -68,6 +68,7 @@ export function scopeActionButton(initialScope, onToggle) {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "msg-act msg-act-scope";
+  btn.dataset.desktopOnly = ""; // PATCH .../scope is desktop-only
   const label = document.createElement("span");
   label.className = "msg-act-label";
   btn.append(lockIcon(locked, "ic ic-sm"), label);
@@ -95,6 +96,7 @@ export function attachScopeButton(initialScope, onToggle) {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "attach-scope";
+  btn.dataset.desktopOnly = "";
   const label = document.createElement("span");
   label.className = "attach-chip-badge";
   btn.append(lockIcon(locked, "ic ic-xs"), label);

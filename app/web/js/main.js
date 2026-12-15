@@ -287,7 +287,7 @@ function wireBusEvents() {
   router.on("engine:refresh", () => !pairedDevice && engine.refresh());
   router.on("engine:ready", () => {
     if (view.noticeKind === "engine") view.notice("");
-    if (!pairedDevice) models.refresh();
+    models.refresh();
   });
   router.on("engine:streaming", (on) => engine.setStreaming(on));
   router.on("chat:updated", (meta) => {
@@ -449,6 +449,8 @@ async function start() {
     api.devicesInfo().catch(() => null),
   ]);
   pairedDevice = Boolean(devInfo?.paired_device);
+  // CSS hides every [data-desktop-only] control for a paired device; those controls call desktop-only routes (403).
+  if (pairedDevice) document.documentElement.dataset.paired = "true";
   registerRoutes();
   wireBusEvents();
   wireNavigationChrome();
@@ -484,6 +486,8 @@ async function start() {
     });
     scheduled.start();
     updateBanner.check();
+  } else {
+    models.refresh();
   }
   todos.refreshCount();
 }

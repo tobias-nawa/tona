@@ -177,6 +177,10 @@ export function createClockFireTrigger(widget, cl, handlers) {
     try {
       const res = await handlers.onFire(widget);
       ok = res !== false;
+      // A refused or missing route never succeeds on retry; stop instead of repeating until the attempt cap.
+      if (res === "permanent") {
+        state.attempts = FIRE_MAX_ATTEMPTS;
+      }
     } catch {
       ok = false;
     } finally {
