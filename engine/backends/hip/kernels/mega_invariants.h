@@ -165,6 +165,23 @@ inline int prefill_moe_batch_limit(int max_batch, size_t w16_bytes, size_t slot_
     return static_cast<int>(std::min<size_t>({static_cast<size_t>(max_batch), w16_cap, staging_slots}));
 }
 
+// Prefill w16 scratch capacity in FP16 elements: holds 3 * kMegaPrefillEb * expert_ff * d for MoE expert staging,
+// and at least max(max_in, d) elements so every dense projection and the LM head fit at least one full row without
+// overflowing w16 or collapsing slice height to zero.
+inline constexpr size_t prefill_w16_elems(size_t expert_ff, size_t d, size_t max_in) {
+    const size_t expert_elems = size_t{3} * static_cast<size_t>(kMegaPrefillEb) * expert_ff * d;
+    const size_t min_row = max_in > d ? max_in : d;
+    return expert_elems > min_row ? expert_elems : min_row;
+}
+
+// Maximum rows of width `in` that fit in `cap_elems`, aligned down to 128 when at least 128 rows fit.
+// Returns 0 when in == 0 or even a single row exceeds cap_elems; otherwise returns per in [1, cap_elems / in].
+inline constexpr size_t prefill_slice_rows(size_t cap_elems, size_t in) {
+    if (in == 0u) return 0u;
+    const size_t q = cap_elems / in;
+    return q >= 128u ? (q / 128u) * 128u : q;
+}
+
 // Per-pass mailbox sequence stride: power of 2 >= max(64, n_layer + 4) so layer handshakes [1..n_layer], bypass done
 // (n_layer + 1), yield (stride - 2), and abort (stride - 1) never collide across passes or wrap onto 0.
 TONA_MEGA_HD constexpr uint32_t mega_pass_seq_stride(uint32_t n_layer) {

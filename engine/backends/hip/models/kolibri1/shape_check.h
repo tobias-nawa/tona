@@ -28,10 +28,12 @@ inline bool kolibri1_attn_moe_ok(const Kolibri1Hparams& h, uint32_t max_experts)
     return exp_slots <= static_cast<uint64_t>(kMegaUmax) && max_experts <= static_cast<uint32_t>(MEGA_MAX_EXPERTS_WIDE);
 }
 
-// Sparse indexer and sliding-window bounds: pool_block >= 2 guarantees n_blk = n / pool_block + 1 <= max_ctx so
-// Stage-1 block scoring fits in the max_ctx-strided score row without writing sc[max_ctx] out of bounds.
+// Sparse indexer and sliding-window bounds: pool_block in [2, INT32_MAX - BMAX] keeps raw_k0 ring size
+// (pool_block + BMAX) in int32 and guarantees n_blk = n / pool_block + 1 <= max_ctx so Stage-1 block scoring fits
+// in the max_ctx-strided score row without writing sc[max_ctx] out of bounds.
 inline bool kolibri1_indexer_ok(const Kolibri1Hparams& h) {
-    if (h.pool_block < 2 || h.pool_blocks == 0) return false;
+    if (h.pool_block < 2 || h.pool_block > static_cast<uint32_t>(INT32_MAX - backend::BMAX)) return false;
+    if (h.pool_blocks == 0 || h.index_topk == 0) return false;
     const uint64_t pool_keys = static_cast<uint64_t>(h.pool_blocks) * static_cast<uint64_t>(h.pool_block);
     if (pool_keys > static_cast<uint64_t>(INT32_MAX)) return false;
     if (h.window == 0 || h.window > static_cast<uint32_t>(INT32_MAX - backend::BMAX)) return false;

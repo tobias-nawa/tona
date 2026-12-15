@@ -127,7 +127,7 @@ void PrefillRun::gemmq_fp8(const PfW& w, const _Float16* x, int ldx, float* y, i
         static const bool stats = tona::env::flag("TONA_PF_FP8_STATS");
         if (stats) fp8_stats(w, {x, ldx, rows_t, B.x8, B.sx, st});
     }
-    const int64_t per8 = std::max<int64_t>(1, (int64_t)(2 * B.w16_elems / w.in) / 128 * 128);
+    const int64_t per8 = pf_slice_rows_checked(2 * B.w16_elems, w.in);
     uint8_t* w8 = reinterpret_cast<uint8_t*>(B.w16);
     for (int64_t r0 = 0; r0 < w.rows; r0 += per8) {
         const int64_t rs = std::min(per8, w.rows - r0);
@@ -144,7 +144,7 @@ void PrefillRun::gemmq_fp8(const PfW& w, const _Float16* x, int ldx, float* y, i
 
 void PrefillRun::gemmq_fp8_prequant(const PfW& w, float* y, int ldy, int rows_t) {
     const int64_t rb = row_bytes_of(w.type, w.in);
-    const int64_t per8 = std::max<int64_t>(1, (int64_t)(2 * B.w16_elems / w.in) / 128 * 128);
+    const int64_t per8 = pf_slice_rows_checked(2 * B.w16_elems, w.in);
     uint8_t* w8 = reinterpret_cast<uint8_t*>(B.w16);
     for (int64_t r0 = 0; r0 < w.rows; r0 += per8) {
         const int64_t rs = std::min(per8, w.rows - r0);
@@ -185,7 +185,7 @@ void PrefillRun::gemmq_out(const PfW& w, const _Float16* x, int ldx, float* y, i
 
 void PrefillRun::gemmq_f16(const PfW& w, const _Float16* x, int ldx, float* y, int ldy, int rows_t) {
     const int64_t rb = row_bytes_of(w.type, w.in);
-    const int64_t per = std::max<int64_t>(1, (int64_t)(B.w16_elems / w.in) / 128 * 128);
+    const int64_t per = pf_slice_rows_checked(B.w16_elems, w.in);
     for (int64_t r0 = 0; r0 < w.rows; r0 += per) {
         const int64_t rs = std::min(per, w.rows - r0);
         bool fill = true;
