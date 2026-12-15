@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Tests for backend instruction-file reclaim and CMake build-script checks in codeowners.py."""
 
+import re
 from pathlib import Path
 
 import agent_config
@@ -136,3 +137,30 @@ def test_protected_ci_install_and_service_scripts_are_owned_and_classified():
         assert rule_line in REAL
         problems = codeowners.check(REAL.replace(rule_line, ""), [])
         assert any(f"{expected_path}: owned by nobody" in p for p in problems)
+
+
+def test_pre_commit_codeowners_hook_matches_cmake_files():
+    cfg = (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    raw_regex = codeowners._extract_hook_files_regex(cfg, "codeowners")
+    assert raw_regex is not None
+    hook_re = re.compile(raw_regex)
+
+    for path in (
+        "CMakeLists.txt",
+        "engine/CMakeLists.txt",
+        "installer/CMakeLists.txt",
+        "engine/gguf/module.cmake",
+        "sub/CMAKELISTS.TXT",
+        "sub/EXAMPLE.CMAKE",
+    ):
+        assert hook_re.search(path), f"codeowners files regex missed {path}"
+
+    for unrelated in ("engine/core/backend.cpp", "engine/CMakeLists.txt.bak", "engine/foo_CMakeLists.txt"):
+        assert not hook_re.search(unrelated), f"codeowners files regex unexpectedly matched {unrelated}"
+
+    assert codeowners.check_pre_commit_sync(cfg) == []
+    drifted = cfg.replace(r"|(^|/)(?i:CMakeLists\.txt|[^/]+\.cmake)$", "")
+    assert drifted != cfg
+    probs = codeowners.check_pre_commit_sync(drifted)
+    assert any("engine/CMakeLists.txt" in p for p in probs)
+    assert any("engine/gguf/module.cmake" in p for p in probs)

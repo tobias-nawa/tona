@@ -205,6 +205,12 @@ def codeowners_sample_paths() -> list[str]:
         "app/uitest/browser.lock.toml",
         "sub/example.lock.toml",
         "toolchain/models.toml",
+        "CMakeLists.txt",
+        "engine/CMakeLists.txt",
+        "installer/CMakeLists.txt",
+        "engine/gguf/module.cmake",
+        "sub/CMAKELISTS.TXT",
+        "sub/EXAMPLE.CMAKE",
     ]
     for name in sorted(GUARDED_NAMES_LOWER):
         paths.extend([name, f"sub/{name}", f"sub/{name.upper()}"])

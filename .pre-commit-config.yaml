@@ -128,7 +128,7 @@ repos:
         language: python
         entry: python tools/gates/codeowners.py
         pass_filenames: false
-        files: ^\.github/|^\.pre-commit-config\.yaml$|^(?i:app/uitest/setup_browser\.py)$|(^|/)(?i:(?:agents(?:\.override)?|claude(?:\.local)?|gemini|skill)\.md|\.?justfile|\.?mcp\.json|\.envrc|\.devcontainer\.json|\.(?:cursorrules|windsurfrules|clinerules|aider[^/]*)|\.clang-tidy|[._]clang-format|\.?ruff\.toml|pyproject\.toml|\.?pytest\.(?:toml|ini)|\.coveragerc(?:\.toml)?|setup\.cfg|tox\.ini|\.gitleaks(?:\.toml|ignore)|\.?zizmor\.ya?ml|\.shellcheckrc|go\.work(\.sum)?|conftest\.py|[^/]*requirements[^/]*\.txt|[^/]*\.lock(?:\.toml)?)$|(^|/)(?i:\.(?:claude|agents|cursor|windsurf|codex|gemini|continue|roo|clinerules|junie|opencode|zed|vscode|idea|devcontainer|husky|githooks))/|^(tools/gates|tools/agent_files|toolchain|mobile/android/(gradle|buildSrc))/
+        files: ^\.github/|^\.pre-commit-config\.yaml$|^(?i:app/uitest/setup_browser\.py)$|(^|/)(?i:(?:agents(?:\.override)?|claude(?:\.local)?|gemini|skill)\.md|\.?justfile|\.?mcp\.json|\.envrc|\.devcontainer\.json|\.(?:cursorrules|windsurfrules|clinerules|aider[^/]*)|\.clang-tidy|[._]clang-format|\.?ruff\.toml|pyproject\.toml|\.?pytest\.(?:toml|ini)|\.coveragerc(?:\.toml)?|setup\.cfg|tox\.ini|\.gitleaks(?:\.toml|ignore)|\.?zizmor\.ya?ml|\.shellcheckrc|go\.work(\.sum)?|conftest\.py|[^/]*requirements[^/]*\.txt|[^/]*\.lock(?:\.toml)?)$|(^|/)(?i:\.(?:claude|agents|cursor|windsurf|codex|gemini|continue|roo|clinerules|junie|opencode|zed|vscode|idea|devcontainer|husky|githooks))/|^(tools/gates|tools/agent_files|toolchain|mobile/android/(gradle|buildSrc))/|(^|/)(?i:CMakeLists\.txt|[^/]+\.cmake)$
 
       # Trailer rules of AGENTS.md at commit time; CI checks every commit of a pull request again (check.yml, job commits).
       - id: commit-trailers
@@ -202,7 +202,7 @@ repos:
         language: python
         entry: python tools/gates/mobile_i18n.py
         pass_filenames: false
-        files: ^mobile/(ios/(.*\.strings|Sources/.*\.swift)|android/(app/src/main/java/.*\.kt|.*/values(-[^/]+)?/strings\.xml))$
+        files: ^mobile/(ios/(.*\.strings|Sources/.*\.(swift|plist|xcprivacy))|android/(app/src/main/java/.*\.kt|.*/values(-[^/]+)?/strings\.xml))$
 
       - id: webui-safety
         name: WebUI DOM XSS sinks and unlocalized English UI literals
