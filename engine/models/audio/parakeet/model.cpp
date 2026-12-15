@@ -25,26 +25,10 @@ int get_int_or(const Gguf& g, const std::string& key, int fallback) {
     return get_checked_int_or(g, kTag, key, fallback);
 }
 
-float get_float_or(const Gguf& g, const std::string& key, float fallback) {
-    auto it = g.kv().find(key);
-    if (it == g.kv().end()) return fallback;
-    if (const auto* d = std::get_if<double>(&it->second.v)) return static_cast<float>(*d);
-    if (const auto* u = std::get_if<uint64_t>(&it->second.v)) return static_cast<float>(*u);
-    if (const auto* i = std::get_if<int64_t>(&it->second.v)) return static_cast<float>(*i);
-    return fallback;
-}
-
 bool get_bool_or(const Gguf& g, const std::string& key, bool fallback) {
     auto it = g.kv().find(key);
     if (it == g.kv().end()) return fallback;
     if (const auto* b = std::get_if<bool>(&it->second.v)) return *b;
-    return fallback;
-}
-
-std::string get_str_or(const Gguf& g, const std::string& key, const std::string& fallback) {
-    auto it = g.kv().find(key);
-    if (it == g.kv().end()) return fallback;
-    if (const auto* s = std::get_if<std::string>(&it->second.v)) return *s;
     return fallback;
 }
 
@@ -75,10 +59,6 @@ const TensorInfo* req_pw(const Gguf& g, const std::string& name, uint64_t in_d, 
     return req_pointwise_linear(g, kTag, name, in_d, out_d);
 }
 
-bool all_positive(std::initializer_list<int> vals) {
-    return std::all_of(vals.begin(), vals.end(), [](int v) { return v > 0; });
-}
-
 bool valid_segment_duration_s(float seconds, int sample_rate, bool require_positive) {
     if (!std::isfinite(seconds)) return false;
     // Cap at INT_MAX samples (~37.3 h at 16 kHz) so size_t sample counts and int frame counts cannot overflow.
@@ -90,7 +70,10 @@ bool valid_segment_duration_s(float seconds, int sample_rate, bool require_posit
 }
 
 bool valid_segmenter_hparams(const ParakeetHparams& hp) {
-    if (!valid_segment_duration_s(hp.max_segment_s, hp.sample_rate, true) ||
+    if (!is_finite_in(hp.vad_threshold, 0.0f, 1.0f) ||
+        !valid_segment_duration_s(hp.vad_min_speech_s, hp.sample_rate, false) ||
+        !valid_segment_duration_s(hp.vad_min_gap_s, hp.sample_rate, false) ||
+        !valid_segment_duration_s(hp.max_segment_s, hp.sample_rate, true) ||
         !valid_segment_duration_s(hp.scan_block_s, hp.sample_rate, true) ||
         !valid_segment_duration_s(hp.min_segment_s, hp.sample_rate, false) ||
         !valid_segment_duration_s(hp.min_pause_s, hp.sample_rate, false)) {
@@ -99,8 +82,21 @@ bool valid_segmenter_hparams(const ParakeetHparams& hp) {
     return !hp.has_vad || (all_positive({hp.vad_hidden, hp.vad_ctx_kernel}) && (hp.vad_ctx_kernel & 1) == 1);
 }
 
+void validate_decoder_hparams(const ParakeetHparams& hp) {
+    // NeMo TDT max_symbols per frame defaults to 10; cap at 4096 to bound decode loop iterations.
+    constexpr int kMaxTdtSymbols = 4096;
+    if (!all_positive({hp.pred_hidden, hp.pred_layers, hp.pred_vocab, hp.joint_hidden, hp.max_symbols}) ||
+        hp.max_symbols > kMaxTdtSymbols || hp.blank_id < 0 || hp.blank_id >= hp.pred_vocab) {
+        throw std::runtime_error("parakeet: invalid predictor / joint hyperparameters");
+    }
+    if (hp.num_extra_outputs < 0 || hp.durations.size() > static_cast<size_t>(hp.num_extra_outputs)) {
+        throw std::runtime_error("parakeet: tdt.durations count exceeds joint.num_extra_outputs");
+    }
+}
+
 void validate_hparams(const ParakeetHparams& hp, size_t n_tensors) {
-    if (!all_positive({hp.sample_rate, hp.hop_length, hp.n_fft, hp.win_length, hp.n_mels})) {
+    if (!valid_audio_frontend({hp.sample_rate, hp.n_fft, hp.win_length, hp.hop_length, hp.n_mels, hp.pre_emphasis}) ||
+        !valid_mel_freq_range(hp.sample_rate, hp.f_min, hp.f_max)) {
         throw std::runtime_error("parakeet: invalid frontend audio hyperparameters");
     }
     if (hp.subsampling_factor != 8) {
@@ -110,16 +106,10 @@ void validate_hparams(const ParakeetHparams& hp, size_t n_tensors) {
         throw std::runtime_error("parakeet: derived frame_ms must be positive and within range");
     }
     if (!all_positive({hp.d_model, hp.n_heads, hp.n_layers, hp.d_ff, hp.conv_kernel, hp.subsampling_channels}) ||
-        hp.d_model % hp.n_heads != 0 || (hp.conv_kernel & 1) != 1) {
+        hp.d_model % hp.n_heads != 0 || (hp.d_model & 1) != 0 || (hp.conv_kernel & 1) != 1) {
         throw std::runtime_error("parakeet: invalid encoder dimensions");
     }
-    if (!all_positive({hp.pred_hidden, hp.pred_layers, hp.pred_vocab, hp.joint_hidden, hp.max_symbols}) ||
-        hp.blank_id < 0 || hp.blank_id >= hp.pred_vocab) {
-        throw std::runtime_error("parakeet: invalid predictor / joint hyperparameters");
-    }
-    if (hp.num_extra_outputs < 0 || hp.durations.size() > static_cast<size_t>(hp.num_extra_outputs)) {
-        throw std::runtime_error("parakeet: tdt.durations count exceeds joint.num_extra_outputs");
-    }
+    validate_decoder_hparams(hp);
     if (!valid_segmenter_hparams(hp)) {
         throw std::runtime_error("parakeet: invalid VAD / segmenter hyperparameters");
     }
@@ -154,7 +144,7 @@ ParakeetHparams parse_hparams(const Gguf& g) {
     hp.pred_hidden = get_int_or(g, "stt.parakeet.predictor.hidden", 640);
     hp.pred_layers = get_int_or(g, "stt.parakeet.predictor.n_layers", 2);
     hp.pred_vocab = get_int_or(g, "stt.parakeet.predictor.vocab", 8193);
-    hp.blank_id = get_int_or(g, "tokenizer.ggml.blank_token_id", hp.pred_vocab - 1);
+    hp.blank_id = get_int_or(g, "tokenizer.ggml.blank_token_id", (hp.pred_vocab > 0) ? (hp.pred_vocab - 1) : -1);
     hp.unk_id = get_int_or(g, "tokenizer.ggml.unknown_token_id", 0);
     hp.joint_hidden = get_int_or(g, "stt.parakeet.joint.hidden", 640);
     hp.num_extra_outputs = get_int_or(g, "stt.parakeet.joint.num_extra_outputs", 5);

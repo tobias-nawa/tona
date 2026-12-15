@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <stdexcept>
 #include <vector>
 
 #include "cpu/team_pool.h"
@@ -32,14 +34,17 @@ RopeTable build_rope_table(int seq_len, int head_dim, float rope_base, float rot
     RopeTable tab;
     tab.seq_len = seq_len;
     tab.head_dim = head_dim;
-    const int rot_dim = std::max(0, std::min(head_dim, static_cast<int>(head_dim * rotary_fraction) & ~1));
+    const double frac =
+        std::isfinite(rotary_fraction) ? std::clamp(static_cast<double>(rotary_fraction), 0.0, 1.0) : 0.0;
+    const double base = (std::isfinite(rope_base) && rope_base > 0.0f) ? static_cast<double>(rope_base) : 10000.0;
+    const int rot_dim = std::max(0, std::min(head_dim, static_cast<int>(static_cast<double>(head_dim) * frac) & ~1));
     tab.rot_half = rot_dim / 2;
     tab.cos_tab.resize(static_cast<size_t>(seq_len) * tab.rot_half);
     tab.sin_tab.resize(static_cast<size_t>(seq_len) * tab.rot_half);
     std::vector<double> inv_freq(static_cast<size_t>(tab.rot_half));
     for (int i = 0; i < tab.rot_half; ++i) {
         const double exp = -static_cast<double>(2 * i) / static_cast<double>(rot_dim);
-        inv_freq[static_cast<size_t>(i)] = std::pow(static_cast<double>(rope_base), exp);
+        inv_freq[static_cast<size_t>(i)] = std::pow(base, exp);
     }
     for (int t = 0; t < seq_len; ++t) {
         float* c_row = tab.cos_tab.data() + static_cast<size_t>(t) * tab.rot_half;
@@ -186,8 +191,14 @@ std::vector<float> run_diar_head(const NemotronDiarHparams& hp, const NemotronDi
                                  int t_total, EncoderHeadSlice slice, int n_threads) {
     const int h_dim = hp.head_d_model;
     const int up_factor = hp.upsample_factor;
-    const int up_channels = up_factor * h_dim;
-    const int t_10ms = slice.head_count * up_factor;
+    const int64_t up_channels64 = static_cast<int64_t>(up_factor) * static_cast<int64_t>(h_dim);
+    const int64_t t_10ms64 = static_cast<int64_t>(slice.head_count) * static_cast<int64_t>(up_factor);
+    if (up_channels64 <= 0 || up_channels64 > std::numeric_limits<int>::max() || t_10ms64 <= 0 ||
+        t_10ms64 > std::numeric_limits<int>::max()) {
+        throw std::runtime_error("nemotron_diar: upsampled head frame count overflows int");
+    }
+    const int up_channels = static_cast<int>(up_channels64);
+    const int t_10ms = static_cast<int>(t_10ms64);
     const int pad = w.upsample_kernel / 2;
     const int proj_lo = std::max(0, slice.head_start - pad);
     const int proj_hi = std::min(t_total, slice.head_start + slice.head_count + pad);
@@ -244,8 +255,15 @@ std::vector<float> pre_encode_cpu(const NemotronDiarHparams& hp, const NemotronD
 
     const int s = hp.subsampling_factor;
     const int n_mels = hp.feat_in;
-    const int stacked_dim = s * n_mels;
-    const int t_80ms = (mel.n_frames + s - 1) / s;
+    const int64_t stacked_dim64 = static_cast<int64_t>(s) * static_cast<int64_t>(n_mels);
+    const int64_t t_80ms64 =
+        (static_cast<int64_t>(mel.n_frames) + static_cast<int64_t>(s) - 1) / static_cast<int64_t>(s);
+    if (stacked_dim64 <= 0 || stacked_dim64 > std::numeric_limits<int>::max() || t_80ms64 <= 0 ||
+        t_80ms64 > std::numeric_limits<int>::max()) {
+        throw std::runtime_error("nemotron_diar: pre_encode dimensions overflow int");
+    }
+    const int stacked_dim = static_cast<int>(stacked_dim64);
+    const int t_80ms = static_cast<int>(t_80ms64);
     // Stack, project, and layer-norm in bounded chunks (all operations are strictly frame-independent) so transient
     // buffers stay ~3.7 MB instead of ~418 MB on 60-minute audio.
     constexpr int kPreEncodeChunk = 512;

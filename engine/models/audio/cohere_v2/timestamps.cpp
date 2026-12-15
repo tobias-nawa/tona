@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 #include <string_view>
+#include <utility>
 
 #include "models/audio/ops/conv.h"
 #include "models/audio/ops/gemm_f16.h"
@@ -135,9 +136,8 @@ CtcLogProbs compute_ctc_log_probs(const CohereHparams& hp, const CohereWeights& 
     ops::gemm_f32(
         ops::GemmF32Args{ctc_hidden, w.ctc_w, w.ctc_b, logits.data(), t_enc, hp.enc_d_model, n_cls, n_threads, false});
 
-    CtcLogProbs lp;
-    lp.blank.resize(static_cast<size_t>(t_enc));
-    lp.label.resize(static_cast<size_t>(t_enc) * n_lbl);
+    CtcLogProbs lp{std::vector<float>(static_cast<size_t>(t_enc)),
+                   std::vector<float>(static_cast<size_t>(t_enc) * n_lbl)};
     for (int t = 0; t < t_enc; ++t) {
         const float* row = logits.data() + static_cast<size_t>(t) * n_cls;
         float max_v = -std::numeric_limits<float>::infinity();
@@ -159,17 +159,16 @@ std::vector<FrameSpan> extract_label_spans(const std::vector<int>& path, int n_l
     std::vector<FrameSpan> spans(static_cast<size_t>(n_lbl), {-1, -1});
     for (int t = 0; t < t_enc; ++t) {
         const int st = path[static_cast<size_t>(t)];
-        if ((st & 1) == 1) {
-            const int k = st / 2;
-            if (spans[static_cast<size_t>(k)].start < 0) spans[static_cast<size_t>(k)].start = t;
-            spans[static_cast<size_t>(k)].end = t + 1;
-        }
+        if ((st & 1) == 0) continue;
+        auto& sp = spans[static_cast<size_t>(st / 2)];
+        if (sp.start < 0) sp.start = t;
+        sp.end = t + 1;
     }
     for (int k = 0; k < n_lbl; ++k) {
-        if (spans[static_cast<size_t>(k)].start < 0) {
-            const int f = (k > 0) ? spans[static_cast<size_t>(k - 1)].end : 0;
-            spans[static_cast<size_t>(k)] = {std::min(f, t_enc - 1), std::min(f + 1, t_enc)};
-        }
+        auto& sp = spans[static_cast<size_t>(k)];
+        if (sp.start >= 0) continue;
+        const int f = (k > 0) ? spans[static_cast<size_t>(k - 1)].end : 0;
+        sp = {std::min(f, t_enc - 1), std::min(f + 1, t_enc)};
     }
     return spans;
 }
@@ -237,27 +236,27 @@ std::vector<FrameSpan> run_ctc_viterbi(const CohereHparams& hp, const CohereWeig
     return extract_label_spans(path, n_lbl, t_enc);
 }
 
+int clamp_i(int64_t v, int64_t lo, int64_t hi) { return static_cast<int>(std::clamp(v, lo, hi)); }
+
 std::vector<FrameSpan> words_to_coarse_10ms(const std::vector<WordGroup>& words,
                                             const std::vector<FrameSpan>& lbl_spans, int sub_factor, int t_mel) {
     const size_t nw = words.size();
+    const int64_t sub64 = std::max<int64_t>(1, sub_factor);
+    const int64_t t_mel64 = std::max<int64_t>(1, t_mel);
     std::vector<FrameSpan> out(nw, {-1, -1});
     for (size_t i = 0; i < nw; ++i) {
         const auto& wg = words[i];
-        if (wg.first_lbl >= 0 && wg.last_lbl >= wg.first_lbl) {
-            const int s = std::clamp(lbl_spans[static_cast<size_t>(wg.first_lbl)].start * sub_factor, 0, t_mel - 1);
-            const int e = std::clamp(lbl_spans[static_cast<size_t>(wg.last_lbl)].end * sub_factor, s + 1, t_mel);
-            out[i] = {s, e};
-        }
+        if (wg.first_lbl < 0 || wg.last_lbl < wg.first_lbl) continue;
+        const int s = clamp_i(lbl_spans[static_cast<size_t>(wg.first_lbl)].start * sub64, 0, t_mel64 - 1);
+        const int e = clamp_i(lbl_spans[static_cast<size_t>(wg.last_lbl)].end * sub64, int64_t{s} + 1, t_mel64);
+        out[i] = {s, e};
     }
     for (size_t i = 0; i < nw; ++i) {
         if (out[i].start >= 0) continue;
         const int prev_e = (i > 0 && out[i - 1].end >= 0) ? out[i - 1].end : 0;
         int next_s = t_mel;
-        for (size_t j = i + 1; j < nw; ++j) {
-            if (out[j].start >= 0) {
-                next_s = out[j].start;
-                break;
-            }
+        for (size_t j = i + 1; j < nw && next_s == t_mel; ++j) {
+            if (out[j].start >= 0) next_s = out[j].start;
         }
         const int s = std::clamp(prev_e, 0, std::max(0, t_mel - 1));
         const int e = std::clamp(std::max(s + 1, next_s), s + 1, std::max(1, t_mel));
@@ -319,9 +318,7 @@ BoundaryScores run_boundary_head(const CohereHparams& hp, const CohereWeights& w
     std::vector<float> logits(static_cast<size_t>(t_mel) * 2);
     ops::gemm_f32(ops::GemmF32Args{x.data(), w.bnd_cls_w, w.bnd_cls_b, logits.data(), t_mel, h, 2, n_threads, false});
 
-    BoundaryScores out;
-    out.start_lp.resize(static_cast<size_t>(t_mel));
-    out.end_lp.resize(static_cast<size_t>(t_mel));
+    BoundaryScores out{std::vector<float>(static_cast<size_t>(t_mel)), std::vector<float>(static_cast<size_t>(t_mel))};
     for (int f = 0; f < t_mel; ++f) {
         out.start_lp[static_cast<size_t>(f)] = log_sigmoid_f32(logits[static_cast<size_t>(f) * 2]);
         out.end_lp[static_cast<size_t>(f)] = log_sigmoid_f32(logits[static_cast<size_t>(f) * 2 + 1]);
@@ -355,12 +352,17 @@ struct DpStepCtx {
     float pen = 0.05f;
 };
 
+std::pair<int, int> clamped_window(int anchor, int win, int min_v, int max_v) {
+    const int64_t w = std::max<int64_t>(0, win);
+    return {clamp_i(static_cast<int64_t>(anchor) - w, min_v, static_cast<int64_t>(max_v) + 1),
+            clamp_i(static_cast<int64_t>(anchor) + w, static_cast<int64_t>(min_v) - 1, max_v)};
+}
+
 void score_word_starts(const DpStepCtx& ctx, int anchor_s, bool is_first, const PrefixMax& prev_end,
                        std::vector<float>& dp_start, std::vector<int>& bp_row) {
     const float neg_inf = -std::numeric_limits<float>::infinity();
     std::fill(dp_start.begin(), dp_start.end(), neg_inf);
-    int lo = std::max(0, anchor_s - ctx.win);
-    int hi = std::min(ctx.t_mel - ctx.min_dur, anchor_s + ctx.win);
+    auto [lo, hi] = clamped_window(anchor_s, ctx.win, 0, ctx.t_mel - ctx.min_dur);
     for (int pass = 0; pass < 2; ++pass) {
         bool any = false;
         for (int t = lo; t <= hi; ++t) {
@@ -381,8 +383,7 @@ void score_word_ends(const DpStepCtx& ctx, int anchor_e, const PrefixMax& pstart
                      std::vector<int>& bp_row) {
     const float neg_inf = -std::numeric_limits<float>::infinity();
     std::fill(dp_end.begin(), dp_end.end(), neg_inf);
-    int lo = std::max(ctx.min_dur, anchor_e - ctx.win);
-    int hi = std::min(ctx.t_mel, anchor_e + ctx.win);
+    auto [lo, hi] = clamped_window(anchor_e, ctx.win, ctx.min_dur, ctx.t_mel);
     for (int pass = 0; pass < 2; ++pass) {
         bool any = false;
         for (int t = lo; t <= hi; ++t) {
@@ -409,14 +410,13 @@ void refine_boundaries_dp(std::vector<FrameSpan>& spans, const BoundaryScores& s
     const DpStepCtx ctx{&scores, t_mel, min_dur, hp.ts_window_frames, hp.ts_penalty};
     const float neg_inf = -std::numeric_limits<float>::infinity();
 
-    std::vector<std::vector<int>> bp_prev_end(nw, std::vector<int>(static_cast<size_t>(t_mel), -1));
-    std::vector<std::vector<int>> bp_start(nw, std::vector<int>(static_cast<size_t>(t_mel) + 1, -1));
-    std::vector<float> dp_start(static_cast<size_t>(t_mel), neg_inf);
-    std::vector<float> dp_end(static_cast<size_t>(t_mel) + 1, neg_inf);
-    PrefixMax pmax_end{std::vector<float>(static_cast<size_t>(t_mel) + 1, neg_inf),
-                       std::vector<int>(static_cast<size_t>(t_mel) + 1, -1)};
-    PrefixMax pmax_start{std::vector<float>(static_cast<size_t>(t_mel), neg_inf),
-                         std::vector<int>(static_cast<size_t>(t_mel), -1)};
+    const size_t tm = static_cast<size_t>(t_mel);
+    std::vector<std::vector<int>> bp_prev_end(nw, std::vector<int>(tm, -1));
+    std::vector<std::vector<int>> bp_start(nw, std::vector<int>(tm + 1, -1));
+    std::vector<float> dp_start(tm, neg_inf);
+    std::vector<float> dp_end(tm + 1, neg_inf);
+    PrefixMax pmax_end{dp_end, std::vector<int>(tm + 1, -1)};
+    PrefixMax pmax_start{dp_start, std::vector<int>(tm, -1)};
 
     for (size_t i = 0; i < nw; ++i) {
         if (i > 0) build_prefix_max(dp_end, pmax_end);

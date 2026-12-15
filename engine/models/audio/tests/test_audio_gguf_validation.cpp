@@ -258,94 +258,61 @@ void test_nemotron_diar_feat_in_mismatch() {
 }
 
 void test_cohere_layer_bounds() {
-    {
+    auto check_case = [](auto&& mutate, const char* file, const char* needle, const char* msg) {
         MiniGgufBuilder b;
         add_base_cohere_hparams(b);
-        b.kv_i32("stt.cohere_v2.encoder.n_layers", 0x7FFFFFFF);
-        check(load_throws_with(b, "tona_bad_c_huge_enc.gguf", "layer count"),
-              "cohere_v2 rejects huge enc_n_layers without OOM");
-    }
-    {
-        MiniGgufBuilder b;
-        add_base_cohere_hparams(b);
-        b.kv_i32("stt.cohere_v2.decoder.n_layers", 0x7FFFFFFF);
-        check(load_throws_with(b, "tona_bad_c_huge_dec.gguf", "layer count"),
-              "cohere_v2 rejects huge dec_n_layers without OOM");
-    }
-    {
-        MiniGgufBuilder b;
-        add_base_cohere_hparams(b);
-        b.kv_u64("stt.cohere_v2.encoder.n_layers", 0x100000001ULL);
-        check(load_throws_with(b, "tona_bad_c_u64_enc.gguf", "out of range"),
-              "cohere_v2 rejects uint64 > INT_MAX enc_n_layers");
-    }
-    {
-        MiniGgufBuilder b;
-        add_base_cohere_hparams(b);
-        b.kv_i64("stt.cohere_v2.decoder.n_layers", std::numeric_limits<int64_t>::max());
-        check(load_throws_with(b, "tona_bad_c_i64_dec.gguf", "out of range"),
-              "cohere_v2 rejects INT64_MAX dec_n_layers");
-    }
-    {
-        MiniGgufBuilder b;
-        add_base_cohere_hparams(b);
-        b.kv_u64("stt.cohere_v2.generation.max_length", 128);
-        b.kv_str("stt.cohere_v2.chunk.energy_window_samples", "not-an-int");
-        check(load_throws_with(b, "tona_bad_c_str_int.gguf", "layer count"),
-              "cohere_v2 accepts in-range u64, falls back on non-int key, and bounds layer count");
-    }
+        mutate(b);
+        check(load_throws_with(b, file, needle), msg);
+    };
+    check_case([](MiniGgufBuilder& b) { b.kv_i32("stt.cohere_v2.encoder.n_layers", 0x7FFFFFFF); },
+               "tona_bad_c_huge_enc.gguf", "layer count", "cohere_v2 rejects huge enc_n_layers without OOM");
+    check_case([](MiniGgufBuilder& b) { b.kv_i32("stt.cohere_v2.decoder.n_layers", 0x7FFFFFFF); },
+               "tona_bad_c_huge_dec.gguf", "layer count", "cohere_v2 rejects huge dec_n_layers without OOM");
+    check_case([](MiniGgufBuilder& b) { b.kv_u64("stt.cohere_v2.encoder.n_layers", 0x100000001ULL); },
+               "tona_bad_c_u64_enc.gguf", "out of range", "cohere_v2 rejects uint64 > INT_MAX enc_n_layers");
+    check_case(
+        [](MiniGgufBuilder& b) { b.kv_i64("stt.cohere_v2.decoder.n_layers", std::numeric_limits<int64_t>::max()); },
+        "tona_bad_c_i64_dec.gguf", "out of range", "cohere_v2 rejects INT64_MAX dec_n_layers");
+    check_case(
+        [](MiniGgufBuilder& b) {
+            b.kv_u64("stt.cohere_v2.generation.max_length", 128);
+            b.kv_str("stt.cohere_v2.chunk.energy_window_samples", "not-an-int");
+        },
+        "tona_bad_c_str_int.gguf", "layer count",
+        "cohere_v2 accepts in-range u64, falls back on non-int key, and bounds layer count");
 }
 
 void test_parakeet_and_diar_layer_bounds() {
-    {
+    auto check_p = [](auto&& mutate, const char* file, const char* needle, const char* msg) {
         MiniGgufBuilder b;
         add_mini_hparams(b, {});
-        b.kv_i32("stt.parakeet.encoder.n_layers", 0x7FFFFFFF);
-        check(load_throws_with(b, "tona_bad_p_huge_enc.gguf", "layer count"),
-              "parakeet rejects huge encoder n_layers without OOM");
-    }
-    {
-        MiniGgufBuilder b;
-        add_mini_hparams(b, {});
-        b.kv_i32("stt.parakeet.predictor.n_layers", 0x7FFFFFFF);
-        check(load_throws_with(b, "tona_bad_p_huge_pred.gguf", "layer count"),
-              "parakeet rejects huge predictor n_layers without OOM");
-    }
-    {
-        MiniGgufBuilder b;
-        add_mini_hparams(b, {});
-        b.kv_u64("stt.parakeet.encoder.n_layers", 0x100000001ULL);
-        check(load_throws_with(b, "tona_bad_p_u64_enc.gguf", "out of range"),
-              "parakeet rejects uint64 > INT_MAX encoder n_layers");
-    }
-    {
-        MiniGgufBuilder b;
-        add_mini_hparams(b, {});
-        b.kv_i64("stt.parakeet.predictor.n_layers", std::numeric_limits<int64_t>::max());
-        check(load_throws_with(b, "tona_bad_p_i64_pred.gguf", "out of range"),
-              "parakeet rejects INT64_MAX predictor n_layers");
-    }
-    {
+        mutate(b);
+        check(load_throws_with(b, file, needle), msg);
+    };
+    auto check_d = [](auto&& mutate, const char* file, const char* needle, const char* msg) {
         MiniGgufBuilder b;
         add_mini_diar_hparams(b);
-        b.kv_i32("stt.nemotron3_diar.encoder.n_layers", 0x7FFFFFFF);
-        check(load_throws_with(b, "tona_bad_d_huge_enc.gguf", "layer count"),
-              "nemotron_diar rejects huge encoder n_layers without OOM");
-    }
-    {
-        MiniGgufBuilder b;
-        add_mini_diar_hparams(b);
-        b.kv_u64("stt.nemotron3_diar.encoder.n_layers", 0x100000001ULL);
-        check(load_throws_with(b, "tona_bad_d_u64_enc.gguf", "out of range"),
-              "nemotron_diar rejects uint64 > INT_MAX encoder n_layers");
-    }
-    {
-        MiniGgufBuilder b;
-        add_mini_diar_hparams(b);
-        b.kv_i64("stt.nemotron3_diar.encoder.n_layers", std::numeric_limits<int64_t>::max());
-        check(load_throws_with(b, "tona_bad_d_i64_enc.gguf", "out of range"),
-              "nemotron_diar rejects INT64_MAX encoder n_layers");
-    }
+        mutate(b);
+        check(load_throws_with(b, file, needle), msg);
+    };
+    check_p([](MiniGgufBuilder& b) { b.kv_i32("stt.parakeet.encoder.n_layers", 0x7FFFFFFF); },
+            "tona_bad_p_huge_enc.gguf", "layer count", "parakeet rejects huge encoder n_layers without OOM");
+    check_p([](MiniGgufBuilder& b) { b.kv_i32("stt.parakeet.predictor.n_layers", 0x7FFFFFFF); },
+            "tona_bad_p_huge_pred.gguf", "layer count", "parakeet rejects huge predictor n_layers without OOM");
+    check_p([](MiniGgufBuilder& b) { b.kv_u64("stt.parakeet.encoder.n_layers", 0x100000001ULL); },
+            "tona_bad_p_u64_enc.gguf", "out of range", "parakeet rejects uint64 > INT_MAX encoder n_layers");
+    check_p(
+        [](MiniGgufBuilder& b) { b.kv_i64("stt.parakeet.predictor.n_layers", std::numeric_limits<int64_t>::max()); },
+        "tona_bad_p_i64_pred.gguf", "out of range", "parakeet rejects INT64_MAX predictor n_layers");
+    check_d([](MiniGgufBuilder& b) { b.kv_i32("stt.nemotron3_diar.encoder.n_layers", 0x7FFFFFFF); },
+            "tona_bad_d_huge_enc.gguf", "layer count", "nemotron_diar rejects huge encoder n_layers without OOM");
+    check_d([](MiniGgufBuilder& b) { b.kv_u64("stt.nemotron3_diar.encoder.n_layers", 0x100000001ULL); },
+            "tona_bad_d_u64_enc.gguf", "out of range", "nemotron_diar rejects uint64 > INT_MAX encoder n_layers");
+    check_d(
+        [](MiniGgufBuilder& b) {
+            b.kv_i64("stt.nemotron3_diar.encoder.n_layers", std::numeric_limits<int64_t>::max());
+        },
+        "tona_bad_d_i64_enc.gguf", "out of range", "nemotron_diar rejects INT64_MAX encoder n_layers");
 }
 
 void test_audio_overflow_guards() {
@@ -403,6 +370,104 @@ void test_audio_overflow_guards() {
     }
 }
 
+void test_cohere_metadata_bounds() {
+    const float kNan = std::numeric_limits<float>::quiet_NaN();
+    const float kInf = std::numeric_limits<float>::infinity();
+    constexpr int32_t kImax = std::numeric_limits<int32_t>::max();
+    constexpr int32_t kImin = std::numeric_limits<int32_t>::min();
+    auto check_i32 = [](const char* key, int32_t v, const char* needle, const char* msg) {
+        MiniGgufBuilder b;
+        add_base_cohere_hparams(b);
+        b.kv_i32(key, v);
+        check(load_throws_with(b, "tona_bad_c_i32.gguf", needle), msg);
+    };
+    auto check_f32 = [](const char* key, float v, const char* needle, const char* msg) {
+        MiniGgufBuilder b;
+        add_base_cohere_hparams(b);
+        b.kv_f32(key, v);
+        check(load_throws_with(b, "tona_bad_c_f32.gguf", needle), msg);
+    };
+    check_i32("stt.cohere_v2.ts.window_frames", kImax, "invalid timestamp",
+              "cohere_v2 rejects INT_MAX ts.window_frames");
+    check_i32("stt.cohere_v2.ts.window_frames", kImin, "invalid timestamp",
+              "cohere_v2 rejects INT_MIN ts.window_frames");
+    check_i32("stt.cohere_v2.ts.subsampling_factor", kImax, "invalid timestamp",
+              "cohere_v2 rejects INT_MAX ts.subsampling_factor");
+    check_i32("stt.cohere_v2.generation.max_length", kImax, "invalid decoder",
+              "cohere_v2 rejects INT_MAX generation.max_length");
+    check_i32("stt.cohere_v2.generation.max_length", 0, "invalid decoder", "cohere_v2 rejects 0 generation.max_length");
+    check_i32("stt.cohere_v2.chunk.energy_window_samples", 0, "invalid chunker",
+              "cohere_v2 rejects 0 energy_window_samples");
+    check_i32("stt.cohere_v2.chunk.energy_window_samples", kImax, "invalid chunker",
+              "cohere_v2 rejects INT_MAX energy_window_samples");
+    for (float bad : {kNan, kInf, 0.0f, -1.0f, 1e30f}) {
+        check_f32("stt.cohere_v2.chunk.max_audio_clip_s", bad, "invalid chunker",
+                  "cohere_v2 rejects invalid max_audio_clip_s");
+    }
+    for (float bad : {kNan, -1.0f, 35.0f}) {
+        check_f32("stt.cohere_v2.chunk.overlap_s", bad, "invalid chunker", "cohere_v2 rejects invalid overlap_s");
+    }
+    check_f32("stt.cohere_v2.encoder.rope_theta", kNan, "invalid encoder", "cohere_v2 rejects NaN encoder rope_theta");
+    check_f32("stt.cohere_v2.ts.penalty", kNan, "invalid timestamp", "cohere_v2 rejects NaN ts.penalty");
+    check_f32("stt.cohere_v2.frontend.log_zero_guard", 0.0f, "invalid frontend", "cohere_v2 rejects 0 log_zero_guard");
+    check_i32("stt.frontend.n_fft", 500, "invalid frontend", "cohere_v2 rejects non-power-of-two n_fft");
+}
+
+void test_nemotron_and_parakeet_metadata_bounds() {
+    const float kNan = std::numeric_limits<float>::quiet_NaN();
+    const float kInf = std::numeric_limits<float>::infinity();
+    constexpr int32_t kImax = std::numeric_limits<int32_t>::max();
+    constexpr int32_t kImin = std::numeric_limits<int32_t>::min();
+    auto check_di32 = [](const char* key, int32_t v, const char* needle, const char* msg) {
+        MiniGgufBuilder b;
+        add_mini_diar_hparams(b);
+        b.kv_i32(key, v);
+        check(load_throws_with(b, "tona_bad_d_i32.gguf", needle), msg);
+    };
+    auto check_df32 = [](const char* key, float v, const char* needle, const char* msg) {
+        MiniGgufBuilder b;
+        add_mini_diar_hparams(b);
+        b.kv_f32(key, v);
+        check(load_throws_with(b, "tona_bad_d_f32.gguf", needle), msg);
+    };
+    for (float bad : {kNan, kInf, 1e30f, -0.1f, 1.5f}) {
+        check_df32("stt.nemotron3_diar.encoder.rotary_fraction", bad, "RoPE",
+                   "nemotron_diar rejects invalid rotary_fraction");
+    }
+    for (float bad : {kNan, 0.0f, -1.0f}) {
+        check_df32("stt.nemotron3_diar.encoder.rope_base", bad, "RoPE", "nemotron_diar rejects invalid rope_base");
+    }
+    for (int32_t bad : {kImin, kImax, 5}) {
+        check_di32("stt.nemotron3_diar.aosc.spkcache_sil_frames_per_spk", bad, "invalid AOSC",
+                   "nemotron_diar rejects invalid spkcache_sil_frames_per_spk");
+    }
+    for (const char* k : {"stt.nemotron3_diar.aosc.strong_boost_rate", "stt.nemotron3_diar.aosc.weak_boost_rate",
+                          "stt.nemotron3_diar.aosc.min_pos_scores_rate"}) {
+        for (float bad : {kNan, 1e30f, -0.1f}) {
+            check_df32(k, bad, "invalid AOSC", "nemotron_diar rejects invalid AOSC boost/pos rate");
+        }
+    }
+    check_df32("stt.nemotron3_diar.aosc.pred_score_threshold", kNan, "invalid AOSC",
+               "nemotron_diar rejects NaN pred_score_threshold");
+    check_di32("stt.nemotron3_diar.upsample_factor", 1000000, "invalid model dimensions",
+               "nemotron_diar rejects huge upsample_factor");
+    check_di32("stt.nemotron3_diar.stream.spkcache_update_period", 0, "invalid streaming",
+               "nemotron_diar rejects 0 spkcache_update_period");
+    {
+        MiniGgufBuilder b;
+        add_mini_hparams(b, {});
+        b.kv_f32("stt.parakeet.vad.speech_threshold", kNan);
+        check(load_throws_with(b, "tona_bad_p_vad_thr.gguf", "invalid VAD"),
+              "parakeet rejects NaN vad.speech_threshold");
+    }
+    {
+        MiniGgufBuilder b;
+        add_mini_hparams(b, {});
+        b.kv_f32("stt.frontend.f_max", 20000.0f);
+        check(load_throws_with(b, "tona_bad_p_fmax.gguf", "invalid frontend"), "parakeet rejects f_max above Nyquist");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -416,6 +481,8 @@ int main() {
     test_cohere_layer_bounds();
     test_parakeet_and_diar_layer_bounds();
     test_audio_overflow_guards();
+    test_cohere_metadata_bounds();
+    test_nemotron_and_parakeet_metadata_bounds();
     if (g_failures > 0) {
         std::fprintf(stderr, "test_audio_gguf_validation: %d failure(s)\n", g_failures);
         return 1;

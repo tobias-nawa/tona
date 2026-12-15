@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <stdexcept>
 #include <utility>
 
 namespace tona::models::audio::nemotron_diar {
@@ -239,13 +240,20 @@ void compress_spkcache(const NemotronDiarHparams& hp, AoscState& state, int n_ol
     if (state.spkcache_frames <= hp.spkcache_len) return;
     const int n_frames = state.spkcache_frames;
     const int n_spk = hp.max_speakers;
-    const int per_spk_total = hp.spkcache_len / n_spk;
-    const int per_spk_speech = std::max(1, per_spk_total - hp.spkcache_sil_frames_per_spk);
-    const int target_speech = std::max(0, hp.spkcache_len - n_spk * hp.spkcache_sil_frames_per_spk);
+    const int64_t per_spk_total = static_cast<int64_t>(hp.spkcache_len) / n_spk;
+    const int64_t sil_per_spk = std::clamp<int64_t>(hp.spkcache_sil_frames_per_spk, 0, per_spk_total);
+    const int per_spk_speech = static_cast<int>(std::max<int64_t>(1, per_spk_total - sil_per_spk));
+    const int target_speech =
+        static_cast<int>(std::max<int64_t>(0, static_cast<int64_t>(hp.spkcache_len) - n_spk * sil_per_spk));
 
-    const int strong_k = static_cast<int>(std::floor(static_cast<float>(per_spk_speech) * hp.strong_boost_rate));
-    const int weak_k = static_cast<int>(std::floor(static_cast<float>(per_spk_speech) * hp.weak_boost_rate));
-    const int min_pos = static_cast<int>(std::floor(static_cast<float>(per_spk_speech) * hp.min_pos_scores_rate));
+    auto rate_to_count = [&](float rate) {
+        if (!std::isfinite(rate) || rate <= 0.0f) return 0;
+        const double scaled = std::floor(static_cast<double>(per_spk_speech) * static_cast<double>(rate));
+        return static_cast<int>(std::clamp(scaled, 0.0, static_cast<double>(std::numeric_limits<int>::max())));
+    };
+    const int strong_k = rate_to_count(hp.strong_boost_rate);
+    const int weak_k = rate_to_count(hp.weak_boost_rate);
+    const int min_pos = rate_to_count(hp.min_pos_scores_rate);
     const float boost_unit = -std::log(0.5f);
 
     std::vector<float> scores = compute_log_scores(hp, state.spkcache_preds.data(), n_frames, n_old_cache_frames);
@@ -327,15 +335,20 @@ std::vector<float> run_streaming_aosc(const NemotronDiarHparams& hp, const float
     const int d = hp.d_model;
     const int n_spk = hp.max_speakers;
     const int up = hp.upsample_factor;
+    const int64_t total_10ms = static_cast<int64_t>(total_frames_80ms) * static_cast<int64_t>(up);
+    if (up <= 0 || hp.chunk_len <= 0 || total_10ms <= 0 || total_10ms > std::numeric_limits<int>::max()) {
+        throw std::runtime_error("nemotron_diar: upsampled frame count overflows int");
+    }
     AoscState state = init_aosc_state(hp, sil_emb);
 
     std::vector<float> all_probs_10ms;
-    all_probs_10ms.reserve(static_cast<size_t>(total_frames_80ms) * up * n_spk);
+    all_probs_10ms.reserve(static_cast<size_t>(total_10ms) * n_spk);
 
     std::vector<float> seq_buf;
-    for (int pos = 0; pos < total_frames_80ms; pos += hp.chunk_len) {
-        const int valid_len = std::min(hp.chunk_len, total_frames_80ms - pos);
-        const int rc_len = std::min(hp.chunk_right_context, total_frames_80ms - pos - valid_len);
+    for (int64_t pos = 0; pos < total_frames_80ms; pos += hp.chunk_len) {
+        const int valid_len = static_cast<int>(std::min<int64_t>(hp.chunk_len, total_frames_80ms - pos));
+        const int rc_len =
+            static_cast<int>(std::min<int64_t>(hp.chunk_right_context, total_frames_80ms - pos - valid_len));
         const int chunk_total = valid_len + rc_len;
         const int old_cache = state.spkcache_frames;
         const int old_fifo = state.fifo_frames;
@@ -375,7 +388,7 @@ std::vector<float> run_streaming_aosc(const NemotronDiarHparams& hp, const float
         }
     }
 
-    out_frames_10ms = total_frames_80ms * up;
+    out_frames_10ms = static_cast<int>(total_10ms);
     return all_probs_10ms;
 }
 

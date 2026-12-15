@@ -280,6 +280,39 @@ void test_aosc_rejects_nan_predictions() {
     check(all_emb_finite, "compressed speaker cache embeddings remain finite with NaN inputs");
 }
 
+void test_aosc_and_upsample_overflow_guards() {
+    NemotronDiarHparams hp;
+    hp.d_model = 4;
+    hp.max_speakers = 2;
+    hp.spkcache_len = 8;
+    const std::vector<float> sil(4, 0.0f);
+    for (int bad_sil : {std::numeric_limits<int>::min(), std::numeric_limits<int>::max()}) {
+        hp.spkcache_sil_frames_per_spk = bad_sil;
+        hp.strong_boost_rate = std::numeric_limits<float>::quiet_NaN();
+        hp.weak_boost_rate = 1e30f;
+        hp.min_pos_scores_rate = 1e30f;
+        AoscState st = init_aosc_state(hp, sil.data());
+        st.spkcache_frames = 10;
+        st.spkcache.assign(size_t{10} * 4, 0.5f);
+        st.spkcache_preds.assign(size_t{10} * 2, 0.7f);
+        compress_spkcache(hp, st, 4);
+        check(st.spkcache_frames == 8, "compress_spkcache guards extreme sil_frames and boost rates without UB");
+    }
+
+    hp.upsample_factor = 10000;
+    hp.chunk_len = 12;
+    int out_frames = 0;
+    bool threw_aosc = false;
+    try {
+        (void)run_streaming_aosc(
+            hp, sil.data(), sil.data(), 1000000, [](const float*, int, int, int) { return std::vector<float>{}; },
+            out_frames);
+    } catch (const std::runtime_error&) {
+        threw_aosc = true;
+    }
+    check(threw_aosc, "run_streaming_aosc rejects overflowing total_frames_80ms * upsample_factor");
+}
+
 }  // namespace
 
 int main() {
@@ -289,6 +322,7 @@ int main() {
     test_pre_encode_chunked_parity();
     test_invalid_gguf_rejected();
     test_aosc_rejects_nan_predictions();
+    test_aosc_and_upsample_overflow_guards();
     if (g_failures > 0) {
         std::fprintf(stderr, "test_nemotron_diar_mini: %d failure(s)\n", g_failures);
         return 1;
