@@ -266,7 +266,7 @@ def _barrier_helper_pattern(code: str, funcs: list[tuple[int, int]]) -> re.Patte
     if not names:
         return None
     joined = "|".join(re.escape(n) for n in names)
-    return re.compile(rf"\b(?:{joined})\s*\(")
+    return re.compile(rf"\b(?:{joined})\s*(?:<[^>;{{}}]*>\s*)?\(")
 
 
 def _mask_tid0_blocks(seg: str) -> str:

@@ -178,7 +178,8 @@ def _is_ctor_member_brace_init(header: str, code: str, end_brace: int) -> bool:
 
 
 def _is_func_def_header(header: str) -> bool:
-    return ")" in header and not NON_FUNC_HEAD_RE.match(header) and "=" not in header.split("(", 1)[0]
+    s = _strip_template_prefix(header)
+    return ")" in s and not NON_FUNC_HEAD_RE.match(s) and "=" not in s.split("(", 1)[0]
 
 
 def _scan_container_funcs(code: str, lo: int, hi: int, out: list[tuple[int, int]]) -> None:
