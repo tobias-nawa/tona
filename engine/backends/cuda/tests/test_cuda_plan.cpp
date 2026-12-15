@@ -17,6 +17,7 @@
 #include "backends/cuda/tests/test_cuda_lru.h"
 #include "backends/cuda/tests/test_cuda_plan_nh.h"
 #include "backends/cuda/tests/test_cuda_stability.h"
+#include "backends/cuda/tests/test_cuda_subwarp_mask.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -489,6 +490,7 @@ int main() {
         test_plan_nh::test_nh_plan();
         test_cuda_adaptive_startup_reserve();
         test_fp8_dequant_limits();
+        test_subwarp_mask::run_all();
         test_stability::run_all(ornith_hp());
     });
 }

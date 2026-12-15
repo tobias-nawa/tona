@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include "backends/cuda/kernels/dequant_q8.h"
+#include "backends/cuda/kernels/subwarp_mask.h"
 
 namespace tona::cuda::kern {
 
@@ -38,10 +39,11 @@ __device__ __forceinline__ const uint8_t* exp_base(const MatvecArgs& a, int exp_
 
 template <int L, int NB>
 __device__ __forceinline__ void reduce_lanes(float (&acc)[NB]) {
+    const uint32_t mask = subwarp_lane_mask(L, threadIdx.x & 31);
 #pragma unroll
     for (int b = 0; b < NB; ++b) {
 #pragma unroll
-        for (int off = L / 2; off > 0; off >>= 1) acc[b] += __shfl_xor_sync(0xFFFFFFFFu, acc[b], off);
+        for (int off = L / 2; off > 0; off >>= 1) acc[b] += __shfl_xor_sync(mask, acc[b], off);
     }
 }
 

@@ -9,6 +9,7 @@
 
 #include "backends/cuda/kernels/dequant_q8_staged.h"
 #include "backends/cuda/kernels/matvec_dense_fast.h"
+#include "backends/cuda/kernels/subwarp_mask.h"
 
 namespace tona::cuda::kern {
 
@@ -73,8 +74,9 @@ __device__ __forceinline__ void q4k_exp_l8_coal_body(const MatvecArgs& a) {
         const float2 rm = q4k_sb_r_exact(ctx, sb, valid_row, j);
         if (valid_row) acc = fmaf(rm.y, rm.x, acc);
     }
+    const uint32_t mask = subwarp_lane_mask(8, lane);
 #pragma unroll
-    for (int off = 4; off > 0; off >>= 1) acc += __shfl_xor_sync(0xFFFFFFFFu, acc, off);
+    for (int off = 4; off > 0; off >>= 1) acc += __shfl_xor_sync(mask, acc, off);
     if (valid_row && j == 0) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row] = acc;
 }
 
@@ -224,7 +226,7 @@ static __global__ void k_q6k_exp_smem_2r(MatvecArgs a) {
         __syncwarp();
     }
     if (g_loc == 0) {
-        const unsigned mask = r_loc ? 0x00FF0000u : 0x000000FFu;
+        const uint32_t mask = subwarp_lane_mask(8, lane);
 #pragma unroll
         for (int off = 4; off > 0; off >>= 1) acc += __shfl_xor_sync(mask, acc, off);
         if (j == 0 && row0 + r_loc < a.out_rows) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row0 + r_loc] = acc;
@@ -258,10 +260,11 @@ __global__ void k_matvec_q8_exp_l8_rows(MatvecArgs a) {
 #pragma unroll
         for (int r = 0; r < R; ++r) acc[r] = apply_sub_q8<T>(o[r], xi, m, acc[r]);
     }
+    const uint32_t mask = subwarp_lane_mask(8, lane);
 #pragma unroll
     for (int r = 0; r < R; ++r) {
 #pragma unroll
-        for (int off = 4; off > 0; off >>= 1) acc[r] += __shfl_xor_sync(0xFFFFFFFFu, acc[r], off);
+        for (int off = 4; off > 0; off >>= 1) acc[r] += __shfl_xor_sync(mask, acc[r], off);
         if (j == 0 && row0 + r < a.out_rows) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row0 + r] = acc[r];
     }
 }
