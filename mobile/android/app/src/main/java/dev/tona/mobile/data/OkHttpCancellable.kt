@@ -12,12 +12,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -157,10 +159,85 @@ internal fun isJsonContentType(contentType: String?): Boolean {
     return mediaType == "application/json" || mediaType.endsWith("+json")
 }
 
+private val strictJson = Json { ignoreUnknownKeys = true }
+private val signOutJsonMedia = "application/json; charset=utf-8".toMediaType()
+
 internal fun parseStrictJsonObject(raw: String): JsonObject? {
     val trimmed = raw.trim()
     if (trimmed.isEmpty()) return null
-    return runCatching { TonaJsonMappers.json.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
+    return runCatching { strictJson.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
+}
+
+internal fun parseStrictJsonResponse(
+    resp: Response,
+    allowEmptyBody: Boolean = false,
+): JsonObject {
+    ensureHttpSuccess(resp)
+    val contentType = resp.header("Content-Type")
+    if (!contentType.isNullOrBlank() && !isJsonContentType(contentType)) {
+        val label = contentType.substringBefore(';').trim()
+        throw TonaApiException(resp.code, "Unexpected non-JSON response ($label).")
+    }
+    val raw = resp.body?.string().orEmpty()
+    if (raw.isBlank()) {
+        if (resp.code == 204 || allowEmptyBody) return JsonObject(emptyMap())
+        throw TonaApiException(resp.code, "Empty JSON response from server.")
+    }
+    return parseStrictJsonObject(raw)
+        ?: throw TonaApiException(resp.code, "Invalid JSON response from server.")
+}
+
+internal suspend fun executeSignOutDeleteRequest(
+    signOutClient: OkHttpClient,
+    url: HttpUrl,
+    authUrl: HttpUrl,
+    auth: TonaAuthSession,
+    cleanBase: String,
+    stringProvider: (Int) -> String,
+): Int? {
+    fun buildDelete(): Request {
+        val b = Request.Builder().url(url).header("X-Tona-App", "1").header("Origin", cleanBase)
+        auth.attachAuthHeaders(b)
+        return b.delete().build()
+    }
+    var shouldRefresh = false
+    val firstCode = suspendRunCatching {
+        executeCancellableCall(signOutClient, ::buildDelete) { resp ->
+            shouldRefresh = resp.code == 401 && resp.header("WWW-Authenticate") == null
+            resp.code
+        }
+    }.getOrNull()
+    if (!shouldRefresh || !refreshCredentialsForSignOut(signOutClient, authUrl, auth, cleanBase, stringProvider)) {
+        return firstCode
+    }
+    return suspendRunCatching {
+        executeCancellableCall(signOutClient, ::buildDelete) { it.code }
+    }.getOrNull()
+}
+
+internal suspend fun refreshCredentialsForSignOut(
+    signOutClient: OkHttpClient,
+    authUrl: HttpUrl,
+    auth: TonaAuthSession,
+    cleanBase: String,
+    stringProvider: (Int) -> String,
+): Boolean {
+    val tok = auth.deviceToken?.takeIf { it.isNotBlank() } ?: return false
+    val payload = encodeDeviceAuthPayload(tok, TonaClient.defaultDeviceName())
+    val req = Request.Builder()
+        .url(authUrl)
+        .header("X-Tona-App", "1")
+        .header("Origin", cleanBase)
+        .post(payload.toRequestBody(signOutJsonMedia))
+        .build()
+    return suspendRunCatching {
+        executeCancellableCall(signOutClient, { req }) { resp ->
+            if (!resp.isSuccessful) return@executeCancellableCall false
+            // Refresh credentials in memory only; never re-persist to SessionStore during sign-out.
+            auth.applyRefreshed(resp, stringProvider, isDetached = { true }, onRefreshed = null) ==
+                ReauthOutcome.Refreshed
+        }
+    }.getOrDefault(false)
 }
 
 internal fun isValidSessionProbeResponse(resp: Response, rawBody: String): Boolean {

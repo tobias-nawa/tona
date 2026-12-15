@@ -119,6 +119,7 @@ internal object TonaRemoteActions {
         )
         client.stringProvider = hooks.stringProvider
         client.sessionStore = store
+        client.tokenlessLan = session.tokenlessLan
         clientRef.set(client)
         return client
     }
@@ -251,7 +252,14 @@ internal object TonaRemoteActions {
                 val base = if (resetWorkspace) {
                     TonaStateReducers.clearWorkspaceFields(cur)
                 } else {
-                    cur.copy(isStreaming = false, compatibility = CompatibilityState.Unknown)
+                    cur.copy(
+                        isStreaming = false,
+                        compatibility = CompatibilityState.Unknown,
+                        canvasOpen = false,
+                        activeTodoId = null,
+                        activeDocId = null,
+                        activeNoteId = null,
+                    )
                 }
                 base.copy(
                     isInitializing = false,
@@ -421,6 +429,7 @@ internal object TonaRemoteActions {
             clearLocalSignOutState(syncEngine, store, state, banner)
             return true
         }
+        activeClient?.syncCredentialsFromStore(store)
         clearLocalSignOutState(syncEngine, store, state, banner)
         if (activeClient != null) revokeRemoteBestEffort(activeClient, revokeAll = false)
         return true

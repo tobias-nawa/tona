@@ -52,11 +52,18 @@ class TonaClient(
     private val lanGuard = PrivateLanCleartextInterceptor(baseHttpUrl)
     private val auth = TonaAuthSession(cleanBase, cookieHeader, deviceToken, deviceId)
     private val detached = AtomicBoolean(false)
+    private val revokedFired = AtomicBoolean(false)
     @Volatile internal var stringProvider: (Int) -> String = { "" }
 
     internal var sessionStore: SessionStore?
         get() = auth.sessionStore
         set(value) { auth.sessionStore = value }
+
+    internal var tokenlessLan: Boolean
+        get() = auth.tokenlessLan
+        set(value) { auth.tokenlessLan = value }
+
+    internal fun syncCredentialsFromStore(storeOverride: SessionStore? = null) = auth.syncFromStore(storeOverride)
 
     // Refuse HTTP redirects and register the cleartext guard on both app and network layers (TONA-2026-12-A2-005).
     private val client = buildHardenedHttpClient(lanGuard)
@@ -102,8 +109,7 @@ class TonaClient(
             if (resp.code == 404 || resp.code == 405) {
                 ServerInfo()
             } else {
-                ensureSuccess(resp)
-                ServerInfo.fromJson(TonaJsonMappers.parseObject(resp.body?.string().orEmpty()))
+                ServerInfo.fromJson(parseStrictJsonResponse(resp))
             }
         }
     }
@@ -122,16 +128,18 @@ class TonaClient(
     }
 
     suspend fun signOut() = withContext(Dispatchers.IO) {
+        auth.syncFromStore()
         val currentId = auth.deviceId?.trim()?.takeIf { it.isNotEmpty() }
         var fallbackToSession = currentId == null
+        val authUrl = apiUrl("api", "auth")
         if (currentId != null) {
-            val deviceReq = requestBuilder(apiUrl("api", "devices", currentId), mutating = true).delete().build()
-            val code = suspendRunCatching { executeCancellableCall(signOutClient, { deviceReq }) { it.code } }.getOrNull()
+            val code = executeSignOutDeleteRequest(
+                signOutClient, apiUrl("api", "devices", currentId), authUrl, auth, cleanBase, stringProvider,
+            )
             if (code == 404 || code == 405) fallbackToSession = true
         }
         if (fallbackToSession) {
-            val req = requestBuilder(apiUrl("api", "session"), mutating = true).delete().build()
-            suspendRunCatching { executeCancellableCall(signOutClient, { req }) { Unit } }
+            executeSignOutDeleteRequest(signOutClient, apiUrl("api", "session"), authUrl, auth, cleanBase, stringProvider)
         }
         auth.clear()
     }
@@ -169,13 +177,18 @@ class TonaClient(
     suspend fun listModels(): List<ModelOption> = withContext(Dispatchers.IO) { TonaJsonMappers.parseModels(getJson(apiUrl("api", "models"))) }
 
     suspend fun selectModel(modelId: String) = withContext(Dispatchers.IO) {
-        postJson(apiUrl("api", "models", "use"), buildJsonObject { put("id", modelId) }.toString())
+        postJson(apiUrl("api", "models", "use"), buildJsonObject { put("id", modelId) }.toString(), allowEmptyBody = true)
     }
 
     suspend fun listChats(): List<ChatThread> = withContext(Dispatchers.IO) { TonaJsonMappers.parseChatList(getJson(apiUrl("api", "chats")), stringProvider) }
 
     suspend fun createChat(title: String): ChatThread = withContext(Dispatchers.IO) {
-        TonaJsonMappers.parseChatDetail(postJson(apiUrl("api", "chats"), buildJsonObject { put("title", title) }.toString()), stringProvider)
+        val chat = TonaJsonMappers.parseChatDetail(
+            postJson(apiUrl("api", "chats"), buildJsonObject { put("title", title) }.toString()),
+            stringProvider,
+        )
+        if (chat.id.isBlank()) throw TonaApiException(200, "Server returned a chat without an id.")
+        chat
     }
 
     suspend fun getChat(chatId: String): ChatThread = withContext(Dispatchers.IO) {
@@ -213,7 +226,7 @@ class TonaClient(
                     .build()
             },
         ) { resp ->
-            ensureSuccess(resp)
+            ensureHttpSuccess(resp)
             val reader = resp.body?.charStream()?.buffered() ?: return@withAutoReauth ""
             val parser = SseParser()
             reader.useLines { lines ->
@@ -233,10 +246,14 @@ class TonaClient(
     suspend fun createTodo(rawTitle: String, bucket: String): TodoItem = withContext(Dispatchers.IO) {
         val payload = buildJsonObject { put("raw", rawTitle); put("due_bucket", bucket) }.toString()
         val obj = postJson(apiUrl("api", "todos"), payload)
-        TonaJsonMappers.parseTodos(JsonObject(mapOf("todos" to JsonArray(listOf(obj))))).first()
+        if (isLocalScope(obj)) throw LocalScopeExcludedException(rawTitle)
+        TonaJsonMappers.parseTodos(JsonObject(mapOf("todos" to JsonArray(listOf(obj))))).firstOrNull()
+            ?: throw TonaApiException(200, "Server returned an invalid todo response.")
     }
 
-    suspend fun toggleTodo(id: String) = withContext(Dispatchers.IO) { postJson(apiUrl("api", "todos", id, "toggle"), "{}") }
+    suspend fun toggleTodo(id: String) = withContext(Dispatchers.IO) {
+        postJson(apiUrl("api", "todos", id, "toggle"), "{}", allowEmptyBody = true)
+    }
 
     suspend fun listDocuments(): List<DocumentItem> = withContext(Dispatchers.IO) { TonaJsonMappers.parseDocuments(getJson(apiUrl("api", "documents"))) }
 
@@ -247,23 +264,25 @@ class TonaClient(
         TonaJsonMappers.parseDocumentObject(docObj)
     }
 
-    override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem =
+    override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem? =
         uploadDocumentBody(filename, bytes.toRequestBody(octetMedia))
 
-    override suspend fun uploadDocumentFile(filename: String, file: File): DocumentItem =
+    override suspend fun uploadDocumentFile(filename: String, file: File): DocumentItem? =
         uploadDocumentBody(filename, file.asRequestBody(octetMedia))
 
-    private suspend fun uploadDocumentBody(filename: String, body: RequestBody): DocumentItem =
+    private suspend fun uploadDocumentBody(filename: String, body: RequestBody): DocumentItem? =
         withContext(Dispatchers.IO) {
             withAutoReauth(buildRequest = {
                 requestBuilder(apiUrl("api", "documents", query = mapOf("name" to filename)), mutating = true)
                     .post(body)
                     .build()
             }) { resp ->
-                ensureSuccess(resp)
-                val root = TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
+                val root = parseStrictJsonResponse(resp)
                 val docObj = root["document"] as? JsonObject ?: root
-                TonaJsonMappers.parseDocuments(JsonObject(mapOf("documents" to JsonArray(listOf(docObj))))).first()
+                if (isLocalScope(root) || isLocalScope(docObj)) return@withAutoReauth null
+                TonaJsonMappers.parseDocuments(JsonObject(mapOf("documents" to JsonArray(listOf(docObj)))))
+                    .firstOrNull()
+                    ?: throw TonaApiException(resp.code, "Server returned an invalid document upload response.")
             }
         }
 
@@ -282,6 +301,7 @@ class TonaClient(
     suspend fun loadNoteDetail(note: NoteItem): NoteItem = withContext(Dispatchers.IO) {
         val page = getJson(apiUrl("api", "notes", "page", query = mapOf("path" to note.path)))
         if (isLocalScope(page)) throw LocalScopeExcludedException(note.path)
+        if (!page.containsKey("text")) throw TonaApiException(200, "Note payload is missing text.")
         val text = (page["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val contentRev = (page["rev"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val syncRev = (page["sync_rev"] as? JsonPrimitive)?.longOrNull ?: note.syncRev
@@ -295,24 +315,17 @@ class TonaClient(
         val vUrl = apiUrl("api", "notes", "version", query = mapOf("path" to path, "id" to versionId))
         val obj = getJson(vUrl)
         if (isLocalScope(obj)) throw LocalScopeExcludedException(path)
+        if (!obj.containsKey("text")) throw TonaApiException(200, "Note version payload is missing text.")
         (obj["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
     }
 
     suspend fun saveNote(path: String, text: String, rev: String): String = withContext(Dispatchers.IO) {
-        val payload = buildJsonObject {
-            put("Path", path)
-            put("Text", text)
-            put("Rev", rev)
-        }.toString()
+        val payload = buildJsonObject { put("Path", path); put("Text", text); put("Rev", rev) }.toString()
         (putJson(apiUrl("api", "notes", "page"), payload)["rev"] as? JsonPrimitive)?.contentOrNull.orEmpty()
     }
 
     suspend fun search(query: String): List<SearchHitItem> = withContext(Dispatchers.IO) {
-        val url = apiUrl(
-            "api",
-            "search",
-            query = mapOf("q" to query, "limit" to "20", "kinds" to "note,document,chat"),
-        )
+        val url = apiUrl("api", "search", query = mapOf("q" to query, "limit" to "20", "kinds" to "note,document,chat"))
         TonaJsonMappers.parseSearchHits(getJson(url))
     }
 
@@ -327,8 +340,7 @@ class TonaClient(
                     if (resp.code == 404) {
                         null
                     } else {
-                        ensureSuccess(resp)
-                        (TonaJsonMappers.parseObject(resp.body?.string().orEmpty())["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                        (parseStrictJsonResponse(resp)["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                     }
                 }
                 if (text != null) return@withContext text
@@ -358,8 +370,10 @@ class TonaClient(
     private suspend fun revokeLegacyCookieSession(attemptedCookie: String) = auth.reauthLock().withLock {
         auth.syncFromStore()
         if (detached.get() || !auth.deviceToken.isNullOrBlank()) return@withLock
-        if (auth.cookieHeader.isBlank() && attemptedCookie.isBlank()) return@withLock
+        val hadLegacyCookie = auth.cookieHeader.isNotBlank() || attemptedCookie.isNotBlank()
+        if (!hadLegacyCookie && !auth.tokenlessLan) return@withLock
         if (attemptedCookie.isNotBlank() && auth.cookieHeader != attemptedCookie) return@withLock
+        if (!revokedFired.compareAndSet(false, true)) return@withLock
         auth.clear()
         onAuthRevoked?.invoke()
     }
@@ -435,7 +449,7 @@ class TonaClient(
             val rawBody = resp.body?.string().orEmpty()
             if (isTonaAuthRevocationResponse(resp, rawBody)) {
                 auth.clear()
-                if (!detached.get()) onAuthRevoked?.invoke()
+                if (!detached.get() && revokedFired.compareAndSet(false, true)) onAuthRevoked?.invoke()
                 ReauthOutcome.Revoked
             } else {
                 ReauthOutcome.TransientFailure(resp.code, resolveRefreshFailureMessage(resp.code, rawBody, stringProvider))
@@ -443,16 +457,16 @@ class TonaClient(
         }
     }
 
-    private suspend fun jsonRequest(url: HttpUrl, mutating: Boolean, configure: Request.Builder.() -> Unit): JsonObject =
-        withAutoReauth(buildRequest = { requestBuilder(url, mutating = mutating).apply(configure).build() }) { resp ->
-            ensureSuccess(resp)
-            TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
-        }
+    private suspend fun jsonRequest(
+        url: HttpUrl, mutating: Boolean, allowEmptyBody: Boolean = false, configure: Request.Builder.() -> Unit,
+    ): JsonObject = withAutoReauth(buildRequest = { requestBuilder(url, mutating = mutating).apply(configure).build() }) {
+        parseStrictJsonResponse(it, allowEmptyBody = allowEmptyBody)
+    }
 
     private suspend fun getJson(url: HttpUrl): JsonObject = jsonRequest(url, mutating = false) { get() }
 
-    private suspend fun postJson(url: HttpUrl, payload: String): JsonObject =
-        jsonRequest(url, mutating = true) { post(payload.toRequestBody(jsonMedia)) }
+    private suspend fun postJson(url: HttpUrl, payload: String, allowEmptyBody: Boolean = false): JsonObject =
+        jsonRequest(url, mutating = true, allowEmptyBody = allowEmptyBody) { post(payload.toRequestBody(jsonMedia)) }
 
     private suspend fun putJson(url: HttpUrl, payload: String): JsonObject =
         jsonRequest(url, mutating = true) { put(payload.toRequestBody(jsonMedia)) }
@@ -463,15 +477,11 @@ class TonaClient(
         }
 
     private fun requestBuilder(url: HttpUrl, mutating: Boolean, includeAuth: Boolean = true): Request.Builder {
-        val builder = Request.Builder()
-            .url(url)
-            .header("X-Tona-App", "1")
+        val builder = Request.Builder().url(url).header("X-Tona-App", "1")
         if (mutating) builder.header("Origin", cleanBase)
         if (includeAuth) auth.attachAuthHeaders(builder)
         return builder
     }
-
-    private fun ensureSuccess(resp: Response) = ensureHttpSuccess(resp)
 
     companion object {
         internal const val SIGN_OUT_TIMEOUT_MS = 4_000L

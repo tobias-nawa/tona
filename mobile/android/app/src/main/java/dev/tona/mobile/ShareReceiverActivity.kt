@@ -132,6 +132,7 @@ class ShareReceiverActivity : AppCompatActivity() {
                             onRevoked()
                         }
                     },
+                    onPruneUploaded = ::pruneUploadedShareItems,
                     onClose = ::finish,
                 )
             }
@@ -223,6 +224,17 @@ class ShareReceiverActivity : AppCompatActivity() {
         }
         extractJob = job
         job.start()
+    }
+
+    private fun pruneUploadedShareItems(uploadedCount: Int) {
+        if (uploadedCount <= 0) return
+        val (remainder, filesToDelete) = spoolViewModel.pruneUploadedItems(uploadedCount)
+        itemsState.value = remainder
+        if (filesToDelete.isNotEmpty()) {
+            lifecycleScope.launch(NonCancellable + Dispatchers.IO) {
+                filesToDelete.forEach { runCatching { it.delete() } }
+            }
+        }
     }
 
     private suspend fun handleSessionRevoked() {
@@ -344,7 +356,7 @@ class ShareReceiverActivity : AppCompatActivity() {
                 items = items,
                 uploadItem = { item ->
                     val uploaded = client.uploadDocumentFile(item.filename, item.spooledFile)
-                    if (graph.sessionStore.matchesSession(session.baseUrl, client.lastKnownDeviceId())) {
+                    if (uploaded != null && graph.sessionStore.matchesSession(session.baseUrl, client.lastKnownDeviceId())) {
                         graph.syncEngine.updateCachedDocument(uploaded, expectedGeneration = syncGen)
                     }
                 },
@@ -428,7 +440,7 @@ class ShareReceiverActivity : AppCompatActivity() {
             }
             val err = result.exceptionOrNull()
             if (err != null) {
-                return OfflineQueueOutcome.Failed(err.message.orEmpty())
+                return OfflineQueueOutcome.Failed(err.message.orEmpty(), queuedCount = queuedCount)
             }
             if (result.getOrNull() == null) {
                 return OfflineQueueOutcome.SessionMismatch

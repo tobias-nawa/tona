@@ -26,7 +26,7 @@ internal sealed interface OfflineQueueOutcome {
 
     data object SessionMismatch : OfflineQueueOutcome
 
-    data class Failed(val message: String) : OfflineQueueOutcome
+    data class Failed(val message: String, val queuedCount: Int = 0) : OfflineQueueOutcome
 }
 
 /**
@@ -87,6 +87,7 @@ internal object ShareBatchUploader {
         )
         client.stringProvider = stringProvider
         client.sessionStore = sessionStore
+        client.tokenlessLan = session.tokenlessLan
         clientRef.set(client)
         return client
     }
@@ -156,12 +157,12 @@ internal object ShareBatchUploader {
                 if (outcome.count >= remainder.size) {
                     ShareBatchResult.QueuedRemainder(uploadedCount = failedAt, queuedCount = outcome.count)
                 } else {
-                    ShareBatchResult.Failed(uploadedCount = failedAt, code = 0, message = "")
+                    ShareBatchResult.Failed(uploadedCount = failedAt + outcome.count, code = 0, message = "")
                 }
             }
             OfflineQueueOutcome.SessionMismatch -> ShareBatchResult.Failed(uploadedCount = failedAt, code = 401, message = "")
             is OfflineQueueOutcome.Failed -> ShareBatchResult.Failed(
-                uploadedCount = failedAt,
+                uploadedCount = failedAt + outcome.queuedCount,
                 code = 0,
                 message = outcome.message,
             )

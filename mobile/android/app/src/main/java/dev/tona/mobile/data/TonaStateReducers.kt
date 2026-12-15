@@ -125,15 +125,16 @@ internal object TonaStateReducers {
     fun updateNoteBody(
         state: TonaUiState,
         noteId: String,
-        versionIndex: Int,
+        @Suppress("UNUSED_PARAMETER") versionIndex: Int,
         body: String,
     ): TonaUiState = state.copy(
         notes = state.notes.map { note ->
             if (note.id != noteId) {
                 note
             } else {
+                val targetIdx = note.versions.indexOfLast { it.id == "current" }.takeIf { it >= 0 } ?: note.versions.lastIndex
                 val versions = note.versions.mapIndexed { idx, v ->
-                    if (idx == versionIndex) v.copy(body = body) else v
+                    if (idx == targetIdx) v.copy(body = body, loaded = true) else v
                 }
                 note.copy(versions = versions, updated = CachedNote.LABEL_JUST_NOW)
             }

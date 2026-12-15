@@ -19,12 +19,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -179,10 +185,18 @@ private fun SyncSettingsSection(state: TonaUiState, viewModel: TonaAppViewModel)
     HorizontalDivider(color = colors.lineSubtle)
 }
 
+private enum class SignOutConfirmMode {
+    LOCAL_DEVICE,
+    ALL_DEVICES,
+}
+
 @Composable
 private fun SecuritySettingsSection(state: TonaUiState, viewModel: TonaAppViewModel) {
     val colors = TonaTheme.colors
     val context = LocalContext.current
+    var pendingConfirm by remember { mutableStateOf<SignOutConfirmMode?>(null) }
+    val signOutEnabled = !state.isBusy
+    val signOutColor = if (signOutEnabled) colors.danger else colors.muted
     SectionLabel(stringResource(R.string.settings_security))
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -209,16 +223,83 @@ private fun SecuritySettingsSection(state: TonaUiState, viewModel: TonaAppViewMo
         )
     }
     HorizontalDivider(color = colors.lineSubtle)
-    Row(modifier = Modifier.fillMaxWidth().clickable { viewModel.signOut(false) }.padding(vertical = 14.dp)) {
-        Text(stringResource(R.string.sign_out_disconnect), color = colors.danger, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(TestTags.SETTINGS_SIGN_OUT)
+            .clickable(enabled = signOutEnabled) { pendingConfirm = SignOutConfirmMode.LOCAL_DEVICE }
+            .padding(vertical = 14.dp),
+    ) {
+        Text(stringResource(R.string.sign_out_disconnect), color = signOutColor, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
     }
     HorizontalDivider(color = colors.lineSubtle)
     if (!state.offlineDemo) {
-        Row(modifier = Modifier.fillMaxWidth().clickable { viewModel.signOut(true) }.padding(vertical = 14.dp)) {
-            Text(stringResource(R.string.sign_out_all_devices), color = colors.danger, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(TestTags.SETTINGS_SIGN_OUT_ALL)
+                .clickable(enabled = signOutEnabled) { pendingConfirm = SignOutConfirmMode.ALL_DEVICES }
+                .padding(vertical = 14.dp),
+        ) {
+            Text(stringResource(R.string.sign_out_all_devices), color = signOutColor, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
         }
         HorizontalDivider(color = colors.lineSubtle)
     }
+    pendingConfirm?.let { mode ->
+        SignOutConfirmDialog(
+            mode = mode,
+            pendingCount = state.syncStatus.totalPending,
+            enabled = signOutEnabled,
+            onDismiss = { pendingConfirm = null },
+            onConfirm = {
+                pendingConfirm = null
+                viewModel.signOut(mode == SignOutConfirmMode.ALL_DEVICES)
+            },
+        )
+    }
+}
+
+@Composable
+private fun SignOutConfirmDialog(
+    mode: SignOutConfirmMode,
+    pendingCount: Int,
+    enabled: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val colors = TonaTheme.colors
+    val isAll = mode == SignOutConfirmMode.ALL_DEVICES
+    val titleRes = if (isAll) R.string.sign_out_all_devices else R.string.sign_out_disconnect
+    val confirmLabelRes = if (isAll) R.string.sign_out_all_devices else R.string.sign_out_confirm_action
+    val message = when {
+        isAll && pendingCount > 0 -> stringResource(R.string.sign_out_all_confirm_pending_message, pendingCount)
+        isAll -> stringResource(R.string.sign_out_all_confirm_message)
+        pendingCount > 0 -> stringResource(R.string.sign_out_confirm_pending_message, pendingCount)
+        else -> stringResource(R.string.sign_out_confirm_message)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.sheet,
+        title = { Text(stringResource(titleRes), color = colors.ink, fontWeight = FontWeight.SemiBold) },
+        text = { Text(message, color = colors.inkBody, fontSize = 14.sp) },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                enabled = enabled,
+                modifier = Modifier.testTag(TestTags.SETTINGS_SIGN_OUT_CONFIRM),
+            ) {
+                Text(stringResource(confirmLabelRes), color = if (enabled) colors.danger else colors.muted, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag(TestTags.SETTINGS_SIGN_OUT_CANCEL),
+            ) {
+                Text(stringResource(R.string.cancel), color = colors.inkSoft)
+            }
+        },
+    )
 }
 
 @Composable

@@ -102,6 +102,7 @@ internal fun ShareUploadScreen(
     items: List<PendingShareItem>,
     session: StoredSession?,
     onUploadBatch: suspend (StoredSession, List<PendingShareItem>, () -> Unit) -> ShareBatchResult,
+    onPruneUploaded: (Int) -> Unit = {},
     onClose: () -> Unit,
 ) {
     val colors = TonaTheme.colors
@@ -149,12 +150,14 @@ internal fun ShareUploadScreen(
                         when (outcome) {
                             ShareBatchResult.AllUploaded -> onClose()
                             is ShareBatchResult.QueuedRemainder -> {
+                                if (outcome.uploadedCount > 0) onPruneUploaded(outcome.uploadedCount)
                                 closing = true
                                 statusText = queuedMsg
                                 delay(1_200L)
                                 onClose()
                             }
                             is ShareBatchResult.Failed -> {
+                                if (outcome.uploadedCount > 0) onPruneUploaded(outcome.uploadedCount)
                                 isErrorStatus = true
                                 if (outcome.authRevoked) activeSession = null
                                 statusText = if (outcome.authRevoked) pairFirstMsg else outcome.message.ifBlank { uploadFailedMsg }

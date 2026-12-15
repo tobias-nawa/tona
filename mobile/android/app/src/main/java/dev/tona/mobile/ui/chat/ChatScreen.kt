@@ -80,8 +80,8 @@ fun ChatScreen(
     streamingText: StateFlow<String> = MutableStateFlow(""),
 ) {
     val colors = TonaTheme.colors
-    var inputText by rememberSaveable { mutableStateOf("") }
-    var attachSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var inputText by rememberSaveable(state.server.baseUrl, state.offlineDemo) { mutableStateOf("") }
+    var attachSheetOpen by rememberSaveable(state.server.baseUrl, state.offlineDemo) { mutableStateOf(false) }
     val activeChat = state.activeChat
     val widgetCount = activeChat?.widgets?.size ?: 0
     val listState = rememberLazyListState()

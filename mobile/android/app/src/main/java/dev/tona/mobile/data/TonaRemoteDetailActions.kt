@@ -132,6 +132,10 @@ internal object TonaRemoteDetailActions {
             }
             .getOrNull() ?: return null
         if (!isCurrentSession(activeClient, syncEngine, state, syncGen)) return null
+        if (created.id.isBlank()) {
+            state.update { it.copy(errorMessage = "Server returned a chat without an id.") }
+            return null
+        }
         syncEngine.upsertCachedChat(created, expectedGeneration = syncGen)
         state.update { cur ->
             cur.copy(chats = listOf(created) + cur.chats.filterNot { it.id == created.id }, activeChatId = created.id)
@@ -182,7 +186,7 @@ internal object TonaRemoteDetailActions {
         syncEngine: SyncEngine,
         state: MutableStateFlow<TonaUiState>,
         queuedBanner: String,
-        upload: suspend () -> DocumentItem,
+        upload: suspend () -> DocumentItem?,
         queue: suspend (Long) -> PendingUpload?,
     ) {
         val syncGen = syncEngine.currentTransportGeneration()
@@ -192,14 +196,18 @@ internal object TonaRemoteDetailActions {
         try {
             suspendRunCatching { upload() }.onSuccess { doc ->
                 if (!isCurrent()) return@onSuccess
-                syncEngine.updateCachedDocument(doc, expectedGeneration = syncGen)
-                state.update {
-                    if (!isCurrent()) return@update it
-                    it.copy(
-                        documents = listOf(doc) + it.documents.filterNot { existing -> existing.id == doc.id },
-                        activeTab = MainTab.DOCS,
-                        selectedDocFolder = doc.folder,
-                    )
+                if (doc != null) {
+                    syncEngine.updateCachedDocument(doc, expectedGeneration = syncGen)
+                    state.update {
+                        if (!isCurrent()) return@update it
+                        it.copy(
+                            documents = listOf(doc) + it.documents.filterNot { existing -> existing.id == doc.id },
+                            activeTab = MainTab.DOCS,
+                            selectedDocFolder = doc.folder,
+                        )
+                    }
+                } else {
+                    state.update { if (!isCurrent()) it else it.copy(activeTab = MainTab.DOCS) }
                 }
             }.onFailure { err ->
                 if (!isCurrent()) return@onFailure
