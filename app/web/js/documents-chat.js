@@ -4,15 +4,19 @@
 import { api, send } from "./api.js";
 import { el } from "./documents-meta.js";
 import { t } from "./i18n.js";
+import { buildScheduleApprovalCard } from "./scheduled-approval.js";
 import { createStreamCoalescer } from "./stream-buffer.js";
+import { buildWebApprovalCard } from "./web-approval.js";
 
 const $ = (id) => document.getElementById(id);
 
 export class DocumentsChat {
   constructor(cb) {
-    this.cb = cb; // { getDoc(), openChat(chatId), onNotice(msg) }
-    this.threads = new Map(); // docId -> { chatId, turns: [{ q, a, error }], contextSent }
+    this.cb = cb; // { getDoc(), openChat(chatId), onNotice(msg), onWebSettings?() }
+    this.threads = new Map(); // docId -> { chatId, turns: [{ q, a, streaming, cards }], contextSent }
     this.controller = null;
+    this.activeDocId = null;
+    this.activeTurn = null;
     this.wire();
   }
 
@@ -21,9 +25,54 @@ export class DocumentsChat {
       ev.preventDefault();
       this.submit();
     });
+    $("doc-chat-stop")?.addEventListener("click", () => this.abort());
+    globalThis.window?.addEventListener?.("pagehide", () => this.abort(false));
+  }
+
+  scrollThread() {
+    const thread = $("doc-chat-thread");
+    if (thread) thread.scrollTop = thread.scrollHeight;
+  }
+
+  dropUnresolvedCards(turn) {
+    if (!turn?.cards?.length) return;
+    turn.cards = turn.cards.filter((card) => {
+      if (card.classList?.contains("resolved")) return true;
+      card.remove?.();
+      return false;
+    });
+  }
+
+  abort(rerender = true) {
+    const controller = this.controller;
+    if (!controller) return false;
+    const turn = this.activeTurn;
+    this.controller = null;
+    this.activeDocId = null;
+    this.activeTurn = null;
+    controller.abort();
+    if (turn) {
+      this.dropUnresolvedCards(turn);
+      turn._bodyEl = null;
+      turn._cardsEl = null;
+      turn.streaming = false;
+      if (!turn.a.trim()) {
+        turn.a = t("chat.stopped_early");
+      }
+    }
+    this.setBusy(false);
+    if (rerender) {
+      const curDoc = this.cb.getDoc();
+      if (curDoc) this.render(curDoc);
+      $("doc-chat-input")?.focus();
+    }
+    return true;
   }
 
   render(doc) {
+    if (this.controller && (!doc || doc.id !== this.activeDocId)) {
+      this.abort(false);
+    }
     const thread = $("doc-chat-thread");
     const input = $("doc-chat-input");
     if (!thread || !input) return;
@@ -44,7 +93,7 @@ export class DocumentsChat {
       thread.append(this.buildTurn(doc, entry.chatId, turn));
     }
     if (turns.length) {
-      thread.scrollTop = thread.scrollHeight;
+      this.scrollThread();
     }
   }
 
@@ -52,11 +101,17 @@ export class DocumentsChat {
     const frag = document.createDocumentFragment();
     frag.append(el("div", "doc-chat-q", turn.q));
     const ans = el("div", "doc-chat-a");
+    const cardsEl = el("div", "doc-chat-cards");
+    cardsEl.hidden = !turn.cards?.length;
+    if (turn.cards?.length) {
+      cardsEl.append(...turn.cards);
+    }
     const bodyEl = el("div", "", turn.a || (turn.streaming ? t("common.thinking") : ""));
     if (turn.streaming) {
+      turn._cardsEl = cardsEl;
       turn._bodyEl = bodyEl;
     }
-    ans.append(bodyEl);
+    ans.append(cardsEl, bodyEl);
     if (!turn.streaming) {
       const foot = el("div", "doc-chat-a-foot");
       foot.append(el("span", "", t("docs.chat_source", { name: doc.orig_name || doc.title || t("docs.document") })));
@@ -74,9 +129,14 @@ export class DocumentsChat {
 
   setBusy(on) {
     const input = $("doc-chat-input");
-    const btn = $("doc-chat-send");
+    const sendBtn = $("doc-chat-send");
+    const stopBtn = $("doc-chat-stop");
     if (input) input.disabled = on;
-    if (btn) btn.disabled = on;
+    if (sendBtn) {
+      sendBtn.disabled = on;
+      if (stopBtn) sendBtn.hidden = on;
+    }
+    if (stopBtn) stopBtn.hidden = !on;
   }
 
   async ensureChat(entry, doc, isLocalDoc) {
@@ -88,37 +148,104 @@ export class DocumentsChat {
     }
   }
 
-  async streamQuestion(entry, doc, prompt, turn, sendOpts) {
+  appendApprovalCard(doc, turn, name, data) {
+    if (!data?.id) return;
+    const onError = (msg) => this.cb.onNotice?.(msg);
+    const card = name === "web_approval"
+      ? buildWebApprovalCard(data, {
+        onResolved: () => this.scrollThread(),
+        onSettingsChanged: () => this.cb.onWebSettings?.(),
+        onError,
+      })
+      : buildScheduleApprovalCard(data, { onResolved: () => this.scrollThread(), onError });
+    turn.cards.push(card);
+    if (this.cb.getDoc()?.id !== doc.id) return;
+    if (turn._cardsEl?.isConnected) {
+      turn._cardsEl.hidden = false;
+      turn._cardsEl.append(card);
+      this.scrollThread();
+    } else {
+      this.render(doc);
+    }
+  }
+
+  handleStreamEvent(doc, turn, state, name, data) {
+    if (name === "delta" && data?.text) {
+      state.receivedContent = true;
+      turn.a += data.text;
+      state.coalescer.schedule();
+    } else if (name === "done" && data?.content && !turn.a) {
+      state.receivedContent = true;
+      turn.a = data.content;
+      state.coalescer.schedule();
+    } else if (name === "web_approval" || name === "schedule_approval") {
+      state.coalescer.flushNow();
+      this.appendApprovalCard(doc, turn, name, data);
+    } else if (name === "error" || name === "context_too_long" || name === "model_missing") {
+      state.errored = true;
+      if (data?.message && !turn.a) {
+        turn.a = data.message;
+        state.coalescer.schedule();
+      }
+    }
+  }
+
+  async streamQuestion(entry, doc, prompt, turn, opts) {
     const coalescer = createStreamCoalescer(() => {
       if (this.cb.getDoc()?.id !== doc.id || !turn._bodyEl?.isConnected) return;
       turn._bodyEl.textContent = turn.a || t("common.thinking");
-      const thread = $("doc-chat-thread");
-      if (thread) thread.scrollTop = thread.scrollHeight;
+      this.scrollThread();
     });
-    let receivedContent = false;
-    let errored = false;
+    const state = { coalescer, receivedContent: false, errored: false };
     try {
-      await send(entry.chatId, prompt, this.controller.signal, (name, data) => {
-        if (name === "delta" && data?.text) {
-          receivedContent = true;
-          turn.a += data.text;
-          coalescer.schedule();
-        } else if (name === "done" && data?.content && !turn.a) {
-          receivedContent = true;
-          turn.a = data.content;
-          coalescer.schedule();
-        } else if (name === "error" || name === "context_too_long" || name === "model_missing") {
-          errored = true;
-          if (data?.message && !turn.a) {
-            turn.a = data.message;
-            coalescer.schedule();
-          }
+      await send(entry.chatId, prompt, opts.signal, (name, data) => {
+        if (!opts.signal.aborted) {
+          this.handleStreamEvent(doc, turn, state, name, data);
         }
-      }, [], sendOpts);
+      }, [], opts.sendOpts);
       coalescer.flushNow();
-      return !errored && receivedContent;
+      return !state.errored && state.receivedContent;
     } finally {
       coalescer.cancel();
+    }
+  }
+
+  async runTurn(entry, doc, question, turn, signal) {
+    const isLocalDoc = doc.scope === "local";
+    await this.ensureChat(entry, doc, isLocalDoc);
+    if (signal.aborted) {
+      this.dropUnresolvedCards(turn);
+      return;
+    }
+    const prompt = this.buildPrompt(doc, question, !entry.contextSent);
+    const sendOpts = isLocalDoc ? { scope: "local" } : undefined;
+    const ok = await this.streamQuestion(entry, doc, prompt, turn, { sendOpts, signal });
+    if (signal.aborted) {
+      this.dropUnresolvedCards(turn);
+      return;
+    }
+    if (ok) {
+      entry.contextSent = true;
+    }
+    if (!turn.a.trim()) {
+      turn.a = this.fallbackAnswer(doc);
+    }
+  }
+
+  finishSubmit(controller, doc, turn, input) {
+    turn._bodyEl = null;
+    turn._cardsEl = null;
+    turn.streaming = false;
+    const wasCurrent = this.controller === controller;
+    if (wasCurrent) {
+      this.controller = null;
+      this.activeDocId = null;
+      this.activeTurn = null;
+      this.setBusy(false);
+    }
+    if (wasCurrent && this.cb.getDoc()?.id === doc.id) {
+      this.render(this.cb.getDoc());
+      input.focus();
     }
   }
 
@@ -134,34 +261,25 @@ export class DocumentsChat {
       entry = { chatId: "", turns: [], contextSent: false };
       this.threads.set(doc.id, entry);
     }
-    const turn = { q: question, a: "", streaming: true, _bodyEl: null };
+    const turn = { q: question, a: "", streaming: true, cards: [], _bodyEl: null, _cardsEl: null };
     entry.turns.push(turn);
     this.render(doc);
+    const controller = new AbortController();
+    this.controller = controller;
+    this.activeDocId = doc.id;
+    this.activeTurn = turn;
     this.setBusy(true);
-    this.controller = new AbortController();
     try {
-      const isLocalDoc = doc.scope === "local";
-      await this.ensureChat(entry, doc, isLocalDoc);
-      const prompt = this.buildPrompt(doc, question, !entry.contextSent);
-      const sendOpts = isLocalDoc ? { scope: "local" } : undefined;
-      const ok = await this.streamQuestion(entry, doc, prompt, turn, sendOpts);
-      if (ok) {
-        entry.contextSent = true;
-      }
-      if (!turn.a.trim()) {
-        turn.a = this.fallbackAnswer(doc);
-      }
+      await this.runTurn(entry, doc, question, turn, controller.signal);
     } catch (err) {
-      if (err.name !== "AbortError") {
+      this.dropUnresolvedCards(turn);
+      if (err?.name === "AbortError" || controller.signal.aborted) {
+        if (!turn.a.trim()) turn.a = t("chat.stopped_early");
+      } else {
         turn.a = turn.a || err.message || this.fallbackAnswer(doc);
       }
     } finally {
-      turn._bodyEl = null;
-      turn.streaming = false;
-      this.controller = null;
-      this.setBusy(false);
-      this.render(this.cb.getDoc());
-      input.focus();
+      this.finishSubmit(controller, doc, turn, input);
     }
   }
 
