@@ -43,6 +43,8 @@ tona_unit_test(cuda_graph_raii SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test
 tona_unit_test(cuda_kv_realloc SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kv_realloc.cpp)
 tona_unit_test(cuda_prefetch_filter
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_prefetch_filter.cpp LIBS tona_backend tona_model)
+tona_unit_test(cuda_shape_bounds
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_shape_bounds.cpp LIBS tona_model)
 if(TONA_BACKEND_CUDA)
     add_compile_definitions(TONA_HAVE_CUDA=1)
     add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/cuda)

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 #include <vector>
 
 #include "backends/cuda/plan.h"
@@ -60,6 +61,50 @@ struct NhOffloadPlan {
     uint32_t max_expert_ff = 0;
     uint32_t max_n_used = 0;
 };
+
+constexpr uint32_t kNhMaxExperts = 512;    // nh_ops.h nh_router_topk_token 256 threads * 2 items/thread
+constexpr uint32_t kNhMaxExpertUsed = 32;  // nh_ops.h nh_router_topk_token warp 0 lane == k (32 lanes)
+constexpr uint32_t kNhMinSsmConv = 2;      // mamba2.h km1 = k_size - 1 >= 1
+constexpr uint32_t kNhMaxSsmConv = 9;      // mamba2.h k_mamba_conv_silu float hist[8], save_state next_h[8]
+
+inline void nh_check_mamba_shapes(const NemotronHparams& h) {
+    if (h.ssm_conv < kNhMinSsmConv || h.ssm_conv > kNhMaxSsmConv)
+        throw std::runtime_error("CUDA nemotron_h_moe: ssm_conv must be in [2, 9]");
+    if (h.ssm_heads == 0 || h.ssm_groups == 0 || h.ssm_inner == 0 || h.ssm_state == 0)
+        throw std::runtime_error("CUDA nemotron_h_moe: zero Mamba-2 dimension");
+    if ((h.ssm_heads % h.ssm_groups) != 0 || (h.ssm_inner % h.ssm_heads) != 0 || (h.ssm_inner % h.ssm_groups) != 0)
+        throw std::runtime_error("CUDA nemotron_h_moe: invalid Mamba-2 head/group divisibility");
+}
+
+inline void nh_check_attn_shapes(const NemotronHparams& h, const NhSeqLayout& layout) {
+    if (layout.n_attn == 0) return;
+    if (h.n_head == 0 || h.head_dim == 0) throw std::runtime_error("CUDA nemotron_h_moe: zero attention dimension");
+    for (uint32_t nkv : layout.attn_kv) {
+        if (nkv == 0 || (h.n_head % nkv) != 0)
+            throw std::runtime_error("CUDA nemotron_h_moe: invalid attention KV head count");
+    }
+}
+
+inline void nh_check_moe_shapes(const NemotronHparams& h, const NhOffloadPlan& plan) {
+    if (h.n_expert_max > kNhMaxExperts)
+        throw std::runtime_error("CUDA nemotron_h_moe: n_expert_max > 512 is not supported");
+    if (plan.max_n_used > kNhMaxExpertUsed)
+        throw std::runtime_error("CUDA nemotron_h_moe: max_n_used > 32 is not supported");
+    for (const NhMoeLayerPlan& mp : plan.moe) {
+        if (mp.n_expert == 0 || mp.n_expert > kNhMaxExperts)
+            throw std::runtime_error("CUDA nemotron_h_moe: layer n_expert must be in [1, 512]");
+        if (mp.n_used == 0 || mp.n_used > kNhMaxExpertUsed || mp.n_used > mp.n_expert)
+            throw std::runtime_error("CUDA nemotron_h_moe: layer n_used must be in [1, min(32, n_expert)]");
+    }
+}
+
+inline void nh_check_shapes(const NemotronHparams& h, const NhOffloadPlan& plan, const NhSeqLayout& layout) {
+    if (h.n_layer == 0 || h.d == 0)
+        throw std::runtime_error("CUDA nemotron_h_moe: n_layer and hidden dim must be positive");
+    nh_check_mamba_shapes(h);
+    nh_check_attn_shapes(h, layout);
+    nh_check_moe_shapes(h, plan);
+}
 
 inline size_t nh_align256(size_t v) { return (v + 255) & ~size_t{255}; }
 
