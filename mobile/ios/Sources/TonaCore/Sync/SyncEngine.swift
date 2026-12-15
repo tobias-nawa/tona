@@ -26,6 +26,9 @@ public actor SyncEngine {
     private var recentUploadedDocuments: [String: TonaDocument] = [:]
     private var subscribers: [UUID: AsyncStream<SyncSnapshot>.Continuation] = [:]
     private var reachabilityMonitoringActive: Bool = false
+    internal var pushBackoffUntil: Date?
+    internal var pushRetryAttempts: Int = 0
+    internal var backoffResyncTask: Task<Void, Never>?
 
     #if canImport(Network)
     private var pathMonitor: NWPathMonitor?
@@ -247,7 +250,7 @@ public actor SyncEngine {
         storeGeneration: UInt64
     ) async throws -> String? {
         var firstError: String?
-        while await isCurrentSync(generation: generation, storeGeneration: storeGeneration) {
+        while !isPushBackedOff(), await isCurrentSync(generation: generation, storeGeneration: storeGeneration) {
             let (clientID, initialBatch) = await store.beginPushBatch()
             guard !initialBatch.isEmpty,
                   await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else {
@@ -285,6 +288,7 @@ public actor SyncEngine {
                 return (false, nil)
             }
             await store.setInFlightOutboxOpIDs(Set(batch.map(\.opID)))
+            try await store.markPushAttempted(Set(batch.map(\.opID)))
             do {
                 let pushResp = try await activeTransport.pushSyncOps(SyncPushRequest(clientID: clientID, ops: batch))
                 guard await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else {
@@ -293,6 +297,7 @@ public actor SyncEngine {
                 }
                 _ = try await store.recordPushResults(pushResp, expectedStoreGeneration: storeGeneration)
                 await store.setInFlightOutboxOpIDs([])
+                notePushResults(pushResp)
                 let remainingIDs = Set(await store.outbox().map(\.opID))
                 let removedAny = batch.contains(where: { !remainingIDs.contains($0.opID) })
                 let batchByOpID = Dictionary(batch.map { ($0.opID, $0) }, uniquingKeysWith: { _, latest in latest })

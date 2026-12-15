@@ -60,7 +60,7 @@ public struct OnboardingView: View {
                 openSettingsLabel: appState.t("qr.openSettings"),
                 onScanned: { code in
                     showQRScanner = false
-                    Task { await appState.pair(rawURL: code) }
+                    Task { await appState.requestPair(rawURL: code) }
                 },
                 onCancel: { showQRScanner = false }
             )
@@ -164,7 +164,7 @@ public struct OnboardingView: View {
                     .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
 
                 Button(appState.t("onboarding.connect")) {
-                    Task { await appState.pair(rawURL: manualURL) }
+                    Task { await appState.requestPair(rawURL: manualURL) }
                 }
                 .buttonStyle(TonaPrimaryButtonStyle())
                 .disabled(appState.isPairing)

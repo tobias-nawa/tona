@@ -258,6 +258,7 @@ public struct SettingsView: View {
             }
             .frame(minHeight: 54)
             Divider().overlay(palette.lineSubtle)
+            RejectedNoteDraftsView()
         }
     }
 

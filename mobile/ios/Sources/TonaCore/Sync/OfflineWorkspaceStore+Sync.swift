@@ -10,6 +10,26 @@ extension OfflineWorkspaceStore {
         inFlightOpIDs = opIDs
     }
 
+    /// Persists that these ops were handed to the transport before the request is sent. A lost
+    /// response leaves them possibly applied, so later edits must not replace them under a new `op_id`.
+    public func markPushAttempted(_ opIDs: Set<String>) throws {
+        ensureLoaded()
+        let fresh = opIDs.subtracting(state.attemptedOpIDs)
+        guard !fresh.isEmpty else { return }
+        state.attemptedOpIDs.append(contentsOf: fresh.sorted())
+        try persist()
+    }
+
+    public func attemptedOpIDs() -> Set<String> {
+        ensureLoaded()
+        return Set(state.attemptedOpIDs)
+    }
+
+    internal func pruneAttemptedOpIDs() {
+        let live = Set(state.outbox.map(\.opID))
+        state.attemptedOpIDs.removeAll { !live.contains($0) }
+    }
+
     public func beginPushBatch(
         maxCount: Int = SyncEngine.maxPushBatchSize,
         maxBytes: Int = SyncEngine.maxPushBatchBytes
@@ -110,6 +130,7 @@ extension OfflineWorkspaceStore {
             }
         }
         state.outbox = rebasePendingNoteSaves(remaining, acceptedNoteRevs: acceptedNoteRevs)
+        pruneAttemptedOpIDs()
         if !evictedLocalNotePaths.isEmpty || !completedOps.isEmpty || !rejectedOps.isEmpty {
             syncMutationGeneration &+= 1
         }
@@ -151,6 +172,7 @@ extension OfflineWorkspaceStore {
         guard matchesStoreGeneration(expectedStoreGeneration) else { return }
         guard let idx = state.outbox.firstIndex(where: { $0.opID == opID }) else { return }
         let op = state.outbox.remove(at: idx)
+        pruneAttemptedOpIDs()
         if op.kind == .noteSave && Self.isLocalScopeRejection(reason) {
             let cleanPath = NotePage.stripLineFragment(op.entityID)
             state.outbox.removeAll { $0.kind == .noteSave && NotePage.stripLineFragment($0.entityID) == cleanPath }
@@ -166,7 +188,8 @@ extension OfflineWorkspaceStore {
             opID: op.opID,
             kind: op.kind,
             entityID: op.entityID,
-            reason: reason.isEmpty ? "rejected" : reason
+            reason: reason.isEmpty ? "rejected" : reason,
+            draftText: Self.recoverableDraft(of: op)
         )
         state.rejectedOps.insert(record, at: 0)
         if state.rejectedOps.count > Self.maxQuarantinedOps {
@@ -210,6 +233,7 @@ extension OfflineWorkspaceStore {
     public func markDemoSynced(now: Date = Date()) throws {
         ensureLoaded()
         state.outbox = []
+        state.attemptedOpIDs = []
         state.pendingUploads = []
         state.lastSyncDate = now
         try persist()
@@ -282,6 +306,19 @@ extension OfflineWorkspaceStore {
         }
     }
 
+    /// The text of a rejected note save is the only copy of the user's offline edit once the cached body
+    /// is invalidated, so it is kept on the rejection record until the user copies or discards it.
+    private static func recoverableDraft(of op: SyncOperation) -> String? {
+        guard op.kind == .noteSave, let text = op.payload.text, !text.isEmpty else { return nil }
+        return text
+    }
+
+    public func removeRejectedOp(opID: String) throws {
+        ensureLoaded()
+        state.rejectedOps.removeAll { $0.opID == opID }
+        try persist()
+    }
+
     private static func isLocalScopeRejection(_ reason: String?) -> Bool {
         reason?.lowercased().contains("local") == true
     }
@@ -292,7 +329,8 @@ extension OfflineWorkspaceStore {
             opID: op.opID,
             kind: op.kind,
             entityID: op.entityID,
-            reason: reason
+            reason: reason,
+            draftText: Self.recoverableDraft(of: op)
         )
         state.rejectedOps.insert(record, at: 0)
         if state.rejectedOps.count > Self.maxQuarantinedOps {

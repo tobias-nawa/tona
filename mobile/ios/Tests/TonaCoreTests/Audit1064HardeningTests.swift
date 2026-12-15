@@ -384,7 +384,7 @@ final class Audit1064HardeningTests: XCTestCase {
             encoding: .utf8
         )
         XCTAssertTrue(appState.contains("beforeCommit:"))
-        XCTAssertTrue(appState.contains("outgoingHTTP.detach()"))
+        XCTAssertTrue(appState.contains("outgoingHTTP.detach(invalidateSession: false)"))
         XCTAssertTrue(appState.contains("chatVM.invalidateSession()"))
 
         let workspaceVM = try String(
