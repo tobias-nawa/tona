@@ -15,11 +15,22 @@ public struct RootShellView: View {
 
     public var body: some View {
         let palette = TonaPalette.forScheme(scheme)
-        Group {
+        let showPrivacyCurtain = !appState.lockManager.isLocked && AppLockPolicy.shouldShowPrivacyCurtain(
+            scenePhaseIsActive: scenePhase == .active,
+            hasActivePairedSession: appState.hasActivePairedSession,
+            requireBiometrics: appState.requireBiometrics,
+            isUITesting: appState.isUITesting
+        )
+        ZStack {
             if appState.lockManager.isLocked {
                 biometricLockOverlay(palette: palette)
             } else {
                 unlockedShell(palette: palette)
+                    .accessibilityHidden(showPrivacyCurtain)
+            }
+            if showPrivacyCurtain {
+                TonaPrivacyCurtainView()
+                    .zIndex(999)
             }
         }
         .background(palette.sheet.ignoresSafeArea())
@@ -30,7 +41,7 @@ public struct RootShellView: View {
         .alert(
             appState.t("pairing.confirmTitle"),
             isPresented: Binding(
-                get: { !appState.lockManager.isLocked && appState.pendingPairingRequest != nil },
+                get: { scenePhase == .active && !appState.lockManager.isLocked && appState.pendingPairingRequest != nil },
                 set: { if !$0 { appState.cancelPendingPairing() } }
             ),
             presenting: appState.pendingPairingRequest
@@ -243,5 +254,53 @@ public struct RootShellView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.sheet.ignoresSafeArea())
+    }
+}
+
+public struct TonaPrivacyCurtainView: View {
+    @Environment(\.colorScheme) private var scheme
+
+    public init() {}
+
+    public var body: some View {
+        let palette = TonaPalette.forScheme(scheme)
+        VStack(spacing: 16) {
+            TonaAppIconTile(size: 64)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(palette.sheet.ignoresSafeArea())
+        .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("lock.privacyCurtain")
+    }
+}
+
+public struct TonaPrivacyCurtainModifier: ViewModifier {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.scenePhase) private var scenePhase
+
+    public init() {}
+
+    public func body(content: Content) -> some View {
+        let showCurtain = appState.lockManager.isLocked || AppLockPolicy.shouldShowPrivacyCurtain(
+            scenePhaseIsActive: scenePhase == .active,
+            hasActivePairedSession: appState.hasActivePairedSession,
+            requireBiometrics: appState.requireBiometrics,
+            isUITesting: appState.isUITesting
+        )
+        ZStack {
+            content
+                .accessibilityHidden(showCurtain)
+            if showCurtain {
+                TonaPrivacyCurtainView()
+                    .zIndex(999)
+            }
+        }
+    }
+}
+
+public extension View {
+    /// Covers presented sheets and full-screen covers with an opaque curtain while inactive or locked.
+    func tonaPrivacyCurtain() -> some View {
+        modifier(TonaPrivacyCurtainModifier())
     }
 }

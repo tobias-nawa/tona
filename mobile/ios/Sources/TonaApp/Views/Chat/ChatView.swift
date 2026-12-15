@@ -64,6 +64,7 @@ public struct ChatView: View {
                 set: { chatVM.isCanvasOpen = $0 }
             )) {
                 CanvasSheetView(isSidePane: false)
+                    .tonaPrivacyCurtain()
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }
@@ -77,6 +78,7 @@ public struct ChatView: View {
                 }
                 appState.showToast(appState.t("chat.transcribedToast"))
             }
+            .tonaPrivacyCurtain()
             .presentationDetents([.medium])
         }
         .sheet(isPresented: $showAttachSheet, onDismiss: {
@@ -116,6 +118,7 @@ public struct ChatView: View {
                     appState.showToast(message)
                 }
             )
+            .tonaPrivacyCurtain()
             .presentationDetents([.height(260)])
         }
         .fullScreenCover(isPresented: $showDocScanner) {
@@ -133,6 +136,7 @@ public struct ChatView: View {
                 },
                 onCancel: { showDocScanner = false }
             )
+            .tonaPrivacyCurtain()
         }
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.pdf, .image, .plainText]) { result in
             switch result {

@@ -22,6 +22,21 @@ internal func sessionIdentityMatches(
     return session.deviceID == expectedDeviceID
 }
 
+internal func sessionCredentialsMatch(
+    _ session: PairedSession,
+    expectedBaseURL: String,
+    expectedDeviceID: String?,
+    expectedDeviceToken: String? = nil
+) -> Bool {
+    guard sessionIdentityMatches(session, expectedBaseURL: expectedBaseURL, expectedDeviceID: expectedDeviceID) else {
+        return false
+    }
+    if let expectedDeviceToken {
+        return session.deviceToken == expectedDeviceToken
+    }
+    return true
+}
+
 public protocol SessionStoreProtocol: Sendable {
     func save(_ session: PairedSession) throws
     func load() -> PairedSession?
@@ -30,6 +45,8 @@ public protocol SessionStoreProtocol: Sendable {
     func saveIfMatching(_ updated: PairedSession, expectedBaseURL: String, expectedDeviceID: String?) throws -> Bool
     @discardableResult
     func clearIfMatching(baseURL: String, deviceID: String?) throws -> Bool
+    @discardableResult
+    func clearIfMatching(baseURL: String, deviceID: String?, expectedDeviceToken: String?) throws -> Bool
 }
 
 public extension SessionStoreProtocol {
@@ -49,8 +66,18 @@ public extension SessionStoreProtocol {
 
     @discardableResult
     func clearIfMatching(baseURL: String, deviceID: String?) throws -> Bool {
+        try clearIfMatching(baseURL: baseURL, deviceID: deviceID, expectedDeviceToken: nil)
+    }
+
+    @discardableResult
+    func clearIfMatching(baseURL: String, deviceID: String?, expectedDeviceToken: String?) throws -> Bool {
         guard let existing = load(),
-              sessionIdentityMatches(existing, expectedBaseURL: baseURL, expectedDeviceID: deviceID) else {
+              sessionCredentialsMatch(
+                  existing,
+                  expectedBaseURL: baseURL,
+                  expectedDeviceID: deviceID,
+                  expectedDeviceToken: expectedDeviceToken
+              ) else {
             return false
         }
         try clear()
@@ -102,10 +129,20 @@ public final class InMemorySessionStore: SessionStoreProtocol, @unchecked Sendab
 
     @discardableResult
     public func clearIfMatching(baseURL: String, deviceID: String?) throws -> Bool {
+        try clearIfMatching(baseURL: baseURL, deviceID: deviceID, expectedDeviceToken: nil)
+    }
+
+    @discardableResult
+    public func clearIfMatching(baseURL: String, deviceID: String?, expectedDeviceToken: String?) throws -> Bool {
         lock.lock()
         defer { lock.unlock() }
         guard let existing = current,
-              sessionIdentityMatches(existing, expectedBaseURL: baseURL, expectedDeviceID: deviceID) else {
+              sessionCredentialsMatch(
+                  existing,
+                  expectedBaseURL: baseURL,
+                  expectedDeviceID: deviceID,
+                  expectedDeviceToken: expectedDeviceToken
+              ) else {
             return false
         }
         current = nil
@@ -228,10 +265,20 @@ public final class KeychainSessionStore: SessionStoreProtocol, @unchecked Sendab
 
     @discardableResult
     public func clearIfMatching(baseURL: String, deviceID: String?) throws -> Bool {
+        try clearIfMatching(baseURL: baseURL, deviceID: deviceID, expectedDeviceToken: nil)
+    }
+
+    @discardableResult
+    public func clearIfMatching(baseURL: String, deviceID: String?, expectedDeviceToken: String?) throws -> Bool {
         lock.lock()
         defer { lock.unlock() }
         guard let existing = loadUnlocked(),
-              sessionIdentityMatches(existing, expectedBaseURL: baseURL, expectedDeviceID: deviceID) else {
+              sessionCredentialsMatch(
+                  existing,
+                  expectedBaseURL: baseURL,
+                  expectedDeviceID: deviceID,
+                  expectedDeviceToken: expectedDeviceToken
+              ) else {
             return false
         }
         try clearUnlocked()

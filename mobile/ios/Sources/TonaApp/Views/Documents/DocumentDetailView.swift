@@ -123,6 +123,7 @@ public struct DocumentDetailView: View {
         }
         .fullScreenCover(isPresented: $showZoomViewer) {
             DocumentZoomViewer(document: activeDocument, initialImage: previewImage)
+                .tonaPrivacyCurtain()
         }
     }
 

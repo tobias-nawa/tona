@@ -68,11 +68,27 @@ public struct SettingsView: View {
                                     .font(TonaFont.callout(weight: .medium))
                                     .foregroundStyle(palette.danger)
                                 Spacer()
+                                if appState.isRevokingAll {
+                                    ProgressView()
+                                        .scaleEffect(0.85)
+                                }
                             }
                             .frame(minHeight: 52)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .disabled(appState.isRevokingAll)
+                        .accessibilityIdentifier("settings.revokeAllButton")
+                        if let revokeError = appState.revokeAllError {
+                            InlineErrorBanner(
+                                message: revokeError,
+                                dismissLabel: appState.t("common.dismiss"),
+                                accessibilityID: "settings.revokeAllError"
+                            ) {
+                                appState.auth.revokeAllError = nil
+                            }
+                            .padding(.bottom, 10)
+                        }
                         Divider().overlay(palette.lineSubtle)
                     }
 

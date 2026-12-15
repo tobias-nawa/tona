@@ -53,8 +53,10 @@ final class Audit1093HardeningTests: XCTestCase {
 
         for status in [200, 204] {
             Audit1093MockURLProtocol.handlerBox.set { request in
-                let resp = HTTPURLResponse(url: request.url ?? baseURL, statusCode: status, httpVersion: nil, headerFields: nil)!
-                return (resp, Data())
+                let headers = status == 200 ? ["Content-Type": "application/json"] : nil
+                let body = status == 200 ? Data(#"{"ok":true}"#.utf8) : Data()
+                let resp = HTTPURLResponse(url: request.url ?? baseURL, statusCode: status, httpVersion: nil, headerFields: headers)!
+                return (resp, body)
             }
             let ok = try await client.verifySession()
             XCTAssertTrue(ok, "Expected HTTP \(status) to verify session")

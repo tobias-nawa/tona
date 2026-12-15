@@ -46,12 +46,12 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
     )
 
-    private let sessionLock = NSLock()
-    private var pairedSession: PairedSession
+    internal let sessionLock = NSLock()
+    internal var pairedSession: PairedSession
     private var onAuthRevoked: (@Sendable () async -> Void)?
-    private var detached: Bool = false
+    internal var detached: Bool = false
     private var hasRevokedSession: Bool = false
-    private let sessionStore: SessionStoreProtocol?
+    internal let sessionStore: SessionStoreProtocol?
     internal let urlSession: URLSession
     private let ownsSession: Bool
     internal let origin: String
@@ -185,27 +185,28 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     @discardableResult
     internal func clearStoredSession(
         expectedBaseURL: String? = nil,
-        expectedDeviceID: String? = nil
+        expectedDeviceID: String? = nil,
+        expectedDeviceToken: String? = nil
     ) -> Bool {
         sessionLock.lock()
         let wasDetached = detached
         let targetBase = expectedBaseURL ?? pairedSession.baseURL.absoluteString
         let targetDeviceID = expectedDeviceID ?? pairedSession.deviceID
-        pairedSession = PairedSession(
-            serverName: pairedSession.serverName,
-            baseURL: pairedSession.baseURL,
-            cookieHeader: "",
-            transport: pairedSession.transport,
-            pairedAt: pairedSession.pairedAt,
-            deviceToken: nil,
-            deviceID: nil,
-            deviceName: pairedSession.deviceName
-        )
+        let targetToken = expectedDeviceToken ?? pairedSession.deviceToken
         sessionLock.unlock()
         guard !wasDetached else { return false }
-        guard let sessionStore else { return true }
-        let cleared = (try? sessionStore.clearIfMatching(baseURL: targetBase, deviceID: targetDeviceID)) ?? false
-        return cleared || sessionStore.load() == nil
+        if let sessionStore {
+            let cleared = (try? sessionStore.clearIfMatching(
+                baseURL: targetBase,
+                deviceID: targetDeviceID,
+                expectedDeviceToken: targetToken
+            )) ?? false
+            if !cleared && sessionStore.load() != nil {
+                return false
+            }
+        }
+        clearInMemoryCredentials()
+        return true
     }
 
     public static func pair(
@@ -255,6 +256,9 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         }
         let cookie = extractCookie(from: http, url: usedEndpoint) ?? ""
         let decoded = try? JSONDecoder().decode(PairExchangeResponse.self, from: data)
+        guard Self.isValidPairingConfirmation(cookie: cookie, response: http, decoded: decoded) else {
+            throw PairingURLError.unverifiedSession
+        }
         let resolvedName: String
         if let serverName, !serverName.isEmpty {
             resolvedName = serverName
@@ -280,7 +284,10 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         let req = makeRequest(path: "/api/session", method: "GET")
         let (data, http) = try await sendRaw(req)
         if (200...299).contains(http.statusCode) {
-            return true
+            if Self.isValidSessionVerification(response: http, data: data) {
+                return true
+            }
+            throw PairingURLError.unverifiedSession
         }
         if TonaAPIError.isServerAuthRevocation(statusCode: http.statusCode, response: http, data: data) {
             return false

@@ -103,6 +103,7 @@ private struct ShareSheetView: View {
     private let language: AppLanguage = L10n.systemDefault()
 
     @State private var isUnlocked: Bool
+    @State private var isPrivacyCurtainVisible = false
     @State private var isAuthenticating = false
     @State private var authError: String?
     @State private var session: PairedSession?
@@ -129,14 +130,22 @@ private struct ShareSheetView: View {
     }
 
     var body: some View {
-        Group {
-            if isUnlocked {
-                uploadContentView
-            } else {
-                lockedView
+        ZStack {
+            Group {
+                if isUnlocked {
+                    uploadContentView
+                } else {
+                    lockedView
+                }
+            }
+            .padding(20)
+            .accessibilityHidden(isPrivacyCurtainVisible && isUnlocked)
+
+            if isPrivacyCurtainVisible && isUnlocked {
+                privacyCurtainView
+                    .zIndex(999)
             }
         }
-        .padding(20)
         .task {
             if !isUnlocked {
                 await authenticate()
@@ -145,12 +154,38 @@ private struct ShareSheetView: View {
         .task(id: isUnlocked) {
             await loadIfUnlocked()
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name.NSExtensionHostWillResignActive)) { _ in
+            if AppLockPolicy.shouldShowPrivacyCurtain(
+                scenePhaseIsActive: false,
+                hasActivePairedSession: true,
+                requireBiometrics: requireBiometrics,
+                isUITesting: false
+            ) {
+                isPrivacyCurtainVisible = true
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name.NSExtensionHostDidBecomeActive)) { _ in
+            isPrivacyCurtainVisible = false
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name.NSExtensionHostDidEnterBackground)) { _ in
             if requireBiometrics {
                 isUnlocked = false
                 authError = nil
+                isPrivacyCurtainVisible = true
             }
         }
+    }
+
+    private var privacyCurtainView: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 32, weight: .semibold))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground).ignoresSafeArea())
+        .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("share.privacyCurtain")
     }
 
     private var lockedView: some View {
@@ -311,6 +346,7 @@ private struct ShareSheetView: View {
         isAuthenticating = false
         if result.unlocked {
             authError = nil
+            isPrivacyCurtainVisible = false
             isUnlocked = true
         } else {
             authError = result.errorMessage
@@ -363,16 +399,27 @@ private struct ShareSheetView: View {
         statusMessage = nil
         let batchItems = attachments.map { ShareUploadBatchItem(fileURL: $0.fileURL, filename: $0.filename, mimeType: $0.mimeType) }
         let unauthorizedMessage = L10n.t("error.pairing.unverifiedSession", language: language)
+        let manualOffline = ShareUploadPolicy.isManualOfflineForExtension()
         Task {
-            let client = TonaHTTPClient(pairedSession: session, sessionStore: sessionStore)
-            defer { client.detach() }
-            let summary = await ShareUploadPolicy.processBatch(
-                items: batchItems,
-                unauthorizedMessage: unauthorizedMessage,
-                sessionStore: sessionStore,
-                expectedSession: session
-            ) { item in
-                try await Self.uploadSingleStagedItem(item, using: client)
+            let summary: ShareUploadBatchSummary
+            if manualOffline {
+                summary = ShareUploadPolicy.enqueueBatchOffline(
+                    items: batchItems,
+                    unauthorizedMessage: unauthorizedMessage,
+                    sessionStore: sessionStore,
+                    expectedSession: session
+                )
+            } else {
+                let client = TonaHTTPClient(pairedSession: session, sessionStore: sessionStore)
+                defer { client.detach() }
+                summary = await ShareUploadPolicy.processBatch(
+                    items: batchItems,
+                    unauthorizedMessage: unauthorizedMessage,
+                    sessionStore: sessionStore,
+                    expectedSession: session
+                ) { item in
+                    try await Self.uploadSingleStagedItem(item, using: client)
+                }
             }
 
             hasAttemptedUpload = true

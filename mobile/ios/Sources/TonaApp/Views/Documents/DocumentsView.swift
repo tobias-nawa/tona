@@ -106,6 +106,7 @@ public struct DocumentsView: View {
                     },
                     onCancel: { showScanner = false }
                 )
+                .tonaPrivacyCurtain()
             }
             .onChange(of: appState.showOnboarding) { _, onboarding in
                 if onboarding {
