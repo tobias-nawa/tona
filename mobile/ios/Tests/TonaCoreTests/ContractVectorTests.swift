@@ -6,7 +6,7 @@ import XCTest
 @testable import TonaCore
 
 final class ContractVectorTests: XCTestCase {
-    private static func vectorData(_ filename: String, filePath: String = #filePath) throws -> Data {
+    static func vectorData(_ filename: String, filePath: String = #filePath) throws -> Data {
         var dir = URL(fileURLWithPath: filePath).deletingLastPathComponent()
         for _ in 0..<8 {
             let candidate = dir.appendingPathComponent("data/contracts/vectors/\(filename)")
