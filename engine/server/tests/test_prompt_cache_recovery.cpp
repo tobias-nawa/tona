@@ -273,6 +273,32 @@ void test_pinned_stash_current_exact_match(const tona::ModelBase& model, const t
     EXPECT(got_tok == 1);
 }
 
+void touch(const fs::path& p) { std::ofstream(p, std::ios::binary) << "x"; }
+
+// Two models share one cache folder: starting this one must sweep only its own *.tmp and *.park leftovers, not the
+// in-flight checkpoint write or parked stream of the other (other fingerprint)
+void test_scan_keeps_foreign_tmp_and_park(const fs::path& base, const tona::ModelBase& model,
+                                          const tona::Tokenizer& tok, const tona::server::ChatFormat& chat) {
+    const fs::path cache_dir = base / "disk-foreign";
+    const std::string fp =
+        seed_disk_checkpoint(cache_dir, model, tok, chat, make_prompt(1200, 1)).filename().string().substr(0, 16);
+    const std::string other = fp == "0123456789abcdef" ? "fedcba9876543210" : "0123456789abcdef";
+    const fs::path foreign_tmp = cache_dir / (other + "-1.bin.tmp"),
+                   foreign_park = cache_dir / ("park-" + other + "-1.park");
+    const fs::path own_tmp = cache_dir / (fp + "-2.bin.tmp"), own_park = cache_dir / ("park-" + fp + "-1.park");
+    for (const fs::path& f : {foreign_tmp, foreign_park, own_tmp, own_park}) touch(f);
+
+    const std::string dir_str = cache_dir.string();
+    const EnvGuard g_res("TONA_TEST_STASH_RESERVE_GB", "0");
+    const EnvGuard g_ram("TONA_PROMPT_RAM_GB", "0.01");
+    const EnvGuard g_disk("TONA_PROMPT_CACHE", dir_str.c_str());
+    RecoveryBackend be(tona::test::lc::VOCAB, 4096);
+    Generator gen(model, be, nullptr, tok, chat);
+    EXPECT(gen.on_disk() == 1);
+    EXPECT(fs::exists(foreign_tmp) && fs::exists(foreign_park));
+    EXPECT(!fs::exists(own_tmp) && !fs::exists(own_park));
+}
+
 }  // namespace
 
 int main() {
@@ -286,5 +312,6 @@ int main() {
         test_disk_load_failure_index_shift(tmp.path(), *model, tok, chat);
         test_disk_load_failure_pins_oldest_stash_in_begin_prefill(tmp.path(), *model, tok, chat);
         test_pinned_stash_current_exact_match(*model, tok, chat);
+        test_scan_keeps_foreign_tmp_and_park(tmp.path(), *model, tok, chat);
     });
 }

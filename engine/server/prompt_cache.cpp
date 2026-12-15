@@ -83,12 +83,19 @@ void Generator::disk_scan() {
     }
     std::vector<OnDisk> initial;
     std::unordered_set<std::string> live_segs;
+    // Another model may share this folder: its in-flight writes (<fp>-*.tmp) and parked streams (park-<fp>-*.park)
+    // belong to it, so only leftovers carrying our fingerprint are swept
+    const std::string own_tmp = std::format("{:016x}-", fingerprint_),
+                      own_park = std::format("park-{:016x}-", fingerprint_);
     for (const auto& f : std::filesystem::directory_iterator(disk_dir_, ec)) {
         if (f.is_symlink()) continue;
         const auto ext = f.path().extension();
         if (ext == ".tmp" || ext == ".park") {
-            std::error_code rec;
-            std::filesystem::remove(f.path(), rec);
+            const std::string name = f.path().filename().string();
+            if (name.starts_with(ext == ".tmp" ? own_tmp : own_park)) {
+                std::error_code rec;
+                std::filesystem::remove(f.path(), rec);
+            }
             continue;
         }
         if (ext != ".bin") continue;
