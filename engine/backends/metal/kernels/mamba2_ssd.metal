@@ -121,8 +121,9 @@ kernel void m2_ssd_prefill(device const float* state_in [[buffer(0)]], device fl
             const ulong dt_off = ulong(c0 + lane) * P.in_dim + P.in_dim - P.heads + h;
             const float dt = lane < 16u ? softplusf(zx[dt_off] + dbh) : 0.f;
             const float cs = simd_prefix_inclusive_sum(dt * ah);
+            const float chunk_decay = exp(simd_broadcast(cs, 15u));
             if (lane < 16u) tg_dt[lane] = dt, tg_cs[lane] = cs, tg_exp_cs[lane] = exp(cs);
-            if (lane < 8u) tg_diag[lane * 9u] = exp(simd_broadcast(cs, 15u));
+            if (lane < 8u) tg_diag[lane * 9u] = chunk_decay;
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
         for (uint idx = tid; idx < 16u * 32u; idx += 256u) {

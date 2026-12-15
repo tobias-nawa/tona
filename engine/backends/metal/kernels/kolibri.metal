@@ -279,7 +279,10 @@ static inline uint tg256_scan_incl(uint val, threadgroup uint* sg_tot, uint sg, 
     const uint s = simd_prefix_inclusive_sum(val);
     if (lane == 31u) sg_tot[sg] = s;
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    if (sg == 0u) sg_tot[lane] = lane < 8u ? simd_prefix_exclusive_sum(sg_tot[lane]) : 0u;
+    if (sg == 0u) {
+        const uint ex = simd_prefix_exclusive_sum(lane < 8u ? sg_tot[lane] : 0u);
+        sg_tot[lane] = lane < 8u ? ex : 0u;
+    }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     return s + sg_tot[sg];
 }
