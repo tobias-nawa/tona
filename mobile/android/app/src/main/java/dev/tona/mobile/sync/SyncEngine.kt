@@ -399,25 +399,21 @@ class SyncEngine(
         if (!isCurrentGeneration(gen)) return
         val snap = _snapshot.value
         var delta = try {
-            activeTransport.pullSync(snap.syncCursor, snap.syncEpoch)
+            if (snap.needsResetPull) activeTransport.pullSync(0L, "").copy(reset = true)
+            else activeTransport.pullSync(snap.syncCursor, snap.syncEpoch)
         } catch (err: TonaApiException) {
-            if (err.code == HTTP_GONE && isCurrentGeneration(gen)) {
-                activeTransport.pullSync(0L, "").copy(reset = true)
-            } else {
-                throw err
-            }
+            if (err.code == HTTP_GONE && isCurrentGeneration(gen)) activeTransport.pullSync(0L, "").copy(reset = true) else throw err
         }
         if (!isCurrentGeneration(gen)) return
         if (!delta.reset && snap.syncEpoch.isNotBlank() && delta.epoch.isNotBlank() && delta.epoch != snap.syncEpoch) {
             delta = activeTransport.pullSync(0L, "").copy(reset = true)
         }
-        val hasLocalExclusion = delta.todos.any { it.isLocalScopeExcluded() } ||
+        val needsDurablePersist = delta.reset ||
+            delta.todos.any { it.isLocalScopeExcluded() } ||
             delta.notes.any { it.localScopeExcluded } ||
             delta.documents.any { it.deleted } ||
-            delta.chats.any { it.deleted }
-        mutateForSync(gen, durable = delta.reset || hasLocalExclusion) { cur ->
-            SyncMutations.applyDelta(cur, delta) to Unit
-        }
+            delta.chats.any { it.deleted || it.updatedAt.isNotBlank() }
+        mutateForSync(gen, durable = needsDurablePersist) { cur -> SyncMutations.applyDelta(cur, delta) to Unit }
     }
 
     private fun isCurrentGeneration(gen: Long): Boolean = gen == transportGeneration.get() && transport != null

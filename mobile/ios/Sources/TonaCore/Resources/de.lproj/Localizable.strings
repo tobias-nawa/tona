@@ -230,6 +230,7 @@
 "error.pairing.invalidURL" = "Die Server-URL ist ung\U00fcltig.";
 "error.pairing.unsupportedScheme" = "Nur http- und https-Server-URLs werden unterst\U00fctzt.";
 "error.pairing.missingHost" = "Die Server-URL muss einen Hostnamen oder eine IP-Adresse enthalten.";
+"error.pairing.publicHTTPBlocked" = "Unverschl\U00fcsseltes HTTP ist nur f\U00fcr private LAN-Adressen erlaubt. Verwende HTTPS f\U00fcr \U00f6ffentliche Hosts.";
 "error.pairing.invalidToken" = "Das Format des Kopplungs-Tokens ist ung\U00fcltig.";
 "error.pairing.missingToken" = "F\U00fcr die Kopplung wird ein g\U00fcltiger Kopplungs-Token ben\U00f6tigt.";
 "error.pairing.appLocked" = "Entsperre tona, bevor du einen Kopplungslink pr\U00fcfst.";

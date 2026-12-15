@@ -268,7 +268,7 @@ final class Audit1131HardeningTests: XCTestCase {
         XCTAssertTrue(appState.contains("await self?.handleBackgroundSyncCompleted()"))
         XCTAssertTrue(appState.contains("guard !showOnboarding, !lockManager.isLocked, !isPairing else { return }"))
         XCTAssertTrue(appState.contains("await workspaceVM.loadAll(isOnline: false, isDemoMode: isDemoMode || isUITesting)"))
-        XCTAssertTrue(appState.contains("await chatVM.reloadCachedChatList()"))
+        XCTAssertTrue(appState.contains("await chatVM.reloadCachedChatList("))
         XCTAssertTrue(appState.contains("if auth.isPairing {"))
         XCTAssertTrue(appState.contains("pendingDeferredRevocationClient = revokedClient"))
         XCTAssertTrue(appState.contains("await flushDeferredRevocationIfNeeded()"))

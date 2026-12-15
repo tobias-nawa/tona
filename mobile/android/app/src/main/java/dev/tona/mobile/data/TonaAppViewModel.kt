@@ -71,6 +71,7 @@ class TonaAppViewModel internal constructor(
         connectivity = connectivity,
         syncEngine = syncEngine,
         onActiveNoteInvalidated = navigation::reloadNoteIfUnloaded,
+        onActiveChatInvalidated = navigation::reloadChatIfInvalidated,
     )
     internal val workspace: WorkspaceCoordinator = WorkspaceCoordinator(
         host = sessionHost,

@@ -230,6 +230,7 @@
 "error.pairing.invalidURL" = "The server URL is not valid.";
 "error.pairing.unsupportedScheme" = "Only http and https server URLs are supported.";
 "error.pairing.missingHost" = "The server URL must include a host name or IP address.";
+"error.pairing.publicHTTPBlocked" = "Cleartext HTTP is only allowed on private LAN addresses. Use HTTPS for public hosts.";
 "error.pairing.invalidToken" = "The pairing token format is not valid.";
 "error.pairing.missingToken" = "A valid pairing token is required to pair with a host.";
 "error.pairing.appLocked" = "Unlock tona before reviewing a pairing link.";

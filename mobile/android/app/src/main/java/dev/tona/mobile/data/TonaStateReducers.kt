@@ -5,6 +5,7 @@ package dev.tona.mobile.data
 
 import dev.tona.mobile.sync.CachedNote
 import dev.tona.mobile.sync.SyncEngine
+import dev.tona.mobile.sync.SyncMerge
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
@@ -296,8 +297,11 @@ internal object TonaStateReducers {
         val nextTodos = if (authoritative || todos.isNotEmpty() || snap.todos.isNotEmpty()) todos else cur.todos
         val nextNotes = if (authoritative || notes.isNotEmpty() || snap.notes.isNotEmpty()) notes else cur.notes
         val nextDocs = if (authoritative || docs.isNotEmpty() || snap.documents.isNotEmpty()) docs else cur.documents
+        val invalidatedChatIds = snap.chats.asSequence()
+            .filter { !it.deleted && it.detailInvalidated }
+            .mapTo(HashSet()) { it.id }
         val nextChats = if (authoritative) {
-            mergeChatsPreservingDetails(cur.chats, chats, cur.isStreaming, cur.activeChatId)
+            mergeChatsPreservingDetails(cur.chats, chats, cur.isStreaming, cur.activeChatId, invalidatedChatIds = invalidatedChatIds)
         } else {
             cur.chats
         }
@@ -331,18 +335,24 @@ internal object TonaStateReducers {
         isStreaming: Boolean = false,
         activeChatId: String? = null,
         hydratedChatIds: Set<String> = emptySet(),
+        invalidatedChatIds: Set<String> = emptySet(),
     ): List<ChatThread> {
         val existingById = existing.associateBy { it.id }
         val merged = incoming.map { snapChat ->
             val prev = existingById[snapChat.id] ?: return@map snapChat
             val incomingHydrated = snapChat.messagesLoaded || snapChat.id in hydratedChatIds
-            val keepPrevMessages = prev.messages.any { it.streaming } ||
-                (prev.messages.isNotEmpty() && !incomingHydrated)
-            val keepPrevWidgets = !incomingHydrated || snapChat.widgetsLoadFailed
+            val isStreamingChat = prev.messages.any { it.streaming }
+            val invalidated = !incomingHydrated && !isStreamingChat && (
+                snapChat.id in invalidatedChatIds ||
+                    SyncMerge.isChatTimestampUpdated(prev.updatedAt, snapChat.updatedAt)
+            )
+            val keepPrevMessages = isStreamingChat || (!invalidated && prev.messages.isNotEmpty() && !incomingHydrated)
+            val keepPrevWidgets = !invalidated && (!incomingHydrated || snapChat.widgetsLoadFailed)
             snapChat.copy(
                 title = snapChat.title.ifBlank { prev.title },
                 group = snapChat.group.ifBlank { prev.group },
                 updated = snapChat.updated.ifBlank { prev.updated },
+                updatedAt = snapChat.updatedAt.ifBlank { prev.updatedAt },
                 messages = if (keepPrevMessages) prev.messages else snapChat.messages,
                 widgets = if (keepPrevWidgets) snapChat.widgets.ifEmpty { prev.widgets } else snapChat.widgets,
                 messagesLoaded = if (keepPrevMessages) prev.messagesLoaded else incomingHydrated,
