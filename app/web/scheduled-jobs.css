@@ -38,9 +38,9 @@
 .notif-pop-title { font-size: 12px; font-weight: 600; color: var(--muted); }
 .sched-notify-bar { display: flex; flex-direction: column; gap: var(--sp-3); }
 .sched-notify-controls { display: flex; flex-direction: column; gap: var(--sp-2); }
-.notif-pop-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: 13px; color: var(--ink-body); }
+.notif-pop-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: 13px; color: var(--ink-body); }
 .sched-qh-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-body); cursor: pointer; }
-.sched-qh-times { display: flex; align-items: center; gap: 6px; }
+.sched-qh-times { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .sched-qh-time {
   height: 30px; padding: 0 6px; border-radius: var(--r-sm); border: 1px solid var(--line-strong);
   background: var(--input-bg); color: var(--ink); font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums;
@@ -152,6 +152,8 @@
 @media (max-width: 760px) {
   .sched-inner { padding: var(--sp-4) var(--sp-4) var(--sp-8); }
   .sched-head { flex-wrap: wrap; gap: var(--sp-2); }
+  .sched-head-acts { margin-left: auto; }
+  .notif-popover { width: min(288px, calc(100vw - 32px)); }
   .sched-job { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .sched-acts { justify-content: flex-start; }
   .sched-input, .sched-select, .sched-qh-time { font-size: 16px; min-height: 44px; }
