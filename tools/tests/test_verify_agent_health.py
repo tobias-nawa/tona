@@ -295,15 +295,63 @@ def test_redirect_handler_strips_cross_origin_and_refuses_downgrade() -> None:
     handler = vah._SameOriginAuthRedirectHandler()
     req = urllib.request.Request(
         "https://agent.example/v1/messages",
-        headers={"Authorization": "Bearer secret", "Cookie": "sid=1"},
+        headers={"Authorization": "Bearer secret", "Cookie": "sid=1", "x-api-key": "key-secret"},
     )
+    req.add_unredirected_header("X-API-Key", "unredir-secret")
     same = handler.redirect_request(req, None, 302, "Found", {}, "https://agent.example:443/v2")
-    assert same is not None and same.get_header("Authorization") == "Bearer secret"
+    assert same is not None
+    assert same.get_header("Authorization") == "Bearer secret"
+    assert same.get_header("X-api-key") == "key-secret"
 
     cross = handler.redirect_request(req, None, 302, "Found", {}, "https://other.example/v2")
     assert cross is not None
-    assert "authorization" not in {k.lower() for k in (*cross.headers, *cross.unredirected_hdrs)}
-    assert "cookie" not in {k.lower() for k in (*cross.headers, *cross.unredirected_hdrs)}
+    cross_keys = {k.lower() for k in (*cross.headers, *cross.unredirected_hdrs)}
+    assert "authorization" not in cross_keys
+    assert "cookie" not in cross_keys
+    assert "x-api-key" not in cross_keys
 
     with pytest.raises(urllib.error.HTTPError, match="refused redirect"):
         handler.redirect_request(req, None, 302, "Found", {}, "http://agent.example/v2")
+
+
+def test_post_json_strips_auth_and_x_api_key_on_cross_origin_redirect() -> None:
+    seen: dict[str, str | None] = {}
+
+    class TargetHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen["auth"] = self.headers.get("Authorization")
+            seen["xkey"] = self.headers.get("x-api-key")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"redirected": true}')
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    target = http.server.HTTPServer(("127.0.0.1", 0), TargetHandler)
+
+    class RedirectHandler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{target.server_port}/v1/target")
+            self.end_headers()
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    source = http.server.HTTPServer(("127.0.0.1", 0), RedirectHandler)
+    threads = [threading.Thread(target=s.serve_forever, daemon=True) for s in (target, source)]
+    for t in threads:
+        t.start()
+    try:
+        out = vah.post_json(
+            f"http://127.0.0.1:{source.server_port}/v1/messages", {"ok": True}, api_key="secret123", timeout=5.0
+        )
+        assert out == {"redirected": True}
+        assert seen == {"auth": None, "xkey": None}
+    finally:
+        for s in (source, target):
+            s.shutdown()
+            s.server_close()

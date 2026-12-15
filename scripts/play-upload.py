@@ -45,7 +45,7 @@ def _origin(url: str) -> tuple[str, str, int | None]:
 
 
 class _SameOriginAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Refuses HTTPS downgrades and strips Authorization/Cookie on cross-origin redirects."""
+    """Refuses HTTPS downgrades and strips Authorization/Cookie/x-api-key on cross-origin redirects."""
 
     def redirect_request(self, req, *args):  # args: fp, code, msg, headers, newurl
         fp, code, msg, headers, newurl = args
@@ -56,7 +56,7 @@ class _SameOriginAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
         new_req = super().redirect_request(req, fp, code, msg, headers, resolved)
         if new_req is not None and old_origin != new_origin:
             for hdrs in (new_req.headers, new_req.unredirected_hdrs):
-                for key in [k for k in hdrs if k.lower() in ("authorization", "cookie")]:
+                for key in [k for k in hdrs if k.lower() in ("authorization", "cookie", "x-api-key")]:
                     del hdrs[key]
         return new_req
 

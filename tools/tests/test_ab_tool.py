@@ -346,26 +346,9 @@ def test_warmup_is_not_a_round(monkeypatch, tmp_path):
     monkeypatch.setattr(ab, "load_corpus", lambda p: "x")
     monkeypatch.setattr(ab.ab_server, "check_port", lambda *a, **k: None)
     out = tmp_path / "o"
-    argv = [
-        "--workload",
-        "server",
-        "--a",
-        "x",
-        "--b",
-        "y",
-        "--round-warmup",
-        "off",
-        "--no-lock",
-        "--targets",
-        "1",
-        "--max-rounds",
-        "2",
-        "--why-size",
-        "t",
-        "--out",
-        str(out),
-    ]
-    argv += ["--expect", "decode:-1..1%", "--expect", "prefill:-1..1%", "--expect-source", "t"]
+    argv = ["--workload", "server", "--a", "x", "--b", "y", "--round-warmup", "off", "--no-lock", "--targets", "1"]
+    argv += ["--max-rounds", "2", "--why-size", "t", "--out", str(out), "--expect", "decode:-1..1%"]
+    argv += ["--expect", "prefill:-1..1%", "--expect-source", "t"]
     ab.main(argv)
     assert seen[0] == "A" and seen[1:] == ["A", "B", "B", "A"]
     assert len(json.loads(out.with_suffix(".json").read_text())["rounds"]) == 2
@@ -492,3 +475,15 @@ def test_fixed_rounds_do_not_stop_early():
     rounds = []
     ab.run_rounds(fake_measure(-10.0), Plan(max_rounds=4), rounds, stop=ab.Stop(fixed=True))
     assert len(rounds) == 4
+
+
+def test_execute_fixed_rounds_runs_all_max_rounds():
+    inner = fake_measure(-10.0)
+    measure = type("M", (), {"__call__": staticmethod(inner), "close": staticmethod(lambda: None)})()
+    base = ["--a", "x", "--b", "y", "--primary", "decode", "--max-rounds", "4", "--no-warmup", "--no-lock"]
+    base += ["--round-warmup", "off"]
+    for extra, want in (([], 2), (["--fixed-rounds"], 4)):
+        args = ab.parse_args(base + extra)
+        data = {"rounds": [], "discarded": []}
+        ab.execute(args, ab.plan_from(args), measure, data, {})
+        assert len(data["rounds"]) == want
