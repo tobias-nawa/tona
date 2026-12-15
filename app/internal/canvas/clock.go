@@ -174,6 +174,10 @@ func markClockFired(w *Widget, at time.Time) {
 // FireClock atomically marks a due clock widget as fired and reports whether this call triggered it.
 // Repeated calls on an already-fired widget return firedNow=false so notifications are sent strictly once.
 func (s *Store) FireClock(chat, id string, now time.Time) (Widget, bool, error) {
+	return s.fireClock(chat, id, now, false)
+}
+
+func (s *Store) fireClock(chat, id string, now time.Time, denyLocal bool) (Widget, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.load(chat)
@@ -181,7 +185,7 @@ func (s *Store) FireClock(chat, id string, now time.Time) (Widget, bool, error) 
 		return Widget{}, false, err
 	}
 	i, err := s.index(f, id)
-	if err != nil || f.Widgets[i].Deleted {
+	if err != nil || f.Widgets[i].Deleted || (denyLocal && f.Widgets[i].Content.Local) {
 		return Widget{}, false, ErrNotFound
 	}
 	w := &f.Widgets[i]

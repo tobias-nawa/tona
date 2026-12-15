@@ -382,7 +382,11 @@ func (e *Env) appendTo(ctx context.Context, a args) Result {
 	if text != "" {
 		text += "\n\n"
 	}
-	saved, err := e.Notes.SaveAs(e.Actor, a.Path, text+strings.TrimRight(a.Text, "\n")+"\n", pg.Rev)
+	nextText := text + strings.TrimRight(a.Text, "\n") + "\n"
+	if pairedAppendMakesLocal(ctx, a.Text, nextText) {
+		return fail("Adding to "+a.Path+" blocked", "Error: local-only notes can only be edited on the host desktop.")
+	}
+	saved, err := e.Notes.SaveAs(e.Actor, a.Path, nextText, pg.Rev)
 	if err != nil {
 		return problem("Adding to "+a.Path, err)
 	}

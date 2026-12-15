@@ -12,6 +12,10 @@ import (
 
 // LastCalcAnswer returns the latest numeric result from the chat's live calculator widget, if any.
 func (s *Store) LastCalcAnswer(chat string) (*float64, error) {
+	return s.lastCalcAnswer(chat, false)
+}
+
+func (s *Store) lastCalcAnswer(chat string, denyLocal bool) (*float64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.load(chat)
@@ -20,6 +24,9 @@ func (s *Store) LastCalcAnswer(chat string) (*float64, error) {
 	}
 	for i := range f.Widgets {
 		if !f.Widgets[i].Deleted && f.Widgets[i].Type == Calculator {
+			if denyLocal && f.Widgets[i].Content.Local {
+				return nil, ErrNotFound
+			}
 			return widgetLastAnswer(f.Widgets[i].Content), nil
 		}
 	}
@@ -35,6 +42,10 @@ func (s *Store) RecordCalc(chat, by, expr, note string) (Widget, CalcEntry, erro
 
 // RecordCalcScoped behaves like RecordCalc while preserving or upgrading Content.Local when local is true.
 func (s *Store) RecordCalcScoped(chat, by, expr, note string, local bool) (Widget, CalcEntry, error) {
+	return s.recordCalc(chat, by, expr, note, local, false)
+}
+
+func (s *Store) recordCalc(chat, by, expr, note string, local, denyLocal bool) (Widget, CalcEntry, error) {
 	if !checkBy(by) {
 		return Widget{}, CalcEntry{}, ErrInvalid
 	}
@@ -45,6 +56,9 @@ func (s *Store) RecordCalcScoped(chat, by, expr, note string, local bool) (Widge
 		return Widget{}, CalcEntry{}, err
 	}
 	idx := findLiveCalculator(f.Widgets)
+	if denyLocal && idx >= 0 && f.Widgets[idx].Content.Local {
+		return Widget{}, CalcEntry{}, ErrNotFound
+	}
 	rawTrim := strings.TrimSpace(expr)
 	if utf8.RuneCountInString(rawTrim) > MaxCalcExpression {
 		return Widget{}, CalcEntry{}, fmt.Errorf("expression exceeds %d characters", MaxCalcExpression)

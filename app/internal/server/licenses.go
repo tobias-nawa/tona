@@ -24,7 +24,7 @@ type LicenseInfo struct {
 }
 
 func (s *api) licenseRoutes(r RouteRegistrar) {
-	r.HandleDesktop("GET /api/licenses", s.getLicenses)
+	r.HandleScoped("GET /api/licenses", s.getLicenses)
 }
 
 func (s *api) getLicenses(w http.ResponseWriter, _ *http.Request) {

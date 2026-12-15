@@ -20,7 +20,7 @@ import (
 func (s *api) todoRoutes(r RouteRegistrar) {
 	r.HandleScoped("GET /api/todos", s.listTodos)
 	r.HandleScoped("POST /api/todos", s.createTodo)
-	r.HandleDesktop("POST /api/todos/restore", s.restoreTodo)
+	r.HandleScoped("POST /api/todos/restore", s.restoreTodo)
 	r.HandleDesktop("POST /api/todos/lists", s.createTodoList)
 	r.HandleDesktop("POST /api/todos/plan/propose", s.proposeTodoPlan)
 	r.HandleDesktop("POST /api/todos/plan/apply", s.applyTodoPlan)

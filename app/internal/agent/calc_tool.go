@@ -62,7 +62,7 @@ func (c *Canvas) callCalculate(ctx context.Context, raw string) Result {
 	if !showInCanvas {
 		return c.evalInlineOnly(expr, isLocal)
 	}
-	w, entry, err := c.Store.RecordCalcScoped(c.Chat, canvas.Model, expr, label, isLocal)
+	w, entry, err := c.cs().RecordCalcScoped(c.Chat, canvas.Model, expr, label, isLocal)
 	if err != nil {
 		return fail("Calculation failed: "+err.Error(), "Error: "+err.Error())
 	}
@@ -79,7 +79,7 @@ func (c *Canvas) openEmptyCalculator(showInCanvas, isLocal bool) Result {
 	if !showInCanvas {
 		return fail("Calculation failed", "Error: give a math expression to evaluate.")
 	}
-	w, _, err := c.Store.RecordCalcScoped(c.Chat, canvas.Model, "", "", isLocal)
+	w, _, err := c.cs().RecordCalcScoped(c.Chat, canvas.Model, "", "", isLocal)
 	if err != nil {
 		return canvasProblem("Opening the calculator", err)
 	}
@@ -94,8 +94,8 @@ func (c *Canvas) openEmptyCalculator(showInCanvas, isLocal bool) Result {
 
 func (c *Canvas) evalInlineOnly(expr string, isLocal bool) Result {
 	var prev *float64
-	if c.Store != nil && !c.Paired {
-		prev, _ = c.Store.LastCalcAnswer(c.Chat)
+	if c.Store != nil {
+		prev, _ = c.cs().LastCalcAnswer(c.Chat)
 	}
 	_, formatted, err := canvas.EvalCalc(expr, prev)
 	if err != nil {
