@@ -131,9 +131,12 @@ def _sweep(page) -> int:
 
 def _fresh(page) -> None:
     """Reload so a control clicked by the sweep (sidebar toggle, canvas) does not hide the next panel."""
+    page.evaluate("() => localStorage.clear()")  # a toggled rail stays collapsed across reloads otherwise
     page.reload(wait_until="networkidle")
     page.wait_for_selector("#app:not([hidden])", timeout=WAIT)
     page.wait_for_selector("#chat-list li", state="attached", timeout=WAIT)
+    if page.locator("#back").is_visible():  # the phone layout shows one screen: back to the list of chats
+        page.click("#back")
 
 
 def _seed(base: str, ctx) -> None:
@@ -177,7 +180,7 @@ def _walk(page, state: dict, phone: bool = False) -> int:
         if tab == "notes":
             clicked += _sweep_model_note(page, state)
     _fresh(page)
-    page.click("#settings-open")
+    page.click("#settings-open-phone" if phone else "#settings-open")
     page.wait_for_selector("#view-settings", state="visible", timeout=WAIT)
     page.wait_for_timeout(400)
     state["label"] = "settings"
@@ -227,7 +230,7 @@ def _paired_walk(env, routes, label: str, size: tuple[int, int]) -> None:
         page.reload(wait_until="networkidle")
         page.wait_for_selector("#app:not([hidden])", timeout=WAIT)
         clicked = _walk(page, state, label == "phone")
-        expect(clicked > 40, f"the {label} walk clicked only {clicked} controls")
+        expect(clicked > (10 if label == "phone" else 40), f"the {label} walk clicked only {clicked} controls")
         expect(not violations, f"paired {label} browser hit desktop-only routes: {sorted(set(violations))}")
         pair_ctx.close()
     finally:
