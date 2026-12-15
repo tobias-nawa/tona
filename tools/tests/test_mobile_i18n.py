@@ -3,6 +3,8 @@
 """Tests for tools/gates/mobile_i18n.py."""
 
 import plistlib
+import re
+from pathlib import Path
 
 import ios_privacy
 import mobile_i18n
@@ -384,3 +386,33 @@ def test_ios_privacy_handles_non_dict_plists_bad_arrays_and_minimal_targets(repo
     problems, _ = mobile_i18n.check_repo(repo)
     assert problems == []
     assert ios_privacy.check_ios_targets(repo, ["other/Bad.swift"], mobile_i18n.parse_ios_strings)[0] == []
+
+
+def test_pre_commit_mobile_i18n_hook_matches_ios_plists_and_privacy_manifests():
+    cfg = (Path(__file__).resolve().parents[2] / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    block_m = re.search(r"- id: mobile-i18n\n((?:[ \t]+.*\n)+)", cfg)
+    assert block_m, "mobile-i18n hook not found in .pre-commit-config.yaml"
+    files_m = re.search(r"^\s+files:\s*(.+)$", block_m.group(1), re.MULTILINE)
+    assert files_m, "mobile-i18n hook missing files regex"
+    hook_re = re.compile(files_m.group(1).strip())
+
+    for path in (
+        "mobile/ios/Sources/TonaApp/Info.plist",
+        "mobile/ios/Sources/TonaApp/PrivacyInfo.xcprivacy",
+        "mobile/ios/Sources/TonaShareExtension/Info.plist",
+        "mobile/ios/Sources/TonaShareExtension/PrivacyInfo.xcprivacy",
+        "mobile/ios/Sources/TonaApp/Views/HomeView.swift",
+        "mobile/ios/Sources/TonaApp/Resources/en.lproj/Localizable.strings",
+        "mobile/ios/Sources/TonaApp/Resources/de.lproj/InfoPlist.strings",
+        "mobile/android/app/src/main/java/dev/tona/mobile/ui/HomeScreen.kt",
+        "mobile/android/app/src/main/res/values/strings.xml",
+        "mobile/android/app/src/main/res/values-de/strings.xml",
+    ):
+        assert hook_re.search(path), f"mobile-i18n files regex missed {path}"
+
+    for unrelated in (
+        "mobile/ios/project.yml",
+        "mobile/android/build.gradle.kts",
+        "engine/core/backend.cpp",
+    ):
+        assert not hook_re.search(unrelated), f"mobile-i18n files regex unexpectedly matched {unrelated}"
