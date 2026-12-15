@@ -275,7 +275,7 @@ public struct NoteDetailView: View {
     }
 
     private func commitPendingEdit(exitEditing: Bool) {
-        guard isEditing, isBodyLoaded, let outgoingPage = page, bodyText != editBaselineText else {
+        guard isEditing, isBodyLoaded, let outgoingPage = page, bodyText != editBaselineText, !workspaceVM.refusesOversizedNote(bodyText) else {
             return
         }
         guard !appState.showOnboarding,
@@ -360,6 +360,7 @@ public struct NoteDetailView: View {
     }
 
     private func finishEditingAndSave() {
+        guard !workspaceVM.refusesOversizedNote(bodyText) else { return }
         isEditing = false
         guard bodyText != editBaselineText else {
             reloadTask?.cancel()

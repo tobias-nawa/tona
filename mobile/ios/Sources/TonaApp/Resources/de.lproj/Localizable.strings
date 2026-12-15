@@ -238,6 +238,15 @@
 "error.sync.payloadTooLarge" = "Nutzlast zu gro\U00df (HTTP 413).";
 "error.sync.uploadFileMissing" = "{filename}: lokale Datei fehlt";
 "error.offline.noteBodyNotLoaded" = "Notizinhalt f\U00fcr {path} wurde noch nicht geladen.";
+"error.offline.noteTooLarge" = "Diese Notiz ist gr\U00f6\U00dfer als {limit} KiB und kann nicht gespeichert werden. K\U00fcrze sie oder teile sie in mehrere Notizen.";
+"sync.draftsTitle" = "Abgelehnte Notizbearbeitungen";
+"sync.draftsHint" = "Der Host hat diese \U00c4nderungen abgelehnt. Kopiere den Text, bevor du ihn verwirfst.";
+"sync.draftCopy" = "Text kopieren";
+"sync.draftDiscard" = "Verwerfen";
+"pairing.pendingLossTitle" = "Nicht synchronisierte \U00c4nderungen verwerfen?";
+"pairing.pendingLossOne" = "Du hast 1 nicht synchronisierte Offline-\U00c4nderung. Das Koppeln mit {host} verwirft sie endg\U00fcltig und leert deinen lokalen Arbeitsbereich.";
+"pairing.pendingLossMany" = "Du hast {n} nicht synchronisierte Offline-\U00c4nderungen. Das Koppeln mit {host} verwirft sie endg\U00fcltig und leert deinen lokalen Arbeitsbereich.";
+"pairing.pendingLossAction" = "Verwerfen und koppeln";
 
 "common.cancel" = "Abbrechen";
 "common.send" = "Senden";

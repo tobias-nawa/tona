@@ -209,7 +209,7 @@ public final class AppState: ObservableObject {
         guard !isPairing else { return }
         let token = beginSessionTransition()
         if let outgoingHTTP = auth.client as? TonaHTTPClient {
-            outgoingHTTP.detach()
+            outgoingHTTP.detach(invalidateSession: false)
         }
         workspaceVM.invalidateSession()
         chatVM.invalidateSession()
@@ -236,12 +236,12 @@ public final class AppState: ObservableObject {
 
     public func confirmPendingPairing() async {
         guard let request = auth.confirmPendingPairingRequest() else { return }
-        await pair(rawURL: request.rawURL)
+        await requestPair(rawURL: request.rawURL)
     }
 
     public func confirmPendingPairing(_ request: PendingPairingRequest) async {
         guard let confirmed = auth.confirmPendingPairingRequest(request) else { return }
-        await pair(rawURL: confirmed.rawURL)
+        await requestPair(rawURL: confirmed.rawURL)
     }
     public func cancelPendingPairing() { auth.cancelPendingPairing() }
 
@@ -284,7 +284,7 @@ public final class AppState: ObservableObject {
                 self.detachedPairingToken = token
                 self.pendingDeferredRevocationClient = nil
                 if let outgoingHTTP = self.auth.client as? TonaHTTPClient {
-                    outgoingHTTP.detach()
+                    outgoingHTTP.detach(invalidateSession: false)
                 }
                 self.workspaceVM.invalidateSession()
                 self.chatVM.invalidateSession()

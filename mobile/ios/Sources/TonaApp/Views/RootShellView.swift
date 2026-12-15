@@ -67,6 +67,23 @@ public struct RootShellView: View {
                 ]))
             }
         }
+        .alert(
+            appState.t("pairing.pendingLossTitle"),
+            isPresented: Binding(
+                get: { appState.pendingLossPairing != nil },
+                set: { if !$0 { appState.cancelPendingLossPairing() } }
+            ),
+            presenting: appState.pendingLossPairing
+        ) { staged in
+            Button(appState.t("common.cancel"), role: .cancel) {
+                appState.cancelPendingLossPairing()
+            }
+            Button(appState.t("pairing.pendingLossAction"), role: .destructive) {
+                Task { await appState.confirmPendingLossPairing(staged) }
+            }
+        } message: { staged in
+            Text(appState.pendingLossMessage(staged))
+        }
     }
 
     private func unlockedShell(palette: TonaPalette) -> some View {

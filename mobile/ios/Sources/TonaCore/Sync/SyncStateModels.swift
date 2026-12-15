@@ -218,19 +218,23 @@ public struct RejectedSyncOp: Codable, Equatable, Identifiable, Sendable {
     public let entityID: String
     public let reason: String
     public let rejectedAt: Date
+    /// Text of a rejected `note.save`, kept so the user's edit is never lost with the rejection.
+    public let draftText: String?
 
     public init(
         opID: String,
         kind: SyncOpKind,
         entityID: String,
         reason: String,
-        rejectedAt: Date = Date()
+        rejectedAt: Date = Date(),
+        draftText: String? = nil
     ) {
         self.opID = opID
         self.kind = kind
         self.entityID = entityID
         self.reason = reason
         self.rejectedAt = rejectedAt
+        self.draftText = draftText
     }
 }
 
