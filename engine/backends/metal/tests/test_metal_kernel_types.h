@@ -170,9 +170,86 @@ inline void test_parser_guards() {
     EXPECT(q.contains("NVFP4"));
 }
 
+inline bool has_cast_with_offset(const std::string& line, const char* cast_tok, const char* off_tok) {
+    const size_t pos = line.find(cast_tok);
+    if (pos == std::string::npos) return false;
+    const size_t cast_len = std::char_traits<char>::length(cast_tok);
+    const size_t off_len = std::char_traits<char>::length(off_tok);
+    size_t at = pos + cast_len;
+    while ((at = line.find(off_tok, at)) != std::string::npos) {
+        const size_t end = at + off_len;
+        if (end >= line.size() || std::isdigit(static_cast<unsigned char>(line[end])) == 0) return true;
+        at += off_len;
+    }
+    return false;
+}
+
+inline bool line_has_misaligned_vector_cast(const std::string& line) {
+    // Reject non-packed device vector casts on known sub-aligned quant blocks and split-K strides:
+    // IQ4_XS (136 B, 8 mod 16) -> uint4*, NVFP4 (36 B, 4 mod 8) -> uint2*,
+    // Kolibri split-K part (130 floats = 520 B, 8 mod 16) + 2u -> float4*.
+    static constexpr struct {
+        const char* cast_tok;
+        const char* off_tok;
+    } kBadPatterns[] = {
+        {"device const uint4*)", "blk + 8"}, {"device uint4*)", "blk + 8"},       {"device const uint4*)", "b + 8"},
+        {"device uint4*)", "b + 8"},         {"device const uint2*)", "blk + 4"}, {"device uint2*)", "blk + 4"},
+        {"device const uint2*)", "b + 4"},   {"device uint2*)", "b + 4"},         {"device float4*)", "+ 2u)"},
+        {"device const float4*)", "+ 2u)"},  {"device float4*)", "+ 2)"},         {"device const float4*)", "+ 2)"},
+    };
+    for (const auto& pat : kBadPatterns) {
+        if (has_cast_with_offset(line, pat.cast_tok, pat.off_tok)) return true;
+    }
+    return false;
+}
+
+inline void test_vector_cast_alignment_guards(const std::filesystem::path& metal_dir) {
+    // Self-test: ensure known misaligned patterns are rejected and packed equivalents pass.
+    EXPECT(line_has_misaligned_vector_cast("const uint4 q = *(device const uint4*)(blk + 8u + (ib << 4));"));
+    EXPECT(line_has_misaligned_vector_cast("const uint2 q = *(device const uint2*)(blk + 4u + (s << 3));"));
+    EXPECT(line_has_misaligned_vector_cast("const uint2 q = *(device const uint2*)(b + 4 + 8 * s);"));
+    EXPECT(line_has_misaligned_vector_cast("((device float4*)(dst + 2u))[lane] = acc;"));
+    EXPECT(line_has_misaligned_vector_cast("acc = fma(float4(c), ((device const float4*)(src + 2u))[lane], acc);"));
+    EXPECT(!line_has_misaligned_vector_cast("const uint4 q = uint4(*(device const packed_uint4*)(blk + 8u));"));
+    EXPECT(!line_has_misaligned_vector_cast("const packed_uint2 q = *(device const packed_uint2*)(blk + 4u);"));
+    EXPECT(!line_has_misaligned_vector_cast("((device packed_float4*)(dst + 2u))[lane] = packed_float4(acc);"));
+    EXPECT(!line_has_misaligned_vector_cast("uint2 q = *(device const uint2*)(b + 48 + 32 * c + 8 * sub);"));
+
+    const std::filesystem::path kernels_dir = metal_dir / "kernels";
+    size_t checked_files = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(kernels_dir)) {
+        if (!entry.is_regular_file() || entry.path().extension() != ".metal") continue;
+        ++checked_files;
+        std::istringstream in(read_text_file(entry.path()));
+        std::string raw;
+        size_t lineno = 0;
+        while (std::getline(in, raw)) {
+            ++lineno;
+            const std::string line = strip_line_comment(raw);
+            if (line_has_misaligned_vector_cast(line)) {
+                std::fprintf(stderr, "Misaligned Metal vector cast in %s:%zu: %s\n",
+                             entry.path().filename().string().c_str(), lineno, line.c_str());
+                EXPECT(false);
+            }
+        }
+    }
+    EXPECT(checked_files >= 30u);
+
+    // Confirm fixed sites explicitly use packed_* loads and stores.
+    const std::string gemm_load = read_text_file(kernels_dir / "gemm_load.metal");
+    const std::string decode = read_text_file(kernels_dir / "decode.metal");
+    const std::string kolibri_attn = read_text_file(kernels_dir / "kolibri_attn.metal");
+    EXPECT(gemm_load.contains("(device const packed_uint4*)(blk + 8u + (ib << 4))"));
+    EXPECT(gemm_load.contains("(device const packed_uint2*)(blk + 4u + (s << 3))"));
+    EXPECT(decode.contains("(device const packed_uint2*)(b + 4 + 8 * s)"));
+    EXPECT(kolibri_attn.contains("(device packed_float4*)(dst + 2u)"));
+    EXPECT(kolibri_attn.contains("(device const packed_float4*)(src + 2u)"));
+}
+
 inline void run_all(const std::filesystem::path& metal_dir) {
     test_parser_guards();
     test_advertised_types_completeness(metal_dir);
+    test_vector_cast_alignment_guards(metal_dir);
 }
 
 }  // namespace test_metal_kernel_types
