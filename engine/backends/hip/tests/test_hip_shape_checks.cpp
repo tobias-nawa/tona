@@ -352,13 +352,21 @@ void test_hip_kolibri1_shapes() {
     }
     EXPECT(kolibri1_scores_stride(4096, 1) == 4097);
 
-    // Overflow in index_topk + N_SINK + N_RECENT, pool_blocks * pool_block, and n_expert_used * BMAX.
+    // Overflow in index_topk + N_SINK + N_RECENT, pool_block + BMAX, pool_blocks * pool_block, and
+    // n_expert_used * BMAX.
     h = base;
+    h.index_topk = 0;
+    EXPECT(!kolibri1_shapes_ok(h, 384));
     h.index_topk = UINT32_MAX - 10u;
     EXPECT(!kolibri1_shapes_ok(h, 384));
 
     h = base;
     h.pool_blocks = 0;
+    EXPECT(!kolibri1_shapes_ok(h, 384));
+    h.pool_blocks = 1;
+    h.pool_block = static_cast<uint32_t>(INT32_MAX - tona::backend::BMAX);
+    EXPECT(kolibri1_shapes_ok(h, 384));
+    h.pool_block = static_cast<uint32_t>(INT32_MAX - tona::backend::BMAX) + 1u;
     EXPECT(!kolibri1_shapes_ok(h, 384));
     h.pool_blocks = 0x40000000u;
     h.pool_block = 4;

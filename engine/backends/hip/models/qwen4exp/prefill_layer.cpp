@@ -352,7 +352,9 @@ void Qwen4ExpPrefill::each_arch_weight(const std::any& arch, const std::function
     for (const Qwen4ExpPfRes::Layer& L : res.layers)
         for (const PfGR* g : {&L.attn, &L.ffn})
             for (const PfW* w : {&g->down, &g->up, &g->inject}) f(*w);
-    for (const PfW* w : {&res.head.down, &res.head.up, &res.head.inject}) f(*w);
+    for (const PfGR* g : {&res.head, &res.mtp.gr})
+        for (const PfW* w : {&g->down, &g->up, &g->inject}) f(*w);
+    for (const PfW* w : {&res.mtp.eh, &res.mtp.idx_k, &res.mtp.k, &res.mtp.v}) f(*w);
 }
 
 // The program dump keeps the order of the records it had when they were part of PfLayer

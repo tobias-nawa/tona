@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "backends/hip/kernels/gemm/gemm.h"
+#include "backends/hip/kernels/mega_invariants.h"
 #include "backends/hip/kernels/prefill_kernels.h"
 #include "backends/hip/kernels/prefill_yield.h"
 #include "backends/hip/runtime/mega.h"
@@ -78,6 +79,14 @@ bool pf_fp8_on(const ModelBase& m);
 // The dense weight w takes the FP8 route of the prefill (gemmq_fp8); the planner uses the same test to size the weight
 // cache
 bool pf_fp8_route(const PfW& w, bool fp8_on, int64_t max_in, int64_t max_rows);
+
+// Checked slice height in rows for dense prefill matmuls and the LM head: uses prefill_slice_rows and throws instead
+// of looping forever or overflowing w16 if a weight row exceeds scratch capacity.
+inline int64_t pf_slice_rows_checked(size_t cap_elems, int64_t in) {
+    const size_t per = in > 0 ? prefill_slice_rows(cap_elems, static_cast<size_t>(in)) : 0u;
+    if (per == 0u) throw std::runtime_error("gpu::Mega: prefill weight row exceeds w16 scratch capacity");
+    return static_cast<int64_t>(per);
+}
 
 // Chunk size and group (tokens per layer-major sweep) of one prefill; layered: layer by layer, else chunk by chunk
 struct PfPlan {
