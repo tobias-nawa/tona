@@ -130,6 +130,7 @@ export class Notes {
       await this.load(path, this.editing, false);
     } else {
       this.clear();
+      if ($("app")?.dataset.section === "notes" && $("app").dataset.screen === "note") this.screen("notes");
     }
   }
 

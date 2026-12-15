@@ -6,19 +6,7 @@ a fresh fixture (same seeded chats and pages) and one browser page; `phone` says
 from __future__ import annotations
 
 from audio_views import AUDIO
-from audit_777_views import AUDIT_777
-from audit_965_views import AUDIT_965
-from audit_977_views import AUDIT_977
-from audit_987_views import AUDIT_987
-from audit_997_views import AUDIT_997
-from audit_1007_views import AUDIT_1007
-from audit_1026_views import AUDIT_1026
-from audit_1035_views import AUDIT_1035
-from audit_1044_views import AUDIT_1044
-from audit_1153_views import AUDIT_1153
-from audit_1175_views import AUDIT_1175
-from audit_1191_views import AUDIT_1191
-from audit_1209_views import AUDIT_1209
+from audit_suites import AUDIT_SUITES
 from backup_views import BACKUP
 from batch_jobs_views import BATCH_JOBS
 from calc_views import CALC
@@ -483,17 +471,5 @@ ALL = [
     *BACKUP,
     *I18N,
     *I18N_AUDIT,
-    *AUDIT_777,
-    *AUDIT_965,
-    *AUDIT_977,
-    *AUDIT_987,
-    *AUDIT_997,
-    *AUDIT_1007,
-    *AUDIT_1026,
-    *AUDIT_1035,
-    *AUDIT_1044,
-    *AUDIT_1153,
-    *AUDIT_1175,
-    *AUDIT_1191,
-    *AUDIT_1209,
+    *AUDIT_SUITES,
 ]

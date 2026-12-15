@@ -208,9 +208,10 @@ export class Documents {
     }
     if (visible.length > 0 && window.innerWidth > 760) {
       await this.open(visible[0].id, false, null);
-    } else if (!visible.length) {
+    } else {
       this.selected = null;
       this.detail.clear();
+      if ($("app")?.dataset.section === "documents" && $("app").dataset.screen === "document") this.setScreen("documents");
     }
   }
 

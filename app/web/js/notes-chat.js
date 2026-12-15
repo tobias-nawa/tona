@@ -62,7 +62,7 @@ export class NotesChat {
         }
       });
     }
-    $("note-chat-back").addEventListener("click", () => this.cb.screen("note"));
+    $("note-chat-back").addEventListener("click", () => this.cb.screen(this.cb.page() ? "note" : "notes"));
   }
 
   async load(page = this.cb.page?.() || "") {

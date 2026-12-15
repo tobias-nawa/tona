@@ -205,7 +205,10 @@ export class Todos {
     this.renderChrome();
     this.renderList();
     const sel = this.todos.find((t) => t.id === this.selectedId) || null;
-    if (!sel) this.selectedId = null;
+    if (!sel) {
+      this.selectedId = null;
+      if ($("view-todos")?.dataset.phoneScreen === "detail") this.setPhoneScreen("list");
+    }
     this.detail.render(sel, this.lists);
     this.syncListChatDock();
   }
