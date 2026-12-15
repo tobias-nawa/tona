@@ -52,6 +52,7 @@ tona::gpu::inkling::DsparkShape stock_dspark() {
     s.nh = 24;
     s.nkv = 8;
     s.hd = 128;
+    s.swa = 1024;
     s.rank = 128;
     s.markov_w1_rows = 201024;
     s.markov_w1_type = 30;
@@ -178,8 +179,34 @@ void test_hip_dspark_shapes() {
     EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
 
     s = base;
+    s.rank = 96;
+    check_dspark_shapes(s);
+    s.rank = 16;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+
+    s = base;
+    s.swa = 0;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+
+    s = base;
+    s.swa = -1;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+
+    s = base;
+    s.swa = tona::gpu::inkling::kDsparkMaxSwa + 1;
+    EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+
+    s = base;
     s.markov_w1_rows = s.vocab_real - 1;
     EXPECT(throws_runtime([&] { check_dspark_shapes(s); }));
+
+    // Quant type guards for DSpark Markov head (float matvec) and layer projections (Q8 batch + GEMM).
+    using tona::gpu::inkling::dspark_float_matvec_type_ok;
+    using tona::gpu::inkling::dspark_layer_mat_type_ok;
+    EXPECT(dspark_float_matvec_type_ok(30) && dspark_float_matvec_type_ok(8));
+    EXPECT(!dspark_float_matvec_type_ok(40) && !dspark_float_matvec_type_ok(16) && !dspark_float_matvec_type_ok(2));
+    EXPECT(dspark_layer_mat_type_ok(8) && dspark_layer_mat_type_ok(16) && dspark_layer_mat_type_ok(30));
+    EXPECT(!dspark_layer_mat_type_ok(40) && !dspark_layer_mat_type_ok(29) && !dspark_layer_mat_type_ok(1019));
 }
 
 void test_hip_dspark_scratch_layout() {

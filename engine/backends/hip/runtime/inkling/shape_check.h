@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 
 #include "models/inkling/inkling2_loop.h"
@@ -22,7 +23,9 @@ constexpr uint32_t kInkMaxRingBlocks = 12;  // forward.hip kRingLimit (blocks_ /
 
 constexpr int64_t kDsparkLayers = 3;
 constexpr int64_t kDsparkTargets = 4;
-constexpr int64_t kDsparkHeadDim = 128;        // dspark_kernels.hip kHd
+constexpr int64_t kDsparkHeadDim = 128;  // dspark_kernels.hip kHd
+constexpr int64_t kDsparkMaxBlock = 8;   // DSpark::kMaxBlock
+constexpr int64_t kDsparkMaxSwa = std::numeric_limits<int32_t>::max() - kDsparkMaxBlock;
 constexpr int64_t kDsparkMaxMarkovRank = 256;  // k_dspark_gru single 256-thread block
 constexpr uint32_t kGgmlTypeBf16 = 30;         // GGML_TYPE_BF16
 
@@ -35,6 +38,7 @@ struct DsparkShape {
     int64_t nh = 0;
     int64_t nkv = 0;
     int64_t hd = 0;
+    int64_t swa = 0;
     int64_t rank = 0;
     int64_t markov_w1_rows = 0;
     uint32_t markov_w1_type = 0;
@@ -71,21 +75,41 @@ inline void check_forward_shapes(const Inkling2Hparams& h) {
     check_forward_moe_loop_dims(h);
 }
 
+inline void check_dspark_attn(const DsparkShape& s) {
+    if (s.nh <= 0 || s.nkv <= 0 || s.nh % s.nkv != 0 || s.nh > std::numeric_limits<int32_t>::max() / kDsparkHeadDim)
+        throw std::runtime_error("DSpark: invalid head counts");
+    if (s.hd != kDsparkHeadDim) throw std::runtime_error("DSpark: head_dim must be 128");
+    if (s.swa <= 0 || s.swa > kDsparkMaxSwa)
+        throw std::runtime_error("DSpark: sliding_window outside [1, INT32_MAX - 8]");
+}
+
 inline void check_dspark_backbone(const DsparkShape& s) {
     if (s.n_layer != kDsparkLayers || s.n_targets != kDsparkTargets)
         throw std::runtime_error("DSpark: expected 3 layers and 4 target_layers");
     if (s.d <= 0 || s.ff <= 0 || (s.d % 32) != 0 || (s.ff % 32) != 0)
         throw std::runtime_error("DSpark: d and ff must be positive multiples of 32");
     if (s.target_d > 0 && s.d != s.target_d) throw std::runtime_error("DSpark: hidden dim does not match target model");
-    if (s.nh <= 0 || s.nkv <= 0 || s.nh % s.nkv != 0) throw std::runtime_error("DSpark: invalid head counts");
-    if (s.hd != kDsparkHeadDim) throw std::runtime_error("DSpark: head_dim must be 128");
+    check_dspark_attn(s);
 }
 
 inline void check_dspark_markov(const DsparkShape& s) {
     if (s.markov_w1_type != kGgmlTypeBf16) throw std::runtime_error("DSpark: markov_w1.weight must be BF16 (type 30)");
-    if (s.rank <= 0 || s.rank > kDsparkMaxMarkovRank) throw std::runtime_error("DSpark: markov rank outside [1, 256]");
+    if (s.rank <= 0 || s.rank > kDsparkMaxMarkovRank || (s.rank % 32) != 0)
+        throw std::runtime_error("DSpark: markov rank outside [32, 256] or not a multiple of 32");
     if (s.markov_w1_rows < s.vocab_real)
         throw std::runtime_error("DSpark: markov_w1.weight rows smaller than target vocab_real");
+}
+
+// Float matvec types supported by matvec() for markov_w2.weight and joint_proj.weight (matvec.hip launch_float).
+inline bool dspark_float_matvec_type_ok(uint32_t type) {
+    static constexpr uint32_t kTypes[] = {0, 1, 8, 12, 13, 14, 18, 20, 21, 22, 23, 30, 42};
+    return std::find(std::begin(kTypes), std::end(kTypes), type) != std::end(kTypes);
+}
+
+// Matrix types supported by both matvec_q8_batch (nb <= 8) and gemm_q for DSpark layer projections.
+inline bool dspark_layer_mat_type_ok(uint32_t type) {
+    static constexpr uint32_t kTypes[] = {0, 1, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 30, 42};
+    return std::find(std::begin(kTypes), std::end(kTypes), type) != std::end(kTypes);
 }
 
 inline void check_dspark_shapes(const DsparkShape& s) {

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -20,6 +21,23 @@
 #include "models/binder.h"
 
 namespace tona::gpu::inkling {
+
+namespace {
+
+int64_t read_dspark_u32(const Gguf& g, const char* key) {
+    const uint64_t v = g.get_uint(key);
+    if (v > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()))
+        throw std::runtime_error(std::format("DSpark: {} = {} out of range", key, v));
+    return static_cast<int64_t>(v);
+}
+
+const TensorInfo* check_mat_type(const TensorInfo* t, bool (*type_ok)(uint32_t), const char* kind) {
+    if (!type_ok(t->type))
+        throw std::runtime_error(std::format("DSpark: unsupported {} quant type {} for {}", kind, t->type, t->name));
+    return t;
+}
+
+}  // namespace
 
 void* DSpark::alloc_dev(size_t bytes) {
     void* p = nullptr;
@@ -48,8 +66,8 @@ size_t DSpark::estimate_bytes(const Gguf& g, int64_t max_ctx) {
     size_t w = 0;
     for (const TensorInfo& t : g.tensors()) w += t.bytes;
     const int64_t kv =
-        (int64_t)g.get_uint("dflash.attention.head_count_kv") * (int64_t)g.get_uint("dflash.attention.key_length");
-    const int64_t swa = (int64_t)g.get_uint("dflash.attention.sliding_window") + kMaxBlock;
+        read_dspark_u32(g, "dflash.attention.head_count_kv") * read_dspark_u32(g, "dflash.attention.key_length");
+    const int64_t swa = read_dspark_u32(g, "dflash.attention.sliding_window") + kMaxBlock;
     return w + (size_t)(2 * swa + max_ctx) * kv * 4 + (32ULL << 20);
 }
 
@@ -66,9 +84,15 @@ void DSpark::load_weights(const Gguf& g) {
     rank_ = (int64_t)w1_meta->dims[0];
     const TensorInfo* w1 = b.need("markov_w1.weight", {(uint64_t)rank_, w1_meta->dims[1]});
     markov_w1_ = upload_mat(w1);
-    markov_w2_ = upload_mat(b.need("markov_w2.weight", {(uint64_t)rank_, w1->dims[1]}));
+    auto up_head = [&](const std::string& name, const std::vector<uint64_t>& dims) {
+        return upload_mat(check_mat_type(b.need(name, dims), dspark_float_matvec_type_ok, "Markov head"));
+    };
+    auto up_layer = [&](const std::string& name, const std::vector<uint64_t>& dims) {
+        return upload_mat(check_mat_type(b.need(name, dims), dspark_layer_mat_type_ok, "layer"));
+    };
+    markov_w2_ = up_head("markov_w2.weight", {(uint64_t)rank_, w1->dims[1]});
     w2_bias_ = upload_f32(b.need("markov_w2.bias", {w1->dims[1]}));
-    joint_proj_ = upload_mat(b.need("joint_proj.weight", {(uint64_t)(2 * d_ + 2 * rank_), (uint64_t)(3 * rank_)}));
+    joint_proj_ = up_head("joint_proj.weight", {(uint64_t)(2 * d_ + 2 * rank_), (uint64_t)(3 * rank_)});
     joint_bias_ = upload_f32(b.need("joint_proj.bias", {(uint64_t)(3 * rank_)}));
     for (int l = 0; l < kLayers; l++) {
         Layer& L = layers_[l];
@@ -80,15 +104,15 @@ void DSpark::load_weights(const Gguf& g) {
         L.ffn_norm = upload_f32(b.need(p + "ffn_norm.weight", {D}));
         L.ctx_mix = upload_f32(b.need(p + "ctx_mix.weight", {kTargets}));
         L.ctx_norm = upload_f32(b.need(p + "ctx_norm.weight", {D}));
-        L.q = upload_mat(b.need(p + "attn_q.weight", {D, QD}));
-        L.k = upload_mat(b.need(p + "attn_k.weight", {D, KVD}));
-        L.v = upload_mat(b.need(p + "attn_v.weight", {D, KVD}));
-        L.o = upload_mat(b.need(p + "attn_output.weight", {QD, D}));
-        L.k_ctx = upload_mat(b.need(p + "attn_k_ctx.weight", {D, KVD}));
-        L.v_ctx = upload_mat(b.need(p + "attn_v_ctx.weight", {D, KVD}));
-        L.gate = upload_mat(b.need(p + "ffn_gate.weight", {D, FF}));
-        L.up = upload_mat(b.need(p + "ffn_up.weight", {D, FF}));
-        L.down = upload_mat(b.need(p + "ffn_down.weight", {FF, D}));
+        L.q = up_layer(p + "attn_q.weight", {D, QD});
+        L.k = up_layer(p + "attn_k.weight", {D, KVD});
+        L.v = up_layer(p + "attn_v.weight", {D, KVD});
+        L.o = up_layer(p + "attn_output.weight", {QD, D});
+        L.k_ctx = up_layer(p + "attn_k_ctx.weight", {D, KVD});
+        L.v_ctx = up_layer(p + "attn_v_ctx.weight", {D, KVD});
+        L.gate = up_layer(p + "ffn_gate.weight", {D, FF});
+        L.up = up_layer(p + "ffn_up.weight", {D, FF});
+        L.down = up_layer(p + "ffn_down.weight", {FF, D});
         L.is_swa = (l != 1);
         L.ring = L.is_swa ? swa_ + kMaxBlock : 0;
         const size_t cells = L.is_swa ? (size_t)L.ring : (size_t)max_ctx_;
@@ -139,22 +163,25 @@ void DSpark::alloc_scratch(size_t v_alloc, int chunk) {
 DSpark::DSpark(const Gguf& g, int64_t max_ctx, int64_t target_d, int64_t vocab_real, int64_t vocab_pad, int chunk)
     : vocab_(vocab_real), max_ctx_(max_ctx), graph_on_(env::integer("TONA_INKLING_GRAPH", 1) != 0) {
     try {
-        d_ = (int64_t)g.get_uint("dflash.embedding_length");
-        ff_ = (int64_t)g.get_uint("dflash.feed_forward_length");
-        nh_ = (int64_t)g.get_uint("dflash.attention.head_count");
-        nkv_ = (int64_t)g.get_uint("dflash.attention.head_count_kv");
-        hd_ = (int64_t)g.get_uint("dflash.attention.key_length");
-        swa_ = (int64_t)g.get_uint("dflash.attention.sliding_window");
+        d_ = read_dspark_u32(g, "dflash.embedding_length");
+        ff_ = read_dspark_u32(g, "dflash.feed_forward_length");
+        nh_ = read_dspark_u32(g, "dflash.attention.head_count");
+        nkv_ = read_dspark_u32(g, "dflash.attention.head_count_kv");
+        hd_ = read_dspark_u32(g, "dflash.attention.key_length");
+        swa_ = read_dspark_u32(g, "dflash.attention.sliding_window");
         eps_ = (float)g.get_float("dflash.attention.layer_norm_rms_epsilon");
         rope_base_ = (float)g.get_float("dflash.rope.freq_base");
         softcap_ =
             g.has("dflash.final_logit_softcapping") ? (float)g.get_float("dflash.final_logit_softcapping") : 30.0f;
         target_layers_ = g.get_int_array("dflash.target_layers");
         const TensorInfo* w1_meta = g.find("markov_w1.weight");
-        if (!w1_meta || w1_meta->dims.size() != 2) throw std::runtime_error("DSpark: missing markov_w1.weight");
-        check_dspark_shapes({(int64_t)g.get_uint("dflash.block_count"), (int64_t)target_layers_.size(), d_, target_d,
-                             ff_, nh_, nkv_, hd_, (int64_t)w1_meta->dims[0], (int64_t)w1_meta->dims[1], w1_meta->type,
-                             vocab_real});
+        if (!w1_meta || w1_meta->dims.size() != 2 ||
+            w1_meta->dims[0] > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()) ||
+            w1_meta->dims[1] > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()))
+            throw std::runtime_error("DSpark: missing or invalid markov_w1.weight");
+        check_dspark_shapes({read_dspark_u32(g, "dflash.block_count"), (int64_t)target_layers_.size(), d_, target_d,
+                             ff_, nh_, nkv_, hd_, swa_, (int64_t)w1_meta->dims[0], (int64_t)w1_meta->dims[1],
+                             w1_meta->type, vocab_real});
         load_weights(g);
         alloc_scratch(std::max((size_t)markov_w1_.rows, (size_t)vocab_pad), chunk);
     } catch (...) {

@@ -13,12 +13,15 @@
 #include <string_view>
 
 #include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/dflash_validate.h"
 #include "backends/hip/models/nemotron_h/program.h"
 #include "backends/hip/runtime/lilicorr_gpu.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
 
 namespace tona::gpu {
+
+static_assert(kDflashMaxCells == MAX_CELLS, "dflash_validate.h kDflashMaxCells must match MAX_CELLS");
 
 namespace {
 
@@ -45,34 +48,26 @@ float block_scale(const Gguf& G, int l, const char* name) {
     return opt_scale(G, std::format("blk.{}.{}.scale", l, name));
 }
 
-bool bf16_wmma_ok(const TensorInfo& t) {
-    const int64_t in = (int64_t)t.dims[0], rows = (int64_t)t.elements() / in;
-    return t.type == 30 && in % 32 == 0 && rows % 16 == 0;
-}
-
 }  // namespace
 
 NemotronHProgram::DraftDims NemotronHProgram::draft_dims(const Gguf& G) {
+    const DflashTargetSpec spec{
+        .target_d = dm_.d,
+        .target_n_layer = static_cast<int>(h_.n_layer),
+        .max_ctx = g_.max_ctx_,
+        .allow_lilicorr = true,
+        .allow_extra_quants = true,
+        .allow_scales = true,
+        .allow_sinks = true,
+    };
+    const ValidatedDflashDims V = validate_dflash_program(G, spec, g_.feat_layers_);
     DraftDims D{};
-    D.nh = (int)G.get_uint("dflash.attention.head_count");
-    D.nkv = (int)G.get_uint("dflash.attention.head_count_kv");
-    D.hd = (int)G.get_uint("dflash.attention.key_length");
-    D.ff = (int)G.get_uint("dflash.feed_forward_length");
-    D.layers = (int)G.get_uint("dflash.block_count");
-    D.group = (int)G.get_uint("dflash.conv_group_size");
-    D.swa = G.has("dflash.attention.sliding_window") ? (int)G.get_uint("dflash.attention.sliding_window") : 0;
-    D.block_size = G.has("dflash.block_size") ? (int)G.get_uint("dflash.block_size") : 8;
-    D.has_lilicorr = G.has("lilicorr.candidate_topk") && G.get_uint("lilicorr.candidate_topk") > 0;
+    D.nh = V.nh, D.nkv = V.nkv, D.hd = V.hd, D.ff = V.ff, D.layers = V.layers, D.group = V.group;
+    D.swa = V.swa, D.block_size = V.block_size, D.has_lilicorr = V.has_lilicorr;
+    D.eps = V.eps, D.base = V.base;
+    D.qd = V.qd, D.kvd = V.kvd, D.p4 = V.p4, D.ring = V.ring;
     g_.dswa_ = D.swa;
-    g_.drank_ = D.has_lilicorr ? 0 : (int)G.get_uint("dflash.selector_rank");
-    D.eps = (float)G.get_float("dflash.attention.layer_norm_rms_epsilon");
-    D.base = (float)G.get_float("dflash.rope.freq_base");
-    if (D.hd != 128 || G.get_uint("dflash.conv_kernel_size") != 2 ||
-        (int)G.get_uint("dflash.embedding_length") != dm_.d ||
-        (D.swa > 0 ? D.swa + MEGA_BMAX : g_.max_ctx_) > MAX_CELLS - 512)
-        throw std::runtime_error("gpu::Mega: the drafter does not match the fixed kernel assumptions");
-    D.qd = D.nh * D.hd, D.kvd = D.nkv * D.hd, D.p4 = 4 * (dm_.d / D.group);
-    D.ring = D.swa > 0 ? (int)std::min<int64_t>(D.swa + 2 * MEGA_BMAX, g_.max_ctx_) : (int)g_.max_ctx_;
+    g_.drank_ = V.rank;
     const char* mode = env::text("TONA_ATTN");
     D.attn_old = (mode && std::string_view(mode) == "old") || D.hd != 128;
     return D;
@@ -183,7 +178,7 @@ void NemotronHProgram::draft_attention_half(const Gguf& G, const DraftDims& D, c
     pb_.op(OP_NORM, {B.x, (void*)g_.upload_f32(bt("attn_norm.weight")), B.hn, B.qhn.q, B.qhn.meta}, {d}, {D.eps, 1.0f});
     const TensorInfo& cp = bt("attn_conv_proj.weight");
     const void* w_cp = g_.upload(cp);
-    if (use_bf16 && bf16_wmma_ok(cp)) {
+    if (use_bf16 && dflash_bf16_wmma_ok(cp)) {
         pb_.op(OP_DBF16_MV, {B.hn, (void*)w_cp, B.dyn}, {d, D.p4, 0, 0});
     } else {
         pb_.mv_begin();
@@ -193,7 +188,7 @@ void NemotronHProgram::draft_attention_half(const Gguf& G, const DraftDims& D, c
     pb_.op(OP_DCONV, {B.hn, B.dyn, (void*)abase, B.h2, B.qh2.q, B.qh2.meta}, {d, D.group, 0, 0}, {1.0f});
     const TensorInfo &tq = bt("attn_q.weight"), &tk = bt("attn_k.weight"), &tv = bt("attn_v.weight");
     const void* w_q = g_.upload(tq);
-    if (use_bf16 && bf16_wmma_ok(tq) && bf16_wmma_ok(tk) && bf16_wmma_ok(tv)) {
+    if (use_bf16 && dflash_bf16_wmma_ok(tq) && dflash_bf16_wmma_ok(tk) && dflash_bf16_wmma_ok(tv)) {
         pb_.op(OP_DBF16_MV, {B.h2, (void*)w_q, B.qb, (void*)L.wk[l], B.kb, (void*)L.wv[l], B.vb},
                {d, D.qd, D.kvd, D.kvd});
     } else {
@@ -210,7 +205,7 @@ void NemotronHProgram::draft_attention_half(const Gguf& G, const DraftDims& D, c
     draft_attention_op(D, L, l);
     const TensorInfo& to = bt("attn_output.weight");
     const void* w_o = g_.upload(to);
-    if (use_bf16 && bf16_wmma_ok(to)) {
+    if (use_bf16 && dflash_bf16_wmma_ok(to)) {
         pb_.op(OP_DBF16_MV, {B.ob, (void*)w_o, B.ab}, {D.qd, d, 0, 0});
     } else {
         pb_.mv_begin();
@@ -248,7 +243,7 @@ void NemotronHProgram::draft_ffn_half(const Gguf& G, const DraftDims& D, int l, 
     pb_.op(OP_NORM, {B.x, (void*)g_.upload_f32(bt("ffn_norm.weight")), B.hn, B.qhn.q, B.qhn.meta}, {d}, {D.eps, 1.0f});
     const TensorInfo& cp = bt("ffn_conv_proj.weight");
     const void* w_cp = g_.upload(cp);
-    if (use_bf16 && bf16_wmma_ok(cp)) {
+    if (use_bf16 && dflash_bf16_wmma_ok(cp)) {
         pb_.op(OP_DBF16_MV, {B.hn, (void*)w_cp, B.dyn}, {d, D.p4, 0, 0});
     } else {
         pb_.mv_begin();
