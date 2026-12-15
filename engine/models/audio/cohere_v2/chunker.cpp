@@ -16,8 +16,8 @@ size_t find_min_energy_center(const float* pcm, size_t n_samples, size_t lo, siz
     if (lo >= hi || n_samples == 0) return std::min(lo, n_samples);
     const size_t half = win / 2;
     const size_t start_pos = (lo > half) ? (lo - half) : 0;
-    const size_t end_pos = std::min(n_samples, hi + half);
-    if (end_pos <= start_pos + win) return (lo + hi) / 2;
+    const size_t end_pos = (n_samples - hi > half) ? (hi + half) : n_samples;
+    if (end_pos <= start_pos || end_pos - start_pos <= win) return (lo + hi) / 2;
 
     double energy = 0.0;
     for (size_t i = start_pos; i < start_pos + win; ++i) {
@@ -152,19 +152,25 @@ std::string join_words_text(const std::vector<AudioWord>& words, bool no_space_l
 
 std::vector<ChunkSpan> plan_energy_chunks(const float* pcm16k, size_t n_samples, const ChunkerConfig& cfg) {
     std::vector<ChunkSpan> spans;
-    if (!pcm16k || n_samples == 0) return spans;
+    if (!pcm16k || n_samples == 0 || cfg.sample_rate <= 0) return spans;
 
-    const size_t max_clip =
-        std::max<size_t>(1, static_cast<size_t>(std::llround(static_cast<double>(cfg.max_clip_s) * cfg.sample_rate)));
+    constexpr double kMaxSamples = static_cast<double>(std::numeric_limits<int>::max());
+    const double sr = static_cast<double>(cfg.sample_rate);
+    const double raw_clip = (std::isfinite(cfg.max_clip_s) && cfg.max_clip_s > 0.0f)
+                                ? (static_cast<double>(cfg.max_clip_s) * sr)
+                                : kMaxSamples;
+    const size_t max_clip = static_cast<size_t>(std::llround(std::clamp(raw_clip, 1.0, kMaxSamples)));
     if (n_samples <= max_clip) {
         spans.push_back(ChunkSpan{0, n_samples, 0});
         return spans;
     }
 
+    const double raw_ov =
+        (std::isfinite(cfg.overlap_s) && cfg.overlap_s > 0.0f) ? (static_cast<double>(cfg.overlap_s) * sr) : 0.0;
     const size_t overlap =
-        std::min(max_clip / 2, static_cast<size_t>(std::llround(static_cast<double>(cfg.overlap_s) * cfg.sample_rate)));
+        std::min(max_clip / 2, static_cast<size_t>(std::llround(std::clamp(raw_ov, 0.0, kMaxSamples))));
     const size_t half_ov = overlap / 2;
-    const size_t win = std::max<size_t>(1, static_cast<size_t>(cfg.energy_window_samples));
+    const size_t win = (cfg.energy_window_samples > 0) ? static_cast<size_t>(cfg.energy_window_samples) : 1;
     const size_t min_step = std::max<size_t>(1, max_clip - overlap);
 
     size_t pos = 0;

@@ -25,47 +25,8 @@ int get_int_or(const Gguf& g, const std::string& key, int fallback) {
     return get_checked_int_or(g, kTag, key, fallback);
 }
 
-float get_float_or(const Gguf& g, const std::string& key, float fallback) {
-    auto it = g.kv().find(key);
-    if (it == g.kv().end()) return fallback;
-    if (const auto* d = std::get_if<double>(&it->second.v)) return static_cast<float>(*d);
-    if (const auto* u = std::get_if<uint64_t>(&it->second.v)) return static_cast<float>(*u);
-    if (const auto* i = std::get_if<int64_t>(&it->second.v)) return static_cast<float>(*i);
-    return fallback;
-}
-
-std::string get_str_or(const Gguf& g, const std::string& key, const std::string& fallback) {
-    auto it = g.kv().find(key);
-    if (it == g.kv().end()) return fallback;
-    if (const auto* s = std::get_if<std::string>(&it->second.v)) return *s;
-    return fallback;
-}
-
-std::vector<std::string> get_str_array_or(const Gguf& g, const std::string& key) {
-    std::vector<std::string> out;
-    auto it = g.kv().find(key);
-    if (it == g.kv().end()) return out;
-    const auto* arr = std::get_if<GgufArray>(&it->second.v);
-    if (!arr) return out;
-    out.reserve(arr->size());
-    for (const auto& item : *arr) {
-        if (const auto* s = std::get_if<std::string>(&item.v)) out.push_back(*s);
-    }
-    return out;
-}
-
 std::vector<int32_t> get_i32_array_or(const Gguf& g, const std::string& key) {
-    std::vector<int32_t> out;
-    if (!g.has(key)) return out;
-    const auto raw = g.get_int_array(key);
-    out.reserve(raw.size());
-    for (int64_t v : raw) {
-        if (v < std::numeric_limits<int32_t>::min() || v > std::numeric_limits<int32_t>::max()) {
-            throw std::runtime_error("cohere_v2: integer array '" + key + "' entry out of range");
-        }
-        out.push_back(static_cast<int32_t>(v));
-    }
-    return out;
+    return get_checked_i32_array_or(g, kTag, key);
 }
 
 const float* req_f32(const Gguf& g, const std::string& name, uint64_t expected) {
@@ -101,10 +62,6 @@ void parse_prompt_tables(const Gguf& g, CohereHparams& hp) {
     }
 }
 
-bool all_positive(std::initializer_list<int> vals) {
-    return std::all_of(vals.begin(), vals.end(), [](int v) { return v > 0; });
-}
-
 bool is_odd(int v) { return (v & 1) == 1; }
 
 bool is_even(int v) { return (v & 1) == 0; }
@@ -112,35 +69,58 @@ bool is_even(int v) { return (v & 1) == 0; }
 void validate_encoder_hparams(const CohereHparams& hp) {
     if (!all_positive({hp.enc_n_layers, hp.enc_d_model, hp.enc_n_heads, hp.enc_head_dim, hp.enc_d_ff, hp.conv_kernel,
                        hp.subsampling_factor, hp.subsampling_channels}) ||
-        static_cast<int64_t>(hp.enc_n_heads) * hp.enc_head_dim != hp.enc_d_model || !is_even(hp.enc_head_dim) ||
-        !is_odd(hp.conv_kernel)) {
+        hp.subsampling_factor != 8 || static_cast<int64_t>(hp.enc_n_heads) * hp.enc_head_dim != hp.enc_d_model ||
+        !is_even(hp.enc_head_dim) || !is_odd(hp.conv_kernel)) {
         throw std::runtime_error("cohere_v2: invalid encoder dimensions");
+    }
+    // Conformer macaron uses 0.5x FFN residual scaling; cap at 10.0 to reject corrupt metadata.
+    constexpr float kMaxResidualScale = 10.0f;
+    if (!is_finite_in(hp.ffn_residual_scale, 0.0f, kMaxResidualScale) || !is_finite_pos(hp.enc_rms_eps) ||
+        !is_finite_pos(hp.enc_rope_theta) || !is_finite_pos(hp.conv_bn_eps)) {
+        throw std::runtime_error("cohere_v2: invalid encoder hyperparameters");
     }
 }
 
 void validate_decoder_hparams(const CohereHparams& hp) {
     if (!all_positive({hp.dec_n_layers, hp.dec_d_model, hp.dec_n_heads, hp.dec_n_kv_heads, hp.dec_head_dim,
-                       hp.dec_cross_n_heads, hp.dec_d_ff, hp.vocab_size, hp.ts_subsampling_factor}) ||
+                       hp.dec_cross_n_heads, hp.dec_d_ff, hp.vocab_size}) ||
         static_cast<int64_t>(hp.dec_n_heads) * hp.dec_head_dim != hp.dec_d_model ||
         static_cast<int64_t>(hp.dec_cross_n_heads) * hp.dec_head_dim != hp.dec_d_model ||
         hp.dec_n_heads % hp.dec_n_kv_heads != 0 || !is_even(hp.dec_head_dim)) {
-        throw std::runtime_error("cohere_v2: invalid decoder or timestamp dimensions");
+        throw std::runtime_error("cohere_v2: invalid decoder dimensions");
+    }
+    // Real Cohere V2 models use max_length in 512..4096; cap at 16384 to prevent KV cache OOM.
+    constexpr int kMaxDecodeLength = 16384;
+    if (hp.max_length <= 0 || hp.max_length > kMaxDecodeLength || !is_finite_pos(hp.dec_rms_eps) ||
+        !is_finite_pos(hp.dec_rope_theta)) {
+        throw std::runtime_error("cohere_v2: invalid decoder hyperparameters");
     }
 }
 
-void validate_timestamp_hparams(const CohereHparams& hp) {
-    if (hp.has_ctc &&
-        (hp.ts_ctc_n_classes <= 0 || hp.ts_ctc_blank_id < 0 || hp.ts_ctc_blank_id >= hp.ts_ctc_n_classes)) {
-        throw std::runtime_error("cohere_v2: invalid CTC timestamp hyperparameters");
+void validate_chunker_hparams(const CohereHparams& hp) {
+    // Bound max_audio_clip_s to [0.1 s, INT_MAX samples] (~37.3 h at 16 kHz) so llround/size_t cannot overflow.
+    constexpr double kMaxClipSamples = static_cast<double>(std::numeric_limits<int>::max());
+    const double min_clip_samples = std::max(1.0, static_cast<double>(hp.sample_rate) / 10.0);
+    const double clip_samples = static_cast<double>(hp.max_audio_clip_s) * static_cast<double>(hp.sample_rate);
+    const bool bad_clip = !std::isfinite(hp.max_audio_clip_s) || hp.max_audio_clip_s <= 0.0f ||
+                          clip_samples < min_clip_samples || clip_samples > kMaxClipSamples;
+    const bool bad_overlap = !std::isfinite(hp.overlap_s) || hp.overlap_s < 0.0f || hp.overlap_s >= hp.max_audio_clip_s;
+    const bool bad_win =
+        hp.energy_window_samples <= 0 || hp.energy_window_samples > std::numeric_limits<int>::max() / 2;
+    if (bad_clip || bad_overlap || bad_win) {
+        throw std::runtime_error("cohere_v2: invalid chunker hyperparameters");
     }
-    if (!hp.has_boundary) return;
+}
+
+void validate_boundary_hparams(const CohereHparams& hp) {
     // Real Cohere V2 boundary heads use small dilations (1..8); cap at 4096 and ensure padded span fits in int.
     constexpr int kMaxBoundaryDilation = 4096;
     const bool bad_dil = std::any_of(hp.ts_boundary_dilations.begin(), hp.ts_boundary_dilations.end(), [&](int d) {
         return d <= 0 || d > kMaxBoundaryDilation ||
                (static_cast<int64_t>(hp.ts_boundary_kernel) - 1) * d > std::numeric_limits<int>::max() / 2;
     });
-    if (!all_positive(
+    if (hp.ts_boundary_layer < 0 ||
+        !all_positive(
             {hp.ts_boundary_hidden, hp.ts_boundary_kernel, hp.ts_boundary_mel_kernel, hp.ts_boundary_gn_groups}) ||
         !is_odd(hp.ts_boundary_kernel) || !is_odd(hp.ts_boundary_mel_kernel) ||
         hp.ts_boundary_hidden % hp.ts_boundary_gn_groups != 0 || bad_dil) {
@@ -148,13 +128,31 @@ void validate_timestamp_hparams(const CohereHparams& hp) {
     }
 }
 
+void validate_timestamp_hparams(const CohereHparams& hp) {
+    // Real Cohere V2 models use subsampling=8, window_frames=48, min_duration_frames=6; cap at 4096.
+    constexpr int kMaxTsFrames = 4096;
+    if (!is_in_range(hp.ts_subsampling_factor, 1, kMaxTsFrames) || !is_in_range(hp.ts_window_frames, 0, kMaxTsFrames) ||
+        !is_in_range(hp.ts_min_duration_frames, 0, kMaxTsFrames) || !std::isfinite(hp.ts_penalty) ||
+        hp.ts_penalty < 0.0f || !is_finite_pos(hp.ts_boundary_gn_eps)) {
+        throw std::runtime_error("cohere_v2: invalid timestamp hyperparameters");
+    }
+    if (hp.has_ctc && (hp.ts_ctc_layer < 0 || hp.ts_ctc_n_classes <= 0 ||
+                       !is_in_range(hp.ts_ctc_blank_id, 0, hp.ts_ctc_n_classes - 1))) {
+        throw std::runtime_error("cohere_v2: invalid CTC timestamp hyperparameters");
+    }
+    if (hp.has_boundary) validate_boundary_hparams(hp);
+}
+
 void validate_hparams(const CohereHparams& hp, size_t n_tensors) {
-    if (!all_positive({hp.sample_rate, hp.hop_length, hp.n_fft, hp.win_length, hp.n_mels}) ||
-        checked_audio_frame_ms(hp.hop_length, 1, hp.sample_rate) <= 0) {
+    if (!valid_audio_frontend({hp.sample_rate, hp.n_fft, hp.win_length, hp.hop_length, hp.n_mels, hp.pre_emphasis}) ||
+        checked_audio_frame_ms(hp.hop_length, 1, hp.sample_rate) <= 0 ||
+        !valid_mel_freq_range(hp.sample_rate, hp.f_min, hp.f_max) || !is_finite_pos(hp.log_zero_guard) ||
+        !is_finite_pos(hp.normalize_eps)) {
         throw std::runtime_error("cohere_v2: invalid frontend audio hyperparameters");
     }
     validate_encoder_hparams(hp);
     validate_decoder_hparams(hp);
+    validate_chunker_hparams(hp);
     validate_timestamp_hparams(hp);
     if (static_cast<size_t>(hp.enc_n_layers) > n_tensors || static_cast<size_t>(hp.dec_n_layers) > n_tensors) {
         throw std::runtime_error("cohere_v2: layer count exceeds tensor count");
@@ -213,7 +211,8 @@ CohereHparams parse_hparams(const Gguf& g) {
     hp.has_ctc = (g.find("ts.ctc.weight") != nullptr);
     hp.ts_ctc_layer = get_int_or(g, "stt.cohere_v2.ts.ctc.layer", 8);
     hp.ts_ctc_n_classes = get_int_or(g, "stt.cohere_v2.ts.ctc.n_classes", 14965);
-    hp.ts_ctc_blank_id = get_int_or(g, "stt.cohere_v2.ctc.blank_id", hp.ts_ctc_n_classes - 1);
+    hp.ts_ctc_blank_id =
+        get_int_or(g, "stt.cohere_v2.ctc.blank_id", (hp.ts_ctc_n_classes > 0) ? (hp.ts_ctc_n_classes - 1) : -1);
 
     hp.has_boundary = (g.find("ts.boundary.enc_proj.weight") != nullptr);
     hp.ts_boundary_layer = get_int_or(g, "stt.cohere_v2.ts.boundary.layer", 24);

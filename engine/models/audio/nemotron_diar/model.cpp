@@ -3,6 +3,8 @@
 #include "models/audio/nemotron_diar/model.h"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -20,22 +22,6 @@ int get_int_or(const Gguf& g, const std::string& key, int fallback) {
     return get_checked_int_or(g, kTag, key, fallback);
 }
 
-float get_float_or(const Gguf& g, const std::string& key, float fallback) {
-    auto it = g.kv().find(key);
-    if (it == g.kv().end()) return fallback;
-    if (const auto* d = std::get_if<double>(&it->second.v)) return static_cast<float>(*d);
-    if (const auto* u = std::get_if<uint64_t>(&it->second.v)) return static_cast<float>(*u);
-    if (const auto* i = std::get_if<int64_t>(&it->second.v)) return static_cast<float>(*i);
-    return fallback;
-}
-
-std::string get_str_or(const Gguf& g, const std::string& key, const std::string& fallback) {
-    auto it = g.kv().find(key);
-    if (it == g.kv().end()) return fallback;
-    if (const auto* s = std::get_if<std::string>(&it->second.v)) return *s;
-    return fallback;
-}
-
 const float* req_f32(const Gguf& g, const std::string& name, uint64_t expected) {
     return req_f32_elems(g, kTag, name, expected);
 }
@@ -45,38 +31,65 @@ const TensorInfo* req_lin(const Gguf& g, const std::string& name, uint64_t in_d,
 }
 
 std::vector<float> read_opt_f32_vec(const Gguf& g, const std::string& name, size_t expected_elems) {
-    const TensorInfo* t = g.find(name);
-    if (!t) return {};
-    if (t->type != 0) throw std::runtime_error("nemotron_diar: expected F32 tensor '" + name + "'");
-    size_t count = 1;
-    for (uint64_t d : t->dims) count *= static_cast<size_t>(d);
-    if (count != expected_elems) {
-        throw std::runtime_error("nemotron_diar: unexpected element count for '" + name + "'");
-    }
-    const auto* ptr = reinterpret_cast<const float*>(t->data);
-    return std::vector<float>(ptr, ptr + count);
+    if (!g.find(name)) return {};
+    const float* ptr = req_f32(g, name, static_cast<uint64_t>(expected_elems));
+    return std::vector<float>(ptr, ptr + expected_elems);
 }
 
-bool all_positive(std::initializer_list<int> vals) {
-    return std::all_of(vals.begin(), vals.end(), [](int v) { return v > 0; });
+void validate_model_hparams(const NemotronDiarHparams& hp) {
+    // Real Nemotron-3-Diarization uses subsampling=8 and upsample=8; cap at 256 to prevent frame overflow.
+    constexpr int kMaxScaleFactor = 256;
+    if (!all_positive({hp.d_model, hp.n_heads, hp.n_layers, hp.d_ff, hp.head_d_model, hp.max_speakers,
+                       hp.subsampling_factor, hp.upsample_factor, hp.spkcache_len, hp.chunk_len}) ||
+        hp.d_model % hp.n_heads != 0 || hp.feat_in != hp.n_mels || hp.upsample_factor > kMaxScaleFactor ||
+        hp.subsampling_factor > kMaxScaleFactor ||
+        static_cast<int64_t>(hp.upsample_factor) * hp.head_d_model > std::numeric_limits<int>::max()) {
+        throw std::runtime_error("nemotron_diar: invalid model dimensions");
+    }
+    if (!is_finite_in(hp.rotary_fraction, 0.0f, 1.0f) || !is_finite_pos(hp.rope_base) ||
+        !is_finite_pos(hp.layer_norm_eps)) {
+        throw std::runtime_error("nemotron_diar: invalid encoder RoPE or norm hyperparameters");
+    }
+}
+
+void validate_stream_hparams(const NemotronDiarHparams& hp) {
+    // Real streaming configs use <= 340 frames (~27 s at 80 ms/frame); cap at 65536 to bound cache allocations.
+    constexpr int kMaxStreamFrames = 65536;
+    if (hp.spkcache_len > kMaxStreamFrames || hp.spkcache_len % hp.max_speakers != 0) {
+        throw std::runtime_error("nemotron_diar: spkcache_len must be bounded and divisible by max_speakers");
+    }
+    if (hp.fifo_len < 0 || hp.fifo_len > kMaxStreamFrames || hp.chunk_len > kMaxStreamFrames ||
+        hp.chunk_right_context < 0 || hp.chunk_right_context > kMaxStreamFrames || hp.spkcache_update_period <= 0 ||
+        hp.spkcache_update_period > kMaxStreamFrames) {
+        throw std::runtime_error("nemotron_diar: invalid streaming window parameters");
+    }
+}
+
+void validate_aosc_hparams(const NemotronDiarHparams& hp) {
+    // Real AOSC boost/rate multipliers are 0.05..1.5; cap at 10.0 to prevent overflow in top-k counts.
+    constexpr float kMaxRate = 10.0f;
+    const int per_spk_cap = hp.spkcache_len / hp.max_speakers;
+    const bool bad_sil = hp.spkcache_sil_frames_per_spk < 0 || hp.spkcache_sil_frames_per_spk > per_spk_cap;
+    const bool bad_rates = !is_finite_in(hp.strong_boost_rate, 0.0f, kMaxRate) ||
+                           !is_finite_in(hp.weak_boost_rate, 0.0f, kMaxRate) ||
+                           !is_finite_in(hp.min_pos_scores_rate, 0.0f, kMaxRate);
+    const bool bad_thresh =
+        !is_finite_in(hp.pred_score_threshold, 0.0f, 1.0f) || !is_finite_in(hp.scores_boost_latest, 0.0f, kMaxRate) ||
+        !is_finite_in(hp.sil_threshold, 0.0f, static_cast<float>(hp.max_speakers)) || hp.max_index < 0;
+    if (bad_sil || bad_rates || bad_thresh) {
+        throw std::runtime_error("nemotron_diar: invalid AOSC hyperparameters");
+    }
 }
 
 void validate_hparams(const NemotronDiarHparams& hp, size_t n_tensors) {
-    if (!all_positive({hp.sample_rate, hp.hop_length, hp.n_fft, hp.win_length, hp.n_mels, hp.output_hop}) ||
+    if (!valid_audio_frontend({hp.sample_rate, hp.n_fft, hp.win_length, hp.hop_length, hp.n_mels, hp.pre_emphasis}) ||
+        hp.output_hop <= 0 || hp.frame_hop <= 0 || checked_audio_frame_ms(hp.hop_length, 1, hp.sample_rate) <= 0 ||
         checked_audio_frame_ms(hp.output_hop, 1, hp.sample_rate) <= 0) {
         throw std::runtime_error("nemotron_diar: invalid frontend audio hyperparameters");
     }
-    if (!all_positive({hp.d_model, hp.n_heads, hp.n_layers, hp.d_ff, hp.head_d_model, hp.max_speakers,
-                       hp.subsampling_factor, hp.upsample_factor, hp.spkcache_len, hp.chunk_len}) ||
-        hp.d_model % hp.n_heads != 0 || hp.feat_in != hp.n_mels) {
-        throw std::runtime_error("nemotron_diar: invalid model dimensions");
-    }
-    if (hp.spkcache_len % hp.max_speakers != 0) {
-        throw std::runtime_error("nemotron_diar: spkcache_len must be divisible by max_speakers");
-    }
-    if (hp.fifo_len < 0 || hp.chunk_right_context < 0) {
-        throw std::runtime_error("nemotron_diar: invalid streaming window parameters");
-    }
+    validate_model_hparams(hp);
+    validate_stream_hparams(hp);
+    validate_aosc_hparams(hp);
     if (static_cast<size_t>(hp.n_layers) > n_tensors) {
         throw std::runtime_error("nemotron_diar: layer count exceeds tensor count");
     }
@@ -186,17 +199,16 @@ NemotronDiarWeights load_weights(const Gguf& g, const NemotronDiarHparams& hp) {
     w.encoder_proj_w = req_lin(g, "diar.encoder_proj.weight", d, hd);
     w.encoder_proj_b = req_f32(g, "diar.encoder_proj.bias", hd);
     const TensorInfo* up_w = req_tensor(g, kTag, "diar.upsample.conv.weight");
-    if (up_w->type != 0 || up_w->dims.size() != 3 || up_w->dims[0] == 0) {
+    if (up_w->type != 0 || up_w->dims.size() != 3 || up_w->dims[0] == 0 ||
+        up_w->dims[0] > static_cast<uint64_t>(std::numeric_limits<int>::max())) {
         throw std::runtime_error("nemotron_diar: diar.upsample.conv.weight must be non-empty 3D F32");
     }
-    w.upsample_kernel = static_cast<int>(up_w->dims[0]);
-    const int c_in = static_cast<int>(up_w->dims[1]);
-    const int c_out = static_cast<int>(up_w->dims[2]);
-    if (c_in != hp.head_d_model || c_out != hp.upsample_factor * hp.head_d_model) {
+    if (up_w->dims[1] != hd || up_w->dims[2] != up_c) {
         throw std::runtime_error("nemotron_diar: diar.upsample.conv.weight shape mismatch");
     }
-    w.upsample_conv_w_okc =
-        repack_conv1d_weight(reinterpret_cast<const float*>(up_w->data), c_out, c_in, w.upsample_kernel);
+    w.upsample_kernel = static_cast<int>(up_w->dims[0]);
+    w.upsample_conv_w_okc = repack_conv1d_weight(reinterpret_cast<const float*>(up_w->data), static_cast<int>(up_c),
+                                                 hp.head_d_model, w.upsample_kernel);
     w.upsample_conv_b = req_f32(g, "diar.upsample.conv.bias", up_c);
 
     w.fc1_w = req_lin(g, "diar.fc1.weight", hd, hd);

@@ -8,10 +8,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <vector>
 
 #include "models/audio/cohere_v2/chunker.h"
+#include "models/audio/cohere_v2/model.h"
+#include "models/audio/cohere_v2/timestamps.h"
 #include "models/audio/registry.h"
 #include "models/audio/tests/mini_cohere_fixture.h"
 
@@ -62,6 +65,48 @@ void test_chunker_and_stitcher() {
     cohere_v2::stitch_chunk_results({c0, c1}, false, merged, words);
     check(merged == "The quick brown fox", "stitcher deduplicates overlapping boundary words");
     check(words.size() == 4, "stitcher preserves 4 unique words");
+
+    // Direct-caller overflow / NaN guards in plan_energy_chunks.
+    const float kNan = std::numeric_limits<float>::quiet_NaN();
+    const float kInf = std::numeric_limits<float>::infinity();
+    for (float bad_clip : {kNan, kInf, -1.0f, 1e30f}) {
+        const auto s = cohere_v2::plan_energy_chunks(pcm.data(), pcm.size(), {16000, bad_clip, kNan, -5});
+        check(s.size() == 1 && s[0].start == 0 && s[0].end == pcm.size(),
+              "plan_energy_chunks guards extreme/NaN max_clip_s and overlap_s cleanly");
+    }
+    const auto s_neg_ov = cohere_v2::plan_energy_chunks(pcm.data(), pcm.size(), {16000, 2.0f, -1.0f, 0});
+    check(s_neg_ov.size() >= 3, "plan_energy_chunks guards negative overlap_s and zero energy_window_samples");
+}
+
+void test_timestamp_overflow_guards(const cohere_v2::CohereV2Model& model, const std::vector<float>& pcm) {
+    dsp::MelConfig mcfg;
+    mcfg.sample_rate = model.hparams().sample_rate;
+    mcfg.n_fft = model.hparams().n_fft;
+    mcfg.win_length = model.hparams().win_length;
+    mcfg.hop_length = model.hparams().hop_length;
+    mcfg.n_mels = model.hparams().n_mels;
+    mcfg.custom_window = model.weights().frontend_window;
+    mcfg.custom_mel_fb = model.weights().frontend_mel_fb;
+    const dsp::MelSpectrogram mel = dsp::compute_mel_spectrogram(pcm.data(), pcm.size(), mcfg);
+    const cohere_v2::EncoderOutput enc = cohere_v2::run_encoder_cpu(model.hparams(), model.weights(), mel, true, 1);
+    const std::vector<int32_t> toks = {10, 11};
+    const std::string lang = "en";
+
+    for (int win : {std::numeric_limits<int>::max(), std::numeric_limits<int>::min()}) {
+        cohere_v2::CohereHparams hp = model.hparams();
+        hp.ts_window_frames = win;
+        const auto words = cohere_v2::align_word_timestamps(hp, model.weights(),
+                                                            cohere_v2::TimestampInput{&toks, &enc, &mel, &lang, 0, 1});
+        check(words.size() == 2, "align_word_timestamps handles extreme ts_window_frames without signed overflow");
+    }
+    {
+        cohere_v2::CohereHparams hp = model.hparams();
+        hp.has_boundary = false;
+        hp.ts_subsampling_factor = std::numeric_limits<int>::max();
+        const auto words = cohere_v2::align_word_timestamps(hp, model.weights(),
+                                                            cohere_v2::TimestampInput{&toks, &enc, &mel, &lang, 0, 1});
+        check(words.size() == 2, "words_to_coarse_10ms handles INT_MAX ts_subsampling_factor without signed overflow");
+    }
 }
 
 void test_mixed_quant_cross_kv(const std::vector<float>& pcm, const AudioRunOptions& opts, const AudioTranscript& ref) {
@@ -133,6 +178,9 @@ int main() {
     }
 
     test_mixed_quant_cross_kv(pcm, o1, t1);
+    if (const auto* cm = dynamic_cast<const cohere_v2::CohereV2Model*>(model.get())) {
+        test_timestamp_overflow_guards(*cm, pcm);
+    }
 
     // Long clip (> max_audio_clip_s = 2.0 s) exercising chunking + stitching
     std::vector<float> long_pcm(size_t{3} * 16000 + 8000, 0.0f);
