@@ -219,12 +219,8 @@ export class Canvas {
   async saveCalculator(w, content, opts = {}) {
     await this.act(async () => {
       const updated = await api.edit(this.chat, w.id, { content, rev: w.rev });
-      if (!this.replaceWidget(updated)) {
-        await this.reload();
-      }
-      if (opts.focusInput) {
-        this.focusCalculatorInput(updated.id, Boolean(updated.content?.expression));
-      }
+      if (!this.replaceWidget(updated)) await this.reload();
+      if (opts.focusInput) this.focusCalculatorInput(updated.id, Boolean(updated.content?.expression));
     });
   }
 
@@ -268,9 +264,7 @@ export class Canvas {
 
   async insertChartNote(w) {
     await this.chartHelper.openInsertNote(this.chat, w, async (res) => {
-      if ($("canvas-sheet").open) {
-        $("canvas-sheet").close();
-      }
+      if ($("canvas-sheet").open) $("canvas-sheet").close();
       this.notice(t("canvas.inserted_chart_note", { title: w.title, path: res.path }));
       await this.cb.onNoteInserted?.(res.path, true);
     });
@@ -281,8 +275,16 @@ export class Canvas {
   }
 
   jump(seconds, source) {
-    if (!$("canvas-sheet").open) this.cb.onOpen?.();
-    const root = $("canvas-sheet").open ? $("canvas-sheet") : document.querySelector(".canvas");
+    const sheet = $("canvas-sheet");
+    const isPhone = window.matchMedia("(max-width: 760px)").matches;
+    if (isPhone && sheet && !sheet.open) {
+      sheet.showModal();
+      this.draw();
+    } else if (!sheet?.open) {
+      this.cb.onOpen?.();
+    }
+    const root = sheet?.open ? sheet : document.querySelector(".canvas");
+    if (!root) return;
     const players = [...root.querySelectorAll("audio")];
     const audio = players.find((a) => source && a.dataset.source === source) || players[0];
     if (audio) {

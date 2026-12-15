@@ -205,12 +205,12 @@ function restoreView() {
   }
 }
 
-function openKindTarget(kind, id) {
+function openKindTarget(kind, id, page = null) {
   const section = KIND_TO_SECTION[kind];
   if (!section || !id) {
     return null;
   }
-  return nav({ section, id });
+  return nav(page ? { section, id, page } : { section, id });
 }
 
 function registerRoutes() {
@@ -459,7 +459,7 @@ async function start() {
   $("scheduled-open").addEventListener("click", () => nav({ section: "scheduled" }));
   $("knowledge-open").addEventListener("click", () => nav({ section: "knowledge" }));
   router.wireTabs();
-  new Search((hit) => openKindTarget(hit.kind, hit.src), {
+  new Search((hit) => openKindTarget(hit.kind, hit.src, hit.page || null), {
     onOpenView: () => activateOverlay("search", { remember: true, keepCanvas: true }),
     onCloseView: restoreView,
     router,

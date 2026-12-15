@@ -60,24 +60,19 @@ export class DocumentsViewer {
 
     if (viewDoc.has_preview && viewDoc.state !== "failed") {
       const targetKey = `${doc.id}:${version?.version_num || doc.version_count || 1}`;
-      img.onload = () => {
-        if (img.dataset.docId !== targetKey) return;
-        imgWrap.hidden = false;
-        paper.hidden = true;
-      };
-      img.onerror = () => {
-        if (img.dataset.docId !== targetKey) return;
-        imgWrap.hidden = true;
-        paper.hidden = false;
-      };
+      const url = version && !version.is_current
+        ? docsApi.versionPreviewUrl(doc.id, version.version_num, 1)
+        : docsApi.previewUrl(doc.id, doc.version_count || 1);
       imgWrap.hidden = false;
       paper.hidden = true;
       img.dataset.docId = targetKey;
       img.alt = t("docs.preview_page1_named_alt", { name: viewDoc.title || viewDoc.orig_name });
-      img.src =
-        version && !version.is_current
-          ? docsApi.versionPreviewUrl(doc.id, version.version_num, 1)
-          : docsApi.previewUrl(doc.id, doc.version_count || 1);
+      bindRasterImage(
+        img,
+        url,
+        () => { if (img.dataset.docId === targetKey) { imgWrap.hidden = false; paper.hidden = true; } },
+        () => { if (img.dataset.docId === targetKey) { imgWrap.hidden = true; paper.hidden = false; } },
+      );
       return;
     }
 
@@ -107,6 +102,11 @@ export class DocumentsViewer {
     const modal = $("doc-viewer-modal");
     if (!modal || modal.hidden) return;
     modal.hidden = true;
+    const img = $("doc-vw-img");
+    if (img) {
+      img.dataset.loadKey = "";
+      img.removeAttribute("src");
+    }
     setModalActive("doc-viewer", false);
     const prev = this.returnFocus;
     this.returnFocus = null;
@@ -185,27 +185,24 @@ export class DocumentsViewer {
   }
 
   renderRasterPage(url, altText) {
-    const imgWrap = $("doc-vw-img-wrap");
     const img = $("doc-vw-img");
-    const reader = $("doc-vw-reader");
     const loading = $("doc-vw-loading");
     const key = `${this.doc.id}:${this.page}:${url}`;
-
-    reader.hidden = true;
-    imgWrap.hidden = false;
+    $("doc-vw-reader").hidden = true;
+    $("doc-vw-img-wrap").hidden = false;
     loading.hidden = false;
     img.dataset.loadKey = key;
     img.alt = altText;
-    img.onload = () => {
-      if (img.dataset.loadKey !== key) return;
-      loading.hidden = true;
-    };
-    img.onerror = () => {
-      if (img.dataset.loadKey !== key) return;
-      loading.hidden = true;
-      this.renderReaderPage(docForVersion(this.doc, this.version), this.page);
-    };
-    img.src = url;
+    bindRasterImage(
+      img,
+      url,
+      () => { if (img.dataset.loadKey === key) loading.hidden = true; },
+      () => {
+        if (img.dataset.loadKey !== key) return;
+        loading.hidden = true;
+        this.renderReaderPage(docForVersion(this.doc, this.version), this.page);
+      },
+    );
   }
 
   renderReaderPage(doc, pageNum) {
@@ -220,29 +217,19 @@ export class DocumentsViewer {
   onKeydown(ev) {
     if (!this.isOpen()) return;
     if (ev.key === "Tab") { trapFocusKeydown(ev, $("doc-viewer-modal")); return; }
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      this.close();
-      return;
-    }
+    if (ev.key === "Escape") { ev.preventDefault(); this.close(); return; }
     const tag = document.activeElement?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-    if (ev.key === "ArrowLeft") {
-      ev.preventDefault();
-      this.stepPage(-1);
-    } else if (ev.key === "ArrowRight") {
-      ev.preventDefault();
-      this.stepPage(1);
-    } else if (ev.key === "+" || ev.key === "=") {
-      ev.preventDefault();
-      this.stepZoom(1);
-    } else if (ev.key === "-" || ev.key === "_") {
-      ev.preventDefault();
-      this.stepZoom(-1);
-    } else if (ev.key === "0") {
-      ev.preventDefault();
-      this.setZoom(100);
-    }
+    const act = {
+      ArrowLeft: () => this.stepPage(-1),
+      ArrowRight: () => this.stepPage(1),
+      "+": () => this.stepZoom(1),
+      "=": () => this.stepZoom(1),
+      "-": () => this.stepZoom(-1),
+      _: () => this.stepZoom(-1),
+      0: () => this.setZoom(100),
+    }[ev.key];
+    if (act) { ev.preventDefault(); act(); }
   }
 
   async download(doc, version = null) {
@@ -257,6 +244,18 @@ export class DocumentsViewer {
       this.cb.onNotice?.(err.message);
     }
   }
+}
+
+// Browser <img> skips load/error when src is reassigned to the same settled URL, so resolve already-complete images directly.
+function bindRasterImage(img, url, onLoad, onError) {
+  img.onload = onLoad;
+  img.onerror = onError;
+  if (img.getAttribute("src") === url && img.complete) {
+    if (img.naturalWidth > 0) onLoad();
+    else onError();
+    return;
+  }
+  img.src = url;
 }
 
 function docForVersion(doc, version) {
