@@ -160,10 +160,15 @@ final class Audit1054HardeningTests: XCTestCase {
             contentsOf: root.appendingPathComponent("Sources/TonaApp/State/WorkspaceViewModel.swift"),
             encoding: .utf8
         )
+        let workspaceTodos = try String(
+            contentsOf: root.appendingPathComponent("Sources/TonaApp/State/WorkspaceViewModel+Todos.swift"),
+            encoding: .utf8
+        )
+        let workspaceCombined = workspaceVM + "\n" + workspaceTodos
         XCTAssertTrue(workspaceVM.contains("public var currentSessionGeneration: UInt64 { sessionGeneration }"))
         XCTAssertTrue(workspaceVM.contains("public func canMutate(expectedSessionGeneration: UInt64? = nil) -> Bool"))
         XCTAssertTrue(workspaceVM.contains("syncEngine.saveNoteIfCurrent("))
-        let mutateGuardCount = workspaceVM.components(
+        let mutateGuardCount = workspaceCombined.components(
             separatedBy: "guard canMutate(expectedSessionGeneration: expectedSessionGeneration) else { return"
         ).count - 1
         XCTAssertGreaterThanOrEqual(
