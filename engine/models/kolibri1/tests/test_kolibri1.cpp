@@ -242,7 +242,7 @@ void test_iq1_m_dequant() {
 }
 
 void test_invalid_routing_heads(const tona::test::TempDir& dir) {
-    for (const auto [q, kv] : std::array<std::pair<uint32_t, uint32_t>, 2>{{{4, 2}, {11, 1}}}) {
+    for (const auto& [q, kv] : std::array<std::pair<uint32_t, uint32_t>, 2>{{{4, 2}, {11, 1}}}) {
         ModelCfg cfg;
         cfg.q = q;
         cfg.kv = kv;
