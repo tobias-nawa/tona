@@ -39,7 +39,10 @@ void IkForward::Impl::begin_visit(const Inkling2Visit& v) {
         n_bank = 0;
         for (int i = prelude_blocks + 1; i < n_blocks; ++i) {
             DevBuf& b = bank[(size_t)n_bank++];
-            if (!b.bytes()) b.alloc(d * 4);
+            if (b.bytes() < d * 4) {
+                if (b.bytes() > 0) invalidate_graphs();
+                b.alloc(d * 4);
+            }
             copy(b.as<float>(), blocks[(size_t)i].as<float>(), d);
         }
         copy(sc("bank_out", d), cur, d);
@@ -187,7 +190,7 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
     // graph of the narrow passes was captured with)
     const int splits = nt <= 8 ? kIkSplits : std::max(1, std::min(kIkSplits, 8 * kIkSplits / nt));
     float* o = sc("attn", T * nh * hd);
-    qx_o.ensure(T * nh * hd);
+    if (qx_o.ensure(T * nh * hd)) invalidate_graphs();
     join(kSideG);  // the merge multiplies by the gate and quantizes
     IkAttnArgs a{sc("q", 0),
                  sc("r", 0),
@@ -332,7 +335,10 @@ void IkForward::Impl::run_visit(const Inkling2Visit& v) {
     note("attn_out", v.slot, x, d);
     if (v.pushes_block) {  // a new residual stream starts: the attention output stands alone
         DevBuf& b = blocks[(size_t)n_blocks++];
-        if (!b.bytes()) b.alloc(d * 4);
+        if (b.bytes() < d * 4) {
+            if (b.bytes() > 0) invalidate_graphs();
+            b.alloc(d * 4);
+        }
         copy(b.as<float>(), cur, d);
     } else if (trace) {
         k_ik_add<<<(unsigned)((d + 255) / 256), 256, 0, st>>>(x, cur, (int64_t)d);

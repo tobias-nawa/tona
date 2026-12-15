@@ -10,6 +10,7 @@
 #include "backends/cuda/kernels/nh_ops.h"
 #include "backends/cuda/kernels/nh_router_fused.h"
 #include "backends/cuda/kernels/ops.h"
+#include "backends/cuda/models/nemotron_h/nh_draft_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_runner.h"
 #include "backends/cuda/offload_split.h"
 
@@ -36,6 +37,8 @@ kern::MatvecArgs nh_dense_mv(const DevMat& m, const NhScratch& sc, const float* 
 }  // namespace
 
 void NhRunner::set_feature_taps(float* feat, const std::vector<int64_t>& layers) {
+    if (!feat) throw std::runtime_error("CUDA nemotron_h: null feature tap buffer");
+    nh_check_target_layers(layers, h_.n_layer);
     feat_ = feat;
     tap_layers_ = layers;
 }

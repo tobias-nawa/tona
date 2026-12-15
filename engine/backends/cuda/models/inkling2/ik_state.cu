@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "backends/cuda/models/inkling2/ik_impl.h"
+#include "backends/cuda/models/inkling2/ik_shape_check.h"
 
 namespace tona::cuda {
 
@@ -224,6 +225,22 @@ size_t IkForward::host_bytes() const { return p_->host_exp_bytes; }
 int IkForward::vram_experts() const {
     return p_->vram_experts < 0 ? (int)p_->h.n_expert : std::min(p_->vram_experts, (int)p_->h.n_expert);
 }
+
+void IkForward::set_feat_taps(std::vector<int64_t> taps) {
+    ik_check_target_layers(taps, p_->h.n_visits());
+    p_->feat_taps = std::move(taps);
+    const size_t need = static_cast<size_t>(p_->max_pass) * p_->feat_taps.size() * p_->h.d * sizeof(float);
+    if (p_->feat_buf.bytes() < need) {
+        p_->invalidate_graphs();
+        p_->feat_buf.alloc(need);
+    }
+    p_->feat_buf.zero(p_->st);
+}
+
+const float* IkForward::feat_dev() const { return p_->feat_buf.as<float>(); }
+const void* IkForward::lm_head_buf() const { return &p_->raw(*p_->m.output()); }
+uint32_t IkForward::lm_head_type() const { return p_->m.output()->type; }
+void* IkForward::stream_raw() const { return p_->st; }
 
 // Sizes every buffer for the widest pass, then runs one token eagerly: only after that a graph may be captured
 void IkForward::Impl::warm_up() {

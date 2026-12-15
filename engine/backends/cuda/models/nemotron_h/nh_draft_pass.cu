@@ -44,6 +44,7 @@ void NhDrafter::mv(const DevMat& m, const float* x, float* y, int nb, bool quant
 }
 
 void NhDrafter::encode_inject(int m) {
+    if (!feat_.raw()) throw std::runtime_error("CUDA drafter: null feature buffer");
     const kern::DrStep* step = step_.as<kern::DrStep>();
     mv(fc_, feat_.as<float>(), dg_.as<float>(), m);
     kern::k_dr_norm<<<m, 256, 0, st_>>>({dg_.as<float>(), enc_norm_.as<float>(), dgn_.as<float>(),

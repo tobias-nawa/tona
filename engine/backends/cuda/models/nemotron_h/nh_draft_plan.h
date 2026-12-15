@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include "backends/cuda/prefill_scratch.h"
 #include "gguf/gguf.h"
@@ -171,6 +172,28 @@ inline void validate_nh_drafter_mat(const TensorInfo& t, uint64_t want_k, uint64
 inline void validate_nh_drafter_shape(const TensorInfo& t, std::initializer_list<uint64_t> want_dims) {
     if (t.dims.size() != want_dims.size() || !std::equal(want_dims.begin(), want_dims.end(), t.dims.begin())) {
         throw std::runtime_error("CUDA drafter: unexpected shape for tensor " + t.name);
+    }
+}
+
+// Validate Nemotron-H dflash.target_layers: non-empty, exact count when expected_taps > 0, each tap in [0, n_layer),
+// and no duplicates.
+inline void nh_check_target_layers(const std::vector<int64_t>& taps, uint32_t n_layer, size_t expected_taps = 0) {
+    if (n_layer == 0) {
+        throw std::runtime_error("CUDA drafter: target model has no layers");
+    }
+    if (taps.empty() || (expected_taps > 0 && taps.size() != expected_taps)) {
+        throw std::runtime_error("CUDA drafter: invalid dflash.target_layers count");
+    }
+    const int64_t limit = static_cast<int64_t>(n_layer);
+    for (size_t i = 0; i < taps.size(); ++i) {
+        if (taps[i] < 0 || taps[i] >= limit) {
+            throw std::runtime_error("CUDA drafter: dflash.target_layers entry out of [0, n_layer)");
+        }
+        for (size_t j = 0; j < i; ++j) {
+            if (taps[j] == taps[i]) {
+                throw std::runtime_error("CUDA drafter: duplicate entry in dflash.target_layers");
+            }
+        }
     }
 }
 

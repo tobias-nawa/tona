@@ -9,6 +9,7 @@
 #include "backends/cuda/kernels/nh_ops.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
+#include "backends/cuda/models/nemotron_h/nh_draft_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_prefill.h"
 #include "backends/cuda/token_check.h"
 #include "base/env.h"
@@ -33,6 +34,12 @@ struct NhPoolCarver {
         return p;
     }
 };
+
+void validate_prefill_taps(const NhPrefillTaps* taps, uint32_t n_layer) {
+    if (!taps) return;
+    if (!taps->feat || !taps->layers) throw std::runtime_error("CUDA nemotron_h prefill: invalid feature taps");
+    nh_check_target_layers(*taps->layers, n_layer);
+}
 
 }  // namespace
 
@@ -296,6 +303,7 @@ void NhPrefillEngine::tap_features(const NhPrefillTaps& t, uint32_t l, int nt, i
 void NhPrefillEngine::run(const NhPrefillRunReq& req, cudaStream_t st) {
     if (req.n <= 0) return;
     check_token_ids(req.tokens, req.n, h_.vocab, "CUDA nemotron_h prefill");
+    validate_prefill_taps(req.taps, h_.n_layer);
     if (borrow_ && req.offload && w_.borrow_layers() > 0) req.offload->evict_tail_layers(w_.borrow_layers());
     if (req.nll) req.nll->assign(req.n > 1 ? req.n - 1 : 0, 0.0f);
     const int d = static_cast<int>(h_.d);

@@ -115,6 +115,8 @@ void NhDrafter::alloc_buffers() {
         checked_mul_size(nh_drafter_q8_meta_count(R, max_k), sizeof(kern::Q8Meta), "CUDA nemotron_h drafter");
     xq_.alloc(xq_bytes), meta_.alloc(meta_bytes);
     bytes_ += xq_.bytes() + meta_.bytes();
+    feat_.zero(st_);
+    win_.zero(st_);
     anchor_ring_.zero(st_);
     ring_bytes_ = (size_t)ring_rows_ * d * sizeof(float) + layers_.size() * 2 * (size_t)ring_ * nkv_ * kHd * 2;
     if (host_mode_) {
@@ -127,6 +129,7 @@ void NhDrafter::alloc_buffers() {
 NhDrafter::NhDrafter(const Gguf& g, const NhWeights& w, const LcEmbed& emb, cudaStream_t st) : st_(st), w_(w) {
     if (g.get_string("general.architecture") != "dflash") throw std::runtime_error("CUDA drafter: not a dflash file");
     taps_ = g.get_int_array("dflash.target_layers");
+    nh_check_target_layers(taps_, static_cast<uint32_t>(w.layers().size()));
     const NhDrafterHparams hp = read_nh_drafter_hparams(g, taps_.size(), w.tok_embd().k);
     validate_nh_drafter_hparams(hp);
     d_ = static_cast<int>(hp.d);
