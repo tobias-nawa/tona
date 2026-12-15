@@ -58,7 +58,7 @@ public enum ChatFallbackHydrator: Sendable {
         }
         guard await shouldCommit() else { return [] }
         if !syncInvalidated {
-            try? await store.cacheFallbackChats(
+            _ = try? await store.cacheFallbackChats(
                 verified: verified,
                 preservingChatIDs: transientFailedIDs,
                 expectedStoreGeneration: expectedStoreGeneration,

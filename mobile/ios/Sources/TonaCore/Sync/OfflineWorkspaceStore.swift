@@ -99,7 +99,7 @@ public actor OfflineWorkspaceStore {
     private var hasDirtyCacheWrite: Bool = false
     public private(set) var diskWriteCount: Int = 0
     public private(set) var storeGeneration: UInt64 = 0
-    public private(set) var syncMutationGeneration: UInt64 = 0
+    public internal(set) var syncMutationGeneration: UInt64 = 0
 
     public init(
         directoryURL: URL? = nil,
