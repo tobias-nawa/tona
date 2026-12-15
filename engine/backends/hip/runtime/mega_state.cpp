@@ -90,6 +90,19 @@ void Mega::save_drafter_ring() {
     }
 }
 
+void Mega::load_drafter_ring() {
+    const DringLoadAction da = dring_load_action(!dring_bufs_.empty(), snap_dring_valid_, snap_dring_ != nullptr);
+    if (da == DringLoadAction::RestoreFromSnap) {
+        size_t db = 0;
+        for (const auto& [p, bytes] : dring_bufs_) {
+            HIPCHECK(hipMemcpyAsync(p, snap_dring_ + db, bytes, hipMemcpyHostToDevice, nullptr));
+            db += bytes;
+        }
+    } else if (da == DringLoadAction::ZeroVram) {
+        for (const auto& [p, bytes] : dring_bufs_) HIPCHECK(hipMemsetAsync(p, 0, bytes, nullptr));
+    }
+}
+
 void Mega::save_state() {
     if (awaiting_commit_) throw std::runtime_error("gpu::Mega: save_state before commit");
     size_t off = 0;
@@ -117,16 +130,7 @@ void Mega::load_state() {
         HIPCHECK(hipMemcpyAsync(p, snap_ + off, bytes, hipMemcpyDefault, nullptr));
         off += bytes;
     }
-    const DringLoadAction da = dring_load_action(!dring_bufs_.empty(), snap_dring_valid_, snap_dring_ != nullptr);
-    if (da == DringLoadAction::RestoreFromSnap) {
-        size_t db = 0;
-        for (const auto& [p, bytes] : dring_bufs_) {
-            HIPCHECK(hipMemcpyAsync(p, snap_dring_ + db, bytes, hipMemcpyHostToDevice, nullptr));
-            db += bytes;
-        }
-    } else if (da == DringLoadAction::ZeroVram) {
-        for (const auto& [p, bytes] : dring_bufs_) HIPCHECK(hipMemsetAsync(p, 0, bytes, nullptr));
-    }
+    load_drafter_ring();
     beat("load-state", -1);
     if (!GuardedCopy::get().wait_idle({nullptr}, backend::chunk_deadline_s(state_bytes()), nullptr))
         throw backend::CopyStalled("gpu::Mega: load_state stalled");

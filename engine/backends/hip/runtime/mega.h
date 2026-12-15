@@ -399,7 +399,7 @@ private:
     void mtp_multi_check(const int* slots, const int32_t* toks, int k, const int64_t* pos, const MtpPick* out);
     std::vector<std::pair<uint8_t*, float*>> qsa_bufs() const;
     size_t kv_vram_bytes(size_t i, size_t n, int64_t pos) const;  // of buffer i of n: bytes of pos rows in VRAM
-    void ensure_snap_dring(size_t bytes), save_drafter_ring();
+    void ensure_snap_dring(size_t bytes), save_drafter_ring(), load_drafter_ring();
     bool restore_state(const HostSnap& s);
 
     uint8_t* staging_ = nullptr;
