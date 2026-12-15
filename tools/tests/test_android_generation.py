@@ -70,20 +70,158 @@ def test_unterminated_constructs_do_not_hang():
         assert "open" not in out and "tail" not in out
 
 
-def test_functions_without_braced_body_are_skipped():
-    expr = "fun a(x: Int) = activeClient.fetch()\nfun b(): Int = 1\n"
-    assert android_generation.function_bodies(android_generation.strip_noncode(expr)) == []
+def test_expression_body_functions_are_found_and_unbodied_ones_skipped():
+    code = android_generation.strip_noncode("fun a(x: Int) = foo(x)\nfun b(): Int = 1\nfun c(x: Int)\n")
+    found = android_generation.function_bodies(code)
+    assert [(f.name, f.predicate) for f in found] == [("a", True), ("b", False)]
+
+
+def test_expression_body_continues_over_operator_lines_and_brackets():
+    code = "fun a() = x ||\n    y\n    && z\nfun b() = foo(\n    1,\n)\nval after = 1\n"
+    first, second = android_generation.function_bodies(code)
+    assert code[first.start : first.end].split() == ["x", "||", "y", "&&", "z"]
+    assert code[second.start : second.end].split() == ["foo(", "1,", ")"]
+
+
+def test_expression_body_without_trailing_newline_runs_to_the_end():
+    (only,) = android_generation.function_bodies("fun a() = x")
+    assert only.end == len("fun a() = x")
 
 
 def test_generic_extension_and_return_type_functions_are_found():
-    text = "fun <T> List<T>.pick(n: Int): Int {\n    return n\n}\n"
-    names = [n for n, _, _ in android_generation.function_bodies(text)]
-    assert names == ["pick"]
+    text = "fun <T> List<T>.pick(n: Int): Boolean {\n    return n\n}\n"
+    assert [(f.name, f.predicate) for f in android_generation.function_bodies(text)] == [("pick", True)]
 
 
 def test_unbalanced_body_is_tolerated():
-    assert android_generation.function_bodies("fun a() {\n    x\n") == [("a", 8, 16)]
+    (f,) = android_generation.function_bodies("fun a() {\n    x\n")
+    assert (f.name, f.start, f.end) == ("a", 8, 16)
     assert android_generation.function_bodies("fun a(") == []
+
+
+def helper_file(extra: str = "") -> str:
+    return (
+        "fun isFresh(g: Long): Boolean = host.isCurrentSession(g)\n"
+        "fun isLive(g: Long): Boolean {\n    return isFresh(g) && !stopped\n}\n" + extra
+    )
+
+
+CALLER = """
+suspend fun load(host: Host, gen: Long) {
+    val r = suspendRunCatching { activeClient.fetch() }
+    if (!CHECK) return
+    host.state.update { it.copy(x = r) }
+}
+"""
+
+
+def test_helper_call_counts_as_check():
+    assert android_generation.check_file("f.kt", helper_file(CALLER.replace("CHECK", "isFresh(gen)"))) == []
+
+
+def test_transitive_helper_counts_as_check():
+    assert android_generation.check_file("f.kt", helper_file(CALLER.replace("CHECK", "isLive(gen)"))) == []
+
+
+def test_helper_from_another_file_counts():
+    helpers = android_generation.discover_helpers({"a.kt": helper_file()})
+    assert android_generation.check_file("f.kt", CALLER.replace("CHECK", "isLive(gen)"), helpers) == []
+    assert len(android_generation.check_file("f.kt", CALLER.replace("CHECK", "isLive(gen)"), set())) == 1
+
+
+def test_local_expression_predicate_counts_and_non_predicates_do_not():
+    local = (
+        "suspend fun load(host: Host) {\n"
+        "    fun stale() = isSessionWriteBlocked() || !host.isCurrentSession(g) ||\n"
+        "        syncEngine.currentTransportGeneration() != t\n"
+        "    val r = suspendRunCatching { activeClient.fetch() }\n"
+        "    if (stale()) return\n"
+        "    host.state.update { it }\n}\n"
+    )
+    assert android_generation.check_file("f.kt", local) == []
+    writer = "fun reset() = host.state.update { host.isCurrentSession(1) }\n" + CALLER.replace("CHECK", "reset()")
+    assert len(android_generation.check_file("f.kt", writer)) == 1
+    unit = "fun note(g: Long) { host.isCurrentSession(g) }\n" + CALLER.replace("CHECK", "note(gen)")
+    assert len(android_generation.check_file("f.kt", unit)) == 1
+
+
+def test_helper_without_a_guard_is_no_helper():
+    plain = "fun ok(): Boolean = true\n" + CALLER.replace("CHECK", "ok()")
+    assert len(android_generation.check_file("f.kt", plain)) == 1
+
+
+def test_definition_of_a_helper_is_not_a_call():
+    text = helper_file("fun again(): Boolean = true\n")
+    assert android_generation.discover_helpers({"f.kt": text}) == {"isFresh", "isLive"}
+
+
+@pytest.mark.parametrize(
+    "guard",
+    [
+        "if (!host.isCurrentSession(gen)) return",
+        "if (host.sessionGeneration != gen) return",
+        "val x = value ?: return\n    if (syncEngine.currentSyncMutationGeneration() != g) return",
+        "if (isCurrent()) { host.state.update { it } }",
+    ],
+)
+def test_guard_shapes(guard):
+    text = f"suspend fun f() {{\n    activeClient.fetch()\n    {guard}\n    state.update {{ it }}\n}}\n"
+    assert android_generation.check_file("f.kt", text) == []
+
+
+def test_check_before_the_call_does_not_count():
+    text = (
+        "suspend fun f() {\n    if (!host.isCurrentSession(gen)) return\n    val r = activeClient.fetch()\n"
+        "    state.update { it }\n}\n"
+    )
+    assert len(android_generation.check_file("f.kt", text)) == 1
+
+
+def test_capturing_a_generation_is_not_a_check():
+    text = (
+        "suspend fun f() {\n    activeClient.fetch()\n    val g = host.sessionGeneration\n"
+        "    val t = syncEngine.currentTransportGeneration()\n    state.update { it }\n}\n"
+    )
+    assert len(android_generation.check_file("f.kt", text)) == 1
+
+
+def test_check_in_another_function_does_not_count():
+    text = (
+        "fun other() { if (!host.isCurrentSession(1)) return }\n"
+        "suspend fun f() {\n    activeClient.fetch()\n    state.update { it }\n}\n"
+    )
+    assert len(android_generation.check_file("f.kt", text)) == 1
+
+
+def test_a_second_call_needs_its_own_check():
+    text = (
+        "suspend fun f() {\n    activeClient.a()\n    if (!isCurrent()) return\n    activeClient.b()\n"
+        "    state.update { it }\n}\n"
+    )
+    assert len(android_generation.check_file("f.kt", text)) == 1
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "client.fetch()",
+        "host.client?.fetch()",
+        "host.client!!.fetch()",
+        "live.fetch()",
+        "fromHost.fetch()",
+    ],
+)
+def test_other_client_entry_points_count_as_calls(call):
+    text = (
+        "suspend fun f(client: TonaClient) {\n    val live: TonaClient = make()\n    val fromHost = host.client\n"
+        f"    {call}\n    state.update {{ it }}\n}}\n"
+    )
+    assert len(android_generation.check_file("f.kt", text)) == 1
+
+
+def test_calls_on_unrelated_receivers_are_not_server_calls():
+    text = "suspend fun f(other: Thing) {\n    other.fetch()\n    val c = host.client\n    state.update { it }\n}\n"
+    assert android_generation.check_file("f.kt", text) == []
 
 
 def test_main_checks_only_data_files(repo, capsys):
