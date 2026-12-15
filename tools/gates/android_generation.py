@@ -94,7 +94,8 @@ def check_file(rel: str, text: str) -> list[str]:
         line = code.count("\n", 0, start) + 1
         problems.append(
             f"{rel}:{line}: {name}() writes UI state after a server call without checking the session, "
-            "transport, or sync generation"
+            "transport, or sync generation (capture `host.sessionGeneration` and check `host.isCurrentSession(...)`, "
+            "`currentTransportGeneration()`, or `currentSyncMutationGeneration()` after the call)"
         )
     return problems
 

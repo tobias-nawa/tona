@@ -96,7 +96,8 @@ def main() -> int:
         "ios-state-generation",
         problems,
         len(files),
-        "check a session or selection generation after every network await before writing @Published state",
+        "after every network await, compare a captured generation (`gen == ...Generation`) or call "
+        "`isCurrent(...)`, `isCurrentSelection(...)`, or `isSearchCurrent(...)` before writing @Published state",
     )
 
 
