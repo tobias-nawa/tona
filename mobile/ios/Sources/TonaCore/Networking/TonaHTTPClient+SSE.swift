@@ -126,7 +126,7 @@ extension TonaHTTPClient {
             switch outcome {
             case let .refreshed(refreshed):
                 var retried = request
-                applyAuthHeaders(to: &retried, session: refreshed)
+                replaceAuthHeaders(on: &retried, with: refreshed)
                 let (retryBytes, retryResponse) = try await urlSession.bytes(for: retried)
                 if isDetached {
                     throw CancellationError()
@@ -154,13 +154,24 @@ extension TonaHTTPClient {
         from bytes: URLSession.AsyncBytes,
         limit: Int = 65_536
     ) async throws -> Data {
+        try await Self.collectBoundedBytes(from: bytes, limit: limit)
+    }
+    #endif
+
+    internal static func collectBoundedBytes<S: AsyncSequence>(
+        from bytes: S,
+        limit: Int = 65_536
+    ) async throws -> Data where S.Element == UInt8 {
         var errorData = Data()
+        if limit <= 0 {
+            return errorData
+        }
         for try await byte in bytes {
-            if errorData.count < limit {
-                errorData.append(byte)
+            errorData.append(byte)
+            if errorData.count >= limit {
+                break
             }
         }
         return errorData
     }
-    #endif
 }

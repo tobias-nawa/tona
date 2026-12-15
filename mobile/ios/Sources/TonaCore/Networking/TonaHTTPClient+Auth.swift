@@ -259,7 +259,7 @@ extension TonaHTTPClient {
         )
     }
 
-    private func replaceAuthHeaders(on request: inout URLRequest, with session: PairedSession) {
+    internal func replaceAuthHeaders(on request: inout URLRequest, with session: PairedSession) {
         request.setValue(nil, forHTTPHeaderField: "Authorization")
         request.setValue(nil, forHTTPHeaderField: "Cookie")
         applyAuthHeaders(to: &request, session: session)

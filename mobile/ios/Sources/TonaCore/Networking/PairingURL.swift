@@ -253,6 +253,16 @@ public enum PairingPolicy: Sendable {
         return outcome
     }
 
+    /// Returns true when a failed pairing commit must roll back the active session to
+    /// unauthenticated onboarding because `beforeCommit` already detached the prior client
+    /// and no newer session transition has superseded this attempt.
+    public static func shouldRollbackFailedPairingCommit(
+        didRunBeforeCommit: Bool,
+        isCurrentTransition: Bool
+    ) -> Bool {
+        didRunBeforeCommit && isCurrentTransition
+    }
+
     /// Returns true when an active non-demo session's persisted credentials have been cleared
     /// (for example by the Share Extension after server revocation) and local cleanup must run,
     /// even if the user currently has "Switch Server" (`OnboardingView`) open.

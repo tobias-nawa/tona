@@ -36,6 +36,7 @@ public final class AppState: ObservableObject {
 
     private var cancellables: Set<AnyCancellable> = []
     private var sessionTransitionToken: UInt64 = 0
+    private var detachedPairingToken: UInt64?
     private weak var pendingDeferredRevocationClient: TonaHTTPClient?
     private var postUnlockTask: Task<Void, Never>?
 
@@ -50,48 +51,33 @@ public final class AppState: ObservableObject {
         self.appearance = UserDefaults.standard
             .string(forKey: AppBootstrap.PreferenceKeys.appearance)
             .flatMap(AppAppearance.init) ?? .system
-        self.requireBiometrics = uiTesting
-            ? false
-            : AppLockPolicy.loadAndSyncRequireBiometrics()
+        self.requireBiometrics = uiTesting ? false : AppLockPolicy.loadAndSyncRequireBiometrics()
 
         let setup = AppBootstrap.buildInitialSetup(
-            sessionStore: sessionStore,
-            uiTesting: uiTesting,
-            uiTestingOffline: uiTestingOffline
+            sessionStore: sessionStore, uiTesting: uiTesting, uiTestingOffline: uiTestingOffline
         )
         let authCoordinator = AuthCoordinator(
-            sessionStore: sessionStore,
-            initialClient: setup.client,
-            showOnboarding: setup.showOnboarding,
-            isDemoMode: setup.isDemoMode
+            sessionStore: sessionStore, initialClient: setup.client,
+            showOnboarding: setup.showOnboarding, isDemoMode: setup.isDemoMode
         )
         self.auth = authCoordinator
         self.navigation = NavigationRouter()
         self.sync = SyncCoordinator(
-            offlineStore: setup.offlineStore,
-            syncEngine: setup.syncEngine,
-            isUITesting: uiTesting,
-            initialManualOffline: setup.isManualOffline
+            offlineStore: setup.offlineStore, syncEngine: setup.syncEngine,
+            isUITesting: uiTesting, initialManualOffline: setup.isManualOffline
         )
         self.chatVM = ChatViewModel(client: setup.client, offlineStore: setup.offlineStore)
         self.workspaceVM = WorkspaceViewModel(
-            client: setup.client,
-            offlineStore: setup.offlineStore,
-            syncEngine: setup.syncEngine,
+            client: setup.client, offlineStore: setup.offlineStore, syncEngine: setup.syncEngine,
             isSessionActive: { [weak authCoordinator] in
                 !(authCoordinator?.showOnboarding ?? true)
             }
         )
 
-        self.auth.applyColdLaunchLockIfNeeded(
-            requireBiometrics: self.requireBiometrics,
-            isUITesting: uiTesting
-        )
+        self.auth.applyColdLaunchLockIfNeeded(requireBiometrics: self.requireBiometrics, isUITesting: uiTesting)
         forwardCoordinatorChanges()
         attachAuthRevokedHandler(to: setup.client)
-        sync.setOnSyncCompleted { [weak self] in
-            await self?.handleBackgroundSyncCompleted()
-        }
+        sync.setOnSyncCompleted { [weak self] in await self?.handleBackgroundSyncCompleted() }
     }
 
     public var offlineStore: OfflineWorkspaceStore { sync.offlineStore }
@@ -293,6 +279,7 @@ public final class AppState: ObservableObject {
             },
             beforeCommit: { [weak self] in
                 guard let self, self.sessionTransitionToken == token else { return }
+                self.detachedPairingToken = token
                 self.pendingDeferredRevocationClient = nil
                 if let outgoingHTTP = self.auth.client as? TonaHTTPClient {
                     outgoingHTTP.detach()
@@ -304,9 +291,19 @@ public final class AppState: ObservableObject {
                 await self.sync.attachTransport(nil)
             }
         ) else {
-            await flushDeferredRevocationIfNeeded()
+            let didDetach = detachedPairingToken == token
+            if didDetach { detachedPairingToken = nil }
+            if PairingPolicy.shouldRollbackFailedPairingCommit(
+                didRunBeforeCommit: didDetach,
+                isCurrentTransition: sessionTransitionToken == token
+            ) {
+                await rollbackFailedPairingCommit(token: token)
+            } else {
+                await flushDeferredRevocationIfNeeded()
+            }
             return
         }
+        if detachedPairingToken == token { detachedPairingToken = nil }
         pendingDeferredRevocationClient = nil
         guard sessionTransitionToken == token else {
             outcome.client.detach()
@@ -405,6 +402,14 @@ public final class AppState: ObservableObject {
     public func showToast(_ message: String) { navigation.showToast(message) }
     public func askInChat(prompt: String) {
         navigation.askInChat(prompt: prompt, isHostReachable: isHostReachable, offlineNotice: t("hostOnly.notice"), chatVM: chatVM)
+    }
+
+    private func rollbackFailedPairingCommit(token: UInt64) async {
+        guard sessionTransitionToken == token else { return }
+        await sync.resetForUnauthenticatedSession()
+        guard sessionTransitionToken == token else { return }
+        switchClient(to: OfflineDemoClient(), isDemo: true)
+        auth.showOnboarding = true
     }
 
     private func switchClient(to newClient: TonaClientProtocol, isDemo: Bool, isActiveDemo: Bool = false) {

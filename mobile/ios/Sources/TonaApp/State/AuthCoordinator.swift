@@ -239,6 +239,7 @@ public final class AuthCoordinator: ObservableObject {
 
         let wasDemoMode = isDemoMode
         let previousBaseURL = (client as? TonaHTTPClient)?.currentSession.baseURL ?? sessionStore.load()?.baseURL
+        var didRunBeforeCommit = false
 
         do {
             #if canImport(UIKit)
@@ -256,6 +257,7 @@ public final class AuthCoordinator: ObservableObject {
             }
             // Detach outgoing client, view models, and sync transport before wiping store or saving Keychain.
             if let beforeCommit {
+                didRunBeforeCommit = true
                 await beforeCommit()
             }
             if let shouldCommit, !shouldCommit() {
@@ -281,6 +283,13 @@ public final class AuthCoordinator: ObservableObject {
         } catch {
             if pairingAttemptID == attemptID {
                 pairingError = error.localizedDescription
+                if PairingPolicy.shouldRollbackFailedPairingCommit(
+                    didRunBeforeCommit: didRunBeforeCommit,
+                    isCurrentTransition: shouldCommit?() ?? true
+                ) {
+                    replaceClient(with: OfflineDemoClient(), isDemo: true)
+                    showOnboarding = true
+                }
             }
             return nil
         }
