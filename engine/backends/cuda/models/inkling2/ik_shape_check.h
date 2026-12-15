@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 
 #include "models/inkling/inkling2_loop.h"
@@ -17,6 +18,8 @@ constexpr uint32_t kIkShapeMaxStates = 9;     // ik_mix.h kIkMaxStates (n_blocks
 constexpr uint32_t kIkShapeMaxRel = 32;       // ik_attn.h __shared__ float rsh[32]
 constexpr uint32_t kIkShapeMaxExperts = 128;  // ik_moe.h kIkMaxExperts
 constexpr uint32_t kIkShapeMaxUsed = 8;       // ik_moe.h kIkMaxUsed
+constexpr int kIkDsparkRingPad = 16;          // L.ring = L.swa + 16 in IkDrafter::load_layers (2 * BMAX headroom)
+constexpr uint64_t kIkDsparkMaxSwa = static_cast<uint64_t>(std::numeric_limits<int32_t>::max() - kIkDsparkRingPad);
 
 inline void ik_check_attn_dims(const Inkling2Hparams& h) {
     if (h.n_layer == 0 || h.d == 0 || h.d > kIkShapeMaxDim)
@@ -48,6 +51,15 @@ inline void ik_check_moe_loop_dims(const Inkling2Hparams& h) {
 inline void ik_check_shapes(const Inkling2Hparams& h) {
     ik_check_attn_dims(h);
     ik_check_moe_loop_dims(h);
+}
+
+// Validate DSpark sliding_window from GGUF uint64 before narrowing to int and computing L.ring = L.swa + 16.
+inline int ik_check_dspark_swa(uint64_t swa_u64, bool swa_enabled = false) {
+    if (swa_u64 > kIkDsparkMaxSwa)
+        throw std::runtime_error("CUDA inkling2 DSpark: sliding_window exceeds INT32_MAX - 16");
+    if (swa_enabled && swa_u64 == 0)
+        throw std::runtime_error("CUDA inkling2 DSpark: sliding_window must be positive when SWA pattern is enabled");
+    return static_cast<int>(swa_u64);
 }
 
 }  // namespace tona::cuda
