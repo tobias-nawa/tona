@@ -307,12 +307,95 @@ public struct ChatDetail: Codable, Equatable, Sendable {
         self.scope = scope
     }
 
+    public var isAllLocalMessages: Bool {
+        !messages.isEmpty && !messages.contains(where: { !$0.isLocalScope && $0.role != "compact" })
+    }
+
     public var isLocalScope: Bool {
-        scope?.lowercased() == "local"
+        scope?.lowercased() == "local" || isAllLocalMessages
+    }
+
+    private static let maxDerivedTitleScalars = 60
+    private static let maxCleanTitleScalars = 120
+
+    private static func isTitleSplitScalar(_ scalar: Unicode.Scalar) -> Bool {
+        if scalar.properties.isWhitespace { return true }
+        let category = scalar.properties.generalCategory
+        return category == .control || category == .format
+    }
+
+    /// Mirrors Go `chats.TitleFrom`: collapses whitespace/control/format scalars and cuts at a word before 60 scalars.
+    public static func derivedTitle(from text: String) -> String {
+        var words: [[Unicode.Scalar]] = []
+        var current: [Unicode.Scalar] = []
+        for scalar in text.unicodeScalars {
+            if isTitleSplitScalar(scalar) {
+                if !current.isEmpty {
+                    words.append(current)
+                    current.removeAll(keepingCapacity: true)
+                }
+            } else {
+                current.append(scalar)
+            }
+        }
+        if !current.isEmpty {
+            words.append(current)
+        }
+        var out: [Unicode.Scalar] = []
+        for word in words {
+            if !out.isEmpty && out.count + 1 + word.count > maxDerivedTitleScalars {
+                break
+            }
+            if !out.isEmpty {
+                out.append(" ")
+            }
+            out.append(contentsOf: word)
+        }
+        if out.count > maxDerivedTitleScalars {
+            out = Array(out.prefix(maxDerivedTitleScalars))
+        }
+        return String(String.UnicodeScalarView(out))
+    }
+
+    /// Mirrors Go `chats.CleanTitle`: trims whitespace and rejects empty, overlong, or control/format titles.
+    public static func cleanTitle(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.unicodeScalars.count <= maxCleanTitleScalars else {
+            return nil
+        }
+        for scalar in trimmed.unicodeScalars {
+            let category = scalar.properties.generalCategory
+            if category == .control || category == .format {
+                return nil
+            }
+        }
+        return trimmed
+    }
+
+    /// Mirrors Go `chats.Chat.SafeTitle`: redacts the title when it was auto-derived from a local-only first message.
+    public var safeTitle: String {
+        guard let first = messages.first, first.isLocalScope else {
+            return title
+        }
+        let auto = Self.derivedTitle(from: first.content)
+        if title == auto {
+            return ""
+        }
+        if let cleaned = Self.cleanTitle(auto), title == cleaned {
+            return ""
+        }
+        return title
     }
 
     public func filteringLocalScope() -> ChatDetail {
         var copy = self
+        if isLocalScope {
+            copy.scope = "local"
+            copy.title = ""
+            copy.messages = []
+            return copy
+        }
+        copy.title = safeTitle
         copy.messages = messages
             .filter { !$0.isLocalScope }
             .map { $0.filteringLocalScope() }

@@ -338,6 +338,7 @@ final class Audit1093HardeningTests: XCTestCase {
             documents: [],
             chats: []
         )
+        try await store.applyPullDelta(SyncPullResponse(cursor: 3, epoch: "ep-1093"))
 
         _ = try await store.saveNoteOffline(path: "ops/plan.md", name: "Plan", text: "Rejected draft", baseRev: "r3", syncRev: 3)
         let transport = Audit1093RejectingSyncTransport(reason: "could not save note")

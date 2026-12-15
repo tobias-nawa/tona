@@ -58,7 +58,7 @@ extension SyncEngine {
         let delta: SyncPullResponse
         do {
             let pulled = try await activeTransport.pullSyncDelta(since: cursor, epoch: epoch)
-            if forceReset && !pulled.reset {
+            if (forceReset || cursor == 0) && !pulled.reset {
                 delta = SyncPullResponse(
                     cursor: pulled.cursor,
                     epoch: pulled.epoch,
@@ -86,6 +86,9 @@ extension SyncEngine {
         }
         guard await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else { return }
         try await store.applyPullDelta(delta, expectedStoreGeneration: storeGeneration)
+        if await isCurrentSync(generation: generation, storeGeneration: storeGeneration) {
+            completedPullGeneration &+= 1
+        }
     }
 
     /// Saves a note only when the underlying store has not been reset since the edit began.

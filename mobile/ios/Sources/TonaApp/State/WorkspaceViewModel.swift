@@ -331,17 +331,50 @@ public final class WorkspaceViewModel: ObservableObject {
     public func fetchNoteVersions(path: String, isOnline: Bool) async -> [NoteVersion] {
         guard isOnline else { return [] }
         let gen = sessionGeneration
-        let versions = (try? await client.listNoteVersions(path: path)) ?? []
+        let storeGen = await offlineStore.storeGeneration
         guard sessionGeneration == gen else { return [] }
-        return versions
+        let cleanPath = NotePage.stripLineFragment(path)
+        do {
+            let versions = try await client.listNoteVersions(path: cleanPath)
+            guard sessionGeneration == gen else { return [] }
+            return versions
+        } catch let apiError as TonaAPIError where apiError.statusCode == 403 || apiError.statusCode == 404 {
+            guard sessionGeneration == gen else { return [] }
+            await evictUnavailableNote(path: cleanPath, storeGeneration: storeGen, sessionGeneration: gen)
+            return []
+        } catch {
+            return []
+        }
     }
 
     public func fetchNoteVersionText(path: String, versionID: String, isOnline: Bool) async -> String? {
         guard isOnline else { return nil }
         let gen = sessionGeneration
-        let text = try? await client.getNoteVersionText(path: path, versionID: versionID)
+        let storeGen = await offlineStore.storeGeneration
         guard sessionGeneration == gen else { return nil }
-        return text
+        let cleanPath = NotePage.stripLineFragment(path)
+        do {
+            let text = try await client.getNoteVersionText(path: cleanPath, versionID: versionID)
+            guard sessionGeneration == gen else { return nil }
+            if NotePage.hasLocalFrontmatter(text) {
+                await evictUnavailableNote(path: cleanPath, storeGeneration: storeGen, sessionGeneration: gen)
+                return nil
+            }
+            return text
+        } catch let apiError as TonaAPIError where apiError.statusCode == 403 || apiError.statusCode == 404 {
+            guard sessionGeneration == gen else { return nil }
+            await evictUnavailableNote(path: cleanPath, storeGeneration: storeGen, sessionGeneration: gen)
+            return nil
+        } catch {
+            return nil
+        }
+    }
+
+    private func evictUnavailableNote(path cleanPath: String, storeGeneration: UInt64, sessionGeneration gen: UInt64) async {
+        try? await offlineStore.evictNote(path: cleanPath, expectedStoreGeneration: storeGeneration)
+        guard sessionGeneration == gen else { return }
+        notePages.removeAll { $0.path == cleanPath }
+        removeSearchHit(kind: "note", src: cleanPath)
     }
 
     public func removeSearchHit(kind: String, src: String) {

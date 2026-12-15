@@ -165,7 +165,10 @@ public struct RootShellView: View {
                                 appState.openChat(id: chat.id)
                             } label: {
                                 let isCurrent = appState.selectedTab == .chat && chatVM.activeChat?.id == chat.id
-                                Text(chat.title)
+                                let displayTitle = chat.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    ? appState.t("chat.newChat")
+                                    : chat.title
+                                Text(displayTitle)
                                     .lineLimit(1)
                                     .font(TonaFont.subheadline(weight: isCurrent ? .semibold : .regular))
                                     .foregroundStyle(isCurrent ? palette.accent : palette.inkBody)

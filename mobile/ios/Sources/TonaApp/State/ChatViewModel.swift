@@ -74,11 +74,13 @@ public final class ChatViewModel: ObservableObject {
                 async let loadedChats = client.listChats()
                 let (modelList, rawChats) = try await (loadedModels, loadedChats)
                 guard selectionGeneration == gen else { return }
-                let chatList = rawChats.filter { !$0.isDeleted && !$0.isLocalScope }
                 applyModels(modelList)
-                applyChatList(chatList)
-                try? await offlineStore.cacheRemoteSnapshot(chats: chatList, expectedStoreGeneration: storeGen)
+                let chatList = await ChatFallbackHydrator.loadVerifiedSharedChats(
+                    from: rawChats, client: client, store: offlineStore, expectedStoreGeneration: storeGen,
+                    shouldCommit: { [weak self] in await self?.isCurrentSelection(gen) ?? false }
+                )
                 guard selectionGeneration == gen else { return }
+                applyChatList(chatList)
                 await reconcileActiveChat(against: chatList, isOnline: true)
                 return
             } catch {
@@ -143,6 +145,7 @@ public final class ChatViewModel: ObservableObject {
             guard selectionGeneration == generation, !isStreaming, activeChat?.id == id else { return }
             let resolvedWidgets = remoteWidgets ?? []
             activeChat = chat
+            updateChatMeta(chat)
             widgets = resolvedWidgets
             if resolvedWidgets.isEmpty {
                 isCanvasOpen = false
@@ -158,6 +161,12 @@ public final class ChatViewModel: ObservableObject {
             guard selectionGeneration == generation, !isStreaming, activeChat?.id == id else { return }
             clearEvictedActiveChat()
         }
+    }
+
+    private func isCurrentSelection(_ generation: UInt64) -> Bool { selectionGeneration == generation }
+
+    private func updateChatMeta(_ chat: ChatDetail) {
+        if let idx = chats.firstIndex(where: { $0.id == chat.id }) { chats[idx] = chat.meta }
     }
 
     private func applyModels(_ modelList: [ModelInfo]) {
@@ -228,6 +237,7 @@ public final class ChatViewModel: ObservableObject {
                     guard generation == selectionGeneration else { return }
                 }
                 activeChat = chat
+                updateChatMeta(chat)
                 widgets = resolvedWidgets
                 isDrawerOpen = false
                 try? await offlineStore.cacheChatDetail(chat, widgets: remoteWidgets, expectedStoreGeneration: storeGen)

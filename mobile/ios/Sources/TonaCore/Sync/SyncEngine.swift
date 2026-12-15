@@ -16,6 +16,7 @@ public actor SyncEngine {
 
     internal var transport: SyncTransportProtocol?
     internal var transportGeneration: UInt64 = 0
+    internal var completedPullGeneration: UInt64 = 0
     private var networkReachable: Bool = true
     private var manualOffline: Bool = false
     internal var isSyncing: Bool = false
@@ -47,6 +48,10 @@ public actor SyncEngine {
 
     public func isManualOfflineEnabled() -> Bool {
         manualOffline
+    }
+
+    public func currentPullGeneration() -> UInt64 {
+        completedPullGeneration
     }
 
     public func setTransport(_ newTransport: SyncTransportProtocol?) async {
@@ -153,7 +158,8 @@ public actor SyncEngine {
             lastSyncDate: lastSync,
             syncState: status,
             conflictNotices: conflicts,
-            pendingNotePaths: pendingNotes
+            pendingNotePaths: pendingNotes,
+            pullGeneration: completedPullGeneration
         )
     }
 

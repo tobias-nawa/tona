@@ -132,11 +132,14 @@ public struct ChatsDrawerView: View {
 
     private func threadRow(_ item: ChatMeta, palette: TonaPalette) -> some View {
         let isActive = chatVM.activeChat?.id == item.id
+        let displayTitle = item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? appState.t("chat.newChat")
+            : item.title
         return Button {
             Task { await chatVM.selectChat(id: item.id, isOnline: appState.isHostReachable || appState.isDemoMode) }
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
+                Text(displayTitle)
                     .font(TonaFont.subheadline(weight: isActive ? .semibold : .medium))
                     .foregroundStyle(isActive ? palette.accent : palette.ink)
                     .lineLimit(1)

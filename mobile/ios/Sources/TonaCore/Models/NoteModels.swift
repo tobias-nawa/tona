@@ -82,7 +82,37 @@ public struct NotePage: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 
     public var isLocalScope: Bool {
-        scope?.lowercased() == "local"
+        scope?.lowercased() == "local" || Self.hasLocalFrontmatter(text)
+    }
+
+    private static let frontmatterScanLineLimit = 40
+    private static let frontmatterQuoteChars = CharacterSet(charactersIn: "\"'")
+
+    /// Reports whether Markdown text opens with YAML frontmatter declaring `scope: local`,
+    /// mirroring Go `notes.HasLocalFrontmatter`.
+    public static func hasLocalFrontmatter(_ text: String) -> Bool {
+        guard text.hasPrefix("---\n") || text.hasPrefix("---\r\n") else {
+            return false
+        }
+        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+        let lines = normalized.split(separator: "\n", omittingEmptySubsequences: false)
+        let limit = min(lines.count, frontmatterScanLineLimit)
+        for idx in 1..<limit {
+            let line = lines[idx].trimmingCharacters(in: .whitespacesAndNewlines)
+            if line == "---" || line == "..." {
+                return false
+            }
+            if let colon = line.firstIndex(of: ":") {
+                let key = line[..<colon].trimmingCharacters(in: .whitespacesAndNewlines)
+                let rawVal = line[line.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines)
+                let val = rawVal.trimmingCharacters(in: frontmatterQuoteChars)
+                if key.caseInsensitiveCompare("scope") == .orderedSame
+                    && val.caseInsensitiveCompare("local") == .orderedSame {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     public static func stripLineFragment(_ ref: String) -> String {
