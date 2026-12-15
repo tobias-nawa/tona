@@ -91,6 +91,14 @@ func (a *archive) has(name string) bool {
 	return ok
 }
 
+func isHardArchiveErr(err error) bool {
+	return errors.Is(err, errBomb) || errors.Is(err, errPassword)
+}
+
+func exceedsInflation(got int64, comp uint64) bool {
+	return got > bombFloor && uint64(got) > max(comp, 1)*bombRatio
+}
+
 func (a *archive) read(name string) ([]byte, error) {
 	if a.partReads >= maxPartReads {
 		return nil, fmt.Errorf("%s: %w", name, errBomb)
@@ -103,38 +111,44 @@ func (a *archive) read(name string) ([]byte, error) {
 	if f.Flags&0x1 != 0 {
 		return nil, errPassword
 	}
-	rem := maxTotal - a.totalRead
-	if rem <= 0 {
+	if a.totalRead >= maxTotal {
 		return nil, fmt.Errorf("%s: %w", name, errBomb)
 	}
-	limit := min(int64(maxPart), rem)
+	return a.readFile(f, name)
+}
+
+func (a *archive) readFile(f *zip.File, name string) ([]byte, error) {
+	var got int64
+	defer func() {
+		if got < minPartReadCharge {
+			a.totalRead += minPartReadCharge - got
+		}
+	}()
 	rc, err := f.Open()
 	if err != nil {
 		return nil, err
 	}
 	defer rc.Close()
+	comp := min(f.CompressedSize64, a.archiveSize)
 	var buf bytes.Buffer
 	chunk := make([]byte, 32<<10)
-	var got int64
 	for {
 		n, rerr := rc.Read(chunk)
 		if n > 0 {
 			got += int64(n)
-			comp := min(f.CompressedSize64, a.archiveSize)
-			if got > limit || (got > bombFloor && uint64(got) > max(comp, 1)*bombRatio) {
+			a.totalRead += int64(n)
+			if got > maxPart || a.totalRead > maxTotal || exceedsInflation(got, comp) {
 				return nil, fmt.Errorf("%s: %w", name, errBomb)
 			}
 			buf.Write(chunk[:n])
 		}
 		if errors.Is(rerr, io.EOF) {
-			break
+			return buf.Bytes(), nil
 		}
 		if rerr != nil {
 			return nil, rerr
 		}
 	}
-	a.totalRead += max(got, minPartReadCharge)
-	return buf.Bytes(), nil
 }
 
 func resolveRel(basePart, target string) string {

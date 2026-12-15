@@ -55,6 +55,9 @@ func checkEPUBEncryption(a *archive) error {
 	}
 	enc, err := a.read("meta-inf/encryption.xml")
 	if err != nil {
+		if isHardArchiveErr(err) {
+			return err
+		}
 		return nil
 	}
 	low := bytes.ToLower(enc)
@@ -90,7 +93,7 @@ func collectEPUBChapters(a *archive, opfPath string, manifest map[string]string,
 		if txt == "" {
 			continue
 		}
-		if err := budget.Text(len(txt)); err != nil {
+		if err := budget.Page(txt); err != nil {
 			res.Truncated = true
 			break
 		}
@@ -103,9 +106,12 @@ func collectEPUBChapters(a *archive, opfPath string, manifest map[string]string,
 }
 
 func epubRootfile(a *archive) (string, error) {
+	if !a.has("meta-inf/container.xml") {
+		return "", errors.New("not an EPUB file: META-INF/container.xml is missing")
+	}
 	raw, err := a.read("meta-inf/container.xml")
 	if err != nil {
-		return "", errors.New("not an EPUB file: META-INF/container.xml is missing")
+		return "", err
 	}
 	x := newXMLStream(raw)
 	for {

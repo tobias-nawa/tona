@@ -60,8 +60,9 @@ func Parse(data []byte, deadline time.Time) (*doc.Result, error) {
 	}
 	defer C.tona_pdf_close(h)
 
-	count := int(C.tona_pdf_pages(h))
-	res := &doc.Result{Kind: "pdf", PageCount: count}
+	rawCount := max(0, int(C.tona_pdf_pages(h)))
+	limit := min(rawCount, doc.MaxPages)
+	res := &doc.Result{Kind: "pdf", PageCount: limit}
 	budget := &doc.Budget{}
 	wordExtractor := &wordState{
 		budget: budget,
@@ -72,17 +73,17 @@ func Parse(data []byte, deadline time.Time) (*doc.Result, error) {
 		budget: budget,
 		res:    res,
 	}
-	for i := 0; i < count; i++ {
+	for i := 0; i < limit; i++ {
 		if time.Now().After(deadline) {
 			res.Truncated = true
-			res.Warnings = append(res.Warnings, fmt.Sprintf("time limit reached after %d of %d pages", i, count))
+			res.Warnings = append(res.Warnings, fmt.Sprintf("time limit reached after %d of %d pages", i, rawCount))
 			break
 		}
 		text, clipped := pageText(h, i)
 		res.Truncated = res.Truncated || clipped
-		if err := budget.Text(len(text)); err != nil {
+		if err := budget.Page(text); err != nil {
 			res.Truncated = true
-			res.Warnings = append(res.Warnings, fmt.Sprintf("size limit reached after %d of %d pages", i, count))
+			res.Warnings = append(res.Warnings, fmt.Sprintf("size limit reached after %d of %d pages", i, rawCount))
 			break
 		}
 		w, ht := pageSize(h, i)
@@ -94,7 +95,11 @@ func Parse(data []byte, deadline time.Time) (*doc.Result, error) {
 		scans.attach(h, i, &page)
 		res.Pages = append(res.Pages, page)
 	}
-	if count == 0 {
+	if rawCount > doc.MaxPages && len(res.Pages) == doc.MaxPages {
+		res.Truncated = true
+		res.Warnings = append(res.Warnings, fmt.Sprintf("page limit reached after %d of %d pages", doc.MaxPages, rawCount))
+	}
+	if rawCount == 0 {
 		res.Warnings = append(res.Warnings, "the file has no pages")
 	}
 	return res, nil
