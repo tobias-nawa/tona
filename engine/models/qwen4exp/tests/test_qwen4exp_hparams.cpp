@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "models/model_registry.h"
 #include "models/qwen4exp/qwen4exp.h"
 #include "models/ref/ref.h"
 #include "testing/test_support.h"
@@ -20,9 +21,11 @@ struct HparamCfg {
     bool sections = false;
     uint64_t n_tensors = 0;
     uint32_t n_layer = 4;
+    uint32_t d = 8;
     const char* pre = nullptr;
     uint32_t full_attn_interval = 2;
     uint32_t dn_k_heads = 2;
+    uint32_t dn_v_heads = 4;
     uint32_t dn_conv = 4;
     uint32_t n_head_kv = 2;
     uint32_t head_dim = 4;
@@ -47,15 +50,15 @@ void write_keys(GgufWriter& w, const HparamCfg& c) {
     if (c.pre) w.kv_str("tokenizer.ggml.pre", c.pre);
     for (const auto& [k, v] :
          std::vector<std::pair<std::string, uint32_t>>{{"block_count", c.n_layer},
-                                                       {"embedding_length", 8},
+                                                       {"embedding_length", c.d},
                                                        {"hyper_connection.count", 2},
                                                        {"hyper_connection.low_rank", 2},
                                                        {"full_attention_interval", c.full_attn_interval},
                                                        {"ssm.group_count", c.dn_k_heads},
-                                                       {"ssm.time_step_rank", 4},
+                                                       {"ssm.time_step_rank", c.dn_v_heads},
                                                        {"ssm.state_size", 4},
                                                        {"ssm.conv_kernel", c.dn_conv},
-                                                       {"ssm.inner_size", 16},
+                                                       {"ssm.inner_size", c.dn_v_heads * 4},
                                                        {"attention.head_count", 4},
                                                        {"attention.head_count_kv", c.n_head_kv},
                                                        {"attention.key_length", c.head_dim},
@@ -68,7 +71,7 @@ void write_keys(GgufWriter& w, const HparamCfg& c) {
                                                        {"expert_used_count", c.n_expert_used},
                                                        {"expert_feed_forward_length", 4},
                                                        {"expert_shared_feed_forward_length", 4},
-                                                       {"embedding_length_per_layer_input", 2},
+                                                       {"embedding_length_per_layer_input", c.d / 4},
                                                        {"ple.ngram_size", c.ple_ngram},
                                                        {"ple.heads_per_ngram", c.ple_heads_per_ngram},
                                                        {"ple.conv_kernel", c.ple_conv},
@@ -99,73 +102,93 @@ void write_keys(GgufWriter& w, bool sections, uint64_t n_tensors = 0, uint32_t n
 struct TensorEntry {
     std::string name;
     std::vector<uint64_t> dims;
+    uint32_t type = 0;  // F32 by default
 };
 
-void add_layer_tensors(std::vector<TensorEntry>& ts, uint32_t l) {
+struct FusedCfg {
+    uint32_t d = 8;
+    uint32_t nv = 4;
+    uint32_t beta_alpha_type = 0;
+    const char* pre = nullptr;
+};
+
+void add_layer_tensors(std::vector<TensorEntry>& ts, uint32_t l, const FusedCfg& cfg) {
+    const uint64_t d = cfg.d, hc = 2 * d, nv = cfg.nv, vd = nv * 4;
     const std::string s = "blk." + std::to_string(l) + ".";
     for (const char* kind : {"attn", "ffn"}) {
-        ts.push_back({s + "hc_" + kind + "_norm.weight", {16}});
-        ts.push_back({s + "hc_" + kind + "_down_inject.weight", {16, 4}});
-        ts.push_back({s + "hc_" + kind + "_up.weight", {2, 16}});
+        ts.push_back({s + "hc_" + kind + "_norm.weight", {hc}});
+        ts.push_back({s + "hc_" + kind + "_down_inject.weight", {hc, 4}});
+        ts.push_back({s + "hc_" + kind + "_up.weight", {2, hc}});
     }
     if (l % 2 == 0) {
-        ts.push_back({s + "attn_qkv_gate.weight", {8, 48}});
-        ts.push_back({s + "ssm_beta_alpha.weight", {8, 8}});
-        ts.push_back({s + "ssm_conv1d.weight", {4, 32}});
-        ts.push_back({s + "ssm_dt.bias", {4}});
-        ts.push_back({s + "ssm_a", {4}});
+        ts.push_back({s + "attn_qkv_gate.weight", {d, 16 + 2 * vd}});
+        ts.push_back({s + "ssm_beta_alpha.weight", {d, 2 * nv}, cfg.beta_alpha_type});
+        ts.push_back({s + "ssm_conv1d.weight", {4, 16 + vd}});
+        ts.push_back({s + "ssm_dt.bias", {nv}});
+        ts.push_back({s + "ssm_a", {nv}});
         ts.push_back({s + "ssm_norm.weight", {4}});
-        ts.push_back({s + "ssm_out.weight", {16, 8}});
+        ts.push_back({s + "ssm_out.weight", {vd, d}});
     } else {
-        ts.push_back({s + "attn_q.weight", {8, 32}});
-        ts.push_back({s + "attn_k.weight", {8, 8}});
-        ts.push_back({s + "attn_v.weight", {8, 8}});
-        ts.push_back({s + "attn_output.weight", {16, 8}});
+        ts.push_back({s + "attn_q.weight", {d, 32}});
+        ts.push_back({s + "attn_k.weight", {d, 8}});
+        ts.push_back({s + "attn_v.weight", {d, 8}});
+        ts.push_back({s + "attn_output.weight", {16, d}});
         ts.push_back({s + "attn_q_norm.weight", {4}});
         ts.push_back({s + "attn_k_norm.weight", {4}});
-        ts.push_back({s + "indexer.q_proj.weight", {8, 512}});
-        ts.push_back({s + "indexer.k_proj.weight", {8, 128}});
+        ts.push_back({s + "indexer.q_proj.weight", {d, 512}});
+        ts.push_back({s + "indexer.k_proj.weight", {d, 128}});
         ts.push_back({s + "indexer.q_norm.weight", {128}});
         ts.push_back({s + "indexer.k_norm.weight", {128}});
     }
-    ts.push_back({s + "ffn_gate_inp.weight", {8, 4}});
-    ts.push_back({s + "ffn_gate_exps.weight", {8, 4, 4}});
-    ts.push_back({s + "ffn_up_exps.weight", {8, 4, 4}});
-    ts.push_back({s + "ffn_down_exps.weight", {4, 8, 4}});
-    ts.push_back({s + "ffn_gate_inp_shexp.weight", {8}});
-    ts.push_back({s + "ffn_gate_shexp.weight", {8, 4}});
-    ts.push_back({s + "ffn_up_shexp.weight", {8, 4}});
-    ts.push_back({s + "ffn_down_shexp.weight", {4, 8}});
+    ts.push_back({s + "ffn_gate_inp.weight", {d, 4}});
+    ts.push_back({s + "ffn_gate_exps.weight", {d, 4, 4}});
+    ts.push_back({s + "ffn_up_exps.weight", {d, 4, 4}});
+    ts.push_back({s + "ffn_down_exps.weight", {4, d, 4}});
+    ts.push_back({s + "ffn_gate_inp_shexp.weight", {d}});
+    ts.push_back({s + "ffn_gate_shexp.weight", {d, 4}});
+    ts.push_back({s + "ffn_up_shexp.weight", {d, 4}});
+    ts.push_back({s + "ffn_down_shexp.weight", {4, d}});
     if (l == 0) {
-        ts.push_back({s + "ple_key.weight", {8, 16}});
-        ts.push_back({s + "ple_value.weight", {8, 8}});
-        ts.push_back({s + "ple_conv1d.weight", {4, 16}});
-        ts.push_back({s + "ple_norm_key.weight", {16}});
-        ts.push_back({s + "ple_norm_query.weight", {16}});
-        ts.push_back({s + "ple_norm_conv.weight", {16}});
+        ts.push_back({s + "ple_key.weight", {d, hc}});
+        ts.push_back({s + "ple_value.weight", {d, d}});
+        ts.push_back({s + "ple_conv1d.weight", {4, hc}});
+        ts.push_back({s + "ple_norm_key.weight", {hc}});
+        ts.push_back({s + "ple_norm_query.weight", {hc}});
+        ts.push_back({s + "ple_norm_conv.weight", {hc}});
     }
 }
 
-void test_fused_tensors(const tona::test::TempDir& dir) {
-    std::vector<TensorEntry> ts = {{"token_embd.weight", {8, 16}},   {"output.weight", {8, 16}},
-                                   {"output_hc_norm.weight", {16}},  {"output_hc_down.weight", {16, 2}},
-                                   {"output_hc_up.weight", {2, 16}}, {"per_layer_token_embd.weight", {2, 40}}};
-    add_layer_tensors(ts, 0);
-    add_layer_tensors(ts, 1);
+std::string write_fused_gguf(const tona::test::TempDir& dir, const std::string& name, const FusedCfg& cfg) {
+    const uint64_t d = cfg.d, hc = 2 * d;
+    std::vector<TensorEntry> ts = {{"token_embd.weight", {d, 16}},   {"output.weight", {d, 16}},
+                                   {"output_hc_norm.weight", {hc}},  {"output_hc_down.weight", {hc, 2}},
+                                   {"output_hc_up.weight", {2, hc}}, {"per_layer_token_embd.weight", {d / 4, 40}}};
+    add_layer_tensors(ts, 0, cfg);
+    add_layer_tensors(ts, 1, cfg);
+    HparamCfg hc_cfg;
+    hc_cfg.sections = true, hc_cfg.n_tensors = ts.size(), hc_cfg.n_layer = 2;
+    hc_cfg.d = cfg.d, hc_cfg.dn_v_heads = cfg.nv, hc_cfg.pre = cfg.pre;
     GgufWriter w;
-    write_keys(w, true, ts.size(), 2);
+    write_keys(w, hc_cfg);
     uint64_t off = 0;
     for (const auto& t : ts) {
-        w.tensor(t.name, t.dims, 0, off);
+        const tona::GgmlTypeInfo* ti = tona::ggml_type_info(t.type);
+        w.tensor(t.name, t.dims, t.type, off);
         uint64_t elems = 1;
-        for (uint64_t d : t.dims) elems *= d;
-        off = (off + elems * 4 + 31) / 32 * 32;
+        for (uint64_t dim : t.dims) elems *= dim;
+        const uint64_t bytes = elems / ti->block_elems * ti->block_bytes;
+        off = (off + bytes + 31) / 32 * 32;
     }
     w.align();
     w.b.resize(w.b.size() + (size_t)off, 0);
-    const auto path = dir.path() / "fused.gguf";
+    const auto path = dir.path() / name;
     w.save(path);
-    const tona::Qwen4ExpModel m(tona::Gguf(path.string()));
+    return path.string();
+}
+
+void test_fused_tensors(const tona::test::TempDir& dir) {
+    const std::string path = write_fused_gguf(dir, "fused.gguf", {});
+    const tona::Qwen4ExpModel m(path);
     EXPECT(m.chat_family() == tona::ChatFamily::Qwen3Coder);
     const tona::Layer& dn = m.layers()[0];
     EXPECT(dn.gr_attn.down->dims == (std::vector<uint64_t>{16, 2}) &&
@@ -178,20 +201,8 @@ void test_fused_tensors(const tona::test::TempDir& dir) {
     const auto oracle = tona::ref::make_oracle(m);
     EXPECT(oracle->step(0).size() == 16);
 
-    GgufWriter wq;
-    write_keys(wq, true, ts.size(), 2, "qwen4");
-    uint64_t qoff = 0;
-    for (const auto& t : ts) {
-        wq.tensor(t.name, t.dims, 0, qoff);
-        uint64_t elems = 1;
-        for (uint64_t d : t.dims) elems *= d;
-        qoff = (qoff + elems * 4 + 31) / 32 * 32;
-    }
-    wq.align();
-    wq.b.resize(wq.b.size() + (size_t)qoff, 0);
-    const auto qpath = dir.path() / "fused_qwen4.gguf";
-    wq.save(qpath);
-    const tona::Qwen4ExpModel mq(tona::Gguf(qpath.string()));
+    const std::string qpath = write_fused_gguf(dir, "fused_qwen4.gguf", {.pre = "qwen4"});
+    const tona::Qwen4ExpModel mq(qpath);
     EXPECT(mq.chat_family() == tona::ChatFamily::Qwen4);
 }
 
@@ -369,6 +380,31 @@ void test_mtp_hparams(const tona::test::TempDir& dir) {
     EXPECT(throws_with([&] { tona::MtpHead(p_ok, h); }, "hc_attn_down_inject.weight"));
 }
 
+void test_tiled_row_split(const tona::test::TempDir& dir) {
+    constexpr uint32_t kTonaQ6KT = 1019;  // 8-row tile-interleaved Q6_K (docs/use/tona-types.md)
+    constexpr uint32_t kQ6K = 14;         // row-contiguous Q6_K
+
+    // Merged ssm_beta_alpha [256, 8] passes Gguf tile validation (8 % 8 == 0), but splits at ra=4, rb=4 mid-tile.
+    const std::string bad =
+        write_fused_gguf(dir, "tiled_misaligned.gguf", {.d = 256, .nv = 4, .beta_alpha_type = kTonaQ6KT});
+    EXPECT(throws_with([&] { (void)tona::load_model(bad); }, "8-row tile boundary"));
+
+    // 8-row-aligned split (ra=8, rb=8) of TONA_Q6_K_T loads cleanly and dequantizes without OOB reads.
+    const std::string ok_tiled =
+        write_fused_gguf(dir, "tiled_aligned.gguf", {.d = 256, .nv = 8, .beta_alpha_type = kTonaQ6KT});
+    const auto m = tona::load_model_as<tona::Qwen4ExpModel>(ok_tiled);
+    const tona::Layer& dn = m->layers()[0];
+    EXPECT(dn.beta->type == kTonaQ6KT && dn.alpha->type == kTonaQ6KT);
+    EXPECT(dn.beta->dims == (std::vector<uint64_t>{256, 8}) && dn.alpha->dims == (std::vector<uint64_t>{256, 8}));
+    EXPECT(dn.alpha->data == dn.beta->data + dn.beta->bytes);
+    EXPECT(tona::ref::make_oracle(*m)->step(0).size() == 16);
+
+    // Row-contiguous Q6_K allows non-multiple-of-8 splits (ra=4, rb=4).
+    const std::string ok_q6k = write_fused_gguf(dir, "q6k_split.gguf", {.d = 256, .nv = 4, .beta_alpha_type = kQ6K});
+    const auto mq = tona::load_model_as<tona::Qwen4ExpModel>(ok_q6k);
+    EXPECT(mq->layers()[0].beta->dims == (std::vector<uint64_t>{256, 4}));
+}
+
 }  // namespace
 
 int main() {
@@ -377,6 +413,7 @@ int main() {
         test_sections(dir);
         test_no_sections(dir);
         test_fused_tensors(dir);
+        test_tiled_row_split(dir);
         test_ple_ngram2_and_malformed_hparams(dir);
         test_structural_hparams(dir);
         test_mtp_hparams(dir);

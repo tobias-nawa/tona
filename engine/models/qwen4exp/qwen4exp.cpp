@@ -9,6 +9,7 @@
 #include <stdexcept>
 
 #include "base/env.h"
+#include "gguf/quant.h"
 #include "models/blocks.h"
 #include "models/qwen4exp/ple.h"
 #include "models/rope_yarn.h"
@@ -157,11 +158,18 @@ struct PairSpec {
     uint64_t in, ra, rb;
 };
 
+// TONA_Q6_K_T interleaves 8 rows per tile (docs/use/tona-types.md; engine/gguf/quant_tile.cpp).
+constexpr uint64_t kTileRows = 8;
+
 // Zero-copy row split of a merged 2D tensor [in, ra + rb] into [in, ra] and [in, rb], or separate tensors when present.
 std::pair<const TensorInfo*, const TensorInfo*> bind_pair(Binder& b, std::deque<TensorInfo>& slices,
                                                           const PairSpec& p) {
     if (b.gguf().find(p.a)) return {b.need(p.a, {p.in, p.ra}), b.need(p.b, {p.in, p.rb})};
     const TensorInfo* m = b.need(p.merged, {p.in, p.ra + p.rb});
+    // Non-row-contiguous tile formats interleave kTileRows rows; splitting mid-tile corrupts both halves and makes
+    // dequantize_rows read past the slice end.
+    b.check(row_contiguous(m->type) || (p.ra % kTileRows == 0 && p.rb % kTileRows == 0),
+            p.merged + ": tiled tensor cannot be row-split across an 8-row tile boundary");
     const uint64_t rb_bytes = m->bytes / (p.ra + p.rb);
     b.check(rb_bytes * (p.ra + p.rb) == m->bytes, p.merged + ": row size does not divide tensor bytes");
     TensorInfo ta = *m;
