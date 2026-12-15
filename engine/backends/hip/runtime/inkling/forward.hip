@@ -44,15 +44,8 @@ bool fast_moe_ready(const Inkling2Hparams& h, const Weights& w) {
 }
 
 void run_gemm_q1(const DevMat& m, const _Float16* xh, float* y, int t, hipStream_t st) {
-    const GemmQSeg seg{xh,
-                       static_cast<const uint8_t*>(m.w),
-                       y,
-                       t,
-                       (int32_t)m.rows,
-                       (int32_t)m.in,
-                       (int32_t)m.in,
-                       (int32_t)m.rows,
-                       type_row_bytes(m.type, m.in)};
+    const auto r = (int32_t)m.rows, k = (int32_t)m.in;
+    const GemmQSeg seg{xh, static_cast<const uint8_t*>(m.w), y, t, r, k, k, r, type_row_bytes(m.type, m.in)};
     gemm_q(m.type, &seg, 1, st);
 }
 
@@ -100,10 +93,12 @@ void Forward::alloc_buffers() {
         alloc(((size_t)kVerify * ((d + 31) / 32) * sizeof(tona::gpu::Q8Meta) + 3) / 4));
     xq2_ = reinterpret_cast<int8_t*>(alloc((pairs * ff + 3) / 4));
     xm2_ = reinterpret_cast<tona::gpu::Q8Meta*>(alloc((pairs * ((ff + 31) / 32) * sizeof(tona::gpu::Q8Meta) + 3) / 4));
+    const size_t qa_qw = ((size_t)kVerify * qa_in + 3) / 4;
+    const size_t qa_mw = ((size_t)kVerify * ((qa_in + 31) / 32) * sizeof(tona::gpu::Q8Meta) + 3) / 4;
     for (int k = 0; k < 4; k++)
-        qa_q_[k] = reinterpret_cast<int8_t*>(alloc(((size_t)kVerify * qa_in + 3) / 4)),
-        qa_m_[k] = reinterpret_cast<tona::gpu::Q8Meta*>(
-            alloc(((size_t)kVerify * ((qa_in + 31) / 32) * sizeof(tona::gpu::Q8Meta) + 3) / 4));
+        qa_q_[k] = reinterpret_cast<int8_t*>(alloc(qa_qw)),
+        qa_m_[k] = reinterpret_cast<tona::gpu::Q8Meta*>(alloc(qa_mw));
+    mm_q_ = reinterpret_cast<int8_t*>(alloc(qa_qw)), mm_m_ = reinterpret_cast<tona::gpu::Q8Meta*>(alloc(qa_mw));
     gemm_scratch_ = alloc((size_t)kSplitK * T * 128);
     attn_splits_ = hip_inkling_attn_splits(hip_mp_count());
     attn_scratch_ = alloc((size_t)kVerify * h_.n_head * attn_splits_ * (h_.head_dim + 2));
@@ -240,7 +235,7 @@ void Forward::draft(int m, int32_t last_tok, const float* anchor_emb, int nb, st
 
 // Matvec of the decode path (one token); formats without standalone float matvec go through the GEMM at width 1
 void Forward::mv(const DevMat& m, const float* x, float* y) {
-    if ((m.type == 0 || m.type == 30) && !quantize_q8_len_supported(m.in)) {
+    if (inkling_small_gemm_type_ok(m.type) && !quantize_q8_len_supported(m.in)) {
         small_gemm({m.w, m.type, x, y, (int)m.in, (int)m.rows, 1, (int)m.in, (int)m.rows, nullptr}, st_);
         return;
     }
@@ -285,15 +280,15 @@ void Forward::ensure_x8(const float* x, int rows, int in) {
 
 void Forward::mm(const DevMat& m, const float* x, float* y) {
     if (T_ == 1) return mv(m, x, y);
-    if ((m.type == 0 || m.type == 30) && (T_ < 32 || m.in % 32 != 0 || m.rows < 64)) {
+    if (inkling_small_gemm_type_ok(m.type) && (T_ < 32 || !quantize_q8_len_supported(m.in) || m.rows < 64)) {
         small_gemm({m.w, m.type, x, y, (int)m.in, (int)m.rows, T_, (int)m.in, (int)m.rows,
                     m.rows <= 128 ? gemm_scratch_ : nullptr},
                    st_);
         return;
     }
-    if (fast_ && can_q8_batch(m, T_, (int64_t)h_.n_head * h_.head_dim)) {
-        quantize_q8(x, (int64_t)T_ * m.in, {qa_q_[0], qa_m_[0]}, st_);
-        matvec_q8_batch({m.type, m.in, m.rows, m.w, qa_q_[0], qa_m_[0], y, T_}, st_);
+    if (fast_ && can_q8_batch(m, T_, std::max<int64_t>((int64_t)h_.d, (int64_t)h_.n_head * h_.head_dim))) {
+        quantize_q8(x, (int64_t)T_ * m.in, {mm_q_, mm_m_}, st_);
+        matvec_q8_batch({m.type, m.in, m.rows, m.w, mm_q_, mm_m_, y, T_}, st_);
         return;
     }
     if (T_ >= 64 && m.w8 && (m.in % 64) == 0) {

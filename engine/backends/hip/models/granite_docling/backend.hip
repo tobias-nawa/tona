@@ -56,8 +56,8 @@ public:
             fw_->set_pos(static_cast<int64_t>(tokens_.size()));
             pending_.clear();
         }
-        pending_.assign(tokens, tokens + nb);
         fw_->run(tokens, nb, nb, logits_.data());
+        pending_.assign(tokens, tokens + nb);
         stats_.launches += nb;
         return logits_.data();
     }
@@ -112,6 +112,7 @@ public:
     const std::vector<int32_t>& tokens() const override { return tokens_; }
 
     void save_state() override {
+        if (!pending_.empty()) throw std::logic_error("HIP granite_docling: save_state with uncommitted pass");
         has_saved_ = true;
         snap_tokens_ = tokens_;
     }

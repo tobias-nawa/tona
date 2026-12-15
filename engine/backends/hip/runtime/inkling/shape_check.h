@@ -77,6 +77,16 @@ inline void check_forward_shapes(const Inkling2Hparams& h) {
     check_forward_moe_loop_dims(h);
 }
 
+// Float types supported by inkling::small_gemm at arbitrary positive row lengths (F32=0, F16=1, BF16=30).
+inline constexpr bool inkling_small_gemm_type_ok(uint32_t type) { return type == 0 || type == 1 || type == 30; }
+
+// Whether a matrix of (type, in) is supported by Forward::mv and Forward::mm without throwing on row alignment:
+// F32/F16/BF16 use small_gemm for any positive row length; quantized types require a positive multiple of 32.
+inline constexpr bool inkling_mat_aligned(uint32_t type, int64_t in) {
+    if (in <= 0) return false;
+    return inkling_small_gemm_type_ok(type) || quantize_q8_len_supported(in);
+}
+
 // Fast decode/verify MoE path (moe_fast) requires 32-aligned d and expert_ff for Q8 quantization and
 // expert_mv/expert_mv_uniq-supported tensor types on every layer.
 inline bool inkling_fast_moe_supported(int64_t d, int64_t expert_ff, const std::vector<uint32_t>& gate_up_types,

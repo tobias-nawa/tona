@@ -199,6 +199,7 @@ PfDims NemotronHPrefill::dims(const ModelBase& m, size_t n_feat_layers) const {
     PfDims D{};
     D.d = (int)h.d, D.ff = (int)sh.expert_ff, D.sff = (int)h.shexp_ff, D.ne = (int)sh.n_expert_used;
     D.max_e = expert_cap(h.n_expert_max);
+    D.lat = (int)h.latent;
     D.hcd = D.d;
     D.nh = (int)h.n_head, D.hd = (int)h.head_dim;
     for (const NemotronLayer& L : bolt.layers())

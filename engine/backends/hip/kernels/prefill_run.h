@@ -58,6 +58,7 @@ struct PfBufs {
 struct PfDims {
     int d, ff, sff, ne;
     int max_e;    // size class of the experts per layer (expert_cap)
+    int lat;      // latent MoE width (nemotron_h; 0 for non-latent architectures)
     int64_t hcd;  // floats of the residual per token (the Coder: n_hc streams of d)
     int kd, vd, ch, nk, nv;
     int nh, nkv, hd, idim, ih, blk, topk;

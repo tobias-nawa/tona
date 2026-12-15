@@ -30,8 +30,8 @@ inline bool nemotron_h_latent_layer_ok(const NemotronLatentLayer& L) {
 inline bool nemotron_h_latent_shapes_ok(uint32_t d, uint32_t latent, uint32_t shexp_ff,
                                         const std::vector<NemotronLatentLayer>& moe_layers, uint32_t max_experts) {
     if (d == 0 || (d % 128) != 0) return false;
-    const uint32_t lat = latent ? latent : d;
-    if ((lat % 128) != 0 || max_experts > static_cast<uint32_t>(MEGA_MAX_EXPERTS_WIDE)) return false;
+    if (latent == 0 || (latent % 128) != 0) return false;
+    if (max_experts > static_cast<uint32_t>(MEGA_MAX_EXPERTS_WIDE)) return false;
     if (!moe_layers.empty() && (shexp_ff == 0 || (shexp_ff % 32) != 0)) return false;
     for (const NemotronLatentLayer& L : moe_layers) {
         if (!nemotron_h_latent_layer_ok(L)) return false;

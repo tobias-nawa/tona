@@ -38,12 +38,19 @@ inline constexpr bool matvec_q8_batch_supported(uint32_t type) {
     return false;
 }
 
-// Exact switch cases implemented by standalone float gpu::matvec (matvec.hip launch_float).
+// Exact switch cases implemented by standalone float gpu::matvec (matvec.hip launch_float) and megakernel
+// dispatch_float (matvec_phase.h).
 inline constexpr bool matvec_float_supported(uint32_t type) {
     constexpr uint32_t kTypes[] = {0, 1, 8, 12, 13, 14, 18, 20, 21, 22, 23, 30, 42};
     for (uint32_t t : kTypes)
         if (t == type) return true;
     return false;
+}
+
+// Whether a megakernel matvec task of `type` has an active loop on the chosen path (`q8` = int8 x enabled and bound).
+// Types outside dispatch_float ({16, 17, 19, 29, 40, 1019} and any unknown type) require q8 to avoid silent no-ops.
+inline constexpr bool mega_matvec_path_supported(uint32_t type, bool q8) {
+    return q8 ? matvec_q8_mega_supported(type) : matvec_float_supported(type);
 }
 
 }  // namespace tona::gpu

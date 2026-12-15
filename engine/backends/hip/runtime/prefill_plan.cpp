@@ -56,22 +56,23 @@ DnBufs carve_dn(Carve& p, const PfDims& D, int C) {
 }
 
 MoeBufs carve_moe(Carve& p, const PfDims& D, int C) {
+    const MoeCarveElems e = moe_carve_elems({D.d, D.ff, D.sff, D.ne, D.max_e, D.lat}, C);
     MoeBufs b;
-    b.rl = p.take<float>((size_t)C * D.max_e);
-    b.sel = p.take<int32_t>((size_t)C * D.ne);
-    b.sw = p.take<float>((size_t)C * D.ne);
-    b.rowmap = p.take<int32_t>((size_t)C * D.ne);
+    b.rl = p.take<float>(e.rl);
+    b.sel = p.take<int32_t>(e.sel);
+    b.sw = p.take<float>(e.sw);
+    b.rowmap = p.take<int32_t>(e.rowmap);
     b.cnt_d = p.take<int32_t>(route_count_words(D.max_e));  // counts, offsets, fill level: see prefill_check.h
-    b.xg = p.take<_Float16>((size_t)C * D.ne * D.d);
-    b.G = p.take<float>((size_t)C * D.ne * D.ff);
-    b.U = p.take<float>((size_t)C * D.ne * D.ff);
-    b.A16 = p.take<_Float16>((size_t)C * D.ne * D.ff);
-    b.O = p.take<float>((size_t)C * D.ne * D.d);
-    b.sg = p.take<float>((size_t)C * D.sff);
-    b.su = p.take<float>((size_t)C * D.sff);
-    b.sa16 = p.take<_Float16>((size_t)C * D.sff);
-    b.sho = p.take<float>((size_t)C * D.d);
-    b.shi = p.take<float>(C);
+    b.xg = p.take<_Float16>(e.xg);
+    b.G = p.take<float>(e.G);
+    b.U = p.take<float>(e.U);
+    b.A16 = p.take<_Float16>(e.A16);
+    b.O = p.take<float>(e.O);
+    b.sg = p.take<float>(e.sg);
+    b.su = p.take<float>(e.su);
+    b.sa16 = p.take<_Float16>(e.sa16);
+    b.sho = p.take<float>(e.sho);
+    b.shi = p.take<float>(e.shi);
     return b;
 }
 

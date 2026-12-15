@@ -59,6 +59,28 @@ void test_mega_and_float_types() {
     for (uint32_t t : {16u, 17u, 19u, 29u, 40u, 1019u}) EXPECT(!matvec_float_supported(t));
 }
 
+void test_mega_path_guard() {
+    using tona::gpu::matvec_float_supported;
+    using tona::gpu::matvec_q8_mega_supported;
+    using tona::gpu::mega_matvec_path_supported;
+
+    // Without q8 (int8_ off or no Q8Vec), types without dispatch_float loops must be rejected instead of no-oping.
+    for (uint32_t t : {16u, 17u, 19u, 29u, 40u, 1019u}) {
+        EXPECT(mega_matvec_path_supported(t, true));
+        EXPECT(!mega_matvec_path_supported(t, false));
+    }
+    // Float-only types work when q8 is false and are not Q8 types.
+    for (uint32_t t : {0u, 1u, 30u}) {
+        EXPECT(mega_matvec_path_supported(t, false));
+        EXPECT(!mega_matvec_path_supported(t, true));
+    }
+    // Exact parity across all probed type IDs.
+    for (uint32_t t : probe_types()) {
+        EXPECT(mega_matvec_path_supported(t, true) == matvec_q8_mega_supported(t));
+        EXPECT(mega_matvec_path_supported(t, false) == matvec_float_supported(t));
+    }
+}
+
 void test_quantize_q8_len() {
     using tona::gpu::quantize_q8_len_supported;
     for (int64_t n : {-64, -32, -1, 0, 1, 16, 31, 33, 48, 63, 100, 2300}) EXPECT(!quantize_q8_len_supported(n));
@@ -72,6 +94,7 @@ int main() {
         test_direct_q8_types();
         test_batch_q8_types();
         test_mega_and_float_types();
+        test_mega_path_guard();
         test_quantize_q8_len();
     });
 }
