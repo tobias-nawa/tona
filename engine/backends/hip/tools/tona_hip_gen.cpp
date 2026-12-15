@@ -145,6 +145,9 @@ void Session::reset_for_next_prompt() const {
 int argmax(const std::vector<float>& v) { return argmax(v.data(), v.size()); }
 
 double neg_log_prob(const float* g, size_t n, int32_t next) {
+    // Targets come from prompt and teacher files; an id outside the vocabulary would read past the logits row.
+    if (next < 0 || static_cast<size_t>(next) >= n)
+        throw std::out_of_range("neg_log_prob: token outside the vocabulary");
     const float mx = *std::max_element(g, g + n);
     double z = 0;
     for (size_t i = 0; i < n; i++) z += std::exp((double)(g[i] - mx));
