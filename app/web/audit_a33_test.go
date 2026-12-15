@@ -15,7 +15,7 @@ func TestAuditA33PairedControlsAndErrorPaths(t *testing.T) {
 		{file: "js/documents-versions.js", snippets: []string{`canDrop: () => Boolean(this.doc) && !isPaired()`}},
 		{file: "js/web-approval.js", snippets: []string{`btn.dataset.desktopOnly = "";`}},
 		{file: "js/chat.js", snippets: []string{`this.notice(t("chat.model_missing_paired"))`}},
-		{file: "js/canvas.js", snippets: []string{`reloadOnConflict(() => api.updateChart(`, `if (fresh) this.editing = fresh;`}},
+		{file: "js/canvas.js", snippets: []string{`reloadOnConflict(() => api.updateChart(`, `this.editing = this.widgets.find((x) => x.id === this.editing?.id) || this.editing;`}},
 		{file: "js/scheduled-edit.js", snippets: []string{`this.showError(err?.message`, `$("sched-edit-save").disabled = !this.whenOk;`}},
 		{file: "js/documents.js", snippets: []string{"out.failures.push("}},
 		{file: "js/backup.js", snippets: []string{`backupErrorText(err, "backup.err_create")`, `lastBackupText(cfg, when)`}},
