@@ -320,9 +320,7 @@ __device__ __noinline__ void op_dattn_split(const MegaOp& op, const Ctx& c) {
                 }
             }
         }
-        __builtin_amdgcn_fence(__ATOMIC_RELEASE, "wavefront");
-        __builtin_amdgcn_wave_barrier();
-        __builtin_amdgcn_fence(__ATOMIC_ACQUIRE, "wavefront");
+        wave_lds_barrier();
         float4 acc = make_float4(0, 0, 0, 0);
         float sum = 0;
 #pragma unroll 4
@@ -336,7 +334,7 @@ __device__ __noinline__ void op_dattn_split(const MegaOp& op, const Ctx& c) {
         float* dst = part + (((int64_t)b * nh + h) * ATT_SPL + s) * (hd + 2);
         reinterpret_cast<float4*>(dst)[l] = acc;
         if (l == 0) dst[hd] = mx, dst[hd + 1] = sum;
-        __builtin_amdgcn_wave_barrier();
+        wave_lds_barrier();  // reuse sw only after all lanes have read it
     }
 }
 

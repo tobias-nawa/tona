@@ -7,8 +7,25 @@
 
 #include "backends/cuda/kernels/ik_attn_tc.h"
 #include "backends/cuda/models/inkling2/ik_impl.h"
+#include "backends/cuda/models/inkling2/ik_shape_check.h"
 
 namespace tona::cuda {
+
+namespace {
+
+bool tensor_needs_q8_fallback(const TensorInfo* t, int k) {
+    return t && t->type != 0 && t->type != 1 && t->type != 30 && !ik_gemm_shape_ok(k, (int)t->dims[1]);
+}
+
+bool attn_in_needs_q8(const Inkling2Layer& L, int d) {
+    const TensorInfo* ts[] = {
+        L.q, L.k, L.v, L.gate, L.rel, L.sink, L.local ? nullptr : L.k_conv_proj, L.local ? nullptr : L.v_conv_proj};
+    for (const TensorInfo* t : ts)
+        if (tensor_needs_q8_fallback(t, d)) return true;
+    return false;
+}
+
+}  // namespace
 
 void IkForward::Impl::begin_visit(const Inkling2Visit& v) {
     const size_t d = nt * h.d;  // all vectors of the pass: [token][d]
@@ -107,8 +124,8 @@ void IkForward::Impl::attention_core(const Inkling2Visit& v, float* in[3]) {
     IkSlot& S = slots[v.slot];
     const int nh = (int)h.n_head, nkv = (int)h.n_head_kv, hd = (int)h.head_dim, rel = (int)h.rel, kvn = nkv * hd;
     const bool shared = in[1] == in[0];
-    // Wide passes fused F16 conversion into attention_inputs; narrow passes run parallel 72-SM Q8 quantize here
-    if (!wide_pass) quantize_q8(qx_in, in[0], (int)h.d, (shared ? 1 : 3) * nt);
+    // Wide passes fused F16 conversion into attention_inputs; narrow passes (or wide non-GEMM shapes) quantize Q8 here
+    if (!wide_pass || attn_in_needs_q8(L, (int)h.d)) quantize_q8(qx_in, in[0], (int)h.d, (shared ? 1 : 3) * nt);
     const int vi[3] = {0, shared ? 0 : 1, shared ? 0 : 2};
     const size_t T = (size_t)nt, conv_dyn = (size_t)h.conv * h.n_head_kv;
     float *q = sc("q", T * nh * hd), *r = sc("r", T * nh * rel), *kp = sc("kp", T * kvn), *vp = sc("vp", T * kvn);
@@ -204,7 +221,10 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
         launch_ik_attention(a, st);
     prof.mark(kKindAttn);
     prof.mark(kPartAttn);
-    if (wide_pass) to_half(qx_o, o, T * nh * hd);
+    if (wide_pass) {
+        to_half(qx_o, o, T * nh * hd);
+        if (tensor_needs_q8_fallback(L.o, nh * hd)) quantize_q8(qx_o, o, nh * hd, nt);
+    }
     float* proj = sc("oproj", T * h.d);
     mv(*L.o, qx_o, 0, o, proj);
     IkConvArgs ca = conv_args(S.hist_o, proj, w32(*L.post_conv), out, nullptr, (int)h.d);
@@ -217,8 +237,8 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
 void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, float* out) {
     const int d = (int)h.d, ff = (int)h.expert_ff, nu = (int)h.n_used, nw = nt * nu;  // nw: (token, expert) pairs
     const MoeWeights& w = L.moe;
-    // Wide passes fused F16 conversion into run_visit; narrow passes run parallel 72-SM Q8 quantize here
-    if (!wide_pass) quantize_q8(qx_y, y, d, nt);
+    // Wide passes fused F16 conversion into run_visit; narrow passes (or wide non-GEMM shapes) quantize Q8 here
+    if (!wide_pass || !ik_gemm_shape_ok(d, 2 * ff)) quantize_q8(qx_y, y, d, nt);
     prof.mark(kPartQuantY);
     int* ids = reinterpret_cast<int*>(sc("ids", (size_t)nw));
     float* wts = sc("wts", (size_t)nw);
@@ -239,13 +259,14 @@ void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, floa
                     row_part(st), st, wide_pass);
     prof.mark(kPartRoute);
     kern::MatvecArgs a{};
-    a.xq = qx_y.xq.as<int8_t>(), a.meta = qx_y.meta.as<kern::Q8Meta>(), a.exp_ids = ids, a.n_used = nu, a.n_work = nw;
+    a.xq = qx_y.xq.as<int8_t>(), a.meta = qx_y.meta.as<kern::Q8Meta>(), a.xf = y, a.exp_ids = ids, a.n_used = nu,
+    a.n_work = nw;
     a.nb = 1, a.x_div = nu, a.k = d, a.out_rows = 2 * ff;
     a.exp_ptrs = exp_ptrs(layer, *w.gate_exps);
     a.w = a.exp_ptrs ? nullptr : raw(*w.gate_exps).as<uint8_t>();
     a.y = sc("gu", (size_t)nw * 2 * ff);
     a.row_bytes = type_row_bytes(w.gate_exps->type, d), a.exp_bytes = a.row_bytes * 2 * ff;
-    if (wide_pass) group_experts(ids, nw);
+    if (wide_pass && (ik_gemm_shape_ok(d, 2 * ff) || ik_gemm_shape_ok(ff, d))) group_experts(ids, nw);
     launch_experts(w.gate_exps->type, a, qx_y.xh.bytes() ? qx_y.xh.as<__half>() : nullptr);
     prof.mark(kKindMv);
     qx_act.ensure((size_t)nw * ff);

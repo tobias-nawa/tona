@@ -18,6 +18,7 @@ constexpr uint32_t kIkShapeMaxStates = 9;     // ik_mix.h kIkMaxStates (n_blocks
 constexpr uint32_t kIkShapeMaxRel = 32;       // ik_attn.h __shared__ float rsh[32]
 constexpr uint32_t kIkShapeMaxExperts = 128;  // ik_moe.h kIkMaxExperts
 constexpr uint32_t kIkShapeMaxUsed = 8;       // ik_moe.h kIkMaxUsed
+constexpr int kIkGemmShapeBk = 64;            // ik_gemm.h kIkGemmBk (64-column K chunks)
 constexpr int kIkDsparkRingPad = 16;          // L.ring = L.swa + 16 in IkDrafter::load_layers (2 * BMAX headroom)
 constexpr uint64_t kIkDsparkMaxSwa = static_cast<uint64_t>(std::numeric_limits<int32_t>::max() - kIkDsparkRingPad);
 
@@ -51,6 +52,11 @@ inline void ik_check_moe_loop_dims(const Inkling2Hparams& h) {
 inline void ik_check_shapes(const Inkling2Hparams& h) {
     ik_check_attn_dims(h);
     ik_check_moe_loop_dims(h);
+}
+
+// Fused ik_gemm kernels step K in 64-element chunks (kIkGemmBk) and require even out_rows.
+inline bool ik_gemm_shape_ok(int k, int out_rows) {
+    return k > 0 && (k % kIkGemmShapeBk) == 0 && out_rows > 0 && (out_rows % 2) == 0;
 }
 
 // Validate DSpark sliding_window from GGUF uint64 before narrowing to int and computing L.ring = L.swa + 16.

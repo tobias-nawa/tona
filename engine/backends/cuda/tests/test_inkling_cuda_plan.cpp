@@ -372,6 +372,23 @@ void test_ik_dspark_swa_bounds() {
            "DSpark SWA rejects 0 when SWA pattern is enabled");
 }
 
+void test_ik_gemm_shape_ok() {
+    using tona::cuda::ik_gemm_shape_ok;
+    expect(ik_gemm_shape_ok(64, 2), "ik_gemm accepts k=64, out_rows=2");
+    expect(ik_gemm_shape_ok(128, 64), "ik_gemm accepts k=128, out_rows=64");
+    expect(ik_gemm_shape_ok(2304, 1152), "ik_gemm accepts stock Inkling-2 dims");
+
+    expect(!ik_gemm_shape_ok(0, 64), "ik_gemm rejects k=0");
+    expect(!ik_gemm_shape_ok(-64, 64), "ik_gemm rejects negative k");
+    expect(!ik_gemm_shape_ok(32, 64), "ik_gemm rejects k=32 (not multiple of 64)");
+    expect(!ik_gemm_shape_ok(96, 64), "ik_gemm rejects k=96 (not multiple of 64)");
+    expect(!ik_gemm_shape_ok(64, 0), "ik_gemm rejects out_rows=0");
+    expect(!ik_gemm_shape_ok(64, -2), "ik_gemm rejects negative out_rows");
+    expect(!ik_gemm_shape_ok(64, 1), "ik_gemm rejects odd out_rows=1");
+    expect(!ik_gemm_shape_ok(128, 63), "ik_gemm rejects odd out_rows=63");
+    expect(!ik_gemm_shape_ok(32, 1), "ik_gemm rejects k=32 and odd out_rows");
+}
+
 }  // namespace
 
 int main() {
@@ -388,6 +405,7 @@ int main() {
         test_ik_tc_attention_shape_guard();
         test_ik_dspark_swa_and_pattern();
         test_ik_dspark_swa_bounds();
+        test_ik_gemm_shape_ok();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "test_inkling_cuda_plan: unexpected exception: %s\n", e.what());
         return 1;
