@@ -38,21 +38,66 @@ func (s *api) notesRoutes(r RouteRegistrar) {
 	r.Handle("POST /api/notes/attach-source", s.noteAttachSource)
 }
 
-func (s *api) noteTree(w http.ResponseWriter, _ *http.Request) {
+func (s *api) noteTree(w http.ResponseWriter, r *http.Request) {
 	tree, err := s.cfg.Notes.Tree()
 	if err != nil {
 		noteError(w, err)
 		return
 	}
+	if isPairedDeviceRequest(r) {
+		tree = s.filterSharedNoteTree(tree)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"tree": tree, "skipped": s.cfg.Notes.SkippedNames()})
+}
+
+func (s *api) filterSharedNoteTree(nodes []notes.Node) []notes.Node {
+	out := make([]notes.Node, 0, len(nodes))
+	for _, n := range nodes {
+		if n.Scope == notes.ScopeLocal || s.cfg.Notes.IsLocal(n.Path) {
+			continue
+		}
+		n.Children = s.filterSharedNoteTree(n.Children)
+		out = append(out, n)
+	}
+	return out
 }
 
 func (s *api) noteGet(w http.ResponseWriter, r *http.Request) {
 	pg, err := s.cfg.Notes.Page(r.URL.Query().Get("path"))
 	if err == nil {
+		if isPairedDeviceRequest(r) {
+			if pg.Scope == notes.ScopeLocal || s.cfg.Notes.IsLocal(pg.Path) {
+				noteError(w, notes.ErrNotFound)
+				return
+			}
+			pg = s.redactPairedNotePage(pg)
+		}
 		s.attachNoteSyncRev(&pg)
 	}
 	reply(w, http.StatusOK, pg, err)
+}
+
+func (s *api) redactPairedNotePage(pg notes.Page) notes.Page {
+	if len(pg.Backlinks) > 0 {
+		shared := make([]notes.Ref, 0, len(pg.Backlinks))
+		for _, b := range pg.Backlinks {
+			if !s.cfg.Notes.IsLocal(b.Path) {
+				shared = append(shared, b)
+			}
+		}
+		pg.Backlinks = shared
+	}
+	if len(pg.Links) > 0 {
+		links := make([]notes.LinkInfo, len(pg.Links))
+		copy(links, pg.Links)
+		for i := range links {
+			if links[i].Path != "" && s.cfg.Notes.IsLocal(links[i].Path) {
+				links[i].Exists = false
+			}
+		}
+		pg.Links = links
+	}
+	return pg
 }
 
 func (s *api) noteCreate(w http.ResponseWriter, r *http.Request) {
@@ -148,14 +193,33 @@ func (s *api) noteDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) noteVersions(w http.ResponseWriter, r *http.Request) {
-	vs, err := s.cfg.Notes.Versions(r.URL.Query().Get("path"))
+	path := r.URL.Query().Get("path")
+	if isPairedDeviceRequest(r) && s.cfg.Notes.IsLocal(path) {
+		noteError(w, notes.ErrNotFound)
+		return
+	}
+	vs, err := s.cfg.Notes.Versions(path)
 	reply(w, http.StatusOK, map[string]any{"versions": vs}, err)
 }
 
 func (s *api) noteVersion(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	text, err := s.cfg.Notes.Version(q.Get("path"), q.Get("id"))
-	reply(w, http.StatusOK, map[string]string{"text": text}, err)
+	path := q.Get("path")
+	text, err := s.cfg.Notes.Version(path, q.Get("id"))
+	if err != nil {
+		noteError(w, err)
+		return
+	}
+	isLocal := s.cfg.Notes.IsLocal(path) || notes.HasLocalFrontmatter(text)
+	if isLocal && isPairedDeviceRequest(r) {
+		noteError(w, notes.ErrNotFound)
+		return
+	}
+	scope := notes.ScopeShared
+	if isLocal {
+		scope = notes.ScopeLocal
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"text": text, "scope": scope})
 }
 
 func (s *api) noteRestore(w http.ResponseWriter, r *http.Request) {

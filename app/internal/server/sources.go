@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/extract"
@@ -56,11 +57,17 @@ func (s *api) sourceList(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid", "Unknown kind.")
 		return
 	}
+	visibleTo := q.Get("owner")
+	sharedOnly := q.Get("shared") == "1"
+	if isPairedDeviceRequest(r) {
+		visibleTo = ""
+		sharedOnly = true
+	}
 	list, err := s.cfg.Sources.List(sources.Filter{
 		Query:      q.Get("q"),
 		Kind:       kind,
-		VisibleTo:  q.Get("owner"),
-		SharedOnly: q.Get("shared") == "1",
+		VisibleTo:  visibleTo,
+		SharedOnly: sharedOnly,
 	})
 	if err != nil {
 		sourceError(w, err)
@@ -80,9 +87,28 @@ func (s *api) sourceUpload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnsupportedMediaType, "bad_request", "Send the file as application/octet-stream.")
 		return
 	}
+	q := r.URL.Query()
+	scope, err := sources.NormalizeScope(q.Get("scope"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid", "Scope must be shared or local.")
+		return
+	}
+	scopeOwner := strings.TrimSpace(q.Get("scope_owner"))
+	if scope == sources.ScopeLocal && scopeOwner == "" {
+		writeError(w, http.StatusBadRequest, "invalid", "Local sources require a scope_owner.")
+		return
+	}
 	defer httpx.WithReadDeadline(w, 5*time.Minute)()
 	body := http.MaxBytesReader(w, r.Body, sources.MaxFileBytes+1)
-	src, err := s.cfg.Sources.AddContext(r.Context(), r.URL.Query().Get("name"), sources.Uploaded, "Uploaded from this PC", body)
+	var src sources.Source
+	if scope == sources.ScopeLocal {
+		src, err = s.cfg.Sources.AddScopedContext(r.Context(), sources.AddOptions{
+			Name: q.Get("name"), Kind: sources.Uploaded, Origin: "Uploaded from this PC",
+			Scope: scope, ScopeOwner: scopeOwner,
+		}, body)
+	} else {
+		src, err = s.cfg.Sources.AddContext(r.Context(), q.Get("name"), sources.Uploaded, "Uploaded from this PC", body)
+	}
 	if httpx.IsBodyTooLarge(err) {
 		err = sources.ErrTooLarge
 	}
@@ -95,7 +121,10 @@ func (s *api) sourceUpload(w http.ResponseWriter, r *http.Request) {
 
 func (s *api) sourceGet(w http.ResponseWriter, r *http.Request) {
 	src, err := s.cfg.Sources.Get(r.PathValue("id"))
-	if err != nil {
+	if err != nil || (isPairedDeviceRequest(r) && src.IsLocal()) {
+		if err == nil {
+			err = sources.ErrNotFound
+		}
 		sourceError(w, err)
 		return
 	}
@@ -103,7 +132,17 @@ func (s *api) sourceGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) sourceText(w http.ResponseWriter, r *http.Request) {
-	text, err := s.cfg.Sources.Text(r.PathValue("id"))
+	id := r.PathValue("id")
+	if isPairedDeviceRequest(r) {
+		if src, err := s.cfg.Sources.Get(id); err != nil || src.IsLocal() {
+			if err == nil {
+				err = sources.ErrNotFound
+			}
+			sourceError(w, err)
+			return
+		}
+	}
+	text, err := s.cfg.Sources.Text(id)
 	if err != nil {
 		sourceError(w, err)
 		return
@@ -120,6 +159,10 @@ func (s *api) sourceOriginal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
+	if isPairedDeviceRequest(r) && src.IsLocal() {
+		sourceError(w, sources.ErrNotFound)
+		return
+	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": asciiName(src.Name)}))
 	w.Header().Set("Content-Length", strconv.FormatInt(src.Size, 10))

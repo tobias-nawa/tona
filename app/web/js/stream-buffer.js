@@ -369,6 +369,7 @@ export function newStreamState(fields, thinkLabels, onScroll) {
     ...fields,
     autoSummarize: null,
     doneMessage: null,
+    hasTool: false,
     text: "",
     reasoning: "",
     pendingReasoning: "",

@@ -39,6 +39,10 @@ func (s *api) getDocumentLineItems(w http.ResponseWriter, r *http.Request) {
 		writeDocError(w, err)
 		return
 	}
+	if isPairedDeviceRequest(r) && doc.IsLocal() {
+		writeDocError(w, documents.ErrNotFound)
+		return
+	}
 	items, err := s.cfg.Documents.LineItems(id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "store_error", "Could not read line items.")
@@ -96,24 +100,28 @@ func (s *api) queryDocuments(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Search != nil {
 		searcher = docSearchAdapter{s.cfg.Search}
 	}
+	scopeOwner := strings.TrimSpace(body.ChatID)
+	if isPairedDeviceRequest(r) {
+		scopeOwner = ""
+	}
 	var (
 		res documents.QueryResult
 		err error
 	)
 	if body.Plan != nil {
 		plan := *body.Plan
-		plan.Filters.ScopeOwner = strings.TrimSpace(body.ChatID)
+		plan.Filters.ScopeOwner = scopeOwner
 		plan.Filters.IncludeLocal = false
 		res, err = s.cfg.Documents.ExecuteQueryPlan(plan, searcher)
 	} else if strings.TrimSpace(body.Question) != "" {
 		plan := documents.InferQueryPlan(body.Question)
 		if s.cfg.Documents.QueryPlanner != nil {
-			planCtx := s.docQuerySessionCtx(r.Context(), body.ChatID)
+			planCtx := s.docQuerySessionCtx(r.Context(), scopeOwner)
 			if planned, perr := s.cfg.Documents.QueryPlanner.Plan(planCtx, body.Question); perr == nil && planned.Mode != "" {
 				plan = planned
 			}
 		}
-		plan.Filters.ScopeOwner = strings.TrimSpace(body.ChatID)
+		plan.Filters.ScopeOwner = scopeOwner
 		plan.Filters.IncludeLocal = false
 		res, err = s.cfg.Documents.ExecuteQueryPlan(plan, searcher)
 	} else {

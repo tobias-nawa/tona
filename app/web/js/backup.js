@@ -43,6 +43,7 @@ export class BackupPanel {
     this.verified = false;
     this.verifiedTarget = null;
     this.verifySeq = 0;
+    this.archivesSeq = 0;
     this.lastCfg = null;
     this.lastBackups = [];
     this.lastRemote = false;
@@ -122,6 +123,9 @@ export class BackupPanel {
   }
 
   applyConfig(cfg) {
+    this.archivesSeq += 1;
+    const refreshBtn = $("backup-refresh-list-btn");
+    if (refreshBtn) refreshBtn.disabled = false;
     this.lastCfg = cfg;
     this.hasPassphrase = Boolean(cfg.has_passphrase);
     const sched = cfg.enabled ? cfg.schedule || "off" : "off";
@@ -138,11 +142,7 @@ export class BackupPanel {
     $("backup-sched-pass").value = "";
     this.syncPassPlaceholder();
     this.renderLastStatus(cfg);
-    if (isLocal) {
-      this.renderBackups(cfg.backups || [], false);
-    } else {
-      this.renderBackups([], true);
-    }
+    this.renderBackups(isLocal ? cfg.backups || [] : [], !isLocal);
   }
 
   syncPassPlaceholder() {
@@ -337,16 +337,19 @@ export class BackupPanel {
   }
 
   async loadRemoteArchives(showErrors) {
+    const seq = ++this.archivesSeq;
     if (this.remote.isRemote()) this.renderBackups([], true);
     const btn = $("backup-refresh-list-btn");
     if (btn) btn.disabled = true;
     try {
       const res = await backupApi.archives();
+      if (seq !== this.archivesSeq || !this.remote.isRemote()) return;
       this.renderBackups(res.archives || [], res.target_type && res.target_type !== "local");
     } catch (err) {
+      if (seq !== this.archivesSeq) return;
       if (showErrors) this.setNotice(err?.message || t("backup.err_list_remote"), "error");
     } finally {
-      if (btn) btn.disabled = false;
+      if (seq === this.archivesSeq && btn) btn.disabled = false;
     }
   }
 

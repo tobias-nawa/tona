@@ -94,3 +94,15 @@ func TestParseWorkbookCapsSheetRefs(t *testing.T) {
 		t.Fatal("expected wb.truncated=true")
 	}
 }
+
+func TestXLSXDateRejectsNonFiniteFloats(t *testing.T) {
+	x := &xlsx{}
+	for _, raw := range []string{"NaN", "+NaN", "-NaN", "Inf", "+Inf", "-Inf", " NaN "} {
+		if got := x.date(raw); got != raw {
+			t.Errorf("xlsx.date(%q) = %q, want original input", raw, got)
+		}
+	}
+	if got := x.date("45000"); got != "2023-03-15" {
+		t.Errorf("xlsx.date(45000) = %q, want 2023-03-15", got)
+	}
+}

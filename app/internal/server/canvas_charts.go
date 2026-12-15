@@ -69,7 +69,11 @@ func (s *api) loadChartDocumentWorkbook(docID, chatID string) (*charts.Workbook,
 }
 
 func (s *api) sourceSheets(w http.ResponseWriter, r *http.Request) {
-	wb, _, err := s.loadChartWorkbook(r.PathValue("id"), r.URL.Query().Get("chat_id"))
+	chatID := r.URL.Query().Get("chat_id")
+	if isPairedDeviceRequest(r) {
+		chatID = ""
+	}
+	wb, _, err := s.loadChartWorkbook(r.PathValue("id"), chatID)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_spreadsheet", err.Error())
 		return
