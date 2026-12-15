@@ -145,6 +145,15 @@ export function buildScheduleApprovalCard(data, opts = {}) {
       card.replaceChildren(el("h4", "sched-card-title", heading), el("p", "sched-card-status", detail));
       opts.onResolved?.(allow);
     } catch (err) {
+      if (err?.status === 404) {
+        card.classList.add("resolved");
+        card.replaceChildren(
+          el("h4", "sched-card-title", t("web.approval_expired")),
+          el("p", "sched-card-status", t("web.approval_expired_detail")),
+        );
+        opts.onResolved?.(false);
+        return;
+      }
       allowBtn.disabled = declineBtn.disabled = false;
       opts.onError?.(err.message);
     }

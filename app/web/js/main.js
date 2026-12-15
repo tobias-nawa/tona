@@ -270,7 +270,7 @@ function registerRoutes() {
 }
 
 function wireBusEvents() {
-  router.on("notes:changed", () => (notes.loaded ? notes.loadTree() : null));
+  router.on("notes:changed", () => (notes.loaded ? notes.afterModel() : null));
   router.on("todos:changed", () => (todos.loaded ? todos.refresh() : todos.refreshCount()));
   router.on("scheduled:changed", () => scheduled.refresh());
   router.on("sources:changed", () => sources.load());

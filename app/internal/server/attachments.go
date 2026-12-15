@@ -26,9 +26,15 @@ const (
 	maxInlineDocBytes  = 12 << 10 // inline full extracted text for short PDFs/documents
 	maxPreviewDocBytes = 4 << 10  // preview length for longer attached documents
 	maxAttachNameRunes = 120
-	// maxMessageBody allows up to 4 base64 images (~11 MiB each worst-case) plus text envelope.
-	maxMessageBody = 24 << 20
+	// maxMessageBodyEnvelope covers the prompt, history ids, and JSON framing.
+	maxMessageBodyEnvelope = 1 << 20
 )
+
+// maxMessageBody covers maxAttachments images sent as base64 data URLs (4/3 of
+// the decoded size), plus text attachments and the JSON envelope. The WebUI
+// composer allows exactly maxAttachments images of maxImageBytes each.
+var maxMessageBody = int64(base64.StdEncoding.EncodedLen(maxAttachments*maxImageBytes) +
+	maxAttachments*maxTextAttachBytes + maxMessageBodyEnvelope)
 
 type rawAttachment struct {
 	Name     string `json:"name"`

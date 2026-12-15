@@ -49,6 +49,11 @@ function resolveCard(card, heading, detail, sentQueries = []) {
   }
 }
 
+// expireCard replaces a card whose pending request is gone (the turn ended or the server restarted) with a note.
+export function expireCard(card, heading = t("web.approval_expired")) {
+  resolveCard(card, heading, t("web.approval_expired_detail"));
+}
+
 function createQueryRow(value, onSync, onEnter) {
   const row = el("div", "web-q-row");
   const inp = el("input", "web-q-input");
@@ -168,6 +173,11 @@ function buildSearchApprovalCard(data, opts) {
       }
       opts.onResolved?.();
     } catch (err) {
+      if (err?.status === 404) {
+        expireCard(card);
+        opts.onResolved?.();
+        return;
+      }
       cancelBtn.disabled = qList.addBtn.disabled = false;
       sync();
       opts.onError?.(err.message);
@@ -211,6 +221,11 @@ function buildFetchApprovalCard(data, opts) {
       resolveCard(card, title, detail);
       opts.onResolved?.();
     } catch (err) {
+      if (err?.status === 404) {
+        expireCard(card);
+        opts.onResolved?.();
+        return;
+      }
       allowBtn.disabled = cancelBtn.disabled = false;
       opts.onError?.(err.message);
     }

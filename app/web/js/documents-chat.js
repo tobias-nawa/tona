@@ -268,6 +268,8 @@ export class DocumentsChat {
   }
 
   finishSubmit(controller, doc, turn, input) {
+    // The server drops pending approvals when the turn ends, so an unresolved card could only 404 later.
+    this.dropUnresolvedCards(turn);
     turn._bodyEl = null;
     turn._cardsEl = null;
     turn.streaming = false;
