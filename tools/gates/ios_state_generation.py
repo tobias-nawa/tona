@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
+import ios_alert_lock
 from common import fail_if_empty, report, tracked_files
 from generation_common import call_pattern, close_over_calls
 from ios_privacy import _strip_swift_comments_and_strings
@@ -200,6 +201,12 @@ def check_texts(texts: dict[str, str]) -> list[str]:
 
 
 def main() -> int:
+    # The root-view lock check runs with this gate so one hook covers both iOS state rules.
+    alert_lock = ios_alert_lock.main()
+    return max(alert_lock, state_generation())
+
+
+def state_generation() -> int:
     files = [f for f in tracked_files((".swift",)) if f.startswith(STATE_DIR)]
     fail_if_empty(files, "ios-state-generation")
     texts = {f: Path(f).read_text(encoding="utf-8") for f in files}

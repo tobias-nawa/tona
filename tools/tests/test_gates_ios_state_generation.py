@@ -360,7 +360,7 @@ def test_main_reports_files_and_violations(tmp_path, monkeypatch, capsys):
             "mobile/ios/Sources/TonaApp/Views/Other.swift",
         ],
     )
-    assert gate.main() == 1
+    assert gate.state_generation() == 1
     err = capsys.readouterr().err
     assert "State/VM.swift:7" in err
     assert "Views/Other.swift" not in err
@@ -371,16 +371,22 @@ def test_main_passes_on_guarded_code(tmp_path, monkeypatch, capsys):
     write(tmp_path, "mobile/ios/Sources/TonaApp/State/VM.swift", DECL + GUARDED)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(gate, "tracked_files", lambda _suffixes: ["mobile/ios/Sources/TonaApp/State/VM.swift"])
-    assert gate.main() == 0
+    assert gate.state_generation() == 0
     assert "ok (1 checked)" in capsys.readouterr().out
 
 
 def test_main_fails_when_no_state_files_exist(monkeypatch):
     monkeypatch.setattr(gate, "tracked_files", lambda _suffixes: [])
     with pytest.raises(SystemExit) as exc:
-        gate.main()
+        gate.state_generation()
     assert exc.value.code == 2
 
 
 def test_repository_state_sources_are_clean():
     assert gate.main() == 0
+
+
+def test_main_runs_the_root_view_lock_check_too(monkeypatch):
+    monkeypatch.setattr(gate.ios_alert_lock, "main", lambda: 1)
+    monkeypatch.setattr(gate, "state_generation", lambda: 0)
+    assert gate.main() == 1
