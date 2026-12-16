@@ -51,8 +51,13 @@ func TestAuditA30WebUIScopeDeferredUploadAndRecoverySnippets(t *testing.T) {
 				`const implicitLocal = content.trim() === "" && attachments.length > 0 && attachments.every((a) => a.scope === "local");`,
 				`const userScope = implicitLocal ? "local" : "";`,
 				`scope: state.userScope || "",`,
-				`this.restoreIfEmpty(pending.content, pending.attachments);`,
 				`this.restoreIfEmpty(state.promptContent, state.promptAttachments);`,
+			},
+		},
+		{
+			file: "js/chat-summarize.js",
+			snippets: []string{
+				`view.restoreIfEmpty(pending.content, pending.attachments);`,
 			},
 		},
 		{

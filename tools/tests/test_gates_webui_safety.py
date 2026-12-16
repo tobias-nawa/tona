@@ -171,3 +171,41 @@ def test_cli_runs_on_repo(repo):
     write(repo, "app/web/js/bad.js", "el.innerHTML = x;\n")
     commit_all(repo)
     assert webui_safety.main([]) == 1
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        "frag.append(...blocks(lines));\n",
+        "out.push(...step.nodes);\n",
+        "node.prepend(...nodes);\n",
+        "list.unshift(first,\n  ...rest);\n",
+        "box.append(...inner, ' ', open);\n",
+    ],
+)
+def test_rule4_flags_spread_arguments(src):
+    problems = webui_safety.check_file("app/web/js/view.js", src)
+    assert len(problems) == 1
+    assert "RangeError" in problems[0]
+
+
+def test_rule4_reports_line_and_allows_safe_forms():
+    src = """\
+const a = [...xs, ...ys];
+node.append(a, b);
+appendAll(node, items);
+node.append(wrap(...parts));
+out.push(f(1, [...rest]));
+Math.max(...values);
+// node.append(...commented)
+const s = "node.append(...text)";
+unclosed.append(...
+"""
+    problems = webui_safety.check_file("app/web/js/view.js", src.rsplit("unclosed", 1)[0])
+    assert problems == []
+    flagged = webui_safety.check_file("app/web/js/view.js", "const x = 1;\nnode.append(...many);\n")
+    assert flagged[0].startswith("app/web/js/view.js:2:")
+
+
+def test_rule4_unterminated_call_is_ignored():
+    assert webui_safety.check_file("app/web/js/view.js", "node.append(a, b") == []

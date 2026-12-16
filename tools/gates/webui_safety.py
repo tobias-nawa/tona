@@ -14,6 +14,9 @@ Rules:
 3. Explicit clipboard availability checks: reject silent optional-chaining clipboard calls such as
    `navigator.clipboard?.writeText(...)` because optional chaining resolves to `undefined` on plain HTTP LAN
    contexts instead of throwing or falling back.
+4. Spread arguments to append/prepend/push/unshift: `node.append(...nodes)` puts every item on the call stack and
+   throws RangeError for a long list (a 2 MiB note or source). Add the items one at a time (appendAll/pushAll from
+   ./dom-append.js).
 """
 
 import re
@@ -346,8 +349,41 @@ def _check_silent_clipboard(rel: str, code_only: str) -> list[str]:
     return problems
 
 
+SPREAD_CALL_RE = re.compile(r"\.\s*(?P<fn>append|prepend|push|unshift)\s*\(")
+
+
+def _spread_in_args(code: str, open_paren: int) -> bool:
+    """True when the call whose "(" is at open_paren has a `...` argument at its own nesting level."""
+    depth = 0
+    for pos in range(open_paren, len(code)):
+        ch = code[pos]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+            if depth == 0:
+                return False
+        elif depth == 1 and code.startswith("...", pos):
+            return True
+    return False
+
+
+def _check_spread_args(rel: str, code_only: str) -> list[str]:
+    if "..." not in code_only:
+        return []
+    problems: list[str] = []
+    for m in SPREAD_CALL_RE.finditer(code_only):
+        if _spread_in_args(code_only, m.end() - 1):
+            line = code_only.count("\n", 0, m.start()) + 1
+            problems.append(
+                f"{rel}:{line}: spread argument in .{m.group('fn')}(...): a long list throws RangeError "
+                "(use appendAll/pushAll from ./dom-append.js)"
+            )
+    return problems
+
+
 def check_file(rel: str, source: str) -> list[str]:
-    """Return all WebUI XSS sink, unlocalized-literal, and silent-clipboard violations for one JS file."""
+    """Return all WebUI XSS sink, unlocalized-literal, clipboard, and spread-argument violations for one JS file."""
     if not rel.startswith(WEBUI_JS_PREFIX) or not rel.endswith(".js"):
         return []
     code_only, _with_strings = _scan_js_source(source)
@@ -355,6 +391,7 @@ def check_file(rel: str, source: str) -> list[str]:
         _check_xss_sinks(rel, code_only)
         + _check_unlocalized_literals(rel, code_only, source)
         + _check_silent_clipboard(rel, code_only)
+        + _check_spread_args(rel, code_only)
     )
 
 

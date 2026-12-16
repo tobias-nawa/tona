@@ -4,6 +4,7 @@
 // per group; Enter opens the first one. The server answers from its index, so a hit is never older than the last save.
 import { api } from "./api.js";
 import { isApplePlatform } from "./chat-actions.js";
+import { appendAll } from "./dom-append.js";
 import { isModalActive } from "./dialogs.js";
 import { onLocaleChange, t } from "./i18n.js";
 
@@ -230,7 +231,7 @@ export class Search {
     b.dataset.i = String(i);
     const title = document.createElement("span");
     title.className = "hit-title";
-    title.append(...marked(h.title || t("common.untitled", null, "Untitled"), re));
+    appendAll(title, marked(h.title || t("common.untitled", null, "Untitled"), re));
     if (h.loc && !h.title.endsWith(h.loc)) {
       const loc = document.createElement("span");
       loc.className = "hit-loc";
@@ -239,7 +240,7 @@ export class Search {
     }
     const snip = document.createElement("span");
     snip.className = "hit-snip";
-    snip.append(...marked(h.snippet, re));
+    appendAll(snip, marked(h.snippet, re));
     b.append(title, snip);
     li.append(b);
     return li;

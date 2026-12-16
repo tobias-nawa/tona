@@ -5,7 +5,9 @@
 import { api, canvasApi, notesApi, send } from "./api.js";
 import { saveChatNote, sendChatToCanvas, userActions, welcomeScreen } from "./chat-actions.js";
 import { CompactRecovery, compactDivider } from "./chat-compact.js";
+import { autoSummarizeAndRetry } from "./chat-summarize.js";
 import { MessageQueue } from "./chat-queue.js";
+import { scopeHandlers, scopeIdentity } from "./chat-scope.js";
 import { messageNode, noteNameFrom, ranLine } from "./chat-render.js";
 import { ComposerAttachments, uploadPendingAttachments } from "./composer-attach.js";
 import { onLocaleChange, t } from "./i18n.js";
@@ -18,6 +20,10 @@ import { ScrollPinner, clearAnswerPrefill, clearStreamTimers, finishAnswerThinki
 
 const $ = (id) => document.getElementById(id);
 // Server stream.go persists the user turn before calling the engine; only context_too_long and coding_active call DropLast.
+// Delay before the second chat fetch after Stop. The server saves the partial answer only once its run ends, which can
+// land just after the first fetch. The fetch is a convenience: scope toggles carry the message identity, so
+// correctness does not depend on this value.
+const STOP_SETTLE_MS = 1500;
 const PERSISTED_SEND_ERRORS = new Set(["model_missing", "engine_down", "engine_loading", "engine_key", "engine_error"]);
 
 export class ChatView {
@@ -80,37 +86,6 @@ export class ChatView {
   // cancelForSwitch clears any queued message and stops an active stream when switching to another chat.
   cancelForSwitch() { this.switchGen++; this.queue.clear(); this.recovery.hide(); this.stop(); }
 
-  // autoSummarizeAndRetry summarizes earlier turns in the background once and retries the pending message.
-  async autoSummarizeAndRetry(pending) {
-    if (this.compacting || this.activeChatId !== pending.id) return;
-    const gen = this.switchGen;
-    this.compacting = true;
-    this.notice("");
-    this.recovery.showSummarizing();
-    this.cb.onStreaming?.(true);
-    try {
-      await api.compact(pending.id);
-      if (gen !== this.switchGen || this.activeChatId !== pending.id) return;
-      await this.cb.reload(pending.id);
-      if (gen !== this.switchGen || this.activeChatId !== pending.id) return;
-      this.recovery.hide();
-      this.compacting = false;
-      await this.sendContent(pending.content, pending.attachments, { autoSummarized: true });
-    } catch {
-      this.compacting = false;
-      if (!this.controller) this.cb.onStreaming?.(false);
-      if (gen === this.switchGen && this.activeChatId === pending.id) {
-        this.recovery.showTooLong();
-        this.restoreIfEmpty(pending.content, pending.attachments);
-      }
-    } finally {
-      if (this.compacting) {
-        this.compacting = false;
-        if (!this.controller) this.cb.onStreaming?.(false);
-      }
-    }
-  }
-
   isBusy() { return Boolean(this.controller || this.starting || this.compacting); }
 
   sendNow() {
@@ -161,7 +136,12 @@ export class ChatView {
     return sendChatToCanvas(canvasApi, () => this.activeChatId || this.cb.ensureChat(), content, () => this.cb.canvas?.changed(), (m) => this.notice(m), opts);
   }
 
-  msgOpts(chatId, idx, canRegenerate, isLastUser = false) {
+  scopeCtx() {
+    return { notice: (m) => this.notice(m), reload: (id) => this.cb.reload(id) };
+  }
+
+  msgOpts(chatId, idx, canRegenerate, isLastUser = false, msg = null) {
+    const scoped = chatId ? scopeHandlers(chatId, () => ({ index: idx, expect: scopeIdentity(msg) }), this.scopeCtx()) : {};
     return {
       isLastUser,
       canRegenerate,
@@ -171,8 +151,8 @@ export class ChatView {
       onRegenerate: () => this.regenerate(),
       onSaveNote: (text, opts) => this.saveToNotes(text, opts),
       onSendCanvas: (text, opts) => this.sendToCanvas(text, opts),
-      onToggleScope: chatId ? (sc) => api.setMessageScope(chatId, idx, sc).then(() => true, (e) => (this.notice(e.message), false)) : null,
-      onToggleAttachmentScope: chatId ? (ai, sc) => api.setAttachmentScope(chatId, idx, ai, sc).then(() => true, (e) => (this.notice(e.message), false)) : null,
+      onToggleScope: scoped.onToggleScope || null,
+      onToggleAttachmentScope: scoped.onToggleAttachmentScope || null,
       onOpenSource: (id) => this.cb.openSource?.(id),
       onOpenDocument: (id, page) => this.cb.openDocument?.(id, page),
       onOpenNote: (path) => this.cb.openNote?.(path),
@@ -193,7 +173,7 @@ export class ChatView {
     this.lastUserPrompt = lastUserIdx >= 0 ? msgs[lastUserIdx].content || "" : "";
     return msgs.map((m, idx) => {
       if (m.role === "compact") return compactDivider(m);
-      const node = messageNode(m, this.msgOpts(chat?.id, idx, idx === lastAsstIdx && Boolean(this.lastUserPrompt), idx === lastUserIdx)).li;
+      const node = messageNode(m, this.msgOpts(chat?.id, idx, idx === lastAsstIdx && Boolean(this.lastUserPrompt), idx === lastUserIdx, m)).li;
       if (lastCompactIdx >= 0 && idx < lastCompactIdx) node.classList.add("archived");
       return node;
     });
@@ -280,13 +260,14 @@ export class ChatView {
     const display = content.trim() !== "" ? content : (attachments[0]?.name || "");
     const implicitLocal = content.trim() === "" && attachments.length > 0 && attachments.every((a) => a.scope === "local");
     const userScope = implicitLocal ? "local" : "";
-    const userIdx = this.messageCount;
+    // Position and time of the stored user message arrive with the stream's start event.
+    const userRef = { index: this.messageCount, expect: null };
     this.messageCount += 1;
     const userNode = messageNode({ role: "user", content: display, attachments, scope: userScope }, {
-      onToggleAttachmentScope: (ai, sc) => api.setAttachmentScope(id, userIdx, ai, sc).then(() => true, (e) => (this.notice(e.message), false)),
+      onToggleAttachmentScope: scopeHandlers(id, () => userRef, this.scopeCtx()).onToggleAttachmentScope,
     }).li;
     this.list.append(userNode);
-    await this.stream(id, content, wireAttachments, userNode, { ...opts, userDisplay: display, userScope, rawAttachments: attachments });
+    await this.stream(id, content, wireAttachments, userNode, { ...opts, userDisplay: display, userScope, rawAttachments: attachments, userRef });
   }
 
   async stream(id, content, attachments = [], userNode = null, opts = {}) {
@@ -306,6 +287,7 @@ export class ChatView {
       started: false, userCountDropped: false,
       userDisplay: opts.userDisplay || content,
       userScope: opts.userScope || "",
+      userRef: opts.userRef || { index: Math.max(0, asstIdx - 1), expect: null },
       promptContent: content, promptAttachments: opts.rawAttachments || attachments,
       autoSummarized: Boolean(opts.autoSummarized),
       onOpenDocument: (docId, page) => this.cb.openDocument?.(docId, page),
@@ -348,26 +330,35 @@ export class ChatView {
       requestAnimationFrame(() => { statusEl.textContent = t("chat.answer_complete"); });
     }
     if (state.autoSummarize && this.activeChatId === id) {
-      await this.autoSummarizeAndRetry(state.autoSummarize);
+      await autoSummarizeAndRetry(this, state.autoSummarize);
       return;
     }
     if (!state.keepCard && this.activeChatId === id) {
       if (state.doneMessage && state.answer.li.isConnected) this.replaceFinishedAnswer(state);
       else if (state.text || state.reasoning || state.hasTool) await this.cb.reload(id);
+      if (!state.doneMessage && state.controller.signal.aborted) this.reloadAfterStop(id);
     }
     await this.afterStream(id, sendNow, manualStop, state.keepCard, state.errored);
+  }
+
+  // After Stop the server still saves the partial answer once its run ends, usually just after this reload. One
+  // later reload picks it up; scope toggles stay safe in between because they carry the message identity.
+  reloadAfterStop(id) {
+    setTimeout(() => {
+      if (this.activeChatId === id && !this.controller) this.cb.reload(id);
+    }, STOP_SETTLE_MS);
   }
 
   replaceFinishedAnswer(state) {
     stripPreviousTurnActions(this.list);
     if (state.userNode?.isConnected && state.userDisplay && !state.userNode.querySelector(".msg-acts-user")) {
-      const userIdx = Math.max(0, state.idx - 1);
       state.userNode.append(userActions(state.userDisplay, (t) => this.editPrompt(t), {
         scope: state.userScope || "",
-        onToggleScope: (sc) => api.setMessageScope(state.id, userIdx, sc).then(() => true, (e) => (this.notice(e.message), false)),
+        onToggleScope: scopeHandlers(state.id, () => state.userRef, this.scopeCtx()).onToggleScope,
       }));
     }
-    const node = messageNode(state.doneMessage, this.msgOpts(state.id, state.idx, Boolean(this.lastUserPrompt))).li;
+    const doneIdx = Number.isInteger(state.doneMessage.index) ? state.doneMessage.index : state.idx;
+    const node = messageNode(state.doneMessage, this.msgOpts(state.id, doneIdx, Boolean(this.lastUserPrompt), false, state.doneMessage)).li;
     state.answer.li.replaceWith(node);
     this.scroll();
   }
@@ -388,6 +379,10 @@ export class ChatView {
     if (this.controller !== state.controller) return;
     if (name === "start") {
       state.started = true;
+      if (Number.isInteger(data?.user_index) && data.user_time) {
+        state.userRef.index = data.user_index;
+        state.userRef.expect = { role: "user", time: data.user_time };
+      }
       this.cb.updated(data);
     } else if (name === "delta") {
       queueStreamDelta(state, data);

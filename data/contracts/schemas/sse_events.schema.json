@@ -97,7 +97,9 @@
             "id": { "type": "string", "minLength": 1 },
             "title": { "type": "string" },
             "created": { "type": "string", "format": "date-time" },
-            "updated": { "type": "string", "format": "date-time" }
+            "updated": { "type": "string", "format": "date-time" },
+            "user_index": { "type": "integer", "minimum": 0, "description": "Zero-based index of the stored user message." },
+            "user_time": { "type": "string", "format": "date-time", "description": "Stored time of the user message; clients send it as expect.time when changing its scope." }
           }
         }
       }
@@ -133,7 +135,8 @@
             "sources": { "type": "array", "items": { "$ref": "#/$defs/WebSource" } },
             "scope": { "type": "string", "enum": ["", "shared", "local"] },
             "stopped": { "type": "boolean" },
-            "time": { "type": "string", "format": "date-time" }
+            "time": { "type": "string", "format": "date-time" },
+            "index": { "type": "integer", "minimum": 0, "description": "Zero-based index of the stored answer when it was saved." }
           }
         }
       }
