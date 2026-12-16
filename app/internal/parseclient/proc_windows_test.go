@@ -82,3 +82,31 @@ func TestBuildMinimalWindowsEnvStripsSecrets(t *testing.T) {
 		t.Fatalf("secret leaked into child environment: %q", decoded)
 	}
 }
+
+func TestBuildMinimalWindowsEnvContent(t *testing.T) {
+	t.Setenv("SYSTEMROOT", `C:\Windows`)
+	t.Setenv("LOCALAPPDATA", `C:\Users\u\AppData\Local`)
+	t.Setenv("USERPROFILE", `C:\Users\u`)
+	t.Setenv("TEMP", `C:\Users\u\AppData\Local\Temp`)
+	raw := buildMinimalWindowsEnv()
+	var got []string
+	start := 0
+	for i, c := range raw {
+		if c == 0 {
+			if i > start {
+				got = append(got, syscall.UTF16ToString(raw[start:i]))
+			}
+			start = i + 1
+		}
+	}
+	want := []string{`SYSTEMROOT=C:\Windows`, `LOCALAPPDATA=C:\Users\u\AppData\Local`}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("env entries = %q, want %q", got, want)
+	}
+}
+
+func TestEncodeWindowsEnvEmpty(t *testing.T) {
+	if raw := encodeWindowsEnv([]string{"A="}); len(raw) != 2 || raw[0] != 0 || raw[1] != 0 {
+		t.Fatalf("empty env must be a double NUL, got %v", raw)
+	}
+}

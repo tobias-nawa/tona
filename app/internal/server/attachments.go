@@ -181,6 +181,14 @@ func formatDocumentNote(src sources.Source, srcStore *sources.Store) string {
 		)
 	}
 	if !src.HasText {
+		if cat := extract.CategoryOf(src.Name); cat == extract.CategoryPDF || cat == extract.CategoryOffice {
+			// The store keeps no extraction error, so the model gets both causes and must not guess the content.
+			return fmt.Sprintf(
+				"Attached document `%s` (source_id: `%s`, stored in Sources). Reading it failed or it has no text; "+
+					"tell the user the document could not be read and do not guess its content.",
+				src.Name, src.ID,
+			)
+		}
 		return fmt.Sprintf(
 			"Attached file `%s` (source_id: `%s`, stored in Sources; no extracted text is available for this file).",
 			src.Name, src.ID,

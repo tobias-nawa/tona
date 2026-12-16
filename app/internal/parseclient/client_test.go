@@ -52,6 +52,11 @@ func fake(kind string, extra []string) int {
 		}
 		fmt.Printf(`{"kind":%q,"warnings":["%d"]}`, kind, n)
 		return 0
+	case mode == "envdump":
+		for _, kv := range os.Environ() {
+			fmt.Println(kv)
+		}
+		return 0
 	case mode == "ok":
 		fmt.Printf(`{"kind":%q,"pages":[{"n":1,"text":"a"},{"n":2,"text":"b | c"}],"sandbox":"fake"}`, kind)
 		return 0

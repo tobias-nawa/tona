@@ -299,14 +299,24 @@ func buildACCmdLine(binary string, args []string) string {
 	return strings.Join(parts, " ")
 }
 
+// buildACMinimalEnv passes SYSTEMROOT and LOCALAPPDATA only. CreateProcessW with an AppContainer
+// SECURITY_CAPABILITIES attribute fails with ERROR_ENVVAR_NOT_FOUND (203) without LOCALAPPDATA, which Windows
+// rewrites (with TEMP and TMP) to the container's own folders. See app/internal/parseclient/proc_windows.go.
 func buildACMinimalEnv() []uint16 {
-	sysRoot := os.Getenv("SYSTEMROOT")
-	if sysRoot == "" {
+	var block []uint16
+	for _, name := range []string{"SYSTEMROOT", "LOCALAPPDATA"} {
+		v := os.Getenv(name)
+		if v == "" {
+			continue
+		}
+		u, err := syscall.UTF16FromString(name + "=" + v)
+		if err != nil {
+			continue
+		}
+		block = append(block, u...)
+	}
+	if len(block) == 0 {
 		return []uint16{0, 0}
 	}
-	entry, err := syscall.UTF16FromString("SYSTEMROOT=" + sysRoot)
-	if err != nil {
-		return []uint16{0, 0}
-	}
-	return append(entry, 0)
+	return append(block, 0)
 }
