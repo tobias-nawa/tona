@@ -25,6 +25,7 @@ No code generation step is required. Each platform keeps native types and execut
   - `formula_eval_vectors.json`: Core arithmetic expressions (all 4 platforms) and extended calculator formulas (Go and Web JS).
   - `paired_redaction_vectors.json`: Paired-device chat redaction (`input` and `expected` message arrays): local messages, local attachments (`scope: local`), local quotes, and the `compact` summary after local content are dropped; a `compact` before any local content stays.
   - `live_wire_responses.json`: Real Go HTTP handler responses (`/api/search`, `/api/documents`, `/api/documents/{id}`, `/api/todos`, `/api/chats/{id}`, `/api/notes`, `/api/sync`) verified by Go, iOS, and Android mappers.
+- `extract-parity/`: small RTF, CSV, DOCX, PPTX, ODT, and ODP files (the zip formats hold only the one XML part under test, written once with Python `zipfile`) with `cases.json` listing the whitespace-normalized text both readers must produce: RTF `\u` escapes, Windows-1252 bytes, skipped `\pict` and `\bin` data, table separators; ODF footnote and text-box paragraphs; DOCX and PPTX line breaks and tabs; a Windows-1252 CSV.
 
 ## Test suites
 
@@ -34,6 +35,8 @@ No code generation step is required. Each platform keeps native types and execut
 | Go | `app/internal/server/sync_push_status_test.go` | `sync_push_status` (real push handler) |
 | Go | `app/internal/server/live_wire_contracts_test.go` | `live_wire_responses` (real HTTP handlers) |
 | Go | `app/internal/server/paired_redaction_contract_test.go` | `paired_redaction` (`filterChatForPairedDevice`) |
+| Go | `app/internal/extract/parity_corpus_test.go` | `extract-parity` (in-process extractor) |
+| Go | `app/parse/internal/sheet/parity_test.go` | `extract-parity` (sandboxed parser) |
 | Go | `app/internal/agent/calc_contracts_test.go` | `formula_eval` (core + extended) |
 | Web JS | `tools/tests/test_web_contracts.py` | schemas, `formula_eval` (core + extended) via `app/web/js/calc-eval.js` |
 | iOS Swift | `mobile/ios/Tests/TonaCoreTests/PairedRedactionVectorTests.swift` | `paired_redaction` (`ChatDetail.filteringLocalScope`) |

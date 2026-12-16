@@ -58,6 +58,7 @@ type odtState struct {
 	rowBytes   int
 	headingLvl int
 	inText     bool
+	depth      int // open text:p and text:h elements; footnotes and text boxes nest them
 	inTable    bool
 	inCell     bool
 	tableRows  int
@@ -103,13 +104,11 @@ func (s *odtState) start(se xml.StartElement) {
 		s.inCell = true
 		s.cellBuf.Reset()
 	case "h":
-		s.inText = true
-		s.para.Reset()
+		s.openText()
 		lvl, _ := strconv.Atoi(xmlAttr(se, "outline-level"))
 		s.headingLvl = clampInt(lvl, 1, 6)
 	case "p":
-		s.inText = true
-		s.para.Reset()
+		s.openText()
 		s.headingLvl = 0
 	case "s", "tab", "line-break":
 		if s.inText {
@@ -122,7 +121,8 @@ func (s *odtState) end(se xml.EndElement) {
 	switch se.Name.Local {
 	case "h", "p":
 		s.flushText()
-		s.inText = false
+		s.depth = max(s.depth-1, 0)
+		s.inText = s.depth > 0
 	case "table-cell":
 		if s.inCell {
 			cell := strings.TrimSpace(s.cellBuf.String())
@@ -149,6 +149,16 @@ func (s *odtState) end(se xml.EndElement) {
 		s.inTable = false
 		writeCappedUTF8(&s.out, []byte("\n"), maxExtractedText)
 	}
+}
+
+// openText starts a paragraph. A paragraph nested in another (footnote body, text box) first flushes the outer text
+// written so far, so the text after the nested one is not lost.
+func (s *odtState) openText() {
+	if s.depth > 0 {
+		s.flushText()
+	}
+	s.depth++
+	s.inText = true
 }
 
 func (s *odtState) flushText() {
@@ -196,6 +206,7 @@ type odpState struct {
 	inSlide    bool
 	inNotes    bool
 	inText     bool
+	depth      int // open text:p and text:h elements; text boxes nest them
 	name       string
 }
 
@@ -241,8 +252,11 @@ func (s *odpState) start(se xml.StartElement) {
 		}
 	case "h", "p":
 		if s.inSlide {
+			if s.depth > 0 {
+				s.flushPara()
+			}
+			s.depth++
 			s.inText = true
-			s.para.Reset()
 		}
 	case "s", "tab", "line-break":
 		if s.inText {
@@ -254,18 +268,9 @@ func (s *odpState) start(se xml.StartElement) {
 func (s *odpState) end(se xml.EndElement) {
 	switch se.Name.Local {
 	case "h", "p":
-		if txt := strings.TrimSpace(s.para.String()); txt != "" {
-			dst := &s.slide
-			if s.inNotes {
-				dst = &s.notes
-			}
-			writeCappedUTF8(dst, []byte(txt), maxExtractedText)
-			if dst.Len() < maxExtractedText {
-				dst.WriteByte('\n')
-			}
-		}
-		s.para.Reset()
-		s.inText = false
+		s.flushPara()
+		s.depth = max(s.depth-1, 0)
+		s.inText = s.depth > 0
 	case "notes":
 		s.inNotes = false
 	case "page":
@@ -274,6 +279,20 @@ func (s *odpState) end(se xml.EndElement) {
 			s.inSlide = false
 		}
 	}
+}
+
+func (s *odpState) flushPara() {
+	if txt := strings.TrimSpace(s.para.String()); txt != "" {
+		dst := &s.slide
+		if s.inNotes {
+			dst = &s.notes
+		}
+		writeCappedUTF8(dst, []byte(txt), maxExtractedText)
+		if dst.Len() < maxExtractedText {
+			dst.WriteByte('\n')
+		}
+	}
+	s.para.Reset()
 }
 
 func (s *odpState) finishSlide() {

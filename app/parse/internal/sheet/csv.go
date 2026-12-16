@@ -13,7 +13,7 @@ import (
 )
 
 // ParseCSV reads delimiter-separated text: a UTF-8 byte order mark is dropped, the delimiter (comma, semicolon, tab
-// or pipe) is taken from the first line, and text that is not UTF-8 is read as Latin-1 with a warning.
+// or pipe) is taken from the first line, and text that is not UTF-8 is read as Windows-1252 with a warning.
 func ParseCSV(data []byte) (*doc.Result, error) {
 	res := &doc.Result{Kind: "csv"}
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
@@ -21,8 +21,8 @@ func ParseCSV(data []byte) (*doc.Result, error) {
 		return nil, errors.New("not a text file: it contains NUL bytes")
 	}
 	if !utf8.Valid(data) {
-		res.Warnings = append(res.Warnings, "not UTF-8: read as Latin-1")
-		data = latin1(data)
+		res.Warnings = append(res.Warnings, "not UTF-8: read as Windows-1252")
+		data = []byte(doc.Win1252String(data))
 	}
 	r := csv.NewReader(bytes.NewReader(data))
 	r.Comma = delimiter(data)
@@ -47,14 +47,6 @@ func ParseCSV(data []byte) (*doc.Result, error) {
 	res.Truncated = res.Truncated || b.clipped
 	res.Sheets = []doc.Sheet{{Name: "", Rows: b.rows}}
 	return res, nil
-}
-
-func latin1(data []byte) []byte {
-	out := make([]byte, 0, len(data)+len(data)/4)
-	for _, c := range data {
-		out = utf8.AppendRune(out, rune(c))
-	}
-	return out
 }
 
 // delimiter picks the separator that is most frequent in the first line outside quotes.

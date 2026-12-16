@@ -1,0 +1,41 @@
+{
+ "comment": "expected is the whitespace-normalized text (runs of whitespace become one space)",
+ "cases": [
+  {
+   "file": "rtf-unicode.rtf",
+   "expected": "Hello Привет world Next € line"
+  },
+  {
+   "file": "rtf-cp1252.rtf",
+   "expected": "Price € 5 “quoted” it’s café"
+  },
+  {
+   "file": "rtf-pict.rtf",
+   "expected": "Before after end Mid z"
+  },
+  {
+   "file": "rtf-table.rtf",
+   "expected": "A1 B1 A2 B2 Tab sep"
+  },
+  {
+   "file": "docx-br-tab.docx",
+   "expected": "alpha beta gamma one two"
+  },
+  {
+   "file": "pptx-br.pptx",
+   "expected": "line one line two"
+  },
+  {
+   "file": "odt-footnote-textbox.odt",
+   "expected": "Before 1 Note text after the note. Box lead inside box box tail. red green blue end"
+  },
+  {
+   "file": "odp-footnote.odp",
+   "expected": "Slide lead inner slide tail."
+  },
+  {
+   "file": "csv-cp1252.csv",
+   "expected": "name;price Coffee;3€ Tea;“4”"
+  }
+ ]
+}
