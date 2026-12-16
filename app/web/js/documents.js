@@ -58,6 +58,7 @@ export class Documents {
       getDoc: () => this.detail.doc,
       openChat: (chatId) => this.openChat?.(chatId),
       onNotice: (msg) => this.notice(msg),
+      openDocument: (id, page) => this.open(id, true, page),
     });
     this.detail = new DocumentsDetail({
       getFolders: () => this.folders,
