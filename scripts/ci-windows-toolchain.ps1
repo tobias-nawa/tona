@@ -35,17 +35,16 @@ if ($Hip) {
   }
   $vcArgs = " -vcvars_ver=$hipTools"
 }
-$env:_TONA_VCVARS = $vcvars
-$env:_TONA_VCARGS = $vcArgs
+$env:_TONA_VCCALL = "call `"$vcvars`"$vcArgs"
 $oldPath = @($env:PATH -split ';' | Where-Object { $_ })
-$lines = & cmd.exe /d /c 'call "%_TONA_VCVARS%"%_TONA_VCARGS% >nul && set'
+$lines = & cmd.exe /d /c '%_TONA_VCCALL% >nul && set'
 if ($LASTEXITCODE -ne 0) { throw "vcvars64.bat failed ($LASTEXITCODE)" }
 foreach ($line in $lines) {
   $eq = $line.IndexOf('=')
   if ($eq -le 0) { continue }
   $k = $line.Substring(0, $eq)
   $v = $line.Substring($eq + 1)
-  if ($k -eq '_TONA_VCVARS' -or $k -eq '_TONA_VCARGS' -or $k -ieq 'PROMPT') { continue }
+  if ($k -eq '_TONA_VCCALL' -or $k -ieq 'PROMPT') { continue }
   if ($k -ieq 'PATH') {
     $newDirs = @($v -split ';' | Where-Object { $_ -and ($oldPath -notcontains $_) })
     [array]::Reverse($newDirs)

@@ -25,7 +25,7 @@ name: tests
 # Tiers (#263): a pull request runs the Linux jobs for what it changes and the platform and deep jobs only for their own
 # areas; a push to main and a manual run (workflow_dispatch: gh workflow run tests.yml --ref <branch>) turn every area
 # on, so main gets the full matrix after every merge. A red push run on main is fixed or reverted before anything else
-# merges (docs/contribute/testing.md#ci-tiers).
+# merges (docs/contribute/testing.md#ci-tiers). The exception is engine-windows-hip: shared code starts it too.
 # Which job runs for which change on a pull request (scripts/ci-changes.sh sets the areas; every path the script cannot
 # place sets `shared`). Skipped jobs count as passed for the required checks. `ci` (a change of CI itself) runs every
 # job.
