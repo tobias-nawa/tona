@@ -188,6 +188,7 @@ void Forward::reset() {
     const size_t ring_bytes = (h_.window + (size_t)chunk_) * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
     HIPCHECK(hipMemsetAsync(hist_, 0, hist_floats_ * sizeof(float), st_));
     // Local KV rings are exported in full by export_state(); zero them so prior sequences cannot leak into HostSnap.
+    // all slots: per-layer ring slots of the single sequence, not request slots
     for (uint32_t slot = 0; slot < slots_.size(); slot++) {
         const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
         if (!h_.is_local(il)) continue;

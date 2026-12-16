@@ -56,6 +56,7 @@ from cpp_safety_gpu import check_gpu_safety, needs_gpu_safety
 from cpp_safety_json import check_json_safety
 from cpp_safety_lifetime import check_bare_dump, check_chat_reference_members
 from cpp_safety_parse import PARSE_PROC_PREFIX, check_parse_proc_sandbox, check_win_create_process_app
+from cpp_safety_slots import check_recover_all_slots
 
 SCAN_SUFFIXES = (".h", ".hpp", ".c", ".cc", ".cpp", ".cu", ".hip", ".mm", ".metal")
 SCAN_PREFIXES = ("engine/", "installer/")
@@ -453,6 +454,7 @@ def check_file(rel: str, source: str) -> list[str]:
     problems.extend(check_json_safety(rel, code, _match_delim, _split_top_args))
     problems.extend(check_bare_dump(rel, code))
     problems.extend(check_chat_reference_members(rel, code))
+    problems.extend(check_recover_all_slots(rel, code, source))
     problems.extend(check_win_create_process_app(rel, code, _match_delim, _split_top_args))
     need_gpu = needs_gpu_safety(rel, code)
     need_funcs = (

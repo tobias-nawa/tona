@@ -54,6 +54,7 @@ void IkForward::Impl::reset() {
     pos = 0;
     prof.clear();
     n_blocks = n_bank = prelude_blocks = 0;
+    // all slots: IkSlot is a per-layer ring set of the single sequence, not a request slot
     for (IkSlot& s : slots) {
         for (DevBuf* b : {&s.hist_k, &s.hist_v, &s.hist_o, &s.hist_f})
             cuda_check(cudaMemset(b->raw(), 0, b->bytes()), "memset");
