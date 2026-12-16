@@ -128,8 +128,9 @@ if ($Hip) {
   if ($LASTEXITCODE -ne 0) { throw "tar failed extracting $whl ($LASTEXITCODE)" }
   $rocmPath = Join-Path $root '_rocm_sdk_core'
   # CMake 4 (enable_language(HIP)) needs lib/cmake/hip-lang, which only the devel wheel carries, as a tarball that
-  # TheRock's `rocm-sdk init` unpacks into the core directory. Same unpacking here: strip the `_rocm_sdk_devel` prefix,
-  # keep the core package's own __init__.py and .info.
+  # TheRock's `rocm-sdk init` unpacks into the core directory. Only lib/cmake is taken: the rest of the tarball is
+  # symlinks that point back into the core package (extracting them over the real files breaks amdclang++.exe) plus
+  # libraries and headers that the build does not use.
   $devUrl = 'https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/rocm_sdk_devel-7.2.1-py3-none-win_amd64.whl'
   $devSha = '19e6ee67e13432b7c1e8a4077df795dcb1239546ae314700c4b4d97e5b4b8f63'
   $devWhl = Join-Path $dl 'rocm_sdk_devel-7.2.1-py3-none-win_amd64.whl'
@@ -141,7 +142,7 @@ if ($Hip) {
   New-Item -ItemType Directory -Force -Path $devDir | Out-Null
   & tar.exe -xf $devWhl -C $devDir rocm_sdk_devel/_devel.tar
   if ($LASTEXITCODE -ne 0) { throw "tar failed extracting $devWhl ($LASTEXITCODE)" }
-  & tar.exe -xf (Join-Path $devDir 'rocm_sdk_devel\_devel.tar') -C $rocmPath --strip-components=1 --exclude '_rocm_sdk_devel/__init__.py' --exclude '_rocm_sdk_devel/.info'
+  & tar.exe -xf (Join-Path $devDir 'rocm_sdk_devel\_devel.tar') -C $rocmPath --strip-components=1 _rocm_sdk_devel/lib/cmake
   if ($LASTEXITCODE -ne 0) { throw "tar failed unpacking the devel tarball ($LASTEXITCODE)" }
   Remove-Item -Recurse -Force $devDir, $devWhl
   if (-not (Test-Path (Join-Path $rocmPath 'lib\cmake\hip-lang\hip-lang-config.cmake'))) { throw 'hip-lang-config.cmake missing after the devel unpack' }
