@@ -6,6 +6,7 @@ import { appendAll } from "./dom-append.js";
 import { el } from "./documents-meta.js";
 import { t } from "./i18n.js";
 import { buildScheduleApprovalCard } from "./scheduled-approval.js";
+import { renderMarkdown } from "./markdown.js";
 import { createStreamCoalescer } from "./stream-buffer.js";
 import { buildWebApprovalCard } from "./web-approval.js";
 
@@ -13,7 +14,7 @@ const $ = (id) => document.getElementById(id);
 
 export class DocumentsChat {
   constructor(cb) {
-    this.cb = cb; // { getDoc(), openChat(chatId), onNotice(msg), onWebSettings?() }
+    this.cb = cb; // { getDoc(), openChat(chatId), openDocument?(id, page), onNotice(msg), onWebSettings?() }
     this.threads = new Map(); // docId -> { chatId, turns: [{ q, a, streaming, cards }], contextSent }
     this.controller = null;
     this.activeDocId = null;
@@ -109,6 +110,14 @@ export class DocumentsChat {
       appendAll(cardsEl, turn.cards);
     }
     const bodyEl = el("div", "", turn.a || (turn.streaming ? t("common.thinking") : ""));
+    if (!turn.streaming && turn.a) {
+      // Same sanitized renderer as the main chat; streaming stays plain text until the turn ends, as there.
+      bodyEl.className = "md";
+      bodyEl.dir = "auto";
+      bodyEl.replaceChildren(renderMarkdown(turn.a, new Map(), () => {}, {
+        onOpenDocument: (id, page) => this.cb.openDocument?.(id, page),
+      }));
+    }
     if (turn.streaming) {
       turn._cardsEl = cardsEl;
       turn._bodyEl = bodyEl;
