@@ -188,6 +188,12 @@ func runBackupRestoreCLI(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err := backup.CheckDataDirIdle(dataDir); err != nil {
+		if errors.Is(err, backup.ErrDataDirInUse) {
+			return errors.New("tona-app is running; restore from Settings > Backup in the app, or stop tona-app first")
+		}
+		return err
+	}
 	res, err := backup.Restore(fl.Arg(0), dataDir, pass)
 	if err != nil {
 		return err

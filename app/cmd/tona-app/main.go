@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/agentd"
+	"github.com/tobias-nawa/tona/app/internal/backup"
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
@@ -277,6 +278,14 @@ func baseServerConfig(o options, token string, ui fs.FS) server.Config {
 }
 
 func run(o options) error {
+	lock, err := backup.LockDataDir(o.dataDir)
+	if err != nil {
+		if errors.Is(err, backup.ErrDataDirInUse) {
+			return fmt.Errorf("another tona-app already uses %s; stop it first or pick another --data-dir", o.dataDir)
+		}
+		return err
+	}
+	defer lock.Release()
 	token, eng, err := openAuthAndEngine(o)
 	if err != nil {
 		return err
