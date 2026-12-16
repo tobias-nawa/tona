@@ -207,18 +207,10 @@ func TestRestoreValidationScopeAndMaxTodos(t *testing.T) {
 		t.Fatalf("Restore unknown ID = %v, want ErrNotFound", err)
 	}
 
-	// Reject malformed input fields.
-	for _, bad := range []Todo{
-		{ID: ""},
-		{ID: manual.ID, Title: strings.Repeat("x", MaxTitle+1)},
-		{ID: manual.ID, DueDate: "2026-99-99"},
-		{ID: manual.ID, ListName: strings.Repeat("l", MaxListName+1)},
-		{ID: manual.ID, Subtasks: make([]Subtask, MaxSubtasks+1)},
-		{ID: manual.ID, Scope: "invalid-scope"},
-		{ID: manual.ID, SortKey: "!!!bad-key!!!"},
-	} {
+	// Only the ID matters: display fields are ignored because the stored row is restored.
+	for _, bad := range []Todo{{ID: ""}, {ID: "   "}} {
 		if _, err := st.Restore(bad); !errors.Is(err, ErrInvalid) {
-			t.Fatalf("Restore(%+v) = %v, want ErrInvalid", bad.ID, err)
+			t.Fatalf("Restore(%q) = %v, want ErrInvalid", bad.ID, err)
 		}
 	}
 

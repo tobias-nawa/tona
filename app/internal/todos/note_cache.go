@@ -153,7 +153,8 @@ func parseNoteCheckboxes(pagePath, pageName, text string) []parsedNoteTodo {
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	inFence := false
 	start := skipFrontmatter(lines)
-	defaultList := topFolderOf(pagePath)
+	// Note names may be longer than the list-name input limit; clients echo the name back.
+	defaultList := truncateRunes(topFolderOf(pagePath), MaxListName)
 	var out []parsedNoteTodo
 	for i := start; i < len(lines); i++ {
 		trimmed := strings.TrimSpace(lines[i])

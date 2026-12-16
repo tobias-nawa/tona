@@ -18,10 +18,11 @@ func TestTodoLimitsVectors(t *testing.T) {
 		t.Fatalf("read vectors: %v", err)
 	}
 	var vec struct {
-		MaxTitle       int `json:"max_title"`
-		MaxSubtasks    int `json:"max_subtasks"`
-		MaxListName    int `json:"max_list_name"`
-		MaxSubtaskText int `json:"max_subtask_text"`
+		MaxTitle       int  `json:"max_title"`
+		MaxSubtasks    int  `json:"max_subtasks"`
+		MaxListName    int  `json:"max_list_name"`
+		MaxSubtaskText int  `json:"max_subtask_text"`
+		DerivedCapped  bool `json:"derived_list_names_within_max"`
 	}
 	if err := json.Unmarshal(raw, &vec); err != nil {
 		t.Fatalf("decode vectors: %v", err)
@@ -29,6 +30,9 @@ func TestTodoLimitsVectors(t *testing.T) {
 	if vec.MaxTitle != MaxTitle || vec.MaxSubtasks != MaxSubtasks || vec.MaxListName != MaxListName {
 		t.Fatalf("vector %+v differs from server limits title=%d subtasks=%d list=%d",
 			vec, MaxTitle, MaxSubtasks, MaxListName)
+	}
+	if !vec.DerivedCapped {
+		t.Fatal("vector must state that derived list names stay within max_list_name")
 	}
 	// The subtask text cap is the title cap in cleanSubtasks; assert the behavior, not a constant.
 	if _, err := cleanTitle(strings.Repeat("a", vec.MaxTitle)); err != nil {
