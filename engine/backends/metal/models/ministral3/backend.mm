@@ -64,6 +64,7 @@ public:
     void commit(int m) override { run_.commit(m); }
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
+        if (nll) backend::check_prompt_ids(tokens, n, vocab_, false, "Metal mistral3 prefill");
         if (run_.chunk() > 0) return run_.prefill(tokens, n, nll);
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         const int slot = run_.slot();

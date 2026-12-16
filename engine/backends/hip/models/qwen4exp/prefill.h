@@ -33,8 +33,8 @@ struct Qwen4ExpPfFlags {
     static const Qwen4ExpPfFlags& get();
 };
 
-// Up GEMM with the mix in the epilogue (gemm_f16_mix); TONA_PF_MIX=0 turns it off
-bool qwen4exp_mix_fused(uint32_t n_hc, uint32_t d);
+// Up GEMM with the mix in the epilogue (gemm_f16_mix); TONA_PF_MIX=0 or oversized gr.up turns it off
+bool qwen4exp_mix_fused(uint32_t n_hc, uint32_t d, uint32_t hc_rank, uint32_t expert_ff);
 
 // Buffers of the quantized self-attention phase
 struct QsaBufs {

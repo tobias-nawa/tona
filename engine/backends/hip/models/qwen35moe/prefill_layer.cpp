@@ -163,7 +163,11 @@ public:
     void dump_mtp(const std::any&, const PfDumpSink&) const override {}
     size_t wcache_bytes(const std::vector<PfLayer>& layers, const std::any&, const MoeShape& h,
                         const WcSizer& w) const override;
-    void each_arch_weight(const std::any&, const std::function<void(const PfW&)>&) const override {}
+    void each_arch_weight(const std::any& arch, const std::function<void(const PfW&)>& f) const override {
+        if (!arch.has_value()) return;
+        const Qwen35PfMtp& m = Qwen35PfRes::of(arch).mtp;
+        for (const PfW* w : {&m.eh, &m.k, &m.v}) f(*w);
+    }
     void dump_layer(const std::any&, size_t, const PfDumpSink&) const override {}
     void dump_head(const std::any&, const PfDumpSink&) const override {}
     void layer(PrefillRun& run, uint32_t l, int j) const override {

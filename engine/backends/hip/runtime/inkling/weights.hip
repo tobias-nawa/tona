@@ -3,11 +3,13 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <stdexcept>
 #include <vector>
 
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/kernels/gemm/gemm.h"
 #include "backends/hip/platform/gtt.h"
+#include "backends/hip/runtime/inkling/shape_check.h"
 #include "backends/hip/runtime/inkling/weights.h"
 #include "base/env.h"
 #include "gguf/quant.h"
@@ -60,6 +62,8 @@ Weights::~Weights() { release_all(); }
 
 DevMat Weights::mat(const TensorInfo* t, bool cache_fp8) {
     if (!t) return {};
+    if (!inkling_mat_aligned(t->type, static_cast<int64_t>(t->dims[0])))
+        throw std::runtime_error("HIP inkling: quantized matrix row length must be a positive multiple of 32");
     void* p = device(t->bytes);
     HIPCHECK(hipMemcpy(p, t->data, t->bytes, hipMemcpyHostToDevice));
     DevMat dm{p, t->type, (int64_t)t->dims[0], (int64_t)t->dims[1]};
@@ -91,6 +95,8 @@ DevMat Weights::mat_small(const TensorInfo* t) {
 }
 
 DevExperts Weights::experts(const TensorInfo* t, int vram_n) {
+    if (!inkling_mat_aligned(t->type, static_cast<int64_t>(t->dims[0])))
+        throw std::runtime_error("HIP inkling: quantized expert row length must be a positive multiple of 32");
     const size_t ebytes = bytes_per_expert(t);
     const int E = (int)t->dims[2];
     vram_n = std::clamp(vram_n, 0, E);

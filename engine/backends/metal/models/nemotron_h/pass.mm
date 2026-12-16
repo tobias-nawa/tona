@@ -3,10 +3,12 @@
 #include "backends/metal/models/nemotron_h/pass.h"
 
 #include <algorithm>
+#include <cstring>
 #include <stdexcept>
 
 #include "backends/metal/guards.h"
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/models/nemotron_h/dflash_hparams.h"
 #include "backends/metal/models/nemotron_h/shape_check.h"
 #include "backends/metal/switches.h"
 
@@ -70,14 +72,12 @@ Pass::Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx,
 }
 
 void Pass::enable_feat_tap(const std::vector<int64_t>& feat_layers, int max_tap_rows) {
+    check_dflash_target_layers(feat_layers, h_.n_layer);
     feat_idx_.assign(h_.n_layer, -1);
-    for (size_t i = 0; i < feat_layers.size(); i++) {
-        const int64_t l = feat_layers[i];
-        if (l < 0 || l >= (int64_t)h_.n_layer) throw std::runtime_error("Metal: DFlash target_layer out of range");
-        feat_idx_[(size_t)l] = (int)i;
-    }
+    for (size_t i = 0; i < feat_layers.size(); i++) feat_idx_[(size_t)feat_layers[i]] = (int)i;
     n_feat_ = (uint32_t)feat_layers.size();
-    if (n_feat_ > 0) feat_ = dev_.floats((uint64_t)std::max(max_tap_rows, BMAX) * n_feat_ * h_.d);
+    feat_ = dev_.floats((uint64_t)std::max(max_tap_rows, BMAX) * n_feat_ * h_.d);
+    if (feat_.b) std::memset(feat_.b.contents, 0, feat_.b.length);
 }
 
 State Pass::make_state() {

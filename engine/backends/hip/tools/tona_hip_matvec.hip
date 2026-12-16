@@ -216,7 +216,7 @@ void measure_type(uint32_t type, const TensorsByLength& lens, const Options& o, 
     Device dev(m);
     CHECK(hipMemcpy(dev.w.get(), m.host.data(), m.host.size(), hipMemcpyHostToDevice));
     CHECK(hipMemcpy(dev.x.get(), x.data(), m.in * 4, hipMemcpyHostToDevice));
-    const bool q8 = tona::gpu::matvec_q8_supported(type);
+    const bool q8 = tona::gpu::matvec_q8_direct_supported(type);
     const std::vector<float> x8 = q8 ? rounded_x(m, dev) : std::vector<float>(m.in);
     auto run_f = [&] {
         tona::gpu::matvec(
@@ -259,7 +259,7 @@ int run(int argc, char** argv) {
     std::mt19937 rng(1);
     for (auto& [type, lens] : by) {
         if (!o.only.empty() && std::find(o.only.begin(), o.only.end(), type) == o.only.end()) continue;
-        if (!tona::gpu::matvec_supported(type)) continue;
+        if (!tona::gpu::matvec_float_supported(type)) continue;
         measure_type(type, lens, o, rng);
     }
     return 0;

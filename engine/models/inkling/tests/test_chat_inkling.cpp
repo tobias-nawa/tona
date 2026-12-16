@@ -24,7 +24,7 @@ struct Result {
 };
 
 Result run(const std::string& out, size_t step) {
-    const auto parser = fmt().make_parser(true, json::array());
+    const auto parser = fmt().make_parser(true, json::parse(R"([{"type":"function","function":{"name":"x"}}])"));
     Result r;
     auto take = [&](const std::vector<OutputParser::Event>& ev) {
         for (const auto& e : ev) {

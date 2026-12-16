@@ -207,6 +207,8 @@ void CodingActivity::Guard::release() {
 }
 
 CodingActivity::Guard CodingActivity::enter(std::string model, std::string project) {
+    model = sanitize_utf8(model);
+    project = sanitize_utf8(project);
     {
         std::lock_guard lk(mu_);
         active_requests_++;

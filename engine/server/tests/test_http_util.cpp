@@ -39,6 +39,22 @@ void test_clock_text() {
     EXPECT(t.find_first_not_of("0123456789:") == std::string::npos);
 }
 
+void test_sanitize_utf8() {
+    using tona::server::sanitize_utf8;
+    EXPECT(sanitize_utf8("plain \xC3\xA4\xE2\x82\xAC\xF0\x9F\x98\x80") == "plain \xC3\xA4\xE2\x82\xAC\xF0\x9F\x98\x80");
+    EXPECT(sanitize_utf8("a\xFC"
+                         "b") ==
+           "a\xEF\xBF\xBD"
+           "b");
+    EXPECT(sanitize_utf8("\xC0\x80") == "\xEF\xBF\xBD\xEF\xBF\xBD");                  // overlong
+    EXPECT(sanitize_utf8("\xED\xA0\x80") == "\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD");  // surrogate
+    EXPECT(sanitize_utf8("\xF4\x90\x80\x80") == "\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD");
+    EXPECT(sanitize_utf8("\xE0\x80\x80").size() == 9 && sanitize_utf8("\xF0\x80\x80\x80").size() == 12);
+    EXPECT(sanitize_utf8("x\xE2\x82") == "x\xEF\xBF\xBD\xEF\xBF\xBD");  // truncated at the end
+    EXPECT(sanitize_utf8("\xE2\x28\xA1").size() == 7);                  // bad continuation
+    EXPECT(sanitize_utf8("").empty());
+}
+
 void test_model_identity() {
     using tona::server::identity_of;
     // The process-wide identity defaults neutrally to local-model before any model loads
@@ -56,6 +72,8 @@ void test_model_identity() {
     EXPECT(full.id == "qwen3.8-flash-next-gsq-rco");
     EXPECT(full.display_name == "Qwen3.8-Flash-Next GSQ-RCO (local)");
     EXPECT(identity_of("Ornith 1.5 / 35B_A3B").id == "ornith-1.5-35b-a3b");
+    // A non-UTF-8 general.name must not reach a strict JSON dump (/v1/models answered 500)
+    EXPECT(identity_of("bad\xFC name").display_name == "bad\xEF\xBF\xBD name (local)");
     // set_model_identity updates the process-wide identity
     tona::server::set_model_identity(full);
     EXPECT(tona::server::model_id() == "qwen3.8-flash-next-gsq-rco");
@@ -224,6 +242,7 @@ int main() {
     return tona::test::run("test_http_util", [] {
         test_ids();
         test_clock_text();
+        test_sanitize_utf8();
         test_model_identity();
         test_dump_request();
         test_sse();

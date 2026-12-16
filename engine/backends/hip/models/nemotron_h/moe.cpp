@@ -24,6 +24,7 @@
 #include <stdexcept>
 
 #include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/nemotron_h/shape_check.h"
 #include "backends/hip/runtime/mega_util.h"
 
 namespace tona::gpu {
@@ -48,10 +49,16 @@ LatentMax latent_max(const NemotronHMoeModel& m) {
 }
 
 void latent_check_shapes(const NemotronHMoeModel& m) {
-    const LatentMax x = latent_max(m);
-    const bool ok = x.lat % 128 == 0 && x.ff % 32 == 0 && x.sff % 32 == 0 && m.hp().d % 128 == 0 &&
-                    x.k * BMAX <= UMAX && m.moe_shape().n_expert <= (uint32_t)MEGA_MAX_EXPERTS_WIDE;
-    if (!ok) throw std::runtime_error("gpu::Mega: shapes of the latent MoE do not match the fixed kernel assumptions");
+    std::vector<NemotronLatentLayer> layers;
+    layers.reserve(m.count(BoltBlockKind::Moe));
+    for (uint32_t i = 0; i < m.count(BoltBlockKind::Moe); i++) {
+        const NemotronLayer& L = m.layers()[m.moe_layer(i)];
+        if (!L.moe.latent_down || !L.moe.latent_up)
+            throw std::runtime_error("gpu::Mega: nemotron_h MoE layer missing latent projection tensors");
+        layers.push_back({L.expert_ff, L.n_used, L.n_expert});
+    }
+    if (!nemotron_h_latent_shapes_ok(m.hp().d, m.hp().latent, m.hp().shexp_ff, layers, m.moe_shape().n_expert))
+        throw std::runtime_error("gpu::Mega: shapes of the latent MoE do not match the fixed kernel assumptions");
 }
 
 LatentMoe::LatentMoe(ProgramBuilder& pb, const NemotronHMoeModel& m)
@@ -78,6 +85,7 @@ void LatentMoe::alloc_buffers() {
 // The selection bias is read by the host every pass. The file holds it as F32, but its mapping is released after the
 // upload (it is no expert tensor), so the policy points into a copy that lives as long as the backend.
 void LatentMoe::route_policy(uint32_t i, const NemotronLayer& L) {
+    if (!L.moe.router_bias) throw std::runtime_error("gpu::Mega: nemotron_h MoE layer missing router_bias tensor");
     const TensorInfo& t = *L.moe.router_bias;
     if (t.type != 0 || !t.data || t.elements() != L.n_expert)
         throw std::runtime_error(std::format("gpu::Mega: {} is not {} F32 values in the file", t.name, L.n_expert));
@@ -93,6 +101,8 @@ std::pair<const void*, uint32_t> LatentMoe::router_weights(const TensorInfo& t, 
 
 // Router and the latent projection read the same input; the CPU needs the router logits and the experts the int8 latent
 void LatentMoe::router_and_latent(uint32_t i, const LatentGeom& G, const MoeWeights& S, const Io& io) {
+    if (!S.latent_down || !S.router)
+        throw std::runtime_error("gpu::Mega: nemotron_h MoE layer missing router or latent_down tensor");
     PfMoe& F = g_.pf_[m_.moe_layer(i)].moe;
     const void* w_down = g_.upload(*S.latent_down);
     const auto [rw, rtype] = router_weights(*S.router, i);
@@ -157,6 +167,7 @@ void LatentMoe::experts(uint32_t i, const LatentGeom& G, const MoeWeights& S, co
     pb_.op(OP_MOE_SUM_LAT,
            {b_.ed, b_.yl, b_.q_yl.q, b_.q_yl.meta, g_.cpu_mode_ ? (void*)(g_.cpu_io_dev_ + g_.cpu_y_off_) : nullptr},
            {UMAX, G.lat});
+    if (!S.latent_up) throw std::runtime_error("gpu::Mega: nemotron_h MoE layer missing latent_up tensor");
     const void* w_up = g_.upload(*S.latent_up);
     F.lat_up = pb_.pw(*S.latent_up, w_up);
     pb_.mv_begin();

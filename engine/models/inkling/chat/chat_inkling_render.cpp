@@ -139,7 +139,9 @@ std::vector<ChatPiece> InklingFormat::render_pieces(const std::vector<Message>& 
     return b.pieces();
 }
 
-std::unique_ptr<OutputParser> InklingFormat::make_parser(bool, const json&) const { return make_inkling_parser(); }
+std::unique_ptr<OutputParser> InklingFormat::make_parser(bool, const json& tools) const {
+    return gate_tool_calls(make_inkling_parser(), tools);
+}
 
 // The model ends a thinking block with <|end_message|>; no trained sentence that asks it to answer now exists
 std::string InklingFormat::think_close(bool) const { return kEnd; }

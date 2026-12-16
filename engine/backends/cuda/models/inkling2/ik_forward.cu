@@ -20,6 +20,7 @@ static_assert(static_cast<int>(kIkShapeMaxStates) == kIkMaxStates);
 static_assert(static_cast<int>(kIkShapeMaxDim) == kIkMixPer * 32);
 static_assert(static_cast<int>(kIkShapeMaxExperts) == kIkMaxExperts);
 static_assert(static_cast<int>(kIkShapeMaxUsed) == kIkMaxUsed);
+static_assert(kIkGemmShapeBk == kIkGemmBk);
 }  // namespace
 
 IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_pass_, int vram_experts_,
@@ -169,7 +170,7 @@ void IkForward::Impl::quantize_q8(IkQuantX& q, const float* x, int k, int n_vecs
 
 void IkForward::Impl::mv(const TensorInfo& w, IkQuantX& q, int vec, const float* x, float* y) {
     const int in = (int)w.dims[0], out = (int)w.dims[1];
-    if (wide_pass && ik_gemm_supported(w.type)) {
+    if (wide_pass && ik_experts_use_gemm(w.type, in, out)) {
         gemm_dense(w, q, vec, y);
         return;
     }
@@ -179,7 +180,6 @@ void IkForward::Impl::mv(const TensorInfo& w, IkQuantX& q, int vec, const float*
         return;
     }
     for (int c = 0; c < nt; c += 8) mv_chunk(w, q, vec, x, y, {c, std::min(8, nt - c)});
-    (void)in, (void)out;
 }
 
 // nb tokens from token c on through the matvec
@@ -252,7 +252,7 @@ IkCtlArgs IkForward::Impl::ctl_args(const Inkling2Loop& L, int c, float* x, cons
                 rank,
                 nt};
     if (use_bf16) a.down_bf16 = db, a.gain_bf16 = gb, a.forget_bf16 = fb;
-    if (wide_pass) {  // the three controllers of a visit share the scratch: they run one after the other
+    if (wide_pass && ik_ctl_wide_shape_ok(d, rank)) {  // the three controllers share scratch: they run sequentially
         a.xn = sc("ctl_xn", 2 * (size_t)nt * d);
         a.part = row_part(st);
     }
@@ -303,7 +303,11 @@ void IkForward::Impl::capture_tap(int64_t visit_idx, const float* src) {
     const int slot = tap_slot(visit_idx);
     if (slot < 0) return;
     const size_t need = (size_t)max_pass * feat_taps.size() * h.d * 4;
-    if (feat_buf.bytes() < need) feat_buf.alloc(need);
+    if (feat_buf.bytes() < need) {
+        if (feat_buf.bytes() > 0) invalidate_graphs();
+        feat_buf.alloc(need);
+        feat_buf.zero(st);
+    }
     k_ik_copy_tap<<<(unsigned)(((size_t)nt * h.d + 255) / 256), 256, 0, st>>>(src, feat_buf.as<float>(), (int)h.d,
                                                                               (int)feat_taps.size(), slot, nt);
 }
@@ -483,10 +487,5 @@ void IkForward::forward(const int32_t* tokens, int n, int n_log, float* out, boo
 int64_t IkForward::pos() const { return p_->pos; }
 void IkForward::reset() { p_->reset(); }
 void IkForward::prof_clear() { p_->prof.clear(); }
-void IkForward::set_feat_taps(std::vector<int64_t> taps) { p_->feat_taps = std::move(taps); }
-const float* IkForward::feat_dev() const { return p_->feat_buf.as<float>(); }
-const void* IkForward::lm_head_buf() const { return &p_->raw(*p_->m.output()); }
-uint32_t IkForward::lm_head_type() const { return p_->m.output()->type; }
-void* IkForward::stream_raw() const { return p_->st; }
 
 }  // namespace tona::cuda

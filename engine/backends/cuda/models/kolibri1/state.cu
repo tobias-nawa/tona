@@ -62,6 +62,7 @@ void KolibriSeqState::reset(cudaStream_t st) {
 }
 
 void KolibriSeqState::save_state(cudaStream_t st) {
+    if (!pending.empty()) throw std::logic_error("CUDA kolibri1: save_state with uncommitted pass");
     cuda_check(cudaMemcpyAsync(state_saved.raw(), state_live.raw(), state_live.bytes(), cudaMemcpyDeviceToDevice, st),
                "kolibri save_state");
     snap_pos = pos;

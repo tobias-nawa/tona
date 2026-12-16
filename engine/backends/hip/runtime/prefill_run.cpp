@@ -195,6 +195,7 @@ void PrefillRun::borrow_slots() {
 void PrefillRun::carve_buffers() {
     Carve c{arena, 0, arena_end};
     const int d = D.d;
+    const int64_t max_in = M.pf_max_in();
     B.e = c.take<float>((size_t)C * D.in_row);
     B.R = c.take<float>((size_t)C * D.hcd);
     B.sc = c.take<float>((size_t)C * 4);
@@ -203,9 +204,9 @@ void PrefillRun::carve_buffers() {
     B.y = c.take<float>((size_t)C * d);
     B.feat = c.take<float>((size_t)C * std::max(D.nfeat, 1));
     B.mixed16 = c.take<_Float16>((size_t)C * d);
-    B.w16_elems = (size_t)3 * EB * D.ff * d;
+    B.w16_elems = prefill_w16_elems((size_t)D.ff, (size_t)d, (size_t)max_in);
     B.w16 = c.take<_Float16>(B.w16_elems);
-    B.x8 = c.take<uint8_t>((size_t)C * M.pf_max_in());
+    B.x8 = c.take<uint8_t>((size_t)C * max_in);
     B.sx = c.take<float>(C);
     B.sw = c.take<float>(M.pf_max_rows());
     B.phase = arena + (c.off + 255) / 256 * 256;

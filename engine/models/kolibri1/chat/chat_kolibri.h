@@ -16,6 +16,9 @@ public:
     std::vector<ChatPiece> render_pieces(const std::vector<Message>& msgs, const json& tools, bool thinking,
                                          const std::string& effort) const override;
     std::unique_ptr<OutputParser> make_parser(bool thinking, const json& tools) const override;
+    // Kolibri writes JSON tool calls, so a forced call opens the same way its rendered history does
+    std::string forced_call(const std::string& name) const override;
+    std::vector<ChatPiece> forced_call_pieces(const std::string& name) const override;
     std::string_view turn_start() const override { return "<|im_start|>"; }
     // 127,906 <|im_end|> and 127,901 <|endoftext|> both end a turn (generation_config.json)
     std::vector<std::string_view> stop_texts() const override { return {"<|im_end|>", "<|endoftext|>"}; }

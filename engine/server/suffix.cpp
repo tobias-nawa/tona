@@ -4,6 +4,8 @@
 
 #include <algorithm>
 
+#include "core/image_rows.h"
+
 namespace tona::server {
 
 uint64_t SuffixIndex::key(const int32_t* t) {
@@ -14,6 +16,9 @@ uint64_t SuffixIndex::key(const int32_t* t) {
 
 void SuffixIndex::add(size_t i) {
     if (i + 1 < KEY) return;
+    // Virtual image ids are never vocabulary ids: a draft holding one would fail the verify pass of every stream
+    for (int j = 0; j < KEY; j++)
+        if (backend::is_virtual_token(h_[i - j])) return;
     auto& v = idx_[key(&h_[i + 1 - KEY])];
     v.push_back((uint32_t)i);
     if (v.size() > 2 * MAX_POS) v.erase(v.begin(), v.end() - MAX_POS);
@@ -28,6 +33,12 @@ void SuffixIndex::sync(const std::vector<int32_t>& toks) {
         h_.push_back(toks[i]);
         add(i);
     }
+}
+
+// What followed a match, up to k tokens and up to the first virtual image id
+void SuffixIndex::copy_continuation(size_t from, int k, std::vector<int32_t>& out) const {
+    for (size_t j = from; j < h_.size() && (int)out.size() < k && !backend::is_virtual_token(h_[j]); j++)
+        out.push_back(h_[j]);
 }
 
 int SuffixIndex::draft(int32_t last, int k, std::vector<int32_t>& out) const {
@@ -52,7 +63,7 @@ int SuffixIndex::draft(int32_t last, int k, std::vector<int32_t>& out) const {
         if (len > best) best = len, best_i = i;  // most recent first: a tie keeps the younger one
     }
     if (best < KEY) return 0;
-    for (size_t j = best_i + 1; j < n && (int)out.size() < k; j++) out.push_back(h_[j]);
+    copy_continuation(best_i + 1, k, out);
     return best;
 }
 

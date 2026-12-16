@@ -86,13 +86,26 @@ kernel void gemmxt(device const float* x [[buffer(0)]], device float* y [[buffer
         device const int*, device const int*, device const ExpertAt*, constant GemmParams&, uint3, uint, uint,    \
         uint);
 // clang-format on
-// The types of the Coder's routed experts
-MOE_TAB(IQ2S)
-MOE_TAB(IQ3XXS)
-MOE_TAB(IQ3S)
-MOE_TAB(IQ4NL)
+// All non-tiled weight types supported for routed experts (matching MV_TYPE and GEMM).
+MOE_TAB(F32)
+MOE_TAB(F16)
+MOE_TAB(BF16)
+MOE_TAB(Q80)
+MOE_TAB(Q4K)
+MOE_TAB(Q5K)
+MOE_TAB(Q6K)
 MOE_TAB(IQ4XS)
+MOE_TAB(IQ4NL)
+MOE_TAB(IQ2XXS)
+MOE_TAB(IQ2XS)
+MOE_TAB(IQ2S)
+MOE_TAB(IQ1S)
+MOE_TAB(IQ1M)
+MOE_TAB(IQ3XXS)
+MOE_TAB(IQ3XXSR)
+MOE_TAB(IQ3S)
 MOE_TAB(Q20)
+MOE_TAB(NVFP4)
 
 // An arena stop: the GPU tells the CPU that the layer's routing is written. The CPU polls this word in shared memory;
 // it sees the write about 55 µs after the GPU, where the shared event's signaledValue took milliseconds

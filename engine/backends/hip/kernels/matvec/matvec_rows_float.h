@@ -5,6 +5,7 @@
 // Part of matvec_dev.h; do not include on its own.
 #pragma once
 
+#include "backends/hip/kernels/matvec/matvec_barrier.h"
 #include "backends/hip/kernels/matvec/matvec_dot_sub.h"
 #include "backends/hip/kernels/matvec/matvec_tables.h"
 
@@ -38,12 +39,10 @@ __device__ __forceinline__ float row_staged(const uint8_t* row, const float* xs,
         const int off = (int)(a & 15), n16 = (off + nb * bb + 15) / 16;
         uint4* d16 = reinterpret_cast<uint4*>(lds);
         for (int i = lane; i < n16; i += WAVE) d16[i] = s16[i];
-        __builtin_amdgcn_fence(__ATOMIC_RELEASE, "wavefront");
-        __builtin_amdgcn_wave_barrier();
-        __builtin_amdgcn_fence(__ATOMIC_ACQUIRE, "wavefront");
+        wave_lds_barrier();
         const float* xb = xs + (size_t)b0 * be;
         for (int sub = lane; sub < nb * be / 32; sub += WAVE) s += dot_sub<T>(lds + off, sub, xb + sub * 32);
-        __builtin_amdgcn_wave_barrier();  // overwrite the buffer only after all lanes have read it
+        wave_lds_barrier();  // overwrite the buffer only after all lanes have read it
     }
     return wave_sum(s);
 }

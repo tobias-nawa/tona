@@ -5,6 +5,7 @@
 #include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/kernels/ik_gemm.h"
 #include "backends/cuda/models/inkling2/ik_impl.h"
+#include "backends/cuda/models/inkling2/ik_shape_check.h"
 
 namespace tona::cuda {
 
@@ -84,7 +85,7 @@ void IkForward::Impl::group_experts(const int* ids, int n_pairs) {
 
 // The expert matvec of the narrow passes, else the grouped GEMM over the pairs grouped by group_experts
 void IkForward::Impl::launch_experts(uint32_t type, const kern::MatvecArgs& m, const __half* xh) {
-    if (!wide_pass) {
+    if (!wide_pass || !ik_experts_use_gemm(type, m.k, m.out_rows)) {
         kern::launch_matvec(type, m, st);
         return;
     }

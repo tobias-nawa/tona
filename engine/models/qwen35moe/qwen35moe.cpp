@@ -3,6 +3,7 @@
 #include "models/qwen35moe/qwen35moe.h"
 
 #include <format>
+#include <limits>
 
 #include "models/rope_yarn.h"
 
@@ -44,17 +45,25 @@ void check_assumptions(const Binder& b, Qwen35Hparams& h) {
     b.check(h.n_mtp <= 1, "more than one MTP layer is not supported");
     b.check(h.full_attn_interval > 0, "full_attention_interval is 0");
     b.check(b.u32(p + "attention.value_length") == h.head_dim, "value_length != key_length");
-    b.check(h.dn_head_dim > 0 && b.u32(p + "ssm.inner_size") == (uint64_t)h.dn_v_heads * h.dn_head_dim,
+    const uint64_t dn_v_dim = static_cast<uint64_t>(h.dn_v_heads) * h.dn_head_dim;
+    const uint64_t dn_k_dim = static_cast<uint64_t>(h.dn_k_heads) * h.dn_head_dim;
+    b.check(h.dn_head_dim > 0 && h.dn_v_heads > 0 && b.u32(p + "ssm.inner_size") == dn_v_dim,
             "ssm.inner_size != V heads x head dim");
-    b.check(h.dn_k_heads > 0 && h.dn_v_heads % h.dn_k_heads == 0, "DeltaNet: V heads are not a multiple of K heads");
+    b.check(h.dn_k_heads > 0 && h.dn_v_heads % h.dn_k_heads == 0 && dn_k_dim <= std::numeric_limits<uint32_t>::max(),
+            "DeltaNet: V heads are not a multiple of K heads or K dim overflows uint32");
     b.check(h.dn_conv >= 2, "ssm.conv_kernel must be at least 2");
     b.check(h.n_head_kv > 0 && h.n_head % h.n_head_kv == 0, "attention: Q heads are not a multiple of KV heads");
     b.check(h.n_expert_used > 0 && h.n_expert_used <= h.n_expert, "expert_used_count is out of range");
     // The oracle and the kernels rotate with one position for all sections: text only (no image or video positions)
     const auto sections = b.gguf().get_int_array(p + "rope.dimension_sections");
     b.check(sections.size() == h.rope_sections.size(), "rope.dimension_sections: expected 4 values");
-    uint32_t pairs = 0;
-    for (size_t i = 0; i < sections.size(); i++) pairs += h.rope_sections[i] = (uint32_t)sections[i];
+    uint64_t pairs = 0;
+    for (size_t i = 0; i < sections.size(); i++) {
+        b.check(sections[i] >= 0 && sections[i] <= std::numeric_limits<uint32_t>::max(),
+                "rope.dimension_sections entry out of range");
+        h.rope_sections[i] = static_cast<uint32_t>(sections[i]);
+        pairs += h.rope_sections[i];
+    }
     b.check(2 * pairs == h.rope_dims, "rope.dimension_sections do not add up to rope.dimension_count / 2");
     b.check(h.rope_dims <= h.head_dim && h.rope_dims % 2 == 0, "rope.dimension_count does not fit the head");
 }

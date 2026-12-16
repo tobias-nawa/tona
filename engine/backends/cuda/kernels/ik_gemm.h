@@ -18,6 +18,7 @@
 #include "backends/cuda/kernels/dequant_q8_iq1.h"
 #include "backends/cuda/kernels/dequant_q8_staged.h"
 #include "backends/cuda/kernels/flash_attn_tc.h"
+#include "backends/cuda/kernels/ik_gemm_check.h"
 
 namespace tona::cuda {
 
@@ -25,15 +26,6 @@ namespace tona::cuda {
 struct IkGemmTask {
     int32_t slot, offset, m0, cnt;
 };
-
-// The types the GEMM runs (the ones whose decode gives int8 sub-blocks)
-inline bool ik_gemm_supported(uint32_t type) {
-    constexpr uint32_t kTypes[] = {8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 29, 40, 42};
-    for (uint32_t t : kTypes) {
-        if (t == type) return true;
-    }
-    return false;
-}
 
 // Groups (token, expert) pairs by expert in O(n_pairs / blockDim.x) using parallel histogram + scatter.
 // Each pair writes an independent output row y[pair], so GEMM output is bit-exact regardless of intra-expert order.

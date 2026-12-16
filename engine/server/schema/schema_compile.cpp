@@ -193,7 +193,7 @@ private:
             if (!types.empty() && std::none_of(types.begin(), types.end(),
                                                [&](const std::string& t) { return value_matches_type(v, t); }))
                 throw std::invalid_argument("json_schema: enum value does not match declared type");
-            std::string lit = v.dump();
+            std::string lit = v.dump(-1, ' ', false, json::error_handler_t::replace);
             add_string_bytes(lit.size());
             lits.push_back(std::move(lit));
         }
@@ -225,7 +225,7 @@ private:
 
     void add_object_prop(std::vector<PropSpec>& props, const std::string& key, uint16_t val_node, bool required) {
         if (props.size() >= kMaxPropsPerObject) throw std::invalid_argument("json_schema: too many object properties");
-        std::string key_lit = json(key).dump();
+        std::string key_lit = json(key).dump(-1, ' ', false, json::error_handler_t::replace);
         add_string_bytes(key_lit.size());
         props.push_back({std::move(key_lit), val_node, required});
     }
@@ -262,6 +262,8 @@ private:
                                             "' missing from properties with additionalProperties: false");
             add_object_prop(props, k, add_node, true);
         }
+        std::sort(props.begin(), props.end(),
+                  [](const PropSpec& a, const PropSpec& b) { return a.key_lit < b.key_lit; });
         const uint16_t id = alloc_node(NodeKind::Object);
         out_->nodes[id].props = std::move(props);
         out_->nodes[id].additional_node = add_node;

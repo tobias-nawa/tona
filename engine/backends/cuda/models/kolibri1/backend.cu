@@ -97,6 +97,7 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
+        if (pos() + n > max_ctx_) throw std::runtime_error("CUDA kolibri1: context length exceeded");
         if (run_->prefill_chunk() > 0) {
             run_->prefill(tokens, n, nll);
             stats_.launches += (n + run_->prefill_chunk() - 1) / run_->prefill_chunk();

@@ -216,8 +216,8 @@ void Forward::qkv_matvecs(const DevLayer& L) {
         share_x(false);
         return;
     }
-    if (!L.local) mm(L.k_conv_proj, in_ptr_[1], kd_), mm(L.v_conv_proj, in_ptr_[2], vd_);
-    mm(L.rel, in_ptr_[0], r_), mm(L.sink, in_ptr_[0], sink_);
+    if (!L.local) mmq(L.k_conv_proj, in_ptr_[1], kd_, sk), mmq(L.v_conv_proj, in_ptr_[2], vd_, sv);
+    mmq(L.rel, in_ptr_[0], r_, 0), mmq(L.sink, in_ptr_[0], sink_, 0);
     share_x(false);
 }
 

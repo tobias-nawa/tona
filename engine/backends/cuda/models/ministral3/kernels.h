@@ -23,6 +23,7 @@ struct RmsNormF16Args {
     int d;
     int nt;
     float eps;
+    float* y32 = nullptr;
 };
 
 struct RopeKvArgs {
@@ -58,7 +59,6 @@ static __global__ void k_m3_rmsnorm_f16(RmsNormF16Args a) {
     const int warp = tid >> 5;
     const int lane = tid & 31;
     const float* xp = a.x + static_cast<int64_t>(t) * a.d;
-    __half* yp = a.y16 + static_cast<int64_t>(t) * a.d;
     float ss = 0.0f;
     for (int i = tid; i < a.d; i += blockDim.x) ss += xp[i] * xp[i];
 #pragma unroll
@@ -73,7 +73,13 @@ static __global__ void k_m3_rmsnorm_f16(RmsNormF16Args a) {
     }
     __syncthreads();
     const float inv = sm[0];
-    for (int i = tid; i < a.d; i += blockDim.x) yp[i] = __float2half_rn(xp[i] * inv * a.w[i]);
+    __half* y16 = a.y16 ? (a.y16 + static_cast<int64_t>(t) * a.d) : nullptr;
+    float* y32 = a.y32 ? (a.y32 + static_cast<int64_t>(t) * a.d) : nullptr;
+    for (int i = tid; i < a.d; i += blockDim.x) {
+        const float v = xp[i] * inv * a.w[i];
+        if (y16) y16[i] = __float2half_rn(v);
+        if (y32) y32[i] = v;
+    }
 }
 
 // NORM interleaved YaRN RoPE + Llama-4 query temperature scale + FP16 KV store.

@@ -65,6 +65,7 @@ Forward::Forward(const GraniteDoclingModel& m, int64_t max_ctx, int prefill_chun
       attn_splits_(std::clamp(attn_splits, 1, kAttnSplitsMax)),
       wddm_flush_stride_(std::max(0, wddm_flush_stride)) {
     gd_check_shapes(h_);
+    gd_check_weights(m_);
     try {
         cuda_check(cudaStreamCreateWithFlags(&st_, cudaStreamNonBlocking), "cudaStreamCreateWithFlags");
         alloc_and_upload_weights();
@@ -100,10 +101,11 @@ void Forward::alloc_and_upload_weights() {
     weight_arena_.alloc(wb);
     uint8_t* base = weight_arena_.as<uint8_t>();
     size_t off = 0;
-    q8_ok_ = (h_.d % 32 == 0) && (h_.d_ff % 32 == 0) && ((h_.n_head * h_.head_dim) % 32 == 0);
+    const bool dims_q8_ok =
+        gd_q8_aligned(h_.d) && gd_q8_aligned(h_.d_ff) && gd_q8_aligned(static_cast<int64_t>(h_.n_head) * h_.head_dim);
     const bool attn_wide_ok =
         (h_.head_dim == 128) || (h_.head_dim == 64 && hd64_gqa_supported(h_.n_head, h_.n_head_kv));
-    wide_ok_ = q8_ok_ && attn_wide_ok;
+    wide_ok_ = dims_q8_ok && attn_wide_ok;
     layers_.resize(h_.n_layer);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         const GraniteDoclingLayer& src = m_.layers()[l];
@@ -230,6 +232,16 @@ void Forward::proj_wide(const WeightView& w, float* y, int nt) {
         gemm_wide(w, x16_.as<__half>(), y, nt);
 }
 
+void Forward::emit_norm_q8(const float* src, const float* w, int nb) {
+    const int d = static_cast<int>(h_.d);
+    if (gd_q8_aligned(d)) {
+        kern::launch_rmsnorm_q8({src, w, xn_.as<float>(), xq_.as<int8_t>(), xq_meta_.as<kern::Q8Meta>(), d, h_.rms_eps},
+                                nb, st_);
+        return;
+    }
+    launch_rmsnorm({src, w, nullptr, xn_.as<float>(), d, nb, h_.rms_eps}, st_);
+}
+
 void Forward::emit_decode_layer(uint32_t l, int nb, const int64_t* pos_dev, int64_t pos0, const float* ds_host) {
     const int d = static_cast<int>(h_.d), ff = static_cast<int>(h_.d_ff);
     const int nh = static_cast<int>(h_.n_head), nkv = static_cast<int>(h_.n_head_kv);
@@ -239,10 +251,7 @@ void Forward::emit_decode_layer(uint32_t l, int nb, const int64_t* pos_dev, int6
     int8_t* xqd = xq_.as<int8_t>();
     kern::Q8Meta* md = xq_meta_.as<kern::Q8Meta>();
     const LayerWeights& L = layers_[l];
-    if (q8_ok_)
-        kern::launch_rmsnorm_q8({xd, L.attn_norm, xnd, xqd, md, d, h_.rms_eps}, nb, st_);
-    else
-        launch_rmsnorm({xd, L.attn_norm, nullptr, xnd, d, nb, h_.rms_eps}, st_);
+    emit_norm_q8(xd, L.attn_norm, nb);
     mv(L.q, xnd, q_.as<float>(), nb);
     mv(L.k, xnd, k_.as<float>(), nb);
     mv(L.v, xnd, v_.as<float>(), nb);
@@ -252,17 +261,15 @@ void Forward::emit_decode_layer(uint32_t l, int nb, const int64_t* pos_dev, int6
     launch_attn_decode({q_.as<float>(), kc_[l], vc_[l], part_o_.as<float>(), part_m_.as<float>(), part_s_.as<float>(),
                         attn_o_.as<float>(), pos_dev, nh, nkv, hd, nb, attn_splits_, pos0, sc_.attention},
                        st_);
-    if (q8_ok_) kern::launch_quantize_q8(attn_o_.as<float>(), xqd, md, nh * hd, nb, st_);
+    if (gd_q8_aligned(static_cast<int64_t>(nh) * hd))
+        kern::launch_quantize_q8(attn_o_.as<float>(), xqd, md, nh * hd, nb, st_);
     mv(L.o, attn_o_.as<float>(), xnd, nb);
     launch_scaled_add(xd, xnd, sc_.residual, static_cast<int64_t>(nb) * d, st_);
-    if (q8_ok_)
-        kern::launch_rmsnorm_q8({xd, L.ffn_norm, xnd, xqd, md, d, h_.rms_eps}, nb, st_);
-    else
-        launch_rmsnorm({xd, L.ffn_norm, nullptr, xnd, d, nb, h_.rms_eps}, st_);
+    emit_norm_q8(xd, L.ffn_norm, nb);
     mv(L.gate, xnd, g_.as<float>(), nb);
     mv(L.up, xnd, u_.as<float>(), nb);
     launch_swiglu(g_.as<float>(), u_.as<float>(), act_.as<float>(), nullptr, static_cast<int64_t>(nb) * ff, st_);
-    if (q8_ok_) kern::launch_quantize_q8(act_.as<float>(), xqd, md, ff, nb, st_);
+    if (gd_q8_aligned(ff)) kern::launch_quantize_q8(act_.as<float>(), xqd, md, ff, nb, st_);
     mv(L.down, act_.as<float>(), xnd, nb);
     launch_scaled_add(xd, xnd, sc_.residual, static_cast<int64_t>(nb) * d, st_);
     if (ds_host != nullptr) {
@@ -277,12 +284,7 @@ void Forward::emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int
     if (n_logits > 0) {
         const int d = static_cast<int>(h_.d);
         const float* tail_x = x_.as<float>() + static_cast<size_t>(nb - n_logits) * d;
-        if (q8_ok_)
-            kern::launch_rmsnorm_q8(
-                {tail_x, out_norm_, xn_.as<float>(), xq_.as<int8_t>(), xq_meta_.as<kern::Q8Meta>(), d, h_.rms_eps},
-                n_logits, st_);
-        else
-            launch_rmsnorm({tail_x, out_norm_, nullptr, xn_.as<float>(), d, n_logits, h_.rms_eps}, st_);
+        emit_norm_q8(tail_x, out_norm_, n_logits);
         mv(lm_head_, xn_.as<float>(), logits_.as<float>(), n_logits);
         if (sc_.inv_logits != 1.0f)
             launch_scale(logits_.as<float>(), sc_.inv_logits, static_cast<int64_t>(n_logits) * h_.vocab, st_);
@@ -411,9 +413,7 @@ void Forward::run_wide_embedded(const float* host_emb, int n, int n_logits, floa
         }
     }
     for (int t = n - n_logits; t < n; ++t) {
-        kern::launch_rmsnorm_q8({x_.as<float>() + static_cast<size_t>(t) * d, out_norm_, xn_.as<float>(),
-                                 xq_.as<int8_t>(), xq_meta_.as<kern::Q8Meta>(), d, h_.rms_eps},
-                                1, st_);
+        emit_norm_q8(x_.as<float>() + static_cast<size_t>(t) * d, out_norm_, 1);
         mv(lm_head_, xn_.as<float>(), logits_.as<float>(), 1);
         if (sc_.inv_logits != 1.0f) launch_scale(logits_.as<float>(), sc_.inv_logits, h_.vocab, st_);
         float* dst = logits_out + static_cast<size_t>(t - (n - n_logits)) * h_.vocab;

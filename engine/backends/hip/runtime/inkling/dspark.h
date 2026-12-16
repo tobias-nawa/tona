@@ -99,13 +99,22 @@ void dspark_markov_in(const DsparkMarkovInArgs& a, hipStream_t st);
 void dspark_gru_update(const DsparkGruArgs& a, hipStream_t st);
 void dspark_pick_token(const DsparkPickArgs& a, hipStream_t st);
 
+struct DsparkCfg {
+    int64_t max_ctx = 0;
+    int64_t target_d = 0;
+    int64_t target_n_visits = 0;
+    int64_t vocab_real = 0;
+    int64_t vocab_pad = 0;
+    int chunk = 1024;
+};
+
 class DSpark {
 public:
     static constexpr int kLayers = 3;
     static constexpr int kTargets = 4;
     static constexpr int kMaxBlock = 8;
 
-    DSpark(const Gguf& g, int64_t max_ctx, int64_t target_d, int64_t vocab_real, int64_t vocab_pad, int chunk = 1024);
+    DSpark(const Gguf& g, const DsparkCfg& cfg);
     ~DSpark();
     DSpark(const DSpark&) = delete;
     DSpark& operator=(const DSpark&) = delete;

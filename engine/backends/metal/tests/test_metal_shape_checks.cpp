@@ -7,12 +7,14 @@
 #include <stdexcept>
 #include <vector>
 
+#include "backends/metal/matmul_policy.h"
 #include "backends/metal/models/granite_docling/shape_check.h"
 #include "backends/metal/models/kolibri1/shape_check.h"
 #include "backends/metal/models/ministral3/shape_check.h"
 #include "backends/metal/models/nemotron_h/shape_check.h"
 #include "backends/metal/models/qwen35moe/shape_check.h"
 #include "backends/metal/models/qwen4exp/shape_check.h"
+#include "backends/metal/tests/test_metal_policy_checks.h"
 
 namespace {
 
@@ -271,6 +273,11 @@ void test_nemotron_h_shapes() {
 void test_kolibri1_shapes() {
     using tona::Kolibri1Hparams;
     using tona::metal::kol::check_shapes;
+    using tona::metal::kol::kKolMaxI32;
+    using tona::metal::kol::kKolMaxRingParam;
+    constexpr uint32_t kMaxTopk =
+        static_cast<uint32_t>(kKolMaxI32 - Kolibri1Hparams::N_SINK - Kolibri1Hparams::N_RECENT);
+
     Kolibri1Hparams base{};
     base.n_layer = 32;
     base.d = 2048;
@@ -281,11 +288,19 @@ void test_kolibri1_shapes() {
     base.n_expert_used = 8;
     base.window = 1024;
     base.pool_block = 16;
+    base.pool_blocks = 1024;
+    base.index_topk = 2048;
     check_shapes(base);
 
     Kolibri1Hparams ok = base;
     ok.n_expert = 1024;
+    ok.window = kKolMaxRingParam;
+    ok.pool_block = kKolMaxRingParam;
+    ok.pool_blocks = 1;
+    ok.index_topk = kMaxTopk;
+    check_shapes(ok);
     ok.pool_block = 2;
+    ok.index_topk = 1;
     check_shapes(ok);
 
     auto bad = [&](auto mut) { expect_bad(base, check_shapes, mut); };
@@ -302,8 +317,18 @@ void test_kolibri1_shapes() {
     bad([](Kolibri1Hparams& h) { h.n_expert_used = 0; });
     bad([](Kolibri1Hparams& h) { h.n_expert_used = h.n_expert + 1; });
     bad([](Kolibri1Hparams& h) { h.window = 0; });
+    bad([](Kolibri1Hparams& h) { h.window = kKolMaxRingParam + 1u; });
+    bad([](Kolibri1Hparams& h) { h.window = 0xFFFFFFFFu; });
     bad([](Kolibri1Hparams& h) { h.pool_block = 0; });
     bad([](Kolibri1Hparams& h) { h.pool_block = 1; });
+    bad([](Kolibri1Hparams& h) { h.pool_block = kKolMaxRingParam + 1u; });
+    bad([](Kolibri1Hparams& h) { h.pool_block = 0xFFFFFFFFu; });
+    bad([](Kolibri1Hparams& h) { h.pool_blocks = 0; });
+    bad([](Kolibri1Hparams& h) { h.pool_blocks = 0x10000u, h.pool_block = 0x10000u; });
+    bad([](Kolibri1Hparams& h) { h.pool_blocks = 0x8000u, h.pool_block = 0x10000u; });
+    bad([](Kolibri1Hparams& h) { h.index_topk = 0; });
+    bad([](Kolibri1Hparams& h) { h.index_topk = kMaxTopk + 1u; });
+    bad([](Kolibri1Hparams& h) { h.index_topk = 0xFFFFFF00u; });
 }
 
 void test_ministral3_shapes() {
@@ -412,6 +437,25 @@ void test_granite_docling_shapes() {
     EXPECT(throws_runtime([&] { check_vision_shapes(fine_bad, true); }));
 }
 
+void test_metal_use_mma_shape() {
+    using tona::metal::metal_use_mma_shape;
+    // K must be a positive multiple of 32 (mvm_* loops over P.k / 32 chunks).
+    EXPECT(!metal_use_mma_shape(0, 512, 256, 32000, 4));
+    EXPECT(!metal_use_mma_shape(16, 512, 256, 32000, 4));
+    EXPECT(!metal_use_mma_shape(24, 512, 256, 32000, 4));
+    EXPECT(metal_use_mma_shape(32, 512, 256, 32000, 4));
+    EXPECT(!metal_use_mma_shape(48, 512, 256, 32000, 4));
+    EXPECT(metal_use_mma_shape(64, 512, 256, 32000, 4));
+
+    // Token threshold, 8-row tiling, positive rows, min_rows, and vocab exclusion.
+    EXPECT(!metal_use_mma_shape(64, 512, 256, 32000, 2));
+    EXPECT(metal_use_mma_shape(64, 512, 256, 32000, 3));
+    EXPECT(!metal_use_mma_shape(64, 0, 0, 32000, 4));
+    EXPECT(!metal_use_mma_shape(64, 248, 256, 32000, 4));
+    EXPECT(!metal_use_mma_shape(64, 260, 256, 32000, 4));
+    EXPECT(!metal_use_mma_shape(64, 32000, 256, 32000, 4));
+}
+
 }  // namespace
 
 int main() {
@@ -423,6 +467,8 @@ int main() {
         test_kolibri1_shapes();
         test_ministral3_shapes();
         test_granite_docling_shapes();
+        test_metal_use_mma_shape();
+        test_metal_policy::run_all(g_fail);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL: unexpected exception: %s\n", e.what());
         return 1;

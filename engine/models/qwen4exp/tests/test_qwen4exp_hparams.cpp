@@ -4,6 +4,7 @@
 // the PLE hash reach the Hparams and the MoeShape, and a file without sections leaves them 0.
 #include <exception>
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -26,10 +27,13 @@ struct HparamCfg {
     uint32_t full_attn_interval = 2;
     uint32_t dn_k_heads = 2;
     uint32_t dn_v_heads = 4;
+    uint32_t dn_head_dim = 4;
     uint32_t dn_conv = 4;
+    std::optional<uint32_t> ssm_inner;
     uint32_t n_head_kv = 2;
     uint32_t head_dim = 4;
     uint32_t rope_dims = 4;
+    std::optional<uint32_t> ple_dim;
     uint32_t ple_ngram = 3;
     uint32_t ple_heads_per_ngram = 2;
     uint32_t ple_conv = 4;
@@ -45,6 +49,8 @@ struct HparamCfg {
 // 4 layers, every 2nd one QSA (indexer block 4); d 8 = 4 PLE heads of 2
 void write_keys(GgufWriter& w, const HparamCfg& c) {
     const std::string p = "qwen4exp.";
+    const uint32_t ssm_inner = c.ssm_inner ? *c.ssm_inner : c.dn_v_heads * c.dn_head_dim;
+    const uint32_t ple_dim = c.ple_dim ? *c.ple_dim : c.d / 4;
     w.header(c.n_tensors, 36 + (c.sections ? 1u : 0u) + (c.pre ? 1u : 0u));
     w.kv_str("general.architecture", "qwen4exp");
     if (c.pre) w.kv_str("tokenizer.ggml.pre", c.pre);
@@ -56,9 +62,9 @@ void write_keys(GgufWriter& w, const HparamCfg& c) {
                                                        {"full_attention_interval", c.full_attn_interval},
                                                        {"ssm.group_count", c.dn_k_heads},
                                                        {"ssm.time_step_rank", c.dn_v_heads},
-                                                       {"ssm.state_size", 4},
+                                                       {"ssm.state_size", c.dn_head_dim},
                                                        {"ssm.conv_kernel", c.dn_conv},
-                                                       {"ssm.inner_size", c.dn_v_heads * 4},
+                                                       {"ssm.inner_size", ssm_inner},
                                                        {"attention.head_count", 4},
                                                        {"attention.head_count_kv", c.n_head_kv},
                                                        {"attention.key_length", c.head_dim},
@@ -71,7 +77,7 @@ void write_keys(GgufWriter& w, const HparamCfg& c) {
                                                        {"expert_used_count", c.n_expert_used},
                                                        {"expert_feed_forward_length", 4},
                                                        {"expert_shared_feed_forward_length", 4},
-                                                       {"embedding_length_per_layer_input", c.d / 4},
+                                                       {"embedding_length_per_layer_input", ple_dim},
                                                        {"ple.ngram_size", c.ple_ngram},
                                                        {"ple.heads_per_ngram", c.ple_heads_per_ngram},
                                                        {"ple.conv_kernel", c.ple_conv},
@@ -405,6 +411,49 @@ void test_tiled_row_split(const tona::test::TempDir& dir) {
     EXPECT(mq->layers()[0].beta->dims == (std::vector<uint64_t>{256, 4}));
 }
 
+void test_u32_overflow_hparams(const tona::test::TempDir& dir) {
+    HparamCfg ple_hpn_ov;
+    ple_hpn_ov.ple_ngram = 3, ple_hpn_ov.ple_heads_per_ngram = 0x80000002u;
+    EXPECT(throws_with([&] { read_cfg(dir, "ple_hpn_ov.gguf", ple_hpn_ov); }, "ple.heads_per_ngram"));
+
+    HparamCfg ple_ng1;
+    ple_ng1.ple_ngram = 1, ple_ng1.d = 0, ple_ng1.ple_dim = 0;
+    EXPECT(throws_with([&] { read_cfg(dir, "ple_ng1.gguf", ple_ng1); }, "ple.ngram_size"));
+
+    // 65536 * 65537 == 2^32 + 65536 wraps to 65536 in uint32_t.
+    HparamCfg ple_wrap;
+    ple_wrap.ple_ngram = 2, ple_wrap.ple_heads_per_ngram = 65536, ple_wrap.ple_dim = 65537, ple_wrap.d = 65536;
+    EXPECT(throws_with([&] { read_cfg(dir, "ple_wrap.gguf", ple_wrap); }, "PLE: heads x row width != d"));
+
+    // 65536 * 65536 == 2^32 wraps to 0 in uint32_t.
+    HparamCfg ple_zero_wrap;
+    ple_zero_wrap.ple_ngram = 2, ple_zero_wrap.ple_heads_per_ngram = 65536, ple_zero_wrap.ple_dim = 65536;
+    ple_zero_wrap.d = 0;
+    EXPECT(throws_with([&] { read_cfg(dir, "ple_zero_wrap.gguf", ple_zero_wrap); }, "PLE: heads x row width != d"));
+
+    HparamCfg ple_zero_dim;
+    ple_zero_dim.d = 0, ple_zero_dim.ple_dim = 0;
+    EXPECT(throws_with([&] { read_cfg(dir, "ple_zero_dim.gguf", ple_zero_dim); }, "PLE: heads x row width != d"));
+
+    // 0x10000001 * 16 == 2^32 + 16 wraps to 16 in uint32_t.
+    HparamCfg dn_v_wrap;
+    dn_v_wrap.dn_k_heads = 1, dn_v_wrap.dn_v_heads = 0x10000001u, dn_v_wrap.dn_head_dim = 16, dn_v_wrap.ssm_inner = 16;
+    EXPECT(throws_with([&] { read_cfg(dir, "dn_v_wrap.gguf", dn_v_wrap); }, "ssm.inner_size"));
+
+    HparamCfg dn_zero_hd;
+    dn_zero_hd.dn_head_dim = 0, dn_zero_hd.ssm_inner = 0;
+    EXPECT(throws_with([&] { read_cfg(dir, "dn_zero_hd.gguf", dn_zero_hd); }, "ssm.inner_size"));
+
+    HparamCfg dn_k_ov;
+    dn_k_ov.dn_k_heads = 0x10000001u, dn_k_ov.dn_v_heads = 0, dn_k_ov.dn_head_dim = 16, dn_k_ov.ssm_inner = 0;
+    EXPECT(throws_with([&] { read_cfg(dir, "dn_k_ov.gguf", dn_k_ov); }, "ssm.inner_size"));
+
+    tona::Hparams ov;
+    ov.dn_k_heads = 0x10000001u, ov.dn_v_heads = 0x10000001u, ov.dn_head_dim = 16;
+    EXPECT(tona::test::throws([&] { (void)ov.dn_k_dim(); }));
+    EXPECT(tona::test::throws([&] { (void)ov.dn_v_dim(); }));
+}
+
 }  // namespace
 
 int main() {
@@ -417,5 +466,6 @@ int main() {
         test_ple_ngram2_and_malformed_hparams(dir);
         test_structural_hparams(dir);
         test_mtp_hparams(dir);
+        test_u32_overflow_hparams(dir);
     });
 }

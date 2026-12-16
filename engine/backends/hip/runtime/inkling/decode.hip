@@ -4,6 +4,7 @@
 // first call runs the pass eagerly (the lazy setup of the kernels happens there), the second captures it, every later
 // call replays the graph: a visit is about 45 launches, 48 visits a token, and the launch cost of the eager pass was
 // most of its time.
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 
@@ -46,6 +47,17 @@ std::vector<int64_t> Forward::layer_expert_weight_bytes(const Inkling2LoopModel&
         out.push_back(b);
     }
     return out;
+}
+
+int64_t Forward::fixed_bytes(const Inkling2LoopModel& m, int chunk_w) {
+    const Inkling2Hparams& h = m.hp();
+    const int64_t kv = (int64_t)h.n_head_kv * h.head_dim, d = h.d, T = chunk_w;
+    const int64_t local = h.n_visits() - h.n_global_visits();
+    const int64_t max_in = (int64_t)std::max<size_t>(
+        {2 * (size_t)h.d, (size_t)h.n_head * h.head_dim, (size_t)h.expert_ff, (size_t)h.gate_rank});
+    const int64_t chunk = T * 4 * (60 * d + h.n_used * (2 * d + 3 * h.expert_ff) + 3 * max_in / 2);  // work buffers
+    return local * (h.window + T) * kv * 4 + (int64_t)h.n_visits() * (h.conv - 1) * (2 * kv + 2 * d) * 8 + chunk +
+           (int64_t)h.vocab * 4;
 }
 
 int64_t Forward::fp8_core_bytes(const Inkling2LoopModel& m) {

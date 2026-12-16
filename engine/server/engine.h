@@ -108,6 +108,8 @@ private:
     void poll_pressure(bool idle);
     bool should_interleave_queue() const;
     void admit_interleaved_prefills();
+    // The best-priority waiting job cannot interleave (images) and a slot is free: admit() must take it
+    bool head_needs_plain_admit() const;
     void step_interleaved_prefill();
     void prune_cancelled_prefills();
     void run_interleaved_decode(double took_ms, double budget_ms);

@@ -178,10 +178,10 @@ __global__ void __launch_bounds__(WAVE) k_lc_topk_finish(TopkArgs a) {
         for (int i = 0; i < K; i++)
             sh_top[tid][i] = {a.part_val[(int64_t)slot_p * K + i], a.part_id[(int64_t)slot_p * K + i]};
     }
-    __builtin_amdgcn_wave_barrier();
+    wave_lds_barrier();
     for (int step = kTopkSplits / 2; step > 0; step /= 2) {
         if (tid < step) topk_merge(sh_top[tid], sh_top[tid + step], K);
-        __builtin_amdgcn_wave_barrier();
+        wave_lds_barrier();
     }
     const double mx = (double)sh_top[0][0].val;
     if (tid < kTopkSplits) {
@@ -189,13 +189,13 @@ __global__ void __launch_bounds__(WAVE) k_lc_topk_finish(TopkArgs a) {
         const double zp = a.part_z[slot_p];
         sh_z[tid] = zp > 0.0 ? zp * exp(a.part_mx[slot_p] - mx) : 0.0;
     }
-    __builtin_amdgcn_wave_barrier();
+    wave_lds_barrier();
     if (tid == 0) {
         double tot = 0.0;
         for (int i = 0; i < kTopkSplits; i++) tot += sh_z[i];
         sh_z[0] = tot;
     }
-    __builtin_amdgcn_wave_barrier();
+    wave_lds_barrier();
     if (tid < K) {
         const double log_z = log(sh_z[0]);
         const double lp = ((double)sh_top[0][tid].val - mx) - log_z;
@@ -256,7 +256,7 @@ __global__ void __launch_bounds__(128) k_lc_attn(AttnArgs a) {
         if (lane == 0) sc[ki] = s;
         mx = fmaxf(mx, s);
     }
-    __builtin_amdgcn_wave_barrier();
+    wave_lds_barrier();
     float sum = 0.0f;
     for (int ki = lane; ki < a.nodes; ki += WAVE) {
         const float e = __expf(sc[ki] - mx);
@@ -264,7 +264,7 @@ __global__ void __launch_bounds__(128) k_lc_attn(AttnArgs a) {
         sum += e;
     }
     const float inv = 1.0f / wave_sum(sum);
-    __builtin_amdgcn_wave_barrier();
+    wave_lds_barrier();
     float* dst = a.ctx + (int64_t)qi * a.hidden + (int64_t)h * hd;
     for (int d = lane; d < hd; d += WAVE) {
         float acc = 0.0f;

@@ -43,7 +43,7 @@ struct PropSpec {
 
 struct SchemaNode {
     std::vector<std::string> literals;   // Enum: sorted unique canonical JSON literals
-    std::vector<PropSpec> props;         // Object: deterministic sorted key order
+    std::vector<PropSpec> props;         // Object: deterministic sorted key_lit order
     std::vector<uint16_t> alts;          // AnyOf: alternative node ids
     uint16_t item_node = kNoNode;        // Array: element schema node
     uint16_t additional_node = kNoNode;  // Object: schema for extra keys (kNoNode: forbidden)
@@ -110,8 +110,8 @@ private:
 
 struct Frame {
     uint16_t node = 0;
-    uint16_t a = 0;    // Object: prop_idx (or kAddProp) | Enum: lo
-    uint16_t b = 0;    // Enum: hi
+    uint16_t a = 0;    // Object: prop_idx (or kAddProp) or kObjKey/kObjAddKey lo | Enum: lo
+    uint16_t b = 0;    // Object kObjKey/kObjAddKey: hi | Enum: hi
     uint16_t pos = 0;  // byte offset inside literal/key/keyword
     uint8_t phase = 0;
     uint8_t sub = 0;  // ws count | UTF-8/escape sub-state | keyword choice

@@ -24,6 +24,16 @@ constexpr size_t kChunkHeadroomBytes = 256ULL << 20;  // 256 MiB spare VRAM marg
 constexpr uint32_t kGdMaxHeadDim = 128;               // k_gd_attn_decode_s1 / s2 fixed 128-thread block
 constexpr uint32_t kGdMaxRopeDim = 256;               // RoPE pair limit
 
+inline bool gd_q8_aligned(int64_t dim) { return dim >= 32 && (dim % 32) == 0; }
+
+// Float weight types (F32=0, F16=1, BF16=30) read FP32 activations; quantized types require Q8_1 (multiple of 32).
+inline bool gd_type_needs_q8(uint32_t type) { return type != 0 && type != 1 && type != 30; }
+
+inline void gd_check_matrix_q8_align(uint32_t type, int64_t in_dim) {
+    if (gd_type_needs_q8(type) && !gd_q8_aligned(in_dim))
+        throw std::runtime_error("CUDA granite_docling: quantized matrix input dim must be a positive multiple of 32");
+}
+
 inline void gd_check_shapes(const GraniteDoclingHparams& h) {
     if (h.n_layer == 0 || h.d == 0 || h.d_ff == 0 || h.vocab == 0)
         throw std::runtime_error("CUDA granite_docling: zero model dimension");
@@ -33,6 +43,22 @@ inline void gd_check_shapes(const GraniteDoclingHparams& h) {
         throw std::runtime_error("CUDA granite_docling: head_dim exceeds kernel limit 128");
     if (h.n_rot > kGdMaxRopeDim || h.n_rot > h.head_dim || (h.n_rot % 2) != 0)
         throw std::runtime_error("CUDA granite_docling: invalid RoPE n_rot (must be even, <= head_dim, <= 256)");
+}
+
+inline void gd_check_weights(const GraniteDoclingModel& m) {
+    auto check_t = [](const TensorInfo* t) {
+        if (t && !t->dims.empty()) gd_check_matrix_q8_align(t->type, static_cast<int64_t>(t->dims[0]));
+    };
+    check_t(m.output());
+    for (const GraniteDoclingLayer& L : m.layers()) {
+        check_t(L.attn_q);
+        check_t(L.attn_k);
+        check_t(L.attn_v);
+        check_t(L.attn_output);
+        check_t(L.ffn_gate);
+        check_t(L.ffn_up);
+        check_t(L.ffn_down);
+    }
 }
 
 // Granite muP scaling multipliers derived directly from GraniteDoclingHparams.

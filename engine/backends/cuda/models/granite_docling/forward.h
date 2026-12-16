@@ -70,6 +70,7 @@ private:
     void alloc_and_upload_weights();
     void alloc_buffers();
     void embed_token_into(int32_t token, float* dst) const;
+    void emit_norm_q8(const float* src, const float* w, int nb);
     void emit_decode_layer(uint32_t l, int nb, const int64_t* pos_dev, int64_t pos0, const float* ds_host);
     void emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int n_logits);
     void ensure_decode_graph();
@@ -99,7 +100,6 @@ private:
     int64_t pos_ = 0;
     size_t vram_bytes_ = 0;
     bool wide_ok_ = false;
-    bool q8_ok_ = false;
     const backend::ImageRows* image_rows_ = nullptr;
     cudaStream_t st_ = nullptr;
     cudaGraphExec_t dec_graph_ = nullptr;

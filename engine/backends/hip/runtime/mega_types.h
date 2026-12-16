@@ -15,10 +15,11 @@
 namespace tona::gpu {
 
 constexpr int MEGA_BMAX = backend::BMAX;  // tokens per pass (k_mega<4> up to 4, k_mega<8> above)
-constexpr int MEGA_UMAX = 128;            // experts per layer and pass (union over the tokens), >= n_expert_used * BMAX
-constexpr int MEGA_MAX_CELLS = 4096;      // KV cells per token in the QSA attention (top-k blocks and tail)
-constexpr int MEGA_SMAX = backend::SMAX;  // sequences with their own state (slots), TONA_SEQS
-constexpr int MEGA_RAW_RING = 16;         // raw indexer keys in the ring (the pool needs the last blk, plus one pass)
+constexpr int MEGA_UMAX = kMegaUmax;      // experts per layer and pass (union over the tokens), >= n_expert_used * BMAX
+constexpr int MEGA_MAX_CELLS = kMegaMaxCells;  // KV cells per token in the QSA attention (top-k blocks and tail)
+constexpr int MEGA_SMAX = backend::SMAX;       // sequences with their own state (slots), TONA_SEQS
+constexpr int MEGA_RAW_RING =
+    kMegaRawRing;  // raw indexer keys in the ring (the pool needs the last blk, plus one pass)
 
 using MegaStats = backend::Stats;
 

@@ -64,27 +64,45 @@ void collect_val_start_first(const CompiledSchema& s, const Branch& br, FirstByt
     collect_val_start_complex(s, br, node, fb, visited);
 }
 
+void collect_utf8_cont_first(uint8_t sub, FirstBytes& fb) {
+    if (sub == detail::kUtf8E0)
+        fb.set_range(0xA0, 0xBF);
+    else if (sub == detail::kUtf8ED)
+        fb.set_range(0x80, 0x9F);
+    else if (sub == detail::kUtf8F0)
+        fb.set_range(0x90, 0xBF);
+    else if (sub == detail::kUtf8F4)
+        fb.set_range(0x80, 0x8F);
+    else
+        fb.set_range(0x80, 0xBF);
+}
+
 void collect_string_first(const Frame& f, FirstBytes& fb) {
     if (f.phase == detail::kStrBody) {
         if (f.sub == detail::kUtf8Ready) {
             fb.plain_str = true;
             fb.set_range(0x20, 0x7F), fb.set_range(0xC2, 0xF4);
-        } else if (f.sub == detail::kUtf8E0) {
-            fb.set_range(0xA0, 0xBF);
-        } else if (f.sub == detail::kUtf8ED) {
-            fb.set_range(0x80, 0x9F);
-        } else if (f.sub == detail::kUtf8F0) {
-            fb.set_range(0x90, 0xBF);
-        } else if (f.sub == detail::kUtf8F4) {
-            fb.set_range(0x80, 0x8F);
         } else {
-            fb.set_range(0x80, 0xBF);
+            collect_utf8_cont_first(f.sub, fb);
         }
     } else if (f.phase == detail::kStrEscape) {
         for (const char ch : std::string_view("\"\\/bfnrtu")) fb.set(static_cast<uint8_t>(ch));
     } else if (f.phase == detail::kStrHex) {
         fb.set_range('0', '9'), fb.set_range('a', 'f'), fb.set_range('A', 'F');
     }
+}
+
+void collect_add_key_first(const SchemaNode& node, const Frame& f, FirstBytes& fb) {
+    if (f.phase == detail::kObjAddKeyEsc) {
+        for (const char ch : std::string_view("\"\\/bfnrt")) fb.set(static_cast<uint8_t>(ch));
+        return;
+    }
+    if (f.sub != detail::kUtf8Ready) return collect_utf8_cont_first(f.sub, fb);
+    fb.plain_str = true;
+    fb.set_range(0x20, static_cast<uint8_t>('"' - 1));
+    fb.set_range(static_cast<uint8_t>('"' + 1), 0x7F);
+    fb.set_range(0xC2, 0xF4);
+    if (!detail::add_key_exact_match(node.props, f.a, f.b, f.pos)) fb.set('"');
 }
 
 void collect_number_first(const CompiledSchema& s, const Frame& f, FirstBytes& fb) {
@@ -104,18 +122,27 @@ void collect_number_first(const CompiledSchema& s, const Frame& f, FirstBytes& f
 
 void collect_array_first(const CompiledSchema& s, const Branch& br, const SchemaNode& node, FirstBytes& fb) {
     const Frame& f = br.frames[br.depth - 1];
-    if (f.phase == detail::kArrAfterItem) return fb.set(','), fb.set(']');
+    const bool can_item = br.depth < kMaxStack && detail::prop_fits_depth(s, node.item_node, br.nesting);
+    if (f.phase == detail::kArrAfterItem) {
+        fb.set(']');
+        if (can_item) fb.set(',');
+        return;
+    }
     if (f.phase == detail::kArrAfterOpen) fb.set(']');
-    if (br.depth < kMaxStack && node.item_node < s.nodes.size()) {
+    if (can_item) {
         Branch sub = br;
         sub.frames[sub.depth++] = Frame{node.item_node, 0, 0, 0, detail::kValStart, kMaxWs};
         collect_val_start_first(s, sub, fb);
     }
 }
 
-void collect_object_first(const Frame& f, const SchemaNode& node, FirstBytes& fb) {
-    const bool has_more = f.a < node.props.size() || node.additional_node != kNoNode;
-    if (f.phase == detail::kObjAfterKey) return fb.set(':');
+void collect_object_first(const CompiledSchema& s, const Branch& br, const SchemaNode& node, FirstBytes& fb) {
+    const Frame& f = br.frames[br.depth - 1];
+    if (f.phase == detail::kObjAfterKey) {
+        if (br.depth < kMaxStack) fb.set(':');
+        return;
+    }
+    const bool has_more = br.depth < kMaxStack && detail::obj_has_reachable_prop(s, node, f.a, br.nesting);
     if (f.phase == detail::kObjAfterVal) {
         if (detail::obj_can_close(node, f.a)) fb.set('}');
         if (has_more) fb.set(',');
@@ -130,13 +157,17 @@ void collect_container_first(const CompiledSchema& s, const Branch& br, FirstByt
     if (f.node >= s.nodes.size()) return;
     const SchemaNode& node = s.nodes[f.node];
     if (f.phase == detail::kObjKey) {
-        if (f.a < node.props.size() && f.pos < node.props[f.a].key_lit.size())
-            fb.set(static_cast<uint8_t>(node.props[f.a].key_lit[f.pos]));
+        const size_t hi = std::min<size_t>(f.b, node.props.size());
+        for (size_t i = f.a; i < hi; i++) {
+            if (!detail::prop_fits_depth(s, node.props[i].value_node, br.nesting)) continue;
+            if (f.pos < node.props[i].key_lit.size()) fb.set(static_cast<uint8_t>(node.props[i].key_lit[f.pos]));
+        }
         return;
     }
+    if (f.phase == detail::kObjAddKey || f.phase == detail::kObjAddKeyEsc) return collect_add_key_first(node, f, fb);
     if (f.sub < kMaxWs) fb.set_ws();
     if (f.phase <= detail::kArrAfterComma) return collect_array_first(s, br, node, fb);
-    collect_object_first(f, node, fb);
+    collect_object_first(s, br, node, fb);
 }
 
 void collect_branch_first(const CompiledSchema& s, const Branch& br, FirstBytes& fb) {

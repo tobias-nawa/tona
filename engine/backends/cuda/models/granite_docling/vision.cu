@@ -401,7 +401,7 @@ GraniteDoclingVisionOutput VisionForward::encode(const VisionTileInput& in) {
     size_t tap_i = 0;
     for (uint32_t l = 0; l < v_.n_layer; ++l) {
         run_layer(layers_[l], n_patches);
-        if (std::find(v_.deepstack_indexes.begin(), v_.deepstack_indexes.end(), l) != v_.deepstack_indexes.end()) {
+        if (tap_i < v_.deepstack_indexes.size() && v_.deepstack_indexes[tap_i] == l) {
             cuda_check(
                 cudaMemcpyAsync(sc_.ds_taps[tap_i++].raw(), sc_.x.raw(),
                                 static_cast<size_t>(n_patches) * v_.d * sizeof(float), cudaMemcpyDeviceToDevice, st_),

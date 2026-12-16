@@ -21,6 +21,13 @@ namespace tona::gpu {
 // Matches BAR_DONE (256 words in mega_ops.h) and mtp_pick_merge (THREADS >= 256 in mega_op_mtp.h).
 inline constexpr int kMegaMaxBlocks = 256;
 
+// Fixed megakernel buffer capacities shared between device code (mega_types.h / mega_ops.h) and host shape validators.
+inline constexpr int kMegaUmax = 128;       // union of routed experts per layer and pass (>= n_expert_used * BMAX)
+inline constexpr int kMegaMaxCells = 4096;  // selected KV cells per token (top-k blocks + tail or sinks + recent)
+inline constexpr int kMegaRawRing = 16;     // raw indexer key ring slots per QSA layer
+inline constexpr int kMegaDnHeadDim = 128;  // DeltaNet head dimension (DS)
+inline constexpr int kMegaPrefillEb = 8;    // prefill w16 scratch capacity in experts (3 * EB * expert_ff * d)
+
 inline int clamp_mega_blocks(int blocks) { return std::clamp(blocks, 1, kMegaMaxBlocks); }
 
 // Partial pick buffer stride in floats for OP_MTP_PICK: 3 floats per block across the widest launch grid.
@@ -158,6 +165,23 @@ inline int prefill_moe_batch_limit(int max_batch, size_t w16_bytes, size_t slot_
     return static_cast<int>(std::min<size_t>({static_cast<size_t>(max_batch), w16_cap, staging_slots}));
 }
 
+// Prefill w16 scratch capacity in FP16 elements: holds 3 * kMegaPrefillEb * expert_ff * d for MoE expert staging,
+// and at least max(max_in, d) elements so every dense projection and the LM head fit at least one full row without
+// overflowing w16 or collapsing slice height to zero.
+inline constexpr size_t prefill_w16_elems(size_t expert_ff, size_t d, size_t max_in) {
+    const size_t expert_elems = size_t{3} * static_cast<size_t>(kMegaPrefillEb) * expert_ff * d;
+    const size_t min_row = max_in > d ? max_in : d;
+    return expert_elems > min_row ? expert_elems : min_row;
+}
+
+// Maximum rows of width `in` that fit in `cap_elems`, aligned down to 128 when at least 128 rows fit.
+// Returns 0 when in == 0 or even a single row exceeds cap_elems; otherwise returns per in [1, cap_elems / in].
+inline constexpr size_t prefill_slice_rows(size_t cap_elems, size_t in) {
+    if (in == 0u) return 0u;
+    const size_t q = cap_elems / in;
+    return q >= 128u ? (q / 128u) * 128u : q;
+}
+
 // Per-pass mailbox sequence stride: power of 2 >= max(64, n_layer + 4) so layer handshakes [1..n_layer], bypass done
 // (n_layer + 1), yield (stride - 2), and abort (stride - 1) never collide across passes or wrap onto 0.
 TONA_MEGA_HD constexpr uint32_t mega_pass_seq_stride(uint32_t n_layer) {
@@ -177,6 +201,74 @@ TONA_MEGA_HD constexpr uint32_t mega_yield_tag(uint64_t seq, uint32_t stride) {
 
 TONA_MEGA_HD constexpr uint32_t mega_abort_tag(uint64_t seq, uint32_t stride) {
     return static_cast<uint32_t>(seq + stride - 1u);
+}
+
+// Row-aligned Q8_0 repacking requires non-empty dims with inner row length dims[0] a positive multiple of 32 so
+// 32-element Q8_0 blocks never straddle across rows.
+inline bool mega_upload_q8_0_dims_ok(const std::vector<uint64_t>& dims) {
+    if (dims.empty() || dims[0] == 0u || (dims[0] % 32u) != 0u) return false;
+    for (size_t i = 1; i < dims.size(); i++) {
+        if (dims[i] == 0u) return false;
+    }
+    return true;
+}
+
+struct MoeCarveDims {
+    int d = 0;
+    int ff = 0;
+    int sff = 0;
+    int ne = 0;
+    int max_e = 0;
+    int lat = 0;
+};
+
+struct MoeCarveElems {
+    size_t rl = 0;
+    size_t sel = 0;
+    size_t sw = 0;
+    size_t rowmap = 0;
+    size_t xg = 0;
+    size_t G = 0;
+    size_t U = 0;
+    size_t A16 = 0;
+    size_t O = 0;
+    size_t sg = 0;
+    size_t su = 0;
+    size_t sa16 = 0;
+    size_t sho = 0;
+    size_t shi = 0;
+};
+
+// Element counts carved for one MoE prefill chunk of C tokens (carve_moe in runtime/prefill_plan.cpp).
+// Latent MoE (nemotron_h) stages lat_down(x) into b.G (float) and b.A16 (f16) for C * lat elements, and scatters
+// expert inputs/outputs of width lat into b.xg (f16) and b.O (float) for C * ne * lat elements, so sizing with
+// std::max prevents overflow even when lat > ne * ff or lat > d.
+inline MoeCarveElems moe_carve_elems(const MoeCarveDims& D, int C) {
+    const size_t c = static_cast<size_t>(std::max(0, C));
+    const size_t d = static_cast<size_t>(std::max(0, D.d));
+    const size_t ff = static_cast<size_t>(std::max(0, D.ff));
+    const size_t sff = static_cast<size_t>(std::max(0, D.sff));
+    const size_t ne = static_cast<size_t>(std::max(0, D.ne));
+    const size_t max_e = static_cast<size_t>(std::max(0, D.max_e));
+    const size_t lat = static_cast<size_t>(std::max(0, D.lat));
+    const size_t exp_w = std::max(d, lat);
+    const size_t ff_or_lat = std::max(c * ne * ff, c * lat);
+    return {
+        c * max_e,
+        c * ne,
+        c * ne,
+        c * ne,
+        std::max(c * ne * exp_w, c * lat),
+        ff_or_lat,
+        c * ne * ff,
+        ff_or_lat,
+        c * ne * exp_w,
+        c * sff,
+        c * sff,
+        c * sff,
+        c * d,
+        c,
+    };
 }
 
 }  // namespace tona::gpu

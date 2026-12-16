@@ -3,13 +3,17 @@
 // Host unit tests for Metal RAII PassSplitGuard and ScopedBufT (no Metal SDK required).
 #include <algorithm>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "backends/metal/guards.h"
+#include "backends/metal/tests/test_metal_kernel_types.h"
 #include "backends/metal/tests/test_metal_params_checks.h"
 #include "testing/test_support.h"
 
@@ -331,9 +335,41 @@ void test_validate_tokens_bounds() {
     expect_oob(zero_tok, 1, 0);
 }
 
+std::filesystem::path find_metal_kernel(const char* dir_arg, const char* filename) {
+    if (dir_arg && dir_arg[0] != '\0') return std::filesystem::path(dir_arg) / filename;
+    for (std::filesystem::path p = std::filesystem::current_path();;) {
+        const auto cand = p / "engine/backends/metal/kernels" / filename;
+        if (std::filesystem::exists(cand)) return cand;
+        const auto parent = p.parent_path();
+        if (parent.empty() || parent == p) break;
+        p = parent;
+    }
+    return std::filesystem::path(__FILE__).parent_path().parent_path() / "kernels" / filename;
+}
+
+void test_m2_ssd_prefill_diag_barrier(const char* kernel_dir) {
+    const auto path = find_metal_kernel(kernel_dir, "mamba2_ssd.metal");
+    std::ifstream f(path);
+    EXPECT(f.is_open());
+    if (!f.is_open()) return;
+    const std::string src((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    const size_t kpos = src.find("kernel void m2_ssd_prefill");
+    EXPECT(kpos != std::string::npos);
+    if (kpos == std::string::npos) return;
+    const size_t init_pos = src.find("tg_diag[tid] = 0.f;", kpos);
+    const size_t loop_pos = src.find("for (uint c0 = 0;", kpos);
+    EXPECT(init_pos != std::string::npos);
+    EXPECT(loop_pos != std::string::npos);
+    EXPECT(init_pos < loop_pos);
+    if (init_pos == std::string::npos || loop_pos == std::string::npos || init_pos >= loop_pos) return;
+    const size_t bar_pos = src.find("threadgroup_barrier(mem_flags::mem_threadgroup);", init_pos);
+    EXPECT(bar_pos != std::string::npos);
+    EXPECT(bar_pos < loop_pos);
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     test_pass_split_guard_normal_and_exception();
     test_scoped_buf_release_move_and_unwind();
     test_scoped_fd_move_reset_and_partial_open_unwind();
@@ -342,6 +378,9 @@ int main() {
     test_cb_drain_guard_unwind();
     test_cb_drain_guard_wait_chunk_error();
     test_validate_tokens_bounds();
+    const char* kernel_dir = argc > 1 ? argv[1] : nullptr;
+    test_m2_ssd_prefill_diag_barrier(kernel_dir);
+    test_metal_kernel_types::run_all(find_metal_kernel(kernel_dir, "matvec.metal").parent_path().parent_path());
     test_metal_params::run_all();
     return tona::test::finish("metal_guards");
 }

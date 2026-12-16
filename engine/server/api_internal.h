@@ -62,6 +62,10 @@ void finish_request(Request& q, const std::string& choice, const std::string& na
 // without forced start, and no stream. A negative value is an error. Call after finish_request.
 void check_max_tokens(Request& q);
 
+// Appends one stop sequence or an array of them to q.stops. Throws std::invalid_argument (a 400) for a non-string
+// entry, more than 16 entries, or an entry over 256 bytes: every stop is searched on every generated token.
+void add_stops(Request& q, const json& value, const char* field);
+
 // Sampling fields shared by both APIs
 void read_sampling(Request& q, const json& r);
 

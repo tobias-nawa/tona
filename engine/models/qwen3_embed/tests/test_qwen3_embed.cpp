@@ -4,6 +4,7 @@
 // CPU reference (Q8_0 and F32 activation diagnostic), backend registration, and optional full model check.
 #include <cmath>
 #include <cstdlib>
+#include <exception>
 #include <memory>
 #include <string>
 #include <vector>
@@ -159,6 +160,46 @@ void test_rejects_non_f32_norms() {
     }
 }
 
+void test_rejects_q_dim_overflow() {
+    Dims d;
+    d.n_head = 0x02000001u, d.n_head_kv = 0x02000001u, d.head_dim = 128;
+    EXPECT(tona::test::throws([&] { (void)d.q_dim(); }));
+    EXPECT(tona::test::throws([&] { (void)d.kv_dim(); }));
+
+    tona::test::TempDir dir("qwen3_embed_ov");
+    const auto voc = tona::test::embed::make_vocab();
+    tona::test::GgufWriter w;
+    w.header(0, 19);
+    w.kv_str("general.architecture", "qwen3");
+    w.kv_u32("qwen3.pooling_type", 3);
+    w.kv_u32("qwen3.embedding_length", 32);
+    w.kv_u32("qwen3.block_count", 1);
+    w.kv_u32("qwen3.attention.head_count", 0x02000001u);
+    w.kv_u32("qwen3.attention.head_count_kv", 1);
+    w.kv_u32("qwen3.attention.key_length", 128);
+    w.kv_u32("qwen3.attention.value_length", 128);
+    w.kv_u32("qwen3.feed_forward_length", 32);
+    w.kv_u32("qwen3.context_length", 128);
+    w.kv_f32("qwen3.rope.freq_base", 1000000.0f);
+    w.kv_f32("qwen3.attention.layer_norm_rms_epsilon", 1e-6f);
+    w.kv_str("tokenizer.ggml.model", "gpt2");
+    w.kv_str("tokenizer.ggml.pre", "qwen2");
+    w.kv_arr_str("tokenizer.ggml.tokens", voc.tokens);
+    w.kv_arr_i32("tokenizer.ggml.token_type", voc.types);
+    w.kv_arr_str("tokenizer.ggml.merges", {});
+    w.kv_bool("tokenizer.ggml.add_eos_token", true);
+    w.kv_u32("tokenizer.ggml.eos_token_id", tona::test::embed::kEosId);
+    const auto path = dir.path() / "q_dim_ov.gguf";
+    w.save(path);
+    bool caught = false;
+    try {
+        (void)Model(path.string());
+    } catch (const std::exception& e) {
+        caught = std::string(e.what()).contains("attention query dimension exceeds uint32");
+    }
+    EXPECT(caught);
+}
+
 void test_model(const char* path) {
     EmbeddingService svc(path, "cpu");
     const Model& m = svc.model();
@@ -189,6 +230,7 @@ int main() {
         test_q8_matmul_and_unpack();
         test_synthetic_model_and_service();
         test_rejects_non_f32_norms();
+        test_rejects_q_dim_overflow();
         if (const char* p = std::getenv("TONA_EMBED_MODEL")) test_model(p);
     });
 }

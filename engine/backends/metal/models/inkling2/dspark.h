@@ -19,6 +19,7 @@ struct DsparkCfg {
     int64_t vocab_real = 0;
     int64_t vocab_pad = 0;
     int chunk = 0;
+    int64_t n_visits = 0;
 };
 
 struct DsparkDraftReq {

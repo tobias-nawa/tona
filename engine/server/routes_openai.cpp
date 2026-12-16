@@ -39,7 +39,8 @@ json call_json(const ToolCall& c, int index, bool with_index) {
     json t = {
         {"id", rand_id("call_")},
         {"type", "function"},
-        {"function", {{"name", c.name}, {"arguments", c.args.dump(-1, ' ', false, json::error_handler_t::replace)}}}};
+        {"function",
+         {{"name", c.name}, {"arguments", c.object_args().dump(-1, ' ', false, json::error_handler_t::replace)}}}};
     if (with_index) t["index"] = index;
     return t;
 }

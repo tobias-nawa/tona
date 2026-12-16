@@ -161,5 +161,13 @@ __device__ __forceinline__ bool grid_barrier(unsigned* bar, unsigned long long* 
     return !aborted;
 }
 
+// Wavefront-scoped release/acquire memory fence and wave barrier for cross-lane LDS visibility on RDNA
+// (orders split GFX12 s_wait_dscnt / s_wait_loadcnt / s_wait_storecnt across lanes of one wave).
+__device__ __forceinline__ void wave_lds_barrier() {
+    __builtin_amdgcn_fence(__ATOMIC_RELEASE, "wavefront");
+    __builtin_amdgcn_wave_barrier();
+    __builtin_amdgcn_fence(__ATOMIC_ACQUIRE, "wavefront");
+}
+
 }  // namespace
 }  // namespace tona::gpu

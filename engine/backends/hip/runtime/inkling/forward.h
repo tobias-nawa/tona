@@ -203,6 +203,9 @@ private:
     bool qa_ = false;
     int8_t* qa_q_[4] = {};
     tona::gpu::Q8Meta* qa_m_[4] = {};
+    // Dedicated scratch Q8 input for Forward::mm so ad-hoc matmuls never clobber pre-quantized qa_q_[0..3]
+    int8_t* mm_q_ = nullptr;
+    tona::gpu::Q8Meta* mm_m_ = nullptr;
     void qa_quantize(const float* x, int n, int slot);
     void mmq(const DevMat& m, const float* x, float* y, int slot);
     tona::gpu::Q8Meta *xm_ = nullptr, *xm2_ = nullptr;

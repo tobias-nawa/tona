@@ -12,6 +12,7 @@
 #include "models/model_registry.h"
 #include "models/nemotron_h/dflash.h"
 #include "server/generator.h"
+#include "server/scheduler/prefill_interleave.h"
 #include "server/tests/preempt_fixture.h"
 #include "server/warm_up.h"
 #include "testing/lilicorr_fixture.h"
@@ -170,6 +171,86 @@ void test_pending_is_per_slot() {
            be.draft_calls[0].nb == 4);
 }
 
+void test_recover_preserves_other_slot_pending() {
+    const tona::test::TempDir dir("draft-recover-slot");
+    const auto model = tona::load_model(tona::test::lc::write_tiny_bolt(dir, "tiny.gguf"));
+    tona::test::lc::DraftCfg cfg;
+    cfg.n_layer = 1, cfg.block_size = 4, cfg.lc_hidden = tona::test::lc::D, cfg.lc_topk = 2;
+    cfg.lc_heads = 2, cfg.lc_layers = 1, cfg.lc_factor = 4, cfg.lc_mlp = 4, cfg.with_scales = false;
+    tona::ref::DFlash dfl(tona::Gguf(tona::test::lc::write_draft(dir, "dfl.gguf", cfg)), *model);
+    const tona::Tokenizer tok(model->gguf());
+    const auto& chat = tona::server::chat_format(model->chat_family());
+
+    MultiSlotDFlashBackend be;
+    be.chunk = 64;
+    be.token_rule = [](const std::vector<int32_t>&, uint64_t) { return 7; };
+    tona::server::Generator gen(*model, be, &dfl, tok, chat);
+
+    // Slot 0 and slot 1 both build pending_[slot] == 4 after pass 1.
+    gen.use_slot(0);
+    gen.prefill({2, 3, 4, 5});
+    auto s0 = gen.begin(20, [](int32_t) { return true; });
+    gen.advance({s0.get()});
+    EXPECT(!s0->done);
+
+    gen.use_slot(1);
+    gen.prefill({4, 5, 6, 7});
+    auto s1 = gen.begin(20, [](int32_t) { return true; });
+    gen.advance({s1.get()});
+    EXPECT(!s1->done);
+    be.draft_calls.clear();
+
+    // Recovering slot 1 must clear pending_[1] without touching pending_[0].
+    gen.use_slot(1);
+    gen.recover();
+    const std::vector<int32_t> p_long(80, 3);
+    tona::server::PrefillSession sess = gen.begin_prefill(p_long, {0});
+    EXPECT(sess.slot == 1 && !sess.done());
+    EXPECT(be.draft_calls.empty());  // no stray drain because recover() cleared pending_[1]
+
+    gen.advance({s0.get()});
+    EXPECT(be.draft_calls.size() == 1);
+    EXPECT(be.draft_calls[0].slot == 0 && be.draft_calls[0].m == 4 && be.draft_calls[0].has_emb &&
+           be.draft_calls[0].nb == 4);
+}
+
+void test_abort_prefill_recover_preserves_other_slot_pending() {
+    const tona::test::TempDir dir("draft-abort-prefill-slot");
+    const auto model = tona::load_model(tona::test::lc::write_tiny_bolt(dir, "tiny.gguf"));
+    tona::test::lc::DraftCfg cfg;
+    cfg.n_layer = 1, cfg.block_size = 4, cfg.lc_hidden = tona::test::lc::D, cfg.lc_topk = 2;
+    cfg.lc_heads = 2, cfg.lc_layers = 1, cfg.lc_factor = 4, cfg.lc_mlp = 4, cfg.with_scales = false;
+    tona::ref::DFlash dfl(tona::Gguf(tona::test::lc::write_draft(dir, "dfl.gguf", cfg)), *model);
+    const tona::Tokenizer tok(model->gguf());
+    const auto& chat = tona::server::chat_format(model->chat_family());
+
+    MultiSlotDFlashBackend be;
+    be.chunk = 64;
+    be.token_rule = [](const std::vector<int32_t>&, uint64_t) { return 7; };
+    tona::server::Generator gen(*model, be, &dfl, tok, chat);
+
+    gen.use_slot(0);
+    gen.prefill({2, 3, 4, 5});
+    auto s0 = gen.begin(20, [](int32_t) { return true; });
+    gen.advance({s0.get()});
+    EXPECT(!s0->done);
+    be.draft_calls.clear();
+
+    // Start and abort-with-recover an interleaved prefill on slot 1 while slot 0 holds pending_[0] == 4.
+    const std::vector<int32_t> p_long(80, 3);
+    tona::server::PrefillSession sess = gen.begin_prefill(p_long, {0});
+    EXPECT(sess.slot == 1 && !sess.done());
+    gen.abort_prefill(sess, true);
+    EXPECT(sess.done() && sess.slot == -1);
+    EXPECT(be.draft_calls.empty());
+
+    // Pass 2 on slot 0 must still pass its saved pending count (4) to backend.draft().
+    gen.advance({s0.get()});
+    EXPECT(be.draft_calls.size() == 1);
+    EXPECT(be.draft_calls[0].slot == 0 && be.draft_calls[0].m == 4 && be.draft_calls[0].has_emb &&
+           be.draft_calls[0].nb == 4);
+}
+
 }  // namespace
 
 int main() {
@@ -180,5 +261,7 @@ int main() {
         test_warm_up_disabled_and_recovery();
         test_warm_up_happy_path_resets_state();
         test_pending_is_per_slot();
+        test_recover_preserves_other_slot_pending();
+        test_abort_prefill_recover_preserves_other_slot_pending();
     });
 }

@@ -207,8 +207,9 @@ struct NVFP4 {
         device const uchar* b = p + (g / 8) * 36;
         const uint s = (g % 8) / 2, hi = (g % 2) * 4;
         const float d = ue4m3_half(b[s]);
-        const uint2 q = *(device const uint2*)(b + 4 + 8 * s);
-        const uint q0 = q.x >> hi, q1 = q.y >> hi;
+        // NVFP4 blocks are 36 bytes (4 mod 8), so b + 4 is only 4-byte aligned.
+        const packed_uint2 q = *(device const packed_uint2*)(b + 4 + 8 * s);
+        const uint q0 = q[0] >> hi, q1 = q[1] >> hi;
         w[0] = kfp4_doubled[q0 & 0xFu] * d;
         w[1] = kfp4_doubled[(q0 >> 8) & 0xFu] * d;
         w[2] = kfp4_doubled[(q0 >> 16) & 0xFu] * d;

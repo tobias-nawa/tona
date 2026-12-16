@@ -158,40 +158,6 @@ void split_case(std::mt19937& rng) {
     EXPECT(want == got && old.ms == now.ms);
 }
 
-// The slot assignment: ExpertSelect::assign_slots as it was
-struct OldAssign {
-    std::vector<std::pair<int, int>> miss;
-    int64_t hits = 0;
-    bool out = false;
-};
-
-void old_assign(backend::ExpertOrder& C, const std::vector<int>& uni, int tokens, int32_t* slot, OldAssign& o) {
-    std::unordered_set<int> keep;
-    if (C.order) keep.insert(uni.begin(), uni.end());
-    const std::unordered_set<int>* keep_ptr = C.order ? &keep : nullptr;
-    C.credit(uni);
-    for (size_t u = 0; u < uni.size(); u++) {
-        const int e = uni[u];
-        auto it = C.where.find(e);
-        int s;
-        if (it != C.where.end()) {
-            o.hits++;
-            s = it->second.first;
-            C.touch(it);
-        } else {
-            s = C.take_slot(keep_ptr);
-            if (s < 0) {
-                o.out = true;
-                return;
-            }
-            C.add_front(e, s);
-            o.miss.emplace_back(e, s);
-        }
-        slot[u] = s;
-    }
-    C.tick(tokens);
-}
-
 backend::ExpertOrder make_cache(int slots, bool classlru) {
     backend::ExpertOrder C;
     if (classlru) C.order.emplace(64);
@@ -199,17 +165,43 @@ backend::ExpertOrder make_cache(int slots, bool classlru) {
     return C;
 }
 
-std::vector<int> order_of(const backend::ExpertOrder& C) {
-    std::vector<int> v;
-    for (const auto& [e, w] : C.where) v.push_back(e * 1000 + w.first);
-    std::sort(v.begin(), v.end());
-    return v;
+void verify_assign_invariants(const backend::ExpertOrder& C, int total_slots, const std::vector<int>& uni,
+                              const std::unordered_map<int, int>& prev_slot, const int32_t* slot,
+                              const backend::SlotPlan& plan) {
+    EXPECT((int)C.where.size() + (int)C.free_slots.size() == total_slots);
+    const bool overflow = (int)uni.size() > total_slots;
+    EXPECT(plan.out_of_slots == overflow);
+    std::unordered_set<int> used_slots;
+    for (const auto& [e, s] : plan.miss) {
+        EXPECT(s >= 0 && s < total_slots);
+        EXPECT(used_slots.insert(s).second);
+        EXPECT(!prev_slot.contains(e));
+    }
+    int64_t expected_hits = 0;
+    for (size_t u = 0; u < uni.size(); u++) {
+        if (const auto pit = prev_slot.find(uni[u]); pit != prev_slot.end()) {
+            expected_hits++;
+            EXPECT(slot[u] == pit->second);
+            EXPECT(used_slots.insert(slot[u]).second);
+        }
+    }
+    EXPECT(plan.hits == expected_hits);
+    if (overflow) {
+        EXPECT((int)used_slots.size() == total_slots);
+        return;
+    }
+    EXPECT(plan.hits + (int64_t)plan.miss.size() == (int64_t)uni.size());
+    EXPECT(used_slots.size() == uni.size());
+    for (size_t u = 0; u < uni.size(); u++) {
+        const auto it = C.where.find(uni[u]);
+        EXPECT(it != C.where.end() && it->second.first == slot[u]);
+    }
 }
 
 void assign_run(bool classlru, uint32_t seed) {
     std::mt19937 rng(seed);
     const int slots = 6 + (int)(rng() % 8);
-    backend::ExpertOrder a = make_cache(slots, classlru), b = make_cache(slots, classlru);
+    backend::ExpertOrder C = make_cache(slots, classlru);
     for (int pass = 0; pass < 300; pass++) {
         const int nu = 1 + (int)(rng() % 9), tokens = 1 + (int)(rng() % 4);
         std::vector<int> uni;
@@ -217,16 +209,54 @@ void assign_run(bool classlru, uint32_t seed) {
             const int e = (int)(rng() % 40);
             if (std::find(uni.begin(), uni.end(), e) == uni.end()) uni.push_back(e);
         }
-        int32_t s_old[kUmax] = {}, s_new[kUmax] = {};
-        OldAssign o;
-        backend::SlotPlan n;
-        old_assign(a, uni, tokens, s_old, o);
-        backend::assign_slots(b, uni, tokens, s_new, n);
-        EXPECT(o.hits == n.hits && o.miss == n.miss && o.out == n.out_of_slots);
-        EXPECT(std::equal(s_old, s_old + uni.size(), s_new));
-        EXPECT(order_of(a) == order_of(b) && a.free_slots == b.free_slots);
-        EXPECT(a.lru == b.lru);
-        if (o.out) return;  // every slot holds an expert of the union: the caller throws, the test ends
+        std::unordered_map<int, int> prev_slot;
+        for (const auto& [e, w] : C.where) prev_slot[e] = w.first;
+        int32_t s_new[kUmax] = {};
+        backend::SlotPlan plan;
+        backend::assign_slots(C, uni, tokens, s_new, plan);
+        verify_assign_invariants(C, slots, uni, prev_slot, s_new, plan);
+        if (plan.out_of_slots) return;  // every slot holds an expert of the union: the caller throws, the test ends
+    }
+}
+
+void test_assign_slots_no_self_evict_and_overflow() {
+    for (const bool classlru : {false, true}) {
+        // Worst-case plain LRU self-eviction: lru=[0..7] (0 MRU, 7 LRU), uni=[8,7,6,5,4,3,2,1] -> 7 hits, 1 miss.
+        backend::ExpertOrder c = make_cache(8, classlru);
+        for (int e = 7; e >= 0; --e) c.add_front(e, c.take_slot());
+        std::unordered_map<int, int> prev;
+        for (const auto& [e, w] : c.where) prev[e] = w.first;
+        const std::vector<int> uni = {8, 7, 6, 5, 4, 3, 2, 1};
+        int32_t slot[8] = {};
+        backend::SlotPlan plan;
+        backend::assign_slots(c, uni, 1, slot, plan);
+        EXPECT(!plan.out_of_slots);
+        EXPECT(plan.hits == 7 && plan.miss.size() == 1 && plan.miss[0].first == 8);
+        verify_assign_invariants(c, 8, uni, prev, slot, plan);
+
+        // Overflow (uni.size() > total_slots): out_of_slots=true with zero duplicate slot assignments.
+        backend::ExpertOrder ov = make_cache(4, classlru);
+        for (int e = 3; e >= 0; --e) ov.add_front(e, ov.take_slot());
+        std::unordered_map<int, int> prev_ov;
+        for (const auto& [e, w] : ov.where) prev_ov[e] = w.first;
+        const std::vector<int> uni_ov = {4, 5, 6, 7, 8};
+        int32_t slot_ov[5] = {-1, -1, -1, -1, -1};
+        backend::SlotPlan plan_ov;
+        backend::assign_slots(ov, uni_ov, 1, slot_ov, plan_ov);
+        EXPECT(plan_ov.out_of_slots && plan_ov.hits == 0 && plan_ov.miss.size() == 4);
+        verify_assign_invariants(ov, 4, uni_ov, prev_ov, slot_ov, plan_ov);
+
+        // Mixed hit + miss overflow: resident expert keeps its slot, remaining 3 slots fill once, 5th returns OOS.
+        backend::ExpertOrder mx = make_cache(4, classlru);
+        for (int e = 3; e >= 0; --e) mx.add_front(e, mx.take_slot());
+        std::unordered_map<int, int> prev_mx;
+        for (const auto& [e, w] : mx.where) prev_mx[e] = w.first;
+        const std::vector<int> uni_mx = {4, 5, 6, 7, 2};
+        int32_t slot_mx[5] = {-1, -1, -1, -1, -1};
+        backend::SlotPlan plan_mx;
+        backend::assign_slots(mx, uni_mx, 1, slot_mx, plan_mx);
+        EXPECT(plan_mx.out_of_slots && plan_mx.hits == 1 && plan_mx.miss.size() == 3);
+        verify_assign_invariants(mx, 4, uni_mx, prev_mx, slot_mx, plan_mx);
     }
 }
 
@@ -310,6 +340,7 @@ int main() {
         std::mt19937 rng(3);
         for (int i = 0; i < 5000; i++) split_case(rng);
         for (uint32_t s = 1; s <= 6; s++) assign_run(s % 2 == 0, s);
+        test_assign_slots_no_self_evict_and_overflow();
         test_expert_order_vector_reallocation();
         test::TempDir dir("expert-host");
         test_profile(dir.path().string());

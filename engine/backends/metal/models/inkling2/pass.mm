@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 
 #include "backends/metal/guards.h"
@@ -375,8 +376,10 @@ void Pass::attn_step(Dispatch& d, State& st, const PassIn& in, const Inkling2Lay
 }
 
 void Pass::set_feat_targets(const std::vector<int64_t>& tl) {
+    dspark_check_target_layers(tl, static_cast<int64_t>(sched_.size()));
     feat_targets_ = tl;
-    if (!tl.empty()) feat_buf_ = dev_.floats((uint64_t)tl.size() * (uint64_t)cap_ * (uint64_t)h_.d);
+    feat_buf_ = dev_.floats((uint64_t)tl.size() * (uint64_t)cap_ * (uint64_t)h_.d);
+    if (feat_buf_.b) std::memset(feat_buf_.b.contents, 0, feat_buf_.b.length);
 }
 
 void Pass::capture_feat(Dispatch& d, int visit_idx, const Buf& src, int nb) {

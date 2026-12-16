@@ -250,6 +250,25 @@ void check_max_tokens(Request& q) {
     q.warm = true;
 }
 
+void add_stops(Request& q, const json& value, const char* field) {
+    // Bounds well above the OpenAI limit of 4 sequences; they only keep per-token matching cheap.
+    constexpr size_t kMaxStops = 16, kMaxStopBytes = 256;
+    const std::string name(field);
+    if (value.is_string()) {
+        if (value.get_ref<const std::string&>().size() > kMaxStopBytes)
+            throw std::invalid_argument(name + ": a stop sequence must not exceed 256 bytes");
+        q.stops.push_back(value.get<std::string>());
+        if (q.stops.size() > kMaxStops) throw std::invalid_argument(name + ": at most 16 stop sequences");
+        return;
+    }
+    if (!value.is_array()) return;
+    if (value.size() > kMaxStops) throw std::invalid_argument(name + ": at most 16 stop sequences");
+    for (const auto& s : value) {
+        if (!s.is_string()) throw std::invalid_argument(name + ": expected strings");
+        add_stops(q, s, field);
+    }
+}
+
 void read_sampling(Request& q, const json& r) {
     q.temperature = opt(r, "temperature", -1.0f), q.top_p = opt(r, "top_p", 1.0f), q.top_k = opt(r, "top_k", 0);
     q.seed = opt(r, "seed", (uint64_t)0);  // not in the Anthropic API, but useful for reproducible runs

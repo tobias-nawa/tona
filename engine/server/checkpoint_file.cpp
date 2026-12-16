@@ -2,10 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "server/checkpoint_file.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <fcntl.h>
+#ifndef _WIN32
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -17,77 +14,14 @@
 #include <fstream>
 #include <limits>
 
+#include "server/cache/new_file.h"
+
 namespace tona::server {
 
 namespace {
 
 constexpr uint32_t kMaxPlanesOrSegs = 1024;  // upper bound rejecting malformed headers before allocating
-
-// A new file that is ours alone: any old file or link under the name is removed first, and the open refuses to
-// create it through a link (O_EXCL, O_NOFOLLOW on POSIX; CREATE_NEW on Windows), so a link planted in a writable
-// directory cannot make us truncate or overwrite another file. Written through the handle of that one open.
-class NewFile {
-public:
-    explicit NewFile(const std::string& path) {
-#ifdef _WIN32
-        DeleteFileA(path.c_str());
-        h_ = CreateFileA(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                         FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-        ok_ = h_ != INVALID_HANDLE_VALUE;
-#else
-        ::unlink(path.c_str());
-        fd_ = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
-        ok_ = fd_ >= 0;
-#ifdef __APPLE__
-        if (ok_) (void)::fcntl(fd_, F_NOCACHE, 1);
-#endif
-#endif
-    }
-    ~NewFile() {
-#ifdef _WIN32
-        if (h_ != INVALID_HANDLE_VALUE) CloseHandle(h_);
-#else
-        if (fd_ >= 0) {
-#ifdef __linux__
-            if (ok_) (void)::posix_fadvise(fd_, 0, 0, POSIX_FADV_DONTNEED);
-#endif
-            ::close(fd_);
-        }
-#endif
-    }
-    NewFile(const NewFile&) = delete;
-    NewFile& operator=(const NewFile&) = delete;
-
-    void put(const void* p, size_t bytes) {
-        const char* c = static_cast<const char*>(p);
-        while (ok_ && bytes > 0) {
-#ifdef _WIN32
-            const DWORD chunk = static_cast<DWORD>(std::min<size_t>(bytes, 0x7fffffffu));
-            DWORD n = 0;
-            if (!WriteFile(h_, c, chunk, &n, nullptr) || n == 0)
-                ok_ = false;
-            else
-                c += n, bytes -= n;
-#else
-            const ssize_t n = ::write(fd_, c, bytes);
-            if (n < 0 && errno == EINTR) continue;
-            if (n <= 0)
-                ok_ = false;
-            else
-                c += n, bytes -= static_cast<size_t>(n);
-#endif
-        }
-    }
-    bool ok() const { return ok_; }
-
-private:
-#ifdef _WIN32
-    HANDLE h_ = INVALID_HANDLE_VALUE;
-#else
-    int fd_ = -1;
-#endif
-    bool ok_ = false;
-};
+constexpr uint64_t kMaxImageTags = 4096;     // same, for the image records (the request limit is far below)
 
 bool add_u64(uint64_t& acc, uint64_t v) {
     if (v > std::numeric_limits<uint64_t>::max() - acc) return false;
@@ -117,7 +51,9 @@ bool head_expect_matches(const DiskHead& hd, const CheckpointExpect& want) {
 bool add_payload_size(const DiskHead& hd, uint64_t& out) {
     uint64_t tok_b = 0, log_b = 0;
     if (!mul_u64(hd.ntok, sizeof(int32_t), tok_b) || !mul_u64(hd.n_logits, sizeof(float), log_b)) return false;
-    for (const uint64_t p : {tok_b, log_b, hd.n_state, hd.n_kv, hd.n_pool, hd.n_dring})
+    uint64_t img_b = 0;
+    if (hd.n_image_tags > kMaxImageTags || !mul_u64(hd.n_image_tags, sizeof(DiskImageTag), img_b)) return false;
+    for (const uint64_t p : {tok_b, log_b, hd.n_state, hd.n_kv, hd.n_pool, hd.n_dring, img_b})
         if (!add_u64(out, p)) return false;
     return true;
 }
@@ -140,6 +76,39 @@ bool expected_v5_size(const DiskHead& hd, const DiskV5Ext& ext, uint64_t& out) {
     return expected_v5_meta_size(ext, out) && add_payload_size(hd, out);
 }
 
+DiskImageTag to_disk(const backend::ImageTag& t) {
+    DiskImageTag d{t.begin, t.rows, t.px_w, t.px_h, 0, {}};
+    std::copy(t.hash.begin(), t.hash.end(), d.hash);
+    return d;
+}
+
+backend::ImageTag from_disk(const DiskImageTag& d) {
+    backend::ImageTag t{d.begin, d.rows, d.px_w, d.px_h, {}};
+    std::copy(d.hash, d.hash + sizeof d.hash, t.hash.begin());
+    return t;
+}
+
+bool read_image_tags(std::istream& in, uint64_t n, std::vector<backend::ImageTag>& out) {
+    std::vector<DiskImageTag> recs(static_cast<size_t>(n));
+    if (!in.read(reinterpret_cast<char*>(recs.data()),
+                 static_cast<std::streamsize>(recs.size() * sizeof(DiskImageTag))))
+        return false;
+    out.clear();
+    for (const DiskImageTag& d : recs) out.push_back(from_disk(d));
+    return true;
+}
+
+void put_image_tags(NewFile& out, const std::vector<backend::ImageTag>& tags) {
+    for (const backend::ImageTag& t : tags) {
+        const DiskImageTag d = to_disk(t);
+        out.put(&d, sizeof d);
+    }
+}
+
+bool images_match(const backend::HostSnap& h, const CheckpointExpect& want) {
+    return !want.images || h.image_tags == *want.images;
+}
+
 bool read_snap_payload(std::ifstream& in, const DiskHead& hd, std::vector<float>& logits, backend::HostSnap& h) {
     h.tokens.resize(hd.ntok), logits.resize(hd.n_logits);
     h.state.resize(hd.n_state), h.kv.resize(hd.n_kv), h.pool.resize(hd.n_pool), h.dring.resize(hd.n_dring);
@@ -148,7 +117,7 @@ bool read_snap_payload(std::ifstream& in, const DiskHead& hd, std::vector<float>
     in.read(reinterpret_cast<char*>(logits.data()), static_cast<std::streamsize>(hd.n_logits * sizeof(float)));
     for (auto* v : {&h.state, &h.kv, &h.pool, &h.dring})
         in.read(reinterpret_cast<char*>(v->data()), static_cast<std::streamsize>(v->size()));
-    return static_cast<bool>(in);
+    return read_image_tags(in, hd.n_image_tags, h.image_tags);
 }
 
 bool seg_ids_match(const SegHead& sh, uint64_t fp, const DiskSegRef& ref) {
@@ -271,6 +240,7 @@ bool read_v5_checkpoint(std::ifstream& in, const std::string& path, const DiskHe
     sh.pool_prefix_rows = static_cast<size_t>(ext.pool_prefix_rows);
     sh.total_pool_rows = static_cast<size_t>(ext.total_pool_rows);
     if (!read_snap_payload(in, hd, logits, sh.local) || sh.local.tokens != want.tokens ||
+        !images_match(sh.local, want) ||
         !validate_v5_segments(want.fingerprint, hd, ext, refs, sh.local.tokens, layout))
         return false;
     if (!load_v5_segments(path, want.fingerprint, refs, layout, sh)) return false;
@@ -299,8 +269,16 @@ uint64_t fnv(uint64_t h, const void* p, size_t n) {
     return x.digest();
 }
 
-std::string checkpoint_path(const std::string& dir, uint64_t fingerprint, const std::vector<int32_t>& tokens) {
-    const uint64_t th = fnv(FNV_BASIS, tokens.data(), tokens.size() * sizeof(int32_t));
+std::string checkpoint_path(const std::string& dir, uint64_t fingerprint, const std::vector<int32_t>& tokens,
+                            const std::vector<backend::ImageTag>& images) {
+    // Same tokens with other image digests must not share a file (the ids are only a 30-bit prefix of the digest)
+    Hasher hh;
+    hh.bytes(tokens.data(), tokens.size() * sizeof(int32_t));
+    for (const backend::ImageTag& t : images) {
+        const DiskImageTag d = to_disk(t);
+        hh.bytes(&d, sizeof d);
+    }
+    const uint64_t th = hh.digest();
     return std::format("{}/{:016x}-{:016x}.bin", dir, fingerprint, th);
 }
 
@@ -314,15 +292,16 @@ std::string segment_path(const std::string& dir, uint64_t fingerprint, const Seg
 
 bool write_checkpoint(const std::string& path, uint64_t fingerprint, const std::vector<float>& logits,
                       const backend::HostSnap& h) {
-    const DiskHead hd{DISK_MAGIC,  DISK_VERSION,  fingerprint,   h.tokens.size(), h.pos,
-                      h.commit,    h.parity,      h.rope_delta,  logits.size(),   h.state.size(),
-                      h.kv.size(), h.pool.size(), h.dring.size()};
+    const DiskHead hd{DISK_MAGIC,  DISK_VERSION,  fingerprint,    h.tokens.size(),    h.pos,
+                      h.commit,    h.parity,      h.rope_delta,   logits.size(),      h.state.size(),
+                      h.kv.size(), h.pool.size(), h.dring.size(), h.image_tags.size()};
     // 0600: the content is a function of the prompt text
     NewFile out(path);
     out.put(&hd, sizeof hd);
     out.put(h.tokens.data(), h.tokens.size() * sizeof(int32_t));
     out.put(logits.data(), logits.size() * sizeof(float));
     for (const auto* v : {&h.state, &h.kv, &h.pool, &h.dring}) out.put(v->data(), v->size());
+    put_image_tags(out, h.image_tags);
     return out.ok();
 }
 
@@ -378,9 +357,9 @@ bool write_shared_checkpoint(const std::string& path, uint64_t fingerprint, cons
         layout.kv_plane_bytes.size() > kMaxPlanesOrSegs)
         return false;
     const auto& h = snap.local;
-    const DiskHead hd{DISK_MAGIC,    DISK_VERSION_SHARED, fingerprint,   h.tokens.size(), h.pos,       h.commit,
-                      h.parity,      h.rope_delta,        logits.size(), h.state.size(),  h.kv.size(), h.pool.size(),
-                      h.dring.size()};
+    const DiskHead hd{DISK_MAGIC,     DISK_VERSION_SHARED, fingerprint,   h.tokens.size(), h.pos,       h.commit,
+                      h.parity,       h.rope_delta,        logits.size(), h.state.size(),  h.kv.size(), h.pool.size(),
+                      h.dring.size(), h.image_tags.size()};
     const auto n_segs = static_cast<uint32_t>(snap.segments.size());
     const auto n_planes = static_cast<uint32_t>(layout.kv_plane_bytes.size());
     const auto pool_planes = static_cast<uint32_t>(layout.pool_planes);
@@ -401,6 +380,7 @@ bool write_shared_checkpoint(const std::string& path, uint64_t fingerprint, cons
     out.put(h.tokens.data(), h.tokens.size() * sizeof(int32_t));
     out.put(logits.data(), logits.size() * sizeof(float));
     for (const auto* v : {&h.state, &h.kv, &h.pool, &h.dring}) out.put(v->data(), v->size());
+    put_image_tags(out, h.image_tags);
     return out.ok();
 }
 
@@ -432,7 +412,7 @@ bool secure_checkpoint_dir(const std::string& dir, bool created, std::string& wh
 }
 
 bool read_checkpoint_tokens(const std::string& path, uint64_t fingerprint, std::vector<int32_t>& tokens,
-                            bool& has_logits) {
+                            bool& has_logits, std::vector<backend::ImageTag>* images) {
     std::ifstream in(path, std::ios::binary);
     DiskHead hd{};
     if (!in.read(reinterpret_cast<char*>(&hd), sizeof hd)) return false;
@@ -451,8 +431,15 @@ bool read_checkpoint_tokens(const std::string& path, uint64_t fingerprint, std::
     if (fsz < tok_off || hd.ntok > (fsz - tok_off) / sizeof(int32_t)) return false;
     tokens.assign(static_cast<size_t>(hd.ntok), 0);
     has_logits = hd.n_logits != 0;
-    return static_cast<bool>(
-        in.read(reinterpret_cast<char*>(tokens.data()), static_cast<std::streamsize>(hd.ntok * sizeof(int32_t))));
+    if (!in.read(reinterpret_cast<char*>(tokens.data()), static_cast<std::streamsize>(hd.ntok * sizeof(int32_t))))
+        return false;
+    if (!images) return true;
+    // The records close the file; the size check of the full read guards the rest, here only their place is needed
+    uint64_t tags_b = 0;
+    if (hd.n_image_tags > kMaxImageTags || !mul_u64(hd.n_image_tags, sizeof(DiskImageTag), tags_b) || fsz < tags_b)
+        return false;
+    in.seekg(static_cast<std::streamoff>(fsz - tags_b));
+    return read_image_tags(in, hd.n_image_tags, *images);
 }
 
 bool read_checkpoint_seg_refs(const std::string& path, uint64_t fingerprint, std::vector<SegHash>& out_ids) {
@@ -492,7 +479,7 @@ bool read_checkpoint(const std::string& path, const CheckpointExpect& want, std:
     std::error_code ec;
     uint64_t size = 0;
     if (!expected_v4_size(hd, size) || std::filesystem::file_size(path, ec) != size || ec) return false;
-    if (read_snap_payload(in, hd, logits, h) && h.tokens == want.tokens) return true;
+    if (read_snap_payload(in, hd, logits, h) && h.tokens == want.tokens && images_match(h, want)) return true;
     h = backend::HostSnap{};  // the vectors are not zero-filled: a short read must not leave stale bytes behind
     return false;
 }

@@ -8,7 +8,9 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
+#include "backends/hip/kernels/matvec/matvec_types.h"
 #include "models/inkling/inkling2_loop.h"
 
 namespace tona::gpu::inkling {
@@ -73,6 +75,42 @@ inline void check_forward_moe_loop_dims(const Inkling2Hparams& h) {
 inline void check_forward_shapes(const Inkling2Hparams& h) {
     check_forward_attn_dims(h);
     check_forward_moe_loop_dims(h);
+}
+
+// Float types supported by inkling::small_gemm at arbitrary positive row lengths (F32=0, F16=1, BF16=30).
+inline constexpr bool inkling_small_gemm_type_ok(uint32_t type) { return type == 0 || type == 1 || type == 30; }
+
+// Whether a matrix of (type, in) is supported by Forward::mv and Forward::mm without throwing on row alignment:
+// F32/F16/BF16 use small_gemm for any positive row length; quantized types require a positive multiple of 32.
+inline constexpr bool inkling_mat_aligned(uint32_t type, int64_t in) {
+    if (in <= 0) return false;
+    return inkling_small_gemm_type_ok(type) || quantize_q8_len_supported(in);
+}
+
+// Fast decode/verify MoE path (moe_fast) requires 32-aligned d and expert_ff for Q8 quantization and
+// expert_mv/expert_mv_uniq-supported tensor types on every layer.
+inline bool inkling_fast_moe_supported(int64_t d, int64_t expert_ff, const std::vector<uint32_t>& gate_up_types,
+                                       const std::vector<uint32_t>& down_types) {
+    if (!quantize_q8_len_supported(d) || !quantize_q8_len_supported(expert_ff)) return false;
+    if (gate_up_types.empty() || gate_up_types.size() != down_types.size()) return false;
+    for (size_t i = 0; i < gate_up_types.size(); i++) {
+        if (!matvec_q8_batch_supported(gate_up_types[i]) || !matvec_q8_batch_supported(down_types[i])) return false;
+    }
+    return true;
+}
+
+// Validates DSpark dflash.target_layers: exact expected tap count (4), every visit index in [0, n_visits], and no
+// duplicate tap indices (duplicates would leave a feature slice unpopulated in Forward::capture_feat).
+inline void dspark_check_target_layers(const std::vector<int64_t>& taps, int64_t n_visits) {
+    if (n_visits <= 0) throw std::runtime_error("DSpark: invalid target visit count");
+    if (static_cast<int64_t>(taps.size()) != kDsparkTargets)
+        throw std::runtime_error("DSpark: expected 4 target_layers");
+    for (size_t i = 0; i < taps.size(); i++) {
+        if (taps[i] < 0 || taps[i] > n_visits) throw std::runtime_error("DSpark: target_layers entry out of range");
+        for (size_t j = i + 1; j < taps.size(); j++) {
+            if (taps[i] == taps[j]) throw std::runtime_error("DSpark: duplicate entry in target_layers");
+        }
+    }
 }
 
 inline void check_dspark_attn(const DsparkShape& s) {

@@ -328,7 +328,9 @@ size_t gated_res_bytes(const WcSizer& w, const PfGR& g, bool mix_fused) {
 size_t Qwen4ExpPrefill::wcache_bytes(const std::vector<PfLayer>& layers, const std::any& arch, const MoeShape& h,
                                      const WcSizer& w) const {
     const Qwen4ExpPfRes& res = Qwen4ExpPfRes::of(arch);
-    const bool mix = qwen4exp_mix_fused(h.n_hc, h.d);
+    const uint32_t hc_rank =
+        res.layers.empty() ? static_cast<uint32_t>(res.head.up.in) : static_cast<uint32_t>(res.layers[0].attn.up.in);
+    const bool mix = qwen4exp_mix_fused(h.n_hc, h.d, hc_rank, h.expert_ff);
     size_t most = 0;
     for (uint32_t l = 2; l < h.n_layer; l++) {
         const PfLayer& F = layers[l];
@@ -350,7 +352,9 @@ void Qwen4ExpPrefill::each_arch_weight(const std::any& arch, const std::function
     for (const Qwen4ExpPfRes::Layer& L : res.layers)
         for (const PfGR* g : {&L.attn, &L.ffn})
             for (const PfW* w : {&g->down, &g->up, &g->inject}) f(*w);
-    for (const PfW* w : {&res.head.down, &res.head.up, &res.head.inject}) f(*w);
+    for (const PfGR* g : {&res.head, &res.mtp.gr})
+        for (const PfW* w : {&g->down, &g->up, &g->inject}) f(*w);
+    for (const PfW* w : {&res.mtp.eh, &res.mtp.idx_k, &res.mtp.k, &res.mtp.v}) f(*w);
 }
 
 // The program dump keeps the order of the records it had when they were part of PfLayer
