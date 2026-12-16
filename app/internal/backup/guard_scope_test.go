@@ -100,6 +100,21 @@ func TestOwnedDatabasesCoverStoreSources(t *testing.T) {
 	})
 }
 
+// SnapshotSQLite opens its source read-write and runs its schema SQL, so only call sites that are
+// guarded by isSQLiteFile (owned stores) may use it.
+func TestSnapshotSQLiteOnlyForOwnedStores(t *testing.T) {
+	guarded := map[string]bool{"internal/backup/archive.go": true, "internal/backup/verify_restore.go": true}
+	call := regexp.MustCompile(`\bSnapshotSQLite\(`)
+	walkGoSources(t, func(rel, src string) {
+		if rel == "internal/backup/sqlite.go" || !call.MatchString(src) {
+			return
+		}
+		if !guarded[rel] || !strings.Contains(src, "isSQLiteFile(") {
+			t.Errorf("%s calls SnapshotSQLite without an isSQLiteFile guard", rel)
+		}
+	})
+}
+
 // Archives must be verified before they are streamed, uploaded, or used to prune older ones.
 func TestEveryCreateCallIsVerified(t *testing.T) {
 	outside := regexp.MustCompile(`\bbackup\.Create\(`)
