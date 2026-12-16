@@ -24,7 +24,8 @@
         "applied",
         "duplicate",
         "conflict_copy",
-        "rejected"
+        "rejected",
+        "retry"
       ]
     },
     "PushOp": {

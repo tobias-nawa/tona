@@ -8,12 +8,13 @@ import (
 	"context"
 	"os"
 	"sync"
-	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 var (
-	kernel32DLL              = syscall.NewLazyDLL("kernel32.dll")
+	kernel32DLL              = windows.NewLazySystemDLL("kernel32.dll")
 	procGetCurrentProcessID  = kernel32DLL.NewProc("GetCurrentProcessId")
 	procProcessIDToSessionID = kernel32DLL.NewProc("ProcessIdToSessionId")
 )

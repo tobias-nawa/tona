@@ -420,7 +420,7 @@ assert.equal(fileInput.value, "", "#doc-file-input must clear synchronously on c
 await new Promise((r) => setTimeout(r, 20));
 assert.equal(uploaded[0].length, 1, "snapshotted files passed to handleFiles");
 assert.equal(fileInput.value, "", "#doc-file-input stays cleared after failed upload so same file can retry");
-assert.equal(elById("doc-notice").textContent, "Upload failed");
+assert.equal(elById("doc-notice").textContent, "invoice.pdf: Upload failed");
 console.log("OK");
 """
 

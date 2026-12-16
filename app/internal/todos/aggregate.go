@@ -325,12 +325,12 @@ func docTodoTitle(it documents.DeadlineItem) string {
 func docTodoList(relPath, docType string) string {
 	folder := docFolderOf(relPath)
 	if seg := topFolderOf(folder); seg != "" {
-		return seg
+		return truncateRunes(seg, MaxListName)
 	}
 	if folder != "" {
-		return folder
+		return truncateRunes(folder, MaxListName)
 	}
-	return strings.TrimSpace(docType)
+	return truncateRunes(strings.TrimSpace(docType), MaxListName)
 }
 
 func docTodoSourceLabel(relPath, docType string) string {

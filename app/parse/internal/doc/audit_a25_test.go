@@ -189,3 +189,51 @@ func TestBudgetCapsEscapeHeavySpreadsheetCells(t *testing.T) {
 		t.Fatalf("negative Image err = %v, want ErrBudget", err)
 	}
 }
+
+func TestJSONEscapedLenCoversAllBytesAndInvalidUTF8(t *testing.T) {
+	// Every single byte 0x00..0xFF (including invalid UTF-8 lead/continuation bytes that encoding/json escapes as \ufffd)
+	// must satisfy jsonEscapedLen(s) >= len(json.Marshal(s)) - 2.
+	for b := range 256 {
+		s := string([]byte{byte(b)})
+		raw, err := json.Marshal(s)
+		if err != nil {
+			t.Fatalf("json.Marshal(0x%02x) failed: %v", b, err)
+		}
+		if got, want := JSONEscapedLen(s), len(raw)-2; got < want {
+			t.Fatalf("byte 0x%02x: JSONEscapedLen=%d < actual JSON escaped len=%d (%s)", b, got, want, string(raw))
+		}
+	}
+	// Multi-byte sequences that are also invalid UTF-8 or special line separators.
+	for _, s := range []string{"\x80\xff\xfe", "\xc0\xaf", "\xed\xa0\x80", "\u2028\u2029", "<>&\"\\\x00\x1f"} {
+		raw, err := json.Marshal(s)
+		if err != nil {
+			t.Fatalf("json.Marshal(%q) failed: %v", s, err)
+		}
+		if got, want := JSONEscapedLen(s), len(raw)-2; got < want {
+			t.Fatalf("%x: JSONEscapedLen=%d < actual JSON escaped len=%d", []byte(s), got, want)
+		}
+	}
+
+	// 4.5 MiB of 0xFF expands 6x (\ufffd) in JSON (~27 MiB uncapped); Budget must cap output strictly below 16 MiB.
+	b := &Budget{}
+	res := &Result{Kind: "pdf", Sandbox: "seccomp+landlock+rlimit"}
+	chunk := string(bytes.Repeat([]byte{0xFF}, 32<<10))
+	for range 150 {
+		if err := b.Page(chunk); err != nil {
+			res.Truncated = true
+			break
+		}
+		res.Pages = append(res.Pages, Page{N: len(res.Pages) + 1, Text: chunk})
+	}
+	if !res.Truncated {
+		t.Fatal("expected Budget to truncate 4.5 MiB of 0xFF bytes")
+	}
+	res.PageCount = len(res.Pages)
+	raw, err := json.Marshal(res)
+	if err != nil {
+		t.Fatalf("json.Marshal failed: %v", err)
+	}
+	if len(raw) >= clientMaxOutput {
+		t.Fatalf("invalid-UTF8 marshal = %d bytes, want < %d", len(raw), clientMaxOutput)
+	}
+}

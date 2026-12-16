@@ -158,13 +158,44 @@ export class DevicesPanel {
   async load() {
     this.wire();
     this.setError("");
+    let info;
     try {
-      const [info, listRes] = await Promise.all([api.devicesInfo(), api.devices()]);
+      info = await api.devicesInfo();
       this.renderInfo(info);
-      this.renderDevices(listRes?.devices || []);
     } catch (err) {
       this.setError(err?.message || t("error.load_devices", null, "Could not load device status."));
+      return;
     }
+    if (info?.paired_device) {
+      this.setDesktopManageVisible(false);
+      return;
+    }
+    try {
+      const listRes = await api.devices();
+      this.setDesktopManageVisible(true);
+      this.renderDevices(listRes?.devices || []);
+    } catch (err) {
+      if (err?.status === 403 || err?.code === "desktop_only") {
+        this.setDesktopManageVisible(false);
+        return;
+      }
+      this.setError(err?.message || t("error.load_devices", null, "Could not load device status."));
+    }
+  }
+
+  setDesktopManageVisible(show) {
+    const qrBtn = $("devices-qr-btn");
+    if (qrBtn) qrBtn.hidden = !show;
+    if (!show) this.hideQR();
+    const pairedSec = $("devices-list")?.closest?.(".devices-paired-section");
+    if (pairedSec) {
+      pairedSec.hidden = !show;
+      return;
+    }
+    const emptyEl = $("devices-empty");
+    if (emptyEl) emptyEl.hidden = !show;
+    const listEl = $("devices-list");
+    if (listEl) listEl.hidden = !show;
   }
 
   renderInfo(info) {

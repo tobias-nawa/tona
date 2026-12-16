@@ -250,3 +250,17 @@ def test_sse_events_schema_covers_all_live_chat_events() -> None:
     for frame in SAMPLE_SSE_FRAMES:
         assert _matches_schema(schema, schema, frame), f"frame rejected by sse_events.schema.json: {frame}"
     assert not _matches_schema(schema, schema, {"event": "unknown_evt", "data": {}})
+
+
+def test_attachment_limits_match_server():
+    """The composer limits must fit the server body cap (attachments.go)."""
+    js = (REPO_ROOT / "app" / "web" / "js" / "composer-attach.js").read_text()
+    go = (REPO_ROOT / "app" / "internal" / "server" / "attachments.go").read_text()
+    js_files = int(re.search(r"const MAX_FILES = (\d+);", js).group(1))
+    mib = re.search(r"const MAX_IMAGE_BYTES = (\d+) \* 1024 \* 1024;", js)
+    js_image = int(mib.group(1)) << 20
+    go_files = int(re.search(r"maxAttachments\s*=\s*(\d+)", go).group(1))
+    m = re.search(r"maxImageBytes\s*=\s*(\d+) << (\d+)", go)
+    go_image = int(m.group(1)) << int(m.group(2))
+    assert js_files == go_files
+    assert js_image == go_image

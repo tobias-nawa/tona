@@ -58,7 +58,7 @@ func (c *Canvas) readSourcePaginated(raw string) Result {
 	}
 	id := strings.TrimSpace(a.ID)
 	src, err := c.Sources.Get(id)
-	if err != nil || !src.VisibleTo(c.Chat) {
+	if err != nil || !src.VisibleTo(c.scopeOwner()) {
 		return fail("Reading a source failed: not available in this chat", "Error: that source does not exist or is restricted to another chat")
 	}
 	text, err := c.Sources.Text(id)

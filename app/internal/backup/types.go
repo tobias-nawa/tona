@@ -33,12 +33,10 @@ const (
 	// StreamChunkSize is the plaintext chunk size (1 MiB) for streaming AES-256-GCM frames.
 	StreamChunkSize = 1 << 20
 	// MaxEncryptedBytes caps encrypted backup file size before key derivation or decryption.
-	MaxEncryptedBytes int64 = MaxUncompressedBytes + (1 << 20)
+	MaxEncryptedBytes int64 = (2 << 30) + (1 << 20)
 
 	// MaxArchiveEntries caps the number of zip entries accepted during verification to block entry floods.
 	MaxArchiveEntries = 100000
-	// MaxUncompressedBytes caps total decompressed bytes (2 GiB) during verification to block zip bombs.
-	MaxUncompressedBytes int64 = 2 << 30
 	// MaxManifestBytes caps manifest.json size (32 MiB) when reading an untrusted archive.
 	MaxManifestBytes int64 = 32 << 20
 
@@ -77,6 +75,10 @@ const (
 	DefaultSFTPPort = 22
 )
 
+// MaxUncompressedBytes caps total decompressed bytes (2 GiB). Create enforces the same limit as Verify and Restore
+// so every archive Create writes can be restored. It is a variable only so tests can lower it.
+var MaxUncompressedBytes int64 = 2 << 30
+
 // ArchiveNamePattern matches only backup files created by Tona so retention pruning never touches other files.
 var ArchiveNamePattern = regexp.MustCompile(`^tona-backup-\d{4}-\d{2}-\d{2}-\d{6}\.(zip|tona-backup)$`)
 
@@ -85,6 +87,8 @@ var (
 	ErrBadPassphrase            = errors.New("wrong passphrase or corrupted backup archive")
 	ErrCorruptArchive           = errors.New("backup archive is corrupted or incomplete")
 	ErrZipSlip                  = errors.New("backup archive contains an unsafe path")
+	ErrBackupTooLarge           = errors.New("workspace is too large for one backup archive")
+	ErrPlaintextArchive         = errors.New("backup archive is not encrypted but a passphrase was given")
 	ErrZipBomb                  = errors.New("backup archive exceeds the maximum uncompressed size")
 	ErrRecursiveTarget          = errors.New("backup folder cannot be inside the Tona data directory")
 	ErrInvalidConfig            = errors.New("invalid backup configuration")
@@ -129,6 +133,8 @@ type CreateResult struct {
 	Encrypted bool   `json:"encrypted"`
 	FileCount int    `json:"file_count"`
 	CreatedAt string `json:"created_at"`
+	// Warnings lists workspace files left out because their names could not be restored safely on every platform.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // VerifyResult reports the manifest summary and SQLite integrity check outcome of an archive.
@@ -254,6 +260,7 @@ type Config struct {
 	LastStatus     string       `json:"last_status,omitempty"`
 	LastError      string       `json:"last_error,omitempty"`
 	LastFile       string       `json:"last_file,omitempty"`
+	LastWarning    string       `json:"last_warning,omitempty"`
 }
 
 // EffectiveTargetType returns TargetLocal when TargetType is omitted for backwards compatibility.

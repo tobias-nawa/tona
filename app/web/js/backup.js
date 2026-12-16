@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Settings -> Backup & Restore: manual download, local and remote scheduled backups, verify and restore (#680, #681).
 import { backupApi } from "./api.js";
+import { backupErrorText, lastBackupText } from "./backup-errors.js";
 import { BackupRemoteForm } from "./backup-remote.js";
 import { onLocaleChange, t } from "./i18n.js";
 
@@ -43,12 +44,15 @@ export class BackupPanel {
     this.verified = false;
     this.verifiedTarget = null;
     this.verifySeq = 0;
+    this.archivesSeq = 0;
     this.lastCfg = null;
+    this.lastBackups = [];
+    this.lastRemote = false;
     this.remote = new BackupRemoteForm(
       (kind) => this.syncEncryptionForTarget(kind),
       (msg, kind) => this.setNotice(msg, kind),
     );
-    onLocaleChange(() => this.lastCfg && this.applyConfig(this.lastCfg));
+    onLocaleChange(() => this.relocalize());
   }
 
   wire() {
@@ -120,6 +124,9 @@ export class BackupPanel {
   }
 
   applyConfig(cfg) {
+    this.archivesSeq += 1;
+    const refreshBtn = $("backup-refresh-list-btn");
+    if (refreshBtn) refreshBtn.disabled = false;
     this.lastCfg = cfg;
     this.hasPassphrase = Boolean(cfg.has_passphrase);
     const sched = cfg.enabled ? cfg.schedule || "off" : "off";
@@ -133,15 +140,26 @@ export class BackupPanel {
     const enc = isLocal ? this.localEncryptEnabled : true;
     $("backup-sched-encrypt").setAttribute("aria-checked", String(enc));
     this.remote.applyConfig(cfg);
-    const passInput = $("backup-sched-pass");
-    passInput.value = "";
-    passInput.placeholder = t(this.hasPassphrase ? "backup.sched_pass_saved_placeholder" : "backup.sched_pass_placeholder");
+    $("backup-sched-pass").value = "";
+    this.syncPassPlaceholder();
     this.renderLastStatus(cfg);
-    if (isLocal) {
-      this.renderBackups(cfg.backups || [], false);
-    } else {
-      this.renderBackups([], true);
+    this.renderBackups(isLocal ? cfg.backups || [] : [], !isLocal);
+  }
+
+  syncPassPlaceholder() {
+    const passInput = $("backup-sched-pass");
+    if (passInput) {
+      passInput.placeholder = t(this.hasPassphrase ? "backup.sched_pass_saved_placeholder" : "backup.sched_pass_placeholder");
     }
+  }
+
+  relocalize() {
+    if (!this.lastCfg) return;
+    $("backup-head-status").textContent = scheduleHeadText(this.lastCfg);
+    this.syncPassPlaceholder();
+    this.remote.relocalize();
+    this.renderLastStatus(this.lastCfg);
+    this.renderBackups(this.lastBackups, this.lastRemote);
   }
 
   syncEncryptionForTarget(kind) {
@@ -182,23 +200,16 @@ export class BackupPanel {
       el.textContent = t("backup.last_failed", { when, error: cfg.last_error || t("backup.unknown_error") });
       return;
     }
-    el.textContent = cfg.last_file
-      ? t("backup.last_backup_file", { when, file: cfg.last_file })
-      : t("backup.last_backup", { when });
+    el.textContent = lastBackupText(cfg, when);
   }
 
   renderBackups(list, isRemote) {
+    this.lastBackups = Array.isArray(list) ? list.slice() : [];
+    this.lastRemote = Boolean(isRemote);
     const ul = $("backup-list");
     if (!ul) return;
-    ul.replaceChildren();
-    if (!Array.isArray(list) || list.length === 0) {
-      ul.hidden = true;
-      return;
-    }
-    for (const item of list) {
-      ul.append(this.buildBackupRow(item, isRemote));
-    }
-    ul.hidden = false;
+    ul.replaceChildren(...this.lastBackups.map((item) => this.buildBackupRow(item, this.lastRemote)));
+    ul.hidden = this.lastBackups.length === 0;
   }
 
   buildBackupRow(item, isRemote) {
@@ -266,10 +277,11 @@ export class BackupPanel {
     const btn = $("backup-download-btn");
     btn.disabled = true;
     try {
-      const filename = await backupApi.download(pass);
-      this.setNotice(t("backup.msg_downloaded", { file: filename }), "ok");
+      const { name, warning } = await backupApi.download(pass);
+      const done = t("backup.msg_downloaded", { file: name });
+      this.setNotice(warning ? `${done} ${t("backup.last_warning", { warning })}` : done, "ok");
     } catch (err) {
-      this.setNotice(err?.message || t("backup.err_create"), "error");
+      this.setNotice(backupErrorText(err, "backup.err_create"), "error");
     } finally {
       btn.disabled = false;
     }
@@ -318,23 +330,26 @@ export class BackupPanel {
       if (this.remote.isRemote()) await this.loadRemoteArchives(false);
       this.setNotice(t("backup.msg_created", { file: res.filename, count: res.file_count, size: formatBytes(res.size) }), "ok");
     } catch (err) {
-      this.setNotice(err?.message || t("backup.err_run"), "error");
+      this.setNotice(backupErrorText(err, "backup.err_run"), "error");
     } finally {
       btn.disabled = false;
     }
   }
 
   async loadRemoteArchives(showErrors) {
+    const seq = ++this.archivesSeq;
     if (this.remote.isRemote()) this.renderBackups([], true);
     const btn = $("backup-refresh-list-btn");
     if (btn) btn.disabled = true;
     try {
       const res = await backupApi.archives();
+      if (seq !== this.archivesSeq || !this.remote.isRemote()) return;
       this.renderBackups(res.archives || [], res.target_type && res.target_type !== "local");
     } catch (err) {
+      if (seq !== this.archivesSeq) return;
       if (showErrors) this.setNotice(err?.message || t("backup.err_list_remote"), "error");
     } finally {
-      if (btn) btn.disabled = false;
+      if (seq === this.archivesSeq && btn) btn.disabled = false;
     }
   }
 
@@ -417,7 +432,7 @@ export class BackupPanel {
       $("backup-restore-confirm").disabled = !ok;
     } catch (err) {
       if (seq !== this.verifySeq || !$("backup-restore-dialog").open) return;
-      this.setDialogError(err?.message || t("backup.err_verify"));
+      this.setDialogError(backupErrorText(err, "backup.err_verify"));
     } finally {
       if (seq === this.verifySeq) btn.disabled = false;
     }
@@ -456,7 +471,7 @@ export class BackupPanel {
       this.verified = false;
       this.verifiedTarget = null;
     } catch (err) {
-      this.setDialogError(err?.message || t("backup.err_restore"));
+      this.setDialogError(backupErrorText(err, "backup.err_restore"));
       btn.disabled = false;
     }
   }

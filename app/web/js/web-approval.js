@@ -49,6 +49,11 @@ function resolveCard(card, heading, detail, sentQueries = []) {
   }
 }
 
+// expireCard replaces a card whose pending request is gone (the turn ended or the server restarted) with a note.
+export function expireCard(card, heading = t("web.approval_expired")) {
+  resolveCard(card, heading, t("web.approval_expired_detail"));
+}
+
 function createQueryRow(value, onSync, onEnter) {
   const row = el("div", "web-q-row");
   const inp = el("input", "web-q-input");
@@ -155,6 +160,7 @@ function buildSearchApprovalCard(data, opts) {
     const queries = allow ? qList.values() : [];
     const alwaysSkip = Boolean(allow && skip.checked());
     submitBtn.disabled = cancelBtn.disabled = qList.addBtn.disabled = true;
+    card.classList.add("resolving");
     try {
       await webSearchApi.resolve(data.id, { allow, queries, always_skip: alwaysSkip });
       if (allow) {
@@ -168,6 +174,12 @@ function buildSearchApprovalCard(data, opts) {
       }
       opts.onResolved?.();
     } catch (err) {
+      if (err?.status === 404) {
+        expireCard(card);
+        opts.onResolved?.();
+        return;
+      }
+      card.classList.remove("resolving");
       cancelBtn.disabled = qList.addBtn.disabled = false;
       sync();
       opts.onError?.(err.message);
@@ -204,6 +216,7 @@ function buildFetchApprovalCard(data, opts) {
   card.append(actions);
   const finish = async (allow) => {
     allowBtn.disabled = cancelBtn.disabled = true;
+    card.classList.add("resolving");
     try {
       await webSearchApi.resolve(data.id, { allow });
       const title = t(allow ? "web.link_approved" : "web.fetch_declined");
@@ -211,6 +224,12 @@ function buildFetchApprovalCard(data, opts) {
       resolveCard(card, title, detail);
       opts.onResolved?.();
     } catch (err) {
+      if (err?.status === 404) {
+        expireCard(card);
+        opts.onResolved?.();
+        return;
+      }
+      card.classList.remove("resolving");
       allowBtn.disabled = cancelBtn.disabled = false;
       opts.onError?.(err.message);
     }
@@ -228,6 +247,7 @@ export function buildWebApprovalCard(data, opts = {}) {
 export function decorateAutoRanLine(line, onSettingsChanged, onError) {
   const btn = el("button", "ran-action", t("web.ask_before_searching"));
   btn.type = "button";
+  btn.dataset.desktopOnly = "";
   btn.addEventListener("click", async () => {
     btn.disabled = true;
     try {

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/extract"
@@ -268,23 +269,54 @@ func applyPatch(d *Document, p FieldPatch) error {
 	if p.Summary != nil {
 		d.Summary = trimSummary(*p.Summary)
 	}
-	if p.DocDate != nil {
-		d.DocDate = strings.TrimSpace(*p.DocDate)
-	}
 	if p.Amount != nil {
 		d.Amount = strings.TrimSpace(*p.Amount)
 	}
 	if p.Currency != nil {
 		d.Currency = strings.TrimSpace(*p.Currency)
 	}
-	if p.Deadline != nil {
-		d.Deadline = strings.TrimSpace(*p.Deadline)
+	if err := applyDatePatch(d, p); err != nil {
+		return err
 	}
 	if p.HasTags {
 		d.Tags = cleanList(p.Tags)
 	}
 	if p.HasUncert {
 		d.Uncertain = cleanList(p.Uncertain)
+	}
+	return nil
+}
+
+// ErrBadDate means a doc_date or deadline edit was not empty and not an ISO date.
+var ErrBadDate = errors.New("dates must use YYYY-MM-DD")
+
+// cleanISODate accepts an empty value (clears the field) or a real calendar date. Anything else
+// would silently drop the deadline reminder and the document from todos and the ICS export.
+func cleanISODate(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", nil
+	}
+	if _, err := time.Parse("2006-01-02", s); err != nil {
+		return "", ErrBadDate
+	}
+	return s, nil
+}
+
+func applyDatePatch(d *Document, p FieldPatch) error {
+	if p.DocDate != nil {
+		date, err := cleanISODate(*p.DocDate)
+		if err != nil {
+			return err
+		}
+		d.DocDate = date
+	}
+	if p.Deadline != nil {
+		date, err := cleanISODate(*p.Deadline)
+		if err != nil {
+			return err
+		}
+		d.Deadline = date
 	}
 	return nil
 }

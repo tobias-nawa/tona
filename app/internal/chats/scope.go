@@ -2,7 +2,25 @@
 // SPDX-License-Identifier: MIT
 package chats
 
-import "strings"
+import (
+	"errors"
+	"strings"
+	"time"
+)
+
+// ErrMessageChanged means the message at an index is not the one the caller meant (the chat changed since the
+// caller rendered it).
+var ErrMessageChanged = errors.New("message changed")
+
+// Identity names one stored message by role and stored time so a scope change cannot hit a shifted index.
+type Identity struct {
+	Role string
+	Time time.Time
+}
+
+func (id *Identity) matches(m Message) bool {
+	return id == nil || (m.Role == id.Role && m.Time.Equal(id.Time))
+}
 
 // Scope values for per-message and per-attachment isolation (#606).
 const (
@@ -81,6 +99,12 @@ func (c Chat) SafeTitle() string {
 
 // SetMessageScope updates the scope ("shared" or "local") of one message by zero-based index.
 func (s *Store) SetMessageScope(id string, index int, scope string) (Message, error) {
+	return s.SetMessageScopeIf(id, index, scope, nil)
+}
+
+// SetMessageScopeIf is SetMessageScope that fails with ErrMessageChanged, changing nothing, when expect is set and
+// the message at index has another role or time.
+func (s *Store) SetMessageScopeIf(id string, index int, scope string, expect *Identity) (Message, error) {
 	norm, err := NormalizeScope(scope)
 	if err != nil {
 		return Message{}, err
@@ -89,6 +113,9 @@ func (s *Store) SetMessageScope(id string, index int, scope string) (Message, er
 	_, err = s.update(id, func(c *Chat) error {
 		if index < 0 || index >= len(c.Messages) {
 			return ErrNotFound
+		}
+		if !expect.matches(c.Messages[index]) {
+			return ErrMessageChanged
 		}
 		if norm == ScopeLocal {
 			c.Messages[index].Scope = ScopeLocal
@@ -104,6 +131,11 @@ func (s *Store) SetMessageScope(id string, index int, scope string) (Message, er
 
 // SetAttachmentScope updates the scope ("shared" or "local") of one attachment on a message.
 func (s *Store) SetAttachmentScope(id string, msgIndex, attIndex int, scope string) (Attachment, error) {
+	return s.SetAttachmentScopeIf(id, msgIndex, attIndex, scope, nil)
+}
+
+// SetAttachmentScopeIf is SetAttachmentScope with the identity check of SetMessageScopeIf.
+func (s *Store) SetAttachmentScopeIf(id string, msgIndex, attIndex int, scope string, expect *Identity) (Attachment, error) {
 	norm, err := NormalizeScope(scope)
 	if err != nil {
 		return Attachment{}, err
@@ -112,6 +144,9 @@ func (s *Store) SetAttachmentScope(id string, msgIndex, attIndex int, scope stri
 	_, err = s.update(id, func(c *Chat) error {
 		if msgIndex < 0 || msgIndex >= len(c.Messages) {
 			return ErrNotFound
+		}
+		if !expect.matches(c.Messages[msgIndex]) {
+			return ErrMessageChanged
 		}
 		atts := c.Messages[msgIndex].Attachments
 		if attIndex < 0 || attIndex >= len(atts) {

@@ -17,7 +17,6 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/gen2brain/gav1d/avif"
 )
@@ -143,11 +142,8 @@ func convertViaExternalTool(
 	}
 	defer cleanup()
 
-	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(cctx, tool, argsFn(inPath, outPath)...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("convert %s via %s failed: %s", ext, tool, strings.TrimSpace(string(out)))
+	if err := runImageConverter(ctx, tool, argsFn(inPath, outPath), tmpDir); err != nil {
+		return nil, fmt.Errorf("convert %s via %s failed: %w", ext, tool, err)
 	}
 	picked := pickConvertedPNGPath(tmpDir, outPath)
 	pngBytes, err := readValidatedConvertedPNG(picked, ext)
@@ -158,7 +154,7 @@ func convertViaExternalTool(
 }
 
 func stageImageConversionDir(ext string, data []byte) (tmpDir, inPath, outPath string, cleanup func(), err error) {
-	tmpDir, err = os.MkdirTemp("", "tona-img-*")
+	tmpDir, err = os.MkdirTemp(converterTempRoot(), "tona-img-*")
 	if err != nil {
 		return "", "", "", nil, err
 	}

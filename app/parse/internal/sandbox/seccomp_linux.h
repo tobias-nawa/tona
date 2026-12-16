@@ -21,10 +21,10 @@ static const int allowed[] = {
     __NR_clock_getres, __NR_gettimeofday,   __NR_sched_yield,     __NR_sched_getaffinity,
     __NR_gettid,       __NR_getpid,         __NR_set_tid_address, __NR_set_robust_list,
     __NR_rseq,         __NR_getrandom,      __NR_epoll_create1,   __NR_epoll_ctl,
-    __NR_epoll_pwait,  __NR_eventfd2,       __NR_pipe2,           __NR_fcntl,
-    __NR_getrlimit,    __NR_getrusage,      __NR_uname,           __NR_sysinfo,
-    __NR_getuid,       __NR_geteuid,        __NR_getgid,          __NR_getegid,
-    __NR_exit,         __NR_exit_group,
+    __NR_epoll_pwait,  __NR_eventfd2,       __NR_pipe2,           __NR_getrlimit,
+    __NR_getrusage,    __NR_uname,          __NR_sysinfo,         __NR_getuid,
+    __NR_geteuid,      __NR_getgid,         __NR_getegid,         __NR_exit,
+    __NR_exit_group,
 #ifdef __NR_arch_prctl
     __NR_arch_prctl,
 #endif
@@ -66,6 +66,8 @@ enum label {
     L_PRCTL,
     L_TGKILL,
     L_PRLIMIT,
+    L_FCNTL,
+    L_FCNTL_SETFL,
     L_COUNT,
 };
 
@@ -125,6 +127,7 @@ static void build(struct prog* p, int self) {
     emit(p, JEQ(__NR_prctl), L_PRCTL, L_NEXT);
     emit(p, JEQ(__NR_tgkill), L_TGKILL, L_NEXT);
     emit(p, JEQ(__NR_prlimit64), L_PRLIMIT, L_NEXT);
+    emit(p, JEQ(__NR_fcntl), L_FCNTL, L_NEXT);
     emit(p, JEQ(__NR_clone3), L_ENOSYS, L_NEXT);  // glibc falls back to clone, whose flags can be checked
     emit(p, RET(SECCOMP_RET_KILL_PROCESS), 0, 0);
 
@@ -149,6 +152,19 @@ static void build(struct prog* p, int self) {
     emit(p, LOAD(ARG_LO(0)), 0, 0);
     emit(p, JEQ(0), L_ALLOW, L_NEXT);
     emit(p, JEQ((uint32_t)self), L_ALLOW, L_EPERM);
+    p->pos[L_FCNTL] = p->n;  // basic fd/status flags only; block F_SETOWN/F_SETSIG/O_ASYNC signal delivery
+    emit(p, LOAD(ARG_HI(1)), 0, 0);
+    emit(p, JEQ(0), L_NEXT, L_EPERM);
+    emit(p, LOAD(ARG_LO(1)), 0, 0);
+    emit(p, JEQ(F_GETFD), L_ALLOW, L_NEXT);
+    emit(p, JEQ(F_SETFD), L_ALLOW, L_NEXT);
+    emit(p, JEQ(F_GETFL), L_ALLOW, L_NEXT);
+    emit(p, JEQ(F_DUPFD), L_ALLOW, L_NEXT);
+    emit(p, JEQ(F_DUPFD_CLOEXEC), L_ALLOW, L_NEXT);
+    emit(p, JEQ(F_SETFL), L_FCNTL_SETFL, L_EPERM);
+    p->pos[L_FCNTL_SETFL] = p->n;
+    emit(p, LOAD(ARG_LO(2)), 0, 0);
+    emit(p, JSET(O_ASYNC), L_EPERM, L_ALLOW);
     p->pos[L_ALLOW] = p->n;
     emit(p, RET(SECCOMP_RET_ALLOW), 0, 0);
     p->pos[L_EPERM] = p->n;

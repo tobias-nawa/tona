@@ -79,7 +79,7 @@ type acExplicitAccessW struct {
 }
 
 var (
-	userenv             = syscall.NewLazyDLL("userenv.dll")
+	userenv             = newLazySystemDLL("userenv.dll")
 	procCreateACProfile = userenv.NewProc("CreateAppContainerProfile")
 	procDeriveACSID     = userenv.NewProc("DeriveAppContainerSidFromAppContainerName")
 

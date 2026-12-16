@@ -257,3 +257,8 @@
 .bigbtn { width: 100%; padding: 12px; border-radius: var(--r-sm); text-align: center; }
 dialog.sheet { display: none; }
 dialog.sheet[open] { display: grid; gap: 10px; }
+
+/* Paired phone browsers get 403 desktop_only from these routes; main.js sets data-paired on <html>. */
+:root[data-paired="true"] [data-desktop-only] {
+  display: none !important;
+}

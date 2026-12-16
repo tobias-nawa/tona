@@ -10,15 +10,20 @@
 
 import { sourcesApi } from "./api.js";
 import { buildDocLinkChip, buildNoteLinkChip, parseDocLink, parseNoteLink } from "./citations.js";
-import { highlightCode } from "./code-highlight.js";
+import { FENCE, fenced } from "./markdown-fence.js";
 import { buildSourceChip } from "./drop-overlay.js";
+import { appendAll, pushAll } from "./dom-append.js";
 import { t } from "./i18n.js";
 
 const SOURCE_ORIGINAL = /^\/api\/sources\/([0-9a-f]{32})\/original$/;
 const MAX_LABEL = 800;
 const MAX_DEST = 2048;
+// ASCII punctuation a backslash may escape.
+const ESCAPABLE = /[!-/:-@[-`{-~]/;
 const MAX_DEPTH = 6;
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+// Constructs (blocks plus inline nodes) one render may build. A note or source can be 2 MiB, which would otherwise
+// become hundreds of thousands of DOM nodes; past the budget the rest shows as plain text.
+const MAX_NODES = 20000;
 const BULLET = /^( *)([-*+]|\d{1,9}[.)]) +(\S.*)?$/;
 
 function el(tag, cls, text) {
@@ -176,7 +181,8 @@ function linkNode(link, ctx, depth) {
     open.setAttribute("target", "_blank");
     open.setAttribute("rel", "noopener noreferrer");
     open.title = t("markdown.open_in_new_tab", { href });
-    box.append(...inner, " ", open);
+    appendAll(box, inner);
+    box.append(" ", open);
     return [box];
   }
   const docTarget = ctx.onOpenDocument && parseDocLink(link.dest);
@@ -192,7 +198,7 @@ function linkNode(link, ctx, depth) {
     const button = el("button", target.exists ? "notelink" : "notelink missing");
     button.type = "button";
     button.title = target.exists ? target.path : t("markdown.missing_note", { path: target.path });
-    button.append(...inner);
+    appendAll(button, inner);
     button.addEventListener("click", () => ctx.open(target.path));
     return [button];
   }
@@ -214,10 +220,15 @@ function inline(text, ctx, depth) {
     }
   };
   for (let i = 0; i < text.length; ) {
+    if (ctx.budget.left <= 0) {
+      buf += text.slice(i);
+      break;
+    }
     const step = inlineAt(text, i, ctx, depth, failed);
     if (step.nodes) {
       flush();
-      out.push(...step.nodes);
+      ctx.budget.left -= step.nodes.length;
+      pushAll(out, step.nodes);
     } else {
       buf += step.text;
     }
@@ -240,7 +251,7 @@ function imageNodes(link, ctx, depth) {
 // inlineAt handles the construct at text[i]: nodes for a construct, or plain text to keep.
 function inlineAt(text, i, ctx, depth, failed) {
   const c = text[i];
-  if (c === "\\" && i + 1 < text.length && /[!-/:-@[-`{-~]/.test(text[i + 1])) {
+  if (c === "\\" && i + 1 < text.length && ESCAPABLE.test(text[i + 1])) {
     return { text: text[i + 1], end: i + 2 };
   }
   if (c === "`") {
@@ -278,7 +289,7 @@ function emphasis(text, i, ctx, depth) {
     return null;
   }
   const node = el(strong ? "strong" : "em");
-  node.append(...inline(inner, ctx, depth + 1));
+  appendAll(node, inline(inner, ctx, depth + 1));
   return { nodes: [node], end: close + mark.length };
 }
 
@@ -296,47 +307,6 @@ function startsBlock(line) {
   return FENCE.test(line) || headingOf(line) || isHr(line) || line.startsWith(">") || BULLET.test(line);
 }
 
-function fenced(lines, i) {
-  const m = FENCE.exec(lines[i]);
-  const mark = m[1];
-  const lang = lines[i].slice(m[0].length).trim().split(/\s+/)[0] || "";
-  const body = [];
-  let j = i + 1;
-  while (j < lines.length) {
-    const t = lines[j].trim();
-    if (t.startsWith(mark[0].repeat(mark.length)) && new RegExp(`^[${mark[0]}]+$`).test(t)) {
-      break;
-    }
-    body.push(lines[j]);
-    j++;
-  }
-  const text = body.join("\n");
-  const wrap = el("div", "code-block");
-  const head = el("div", "code-head");
-  head.append(el("span", "code-lang", lang || t("markdown.code_fallback")));
-  const copy = el("button", "code-copy", t("common.copy"));
-  copy.type = "button";
-  copy.addEventListener("click", () => {
-    if (!navigator.clipboard || !navigator.clipboard.writeText) {
-      return;
-    }
-    navigator.clipboard.writeText(text).then(() => {
-      copy.textContent = t("common.copied");
-      clearTimeout(copy._timer);
-      copy._timer = setTimeout(() => {
-        copy.textContent = t("common.copy");
-      }, 1400);
-    }).catch(() => null);
-  });
-  head.append(copy);
-  const pre = el("pre");
-  const code = el("code");
-  code.append(highlightCode(text, lang));
-  pre.append(code);
-  wrap.append(head, pre);
-  return { node: wrap, next: j + 1 };
-}
-
 function quote(lines, i, ctx, depth) {
   const body = [];
   let j = i;
@@ -345,7 +315,7 @@ function quote(lines, i, ctx, depth) {
     j++;
   }
   const node = el("blockquote");
-  node.append(...blocks(body, ctx, depth + 1));
+  appendAll(node, blocks(body, ctx, depth + 1));
   return { node, next: j };
 }
 
@@ -357,7 +327,7 @@ function paragraph(lines, i, ctx, depth) {
     j++;
   }
   const node = el("p");
-  node.append(...inline(parts.join(" "), ctx, depth));
+  appendAll(node, inline(parts.join(" "), ctx, depth));
   return { node, next: j };
 }
 
@@ -381,9 +351,14 @@ function list(lines, i, ctx, depth) {
     j++;
   }
   const node = el(ordered ? "ol" : "ul");
-  for (const item of items) {
+  for (let k = 0; k < items.length; k++) {
+    if (ctx.budget.left <= 0) {
+      node.append(el("li", "", items.slice(k).map((it) => it.join("\n")).join("\n")));
+      break;
+    }
+    ctx.budget.left -= 1;
     const li = el("li");
-    li.append(...blocks(item, ctx, depth + 1));
+    appendAll(li, blocks(items[k], ctx, depth + 1));
     node.append(li);
   }
   return { node, next: j };
@@ -405,8 +380,13 @@ function blocks(lines, ctx, depth) {
     return [pre];
   }
   for (let i = 0; i < lines.length; ) {
+    if (ctx.budget.left <= 0) {
+      out.push(el("p", "", lines.slice(i).join("\n")));
+      break;
+    }
     const step = blockAt(lines, i, ctx, depth);
     if (step.node) {
+      ctx.budget.left -= 1;
       out.push(step.node);
     }
     i = step.next;
@@ -434,7 +414,7 @@ function table(lines, i, ctx, depth) {
   const head = el("tr");
   for (const c of cells(lines[i])) {
     const th = el("th");
-    th.append(...inline(c, ctx, depth));
+    appendAll(th, inline(c, ctx, depth));
     head.append(th);
   }
   const thead = el("thead");
@@ -446,7 +426,7 @@ function table(lines, i, ctx, depth) {
     const tr = el("tr");
     for (const c of cells(lines[j])) {
       const td = el("td");
-      td.append(...inline(c, ctx, depth));
+      appendAll(td, inline(c, ctx, depth));
       tr.append(td);
     }
     body.append(tr);
@@ -467,7 +447,7 @@ function blockAt(lines, i, ctx, depth) {
   const h = headingOf(line);
   if (h) {
     const node = el(`h${Math.min(h.level + 2, 6)}`);
-    node.append(...inline(h.text, ctx, depth));
+    appendAll(node, inline(h.text, ctx, depth));
     return { node, next: i + 1 };
   }
   if (isHr(line)) {
@@ -492,6 +472,7 @@ export function renderMarkdown(text, links, open, handlers = {}) {
   const openSource = h.openSource || ((id, name) => sourcesApi.download(id, name).catch(() => null));
   const frag = document.createDocumentFragment();
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
-  frag.append(...blocks(lines, { links, open, onOpenDocument: h.onOpenDocument, onOpenNote: h.onOpenNote, openSource }, 0));
+  const ctx = { links, open, onOpenDocument: h.onOpenDocument, onOpenNote: h.onOpenNote, openSource, budget: { left: MAX_NODES } };
+  appendAll(frag, blocks(lines, ctx, 0));
   return frag;
 }

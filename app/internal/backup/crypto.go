@@ -328,7 +328,7 @@ func (ew *chunkedEncryptWriter) Write(p []byte) (int, error) {
 		return 0, errors.New("write to closed encrypted backup writer")
 	}
 	if ew.totalPlain+int64(len(p)) > MaxUncompressedBytes {
-		return 0, fmt.Errorf("%w: backup archive exceeds maximum size", ErrZipBomb)
+		return 0, fmt.Errorf("%w: encrypted archive would exceed %d bytes", ErrBackupTooLarge, MaxUncompressedBytes)
 	}
 	written := 0
 	for len(p) > 0 {

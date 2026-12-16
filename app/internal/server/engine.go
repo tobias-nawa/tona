@@ -12,11 +12,11 @@ import (
 )
 
 func (s *api) engineRoutes(r RouteRegistrar) {
-	r.Handle("GET /api/engine", s.engineStatus)
-	r.Handle("GET /api/status", s.engineStatus)
-	r.Handle("POST /api/engine/start", s.engineStart)
-	r.Handle("POST /api/engine/stop", s.engineStop)
-	r.Handle("POST /api/engine/yield", s.engineYield)
+	r.HandleDesktop("GET /api/engine", s.engineStatus)
+	r.HandleDesktop("GET /api/status", s.engineStatus)
+	r.HandleDesktop("POST /api/engine/start", s.engineStart)
+	r.HandleDesktop("POST /api/engine/stop", s.engineStop)
+	r.HandleDesktop("POST /api/engine/yield", s.engineYield)
 }
 
 // engineStatus answers the engine's health/status (including coding_active and scheduler state) and, when available, the last job.

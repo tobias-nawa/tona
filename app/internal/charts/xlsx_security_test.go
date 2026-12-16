@@ -221,3 +221,21 @@ func TestWorkbookMarkdownBoundedOnSharedStringAmplification(t *testing.T) {
 		t.Fatalf("Markdown output is not valid UTF-8 (len=%d)", len(md))
 	}
 }
+
+func TestExcelDateAndDecimalRejectNonFiniteFloats(t *testing.T) {
+	for _, raw := range []string{"NaN", "+NaN", "-NaN", "Inf", "+Inf", "-Inf", " NaN "} {
+		want := strings.TrimSpace(raw)
+		if got := excelDate(raw, false); got != want {
+			t.Errorf("excelDate(%q, false) = %q, want %q", raw, got, want)
+		}
+		if got := excelDate(raw, true); got != want {
+			t.Errorf("excelDate(%q, true) = %q, want %q", raw, got, want)
+		}
+		if _, ok := normalizeDecimal(want); ok {
+			t.Errorf("normalizeDecimal(%q) succeeded, want false", want)
+		}
+	}
+	if got := excelDate("45000", false); got != "2023-03-15" {
+		t.Errorf("excelDate(45000, false) = %q, want 2023-03-15", got)
+	}
+}

@@ -5,11 +5,14 @@
 import { api, canvasApi, notesApi, send } from "./api.js";
 import { saveChatNote, sendChatToCanvas, userActions, welcomeScreen } from "./chat-actions.js";
 import { CompactRecovery, compactDivider } from "./chat-compact.js";
+import { autoSummarizeAndRetry } from "./chat-summarize.js";
 import { MessageQueue } from "./chat-queue.js";
+import { scopeHandlers, scopeIdentity } from "./chat-scope.js";
 import { messageNode, noteNameFrom, ranLine } from "./chat-render.js";
-import { ComposerAttachments } from "./composer-attach.js";
+import { ComposerAttachments, uploadPendingAttachments } from "./composer-attach.js";
 import { onLocaleChange, t } from "./i18n.js";
 import { buildModelCard } from "./model-card.js";
+import { isPaired } from "./paired.js";
 import { buildWebApprovalCard, decorateAutoRanLine } from "./web-approval.js";
 import { buildScheduleApprovalCard } from "./scheduled-approval.js";
 import { mountCodingGuard } from "./scheduler-card.js";
@@ -17,6 +20,10 @@ import { ScrollPinner, clearAnswerPrefill, clearStreamTimers, finishAnswerThinki
 
 const $ = (id) => document.getElementById(id);
 // Server stream.go persists the user turn before calling the engine; only context_too_long and coding_active call DropLast.
+// Delay before the second chat fetch after Stop. The server saves the partial answer only once its run ends, which can
+// land just after the first fetch. The fetch is a convenience: scope toggles carry the message identity, so
+// correctness does not depend on this value.
+const STOP_SETTLE_MS = 1500;
 const PERSISTED_SEND_ERRORS = new Set(["model_missing", "engine_down", "engine_loading", "engine_key", "engine_error"]);
 
 export class ChatView {
@@ -57,13 +64,8 @@ export class ChatView {
   }
 
   onKey(ev) {
-    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
-      ev.preventDefault();
-      this.submit();
-    } else if (ev.key === "ArrowUp" && this.input.value === "" && this.lastUserPrompt && !this.controller) {
-      ev.preventDefault();
-      this.editPrompt(this.lastUserPrompt);
-    }
+    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); this.submit(); }
+    else if (ev.key === "ArrowUp" && this.input.value === "" && this.lastUserPrompt && !this.controller) { ev.preventDefault(); this.editPrompt(this.lastUserPrompt); }
   }
 
   editPrompt(text) {
@@ -82,40 +84,7 @@ export class ChatView {
   }
 
   // cancelForSwitch clears any queued message and stops an active stream when switching to another chat.
-  cancelForSwitch() {
-    this.switchGen++;
-    this.queue.clear();
-    this.recovery.hide();
-    this.stop();
-  }
-
-  // autoSummarizeAndRetry summarizes earlier turns in the background once and retries the pending message.
-  async autoSummarizeAndRetry(pending) {
-    if (this.compacting || this.activeChatId !== pending.id) return;
-    const gen = this.switchGen;
-    this.compacting = true;
-    this.notice("");
-    this.recovery.showSummarizing();
-    this.cb.onStreaming?.(true);
-    try {
-      await api.compact(pending.id);
-      if (gen !== this.switchGen || this.activeChatId !== pending.id) return;
-      await this.cb.reload(pending.id);
-      if (gen !== this.switchGen || this.activeChatId !== pending.id) return;
-      this.recovery.hide();
-      this.compacting = false;
-      await this.sendContent(pending.content, pending.attachments, { autoSummarized: true });
-    } catch {
-      this.compacting = false;
-      if (!this.controller) this.cb.onStreaming?.(false);
-      if (gen === this.switchGen && this.activeChatId === pending.id) this.recovery.showTooLong();
-    } finally {
-      if (this.compacting) {
-        this.compacting = false;
-        if (!this.controller) this.cb.onStreaming?.(false);
-      }
-    }
-  }
+  cancelForSwitch() { this.switchGen++; this.queue.clear(); this.recovery.hide(); this.stop(); }
 
   isBusy() { return Boolean(this.controller || this.starting || this.compacting); }
 
@@ -149,21 +118,30 @@ export class ChatView {
     }
   }
 
+  restoreIfEmpty(content, attachments = []) {
+    if (this.input.value === "" && !this.attach.hasItems()) this.restoreUnsent(content, attachments || [], {});
+  }
+
   grow() {
     $("compose").classList.toggle("has-text", this.input.value !== "" || this.attach.hasItems());
     this.input.style.height = "auto";
     this.input.style.height = `${this.input.scrollHeight}px`;
   }
 
-  saveToNotes(content) {
-    return saveChatNote(notesApi, noteNameFrom(this.chatTitle, content), content, this.cb.noteSaved, (m) => this.notice(m));
+  saveToNotes(content, opts = {}) {
+    return saveChatNote(notesApi, noteNameFrom(this.chatTitle, content), content, this.cb.noteSaved, (m) => this.notice(m), opts);
   }
 
-  sendToCanvas(content) {
-    return sendChatToCanvas(canvasApi, () => this.activeChatId || this.cb.ensureChat(), content, () => this.cb.canvas?.changed(), (m) => this.notice(m));
+  sendToCanvas(content, opts = {}) {
+    return sendChatToCanvas(canvasApi, () => this.activeChatId || this.cb.ensureChat(), content, () => this.cb.canvas?.changed(), (m) => this.notice(m), opts);
   }
 
-  msgOpts(chatId, idx, canRegenerate, isLastUser = false) {
+  scopeCtx() {
+    return { notice: (m) => this.notice(m), reload: (id) => this.cb.reload(id) };
+  }
+
+  msgOpts(chatId, idx, canRegenerate, isLastUser = false, msg = null) {
+    const scoped = chatId ? scopeHandlers(chatId, () => ({ index: idx, expect: scopeIdentity(msg) }), this.scopeCtx()) : {};
     return {
       isLastUser,
       canRegenerate,
@@ -171,10 +149,10 @@ export class ChatView {
       marks: this.cb.canvas,
       onEdit: (text) => this.editPrompt(text),
       onRegenerate: () => this.regenerate(),
-      onSaveNote: (text) => this.saveToNotes(text),
-      onSendCanvas: (text) => this.sendToCanvas(text),
-      onToggleScope: chatId ? (sc) => api.setMessageScope(chatId, idx, sc).then(() => true, (e) => (this.notice(e.message), false)) : null,
-      onToggleAttachmentScope: chatId ? (ai, sc) => api.setAttachmentScope(chatId, idx, ai, sc).then(() => true, (e) => (this.notice(e.message), false)) : null,
+      onSaveNote: (text, opts) => this.saveToNotes(text, opts),
+      onSendCanvas: (text, opts) => this.sendToCanvas(text, opts),
+      onToggleScope: scoped.onToggleScope || null,
+      onToggleAttachmentScope: scoped.onToggleAttachmentScope || null,
       onOpenSource: (id) => this.cb.openSource?.(id),
       onOpenDocument: (id, page) => this.cb.openDocument?.(id, page),
       onOpenNote: (path) => this.cb.openNote?.(path),
@@ -195,7 +173,7 @@ export class ChatView {
     this.lastUserPrompt = lastUserIdx >= 0 ? msgs[lastUserIdx].content || "" : "";
     return msgs.map((m, idx) => {
       if (m.role === "compact") return compactDivider(m);
-      const node = messageNode(m, this.msgOpts(chat?.id, idx, idx === lastAsstIdx && Boolean(this.lastUserPrompt), idx === lastUserIdx)).li;
+      const node = messageNode(m, this.msgOpts(chat?.id, idx, idx === lastAsstIdx && Boolean(this.lastUserPrompt), idx === lastUserIdx, m)).li;
       if (lastCompactIdx >= 0 && idx < lastCompactIdx) node.classList.add("archived");
       return node;
     });
@@ -224,15 +202,9 @@ export class ChatView {
   }
 
   // notice shows one line above the messages; kind "engine" lets the engine check clear its own line later.
-  notice(text, kind = "") {
-    this.noticeKind = text ? kind : "";
-    $("notice").textContent = text || "";
-    $("notice").hidden = !text;
-  }
+  notice(text, kind = "") { this.noticeKind = text ? kind : ""; $("notice").textContent = text || ""; $("notice").hidden = !text; }
 
-  scroll(force = false) {
-    this.pinner.scrollToBottom(force);
-  }
+  scroll(force = false) { this.pinner.scrollToBottom(force); }
 
   busy(on) {
     $("stop").hidden = !on;
@@ -253,10 +225,7 @@ export class ChatView {
     const attachments = this.attach.take();
     this.input.value = "";
     this.grow();
-    if (this.isBusy()) {
-      this.queue.push({ content, attachments });
-      return;
-    }
+    if (this.isBusy()) { this.queue.push({ content, attachments }); return; }
     await this.sendContent(content, attachments);
   }
 
@@ -264,22 +233,24 @@ export class ChatView {
     this.notice("");
     this.recovery.hide();
     const gen = this.switchGen;
-    let id;
-    // A second Enter while the chat is being created queues cleanly instead of creating a second chat
+    let id, wireAttachments;
+    // A second Enter while the chat is being created or files upload queues cleanly instead of racing
     this.starting = true;
     this.startingGen = gen;
     try {
       id = await this.cb.ensureChat();
+      if (!id || gen !== this.switchGen) {
+        return;
+      }
+      this.activeChatId = id;
+      wireAttachments = await uploadPendingAttachments(attachments, id);
     } catch (err) {
       if (gen === this.switchGen) { this.restoreUnsent(content, attachments, opts); this.notice(err.message); }
       return;
     } finally {
       this.starting = false;
     }
-    if (!id || gen !== this.switchGen) {
-      return;
-    }
-    this.activeChatId = id;
+    if (gen !== this.switchGen) return;
     if (content.trim() !== "" || attachments.length > 0) {
       this.lastUserPrompt = content;
       this.lastUserAttachments = attachments.slice();
@@ -287,13 +258,16 @@ export class ChatView {
     this.pinner.pin();
     this.list.querySelector(".welcome")?.remove();
     const display = content.trim() !== "" ? content : (attachments[0]?.name || "");
-    const userIdx = this.messageCount;
+    const implicitLocal = content.trim() === "" && attachments.length > 0 && attachments.every((a) => a.scope === "local");
+    const userScope = implicitLocal ? "local" : "";
+    // Position and time of the stored user message arrive with the stream's start event.
+    const userRef = { index: this.messageCount, expect: null };
     this.messageCount += 1;
-    const userNode = messageNode({ role: "user", content: display, attachments }, {
-      onToggleAttachmentScope: (ai, sc) => api.setAttachmentScope(id, userIdx, ai, sc).then(() => true, (e) => (this.notice(e.message), false)),
+    const userNode = messageNode({ role: "user", content: display, attachments, scope: userScope }, {
+      onToggleAttachmentScope: scopeHandlers(id, () => userRef, this.scopeCtx()).onToggleAttachmentScope,
     }).li;
     this.list.append(userNode);
-    await this.stream(id, content, attachments, userNode, { ...opts, userDisplay: display });
+    await this.stream(id, content, wireAttachments, userNode, { ...opts, userDisplay: display, userScope, rawAttachments: attachments, userRef });
   }
 
   async stream(id, content, attachments = [], userNode = null, opts = {}) {
@@ -312,7 +286,9 @@ export class ChatView {
       id, controller, idx: asstIdx, switchGen: this.switchGen, answer, userNode,
       started: false, userCountDropped: false,
       userDisplay: opts.userDisplay || content,
-      promptContent: content, promptAttachments: attachments,
+      userScope: opts.userScope || "",
+      userRef: opts.userRef || { index: Math.max(0, asstIdx - 1), expect: null },
+      promptContent: content, promptAttachments: opts.rawAttachments || attachments,
       autoSummarized: Boolean(opts.autoSummarized),
       onOpenDocument: (docId, page) => this.cb.openDocument?.(docId, page),
       onOpenNote: (path) => this.cb.openNote?.(path),
@@ -354,25 +330,35 @@ export class ChatView {
       requestAnimationFrame(() => { statusEl.textContent = t("chat.answer_complete"); });
     }
     if (state.autoSummarize && this.activeChatId === id) {
-      await this.autoSummarizeAndRetry(state.autoSummarize);
+      await autoSummarizeAndRetry(this, state.autoSummarize);
       return;
     }
     if (!state.keepCard && this.activeChatId === id) {
       if (state.doneMessage && state.answer.li.isConnected) this.replaceFinishedAnswer(state);
-      else if (state.text || state.reasoning) await this.cb.reload(id);
+      else if (state.text || state.reasoning || state.hasTool) await this.cb.reload(id);
+      if (!state.doneMessage && state.controller.signal.aborted) this.reloadAfterStop(id);
     }
     await this.afterStream(id, sendNow, manualStop, state.keepCard, state.errored);
+  }
+
+  // After Stop the server still saves the partial answer once its run ends, usually just after this reload. One
+  // later reload picks it up; scope toggles stay safe in between because they carry the message identity.
+  reloadAfterStop(id) {
+    setTimeout(() => {
+      if (this.activeChatId === id && !this.controller) this.cb.reload(id);
+    }, STOP_SETTLE_MS);
   }
 
   replaceFinishedAnswer(state) {
     stripPreviousTurnActions(this.list);
     if (state.userNode?.isConnected && state.userDisplay && !state.userNode.querySelector(".msg-acts-user")) {
-      const userIdx = Math.max(0, state.idx - 1);
       state.userNode.append(userActions(state.userDisplay, (t) => this.editPrompt(t), {
-        onToggleScope: (sc) => api.setMessageScope(state.id, userIdx, sc).then(() => true, (e) => (this.notice(e.message), false)),
+        scope: state.userScope || "",
+        onToggleScope: scopeHandlers(state.id, () => state.userRef, this.scopeCtx()).onToggleScope,
       }));
     }
-    const node = messageNode(state.doneMessage, this.msgOpts(state.id, state.idx, Boolean(this.lastUserPrompt))).li;
+    const doneIdx = Number.isInteger(state.doneMessage.index) ? state.doneMessage.index : state.idx;
+    const node = messageNode(state.doneMessage, this.msgOpts(state.id, doneIdx, Boolean(this.lastUserPrompt), false, state.doneMessage)).li;
     state.answer.li.replaceWith(node);
     this.scroll();
   }
@@ -393,6 +379,10 @@ export class ChatView {
     if (this.controller !== state.controller) return;
     if (name === "start") {
       state.started = true;
+      if (Number.isInteger(data?.user_index) && data.user_time) {
+        state.userRef.index = data.user_index;
+        state.userRef.expect = { role: "user", time: data.user_time };
+      }
       this.cb.updated(data);
     } else if (name === "delta") {
       queueStreamDelta(state, data);
@@ -418,6 +408,7 @@ export class ChatView {
   }
 
   handleToolEvent(state, data) {
+    state.hasTool = true;
     clearAnswerPrefill(state);
     const line = ranLine(data.summary, data.failed);
     if (data.auto_approved) decorateAutoRanLine(line, () => this.cb.onWebSettings?.(), (m) => this.notice(m));
@@ -437,7 +428,7 @@ export class ChatView {
   }
 
   dropEmptyAnswer(state, id) {
-    if (state.text || state.reasoning || state.doneMessage) return;
+    if (state.text || state.reasoning || state.hasTool || state.doneMessage) return;
     const hadAnswer = state.answer.li.isConnected;
     state.answer.li.remove();
     if (hadAnswer && this.activeChatId === id) this.messageCount = Math.max(0, this.messageCount - 1);
@@ -457,12 +448,17 @@ export class ChatView {
     this.dropUnsentUserNode(state);
     if (state.autoSummarized || data?.lookback_enabled) {
       this.recovery.showTooLong(Boolean(data?.lookback_enabled));
+      this.restoreIfEmpty(state.promptContent, state.promptAttachments);
       return;
     }
     state.autoSummarize = { id: state.id, content: state.promptContent, attachments: state.promptAttachments };
   }
 
   showModelCard(state, model, task) {
+    if (isPaired()) { // the install routes are desktop-only: point to the host instead of a dead card
+      state.errored = true;
+      return this.notice(t("chat.model_missing_paired"));
+    }
     state.keepCard = true;
     const card = buildModelCard({ model, task, onInstalled: () => this.cb.engineDown() });
     this.list.append(card);
@@ -492,6 +488,7 @@ export class ChatView {
     }
     if (!state.started && !state.text && !state.reasoning && !PERSISTED_SEND_ERRORS.has(err?.code)) {
       this.dropUnsentUserNode(state);
+      this.restoreIfEmpty(state.promptContent, state.promptAttachments);
     }
     this.notice(err.message);
   }

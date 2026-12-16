@@ -23,6 +23,7 @@ export class BackupRemoteForm {
   constructor(onTargetChange, setNotice) {
     this.targetType = "local";
     this.pendingFingerprint = "";
+    this.lastSecrets = {};
     this.onTargetChange = onTargetChange;
     this.setNotice = setNotice;
   }
@@ -83,10 +84,25 @@ export class BackupRemoteForm {
 
   applyConfig(cfg) {
     const sec = cfg.remote_secrets || {};
+    this.lastSecrets = sec;
     this.applyS3(cfg.s3 || {}, sec);
     this.applyWebDAV(cfg.webdav || {}, sec);
     this.applySFTP(cfg.sftp || {}, sec);
     this.setTargetUI(cfg.target_type || "local");
+  }
+
+  relocalize() {
+    const sec = this.lastSecrets || {};
+    const setPh = (id, saved, fallback) => {
+      const el = $(id);
+      if (el) el.placeholder = t(saved ? "backup.secret_saved_placeholder" : fallback);
+    };
+    setPh("backup-s3-secret-key", sec.has_s3_secret_key, "backup.s3_secret_key_placeholder");
+    setPh("backup-webdav-pass", sec.has_webdav_password, "backup.webdav_pass_placeholder");
+    setPh("backup-sftp-key", sec.has_sftp_private_key, "backup.sftp_key_placeholder");
+    setPh("backup-sftp-key-pass", sec.has_sftp_key_passphrase, "backup.sftp_key_pass_placeholder");
+    setPh("backup-sftp-pass", sec.has_sftp_password, "backup.sftp_pass_placeholder");
+    this.syncWebDAVAuthUI();
   }
 
   applyS3(s3, sec) {

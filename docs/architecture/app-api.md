@@ -59,6 +59,7 @@ When `tona-app` or external clients call `tona-server` (`/v1/chat/completions` o
 
 ### Offline sync contract (`/api/sync` and `/api/sync/push`)
 
+- **`POST /api/documents` idempotency:** clients may send `Idempotency-Key: <id>` (8-64 characters of `[A-Za-z0-9_-]`, otherwise `400 bad_request`). The server stores key to document id per authenticated device for 30 days. A repeat with the same bytes returns `200` with the current document in the same body shape as the first `201` (even while still processing or after failure) and never starts a second ingest, including while the first request is still running. The same key with different content returns `409 idempotency_conflict`. Without the header every upload creates a document.
 - **`GET /api/sync?since=<int64>&epoch=<uuid>`:** returns `{"protocol_version": 1, "cursor", "epoch", "reset", "server_time", "todos", "notes", "documents", "chats"}`. Passing `since=0` (or omitting `since`) returns the full shared snapshot; passing a positive cursor returns deltas with `sync_rev > since`, including todo soft-delete tombstones and note deletion flags. Local-scoped (`scope=local`) items are excluded.
 - **`POST /api/sync/push`:** accepts `{"protocol_version": 1, "client_id": "<id>", "ops": [{"op_id", "kind", "entity_id", "client_ts", "base_rev", "payload"}]}` (max 200 ops per batch; omitted `protocol_version` defaults to `1`, any value outside `1` returns HTTP 400) and returns `{"protocol_version": 1, "cursor", "server_time", "results": [{"op_id", "status", "entity_id", "conflict_path", "todo", "note_rev", "error"}]}`.
 - Supported `kind` values: `todo.upsert`, `todo.patch`, `todo.delete`, `todo.reorder`, `note.save`.
@@ -66,7 +67,8 @@ When `tona-app` or external clients call `tona-server` (`/v1/chat/completions` o
   - `applied`: mutation committed and assigned a new `sync_rev`.
   - `duplicate`: `op_id` was already processed within the 30-day idempotency window; cached outcome returned without re-applying.
   - `conflict_copy`: `note.save` arrived with a stale `base_rev`; the server preserved both versions by writing a conflict copy at `conflict_path`.
-  - `rejected`: invalid payload, disallowed path, or failed validation (`error` carries the reason).
+  - `rejected`: invalid payload, disallowed path, or failed validation (`error` carries the reason). The client drops the op.
+  - `retry`: transient server-side failure (I/O error, store unavailable). The server does not record it in the idempotency table; the client keeps the op in its outbox and resends it with the same `op_id` on the next sync.
 
 ### Server-Sent Events (SSE)
 

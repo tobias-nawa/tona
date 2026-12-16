@@ -8,6 +8,7 @@ import { renderClockWidget } from "./canvas-clock.js";
 import { formatTime } from "./canvas-codec.js";
 import { t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
+import { appendAll } from "./dom-append.js";
 
 export function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -49,13 +50,13 @@ function tableNode(c) {
   const rows = c?.rows || [];
   const table = el("table");
   const head = el("tr");
-  head.append(...cols.map((h) => el("th", "", h ?? "")));
+  appendAll(head, cols.map((h) => el("th", "", h ?? "")));
   const thead = el("thead");
   thead.append(head);
   const body = el("tbody");
   for (const row of rows) {
     const tr = el("tr");
-    tr.append(...(row || []).map((cell) => el("td", "", cell ?? "")));
+    appendAll(tr, (row || []).map((cell) => el("td", "", cell ?? "")));
     body.append(tr);
   }
   table.append(thead, body);

@@ -276,6 +276,11 @@ func startFixtureOpts(dir string, port, ctlPort, enginePort int, opts fixtureOpt
 	if err != nil {
 		return nil, err
 	}
+	if opts.lanTest {
+		if err := seedPairedProbe(core.notes, core.chats); err != nil {
+			return nil, err
+		}
+	}
 	ctl, models, stateFile, err := fakeTona(dir, strconv.Itoa(b.ctlPort))
 	if err != nil {
 		return nil, err

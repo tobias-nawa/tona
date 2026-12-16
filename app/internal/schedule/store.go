@@ -56,6 +56,9 @@ type RunResult struct {
 	Status           string // "ok", "error", "skipped", "capped", "needs_approval"
 	TaskID           string
 	UndoSnapshotJSON string
+	// Reserved marks a run whose daily-cap slot was taken with ReserveAgentRun before it started, so recording the
+	// result must not be refused after the run already changed notes.
+	Reserved bool
 }
 
 const selectCols = `id, title, details, kind, creator, rrule, tz, dtstart, due_at, missed_policy,

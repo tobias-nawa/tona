@@ -38,16 +38,55 @@ func (s *Store) checkRoom(depth int) error {
 
 // Create makes a page below parent ("" for the top level) and returns it.
 func (s *Store) Create(parent, name, text string) (Page, error) {
-	return s.CreateAs(Actor{}, parent, name, text)
+	return s.CreateScopedAs(Actor{}, parent, name, text, ScopeShared)
+}
+
+// CreateScoped makes a page below parent with an initial scope ("shared" or "local") recorded before the file is created.
+func (s *Store) CreateScoped(parent, name, text, scope string) (Page, error) {
+	return s.CreateScopedAs(Actor{}, parent, name, text, scope)
 }
 
 // CreateAs is Create made by an actor.
 func (s *Store) CreateAs(a Actor, parent, name, text string) (Page, error) {
-	cleanName, err := CleanName(name)
+	return s.CreateScopedAs(a, parent, name, text, ScopeShared)
+}
+
+func (s *Store) markLocalScopeForCreateLocked(key, normScope string) (bool, error) {
+	if normScope != ScopeLocal {
+		return false, nil
+	}
+	if err := s.reloadScopesIfChangedLocked(); err != nil {
+		return false, err
+	}
+	if s.scopes[key] == ScopeLocal {
+		return false, nil
+	}
+	s.scopes[key] = ScopeLocal
+	if err := s.saveScopesLocked(); err != nil {
+		delete(s.scopes, key)
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Store) rollbackLocalScopeLocked(key string, added bool) {
+	if !added {
+		return
+	}
+	delete(s.scopes, key)
+	_ = s.saveScopesLocked()
+}
+
+// CreateScopedAs creates a page with an atomic initial scope so local notes never appear shared to indexers or sync.
+func (s *Store) CreateScopedAs(a Actor, parent, name, text, scope string) (Page, error) {
+	normScope, err := NormalizeScope(scope)
 	if err != nil {
 		return Page{}, err
 	}
-	name = cleanName
+	name, err = CleanName(name)
+	if err != nil {
+		return Page{}, err
+	}
 	if err := CleanText(text); err != nil {
 		return Page{}, err
 	}
@@ -58,33 +97,54 @@ func (s *Store) CreateAs(a Actor, parent, name, text string) (Page, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	segs := append(slices.Clone(ps), name)
-	if err := s.checkRoom(len(segs)); err != nil {
+	if err := s.prepareCreateLocked(ps, segs, name); err != nil {
 		return Page{}, err
 	}
-	if len(ps) > 0 {
-		if _, err := s.must(ps); err != nil {
-			return Page{}, err
-		}
-	}
-	if err := s.freeName(ps, name, ""); err != nil {
+	key := dirOf(segs)
+	addedLocalScope, err := s.markLocalScopeForCreateLocked(key, normScope)
+	if err != nil {
 		return Page{}, err
-	}
-	if len(ps) > 0 {
-		if err := s.mkdirAll(dirOf(ps)); err != nil {
-			return Page{}, err
-		}
 	}
 	if err := s.writeFileNew(fileOf(segs), []byte(text)); err != nil {
+		s.rollbackLocalScopeLocked(key, addedLocalScope)
 		return Page{}, err
 	}
 	id, err := s.addVersion(segs, text)
 	if err != nil {
 		return Page{}, err
 	}
-	if _, err := s.record(a, Entry{Op: "create", Path: dirOf(segs), After: id}); err != nil {
+	if _, err := s.record(a, Entry{Op: "create", Path: key, After: id}); err != nil {
 		return Page{}, err
 	}
 	return s.page(segs)
+}
+
+func (s *Store) prepareCreateLocked(ps, segs []string, name string) error {
+	if err := s.checkRoom(len(segs)); err != nil {
+		return err
+	}
+	if len(ps) > 0 {
+		if _, err := s.must(ps); err != nil {
+			return err
+		}
+	}
+	if err := s.freeName(ps, name, ""); err != nil {
+		return err
+	}
+	s.dropStaleVersions(segs)
+	if len(ps) > 0 {
+		return s.mkdirAll(dirOf(ps))
+	}
+	return nil
+}
+
+// dropStaleVersions removes history left under a free path, so a new page never inherits the versions of an
+// earlier page that may have been local.
+func (s *Store) dropStaleVersions(segs []string) {
+	_ = s.root.RemoveAll(vpage(segs))
+	if !s.isDir(dirOf(segs)) {
+		_ = s.root.RemoveAll(vkids(segs))
+	}
 }
 
 // CreatePathAs creates a page at full path pagePath, creating any missing parent folders safely under the notes root.
@@ -114,6 +174,7 @@ func (s *Store) CreatePathAs(a Actor, pagePath, text string) (Page, error) {
 			return Page{}, err
 		}
 	}
+	s.dropStaleVersions(segs)
 	if err := s.writeFileNew(fileOf(segs), []byte(text)); err != nil {
 		return Page{}, err
 	}

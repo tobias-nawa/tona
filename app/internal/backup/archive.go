@@ -36,6 +36,10 @@ func Create(opts CreateOptions) (*CreateResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve data directory: %w", err)
 	}
+	// WalkDir Lstats its root and never descends into a symlink (or junction), so walk the real directory (#a35).
+	if real, err := filepath.EvalSymlinks(absData); err == nil {
+		absData = real
+	}
 	info, err := os.Stat(absData)
 	if err != nil || !info.IsDir() {
 		return nil, fmt.Errorf("data directory %q is not accessible", opts.DataDir)
@@ -60,6 +64,13 @@ func Create(opts CreateOptions) (*CreateResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := guardEmptyArchive(absData, items); err != nil {
+		return nil, err
+	}
+	items, warnings := restorableItems(items)
+	if err := guardEmptyArchive(absData, items); err != nil {
+		return nil, err
+	}
 	createdAt := now.Format(time.RFC3339)
 	fileCount, size, err := writeFinalArchive(finalPath, items, createdAt, opts.AppVersion, opts.Passphrase)
 	if err != nil {
@@ -72,6 +83,7 @@ func Create(opts CreateOptions) (*CreateResult, error) {
 		Encrypted: encrypted,
 		FileCount: fileCount,
 		CreatedAt: createdAt,
+		Warnings:  warnings,
 	}, nil
 }
 
@@ -164,14 +176,15 @@ func appendWorkspaceFile(items *[]sourceItem, cur, relPosix, dbStageDir string, 
 
 func shouldSkipDir(relPosix, name string) bool {
 	lower := strings.ToLower(name)
-	if strings.HasPrefix(lower, ".backup-stage-") || strings.HasPrefix(lower, ".tona-restore-") {
+	if strings.HasPrefix(lower, ".backup-stage-") || strings.HasPrefix(lower, ".tona-restore-") ||
+		strings.HasPrefix(lower, ".tona-tmp-") {
 		return true
 	}
 	if relPosix == "models" || strings.HasPrefix(relPosix, "models/") {
 		return true
 	}
 	// Cached PDF thumbnails and rendered pages under .tona/thumbs/ are rebuildable.
-	if lower == "thumbs" && strings.HasSuffix(path.Dir(relPosix), ".tona") {
+	if lower == "thumbs" && path.Base(path.Dir(relPosix)) == ".tona" {
 		return true
 	}
 	return false
@@ -198,7 +211,10 @@ func shouldSkipFile(relPosix, name string) bool {
 			return true
 		}
 	}
-	for _, suffix := range []string{"-wal", "-shm", "-journal", ".tmp", ".part", ".lock", ".gguf", ".safetensors"} {
+	if isSQLiteSidecar(lower) {
+		return true
+	}
+	for _, suffix := range []string{".tmp", ".part", ".lock", ".gguf", ".safetensors"} {
 		if strings.HasSuffix(lower, suffix) {
 			return true
 		}
@@ -247,7 +263,12 @@ func writeFinalArchive(finalPath string, items []sourceItem, createdAt, appVersi
 }
 
 func writeBackupZipTo(w io.Writer, items []sourceItem, createdAt, appVersion string) (int, error) {
+	// Verify rejects archives with more entries than this (manifest included).
+	if len(items)+1 > MaxArchiveEntries {
+		return 0, fmt.Errorf("%w: %d files exceed the %d entry limit", ErrBackupTooLarge, len(items), MaxArchiveEntries)
+	}
 	zw := zip.NewWriter(w)
+	var total int64
 	manifest := Manifest{
 		Version:    FormatVersion,
 		CreatedAt:  createdAt,
@@ -255,7 +276,7 @@ func writeBackupZipTo(w io.Writer, items []sourceItem, createdAt, appVersion str
 		Files:      make([]ManifestEntry, 0, len(items)),
 	}
 	for _, item := range items {
-		entry, err := addFileToZip(zw, item)
+		entry, err := addFileToZip(zw, item, &total)
 		if err != nil {
 			_ = zw.Close()
 			return 0, err
@@ -272,7 +293,9 @@ func writeBackupZipTo(w io.Writer, items []sourceItem, createdAt, appVersion str
 	return len(manifest.Files), nil
 }
 
-func addFileToZip(zw *zip.Writer, item sourceItem) (ManifestEntry, error) {
+// addFileToZip copies one file and adds its size to *total, failing once the archive would pass
+// MaxUncompressedBytes, the limit Verify and Restore enforce while extracting.
+func addFileToZip(zw *zip.Writer, item sourceItem, total *int64) (ManifestEntry, error) {
 	src, err := os.Open(item.diskPath)
 	if err != nil {
 		return ManifestEntry{}, fmt.Errorf("open %s: %w", item.relPosix, err)
@@ -289,10 +312,15 @@ func addFileToZip(zw *zip.Writer, item sourceItem) (ManifestEntry, error) {
 		return ManifestEntry{}, fmt.Errorf("add %s to zip: %w", item.relPosix, err)
 	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(w, h), src)
+	remaining := MaxUncompressedBytes - *total
+	n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(src, remaining+1))
 	if err != nil {
 		return ManifestEntry{}, fmt.Errorf("write %s to zip: %w", item.relPosix, err)
 	}
+	if n > remaining {
+		return ManifestEntry{}, fmt.Errorf("%w: reached the %d byte limit at %q", ErrBackupTooLarge, MaxUncompressedBytes, item.relPosix)
+	}
+	*total += n
 	return ManifestEntry{
 		Path:   item.relPosix,
 		Size:   n,
@@ -306,6 +334,9 @@ func writeManifestToZip(zw *zip.Writer, m Manifest) error {
 		return fmt.Errorf("encode manifest: %w", err)
 	}
 	raw = append(raw, '\n')
+	if int64(len(raw)) > MaxManifestBytes {
+		return fmt.Errorf("%w: manifest exceeds %d bytes", ErrBackupTooLarge, MaxManifestBytes)
+	}
 	hdr := &zip.FileHeader{
 		Name:   ManifestName,
 		Method: zip.Deflate,

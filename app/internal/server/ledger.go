@@ -79,8 +79,8 @@ type KnowledgeStats struct {
 }
 
 func (s *api) knowledgeRoutes(r RouteRegistrar) {
-	r.Handle("GET /api/knowledge/graph", s.getKnowledgeGraph)
-	r.Handle("POST /api/knowledge/ledger/item", s.postKnowledgeLedgerItem)
+	r.HandleDesktop("GET /api/knowledge/graph", s.getKnowledgeGraph)
+	r.HandleDesktop("POST /api/knowledge/ledger/item", s.postKnowledgeLedgerItem)
 }
 
 func (s *api) postKnowledgeLedgerItem(w http.ResponseWriter, r *http.Request) {

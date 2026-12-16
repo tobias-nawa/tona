@@ -57,6 +57,8 @@ var (
 	ErrConflict = errors.New("canvas: the widget changed meanwhile")
 	ErrFull     = errors.New("canvas: too many widgets")
 	ErrSource   = errors.New("canvas: no such image or audio source")
+	// ErrRestricted is a paired write whose new content points at a source or document the device must not use.
+	ErrRestricted = errors.New("canvas: the content uses a restricted source")
 )
 
 // Line is one line of a transcript: T is the second it starts at.
@@ -113,9 +115,19 @@ func cleanLine(s string, max int) string {
 	}, clip(s, max)))
 }
 
-// clean checks content for a type and returns it cut to the limits. SourceKind is "image" or "audio" for the types
-// that name a source; check is told the source id and kind and says whether it exists as such.
+// clean checks content for a type and returns it cut to the limits while preserving Local across all widget types.
+// SourceKind is "image" or "audio" for the types that name a source; check is told the source id and kind and says
+// whether it exists as such.
 func clean(typ string, c Content, check func(id, kind string) bool) (Content, error) {
+	out, err := cleanByType(typ, c, check)
+	if err != nil {
+		return Content{}, err
+	}
+	out.Local = c.Local
+	return out, nil
+}
+
+func cleanByType(typ string, c Content, check func(id, kind string) bool) (Content, error) {
 	switch typ {
 	case Text:
 		if strings.TrimSpace(c.Text) == "" || len(c.Text) > MaxText {

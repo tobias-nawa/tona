@@ -22,46 +22,82 @@ const maxNoteBody = 6*notes.MaxNoteBytes + 4<<10
 // notesRoutes registers the notes API. Every route sits behind the session check and the request checks of the
 // guard, like the chat routes; the page path travels in the query (GET) or the JSON body, never in the URL path.
 func (s *api) notesRoutes(r RouteRegistrar) {
-	r.Handle("GET /api/notes", s.noteTree)
-	r.Handle("POST /api/notes/pages", s.noteCreate)
-	r.Handle("GET /api/notes/page", s.noteGet)
-	r.Handle("PUT /api/notes/page", s.noteSave)
-	r.Handle("POST /api/notes/rename", s.noteRename)
-	r.Handle("POST /api/notes/move", s.noteMove)
-	r.Handle("POST /api/notes/delete", s.noteDelete)
-	r.Handle("GET /api/notes/versions", s.noteVersions)
-	r.Handle("GET /api/notes/version", s.noteVersion)
-	r.Handle("POST /api/notes/restore", s.noteRestore)
-	r.Handle("GET /api/notes/journal", s.noteJournal)
-	r.Handle("POST /api/notes/undo", s.noteUndo)
-	r.Handle("POST /api/notes/trash/restore", s.noteUntrash)
-	r.Handle("POST /api/notes/attach-source", s.noteAttachSource)
+	r.HandleScoped("GET /api/notes", s.noteTree)
+	r.HandleScoped("POST /api/notes/pages", s.noteCreate)
+	r.HandleScoped("GET /api/notes/page", s.noteGet)
+	r.HandleScoped("PUT /api/notes/page", s.noteSave)
+	r.HandleScoped("POST /api/notes/rename", s.noteRename)
+	r.HandleScoped("POST /api/notes/move", s.noteMove)
+	r.HandleScoped("POST /api/notes/delete", s.noteDelete)
+	r.HandleScoped("GET /api/notes/versions", s.noteVersions)
+	r.HandleScoped("GET /api/notes/version", s.noteVersion)
+	r.HandleScoped("POST /api/notes/restore", s.noteRestore)
+	r.HandleDesktop("GET /api/notes/journal", s.noteJournal)
+	r.HandleDesktop("POST /api/notes/undo", s.noteUndo)
+	r.HandleDesktop("POST /api/notes/trash/restore", s.noteUntrash)
+	r.HandleScoped("POST /api/notes/attach-source", s.noteAttachSource)
 }
 
-func (s *api) noteTree(w http.ResponseWriter, _ *http.Request) {
+func (s *api) noteTree(w http.ResponseWriter, r *http.Request) {
 	tree, err := s.cfg.Notes.Tree()
 	if err != nil {
 		noteError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tree": tree, "skipped": s.cfg.Notes.SkippedNames()})
+	skipped := s.cfg.Notes.SkippedNames()
+	if isPairedDeviceRequest(r) {
+		tree = s.filterSharedNoteTree(tree)
+		skipped = s.filterSharedSkippedNames(skipped, tree)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tree": tree, "skipped": skipped})
 }
 
 func (s *api) noteGet(w http.ResponseWriter, r *http.Request) {
 	pg, err := s.cfg.Notes.Page(r.URL.Query().Get("path"))
 	if err == nil {
+		if isPairedDeviceRequest(r) {
+			if pg.Scope == notes.ScopeLocal || s.cfg.Notes.IsLocal(pg.Path) || (pg.Virtual && !s.virtualPageHasSharedChild(pg.Path)) {
+				noteError(w, notes.ErrNotFound)
+				return
+			}
+			pg = s.redactPairedNotePage(pg)
+		}
 		s.attachNoteSyncRev(&pg)
 	}
 	reply(w, http.StatusOK, pg, err)
 }
 
 func (s *api) noteCreate(w http.ResponseWriter, r *http.Request) {
-	var b struct{ Parent, Name, Text string }
+	var b struct {
+		Parent string `json:"parent"`
+		Name   string `json:"name"`
+		Text   string `json:"text"`
+		Scope  string `json:"scope"`
+	}
 	if !readJSONMax(w, r, &b, maxNoteBody) {
 		return
 	}
-	pg, err := s.cfg.Notes.Create(b.Parent, b.Name, b.Text)
+	scope, err := notes.NormalizeScope(b.Scope)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_scope", "Scope must be shared or local.")
+		return
+	}
+	if isPairedDeviceRequest(r) {
+		if b.Parent != "" && s.cfg.Notes.IsLocal(b.Parent) {
+			noteError(w, notes.ErrNotFound)
+			return
+		}
+		if scope == notes.ScopeLocal || notes.HasLocalFrontmatter(b.Text) {
+			writeError(w, http.StatusForbidden, "desktop_only", "Local notes can only be created on the host desktop.")
+			return
+		}
+	}
+	pg, err := s.cfg.Notes.CreateScoped(b.Parent, b.Name, b.Text, scope)
+	err = s.pairedNameErr(r, err, b.Parent, b.Name)
 	if err == nil {
+		if isPairedDeviceRequest(r) {
+			pg = s.redactPairedNotePage(pg)
+		}
 		s.attachNoteSyncRev(&pg)
 	}
 	reply(w, http.StatusCreated, pg, err)
@@ -72,10 +108,23 @@ func (s *api) noteSave(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &b, maxNoteBody) {
 		return
 	}
+	if isPairedDeviceRequest(r) {
+		if s.cfg.Notes.IsLocal(b.Path) {
+			noteError(w, notes.ErrNotFound)
+			return
+		}
+		if notes.HasLocalFrontmatter(b.Text) {
+			writeError(w, http.StatusForbidden, "desktop_only", "Local notes can only be edited on the host desktop.")
+			return
+		}
+	}
 	pg, err := s.cfg.Notes.Save(b.Path, b.Text, b.Rev)
 	if err == nil {
 		if pg.Scope == notes.ScopeLocal {
 			s.purgeLocalNoteDerived(pg.Path)
+		}
+		if isPairedDeviceRequest(r) {
+			pg = s.redactPairedNotePage(pg)
 		}
 		s.attachNoteSyncRev(&pg)
 	}
@@ -119,7 +168,11 @@ func (s *api) noteRename(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &b, 4<<10) {
 		return
 	}
+	if s.rejectPairedLocalSubtree(w, r, b.Path) {
+		return
+	}
 	to, err := s.cfg.Notes.Rename(b.Path, b.Name)
+	err = s.pairedNameErr(r, err, parentOfPath(b.Path), b.Name)
 	reply(w, http.StatusOK, map[string]string{"path": to}, err)
 }
 
@@ -128,7 +181,15 @@ func (s *api) noteMove(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &b, 4<<10) {
 		return
 	}
+	if s.rejectPairedLocalSubtree(w, r, b.Path) {
+		return
+	}
+	if isPairedDeviceRequest(r) && b.Parent != "" && s.cfg.Notes.IsLocal(b.Parent) {
+		noteError(w, notes.ErrNotFound)
+		return
+	}
 	to, err := s.cfg.Notes.Move(b.Path, b.Parent)
+	err = s.pairedNameErr(r, err, b.Parent, lastSegment(b.Path))
 	reply(w, http.StatusOK, map[string]string{"path": to}, err)
 }
 
@@ -140,6 +201,9 @@ func (s *api) noteDelete(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &b, 4<<10) {
 		return
 	}
+	if s.rejectPairedLocalSubtree(w, r, b.Path) {
+		return
+	}
 	e, err := s.cfg.Notes.Delete(b.Path, b.Children)
 	if err == nil && s.cfg.Knowledge != nil {
 		_ = s.cfg.Knowledge.PurgeNote(b.Path)
@@ -148,14 +212,43 @@ func (s *api) noteDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) noteVersions(w http.ResponseWriter, r *http.Request) {
-	vs, err := s.cfg.Notes.Versions(r.URL.Query().Get("path"))
+	path := r.URL.Query().Get("path")
+	if isPairedDeviceRequest(r) && s.cfg.Notes.IsLocal(path) {
+		noteError(w, notes.ErrNotFound)
+		return
+	}
+	vs, err := s.cfg.Notes.Versions(path)
+	if err == nil && isPairedDeviceRequest(r) {
+		filtered := make([]notes.Version, 0, len(vs))
+		for _, v := range vs {
+			txt, verr := s.cfg.Notes.Version(path, v.ID)
+			if verr == nil && !v.Local && !notes.HasLocalFrontmatter(txt) {
+				filtered = append(filtered, v)
+			}
+		}
+		vs = filtered
+	}
 	reply(w, http.StatusOK, map[string]any{"versions": vs}, err)
 }
 
 func (s *api) noteVersion(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	text, err := s.cfg.Notes.Version(q.Get("path"), q.Get("id"))
-	reply(w, http.StatusOK, map[string]string{"text": text}, err)
+	path := q.Get("path")
+	text, err := s.cfg.Notes.Version(path, q.Get("id"))
+	if err != nil {
+		noteError(w, err)
+		return
+	}
+	isLocal := s.cfg.Notes.IsLocal(path) || notes.HasLocalFrontmatter(text) || s.cfg.Notes.VersionIsLocal(path, q.Get("id"))
+	if isLocal && isPairedDeviceRequest(r) {
+		noteError(w, notes.ErrNotFound)
+		return
+	}
+	scope := notes.ScopeShared
+	if isLocal {
+		scope = notes.ScopeLocal
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"text": text, "scope": scope})
 }
 
 func (s *api) noteRestore(w http.ResponseWriter, r *http.Request) {
@@ -163,10 +256,28 @@ func (s *api) noteRestore(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &b, 4<<10) {
 		return
 	}
+	if isPairedDeviceRequest(r) {
+		if s.cfg.Notes.IsLocal(b.Path) {
+			noteError(w, notes.ErrNotFound)
+			return
+		}
+		txt, verr := s.cfg.Notes.Version(b.Path, b.Version)
+		if verr != nil {
+			noteError(w, verr)
+			return
+		}
+		if notes.HasLocalFrontmatter(txt) || s.cfg.Notes.VersionIsLocal(b.Path, b.Version) {
+			noteError(w, notes.ErrNotFound)
+			return
+		}
+	}
 	pg, err := s.cfg.Notes.RestoreVersion(b.Path, b.Version)
 	if err == nil {
 		if pg.Scope == notes.ScopeLocal {
 			s.purgeLocalNoteDerived(pg.Path)
+		}
+		if isPairedDeviceRequest(r) {
+			pg = s.redactPairedNotePage(pg)
 		}
 		s.attachNoteSyncRev(&pg)
 	}
@@ -195,6 +306,32 @@ func (s *api) noteUntrash(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]bool{"ok": true}, err)
 }
 
+func (s *api) loadNoteAttachTargets(w http.ResponseWriter, r *http.Request, pagePath, sourceID string) (sources.Source, notes.Page, bool) {
+	src, err := s.cfg.Sources.Get(sourceID)
+	if err != nil {
+		sourceError(w, err)
+		return sources.Source{}, notes.Page{}, false
+	}
+	if isPairedDeviceRequest(r) && src.IsLocal() {
+		sourceError(w, sources.ErrNotFound)
+		return sources.Source{}, notes.Page{}, false
+	}
+	pg, err := s.cfg.Notes.Page(pagePath)
+	if err != nil {
+		noteError(w, err)
+		return sources.Source{}, notes.Page{}, false
+	}
+	if isPairedDeviceRequest(r) && (pg.Scope == notes.ScopeLocal || s.cfg.Notes.IsLocal(pg.Path)) {
+		noteError(w, notes.ErrNotFound)
+		return sources.Source{}, notes.Page{}, false
+	}
+	if !src.VisibleTo(pg.Path) {
+		writeError(w, http.StatusForbidden, "forbidden", "This source is restricted to another scope.")
+		return sources.Source{}, notes.Page{}, false
+	}
+	return src, pg, true
+}
+
 func (s *api) noteAttachSource(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Sources == nil {
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "Sources are not configured.")
@@ -207,21 +344,12 @@ func (s *api) noteAttachSource(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &b, 4<<10) {
 		return
 	}
-	src, err := s.cfg.Sources.Get(b.SourceID)
-	if err != nil {
-		sourceError(w, err)
-		return
-	}
-	pg, err := s.cfg.Notes.Page(b.Path)
-	if err != nil {
-		noteError(w, err)
-		return
-	}
-	if !src.VisibleTo(pg.Path) {
-		writeError(w, http.StatusForbidden, "forbidden", "This source is restricted to another scope.")
+	src, pg, ok := s.loadNoteAttachTargets(w, r, b.Path, b.SourceID)
+	if !ok {
 		return
 	}
 	if updated, changed := notes.AppendSourceLink(pg.Text, src.Name, src.ID); changed {
+		var err error
 		pg, err = s.cfg.Notes.Save(b.Path, updated, pg.Rev)
 		if err != nil {
 			noteError(w, err)
@@ -231,6 +359,9 @@ func (s *api) noteAttachSource(w http.ResponseWriter, r *http.Request) {
 	noteIsLocal := pg.Scope == notes.ScopeLocal || s.cfg.Notes.IsLocal(pg.Path)
 	if !noteIsLocal || src.IsLocal() {
 		_ = s.cfg.Sources.RecordUse(src.ID, sources.Use{Kind: "note", Ref: pg.Path, Title: pg.Name})
+	}
+	if isPairedDeviceRequest(r) {
+		pg = s.redactPairedNotePage(pg)
 	}
 	s.attachNoteSyncRev(&pg)
 	writeJSON(w, http.StatusOK, pg)

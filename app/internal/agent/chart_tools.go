@@ -173,7 +173,7 @@ func (c *Canvas) createChart(ctx context.Context, raw string) Result {
 	if !strings.HasPrefix(sourceRef, "doc:") {
 		srcID = sourceRef
 	}
-	w, err := c.Store.Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Source: srcID, Chart: computed, Local: local}, a.After)
+	w, err := c.cs().Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Source: srcID, Chart: computed, Local: local}, a.After)
 	if err != nil {
 		res := canvasProblem("Adding chart", err)
 		res.Local = local
@@ -209,7 +209,7 @@ func (c *Canvas) createInlineChart(ctx context.Context, a chartArgs) Result {
 		res.Local = isLocal
 		return res
 	}
-	w, err := c.Store.Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Chart: computed, Local: isLocal}, a.After)
+	w, err := c.cs().Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Chart: computed, Local: isLocal}, a.After)
 	if err != nil {
 		res := canvasProblem("Adding chart", err)
 		res.Local = isLocal
@@ -228,9 +228,12 @@ func (c *Canvas) updateChart(ctx context.Context, raw string) Result {
 	if len(raw) > canvas.MaxFileBytes || json.Unmarshal([]byte(raw), &a) != nil || strings.TrimSpace(a.ID) == "" {
 		return fail("Updating chart failed", "Error: send a valid JSON object with id and changed chart fields.")
 	}
-	cur, err := c.Store.Get(c.Chat, a.ID)
+	cur, err := c.cs().Get(c.Chat, a.ID)
 	if err != nil {
 		return canvasProblem("Updating chart", err)
+	}
+	if c.Paired && c.widgetIsLocal(cur) {
+		return canvasProblem("Updating chart", canvas.ErrNotFound)
 	}
 	if cur.Type != canvas.Chart || cur.Content.Chart == nil {
 		return fail("Updating chart failed", "Error: that widget is not a chart; use edit_widget for other widget types.")
@@ -265,7 +268,7 @@ func (c *Canvas) updateWorkbookChart(ctx context.Context, cur canvas.Widget, a c
 		srcID = sourceRef
 	}
 	next := canvas.Content{Source: srcID, Chart: computed, Local: local}
-	w, err := c.Store.Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
+	w, err := c.cs().Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
 	if err != nil {
 		res := canvasProblem("Updating chart", err)
 		res.Local = local
@@ -316,7 +319,7 @@ func (c *Canvas) updateInlineChart(ctx context.Context, cur canvas.Widget, a cha
 	}
 	computed.Spec.Source = prev.Spec.Source
 	next := canvas.Content{Source: cur.Content.Source, Chart: computed, Local: isLocal}
-	w, err := c.Store.Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
+	w, err := c.cs().Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
 	if err != nil {
 		res := canvasProblem("Updating chart", err)
 		res.Local = isLocal
@@ -377,7 +380,7 @@ func (c *Canvas) sourceRefAllowed(sourceRef string) bool {
 	if c.Sources != nil {
 		src, err := c.Sources.Get(ref)
 		if err == nil {
-			return src.VisibleTo(c.Chat)
+			return src.VisibleTo(c.scopeOwner())
 		}
 		if !errors.Is(err, sources.ErrNotFound) {
 			return false
@@ -395,7 +398,7 @@ func (c *Canvas) docAllowed(docID string) bool {
 	if err != nil {
 		return errors.Is(err, documents.ErrNotFound)
 	}
-	return doc.VisibleTo(c.Chat)
+	return doc.VisibleTo(c.scopeOwner())
 }
 
 func (c *Canvas) sourceRefIsLocal(sourceRef string) bool {
@@ -440,7 +443,7 @@ func (c *Canvas) loadWorkbook(sourceRef string) (*charts.Workbook, string, bool,
 	if c.Sources != nil {
 		if f, src, err := c.Sources.Original(ref); err == nil {
 			defer f.Close()
-			if !src.VisibleTo(c.Chat) {
+			if !src.VisibleTo(c.scopeOwner()) {
 				return nil, "", false, fmt.Errorf("spreadsheet source %q is restricted to another chat", ref)
 			}
 			data, rerr := io.ReadAll(io.LimitReader(f, sources.MaxFileBytes+1))
@@ -467,7 +470,7 @@ func (c *Canvas) loadDocumentWorkbook(docID string) (*charts.Workbook, string, b
 	if err != nil {
 		return nil, "", false, err
 	}
-	if !doc.VisibleTo(c.Chat) {
+	if !doc.VisibleTo(c.scopeOwner()) {
 		return nil, "", false, fmt.Errorf("document %q is restricted to another chat", docID)
 	}
 	wb, err := charts.ParseWorkbook(doc.OrigName, data)

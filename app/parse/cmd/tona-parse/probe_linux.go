@@ -19,6 +19,7 @@ func init() {
 	probes["tgkill"] = probeTgkill
 	probes["prlimit"] = probePrlimit
 	probes["newfstatat"] = probeNewfstatat
+	probes["fcntl-sigio"] = probeFcntlSigio
 }
 
 func probeFork(string) error {
@@ -91,6 +92,62 @@ func probeNewfstatat(path string) error {
 	)
 	if errno != 0 {
 		return errno
+	}
+	return nil
+}
+
+type fOwnerEx struct {
+	ownerType int32
+	pid       int32
+}
+
+func probeFcntlSigio(op string) error {
+	var fds [2]int
+	if err := syscall.Pipe2(fds[:], syscall.O_CLOEXEC); err != nil {
+		return err
+	}
+	defer syscall.Close(fds[0])
+	defer syscall.Close(fds[1])
+
+	if op == "setown-ex" {
+		// Linux ABI constant (fcntl.h): F_OWNER_PID = 1.
+		owner := fOwnerEx{ownerType: 1, pid: int32(os.Getpid())}
+		_, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fds[0]), syscall.F_SETOWN_EX, uintptr(unsafe.Pointer(&owner)))
+		if errno != 0 {
+			return errno
+		}
+		return nil
+	}
+	return runFcntlScalar(fds[0], op)
+}
+
+func runFcntlScalar(fd int, op string) error {
+	const (
+		fcntlCmdHi     = 0x100000000 | syscall.F_GETFL
+		flagsNonbAsync = syscall.O_NONBLOCK | syscall.O_ASYNC
+	)
+	ops := map[string][2]uintptr{
+		"setown":               {syscall.F_SETOWN, uintptr(os.Getpid())},
+		"setsig":               {syscall.F_SETSIG, uintptr(syscall.SIGKILL)},
+		"setfl-async":          {syscall.F_SETFL, syscall.O_ASYNC},
+		"setfl-nonblock-async": {syscall.F_SETFL, flagsNonbAsync},
+		"cmd-hi":               {fcntlCmdHi, 0},
+		"setfl-nonblock":       {syscall.F_SETFL, syscall.O_NONBLOCK},
+		"getfl":                {syscall.F_GETFL, 0},
+		"getfd":                {syscall.F_GETFD, 0},
+		"setfd":                {syscall.F_SETFD, syscall.FD_CLOEXEC},
+		"dupfd-cloexec":        {syscall.F_DUPFD_CLOEXEC, 3},
+	}
+	pair, ok := ops[op]
+	if !ok {
+		return syscall.EINVAL
+	}
+	r1, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), pair[0], pair[1])
+	if errno != 0 {
+		return errno
+	}
+	if op == "dupfd-cloexec" {
+		_ = syscall.Close(int(r1))
 	}
 	return nil
 }

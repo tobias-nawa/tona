@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "description": "Per-operation statuses of POST /api/sync/push: what each status means for the client outbox and for the server idempotency store, plus server scenarios that produce each status. Go, iOS, and Android execute this file.",
+  "max_note_bytes": 262144,
+  "note_not_writable_error": "note cannot be saved here",
+  "statuses": [
+    { "status": "applied", "keep_in_outbox": false, "idempotency_recorded": true },
+    { "status": "duplicate", "keep_in_outbox": false, "idempotency_recorded": false },
+    { "status": "conflict_copy", "keep_in_outbox": false, "idempotency_recorded": true },
+    { "status": "rejected", "keep_in_outbox": false, "idempotency_recorded": false },
+    { "status": "retry", "keep_in_outbox": true, "idempotency_recorded": false }
+  ],
+  "scenarios": [
+    { "name": "new_note", "status": "applied" },
+    { "name": "resend_after_applied", "status": "duplicate" },
+    { "name": "stale_base_rev", "status": "conflict_copy" },
+    { "name": "text_over_max_note_bytes", "status": "rejected", "error": "invalid note text" },
+    { "name": "local_only_path", "status": "rejected", "error": "note cannot be saved here" },
+    { "name": "notes_store_failure", "status": "retry" }
+  ]
+}

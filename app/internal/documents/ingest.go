@@ -145,6 +145,7 @@ func (s *Store) insertAndProcess(ctx context.Context, cleanName string, data []b
 	if err := s.insertDoc(d); err != nil {
 		return Document{}, err
 	}
+	notifyInserted(ctx, id)
 	if pre.preErr != nil {
 		return s.failDoc(d, normalizeParserError(pre.preErr))
 	}

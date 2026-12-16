@@ -8,10 +8,10 @@ import "testing"
 func TestAudit1026WebUIAsyncGuards(t *testing.T) {
 	checks := []fileSnippetCheck{
 		{
-			file: "js/chat.js",
+			file: "js/chat-summarize.js",
 			snippets: []string{
-				"const gen = this.switchGen;",
-				"if (gen !== this.switchGen || this.activeChatId !== pending.id) return;",
+				"const gen = view.switchGen;",
+				"if (gen !== view.switchGen || view.activeChatId !== pending.id) return;",
 			},
 		},
 		{

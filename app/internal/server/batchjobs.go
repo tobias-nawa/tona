@@ -12,15 +12,15 @@ import (
 )
 
 func (s *api) batchJobRoutes(r RouteRegistrar) {
-	r.Handle("POST /api/batch-jobs/preview", s.previewBatchJob)
-	r.Handle("GET /api/batch-jobs", s.listBatchJobs)
-	r.Handle("POST /api/batch-jobs", s.createBatchJob)
-	r.Handle("GET /api/batch-jobs/{id}", s.getBatchJob)
-	r.Handle("POST /api/batch-jobs/{id}/pause", s.pauseBatchJob)
-	r.Handle("POST /api/batch-jobs/{id}/resume", s.resumeBatchJob)
-	r.Handle("POST /api/batch-jobs/{id}/cancel", s.cancelBatchJob)
-	r.Handle("POST /api/batch-jobs/{id}/retry", s.retryBatchJob)
-	r.Handle("DELETE /api/batch-jobs/{id}", s.deleteBatchJob)
+	r.HandleDesktop("POST /api/batch-jobs/preview", s.previewBatchJob)
+	r.HandleDesktop("GET /api/batch-jobs", s.listBatchJobs)
+	r.HandleDesktop("POST /api/batch-jobs", s.createBatchJob)
+	r.HandleDesktop("GET /api/batch-jobs/{id}", s.getBatchJob)
+	r.HandleDesktop("POST /api/batch-jobs/{id}/pause", s.pauseBatchJob)
+	r.HandleDesktop("POST /api/batch-jobs/{id}/resume", s.resumeBatchJob)
+	r.HandleDesktop("POST /api/batch-jobs/{id}/cancel", s.cancelBatchJob)
+	r.HandleDesktop("POST /api/batch-jobs/{id}/retry", s.retryBatchJob)
+	r.HandleDesktop("DELETE /api/batch-jobs/{id}", s.deleteBatchJob)
 }
 
 func (s *api) requireBatchJobs(w http.ResponseWriter) bool {

@@ -119,7 +119,7 @@ func runBackupCreateCLI(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	res, err := backup.Create(backup.CreateOptions{
+	res, err := backup.CreateVerified(backup.CreateOptions{
 		DataDir:    dataDir,
 		OutPath:    outPath,
 		Passphrase: pass,
@@ -132,7 +132,10 @@ func runBackupCreateCLI(args []string, out io.Writer) error {
 	if res.Encrypted {
 		kind = "encrypted"
 	}
-	_, _ = fmt.Fprintf(out, "created %s (%s, %d files, %d bytes)\n", res.Path, kind, res.FileCount, res.Size)
+	_, _ = fmt.Fprintf(out, "created %s (%s, %d files, %d bytes, verified)\n", res.Path, kind, res.FileCount, res.Size)
+	for _, w := range res.Warnings {
+		_, _ = fmt.Fprintf(out, "warning: %s\n", w)
+	}
 	return nil
 }
 

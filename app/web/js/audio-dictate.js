@@ -3,7 +3,7 @@
 // Microphone dictation controller for the chat composer and notes editor.
 import { audioApi } from "./api.js";
 import { MicRecorder, canRecordAudio } from "./audio-wav.js";
-import { t } from "./i18n.js";
+import { onLocaleChange, t } from "./i18n.js";
 
 function formatClock(ms) {
   const sec = Math.max(0, Math.floor(ms / 1000));
@@ -35,7 +35,8 @@ export function insertAtCursor(el, text) {
 }
 
 export class DictationController {
-  constructor({ button, bar, statusEl, stopBtn, cancelBtn, target, onError }) {
+  constructor(opts) {
+    const { button, bar, statusEl, stopBtn, cancelBtn, target, onError } = opts;
     this.button = button;
     this.bar = bar;
     this.statusEl = statusEl;
@@ -56,13 +57,19 @@ export class DictationController {
     if (!this.button) {
       return;
     }
-    if (!canRecordAudio()) {
-      this.button.disabled = true;
-      this.button.title = t("audio.mic_unavailable");
-    }
+    this.button.disabled = !canRecordAudio();
     this.button.addEventListener("click", () => this.toggle());
     this.stopBtn?.addEventListener("click", () => this.finish());
     this.cancelBtn?.addEventListener("click", () => this.cancel());
+    onLocaleChange(() => this.paintAvailability());
+  }
+
+  paintAvailability() {
+    if (!this.button || canRecordAudio()) {
+      return;
+    }
+    this.button.disabled = true;
+    this.button.title = t("audio.mic_unavailable");
   }
 
   async toggle() {
@@ -174,6 +181,9 @@ export class DictationController {
     this.button.setAttribute("aria-pressed", String(rec));
     this.button.classList.toggle("is-recording", rec);
     this.button.disabled = starting || busy || !canRecordAudio();
+    if (!canRecordAudio()) {
+      this.button.title = t("audio.mic_unavailable");
+    }
     this.bar.hidden = this.state === "idle" || starting;
     this.bar.dataset.state = this.state;
     if (this.stopBtn) {

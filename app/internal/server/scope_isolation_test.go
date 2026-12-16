@@ -428,3 +428,62 @@ func scopeSearchHits(t *testing.T, f *fixture, query string) []index.Hit {
 	}
 	return body.Hits
 }
+
+func TestSourceUploadScopedLocalAtomicExcludesFromSearchAndOtherChats(t *testing.T) {
+	f, _, _ := newScopeFixture(t, "http://127.0.0.1:1")
+	srcIdx := &testSourceIndex{put: map[string]bool{}, purged: map[string]bool{}}
+	f.files.Index = srcIdx
+
+	if _, err := f.notes.Create("", "PrivateDropNote", "# Private drop note\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.notes.SetScope("PrivateDropNote", notes.ScopeLocal); err != nil {
+		t.Fatal(err)
+	}
+
+	upload := func(rawQuery, body string) *httptest.ResponseRecorder {
+		req := f.api(http.MethodPost, "/api/sources?"+rawQuery, body)
+		req.Header.Set("Content-Type", "application/octet-stream")
+		return f.do(t, req)
+	}
+
+	if res := upload("name=bad.txt&scope=bogus", "x"); res.Code != http.StatusBadRequest {
+		t.Fatalf("invalid scope = %d %s, want 400", res.Code, res.Body)
+	}
+	if res := upload("name=noowner.txt&scope=local", "x"); res.Code != http.StatusBadRequest {
+		t.Fatalf("local scope without owner = %d %s, want 400", res.Code, res.Body)
+	}
+
+	res := upload("name=local-drop.txt&scope=local&scope_owner=PrivateDropNote", "Confidential sapphire-falcon-731")
+	if res.Code != http.StatusCreated {
+		t.Fatalf("scoped local upload = %d %s, want 201", res.Code, res.Body)
+	}
+	var uploaded struct {
+		ID         string `json:"id"`
+		Scope      string `json:"scope"`
+		ScopeOwner string `json:"scope_owner"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &uploaded); err != nil {
+		t.Fatal(err)
+	}
+	if uploaded.Scope != sources.ScopeLocal || uploaded.ScopeOwner != "PrivateDropNote" {
+		t.Fatalf("unexpected uploaded source scope: %+v", uploaded)
+	}
+	if srcIdx.put[uploaded.ID] {
+		t.Fatalf("local upload was transiently indexed into shared search index")
+	}
+	if hits := scopeSearchHits(t, f, "sapphire-falcon-731"); len(hits) != 0 {
+		t.Fatalf("local source upload leaked into /api/search: %+v", hits)
+	}
+	chatB := &agent.Canvas{Sources: f.files, Chat: "chatB"}
+	if out := chatB.Call("list_sources", `{}`); strings.Contains(out.Text, uploaded.ID) {
+		t.Fatalf("chatB leaked local note source: %s", out.Text)
+	}
+	if out := chatB.Call("read_source", `{"id":"`+uploaded.ID+`"}`); !out.Failed {
+		t.Fatalf("chatB read local note source: %+v", out)
+	}
+	attachBody, _ := json.Marshal(map[string]string{"path": "PrivateDropNote", "source_id": uploaded.ID})
+	if aRes := f.do(t, f.api(http.MethodPost, "/api/notes/attach-source", string(attachBody))); aRes.Code != http.StatusOK {
+		t.Fatalf("attach local source to owner note = %d %s", aRes.Code, aRes.Body)
+	}
+}

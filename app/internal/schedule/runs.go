@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -17,6 +18,10 @@ type NoteChange struct {
 	Path          string `json:"path"`
 	ExistedBefore bool   `json:"existed_before"`
 	PreviousText  string `json:"previous_text,omitempty"`
+	// Final is the page text when the run ended; nil in snapshots written before it was recorded. Gone means the
+	// run itself left the page deleted. Undo by snapshot refuses when the page no longer matches.
+	Final *string `json:"final_text,omitempty"`
+	Gone  bool    `json:"gone,omitempty"`
 }
 
 // UndoSnapshot stores the reversible mutations performed during a single scheduled agent job run.
@@ -79,6 +84,30 @@ func (s *Store) CanRunAgentJob(now time.Time) (bool, int, error) {
 	return used < MaxAgentRunsPerDay, used, nil
 }
 
+// ReserveAgentRun takes one slot of today's cap for a run that is about to start, so concurrent starts cannot all
+// pass the check and then lose their records. The caller must call release when the run has been recorded or
+// abandoned. ok is false when the cap is reached.
+func (s *Store) ReserveAgentRun(now time.Time) (release func(), ok bool, used int, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	used, err = s.countRunsOnDayLocked(now)
+	if err != nil {
+		return nil, false, 0, err
+	}
+	if used+s.reserved >= MaxAgentRunsPerDay {
+		return nil, false, used, nil
+	}
+	s.reserved++
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.mu.Lock()
+			s.reserved--
+			s.mu.Unlock()
+		})
+	}, true, used, nil
+}
+
 // RecordRunHistory inserts a schedule_runs row, updates the parent job's latest run summary,
 // clears any active execution lease, and advances recurrence atomically in one SQLite transaction.
 func (s *Store) RecordRunHistory(jobID string, res RunResult) (Job, RunRecord, error) {
@@ -111,7 +140,7 @@ func (s *Store) RecordRunHistory(jobID string, res RunResult) (Job, RunRecord, e
 		if err != nil {
 			return err
 		}
-		if j.Kind == KindAgent && status != "skipped" && status != "capped" {
+		if j.Kind == KindAgent && !res.Reserved && status != "skipped" && status != "capped" {
 			used, err := countRunsOnDayExec(ctx, conn, started)
 			if err != nil {
 				return err

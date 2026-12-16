@@ -18,18 +18,18 @@ import (
 )
 
 func (s *api) todoRoutes(r RouteRegistrar) {
-	r.Handle("GET /api/todos", s.listTodos)
-	r.Handle("POST /api/todos", s.createTodo)
-	r.Handle("POST /api/todos/restore", s.restoreTodo)
-	r.Handle("POST /api/todos/lists", s.createTodoList)
-	r.Handle("POST /api/todos/plan/propose", s.proposeTodoPlan)
-	r.Handle("POST /api/todos/plan/apply", s.applyTodoPlan)
-	r.HandleStream("POST /api/todos/ask", s.askTodoList)
-	r.Handle("PATCH /api/todos/{id}", s.updateTodo)
-	r.Handle("POST /api/todos/{id}/toggle", s.toggleTodo)
-	r.Handle("POST /api/todos/{id}/reorder", s.reorderTodo)
-	r.Handle("DELETE /api/todos/{id}", s.deleteTodo)
-	r.HandleStream("POST /api/todos/{id}/ask", s.askTodo)
+	r.HandleScoped("GET /api/todos", s.listTodos)
+	r.HandleScoped("POST /api/todos", s.createTodo)
+	r.HandleScoped("POST /api/todos/restore", s.restoreTodo)
+	r.HandleDesktop("POST /api/todos/lists", s.createTodoList)
+	r.HandleDesktop("POST /api/todos/plan/propose", s.proposeTodoPlan)
+	r.HandleDesktop("POST /api/todos/plan/apply", s.applyTodoPlan)
+	r.HandleDesktopStream("POST /api/todos/ask", s.askTodoList)
+	r.HandleScoped("PATCH /api/todos/{id}", s.updateTodo)
+	r.HandleScoped("POST /api/todos/{id}/toggle", s.toggleTodo)
+	r.HandleDesktop("POST /api/todos/{id}/reorder", s.reorderTodo)
+	r.HandleScoped("DELETE /api/todos/{id}", s.deleteTodo)
+	r.HandleDesktopStream("POST /api/todos/{id}/ask", s.askTodo)
 }
 
 func (s *api) requireTodos(w http.ResponseWriter) bool {
@@ -234,11 +234,11 @@ func (s *api) proposeTodoPlan(w http.ResponseWriter, r *http.Request) {
 		Instruction string           `json:"instruction,omitempty"`
 		History     []todos.PlanTurn `json:"history,omitempty"`
 	}
-	if !readJSONMax(w, r, &body, 32<<10) {
+	if !readJSONMax(w, r, &body, maxTodoBody) {
 		return
 	}
 	planCtx := engine.WithScopedSessionID(r.Context(), "tona-todos-plan", false)
-	prop, err := s.cfg.Todos.ProposePlan(planCtx, s.cfg.Engine, body.Instruction, body.History)
+	prop, err := s.cfg.Todos.ProposePlan(planCtx, s.cfg.Engine, body.Instruction, trimTodoHistory(body.History))
 	if err != nil {
 		writeTodoError(w, err)
 		return
@@ -285,7 +285,7 @@ func (s *api) askTodoList(w http.ResponseWriter, r *http.Request) {
 		Content string           `json:"content"`
 		History []todos.PlanTurn `json:"history,omitempty"`
 	}
-	if !readJSONMax(w, r, &body, 32<<10) {
+	if !readJSONMax(w, r, &body, maxTodoBody) {
 		return
 	}
 	q := strings.TrimSpace(body.Content)
@@ -302,7 +302,7 @@ func (s *api) askTodoList(w http.ResponseWriter, r *http.Request) {
 		writeTodoError(w, err)
 		return
 	}
-	msgs := buildTodoListAskMessages(body.View, body.List, resp.Todos, q, body.History)
+	msgs := buildTodoListAskMessages(body.View, body.List, resp.Todos, q, trimTodoHistory(body.History))
 	s.streamTodoAnswer(w, engine.WithScopedSessionID(r.Context(), "tona-todos-list", false), msgs)
 }
 
@@ -371,7 +371,7 @@ func (s *api) askTodo(w http.ResponseWriter, r *http.Request) {
 		Content string           `json:"content"`
 		History []todos.PlanTurn `json:"history,omitempty"`
 	}
-	if !readJSONMax(w, r, &body, 32<<10) {
+	if !readJSONMax(w, r, &body, maxTodoBody) {
 		return
 	}
 	q := strings.TrimSpace(body.Content)
@@ -386,7 +386,7 @@ func (s *api) askTodo(w http.ResponseWriter, r *http.Request) {
 	s.streamTodoAnswer(
 		w,
 		engine.WithScopedSessionID(r.Context(), todoAskSessionID(todo), todo.Scope == todos.ScopeLocal),
-		s.buildTodoAskMessages(todo, q, body.History),
+		s.buildTodoAskMessages(todo, q, trimTodoHistory(body.History)),
 	)
 }
 

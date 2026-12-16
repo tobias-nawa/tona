@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Time marks in chat answers ("12:31") become buttons that jump to audio and transcript lines on the canvas.
 import { parseTime } from "./canvas-codec.js";
+import { appendAll } from "./dom-append.js";
 
 const MARK = /\b\d{1,2}:\d{2}(?::\d{2})?\b/g;
 
@@ -41,7 +42,7 @@ export function linkTimeMarks(root, jump) {
   }
   for (const textNode of targets) {
     const frag = document.createDocumentFragment();
-    frag.append(...answerNodes(textNode.nodeValue, jump));
+    appendAll(frag, answerNodes(textNode.nodeValue, jump));
     textNode.replaceWith(frag);
   }
 }

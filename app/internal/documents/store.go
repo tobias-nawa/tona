@@ -131,12 +131,13 @@ type Settings struct {
 	FilingPreferences string   `json:"filing_preferences"`
 }
 
-// Filter narrows List results by sidebar view, folder path, or document type.
+// Filter narrows List results by sidebar view, folder path, document type, or scope.
 type Filter struct {
-	View    string // "all", "deadlines", "attention", "folder", "inbox", "unpaid_month", "tax_2025", "past_retention", "duplicates"
-	Folder  string
-	DocType string
-	Now     time.Time // optional clock override for deterministic tests
+	View       string // "all", "deadlines", "attention", "folder", "inbox", "unpaid_month", "tax_2025", "past_retention", "duplicates"
+	Folder     string
+	DocType    string
+	SharedOnly bool
+	Now        time.Time // optional clock override for deterministic tests
 }
 
 // FieldPatch carries user or model edits to a document's metadata, folder, summary, and schema fields.
@@ -164,6 +165,7 @@ type Store struct {
 	rootFS          *os.Root
 	db              *sql.DB
 	gen             atomic.Uint64
+	flights         idemFlights
 	renders         pdfRenderPool
 	Extractor       Extractor        // optional LLM field extractor (#278); falls back to heuristics when nil
 	QueryPlanner    QueryPlanner     // optional LLM QueryPlan generator (#281); falls back to InferQueryPlan when nil
@@ -378,6 +380,9 @@ func (s *Store) List(f Filter) ([]Document, Counts, error) {
 		d, err := scanDoc(rows, false)
 		if err != nil {
 			return nil, Counts{}, err
+		}
+		if f.SharedOnly && d.IsLocal() {
+			continue
 		}
 		applyRetention(&d, policies, now)
 		all = append(all, d)

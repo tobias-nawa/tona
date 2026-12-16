@@ -8,7 +8,6 @@ import (
 	"errors"
 	"html"
 	"io"
-	"strconv"
 	"strings"
 
 	"github.com/tobias-nawa/tona/parse/internal/doc"
@@ -22,7 +21,7 @@ const (
 
 // ParseRTF strips RTF control sequences into plain text pages.
 func ParseRTF(data []byte) (*doc.Result, error) {
-	return singlePageResult("rtf", stripRTFSimple(data)), nil
+	return singlePageResult("rtf", stripRTF(data)), nil
 }
 
 // ParseEPUB extracts spine-ordered XHTML chapters from an .epub archive.
@@ -165,108 +164,6 @@ func parseOPF(data []byte) (map[string]string, []string, bool, error) {
 		}
 	}
 	return manifest, spine, truncated, nil
-}
-
-type rtfStripState struct {
-	out       strings.Builder
-	skip      bool
-	depth     int
-	skipDepth int
-}
-
-func stripRTFSimple(data []byte) string {
-	st := &rtfStripState{}
-	for i := 0; i < len(data) && st.out.Len() < doc.MaxText; i++ {
-		switch data[i] {
-		case '{':
-			st.depth++
-		case '}':
-			st.closeBrace()
-		case '\\':
-			i = st.escape(data, i+1)
-		case '\r', '\n':
-		default:
-			if !st.skip && data[i] >= 0x20 {
-				st.out.WriteByte(data[i])
-			}
-		}
-	}
-	return strings.TrimSpace(st.out.String())
-}
-
-func (s *rtfStripState) closeBrace() {
-	if s.skip && s.depth == s.skipDepth {
-		s.skip = false
-	}
-	if s.depth > 0 {
-		s.depth--
-	}
-}
-
-func (s *rtfStripState) escape(data []byte, i int) int {
-	if i >= len(data) {
-		return i
-	}
-	if !isRTFAlpha(data[i]) {
-		return s.escapeSymbol(data, i)
-	}
-	word, end := scanRTFControl(data, i)
-	if isRTFSkipWord(word) {
-		s.skip, s.skipDepth = true, s.depth
-	} else if !s.skip && (word == "par" || word == "line") {
-		s.out.WriteByte('\n')
-	}
-	return end
-}
-
-func (s *rtfStripState) escapeSymbol(data []byte, i int) int {
-	c := data[i]
-	if c == '*' {
-		s.skip, s.skipDepth = true, s.depth
-		return i
-	}
-	if c == '\'' && i+2 < len(data) {
-		if v, err := strconv.ParseUint(string(data[i+1:i+3]), 16, 8); err == nil && !s.skip {
-			s.out.WriteRune(rune(v))
-		}
-		return i + 2
-	}
-	if !s.skip {
-		switch c {
-		case '\\', '{', '}':
-			s.out.WriteByte(c)
-		case '~':
-			s.out.WriteByte(' ')
-		case '_':
-			s.out.WriteByte('-')
-		case '\r', '\n':
-			s.out.WriteByte('\n')
-		}
-	}
-	return i
-}
-
-func isRTFSkipWord(word string) bool {
-	return word == "fonttbl" || word == "colortbl" || word == "stylesheet" || word == "info"
-}
-
-func scanRTFControl(data []byte, i int) (string, int) {
-	start := i
-	for i < len(data) && isRTFAlpha(data[i]) {
-		i++
-	}
-	word := string(data[start:i])
-	for i < len(data) && (data[i] == '-' || (data[i] >= '0' && data[i] <= '9')) {
-		i++
-	}
-	if i < len(data) && data[i] == ' ' {
-		return word, i
-	}
-	return word, i - 1
-}
-
-func isRTFAlpha(b byte) bool {
-	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }
 
 func stripHTMLTags(s string) string {

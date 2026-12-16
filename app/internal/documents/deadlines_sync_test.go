@@ -3,10 +3,16 @@
 package documents
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log"
+	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 type statefulDeadlineSink struct {
@@ -107,15 +113,18 @@ func TestUpdateFieldsClearAndInvalidDeadlineRemovesReminder(t *testing.T) {
 	}
 	assertActiveDeadline(t, sink, doc.ID, "2027-02-20")
 
-	// Setting an unparseable deadline removes the prior reminder.
-	prevRemovals := sink.removeCount(doc.ID)
-	invalid := "not-a-date"
-	if _, err := st.UpdateFields(doc.ID, FieldPatch{Deadline: &invalid}, "user"); err != nil {
-		t.Fatal(err)
+	// An unparseable deadline is rejected and the existing reminder stays.
+	invalid := "31.12.2027"
+	if _, err := st.UpdateFields(doc.ID, FieldPatch{Deadline: &invalid}, "user"); !errors.Is(err, ErrBadDate) {
+		t.Fatalf("UpdateFields(non-ISO deadline) = %v, want ErrBadDate", err)
 	}
-	assertNoActiveDeadline(t, sink, doc.ID)
-	if sink.removeCount(doc.ID) <= prevRemovals {
-		t.Fatalf("expected RemoveDocumentDeadline(%s) on invalid deadline", doc.ID)
+	assertActiveDeadline(t, sink, doc.ID, "2027-02-20")
+	if got, _ := st.Get(doc.ID); got.Deadline != "2027-02-20" {
+		t.Fatalf("rejected edit changed the stored deadline to %q", got.Deadline)
+	}
+	badDocDate := "01/02/2027"
+	if _, err := st.UpdateFields(doc.ID, FieldPatch{DocDate: &badDocDate}, "user"); !errors.Is(err, ErrBadDate) {
+		t.Fatalf("UpdateFields(non-ISO doc_date) = %v, want ErrBadDate", err)
 	}
 
 	// Setting a whitespace-only deadline also removes a prior reminder.
@@ -305,4 +314,73 @@ func TestVersionReplaceRestoreAndSplitSyncDeadlineReminder(t *testing.T) {
 	}
 	assertActiveDeadline(t, sink, split.Document.ID, "2027-11-15")
 	assertNoActiveDeadline(t, sink, parent.ID)
+}
+
+type recordingSink struct {
+	*statefulDeadlineSink
+	title, details string
+	fail           error
+}
+
+func (r *recordingSink) SyncDocumentDeadline(docID, title, details string, due time.Time) error {
+	r.title, r.details = title, details
+	if r.fail != nil {
+		return r.fail
+	}
+	return r.statefulDeadlineSink.SyncDocumentDeadline(docID, title, details, due)
+}
+
+func TestLongTitleStillSyncsReminderWithinScheduleLimits(t *testing.T) {
+	st := mustOpen(t)
+	sink := &recordingSink{statefulDeadlineSink: newStatefulDeadlineSink()}
+	st.DeadlinesSink = sink
+	doc, err := st.Ingest(context.Background(), "inv.txt", []byte("Invoice\nFrom: PowerCo\nDate: 2027-01-01\nDue by: 2027-01-15\nTotal: 90.00 EUR\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("T", 130)
+	amount, deadline := "1234.56", "2027-01-20"
+	if _, err := st.UpdateFields(doc.ID, FieldPatch{Title: &long, Amount: &amount, Deadline: &deadline}, "user"); err != nil {
+		t.Fatal(err)
+	}
+	assertActiveDeadline(t, sink.statefulDeadlineSink, doc.ID, "2027-01-20")
+	if n := utf8.RuneCountInString(sink.title); n > ReminderTitleMax {
+		t.Fatalf("reminder title has %d runes, limit %d", n, ReminderTitleMax)
+	}
+	if !strings.HasSuffix(sink.title, "(1234.56 EUR)") {
+		t.Fatalf("amount suffix lost: %q", sink.title)
+	}
+	next := "2027-01-25"
+	if _, err := st.UpdateFields(doc.ID, FieldPatch{Deadline: &next}, "user"); err != nil {
+		t.Fatal(err)
+	}
+	assertActiveDeadline(t, sink.statefulDeadlineSink, doc.ID, "2027-01-25")
+}
+
+func TestReminderTextCleansDetails(t *testing.T) {
+	got := reminderDetails("pay by\nfriday\x00 ​now\t" + strings.Repeat("x", 600))
+	if strings.ContainsAny(got, "\n\t\x00​") || utf8.RuneCountInString(got) > ReminderDetailsMax {
+		t.Fatalf("details not cleaned: %q", got)
+	}
+	if !strings.HasPrefix(got, "pay by friday now") {
+		t.Fatalf("details = %q", got)
+	}
+	if got := reminderTitle(strings.Repeat("a", 200), strings.Repeat("s", 130)); utf8.RuneCountInString(got) > ReminderTitleMax {
+		t.Fatalf("title over limit: %d", utf8.RuneCountInString(got))
+	}
+}
+
+func TestSinkErrorIsLogged(t *testing.T) {
+	st := mustOpen(t)
+	sink := &recordingSink{statefulDeadlineSink: newStatefulDeadlineSink(), fail: errors.New("boom")}
+	st.DeadlinesSink = sink
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	if _, err := st.Ingest(context.Background(), "inv.txt", []byte("Invoice\nFrom: PowerCo\nDate: 2027-01-01\nDue by: 2027-01-15\nTotal: 90.00 EUR\n"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "deadline reminder sync") {
+		t.Fatalf("sink failure not logged: %q", buf.String())
+	}
 }

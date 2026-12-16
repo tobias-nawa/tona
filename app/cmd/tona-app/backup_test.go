@@ -233,3 +233,23 @@ func TestLiveServerWorkspaceRestore(t *testing.T) {
 		t.Fatalf("post-restore device not persisted on reopened devices.db: %s", got)
 	}
 }
+
+func TestBackupCLICreatePrintsWarnings(t *testing.T) {
+	parent := t.TempDir()
+	dataDir := filepath.Join(parent, "data")
+	if err := os.MkdirAll(filepath.Join(dataDir, "notes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"ok.md", "CON.md"} {
+		if err := os.WriteFile(filepath.Join(dataDir, "notes", n), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var buf bytes.Buffer
+	if err := runBackupCLI([]string{"create", "--data-dir", dataDir, "--out", filepath.Join(parent, "a.zip")}, &buf); err != nil {
+		t.Fatalf("backup create CLI: %v", err)
+	}
+	if !strings.Contains(buf.String(), "verified") || !strings.Contains(buf.String(), "warning: skipped") {
+		t.Fatalf("output = %q; want verified summary and a skipped-file warning", buf.String())
+	}
+}
