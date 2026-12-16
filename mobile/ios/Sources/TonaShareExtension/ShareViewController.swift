@@ -12,7 +12,11 @@ public final class ShareViewController: UIViewController {
     private let stagingDirectory: URL = OfflineWorkspaceStore.shareStagingDirectoryURL()
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
 
+    /// Held for the life of the sheet so another sheet's stale-staging prune leaves these files alone.
+    private var stagingLease: ShareStagingLease?
+
     deinit {
+        stagingLease?.release()
         try? FileManager.default.removeItem(at: stagingDirectory)
     }
 
@@ -20,6 +24,7 @@ public final class ShareViewController: UIViewController {
         super.viewDidLoad()
         OfflineWorkspaceStore.pruneStaleShareStaging(excluding: stagingDirectory)
         ShareAttachmentStager.ensureStagingDirectory(stagingDirectory)
+        retakeStagingLease()
         let rootView = ShareSheetView(
             requireBiometrics: AppLockPolicy.isBiometricsRequiredForExtension(),
             sessionStore: sessionStore,
@@ -50,6 +55,12 @@ public final class ShareViewController: UIViewController {
         host.didMove(toParent: self)
     }
 
+    /// The lease file lives inside the staging directory, so it must be taken again whenever that is recreated.
+    private func retakeStagingLease() {
+        stagingLease?.release()
+        stagingLease = ShareStagingLease(directory: stagingDirectory)
+    }
+
     private func cleanupStaging() {
         try? FileManager.default.removeItem(at: stagingDirectory)
     }
@@ -59,6 +70,7 @@ public final class ShareViewController: UIViewController {
             return ExtractionSummary(attachments: [], skipped: ShareSkippedItems())
         }
         ShareAttachmentStager.ensureStagingDirectory(stagingDirectory)
+        retakeStagingLease()
         var collected: [StagedAttachment] = []
         var totalBytes = 0
         var skipped = ShareSkippedItems()

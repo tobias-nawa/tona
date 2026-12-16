@@ -222,6 +222,8 @@ extension OfflineWorkspaceStore {
             if let excludedPath, entry.standardizedFileURL.path == excludedPath {
                 continue
             }
+            // A sheet that is still open keeps its files however old they are.
+            if ShareStagingLease.isLeased(entry) { continue }
             let values = try? entry.resourceValues(forKeys: [.contentModificationDateKey, .creationDateKey])
             let modified = values?.contentModificationDate ?? values?.creationDate ?? .distantPast
             if modified <= cutoff, (try? fm.removeItem(at: entry)) != nil {
