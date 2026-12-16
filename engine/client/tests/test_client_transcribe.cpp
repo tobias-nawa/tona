@@ -184,6 +184,33 @@ void test_transcribe_rejects_deep_and_oversized_error_json() {
     th.join();
 }
 
+// The server's message is untrusted: an OSC 52 clipboard write or a screen clear in it must not reach the terminal
+void test_transcribe_error_text_is_sanitized() {
+    const tona::test::TempDir tmp("cli-transcribe-esc");
+    const fs::path wav_file = tmp.path() / "clip.wav";
+    {
+        std::ofstream f(wav_file, std::ios::binary);
+        static constexpr char kHeader[] = {'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' '};
+        f.write(kHeader, sizeof(kHeader));
+    }
+    httplib::Server svr;
+    Capture cap;
+    cap.return_error = true;
+    cap.error_body = nlohmann::json({{"error", {{"message", "\x1b]52;c;ZXZpbA==\x07\x1b[2Jbad request"}}}}).dump();
+    svr.Post("/v1/audio/transcriptions",
+             [&](const httplib::Request& req, httplib::Response& res) { cap.handle(req, res); });
+    const int port = svr.bind_to_any_port("127.0.0.1");
+    std::thread th([&] { svr.listen_after_bind(); });
+    svr.wait_until_ready();
+    Env env = Env::for_checkout(tmp.path().string());
+    env.port = port;
+    const RunResult r = exec_cmd({"transcribe", wav_file.string()}, env);
+    EXPECT(r.code == kExitFailed && r.err.contains("bad request"));
+    EXPECT(!r.err.contains('\x1b') && !r.err.contains('\x07'));
+    svr.stop();
+    th.join();
+}
+
 void test_transcribe_api_key_isolation_and_none() {
     const tona::test::TempDir tmp("cli-transcribe-auth");
     const fs::path wav_file = tmp.path() / "clip.wav";
@@ -262,6 +289,7 @@ int main() {
         test_usage_and_input_errors();
         test_upload_and_server_responses();
         test_transcribe_rejects_deep_and_oversized_error_json();
+        test_transcribe_error_text_is_sanitized();
         test_transcribe_api_key_isolation_and_none();
     });
 }

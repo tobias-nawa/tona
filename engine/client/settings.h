@@ -38,6 +38,10 @@ struct Config {
     // Sets the context of "auto" after agents, context or the RAM limit changed (the backend module's plan); empty:
     // the context stays as it is
     std::function<void(install::Settings&)> resolve;
+    // What the file held when this was loaded or last saved: save_config writes only what differs from it, on top of
+    // the file as it is by then, so a model switched meanwhile (by `tona use`, the app) is not undone
+    install::Settings base_s;
+    install::Values base_extras;
 };
 
 // A resolver for this machine: detects the hardware once, on the first call, and uses its backend module
@@ -45,8 +49,9 @@ std::function<void(install::Settings&)> local_resolver(const Env& env, std::stri
                                                        std::string initial_priority = {});
 
 Config load_config(const Env& env);
-// Writes the Settings (installer code) and the extras into the same file; a release also writes the unit
-std::string save_config(const Env& env, const Config& c);
+// Writes the settings changed since the load (installer code for Settings, the extras as lines) into the file as it is
+// now; a drafter that is not installed is refused. On success `c` holds what the file holds.
+std::string save_config(const Env& env, Config& c);
 
 // Value as text ("balanced", "40", "on", context "auto" or "128K"); empty for an unknown key
 std::string get_value(const Config& c, const std::string& key);

@@ -158,6 +158,7 @@ void Center::request_quit() {
         quit_ = true;
     }
     slow_cv_.notify_all();
+    if (control_) control_->cancel_downloads();  // a running download must not hold the exit
 }
 
 void Center::stop_threads() {

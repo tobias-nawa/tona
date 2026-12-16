@@ -4,11 +4,15 @@
 
 #ifdef _WIN32
 #include <io.h>
+#include <windows.h>
 #else
+#include <fcntl.h>
+#include <sys/file.h>
 #include <unistd.h>
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -19,6 +23,7 @@
 #include <map>
 #include <sstream>
 #include <string_view>
+#include <thread>
 #include <type_traits>
 
 #include "core/catalog.h"
@@ -28,6 +33,55 @@
 namespace fs = std::filesystem;
 
 namespace tona::install {
+
+std::string unique_tmp_path(const std::string& path) {
+    static std::atomic<unsigned> counter{0};
+#ifdef _WIN32
+    const unsigned long pid = ::GetCurrentProcessId();
+#else
+    const unsigned long pid = static_cast<unsigned long>(::getpid());
+#endif
+    const size_t thread = std::hash<std::thread::id>{}(std::this_thread::get_id()) & 0xffffff;
+    return std::format("{}.{}.{:x}.{}.new", path, pid, thread, counter.fetch_add(1));
+}
+
+FileLock::FileLock(const std::string& path) {
+    const std::string lock = path + ".lock";
+    std::error_code ec;
+    fs::create_directories(fs::path(lock).parent_path(), ec);
+    constexpr int kTries = 200;  // x 50 ms
+#ifdef _WIN32
+    // No share mode: a second open fails while the first holds the handle
+    for (int i = 0; i < kTries && handle_ == kNone; ++i) {
+        const HANDLE h =
+            ::CreateFileA(lock.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h != INVALID_HANDLE_VALUE)
+            handle_ = reinterpret_cast<long long>(h);
+        else
+            ::Sleep(50);
+    }
+#else
+    const int fd = ::open(lock.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0) return;
+    for (int i = 0; i < kTries; ++i) {
+        if (::flock(fd, LOCK_EX | LOCK_NB) == 0) {
+            handle_ = fd;
+            return;
+        }
+        ::usleep(50'000);
+    }
+    ::close(fd);
+#endif
+}
+
+FileLock::~FileLock() {
+    if (handle_ == kNone) return;
+#ifdef _WIN32
+    ::CloseHandle(reinterpret_cast<HANDLE>(handle_));
+#else
+    ::close(static_cast<int>(handle_));  // closing drops the flock
+#endif
+}
 
 namespace {
 
@@ -45,8 +99,8 @@ std::string model_file(const std::string& repo, const std::string& id) {
 bool write_text_atomic(const std::string& path, const std::string& text) {
     std::error_code ec;
     fs::create_directories(fs::path(path).parent_path(), ec);
-    const std::string tmp = path + ".new";
-    std::FILE* f = std::fopen(tmp.c_str(), "wb");
+    const std::string tmp = unique_tmp_path(path);
+    std::FILE* f = std::fopen(tmp.c_str(), "wbx");  // x: never write into a file another writer created
     if (!f) return false;
     bool ok = text.empty() || std::fwrite(text.data(), 1, text.size(), f) == text.size();
     if (ok) ok = std::fflush(f) == 0;
@@ -201,6 +255,7 @@ std::vector<std::string> cleared_optional_keys(const Settings& s) {
 }
 
 std::string set_values(const std::string& path, const Values& changes, const std::vector<std::string>& erase_keys) {
+    const FileLock lock(path);  // read and write as one step, or a second writer's keys are lost
     std::string out;
     Values pending = changes;
     std::istringstream in(read_file(path));
@@ -234,6 +289,7 @@ Settings load(const std::string& path, Settings s) {
 
 bool save(const Settings& s, const std::string& repo) {
     const std::string path = conf_path(repo);
+    const FileLock lock(path);
     // Keys the installer does not own (the client's own, e.g. TONA_PRIORITY) survive a save
     const Values old = read_values(path), mine = parse(render(s, repo));
     const std::vector<std::string> cleared = cleared_optional_keys(s);
@@ -243,6 +299,35 @@ bool save(const Settings& s, const std::string& repo) {
             text += k + "=" + quote(v) + "\n";
     }
     return write_text_atomic(path, text);
+}
+
+namespace {
+
+std::filesystem::path weak_norm(const std::string& p) {
+    std::error_code ec;
+    std::filesystem::path n = std::filesystem::weakly_canonical(p, ec);
+    if (ec) n = std::filesystem::path(p).lexically_normal();
+    while (!n.has_filename() && n.has_parent_path() && n != n.root_path()) n = n.parent_path();
+    return n;
+}
+
+bool path_within(const std::filesystem::path& inner, const std::filesystem::path& outer) {
+    auto o = outer.begin();
+    auto i = inner.begin();
+    for (; o != outer.end(); ++o, ++i)
+        if (i == inner.end() || *i != *o) return false;
+    return true;
+}
+
+}  // namespace
+
+std::string models_dir_conflict(const std::string& root, const std::string& models_dir) {
+    if (root.empty() || models_dir.empty()) return {};
+    const std::filesystem::path r = weak_norm(root), m = weak_norm(models_dir);
+    if (path_within(r, m))
+        return "the models folder " + models_dir + " is the install folder " + root + " or contains it";
+    if (path_within(m, r / "app")) return "the models folder " + models_dir + " is inside the app data folder";
+    return {};
 }
 
 }  // namespace tona::install

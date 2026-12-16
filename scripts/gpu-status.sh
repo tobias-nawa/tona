@@ -14,7 +14,8 @@
 #   --head REF      the commit to check (default HEAD): a pull request head fetched into this repository
 #   --own           allow running from a checkout that is not part of the base branch (see below)
 #   --base REF      what the pull request is compared with (default: origin/main, else main)
-#   --build DIR     engine build of the checked commit (default: work/build/engine)
+#   --build DIR     engine build of the checked commit (default: work/build/engine); refused (exit 2) unless its CMake
+#                   source checkout is clean and at the commit
 #   --keep-going    run every selected check even after one failed (default: cheapest first, stop at the first red,
 #                   docs/contribute/measurement.md principle 4)
 #
@@ -90,6 +91,27 @@ sha=$(git rev-parse --verify -q "$head^{commit}") || { echo "gpu-status: unknown
 if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
     echo "gpu-status: the working tree has uncommitted changes; run from a clean checkout" >&2
     exit 2
+fi
+# The goldens run on --build, so the status is only true for $sha if that build was made from exactly $sha: the sources
+# of the build (CMAKE_HOME_DIRECTORY) must be a clean checkout of it. The check above looks at this checkout only.
+# A dry run posts nothing, so it may use any build.
+if [[ $post -eq 1 ]]; then
+    cache=$build/CMakeCache.txt
+    [[ -f $cache ]] || { echo "gpu-status: $build has no CMakeCache.txt, so its sources cannot be checked against $sha" >&2; exit 2; }
+    home=$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$cache")
+    build_top=$(git -C "$home" rev-parse --show-toplevel 2>/dev/null) || {
+        echo "gpu-status: the sources of $build ($home) are gone or not a git checkout" >&2
+        exit 2
+    }
+    build_sha=$(git -C "$build_top" rev-parse HEAD)
+    if [[ $build_sha != "$sha" ]]; then
+        echo "gpu-status: $build was built from ${build_sha:0:12}, not from $sha; rebuild from that commit before posting" >&2
+        exit 2
+    fi
+    if [[ -n $(git -C "$build_top" status --porcelain --untracked-files=no) ]]; then
+        echo "gpu-status: the sources of $build have uncommitted changes, so the build is not $sha" >&2
+        exit 2
+    fi
 fi
 
 state=success

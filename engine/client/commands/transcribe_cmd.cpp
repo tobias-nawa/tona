@@ -20,6 +20,7 @@
 
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
+#include "client/views/term.h"
 
 namespace tona::client {
 
@@ -29,6 +30,7 @@ using nlohmann::json;
 namespace {
 
 constexpr uint64_t kMaxTranscribeFileBytes = 256ULL << 20;
+constexpr size_t kMaxResponseBytes = size_t(64) << 20;  // verbose_json with word timestamps is large, not unbounded
 constexpr size_t kMaxErrorBodyBytes = size_t(2) << 20;  // 2 MiB cap on HTTP error JSON bodies
 
 struct TranscribeOptions {
@@ -155,7 +157,8 @@ std::string extract_error_message(const std::string& body, int status) {
     const json j = tona::safe_json_parse(body);
     if (j.is_object() && j.contains("error") && j["error"].is_object() && j["error"].contains("message") &&
         j["error"]["message"].is_string()) {
-        return j["error"]["message"].get<std::string>();
+        // Untrusted server text: an escape sequence must not reach the terminal
+        return top::sanitize_terminal_text(j["error"]["message"].get<std::string>());
     }
     return "HTTP " + std::to_string(status);
 }
@@ -203,6 +206,7 @@ int run_transcribe(const std::vector<std::string>& args, const Env& env, Io& io)
     httplib::Client cli(base_url);
     cli.set_connection_timeout(5, 0);
     cli.set_read_timeout(600, 0);
+    cli.set_payload_max_length(kMaxResponseBytes);
     httplib::Headers headers;
     if (const std::string key = load_api_key_for_url(env, base_url); !key.empty())
         headers.emplace("Authorization", "Bearer " + key);

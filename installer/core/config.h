@@ -30,4 +30,27 @@ std::vector<std::string> cleared_optional_keys(const Settings& s);
 // not also in changes) are removed. Returns an error text.
 std::string set_values(const std::string& path, const Values& changes, const std::vector<std::string>& erase_keys = {});
 
+// A temporary name next to `path` that no other writer uses (process id, thread, counter): two writers of the same file
+// never share one temporary inode
+std::string unique_tmp_path(const std::string& path);
+
+// Holds an exclusive lock on `path`.lock for its lifetime, so a read-modify-write of the file by two processes runs one
+// after the other. Waits up to about 10 s, then goes on without the lock (a stuck holder must not block settings).
+class FileLock {
+public:
+    explicit FileLock(const std::string& path);
+    ~FileLock();
+    FileLock(const FileLock&) = delete;
+    FileLock& operator=(const FileLock&) = delete;
+    bool held() const { return handle_ != kNone; }
+
+private:
+    static constexpr long long kNone = -1;
+    long long handle_ = kNone;
+};
+
+// Empty when `models_dir` can hold models of an installation in `root`; else why not. The install root, a folder above
+// it, and the app data folder (root/app) are refused: uninstall removes the root and must never take models with it.
+std::string models_dir_conflict(const std::string& root, const std::string& models_dir);
+
 }  // namespace tona::install

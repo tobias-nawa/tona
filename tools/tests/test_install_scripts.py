@@ -452,36 +452,49 @@ def test_install_sh_wsl_autodetect_rocm_and_darwin_rejection(tmp_path: Path) -> 
 
 def test_install_ps1_safety_validation_and_verification() -> None:
     text = INSTALL_PS1.read_text(encoding="utf-8")
-    assert "PROCESSOR_ARCHITEW6432" in text
-    assert "windows-x86_64-tona.exe" in text
-    assert "Tls12" in text
-    assert "finally" in text and "Remove-Item" in text
-    assert "invalid TONA_RELEASE_REPO" in text
-    assert "invalid TONA_VERSION" in text
-    assert "SHA256SUMS" in text
-    assert "Get-FileHash -Algorithm SHA256" in text
-    assert "Get-AuthenticodeSignature" in text
-    assert "$sig.Status -ne 'Valid'" in text
-    assert r"(?<![^\s,])CN=Tobias Nawa(,|\z)" in text
-    subject_re = re.compile(r"(?<![^\s,])CN=Tobias Nawa(,|$)")
-    assert subject_re.search("CN=Tobias Nawa, O=Tobias Nawa, L=Puchheim, S=Bavaria, C=DE")
-    assert subject_re.search("C=DE, CN=Tobias Nawa")
-    assert not subject_re.search("CN=Tobias Nawa Evil, O=Evil")
-    assert not subject_re.search("OU=CN=Tobias Nawa, CN=Evil")
-    assert not subject_re.search("XCN=Tobias Nawa")
-    # Verification must happen before executing the downloaded binary.
-    assert "Get-AuthenticodeSignature -LiteralPath $bin" in text
-    assert "Get-AuthenticodeSignature -FilePath" not in text
-    assert "$setupArgs[0] -eq 'setup'" in text
-    assert text.index("Get-FileHash -Algorithm SHA256") < text.index("& $bin setup @setupArgs")
-    assert text.index("Get-AuthenticodeSignature -LiteralPath $bin") < text.index("& $bin setup @setupArgs")
-    # PowerShell 5.1 hardening: suppress slow download progress bar and avoid wildcard -Path expansion.
+    for token in (
+        "PROCESSOR_ARCHITEW6432",
+        "windows-x86_64-tona.exe",
+        "Tls12",
+        "invalid TONA_RELEASE_REPO",
+        "invalid TONA_VERSION",
+        "SHA256SUMS",
+        "$sig.Status -ne 'Valid'",
+        "GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)",
+        "$rdns -cnotcontains 'CN=Tobias Nawa'",
+        "$simpleName -cne 'Tobias Nawa'",
+        "$setupArgs[0] -eq 'setup'",
+        "Get-Content -LiteralPath $sums",
+        "Remove-Item -Recurse -Force -LiteralPath $tmp",
+    ):
+        assert token in text
+    assert "Get-AuthenticodeSignature -FilePath" not in text and "SignerCertificate.Subject -notmatch" not in text
+
+    def signer_ok(formatted_dn: str, simple_name: str) -> bool:
+        return "CN=Tobias Nawa" in [line.strip() for line in re.split(r"\r?\n", formatted_dn)] and (
+            simple_name == "Tobias Nawa"
+        )
+
+    assert signer_ok("CN=Tobias Nawa\r\nO=Tobias Nawa\r\nL=Puchheim\r\nS=Bavaria\r\nC=DE\r\n", "Tobias Nawa")
+    assert signer_ok("C=DE\nCN=Tobias Nawa", "Tobias Nawa")
+    for bad_dn, bad_simple in (
+        ("O=Evil Corp CN=Tobias Nawa\r\nCN=Evil\r\nC=US\r\n", "Evil"),  # whitespace-prefixed RDN spoof
+        ('O="Acme, CN=Tobias Nawa, Inc"\r\nCN=Evil\r\n', "Evil"),  # quoted-comma RDN spoof
+        ("CN=tobias nawa\r\nO=Evil\r\n", "tobias nawa"),  # wrong case
+        ("CN=Tobias Nawa Evil\r\nO=Evil\r\n", "Tobias Nawa Evil"),  # CN suffix spoof
+        ("OU=CN=Tobias Nawa\r\nCN=Evil\r\n", "Evil"),  # nested attribute spoof
+        ("O=Tobias Nawa\r\nC=DE\r\n", "Tobias Nawa"),  # SimpleName fallback without CN
+        ('O="Acme\r\nCN=Tobias Nawa\r\nInc"\r\nCN=Evil\r\n', "Evil"),  # newline-injected RDN spoof
+    ):
+        assert not signer_ok(bad_dn, bad_simple)
+    # Verification must happen before executing the downloaded binary; cleanup before exit propagation.
+    assert (
+        text.index("Get-FileHash -Algorithm SHA256 -LiteralPath $bin")
+        < text.index("Get-AuthenticodeSignature -LiteralPath $bin")
+        < text.index("SubjectName.Format($true)")
+        < text.index("& $bin setup @setupArgs")
+    )
     assert text.index("$ProgressPreference = 'SilentlyContinue'") < text.index("Invoke-WebRequest")
-    assert "Get-Content -LiteralPath $sums" in text
-    assert "Get-FileHash -Algorithm SHA256 -LiteralPath $bin" in text
-    assert "Remove-Item -Recurse -Force -LiteralPath $tmp" in text
-    # Propagate non-zero exit codes after cleanup without killing interactive `irm ... | iex` shells.
-    assert "$LASTEXITCODE" in text
     assert text.index("& $bin setup @setupArgs") < text.index("$LASTEXITCODE") < text.index("if ($rc -ne 0)")
     assert text.index("finally") < text.index("if ($rc -ne 0)")
     assert re.search(r"^\s*exit\b", text, re.MULTILINE) is None

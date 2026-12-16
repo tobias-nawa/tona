@@ -2,14 +2,13 @@
 // SPDX-License-Identifier: MIT
 #include "client/history.h"
 
-#include <filesystem>
 #include <fstream>
 #include <sstream>
 
 #include "base/json_safe.h"
+#include "core/config.h"
+#include "core/release_steps.h"
 #include "third_party/nlohmann/json.hpp"
-
-namespace fs = std::filesystem;
 
 namespace tona::client {
 
@@ -53,21 +52,14 @@ std::vector<LaunchEntry> load_launches(const std::string& state_dir) {
 }
 
 std::string record_launch(const std::string& state_dir, const LaunchEntry& entry) {
+    const install::FileLock lock(history_path(state_dir));  // load and write as one step
     std::vector<LaunchEntry> all = load_launches(state_dir);
     all.insert(all.begin(), entry);
     if (all.size() > kMaxLaunches) all.resize(kMaxLaunches);
     json j = json::array();
     for (const LaunchEntry& l : all)
         j.push_back({{"agent", l.agent}, {"project", l.project}, {"model", l.model}, {"time", l.time}});
-    std::error_code ec;
-    fs::create_directories(state_dir, ec);
-    const std::string tmp = history_path(state_dir) + ".new";
-    {
-        std::ofstream f(tmp);
-        if (!(f << j.dump(1))) return tmp + ": cannot write";
-    }
-    fs::rename(tmp, history_path(state_dir), ec);
-    return ec ? history_path(state_dir) + ": " + ec.message() : "";
+    return install::write_atomic(history_path(state_dir), j.dump(1), 0644);
 }
 
 }  // namespace tona::client

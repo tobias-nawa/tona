@@ -26,6 +26,9 @@ public:
     // Fetches a model and then its drafter (empty: none); `line` gets progress lines
     virtual std::string download(const std::string& model_id, const std::string& drafter_id, const LineFn& line) = 0;
     virtual std::string remove(const std::string& model_id) = 0;
+    // Makes a running download stop at its next chunk (the partial file stays for the next try); safe from any thread.
+    // Called when the centre quits, so that leaving never waits for a 50 GB transfer.
+    virtual void cancel_downloads() {}
 };
 
 // The refusal when a download would leave the drive too full, empty when it fits: `need` bytes are still to be fetched,
