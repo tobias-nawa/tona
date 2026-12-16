@@ -119,9 +119,18 @@ async function readTextFile(file, mime) {
   if (file.size === 0 || file.size > MAX_TEXT_BYTES) {
     throw new Error(t("attach.err_text_size", { name: file.name || t("attach.default_file") }));
   }
-  const text = await file.text();
-  if (text.includes("\0")) {
+  // file.text() replaces invalid bytes with U+FFFD and would store corrupted text; a fatal decoder refuses instead.
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+  } catch {
+    text = null;
+  }
+  if (text === null || text.includes("\0")) {
     throw new Error(t("attach.err_not_utf8", { name: file.name || t("attach.default_file") }));
+  }
+  if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES) {
+    throw new Error(t("attach.err_text_size", { name: file.name || t("attach.default_file") }));
   }
   return { name: file.name || "attachment.txt", kind: "text", mime: mime || "text/plain", size: file.size, text };
 }

@@ -7387,6 +7387,15 @@
         <target>Antwort fertig.</target>
       </segment>
     </unit>
+    <unit id="chat.scope_changed">
+      <notes>
+        <note category="context">Notice after the chat changed on another device or by compaction while the user changed a message's private or shared setting; nothing was changed and the chat was reloaded.</note>
+      </notes>
+      <segment>
+        <source>The chat changed. It was reloaded and the privacy setting was not changed. Try again.</source>
+        <target>Der Chat hat sich geändert. Er wurde neu geladen, die Privatsphäre-Einstellung blieb unverändert. Bitte versuche es erneut.</target>
+      </segment>
+    </unit>
     <unit id="chat.thought">
       <notes>
         <note category="context">Default collapsed summary label on a completed reasoning block.</note>
@@ -9270,7 +9279,7 @@
     </unit>
     <unit id="attach.err_not_utf8">
       <notes>
-        <note category="context">Validation error when an attached text file contains null bytes.</note>
+        <note category="context">Validation error when an attached text file is not valid UTF-8 or contains null bytes.</note>
       </notes>
       <segment>
         <source>{name} is not plain UTF-8 text.</source>

@@ -231,9 +231,9 @@ fetchHandler = async (url, init) => {
       ok: true,
       status: 200,
       body: sseBody([
-        ["start", { id: "c1", title: "T" }],
+        ["start", { id: "c1", title: "T", user_index: 0, user_time: "2026-12-01T10:00:00Z" }],
         ["delta", { text: "reply" }],
-        ["done", { role: "assistant", content: "reply" }],
+        ["done", { role: "assistant", content: "reply", index: 1, time: "2026-12-01T10:00:01Z" }],
       ]),
     };
   }

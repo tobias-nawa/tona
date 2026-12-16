@@ -21,9 +21,11 @@ export const api = {
   chat: (id, signal) => json("GET", `/api/chats/${sid(id)}`, undefined, signal),
   rename: (id, title) => json("PATCH", `/api/chats/${sid(id)}`, { title }),
   compact: (id) => json("POST", `/api/chats/${sid(id)}/compact`, {}),
-  setMessageScope: (id, index, scope) => json("PATCH", `/api/chats/${sid(id)}/messages/${index}/scope`, { scope }),
-  setAttachmentScope: (id, index, attachmentIndex, scope) =>
-    json("PATCH", `/api/chats/${sid(id)}/messages/${index}/scope`, { scope, attachment_index: attachmentIndex }),
+  // expect is { role, time } of the stored message; the server answers 409 message_changed when the index moved.
+  setMessageScope: (id, index, scope, expect) =>
+    json("PATCH", `/api/chats/${sid(id)}/messages/${index}/scope`, expect ? { scope, expect } : { scope }),
+  setAttachmentScope: (id, index, attachmentIndex, scope, expect) =>
+    json("PATCH", `/api/chats/${sid(id)}/messages/${index}/scope`, { scope, attachment_index: attachmentIndex, ...(expect ? { expect } : {}) }),
   remove: (id) => json("DELETE", `/api/chats/${sid(id)}`),
   updateStatus: () => json("GET", "/api/update-status"),
   licenses: () => json("GET", "/api/licenses"),

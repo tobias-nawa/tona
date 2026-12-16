@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/chats"
@@ -34,15 +35,29 @@ func (s *api) setChatMessageScope(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Scope           string `json:"scope"`
 		AttachmentIndex *int   `json:"attachment_index,omitempty"`
+		// Expect pins the message the client rendered; without it the index alone decides (older clients).
+		Expect *struct {
+			Role string `json:"role"`
+			Time string `json:"time"`
+		} `json:"expect,omitempty"`
 	}
 	if !readJSONMax(w, r, &body, 2<<10) {
 		return
 	}
+	var expect *chats.Identity
+	if body.Expect != nil {
+		ts, perr := time.Parse(time.RFC3339Nano, body.Expect.Time)
+		if perr != nil || body.Expect.Role == "" {
+			writeError(w, http.StatusBadRequest, "invalid", "Give expect.role and expect.time (RFC 3339).")
+			return
+		}
+		expect = &chats.Identity{Role: body.Expect.Role, Time: ts}
+	}
 	if body.AttachmentIndex != nil {
-		s.setChatAttachmentScope(w, chatID, idx, *body.AttachmentIndex, body.Scope)
+		s.setChatAttachmentScope(w, chatID, idx, *body.AttachmentIndex, body.Scope, expect)
 		return
 	}
-	msg, err := s.cfg.Chats.SetMessageScope(chatID, idx, body.Scope)
+	msg, err := s.cfg.Chats.SetMessageScopeIf(chatID, idx, body.Scope, expect)
 	if err != nil {
 		scopeChatError(w, err)
 		return
@@ -60,7 +75,7 @@ func (s *api) setChatMessageScope(w http.ResponseWriter, r *http.Request) {
 // image stays out of the shared source list, /media, and the agent tools that a paired device reaches.
 func (s *api) localizeMessageAttachments(chatID string, msgIdx int, msg chats.Message) chats.Message {
 	for i := range msg.Attachments {
-		updated, err := s.cfg.Chats.SetAttachmentScope(chatID, msgIdx, i, chats.ScopeLocal)
+		updated, err := s.cfg.Chats.SetAttachmentScopeIf(chatID, msgIdx, i, chats.ScopeLocal, &chats.Identity{Role: msg.Role, Time: msg.Time})
 		if err != nil {
 			continue
 		}
@@ -92,8 +107,8 @@ func (s *api) localizeAttachmentSource(chatID string, att chats.Attachment) {
 	}
 }
 
-func (s *api) setChatAttachmentScope(w http.ResponseWriter, chatID string, msgIdx, attIdx int, scope string) {
-	att, err := s.cfg.Chats.SetAttachmentScope(chatID, msgIdx, attIdx, scope)
+func (s *api) setChatAttachmentScope(w http.ResponseWriter, chatID string, msgIdx, attIdx int, scope string, expect *chats.Identity) {
+	att, err := s.cfg.Chats.SetAttachmentScopeIf(chatID, msgIdx, attIdx, scope, expect)
 	if err != nil {
 		scopeChatError(w, err)
 		return
@@ -113,6 +128,10 @@ func (s *api) setChatAttachmentScope(w http.ResponseWriter, chatID string, msgId
 }
 
 func scopeChatError(w http.ResponseWriter, err error) {
+	if errors.Is(err, chats.ErrMessageChanged) {
+		writeError(w, http.StatusConflict, "message_changed", "The chat changed. Reload it and try again.")
+		return
+	}
 	if errors.Is(err, chats.ErrInvalid) {
 		writeError(w, http.StatusBadRequest, "invalid", "Scope must be shared or local.")
 		return

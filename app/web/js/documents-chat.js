@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Sticky bottom per-document chat dock ("Ask about ...") with streaming answers and "Continue in Chat ->".
 import { api, send } from "./api.js";
+import { appendAll } from "./dom-append.js";
 import { el } from "./documents-meta.js";
 import { t } from "./i18n.js";
 import { buildScheduleApprovalCard } from "./scheduled-approval.js";
@@ -105,7 +106,7 @@ export class DocumentsChat {
     const cardsEl = el("div", "doc-chat-cards");
     cardsEl.hidden = !turn.cards?.length;
     if (turn.cards?.length) {
-      cardsEl.append(...turn.cards);
+      appendAll(cardsEl, turn.cards);
     }
     const bodyEl = el("div", "", turn.a || (turn.streaming ? t("common.thinking") : ""));
     if (turn.streaming) {

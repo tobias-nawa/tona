@@ -16,6 +16,23 @@
     }
   },
   "$defs": {
+    "ScopePatchRequest": {
+      "description": "Body of PATCH /api/chats/{id}/messages/{index}/scope. With expect, a message that does not match answers 409 message_changed and nothing changes; without it the index alone decides.",
+      "type": "object",
+      "required": ["scope"],
+      "properties": {
+        "scope": { "type": "string", "enum": ["shared", "local"] },
+        "attachment_index": { "type": "integer", "minimum": 0 },
+        "expect": {
+          "type": "object",
+          "required": ["role", "time"],
+          "properties": {
+            "role": { "type": "string", "enum": ["user", "assistant", "compact"] },
+            "time": { "type": "string", "format": "date-time", "description": "The stored message time (RFC 3339 with nanoseconds)." }
+          }
+        }
+      }
+    },
     "Attachment": {
       "type": "object",
       "required": ["name", "kind", "mime"],

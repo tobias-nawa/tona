@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Safe inline document/note Markdown deep-links and deterministic chat citation chips (#639; strict CSP, DOM only).
+import { appendAll } from "./dom-append.js";
 import { t } from "./i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -118,7 +119,7 @@ export function buildDocLinkChip(innerNodes, target, onOpenDocument) {
   }
   btn.title = target.page ? t("citations.open_doc_page", { page: target.page }) : t("citations.open_doc");
   const label = el("span", "inline-cite-text");
-  label.append(...innerNodes);
+  appendAll(label, innerNodes);
   btn.append(docIcon(), label);
   btn.addEventListener("click", () => onOpenDocument(target.id, target.page));
   return btn;
@@ -131,7 +132,7 @@ export function buildNoteLinkChip(innerNodes, notePath, onOpenNote) {
   btn.dataset.notePath = notePath;
   btn.title = t("citations.open_note", { path: notePath });
   const label = el("span", "inline-cite-text");
-  label.append(...innerNodes);
+  appendAll(label, innerNodes);
   btn.append(noteIcon(), label);
   btn.addEventListener("click", () => onOpenNote(notePath));
   return btn;

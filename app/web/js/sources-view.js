@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // DOM rendering helpers for the Sources tab (strict CSP, textContent only).
+import { pushAll } from "./dom-append.js";
 import { formatDate, t } from "./i18n.js";
 
 function el(tag, cls, text) {
@@ -46,12 +47,13 @@ export function listNodes(sources, selected, pick) {
   const rest = sources.filter((s) => !s.forgotten_soon);
   const out = [];
   if (soon.length > 0) {
-    out.push(el("h3", "grp grp-soon", t("sources.forgotten_soon", null, "Forgotten soon")), ...soon.map((s) => row(s, selected, pick)));
+    out.push(el("h3", "grp grp-soon", t("sources.forgotten_soon", null, "Forgotten soon")));
+    pushAll(out, soon.map((s) => row(s, selected, pick)));
     if (rest.length > 0) {
       out.push(el("h3", "grp", t("sources.everything_else", null, "Everything else")));
     }
   }
-  out.push(...rest.map((s) => row(s, selected, pick)));
+  pushAll(out, rest.map((s) => row(s, selected, pick)));
   return out;
 }
 

@@ -128,11 +128,12 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		startMeta.Title = syncChatTitle(c)
 	}
 	started := false
+	userTurn := storedTurn{Meta: startMeta, UserIndex: len(c.Messages) - 1, UserTime: c.Messages[len(c.Messages)-1].Time}
 	emit := func(event string, v any) {
 		if !started {
 			started = true
 			w.WriteHeader(http.StatusOK)
-			out.Send("start", startMeta)
+			out.Send("start", userTurn)
 		}
 		out.Send(event, v)
 	}
@@ -162,12 +163,27 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Stored even when the browser went away: the user sees the part that was written when they come back
-	if _, err := s.cfg.Chats.Append(c.ID, answer); err != nil {
+	saved, err := s.cfg.Chats.Append(c.ID, answer)
+	if err != nil {
 		log.Printf("chat store: %v", err)
 		emit("error", map[string]string{"error": "store", "message": "tona-app could not save the answer."})
 		return
 	}
-	emit("done", answer)
+	emit("done", doneEvent{Message: answer, Index: len(saved.Messages) - 1})
+}
+
+// storedTurn is the `start` event: the chat meta plus where the user's message was stored, so the browser can pin
+// scope changes to that message even if the chat grows or is compacted meanwhile.
+type storedTurn struct {
+	chats.Meta
+	UserIndex int       `json:"user_index"`
+	UserTime  time.Time `json:"user_time"`
+}
+
+// doneEvent is the stored answer plus its zero-based index in the chat at the time it was saved.
+type doneEvent struct {
+	chats.Message
+	Index int `json:"index"`
 }
 
 func isEmptyAnswer(m chats.Message) bool {
