@@ -54,6 +54,7 @@ ToolCall parse_json_call(const std::string& b) {
             c.args = j["arguments"].is_string()
                          ? tona::safe_json_parse_or_throw<json>(j["arguments"].get<std::string>())
                          : j["arguments"];
+        if (!c.args.is_object()) c.args = json::object();  // both APIs carry arguments as an object
     } catch (const std::exception&) {
         c.args = json::object();  // unparsable arguments stay empty
     }

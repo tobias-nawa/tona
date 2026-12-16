@@ -24,6 +24,7 @@ public:
     static constexpr size_t MAX_POS = 64;  // only the most recent positions per key
 
 private:
+    void copy_continuation(size_t from, int k, std::vector<int32_t>& out) const;
     void add(size_t i);  // key that ends at h_[i]
     static uint64_t key(const int32_t* t);
 
