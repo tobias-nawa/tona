@@ -228,7 +228,7 @@ Blackwell. `just lint` and `just test` need `scripts/setup.sh --no-gpu` as above
 
 Native Windows 11, no WSL. CI builds and tests the engine, `tona.exe` and the installer without a GPU (job
 `engine-windows`, including `e2e_cpu.py`); the CUDA backend compiles and links in CI without a device (job
-`engine-windows-cuda`), and the release build runs as a dry run (job `release-build-windows`). Windows supports both
+`engine-windows-cuda`; the HIP variant compiles in `engine-windows-hip`), and the release build runs as a dry run (job `release-build-windows`). Windows supports both
 NVIDIA CUDA and AMD HIP (RX 7700/7800 XT, RX 9060 XT, RX 9070 / R9700 on Linux and Windows; [windows.md](use/windows.md)).
 
 Prerequisites:
