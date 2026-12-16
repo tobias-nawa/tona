@@ -308,16 +308,36 @@ func buildWindowsCmdLine(binary string, args []string) string {
 	return strings.Join(parts, " ")
 }
 
-// buildMinimalWindowsEnv passes only SYSTEMROOT (matching os/exec addCriticalEnv) so Windows DLL
-// loading works without inheriting any tokens, secrets, or user paths.
+// buildMinimalWindowsEnv returns the environment block for the AppContainer child: SYSTEMROOT (as os/exec
+// addCriticalEnv does) so DLL loading works, plus LOCALAPPDATA. CreateProcessW with a SECURITY_CAPABILITIES
+// attribute fails with ERROR_ENVVAR_NOT_FOUND (203) when the block has no LOCALAPPDATA, because Windows
+// rewrites LOCALAPPDATA, TEMP and TMP to the container's own folders and needs the variable to rewrite.
+// The child sees the container path, never the user's value (verified by TestAppContainerChildEnvironment).
+// Sources: https://github.com/janhq/jan/issues/9101, https://github.com/altqx/hikari/pull/1404,
+// https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation.
+// Tokens, secrets and every other user variable stay out.
 func buildMinimalWindowsEnv() []uint16 {
-	sysRoot := os.Getenv("SYSTEMROOT")
-	if sysRoot == "" {
+	return encodeWindowsEnv([]string{
+		"SYSTEMROOT=" + os.Getenv("SYSTEMROOT"),
+		"LOCALAPPDATA=" + os.Getenv("LOCALAPPDATA"),
+	})
+}
+
+// encodeWindowsEnv builds a UTF-16 environment block ("A=b\0C=d\0\0"), skipping entries with an empty value.
+func encodeWindowsEnv(entries []string) []uint16 {
+	var block []uint16
+	for _, e := range entries {
+		if strings.HasSuffix(e, "=") {
+			continue
+		}
+		u, err := syscall.UTF16FromString(e)
+		if err != nil {
+			continue
+		}
+		block = append(block, u...)
+	}
+	if len(block) == 0 {
 		return []uint16{0, 0}
 	}
-	entry, err := syscall.UTF16FromString("SYSTEMROOT=" + sysRoot)
-	if err != nil {
-		return []uint16{0, 0}
-	}
-	return append(entry, 0)
+	return append(block, 0)
 }

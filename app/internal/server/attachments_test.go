@@ -455,3 +455,13 @@ func TestClipUTF8BytesLinearAndRuneAligned(t *testing.T) {
 		t.Fatalf("clipUTF8Bytes short invalid = %q, want %q", got, "a")
 	}
 }
+
+func TestFormatDocumentNoteUnreadablePDF(t *testing.T) {
+	note := formatDocumentNote(sources.Source{ID: "s1", Name: "a.pdf"}, nil)
+	if !strings.Contains(note, "could not be read") || strings.Contains(note, "no extracted text") {
+		t.Fatalf("note for a PDF without text: %q", note)
+	}
+	if note := formatDocumentNote(sources.Source{ID: "s2", Name: "a.bin"}, nil); !strings.Contains(note, "no extracted text") {
+		t.Fatalf("note for another file: %q", note)
+	}
+}
