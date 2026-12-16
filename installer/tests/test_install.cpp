@@ -13,6 +13,7 @@
 #include "core/describe.h"
 #include "core/module.h"
 #include "core/pkgs.h"
+#include "core/release_steps.h"
 #include "core/room.h"
 #include "core/steps.h"
 #include "core/sys.h"
@@ -382,6 +383,25 @@ void test_load_catalog_wrong_types() {
     }
 }
 
+// A drafter whose file is not on disk would stop the model from loading: the unit starts without it
+void test_unit_spec_drafter_needs_its_file() {
+    const tona::test::TempDir dir("unit-spec-drafter");
+    Settings s;
+    s.model = "coder-iq1_m", s.drafter = "dflash";
+    const Target t = release_target((dir.path() / "root").string());
+    const UnitSpec absent = unit_spec(s, t);
+    expect(absent.drafter_flag.empty() && absent.drafter_file.empty(), "a missing drafter file sets no flag");
+    expect(absent.drafter_missing.contains("dflash-q8_0"), "the missing drafter file is named");
+    std::filesystem::create_directories(std::filesystem::path(absent.drafter_missing).parent_path());
+    std::ofstream(absent.drafter_missing) << "x";
+    const UnitSpec present = unit_spec(s, t);
+    expect(present.drafter_flag == "--dflash" && present.drafter_file == absent.drafter_missing,
+           "a present file is used");
+    expect(present.drafter_missing.empty(), "nothing is missing then");
+    s.drafter = "none";
+    expect(unit_spec(s, t).drafter_flag.empty(), "no drafter, no flag");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -405,6 +425,7 @@ int main(int argc, char** argv) {
         test_package_manager();
         test_audit_modules_and_room();
         test_load_catalog_wrong_types();
+        test_unit_spec_drafter_needs_its_file();
         if (!fails) std::printf("ok\n");
         return fails ? 1 : 0;
     });

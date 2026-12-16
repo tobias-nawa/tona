@@ -174,8 +174,9 @@ void test_drafter_entries() {
     for (const in::Step& st : in::plan_release_steps({}, bolt, bt, {}))
         plans_lilicorr = plans_lilicorr || st.title.contains("lilicorr-bolt-74b-a9b-24gb");
     const in::UnitSpec bu = in::unit_spec(bolt, bt);
-    EXPECT(plans_lilicorr && bu.drafter_flag == "--dflash" &&
-           fs::path(bu.drafter_file).generic_string().contains("/lilicorr-bolt-74b-a9b-24gb/"));
+    // No file on disk yet: the unit carries no drafter flag (test_install checks the present case)
+    EXPECT(plans_lilicorr && bu.drafter_flag.empty() &&
+           fs::path(bu.drafter_missing).generic_string().contains("/lilicorr-bolt-74b-a9b-24gb/"));
 }
 
 void test_embedded_catalog() {
@@ -400,7 +401,7 @@ void test_plan_order_and_paths(const fs::path& dir) {
     const std::string model_gen = fs::path(u.model_file).generic_string();
     const std::string root_gen = fs::path(t.root).generic_string();
     EXPECT(model_gen.starts_with(root_gen + "/models/coder-iq1_m/") && model_gen.ends_with("00001-of-00002.gguf"));
-    EXPECT(u.drafter_flag == "--mtp" && u.profile == t.root + "/profiles/coder-iq1_m.bin");
+    EXPECT(u.drafter_missing.contains("mtp-q8_0") && u.profile == t.root + "/profiles/coder-iq1_m.bin");
     // The unit is always written; enabling it (autostart) is the user's choice and off by default
     const auto unit_step = [&](const in::Settings& cfg) {
         for (const in::Step& step : in::plan_release_steps({}, cfg, t, src))

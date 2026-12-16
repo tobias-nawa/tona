@@ -17,6 +17,7 @@ struct ForegroundPlan {
     install::ServerLaunch launch;
     double ram_gb = 0;  // the RAM limit to enforce as MemoryMax under systemd
     std::string error;  // set: nothing can start
+    std::string note;   // set: the server starts, but without something the settings ask for
 };
 
 // The command line and environment of the server from the settings of the installation

@@ -3,6 +3,7 @@
 #include "client/control.h"
 
 #include <algorithm>
+#include <atomic>
 #include <filesystem>
 #include <format>
 #include <sstream>
@@ -111,6 +112,8 @@ public:
         return {};
     }
 
+    void cancel_downloads() override { cancel_ = true; }
+
     std::string remove(const std::string& model_id) override {
         if (!valid_model_id(model_id)) return "not a model id: " + model_id;
         std::error_code ec;
@@ -153,7 +156,9 @@ private:
     std::string fetch_release(const std::string& id, const LineFn& line) const {
         const install::CatalogEntry* e = install::find_entry(id);
         if (!e) return "unknown model: " + id;
-        return install::fetch_model(*e, env_.models_dir, install::ModelSource{}, "", line);
+        install::ModelSource src;
+        src.fetch.cancel = &cancel_;
+        return install::fetch_model(*e, env_.models_dir, src, "", line);
     }
 
     std::string fetch_checkout(const std::string& id, const LineFn& line) const {
@@ -163,6 +168,7 @@ private:
     }
 
     Env env_;
+    std::atomic<bool> cancel_{false};
 };
 
 const install::ModelInfo* find_model(const std::vector<install::ModelInfo>& catalog, const std::string& id) {

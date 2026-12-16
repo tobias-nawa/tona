@@ -79,3 +79,70 @@ def test_rule13_flags_unsanitized_json_text_streamed_in_client():
 )
 def test_rule13_allows_sanitized_comparisons_and_other_dirs(rel, src):
     assert gate.check_file(rel, src) == []
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        'std::string f(const json& j) { std::string m; read_json_string(j["error"], "message", m); return m; }\n',
+        'std::string f(const json& j) { return j["error"]["message"].get<std::string>(); }\n',
+        "void f(R& res) { std::string d = install::trim(res.stderr_data); use(d); }\n",
+        'void f(const json& j) { auto m = json_str(j, "message"); use(m); }\n',
+    ],
+)
+def test_server_text_rule_flags_text_read_without_sanitizing(src):
+    problems = gate.check_file("engine/client/commands/a.cpp", src)
+    assert len(problems) == 1
+    assert "a.cpp:1" in problems[0]
+    assert "sanitize_terminal_text" in problems[0]
+
+
+@pytest.mark.parametrize(
+    ("rel", "src"),
+    [
+        (
+            "engine/client/a.cpp",
+            'void f(const json& j) { if (read_json_string(j, "message", m)) o = top::sanitize_terminal_text(m); }\n',
+        ),
+        ("engine/client/a.cpp", "std::string f(R& r) { return top::sanitize_terminal_text(r.stderr_data); }\n"),
+        ("engine/client/a.cpp", 'bool f(const json& j) { return !read_json_string(j["m"], "content", raw); }\n'),
+        ("engine/client/a.cpp", 'void f(const json& j) { if (j["error"]["message"].is_string()) { g(); } }\n'),
+        ("engine/client/a.cpp", "void f() { g(); }\n"),
+        ("engine/client/tests/test_a.cpp", "void f(R& r) { auto d = r.stderr_data; }\n"),
+        ("engine/server/a.cpp", "void f(R& r) { auto d = r.stderr_data; }\n"),
+        # a streamed json_str() is rule 13's finding alone
+        ("engine/client/a.cpp", 'void f() { err << top::sanitize_terminal_text(json_str(s, "error")); }\n'),
+    ],
+)
+def test_server_text_rule_allows_sanitized_and_unrelated_code(rel, src):
+    assert gate.check_file(rel, src) == []
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        'void f(const std::string& p) { const std::string tmp = p + ".new"; use(tmp); }\n',
+        'void f(fs::path p) { fs::path tmp = p; tmp += ".tmp"; use(tmp); }\n',
+    ],
+)
+@pytest.mark.parametrize("rel", ["engine/client/history.cpp", "installer/core/config.cpp"])
+def test_fixed_temp_name_rule_flags_shared_suffix(rel, src):
+    problems = gate.check_file(rel, src)
+    assert len(problems) == 1
+    assert "unique_tmp_path" in problems[0]
+    assert f"{rel}:1" in problems[0]
+
+
+@pytest.mark.parametrize(
+    ("rel", "src"),
+    [
+        ("engine/client/a.cpp", 'void f(P p) { auto t = p + "." + std::to_string(pid) + ".tmp"; use(t); }\n'),
+        ("engine/client/a.cpp", "void f(P p) { auto t = unique_tmp_path(p); use(t); }\n"),
+        ("engine/client/a.cpp", 'void f(P e) { if (e != ".json" && e != ".tmp") return; }\n'),
+        ("engine/client/a.cpp", '// p + ".new" is what not to do\nvoid f() {}\n'),
+        ("engine/client/tests/test_a.cpp", 'void f(P p) { auto t = p + ".new"; use(t); }\n'),
+        ("engine/server/a.cpp", 'void f(P p) { auto t = p + ".tmp"; use(t); }\n'),
+    ],
+)
+def test_fixed_temp_name_rule_allows_unique_names_and_other_dirs(rel, src):
+    assert gate.check_file(rel, src) == []

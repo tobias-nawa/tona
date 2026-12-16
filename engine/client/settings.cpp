@@ -12,6 +12,7 @@
 #include <optional>
 
 #include "client/views/format.h"
+#include "core/catalog.h"
 #include "core/context_plan.h"
 #include "core/hw.h"
 #include "core/module.h"
@@ -112,17 +113,51 @@ Config load_config(const Env& env) {
     Config c;
     c.s = load_settings(env);
     c.extras = install::read_values(env.conf);
+    c.base_s = c.s;
+    c.base_extras = c.extras;
     c.resolve = local_resolver(env, c.s.use, c.s.priority);
     return c;
 }
 
-std::string save_config(const Env& env, const Config& c) {
-    if (const std::string err = save_settings(env, c.s); !err.empty()) return err;
+namespace {
+
+// A drafter the server cannot open stops the model from loading: refuse the setting while its files are missing
+std::string drafter_problem(const Env& env, const install::Settings& s) {
+    if (s.drafter.empty() || s.drafter == "none") return {};
+    const install::CatalogEntry* e = install::find_entry(install::drafter_entry_id(s.drafter, s.model));
+    if (!e) return "drafter: there is no " + s.drafter + " drafter for " + s.model;
+    if (!install::model_present(s.models_dir.empty() ? env.models_dir : s.models_dir, *e))
+        return "drafter: " + s.drafter + " is not installed for " + s.model + "; download it first";
+    return {};
+}
+
+}  // namespace
+
+std::string save_config(const Env& env, Config& c) {
+    // The file may have changed since the load (a model switch, `tona use`, the app): start from it, apply the keys
+    // this Config changed
+    Config fresh = load_config(env);
+    if (c.resolve) fresh.resolve = c.resolve;
+    Config base;
+    base.s = c.base_s, base.extras = c.base_extras;
+    const bool drafter_changed = get_value(c, "drafter") != get_value(base, "drafter");
+    for (const SettingSpec& spec : setting_specs()) {
+        const std::string now = get_value(c, spec.key);
+        if (now == get_value(base, spec.key)) continue;
+        if (const std::string err = set_value(fresh, spec.key, now); !err.empty()) return err;
+    }
+    if (drafter_changed)
+        if (const std::string err = drafter_problem(env, fresh.s); !err.empty()) return err;
+    if (const std::string err = save_settings(env, fresh.s); !err.empty()) return err;
     install::Values mine;
     for (const SettingSpec& spec : setting_specs())
-        if (!spec.conf_key.empty() && c.extras.contains(spec.conf_key))
-            mine[spec.conf_key] = c.extras.at(spec.conf_key);
-    return mine.empty() ? "" : install::set_values(env.conf, mine);
+        if (!spec.conf_key.empty() && fresh.extras.contains(spec.conf_key))
+            mine[spec.conf_key] = fresh.extras.at(spec.conf_key);
+    if (!mine.empty())
+        if (const std::string err = install::set_values(env.conf, mine); !err.empty()) return err;
+    fresh.base_s = fresh.s, fresh.base_extras = fresh.extras;
+    c = std::move(fresh);
+    return {};
 }
 
 namespace {
