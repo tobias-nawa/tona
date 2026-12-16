@@ -30,4 +30,8 @@ std::vector<std::string> cleared_optional_keys(const Settings& s);
 // not also in changes) are removed. Returns an error text.
 std::string set_values(const std::string& path, const Values& changes, const std::vector<std::string>& erase_keys = {});
 
+// Empty when `models_dir` can hold models of an installation in `root`; else why not. The install root, a folder above
+// it, and the app data folder (root/app) are refused: uninstall removes the root and must never take models with it.
+std::string models_dir_conflict(const std::string& root, const std::string& models_dir);
+
 }  // namespace tona::install

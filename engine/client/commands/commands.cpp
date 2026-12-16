@@ -264,7 +264,7 @@ int cmd_licence(const std::vector<std::string>& args, const Env& env, Services& 
     if (args.size() != 1) return *io.err << usage_text(), kExitUsage;
     const install::CatalogEntry* e = install::find_entry(model_id_arg(svc.offer(), args[0]));
     if (!e) return *io.err << "tona: unknown model '" << args[0] << "' (tona models lists them)\n", kExitUsage;
-    *io.out << install::licence_text(env.models_dir, *e);
+    *io.out << top::sanitize_terminal_lines(install::licence_text(env.models_dir, *e));  // text of the model repo
     if (const install::UsePolicy p = install::use_policy_of(*e); !p.url.empty())
         *io.out << "\nUse policy: " << p.name << "\n  " << p.url << "\n  tona accept " << e->id
                 << " shows it in full and records your acceptance\n";

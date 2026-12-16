@@ -152,6 +152,10 @@ Env Env::for_release(const std::string& root) {
     e.conf = install::config_dir() + "/tona.conf";
     const install::Values v = install::read_values(e.conf);
     e.models_dir = dir_from(v, "TONA_MODELS_DIR", e.root + "/models");
+    if (const std::string bad = install::models_dir_conflict(e.root, e.models_dir); !bad.empty()) {
+        e.config_error = bad + "; using " + e.root + "/models";  // uninstall would take the models with the install
+        e.models_dir = e.root + "/models";
+    }
     e.cache_dir = dir_from(v, "TONA_CACHE_DIR", e.root + "/prompt-cache");
     e.state_dir = update::state_dir();
     e.port = port_from(e.conf);

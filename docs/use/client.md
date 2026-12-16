@@ -72,7 +72,7 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | `tona autostart on\|off\|status` | release: start the server at every login or not (Linux: unit enabled; macOS: LaunchAgent); off by default, `on` starts nothing before the next login, `off` leaves a running server alone |
 | `tona setup [options]` | the guided setup again; every option of [installer.md](installer.md#commands-without-a-screen) works here (`--yes`, `--models`, `--print`, `--json`, `--dry-run`) |
 | `tona update [--check] [--yes] [--rollback]` | the update of key `u` without the screen: check (`--check` reports an available release without installing), show version and size, ask, install, restart; goes back by itself when the new version does not start ([update.md](update.md)) |
-| `tona uninstall [--yes] [--models]` | stop the server, turn autostart off, remove the unit or LaunchAgent, the `tona` link, the settings and the install directory after one question; the models directory after a second one |
+| `tona uninstall [--yes] [--models]` | stop the server, turn autostart off, remove the unit or LaunchAgent, the `tona` link, the settings and the install directory after one question; the models after a second one: in the install folder everything there, in a folder of your own only the model folders Tona downloaded (`<models dir>/<model id>`, with its verification marks); other files and the sources of `--model-from` links stay, and the folder goes only when it is empty |
 | `tona completions bash\|zsh\|fish\|powershell` | print shell tab-completion script to stdout |
 | `tona --version` | version, platform, backend |
 

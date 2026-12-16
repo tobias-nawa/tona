@@ -10,6 +10,7 @@
 
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
+#include "client/views/term.h"
 #include "core/sys.h"
 #include "third_party/nlohmann/json.hpp"
 
@@ -65,7 +66,7 @@ std::string loading_line(const json& status) {
     std::string percent;
     if (status.is_object() && status.contains("phases") && status["phases"].is_array() && !status["phases"].empty()) {
         const json& p = status["phases"].back();
-        if (const std::string n = json_str(p, "name"); !n.empty()) name = n;
+        if (const std::string n = top::sanitize_terminal_text(json_str(p, "name")); !n.empty()) name = n;
         const double total = json_num(p, "total");
         if (total > 0) {
             const int pct = static_cast<int>(std::clamp(100.0 * json_num(p, "done") / total, 0.0, 100.0));
@@ -79,7 +80,8 @@ std::string loading_line(const json& status) {
 void print_journal(std::ostream& err) {
     err << "\r\033[Ktona-server did not come up. Log:\n";
 #ifndef _WIN32
-    err << install::run("journalctl --user -u tona-server -n 15 -o cat --no-pager 2>&1").out;
+    err << top::sanitize_terminal_lines(
+        install::run("journalctl --user -u tona-server -n 15 -o cat --no-pager 2>&1").out);
 #endif
 }
 
@@ -97,9 +99,11 @@ httplib::Headers auth_headers(const std::string& key) {
 
 std::string extract_load_error(int status, const std::string& body) {
     const json parsed = tona::safe_json_parse(body);
-    if (const std::string msg = json_str(parsed, "error"); !msg.empty()) return msg;
+    // The reply carries text of the model file (GGUF metadata), so escape bytes must not reach the terminal
+    if (const std::string msg = top::sanitize_terminal_text(json_str(parsed, "error")); !msg.empty()) return msg;
     if (parsed.is_object() && parsed.contains("error") && parsed["error"].is_object()) {
-        if (const std::string msg = json_str(parsed["error"], "message"); !msg.empty()) return msg;
+        if (const std::string msg = top::sanitize_terminal_text(json_str(parsed["error"], "message")); !msg.empty())
+            return msg;
     }
     return "HTTP " + std::to_string(status);
 }
@@ -227,7 +231,7 @@ bool wait_until_ready(int port, int wait_s, std::ostream& out, std::ostream& err
             return err << "\r\033[KError while loading: " << fail << "\n", false;
         if (!status.is_object()) {
             if (service_failed() || timed_out) return print_journal(err), false;
-        } else if (const std::string e = json_str(status, "error"); !e.empty()) {
+        } else if (const std::string e = top::sanitize_terminal_text(json_str(status, "error")); !e.empty()) {
             return err << "\r\033[KError while loading: " << e << "\n", false;
         } else if (timed_out) {
             return err << "\r\033[Ktona-server did not become ready within " << wait_s << " s.\n", false;

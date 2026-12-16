@@ -115,6 +115,37 @@ void test_wait_until_ready_times_out_on_http_200_not_ready() {
     EXPECT(elapsed < std::chrono::seconds(5));
 }
 
+void test_wait_until_ready_strips_escapes_from_server_text() {
+    const std::string osc = "\x1b]52;c;QQ==\x07";
+    {
+        WakeStub stub("unloaded", 503, json({{"error", "bad" + osc + "arch"}}).dump());
+        std::ostringstream out, err;
+        EXPECT(!wait_until_ready(stub.port, 10, out, err, "k"));
+        EXPECT(has(err.str(), "Error while loading: badarch"));
+        EXPECT(!has(err.str(), "\x1b]52"));
+    }
+    httplib::Server svr;
+    std::atomic<int> n{0};
+    svr.Get("/status", [&](const httplib::Request&, httplib::Response& res) {
+        json doc = {{"ready", false}, {"state", "loading"}};
+        if (n.fetch_add(1) == 0)
+            doc["phases"] = json::array({{{"name", "w" + osc + "x"}, {"done", 1}, {"total", 2}}});
+        else
+            doc["error"] = "boom" + osc + "!";
+        res.set_content(doc.dump(), "application/json");
+    });
+    const int port = svr.bind_to_any_port("127.0.0.1");
+    std::thread th([&] { svr.listen_after_bind(); });
+    svr.wait_until_ready();
+    std::ostringstream out, err;
+    EXPECT(!wait_until_ready(port, 10, out, err, "k"));
+    EXPECT(has(out.str(), "loading: wx 50%"));
+    EXPECT(has(err.str(), "Error while loading: boom!"));
+    EXPECT(!has(out.str(), "\x1b]52") && !has(err.str(), "\x1b]52"));
+    svr.stop();
+    th.join();
+}
+
 json unloaded_status_doc() {
     return {{"ready", false},
             {"state", "unloaded"},
@@ -271,6 +302,7 @@ int main() {
         test_wait_until_ready_wakes_unloaded_server();
         test_wait_until_ready_reports_load_503();
         test_wait_until_ready_times_out_on_http_200_not_ready();
+        test_wait_until_ready_strips_escapes_from_server_text();
         test_server_view_status_and_tui_unloaded();
         test_agent_server_handles_wrong_typed_json();
 #ifndef _WIN32
