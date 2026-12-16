@@ -11,7 +11,9 @@ import android.os.Parcelable
 import android.provider.OpenableColumns
 import dev.tona.mobile.data.PendingShareItem
 import dev.tona.mobile.data.ShareExtraction
+import dev.tona.mobile.data.ShareFilenames
 import dev.tona.mobile.data.ShareSkipReason
+import dev.tona.mobile.data.ShareSpoolRegistry
 import dev.tona.mobile.data.ShareSkipSummary
 import dev.tona.mobile.data.ShareSpoolViewModel
 import dev.tona.mobile.data.ShareUriValidator
@@ -39,8 +41,9 @@ internal object ShareIntentExtractor {
         isActive: () -> Boolean = { true },
     ): ShareExtraction {
         if (intent == null || !isActive()) return ShareExtraction(emptyList())
-        val spoolDir = File(context.cacheDir, ShareReceiverActivity.SPOOL_DIR_NAME).apply { mkdirs() }
-        ShareSpoolViewModel.pruneStaleSpoolFiles(spoolDir, keepPaths = spoolViewModel.activeFilePaths())
+        val spoolRoot = File(context.cacheDir, ShareReceiverActivity.SPOOL_DIR_NAME).apply { mkdirs() }
+        ShareSpoolViewModel.pruneStaleSpoolFiles(spoolRoot, keepPaths = ShareSpoolRegistry.livePaths())
+        val spoolDir = File(spoolRoot, spoolViewModel.spoolId).apply { mkdirs() }
         val uris = mutableListOf<Uri>()
         var overCap = 0
         when (intent.action) {
@@ -201,8 +204,10 @@ internal object ShareIntentExtractor {
             ?.trim()
             ?.ifBlank { null }
             ?: fallbackMime
-        val filename = queryDisplayName(context, uri)?.trim()?.ifBlank { null }
-            ?: defaultFilenameForMime(mime)
+        val filename = ShareFilenames.withMimeExtension(
+            queryDisplayName(context, uri)?.trim()?.ifBlank { null } ?: defaultFilenameForMime(mime),
+            mime,
+        )
         return PendingShareItem(filename, mime, written, target) to ShareSkipReason.UNREADABLE
     }
 

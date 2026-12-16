@@ -253,7 +253,7 @@ internal class WorkspaceCoordinator(
                 if (!host.isCurrentSession(sessionGen) || isSessionWriteBlocked()) return@launchSession
                 uploadSpooledDocumentFile(picked.filename, picked.tempFile, picked.mimeType)
             } finally {
-                withContext(NonCancellable + ioDispatcher) { runCatching { picked.tempFile.delete() } }
+                withContext(NonCancellable + ioDispatcher) { ShareSpoolRegistry.deleteAndRelease(picked.tempFile) }
             }
         }
     }

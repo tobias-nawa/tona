@@ -6,6 +6,7 @@ package dev.tona.mobile.data
 import androidx.lifecycle.ViewModel
 import java.io.File
 import java.util.Collections
+import java.util.UUID
 
 /**
  * Retains spooled share payloads across configuration changes (such as screen rotation)
@@ -29,16 +30,20 @@ internal class ShareSpoolViewModel : ViewModel() {
     var skipped: ShareSkipSummary = ShareSkipSummary.NONE
         private set
 
+    /** Own subdirectory name, so another share sheet instance never sees or deletes these files. */
+    val spoolId: String = "share-" + UUID.randomUUID().toString()
+
     private val itemsLock = Any()
     private val trackedFiles: MutableList<File> = Collections.synchronizedList(mutableListOf())
 
     fun trackFile(file: File) {
         trackedFiles.add(file)
+        ShareSpoolRegistry.register(file)
     }
 
     fun untrackAndDelete(file: File) {
         trackedFiles.remove(file)
-        runCatching { file.delete() }
+        ShareSpoolRegistry.deleteAndRelease(file)
     }
 
     fun setExtractedItems(result: List<PendingShareItem>, skippedItems: ShareSkipSummary = ShareSkipSummary.NONE) {
@@ -105,6 +110,7 @@ internal class ShareSpoolViewModel : ViewModel() {
         synchronized(trackedFiles) {
             trackedFiles.removeAll { it.absolutePath in deletePaths }
         }
+        ShareSpoolRegistry.releaseAll(files)
     }
 
     fun activeFilePaths(): Set<String> = synchronized(trackedFiles) {
@@ -118,6 +124,7 @@ internal class ShareSpoolViewModel : ViewModel() {
             copy
         }
         var deleted = 0
+        ShareSpoolRegistry.releaseAll(toDelete)
         for (file in toDelete) {
             if (runCatching { file.delete() }.getOrDefault(false)) {
                 deleted++
@@ -133,6 +140,7 @@ internal class ShareSpoolViewModel : ViewModel() {
             trackedFiles.clear()
             copy
         }
+        ShareSpoolRegistry.releaseAll(toDelete)
         if (toDelete.isNotEmpty()) {
             Thread { toDelete.forEach { runCatching { it.delete() } } }.start()
         }
@@ -151,6 +159,14 @@ internal class ShareSpoolViewModel : ViewModel() {
             val cutoff = nowMs - maxAgeMs
             var removed = 0
             for (file in children) {
+                if (file.isDirectory) {
+                    // Per-owner subdirectories: prune their stale files, drop them once empty.
+                    removed += pruneStaleSpoolFiles(file, keepPaths, nowMs, maxAgeMs)
+                    if (file.lastModified() <= cutoff && file.list()?.isEmpty() == true) {
+                        runCatching { file.delete() }
+                    }
+                    continue
+                }
                 if (!file.isFile) continue
                 if (file.absolutePath in keepPaths) continue
                 if (file.lastModified() <= cutoff && runCatching { file.delete() }.getOrDefault(false)) {

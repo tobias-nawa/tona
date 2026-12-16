@@ -37,6 +37,7 @@ object ShareUriValidator {
     const val MAX_SHARE_BYTES: Long = 50L * 1024L * 1024L
     const val MAX_SHARE_ITEMS: Int = 10
     const val MAX_AGGREGATE_SHARE_BYTES: Long = 100L * 1024L * 1024L
+    internal const val PICK_SPOOL_SUBDIR = "pick"
     private const val CHUNK_SIZE = 16 * 1024
 
     fun isAllowedUri(scheme: String?, authority: String?, ownPackageName: String): Boolean {
@@ -144,14 +145,15 @@ object ShareUriValidator {
      */
     internal fun spoolPickedUri(context: Context, uri: Uri, fallbackMime: String): PickedFileAttachment? {
         if (!isAllowedUri(uri.scheme, uri.authority, context.packageName)) return null
-        val spoolDir = File(context.cacheDir, OfflineWorkspaceStore.SHARE_SPOOL_DIR)
+        val spoolDir = File(File(context.cacheDir, OfflineWorkspaceStore.SHARE_SPOOL_DIR), PICK_SPOOL_SUBDIR)
         if (!spoolDir.exists()) spoolDir.mkdirs()
         val tempFile = runCatching { File.createTempFile("pick_", ".bin", spoolDir) }.getOrNull() ?: return null
+        ShareSpoolRegistry.register(tempFile)
         val copied = runCatching {
             context.contentResolver.openInputStream(uri)?.use { copyBoundedToFile(it, tempFile, MAX_SHARE_BYTES) }
         }.getOrNull()
         if (copied == null) {
-            runCatching { tempFile.delete() }
+            ShareSpoolRegistry.deleteAndRelease(tempFile)
             return null
         }
         val (filename, mime) = resolvePickedMetadata(context, uri, fallbackMime)
@@ -167,6 +169,6 @@ object ShareUriValidator {
         val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull() ?: fallbackMime
         val fallbackName = if (mime.startsWith("image/")) "attached-photo.jpg" else "attached-document.pdf"
         val resolvedName = displayName?.trim()?.ifBlank { null } ?: fallbackName
-        return resolvedName to mime
+        return ShareFilenames.withMimeExtension(resolvedName, mime) to mime
     }
 }
