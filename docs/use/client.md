@@ -52,7 +52,7 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | Command | What it does |
 |---|---|
 | `tona app [--browser] [--no-open] [url] [options]` | open the local chat and notes app (`tona-app`) in a native OS WebView window by default, falling back to the browser when no graphical WebView runtime is available (`--browser` opens in the web browser; `--no-open` starts headless; `url` prints the sign-in link; [app/README.md](../../app/README.md)) |
-| `tona backup create\|verify\|restore [options]` | create, verify, or restore an encrypted or zip workspace backup (`tona-app backup`) |
+| `tona backup create\|verify\|restore [options]` | create, verify, or restore an encrypted or zip workspace backup (`tona-app backup`); restore refuses while tona-app runs, use Settings > Backup in the app |
 | `tona status [--json]` | server state, model, conversations, decode rate, memory |
 | `tona api [--show-key] [--json]` | OpenAI and Anthropic endpoints, active model, API key file, masked API key (`--show-key` reveals it), and agent quick-start |
 | `tona models get <model> [--yes] [--json]` | download one model (and its drafter) without a screen: shows size and license, asks (`--yes` skips the question; without a terminal and without `--yes` nothing is fetched, exit 4) |
