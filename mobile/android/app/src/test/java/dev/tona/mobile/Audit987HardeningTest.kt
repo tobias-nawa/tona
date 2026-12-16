@@ -160,6 +160,7 @@ class Audit987HardeningTest {
             assertNull("ON_RESUME must reload cleared session from disk", activity.currentSessionForTest)
 
             activity.triggerUnlockForTest()
+            // Negative check: a fixed pause is intended, nothing may happen. A slow runner only weakens it, never fails it.
             waitIdle(150L)
             assertTrue("Unlocking without an active session must not spool plaintext", activity.spooledItemsForTest.isEmpty())
             val spoolDir = File(app.cacheDir, OfflineWorkspaceStore.SHARE_SPOOL_DIR)
@@ -263,6 +264,7 @@ class Audit987HardeningTest {
             assertEquals("3", currentCalc()?.rev)
 
             vm.updateCalculatorExpression("calc-1", "100 * 1.19", recordHistory = false)
+            // Negative check: a fixed pause is intended, no PUT may be sent. A slow runner only weakens it.
             waitIdle(120L)
             assertTrue("Draft edits without recordHistory must not hit PUT canvas", putBodies.isEmpty())
 
@@ -375,7 +377,7 @@ class Audit987HardeningTest {
 
     // A fixed pause raced the first sync on slow CI runners: its follow-up requests arrived after the snapshot. Wait until
     // no request arrived for quietMs (bounded), so only a re-run of the connect callback can change the count afterwards.
-    private fun waitQuiet(counter: AtomicInteger, quietMs: Long = 400L, timeoutMs: Long = 10_000L) {
+    private fun waitQuiet(counter: AtomicInteger, quietMs: Long = 400L, timeoutMs: Long = 30_000L) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
         var last = counter.get()
         var quietSince = System.nanoTime()
@@ -402,9 +404,10 @@ class Audit987HardeningTest {
         ShadowLooper.idleMainLooper()
     }
 
-    private fun waitForCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
+    private fun waitForCondition(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
-        while (!predicate() && System.nanoTime() < deadline) {
+        while (!predicate()) {
+            if (System.nanoTime() > deadline) error("Condition not satisfied within $timeoutMs ms")
             ShadowLooper.idleMainLooper()
             Thread.sleep(10L)
         }

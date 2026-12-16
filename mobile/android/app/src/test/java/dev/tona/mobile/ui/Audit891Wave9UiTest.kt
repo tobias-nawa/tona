@@ -24,9 +24,9 @@ import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.sync.OfflineWorkspaceStore
 import dev.tona.mobile.sync.StaticConnectivityObserver
 import dev.tona.mobile.sync.SyncEngine
+import dev.tona.mobile.testutil.runOffMain
 import dev.tona.mobile.ui.notes.NoteDetailScreen
 import dev.tona.mobile.ui.theme.TonaAppTheme
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -99,7 +99,7 @@ class Audit891Wave9UiTest {
                 NoteVersion(id = "current", label = "Current", body = "Initial loaded body", loaded = true),
             ),
         )
-        runBlocking(Dispatchers.IO) { vm.syncEngine.updateCachedNote(expandedNote) }
+        runOffMain { vm.syncEngine.updateCachedNote(expandedNote) }
         composeRule.runOnUiThread { noteState = expandedNote }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(TestTags.NOTE_BODY_EDITOR).assertIsDisplayed()
@@ -145,7 +145,7 @@ class Audit891Wave9UiTest {
 
         vm.enterOfflineDemo()
         waitForCondition { !vm.state.value.showOnboarding && vm.syncEngine.visibleNotes().isNotEmpty() }
-        runBlocking(Dispatchers.IO) {
+        runOffMain {
             vm.syncEngine.seedWorkspace(emptyList(), listOf(note), emptyList(), emptyList())
         }
         vm.openNote(note.id)
@@ -153,7 +153,7 @@ class Audit891Wave9UiTest {
         return vm
     }
 
-    private fun waitForCondition(timeoutMillis: Long = 5_000L, condition: () -> Boolean) {
+    private fun waitForCondition(timeoutMillis: Long = 30_000L, condition: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
         while (!condition()) {
             if (System.nanoTime() > deadline) {

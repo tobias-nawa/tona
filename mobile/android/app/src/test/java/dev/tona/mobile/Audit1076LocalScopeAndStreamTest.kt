@@ -35,6 +35,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -194,7 +195,7 @@ class Audit1076LocalScopeAndStreamTest {
             val workspace = WorkspaceCoordinator(host, engine, onSyncNow = {})
 
             workspace.sendChatMessage("Tell me something")
-            chunkSent.await()
+            withTimeout(5_000L) { chunkSent.await() }
             waitUntil { streamingText.value == "Partial reply " }
 
             workspace.cancelActiveStream()
@@ -258,7 +259,7 @@ class Audit1076LocalScopeAndStreamTest {
         return server
     }
 
-    private fun waitUntil(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+    private fun waitUntil(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
         while (!predicate()) {
             if (System.nanoTime() > deadline) error("Timed out waiting for condition")

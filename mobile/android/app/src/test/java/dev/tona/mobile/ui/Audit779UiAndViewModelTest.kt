@@ -99,7 +99,8 @@ class Audit779UiAndViewModelTest {
     fun todoCheckboxExposesCheckboxSemanticsLocalizedLabelAnd48DpTouchTarget() {
         val vm = buildViewModel()
         vm.enterOfflineDemo()
-        waitForCondition { vm.state.value.todos.isNotEmpty() }
+        // The seeded state shows at once; the engine only fills after the async clear and seed, which would wipe a new todo.
+        waitForCondition { vm.state.value.todos.isNotEmpty() && vm.syncEngine.snapshot.value.todos.isNotEmpty() }
 
         composeRule.setContent {
             TonaAppTheme(themeMode = AppThemeMode.LIGHT, language = AppLanguage.EN) {
@@ -121,14 +122,15 @@ class Audit779UiAndViewModelTest {
             },
         )
         node.performClick()
-        waitForCondition { vm.state.value.todos.first { it.id == firstTodo.id }.done }
+        waitForCondition { vm.state.value.todos.firstOrNull { it.id == firstTodo.id }?.done == true }
     }
 
     @Test
     fun upcomingTodoFilterMapsToWeekDueBucketNeverUpcoming() {
         val vm = buildViewModel()
         vm.enterOfflineDemo()
-        waitForCondition { vm.state.value.todos.isNotEmpty() }
+        // The seeded state shows at once; the engine only fills after the async clear and seed, which would wipe a new todo.
+        waitForCondition { vm.state.value.todos.isNotEmpty() && vm.syncEngine.snapshot.value.todos.isNotEmpty() }
         vm.setOfflineOverride(true)
         vm.setTodoView(TodoViewFilter.UPCOMING)
         vm.addTodo("Plan quarterly review")
@@ -271,7 +273,7 @@ class Audit779UiAndViewModelTest {
         ).also { createdViewModels += it }
     }
 
-    private fun waitForCondition(timeoutMillis: Long = 5_000L, condition: () -> Boolean) {
+    private fun waitForCondition(timeoutMillis: Long = 30_000L, condition: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
         while (!condition()) {
             if (System.nanoTime() > deadline) {

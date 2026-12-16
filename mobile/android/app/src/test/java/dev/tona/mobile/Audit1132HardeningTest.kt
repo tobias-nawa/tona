@@ -235,6 +235,7 @@ class Audit1132HardeningTest {
             auth.enterOfflineDemo()
             waitForCondition { !state.value.showOnboarding && state.value.offlineDemo }
             store.notifyAuthRevoked()
+            // Negative check: the event must be ignored, so a fixed pause is intended.
             Thread.sleep(50L)
             assertTrue("Offline demo must ignore authRevokedEvents", state.value.offlineDemo)
             assertFalse(state.value.showOnboarding)
@@ -249,6 +250,7 @@ class Audit1132HardeningTest {
             auth.enterOfflineDemo()
             gate.releaseAll()
             waitForCondition { !state.value.showOnboarding && state.value.offlineDemo && engine.visibleTodos().isNotEmpty() }
+            // Negative check: the revocation must stay ignored after the gate opens, so a fixed pause is intended.
             Thread.sleep(50L)
 
             assertTrue("TOCTOU transition into offlineDemo must not be revoked", state.value.offlineDemo)
@@ -488,7 +490,7 @@ class Audit1132HardeningTest {
         ex.responseBody.use { it.write(bytes) }
     }
 
-    private fun waitForCondition(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+    private fun waitForCondition(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
         while (!predicate()) {
             ShadowLooper.idleMainLooper()

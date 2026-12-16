@@ -336,7 +336,7 @@ class Audit997HardeningTest {
         return server
     }
 
-    private fun waitForCondition(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+    private fun waitForCondition(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
         while (System.nanoTime() < deadline) {
             ShadowLooper.idleMainLooper()

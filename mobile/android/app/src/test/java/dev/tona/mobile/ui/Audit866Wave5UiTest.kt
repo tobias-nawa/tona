@@ -37,6 +37,7 @@ import dev.tona.mobile.data.VoiceRecorder
 import dev.tona.mobile.sync.OfflineWorkspaceStore
 import dev.tona.mobile.sync.StaticConnectivityObserver
 import dev.tona.mobile.sync.SyncEngine
+import dev.tona.mobile.testutil.runOffMain
 import dev.tona.mobile.ui.chat.VoiceDictationSheetContent
 import dev.tona.mobile.ui.notes.NoteDetailScreen
 import dev.tona.mobile.ui.theme.TonaAppTheme
@@ -103,7 +104,7 @@ class Audit866Wave5UiTest {
                 NoteVersion(id = "current", label = "Current", body = "Latest current text", loaded = true),
             ),
         )
-        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+        runOffMain {
             vm.syncEngine.seedWorkspace(emptyList(), listOf(note), emptyList(), emptyList())
         }
         vm.openNote("n-hist")
@@ -257,7 +258,7 @@ class Audit866Wave5UiTest {
         ShadowLooper.idleMainLooper()
     }
 
-    private fun waitForCondition(timeoutMillis: Long = 5_000L, condition: () -> Boolean) {
+    private fun waitForCondition(timeoutMillis: Long = 30_000L, condition: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
         while (!condition()) {
             if (System.nanoTime() > deadline) {

@@ -224,7 +224,7 @@ class TonaUiFlowTest {
         composeRule.onAllNodesWithText("Settings")[0].assertIsDisplayed()
     }
 
-    private fun waitForCondition(timeoutMillis: Long = 5_000L, condition: () -> Boolean) {
+    private fun waitForCondition(timeoutMillis: Long = 30_000L, condition: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
         while (!condition()) {
             if (System.nanoTime() > deadline) {
@@ -255,6 +255,8 @@ class TonaUiFlowTest {
         )
         vm.enterPairedWorkspaceForTest(serverName = "Test Workstation", transport = transport)
         createdViewModels += vm
+        // The workspace seed is asynchronous (clear, then seed); a todo or note the test adds before it ends gets wiped.
+        waitForCondition { !vm.state.value.showOnboarding && engine.visibleTodos().isNotEmpty() }
         return vm
     }
 

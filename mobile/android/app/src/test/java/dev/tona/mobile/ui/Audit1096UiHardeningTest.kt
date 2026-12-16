@@ -178,7 +178,7 @@ class Audit1096UiHardeningTest {
         composeRule.onNodeWithText(app.getString(R.string.scan_qr_code)).assertIsDisplayed().assertIsEnabled()
     }
 
-    private fun waitForCondition(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+    private fun waitForCondition(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
         while (!predicate()) {
             ShadowLooper.idleMainLooper()

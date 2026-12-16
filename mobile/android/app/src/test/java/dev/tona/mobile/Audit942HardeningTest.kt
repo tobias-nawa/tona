@@ -28,6 +28,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -189,12 +191,13 @@ class Audit942HardeningTest {
         engine.attachTransport(blockingTransport)
 
         val syncDeferred = async(Dispatchers.Default) { engine.syncNow() }
-        pullStarted.await()
+        // runTest skips virtual time; bound the wait on a real-time dispatcher.
+        withContext(Dispatchers.Default) { withTimeout(5_000L) { pullStarted.await() } }
 
         engine.attachTransport(null)
         engine.clearLocalWorkspace()
         allowPullReturn.complete(Unit)
-        syncDeferred.await()
+        withContext(Dispatchers.Default) { withTimeout(5_000L) { syncDeferred.await() } }
 
         assertTrue("In-memory snapshot must stay empty after clear", engine.snapshot.value.todos.isEmpty())
         assertEquals(0L, engine.snapshot.value.syncCursor)

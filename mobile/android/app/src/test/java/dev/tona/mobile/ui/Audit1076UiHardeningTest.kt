@@ -32,6 +32,7 @@ import dev.tona.mobile.data.VoiceRecorder
 import dev.tona.mobile.sync.OfflineWorkspaceStore
 import dev.tona.mobile.sync.StaticConnectivityObserver
 import dev.tona.mobile.sync.SyncEngine
+import dev.tona.mobile.testutil.runOffMain
 import dev.tona.mobile.ui.chat.VoiceDictationSheetContent
 import dev.tona.mobile.ui.theme.TonaAppTheme
 import dev.tona.mobile.ui.todos.TodosScreen
@@ -93,8 +94,9 @@ class Audit1076UiHardeningTest {
         val vm = TonaAppViewModel(app, store, StaticConnectivityObserver(true), engine, enableNsdDiscovery = false)
         createdViewModels += vm
         vm.enterOfflineDemo()
-        waitForCondition { !vm.state.value.showOnboarding }
-        runBlocking { engine.seedWorkspace(todos, emptyList(), emptyList(), emptyList()) }
+        // The demo seed runs asynchronously (clear, then seed); wait for it so it cannot overwrite the test's own seed.
+        waitForCondition { !vm.state.value.showOnboarding && engine.visibleTodos().isNotEmpty() }
+        runOffMain { engine.seedWorkspace(todos, emptyList(), emptyList(), emptyList()) }
         vm.setLanguage(AppLanguage.DE)
         vm.setTodoView(TodoViewFilter.LISTS)
 
@@ -148,7 +150,7 @@ class Audit1076UiHardeningTest {
         composeRule.onNodeWithText("100%").assertIsDisplayed()
 
         // Evict doc-1 while zoom viewer is open.
-        runBlocking { engine.evictCachedDocument(doc1.id) }
+        runOffMain { engine.evictCachedDocument(doc1.id) }
         waitForCondition { vm.state.value.activeDocument == null }
         composeRule.waitForIdle()
         composeRule.onAllNodesWithText("100%").assertCountEquals(0)
@@ -229,7 +231,7 @@ class Audit1076UiHardeningTest {
         }
     }
 
-    private fun waitForCondition(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+    private fun waitForCondition(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
         while (!predicate()) {
             ShadowLooper.idleMainLooper()

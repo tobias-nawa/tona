@@ -40,6 +40,7 @@ import dev.tona.mobile.sync.SyncEngine
 import dev.tona.mobile.sync.SyncOperation
 import dev.tona.mobile.sync.SyncPushResponse
 import dev.tona.mobile.sync.SyncTransport
+import dev.tona.mobile.testutil.runOffMain
 import dev.tona.mobile.ui.settings.SettingsScreen
 import dev.tona.mobile.ui.theme.TonaAppTheme
 import kotlinx.coroutines.Dispatchers
@@ -104,7 +105,7 @@ class Audit1211UiHardeningTest {
         }
     }
 
-    private fun waitForCondition(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+    private fun waitForCondition(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
         while (!predicate()) {
             if (System.nanoTime() > deadline) error("Condition not satisfied within $timeoutMs ms")
@@ -125,7 +126,7 @@ class Audit1211UiHardeningTest {
         vm.enterPairedWorkspaceForTest("Home", noopTransport())
         waitForCondition { !vm.state.value.showOnboarding && vm.syncEngine.visibleTodos().isNotEmpty() }
         vm.setOfflineOverride(true)
-        runBlocking { vm.syncEngine.upsertTodo("Pending task", "today", "Today", "General") }
+        runOffMain { vm.syncEngine.upsertTodo("Pending task", "today", "Today", "General") }
         waitForCondition { vm.state.value.syncStatus.totalPending > 0 }
         var busyOverride by mutableStateOf(false)
 

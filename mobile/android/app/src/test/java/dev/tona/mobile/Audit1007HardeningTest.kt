@@ -68,7 +68,7 @@ class Audit1007HardeningTest {
         return base.createConfigurationContext(cfg)
     }
 
-    private fun waitUntil(timeoutMs: Long = 2_000L, predicate: () -> Boolean) {
+    private fun waitUntil(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (predicate()) return

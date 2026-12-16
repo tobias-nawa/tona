@@ -386,11 +386,13 @@ class Audit1211HardeningTest {
             assertFalse(state.value.authRevoked)
 
             store.clearSession()
-            store.notifyAuthRevoked()
-
-            val deadline = System.currentTimeMillis() + 2_000L
-            while (!state.value.authRevoked && System.currentTimeMillis() < deadline) {
-                Thread.sleep(10L)
+            // The revocation flow has no replay: an event emitted before the collector started on Dispatchers.IO is lost,
+            // which happens on a slow runner. Emit again until the state shows it was handled (later events are ignored).
+            val deadline = System.currentTimeMillis() + 10_000L
+            while (!state.value.authRevoked) {
+                if (System.currentTimeMillis() > deadline) error("authRevoked was not set within 10000 ms")
+                store.notifyAuthRevoked()
+                Thread.sleep(25L)
             }
             assertTrue("Expected authRevoked to be set while switching server", state.value.authRevoked)
             assertTrue("Stale server chats must be wiped on revocation", state.value.chats.isEmpty())

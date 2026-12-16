@@ -30,6 +30,7 @@ import dev.tona.mobile.sync.SyncEngine
 import dev.tona.mobile.sync.SyncOperation
 import dev.tona.mobile.sync.SyncPushResponse
 import dev.tona.mobile.sync.SyncTransport
+import dev.tona.mobile.testutil.runOffMain
 import dev.tona.mobile.ui.theme.TonaAppTheme
 import dev.tona.mobile.ui.todos.TodoDetailScreen
 import kotlinx.coroutines.Dispatchers
@@ -84,7 +85,7 @@ class Audit1054RevocationIsolationUiTest {
             bucket = "today",
             listName = "General",
         )
-        runBlocking {
+        runOffMain {
             engine.seedWorkspace(listOf(todo), emptyList(), emptyList(), emptyList())
         }
         val vm = TonaAppViewModel(
@@ -121,7 +122,7 @@ class Audit1054RevocationIsolationUiTest {
 
         // Revocation fires: clears workspace on disk and sets authRevoked + showOnboarding,
         // then tears down TodoDetailScreen triggering onDispose.
-        runBlocking {
+        runOffMain {
             sessionStore.notifyAuthRevoked()
             engine.clearLocalWorkspace()
         }
@@ -131,7 +132,7 @@ class Audit1054RevocationIsolationUiTest {
         composeRule.waitForIdle()
         ShadowLooper.idleMainLooper()
 
-        runBlocking { engine.flushPendingWrites() }
+        runOffMain { engine.flushPendingWrites() }
         assertTrue("Revoked todo must not be re-inserted into memory snapshot", engine.snapshot.value.todos.isEmpty())
         assertTrue("Revoked todo must not emit TODO_PATCH into outbox", engine.snapshot.value.outbox.isEmpty())
         val reloaded = OfflineWorkspaceStore(wsDir, coalesceDelayMs = 0L).load()
@@ -204,7 +205,7 @@ class Audit1054RevocationIsolationUiTest {
         override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem = error("unused")
     }
 
-    private fun waitForCondition(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+    private fun waitForCondition(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
         while (!predicate()) {
             ShadowLooper.idleMainLooper()

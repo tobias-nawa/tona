@@ -479,9 +479,10 @@ class AuditA31HardeningTest {
         }
     }
 
-    private fun waitUntil(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
+    private fun waitUntil(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline && !predicate()) {
+        while (!predicate()) {
+            if (System.currentTimeMillis() > deadline) error("Condition not satisfied within $timeoutMs ms")
             Thread.sleep(10L)
         }
     }

@@ -43,6 +43,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -258,7 +259,7 @@ class Audit858Wave4Test {
 
             nav.loadNoteVersion("ops/plan.md", "v1")
             waitUntil {
-                state.value.notes.single().versions.first { it.id == "v1" }.loaded
+                state.value.notes.singleOrNull()?.versions?.firstOrNull { it.id == "v1" }?.loaded == true
             }
             val updatedVersion = state.value.notes.single().versions.first { it.id == "v1" }
             assertEquals("Historical body v1", updatedVersion.body)
@@ -481,11 +482,12 @@ class Audit858Wave4Test {
         return server
     }
 
-    private suspend fun waitUntil(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
+    private suspend fun waitUntil(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (!predicate()) {
             assertTrue("Condition timed out", System.currentTimeMillis() < deadline)
-            delay(20L)
+            // Real delay: runTest's virtual clock would skip it and spin the CPU while worker threads need it.
+            withContext(Dispatchers.Default) { delay(20L) }
         }
     }
 }

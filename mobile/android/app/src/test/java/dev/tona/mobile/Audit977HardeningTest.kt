@@ -260,9 +260,10 @@ class Audit977HardeningTest {
         assertEquals("Selecting localized Allgemein must map to canonical General", "General", chosenCanonical)
     }
 
-    private fun waitForCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
+    private fun waitForCondition(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
-        while (!predicate() && System.nanoTime() < deadline) {
+        while (!predicate()) {
+            if (System.nanoTime() > deadline) error("Condition not satisfied within $timeoutMs ms")
             ShadowLooper.idleMainLooper()
             Thread.sleep(10L)
         }

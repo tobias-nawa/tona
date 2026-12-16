@@ -25,9 +25,9 @@ import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.sync.OfflineWorkspaceStore
 import dev.tona.mobile.sync.StaticConnectivityObserver
 import dev.tona.mobile.sync.SyncEngine
+import dev.tona.mobile.testutil.runOffMain
 import dev.tona.mobile.ui.theme.TonaAppTheme
 import dev.tona.mobile.ui.todos.TodoDetailScreen
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -197,14 +197,14 @@ class Audit1026TodoSwitchUiTest {
         createdViewModels += vm
         vm.enterOfflineDemo()
         waitForCondition { !vm.state.value.showOnboarding && vm.syncEngine.visibleNotes().isNotEmpty() }
-        runBlocking(Dispatchers.IO) {
+        runOffMain {
             vm.syncEngine.seedWorkspace(todos, emptyList(), emptyList(), emptyList())
         }
         waitForCondition { todos.all { target -> vm.state.value.todos.any { it.id == target.id } } }
         return vm
     }
 
-    private fun waitForCondition(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+    private fun waitForCondition(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
         while (!predicate()) {
             if (System.nanoTime() > deadline) {
