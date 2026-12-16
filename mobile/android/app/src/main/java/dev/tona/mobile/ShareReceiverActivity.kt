@@ -23,6 +23,8 @@ import dev.tona.mobile.data.PendingShareItem
 import dev.tona.mobile.data.SessionBootstrap
 import dev.tona.mobile.data.ShareBatchResult
 import dev.tona.mobile.data.ShareBatchUploader
+import dev.tona.mobile.data.ShareExtraction
+import dev.tona.mobile.data.ShareSkipSummary
 import dev.tona.mobile.data.ShareSpoolViewModel
 import dev.tona.mobile.data.StoredSession
 import dev.tona.mobile.data.TonaClient
@@ -50,6 +52,7 @@ class ShareReceiverActivity : AppCompatActivity() {
     private val loadingItemsState = mutableStateOf(false)
     private val itemsState = mutableStateOf<List<PendingShareItem>>(emptyList())
     private val completedState = mutableStateOf(false)
+    private val skippedState = mutableStateOf(ShareSkipSummary.NONE)
     private var biometricEnabled = false
     private var extractJob: Job? = null
     private val clearInFlight = AtomicInteger(0)
@@ -143,6 +146,7 @@ class ShareReceiverActivity : AppCompatActivity() {
                         items = itemsState.value,
                         session = currentBootstrap.session,
                         completed = completedState.value,
+                        skipped = skippedState.value,
                     ),
                     callbacks = ShareUploadCallbacks(
                         onUploadBatch = { activeSession, batch, onRevoked ->
@@ -213,6 +217,7 @@ class ShareReceiverActivity : AppCompatActivity() {
         if (finishIfCompleted()) return
         if (spoolViewModel.extracted) {
             itemsState.value = spoolViewModel.items
+            skippedState.value = spoolViewModel.skipped
             loadingItemsState.value = false
             return
         }
@@ -227,20 +232,21 @@ class ShareReceiverActivity : AppCompatActivity() {
                         beforeExtractForTest?.invoke()
                         coroutineContext.ensureActive()
                         extractCountForTest.incrementAndGet()
-                        ShareIntentExtractor.extractSharedItems(
+                        ShareIntentExtractor.extractShare(
                             this@ShareReceiverActivity,
                             spoolViewModel,
                             intent,
                             isActive = { coroutineContext.isActive },
                         )
                     }
-                }.getOrElse { emptyList() }
+                }.getOrElse { ShareExtraction(emptyList()) }
                 if (!unlockedState.value || bootstrapState.value?.session == null) {
                     clearSpooledState()
                     return@launch
                 }
-                spoolViewModel.setExtractedItems(extracted)
-                itemsState.value = extracted
+                spoolViewModel.setExtractedItems(extracted.items, extracted.skipped)
+                itemsState.value = extracted.items
+                skippedState.value = extracted.skipped
                 loadingItemsState.value = false
             } finally {
                 if (extractJob === coroutineContext[Job]) {
@@ -301,6 +307,7 @@ class ShareReceiverActivity : AppCompatActivity() {
                 activeExtract.cancel()
             }
             itemsState.value = emptyList()
+            skippedState.value = ShareSkipSummary.NONE
             loadingItemsState.value = false
             completedState.value = false
             val spool = spoolViewModel
@@ -411,7 +418,7 @@ class ShareReceiverActivity : AppCompatActivity() {
             ShareBatchUploader.uploadWithOfflineFallback(
                 items = items,
                 uploadItem = { item ->
-                    val uploaded = client.uploadDocumentFile(item.filename, item.spooledFile)
+                    val uploaded = client.uploadDocumentFileKeyed(item.filename, item.spooledFile, item.idempotencyKey)
                     notifySettled(item)
                     if (uploaded != null && graph.sessionStore.matchesSession(session.baseUrl, client.lastKnownDeviceId())) {
                         graph.syncEngine.updateCachedDocument(uploaded, expectedGeneration = syncGen)

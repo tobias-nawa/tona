@@ -82,6 +82,23 @@ internal fun buildHardenedHttpClient(
     return builder.build()
 }
 
+// The server reads an upload body for up to 5 minutes (app/internal/server/documents.go, audio.go) and ingests it
+// inside the request, so a 60 s read timeout cut slow OCR uploads and made clients retry. The extra 30 s lets the
+// server answer with its own deadline error first.
+internal const val UPLOAD_READ_TIMEOUT_MS = 5 * 60_000L + 30_000L
+
+internal fun buildUploadHttpClient(baseClient: OkHttpClient, timeoutMs: Long = UPLOAD_READ_TIMEOUT_MS): OkHttpClient =
+    baseClient.newBuilder()
+        .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+        .writeTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+        .build()
+
+internal const val IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
+
+/** Same key with different bytes; retrying can never succeed. */
+internal val TonaApiException.isIdempotencyConflict: Boolean
+    get() = code == 409 && errorCode == "idempotency_conflict"
+
 internal fun buildSignOutHttpClient(baseClient: OkHttpClient, timeoutMs: Long): OkHttpClient =
     baseClient.newBuilder()
         .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)

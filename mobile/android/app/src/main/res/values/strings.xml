@@ -222,6 +222,9 @@
     <string name="share_loading_items">Preparing shared files…</string>
     <string name="share_no_supported_files">No supported files could be read from this share.</string>
     <string name="share_pair_first">Open tona first to pair with your local host.</string>
+    <string name="share_skipped_count_cap">%1$d files skipped: a share can hold at most %2$d files.</string>
+    <string name="share_skipped_size_cap">%1$d files skipped: too large to upload from the share sheet.</string>
+    <string name="share_skipped_unreadable">%1$d files skipped: could not be read.</string>
     <string name="share_upload_failed">Upload failed.</string>
 
     <string name="back">Back</string>

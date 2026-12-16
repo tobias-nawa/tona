@@ -9,6 +9,7 @@ import dev.tona.mobile.data.DocumentItem
 import dev.tona.mobile.data.NoteItem
 import dev.tona.mobile.data.TodoItem
 import dev.tona.mobile.data.TonaApiException
+import dev.tona.mobile.data.isIdempotencyConflict
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -164,23 +165,27 @@ class SyncEngine(
 
     suspend fun queueUpload(
         filename: String, mimeType: String, bytes: ByteArray, suggestedFolder: String = "Inbox", expectedGeneration: Long? = null,
-    ): PendingUpload? = queueUploadWithWriter(filename, mimeType, suggestedFolder, expectedGeneration) { id ->
+        idempotencyKey: String? = null,
+    ): PendingUpload? = queueUploadWithWriter(filename, mimeType, suggestedFolder, expectedGeneration, idempotencyKey) { id ->
         bytes.size.toLong() to store.saveUploadBlob(id, bytes)
     }
 
     suspend fun queueUploadFile(
         filename: String, mimeType: String, sourceFile: File, suggestedFolder: String = "Inbox", expectedGeneration: Long? = null,
-    ): PendingUpload? = queueUploadWithWriter(filename, mimeType, suggestedFolder, expectedGeneration) { id ->
+        idempotencyKey: String? = null,
+    ): PendingUpload? = queueUploadWithWriter(filename, mimeType, suggestedFolder, expectedGeneration, idempotencyKey) { id ->
         sourceFile.length() to store.saveUploadBlobFromFile(id, sourceFile)
     }
 
     private suspend fun queueUploadWithWriter(
         filename: String, mimeType: String, suggestedFolder: String, expectedGeneration: Long?,
+        idempotencyKey: String?,
         writeBlob: (String) -> Pair<Long, String>,
     ): PendingUpload? {
         if (expectedGeneration != null && expectedGeneration != transportGeneration.get()) return null
         val now = clockMs()
-        val id = UuidV7.generate(now)
+        // An attempt that already ran direct keeps its key, so the server dedupes the queued retry.
+        val id = idempotencyKey ?: UuidV7.generate(now)
         val (sizeBytes, rel) = withContext(ioDispatcher) { writeBlob(id) }
         val upload = PendingUpload(id, filename, mimeType, rel, sizeBytes, suggestedFolder, now)
         val committed = try {
@@ -339,7 +344,7 @@ class SyncEngine(
                 continue
             }
             try {
-                val uploaded = activeTransport.uploadDocumentFile(item.filename, file)
+                val uploaded = activeTransport.uploadDocumentFileKeyed(item.filename, file, item.id)
                 val committed = mutateForSync(gen) { cur ->
                     val nextDocs = uploaded?.let {
                         val cached = CachedDocument.fromDocumentItem(it)
@@ -352,7 +357,7 @@ class SyncEngine(
                 throw err
             } catch (err: TonaApiException) {
                 if (!isCurrentGeneration(gen)) return null
-                if (err.code in PERMANENT_UPLOAD_ERROR_CODES) {
+                if (err.code in PERMANENT_UPLOAD_ERROR_CODES || err.isIdempotencyConflict) {
                     quarantineUpload(item, err.message.orEmpty().ifBlank { "HTTP ${err.code}" }, gen)
                 } else if (firstTransient == null) {
                     firstTransient = err

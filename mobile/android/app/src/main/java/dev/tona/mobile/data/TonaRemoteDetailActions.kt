@@ -6,6 +6,7 @@ package dev.tona.mobile.data
 import dev.tona.mobile.R
 import dev.tona.mobile.sync.PendingUpload
 import dev.tona.mobile.sync.SyncEngine
+import dev.tona.mobile.sync.UuidV7
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -226,16 +227,20 @@ internal object TonaRemoteDetailActions {
         mimeType: String,
         bytes: ByteArray,
         queuedBanner: String,
-    ) = uploadOrQueueDocumentWith(
-        activeClient = activeClient,
-        syncEngine = syncEngine,
-        state = state,
-        queuedBanner = queuedBanner,
-        upload = { activeClient.uploadDocument(filename, bytes) },
-        queue = { syncGen ->
-            syncEngine.queueUpload(filename, mimeType, bytes, suggestedFolder = "Inbox", expectedGeneration = syncGen)
-        },
-    )
+    ) {
+        // One key per user action: the direct attempt and any queued retry send the same value.
+        val key = UuidV7.generate()
+        uploadOrQueueDocumentWith(
+            activeClient = activeClient,
+            syncEngine = syncEngine,
+            state = state,
+            queuedBanner = queuedBanner,
+            upload = { activeClient.uploadDocumentKeyed(filename, bytes, key) },
+            queue = { syncGen ->
+                syncEngine.queueUpload(filename, mimeType, bytes, suggestedFolder = "Inbox", expectedGeneration = syncGen, idempotencyKey = key)
+            },
+        )
+    }
 
     suspend fun uploadOrQueueDocumentFile(
         activeClient: TonaClient,
@@ -245,16 +250,20 @@ internal object TonaRemoteDetailActions {
         mimeType: String,
         file: File,
         queuedBanner: String,
-    ) = uploadOrQueueDocumentWith(
-        activeClient = activeClient,
-        syncEngine = syncEngine,
-        state = state,
-        queuedBanner = queuedBanner,
-        upload = { activeClient.uploadDocumentFile(filename, file) },
-        queue = { syncGen ->
-            syncEngine.queueUploadFile(filename, mimeType, file, suggestedFolder = "Inbox", expectedGeneration = syncGen)
-        },
-    )
+    ) {
+        // One key per user action: the direct attempt and any queued retry send the same value.
+        val key = UuidV7.generate()
+        uploadOrQueueDocumentWith(
+            activeClient = activeClient,
+            syncEngine = syncEngine,
+            state = state,
+            queuedBanner = queuedBanner,
+            upload = { activeClient.uploadDocumentFileKeyed(filename, file, key) },
+            queue = { syncGen ->
+                syncEngine.queueUploadFile(filename, mimeType, file, suggestedFolder = "Inbox", expectedGeneration = syncGen, idempotencyKey = key)
+            },
+        )
+    }
 
     private suspend fun uploadOrQueueDocumentWith(
         activeClient: TonaClient,
