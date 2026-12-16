@@ -4,7 +4,9 @@
 package dev.tona.mobile.data
 
 import androidx.compose.runtime.Immutable
+import dev.tona.mobile.sync.UuidV7
 import java.io.File
+import java.util.Locale
 
 enum class MainTab {
     CHAT,
@@ -33,7 +35,7 @@ enum class AppLanguage(val tag: String) {
 
     companion object {
         fun fromTag(value: String?): AppLanguage =
-            if (value?.lowercase()?.startsWith("de") == true) DE else EN
+            if (value?.lowercase(Locale.ROOT)?.startsWith("de") == true) DE else EN
     }
 }
 
@@ -60,7 +62,9 @@ data class DiscoveredServer(
 ) {
     private val formattedHost: String
         get() {
-            val clean = host.trim().trim('[', ']').substringBefore('%')
+            val trimmed = host.trim().trim('[', ']')
+            val beforeZone = trimmed.substringBefore('%')
+            val clean = if (':' in beforeZone) beforeZone else trimmed
             return if (':' in clean) "[$clean]" else clean
         }
 
@@ -268,4 +272,6 @@ data class PendingShareItem(
     val sizeBytes: Long,
     val spooledFile: File,
     val suggestedFolder: String = "Inbox",
+    /** Generated once per shared item; reused by the direct upload and the offline queue so retries dedupe. */
+    val idempotencyKey: String = UuidV7.generate(),
 )

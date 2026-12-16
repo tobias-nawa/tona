@@ -49,7 +49,9 @@ extension TonaHTTPClient {
         let text = String(data: data, encoding: .utf8) ?? ""
         var parser = SSEParser()
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            if let frame = parser.feedLine(String(line)), let event = parser.decodeChatEvent(from: frame) {
+            let frame = parser.feedLine(String(line))
+            try Self.ensureFrameWithinLimit(parser)
+            if let frame, let event = parser.decodeChatEvent(from: frame) {
                 continuation.yield(event)
             }
         }
@@ -65,25 +67,21 @@ extension TonaHTTPClient {
         continuation: AsyncThrowingStream<ChatStreamEvent, Error>.Continuation
     ) async throws {
         var parser = SSEParser()
-        var lineBuffer: [UInt8] = []
+        var accumulator = SSELineAccumulator()
         // Iterate raw bytes rather than AsyncBytes.lines because Darwin's AsyncLineSequence
         // skips empty lines, preventing SSEParser from flushing frames on blank line separators.
         for try await byte in bytes {
-            if byte == 0x0A {
-                if lineBuffer.last == 0x0D { lineBuffer.removeLast() }
-                let line = String(decoding: lineBuffer, as: UTF8.self)
-                lineBuffer.removeAll(keepingCapacity: true)
-                if let frame = parser.feedLine(line), let event = parser.decodeChatEvent(from: frame) {
-                    continuation.yield(event)
-                }
-            } else {
-                lineBuffer.append(byte)
+            guard let line = try accumulator.append(byte) else { continue }
+            let frame = parser.feedLine(line)
+            try Self.ensureFrameWithinLimit(parser)
+            if let frame, let event = parser.decodeChatEvent(from: frame) {
+                continuation.yield(event)
             }
         }
-        if !lineBuffer.isEmpty {
-            if lineBuffer.last == 0x0D { lineBuffer.removeLast() }
-            let tail = String(decoding: lineBuffer, as: UTF8.self)
-            if let frame = parser.feedLine(tail), let event = parser.decodeChatEvent(from: frame) {
+        if let tail = accumulator.takeRemainder() {
+            let frame = parser.feedLine(tail)
+            try Self.ensureFrameWithinLimit(parser)
+            if let frame, let event = parser.decodeChatEvent(from: frame) {
                 continuation.yield(event)
             }
         }
@@ -159,6 +157,10 @@ extension TonaHTTPClient {
         try await Self.collectBoundedBytes(from: bytes, limit: limit)
     }
     #endif
+
+    internal static func ensureFrameWithinLimit(_ parser: SSEParser) throws {
+        if parser.overflowed { throw SSELineAccumulator.overflowError() }
+    }
 
     internal static func ensureEventStreamContentType(http: HTTPURLResponse) throws {
         guard TonaAPIError.isEventStreamContentType(in: http) else {

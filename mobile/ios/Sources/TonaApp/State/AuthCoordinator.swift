@@ -28,6 +28,7 @@ public final class AuthCoordinator: ObservableObject {
     @Published public var isRevokingAll: Bool = false
     @Published public var revokeAllError: String?
     @Published public var pendingPairingRequest: PendingPairingRequest?
+    @Published public var pendingLossPairing: PendingLossPairing?
 
     public private(set) var client: TonaClientProtocol
     public let lockManager: BiometricLockManager
@@ -147,6 +148,7 @@ public final class AuthCoordinator: ObservableObject {
     }
 
     public func enterOfflineDemo(offlineStore: OfflineWorkspaceStore) async -> OfflineDemoClient {
+        await PairingPolicy.revokeSupersededSession(outgoingClient: isDemoMode ? nil : client)
         await PairingPolicy.clearSessionAndWorkspace(
             sessionStore: sessionStore,
             offlineStore: offlineStore
@@ -205,6 +207,33 @@ public final class AuthCoordinator: ObservableObject {
         pendingPairingRequest = nil
     }
 
+    /// Holds a pairing that would discard unsynced work until the user confirms it (QR, manual entry,
+    /// and deep link all go through here). Returns true when the pairing was held back.
+    public func stagePairingIfLossy(
+        rawURL: String,
+        serverName: String?,
+        offlineStore: OfflineWorkspaceStore
+    ) async -> Bool {
+        guard let parsed = try? PairingURLParser.parse(rawURL) else { return false }
+        // A reset or another pairing during the awaits would make the pending count stale.
+        let startGeneration = await offlineStore.storeGeneration
+        let pending = await offlineStore.pendingCount()
+        let endGeneration = await offlineStore.storeGeneration
+        guard endGeneration == startGeneration else { return false }
+        let previous = (client as? TonaHTTPClient)?.currentSession.baseURL ?? sessionStore.load()?.baseURL
+        guard PairingPolicy.requiresPendingLossConfirmation(
+            wasDemoMode: isDemoMode,
+            previousBaseURL: previous,
+            newBaseURL: parsed.baseURL,
+            pendingCount: pending
+        ) else { return false }
+        let host = PendingPairingRequest(rawURL: rawURL, parsed: parsed).targetHost
+        pendingLossPairing = PendingLossPairing(
+            rawURL: rawURL, serverName: serverName, host: host, pendingCount: pending
+        )
+        return true
+    }
+
     public func biometricUnlockLabel(translate: @MainActor (String) -> String) -> String {
         switch lockManager.biometryDisplayType() {
         case .faceID: return translate("lock.unlock")
@@ -246,6 +275,7 @@ public final class AuthCoordinator: ObservableObject {
         }
 
         let wasDemoMode = isDemoMode
+        let outgoingClient = client
         let previousBaseURL = (client as? TonaHTTPClient)?.currentSession.baseURL ?? sessionStore.load()?.baseURL
         var didRunBeforeCommit = false
 
@@ -268,6 +298,11 @@ public final class AuthCoordinator: ObservableObject {
                 didRunBeforeCommit = true
                 await beforeCommit()
             }
+            if let shouldCommit, !shouldCommit() {
+                return nil
+            }
+            // Revoke the outgoing device token on its own host before the stored session is replaced.
+            await PairingPolicy.revokeSupersededSession(outgoingClient: wasDemoMode ? nil : outgoingClient)
             if let shouldCommit, !shouldCommit() {
                 return nil
             }

@@ -4,15 +4,25 @@
 import Foundation
 
 extension PairingURLParser {
-    /// Returns true only for loopback, private LAN, Tailscale CGNAT, or local mDNS/LAN hosts
+    /// Returns true only for loopback, private LAN, Tailscale CGNAT, or local mDNS (.local) hosts
     /// where cleartext HTTP is permitted. Public hosts require HTTPS.
     public static func isPrivateLANHost(_ rawHost: String) -> Bool {
         var cleaned = rawHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if cleaned.hasPrefix("[") && cleaned.hasSuffix("]") && cleaned.count >= 2 {
+        let wasBracketed = cleaned.hasPrefix("[") && cleaned.hasSuffix("]") && cleaned.count >= 2
+        if wasBracketed {
             cleaned = String(cleaned.dropFirst().dropLast())
         }
         if let pct = cleaned.firstIndex(of: "%") {
-            cleaned = String(cleaned[..<pct])
+            let addr = String(cleaned[..<pct])
+            let zone = cleaned[cleaned.index(after: pct)...]
+            // RFC 6874 zone identifiers apply only to IPv6 literals with unreserved zone characters.
+            guard addr.contains(":"), isValidIPv6ZoneID(zone) else {
+                return false
+            }
+            return addr == "::1" || isPrivateIPv6(addr)
+        }
+        if wasBracketed {
+            return cleaned == "::1" || isPrivateIPv6(cleaned)
         }
         while cleaned.hasSuffix(".") {
             cleaned.removeLast()
@@ -21,7 +31,7 @@ extension PairingURLParser {
         if cleaned == "localhost" || cleaned == "::1" {
             return true
         }
-        if !cleaned.hasPrefix(".") && hasLocalDomainSuffix(cleaned) {
+        if !cleaned.hasPrefix(".") && !cleaned.contains(":") && hasLocalDomainSuffix(cleaned) {
             return true
         }
         if isPrivateIPv6(cleaned) {
@@ -30,12 +40,26 @@ extension PairingURLParser {
         return isPrivateIPv4(cleaned)
     }
 
-    private static func hasLocalDomainSuffix(_ host: String) -> Bool {
-        let suffixes = [".local", ".lan", ".home.arpa"]
-        for suffix in suffixes where host.hasSuffix(suffix) && host.count > suffix.count {
-            return true
+    private static func isValidIPv6ZoneID(_ zone: Substring) -> Bool {
+        guard !zone.isEmpty else { return false }
+        return zone.unicodeScalars.allSatisfy { scalar in
+            let v = scalar.value
+            return (v >= 0x30 && v <= 0x39)
+                || (v >= 0x41 && v <= 0x5A)
+                || (v >= 0x61 && v <= 0x7A)
+                || v == 0x2D
+                || v == 0x2E
+                || v == 0x5F
+                || v == 0x7E
         }
-        return false
+    }
+
+    /// Hostname suffixes accepted for cleartext HTTP. Each must be covered by the ATS config in both Info.plist files
+    /// (`NSAllowsLocalNetworking` covers `.local` and unqualified names); a test parses the plists to keep them in step.
+    internal static let cleartextHostSuffixes = [".local"]
+
+    private static func hasLocalDomainSuffix(_ host: String) -> Bool {
+        cleartextHostSuffixes.contains { host.hasSuffix($0) && host.count > $0.count }
     }
 
     private static func isPrivateIPv6(_ host: String) -> Bool {

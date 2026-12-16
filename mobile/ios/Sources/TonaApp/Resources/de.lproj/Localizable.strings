@@ -213,7 +213,9 @@
 "share.filedManyStatus" = "{n} Dateien in tona gesichert.";
 "share.queuedManyStatus" = "{n} Dateien f\U00fcr Upload bei LAN/VPN-Verbindung vorgemerkt.";
 "share.noAttachment" = "Kein passendes PDF/Bild gefunden.";
-"share.fileTooLarge" = "Einige Dateien \U00fcberschritten das Limit von 50 MB und wurden \U00fcbersprungen.";
+"share.skippedTooLarge" = "{n} \U00fcbersprungen: gr\U00f6\U00dfer als 50 MB oder \U00fcber den 80 MB insgesamt.";
+"share.skippedOverLimit" = "{n} \U00fcbersprungen: es lassen sich h\U00f6chstens 5 Dateien auf einmal sichern.";
+"share.skippedUnreadable" = "{n} \U00fcbersprungen: konnte nicht gelesen werden.";
 
 "error.api.requestFailed" = "Anfrage fehlgeschlagen ({code}).";
 "error.api.httpStatus" = "Server meldete HTTP {code}.";
@@ -238,6 +240,18 @@
 "error.sync.payloadTooLarge" = "Nutzlast zu gro\U00df (HTTP 413).";
 "error.sync.uploadFileMissing" = "{filename}: lokale Datei fehlt";
 "error.offline.noteBodyNotLoaded" = "Notizinhalt f\U00fcr {path} wurde noch nicht geladen.";
+"error.offline.todoTitleTooLong" = "Dieser To-do-Text ist l\U00e4nger als {limit} Zeichen und kann nicht gespeichert werden. K\U00fcrze ihn.";
+"error.offline.todoListNameTooLong" = "Dieser Listenname ist l\U00e4nger als {limit} Zeichen und kann nicht gespeichert werden. K\U00fcrze ihn.";
+"error.offline.todoTooManySubtasks" = "Ein To-do kann h\U00f6chstens {limit} Unteraufgaben haben. Entferne einige vor dem Speichern.";
+"error.offline.noteTooLarge" = "Diese Notiz ist gr\U00f6\U00dfer als {limit} KiB und kann nicht gespeichert werden. K\U00fcrze sie oder teile sie in mehrere Notizen.";
+"sync.draftsTitle" = "Abgelehnte Bearbeitungen";
+"sync.draftsHint" = "Der Host hat diese \U00c4nderungen abgelehnt. Kopiere den Text, bevor du ihn verwirfst.";
+"sync.draftCopy" = "Text kopieren";
+"sync.draftDiscard" = "Verwerfen";
+"pairing.pendingLossTitle" = "Nicht synchronisierte \U00c4nderungen verwerfen?";
+"pairing.pendingLossOne" = "Du hast 1 nicht synchronisierte Offline-\U00c4nderung. Das Koppeln mit {host} verwirft sie endg\U00fcltig und leert deinen lokalen Arbeitsbereich.";
+"pairing.pendingLossMany" = "Du hast {n} nicht synchronisierte Offline-\U00c4nderungen. Das Koppeln mit {host} verwirft sie endg\U00fcltig und leert deinen lokalen Arbeitsbereich.";
+"pairing.pendingLossAction" = "Verwerfen und koppeln";
 
 "common.cancel" = "Abbrechen";
 "common.send" = "Senden";

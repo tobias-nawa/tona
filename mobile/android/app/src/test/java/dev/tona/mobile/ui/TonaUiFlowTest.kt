@@ -30,6 +30,7 @@ import dev.tona.mobile.sync.SyncOperation
 import dev.tona.mobile.sync.SyncPushOpResult
 import dev.tona.mobile.sync.SyncPushResponse
 import dev.tona.mobile.sync.SyncTransport
+import dev.tona.mobile.sync.WorkspaceSnapshot
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -243,6 +244,7 @@ class TonaUiFlowTest {
         val sessionStore = SessionStore(securePrefs = null, uiPrefs = uiPrefs, keystoreUnavailable = false)
         val wsStore = OfflineWorkspaceStore(tempFolder.newFolder("ws_${System.nanoTime()}"))
         val connectivity = StaticConnectivityObserver(initialOnline = true)
+        wsStore.save(WorkspaceSnapshot(syncCursor = 1L, syncEpoch = "ep-ui"))
         val engine = SyncEngine(wsStore, connectivity)
         val vm = TonaAppViewModel(
             application = app,

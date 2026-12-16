@@ -183,6 +183,8 @@ Most gates are [pre-commit](https://pre-commit.com) hooks (`.pre-commit-config.y
 | Architecture isolation | no `ArchId` in kernel headers, no `switch` over `ArchId` outside registration/factories | `tools/gates/arch_isolation.py` | the repository |
 | List iterators | structs/classes storing `std::list` iterators delete copy construction and assignment | `tools/gates/list_iter_move_only.py` | the repository |
 | Mobile localization | iOS `.strings` and Android `strings.xml` key, value, and format-placeholder parity | `tools/gates/mobile_i18n.py` | the repository |
+| iOS state generation | `@Published` writes after an `await client.*` in `TonaApp/State/` follow a generation check | `tools/gates/ios_state_generation.py` | the repository |
+| Android state generation | `state.update` after a server call in `data/` follows a generation check | `tools/gates/android_generation.py` | the repository |
 | SQLite opens and URIs | SQLite opens and `file:` DSN construction stay inside `app/internal/migrate/` | `tools/gates/sqlite_open.py` | the repository |
 | Go safety | HTTP body read deadlines in `app/internal/server/` and `ESCAPE` clauses on parameterized SQL `LIKE` | `tools/gates/go_safety.py` | the repository |
 | Conflict markers | no unresolved git merge conflict markers in tracked text files | `tools/gates/conflict_markers.py` | the repository |

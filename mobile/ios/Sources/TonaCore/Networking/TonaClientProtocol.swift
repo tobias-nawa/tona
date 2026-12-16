@@ -37,6 +37,8 @@ public protocol TonaClientProtocol: Sendable {
     func listDocuments(folder: String?) async throws -> DocumentListResponse
     func getDocument(id: String) async throws -> TonaDocument
     func uploadDocument(filename: String, data: Data) async throws -> TonaDocument
+    /// `idempotencyKey` stays the same across retries of one item so the server answers a repeat with the first document.
+    func uploadDocument(filename: String, data: Data, idempotencyKey: String) async throws -> TonaDocument
     func fetchDocumentPreview(id: String) async throws -> Data?
     func fetchDocumentPage(id: String, page: Int, maxDim: Int) async throws -> Data?
 
@@ -48,4 +50,10 @@ public protocol TonaClientProtocol: Sendable {
 
     func search(query: String, limit: Int) async throws -> [SearchHit]
     func transcribeAudio(wavData: Data, filename: String, language: String?) async throws -> AudioTranscript
+}
+
+public extension TonaClientProtocol {
+    func uploadDocument(filename: String, data: Data, idempotencyKey _: String) async throws -> TonaDocument {
+        try await uploadDocument(filename: filename, data: data)
+    }
 }

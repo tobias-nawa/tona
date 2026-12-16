@@ -119,7 +119,13 @@ final class Audit942HardeningTests: XCTestCase {
         XCTAssertEqual(snap.pendingUploadsCount, 0)
         XCTAssertEqual(rejected.count, 1)
         XCTAssertEqual(rejected.first?.filename, "missing.pdf")
-        XCTAssertTrue(rejected.first?.reason.contains("local file missing") == true)
+        // The reason follows the system language, so compare against the catalog instead of English text.
+        let expectedReason = L10n.t(
+            "error.sync.uploadFileMissing",
+            language: L10n.systemDefault(),
+            args: ["filename": "missing.pdf"]
+        )
+        XCTAssertEqual(rejected.first?.reason, expectedReason)
     }
 
     func testMarkdownLinkSanitizerAllowsOnlyBareHttpsLinks() throws {

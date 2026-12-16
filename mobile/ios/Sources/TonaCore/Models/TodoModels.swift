@@ -122,12 +122,7 @@ public struct TodoItem: Codable, Equatable, Hashable, Identifiable, Sendable {
         } else {
             self.fieldClocks = nil
         }
-        if let rawDeleted = try? container.decodeIfPresent(String.self, forKey: .deletedAt),
-           rawDeleted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            self.deletedAt = nil
-        } else {
-            self.deletedAt = try? container.decodeIfPresent(Date.self, forKey: .deletedAt)
-        }
+        self.deletedAt = TonaJSONCoding.decodeTombstoneDate(from: container, forKey: .deletedAt)
         self.syncRev = try container.decodeIfPresent(Int64.self, forKey: .syncRev)
         self.scope = try container.decodeIfPresent(String.self, forKey: .scope)
     }

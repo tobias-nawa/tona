@@ -69,7 +69,9 @@ import dev.tona.mobile.data.TodoItem
 import dev.tona.mobile.data.TodoStep
 import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.data.WorkspaceCoordinator
+import dev.tona.mobile.sync.SyncMutations
 import dev.tona.mobile.sync.TodoFieldPatch
+import dev.tona.mobile.sync.TodoLimits
 import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.components.HostOnlyDisabledNotice
 import dev.tona.mobile.ui.theme.TonaTheme
@@ -159,7 +161,7 @@ fun TodoDetailScreen(
         ) {
             BasicTextField(
                 value = titleDraft,
-                onValueChange = { titleDraft = it },
+                onValueChange = { titleDraft = TodoLimits.capInput(it, SyncMutations.MAX_TODO_TITLE) },
                 textStyle = TextStyle(color = colors.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 26.sp),
                 cursorBrush = SolidColor(colors.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -378,11 +380,12 @@ private fun TodoStepsSection(item: TodoItem, onPatch: (TodoFieldPatch) -> Unit) 
             TodoStepRow(step) { onPatch(TodoFieldPatch(toggleStepIndex = idx)) }
             HorizontalDivider(color = colors.lineSubtle)
         }
-        AddStepField(value = newStep, onValueChange = { newStep = it }) {
+        AddStepField(value = newStep, onValueChange = { newStep = TodoLimits.capInput(it, SyncMutations.MAX_TODO_SUBTASK_TEXT) }) {
             val clean = newStep.trim()
             if (clean.isNotEmpty()) {
                 onPatch(TodoFieldPatch(appendStepText = clean))
-                newStep = ""
+                // At the step cap the patch is refused with a message; keep the typed text.
+                if (item.steps.size < SyncMutations.MAX_TODO_SUBTASKS) newStep = ""
             }
         }
     }

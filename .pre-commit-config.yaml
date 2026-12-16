@@ -204,6 +204,20 @@ repos:
         pass_filenames: false
         files: ^mobile/(ios/(.*\.strings|Sources/.*\.(swift|plist|xcprivacy))|android/(app/src/main/java/.*\.kt|.*/values(-[^/]+)?/strings\.xml))$
 
+      - id: ios-state-generation
+        name: iOS view models check a generation before writing state after a network await
+        language: python
+        entry: python tools/gates/ios_state_generation.py
+        pass_filenames: false
+        files: ^mobile/ios/Sources/TonaApp/State/.*\.swift$
+
+      - id: android-generation
+        name: Android coroutines check a generation before writing state after a server call
+        language: python
+        entry: python tools/gates/android_generation.py
+        pass_filenames: false
+        files: ^mobile/android/.*\.kt$
+
       - id: webui-safety
         name: WebUI DOM XSS sinks and unlocalized English UI literals
         language: python

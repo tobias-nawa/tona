@@ -102,7 +102,8 @@ final class Audit997HardeningTests: XCTestCase {
             contentsOf: root.appendingPathComponent("Sources/TonaApp/State/WorkspaceViewModel.swift"),
             encoding: .utf8
         )
-        XCTAssertTrue(workspaceVM.contains("private var sessionGeneration: UInt64 = 0"))
+        // Internal, not private: the WorkspaceViewModel extensions in other files read it.
+        XCTAssertTrue(workspaceVM.contains("var sessionGeneration: UInt64 = 0"))
         XCTAssertTrue(workspaceVM.contains("sessionGeneration &+= 1"))
         XCTAssertTrue(workspaceVM.contains("shouldCommit: { [weak self] in"))
         XCTAssertTrue(workspaceVM.contains("guard sessionGeneration == gen else { return"))

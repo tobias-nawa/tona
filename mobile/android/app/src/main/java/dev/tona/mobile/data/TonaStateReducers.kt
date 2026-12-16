@@ -36,6 +36,13 @@ internal object TonaStateReducers {
             },
         )
 
+    fun removeMessage(state: TonaUiState, chatId: String, msgId: String): TonaUiState =
+        state.copy(
+            chats = state.chats.map { c ->
+                if (c.id == chatId) c.copy(messages = c.messages.filterNot { it.id == msgId }) else c
+            },
+        )
+
     fun updateStreaming(
         state: TonaUiState,
         chatId: String,
@@ -180,6 +187,7 @@ internal object TonaStateReducers {
     fun evictChat(state: TonaUiState, chatId: String): TonaUiState = state.copy(
         chats = state.chats.filterNot { it.id == chatId },
         activeChatId = if (state.activeChatId == chatId) null else state.activeChatId,
+        canvasOpen = if (state.activeChatId == chatId) false else state.canvasOpen,
         searchHits = state.searchHits.filterNot { it.kind == "chat" && it.id == chatId },
     )
 
@@ -289,13 +297,15 @@ internal object TonaStateReducers {
         snap: dev.tona.mobile.sync.WorkspaceSnapshot,
         syncEngine: SyncEngine,
     ): TonaUiState {
-        val authoritative = snap.syncCursor > 0L || snap.lastSyncEpochMs > 0L
+        val authoritative = snap.syncCursor > 0L || snap.lastSyncEpochMs > 0L || snap.syncEpoch.isNotBlank()
+        val evictedNotes = syncEngine.evictedNoteKeys()
         val todos = syncEngine.visibleTodos()
         val notes = syncEngine.visibleNotes()
         val docs = syncEngine.visibleDocuments()
         val chats = syncEngine.visibleChats()
         val nextTodos = if (authoritative || todos.isNotEmpty() || snap.todos.isNotEmpty()) todos else cur.todos
-        val nextNotes = if (authoritative || notes.isNotEmpty() || snap.notes.isNotEmpty()) notes else cur.notes
+        val notesAuthoritative = authoritative || notes.isNotEmpty() || snap.notes.isNotEmpty() || evictedNotes.isNotEmpty()
+        val nextNotes = if (notesAuthoritative) notes else cur.notes
         val nextDocs = if (authoritative || docs.isNotEmpty() || snap.documents.isNotEmpty()) docs else cur.documents
         val invalidatedChatIds = snap.chats.asSequence()
             .filter { !it.deleted && it.detailInvalidated }
@@ -310,16 +320,16 @@ internal object TonaStateReducers {
         } else {
             cur.activeChatId
         }
-        val nextSearchHits = if (authoritative) {
-            pruneSearchHitsForCollections(cur.searchHits, nextNotes, nextDocs, nextChats)
-        } else {
-            cur.searchHits
+        val nextSearchHits = when {
+            authoritative -> pruneSearchHitsForCollections(cur.searchHits, nextNotes, nextDocs, nextChats)
+            evictedNotes.isNotEmpty() -> cur.searchHits.filterNot { it.kind == "note" && it.id.substringBefore("#") in evictedNotes }
+            else -> cur.searchHits
         }
         return cur.copy(
             todos = nextTodos,
             activeTodoId = resolveSurvivingId(cur.activeTodoId, authoritative, cur.todos, nextTodos) { it.id },
             notes = nextNotes,
-            activeNoteId = resolveSurvivingNoteId(cur.activeNoteId, authoritative, cur.notes, nextNotes),
+            activeNoteId = resolveSurvivingNoteId(cur.activeNoteId, notesAuthoritative, cur.notes, nextNotes),
             documents = nextDocs,
             activeDocId = resolveSurvivingId(cur.activeDocId, authoritative, cur.documents, nextDocs) { it.id },
             chats = nextChats,

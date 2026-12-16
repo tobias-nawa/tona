@@ -72,7 +72,7 @@ public actor OfflineDemoClient: TonaClientProtocol {
     }
 
     public func createChat(title: String) async throws -> ChatDetail {
-        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanTitle = ChatDetail.sanitizedCreateTitle(title)
         let chat = ChatDetail(
             id: "c-\(UUID().uuidString.prefix(8))",
             title: cleanTitle.isEmpty ? "New chat" : cleanTitle
@@ -168,21 +168,12 @@ public actor OfflineDemoClient: TonaClientProtocol {
     }
 
     public func listTodos(view: String, listName: String?) async throws -> TodoListResponse {
-        let filtered: [TodoItem]
-        switch view {
-        case "today":
-            filtered = todos.filter(\.isDueTodayOrOverdue)
-        case "upcoming":
-            filtered = todos.filter { !$0.done }
-        default:
-            if let listName, !listName.isEmpty {
-                filtered = todos.filter { $0.listName == listName }
-            } else {
-                filtered = todos
-            }
-        }
-        let openToday = todos.filter { !$0.done && $0.isDueTodayOrOverdue }.count
-        let openUpcoming = todos.filter { !$0.done }.count
+        let normalizedView = view.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let targetList = listName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let filtered = todos.filter { Self.matchesTodoView($0, view: normalizedView, targetList: targetList) }
+        let openTodos = todos.filter { !$0.done }
+        let openToday = openTodos.filter(\.isDueTodayOrOverdue).count
+        let openUpcoming = openTodos.filter { $0.dueBucket != "none" }.count
         let completed = todos.filter(\.done).count
         var listCounts: [String: Int] = [:]
         for todo in todos {
@@ -192,9 +183,31 @@ public actor OfflineDemoClient: TonaClientProtocol {
         let entries = listCounts.keys.sorted().map { TodoListEntry(name: $0, count: listCounts[$0] ?? 0) }
         return TodoListResponse(
             todos: filtered,
-            counts: TodoCounts(today: openToday, upcoming: openUpcoming, all: todos.count, completed: completed),
+            counts: TodoCounts(today: openToday, upcoming: openUpcoming, all: openTodos.count, completed: completed),
             lists: entries
         )
+    }
+
+    private static func matchesTodoView(_ todo: TodoItem, view: String, targetList: String) -> Bool {
+        if view == "completed" {
+            return todo.done
+        }
+        if todo.done {
+            return false
+        }
+        switch view {
+        case "", "today":
+            return todo.isDueTodayOrOverdue
+        case "upcoming":
+            return todo.dueBucket != "none"
+        case "list":
+            return (todo.listName ?? "").lowercased() == targetList.lowercased()
+        default:
+            if !targetList.isEmpty {
+                return (todo.listName ?? "").lowercased() == targetList.lowercased()
+            }
+            return true
+        }
     }
 
     public func createTodo(raw: String, dueBucket: String?, listName: String?) async throws -> TodoItem {

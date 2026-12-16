@@ -41,10 +41,10 @@ internal data class OfflineQueueTarget(
  * Uploads shared items sequentially. If item `i` fails with a transient error, ONLY the
  * un-uploaded remainder (`items.subList(i, items.size)`) is queued offline so already-uploaded
  * files are never duplicated. Auth and permanent client errors (`400`, `401`, `403`, `413`, `415`,
- * `422`) fail immediately without queueing offline. [CancellationException] always propagates.
+ * `422`, and `409` idempotency conflicts) fail immediately without queueing offline. [CancellationException] always propagates.
  */
 internal object ShareBatchUploader {
-    internal val NON_QUEUEABLE_HTTP_CODES = setOf(400, 401, 403, 413, 415, 422)
+    internal val NON_QUEUEABLE_HTTP_CODES = setOf(400, 401, 403, 409, 413, 415, 422)
 
     fun buildClient(
         session: StoredSession,
@@ -189,6 +189,7 @@ internal object ShareBatchUploader {
                     filename = item.filename,
                     mimeType = item.mimeType,
                     sourceFile = item.spooledFile,
+                    idempotencyKey = item.idempotencyKey,
                     suggestedFolder = item.suggestedFolder,
                     expectedGeneration = target.syncGen,
                 )

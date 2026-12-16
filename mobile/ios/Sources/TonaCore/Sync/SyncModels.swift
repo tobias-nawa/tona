@@ -233,6 +233,12 @@ public struct SyncPushResultItem: Codable, Equatable, Sendable {
         status == "rejected"
     }
 
+    /// Transient host failure: the op stays queued under the same `op_id` and is pushed again later.
+    /// Any status this client does not know is treated the same way, never as a reason to drop the op.
+    public var isRetry: Bool {
+        status == "retry" || !(isCompleted || isRejected)
+    }
+
     public var resolvedNoteSyncRev: Int64? {
         if let noteRev, noteRev > 0 { return noteRev }
         if let rev, let parsed = Int64(rev), parsed > 0 { return parsed }

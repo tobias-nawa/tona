@@ -338,15 +338,16 @@ final class Audit1093HardeningTests: XCTestCase {
             documents: [],
             chats: []
         )
+        try await store.applyPullDelta(SyncPullResponse(cursor: 3, epoch: "ep-1093"))
 
         _ = try await store.saveNoteOffline(path: "ops/plan.md", name: "Plan", text: "Rejected draft", baseRev: "r3", syncRev: 3)
-        let transport = Audit1093RejectingSyncTransport(reason: "note is local-only")
+        let transport = Audit1093RejectingSyncTransport(reason: "could not save note")
         let engine = SyncEngine(store: store, transport: transport, initialOffline: false)
 
         let snap = await engine.syncNow()
-        XCTAssertEqual(snap.syncState, .error("note is local-only"))
+        XCTAssertEqual(snap.syncState, .error("could not save note"))
         XCTAssertEqual(snap.rejectedOpsCount, 1)
-        XCTAssertEqual(snap.lastRejectedMessage, "note is local-only")
+        XCTAssertEqual(snap.lastRejectedMessage, "could not save note")
 
         let needsFetch = await store.noteNeedsRemoteFetch(path: "ops/plan.md")
         XCTAssertTrue(needsFetch, "Rejected note save must invalidate cached body for reload")
@@ -402,7 +403,7 @@ final class Audit1093HardeningTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(chatVM.components(separatedBy: "apiError.statusCode == 403 || apiError.statusCode == 404").count - 1, 2)
 
         let workspaceVM = try String(contentsOf: root.appendingPathComponent("Sources/TonaApp/State/WorkspaceViewModel.swift"), encoding: .utf8)
-        XCTAssertTrue(workspaceVM.contains("offlineStore.evictNote(path: cleanPath, expectedStoreGeneration: storeGen)"))
+        XCTAssertTrue(workspaceVM.contains("offlineStore.evictNoteUnlessUnsaved(path: cleanPath, expectedStoreGeneration: storeGen)"))
         XCTAssertTrue(workspaceVM.contains("apiError.statusCode == 403 || apiError.statusCode == 404"))
 
         let shareVC = try String(contentsOf: root.appendingPathComponent("Sources/TonaShareExtension/ShareViewController.swift"), encoding: .utf8)

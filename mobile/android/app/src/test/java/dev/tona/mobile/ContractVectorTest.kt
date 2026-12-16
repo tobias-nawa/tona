@@ -13,10 +13,17 @@ import dev.tona.mobile.sync.CachedTodo
 import dev.tona.mobile.sync.CachedTodoStep
 import dev.tona.mobile.sync.FractionalIndex
 import dev.tona.mobile.sync.SyncMerge
+import dev.tona.mobile.sync.SyncMutations
+import dev.tona.mobile.sync.SyncOpKind
+import dev.tona.mobile.sync.SyncOperation
+import dev.tona.mobile.sync.SyncPushOpResult
+import dev.tona.mobile.sync.SyncPushResponse
+import dev.tona.mobile.sync.WorkspaceSnapshot
 import dev.tona.mobile.sync.SyncWireMappers
 import java.io.File
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
@@ -42,6 +49,38 @@ class ContractVectorTest {
             dir = dir.parentFile
         }
         error("Contract vector file not found: $filename")
+    }
+
+    @Test
+    fun todoLimitsVectorsMatchMirroredConstants() {
+        val doc = loadVectorObject("todo_limits_vectors.json")
+        assertEquals(doc["max_title"]!!.jsonPrimitive.int, SyncMutations.MAX_TODO_TITLE)
+        assertEquals(doc["max_subtasks"]!!.jsonPrimitive.int, SyncMutations.MAX_TODO_SUBTASKS)
+        assertEquals(doc["max_list_name"]!!.jsonPrimitive.int, SyncMutations.MAX_TODO_LIST_NAME)
+        assertEquals(doc["max_subtask_text"]!!.jsonPrimitive.int, SyncMutations.MAX_TODO_SUBTASK_TEXT)
+    }
+
+    @Test
+    fun syncPushStatusVectorsMatchContract() {
+        val doc = loadVectorObject("sync_push_status_vectors.json")
+        assertEquals(doc["max_note_bytes"]!!.jsonPrimitive.int, SyncMutations.MAX_NOTE_BYTES)
+        val statuses = doc["statuses"]!!.jsonArray
+        assertTrue(statuses.isNotEmpty())
+
+        fun kept(status: String): Boolean {
+            val op = SyncOperation(opId = "vector-op", kind = SyncOpKind.NOTE_SAVE, entityId = "vector.md", timestampMs = 1L)
+            val snap = WorkspaceSnapshot(outbox = listOf(op))
+            val resp = SyncPushResponse(results = listOf(SyncPushOpResult(opId = "vector-op", status = status)))
+            val outcome = SyncMutations.applyPushBatch(snap, listOf(op), resp, now = 2L)
+            return outcome.snapshot.outbox.any { it.opId == "vector-op" }
+        }
+
+        for (el in statuses) {
+            val entry = el.jsonObject
+            val status = entry["status"]!!.jsonPrimitive.content
+            assertEquals(status, entry["keep_in_outbox"]!!.jsonPrimitive.boolean, kept(status))
+        }
+        assertTrue("unknown status must stay queued", kept("status-from-a-newer-server"))
     }
 
     @Test
@@ -387,5 +426,30 @@ class ContractVectorTest {
             text = obj["text"]!!.jsonPrimitive.content,
             done = obj["done"]!!.jsonPrimitive.boolean,
         )
+    }
+
+    @Test
+    fun pairedRedactionVectorsMatchContract() {
+        val doc = loadVectorObject("paired_redaction_vectors.json")
+        val cases = doc["cases"]!!.jsonArray
+        assertTrue(cases.isNotEmpty())
+
+        for (el in cases) {
+            val tc = el.jsonObject
+            val name = tc["name"]!!.jsonPrimitive.content
+            val root = JsonObject(
+                mapOf(
+                    "id" to JsonPrimitive("vector"),
+                    "title" to JsonPrimitive("Vector"),
+                    "messages" to tc["input"]!!.jsonArray,
+                ),
+            )
+            val actual = TonaJsonMappers.parseChatDetail(root).messages.map { it.role to it.text }
+            val expected = tc["expected"]!!.jsonArray.map {
+                val m = it.jsonObject
+                m["role"]!!.jsonPrimitive.content to m["content"]!!.jsonPrimitive.content
+            }
+            assertEquals(name, expected, actual)
+        }
     }
 }

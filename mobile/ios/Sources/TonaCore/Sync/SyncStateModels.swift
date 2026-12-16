@@ -17,8 +17,12 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var bodyLoaded: Bool
     public var scope: String?
 
+    public var isDeleted: Bool {
+        deletedAt != nil
+    }
+
     public var isLocalScope: Bool {
-        scope?.lowercased() == "local"
+        scope?.lowercased() == "local" || NotePage.hasLocalFrontmatter(text)
     }
 
     public var rev: String {
@@ -83,9 +87,10 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.name = try container.decodeIfPresent(String.self, forKey: .name)
             ?? (self.path.split(separator: "/").last.map(String.init) ?? self.path)
         let decodedScope = try container.decodeIfPresent(String.self, forKey: .scope)
-        self.scope = decodedScope
-        let isLocal = decodedScope?.lowercased() == "local"
-        self.text = isLocal ? "" : (try container.decodeIfPresent(String.self, forKey: .text) ?? "")
+        let decodedText = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
+        let isLocal = decodedScope?.lowercased() == "local" || NotePage.hasLocalFrontmatter(decodedText)
+        self.scope = isLocal ? "local" : decodedScope
+        self.text = isLocal ? "" : decodedText
 
         let explicitSyncRev = try? container.decodeIfPresent(Int64.self, forKey: .syncRev)
         let explicitContentRev = try? container.decodeIfPresent(String.self, forKey: .contentRev)
@@ -105,7 +110,7 @@ public struct CachedNote: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.updatedLabel = try container.decodeIfPresent(String.self, forKey: .updatedLabel)
         self.snippet = isLocal ? nil : (try container.decodeIfPresent(String.self, forKey: .snippet))
         let deletedFlag = (try container.decodeIfPresent(Bool.self, forKey: .deleted) ?? false) || isLocal
-        if let explicitDeleted = try? container.decodeIfPresent(Date.self, forKey: .deletedAt) {
+        if let explicitDeleted = TonaJSONCoding.decodeTombstoneDate(from: container, forKey: .deletedAt) {
             self.deletedAt = explicitDeleted
         } else if deletedFlag {
             self.deletedAt = self.updatedAt
@@ -213,19 +218,23 @@ public struct RejectedSyncOp: Codable, Equatable, Identifiable, Sendable {
     public let entityID: String
     public let reason: String
     public let rejectedAt: Date
+    /// Text of a rejected `note.save`, kept so the user's edit is never lost with the rejection.
+    public let draftText: String?
 
     public init(
         opID: String,
         kind: SyncOpKind,
         entityID: String,
         reason: String,
-        rejectedAt: Date = Date()
+        rejectedAt: Date = Date(),
+        draftText: String? = nil
     ) {
         self.opID = opID
         self.kind = kind
         self.entityID = entityID
         self.reason = reason
         self.rejectedAt = rejectedAt
+        self.draftText = draftText
     }
 }
 
@@ -273,6 +282,7 @@ public struct SyncSnapshot: Equatable, Sendable {
     public let syncState: SyncStatusState
     public let conflictNotices: [NoteConflictNotice]
     public let pendingNotePaths: Set<String>
+    public let pullGeneration: UInt64
 
     public init(
         isOnline: Bool = true,
@@ -286,7 +296,8 @@ public struct SyncSnapshot: Equatable, Sendable {
         lastSyncDate: Date? = nil,
         syncState: SyncStatusState = .synced,
         conflictNotices: [NoteConflictNotice] = [],
-        pendingNotePaths: Set<String> = []
+        pendingNotePaths: Set<String> = [],
+        pullGeneration: UInt64 = 0
     ) {
         self.isOnline = isOnline
         self.pendingCount = pendingCount
@@ -300,12 +311,14 @@ public struct SyncSnapshot: Equatable, Sendable {
         self.syncState = syncState
         self.conflictNotices = conflictNotices
         self.pendingNotePaths = pendingNotePaths
+        self.pullGeneration = pullGeneration
     }
 
     public static func shouldReloadWorkspace(from previous: SyncSnapshot, to current: SyncSnapshot) -> Bool {
+        let pullChanged = current.pullGeneration != previous.pullGeneration
         let syncDateChanged = current.lastSyncDate != nil && current.lastSyncDate != previous.lastSyncDate
         let uploadsDrained = current.pendingUploadsCount < previous.pendingUploadsCount
-        return syncDateChanged || uploadsDrained
+        return pullChanged || syncDateChanged || uploadsDrained
     }
 }
 
@@ -313,9 +326,15 @@ public protocol SyncTransportProtocol: Sendable {
     func pushSyncOps(_ request: SyncPushRequest) async throws -> SyncPushResponse
     func pullSyncDelta(since cursor: Int64, epoch: String?) async throws -> SyncPullResponse
     func uploadPendingDocument(filename: String, data: Data) async throws -> TonaDocument
+    /// The queued upload's id is the key: it is created with the item and persisted with it, so every retry repeats it.
+    func uploadPendingDocument(filename: String, data: Data, idempotencyKey: String) async throws -> TonaDocument
 }
 
 public extension SyncTransportProtocol {
+    func uploadPendingDocument(filename: String, data: Data, idempotencyKey _: String) async throws -> TonaDocument {
+        try await uploadPendingDocument(filename: filename, data: data)
+    }
+
     func pullSyncDelta(since cursor: Int64) async throws -> SyncPullResponse {
         try await pullSyncDelta(since: cursor, epoch: nil)
     }

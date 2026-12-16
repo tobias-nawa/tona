@@ -5,19 +5,23 @@ import Foundation
 import TonaCore
 
 extension WorkspaceViewModel {
-    public func addTodo(raw: String, expectedSessionGeneration: UInt64? = nil) async {
-        guard canMutate(expectedSessionGeneration: expectedSessionGeneration) else { return }
+    /// Returns false when nothing was queued so the caller can put the typed text back.
+    @discardableResult
+    public func addTodo(raw: String, expectedSessionGeneration: UInt64? = nil) async -> Bool {
+        guard canMutate(expectedSessionGeneration: expectedSessionGeneration) else { return false }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else { return false }
         let gen = currentSessionGeneration
         let bucket = todoFilter == .upcoming ? "week" : "today"
         do {
             _ = try await syncEngine.createTodo(title: trimmed, dueBucket: bucket, listName: nil)
-            guard currentSessionGeneration == gen else { return }
+            guard currentSessionGeneration == gen else { return true }
             await loadTodos()
+            return true
         } catch {
-            guard currentSessionGeneration == gen else { return }
+            guard currentSessionGeneration == gen else { return false }
             errorMessage = error.localizedDescription
+            return false
         }
     }
 

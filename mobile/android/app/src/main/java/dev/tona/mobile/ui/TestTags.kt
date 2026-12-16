@@ -6,12 +6,13 @@ package dev.tona.mobile.ui
 import dev.tona.mobile.data.AppLanguage
 import dev.tona.mobile.data.AppThemeMode
 import dev.tona.mobile.data.MainTab
+import java.util.Locale
 
 /**
  * Centralized deterministic `Modifier.testTag` identifiers for Compose UI tests.
  */
 object TestTags {
-    fun navTab(tab: MainTab): String = "nav_tab_${tab.name.lowercase()}"
+    fun navTab(tab: MainTab): String = "nav_tab_${tab.name.lowercase(Locale.ROOT)}"
 
     const val OFFLINE_BANNER = "offline_sync_banner"
     const val SYNC_NOW_BUTTON = "sync_now_button"
@@ -67,10 +68,15 @@ object TestTags {
     const val SETTINGS_OFFLINE_TOGGLE = "settings_offline_toggle"
     const val SETTINGS_BIOMETRIC_TOGGLE = "settings_biometric_toggle"
     const val SETTINGS_SYNC_NOW = "settings_sync_now"
+    const val SETTINGS_DRAFT_COPY = "settings_draft_copy"
+    const val SETTINGS_DRAFT_DISCARD = "settings_draft_discard"
     const val SETTINGS_SIGN_OUT = "settings_sign_out"
     const val SETTINGS_SIGN_OUT_ALL = "settings_sign_out_all"
     const val SETTINGS_SIGN_OUT_CONFIRM = "settings_sign_out_confirm"
     const val SETTINGS_SIGN_OUT_CANCEL = "settings_sign_out_cancel"
+    const val SETTINGS_SWITCH_SERVER = "settings_switch_server"
+    const val SETTINGS_SWITCH_SERVER_CONFIRM = "settings_switch_server_confirm"
+    const val SETTINGS_SWITCH_SERVER_CANCEL = "settings_switch_server_cancel"
     const val SETTINGS_PRIVACY_POLICY = "settings_privacy_policy"
     const val BIOMETRIC_LOCK_SIGN_OUT = "biometric_lock_sign_out"
 

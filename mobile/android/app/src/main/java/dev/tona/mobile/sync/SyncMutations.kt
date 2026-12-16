@@ -17,6 +17,15 @@ import kotlinx.serialization.json.put
  * Pure snapshot transformation helpers for [SyncEngine] mutations and remote merges.
  */
 internal object SyncMutations {
+    /** Mirrors `MaxNoteBytes` in `app/internal/notes/names.go`; the server refuses longer text. */
+    const val MAX_NOTE_BYTES = 256 * 1024
+
+    /** Mirror `MaxTitle`, `MaxSubtasks`, and `MaxListName` in `app/internal/todos/schema.go`; subtask text shares the title cap. */
+    const val MAX_TODO_TITLE = 300
+    const val MAX_TODO_SUBTASKS = 50
+    const val MAX_TODO_LIST_NAME = 60
+    const val MAX_TODO_SUBTASK_TEXT = MAX_TODO_TITLE
+
     fun seedSnapshot(
         cur: WorkspaceSnapshot,
         todos: List<TodoItem>,
@@ -46,15 +55,23 @@ internal object SyncMutations {
         val nextNotes = SyncRemoteRefresh.mergeNotes(cur, notes, now)
         val nextDocs = SyncRemoteRefresh.mergeDocuments(cur, documents)
         val nextChats = SyncRemoteRefresh.mergeChats(cur, chats)
+        val candidate = cur.copy(todos = nextTodos, notes = nextNotes, documents = nextDocs, chats = nextChats)
+        val nextQuarantined = SyncPushReconcile.scrubQuarantinedForRefresh(
+            cur = cur,
+            next = candidate,
+            refreshNotes = notes != null,
+            refreshTodos = todos != null,
+            refreshDocs = documents != null,
+            refreshChats = chats != null,
+        )
+        val nextConflicts = SyncQuarantineScrubber.scrubConflictNoticesForRefresh(cur, candidate, notes != null)
         val unchanged = nextTodos == cur.todos &&
             nextNotes == cur.notes &&
             nextDocs == cur.documents &&
-            nextChats == cur.chats
-        return if (unchanged) {
-            cur
-        } else {
-            cur.copy(todos = nextTodos, notes = nextNotes, documents = nextDocs, chats = nextChats)
-        }
+            nextChats == cur.chats &&
+            nextQuarantined == cur.quarantinedOps &&
+            nextConflicts == cur.conflictNotices
+        return if (unchanged) cur else candidate.copy(quarantinedOps = nextQuarantined, conflictNotices = nextConflicts)
     }
 
     fun upsertTodo(
@@ -165,8 +182,10 @@ internal object SyncMutations {
         val note = req.note
         val body = req.body
         val existing = cur.notes.firstOrNull { it.id == note.id || it.path == note.path }
+        // An op that was ever pushed keeps its op_id so the server's idempotency table still matches a retry.
+        val protectedOpIds = inFlightOpIds + cur.outbox.filter { it.sentAttempted }.map { it.opId }
         val pendingOp = cur.outbox.firstOrNull {
-            it.kind == SyncOpKind.NOTE_SAVE && it.entityId == note.path && it.opId !in inFlightOpIds
+            it.kind == SyncOpKind.NOTE_SAVE && it.entityId == note.path && it.opId !in protectedOpIds
         } ?: cur.outbox.firstOrNull { it.kind == SyncOpKind.NOTE_SAVE && it.entityId == note.path }
         val resolvedSyncRev = when {
             pendingOp != null -> pendingOp.baseRev
@@ -231,7 +250,7 @@ internal object SyncMutations {
                 ),
             ) + nextNotes
         }
-        return cur.copy(notes = finalNotes, outbox = coalesceNoteSaveOp(cur.outbox, op, inFlightOpIds))
+        return cur.copy(notes = finalNotes, outbox = coalesceNoteSaveOp(cur.outbox, op, protectedOpIds))
     }
 
     /**
@@ -258,12 +277,18 @@ internal object SyncMutations {
         }
     }
 
+    fun markSentAttempted(cur: WorkspaceSnapshot, opIds: Set<String>): WorkspaceSnapshot {
+        if (cur.outbox.none { it.opId in opIds && !it.sentAttempted }) return cur
+        return cur.copy(outbox = cur.outbox.map { if (it.opId in opIds) it.copy(sentAttempted = true) else it })
+    }
+
     internal data class PushBatchOutcome(
         val snapshot: WorkspaceSnapshot,
         val settledIds: Set<String>,
         val conflicts: List<String>,
         val rejectedNotices: List<String>,
         val requiresResetPull: Boolean = false,
+        val retryOpIds: Set<String> = emptySet(),
     )
 
     fun applyPushBatch(
@@ -273,23 +298,23 @@ internal object SyncMutations {
         now: Long,
     ): PushBatchOutcome = SyncPushReconcile.applyPushBatch(cur, batch, resp, now)
 
-    fun quarantineOp(cur: WorkspaceSnapshot, op: SyncOperation, reason: String, now: Long): Pair<WorkspaceSnapshot, String> =
+    fun quarantineOp(cur: WorkspaceSnapshot, op: SyncOperation, reason: String, now: Long): Pair<WorkspaceSnapshot, String?> =
         SyncPushReconcile.quarantineOp(cur, op, reason, now)
 
-    fun quarantineUpload(cur: WorkspaceSnapshot, upload: PendingUpload, reason: String, now: Long): Pair<WorkspaceSnapshot, String> =
+    fun quarantineUpload(cur: WorkspaceSnapshot, upload: PendingUpload, reason: String, now: Long): Pair<WorkspaceSnapshot, String?> =
         SyncPushReconcile.quarantineUpload(cur, upload, reason, now)
 
     fun applyDelta(cur: WorkspaceSnapshot, delta: SyncDeltaResponse): WorkspaceSnapshot {
         val outbox = SyncMerge.dropLocalScopeOutboxOps(cur.outbox, delta.todos, delta.notes, cur.notes)
         val pendingTodoIds = outbox.filter { it.kind.startsWith("todo.") }.map { it.entityId }.toSet()
         val pendingNotePaths = outbox.filter { it.kind == SyncOpKind.NOTE_SAVE }.map { it.entityId }.toSet()
-        if (delta.reset) {
+        val candidate = if (delta.reset) {
             val pendingTodos = cur.todos.filter { it.id in pendingTodoIds }
             val pendingNotes = cur.notes.filter { it.path in pendingNotePaths || it.id in pendingNotePaths }
             val resetChats = delta.chats.filterNot { it.deleted }.map { chat ->
                 if (chat.messagesLoaded) chat else chat.copy(messages = emptyList(), detailInvalidated = true)
             }
-            return cur.copy(
+            cur.copy(
                 syncCursor = delta.cursor,
                 syncEpoch = delta.epoch,
                 todos = SyncMerge.mergeTodos(pendingTodos, delta.todos, pendingTodoIds),
@@ -299,15 +324,25 @@ internal object SyncMutations {
                 outbox = outbox,
                 needsResetPull = false,
             )
+        } else {
+            cur.copy(
+                syncCursor = maxOf(cur.syncCursor, delta.cursor),
+                syncEpoch = delta.epoch.ifBlank { cur.syncEpoch },
+                todos = SyncMerge.mergeTodos(cur.todos, delta.todos, pendingTodoIds),
+                notes = SyncMerge.mergeNotes(cur.notes, delta.notes, pendingNotePaths),
+                documents = SyncMerge.mergeDocuments(cur.documents, delta.documents, sparse = true),
+                chats = SyncMerge.mergeChats(cur.chats, delta.chats, invalidateTimestamped = true),
+                outbox = outbox,
+            )
         }
-        return cur.copy(
-            syncCursor = maxOf(cur.syncCursor, delta.cursor),
-            syncEpoch = delta.epoch.ifBlank { cur.syncEpoch },
-            todos = SyncMerge.mergeTodos(cur.todos, delta.todos, pendingTodoIds),
-            notes = SyncMerge.mergeNotes(cur.notes, delta.notes, pendingNotePaths),
-            documents = SyncMerge.mergeDocuments(cur.documents, delta.documents, sparse = true),
-            chats = SyncMerge.mergeChats(cur.chats, delta.chats, invalidateTimestamped = true),
-            outbox = outbox,
+        val scopedNoteKeys = SyncQuarantineScrubber.collectEvictedNoteKeys(
+            cur.notes, delta.notes.filter { it.localScopeExcluded }.mapTo(HashSet()) { it.path },
+        )
+        val scopedTodoIds = delta.todos.filter { it.isLocalScopeExcluded() }.mapTo(HashSet()) { it.id }
+        return candidate.copy(
+            drafts = SyncDrafts.dropLocalScoped(cur.drafts, scopedNoteKeys, scopedTodoIds),
+            quarantinedOps = SyncPushReconcile.scrubQuarantinedForDelta(cur, delta, candidate),
+            conflictNotices = SyncQuarantineScrubber.scrubConflictNoticesForDelta(cur, delta, candidate),
         )
     }
 

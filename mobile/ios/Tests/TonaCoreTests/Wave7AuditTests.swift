@@ -265,7 +265,12 @@ final class Wave7AuditTests: XCTestCase {
             encoding: .utf8
         )
         XCTAssertTrue(workspaceSource.contains(#"supportedSearchKinds: Set<String> = ["note", "document", "chat"]"#))
-        XCTAssertTrue(workspaceSource.contains("remoteHits.filter { Self.supportedSearchKinds.contains($0.kind) }"))
+        // Search lives in its own extension file; it also drops local-scope hits.
+        let searchSource = try String(
+            contentsOf: iosRootURL().appendingPathComponent("Sources/TonaApp/State/WorkspaceViewModel+Search.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(searchSource.contains("remoteHits.filter { Self.supportedSearchKinds.contains($0.kind)"))
     }
 }
 

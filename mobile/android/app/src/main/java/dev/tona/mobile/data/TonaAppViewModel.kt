@@ -18,6 +18,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 class TonaAppViewModel internal constructor(
     application: Application,
@@ -198,7 +201,15 @@ class TonaAppViewModel internal constructor(
         body: String,
         baseSyncRev: Long? = null,
         baseContentRev: String? = null,
-    ) = workspace.saveNoteBody(noteId, versionIndex, body, baseSyncRev, baseContentRev)
+        fallbackNote: NoteItem? = null,
+    ): Boolean = workspace.saveNoteBody(noteId, versionIndex, body, baseSyncRev, baseContentRev, fallbackNote)
+
+    val drafts: kotlinx.coroutines.flow.Flow<List<dev.tona.mobile.sync.DraftEntry>> =
+        syncEngine.snapshot.map { it.drafts }.distinctUntilChanged()
+
+    fun discardDraft(id: String) {
+        viewModelScope.launch { syncEngine.discardDraft(id) }
+    }
 
     fun updateSearchQuery(query: String) = workspace.updateSearchQuery(query)
 

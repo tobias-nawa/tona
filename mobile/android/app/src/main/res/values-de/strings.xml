@@ -50,6 +50,14 @@
     <string name="error_server_unreachable">Server nicht erreichbar.</string>
     <string name="offline_host_required">Erfordert Verbindung zu deinem Tona-Host (LAN oder VPN)</string>
     <string name="upload_queued_badge">Wartet auf Upload bei Verbindung per LAN/VPN</string>
+    <string name="note_too_large">Diese Notiz überschreitet das Limit von 256 KiB und wurde nicht gespeichert. Kürze sie und versuche es erneut; der Text bleibt im Editor und unter Einstellungen erhalten.</string>
+    <string name="todo_title_too_long">Ein Aufgabentitel darf höchstens %1$d Zeichen haben. Kürze ihn; die Änderung wurde nicht gespeichert.</string>
+    <string name="todo_list_name_too_long">Ein Listenname darf höchstens %1$d Zeichen haben. Kürze ihn; die Änderung wurde nicht gespeichert.</string>
+    <string name="todo_too_many_steps">Eine Aufgabe darf höchstens %1$d Schritte haben. Entferne zuerst einen; die Änderung wurde nicht gespeichert.</string>
+    <string name="todo_step_too_long">Ein Schritt darf höchstens %1$d Zeichen haben. Kürze ihn; die Änderung wurde nicht gespeichert.</string>
+    <string name="settings_drafts">Nicht gespeicherter Text</string>
+    <string name="draft_copy">Kopieren</string>
+    <string name="draft_discard">Verwerfen</string>
     <string name="pending_uploads_heading">Ausstehende Uploads</string>
     <string name="pending_sync_badge">Wartet auf Sync</string>
     <string name="compat_server_update_required">Aktualisiere Tona auf deinem PC (tona update) für diese App.</string>
@@ -156,6 +164,8 @@
     <string name="connected_demo">Offline-Demomodus</string>
     <string name="connection_failed">Verbindung fehlgeschlagen.</string>
     <string name="sync_failed_default">Synchronisierung fehlgeschlagen.</string>
+    <string name="switch_server_pending_message">Du hast %1$d nicht synchronisierte lokale Änderungen. Beim Wechsel zu einem anderen Server werden sie von diesem Gerät gelöscht. Synchronisiere zuerst, wenn du sie behalten willst.</string>
+    <string name="switch_server_confirm_action">Server wechseln</string>
     <string name="switch_server">Server wechseln / neu koppeln</string>
     <string name="settings_security">Sicherheit</string>
     <string name="biometric_unlock">Biometrische Entsperrung</string>
@@ -212,6 +222,9 @@
     <string name="share_loading_items">Geteilte Dateien werden vorbereitet…</string>
     <string name="share_no_supported_files">Keine unterstützten Dateien konnten gelesen werden.</string>
     <string name="share_pair_first">Öffne tona zuerst, um dich mit deinem lokalen Host zu koppeln.</string>
+    <string name="share_skipped_count_cap">%1$d Dateien übersprungen: Ein Teilen-Vorgang kann höchstens %2$d Dateien enthalten.</string>
+    <string name="share_skipped_size_cap">%1$d Dateien übersprungen: zu groß für den Upload aus dem Teilen-Menü.</string>
+    <string name="share_skipped_unreadable">%1$d Dateien übersprungen: konnten nicht gelesen werden.</string>
     <string name="share_upload_failed">Upload fehlgeschlagen.</string>
 
     <string name="back">Zurück</string>

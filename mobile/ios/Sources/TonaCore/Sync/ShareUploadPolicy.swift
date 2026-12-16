@@ -10,11 +10,14 @@ public enum ShareUploadFailureAction: Equatable, Sendable {
 }
 
 public struct ShareUploadBatchItem: Equatable, Sendable {
+    /// Stable across direct attempts and the offline queue; sent as the `Idempotency-Key`.
+    public let id: String
     public let fileURL: URL
     public let filename: String
     public let mimeType: String
 
-    public init(fileURL: URL, filename: String, mimeType: String) {
+    public init(fileURL: URL, filename: String, mimeType: String, id: String = UUIDv7.generate()) {
+        self.id = id
         self.fileURL = fileURL
         self.filename = filename
         self.mimeType = mimeType
@@ -278,6 +281,7 @@ public enum ShareUploadPolicy: Sendable {
             mimeType: item.mimeType,
             targetOrigin: targetOrigin,
             targetDeviceID: targetDeviceID,
+            id: item.id,
             baseDirectory: baseDirectory
         )) != nil else {
             return false

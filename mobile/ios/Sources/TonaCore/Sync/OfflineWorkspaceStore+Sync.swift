@@ -10,6 +10,26 @@ extension OfflineWorkspaceStore {
         inFlightOpIDs = opIDs
     }
 
+    /// Persists that these ops were handed to the transport before the request is sent. A lost
+    /// response leaves them possibly applied, so later edits must not replace them under a new `op_id`.
+    public func markPushAttempted(_ opIDs: Set<String>) throws {
+        ensureLoaded()
+        let fresh = opIDs.subtracting(state.attemptedOpIDs)
+        guard !fresh.isEmpty else { return }
+        state.attemptedOpIDs.append(contentsOf: fresh.sorted())
+        try persist()
+    }
+
+    public func attemptedOpIDs() -> Set<String> {
+        ensureLoaded()
+        return Set(state.attemptedOpIDs)
+    }
+
+    internal func pruneAttemptedOpIDs() {
+        let live = Set(state.outbox.map(\.opID))
+        state.attemptedOpIDs.removeAll { !live.contains($0) }
+    }
+
     public func beginPushBatch(
         maxCount: Int = SyncEngine.maxPushBatchSize,
         maxBytes: Int = SyncEngine.maxPushBatchBytes
@@ -60,6 +80,7 @@ extension OfflineWorkspaceStore {
             if res.isCompleted {
                 completedOps.append((op, res))
             } else if res.isRejected {
+                // Every rejected save keeps its text as a recoverable draft, whatever the server wording.
                 quarantineRejectedOp(op: op, result: res)
                 rejectedOps.append((op, res))
             } else {
@@ -92,6 +113,10 @@ extension OfflineWorkspaceStore {
             reconcileRejectedOp(op, pendingNotePaths: pendingNotePaths)
         }
         state.outbox = rebasePendingNoteSaves(remaining, acceptedNoteRevs: acceptedNoteRevs)
+        pruneAttemptedOpIDs()
+        if !completedOps.isEmpty || !rejectedOps.isEmpty {
+            syncMutationGeneration &+= 1
+        }
         // Do not advance state.syncCursor from POST /api/sync/push: cursor advances exclusively
         // from GET /api/sync (applyPullDelta) so concurrent desktop changes are never skipped.
         try persist()
@@ -130,13 +155,16 @@ extension OfflineWorkspaceStore {
         guard matchesStoreGeneration(expectedStoreGeneration) else { return }
         guard let idx = state.outbox.firstIndex(where: { $0.opID == opID }) else { return }
         let op = state.outbox.remove(at: idx)
+        pruneAttemptedOpIDs()
         let pendingNotePaths = Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID))
         reconcileRejectedOp(op, pendingNotePaths: pendingNotePaths)
+        syncMutationGeneration &+= 1
         let record = RejectedSyncOp(
             opID: op.opID,
             kind: op.kind,
             entityID: op.entityID,
-            reason: reason.isEmpty ? "rejected" : reason
+            reason: reason.isEmpty ? "rejected" : reason,
+            draftText: Self.recoverableDraft(of: op)
         )
         state.rejectedOps.insert(record, at: 0)
         if state.rejectedOps.count > Self.maxQuarantinedOps {
@@ -180,6 +208,7 @@ extension OfflineWorkspaceStore {
     public func markDemoSynced(now: Date = Date()) throws {
         ensureLoaded()
         state.outbox = []
+        state.attemptedOpIDs = []
         state.pendingUploads = []
         state.lastSyncDate = now
         try persist()
@@ -197,6 +226,7 @@ extension OfflineWorkspaceStore {
         } else {
             applyIncrementalDelta(delta)
         }
+        syncMutationGeneration &+= 1
         state.lastSyncDate = now
         try persist()
     }
@@ -251,13 +281,33 @@ extension OfflineWorkspaceStore {
         }
     }
 
+    /// The text of a rejected note save or to-do edit is the only copy of the user's offline edit once the cached body
+    /// is invalidated, so it is kept on the rejection record until the user copies or discards it.
+    private static func recoverableDraft(of op: SyncOperation) -> String? {
+        let text: String?
+        switch op.kind {
+        case .noteSave: text = op.payload.text
+        case .todoUpsert, .todoPatch: text = op.payload.title
+        default: text = nil
+        }
+        guard let text, !text.isEmpty else { return nil }
+        return text
+    }
+
+    public func removeRejectedOp(opID: String) throws {
+        ensureLoaded()
+        state.rejectedOps.removeAll { $0.opID == opID }
+        try persist()
+    }
+
     private func quarantineRejectedOp(op: SyncOperation, result: SyncPushResultItem) {
         let reason = (result.message?.isEmpty == false) ? result.message! : "rejected"
         let record = RejectedSyncOp(
             opID: op.opID,
             kind: op.kind,
             entityID: op.entityID,
-            reason: reason
+            reason: reason,
+            draftText: Self.recoverableDraft(of: op)
         )
         state.rejectedOps.insert(record, at: 0)
         if state.rejectedOps.count > Self.maxQuarantinedOps {
@@ -281,11 +331,15 @@ extension OfflineWorkspaceStore {
         // Replace cached entities on backup restore while preserving pending outbox and uploads.
         let pendingTodoIDs = Set(state.outbox.filter { $0.kind != .noteSave }.map(\.entityID))
         let pendingNotePaths = Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID))
+        let epochChanged = hasEpochChanged(incomingEpoch: delta.epoch)
+        let keepPendingTodoUpsert = state.needsResetPull && !epochChanged
+        let evictedTodoIDs = Set(delta.todos.filter { $0.isDeleted || $0.isLocalScope }.map(\.id))
 
-        let pendingTodos = state.todos.filter { pendingTodoIDs.contains($0.id) }
+        let pendingTodos = state.todos.filter { pendingTodoIDs.contains($0.id) && !$0.isLocalScope }
         state.todos = SyncMerge.assignMissingSortKeys(Self.deduplicateKeepingLatest(pendingTodos))
         mergeRemoteTodos(delta.todos)
 
+        let previousNotePaths = Set(state.notes.keys)
         var pendingNotes: [String: CachedNote] = [:]
         for path in pendingNotePaths {
             if let note = state.notes[path] {
@@ -295,8 +349,18 @@ extension OfflineWorkspaceStore {
         state.notes = pendingNotes
         mergeRemoteNotes(delta.notes)
         state.notes = state.notes.filter { path, note in
-            note.deletedAt == nil || pendingNotePaths.contains(path)
+            (!note.isLocalScope && !note.isDeleted) || pendingNotePaths.contains(path)
         }
+        let localScopePaths = Set(delta.notes.filter(\.isLocalScope).map { NotePage.stripLineFragment($0.path) })
+        for droppedPath in previousNotePaths.subtracting(state.notes.keys) {
+            evictNoteArtifacts(path: droppedPath, keepDrafts: !localScopePaths.contains(droppedPath))
+        }
+        pruneResetOrphanedDiagnostics(
+            localScopeNotePaths: localScopePaths,
+            pendingTodoIDs: pendingTodoIDs,
+            evictedTodoIDs: evictedTodoIDs,
+            keepPendingTodoUpsert: keepPendingTodoUpsert
+        )
 
         state.documents = Self.deduplicateKeepingLatest(
             delta.documents.filter { !$0.isDeleted && !$0.isLocalScope }
@@ -309,6 +373,45 @@ extension OfflineWorkspaceStore {
         state.syncCursor = delta.cursor
         state.syncEpoch = delta.epoch
         state.needsResetPull = false
+    }
+
+    private func hasEpochChanged(incomingEpoch: String?) -> Bool {
+        guard let incoming = incomingEpoch, !incoming.isEmpty,
+              let local = state.syncEpoch, !local.isEmpty else {
+            return false
+        }
+        return incoming != local
+    }
+
+    private func pruneResetOrphanedDiagnostics(
+        localScopeNotePaths: Set<String>,
+        pendingTodoIDs: Set<String>,
+        evictedTodoIDs: Set<String>,
+        keepPendingTodoUpsert: Bool
+    ) {
+        let survivingTodoIDs = Set(
+            state.todos.filter { !$0.isDeleted && !$0.isLocalScope }.map(\.id)
+        ).union(pendingTodoIDs)
+        let survivingNotePaths = Set(state.notes.keys.map { NotePage.stripLineFragment($0) })
+
+        state.rejectedOps.removeAll { op in
+            if op.kind == .noteSave {
+                let path = NotePage.stripLineFragment(op.entityID)
+                // A draft of a note that vanished from the server is the only copy of the offline edit.
+                if op.draftText != nil { return localScopeNotePaths.contains(path) }
+                return !survivingNotePaths.contains(NotePage.stripLineFragment(op.entityID))
+            }
+            if evictedTodoIDs.contains(op.entityID) {
+                return true
+            }
+            if survivingTodoIDs.contains(op.entityID) {
+                return false
+            }
+            return !(op.kind == .todoUpsert && keepPendingTodoUpsert)
+        }
+        state.conflictNotices.removeAll { notice in
+            !survivingNotePaths.contains(NotePage.stripLineFragment(notice.originalPath))
+        }
     }
 
     private func applyIncrementalDelta(_ delta: SyncPullResponse) {

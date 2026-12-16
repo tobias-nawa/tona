@@ -320,21 +320,29 @@ public enum DocumentDetailHydrator: Sendable {
         expectedStoreGeneration: UInt64? = nil,
         shouldCommit: @Sendable () async -> Bool = { true }
     ) async -> TonaDocument? {
-        let cached = await store.cachedDocument(id: id)
+        let syncGen = await store.syncMutationGeneration
         do {
             let remote = try await client.getDocument(id: id)
             guard await shouldCommit() else { return nil }
-            try? await store.cacheDocument(remote, expectedStoreGeneration: expectedStoreGeneration)
+            let committed = (try? await store.cacheDocument(
+                remote,
+                expectedStoreGeneration: expectedStoreGeneration,
+                expectedSyncMutationGeneration: syncGen
+            )) ?? false
             if remote.isLocalScope {
                 return nil
             }
-            return await store.cachedDocument(id: id) ?? remote
+            if committed {
+                return await store.cachedDocument(id: id) ?? remote
+            }
+            return await store.cachedDocument(id: id)
         } catch let apiError as TonaAPIError where apiError.statusCode == 403 || apiError.statusCode == 404 {
             guard await shouldCommit() else { return nil }
             try? await store.evictDocument(id: id, expectedStoreGeneration: expectedStoreGeneration)
             return nil
         } catch {
-            return cached
+            guard await shouldCommit() else { return nil }
+            return await store.cachedDocument(id: id)
         }
     }
 }

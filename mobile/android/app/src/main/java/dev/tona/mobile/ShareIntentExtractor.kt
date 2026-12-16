@@ -10,6 +10,11 @@ import android.os.Build
 import android.os.Parcelable
 import android.provider.OpenableColumns
 import dev.tona.mobile.data.PendingShareItem
+import dev.tona.mobile.data.ShareExtraction
+import dev.tona.mobile.data.ShareFilenames
+import dev.tona.mobile.data.ShareSkipReason
+import dev.tona.mobile.data.ShareSpoolRegistry
+import dev.tona.mobile.data.ShareSkipSummary
 import dev.tona.mobile.data.ShareSpoolViewModel
 import dev.tona.mobile.data.ShareUriValidator
 import java.io.ByteArrayInputStream
@@ -26,11 +31,21 @@ internal object ShareIntentExtractor {
         spoolViewModel: ShareSpoolViewModel,
         intent: Intent?,
         isActive: () -> Boolean = { true },
-    ): List<PendingShareItem> {
-        if (intent == null || !isActive()) return emptyList()
-        val spoolDir = File(context.cacheDir, ShareReceiverActivity.SPOOL_DIR_NAME).apply { mkdirs() }
-        ShareSpoolViewModel.pruneStaleSpoolFiles(spoolDir, keepPaths = spoolViewModel.activeFilePaths())
+    ): List<PendingShareItem> = extractShare(context, spoolViewModel, intent, isActive).items
+
+    /** Like [extractSharedItems], but also reports what was skipped and why. */
+    fun extractShare(
+        context: Context,
+        spoolViewModel: ShareSpoolViewModel,
+        intent: Intent?,
+        isActive: () -> Boolean = { true },
+    ): ShareExtraction {
+        if (intent == null || !isActive()) return ShareExtraction(emptyList())
+        val spoolRoot = File(context.cacheDir, ShareReceiverActivity.SPOOL_DIR_NAME).apply { mkdirs() }
+        ShareSpoolViewModel.pruneStaleSpoolFiles(spoolRoot, keepPaths = ShareSpoolRegistry.livePaths())
+        val spoolDir = File(spoolRoot, spoolViewModel.spoolId).apply { mkdirs() }
         val uris = mutableListOf<Uri>()
+        var overCap = 0
         when (intent.action) {
             Intent.ACTION_SEND -> {
                 parcelableUri(intent, Intent.EXTRA_STREAM)?.let { uris.add(it) }
@@ -38,11 +53,14 @@ internal object ShareIntentExtractor {
                     return extractSharedTextIfPresent(intent, spoolDir, spoolViewModel, isActive)
                 }
             }
-            Intent.ACTION_SEND_MULTIPLE -> uris.addAll(
-                parcelableUriList(intent, Intent.EXTRA_STREAM).take(ShareUriValidator.MAX_SHARE_ITEMS),
-            )
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val all = parcelableUriList(intent, Intent.EXTRA_STREAM)
+                uris.addAll(all.take(ShareUriValidator.MAX_SHARE_ITEMS))
+                overCap = (all.size - ShareUriValidator.MAX_SHARE_ITEMS).coerceAtLeast(0)
+            }
         }
-        return spoolUriList(context, spoolViewModel, intent, uris, spoolDir, isActive)
+        val spooled = spoolUriList(context, spoolViewModel, intent, uris, spoolDir, isActive)
+        return spooled.copy(skipped = spooled.skipped.plus(ShareSkipReason.COUNT_CAP, overCap))
     }
 
     private fun extractSharedTextIfPresent(
@@ -50,15 +68,20 @@ internal object ShareIntentExtractor {
         spoolDir: File,
         spoolViewModel: ShareSpoolViewModel,
         isActive: () -> Boolean,
-    ): List<PendingShareItem> {
-        val plain = runCatching { intent.getStringExtra(Intent.EXTRA_TEXT) }.getOrNull()
-        if (plain.isNullOrBlank() || !isActive()) return emptyList()
-        val item = spoolSharedText(plain, spoolDir, spoolViewModel) ?: return emptyList()
+    ): ShareExtraction {
+        val plain = runCatching { intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() }.getOrNull()
+        if (plain.isNullOrBlank() || !isActive()) return ShareExtraction(emptyList())
+        val item = spoolSharedText(plain, spoolDir, spoolViewModel)
+        if (item == null) {
+            val tooBig = plain.toByteArray(Charsets.UTF_8).size.toLong() > ShareUriValidator.MAX_SHARE_BYTES
+            val reason = if (tooBig) ShareSkipReason.SIZE_CAP else ShareSkipReason.UNREADABLE
+            return ShareExtraction(emptyList(), ShareSkipSummary.NONE.plus(reason))
+        }
         if (!isActive()) {
             spoolViewModel.untrackAndDelete(item.spooledFile)
-            return emptyList()
+            return ShareExtraction(emptyList())
         }
-        return listOf(item)
+        return ShareExtraction(listOf(item))
     }
 
     private fun spoolUriList(
@@ -68,28 +91,38 @@ internal object ShareIntentExtractor {
         uris: List<Uri>,
         spoolDir: File,
         isActive: () -> Boolean,
-    ): List<PendingShareItem> {
+    ): ShareExtraction {
+        var skipped = ShareSkipSummary.NONE
         var remainingBudget = ShareUriValidator.MAX_AGGREGATE_SHARE_BYTES
         val extracted = mutableListOf<PendingShareItem>()
         val fallbackMime = runCatching { intent.type }.getOrNull()?.trim()?.ifBlank { null }
             ?: "application/octet-stream"
-        for (uri in uris.take(ShareUriValidator.MAX_SHARE_ITEMS)) {
-            if (remainingBudget <= 0L) break
+        for ((index, uri) in uris.withIndex()) {
+            if (remainingBudget <= 0L) {
+                // The aggregate budget is spent: every URI from here on is dropped for size.
+                skipped = skipped.plus(ShareSkipReason.SIZE_CAP, uris.size - index)
+                break
+            }
             if (!isActive()) {
                 extracted.forEach { spoolViewModel.untrackAndDelete(it.spooledFile) }
-                return emptyList()
+                return ShareExtraction(emptyList())
             }
             val perFileLimit = minOf(ShareUriValidator.MAX_SHARE_BYTES, remainingBudget)
-            val item = spoolUri(context, spoolViewModel, uri, fallbackMime, spoolDir, perFileLimit) ?: continue
+            val spooled = spoolUri(context, spoolViewModel, uri, fallbackMime, spoolDir, perFileLimit)
+            val item = spooled.first
+            if (item == null) {
+                skipped = skipped.plus(spooled.second)
+                continue
+            }
             if (!isActive()) {
                 spoolViewModel.untrackAndDelete(item.spooledFile)
                 extracted.forEach { spoolViewModel.untrackAndDelete(it.spooledFile) }
-                return emptyList()
+                return ShareExtraction(emptyList())
             }
             remainingBudget -= item.sizeBytes
             extracted.add(item)
         }
-        return extracted
+        return ShareExtraction(extracted, skipped)
     }
 
     internal fun spoolSharedText(
@@ -152,28 +185,30 @@ internal object ShareIntentExtractor {
         fallbackMime: String,
         spoolDir: File,
         maxBytes: Long,
-    ): PendingShareItem? {
-        if (!ShareUriValidator.isAllowedUri(uri.scheme, uri.authority, context.packageName)) {
-            return null
-        }
-        val target = runCatching { createSpoolFile(spoolDir, spoolViewModel) }.getOrNull() ?: return null
+    ): Pair<PendingShareItem?, ShareSkipReason> {
+        val unreadable = null to ShareSkipReason.UNREADABLE
+        if (!ShareUriValidator.isAllowedUri(uri.scheme, uri.authority, context.packageName)) return unreadable
+        val target = runCatching { createSpoolFile(spoolDir, spoolViewModel) }.getOrNull() ?: return unreadable
+        var exceeded = false
         val written = runCatching {
             context.contentResolver.openInputStream(uri)?.use {
-                ShareUriValidator.copyBoundedToFile(it, target, maxBytes)
+                ShareUriValidator.copyBoundedToFile(it, target, maxBytes).also { n -> if (n == null) exceeded = true }
             }
         }.getOrNull()
         if (written == null) {
             spoolViewModel.untrackAndDelete(target)
-            return null
+            return null to (if (exceeded) ShareSkipReason.SIZE_CAP else ShareSkipReason.UNREADABLE)
         }
         val mime = runCatching { context.contentResolver.getType(uri) }
             .getOrNull()
             ?.trim()
             ?.ifBlank { null }
             ?: fallbackMime
-        val filename = queryDisplayName(context, uri)?.trim()?.ifBlank { null }
-            ?: defaultFilenameForMime(mime)
-        return PendingShareItem(filename, mime, written, target)
+        val filename = ShareFilenames.withMimeExtension(
+            queryDisplayName(context, uri)?.trim()?.ifBlank { null } ?: defaultFilenameForMime(mime),
+            mime,
+        )
+        return PendingShareItem(filename, mime, written, target) to ShareSkipReason.UNREADABLE
     }
 
     internal fun defaultFilenameForMime(mimeType: String): String {

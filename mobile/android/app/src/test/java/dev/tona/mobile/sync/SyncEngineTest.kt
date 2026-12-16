@@ -104,6 +104,7 @@ class SyncEngineTest {
     fun syncEngineHandlesOfflineEditsIdempotentPushFieldMergeConflictAndUploads() = runTest {
         val dir = tempFolder.newFolder("engine_store")
         val store = OfflineWorkspaceStore(dir)
+        store.save(WorkspaceSnapshot(syncCursor = 1L, syncEpoch = "ep-1"))
         val connectivity = StaticConnectivityObserver(initialOnline = false)
         var now = 1_000L
         val engine = SyncEngine(store, connectivity, clockMs = { ++now })

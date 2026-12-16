@@ -122,6 +122,7 @@ final class Audit1176HardeningTests: XCTestCase {
         try await store.cacheNotePage(
             NotePage(path: "notes/plan.md", name: "Plan", text: "Base rev 3", rev: "3", syncRev: 3)
         )
+        try await store.applyPullDelta(SyncPullResponse(cursor: 3, epoch: "ep-1176"))
         let (_, op1) = try await store.saveNoteOffline(
             path: "notes/plan.md", name: "Plan", text: "Offline draft 1", baseRev: "3", syncRev: 3
         )
