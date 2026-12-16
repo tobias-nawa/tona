@@ -74,6 +74,7 @@ def test_job_name_parser():
         "backup-remote-integration",
         "fullstack-e2e",
         "release-build-windows",
+        "engine-windows-hip",
         "tests-ok",
         "main-health",
     ]

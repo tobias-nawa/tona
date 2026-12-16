@@ -241,6 +241,7 @@ EXPECTED = {
     "engine-macos": {"metal", "macos"},
     "engine-windows": {"installer", "windows"},
     "engine-windows-cuda": {"cuda", "windows"},
+    "engine-windows-hip": {"shared", "hip", "windows", "installer"},
     "release-build-windows": {"win_release"},
 }
 LINUX_TIER = {"engine-cpu-tests", "clang-tidy", "mini-tokens", "e2e-cpu", "ubuntu-no-gpu", "coverage", "fullstack-e2e"}
