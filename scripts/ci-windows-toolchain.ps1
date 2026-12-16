@@ -19,16 +19,33 @@ if (-not $vsPath) { throw 'Visual Studio C++ build tools not found' }
 $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
 if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
 
+# ROCm 7.2.1 clang 22 cannot compile HIP against the MSVC 14.52 STL (VS 2026): its <cmath> declares isgreater and
+# friends as host-device builtins and clashes with clang's HIP math wrappers. The HIP build uses the 14.44 toolset (VS 2022
+# 17.14), side by side with the newer one, which is also what the maintainer's Windows machine builds with.
+$vcArgs = ''
+if ($Hip) {
+  $hipTools = '14.44'
+  $msvcRoot = Join-Path $vsPath 'VC\Tools\MSVC'
+  if (-not (Get-ChildItem -Path $msvcRoot -Directory -Filter "$hipTools.*" -ErrorAction SilentlyContinue)) {
+    Write-Host "MSVC toolsets present: $((Get-ChildItem -Path $msvcRoot -Directory | Select-Object -ExpandProperty Name) -join ', ')"
+    $setup = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
+    & $setup modify --installPath $vsPath --add Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64 --quiet --norestart --noUpdateInstaller
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { throw "adding the MSVC $hipTools toolset failed ($LASTEXITCODE)" }
+    if (-not (Get-ChildItem -Path $msvcRoot -Directory -Filter "$hipTools.*" -ErrorAction SilentlyContinue)) { throw "MSVC $hipTools toolset missing after the install" }
+  }
+  $vcArgs = " -vcvars_ver=$hipTools"
+}
 $env:_TONA_VCVARS = $vcvars
+$env:_TONA_VCARGS = $vcArgs
 $oldPath = @($env:PATH -split ';' | Where-Object { $_ })
-$lines = & cmd.exe /d /c 'call "%_TONA_VCVARS%" >nul && set'
+$lines = & cmd.exe /d /c 'call "%_TONA_VCVARS%"%_TONA_VCARGS% >nul && set'
 if ($LASTEXITCODE -ne 0) { throw "vcvars64.bat failed ($LASTEXITCODE)" }
 foreach ($line in $lines) {
   $eq = $line.IndexOf('=')
   if ($eq -le 0) { continue }
   $k = $line.Substring(0, $eq)
   $v = $line.Substring($eq + 1)
-  if ($k -eq '_TONA_VCVARS' -or $k -ieq 'PROMPT') { continue }
+  if ($k -eq '_TONA_VCVARS' -or $k -eq '_TONA_VCARGS' -or $k -ieq 'PROMPT') { continue }
   if ($k -ieq 'PATH') {
     $newDirs = @($v -split ';' | Where-Object { $_ -and ($oldPath -notcontains $_) })
     [array]::Reverse($newDirs)
