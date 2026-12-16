@@ -110,6 +110,15 @@ int check_paths(Options& o) {
     return kExitOk;
 }
 
+// A models folder that is, holds, or sits in the install would be wiped with it by `tona uninstall`
+int check_models_dir(const Target& t) {
+    if (!t.release) return kExitOk;
+    const std::string bad = models_dir_conflict(t.root, t.models_dir);
+    if (bad.empty()) return kExitOk;
+    std::fprintf(stderr, "tona setup: %s; choose another --models-dir\n", bad.c_str());
+    return kExitUsage;
+}
+
 }  // namespace
 
 int run_setup(const std::vector<std::string>& args) {
@@ -124,6 +133,7 @@ int run_setup(const std::vector<std::string>& args) {
     if (o.help || o.help_dev) return std::fputs(o.help_dev ? kUsageDev : kUsage, stdout), kExitOk;
     if (const int bad = check_paths(o)) return bad;
     const Target t = make_target(o);
+    if (const int bad = check_models_dir(t)) return bad;
     if (o.dump_pages) return dump_pages(o, t);
     // Plans change nothing: --print, --json and --dry-run need no question and no confirmation
     if (o.print || o.json || o.dry) return run_headless(o, t, true);

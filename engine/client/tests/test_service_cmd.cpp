@@ -157,13 +157,14 @@ void test_macos_start_without_a_pid_file_says_so() {
     Rig rig("service-macos-nopid");
     const fs::path root = rig.dir.path() / "root";
     fs::create_directories(root / "current/bin");
-    std::ofstream(root / "current/bin/tona") << "#!/bin/sh\nexit 0\n";
+    std::ofstream(root / "current/bin/tona") << "#!/bin/sh\necho 'tona: no model configured'\nprintf '\\033[0m\\n'\n";
     fs::permissions(root / "current/bin/tona", fs::perms::owner_all);
     Env env = Env::for_release(root.string());
     env.macos = true;
     env.no_systemd = true;  // also simulates running this test inside a Linux container without systemd
     env.state_dir = (rig.dir.path() / "state").string();
     EXPECT(rig.run(env, "start") == 1 && has(rig.out.str(), "did not start") && !has(rig.out.str(), "started on"));
+    EXPECT(has(rig.out.str(), "\ntona: no model configured\n") && !has(rig.out.str(), "\033"));
 }
 
 int autostart(Rig& rig, const Env& env, const std::string& arg) {

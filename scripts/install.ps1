@@ -60,8 +60,12 @@ try {
     if ($sig.Status -ne 'Valid') {
         throw "tona: Authenticode signature verification failed for ${asset}: $($sig.Status) ($($sig.StatusMessage))"
     }
-    if ($repo -eq 'tobias-nawa/tona' -and $sig.SignerCertificate.Subject -notmatch '(?<![^\s,])CN=Tobias Nawa(,|\z)') {
-        throw "tona: unexpected signer subject on ${asset}: $($sig.SignerCertificate.Subject)"
+    if ($repo -eq 'tobias-nawa/tona') {
+        $rdns = @($sig.SignerCertificate.SubjectName.Format($true) -split '\r?\n' | ForEach-Object { $_.Trim() })
+        $simpleName = $sig.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+        if (($rdns -cnotcontains 'CN=Tobias Nawa') -or ($simpleName -cne 'Tobias Nawa')) {
+            throw "tona: unexpected signer subject on ${asset}: $($sig.SignerCertificate.Subject)"
+        }
     }
 
     $setupArgs = @($args)

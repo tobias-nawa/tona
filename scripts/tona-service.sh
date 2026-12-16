@@ -4,7 +4,7 @@
 # tona-server as a systemd user service (macOS: a background process, no service yet). Called through just (hidden recipes start, stop, install-service) by tona and the installer
 #   start      one is already running: nothing; installed service: systemctl --user start; otherwise a transient
 #              service (systemd-run) that disappears with stop
-#   stop       stop the service; if the server runs in a terminal (just run): SIGTERM to its PID from /status
+#   stop       stop the service; if the server runs as a background process (macOS, Windows): SIGTERM to the PID of the pid file written by start
 #   install    set the service up permanently, starts at login
 #   uninstall  remove it again
 # Settings from the environment (just sets them, also from work/tona.conf): TONA_MODEL, TONA_DRAFTER, TONA_PORT, TONA_CTX,
@@ -27,7 +27,7 @@ if [[ ! "$port" =~ ^[0-9]+$ ]]; then
     echo "invalid TONA_PORT: $port" >&2
     exit 2
 fi
-# macOS and Windows (Git Bash) have no systemd: the server is a background process that stop ends via /status
+# macOS and Windows (Git Bash) have no systemd: the server is a background process that stop ends via its pid file
 case "$(uname -s)" in Darwin | MINGW* | MSYS* | CYGWIN*) bg=1 ;; *) bg=0 ;; esac
 # Memory limit as in just run: TONA_RAM_GB (page cache included), else RAM minus 6 GB for the rest of the system
 if [ -n "${TONA_RAM_GB:-}" ]; then
@@ -93,13 +93,19 @@ check_no_newlines() {
     done
 }
 
-systemd_quote() {
+# systemd unescapes %% in all unit values, but only expands $ and unescapes $$ in Exec*= lines (systemd.service(5)).
+systemd_quote_env() {
     local s=$1
     s=${s//\\/\\\\}
     s=${s//\"/\\\"}
     s=${s//%/%%}
-    s=${s//\$/\$\$}
     printf '"%s"' "$s"
+}
+
+systemd_quote_exec() {
+    local s=$1
+    s=${s//\$/\$\$}
+    systemd_quote_env "$s"
 }
 
 ctx=${TONA_CTX:-262144}
@@ -129,6 +135,26 @@ unit_port() {
     systemctl --user show $unit -p ExecStart --value | grep -o -- '--port [0-9]*' | head -1 | cut -d' ' -f2
 }
 
+# PID to signal on stop. Any local process can listen on the port and answer /status with any PID (0 is our whole
+# process group, 1 is init), so the PID is only used when ps says the process is a tona-server: the pid file written
+# by start first, the /status PID only for a server started in a terminal (just run) that has no pid file.
+# ps -o comm= is the check macOS, Linux and Git Bash share; a Windows PID that the Git Bash ps does not list is refused.
+is_tona_server() {
+    local comm
+    [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -gt 1 ] || return 1
+    comm=$(ps -p "$1" -o comm= 2>/dev/null) || return 1
+    comm=$(basename "${comm// /}")
+    [ "$comm" = tona-server ] || [ "$comm" = tona-server.exe ]
+}
+own_server_pid() {
+    local pid
+    for pid in "$(cat "$repo/work/tona-server.pid" 2>/dev/null || true)" \
+               "$(status 2>/dev/null | sed -n 's/.*"pid":\([0-9]*\).*/\1/p' || true)"; do
+        if is_tona_server "$pid"; then echo "$pid"; return 0; fi
+    done
+    return 1
+}
+
 if [ "$bg" = 1 ] && { [ "${1:-}" = install ] || [ "${1:-}" = uninstall ]; }; then
     echo "no service on macOS or Windows yet (launchd, Task Scheduler): tona start runs the server until tona stop" >&2
     exit 1
@@ -141,7 +167,7 @@ start)
         exit 1
     fi
     if [ "$bg" = 1 ]; then
-        # no systemd (launchd comes with the release): a background process that just stop ends via /status
+        # no systemd (launchd comes with the release): a background process that stop ends via its pid file
         log=$repo/work/tona-server.log
         cd "$repo"
         nohup env "${envs[@]}" "${cmd[@]}" >"$log" 2>&1 </dev/null &
@@ -183,7 +209,7 @@ stop)
     if [ "$(unit_port)" = "$port" ]; then
         systemctl --user stop $unit
         echo "stopped"
-    elif pid=$(status | sed -n 's/.*"pid":\([0-9]*\).*/\1/p') && [ -n "$pid" ]; then
+    elif pid=$(own_server_pid); then
         # a native Windows process has a Windows PID that kill of Git Bash does not know
         if [ "$bg" = 1 ] && command -v taskkill >/dev/null && taskkill //PID "$pid" //F >/dev/null 2>&1; then :; else kill "$pid"; fi
         echo "stop sent to PID $pid"
@@ -197,7 +223,7 @@ install)
     mkdir -p "$(dirname "$file")"
     exec_start=""
     for arg in "${cmd[@]}"; do
-        q=$(systemd_quote "$arg")
+        q=$(systemd_quote_exec "$arg")
         exec_start="${exec_start:+$exec_start }$q"
     done
     {
@@ -209,10 +235,10 @@ install)
         echo "[Service]"
         printf 'WorkingDirectory=%s\n' "${repo//%/%%}"
         # systemd expands %p in a unit file (to the unit prefix), so a literal %p is written as %%p
-        for e in "${envs[@]}"; do printf 'Environment=%s\n' "$(systemd_quote "$e")"; done
+        for e in "${envs[@]}"; do printf 'Environment=%s\n' "$(systemd_quote_env "$e")"; done
         if [ -n "$diag" ]; then
-            printf 'ExecStartPre=%s rotate-diag\n' "$(systemd_quote "$repo/scripts/tona-service.sh")"
-            printf 'Environment=%s\n' "$(systemd_quote "TONA_DIAG_DIR=$diag")"
+            printf 'ExecStartPre=%s rotate-diag\n' "$(systemd_quote_exec "$repo/scripts/tona-service.sh")"
+            printf 'Environment=%s\n' "$(systemd_quote_env "TONA_DIAG_DIR=$diag")"
             echo "LimitCORE=infinity"
         fi
         printf 'ExecStart=%s\n' "$exec_start"

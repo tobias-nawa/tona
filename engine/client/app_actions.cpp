@@ -52,6 +52,11 @@ void Center::do_switch(const std::string& id) {
         [this, id = id, catalog = ui_.catalog, snap = current_env()] {
             const std::string err = switch_model(snap, *control_, catalog, id);
             if (!err.empty()) post([](UiState& ui) { ui.switching_from.clear(), ui.switching_to.clear(); });
+            // The switch wrote the model into tona.conf: the form must not show (or save) the old one
+            else
+                post([this](UiState& ui) {
+                    if (!ui.settings.dirty) ui.config = load_config(env_);
+                });
             return err;
         },
         true);

@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <ostream>
 #include <sstream>
 #include <thread>
@@ -11,6 +12,7 @@
 
 #include "base/env.h"
 #include "client/background.h"
+#include "client/views/term.h"
 #include "core/autostart.h"
 #include "core/catalog.h"
 #include "core/policy/use_policy.h"
@@ -35,6 +37,24 @@ int relay_process(const std::vector<std::string>& argv, std::ostream& out) {
 int relay_checkout_start(const Env& env, std::ostream& out) {
     if (const char* custom = tona::env::text("TONA_START_CMD")) return relay(custom, out);
     return relay_process(env.just_argv("start"), out);
+}
+
+// The last non-empty line the server wrote to its log: why it ended (no model configured, a port in use)
+std::string last_log_line(const std::string& log_path) {
+    // Only the tail: a long-running server's log can be large
+    std::ifstream file(log_path, std::ios::binary | std::ios::ate);
+    constexpr std::streamoff kTail = 8192;
+    const std::streamoff size = file ? static_cast<std::streamoff>(file.tellg()) : 0;
+    file.seekg(size > kTail ? size - kTail : 0);
+    std::ostringstream tail;
+    tail << file.rdbuf();
+    std::istringstream in(tail.str());
+    std::string line, last;
+    while (std::getline(in, line)) {
+        const std::string clean = top::sanitize_terminal_text(install::trim(line));
+        if (!install::trim(clean).empty()) last = clean;
+    }
+    return last;
 }
 
 bool wait_for_pid_file(const Env& env) {
@@ -79,6 +99,7 @@ int start_release(const Env& env, std::ostream& out) {
     // The started program writes the pid file itself; `tona stop` right after this command needs it
     if (env.background() && !env.windows && !tona::env::text("TONA_START_CMD") && !wait_for_pid_file(env)) {
         out << "the server did not start (no " << env.server_pid() << " after 3 s); see " << env.server_log() << "\n";
+        if (const std::string why = last_log_line(env.server_log()); !why.empty()) out << why << "\n";
         return 1;
     }
     out << "started on port " << env.port << " (progress: tona, log: "
