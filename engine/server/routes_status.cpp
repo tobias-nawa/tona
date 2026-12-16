@@ -120,7 +120,7 @@ bool browser_guard(const ServerContext& ctx, const httplib::Request& req, httpli
     res.set_content(
         json({{"type", "error"},
               {"error", {{"type", "permission_error"}, {"message", "request from a foreign site refused"}}}})
-            .dump(),
+            .dump(-1, ' ', false, json::error_handler_t::replace),
         "application/json");
     return false;
 }
@@ -142,23 +142,23 @@ void handle_health(ServerContext& ctx, const httplib::Request& req, httplib::Res
         const ModelState st = slot.lifecycle->state();
         const int64_t n_ctx = slot_n_ctx(ctx, slot, false);
         if (st == ModelState::Unloaded) {
-            res.set_content(
-                json({{"status", "idle"}, {"state", "unloaded"}, {"model", active_id}, {"n_ctx", n_ctx}}).dump(),
-                "application/json");
+            res.set_content(json({{"status", "idle"}, {"state", "unloaded"}, {"model", active_id}, {"n_ctx", n_ctx}})
+                                .dump(-1, ' ', false, json::error_handler_t::replace),
+                            "application/json");
             return;
         }
         res.status = 503;
         res.set_header("Retry-After", "5");
-        res.set_content(
-            json({{"status", model_state_name(st)}, {"state", model_state_name(st)}, {"model", active_id}}).dump(),
-            "application/json");
+        res.set_content(json({{"status", model_state_name(st)}, {"state", model_state_name(st)}, {"model", active_id}})
+                            .dump(-1, ' ', false, json::error_handler_t::replace),
+                        "application/json");
         return;
     }
     const int64_t n_ctx = slot_n_ctx(ctx, slot, true);
     json body = {{"status", "ok"}, {"state", "loaded"}, {"model", active_id}, {"n_ctx", n_ctx}};
     // Omit local workspace project name and coding activity on unauthenticated non-loopback /health requests.
     if (is_loopback_bind(ctx.opt.host) || has_valid_api_key(ctx, req)) add_coding_fields(ctx, active_id, body);
-    res.set_content(body.dump(), "application/json");
+    res.set_content(body.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
 }
 
 json model_entry_json(const ServerContext& ctx, const ModelSlot& slot, bool loaded, const char* state_name) {
@@ -189,7 +189,8 @@ json model_entry_json(const ServerContext& ctx, const ModelSlot& slot, bool load
 
 void handle_models(ServerContext& ctx, httplib::Response& res) {
     if (ctx.audio_only) {
-        res.set_content(json({{"object", "list"}, {"data", json::array()}, {"has_more", false}}).dump(),
+        res.set_content(json({{"object", "list"}, {"data", json::array()}, {"has_more", false}})
+                            .dump(-1, ' ', false, json::error_handler_t::replace),
                         "application/json");
         return;
     }
@@ -201,13 +202,17 @@ void handle_models(ServerContext& ctx, httplib::Response& res) {
         if (slots.size() == 1 && slot->lifecycle && !lease && st != ModelState::Unloaded) {
             res.status = 503;
             res.set_header("Retry-After", "5");
-            res.set_content(json({{"status", model_state_name(st)}}).dump(), "application/json");
+            res.set_content(
+                json({{"status", model_state_name(st)}}).dump(-1, ' ', false, json::error_handler_t::replace),
+                "application/json");
             return;
         }
         const bool loaded = !slot->lifecycle || static_cast<bool>(lease);
         list.push_back(model_entry_json(ctx, *slot, loaded, model_state_name(loaded ? ModelState::Loaded : st)));
     }
-    res.set_content(json({{"object", "list"}, {"data", list}, {"has_more", false}}).dump(), "application/json");
+    res.set_content(json({{"object", "list"}, {"data", list}, {"has_more", false}})
+                        .dump(-1, ' ', false, json::error_handler_t::replace),
+                    "application/json");
 }
 
 void cancel_lookback(ServerContext& ctx) {
@@ -344,7 +349,7 @@ void register_gate(ServerContext& ctx) {
             res.status = 401;
             res.set_content(json({{"type", "error"},
                                   {"error", {{"type", "authentication_error"}, {"message", "invalid x-api-key"}}}})
-                                .dump(),
+                                .dump(-1, ' ', false, json::error_handler_t::replace),
                             "application/json");
             return httplib::Server::HandlerResponse::Handled;
         }
@@ -353,7 +358,7 @@ void register_gate(ServerContext& ctx) {
             res.set_content(
                 json({{"type", "error"},
                       {"error", {{"type", "invalid_request_error"}, {"message", "request body not allowed"}}}})
-                    .dump(),
+                    .dump(-1, ' ', false, json::error_handler_t::replace),
                 "application/json");
             return httplib::Server::HandlerResponse::Handled;
         }
@@ -372,7 +377,7 @@ void register_gate(ServerContext& ctx) {
         res.set_content(
             json({{"status", "loading"},
                   {"error", {{"type", "overloaded_error"}, {"message", "tona-server is still loading the model"}}}})
-                .dump(),
+                .dump(-1, ' ', false, json::error_handler_t::replace),
             "application/json");
         return httplib::Server::HandlerResponse::Handled;
     });
@@ -387,15 +392,17 @@ void detect_route(ServerContext& ctx, const httplib::Request& req, httplib::Resp
     const json body = json::parse(req.body, nullptr, false);
     if (!body.is_object() || !body.contains("text") || !body["text"].is_string()) {
         res.status = 400;
-        res.set_content(
-            anthropic_error("invalid_request_error", R"(POST {"text": "..."} when the model is loaded)").dump(),
-            "application/json");
+        res.set_content(anthropic_error("invalid_request_error", R"(POST {"text": "..."} when the model is loaded)")
+                            .dump(-1, ' ', false, json::error_handler_t::replace),
+                        "application/json");
         return;
     }
     const std::string text = body["text"].get<std::string>();
     if (text.size() > kMaxBytes) {
         res.status = 413;
-        res.set_content(anthropic_error("invalid_request_error", "text over 1 MB").dump(), "application/json");
+        res.set_content(anthropic_error("invalid_request_error", "text over 1 MB")
+                            .dump(-1, ' ', false, json::error_handler_t::replace),
+                        "application/json");
         return;
     }
     const auto slot_ptr = ctx.active();
@@ -408,9 +415,9 @@ void detect_route(ServerContext& ctx, const httplib::Request& req, httplib::Resp
     const bool ready = slot.lifecycle ? static_cast<bool>(lease) : ctx.ready.load();
     if (!ready || !slot.tok) {
         res.status = 503;
-        res.set_content(
-            anthropic_error("invalid_request_error", R"(POST {"text": "..."} when the model is loaded)").dump(),
-            "application/json");
+        res.set_content(anthropic_error("invalid_request_error", R"(POST {"text": "..."} when the model is loaded)")
+                            .dump(-1, ' ', false, json::error_handler_t::replace),
+                        "application/json");
         return;
     }
     const tona::watermark::Result r =
@@ -421,7 +428,7 @@ void detect_route(ServerContext& ctx, const httplib::Request& req, httplib::Resp
                           {"p_value", r.p_value},
                           {"false_positive_rate", tona::watermark::kAlpha},
                           {"verdict", tona::watermark::verdict_text(tona::watermark::verdict(r))}})
-                        .dump(),
+                        .dump(-1, ' ', false, json::error_handler_t::replace),
                     "application/json");
 }
 

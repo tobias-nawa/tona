@@ -449,7 +449,19 @@ static void test_malformed_tools_no_throw() {
     expect("valid flat tool after malformed entries", rm.calls.size() == 1 && rm.calls[0].args["limit"] == 42);
 }
 
+// The parser outlives the tools it was built from (the context hook passes a temporary); ASan flags a dangling read
+static void test_parser_owns_tools() {
+    for (const auto family : {tona::ChatFamily::Qwen3Coder, tona::ChatFamily::Qwen4, tona::ChatFamily::Nemotron,
+                              tona::ChatFamily::Kolibri}) {
+        const auto parser = tona::server::chat_format(family).make_parser(false, json::parse(R"([{"function":
+            {"name": "f", "parameters": {"properties": {"n": {"type": "integer"}}}}}])"));
+        auto ev = parser->feed("<tool_call>\n<function=f>\n<parameter=n>\n42\n</parameter>\n</function>\n</tool_call>");
+        expect("parser keeps its own tools", ev.size() == 1 && ev[0].call.name == "f");
+    }
+}
+
 static void run_all() {
+    test_parser_owns_tools();
     test_format_facts();
     test_nemotron_render();
     test_nemotron_render_tools_and_history();

@@ -94,10 +94,22 @@ static void test_parser() {
     expect("no <think> from the model: not dropped", no_open.thinking + no_open.text == "Antwort ohne Denkblock");
 }
 
+static void test_forced_call() {
+    expect("forced call is JSON", fmt().forced_call("f") == "<tool_call>\n{\"name\": \"f\", \"arguments\": ");
+    expect("any call opens the name", fmt().forced_call("") == "<tool_call>\n{\"name\": \"");
+    // The server feeds the forced prefix to the parser before the model's continuation
+    const Result named = run(fmt().forced_call("f") + "{\"a\": 1}}\n</tool_call>", false, 3);
+    expect("forced named call keeps its arguments",
+           named.calls.size() == 1 && named.calls[0].name == "f" && named.calls[0].args["a"] == 1);
+    const Result any = run(fmt().forced_call("") + "g\", \"arguments\": {\"b\": 2}}\n</tool_call>", false, 1);
+    expect("forced any call", any.calls.size() == 1 && any.calls[0].name == "g" && any.calls[0].args["b"] == 2);
+}
+
 int main() {
     try {
         test_render();
         test_parser();
+        test_forced_call();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL: exception: %s\n", e.what());
         return 1;

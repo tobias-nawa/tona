@@ -53,7 +53,8 @@ std::string slug_of(const std::string& name) {
 }
 }  // namespace
 
-ModelIdentity identity_of(const std::string& gguf_name) {
+ModelIdentity identity_of(const std::string& gguf_name_raw) {
+    const std::string gguf_name = sanitize_utf8(gguf_name_raw);
     if (gguf_name == kCoderGgufName) return {kModelName, "Qwen3.8 Flash Next Coder (local)"};
     const std::string id = slug_of(gguf_name);
     if (id.empty()) return {kDefaultModelId, kDefaultModelDisplayName};

@@ -35,6 +35,8 @@ Rules:
    Reject CreateProcessA/CreateProcessW calls whose first argument is nullptr, NULL, or 0 (CWE-427).
 10. Lane-divergent GPU SIMD/warp collectives (engine/backends/{hip,cuda,metal}/, non-test .metal/.hip/.cu/.h/.hpp):
     Reject simd_* and __shfl* collectives nested inside sub-warp lane guards (if or ternary with N < 32).
+11. Lossless server JSON bodies (engine/server/, non-test): reject strict .dump() (invalid UTF-8 throws).
+12. Owned chat parser state (engine/models/**/chat*, non-test): reject json/string reference members.
 """
 
 import re
@@ -52,6 +54,7 @@ from common import (
 )
 from cpp_safety_gpu import check_gpu_safety, needs_gpu_safety
 from cpp_safety_json import check_json_safety
+from cpp_safety_lifetime import check_bare_dump, check_chat_reference_members
 from cpp_safety_parse import PARSE_PROC_PREFIX, check_parse_proc_sandbox, check_win_create_process_app
 
 SCAN_SUFFIXES = (".h", ".hpp", ".c", ".cc", ".cpp", ".cu", ".hip", ".mm", ".metal")
@@ -448,6 +451,8 @@ def check_file(rel: str, source: str) -> list[str]:
     problems = _check_snap_fits(rel, code)
     problems.extend(_check_set_env_var(rel, code))
     problems.extend(check_json_safety(rel, code, _match_delim, _split_top_args))
+    problems.extend(check_bare_dump(rel, code))
+    problems.extend(check_chat_reference_members(rel, code))
     problems.extend(check_win_create_process_app(rel, code, _match_delim, _split_top_args))
     need_gpu = needs_gpu_safety(rel, code)
     need_funcs = (

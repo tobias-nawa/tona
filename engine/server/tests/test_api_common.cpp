@@ -114,6 +114,17 @@ void test_forced_tool_name_stays_content_all_formats() {
         EXPECT(!open_p.content && name_p.content && name_p.text == evil && !close_p.content);
         EXPECT(open_p.text + name_p.text + close_p.text == f.forced_call(evil));
 
+        // A forced call must open the way the family renders a tool call in its history, or the model continues in a
+        // format its parser reads as empty arguments (Kolibri used the Qwen XML prefix for its JSON calls).
+        if (fam != tona::ChatFamily::GraniteDocling) {
+            const std::vector<tona::server::Message> hist = {{"user", "go", "", {}},
+                                                             {"assistant", "", "", {{"", "fnname", json{{"k", "v"}}}}},
+                                                             {"tool", "ok", "", {}}};
+            std::string rendered;
+            for (const auto& p : f.render_pieces(hist, tools, false, "")) rendered += p.text;
+            EXPECT(rendered.contains(f.forced_call("fnname")));
+        }
+
         const auto any_req_pieces = tona::server::request_pieces(f, q_any);
         EXPECT(any_req_pieces.size() == base.size() + 1 && !any_req_pieces.back().content &&
                any_req_pieces.back().text == f.forced_call(""));

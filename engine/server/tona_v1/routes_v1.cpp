@@ -262,7 +262,8 @@ void handle_v1_model_delete(ServerContext& ctx, const httplib::Request& req, htt
                           {{"api_version", kApiVersion}, {"error", "cannot_remove_last_model"}, {"message", r.error}});
     }
     refresh_scheduler_co_residency(ctx);
-    res.set_content(json({{"api_version", kApiVersion}, {"status", "removed"}, {"model", id}}).dump(),
+    res.set_content(json({{"api_version", kApiVersion}, {"status", "removed"}, {"model", id}})
+                        .dump(-1, ' ', false, json::error_handler_t::replace),
                     "application/json");
 }
 
@@ -298,7 +299,9 @@ void handle_v1_job_create(ServerContext& ctx, const httplib::Request& req, httpl
     const auto snap = ctx.jobs.get(id);
     if (!snap) return send_error(res, 500, {{"api_version", kApiVersion}, {"error", "job_create_failed"}});
     res.status = 201;
-    res.set_content(json({{"api_version", kApiVersion}, {"job", bg_job_json(*snap)}}).dump(), "application/json");
+    res.set_content(json({{"api_version", kApiVersion}, {"job", bg_job_json(*snap)}})
+                        .dump(-1, ' ', false, json::error_handler_t::replace),
+                    "application/json");
 }
 
 void handle_v1_jobs_list(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
@@ -307,7 +310,8 @@ void handle_v1_jobs_list(ServerContext& ctx, const httplib::Request& req, httpli
     json items = json::array();
     for (const auto& j : ctx.jobs.list(status_f, kind_f)) items.push_back(bg_job_json(j));
     res.set_content(
-        json({{"api_version", kApiVersion}, {"active", ctx.jobs.active_count()}, {"jobs", std::move(items)}}).dump(),
+        json({{"api_version", kApiVersion}, {"active", ctx.jobs.active_count()}, {"jobs", std::move(items)}})
+            .dump(-1, ' ', false, json::error_handler_t::replace),
         "application/json");
 }
 
@@ -315,7 +319,9 @@ void handle_v1_job_get(ServerContext& ctx, const httplib::Request& req, httplib:
     const std::string id = req.matches[1];
     const auto snap = ctx.jobs.get(id);
     if (!snap) return send_error(res, 404, {{"api_version", kApiVersion}, {"error", "job_not_found"}, {"id", id}});
-    res.set_content(json({{"api_version", kApiVersion}, {"job", bg_job_json(*snap)}}).dump(), "application/json");
+    res.set_content(json({{"api_version", kApiVersion}, {"job", bg_job_json(*snap)}})
+                        .dump(-1, ' ', false, json::error_handler_t::replace),
+                    "application/json");
 }
 
 void handle_v1_job_cancel(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
@@ -327,7 +333,7 @@ void handle_v1_job_cancel(ServerContext& ctx, const httplib::Request& req, httpl
     }
     res.set_content(
         json({{"api_version", kApiVersion}, {"cancelled", r == CancelJobResult::Cancelled}, {"job", bg_job_json(snap)}})
-            .dump(),
+            .dump(-1, ' ', false, json::error_handler_t::replace),
         "application/json");
 }
 
