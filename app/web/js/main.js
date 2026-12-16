@@ -25,6 +25,7 @@ import { Sources } from "./sources.js";
 import { initTheme } from "./theme.js";
 import { ThinkingControl } from "./thinking-control.js";
 import { Todos } from "./todos.js";
+import { leaveGuard, warnOnUnload } from "./unsaved-guard.js";
 import { UpdateBanner } from "./update-banner.js";
 
 const $ = (id) => document.getElementById(id);
@@ -57,6 +58,7 @@ const router = createRouter({
     batchJobs.setPaneVisible(false);
   },
   onAfterSection: () => shell.syncRail(),
+  beforeLeave: (target, from) => leaveGuard(notes)(target, from),
 });
 
 const screen = (name, expectedSection = "") => router.setScreen(name, expectedSection);
@@ -72,6 +74,7 @@ const shell = new ShellChrome({
 
 const list = new ChatList((id) => nav({ section: "chats", id }));
 const notes = new Notes(router.screenFor("notes"), (file) => nav({ section: "audio", file }));
+warnOnUnload(notes);
 const canvas = new Canvas({
   onOpen: () => emit("canvas:open"),
   onCountChange: (n) => emit("canvas:count", n),
