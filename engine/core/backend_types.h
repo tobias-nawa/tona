@@ -5,6 +5,7 @@
 // pull in the full Backend vtable, ImageRows, or KvPool headers.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -75,6 +76,17 @@ struct DefaultInitAllocator : std::allocator<T> {
 };
 using Bytes = std::vector<uint8_t, DefaultInitAllocator<uint8_t>>;
 
+// One image inside cached tokens: where its rows start and the full identity (SHA-256 of the pixels, encoder grid).
+// The 30-bit virtual row ids are a hash prefix and can be forced to collide, so a cached state may only serve a
+// prompt whose images carry the same tags (server/image_tags.h).
+struct ImageTag {
+    uint64_t begin = 0;
+    uint32_t rows = 0;
+    int32_t px_w = 0, px_h = 0;
+    std::array<uint8_t, 32> hash{};
+    bool operator==(const ImageTag&) const = default;
+};
+
 // State of a sequence in RAM (stash/unstash); the content belongs to the backend
 struct HostSnap {
     std::vector<int32_t> tokens;
@@ -82,6 +94,7 @@ struct HostSnap {
     int commit = 0, parity = 0;
     int64_t rope_delta = 0;  // M-RoPE: RoPE position minus cache index after the last image (0: text only)
     Bytes state, kv, pool, dring;
+    std::vector<ImageTag> image_tags;  // images among `tokens` (empty for text); set by the server, not the backend
     size_t bytes() const { return state.size() + kv.size() + pool.size() + dring.size(); }
 };
 

@@ -8,6 +8,7 @@
 #include "base/env.h"
 #include "base/progress.h"
 #include "core/memory/priority.h"
+#include "server/cache/image_tags.h"
 #include "server/http_util.h"
 #include "server/scheduler/stop_match.h"
 
@@ -313,8 +314,9 @@ std::shared_ptr<Job> Engine::pop_slice_admit(const Job& prefilling, int best_act
     const size_t limit = gen_.slice_floor();
     std::lock_guard lk(mu_);
     if (quit_ || q_.empty()) return nullptr;
-    auto it = next_slice_job(q_, prefilling.prio(), best_act_prio,
-                             [&](const Job& c) { return gen_.estimated_new_tokens(c.prompt, busy) <= limit; });
+    auto it = next_slice_job(q_, prefilling.prio(), best_act_prio, [&](const Job& c) {
+        return gen_.estimated_new_tokens(c.prompt, busy, image_tags_of(c.spans)) <= limit;
+    });
     if (it == q_.end()) return nullptr;
     std::shared_ptr<Job> j = *it;
     q_.erase(it), cur_.push_back(j);
@@ -373,9 +375,11 @@ PrefillInfo Engine::prefill_with_images(Job& j) {
     if (!image_rows_) throw std::runtime_error("this server has no image encoder");
     const backend::ImageRows* rows = image_rows_->begin(j.spans, j.images, j.prompt.size());
     if (!gen_.backend().set_image_rows(rows)) throw std::runtime_error("this backend cannot take image rows");
+    gen_.set_prompt_images(image_tags_of(j.spans));
     struct Clear {
         Engine& e;
         ~Clear() {
+            e.gen_.set_prompt_images({});
             e.gen_.backend().set_image_rows(nullptr);
             e.image_rows_->end();
         }

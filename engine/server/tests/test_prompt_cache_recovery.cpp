@@ -299,6 +299,125 @@ void test_scan_keeps_foreign_tmp_and_park(const fs::path& base, const tona::Mode
     EXPECT(!fs::exists(own_tmp) && !fs::exists(own_park));
 }
 
+// Same virtual ids, different pixels: the ids are a 30-bit hash prefix, so a client can forge them. The first image
+// carries digest `seed`; `begin` is the index of its first row.
+constexpr size_t kImgHead = 1200;
+constexpr int kImgRows = 8;
+
+tona::backend::ImageTag image_tag(uint8_t seed) {
+    tona::backend::ImageTag t;
+    t.begin = kImgHead + 1, t.rows = kImgRows, t.px_w = 28, t.px_h = 28;
+    t.hash[0] = seed;
+    return t;
+}
+
+std::vector<int32_t> image_prompt(size_t tail) {
+    auto p = make_prompt(kImgHead, 1);
+    p.push_back(7);  // image start
+    for (int k = 0; k < kImgRows; ++k) p.push_back(tona::backend::kVirtualIdBase + 100 + k);
+    p.push_back(8);  // image end
+    for (size_t i = 0; i < tail; ++i) p.push_back(10 + static_cast<int32_t>(i % 3));
+    return p;
+}
+
+// A RAM stash made from the forged image is not reused for the genuine one, but is for an identical image
+void test_image_digest_ram_stash(const tona::ModelBase& model, const tona::Tokenizer& tok,
+                                 const tona::server::ChatFormat& chat) {
+    const EnvGuard g_res("TONA_TEST_STASH_RESERVE_GB", "0");
+    const EnvGuard g_ram("TONA_PROMPT_RAM_GB", "0.01");
+    const auto forged = image_tag(1), genuine = image_tag(2);
+    const auto p = image_prompt(100), p_next = image_prompt(120);
+    for (const auto& asked : {genuine, forged}) {
+        RecoveryBackend be(tona::test::lc::VOCAB, 4096);
+        Generator gen(model, be, nullptr, tok, chat);
+        gen.set_prompt_images({forged});
+        gen.prefill(p);
+        gen.set_prompt_images({});
+        gen.prefill(make_prompt(1200, 20));  // moves the forged conversation into the stash
+        EXPECT(gen.stashed() == 1);
+
+        const bool same = asked == forged;
+        // The estimate the scheduler uses and the real prefill agree
+        EXPECT(gen.estimated_new_tokens(p_next, {}, {asked}) == (same ? p_next.size() - p.size() : p_next.size()));
+        gen.set_prompt_images({asked});
+        const PrefillInfo info = gen.prefill(p_next);
+        EXPECT(same ? info.reused == p.size() : info.reused == 0);
+        EXPECT(be.tokens() == p_next);
+        gen.set_prompt_images({});
+    }
+}
+
+// The conversation still in its slot (running tokens and checkpoint of the last prompt) follows the same rule
+void test_image_digest_slot(const tona::ModelBase& model, const tona::Tokenizer& tok,
+                            const tona::server::ChatFormat& chat) {
+    const EnvGuard g_res("TONA_TEST_STASH_RESERVE_GB", "0");
+    const EnvGuard g_ram("TONA_PROMPT_RAM_GB", "0.01");
+    RecoveryBackend be(tona::test::lc::VOCAB, 4096);
+    Generator gen(model, be, nullptr, tok, chat);
+    const auto p = image_prompt(100), p_next = image_prompt(120);
+    gen.set_prompt_images({image_tag(1)});
+    gen.prefill(p);
+    gen.set_prompt_images({image_tag(2)});
+    EXPECT(gen.prefill(p_next).reused < kImgHead + 1);
+    gen.set_prompt_images({image_tag(2)});
+    EXPECT(gen.prefill(image_prompt(130)).reused == p_next.size());
+    gen.set_prompt_images({});
+}
+
+// A parked stream comes back with the digests of its images
+void test_image_digest_parked(const tona::ModelBase& model, const tona::Tokenizer& tok,
+                              const tona::server::ChatFormat& chat) {
+    const EnvGuard g_res("TONA_TEST_STASH_RESERVE_GB", "0");
+    const EnvGuard g_ram("TONA_PROMPT_RAM_GB", "0.01");
+    RecoveryBackend be(tona::test::lc::VOCAB, 4096);
+    Generator gen(model, be, nullptr, tok, chat);
+    const auto p = image_prompt(100), p_next = image_prompt(120);
+    gen.set_prompt_images({image_tag(1)});
+    gen.prefill(p);
+    gen.set_prompt_images({});
+    auto stream = gen.begin(4, [](int32_t) { return true; });
+    ParkedSnap parked;
+    EXPECT(gen.park_stream(*stream, parked));
+    EXPECT(parked.image_tags.size() == 1 && parked.image_tags[0] == image_tag(1));
+    EXPECT(gen.resume_stream(*stream, parked, {}));
+    gen.set_prompt_images({image_tag(2)});
+    EXPECT(gen.prefill(p_next).reused < kImgHead + 1);
+    gen.set_prompt_images({});
+}
+
+// An SSD checkpoint written for the forged image survives a restart with its digest and is not used for the genuine one
+void test_image_digest_disk(const fs::path& base, const tona::ModelBase& model, const tona::Tokenizer& tok,
+                            const tona::server::ChatFormat& chat) {
+    const fs::path cache_dir = base / "disk-image";
+    fs::create_directories(cache_dir);
+    const std::string dir_str = cache_dir.string();
+    const EnvGuard g_res("TONA_TEST_STASH_RESERVE_GB", "0");
+    const EnvGuard g_ram("TONA_PROMPT_RAM_GB", "0.01");
+    const EnvGuard g_disk("TONA_PROMPT_CACHE", dir_str.c_str());
+    const auto p = image_prompt(100), p_next = image_prompt(120);
+    {
+        RecoveryBackend be(tona::test::lc::VOCAB, 4096);
+        Generator gen(model, be, nullptr, tok, chat);
+        gen.set_prompt_images({image_tag(1)});
+        gen.prefill_warm(p, [] { return false; });
+        gen.flush_disk();
+        EXPECT(gen.on_disk() == 1);
+        gen.set_prompt_images({});
+    }
+    RecoveryBackend be(tona::test::lc::VOCAB, 4096);
+    Generator gen(model, be, nullptr, tok, chat);
+    EXPECT(gen.on_disk() == 1);
+    gen.set_prompt_images({image_tag(2)});
+    const PrefillInfo miss = gen.prefill(p_next);
+    EXPECT(miss.disk_ms == 0.0 && miss.reused < kImgHead + 1);
+    gen.set_prompt_images({});
+    gen.discard_running();
+    gen.set_prompt_images({image_tag(1)});
+    const PrefillInfo hit = gen.prefill(image_prompt(130));
+    EXPECT(hit.disk_ms > 0.0 && hit.reused == p.size());
+    gen.set_prompt_images({});
+}
+
 }  // namespace
 
 int main() {
@@ -313,5 +432,9 @@ int main() {
         test_disk_load_failure_pins_oldest_stash_in_begin_prefill(tmp.path(), *model, tok, chat);
         test_pinned_stash_current_exact_match(*model, tok, chat);
         test_scan_keeps_foreign_tmp_and_park(tmp.path(), *model, tok, chat);
+        test_image_digest_ram_stash(*model, tok, chat);
+        test_image_digest_slot(*model, tok, chat);
+        test_image_digest_parked(*model, tok, chat);
+        test_image_digest_disk(tmp.path(), *model, tok, chat);
     });
 }
