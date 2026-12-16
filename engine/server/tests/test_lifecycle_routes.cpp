@@ -16,10 +16,12 @@
 #include "models/model_registry.h"
 #include "server/server_context.h"
 #include "server/tests/preempt_fixture.h"
+#include "testing/gate_fixture.h"
 #include "testing/lilicorr_fixture.h"
 #include "testing/test_support.h"
 
 using namespace tona::server;
+using tona::test::Gate;
 
 namespace {
 
@@ -31,31 +33,6 @@ void check(bool ok, const char* what) {
         fails++;
     }
 }
-
-struct Gate {
-    std::mutex mu;
-    std::condition_variable cv;
-    bool entered = false;
-    bool open = false;
-
-    void enter_and_wait() {
-        std::unique_lock lk(mu);
-        entered = true;
-        cv.notify_all();
-        cv.wait(lk, [&] { return open; });
-    }
-    void wait_entered() {
-        std::unique_lock lk(mu);
-        cv.wait(lk, [&] { return entered; });
-    }
-    void release() {
-        {
-            std::lock_guard lk(mu);
-            open = true;
-        }
-        cv.notify_all();
-    }
-};
 
 struct TestServer {
     ServerContext ctx;
@@ -106,6 +83,16 @@ void check_unloaded_routes(httplib::Client& cli, const httplib::Headers& auth) {
           "models answers while unloaded");
 }
 
+// Raw bytes from a client header or a GGUF name must not turn /health or /v1/models into a 500
+void check_invalid_utf8_stays_servable(TestServer& ts, httplib::Client& cli) {
+    auto guard = ts.ctx.coding.enter("m", "proj\xFC");
+    auto h = cli.Get("/health");
+    check(h && h->status == 200 && json::parse(h->body)["coding_project"] == "proj\xEF\xBF\xBD", "health, bad project");
+    ts.ctx.pool.set_slot_identity(*ts.ctx.active(), "x", "name\xFC (local)");
+    auto m = cli.Get("/v1/models", httplib::Headers{{"x-api-key", "secret"}});
+    check(m && m->status == 200, "models answers with a non-UTF-8 display name");
+}
+
 void test_on_demand_status_health_models_and_admin() {
     std::atomic<bool> fail_load{true};
     TestServer ts;
@@ -136,6 +123,7 @@ void test_on_demand_status_health_models_and_admin() {
     check(h1 && h1->status == 200 && json::parse(h1->body)["status"] == "ok", "health shows ok when loaded");
     auto st1 = cli.Get("/status");
     check(st1 && st1->status == 200 && json::parse(st1->body)["ready"].get<bool>(), "status shows ready");
+    check_invalid_utf8_stays_servable(ts, cli);
 
     {
         auto lease = ts.ctx.active()->lifecycle->try_lease();

@@ -83,7 +83,9 @@ void handle(ServerContext& ctx, const httplib::Request& req, httplib::Response& 
                           {{"error", {{"message", "embedding model is not loaded"}, {"type", "server_error"}}}});
     }
     try {
-        res.set_content(build_embeddings_response(ctx, *slot, body).dump(), "application/json");
+        res.set_content(
+            build_embeddings_response(ctx, *slot, body).dump(-1, ' ', false, json::error_handler_t::replace),
+            "application/json");
     } catch (const json::exception& e) {
         embeddings_error(res, 400, std::string("invalid JSON request: ") + e.what());
     } catch (const std::invalid_argument& e) {

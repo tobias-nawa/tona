@@ -325,7 +325,7 @@ void ContextHook::rewrite(const ModelSlot& slot, Request& q, const context::Sess
 
     const MultimodalView mv = prepare_context_view(q);
     const std::vector<Message>& view = mv.msgs();
-    const size_t overhead = count(q.tools.dump()) + 64;
+    const size_t overhead = count(q.tools.dump(-1, ' ', false, json::error_handler_t::replace)) + 64;
     const context::Snapshot snap = store_.observe(view, count, scope);
     context::Compacted c = context::compact(snap, view, overhead, params, count);
     if (c.recall_changed && !c.fresh &&

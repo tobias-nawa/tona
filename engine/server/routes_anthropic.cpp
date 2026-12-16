@@ -345,7 +345,9 @@ void handle_count_tokens(ServerContext& ctx, const httplib::Request& req, httpli
         const Request q = from_anthropic(body, ctx.opt.think_default);
         if (!slot->tok || !slot->chat)
             return send_error(res, 503, anthropic_error("overloaded_error", "model engine not ready"));
-        res.set_content(json({{"input_tokens", prompt_of(*slot, q).size()}}).dump(), "application/json");
+        res.set_content(
+            json({{"input_tokens", prompt_of(*slot, q).size()}}).dump(-1, ' ', false, json::error_handler_t::replace),
+            "application/json");
     } catch (const std::exception& e) {
         send_error(res, 400, anthropic_error("invalid_request_error", e.what()));
     }
