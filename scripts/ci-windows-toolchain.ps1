@@ -3,7 +3,7 @@
 # The Windows build environment of the CI jobs that build with MSVC or Clang HIP (tests.yml: engine-windows,
 # engine-windows-cuda, release-build-windows; release.yml: build-windows, build-windows-hip): MSVC (vcvars64) and
 # OpenSSL put into the environment of the following steps through GITHUB_ENV and GITHUB_PATH, with -Cuda the pinned
-# CUDA toolkit 13.5.0, and with -Hip the pinned AMD ROCm 7.2.1 core SDK wheel. One place for the pins.
+# CUDA toolkit 13.5.0, and with -Hip the pinned AMD ROCm 7.2.1 core and devel SDK wheels. One place for the pins.
 #
 #   pwsh scripts/ci-windows-toolchain.ps1 [-Cuda] [-Hip] [-NoOpenSSL]
 #
@@ -127,6 +127,24 @@ if ($Hip) {
   & tar.exe -xf $whl -C $root
   if ($LASTEXITCODE -ne 0) { throw "tar failed extracting $whl ($LASTEXITCODE)" }
   $rocmPath = Join-Path $root '_rocm_sdk_core'
+  # CMake 4 (enable_language(HIP)) needs lib/cmake/hip-lang, which only the devel wheel carries, as a tarball that
+  # TheRock's `rocm-sdk init` unpacks into the core directory. Same unpacking here: strip the `_rocm_sdk_devel` prefix,
+  # keep the core package's own __init__.py and .info.
+  $devUrl = 'https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/rocm_sdk_devel-7.2.1-py3-none-win_amd64.whl'
+  $devSha = '19e6ee67e13432b7c1e8a4077df795dcb1239546ae314700c4b4d97e5b4b8f63'
+  $devWhl = Join-Path $dl 'rocm_sdk_devel-7.2.1-py3-none-win_amd64.whl'
+  & curl.exe -fsSL --retry 3 --connect-timeout 30 --max-time 600 -o $devWhl $devUrl
+  if ($LASTEXITCODE -ne 0) { throw "curl failed downloading $devUrl ($LASTEXITCODE)" }
+  $got = (Get-FileHash -Algorithm SHA256 -Path $devWhl).Hash
+  if ($got -ine $devSha) { throw "sha256 mismatch for rocm_sdk_devel-7.2.1: $got" }
+  $devDir = Join-Path $dl 'devel'
+  New-Item -ItemType Directory -Force -Path $devDir | Out-Null
+  & tar.exe -xf $devWhl -C $devDir rocm_sdk_devel/_devel.tar
+  if ($LASTEXITCODE -ne 0) { throw "tar failed extracting $devWhl ($LASTEXITCODE)" }
+  & tar.exe -xf (Join-Path $devDir 'rocm_sdk_devel\_devel.tar') -C $rocmPath --strip-components=1 --exclude '_rocm_sdk_devel/__init__.py' --exclude '_rocm_sdk_devel/.info'
+  if ($LASTEXITCODE -ne 0) { throw "tar failed unpacking the devel tarball ($LASTEXITCODE)" }
+  Remove-Item -Recurse -Force $devDir, $devWhl
+  if (-not (Test-Path (Join-Path $rocmPath 'lib\cmake\hip-lang\hip-lang-config.cmake'))) { throw 'hip-lang-config.cmake missing after the devel unpack' }
   $hipCxx = Join-Path $rocmPath 'lib\llvm\bin\amdclang++.exe'
   if (-not (Test-Path $hipCxx)) { throw "amdclang++.exe not found at $hipCxx" }
   "ROCM_PATH=$rocmPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
