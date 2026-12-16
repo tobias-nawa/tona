@@ -30,6 +30,20 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
+## [1.0.0-rc.1] - 2026-12-16
+
+Release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.1`). It contains everything listed under 1.0.0 below,
+plus these fixes:
+
+### Fixed
+
+- Windows with AMD graphics: answers are fast again (about 28 to 37 tokens per second instead of 1 to 3 on a Radeon PRO
+  V710).
+- Windows: PDF and Office documents can be read again (the document reader failed to start).
+- App: leaving a note with unsaved changes asks whether to save, also on reload or when the tab closes.
+- App: a document that could not be read is reported as such in the chat.
+- Many smaller fixes in the engine, the app, the installer and `tona` from the pre-release code audit.
+
 ## [1.0.0] - 2026-12-11
 
 ### Added
