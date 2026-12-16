@@ -357,7 +357,9 @@ public actor SyncEngine {
                 continue
             }
             do {
-                let doc = try await activeTransport.uploadPendingDocument(filename: upload.filename, data: data)
+                let doc = try await activeTransport.uploadPendingDocument(
+                    filename: upload.filename, data: data, idempotencyKey: upload.id
+                )
                 guard await isCurrentSync(generation: generation, storeGeneration: storeGeneration) else { return firstError }
                 try await store.completeUpload(id: upload.id, uploadedDocument: doc, expectedStoreGeneration: storeGeneration)
                 recordRecentUpload(id: upload.id, document: doc)

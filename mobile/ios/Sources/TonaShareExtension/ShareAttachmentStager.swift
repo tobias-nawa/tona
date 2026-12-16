@@ -17,7 +17,7 @@ internal struct StagedAttachment: Identifiable, Sendable {
 
 internal struct ExtractionSummary: Sendable {
     let attachments: [StagedAttachment]
-    let skippedTooLarge: Int
+    let skipped: ShareSkippedItems
 }
 
 internal enum StageOutcome: Sendable {
@@ -29,6 +29,8 @@ internal enum StageOutcome: Sendable {
 /// Streams Share Extension attachments directly to App Group disk under strict size and ImageIO
 /// downsampling limits so 5x 48 MP photos stay well below the 120 MB iOS Jetsam ceiling.
 internal enum ShareAttachmentStager: Sendable {
+    /// Matches the activation rule counts in Info.plist; a share with more providers is cut here and reported.
+    static let maxAttachmentCount = 5
     static let maxFileBytes = 50 * 1024 * 1024
     static let maxAggregateBytes = 80 * 1024 * 1024
     static let maxImagePixelSize = 2560

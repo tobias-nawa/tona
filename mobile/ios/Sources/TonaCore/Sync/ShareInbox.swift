@@ -68,6 +68,7 @@ public enum ShareInbox: Sendable {
         mimeType: String = "application/octet-stream",
         targetOrigin: String,
         targetDeviceID: String? = nil,
+        id: String = UUIDv7.generate(),
         baseDirectory: URL = OfflineWorkspaceStore.defaultDirectoryURL()
     ) throws -> ShareInboxItemMetadata {
         let resolvedOrigin = normalizedOrigin(targetOrigin)
@@ -80,7 +81,7 @@ public enum ShareInbox: Sendable {
         let inboxDir = directoryURL(baseDirectory: baseDirectory)
         ensureInboxDirectory(inboxDir)
 
-        let id = UUIDv7.generate()
+        // A caller that already tried a direct upload passes the same id so the app's retry reuses the idempotency key.
         let payloadName = "\(id).bin"
         let payloadURL = inboxDir.appendingPathComponent(payloadName)
         let metadataURL = inboxDir.appendingPathComponent("\(id).json")

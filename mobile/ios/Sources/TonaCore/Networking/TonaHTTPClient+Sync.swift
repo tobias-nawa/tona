@@ -28,4 +28,8 @@ extension TonaHTTPClient: SyncTransportProtocol {
     public func uploadPendingDocument(filename: String, data: Data) async throws -> TonaDocument {
         try await uploadDocument(filename: filename, data: data)
     }
+
+    public func uploadPendingDocument(filename: String, data: Data, idempotencyKey: String) async throws -> TonaDocument {
+        try await uploadDocument(filename: filename, data: data, idempotencyKey: idempotencyKey)
+    }
 }

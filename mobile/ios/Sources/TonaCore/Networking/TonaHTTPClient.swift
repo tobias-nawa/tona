@@ -59,6 +59,9 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     private let encoder: JSONEncoder
     internal let refreshCoordinator = AuthRefreshCoordinator()
 
+    /// Server read deadline for a document upload (5 minutes) plus margin for the response.
+    public static let uploadTimeoutInterval: TimeInterval = 330
+
     public static func makeHardenedConfiguration(protocolClasses: [AnyClass]? = nil) -> URLSessionConfiguration {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
@@ -409,6 +412,9 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
             components.percentEncodedPath = path
             if !queryItems.isEmpty {
                 components.queryItems = queryItems
+                // URLQueryItem leaves "+" literal, but the Go server decodes it as a space.
+                components.percentEncodedQuery = components.percentEncodedQuery?
+                    .replacingOccurrences(of: "+", with: "%2B")
             }
             url = components.url ?? activeSession.baseURL
         } else {

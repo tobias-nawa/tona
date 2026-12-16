@@ -326,9 +326,15 @@ public protocol SyncTransportProtocol: Sendable {
     func pushSyncOps(_ request: SyncPushRequest) async throws -> SyncPushResponse
     func pullSyncDelta(since cursor: Int64, epoch: String?) async throws -> SyncPullResponse
     func uploadPendingDocument(filename: String, data: Data) async throws -> TonaDocument
+    /// The queued upload's id is the key: it is created with the item and persisted with it, so every retry repeats it.
+    func uploadPendingDocument(filename: String, data: Data, idempotencyKey: String) async throws -> TonaDocument
 }
 
 public extension SyncTransportProtocol {
+    func uploadPendingDocument(filename: String, data: Data, idempotencyKey _: String) async throws -> TonaDocument {
+        try await uploadPendingDocument(filename: filename, data: data)
+    }
+
     func pullSyncDelta(since cursor: Int64) async throws -> SyncPullResponse {
         try await pullSyncDelta(since: cursor, epoch: nil)
     }

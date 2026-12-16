@@ -20,6 +20,8 @@ extension AppState {
     }
 
     public func confirmPendingLossPairing(_ staged: PendingLossPairing) async {
+        // A biometric lock must not be bypassed by a destructive confirmation; the slot stays set for after unlock.
+        guard !lockManager.isLocked else { return }
         // The alert clears the slot while dismissing, so the captured request carries the confirmation.
         auth.pendingLossPairing = nil
         await pair(rawURL: staged.rawURL, serverName: staged.serverName)

@@ -4,7 +4,7 @@
 import Foundation
 
 extension PairingURLParser {
-    /// Returns true only for loopback, private LAN, Tailscale CGNAT, or local mDNS/LAN hosts
+    /// Returns true only for loopback, private LAN, Tailscale CGNAT, or local mDNS (.local) hosts
     /// where cleartext HTTP is permitted. Public hosts require HTTPS.
     public static func isPrivateLANHost(_ rawHost: String) -> Bool {
         var cleaned = rawHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -54,12 +54,12 @@ extension PairingURLParser {
         }
     }
 
+    /// Hostname suffixes accepted for cleartext HTTP. Each must be covered by the ATS config in both Info.plist files
+    /// (`NSAllowsLocalNetworking` covers `.local` and unqualified names); a test parses the plists to keep them in step.
+    internal static let cleartextHostSuffixes = [".local"]
+
     private static func hasLocalDomainSuffix(_ host: String) -> Bool {
-        let suffixes = [".local", ".lan", ".home.arpa"]
-        for suffix in suffixes where host.hasSuffix(suffix) && host.count > suffix.count {
-            return true
-        }
-        return false
+        cleartextHostSuffixes.contains { host.hasSuffix($0) && host.count > $0.count }
     }
 
     private static func isPrivateIPv6(_ host: String) -> Bool {

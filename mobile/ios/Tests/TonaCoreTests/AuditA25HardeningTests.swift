@@ -259,7 +259,7 @@ final class AuditA25HardeningTests: XCTestCase {
             }
         }
 
-        let publicHosts = ["8.8.8.8", "example.com", "tona.ts.net", "172.32.0.1", "100.128.0.1", ".local", "2001:db8::1"]
+        let publicHosts = ["8.8.8.8", "example.com", "tona.ts.net", "172.32.0.1", "100.128.0.1", ".local", "2001:db8::1", "box.lan", "nas.home.arpa"]
         for host in publicHosts {
             XCTAssertFalse(PairingURLParser.isPrivateLANHost(host), "Public host must not be private LAN: \(host)")
         }
@@ -272,7 +272,7 @@ final class AuditA25HardeningTests: XCTestCase {
 
         let allowedHosts = [
             "10.0.0.1", "127.0.0.1", "192.168.1.50", "172.16.0.1", "172.31.255.254",
-            "100.64.0.1", "100.127.0.1", "localhost", "mac.local", "box.lan", "nas.home.arpa",
+            "100.64.0.1", "100.127.0.1", "localhost", "mac.local",
             "::1", "[::1]", "fd12:3456::1", "fe80::1%en0",
         ]
         for host in allowedHosts {
