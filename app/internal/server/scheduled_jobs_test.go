@@ -274,3 +274,68 @@ func TestScheduleApprovalRunHistoryAndUndoAPI(t *testing.T) {
 		t.Fatalf("Home after API undo = %q, want exact original", txt)
 	}
 }
+
+func TestScheduleApprovalRunHistoryAndUndoRefusedAfterUserEditAPI(t *testing.T) {
+	rig := newSchedRig(t,
+		schedToolSSE("c1", "schedule", `{"action":"add","title":"Weekly audit","when":"every Friday 8:00","kind":"agent","model":"Coder small","permissions":{"read_documents":true,"write_notes":true},"prompt":"Update Home"}`),
+		schedTextSSE("Scheduled."),
+		schedToolSSE("c2", "append_to_page", `{"path":"Home","text":"- Audited 2 invoices."}`),
+		schedTextSSE("Audited 2 invoices."),
+	)
+	chat, _ := rig.chats.Create("Agent jobs")
+	approvals := rig.sendChat(t, chat.ID, "Set weekly audit", func(req schedule.ApprovalRequest) {
+		r2 := rig.do(t, "POST", "/api/scheduled/approval", fmt.Sprintf(`{"id":%q,"allow":true}`, req.ID))
+		r2.Body.Close()
+	})
+	if len(approvals) != 1 {
+		t.Fatalf("expected approval card, got %+v", approvals)
+	}
+	jobs, _ := rig.sched.List()
+	if len(jobs) != 1 || jobs[0].Kind != schedule.KindAgent {
+		t.Fatalf("expected 1 approved agent job, got %+v", jobs)
+	}
+	jobID := jobs[0].ID
+
+	// Run on demand via HTTP API.
+	runResp := rig.do(t, "POST", "/api/scheduled/"+jobID+"/run", `{}`)
+	var runBody struct {
+		Run runRecordDTO `json:"run"`
+	}
+	_ = json.NewDecoder(runResp.Body).Decode(&runBody)
+	runResp.Body.Close()
+	if runResp.StatusCode != http.StatusOK || !runBody.Run.CanUndo {
+		t.Fatalf("run now: status=%d body=%+v", runResp.StatusCode, runBody)
+	}
+	if txt, _ := rig.notes.Text("Home"); !strings.Contains(txt, "Audited 2 invoices.") {
+		t.Fatalf("Home not updated by job run: %q", txt)
+	}
+
+	// Verify GET /runs lists the run, then Undo is refused once the user edited the page.
+	listResp := rig.do(t, "GET", "/api/scheduled/"+jobID+"/runs", "")
+	var listBody struct {
+		Runs           []runRecordDTO `json:"runs"`
+		DailyRunsUsed  int            `json:"daily_runs_used"`
+		DailyRunsLimit int            `json:"daily_runs_limit"`
+	}
+	_ = json.NewDecoder(listResp.Body).Decode(&listBody)
+	listResp.Body.Close()
+	if len(listBody.Runs) != 1 || listBody.DailyRunsUsed != 1 || listBody.DailyRunsLimit != schedule.MaxAgentRunsPerDay {
+		t.Fatalf("runs list: %+v", listBody)
+	}
+
+	cur, err := rig.notes.Page("Home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.notes.Save("Home", "# Home\n\nEdited after the run.\n", cur.Rev); err != nil {
+		t.Fatal(err)
+	}
+	conflict := rig.do(t, "POST", "/api/scheduled/"+jobID+"/runs/"+runBody.Run.RunID+"/undo", `{}`)
+	conflict.Body.Close()
+	if conflict.StatusCode != http.StatusConflict {
+		t.Fatalf("undo after user edit: status %d, want 409", conflict.StatusCode)
+	}
+	if txt, _ := rig.notes.Text("Home"); txt != "# Home\n\nEdited after the run.\n" {
+		t.Fatalf("user edit lost by refused undo: %q", txt)
+	}
+}
