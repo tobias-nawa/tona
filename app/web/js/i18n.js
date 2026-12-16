@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Frontend XLIFF-backed localization runtime: loads /api/i18n, interpolates placeholders, updates DOM live (strict CSP).
 import { api, setStatusErrorFormatter } from "./api.js";
+import { isPaired } from "./paired.js";
 
 let activeLocale = "en";
 let availableLocales = [{ code: "en", name: "English", nativeName: "English" }];
@@ -144,7 +145,8 @@ function wireSettingsSelect() {
 // initI18n loads the active locale catalog from GET /api/i18n (or URL ?locale= override) and applies it immediately.
 export async function initI18n() {
   wireSettingsSelect();
-  const urlLocale = new URLSearchParams(window.location.search).get("locale") || "";
+  // A paired device cannot PATCH /api/settings, so its language choice lives in this browser (see setLocale).
+  const urlLocale = new URLSearchParams(window.location.search).get("locale") || pairedLocale();
   try {
     const data = await api.i18n(urlLocale.trim());
     applyPayload(data);
@@ -162,10 +164,36 @@ export async function previewLocale(code) {
   return data;
 }
 
-// setLocale switches the UI live and persists the choice via PATCH /api/settings.
+const PAIRED_LOCALE_KEY = "tona.paired-locale";
+
+function pairedLocale() {
+  try {
+    return localStorage.getItem(PAIRED_LOCALE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+// persistLocale stores the choice server-side on the desktop; a paired device keeps it in this browser because
+// PATCH /api/settings is desktop-only.
+export async function persistLocale(patch) {
+  if (!isPaired()) {
+    await api.updateSettings(patch);
+    return;
+  }
+  if (patch.locale) {
+    try {
+      localStorage.setItem(PAIRED_LOCALE_KEY, patch.locale);
+    } catch {
+      // storage blocked: the language reverts on reload, which is acceptable
+    }
+  }
+}
+
+// setLocale switches the UI live and persists the choice (server on the desktop, localStorage when paired).
 export async function setLocale(code) {
   const data = await api.i18n(code);
-  await api.updateSettings({ locale: data.locale });
+  await persistLocale({ locale: data.locale });
   applyPayload(data);
   return data;
 }

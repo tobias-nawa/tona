@@ -16,6 +16,21 @@ import { attachDropZone } from "./drop-overlay.js";
 const $ = (id) => document.getElementById(id);
 const DOC_PAGE_SIZE = 100;
 
+// uploadAll sends every file; one bad file must not drop the rest, and its error names it.
+async function uploadAll(files) {
+  const out = { lastDoc: null, autoAttached: false, failures: [] };
+  for (const file of files) {
+    try {
+      const res = await docsApi.uploadFile(file);
+      out.lastDoc = res.document || out.lastDoc;
+      out.autoAttached = Boolean(res.auto_attached);
+    } catch (err) {
+      out.failures.push(`${file.name}: ${err.message}`);
+    }
+  }
+  return out;
+}
+
 export class Documents {
   constructor(setScreen, openChat = null) {
     this.setScreen = setScreen;
@@ -133,9 +148,15 @@ export class Documents {
     }
   }
 
+  dropChat(chatId) {
+    this.chat.dropChat(chatId);
+  }
+
   syncModeVisibility() {
     const isReorg = this.view === "reorganize";
     if (isReorg) this.chat.abort(false); else this.reorg.close();
+    const root = $("view-documents");
+    if (root) root.dataset.view = this.view;
     $("doc-reorg-workspace").hidden = !isReorg;
     $("doc-list-main").hidden = isReorg;
     $("doc-detail-main").hidden = isReorg;
@@ -395,19 +416,14 @@ export class Documents {
     if (!files || !files.length) return;
     try {
       this.notice("");
-      let lastDoc = null;
-      let autoAttached = false;
-      for (const file of files) {
-        const res = await docsApi.uploadFile(file);
-        lastDoc = res.document || lastDoc;
-        autoAttached = Boolean(res.auto_attached);
-      }
+      const { lastDoc, autoAttached, failures } = await uploadAll(files);
       if (this.view === "reorganize") { this.view = "all"; this.syncModeVisibility(); }
       if (lastDoc?.folder) {
         const top = lastDoc.folder.split("/")[0];
         if (top) this.expanded.add(top);
       }
       await this.refresh();
+      if (failures.length) this.notice(failures.join("\n"));
       if (lastDoc) {
         await this.open(lastDoc.id, false);
         if (autoAttached) {

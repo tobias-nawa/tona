@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -100,7 +101,13 @@ func optionalPart[T any](a *archive, name string, parse func(io.Reader) (T, erro
 	return v, nil
 }
 
+const maxSheetWarningBytes = 256
+
 func (x *xlsx) addWarning(msg string) {
+	if clipped, cut := clipUTF8Bytes(msg, maxSheetWarningBytes); cut {
+		msg = clipped
+		x.res.Truncated = true
+	}
 	if len(x.res.Warnings) < maxSheetWarnings {
 		x.res.Warnings = append(x.res.Warnings, msg)
 		return
@@ -114,6 +121,9 @@ func (x *xlsx) addWarning(msg string) {
 
 // sheets reads every worksheet in workbook order up to maxSheets, rejecting duplicate targets.
 func (x *xlsx) sheets() error {
+	if x.wb.nameClipped {
+		x.res.Truncated = true
+	}
 	if x.wb.truncated {
 		x.res.Truncated = true
 		x.addWarning(fmt.Sprintf("workbook exceeds %d sheet reference limit", maxWorkbookSheetRefs))
@@ -310,7 +320,7 @@ func (x *xlsx) render(kind, style, v, inline string) string {
 // date shows an Excel serial number as a date and time; text that is not a number stays as it is.
 func (x *xlsx) date(v string) string {
 	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	if err != nil || f < 0 || f > 2958465 {
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > 2958465 {
 		return v
 	}
 	epoch := time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)

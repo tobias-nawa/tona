@@ -119,25 +119,73 @@ async function readTextFile(file, mime) {
   if (file.size === 0 || file.size > MAX_TEXT_BYTES) {
     throw new Error(t("attach.err_text_size", { name: file.name || t("attach.default_file") }));
   }
-  const text = await file.text();
-  if (text.includes("\0")) {
+  // file.text() replaces invalid bytes with U+FFFD and would store corrupted text; a fatal decoder refuses instead.
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+  } catch {
+    text = null;
+  }
+  if (text === null || text.includes("\0")) {
     throw new Error(t("attach.err_not_utf8", { name: file.name || t("attach.default_file") }));
+  }
+  if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES) {
+    throw new Error(t("attach.err_text_size", { name: file.name || t("attach.default_file") }));
   }
   return { name: file.name || "attachment.txt", kind: "text", mime: mime || "text/plain", size: file.size, text };
 }
 
-async function readSourceFile(file, mime, kind) {
+function readSourceFile(file, mime, kind) {
   if (file.size === 0 || file.size > MAX_SOURCE_BYTES) {
     throw new Error(t("attach.err_source_size", { name: file.name || t("attach.default_file") }));
   }
-  const src = await sourcesApi.upload(file);
   return {
-    name: src.name || file.name || "attachment",
+    name: file.name || "attachment",
     kind,
     mime: mime || "application/octet-stream",
-    size: src.size || file.size,
-    source_id: src.id,
+    size: file.size,
+    pendingFile: file,
   };
+}
+
+function wireAttachment(att) {
+  const base = att.scope === "local"
+    ? { name: att.name, kind: att.kind, mime: att.mime, scope: "local" }
+    : { name: att.name, kind: att.kind, mime: att.mime };
+  if (att.kind === "image") {
+    return { ...base, data_url: att.data_url };
+  }
+  if (att.kind === "spreadsheet" || att.kind === "document") {
+    return { ...base, source_id: att.source_id };
+  }
+  return { ...base, text: att.text };
+}
+
+// uploadPendingAttachments uploads staged source files atomically with their chosen scope/scopeOwner on send.
+export async function uploadPendingAttachments(attachments, chatId, upload = sourcesApi.upload) {
+  const wire = [];
+  for (let i = 0; i < attachments.length; i++) {
+    const att = attachments[i];
+    if (!att?.pendingFile) {
+      wire.push(wireAttachment(att));
+      continue;
+    }
+    const opts = att.scope === "local" && chatId ? { scope: "local", scopeOwner: chatId } : {};
+    const src = await upload(att.pendingFile, opts);
+    const uploaded = {
+      name: src.name || att.name || "attachment",
+      kind: att.kind,
+      mime: att.mime || "application/octet-stream",
+      size: src.size || att.size,
+      source_id: src.id,
+    };
+    if (att.scope === "local") {
+      uploaded.scope = "local";
+    }
+    attachments[i] = uploaded;
+    wire.push(wireAttachment(uploaded));
+  }
+  return wire;
 }
 
 function isTextAttachment(name, mime) {
@@ -269,13 +317,13 @@ export class ComposerAttachments {
   }
 
   take() {
-    const out = this.items.map(({ name, kind, mime, data_url, text, source_id, scope }) => {
-      const base = scope === "local" ? { name, kind, mime, scope } : { name, kind, mime };
+    const out = this.items.map(({ name, kind, mime, size, data_url, text, source_id, pendingFile, scope }) => {
+      const base = scope === "local" ? { name, kind, mime, size, scope } : { name, kind, mime, size };
       if (kind === "image") {
         return { ...base, data_url };
       }
       if (kind === "spreadsheet" || kind === "document") {
-        return { ...base, source_id };
+        return pendingFile ? { ...base, pendingFile } : { ...base, source_id };
       }
       return { ...base, text };
     });

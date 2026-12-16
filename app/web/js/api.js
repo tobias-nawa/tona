@@ -21,9 +21,11 @@ export const api = {
   chat: (id, signal) => json("GET", `/api/chats/${sid(id)}`, undefined, signal),
   rename: (id, title) => json("PATCH", `/api/chats/${sid(id)}`, { title }),
   compact: (id) => json("POST", `/api/chats/${sid(id)}/compact`, {}),
-  setMessageScope: (id, index, scope) => json("PATCH", `/api/chats/${sid(id)}/messages/${index}/scope`, { scope }),
-  setAttachmentScope: (id, index, attachmentIndex, scope) =>
-    json("PATCH", `/api/chats/${sid(id)}/messages/${index}/scope`, { scope, attachment_index: attachmentIndex }),
+  // expect is { role, time } of the stored message; the server answers 409 message_changed when the index moved.
+  setMessageScope: (id, index, scope, expect) =>
+    json("PATCH", `/api/chats/${sid(id)}/messages/${index}/scope`, expect ? { scope, expect } : { scope }),
+  setAttachmentScope: (id, index, attachmentIndex, scope, expect) =>
+    json("PATCH", `/api/chats/${sid(id)}/messages/${index}/scope`, { scope, attachment_index: attachmentIndex, ...(expect ? { expect } : {}) }),
   remove: (id) => json("DELETE", `/api/chats/${sid(id)}`),
   updateStatus: () => json("GET", "/api/update-status"),
   licenses: () => json("GET", "/api/licenses"),
@@ -44,7 +46,8 @@ api.search = async (query, signal) => (await call("GET", `/api/search?${q({ q: q
 export const notesApi = {
   tree: () => json("GET", "/api/notes"),
   page: (path) => json("GET", `/api/notes/page?${q({ path })}`),
-  create: (parent, name, text) => json("POST", "/api/notes/pages", { parent, name, text }),
+  create: (parent, name, text, scope = "") =>
+    json("POST", "/api/notes/pages", scope ? { parent, name, text, scope } : { parent, name, text }),
   save: (path, text, rev) => json("PUT", "/api/notes/page", { path, text, rev }),
   setScope: (path, scope) => json("PATCH", `/api/notes/scope?${q({ path })}`, { scope }),
   rename: (path, name) => json("POST", "/api/notes/rename", { path, name }),
@@ -146,7 +149,16 @@ export const sourcesApi = {
   setForget: (days) => json("PUT", "/api/sources/settings", { forget_days: days }),
   sheets: (id, chatId = "") =>
     json("GET", chatId ? `/api/sources/${sid(id)}/sheets?${q({ chat_id: chatId })}` : `/api/sources/${sid(id)}/sheets`),
-  upload: (file) => postRaw(`/api/sources?${q({ name: file.name })}`, file),
+  upload: (file, opts = {}) => {
+    const params = { name: file.name };
+    if (opts?.scope) {
+      params.scope = opts.scope;
+    }
+    if (opts?.scopeOwner) {
+      params.scope_owner = opts.scopeOwner;
+    }
+    return postRaw(`/api/sources?${q(params)}`, file);
+  },
   // download saves the stored original as a browser download, never rendered on this origin.
   async download(id, name) {
     const res = await call("GET", `/api/sources/${sid(id)}/original`);

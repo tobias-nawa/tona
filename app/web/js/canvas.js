@@ -5,6 +5,7 @@ import { canvasApi as api, sourcesApi } from "./api.js";
 import { evalCalc, parsePrevAnswer } from "./calc-eval.js";
 import { ChartDialogHelper, chartSlug, currentTheme } from "./canvas-chart-dialog.js";
 import { decode, encode, widgetHint } from "./canvas-codec.js";
+import { editReloading, fireClockOnce, reloadOnConflict } from "./canvas-edit.js";
 import { bodyNode, el, header, typeName } from "./canvas-view.js";
 import { formatDateTime, onLocaleChange, t } from "./i18n.js";
 
@@ -218,7 +219,7 @@ export class Canvas {
 
   async saveCalculator(w, content, opts = {}) {
     await this.act(async () => {
-      const updated = await api.edit(this.chat, w.id, { content, rev: w.rev });
+      const updated = await editReloading(api, this.chat, w, () => this.reload(), { content, rev: w.rev });
       if (!this.replaceWidget(updated)) await this.reload();
       if (opts.focusInput) this.focusCalculatorInput(updated.id, Boolean(updated.content?.expression));
     });
@@ -240,19 +241,13 @@ export class Canvas {
 
   async saveClock(w, clock) {
     await this.act(async () => {
-      const updated = await api.edit(this.chat, w.id, { content: { clock }, rev: w.rev });
-      this.replaceWidget(updated);
+      const updated = await editReloading(api, this.chat, w, () => this.reload(), { content: { clock }, rev: w.rev });
+      if (updated) this.replaceWidget(updated);
     });
   }
 
-  async fireClock(w) {
-    let fired = false;
-    const ok = await this.act(async () => {
-      const res = await api.fireClock(this.chat, w.id);
-      if (res?.widget) this.replaceWidget(res.widget);
-      fired = Boolean(res?.fired || res?.widget?.content?.clock?.fired);
-    });
-    return ok && fired;
+  fireClock(w) {
+    return fireClockOnce(api, this.chat, w, (work) => this.act(work), (x) => this.replaceWidget(x));
   }
 
   async exportChart(w, ext) {
@@ -409,19 +404,24 @@ export class Canvas {
 
   async save() {
     const type = $("wgt-type").value;
+    const reloadEditing = async () => { // after a 409 keep the typed values but carry the refreshed rev
+      await this.reload();
+      this.editing = this.widgets.find((x) => x.id === this.editing?.id) || this.editing;
+    };
     try {
       const title = $("wgt-title").value.trim();
       if (type === "chart") {
         const spec = this.chartHelper.readSpec(this.editing);
         if (this.editing) {
-          await api.updateChart(this.chat, this.editing.id, { title, spec, rev: this.editing.rev });
+          const cur = this.editing;
+          await reloadOnConflict(() => api.updateChart(this.chat, cur.id, { title, spec, rev: cur.rev }), reloadEditing);
         } else {
           await api.createChart(this.chat, { title, spec, after: "" });
         }
       } else {
         const content = this.content(type);
         if (this.editing) {
-          await api.edit(this.chat, this.editing.id, { title, content, rev: this.editing.rev });
+          await editReloading(api, this.chat, this.editing, reloadEditing, { title, content, rev: this.editing.rev });
         } else {
           await api.add(this.chat, { type, title, content, after: "" });
         }

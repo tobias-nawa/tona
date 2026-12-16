@@ -13,15 +13,15 @@ import (
 )
 
 func (s *api) scheduledRoutes(r RouteRegistrar) {
-	r.Handle("GET /api/scheduled", s.listScheduled)
-	r.Handle("POST /api/scheduled/parse", s.parseScheduled)
-	r.Handle("POST /api/scheduled", s.createScheduled)
-	r.Handle("PATCH /api/scheduled/{id}", s.updateScheduled)
-	r.Handle("DELETE /api/scheduled/{id}", s.deleteScheduled)
-	r.Handle("POST /api/scheduled/{id}/done", s.doneScheduled)
-	r.Handle("POST /api/scheduled/{id}/later", s.laterScheduled)
-	r.Handle("POST /api/scheduled/{id}/pause", s.pauseScheduled)
-	r.Handle("POST /api/scheduled/catch-up/dismiss", s.dismissCatchUp)
+	r.HandleDesktop("GET /api/scheduled", s.listScheduled)
+	r.HandleDesktop("POST /api/scheduled/parse", s.parseScheduled)
+	r.HandleDesktop("POST /api/scheduled", s.createScheduled)
+	r.HandleDesktop("PATCH /api/scheduled/{id}", s.updateScheduled)
+	r.HandleDesktop("DELETE /api/scheduled/{id}", s.deleteScheduled)
+	r.HandleDesktop("POST /api/scheduled/{id}/done", s.doneScheduled)
+	r.HandleDesktop("POST /api/scheduled/{id}/later", s.laterScheduled)
+	r.HandleDesktop("POST /api/scheduled/{id}/pause", s.pauseScheduled)
+	r.HandleDesktop("POST /api/scheduled/catch-up/dismiss", s.dismissCatchUp)
 	s.scheduledRunRoutes(r)
 }
 

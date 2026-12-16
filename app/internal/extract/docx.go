@@ -135,7 +135,7 @@ func (p *docxParser) startElem(se xml.StartElement) {
 		if p.inPara {
 			p.headingLvl = docxHeadingLevel(xmlAttr(se, "val"))
 		}
-	case "tab", "br", "lastRenderedPageBreak", "footnoteReference":
+	case "tab", "br", "cr", "lastRenderedPageBreak", "footnoteReference":
 		p.startInline(se)
 	}
 }
@@ -145,6 +145,10 @@ func (p *docxParser) startInline(se xml.StartElement) {
 	case "tab":
 		if p.inPara {
 			writeCappedUTF8(&p.para, []byte("\t"), maxExtractedText)
+		}
+	case "cr":
+		if p.inPara {
+			writeCappedUTF8(&p.para, []byte("\n"), maxExtractedText)
 		}
 	case "br":
 		if xmlAttr(se, "type") == "page" && !p.inTable {

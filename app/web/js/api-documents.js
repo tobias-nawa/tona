@@ -91,7 +91,15 @@ export const backupApi = {
     const res = await call("POST", "/api/backup/create", body);
     const name = res.headers.get("X-Backup-Filename") || (passphrase ? "tona-backup.tona-backup" : "tona-backup.zip");
     saveBlob(await res.blob(), name);
-    return name;
+    let warning = "";
+    if (Number(res.headers.get("X-Backup-Warnings")) > 0) {
+      try {
+        warning = decodeURIComponent(res.headers.get("X-Backup-Warning-Summary") || "");
+      } catch {
+        warning = "";
+      }
+    }
+    return { name, warning };
   },
   verifyFolderFile: (filename, passphrase = "") =>
     json("POST", "/api/backup/verify", passphrase ? { filename, passphrase } : { filename }),

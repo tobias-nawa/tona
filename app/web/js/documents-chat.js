@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Sticky bottom per-document chat dock ("Ask about ...") with streaming answers and "Continue in Chat ->".
 import { api, send } from "./api.js";
+import { appendAll } from "./dom-append.js";
 import { el } from "./documents-meta.js";
 import { t } from "./i18n.js";
 import { buildScheduleApprovalCard } from "./scheduled-approval.js";
@@ -37,7 +38,8 @@ export class DocumentsChat {
   dropUnresolvedCards(turn) {
     if (!turn?.cards?.length) return;
     turn.cards = turn.cards.filter((card) => {
-      if (card.classList?.contains("resolved")) return true;
+      // A card whose answer is in flight settles itself once the request returns.
+      if (card.classList?.contains("resolved") || card.classList?.contains("resolving")) return true;
       card.remove?.();
       return false;
     });
@@ -104,7 +106,7 @@ export class DocumentsChat {
     const cardsEl = el("div", "doc-chat-cards");
     cardsEl.hidden = !turn.cards?.length;
     if (turn.cards?.length) {
-      cardsEl.append(...turn.cards);
+      appendAll(cardsEl, turn.cards);
     }
     const bodyEl = el("div", "", turn.a || (turn.streaming ? t("common.thinking") : ""));
     if (turn.streaming) {
@@ -137,6 +139,23 @@ export class DocumentsChat {
       if (stopBtn) sendBtn.hidden = on;
     }
     if (stopBtn) stopBtn.hidden = !on;
+  }
+
+  dropChat(chatId) {
+    if (!chatId) return;
+    let changedActive = false;
+    const curDoc = this.cb.getDoc();
+    for (const [docId, entry] of this.threads) {
+      if (entry.chatId !== chatId) continue;
+      entry.chatId = "";
+      entry.contextSent = false;
+      if (curDoc?.id === docId) {
+        changedActive = true;
+      }
+    }
+    if (changedActive && curDoc) {
+      this.render(curDoc);
+    }
   }
 
   async ensureChat(entry, doc, isLocalDoc) {
@@ -210,17 +229,35 @@ export class DocumentsChat {
     }
   }
 
-  async runTurn(entry, doc, question, turn, signal) {
-    const isLocalDoc = doc.scope === "local";
+  async sendOnce(entry, doc, question, turn, { isLocalDoc, sendOpts, signal }) {
     await this.ensureChat(entry, doc, isLocalDoc);
     if (signal.aborted) {
       this.dropUnresolvedCards(turn);
-      return;
+      return null;
     }
     const prompt = this.buildPrompt(doc, question, !entry.contextSent);
-    const sendOpts = isLocalDoc ? { scope: "local" } : undefined;
-    const ok = await this.streamQuestion(entry, doc, prompt, turn, { sendOpts, signal });
-    if (signal.aborted) {
+    return this.streamQuestion(entry, doc, prompt, turn, { sendOpts, signal });
+  }
+
+  async runTurn(entry, doc, question, turn, signal) {
+    const isLocalDoc = doc.scope === "local";
+    const opts = { isLocalDoc, sendOpts: isLocalDoc ? { scope: "local" } : undefined, signal };
+    const hadChat = Boolean(entry.chatId);
+    let ok;
+    try {
+      ok = await this.sendOnce(entry, doc, question, turn, opts);
+    } catch (err) {
+      const staleChat = hadChat && (err?.status === 404 || err?.code === "not_found");
+      if (!staleChat || signal.aborted) {
+        throw err;
+      }
+      entry.chatId = "";
+      entry.contextSent = false;
+      turn.a = "";
+      this.dropUnresolvedCards(turn);
+      ok = await this.sendOnce(entry, doc, question, turn, opts);
+    }
+    if (ok === null || signal.aborted) {
       this.dropUnresolvedCards(turn);
       return;
     }
@@ -233,6 +270,8 @@ export class DocumentsChat {
   }
 
   finishSubmit(controller, doc, turn, input) {
+    // The server drops pending approvals when the turn ends, so an unresolved card could only 404 later.
+    this.dropUnresolvedCards(turn);
     turn._bodyEl = null;
     turn._cardsEl = null;
     turn.streaming = false;

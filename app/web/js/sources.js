@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Sources tab: upload, search, filter, detail view, keep forever, purge delete, and 90-day forgetting setting.
+import { isPaired } from "./paired.js";
 import { saveBlob, sourcesApi as api, webSearchApi } from "./api.js";
 import { attachDropZone } from "./drop-overlay.js";
 import { onLocaleChange, t } from "./i18n.js";
@@ -330,8 +331,8 @@ export class Sources {
 
   async loadWebAuto() {
     const btn = $("web-auto-approve");
-    if (!btn) {
-      return;
+    if (!btn || isPaired()) {
+      return; // GET /api/web-search/settings is desktop-only
     }
     try {
       const st = await webSearchApi.settings();

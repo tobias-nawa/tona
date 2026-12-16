@@ -7,11 +7,26 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/parse/internal/doc"
 )
 
-const maxWorkbookSheetRefs = maxSheets * 4
+const (
+	maxWorkbookSheetRefs = maxSheets * 4
+	maxSheetNameBytes    = 128
+)
+
+func clipUTF8Bytes(s string, limit int) (string, bool) {
+	if len(s) <= limit {
+		return s, false
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut], true
+}
 
 // sheetRef is one <sheet> of workbook.xml.
 type sheetRef struct {
@@ -20,9 +35,10 @@ type sheetRef struct {
 }
 
 type workbook struct {
-	sheets    []sheetRef
-	date1904  bool
-	truncated bool
+	sheets      []sheetRef
+	date1904    bool
+	truncated   bool
+	nameClipped bool
 }
 
 func parseWorkbook(r io.Reader) (*workbook, error) {
@@ -48,8 +64,12 @@ func parseWorkbook(r io.Reader) (*workbook, error) {
 				wb.truncated = true
 				continue
 			}
+			name, clipped := clipUTF8Bytes(attr(se, "name"), maxSheetNameBytes)
+			if clipped {
+				wb.nameClipped = true
+			}
 			wb.sheets = append(wb.sheets, sheetRef{
-				name:   attr(se, "name"),
+				name:   name,
 				rid:    attr(se, "id"),
 				hidden: attr(se, "state") != "" && attr(se, "state") != "visible",
 			})

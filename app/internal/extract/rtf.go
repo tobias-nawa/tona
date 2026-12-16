@@ -81,6 +81,10 @@ func handleRTFEscape(data []byte, i int, stack *[]rtfGroup, out *strings.Builder
 		return handleRTFSymbol(data, i, top, out)
 	}
 	word, param, hasParam, nextIdx := readRTFWord(data, i)
+	if word == "bin" && hasParam && param > 0 {
+		// \binN is followed by N raw bytes that can contain braces and backslashes.
+		return skipRTFBin(data, nextIdx, param)
+	}
 	if rtfSkipDest[word] {
 		top.skip = true
 		return nextIdx
@@ -147,8 +151,8 @@ func readRTFWord(data []byte, i int) (word string, param int, hasParam bool, nex
 		i++
 	}
 	if i > pStart && !(i == pStart+1 && data[pStart] == '-') {
-		if n, err := strconv.Atoi(string(data[pStart:i])); err == nil {
-			param, hasParam = n, true
+		if n, err := strconv.ParseInt(string(data[pStart:i]), 10, 32); err == nil {
+			param, hasParam = int(n), true
 		}
 	}
 	if i < len(data) && data[i] == ' ' {
@@ -224,4 +228,13 @@ func collapseBlankLines(s string) string {
 		out.WriteString(t)
 	}
 	return strings.TrimSpace(out.String())
+}
+
+// skipRTFBin returns the index after n raw bytes that start at i. The comparison uses the remaining
+// length so a huge n cannot wrap the index negative.
+func skipRTFBin(data []byte, i, n int) int {
+	if n > len(data)-i {
+		return len(data)
+	}
+	return i + n
 }

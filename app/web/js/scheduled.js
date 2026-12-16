@@ -3,6 +3,7 @@
 // Scheduled view, quick-add plain-words preview, edit dialog and in-app due/catch-up banners (#290).
 import { scheduledApi } from "./api.js";
 import { onLocaleChange, t } from "./i18n.js";
+import { ScheduledEditDialog } from "./scheduled-edit.js";
 import { openRunHistoryDialog } from "./scheduled-approval.js";
 import { ScheduledNotifyBar, wireScheduledDrawer } from "./scheduled-notify.js";
 
@@ -37,9 +38,8 @@ export class Scheduled {
     this.filter = "all";
     this.highlightID = "";
     this.addValid = false;
-    this.editID = "";
+    this.editDialog = new ScheduledEditDialog(this);
     this.addTimer = null;
-    this.editTimer = null;
     this.parseSeq = new WeakMap();
     this.refreshSeq = 0;
     this.lastSig = "";
@@ -67,7 +67,7 @@ export class Scheduled {
     this.wireBanners();
     this.wireFilters();
     this.wireQuickAdd();
-    this.wireEditDialog();
+    this.editDialog.wire();
     $("sched-back").addEventListener("click", () => this.onBack());
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") this.refresh();
@@ -133,24 +133,6 @@ export class Scheduled {
       }), 180);
     });
     $("sched-add-form").addEventListener("submit", (ev) => this.submitQuickAdd(ev));
-  }
-
-  wireEditDialog() {
-    const when = $("sched-edit-when");
-    when.addEventListener("input", () => {
-      clearTimeout(this.editTimer);
-      const preview = $("sched-edit-preview");
-      this.nextParseSeq(preview);
-      const val = when.value.trim();
-      if (!val) {
-        this.showPreview(preview, "", false);
-        return;
-      }
-      this.editTimer = setTimeout(() => this.parseInto(val, preview, () => {}), 180);
-    });
-    $("sched-edit-cancel").addEventListener("click", () => $("sched-edit-dialog").close());
-    $("sched-edit-delete").addEventListener("click", () => this.deleteEditing());
-    $("sched-edit-form").addEventListener("submit", (ev) => this.submitEdit(ev));
   }
 
   start() {
@@ -408,7 +390,7 @@ export class Scheduled {
     pauseBtn.addEventListener("click", () => this.togglePause(item));
     const editBtn = el("button", "ghost sm", t("common.edit"));
     editBtn.type = "button";
-    editBtn.addEventListener("click", () => this.openEdit(item));
+    editBtn.addEventListener("click", () => this.editDialog.open(item));
     const doneBtn = el("button", "ghost sm", t("common.done"));
     doneBtn.type = "button";
     doneBtn.addEventListener("click", () => this.markDone(item));
@@ -450,48 +432,6 @@ export class Scheduled {
     this.notice("");
     try {
       await scheduledApi.done(item.id);
-      await this.refresh();
-    } catch (err) {
-      this.notice(err.message);
-    }
-  }
-
-  openEdit(item) {
-    clearTimeout(this.editTimer);
-    this.nextParseSeq($("sched-edit-preview"));
-    this.editID = item.id;
-    $("sched-edit-name").value = item.title;
-    $("sched-edit-details").value = item.details || "";
-    $("sched-edit-when").value = "";
-    $("sched-edit-policy").value = item.missed_policy || "catch_up";
-    this.showPreview($("sched-edit-preview"), "", false);
-    $("sched-edit-dialog").showModal();
-  }
-
-  async submitEdit(ev) {
-    ev.preventDefault();
-    const body = {
-      title: $("sched-edit-name").value.trim(),
-      details: $("sched-edit-details").value.trim(),
-      missed_policy: $("sched-edit-policy").value,
-    };
-    const when = $("sched-edit-when").value.trim();
-    if (when) {
-      body.when = when;
-    }
-    $("sched-edit-dialog").close();
-    try {
-      await scheduledApi.update(this.editID, body);
-      await this.refresh();
-    } catch (err) {
-      this.notice(err.message);
-    }
-  }
-
-  async deleteEditing() {
-    $("sched-edit-dialog").close();
-    try {
-      await scheduledApi.remove(this.editID);
       await this.refresh();
     } catch (err) {
       this.notice(err.message);

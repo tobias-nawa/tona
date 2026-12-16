@@ -7,6 +7,36 @@ import (
 	"strings"
 )
 
+// ownedDatabases lists the SQLite files Tona's stores open inside the data directory (matched by
+// base name at any depth, because .tona/ and documents/.tona/ hold some). A test scans the Go
+// sources so a new store cannot appear without being listed here.
+var ownedDatabases = []string{
+	"batch-jobs.db", "devices.db", "documents.db", "index.db",
+	"knowledge.db", "scheduled.db", "sync.db", "todos.db",
+}
+
+var sqliteSidecarSuffixes = []string{"-wal", "-shm", "-journal"}
+
+func isOwnedDatabase(seg string) bool {
+	for _, db := range ownedDatabases {
+		if seg == db {
+			return true
+		}
+	}
+	return false
+}
+
+// isSQLiteSidecar reports whether seg is "<name>.db-wal", "-shm", or "-journal". Plain names such
+// as "Trip-journal" or "a-wal" are user content and stay restorable.
+func isSQLiteSidecar(seg string) bool {
+	for _, suffix := range sqliteSidecarSuffixes {
+		if strings.HasSuffix(seg, ".db"+suffix) && len(seg) > len(".db"+suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 func isForbiddenArchiveEntry(name string) bool {
 	lower := strings.ToLower(name)
 	segs := strings.Split(lower, "/")
@@ -18,9 +48,9 @@ func isForbiddenArchiveEntry(name string) bool {
 		if isForbiddenSegment(seg) {
 			return true
 		}
-		// Reject any directory segment ending in .db so an archive cannot pre-create
-		// a directory at sync.db, todos.db, or any SQLite database path.
-		if i < len(segs)-1 && strings.HasSuffix(seg, ".db") {
+		// A directory at a database path would block the store from creating the file, so
+		// reject directories named like an owned database (not every "*.db" folder).
+		if i < len(segs)-1 && isOwnedDatabase(seg) {
 			return true
 		}
 	}
@@ -36,12 +66,9 @@ func isForbiddenSegment(seg string) bool {
 	if strings.HasPrefix(seg, "devices.db-") {
 		return true
 	}
-	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
-		if strings.HasSuffix(seg, suffix) {
-			return true
-		}
-	}
-	return false
+	// Only "<name>.db-wal|-shm|-journal" counts, so a folder called "Trip-journal" keeps its children;
+	// a directory with a real sidecar name is still refused because it would block the live sidecar.
+	return isSQLiteSidecar(seg)
 }
 
 func validateZipPath(name string) error {

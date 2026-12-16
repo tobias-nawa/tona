@@ -27,8 +27,10 @@ const (
 
 var sqliteMagic = []byte("SQLite format 3\x00")
 
+// isSQLiteFile reports whether path is one of Tona's own stores. User files that happen to carry
+// a SQLite header are plain content: they are stored and restored as raw bytes and never opened.
 func isSQLiteFile(path string) bool {
-	if !strings.EqualFold(filepath.Ext(path), ".db") {
+	if !isOwnedDatabase(filepath.Base(path)) {
 		return false
 	}
 	f, err := os.Open(path)
@@ -44,7 +46,7 @@ func isSQLiteFile(path string) bool {
 }
 
 func buildSQLiteDSN(absPath string) string {
-	return buildSQLiteDSNWithQuery(absPath, "_pragma=busy_timeout(5000)")
+	return buildSQLiteDSNWithQuery(absPath, "_pragma=busy_timeout(5000)&_pragma=trusted_schema(OFF)")
 }
 
 func buildReadOnlySQLiteDSN(absPath string) string {

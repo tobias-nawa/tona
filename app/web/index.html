@@ -458,7 +458,7 @@
         <div class="todo-nav-section">
           <div class="todo-nav-head">
             <span class="todo-nav-head-label" data-i18n="todos.lists">Lists</span>
-            <button id="todo-new-list" class="icon-btn icon-btn-sm" type="button" title="New list" aria-label="New list" data-i18n-title="todos.new_list" data-i18n-aria="todos.new_list">
+            <button id="todo-new-list" data-desktop-only class="icon-btn icon-btn-sm" type="button" title="New list" aria-label="New list" data-i18n-title="todos.new_list" data-i18n-aria="todos.new_list">
               <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>
             </button>
           </div>
@@ -466,7 +466,7 @@
         </div>
 
         <div class="todo-pane-footer">
-          <button id="todo-plan-open" class="btn btn-ghost todo-plan-btn" type="button">
+          <button id="todo-plan-open" data-desktop-only class="btn btn-ghost todo-plan-btn" type="button">
             <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2l1.2 3.1 3.1 1.2-3.1 1.2L8 10.8 6.8 7.7 3.7 6.5l3.1-1.2L8 2.2Z"/><path d="M12.5 10.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6.6-1.4Z"/></svg>
             <span data-i18n="todos.plan_my_day">Plan my day</span>
           </button>
@@ -476,7 +476,7 @@
       <section id="todo-list-pane" class="todo-list-pane" aria-label="Todo list" data-i18n-aria="todos.list_aria">
         <div class="todo-phone-bar">
           <button id="todo-phone-views" class="btn btn-ghost" type="button" data-i18n="todos.views_mobile">Views</button>
-          <button id="todo-phone-plan" class="btn btn-ghost" type="button" data-i18n="todos.plan_my_day">Plan my day</button>
+          <button id="todo-phone-plan" data-desktop-only class="btn btn-ghost" type="button" data-i18n="todos.plan_my_day">Plan my day</button>
         </div>
         <div class="todo-list-shell">
           <div class="todo-list-head">
@@ -491,7 +491,7 @@
           </form>
           <div id="todo-scroll" class="todo-scroll"></div>
         </div>
-        <div id="todo-list-chat-dock" class="todo-list-chat-dock">
+        <div id="todo-list-chat-dock" data-desktop-only class="todo-list-chat-dock">
           <div class="todo-list-chat-inner">
             <div id="todo-list-chat-thread" class="todo-chat-thread" hidden></div>
             <form id="todo-list-chat-form" class="todo-composer">
@@ -556,7 +556,7 @@
           </div>
         </div>
 
-        <div class="todo-chat-dock">
+        <div class="todo-chat-dock" data-desktop-only>
           <div id="todo-chat-thread" class="todo-chat-thread" hidden></div>
           <form id="todo-chat-form" class="todo-composer">
             <label for="todo-chat-input" class="sr" data-i18n="todos.ask_task_aria">Ask AI about this task</label>
@@ -630,8 +630,8 @@
         <p id="note-tree-empty" class="coming" data-i18n="notes.empty_tree" hidden>No pages yet. Notes are Markdown files in a folder on this PC.</p>
         <p id="notes-skipped" class="coming" hidden></p>
         <div class="tree-foot">
-          <button id="note-undo" class="plain" type="button" data-i18n="common.undo">Undo</button>
-          <button id="note-history" class="plain" type="button" data-i18n="notes.changes">Changes</button>
+          <button id="note-undo" data-desktop-only class="plain" type="button" data-i18n="common.undo">Undo</button>
+          <button id="note-history" data-desktop-only class="plain" type="button" data-i18n="notes.changes">Changes</button>
         </div>
       </aside>
       <section id="note-main" class="notes-main" aria-label="Page" data-i18n-aria="notes.page">
@@ -650,7 +650,7 @@
             </p>
             <div class="note-actions">
               <span id="note-status" class="muted small" role="status"></span>
-              <button id="note-scope" class="note-scope-btn" type="button" title="Remember in this note only" aria-label="Remember in this note only" data-i18n-title="notes.scope_aria" data-i18n-aria="notes.scope_aria" aria-pressed="false">
+              <button id="note-scope" data-desktop-only class="note-scope-btn" type="button" title="Remember in this note only" aria-label="Remember in this note only" data-i18n-title="notes.scope_aria" data-i18n-aria="notes.scope_aria" aria-pressed="false">
                 <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>
                 <span id="note-scope-label" class="note-scope-label"></span>
               </button>
@@ -668,9 +668,9 @@
           <h2 id="note-title" class="note-title" data-i18n="notes.page">Page</h2>
           <p id="note-mark" class="added" hidden>
             <span id="note-mark-text"></span>
-            <button id="note-mark-undo" class="textlink" type="button" data-i18n="common.undo">Undo</button>
+            <button id="note-mark-undo" data-desktop-only class="textlink" type="button" data-i18n="common.undo">Undo</button>
           </p>
-          <button id="note-ask" class="textlink phone askbtn" type="button" data-i18n="notes.ask_about_page">Ask tona about this page</button>
+          <button id="note-ask" data-desktop-only class="textlink phone askbtn" type="button" data-i18n="notes.ask_about_page">Ask tona about this page</button>
           <div id="note-history-bar" class="nh-bar" role="region" aria-label="Version history" data-i18n-aria="notes.version_history_aria" hidden>
             <div class="nh-top">
               <div class="nh-info">
@@ -717,7 +717,7 @@
           </div>
         </div>
       </section>
-      <aside id="note-chat" class="side-chat" aria-label="Chat about the notes" data-i18n-aria="notes.chat_aria">
+      <aside id="note-chat" data-desktop-only class="side-chat" aria-label="Chat about the notes" data-i18n-aria="notes.chat_aria">
         <div class="chat-top">
           <button id="note-chat-back" class="pback phone" type="button" data-i18n="notes.page">Page</button>
           <span class="muted small" data-i18n="notes.ask_about_notes">Ask tona about your notes</span>
@@ -778,7 +778,7 @@
         <div class="doc-tree-section doc-folders-sec" aria-label="Folders" data-i18n-aria="docs.folders">
           <div class="doc-tree-head">
             <span class="doc-tree-label" data-i18n="docs.folders">Folders</span>
-            <button id="doc-new-folder-btn" class="doc-icon-btn" type="button" title="New folder" aria-label="New folder" data-i18n-title="docs.new_folder" data-i18n-aria="docs.new_folder">
+            <button id="doc-new-folder-btn" data-desktop-only class="doc-icon-btn" type="button" title="New folder" aria-label="New folder" data-i18n-title="docs.new_folder" data-i18n-aria="docs.new_folder">
               <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>
             </button>
           </div>
@@ -789,7 +789,7 @@
           <div id="doc-folder-tree" class="doc-folder-tree"></div>
         </div>
         <div class="doc-tree-footer">
-          <button id="doc-reorg-btn" class="doc-tree-btn doc-reorg-nav" type="button">
+          <button id="doc-reorg-btn" data-desktop-only class="doc-tree-btn doc-reorg-nav" type="button">
             <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2l1.2 3.1 3.1 1.2-3.1 1.2L8 10.8 6.8 7.7 3.7 6.5l3.1-1.2L8 2.2Z"/><path d="M12.5 10.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6.6-1.4Z"/></svg>
             <span class="doc-tree-name" data-i18n="docs.reorganize">Reorganize</span>
           </button>
@@ -803,7 +803,7 @@
             <p id="doc-list-sub" class="doc-list-sub"></p>
           </div>
           <div class="doc-list-head-acts">
-            <button id="doc-export-ics" class="doc-btn-ghost" type="button" data-i18n="docs.export_ics" hidden>Export .ics</button>
+            <button id="doc-export-ics" data-desktop-only class="doc-btn-ghost" type="button" data-i18n="docs.export_ics" hidden>Export .ics</button>
           </div>
         </div>
         <div class="doc-filter-row">
@@ -844,7 +844,7 @@
                 <button id="doc-download-btn" class="doc-icon-btn" type="button" title="Download document" aria-label="Download document" data-i18n-title="docs.download_aria" data-i18n-aria="docs.download_aria">
                   <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.5m0 0-2.5-2.5M8 10l2.5-2.5"/><path d="M3 12.5h10"/></svg>
                 </button>
-                <button id="doc-scope" class="doc-scope-btn" type="button" title="Remember in this document only" aria-label="Remember in this document only" data-i18n-title="docs.scope_aria" data-i18n-aria="docs.scope_aria" aria-pressed="false">
+                <button id="doc-scope" data-desktop-only class="doc-scope-btn" type="button" title="Remember in this document only" aria-label="Remember in this document only" data-i18n-title="docs.scope_aria" data-i18n-aria="docs.scope_aria" aria-pressed="false">
                   <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>
                   <span id="doc-scope-label" class="note-scope-label"></span>
                 </button>
@@ -854,7 +854,7 @@
                 <div id="doc-more-menu" class="doc-popover align-right" role="menu" hidden>
                   <button id="doc-act-viewer" class="doc-pop-item" type="button" role="menuitem" data-i18n="docs.open_in_viewer">Open in viewer</button>
                   <button id="doc-act-download" class="doc-pop-item" type="button" role="menuitem" data-i18n="common.download">Download</button>
-                  <button id="doc-act-upload-ver" class="doc-pop-item" type="button" role="menuitem" data-i18n="docs.replace_file">Replace file</button>
+                  <button id="doc-act-upload-ver" data-desktop-only class="doc-pop-item" type="button" role="menuitem" data-i18n="docs.replace_file">Replace file</button>
                   <button id="doc-act-edit" class="doc-pop-item" type="button" role="menuitem" data-i18n="docs.edit_details">Edit details</button>
                   <button id="doc-act-text" class="doc-pop-item" type="button" role="menuitem" data-i18n="docs.view_extracted_text">View extracted text</button>
                   <button id="doc-act-undo" class="doc-pop-item" type="button" role="menuitem" data-i18n="common.undo">Undo</button>
@@ -869,7 +869,7 @@
 
             <div id="doc-attention-box" class="doc-attention-box" hidden>
               <p id="doc-attention-text" class="doc-attention-text"></p>
-              <div id="doc-dup-actions" class="doc-attention-acts" hidden>
+              <div id="doc-dup-actions" data-desktop-only class="doc-attention-acts" hidden>
                 <button id="doc-dup-keep-existing" class="doc-btn-sm primary" type="button" data-i18n="docs.dup_keep_existing">Keep existing &amp; remove copy</button>
                 <button id="doc-dup-keep-new" class="doc-btn-sm" type="button" data-i18n="docs.dup_keep_new">Replace with this one</button>
                 <button id="doc-dup-keep-both" class="doc-btn-sm ghost" type="button" data-i18n="docs.dup_keep_both">Keep both</button>
@@ -877,12 +877,12 @@
               <div id="doc-retry-actions" class="doc-attention-acts" hidden>
                 <button id="doc-detail-retry" class="doc-btn-sm primary" type="button" data-i18n="common.try_again">Try again</button>
               </div>
-              <div id="doc-cand-ver-actions" class="doc-attention-acts" hidden>
+              <div id="doc-cand-ver-actions" data-desktop-only class="doc-attention-acts" hidden>
                 <button id="doc-ver-attach" class="doc-btn-sm primary" type="button">Attach as v2</button>
                 <button id="doc-ver-separate" class="doc-btn-sm ghost" type="button" data-i18n="docs.ver_keep_separate">Keep as separate document</button>
               </div>
-              <div id="doc-auto-ver-actions" class="doc-attention-acts" hidden>
-                <button id="doc-ver-split" class="doc-btn-sm" type="button" data-i18n="docs.ver_split_separate">Split as separate document</button>
+              <div id="doc-auto-ver-actions" data-desktop-only class="doc-attention-acts" hidden>
+                <button id="doc-ver-split" data-desktop-only class="doc-btn-sm" type="button" data-i18n="docs.ver_split_separate">Split as separate document</button>
               </div>
             </div>
             <p id="doc-ocr-status" class="doc-ocr-note" role="status" hidden></p>
@@ -892,9 +892,9 @@
             <form id="doc-form" class="doc-edit-form" hidden>
               <div class="doc-field full"><label id="doc-l-title" for="doc-f-title" data-i18n="common.title">Title</label><input id="doc-f-title" autocomplete="off"></div>
               <div class="doc-field"><label id="doc-l-sender" for="doc-f-sender" data-i18n="docs.field_sender">Sender</label><input id="doc-f-sender" autocomplete="off"></div>
-              <div class="doc-field"><label id="doc-l-date" for="doc-f-date" data-i18n="docs.field_date">Date</label><input id="doc-f-date" placeholder="YYYY-MM-DD" autocomplete="off"></div>
+              <div class="doc-field"><label id="doc-l-date" for="doc-f-date" data-i18n="docs.field_date">Date</label><input id="doc-f-date" type="date" autocomplete="off"></div>
               <div class="doc-field"><label id="doc-l-amount" for="doc-f-amount" data-i18n="docs.field_amount">Amount</label><input id="doc-f-amount" placeholder="0.00" autocomplete="off"></div>
-              <div class="doc-field"><label id="doc-l-deadline" for="doc-f-deadline" data-i18n="docs.field_deadline">Deadline</label><input id="doc-f-deadline" placeholder="YYYY-MM-DD" autocomplete="off"></div>
+              <div class="doc-field"><label id="doc-l-deadline" for="doc-f-deadline" data-i18n="docs.field_deadline">Deadline</label><input id="doc-f-deadline" type="date" autocomplete="off"></div>
               <div class="doc-field full"><label for="doc-f-tags" data-i18n="docs.field_tags">Tags</label><input id="doc-f-tags" placeholder="comma separated" data-i18n-placeholder="docs.field_tags_placeholder" autocomplete="off"></div>
               <p id="doc-deadline-calc" class="doc-calc full" hidden></p>
               <p id="doc-retain-note" class="doc-calc full" hidden></p>
@@ -911,14 +911,14 @@
                   <span class="doc-section-cap" data-i18n="docs.ver_history">Version history</span>
                   <span id="doc-version-bar-count" class="doc-version-count" data-i18n="docs.ver_count_one">1 version</span>
                 </div>
-                <button id="doc-version-upload-btn" class="doc-btn-sm" type="button" data-i18n="docs.replace_file">Replace file</button>
+                <button id="doc-version-upload-btn" data-desktop-only class="doc-btn-sm" type="button" data-i18n="docs.replace_file">Replace file</button>
               </div>
               <div id="doc-version-list" class="doc-version-list"></div>
               <div id="doc-version-hist-bar" class="doc-version-hist-bar" hidden>
                 <span id="doc-ver-viewing-label" class="doc-ver-viewing"></span>
                 <div class="doc-version-hist-acts">
                   <button id="doc-ver-download" class="doc-btn-sm" type="button">Download v1</button>
-                  <button id="doc-ver-restore" class="doc-btn-sm primary" type="button" data-i18n="docs.ver_restore">Restore this version</button>
+                  <button id="doc-ver-restore" data-desktop-only class="doc-btn-sm primary" type="button" data-i18n="docs.ver_restore">Restore this version</button>
                   <button id="doc-ver-latest" class="doc-btn-sm ghost" type="button" data-i18n="docs.ver_back_to_latest">Back to latest</button>
                 </div>
               </div>
@@ -964,7 +964,7 @@
             </div>
           </div>
 
-          <div class="doc-chat-dock" aria-label="Ask about this document" data-i18n-aria="docs.ask_aria">
+          <div class="doc-chat-dock" data-desktop-only aria-label="Ask about this document" data-i18n-aria="docs.ask_aria">
             <div id="doc-chat-thread" class="doc-chat-thread" hidden></div>
             <form id="doc-chat-form" class="doc-composer">
               <label for="doc-chat-input" class="sr" data-i18n="docs.ask_label">Ask about this document</label>
@@ -1035,7 +1035,7 @@
         </div>
         <div id="src-list" class="srclist" aria-label="Sources" data-i18n-aria="nav.sources"></div>
         <p id="src-empty-list" class="coming" hidden></p>
-        <div class="src-auto">
+        <div class="src-auto" data-desktop-only>
           <span data-i18n="sources.skip_web_approval">Skip web search approval</span>
           <button id="web-auto-approve" class="toggle" type="button" role="switch" aria-checked="false" aria-label="Skip web search approval when no note or document matches" data-i18n-aria="sources.skip_web_approval_aria">
             <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
@@ -1064,7 +1064,7 @@
             <button id="src-open" class="btn btn-ghost btn-sm" type="button" data-i18n="sources.open_original">Open original</button>
             <button id="src-text" class="btn btn-ghost btn-sm" type="button" data-i18n="sources.text_md">Text (.md)</button>
             <button id="src-keep" class="btn btn-ghost btn-sm" type="button" data-i18n="sources.keep_forever">Keep forever</button>
-            <button id="src-scope" class="note-scope-btn" type="button" title="Remember in this source only" aria-label="Remember in this source only" data-i18n-title="sources.scope_aria" data-i18n-aria="sources.scope_aria" aria-pressed="false">
+            <button id="src-scope" data-desktop-only class="note-scope-btn" type="button" title="Remember in this source only" aria-label="Remember in this source only" data-i18n-title="sources.scope_aria" data-i18n-aria="sources.scope_aria" aria-pressed="false">
               <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>
               <span id="src-scope-label" class="note-scope-label"></span>
             </button>
@@ -1298,10 +1298,10 @@
       <nav class="settings-nav" aria-label="Settings categories" data-i18n-aria="settings.categories_aria">
         <span class="settings-nav-title" data-i18n="nav.settings">Settings</span>
         <button class="settings-cat is-active" type="button" data-settings-cat="appearance" data-i18n="settings.cat_appearance">Appearance</button>
-        <button class="settings-cat" type="button" data-settings-cat="engine" data-i18n="settings.cat_engine">Engine &amp; Status</button>
-        <button class="settings-cat" type="button" data-settings-cat="privacy" data-i18n="settings.cat_privacy">Sources &amp; Privacy</button>
+        <button class="settings-cat" type="button" data-settings-cat="engine" data-desktop-only data-i18n="settings.cat_engine">Engine &amp; Status</button>
+        <button class="settings-cat" type="button" data-settings-cat="privacy" data-desktop-only data-i18n="settings.cat_privacy">Sources &amp; Privacy</button>
         <button class="settings-cat" type="button" data-settings-cat="devices" data-i18n="settings.cat_devices">Devices</button>
-        <button class="settings-cat" type="button" data-settings-cat="backup" data-i18n="settings.cat_backup">Backup</button>
+        <button class="settings-cat" type="button" data-settings-cat="backup" data-desktop-only data-i18n="settings.cat_backup">Backup</button>
         <button class="settings-cat" type="button" data-settings-cat="about" data-i18n="settings.cat_about">About &amp; Licenses</button>
       </nav>
       <div class="settings-body">
@@ -1339,7 +1339,7 @@
             </div>
           </div>
 
-          <div class="settings-group" id="set-sec-engine">
+          <div class="settings-group" id="set-sec-engine" data-desktop-only>
             <div class="settings-group-head"><h3 data-i18n="settings.cat_engine">Engine &amp; Status</h3></div>
             <dl class="facts">
               <dt data-i18n="settings.engine_label">Engine</dt><dd id="engine-url" data-i18n="common.unknown">unknown</dd>
@@ -1351,7 +1351,7 @@
             </div>
           </div>
 
-          <div class="settings-group" id="set-sec-privacy">
+          <div class="settings-group" id="set-sec-privacy" data-desktop-only>
             <div class="settings-group-head"><h3 data-i18n="settings.cat_privacy">Sources &amp; Privacy</h3></div>
             <div class="settings-row">
               <div class="settings-row-info">
@@ -1413,7 +1413,7 @@
             </div>
           </div>
 
-          <div class="settings-group" id="set-sec-backup">
+          <div class="settings-group" id="set-sec-backup" data-desktop-only>
             <div class="settings-group-head">
               <h3 data-i18n="backup.heading">Backup &amp; Restore</h3>
               <span id="backup-head-status" class="muted small" data-i18n="backup.schedule_off">Schedule off</span>
@@ -1953,6 +1953,7 @@
     <label for="sched-edit-when" class="lbl" data-i18n="scheduled.schedule_blank_hint">Schedule (leave blank to keep current)</label>
     <input id="sched-edit-when" maxlength="120" placeholder="e.g. every first Monday 9:00" data-i18n-placeholder="scheduled.when_placeholder" autocomplete="off">
     <p id="sched-edit-preview" class="sched-preview muted small" aria-live="polite" hidden></p>
+    <p id="sched-edit-error" class="notice sched-notice" role="alert" hidden></p>
     <label for="sched-edit-policy" class="lbl" data-i18n="scheduled.if_closed">If tona was closed</label>
     <select id="sched-edit-policy">
       <option value="catch_up" data-i18n="scheduled.policy_catch_up">Catch up at start</option>

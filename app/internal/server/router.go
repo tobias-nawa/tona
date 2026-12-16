@@ -17,11 +17,26 @@ const (
 	defaultNonStreamMaxBody int64 = maxBackupUploadBytes + (4 << 20)
 )
 
+// PairedPolicy declares whether a route is reachable by paired mobile devices.
+type PairedPolicy int
+
+const (
+	// PairedPolicyUnset is invalid and rejected by route-table tests so new routes always declare a policy.
+	PairedPolicyUnset PairedPolicy = iota
+	// PairedDesktopOnly blocks paired mobile devices centrally in router middleware with 403 Forbidden.
+	PairedDesktopOnly
+	// PairedScoped permits paired mobile devices; the handler enforces local-scope isolation.
+	PairedScoped
+	// PairedPublic permits unauthenticated bootstrap, login, logout, or pairing-exchange traffic.
+	PairedPublic
+)
+
 // RouteOpts configures declarative per-route middleware on RouteRegistrar.
 type RouteOpts struct {
 	Streaming     bool          // long-running SSE/LLM/upload route guarded by streamGuard
 	Public        bool          // route handles its own auth (login, logout, pairing exchange)
 	Restore       bool          // route acquires exclusive storeMu.Lock after auth; skips shared RLock
+	Paired        PairedPolicy  // explicit paired-device access policy (required on every route)
 	MaxBodyBytes  int64         // optional non-streaming body cap override; 0 uses defaultNonStreamMaxBody
 	WriteDeadline time.Duration // optional non-streaming write deadline override; 0 uses defaultWriteDeadline
 }
@@ -32,12 +47,15 @@ type RouteMeta struct {
 	Streaming bool
 	Public    bool
 	Restore   bool
+	Paired    PairedPolicy
 }
 
-// RouteRegistrar mounts HTTP routes with declarative authentication, store locking, and streamGuard policies.
+// RouteRegistrar mounts HTTP routes with declarative authentication, paired-device policy, store locking, and streamGuard.
 type RouteRegistrar interface {
-	Handle(pattern string, h http.HandlerFunc)
-	HandleStream(pattern string, h http.HandlerFunc)
+	HandleDesktop(pattern string, h http.HandlerFunc)
+	HandleDesktopStream(pattern string, h http.HandlerFunc)
+	HandleScoped(pattern string, h http.HandlerFunc)
+	HandleScopedStream(pattern string, h http.HandlerFunc)
 	HandlePublic(pattern string, h http.HandlerFunc)
 	HandleRestore(pattern string, h http.HandlerFunc)
 	Register(pattern string, h http.HandlerFunc, opts RouteOpts)
@@ -74,20 +92,28 @@ func newRouteBuilder(s *api, mux *http.ServeMux) *routeBuilder {
 	}
 }
 
-func (b *routeBuilder) Handle(pattern string, h http.HandlerFunc) {
-	b.Register(pattern, h, RouteOpts{})
+func (b *routeBuilder) HandleDesktop(pattern string, h http.HandlerFunc) {
+	b.Register(pattern, h, RouteOpts{Paired: PairedDesktopOnly})
 }
 
-func (b *routeBuilder) HandleStream(pattern string, h http.HandlerFunc) {
-	b.Register(pattern, h, RouteOpts{Streaming: true})
+func (b *routeBuilder) HandleDesktopStream(pattern string, h http.HandlerFunc) {
+	b.Register(pattern, h, RouteOpts{Streaming: true, Paired: PairedDesktopOnly})
+}
+
+func (b *routeBuilder) HandleScoped(pattern string, h http.HandlerFunc) {
+	b.Register(pattern, h, RouteOpts{Paired: PairedScoped})
+}
+
+func (b *routeBuilder) HandleScopedStream(pattern string, h http.HandlerFunc) {
+	b.Register(pattern, h, RouteOpts{Streaming: true, Paired: PairedScoped})
 }
 
 func (b *routeBuilder) HandlePublic(pattern string, h http.HandlerFunc) {
-	b.Register(pattern, h, RouteOpts{Public: true})
+	b.Register(pattern, h, RouteOpts{Public: true, Paired: PairedPublic})
 }
 
 func (b *routeBuilder) HandleRestore(pattern string, h http.HandlerFunc) {
-	b.Register(pattern, h, RouteOpts{Restore: true, Public: true})
+	b.Register(pattern, h, RouteOpts{Restore: true, Public: true, Paired: PairedDesktopOnly})
 }
 
 func (b *routeBuilder) Register(pattern string, h http.HandlerFunc, opts RouteOpts) {
@@ -96,15 +122,29 @@ func (b *routeBuilder) Register(pattern string, h http.HandlerFunc, opts RouteOp
 		Streaming: opts.Streaming,
 		Public:    opts.Public,
 		Restore:   opts.Restore,
+		Paired:    opts.Paired,
 	})
 	b.mux.HandleFunc(pattern, b.wrap(h, opts))
 }
 
-func (b *routeBuilder) wrap(h http.HandlerFunc, opts RouteOpts) http.HandlerFunc {
-	if opts.Restore {
-		return b.api.requireForRestore(h)
+func requireDesktop(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if isPairedDeviceRequest(r) {
+			writeError(w, http.StatusForbidden, "desktop_only", "This action is only available on the host desktop.")
+			return
+		}
+		next(w, r)
 	}
+}
+
+func (b *routeBuilder) wrap(h http.HandlerFunc, opts RouteOpts) http.HandlerFunc {
 	handler := h
+	if opts.Paired == PairedDesktopOnly {
+		handler = requireDesktop(handler)
+	}
+	if opts.Restore {
+		return b.api.requireForRestore(handler)
+	}
 	if !opts.Public {
 		handler = b.api.sessions.require(handler)
 	}

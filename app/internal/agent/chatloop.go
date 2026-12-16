@@ -21,6 +21,23 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
+type pairedDeviceContextKey struct{}
+
+// WithPairedDevice marks ctx as originating from a paired mobile or LAN device so desktop-only
+// agent tools (web_search, web_fetch, schedule) are omitted from the tool registry.
+func WithPairedDevice(ctx context.Context) context.Context {
+	return context.WithValue(ctx, pairedDeviceContextKey{}, true)
+}
+
+// PairedDeviceFromContext reports whether ctx originates from a paired device request.
+func PairedDeviceFromContext(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(pairedDeviceContextKey{}).(bool)
+	return v
+}
+
 // KnowledgeContext supplies grounded shared workspace entities relevant to a chat query (#638).
 type KnowledgeContext interface {
 	QueryContextBlock(ctx context.Context, query string, limit int) (string, error)
@@ -51,11 +68,13 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 	if strings.TrimSpace(chat) != "" {
 		ctx = engine.WithScopedSessionID(ctx, "tona-chat-"+strings.TrimSpace(chat), websearch.LocalScopeFromContext(ctx))
 	}
+	paired := PairedDeviceFromContext(ctx)
 	tools := &Canvas{
 		Store: r.Canvas, Sources: r.Sources, Notes: r.Notes, NoteSearch: r.NoteSearch, Documents: r.Documents, DocSearch: r.DocSearch,
 		Web: r.Web, Schedule: r.Schedule, ScheduleApprovals: r.ScheduleApprovals, Todos: r.Todos, ExtraTools: r.ExtraTools, Chat: chat,
+		Paired: paired,
 	}
-	reg := tools.Registry()
+	reg := tools.RegistryFor(paired)
 	specs := reg.Specs()
 	convo := append([]engine.Message{{Role: "system", Content: r.buildSystemPrompt(ctx, history)}}, history...)
 	var text, reasoning strings.Builder
@@ -218,7 +237,7 @@ func citationKey(c chats.Citation) string {
 
 func (r *ChatRunner) buildSystemPrompt(ctx context.Context, history []engine.Message) string {
 	sys := ChatSystem()
-	if r.Knowledge == nil {
+	if r.Knowledge == nil || PairedDeviceFromContext(ctx) {
 		return sys
 	}
 	q := lastUserMessage(history)

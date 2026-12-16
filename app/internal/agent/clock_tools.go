@@ -11,6 +11,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
 func (c *Canvas) registerClockTools(reg *ToolRegistry) {
@@ -24,7 +25,7 @@ func (c *Canvas) registerClockTools(reg *ToolRegistry) {
 		if errRes := canceledResult(ctx); errRes != nil {
 			return *errRes
 		}
-		return c.addClock(string(raw))
+		return c.addClock(ctx, string(raw))
 	})
 }
 
@@ -95,7 +96,7 @@ func clockTool() engine.Tool {
 	)
 }
 
-func (c *Canvas) addClock(raw string) Result {
+func (c *Canvas) addClock(ctx context.Context, raw string) Result {
 	var a clockArgs
 	if len(raw) > canvas.MaxFileBytes || json.Unmarshal([]byte(raw), &a) != nil {
 		return fail("Unreadable arguments for add_clock_widget", "Pass a valid JSON object with title and mode.")
@@ -104,7 +105,8 @@ func (c *Canvas) addClock(raw string) Result {
 	if errMsg != "" {
 		return fail("Adding clock failed: "+errMsg, "Error: "+errMsg)
 	}
-	w, err := c.Store.Add(c.Chat, canvas.Model, canvas.Clock, a.Title, canvas.Content{Clock: cl}, a.After)
+	isLocal := websearch.LocalScopeFromContext(ctx)
+	w, err := c.cs().Add(c.Chat, canvas.Model, canvas.Clock, a.Title, canvas.Content{Clock: cl, Local: isLocal}, a.After)
 	if err != nil {
 		return canvasProblem("Adding clock", err)
 	}
@@ -112,6 +114,7 @@ func (c *Canvas) addClock(raw string) Result {
 		Text:    "Added clock widget " + w.ID,
 		Summary: fmt.Sprintf("Added clock %q to the canvas", w.Title),
 		Changed: true,
+		Local:   isLocal,
 	}
 }
 

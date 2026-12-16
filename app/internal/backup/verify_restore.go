@@ -41,6 +41,10 @@ func Restore(archivePath, dataDir, passphrase string) (*RestoreResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve data directory: %w", err)
 	}
+	// Swap the real directory, not a symlink or junction pointing at it, so the link keeps working.
+	if real, err := filepath.EvalSymlinks(absData); err == nil {
+		absData = real
+	}
 	parent := filepath.Dir(absData)
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return nil, fmt.Errorf("create workspace parent directory: %w", err)
@@ -88,6 +92,9 @@ func RollbackRestore(dataDir, safetyPath string) error {
 	absData, err := filepath.Abs(dataDir)
 	if err != nil {
 		return err
+	}
+	if real, err := filepath.EvalSymlinks(absData); err == nil {
+		absData = real
 	}
 	absSafety, err := filepath.Abs(safetyPath)
 	if err != nil {
@@ -246,6 +253,10 @@ func verifyAndExtract(archivePath, passphrase, extractDir, workDir string) (*Ver
 		return nil, fmt.Errorf("open backup archive: %w", err)
 	}
 	zipPath := archivePath
+	if !encrypted && passphrase != "" {
+		// A passphrase means the caller expects an authenticated archive; do not silently accept a plaintext one.
+		return nil, ErrPlaintextArchive
+	}
 	if encrypted {
 		zipPath = filepath.Join(workDir, "decrypted.zip")
 		if err := decryptFileToZip(archivePath, zipPath, passphrase); err != nil {

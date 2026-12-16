@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "description": "Todo input limits enforced by the server (app/internal/todos); mobile clients mirror them and refuse to queue longer input. Lengths count Unicode code points after whitespace is collapsed and trimmed. List names the server derives from note folders and documents are truncated to max_list_name, so clients never see a longer one.",
+  "max_title": 300,
+  "max_subtasks": 50,
+  "max_list_name": 60,
+  "derived_list_names_within_max": true,
+  "max_subtask_text": 300
+}

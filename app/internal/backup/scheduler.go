@@ -117,24 +117,6 @@ func (cs *ConfigStore) Save(cfg Config) error {
 	return cs.saveLocked(cfg)
 }
 
-// UpdateStatus reloads backup-config.json under cs.mu, updates only the Last* run-status fields,
-// and saves atomically so concurrent user edits are not clobbered.
-func (cs *ConfigStore) UpdateStatus(lastRunAt, status, errMsg, lastFile string) error {
-	cs.mu.Lock()
-	defer cs.mu.Unlock()
-	cfg, err := cs.loadLocked()
-	if err != nil {
-		return err
-	}
-	cfg.LastRunAt = lastRunAt
-	cfg.LastStatus = status
-	cfg.LastError = errMsg
-	if lastFile != "" {
-		cfg.LastFile = lastFile
-	}
-	return cs.saveLocked(cfg)
-}
-
 func (cs *ConfigStore) saveLocked(cfg Config) error {
 	if err := refuseUnsupportedExistingVersion(cs.configPath(), ConfigFilename); err != nil {
 		return err
@@ -320,24 +302,33 @@ func ListBackups(targetDir string) ([]ArchiveInfo, error) {
 
 // Prune removes old backup archives beyond keepCount, touching ONLY files matching ArchiveNamePattern.
 func Prune(targetDir string, keepCount int) (int, error) {
+	n, _, err := PruneKeeping(targetDir, keepCount, "")
+	return n, err
+}
+
+// PruneKeeping is Prune that never deletes the archive named protect and reports a warning when that
+// archive would otherwise have been removed.
+func PruneKeeping(targetDir string, keepCount int, protect string) (int, string, error) {
 	if keepCount < MinKeepCount {
 		keepCount = MinKeepCount
 	}
 	list, err := ListBackups(targetDir)
-	if err != nil || len(list) <= keepCount {
-		return 0, err
+	if err != nil {
+		return 0, "", err
 	}
+	names := make([]string, len(list))
+	for i, e := range list {
+		names[i] = e.Filename
+	}
+	victims, warn := pruneVictims(names, keepCount, protect)
 	removed := 0
-	for _, old := range list[keepCount:] {
-		if !ArchiveNamePattern.MatchString(old.Filename) {
-			continue
-		}
-		if err := os.Remove(filepath.Join(targetDir, old.Filename)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return removed, err
+	for _, name := range victims {
+		if err := os.Remove(filepath.Join(targetDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return removed, warn, err
 		}
 		removed++
 	}
-	return removed, nil
+	return removed, warn, nil
 }
 
 // Scheduler runs local folder backups on schedule and notifies the desktop if a scheduled run fails.
@@ -462,7 +453,7 @@ func (s *Scheduler) RunNow(ctx context.Context, overridePassphrase string) (*Cre
 			return nil, ErrPassphraseRequired
 		}
 	}
-	res, err := Create(CreateOptions{
+	res, err := CreateVerified(CreateOptions{
 		DataDir:    s.dataDir,
 		OutPath:    cfg.TargetDir,
 		Passphrase: passphrase,
@@ -473,8 +464,9 @@ func (s *Scheduler) RunNow(ctx context.Context, overridePassphrase string) (*Cre
 		s.recordError(now, err)
 		return nil, err
 	}
-	_, _ = Prune(cfg.TargetDir, cfg.KeepCount)
-	_ = s.store.UpdateStatus(now.UTC().Format(time.RFC3339), "ok", "", res.Filename)
+	_, pruneWarn, _ := PruneKeeping(cfg.TargetDir, cfg.KeepCount, res.Filename)
+	res.Warnings = appendWarning(res.Warnings, pruneWarn)
+	_ = s.store.UpdateStatusWarning(now.UTC().Format(time.RFC3339), "ok", "", res.Filename, warningSummary(res.Warnings))
 	return res, nil
 }
 

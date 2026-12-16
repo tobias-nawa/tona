@@ -6487,6 +6487,42 @@
         <target>{file} heruntergeladen.</target>
       </segment>
     </unit>
+    <unit id="backup.err_too_large">
+      <notes>
+        <note category="context">Error when creating a backup of a workspace over the restore size limit.</note>
+      </notes>
+      <segment>
+        <source>The workspace is larger than the backup limit, so no backup was created.</source>
+        <target>Der Arbeitsbereich ist größer als das Backup-Limit, daher wurde kein Backup erstellt.</target>
+      </segment>
+    </unit>
+    <unit id="backup.err_plaintext">
+      <notes>
+        <note category="context">Error when verifying or restoring an unencrypted archive.</note>
+      </notes>
+      <segment>
+        <source>This archive is not encrypted and cannot be restored. Create an encrypted backup instead.</source>
+        <target>Dieses Archiv ist nicht verschlüsselt und kann nicht wiederhergestellt werden. Erstelle stattdessen ein verschlüsseltes Backup.</target>
+      </segment>
+    </unit>
+    <unit id="backup.err_remote_plaintext">
+      <notes>
+        <note category="context">Error when a remote backup would be unencrypted.</note>
+      </notes>
+      <segment>
+        <source>Remote backups must be encrypted. Set a passphrase and try again.</source>
+        <target>Remote-Backups müssen verschlüsselt sein. Lege eine Passphrase fest und versuche es erneut.</target>
+      </segment>
+    </unit>
+    <unit id="backup.last_warning">
+      <notes>
+        <note category="context">Appended to the last backup status when files were skipped; the warning text comes from the server.</note>
+      </notes>
+      <segment>
+        <source>Warning: {warning}</source>
+        <target>Warnung: {warning}</target>
+      </segment>
+    </unit>
     <unit id="backup.err_create">
       <notes>
         <note category="context">Error banner shown when creating a downloadable workspace backup fails.</note>
@@ -7351,6 +7387,15 @@
         <target>Antwort fertig.</target>
       </segment>
     </unit>
+    <unit id="chat.scope_changed">
+      <notes>
+        <note category="context">Notice after the chat changed on another device or by compaction while the user changed a message's private or shared setting; nothing was changed and the chat was reloaded.</note>
+      </notes>
+      <segment>
+        <source>The chat changed. It was reloaded and the privacy setting was not changed. Try again.</source>
+        <target>Der Chat hat sich geändert. Er wurde neu geladen, die Privatsphäre-Einstellung blieb unverändert. Bitte versuche es erneut.</target>
+      </segment>
+    </unit>
     <unit id="chat.thought">
       <notes>
         <note category="context">Default collapsed summary label on a completed reasoning block.</note>
@@ -7466,6 +7511,15 @@
       <segment>
         <source>Could not understand that schedule.</source>
         <target>Dieser Zeitplan konnte nicht verstanden werden.</target>
+      </segment>
+    </unit>
+    <unit id="scheduled.err_update">
+      <notes>
+        <note category="context">Fallback error in the edit dialog when saving a scheduled entry fails without a message.</note>
+      </notes>
+      <segment>
+        <source>Could not save changes.</source>
+        <target>Änderungen konnten nicht gespeichert werden.</target>
       </segment>
     </unit>
     <unit id="scheduled.err_create">
@@ -8123,6 +8177,15 @@
       <segment>
         <source>Fetching {target}.</source>
         <target>{target} wird abgerufen.</target>
+      </segment>
+    </unit>
+    <unit id="chat.model_missing_paired">
+      <notes>
+        <note category="context">Notice in a paired phone browser when no model is installed; models are installed on the host desktop.</note>
+      </notes>
+      <segment>
+        <source>No model is installed yet. Install one on the host desktop to answer.</source>
+        <target>Es ist noch kein Modell installiert. Installiere eines auf dem Desktop-Rechner, damit Tona antworten kann.</target>
       </segment>
     </unit>
     <unit id="web.ask_before_searching">
@@ -8845,6 +8908,33 @@
         <target>{count} Einträge im Ordner werden nicht angezeigt (Links oder ungültige Namen).</target>
       </segment>
     </unit>
+    <unit id="notes.changed_elsewhere">
+      <notes>
+        <note category="context">Notice after a save hit a newer version of the open note; saving again overwrites it.</note>
+      </notes>
+      <segment>
+        <source>This page changed elsewhere. Save again to overwrite it.</source>
+        <target>Diese Seite wurde woanders geändert. Speichern überschreibt die neue Fassung.</target>
+      </segment>
+    </unit>
+    <unit id="web.approval_expired">
+      <notes>
+        <note category="context">Heading of an approval card whose pending request is gone.</note>
+      </notes>
+      <segment>
+        <source>Request expired</source>
+        <target>Anfrage abgelaufen</target>
+      </segment>
+    </unit>
+    <unit id="web.approval_expired_detail">
+      <notes>
+        <note category="context">Detail line of an expired approval card.</note>
+      </notes>
+      <segment>
+        <source>This request is no longer waiting. Nothing was sent.</source>
+        <target>Diese Anfrage wartet nicht mehr. Es wurde nichts gesendet.</target>
+      </segment>
+    </unit>
     <unit id="notes.changed_by_tona">
       <notes>
         <note category="context">Banner text when tona edited the currently open note.</note>
@@ -9189,7 +9279,7 @@
     </unit>
     <unit id="attach.err_not_utf8">
       <notes>
-        <note category="context">Validation error when an attached text file contains null bytes.</note>
+        <note category="context">Validation error when an attached text file is not valid UTF-8 or contains null bytes.</note>
       </notes>
       <segment>
         <source>{name} is not plain UTF-8 text.</source>

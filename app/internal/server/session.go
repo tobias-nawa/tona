@@ -32,9 +32,14 @@ func currentDeviceID(ctx context.Context) string {
 	return id
 }
 
+// isPairedDeviceRequest reports whether the request authenticated as a paired mobile device rather than a local browser.
+func isPairedDeviceRequest(r *http.Request) bool {
+	return currentDeviceID(r.Context()) != ""
+}
+
 func (s *api) sessionRoutes(r RouteRegistrar) {
 	r.HandlePublic("POST /api/session", s.loginSession)
-	r.Handle("GET /api/session", func(w http.ResponseWriter, _ *http.Request) {
+	r.HandleScoped("GET /api/session", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	r.HandlePublic("DELETE /api/session", func(w http.ResponseWriter, req *http.Request) {

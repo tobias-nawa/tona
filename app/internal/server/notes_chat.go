@@ -19,11 +19,11 @@ const maxNoteChat = 64<<10 + 4<<10
 // noteChatRoutes registers the chat about the notes. The model's functions run here, in the program, against the
 // notes store; the browser only sends the message and the answers to questions.
 func (s *api) noteChatRoutes(r RouteRegistrar) {
-	r.Handle("GET /api/notes/chat", s.noteChatGet)
-	r.HandleStream("POST /api/notes/chat", s.noteChatSend)
-	r.Handle("POST /api/notes/chat/answer", s.noteChatAnswer)
-	r.Handle("POST /api/notes/chat/reset", s.noteChatReset)
-	r.Handle("POST /api/notes/undo-task", s.noteUndoTask)
+	r.HandleDesktop("GET /api/notes/chat", s.noteChatGet)
+	r.HandleDesktopStream("POST /api/notes/chat", s.noteChatSend)
+	r.HandleDesktop("POST /api/notes/chat/answer", s.noteChatAnswer)
+	r.HandleDesktop("POST /api/notes/chat/reset", s.noteChatReset)
+	r.HandleDesktop("POST /api/notes/undo-task", s.noteUndoTask)
 }
 
 func (s *api) noteChatGet(w http.ResponseWriter, r *http.Request) {

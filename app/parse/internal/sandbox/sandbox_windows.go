@@ -133,7 +133,7 @@ type mandatoryLabelBuf struct {
 }
 
 var (
-	kernel32                       = syscall.NewLazyDLL("kernel32.dll")
+	kernel32                       = newLazySystemDLL("kernel32.dll")
 	procCreateJobObjectW           = kernel32.NewProc("CreateJobObjectW")
 	procSetInformationJobObject    = kernel32.NewProc("SetInformationJobObject")
 	procAssignProcessToJobObject   = kernel32.NewProc("AssignProcessToJobObject")
@@ -142,7 +142,7 @@ var (
 	procSetErrorMode               = kernel32.NewProc("SetErrorMode")
 	procSetProcessMitigationPolicy = kernel32.NewProc("SetProcessMitigationPolicy")
 
-	advapi32                  = syscall.NewLazyDLL("advapi32.dll")
+	advapi32                  = newLazySystemDLL("advapi32.dll")
 	procOpenProcessToken      = advapi32.NewProc("OpenProcessToken")
 	procGetTokenInformation   = advapi32.NewProc("GetTokenInformation")
 	procAdjustTokenPrivileges = advapi32.NewProc("AdjustTokenPrivileges")

@@ -19,11 +19,11 @@ var (
 )
 
 func (s *api) modelRoutes(r RouteRegistrar) {
-	r.Handle("GET /api/models", s.modelList)
-	r.Handle("GET /api/models/recommend", s.modelRecommend)
-	r.Handle("GET /api/models/install", s.modelJob)
-	r.Handle("POST /api/models/install", s.modelInstall)
-	r.Handle("POST /api/models/use", s.modelUse)
+	r.HandleScoped("GET /api/models", s.modelList)
+	r.HandleDesktop("GET /api/models/recommend", s.modelRecommend)
+	r.HandleDesktop("GET /api/models/install", s.modelJob)
+	r.HandleDesktop("POST /api/models/install", s.modelInstall)
+	r.HandleScoped("POST /api/models/use", s.modelUse)
 }
 
 // controlOff answers when this tona-app was started without a tona program: the CLI is the way then.

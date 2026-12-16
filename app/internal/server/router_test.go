@@ -44,6 +44,7 @@ func TestRouteModulesDeclareAllStreamingEndpoints(t *testing.T) {
 		"POST /api/todos/ask",
 		"POST /api/todos/{id}/ask",
 		"POST /api/knowledge/ask",
+		"POST /api/scheduled/{id}/run",
 	}
 	for _, pat := range wantStreaming {
 		if !gotStreaming[pat] {

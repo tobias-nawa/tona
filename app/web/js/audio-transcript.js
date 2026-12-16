@@ -173,7 +173,15 @@ export class AudioTranscriptPanel {
     try {
       const title = noteTitleFrom(file.name);
       const md = formatTranscriptMarkdown(file.name, this.result);
-      const page = await notesApi.create("", title, md);
+      let page;
+      try {
+        page = await notesApi.create("", title, md);
+      } catch (err) {
+        if (err?.status !== 409) throw err;
+        // Same name already exists: retry once with a time suffix, as chat-actions.js saveChatNote does.
+        const stamp = new Date().toISOString().slice(11, 19).replaceAll(":", "");
+        page = await notesApi.create("", `${title} ${stamp}`, md);
+      }
       if (seq === this.runSeq && this.file === file) {
         this.onSavedNote?.(page.path);
       }

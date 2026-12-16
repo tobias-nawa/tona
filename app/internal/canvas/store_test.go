@@ -301,3 +301,32 @@ func TestLegacyBlocksFileLoadsAndRewritesToWidgets(t *testing.T) {
 		t.Fatalf("reloaded widgets: %+v (err=%v)", reloaded, err)
 	}
 }
+
+// A paired device sees the list without local widgets; its index must count only those.
+func TestMoveAmongVisibleIgnoresHiddenWidgets(t *testing.T) {
+	s, _ := open(t)
+	a := add(t, s, Text, Content{Text: "a"})
+	h := add(t, s, Text, Content{Text: "h"}) // hidden from the caller
+	add(t, s, Text, Content{Text: "b"})
+	c := add(t, s, Text, Content{Text: "c"})
+	visible := func(w Widget) bool { return w.ID != h.ID }
+	order := func() string {
+		list, _ := s.List(chat)
+		var out []string
+		for _, x := range list {
+			out = append(out, x.Content.Text)
+		}
+		return strings.Join(out, "")
+	}
+	// The phone sees a, b, c; "Down" on a sends index 1 and means "after b".
+	if err := s.MoveAmong(chat, a.ID, 1, visible); err != nil || order() != "hbac" {
+		t.Fatalf("down among visible: %s %v", order(), err)
+	}
+	// "Up" on c sends index 1 (between b and a), which must not land before the hidden widget.
+	if err := s.MoveAmong(chat, c.ID, 1, visible); err != nil || order() != "hbca" {
+		t.Fatalf("up among visible: %s %v", order(), err)
+	}
+	if err := s.MoveAmong(chat, c.ID, 99, visible); err != nil || order() != "hbac" {
+		t.Fatalf("to the end among visible: %s %v", order(), err)
+	}
+}

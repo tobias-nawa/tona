@@ -104,7 +104,9 @@ func (c *Canvas) callAddTodo(ctx context.Context, raw string) Result {
 	}
 	if isLocal {
 		in.Scope = todos.ScopeLocal
-		in.ScopeOwner = c.Chat
+		if !c.Paired {
+			in.ScopeOwner = c.Chat // a paired turn has no owning desktop chat session
+		}
 	}
 	due := strings.TrimSpace(a.Due)
 	if due != "" {

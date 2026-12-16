@@ -45,6 +45,9 @@ const (
 	StatusDuplicate    = "duplicate"
 	StatusConflictCopy = "conflict_copy"
 	StatusRejected     = "rejected"
+	// StatusRetry marks a transient server-side failure (I/O error, store unavailable). The server does not record
+	// it in the idempotency table, so a resend with the same op_id is processed again, and clients keep the op.
+	StatusRetry = "retry"
 )
 
 // MaxPushOps caps the number of operations accepted in a single POST /api/sync/push batch.
@@ -192,66 +195,6 @@ type NoteSavePayload struct {
 	Text       *string `json:"text,omitempty"`
 	Content    *string `json:"content,omitempty"`
 	ContentRev string  `json:"content_rev,omitempty"`
-}
-
-// ParseTS parses an RFC3339Nano timestamp or an HLC string of the form "<RFC3339Nano>-<suffix>".
-func ParseTS(raw string) (time.Time, string, bool) {
-	s := strings.TrimSpace(raw)
-	if s == "" {
-		return time.Time{}, "", false
-	}
-	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-		return t.UTC(), "", true
-	}
-	if idx := strings.IndexByte(s, 'Z'); idx > 0 && idx+1 < len(s) && s[idx+1] == '-' {
-		if t, err := time.Parse(time.RFC3339Nano, s[:idx+1]); err == nil {
-			return t.UTC(), s[idx+2:], true
-		}
-	}
-	return time.Time{}, "", false
-}
-
-// NormalizeTS validates an optional client timestamp, falling back to now when raw is empty.
-func NormalizeTS(raw string, now time.Time) (string, bool) {
-	s := strings.TrimSpace(raw)
-	if s == "" {
-		return now.UTC().Format(FixedNanoLayout), true
-	}
-	t, suffix, ok := ParseTS(s)
-	if !ok {
-		return "", false
-	}
-	if suffix != "" {
-		return t.UTC().Format(FixedNanoLayout) + "-" + suffix, true
-	}
-	return t.UTC().Format(FixedNanoLayout), true
-}
-
-// CompareTS compares two RFC3339Nano or HLC timestamps chronologically.
-// Returns -1 if a < b, 0 if a == b, +1 if a > b. Empty timestamps sort before non-empty ones.
-func CompareTS(a, b string) int {
-	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
-	if a == b {
-		return 0
-	}
-	if a == "" {
-		return -1
-	}
-	if b == "" {
-		return 1
-	}
-	ta, sa, oka := ParseTS(a)
-	tb, sb, okb := ParseTS(b)
-	if oka && okb {
-		if ta.Before(tb) {
-			return -1
-		}
-		if ta.After(tb) {
-			return 1
-		}
-		return strings.Compare(sa, sb)
-	}
-	return strings.Compare(a, b)
 }
 
 // ConflictCopyName builds a safe page name "<base> (Offline conflict YYYY-MM-DD HHMM)" within maxRunes.

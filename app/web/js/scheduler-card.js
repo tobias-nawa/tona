@@ -71,9 +71,7 @@ export function mountCodingGuard(chat, state, info) {
     onCancel: () => {
       card.remove();
       chat.dropUnsentUserNode(state);
-      if (chat.input.value === "" && state.promptContent) {
-        chat.editPrompt(state.promptContent);
-      }
+      chat.restoreUnsent(state.promptContent, state.promptAttachments || [], {});
     },
   });
   chat.list.append(card);

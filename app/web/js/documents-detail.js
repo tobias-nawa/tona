@@ -5,6 +5,7 @@
 import { docsApi } from "./api.js";
 import { onLocaleChange, t } from "./i18n.js";
 import { el, focusCitedPage, formatFolderLabel, renderLineItems } from "./documents-meta.js";
+import { datePatch } from "./documents-dates.js";
 import { DocumentsVersions } from "./documents-versions.js";
 import { DocumentsViewer } from "./documents-viewer.js";
 import { syncScopeButton } from "./scope.js";
@@ -127,7 +128,7 @@ export class DocumentsDetail {
     this.doc = doc;
     this.versions = versions || [];
     this.citedPage = citedPage ? Number(citedPage) : null;
-    this.editing = false;
+    this.editing = sameDoc && this.editing;
     this.showExtracted = this.citedPage ? true : sameDoc && this.showExtracted;
     this.versionUI.setDocument(doc, fileVersions);
     this.render();
@@ -150,6 +151,7 @@ export class DocumentsDetail {
     if (!this.doc) return;
     this.closePopovers();
     this.editing = true;
+    this.fillEditForm(this.doc);
     this.render();
     if (focusId) $(focusId)?.focus();
   }
@@ -254,7 +256,7 @@ export class DocumentsDetail {
       this.renderMetadataStrip(strip, d);
       return;
     }
-    this.fillEditForm(d);
+    this.renderEditFormNotes(d);
   }
 
   renderMetadataStrip(strip, d) {
@@ -287,6 +289,10 @@ export class DocumentsDetail {
     $("doc-f-amount").value = d.amount || "";
     $("doc-f-deadline").value = d.deadline || "";
     $("doc-f-tags").value = (d.tags || []).join(", ");
+    this.renderEditFormNotes(d);
+  }
+
+  renderEditFormNotes(d) {
     const calcEl = $("doc-deadline-calc");
     calcEl.textContent = d.deadline_calc ? t("docs.deadline_calc", { value: d.deadline_calc }) : "";
     calcEl.hidden = !d.deadline_calc;
@@ -393,15 +399,15 @@ export class DocumentsDetail {
     const docId = this.doc.id;
     const tags = $("doc-f-tags").value.split(",").map((s) => s.trim()).filter(Boolean);
     try {
-      await docsApi.patch(docId, {
+      const patch = {
         title: $("doc-f-title").value,
         sender: $("doc-f-sender").value,
-        doc_date: $("doc-f-date").value,
         amount: $("doc-f-amount").value,
-        deadline: $("doc-f-deadline").value,
         tags,
         uncertain: [],
-      });
+      };
+      Object.assign(patch, datePatch(this.doc, { doc_date: $("doc-f-date").value, deadline: $("doc-f-deadline").value }));
+      await docsApi.patch(docId, patch);
       if (this.doc?.id === docId) this.editing = false;
       this.cb.onChanged({ msg: t("docs.toast_details_saved"), undoDocId: docId });
     } catch (err) {

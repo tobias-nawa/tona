@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -27,16 +26,16 @@ var (
 )
 
 func (s *api) backupRoutes(r RouteRegistrar) {
-	r.Handle("GET /api/backup/config", s.backupGetConfig)
-	r.Handle("PATCH /api/backup/config", s.backupUpdateConfig)
-	r.Handle("PUT /api/backup/config", s.backupUpdateConfig)
-	r.Handle("POST /api/backup/create", s.backupCreate)
-	r.Handle("POST /api/backup/run", s.backupRun)
-	r.Handle("GET /api/backup/archives", s.backupListArchives)
-	r.Handle("POST /api/backup/remote/test", s.backupRemoteTest)
-	r.Handle("POST /api/backup/remote/verify", s.backupRemoteVerify)
+	r.HandleDesktop("GET /api/backup/config", s.backupGetConfig)
+	r.HandleDesktop("PATCH /api/backup/config", s.backupUpdateConfig)
+	r.HandleDesktop("PUT /api/backup/config", s.backupUpdateConfig)
+	r.HandleDesktop("POST /api/backup/create", s.backupCreate)
+	r.HandleDesktop("POST /api/backup/run", s.backupRun)
+	r.HandleDesktop("GET /api/backup/archives", s.backupListArchives)
+	r.HandleDesktop("POST /api/backup/remote/test", s.backupRemoteTest)
+	r.HandleDesktop("POST /api/backup/remote/verify", s.backupRemoteVerify)
 	r.HandleRestore("POST /api/backup/remote/restore", s.backupRemoteRestore)
-	r.Handle("POST /api/backup/verify", s.backupVerify)
+	r.HandleDesktop("POST /api/backup/verify", s.backupVerify)
 	r.HandleRestore("POST /api/backup/restore", s.backupRestore)
 }
 
@@ -50,7 +49,8 @@ func (s *api) requireForRestore(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if devID != "" {
-			r = withDeviceID(r, devID)
+			writeError(w, http.StatusForbidden, "desktop_only", "This action is only available on the host desktop.")
+			return
 		}
 		next(w, r)
 	}
@@ -209,42 +209,6 @@ func (s *api) backupCreateToFolder(w http.ResponseWriter, r *http.Request, passp
 		"created_at": res.CreatedAt,
 		"config":     resp,
 	})
-}
-
-func (s *api) backupCreateDownload(w http.ResponseWriter, passphrase string) {
-	tmpDir, err := backup.MakeStagingDir(stageParentForDataDir(s.cfg.Backup.DataDir()), ".tona-dl-backup-*")
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "backup_error", "Could not prepare backup download.")
-		return
-	}
-	defer os.RemoveAll(tmpDir)
-	res, err := backup.Create(backup.CreateOptions{
-		DataDir:    s.cfg.Backup.DataDir(),
-		OutPath:    tmpDir,
-		Passphrase: passphrase,
-		AppVersion: s.cfg.Version,
-	})
-	if err != nil {
-		writeBackupError(w, err)
-		return
-	}
-	f, err := os.Open(res.Path)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "backup_error", "Could not open backup archive.")
-		return
-	}
-	defer f.Close()
-	ctype := "application/zip"
-	if res.Encrypted {
-		ctype = "application/octet-stream"
-	}
-	w.Header().Set("Content-Type", ctype)
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, res.Filename))
-	w.Header().Set("Content-Length", strconv.FormatInt(res.Size, 10))
-	w.Header().Set("X-Backup-Filename", res.Filename)
-	w.Header().Set("X-Backup-File-Count", strconv.Itoa(res.FileCount))
-	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, f)
 }
 
 type backupArchiveInput struct {
@@ -476,6 +440,8 @@ var backupErrMappings = []struct {
 	{target: backup.ErrRemoteNotFound, status: http.StatusNotFound, code: "not_found"},
 	{target: backup.ErrInvalidConfig, status: http.StatusBadRequest, code: "invalid_config"},
 	{target: backup.ErrZipSlip, status: http.StatusBadRequest, code: "invalid_backup"},
+	{target: backup.ErrBackupTooLarge, status: http.StatusBadRequest, code: "backup_too_large"},
+	{target: backup.ErrPlaintextArchive, status: http.StatusBadRequest, code: "plaintext_archive"},
 	{target: backup.ErrZipBomb, status: http.StatusBadRequest, code: "invalid_backup"},
 	{target: backup.ErrCorruptArchive, status: http.StatusBadRequest, code: "invalid_backup"},
 }

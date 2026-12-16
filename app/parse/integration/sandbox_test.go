@@ -190,6 +190,22 @@ func TestPrlimit64AllowsSelfAndBlocksOtherProcesses(t *testing.T) {
 	mustStop(t, bin, "prlimit", "4294967296")
 }
 
+func TestFcntlBlocksSignalDeliveryAndAllowsBasicFlags(t *testing.T) {
+	bin := probeBinary(t)
+	for _, op := range []string{"getfd", "setfd", "getfl", "setfl-nonblock", "dupfd-cloexec"} {
+		o := start(t, bin, nil, "--kind", "csv", "fcntl-sigio", op)
+		if !strings.Contains(o.stdout, "ALLOWED") || o.signaled {
+			t.Fatalf("fcntl-sigio(%s) should succeed: %v", op, o)
+		}
+	}
+	for _, op := range []string{"setown", "setown-ex", "setsig", "setfl-async", "setfl-nonblock-async", "cmd-hi"} {
+		o := mustStop(t, bin, "fcntl-sigio", op)
+		if !strings.Contains(o.stdout, syscall.EPERM.Error()) {
+			t.Errorf("fcntl-sigio(%s) expected EPERM, got: %v", op, o)
+		}
+	}
+}
+
 func TestMemoryLimit(t *testing.T) {
 	bin := probeBinary(t)
 	o := start(t, bin, nil, "--kind", "csv", "alloc", "3000")

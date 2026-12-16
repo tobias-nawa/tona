@@ -134,7 +134,7 @@ type odpCollector struct {
 	budget  *doc.Budget
 	cur     strings.Builder
 	inSlide bool
-	inText  bool
+	depth   paraDepth
 }
 
 func (c *odpCollector) step(tok xml.Token) bool {
@@ -144,10 +144,12 @@ func (c *odpCollector) step(tok xml.Token) bool {
 			c.inSlide = true
 			c.cur.Reset()
 		} else if c.inSlide && (v.Name.Local == "p" || v.Name.Local == "h") {
-			c.inText = true
+			c.depth.open(c.flush)
+		} else if c.depth.n > 0 {
+			writeBoundedBuilder(&c.cur, []byte(inlineBreak(v)), doc.MaxCellBytes)
 		}
 	case xml.CharData:
-		if c.inText {
+		if c.depth.n > 0 {
 			writeBoundedBuilder(&c.cur, v, doc.MaxCellBytes)
 		}
 	case xml.EndElement:
@@ -156,10 +158,21 @@ func (c *odpCollector) step(tok xml.Token) bool {
 	return false
 }
 
-func (c *odpCollector) onEnd(local string) bool {
-	if c.inText && (local == "p" || local == "h") {
+// flush ends the current line; the slide text is trimmed once at the end of the slide.
+func (c *odpCollector) flush() {
+	if strings.TrimSpace(lastLine(c.cur.String())) != "" {
 		c.cur.WriteByte('\n')
-		c.inText = false
+	}
+}
+
+func lastLine(s string) string {
+	return s[strings.LastIndexByte(s, '\n')+1:]
+}
+
+func (c *odpCollector) onEnd(local string) bool {
+	if c.depth.n > 0 && (local == "p" || local == "h") {
+		c.flush()
+		c.depth.close()
 		return false
 	}
 	if local != "page" || !c.inSlide {
@@ -199,6 +212,46 @@ func openODF(data []byte) ([]byte, error) {
 	return a.read("content.xml")
 }
 
+// inlineBreak returns the text for a line break or tab element, so words on both sides do not merge. DOCX and PPTX
+// use br, cr, and tab; ODF uses line-break, tab, and s (with a repeat count c).
+func inlineBreak(se xml.StartElement) string {
+	switch se.Name.Local {
+	case "br", "cr", "line-break":
+		return "\n"
+	case "tab":
+		return "\t"
+	case "s":
+		n := 1
+		for _, a := range se.Attr {
+			if a.Name.Local == "c" {
+				if v, err := strconv.Atoi(a.Value); err == nil && v > 0 {
+					n = min(v, 64)
+				}
+			}
+		}
+		return strings.Repeat(" ", n)
+	}
+	return ""
+}
+
+// paraDepth tracks nested ODF paragraphs. A footnote body or text box holds a text:p inside another text:p; the outer
+// text written so far is flushed when the inner one opens, so the text after the inner one is kept.
+type paraDepth struct{ n int }
+
+func (d *paraDepth) open(flush func()) {
+	if d.n > 0 {
+		flush()
+	}
+	d.n++
+}
+
+func (d *paraDepth) close() bool {
+	d.n = max(d.n-1, 0)
+	return d.n > 0
+}
+
+// collectXMLText joins the text of OOXML paragraphs (blockTag) from their text runs (textTag). Line breaks and tabs
+// inside a paragraph become "\n" and "\t"; the elements sit between runs, so they only count inside a paragraph.
 func collectXMLText(data []byte, blockTag, textTag string) (string, error) {
 	x := newXMLStream(data)
 	var out, cur strings.Builder
@@ -215,6 +268,8 @@ func collectXMLText(data []byte, blockTag, textTag string) (string, error) {
 		case xml.StartElement:
 			if v.Name.Local == textTag {
 				inText = true
+			} else {
+				writeBoundedBuilder(&cur, []byte(inlineBreak(v)), doc.MaxCellBytes)
 			}
 		case xml.CharData:
 			if inText {
@@ -240,7 +295,13 @@ func collectXMLText(data []byte, blockTag, textTag string) (string, error) {
 func collectODFText(data []byte) (string, error) {
 	x := newXMLStream(data)
 	var out, cur strings.Builder
-	inText := false
+	var depth paraDepth
+	flush := func() {
+		if t := strings.TrimSpace(cur.String()); t != "" {
+			out.WriteString(t + "\n")
+		}
+		cur.Reset()
+	}
 	for {
 		tok, err := x.next()
 		if errors.Is(err, io.EOF) {
@@ -252,19 +313,18 @@ func collectODFText(data []byte) (string, error) {
 		switch v := tok.(type) {
 		case xml.StartElement:
 			if v.Name.Local == "p" || v.Name.Local == "h" {
-				inText = true
+				depth.open(flush)
+			} else if depth.n > 0 {
+				writeBoundedBuilder(&cur, []byte(inlineBreak(v)), doc.MaxCellBytes)
 			}
 		case xml.CharData:
-			if inText {
+			if depth.n > 0 {
 				writeBoundedBuilder(&cur, v, doc.MaxCellBytes)
 			}
 		case xml.EndElement:
 			if v.Name.Local == "p" || v.Name.Local == "h" {
-				if t := strings.TrimSpace(cur.String()); t != "" {
-					out.WriteString(t + "\n")
-				}
-				cur.Reset()
-				inText = false
+				flush()
+				depth.close()
 			}
 		}
 		if out.Len() > doc.MaxText {

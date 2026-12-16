@@ -9,6 +9,7 @@ import { isAudioFile } from "./audio-transcript.js";
 import { attachDropZone, attachFilesToNote } from "./drop-overlay.js";
 import { onLocaleChange, t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
+import { adoptChangedRev } from "./notes-conflict.js";
 import { NotesChat } from "./notes-chat.js";
 import { askDirty, askName, confirmDelete } from "./notes-dialogs.js";
 import { NotesHistory } from "./notes-history.js";
@@ -94,12 +95,14 @@ export class Notes {
 
   handleDrop(files) {
     const seq = this.loadSeq, targetPath = this.page ? this.page.path : "";
+    const isLocal = this.page?.scope === "local";
+    const uploadOpts = isLocal && targetPath ? { scope: "local", scopeOwner: targetPath } : undefined;
     const isCurrent = () => seq === this.loadSeq && Boolean(this.page) && this.page.path === targetPath;
     return attachFilesToNote(files, {
       isAudio: isAudioFile, onAudio: this.onAudioFile, getPage: () => this.page, isCurrent,
       isDirtyEdit: () => this.editing && this.dirty, getEditor: () => $("note-editor").value,
       appendEditor: (next) => { if (!isCurrent()) return; $("note-editor").value = next; this.edited(); },
-      uploadSource: (f) => sourcesApi.upload(f), attachSource: (p, id) => api.attachSource(p, id),
+      uploadSource: (f) => sourcesApi.upload(f, uploadOpts), attachSource: (p, id) => api.attachSource(p, id),
       onAttached: (pg) => { if (!isCurrent()) return; this.page = pg; this.dirty = false; this.render(); this.versions(); },
       notice: (m) => { if (!targetPath || isCurrent()) this.notice(m); },
       setStatus: (m) => { if (isCurrent()) $("note-status").textContent = m; },
@@ -107,40 +110,27 @@ export class Notes {
     });
   }
 
-  downloadSource(id, name) {
-    sourcesApi.download(id, name).catch((err) => this.fail(err));
-  }
+  downloadSource(id, name) { sourcesApi.download(id, name).catch((err) => this.fail(err)); }
 
   // show is called when the Notes tab opens.
   async show() {
-    if (!this.loaded) {
-      await this.loadTree();
-      await this.chat.load();
-    }
+    if (!this.loaded) { await this.loadTree(); await this.chat.load(); }
   }
 
   // afterModel redraws the tree and the open page after the chat may have changed the notes; text being edited stays.
   async afterModel() {
     await this.loadTree();
     const path = this.page && this.page.path;
-    if (!path || this.dirty) {
-      return;
-    }
-    if (flatten(this.tree).some((n) => n.path === path)) {
-      await this.load(path, this.editing, false);
-    } else {
+    if (!path || this.dirty) return;
+    if (flatten(this.tree).some((n) => n.path === path)) await this.load(path, this.editing, false);
+    else {
       this.clear();
       if ($("app")?.dataset.section === "notes" && $("app").dataset.screen === "note") this.screen("notes");
     }
   }
 
   async undoMark() {
-    try {
-      await api.undoTask(this.page.edit.task);
-      await this.afterModel();
-    } catch (err) {
-      this.fail(err);
-    }
+    try { await api.undoTask(this.page.edit.task); await this.afterModel(); } catch (err) { this.fail(err); }
   }
 
   notice(text) {
@@ -149,9 +139,7 @@ export class Notes {
     n.hidden = !text;
   }
 
-  fail(err) {
-    this.notice(err.message || String(err));
-  }
+  fail(err) { this.notice(err.message || String(err)); }
 
   async loadTree() {
     try {
@@ -355,7 +343,9 @@ export class Notes {
       this.versions();
       return true;
     } catch (err) {
-      if (loadSeq === this.loadSeq && this.page && this.page.path === path) this.fail(err);
+      if (loadSeq !== this.loadSeq || !this.page || this.page.path !== path) return false;
+      if (err.status !== 409 || err.code !== "changed") this.fail(err);
+      else await adoptChangedRev(this, path, loadSeq, $("note-editor"));
       return false;
     }
   }
@@ -407,45 +397,58 @@ export class Notes {
     } catch (err) { this.fail(err); }
   }
 
+  samePage(seq, path) {
+    return seq === this.loadSeq && Boolean(path) && this.page?.path === path;
+  }
+
   async rename() {
-    if (!(await this.settle())) return;
+    const seq = this.loadSeq, targetPath = this.page?.path;
+    if (!targetPath || !(await this.settle()) || !this.samePage(seq, targetPath)) return;
     const a = await askName({ title: t("notes.rename_page"), button: t("common.rename"), name: this.page.name, parents: null });
-    if (a) await this.relocate(() => api.rename(this.page.path, a.name));
+    if (a && this.samePage(seq, targetPath)) await this.relocate(seq, targetPath, () => api.rename(targetPath, a.name));
   }
 
   async move() {
-    if (!(await this.settle())) return;
+    const seq = this.loadSeq, targetPath = this.page?.path;
+    if (!targetPath || !(await this.settle()) || !this.samePage(seq, targetPath)) return;
     const a = await askName({
-      title: t("notes.move_page"), button: t("common.move"), name: null, parents: this.tree, skip: this.page.path, selected: this.parentOf(),
+      title: t("notes.move_page"), button: t("common.move"), name: null, parents: this.tree, skip: targetPath, selected: this.parentOf(),
     });
-    if (a) await this.relocate(() => api.move(this.page.path, a.parent));
+    if (a && this.samePage(seq, targetPath)) await this.relocate(seq, targetPath, () => api.move(targetPath, a.parent));
   }
 
-  async relocate(call) {
+  async relocate(seq, targetPath, call) {
     try {
       const { path } = await call();
       await this.loadTree();
-      await this.load(path);
-    } catch (err) { this.fail(err); }
+      if (this.samePage(seq, targetPath)) await this.load(path);
+    } catch (err) {
+      if (this.samePage(seq, targetPath)) this.fail(err);
+    }
   }
 
-  kids() {
-    return flatten(this.tree).filter((n) => n.path.startsWith(`${this.page.path}/`)).length;
+  kids(path = this.page?.path) {
+    return path ? flatten(this.tree).filter((n) => n.path.startsWith(`${path}/`)).length : 0;
   }
 
   async remove() {
-    if (!(await this.settle())) return;
-    const n = this.kids();
+    const seq = this.loadSeq, targetPath = this.page?.path;
+    if (!targetPath || !(await this.settle()) || !this.samePage(seq, targetPath)) return;
+    const n = this.kids(targetPath);
     const text = n > 0
       ? t(n === 1 ? "notes.delete_with_children_one" : "notes.delete_with_children_other", { count: n })
       : t("notes.delete_single");
-    if (!(await confirmDelete(text))) return;
+    if (!(await confirmDelete(text)) || !this.samePage(seq, targetPath)) return;
     try {
-      await api.remove(this.page.path, n > 0);
-      this.clear();
+      await api.remove(targetPath, n > 0);
+      const stillHere = this.samePage(seq, targetPath);
+      if (stillHere) this.clear();
+      const clearSeq = this.loadSeq;
       await this.loadTree();
-      if ($("app")?.dataset.section === "notes") this.screen("notes");
-    } catch (err) { this.fail(err); }
+      if (stillHere && clearSeq === this.loadSeq && $("app")?.dataset.section === "notes") this.screen("notes");
+    } catch (err) {
+      if (this.samePage(seq, targetPath)) this.fail(err);
+    }
   }
 
   // reopen redraws the tree and the open page after an undo or a restore changed the pages.
@@ -486,14 +489,12 @@ export class Notes {
   }
 
   async act(call) {
+    const showErr = (err) => { $("note-history-error").textContent = err.message; $("note-history-error").hidden = false; };
     try {
       await call();
       $("note-history-error").hidden = true;
       await this.reopen();
-    } catch (err) {
-      $("note-history-error").textContent = err.message;
-      $("note-history-error").hidden = false;
-    }
-    await this.drawJournal();
+    } catch (err) { showErr(err); }
+    try { await this.drawJournal(); } catch (err) { showErr(err); }
   }
 }

@@ -383,6 +383,7 @@ type Store struct {
 	db             *sql.DB
 	mu             sync.Mutex
 	undoMu         sync.Mutex // serializes UndoRun; lock order is undoMu before mu
+	reserved       int        // daily-cap slots held by running agent jobs; guarded by mu
 	now            func() time.Time
 	onDocumentDone func(sourceRef string, done bool) error
 }
