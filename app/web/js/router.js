@@ -51,12 +51,13 @@ export class AppBus {
 }
 
 export class AppRouter {
-  constructor({ bus = new AppBus(), appEl = () => $("app"), tabs = PRIMARY_TABS, onBeforeTab, onAfterSection } = {}) {
+  constructor({ bus = new AppBus(), appEl = () => $("app"), tabs = PRIMARY_TABS, onBeforeTab, onAfterSection, beforeLeave } = {}) {
     this.bus = bus;
     this.appEl = appEl;
     this.tabs = tabs;
     this.onBeforeTab = onBeforeTab;
     this.onAfterSection = onAfterSection;
+    this.beforeLeave = beforeLeave;
     this.sections = new Map();
     this.navListeners = new Set();
     this.navSeq = 0;
@@ -147,8 +148,11 @@ export class AppRouter {
   }
 
   async navigate(rawTarget) {
-    const seq = ++this.navSeq;
     const target = normalizeTarget(rawTarget);
+    if (this.beforeLeave && !(await this.beforeLeave(target, this.current().section))) {
+      return undefined;
+    }
+    const seq = ++this.navSeq;
     const handler = this.sections.get(target.section);
     let result;
     if (handler) {
