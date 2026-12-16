@@ -183,7 +183,7 @@ func shouldSkipDir(relPosix, name string) bool {
 		return true
 	}
 	// Cached PDF thumbnails and rendered pages under .tona/thumbs/ are rebuildable.
-	if lower == "thumbs" && strings.HasSuffix(path.Dir(relPosix), ".tona") {
+	if lower == "thumbs" && path.Base(path.Dir(relPosix)) == ".tona" {
 		return true
 	}
 	return false

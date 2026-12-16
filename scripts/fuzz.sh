@@ -131,14 +131,14 @@ fi
 # fuzz_parse: Go fuzz functions of app/parse (own module, needs the pinned Go and, for PDF, the pinned native PDFium)
 fuzz_parse() {
     if [ ${#wanted[@]} -gt 0 ] && [[ ! " ${wanted[*]} " == *" parse "* ]]; then return 0; fi
-    local each=$((secs / 4))
+    local each=$((secs / 5))
     [ "$each" -ge 5 ] || each=5
     eval "$(scripts/pdfium.sh env)"
     local lib
     lib=$(scripts/pdfium.sh)/lib
     export LD_LIBRARY_PATH="$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     local spec
-    for spec in sheet:FuzzXLSX sheet:FuzzODS sheet:FuzzCSV pdf:FuzzPDF; do
+    for spec in sheet:FuzzXLSX sheet:FuzzODS sheet:FuzzCSV pdf:FuzzPDF office:FuzzRTF; do
         scripts/go.sh -C app/parse test "./internal/${spec%%:*}" -run '^$' -fuzz "^${spec##*:}\$" -fuzztime "${each}s" || status=1
     done
 }
@@ -146,10 +146,10 @@ fuzz_parse() {
 # fuzz_app: Go fuzz functions of tona-app (SSE stream parser and notes link/path/store parsers)
 fuzz_app() {
     if [ ${#wanted[@]} -gt 0 ] && [[ ! " ${wanted[*]} " == *" app "* ]]; then return 0; fi
-    local each=$((secs / 5))
+    local each=$((secs / 6))
     [ "$each" -ge 5 ] || each=5
     local spec
-    for spec in engine:FuzzStream notes:FuzzScanLinks notes:FuzzRewriteLinks notes:FuzzPaths notes:FuzzStoreNames; do
+    for spec in extract:FuzzExtract engine:FuzzStream notes:FuzzScanLinks notes:FuzzRewriteLinks notes:FuzzPaths notes:FuzzStoreNames; do
         scripts/go.sh -C app test "./internal/${spec%%:*}" -run '^$' -fuzz "^${spec##*:}\$" -fuzztime "${each}s" || status=1
     done
 }
