@@ -147,6 +147,7 @@ int64_t Mega::pin_budget() const {
     const auto cold_pin = (int64_t)cold_slot_pin_bytes();
     const double gb = env::number("TONA_PIN_GB", -1.0);
     if (gb >= 0) return pin_overflow_cap((int64_t)(gb * 1e9), cold_pin);
+    if (!pin_experts_by_default()) return 0;
     if (backend::ram_limit_gb() >= 0) return pin_overflow_cap(pin_budget_from_limit(), cold_pin);
     const auto free_ram = static_cast<int64_t>(backend::free_ram_bytes());
     const auto total_ram = static_cast<int64_t>(backend::total_ram_bytes());
