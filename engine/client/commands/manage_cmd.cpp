@@ -272,9 +272,19 @@ std::string remove_dir_preserving(const fs::path& dir, const std::vector<fs::pat
 }
 
 // Everything in the install directory except app workspace data (always kept) and models (kept unless `models` is true)
+// The safety copies of the app data that a backup restore made (app.pre-restore-<time>) are user data like app/ itself
+std::vector<fs::path> safety_copies(const fs::path& root) {
+    std::vector<fs::path> found;
+    std::error_code ec;
+    for (const fs::directory_entry& e : fs::directory_iterator(root, ec))
+        if (e.path().filename().string().starts_with("app.pre-restore-")) found.push_back(e.path());
+    return found;
+}
+
 std::string remove_installation(const fs::path& root, const fs::path& models_path, bool models,
                                 [[maybe_unused]] std::ostream& out) {
     std::vector<fs::path> preserve = {normalize_path(root / "app")};
+    for (const fs::path& copy : safety_copies(root)) preserve.push_back(normalize_path(copy));
     if (!models_path.empty() && normalize_path(models_path) == normalize_path(root)) {
         // Models sit directly in the install root: keep every catalog folder as a safety net
         for (const install::CatalogEntry& e : install::embedded_catalog())
@@ -296,6 +306,19 @@ std::string remove_installation(const fs::path& root, const fs::path& models_pat
     fs::remove(root, ec);  // only when empty: setup may have created it, and nothing of ours should stay behind
     return {};
 }
+
+#ifndef _WIN32
+// What the engine caches for speed ($XDG_CACHE_HOME/tona or ~/.cache/tona): rebuilt on demand, so nothing to keep
+void remove_engine_cache(const fs::path& root, std::ostream& out) {
+    const char* xdg = std::getenv("XDG_CACHE_HOME");
+    const fs::path base = xdg && *xdg ? fs::path(xdg) : fs::path(install::home()) / ".cache";
+    const fs::path dir = base / "tona";
+    std::error_code ec;
+    if (base.empty() || !fs::is_directory(fs::symlink_status(dir, ec)) || path_inside_root(root, dir)) return;
+    fs::remove_all(dir, ec);
+    if (!ec) out << "removed " << install::native_path(dir.string()) << "\n";
+}
+#endif
 
 void remove_settings(const Env& env, std::ostream& out) {
     std::error_code ec;
@@ -361,6 +384,8 @@ void print_uninstall_summary(const Env& env, const fs::path& root, bool models, 
     else if (fs::exists(fs::path(env.models_dir), ec))
         out << ", the models stay in " << install::native_path(env.models_dir);
     if (fs::exists(app_dir, ec)) out << "; app data stays in " << install::native_path(app_dir.string());
+    for (const fs::path& copy : safety_copies(root))
+        out << "; restore safety copy stays in " << install::native_path(copy.string());
     out << "\n";
 }
 
@@ -387,6 +412,9 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
     remove_command_link(root, *io.out);
     remove_desktop_and_path(env, root, *io.out);
     remove_settings(env, *io.out);
+#ifndef _WIN32
+    remove_engine_cache(root, *io.out);
+#endif
     std::string err = remove_installation(root, models_path, models, *io.out);
     if (err.empty() && models) err = remove_custom_models_dir(env, root, models_path);
     if (!err.empty()) return *io.err << "tona: " << err << "\n", kExitFailed;

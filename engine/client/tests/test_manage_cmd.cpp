@@ -359,6 +359,30 @@ void test_uninstall_stops_app_and_leaves_no_empty_folders() {
     tona::install::terminate_process(other, 5000);
 }
 
+// The safety copy of a backup restore is user data: it stays and the summary says where. The engine's cache goes.
+void test_uninstall_keeps_restore_copies_and_removes_the_cache() {
+    TempDir dir("manage-restore-copy");
+    const fs::path root = dir.path() / "install";
+    const fs::path copy = root / "app.pre-restore-20261201-101500";
+    fs::create_directories(root / "versions/0.0.1/bin");
+    fs::create_directories(copy);
+    std::ofstream(copy / "notes.db") << "user data";
+    fs::create_directories(dir.path() / "cache/tona/tuning");
+    set_env("XDG_CACHE_HOME", (dir.path() / "cache").string().c_str());
+    const HomeGuard guard(dir.path() / "home");
+    Env env = uninstall_env(dir.path(), root, (root / "models").string());
+    NoopControl ctl;
+    std::ostringstream out, err;
+    Io io{&out, &err, nullptr};
+    const int rc = run_uninstall(env, ctl, {"--yes"}, io);
+    unset_env("XDG_CACHE_HOME");
+    EXPECT(rc == kExitOk);
+    EXPECT(fs::exists(copy / "notes.db"));
+    EXPECT(has(out.str(), "restore safety copy stays in " + copy.string()));
+    EXPECT(!fs::exists(root / "versions"));
+    EXPECT(!fs::exists(dir.path() / "cache/tona"));
+}
+
 void test_uninstall_names_an_existing_models_folder() {
     TempDir dir("manage-models-line");
     const fs::path root = dir.path() / "install";
@@ -425,6 +449,7 @@ int main() {
         test_uninstall_removes_links_with_trailing_slash_root();
         test_uninstall_stops_app_and_leaves_no_empty_folders();
         test_uninstall_names_an_existing_models_folder();
+        test_uninstall_keeps_restore_copies_and_removes_the_cache();
 #endif
     });
 }

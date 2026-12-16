@@ -62,7 +62,7 @@ type options struct {
 	port, engineURL, keyFile, dataDir, tokenFile string
 	engineControl, engineLog                     string
 	host, tlsCert, tlsKey, publicURL             string
-	newToken, open, printURL                     bool
+	newToken, open, printURL, portGiven          bool
 	serverOnly, lan, qr, showVersion             bool
 }
 
@@ -92,6 +92,7 @@ func main() {
 		return
 	}
 	if printURL {
+		opt.port = recordedPort(opt)
 		err = showURL(opt)
 	} else {
 		err = run(opt)
@@ -126,6 +127,7 @@ func parseFlags(args []string) (options, error) {
 	if err := fl.Parse(args); err != nil {
 		return o, err
 	}
+	fl.Visit(func(f *flag.Flag) { o.portGiven = o.portGiven || f.Name == "port" })
 	if fl.NArg() > 0 {
 		return o, fmt.Errorf("unknown argument %q", fl.Arg(0))
 	}
@@ -316,6 +318,7 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
+	defer recordPort(o, ln)()
 	stopMDNS := startMDNS(plan, ln)
 	defer stopMDNS()
 	pairStore := server.NewPairStore()
