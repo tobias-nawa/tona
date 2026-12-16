@@ -155,12 +155,12 @@ bool stop_for_uninstall(const Env& env, Control& control, Io& io) {
 // keep answering on its port without its files. On Windows the agent is ended by set_agent_autostart; the app is ended
 // by name. Elsewhere the processes of that name are ended only when their executable lies inside this installation.
 void stop_companions(const Env& env, std::ostream& out) {
-    constexpr int kStopWaitMs = 5000;
 #ifdef _WIN32
     (void)env;
     if (const auto tk = install::win_system_exe("taskkill.exe"))
         if (install::run_process({*tk, "/F", "/IM", "tona-app.exe"}).status == 0) out << "app: stopped\n";
 #else
+    constexpr int kStopWaitMs = 5000;
     std::error_code ec;
     const fs::path root = fs::weakly_canonical(fs::path(env.root), ec);
     for (const char* name : {"tona-app", "tona-agent"}) {
