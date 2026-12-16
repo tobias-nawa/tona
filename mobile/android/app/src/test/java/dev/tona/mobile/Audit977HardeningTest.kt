@@ -32,6 +32,7 @@ import dev.tona.mobile.sync.SyncOperation
 import dev.tona.mobile.sync.SyncPushOpResult
 import dev.tona.mobile.sync.SyncPushResponse
 import dev.tona.mobile.sync.SyncTransport
+import dev.tona.mobile.sync.WorkspaceSnapshot
 import dev.tona.mobile.ui.theme.TonaAppTheme
 import dev.tona.mobile.ui.todos.TodoDetailScreen
 import dev.tona.mobile.ui.todos.displayTodoListName
@@ -87,6 +88,7 @@ class Audit977HardeningTest {
     @Test
     fun inFlightNoteSaveIsNotCoalescedAndQueuedEditRebasesOnServerRev() = runBlocking {
         val wsStore = OfflineWorkspaceStore(tempFolder.newFolder("inflight_note"), coalesceDelayMs = 0L)
+        wsStore.save(WorkspaceSnapshot(syncCursor = 5L, syncEpoch = "ep-977"))
         val engine = SyncEngine(wsStore, StaticConnectivityObserver(true))
         val note = NoteItem(
             id = "notes/plan.md",
@@ -258,9 +260,10 @@ class Audit977HardeningTest {
         assertEquals("Selecting localized Allgemein must map to canonical General", "General", chosenCanonical)
     }
 
-    private fun waitForCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
+    private fun waitForCondition(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
-        while (!predicate() && System.nanoTime() < deadline) {
+        while (!predicate()) {
+            if (System.nanoTime() > deadline) error("Condition not satisfied within $timeoutMs ms")
             ShadowLooper.idleMainLooper()
             Thread.sleep(10L)
         }

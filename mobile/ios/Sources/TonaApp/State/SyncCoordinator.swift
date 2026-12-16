@@ -19,17 +19,20 @@ public final class SyncCoordinator: ObservableObject {
 
     private var syncObserverTask: Task<Void, Never>?
     private var onSyncCompleted: (@MainActor () async -> Void)?
+    private var shouldResetOrphanedStore: Bool
 
     public init(
         offlineStore: OfflineWorkspaceStore,
         syncEngine: SyncEngine,
         isUITesting: Bool,
-        initialManualOffline: Bool
+        initialManualOffline: Bool,
+        shouldResetOrphanedStore: Bool = false
     ) {
         self.offlineStore = offlineStore
         self.syncEngine = syncEngine
         self.isUITesting = isUITesting
         self.isManualOffline = initialManualOffline
+        self.shouldResetOrphanedStore = shouldResetOrphanedStore
         if !isUITesting {
             ShareUploadPolicy.saveManualOffline(initialManualOffline)
         }
@@ -42,7 +45,14 @@ public final class SyncCoordinator: ObservableObject {
         onSyncCompleted = handler
     }
 
-    public func preloadStore() async {
+    public func preloadStore(allowOrphanedReset: Bool = false) async {
+        if shouldResetOrphanedStore {
+            shouldResetOrphanedStore = false
+            if allowOrphanedReset {
+                try? await offlineStore.reset()
+                return
+            }
+        }
         await offlineStore.preload()
     }
 
@@ -141,7 +151,11 @@ public final class SyncCoordinator: ObservableObject {
             return false
         }
         let prevSyncDate = await offlineStore.lastSyncDate()
+        let prevPullGen = await syncEngine.currentPullGeneration()
         let snap = await syncEngine.syncNow(waitIfInFlight: true)
+        if snap.pullGeneration != prevPullGen {
+            return true
+        }
         guard let lastSync = snap.lastSyncDate else {
             return false
         }
@@ -170,6 +184,7 @@ public final class SyncCoordinator: ObservableObject {
             ShareUploadPolicy.saveManualOffline(offline)
         }
         let prevSyncDate = await offlineStore.lastSyncDate()
+        let prevPullGen = await syncEngine.currentPullGeneration()
         await syncEngine.setManualOffline(offline)
         let online = await syncEngine.isOnline
         var syncedAuthoritative = false
@@ -180,7 +195,10 @@ public final class SyncCoordinator: ObservableObject {
                 await checkServerCompatibility(client: client, isDemoMode: isDemoMode)
                 if isSyncV1Supported {
                     let snap = await syncEngine.snapshot()
-                    if let lastSync = snap.lastSyncDate, snap.syncState == .synced || lastSync != prevSyncDate {
+                    let pullAdvanced = snap.pullGeneration != prevPullGen
+                    let dateAdvanced = snap.lastSyncDate != nil
+                        && (snap.syncState == .synced || snap.lastSyncDate != prevSyncDate)
+                    if pullAdvanced || dateAdvanced {
                         syncedAuthoritative = true
                     } else {
                         syncedAuthoritative = await runAuthoritativeSyncIfSupported(online: online, isDemoMode: isDemoMode)

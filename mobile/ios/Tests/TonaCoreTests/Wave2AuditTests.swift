@@ -260,8 +260,10 @@ final class Wave2AuditTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
 
         let store = OfflineWorkspaceStore(directoryURL: dir, cachePersistDebounceNanoseconds: 0)
-        let largeBody = String(repeating: "a", count: 1_300_000)
-        for idx in 1...3 {
+        // Each note stays under NoteLimits.maxNoteBytes (256 KiB); 14 of them (~3.3 MiB) exceed one push batch.
+        let largeBody = String(repeating: "a", count: 250_000)
+        let largeNoteCount = 14
+        for idx in 1...largeNoteCount {
             _ = try await store.saveNoteOffline(
                 path: "BigNote-\(idx)",
                 name: "BigNote-\(idx)",
@@ -276,10 +278,11 @@ final class Wave2AuditTests: XCTestCase {
         XCTAssertEqual(snap.syncState, .synced)
         XCTAssertEqual(snap.pendingOpsCount, 0)
 
-        // 3 x 1.3 MiB ops (~3.9 MiB total) must split into batches each <= 3 MiB.
+        // 14 x ~244 KiB ops (~3.3 MiB total) must split into batches each <= 3 MiB.
         let batchCounts = await byteCapTransport.pushBatchCounts
         let batchBytes = await byteCapTransport.pushBatchBytes
-        XCTAssertEqual(batchCounts, [2, 1])
+        XCTAssertGreaterThan(batchCounts.count, 1)
+        XCTAssertEqual(batchCounts.reduce(0, +), largeNoteCount)
         XCTAssertTrue(batchBytes.allSatisfy { $0 <= SyncEngine.maxPushBatchBytes })
 
         // Verify HTTP 413 halving on multi-op batches and quarantine on single oversized op.

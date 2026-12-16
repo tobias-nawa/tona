@@ -62,7 +62,7 @@ internal object TonaJsonMappers {
         val untitled = resolveLocalizedString(R.string.untitled_chat, stringProvider, "Untitled chat")
         return ChatThread(
             id = id,
-            title = obj.str("title").ifBlank { untitled },
+            title = LocalScopeFilters.safeChatTitle(obj, obj.str("title")).ifBlank { untitled },
             group = classifyChatGroup(rawUpdated),
             updated = formatShortTime(rawUpdated),
             messages = emptyList(),
@@ -75,12 +75,19 @@ internal object TonaJsonMappers {
     fun parseChatDetail(root: JsonObject, stringProvider: (Int) -> String = { "" }): ChatThread {
         val id = root.str("id")
         val untitled = resolveLocalizedString(R.string.untitled_chat, stringProvider, "Untitled chat")
-        val title = root.str("title").ifBlank { untitled }
+        val title = LocalScopeFilters.safeChatTitle(root, root.str("title")).ifBlank { untitled }
         val rawUpdated = root.str("updated").ifBlank { root.str("updated_at") }
+        // Mirrors Go filterChatForPairedDevice: a compact summary after local content may carry it.
+        var seenLocal = false
         val msgs = (root["messages"] as? JsonArray).orEmpty().mapIndexedNotNull { idx, el ->
             val obj = el as? JsonObject ?: return@mapIndexedNotNull null
-            if (obj.isLocalScope()) return@mapIndexedNotNull null
+            if (obj.isLocalScope()) {
+                seenLocal = true
+                return@mapIndexedNotNull null
+            }
+            if (hasLocalAttachment(obj)) seenLocal = true
             val role = obj.str("role").ifBlank { "assistant" }
+            if (seenLocal && role.equals("compact", ignoreCase = true)) return@mapIndexedNotNull null
             val content = obj.str("content")
             val cites = (obj["citations"] as? JsonArray).orEmpty().mapNotNull { cEl ->
                 val c = cEl as? JsonObject ?: return@mapNotNull null
@@ -118,7 +125,7 @@ internal object TonaJsonMappers {
     internal fun parseWidget(obj: JsonObject, stringProvider: (Int) -> String = { "" }): CanvasWidget? {
         if (obj.isLocalScope() || obj.bool("local")) return null
         val id = obj.str("id").ifBlank { return null }
-        val type = obj.str("type").lowercase()
+        val type = obj.str("type").lowercase(Locale.ROOT)
         val defaultTitle = resolveLocalizedString(R.string.default_widget_title, stringProvider, "Widget")
         val title = obj.str("title").ifBlank { defaultTitle }
         val content = obj["content"] as? JsonObject ?: JsonObject(emptyMap())
@@ -185,7 +192,7 @@ internal object TonaJsonMappers {
             .ifBlank { spec.str("type") }
             .ifBlank { chart.str("kind") }
             .ifBlank { chart.str("type") }
-            .lowercase()
+            .lowercase(Locale.ROOT)
         val labels = extractChartLabels(chart, spec)
         val values = extractChartValues(chart, spec)
         val points = if (labels.isNotEmpty()) {
@@ -474,6 +481,9 @@ internal object TonaJsonMappers {
 
     private fun JsonObject.str(key: String): String =
         (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
+
+    private fun hasLocalAttachment(msg: JsonObject): Boolean =
+        (msg["attachments"] as? JsonArray).orEmpty().any { (it as? JsonObject)?.isLocalScope() == true }
 
     private fun JsonObject.isLocalScope(): Boolean =
         str("scope").equals("local", ignoreCase = true)

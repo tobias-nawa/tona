@@ -173,6 +173,7 @@ class Audit779ConcurrencyTest {
             ),
         )
         assertEquals(2, store.diskWriteCount())
+        // Negative check: waits past the write coalesce delay to prove the cancelled write never lands.
         Thread.sleep(220L)
         assertEquals("Cancelled scheduled write must not overwrite durable save", 2, store.diskWriteCount())
         assertEquals(20L, OfflineWorkspaceStore(dir).load().syncCursor)

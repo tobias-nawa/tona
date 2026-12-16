@@ -166,7 +166,7 @@ class Audit1096HardeningTest {
             vm1.setOfflineOverride(true)
             vm1.addTodo("Demo-only private task")
             waitForCondition { engine1.snapshot.value.outbox.isNotEmpty() }
-            vm1.cancelForTest()?.join()
+            cancelAndAwait(vm1)
 
             // 2. Recreate VM on the same workspace folder: startup clears demo leftovers.
             val engine2 = newSyncEngine(wsDir)
@@ -194,7 +194,7 @@ class Audit1096HardeningTest {
 
             assertTrue("No demo outbox ops may be pushed to real server", pushedBodies.isEmpty())
             assertTrue("No demo todos may remain after pairing", engine2.visibleTodos().isEmpty())
-            vm2.cancelForTest()?.join()
+            cancelAndAwait(vm2)
         } finally {
             server.stop(0)
         }
@@ -269,7 +269,7 @@ class Audit1096HardeningTest {
             waitForCondition { vm.state.value.todos.map { it.id }.take(3) == listOf("t2", "t1", "t3") }
             assertEquals(listOf("t2", "t1", "t3", "t4", "t5"), engine.visibleTodos().map { it.id })
         } finally {
-            vm.cancelForTest()?.join()
+            cancelAndAwait(vm)
         }
     }
 
@@ -473,7 +473,7 @@ class Audit1096HardeningTest {
         val vmTransient = TonaAppViewModel(app(), restartedTransient, StaticConnectivityObserver(true), transientEngine, enableNsdDiscovery = false)
         waitForCondition { !vmTransient.state.value.isInitializing }
         assertEquals(1, transientEngine.visibleTodos().size)
-        vmTransient.cancelForTest()?.join()
+        cancelAndAwait(vmTransient)
         transientDecrypt.set(false)
 
         // When encryption fails saving Server B, stale Server A ciphertext must be wiped from disk.
@@ -486,7 +486,14 @@ class Audit1096HardeningTest {
         assertNull("Restart must NOT reload stale Server A session", afterRestart.loadSession())
     }
 
-    private fun waitForCondition(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+    // Job.join() inside runBlocking on the Robolectric main thread can wait forever: the view model's children resume
+    // on the paused main looper, which only runs when the test idles it. Idle it while waiting, with a deadline.
+    private fun cancelAndAwait(vm: TonaAppViewModel) {
+        val job = vm.cancelForTest() ?: return
+        waitForCondition { job.isCompleted }
+    }
+
+    private fun waitForCondition(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
         while (!predicate()) {
             ShadowLooper.idleMainLooper()

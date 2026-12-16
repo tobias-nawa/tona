@@ -11,6 +11,13 @@ public enum SyncMerge: Sendable {
         let suffix: String
     }
 
+    /// Parses an RFC3339Nano or Sync v1 HLC (`<RFC3339Nano>-<suffix>`) timestamp into a `Date`.
+    public static func parseDate(_ s: String) -> Date? {
+        let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let parsed = parseTS(trimmed) else { return nil }
+        return Date(timeIntervalSince1970: Double(parsed.epochSeconds) + Double(parsed.nanos) / 1_000_000_000.0)
+    }
+
     /// Compares two RFC3339Nano or HLC (`<RFC3339Nano>-<suffix>`) timestamps chronologically.
     /// Returns -1 if `a < b`, 0 if `a == b`, +1 if `a > b`. Empty timestamps sort before non-empty ones.
     public static func compareTS(_ a: String, _ b: String) -> Int {

@@ -30,6 +30,7 @@ import dev.tona.mobile.sync.SyncOperation
 import dev.tona.mobile.sync.SyncPushOpResult
 import dev.tona.mobile.sync.SyncPushResponse
 import dev.tona.mobile.sync.SyncTransport
+import dev.tona.mobile.sync.WorkspaceSnapshot
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -223,7 +224,7 @@ class TonaUiFlowTest {
         composeRule.onAllNodesWithText("Settings")[0].assertIsDisplayed()
     }
 
-    private fun waitForCondition(timeoutMillis: Long = 5_000L, condition: () -> Boolean) {
+    private fun waitForCondition(timeoutMillis: Long = 30_000L, condition: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
         while (!condition()) {
             if (System.nanoTime() > deadline) {
@@ -243,6 +244,7 @@ class TonaUiFlowTest {
         val sessionStore = SessionStore(securePrefs = null, uiPrefs = uiPrefs, keystoreUnavailable = false)
         val wsStore = OfflineWorkspaceStore(tempFolder.newFolder("ws_${System.nanoTime()}"))
         val connectivity = StaticConnectivityObserver(initialOnline = true)
+        wsStore.save(WorkspaceSnapshot(syncCursor = 1L, syncEpoch = "ep-ui"))
         val engine = SyncEngine(wsStore, connectivity)
         val vm = TonaAppViewModel(
             application = app,
@@ -253,6 +255,8 @@ class TonaUiFlowTest {
         )
         vm.enterPairedWorkspaceForTest(serverName = "Test Workstation", transport = transport)
         createdViewModels += vm
+        // The workspace seed is asynchronous (clear, then seed); a todo or note the test adds before it ends gets wiped.
+        waitForCondition { !vm.state.value.showOnboarding && engine.visibleTodos().isNotEmpty() }
         return vm
     }
 

@@ -42,6 +42,8 @@ import dev.tona.mobile.sync.SyncOperation
 import dev.tona.mobile.sync.SyncPushOpResult
 import dev.tona.mobile.sync.SyncPushResponse
 import dev.tona.mobile.sync.SyncTransport
+import dev.tona.mobile.sync.WorkspaceSnapshot
+import dev.tona.mobile.testutil.runOffMain
 import dev.tona.mobile.ui.notes.NoteDetailScreen
 import dev.tona.mobile.ui.settings.SettingsScreen
 import dev.tona.mobile.ui.theme.TonaAppTheme
@@ -119,15 +121,18 @@ class Audit1193UiHardeningTest {
         )
         val store = SessionStore(null, testPrefs("a1193_ui_f3_${System.nanoTime()}"), keystoreUnavailable = true)
         val conn = StaticConnectivityObserver(true)
+        val wsStore = OfflineWorkspaceStore(tempFolder.newFolder("a1193_ui_f3_ws"), coalesceDelayMs = 0L)
+        wsStore.save(WorkspaceSnapshot(syncCursor = 5L, syncEpoch = "ep-1193"))
         val engine = SyncEngine(
-            OfflineWorkspaceStore(tempFolder.newFolder("a1193_ui_f3_ws"), coalesceDelayMs = 0L),
+            wsStore,
             conn,
             ioDispatcher = Dispatchers.Unconfined,
         )
         val vm = TonaAppViewModel(app(), store, conn, engine, enableNsdDiscovery = false).also { createdViewModels += it }
         vm.enterPairedWorkspaceForTest("Mac", transport)
-        waitForCondition { !vm.state.value.showOnboarding }
-        runBlocking { engine.seedWorkspace(emptyList(), listOf(noteV5), emptyList(), emptyList()) }
+        // The workspace seed runs asynchronously; wait for it so it cannot overwrite the test's own seed.
+        waitForCondition { !vm.state.value.showOnboarding && engine.visibleTodos().isNotEmpty() }
+        runOffMain { engine.seedWorkspace(emptyList(), listOf(noteV5), emptyList(), emptyList()) }
         waitForCondition { vm.state.value.notes.any { it.id == "n-1" } }
 
         val lifecycleOwner = object : LifecycleOwner {
@@ -151,7 +156,7 @@ class Audit1193UiHardeningTest {
         composeRule.runOnUiThread { lifecycleOwner.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP) }
         waitForCondition {
             pushedBaseRevs.size == 1 &&
-                vm.state.value.notes.first { it.id == "n-1" }.let { !it.pendingSync && it.syncRev == 6L }
+                vm.state.value.notes.firstOrNull { it.id == "n-1" }?.let { !it.pendingSync && it.syncRev == 6L } == true
         }
         composeRule.runOnUiThread { activeNote = vm.state.value.notes.first { it.id == "n-1" } }
         composeRule.waitForIdle()
@@ -232,7 +237,7 @@ class Audit1193UiHardeningTest {
         assertTrue(vm.state.value.biometricEnabled)
     }
 
-    private fun waitForCondition(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+    private fun waitForCondition(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
         while (!predicate()) {
             if (System.nanoTime() > deadline) error("Condition not satisfied within $timeoutMs ms")

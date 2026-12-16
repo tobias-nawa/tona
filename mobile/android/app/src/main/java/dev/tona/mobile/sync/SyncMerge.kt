@@ -75,18 +75,24 @@ internal object SyncMerge {
         remote: List<CachedTodo>,
         pendingTodoIds: Set<String> = emptySet(),
     ): List<CachedTodo> {
-        if (remote.isEmpty()) return sortTodos(local)
-        val byId = local.associateBy { it.id }.toMutableMap()
+        val activeOrPending = local.filter { it.deletedAt == null || it.id in pendingTodoIds }
+        if (remote.isEmpty()) return sortTodos(activeOrPending)
+        val byId = activeOrPending.associateBy { it.id }.toMutableMap()
         for (incoming in remote) {
             if (incoming.isLocalScopeExcluded()) {
                 byId.remove(incoming.id)
                 continue
             }
             val current = byId[incoming.id]
-            byId[incoming.id] = if (current == null) {
+            val merged = if (current == null) {
                 incoming
             } else {
                 mergeTodoFields(current, incoming, hasPendingLocal = incoming.id in pendingTodoIds)
+            }
+            if (merged.deletedAt != null && incoming.id !in pendingTodoIds) {
+                byId.remove(incoming.id)
+            } else {
+                byId[incoming.id] = merged
             }
         }
         return sortTodos(byId.values.toList())
@@ -185,6 +191,7 @@ internal object SyncMerge {
     private fun mergeSingleNote(current: CachedNote?, incoming: CachedNote, hasPending: Boolean): CachedNote {
         if (current == null) return incoming
         if (hasPending) return mergePendingNote(current, incoming)
+        if (incoming.syncRev > 0L && current.syncRev > 0L && incoming.syncRev < current.syncRev) return current
         val mergedSyncRev = if (incoming.syncRev > 0L) incoming.syncRev else current.syncRev
         if (!incoming.bodyLoaded && incoming.content.isEmpty()) {
             if (incoming.syncRev > current.syncRev) {
@@ -461,14 +468,21 @@ internal object SyncMerge {
         }
     }
 
-    fun evictNoteAndOutbox(cur: WorkspaceSnapshot, pathOrId: String): WorkspaceSnapshot {
-        val keys = buildSet {
-            add(pathOrId)
-            cur.notes.filter { it.path == pathOrId || it.id == pathOrId }.forEach { add(it.path); add(it.id) }
-        }
+    /**
+     * Drops a cached note. Unless the note left through the local scope, a note with a queued
+     * save stays, so the user's text reaches the server (conflict copy or recreate).
+     */
+    fun evictNoteAndOutbox(cur: WorkspaceSnapshot, pathOrId: String, localScopeExcluded: Boolean = false): WorkspaceSnapshot {
+        val keys = SyncQuarantineScrubber.collectEvictedNoteKeys(cur.notes, setOf(pathOrId))
+        fun forNote(kind: String, entityId: String) = kind == SyncOpKind.NOTE_SAVE &&
+            (entityId in keys || SyncQuarantineScrubber.normalizeNoteKey(entityId) in keys)
+        if (!localScopeExcluded && cur.outbox.any { forNote(it.kind, it.entityId) }) return cur
         return cur.copy(
             notes = cur.notes.filterNot { n -> n.path in keys || n.id in keys },
-            outbox = cur.outbox.filterNot { op -> op.kind == SyncOpKind.NOTE_SAVE && op.entityId in keys },
+            outbox = cur.outbox.filterNot { forNote(it.kind, it.entityId) },
+            quarantinedOps = cur.quarantinedOps.filterNot { forNote(it.kind, it.entityId) },
+            drafts = if (localScopeExcluded) SyncDrafts.dropLocalScoped(cur.drafts, keys, emptySet()) else cur.drafts,
+            conflictNotices = SyncQuarantineScrubber.filterEvictedConflicts(cur.conflictNotices, keys),
         )
     }
 

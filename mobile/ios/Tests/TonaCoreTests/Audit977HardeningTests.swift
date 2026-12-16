@@ -39,6 +39,7 @@ final class Audit977HardeningTests: XCTestCase {
             documents: [],
             chats: []
         )
+        try await store.applyPullDelta(SyncPullResponse(cursor: 5, epoch: "ep-977"))
 
         let (_, op1) = try await store.saveNoteOffline(
             path: "notes/plan.md",

@@ -322,6 +322,7 @@ class Audit884Wave8Test {
                 ),
             )
             engine.syncNow()
+            // Negative check: no extra page fetch may follow a completed sync; syncNow() has already returned.
             delay(100L)
             assertEquals(fetchesAtRev4, pageFetches.get())
             assertTrue(engine.visibleNotes().first { it.id == "ops/plan.md" }.versions.last().loaded)
@@ -438,7 +439,7 @@ class Audit884Wave8Test {
         return server
     }
 
-    private suspend fun waitUntil(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+    private suspend fun waitUntil(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (!predicate()) {
             if (System.currentTimeMillis() > deadline) {

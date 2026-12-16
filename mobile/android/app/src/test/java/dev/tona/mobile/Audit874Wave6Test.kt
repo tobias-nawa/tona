@@ -35,6 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -347,11 +348,12 @@ class Audit874Wave6Test {
         return server
     }
 
-    private suspend fun waitUntil(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
+    private suspend fun waitUntil(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (!predicate()) {
             assertTrue("Condition timed out", System.currentTimeMillis() < deadline)
-            delay(20L)
+            // Real delay: runTest's virtual clock would skip it and spin the CPU while worker threads need it.
+            withContext(Dispatchers.Default) { delay(20L) }
         }
     }
 }

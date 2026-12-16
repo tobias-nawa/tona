@@ -63,8 +63,8 @@ public final class AppState: ObservableObject {
         self.auth = authCoordinator
         self.navigation = NavigationRouter()
         self.sync = SyncCoordinator(
-            offlineStore: setup.offlineStore, syncEngine: setup.syncEngine,
-            isUITesting: uiTesting, initialManualOffline: setup.isManualOffline
+            offlineStore: setup.offlineStore, syncEngine: setup.syncEngine, isUITesting: uiTesting,
+            initialManualOffline: setup.isManualOffline, shouldResetOrphanedStore: setup.shouldResetOrphanedStore
         )
         self.chatVM = ChatViewModel(client: setup.client, offlineStore: setup.offlineStore)
         self.workspaceVM = WorkspaceViewModel(
@@ -127,7 +127,7 @@ public final class AppState: ObservableObject {
 
     public func bootstrap() async {
         let token = sessionTransitionToken
-        await sync.preloadStore()
+        await sync.preloadStore(allowOrphanedReset: AppBootstrap.shouldResetOrphanedOfflineStore(auth: auth, isUITesting: isUITesting))
         guard sessionTransitionToken == token else { return }
         if !isUITesting {
             let baseDir = await offlineStore.directoryURL
@@ -209,7 +209,7 @@ public final class AppState: ObservableObject {
         guard !isPairing else { return }
         let token = beginSessionTransition()
         if let outgoingHTTP = auth.client as? TonaHTTPClient {
-            outgoingHTTP.detach()
+            outgoingHTTP.detach(invalidateSession: false)
         }
         workspaceVM.invalidateSession()
         chatVM.invalidateSession()
@@ -236,12 +236,12 @@ public final class AppState: ObservableObject {
 
     public func confirmPendingPairing() async {
         guard let request = auth.confirmPendingPairingRequest() else { return }
-        await pair(rawURL: request.rawURL)
+        await requestPair(rawURL: request.rawURL)
     }
 
     public func confirmPendingPairing(_ request: PendingPairingRequest) async {
         guard let confirmed = auth.confirmPendingPairingRequest(request) else { return }
-        await pair(rawURL: confirmed.rawURL)
+        await requestPair(rawURL: confirmed.rawURL)
     }
     public func cancelPendingPairing() { auth.cancelPendingPairing() }
 
@@ -271,6 +271,7 @@ public final class AppState: ObservableObject {
     }
 
     public func pair(rawURL: String, serverName: String? = nil) async {
+        guard !lockManager.isLocked else { return }
         let token = beginSessionTransition()
         guard let outcome = await auth.pair(
             rawURL: rawURL,
@@ -284,7 +285,7 @@ public final class AppState: ObservableObject {
                 self.detachedPairingToken = token
                 self.pendingDeferredRevocationClient = nil
                 if let outgoingHTTP = self.auth.client as? TonaHTTPClient {
-                    outgoingHTTP.detach()
+                    outgoingHTTP.detach(invalidateSession: false)
                 }
                 self.workspaceVM.invalidateSession()
                 self.chatVM.invalidateSession()

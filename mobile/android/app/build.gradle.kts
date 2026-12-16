@@ -1,6 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 
+import java.time.Duration
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -118,6 +120,10 @@ android {
                     "https://maven-central.storage-download.googleapis.com/maven2",
                 )
                 it.systemProperty("robolectric.dependency.repo.id", "google-maven-central-mirror")
+                // A hung Robolectric test otherwise runs into the CI job limit without a name: log each test as it
+                // starts, and stop the task well before the 25-minute job limit so Gradle reports what was running.
+                it.testLogging.events("started", "failed")
+                it.timeout.set(Duration.ofMinutes(18))
             }
         }
     }

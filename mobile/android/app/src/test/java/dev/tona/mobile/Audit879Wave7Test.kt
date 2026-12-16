@@ -64,7 +64,10 @@ class Audit879Wave7Test {
         var delta = SyncDeltaResponse(
             cursor = 10L,
             epoch = "ep-1",
-            chats = listOf(CachedChat(id = "c2", title = "Second", deleted = true)),
+            chats = listOf(
+                CachedChat(id = "c1", title = "First"),
+                CachedChat(id = "c2", title = "Second", deleted = true),
+            ),
         )
         engine.attachTransport(
             object : SyncTransport {

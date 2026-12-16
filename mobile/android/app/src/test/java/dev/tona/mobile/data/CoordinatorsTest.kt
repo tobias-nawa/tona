@@ -253,7 +253,7 @@ class CoordinatorsTest {
         return Fixture(host, state, store, connectivity, syncEngine)
     }
 
-    private fun waitUntil(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+    private fun waitUntil(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
         while (!predicate()) {
             if (System.nanoTime() > deadline) error("Timed out waiting for coordinator condition")

@@ -3,87 +3,6 @@
 
 import Foundation
 
-public struct OfflineWorkspaceState: Codable, Equatable, Sendable {
-    public var clientID: String
-    public var syncCursor: Int64
-    public var syncEpoch: String?
-    public var lastSyncDate: Date?
-    public var todos: [TodoItem]
-    public var notes: [String: CachedNote]
-    public var documents: [TonaDocument]
-    public var chats: [ChatMeta]
-    public var chatDetails: [String: ChatDetail]
-    public var canvasWidgets: [String: [CanvasWidget]]
-    public var outbox: [SyncOperation]
-    public var pendingUploads: [PendingUpload]
-    public var conflictNotices: [NoteConflictNotice]
-    public var rejectedOps: [RejectedSyncOp]
-    public var rejectedUploads: [RejectedUpload]
-    public var needsResetPull: Bool
-
-    enum CodingKeys: String, CodingKey {
-        case clientID, syncCursor, syncEpoch, lastSyncDate, todos, notes
-        case documents, chats, chatDetails, canvasWidgets, outbox
-        case pendingUploads, conflictNotices, rejectedOps, rejectedUploads, needsResetPull
-    }
-
-    public init(
-        clientID: String = UUIDv7.generate(),
-        syncCursor: Int64 = 0,
-        syncEpoch: String? = nil,
-        lastSyncDate: Date? = nil,
-        todos: [TodoItem] = [],
-        notes: [String: CachedNote] = [:],
-        documents: [TonaDocument] = [],
-        chats: [ChatMeta] = [],
-        chatDetails: [String: ChatDetail] = [:],
-        canvasWidgets: [String: [CanvasWidget]] = [:],
-        outbox: [SyncOperation] = [],
-        pendingUploads: [PendingUpload] = [],
-        conflictNotices: [NoteConflictNotice] = [],
-        rejectedOps: [RejectedSyncOp] = [],
-        rejectedUploads: [RejectedUpload] = [],
-        needsResetPull: Bool = false
-    ) {
-        self.clientID = clientID
-        self.syncCursor = syncCursor
-        self.syncEpoch = syncEpoch
-        self.lastSyncDate = lastSyncDate
-        self.todos = todos
-        self.notes = notes
-        self.documents = documents
-        self.chats = chats
-        self.chatDetails = chatDetails
-        self.canvasWidgets = canvasWidgets
-        self.outbox = outbox
-        self.pendingUploads = pendingUploads
-        self.conflictNotices = conflictNotices
-        self.rejectedOps = rejectedOps
-        self.rejectedUploads = rejectedUploads
-        self.needsResetPull = needsResetPull
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.clientID = try container.decodeIfPresent(String.self, forKey: .clientID) ?? UUIDv7.generate()
-        self.syncCursor = try container.decodeIfPresent(Int64.self, forKey: .syncCursor) ?? 0
-        self.syncEpoch = try container.decodeIfPresent(String.self, forKey: .syncEpoch)
-        self.lastSyncDate = try container.decodeIfPresent(Date.self, forKey: .lastSyncDate)
-        self.todos = try container.decodeIfPresent([TodoItem].self, forKey: .todos) ?? []
-        self.notes = try container.decodeIfPresent([String: CachedNote].self, forKey: .notes) ?? [:]
-        self.documents = try container.decodeIfPresent([TonaDocument].self, forKey: .documents) ?? []
-        self.chats = try container.decodeIfPresent([ChatMeta].self, forKey: .chats) ?? []
-        self.chatDetails = try container.decodeIfPresent([String: ChatDetail].self, forKey: .chatDetails) ?? [:]
-        self.canvasWidgets = try container.decodeIfPresent([String: [CanvasWidget]].self, forKey: .canvasWidgets) ?? [:]
-        self.outbox = try container.decodeIfPresent([SyncOperation].self, forKey: .outbox) ?? []
-        self.pendingUploads = try container.decodeIfPresent([PendingUpload].self, forKey: .pendingUploads) ?? []
-        self.conflictNotices = try container.decodeIfPresent([NoteConflictNotice].self, forKey: .conflictNotices) ?? []
-        self.rejectedOps = try container.decodeIfPresent([RejectedSyncOp].self, forKey: .rejectedOps) ?? []
-        self.rejectedUploads = try container.decodeIfPresent([RejectedUpload].self, forKey: .rejectedUploads) ?? []
-        self.needsResetPull = try container.decodeIfPresent(Bool.self, forKey: .needsResetPull) ?? false
-    }
-}
-
 /// Persistent, atomic on-device store for offline-first workspace caching, outbox ops, and pending uploads.
 public actor OfflineWorkspaceStore {
     public let directoryURL: URL
@@ -99,6 +18,7 @@ public actor OfflineWorkspaceStore {
     private var hasDirtyCacheWrite: Bool = false
     public private(set) var diskWriteCount: Int = 0
     public private(set) var storeGeneration: UInt64 = 0
+    public internal(set) var syncMutationGeneration: UInt64 = 0
 
     public init(
         directoryURL: URL? = nil,
@@ -123,6 +43,7 @@ public actor OfflineWorkspaceStore {
         guard !isLoaded else { return }
         isLoaded = true
         Self.ensureDirectories(base: directoryURL, uploads: uploadsDirectoryURL)
+        LocalStorageProtection.excludeFromBackup(stateFileURL)
         if let data = try? Data(contentsOf: stateFileURL),
            let loaded = try? decoder.decode(OfflineWorkspaceState.self, from: data) {
             state = loaded
@@ -164,6 +85,18 @@ public actor OfflineWorkspaceStore {
 
     internal func matchesStoreGeneration(_ expected: UInt64?) -> Bool {
         expected == nil || storeGeneration == expected
+    }
+
+    internal func matchesSyncMutationGeneration(_ expected: UInt64?) -> Bool {
+        expected == nil || syncMutationGeneration == expected
+    }
+
+    internal func matchesMutationGuard(
+        expectedStoreGeneration: UInt64?,
+        expectedSyncMutationGeneration: UInt64?
+    ) -> Bool {
+        matchesStoreGeneration(expectedStoreGeneration)
+            && matchesSyncMutationGeneration(expectedSyncMutationGeneration)
     }
 
     public func todoListResponse(view: String, listName: String?) -> TodoListResponse {
@@ -220,7 +153,8 @@ public actor OfflineWorkspaceStore {
 
     public func cachedNote(path: String) -> CachedNote? {
         ensureLoaded()
-        guard let note = state.notes[path], note.deletedAt == nil, !note.isLocalScope else { return nil }
+        let cleanPath = NotePage.stripLineFragment(path)
+        guard let note = state.notes[cleanPath], note.deletedAt == nil, !note.isLocalScope else { return nil }
         return note
     }
 
@@ -296,8 +230,10 @@ public actor OfflineWorkspaceStore {
         guard state.todos.isEmpty && state.notes.isEmpty && state.documents.isEmpty && state.chats.isEmpty else {
             return
         }
-        state.todos = SyncMerge.assignMissingSortKeys(Self.deduplicateKeepingLatest(todos.filter { !$0.isLocalScope }))
-        for note in notes where !note.isLocalScope {
+        state.todos = SyncMerge.assignMissingSortKeys(
+            Self.deduplicateKeepingLatest(todos.filter { !$0.isDeleted && !$0.isLocalScope })
+        )
+        for note in notes where !note.isDeleted && !note.isLocalScope {
             state.notes[note.path] = note
         }
         state.documents = Self.deduplicateKeepingLatest(documents.filter { !$0.isDeleted && !$0.isLocalScope })
@@ -401,6 +337,7 @@ public actor OfflineWorkspaceStore {
         hasDirtyCacheWrite = false
         isLoaded = true
         storeGeneration &+= 1
+        syncMutationGeneration &+= 1
         inFlightOpIDs.removeAll()
         state = OfflineWorkspaceState()
         try? FileManager.default.removeItem(at: uploadsDirectoryURL)
@@ -464,6 +401,8 @@ public actor OfflineWorkspaceStore {
         #endif
         try? fm.createDirectory(at: base, withIntermediateDirectories: true, attributes: attrs)
         try? fm.createDirectory(at: uploads, withIntermediateDirectories: true, attributes: attrs)
+        LocalStorageProtection.excludeFromBackup(base)
+        LocalStorageProtection.excludeFromBackup(uploads)
     }
 
     private static func writeProtected(data: Data, to url: URL) throws {
@@ -472,5 +411,6 @@ public actor OfflineWorkspaceStore {
         #else
         try data.write(to: url, options: [.atomic])
         #endif
+        LocalStorageProtection.excludeFromBackup(url)
     }
 }

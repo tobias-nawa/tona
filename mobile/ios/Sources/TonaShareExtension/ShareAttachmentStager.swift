@@ -17,7 +17,7 @@ internal struct StagedAttachment: Identifiable, Sendable {
 
 internal struct ExtractionSummary: Sendable {
     let attachments: [StagedAttachment]
-    let skippedTooLarge: Int
+    let skipped: ShareSkippedItems
 }
 
 internal enum StageOutcome: Sendable {
@@ -26,9 +26,20 @@ internal enum StageOutcome: Sendable {
     case unavailable
 }
 
+/// What the provider declared about a file, used when the file itself does not say. `displayName` replaces the
+/// source file name when that name is internal (raw data written to a temp file).
+internal struct StageHints: Sendable {
+    let fallbackName: String
+    let fallbackMimeType: String
+    let isImageType: Bool
+    var displayName: String?
+}
+
 /// Streams Share Extension attachments directly to App Group disk under strict size and ImageIO
 /// downsampling limits so 5x 48 MP photos stay well below the 120 MB iOS Jetsam ceiling.
 internal enum ShareAttachmentStager: Sendable {
+    /// Matches the activation rule counts in Info.plist; a share with more providers is cut here and reported.
+    static let maxAttachmentCount = 5
     static let maxFileBytes = 50 * 1024 * 1024
     static let maxAggregateBytes = 80 * 1024 * 1024
     static let maxImagePixelSize = 2560
@@ -38,14 +49,20 @@ internal enum ShareAttachmentStager: Sendable {
             .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
         ]
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: attrs)
+        let parent = url.deletingLastPathComponent()
+        if parent.lastPathComponent == "share-staging" {
+            LocalStorageProtection.excludeFromBackup(parent.deletingLastPathComponent())
+            LocalStorageProtection.excludeFromBackup(parent)
+        } else if url.lastPathComponent == "share-staging" {
+            LocalStorageProtection.excludeFromBackup(parent)
+        }
+        LocalStorageProtection.excludeFromBackup(url)
     }
 
     static func stageFileOnDisk(
         sourceURL: URL,
         stagingDir: URL,
-        fallbackName: String,
-        fallbackMimeType: String,
-        isImageType: Bool,
+        hints: StageHints,
         remainingBytes: Int
     ) -> StageOutcome {
         autoreleasepool {
@@ -53,10 +70,23 @@ internal enum ShareAttachmentStager: Sendable {
             guard fileSize > 0 else { return .unavailable }
             guard fileSize <= maxFileBytes else { return .tooLarge }
 
-            let rawName = sourceURL.lastPathComponent.isEmpty ? fallbackName : sourceURL.lastPathComponent
-            let resolvedMime = UTType(filenameExtension: sourceURL.pathExtension)?.preferredMIMEType ?? fallbackMimeType
-            let lowerExt = sourceURL.pathExtension.lowercased()
-            let needsHEICTranscode = isImageType
+            // The bytes decide the type: provider names can lack an extension or carry a wrong one, and the
+            // server routes parsing by the extension of the uploaded name.
+            let head = (try? FileHandle(forReadingFrom: sourceURL)).flatMap { handle -> Data? in
+                defer { try? handle.close() }
+                return try? handle.read(upToCount: ShareFileNaming.sniffLength)
+            } ?? Data()
+            let identity = ShareFileNaming.resolve(
+                sourceName: sourceURL.lastPathComponent,
+                displayName: hints.displayName,
+                fallbackName: hints.fallbackName,
+                fallbackMimeType: hints.fallbackMimeType,
+                head: head
+            )
+            let rawName = identity.filename
+            let resolvedMime = identity.mimeType
+            let lowerExt = identity.fileExtension
+            let needsHEICTranscode = hints.isImageType
                 && (lowerExt == "heic" || lowerExt == "heif" || resolvedMime.contains("heic") || resolvedMime.contains("heif"))
 
             let id = UUIDv7.generate()
@@ -71,8 +101,7 @@ internal enum ShareAttachmentStager: Sendable {
             }
 
             guard fileSize <= remainingBytes else { return .tooLarge }
-            let ext = lowerExt.isEmpty ? "bin" : lowerExt
-            let destURL = stagingDir.appendingPathComponent("\(id).\(ext)")
+            let destURL = stagingDir.appendingPathComponent("\(id).\(lowerExt)")
             do {
                 try FileManager.default.copyItem(at: sourceURL, to: destURL)
                 return .staged(StagedAttachment(
@@ -92,25 +121,22 @@ internal enum ShareAttachmentStager: Sendable {
     static func stageRawDataOnDisk(
         data: Data,
         stagingDir: URL,
-        fallbackName: String,
-        fallbackMimeType: String,
-        isImageType: Bool,
+        hints: StageHints,
         remainingBytes: Int
     ) -> StageOutcome {
         guard !data.isEmpty else { return .unavailable }
         guard data.count <= maxFileBytes else { return .tooLarge }
-        let ext = URL(fileURLWithPath: fallbackName).pathExtension
-        let suffix = ext.isEmpty ? "bin" : ext
-        let tempURL = stagingDir.appendingPathComponent("raw-\(UUID().uuidString).\(suffix)")
+        // The temp name is internal: the provider fallback is the display name, and the bytes pick the extension.
+        let tempURL = stagingDir.appendingPathComponent("raw-\(UUID().uuidString).tmp")
+        var namedHints = hints
+        namedHints.displayName = hints.fallbackName
         do {
             try data.write(to: tempURL, options: [.atomic])
             defer { try? FileManager.default.removeItem(at: tempURL) }
             return stageFileOnDisk(
                 sourceURL: tempURL,
                 stagingDir: stagingDir,
-                fallbackName: fallbackName,
-                fallbackMimeType: fallbackMimeType,
-                isImageType: isImageType,
+                hints: namedHints,
                 remainingBytes: remainingBytes
             )
         } catch {
@@ -210,6 +236,10 @@ internal enum ShareAttachmentStager: Sendable {
         let fallbackName: String
         let fallbackMimeType: String
         let isImageType: Bool
+
+        var hints: StageHints {
+            StageHints(fallbackName: fallbackName, fallbackMimeType: fallbackMimeType, isImageType: isImageType)
+        }
     }
 
     static func stageProvider(
@@ -261,9 +291,7 @@ internal enum ShareAttachmentStager: Sendable {
                 let outcome = stageFileOnDisk(
                     sourceURL: tempURL,
                     stagingDir: stagingDir,
-                    fallbackName: candidate.fallbackName,
-                    fallbackMimeType: candidate.fallbackMimeType,
-                    isImageType: candidate.isImageType,
+                    hints: candidate.hints,
                     remainingBytes: remainingBytes
                 )
                 continuation.resume(returning: outcome)
@@ -288,9 +316,7 @@ internal enum ShareAttachmentStager: Sendable {
                         return stageFileOnDisk(
                             sourceURL: url,
                             stagingDir: stagingDir,
-                            fallbackName: candidate.fallbackName,
-                            fallbackMimeType: candidate.fallbackMimeType,
-                            isImageType: candidate.isImageType,
+                            hints: candidate.hints,
                             remainingBytes: remainingBytes
                         )
                     }
@@ -298,9 +324,7 @@ internal enum ShareAttachmentStager: Sendable {
                         return stageRawDataOnDisk(
                             data: data,
                             stagingDir: stagingDir,
-                            fallbackName: candidate.fallbackName,
-                            fallbackMimeType: candidate.fallbackMimeType,
-                            isImageType: candidate.isImageType,
+                            hints: candidate.hints,
                             remainingBytes: remainingBytes
                         )
                     }

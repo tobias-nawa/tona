@@ -126,6 +126,10 @@ extension TonaHTTPClient {
     }
 
     public func uploadDocument(filename: String, data: Data) async throws -> TonaDocument {
+        try await uploadDocument(filename: filename, data: data, idempotencyKey: UUIDv7.generate())
+    }
+
+    public func uploadDocument(filename: String, data: Data, idempotencyKey: String) async throws -> TonaDocument {
         let safeName = Self.sanitizeMultipartFilename(filename, fallback: "scan.pdf")
         var req = makeRequest(
             path: "/api/documents",
@@ -133,6 +137,10 @@ extension TonaHTTPClient {
             queryItems: [URLQueryItem(name: "name", value: safeName)]
         )
         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        req.setValue(idempotencyKey, forHTTPHeaderField: "Idempotency-Key")
+        // The server reads an upload for up to 5 minutes; URLSession's 60 s idle default would abort slower ones
+        // and trigger a retry of work the server still finishes.
+        req.timeoutInterval = Self.uploadTimeoutInterval
         req.httpBody = data
         let resp: DocumentDetailResponse = try await sendJSON(req)
         return resp.document
@@ -204,7 +212,10 @@ extension TonaHTTPClient {
     }
 
     public func getNoteVersionText(path: String, versionID: String) async throws -> String {
-        struct VersionTextResp: Decodable { let text: String }
+        struct VersionTextResp: Decodable {
+            let text: String
+            let scope: String?
+        }
         let req = makeRequest(
             path: "/api/notes/version",
             method: "GET",
@@ -214,6 +225,13 @@ extension TonaHTTPClient {
             ]
         )
         let resp: VersionTextResp = try await sendJSON(req)
+        if resp.scope?.lowercased() == "local" || NotePage.hasLocalFrontmatter(resp.text) {
+            throw TonaAPIError(
+                statusCode: 403,
+                code: "local_scope",
+                message: L10n.t("error.api.httpStatus", language: L10n.systemDefault(), args: ["code": "403"])
+            )
+        }
         return resp.text
     }
 

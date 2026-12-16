@@ -207,17 +207,16 @@ class AuditA25HardeningTest {
         val resp = SyncPushResponse(
             results = listOf(
                 SyncPushOpResult(opA.opId, "rejected", error = "invalid note text"),
-                SyncPushOpResult(opB.opId, "rejected", error = "note is local-only"),
+                SyncPushOpResult(opB.opId, "rejected", error = "note cannot be saved here"),
             ),
         )
         val outcome = SyncMutations.applyPushBatch(snap, listOf(opA, opB), resp, now = 10_000L)
         val updatedA = outcome.snapshot.notes.first { it.path == "notes/a.md" }
-        assertEquals("", updatedA.content)
-        assertEquals(0L, updatedA.syncRev)
-        assertEquals("", updatedA.contentRev)
-        assertTrue(updatedA.versions.isEmpty())
-        assertFalse(updatedA.bodyLoaded)
-        assertTrue("Local-only rejected note must be evicted immediately", outcome.snapshot.notes.none { it.path == "notes/b.md" })
+        // A rejected save must not blank the user's edit; it stays visible and is also kept as a draft.
+        assertEquals("bad draft A", updatedA.content)
+        assertEquals("bad draft A", outcome.snapshot.quarantinedOps.single { it.entityId == "notes/a.md" }.draftText)
+        assertTrue("A rejected note keeps its text and a draft", outcome.snapshot.drafts.any { it.entityId == "notes/b.md" })
+        assertTrue(outcome.snapshot.notes.any { it.path == "notes/b.md" })
 
         // Quarantining a single note op directly also invalidates the cached note and marks reset pull.
         val afterSecondSave = SyncMutations.saveNote(outcome.snapshot, dev.tona.mobile.sync.NoteSaveRequest(noteA, "huge draft", 0), now = 11_000L)

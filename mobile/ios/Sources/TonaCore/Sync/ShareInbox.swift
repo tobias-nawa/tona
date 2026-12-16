@@ -68,6 +68,7 @@ public enum ShareInbox: Sendable {
         mimeType: String = "application/octet-stream",
         targetOrigin: String,
         targetDeviceID: String? = nil,
+        id: String = UUIDv7.generate(),
         baseDirectory: URL = OfflineWorkspaceStore.defaultDirectoryURL()
     ) throws -> ShareInboxItemMetadata {
         let resolvedOrigin = normalizedOrigin(targetOrigin)
@@ -80,7 +81,7 @@ public enum ShareInbox: Sendable {
         let inboxDir = directoryURL(baseDirectory: baseDirectory)
         ensureInboxDirectory(inboxDir)
 
-        let id = UUIDv7.generate()
+        // A caller that already tried a direct upload passes the same id so the app's retry reuses the idempotency key.
         let payloadName = "\(id).bin"
         let payloadURL = inboxDir.appendingPathComponent(payloadName)
         let metadataURL = inboxDir.appendingPathComponent("\(id).json")
@@ -159,6 +160,8 @@ public enum ShareInbox: Sendable {
         let attrs: [FileAttributeKey: Any]? = nil
         #endif
         try? fm.createDirectory(at: url, withIntermediateDirectories: true, attributes: attrs)
+        LocalStorageProtection.excludeFromBackup(url.deletingLastPathComponent())
+        LocalStorageProtection.excludeFromBackup(url)
     }
 
     private static func applyFileProtection(at url: URL) {
@@ -168,6 +171,7 @@ public enum ShareInbox: Sendable {
             ofItemAtPath: url.path
         )
         #endif
+        LocalStorageProtection.excludeFromBackup(url)
     }
 
     private static func writeProtectedAtomic(data: Data, to url: URL) throws {
@@ -176,6 +180,7 @@ public enum ShareInbox: Sendable {
         #else
         try data.write(to: url, options: [.atomic])
         #endif
+        LocalStorageProtection.excludeFromBackup(url)
     }
 }
 
@@ -217,6 +222,8 @@ extension OfflineWorkspaceStore {
             if let excludedPath, entry.standardizedFileURL.path == excludedPath {
                 continue
             }
+            // A sheet that is still open keeps its files however old they are.
+            if ShareStagingLease.isLeased(entry) { continue }
             let values = try? entry.resourceValues(forKeys: [.contentModificationDateKey, .creationDateKey])
             let modified = values?.contentModificationDate ?? values?.creationDate ?? .distantPast
             if modified <= cutoff, (try? fm.removeItem(at: entry)) != nil {
@@ -307,6 +314,7 @@ extension OfflineWorkspaceStore {
                 try? fm.removeItem(at: destinationURL)
             }
             try fm.moveItem(at: payloadURL, to: destinationURL)
+            LocalStorageProtection.excludeFromBackup(destinationURL)
         } else if !fm.fileExists(atPath: destinationURL.path) {
             return nil
         }

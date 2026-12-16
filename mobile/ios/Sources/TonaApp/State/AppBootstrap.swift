@@ -11,6 +11,7 @@ struct AppBootstrapSetup {
     let showOnboarding: Bool
     let isDemoMode: Bool
     let isManualOffline: Bool
+    let shouldResetOrphanedStore: Bool
 }
 
 enum AppBootstrap {
@@ -38,7 +39,8 @@ enum AppBootstrap {
                 client: OfflineDemoClient(),
                 showOnboarding: false,
                 isDemoMode: false,
-                isManualOffline: uiTestingOffline
+                isManualOffline: uiTestingOffline,
+                shouldResetOrphanedStore: false
             )
         }
 
@@ -56,7 +58,8 @@ enum AppBootstrap {
                 client: httpClient,
                 showOnboarding: false,
                 isDemoMode: false,
-                isManualOffline: false
+                isManualOffline: false,
+                shouldResetOrphanedStore: false
             )
         }
 
@@ -67,7 +70,21 @@ enum AppBootstrap {
             client: OfflineDemoClient(),
             showOnboarding: true,
             isDemoMode: true,
-            isManualOffline: false
+            isManualOffline: false,
+            shouldResetOrphanedStore: true
+        )
+    }
+
+    @MainActor
+    static func shouldResetOrphanedOfflineStore(
+        auth: AuthCoordinator,
+        isUITesting: Bool
+    ) -> Bool {
+        LocalStorageProtection.shouldResetOrphanedOfflineStore(
+            isUITesting: isUITesting,
+            isPairing: auth.isPairing,
+            hasActiveDemoSession: auth.hasActiveDemoSession,
+            hasStoredSession: auth.sessionStore.load() != nil
         )
     }
 

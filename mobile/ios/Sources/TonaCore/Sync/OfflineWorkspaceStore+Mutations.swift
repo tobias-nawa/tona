@@ -5,6 +5,10 @@ import Foundation
 
 public enum OfflineWorkspaceError: Error, Equatable, LocalizedError, Sendable {
     case noteBodyNotLoaded(path: String)
+    case noteTooLarge(limitKiB: Int)
+    case todoTitleTooLong(limit: Int)
+    case todoListNameTooLong(limit: Int)
+    case todoTooManySubtasks(limit: Int)
 
     public var errorDescription: String? {
         switch self {
@@ -14,6 +18,18 @@ public enum OfflineWorkspaceError: Error, Equatable, LocalizedError, Sendable {
                 language: L10n.systemDefault(),
                 args: ["path": path]
             )
+        case .noteTooLarge(let limitKiB):
+            return L10n.t(
+                "error.offline.noteTooLarge",
+                language: L10n.systemDefault(),
+                args: ["limit": String(limitKiB)]
+            )
+        case .todoTitleTooLong(let limit):
+            return L10n.t("error.offline.todoTitleTooLong", language: L10n.systemDefault(), args: ["limit": String(limit)])
+        case .todoListNameTooLong(let limit):
+            return L10n.t("error.offline.todoListNameTooLong", language: L10n.systemDefault(), args: ["limit": String(limit)])
+        case .todoTooManySubtasks(let limit):
+            return L10n.t("error.offline.todoTooManySubtasks", language: L10n.systemDefault(), args: ["limit": String(limit)])
         }
     }
 }
@@ -26,6 +42,7 @@ extension OfflineWorkspaceStore {
         timestamp: String = SyncClock.nowTimestamp()
     ) throws -> (TodoItem, SyncOperation) {
         ensureLoaded()
+        try TodoLimits.validate(title: title, listName: listName, subtasks: nil)
         let active = activeTodos()
         let firstKey = active.first?.sortKey
         let sortKey = FractionalIndex.between(nil, firstKey)
@@ -100,6 +117,7 @@ extension OfflineWorkspaceStore {
         timestamp: String = SyncClock.nowTimestamp()
     ) throws -> (TodoItem, SyncOperation)? {
         ensureLoaded()
+        try TodoLimits.validate(title: request.title, listName: request.listName, subtasks: request.subtasks)
         guard let idx = state.todos.firstIndex(where: { $0.id == id && !$0.isDeleted }) else {
             return nil
         }
@@ -236,14 +254,21 @@ extension OfflineWorkspaceStore {
         timestamp: String = SyncClock.nowTimestamp()
     ) throws -> (NotePage, SyncOperation) {
         ensureLoaded()
+        guard !NoteLimits.exceedsMaxBytes(text) else {
+            throw OfflineWorkspaceError.noteTooLarge(limitKiB: NoteLimits.maxNoteBytes / 1024)
+        }
         let cleanPath = NotePage.stripLineFragment(path)
         let now = Date()
         let existing = state.notes[cleanPath]
         let queuedPendingOp = state.outbox.first {
-            $0.kind == .noteSave && $0.entityID == cleanPath && !inFlightOpIDs.contains($0.opID)
+            $0.kind == .noteSave && $0.entityID == cleanPath && !isOpLockedForPush($0.opID)
         }
         let pendingOp = queuedPendingOp ?? state.outbox.first { $0.kind == .noteSave && $0.entityID == cleanPath }
-        if let existing, existing.deletedAt == nil, !existing.bodyLoaded, pendingOp == nil {
+        // An editor that loaded a body at another syncRev than the cache now holds (a pull or a rejected op
+        // invalidated it) keeps its text: the op keeps the editor's base_rev so the server answers
+        // conflict_copy instead of the edit being dropped.
+        let editedFromOlderBase = syncRev.map { $0 > 0 && $0 != (existing?.syncRev ?? 0) } ?? false
+        if let existing, existing.deletedAt == nil, !existing.bodyLoaded, pendingOp == nil, !editedFromOlderBase {
             throw OfflineWorkspaceError.noteBodyNotLoaded(path: cleanPath)
         }
         let resolvedSyncRev = pendingOp?.baseRev ?? resolveNoteSyncRev(
@@ -317,8 +342,14 @@ extension OfflineWorkspaceStore {
         return 0
     }
 
+    /// An op that is in flight or was ever handed to the transport may already be applied on the server
+    /// (the response can be lost), so it keeps its `op_id` and later edits append after it.
+    internal func isOpLockedForPush(_ opID: String) -> Bool {
+        inFlightOpIDs.contains(opID) || state.attemptedOpIDs.contains(opID)
+    }
+
     /// Coalesces repeated offline edits to the same note into one queued op while leaving any
-    /// in-flight pushed op untouched so concurrent edits append after it and rebase on server rev.
+    /// in-flight or previously attempted op untouched so edits append after it and rebase on server rev.
     private func coalesceNoteSaveOutbox(_ op: SyncOperation) {
         var replaced = false
         var coalesced: [SyncOperation] = []
@@ -326,7 +357,7 @@ extension OfflineWorkspaceStore {
         for existing in state.outbox {
             let canCoalesce = existing.kind == .noteSave
                 && existing.entityID == op.entityID
-                && !inFlightOpIDs.contains(existing.opID)
+                && !isOpLockedForPush(existing.opID)
             if canCoalesce {
                 if !replaced {
                     coalesced.append(op)

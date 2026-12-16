@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tona.mobile.data.PendingShareItem
 import dev.tona.mobile.data.ShareBatchResult
+import dev.tona.mobile.data.ShareSkipSummary
+import dev.tona.mobile.data.ShareUriValidator
 import dev.tona.mobile.data.StoredSession
 import dev.tona.mobile.ui.components.TonaAppIconTile
 import dev.tona.mobile.ui.theme.TonaTheme
@@ -102,6 +104,7 @@ internal data class ShareUploadState(
     val items: List<PendingShareItem>,
     val session: StoredSession?,
     val completed: Boolean = false,
+    val skipped: ShareSkipSummary = ShareSkipSummary.NONE,
 )
 
 internal data class ShareUploadCallbacks(
@@ -122,6 +125,9 @@ private class ShareUploadStatusHolder {
     var closing by mutableStateOf(false)
     var statusText by mutableStateOf<String?>(null)
     var isErrorStatus by mutableStateOf(false)
+
+    /** Set while items were skipped: the sheet stays open so the warning is not lost with the auto-close. */
+    var keepOpen by mutableStateOf(false)
 }
 
 @Composable
@@ -141,7 +147,7 @@ internal fun ShareUploadScreen(
     val pairedSession = activeSession?.takeIf { it.baseUrl.isNotBlank() }
 
     LaunchedEffect(state.completed, status.uploading, status.closing) {
-        if (state.completed && !status.uploading && !status.closing) {
+        if (state.completed && !status.uploading && !status.closing && state.skipped.total == 0) {
             callbacks.onClose()
         }
     }
@@ -164,6 +170,7 @@ internal fun ShareUploadScreen(
             if (showNoFiles) {
                 Text(stringResource(R.string.share_no_supported_files), color = colors.danger, fontSize = 13.sp)
             }
+            ShareSkippedWarning(state.skipped)
             status.statusText?.let { Text(it, color = if (status.isErrorStatus) colors.danger else colors.accent, fontSize = 13.sp) }
             ShareActionButtons(
                 uploading = status.uploading || state.loadingItems,
@@ -173,6 +180,7 @@ internal fun ShareUploadScreen(
                     val current = pairedSession ?: return@ShareActionButtons
                     val batch = state.items
                     status.uploading = true
+                    status.keepOpen = state.skipped.total > 0
                     status.statusText = null
                     status.isErrorStatus = false
                     scope.launch {
@@ -205,7 +213,7 @@ private suspend fun runShareSave(
             callbacks.onMarkCompleted()
             status.closing = true
             status.uploading = false
-            callbacks.onClose()
+            if (!status.keepOpen) callbacks.onClose()
         }
         is ShareBatchResult.QueuedRemainder -> {
             val settledCount = outcome.uploadedCount + outcome.queuedCount
@@ -214,8 +222,10 @@ private suspend fun runShareSave(
             status.closing = true
             status.uploading = false
             status.statusText = messages.queued
-            delay(1_200L)
-            callbacks.onClose()
+            if (!status.keepOpen) {
+                delay(1_200L)
+                callbacks.onClose()
+            }
         }
         is ShareBatchResult.Failed -> {
             if (outcome.uploadedCount > 0) callbacks.onPruneSettled(batch.take(outcome.uploadedCount))
@@ -290,6 +300,23 @@ private fun ShareActionButtons(
             } else {
                 Text(stringResource(R.string.save_to_tona))
             }
+        }
+    }
+}
+
+@Composable
+private fun ShareSkippedWarning(skipped: ShareSkipSummary) {
+    if (skipped.total == 0) return
+    val colors = TonaTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (skipped.countCap > 0) {
+            Text(stringResource(R.string.share_skipped_count_cap, skipped.countCap, ShareUriValidator.MAX_SHARE_ITEMS), color = colors.danger, fontSize = 13.sp)
+        }
+        if (skipped.sizeCap > 0) {
+            Text(stringResource(R.string.share_skipped_size_cap, skipped.sizeCap), color = colors.danger, fontSize = 13.sp)
+        }
+        if (skipped.unreadable > 0) {
+            Text(stringResource(R.string.share_skipped_unreadable, skipped.unreadable), color = colors.danger, fontSize = 13.sp)
         }
     }
 }

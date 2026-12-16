@@ -15,6 +15,7 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 object NsdDiscovery {
     const val SERVICE_TYPE = "_tona._tcp."
@@ -86,7 +87,7 @@ object NsdDiscovery {
             close()
             return@callbackFlow
         }
-        val executor = Executors.newSingleThreadExecutor()
+        val executor = Executors.newSingleThreadScheduledExecutor()
         val foundLock = Any()
         val found = LinkedHashMap<String, DiscoveredServer>()
         val registry = CallbackRegistry<Any>()
@@ -96,18 +97,27 @@ object NsdDiscovery {
             trySend(snapshot)
         }
 
+        fun publish(server: DiscoveredServer) {
+            if (registry.isClosed()) return
+            synchronized(foundLock) { found[server.hostLabel] = server }
+            emitCurrent()
+        }
+
+        val legacyQueue = NsdResolveQueue(
+            startResolve = { info, cb -> @Suppress("DEPRECATION") nsdManager.resolveService(info, cb) },
+            schedule = { delayMs, task ->
+                runCatching { executor.schedule(task, delayMs, TimeUnit.MILLISECONDS) }
+            },
+            isClosed = registry::isClosed,
+            onResolved = { info -> legacyServer(info)?.let(::publish) },
+        )
+
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(regType: String) = Unit
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 if (registry.isClosed() || !serviceInfo.serviceType.contains("_tona")) return
-                resolveService(nsdManager, serviceInfo, executor, registry) { server ->
-                    if (registry.isClosed()) return@resolveService
-                    synchronized(foundLock) {
-                        found[server.hostLabel] = server
-                    }
-                    emitCurrent()
-                }
+                resolveService(nsdManager, serviceInfo, executor, registry, legacyQueue, ::publish)
             }
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
@@ -146,12 +156,12 @@ object NsdDiscovery {
         nsdManager.unregisterServiceInfoCallback(cb)
     }
 
-    @Suppress("DEPRECATION")
     private fun resolveService(
         nsdManager: NsdManager,
         serviceInfo: NsdServiceInfo,
         executor: Executor,
         registry: CallbackRegistry<Any>,
+        legacyQueue: NsdResolveQueue,
         onResolved: (DiscoveredServer) -> Unit,
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -189,24 +199,17 @@ object NsdDiscovery {
             return
         }
         if (registry.isClosed()) return
-        nsdManager.resolveService(
-            serviceInfo,
-            object : NsdManager.ResolveListener {
-                override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) = Unit
+        legacyQueue.enqueue(serviceInfo)
+    }
 
-                override fun onServiceResolved(info: NsdServiceInfo) {
-                    val host = selectBestHost(listOfNotNull(info.host)) ?: return
-                    val port = info.port.takeIf { it > 0 } ?: 8667
-                    onResolved(
-                        DiscoveredServer(
-                            name = info.serviceName.ifBlank { "Tona Server" },
-                            host = host,
-                            port = port,
-                            transport = "LAN",
-                        ),
-                    )
-                }
-            },
+    internal fun legacyServer(info: NsdServiceInfo): DiscoveredServer? {
+        val host = selectBestHost(listOfNotNull(info.host)) ?: return null
+        val port = info.port.takeIf { it > 0 } ?: 8667
+        return DiscoveredServer(
+            name = info.serviceName.ifBlank { "Tona Server" },
+            host = host,
+            port = port,
+            transport = "LAN",
         )
     }
 

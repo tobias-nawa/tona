@@ -24,9 +24,9 @@ import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.sync.OfflineWorkspaceStore
 import dev.tona.mobile.sync.StaticConnectivityObserver
 import dev.tona.mobile.sync.SyncEngine
+import dev.tona.mobile.testutil.runOffMain
 import dev.tona.mobile.ui.notes.NoteDetailScreen
 import dev.tona.mobile.ui.theme.TonaAppTheme
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -88,7 +88,7 @@ class Audit879Wave7UiTest {
                 NoteVersion(id = "current", label = "Current", body = "Original server text", loaded = true),
             ),
         )
-        runBlocking(Dispatchers.IO) {
+        runOffMain {
             vm.syncEngine.seedWorkspace(emptyList(), listOf(initialNote), emptyList(), emptyList())
         }
         vm.openNote("n-edit")
@@ -145,7 +145,7 @@ class Audit879Wave7UiTest {
         composeRule.onNodeWithText("Post-edit remote body").assertIsDisplayed()
     }
 
-    private fun waitForCondition(timeoutMillis: Long = 5_000L, condition: () -> Boolean) {
+    private fun waitForCondition(timeoutMillis: Long = 30_000L, condition: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
         while (!condition()) {
             if (System.nanoTime() > deadline) {

@@ -34,6 +34,8 @@ data class SyncOperation(
     @SerialName("ts_ms") val timestampMs: Long,
     @SerialName("base_rev") val baseRev: Long = 0L,
     val payload: JsonObject = JsonObject(emptyMap()),
+    /** Set before the first push; the server may have applied the op even if the response was lost. */
+    @SerialName("sent_attempted") val sentAttempted: Boolean = false,
 )
 
 @Immutable
@@ -286,6 +288,15 @@ data class QuarantinedSyncOp(
     @SerialName("entity_id") val entityId: String,
     val error: String = "",
     @SerialName("quarantined_at_ms") val quarantinedAtMs: Long = 0L,
+    /** Text of a rejected note.save so the user's edit stays recoverable. */
+    @SerialName("draft_text") val draftText: String = "",
+)
+
+@Immutable
+@Serializable
+data class NoteConflictNotice(
+    @SerialName("original_path") val originalPath: String,
+    @SerialName("conflict_path") val conflictPath: String,
 )
 
 @Serializable
@@ -299,6 +310,9 @@ data class WorkspaceSnapshot(
     val chats: List<CachedChat> = emptyList(),
     val outbox: List<SyncOperation> = emptyList(),
     @SerialName("quarantined_ops") val quarantinedOps: List<QuarantinedSyncOp> = emptyList(),
+    @SerialName("conflict_notices") val conflictNotices: List<NoteConflictNotice> = emptyList(),
+    /** Text of edits that could not be queued or were rejected; kept until the user copies or discards it. */
+    val drafts: List<DraftEntry> = emptyList(),
     @SerialName("pending_uploads") val pendingUploads: List<PendingUpload> = emptyList(),
     @SerialName("last_sync_epoch_ms") val lastSyncEpochMs: Long = 0L,
     @SerialName("needs_reset_pull") val needsResetPull: Boolean = false,
@@ -372,6 +386,7 @@ data class SyncStatus(
     val phase: SyncPhase = SyncPhase.Synced,
     val conflictCopies: List<String> = emptyList(),
     val rejectedNotices: List<String> = emptyList(),
+    val pullGeneration: Long = 0L,
 ) {
     val totalPending: Int get() = pendingCount + pendingUploadsCount
 }
@@ -385,14 +400,22 @@ interface SyncTransport {
 
     suspend fun uploadDocumentFile(filename: String, file: File): DocumentItem? =
         uploadDocument(filename, file.readBytes())
+
+    /** Upload that carries a stable `Idempotency-Key` so a retry after a lost response returns the same document. */
+    suspend fun uploadDocumentKeyed(filename: String, bytes: ByteArray, idempotencyKey: String): DocumentItem? =
+        uploadDocument(filename, bytes)
+
+    suspend fun uploadDocumentFileKeyed(filename: String, file: File, idempotencyKey: String): DocumentItem? =
+        uploadDocumentFile(filename, file)
 }
 
 internal fun buildSyncStatus(
     snap: WorkspaceSnapshot,
     online: Boolean,
     syncing: Boolean,
-    conflicts: List<String> = emptyList(),
+    conflicts: List<String> = snap.conflictNotices.map { it.conflictPath },
     rejected: List<String> = emptyList(),
+    pullGeneration: Long = 0L,
 ): SyncStatus {
     val total = snap.outbox.size + snap.pendingUploads.size
     val phase = when {
@@ -408,5 +431,6 @@ internal fun buildSyncStatus(
         phase = phase,
         conflictCopies = conflicts,
         rejectedNotices = rejected,
+        pullGeneration = pullGeneration,
     )
 }

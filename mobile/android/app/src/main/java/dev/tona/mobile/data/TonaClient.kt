@@ -9,6 +9,7 @@ import dev.tona.mobile.sync.SyncDeltaResponse
 import dev.tona.mobile.sync.SyncOperation
 import dev.tona.mobile.sync.SyncPushResponse
 import dev.tona.mobile.sync.SyncTransport
+import dev.tona.mobile.sync.UuidV7
 import dev.tona.mobile.sync.SyncWireMappers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,7 @@ class TonaClient(
     deviceId: String? = null,
     private val onSessionRefreshed: ((PairingAuthResult) -> Unit)? = null,
     private val onAuthRevoked: (() -> Unit)? = null,
+    uploadReadTimeoutMs: Long = UPLOAD_READ_TIMEOUT_MS,
 ) : SyncTransport {
     private val cleanBase = baseUrl.trimEnd('/')
     private val baseHttpUrl: HttpUrl = cleanBase.toHttpUrl()
@@ -68,6 +70,7 @@ class TonaClient(
     // Refuse HTTP redirects and register the cleartext guard on both app and network layers (TONA-2026-12-A2-005).
     private val client = buildHardenedHttpClient(lanGuard)
     private val streamClient = client.newBuilder().readTimeout(0, TimeUnit.SECONDS).build()
+    private val uploadClient = buildUploadHttpClient(client, uploadReadTimeoutMs) // shares client's dispatcher
     private val signOutClient = buildSignOutHttpClient(client, SIGN_OUT_TIMEOUT_MS)
 
     fun currentCookie(): String = auth.cookieHeader
@@ -184,10 +187,10 @@ class TonaClient(
     suspend fun listChats(): List<ChatThread> = withContext(Dispatchers.IO) { TonaJsonMappers.parseChatList(getJson(apiUrl("api", "chats")), stringProvider) }
 
     suspend fun createChat(title: String): ChatThread = withContext(Dispatchers.IO) {
-        val chat = TonaJsonMappers.parseChatDetail(
-            postJson(apiUrl("api", "chats"), buildJsonObject { put("title", title) }.toString()),
-            stringProvider,
-        )
+        val sanitizedTitle = LocalScopeFilters.cleanChatTitle(title) ?: LocalScopeFilters.titleFromMessage(title)
+        val root = postJson(apiUrl("api", "chats"), buildJsonObject { put("title", sanitizedTitle) }.toString())
+        if (isLocalScope(root) || isAllLocalChat(root)) throw LocalScopeExcludedException(sanitizedTitle)
+        val chat = TonaJsonMappers.parseChatDetail(root, stringProvider)
         if (chat.id.isBlank()) throw TonaApiException(200, "Server returned a chat without an id.")
         chat
     }
@@ -214,10 +217,11 @@ class TonaClient(
     suspend fun streamMessage(
         chatId: String,
         content: String,
+        onLocalScopeDropped: () -> Unit = {},
         onDelta: (String) -> Unit,
     ): String = withContext(Dispatchers.IO) {
         val payload = buildJsonObject { put("content", content) }.toString()
-        val accumulator = SseDeltaAccumulator(onDelta = onDelta, stringProvider = stringProvider)
+        val accumulator = SseDeltaAccumulator(onDelta = onDelta, onDropped = onLocalScopeDropped, stringProvider = stringProvider)
         withAutoReauth(
             httpClient = streamClient,
             buildRequest = {
@@ -228,21 +232,20 @@ class TonaClient(
             },
         ) { resp ->
             ensureEventStreamResponse(resp)
-            val reader = resp.body?.charStream()?.buffered() ?: return@withAutoReauth ""
-            val parser = SseParser()
-            reader.useLines { lines ->
-                for (line in lines) {
-                    currentCoroutineContext().ensureActive()
-                    val ev = parser.feedLine(line) ?: continue
-                    accumulator.accept(ev)
-                }
+            val reader = resp.body?.charStream() ?: return@withAutoReauth ""
+            val callerContext = currentCoroutineContext()
+            try {
+                reader.use { SseParser.pump(it) { ev -> callerContext.ensureActive(); accumulator.accept(ev) } }
+            } catch (_: SseOverflowException) {
+                throw localizedApiError(500, R.string.error_stream_interrupted, stringProvider)
             }
-            parser.flush()?.let { accumulator.accept(it) }
-            accumulator.finish()
+            val text = accumulator.finish()
+            if (accumulator.localScopeDropped) throw LocalScopeReplyExcludedException(chatId)
+            text
         }
     }
 
-    suspend fun listTodos(): List<TodoItem> = withContext(Dispatchers.IO) { TonaJsonMappers.parseTodos(getJson(apiUrl("api", "todos", query = mapOf("view" to "all")))) }
+    suspend fun listTodos(view: String = "all"): List<TodoItem> = withContext(Dispatchers.IO) { TonaJsonMappers.parseTodos(getJson(apiUrl("api", "todos", query = mapOf("view" to view)))) }
 
     suspend fun createTodo(rawTitle: String, bucket: String): TodoItem = withContext(Dispatchers.IO) {
         val payload = buildJsonObject { put("raw", rawTitle); put("due_bucket", bucket) }.toString()
@@ -265,16 +268,18 @@ class TonaClient(
         TonaJsonMappers.parseDocumentObject(docObj)
     }
 
-    override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem? =
-        uploadDocumentBody(filename, bytes.toRequestBody(octetMedia))
+    override suspend fun uploadDocument(filename: String, bytes: ByteArray) = uploadDocumentKeyed(filename, bytes, UuidV7.generate())
+    override suspend fun uploadDocumentFile(filename: String, file: File) = uploadDocumentFileKeyed(filename, file, UuidV7.generate())
+    override suspend fun uploadDocumentKeyed(filename: String, bytes: ByteArray, idempotencyKey: String) =
+        uploadDocumentBody(filename, bytes.toRequestBody(octetMedia), idempotencyKey)
+    override suspend fun uploadDocumentFileKeyed(filename: String, file: File, idempotencyKey: String) =
+        uploadDocumentBody(filename, file.asRequestBody(octetMedia), idempotencyKey)
 
-    override suspend fun uploadDocumentFile(filename: String, file: File): DocumentItem? =
-        uploadDocumentBody(filename, file.asRequestBody(octetMedia))
-
-    private suspend fun uploadDocumentBody(filename: String, body: RequestBody): DocumentItem? =
+    private suspend fun uploadDocumentBody(filename: String, body: RequestBody, idempotencyKey: String): DocumentItem? =
         withContext(Dispatchers.IO) {
-            withAutoReauth(buildRequest = {
+            withAutoReauth(httpClient = uploadClient, buildRequest = {
                 requestBuilder(apiUrl("api", "documents", query = mapOf("name" to filename)), mutating = true)
+                    .header(IDEMPOTENCY_KEY_HEADER, idempotencyKey)
                     .post(body)
                     .build()
             }) { resp ->
@@ -304,12 +309,14 @@ class TonaClient(
         if (isLocalScope(page)) throw LocalScopeExcludedException(note.path)
         if (!page.containsKey("text")) throw TonaApiException(200, "Note payload is missing text.")
         val text = (page["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        if (LocalScopeFilters.hasLocalNoteFrontmatter(text)) throw LocalScopeExcludedException(note.path)
         val contentRev = (page["rev"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val syncRev = (page["sync_rev"] as? JsonPrimitive)?.longOrNull ?: note.syncRev
-        val versRoot = suspendRunCatching {
-            getJson(apiUrl("api", "notes", "versions", query = mapOf("path" to note.path)))
-        }.getOrNull()
-        note.copy(rev = contentRev, syncRev = syncRev, versions = buildNoteVersionList(versRoot, text))
+        val versRes = suspendRunCatching { getJson(apiUrl("api", "notes", "versions", query = mapOf("path" to note.path))) }
+        val versErr = versRes.exceptionOrNull()
+        // 403 and 404 both mean the note left this device's scope; treat like the page request.
+        if (versErr != null && isEntityEvictionError(versErr)) throw versErr
+        note.copy(rev = contentRev, syncRev = syncRev, versions = buildNoteVersionList(versRes.getOrNull(), text))
     }
 
     suspend fun loadNoteVersion(path: String, versionId: String): String = withContext(Dispatchers.IO) {
@@ -317,7 +324,9 @@ class TonaClient(
         val obj = getJson(vUrl)
         if (isLocalScope(obj)) throw LocalScopeExcludedException(path)
         if (!obj.containsKey("text")) throw TonaApiException(200, "Note version payload is missing text.")
-        (obj["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val text = (obj["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        if (LocalScopeFilters.hasLocalNoteFrontmatter(text)) throw LocalScopeExcludedException(path)
+        text
     }
 
     suspend fun saveNote(path: String, text: String, rev: String): String = withContext(Dispatchers.IO) {
@@ -337,7 +346,7 @@ class TonaClient(
         for (url in endpoints) {
             currentCoroutineContext().ensureActive()
             try {
-                val text = withAutoReauth(buildRequest = { requestBuilder(url, mutating = true).post(body).build() }) { resp ->
+                val text = withAutoReauth(httpClient = uploadClient, buildRequest = { requestBuilder(url, mutating = true).post(body).build() }) { resp ->
                     if (resp.code == 404) {
                         null
                     } else {

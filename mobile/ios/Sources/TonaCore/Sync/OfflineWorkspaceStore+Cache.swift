@@ -4,51 +4,67 @@
 import Foundation
 
 extension OfflineWorkspaceStore {
+    @discardableResult
     public func cacheRemoteSnapshot(
         todos: [TodoItem]? = nil,
         notes: [CachedNote]? = nil,
         documents: [TonaDocument]? = nil,
         chats: [ChatMeta]? = nil,
-        expectedStoreGeneration: UInt64? = nil
-    ) throws {
+        expectedStoreGeneration: UInt64? = nil,
+        expectedSyncMutationGeneration: UInt64? = nil
+    ) throws -> Bool {
         ensureLoaded()
-        guard matchesStoreGeneration(expectedStoreGeneration) else { return }
+        guard matchesMutationGuard(
+            expectedStoreGeneration: expectedStoreGeneration,
+            expectedSyncMutationGeneration: expectedSyncMutationGeneration
+        ) else { return false }
         if let todos { replaceRemoteTodosSnapshot(todos) }
         if let notes { replaceRemoteNotesSnapshot(notes) }
         if let documents { mergeRemoteDocuments(documents) }
-        if let chats {
-            let previousByID = Dictionary(state.chats.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
-            let visible = Self.deduplicateKeepingLatest(chats.filter { !$0.isDeleted && !$0.isLocalScope })
-            let visibleIDs = Set(visible.map(\.id))
-            var staleIDs = Set<String>()
-            for chat in visible {
-                let metaChanged = previousByID[chat.id].map { $0.updated != chat.updated || $0.title != chat.title } ?? false
-                let detailChanged = state.chatDetails[chat.id].map { $0.updated != chat.updated || $0.title != chat.title } ?? false
-                if metaChanged || detailChanged {
-                    staleIDs.insert(chat.id)
-                }
-            }
-            state.chats = visible
-            state.chatDetails = state.chatDetails.filter { visibleIDs.contains($0.key) && !staleIDs.contains($0.key) }
-            state.canvasWidgets = state.canvasWidgets.filter { visibleIDs.contains($0.key) && !staleIDs.contains($0.key) }
-        }
+        if let chats { replaceRemoteChatsSnapshot(chats) }
+        syncMutationGeneration &+= 1
         scheduleCoalescedPersist()
+        return true
     }
 
+    /// Commits verified chats from REST fallback while preserving previously cached chats whose
+    /// per-chat scope check failed transiently, preventing partial network errors from wiping cache.
+    @discardableResult
+    public func cacheFallbackChats(
+        verified: [ChatMeta],
+        preservingChatIDs: Set<String> = [],
+        expectedStoreGeneration: UInt64? = nil,
+        expectedSyncMutationGeneration: UInt64? = nil
+    ) throws -> Bool {
+        ensureLoaded()
+        guard matchesMutationGuard(
+            expectedStoreGeneration: expectedStoreGeneration,
+            expectedSyncMutationGeneration: expectedSyncMutationGeneration
+        ) else { return false }
+        replaceRemoteChatsSnapshot(verified, preservingChatIDs: preservingChatIDs)
+        syncMutationGeneration &+= 1
+        scheduleCoalescedPersist()
+        return true
+    }
+
+    @discardableResult
     public func cacheChatDetail(
         _ detail: ChatDetail,
         widgets: [CanvasWidget]? = nil,
-        expectedStoreGeneration: UInt64? = nil
-    ) throws {
+        expectedStoreGeneration: UInt64? = nil,
+        expectedSyncMutationGeneration: UInt64? = nil
+    ) throws -> Bool {
         ensureLoaded()
-        guard matchesStoreGeneration(expectedStoreGeneration) else { return }
+        guard matchesStoreGeneration(expectedStoreGeneration) else { return false }
         if detail.isLocalScope {
             state.chatDetails.removeValue(forKey: detail.id)
             state.canvasWidgets.removeValue(forKey: detail.id)
             state.chats.removeAll { $0.id == detail.id }
+            syncMutationGeneration &+= 1
             scheduleCoalescedPersist()
-            return
+            return false
         }
+        guard matchesSyncMutationGeneration(expectedSyncMutationGeneration) else { return false }
         let filtered = detail.filteringLocalScope()
         state.chatDetails[filtered.id] = filtered
         if let idx = state.chats.firstIndex(where: { $0.id == filtered.id }) {
@@ -60,42 +76,44 @@ extension OfflineWorkspaceStore {
             state.canvasWidgets[filtered.id] = widgets.filter { !$0.isLocalScope }
         }
         scheduleCoalescedPersist()
+        return true
     }
 
+    @discardableResult
     public func cacheNotePage(
         _ page: NotePage,
-        expectedStoreGeneration: UInt64? = nil
-    ) throws {
+        expectedStoreGeneration: UInt64? = nil,
+        expectedSyncMutationGeneration: UInt64? = nil
+    ) throws -> Bool {
         ensureLoaded()
-        guard matchesStoreGeneration(expectedStoreGeneration) else { return }
+        guard matchesStoreGeneration(expectedStoreGeneration) else { return false }
+        let cleanPath = NotePage.stripLineFragment(page.path)
         if page.isLocalScope {
-            state.notes.removeValue(forKey: page.path)
+            evictNoteArtifacts(path: cleanPath, keepDrafts: false)
+            syncMutationGeneration &+= 1
             scheduleCoalescedPersist()
-            return
+            return false
         }
-        let existing = state.notes[page.path]
-        if pendingNotePaths().contains(page.path) {
+        guard matchesSyncMutationGeneration(expectedSyncMutationGeneration) else { return false }
+        let existing = state.notes[cleanPath]
+        if pendingNotePaths().contains(cleanPath) {
             if var preserved = existing {
                 if !page.name.isEmpty {
                     preserved.name = page.name
                 }
-                state.notes[page.path] = preserved
+                state.notes[cleanPath] = preserved
                 scheduleCoalescedPersist()
             }
-            return
+            return true
         }
-        let resolvedSyncRev: Int64
-        if let remoteSync = page.syncRev, remoteSync > 0 {
-            resolvedSyncRev = remoteSync
-        } else if let existingSync = existing?.syncRev, existingSync > 0 {
-            resolvedSyncRev = existingSync
-        } else if let parsed = Int64(page.rev), parsed > 0 {
-            resolvedSyncRev = parsed
-        } else {
-            resolvedSyncRev = 0
+        let incomingSyncRev = Self.incomingNoteSyncRev(for: page)
+        if let existing, existing.syncRev > 0, incomingSyncRev > 0, incomingSyncRev < existing.syncRev {
+            // Never downgrade syncRev or mark stale body loaded when delta pull already advanced.
+            return false
         }
-        state.notes[page.path] = CachedNote(
-            path: page.path,
+        let resolvedSyncRev = incomingSyncRev > 0 ? incomingSyncRev : (existing?.syncRev ?? 0)
+        state.notes[cleanPath] = CachedNote(
+            path: cleanPath,
             name: page.name,
             text: page.text,
             rev: page.rev,
@@ -107,6 +125,7 @@ extension OfflineWorkspaceStore {
             bodyLoaded: true
         )
         scheduleCoalescedPersist()
+        return true
     }
 
     public func cachedDocument(id: String) -> TonaDocument? {
@@ -114,23 +133,28 @@ extension OfflineWorkspaceStore {
         return state.documents.first(where: { $0.id == id && !$0.isDeleted && !$0.isLocalScope })
     }
 
+    @discardableResult
     public func cacheDocument(
         _ document: TonaDocument,
-        expectedStoreGeneration: UInt64? = nil
-    ) throws {
+        expectedStoreGeneration: UInt64? = nil,
+        expectedSyncMutationGeneration: UInt64? = nil
+    ) throws -> Bool {
         ensureLoaded()
-        guard matchesStoreGeneration(expectedStoreGeneration) else { return }
+        guard matchesStoreGeneration(expectedStoreGeneration) else { return false }
         if document.isLocalScope {
             state.documents.removeAll { $0.id == document.id }
+            syncMutationGeneration &+= 1
             scheduleCoalescedPersist()
-            return
+            return false
         }
+        guard matchesSyncMutationGeneration(expectedSyncMutationGeneration) else { return false }
         if let idx = state.documents.firstIndex(where: { $0.id == document.id }) {
             state.documents[idx] = document.preservingDetails(from: state.documents[idx])
         } else {
             state.documents.insert(document, at: 0)
         }
         scheduleCoalescedPersist()
+        return true
     }
 
     public func evictDocument(
@@ -140,6 +164,7 @@ extension OfflineWorkspaceStore {
         ensureLoaded()
         guard matchesStoreGeneration(expectedStoreGeneration) else { return }
         state.documents.removeAll { $0.id == id }
+        syncMutationGeneration &+= 1
         scheduleCoalescedPersist()
     }
 
@@ -152,7 +177,27 @@ extension OfflineWorkspaceStore {
         state.chats.removeAll { $0.id == id }
         state.chatDetails.removeValue(forKey: id)
         state.canvasWidgets.removeValue(forKey: id)
+        syncMutationGeneration &+= 1
         scheduleCoalescedPersist()
+    }
+
+    /// Evicts a chat fail-closed and returns the updated `syncMutationGeneration` only when
+    /// no concurrent sync mutation had already invalidated `expectedSyncMutationGeneration`.
+    @discardableResult
+    public func evictChatAdvancingGeneration(
+        id: String,
+        expectedStoreGeneration: UInt64? = nil,
+        expectedSyncMutationGeneration: UInt64? = nil
+    ) throws -> UInt64? {
+        ensureLoaded()
+        guard matchesStoreGeneration(expectedStoreGeneration) else { return nil }
+        let matchedBefore = matchesSyncMutationGeneration(expectedSyncMutationGeneration)
+        state.chats.removeAll { $0.id == id }
+        state.chatDetails.removeValue(forKey: id)
+        state.canvasWidgets.removeValue(forKey: id)
+        syncMutationGeneration &+= 1
+        scheduleCoalescedPersist()
+        return matchedBefore ? syncMutationGeneration : nil
     }
 
     public func evictNote(
@@ -161,9 +206,82 @@ extension OfflineWorkspaceStore {
     ) throws {
         ensureLoaded()
         guard matchesStoreGeneration(expectedStoreGeneration) else { return }
+        // Only the local-scope exclusion path calls this, so a draft of the now desktop-only note goes too.
+        evictNoteArtifacts(path: path, keepDrafts: false)
+        syncMutationGeneration &+= 1
+        scheduleCoalescedPersist()
+    }
+
+    /// Evicts a note the server reported as gone (403/404) unless the user's text still depends on it.
+    /// A queued save is pushed anyway (the server recreates a missing note) and a rejected save is a draft
+    /// the user can recover, so both keep the cached note. Returns true when the note was evicted.
+    @discardableResult
+    public func evictNoteUnlessUnsaved(path: String, expectedStoreGeneration: UInt64? = nil) -> Bool {
+        ensureLoaded()
+        let cleanPath = NotePage.stripLineFragment(path)
+        let hasQueued = state.outbox.contains { $0.kind == .noteSave && NotePage.stripLineFragment($0.entityID) == cleanPath }
+        let hasDraft = state.rejectedOps.contains { $0.kind == .noteSave && NotePage.stripLineFragment($0.entityID) == cleanPath }
+        guard !hasQueued, !hasDraft, matchesStoreGeneration(expectedStoreGeneration) else { return false }
+        evictNoteArtifacts(path: cleanPath, keepDrafts: true)
+        syncMutationGeneration &+= 1
+        scheduleCoalescedPersist()
+        return true
+    }
+
+    private static func incomingNoteSyncRev(for page: NotePage) -> Int64 {
+        if let remoteSync = page.syncRev, remoteSync > 0 {
+            return remoteSync
+        }
+        if let parsed = Int64(page.rev), parsed > 0 {
+            return parsed
+        }
+        return 0
+    }
+
+    private func replaceRemoteChatsSnapshot(_ chats: [ChatMeta], preservingChatIDs: Set<String> = []) {
+        let previousByID = Dictionary(state.chats.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        let verified = Self.deduplicateKeepingLatest(chats.filter { !$0.isDeleted && !$0.isLocalScope })
+        let verifiedIDs = Set(verified.map(\.id))
+        var staleIDs = Set<String>()
+        for chat in verified {
+            let metaChanged = previousByID[chat.id].map { $0.updated != chat.updated || $0.title != chat.title } ?? false
+            let detailChanged = state.chatDetails[chat.id].map { $0.updated != chat.updated || $0.title != chat.title } ?? false
+            if metaChanged || detailChanged {
+                staleIDs.insert(chat.id)
+            }
+        }
+        let preserved: [ChatMeta] = preservingChatIDs.isEmpty
+            ? []
+            : state.chats.filter {
+                !$0.isDeleted && !$0.isLocalScope
+                    && preservingChatIDs.contains($0.id)
+                    && !verifiedIDs.contains($0.id)
+            }
+        let visible = (verified + preserved).sorted { $0.updated > $1.updated }
+        let visibleIDs = Set(visible.map(\.id))
+        state.chats = visible
+        state.chatDetails = state.chatDetails.filter { visibleIDs.contains($0.key) && !staleIDs.contains($0.key) }
+        state.canvasWidgets = state.canvasWidgets.filter { visibleIDs.contains($0.key) && !staleIDs.contains($0.key) }
+    }
+
+    /// `keepDrafts` is true when the note is gone on the server: a rejected `note.save` draft is then the only copy
+    /// of the user's offline edit. It is false when the note became local-scope (desktop-only), whose text must
+    /// not stay on the phone.
+    internal func evictNoteArtifacts(path: String, keepDrafts: Bool) {
         let cleanPath = NotePage.stripLineFragment(path)
         state.notes.removeValue(forKey: cleanPath)
-        scheduleCoalescedPersist()
+        state.conflictNotices.removeAll {
+            NotePage.stripLineFragment($0.originalPath) == cleanPath
+                || NotePage.stripLineFragment($0.conflictCopyPath) == cleanPath
+        }
+        state.rejectedOps.removeAll {
+            $0.kind == .noteSave && NotePage.stripLineFragment($0.entityID) == cleanPath
+                && !(keepDrafts && $0.draftText != nil)
+        }
+    }
+
+    internal func scrubRejectedTodoOps(id: String) {
+        state.rejectedOps.removeAll { $0.kind != .noteSave && $0.draftText == nil && $0.entityID == id }
     }
 
     /// Filters search hits down to entities that remain cached and visible (non-deleted, non-local).
@@ -191,9 +309,18 @@ extension OfflineWorkspaceStore {
 
     private func replaceRemoteTodosSnapshot(_ incoming: [TodoItem]) {
         let pendingTodoIDs = Set(state.outbox.filter { $0.kind != .noteSave }.map(\.entityID))
-        let incomingSharedIDs = Set(incoming.filter { !$0.isLocalScope }.map(\.id))
-        state.todos = state.todos.filter { todo in
-            pendingTodoIDs.contains(todo.id) || incomingSharedIDs.contains(todo.id)
+        let incomingSharedIDs = Set(incoming.filter { !$0.isLocalScope && !$0.isDeleted }.map(\.id))
+        let kept = state.todos.filter { todo in
+            !todo.isLocalScope && (
+                pendingTodoIDs.contains(todo.id)
+                    || (!todo.isDeleted && incomingSharedIDs.contains(todo.id))
+            )
+        }
+        let keptIDs = Set(kept.map(\.id))
+        let removedIDs = state.todos.map(\.id).filter { !keptIDs.contains($0) }
+        state.todos = kept
+        for id in removedIDs {
+            scrubRejectedTodoOps(id: id)
         }
         mergeRemoteTodos(incoming)
         state.todos = SyncMerge.assignMissingSortKeys(state.todos)
@@ -203,15 +330,20 @@ extension OfflineWorkspaceStore {
         let pendingPaths = pendingNotePaths()
         let incomingSharedPaths = Set(
             incoming
-                .filter { !$0.isLocalScope && $0.deletedAt == nil }
+                .filter { !$0.isLocalScope && !$0.isDeleted }
                 .map(\.path)
         )
-        state.notes = state.notes.filter { path, _ in
-            pendingPaths.contains(path) || incomingSharedPaths.contains(path)
+        let removedPaths = state.notes.keys.filter { !pendingPaths.contains($0) && !incomingSharedPaths.contains($0) }
+        let localScopePaths = Set(incoming.filter(\.isLocalScope).map(\.path))
+        for path in removedPaths {
+            evictNoteArtifacts(path: path, keepDrafts: !localScopePaths.contains(path))
         }
         mergeRemoteNotes(incoming)
-        state.notes = state.notes.filter { path, note in
-            (!note.isLocalScope && note.deletedAt == nil) || pendingPaths.contains(path)
+        let droppedPaths = state.notes.compactMap { path, note -> String? in
+            ((!note.isLocalScope && !note.isDeleted) || pendingPaths.contains(path)) ? nil : path
+        }
+        for path in droppedPaths {
+            evictNoteArtifacts(path: path, keepDrafts: !localScopePaths.contains(path))
         }
     }
 
@@ -228,21 +360,38 @@ extension OfflineWorkspaceStore {
     }
 
     internal func mergeRemoteTodos(_ incoming: [TodoItem]) {
-        guard !incoming.isEmpty else { return }
         let pendingTodoIDs = Set(state.outbox.filter { $0.kind != .noteSave }.map(\.entityID))
-        var byID = Dictionary(state.todos.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        let pendingDeleteIDs = Set(state.outbox.filter { $0.kind == .todoDelete }.map(\.entityID))
+        let activeOrPending = state.todos.filter {
+            !$0.isLocalScope && (!$0.isDeleted || pendingTodoIDs.contains($0.id))
+        }
+        if incoming.isEmpty {
+            if activeOrPending.count != state.todos.count {
+                state.todos = SyncMerge.assignMissingSortKeys(activeOrPending)
+            }
+            return
+        }
+        var byID = Dictionary(activeOrPending.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         for remote in incoming {
-            if remote.isLocalScope {
+            let hasPending = pendingTodoIDs.contains(remote.id)
+            if remote.isLocalScope || (remote.isDeleted && !hasPending) {
                 byID.removeValue(forKey: remote.id)
+                scrubRejectedTodoOps(id: remote.id)
                 continue
             }
             if let local = byID[remote.id] {
-                byID[remote.id] = SyncMerge.mergeTodo(
+                let merged = SyncMerge.mergeTodo(
                     local: local,
                     remote: remote,
-                    hasPendingLocal: pendingTodoIDs.contains(remote.id)
+                    hasPendingLocal: hasPending
                 )
-            } else {
+                if merged.isDeleted && !hasPending {
+                    byID.removeValue(forKey: remote.id)
+                    scrubRejectedTodoOps(id: remote.id)
+                } else {
+                    byID[remote.id] = merged
+                }
+            } else if !remote.isDeleted && !pendingDeleteIDs.contains(remote.id) {
                 byID[remote.id] = remote
             }
         }
@@ -262,55 +411,65 @@ extension OfflineWorkspaceStore {
     }
 
     internal func mergeRemoteNotes(_ incoming: [CachedNote]) {
-        let pendingNotePaths = Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID))
+        let pendingPaths = Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID))
         for remote in incoming {
-            if remote.isLocalScope {
-                state.notes.removeValue(forKey: remote.path)
-                continue
+            mergeSingleRemoteNote(remote, pendingPaths: pendingPaths)
+        }
+    }
+
+    private func mergeSingleRemoteNote(_ remote: CachedNote, pendingPaths: Set<String>) {
+        if remote.isLocalScope {
+            evictNoteArtifacts(path: remote.path, keepDrafts: false)
+            return
+        }
+        let hasPending = pendingPaths.contains(remote.path)
+        if remote.isDeleted {
+            if !hasPending {
+                evictNoteArtifacts(path: remote.path, keepDrafts: true)
             }
-            let hasPending = pendingNotePaths.contains(remote.path)
-            if let existing = state.notes[remote.path], remote.text.isEmpty && !remote.bodyLoaded {
-                var merged = existing
-                if !existing.bodyLoaded && !hasPending {
-                    if remote.syncRev > 0 {
-                        merged.syncRev = max(existing.syncRev, remote.syncRev)
-                    }
-                    if !remote.contentRev.isEmpty {
-                        merged.contentRev = remote.contentRev
-                    }
-                } else if !hasPending && remote.syncRev > existing.syncRev {
-                    // Server advanced past cached body (or cached body has unknown syncRev 0);
-                    // clear cached text so stale content cannot overwrite newer server edits.
-                    merged.text = ""
-                    merged.syncRev = remote.syncRev
-                    merged.contentRev = remote.contentRev
-                    merged.bodyLoaded = false
-                }
-                if !remote.name.isEmpty {
-                    merged.name = remote.name
-                }
-                merged.updatedAt = remote.updatedAt
-                merged.updatedLabel = remote.updatedLabel ?? existing.updatedLabel
-                merged.snippet = remote.snippet ?? existing.snippet
-                if !hasPending {
-                    merged.deletedAt = remote.deletedAt
-                }
-                state.notes[remote.path] = merged
-            } else if let existing = state.notes[remote.path], hasPending {
-                var merged = existing
-                if !remote.name.isEmpty {
-                    merged.name = remote.name
-                }
-                merged.updatedLabel = remote.updatedLabel ?? existing.updatedLabel
-                merged.snippet = remote.snippet ?? existing.snippet
-                state.notes[remote.path] = merged
-            } else {
-                var next = remote
-                if next.syncRev == 0, let existingSync = state.notes[remote.path]?.syncRev, existingSync > 0 {
-                    next.syncRev = existingSync
-                }
-                state.notes[remote.path] = next
+            return
+        }
+        if let existing = state.notes[remote.path], remote.text.isEmpty && !remote.bodyLoaded {
+            state.notes[remote.path] = mergeNoteMetadata(existing: existing, remote: remote, hasPending: hasPending)
+            return
+        }
+        if let existing = state.notes[remote.path], hasPending {
+            var merged = existing
+            if !remote.name.isEmpty { merged.name = remote.name }
+            merged.updatedLabel = remote.updatedLabel ?? existing.updatedLabel
+            merged.snippet = remote.snippet ?? existing.snippet
+            state.notes[remote.path] = merged
+            return
+        }
+        var next = remote
+        if let existingSync = state.notes[remote.path]?.syncRev, existingSync > 0 {
+            if next.syncRev > 0 && next.syncRev < existingSync {
+                return
+            }
+            if next.syncRev == 0 {
+                next.syncRev = existingSync
             }
         }
+        state.notes[remote.path] = next
+    }
+
+    private func mergeNoteMetadata(existing: CachedNote, remote: CachedNote, hasPending: Bool) -> CachedNote {
+        var merged = existing
+        if !existing.bodyLoaded && !hasPending {
+            if remote.syncRev > 0 { merged.syncRev = max(existing.syncRev, remote.syncRev) }
+            if !remote.contentRev.isEmpty { merged.contentRev = remote.contentRev }
+        } else if !hasPending && remote.syncRev > existing.syncRev {
+            // Server advanced past cached body (or cached body has unknown syncRev 0);
+            // clear cached text so stale content cannot overwrite newer server edits.
+            merged.text = ""
+            merged.syncRev = remote.syncRev
+            merged.contentRev = remote.contentRev
+            merged.bodyLoaded = false
+        }
+        if !remote.name.isEmpty { merged.name = remote.name }
+        merged.updatedAt = remote.updatedAt
+        merged.updatedLabel = remote.updatedLabel ?? existing.updatedLabel
+        merged.snippet = remote.snippet ?? existing.snippet
+        return merged
     }
 }

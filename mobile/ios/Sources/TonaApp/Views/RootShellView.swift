@@ -67,6 +67,23 @@ public struct RootShellView: View {
                 ]))
             }
         }
+        .alert(
+            appState.t("pairing.pendingLossTitle"),
+            isPresented: Binding(
+                get: { scenePhase == .active && !appState.lockManager.isLocked && appState.pendingLossPairing != nil },
+                set: { if !$0 { appState.cancelPendingLossPairing() } }
+            ),
+            presenting: appState.pendingLossPairing
+        ) { staged in
+            Button(appState.t("common.cancel"), role: .cancel) {
+                appState.cancelPendingLossPairing()
+            }
+            Button(appState.t("pairing.pendingLossAction"), role: .destructive) {
+                Task { await appState.confirmPendingLossPairing(staged) }
+            }
+        } message: { staged in
+            Text(appState.pendingLossMessage(staged))
+        }
     }
 
     private func unlockedShell(palette: TonaPalette) -> some View {
@@ -165,7 +182,10 @@ public struct RootShellView: View {
                                 appState.openChat(id: chat.id)
                             } label: {
                                 let isCurrent = appState.selectedTab == .chat && chatVM.activeChat?.id == chat.id
-                                Text(chat.title)
+                                let displayTitle = chat.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    ? appState.t("chat.newChat")
+                                    : chat.title
+                                Text(displayTitle)
                                     .lineLimit(1)
                                     .font(TonaFont.subheadline(weight: isCurrent ? .semibold : .regular))
                                     .foregroundStyle(isCurrent ? palette.accent : palette.inkBody)

@@ -67,6 +67,8 @@ import dev.tona.mobile.data.TodoViewFilter
 import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.data.TonaUiState
 import dev.tona.mobile.data.WorkspaceCoordinator
+import dev.tona.mobile.sync.SyncMutations
+import dev.tona.mobile.sync.TodoLimits
 import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.components.TonaSegmentedControl
 import dev.tona.mobile.ui.theme.TonaTheme
@@ -159,7 +161,7 @@ private fun TodosFilterAndQuickAdd(
                 }
                 BasicTextField(
                     value = quickAddText,
-                    onValueChange = { quickAddText = it },
+                    onValueChange = { quickAddText = TodoLimits.capInput(it, SyncMutations.MAX_TODO_TITLE) },
                     singleLine = true,
                     textStyle = TextStyle(color = colors.ink, fontSize = 15.sp),
                     cursorBrush = SolidColor(colors.accent),

@@ -30,6 +30,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -253,9 +254,9 @@ class Audit1247HardeningTest {
             assertTrue("Second upload should begin after first finishes", secondUploadEntered.await(5, TimeUnit.SECONDS))
             job.cancel()
             allowSecondUploadToFinish.countDown()
-            job.join()
+            withTimeout(5_000L) { job.join() }
 
-            assertTrue("In-flight upload should cancel cleanly", cancelled.await())
+            assertTrue("In-flight upload should cancel cleanly", withTimeout(5_000L) { cancelled.await() })
             assertEquals(listOf("b.pdf", "c.pdf"), activity.spooledItemsForTest.map { it.filename })
             assertFalse(activity.isCompletedForTest)
 

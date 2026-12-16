@@ -33,6 +33,7 @@ import dev.tona.mobile.data.TonaClient
 import dev.tona.mobile.sync.OfflineWorkspaceStore
 import dev.tona.mobile.sync.StaticConnectivityObserver
 import dev.tona.mobile.sync.SyncEngine
+import dev.tona.mobile.testutil.runOffMain
 import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.notes.NoteDetailScreen
 import dev.tona.mobile.ui.theme.TonaAppTheme
@@ -239,7 +240,7 @@ class Audit965HardeningTest {
             rev = "r1",
             versions = listOf(NoteVersion(id = "current", label = "Current", body = "Initial body", loaded = true)),
         )
-        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+        runOffMain {
             syncEngine.seedWorkspace(emptyList(), listOf(note), emptyList(), emptyList())
         }
         vm.openNote(note.id)
@@ -281,7 +282,7 @@ class Audit965HardeningTest {
             bucket = "today",
             listName = "General",
         )
-        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+        runOffMain {
             syncEngine.seedWorkspace(listOf(todo), emptyList(), emptyList(), emptyList())
         }
         waitForCondition { vm.state.value.todos.any { it.id == todo.id } }
@@ -338,9 +339,10 @@ class Audit965HardeningTest {
         override val lifecycle: Lifecycle get() = registry
     }
 
-    private fun waitForCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
+    private fun waitForCondition(timeoutMs: Long = 30_000L, predicate: () -> Boolean) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
-        while (!predicate() && System.nanoTime() < deadline) {
+        while (!predicate()) {
+            if (System.nanoTime() > deadline) error("Condition not satisfied within $timeoutMs ms")
             ShadowLooper.idleMainLooper()
             Thread.sleep(10L)
         }

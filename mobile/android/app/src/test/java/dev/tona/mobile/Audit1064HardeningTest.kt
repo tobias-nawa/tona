@@ -192,7 +192,7 @@ class Audit1064HardeningTest {
             withTimeout(5_000L) { authStarted.await() }
             client.detach()
             val caught = withTimeout(3_000L) { outcome.await() }
-            job.join()
+            withTimeout(5_000L) { job.join() }
             assertTrue("Expected CancellationException after detach, got $caught", caught is CancellationException)
             assertFalse("Detached client must not fire onSessionRefreshed", refreshedFired.get())
             assertFalse("Detached client must not fire onAuthRevoked", revokedFired.get())
@@ -270,7 +270,7 @@ class Audit1064HardeningTest {
             }
             withTimeout(5_000L) { pairedDone.await() }
             releaseServerA.countDown()
-            inFlightJob.join()
+            withTimeout(5_000L) { inFlightJob.join() }
 
             assertTrue("In-flight Server A session job must be cancelled on switch", inFlightJob.isCancelled)
             assertTrue("Outgoing Server A client must be detached", clientA.isDetached())
