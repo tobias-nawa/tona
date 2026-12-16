@@ -235,6 +235,9 @@ func FuzzCreateThenVerify(f *testing.F) {
 		_ = os.MkdirAll(filepath.Join(dir, "ws"), 0o700)
 		out := t.TempDir()
 		res, err := Create(CreateOptions{DataDir: filepath.Join(dir, "ws"), OutPath: out})
+		if errors.Is(err, ErrEmptyArchive) {
+			return // every file name was unrestorable; refusing is the contract
+		}
 		if err != nil {
 			t.Fatalf("Create: %v", err)
 		}
