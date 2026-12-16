@@ -400,6 +400,13 @@ interface SyncTransport {
 
     suspend fun uploadDocumentFile(filename: String, file: File): DocumentItem? =
         uploadDocument(filename, file.readBytes())
+
+    /** Upload that carries a stable `Idempotency-Key` so a retry after a lost response returns the same document. */
+    suspend fun uploadDocumentKeyed(filename: String, bytes: ByteArray, idempotencyKey: String): DocumentItem? =
+        uploadDocument(filename, bytes)
+
+    suspend fun uploadDocumentFileKeyed(filename: String, file: File, idempotencyKey: String): DocumentItem? =
+        uploadDocumentFile(filename, file)
 }
 
 internal fun buildSyncStatus(

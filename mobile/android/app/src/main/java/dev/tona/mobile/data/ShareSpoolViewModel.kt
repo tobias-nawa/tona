@@ -25,6 +25,10 @@ internal class ShareSpoolViewModel : ViewModel() {
     var items: List<PendingShareItem> = emptyList()
         private set
 
+    @Volatile
+    var skipped: ShareSkipSummary = ShareSkipSummary.NONE
+        private set
+
     private val itemsLock = Any()
     private val trackedFiles: MutableList<File> = Collections.synchronizedList(mutableListOf())
 
@@ -37,9 +41,10 @@ internal class ShareSpoolViewModel : ViewModel() {
         runCatching { file.delete() }
     }
 
-    fun setExtractedItems(result: List<PendingShareItem>) {
+    fun setExtractedItems(result: List<PendingShareItem>, skippedItems: ShareSkipSummary = ShareSkipSummary.NONE) {
         synchronized(itemsLock) {
             items = result
+            skipped = skippedItems
             extracted = true
             completed = false
         }

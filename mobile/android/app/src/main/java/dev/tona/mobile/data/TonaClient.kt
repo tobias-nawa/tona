@@ -9,6 +9,7 @@ import dev.tona.mobile.sync.SyncDeltaResponse
 import dev.tona.mobile.sync.SyncOperation
 import dev.tona.mobile.sync.SyncPushResponse
 import dev.tona.mobile.sync.SyncTransport
+import dev.tona.mobile.sync.UuidV7
 import dev.tona.mobile.sync.SyncWireMappers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,7 @@ class TonaClient(
     deviceId: String? = null,
     private val onSessionRefreshed: ((PairingAuthResult) -> Unit)? = null,
     private val onAuthRevoked: (() -> Unit)? = null,
+    uploadReadTimeoutMs: Long = UPLOAD_READ_TIMEOUT_MS,
 ) : SyncTransport {
     private val cleanBase = baseUrl.trimEnd('/')
     private val baseHttpUrl: HttpUrl = cleanBase.toHttpUrl()
@@ -68,6 +70,7 @@ class TonaClient(
     // Refuse HTTP redirects and register the cleartext guard on both app and network layers (TONA-2026-12-A2-005).
     private val client = buildHardenedHttpClient(lanGuard)
     private val streamClient = client.newBuilder().readTimeout(0, TimeUnit.SECONDS).build()
+    private val uploadClient = buildUploadHttpClient(client, uploadReadTimeoutMs) // shares client's dispatcher
     private val signOutClient = buildSignOutHttpClient(client, SIGN_OUT_TIMEOUT_MS)
 
     fun currentCookie(): String = auth.cookieHeader
@@ -265,16 +268,18 @@ class TonaClient(
         TonaJsonMappers.parseDocumentObject(docObj)
     }
 
-    override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem? =
-        uploadDocumentBody(filename, bytes.toRequestBody(octetMedia))
+    override suspend fun uploadDocument(filename: String, bytes: ByteArray) = uploadDocumentKeyed(filename, bytes, UuidV7.generate())
+    override suspend fun uploadDocumentFile(filename: String, file: File) = uploadDocumentFileKeyed(filename, file, UuidV7.generate())
+    override suspend fun uploadDocumentKeyed(filename: String, bytes: ByteArray, idempotencyKey: String) =
+        uploadDocumentBody(filename, bytes.toRequestBody(octetMedia), idempotencyKey)
+    override suspend fun uploadDocumentFileKeyed(filename: String, file: File, idempotencyKey: String) =
+        uploadDocumentBody(filename, file.asRequestBody(octetMedia), idempotencyKey)
 
-    override suspend fun uploadDocumentFile(filename: String, file: File): DocumentItem? =
-        uploadDocumentBody(filename, file.asRequestBody(octetMedia))
-
-    private suspend fun uploadDocumentBody(filename: String, body: RequestBody): DocumentItem? =
+    private suspend fun uploadDocumentBody(filename: String, body: RequestBody, idempotencyKey: String): DocumentItem? =
         withContext(Dispatchers.IO) {
-            withAutoReauth(buildRequest = {
+            withAutoReauth(httpClient = uploadClient, buildRequest = {
                 requestBuilder(apiUrl("api", "documents", query = mapOf("name" to filename)), mutating = true)
+                    .header(IDEMPOTENCY_KEY_HEADER, idempotencyKey)
                     .post(body)
                     .build()
             }) { resp ->
@@ -341,7 +346,7 @@ class TonaClient(
         for (url in endpoints) {
             currentCoroutineContext().ensureActive()
             try {
-                val text = withAutoReauth(buildRequest = { requestBuilder(url, mutating = true).post(body).build() }) { resp ->
+                val text = withAutoReauth(httpClient = uploadClient, buildRequest = { requestBuilder(url, mutating = true).post(body).build() }) { resp ->
                     if (resp.code == 404) {
                         null
                     } else {

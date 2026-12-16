@@ -222,6 +222,9 @@
     <string name="share_loading_items">Geteilte Dateien werden vorbereitet…</string>
     <string name="share_no_supported_files">Keine unterstützten Dateien konnten gelesen werden.</string>
     <string name="share_pair_first">Öffne tona zuerst, um dich mit deinem lokalen Host zu koppeln.</string>
+    <string name="share_skipped_count_cap">%1$d Dateien übersprungen: Ein Teilen-Vorgang kann höchstens %2$d Dateien enthalten.</string>
+    <string name="share_skipped_size_cap">%1$d Dateien übersprungen: zu groß für den Upload aus dem Teilen-Menü.</string>
+    <string name="share_skipped_unreadable">%1$d Dateien übersprungen: konnten nicht gelesen werden.</string>
     <string name="share_upload_failed">Upload fehlgeschlagen.</string>
 
     <string name="back">Zurück</string>

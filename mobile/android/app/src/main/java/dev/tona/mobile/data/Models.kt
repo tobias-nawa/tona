@@ -4,6 +4,7 @@
 package dev.tona.mobile.data
 
 import androidx.compose.runtime.Immutable
+import dev.tona.mobile.sync.UuidV7
 import java.io.File
 import java.util.Locale
 
@@ -271,4 +272,6 @@ data class PendingShareItem(
     val sizeBytes: Long,
     val spooledFile: File,
     val suggestedFolder: String = "Inbox",
+    /** Generated once per shared item; reused by the direct upload and the offline queue so retries dedupe. */
+    val idempotencyKey: String = UuidV7.generate(),
 )
