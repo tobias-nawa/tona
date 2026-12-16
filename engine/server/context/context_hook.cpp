@@ -312,6 +312,9 @@ context::TokenCounter ContextHook::counter_of(const ModelSlot& slot) {
     return [tok](const std::string& text) { return tok->encode(text, Tokenizer::Special::none).size(); };
 }
 
+// The OpenAI route's "no limit" value must stay the one the compactor ignores
+static_assert(kMaxTokensUnset == context::kMaxTokensUnset);
+
 void ContextHook::rewrite(const ModelSlot& slot, Request& q, const context::SessionScope& scope) {
     if (!set_.enabled() || q.warm) return;
     const auto count = counter_of(slot);

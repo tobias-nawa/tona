@@ -51,11 +51,14 @@ target_link_libraries(tona_chat_lib PUBLIC tona_vision tona_audio tona_watermark
 add_executable(test_chat ${CMAKE_CURRENT_LIST_DIR}/tests/test_chat.cpp)
 target_link_libraries(test_chat PRIVATE tona_chat_lib)
 add_test(NAME chat COMMAND test_chat)
+add_executable(test_chat_no_tools ${CMAKE_CURRENT_LIST_DIR}/tests/families/test_chat_no_tools.cpp)
+target_link_libraries(test_chat_no_tools PRIVATE tona_chat_lib)
+add_test(NAME chat_no_tools COMMAND test_chat_no_tools)
 add_executable(test_suffix_index ${CMAKE_CURRENT_LIST_DIR}/tests/test_suffix_index.cpp
     ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp)
 target_include_directories(test_suffix_index PRIVATE ${PROJECT_SOURCE_DIR})
 add_test(NAME suffix_index COMMAND test_suffix_index)
-set_tests_properties(chat suffix_index PROPERTIES LABELS unit)
+set_tests_properties(chat chat_no_tools suffix_index PROPERTIES LABELS unit)
 tona_unit_test(preempt
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_preempt.cpp ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/idle_recal.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/prefill_interleave.cpp
                ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp

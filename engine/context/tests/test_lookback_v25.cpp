@@ -96,6 +96,13 @@ void test_thinking_effort_output_reserve() {
     CHECK(reserved_output_budget(true, 3000, "low", 8192, 16384) == 3000);
     CHECK(reserved_output_budget(false, -1, "high", 8192, 16384) == 4096);
     CHECK(reserved_output_budget(true, -1, "high", 4096, 0) == 0);
+    // No max_tokens (OpenAI route sends kMaxTokensUnset) must not halve the window when thinking is off, and with
+    // thinking only the effort-based need counts
+    CHECK(reserved_output_budget(false, -1, "off", kMaxTokensUnset, 16384) == 0);
+    CHECK(reserved_output_budget(false, -1, "off", kMaxTokensUnset, 16384) ==
+          reserved_output_budget(false, -1, "off", 0, 16384));
+    CHECK(reserved_output_budget(true, -1, "high", kMaxTokensUnset, 16384) ==
+          reserved_output_budget(true, -1, "high", 0, 16384));
 
     // Switching Thinking Effort from Off -> High compacts proactively before the thought block gets truncated.
     const auto msgs = build_long_history(8, 1200);

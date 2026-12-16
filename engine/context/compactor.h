@@ -4,6 +4,8 @@
 // append-only recalled block for returning topics, and recency-protected verbatim tail with unsplit tool pairs.
 #pragma once
 
+#include <limits>
+
 #include "context/rank.h"
 #include "context/session.h"
 
@@ -32,6 +34,9 @@ struct CompactParams {
 size_t effective_ctx(const CompactParams& p);
 
 // Continuous Rule 9 formula for output/thinking headroom from active request parameters (clamped <= 0.5 * n_ctx).
+// max_tokens value that means "no limit given" (the OpenAI route fills it in); it reserves nothing, because the
+// server caps the answer to the free space anyway
+inline constexpr int kMaxTokensUnset = std::numeric_limits<int>::max();
 size_t reserved_output_budget(bool thinking, int think_budget, std::string_view effort, int max_tokens, size_t n_ctx);
 
 struct Compacted {

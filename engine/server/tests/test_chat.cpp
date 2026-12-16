@@ -16,6 +16,9 @@ using tona::server::OutputParser;
 static const tona::server::ChatFormat& fmt() { return tona::server::chat_format(tona::ChatFamily::Qwen3Coder); }
 static auto make_parser(bool thinking, const json& tools) { return fmt().make_parser(thinking, tools); }
 
+// A call reaches the client only when the request offered tools
+static json offered_tools() { return json::parse(R"([{"type": "function", "function": {"name": "f"}}])"); }
+
 static int g_fail = 0;
 
 struct Result {
@@ -80,7 +83,7 @@ static void test_thinking_and_call() {
         "a < b and <tool at the end\n<tool_call>\n<function=f>\n</function>\n</tool_call>\n"
         "<tool_call>\n<function=g>\n<parameter=x>\nmore\nlines\n</parameter>\n</function>\n</tool_call>";
     for (size_t step : {1, 5, 1000}) {
-        const Result r = run(out2, false, json::array(), step);
+        const Result r = run(out2, false, offered_tools(), step);
         expect("text 2", r.text == "a < b and <tool at the end");
         expect("two calls", r.calls.size() == 2 && r.calls[0].name == "f" && r.calls[1].name == "g" &&
                                 r.calls[1].args["x"] == "more\nlines");
@@ -133,21 +136,21 @@ static void test_truncated() {
         const std::string cut =
             "x\n<tool_call>\n<function=write>\n<parameter=path>\na.txt\n</parameter>\n"
             "<parameter=content>\nfirst half";
-        const json no_tools = json::array();  // the parser keeps a reference: it must outlive the parser
-        const auto parser = make_parser(false, no_tools);
+        const json tools = offered_tools();  // the parser keeps a reference: it must outlive the parser
+        const auto parser = make_parser(false, tools);
         OutputParser& p = *parser;
         size_t calls = 0;
         for (size_t i = 0; i < cut.size(); i += step) calls += count_calls(p.feed(cut.substr(i, step)));
         calls += count_calls(p.finish());
         expect("truncated call dropped", calls == 0 && p.truncated());
-        const Result r =
-            run("<tool_call>\n<function=f>\n<parameter=a>\n1\n</parameter>\n</function>\n", false, json::array(), step);
+        const Result r = run("<tool_call>\n<function=f>\n<parameter=a>\n1\n</parameter>\n</function>\n", false,
+                             offered_tools(), step);
         expect("complete call without </tool_call>", r.calls.size() == 1 && r.calls[0].args["a"] == "1");
         const Result r2 = run("<tool_call>\n<function=f>\n<parameter=a>\n1\n</parameter>\n<parameter=b>\nhal", false,
-                              json::array(), step);
+                              offered_tools(), step);
         expect("call without </function> dropped", r2.calls.empty());
     }
-    const Result r3 = run("half done </thi", true, json::array(), 1);
+    const Result r3 = run("half done </thi", true, offered_tools(), 1);
     expect("interrupted thinking", r3.thinking == "half done </thi" && r3.text.empty());
 }
 
@@ -279,8 +282,8 @@ static void test_nemotron_render() {
         threw = true;
     }
     expect("nemotron unknown effort", threw);
-    const json no_tools = json::array();  // the parser keeps a reference: it must outlive the parser
-    const auto p = n.make_parser(true, no_tools);
+    const json tools = offered_tools();  // the parser keeps a reference: it must outlive the parser
+    const auto p = n.make_parser(true, tools);
     auto ev =
         p->feed("think</think>\n<tool_call>\n<function=f>\n<parameter=a>\n1\n</parameter>\n</function>\n</tool_call>");
     expect("nemotron parser",

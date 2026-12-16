@@ -41,6 +41,8 @@ private:
     bool truncated_ = false;
     std::string buf_;
     json tools_;  // owned: callers pass temporaries
+    bool tools_offered_;
+    std::string section_tag() const;
     void flush_text(std::vector<Event>& ev, bool all);
     ToolCall parse_call(const std::string& body) const;
 };

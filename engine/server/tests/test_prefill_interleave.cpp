@@ -81,6 +81,8 @@ std::string collect_job(Job& j) {
     return out;
 }
 
+#include "server/tests/scheduler/prefill_priority_case.h"
+
 std::string run_solo(Harness& h, const std::vector<int32_t>& prompt, int max_tok) {
     PreemptBackend be(1, VOCAB, 4096, false);
     be.chunk = 64;
@@ -468,6 +470,7 @@ int main() {
         test_two_and_four_concurrent_agents_ttft(h);
         test_active_decoder_plus_arriving_prefillers(h);
         test_deterministic_bit_exact_equivalence(h);
+        test_free_slot_goes_to_best_priority(h);
         test_cancel_mid_interleaved_prefill_cleanup(h);
         test_stash_rotation_when_agents_exceed_slots(h);
         test_cache_hit_checkpoints_errors_and_shutdown(h);
