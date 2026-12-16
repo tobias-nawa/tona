@@ -88,6 +88,15 @@ func applyBindPlan(plan *netPlan, o options, scheme string, detectIPs func() []s
 	}
 	if ip.To4() == nil {
 		plan.listenNet = "tcp6"
+		if ip.IsUnspecified() {
+			// "tcp6" sets IPV6_V6ONLY, which would make every IPv4 URL, the QR link and the mDNS A records
+			// unreachable. "tcp" on [::] is dual stack.
+			plan.listenNet = "tcp"
+			plan.allowedHosts = appendUniqueHost(plan.allowedHosts, "::1")
+			for _, h := range detectLANIPv6() {
+				plan.allowedHosts = appendUniqueHost(plan.allowedHosts, h)
+			}
+		}
 	}
 	plan.listenAddr = net.JoinHostPort(ip.String(), o.port)
 	if ip.IsUnspecified() {

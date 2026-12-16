@@ -23,6 +23,7 @@ type Server struct {
 	conn      *net.UDPConn
 	mcastAddr *net.UDPAddr
 	ifaceIPs  []net.IP
+	subnets   []*net.IPNet
 
 	writeMu   sync.Mutex
 	closeOnce sync.Once
@@ -144,6 +145,7 @@ func startWithConnAndIfaces(resp *Responder, conn *net.UDPConn, mcastAddr *net.U
 		conn:      conn,
 		mcastAddr: mcastAddr,
 		ifaceIPs:  ifaceIPs,
+		subnets:   joinedSubnets(ifaceIPs),
 		closedCh:  make(chan struct{}),
 	}
 	s.sendAnnounce()
@@ -197,6 +199,9 @@ func (s *Server) serveLoop() {
 				}
 				return
 			}
+		}
+		if src != nil && !sourceOnLink(src.IP, s.subnets) {
+			continue
 		}
 		srcPort := MulticastPort
 		if src != nil {

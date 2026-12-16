@@ -155,7 +155,7 @@ func TestResolveNetPlanHostLocalURL(t *testing.T) {
 		},
 		{
 			name: "wildcard-ipv6", opts: options{port: "8667", host: "::"},
-			wantNet: "tcp6", wantAddr: "[::]:8667", wantLocalURL: "http://127.0.0.1:8667", wantBaseURL: "http://192.168.1.50:8667",
+			wantNet: "tcp", wantAddr: "[::]:8667", wantLocalURL: "http://127.0.0.1:8667", wantBaseURL: "http://192.168.1.50:8667",
 			wantLAN: true,
 		},
 	}
