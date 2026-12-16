@@ -34,8 +34,9 @@ struct Env {
     std::string root;         // release install root
     std::string conf;         // tona.conf
     std::string models_dir;
-    std::string cache_dir;  // release prompt cache folder (empty: <root>/prompt-cache)
-    std::string state_dir;  // launch history and the client's own preferences
+    std::string cache_dir;     // release prompt cache folder (empty: <root>/prompt-cache)
+    std::string state_dir;     // launch history and the client's own preferences
+    std::string config_error;  // release: a saved setting that was refused (the default is used instead)
     int port = tona::kDefaultPort;
 
     // No service manager: the server is a background process of the user (macOS: through sh, Windows/no-systemd Linux:

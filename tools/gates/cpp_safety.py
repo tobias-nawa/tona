@@ -37,6 +37,8 @@ Rules:
     Reject simd_* and __shfl* collectives nested inside sub-warp lane guards (if or ternary with N < 32).
 11. Lossless server JSON bodies (engine/server/, non-test): reject strict .dump() (invalid UTF-8 throws).
 12. Owned chat parser state (engine/models/**/chat*, non-test): reject json/string reference members.
+13. Terminal text (engine/client/, non-test): reject streaming json_str()/jstr() results without sanitize_terminal_text.
+14. Per-slot recovery (engine/backends/, non-test): recover()/reset() must not loop over all slots without a reason.
 """
 
 import re
@@ -54,9 +56,8 @@ from common import (
 )
 from cpp_safety_gpu import check_gpu_safety, needs_gpu_safety
 from cpp_safety_json import check_json_safety
-from cpp_safety_lifetime import check_bare_dump, check_chat_reference_members
+from cpp_safety_late import check_late_rules
 from cpp_safety_parse import PARSE_PROC_PREFIX, check_parse_proc_sandbox, check_win_create_process_app
-from cpp_safety_slots import check_recover_all_slots
 
 SCAN_SUFFIXES = (".h", ".hpp", ".c", ".cc", ".cpp", ".cu", ".hip", ".mm", ".metal")
 SCAN_PREFIXES = ("engine/", "installer/")
@@ -445,16 +446,14 @@ def _check_win_ctrl_wait(rel: str, code: str, funcs: list[tuple[int, int]]) -> l
 
 
 def check_file(rel: str, source: str) -> list[str]:
-    """Check one C++/GPU source file against all ten safety invariants."""
+    """Check one C++/GPU source file against all safety invariants."""
     if not rel.startswith(SCAN_PREFIXES) or rel.startswith(EXCLUDED_PREFIXES) or _is_test_file(rel):
         return []
     code = strip_comments_and_strings(source)
     problems = _check_snap_fits(rel, code)
     problems.extend(_check_set_env_var(rel, code))
     problems.extend(check_json_safety(rel, code, _match_delim, _split_top_args))
-    problems.extend(check_bare_dump(rel, code))
-    problems.extend(check_chat_reference_members(rel, code))
-    problems.extend(check_recover_all_slots(rel, code, source))
+    problems.extend(check_late_rules(rel, code, source))
     problems.extend(check_win_create_process_app(rel, code, _match_delim, _split_top_args))
     need_gpu = needs_gpu_safety(rel, code)
     need_funcs = (

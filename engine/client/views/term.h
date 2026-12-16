@@ -46,6 +46,8 @@ std::string paint(const char* color, const std::string& text);
 // Strips C0 (< 0x20, 0x7F), C1 (0x80..0x9F and UTF-8 C2 80..C2 9F), and CSI/OSC/DCS/SOS/PM/APC escape sequences
 // from untrusted text before TUI SGR styling while preserving valid printable UTF-8 text.
 std::string sanitize_terminal_text(std::string_view text);
+// The same per line: newlines and tabs stay, for multi-line text such as a licence or a log
+std::string sanitize_terminal_lines(std::string_view text);
 // Visible width: escape sequences count zero, every UTF-8 character one column (all used here are narrow)
 int width(const std::string& s);
 // Cut to width w or pad with spaces

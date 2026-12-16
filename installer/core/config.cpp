@@ -245,4 +245,33 @@ bool save(const Settings& s, const std::string& repo) {
     return write_text_atomic(path, text);
 }
 
+namespace {
+
+std::filesystem::path weak_norm(const std::string& p) {
+    std::error_code ec;
+    std::filesystem::path n = std::filesystem::weakly_canonical(p, ec);
+    if (ec) n = std::filesystem::path(p).lexically_normal();
+    while (!n.has_filename() && n.has_parent_path() && n != n.root_path()) n = n.parent_path();
+    return n;
+}
+
+bool path_within(const std::filesystem::path& inner, const std::filesystem::path& outer) {
+    auto o = outer.begin();
+    auto i = inner.begin();
+    for (; o != outer.end(); ++o, ++i)
+        if (i == inner.end() || *i != *o) return false;
+    return true;
+}
+
+}  // namespace
+
+std::string models_dir_conflict(const std::string& root, const std::string& models_dir) {
+    if (root.empty() || models_dir.empty()) return {};
+    const std::filesystem::path r = weak_norm(root), m = weak_norm(models_dir);
+    if (path_within(r, m))
+        return "the models folder " + models_dir + " is the install folder " + root + " or contains it";
+    if (path_within(m, r / "app")) return "the models folder " + models_dir + " is inside the app data folder";
+    return {};
+}
+
 }  // namespace tona::install

@@ -1,0 +1,17 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
+"""Rules 11 to 14 of tools/gates/cpp_safety.py, run as one call so the main gate stays within the file limit."""
+
+from cpp_safety_lifetime import check_bare_dump, check_chat_reference_members
+from cpp_safety_slots import check_recover_all_slots
+from cpp_safety_terminal import check_unsanitized_terminal_json
+
+
+def check_late_rules(rel: str, code: str, source: str) -> list[str]:
+    """Problems of rules 11 to 14 for one file: `code` has comments stripped, `source` is the raw text."""
+    return [
+        *check_bare_dump(rel, code),
+        *check_chat_reference_members(rel, code),
+        *check_unsanitized_terminal_json(rel, code),
+        *check_recover_all_slots(rel, code, source),
+    ]

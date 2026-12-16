@@ -353,8 +353,10 @@ void test_uninstall_custom_models_dir() {
         const fs::path root = dir.path() / "root-custom";
         const fs::path ext_models = dir.path() / "external-models";
         fs::create_directories(root / "versions/0.0.1");
-        fs::create_directories(ext_models / "parakeet-ultra");
-        std::ofstream(ext_models / "parakeet-ultra/model.gguf") << "x";
+        const std::string id = tona::install::embedded_catalog().front().id;
+        fs::create_directories(ext_models / id);
+        std::ofstream(ext_models / id / "model.gguf") << "x";
+        std::ofstream(ext_models / id / "model.gguf.sha256ok") << "{}";
         Env env = Env::for_release(root.string());
         env.no_systemd = true;
         env.state_dir = (dir.path() / "state-custom").string();

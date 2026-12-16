@@ -56,3 +56,26 @@ def test_rule12_flags_reference_members_in_chat_classes(rel, member):
 )
 def test_rule12_allows_values_parameters_and_non_chat_files(rel, src):
     assert gate.check_file(rel, src) == []
+
+
+def test_rule13_flags_unsanitized_json_text_streamed_in_client():
+    src = 'void f() {\n    err << "x: "\n        << json_str(status, "error") << "\\n";\n}\n'
+    problems = gate.check_file("engine/client/agents/a.cpp", src)
+    assert len(problems) == 1
+    assert "a.cpp:3" in problems[0]
+    assert "sanitize_terminal_text" in problems[0]
+
+
+@pytest.mark.parametrize(
+    ("rel", "src"),
+    [
+        ("engine/client/a.cpp", 'void f() { err << top::sanitize_terminal_text(json_str(s, "error")); }\n'),
+        ("engine/client/a.cpp", 'void f() { if (json_str(s, "state") == "x") return; }\n'),
+        ("engine/client/a.cpp", 'void f() { auto e = json_str(s, "e"); err << e; }\n'),
+        ("engine/client/a.cpp", "void f() { err << 1; }\n"),
+        ("engine/client/tests/test_a.cpp", 'void f() { err << json_str(s, "e"); }\n'),
+        ("engine/server/a.cpp", 'void f() { err << json_str(s, "e"); }\n'),
+    ],
+)
+def test_rule13_allows_sanitized_comparisons_and_other_dirs(rel, src):
+    assert gate.check_file(rel, src) == []

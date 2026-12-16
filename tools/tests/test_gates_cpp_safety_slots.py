@@ -1,6 +1,6 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Tests for Rule 13 in tools/gates/cpp_safety_slots.py (through cpp_safety.check_file)."""
+"""Tests for Rule 14 in tools/gates/cpp_safety_slots.py (through cpp_safety.check_file)."""
 
 import cpp_safety as gate
 import pytest

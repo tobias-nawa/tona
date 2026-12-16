@@ -175,6 +175,21 @@ std::string sanitize_terminal_text(std::string_view text) {
     return out;
 }
 
+std::string sanitize_terminal_lines(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        const size_t nl = text.find('\n', pos);
+        const size_t end = nl == std::string_view::npos ? text.size() : nl;
+        out += sanitize_terminal_text(text.substr(pos, end - pos));
+        if (nl == std::string_view::npos) break;
+        out += '\n';
+        pos = nl + 1;
+    }
+    return out;
+}
+
 int width(const std::string& s) {
     int w = 0;
     for (size_t i = 0; i < s.size(); i++) {

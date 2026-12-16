@@ -9,8 +9,10 @@
 
 #include "client/agents/agent_server.h"
 #include "core/autostart.h"
+#include "core/catalog.h"
 #include "core/desktop/launcher.h"
 #include "core/hw.h"
+#include "core/licence.h"
 #include "core/module.h"
 #include "core/shell_path.h"
 #include "core/sys.h"
@@ -173,13 +175,32 @@ std::string check_custom_models_removable(const Env& env, const fs::path& root, 
     return {};
 }
 
+// A catalog folder is ours when it is a real directory (never a link out) that carries what model_fetch and the licence
+// step write: a verification mark or TONA-LICENCE.txt. Anything else under a shared models folder is not ours.
+bool owned_model_folder(const fs::path& dir) {
+    std::error_code ec;
+    if (fs::is_symlink(fs::symlink_status(dir, ec)) || ec || !fs::is_directory(dir, ec)) return false;
+    for (const fs::directory_entry& e : fs::directory_iterator(dir, ec)) {
+        const std::string name = e.path().filename().string();
+        if (name == install::kLicenceFile || name.ends_with(".sha256ok")) return true;
+    }
+    return false;
+}
+
+// Removes only <models_dir>/<catalog id> folders that carry Tona's marks (remove_all unlinks symlinks, it never follows
+// them), then the models folder itself if that left it empty.
 std::string remove_custom_models_dir(const Env& env, const fs::path& root, const fs::path& models_dir) {
     if (const std::string err = check_custom_models_removable(env, root, models_dir, true); !err.empty()) return err;
     if (models_dir.empty() || path_inside_root(models_dir, root)) return {};
     std::error_code ec;
     if (!fs::exists(models_dir, ec)) return {};
-    fs::remove_all(models_dir, ec);
-    if (ec) return models_dir.string() + ": " + ec.message();
+    for (const install::CatalogEntry& e : install::embedded_catalog()) {
+        const fs::path dir = install::model_dir(models_dir.string(), e);
+        if (!owned_model_folder(dir)) continue;
+        fs::remove_all(dir, ec);
+        if (ec) return dir.string() + ": " + ec.message();
+    }
+    fs::remove(models_dir, ec);  // only succeeds when empty; foreign files keep the folder
     return {};
 }
 
@@ -223,6 +244,11 @@ std::string remove_dir_preserving(const fs::path& dir, const std::vector<fs::pat
 std::string remove_installation(const fs::path& root, const fs::path& models_path, bool models,
                                 [[maybe_unused]] std::ostream& out) {
     std::vector<fs::path> preserve = {normalize_path(root / "app")};
+    if (!models_path.empty() && normalize_path(models_path) == normalize_path(root)) {
+        // Models sit directly in the install root: keep every catalog folder as a safety net
+        for (const install::CatalogEntry& e : install::embedded_catalog())
+            preserve.push_back(normalize_path(root / e.id));
+    }
     if (!models) {
         preserve.push_back(normalize_path(root / "models"));
         if (!models_path.empty() && path_inside_root(models_path, root) &&
@@ -271,10 +297,23 @@ void remove_desktop_and_path(const Env& env, const fs::path& root, std::ostream&
                                        [&](const std::string& l) { out << l << "\n"; });
 }
 
+// What `--models` removes: below the install root everything there, in a folder of the user only Tona's own model
+// folders
+std::string models_removal_text(const Env& env) {
+    if (path_inside_root(fs::path(env.models_dir), fs::path(env.root)))
+        return "models in " + env.models_dir + " will be removed.";
+    return "the model folders Tona downloaded into " + env.models_dir + " will be removed; other files there stay.";
+}
+
+bool ask_remove_models(const Env& env, bool yes, Io& io) {
+    std::error_code ec;
+    if (yes || !io.ask || !fs::exists(fs::path(env.models_dir), ec)) return false;
+    return io.ask("Also remove the models? " + models_removal_text(env));
+}
+
 int confirm_uninstall(const Env& env, bool yes, bool with_models, Io& io) {
     if (yes) return kExitOk;
-    const std::string tail =
-        with_models ? "App data stays; models in " + env.models_dir + " will be removed." : "App data and models stay.";
+    const std::string tail = with_models ? "App data stays; " + models_removal_text(env) : "App data and models stay.";
     const std::string question = "Stop the server and remove Tona (" + env.root +
                                  ", the service, the settings and the API key in " +
                                  fs::path(env.conf).parent_path().string() + ")? " + tail;
@@ -298,14 +337,12 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
     const bool yes = take_flag(args, "--yes"), with_models = take_flag(args, "--models");
     if (!args.empty()) return *io.err << "usage: tona uninstall [--yes] [--models]\n", kExitUsage;
     const fs::path root = env.root;
+    if (!env.config_error.empty()) *io.err << "tona: warning: " << env.config_error << "\n";
     if (!env.release) return *io.err << "tona: uninstall is for a release installation\n", kExitFailed;
     if (!looks_like_installation(root))
         return *io.err << "tona: " << env.root << " is not a Tona installation (no versions/ folder)\n", kExitFailed;
     if (const int c = confirm_uninstall(env, yes, with_models, io); c != kExitOk) return c == kExitUsage ? kExitOk : c;
-    bool models = with_models;
-    std::error_code ec;
-    if (!yes && !models && io.ask && fs::exists(fs::path(env.models_dir), ec))
-        models = io.ask("Also remove the models (" + env.models_dir + ")?");
+    const bool models = with_models || ask_remove_models(env, yes, io);
     const fs::path models_path(env.models_dir);
     if (const std::string err = check_custom_models_removable(env, root, models_path, models); !err.empty())
         return *io.err << "tona: " << err << "\n", kExitFailed;

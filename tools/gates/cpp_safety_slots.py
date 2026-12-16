@@ -1,6 +1,6 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Rule 13 for tools/gates/cpp_safety.py: backend recover()/reset() act on the active slot only.
+"""Rule 14 for tools/gates/cpp_safety.py: backend recover()/reset() act on the active slot only.
 
 The server recovers the slot whose pass failed and keeps the other slots' sequences (engine.cpp,
 prefill_interleave.cpp).
