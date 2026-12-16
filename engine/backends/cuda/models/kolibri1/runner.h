@@ -89,7 +89,8 @@ public:
         for (auto& row : graphs_)
             for (auto& g : row) g.reset();
         cuda_check(cudaDeviceSynchronize(), "kolibri recover sync");
-        for (auto& s : slots_) s.reset(stream_.get());
+        // Only the failed request's slot: the server keeps other slots' sequences alive across a recover.
+        slots_[cur_slot_].reset(stream_.get());
         stream_.sync();
     }
 

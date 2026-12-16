@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -86,6 +87,8 @@ public:
     std::atomic<int> vram_tick_calls{0};
     std::atomic<int> park_req_calls{0};
     std::atomic<int> last_recover_slot{-1};
+    std::mutex recover_mu;
+    std::vector<int> recover_slots;  // slot() at each recover(), in call order
 
     std::function<void(int)> on_use_slot;
     std::function<void()> on_forward_err;
@@ -117,6 +120,10 @@ public:
     void recover() override {
         recover_calls.fetch_add(1);
         last_recover_slot.store(slot());
+        {
+            const std::lock_guard<std::mutex> lk(recover_mu);
+            recover_slots.push_back(slot());
+        }
         if (on_recover) on_recover();
         PreemptBackend::reset();
     }
@@ -409,6 +416,47 @@ void test_interleaved_prefill_admit_recovery(Harness& h) {
     EXPECT(!collect_job(*follow).empty() && follow->error.empty() && follow->out_tokens == 4);
 }
 
+// Contract: a failed pass recovers only the slot that failed. Another slot's sequence must decode on unchanged.
+void test_recover_touches_only_failed_slot(Harness& h) {
+    const auto prompt_a = make_prompt(8, 3);
+    const auto prompt_b = make_prompt(8, 4);
+    constexpr int kTokens = 24;
+
+    std::string baseline;
+    {
+        FaultyBackend be(2, VOCAB);
+        Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+        Engine eng(gen, *h.tok);
+        auto j = make_job(prompt_a, kTokens);
+        eng.submit(j);
+        baseline = collect_job(*j);
+        EXPECT(!baseline.empty() && j->error.empty());
+    }
+
+    FaultyBackend be(2, VOCAB);
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    Engine eng(gen, *h.tok);
+    auto a = make_job(prompt_a, kTokens);
+    auto b = make_job(prompt_b, 4);
+    std::atomic<bool> b_sent{false};
+    std::atomic<int> failed_slot{-1};
+    be.on_forward = [&](int slot, int64_t pos) {
+        if (slot == 0 && pos >= 12 && !b_sent.exchange(true)) eng.submit(b);
+        // Only the second request can reach a slot other than 0 while A is decoding.
+        if (slot != 0 && failed_slot.load() < 0) {
+            failed_slot.store(slot);
+            throw std::runtime_error("injected pass failure on a second slot");
+        }
+    };
+    eng.submit(a);
+    const std::string out_a = collect_job(*a);
+    collect_job(*b);
+    EXPECT(b_sent.load() && failed_slot.load() > 0);
+    EXPECT(a->error.empty() && out_a == baseline);
+    const std::lock_guard<std::mutex> lk(be.recover_mu);
+    for (const int s : be.recover_slots) EXPECT(s == failed_slot.load());
+}
+
 }  // namespace
 
 int main() {
@@ -420,5 +468,6 @@ int main() {
         test_engine_idle_housekeeping_and_loop_survive_exceptions(h);
         test_interleaved_prefill_step_recovery(h);
         test_interleaved_prefill_admit_recovery(h);
+        test_recover_touches_only_failed_slot(h);
     });
 }
