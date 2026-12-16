@@ -60,6 +60,15 @@ func TestDerivedListNamesStayWithinInputLimit(t *testing.T) {
 	if _, err := st.Restore(noteTodo); err != nil {
 		t.Fatalf("restore of note todo with derived list: %v", err)
 	}
+	// Rows stored before the cap may still carry a long name; Restore must accept the echo.
+	if err := st.Delete(manual.ID); err != nil {
+		t.Fatal(err)
+	}
+	legacy := manual
+	legacy.ListName = long
+	if _, err := st.Restore(legacy); err != nil {
+		t.Fatalf("restore echoing an old long list name: %v", err)
+	}
 }
 
 func TestDocTodoListIsCapped(t *testing.T) {

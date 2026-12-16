@@ -5,6 +5,7 @@
 import { docsApi } from "./api.js";
 import { onLocaleChange, t } from "./i18n.js";
 import { el, focusCitedPage, formatFolderLabel, renderLineItems } from "./documents-meta.js";
+import { datePatch } from "./documents-dates.js";
 import { DocumentsVersions } from "./documents-versions.js";
 import { DocumentsViewer } from "./documents-viewer.js";
 import { syncScopeButton } from "./scope.js";
@@ -398,15 +399,15 @@ export class DocumentsDetail {
     const docId = this.doc.id;
     const tags = $("doc-f-tags").value.split(",").map((s) => s.trim()).filter(Boolean);
     try {
-      await docsApi.patch(docId, {
+      const patch = {
         title: $("doc-f-title").value,
         sender: $("doc-f-sender").value,
-        doc_date: $("doc-f-date").value,
         amount: $("doc-f-amount").value,
-        deadline: $("doc-f-deadline").value,
         tags,
         uncertain: [],
-      });
+      };
+      Object.assign(patch, datePatch(this.doc, { doc_date: $("doc-f-date").value, deadline: $("doc-f-deadline").value }));
+      await docsApi.patch(docId, patch);
       if (this.doc?.id === docId) this.editing = false;
       this.cb.onChanged({ msg: t("docs.toast_details_saved"), undoDocId: docId });
     } catch (err) {
