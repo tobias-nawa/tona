@@ -81,6 +81,10 @@ func handleRTFEscape(data []byte, i int, stack *[]rtfGroup, out *strings.Builder
 		return handleRTFSymbol(data, i, top, out)
 	}
 	word, param, hasParam, nextIdx := readRTFWord(data, i)
+	if word == "bin" && hasParam && param > 0 {
+		// \binN is followed by N raw bytes that can contain braces and backslashes.
+		return min(nextIdx+param, len(data))
+	}
 	if rtfSkipDest[word] {
 		top.skip = true
 		return nextIdx
