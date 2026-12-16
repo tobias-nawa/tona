@@ -196,9 +196,9 @@ void test_security_bounds(const fs::path& dir) {
         w.save(dir / "short_nested_arr.gguf");
         EXPECT(throws([&] { tona::Gguf((dir / "short_nested_arr.gguf").string()); }));
     }
-    // One byte on disk becomes a 40-byte value in RAM: 14M bytes of U8 claim 560 MB of metadata and are refused
-    // with the memory message, while a vocabulary-sized array loads
-    for (const uint64_t n : {uint64_t{300000}, uint64_t{14} << 20}) {
+    // One byte on disk becomes a GgufValue in RAM (40 bytes in libstdc++, 32 in libc++): one element past the 512 MiB
+    // budget is refused with the memory message, while a vocabulary-sized array loads
+    for (const uint64_t n : {uint64_t{300000}, (uint64_t{512} << 20) / sizeof(tona::GgufValue) + 1}) {
         Writer w;
         w.header(0, 1);
         w.str("a");
