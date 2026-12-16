@@ -7,13 +7,15 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 )
 
 func (s *api) scheduledRunRoutes(r RouteRegistrar) {
 	r.HandleDesktop("POST /api/scheduled/approval", s.resolveScheduleApproval)
 	r.HandleDesktop("GET /api/scheduled/{id}/runs", s.listScheduleRuns)
-	r.HandleDesktop("POST /api/scheduled/{id}/run", s.runScheduledJobNow)
+	// A run is a long model request: streaming registration clears the write deadline and makes a restore answer 409.
+	r.HandleDesktopStream("POST /api/scheduled/{id}/run", s.runScheduledJobNow)
 	r.HandleDesktop("POST /api/scheduled/{id}/runs/{run_id}/undo", s.undoScheduledRun)
 }
 
@@ -130,6 +132,8 @@ func (s *api) undoScheduledRun(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, schedule.ErrAlreadyUndone):
 			writeError(w, http.StatusConflict, "already_undone", "This run was already undone.")
+		case errors.Is(err, notes.ErrConflict):
+			writeError(w, http.StatusConflict, "changed_since_run", "Notes changed since this run, so it cannot be undone.")
 		case errors.Is(err, schedule.ErrNotUndoable):
 			writeError(w, http.StatusBadRequest, "not_undoable", "This run has no recorded changes to undo.")
 		default:

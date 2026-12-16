@@ -41,7 +41,7 @@ func (e *Executor) RunJob(ctx context.Context, job Job) (Job, RunRecord, error) 
 		return Job{}, RunRecord{}, ErrInvalid
 	}
 	started := time.Now().UTC()
-	allowed, used, err := e.Store.CanRunAgentJob(started)
+	release, allowed, used, err := e.Store.ReserveAgentRun(started)
 	if err != nil {
 		return Job{}, RunRecord{}, err
 	}
@@ -56,6 +56,7 @@ func (e *Executor) RunJob(ctx context.Context, job Job) (Job, RunRecord, error) 
 		j, rec, _ := e.Store.RecordRunHistory(job.ID, res)
 		return j, rec, ErrDailyCap
 	}
+	defer release()
 	if e.Engine == nil {
 		return Job{}, RunRecord{}, errors.New("schedule executor: engine client is not configured")
 	}
@@ -83,6 +84,7 @@ func (e *Executor) executeModelJob(ctx context.Context, job Job, started time.Ti
 	summary, status, resultRef := runCtx.loop(ctx)
 	finished := time.Now().UTC()
 	snapJSON := ""
+	runCtx.recordFinalTexts()
 	if len(runCtx.snap.Notes) > 0 {
 		if b, err := json.Marshal(runCtx.snap); err == nil {
 			snapJSON = string(b)
@@ -100,6 +102,7 @@ func (e *Executor) executeModelJob(ctx context.Context, job Job, started time.Ti
 		ResultRef:        resultRef,
 		TaskID:           taskID,
 		UndoSnapshotJSON: snapJSON,
+		Reserved:         true,
 	})
 }
 
@@ -378,16 +381,65 @@ func splitNotePath(p string) (parent, name string) {
 	return "", p
 }
 
+// recordFinalTexts stores what each touched page holds when the run ends, so a later snapshot undo can tell whether
+// the user changed the page since.
+func (r *jobRunState) recordFinalTexts() {
+	for i := range r.snap.Notes {
+		cur, err := r.exec.Notes.Page(r.snap.Notes[i].Path)
+		if err != nil {
+			r.snap.Notes[i].Gone = errors.Is(err, notes.ErrNotFound)
+			continue
+		}
+		text := cur.Text
+		r.snap.Notes[i].Final = &text
+	}
+}
+
 // UndoNoteChanges restores notes modified during a scheduled agent run back to their exact pre-run state (#292).
+// The journal undo refuses with notes.ErrConflict when anything was done after the run; that refusal is returned and
+// never replaced by the snapshot path. The snapshot path is only for runs the journal no longer knows, and it also
+// refuses when a page differs from what the run left.
 func UndoNoteChanges(store *notes.Store, snap UndoSnapshot) error {
 	if store == nil {
 		return nil
 	}
 	if snap.TaskID != "" {
-		if n, err := store.UndoTask(snap.TaskID); err == nil && n > 0 {
+		n, err := store.UndoTask(snap.TaskID)
+		if err == nil && n > 0 {
 			return nil
 		}
+		if err != nil && !errors.Is(err, notes.ErrNotFound) {
+			return err
+		}
 	}
+	if err := checkSnapshotUnchanged(store, snap); err != nil {
+		return err
+	}
+	return restoreSnapshot(store, snap)
+}
+
+// checkSnapshotUnchanged verifies every page still holds what the run left before any page is touched.
+func checkSnapshotUnchanged(store *notes.Store, snap UndoSnapshot) error {
+	for _, ch := range snap.Notes {
+		if ch.Final == nil && !ch.Gone {
+			continue // snapshot from before final texts were recorded
+		}
+		cur, err := store.Page(ch.Path)
+		switch {
+		case errors.Is(err, notes.ErrNotFound):
+			if !ch.Gone {
+				return notes.ErrConflict
+			}
+		case err != nil:
+			return err
+		case ch.Gone || cur.Text != *ch.Final:
+			return notes.ErrConflict
+		}
+	}
+	return nil
+}
+
+func restoreSnapshot(store *notes.Store, snap UndoSnapshot) error {
 	for i := len(snap.Notes) - 1; i >= 0; i-- {
 		ch := snap.Notes[i]
 		if !ch.ExistedBefore {
