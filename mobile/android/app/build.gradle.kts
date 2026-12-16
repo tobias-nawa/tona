@@ -1,6 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 
+import java.time.Duration
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -121,7 +123,7 @@ android {
                 // A hung Robolectric test otherwise runs into the CI job limit without a name: log each test as it
                 // starts, and stop the task well before the 25-minute job limit so Gradle reports what was running.
                 it.testLogging.events("started", "failed")
-                it.timeout.set(java.time.Duration.ofMinutes(18))
+                it.timeout.set(Duration.ofMinutes(18))
             }
         }
     }
