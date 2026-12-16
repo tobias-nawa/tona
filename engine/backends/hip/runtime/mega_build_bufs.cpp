@@ -304,7 +304,15 @@ void ProgramBuilder::setup_cpu_mode() {
     g_.fill_n_ = (int)env::integer("TONA_FILL", 0);
     // The next layer's experts are predicted from the router of that layer on this layer's input: only where the next
     // MoE layer follows right behind (the model says so)
-    g_.prefetch_n_ = (int)env::integer("TONA_PREFETCH", moe_.predicts_next_router() ? g_.prefetch_n_ : 0);
+    // Off on Windows: there each hipEventSynchronize of prefetch_settle waits about 200 ms (two kernel yields of
+    // TONA_MEGA_YIELD_MS) while the Mega kernel runs, and decode with pinned experts drops from 37 to 1 to 5 tok/s
+    // (Radeon PRO V710; research/measurements/2026-12-16-windows-pin-stall.md). TONA_PREFETCH still turns it on.
+#ifdef _WIN32
+    constexpr int kPrefetchDefault = 0;
+#else
+    const int kPrefetchDefault = g_.prefetch_n_;
+#endif
+    g_.prefetch_n_ = (int)env::integer("TONA_PREFETCH", moe_.predicts_next_router() ? kPrefetchDefault : 0);
     if (g_.prefetch_n_ > 0) setup_prefetch();
     g_.c_gd_us_ = env::number("TONA_GD_US", link_gd_cost_us(g_.c_gd_us_));
     g_.c_cpu_us_ = env::number("TONA_CPU_US", g_.c_cpu_us_);

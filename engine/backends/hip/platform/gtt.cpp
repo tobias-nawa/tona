@@ -104,14 +104,6 @@ void log_host_memory() {
                  probe().kind == HostMemory::Unknown ? " (unconfirmed)" : "", mb, v ? v : "unset");
 }
 
-bool pin_experts_by_default() {
-#ifdef _WIN32
-    return false;
-#else
-    return true;
-#endif
-}
-
 int64_t cap_pin_to_gtt(int64_t budget) {
     if (host_memory() != HostMemory::Gtt) return budget;
     const Gtt g = read_gtt();

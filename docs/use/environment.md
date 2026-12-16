@@ -57,7 +57,7 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_VRAM_ELASTIC_MB` | integer | 1536 | With the governor: elastic part of the slots. |
 | `TONA_VRAM_STEP_SLOTS` | integer | 4 | With the governor: slots per layer in one generation (1 to 16). |
 | `TONA_VRAM_VA_GB` | integer | 512 | With the governor: address space reserved for new generations (never reused, ROCm/TheRock #8744). |
-| `TONA_PIN_GB` | number | unset | Pinned expert stage in GB; unset: from `TONA_RAM_GB`, else free RAM minus max(4 GiB, 15% of RAM). Windows HIP pins only with this variable set. |
+| `TONA_PIN_GB` | number | unset | Pinned expert stage in GB; unset: from `TONA_RAM_GB`, else free RAM minus max(4 GiB, 15% of RAM). |
 | `TONA_GTT_MARGIN_MB` | integer | 1024 | GTT kept free when sizing pins, for the desktop's fallback placements ([research/61](../../research/61-desktop-vram-reserve.md)). |
 | `TONA_PIN_OVERFLOW` | text | `register` | Pins beyond the GTT (`mem_info_gtt_total`): `register` maps them as userptr; `cap` lowers the pin budget (prefill -20 to -27%, decode -9%). |
 | `TONA_QUEUE_SPACERS` | integer | 2 | Idle HIP streams (0 to 8) created at load; with 2, 2,000-token prefill is 7-8% faster, cause unknown ([measurement](../../research/measurements/2026-11-12-prefill-bimodal.md)). |
@@ -99,7 +99,7 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_CPU_ADAPT` | integer | 1 | The CPU expert cost follows the measured time when other processes load the CPU (`engine/core/experts/cpu_cost.h`): above 2 x the base, misses go to the GPU (bit-identical), the CPU is re-probed about every 17 layers. 0: fixed; 2: adapts under `TONA_DETERMINISTIC`/`TONA_PLAN` too (test). |
 | `TONA_PLAN` | text | unset | `gpu` sends all pinned misses to the GPU, `cpu` to the CPU; otherwise the planner decides. |
 | `TONA_FILL` | integer | 0 | Misses per layer refilled into the cache after a pass. |
-| `TONA_PREFETCH` | integer | 8 | Experts prefetched per layer from the next layer's predicted router; 0 disables. |
+| `TONA_PREFETCH` | integer | 8 (Windows: 0) | Experts prefetched per layer from the next layer's predicted router; 0 disables. |
 | `TONA_PRE_KEEP` | integer | 1 | 0 lets prefetching evict predicted experts already cached. |
 | `TONA_PRE_BACK` | integer | 1 | 0 puts prefetched experts at the front of the LRU list. |
 | `TONA_EXPERT_POLICY` | text | `lru` | VRAM cache eviction: `lru` or `classlru` (4 classes by recency and frequency, half-life 128 tokens; `engine/core/experts/class_lru.h`). Megakernel only. |

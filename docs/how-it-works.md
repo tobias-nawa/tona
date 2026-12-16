@@ -106,8 +106,8 @@ Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`,
   used are pinned by one ranking over all layers with 1.5 GB of page cache beside them: at the 26 GB class decode +40 to
   +100%, prefill +70 to +90% ([measurement](../research/measurements/2026-11-15-expert-tiers.md)). Below 70% nothing is
   pinned. Stored conversations get the rest, at most a quarter of the limit (1-12 GB). Pinned tier: `TONA_PIN_GB`, else
-  free RAM minus max(4 GiB, 15% of RAM). Windows pins no experts unless `TONA_PIN_GB` is set: pinned host experts stall
-  the decode there ([measurement](../research/measurements/2026-12-16-windows-pin-stall.md)).
+  free RAM minus max(4 GiB, 15% of RAM). Windows does not prefetch pinned experts (`TONA_PREFETCH`): each prefetch
+  wait stalls the decode there for about 200 ms ([measurement](../research/measurements/2026-12-16-windows-pin-stall.md)).
 - **Planner:** the GPU reads pinned experts over PCIe (about 13 µs each); a planner splits misses per layer so GPU and CPU
   finish together (`TONA_CPU_US` 60, `TONA_GD_US` 15); unpinned experts go to the CPU with one thread per physical core.
   Expert threads sleep at barriers (`OMP_WAIT_POLICY=passive`); when other processes slow the CPU, the planner moves misses

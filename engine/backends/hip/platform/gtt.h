@@ -18,11 +18,6 @@ HostMemory host_memory();
 // HSA_USERPTR_FOR_PAGED_MEM=0 ineffective shows up in every start log.
 void log_host_memory();
 
-// Whether experts are pinned in host RAM unless TONA_PIN_GB asks for it. False on Windows: with pinned or registered
-// host experts the Windows decode drops from 37 to 1 to 3 tok/s, with 21 GB pinned as with 8 GB (Radeon PRO V710,
-// driver 32.0.31019; research/measurements/2026-12-16-windows-pin-stall.md).
-bool pin_experts_by_default();
-
 // The budget for the pinned experts, capped to the free GTT if the host memory is GTT (cap_pin_budget). Logs a cap.
 int64_t cap_pin_to_gtt(int64_t budget);
 
