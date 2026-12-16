@@ -202,12 +202,12 @@ class Audit987HardeningTest {
             assertFalse(vm.state.value.isLocked)
             assertTrue("Authenticated sync must run once biometric unlock succeeds", requestCount.get() > 0)
 
-            waitIdle(250L)
+            waitQuiet(requestCount)
             val countAfterFirstUnlock = requestCount.get()
             vm.lockIfBiometricEnabled()
             assertTrue(vm.state.value.isLocked)
             vm.unlockBiometric()
-            waitIdle(200L)
+            waitQuiet(requestCount)
             assertEquals(
                 "Relock and unlock must not re-run the deferred cold-launch connect callback",
                 countAfterFirstUnlock,
@@ -371,6 +371,26 @@ class Audit987HardeningTest {
         ).also { createdViewModels.add(it) }
         waitForCondition { !vm.state.value.isInitializing && !vm.state.value.showOnboarding }
         return vm
+    }
+
+    // A fixed pause raced the first sync on slow CI runners: its follow-up requests arrived after the snapshot. Wait until
+    // no request arrived for quietMs (bounded), so only a re-run of the connect callback can change the count afterwards.
+    private fun waitQuiet(counter: AtomicInteger, quietMs: Long = 400L, timeoutMs: Long = 10_000L) {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+        var last = counter.get()
+        var quietSince = System.nanoTime()
+        while (System.nanoTime() < deadline) {
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(10L)
+            val now = counter.get()
+            if (now != last) {
+                last = now
+                quietSince = System.nanoTime()
+            } else if (System.nanoTime() - quietSince >= quietMs * 1_000_000L) {
+                return
+            }
+        }
+        error("requests did not settle within $timeoutMs ms")
     }
 
     private fun waitIdle(durationMs: Long) {
