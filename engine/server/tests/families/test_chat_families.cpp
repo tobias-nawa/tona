@@ -104,11 +104,42 @@ void test_every_leading_system_message_is_rendered() {
     }
 }
 
+// Tool arguments reach both APIs as objects: whatever a parser produced for an array, number, null or string
+// argument, ToolCall::object_args yields an object, and an object passes through unchanged
+void test_tool_arguments_are_objects() {
+    const std::vector<std::string> bad = {"[1, 2]", "7", "null", "\"text\"", "true", "{\"a\": 1}"};
+    for (const tona::ChatFamily fam : kFamilies) {
+        const ChatFormat& fmt = tona::server::chat_format(fam);
+        for (const std::string& a : bad) {
+            const std::string text = "<tool_call>{\"name\": \"f\", \"arguments\": " + a + "}</tool_call>";
+            const auto parser = fmt.make_parser(false, json::array());
+            std::vector<OutputParser::Event> events = parser->feed(text);
+            for (auto& e : parser->finish()) events.push_back(std::move(e));
+            for (const auto& e : events) {
+                if (e.kind != OutputParser::Event::tool_call) continue;
+                EXPECT(e.call.object_args().is_object());
+                if (!e.call.args.is_object())
+                    std::printf("family %d keeps non-object arguments %s\n", static_cast<int>(fam), a.c_str());
+                EXPECT(e.call.args.is_object());
+            }
+        }
+    }
+    for (const json& v : {json::array({1}), json(7), json(nullptr), json("s")}) {
+        tona::server::ToolCall c;
+        c.args = v;
+        EXPECT(c.object_args() == json::object());
+    }
+    tona::server::ToolCall c;
+    c.args = {{"k", 1}};
+    EXPECT(c.object_args() == c.args);
+}
+
 }  // namespace
 
 int main() {
     return tona::test::run("test_chat_families", [] {
         test_parsers_keep_utf8_whole();
         test_every_leading_system_message_is_rendered();
+        test_tool_arguments_are_objects();
     });
 }

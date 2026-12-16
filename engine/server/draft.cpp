@@ -141,7 +141,10 @@ void Generator::draft_forced(Stream& s, int n_draft) {
 // Draft from the history: the drafter only catches up with the features of the last pass
 void Generator::draft_from_history(Stream& s, int n_draft) {
     catch_up_drafter();
-    s.blk.insert(s.blk.end(), s.sfx.begin(), s.sfx.begin() + std::min<size_t>(s.sfx.size(), n_draft));
+    // Second guard behind SuffixIndex: only vocabulary ids may reach the backend as drafts
+    const int32_t vocab = (int32_t)m_.dims().vocab;
+    const size_t n = std::min<size_t>(s.sfx.size(), n_draft);
+    for (size_t i = 0; i < n && s.sfx[i] >= 0 && s.sfx[i] < vocab; i++) s.blk.push_back(s.sfx[i]);
 }
 
 // MTP head: catch up with the entries of the last pass (last at pos()), then step by step greedily. false: the chain

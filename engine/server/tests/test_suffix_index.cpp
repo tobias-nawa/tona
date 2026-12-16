@@ -5,6 +5,7 @@
 #include <random>
 #include <vector>
 
+#include "core/image_rows.h"
 #include "server/suffix.h"
 #include "testing/test_support.h"
 
@@ -84,4 +85,28 @@ int check_random_histories() {
     return fail ? 1 : 0;
 }
 
-int main() { return tona::test::guard("suffix_index", check_random_histories); }
+// Virtual image ids never enter a draft: not as a continuation and not inside a key window
+int check_virtual_ids() {
+    const int32_t img = tona::backend::kVirtualIdBase;
+    std::vector<int32_t> h = {1, 2, 3, 4, 5, 6, img, img + 1, img + 2, img + 3, 7, 8, 1, 2, 3};
+    SuffixIndex sx;
+    sx.sync(h);
+    std::vector<int32_t> out;
+    // tail 1 2 3 4 matches the start; the draft stops before the first image id
+    int fail = 0;
+    const int len = sx.draft(4, 8, out);
+    if (len < SuffixIndex::KEY || out != std::vector<int32_t>{5, 6}) fail++;
+    // a key made of image ids is never indexed, so a repeated image block yields no draft
+    std::vector<int32_t> g = {9, img, img + 1, img + 2, img + 3, 9, 9, img, img + 1, img + 2};
+    SuffixIndex sy;
+    sy.sync(g);
+    if (sy.draft(img + 3, 8, out) != 0 || !out.empty()) fail++;
+    for (int32_t t : out)
+        if (tona::backend::is_virtual_token(t)) fail++;
+    printf("SuffixIndex virtual ids: %d failures\n", fail);
+    return fail ? 1 : 0;
+}
+
+int main() {
+    return tona::test::guard("suffix_index", [] { return check_random_histories() | check_virtual_ids(); });
+}

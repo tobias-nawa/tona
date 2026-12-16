@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "core/backend.h"
+#include "core/image_rows.h"
 #include "gguf/gguf.h"
 #include "gguf/tokenizer.h"
 #include "models/chat/chat_format.h"
@@ -96,6 +97,7 @@ public:
             sum += n[i];
         }
         calls_.push_back(std::move(widths));
+        passed_.insert(passed_.end(), tok, tok + sum);
         logits_.assign((size_t)sum * VOCAB, 0.0f);
         int row = 0;
         for (int i = 0; i < k; i++) {
@@ -166,6 +168,8 @@ public:
     int32_t mtp_token(size_t) const override { return -1; }
 
     const std::vector<std::vector<int>>& calls() const { return calls_; }
+    const std::vector<int32_t>& passed() const { return passed_; }
+    void forget_passed() { passed_.clear(); }
 
 private:
     struct Slot {
@@ -179,6 +183,7 @@ private:
     std::vector<float> logits_;
     std::vector<int32_t> empty_;
     std::vector<std::vector<int>> calls_;
+    std::vector<int32_t> passed_;
 };
 
 struct RunOut {
@@ -239,6 +244,37 @@ void test_serial_vs_shared(const std::string& gguf_path) {
     EXPECT(four_sr.calls.size() < four_sh.calls.size());
 }
 
+// History drafts must never carry virtual image ids: the backend rejects ids outside the vocabulary and the engine
+// would fail every active stream. The prompt repeats "1 2 3 4" followed by image ids so a suffix match lands on them.
+void test_history_draft_has_no_virtual_ids(const std::string& gguf_path) {
+    const int32_t img = backend::kVirtualIdBase + 5;
+    int checked = 0;
+    for (int pad = 0; pad < 31; pad++) {
+        FakeModel m(gguf_path);
+        Tokenizer tok(m.gguf());
+        FakeChat chat;
+        FakeBackend be(false);
+        server::Generator gen(m, be, nullptr, tok, chat);
+        std::vector<int32_t> prompt(pad, 9);
+        for (int rep = 0; rep < 3; rep++) {
+            for (int32_t t : {1, 2, 3, 4, 5}) prompt.push_back(t);
+            for (int i = 0; i < 12; i++) prompt.push_back(img + i);
+        }
+        for (int32_t t : {1, 2, 3, 4}) prompt.push_back(t);
+        be.use_slot(0);
+        gen.prefill(prompt);
+        be.forget_passed();  // the fake runs the prompt through forward; only the decode passes carry drafts
+        auto st = gen.begin(24, [](int32_t) { return true; }, server::Sampling{});
+        std::vector<server::Stream*> live{st.get()};
+        while (!st->done) gen.advance(live);
+        for (int32_t t : be.passed()) {
+            EXPECT(t >= 0 && t < (int32_t)VOCAB);
+            checked++;
+        }
+    }
+    EXPECT(checked > 0);
+}
+
 }  // namespace
 
 int main() {
@@ -247,5 +283,6 @@ int main() {
         const auto p = dir.path() / "tiny.gguf";
         write_tiny_vocab(p);
         test_serial_vs_shared(p.string());
+        test_history_draft_has_no_virtual_ids(p.string());
     });
 }

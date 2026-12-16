@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // find_new_stop: matching only the tail of the pending text must agree with a full search.
+#include <random>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,44 @@ void test_agrees_with_full_search_token_by_token() {
     }
 }
 
+// The earliest occurrence wins whatever the list order; the longest stop wins a tie in position
+void test_earliest_stop_wins() {
+    size_t idx = 99;
+    EXPECT(find_new_stop("a END b STOP", 12, 4, {"STOP", "END"}, idx) == 2 && idx == 1);
+    EXPECT(find_new_stop("a END b STOP", 12, 4, {"END", "STOP"}, idx) == 2 && idx == 0);
+    EXPECT(find_new_stop("xENDING", 7, 6, {"END", "ENDING"}, idx) == 1 && idx == 1);
+    EXPECT(find_new_stop("xENDING", 7, 6, {"ENDING", "END"}, idx) == 1 && idx == 0);
+}
+
+// Against a brute-force "earliest occurrence of any stop, the longest on a tie" over random strings
+void test_matches_brute_force() {
+    std::mt19937 rng(11);
+    for (int round = 0; round < 3000; ++round) {
+        std::string text;
+        for (size_t n = rng() % 30; n > 0; --n) text += (char)('a' + rng() % 3);
+        std::vector<std::string> stops;
+        size_t longest = 0;
+        for (size_t k = rng() % 5; k > 0; --k) {
+            std::string s;
+            for (size_t n = 1 + rng() % 4; n > 0; --n) s += (char)('a' + rng() % 3);
+            longest = std::max(longest, s.size());
+            stops.push_back(s);
+        }
+        size_t want_pos = std::string::npos, want_len = 0;
+        for (const auto& s : stops) {
+            const size_t p = text.find(s);
+            if (p == std::string::npos) continue;
+            if (want_pos == std::string::npos || p < want_pos || (p == want_pos && s.size() > want_len))
+                want_pos = p, want_len = s.size();
+        }
+        size_t idx = 0;
+        const size_t got = find_new_stop(text, text.size(), longest, stops, idx);
+        EXPECT(got == want_pos);
+        if (got != std::string::npos)
+            EXPECT(stops[idx].size() == want_len && text.compare(got, want_len, stops[idx]) == 0);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -57,5 +96,7 @@ int main() {
         test_matches_inside_and_across_pieces();
         test_old_text_is_not_searched();
         test_agrees_with_full_search_token_by_token();
+        test_earliest_stop_wins();
+        test_matches_brute_force();
     });
 }

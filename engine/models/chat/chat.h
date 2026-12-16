@@ -17,6 +17,8 @@ using json = nlohmann::ordered_json;
 struct ToolCall {
     std::string id, name;
     json args = json::object();
+    // Tool arguments are an object in both APIs; a model that wrote an array, number, null or string gets {}
+    json object_args() const { return args.is_object() ? args : json::object(); }
 };
 
 struct Message {
