@@ -36,6 +36,10 @@ func Create(opts CreateOptions) (*CreateResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve data directory: %w", err)
 	}
+	// WalkDir Lstats its root and never descends into a symlink (or junction), so walk the real directory (#a35).
+	if real, err := filepath.EvalSymlinks(absData); err == nil {
+		absData = real
+	}
 	info, err := os.Stat(absData)
 	if err != nil || !info.IsDir() {
 		return nil, fmt.Errorf("data directory %q is not accessible", opts.DataDir)
@@ -60,7 +64,13 @@ func Create(opts CreateOptions) (*CreateResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := guardEmptyArchive(absData, items); err != nil {
+		return nil, err
+	}
 	items, warnings := restorableItems(items)
+	if err := guardEmptyArchive(absData, items); err != nil {
+		return nil, err
+	}
 	createdAt := now.Format(time.RFC3339)
 	fileCount, size, err := writeFinalArchive(finalPath, items, createdAt, opts.AppVersion, opts.Passphrase)
 	if err != nil {

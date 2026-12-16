@@ -3,7 +3,10 @@
 package backup
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -60,4 +63,45 @@ func unrestorableReason(rel string) string {
 		return "reserved name"
 	}
 	return ""
+}
+
+// ErrEmptyArchive means the workspace holds user files but the archive would hold none. Failing the run keeps
+// retention from deleting older good archives in favor of an empty one.
+var ErrEmptyArchive = errors.New("backup would contain no workspace files although the data directory is not empty; nothing was written")
+
+// guardEmptyArchive rejects a zero-file archive when the data directory has user content. items is the
+// current candidate list: pass the collected list to catch a walk that missed everything, and the
+// restorable list to catch a name filter that dropped everything.
+func guardEmptyArchive(absData string, items []sourceItem) error {
+	if len(items) > 0 {
+		return nil
+	}
+	found := false
+	err := filepath.WalkDir(absData, func(cur string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil || cur == absData {
+			return nil
+		}
+		rel, relErr := filepath.Rel(absData, cur)
+		if relErr != nil {
+			return nil
+		}
+		relPosix := filepath.ToSlash(rel)
+		switch {
+		case d.IsDir():
+			if shouldSkipDir(relPosix, d.Name()) {
+				return filepath.SkipDir
+			}
+		case d.Type().IsRegular() && !shouldSkipFile(relPosix, d.Name()):
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("inspect data directory: %w", err)
+	}
+	if found {
+		return ErrEmptyArchive
+	}
+	return nil
 }
