@@ -78,3 +78,28 @@ its own.
 - Load average (1, 5, 15 min): 3.31, 4.52, 4.73
 - CPU use by other programs over 0.5 s: 0.2 % of all threads, swap in use 8.0 GiB
 ```
+
+## Plan of the remaining checks (written before they ran)
+
+`scripts/gpu-status.sh` on `d0ac6ad6`: all golden checks identical (gpu, cpu plan, prefill, prefill dflash, server). It
+names three more checks for this change class; they run one after another on the same builds:
+
+| Check | Command | Size | Expectation |
+|---|---|---|---|
+| App tool-calling eval | `just test-app-tools` (2 default models) | about 10 min | no regression against `bench/agent/app_tools_baseline.json` (the parsers now drop tool calls only when a request offers no tools; the eval always offers tools) |
+| R4 bit-exact | `scripts/ab.py --env TONA_DETERMINISTIC=1 --workload mid,long`, 2 rounds | 2 rounds x 2 arms x (30K + 130K prefill, 200 decode) plus starts, about 20 min | SHAs of A and B equal each other and `bench/sha.toml`; the checkpoint format changes (v6/v7), so this also proves that the new files restore the same state |
+| R8 pressure | `scripts/r8_pressure.py --build work/build/engine --pressure-files '<unused older copy of the same model>'`, 10 pairs | 20 requests of 30K and 130K, about 40 min | the script's expectation: no abort, at most 3 slow of 10 pressured requests, evicted time mean below 2.5 s and max below 5 s, no episode of 3 s or more |
+| R7 long context | `scripts/ab.py --workload huge`, 1 round per arm | 512K and 1M prompts, 200 decode, about 1 to 2 h per arm | decode and prefill within -1..+1% (no pass code on this model changed beyond load-time shape checks) |
+
+## Results of the remaining checks
+
+- App tool-calling eval: per-case outcomes identical on main and this change. inkling-2-mini 19/24 on both (below its
+  baseline of 21/24 already on main); qwen4-35b-a3b 23/24 on both, started by hand with its MTP drafter because the
+  recipe starts it without one (both tracked in #1296).
+- R4 bit-exact (`TONA_DETERMINISTIC=1`, mid and long, 2 rounds): SHAs of A and B equal and stable in every round
+  (30000 `1e231079db489267`, 130000 `af6f4af47a4efc42`). Both differ from the reference in `bench/sha.toml`, which
+  therefore predates main; the check that matters here, A = B, holds.
+- R8 pressure (10 pairs): no failed request, slow decodes at most 3 of 10, evicted time per pressured request mean
+  0.69 s and maximum 1.44 s, longest episode 1.0 s; all within the expectation.
+- R7 long context: not run. Decision: skipped for this change, because no pass code of the measured model changed
+  (the backend edits are load-time shape checks, and the goldens include the `long` check, which stayed identical).
