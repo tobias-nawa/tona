@@ -14,6 +14,7 @@
 #include "client/tests/client_testkit.h"
 #include "core/catalog.h"
 #include "core/config.h"
+#include "core/sys.h"
 
 using namespace tona::client;
 using namespace tona::test;
@@ -323,6 +324,58 @@ void test_uninstall_keeps_models_stored_in_the_install_root() {
     EXPECT(fs::exists(root / id / "weights.gguf"));
 }
 
+#ifndef _WIN32
+// A copy of `sleep` under the given program name: a process that tona-app would look like to `pgrep -x`
+uint32_t start_fake_program(const fs::path& exe) {
+    const auto sleep_exe = tona::install::which("sleep");
+    if (!sleep_exe) return 0;
+    fs::create_directories(exe.parent_path());
+    fs::copy_file(*sleep_exe, exe, fs::copy_options::overwrite_existing);
+    return tona::install::spawn_detached({exe.string(), "300"}, {}, "/dev/null");
+}
+
+// `tona uninstall` ends the tona-app of this installation (not one of another folder), leaves no empty root behind,
+// and names the models folder only when it exists
+void test_uninstall_stops_app_and_leaves_no_empty_folders() {
+    TempDir dir("manage-stops-app");
+    const fs::path fake_home = dir.path() / "home";
+    const fs::path root = dir.path() / "install";
+    fs::create_directories(fake_home);
+    fs::create_directories(root / "versions/0.0.1/bin");
+    const uint32_t ours = start_fake_program(root / "versions/0.0.1/bin/tona-app");
+    const uint32_t other = start_fake_program(dir.path() / "elsewhere/tona-app");
+    EXPECT(ours != 0 && other != 0);
+    const HomeGuard guard(fake_home);
+    Env env = uninstall_env(dir.path(), root, (root / "models").string());
+    NoopControl ctl;
+    std::ostringstream out, err;
+    Io io{&out, &err, nullptr};
+    EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
+    EXPECT(!tona::install::process_alive(ours));
+    EXPECT(tona::install::process_alive(other));
+    EXPECT(has(out.str(), "tona-app: stopped"));
+    EXPECT(!fs::exists(root));
+    EXPECT(!has(out.str(), "the models stay"));
+    tona::install::terminate_process(other, 5000);
+}
+
+void test_uninstall_names_an_existing_models_folder() {
+    TempDir dir("manage-models-line");
+    const fs::path root = dir.path() / "install";
+    fs::create_directories(root / "versions/0.0.1/bin");
+    fs::create_directories(root / "models");
+    std::ofstream(root / "models/m.gguf") << "model-data";
+    const HomeGuard guard(dir.path() / "home");
+    Env env = uninstall_env(dir.path(), root, (root / "models").string());
+    NoopControl ctl;
+    std::ostringstream out, err;
+    Io io{&out, &err, nullptr};
+    EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
+    EXPECT(has(out.str(), "the models stay in " + (root / "models").string()));
+    EXPECT(fs::exists(root / "models/m.gguf"));
+}
+#endif
+
 void test_models_dir_conflict_and_env_fallback() {
     EXPECT(!tona::install::models_dir_conflict("/opt/tona", "/opt/tona").empty());
     EXPECT(!tona::install::models_dir_conflict("/opt/tona", "/opt").empty());
@@ -370,6 +423,8 @@ int main() {
         test_build_win_remove_later_script();
 #ifndef _WIN32
         test_uninstall_removes_links_with_trailing_slash_root();
+        test_uninstall_stops_app_and_leaves_no_empty_folders();
+        test_uninstall_names_an_existing_models_folder();
 #endif
     });
 }

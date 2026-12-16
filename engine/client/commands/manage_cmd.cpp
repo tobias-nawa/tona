@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 #include "client/commands/manage_cmd.h"
 
+#include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <ostream>
@@ -149,6 +151,35 @@ bool stop_for_uninstall(const Env& env, Control& control, Io& io) {
     return true;
 }
 
+// tona-app and tona-agent keep no pid file and run from the files that uninstall deletes: a program left running would
+// keep answering on its port without its files. On Windows the agent is ended by set_agent_autostart; the app is ended
+// by name. Elsewhere the processes of that name are ended only when their executable lies inside this installation.
+void stop_companions(const Env& env, std::ostream& out) {
+    constexpr int kStopWaitMs = 5000;
+#ifdef _WIN32
+    (void)env;
+    if (const auto tk = install::win_system_exe("taskkill.exe"))
+        if (install::run_process({*tk, "/F", "/IM", "tona-app.exe"}).status == 0) out << "app: stopped\n";
+#else
+    std::error_code ec;
+    const fs::path root = fs::weakly_canonical(fs::path(env.root), ec);
+    for (const char* name : {"tona-app", "tona-agent"}) {
+        std::vector<uint32_t> pids;
+        install::run_process({"pgrep", "-x", name}, [&](const std::string& l) {
+            if (const long v = std::strtol(l.c_str(), nullptr, 10); v > 0) pids.push_back(static_cast<uint32_t>(v));
+        });
+        for (const uint32_t pid : pids) {
+            const std::string exe = install::process_path(pid);
+            if (exe.empty() || !path_inside_root(fs::path(exe), root)) continue;
+            if (install::terminate_process(pid, kStopWaitMs))
+                out << name << ": stopped\n";
+            else
+                out << name << ": could not end process " << pid << "\n";
+        }
+    }
+#endif
+}
+
 // Guard against deleting filesystem root, home, install root, or shared config/state parents if TONA_MODELS_DIR was
 // misconfigured (such as ~/.local/share, ~/Library/Application Support, or %LOCALAPPDATA%).
 bool safe_custom_models_dir(const Env& env, const fs::path& root, const fs::path& models_dir) {
@@ -262,7 +293,7 @@ std::string remove_installation(const fs::path& root, const fs::path& models_pat
     if (!locked.empty()) return remove_later(locked, root, models, out), std::string();
 #endif
     std::error_code ec;
-    if (models) fs::remove(root, ec);  // only when empty (stays intact when root/app exists)
+    fs::remove(root, ec);  // only when empty: setup may have created it, and nothing of ours should stay behind
     return {};
 }
 
@@ -324,8 +355,11 @@ int confirm_uninstall(const Env& env, bool yes, bool with_models, Io& io) {
 void print_uninstall_summary(const Env& env, const fs::path& root, bool models, std::ostream& out) {
     std::error_code ec;
     const fs::path app_dir = root / "app";
-    out << "removed " << install::native_path(env.root)
-        << (models ? " with the models" : ", the models stay in " + install::native_path(env.models_dir));
+    out << "removed " << install::native_path(env.root);
+    if (models)
+        out << " with the models";
+    else if (fs::exists(fs::path(env.models_dir), ec))
+        out << ", the models stay in " << install::native_path(env.models_dir);
     if (fs::exists(app_dir, ec)) out << "; app data stays in " << install::native_path(app_dir.string());
     out << "\n";
 }
@@ -348,6 +382,7 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
         return *io.err << "tona: " << err << "\n", kExitFailed;
     if (!stop_for_uninstall(env, control, io)) return kExitFailed;
     disable_autostarts(env, *io.out);
+    stop_companions(env, *io.out);
     remove_unit(env, *io.out);
     remove_command_link(root, *io.out);
     remove_desktop_and_path(env, root, *io.out);

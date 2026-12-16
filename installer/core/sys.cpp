@@ -311,6 +311,19 @@ std::string process_name(uint32_t pid) {
 #endif
 }
 
+std::string process_path(uint32_t pid) {
+#ifdef __APPLE__
+    char path[PROC_PIDPATHINFO_MAXSIZE] = {};
+    return proc_pidpath(static_cast<int>(pid), path, sizeof path) > 0 ? std::string(path) : std::string();
+#else
+    std::error_code ec;
+    std::string p = std::filesystem::read_symlink("/proc/" + std::to_string(pid) + "/exe", ec).string();
+    constexpr std::string_view kDeleted = " (deleted)";  // the kernel's mark for a replaced or removed program
+    if (p.ends_with(kDeleted)) p.resize(p.size() - kDeleted.size());
+    return ec ? std::string() : p;
+#endif
+}
+
 bool terminate_process(uint32_t pid, int wait_ms) {
     if (kill(static_cast<pid_t>(pid), SIGTERM) != 0) return !process_alive(pid);
     if (wait_dead(pid, wait_ms)) return true;
