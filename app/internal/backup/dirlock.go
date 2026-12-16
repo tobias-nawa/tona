@@ -10,9 +10,21 @@ import (
 	"path/filepath"
 )
 
-// LockFileName is the advisory lock a running tona-app holds in its data folder. The ".lock" suffix keeps it out of
-// backups (shouldSkipFile).
-const LockFileName = "tona-app.lock"
+// lockSuffix names the advisory lock a running tona-app holds: a sibling of the data folder (<dataDir>.lock), so the
+// folder swap of a restore never moves it and it never lands in a backup.
+const lockSuffix = ".lock"
+
+// lockPath resolves the folder the same way Restore does, so a symlinked --data-dir maps to one lock.
+func lockPath(dataDir string) (string, error) {
+	abs, err := filepath.Abs(dataDir)
+	if err != nil {
+		return "", err
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = real
+	}
+	return abs + lockSuffix, nil
+}
 
 // ErrDataDirInUse means another tona-app process holds the data folder.
 var ErrDataDirInUse = errors.New("tona-app is running on this data folder")
@@ -26,7 +38,11 @@ func LockDataDir(dataDir string) (*DirLock, error) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create data directory: %w", err)
 	}
-	f, err := os.OpenFile(filepath.Join(dataDir, LockFileName), os.O_CREATE|os.O_RDWR, 0o600)
+	path, err := lockPath(dataDir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve data directory: %w", err)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("open lock file: %w", err)
 	}
@@ -51,7 +67,7 @@ func (l *DirLock) Release() {
 }
 
 // CheckDataDirIdle returns ErrDataDirInUse when a running tona-app holds the folder. A missing folder is idle. The lock
-// is released again before returning, because Windows refuses to rename a folder that holds an open file.
+// is released again before returning.
 func CheckDataDirIdle(dataDir string) error {
 	if _, err := os.Stat(dataDir); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
