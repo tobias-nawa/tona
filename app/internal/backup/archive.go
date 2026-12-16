@@ -176,7 +176,8 @@ func appendWorkspaceFile(items *[]sourceItem, cur, relPosix, dbStageDir string, 
 
 func shouldSkipDir(relPosix, name string) bool {
 	lower := strings.ToLower(name)
-	if strings.HasPrefix(lower, ".backup-stage-") || strings.HasPrefix(lower, ".tona-restore-") {
+	if strings.HasPrefix(lower, ".backup-stage-") || strings.HasPrefix(lower, ".tona-restore-") ||
+		strings.HasPrefix(lower, ".tona-tmp-") {
 		return true
 	}
 	if relPosix == "models" || strings.HasPrefix(relPosix, "models/") {

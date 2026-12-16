@@ -69,6 +69,8 @@ func TestShouldSkipDirNearMisses(t *testing.T) {
 		{"notes/Trip-journal", false},
 		{"thumbs", false},
 		{"notes/thumbs", false},
+		{".tona-tmp-convert", true},
+		{"notes/.tona-tmp-x", true},
 		{"models", true},
 		{"models/a", true},
 		{"modelsx", false},
