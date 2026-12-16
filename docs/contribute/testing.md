@@ -29,12 +29,12 @@ into `work/diag` (no measurable cost; up to ~45 GB per fault; newest dump kept, 
 
 | Change | Pull request runs | After the merge (push to `main`) |
 |---|---|---|
-| shared engine code (`core/`, `models/`, `server/`, ...) | Linux: `engine-cpu-tests`, `ubuntu-no-gpu`, `mini-tokens`, `coverage`, `clang-tidy` on the changed files | every job, `clang-tidy` on all files |
-| a Windows source (`*win32*`, `*windows*`) or a CMake file | the above plus `engine-windows`, `engine-windows-cuda` | every job |
+| shared engine code (`core/`, `models/`, `server/`, ...) | Linux: `engine-cpu-tests`, `ubuntu-no-gpu`, `mini-tokens`, `coverage`, `clang-tidy` on the changed files; `engine-windows-hip` (Windows HIP build, one architecture) | every job, `clang-tidy` on all files |
+| a Windows source (`*win32*`, `*windows*`) or a CMake file | the above plus `engine-windows`, `engine-windows-cuda`, `engine-windows-hip` | every job |
 | Windows release packaging, `release/`, `toolchain/` (`win_release`) | `release-build-windows` (plus Linux, app, or Windows jobs for shared files) | every job |
 | a macOS source (`*macos*`, `*.mm`) or a CMake file | the above plus `engine-macos` | every job |
 | `installer/`, `engine/update/` | Linux jobs, `engine-windows`, `engine-openssl4` (update parsers: also sanitizers, fuzz) | every job |
-| a backend (`backends/cuda`, `metal`) | its build: `engine-windows-cuda`, `engine-macos` | every job |
+| a backend (`backends/cuda`, `hip`, `metal`) | its build: `engine-windows-cuda`, `engine-windows-hip`, `engine-macos` | every job |
 | `app/` | `ui-app` (Go unit/race/cross-compile and browser tests), `coverage-py`, `mini-tokens`, `e2e-cpu` | every job |
 | engine-invoked gates (`tidy.py`, `coverage_gate.py`, `coverage-floor.json`, `openmp.py`) | Linux tier: `engine-cpu-tests`, `clang-tidy`, `ubuntu-no-gpu`, `coverage`, `mini-tokens`, `e2e-cpu`, `fullstack-e2e` | every job |
 | `tools/`, `bench/`, `scripts/*.py`, `.pre-commit-config.yaml`, non-engine workflows | `check.yml` gates, `coverage-py`, `mini-tokens`, `e2e-cpu` | every job |

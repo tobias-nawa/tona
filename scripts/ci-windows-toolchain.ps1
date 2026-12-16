@@ -3,7 +3,7 @@
 # The Windows build environment of the CI jobs that build with MSVC or Clang HIP (tests.yml: engine-windows,
 # engine-windows-cuda, release-build-windows; release.yml: build-windows, build-windows-hip): MSVC (vcvars64) and
 # OpenSSL put into the environment of the following steps through GITHUB_ENV and GITHUB_PATH, with -Cuda the pinned
-# CUDA toolkit 13.5.0, and with -Hip the pinned AMD ROCm 7.2.1 core SDK wheel. One place for the pins.
+# CUDA toolkit 13.5.0, and with -Hip the pinned AMD ROCm 7.2.1 core and devel SDK wheels. One place for the pins.
 #
 #   pwsh scripts/ci-windows-toolchain.ps1 [-Cuda] [-Hip] [-NoOpenSSL]
 #
@@ -19,16 +19,32 @@ if (-not $vsPath) { throw 'Visual Studio C++ build tools not found' }
 $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
 if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
 
-$env:_TONA_VCVARS = $vcvars
+# ROCm 7.2.1 clang 22 cannot compile HIP against the MSVC 14.52 STL (VS 2026): its <cmath> declares isgreater and
+# friends as host-device builtins and clashes with clang's HIP math wrappers. The HIP build uses the 14.44 toolset (VS 2022
+# 17.14), side by side with the newer one, which is also what the maintainer's Windows machine builds with.
+$vcArgs = ''
+if ($Hip) {
+  $hipTools = '14.44'
+  $msvcRoot = Join-Path $vsPath 'VC\Tools\MSVC'
+  if (-not (Get-ChildItem -Path $msvcRoot -Directory -Filter "$hipTools.*" -ErrorAction SilentlyContinue)) {
+    Write-Host "MSVC toolsets present: $((Get-ChildItem -Path $msvcRoot -Directory | Select-Object -ExpandProperty Name) -join ', ')"
+    $setup = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
+    & $setup modify --installPath $vsPath --add Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64 --quiet --norestart --noUpdateInstaller
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { throw "adding the MSVC $hipTools toolset failed ($LASTEXITCODE)" }
+    if (-not (Get-ChildItem -Path $msvcRoot -Directory -Filter "$hipTools.*" -ErrorAction SilentlyContinue)) { throw "MSVC $hipTools toolset missing after the install" }
+  }
+  $vcArgs = " -vcvars_ver=$hipTools"
+}
+$env:_TONA_VCCALL = "call `"$vcvars`"$vcArgs"
 $oldPath = @($env:PATH -split ';' | Where-Object { $_ })
-$lines = & cmd.exe /d /c 'call "%_TONA_VCVARS%" >nul && set'
+$lines = & cmd.exe /d /c '%_TONA_VCCALL% >nul && set'
 if ($LASTEXITCODE -ne 0) { throw "vcvars64.bat failed ($LASTEXITCODE)" }
 foreach ($line in $lines) {
   $eq = $line.IndexOf('=')
   if ($eq -le 0) { continue }
   $k = $line.Substring(0, $eq)
   $v = $line.Substring($eq + 1)
-  if ($k -eq '_TONA_VCVARS' -or $k -ieq 'PROMPT') { continue }
+  if ($k -eq '_TONA_VCCALL' -or $k -ieq 'PROMPT') { continue }
   if ($k -ieq 'PATH') {
     $newDirs = @($v -split ';' | Where-Object { $_ -and ($oldPath -notcontains $_) })
     [array]::Reverse($newDirs)
@@ -127,6 +143,25 @@ if ($Hip) {
   & tar.exe -xf $whl -C $root
   if ($LASTEXITCODE -ne 0) { throw "tar failed extracting $whl ($LASTEXITCODE)" }
   $rocmPath = Join-Path $root '_rocm_sdk_core'
+  # CMake 4 (enable_language(HIP)) needs lib/cmake/hip-lang, which only the devel wheel carries, as a tarball that
+  # TheRock's `rocm-sdk init` unpacks into the core directory. Only lib/cmake is taken: the rest of the tarball is
+  # symlinks that point back into the core package (extracting them over the real files breaks amdclang++.exe) plus
+  # libraries and headers that the build does not use.
+  $devUrl = 'https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/rocm_sdk_devel-7.2.1-py3-none-win_amd64.whl'
+  $devSha = '19e6ee67e13432b7c1e8a4077df795dcb1239546ae314700c4b4d97e5b4b8f63'
+  $devWhl = Join-Path $dl 'rocm_sdk_devel-7.2.1-py3-none-win_amd64.whl'
+  & curl.exe -fsSL --retry 3 --connect-timeout 30 --max-time 600 -o $devWhl $devUrl
+  if ($LASTEXITCODE -ne 0) { throw "curl failed downloading $devUrl ($LASTEXITCODE)" }
+  $got = (Get-FileHash -Algorithm SHA256 -Path $devWhl).Hash
+  if ($got -ine $devSha) { throw "sha256 mismatch for rocm_sdk_devel-7.2.1: $got" }
+  $devDir = Join-Path $dl 'devel'
+  New-Item -ItemType Directory -Force -Path $devDir | Out-Null
+  & tar.exe -xf $devWhl -C $devDir rocm_sdk_devel/_devel.tar
+  if ($LASTEXITCODE -ne 0) { throw "tar failed extracting $devWhl ($LASTEXITCODE)" }
+  & tar.exe -xf (Join-Path $devDir 'rocm_sdk_devel\_devel.tar') -C $rocmPath --strip-components=1 _rocm_sdk_devel/lib/cmake
+  if ($LASTEXITCODE -ne 0) { throw "tar failed unpacking the devel tarball ($LASTEXITCODE)" }
+  Remove-Item -Recurse -Force $devDir, $devWhl
+  if (-not (Test-Path (Join-Path $rocmPath 'lib\cmake\hip-lang\hip-lang-config.cmake'))) { throw 'hip-lang-config.cmake missing after the devel unpack' }
   $hipCxx = Join-Path $rocmPath 'lib\llvm\bin\amdclang++.exe'
   if (-not (Test-Path $hipCxx)) { throw "amdclang++.exe not found at $hipCxx" }
   "ROCM_PATH=$rocmPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append

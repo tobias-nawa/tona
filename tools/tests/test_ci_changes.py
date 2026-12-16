@@ -241,9 +241,13 @@ EXPECTED = {
     "engine-macos": {"metal", "macos"},
     "engine-windows": {"installer", "windows"},
     "engine-windows-cuda": {"cuda", "windows"},
+    "engine-windows-hip": {"shared", "hip", "windows", "installer"},
     "release-build-windows": {"win_release"},
 }
 LINUX_TIER = {"engine-cpu-tests", "clang-tidy", "mini-tokens", "e2e-cpu", "ubuntu-no-gpu", "coverage", "fullstack-e2e"}
+# The one platform job that a shared-code change starts: the Windows HIP build compiles the host sources with another
+# compiler (#1307 was a break in engine/client that only that compiler reported)
+SHARED_PLATFORM_JOB = {"engine-windows-hip"}
 
 
 def test_tests_jobs_read_the_areas_of_the_table():
@@ -264,7 +268,7 @@ def test_coverage_py_complements_full_coverage():
 
 def test_shared_code_starts_only_the_linux_tier_on_a_pull_request():
     conds = job_conditions("tests")
-    assert {j for j in EXPECTED if "shared" in areas_read(conds[j])} == LINUX_TIER
+    assert {j for j in EXPECTED if "shared" in areas_read(conds[j])} == LINUX_TIER | SHARED_PLATFORM_JOB
 
 
 def test_every_job_runs_on_main():
