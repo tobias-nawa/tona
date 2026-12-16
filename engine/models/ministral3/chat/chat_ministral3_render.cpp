@@ -88,8 +88,8 @@ std::vector<ChatPiece> Mistral3Format::render_pieces(const std::vector<Message>&
     return out;
 }
 
-std::unique_ptr<OutputParser> Mistral3Format::make_parser(bool, const json&) const {
-    return std::make_unique<Mistral3Parser>();
+std::unique_ptr<OutputParser> Mistral3Format::make_parser(bool, const json& tools) const {
+    return gate_tool_calls(std::make_unique<Mistral3Parser>(), tools);
 }
 
 std::string Mistral3Format::think_close(bool with_message) const { return with_message ? "\n[/THINK]\n" : "[/THINK]"; }

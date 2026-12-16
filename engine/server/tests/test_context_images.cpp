@@ -210,7 +210,7 @@ void test_stage1_tool_mask_and_recall_escape_marks() {
         ServerContext ctx;
         ContextSettings set = make_compact_settings(true);
         set.params.n_ctx = 4000;
-        set.params.mask_trigger = 0.20;
+        set.params.mask_trigger = 0.10;  // no max_tokens reserves nothing: the same absolute trigger as with n_ctx 2000
         set.params.trigger = 0.90;
         set.params.mask_keep_recent_tools = 1;
         set.params.mask_min_chars = 100;

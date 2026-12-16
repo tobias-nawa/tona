@@ -298,6 +298,14 @@ void Engine::prune_cancelled_prefills() {
     }
 }
 
+bool Engine::head_needs_plain_admit() const {
+    if (static_cast<int>(act_.size() + prefills_.size()) >= gen_.seqs()) return false;
+    std::lock_guard lk(mu_);
+    const auto it =
+        std::min_element(q_.begin(), q_.end(), [](const auto& a, const auto& b) { return a->prio() < b->prio(); });
+    return it != q_.end() && !(*it)->warm && !(*it)->idle && !eligible_interleave(**it);
+}
+
 void Engine::admit_interleaved_prefills() {
     prune_cancelled_parked();
     prune_cancelled_prefills();
@@ -307,8 +315,12 @@ void Engine::admit_interleaved_prefills() {
             std::lock_guard lk(mu_);
             if (quit_) return;
             auto it = std::find_if(q_.begin(), q_.end(), [](const auto& j) { return j->cancel.load(); });
-            if (it == q_.end())
-                it = std::find_if(q_.begin(), q_.end(), [](const auto& j) { return eligible_interleave(*j); });
+            if (it == q_.end()) {
+                // Best priority first, as admit() would pick. A best job that cannot interleave (images, warm-up)
+                // stops interleaved admission: it must not wait behind lower-priority text jobs (admit_pending).
+                it = next_job(q_, !act_.empty() || !parked_.empty() || !prefills_.empty());
+                if (it != q_.end() && !eligible_interleave(**it)) it = q_.end();
+            }
             if (it == q_.end()) break;
             jp = *it;
             q_.erase(it);

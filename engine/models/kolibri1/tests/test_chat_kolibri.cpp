@@ -60,7 +60,7 @@ struct Result {
 };
 
 static Result run(const std::string& out, bool thinking, size_t step) {
-    const json tools = json::array();
+    const json tools = json::parse(R"([{"type":"function","function":{"name":"x"}}])");
     const auto parser = fmt().make_parser(thinking, tools);
     Result r;
     auto take = [&](const std::vector<OutputParser::Event>& ev) {

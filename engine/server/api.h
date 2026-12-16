@@ -3,6 +3,7 @@
 // Requests of the Anthropic and OpenAI APIs -> messages in the chat template's format (server/chat)
 #pragma once
 
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -24,6 +25,10 @@ struct ImagePart {
     int max_tokens = 0;  // 0: the server default; OpenAI detail "low" and "high" set the budget (see api_image.cpp)
 };
 
+// No max_tokens in the request: up to the end of the context as with OpenAI. Lookback treats it as "reserve nothing"
+// (context::kMaxTokensUnset, same value; test_context_hook checks it).
+inline constexpr int kMaxTokensUnset = std::numeric_limits<int>::max();
+
 struct Request {
     // 8-byte aligned fields first to avoid excessive padding (clang-analyzer-optin.performance.Padding)
     uint64_t seed = 0;  // 0: random
@@ -44,8 +49,8 @@ struct Request {
     std::string force_name;
     std::string response_schema_name;
     // 4-byte fields
-    int think_budget = -1;  // explicit: thinking {type: enabled, budget_tokens} (-1: from the effort level)
-    int max_tokens = 4096;
+    int think_budget = -1;              // explicit: thinking {type: enabled, budget_tokens} (-1: from the effort level)
+    int max_tokens = 4096;              // kMaxTokensUnset: no limit given
     float temperature = -1, top_p = 1;  // -1: not given (server default TONA_TEMPERATURE)
     int top_k = 0;
     ResponseFormatKind response_format = ResponseFormatKind::text;

@@ -167,7 +167,16 @@ size_t find_function_start(const std::string& b, size_t& prefix_len) {
 
 }  // namespace
 
-Qwen3CoderParser::Qwen3CoderParser(bool thinking, const json& tools) : st_(thinking ? think : text), tools_(tools) {}
+// Without offered tools (none given, or tool_choice none emptied them) a <tool_call> block is plain text: a client
+// that turned tools off must never receive a structured call, which its agent loop could run.
+Qwen3CoderParser::Qwen3CoderParser(bool thinking, const json& tools)
+    : st_(thinking ? think : text), tools_(tools), tools_offered_(tools.is_array() && !tools.empty()) {}
+
+// The tag that ends the current text section; empty when nothing ends it
+std::string Qwen3CoderParser::section_tag() const {
+    if (st_ == think) return "</think>";
+    return tools_offered_ ? "<tool_call>" : "";
+}
 
 // Emits text up to the end but holds back trailing whitespace and a possible start of the closing tag
 void Qwen3CoderParser::flush_text(std::vector<Event>& ev, bool all) {
@@ -180,8 +189,8 @@ void Qwen3CoderParser::flush_text(std::vector<Event>& ev, bool all) {
     }
     size_t keep = 0;
     if (!all) {
-        const std::string tag = st_ == think ? "</think>" : "<tool_call>";
-        for (size_t k = std::min(tag.size() - 1, buf_.size()); k > 0; k--)
+        const std::string tag = section_tag();
+        for (size_t k = tag.empty() ? 0 : std::min(tag.size() - 1, buf_.size()); k > 0; k--)
             if (ends_with(buf_, tag.substr(0, k))) {
                 keep = k;
                 break;
@@ -205,8 +214,8 @@ std::vector<OutputParser::Event> Qwen3CoderParser::feed(const std::string& piece
     buf_ += piece;
     while (true) {
         if (st_ == think || st_ == text) {
-            const std::string tag = st_ == think ? "</think>" : "<tool_call>";
-            const size_t p = buf_.find(tag);
+            const std::string tag = section_tag();
+            const size_t p = tag.empty() ? std::string::npos : buf_.find(tag);
             if (p == std::string::npos) {
                 flush_text(ev, false);
                 return ev;
@@ -220,7 +229,13 @@ std::vector<OutputParser::Event> Qwen3CoderParser::feed(const std::string& piece
         } else {
             const size_t p = buf_.find("</tool_call>");
             if (p == std::string::npos) return ev;
-            ev.push_back({Event::tool_call, {}, parse_call(buf_.substr(0, p))});
+            ToolCall c = parse_call(buf_.substr(0, p));
+            if (c.name.empty()) {
+                // As in finish(): a block without a name is no call; keep what the model wrote
+                ev.push_back({Event::text, "<tool_call>" + buf_.substr(0, p) + "</tool_call>", {}});
+            } else {
+                ev.push_back({Event::tool_call, {}, std::move(c)});
+            }
             buf_.erase(0, p + 12);
             st_ = text;
             at_start_ = true;

@@ -221,9 +221,9 @@ bool Engine::quitting() const {
 }
 
 void Engine::admit_pending() {
-    if (should_interleave_queue()) {
+    while (should_interleave_queue()) {
         admit_interleaved_prefills();
-        return;
+        if (quitting() || !head_needs_plain_admit() || !admit_or_resume()) return;
     }
     while (admit_or_resume()) {
         if (quitting() || should_interleave_queue()) break;

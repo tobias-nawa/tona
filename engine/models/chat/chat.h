@@ -5,6 +5,7 @@
 // tests/chat_vs_jinja.py compares each against its template via jinja2.
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -63,5 +64,33 @@ public:
     virtual std::vector<Event> finish() = 0;
     virtual bool truncated() const = 0;  // after finish: a truncated tool call was dropped
 };
+
+// Parser for a request that offered no tools (none given, or tool_choice none): a format whose own parser does not
+// check this gets wrapped, and every call it finds comes out as plain text. A client that turned tools off must never
+// receive a structured call, which its agent loop could run.
+class NoToolCallsParser final : public OutputParser {
+public:
+    explicit NoToolCallsParser(std::unique_ptr<OutputParser> inner) : inner_(std::move(inner)) {}
+    std::vector<Event> feed(const std::string& piece) override { return as_text(inner_->feed(piece)); }
+    std::vector<Event> finish() override { return as_text(inner_->finish()); }
+    bool truncated() const override { return inner_->truncated(); }
+
+private:
+    static std::vector<Event> as_text(std::vector<Event> ev) {
+        for (Event& e : ev) {
+            if (e.kind != Event::tool_call) continue;
+            e = {Event::text,
+                 e.call.name + " " + e.call.object_args().dump(-1, ' ', false, json::error_handler_t::replace),
+                 {}};
+        }
+        return ev;
+    }
+    std::unique_ptr<OutputParser> inner_;
+};
+
+inline std::unique_ptr<OutputParser> gate_tool_calls(std::unique_ptr<OutputParser> p, const json& tools) {
+    if (tools.is_array() && !tools.empty()) return p;
+    return std::make_unique<NoToolCallsParser>(std::move(p));
+}
 
 }  // namespace tona::server
