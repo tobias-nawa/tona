@@ -107,19 +107,50 @@ func (s *api) uploadDocument(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDocuments(w) {
 		return
 	}
+	if key := r.Header.Get(idempotencyKeyHeader); key != "" && !documents.ValidIdempotencyKey(key) {
+		writeError(w, http.StatusBadRequest, "bad_request", "Idempotency-Key must be 8-64 characters of A-Z, a-z, 0-9, _ or -.")
+		return
+	}
 	filename, data, ok := readDocumentUpload(w, r)
 	if !ok {
 		return
 	}
-	doc, err := s.cfg.Documents.Ingest(engine.WithScopedSessionID(r.Context(), "tona-doc-ingest", false), filename, data, s.cfg.Parser)
+	ctx := engine.WithScopedSessionID(r.Context(), "tona-doc-ingest", false)
+	status := http.StatusCreated
+	var doc documents.Document
+	var err error
+	if key := r.Header.Get(idempotencyKeyHeader); key != "" {
+		var replayed bool
+		doc, replayed, err = s.cfg.Documents.IngestIdempotent(ctx, uploadIdempotencyOwner(r), key, filename, data, s.cfg.Parser)
+		if replayed {
+			status = http.StatusOK
+		}
+	} else {
+		doc, err = s.cfg.Documents.Ingest(ctx, filename, data, s.cfg.Parser)
+	}
+	if errors.Is(err, documents.ErrIdempotencyConflict) {
+		writeError(w, http.StatusConflict, "idempotency_conflict", "This Idempotency-Key was already used with different file content.")
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{
+	writeJSON(w, status, map[string]any{
 		"document":      doc,
 		"auto_attached": doc.AutoAttachedVersion > 0 && doc.AutoAttachedVersion == doc.VersionCount,
 	})
+}
+
+// idempotencyKeyHeader lets mobile clients retry an upload after a read timeout without creating a second document.
+const idempotencyKeyHeader = "Idempotency-Key"
+
+// uploadIdempotencyOwner scopes keys per paired device so two devices cannot collide; browser sessions share "local".
+func uploadIdempotencyOwner(r *http.Request) string {
+	if id := currentDeviceID(r.Context()); id != "" {
+		return "device:" + id
+	}
+	return "local"
 }
 
 func readDocumentUpload(w http.ResponseWriter, r *http.Request) (string, []byte, bool) {

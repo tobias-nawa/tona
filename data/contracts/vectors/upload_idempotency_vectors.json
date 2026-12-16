@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "header": "Idempotency-Key",
+  "route": "POST /api/documents",
+  "key_pattern": "^[A-Za-z0-9_-]{8,64}$",
+  "retention_days": 30,
+  "valid_keys": ["abcd1234", "3f2b9c1e-7a44-4d0e-9b1f-0c5d8a6e2f11", "A_b-C_d-E", "k2345678901234567890123456789012345678901234567890123456789012x"],
+  "invalid_keys": ["short", "has space 123", "semi;colon12", "dots.in.key1", "k23456789012345678901234567890123456789012345678901234567890123xx", ""],
+  "invalid_key_status": 400,
+  "invalid_key_code": "bad_request",
+  "first_request": {"status": 201, "body": "document"},
+  "repeat_same_content": {"status": 200, "body": "same shape as first_request, current document state"},
+  "repeat_different_content": {"status": 409, "code": "idempotency_conflict"},
+  "scope": "authenticated device; two devices may use the same key independently"
+}

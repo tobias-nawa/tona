@@ -183,6 +183,14 @@ func schemaSteps() []migrate.Step {
 			Name:    "document_pages_side_table_and_indexes",
 			Up:      migrateV2SideTableAndIndexes,
 		},
+		{
+			Version: 3,
+			Name:    "upload_idempotency",
+			Up: func(tx *sql.Tx) error {
+				_, err := tx.Exec(ddlV3UploadIdempotency)
+				return err
+			},
+		},
 	}
 }
 
