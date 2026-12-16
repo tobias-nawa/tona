@@ -23,6 +23,7 @@ struct OnDisk {
     std::string path;
     std::vector<int32_t> tokens;
     bool logits = true;  // false: a checkpoint inside a prompt, useless for exactly this prompt again
+    std::vector<backend::ImageTag> images;  // full digests of the images among `tokens`
 };
 
 class DiskCacheWriter {
@@ -46,14 +47,16 @@ public:
     void flush();
 
     // True if a checkpoint with `tokens` is already on disk or queued/in-flight (avoids copying HostSnap).
-    bool has_or_pending(const std::vector<int32_t>& tokens) const;
+    bool has_or_pending(const std::vector<int32_t>& tokens, const std::vector<backend::ImageTag>& images = {}) const;
     // Queues a checkpoint write to the background thread. Returns false if disabled, duplicate, or queue is full.
     bool enqueue(backend::HostSnap snap, std::vector<float> logits);
     // Queues a shared-prefix snapshot without copying its refcounted segments.
     bool enqueue_shared(SharedSnap snap, std::vector<float> logits);
 
-    // Longest on-disk checkpoint that is a prefix of `prompt`, strictly longer than `min_len`, and usable.
-    std::optional<OnDisk> find_best(const std::vector<int32_t>& prompt, size_t min_len) const;
+    // Longest on-disk checkpoint that is a prefix of `prompt`, strictly longer than `min_len`, and usable. Its images
+    // must carry the digests of the prompt's images (`want`): equal token ids alone do not prove equal pixels.
+    std::optional<OnDisk> find_best(const std::vector<int32_t>& prompt, size_t min_len,
+                                    const std::vector<backend::ImageTag>& want = {}) const;
     // Removes a broken/unusable entry from the in-memory index.
     void erase(const std::string& path);
     size_t count() const;
@@ -67,9 +70,11 @@ private:
     struct Pending {
         std::string path;
         std::vector<int32_t> tokens;
+        std::vector<backend::ImageTag> images;
     };
 
-    bool has_locked(const std::string& path, const std::vector<int32_t>& tokens) const;
+    bool has_locked(const std::string& path, const std::vector<int32_t>& tokens,
+                    const std::vector<backend::ImageTag>& images) const;
     void worker_loop();
     bool write_segments(const SharedSnap& snap) const;
     void process_job(Job& job);

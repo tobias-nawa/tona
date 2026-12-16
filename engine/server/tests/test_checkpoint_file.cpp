@@ -252,7 +252,7 @@ void test_previous_version_is_refused_and_delta_survives(const std::string& dir)
         int32_t commit, parity;
         uint64_t n_logits, n_state, n_kv, n_pool, n_dring;
     };
-    static_assert(sizeof(HeadV3) + sizeof(int64_t) == sizeof(DiskHead));
+    static_assert(sizeof(HeadV3) + 2 * sizeof(int64_t) == sizeof(DiskHead));
     const auto logits = make_logits();
     const HeadV3 old{
         DISK_MAGIC,    3, FP, h.tokens.size(), h.pos, h.commit, h.parity, logits.size(), h.state.size(), h.kv.size(),
@@ -282,8 +282,9 @@ void test_previous_version_is_refused_and_delta_survives(const std::string& dir)
 void test_size_overflow_is_refused(const std::string& dir) {
     const HostSnap h = make_snap();
     const std::string path = dir + "/overflow.bin";
-    DiskHead hd{DISK_MAGIC,       DISK_VERSION, FP, h.tokens.size(), h.pos, h.commit, h.parity, 0, 0, STATE,
-                ~uint64_t{0} - 8, 64,           0};
+    DiskHead hd{
+        DISK_MAGIC, DISK_VERSION, FP, h.tokens.size(), h.pos, h.commit, h.parity, 0, 0, STATE, ~uint64_t{0} - 8, 64, 0,
+        0};
     std::vector<char> bytes(sizeof hd);
     std::memcpy(bytes.data(), &hd, sizeof hd);
     spit(path, bytes);
@@ -300,7 +301,8 @@ void test_v5_kv_plane_overflow_is_refused(const std::string& dir) {
     const SegHash sh = compute_seg_hash(FP, 0, h.tokens.size(), h.tokens.data());
     const DiskSegRef ref{sh.lo, sh.hi, 0, h.tokens.size(), 0, 0};
     const DiskHead hd{
-        DISK_MAGIC, DISK_VERSION_SHARED, FP, h.tokens.size(), h.pos, h.commit, h.parity, 0, 0, h.state.size(), 0, 0, 0};
+        DISK_MAGIC, DISK_VERSION_SHARED, FP, h.tokens.size(), h.pos, h.commit, h.parity, 0, 0, h.state.size(), 0, 0, 0,
+        0};
     const DiskV5Ext ext{h.tokens.size(), 0, 0, 0, 1, 2, 0, 0};
     std::vector<char> bytes;
     auto add = [&](const void* p, size_t n) {
@@ -341,6 +343,53 @@ void test_pos_ntok_mismatch_is_refused(const std::string& dir) {
     }
 }
 
+std::vector<tona::backend::ImageTag> make_tags(uint8_t seed) {
+    tona::backend::ImageTag t;
+    t.begin = 3, t.rows = 2, t.px_w = 28, t.px_h = 56, t.hash[0] = seed, t.hash[31] = 0xee;
+    return {t};
+}
+
+// The digests of the images are stored with the checkpoint; a file made for other pixels (same token ids) is refused
+void test_image_tags_round_trip(const std::string& dir) {
+    HostSnap h = make_snap();
+    h.image_tags = make_tags(1);
+    const auto logits = make_logits();
+    const std::string path = dir + "/img.bin";
+    EXPECT(write_checkpoint(path, FP, logits, h));
+    EXPECT(fs::file_size(path) ==
+           sizeof(DiskHead) + sizeof(int32_t) * 6 + sizeof(float) * VOCAB + STATE + 100 + 7 + sizeof(DiskImageTag));
+    HostSnap got;
+    std::vector<float> l;
+    const auto same = make_tags(1), other = make_tags(2);
+    EXPECT(read_checkpoint(path, {FP, h.tokens, VOCAB, STATE, nullptr, &same}, l, got) && got.image_tags == same);
+    EXPECT(!read_checkpoint(path, {FP, h.tokens, VOCAB, STATE, nullptr, &other}, l, got));
+    const std::vector<tona::backend::ImageTag> none;
+    EXPECT(!read_checkpoint(path, {FP, h.tokens, VOCAB, STATE, nullptr, &none}, l, got));
+    std::vector<int32_t> tokens;
+    std::vector<tona::backend::ImageTag> tags;
+    EXPECT(read_checkpoint_tokens(path, FP, tokens, g_has_logits, &tags) && tags == same && tokens == h.tokens);
+    // Same tokens, other pixels: another file name, so one cannot shadow the other on the SSD
+    EXPECT(checkpoint_path("/d", FP, h.tokens, same) != checkpoint_path("/d", FP, h.tokens, other));
+    EXPECT(checkpoint_path("/d", FP, h.tokens, same) != checkpoint_path("/d", FP, h.tokens));
+}
+
+// Files of the formats before the image tags carry no digests: refused whole, never read as "no images"
+void test_files_before_image_tags_are_refused(const std::string& dir) {
+    const HostSnap h = make_snap();
+    const std::string path = dir + "/old.bin";
+    EXPECT(write_checkpoint(path, FP, make_logits(), h));
+    for (const uint32_t old : {4u, 5u}) {
+        std::vector<char> bytes = slurp(path);
+        std::memcpy(&bytes[offsetof(DiskHead, version)], &old, sizeof old);
+        spit(path, bytes);
+        HostSnap got;
+        std::vector<float> l;
+        std::vector<int32_t> tokens;
+        EXPECT(!read_checkpoint(path, {FP, h.tokens, VOCAB, STATE}, l, got));
+        EXPECT(!read_checkpoint_tokens(path, FP, tokens, g_has_logits));
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -363,5 +412,7 @@ int main() {
         test_size_overflow_is_refused(dir);
         test_v5_kv_plane_overflow_is_refused(dir);
         test_pos_ntok_mismatch_is_refused(dir);
+        test_image_tags_round_trip(dir);
+        test_files_before_image_tags_are_refused(dir);
     });
 }
