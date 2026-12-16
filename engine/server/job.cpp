@@ -4,6 +4,8 @@
 
 #include <algorithm>
 
+#include "base/utf8_sanitize.h"
+
 namespace tona::server {
 
 namespace {
@@ -70,11 +72,11 @@ std::string extract_agent_header(const httplib::Request& req) {
 }
 
 void tag_origin(Job& j, const httplib::Request& req, const json& body) {
-    j.session = extract_session_header(req);
-    j.agent = extract_agent_header(req);
+    j.session = sanitize_utf8(extract_session_header(req));
+    j.agent = sanitize_utf8(extract_agent_header(req));
     const std::string cls = first_header(req, "x-tona-role", "x-claude-code-request-class");
     j.role = cls == "main" || cls == "auxiliary" || cls == "subagent" ? cls : !j.agent.empty() ? "subagent" : "main";
-    j.project = req.get_header_value("x-tona-project");
+    j.project = sanitize_utf8(req.get_header_value("x-tona-project"));
     if (!j.project.empty()) return;
     j.project = project_from_system(system_text(body));
 }

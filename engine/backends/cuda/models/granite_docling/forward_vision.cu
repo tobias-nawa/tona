@@ -90,12 +90,7 @@ void Forward::prefill_vision_narrow(const std::vector<float>& host_emb, const st
             emit_decode_layer(l, 1, nullptr, pos_ + t, ds_ptr);
         }
         if (t >= n - n_logits) {
-            if (q8_ok_)
-                kern::launch_rmsnorm_q8({x_.as<float>(), out_norm_, xn_.as<float>(), xq_.as<int8_t>(),
-                                         xq_meta_.as<kern::Q8Meta>(), d, h_.rms_eps},
-                                        1, st_);
-            else
-                launch_rmsnorm({x_.as<float>(), out_norm_, nullptr, xn_.as<float>(), d, 1, h_.rms_eps}, st_);
+            emit_norm_q8(x_.as<float>(), out_norm_, 1);
             mv(lm_head_, xn_.as<float>(), logits_.as<float>(), 1);
             if (sc_.inv_logits != 1.0f) launch_scale(logits_.as<float>(), sc_.inv_logits, h_.vocab, st_);
             const size_t lb = static_cast<size_t>(h_.vocab) * sizeof(float);

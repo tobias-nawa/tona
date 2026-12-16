@@ -145,6 +145,30 @@ void test_stop_drain_and_fast_stop(const std::string& dir) {
     for (const auto& f : fs::directory_iterator(dir)) EXPECT(f.path().extension() != ".tmp");
 }
 
+// Checkpoints of the same token ids with other image digests are separate files, and a lookup takes only the one whose
+// images match the prompt's
+void test_image_digests(const std::string& dir) {
+    tona::backend::ImageTag a, b;
+    a.begin = b.begin = 2, a.rows = b.rows = 2, a.hash[0] = 1, b.hash[0] = 2;
+    const std::vector<int32_t> t = {1, 2, 0x40000001, 0x40000002, 3, 4};
+    const std::vector<int32_t> longer = {1, 2, 0x40000001, 0x40000002, 3, 4, 5};
+    DiskCacheWriter w;
+    w.start(dir, FP, 1.0, {});
+    HostSnap sa = make_snap(t), sb = make_snap(t);
+    sa.image_tags = {a}, sb.image_tags = {b};
+    EXPECT(w.enqueue(sa, make_logits()));
+    EXPECT(w.has_or_pending(t, {a}) && !w.has_or_pending(t, {b}));
+    EXPECT(w.enqueue(sb, make_logits()));
+    w.flush();
+    EXPECT(w.count() == 2);
+    const auto got_a = w.find_best(longer, 0, {a}), got_b = w.find_best(longer, 0, {b});
+    EXPECT(got_a && got_b && got_a->path != got_b->path && got_a->images == std::vector{a});
+    tona::backend::ImageTag forged = a;
+    forged.hash[0] = 3;
+    EXPECT(!w.find_best(longer, 0, {forged}).has_value());
+    w.stop();
+}
+
 }  // namespace
 
 int main() {
@@ -154,9 +178,11 @@ int main() {
     fs::create_directories(base / "a");
     fs::create_directories(base / "b");
     fs::create_directories(base / "c");
+    fs::create_directories(base / "d");
     test_async_write_dedup_and_lookup((base / "a").string());
     test_pruning((base / "b").string());
     test_stop_drain_and_fast_stop((base / "c").string());
+    test_image_digests((base / "d").string());
     printf("disk_writer tests passed\n");
     return 0;
 }

@@ -339,6 +339,7 @@ backend::HostSnap materialize_snap(const SharedSnap& snap, const backend::SnapLa
     if (!snap.shared()) return snap.local;
     backend::HostSnap full;
     full.tokens = snap.local.tokens;
+    full.image_tags = snap.local.image_tags;
     full.pos = snap.local.pos;
     full.commit = snap.local.commit;
     full.parity = snap.local.parity;

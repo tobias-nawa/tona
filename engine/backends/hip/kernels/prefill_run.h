@@ -17,15 +17,16 @@
 #include <vector>
 
 #include "backends/hip/kernels/gemm/gemm.h"
+#include "backends/hip/kernels/mega_invariants.h"
 #include "backends/hip/kernels/prefill_kernels.h"
 #include "backends/hip/kernels/prefill_yield.h"
 #include "backends/hip/runtime/mega.h"
 
 namespace tona::gpu {
 
-constexpr int EB = 8;          // size of w16 in experts (slices of dense matrices, copy buffers of the experts)
-constexpr int MB = 32;         // experts per batch in the MoE at most (staging buffer in RAM: 40)
-constexpr int SCORE_TOK = 32;  // tokens per pass when scoring the indexer blocks
+constexpr int EB = kMegaPrefillEb;  // size of w16 in experts (slices of dense matrices, copy buffers of the experts)
+constexpr int MB = 32;              // experts per batch in the MoE at most (staging buffer in RAM: 40)
+constexpr int SCORE_TOK = 32;       // tokens per pass when scoring the indexer blocks
 
 // Areas of the workspace; with base = nullptr it only measures
 struct Carve {
@@ -57,6 +58,7 @@ struct PfBufs {
 struct PfDims {
     int d, ff, sff, ne;
     int max_e;    // size class of the experts per layer (expert_cap)
+    int lat;      // latent MoE width (nemotron_h; 0 for non-latent architectures)
     int64_t hcd;  // floats of the residual per token (the Coder: n_hc streams of d)
     int kd, vd, ch, nk, nv;
     int nh, nkv, hd, idim, ih, blk, topk;
@@ -78,6 +80,14 @@ bool pf_fp8_on(const ModelBase& m);
 // The dense weight w takes the FP8 route of the prefill (gemmq_fp8); the planner uses the same test to size the weight
 // cache
 bool pf_fp8_route(const PfW& w, bool fp8_on, int64_t max_in, int64_t max_rows);
+
+// Checked slice height in rows for dense prefill matmuls and the LM head: uses prefill_slice_rows and throws instead
+// of looping forever or overflowing w16 if a weight row exceeds scratch capacity.
+inline int64_t pf_slice_rows_checked(size_t cap_elems, int64_t in) {
+    const size_t per = in > 0 ? prefill_slice_rows(cap_elems, static_cast<size_t>(in)) : 0u;
+    if (per == 0u) throw std::runtime_error("gpu::Mega: prefill weight row exceeds w16 scratch capacity");
+    return static_cast<int64_t>(per);
+}
 
 // Chunk size and group (tokens per layer-major sweep) of one prefill; layered: layer by layer, else chunk by chunk
 struct PfPlan {

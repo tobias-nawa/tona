@@ -5,6 +5,7 @@
 #include <limits>
 #include <stdexcept>
 
+#include "backends/cuda/models/inkling2/ik_shape_check.h"
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "backends/cuda/models/ministral3/shape_check.h"
 #include "backends/cuda/models/nemotron_h/nh_draft_plan.h"
@@ -240,53 +241,118 @@ void test_nh_shape_bounds() {
     EXPECT(throws_runtime([&] { tona::cuda::nh_check_shapes(base, plan, bad_layout); }));
 }
 
-void test_sibling_model_shape_bounds() {
+void test_kolibri_shape_bounds() {
+    using tona::cuda::kolibri::compute_kolibri_seq_layout;
+    using tona::cuda::kolibri::kolibri_check_shapes;
+    constexpr uint32_t kI32Max = static_cast<uint32_t>(std::numeric_limits<int32_t>::max());
+    constexpr uint32_t kMaxRing = kI32Max - static_cast<uint32_t>(tona::backend::BMAX);
+
     tona::Kolibri1Hparams kh{};
-    kh.n_layer = 50;
-    kh.d = 2560;
-    kh.n_head = 48;
-    kh.n_head_kv = 4;
-    kh.head_dim = 128;
-    kh.window = 513;
-    kh.n_dense = 2;
-    kh.dense_ff = 3584;
-    kh.n_expert = 384;
-    kh.n_expert_used = 6;
-    kh.expert_ff = 512;
-    kh.shexp_ff = 512;
-    kh.index_topk = 2048;
-    kh.pool_block = 16;
-    tona::cuda::kolibri::kolibri_check_shapes(kh);
+    kh.n_layer = 50, kh.d = 2560, kh.n_head = 48, kh.n_head_kv = 4, kh.head_dim = 128, kh.window = 513;
+    kh.n_dense = 2, kh.dense_ff = 3584, kh.n_expert = 384, kh.n_expert_used = 6, kh.expert_ff = 512, kh.shexp_ff = 512;
+    kh.index_topk = 2048, kh.pool_block = 16, kh.pool_blocks = 1024;
+    kolibri_check_shapes(kh);
 
     auto kbad = kh;
     kbad.d = 0;
-    EXPECT(throws_runtime([&] { tona::cuda::kolibri::kolibri_check_shapes(kbad); }));
+    EXPECT(throws_runtime([&] { kolibri_check_shapes(kbad); }));
     kbad = kh;
     kbad.n_expert = 0;
-    EXPECT(throws_runtime([&] { tona::cuda::kolibri::kolibri_check_shapes(kbad); }));
+    EXPECT(throws_runtime([&] { kolibri_check_shapes(kbad); }));
     kbad = kh;
     kbad.n_expert_used = 0;
-    EXPECT(throws_runtime([&] { tona::cuda::kolibri::kolibri_check_shapes(kbad); }));
+    EXPECT(throws_runtime([&] { kolibri_check_shapes(kbad); }));
     kbad = kh;
     kbad.n_expert = 4;
     kbad.n_expert_used = 6;
-    EXPECT(throws_runtime([&] { tona::cuda::kolibri::kolibri_check_shapes(kbad); }));
+    EXPECT(throws_runtime([&] { kolibri_check_shapes(kbad); }));
     kbad = kh;
     kbad.index_topk = std::numeric_limits<uint32_t>::max();
-    EXPECT(throws_runtime([&] { tona::cuda::kolibri::kolibri_check_shapes(kbad); }));
+    EXPECT(throws_runtime([&] { kolibri_check_shapes(kbad); }));
     kbad = kh;
     kbad.pool_block = 0;
-    EXPECT(throws_runtime([&] { tona::cuda::kolibri::kolibri_check_shapes(kbad); }));
+    EXPECT(throws_runtime([&] { kolibri_check_shapes(kbad); }));
     kbad.pool_block = 1;
-    EXPECT(throws_runtime([&] { tona::cuda::kolibri::kolibri_check_shapes(kbad); }));
+    EXPECT(throws_runtime([&] { kolibri_check_shapes(kbad); }));
+    kbad.pool_block = kMaxRing + 1u;
+    EXPECT(throws_runtime([&] { kolibri_check_shapes(kbad); }));
+    kbad.pool_block = 0xFFFFFFF8u;  // would wrap raw_cap = pool_block + BMAX to 0
+    EXPECT(throws_runtime([&] { kolibri_check_shapes(kbad); }));
+    kbad = kh;
+    kbad.pool_blocks = 0;
+    EXPECT(throws_runtime([&] { kolibri_check_shapes(kbad); }));
+    kbad.pool_blocks = 0x80000000u;
+    EXPECT(throws_runtime([&] { kolibri_check_shapes(kbad); }));
+    kbad.pool_blocks = kI32Max / 16u + 1u;
+    EXPECT(throws_runtime([&] { kolibri_check_shapes(kbad); }));
+    kbad = kh;
+    kbad.window = 0;
+    EXPECT(throws_runtime([&] { kolibri_check_shapes(kbad); }));
+    kbad.window = kMaxRing + 1u;
+    EXPECT(throws_runtime([&] { kolibri_check_shapes(kbad); }));
+    kbad.window = 0xFFFFFFF8u;  // would wrap ring_cap = window + BMAX to 0
+    EXPECT(throws_runtime([&] { kolibri_check_shapes(kbad); }));
+
     auto kok = kh;
     kok.pool_block = 2;
-    tona::cuda::kolibri::kolibri_check_shapes(kok);
+    kok.window = 1;
+    kok.pool_blocks = kI32Max / 2u;
+    kolibri_check_shapes(kok);
+    kok.window = kMaxRing;
+    kok.pool_block = kMaxRing;
+    kok.pool_blocks = 1;
+    kolibri_check_shapes(kok);
+    kok.n_layer = 2;
+    kok.n_dense = 0;
+    kok.is_window = {1, 0};
+    kok.kv_source = {0, 1};
+    const auto sl = compute_kolibri_seq_layout(kok, 32768);
+    EXPECT(sl.ring_cap == std::numeric_limits<int32_t>::max() && sl.raw_cap == std::numeric_limits<int32_t>::max() &&
+           sl.max_blk == 2);
+}
+
+void test_ik_dspark_swa_bounds() {
+    using tona::cuda::ik_check_dspark_swa;
+    constexpr int32_t kMaxSwa = std::numeric_limits<int32_t>::max() - 16;
+    EXPECT(ik_check_dspark_swa(0) == 0);
+    EXPECT(ik_check_dspark_swa(1, true) == 1);
+    EXPECT(ik_check_dspark_swa(128, true) == 128);
+    EXPECT(ik_check_dspark_swa(static_cast<uint64_t>(kMaxSwa)) == kMaxSwa);
+    EXPECT(ik_check_dspark_swa(static_cast<uint64_t>(kMaxSwa), true) == kMaxSwa);
+
+    EXPECT(throws_runtime([] { (void)ik_check_dspark_swa(0x7FFFFFF0u); }));
+    EXPECT(throws_runtime([] { (void)ik_check_dspark_swa(0x7FFFFFF0u, true); }));
+    EXPECT(throws_runtime([] { (void)ik_check_dspark_swa(0xFFFFFFFFu); }));
+    EXPECT(throws_runtime([] { (void)ik_check_dspark_swa(uint64_t{1} << 32); }));
+    EXPECT(throws_runtime([] { (void)ik_check_dspark_swa(0, true); }));
+}
+
+void test_sibling_model_shape_bounds() {
+    using tona::cuda::ministral3::m3_check_matrix_q8_align;
+    using tona::cuda::ministral3::m3_check_shapes;
+    using tona::cuda::ministral3::m3_q8_aligned;
+    using tona::cuda::ministral3::m3_type_needs_q8;
 
     tona::Mistral3Hparams m3{};
     m3.n_layer = 40, m3.d = 5120, m3.d_ff = 16384, m3.n_head = 32, m3.n_head_kv = 8;
-    m3.head_dim = 127, m3.n_rot = 64, m3.vocab = 131072;
-    EXPECT(throws_runtime([&] { tona::cuda::ministral3::m3_check_shapes(m3); }));
+    m3.head_dim = 128, m3.n_rot = 64, m3.vocab = 131072;
+    m3_check_shapes(m3);
+    m3.head_dim = 127;
+    EXPECT(throws_runtime([&] { m3_check_shapes(m3); }));
+
+    EXPECT(!m3_q8_aligned(0) && !m3_q8_aligned(16) && !m3_q8_aligned(48) && m3_q8_aligned(32) && m3_q8_aligned(5120));
+    for (uint32_t ft : {0u, 1u, 30u}) {
+        EXPECT(!m3_type_needs_q8(ft));
+        m3_check_matrix_q8_align(ft, 16);
+        m3_check_matrix_q8_align(ft, 48);
+    }
+    for (uint32_t qt : {8u, 12u, 14u, 21u, 40u}) {
+        EXPECT(m3_type_needs_q8(qt));
+        m3_check_matrix_q8_align(qt, 32);
+        m3_check_matrix_q8_align(qt, 5120);
+        EXPECT(throws_runtime([&] { m3_check_matrix_q8_align(qt, 16); }));
+        EXPECT(throws_runtime([&] { m3_check_matrix_q8_align(qt, 48); }));
+    }
 
     tona::qwen3_embed::Dims em{};
     em.d = 4096, em.n_head = 32, em.n_head_kv = 8, em.head_dim = 128, em.ff = 12288;
@@ -414,6 +480,8 @@ int main() {
         test_q35_shape_bounds();
         test_nh_shape_bounds();
         test_lilicorr_dim_bounds();
+        test_kolibri_shape_bounds();
+        test_ik_dspark_swa_bounds();
         test_sibling_model_shape_bounds();
     });
 }

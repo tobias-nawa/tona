@@ -21,7 +21,7 @@ json stop_reason(const Job& j, bool tools) {
 json stop_sequence(const Job& j) { return j.stop_seq.empty() ? json(nullptr) : json(j.stop_seq); }
 
 json tool_use_block(const OutputParser::Event& e) {
-    return {{"type", "tool_use"}, {"id", rand_id("toolu_")}, {"name", e.call.name}, {"input", e.call.args}};
+    return {{"type", "tool_use"}, {"id", rand_id("toolu_")}, {"name", e.call.name}, {"input", e.call.object_args()}};
 }
 
 struct ParsedHttp {
@@ -149,12 +149,13 @@ struct EventStream {
                                                  {"id", rand_id("toolu_")},
                                                  {"name", e.call.name},
                                                  {"input", json::object()}}}});
-        ok = ok && put("content_block_delta",
-                       {{"type", "content_block_delta"},
-                        {"index", idx},
-                        {"delta",
-                         {{"type", "input_json_delta"},
-                          {"partial_json", e.call.args.dump(-1, ' ', false, json::error_handler_t::replace)}}}});
+        ok = ok &&
+             put("content_block_delta",
+                 {{"type", "content_block_delta"},
+                  {"index", idx},
+                  {"delta",
+                   {{"type", "input_json_delta"},
+                    {"partial_json", e.call.object_args().dump(-1, ' ', false, json::error_handler_t::replace)}}}});
         block_stop();
     }
     void text_delta(const OutputParser::Event& e) {
@@ -345,7 +346,9 @@ void handle_count_tokens(ServerContext& ctx, const httplib::Request& req, httpli
         const Request q = from_anthropic(body, ctx.opt.think_default);
         if (!slot->tok || !slot->chat)
             return send_error(res, 503, anthropic_error("overloaded_error", "model engine not ready"));
-        res.set_content(json({{"input_tokens", prompt_of(*slot, q).size()}}).dump(), "application/json");
+        res.set_content(
+            json({{"input_tokens", prompt_of(*slot, q).size()}}).dump(-1, ' ', false, json::error_handler_t::replace),
+            "application/json");
     } catch (const std::exception& e) {
         send_error(res, 400, anthropic_error("invalid_request_error", e.what()));
     }

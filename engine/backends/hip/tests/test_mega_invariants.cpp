@@ -323,6 +323,50 @@ void test_mailbox_seq_stride() {
     }
 }
 
+void test_prefill_w16_and_slice_rows() {
+    using tona::gpu::kMegaPrefillEb;
+    using tona::gpu::prefill_slice_rows;
+    using tona::gpu::prefill_w16_elems;
+
+    // Stock model shapes: 3 * EB * expert_ff * d dominates max_in, so zero extra VRAM is allocated.
+    const size_t stock_w16 = prefill_w16_elems(512u, 2560u, 10240u);
+    check(stock_w16 == size_t{3} * static_cast<size_t>(kMegaPrefillEb) * 512u * 2560u,
+          "stock w16 matches 3 * EB * expert_ff * d");
+    check(prefill_slice_rows(stock_w16, 10240u) == 3072u, "stock slice aligns to 128 rows");
+    check(prefill_slice_rows(stock_w16, 2560u) == 12288u, "stock LM head slice matches 3 * EB * ff");
+
+    // Trigger A: w16 / in < 128 must keep per in [1, cap / in] rather than truncating to 0 (infinite loop).
+    const size_t narrow_w16 = prefill_w16_elems(32u, 256u, 4096u);  // 24 * 32 * 256 = 196608; 196608 / 4096 = 48 < 128
+    check(narrow_w16 == 196608u, "narrow expert shape keeps expert w16 size");
+    const size_t per_f16 = prefill_slice_rows(narrow_w16, 4096u);
+    const size_t per_fp8 = prefill_slice_rows(2u * narrow_w16, 4096u);
+    check(per_f16 == 48u && per_f16 * 4096u <= narrow_w16, "Trigger A f16 slice is non-zero and fits w16");
+    check(per_fp8 == 96u && per_fp8 * 4096u <= 2u * narrow_w16, "Trigger A fp8 slice is non-zero and fits 2 * w16");
+
+    // Boundary behavior around 128 rows: <128 returns exact quotient, >=128 aligns down to a multiple of 128.
+    check(prefill_slice_rows(127u * 64u, 64u) == 127u, "127 rows keeps 127");
+    check(prefill_slice_rows(128u * 64u, 64u) == 128u, "128 rows keeps 128");
+    check(prefill_slice_rows(255u * 64u, 64u) == 128u, "255 rows aligns down to 128");
+    check(prefill_slice_rows(256u * 64u, 64u) == 256u, "256 rows keeps 256");
+
+    // Trigger B: dense projection wider than 3 * EB * expert_ff * d grows w16 so at least one row fits without OOB.
+    const size_t wide_in = 8192u;
+    const size_t wide_w16 = prefill_w16_elems(1u, 128u, wide_in);  // 24 * 1 * 128 = 3072 < 8192
+    check(wide_w16 == wide_in, "Trigger B grows w16 to cover widest dense input row");
+    const size_t wide_per = prefill_slice_rows(wide_w16, wide_in);
+    const size_t wide_per8 = prefill_slice_rows(2u * wide_w16, wide_in);
+    check(wide_per == 1u && wide_per * wide_in <= wide_w16, "Trigger B f16 fits 1 row without overflow");
+    check(wide_per8 == 2u && wide_per8 * wide_in <= 2u * wide_w16, "Trigger B fp8 fits 2 rows without overflow");
+
+    // Dense-only fallback (expert_ff == 0) still covers max(max_in, d) for dense GEMMs and LM head.
+    const size_t dense_w16 = prefill_w16_elems(0u, 2048u, 0u);
+    check(dense_w16 == 2048u && prefill_slice_rows(dense_w16, 2048u) == 1u, "expert_ff==0 covers LM head row width d");
+
+    // Zero width or undersized cap reports 0 so checked callers throw instead of looping or overflowing VRAM.
+    check(prefill_slice_rows(1024u, 0u) == 0u, "in==0 returns 0");
+    check(prefill_slice_rows(1023u, 1024u) == 0u, "cap < in returns 0");
+}
+
 }  // namespace
 
 int main() {
@@ -336,6 +380,7 @@ int main() {
     test_vote_predicted_small_experts();
     test_staging_slot_cap();
     test_mailbox_seq_stride();
+    test_prefill_w16_and_slice_rows();
     std::printf("test_mega_invariants: %s\n", fails ? "FAILED" : "ok");
     return fails ? 1 : 0;
 }

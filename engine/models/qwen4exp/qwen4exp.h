@@ -9,6 +9,8 @@
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -51,8 +53,16 @@ struct Hparams {
     std::vector<uint64_t> ple_head_vocab, ple_head_offset;
 
     bool is_qsa(uint32_t l) const { return (l + 1) % full_attn_interval == 0; }
-    uint32_t dn_k_dim() const { return dn_k_heads * dn_head_dim; }  // 2048
-    uint32_t dn_v_dim() const { return dn_v_heads * dn_head_dim; }  // 6144
+    uint32_t dn_k_dim() const {
+        const uint64_t v = static_cast<uint64_t>(dn_k_heads) * dn_head_dim;
+        if (v > std::numeric_limits<uint32_t>::max()) throw std::overflow_error("Hparams::dn_k_dim exceeds uint32_t");
+        return static_cast<uint32_t>(v);
+    }
+    uint32_t dn_v_dim() const {
+        const uint64_t v = static_cast<uint64_t>(dn_v_heads) * dn_head_dim;
+        if (v > std::numeric_limits<uint32_t>::max()) throw std::overflow_error("Hparams::dn_v_dim exceeds uint32_t");
+        return static_cast<uint32_t>(v);
+    }
 };
 
 // Gated residual module: read (norm, down, up) and write gate (inject; absent at the head)

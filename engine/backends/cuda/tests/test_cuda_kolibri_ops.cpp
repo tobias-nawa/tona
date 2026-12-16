@@ -255,6 +255,41 @@ void test_prefill_max_w_elems() {
     EXPECT(threw);
 }
 
+void test_prefill_moe_supported() {
+    // 64-aligned hidden/expert dims with supported quantized expert types (homogeneous and mixed).
+    for (uint32_t t : {8u, 12u, 13u, 14u, 16u, 19u, 20u, 23u, 29u, 40u, 42u}) {
+        EXPECT(kolibri_prefill_moe_supported(2560, 512, t, t, t));
+        EXPECT(kolibri_prefill_moe_supported(64, 64, t, t, t));
+    }
+    EXPECT(kolibri_prefill_moe_supported(2560, 512, 19, 16, 12));
+
+    // Float expert weights (F32=0, F16=1, BF16=30) must fall back to chunked decode prefill.
+    for (uint32_t ft : {0u, 1u, 30u}) {
+        EXPECT(!kolibri_prefill_moe_supported(2560, 512, ft, ft, ft));
+        EXPECT(!kolibri_prefill_moe_supported(2560, 512, ft, 12, 12));
+        EXPECT(!kolibri_prefill_moe_supported(2560, 512, 12, ft, 12));
+        EXPECT(!kolibri_prefill_moe_supported(2560, 512, 12, 12, ft));
+    }
+
+    // Legacy quant types unsupported by GroupedExperts must also fall back.
+    for (uint32_t lt : {2u, 3u, 6u, 7u}) {
+        EXPECT(!kolibri_prefill_moe_supported(2560, 512, lt, lt, lt));
+    }
+
+    // Odd multiples of 32 (32, 96, 160) are valid for decode but unsupported by 64-wide GroupedExperts.
+    for (uint32_t odd32 : {32u, 96u, 160u}) {
+        EXPECT(!kolibri_prefill_moe_supported(odd32, 64, 12, 12, 12));
+        EXPECT(!kolibri_prefill_moe_supported(64, odd32, 12, 12, 12));
+        EXPECT(!kolibri_prefill_moe_supported(odd32, odd32, 8, 8, 8));
+    }
+
+    // Zero or unaligned dimensions are rejected.
+    EXPECT(!kolibri_prefill_moe_supported(0, 64, 12, 12, 12));
+    EXPECT(!kolibri_prefill_moe_supported(64, 0, 12, 12, 12));
+    EXPECT(!kolibri_prefill_moe_supported(48, 64, 12, 12, 12));
+    EXPECT(!kolibri_prefill_moe_supported(64, 100, 12, 12, 12));
+}
+
 }  // namespace
 
 int main() {
@@ -264,5 +299,6 @@ int main() {
         test_sigmoid_raw_routing();
         test_nll_strip_tiling();
         test_prefill_max_w_elems();
+        test_prefill_moe_supported();
     });
 }

@@ -41,6 +41,7 @@ DSpark::DSpark(Device& dev, const Gguf& g, const DsparkCfg& cfg)
     rope_base_ = (float)g.get_float("dflash.rope.freq_base");
     softcap_ = g.has("dflash.final_logit_softcapping") ? (float)g.get_float("dflash.final_logit_softcapping") : 30.0f;
     target_layers_ = g.get_int_array("dflash.target_layers");
+    dspark_check_target_layers(target_layers_, cfg.n_visits);
     const TensorInfo* w1_meta = g.find("markov_w1.weight");
     if (!w1_meta || w1_meta->dims.size() != 2) throw std::runtime_error("Metal DSpark: missing markov_w1.weight");
     check_dspark_shapes({(int64_t)g.get_uint("dflash.block_count"), (int64_t)target_layers_.size(), d_, cfg.target_d,

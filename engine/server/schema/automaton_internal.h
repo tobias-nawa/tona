@@ -3,8 +3,10 @@
 // Internal automaton helpers shared between schema_automaton.cpp and schema_mask.cpp.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "server/schema/json_schema.h"
@@ -31,6 +33,8 @@ enum Phase : uint8_t {
     kArrAfterComma,
     kObjAfterOpen,
     kObjKey,
+    kObjAddKey,
+    kObjAddKeyEsc,
     kObjAfterKey,
     kObjAfterVal,
     kObjAfterComma,
@@ -77,6 +81,73 @@ struct NodeBitset {
 
 inline std::string_view keyword_text(uint8_t sub) { return sub == 0 ? "null" : (sub == 1 ? "true" : "false"); }
 
+inline bool prop_fits_depth(const CompiledSchema& s, uint16_t val_node, uint8_t nesting) {
+    return val_node < s.nodes.size() && static_cast<int>(nesting) + s.nodes[val_node].min_depth <= kMaxDepth;
+}
+
+inline uint16_t obj_key_stop(const SchemaNode& node, uint16_t from, bool& hit_required) {
+    const size_t nprops = std::min<size_t>(node.props.size(), kMaxPropsPerObject);
+    hit_required = false;
+    for (size_t j = from; j < nprops; j++) {
+        if (node.props[j].required) {
+            hit_required = true;
+            return static_cast<uint16_t>(j + 1);
+        }
+    }
+    return static_cast<uint16_t>(nprops);
+}
+
+inline bool obj_has_reachable_prop(const CompiledSchema& s, const SchemaNode& node, uint16_t from, uint8_t nesting) {
+    const size_t nprops = std::min<size_t>(node.props.size(), kMaxPropsPerObject);
+    for (size_t j = from; j < nprops; j++) {
+        if (prop_fits_depth(s, node.props[j].value_node, nesting)) return true;
+        if (node.props[j].required) return false;
+    }
+    return s.any_string_node < s.nodes.size() && prop_fits_depth(s, node.additional_node, nesting);
+}
+
+inline std::pair<uint16_t, uint16_t> narrow_enum(const std::vector<std::string>& lits, uint16_t lo, uint16_t hi,
+                                                 uint16_t pos, uint8_t c) {
+    while (lo < hi && lits[lo].size() <= pos) lo++;
+    if (lo >= hi) return {0, 0};
+    const auto beg = lits.begin() + lo, end = lits.begin() + hi;
+    const auto cmp_lo = [pos](const std::string& s, uint8_t b) { return static_cast<uint8_t>(s[pos]) < b; };
+    const auto cmp_hi = [pos](uint8_t b, const std::string& s) { return b < static_cast<uint8_t>(s[pos]); };
+    const auto nlo = std::lower_bound(beg, end, c, cmp_lo);
+    const auto nhi = std::upper_bound(nlo, end, c, cmp_hi);
+    return {static_cast<uint16_t>(nlo - lits.begin()), static_cast<uint16_t>(nhi - lits.begin())};
+}
+
+inline std::pair<uint16_t, uint16_t> narrow_props_byte(const std::vector<PropSpec>& props, uint16_t lo, uint16_t hi,
+                                                       uint16_t pos, uint8_t c) {
+    hi = static_cast<uint16_t>(std::min<size_t>(hi, props.size()));
+    while (lo < hi && props[lo].key_lit.size() <= pos) lo++;
+    if (lo >= hi) return {0, 0};
+    const auto beg = props.begin() + lo, end = props.begin() + hi;
+    const auto cmp_lo = [pos](const PropSpec& p, uint8_t b) {
+        return p.key_lit.size() <= pos || static_cast<uint8_t>(p.key_lit[pos]) < b;
+    };
+    const auto cmp_hi = [pos](uint8_t b, const PropSpec& p) {
+        return p.key_lit.size() > pos && b < static_cast<uint8_t>(p.key_lit[pos]);
+    };
+    const uint16_t nlo = static_cast<uint16_t>(std::lower_bound(beg, end, c, cmp_lo) - props.begin());
+    const uint16_t nhi = static_cast<uint16_t>(std::upper_bound(props.begin() + nlo, end, c, cmp_hi) - props.begin());
+    return {nlo, nhi};
+}
+
+inline std::pair<uint16_t, uint16_t> narrow_obj_keys(const CompiledSchema& s, const SchemaNode& node, const Frame& f,
+                                                     uint8_t nesting, uint8_t c) {
+    auto [nlo, nhi] = narrow_props_byte(node.props, f.a, f.b, f.pos, c);
+    while (nlo < nhi && !prop_fits_depth(s, node.props[nlo].value_node, nesting)) nlo++;
+    while (nlo < nhi && !prop_fits_depth(s, node.props[nhi - 1].value_node, nesting)) nhi--;
+    return {nlo, nhi};
+}
+
+inline bool add_key_exact_match(const std::vector<PropSpec>& props, uint16_t lo, uint16_t hi, uint16_t pos) {
+    const auto [nlo, nhi] = narrow_props_byte(props, lo, hi, pos, '"');
+    return nlo < nhi;
+}
+
 inline bool obj_can_close(const SchemaNode& node, uint16_t from) {
     for (size_t j = from; j < node.props.size(); j++)
         if (node.props[j].required) return false;
@@ -94,9 +165,64 @@ inline bool can_pop(const CompiledSchema& s, const Frame& f) {
     return false;
 }
 
-bool utf8_step(uint8_t state, uint8_t c, uint8_t& next);
-bool is_pure_string_piece(std::string_view piece);
-bool has_plain_str_body(const std::vector<Branch>& branches);
+inline bool utf8_lead(uint8_t c, uint8_t& next) {
+    if (c < 0x20) return false;
+    if (c < 0x80) return next = kUtf8Ready, true;
+    if (c >= 0xC2 && c <= 0xDF) return next = kUtf8Cont1, true;
+    if (c == 0xE0) return next = kUtf8E0, true;
+    if ((c >= 0xE1 && c <= 0xEC) || c == 0xEE || c == 0xEF) return next = kUtf8Cont2, true;
+    if (c == 0xED) return next = kUtf8ED, true;
+    if (c == 0xF0) return next = kUtf8F0, true;
+    if (c >= 0xF1 && c <= 0xF3) return next = kUtf8Cont3, true;
+    if (c == 0xF4) return next = kUtf8F4, true;
+    return false;
+}
+
+inline bool utf8_cont(uint8_t state, uint8_t c, uint8_t& next) {
+    if (state == kUtf8Cont1) return (c & 0xC0) == 0x80 ? (next = kUtf8Ready, true) : false;
+    if (state == kUtf8Cont2) return (c & 0xC0) == 0x80 ? (next = kUtf8Cont1, true) : false;
+    if (state == kUtf8Cont3) return (c & 0xC0) == 0x80 ? (next = kUtf8Cont2, true) : false;
+    if (state == kUtf8E0) return c >= 0xA0 && c <= 0xBF ? (next = kUtf8Cont1, true) : false;
+    if (state == kUtf8ED) return c >= 0x80 && c <= 0x9F ? (next = kUtf8Cont1, true) : false;
+    if (state == kUtf8F0) return c >= 0x90 && c <= 0xBF ? (next = kUtf8Cont2, true) : false;
+    if (state == kUtf8F4) return c >= 0x80 && c <= 0x8F ? (next = kUtf8Cont2, true) : false;
+    return false;
+}
+
+inline bool utf8_step(uint8_t state, uint8_t c, uint8_t& next) {
+    return state == kUtf8Ready ? utf8_lead(c, next) : utf8_cont(state, c, next);
+}
+
+inline bool is_pure_string_piece(std::string_view piece) {
+    if (piece.empty()) return false;
+    uint8_t st = kUtf8Ready;
+    for (const char ch : piece) {
+        const auto c = static_cast<uint8_t>(ch);
+        if (st == kUtf8Ready && (c == '"' || c == '\\')) return false;
+        if (!utf8_step(st, c, st)) return false;
+    }
+    return st == kUtf8Ready;
+}
+
+inline bool is_ws(uint8_t c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+
+inline bool is_hex(uint8_t c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
+
+inline bool is_branch_complete(const CompiledSchema& s, const Branch& br) {
+    uint8_t i = br.depth;
+    while (i > 0 && can_pop(s, br.frames[i - 1])) i--;
+    return i == 0;
+}
+
+inline bool has_plain_str_body(const std::vector<Branch>& branches) {
+    for (const Branch& br : branches)
+        if (br.depth > 0) {
+            const Frame& f = br.frames[br.depth - 1];
+            if ((f.phase == kStrBody || f.phase == kObjAddKey) && f.sub == kUtf8Ready) return true;
+        }
+    return false;
+}
+
 void step_branches(const CompiledSchema& s, const std::vector<Branch>& in, uint8_t c, std::vector<Branch>& out);
 
 }  // namespace tona::server::schema::detail

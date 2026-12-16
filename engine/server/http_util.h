@@ -8,6 +8,7 @@
 #include <string_view>
 #include <thread>
 
+#include "base/utf8_sanitize.h"
 #include "models/chat/chat.h"
 #include "server/job.h"
 

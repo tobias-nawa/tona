@@ -128,6 +128,7 @@ struct ParkedSnap {
     backend::HostSnap snap;
     std::string disk_path;
     std::vector<int32_t> tokens;
+    std::vector<backend::ImageTag> image_tags;  // images among `tokens`, also when the snapshot is on the SSD
     int64_t pos = 0;
 
     ParkedSnap() = default;
@@ -135,7 +136,11 @@ struct ParkedSnap {
     ParkedSnap(const ParkedSnap&) = delete;
     ParkedSnap& operator=(const ParkedSnap&) = delete;
     ParkedSnap(ParkedSnap&& o) noexcept
-        : snap(std::move(o.snap)), disk_path(std::move(o.disk_path)), tokens(std::move(o.tokens)), pos(o.pos) {
+        : snap(std::move(o.snap)),
+          disk_path(std::move(o.disk_path)),
+          tokens(std::move(o.tokens)),
+          image_tags(std::move(o.image_tags)),
+          pos(o.pos) {
         o.disk_path.clear();
         o.pos = 0;
     }
@@ -145,6 +150,7 @@ struct ParkedSnap {
         snap = std::move(o.snap);
         disk_path = std::move(o.disk_path);
         tokens = std::move(o.tokens);
+        image_tags = std::move(o.image_tags);
         pos = o.pos;
         o.disk_path.clear();
         o.pos = 0;
@@ -212,8 +218,13 @@ public:
     void set_slice_clock(std::function<double()> f) { slice_clock_ = std::move(f); }
     // Minimum tokens per slice (one kernel chunk, or TONA_PREFILL_SLICE when fixed)
     size_t slice_floor() const;
-    // Lower-bound estimate of uncached tokens for prompt, without switching slots (used at slice boundaries)
-    size_t estimated_new_tokens(const std::vector<int32_t>& prompt, const std::vector<int>& busy) const;
+    // Lower-bound estimate of uncached tokens for prompt, without switching slots (used at slice boundaries); `images`
+    // are the tags of the prompt's image spans
+    size_t estimated_new_tokens(const std::vector<int32_t>& prompt, const std::vector<int>& busy,
+                                const std::vector<backend::ImageTag>& images = {}) const;
+    // Image tags of the prompt the next prefill computes (empty: text only). A cached state serves the prompt only if
+    // it holds the same digests: equal virtual token ids are a 30-bit hash prefix and can be forced to collide.
+    void set_prompt_images(std::vector<backend::ImageTag> tags) { want_images_ = std::move(tags); }
 
     int64_t max_ctx() const { return max_ctx_; }
     // Forget the running conversation without stashing it (the warm-up after the load): position 0, nothing in the
@@ -237,8 +248,8 @@ public:
     }
     // After an exception: reset the megakernel; the next prefill computes from scratch
     void recover() {
+        pending() = 0;
         backend_.recover();
-        pending_.fill(0);
     }
     double tokens_per_pass() const { return passes_ ? (double)gen_tokens_ / passes_ : 0; }
     // Counters since start: passes, generated tokens, passes with a draft from the history and their tokens
@@ -279,6 +290,7 @@ private:
         bool tail = false;  // checkpoint before the fixed end: a longer one that continues it replaces it
         int hits = 0;       // times fetched; an end that continues an older one inherits its count
         const std::vector<int32_t>& tokens() const { return snap.local.tokens; }
+        const std::vector<backend::ImageTag>& images() const { return snap.local.image_tags; }
     };
     // Where a new prompt continues from: pick -1 scratch, 0 running tokens, 1 checkpoint, 2 stashed conversation
     struct Source {
@@ -327,7 +339,7 @@ private:
     size_t write_checkpoints(const std::vector<int32_t>& prompt, size_t from, const CheckpointPlan& plan,
                              PrefillInfo& info);
     void finish_prefill_segment(PrefillSession& s);
-    bool touch_stashed(const std::vector<int32_t>& t, bool ckpt);
+    bool touch_stashed(const std::vector<int32_t>& t, const std::vector<backend::ImageTag>& images, bool ckpt);
     void stash_current(bool ckpt = false, bool tail = false);
     void trim_stash();
     bool evict_one();  // the least valuable entry except keep_; false if there is none
@@ -345,6 +357,7 @@ private:
     bool disk_read(const OnDisk& d, backend::HostSnap& snap, std::vector<float>& logits) const;
     int pick_resume_slot(const std::vector<int>& busy);
     std::vector<float>& snap_logits() { return snap_logits_[backend_.slot()]; }
+    std::vector<backend::ImageTag>& slot_images() { return slot_images_[backend_.slot()]; }
     int& pending() {
         const int s = backend_.slot();
         assert(s >= 0 && s < backend::SMAX);
@@ -412,6 +425,8 @@ private:
     const Tokenizer& tok_;
     int64_t max_ctx_;
     std::vector<float> last_logits_, snap_logits_[backend::SMAX];  // snap: belongs to the checkpoint, per slot
+    std::vector<backend::ImageTag> want_images_;                   // images of the prompt being prefilled
+    std::vector<backend::ImageTag> slot_images_[backend::SMAX];    // images among the tokens of each slot
     std::vector<int32_t> stops_;                                   // end tokens
     watermark::GateTables wm_tables_;        // reasoning, tool call and code fence tokens of the vocabulary
     schema::VocabIndex schema_vocab_;        // lazily built on first constrained response_format request

@@ -9,6 +9,7 @@
 
 #include "backends/metal/host_math.h"
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/matmul_policy.h"
 #include "base/env.h"
 
 namespace tona::metal {
@@ -26,13 +27,12 @@ int mv_chunk(const MvConfig& c, int n) {
     return (n + chunks - 1) / chunks;
 }
 
-// The half MMA kernel: at least 3 tokens left, a matrix of whole 8-row tiles, a type it has an instance for
+// The half MMA kernel: at least 3 tokens left, K a positive multiple of 32, whole 8-row tiles, supported type
 bool use_mma(const MvConfig& c, const Mat& w, int nb) {
     static const std::set<std::string> types = {"F16", "BF16", "Q80",   "Q4K",   "Q5K",
                                                 "Q6K", "Q6KT", "IQ4XS", "IQ4NL", "NVFP4"};
     // not the LM head: its 151k rows ran 2.0 ms slower per pass (research/measurements/2026-11-12-mac-q6k-tile.md)
-    return c.mma && nb >= 3 && w.rows >= c.mma_min_rows && w.rows < c.vocab && w.rows % 8 == 0 &&
-           types.contains(w.kernel_type);
+    return c.mma && metal_use_mma_shape(w.k, w.rows, c.mma_min_rows, c.vocab, nb) && types.contains(w.kernel_type);
 }
 
 bool use_dequant_gemm(const Mat& w, int nb) {
@@ -48,7 +48,7 @@ bool use_dequant_gemm(const Mat& w, int nb) {
 }
 
 void gemm(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, const Buf& y, int nb) {
-    if (w.k % 32) throw std::runtime_error("Metal: GEMM needs K a multiple of 32");
+    if (w.k == 0 || w.k % 32) throw std::runtime_error("Metal: GEMM needs K a multiple of 32");
     if (w.rows < 16) {  // a simdgroup per row (kernels/gemm.metal, gemv_narrow)
         d.run("gemv_narrow_" + w.kernel_type, {w.w, x, y}, GemmParams{w.rows, w.k, w.row_bytes, (uint32_t)nb, 0, 1},
               n1(nb), n1(32ull * w.rows));
@@ -77,7 +77,7 @@ void gemm(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, const Buf&
 // mat-vec dispatch (5 with TONA_METAL_MV5). Narrow matrices (< 2048 rows) split K over 8 simdgroups, wider ones spread
 // rows over 4 simdgroups (research/measurements/2026-11-11-mac-densek.md).
 void mv(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, const Buf& y, int nb) {
-    if (c.gemm) return gemm(d, c, w, x, y, nb);
+    if (metal_use_gemm_shape(c.gemm, w.k)) return gemm(d, c, w, x, y, nb);
     const uint32_t R = w.rows % 4 == 0 ? 4 : 1;
     MvParams p{w.rows, w.k, w.row_bytes, 0, 0, 0, 1, 0};
     for (int t0 = 0, B = 0; t0 < nb; t0 += B) {
@@ -99,8 +99,7 @@ void mv(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, const Buf& y
 void mv_experts(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, const Buf& y, const Route& r) {
     const Slots& sl = r.sl;
     const Groups& g = r.g;
-    if (c.gemm) {  // a tile column per expert; an expert has at most one slot per token
-        if (w.k % 32) throw std::runtime_error("Metal: GEMM needs K a multiple of 32");
+    if (metal_use_gemm_shape(c.gemm, w.k)) {  // a tile column per expert; an expert has at most one slot per token
         const GemmParams p{w.rows, w.k, w.row_bytes, sl.n, (uint32_t)w.expert_bytes, sl.xdiv};
         if (c.gemm_split > 0 && !sl.tab.b) {
             const uint32_t sp = c.gemm_split;
@@ -132,7 +131,7 @@ void mv_experts(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, cons
     const MvParams p = make_mv_experts_params(spec);
     const MTLSize grid = MTLSizeMake(ceil_div(w.rows, 4ull * R), sl.n, 1);
     const std::string tr = w.kernel_type + "_r" + std::to_string(R);
-    if (!sl.grouped) {
+    if (!metal_use_grouped_experts_mv(c.gemm, sl.grouped)) {
         if (sl.tab.b)
             d.run("mvt_" + tr, {x, y, sl.ids, sl.tab}, p, grid, n1(128));
         else if (w.kernel_type == "Q4K")

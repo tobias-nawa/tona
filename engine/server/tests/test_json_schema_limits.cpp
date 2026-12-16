@@ -1,13 +1,19 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Regression tests for raw JSON nesting-depth guard, schema compiler recursion bounds, and iterative cycle detection.
+#include <algorithm>
+#include <array>
 #include <chrono>
+#include <cstdio>
 #include <memory>
+#include <random>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "server/schema/json_schema.h"
+#include "server/tests/schema/json_schema_addprop_tests.h"
 #include "testing/test_support.h"
 
 using tona::server::schema::check_json_depth;
@@ -230,6 +236,244 @@ void test_schema_size_and_uint16_overflow_caps() {
     }
 }
 
+VocabIndex make_liveness_vocab(int32_t& eos_id) {
+    std::vector<std::string> pieces;
+    for (int c = 0x20; c < 0x7F; c++) pieces.emplace_back(1, static_cast<char>(c));
+    pieces.emplace_back("\n");
+    pieces.emplace_back("\t");
+    for (const char* s : {R"({")", R"(":)", R"(",)", R"("})", "{}", "[]", "true", "false", "null", "z_required",
+                          "zz_extra", "child", "next", "deep", "ä", "€"})
+        pieces.emplace_back(s);
+    eos_id = static_cast<int32_t>(pieces.size());
+    pieces.emplace_back("<eos>");
+    return VocabIndex::from_pieces(pieces, {eos_id});
+}
+
+int32_t pick_liveness_token(const VocabIndex& vocab, const std::vector<int32_t>& allowed, bool push_mode,
+                            std::mt19937_64& rng) {
+    if (push_mode) {
+        for (const int32_t id : allowed) {
+            const std::string_view p = vocab.text(id);
+            if ((p == "{" || p == "[" || p == "," || p == "\"") && rng() % 3 != 0) return id;
+        }
+        return allowed[rng() % allowed.size()];
+    }
+    const bool in_text = std::any_of(allowed.begin(), allowed.end(), [&](int32_t id) { return vocab.text(id) == "a"; });
+    const std::array<std::string_view, 9> prefs =
+        in_text ? std::array<std::string_view, 9>{"\"", "z_required", "}", "]", ":", "0", "null", "{}", "[]"}
+                : std::array<std::string_view, 9>{"}", "]", ":", "0", "null", "{}", "[]", "\"", "z_required"};
+    for (const std::string_view want : prefs)
+        for (const int32_t id : allowed)
+            if (vocab.text(id) == want) return id;
+    return allowed[rng() % allowed.size()];
+}
+
+void run_liveness_walk(const VocabIndex& vocab, int32_t eos_id, const std::shared_ptr<const CompiledSchema>& cs,
+                       uint64_t seed, int push_steps) {
+    std::mt19937_64 rng(seed);
+    std::vector<uint8_t> mask;
+    std::vector<int32_t> allowed;
+    JsonSchemaConstrainer c(cs);
+    std::string generated;
+    bool hit_eos = false;
+    for (int step = 0; step < 400; step++) {
+        c.compute_mask(vocab, mask);
+        EXPECT(mask[static_cast<size_t>(eos_id)] == (c.is_complete() ? 1 : 0));
+        EXPECT(c.is_complete() || c.can_continue());
+        allowed.clear();
+        for (size_t i = 0; i < mask.size(); i++)
+            if (mask[i] != 0) allowed.push_back(static_cast<int32_t>(i));
+        EXPECT(!allowed.empty());
+        if (step >= push_steps && mask[static_cast<size_t>(eos_id)] != 0) {
+            hit_eos = true;
+            break;
+        }
+        const int32_t pick = pick_liveness_token(vocab, allowed, step < push_steps, rng);
+        if (pick == eos_id) {
+            hit_eos = true;
+            break;
+        }
+        const std::string_view piece = vocab.text(pick);
+        EXPECT(c.can_accept(piece) && c.advance(piece));
+        generated.append(piece);
+    }
+    EXPECT(hit_eos && c.is_complete());
+    const json parsed = json::parse(generated);
+    EXPECT(!parsed.is_discarded());
+}
+
+void test_depth_liveness_optional_props_and_containers() {
+    // Recursive optional object: at nesting kMaxDepth, "child" must not be offered and only '}' closes cleanly.
+    const auto rec_obj = compile_json_schema(json::parse(R"({
+        "$defs": {
+            "Node": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "a": {"type": "integer"},
+                    "b": {"$ref": "#/$defs/Node"},
+                    "c": {"type": "integer"}
+                }
+            }
+        },
+        "$ref": "#/$defs/Node"
+    })"));
+    std::string prefix;
+    for (int i = 1; i < kMaxDepth; i++) prefix += R"({"b":)";
+    prefix += '{';
+    JsonSchemaConstrainer at_max(rec_obj);
+    EXPECT(at_max.advance(prefix));
+    EXPECT(at_max.can_accept(R"("a":1,"c":2})"));
+    EXPECT(!at_max.can_accept(R"("b")"));
+    EXPECT(at_max.advance(R"("a":1)"));
+    EXPECT(at_max.can_accept(R"(,"c":2})"));
+    EXPECT(!at_max.can_accept(R"(,"b")"));
+    EXPECT(at_max.advance(R"(,"c":2)"));
+    EXPECT(!at_max.can_accept(","));
+    EXPECT(at_max.advance("}"));
+
+    // additionalProperties requiring nesting >= 1 must also be blocked at nesting kMaxDepth.
+    const auto rec_add = compile_json_schema(json::parse(R"({
+        "$defs": {"N": {"type": "object", "additionalProperties": {"$ref": "#/$defs/N"}}},
+        "$ref": "#/$defs/N"
+    })"));
+    std::string add_prefix;
+    for (int i = 1; i < kMaxDepth; i++) add_prefix += R"({"k":)";
+    add_prefix += '{';
+    JsonSchemaConstrainer add_c(rec_add);
+    EXPECT(add_c.advance(add_prefix));
+    EXPECT(!add_c.can_accept("\""));
+    EXPECT(add_c.can_accept("}"));
+
+    // Array of nested objects: at nesting kMaxDepth, items cannot open; only ']' is accepted.
+    const auto rec_arr = compile_json_schema(json::parse(R"({
+        "$defs": {"A": {"type": "array", "items": {"$ref": "#/$defs/A"}}},
+        "$ref": "#/$defs/A"
+    })"));
+    JsonSchemaConstrainer arr_c(rec_arr);
+    EXPECT(arr_c.advance(std::string(static_cast<size_t>(kMaxDepth), '[')));
+    EXPECT(!arr_c.can_accept("["));
+    EXPECT(arr_c.advance(std::string(static_cast<size_t>(kMaxDepth), ']')) && arr_c.is_complete());
+
+    // Optional property with ungrounded cycle (min_depth = inf) must never be offered or dead-end.
+    const auto opt_inf = compile_json_schema(json::parse(R"({
+        "$defs": {"Inf": {"type": "object", "required": ["x"], "properties": {"x": {"$ref": "#/$defs/Inf"}}}},
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {"bad": {"$ref": "#/$defs/Inf"}, "ok": {"type": "integer"}}
+    })"));
+    JsonSchemaConstrainer inf_c(opt_inf);
+    EXPECT(inf_c.advance("{"));
+    EXPECT(!inf_c.can_accept(R"("bad")"));
+    EXPECT(inf_c.advance(R"("ok":1})"));
+    EXPECT(inf_c.is_complete());
+}
+
+void test_many_optional_props_before_required_and_additional() {
+    json props = json::object();
+    for (int i = 0; i < 70; i++) {
+        char buf[16];
+        std::snprintf(buf, sizeof(buf), "opt_%02d", i);
+        props[buf] = {{"type", "integer"}};
+    }
+
+    // 70 optional properties alphabetically before required "z_required".
+    json req_schema = {{"type", "object"},
+                       {"additionalProperties", false},
+                       {"required", json::array({"z_required"})},
+                       {"properties", props}};
+    req_schema["properties"]["z_required"] = {{"type", "integer"}};
+    const auto req_cs = compile_json_schema(req_schema);
+    {
+        JsonSchemaConstrainer c(req_cs);
+        EXPECT(c.can_accept(R"({"z_required":1})"));
+        EXPECT(c.advance(R"({"z_required":1})"));
+        EXPECT(c.is_complete());
+    }
+
+    // Full masked generation with 70 optional properties before required "z_required".
+    int32_t eos_id = -1;
+    const VocabIndex vocab = make_liveness_vocab(eos_id);
+    run_liveness_walk(vocab, eos_id, req_cs, 101, 20);
+
+    // 70 optional properties + additionalProperties: true.
+    const json add_schema = {{"type", "object"}, {"additionalProperties", true}, {"properties", props}};
+    const auto add_cs = compile_json_schema(add_schema);
+    {
+        JsonSchemaConstrainer c(add_cs);
+        EXPECT(c.can_accept(R"({"zz_extra":1})"));
+        EXPECT(c.advance(R"({"zz_extra":1})"));
+        EXPECT(c.is_complete());
+    }
+    run_liveness_walk(vocab, eos_id, add_cs, 202, 20);
+
+    // Escaped quotes, backslashes, newlines, empty key, punctuation ordering ("a!" vs "a"), and UTF-8 keys.
+    const auto special_cs = compile_json_schema(json::parse(R"({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["a\"b", "ä"],
+        "properties": {
+            "": {"type": "integer"},
+            "a": {"type": "integer"},
+            "a!": {"type": "integer"},
+            "a\"b": {"type": "integer"},
+            "a\\b": {"type": "integer"},
+            "a\nb": {"type": "integer"},
+            "ä": {"type": "integer"}
+        }
+    })"));
+    JsonSchemaConstrainer sp(special_cs);
+    EXPECT(sp.advance(R"({"":0,"a!":1,"a":2,"a\"b":3,"a\\b":4,"a\nb":5,"ä":6})"));
+    EXPECT(sp.is_complete());
+}
+
+void test_deterministic_liveness_fuzz() {
+    int32_t eos_id = -1;
+    const VocabIndex vocab = make_liveness_vocab(eos_id);
+    const std::vector<std::shared_ptr<const CompiledSchema>> schemas = {
+        compile_json_schema(json::parse(R"({
+            "$defs": {"N": {"type": "object", "additionalProperties": false, "properties": {"child": {"$ref": "#/$defs/N"}}}},
+            "$ref": "#/$defs/N"
+        })")),
+        compile_json_schema(json::parse(R"({
+            "$defs": {
+                "N": {
+                    "type": "object",
+                    "additionalProperties": {"$ref": "#/$defs/N"},
+                    "properties": {
+                        "a": {"type": "integer"},
+                        "deep": {"type": "object", "additionalProperties": false, "required": ["x"],
+                                 "properties": {"x": {"$ref": "#/$defs/N"}}},
+                        "next": {"$ref": "#/$defs/N"}
+                    }
+                }
+            },
+            "$ref": "#/$defs/N"
+        })")),
+        compile_json_schema(json::parse(R"({
+            "$defs": {"A": {"type": "array", "items": {"$ref": "#/$defs/A"}}},
+            "$ref": "#/$defs/A"
+        })")),
+        compile_json_schema(json::parse(R"({
+            "$defs": {
+                "E": {
+                    "anyOf": [
+                        {"type": "integer"},
+                        {"type": "array", "items": {"$ref": "#/$defs/E"}},
+                        {"type": "object", "additionalProperties": {"$ref": "#/$defs/E"},
+                         "properties": {"next": {"$ref": "#/$defs/E"}}}
+                    ]
+                }
+            },
+            "$ref": "#/$defs/E"
+        })")),
+    };
+    for (size_t i = 0; i < schemas.size(); i++) {
+        for (uint64_t trial = 0; trial < 6; trial++)
+            run_liveness_walk(vocab, eos_id, schemas[i], 1000 + i * 100 + trial, 120);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -242,5 +486,9 @@ int main() {
         test_valid_depth_up_to_max_still_compiles();
         test_anyof_ref_dag_no_exponential_blowup();
         test_schema_size_and_uint16_overflow_caps();
+        test_depth_liveness_optional_props_and_containers();
+        test_many_optional_props_before_required_and_additional();
+        test_deterministic_liveness_fuzz();
+        tona::test::schema_addprop::run_all();
     });
 }

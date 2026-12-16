@@ -297,10 +297,11 @@ void test_hparams_validation(const TempDir& dir) {
         EXPECT(validate_dflash_hparams(g, small_ctx, taps).ring == 3584);
     }
 
-    // Tap index bounds and feat_layers consistency
+    // Tap index bounds, duplicate rejection, and feat_layers consistency
     bad("hp_taps_empty.gguf", [](DraftMeta& m) { m.target_layers.clear(); }, bolt, {});
     bad("hp_taps_neg.gguf", [](DraftMeta& m) { m.target_layers = {-1, 0}; }, bolt, {-1, 0});
     bad("hp_taps_oob.gguf", [](DraftMeta& m) { m.target_layers = {0, 4}; }, bolt, {0, 4});
+    bad("hp_taps_dup.gguf", [](DraftMeta& m) { m.target_layers = {1, 1}; }, bolt, {1, 1});
     bad("hp_taps_mismatch.gguf", [](DraftMeta&) {}, bolt, {0, 2});
 
     // LiLiCorr disallowed on Qwen4Exp; block_size > BMAX rejected on LiLiCorr

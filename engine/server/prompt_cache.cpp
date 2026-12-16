@@ -12,6 +12,7 @@
 #include "base/stall.h"
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
+#include "server/cache/image_tags.h"
 #include "server/checkpoint_file.h"
 #include "server/generator.h"
 
@@ -83,17 +84,24 @@ void Generator::disk_scan() {
     }
     std::vector<OnDisk> initial;
     std::unordered_set<std::string> live_segs;
+    // Another model may share this folder: its in-flight writes (<fp>-*.tmp) and parked streams (park-<fp>-*.park)
+    // belong to it, so only leftovers carrying our fingerprint are swept
+    const std::string own_tmp = std::format("{:016x}-", fingerprint_),
+                      own_park = std::format("park-{:016x}-", fingerprint_);
     for (const auto& f : std::filesystem::directory_iterator(disk_dir_, ec)) {
         if (f.is_symlink()) continue;
         const auto ext = f.path().extension();
         if (ext == ".tmp" || ext == ".park") {
-            std::error_code rec;
-            std::filesystem::remove(f.path(), rec);
+            const std::string name = f.path().filename().string();
+            if (name.starts_with(ext == ".tmp" ? own_tmp : own_park)) {
+                std::error_code rec;
+                std::filesystem::remove(f.path(), rec);
+            }
             continue;
         }
         if (ext != ".bin") continue;
-        OnDisk d{f.path().string(), {}, true};
-        if (read_checkpoint_tokens(d.path, fingerprint_, d.tokens, d.logits)) {
+        OnDisk d{f.path().string(), {}, true, {}};
+        if (read_checkpoint_tokens(d.path, fingerprint_, d.tokens, d.logits, &d.images)) {
             protect_file(d.path);
             std::vector<SegHash> seg_ids;
             if (read_checkpoint_seg_refs(d.path, fingerprint_, seg_ids)) {
@@ -108,7 +116,7 @@ void Generator::disk_scan() {
 }
 
 void Generator::disk_write(const Stashed& s) {
-    if (disk_dir_.empty() || disk_writer_.has_or_pending(s.tokens())) return;
+    if (disk_dir_.empty() || disk_writer_.has_or_pending(s.tokens(), s.images())) return;
     disk_writer_.enqueue_shared(s.snap, s.logits);
 }
 
@@ -120,8 +128,8 @@ void Generator::disk_write(backend::HostSnap snap, std::vector<float> logits) {
 // Checks the head and all sizes before anything is allocated (broken or foreign file: false, the caller deletes it)
 bool Generator::disk_read(const OnDisk& d, backend::HostSnap& snap, std::vector<float>& logits) const {
     const backend::SnapLayout layout = backend_.snap_layout();
-    if (!read_checkpoint(d.path, {fingerprint_, d.tokens, m_.dims().vocab, backend_.state_bytes(), &layout}, logits,
-                         snap) ||
+    if (!read_checkpoint(d.path, {fingerprint_, d.tokens, m_.dims().vocab, backend_.state_bytes(), &layout, &d.images},
+                         logits, snap) ||
         !backend_.snap_fits(snap))
         return false;
     std::error_code ec;
@@ -166,9 +174,9 @@ StashStats Generator::stash_stats() const {
             st_saved_.load(std::memory_order_relaxed)};
 }
 
-bool Generator::touch_stashed(const std::vector<int32_t>& t, bool ckpt) {
+bool Generator::touch_stashed(const std::vector<int32_t>& t, const std::vector<backend::ImageTag>& images, bool ckpt) {
     for (Stashed& s : stash_)
-        if (s.tokens() == t) {
+        if (s.tokens() == t && s.images() == images) {
             if (s.used != keep_) s.used = ++clock_;
             s.ckpt |= ckpt;
             return true;
@@ -183,7 +191,8 @@ void Generator::stash_current(bool ckpt, bool tail) {
     if (slots_ < 2 || !backend_.has_state() || backend_.snap_tokens().size() < checkpoint_thresholds().stash_min)
         return;
     const auto& t = backend_.snap_tokens();
-    if (touch_stashed(t, ckpt)) return;
+    const std::vector<backend::ImageTag> images = image_tags_upto(slot_images(), t.size());
+    if (touch_stashed(t, images, ckpt)) return;
     auto is_old = [&](const Stashed& s) {
         const bool replaceable = !s.ckpt || (tail && s.tail);
         return replaceable && s.used != keep_ && is_strict_prefix(s.tokens(), t);
@@ -213,6 +222,7 @@ void Generator::stash_current(bool ckpt, bool tail) {
         sync_stash_stats();
         return;
     }
+    raw_snap.image_tags = images;
     SharedSnap shared = dedup_insert(std::move(raw_snap), stash_peers(), layout, fingerprint_);
     const double stash_s = wall_s(slice_clock_) - t0;
     ckpt_policy_.observe_stash(stash_s);
@@ -369,6 +379,7 @@ bool Generator::park_stream(Stream& s, ParkedSnap& out) {
     out.release();
     out.pos = snap.pos;
     out.tokens = snap.tokens;
+    out.image_tags = snap.image_tags = image_tags_upto(slot_images(), snap.tokens.size());
     if (!ram_ok) {
         const std::string path = std::format("{}/park-{:016x}-{}.park", disk_dir_, fingerprint_, ++clock_);
         if (!write_checkpoint(path, fingerprint_, {}, snap)) {
@@ -399,8 +410,9 @@ bool Generator::park_idle_if_requested(const std::vector<int>& busy) {
     const size_t n = backend_.snap_tokens().size();
     if (backend_.has_state() && backend_.pos() > 0) {
         stash_current(), trim_stash();
-        const bool kept = std::any_of(stash_.begin(), stash_.end(),
-                                      [&](const Stashed& s) { return s.tokens() == backend_.snap_tokens(); });
+        const bool kept = std::any_of(stash_.begin(), stash_.end(), [&](const Stashed& s) {
+            return s.tokens() == backend_.snap_tokens() && s.images() == image_tags_upto(slot_images(), n);
+        });
         if (!kept && n >= checkpoint_thresholds().stash_min) return false;  // would be lost, not parked
     }
     if (!backend_.deactivate_slot(victim)) return false;
@@ -421,8 +433,10 @@ bool Generator::resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>&
     if (in.on_disk()) {
         std::vector<float> unused_logits;
         const backend::SnapLayout layout = backend_.snap_layout();
-        if (!read_checkpoint(in.disk_path, {fingerprint_, in.tokens, m_.dims().vocab, backend_.state_bytes(), &layout},
-                             unused_logits, disk_snap) ||
+        if (!read_checkpoint(
+                in.disk_path,
+                {fingerprint_, in.tokens, m_.dims().vocab, backend_.state_bytes(), &layout, &in.image_tags},
+                unused_logits, disk_snap) ||
             !backend_.snap_fits(disk_snap)) {
             in.release();
             throw std::runtime_error("parked checkpoint unusable");
@@ -434,6 +448,7 @@ bool Generator::resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>&
     backend_.unstash(*src);
     pending() = 0;
     snap_logits_[slot].clear();
+    slot_images_[slot] = in.image_tags;
     s.slot = slot;
     slot_used_[slot] = ++clock_;
     in.release();

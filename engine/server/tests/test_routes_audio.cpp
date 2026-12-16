@@ -273,6 +273,46 @@ httplib::Result post_chunked_json(httplib::Client& cli, const char* path, const 
         "application/json");
 }
 
+httplib::Result send_chunked(httplib::Client& cli, const char* method, const char* path, const std::string& payload) {
+    httplib::Request req;
+    req.method = method;
+    req.path = path;
+    req.set_header("Content-Type", "application/json");
+    req.set_header("Transfer-Encoding", "chunked");
+    size_t sent = 0;
+    req.content_provider_ = [&](size_t, size_t, httplib::DataSink& sink) {
+        if (sent >= payload.size()) {
+            sink.done();
+            return true;
+        }
+        const size_t n = std::min<size_t>(4096, payload.size() - sent);
+        if (!sink.write(payload.data() + sent, n)) return false;
+        sent += n;
+        return true;
+    };
+    req.is_chunked_content_provider_ = true;
+    return cli.send(req);
+}
+
+// A framed body on a non-POST method would be buffered up to the raised audio payload limit before any handler runs.
+void test_framed_body_rejected_off_post() {
+    auto stub = std::make_shared<StubAudioBackend>();
+    AudioTestServer ts;
+    ts.ctx.ready = true;
+    ts.ctx.opt.max_audio_bytes = 8192;
+    ts.ctx.audio = std::make_shared<AudioService>(stub);
+    ts.start(true);
+    httplib::Client cli("127.0.0.1", ts.port);
+    const std::string body(size_t{64} * 1024, 'a');
+    for (const auto& [method, path] : {std::pair{"GET", "/health"}, std::pair{"GET", "/tona/v1/jobs"},
+                                       std::pair{"DELETE", "/tona/v1/jobs/x"}, std::pair{"GET", "/status"}}) {
+        const auto res = send_chunked(cli, method, path, body);
+        EXPECT(res && (res->status == 400 || res->status == 413));
+    }
+    const auto plain = cli.Get("/health");
+    EXPECT(plain && plain->status != 400);
+}
+
 void test_json_body_cap_vs_audio() {
     auto stub = std::make_shared<StubAudioBackend>();
     AudioTestServer ts;
@@ -397,6 +437,7 @@ int main() {
         test_formats_and_diarization();
         test_error_envelopes();
         test_json_body_cap_vs_audio();
+        test_framed_body_rejected_off_post();
         test_deep_json_rejected_before_parse();
         test_register_audio_routes_propagates_models_dir();
         test_count_tokens_null_slot_returns_503();

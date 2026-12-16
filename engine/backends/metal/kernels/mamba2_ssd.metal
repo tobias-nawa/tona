@@ -111,6 +111,7 @@ kernel void m2_ssd_prefill(device const float* state_in [[buffer(0)]], device fl
     const uint h = tg.y, d0 = tg.x * 64u, g = h / (P.heads / P.groups);
     const ulong st_off = ulong(h * P.head_dim + d0 + sg * 8u) * 128u;
     if (tid < 64u) tg_diag[tid] = 0.f;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
 
     simdgroup_float8x8 S[16];
     for (uint j = 0; j < 16u; ++j) simdgroup_load(S[j], state_in + st_off + j * 8u, 128u);

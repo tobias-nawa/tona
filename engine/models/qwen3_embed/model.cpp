@@ -3,6 +3,7 @@
 #include "models/qwen3_embed/model.h"
 
 #include <format>
+#include <limits>
 
 namespace tona::qwen3_embed {
 
@@ -22,9 +23,13 @@ Dims read_dims(const Binder& b, const Gguf& g) {
     h.rope_base = (float)g.get_float("qwen3.rope.freq_base");
     h.eps = (float)g.get_float("qwen3.attention.layer_norm_rms_epsilon");
     b.check(g.get_uint("qwen3.attention.value_length") == h.head_dim, "value_length differs from key_length");
-    b.check(h.n_head_kv && h.n_head % h.n_head_kv == 0, "head_count is not a multiple of head_count_kv");
+    b.check(h.n_layer > 0 && h.d > 0 && h.ff > 0 && h.n_head > 0 && h.head_dim > 0,
+            "model dimensions must be positive");
+    b.check(h.n_head_kv > 0 && h.n_head % h.n_head_kv == 0, "head_count is not a multiple of head_count_kv");
     b.check(h.head_dim % 2 == 0 && h.head_dim <= 256, "head_dim must be even and at most 256");
-    b.check(h.d % 32 == 0 && h.ff % 32 == 0 && h.q_dim() % 32 == 0, "widths must be multiples of 32 (Q8_0 blocks)");
+    const uint64_t q_dim = static_cast<uint64_t>(h.n_head) * h.head_dim;
+    b.check(q_dim <= std::numeric_limits<uint32_t>::max(), "attention query dimension exceeds uint32");
+    b.check(h.d % 32 == 0 && h.ff % 32 == 0 && q_dim % 32 == 0, "widths must be multiples of 32 (Q8_0 blocks)");
     b.check(!g.has("qwen3.rope.scaling.type"), "RoPE scaling is not supported");
     b.check(g.has("tokenizer.ggml.add_eos_token") && std::get<bool>(g.kv().at("tokenizer.ggml.add_eos_token").v),
             "the pooled token is the EOS the tokenizer appends; add_eos_token is not set");

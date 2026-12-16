@@ -160,8 +160,8 @@ void DSpark::alloc_scratch(size_t v_alloc, int chunk) {
     xm_ = static_cast<tona::gpu::Q8Meta*>(alloc_dev(sc.xm_count * sizeof(tona::gpu::Q8Meta)));
 }
 
-DSpark::DSpark(const Gguf& g, int64_t max_ctx, int64_t target_d, int64_t vocab_real, int64_t vocab_pad, int chunk)
-    : vocab_(vocab_real), max_ctx_(max_ctx), graph_on_(env::integer("TONA_INKLING_GRAPH", 1) != 0) {
+DSpark::DSpark(const Gguf& g, const DsparkCfg& cfg)
+    : vocab_(cfg.vocab_real), max_ctx_(cfg.max_ctx), graph_on_(env::integer("TONA_INKLING_GRAPH", 1) != 0) {
     try {
         d_ = read_dspark_u32(g, "dflash.embedding_length");
         ff_ = read_dspark_u32(g, "dflash.feed_forward_length");
@@ -179,11 +179,12 @@ DSpark::DSpark(const Gguf& g, int64_t max_ctx, int64_t target_d, int64_t vocab_r
             w1_meta->dims[0] > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()) ||
             w1_meta->dims[1] > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()))
             throw std::runtime_error("DSpark: missing or invalid markov_w1.weight");
-        check_dspark_shapes({read_dspark_u32(g, "dflash.block_count"), (int64_t)target_layers_.size(), d_, target_d,
+        check_dspark_shapes({read_dspark_u32(g, "dflash.block_count"), (int64_t)target_layers_.size(), d_, cfg.target_d,
                              ff_, nh_, nkv_, hd_, swa_, (int64_t)w1_meta->dims[0], (int64_t)w1_meta->dims[1],
-                             w1_meta->type, vocab_real});
+                             w1_meta->type, cfg.vocab_real});
+        dspark_check_target_layers(target_layers_, cfg.target_n_visits);
         load_weights(g);
-        alloc_scratch(std::max((size_t)markov_w1_.rows, (size_t)vocab_pad), chunk);
+        alloc_scratch(std::max((size_t)markov_w1_.rows, (size_t)cfg.vocab_pad), cfg.chunk);
     } catch (...) {
         release();
         throw;
@@ -287,7 +288,7 @@ void DSpark::import_kv(const uint8_t* host, int64_t n_pos, hipStream_t st) {
 }
 
 void DSpark::mm_q(const DevMat& m, const float* x, float* y, int rows, hipStream_t st, bool pre_quant) {
-    if (rows <= kMaxBlock && matvec_q8_supported(m.type)) {
+    if (rows <= kMaxBlock && quantize_q8_len_supported(m.in) && matvec_q8_batch_supported(m.type)) {
         if (!pre_quant) quantize_q8(x, (int64_t)rows * m.in, {xq_, xm_}, st);
         matvec_q8_batch({m.type, m.in, m.rows, m.w, xq_, xm_, y, rows}, st);
         return;
@@ -320,8 +321,8 @@ void DSpark::inject(const float* feats_dev, int n, int feat_stride, int64_t pos0
         mm_q(L.k_ctx, ctx_tmp_, kv_tmp_, w.count, st, false);
         dspark_head_norm_rope(
             {kv_tmp_, L.k_ctx_norm, L.K_cache, w.count, (int)nkv_, (int)hd_, w.pos, L.ring, eps_, rope_base_}, st);
-        const bool same_path =
-            (w.count > kMaxBlock) || (matvec_q8_supported(L.k_ctx.type) == matvec_q8_supported(L.v_ctx.type));
+        const bool same_path = (w.count > kMaxBlock) ||
+                               (matvec_q8_batch_supported(L.k_ctx.type) == matvec_q8_batch_supported(L.v_ctx.type));
         mm_q(L.v_ctx, ctx_tmp_, kv_tmp_, w.count, st, same_path);
         dspark_kv_write_f16({kv_tmp_, L.V_cache, w.count, kvd, w.pos, L.ring}, st);
     }
@@ -330,8 +331,8 @@ void DSpark::inject(const float* feats_dev, int n, int feat_stride, int64_t pos0
 void DSpark::run_layer(int l, int nb, int64_t pos, const int64_t* pos_dev, hipStream_t st) {
     Layer& L = layers_[l];
     rms_rows({x_, L.attn_norm, xn_, nb, (int)d_, eps_}, st);
-    const bool qkv_q8 = nb <= kMaxBlock && matvec_q8_supported(L.q.type) && matvec_q8_supported(L.k.type) &&
-                        matvec_q8_supported(L.v.type);
+    const bool qkv_q8 = nb <= kMaxBlock && quantize_q8_len_supported(d_) && matvec_q8_batch_supported(L.q.type) &&
+                        matvec_q8_batch_supported(L.k.type) && matvec_q8_batch_supported(L.v.type);
     if (qkv_q8) quantize_q8(xn_, (int64_t)nb * d_, {xq_, xm_}, st);
     mm_q(L.q, xn_, q_, nb, st, qkv_q8);
     mm_q(L.k, xn_, k_, nb, st, qkv_q8);
@@ -344,7 +345,8 @@ void DSpark::run_layer(int l, int nb, int64_t pos, const int64_t* pos_dev, hipSt
     mm_q(L.o, o_, xn_, nb, st);
     dspark_add_inplace(x_, xn_, (int64_t)nb * d_, st);
     rms_rows({x_, L.ffn_norm, xn_, nb, (int)d_, eps_}, st);
-    const bool gu_q8 = nb <= kMaxBlock && matvec_q8_supported(L.gate.type) && matvec_q8_supported(L.up.type);
+    const bool gu_q8 = nb <= kMaxBlock && quantize_q8_len_supported(d_) && matvec_q8_batch_supported(L.gate.type) &&
+                       matvec_q8_batch_supported(L.up.type);
     if (gu_q8) quantize_q8(xn_, (int64_t)nb * d_, {xq_, xm_}, st);
     mm_q(L.gate, xn_, g_, nb, st, gu_q8);
     mm_q(L.up, xn_, u_, nb, st, gu_q8);

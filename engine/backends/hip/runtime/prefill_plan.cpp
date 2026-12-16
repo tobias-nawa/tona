@@ -56,22 +56,23 @@ DnBufs carve_dn(Carve& p, const PfDims& D, int C) {
 }
 
 MoeBufs carve_moe(Carve& p, const PfDims& D, int C) {
+    const MoeCarveElems e = moe_carve_elems({D.d, D.ff, D.sff, D.ne, D.max_e, D.lat}, C);
     MoeBufs b;
-    b.rl = p.take<float>((size_t)C * D.max_e);
-    b.sel = p.take<int32_t>((size_t)C * D.ne);
-    b.sw = p.take<float>((size_t)C * D.ne);
-    b.rowmap = p.take<int32_t>((size_t)C * D.ne);
+    b.rl = p.take<float>(e.rl);
+    b.sel = p.take<int32_t>(e.sel);
+    b.sw = p.take<float>(e.sw);
+    b.rowmap = p.take<int32_t>(e.rowmap);
     b.cnt_d = p.take<int32_t>(route_count_words(D.max_e));  // counts, offsets, fill level: see prefill_check.h
-    b.xg = p.take<_Float16>((size_t)C * D.ne * D.d);
-    b.G = p.take<float>((size_t)C * D.ne * D.ff);
-    b.U = p.take<float>((size_t)C * D.ne * D.ff);
-    b.A16 = p.take<_Float16>((size_t)C * D.ne * D.ff);
-    b.O = p.take<float>((size_t)C * D.ne * D.d);
-    b.sg = p.take<float>((size_t)C * D.sff);
-    b.su = p.take<float>((size_t)C * D.sff);
-    b.sa16 = p.take<_Float16>((size_t)C * D.sff);
-    b.sho = p.take<float>((size_t)C * D.d);
-    b.shi = p.take<float>(C);
+    b.xg = p.take<_Float16>(e.xg);
+    b.G = p.take<float>(e.G);
+    b.U = p.take<float>(e.U);
+    b.A16 = p.take<_Float16>(e.A16);
+    b.O = p.take<float>(e.O);
+    b.sg = p.take<float>(e.sg);
+    b.su = p.take<float>(e.su);
+    b.sa16 = p.take<_Float16>(e.sa16);
+    b.sho = p.take<float>(e.sho);
+    b.shi = p.take<float>(e.shi);
     return b;
 }
 
@@ -83,10 +84,10 @@ template <class F>
 void each_weight(const std::vector<PfLayer>& layers, const PrefillSequence& seq, const std::any& arch,
                  std::initializer_list<const PfW*> extra, F f) {
     for (const PfLayer& L : layers)
-        for (const PfW* w :
-             {&L.dn.qkv, &L.dn.gate, &L.dn.beta, &L.dn.alpha, &L.dn.ssm_out, &L.mamba.in_proj, &L.mamba.out_proj,
-              &L.attn.q, &L.attn.k, &L.attn.v, &L.attn.o, &L.attn.idx.idx_q, &L.attn.idx.idx_k, &L.moe.router,
-              &L.moe.sh_gate, &L.moe.sh_up, &L.moe.sh_down, &L.moe.sh_inp})
+        for (const PfW* w : {&L.dn.qkv,        &L.dn.gate,        &L.dn.beta,        &L.dn.alpha,     &L.dn.ssm_out,
+                             &L.mamba.in_proj, &L.mamba.out_proj, &L.attn.q,         &L.attn.k,       &L.attn.v,
+                             &L.attn.o,        &L.attn.idx.idx_q, &L.attn.idx.idx_k, &L.moe.router,   &L.moe.sh_gate,
+                             &L.moe.sh_up,     &L.moe.sh_down,    &L.moe.sh_inp,     &L.moe.lat_down, &L.moe.lat_up})
             if (w->w) f(*w);
     seq.each_arch_weight(arch, [&](const PfW& w) {
         if (w.w) f(w);
@@ -116,7 +117,8 @@ int64_t Mega::pf_max_rows() const {
 size_t Mega::prefill_arena_bytes(int C) const {
     const PrefillSequence& seq = prefill_sequence(m_);
     const PfDims D = seq.dims(m_, feat_layers_.size());
-    const int64_t d = D.d, ff = D.ff;
+    const int64_t d = D.d, ff = D.ff, max_in = pf_max_in();
+    const size_t w16_elems = prefill_w16_elems((size_t)ff, (size_t)d, (size_t)max_in);
     Carve c{nullptr};
     c.take<float>((size_t)C * D.in_row);                       // e
     c.take<float>((size_t)C * D.hcd);                          // R
@@ -126,16 +128,16 @@ size_t Mega::prefill_arena_bytes(int C) const {
     c.take<float>((size_t)C * d);                              // y
     c.take<float>((size_t)C * std::max<int64_t>(D.nfeat, 1));  // feat
     c.take<_Float16>((size_t)C * d);                           // mixed16
-    c.take<_Float16>((size_t)3 * EB * ff * d);                 // w16: batch of experts or slice of a dense matrix
-    c.take<uint8_t>((size_t)C * pf_max_in());                  // x8
+    c.take<_Float16>(w16_elems);                               // w16: batch of experts or slice of a dense matrix
+    c.take<uint8_t>((size_t)C * max_in);                       // x8
     c.take<float>(C);                                          // sx
     c.take<float>(pf_max_rows());                              // sw
     size_t ph = seq.phase_bytes(m_, D, C, sstride_);
     ph = std::max(ph, phase_area([&](Carve& p) { carve_moe(p, D, C); }));
     // LM head: logits of a slice, running sums, targets
+    const size_t head_rs = prefill_slice_rows(w16_elems, (size_t)d);
     ph = std::max(ph, phase_area([&](Carve& p) {
-                      p.take<float>((size_t)C * (3 * EB * ff * d / d)), p.take<float>(C), p.take<float>(C),
-                          p.take<float>(C);
+                      p.take<float>((size_t)C * head_rs), p.take<float>(C), p.take<float>(C), p.take<float>(C);
                       p.take<int32_t>(C);
                   }));
     return c.off + 256 + ph;
@@ -176,14 +178,16 @@ size_t Mega::pf_layered_need(int m, int C, int64_t pos, int64_t win0, bool stage
 size_t Mega::pf_wcache_bytes() const {
     const PfFlags& f = pf_flags();
     if (!f.wcache || pf_.empty()) return 0;
-    const WcSizer w{f, pf_max_in(), pf_max_rows(), (size_t)3 * EB * h_.expert_ff * h_.d, pf_fp8_on(m_)};
+    const int64_t max_in = pf_max_in();
+    const size_t w16 = prefill_w16_elems(h_.expert_ff, h_.d, (size_t)max_in);
+    const WcSizer w{f, max_in, pf_max_rows(), w16, pf_fp8_on(m_)};
     return prefill_sequence(m_).wcache_bytes(pf_, pf_arch_, h_, w);
 }
 
 size_t WcSizer::sliced(const PfW& w, bool as_fp8) const {
-    if (w.rows <= 0) return 0;
+    if (w.rows <= 0 || w.in <= 0) return 0;
     const size_t in = (size_t)w.in, rows = (size_t)w.rows;
-    const size_t per = std::max<size_t>(1, (as_fp8 ? 2 * w16 : w16) / in) / 128 * 128;
+    const size_t per = (size_t)pf_slice_rows_checked(as_fp8 ? 2 * w16 : w16, w.in);
     size_t sum = 0;
     for (size_t r0 = 0; r0 < rows; r0 += per) {
         const size_t rs = std::min(per, rows - r0);

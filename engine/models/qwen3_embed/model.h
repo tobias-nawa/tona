@@ -6,6 +6,8 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -23,8 +25,16 @@ struct Dims {
     uint32_t vocab = 0, d = 0, n_layer = 0, n_head = 0, n_head_kv = 0, head_dim = 0, ff = 0, context = 0;
     float rope_base = 0, eps = 0;
     int32_t eos = -1;  // appended to every input (tokenizer.ggml.add_eos_token); the pooled vector is its hidden state
-    uint32_t q_dim() const { return n_head * head_dim; }
-    uint32_t kv_dim() const { return n_head_kv * head_dim; }
+    uint32_t q_dim() const {
+        const uint64_t v = static_cast<uint64_t>(n_head) * head_dim;
+        if (v > std::numeric_limits<uint32_t>::max()) throw std::overflow_error("Dims::q_dim exceeds uint32_t");
+        return static_cast<uint32_t>(v);
+    }
+    uint32_t kv_dim() const {
+        const uint64_t v = static_cast<uint64_t>(n_head_kv) * head_dim;
+        if (v > std::numeric_limits<uint32_t>::max()) throw std::overflow_error("Dims::kv_dim exceeds uint32_t");
+        return static_cast<uint32_t>(v);
+    }
 };
 
 struct Layer {

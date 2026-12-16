@@ -64,6 +64,8 @@ public:
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok);
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
         if (n <= 0) return;
+        if (!prefill_) throw std::logic_error("CUDA kolibri1: batched prefill unavailable");
+        slots_[cur_slot_].pending.clear();
         if (offload_) offload_->sync_copies();
         prefill_->prefill(slots_[cur_slot_], offload_.get(), tokens, n, nll, stream_.get());
     }
@@ -87,7 +89,8 @@ public:
         for (auto& row : graphs_)
             for (auto& g : row) g.reset();
         cuda_check(cudaDeviceSynchronize(), "kolibri recover sync");
-        for (auto& s : slots_) s.reset(stream_.get());
+        // Only the failed request's slot: the server keeps other slots' sequences alive across a recover.
+        slots_[cur_slot_].reset(stream_.get());
         stream_.sync();
     }
 

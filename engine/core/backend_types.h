@@ -5,6 +5,7 @@
 // pull in the full Backend vtable, ImageRows, or KvPool headers.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -58,14 +59,14 @@ struct DefaultInitAllocator : std::allocator<T> {
         // 1..15-byte buffer of a vector::resize (-Wstringop-overflow, false positive in the dead move loop).
         if constexpr (std::is_trivially_copyable_v<U> && sizeof...(A) == 1 &&
                       (std::is_same_v<std::remove_cvref_t<A>, U> && ...)) {
-            // g++ 14 reports this store as 1 byte into a region of size 0 (dead path of vector::resize, GCC bug 114945,
-            // fixed in later releases); the location is this line, so the pragma silences only this one store there
-#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ == 14
+            // g++ 14+ reports this store on the dead move path of vector::resize (GCC bug 114945);
+            // the location is this line, so the pragma silences only this one store there
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 14
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wstringop-overflow"
 #endif
             (std::memcpy(static_cast<void*>(p), std::addressof(a), sizeof(U)), ...);
-#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ == 14
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 14
 #pragma GCC diagnostic pop
 #endif
         } else {
@@ -75,6 +76,17 @@ struct DefaultInitAllocator : std::allocator<T> {
 };
 using Bytes = std::vector<uint8_t, DefaultInitAllocator<uint8_t>>;
 
+// One image inside cached tokens: where its rows start and the full identity (SHA-256 of the pixels, encoder grid).
+// The 30-bit virtual row ids are a hash prefix and can be forced to collide, so a cached state may only serve a
+// prompt whose images carry the same tags (server/image_tags.h).
+struct ImageTag {
+    uint64_t begin = 0;
+    uint32_t rows = 0;
+    int32_t px_w = 0, px_h = 0;
+    std::array<uint8_t, 32> hash{};
+    bool operator==(const ImageTag&) const = default;
+};
+
 // State of a sequence in RAM (stash/unstash); the content belongs to the backend
 struct HostSnap {
     std::vector<int32_t> tokens;
@@ -82,6 +94,7 @@ struct HostSnap {
     int commit = 0, parity = 0;
     int64_t rope_delta = 0;  // M-RoPE: RoPE position minus cache index after the last image (0: text only)
     Bytes state, kv, pool, dring;
+    std::vector<ImageTag> image_tags;  // images among `tokens` (empty for text); set by the server, not the backend
     size_t bytes() const { return state.size() + kv.size() + pool.size() + dring.size(); }
 };
 

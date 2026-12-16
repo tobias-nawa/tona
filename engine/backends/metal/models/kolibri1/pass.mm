@@ -24,6 +24,7 @@ uint64_t ceil_div(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
 Pass::Pass(Device& dev, Weights& w, const Kolibri1Model& m, int64_t max_ctx, int cap)
     : dev_(dev), w_(w), m_(m), h_(m.hp()), max_ctx_(max_ctx), cap_(std::max(cap, BMAX)) {
     const Kolibri1Hparams& h = h_;
+    static_assert(BMAX == static_cast<int>(kKolRingSlack));
     check_shapes(h);
     rcap_ = h.window + (uint32_t)BMAX;
     raw_cap_ = h.pool_block + (uint32_t)BMAX;

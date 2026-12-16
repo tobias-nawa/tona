@@ -99,17 +99,22 @@ void run_partitioned_gemm(uint32_t type, const std::vector<GemmQSeg>& segs, hipS
 }  // namespace
 
 void Forward::moe_decode(const DevLayer& L) {
-    const int d = (int)h_.d, ff = (int)h_.expert_ff, n = (int)h_.n_used;
-    std::vector<int32_t> idx(n);
-    std::vector<float> wt(n);
-    HIPCHECK(hipMemcpy(idx.data(), idx_dev_, n * sizeof(int32_t), hipMemcpyDeviceToHost));
-    HIPCHECK(hipMemcpy(wt.data(), w_dev_, n * sizeof(float), hipMemcpyDeviceToHost));
-    HIPCHECK(hipMemset(acc_, 0, d * sizeof(float)));
-    for (int i = 0; i < n; i++) {
-        mv(L.gate_up.expert(idx[i]), y_, gu_);
-        situ({gu_, act_, ff, 1, h_.situ_gate, h_.situ_up}, st_);
-        mv(L.down.expert(idx[i]), act_, eout_);
-        ops::axpy(acc_, eout_, wt[i], d);
+    const int d = (int)h_.d, ff = (int)h_.expert_ff, n = (int)h_.n_used, T = T_;
+    std::vector<int32_t> idx((size_t)T * n);
+    std::vector<float> wt((size_t)T * n);
+    HIPCHECK(hipMemcpy(idx.data(), idx_dev_, idx.size() * sizeof(int32_t), hipMemcpyDeviceToHost));
+    HIPCHECK(hipMemcpy(wt.data(), w_dev_, wt.size() * sizeof(float), hipMemcpyDeviceToHost));
+    HIPCHECK(hipMemsetAsync(acc_, 0, (size_t)T * d * sizeof(float), st_));
+    for (int t = 0; t < T; t++) {
+        float* const acc_t = acc_ + (size_t)t * d;
+        const float* const y_t = y_ + (size_t)t * d;
+        for (int i = 0; i < n; i++) {
+            const size_t p = (size_t)t * n + i;
+            mv(L.gate_up.expert(idx[p]), y_t, gu_);
+            situ({gu_, act_, ff, 1, h_.situ_gate, h_.situ_up}, st_);
+            mv(L.down.expert(idx[p]), act_, eout_);
+            ops::axpy(acc_t, eout_, wt[p], d, st_);
+        }
     }
 }
 
@@ -142,9 +147,9 @@ void Forward::moe(const DevLayer& L, uint32_t slot) {
         HIPCHECK(hipMemcpy(idx.data(), idx_dev_, idx.size() * sizeof(int32_t), hipMemcpyDeviceToHost));
         tap_("experts", slot, std::vector<float>(idx.end() - n, idx.end()));
     }
-    if (decoding_ || (fast_ && T_ <= kVerify && !tap_))
+    if (fast_ && (decoding_ || (T_ <= kVerify && !tap_)))
         moe_fast(L);
-    else if (T_ == 1)
+    else if (T_ == 1 || !quantize_q8_len_supported(h_.d) || !quantize_q8_len_supported(h_.expert_ff))
         moe_decode(L);
     else
         moe_batch(L);

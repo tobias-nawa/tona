@@ -1,8 +1,10 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Unit tests for CUDA Inkling-2-Mini VRAM planner (ik_vram_plan.h): 24 GB / 16 GB full VRAM, 12 GB & 8 GB offload.
+#include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <limits>
 #include <stdexcept>
 
 #include "backends/cuda/kernels/ik_attn_tc_check.h"
@@ -349,6 +351,121 @@ void test_ik_dspark_swa_and_pattern() {
     expect(ik_dspark_swa_pattern(kv, 3, 128) == std::vector<bool>({false, false, false}), "non-array pattern");
 }
 
+void test_ik_dspark_swa_bounds() {
+    using tona::cuda::ik_check_dspark_swa;
+    constexpr int32_t kMaxSwa = std::numeric_limits<int32_t>::max() - 16;
+
+    expect(ik_check_dspark_swa(0) == 0, "DSpark SWA accepts 0 when pattern disabled");
+    expect(ik_check_dspark_swa(1, true) == 1, "DSpark SWA accepts 1 when pattern enabled");
+    expect(ik_check_dspark_swa(128, true) == 128, "DSpark SWA accepts 128");
+    expect(ik_check_dspark_swa(static_cast<uint64_t>(kMaxSwa)) == kMaxSwa, "DSpark SWA accepts INT32_MAX - 16");
+    expect(ik_check_dspark_swa(static_cast<uint64_t>(kMaxSwa), true) == kMaxSwa,
+           "DSpark SWA accepts INT32_MAX - 16 when pattern enabled");
+
+    expect(throws_runtime([] { (void)ik_check_dspark_swa(0x7FFFFFF0u); }),
+           "DSpark SWA rejects INT32_MAX - 15 (L.ring overflow)");
+    expect(throws_runtime([] { (void)ik_check_dspark_swa(0x7FFFFFF0u, true); }),
+           "DSpark SWA rejects INT32_MAX - 15 when pattern enabled");
+    expect(throws_runtime([] { (void)ik_check_dspark_swa(0xFFFFFFFFu); }), "DSpark SWA rejects UINT32_MAX");
+    expect(throws_runtime([] { (void)ik_check_dspark_swa(uint64_t{1} << 32); }), "DSpark SWA rejects 2^32");
+    expect(throws_runtime([] { (void)ik_check_dspark_swa(0, true); }),
+           "DSpark SWA rejects 0 when SWA pattern is enabled");
+}
+
+void test_ik_gemm_shape_ok() {
+    using tona::cuda::ik_gemm_shape_ok;
+    expect(ik_gemm_shape_ok(64, 2), "ik_gemm accepts k=64, out_rows=2");
+    expect(ik_gemm_shape_ok(128, 64), "ik_gemm accepts k=128, out_rows=64");
+    expect(ik_gemm_shape_ok(2304, 1152), "ik_gemm accepts stock Inkling-2 dims");
+
+    expect(!ik_gemm_shape_ok(0, 64), "ik_gemm rejects k=0");
+    expect(!ik_gemm_shape_ok(-64, 64), "ik_gemm rejects negative k");
+    expect(!ik_gemm_shape_ok(32, 64), "ik_gemm rejects k=32 (not multiple of 64)");
+    expect(!ik_gemm_shape_ok(96, 64), "ik_gemm rejects k=96 (not multiple of 64)");
+    expect(!ik_gemm_shape_ok(64, 0), "ik_gemm rejects out_rows=0");
+    expect(!ik_gemm_shape_ok(64, -2), "ik_gemm rejects negative out_rows");
+    expect(!ik_gemm_shape_ok(64, 1), "ik_gemm rejects odd out_rows=1");
+    expect(!ik_gemm_shape_ok(128, 63), "ik_gemm rejects odd out_rows=63");
+    expect(!ik_gemm_shape_ok(32, 1), "ik_gemm rejects k=32 and odd out_rows");
+}
+
+void test_ik_expert_dispatch_predicates() {
+    using tona::cuda::ik_down_act_mode;
+    using tona::cuda::ik_experts_use_gemm;
+    using tona::cuda::ik_gemm_supported;
+    using tona::cuda::ik_type_needs_q8;
+    using tona::cuda::IkExpertActMode;
+
+    // Float types (F32=0, F16=1, BF16=30) never use Q8 or fused int8-dequant GEMM.
+    for (uint32_t ft : {0u, 1u, 30u}) {
+        expect(!ik_type_needs_q8(ft), "float weight type does not need Q8");
+        expect(!ik_gemm_supported(ft), "float weight type is not ik_gemm supported");
+        expect(!ik_experts_use_gemm(ft, 1152, 2304), "float expert falls back to matvec");
+        expect(ik_down_act_mode(false, ft, 1152, 2304) == IkExpertActMode::Float, "narrow float down uses Float SITU");
+        expect(ik_down_act_mode(true, ft, 1152, 2304) == IkExpertActMode::Float, "wide float down uses Float SITU");
+        expect(ik_down_act_mode(true, ft, 32, 63) == IkExpertActMode::Float, "unaligned float down uses Float SITU");
+    }
+
+    // Supported quantized GEMM types (Q8_0=8, Q4_K=12, Q6_K=14, IQ3_S=21, NVFP4=40, MXFP4=42).
+    for (uint32_t qt : {8u, 12u, 14u, 21u, 40u, 42u}) {
+        expect(ik_type_needs_q8(qt), "quantized weight type needs Q8 on matvec");
+        expect(ik_gemm_supported(qt), "quantized weight type is ik_gemm supported");
+        expect(ik_experts_use_gemm(qt, 1152, 2304), "aligned quantized expert uses GEMM");
+        expect(!ik_experts_use_gemm(qt, 32, 2304), "k=32 quantized expert falls back to matvec");
+        expect(!ik_experts_use_gemm(qt, 1152, 63), "odd out_rows quantized expert falls back to matvec");
+        expect(ik_down_act_mode(false, qt, 1152, 2304) == IkExpertActMode::Q8, "narrow quantized down uses Q8 SITU");
+        expect(ik_down_act_mode(true, qt, 1152, 2304) == IkExpertActMode::Half, "wide aligned down uses Half SITU");
+        expect(ik_down_act_mode(true, qt, 32, 2304) == IkExpertActMode::Q8, "wide k=32 down falls back to Q8 SITU");
+        expect(ik_down_act_mode(true, qt, 64, 63) == IkExpertActMode::Q8, "wide odd-d down falls back to Q8 SITU");
+    }
+
+    // Quantized type outside ik_gemm_supported (e.g. Q4_0=2) falls back to Q8 matvec even on wide aligned shapes.
+    expect(ik_type_needs_q8(2u), "unsupported quant type needs Q8");
+    expect(!ik_gemm_supported(2u), "Q4_0 is not ik_gemm supported");
+    expect(!ik_experts_use_gemm(2u, 1152, 2304), "unsupported quant expert falls back to matvec");
+    expect(ik_down_act_mode(true, 2u, 1152, 2304) == IkExpertActMode::Q8, "wide unsupported quant down uses Q8 SITU");
+}
+
+void test_ik_target_layers_validation() {
+    using tona::cuda::ik_check_target_layers;
+    auto throws = [](auto&& fn) {
+        try {
+            fn();
+            return false;
+        } catch (const std::runtime_error&) {
+            return true;
+        }
+    };
+    ik_check_target_layers({0, 4, 8, 12}, 12);
+    ik_check_target_layers({12, 0, 5, 11}, 12);
+    expect(throws([] { ik_check_target_layers({0, 1, 2, 3}, 0); }), "zero n_visits throws");
+    expect(throws([] { ik_check_target_layers({}, 12); }), "empty target_layers throws");
+    expect(throws([] { ik_check_target_layers({0, 4, 8}, 12); }), "too few target_layers throws");
+    expect(throws([] { ik_check_target_layers({0, 2, 4, 8, 12}, 12); }), "too many target_layers throws");
+    expect(throws([] { ik_check_target_layers({-1, 0, 4, 8}, 12); }), "negative target_layer throws");
+    expect(throws([] { ik_check_target_layers({0, 4, 8, 13}, 12); }), "target_layer > n_visits throws");
+    expect(throws([] { ik_check_target_layers({0, 4, 4, 12}, 12); }), "duplicate target_layer throws");
+}
+
+void test_ik_ctl_wide_shape_ok() {
+    using tona::cuda::ik_ctl_wide_shape_ok;
+    using tona::cuda::ik_rowgemm_supported;
+    expect(ik_rowgemm_supported(64) && ik_rowgemm_supported(2304), "ik_rowgemm accepts positive multiples of 64");
+    expect(!ik_rowgemm_supported(0) && !ik_rowgemm_supported(-64) && !ik_rowgemm_supported(32),
+           "ik_rowgemm rejects non-positive and non-64-aligned d");
+    for (int d : {32, 64, 2304}) {
+        expect(ik_ctl_wide_shape_ok(d, 64), "wide ctl accepts d % 32 == 0 with rank = 64");
+        expect(!ik_ctl_wide_shape_ok(d, 32), "wide ctl rejects rank = 32");
+        expect(!ik_ctl_wide_shape_ok(d, 0), "wide ctl rejects rank = 0");
+        expect(!ik_ctl_wide_shape_ok(d, -64), "wide ctl rejects negative rank");
+    }
+    for (int d : {0, -32, 16, 33, 48, std::numeric_limits<int>::max()}) {
+        expect(!ik_ctl_wide_shape_ok(d, 64), "wide ctl rejects unaligned or invalid d with rank = 64");
+        expect(!ik_ctl_wide_shape_ok(d, 32), "wide ctl rejects unaligned d with rank = 32");
+        expect(!ik_ctl_wide_shape_ok(d, 0), "wide ctl rejects unaligned d with rank = 0");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -364,6 +481,11 @@ int main() {
         test_ik_shape_validation();
         test_ik_tc_attention_shape_guard();
         test_ik_dspark_swa_and_pattern();
+        test_ik_dspark_swa_bounds();
+        test_ik_gemm_shape_ok();
+        test_ik_expert_dispatch_predicates();
+        test_ik_target_layers_validation();
+        test_ik_ctl_wide_shape_ok();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "test_inkling_cuda_plan: unexpected exception: %s\n", e.what());
         return 1;

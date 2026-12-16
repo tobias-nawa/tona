@@ -21,7 +21,6 @@ namespace tona::gpu::inkling {
 namespace {
 
 constexpr int kRingLimit = 12;  // block states the depth attention can hold (the loop pushes 4 at most)
-constexpr uint32_t kGemmTypes[] = {16, 17, 19};  // IQ2_XXS, IQ2_XS, IQ1_S: no standalone matvec, the GEMM at width 1
 
 size_t max_gemm_in(const Inkling2Hparams& h) {
     return std::max<size_t>({2 * (size_t)h.d, (size_t)h.n_head * h.head_dim, (size_t)h.expert_ff, (size_t)h.gate_rank});
@@ -32,8 +31,22 @@ const Inkling2Hparams& validated_hp(const Inkling2LoopModel& m) {
     return m.hp();
 }
 
-bool gemm_type(uint32_t type) {
-    return std::find(std::begin(kGemmTypes), std::end(kGemmTypes), type) != std::end(kGemmTypes);
+bool can_q8_batch(const DevMat& m, int t, int64_t max_in) {
+    return t <= Forward::kVerify && quantize_q8_len_supported(m.in) && matvec_q8_batch_supported(m.type) &&
+           m.in <= max_in;
+}
+
+bool fast_moe_ready(const Inkling2Hparams& h, const Weights& w) {
+    std::vector<uint32_t> gu, dn;
+    gu.reserve(w.layers.size()), dn.reserve(w.layers.size());
+    for (const DevLayer& L : w.layers) gu.push_back(L.gate_up.type), dn.push_back(L.down.type);
+    return inkling_fast_moe_supported(h.d, h.expert_ff, gu, dn);
+}
+
+void run_gemm_q1(const DevMat& m, const _Float16* xh, float* y, int t, hipStream_t st) {
+    const auto r = (int32_t)m.rows, k = (int32_t)m.in;
+    const GemmQSeg seg{xh, static_cast<const uint8_t*>(m.w), y, t, r, k, k, r, type_row_bytes(m.type, m.in)};
+    gemm_q(m.type, &seg, 1, st);
 }
 
 }  // namespace
@@ -80,10 +93,12 @@ void Forward::alloc_buffers() {
         alloc(((size_t)kVerify * ((d + 31) / 32) * sizeof(tona::gpu::Q8Meta) + 3) / 4));
     xq2_ = reinterpret_cast<int8_t*>(alloc((pairs * ff + 3) / 4));
     xm2_ = reinterpret_cast<tona::gpu::Q8Meta*>(alloc((pairs * ((ff + 31) / 32) * sizeof(tona::gpu::Q8Meta) + 3) / 4));
+    const size_t qa_qw = ((size_t)kVerify * qa_in + 3) / 4;
+    const size_t qa_mw = ((size_t)kVerify * ((qa_in + 31) / 32) * sizeof(tona::gpu::Q8Meta) + 3) / 4;
     for (int k = 0; k < 4; k++)
-        qa_q_[k] = reinterpret_cast<int8_t*>(alloc(((size_t)kVerify * qa_in + 3) / 4)),
-        qa_m_[k] = reinterpret_cast<tona::gpu::Q8Meta*>(
-            alloc(((size_t)kVerify * ((qa_in + 31) / 32) * sizeof(tona::gpu::Q8Meta) + 3) / 4));
+        qa_q_[k] = reinterpret_cast<int8_t*>(alloc(qa_qw)),
+        qa_m_[k] = reinterpret_cast<tona::gpu::Q8Meta*>(alloc(qa_mw));
+    mm_q_ = reinterpret_cast<int8_t*>(alloc(qa_qw)), mm_m_ = reinterpret_cast<tona::gpu::Q8Meta*>(alloc(qa_mw));
     gemm_scratch_ = alloc((size_t)kSplitK * T * 128);
     attn_splits_ = hip_inkling_attn_splits(hip_mp_count());
     attn_scratch_ = alloc((size_t)kVerify * h_.n_head * attn_splits_ * (h_.head_dim + 2));
@@ -123,16 +138,17 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
       max_ctx_(max_ctx),
       chunk_(std::max(1, chunk)),
       prof_(std::make_unique<Prof>()),
-      fast_(env::integer("TONA_INKLING_FAST", 1) != 0),
+      fast_(env::integer("TONA_INKLING_FAST", 1) != 0 && fast_moe_ready(h_, w_)),
       graph_on_(fast_ && env::integer("TONA_INKLING_GRAPH", 1) != 0) {
     try {
-        qa_ = fast_ && env::integer("TONA_INKLING_QA", 1) != 0;
+        qa_ = fast_ && quantize_q8_len_supported(h_.d) && env::integer("TONA_INKLING_QA", 1) != 0;
         fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 185) : 0;
         alloc_buffers();
         alloc_slots(max_ctx);
         if (drafter) {
-            dspark_ = std::make_unique<DSpark>(*drafter, max_ctx, (int64_t)h_.d, (int64_t)h_.vocab_real,
-                                               (int64_t)h_.vocab, chunk_);
+            dspark_ = std::make_unique<DSpark>(*drafter, DsparkCfg{max_ctx, (int64_t)h_.d, (int64_t)h_.n_visits(),
+                                                                   (int64_t)h_.vocab_real, (int64_t)h_.vocab, chunk_});
+            dspark_check_target_layers(dspark_->target_layers(), (int64_t)h_.n_visits());
             feat_buf_ = alloc((size_t)DSpark::kTargets * (size_t)chunk_ * h_.d);
             anchor_emb_dev_ = alloc(h_.d);
         }
@@ -166,28 +182,21 @@ void Forward::release() noexcept {
     allocs_.clear(), dspark_.reset();
 }
 
-int64_t Forward::fixed_bytes(const Inkling2LoopModel& m, int chunk_w) {
-    const Inkling2Hparams& h = m.hp();
-    const int64_t kv = (int64_t)h.n_head_kv * h.head_dim, d = h.d, T = chunk_w;
-    const int64_t local = h.n_visits() - h.n_global_visits();
-    const int64_t max_in = (int64_t)max_gemm_in(h);
-    const int64_t chunk = T * 4 * (60 * d + h.n_used * (2 * d + 3 * h.expert_ff) + 3 * max_in / 2);  // work buffers
-    return local * (h.window + T) * kv * 4 + (int64_t)h.n_visits() * (h.conv - 1) * (2 * kv + 2 * d) * 8 + chunk +
-           (int64_t)h.vocab * 4;
-}
-
 void Forward::reset() {
     pos_ = 0;
     const uint32_t n_core = h_.loop_end - h_.loop_start;
     const size_t ring_bytes = (h_.window + (size_t)chunk_) * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
     HIPCHECK(hipMemsetAsync(hist_, 0, hist_floats_ * sizeof(float), st_));
     // Local KV rings are exported in full by export_state(); zero them so prior sequences cannot leak into HostSnap.
+    // all slots: per-layer ring slots of the single sequence, not request slots
     for (uint32_t slot = 0; slot < slots_.size(); slot++) {
         const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
         if (!h_.is_local(il)) continue;
         HIPCHECK(hipMemsetAsync(slots_[slot].K, 0, ring_bytes, st_));
         HIPCHECK(hipMemsetAsync(slots_[slot].V, 0, ring_bytes, st_));
     }
+    if (feat_buf_)
+        HIPCHECK(hipMemsetAsync(feat_buf_, 0, (size_t)DSpark::kTargets * (size_t)chunk_ * h_.d * sizeof(float), st_));
     if (dspark_) dspark_->reset_state(st_);
     HIPCHECK(hipStreamSynchronize(st_));
 }
@@ -225,32 +234,30 @@ void Forward::draft(int m, int32_t last_tok, const float* anchor_emb, int nb, st
     dspark_->draft({last_tok, anchor_emb_dev_, pos_, nb, &w_.output}, tokens, probs, st_);
 }
 
-// Matvec of the decode path (one token); IQ2_XXS, IQ2_XS and IQ1_S go through the GEMM at width 1
+// Matvec of the decode path (one token); formats without standalone float matvec go through the GEMM at width 1
 void Forward::mv(const DevMat& m, const float* x, float* y) {
-    if (!gemm_type(m.type)) {
+    if (inkling_small_gemm_type_ok(m.type) && !quantize_q8_len_supported(m.in)) {
+        small_gemm({m.w, m.type, x, y, (int)m.in, (int)m.rows, 1, (int)m.in, (int)m.rows, nullptr}, st_);
+        return;
+    }
+    if (matvec_float_supported(m.type) && quantize_q8_len_supported(m.in)) {
         matvec({m.type, m.in, m.rows, m.w, x, y}, st_);
         return;
     }
     to_f16(x, xh_, (int)m.in, st_);
-    const GemmQSeg seg{xh_,
-                       static_cast<const uint8_t*>(m.w),
-                       y,
-                       1,
-                       (int32_t)m.rows,
-                       (int32_t)m.in,
-                       (int32_t)m.in,
-                       (int32_t)m.rows,
-                       type_row_bytes(m.type, m.in)};
-    gemm_q(m.type, &seg, 1, st_);
+    run_gemm_q1(m, xh_, y, 1, st_);
 }
 
-void Forward::qa_quantize(const float* x, int n, int slot) { quantize_q8(x, n, {qa_q_[slot], qa_m_[slot]}, st_); }
+void Forward::qa_quantize(const float* x, int n, int slot) {
+    (void)maybe_quantize_q8(x, n, {qa_q_[slot], qa_m_[slot]}, st_);
+}
 
 // mm for the decode path with the input x already rounded to int8 in slot (formats without the int8 path run on x)
 void Forward::mmq(const DevMat& m, const float* x, float* y, int slot) {
-    if (qa_ && T_ == 1 && decoding_ && matvec_q8_supported(m.type))
+    if (qa_ && T_ == 1 && decoding_ && quantize_q8_len_supported(m.in) && matvec_q8_direct_supported(m.type))
         matvec_q8({m.type, m.in, m.rows, m.w, x, y, {qa_q_[slot], qa_m_[slot]}}, st_);
-    else if (qa_ && T_ > 1 && T_ <= kVerify && verifying_ && matvec_q8_supported(m.type))
+    else if (qa_ && T_ > 1 && T_ <= kVerify && verifying_ && quantize_q8_len_supported(m.in) &&
+             matvec_q8_batch_supported(m.type))
         matvec_q8_batch({m.type, m.in, m.rows, m.w, qa_q_[slot], qa_m_[slot], y, T_}, st_);
     else
         mm(m, x, y);
@@ -274,15 +281,15 @@ void Forward::ensure_x8(const float* x, int rows, int in) {
 
 void Forward::mm(const DevMat& m, const float* x, float* y) {
     if (T_ == 1) return mv(m, x, y);
-    if ((m.type == 0 || m.type == 30) && (T_ < 32 || m.in % 32 != 0 || m.rows < 64)) {
+    if (inkling_small_gemm_type_ok(m.type) && (T_ < 32 || !quantize_q8_len_supported(m.in) || m.rows < 64)) {
         small_gemm({m.w, m.type, x, y, (int)m.in, (int)m.rows, T_, (int)m.in, (int)m.rows,
                     m.rows <= 128 ? gemm_scratch_ : nullptr},
                    st_);
         return;
     }
-    if (fast_ && T_ <= kVerify && matvec_q8_supported(m.type) && m.in <= (int64_t)h_.n_head * h_.head_dim) {
-        quantize_q8(x, (int64_t)T_ * m.in, {qa_q_[0], qa_m_[0]}, st_);
-        matvec_q8_batch({m.type, m.in, m.rows, m.w, qa_q_[0], qa_m_[0], y, T_}, st_);
+    if (fast_ && can_q8_batch(m, T_, std::max<int64_t>((int64_t)h_.d, (int64_t)h_.n_head * h_.head_dim))) {
+        quantize_q8(x, (int64_t)T_ * m.in, {mm_q_, mm_m_}, st_);
+        matvec_q8_batch({m.type, m.in, m.rows, m.w, mm_q_, mm_m_, y, T_}, st_);
         return;
     }
     if (T_ >= 64 && m.w8 && (m.in % 64) == 0) {
@@ -293,16 +300,7 @@ void Forward::mm(const DevMat& m, const float* x, float* y) {
         return;
     }
     ensure_xh(x, T_ * (int)m.in);
-    const GemmQSeg seg{xh_,
-                       static_cast<const uint8_t*>(m.w),
-                       y,
-                       T_,
-                       (int32_t)m.rows,
-                       (int32_t)m.in,
-                       (int32_t)m.in,
-                       (int32_t)m.rows,
-                       type_row_bytes(m.type, m.in)};
-    gemm_q(m.type, &seg, 1, st_);
+    run_gemm_q1(m, xh_, y, T_, st_);
 }
 
 void Forward::note(const char* name, uint32_t slot, const float* p, size_t n) {
@@ -486,6 +484,7 @@ void Forward::head_nll(const int32_t* tokens, int total, int base, int count, fl
 }
 
 void Forward::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
+    if (nll) backend::check_prompt_ids(tokens, n, h_.vocab_real, false, "inkling::Forward prefill");
     if (nll) nll->assign(n > 1 ? static_cast<size_t>(n - 1) : 0, 0.0f);
     for (int i = 0; i < n; i += chunk_) {
         const int c = std::min(chunk_, n - i);

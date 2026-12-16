@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 #include "models/inkling/inkling2_loop.h"
 
@@ -100,6 +101,22 @@ inline void check_dspark_markov(const DsparkShape& s) {
 inline void check_dspark_shapes(const DsparkShape& s) {
     check_dspark_backbone(s);
     check_dspark_markov(s);
+}
+
+// Validate DSpark target_layers against the target visit schedule: tap indices 0..n_visits-1 capture visit outputs and
+// n_visits captures the post-output-norm final hidden state. Every one of the 4 slices must be valid and distinct so
+// dspark_ctx_mix never reads an unwritten feature slice.
+inline void dspark_check_target_layers(const std::vector<int64_t>& taps, int64_t n_visits) {
+    if (n_visits <= 0) throw std::runtime_error("Metal DSpark: target model has no visits");
+    if (taps.empty() || static_cast<int64_t>(taps.size()) != kDsparkTargets)
+        throw std::runtime_error("Metal DSpark: expected 4 target_layers");
+    for (size_t i = 0; i < taps.size(); ++i) {
+        const int64_t t = taps[i];
+        if (t < 0 || t > n_visits) throw std::runtime_error("Metal DSpark: target_layers entry out of range");
+        for (size_t j = 0; j < i; ++j) {
+            if (taps[j] == t) throw std::runtime_error("Metal DSpark: duplicate target_layers entry");
+        }
+    }
 }
 
 struct DsparkInjectWindow {

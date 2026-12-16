@@ -418,7 +418,7 @@ size_t reserved_output_budget(bool thinking, int think_budget, std::string_view 
     if (n_ctx == 0) return 0;
     const size_t max_reserve = n_ctx / 2;
     const size_t base_headroom = n_ctx / 4;
-    const size_t requested_max = max_tokens > 0 ? static_cast<size_t>(max_tokens) : 0;
+    const size_t requested_max = max_tokens > 0 && max_tokens != kMaxTokensUnset ? static_cast<size_t>(max_tokens) : 0;
     const size_t excess_answer = requested_max > base_headroom ? requested_max - base_headroom : 0;
     if (!thinking) return std::min(excess_answer, max_reserve);
 

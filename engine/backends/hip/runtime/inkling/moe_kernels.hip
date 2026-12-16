@@ -144,6 +144,7 @@ __global__ void k_combine_rows(float* acc, const float* y, const int32_t* pair, 
 
 __device__ inline float weight_at(const void* w, uint32_t type, int64_t i) {
     if (type == 0) return static_cast<const float*>(w)[i];
+    if (type == 1) return static_cast<float>(static_cast<const _Float16*>(w)[i]);
     return __uint_as_float((uint32_t)static_cast<const uint16_t*>(w)[i] << 16);  // BF16
 }
 

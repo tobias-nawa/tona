@@ -4,9 +4,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <stdexcept>
 #include <string_view>
 
+#include "backends/hip/kernels/matvec/matvec_types.h"
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/runtime/mega_build.h"
 #include "backends/hip/runtime/mega_util.h"
@@ -53,11 +55,11 @@ void ProgramBuilder::add(const Mv& mv) { add(mv, MvExtra{}); }
 void ProgramBuilder::add(const Mv& mv, const MvExtra& ex) {
     MegaTask t;
     const bool q8 = g_.int8_ && mv.xq && matvec_q8_supported(mv.type);
-    // The tile type has no float path (its rows are not contiguous): a task without int8 x would compute nothing
-    if (mv.type == 1019 && !q8) throw std::runtime_error("gpu::Mega: TONA_Q6_K_T matrix without int8 x");
-    // Likewise NVFP4 and IQ2_XXS: the float path has no loops for them
-    if ((mv.type == 16 || mv.type == 40) && !q8)
-        throw std::runtime_error("gpu::Mega: NVFP4 or IQ2_XXS matrix without int8 x");
+    // Any format without a dispatch_float loop (TONA_Q6_K_T, NVFP4, IQ2_XXS, IQ2_XS, IQ1_S, IQ1_M) would silently
+    // compute nothing when int8 x is absent or disabled.
+    if (!mega_matvec_path_supported(mv.type, q8))
+        throw std::runtime_error(
+            std::format("gpu::Mega: ggml type {} has no float matvec path (requires int8 x)", mv.type));
     t.t = {mv.type, mv.in, mv.rows, mv.w, mv.x, mv.y, q8 ? *mv.xq : Q8Vec{}};
     t.slot_e = ex.slot_e, t.slot_stride = ex.slot_stride, t.act_scale = ex.act_scale;
     t.xb = g_.stride_of(mv.x);

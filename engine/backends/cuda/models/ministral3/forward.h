@@ -59,6 +59,8 @@ public:
 private:
     void alloc_and_upload_weights();
     void alloc_buffers();
+    void emit_norm_q8(const float* src, const float* w, int nb);
+    void emit_add_norm_q8(float* res, const float* add, const float* w, int nb);
     void emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int n_logits);
     void ensure_decode_graph();
     void run_decode_one(int32_t tok, int n_logits, float* logits_out);

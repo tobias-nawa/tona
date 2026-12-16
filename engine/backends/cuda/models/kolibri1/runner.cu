@@ -102,8 +102,10 @@ KolibriRunner::KolibriRunner(const DeviceInfo& dev, const KolibriWeights& w, con
         offload_ = std::make_unique<KolibriOffload>(w_, h_);
         alloc_bytes_ += offload_->allocated_bytes();
     }
-    prefill_ = std::make_unique<KolibriPrefillEngine>(dev_, w_, h_, layout_, max_ctx_);
-    alloc_bytes_ += prefill_->allocated_bytes();
+    if (kolibri_prefill_supported(m)) {
+        prefill_ = std::make_unique<KolibriPrefillEngine>(dev_, w_, h_, layout_, max_ctx_);
+        alloc_bytes_ += prefill_->allocated_bytes();
+    }
     h_logits_.alloc(static_cast<size_t>(backend::BMAX) * h_.vocab * sizeof(float));
     h_nan_.alloc(sizeof(int));
     h_step_.alloc(sizeof(kern::StepParams));
@@ -436,7 +438,7 @@ void KolibriRunner::run_slot(int slot_idx, const int32_t* tokens, int nb, float*
     }
     KolibriSeqState& st = slots_[slot_idx];
     if (st.pos + nb > max_ctx_) throw std::runtime_error("CUDA kolibri1: context length exceeded");
-    st.pending.assign(tokens, tokens + nb);
+    st.pending.clear();
 
     const cudaStream_t s = stream_.get();
     auto* sp = h_step_.as<kern::StepParams>();
@@ -458,6 +460,7 @@ void KolibriRunner::run_slot(int slot_idx, const int32_t* tokens, int nb, float*
     cuda_check(cudaMemcpyAsync(h_nan_.as<void>(), sc_.nan_rows.raw(), sizeof(int), cudaMemcpyDeviceToHost, s),
                "kolibri nan d2h");
     check_sync_timeout(cudaStreamSynchronize(s));
+    st.pending.assign(tokens, tokens + nb);
     const int nans = *h_nan_.as<int>();
     if (nans > 0) nan_rows_ += nans;
 }

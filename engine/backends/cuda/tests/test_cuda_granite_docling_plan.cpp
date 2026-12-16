@@ -372,6 +372,87 @@ void test_q4_qsa_and_token_validation() {
     EXPECT(throws_runtime([&] { tona::cuda::check_token_id(0, 0, "test"); }));
 }
 
+void test_gd_q8_alignment_and_weights() {
+    EXPECT(!gd::gd_q8_aligned(0) && !gd::gd_q8_aligned(-32) && !gd::gd_q8_aligned(16) && !gd::gd_q8_aligned(48));
+    EXPECT(gd::gd_q8_aligned(32) && gd::gd_q8_aligned(2048));
+    for (uint32_t ft : {0u, 1u, 30u}) {
+        EXPECT(!gd::gd_type_needs_q8(ft));
+        gd::gd_check_matrix_q8_align(ft, 16);
+        gd::gd_check_matrix_q8_align(ft, 48);
+    }
+    for (uint32_t qt : {8u, 12u, 14u, 21u, 24u, 40u}) {
+        EXPECT(gd::gd_type_needs_q8(qt));
+        gd::gd_check_matrix_q8_align(qt, 32);
+        gd::gd_check_matrix_q8_align(qt, 2048);
+        EXPECT(throws_runtime([&] { gd::gd_check_matrix_q8_align(qt, 0); }));
+        EXPECT(throws_runtime([&] { gd::gd_check_matrix_q8_align(qt, 16); }));
+        EXPECT(throws_runtime([&] { gd::gd_check_matrix_q8_align(qt, 48); }));
+    }
+
+    // Build a mixed-dimension GGUF (d=32 Q8_0, d_ff=48 F32 vs. non-32-aligned quantized ffn_down).
+    auto build_mixed = [](const TempDir& dir, const std::string& name, uint32_t down_type) {
+        constexpr uint64_t D = 32, FF = 48, NH = 4, NKV = 2, HD = 8, VOCAB = 32;
+        struct Entry {
+            std::string name;
+            std::vector<uint64_t> dims;
+            uint32_t type;
+        };
+        const std::vector<Entry> ts = {
+            {"token_embd.weight", {D, VOCAB}, 0},
+            {"output_norm.weight", {D}, 0},
+            {"blk.0.attn_norm.weight", {D}, 0},
+            {"blk.0.attn_q.weight", {D, NH * HD}, 8},
+            {"blk.0.attn_k.weight", {D, NKV * HD}, 8},
+            {"blk.0.attn_v.weight", {D, NKV * HD}, 8},
+            {"blk.0.attn_output.weight", {NH * HD, D}, 8},
+            {"blk.0.ffn_norm.weight", {D}, 0},
+            {"blk.0.ffn_gate.weight", {D, FF}, 8},
+            {"blk.0.ffn_up.weight", {D, FF}, 8},
+            {"blk.0.ffn_down.weight", {FF, D}, down_type},
+        };
+        GgufWriter w;
+        w.header(ts.size(), 15);
+        w.kv_str("general.architecture", "granite_docling");
+        w.kv_u32("granite_docling.block_count", 1);
+        w.kv_u32("granite_docling.embedding_length", static_cast<uint32_t>(D));
+        w.kv_u32("granite_docling.feed_forward_length", static_cast<uint32_t>(FF));
+        w.kv_u32("granite_docling.attention.head_count", static_cast<uint32_t>(NH));
+        w.kv_u32("granite_docling.attention.head_count_kv", static_cast<uint32_t>(NKV));
+        w.kv_u32("granite_docling.attention.key_length", static_cast<uint32_t>(HD));
+        w.kv_u32("granite_docling.vocab_size", static_cast<uint32_t>(VOCAB));
+        w.kv_u32("granite_docling.context_length", 256);
+        w.kv_f32("granite_docling.attention.layer_norm_rms_epsilon", 1e-5f);
+        w.kv_f32("granite_docling.rope.freq_base", 10000000.0f);
+        w.kv_f32("granite_docling.embedding_scale", 1.0f);
+        w.kv_f32("granite_docling.residual_scale", 1.0f);
+        w.kv_f32("granite_docling.attention.scale", 1.0f / static_cast<float>(HD));
+        w.kv_f32("granite_docling.logit_scale", 1.0f);
+        uint64_t off = 0;
+        std::vector<uint64_t> sizes;
+        for (const Entry& e : ts) {
+            const uint64_t rows = e.dims.size() > 1 ? e.dims[1] : 1;
+            const uint64_t bytes = rows * static_cast<uint64_t>(tona::type_row_bytes(e.type, e.dims[0]));
+            w.tensor(e.name, e.dims, e.type, off);
+            sizes.push_back(bytes);
+            off += ((bytes + 31) / 32) * 32;
+        }
+        w.align(32);
+        for (uint64_t bytes : sizes) {
+            for (uint64_t i = 0; i < bytes; ++i) w.put<uint8_t>(0);
+            w.align(32);
+        }
+        const auto p = dir.path() / name;
+        w.save(p);
+        return p.string();
+    };
+
+    TempDir dir("cuda_gd_q8");
+    const tona::GraniteDoclingModel ok_mixed(build_mixed(dir, "mixed_ok.gguf", 0));
+    gd::gd_check_weights(ok_mixed);
+    const tona::GraniteDoclingModel bad_quant(build_mixed(dir, "bad_quant.gguf", 24));
+    EXPECT(throws_runtime([&] { gd::gd_check_weights(bad_quant); }));
+}
+
 }  // namespace
 
 int main() {
@@ -382,5 +463,6 @@ int main() {
         test_synthetic_model_weight_sizing();
         test_cuda_shape_validation();
         test_q4_qsa_and_token_validation();
+        test_gd_q8_alignment_and_weights();
     });
 }

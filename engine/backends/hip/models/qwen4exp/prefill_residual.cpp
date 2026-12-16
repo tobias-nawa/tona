@@ -4,6 +4,7 @@
 // combine of the previous sublayer, which waits until it is known whether a norm follows.
 #include "backends/hip/kernels/matvec/matvec_dev.h"
 #include "backends/hip/models/qwen4exp/prefill_step.h"
+#include "backends/hip/models/qwen4exp/shape_check.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
 
@@ -27,9 +28,9 @@ const Qwen4ExpPfFlags& Qwen4ExpPfFlags::get() {
     return f;
 }
 
-bool qwen4exp_mix_fused(uint32_t n_hc, uint32_t d) {
+bool qwen4exp_mix_fused(uint32_t n_hc, uint32_t d, uint32_t hc_rank, uint32_t expert_ff) {
     static const bool off = tona::env::integer("TONA_PF_MIX", 1) == 0;
-    return !off && n_hc == 4 && d % 64 == 0;
+    return !off && qwen4exp_mix_fused_fits(n_hc, d, hc_rank, expert_ff, EB);
 }
 
 // In the order the buffers had in the shared workspace layout: lo, gate (only with streams and without the mix in the
@@ -38,7 +39,8 @@ void qwen4exp_carve_fixed(Carve& c, const Hparams& h, int C, std::any* run) {
     const size_t hcd = (size_t)h.n_hc * h.d, rank = h.hc_rank;
     Qwen4ExpFixed x;
     x.lo = c.take<float>((size_t)C * rank);
-    x.gate = c.take<float>(qwen4exp_mix_fused(h.n_hc, h.d) || h.n_hc == 1 ? 0 : (size_t)C * hcd);
+    x.gate =
+        c.take<float>(qwen4exp_mix_fused(h.n_hc, h.d, h.hc_rank, h.expert_ff) || h.n_hc == 1 ? 0 : (size_t)C * hcd);
     x.inj_a = c.take<float>((size_t)C * 4);
     x.inj_f = c.take<float>((size_t)C * 4);
     x.xn16 = c.take<_Float16>((size_t)C * hcd);
@@ -92,7 +94,8 @@ bool PrefillRun::Step<Qwen4ExpPrefillTag>::can_fuse_hc_fp8(const PfGR& G, bool h
     if (!hc_fp8 || !pf_fp8_on(M.m_) || hc_ != 4 || D.d > 3072 || D.d % 4 != 0) return false;
     if (G.down.rows < 256 || G.down.in != D.hcd || G.down.in % 128 != 0 || G.down.in > 16384) return false;
     if (G.down.in > M.pf_max_in() || G.down.rows > M.pf_max_rows()) return false;
-    return !has_inj || (G.inject.rows == 4 && G.inject.in == D.hcd);
+    return !has_inj ||
+           (G.inject.rows == 4 && G.inject.in == D.hcd && 2 * G.inject.rows * G.inject.in <= (int64_t)B.w16_elems);
 }
 
 const _Float16* PrefillRun::Step<Qwen4ExpPrefillTag>::pack_inj_weight(const PfW& inject) {
@@ -130,8 +133,8 @@ void PrefillRun::Step<Qwen4ExpPrefillTag>::gated_residual(const PfGR& G, float* 
             r_.gemmq(G.down, X.xn16, (int)D.hcd, X.lo, rank_, n);
     }
     launch_act16({X.lo, X.lo16, (int64_t)n * rank_, 1.0f / hc_}, st);
-    // up with the mix in the epilogue (gate is not written); TONA_PF_MIX=0: GEMM and k_mix separate
-    if (qwen4exp_mix_fused(M.h_.n_hc, M.h_.d)) {
+    // up with the mix in the epilogue (gate is not written); TONA_PF_MIX=0 or oversized gr.up: GEMM and k_mix separate
+    if (qwen4exp_mix_fused(M.h_.n_hc, M.h_.d, (uint32_t)rank_, M.h_.expert_ff)) {
         bool fill = true;
         uint8_t* kept = r_.wc_get(G.up.w, 0, 3, (size_t)(G.up.rows * G.up.in) * sizeof(_Float16), fill);
         _Float16* wp = kept ? reinterpret_cast<_Float16*>(kept) : B.w16;

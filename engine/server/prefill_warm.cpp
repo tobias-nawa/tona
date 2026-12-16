@@ -8,6 +8,7 @@
 #include "base/stall.h"
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
+#include "server/cache/image_tags.h"
 #include "server/generator.h"
 
 namespace tona::server {
@@ -42,7 +43,8 @@ void Generator::store_warm(PrefillInfo& info, bool logits) {
         stash_current(true);
         trim_stash();
     } else if (backend_.snap_tokens().size() >= checkpoint_thresholds().stash_min) {
-        if (disk_writer_.has_or_pending(backend_.snap_tokens())) return;
+        const std::vector<backend::ImageTag> images = image_tags_upto(slot_images(), backend_.snap_tokens().size());
+        if (disk_writer_.has_or_pending(backend_.snap_tokens(), images)) return;
         // The copy is transient but as large as a stash: same rule
         if (!backend::stash_fits(backend_.stash_bytes(), ram_gb_, backend::free_ram_bytes(), 0)) return;
         backend::HostSnap snap;
@@ -51,6 +53,7 @@ void Generator::store_warm(PrefillInfo& info, bool logits) {
         } catch (const backend::CopyStalled&) {
             return;
         }
+        snap.image_tags = images;
         disk_write(std::move(snap), snap_logits());
     } else {
         return;

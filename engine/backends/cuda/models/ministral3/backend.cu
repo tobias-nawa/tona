@@ -124,6 +124,7 @@ public:
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA mistral3: context length exceeded");
+        if (nll) backend::check_prompt_ids(tokens, n, h_.vocab, false, "CUDA mistral3 prefill");
         if (!pending_.empty()) {
             fw_->set_pos(static_cast<int64_t>(tokens_.size()));
             pending_.clear();

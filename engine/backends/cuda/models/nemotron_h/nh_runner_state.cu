@@ -47,14 +47,22 @@ void NhRunner::exec_resident(int slot_idx, int nb) {
     }
 }
 
+void NhRunner::launch_norm_q8(const float* norm_w, int nb, cudaStream_t st) {
+    const int d = static_cast<int>(h_.d);
+    if (d >= 32 && (d % 32) == 0) {
+        kern::launch_rmsnorm_q8({sc_.R.as<float>(), norm_w, sc_.xn.as<float>(), sc_.xq.as<int8_t>(),
+                                 sc_.xmeta.as<kern::Q8Meta>(), d, h_.rms_eps},
+                                nb, st);
+        return;
+    }
+    kern::k_rmsnorm<<<nb, 256, 0, st>>>(sc_.R.as<float>(), norm_w, sc_.xn.as<float>(), d, h_.rms_eps);
+}
+
 void NhRunner::exec_block_pre(int slot_idx, uint32_t l, int nb) {
     auto fn = [&] {
         cudaStream_t st = stream_.get();
         const NhDevLayer& dl = w_.layers()[l];
-        const int d = static_cast<int>(h_.d);
-        kern::launch_rmsnorm_q8({sc_.R.as<float>(), dl.attn_norm.as<float>(), sc_.xn.as<float>(), sc_.xq.as<int8_t>(),
-                                 sc_.xmeta.as<kern::Q8Meta>(), d, h_.rms_eps},
-                                nb, st);
+        launch_norm_q8(dl.attn_norm.as<float>(), nb, st);
         if (dl.kind == BoltBlockKind::Mamba2) {
             encode_mamba(slot_idx, l, mamba_idx_map_[l], nb);
         } else if (dl.kind == BoltBlockKind::Attention) {

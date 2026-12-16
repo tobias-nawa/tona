@@ -55,6 +55,7 @@ public:
 
 private:
     void tap_features(uint32_t l, int nb);
+    void launch_norm_q8(const float* norm_w, int nb, cudaStream_t st);
     void encode_mamba(int slot_idx, uint32_t l, uint32_t m_idx, int nb);
     void encode_attn(int slot_idx, uint32_t l, uint32_t a_idx, int nb);
     void encode_moe_pre(uint32_t l, int nb, bool resident = false);

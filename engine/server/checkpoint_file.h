@@ -19,8 +19,8 @@ namespace tona::server {
 constexpr uint32_t DISK_MAGIC = 0x43504549;  // "IEPC": value from before the rename to Tona, kept on purpose (a new one
                                              // would invalidate every disk cache)
 constexpr uint32_t DISK_VERSION =
-    4;  // raise when the content of a checkpoint changes (3: no forward token, 4: rope_delta)
-constexpr uint32_t DISK_VERSION_SHARED = 5;  // v5: suffix-only checkpoint referencing shared .seg prefix files
+    6;  // raise when the content of a checkpoint changes (3: no forward token, 4: rope_delta, 6: image tags)
+constexpr uint32_t DISK_VERSION_SHARED = 7;  // suffix-only checkpoint referencing shared .seg prefix files
 constexpr uint32_t SEG_MAGIC = 0x53475049;   // "IPGS": shared KV + pool prefix segment file
 constexpr uint32_t SEG_VERSION = 1;
 constexpr uint64_t FNV_BASIS = Hasher::BASIS;
@@ -34,6 +34,16 @@ struct DiskHead {
     int32_t commit, parity;
     int64_t rope_delta;  // M-RoPE: RoPE position minus cache index of the next token (backend/image_rows.h)
     uint64_t n_logits, n_state, n_kv, n_pool, n_dring;
+    uint64_t n_image_tags;  // DiskImageTag records at the very end of the file
+};
+
+// One image of the cached tokens: where its rows start and its full digest (server/cache/image_tags.h)
+struct DiskImageTag {
+    uint64_t begin;
+    uint32_t rows;
+    int32_t px_w, px_h;
+    uint32_t reserved;
+    uint8_t hash[32];
 };
 
 struct DiskV5Ext {
@@ -64,8 +74,9 @@ struct SegHead {
     uint32_t n_kv_planes, pool_planes, pool_block, reserved;
 };
 
-// Name of the file for these tokens: <fingerprint>-<hash of the tokens>.bin in dir
-std::string checkpoint_path(const std::string& dir, uint64_t fingerprint, const std::vector<int32_t>& tokens);
+// Name of the file for these tokens and images: <fingerprint>-<hash of the tokens and image digests>.bin in dir
+std::string checkpoint_path(const std::string& dir, uint64_t fingerprint, const std::vector<int32_t>& tokens,
+                            const std::vector<backend::ImageTag>& images = {});
 
 // Basename of a shared segment file: <fingerprint>-<hash_lo><hash_hi>.seg
 std::string segment_filename(uint64_t fingerprint, const SegHash& id);
@@ -99,10 +110,10 @@ bool write_shared_checkpoint(const std::string& path, uint64_t fingerprint, cons
 // to 0700; any other that is writable by group or others is refused, why says in what way.
 bool secure_checkpoint_dir(const std::string& dir, bool created, std::string& why);
 
-// Head and tokens of a v4 or v5 file of this model: false for a foreign, outdated or truncated file. has_logits: the
-// file holds the logits of its last token (a checkpoint inside a prompt has none).
+// Head, tokens and image tags of a file of this model: false for a foreign, outdated or truncated file. has_logits:
+// the file holds the logits of its last token (a checkpoint inside a prompt has none).
 bool read_checkpoint_tokens(const std::string& path, uint64_t fingerprint, std::vector<int32_t>& tokens,
-                            bool& has_logits);
+                            bool& has_logits, std::vector<backend::ImageTag>* images = nullptr);
 
 // Segment ids referenced by a v5 checkpoint file (empty for v4); returns false if the header is foreign or damaged.
 bool read_checkpoint_seg_refs(const std::string& path, uint64_t fingerprint, std::vector<SegHash>& out_ids);
@@ -111,9 +122,10 @@ bool read_checkpoint_seg_refs(const std::string& path, uint64_t fingerprint, std
 struct CheckpointExpect {
     uint64_t fingerprint;
     const std::vector<int32_t>& tokens;
-    size_t vocab;                                 // logits (a file may also hold none)
-    size_t state_bytes;                           // of the backend
-    const backend::SnapLayout* layout = nullptr;  // when non-null and splittable, v5 layout must match
+    size_t vocab;                                            // logits (a file may also hold none)
+    size_t state_bytes;                                      // of the backend
+    const backend::SnapLayout* layout = nullptr;             // when non-null and splittable, v5 layout must match
+    const std::vector<backend::ImageTag>* images = nullptr;  // when non-null, the file's image tags must equal them
 };
 
 // Reads a v4 or v5 checkpoint into logits and a complete HostSnap (reconstructing from .seg files for v5).

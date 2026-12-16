@@ -86,6 +86,8 @@ void PrefillRun::moe_latent(uint32_t l, int j) {
     const int d = D.d, sff = D.sff, E = (int)M.experts_.experts(l);
     const int ne = (int)M.moe_.expert_used(l);
     const int lat = (int)F.lat_down.rows;
+    if (!F.lat_down.w || !F.lat_up.w || lat <= 0 || lat > D.lat)
+        throw std::runtime_error("gpu::Mega: nemotron_h prefill latent projection missing or exceeds buffer width");
     gemmq_f16(F.router, B.mixed16, d, b.rl, E, n);
     HIPCHECK(hipMemsetAsync(b.cnt_d, 0, route_count_words(D.max_e) * sizeof(int32_t), st));
     launch_route_sig({b.rl, F.router_bias, b.sel, b.sw, b.cnt_d, n, E, ne, route_nan_word(D.max_e), F.route_scale}, st);
@@ -120,6 +122,8 @@ void PrefillRun::moe_latent_res_norm(uint32_t l, int j, const float* norm_w, _Fl
     const int d = D.d, sff = D.sff, E = (int)M.experts_.experts(l);
     const int ne = (int)M.moe_.expert_used(l);
     const int lat = (int)F.lat_down.rows;
+    if (!F.lat_down.w || !F.lat_up.w || lat <= 0 || lat > D.lat)
+        throw std::runtime_error("gpu::Mega: nemotron_h prefill latent projection missing or exceeds buffer width");
     gemmq_f16(F.router, B.mixed16, d, b.rl, E, n);
     HIPCHECK(hipMemsetAsync(b.cnt_d, 0, route_count_words(D.max_e) * sizeof(int32_t), st));
     launch_route_sig({b.rl, F.router_bias, b.sel, b.sw, b.cnt_d, n, E, ne, route_nan_word(D.max_e), F.route_scale}, st);

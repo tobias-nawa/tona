@@ -56,8 +56,8 @@ public:
             fw_->set_pos(static_cast<int64_t>(tokens_.size()));
             pending_.clear();
         }
-        pending_.assign(tokens, tokens + nb);
         fw_->run(tokens, nb, nb, logits_.data());
+        pending_.assign(tokens, tokens + nb);
         stats_.launches += nb;
         return logits_.data();
     }
@@ -78,6 +78,7 @@ public:
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("HIP granite_docling: context length exceeded");
+        if (nll) backend::check_prompt_ids(tokens, n, h_.vocab, true, "HIP granite_docling prefill");
         if (!pending_.empty()) {
             fw_->set_pos(static_cast<int64_t>(tokens_.size()));
             pending_.clear();
@@ -90,6 +91,7 @@ public:
             const int c = std::min(chunk, n - i);
             fw_->run(tokens + i, c, nll ? c : 0, nll ? buf.data() : nullptr);
             for (int t = 0; nll && t < c && i + t + 1 < n; ++t) {
+                if (backend::is_virtual_token(tokens[i + t + 1])) continue;  // image row: no logit target
                 (*nll)[(size_t)i + (size_t)t] =
                     (float)backend::neg_log_p(buf.data() + (size_t)t * h_.vocab, h_.vocab, tokens[i + t + 1]);
             }
@@ -112,6 +114,7 @@ public:
     const std::vector<int32_t>& tokens() const override { return tokens_; }
 
     void save_state() override {
+        if (!pending_.empty()) throw std::logic_error("HIP granite_docling: save_state with uncommitted pass");
         has_saved_ = true;
         snap_tokens_ = tokens_;
     }

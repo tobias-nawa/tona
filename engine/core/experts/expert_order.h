@@ -112,10 +112,11 @@ static_assert(!std::is_copy_assignable_v<ExpertOrder>);
 static_assert(std::is_move_constructible_v<ExpertOrder>);
 static_assert(std::is_move_assignable_v<ExpertOrder>);
 
-// The union of a pass enters the cache (GPU path): hits move to the front, a new expert takes a free slot or the one of
-// the next victim that is not in the union (LRU: the union sits at the front of the list and cannot be evicted, so
-// `keep` is only built for ClassLRU). slot[u] is the slot of uni[u]; the misses, with their slots, are for the backend
-// to fill. Stops with out_of_slots when every slot holds an expert of the union.
+// The union of a pass enters the cache (GPU path): every resident expert in `uni` is touched to the front first so an
+// earlier miss in the same pass never self-evicts it, then each missing expert takes a free slot or the next victim
+// outside `keep` (built for both plain LRU and ClassLRU). slot[u] is the slot of uni[u]; the misses, with their slots,
+// are for the backend to fill. Stops with out_of_slots and zero duplicate slot assignments when every slot already
+// holds an expert of the union.
 struct SlotPlan {
     std::vector<std::pair<int, int>> miss;  // (expert, slot)
     int64_t hits = 0;
@@ -123,20 +124,27 @@ struct SlotPlan {
 };
 
 inline void assign_slots(ExpertOrder& C, const std::vector<int>& uni, int tokens, int32_t* slot, SlotPlan& out) {
-    std::unordered_set<int> keep;
-    if (C.order) keep.insert(uni.begin(), uni.end());
-    const std::unordered_set<int>* keep_ptr = C.order ? &keep : nullptr;
+    const std::unordered_set<int> keep(uni.begin(), uni.end());
     C.credit(uni);
+    std::vector<size_t> miss_idx;
+    miss_idx.reserve(uni.size());
     for (size_t u = 0; u < uni.size(); u++) {
-        const int e = uni[u];
-        auto it = C.where.find(e);
+        auto it = C.where.find(uni[u]);
         if (it != C.where.end()) {
             out.hits++;
             slot[u] = it->second.first;
             C.touch(it);
+        } else {
+            miss_idx.push_back(u);
+        }
+    }
+    for (const size_t u : miss_idx) {
+        const int e = uni[u];
+        if (auto it = C.where.find(e); it != C.where.end()) {
+            slot[u] = it->second.first;
             continue;
         }
-        const int s = C.take_slot(keep_ptr);
+        const int s = C.take_slot(&keep);
         if (s < 0) {
             out.out_of_slots = true;
             return;

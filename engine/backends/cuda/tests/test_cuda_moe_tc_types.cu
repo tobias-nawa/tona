@@ -54,9 +54,12 @@ int main() {
     expect(a.type_d != b.type_d, "two layers keep their own down type");
     const GxWeights same_gu{arena, arena, arena, 500, 500 * 512, 500, 500 * 2560, 19, 19, 500, 500 * 512, 19};
     const GxWeights diff_gu{arena, arena, arena, 500, 500 * 512, 660, 660 * 2560, 19, 16, 660, 660 * 512, 16};
+    const GxWeights f32_up{arena, arena, arena, 500, 500 * 512, 500, 500 * 2560, 19, 19, 10240, 10240 * 512, 0};
     expect(!gx_mixed_up(same_gu), "equal gate/up stays on fused path");
     expect(gx_mixed_up(diff_gu), "different gate/up selects mixed path");
     expect(GroupedExperts::supported(diff_gu, {2560, 512, 2560}), "mixed IQ1_S/IQ2_XXS supported");
+    expect(gx_mixed_up(f32_up), "explicit F32 up selects mixed path");
+    expect(!GroupedExperts::supported(f32_up, {2560, 512, 2560}), "F32 up rejected by GroupedExperts");
     if (failures == 0) std::printf("moe tc types: ok\n");
     return failures == 0 ? 0 : 1;
 }

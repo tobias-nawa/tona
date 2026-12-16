@@ -14,6 +14,7 @@
 #include "base/nan_guard.h"
 #include "base/stall.h"
 #include "core/image_rows.h"
+#include "server/cache/image_tags.h"
 #include "server/generator.h"
 #include "server/run_split.h"
 
@@ -49,19 +50,22 @@ size_t Generator::slice_floor() const {
     return pf_slice_ > 0 ? (size_t)pf_slice_ : (size_t)std::max(1, backend_.prefill_chunk());
 }
 
-size_t Generator::estimated_new_tokens(const std::vector<int32_t>& prompt, const std::vector<int>& busy) const {
+size_t Generator::estimated_new_tokens(const std::vector<int32_t>& prompt, const std::vector<int>& busy,
+                                       const std::vector<backend::ImageTag>& images) const {
     size_t best = 0;
     for (const Stashed& e : stash_)
         if (e.tokens().size() > best && prefix_of(e.tokens(), prompt) &&
+            image_prefix_ok(e.images(), images, e.tokens().size()) &&
             usable(e.tokens().size(), !e.logits.empty(), prompt))
             best = e.tokens().size();
     for (int s = 0; s < backend_.seqs(); s++) {
         if (std::find(busy.begin(), busy.end(), s) != busy.end() || !backend_.slot_active(s)) continue;
         const auto& snap = backend_.snap_tokens_of(s);
-        if (snap.size() > best && prefix_of(snap, prompt) && usable(snap.size(), !snap_logits_[s].empty(), prompt))
+        if (snap.size() > best && prefix_of(snap, prompt) && image_prefix_ok(slot_images_[s], images, snap.size()) &&
+            usable(snap.size(), !snap_logits_[s].empty(), prompt))
             best = snap.size();
     }
-    if (const std::optional<OnDisk> od = disk_writer_.find_best(prompt, best)) best = od->tokens.size();
+    if (const std::optional<OnDisk> od = disk_writer_.find_best(prompt, best, images)) best = od->tokens.size();
     return prompt.size() > best ? prompt.size() - best : 0;
 }
 
@@ -171,14 +175,19 @@ Generator::RunResult Generator::run_prompt(const int32_t* ids, size_t n, bool fi
 // Candidates: running tokens, checkpoint, stashed conversations; the longest match wins
 Generator::Source Generator::find_source(const std::vector<int32_t>& prompt) const {
     Source src;
-    if (!backend_.tokens().empty() && strict_prefix_of(backend_.tokens(), prompt))
+    // Equal token ids are not enough where images are involved: the state must hold the same image digests
+    const std::vector<backend::ImageTag>& held = slot_images_[backend_.slot()];
+    if (!backend_.tokens().empty() && strict_prefix_of(backend_.tokens(), prompt) &&
+        image_prefix_ok(held, want_images_, backend_.tokens().size()))
         src.pick = 0, src.len = backend_.tokens().size();
     const size_t snap_len = backend_.has_state() ? backend_.snap_tokens().size() : 0;
     if (snap_len > src.len && prefix_of(backend_.snap_tokens(), prompt) &&
+        image_prefix_ok(held, want_images_, snap_len) &&
         usable(snap_len, !snap_logits_[backend_.slot()].empty(), prompt))
         src.pick = 1, src.len = snap_len;
     for (size_t i = 0; i < stash_.size(); i++)
         if (stash_[i].tokens().size() > src.len && prefix_of(stash_[i].tokens(), prompt) &&
+            image_prefix_ok(stash_[i].images(), want_images_, stash_[i].tokens().size()) &&
             usable(stash_[i].tokens().size(), !stash_[i].logits.empty(), prompt))
             src.pick = 2, src.len = stash_[i].tokens().size(), src.stash = i;
     return src;
@@ -216,7 +225,7 @@ Generator::CheckpointPlan Generator::plan_checkpoints(const std::vector<int32_t>
 
 // A checkpoint from the SSD, if it matches longer than everything in RAM: take it in as a stashed conversation
 void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source& src, PrefillInfo& info) {
-    const std::optional<OnDisk> od = disk_writer_.find_best(prompt, src.len);
+    const std::optional<OnDisk> od = disk_writer_.find_best(prompt, src.len, want_images_);
     if (!od) return;
     const ScopedKeep keep_guard(keep_);
     if (src.pick == 2) keep_ = stash_[src.stash].used;
@@ -248,15 +257,18 @@ void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source&
 // Brings the megakernel to the chosen source; returns how many prompt tokens it already holds. A restore whose copy
 // stalled (backend/stall.h) leaves the slot invalid: the prompt is computed from the start instead of failing.
 size_t Generator::restore_source(const Source& src, PrefillInfo& info) {
+    size_t from = 0;
     try {
-        return restore_chosen(src, info);
+        from = restore_chosen(src, info);
     } catch (const backend::CopyStalled& e) {
         fprintf(stderr, "Restore failed: %s; the prompt is computed from the start\n", e.what());
         keep_ = 0;
         info.slot = -1;
         backend_.reset();  // the stalled copy has ended (CopyStalled is thrown only then), so this cannot hang on it
-        return 0;
     }
+    // Whatever was restored is a verified prefix of the prompt: from here the slot holds the prompt's images
+    slot_images() = want_images_;
+    return from;
 }
 
 size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {

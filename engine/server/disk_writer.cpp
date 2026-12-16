@@ -20,6 +20,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "server/cache/image_tags.h"
 #include "server/checkpoint_file.h"
 
 namespace tona::server {
@@ -164,20 +165,22 @@ void DiskCacheWriter::flush() {
     done_cv_.wait(lock, [&] { return queue_.empty() && !writing_; });
 }
 
-bool DiskCacheWriter::has_locked(const std::string& path, const std::vector<int32_t>& tokens) const {
+bool DiskCacheWriter::has_locked(const std::string& path, const std::vector<int32_t>& tokens,
+                                 const std::vector<backend::ImageTag>& images) const {
     const std::string name = base_name(path);
     for (const OnDisk& d : entries_)
-        if (base_name(d.path) == name || d.tokens == tokens) return true;
+        if (base_name(d.path) == name || (d.tokens == tokens && d.images == images)) return true;
     for (const Pending& p : pending_)
-        if (base_name(p.path) == name || p.tokens == tokens) return true;
+        if (base_name(p.path) == name || (p.tokens == tokens && p.images == images)) return true;
     return false;
 }
 
-bool DiskCacheWriter::has_or_pending(const std::vector<int32_t>& tokens) const {
+bool DiskCacheWriter::has_or_pending(const std::vector<int32_t>& tokens,
+                                     const std::vector<backend::ImageTag>& images) const {
     std::lock_guard<std::mutex> lock(mu_);
     if (!running_ || dir_.empty()) return true;
-    const std::string path = checkpoint_path(dir_, fingerprint_, tokens);
-    return has_locked(path, tokens);
+    const std::string path = checkpoint_path(dir_, fingerprint_, tokens, images);
+    return has_locked(path, tokens, images);
 }
 
 bool DiskCacheWriter::enqueue(backend::HostSnap snap, std::vector<float> logits) {
@@ -189,24 +192,27 @@ bool DiskCacheWriter::enqueue(backend::HostSnap snap, std::vector<float> logits)
 bool DiskCacheWriter::enqueue_shared(SharedSnap snap, std::vector<float> logits) {
     std::lock_guard<std::mutex> lock(mu_);
     if (!running_ || stop_ || dir_.empty()) return false;
-    const std::string path = checkpoint_path(dir_, fingerprint_, snap.local.tokens);
-    // The name is a 64-bit hash of the tokens: an existing valid or pending file under it is the same prompt
-    // (nothing to do) or a collision (must not be overwritten, a client could aim at another prompt's checkpoint).
-    if (has_locked(path, snap.local.tokens)) return false;
+    const std::string path = checkpoint_path(dir_, fingerprint_, snap.local.tokens, snap.local.image_tags);
+    // The name is a 64-bit hash of the tokens and image digests: an existing valid or pending file under it is the
+    // same prompt (nothing to do) or a collision (must not be overwritten, a client could aim at another prompt's
+    // checkpoint).
+    if (has_locked(path, snap.local.tokens, snap.local.image_tags)) return false;
     if (queue_.size() >= MAX_QUEUED) return false;
-    pending_.push_back({path, snap.local.tokens});
+    pending_.push_back({path, snap.local.tokens, snap.local.image_tags});
     queue_.push_back({path, std::move(snap), std::move(logits)});
     cv_.notify_one();
     return true;
 }
 
-std::optional<OnDisk> DiskCacheWriter::find_best(const std::vector<int32_t>& prompt, size_t min_len) const {
+std::optional<OnDisk> DiskCacheWriter::find_best(const std::vector<int32_t>& prompt, size_t min_len,
+                                                 const std::vector<backend::ImageTag>& want) const {
     std::lock_guard<std::mutex> lock(mu_);
     const OnDisk* best = nullptr;
     size_t best_len = min_len;
     for (const OnDisk& d : entries_) {
         const bool usable = d.logits || d.tokens.size() < prompt.size();
-        if (d.tokens.size() > best_len && usable && is_prefix(d.tokens, prompt)) {
+        if (d.tokens.size() > best_len && usable && is_prefix(d.tokens, prompt) &&
+            image_prefix_ok(d.images, want, d.tokens.size())) {
             best = &d;
             best_len = d.tokens.size();
         }
@@ -270,9 +276,13 @@ bool DiskCacheWriter::write_segments(const SharedSnap& snap) const {
 
 void DiskCacheWriter::process_job(Job& job) {
     const std::string tmp = job.path + ".tmp";
-    if (layout_.splittable()) promote_suffix_to_segment(job.snap, layout_, fingerprint_, min_prefix_tokens_);
+    // Segment files are named by the token ids alone, so a prefix with images would be shared by images that only
+    // agree on the 30-bit ids; such checkpoints are written whole
+    const bool with_images = !job.snap.local.image_tags.empty();
+    if (layout_.splittable() && !with_images)
+        promote_suffix_to_segment(job.snap, layout_, fingerprint_, min_prefix_tokens_);
     bool ok = false;
-    if (job.snap.shared() && layout_.splittable())
+    if (job.snap.shared() && layout_.splittable() && !with_images)
         ok = write_segments(job.snap) && write_shared_checkpoint(tmp, fingerprint_, job.logits, job.snap, layout_);
     else
         ok = write_checkpoint(tmp, fingerprint_, job.logits, materialize_snap(job.snap, layout_));
@@ -291,7 +301,8 @@ void DiskCacheWriter::process_job(Job& job) {
     }
     const std::vector<std::string> removed = prune_files(job.path);
     std::lock_guard<std::mutex> lock(mu_);
-    entries_.push_back({job.path, std::move(job.snap.local.tokens), !job.logits.empty()});
+    entries_.push_back(
+        {job.path, std::move(job.snap.local.tokens), !job.logits.empty(), std::move(job.snap.local.image_tags)});
     for (const std::string& name : removed)
         std::erase_if(entries_, [&](const OnDisk& d) { return base_name(d.path) == name; });
 }

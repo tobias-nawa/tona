@@ -189,11 +189,26 @@ inline void test_calibrate_share_modulo() {
     EXPECT(calibration_expert_index(5, 0) == 0);
 }
 
+inline void test_target_layers_validation() {
+    nh_check_target_layers({0, 20, 40, 60, 87}, 88);
+    nh_check_target_layers({0, 1}, 2, 2);
+    nh_check_target_layers({87, 0}, 88);
+
+    EXPECT(throws_runtime([] { nh_check_target_layers({0}, 0); }));
+    EXPECT(throws_runtime([] { nh_check_target_layers({}, 88); }));
+    EXPECT(throws_runtime([] { nh_check_target_layers({0, 1}, 88, 5); }));
+    EXPECT(throws_runtime([] { nh_check_target_layers({-1, 0}, 88); }));
+    EXPECT(throws_runtime([] { nh_check_target_layers({0, 88}, 88); }));
+    EXPECT(throws_runtime([] { nh_check_target_layers({0, 99}, 88); }));
+    EXPECT(throws_runtime([] { nh_check_target_layers({0, 10, 10, 20}, 88); }));
+}
+
 inline void run_all() {
     test_q8_scratch_sizing();
     test_hparam_validation();
     test_tensor_dim_validation();
     test_calibrate_share_modulo();
+    test_target_layers_validation();
 }
 
 }  // namespace tona::cuda::test_nh_draft_plan

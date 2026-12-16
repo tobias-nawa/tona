@@ -34,6 +34,15 @@ bool opt_bool(const Gguf& g, const std::string& key, bool fallback) {
     throw std::runtime_error("GraniteDocling: key " + key + " is not a boolean or uint");
 }
 
+void validate_deepstack_indexes(const GraniteDoclingVisionHparams& v) {
+    for (size_t i = 0; i < v.deepstack_indexes.size(); ++i) {
+        const uint32_t idx = v.deepstack_indexes[i];
+        if (idx >= v.n_layer) throw std::runtime_error("GraniteDocling: deepstack_visual_indexes entry out of range");
+        if (i > 0 && idx <= v.deepstack_indexes[i - 1])
+            throw std::runtime_error("GraniteDocling: deepstack_visual_indexes must be strictly ascending");
+    }
+}
+
 void validate_vision_grid(const GraniteDoclingVisionHparams& v, uint32_t text_d) {
     if (v.num_channels == 0 || v.out_d != text_d || v.out_d % 4 != 0)
         throw std::runtime_error("GraniteDocling: invalid vision channel or output projection size");
@@ -46,9 +55,7 @@ void validate_vision_grid(const GraniteDoclingVisionHparams& v, uint32_t text_d)
         throw std::runtime_error("GraniteDocling: vision grid side not divisible by scale_factor");
     if (v.use_fine_route && (v.scale_factor < 2 || v.scale_factor % 2 != 0))
         throw std::runtime_error("GraniteDocling: fine route requires even scale_factor >= 2");
-    for (uint32_t idx : v.deepstack_indexes) {
-        if (idx >= v.n_layer) throw std::runtime_error("GraniteDocling: deepstack_visual_indexes entry out of range");
-    }
+    validate_deepstack_indexes(v);
 }
 
 void validate_vision(const GraniteDoclingVisionHparams& v, uint32_t text_d) {

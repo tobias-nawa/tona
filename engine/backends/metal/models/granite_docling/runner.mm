@@ -248,8 +248,10 @@ void Runner::nll_of(const int32_t* next, int t0, int n, float* out) {
         enc_guard.end();
         finish(cb);
     }
-    for (int t = 0; t < n; ++t)
+    for (int t = 0; t < n; ++t) {
+        if (backend::is_virtual_token(next[t])) continue;  // image row: no logit target, keeps the 0 NLL
         out[t] = static_cast<float>(backend::neg_log_p(head_.f32() + static_cast<size_t>(t) * vocab_, vocab_, next[t]));
+    }
 }
 
 std::vector<float> Runner::head_row(int t0) {

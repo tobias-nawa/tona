@@ -7,8 +7,25 @@
 
 #include "backends/cuda/kernels/ik_attn_tc.h"
 #include "backends/cuda/models/inkling2/ik_impl.h"
+#include "backends/cuda/models/inkling2/ik_shape_check.h"
 
 namespace tona::cuda {
+
+namespace {
+
+bool tensor_needs_q8_fallback(const TensorInfo* t, int k) {
+    return t && ik_type_needs_q8(t->type) && !ik_experts_use_gemm(t->type, k, (int)t->dims[1]);
+}
+
+bool attn_in_needs_q8(const Inkling2Layer& L, int d) {
+    const TensorInfo* ts[] = {
+        L.q, L.k, L.v, L.gate, L.rel, L.sink, L.local ? nullptr : L.k_conv_proj, L.local ? nullptr : L.v_conv_proj};
+    for (const TensorInfo* t : ts)
+        if (tensor_needs_q8_fallback(t, d)) return true;
+    return false;
+}
+
+}  // namespace
 
 void IkForward::Impl::begin_visit(const Inkling2Visit& v) {
     const size_t d = nt * h.d;  // all vectors of the pass: [token][d]
@@ -22,7 +39,10 @@ void IkForward::Impl::begin_visit(const Inkling2Visit& v) {
         n_bank = 0;
         for (int i = prelude_blocks + 1; i < n_blocks; ++i) {
             DevBuf& b = bank[(size_t)n_bank++];
-            if (!b.bytes()) b.alloc(d * 4);
+            if (b.bytes() < d * 4) {
+                if (b.bytes() > 0) invalidate_graphs();
+                b.alloc(d * 4);
+            }
             copy(b.as<float>(), blocks[(size_t)i].as<float>(), d);
         }
         copy(sc("bank_out", d), cur, d);
@@ -107,8 +127,8 @@ void IkForward::Impl::attention_core(const Inkling2Visit& v, float* in[3]) {
     IkSlot& S = slots[v.slot];
     const int nh = (int)h.n_head, nkv = (int)h.n_head_kv, hd = (int)h.head_dim, rel = (int)h.rel, kvn = nkv * hd;
     const bool shared = in[1] == in[0];
-    // Wide passes fused F16 conversion into attention_inputs; narrow passes run parallel 72-SM Q8 quantize here
-    if (!wide_pass) quantize_q8(qx_in, in[0], (int)h.d, (shared ? 1 : 3) * nt);
+    // Wide passes fused F16 conversion into attention_inputs; narrow passes (or wide non-GEMM shapes) quantize Q8 here
+    if (!wide_pass || attn_in_needs_q8(L, (int)h.d)) quantize_q8(qx_in, in[0], (int)h.d, (shared ? 1 : 3) * nt);
     const int vi[3] = {0, shared ? 0 : 1, shared ? 0 : 2};
     const size_t T = (size_t)nt, conv_dyn = (size_t)h.conv * h.n_head_kv;
     float *q = sc("q", T * nh * hd), *r = sc("r", T * nh * rel), *kp = sc("kp", T * kvn), *vp = sc("vp", T * kvn);
@@ -170,7 +190,7 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
     // graph of the narrow passes was captured with)
     const int splits = nt <= 8 ? kIkSplits : std::max(1, std::min(kIkSplits, 8 * kIkSplits / nt));
     float* o = sc("attn", T * nh * hd);
-    qx_o.ensure(T * nh * hd);
+    if (qx_o.ensure(T * nh * hd)) invalidate_graphs();
     join(kSideG);  // the merge multiplies by the gate and quantizes
     IkAttnArgs a{sc("q", 0),
                  sc("r", 0),
@@ -204,7 +224,10 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
         launch_ik_attention(a, st);
     prof.mark(kKindAttn);
     prof.mark(kPartAttn);
-    if (wide_pass) to_half(qx_o, o, T * nh * hd);
+    if (wide_pass) {
+        to_half(qx_o, o, T * nh * hd);
+        if (tensor_needs_q8_fallback(L.o, nh * hd)) quantize_q8(qx_o, o, nh * hd, nt);
+    }
     float* proj = sc("oproj", T * h.d);
     mv(*L.o, qx_o, 0, o, proj);
     IkConvArgs ca = conv_args(S.hist_o, proj, w32(*L.post_conv), out, nullptr, (int)h.d);
@@ -214,11 +237,38 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
     prof.mark(kPartOproj);
 }
 
+void IkForward::Impl::prepare_down_act(const float* gu, uint32_t down_type, kern::MatvecArgs& b,
+                                       const __half*& xh_out) {
+    const int ff = (int)h.expert_ff, nw = b.n_work;
+    const IkExpertActMode mode = ik_down_act_mode(wide_pass, down_type, ff, (int)h.d);
+    const unsigned blocks = static_cast<unsigned>(((size_t)nw * ff + 255) / 256);
+    b.xq = nullptr, b.meta = nullptr, b.xf = nullptr, xh_out = nullptr;
+    if (mode == IkExpertActMode::Half) {
+        if (qx_act.ensure_half((size_t)nw * ff)) invalidate_graphs();
+        __half* xh = qx_act.xh.as<__half>();
+        k_ik_situ_quant<<<blocks, 256, 0, st>>>({gu, nullptr, nullptr, ff, nw, h.situ_gate, h.situ_up, xh});
+        xh_out = xh;
+    } else if (mode == IkExpertActMode::Q8) {
+        if (qx_act.ensure((size_t)nw * ff)) invalidate_graphs();
+        k_ik_situ_quant<<<blocks, 256, 0, st>>>(
+            {gu, qx_act.xq.as<int8_t>(), qx_act.meta.as<kern::Q8Meta>(), ff, nw, h.situ_gate, h.situ_up, nullptr});
+        b.xq = qx_act.xq.as<int8_t>();
+        b.meta = qx_act.meta.as<kern::Q8Meta>();
+    } else {
+        float* act_f = sc("act_f", (size_t)nw * ff);
+        k_ik_situ<<<blocks, 256, 0, st>>>(gu, act_f, ff, nw, h.situ_gate, h.situ_up);
+        b.xf = act_f;
+    }
+    prof.mark(kKindMisc);
+}
+
 void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, float* out) {
     const int d = (int)h.d, ff = (int)h.expert_ff, nu = (int)h.n_used, nw = nt * nu;  // nw: (token, expert) pairs
     const MoeWeights& w = L.moe;
-    // Wide passes fused F16 conversion into run_visit; narrow passes run parallel 72-SM Q8 quantize here
-    if (!wide_pass) quantize_q8(qx_y, y, d, nt);
+    const bool wide_gate = wide_pass && ik_experts_use_gemm(w.gate_exps->type, d, 2 * ff);
+    const bool wide_down = wide_pass && ik_experts_use_gemm(w.down_exps->type, ff, d);
+    // Wide GEMM passes fused F16 conversion into run_visit; quantized matvec fallbacks quantize Q8 here
+    if (!wide_gate && ik_type_needs_q8(w.gate_exps->type)) quantize_q8(qx_y, y, d, nt);
     prof.mark(kPartQuantY);
     int* ids = reinterpret_cast<int*>(sc("ids", (size_t)nw));
     float* wts = sc("wts", (size_t)nw);
@@ -239,28 +289,25 @@ void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, floa
                     row_part(st), st, wide_pass);
     prof.mark(kPartRoute);
     kern::MatvecArgs a{};
-    a.xq = qx_y.xq.as<int8_t>(), a.meta = qx_y.meta.as<kern::Q8Meta>(), a.exp_ids = ids, a.n_used = nu, a.n_work = nw;
+    a.xq = qx_y.xq.as<int8_t>(), a.meta = qx_y.meta.as<kern::Q8Meta>(), a.xf = y, a.exp_ids = ids, a.n_used = nu,
+    a.n_work = nw;
     a.nb = 1, a.x_div = nu, a.k = d, a.out_rows = 2 * ff;
     a.exp_ptrs = exp_ptrs(layer, *w.gate_exps);
     a.w = a.exp_ptrs ? nullptr : raw(*w.gate_exps).as<uint8_t>();
     a.y = sc("gu", (size_t)nw * 2 * ff);
     a.row_bytes = type_row_bytes(w.gate_exps->type, d), a.exp_bytes = a.row_bytes * 2 * ff;
-    if (wide_pass) group_experts(ids, nw);
-    launch_experts(w.gate_exps->type, a, qx_y.xh.bytes() ? qx_y.xh.as<__half>() : nullptr);
+    if (wide_gate || wide_down) group_experts(ids, nw);
+    launch_experts(w.gate_exps->type, a, wide_gate ? qx_y.xh.as<__half>() : nullptr);
     prof.mark(kKindMv);
-    qx_act.ensure((size_t)nw * ff);
-    qx_act.ensure_half(wide_pass ? (size_t)nw * ff : 0);
-    k_ik_situ_quant<<<(unsigned)(((size_t)nw * ff + 255) / 256), 256, 0, st>>>(
-        {a.y, qx_act.xq.as<int8_t>(), qx_act.meta.as<kern::Q8Meta>(), ff, nw, h.situ_gate, h.situ_up,
-         wide_pass ? qx_act.xh.as<__half>() : nullptr});
-    prof.mark(kKindMisc);
     kern::MatvecArgs b = a;
-    b.xq = qx_act.xq.as<int8_t>(), b.meta = qx_act.meta.as<kern::Q8Meta>(), b.x_div = 1, b.k = ff, b.out_rows = d;
+    b.x_div = 1, b.k = ff, b.out_rows = d;
     b.exp_ptrs = exp_ptrs(layer, *w.down_exps);
     b.w = b.exp_ptrs ? nullptr : raw(*w.down_exps).as<uint8_t>();
     b.y = sc("ey", (size_t)nw * d);
     b.row_bytes = type_row_bytes(w.down_exps->type, ff), b.exp_bytes = b.row_bytes * d;
-    launch_experts(w.down_exps->type, b, qx_act.xh.bytes() ? qx_act.xh.as<__half>() : nullptr);
+    const __half* down_xh = nullptr;
+    prepare_down_act(a.y, w.down_exps->type, b, down_xh);
+    launch_experts(w.down_exps->type, b, down_xh);
     prof.mark(kKindMv);
     if (out) {  // otherwise the combine is part of the FFN convolution
         k_ik_moe_combine<<<(unsigned)(((size_t)nt * d + 255) / 256), 256, 0, st>>>(b.y, wts, out, d, nu, nt);
@@ -288,7 +335,10 @@ void IkForward::Impl::run_visit(const Inkling2Visit& v) {
     note("attn_out", v.slot, x, d);
     if (v.pushes_block) {  // a new residual stream starts: the attention output stands alone
         DevBuf& b = blocks[(size_t)n_blocks++];
-        if (!b.bytes()) b.alloc(d * 4);
+        if (b.bytes() < d * 4) {
+            if (b.bytes() > 0) invalidate_graphs();
+            b.alloc(d * 4);
+        }
         copy(b.as<float>(), cur, d);
     } else if (trace) {
         k_ik_add<<<(unsigned)((d + 255) / 256), 256, 0, st>>>(x, cur, (int64_t)d);

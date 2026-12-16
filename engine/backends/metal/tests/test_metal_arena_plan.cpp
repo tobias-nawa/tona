@@ -283,6 +283,17 @@ void test_metal_dflash_hparams_validation(const TempDir& dir) {
     bad_df("df_nh_hi.gguf", [](DraftMeta& m) { m.n_head = 0x8000000000000002ull; });
     bad_df("df_grp0.gguf", [](DraftMeta& m) { m.group = 0; });
     bad_df("df_tl0.gguf", [](DraftMeta& m) { m.target_layers.clear(); });
+
+    using tona::metal::nh::check_dflash_target_layers;
+    check_dflash_target_layers({0, 1, 3}, 4);
+    check_dflash_target_layers({3, 0}, 4);
+    EXPECT(throws([&] { check_dflash_target_layers({}, 4); }));
+    EXPECT(throws([&] { check_dflash_target_layers({0}, 0); }));
+    EXPECT(throws([&] { check_dflash_target_layers({-1, 1}, 4); }));
+    EXPECT(throws([&] { check_dflash_target_layers({0, 4}, 4); }));
+    EXPECT(throws([&] { check_dflash_target_layers({0, 99}, 4); }));
+    EXPECT(throws([&] { check_dflash_target_layers({1, 1}, 4); }));
+    EXPECT(throws([&] { check_dflash_target_layers({0, 2, 0}, 4); }));
 }
 
 void test_metal_lilicorr_hparams_validation(const TempDir& dir) {

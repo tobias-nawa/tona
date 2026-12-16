@@ -29,7 +29,7 @@ void PrefillRun::head(int j) {
     prefill_sequence(M.m_).head_input(*this, j);
     const int d = D.d;
     Carve p{B.phase, 0, arena_end};
-    const int64_t rs_max = (int64_t)(B.w16_elems / d) / 128 * 128;
+    const int64_t rs_max = pf_slice_rows_checked(B.w16_elems, d);
     float* L = p.take<float>((size_t)C * rs_max);
     float* mrun = p.take<float>(C);
     float* srun = p.take<float>(C);

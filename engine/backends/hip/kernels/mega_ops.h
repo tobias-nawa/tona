@@ -118,7 +118,7 @@ constexpr size_t BAR_BYTES = BAR_EXT + 64;
 constexpr size_t BAR_HIST_BYTES =
     64 + 64;  // never reset by a launch: TONA_MEGA_GAP_HIST (8 words), pointer of the credit mailbox
 static_assert(BAR_EXT == kEvictExtOffset && BAR_BYTES + 64 == kEvictLinkOffset);
-constexpr int DS = 128;  // DeltaNet head size
+constexpr int DS = kMegaDnHeadDim;  // DeltaNet head size
 // Raw indexer keys: ring over RAW_RING positions (the pool needs the last blk, plus one pass)
 constexpr int RAW_RING = MEGA_RAW_RING;
 // Split-K of the QSA attention: one wave per (token, head, chunk of ATT_CH cells)

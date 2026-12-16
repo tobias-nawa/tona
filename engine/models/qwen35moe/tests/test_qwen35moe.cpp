@@ -205,6 +205,15 @@ void test_refusals(const tona::test::TempDir& dir) {
     sections.sections = {1, 1, 1, 0};
     EXPECT(throws([&] { tona::load_model(write_model(dir, "rope.gguf", tiny_tensors(), sections)); }));
 
+    // 2 * (0x40000001 + 0x40000001) wraps to 4 == rope_dims in uint32_t; must be rejected in 64-bit arithmetic.
+    Keys rope_ov;
+    rope_ov.sections = {0x40000001, 0x40000001, 0, 0};
+    EXPECT(throws([&] { tona::load_model(write_model(dir, "rope_ov.gguf", tiny_tensors(), rope_ov)); }));
+
+    Keys rope_neg;
+    rope_neg.sections = {-1, 1, 2, 0};
+    EXPECT(throws([&] { tona::load_model(write_model(dir, "rope_neg.gguf", tiny_tensors(), rope_neg)); }));
+
     Keys bad_conv;
     bad_conv.dn_conv = 1;
     EXPECT(throws([&] { tona::load_model(write_model(dir, "conv1.gguf", tiny_tensors(), bad_conv)); }));

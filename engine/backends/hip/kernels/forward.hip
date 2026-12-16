@@ -177,8 +177,7 @@ void Forward::mv(const TensorInfo& t, const void* w, const float* x, float* y, c
 }
 
 const Q8Vec* Forward::quant(const float* x, int64_t n, const Q8Vec& out) const {
-    if (!use_q8_) return nullptr;
-    quantize_q8(x, n, out);
+    if (!use_q8_ || !maybe_quantize_q8(x, n, out)) return nullptr;
     return &out;
 }
 

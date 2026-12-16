@@ -122,7 +122,8 @@ kernel void kolibri_sliding_part(device const float* q [[buffer(0)]], device con
     }
     device float* dst = out + ((ulong(b) * P.nh + h) * P.parts + part) * 130u;
     if (lane == 0u) dst[0] = m * KOLIBRI_LN2, dst[1] = l;
-    ((device float4*)(dst + 2u))[lane] = acc;
+    // Split-K part stride is 130 floats (520 bytes, 8 mod 16), so dst + 2u is 8-byte aligned.
+    ((device packed_float4*)(dst + 2u))[lane] = packed_float4(acc);
 }
 
 // Cooperative load of a BK=16 sliding-window KV tile into `dst[16][KOLIBRI_ATTN_KV_STRIDE]`.
@@ -415,7 +416,8 @@ kernel void kolibri_attn_join(device const float* part_out [[buffer(0)]], device
         const float a = (m == -INFINITY) ? 0.0f : exp(m - mn);
         const float c = exp(mp - mn);
         l = l * a + lp * c;
-        acc = fma(float4(c), ((device const float4*)(src + 2u))[lane], acc * a);
+        // Split-K part stride is 130 floats (520 bytes, 8 mod 16), so src + 2u is 8-byte aligned.
+        acc = fma(float4(c), float4(((device const packed_float4*)(src + 2u))[lane]), acc * a);
         m = mn;
     }
     ((device float4*)(o + (ulong(b) * P.nh + h) * 128u))[lane] = l > 0.0f ? acc / l : float4(0.0f);
