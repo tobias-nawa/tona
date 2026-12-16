@@ -57,7 +57,7 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_VRAM_ELASTIC_MB` | integer | 1536 | With the governor: elastic part of the slots. |
 | `TONA_VRAM_STEP_SLOTS` | integer | 4 | With the governor: slots per layer in one generation (1 to 16). |
 | `TONA_VRAM_VA_GB` | integer | 512 | With the governor: address space reserved for new generations (never reused, ROCm/TheRock #8744). |
-| `TONA_PIN_GB` | number | unset | Pinned expert stage in GB; unset: from `TONA_RAM_GB`, else MemTotal minus 34 GiB. |
+| `TONA_PIN_GB` | number | unset | Pinned expert stage in GB; unset: from `TONA_RAM_GB`, else free RAM minus max(4 GiB, 15% of RAM). Windows HIP pins only with this variable set. |
 | `TONA_GTT_MARGIN_MB` | integer | 1024 | GTT kept free when sizing pins, for the desktop's fallback placements ([research/61](../../research/61-desktop-vram-reserve.md)). |
 | `TONA_PIN_OVERFLOW` | text | `register` | Pins beyond the GTT (`mem_info_gtt_total`): `register` maps them as userptr; `cap` lowers the pin budget (prefill -20 to -27%, decode -9%). |
 | `TONA_QUEUE_SPACERS` | integer | 2 | Idle HIP streams (0 to 8) created at load; with 2, 2,000-token prefill is 7-8% faster, cause unknown ([measurement](../../research/measurements/2026-11-12-prefill-bimodal.md)). |
