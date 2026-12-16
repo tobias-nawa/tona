@@ -29,3 +29,40 @@ def check_unsanitized_terminal_json(rel: str, code: str) -> list[str]:
             )
         pos = end
     return problems
+
+
+SERVER_TEXT_RE = re.compile(
+    r"(?:\b(?:read_json_string|json_str|jstr)\s*\([^;]*?,\s*\"(?:message|error)\")"
+    r"|(?:\[\"(?:message|error)\"\]\s*\.get<std::string>\(\))"
+    r"|\b\w+\.stderr_data\b(?!\s*,)"  # a read of a child's stderr; passing it on as an argument is not
+)
+COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
+
+
+def check_unsanitized_server_text(rel: str, source: str) -> list[str]:
+    """Reject reading a server's error text or a child's stderr in client code without sanitizing it in that statement.
+
+    Rule 13 only sees text that is streamed in the statement that reads it. Error extractors store the text and
+    return it later, so the escape sequences would reach the terminal from another statement: sanitize where the value
+    is read.
+    """
+    if not rel.startswith(CLIENT_PREFIX) or "/tests/" in rel:
+        return []
+    # The key names ("message", "error") are string literals, which the main gate blanks: read the raw text
+    code = COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), source)
+    if not SERVER_TEXT_RE.search(code):
+        return []
+    problems = []
+    pos = 0
+    for end in [m.end() for m in STATEMENT_END_RE.finditer(code)] + [len(code)]:
+        stmt = code[pos:end]
+        hit = SERVER_TEXT_RE.search(stmt)
+        covered_by_rule13 = "<<" in stmt and JSON_TEXT_RE.search(stmt)
+        if hit and not covered_by_rule13 and "sanitize_terminal_text" not in stmt:
+            line = code.count(chr(10), 0, pos + hit.start()) + 1
+            problems.append(
+                f"{rel}:{line}: server error text or child stderr read without top::sanitize_terminal_text in the "
+                "same statement (it is printed later, and escape sequences in it would reach the terminal)"
+            )
+        pos = end
+    return problems

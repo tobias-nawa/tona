@@ -44,7 +44,7 @@ std::string write_atomic(const fs::path& path, const std::string& text, unsigned
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
     if (ec) return path.parent_path().string() + ": " + ec.message();
-    const fs::path tmp = path.string() + ".new";
+    const fs::path tmp = unique_tmp_path(path.string());
 #ifdef _WIN32
     fs::remove(tmp, ec);
     {
@@ -75,7 +75,6 @@ std::string write_atomic(const fs::path& path, const std::string& text, unsigned
     }
     return "";
 #else
-    ::unlink(tmp.c_str());
     const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, static_cast<mode_t>(mode));
     if (fd < 0) return tmp.string() + ": cannot create";
     size_t written = 0;
@@ -303,8 +302,13 @@ UnitSpec unit_spec(const Settings& s, const Target& t) {
             u.model_file = (model_dir(models_dir, *m) / m->files[0].name()).string();
     }
     if (const CatalogEntry* d = find_entry(drafter_entry_id(s.drafter, s.model))) {
-        u.drafter_flag = "--" + s.drafter;
-        u.drafter_file = (model_dir(models_dir, *d) / d->files[0].name()).string();
+        const std::string file = (model_dir(models_dir, *d) / d->files[0].name()).string();
+        std::error_code ec;
+        // A drafter file that is not there would stop the model from loading: start without it and say so
+        if (fs::is_regular_file(file, ec))
+            u.drafter_flag = "--" + s.drafter, u.drafter_file = file;
+        else
+            u.drafter_missing = file;
     }
     if (!u.model_file.empty()) u.profile = t.root + "/profiles/" + s.model + ".bin";
     u.prompt_cache = cache_dir;

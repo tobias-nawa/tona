@@ -19,6 +19,7 @@
 #include "base/json_safe.h"
 #include "client/commands/ocr_doclang.h"
 #include "client/commands/ocr_parse_proc.h"
+#include "client/views/term.h"
 #include "core/sys.h"
 #include "third_party/nlohmann/json.hpp"
 
@@ -146,7 +147,11 @@ bool read_json_int(const json& obj, const char* key, int& out) {
 std::string format_http_error(const std::string& body, int status) {
     std::string msg = "HTTP " + std::to_string(status);
     const json j = tona::safe_json_parse(body);
-    if (j.is_object() && j.contains("error") && j["error"].is_object()) read_json_string(j["error"], "message", msg);
+    if (j.is_object() && j.contains("error") && j["error"].is_object()) {
+        std::string server_msg;
+        // A server's text is untrusted: an escape sequence in it would reach the terminal (clipboard, screen rewrite)
+        if (read_json_string(j["error"], "message", server_msg)) msg = top::sanitize_terminal_text(server_msg);
+    }
     if (status == 400 || status == 501 || status == 503)
         msg += " (ensure a vision/OCR model such as granite-docling is loaded)";
     return msg;
@@ -278,7 +283,7 @@ bool render_single_pdf_page(const fs::path& parse_bin, const std::string& pdf_by
         return false;
     }
     if (res.exit_code != 0) {
-        const std::string detail_msg = install::trim(res.stderr_data);
+        const std::string detail_msg = top::sanitize_terminal_text(install::trim(res.stderr_data));
         err = "tona-parse failed to render PDF page " + std::to_string(page_num) +
               (detail_msg.empty() ? "" : ": " + detail_msg);
         return false;

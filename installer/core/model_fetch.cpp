@@ -17,6 +17,7 @@
 
 #include "base/json_safe.h"
 #include "base/sha256.h"
+#include "core/config.h"
 #include "core/licence.h"
 #include "core/policy/use_policy.h"
 #include "core/progress.h"
@@ -79,8 +80,7 @@ bool verify_and_mark(const fs::path& file, const fs::path& marked, const ModelFi
     if (sha256_of_file(resolved, step) != want.sha256) return false;
     tot.vf_base += want.size;
     const fs::path mark = mark_of(marked);
-    fs::path mark_tmp = mark;
-    mark_tmp += ".new";
+    const fs::path mark_tmp = unique_tmp_path(mark.string());  // a second downloader must not share the name
     {
         std::ofstream mf(mark_tmp, std::ios::binary | std::ios::trunc);
         mf << mark_value(resolved, want).dump();
@@ -163,6 +163,7 @@ std::string fetch_file(const CatalogEntry& e, const ModelFile& f, const fs::path
             return gated_message(hub_page(src.base, e), std::stoi(err.substr(std::string(kGatedMark).size())),
                                  !src.token.empty());
         out("  interrupted: " + err);
+        if (src.fetch.cancel && src.fetch.cancel->load()) break;  // asked to stop: no further attempt
     }
     if (!err.empty()) return f.name() + ": " + err;
     std::error_code ec;

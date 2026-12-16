@@ -93,6 +93,12 @@ bool has_installed_audio_model(const std::string& models_dir) {
     return false;
 }
 
+// The refusal of the use policy of the model the settings name, empty when it may start
+std::string policy_error(const std::string& model, const std::string& models_dir) {
+    const install::CatalogEntry* e = model.empty() ? nullptr : install::find_entry(model);
+    return e ? install::policy_start_gate(*e, install::use_policy_of(*e), models_dir) : std::string();
+}
+
 }  // namespace
 
 ForegroundPlan plan_foreground(const Env& env) {
@@ -113,18 +119,17 @@ ForegroundPlan plan_foreground(const Env& env) {
         p.error = why + "; run tona setup";
         return p;
     }
-    if (!audio_only && !s.model.empty()) {
-        if (const install::CatalogEntry* e = install::find_entry(s.model)) {
-            if (const std::string err = install::policy_start_gate(*e, install::use_policy_of(*e), models_dir);
-                !err.empty()) {
-                p.error = err;
-                return p;
-            }
+    if (!audio_only) {
+        if (const std::string err = policy_error(s.model, models_dir); !err.empty()) {
+            p.error = err;
+            return p;
         }
     }
     spec.models_catalog = audio_only ? std::string{} : write_models_catalog(env, s);
     p.launch = install::server_launch(spec, env.macos, env.windows);
     p.ram_gb = spec.ram_gb;
+    if (!spec.drafter_missing.empty())
+        p.note = "the drafter file " + spec.drafter_missing + " is missing: starting without a drafter";
     return p;
 }
 
@@ -232,6 +237,7 @@ int run_in_job(const std::vector<std::string>& argv, std::ostream& err) {
 int run_foreground(const Env& env, std::ostream& err) {
     const ForegroundPlan p = plan_foreground(env);
     if (!p.error.empty()) return err << "tona: " << p.error << "\n", 1;
+    if (!p.note.empty()) err << "tona: " << p.note << "\n";
     if (env.background())
         write_pid_file(env);
     else

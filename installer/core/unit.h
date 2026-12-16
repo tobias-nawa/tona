@@ -21,10 +21,11 @@ struct UnitSpec {
     std::string model_file;    // first file of the model
     std::string drafter_flag;  // "--mtp" or "--dflash", empty: no drafter
     std::string drafter_file;
-    std::string profile;       // expert profile (TONA_EXPERT_PROFILE)
-    std::string prompt_cache;  // folder of the prompt checkpoints (TONA_PROMPT_CACHE)
-    std::string api_key_file;  // empty: no key
-    std::string host;          // address to listen on; empty: the server default (this PC only)
+    std::string drafter_missing;  // the configured drafter's file when it is not on disk (no flag is set then)
+    std::string profile;          // expert profile (TONA_EXPERT_PROFILE)
+    std::string prompt_cache;     // folder of the prompt checkpoints (TONA_PROMPT_CACHE)
+    std::string api_key_file;     // empty: no key
+    std::string host;             // address to listen on; empty: the server default (this PC only)
     int port = 8662;
     int ctx = 262144;
     int seqs = 2;

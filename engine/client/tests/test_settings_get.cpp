@@ -215,11 +215,17 @@ void test_save_settings_creates_missing_api_key() {
     // Key creation error is propagated without writing TONA_API_KEY_FILE to tona.conf
     EXPECT(save_settings(rel, off).empty());
     fs::remove(key_path);
-    const fs::path blocker = key_path.string() + ".new";
-    fs::create_directories(blocker / "keep");
-    EXPECT(!save_settings(rel, on).empty());
-    EXPECT(!load_settings(rel).api_key);
-    fs::remove_all(blocker);
+#ifndef _WIN32
+    // The temporary file has a name of its own now, so no pre-made blocker can stop it: a folder that cannot be written
+    // does (not for root, which ignores the mode)
+    if (::geteuid() != 0) {
+        const fs::path dir = key_path.parent_path();
+        fs::permissions(dir, fs::perms::owner_read | fs::perms::owner_exec, fs::perm_options::replace);
+        EXPECT(!save_settings(rel, on).empty());
+        EXPECT(!load_settings(rel).api_key);
+        fs::permissions(dir, fs::perms::owner_all, fs::perm_options::replace);
+    }
+#endif
 }
 
 void test_mac_context_32k_and_auto_rejection() {
