@@ -311,7 +311,7 @@ class ShareReceiverActivity : AppCompatActivity() {
             loadingItemsState.value = false
             completedState.value = false
             val spool = spoolViewModel
-            val spoolDir = File(cacheDir, SPOOL_DIR_NAME)
+            val spoolDir = File(File(cacheDir, SPOOL_DIR_NAME), spool.spoolId)
             withContext(NonCancellable + Dispatchers.IO) {
                 if (activeExtract != null && activeExtract !== currentJob) {
                     activeExtract.join()

@@ -149,7 +149,7 @@ class Audit997HardeningTest {
             waitForCondition { activity.spooledItemsForTest.size == 1 }
             assertEquals("Concurrent trigger must not double-extract", 1, activity.extractCountForTest.get())
             val spoolDir = File(app.cacheDir, OfflineWorkspaceStore.SHARE_SPOOL_DIR)
-            assertEquals("Only one spooled file must exist", 1, spoolDir.listFiles().orEmpty().size)
+            assertEquals("Only one spooled file must exist", 1, spoolDir.walkTopDown().filter { it.isFile }.toList().size)
         } finally {
             releaseExtract.countDown()
             controller.pause().stop().destroy()
@@ -177,10 +177,10 @@ class Audit997HardeningTest {
                 activity2.currentSessionForTest == null &&
                     activity2.spooledItemsForTest.isEmpty() &&
                     !activity2.isExtractingOrClearingForTest &&
-                    spoolDir.listFiles().orEmpty().isEmpty()
+                    spoolDir.walkTopDown().filter { it.isFile }.toList().isEmpty()
             }
             assertEquals("Cancelled extraction must not run extractor after revocation", 0, activity2.extractCountForTest.get())
-            assertTrue("Revocation during extraction must wipe spool dir", spoolDir.listFiles().orEmpty().isEmpty())
+            assertTrue("Revocation during extraction must wipe spool dir", spoolDir.walkTopDown().filter { it.isFile }.toList().isEmpty())
         } finally {
             releaseSecond.countDown()
             controller2.pause().stop().destroy()
@@ -205,7 +205,7 @@ class Audit997HardeningTest {
         assertTrue("Mid-extraction cancellation must return empty items", cancelledItems.isEmpty())
         assertTrue("Mid-extraction cancellation must leave zero tracked files", spoolVm.activeFilePaths().isEmpty())
         val spoolDirFinal = File(app.cacheDir, OfflineWorkspaceStore.SHARE_SPOOL_DIR)
-        assertTrue("Mid-extraction cancellation must leave spool dir empty", spoolDirFinal.listFiles().orEmpty().isEmpty())
+        assertTrue("Mid-extraction cancellation must leave spool dir empty", spoolDirFinal.walkTopDown().filter { it.isFile }.toList().isEmpty())
     }
 
     @Test
