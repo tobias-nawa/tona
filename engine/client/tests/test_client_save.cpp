@@ -184,6 +184,7 @@ void test_concurrent_writers_keep_every_key() {
     constexpr int kThreads = 6, kRounds = 15;
     std::vector<std::thread> ts;
     std::atomic<int> failed{0};
+    ts.reserve(kThreads);
     for (int t = 0; t < kThreads; ++t)
         ts.emplace_back([&, t] {
             for (int r = 0; r < kRounds; ++r) {
@@ -205,6 +206,7 @@ void test_concurrent_writers_keep_every_key() {
 void test_launch_history_writers() {
     TempDir dir("save-history");
     std::vector<std::thread> ts;
+    ts.reserve(4);
     for (int t = 0; t < 4; ++t)
         ts.emplace_back([&, t] {
             for (int r = 0; r < 2; ++r)

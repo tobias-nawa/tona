@@ -303,7 +303,7 @@ void test_framed_body_rejected_off_post() {
     ts.ctx.audio = std::make_shared<AudioService>(stub);
     ts.start(true);
     httplib::Client cli("127.0.0.1", ts.port);
-    const std::string body(64 * 1024, 'a');
+    const std::string body(size_t{64} * 1024, 'a');
     for (const auto& [method, path] : {std::pair{"GET", "/health"}, std::pair{"GET", "/tona/v1/jobs"},
                                        std::pair{"DELETE", "/tona/v1/jobs/x"}, std::pair{"GET", "/status"}}) {
         const auto res = send_chunked(cli, method, path, body);

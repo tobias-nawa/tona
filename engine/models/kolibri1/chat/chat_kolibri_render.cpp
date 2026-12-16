@@ -164,12 +164,12 @@ std::vector<OutputParser::Event> KolibriParser::finish() {
 }
 
 std::string KolibriFormat::forced_call(const std::string& name) const {
-    return name.empty() ? "<tool_call>\n{\"name\": \"" : "<tool_call>\n{\"name\": \"" + name + "\", \"arguments\": ";
+    return name.empty() ? "<tool_call>\n{\"name\": \"" : "<tool_call>\n{\"name\": \"" + name + R"(", "arguments": )";
 }
 
 std::vector<ChatPiece> KolibriFormat::forced_call_pieces(const std::string& name) const {
     if (name.empty()) return {{"<tool_call>\n{\"name\": \"", false}};
-    return {{"<tool_call>\n{\"name\": \"", false}, {name, true}, {"\", \"arguments\": ", false}};
+    return {{"<tool_call>\n{\"name\": \"", false}, {name, true}, {R"(", "arguments": )", false}};
 }
 
 void register_chat_kolibri1() {

@@ -45,13 +45,13 @@ void test_qwen_family_without_tools() {
             for (const json& none : std::vector<json>{json::array(), json(nullptr)}) {
                 const Out o = run(f, kCall, none, step);
                 EXPECT(o.calls == 0);
-                EXPECT(o.text.find("<tool_call>") != std::string::npos && o.text.find("rm") != std::string::npos);
+                EXPECT(o.text.contains("<tool_call>") && o.text.contains("rm"));
             }
             const json tools = json::parse(R"([{"type":"function","function":{"name":"rm"}}])");
             EXPECT(run(f, kCall, tools, step).calls == 1);
             // A block without a name is no call, with tools offered either: the raw text stays
             const Out empty = run(f, "<tool_call>\n</tool_call>", tools, step);
-            EXPECT(empty.calls == 0 && empty.text.find("<tool_call>") != std::string::npos);
+            EXPECT(empty.calls == 0 && empty.text.contains("<tool_call>"));
         }
     }
 }
@@ -60,12 +60,12 @@ void test_qwen_family_without_tools() {
 // call as the model's own special tokens, so a call is produced from the Mistral wire form here.
 void test_wrapped_formats_without_tools() {
     const auto& f = tona::server::chat_format(tona::ChatFamily::Mistral3);
-    const std::string call = "[TOOL_CALLS]rm[ARGS]{\"path\":\"/\"}";
+    const std::string call = R"([TOOL_CALLS]rm[ARGS]{"path":"/"})";
     const json tools = json::parse(R"([{"type":"function","function":{"name":"rm"}}])");
     for (const size_t step : {size_t{1}, size_t{1000}}) {
         EXPECT(run(f, call, tools, step).calls == 1);
         const Out o = run(f, call, json::array(), step);
-        EXPECT(o.calls == 0 && o.text.find("rm") != std::string::npos);
+        EXPECT(o.calls == 0 && o.text.contains("rm"));
     }
 }
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Properties every registered chat family must hold: a streaming parser never splits a UTF-8 sequence and loses no
 // text, and every leading system message reaches the rendered prompt.
+#include <array>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -17,7 +18,7 @@ using tona::server::OutputParser;
 
 namespace {
 
-const std::vector<tona::ChatFamily> kFamilies = {
+constexpr std::array kFamilies = {
     tona::ChatFamily::Qwen3Coder, tona::ChatFamily::Qwen35,         tona::ChatFamily::Qwen4,
     tona::ChatFamily::Nemotron,   tona::ChatFamily::Inkling,        tona::ChatFamily::Kolibri,
     tona::ChatFamily::Mistral3,   tona::ChatFamily::GraniteDocling,
@@ -111,7 +112,7 @@ void test_tool_arguments_are_objects() {
     for (const tona::ChatFamily fam : kFamilies) {
         const ChatFormat& fmt = tona::server::chat_format(fam);
         for (const std::string& a : bad) {
-            const std::string text = "<tool_call>{\"name\": \"f\", \"arguments\": " + a + "}</tool_call>";
+            const std::string text = R"(<tool_call>{"name": "f", "arguments": )" + a + "}</tool_call>";
             const auto parser = fmt.make_parser(false, json::array());
             std::vector<OutputParser::Event> events = parser->feed(text);
             for (auto& e : parser->finish()) events.push_back(std::move(e));
