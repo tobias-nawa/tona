@@ -25,9 +25,7 @@ from ios_privacy import _strip_swift_comments_and_strings
 
 STATE_DIR = "mobile/ios/Sources/TonaApp/State/"
 
-PUBLISHED_RE = re.compile(
-    r"@Published\s+(?:public\s+|internal\s+|private\(set\)\s+|public\s+private\(set\)\s+)*var\s+(\w+)"
-)
+PUBLISHED_RE = re.compile(r"@Published\s+(?:public\s+|internal\s+|private\(set\)\s+)*var\s+(\w+)")
 FUNC_RE = re.compile(r"^\s*(?:@\w+\s+)*(?:(?:public|internal|private|fileprivate|static|final)\s+)*func\s+(\w+)")
 TYPE_RE = re.compile(
     r"^\s*(?:(?:public|internal|private|fileprivate|final|open)\s+)*(?:class|struct|actor|enum|extension)\s+(\w+)"
