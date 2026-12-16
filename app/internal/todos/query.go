@@ -442,12 +442,9 @@ func validateRestoreInput(t Todo) error {
 	return validateRestoreMeta(t)
 }
 
+// validateRestoreMeta skips the list name: Restore reloads the stored row and ignores display
+// fields, and a listed todo can carry a derived list name that is not valid as input.
 func validateRestoreMeta(t Todo) error {
-	if t.ListName != "" {
-		if _, err := cleanListName(t.ListName); err != nil {
-			return err
-		}
-	}
 	if len(t.Subtasks) > 0 {
 		if _, err := cleanSubtasks(t.Subtasks); err != nil {
 			return err

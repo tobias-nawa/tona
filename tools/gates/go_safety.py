@@ -41,6 +41,9 @@ Rules:
 12. System32-pinned Windows DLL loading (app/internal/ and app/parse/, non-test):
     Forbid syscall/windows NewLazyDLL, LoadDLL, MustLoadDLL, and LoadLibrary calls (except kernel32.dll
     LoadLibraryExW bootstrap inside zero-dependency app/parse/) to prevent CWE-427 DLL sideloading.
+13. Handled sync errors (app/internal/documents/, todos/, schedule/, non-test):
+    Forbid `_ = x.Sync...(...)` and `_ = x.Upsert...(...)`; a discarded failure leaves a stale or missing
+    reminder or todo, so handle or log the error.
 """
 
 import re
@@ -51,6 +54,7 @@ from go_safety_agent import check_agent_tool_context
 from go_safety_dll import check_windows_dll_load
 from go_safety_ptr import check_self_ref_value_return
 from go_safety_scope import check_atomic_source_scope
+from go_safety_sink import check_discarded_sync_error
 
 INTERNAL_PREFIX = "app/internal/"
 PARSE_PREFIX = "app/parse/"
@@ -442,6 +446,7 @@ def check_file(rel: str, source: str) -> list[str]:
     problems: list[str] = []
     problems.extend(_check_json_indent(rel, code))
     problems.extend(check_windows_dll_load(rel, code, strings, _find_matching_delim))
+    problems.extend(check_discarded_sync_error(rel, code))
     problems.extend(
         check_self_ref_value_return(rel, code, _find_matching_delim, _find_func_body_brace, _blank_inner_spans)
     )

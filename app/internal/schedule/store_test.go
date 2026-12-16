@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/tobias-nawa/tona/app/internal/documents"
 )
 
 func openTestStore(t *testing.T) *Store {
@@ -293,5 +295,12 @@ func TestOpenRelativePath(t *testing.T) {
 	defer st.Close()
 	if _, err := st.List(); err != nil {
 		t.Fatalf("List on relative DB: %v", err)
+	}
+}
+
+func TestDocumentReminderLimitsMatchSchedule(t *testing.T) {
+	if documents.ReminderTitleMax != MaxTitle || documents.ReminderDetailsMax != MaxDetails {
+		t.Fatalf("documents limits %d/%d differ from schedule %d/%d",
+			documents.ReminderTitleMax, documents.ReminderDetailsMax, MaxTitle, MaxDetails)
 	}
 }

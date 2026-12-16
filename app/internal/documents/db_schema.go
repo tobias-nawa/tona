@@ -6,7 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -444,14 +444,18 @@ func (s *Store) syncDeadlineReminder(d Document) {
 	if title == "" {
 		title = d.OrigName
 	}
+	suffix := ""
 	if canon := sanitizeAmountValue(d.Amount); canon != "" {
-		title = fmt.Sprintf("%s (%s %s)", title, canon, strings.TrimSpace(d.Currency))
+		suffix = "(" + strings.TrimSpace(canon+" "+d.Currency) + ")"
 	}
 	details := "From document " + d.OrigName
 	if d.DeadlineCalc != "" {
 		details = d.DeadlineCalc
 	}
-	_ = s.DeadlinesSink.SyncDocumentDeadline(d.ID, strings.TrimSpace(title), details, due.Add(9*time.Hour))
+	// A failed sync leaves a stale or missing reminder, so the cause must show up in the log.
+	if err := s.DeadlinesSink.SyncDocumentDeadline(d.ID, reminderTitle(title, suffix), reminderDetails(details), due.Add(9*time.Hour)); err != nil {
+		log.Printf("documents: deadline reminder sync for %s failed: %v", d.ID, err)
+	}
 }
 
 var documentsPragmas = []string{
