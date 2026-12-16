@@ -16,7 +16,8 @@ from playwright.sync_api import Error as PlaywrightError
 
 WAIT = 15000
 SERVER_DIR = ROOT / "app" / "internal" / "server"
-REGISTRATION = re.compile(r"HandleDesktop(?:Stream)?\(\s*((?:\"[^\"]*\"|\s*\+\s*|\w+)+?)\s*,")
+# One operand, then "+ operand" repeats: no two branches can match the same text, so the match stays linear.
+REGISTRATION = re.compile(r"HandleDesktop(?:Stream)?\(\s*((?:\"[^\"]*\"|\w+)(?:\s*\+\s*(?:\"[^\"]*\"|\w+))*)\s*,")
 PART = re.compile(r"\"([^\"]*)\"|(\w+)")
 # Routes that the server serves to paired devices although the registration is still desktop-only in this tree.
 SCOPED_OVERRIDES = {
