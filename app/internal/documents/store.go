@@ -165,6 +165,7 @@ type Store struct {
 	rootFS          *os.Root
 	db              *sql.DB
 	gen             atomic.Uint64
+	flights         idemFlights
 	renders         pdfRenderPool
 	Extractor       Extractor        // optional LLM field extractor (#278); falls back to heuristics when nil
 	QueryPlanner    QueryPlanner     // optional LLM QueryPlan generator (#281); falls back to InferQueryPlan when nil
