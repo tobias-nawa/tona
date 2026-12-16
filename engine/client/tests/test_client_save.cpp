@@ -69,7 +69,12 @@ void put_model_file(const Env& env, const std::string& id) {
 #ifndef _WIN32
         struct stat st{};
         EXPECT(::stat(f.c_str(), &st) == 0);
-        const int64_t mtime_ns = static_cast<int64_t>(st.st_mtim.tv_sec) * 1000000000 + st.st_mtim.tv_nsec;
+#ifdef __APPLE__
+        const timespec& mt = st.st_mtimespec;
+#else
+        const timespec& mt = st.st_mtim;
+#endif
+        const int64_t mtime_ns = static_cast<int64_t>(mt.tv_sec) * 1000000000 + mt.tv_nsec;
         std::ofstream(f.string() + ".sha256ok")
             << nlohmann::json(
                    {{"size", static_cast<int64_t>(st.st_size)}, {"mtime_ns", mtime_ns}, {"sha256", mf.sha256}})
