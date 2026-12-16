@@ -49,6 +49,7 @@ public struct TonaAPIError: Error, Equatable, LocalizedError, Sendable {
 
     public var isPermanentUploadFailure: Bool {
         statusCode == 400 || statusCode == 413 || statusCode == 415 || statusCode == 422
+            || (statusCode == 409 && code == "idempotency_conflict")
     }
 
     /// Returns true when the response declares a JSON media type (`application/json` or `*+json`).

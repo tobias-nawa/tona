@@ -24,6 +24,7 @@ No code generation step is required. Each platform keeps native types and execut
   - `todo_limits_vectors.json`: Todo input limits (`max_title`, `max_subtasks`, `max_list_name`, `max_subtask_text`) that mobile clients mirror before queueing; checked by `app/internal/todos/todo_limits_vectors_test.go`, `TodoLimitsVectorTests.swift`, and `ContractVectorTest.kt`.
   - `formula_eval_vectors.json`: Core arithmetic expressions (all 4 platforms) and extended calculator formulas (Go and Web JS).
   - `paired_redaction_vectors.json`: Paired-device chat redaction (`input` and `expected` message arrays): local messages, local attachments (`scope: local`), local quotes, and the `compact` summary after local content are dropped; a `compact` before any local content stays.
+  - `query_encoding_vectors.json`: Query values (`a+b`, `C++`, `+49 151`, space, `&`, `=`, `%`, non-ASCII) with the percent-encoded wire form and the value Go's `url.ParseQuery` decodes; clients must send `+` as `%2B`. Checked by `app/internal/server/query_encoding_vectors_test.go` and `AuditA35HardeningTests.swift`.
   - `live_wire_responses.json`: Real Go HTTP handler responses (`/api/search`, `/api/documents`, `/api/documents/{id}`, `/api/todos`, `/api/chats/{id}`, `/api/notes`, `/api/sync`) verified by Go, iOS, and Android mappers.
 
 ## Test suites

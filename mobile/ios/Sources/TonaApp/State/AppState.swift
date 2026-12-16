@@ -271,6 +271,7 @@ public final class AppState: ObservableObject {
     }
 
     public func pair(rawURL: String, serverName: String? = nil) async {
+        guard !lockManager.isLocked else { return }
         let token = beginSessionTransition()
         guard let outcome = await auth.pair(
             rawURL: rawURL,

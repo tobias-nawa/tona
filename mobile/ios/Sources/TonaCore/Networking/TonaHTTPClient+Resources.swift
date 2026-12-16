@@ -126,6 +126,10 @@ extension TonaHTTPClient {
     }
 
     public func uploadDocument(filename: String, data: Data) async throws -> TonaDocument {
+        try await uploadDocument(filename: filename, data: data, idempotencyKey: UUIDv7.generate())
+    }
+
+    public func uploadDocument(filename: String, data: Data, idempotencyKey: String) async throws -> TonaDocument {
         let safeName = Self.sanitizeMultipartFilename(filename, fallback: "scan.pdf")
         var req = makeRequest(
             path: "/api/documents",
@@ -133,6 +137,10 @@ extension TonaHTTPClient {
             queryItems: [URLQueryItem(name: "name", value: safeName)]
         )
         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        req.setValue(idempotencyKey, forHTTPHeaderField: "Idempotency-Key")
+        // The server reads an upload for up to 5 minutes; URLSession's 60 s idle default would abort slower ones
+        // and trigger a retry of work the server still finishes.
+        req.timeoutInterval = Self.uploadTimeoutInterval
         req.httpBody = data
         let resp: DocumentDetailResponse = try await sendJSON(req)
         return resp.document

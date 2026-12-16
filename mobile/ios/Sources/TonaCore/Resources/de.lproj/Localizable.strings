@@ -213,7 +213,9 @@
 "share.filedManyStatus" = "{n} Dateien in tona gesichert.";
 "share.queuedManyStatus" = "{n} Dateien f\U00fcr Upload bei LAN/VPN-Verbindung vorgemerkt.";
 "share.noAttachment" = "Kein passendes PDF/Bild gefunden.";
-"share.fileTooLarge" = "Einige Dateien \U00fcberschritten das Limit von 50 MB und wurden \U00fcbersprungen.";
+"share.skippedTooLarge" = "{n} \U00fcbersprungen: gr\U00f6\U00dfer als 50 MB oder \U00fcber den 80 MB insgesamt.";
+"share.skippedOverLimit" = "{n} \U00fcbersprungen: es lassen sich h\U00f6chstens 5 Dateien auf einmal sichern.";
+"share.skippedUnreadable" = "{n} \U00fcbersprungen: konnte nicht gelesen werden.";
 
 "error.api.requestFailed" = "Anfrage fehlgeschlagen ({code}).";
 "error.api.httpStatus" = "Server meldete HTTP {code}.";

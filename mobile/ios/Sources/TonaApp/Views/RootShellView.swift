@@ -70,7 +70,7 @@ public struct RootShellView: View {
         .alert(
             appState.t("pairing.pendingLossTitle"),
             isPresented: Binding(
-                get: { appState.pendingLossPairing != nil },
+                get: { scenePhase == .active && !appState.lockManager.isLocked && appState.pendingLossPairing != nil },
                 set: { if !$0 { appState.cancelPendingLossPairing() } }
             ),
             presenting: appState.pendingLossPairing

@@ -24,7 +24,7 @@ public final class ShareViewController: UIViewController {
             requireBiometrics: AppLockPolicy.isBiometricsRequiredForExtension(),
             sessionStore: sessionStore,
             loadPayloads: { [weak self] in
-                await self?.extractAttachments() ?? ExtractionSummary(attachments: [], skippedTooLarge: 0)
+                await self?.extractAttachments() ?? ExtractionSummary(attachments: [], skipped: ShareSkippedItems())
             },
             onCancel: { [weak self] in
                 self?.cleanupStaging()
@@ -56,19 +56,23 @@ public final class ShareViewController: UIViewController {
 
     private func extractAttachments() async -> ExtractionSummary {
         guard let items = extensionContext?.inputItems as? [NSExtensionItem] else {
-            return ExtractionSummary(attachments: [], skippedTooLarge: 0)
+            return ExtractionSummary(attachments: [], skipped: ShareSkippedItems())
         }
         ShareAttachmentStager.ensureStagingDirectory(stagingDirectory)
         var collected: [StagedAttachment] = []
         var totalBytes = 0
-        var skippedTooLarge = 0
+        var skipped = ShareSkippedItems()
         var index = 1
 
         for item in items {
             for provider in item.attachments ?? [] {
+                guard collected.count < ShareAttachmentStager.maxAttachmentCount else {
+                    skipped.overCountLimit += 1
+                    continue
+                }
                 let remaining = max(0, ShareAttachmentStager.maxAggregateBytes - totalBytes)
                 guard remaining > 0 else {
-                    skippedTooLarge += 1
+                    skipped.tooLarge += 1
                     continue
                 }
                 let outcome = await ShareAttachmentStager.stageProvider(
@@ -83,13 +87,13 @@ public final class ShareViewController: UIViewController {
                     totalBytes += attachment.byteCount
                     index += 1
                 case .tooLarge:
-                    skippedTooLarge += 1
+                    skipped.tooLarge += 1
                 case .unavailable:
-                    break
+                    skipped.unreadable += 1
                 }
             }
         }
-        return ExtractionSummary(attachments: collected, skippedTooLarge: skippedTooLarge)
+        return ExtractionSummary(attachments: collected, skipped: skipped)
     }
 }
 
@@ -111,6 +115,7 @@ private struct ShareSheetView: View {
     @State private var headline: String = L10n.t("share.loading", language: L10n.systemDefault())
     @State private var attachments: [StagedAttachment] = []
     @State private var statusMessage: String?
+    @State private var skipped = ShareSkippedItems()
     @State private var isUploading = false
     @State private var hasAttemptedUpload = false
 
@@ -266,8 +271,8 @@ private struct ShareSheetView: View {
             .background(Color(.secondarySystemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            if let statusMessage {
-                Text(statusMessage)
+            if let shownMessage = Self.joined(statusMessage, skipped.message(language: language)) {
+                Text(shownMessage)
                     .font(.system(.footnote))
                     .foregroundStyle(.secondary)
             }
@@ -321,9 +326,22 @@ private struct ShareSheetView: View {
         } else {
             headline = L10n.t("share.noAttachment", language: language)
         }
-        if summary.skippedTooLarge > 0 {
-            statusMessage = L10n.t("share.fileTooLarge", language: language)
+        skipped = summary.skipped
+        statusMessage = skipped.message(language: language)
+    }
+
+    /// Closes the sheet after a finished batch, except when items were left out: the user closes it after reading why.
+    private func finishUnlessSkipped() {
+        if skipped.allowsAutoClose() {
+            onFinished()
+        } else {
+            isUploading = false
         }
+    }
+
+    private static func joined(_ first: String?, _ second: String?) -> String? {
+        let parts = [first, second].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
 
     private func abortForSessionChange() {
@@ -397,7 +415,7 @@ private struct ShareSheetView: View {
         }
         isUploading = true
         statusMessage = nil
-        let batchItems = attachments.map { ShareUploadBatchItem(fileURL: $0.fileURL, filename: $0.filename, mimeType: $0.mimeType) }
+        let batchItems = attachments.map { ShareUploadBatchItem(fileURL: $0.fileURL, filename: $0.filename, mimeType: $0.mimeType, id: $0.id) }
         let unauthorizedMessage = L10n.t("error.pairing.unverifiedSession", language: language)
         let manualOffline = ShareUploadPolicy.isManualOfflineForExtension()
         Task {
@@ -434,14 +452,14 @@ private struct ShareSheetView: View {
                     ? L10n.t("share.filedStatus", language: language, args: ["folder": summary.lastFolder])
                     : L10n.count("share.filedManyStatus", summary.uploadedCount, language: language)
                 try? await Task.sleep(nanoseconds: 500_000_000)
-                onFinished()
+                finishUnlessSkipped()
             } else if summary.queuedCount > 0 {
                 attachments = ShareUploadPolicy.remainingItems(attachments, fileURL: \.fileURL)
                 statusMessage = summary.queuedCount == 1
                     ? L10n.t("share.queuedStatus", language: language)
                     : L10n.count("share.queuedManyStatus", summary.queuedCount, language: language)
                 try? await Task.sleep(nanoseconds: 700_000_000)
-                onFinished()
+                finishUnlessSkipped()
             } else {
                 attachments = ShareUploadPolicy.remainingItems(attachments, fileURL: \.fileURL)
                 statusMessage = summary.lastError ?? L10n.t("chat.uploadFailedToast", language: language)
@@ -452,6 +470,6 @@ private struct ShareSheetView: View {
 
     private nonisolated static func uploadSingleStagedItem(_ item: ShareUploadBatchItem, using client: TonaHTTPClient) async throws -> TonaDocument {
         let data = try Data(contentsOf: item.fileURL, options: .mappedIfSafe)
-        return try await client.uploadDocument(filename: item.filename, data: data)
+        return try await client.uploadDocument(filename: item.filename, data: data, idempotencyKey: item.id)
     }
 }

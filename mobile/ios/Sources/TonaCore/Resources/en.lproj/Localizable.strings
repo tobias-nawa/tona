@@ -213,7 +213,9 @@
 "share.filedManyStatus" = "Saved {n} files to tona.";
 "share.queuedManyStatus" = "Queued {n} files for upload when back on LAN/VPN.";
 "share.noAttachment" = "No supported PDF or image found.";
-"share.fileTooLarge" = "Some files exceeded the 50 MB size limit and were skipped.";
+"share.skippedTooLarge" = "{n} skipped: larger than 50 MB or over the 80 MB total.";
+"share.skippedOverLimit" = "{n} skipped: at most 5 files can be saved at once.";
+"share.skippedUnreadable" = "{n} skipped: could not be read.";
 
 "error.api.requestFailed" = "Request failed ({code}).";
 "error.api.httpStatus" = "Server returned HTTP {code}.";

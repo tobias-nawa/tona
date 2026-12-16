@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "Query values that clients send in `?name=<value>`. Go decodes the query with url.ParseQuery, which reads a literal '+' as a space, so a client must send '+' as %2B. `encoded` is a valid wire form; `decoded` is what the server must read back.",
+  "cases": [
+    {"name": "plus_between_letters", "raw": "a+b", "encoded": "a%2Bb", "decoded": "a+b"},
+    {"name": "trailing_pluses", "raw": "C++", "encoded": "C%2B%2B", "decoded": "C++"},
+    {"name": "phone_number", "raw": "+49 151", "encoded": "%2B49%20151", "decoded": "+49 151"},
+    {"name": "space", "raw": " ", "encoded": "%20", "decoded": " "},
+    {"name": "ampersand", "raw": "&", "encoded": "%26", "decoded": "&"},
+    {"name": "equals", "raw": "=", "encoded": "%3D", "decoded": "="},
+    {"name": "percent", "raw": "%", "encoded": "%25", "decoded": "%"},
+    {"name": "percent_followed_by_hex", "raw": "100%41", "encoded": "100%2541", "decoded": "100%41"},
+    {"name": "non_ascii", "raw": "\u00e9 \u20ac \u65e5\u672c", "encoded": "%C3%A9%20%E2%82%AC%20%E6%97%A5%E6%9C%AC", "decoded": "\u00e9 \u20ac \u65e5\u672c"},
+    {"name": "mixed", "raw": "a b+c&d=e%f", "encoded": "a%20b%2Bc%26d%3De%25f", "decoded": "a b+c&d=e%f"}
+  ]
+}
