@@ -74,5 +74,6 @@
     {"msg_coming", "This model is not built into Tona yet."},
     {"msg_already_loaded", "This model is running already."},
     {"msg_download_first", "Download it first: key d."},
+    {"msg_on_disk", "This model is on the disk already."},
     {"msg_cannot_remove", "The loaded model cannot be removed."},
     {"msg_remote_readonly", "Remote server cannot be controlled here."},

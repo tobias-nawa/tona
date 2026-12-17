@@ -158,8 +158,11 @@ bool handle_models(UiState& s, Key key, Action& out) {
         switch (key.ch) {
             case 'd':
                 // the confirmation shows the licence before anything is fetched
-                if (row && row->section == ModelRow::Section::ToDownload)
+                if (!row) return true;
+                if (row->section == ModelRow::Section::ToDownload)
                     out = ask_for(s, Ask::Download, row->card->id);
+                else
+                    s.message = tr(row->section == ModelRow::Section::Coming ? "msg_coming" : "msg_on_disk");
                 return true;
             case 'x':
                 if (row && row->section == ModelRow::Section::Installed && !row->loaded)
