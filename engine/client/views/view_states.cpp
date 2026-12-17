@@ -33,10 +33,16 @@ const ModelCard* recommended_card(const UiState& s) {
     return nullptr;
 }
 
+bool shares_task(const ModelCard& a, const ModelCard& b) {
+    return std::ranges::any_of(a.tasks,
+                               [&](const std::string& t) { return std::ranges::find(b.tasks, t) != b.tasks.end(); });
+}
+
+// The smallest model for the same work: a speech model is not a quicker way to the coding model
 const ModelCard* smaller_card(const UiState& s, const ModelCard& than) {
     const ModelCard* best = nullptr;
     for (const ModelCard& c : s.offer.cards)
-        if (!c.coming && c.id != than.id && c.size_gb > 0 && c.size_gb < than.size_gb &&
+        if (!c.coming && c.id != than.id && shares_task(c, than) && c.size_gb > 0 && c.size_gb < than.size_gb &&
             (!best || c.size_gb < best->size_gb))
             best = &c;
     return best;
