@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                                           ● not running 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ The server at http://127.0.0.1:8662 cannot be reached (Could not establish connection).                                
+ What Tona found out                                                                                                    
+   Programs         ok    tona-server found                                                                             
+   Port             warn  8662 is not answering  → run: tona start                                                      
+ What you can do                                                                                                        
+ ▸ Start on a free port (8663) and move the agents                                                                      
+   Try port 8662 again                                                                                                  
+   Read the log                                                                                                         
+                                                                                                                        
+ Running agents get no answer while the server is missing.                                                              
+ Over SSH: tona doctor · tona start                                                                                     
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ ↑↓ choose  Enter run  l log  q close  ? help                                                                           

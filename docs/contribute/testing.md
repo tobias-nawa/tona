@@ -80,6 +80,22 @@ Keys in `Session::keys("down space enter text:abc esc")` are those of `scripts/s
 gets a flow in `test_tui_flows.cpp`: invented hardware (`amd_pc`, `mac_pc`, `nvidia_pc`), keys, `SEE(session, "text")`.
 A failed `SEE` prints the whole screen. The install root and HOME are in a temporary folder.
 
+### Screen walker of `tona`
+
+`screen_walk` (`engine/client/tests/test_screen_walk.cpp`, screens in `tests/walk/`) renders every page, dialog and server
+state of `tona` after the install: 107 screens, each at 80x24, 120x40 and 200x60, with color and with `NO_COLOR`. The
+server states come from a fake HTTP server read by the real poller (down, slow, 500, bad JSON, JSON that is not an object,
+too big) and the real updater (release page answers 404). The checks are in `engine/testing/screen_check.h`, shared with
+the setup walker: width, cuts without a mark, avoidable ellipsis, empty screen, internal ids, N/M scores, limits of 0,
+self-pointing hints, error screens (what failed plus a next action), color-free text. Every key of the footer must act on
+the screen, and every key that acts must be in the footer, on the help page or inline (`[v]`). A new tab, dialog, question,
+use-policy state, server state or update state without a screen fails the test (`walk_coverage.cpp`).
+
+Each screen at 120x40 is a text file under `engine/client/tests/screens/<group>/`. A difference shows as a line diff;
+`TONA_UPDATE_SCREENS=1 ctest -R screen_walk` rewrites the files (review them in the diff). `TONA_WALK_DUMP=<screen>`
+prints one screen at all sizes, for example `TONA_WALK_DUMP=models/list build/cpu/test_screen_walk engine/client/tests/data
+engine/client/tests/screens`. A new screen is a line in `tests/walk/walk_screens_*.cpp`.
+
 ## Browser tests of tona-app
 
 `just test-ui` runs the real tona-app (server and embedded UI) in a headless Chromium against a fake engine, at 1280 and

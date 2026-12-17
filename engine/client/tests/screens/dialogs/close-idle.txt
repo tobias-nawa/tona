@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ Active                                                                                                   avg 116 tok/s 
+   Nothing is running.                                                                                                  
+   ┌─ Close the center ─────────────────────────────────────────────────────┐                                           
+   │                                                                        │                                           
+   │ The server is a program of its own in the background.                  │                                           
+   │ If it keeps running, agents can keep using Tona.                       │                                           
+   │ It then holds memory: now 15 GB graphics and 35 GB main memory.        │                                           
+   │                                                                        │                                           
+   │ ▸ Stop the server too, memory is freed                s                │                                           
+   │   Close the center only, the server keeps running     Enter            │                                           
+   │   Cancel                                              Esc              │                                           
+   │                                                                        │                                           
+   │ [ ] Remember my choice and do not ask again  (Space)                   │                                           
+   │     change under Settings › Start, updates                             │                                           
+   └────────────────────────────────────────────────────────────────────────┘                                           
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ ↑↓ choose  Enter run  s stop server  Esc cancel                                                                        

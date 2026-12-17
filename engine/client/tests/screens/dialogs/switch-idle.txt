@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ Filter: all tasks · any language · fits this PC   f filter  t language  m size                                         
+ / search              sort recommended ▼                               3 of 11  │                                      
+      ┌─ Switch to Ornith 1.5 35B? ──────────────────────────────────────┐                                              
+      │                                                                  │                                              
+      │ No conversation is running.                                      │                                              
+      │ The server restarts and loads the model (1 to 3 minutes). Esc    │                                              
+      │ cancels the load.                                                │                                              
+      │                                                                  │                                              
+      │ Enter do it   Esc cancel                                         │                                              
+      └──────────────────────────────────────────────────────────────────┘                                              
+   Bienenelfe 1.1           ████░ 84%          82 tok/s   21.3 GB       know     │ Speed     writes ≈ 126.3 tokens/s at 
+   Ministral 3 14B          ████░ 84%          34 tok/s   8.24 GB       know     │           16K context                
+   Nemotron 3 Diarization   ████░ open                –   0.11 GB      audio     │ Fit       ✓ experts stream from RAM  
+   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   22.0 GB       know     │ Size      21.7 GB                    
+   Documents and images     ████░ open                –                 docs     │ License   MIT                        
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                                                        
+ Enter switches to Ornith 1.5 35B.                                                                                      
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ Enter do it  Esc cancel                                                                                                

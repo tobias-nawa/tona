@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+   Memory, priority │ Thinking (default) ( ) short  (•) medium  ( ) long                                                
+   Conversations    │    How long agents think unless told otherwise.                                                   
+   Access           │ Drafter            ( ) MTP  ( ) DFlash  (•) none                                                  
+   Start, updates   │ Chat states        ◀ 16 GB ▶                                                                      
+   Power            │                                                                                                   
+ ▸ More (experts)   │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                                                                                                                        
+ API key: abcd...wxyz  [v] show                                                                                         
+ saved  Applies after a restart. Now: key r, asks first.                                                                
+ Command: tona config set effort medium                                                                                 
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ ↑↓ row  ←→ change  Tab group  s save  z recommended  ? help                                                            

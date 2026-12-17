@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ ▸ Memory, priority │ Use                (•) I work on it  ( ) server                                                   
+   Conversations    │    On a server Tona may use almost everything. Stored;                                            
+   Access           │    the engine does not read it yet.                                                               
+   Start, updates   │ When it is tight   ( ) work  (•) balanced  ( ) Tona                                               
+   Power            │ Main memory        ◀ 48 GB ▶                                                                      
+   More (experts)   │ Graphics memory    ◀ 14 GB ▶                                                                      
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                                                                                                                        
+ API key: abcd...wxyz  [v] show                                                                                         
+ saved  Applies after a restart. Now: key r, asks first.                                                                
+ Command: tona config set use desktop                                                                                   
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ ↑↓ row  ←→ change  Tab group  s save  z recommended  ? help                                                            

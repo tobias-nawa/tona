@@ -107,3 +107,13 @@ tona_unit_test(client_env SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_en
 tona_unit_test(client_window SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_window.cpp LIBS tona_client)
 tona_unit_test(client_security SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_security.cpp LIBS tona_client)
 tona_unit_test(settings_get SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_settings_get.cpp LIBS tona_client)
+# The screen walker: every page, dialog and server state of tona at three sizes, with and without color, against a fake
+# server and the real poller and updater (tests/walk/). The snapshots are in tests/screens/.
+tona_unit_test(screen_walk SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_screen_walk.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tests/walk/walk_world.cpp ${CMAKE_CURRENT_LIST_DIR}/tests/walk/walk_faults.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tests/walk/walk_keys.cpp ${CMAKE_CURRENT_LIST_DIR}/tests/walk/walk_coverage.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tests/walk/walk_screens_start.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tests/walk/walk_screens_pages.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tests/walk/walk_screens_dialogs.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tests/walk/walk_screens_faults.cpp
+               LIBS tona_client ARGS ${PROJECT_SOURCE_DIR}/client/tests/data ${PROJECT_SOURCE_DIR}/client/tests/screens)

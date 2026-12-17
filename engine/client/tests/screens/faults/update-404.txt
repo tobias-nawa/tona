@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ Active                                                                                                   avg 116 tok/s 
+   Nothing is running.                                                                                                  
+                                                                                                                        
+ Memory                                                                                               priority balanced 
+   VRAM       ██████████████████░░    15.1 / 17 GB                                                                      
+   RAM        ███████████▒▒▒▒░░░░░    tona 35 · other 14 · free 15 GB                                                   
+   Slots      ░░░░░░░░░░░░░░░░░░░░    0 / 4 active                                                                      
+                                                                                                                        
+ Recent                                                                                                                 
+   no request yet                                                                                                       
+                                                                                                                        
+ update check: signature download failed: server answered HTTP 404 Key u tries again.                                   
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ a agent  w switch model  u update  r restart  q close  ? help                                                          

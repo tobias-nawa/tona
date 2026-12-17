@@ -1,0 +1,173 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// The Start page and its states: first start, server running (idle, busy, loading, failed, unloaded), the update
+// notices, the planned restart, the server that is not running, a remote server, and the too-small page.
+#include <algorithm>
+
+#include "client/tests/walk/walk_screens.h"
+
+namespace tona::walk {
+
+using namespace tona::client;
+
+void apply_toggle_log(UiState& s, const Action& a) {
+    if (a.kind != ActionKind::ToggleLog) return;
+    s.show_log = !s.show_log;
+    s.log = {"Dec 17 09:02:11 tona-server: model loaded in 93 s",
+             "Dec 17 09:02:12 tona-server: listening on 127.0.0.1:8662",
+             "Dec 17 09:14:40 tona-server: request 1 done, 612 tokens"};
+}
+
+namespace {
+
+UiState with_log(UiState s) {
+    apply_toggle_log(s, press(s, "l"));
+    return s;
+}
+
+UiState loading(const World& w, const char* error = nullptr) {
+    UiState s = w.running("status-loading.json");
+    if (error) {
+        nlohmann::json d = w.status("status-loading.json");
+        d["error"] = error;
+        s.server = parse_status(d, true, "");
+    }
+    return s;
+}
+
+UiState update_state(const World& w, const std::string& what) {
+    UiState s = w.running("status-idle.json");
+    UpdateInfo& u = s.update;
+    u.enabled = true, u.checks_on = true, u.version = "1.0.1";
+    if (what == "checking") u.checking = true;
+    if (what == "downloading") u.downloading = true, u.fraction = 0.42, u.download_mb = 310;
+    if (what == "ready" || what == "security") u.available = true, u.security = what == "security", u.download_mb = 310;
+    if (what == "failed") u.failed = true, u.message = "update check: server answered HTTP 404";
+    return s;
+}
+
+std::vector<Screen> running_screens() {
+    return {
+        {"start/idle", [](const World& w) { return w.running("status-idle.json"); }},
+        {"start/busy", [](const World& w) { return w.running(); }},
+        {"start/busy-log", [](const World& w) { return with_log(w.running()); }},
+        {"start/busy-one-project",
+         [](const World& w) {
+             UiState s = w.running();
+             press(s, "p");
+             return s;
+         }},
+        {"start/busy-job",
+         [](const World& w) {
+             UiState s = w.running();
+             s.job = "Download …";
+             return s;
+         }},
+        {"start/loading", [](const World& w) { return loading(w); }},
+        {"start/load-failed",
+         [](const World& w) { return loading(w, "not enough memory for the model"); },
+         true,
+         {"not enough memory for the model"}},
+        {"start/unloaded",
+         [](const World& w) {
+             UiState s = w.running("status-idle.json");
+             s.server = parse_status({{"ready", false}, {"state", "unloaded"}}, true, "");
+             return s;
+         }},
+        {"start/restarting",
+         [](const World& w) {
+             UiState s = w.down("");
+             s.restarting = true;
+             return s;
+         }},
+    };
+}
+
+std::vector<Screen> update_screens() {
+    return {
+        {"start/update-checking", [](const World& w) { return update_state(w, "checking"); }},
+        {"start/update-downloading", [](const World& w) { return update_state(w, "downloading"); }},
+        {"start/update-ready", [](const World& w) { return update_state(w, "ready"); }},
+        {"start/update-security", [](const World& w) { return update_state(w, "security"); }},
+        {"start/update-failed",
+         [](const World& w) { return update_state(w, "failed"); },
+         true,
+         {"update check", "404"}},
+    };
+}
+
+std::vector<Screen> down_screens() {
+    return {
+        {"start/down",
+         [](const World& w) { return w.down("connection refused"); },
+         true,
+         {"cannot be reached", "connection refused"}},
+        {"start/down-no-checks",
+         [](const World& w) {
+             UiState s = w.down("");
+             s.checks.clear();
+             return s;
+         }},
+        {"start/down-retry",
+         [](const World& w) {
+             UiState s = w.down("");
+             press(s, kDown);
+             return s;
+         }},
+        {"start/down-log",
+         [](const World& w) {
+             UiState s = w.down("");
+             press(s, "jj");
+             return with_log(s);
+         }},
+        {"start/remote-busy",
+         [](const World& w) {
+             UiState s = w.running();
+             s.local = false;
+             return s;
+         }},
+        {"start/remote-message",
+         [](const World& w) {
+             UiState s = w.running();
+             s.local = false;
+             press(s, "r");
+             return s;
+         }},
+        {"start/remote-down",
+         [](const World& w) {
+             UiState s = w.down("connection refused");
+             s.local = false;
+             return s;
+         },
+         true,
+         {"cannot be reached"}},
+        {"start/too-small",
+         [](const World& w) {
+             UiState s = w.running();
+             return s;
+         },
+         false,
+         {},
+         79,
+         23},
+    };
+}
+
+}  // namespace
+
+std::vector<Screen> start_screens() {
+    std::vector<Screen> out = {
+        {"start/first-start", [](const World& w) { return w.empty(); }},
+        {"start/first-start-download",
+         [](const World& w) {
+             UiState s = w.empty();
+             press(s, kDown);
+             return s;
+         }},
+    };
+    for (auto part : {running_screens(), update_screens(), down_screens()})
+        for (Screen& screen : part) out.push_back(std::move(screen));
+    return out;
+}
+
+}  // namespace tona::walk

@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ Filter: all tasks · any language · fits this PC   f filter  t language  m size                                         
+ / qwen                sort recommended ▼                                1 of 2  │                                      
+   Model                    Quality             This PC      Size     Status     │ Qwen4 35B                            
+   Qwen4 35B                ███░░ 59%          95 tok/s   32.9 GB  code,know     │ Recommended for Knowledge and resear…
+ ────────────────────────────────────────────────────────────────────────────    │                                      
+ ▸ Qwen3.8 Flash Next Coder ███░░ 58%          95 tok/s   58.4 GB     active     │ Good for  TypeScript, Rust, C#       
+                                                                                 │ Weaker at Python, JavaScript, Go     
+                                                                                 │ Still openJava, C++, PHP,            
+                                                                                 │           Dart/Flutter, Shell/Bash   
+                                                                                 │ Speed     writes ≈ 94.8 tokens/s at  
+                                                                                 │           16K context                
+                                                                                 │ Fit       ✓ experts stream from RAM  
+                                                                                 │ Size      32.9 GB                    
+                                                                                 │ License   Apache-2.0: free for       
+                                                                                 │           private and commercial use 
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                                                        
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ ↑↓ move  Enter switch  d download  x remove  f filter  / search  s sort  ? help                                        

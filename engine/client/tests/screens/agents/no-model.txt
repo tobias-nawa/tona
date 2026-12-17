@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                                           ● not running 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ ▸ Agent        (•) Claude Code  ( ) Junie  ( ) OpenCode  ( ) Pi                                                        
+   Project      ~/projects/sensor-daemon                                                                                
+                found: Rust 81%, Shell 12%                                                                              
+   Model        no model loaded                                                                                         
+   Tools        [x] all (MCP, skills)                                                                                   
+   Thinking     ( ) short   (•) medium   ( ) long                                                                       
+                                                                                                                        
+                Command: tona claude ~/projects/sensor-daemon                                                           
+                                                                                                                        
+ Direct API                                                                                                             
+   OpenAI http://127.0.0.1:8662/v1   Anthropic http://127.0.0.1:8662                                                    
+   API key abcd...wxyz  [v] show                                                                                        
+                                                                                                                        
+ Started recently                                                                                                       
+   pi        ~/api-core                   Ornith     17 min ago                                                         
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ Tab field  ←→ choose  w take suggestion  Enter start  Esc back  ? help                                                 

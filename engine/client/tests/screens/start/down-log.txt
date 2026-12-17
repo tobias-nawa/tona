@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                                           ● not running 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ The server at http://127.0.0.1:8662 cannot be reached.                                                                 
+ What Tona found out                                                                                                    
+   Programs         ok    tona-server found                                                                             
+   Port             warn  8662 is not answering  → run: tona start                                                      
+ Log (journalctl --user -u tona-server)                                                                                 
+   Dec 17 09:02:11 tona-server: model loaded in 93 s                                                                    
+   Dec 17 09:02:12 tona-server: listening on 127.0.0.1:8662                                                             
+   Dec 17 09:14:40 tona-server: request 1 done, 612 tokens                                                              
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ l back  q close  ? help                                                                                                

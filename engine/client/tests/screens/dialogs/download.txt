@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ Filter: all tasks · any language · fits this PC   f filter  t language  m size                                         
+ / search              sort recommended ▼                               4 of 11  │                                      
+      ┌─ Download Qwen4 35B? ────────────────────────────────────────────┐                                              
+      │                                                                  │                                              
+      │ 33 GB from the publisher on Hugging Face. Enter downloads under  │                                              
+      │ the license below.                                               │                                              
+      │                                                                  │                                              
+      │   License    Apache-2.0                                          │                                              
+      │   Text       https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main │                                              
+      │              /LICENSE                                            │                                              
+      │                                                                  │                                              
+      │ Enter do it   Esc cancel                                         │                                              
+      └──────────────────────────────────────────────────────────────────┘                                              
+   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   22.0 GB       know     │ License   Apache-2.0: free for       
+   Documents and images     ████░ open                –                 docs     │           private and commercial use 
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                                                        
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ Enter do it  Esc cancel                                                                                                
