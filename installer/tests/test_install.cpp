@@ -291,6 +291,17 @@ void test_config_rejects_non_finite_and_garbage() {
         expect(r.port == 8777 && r.ctx == 131072 && r.seqs == 3 && r.ram_gb == 32.5,
                "valid numeric values in tona.conf still load");
     }
+    {
+        // #1339: a 0 GB limit is "not set", so the recommendation passed in as the default stays
+        Settings rec;
+        rec.ram_gb = 54, rec.vram_gb = 15.3;
+        std::ofstream(path) << "TONA_RAM_GB='0'\nTONA_VRAM_GB='0'\n";
+        const Settings r = load(path, rec);
+        expect(r.ram_gb == 54 && r.vram_gb == 15.3, "a 0 GB memory limit in tona.conf keeps the recommendation");
+        std::ofstream(path) << "TONA_RAM_GB=-3\nTONA_VRAM_GB=12.5\n";
+        const Settings n = load(path, rec);
+        expect(n.ram_gb == 54 && n.vram_gb == 12.5, "a negative limit keeps it, a positive one replaces it");
+    }
 }
 
 void test_package_manager() {
@@ -352,6 +363,17 @@ void test_audit_modules_and_room() {
     expect(std::find(lin.env.begin(), lin.env.end(), std::pair<std::string, std::string>{"TONA_BACKEND", "hip"}) !=
                lin.env.end(),
            "server_launch forwards TONA_BACKEND");
+    const auto has_env = [](const ServerLaunch& l, const std::string& name) {
+        return std::ranges::any_of(l.env, [&](const auto& kv) { return kv.first == name; });
+    };
+    expect(!has_env(lin, "TONA_RAM_GB") && !has_env(lin, "TONA_VRAM_GB"),
+           "without a limit the server gets no TONA_RAM_GB or TONA_VRAM_GB (a present 0 is a 0 GB limit)");
+    UnitSpec limited = u;
+    limited.ram_gb = 54, limited.vram_gb = 15.3;
+    const ServerLaunch lim = server_launch(limited, false, false);
+    expect(std::find(lim.env.begin(), lim.env.end(), std::pair<std::string, std::string>{"TONA_VRAM_GB", "15.3"}) !=
+               lim.env.end(),
+           "server_launch forwards a set VRAM limit");
     const ServerLaunch mac_l = server_launch(u, true, false);
     expect(std::find(mac_l.env.begin(), mac_l.env.end(), std::pair<std::string, std::string>{"OMP_NUM_THREADS", "8"}) !=
                mac_l.env.end(),
