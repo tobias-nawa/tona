@@ -4,7 +4,7 @@
 # Maintainer only, on the maintainer's machine: check a draft release, sign its manifest with minisign and publish.
 # The CI never has the signing key; this script is the only place where a release becomes installable.
 #
-#   scripts/release-sign.sh vX.Y.Z --seq N [--expires-days 180] [--yubikey | --key FILE] [--pubkey FILE]
+#   scripts/release-sign.sh vX.Y.Z [--seq N] [--expires-days 180] [--yubikey | --key FILE] [--pubkey FILE]
 #                           [--severity normal|security] [--yes] [--dir DIR] [--keys-h FILE]
 #                           [--local DIR [--prev-seq N] [--no-builtin-check]]
 #
@@ -13,7 +13,7 @@
 #   2. SHA256SUMS and the file list of the manifest match the files, and the manifest names the commit of this tag
 #      (not --local) a proof from release-verify-build.sh: this machine rebuilt this commit and got the same SHA256SUMS
 #   3. gh attestation verify for every file: built by .github/workflows/release.yml from this tag and commit
-#   4. seq is greater than the seq of the newest published release
+#   4. seq is greater than the seq of the newest published release (without --seq: that seq plus one, or 1)
 #   5. final manifest.json (seq, release time, expiry), signed with minisign (it asks for the key password)
 #   6. the signature is checked against the public key that is built into tona (engine/update/keys.h)
 #   7. manifest and signature are uploaded to the draft, then the release is published (asks first)
@@ -38,7 +38,7 @@ tag="" seq="" expires_days=180 key="" pubkey="$repo/release/main.pub" severity="
 yubikey=0
 builtin_check=1
 keys_h="$repo/engine/update/keys.h"
-[ $# -ge 1 ] || die "usage: release-sign.sh vX.Y.Z --seq N [options], see the header of the script"
+[ $# -ge 1 ] || die "usage: release-sign.sh vX.Y.Z [--seq N] [options], see the header of the script"
 tag=$1
 shift
 check_tag "$tag"
@@ -60,13 +60,13 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ "$yubikey" = 0 ] || [ -z "$key" ] || die "--yubikey and --key are mutually exclusive"
-[[ $seq =~ ^[1-9][0-9]*$ ]] || die "--seq N (positive integer) is required"
+[ -z "$seq" ] || [[ $seq =~ ^[1-9][0-9]*$ ]] || die "--seq must be a positive integer"
+[ -z "$prev_seq" ] || [[ $prev_seq =~ ^[0-9]+$ ]] || die "--prev-seq must be a non-negative integer"
 [[ $expires_days =~ ^[1-9][0-9]*$ ]] || die "--expires-days must be a positive integer"
 [ -f "$pubkey" ] || die "public key $pubkey not found (--pubkey)"
 need minisign python3 sha256sum
 [ -n "$local_dir" ] || need gh
 version=${tag#v}
-trusted="tona schema=1 seq=$seq version=$version"
 manifest_tool=(python3 -I "$here/release_manifest.py")
 sign_args=()
 [ -z "$key" ] || sign_args=(-s "$key")
@@ -163,12 +163,15 @@ print(next((t for t in tags if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9]
 else
     step "4. seq check (local: --prev-seq only)"
 fi
+[ -z "$prev_seq" ] || [[ $prev_seq =~ ^[0-9]+$ ]] || die "published seq '$prev_seq' is not an integer"
+[ -n "$seq" ] || seq=$((${prev_seq:-0} + 1))
 if [ -n "$prev_seq" ]; then
     [ "$seq" -gt "$prev_seq" ] || die "seq $seq is not greater than the published seq $prev_seq"
     echo "seq $seq > $prev_seq"
 else
     echo "no earlier release: first seq is $seq"
 fi
+trusted="tona schema=1 seq=$seq version=$version"
 
 step "5. Manifest and signature"
 reseal_args=(--dir . --manifest "$draft" --output manifest.json --seq "$seq" --expires-days "$expires_days")
