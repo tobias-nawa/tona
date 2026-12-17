@@ -207,3 +207,6 @@ target_include_directories(test_agent_autostart PRIVATE ${CMAKE_CURRENT_SOURCE_D
 target_compile_options(test_agent_autostart PRIVATE ${TONA_WARN_FLAGS})
 add_test(NAME agent_autostart COMMAND test_agent_autostart)
 set_tests_properties(speed offer offer_catalog desktop_launcher flow setup_recommend audio_recommend preflight model_list progress tui tui_flows finish unit wsl sys model_fetch agent_autostart PROPERTIES LABELS unit)
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/../engine/cmake/test_home.cmake)
+tona_sandbox_tests(${CMAKE_CURRENT_SOURCE_DIR})

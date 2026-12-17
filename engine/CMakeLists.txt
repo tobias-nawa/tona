@@ -192,3 +192,10 @@ endforeach()
 if(TONA_INSTALL_TARGETS)
     install(TARGETS ${TONA_INSTALL_TARGETS} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
+
+# No test without a GPU reaches the developer's own home (#1339)
+add_test(NAME test_home_sandbox COMMAND ${CMAKE_COMMAND} -DEXPECT=${CMAKE_BINARY_DIR}/test-home -P
+                                        ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_home_check.cmake)
+set_tests_properties(test_home_sandbox PROPERTIES LABELS unit)
+include(cmake/test_home.cmake)
+tona_sandbox_tests(${CMAKE_CURRENT_SOURCE_DIR})

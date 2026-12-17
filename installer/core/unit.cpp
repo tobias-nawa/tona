@@ -83,8 +83,9 @@ ServerLaunch server_launch(const UnitSpec& u, bool macos, bool windows) {
     env_if(l, "TONA_EXPERT_PROFILE", u.profile);
     set("TONA_PROMPT_CACHE", u.prompt_cache);
     set("TONA_SEQS", std::to_string(u.seqs));
-    set("TONA_RAM_GB", std::format("{:g}", u.ram_gb));
-    set("TONA_VRAM_GB", std::format("{:g}", u.vram_gb));
+    // 0: no limit of its own; the engine reads a present 0 as a 0 GB limit (core/memory/budget.h)
+    if (u.ram_gb > 0) set("TONA_RAM_GB", std::format("{:g}", u.ram_gb));
+    if (u.vram_gb > 0) set("TONA_VRAM_GB", std::format("{:g}", u.vram_gb));
     set("TONA_PROMPT_CACHE_GB", std::format("{:g}", u.prompt_cache_gb));
     set("TONA_OEA_K0", u.oea ? "7" : "0");
     env_if(l, "TONA_ROLE_EFFORT", u.role_effort);

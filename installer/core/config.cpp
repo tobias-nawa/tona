@@ -168,6 +168,14 @@ void read_number(const Values& v, const char* key, T& out) {
     out = static_cast<T>(d);
 }
 
+// A memory limit in GB: 0 or less means "not set" (the engine's own default, as an empty value), so the recommendation
+// passed in as the default stays. A 0 GB limit would leave the engine no room at all.
+void read_limit(const Values& v, const char* key, double& out) {
+    double d = 0;
+    read_number(v, key, d);
+    if (d > 0) out = d;
+}
+
 // What the pages asked (flow.h, room.h)
 void read_page_choices(const Values& v, Settings& s) {
     if (v.contains("TONA_MODELS")) s.models = split_list(v.at("TONA_MODELS"));
@@ -280,8 +288,8 @@ Settings load(const std::string& path, Settings s) {
     read_number(v, "TONA_PORT", s.port);
     read_number(v, "TONA_CTX", s.ctx);
     read_number(v, "TONA_SEQS", s.seqs);
-    read_number(v, "TONA_RAM_GB", s.ram_gb);
-    read_number(v, "TONA_VRAM_GB", s.vram_gb);
+    read_limit(v, "TONA_RAM_GB", s.ram_gb);
+    read_limit(v, "TONA_VRAM_GB", s.vram_gb);
     read_number(v, "TONA_PROMPT_CACHE_GB", s.prompt_cache_gb);
     read_choices(v, s);
     return s;
