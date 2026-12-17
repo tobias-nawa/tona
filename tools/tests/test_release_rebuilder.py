@@ -108,6 +108,8 @@ def test_record_without_signature_file_is_refused(keys) -> None:
 
 # Stands in for podman: finds the host directory mounted at /work and writes what FAKE_BUILD_MODE asks for
 FAKE_PODMAN = """#!/bin/sh
+if [ "$1" = unshare ]; then shift; exec "$@"; fi
+echo run >>"${FAKE_PODMAN_LOG:-/dev/null}"
 for arg in "$@"; do case $arg in *:/work) build=${arg%:/work} ;; esac; done
 mkdir -p "$build/local"
 case $FAKE_BUILD_MODE in
@@ -116,6 +118,8 @@ symlink) ln -s "$FAKE_SECRET" "$build/local/SHA256SUMS" ;;
 dirlink) rm -rf "$build/local"; mkdir -p "$build/elsewhere"; cp "$FAKE_SECRET" "$build/elsewhere/SHA256SUMS";
     ln -s "$build/elsewhere" "$build/local" ;;
 malformed) cp "$FAKE_SECRET" "$build/local/SHA256SUMS" ;;
+fifo) mkfifo "$build/local/SHA256SUMS" ;;
+fail) exit 1 ;;
 esac
 """
 
@@ -132,7 +136,8 @@ def record_run(p: dict, mode: str, *extra: str) -> tuple[subprocess.CompletedPro
     # The trusted checkout's script, the tag's checkout as --src: as release-rebuilder.sh runs it
     script = str(ROOT / "scripts/release-verify-build.sh")
     cmd = ["bash", script, TAG, "--src", str(p["repo"]), "--work", str(p["tmp"] / "w"), "--record", str(rec)]
-    return run([*cmd, "--record-key", str(key), *extra], env, cwd=p["tmp"]), rec
+    cmd += ["--record-key", str(key), *extra]
+    return subprocess.run(cmd, env=env, cwd=p["tmp"], capture_output=True, text=True, check=False, timeout=60), rec
 
 
 def test_verify_build_record_mode_writes_the_rebuilt_sums(proof_env) -> None:
@@ -143,7 +148,7 @@ def test_verify_build_record_mode_writes_the_rebuilt_sums(proof_env) -> None:
     assert not proof_env["proofs"].exists() or not any(proof_env["proofs"].iterdir())
 
 
-@pytest.mark.parametrize("mode", ["symlink", "dirlink", "malformed"])
+@pytest.mark.parametrize("mode", ["symlink", "dirlink", "malformed", "fifo"])
 def test_verify_build_record_mode_never_copies_a_host_file(proof_env, mode: str) -> None:
     r, rec = record_run(proof_env, mode)
     assert r.returncode != 0
@@ -185,3 +190,56 @@ def test_sign_refuses_a_record_of_an_unknown_rebuilder(proof_env) -> None:
     assert r.returncode != 0
     assert "no key in" in r.stderr
     assert "FAKE-GH-REACHED-ATTESTATION" not in r.stderr
+
+
+def rebuilder(p: dict, mode: str, *extra: str) -> subprocess.CompletedProcess:
+    """release-rebuilder.sh of this checkout against a clone of the fixture repository (tag v0.0.1)."""
+    bindir = Path(p["env"]["PATH"].split(":")[0])
+    (bindir / "minisign").write_text(FAKE_MINISIGN)
+    (bindir / "podman").write_text(FAKE_PODMAN)
+    (bindir / "podman").chmod(0o755)
+    clone = p["tmp"] / "clone"
+    if not clone.exists():
+        test_release_proof.git(p["tmp"], "clone", "-q", str(p["repo"]), str(clone))
+    key = p["tmp"] / "rb1.key"
+    key.write_text("secret")
+    env = {**p["env"], "FAKE_BUILD_MODE": mode, "FAKE_PODMAN_LOG": str(p["tmp"] / "podman.log")}
+    script = str(ROOT / "scripts/release-rebuilder.sh")
+    cmd = ["bash", script, "--clone", str(clone), "--out", str(p["tmp"] / "out"), "--key", str(key)]
+    cmd += ["--work", str(p["tmp"] / "w"), *extra]
+    return subprocess.run(cmd, env=env, capture_output=True, text=True, check=False, timeout=60)
+
+
+def builds(p: dict) -> int:
+    log = p["tmp"] / "podman.log"
+    return len(log.read_text().splitlines()) if log.exists() else 0
+
+
+def test_rebuilder_publishes_a_record(proof_env) -> None:
+    r = rebuilder(proof_env, "ok")
+    assert r.returncode == 0, r.stderr
+    out = proof_env["tmp"] / "out"
+    assert (out / f"{TAG}.rebuild").read_text().startswith(f"tona-rebuild 1\ntag={TAG}\n")
+    assert (out / f"{TAG}.rebuild.minisig").is_file()
+    assert rebuilder(proof_env, "ok").returncode == 0
+    assert builds(proof_env) == 1
+
+
+def test_rebuilder_retries_a_failed_tag_only_after_a_day(proof_env) -> None:
+    r = rebuilder(proof_env, "fail")
+    assert r.returncode == 0
+    assert "tried again in a day" in r.stderr
+    marker = proof_env["tmp"] / "out/.partial" / f"{TAG}.failed"
+    assert marker.is_file()
+    assert "skipped" in rebuilder(proof_env, "fail").stdout
+    assert builds(proof_env) == 1
+    marker.write_text("0\n")
+    assert rebuilder(proof_env, "ok").returncode == 0
+    assert builds(proof_env) == 2
+    assert not marker.exists()
+
+
+def test_rebuilder_ignores_tags_before_since(proof_env) -> None:
+    r = rebuilder(proof_env, "ok", "--since", "v9.9.9")
+    assert r.returncode == 0, r.stderr
+    assert builds(proof_env) == 0

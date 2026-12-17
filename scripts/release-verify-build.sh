@@ -47,7 +47,7 @@ while [ $# -gt 0 ]; do
     *) die "unknown option $1" ;;
     esac
 done
-need git sha256sum diff
+need git sha256sum diff python3
 [ -z "$record" ] || { [ -n "$record_key" ] && [ "$use_host" -eq 0 ]; } || die "--record needs --record-key and the container"
 [ "$repo" = "$(dirname "$here")" ] || [ "$use_host" -eq 0 ] || die "--src needs the container (no --host, no --local)"
 [ -z "$record_key" ] || [ -n "$record" ] || die "--record-key needs --record"
@@ -90,6 +90,8 @@ else
     else
         die "podman or docker is required to rebuild in $RELEASE_CONTAINER (or pass --host on Ubuntu 24.04)"
     fi
+    # The checkout may be a tag's: create the mount point only inside it, not through a linked directory
+    [ ! -L "$repo/work" ] && [ ! -L "$repo/work/rocm-10.1" ] || die "$repo/work or work/rocm-10.1 is a symbolic link"
     mkdir -p "$work/rocm-10.1" "$repo/work/rocm-10.1"
     echo "== Local build ($runtime: $RELEASE_CONTAINER)"
     # shellcheck disable=SC2016  # TAG_VERSION expands inside the container
@@ -132,7 +134,8 @@ build = os.path.realpath(sys.argv[1])
 path = os.path.join(build, "local", "SHA256SUMS")
 if os.path.realpath(path) != path:
     sys.exit("SHA256SUMS is or lies behind a symbolic link")
-fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+# O_NONBLOCK: a named pipe in its place must not stop the check
+fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
 info = os.fstat(fd)
 if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
     sys.exit("SHA256SUMS is not a regular file of at most 64 KiB")
