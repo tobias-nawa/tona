@@ -103,13 +103,17 @@ Lines view_help(const UiState& s, int) {
     const auto row = [&](const std::string& key, const std::string& text, const std::string& note = "") {
         out.push_back("   " + bold(top::fit(key, 8)) + cell(text, 28) + (note.empty() ? "" : dim(note)));
     };
-    const auto row2 = [&](const std::string& k1, const std::string& t1, const std::string& k2, const std::string& t2) {
-        out.push_back("   " + bold(top::fit(k1, 8)) + cell(t1, 24) + bold(top::fit(k2, 8)) + t2);
+    const auto row2 = [&](const std::string& k1, const std::string& t1, const std::string& k2, const std::string& t2,
+                          int left_width = 24) {
+        out.push_back("   " + bold(top::fit(k1, 8)) + cell(t1, left_width) + bold(top::fit(k2, 8)) + t2);
     };
+    const std::string asks = " " + tr("help_asks_short");
     if (s.tab == Tab::Start) {
-        row("a", tr("k_agent")), row("w", tr("k_switch"), tr("help_asks")),
-            row("u", tr("help_update"), tr("help_asks"));
-        row("r", tr("help_restart"), tr("help_asks")), row2("p", tr("help_project"), "l", tr("k_log"));
+        row2("a", tr("k_agent"), "p", tr("help_project"), 28);
+        row2("w", tr("k_switch") + asks, "l", tr("k_log"), 28);
+        row2("u", tr("help_update") + asks, "c", tr("help_checks"), 28);
+        row2("r", tr("help_restart") + asks, "R", tr("help_rollback"), 28);
+        row2("x", tr("help_stop") + asks, "s", tr("help_start"), 28);
     } else if (s.tab == Tab::Models) {
         row("Enter", tr("k_switch_to"), tr("help_asks")), row("d", tr("k_download")),
             row("x", tr("k_remove"), tr("help_asks"));
@@ -118,8 +122,10 @@ Lines view_help(const UiState& s, int) {
         row("Tab", tr("k_field")), row("←→ Space", tr("k_pick")), row("w", tr("k_take_suggestion")),
             row("Enter", tr("k_start"));
     } else {
-        row("↑↓", tr("k_row")), row("←→", tr("k_change")), row("Tab", tr("k_group")), row("s", tr("k_save")),
-            row("z", tr("k_recommended"));
+        row2("↑↓", tr("k_row"), "←→", tr("k_change"), 28);
+        row2("Tab", tr("k_group"), "s", tr("k_save"), 28);
+        row2("z", tr("k_recommended"), "r", tr("help_restart") + asks, 28);
+        row("w", tr("k_switch"));
     }
     out.push_back(section_row(tr("help_everywhere")));
     // Two entries per row so that the page fits 80 x 24
