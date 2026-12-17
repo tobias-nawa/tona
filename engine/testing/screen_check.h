@@ -300,6 +300,14 @@ inline std::string line_diff(const std::string& want, const std::string& got) {
     return out;
 }
 
+// The snapshots are the Linux screens. macOS and Windows show their own names and paths ("this Mac", the log file), so
+// there every screen gets all checks above but no snapshot comparison.
+#if defined(__linux__)
+inline constexpr bool kCompareSnapshots = true;
+#else
+inline constexpr bool kCompareSnapshots = false;
+#endif
+
 inline Findings check_snapshot(const fs::path& dir, const std::string& rel, const std::string& text, bool update) {
     const fs::path file = dir / rel;
     if (update) {
@@ -307,6 +315,7 @@ inline Findings check_snapshot(const fs::path& dir, const std::string& rel, cons
         std::ofstream(file, std::ios::binary) << text;
         return {};
     }
+    if (!kCompareSnapshots) return {};
     if (!fs::exists(file)) return {rel + ": no snapshot yet (run the test with TONA_UPDATE_SCREENS=1 to write it)"};
     const std::string want = read_file(file);
     if (want == text) return {};
