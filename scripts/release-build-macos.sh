@@ -199,7 +199,8 @@ done
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
     # Require Tona's official Apple Developer ID Application certificate anchored to Apple's root CA (matches scripts/install.sh).
     req='anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.O] = "Tobias Nawa"'
-    codesign --verify --strict -R "$req" \
+    # A leading "=" marks requirement text; without it codesign opens "$req" as a file path (codesign(1)).
+    codesign --verify --strict -R "=$req" \
         "$out/$p-tona-server" "$out/$p-libpdfium.dylib" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
 else
     codesign --verify --strict \

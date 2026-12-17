@@ -90,7 +90,7 @@ def test_release_build_macos_verifies_developer_id_signer_pin() -> None:
     req = req_match.group(1)
     assert 'certificate leaf[subject.O] = "Tobias Nawa"' in req
     assert f"req='{req}'" in macos_sh
-    assert 'codesign --verify --strict -R "$req"' in macos_sh
+    assert 'codesign --verify --strict -R "=$req"' in macos_sh
 
 
 def test_release_build_macos_compiles_and_ships_assets_car() -> None:
