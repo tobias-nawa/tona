@@ -52,7 +52,7 @@ void test_red_language_has_a_mark() {
     s.keys("down right right space enter");
     SEE(s, "Coding: Rust");
     s.keys("down down down");  // the Coder is the last row of the coding table
-    SEE(s, "Qwen3.8 Flash Next Coder · ISTA-DASLab");
+    SEE(s, "Qwen3.8 Flash Next Coder · Qwen, compressed by ISTA-DASLab");
     SEE(s, "Rust 0% ✗");
     NOT_SEE(s, "Python 72% ✗");
     // The colors: Rust red, the other tested languages grey

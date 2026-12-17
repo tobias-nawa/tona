@@ -235,6 +235,8 @@ std::string Wizard::step1_signature() const {
 
 Settings Wizard::selected_settings() const {
     Settings next = apply_selection(s(), st_.selection);
+    // With offer data, no tick means no model (0 GB, 0 models); the module's default stays only without offer data
+    if (st_.selection.models.empty() && !offer::model_cards().empty()) next.model.clear(), next.models.clear();
     const bool valid_custom = s().drafter == "none" || !drafter_entry_id(s().drafter, next.model).empty();
     if (drafter_custom_ && next.model == s().model && valid_custom) next.drafter = s().drafter;
     return next;

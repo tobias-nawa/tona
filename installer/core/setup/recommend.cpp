@@ -110,6 +110,20 @@ double best_score_of(const Cand& c, const std::vector<Cand>& cands, const std::v
     return best;
 }
 
+// A recorder keeps to the languages its maker lists: a chosen language outside the list never picks it. Without a
+// recorded list nothing is excluded.
+bool supports_all(const offer::ModelCard& c, const std::vector<std::string>& languages) {
+    return c.spoken.empty() ||
+           std::all_of(languages.begin(), languages.end(), [&](const std::string& l) { return contains(c.spoken, l); });
+}
+
+void keep_supporting(std::vector<Cand>& cands, const std::vector<std::string>& languages) {
+    std::vector<Cand> kept;
+    for (Cand& c : cands)
+        if (supports_all(*c.card, languages)) kept.push_back(std::move(c));
+    if (!kept.empty()) cands = std::move(kept);
+}
+
 // Chosen languages no model was tested in go to `untested`; for a spoken language the maker's own statement (a weakness
 // remark naming it) is the only thing that can still rule a model out. Returns the languages with a test.
 std::vector<std::string> split_tested(const std::string& task, const std::vector<std::string>& languages,
@@ -166,6 +180,7 @@ TaskTable rank_task(const std::string& task, const std::vector<std::string>& cho
         for (const Cand& c : cands)
             for (const LangResult& r : c.results)
                 if (!contains(languages, r.id)) languages.push_back(r.id);
+    if (task == "transcription") keep_supporting(cands, languages);
     const std::vector<std::string> tested = split_tested(task, languages, cands, table.untested);
     Winners w = pick_winners(task, cands, tested);
     std::vector<size_t> order(cands.size());

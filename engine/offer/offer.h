@@ -110,6 +110,7 @@ struct ModelCard {
     std::vector<std::string> tasks;    // available tasks this model serves for continuous hardware-fit selection
     std::vector<std::string> aliases;  // older short names ("Coder") that still select the model when typed
     std::string maker;                 // who made it (vendor of the modeldb record): "Qwen", "NVIDIA"
+    std::vector<std::string> spoken;   // languages the maker lists (ISO 639-1); empty: no list recorded
 
     const LanguageVerdict* verdict(const std::string& language) const;
     // The rate measured at the largest context not above `context_tokens`; the smallest one if all are above.

@@ -44,6 +44,12 @@ void test_recommend_for_setup_and_explicit_override() {
     s_none.knowledge_languages = {"sv"};
     const auto r_none = in::recommend_for_setup(s_none, pc32);
     EXPECT(r_none.size() == 1 && has_rec(r_none, "parakeet-ultra", true));
+    // A chosen language the maker does not list never picks the model, even where it wins the other language
+    in::Selection s_sv;
+    s_sv.tasks = {"transcription"};
+    s_sv.knowledge_languages = {"sv", "de"};
+    const auto r_sv = in::recommend_for_setup(s_sv, pc32);
+    EXPECT(r_sv.size() == 1 && has_rec(r_sv, "parakeet-ultra", true));
     const in::TaskTable table = in::rank_task("transcription", {"de", "en"}, pc32, tona::offer::model_cards());
     EXPECT(table.rows.size() == 2);
     EXPECT(in::speaker_label_model() && in::speaker_label_model()->id == "nemotron-3-diarization");
@@ -52,7 +58,7 @@ void test_recommend_for_setup_and_explicit_override() {
     in::Selection tog;
     tog.knowledge_languages = {"en", "cs"};
     EXPECT(in::toggle_task(tog, "transcription", pc32));
-    EXPECT(tog.models == std::vector<std::string>{"cohere-transcribe-2.0"});
+    EXPECT(tog.models == std::vector<std::string>{"parakeet-ultra"});  // Czech is outside Cohere's 14 languages
 
     in::Selection cli_default;
     in::FlowError err;

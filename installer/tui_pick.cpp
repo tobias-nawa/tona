@@ -154,7 +154,9 @@ Element Wizard::pick_row(const PickRow& r, bool here, int name_w, int speed_w) c
         cells.push_back(ui::plain(std::string(static_cast<size_t>(speed_w), ' ')));
     } else {
         cells.push_back(ui::plain(ui::pad(r.card->name, name_w)));
-        cells.push_back(r.ranked->recommended ? ui::good(ui::pad("Recommended", kRecW))
+        // Green on the blue of the focused row cannot be read: there the word takes the color of the row
+        const std::string word = ui::pad("Recommended", kRecW);
+        cells.push_back(r.ranked->recommended ? (here ? ui::plain(word) : ui::good(word))
                                               : ui::plain(std::string(kRecW, ' ')));
         cells.push_back(ui::plain(size));
         cells.push_back(ui::plain(right(pick_speed_text(r), speed_w)));

@@ -164,7 +164,8 @@ void test_step2_none_chosen_blocked() {
     s.keys("enter");
     SEE(s, "[x] Ornith");
     s.keys("space down down down down down down space");  // untick Ornith and the audio model -> nothing left
-    SEE(s, "(0 models)");
+    SEE(s, "Download: 0.0 GB (0 models)");
+    EXPECT(s.wizard().settings().models.empty());
     s.keys("enter");
     SEE(s, "Tick at least one model.");
     SEE(s, "2 / 2");
