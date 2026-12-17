@@ -119,3 +119,13 @@ def test_android_gradle_signing_is_env_driven_and_never_uses_debug_keystore() ->
     assert "hasAnyReleaseSigningVar && !hasAllReleaseSigningVars" in gradle
     assert 'signingConfig = if (hasAllReleaseSigningVars) signingConfigs.getByName("release") else null' in gradle
     assert 'signingConfigs.getByName("debug")' not in gradle
+
+
+def test_release_go_builds_drop_the_build_id() -> None:
+    # The Go build ID of a cgo binary hashes CGO_CFLAGS, which hold absolute paths: without -buildid= the CI build and
+    # the local rebuild of release-verify-build.sh differ (tona-parse, v1.0.0-rc.2).
+    scripts = sorted((ROOT / "scripts").glob("release-build*.sh"))
+    assert len(scripts) == 4
+    for script in scripts:
+        flags = re.findall(r'^go_ldflags="([^"]*)"', script.read_text(encoding="utf-8"), re.MULTILINE)
+        assert len(flags) == 1 and "-buildid= " in flags[0], script.name

@@ -141,7 +141,9 @@ git archive --format=tar HEAD | tar -x -C "$src"
 # Build tona-app.exe and tona-agent.exe once; all Windows variants ship the same static Go PIE binaries.
 app_bin=$work/tona-app.exe
 agent_bin=$work/tona-agent.exe
-go_ldflags="-s -w -X main.version=$version -X main.commit=${commit:0:12}"
+# -buildid= keeps the Go build ID out of the binary: with cgo it hashes CGO_CFLAGS, whose include and
+# -ffile-prefix-map paths are absolute and differ between the CI and a local rebuild (release-verify-build.sh).
+go_ldflags="-s -w -buildid= -X main.version=$version -X main.commit=${commit:0:12}"
 echo "== tona-app.exe and tona-agent.exe (Go static PIE, CGO_ENABLED=0)"
 CGO_ENABLED=0 GOCACHE="$(cygpath -m "$work/gocache")" GOMODCACHE="$(cygpath -m "$work/gomodcache")" \
     "$src/scripts/go.sh" -C "$(cygpath -m "$src/app")" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="$go_ldflags" \
