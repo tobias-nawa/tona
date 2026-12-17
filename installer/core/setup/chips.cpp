@@ -45,8 +45,7 @@ const std::vector<CodingChip>& coding_chips() {
     static const std::vector<CodingChip> chips = {
         {"Python", {"python"}}, {"JS / TS", {"javascript", "typescript"}},
         {"Rust", {"rust"}},     {"Go", {"go"}},
-        {"C#", {"csharp"}},     {"C / C++", {"cpp"}},
-        {"None", {}},
+        {"C#", {"csharp"}},     {"None", {}},
     };
     return chips;
 }

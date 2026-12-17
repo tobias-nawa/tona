@@ -76,26 +76,9 @@ bool has_range(const std::string& text, const std::string& unit) {
 }
 
 void test_step1_page(const std::string& step1) {
-    for (const char* s : {"Set up tona",
-                          "1 / 2",
-                          "Spoken languages",
-                          "English",
-                          "Deutsch",
-                          "Français",
-                          "Español",
-                          "Italiano",
-                          "+ More",
-                          "Coding languages (optional)",
-                          "Python",
-                          "JS / TS",
-                          "Rust",
-                          "Go",
-                          "C#",
-                          "C / C++",
-                          "None",
-                          "Enter continue",
-                          "Space toggle",
-                          "q quit"})
+    for (const char* s : {"Set up tona", "1 / 2", "Spoken languages", "English", "Deutsch", "Français", "Español",
+                          "Italiano", "+ More", "Coding languages (optional)", "Python", "JS / TS", "Rust", "Go", "C#",
+                          "None", "Enter continue", "Space toggle", "q quit"})
         EXPECT(step1.contains(s));
     EXPECT(!step1.contains("Other"));
     EXPECT(!step1.contains("Matched for your setup"));
@@ -105,40 +88,16 @@ void test_step1_page(const std::string& step1) {
 }
 
 void test_step2_page(const std::string& step2) {
-    // All 7 supported models visible directly on Step 2 with write/read detail line and no ellipsis clipping
-    for (const char* s : {"Set up tona",
-                          "2 / 2",
-                          "Recommended",
-                          "Estimated for this machine",
-                          "── More models",
-                          "[x] Inkling 2 Mini",
-                          "[x] Ornith",
-                          "[ ] Qwen3.8 Flash Next Coder",
-                          "[ ] Qwen4 35B",
-                          "[ ] Bienenelfe 1.1",
-                          "[ ] Ministral 3 14B",
-                          "[ ] Nemotron 3.5 Bolt 74B",
-                          "tok/s write",
-                          "tok/s read",
-                          "Download: ",
-                          "500.0 GB free",
-                          "OpenAI & Anthropic API",
-                          "Enter install & start",
-                          "Space toggle",
-                          "o options",
-                          "Esc back"})
+    // One table per chosen task, the recommended models ticked, nothing else on the page
+    for (const char* s : {"Set up tona", "2 / 2", "You chose", "Coding", "Knowledge", "Download", "Speed",
+                          "Recommended", "[x] Inkling 2 Mini", "[x] Ornith", "Download: ", "500.0 GB free",
+                          "Enter install & start", "Space tick", "o options", "Esc back"})
         EXPECT(step2.contains(s));
     EXPECT(!step2.contains("…"));
+    EXPECT(!step2.contains("OpenAI & Anthropic API") && !step2.contains("Estimated for this machine") &&
+           !step2.contains("── More models") && !step2.contains("Recommended: fewest") &&
+           !step2.contains("Recommended for") && !step2.contains("Score") && !step2.contains("not tested yet"));
     EXPECT(!step2.contains("Local only") && !step2.contains("c all models"));
-    // Unified More models ranking: strong knowledge runner-ups (Bienenelfe / Qwen4) appear before smaller unmeasured
-    // models
-    const size_t divider = step2.find("── More models");
-    EXPECT(divider != std::string::npos);
-    const size_t pos_bienenelfe = step2.find("Bienenelfe 1.1", divider);
-    const size_t pos_qwen4 = step2.find("Qwen4 35B", divider);
-    const size_t pos_ministral = step2.find("Ministral 3 14B", divider);
-    EXPECT(pos_bienenelfe != std::string::npos && pos_qwen4 != std::string::npos && pos_ministral != std::string::npos);
-    EXPECT(pos_bienenelfe < pos_ministral && pos_qwen4 < pos_ministral);
 }
 
 void test_details_page(const std::string& details, const std::string& unit) {
@@ -196,12 +155,12 @@ void test_step2_detail_line_and_no_color() {
     auto w = wizard_on_step2();
     const std::string first = w->screen_text();
     EXPECT(line_count(first) == 24 && lines_fit(first, 80));
-    EXPECT(first.contains("Inkling 2 Mini · ~") && first.contains("tok/s write") && first.contains("tok/s read") &&
-           first.contains("Apache-2.0"));
+    EXPECT(first.contains("Inkling 2 Mini · Thinking Machines Lab · Apache-2.0"));
+    EXPECT(first.contains("Tona coding test: Python 89%") && first.contains("TypeScript 90%") &&
+           first.contains("Go 80%"));
     w->press(Event::ArrowDown);  // move focus to Ornith
     const std::string second = w->screen_text();
-    EXPECT(second.contains("Ornith 1.5 35B · ~") && second.contains("tok/s write") && second.contains("tok/s read") &&
-           second.contains("MIT"));
+    EXPECT(second.contains("Ornith 1.5 35B · ornith-ai · MIT") && second.contains("Tona coding test: Python 67%"));
 
     // NO_COLOR: no color in any cell, cursor row uses reverse video, text identical
     const auto colors = [](in::Wizard& wz, bool& inverse) {
@@ -314,7 +273,7 @@ void test_options_and_advanced_tuning() {
     w->press(Event::Escape);  // back to Options
     EXPECT(w->screen_text().contains("Options"));
     w->press(Event::Escape);  // back to Step 2
-    EXPECT(w->screen_text().contains("── More models"));
+    EXPECT(w->screen_text().contains("You chose"));
 }
 
 void test_step1_sizes_and_no_color() {
@@ -354,9 +313,8 @@ void test_low_disk_shows_all_models_and_warns() {
     const std::string step1 = page(dump, "1 Languages & Coding");
     const std::string step2 = page(dump, "2 Recommended");
     EXPECT(!step1.contains("free"));
-    // Low disk space never filters or hides models; Step 2 shows all 7 models plus an inline space warning
-    for (const char* m : {"Inkling 2 Mini", "Ornith 1.5 35B", "Qwen3.8 Flash Next Coder", "Qwen4 35B", "Bienenelfe 1.1",
-                          "Ministral 3 14B", "Nemotron 3.5 Bolt 74B"})
+    // Low disk space never hides a model; Step 2 keeps its tables and shows an inline space warning
+    for (const char* m : {"Inkling 2 Mini", "Ornith 1.5 35B", "Qwen3.8 Flash Next Coder", "Qwen4 35B"})
         EXPECT(step2.contains(m));
     EXPECT(step2.contains("10.0 GB free") && step2.contains("more free disk space"));
 }

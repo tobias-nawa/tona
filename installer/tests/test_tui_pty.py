@@ -101,11 +101,11 @@ def test_walk_and_quit(program: str) -> None:
         t.send("space")  # select Python (clears None)
         assert "[x] Python" in t.wait_for("Python")
         t.send("enter")
-        t.wait_for("── More models")
+        t.wait_for("You chose")
         t.send("o")
         t.wait_for("Parallel agents")
         t.send("esc")
-        t.wait_for("── More models")
+        t.wait_for("You chose")
         t.send("esc")  # back to Step 1
         t.wait_for("Spoken languages")
         t.send("?")
@@ -120,7 +120,7 @@ def test_whole_run(program: str) -> None:
     for t, home in run(program, "amd"):
         t.wait_for("Spoken languages")
         t.send("enter")
-        t.wait_for("── More models")
+        t.wait_for("You chose")
         t.send("enter")
         t.wait_for("Tona is installed")
         t.send("enter")

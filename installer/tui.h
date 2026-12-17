@@ -47,6 +47,19 @@ std::vector<std::string> installed_agents();
 // What the screen shows besides the 2 main pages
 enum class View { Pages, Options, Details, Advanced, Help, NoGpu, NoSpace, Policy, Failed };
 
+// One row of the model page: a model of a task table, or the speaker-label row (no `ranked`, no task)
+struct PickRow {
+    std::string task;
+    const RankedModel* ranked = nullptr;
+    const offer::ModelCard* card = nullptr;
+};
+
+// The tables of the model page and their rows in screen order; `rows` points into `tables`
+struct PickPage {
+    std::vector<TaskTable> tables;
+    std::vector<PickRow> rows;
+};
+
 // State of one step while the installation runs
 enum class StepState { Waiting, Running, Done, Failed };
 
@@ -138,17 +151,28 @@ private:
     int advanced_rows() const;
 
     // Step 2 (Recommended for you) and states (tui_states.cpp)
-    std::vector<SetupRec> step2_rows() const;
-    ftxui::Element step2_row(const SetupRec& row, bool here, int role_w) const;
-    ftxui::Element step2_download_line(const std::string& dir) const;
     ftxui::Element review_body();
+    // the model page (tui_pick.cpp)
+    PickPage pick_page() const;
+    ftxui::Element pick_body();
+    ftxui::Elements pick_lines(const PickPage& page, int name_w, int speed_w, std::vector<int>& hits, int& focus_line);
+    ftxui::Elements pick_notes() const;
+    ftxui::Element pick_header(const std::string& task, int name_w, int speed_w) const;
+    ftxui::Element pick_row(const PickRow& r, bool here, int name_w, int speed_w) const;
+    ftxui::Elements pick_detail(const PickRow& r, int width) const;
+    ftxui::Element pick_download_line() const;
+    bool pick_short_of_space() const;
+    std::string pick_speed_text(const PickRow& r) const;
+    int pick_window(int focus_line, int total, int rows);
+    void pick_toggle(const PickRow& r);
+    bool key_pick(const ftxui::Event& e);
+    bool mouse_pick(const ftxui::Event& e);
     ftxui::Element help_body();
     ftxui::Element no_gpu_body();
     ftxui::Element no_space_body();
     ftxui::Element failed_body();
     bool key_review(const ftxui::Event& e);
     bool key_review_installing(const ftxui::Event& e);
-    void toggle_step2_cursor(const std::vector<SetupRec>& rows);
     bool key_no_space(const ftxui::Event& e);
     bool key_failed(const ftxui::Event& e);
     bool key_no_gpu(const ftxui::Event& e);
@@ -174,9 +198,9 @@ private:
     std::vector<std::string> unaccepted_policy_models() const;
     bool begin_policy_review();
     void start_policy_fetch();
-    void finish_policy_fetch(const std::string& id, const UsePolicy& p);
-    void accept_current_policy();
-    std::vector<std::string> policy_text_lines() const;
+    void finish_policy_fetch();
+    void accept_policies();
+    ftxui::Elements policy_rows() const;
     ftxui::Element policy_body();
     bool key_policy(const ftxui::Event& e);
 
@@ -209,14 +233,11 @@ private:
     };
 
     struct PolicyPrompt {
-        std::vector<std::string> queue;
-        size_t index = 0;
-        std::string model_id;
-        UsePolicy policy;
-        PolicyText live;
-        int scroll = 0;
+        std::vector<std::string> queue;  // models with a policy that is not accepted yet
+        std::vector<UsePolicy> policies;
+        std::vector<PolicyText> live;  // what the publishers serve now: what the acceptance records
+        std::vector<bool> drift;       // the live text differs from the reviewed one: not shown, a review matter
         PolicyLoad state = PolicyLoad::Idle;
-        bool changed_since_read = false;
     };
 
     // Largest members first: no padding holes (clang-analyzer-optin.performance.Padding)
@@ -259,8 +280,10 @@ private:
     View before_details_ = View::Pages;
     View before_advanced_ = View::Pages;
     int cols_ = ui::kWidth, rows_ = ui::kHeight;  // the terminal, at least 80 x 24
-    int cursor_ = 0;                              // row/chip on the current page or state
-    int adv_cursor_ = 0;                          // row in the advanced settings
+    std::vector<int> pick_hits_;                  // per body line of the model page: the row it shows, -1 for none
+    int pick_rows_ = 0, pick_scroll_ = 0;
+    int cursor_ = 0;      // row/chip on the current page or state
+    int adv_cursor_ = 0;  // row in the advanced settings
     Priority priority_ = Priority::Balanced;
     std::atomic<int> result_ = 0;
     bool show_machine_ = false;  // true only when a hardware warning exists

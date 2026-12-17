@@ -3,11 +3,8 @@
 #include "core/setup/recommend.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <format>
-#include <functional>
-#include <string_view>
 
 #include "core/setup/score.h"
 
@@ -15,273 +12,203 @@ namespace tona::install {
 
 namespace {
 
-using setup_detail::BandAnchor;
-using setup_detail::coding_score;
-using setup_detail::compare_band_score;
-using setup_detail::compute_band_anchor;
-using setup_detail::effective_pct;
-using setup_detail::kContentionTieEps;
-using setup_detail::knowledge_score;
-using setup_detail::kStatTiePct;
-using setup_detail::ReqScore;
-using setup_detail::upper_ascii;
+using setup_detail::LangResult;
 
-constexpr double kTieMarginPct = 5.0;  // <= 5 pp margin: one model covers both languages without extra download
-// Cohere Transcribe 2.0 (2.69 GB peak RSS) defaults on 24+ GB machines; 22.0 GB applies firmware/kernel RAM slack
-// (physical 24 GB PCs typically report ~23.0-23.6 GiB, matching the ~10% slack in flow.cpp).
-constexpr double kCohereMinRamGb = 22.0;
-
-bool is_cohere_language(std::string_view lang) {
-    const size_t cut = lang.find_first_of("_-@.");
-    std::string code(lang.substr(0, cut));
-    for (char& c : code) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    static constexpr std::string_view kSupported[] = {
-        "de", "en", "fr", "es", "it", "pt", "nl", "pl", "ja", "ko", "zh", "ar", "vi", "el",
-    };
-    return std::any_of(std::begin(kSupported), std::end(kSupported), [&](std::string_view s) { return s == code; });
-}
-
-struct ReqItem {
-    std::string id;
-    std::string label;
+// What the ranking knows about one model of the table
+struct Cand {
+    const offer::ModelCard* card = nullptr;
+    std::vector<LangResult> results;
+    double speed_factor = 1.0;  // S^w
+    double room = 1.0;          // R
+    double speed = 0;
 };
 
-bool covers_cleanly(const ReqScore& cand, const ReqScore& win) {
-    if (cand.is_weak && !win.is_weak) return false;
-    if (win.is_strong && !cand.is_strong) return false;
-    if (win.measured && !cand.measured) return false;
-    if (win.overall_strong > 0 && cand.overall_strong == 0) return false;
-    if (win.pct >= 0.0 && cand.pct >= 0.0) {
-        const bool within_pct = (win.pct - cand.pct) <= kTieMarginPct + 1e-6;
-        const bool within_one_task = win.total > 0 && cand.total == win.total && (win.passed - cand.passed) <= 1;
-        return within_pct || within_one_task;
+const LangResult* result_in(const Cand& c, const std::string& id) {
+    for (const LangResult& r : c.results)
+        if (r.id == id) return &r;
+    return nullptr;
+}
+
+std::string language_label(const std::string& task, const std::string& id) {
+    if (task == "coding") {
+        for (const offer::Language& l : offer::languages())
+            if (l.id == id) return l.label;
+        return id;
     }
-    return true;
+    return setup_detail::english_label(id);
 }
 
-bool meaningful_specialist_edge(const ReqScore& win_s, const ReqScore& own_s) {
-    if (!win_s.is_weak && own_s.is_weak) return true;
-    if (win_s.is_strong && !own_s.is_strong) return true;
-    if (win_s.measured && !own_s.measured) return true;
-    if (win_s.pct >= 0.0 && own_s.pct >= 0.0) return (win_s.pct - own_s.pct) > kStatTiePct + 1e-6;
-    return false;
-}
-
-std::string join_labels(const std::vector<std::string>& labels) {
-    std::string out;
-    for (const std::string& l : labels) out += (out.empty() ? "" : ", ") + l;
+std::vector<Cand> candidates(const std::string& task, const HwBudget& budget,
+                             const std::vector<offer::ModelCard>& cards) {
+    std::vector<Cand> out;
+    for (const offer::ModelCard& c : cards) {
+        if (!c.listed || !contains(c.tasks, task) || model_fit(c, budget) == list::Fit::TooLarge) continue;
+        if (task == "transcription" && setup_detail::is_speaker_label_model(c)) continue;
+        Cand cand;
+        cand.card = &c;
+        cand.results = setup_detail::language_results(c, task);
+        cand.speed = setup_detail::task_speed(c, task);
+        cand.room = 1.0 / (1.0 + model_contention(c, budget));
+        out.push_back(std::move(cand));
+    }
     return out;
 }
 
-std::string format_specialist_note(const std::vector<std::string>& labels, const ReqScore&) {
-    return join_labels(labels);
-}
-
-std::string join_compact(const std::vector<std::string>& labels) {
-    if (labels.empty()) return "";
-    if (labels.size() <= 3) return join_labels(labels);
-    return std::format("{}, {} +{}", labels[0], labels[1], labels.size() - 2);
-}
-
-std::string format_primary_reason(const std::string& domain, const std::vector<std::string>& labels,
-                                  const offer::ModelCard& card, const std::vector<ReqScore>&) {
-    std::string note = join_compact(labels);
-    if (note.empty() && !card.strengths.empty())
-        note = card.strengths.front().brief.empty() ? card.strengths.front().text : card.strengths.front().brief;
-    return note.empty() ? domain : std::format("{} ({})", domain, note);
-}
-
-using ScoreFn = std::function<ReqScore(const offer::ModelCard&, const std::string&)>;
-
-struct CoverPick {
-    size_t cand_idx = 0;
-    std::vector<size_t> req_indices;
-};
-
-struct CoverCandidate {
-    size_t cand_idx = 0;
-    std::vector<size_t> cov;
-    int wins = -1;
-    double avg_pct = -1.0;
-    double contention = 0.0;
-    double decode_tps = 0.0;
-    double fallback_pct = -1.0;
-    uint64_t size_bytes = 0;
-};
-
-struct CoverAnchor {
-    size_t best_cov = 0;
-    int best_wins = -1;
-    double best_avg_pct = -1.0;
-    double min_contention = 1e9;
-};
-
-CoverCandidate eval_cover_candidate(size_t ci, const std::vector<bool>& done,
-                                    const std::vector<std::vector<ReqScore>>& table,
-                                    const std::vector<size_t>& winners) {
-    CoverCandidate out{ci, {}, 0, -1.0, 0.0, 0.0, -1.0, 0};
-    double sum = 0.0;
-    int pct_n = 0;
-    for (size_t ri = 0; ri < done.size(); ++ri) {
-        if (done[ri] || !covers_cleanly(table[ci][ri], table[winners[ri]][ri])) continue;
-        out.cov.push_back(ri);
-        if (winners[ri] == ci) ++out.wins;
-        if (const double ep = effective_pct(table[ci][ri]); ep >= 0.0) sum += ep, ++pct_n;
+// S^w with S = speed / fastest; a model without a measured speed counts as the slowest one that has one
+void apply_speed(std::vector<Cand>& cands, const std::string& task) {
+    double fastest = 0.0, slowest = 1e300;
+    for (const Cand& c : cands) {
+        fastest = std::max(fastest, c.speed);
+        if (c.speed > 0.0) slowest = std::min(slowest, c.speed);
     }
-    if (!out.cov.empty()) {
-        const ReqScore& rep = table[ci][out.cov.front()];
-        out.contention = rep.contention;
-        out.decode_tps = rep.decode_tps;
-        out.fallback_pct = rep.fallback_pct;
-        out.size_bytes = rep.size_bytes;
+    for (Cand& c : cands) {
+        const double s = fastest <= 0.0 ? 1.0 : (c.speed > 0.0 ? c.speed : slowest) / fastest;
+        c.speed_factor = std::pow(s, setup_detail::speed_weight(task));
     }
-    if (pct_n > 0) out.avg_pct = sum / static_cast<double>(pct_n);
-    return out;
 }
 
-CoverAnchor compute_cover_anchor(const std::vector<CoverCandidate>& cands) {
-    CoverAnchor a;
-    for (const CoverCandidate& c : cands) {
-        if (c.cov.size() > a.best_cov || (c.cov.size() == a.best_cov && c.wins > a.best_wins))
-            a.best_cov = c.cov.size(), a.best_wins = c.wins;
-    }
-    for (const CoverCandidate& c : cands)
-        if (c.cov.size() == a.best_cov && c.wins == a.best_wins) a.best_avg_pct = std::max(a.best_avg_pct, c.avg_pct);
-    for (const CoverCandidate& c : cands) {
-        if (c.cov.size() != a.best_cov || c.wins != a.best_wins) continue;
-        if (a.best_avg_pct < 0.0 || c.avg_pct >= a.best_avg_pct - kStatTiePct - 1e-6)
-            a.min_contention = std::min(a.min_contention, c.contention);
-    }
-    return a;
-}
-
-bool cover_better_in_band(const CoverCandidate& a, const CoverCandidate& b, const CoverAnchor& anchor) {
-    const bool la = a.contention <= anchor.min_contention + kContentionTieEps + 1e-9;
-    const bool lb = b.contention <= anchor.min_contention + kContentionTieEps + 1e-9;
-    if (la != lb) return la;
-    if (!la && std::abs(a.contention - b.contention) > 1e-6) return a.contention < b.contention;
-    if (std::abs(a.decode_tps - b.decode_tps) > 1e-6) return a.decode_tps > b.decode_tps;
-    if (std::abs(a.avg_pct - b.avg_pct) > 1e-6) return a.avg_pct > b.avg_pct;
-    if (std::abs(a.fallback_pct - b.fallback_pct) > 1e-6) return a.fallback_pct > b.fallback_pct;
-    return a.size_bytes < b.size_bytes;
-}
-
-bool cover_better(const CoverCandidate& a, const CoverCandidate& b, const CoverAnchor& anchor) {
-    if (a.cov.size() != b.cov.size()) return a.cov.size() > b.cov.size();
-    if (a.wins != b.wins) return a.wins > b.wins;
-    const bool ba = anchor.best_avg_pct < 0.0 || a.avg_pct >= anchor.best_avg_pct - kStatTiePct - 1e-6;
-    const bool bb = anchor.best_avg_pct < 0.0 || b.avg_pct >= anchor.best_avg_pct - kStatTiePct - 1e-6;
-    if (ba != bb) return ba;
-    if (ba) return cover_better_in_band(a, b, anchor);
-    if (std::abs(a.avg_pct - b.avg_pct) > 1e-6) return a.avg_pct > b.avg_pct;
-    if (std::abs(a.contention - b.contention) > 1e-6) return a.contention < b.contention;
-    if (std::abs(a.decode_tps - b.decode_tps) > 1e-6) return a.decode_tps > b.decode_tps;
-    return a.size_bytes < b.size_bytes;
-}
-
-// Greedy minimal set cover over `reqs` using `covers_cleanly` against each requirement's winner.
-std::vector<CoverPick> cover_requirements(size_t cand_count, size_t req_count,
-                                          const std::vector<std::vector<ReqScore>>& table,
-                                          const std::vector<size_t>& winners) {
-    std::vector<bool> done(req_count, false);
-    std::vector<CoverPick> picks;
-    while (std::any_of(done.begin(), done.end(), [](bool d) { return !d; })) {
-        std::vector<CoverCandidate> pool;
-        for (size_t ci = 0; ci < cand_count; ++ci) {
-            CoverCandidate cur = eval_cover_candidate(ci, done, table, winners);
-            if (!cur.cov.empty()) pool.push_back(std::move(cur));
-        }
-        if (pool.empty()) break;
-        const CoverAnchor anchor = compute_cover_anchor(pool);
-        size_t best = 0;
-        for (size_t i = 1; i < pool.size(); ++i)
-            if (cover_better(pool[i], pool[best], anchor)) best = i;
-        for (const size_t ri : pool[best].cov) done[ri] = true;
-        picks.push_back({pool[best].cand_idx, std::move(pool[best].cov)});
-    }
-    return picks;
-}
-
-size_t pick_req_winner(const std::vector<ReqScore>& col) {
-    const BandAnchor anchor = compute_band_anchor(col);
-    size_t best = 0;
-    for (size_t ci = 1; ci < col.size(); ++ci)
-        if (compare_band_score(col[ci], col[best], anchor)) best = ci;
+double best_error(const std::vector<Cand>& cands, const std::string& lang) {
+    double best = 2.0;
+    for (const Cand& c : cands)
+        if (const LangResult* r = result_in(c, lang)) best = std::min(best, r->err);
     return best;
 }
 
-void append_optional_specialist(std::vector<SetupRec>& out, const std::vector<const offer::ModelCard*>& cands,
-                                const std::vector<ReqItem>& reqs, const std::vector<std::vector<ReqScore>>& table,
-                                const std::vector<size_t>& winners, const std::vector<size_t>& owner) {
-    std::vector<bool> picked(cands.size(), false);
-    for (const size_t ci : owner)
-        if (ci < picked.size()) picked[ci] = true;
-    for (size_t ri = 0; ri < reqs.size(); ++ri) {
-        const size_t w = winners[ri];
-        if (picked[w] || owner[ri] >= cands.size()) continue;
-        if (!meaningful_specialist_edge(table[w][ri], table[owner[ri]][ri])) continue;
-        std::vector<std::string> spec_labels;
-        for (size_t rj = ri; rj < reqs.size(); ++rj)
-            if (winners[rj] == w && owner[rj] < cands.size() &&
-                meaningful_specialist_edge(table[w][rj], table[owner[rj]][rj]))
-                spec_labels.push_back(reqs[rj].label);
-        out.push_back({cands[w]->id, format_specialist_note(spec_labels, table[w][ri]), false});
-        break;
-    }
+// The score of a candidate in one language; 0 when it was not tested there (it cannot win)
+double score_of(const Cand& c, const std::string& lang, double best_err) {
+    if (lang.empty()) return c.speed_factor * c.room;
+    const LangResult* r = result_in(c, lang);
+    return r ? (best_err / r->err) * c.speed_factor * c.room : 0.0;
 }
 
-std::vector<SetupRec> select_domain_recs(const std::string& domain, const std::vector<const offer::ModelCard*>& cands,
-                                         const std::vector<ReqItem>& reqs, const ScoreFn& scorer) {
-    if (cands.empty()) return {};
-    if (reqs.empty()) {
-        std::vector<ReqScore> col;
-        col.reserve(cands.size());
-        for (const offer::ModelCard* c : cands) col.push_back(scorer(*c, ""));
-        const size_t best = pick_req_winner(col);
-        return {{cands[best]->id, format_primary_reason(domain, {}, *cands[best], {col[best]}), true}};
+size_t winner_of(const std::vector<Cand>& cands, const std::string& lang) {
+    const double best_err = lang.empty() ? 1.0 : best_error(cands, lang);
+    size_t best = 0;
+    double best_score = -1.0;
+    for (size_t i = 0; i < cands.size(); ++i) {
+        const double s = score_of(cands[i], lang, best_err);
+        const bool tie = std::abs(s - best_score) < 1e-9;
+        if (s > best_score + 1e-9 || (tie && cands[i].card->size_bytes < cands[best].card->size_bytes))
+            best = i, best_score = s;
     }
-    std::vector<std::vector<ReqScore>> table(cands.size(), std::vector<ReqScore>(reqs.size()));
-    std::vector<size_t> winners(reqs.size(), 0);
-    for (size_t ri = 0; ri < reqs.size(); ++ri) {
-        std::vector<ReqScore> col(cands.size());
-        for (size_t ci = 0; ci < cands.size(); ++ci) table[ci][ri] = col[ci] = scorer(*cands[ci], reqs[ri].id);
-        winners[ri] = pick_req_winner(col);
+    return best;
+}
+
+std::vector<LangTest> tests_of(const Cand& c, const std::vector<Cand>& cands, const std::vector<std::string>& langs) {
+    std::vector<LangTest> out;
+    for (const LangResult& r : c.results) {
+        const bool chosen = contains(langs, r.id);
+        const bool far = chosen && r.err >= setup_detail::kRedErrorFactor * best_error(cands, r.id) - 1e-9;
+        out.push_back({r.label, r.pct, chosen, far});
     }
-    const std::vector<CoverPick> picks = cover_requirements(cands.size(), reqs.size(), table, winners);
-    std::vector<SetupRec> out;
-    std::vector<size_t> owner(reqs.size(), cands.size());
-    for (const CoverPick& p : picks) {
-        std::vector<std::string> labels;
-        std::vector<ReqScore> scs;
-        for (const size_t ri : p.req_indices) {
-            owner[ri] = p.cand_idx;
-            labels.push_back(reqs[ri].label);
-            scs.push_back(table[p.cand_idx][ri]);
+    return out;
+}
+
+double best_score_of(const Cand& c, const std::vector<Cand>& cands, const std::vector<std::string>& langs) {
+    double best = 0.0;
+    for (const std::string& l : langs) best = std::max(best, score_of(c, l, best_error(cands, l)));
+    return best;
+}
+
+// Chosen languages no model was tested in go to `untested`; for a spoken language the maker's own statement (a weakness
+// remark naming it) is the only thing that can still rule a model out. Returns the languages with a test.
+std::vector<std::string> split_tested(const std::string& task, const std::vector<std::string>& languages,
+                                      std::vector<Cand>& cands, std::vector<std::string>& untested) {
+    std::vector<std::string> tested;
+    for (const std::string& l : languages) {
+        if (std::any_of(cands.begin(), cands.end(), [&](const Cand& c) { return result_in(c, l); })) {
+            tested.push_back(l);
+            continue;
         }
-        out.push_back({cands[p.cand_idx]->id, format_primary_reason(domain, labels, *cands[p.cand_idx], scs), true});
+        untested.push_back(language_label(task, l));
+        if (task == "coding") continue;
+        std::vector<Cand> kept;
+        for (Cand& c : cands)
+            if (!setup_detail::weak_in_language(*c.card, l)) kept.push_back(std::move(c));
+        if (!kept.empty()) cands = std::move(kept);
     }
-    append_optional_specialist(out, cands, reqs, table, winners, owner);
+    return tested;
+}
+
+// The winner of every tested language; with no test at all the fastest model that fits the room best
+struct Winners {
+    std::vector<std::vector<std::string>> wins;  // labels of the languages a candidate wins
+    std::vector<bool> picked;
+    std::vector<size_t>
+        first_win;  // index of the first language it wins: the winners follow the order of the languages
+};
+
+Winners pick_winners(const std::string& task, const std::vector<Cand>& cands, const std::vector<std::string>& tested) {
+    Winners w{std::vector<std::vector<std::string>>(cands.size()), std::vector<bool>(cands.size(), false),
+              std::vector<size_t>(cands.size(), tested.size())};
+    if (tested.empty()) w.picked[winner_of(cands, "")] = true;
+    for (size_t k = 0; k < tested.size(); ++k) {
+        const size_t i = winner_of(cands, tested[k]);
+        w.picked[i] = true;
+        w.first_win[i] = std::min(w.first_win[i], k);
+        w.wins[i].push_back(language_label(task, tested[k]));
+    }
+    return w;
+}
+
+}  // namespace
+
+TaskTable rank_task(const std::string& task, const std::vector<std::string>& chosen, const HwBudget& budget,
+                    const std::vector<offer::ModelCard>& cards) {
+    TaskTable table;
+    table.task = task;
+    std::vector<Cand> cands = candidates(task, budget, cards);
+    if (cands.empty()) return table;
+    apply_speed(cands, task);
+    // No language chosen (a command line without languages): every language of the test counts
+    std::vector<std::string> languages = chosen;
+    if (languages.empty())
+        for (const Cand& c : cands)
+            for (const LangResult& r : c.results)
+                if (!contains(languages, r.id)) languages.push_back(r.id);
+    const std::vector<std::string> tested = split_tested(task, languages, cands, table.untested);
+    Winners w = pick_winners(task, cands, tested);
+    std::vector<size_t> order(cands.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::vector<double> rank_score(cands.size());
+    for (size_t i = 0; i < cands.size(); ++i) rank_score[i] = best_score_of(cands[i], cands, tested);
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+        if (w.picked[a] != w.picked[b]) return static_cast<bool>(w.picked[a]);
+        if (w.picked[a] && w.first_win[a] != w.first_win[b]) return w.first_win[a] < w.first_win[b];
+        return rank_score[a] > rank_score[b] + 1e-9;
+    });
+    for (const size_t i : order)
+        table.rows.push_back(
+            {cands[i].card, w.picked[i], std::move(w.wins[i]), tests_of(cands[i], cands, tested), cands[i].speed});
+    return table;
+}
+
+std::vector<TaskTable> rank_tasks(const Selection& sel, const HwBudget& budget,
+                                  const std::vector<offer::ModelCard>& cards) {
+    std::vector<TaskTable> out;
+    if (contains(sel.tasks, "coding")) out.push_back(rank_task("coding", sel.languages, budget, cards));
+    if (contains(sel.tasks, "knowledge") || (sel.tasks.empty() && !sel.knowledge_languages.empty()))
+        out.push_back(rank_task("knowledge", sel.knowledge_languages, budget, cards));
+    out.push_back(rank_task("transcription", sel.knowledge_languages, budget, cards));
     return out;
 }
 
-std::vector<const offer::ModelCard*> task_candidates(const std::string& task, const HwBudget& budget,
-                                                     const std::vector<offer::ModelCard>& cards) {
-    std::vector<const offer::ModelCard*> out;
-    for (const offer::ModelCard& c : cards)
-        if (c.listed && contains(c.tasks, task) && model_fit(c, budget) != list::Fit::TooLarge) out.push_back(&c);
-    return out;
+std::vector<TaskTable> rank_tasks(const Selection& sel, const HwBudget& budget) {
+    return rank_tasks(sel, budget, offer::model_cards());
 }
 
-std::string coding_label(const std::string& id) {
-    for (const offer::Language& l : offer::languages())
-        if (l.id == id) return l.label;
-    return id;
+namespace {
+
+std::string reason_of(const std::string& task, const std::vector<std::string>& labels) {
+    std::string domain = task == "coding" ? "Coding" : task == "knowledge" ? "Knowledge" : "Transcription";
+    std::string note;
+    for (const std::string& l : labels) note += (note.empty() ? "" : ", ") + l;
+    return note.empty() ? domain : std::format("{} ({})", domain, note);
 }
 
 void merge_rec(std::vector<SetupRec>& dst, const SetupRec& rec) {
     for (SetupRec& existing : dst) {
         if (existing.model_id != rec.model_id) continue;
-        if (rec.preselected && !existing.preselected) existing.preselected = true;
         if (!existing.reason.contains(rec.reason)) existing.reason += " · " + rec.reason;
         return;
     }
@@ -293,48 +220,12 @@ void merge_rec(std::vector<SetupRec>& dst, const SetupRec& rec) {
 std::vector<SetupRec> recommend_for_setup(const Selection& sel, const HwBudget& budget,
                                           const std::vector<offer::ModelCard>& cards) {
     std::vector<SetupRec> out;
-    if (contains(sel.tasks, "coding")) {
-        std::vector<ReqItem> reqs;
-        reqs.reserve(sel.languages.size());
-        for (const std::string& l : sel.languages) reqs.push_back({l, coding_label(l)});
-        const auto cands = task_candidates("coding", budget, cards);
-        const auto recs = select_domain_recs(
-            "Coding", cands, reqs,
-            [&](const offer::ModelCard& c, const std::string& id) { return coding_score(c, id, budget); });
-        for (const SetupRec& r : recs) merge_rec(out, r);
-    }
-    if (contains(sel.tasks, "knowledge") || (sel.tasks.empty() && !sel.knowledge_languages.empty())) {
-        std::vector<ReqItem> reqs;
-        reqs.reserve(sel.knowledge_languages.size());
-        for (const std::string& l : sel.knowledge_languages) reqs.push_back({l, upper_ascii(l)});
-        const auto cands = task_candidates("knowledge", budget, cards);
-        const auto recs = select_domain_recs(
-            "Knowledge", cands, reqs,
-            [&](const offer::ModelCard& c, const std::string& id) { return knowledge_score(c, id, budget); });
-        for (const SetupRec& r : recs) merge_rec(out, r);
-    }
-    if (contains(sel.tasks, "transcription")) {
-        const auto cands = task_candidates("transcription", budget, cards);
-        if (!cands.empty()) {
-            const std::string preferred = recommend_audio_model(sel.knowledge_languages, budget);
-            const offer::ModelCard* chosen = cands.front();
-            for (const offer::ModelCard* c : cands) {
-                if (c->id == preferred) {
-                    chosen = c;
-                    break;
-                }
-            }
-            merge_rec(out, {chosen->id, format_primary_reason("Transcription", {}, *chosen, {}), true});
-        }
+    for (const TaskTable& t : rank_tasks(sel, budget, cards)) {
+        if (t.task == "transcription" && !contains(sel.tasks, "transcription")) continue;
+        for (const RankedModel& m : t.rows)
+            if (m.recommended) merge_rec(out, {m.card->id, reason_of(t.task, m.recommended_for), true});
     }
     return out;
-}
-
-std::string recommend_audio_model(const std::vector<std::string>& spoken_languages, const HwBudget& budget) {
-    if (budget.ram_gb < kCohereMinRamGb) return "parakeet-ultra";
-    const bool all_supported = std::all_of(spoken_languages.begin(), spoken_languages.end(),
-                                           [](const std::string& l) { return is_cohere_language(l); });
-    return all_supported ? "cohere-transcribe-2.0" : "parakeet-ultra";
 }
 
 std::vector<SetupRec> recommend_for_setup(const Selection& sel, const HwBudget& budget) {
@@ -347,5 +238,13 @@ std::vector<std::string> recommended_model_ids(const Selection& sel, const HwBud
         if (r.preselected) out.push_back(r.model_id);
     return out;
 }
+
+const offer::ModelCard* speaker_label_model(const std::vector<offer::ModelCard>& cards) {
+    for (const offer::ModelCard& c : cards)
+        if (c.listed && setup_detail::is_speaker_label_model(c)) return &c;
+    return nullptr;
+}
+
+const offer::ModelCard* speaker_label_model() { return speaker_label_model(offer::model_cards()); }
 
 }  // namespace tona::install

@@ -133,8 +133,18 @@ void test_cards() {
     expect(coder->verdict("rust")->level == Level::Weak, "the Coder is weak at Rust");
     expect(mini->verdict("rust")->level == Level::Strong, "Inkling Mini is strong at Rust");
     expect(coder->verdict("csharp")->level == Level::Strong, "the Coder is strong at C#");
-    expect(ornith->verdict("go")->level == Level::Weak, "Ornith's Go is measured weak");
     expect(coder->verdict("cobol") == nullptr, "unknown language");
+}
+
+void test_thinking_on_data_and_maker() {
+    const ModelCard* ornith = model_card("ornith-1.5-35b-a3b");
+    const ModelCard* coder = model_card("coder-iq1_m");
+    const ModelCard* bolt = model_card("nemotron-bolt-74b-a9b-24gb");
+    expect(ornith && coder && bolt, "cards exist");
+    expect(ornith->verdict("go")->level == Level::Strong && ornith->verdict("go")->detail.starts_with("7 of 10"),
+           "Ornith's Go comes from the thinking-on run");
+    expect(coder->verdict("go")->level == Level::Weak, "the Coder is weak at Go");
+    expect(ornith->maker == "ornith-ai" && bolt->maker == "NVIDIA", "the maker is the vendor of the record");
 }
 
 void test_invariants() {
@@ -185,6 +195,7 @@ int run() {
     test_tasks();
     test_offers();
     test_cards();
+    test_thinking_on_data_and_maker();
     test_invariants();
     test_rate_at();
     test_words();

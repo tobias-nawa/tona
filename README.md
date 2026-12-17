@@ -103,8 +103,8 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | Ministral 3 14B Instruct | 8.2 GB | Compact multilingual assistant (83.5% DE/EN/FR/ES/IT, 100.0% web search); fits 12 GB VRAM and 16 GB Macs |
 | Nemotron 3.5 Bolt 74B | 23.0 GB | Multilingual knowledge (88.4% DE/EN/FR/ES/IT, #1 Italian 90.9%, #1 EU history) and instruction following (96.0%); runs from 8 GB VRAM |
 | Bienenelfe 1.1 (`IQ2_XS`) | 21.3 GB | Apache-2.0 German and English assistant (84.2% DE/EN/FR/ES/IT, 99.0% web search); runs from 8 GB VRAM + 64 GB RAM (12–32 GB GPUs + 32 GB RAM, 32 GB Macs) |
-| Moondream Parakeet Ultra (`Q8_0`) | 0.7 GB | Default fast speech-to-text on < 24 GB RAM and across 25 European languages (3.99% DE / 4.50% EN WER, 57x real-time on CPU, CC-BY-4.0) |
-| Cohere Transcribe 2.0 (`Q8_0`) | 2.4 GB | Default multilingual speech-to-text on >= 24 GB RAM across 14 languages (2.56% DE / 3.54% EN WER, 18x real-time on CPU, Apache-2.0) |
+| Moondream Parakeet Ultra (`Q8_0`) | 0.7 GB | Fast speech-to-text across 25 European languages (3.99% DE / 4.50% EN WER, 57x real-time on CPU, CC-BY-4.0) |
+| Cohere Transcribe 2.0 (`Q8_0`) | 2.4 GB | Multilingual speech-to-text across 14 languages (2.56% DE / 3.54% EN WER, 18x real-time on CPU, Apache-2.0) |
 | Nemotron 3 Diarization (`Q8_0`) | 109 MB | Speaker diarization for audio transcripts (`tona transcribe --diarize`, 174.2x real-time on CPU, 0.22 GB peak RSS, OpenMDW-1.1) |
 | Granite Docling V2 (500M / 2B) | - | Local document OCR and layout extraction (`tona ocr` and desktop app scanned-page OCR, DocLang XML and OTSL tables, Apache-2.0) |
 
