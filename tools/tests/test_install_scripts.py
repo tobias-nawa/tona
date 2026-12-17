@@ -189,10 +189,10 @@ def test_install_sh_macos_verifies_codesign_before_execution(tmp_path: Path) -> 
         make_fake_uname(fake_bin, "Darwin", "arm64")
         make_fake_curl(fake_bin, log, payload, f"{digest}  macos-arm64-tona\n")
         exit_code = 0 if should_pass else 1
-        write_exec(
-            fake_bin / "codesign",
-            f'#!/bin/sh\nprintf "codesign:%s\\n" "$*" >> "{log}"\nexit {exit_code}\n',
-        )
+        # Like codesign(1): a -R argument without a leading "=" names a requirement file.
+        req_check = 'case "$4" in =*) ;; *) echo "$4: No such file or directory" >&2; exit 1;; esac\n'
+        script = f'#!/bin/sh\nprintf "codesign:%s\\n" "$*" >> "{log}"\n{req_check}exit {exit_code}\n'
+        write_exec(fake_bin / "codesign", script)
 
         r = subprocess.run(
             ["sh", str(INSTALL_SH)],
@@ -205,7 +205,7 @@ def test_install_sh_macos_verifies_codesign_before_execution(tmp_path: Path) -> 
         lines = log.read_text(encoding="utf-8").splitlines()
         cs_lines = [line for line in lines if line.startswith("codesign:")]
         assert len(cs_lines) == 1
-        assert cs_lines[0].startswith("codesign:--verify --strict -R ")
+        assert cs_lines[0].startswith("codesign:--verify --strict -R =anchor apple generic ")
         assert "1.2.840.113635.100.6.2.6" in cs_lines[0]
         assert "1.2.840.113635.100.6.1.13" in cs_lines[0]
         assert 'certificate leaf[subject.O] = "Tobias Nawa"' in cs_lines[0]
