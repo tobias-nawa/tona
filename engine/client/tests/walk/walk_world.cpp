@@ -3,6 +3,7 @@
 #include "client/tests/walk/walk_world.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "client/control.h"
 #include "client/offer.h"
@@ -39,14 +40,14 @@ const install::ModelInfo* info_of(const std::vector<install::ModelInfo>& cat, co
 
 }  // namespace
 
-World::World(const std::string& dir) : data_dir(dir) {
+World::World(std::string dir) : data_dir(std::move(dir)) {
     seed.offer = build_offer(nullptr);
     seed.catalog = install::release_catalog((std::filesystem::temp_directory_path() / "tona-walk-none").string());
     // The models on the disk: the offer's picks, in the order of the cards (offered ones only)
     std::vector<std::string> ids;
     for (const ModelCard& c : seed.offer.cards)
         if (!c.coming && !c.id.empty() && info_of(seed.catalog, c.id)) ids.push_back(c.id);
-    loaded_id = ids.size() > 0 ? ids[0] : "", other_id = ids.size() > 1 ? ids[1] : "",
+    loaded_id = !ids.empty() ? ids[0] : "", other_id = ids.size() > 1 ? ids[1] : "",
     download_id = ids.size() > 2 ? ids[2] : "";
     for (install::ModelInfo& m : seed.catalog) {
         internal_ids.push_back(m.id);

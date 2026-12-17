@@ -82,7 +82,7 @@ bool list_has_cursor(const UiState& s) {
 
 KeyHints settings_hints(const UiState& s) {
     KeyHints hints;
-    if (group_rows(s.settings.group).size() > 1) hints.push_back({"↑↓", tr("k_row")});
+    if (group_rows(s.settings.group).size() > 1) hints.emplace_back("↑↓", tr("k_row"));
     for (const auto& h : KeyHints{{"←→", tr("k_change")},
                                   {"Tab", tr("k_group")},
                                   {"s", tr("k_save")},
@@ -97,7 +97,7 @@ KeyHints agents_hints(const UiState& s) {
     const int field = s.agents.field;
     if (field == AgentForm::Project) return {{"", tr("k_type_folder")}, {"Tab", tr("k_field")}, {"Esc", tr("k_back")}};
     KeyHints hints{{"Tab", tr("k_field")}};
-    if (field != AgentForm::Model) hints.push_back({"←→", tr("k_pick")});
+    if (field != AgentForm::Model) hints.emplace_back("←→", tr("k_pick"));
     for (const auto& h :
          KeyHints{{"w", tr("k_take_suggestion")}, {"Enter", tr("k_start")}, {"Esc", tr("k_back")}, {"?", tr("k_help")}})
         hints.push_back(h);
@@ -111,8 +111,8 @@ KeyHints page_hints(const UiState& s) {
         case Tab::Models:
             if (s.list.typing) {
                 KeyHints hints{{"", tr("k_type_search")}};
-                if (list_has_cursor(s)) hints.push_back({"↑↓", tr("k_choose")});
-                hints.push_back({"Enter", tr("k_keep")}), hints.push_back({"Esc", tr("k_clear")});
+                if (list_has_cursor(s)) hints.emplace_back("↑↓", tr("k_choose"));
+                hints.emplace_back("Enter", tr("k_keep")), hints.emplace_back("Esc", tr("k_clear"));
                 return hints;
             }
             return {{"↑↓", tr("k_move")},  {"Enter", tr("k_switch_to")}, {"d", tr("k_download")}, {"x", tr("k_remove")},
@@ -131,10 +131,10 @@ KeyHints footer_hints(const UiState& s) {
     if (s.modal == Modal::Policy) {
         KeyHints hints;  // only what acts: the text scrolls while there is more of it, accepts when it is here
         const int last = std::max(0, (int)policy_lines(s).size() - kPolicyRows);
-        if (last > 0) hints.push_back({"↑↓", tr("k_row")});
-        if (s.policy_scroll < last) hints.push_back({"Space", tr("k_page")});
-        if (s.policy.state == PolicyView::State::Ready) hints.push_back({"Enter", tr("k_accept")});
-        hints.push_back({"Esc", tr("k_decline")});
+        if (last > 0) hints.emplace_back("↑↓", tr("k_row"));
+        if (s.policy_scroll < last) hints.emplace_back("Space", tr("k_page"));
+        if (s.policy.state == PolicyView::State::Ready) hints.emplace_back("Enter", tr("k_accept"));
+        hints.emplace_back("Esc", tr("k_decline"));
         return hints;
     }
     if (s.modal == Modal::Close)

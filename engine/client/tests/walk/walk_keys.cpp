@@ -60,11 +60,11 @@ HelpKeys help_keys(const UiState& s) {
     std::vector<std::string>* into = nullptr;
     for (const std::string& raw : rows) {
         const std::string line = sc::strip_sgr(raw);
-        if (line.find(tr("help_here")) != std::string::npos)
+        if (line.contains(tr("help_here")))
             into = &out.page;
-        else if (line.find(tr("help_everywhere")) != std::string::npos)
+        else if (line.contains(tr("help_everywhere")))
             into = &out.everywhere;
-        else if (line.find(tr("help_words")) != std::string::npos)
+        else if (line.contains(tr("help_words")))
             into = nullptr;
         else if (into && line.starts_with("   ")) {
             // the key column is 8 wide from column 3; a second pair of columns starts at column 35

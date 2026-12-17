@@ -49,17 +49,22 @@ UiState agents(const World& w, const std::string& keys = "") {
 
 // Two models on the disk where the loaded one is weaker in a language the other is strong in: the page suggests the
 // switch. Any such pair of the offer will do.
+// Puts the pair on the disk with `a` loaded and the languages set; true when the page then suggests the switch.
+bool try_pair(UiState& s, const ModelCard& a, const ModelCard& b, const std::string& language) {
+    for (install::ModelInfo& m : s.catalog) m.present = m.id == a.id || m.id == b.id;
+    for (const install::ModelInfo& m : s.catalog)
+        if (m.id == a.id) s.loaded_id = a.id, s.server.model_file = m.first_file;
+    s.languages = {{language, 0.9}};
+    return suggest_model(s) != nullptr;
+}
+
 UiState agents_with_suggestion(const World& w) {
     UiState s = agents(w);
     for (const ModelCard& a : s.offer.cards)
         for (const ModelCard& b : s.offer.cards)
             for (const std::string& language : b.strong) {
                 if (a.id.empty() || b.id.empty() || a.id == b.id || card_strong_in(a, language)) continue;
-                for (install::ModelInfo& m : s.catalog) m.present = m.id == a.id || m.id == b.id;
-                for (const install::ModelInfo& m : s.catalog)
-                    if (m.id == a.id) s.loaded_id = a.id, s.server.model_file = m.first_file;
-                s.languages = {{language, 0.9}};
-                if (suggest_model(s)) return s;
+                if (try_pair(s, a, b, language)) return s;
             }
     return s;
 }
@@ -155,29 +160,29 @@ std::vector<Screen> agents_screens() {
 std::vector<Screen> settings_screens() {
     std::vector<Screen> out;
     for (size_t g = 0; g < setting_groups().size(); g++) {
-        out.push_back({"settings/group-" + std::to_string(g + 1), [g](const World& w) { return settings(w, g); }});
-        out.push_back({"settings/group-" + std::to_string(g + 1) + "-row-2",
-                       [g](const World& w) { return settings(w, g, kDown); }});
+        out.emplace_back("settings/group-" + std::to_string(g + 1), [g](const World& w) { return settings(w, g); });
+        out.emplace_back("settings/group-" + std::to_string(g + 1) + "-row-2",
+                         [g](const World& w) { return settings(w, g, kDown); });
     }
-    out.push_back({"settings/changed", [](const World& w) { return settings(w, 0, kRight); }});
-    out.push_back({"settings/saved", [](const World& w) {
-                       UiState s = settings(w, 0, kRight);
-                       s.settings.dirty = false, s.message = tr("msg_saved");
-                       return s;
-                   }});
-    out.push_back({"settings/old-config",  // limits of 0 from a config that predates them
-                   [](const World& w) {
-                       UiState s = settings(w, 0);
-                       s.config.s.ram_gb = 0, s.config.s.vram_gb = 0;
-                       return s;
-                   }});
-    out.push_back({"settings/key-shown", [](const World& w) { return settings(w, 0, "v"); }});
-    out.push_back({"settings/remote", [](const World& w) {
-                       UiState s = w.running();
-                       s.local = false;
-                       press(s, "4");
-                       return s;
-                   }});
+    out.emplace_back("settings/changed", [](const World& w) { return settings(w, 0, kRight); });
+    out.emplace_back("settings/saved", [](const World& w) {
+        UiState s = settings(w, 0, kRight);
+        s.settings.dirty = false, s.message = tr("msg_saved");
+        return s;
+    });
+    out.emplace_back("settings/old-config",  // limits of 0 from a config that predates them
+                     [](const World& w) {
+                         UiState s = settings(w, 0);
+                         s.config.s.ram_gb = 0, s.config.s.vram_gb = 0;
+                         return s;
+                     });
+    out.emplace_back("settings/key-shown", [](const World& w) { return settings(w, 0, "v"); });
+    out.emplace_back("settings/remote", [](const World& w) {
+        UiState s = w.running();
+        s.local = false;
+        press(s, "4");
+        return s;
+    });
     return out;
 }
 

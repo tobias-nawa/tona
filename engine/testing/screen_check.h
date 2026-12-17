@@ -111,8 +111,8 @@ inline Findings check_no_internal_ids(const Frame& f, const std::vector<std::str
     Findings out;
     const std::string text = plain_text(f);
     for (const std::string& id : ids)
-        if (!id.empty() && text.find(id) != std::string::npos) out.push_back(f.name + ": internal id \"" + id + "\"");
-    if (text.find(".gguf") != std::string::npos) out.push_back(f.name + ": a model file name (.gguf)");
+        if (!id.empty() && text.contains(id)) out.push_back(f.name + ": internal id \"" + id + "\"");
+    if (text.contains(".gguf")) out.push_back(f.name + ": a model file name (.gguf)");
     return out;
 }
 
@@ -154,7 +154,7 @@ inline Findings check_text_whole(const Frame& f, const std::vector<std::string>&
     Findings out;
     const std::string all = squeeze(plain_text(f));
     for (const std::string& t : texts)
-        if (!t.empty() && all.find(squeeze(t)) == std::string::npos) out.push_back(f.name + ": \"" + t + "\" is cut");
+        if (!t.empty() && !all.contains(squeeze(t))) out.push_back(f.name + ": \"" + t + "\" is cut");
     return out;
 }
 
@@ -163,7 +163,7 @@ inline Findings check_no_self_hint(const Frame& f, const std::vector<std::string
     Findings out;
     const std::string text = plain_text(f);
     for (const std::string& p : phrases)
-        if (text.find(p) != std::string::npos) out.push_back(f.name + ": points at itself (\"" + p + "\")");
+        if (text.contains(p)) out.push_back(f.name + ": points at itself (\"" + p + "\")");
     return out;
 }
 
@@ -172,7 +172,7 @@ inline Findings check_error_screen(const Frame& f, const std::vector<std::string
     Findings out;
     const std::string text = plain_text(f);
     for (const std::string& w : what)
-        if (text.find(w) == std::string::npos) out.push_back(f.name + ": does not name \"" + w + "\"");
+        if (!text.contains(w)) out.push_back(f.name + ": does not name \"" + w + "\"");
     if (!std::regex_search(text, next)) out.push_back(f.name + ": names no next action");
     return out;
 }
@@ -291,7 +291,10 @@ inline std::string line_diff(const std::string& want, const std::string& got) {
     for (size_t i = 0; i < std::max(a.size(), b.size()) && shown < 12; i++) {
         const std::string x = i < a.size() ? a[i] : "<no line>", y = i < b.size() ? b[i] : "<no line>";
         if (x == y) continue;
-        out += "  line " + std::to_string(i + 1) + "\n    snapshot: |" + x + "|\n    screen:   |" + y + "|\n";
+        out += "  line " + std::to_string(i + 1);
+        out += "\n    snapshot: |" + x;
+        out += "|\n    screen:   |" + y;
+        out += "|\n";
         shown++;
     }
     return out;

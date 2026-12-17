@@ -29,7 +29,7 @@ inline constexpr const char* kEnd = "\x1b[F";
 client::Action press(client::UiState& s, std::string_view bytes);
 
 struct World {
-    explicit World(const std::string& data_dir);
+    explicit World(std::string data_dir);
 
     nlohmann::json status(const std::string& file) const;  // a recorded /status document
     // A running install: the real offer and catalog, the first offered coding model loaded, two more on the disk

@@ -16,7 +16,6 @@
 namespace tona::walk {
 
 using namespace tona::client;
-namespace fs = std::filesystem;
 
 const char* name_of(Fault f) {
     switch (f) {
