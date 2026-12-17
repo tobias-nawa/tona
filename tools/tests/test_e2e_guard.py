@@ -41,6 +41,7 @@ def test_the_options_are_set_nowhere_else() -> None:
         "tools/tests/test_e2e_cpu.py",
         "tools/tests/test_e2e_guard.py",
         "engine/CMakeLists.txt",
+        "scripts/test-install-container.sh",
     }
     assert set(users) <= allowed, users
 
