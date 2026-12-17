@@ -62,9 +62,11 @@ def serve(work: Path, build: Path) -> None:
     server, port = e2e_cpu.serve(web)
     (work / "web.port").write_text(str(port))
     print(f"serving on 127.0.0.1:{port}", flush=True)
-    while True:
-        time.sleep(3600)
-    server.shutdown()
+    try:
+        while True:  # the shell script stops this process when the container run ends
+            time.sleep(3600)
+    finally:
+        server.shutdown()
 
 
 def chat(port: int, seconds: int) -> None:
@@ -116,7 +118,7 @@ def diff(host: str, box: str, host_print: str, box_print: str) -> int:
     return 1 if bad else 0
 
 
-def main() -> int:
+def main_args(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("prep", "serve"):
@@ -132,7 +134,7 @@ def main() -> int:
     c = sub.add_parser("chat")
     c.add_argument("--port", type=int, required=True)
     c.add_argument("--seconds", type=int, default=180)
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     os.umask(0o077)
     if a.cmd == "prep":
         prep(Path(a.dir).resolve())
@@ -146,4 +148,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main_args(sys.argv[1:]))
