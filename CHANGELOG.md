@@ -30,6 +30,16 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
+## [1.0.0-rc.2] - 2026-12-17
+
+Second release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.2`). The release build of 1.0.0-rc.1 stopped
+before it was published; this candidate contains everything listed under 1.0.0-rc.1, plus these fixes:
+
+### Fixed
+
+- macOS: the install script accepts Tona's signed programs (the signature check failed on every Mac).
+- Linux with NVIDIA graphics: the release package builds again.
+
 ## [1.0.0-rc.1] - 2026-12-16
 
 Release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.1`). It contains everything listed under 1.0.0 below,
