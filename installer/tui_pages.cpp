@@ -138,8 +138,14 @@ Element Wizard::support_row() const {
     const Element badge = sup.level == SupportLevel::Supported      ? ui::good(sup.label)
                           : sup.level == SupportLevel::NotSupported ? ui::bad(sup.label)
                                                                     : ui::warn(sup.label);
-    const int max_detail = std::max(0, cols_ - 2 - 16 - static_cast<int>(sup.label.size()) - 3);
-    return hbox({ui::plain(ui::pad("Support", 16)), badge, ui::dim(" · " + ui::fit(sup.detail, max_detail))});
+    // The detail wraps under itself: it names the reason, and a cut reason leaves the reader guessing
+    const int indent = 16 + static_cast<int>(sup.label.size()) + 3;
+    const std::vector<std::string> lines = ui::wrap_lines(sup.detail, std::max(30, cols_ - 2 - indent));
+    Elements rows = {hbox(
+        {ui::plain(ui::pad("Support", 16)), badge, ui::dim(" · " + (lines.empty() ? std::string() : lines.front()))})};
+    for (size_t i = 1; i < lines.size(); i++)
+        rows.push_back(ui::dim(std::string(static_cast<size_t>(indent), ' ') + lines[i]));
+    return vbox(std::move(rows));
 }
 
 Elements Wizard::preflight_rows() const {

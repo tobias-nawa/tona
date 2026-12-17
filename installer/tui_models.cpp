@@ -325,9 +325,9 @@ Estimate Wizard::model_estimate(const std::string& id) const {
     return st_.module ? st_.module->estimate(st_.h, s(), id) : Estimate{};
 }
 
-Element Wizard::details_body() const {
+Elements Wizard::details_rows() const {
     const offer::ModelCard* c = offer::model_card(list_.cursor_id);
-    if (!c) return ui::plain("");
+    if (!c) return {};
     Elements l = {ui::title(std::format("{} · {}", c->name, size_text(static_cast<double>(model_bytes(c->id)))))};
     l.push_back(ui::blank());
     for (const std::string& line : speed_detail_lines(model_estimate(c->id)))
@@ -335,7 +335,19 @@ Element Wizard::details_body() const {
     l.push_back(ui::blank());
     for (const std::string& line : detail_lines(*c))
         for (Element& w : ui::wrap(line)) l.push_back(std::move(w));
-    return vbox(l);
+    return l;
+}
+
+// The rows that do not fit under the title and above the footer scroll; the page never ends in a cut line
+int Wizard::details_overflow() const {
+    return std::max(0, static_cast<int>(details_rows().size()) - std::max(1, rows_ - 4));
+}
+
+Element Wizard::details_body() const {
+    Elements l = details_rows();
+    const int top = std::min(details_top_, details_overflow());
+    l.erase(l.begin(), l.begin() + top);
+    return vbox(std::move(l));
 }
 
 }  // namespace tona::install

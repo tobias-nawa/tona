@@ -44,6 +44,9 @@ std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hi
 // The agent programs (claude, opencode, junie, pi) found on PATH
 std::vector<std::string> installed_agents();
 
+// The last `rows` rows of the log, each entry wrapped to `width` (cut nowhere, a long line takes more rows)
+std::vector<std::string> log_tail(const std::deque<std::string>& log, int width, int rows);
+
 // What the screen shows besides the 2 main pages
 enum class View { Pages, Options, Details, Advanced, Help, NoGpu, NoSpace, Policy, Failed };
 
@@ -98,6 +101,15 @@ public:
     void set_size(int cols, int rows) { cols_ = cols, rows_ = rows; }
     // Where the user is: the page, and the overlay or state on it (the tests name every one)
     Page page() const { return page_; }
+    // Rows the page of the moment needs at the width of the terminal; more than it has (rows - 4) means the bottom is
+    // cut
+    int body_rows() {
+        sync_view();
+        ftxui::Element e = body();
+        ftxui::Screen s = ftxui::Screen::Create(ftxui::Dimension::Fixed(cols_), ftxui::Dimension::Fit(e));
+        ftxui::Render(s, e);
+        return s.dimy();
+    }
     View view() const { return view_; }
     void set_interactive(bool on) { interactive_ = on; }
     ftxui::Screen screen_image() { return ui::render_screen(frame(body(), keys_element()), cols_, rows_); }
@@ -118,6 +130,8 @@ private:
     ftxui::Element body();
     ftxui::Element keys_element();
     int page_keys() const;
+    int policy_keys() const;
+    int details_top_ = 0;  // rows of the details page scrolled off the top
 
     // Step 1 and hardware pages (tui_pages.cpp)
     ftxui::Element machine_body();
@@ -127,6 +141,8 @@ private:
     ftxui::Elements preflight_rows() const;
     ftxui::Element tasks_body();
     ftxui::Elements plan_rows() const;
+    ftxui::Elements details_rows() const;
+    int details_overflow() const;
     ftxui::Element details_body() const;
     // speed of a model on this machine under the current settings; hi == 0 without a backend module
     Estimate model_estimate(const std::string& id) const;
@@ -241,6 +257,7 @@ private:
         std::vector<PolicyText> live;  // what the publishers serve now: what the acceptance records
         std::vector<bool> drift;       // the live text differs from the reviewed one: not shown, a review matter
         PolicyLoad state = PolicyLoad::Idle;
+        int fetches = 0;  // how often the terms were asked for: a retry that fails again shows its count
     };
 
     // Largest members first: no padding holes (clang-analyzer-optin.performance.Padding)

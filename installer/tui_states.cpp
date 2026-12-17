@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <sstream>
 
 #include "core/context_plan.h"
 #include "core/describe.h"
@@ -46,7 +47,8 @@ Element Wizard::review_body() {
 bool Wizard::key_review_installing(const Event& e) {
     if (finishing()) return key_finish(e);
     if (e == Event::Character('l')) show_log_ = !show_log_;
-    if (!finished_ || result_ != 0) return true;
+    if (!finished_) return true;
+    if (result_ != 0) return e == Event::Return ? (leave(), true) : true;  // stopped: the next run goes on
     if (e == Event::Return) leave();
     if (e == Event::Character('k')) show_api_key_ = !show_api_key_;
     return true;
@@ -93,13 +95,17 @@ Element Wizard::help_body() {
 }
 
 Element Wizard::no_gpu_body() {
-    Elements l = {ui::title("Your machine"), support_row()};
-    for (Element& r : machine_rows()) l.push_back(std::move(r));
-    l.push_back(ui::bad("Tona has no backend for this graphics card yet."));
+    Elements l;
     if (report_) {
+        // the report alone: it is long, and the rows of the machine above it are in it
         l.push_back(ui::title("Report for developers"));
-        for (Element& w : ui::wrap(hardware_text(st_.h, nullptr))) l.push_back(std::move(w));
+        std::stringstream text(hardware_text(st_.h, nullptr));
+        for (std::string row; std::getline(text, row);)
+            for (const std::string& w : ui::wrap_lines(row, std::max(60, cols_ - 2))) l.push_back(ui::dim(w));
     } else {
+        l = {ui::title("Your machine"), support_row()};
+        for (Element& r : machine_rows()) l.push_back(std::move(r));
+        l.push_back(ui::bad("Tona has no backend for this graphics card yet."));
         for (Element& r : preflight_rows()) l.push_back(std::move(r));
     }
     l.push_back(ui::blank());
@@ -182,21 +188,25 @@ bool Wizard::key_no_space(const Event& e) {
     return true;
 }
 
+// The failed step of the plan and what it said; nothing else of the run: the page must leave room for its choices
 Element Wizard::failed_body() {
-    std::string why;
-    {
+    Elements l = {ui::title("Here we go"), ui::bad("Download failed")};
+    if (show_log_) {
         std::lock_guard lk(log_mu_);
-        for (auto it = log_.rbegin(); it != log_.rend() && why.empty(); ++it)
-            if (it->starts_with("Failed:") || it->contains("interrupted")) why = *it;
+        const int rows = std::max(4, rows_ - 4 - 9);  // title, message, hint, blank, title, two choices, hint
+        for (const std::string& row : log_tail(log_, std::max(ui::kWidth - 1, cols_ - 1), rows))
+            l.push_back(ui::dim(row));
+    } else {
+        std::lock_guard lk(log_mu_);
+        for (size_t i = 0; i < plan_.size(); i++)
+            if (state_[i] == StepState::Failed)
+                for (Element& r : step_row(i)) l.push_back(std::move(r));
+        if (step_out_.empty() && !log_.empty())
+            for (const std::string& w : ui::wrap_lines(log_.back(), std::max(60, cols_ - 4))) l.push_back(ui::bad(w));
     }
-    Elements l = {ui::title("Here we go"),
-                  ui::bad("Download failed"),
-                  ui::plain(ui::fit(why.empty() ? std::string("The connection broke.") : why, 78)),
-                  ui::dim(ui::fit("What is there stays and is verified.", 79)),
-                  ui::blank(),
-                  step_rows(),
-                  ui::blank(),
-                  ui::title("What you can do")};
+    l.push_back(ui::dim("What is there stays and is verified."));
+    l.push_back(ui::blank());
+    l.push_back(ui::title("What you can do"));
     const char* const en[] = {"Resume", "Quit; the next tona setup goes on"};
     for (int i = 0; i < 2; i++) l.push_back(ui::highlight(ui::plain(ui::cursor(i == cursor_) + en[i]), i == cursor_));
     l.push_back(ui::dim("Same from a shell: tona setup --models <name> --yes"));
@@ -206,10 +216,11 @@ Element Wizard::failed_body() {
 bool Wizard::key_failed(const Event& e) {
     if (ui::is_down(e) && cursor_ < 1) return ++cursor_, true;
     if (ui::is_up(e) && cursor_ > 0) return --cursor_, true;
+    if (e == Event::Character('l')) return show_log_ = !show_log_, true;
     if (e == Event::Return) {
         if (cursor_ == 1) return leave(), true;
         if (worker_.joinable()) worker_.join();
-        fetch_failed_ = false, view_ = View::Pages;
+        fetch_failed_ = false, show_log_ = false, view_ = View::Pages;
         return start_install(), true;
     }
     return true;
