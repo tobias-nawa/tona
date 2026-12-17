@@ -25,6 +25,7 @@
 #include "core/desktop/launcher.h"
 #include "core/flow.h"
 #include "core/module.h"
+#include "core/release/release_base.h"
 #include "core/shell_path.h"
 #include "core/sys.h"
 #include "core/win/owner_only.h"
@@ -113,7 +114,7 @@ std::optional<update::UpdateEnv> default_update_env(const Hardware& h, const Set
     env.layout.root = t.root;
     env.platform = release_platform(h, s);
     env.keys = update::release_keys();
-    const auto base = update::resolve_base(error);
+    const auto base = setup_release_base(own_version(), error);
     if (!base) return std::nullopt;
     env.base = *base;
     env.fetch.allow_http_loopback = base->allow_http_loopback;
@@ -128,6 +129,8 @@ int install_signed_release(const Hardware& h, const Settings& s, const ReleaseSo
     const update::CheckOutcome check = update::check_for_update(*env);
     if (check.kind == update::CheckOutcome::Kind::Failed) return out("Nothing installed: " + check.error), 1;
     const update::Manifest& m = check.release.manifest;
+    if (const std::string wrong = pinned_mismatch(env->base, m.version); !wrong.empty())
+        return out("Nothing installed: " + wrong), 1;
     out(std::format("release {} (sequence {}), {} MB, signature and manifest verified", m.version, m.seq,
                     m.total_bytes() / 1000000));
     update::InstallHooks hooks;
@@ -442,6 +445,7 @@ std::string windows_release_platform(const Hardware& h, const Settings& s) {
 
 Step release_step(const Hardware& h, const Settings& s, const Target& t, const ReleaseSources& src) {
     const update::Layout layout{t.root};
+    if (!src.update && is_developer_install(own_version(), layout)) return developer_install_step(t);
     const std::string want = src.update ? src.update->platform : release_platform(h, s);
     const update::StateResult cur_st = update::load_state(layout);
     const bool done = fs::exists(layout.current()) && cur_st.ok && cur_st.state.platform == want;
