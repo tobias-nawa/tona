@@ -106,22 +106,59 @@ def test_record_without_signature_file_is_refused(keys) -> None:
     assert "not found" in r.stderr
 
 
-def test_verify_build_record_mode_writes_the_rebuilt_sums(proof_env) -> None:
-    bindir = Path(proof_env["env"]["PATH"].split(":")[0])
+# Stands in for podman: finds the host directory mounted at /work and writes what FAKE_BUILD_MODE asks for
+FAKE_PODMAN = """#!/bin/sh
+for arg in "$@"; do case $arg in *:/work) build=${arg%:/work} ;; esac; done
+mkdir -p "$build/local"
+case $FAKE_BUILD_MODE in
+ok) cp "$FAKE_LOCAL_SUMS" "$build/local/SHA256SUMS" ;;
+symlink) ln -s "$FAKE_SECRET" "$build/local/SHA256SUMS" ;;
+dirlink) rm -rf "$build/local"; mkdir -p "$build/elsewhere"; cp "$FAKE_SECRET" "$build/elsewhere/SHA256SUMS";
+    ln -s "$build/elsewhere" "$build/local" ;;
+malformed) cp "$FAKE_SECRET" "$build/local/SHA256SUMS" ;;
+esac
+"""
+
+
+def record_run(p: dict, mode: str, *extra: str) -> tuple[subprocess.CompletedProcess, Path]:
+    bindir = Path(p["env"]["PATH"].split(":")[0])
     (bindir / "minisign").write_text(FAKE_MINISIGN)
-    key = proof_env["tmp"] / "rb1.key"
-    key.write_text("secret")
-    rec = proof_env["tmp"] / "out.rebuild"
-    script = str(proof_env["repo"] / "scripts/release-verify-build.sh")
-    cmd = ["bash", script, TAG, "--host", "--work", str(proof_env["tmp"] / "w"), "--record", str(rec)]
-    r = run([*cmd, "--record-key", str(key)], proof_env["env"], cwd=proof_env["repo"])
+    (bindir / "podman").write_text(FAKE_PODMAN)
+    (bindir / "podman").chmod(0o755)
+    key = p["tmp"] / "rb1.key"
+    key.write_text("untrusted comment: minisign secret key\nRWRTY0Iy-SECRET\n")
+    rec = p["tmp"] / "out.rebuild"
+    env = {**p["env"], "FAKE_BUILD_MODE": mode, "FAKE_SECRET": str(key)}
+    # The trusted checkout's script, the tag's checkout as --src: as release-rebuilder.sh runs it
+    script = str(ROOT / "scripts/release-verify-build.sh")
+    cmd = ["bash", script, TAG, "--src", str(p["repo"]), "--work", str(p["tmp"] / "w"), "--record", str(rec)]
+    return run([*cmd, "--record-key", str(key), *extra], env, cwd=p["tmp"]), rec
+
+
+def test_verify_build_record_mode_writes_the_rebuilt_sums(proof_env) -> None:
+    r, rec = record_run(proof_env, "ok")
     assert r.returncode == 0, r.stderr
     assert rec.read_text() == f"tona-rebuild 1\ntag={TAG}\ncommit={proof_env['commit']}\n{SUMS}"
     assert Path(f"{rec}.minisig").is_file()
     assert not proof_env["proofs"].exists() or not any(proof_env["proofs"].iterdir())
-    r = run(cmd, proof_env["env"], cwd=proof_env["repo"])
+
+
+@pytest.mark.parametrize("mode", ["symlink", "dirlink", "malformed"])
+def test_verify_build_record_mode_never_copies_a_host_file(proof_env, mode: str) -> None:
+    r, rec = record_run(proof_env, mode)
     assert r.returncode != 0
-    assert "--record needs --record-key" in r.stderr
+    assert "do not trust this build" in r.stderr
+    assert not rec.exists()
+    assert "SECRET" not in r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("extra", [["--host"], []])
+def test_verify_build_record_options_are_checked(proof_env, extra: list) -> None:
+    script = str(ROOT / "scripts/release-verify-build.sh")
+    cmd = ["bash", script, TAG, "--src", str(proof_env["repo"]), "--record", str(proof_env["tmp"] / "rec"), *extra]
+    r = run(cmd, proof_env["env"], cwd=proof_env["tmp"])
+    assert r.returncode != 0
+    assert "--record needs --record-key and the container" in r.stderr
 
 
 def sign_with_record(p: dict, signer: str) -> subprocess.CompletedProcess:

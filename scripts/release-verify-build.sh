@@ -8,7 +8,7 @@
 # On success it writes the proof file (tag, commit, SHA-256 of the draft's SHA256SUMS) that release-sign.sh checks; on a
 # difference it removes a stale proof of this tag.
 #
-#   scripts/release-verify-build.sh vX.Y.Z [--work DIR] [--local DIR] [--host] [--record FILE --record-key KEY]
+#   scripts/release-verify-build.sh vX.Y.Z [--work DIR] [--local DIR] [--host] [--src DIR] [--record FILE --record-key KEY]
 #
 # By default, rebuilds inside the same pinned Ubuntu 24.04 container as .github/workflows/release.yml (via podman or
 # docker) so the compiler and glibc match CI bit-for-bit on any Linux host. Pass --host (or --local for tests) to run
@@ -16,6 +16,8 @@
 # --work   directory for the draft download and the local build (default: a new one in /var/tmp, not /tmp = RAM)
 # --local  skip the download: compare with the release-build.sh output in DIR (for tests; implies --host)
 # --host   run release-build.sh directly on the host instead of the pinned Ubuntu 24.04 container
+# --src    the checkout to rebuild (default: the one this script is in). Its code runs only inside the container, so a
+#          rebuilder runs this script from a trusted checkout and passes the tag's checkout here.
 # --record independent rebuilder (docs/maintain/release.md#independent-rebuilder): no draft, no GitHub login; write the
 #          rebuilt SHA256SUMS with tag and commit to FILE and sign it with the minisign key KEY (FILE.minisig).
 #          release-sign.sh --rebuild-record accepts it in place of a local proof when KEY's public key is in
@@ -29,7 +31,7 @@ source "$here/release-common.sh"
 # Must match the `container:` image of job `build` in .github/workflows/release.yml.
 RELEASE_CONTAINER="docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391"
 
-[ $# -ge 1 ] || die "usage: release-verify-build.sh vX.Y.Z [--work DIR] [--local DIR] [--host] [--record FILE --record-key KEY]"
+[ $# -ge 1 ] || die "usage: release-verify-build.sh vX.Y.Z [--work DIR] [--local DIR] [--host] [--src DIR] [--record FILE --record-key KEY]"
 tag=$1
 shift
 check_tag "$tag"
@@ -39,13 +41,15 @@ while [ $# -gt 0 ]; do
     --work) work=${2:?}; shift 2 ;;
     --local) reference=${2:?}; use_host=1; shift 2 ;;
     --host) use_host=1; shift ;;
+    --src) repo=$(cd "${2:?}" && pwd); shift 2 ;;
     --record) record=${2:?}; shift 2 ;;
     --record-key) record_key=${2:?}; shift 2 ;;
     *) die "unknown option $1" ;;
     esac
 done
 need git sha256sum diff
-[ -z "$record" ] || { [ -n "$record_key" ] && [ -z "$reference" ]; } || die "--record needs --record-key and no --local"
+[ -z "$record" ] || { [ -n "$record_key" ] && [ "$use_host" -eq 0 ]; } || die "--record needs --record-key and the container"
+[ "$repo" = "$(dirname "$here")" ] || [ "$use_host" -eq 0 ] || die "--src needs the container (no --host, no --local)"
 [ -z "$record_key" ] || [ -n "$record" ] || die "--record-key needs --record"
 if [ -n "$record" ]; then
     need minisign
@@ -61,7 +65,9 @@ tag_commit=$(git -C "$repo" rev-parse -q --verify "refs/tags/$tag^{commit}") || 
 [ "$head_commit" = "$tag_commit" ] || die "HEAD is $head_commit, the tag is $tag_commit: git checkout $tag first"
 
 work=${work:-$(mktemp -d /var/tmp/tona-release-verify.XXXXXX)}
-mkdir -p "$work"
+# The container writes only to $build; the draft, the log and the checked hashes stay outside it
+build=$work/build
+mkdir -p "$build"
 if [ -z "$reference" ] && [ -z "$record" ]; then
     reference=$work/draft
     echo "== Download the draft $tag from $TONA_RELEASE_REPO"
@@ -70,7 +76,7 @@ fi
 
 if [ "$use_host" -eq 1 ]; then
     echo "== Local build (host)"
-    TONA_JOBS=${TONA_JOBS:-4} "$here/release-build.sh" "$work/local" --version "${tag#v}" --work "$work/scratch" >"$work/build.log" ||
+    TONA_JOBS=${TONA_JOBS:-4} "$here/release-build.sh" "$build/local" --version "${tag#v}" --work "$build/scratch" >"$work/build.log" ||
         { tail -20 "$work/build.log" >&2; die "local build failed, log: $work/build.log"; }
 else
     runtime=""
@@ -89,7 +95,7 @@ else
     # shellcheck disable=SC2016  # TAG_VERSION expands inside the container
     "$runtime" run --rm "${runtime_opts[@]}" \
         -v "$repo:/src:ro" \
-        -v "$work:/work" \
+        -v "$build:/work" \
         -v "$work/rocm-10.1:/src/work/rocm-10.1" \
         -e DEBIAN_FRONTEND=noninteractive \
         -e "TONA_JOBS=${TONA_JOBS:-4}" \
@@ -112,9 +118,37 @@ else
         { tail -20 "$work/build.log" >&2; die "container build failed, log: $work/build.log"; }
 fi
 
+# The build wrote SHA256SUMS into $build, which the container could write: read it only as a small regular file that is
+# no symbolic link and lies in no linked directory, with nothing but hash and asset name per line. Otherwise a build
+# could point it at a host file (such as --record-key) and have it copied into the record or the output.
+sums=$work/sums.checked
+python3 -I - "$build" >"$sums" <<'PY' || die "the build's SHA256SUMS is not plain hashes and asset names: do not trust this build"
+import os
+import re
+import stat
+import sys
+
+build = os.path.realpath(sys.argv[1])
+path = os.path.join(build, "local", "SHA256SUMS")
+if os.path.realpath(path) != path:
+    sys.exit("SHA256SUMS is or lies behind a symbolic link")
+fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+info = os.fstat(fd)
+if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
+    sys.exit("SHA256SUMS is not a regular file of at most 64 KiB")
+try:
+    lines = os.read(fd, 65536).decode("ascii").splitlines()
+except UnicodeDecodeError:
+    sys.exit("SHA256SUMS is not ASCII")
+line_re = re.compile(r"[0-9a-f]{64}  [A-Za-z0-9._+-]+")
+if not lines or not all(line_re.fullmatch(line) for line in lines):
+    sys.exit("SHA256SUMS has a line that is not '<sha256>  <asset>'")
+print("\n".join(lines))
+PY
+
 if [ -n "$record" ]; then
     echo "== Signed rebuild record"
-    { printf 'tona-rebuild 1\ntag=%s\ncommit=%s\n' "$tag" "$tag_commit"; cat "$work/local/SHA256SUMS"; } >"$record"
+    { printf 'tona-rebuild 1\ntag=%s\ncommit=%s\n' "$tag" "$tag_commit"; cat "$sums"; } >"$record"
     rm -f "$record.minisig"
     minisign -S -s "$record_key" -m "$record" -x "$record.minisig" -t "tona-rebuild tag=$tag commit=$tag_commit" >/dev/null
     echo "record written: $record (and $record.minisig)"
@@ -126,10 +160,10 @@ echo "== Compare SHA256SUMS"
 # The draft also holds linux-x86_64-cuda, macOS, and Windows assets, built on runners whose OS packages are not pinned
 # by container digest: those are verified via GitHub build attestation in release-sign.sh. Everything this build
 # produces must match the draft exactly.
-missing=$(sort "$work/local/SHA256SUMS" | comm -23 - <(sort "$reference/SHA256SUMS")) || true
+missing=$(sort "$sums" | comm -23 - <(sort "$reference/SHA256SUMS")) || true
 if [ -z "$missing" ]; then
-    echo "identical: all $(wc -l <"$work/local/SHA256SUMS") assets built here match the draft"
-    other=$(comm -13 <(awk '{print $2}' "$work/local/SHA256SUMS" | sort) <(awk '{print $2}' "$reference/SHA256SUMS" | sort))
+    echo "identical: all $(wc -l <"$sums") assets built here match the draft"
+    other=$(comm -13 <(awk '{print $2}' "$sums" | sort) <(awk '{print $2}' "$reference/SHA256SUMS" | sort))
     [ -z "$other" ] || printf 'not rebuilt here (linux-x86_64-cuda, macOS, Windows, or merged metadata; attestation only):\n%s\n' "$other"
 else
     printf '%s\n' "$missing" >&2

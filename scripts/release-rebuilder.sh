@@ -11,8 +11,8 @@
 # --clone  a clone of the public repository that this script owns (it checks out tags and cleans it)
 # --out    directory for the records
 # --key    minisign secret key of this rebuilder, created with minisign -G -W (no password, readable only by this user)
-# --work   build directory, kept between runs for the hash-pinned toolchain (default /var/tmp/tona-rebuilder, about
-#          20 GB); never inside OUT, which is served
+# --work   build directory, emptied before each tag (default /var/tmp/tona-rebuilder, about 20 GB); never inside OUT,
+#          which is served
 # --newest how many of the newest tags to look at (default 3)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -47,13 +47,13 @@ for tag in $tags; do
     [ -f "$out/$tag.rebuild" ] && continue
     echo "== $tag"
     git -C "$clone" checkout -q --force --detach "refs/tags/$tag"
-    # Keep the hash-pinned toolchain in work/rocm-10.1, drop everything else from earlier builds
-    git -C "$clone" clean -q -ffdx -e /work/rocm-10.1/
+    git -C "$clone" clean -q -ffdx
     partial=$out/.partial/$tag.rebuild
     rm -f "$partial" "$partial.minisig"
-    # The previous build's output goes; the toolchain in $work/rocm-10.1 stays
-    rm -rf "$work/local" "$work/scratch"
-    if "$clone/scripts/release-verify-build.sh" "$tag" --work "$work" --record "$partial" --record-key "$key"; then
+    # A fresh directory per tag: the container could write to the last one, including the toolchain it mounts
+    rm -rf "$work"
+    # The verify script of this trusted checkout runs on the host; the tag's own code runs only inside the container
+    if "$here/release-verify-build.sh" "$tag" --src "$clone" --work "$work" --record "$partial" --record-key "$key"; then
         mv "$partial.minisig" "$out/$tag.rebuild.minisig"
         mv "$partial" "$out/$tag.rebuild"
     else

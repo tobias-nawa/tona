@@ -324,7 +324,8 @@ Ubuntu mirrors), 4 cores, 16 GB RAM, 30 GB free in `/var/tmp`, `git`, `podman`, 
 3. Two clones of this repository: `<tools>` stays on `main` (update it by hand after reading the changes to
    `scripts/release-*`), `<builds>` belongs to the script, which checks out each tag there.
 4. Cron, every 15 minutes: `<tools>/scripts/release-rebuilder.sh --clone <builds> --out <records> --key rebuilder.key`.
-   The tag's own `release-verify-build.sh` builds it, so tags from before the record mode fail and are skipped.
+   The scripts of `<tools>` run on the host and hold the key; the tag's code runs only inside the build container,
+   which sees only its build directory. The SHA256SUMS it writes is read only as plain hashes and asset names.
 5. Make `<records>` reachable from where you sign: HTTPS, a VPN to the home network, or a copy. The records are
    signed and hold only hashes, so any channel works. To sign: put `<tag>.rebuild` and `<tag>.rebuild.minisig` next to
    each other and pass the first to `--rebuild-record`.
