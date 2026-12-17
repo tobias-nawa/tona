@@ -124,10 +124,34 @@ inline Findings check_same_words(const Frame& with_color, const Frame& bare) {
     return {};
 }
 
+// The text of the frame without the words of a path: a folder on disk is named by its id, and that is a real path to
+// show. A path that wraps goes on in the first word of the next row.
+inline std::string without_paths(const Frame& f) {
+    std::string out;
+    bool carry = false;
+    for (const std::string& row : plain_lines(f)) {
+        std::string kept;
+        size_t i = 0;
+        bool first = true, last_in_path = false;
+        while (i < row.size()) {
+            const size_t end = std::min(row.find(' ', i), row.size());
+            const std::string word = row.substr(i, end - i);
+            const bool path = word.contains('/') || word.contains('\\') || (first && carry);
+            if (!path) kept += word + " ";
+            last_in_path = path && end == row.size();
+            first = word.empty() ? first : false;
+            i = end + 1;
+        }
+        carry = last_in_path;
+        out += kept + "\n";
+    }
+    return out;
+}
+
 // A model name from the offer data must not appear as an internal id or a file name
 inline Findings check_no_internal_ids(const Frame& f, const std::vector<std::string>& ids) {
     Findings out;
-    const std::string text = plain_text(f);
+    const std::string text = without_paths(f);
     for (const std::string& id : ids)
         if (!id.empty() && text.contains(id)) out.push_back(f.name + ": internal id \"" + id + "\"");
     if (text.contains(".gguf")) out.push_back(f.name + ": a model file name (.gguf)");
