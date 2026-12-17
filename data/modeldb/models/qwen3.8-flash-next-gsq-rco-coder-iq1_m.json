@@ -1,7 +1,7 @@
 {
   "id": "qwen3.8-flash-next-gsq-rco-coder-iq1_m",
   "name": "Qwen3.8-Flash-Next GSQ-RCO Coder IQ1_M (ISTA-DASLab), the Tona Coder",
-  "vendor": "ISTA-DASLab (compression of a Qwen model)",
+  "vendor": "Qwen, compressed by ISTA-DASLab",
   "release_date": "2026-09-26",
   "lineage": {
     "base_model": "Qwen/Qwen3.8-Flash-Next",

@@ -32,9 +32,15 @@ under `research/`, the code of the engine, and measured speeds.
 
 ### Changed
 
+- Setup recommends the best model for each language you choose (fewest test errors, weighed with speed and room on your PC) and shows one table per task with the Tona test result of every language. The `C / C++` coding choice is gone until a test exists.
 - Setup, the app and `tona` show each model's real name with family and version (for example Qwen3.8 Flash Next Coder
   instead of Coder); the old short names still work in commands.
 - The setup model list shows the same short reason format for every row.
+
+### Fixed
+
+- `tona setup` installs the release it was built from. It no longer stops with "HTTP 404" while only release candidates
+  exist. A failed download names the address, and the log (`l`) wraps long lines instead of cutting them.
 
 ## [1.0.0-rc.3] - 2026-12-17
 

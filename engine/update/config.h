@@ -16,8 +16,14 @@ inline constexpr std::string_view kReleaseRepo = "tobias-nawa/tona";
 struct UpdateBase {
     std::string url;                   // "<base>/latest/download/manifest.json" and "<base>/download/v<ver>/<asset>"
     bool allow_http_loopback = false;  // test servers on 127.0.0.1 only
+    // Set by `tona setup`: the manifest of this release ("<base>/download/v<ver>/manifest.json"). GitHub's "latest"
+    // skips prereleases, so it cannot name a release candidate. Empty (the updater): the latest stable release.
+    std::string pinned_version;
 
-    std::string manifest_url() const { return url + "/latest/download/manifest.json"; }
+    std::string manifest_url() const {
+        return pinned_version.empty() ? url + "/latest/download/manifest.json"
+                                      : asset_url(pinned_version, "manifest.json");
+    }
     std::string signature_url() const { return manifest_url() + ".minisig"; }
     std::string asset_url(const std::string& version, const std::string& asset) const {
         return url + "/download/v" + version + "/" + asset;

@@ -38,14 +38,15 @@ CheckOutcome check_for_update(const UpdateEnv& env) {
     }
     std::string sig, manifest;
     // Signature first: it is tiny and decides whether the larger manifest is worth reading at all
-    const FetchResult sig_r = fetch_text(env.fetch, {env.base.signature_url(), kMaxSignatureBytes, 0, 30}, sig);
+    const std::string sig_url = env.base.signature_url(), manifest_url = env.base.manifest_url();
+    const FetchResult sig_r = fetch_text(env.fetch, {sig_url, kMaxSignatureBytes, 0, 30}, sig);
     if (!sig_r.ok) {
-        out.error = "signature download failed: " + sig_r.error;
+        out.error = "signature download failed (" + sig_url + "): " + sig_r.error;
         return out;
     }
-    const FetchResult man_r = fetch_text(env.fetch, {env.base.manifest_url(), kMaxManifestBytes, 0, 60}, manifest);
+    const FetchResult man_r = fetch_text(env.fetch, {manifest_url, kMaxManifestBytes, 0, 60}, manifest);
     if (!man_r.ok) {
-        out.error = "manifest download failed: " + man_r.error;
+        out.error = "manifest download failed (" + manifest_url + "): " + man_r.error;
         return out;
     }
     VerifyOutcome v = verify_release(env, std::move(manifest), std::move(sig), st.state.seq);

@@ -96,141 +96,6 @@ void test_coding_chips() {
     EXPECT(sel.languages.empty() && in::coding_chip_on(sel, none_idx));
 }
 
-void test_real_catalog_mapping() {
-    const in::HwBudget pc64 = in::budget_for_class("pc-16gb-vram-64gb-ram");
-    const in::HwBudget pc16{12.0, 16.0, false, true};
-
-    // None -> knowledge-only (1 pre-selected model)
-    in::Selection know_only;
-    know_only.tasks = {"knowledge"};
-    know_only.knowledge_languages = {"en"};
-    const auto r_know = in::recommend_for_setup(know_only, pc64);
-    EXPECT(r_know.size() == 1 && has_rec(r_know, "ornith-1.5-35b-a3b", true));
-
-    // Compact 16 GB PC -> knowledge-only picks compact fitting model (never OOM)
-    const auto r_know_small = in::recommend_for_setup(know_only, pc16);
-    EXPECT(!r_know_small.empty() && has_rec(r_know_small, "ministral-3-14b", true));
-
-    // DE + EN + FR + ES + IT on 64 GB PC: Ornith covers all cleanly within the 3 pp statistical tie band;
-    // in More models on 16 GB VRAM, Inkling Mini (88.0% across 5 langs, 0.0 contention) ranks first ahead of Qwen4.
-    know_only.knowledge_languages = {"en", "de", "fr", "es", "it"};
-    const auto r_eu = in::recommend_for_setup(know_only, pc64);
-    EXPECT(r_eu.size() == 1 && has_rec(r_eu, "ornith-1.5-35b-a3b", true));
-    const auto more_eu = in::rank_more_models(know_only, pc64, {"ornith-1.5-35b-a3b"});
-    EXPECT(!more_eu.empty() && more_eu.front()->id == "inkling-2-mini-iq3_s");
-    EXPECT(more_eu.back()->id == "coder-iq1_m");  // coding-only model ranks after knowledge-matching models
-
-    // Compact 16 GB PC: fitting models precede TooLarge models, and TooLarge models sort ascending by size
-    const auto more_small = in::rank_more_models(know_only, pc16, {"ministral-3-14b"});
-    EXPECT(!more_small.empty() && more_small.front()->id == "inkling-2-mini-iq3_s");
-    bool saw_too_large = false;
-    uint64_t prev_large_sz = 0;
-    for (const auto* c : more_small) {
-        const bool too_large = in::model_fit(*c, pc16) == in::list::Fit::TooLarge;
-        EXPECT(!saw_too_large || too_large);
-        if (too_large) EXPECT(c->size_bytes >= prev_large_sz), prev_large_sz = c->size_bytes, saw_too_large = true;
-    }
-    EXPECT(saw_too_large);
-
-    // Global "+ More" language (Polski / Japanese): avoids narrow DE/EN-only regional models, picks broad multilingual
-    // (on compact 12 GB / 16 GB PC, Inkling Mini 88.0% 5-lang beats Ministral 3 83.5% by +4.5 pp > 3 pp band)
-    know_only.knowledge_languages = {"en", "pl"};
-    const auto r_pl = in::recommend_for_setup(know_only, pc64);
-    EXPECT(r_pl.size() == 1 && has_rec(r_pl, "ornith-1.5-35b-a3b", true));
-    const auto r_pl_small = in::recommend_for_setup(know_only, pc16);
-    EXPECT(r_pl_small.size() == 1 && has_rec(r_pl_small, "inkling-2-mini-iq3_s", true));
-
-    // Rust + Go -> single coder covers both cleanly
-    in::Selection rust_go;
-    rust_go.tasks = {"coding", "knowledge"};
-    rust_go.knowledge_languages = {"en"};
-    rust_go.languages = {"rust", "go"};
-    const auto r_rg = in::recommend_for_setup(rust_go, pc64);
-    EXPECT(has_rec(r_rg, "inkling-2-mini-iq3_s", true) && has_rec(r_rg, "ornith-1.5-35b-a3b", true));
-
-    // Python + C# on 64 GB PC: Inkling Mini covers both within 1 task on C#, Coder shown optional [ ] for C# 10/10
-    in::Selection py_cs = rust_go;
-    py_cs.languages = {"python", "csharp"};
-    const auto r_pycs = in::recommend_for_setup(py_cs, pc64);
-    EXPECT(has_rec(r_pycs, "inkling-2-mini-iq3_s", true) && has_rec(r_pycs, "coder-iq1_m", false));
-
-    // C# only on 64 GB PC: Coder wins outright (10/10 vs 9/10); on 16 GB PC Coder is too large -> Inkling Mini
-    in::Selection cs_only = rust_go;
-    cs_only.languages = {"csharp"};
-    EXPECT(has_rec(in::recommend_for_setup(cs_only, pc64), "coder-iq1_m", true));
-    EXPECT(has_rec(in::recommend_for_setup(cs_only, pc16), "inkling-2-mini-iq3_s", true));
-}
-
-void test_diverging_coding_winners() {
-    using tona::offer::Basis;
-    using tona::offer::Level;
-    const in::HwBudget pc64 = in::budget_for_class("pc-16gb-vram-64gb-ram");
-    const std::vector<tona::offer::ModelCard> cards = {
-        make_card({.id = "alpha-coder",
-                   .name = "Alpha",
-                   .tasks = {"coding"},
-                   .langs = {{"python", Level::Strong, Basis::Measured, "18 of 18 exercises", ""},
-                             {"rust", Level::Weak, Basis::Measured, "1 of 10 exercises", ""}},
-                   .strengths = {{"Python specialist", Basis::Measured, "", "Python"}}}),
-        make_card({.id = "beta-coder",
-                   .name = "Beta",
-                   .tasks = {"coding"},
-                   .langs = {{"python", Level::Weak, Basis::Measured, "2 of 18 exercises", ""},
-                             {"rust", Level::Strong, Basis::Measured, "10 of 10 exercises", ""}},
-                   .strengths = {{"Rust specialist", Basis::Measured, "", "Rust"}}}),
-        make_card({.id = "gamma-all",
-                   .name = "Gamma",
-                   .tasks = {"coding"},
-                   .langs = {{"python", Level::Strong, Basis::Measured, "18 of 18 exercises", ""},
-                             {"rust", Level::Strong, Basis::Measured, "10 of 10 exercises", ""}},
-                   .strengths = {{"All languages", Basis::Measured, "", "Python, Rust"}}}),
-    };
-    in::Selection sel;
-    sel.tasks = {"coding"};
-    sel.languages = {"python", "rust"};
-
-    // When only diverging specialists exist, both are pre-selected with per-language reasons
-    const std::vector<tona::offer::ModelCard> diverging = {cards[0], cards[1]};
-    const auto r_div = in::recommend_for_setup(sel, pc64, diverging);
-    EXPECT(r_div.size() == 2);
-    EXPECT(has_rec(r_div, "alpha-coder", true) && has_rec(r_div, "beta-coder", true));
-    const auto reason_of = [](const std::vector<in::SetupRec>& recs, const std::string& id) {
-        for (const auto& r : recs)
-            if (r.model_id == id) return r.reason;
-        return std::string{};
-    };
-    EXPECT(reason_of(r_div, "alpha-coder").contains("Python") && reason_of(r_div, "beta-coder").contains("Rust"));
-
-    // When one model covers both chosen languages cleanly, only 1 coder is pre-selected
-    const auto r_single = in::recommend_for_setup(sel, pc64, cards);
-    EXPECT(r_single.size() == 1 && has_rec(r_single, "gamma-all", true));
-    EXPECT(r_single[0].reason.contains("Python") && r_single[0].reason.contains("Rust"));
-}
-
-void test_diverging_knowledge_winners() {
-    using tona::offer::Basis;
-    const in::HwBudget pc64 = in::budget_for_class("pc-16gb-vram-64gb-ram");
-    const std::vector<tona::offer::ModelCard> cards = {
-        make_card({.id = "en-expert",
-                   .name = "EnExpert",
-                   .tasks = {"knowledge"},
-                   .strengths = {{"Strong English assistant (94.0% EN)", Basis::Measured, "", "EN"}},
-                   .weaknesses = {{"Weak in FR", Basis::Measured, "", "FR"}}}),
-        make_card({.id = "fr-expert",
-                   .name = "FrExpert",
-                   .tasks = {"knowledge"},
-                   .strengths = {{"Strong French assistant (93.0% FR)", Basis::Measured, "", "FR"}},
-                   .weaknesses = {{"Weak in EN", Basis::Measured, "", "EN"}}}),
-    };
-    in::Selection sel;
-    sel.tasks = {"knowledge"};
-    sel.knowledge_languages = {"en", "fr"};
-    const auto r = in::recommend_for_setup(sel, pc64, cards);
-    EXPECT(r.size() == 2);
-    EXPECT(has_rec(r, "en-expert", true) && has_rec(r, "fr-expert", true));
-    EXPECT(r[0].reason.contains("EN") && r[1].reason.contains("FR"));
-}
-
 void test_multi_gpu_and_gfx1101() {
     // Multi-GPU: pick supported GPU with largest VRAM regardless of vendor order
     in::Hardware h;
@@ -298,150 +163,122 @@ void test_model_contention() {
     EXPECT(in::model_contention(c0, in::HwBudget{0.0, 0.0, false, false}) == 0.0);
 }
 
-std::vector<std::string> card_ids(const std::vector<const tona::offer::ModelCard*>& cards) {
-    std::vector<std::string> out;
-    out.reserve(cards.size());
-    for (const auto* c : cards) out.push_back(c->id);
-    return out;
+tona::offer::LanguageVerdict ratio(const std::string& lang, int passed, int total) {
+    return {lang, tona::offer::Level::Open, tona::offer::Basis::Measured,
+            std::to_string(passed) + " of " + std::to_string(total) + " exercises within 4 attempts", ""};
 }
 
-void test_italian_top_band_and_more_ranking() {
-    using tona::offer::Basis;
-    const std::vector<tona::offer::ModelCard> cards = {
-        make_card({.id = "mid-23g",
-                   .name = "Mid23",
-                   .size_gb = 23.0,
-                   .tasks = {"knowledge"},
-                   .strengths = {{"Strong IT (90.9% IT)", Basis::Measured, "", "IT"}},
-                   .decode_tps = 90.0}),
-        make_card({.id = "big-35g",
-                   .name = "Big35",
-                   .size_gb = 34.9,
-                   .tasks = {"knowledge"},
-                   .strengths = {{"Strong IT (89.1% IT)", Basis::Measured, "", "IT"}},
-                   .decode_tps = 95.0}),
-        make_card({.id = "compact-12g",
-                   .name = "Compact12",
-                   .size_gb = 11.9,
-                   .tasks = {"knowledge"},
-                   .strengths = {{"Strong IT (88.2% IT)", Basis::Measured, "", "IT"}},
-                   .decode_tps = 74.0}),
-        make_card({.id = "tiny-8g",
-                   .name = "Tiny8",
-                   .size_gb = 8.2,
-                   .tasks = {"knowledge"},
-                   .strengths = {{"Basic IT (75.0% IT)", Basis::Measured, "", "IT"}},
-                   .decode_tps = 34.0}),
-        make_card({.id = "coder-15g", .name = "Coder15", .size_gb = 15.0, .tasks = {"coding"}, .decode_tps = 85.0}),
-    };
+const in::RankedModel* row_of(const in::TaskTable& t, const std::string& id) {
+    for (const in::RankedModel& m : t.rows)
+        if (m.card->id == id) return &m;
+    return nullptr;
+}
+
+// Two specialists and one all-rounder: each language is won by the model with the fewest errors
+std::vector<tona::offer::ModelCard> coding_cards() {
+    return {make_card({.id = "alpha",
+                       .name = "Alpha",
+                       .tasks = {"coding"},
+                       .langs = {ratio("python", 18, 18), ratio("rust", 1, 10)}}),
+            make_card({.id = "beta",
+                       .name = "Beta",
+                       .tasks = {"coding"},
+                       .langs = {ratio("python", 2, 18), ratio("rust", 10, 10)}}),
+            make_card({.id = "gamma",
+                       .name = "Gamma",
+                       .tasks = {"coding"},
+                       .langs = {ratio("python", 12, 18), ratio("rust", 6, 10)}})};
+}
+
+void test_two_winners_for_two_languages() {
+    const in::HwBudget pc64 = in::budget_for_class("pc-16gb-vram-64gb-ram");
     in::Selection sel;
-    sel.tasks = {"knowledge"};
-    sel.knowledge_languages = {"it"};
+    sel.tasks = {"coding"};
+    sel.languages = {"python", "rust"};
+    const auto cards = coding_cards();
+    const auto recs = in::recommend_for_setup(sel, pc64, cards);
+    EXPECT(recs.size() == 2 && has_rec(recs, "alpha", true) && has_rec(recs, "beta", true));
+    EXPECT(recs[0].reason.contains("Python") && recs[1].reason.contains("Rust"));
 
-    // 16 GB PC / 64 GB RAM: compact 88.2% model wins via 0.0 contention; 90.9% runner-up tops More models
-    const in::HwBudget pc16_64 = in::budget_for_class("pc-16gb-vram-64gb-ram");
-    const auto r_pc16 = in::recommend_for_setup(sel, pc16_64, cards);
-    EXPECT(r_pc16.size() == 1 && has_rec(r_pc16, "compact-12g", true));
-    EXPECT(card_ids(in::rank_more_models(sel, pc16_64, {"compact-12g"}, cards)) ==
-           (std::vector<std::string>{"mid-23g", "big-35g", "tiny-8g", "coder-15g"}));
+    // One language: one winner; a model that wins both languages is recommended once
+    sel.languages = {"python"};
+    EXPECT(in::recommend_for_setup(sel, pc64, cards).size() == 1);
+    std::vector<tona::offer::ModelCard> allround = {cards[2], cards[1]};
+    allround[0].languages = {ratio("python", 18, 18), ratio("rust", 10, 10)};
+    sel.languages = {"python", "rust"};
+    const auto once = in::recommend_for_setup(sel, pc64, allround);
+    EXPECT(once.size() == 1 && once[0].model_id == "gamma");
+    EXPECT(once[0].reason.contains("Python") && once[0].reason.contains("Rust"));
+}
 
-    // 32 GB Mac: compact 88.2% wins; 90.9% runner-up tops More models; 34.9 GB TooLarge sits last
-    const in::HwBudget mac32 = in::budget_for_class("mac-32gb");
-    const auto r_mac32 = in::recommend_for_setup(sel, mac32, cards);
-    EXPECT(r_mac32.size() == 1 && has_rec(r_mac32, "compact-12g", true));
-    EXPECT(card_ids(in::rank_more_models(sel, mac32, {"compact-12g"}, cards)) ==
-           (std::vector<std::string>{"mid-23g", "tiny-8g", "coder-15g", "big-35g"}));
+void test_red_language_and_mark() {
+    const in::HwBudget pc64 = in::budget_for_class("pc-16gb-vram-64gb-ram");
+    const auto cards = coding_cards();
+    const in::TaskTable t = in::rank_task("coding", {"python", "rust"}, pc64, cards);
+    const in::RankedModel* alpha = row_of(t, "alpha");
+    EXPECT(alpha && alpha->recommended && alpha->tests.size() == 2);
+    // Rust 1 of 10: smoothed error 10/12 against 1/12 for the best model, far past 4x
+    EXPECT(alpha->tests[0].label == "Python" && alpha->tests[0].pct == 100 && alpha->tests[0].chosen &&
+           !alpha->tests[0].far);
+    EXPECT(alpha->tests[1].label == "Rust" && alpha->tests[1].pct == 10 && alpha->tests[1].far);
+    // A language the user did not choose is never red
+    const in::TaskTable py = in::rank_task("coding", {"python"}, pc64, cards);
+    EXPECT(!row_of(py, "alpha")->tests[1].chosen && !row_of(py, "alpha")->tests[1].far);
+    // Gamma is 12 of 18 in Python: 7/20 against 1/20, which is 7x
+    EXPECT(row_of(py, "gamma")->tests[0].far);
+}
 
-    // 32 GB RTX / 64 GB RAM and 64 GB Mac: both 23 GB and 11.9 GB have 0.0 contention -> faster 90.9% wins
-    for (const in::HwBudget& big : {in::HwBudget{32.0, 64.0, false, true}, in::budget_for_class("mac-64gb")}) {
-        const auto r = in::recommend_for_setup(sel, big, cards);
-        EXPECT(r.size() == 1 && has_rec(r, "mid-23g", true));
-        EXPECT(card_ids(in::rank_more_models(sel, big, {"mid-23g"}, cards)) ==
-               (std::vector<std::string>{"compact-12g", "big-35g", "tiny-8g", "coder-15g"}));
+void test_speed_is_weighed_but_does_not_decide_alone() {
+    const in::HwBudget pc64 = in::budget_for_class("pc-16gb-vram-64gb-ram");
+    // Slow model: 1 error in 10; fast model at 4x the speed: 2 errors in 10. Q = 3/12 / 2/12 = 0.67 against
+    // S^0.5 = 0.5 for the slow one, so the fast one wins; at 1x speed the careful one wins.
+    auto slow = make_card({.id = "slow", .tasks = {"coding"}, .langs = {ratio("go", 9, 10)}, .decode_tps = 25.0});
+    auto fast = make_card({.id = "fast", .tasks = {"coding"}, .langs = {ratio("go", 8, 10)}, .decode_tps = 100.0});
+    std::vector<tona::offer::ModelCard> cards = {slow, fast};
+    const in::TaskTable t = in::rank_task("coding", {"go"}, pc64, cards);
+    EXPECT(t.rows.front().card->id == "fast" && t.rows.front().recommended && !t.rows.back().recommended);
+    cards[1].rates[0].decode_tps = 25.0;
+    EXPECT(in::rank_task("coding", {"go"}, pc64, cards).rows.front().card->id == "slow");
+}
+
+void test_untested_language() {
+    const in::HwBudget pc64 = in::budget_for_class("pc-16gb-vram-64gb-ram");
+    const auto cards = coding_cards();
+    const in::TaskTable t = in::rank_task("coding", {"python", "cpp"}, pc64, cards);
+    EXPECT(t.untested == std::vector<std::string>{"C++"});
+    EXPECT(row_of(t, "alpha")->recommended);  // the tested language still decides
+    // Nothing tested in any chosen language: the fastest model that fits is the pick
+    const in::TaskTable none = in::rank_task("coding", {"cpp"}, pc64, cards);
+    EXPECT(none.rows.size() == 3 && none.rows.front().recommended && none.rows.front().recommended_for.empty());
+}
+
+void test_real_catalog_languages() {
+    const in::HwBudget pc64 = in::budget_for_class("pc-16gb-vram-64gb-ram");
+    in::Selection sel;
+    sel.tasks = {"coding", "knowledge"};
+    sel.languages = {"python", "csharp"};
+    sel.knowledge_languages = {"de", "en"};
+    const auto tables = in::rank_tasks(sel, pc64);
+    EXPECT(tables.size() == 3 && tables[0].task == "coding" && tables[1].task == "knowledge");
+    // Every chosen language has exactly one winner row and every recommended row names the languages it wins
+    for (const in::TaskTable& t : tables) {
+        size_t wins = 0;
+        for (const in::RankedModel& m : t.rows) wins += m.recommended_for.size();
+        EXPECT(wins == 2);
+        EXPECT(!t.rows.empty() && t.rows.front().recommended);
     }
+    EXPECT(row_of(tables[0], "inkling-2-mini-iq3_s")->tests.size() == 6);
+    // The thinking-on run of Qwen4 and Ornith: Python 12 of 18
+    EXPECT(row_of(tables[0], "qwen4-35b-a3b")->tests[0].pct == 67);
+    EXPECT(row_of(tables[0], "ornith-1.5-35b-a3b")->tests[0].pct == 67);
+    // Knowledge: German and English are measured for the knowledge models
+    EXPECT(row_of(tables[1], "ornith-1.5-35b-a3b")->tests.size() >= 2);
+    // The speaker-label model has its own row, not a place in the audio table
+    for (const in::RankedModel& m : tables[2].rows) EXPECT(m.card->id != "nemotron-3-diarization");
 }
 
-void test_specialist_margin() {
-    using tona::offer::Basis;
-    using tona::offer::Level;
-    const in::HwBudget pc32_64{32.0, 64.0, false, true};
-    in::Selection know;
-    know.tasks = {"knowledge"};
-    know.knowledge_languages = {"en", "it"};
-
-    // 1.8 pp difference: inside 3.0 pp statistical tie band -> no redundant optional specialist emitted
-    const auto gen = make_card({.id = "gen",
-                                .size_gb = 20.0,
-                                .tasks = {"knowledge"},
-                                .strengths = {{"92.0% EN, 88.2% IT", Basis::Measured, "", "EN, IT"}},
-                                .decode_tps = 90.0});
-    const auto r_noise =
-        in::recommend_for_setup(know, pc32_64,
-                                {gen, make_card({.id = "spec-noise",
-                                                 .size_gb = 20.0,
-                                                 .tasks = {"knowledge"},
-                                                 .strengths = {{"90.0% IT", Basis::Measured, "", "IT"}},
-                                                 .decode_tps = 100.0})});
-    EXPECT(r_noise.size() == 1 && has_rec(r_noise, "gen", true));
-
-    // 4.5 pp knowledge advantage (3.0 < 4.5 <= 5.0): generalist covers cleanly, optional [ ] specialist emitted
-    const auto r_opt = in::recommend_for_setup(know, pc32_64,
-                                               {gen, make_card({.id = "spec-45",
-                                                                .size_gb = 20.0,
-                                                                .tasks = {"knowledge"},
-                                                                .strengths = {{"92.7% IT", Basis::Measured, "", "IT"}},
-                                                                .decode_tps = 100.0})});
-    EXPECT(r_opt.size() == 2 && has_rec(r_opt, "gen", true) && has_rec(r_opt, "spec-45", false));
-
-    // 6.0 pp knowledge advantage (> 5.0): generalist cannot cover cleanly -> specialist preselected
-    const auto r_big = in::recommend_for_setup(know, pc32_64,
-                                               {gen, make_card({.id = "spec-60",
-                                                                .size_gb = 20.0,
-                                                                .tasks = {"knowledge"},
-                                                                .strengths = {{"94.2% IT", Basis::Measured, "", "IT"}},
-                                                                .decode_tps = 100.0})});
-    EXPECT(r_big.size() == 2 && has_rec(r_big, "gen", true) && has_rec(r_big, "spec-60", true));
-
-    // 6.25 pp coding 1-task advantage (16/16 vs 15/16): generalist covers via within-1-task, optional [ ] emitted
-    in::Selection code;
-    code.tasks = {"coding"};
-    code.languages = {"python", "rust"};
-    const std::vector<tona::offer::ModelCard> code_cards = {
-        make_card({.id = "all-coder",
-                   .size_gb = 12.0,
-                   .tasks = {"coding"},
-                   .langs = {{"python", Level::Strong, Basis::Measured, "16 of 16 exercises", ""},
-                             {"rust", Level::Strong, Basis::Measured, "15 of 16 exercises", ""}}}),
-        make_card({.id = "rust-spec",
-                   .size_gb = 20.0,
-                   .tasks = {"coding"},
-                   .langs = {{"python", Level::Weak, Basis::Measured, "4 of 16 exercises", ""},
-                             {"rust", Level::Strong, Basis::Measured, "16 of 16 exercises", ""}}}),
-    };
-    const auto r_code = in::recommend_for_setup(code, pc32_64, code_cards);
-    EXPECT(r_code.size() == 2 && has_rec(r_code, "all-coder", true) && has_rec(r_code, "rust-spec", false));
-}
-
-void test_cover_tie_prefers_lower_contention() {
-    using tona::offer::Basis;
-    const in::HwBudget pc16_64 = in::budget_for_class("pc-16gb-vram-64gb-ram");
-    in::Selection know;
-    know.tasks = {"knowledge"};
-    know.knowledge_languages = {"en", "it"};
-    const std::vector<tona::offer::ModelCard> cover_tie = {
-        make_card({.id = "heavy-cov",
-                   .size_gb = 34.9,
-                   .tasks = {"knowledge"},
-                   .strengths = {{"90.5% EN, 90.5% IT", Basis::Measured, "", "EN, IT"}},
-                   .decode_tps = 95.0}),
-        make_card({.id = "light-cov",
-                   .size_gb = 11.9,
-                   .tasks = {"knowledge"},
-                   .strengths = {{"89.0% EN, 89.0% IT", Basis::Measured, "", "EN, IT"}},
-                   .decode_tps = 74.0}),
-    };
-    const auto r_cov = in::recommend_for_setup(know, pc16_64, cover_tie);
-    EXPECT(r_cov.size() == 1 && has_rec(r_cov, "light-cov", true));
+void test_no_c_plus_plus_chip() {
+    for (const in::CodingChip& chip : in::coding_chips()) EXPECT(std::string(chip.label) != "C / C++");
 }
 
 }  // namespace
@@ -450,14 +287,14 @@ int main() {
     return run("setup_recommend", [] {
         test_locale_detection();
         test_coding_chips();
-        test_real_catalog_mapping();
-        test_diverging_coding_winners();
-        test_diverging_knowledge_winners();
         test_multi_gpu_and_gfx1101();
+        test_two_winners_for_two_languages();
+        test_red_language_and_mark();
+        test_speed_is_weighed_but_does_not_decide_alone();
+        test_untested_language();
+        test_real_catalog_languages();
+        test_no_c_plus_plus_chip();
         test_model_contention();
-        test_italian_top_band_and_more_ranking();
-        test_specialist_margin();
-        test_cover_tie_prefers_lower_contention();
         return 0;
     });
 }

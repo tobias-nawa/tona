@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <deque>
 #include <filesystem>
 #include <format>
 
@@ -242,7 +243,8 @@ Elements Wizard::finish_rows() {
     Elements l;
     if (!finished_) return l;
     if (result_ != 0) {
-        l.push_back(ui::bad("Stopped, see the log (l). After fixing it, run tona setup again."));
+        // the log view is the log: it does not point at itself
+        if (!show_log_) l.push_back(ui::bad("Stopped, see the log (l). After fixing it, run tona setup again."));
         return l;
     }
     l.push_back(ui::blank());
@@ -282,6 +284,22 @@ std::pair<std::string, std::string> Wizard::run_header() const {
     return {"Setting up Tona", std::format("step {} of {}", std::min(done + 1, shown), shown)};
 }
 
+namespace {
+
+// The last `rows` rows of the log, each entry wrapped to `width` (cut nowhere, a long line takes more rows)
+std::vector<std::string> log_tail(const std::deque<std::string>& log, int width, int rows) {
+    std::vector<std::string> wrapped;
+    for (size_t i = log.size(); i-- > 0 && static_cast<int>(wrapped.size()) < rows;) {
+        std::vector<std::string> parts = ui::wrap_lines(log[i], width);
+        if (parts.empty()) parts.emplace_back();
+        wrapped.insert(wrapped.begin(), parts.begin(), parts.end());
+    }
+    if (static_cast<int>(wrapped.size()) > rows) wrapped.erase(wrapped.begin(), wrapped.end() - rows);
+    return wrapped;
+}
+
+}  // namespace
+
 Element Wizard::step_rows() {
     std::lock_guard lk(log_mu_);
     Elements l;
@@ -291,8 +309,8 @@ Element Wizard::step_rows() {
         for (Element& r : step_row(i)) l.push_back(std::move(r));
     if (!done && !show_log_ && installing_) l.push_back(total_rows());
     if (show_log_)
-        for (size_t i = log_.size() > 16 ? log_.size() - 16 : 0; i < log_.size(); i++)
-            l.push_back(ui::dim(ui::fit(log_[i], 79)));
+        for (const std::string& row : log_tail(log_, std::max(ui::kWidth - 1, cols_ - 1), std::max(16, rows_ - 5)))
+            l.push_back(ui::dim(row));
     for (Element& r : finish_rows()) l.push_back(std::move(r));
     if (!message_.empty()) l.push_back(ui::warn(message_));
     return vbox(l);

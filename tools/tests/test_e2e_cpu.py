@@ -20,6 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import e2e_cpu
 import minisign_py
 
+PLAN = json.dumps({"room": {"ram_limit_gb": 48, "vram_limit_gb": 0}})
+
 
 class Answer(BaseHTTPRequestHandler):
     """A server that answers /status and the chat request as the test needs."""
@@ -94,10 +96,10 @@ def test_release_has_manifest_signature_and_files(tmp_path: Path) -> None:
     web = tmp_path / "web"
     key = minisign_py.Key()
     e2e_cpu.make_release(web, build, key)
-    latest = web / "rel" / "latest" / "download"
-    manifest = json.loads((latest / "manifest.json").read_text())
-    assert manifest["version"] == e2e_cpu.VERSION
-    sig = (latest / "manifest.json.minisig").read_text().splitlines()
+    versioned = web / "rel" / "download" / f"v{e2e_cpu.VERSION}"
+    manifest = json.loads((versioned / "manifest.json").read_text())
+    assert manifest["version"] == e2e_cpu.VERSION and "-" in e2e_cpu.VERSION
+    sig = (versioned / "manifest.json.minisig").read_text().splitlines()
     assert sig[2] == f"trusted comment: tona schema=1 seq={manifest['seq']} version={e2e_cpu.VERSION}"
     assert (web / "rel" / "download" / f"v{e2e_cpu.VERSION}" / f"tona{e2e_cpu.EXE}").is_file()
 
@@ -112,6 +114,56 @@ def test_serve_gives_the_files_of_the_directory(tmp_path: Path) -> None:
             assert r.read() == b"hello"
     finally:
         srv.shutdown()
+
+
+def get(port: int, path: str) -> tuple[int, bytes, str | None]:
+    """Status, body and Location of one request, redirects not followed."""
+    import http.client
+
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    conn.request("GET", path)
+    res = conn.getresponse()
+    out = (res.status, res.read(), res.getheader("Location"))
+    conn.close()
+    return out
+
+
+def test_mock_github_serves_latest_only_for_stable_releases(tmp_path: Path) -> None:
+    for version in ("1.0.0-rc.3", "0.9.0", "0.10.0", "0.10.1-rc.1"):
+        d = tmp_path / "rel" / "download" / f"v{version}"
+        d.mkdir(parents=True)
+        (d / "manifest.json").write_text(version)
+    srv, port = e2e_cpu.serve(tmp_path)
+    try:
+        status, _, where = get(port, "/rel/latest/download/manifest.json")
+        assert (status, where) == (302, "/rel/download/v0.10.0/manifest.json")  # 0.10 is newer than 0.9
+        assert get(port, "/rel/download/v0.10.0/manifest.json")[0] == 302
+    finally:
+        srv.shutdown()
+
+
+def test_mock_github_has_no_latest_while_only_prereleases_exist(tmp_path: Path) -> None:
+    d = tmp_path / "rel" / "download" / "v1.0.0-rc.3"
+    d.mkdir(parents=True)
+    (d / "manifest.json").write_text("rc")
+    srv, port = e2e_cpu.serve(tmp_path)
+    try:
+        assert get(port, "/rel/latest/download/manifest.json")[0] == 404
+        assert get(port, "/rel/latest/download/manifest.json.minisig")[0] == 404
+        status, _, where = get(port, "/rel/download/v1.0.0-rc.3/manifest.json")
+        assert (status, where) == (302, "/objects/v1.0.0-rc.3/manifest.json")
+        assert get(port, where or "")[:2] == (200, b"rc")  # the second address serves the bytes
+        assert get(port, "/rel/download/v1.0.0-rc.3/missing")[0] == 404
+        assert get(port, "/rel/download/v2.0.0/manifest.json")[0] == 404
+    finally:
+        srv.shutdown()
+
+
+def test_the_test_build_carries_a_prerelease_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(e2e_cpu.subprocess, "run", lambda cmd, **_kw: calls.append(cmd))
+    e2e_cpu.build(tmp_path, tmp_path / "b", minisign_py.Key(), tmp_path / "models.toml", [])
+    assert f"-DTONA_VERSION={e2e_cpu.VERSION}" in calls[0]
 
 
 def test_run_returns_the_output_and_stops_on_a_failing_program(capsys: pytest.CaptureFixture) -> None:
@@ -198,6 +250,31 @@ def test_environment_keeps_everything_inside_the_work_directory(tmp_path: Path) 
     assert env["TONA_E2E_MODEL_BASE"] == "http://127.0.0.1:2222/hub"
 
 
+@pytest.mark.skipif(e2e_cpu.WINDOWS, reason="no service manager shims on Windows")
+def test_service_managers_are_shims_that_log_and_fail(tmp_path: Path) -> None:
+    env = e2e_cpu.environment(tmp_path, 1111, 2222)
+    shims = tmp_path / "shims"
+    for name in ("systemctl", "launchctl", "loginctl"):
+        assert shutil.which(name, path=env["PATH"]) == str(shims / name)
+    run = subprocess.run(["systemctl", "--user", "enable", "--now", "x"], env=env, check=False)
+    assert run.returncode != 0
+    assert (tmp_path / "home" / "service-calls.log").read_text() == "systemctl --user enable --now x\n"
+    e2e_cpu.check_service_calls(tmp_path, shims, env)
+    with pytest.raises(SystemExit, match="not to the shim"):
+        e2e_cpu.check_service_calls(tmp_path, tmp_path / "other", env)
+
+
+def test_run_key_guard_refuses_a_real_autostart_entry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(e2e_cpu, "run_key_values", lambda: {})
+    e2e_cpu.guard_run_key()
+    monkeypatch.setattr(e2e_cpu, "run_key_values", lambda: {"Tona": '"x" start'})
+    monkeypatch.delenv("CI", raising=False)
+    with pytest.raises(SystemExit, match="Run key"):
+        e2e_cpu.guard_run_key()
+    monkeypatch.setenv("CI", "true")
+    e2e_cpu.guard_run_key()
+
+
 def test_build_configures_with_the_test_key_and_builds_both_programs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -216,12 +293,16 @@ def test_main_runs_the_steps_in_order(tmp_path: Path, monkeypatch: pytest.Monkey
     model = tmp_path / "m.gguf"
     model.write_bytes(b"model")
     exe = f"tona{e2e_cpu.EXE}"
+    seen_conf: list[str] = []
 
     def fake_run(cmd: list[str], env: dict[str, str], what: str, timeout: int = 300) -> str:
         steps.append(what)
+        if what == "tona setup --dry-run":
+            seen_conf.append(next((work / "home").rglob("tona.conf")).read_text())
+            return PLAN
         if what == "tona setup":
             installed = work / "install" / "current" / "bin"
-            installed.mkdir(parents=True)
+            installed.mkdir(parents=True, exist_ok=True)
             (installed / exe).write_text("")
             (installed / f"tona-server{e2e_cpu.EXE}").write_text("")
             return "installed version " + e2e_cpu.VERSION
@@ -249,7 +330,25 @@ def test_main_runs_the_steps_in_order(tmp_path: Path, monkeypatch: pytest.Monkey
     monkeypatch.setattr(e2e_cpu.subprocess, "Popen", FakeProc)
     monkeypatch.setattr(sys, "argv", ["e2e_cpu.py", "--work", str(work)])
     assert e2e_cpu.main() == 0
-    assert steps == ["build", "release", "tona setup", "ready", "chat", "stop", "tona uninstall"]
+    assert steps == [
+        "build",
+        "release",
+        "tona setup --dry-run",
+        "tona setup",
+        "ready",
+        "chat",
+        "stop",
+        "tona setup",
+        "tona uninstall",
+    ]
+    assert seen_conf == ["TONA_RAM_GB=0\nTONA_VRAM_GB=0\n"]  # the plan is made over the old file, then the install
+
+
+def test_a_plan_with_a_zero_limit_is_refused(capsys: pytest.CaptureFixture) -> None:
+    e2e_cpu.check_recommendation(PLAN)
+    assert "RAM limit 48" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="RAM limit of 0"):
+        e2e_cpu.check_recommendation(json.dumps({"room": {"ram_limit_gb": 0, "vram_limit_gb": 0}}))
 
 
 def test_main_refuses_a_setup_that_installed_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -258,7 +357,7 @@ def test_main_refuses_a_setup_that_installed_nothing(tmp_path: Path, monkeypatch
     monkeypatch.setattr(e2e_cpu.mini_token_check, "build_model", lambda *_a: str(model))
     monkeypatch.setattr(e2e_cpu, "build", lambda *a: None)
     monkeypatch.setattr(e2e_cpu, "make_release", lambda *a: None)
-    monkeypatch.setattr(e2e_cpu, "run", lambda *a, **kw: "nothing")
+    monkeypatch.setattr(e2e_cpu, "run", lambda cmd, *a, **kw: PLAN if "--dry-run" in cmd else "nothing")
     monkeypatch.setattr(sys, "argv", ["e2e_cpu.py", "--work", str(tmp_path / "w")])
     with pytest.raises(SystemExit, match="did not report the installed release"):
         e2e_cpu.main()
