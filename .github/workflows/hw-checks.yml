@@ -96,8 +96,10 @@ jobs:
       - name: CPU mini-model token and backend smoke
         env:
           OMP_NUM_THREADS: "4"
+        # data/mini-models/expected/cpu.json holds the logits of the Fedora 44 compiler (tests.yml checks them exactly);
+        # Ubuntu's gcc-14 rounds some steps differently, so this job checks the tokens, like the Windows job
         run: |
-          python3 -I tools/mini_token_check.py compare --build build/engine --models build/models
+          python3 -I tools/mini_token_check.py compare --tokens-only --build build/engine --models build/models
           python3 -I tools/cpu_backend_check.py --build build/engine --models build/models
 
   hosted-metal-smoke:
