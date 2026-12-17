@@ -6,23 +6,26 @@
 # has no record in OUT yet, it rebuilds the tag with release-verify-build.sh --record and publishes
 # OUT/<tag>.rebuild and OUT/<tag>.rebuild.minisig. It needs no GitHub login; serve OUT read-only over HTTPS.
 #
-#   scripts/release-rebuilder.sh --clone DIR --out DIR --key FILE [--newest N]
+#   scripts/release-rebuilder.sh --clone DIR --out DIR --key FILE [--work DIR] [--newest N]
 #
 # --clone  a clone of the public repository that this script owns (it checks out tags and cleans it)
 # --out    directory for the records
 # --key    minisign secret key of this rebuilder, created with minisign -G -W (no password, readable only by this user)
+# --work   build directory, kept between runs for the hash-pinned toolchain (default /var/tmp/tona-rebuilder, about
+#          20 GB); never inside OUT, which is served
 # --newest how many of the newest tags to look at (default 3)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck disable=SC1091
 source "$here/release-common.sh"
 
-clone="" out="" key="" newest=3
+clone="" out="" key="" work=/var/tmp/tona-rebuilder newest=3
 while [ $# -gt 0 ]; do
     case $1 in
     --clone) clone=${2:?}; shift 2 ;;
     --out) out=${2:?}; shift 2 ;;
     --key) key=${2:?}; shift 2 ;;
+    --work) work=${2:?}; shift 2 ;;
     --newest) newest=${2:?}; shift 2 ;;
     *) die "unknown option $1" ;;
     esac
@@ -48,7 +51,9 @@ for tag in $tags; do
     git -C "$clone" clean -q -ffdx -e /work/rocm-10.1/
     partial=$out/.partial/$tag.rebuild
     rm -f "$partial" "$partial.minisig"
-    if "$clone/scripts/release-verify-build.sh" "$tag" --record "$partial" --record-key "$key"; then
+    # The previous build's output goes; the toolchain in $work/rocm-10.1 stays
+    rm -rf "$work/local" "$work/scratch"
+    if "$clone/scripts/release-verify-build.sh" "$tag" --work "$work" --record "$partial" --record-key "$key"; then
         mv "$partial.minisig" "$out/$tag.rebuild.minisig"
         mv "$partial" "$out/$tag.rebuild"
     else

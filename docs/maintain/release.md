@@ -315,16 +315,19 @@ draft: it records the hashes of its own build, and `release-sign.sh` compares th
 the draft, every hash in it is in the draft's `SHA256SUMS`, and it lists every `linux-x86_64-hip-*`, `rocm-*`,
 `linux-x86_64-tona` and `tona-server` asset of the draft.
 
-Set up a rebuilder (x86_64 Linux, 16 GB RAM, 40 GB disk, `git`, `podman`, `minisign`, a dedicated user):
+Set up a rebuilder: x86_64 Linux (a home server is fine; no GPU, no open port, it only fetches from GitHub, PyPI and
+Ubuntu mirrors), 4 cores, 16 GB RAM, 30 GB free in `/var/tmp`, `git`, `podman`, `minisign`, `flock`, a dedicated user.
 
 1. `minisign -G -W -p rebuilder.pub -s rebuilder.key` (no password: cron signs unattended; `chmod 600`, only this
    user reads it).
 2. Commit `rebuilder.pub` as `release/rebuilders/<name>.pub` through a pull request.
-3. Cron, every 15 minutes: `<clone>/scripts/release-rebuilder.sh --clone <clone> --out <web root> --key
-   rebuilder.key`, with `<clone>` a clone of this repository. The tag's own `release-verify-build.sh` runs, so tags
-   from before the record mode fail there and are skipped.
-4. Serve `<web root>` read-only over HTTPS. To sign: download `<tag>.rebuild` and `<tag>.rebuild.minisig` next to each
-   other and pass the first to `--rebuild-record`.
+3. Two clones of this repository: `<tools>` stays on `main` (update it by hand after reading the changes to
+   `scripts/release-*`), `<builds>` belongs to the script, which checks out each tag there.
+4. Cron, every 15 minutes: `<tools>/scripts/release-rebuilder.sh --clone <builds> --out <records> --key rebuilder.key`.
+   The tag's own `release-verify-build.sh` builds it, so tags from before the record mode fail and are skipped.
+5. Make `<records>` reachable from where you sign: HTTPS, a VPN to the home network, or a copy. The records are
+   signed and hold only hashes, so any channel works. To sign: put `<tag>.rebuild` and `<tag>.rebuild.minisig` next to
+   each other and pass the first to `--rebuild-record`.
 
 A leaked rebuilder key alone does not let anyone publish: the attacker would also have to change the CI build and
 sign with the YubiKey. Remove a lost key's file from `release/rebuilders/`.
