@@ -130,7 +130,7 @@ void check_update_fault(UiState& ui, int http_status) {
     test::TempDir dir("walk-update");
     update::UpdateEnv env;
     env.layout.root = dir.path();
-    env.base = {"http://127.0.0.1:" + std::to_string(server.port()), true};
+    env.base = {"http://127.0.0.1:" + std::to_string(server.port()), true, ""};
     env.fetch.allow_http_loopback = true;
     update::SwitchConfig sw = update::default_switch_config(env.layout, "http://127.0.0.1:1", false);
     update::Updater updater(std::move(env), std::move(sw), true);
