@@ -6,12 +6,13 @@
 #
 #   scripts/release-sign.sh vX.Y.Z [--seq N] [--expires-days 180] [--yubikey | --key FILE] [--pubkey FILE]
 #                           [--severity normal|security] [--yes] [--dir DIR] [--keys-h FILE]
-#                           [--local DIR [--prev-seq N] [--no-builtin-check]]
+#                           [--local DIR [--prev-seq N] [--no-builtin-check]] [--rebuild-record FILE]
 #
 # Steps (all must pass, in this order; nothing is uploaded before the signature has been verified):
 #   1. download the draft (gh release download) into a fresh directory
 #   2. SHA256SUMS and the file list of the manifest match the files, and the manifest names the commit of this tag
-#      (not --local) a proof from release-verify-build.sh: this machine rebuilt this commit and got the same SHA256SUMS
+#      (not --local) a proof from release-verify-build.sh: this machine rebuilt this commit and got the same SHA256SUMS,
+#      or with --rebuild-record the signed record of an independent rebuilder (key in release/rebuilders/)
 #   3. gh attestation verify for every file: built by .github/workflows/release.yml from this tag and commit
 #   4. seq is greater than the seq of the newest published release (without --seq: that seq plus one, or 1)
 #   5. final manifest.json (seq, release time, expiry), signed with minisign (it asks for the key password)
@@ -34,6 +35,7 @@ repo=$(dirname "$here")
 # shellcheck disable=SC1091
 source "$here/release-common.sh"
 
+rebuild_record=""
 tag="" seq="" expires_days=180 key="" pubkey="$repo/release/main.pub" severity="" yes=0 dir="" local_dir="" prev_seq=""
 yubikey=0
 builtin_check=1
@@ -55,6 +57,7 @@ while [ $# -gt 0 ]; do
     --keys-h) keys_h=${2:?}; shift 2 ;;
     --local) local_dir=${2:?}; shift 2 ;;
     --prev-seq) prev_seq=${2:?}; shift 2 ;;
+    --rebuild-record) rebuild_record=$(cd "$(dirname "${2:?}")" && pwd)/$(basename "$2"); shift 2 ;;
     --no-builtin-check) builtin_check=0; shift ;;
     *) die "unknown option $1" ;;
     esac
@@ -136,14 +139,18 @@ sha256sum --check --strict --quiet SHA256SUMS
 
 if [ -z "$local_dir" ]; then
     step "2b. Local rebuild proof (linux-x86_64-hip and linux-x86_64-tona; linux-x86_64-cuda, macOS, and Windows use attestation)"
-    proof=$(proof_file "$tag")
-    rebuild_cmd="scripts/release-verify-build.sh $tag"
-    [ -f "$proof" ] || die "no rebuild proof for $tag: check out $tag and run $rebuild_cmd"
-    [ "$(sed -n 's/^tag=//p' "$proof")" = "$tag" ] && [ "$(sed -n 's/^commit=//p' "$proof")" = "$commit" ] ||
-        die "the rebuild proof is for another tag or commit than the draft ($commit): run $rebuild_cmd"
-    [ "$(sed -n 's/^sha256sums=//p' "$proof")" = "$(sha256sum <SHA256SUMS | awk '{print $1}')" ] ||
-        die "the draft changed since the rebuild: run $rebuild_cmd again"
-    echo "ok: rebuilt locally at $commit"
+    if [ -n "$rebuild_record" ]; then
+        check_rebuild_record "$rebuild_record" SHA256SUMS "$tag" "$commit" "$repo/release/rebuilders"
+    else
+        proof=$(proof_file "$tag")
+        rebuild_cmd="scripts/release-verify-build.sh $tag"
+        [ -f "$proof" ] || die "no rebuild proof for $tag: check out $tag and run $rebuild_cmd (or --rebuild-record)"
+        [ "$(sed -n 's/^tag=//p' "$proof")" = "$tag" ] && [ "$(sed -n 's/^commit=//p' "$proof")" = "$commit" ] ||
+            die "the rebuild proof is for another tag or commit than the draft ($commit): run $rebuild_cmd"
+        [ "$(sed -n 's/^sha256sums=//p' "$proof")" = "$(sha256sum <SHA256SUMS | awk '{print $1}')" ] ||
+            die "the draft changed since the rebuild: run $rebuild_cmd again"
+        echo "ok: rebuilt locally at $commit"
+    fi
     step "3. Attestations (signer $TONA_RELEASE_WORKFLOW, ref refs/tags/$tag, commit $commit)"
     for f in $asset_names manifest.json SHA256SUMS; do
         gh attestation verify "$f" --repo "$TONA_RELEASE_REPO" --signer-workflow "$TONA_RELEASE_WORKFLOW" \

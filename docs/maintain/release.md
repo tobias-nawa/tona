@@ -239,8 +239,10 @@ computed from the log since the last `vX.Y.Z` tag.
    the universal Linux bootstrap `linux-x86_64-tona` locally, compares their SHA-256 digests against the draft, and
    writes a proof into `~/.local/state/tona/release/`. `release-sign.sh` refuses without it. A mismatch: do not sign
    (`diffoscope`, `readelf`). `linux-x86_64-cuda`, macOS, and Windows assets are verified via GitHub build attestation
-   only. Before signing, read the changes to `scripts/release-*`, `engine/update/keys.h` and `release/*.pub` since the
-   last tag in your editor. Anything you did not make yourself: do not sign.
+   only. Without an x86_64 Linux machine (for example on a Mac), use the signed record of an
+   [independent rebuilder](#independent-rebuilder) instead: `release-sign.sh vX.Y.Z --rebuild-record FILE`. Before
+   signing, read the changes to `scripts/release-*`, `engine/update/keys.h` and `release/*.pub` (including
+   `release/rebuilders/`) since the last tag in your editor. Anything you did not make yourself: do not sign.
 5. **Test.** Install the draft into a scratch `~/.local/share/tona`, start `tona-server`, run `scripts/golden.sh compare`.
    On a Mac: `macos-arm64-tona`, `tona start`, one request (Metal library found, no Homebrew path left). On Windows (clean
    user, no CUDA Toolkit): `windows-x86_64-tona.exe`, setup, `tona start`, one request, `tona status`.
@@ -295,6 +297,37 @@ scripts/release-sign.sh v0.0.1 --seq 1 --local /var/tmp/tona-dry --key /var/tmp/
 All platforms: `scripts/release-merge.sh /var/tmp/tona-dry-all /var/tmp/tona-dry /var/tmp/tona-dry-macos /var/tmp/tona-dry-windows`, then
 `release-sign.sh --local /var/tmp/tona-dry-all`. Notes: `scripts/release_manifest.py get --manifest manifest.json
 changelog`. Test keys never go into `engine/update/keys.h`.
+
+### Independent rebuilder
+
+A server outside GitHub rebuilds every release tag in the same pinned container and signs what it got, so the release
+can be signed from any machine and the CI is checked by a second party. It needs no GitHub login and never sees a
+draft: it records the hashes of its own build, and `release-sign.sh` compares them with the draft.
+
+| Part | What it does |
+|---|---|
+| `scripts/release-rebuilder.sh --clone DIR --out DIR --key FILE` | from cron: rebuild each new tag, write `OUT/<tag>.rebuild` and `.minisig` |
+| `scripts/release-verify-build.sh vX.Y.Z --record FILE --record-key KEY` | one rebuild without a draft: tag, commit and `SHA256SUMS` of the rebuilt assets, signed |
+| `release/rebuilders/<name>.pub` | public keys of accepted rebuilders (maintainer-owned, `CODEOWNERS`) |
+| `release-sign.sh vX.Y.Z --rebuild-record FILE` | accepts the record in place of the local proof |
+
+`release-sign.sh` accepts a record when a key in `release/rebuilders/` signed it, it names the tag and the commit of
+the draft, every hash in it is in the draft's `SHA256SUMS`, and it lists every `linux-x86_64-hip-*`, `rocm-*`,
+`linux-x86_64-tona` and `tona-server` asset of the draft.
+
+Set up a rebuilder (x86_64 Linux, 16 GB RAM, 40 GB disk, `git`, `podman`, `minisign`, a dedicated user):
+
+1. `minisign -G -W -p rebuilder.pub -s rebuilder.key` (no password: cron signs unattended; `chmod 600`, only this
+   user reads it).
+2. Commit `rebuilder.pub` as `release/rebuilders/<name>.pub` through a pull request.
+3. Cron, every 15 minutes: `<clone>/scripts/release-rebuilder.sh --clone <clone> --out <web root> --key
+   rebuilder.key`, with `<clone>` a clone of this repository. The tag's own `release-verify-build.sh` runs, so tags
+   from before the record mode fail there and are skipped.
+4. Serve `<web root>` read-only over HTTPS. To sign: download `<tag>.rebuild` and `<tag>.rebuild.minisig` next to each
+   other and pass the first to `--rebuild-record`.
+
+A leaked rebuilder key alone does not let anyone publish: the attacker would also have to change the CI build and
+sign with the YubiKey. Remove a lost key's file from `release/rebuilders/`.
 
 ## Keys
 
