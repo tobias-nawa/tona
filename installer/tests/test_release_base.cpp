@@ -7,6 +7,7 @@
 #include "core/release/release_base.h"
 #include "core/release_steps.h"
 #include "testing/test_support.h"
+#include "update/activate.h"
 #include "update/tests/update_testkit.h"
 
 namespace fs = std::filesystem;
@@ -31,7 +32,12 @@ void test_developer_build_stops_early() {
     unset_env("TONA_UPDATE_BASE");
     std::string error;
     EXPECT(!in::setup_release_base("", error).has_value());
-    EXPECT(error.contains("developer build") && error.contains("just install") && error.contains("tona-install"));
+    EXPECT(error.contains("developer build") && error.contains("tona-install"));
+#ifndef _WIN32
+    EXPECT(error.contains("just install"));
+#else
+    EXPECT(!error.contains("just install"));
+#endif
 }
 
 void test_override_changes_the_server_not_the_version() {
@@ -91,10 +97,10 @@ void test_developer_install_skips_the_download(const fs::path& dir) {
     EXPECT(before[0].title.starts_with("Fetch the signed release") && !before[0].done);
     std::vector<std::string> lines;
     EXPECT(before[0].action([&](const std::string& l) { lines.push_back(l); }) != 0);
-    EXPECT(!lines.empty() && lines.back().contains("just install"));  // a developer build that is not installed
+    EXPECT(!lines.empty() && lines.back().contains("developer build"));  // a developer build that is not installed
 
-    fs::create_directory_symlink("versions/dev", root / "current");  // what scripts/install-local.sh makes
     const tona::update::Layout layout{t.root};
+    tona::update::activate_version(layout, "dev");  // the link `current` -> versions/dev, made as the updater makes it
     EXPECT(in::is_developer_install("", layout) && !in::is_developer_install("1.0.0", layout));
     const std::vector<in::Step> after = in::plan_release_steps({}, {}, t, {});
     EXPECT(after[0].title == "Program: developer build from this checkout (not signed)" && after[0].done);

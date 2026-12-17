@@ -19,9 +19,15 @@ std::string_view own_version() {
 std::optional<update::UpdateBase> setup_release_base(std::string_view build_version, std::string& error) {
     const bool overridden = tona::env::text("TONA_UPDATE_BASE") != nullptr;
     if (!overridden && build_version.empty()) {
+#ifdef _WIN32  // `just install` is a bash script that makes symbolic links: it is not an installation path on Windows
+        error =
+            "This tona setup is a developer build and cannot install a signed release. Download tona-install from "
+            "the release page.";
+#else
         error =
             "This tona setup is a developer build and is not installed, so it cannot install a signed release. Run "
             "`just install` first and then `tona setup`, or download tona-install from the release page.";
+#endif
         return std::nullopt;
     }
     std::optional<update::UpdateBase> base = update::resolve_base(error);

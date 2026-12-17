@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // The log view of the installation (`l`): long lines are wrapped, not cut, and it does not point at itself.
 #include <string>
+#include <string_view>
 
 #include "tests/tui_driver.h"
 
@@ -10,7 +11,7 @@ using namespace tona::test::tui;
 
 namespace {
 
-const std::string kLong =
+constexpr std::string_view kLong =
     "signature download failed "
     "(https://github.com/tobias-nawa/tona/releases/download/v1.0.0-rc.3/manifest.json.minisig): "
     "server answered HTTP 404 for the address above and nothing more";
@@ -19,7 +20,7 @@ void test_log_view_text() {
     Session s(amd_pc());
     s.wizard().set_step_runner([](const in::Step& st, const std::string&, const in::LineFn& l) {
         if (!st.title.starts_with("Command ") && !st.title.starts_with("Write")) return 0;
-        l(kLong);
+        l(std::string(kLong));
         return 1;
     });
     s.keys("enter enter");

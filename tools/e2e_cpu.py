@@ -20,6 +20,7 @@ Standard library only. The time of every step is printed; it ends with the total
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -266,6 +267,62 @@ def stop(proc: subprocess.Popen, port: int) -> None:
         raise SystemExit(f"port {port} is still open after the stop")
 
 
+def install_service_shims(work: Path) -> Path:
+    """systemctl, launchctl and loginctl that log into <home>/service-calls.log and fail (the shims of the unit tests,
+    engine/cmake/test-shims), first on PATH: the run never touches the service manager of the person who starts it."""
+    shims = work / "shims"
+    shutil.rmtree(shims, ignore_errors=True)
+    shims.mkdir(parents=True)
+    if WINDOWS:
+        return shims  # no service manager is called there (--no-service; the Run key is below the sandbox home)
+    shutil.copy2(ROOT / "engine" / "cmake" / "test-shims" / "systemctl", shims / "systemctl")
+    for name in ("launchctl", "loginctl"):
+        (shims / name).symlink_to("systemctl")
+    return shims
+
+
+def check_service_calls(work: Path, shims: Path, env: dict[str, str]) -> None:
+    """The shims were the programs found, and the calls they logged are printed."""
+    if WINDOWS:
+        return
+    found = shutil.which("systemctl", path=env["PATH"])
+    if found is None or Path(found).parent != shims:
+        raise SystemExit(
+            f"systemctl resolves to {found}, not to the shim: the run could reach the real service manager"
+        )
+    log = work / "home" / "service-calls.log"
+    calls = log.read_text().splitlines() if log.exists() else []
+    print(f"   service manager calls (all went to the shim): {len(calls)}")
+    for line in calls:
+        print(f"     {line}")
+
+
+def run_key_values() -> dict[str, str]:
+    """The values of HKCU\\...\\Run (Windows; empty elsewhere). Setup and uninstall edit the values Tona and TonaAgent
+    there, and no environment variable moves the registry into the sandbox."""
+    if not WINDOWS:
+        return {}
+    import winreg
+
+    found: dict[str, str] = {}
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
+            for name in ("Tona", "TonaAgent"):
+                with contextlib.suppress(FileNotFoundError):
+                    found[name] = winreg.QueryValueEx(key, name)[0]
+    except FileNotFoundError:
+        pass
+    return found
+
+
+def guard_run_key() -> None:
+    """Refuses a run that would delete the autostart entry of a real Tona installation (CI machines have none)."""
+    if run_key_values() and not os.environ.get("CI"):
+        raise SystemExit(
+            "the Run key of this user has a Tona value; the end-to-end test would remove it. Run it in CI."
+        )
+
+
 def environment(work: Path, base: int, hub: int) -> dict[str, str]:
     home = work / "home"
     home.mkdir(parents=True, exist_ok=True)
@@ -278,6 +335,7 @@ def environment(work: Path, base: int, hub: int) -> dict[str, str]:
         TONA_UPDATE_BASE=f"http://127.0.0.1:{base}/rel", TONA_E2E_MODEL_BASE=f"http://127.0.0.1:{hub}/hub",
         OMP_NUM_THREADS="4", NO_COLOR="1",
     )  # fmt: skip
+    env["PATH"] = str(install_service_shims(work)) + os.pathsep + env.get("PATH", "")
     return env
 
 
@@ -311,6 +369,7 @@ def main() -> int:
     a = ap.parse_args()
     work = Path(a.work).resolve()
     build_dir = Path(a.build).resolve() if a.build else work / "build"
+    guard_run_key()
     stage = Stage()
     shutil.rmtree(work / "web", ignore_errors=True)
     shutil.rmtree(work / "install", ignore_errors=True)
@@ -359,6 +418,7 @@ def main() -> int:
     )
     if (install / "current").exists() or (install / "models").exists():
         raise SystemExit("the installation is still there after tona uninstall")
+    check_service_calls(work, work / "shims", env)
     server.shutdown()
     stage.summary()
     print("end-to-end test: ok")

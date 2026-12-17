@@ -250,6 +250,31 @@ def test_environment_keeps_everything_inside_the_work_directory(tmp_path: Path) 
     assert env["TONA_E2E_MODEL_BASE"] == "http://127.0.0.1:2222/hub"
 
 
+@pytest.mark.skipif(e2e_cpu.WINDOWS, reason="no service manager shims on Windows")
+def test_service_managers_are_shims_that_log_and_fail(tmp_path: Path) -> None:
+    env = e2e_cpu.environment(tmp_path, 1111, 2222)
+    shims = tmp_path / "shims"
+    for name in ("systemctl", "launchctl", "loginctl"):
+        assert shutil.which(name, path=env["PATH"]) == str(shims / name)
+    run = subprocess.run(["systemctl", "--user", "enable", "--now", "x"], env=env, check=False)
+    assert run.returncode != 0
+    assert (tmp_path / "home" / "service-calls.log").read_text() == "systemctl --user enable --now x\n"
+    e2e_cpu.check_service_calls(tmp_path, shims, env)
+    with pytest.raises(SystemExit, match="not to the shim"):
+        e2e_cpu.check_service_calls(tmp_path, tmp_path / "other", env)
+
+
+def test_run_key_guard_refuses_a_real_autostart_entry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(e2e_cpu, "run_key_values", lambda: {})
+    e2e_cpu.guard_run_key()
+    monkeypatch.setattr(e2e_cpu, "run_key_values", lambda: {"Tona": '"x" start'})
+    monkeypatch.delenv("CI", raising=False)
+    with pytest.raises(SystemExit, match="Run key"):
+        e2e_cpu.guard_run_key()
+    monkeypatch.setenv("CI", "true")
+    e2e_cpu.guard_run_key()
+
+
 def test_build_configures_with_the_test_key_and_builds_both_programs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
