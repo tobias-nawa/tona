@@ -159,7 +159,7 @@ void test_remote_views() {
     lines = render(s);
     expect_fits(lines, 80, 24);
     const std::string down_txt = plain(lines);
-    EXPECT(has(down_txt, "The server cannot be reached (connection refused)."));
+    EXPECT(has(down_txt, "The server at http://127.0.0.1:8662 cannot be reached (connection refused)."));
     EXPECT(has(down_txt, tr("msg_remote_readonly")) && !has(down_txt, "Start on a free port"));
 
     // Remote Models page does not promise Enter switches the remote model

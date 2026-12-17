@@ -48,8 +48,10 @@ Lines view_server_down(const UiState& s, int rows) {
     Lines out;
     // A planned restart is not a failure: no list of checks and no options, only what is going on
     if (restarting(s)) return {" " + paint_info(tr("down_restarting"))};
-    out.push_back(" " +
-                  paint_bad(s.server.error.empty() ? tr("down_title") : fill(tr("down_title_why"), s.server.error)));
+    // The address says which server: the one of the settings or the one of --url. Long addresses wrap.
+    const std::string title = s.server.error.empty() ? fill(tr("down_title"), s.api_url)
+                                                     : fill(tr("down_title_why"), s.api_url, s.server.error);
+    for (const std::string& l : wrap_lines(title, s.width - 3)) out.push_back(" " + paint_bad(l));
     if (!s.local) {
         out.emplace_back("");
         out.push_back(" " + dim(tr("msg_remote_readonly")));
