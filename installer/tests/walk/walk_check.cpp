@@ -58,6 +58,19 @@ std::string snapshot_text(const sc::Frame& f, const std::string& home) {
     return out;
 }
 
+// A row that ends in a cut mark with room for more behind it: the program cut the text where the terminal has space
+void check_cut_with_room(const sc::Frame& f, sc::Findings& out) {
+    const std::vector<std::string> rows = sc::plain_lines(f);
+    for (size_t i = 0; i < rows.size(); i++) {
+        std::string row = rows[i];
+        row.erase(row.find_last_not_of(' ') + 1);
+        const bool cut = row.ends_with("…");
+        if (cut && sc::columns(rows[i]) - sc::columns(row) >= 8)
+            out.push_back(sc::where(f, i) + ": cut with a mark although " +
+                          std::to_string(sc::columns(rows[i]) - sc::columns(row)) + " columns are free");
+    }
+}
+
 void check_frame(const sc::Frame& f, const Screen& screen, sc::Findings& out) {
     const auto add = [&out](const sc::Findings& found) { out.insert(out.end(), found.begin(), found.end()); };
     add(sc::check_fits(f, true));
@@ -65,6 +78,7 @@ void check_frame(const sc::Frame& f, const Screen& screen, sc::Findings& out) {
     add(sc::check_no_internal_ids(f, internal_ids()));
     if (!screen.scores) add(sc::check_no_scores(f));
     add(sc::check_no_zero_limit(f));
+    check_cut_with_room(f, out);
     if (!f.color) add(sc::check_no_color(f));
     if (!screen.self.empty()) add(sc::check_no_self_hint(f, screen.self));
     // "Step failed (status 1): (minisign signature, then SHA-256 ...)": the description of a step as if it were a
