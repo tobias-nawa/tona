@@ -8,7 +8,8 @@ What runs, in this order:
   1. a throw-away signing key, the mini model, a model catalog with the mini model (the real catalog plus one entry)
   2. a build of tona and tona-server that trusts the throw-away key and reads this catalog (-DTONA_E2E_PUBLIC_KEY,
      -DTONA_E2E_MODELS; CMake refuses both together with TONA_RELEASE, so no release can trust this key)
-  3. a signed release (manifest, signature, files) and a model repository on a local web server on 127.0.0.1
+  3. a signed prerelease (manifest, signature, files) and a model repository on a local web server on 127.0.0.1 that
+     answers like GitHub: /latest/ names stable releases only (404 here), /download/v<version>/ redirects
   4. `tona setup --backend cpu --yes --release`: verifies the signature and the hashes, installs, fetches the model
   5. `tona start --foreground` from the installation, one chat request through the API: a non-empty answer
   6. stop: the server ends and frees its port
@@ -44,7 +45,7 @@ ROOT = Path(__file__).resolve().parent.parent
 WINDOWS = sys.platform == "win32"
 EXE = ".exe" if WINDOWS else ""
 PLATFORM = {"win32": "windows-x86_64", "darwin": "macos-arm64"}.get(sys.platform, "linux-x86_64-hip")
-VERSION = "0.0.1"
+VERSION = "0.0.1-rc.1"  # a prerelease, as every release until 1.0.0: GitHub's "latest" does not list it
 MODEL_ID = "mini-ornith"
 MODEL_FILE = "mini-ornith.gguf"
 REVISION = "0123456789abcdef0123456789abcdef01234567"
@@ -116,6 +117,7 @@ def build(work: Path, build_dir: Path, key: minisign_py.Key, catalog: Path, extr
     cmake = [
         "cmake", "-S", str(ROOT / "engine"), "-B", str(build_dir), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
         f"-DTONA_E2E_PUBLIC_KEY={key.public_line}", f"-DTONA_E2E_MODELS={catalog}",
+        f"-DTONA_VERSION={VERSION}",  # the setup installs the release of its own version
         "-DTONA_MODEL=NUL" if WINDOWS else "-DTONA_MODEL=/nonexistent/model.gguf",
         "-DTONA_LLAMACPP_BUILD=NUL" if WINDOWS else "-DTONA_LLAMACPP_BUILD=/nonexistent",
         *(["-DTONA_MARCH=x86-64-v3"] if sys.platform.startswith("linux") else []),  # CI machines are not Zen 5
@@ -141,23 +143,62 @@ def make_release(web: Path, build_dir: Path, key: minisign_py.Key) -> None:
          "--changelog", "end-to-end test", *[a for f in files for a in ("--file", f)]],
         check=True,
     )  # fmt: skip
-    latest = web / "rel" / "latest" / "download"
-    latest.mkdir(parents=True)
-    shutil.copy2(manifest, latest / "manifest.json")
     data = manifest.read_bytes()
     seq = json.loads(data)["seq"]
     signature = key.sign(data, f"tona schema=1 seq={seq} version={VERSION}")
-    (latest / "manifest.json.minisig").write_text(signature, newline="")
     versioned = web / "rel" / "download" / f"v{VERSION}"
     versioned.mkdir(parents=True)
+    shutil.copy2(manifest, versioned / "manifest.json")
+    (versioned / "manifest.json.minisig").write_text(signature, newline="")
     for name in names:
         shutil.copy2(assets / name, versioned / name)
 
 
+def newest_stable(releases: Path) -> str | None:
+    """The newest version below `releases` (folders v<version>) without a prerelease suffix, as GitHub's "latest"."""
+    stable = []
+    for d in releases.glob("v*"):
+        version = d.name[1:]
+        if "-" not in version and d.is_dir():
+            stable.append((tuple(int(x) for x in version.split(".")), version))
+    return max(stable)[1] if stable else None
+
+
+def redirect_target(web: Path, path: str) -> str | None:
+    """Where a request below /rel goes, like GitHub: /rel/latest/download/<file> to the newest stable release (none:
+    404), /rel/download/v<version>/<file> to a second address (objects.githubusercontent.com). None: no redirect."""
+    releases = web / "rel" / "download"
+    parts = path.strip("/").split("/")
+    if parts[:3] == ["rel", "latest", "download"] and len(parts) == 4:
+        newest = newest_stable(releases)
+        return f"/rel/download/v{newest}/{parts[3]}" if newest else ""
+    if parts[:2] == ["rel", "download"] and len(parts) == 4 and (releases / parts[2] / parts[3]).is_file():
+        return f"/objects/{parts[2]}/{parts[3]}"
+    return None
+
+
 def serve(web: Path) -> tuple[ThreadingHTTPServer, int]:
+    """Files below `web`; the release paths behave like GitHub's (redirect_target): a file below /rel is only
+    reachable through its redirect, so a wrong path in tona fails here as it fails there."""
+
     class Quiet(SimpleHTTPRequestHandler):
         def log_message(self, *args: object) -> None:
             pass
+
+        def do_GET(self) -> None:
+            path = self.path.split("?", 1)[0]
+            if path.startswith("/objects/"):
+                self.path = "/rel/download/" + path[len("/objects/") :]
+            elif path.startswith("/rel/"):
+                target = redirect_target(web, path)
+                if not target:
+                    return self.send_error(404)
+                self.send_response(302)
+                self.send_header("Location", target)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return None
+            return super().do_GET()
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=str(web)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -240,6 +281,28 @@ def environment(work: Path, base: int, hub: int) -> dict[str, str]:
     return env
 
 
+def seed_zero_limits(work: Path) -> Path:
+    """A tona.conf as an older or broken installation leaves it (RAM and VRAM limits of 0), in the sandbox home."""
+    conf_dir = work / "home" / ("AppData/Local/tona/config" if WINDOWS else ".config/tona")
+    conf_dir.mkdir(parents=True, exist_ok=True)
+    conf = conf_dir / "tona.conf"
+    conf.write_text("TONA_RAM_GB=0\nTONA_VRAM_GB=0\n")
+    return conf
+
+
+def setup_command(exe: Path, port: int, *extra: str) -> list[str]:
+    return [str(exe), "setup", "--backend", "cpu", "--yes", "--release", "--no-service", "--no-modify-path",
+            "--port", str(port), *extra]  # fmt: skip
+
+
+def check_recommendation(plan_json: str) -> None:
+    """The plan of `tona setup --dry-run --json` shows a normal memory limit, not the 0 of the old file."""
+    room = json.loads(plan_json)["room"]
+    if not room["ram_limit_gb"] > 0:
+        raise SystemExit(f"the plan has a RAM limit of {room['ram_limit_gb']} GB after a tona.conf with 0: {room}")
+    print(f"   plan: RAM limit {room['ram_limit_gb']} GB, VRAM limit {room['vram_limit_gb']} GB")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--work", default=str(ROOT / "work" / "e2e"))
@@ -269,11 +332,12 @@ def main() -> int:
     exe = build_dir / f"tona{EXE}"
     port = free_port()
     install = work / "install"
-    out = stage.run(
-        "tona setup --backend cpu --yes",
-        lambda: run([str(exe), "setup", "--backend", "cpu", "--yes", "--release", "--no-service", "--no-modify-path",
-                     "--port", str(port)], env, "tona setup"),
-    )  # fmt: skip
+    seed_zero_limits(work)
+    stage.run(
+        "plan over a tona.conf with limits of 0",
+        lambda: check_recommendation(run(setup_command(exe, port, "--dry-run", "--json"), env, "tona setup --dry-run")),
+    )
+    out = stage.run("tona setup --backend cpu --yes", lambda: run(setup_command(exe, port), env, "tona setup"))
     if "installed version " + VERSION not in out:
         raise SystemExit("setup did not report the installed release")
     installed = install / "current" / "bin" / f"tona{EXE}"
@@ -288,6 +352,7 @@ def main() -> int:
             stage.run("one chat request", lambda: chat(port))
         finally:
             stage.run("stop", lambda: stop(proc, port))
+    stage.run("tona setup again over the installation", lambda: run(setup_command(installed, port), env, "tona setup"))
     stage.run(
         "tona uninstall --yes --models",
         lambda: run([str(installed), "uninstall", "--yes", "--models"], env, "tona uninstall"),

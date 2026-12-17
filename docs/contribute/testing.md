@@ -254,11 +254,14 @@ and a stash round trip on two slots, give bit-identical rows. `just test` and CI
 
 **End to end without a GPU.** `tools/e2e_cpu.py` builds `tona` and `tona-server` with a throw-away signing key
 (`-DTONA_E2E_PUBLIC_KEY`) and a catalog that holds the mini Ornith model (`-DTONA_E2E_MODELS`), signs a release with that
-key, serves it and the model on 127.0.0.1 and runs `tona setup --backend cpu --yes --release`, `tona start
+key (version `0.0.1-rc.1`, a prerelease), serves it and the model on 127.0.0.1 and runs `tona setup --backend cpu --yes --release`, `tona start
 --foreground`, one chat request, the stop and `tona uninstall --yes --models`. CMake refuses both options together with
 `TONA_RELEASE`, so no release trusts the key (`tools/tests/test_e2e_guard.py`); the unit tests check that an ordinary
 build trusts only the two keys of `engine/update/keys.h`. CI runs it as `e2e-cpu` (Linux), in `engine-macos` and in
-`engine-windows`.
+`engine-windows`. The server answers like GitHub releases: files only under `/download/v<version>/` behind a redirect,
+and `/latest/download/` redirects to the newest release without a `-` suffix (404 if there is none), so a setup that
+asks for "latest" fails here as it fails on GitHub. `tools/check_release_url.py <version>` fetches a published release
+from the address `tona setup` uses and verifies its signature with `release/*.pub`.
 
 **Changing a header or the expected tokens.** Both change in a reviewed pull request only.
 
