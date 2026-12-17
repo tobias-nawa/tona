@@ -76,7 +76,7 @@ def lst(items: list[str]) -> str:
     return "{" + ",\n          ".join(items) + "}" if items else "{}"
 
 
-def card(model_id: str, c: dict, size: int, languages: list[str]) -> str:
+def card(model_id: str, c: dict, size: int, languages: list[str], maker: str, spoken: list[str]) -> str:
     lic = c["license"]
     policy = lic.get("use_policy", {})
     return (
@@ -90,8 +90,23 @@ def card(model_id: str, c: dict, size: int, languages: list[str]) -> str:
         f"          {lit(lic['text_url'])}, {lit(policy.get('name', ''))}, {lit(policy.get('url', ''))},\n"
         f"          {lit(policy.get('sha256', ''))}, {lit(policy.get('read', ''))}}}, {flag(c.get('listed', True))},\n"
         f"         {lst([lit(t) for t in c.get('tasks', [])])},\n"
-        f"         {lst([lit(a) for a in c.get('aliases', [])])}}}"
+        f"         {lst([lit(a) for a in c.get('aliases', [])])}, {lit(maker)},\n"
+        f"         {lst([lit(s) for s in spoken])}}}"
     )
+
+
+def record_of(modeldb: str) -> dict:
+    return json.loads((REPO / "data" / "modeldb" / "models" / f"{modeldb}.json").read_text())
+
+
+def maker_of(modeldb: str) -> str:
+    """The vendor of the modeldb record: the installer names who made a model next to its license."""
+    return record_of(modeldb)["vendor"]
+
+
+def spoken_of(modeldb: str) -> list[str]:
+    """The languages the maker lists for the model (ISO 639-1 codes): the setup never picks a recorder for others."""
+    return record_of(modeldb).get("languages", {}).get("natural", [])
 
 
 def sizes(models: dict, ids: list[str]) -> dict[str, int]:
@@ -142,7 +157,14 @@ def generate(offer: dict, models: dict) -> str:
         ),
         function("Task", "tasks", [task(t) for t in offer["tasks"]]),
         function("Offer", "offers", [offer_row(o) for o in offer["offers"]]),
-        function("ModelCard", "model_cards", [card(k, v, size[k], languages) for k, v in offer["models"].items()]),
+        function(
+            "ModelCard",
+            "model_cards",
+            [
+                card(k, v, size[k], languages, maker_of(v["modeldb"]), spoken_of(v["modeldb"]))
+                for k, v in offer["models"].items()
+            ],
+        ),
         "}  // namespace tona::offer",
         "",
     ]

@@ -8,8 +8,8 @@ When your hardware is ready, setup opens directly on step 1 with a one-line hard
 
 | Step | What it asks | Pre-filled |
 |---|---|---|
-| 1. Languages & Coding | spoken languages (`English`, `Deutsch`, `Français`, `Español`, `Italiano`, plus `+ More` for global languages) and optional coding languages (`Python`, `JS / TS`, `Rust`, `Go`, `C#`, `C / C++`, `None`) | English plus OS locale, `None` for coding |
-| 2. Recommended | all supported models inline: `Recommended` pre-checked on top followed by a `More models` divider, with role, size, decode speed, and a detail line showing write and read speeds plus license for the focused model | minimal covering set |
+| 1. Languages & Coding | spoken languages (`English`, `Deutsch`, `Français`, `Español`, `Italiano`, plus `+ More` for global languages) and optional coding languages (`Python`, `JS / TS`, `Rust`, `Go`, `C#`, `None`; only languages with a Tona coding test) | English plus OS locale, `None` for coding |
+| 2. Recommended | one table per chosen task (coding, knowledge) and one for audio to text, each with the models that fit the machine: tick, name, `Recommended`, download size, speed; speaker labels as a row under the audio table; the focused model's maker, license and Tona test result per language below | for each chosen language the model with the best score |
 
 ![Guided two-step setup](../images/installer-setup.png)
 
@@ -26,7 +26,7 @@ A language without measurement says "still open". Download time assumes 100 Mbit
 
 Tona sizes models continuously to your actual GPU VRAM and system RAM instead of fixed hardware buckets. All seven supported text models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B**, **Qwen4 35B-A3B**, **Coder**, **Ministral 3 14B Instruct**, **Nemotron 3.5 Bolt 74B**, and **Bienenelfe 1.1**) run across AMD HIP, NVIDIA CUDA, and Apple Metal, starting from 8 GB VRAM desktop GPUs and 16 GB Apple silicon Macs up to 32 GB+ GPUs and 64 GB+ workstations. Setup marks each model as **fits**, **fits with offload**, or **too large** for your machine and shows estimated speeds before you download.
 
-For **transcription**, setup chooses the default speech-to-text model from system RAM and selected spoken languages: `cohere-transcribe-2.0` (2.56% DE / 3.54% EN WER, Apache-2.0) when RAM is at least 24 GB and every selected language is among Cohere's 14 supported languages (`de`, `en`, `fr`, `es`, `it`, `pt`, `nl`, `pl`, `ja`, `ko`, `zh`, `ar`, `vi`, `el`), and `parakeet-ultra` (740 MB, 1.4 GB peak RSS, 57x real-time, 25 EU languages) on machines with less than 24 GB RAM or other European languages. Both models stay selectable via `--models`, `tona models get`, and `tona transcribe --model`.
+**How the pick is made.** For every chosen language, setup scores each model that fits the machine as `Q x S^w x R`: `Q` is the smallest error share of any model in that language divided by the model's own (coding: unsolved exercises, knowledge: wrong answers, both smoothed as `(fails + 1) / (n + 2)`; audio: word error rate), `S` the speed on this machine divided by the fastest model's speed, raised to `w` (coding 0.5, knowledge 0.25, audio 0.1: how much waiting matters), and `R = 1 / (1 + contention)` the room the model leaves on the machine. The model with the best score in a language is recommended and ticked. Different winners are all recommended; a model that wins several languages appears once. The score is not shown. In the detail line the languages you chose are green; one where the model makes at least four times the smoothed errors of the best model is red and carries a `✗`. A chosen language without a test does not take part. Both speech-to-text models stay selectable via `--models`, `tona models get`, and `tona transcribe --model`.
 
 ### Finish
 
@@ -193,15 +193,15 @@ After the download, the hub's LICENSE file (or the link) is stored as `TONA-LICE
 
 Some publishers set a use policy beside the license (Inkling: the Model Acceptable Use Policy). It binds you directly;
 Tona does not host the weights and is not a party. A model with a policy is not downloaded before you have read its
-current text and accepted it. In `tona setup` (after "Ready to set up") and in the control center (Enter on the download
-dialog), Tona opens the policy step: it fetches the publisher's page and shows the statements (the weights come from the
-publisher via Hugging Face, you pass the policy on when you open the API to others), the known limitations and the live
-text. Arrow keys and Space scroll, Enter accepts, Esc declines and records nothing. If the page cannot be fetched there
-is nothing to accept and no download. `tona setup --yes` asks on a terminal and refuses non-interactively until accepted;
+current text and accepted it. In `tona setup` (after "Ready to set up") Tona opens one Licenses page for all chosen models: per model its license,
+and for a model with a policy the policy name and its link on the next line. Two lines say that the weights come from
+the publishers and that you pass the terms on when you open the API to others. Enter accepts and installs, Esc goes back
+and records nothing. The control center asks the same in its download dialog. If a publisher's page cannot be fetched
+there is nothing to accept and no download. `tona setup --yes` asks on a terminal and refuses non-interactively until accepted;
 `tona accept <model>` does the same on the command line (it needs a terminal to answer).
 
 Tona keeps no copy of the text. The offer data holds the link, the SHA-256 of the normalized text a reviewer read and the
-day; a live text with another hash is shown anyway, with the line "changed since <day>". The acceptance is stored as
+day; a live text with another hash is recorded as fetched. The acceptance is stored as
 `TONA-POLICY-ACCEPTED.json` next to the model files (time, policy URL, SHA-256 of the accepted text, model, repository,
 revision). The text is compared normalized (scripts, styles, head, navigation, footer, tags, entities and white space
 removed), so a changed page layout asks nothing and a changed text does. A server start never waits for the network: it
