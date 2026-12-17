@@ -224,6 +224,19 @@ void test_detail() {
     EXPECT(list::text_width(joined(list::detail_line(m, 78))) <= 78);
 }
 
+// A label as long as the label column ("Still open", 10 characters) keeps a space before its value
+void test_detail_label_and_value_are_apart() {
+    const list::ListInput in = synthetic_models(50);
+    list::Item m = in.items[0];
+    m.facts = {{"Good for", "Python", Role::Ok}, {"Still open", "Java, C++, PHP", Role::Dim}};
+    bool open = false;
+    for (const list::Line& l : list::detail(m, in, 60)) {
+        EXPECT(!joined(l).contains("openJava"));
+        open |= joined(l).starts_with("Still open Java");
+    }
+    EXPECT(open);
+}
+
 void test_theme() {
     EXPECT(style_of(Role::Ok).fg == 2 && style_of(Role::Tight).fg == 3 && style_of(Role::Bad).fg == 1);
     EXPECT(sgr_of(style_of(Role::Selected)) == "\x1b[97;44m");
@@ -291,6 +304,7 @@ int main() {
         test_sort_and_stable_cursor();
         test_cursor_leaves_a_hidden_model();
         test_detail();
+        test_detail_label_and_value_are_apart();
         test_theme();
         test_calm_one_list_view();
     });
