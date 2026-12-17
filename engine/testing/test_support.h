@@ -129,6 +129,53 @@ private:
     std::filesystem::path path_;
 };
 
+// Sets an environment variable for the life of the object and restores the old value (or its absence) after
+class ScopedEnv {
+public:
+    ScopedEnv(const char* name, const std::string& value) : name_(name) {
+        if (const char* old = std::getenv(name)) had_ = true, old_ = old;
+        put(value.c_str());
+    }
+    ~ScopedEnv() { put(had_ ? old_.c_str() : nullptr); }
+    ScopedEnv(const ScopedEnv&) = delete;
+    ScopedEnv& operator=(const ScopedEnv&) = delete;
+
+private:
+    void put(const char* value) const {
+#ifdef _WIN32
+        _putenv_s(name_.c_str(), value ? value : "");
+#else
+        if (value)
+            ::setenv(name_.c_str(), value, 1);
+        else
+            ::unsetenv(name_.c_str());
+#endif
+    }
+    std::string name_, old_;
+    bool had_ = false;
+};
+
+// HOME of a test (USERPROFILE and LOCALAPPDATA on Windows) for the life of the object: a release Env and
+// save_settings then resolve the config inside the test's own directory
+class ScopedHome {
+public:
+    explicit ScopedHome(const std::filesystem::path& dir)
+        : home_("HOME", dir.string())
+#ifdef _WIN32
+          ,
+          profile_("USERPROFILE", dir.string()),
+          local_("LOCALAPPDATA", dir.string())
+#endif
+    {
+    }
+
+private:
+    ScopedEnv home_;
+#ifdef _WIN32
+    ScopedEnv profile_, local_;
+#endif
+};
+
 // GGUF v3 bytes. Value type numbers are those of the GGUF specification.
 struct GgufWriter {
     enum Type : uint32_t { U16 = 2, I32 = 5, U32 = 4, F32 = 6, BOOL = 7, STR = 8, ARR = 9 };

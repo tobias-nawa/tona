@@ -61,6 +61,10 @@ Per area and job: the table at the top of `.github/workflows/tests.yml`. Locally
 - Test behavior, not implementation.
 - Show every new test red once: undo the change in a copy of the file, run the test, see it fail, restore the file.
 - A value read once per process (`static`) needs one process per setting (see `request_options`, `env_budget`).
+- Every ctest test without the `gpu` label runs with its own `HOME`, `XDG_*`, `USERPROFILE` and `APPDATA` under
+  `<build>/test-home/<test>` (`engine/cmake/test_home.cmake`), so it never reads or writes your own `~/.config/tona`. A
+  test that builds a release `Env` still points `HOME` at its `TempDir` with `ScopedHome`, so it also holds when run
+  outside ctest.
 - Skipped on some machines: exit 77 and `SKIP_RETURN_CODE 77` (see `uring`).
 - A bug you find: write the test, mark it `DISABLED` (ctest) or `xfail` (pytest), report it.
 - tona-app UI without a browser: `app/internal/server/flows_test.go` serves the real UI files with the real handler and a fake engine (`just test`). It checks that every file the page names is served, every element the scripts look up is in the page, every route the scripts call exists, and runs the flows sign in/out, chat to delete with search, and the engine banner from down to an answer. A new view or route that a script uses is covered by the first three tests as it is; a new flow gets a test there.
