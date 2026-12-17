@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Neutral, data-driven model recommendations and Step 1 toggle-chip helpers for the 2-step `tona setup` flow.
-// Every recommendation is derived from measured per-language/per-task scores and hardware fit in offer.json
+// Data-driven model recommendations and Step 1 toggle-chip helpers for the 2-step `tona setup` flow.
+// Every recommendation is derived from measured per-language/per-task results, speed and hardware fit in offer.json
 // with zero hardcoded model IDs.
 #pragma once
 
@@ -41,15 +41,49 @@ double measured_knowledge_pct(const offer::ModelCard& c);
 // Returns 0.0 when the model fits with comfortable desktop headroom; grows with RAM pressure and spill.
 double model_contention(const offer::ModelCard& card, const HwBudget& budget);
 
-// One recommended (or optional narrow-margin specialist) model for Step 2.
+// One recommended model for Step 2.
 struct SetupRec {
     std::string model_id;
-    std::string reason;       // concise 1-line reason derived from offer.json
-    bool preselected = true;  // true: [x] minimal covering set; false: [ ] optional specialist
+    std::string reason;       // concise 1-line reason: the task and the chosen languages it is the pick for
+    bool preselected = true;  // always true: a recommendation is ticked
 };
 
-// Symmetric per-requirement winner selection for Coding + Knowledge against an explicit card list (testable
-// with synthetic catalogs) or the compiled offer catalog.
+// One tested language of a model in the detail line of its row
+struct LangTest {
+    std::string label;    // "Python", "German"
+    int pct = 0;          // share solved, answered or recognized
+    bool chosen = false;  // one of the languages the user chose (green)
+    bool far = false;     // chosen and the model makes >= 4x the smoothed errors of the best model (red, marked)
+};
+
+// One row of a task table
+struct RankedModel {
+    const offer::ModelCard* card = nullptr;
+    bool recommended = false;                  // ticked by default
+    std::vector<std::string> recommended_for;  // labels of the chosen languages this model wins
+    std::vector<LangTest> tests;               // every tested language, in the order of the test
+    double speed = 0;                          // decode tok/s; for transcription the real-time factor
+};
+
+// The table of one task: the models that fit this machine, recommended ones first
+struct TaskTable {
+    std::string task;
+    std::vector<RankedModel> rows;
+    std::vector<std::string> untested;  // chosen languages no model of the table was tested in (labels)
+};
+
+// Ranks the fitting models of `task` per chosen language (ids of languages() for coding, of knowledge_languages()
+// otherwise): score = Q * S^w * R, the best score in each language is recommended, several winners are all recommended
+// and a model that wins several languages once. Nothing tested in any chosen language: the fastest model that fits
+// the machine best wins. The speaker-label model is not part of any table.
+TaskTable rank_task(const std::string& task, const std::vector<std::string>& languages, const HwBudget& budget,
+                    const std::vector<offer::ModelCard>& cards);
+// The tables of the chosen tasks (coding, knowledge) and of transcription (always, a recording needs a model)
+std::vector<TaskTable> rank_tasks(const Selection& sel, const HwBudget& budget,
+                                  const std::vector<offer::ModelCard>& cards);
+std::vector<TaskTable> rank_tasks(const Selection& sel, const HwBudget& budget);
+
+// The recommendation of every table of `sel.tasks`, once per model
 std::vector<SetupRec> recommend_for_setup(const Selection& sel, const HwBudget& budget,
                                           const std::vector<offer::ModelCard>& cards);
 std::vector<SetupRec> recommend_for_setup(const Selection& sel, const HwBudget& budget);
@@ -57,17 +91,8 @@ std::vector<SetupRec> recommend_for_setup(const Selection& sel, const HwBudget& 
 // Apply `recommend_for_setup` to `sel.models` (keeping only pre-selected recommendations).
 std::vector<std::string> recommended_model_ids(const Selection& sel, const HwBudget& budget);
 
-// Automatic default speech-to-text model for a hardware budget and chosen spoken languages:
-// returns "cohere-transcribe-2.0" when system RAM >= 24 GB and every selected spoken language is among
-// Cohere's 14 supported languages, otherwise "parakeet-ultra" (740 MB, 25 EU languages).
-std::string recommend_audio_model(const std::vector<std::string>& spoken_languages, const HwBudget& budget);
-
-// Rank listed models not in `excluded_ids` for Step 2's "More models" list using the same top-band and
-// contention formula as `recommend_for_setup`. Fitting models always precede TooLarge models.
-std::vector<const offer::ModelCard*> rank_more_models(const Selection& sel, const HwBudget& budget,
-                                                      const std::vector<std::string>& excluded_ids,
-                                                      const std::vector<offer::ModelCard>& cards);
-std::vector<const offer::ModelCard*> rank_more_models(const Selection& sel, const HwBudget& budget,
-                                                      const std::vector<std::string>& excluded_ids);
+// The model of the offer that adds speaker labels to a transcript; nullptr when the offer has none
+const offer::ModelCard* speaker_label_model(const std::vector<offer::ModelCard>& cards);
+const offer::ModelCard* speaker_label_model();
 
 }  // namespace tona::install
