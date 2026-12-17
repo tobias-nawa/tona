@@ -30,12 +30,28 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
+## [1.0.0-rc.4] - 2026-12-18
+
+Fourth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.4`). It contains everything listed under
+1.0.0-rc.3 and earlier, plus these changes:
+
 ### Changed
 
-- Setup recommends the best model for each language you choose (fewest test errors, weighed with speed and room on your PC) and shows one table per task with the Tona test result of every language. The `C / C++` coding choice is gone until a test exists.
+- Setup recommends the best model for each language you choose (fewest test errors, weighed with speed and room on
+  your PC) and shows one table per task with the Tona test result of every language. The `C / C++` coding choice is
+  gone until a test exists.
 - Setup, the app and `tona` show each model's real name with family and version (for example Qwen3.8 Flash Next Coder
   instead of Coder); the old short names still work in commands.
-- The setup model list shows the same short reason format for every row.
+- The licence page of setup shows the links to the terms and one question, not the full text.
+
+### Fixed
+
+- Setup installs the release it belongs to; it stopped with "HTTP 404" on the first step for a release candidate.
+- An old settings file with a 0 GB memory limit no longer stops setup; the limit counts as not set.
+- When setup stops, the reason and the next step stay on screen, and the log view wraps long lines instead of cutting
+  them.
+- Setup and `tona` screens: every key in the footer works, help lists every key, nothing is cut mid-word at 80
+  columns, errors name the failed step and what to do next, and no screen shows internal model ids or file names.
 
 ## [1.0.0-rc.3] - 2026-12-17
 
