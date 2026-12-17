@@ -36,6 +36,9 @@ for entry in "${parts[@]}"; do
     [ "$got" = "$want" ] || die "sha256 mismatch for $rel: got $got, want $want"
     tar -xJf "$arc" --strip-components=1 -C "$root"
 done
+# The redist archives put libraries in lib/, while nvcc.profile links from lib64/ (a link to the target directory in
+# the full toolkit). Without it, CMake's CUDA compiler check fails: "cannot find -lcudadevrt".
+[ -e "$root/lib64" ] || ln -s lib "$root/lib64"
 
 if [ -n "${GITHUB_ENV:-}" ]; then
     printf 'CUDA_PATH=%s\nCUDAToolkit_ROOT=%s\n' "$root" "$root" >>"$GITHUB_ENV"
