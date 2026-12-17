@@ -38,6 +38,7 @@
     {"update_loading", "Downloading update {}: {}%"},
     {"update_ready", "Update {} ready, signed. Key u, asks first."},
     {"update_ready_security", "Security update {} ready, signed. Key u, asks first."},
+    {"update_failed_next", "Key u tries again."},
     {"update_checking", "Looking for a new version …"},
     {"down_restarting", "Restarting the server. This page returns when it answers."},
     {"down_title", "The server at {} cannot be reached."},

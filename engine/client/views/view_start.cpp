@@ -147,16 +147,18 @@ std::string update_hint(const UpdateInfo& u) {
     if (u.downloading) return fill(tr("update_loading"), u.version, std::format("{:.0f}", 100 * u.fraction));
     if (u.available) return fill(tr(u.security ? "update_ready_security" : "update_ready"), u.version);
     if (u.checking) return tr("update_checking");
-    if (!u.message.empty()) return u.message;
+    if (!u.message.empty()) return u.failed ? u.message + " " + tr("update_failed_next") : u.message;
     return "";
 }
 
 void hint_rows(const UiState& s, Lines& out) {
     Lines hints;
+    const auto add = [&](const std::string& text, bool bad) {
+        for (const std::string& l : wrap_lines(text, s.width - 3)) hints.push_back(bad ? paint_bad(l) : paint_info(l));
+    };
     if (s.update.enabled)
-        if (const std::string h = update_hint(s.update); !h.empty())
-            hints.push_back(s.update.failed ? paint_bad(h) : paint_info(h));
-    if (!s.job.empty()) hints.push_back(paint_info(s.job));
+        if (const std::string h = update_hint(s.update); !h.empty()) add(h, s.update.failed);
+    if (!s.job.empty()) add(s.job, false);
     if (hints.empty()) return;
     out.emplace_back();
     for (const std::string& h : hints) out.push_back(" " + h);
