@@ -107,7 +107,8 @@ jobs:
     needs: hw-status-summary
     if: needs.hw-status-summary.outputs.run_metal == 'true'
     runs-on: macos-15
-    timeout-minutes: 45
+    # A clean build without a compiler cache takes about 40 to 45 minutes on this runner
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:
