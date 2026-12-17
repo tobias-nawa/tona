@@ -100,6 +100,25 @@ std::string hint_row(const KeyHints& hints) {
 
 std::string section_row(const std::string& title) { return " " + bold(title); }
 
+namespace {
+
+// A word wider than the line (an address) in pieces of `w` columns: all of it stays readable and can be copied
+Lines pieces_of(const std::string& word, int w) {
+    Lines out;
+    std::string piece;
+    for (size_t i = 0; i < word.size();) {
+        size_t len = 1;
+        while (i + len < word.size() && ((unsigned char)word[i + len] & 0xc0) == 0x80) len++;  // one UTF-8 character
+        if (top::width(piece) + 1 > w) out.push_back(piece), piece.clear();
+        piece += word.substr(i, len);
+        i += len;
+    }
+    out.push_back(piece);
+    return out;
+}
+
+}  // namespace
+
 Lines wrap_lines(const std::string& text, int w) {
     Lines out;
     std::string line;
@@ -107,8 +126,16 @@ Lines wrap_lines(const std::string& text, int w) {
     while (pos <= text.size()) {
         const size_t space = text.find(' ', pos);
         const std::string word = text.substr(pos, space == std::string::npos ? std::string::npos : space - pos);
-        if (!line.empty() && top::width(line) + 1 + top::width(word) > w) out.push_back(line), line.clear();
-        line += (line.empty() ? "" : " ") + word;
+        if (top::width(word) > w && w > 0) {
+            if (!line.empty()) out.push_back(line), line.clear();
+            Lines parts = pieces_of(word, w);
+            line = parts.back();
+            parts.pop_back();
+            out.insert(out.end(), parts.begin(), parts.end());
+        } else {
+            if (!line.empty() && top::width(line) + 1 + top::width(word) > w) out.push_back(line), line.clear();
+            line += (line.empty() ? "" : " ") + word;
+        }
         if (space == std::string::npos) break;
         pos = space + 1;
     }
