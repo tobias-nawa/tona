@@ -30,6 +30,16 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
+## [1.0.0-rc.3] - 2026-12-17
+
+Third release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.3`). 1.0.0-rc.2 was built but not published,
+because the local check build of the Linux document reader did not match; this candidate contains everything listed
+under 1.0.0-rc.2 and 1.0.0-rc.1, plus this fix:
+
+### Fixed
+
+- The release build of the document reader is reproducible again, so every Linux release can be checked by rebuilding it.
+
 ## [1.0.0-rc.2] - 2026-12-17
 
 Second release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.2`). The release build of 1.0.0-rc.1 stopped

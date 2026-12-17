@@ -92,7 +92,9 @@ cmake --build "$engine_build" -j"$jobs" --target tona-server tona
 
 app_bin=$work/tona-app
 agent_bin=$work/tona-agent
-go_ldflags="-s -w -X main.version=$version -X main.commit=${commit:0:12}"
+# -buildid= keeps the Go build ID out of the binary: with cgo it hashes CGO_CFLAGS, whose include and
+# -ffile-prefix-map paths are absolute and differ between the CI and a local rebuild (release-verify-build.sh).
+go_ldflags="-s -w -buildid= -X main.version=$version -X main.commit=${commit:0:12}"
 echo "== tona-app and tona-agent (Go static PIE, CGO_ENABLED=0)"
 CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
     "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="$go_ldflags" \
