@@ -449,7 +449,7 @@ void test_policy_prompt_and_headless_gate() {
         SEE(s, "    " + url);
         SEE(s, "The weights come from the publishers. Their terms bind you directly.");
         SEE(s, "If you open Tona's API to others, pass the terms on.");
-        SEE(s, "Enter accept and install");
+        SEE(s, "Enter/y accept and install");
         NOT_SEE(s, body);
         NOT_SEE(s, "Known limitations");
         NOT_SEE(s, "changed since");
