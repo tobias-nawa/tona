@@ -174,7 +174,8 @@ void test_diarization_offer_and_doctor_vram() {
     // Issue #966: nemotron-3-diarization is listed in offer.json and resolves in client commands
     const Offer real_offer = build_offer(nullptr);
     EXPECT(resolve_model(real_offer, "nemotron-3-diarization") == "nemotron-3-diarization");
-    EXPECT(resolve_model(real_offer, "Nemotron Diar") == "nemotron-3-diarization");
+    EXPECT(resolve_model(real_offer, "Nemotron Diar") == "nemotron-3-diarization");  // the old short name
+    EXPECT(resolve_model(real_offer, "Nemotron 3 Diarization") == "nemotron-3-diarization");
     ApiRig r("api-diar");
     r.svc.offer = [] { return build_offer(nullptr); };
     r.svc.catalog = [&] { return tona::install::release_catalog(r.env.models_dir); };

@@ -73,11 +73,8 @@ std::string join_labels(const std::vector<std::string>& labels) {
     return out;
 }
 
-std::string format_specialist_note(const std::vector<std::string>& labels, const ReqScore& sc) {
-    std::string head = join_labels(labels);
-    if (sc.total > 0 && sc.passed >= 0) return std::format("{} {}/{}", head, sc.passed, sc.total);
-    if (sc.pct >= 0.0) return std::format("{} {:.1f}%", head, sc.pct);
-    return head;
+std::string format_specialist_note(const std::vector<std::string>& labels, const ReqScore&) {
+    return join_labels(labels);
 }
 
 std::string join_compact(const std::vector<std::string>& labels) {
@@ -87,12 +84,10 @@ std::string join_compact(const std::vector<std::string>& labels) {
 }
 
 std::string format_primary_reason(const std::string& domain, const std::vector<std::string>& labels,
-                                  const offer::ModelCard& card, const std::vector<ReqScore>& scores) {
+                                  const offer::ModelCard& card, const std::vector<ReqScore>&) {
     std::string note = join_compact(labels);
     if (note.empty() && !card.strengths.empty())
         note = card.strengths.front().brief.empty() ? card.strengths.front().text : card.strengths.front().brief;
-    if (domain == "Coding" && labels.size() == 1 && !scores.empty() && scores.front().total > 0)
-        return std::format("{} ({} {}/{})", domain, note, scores.front().passed, scores.front().total);
     return note.empty() ? domain : std::format("{} ({})", domain, note);
 }
 

@@ -208,8 +208,8 @@ void test_step_texts(const Module& m, const std::string& repo) {
     for (const Target& t : {checkout, release_target("/nonexistent/tona")}) {
         std::string all;
         for (const Step& st : plan_steps(h, s, t)) all += step_text(st) + "\n";
-        expect(all.contains("Download and verify: Coder · ") && all.contains("Expert profile: Ornith") &&
-                   !all.contains("coder-iq1_m"),
+        expect(all.contains("Download and verify: Qwen3.8 Flash Next Coder · ") &&
+                   all.contains("Expert profile: Ornith 1.5 35B") && !all.contains("coder-iq1_m"),
                "model steps name the model as the model page does");
     }
 }
