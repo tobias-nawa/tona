@@ -12,6 +12,7 @@
 #include "core/hw.h"
 #include "core/module.h"
 #include "core/sys.h"
+#include "offer/offer.h"
 
 namespace fs = std::filesystem;
 
@@ -84,15 +85,21 @@ Check check(const char* name, bool ok, std::string detail, std::string fix = "")
     return {name, ok, std::move(detail), ok ? "" : std::move(fix)};
 }
 
+// The name of a model as the Models page shows it; the catalog id is for commands, not for people
+std::string model_label(const std::string& id) {
+    if (const offer::ModelCard* c = offer::model_card(id)) return c->name;
+    if (const install::CatalogEntry* e = install::find_entry(id)) return e->title;
+    return id;
+}
+
 std::vector<Check> file_checks(const Facts& f) {
     std::vector<Check> out;
     out.push_back(check("binaries", f.server_binary_exists, f.server_binary, f.release ? "tona setup" : "just build"));
     if (f.toolchain_needed) out.push_back(check("toolchain", f.toolchain_exists, f.toolchain_path, "scripts/setup.sh"));
-    std::string models =
-        f.model_id.empty() ? (f.model_present ? "ok" : "missing") : f.model_id + (f.model_present ? " ok" : " missing");
-    if (!f.drafter_id.empty()) models += ", " + f.drafter_id + (f.drafter_present ? " ok" : " missing");
-    out.push_back(check("models", f.model_present && f.drafter_present, models,
-                        "tona models (then d on the model), or tona setup --models " + f.model_id));
+    std::string models = f.model_id.empty() ? (f.model_present ? "ok" : "missing")
+                                            : model_label(f.model_id) + (f.model_present ? " ok" : " missing");
+    if (!f.drafter_id.empty()) models += std::string(", drafter") + (f.drafter_present ? " ok" : " missing");
+    out.push_back(check("models", f.model_present && f.drafter_present, models, "tona models (then d on the model)"));
     if (f.profile_needed) out.push_back(check("profile", f.profile_exists, f.profile_path, "tona setup"));
     out.push_back(check("key", !f.key_needed || f.key_exists, f.key_needed ? f.key_path : "no key set",
                         f.release ? "tona setup" : "just start creates it, or tona setup"));

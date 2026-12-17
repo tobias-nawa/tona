@@ -20,11 +20,22 @@ std::string option_row(const UiState& s, int index, const std::string& text, con
     return "   " + text + (note.empty() ? "" : "    " + dim(note));
 }
 
-std::string check_row(const Check& c) {
+// One line when the finding and its fix fit; else the finding, and the fix on a line below (a fix cut off is no fix)
+Lines check_rows(const UiState& s, const Check& c) {
     const std::string state = c.ok ? paint_ok(tr("check_ok")) : paint_warn(tr("check_warn"));
-    std::string row = "   " + cell(tr("check_" + c.name), 16) + " " + top::fit(state, 6) + c.detail;
-    if (!c.ok && !c.fix.empty()) row += "  " + dim("→ " + c.fix);
-    return row;
+    const std::string head = "   " + cell(tr("check_" + c.name), 16) + " " + top::fit(state, 6);
+    const int room = s.width - 1 - top::width(head);
+    const std::string fix = !c.ok && !c.fix.empty() ? "→ " + c.fix : "";
+    if (fix.empty() || top::width(c.detail) + 2 + top::width(fix) <= room)
+        return {head + (c.detail.size() <= (size_t)room ? c.detail : cell(c.detail, room)) +
+                (fix.empty() ? "" : "  " + dim(fix))};
+    Lines out;
+    const std::string indent((size_t)top::width(head), ' ');
+    const Lines detail = wrap_lines(c.detail, room);
+    out.push_back(head + detail.front());
+    for (size_t i = 1; i < detail.size(); i++) out.push_back(indent + detail[i]);
+    for (const std::string& l : wrap_lines(fix, room)) out.push_back(indent + dim(l));
+    return out;
 }
 
 const ModelCard* recommended_card(const UiState& s) {
@@ -64,7 +75,8 @@ Lines view_server_down(const UiState& s, int rows) {
         return out;
     }
     out.push_back(section_row(tr("down_found")));
-    for (const Check& c : s.checks) out.push_back(check_row(c));
+    for (const Check& c : s.checks)
+        for (std::string& l : check_rows(s, c)) out.push_back(std::move(l));
     if (s.checks.empty()) out.push_back("   " + dim(tr("down_checking")));
     if (s.show_log) {
         out.push_back(section_row(tr("sec_log")));
