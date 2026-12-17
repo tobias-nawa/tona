@@ -168,9 +168,10 @@ Lines view_start(const UiState& s, int rows) {
     Lines out;
     if (s.server.loading())
         loading_rows(s, out);
-    else if (!s.server.error.empty())
+    else if (!s.server.error.empty()) {
         out.push_back(" " + paint_bad(fill(tr("load_failed"), s.server.error)));
-    else
+        if (!s.show_log) out.push_back(" " + tr("load_failed_next"));  // not in the log, which it points at
+    } else
         active_rows(s, out);
     out.emplace_back();
     memory_rows(s, out);

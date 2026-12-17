@@ -34,6 +34,7 @@
 #endif
     {"log_none", "no log"},
     {"load_failed", "Load failed: {}"},
+    {"load_failed_next", "Try a smaller model (key 2) or read the log (key l)."},
     {"update_loading", "Downloading update {}: {}%"},
     {"update_ready", "Update {} ready, signed. Key u, asks first."},
     {"update_ready_security", "Security update {} ready, signed. Key u, asks first."},
