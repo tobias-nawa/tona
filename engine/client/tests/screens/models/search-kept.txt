@@ -3,10 +3,11 @@
  Filter: all tasks · any language · fits this PC   f filter  t language  m size                                         
  / qwen                sort recommended ▼                                1 of 2  │                                      
    Model                    Quality             This PC      Size     Status     │ Qwen4 35B                            
-   Qwen4 35B                ███░░ 59%          95 tok/s   32.9 GB  code,know     │ Recommended for Knowledge and resear…
+   Qwen4 35B                ████░ 77%          95 tok/s   32.9 GB  code,know     │ Recommended for Knowledge and resear…
  ────────────────────────────────────────────────────────────────────────────    │                                      
- ▸ Qwen3.8 Flash Next Coder ███░░ 58%          95 tok/s   58.4 GB     active     │ Good for  TypeScript, Rust, C#       
-                                                                                 │ Weaker at Python, JavaScript, Go     
+ ▸ Qwen3.8 Flash Next Coder ███░░ 58%          95 tok/s   58.4 GB     active     │ Good for  Python, TypeScript,        
+                                                                                 │           JavaScript, Rust, C#, Go   
+                                                                                 │ Weaker at still open                 
                                                                                  │ Still openJava, C++, PHP,            
                                                                                  │           Dart/Flutter, Shell/Bash   
                                                                                  │ Speed     writes ≈ 94.8 tokens/s at  
@@ -15,7 +16,6 @@
                                                                                  │ Size      32.9 GB                    
                                                                                  │ License   Apache-2.0: free for       
                                                                                  │           private and commercial use 
-                                                                                 │                                      
                                                                                  │                                      
                                                                                  │                                      
                                                                                  │                                      

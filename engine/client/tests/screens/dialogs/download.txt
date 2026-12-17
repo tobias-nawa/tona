@@ -13,9 +13,9 @@
       │                                                                  │                                              
       │ Enter do it   Esc cancel                                         │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
-   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   22.0 GB       know     │ License   Apache-2.0: free for       
-   Documents and images     ████░ open                –                 docs     │           private and commercial use 
-                                                                                 │                                      
+   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   22.0 GB       know     │ Size      32.9 GB                    
+   Documents and images     ████░ open                –                 docs     │ License   Apache-2.0: free for       
+                                                                                 │           private and commercial use 
                                                                                  │                                      
                                                                                  │                                      
                                                                                  │                                      

@@ -4,6 +4,7 @@
    Project      ~/projects/sensor-daemon                                                                                
                 found: Rust 81%, Shell 12%                                                                              
    Model        Qwen3.8 Flash Next Coder (loaded)                                                                       
+                Suggestion: Ornith 1.5 35B suits Rust better. key w                                                     
                                                                                                                         
                 Command: tona junie ~/projects/sensor-daemon                                                            
                 A switch would cut the 2 running conversations.                                                         
@@ -14,7 +15,6 @@
                                                                                                                         
  Started recently                                                                                                       
    pi        ~/api-core                   Ornith     17 min ago                                                         
-                                                                                                                        
                                                                                                                         
                                                                                                                         
                                                                                                                         

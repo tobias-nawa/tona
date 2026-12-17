@@ -4,7 +4,7 @@
    Project      ~/projects/sensor-daemon                                                                                
                 found: Rust 90%                                                                                         
    Model        Qwen3.8 Flash Next Coder (loaded)                                                                       
-                Suggestion: Qwen4 35B suits Rust better. key w                                                          
+                Suggestion: Ornith 1.5 35B suits Rust better. key w                                                     
    Tools        [x] all (MCP, skills)                                                                                   
    Thinking     ( ) short   (•) medium   ( ) long                                                                       
                                                                                                                         
