@@ -344,7 +344,7 @@ inline std::string line_diff(const std::string& want, const std::string& got) {
 
 // The port of a test server is a different one each run: the snapshot keeps the word, not the number
 inline std::string without_ports(const std::string& text) {
-    static const std::regex port("127\\.0\\.0\\.1:[0-9]{5}");  // a test server takes a port of the ephemeral range
+    static const std::regex port(R"(127\.0\.0\.1:[0-9]{5})");  // a test server takes a port of the ephemeral range
     return std::regex_replace(text, port, "127.0.0.1:PORT");
 }
 

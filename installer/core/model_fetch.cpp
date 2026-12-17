@@ -151,7 +151,7 @@ std::string download_rest(const ModelSource& src, const std::string& url, const 
 // What the lines of the log and the errors call a file: the model by its name, not the file on disk
 std::string file_label(const CatalogEntry& e, const ModelFile& f) {
     const offer::ModelCard* card = offer::model_card(e.id);
-    const std::string name = card ? card->name : e.title;
+    std::string name = card ? card->name : e.title;
     if (e.files.size() < 2) return name;
     const auto at = std::ranges::find_if(e.files, [&](const ModelFile& x) { return x.name() == f.name(); });
     return std::format("{} (file {} of {})", name, (at - e.files.begin()) + 1, e.files.size());

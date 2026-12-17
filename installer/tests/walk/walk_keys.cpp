@@ -109,7 +109,7 @@ std::vector<Event> help_keys(const Screen& screen, World& world) {
 
 // "[k] reveal", "key b", "(l)" in the text of the screen name a key
 std::vector<Event> inline_keys(const std::string& text) {
-    static const std::regex named("\\[([^ x])\\]|\\bkey ([a-z?/])\\b|\\(([a-z])\\)|\\bthen ([a-z])\\.");
+    static const std::regex named(R"(\[([^ x])\]|\bkey ([a-z?/])\b|\(([a-z])\)|\bthen ([a-z])\.)");
     std::vector<Event> keys;
     for (std::sregex_iterator it(text.begin(), text.end(), named), end; it != end; ++it)
         for (size_t g = 1; g < it->size(); g++)

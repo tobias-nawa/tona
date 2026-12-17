@@ -84,7 +84,8 @@ in::ReleaseSources World::sources(Net net, const fs::path& root, const std::stri
     src.update->layout.root = root;
     src.update->platform = platform;
     src.update->fetch.read_seconds = net == Net::Slow ? 1 : 5;
-    if (net == Net::Down) src.update->base = *update::parse_base("http://127.0.0.1:1/releases");
+    if (net == Net::Down)
+        src.update->base = update::parse_base("http://127.0.0.1:1/releases").value_or(src.update->base);
     src.models.base = "http://127.0.0.1:" + std::to_string(models_.port());
     src.models.fetch.allow_http_loopback = true;
     src.models.fetch.connect_seconds = 3;

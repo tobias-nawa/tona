@@ -107,7 +107,7 @@ sc::Findings check_coverage(const std::vector<Screen>& screens, const std::vecto
          {in::PolicyLoad::Idle, in::PolicyLoad::Loading, in::PolicyLoad::Ready, in::PolicyLoad::Failed})
         if (!all_text.contains(policy_text(s)))
             out.push_back(std::string("no screen shows the licence page with \"") + policy_text(s) + "\"");
-    if (screens.size() != reached.size()) out.push_back("a screen of the list was not walked");
+    if (screens.size() != reached.size()) out.emplace_back("a screen of the list was not walked");
     return out;
 }
 

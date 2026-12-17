@@ -146,7 +146,7 @@ public:
     void terms(Terms t);
     // An install that was there before: the signed release (or a developer build from a checkout) is in place
     void preinstall();
-    void dev_install();
+    void dev_install() const;
 
 private:
     int run_step(const in::Step& st, const in::LineFn& out);

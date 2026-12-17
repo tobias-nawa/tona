@@ -42,7 +42,7 @@ const std::vector<std::string>& internal_ids() {
 
 // The sandbox folder and the ports of the servers differ from run to run; the snapshot names neither
 std::string without_run_data(std::string row, const std::string& home) {
-    static const std::regex port("127\\.0\\.0\\.1:[0-9]+");
+    static const std::regex port(R"(127\.0\.0\.1:[0-9]+)");
     for (size_t at = row.find(home); !home.empty() && at != std::string::npos; at = row.find(home, at + 1))
         row.replace(at, home.size(), "~");
     return std::regex_replace(row, port, "127.0.0.1:PORT");
@@ -92,7 +92,7 @@ void check_frame(const sc::Frame& f, const Screen& screen, sc::Findings& out) {
     if (!screen.self.empty()) add(sc::check_no_self_hint(f, screen.self));
     // "Step failed (status 1): (minisign signature, then SHA-256 ...)": the description of a step as if it were a
     // command
-    static const std::regex as_command("Step failed \\(status [0-9]+\\): \\(");
+    static const std::regex as_command(R"(Step failed \(status [0-9]+\): \()");
     if (std::regex_search(sc::plain_text(f), as_command))
         out.push_back(f.name + ": a step that ran inside the installer is named as a command");
     if (screen.error) {

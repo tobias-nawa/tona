@@ -136,7 +136,7 @@ void Rig::preinstall() {
     real.front().action([](const std::string&) {});
 }
 
-void Rig::dev_install() {
+void Rig::dev_install() const {
     fs::create_directories(fs::path(root()) / "versions/dev/bin");
     std::error_code ec;
     fs::create_symlink("versions/dev", fs::path(root()) / "current", ec);
@@ -144,7 +144,6 @@ void Rig::dev_install() {
 
 int Rig::cached_step(const std::string& key, const in::LineFn& out, const std::function<int(const in::LineFn&)>& run) {
     const std::string dir = dir_.path().string();
-    const std::string port_text = "127.0.0.1:";
     if (const auto it = world_.cache().find(key); it != world_.cache().end()) {
         for (const std::string& l : it->second.lines) out(replace_all(l, kRoot, dir));
         return it->second.status;
