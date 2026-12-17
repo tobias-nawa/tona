@@ -303,10 +303,10 @@ void test_update_dialog_release_notes() {
     EXPECT(has(t, "### Added") && has(t, "`tona`, the control centre"));
     // The long first item is wrapped, not cut at the border: its last words are on screen
     EXPECT(has(t, "per task and downloads it."));
-    EXPECT(has(t, "..."));  // the rows beyond the eighth are marked as left out
+    EXPECT(has(t, "…"));  // the rows beyond the eighth are marked as left out
     EXPECT(!has(t, "Fifth change"));
     s.update.changelog = "Short note.";
-    EXPECT(!has(plain(render(s)), "..."));
+    EXPECT(!has(plain(render(s)), "…"));
     dump("update-notes", lines);
 }
 

@@ -20,7 +20,7 @@
     {"ask_policy_accept", "Accept with"},
     {"policy_title", "{} for {}"},
     {"policy_position", "  lines {} to {} of {}"},
-    {"policy_loading", "Fetching the policy from the publisher's page ..."},
+    {"policy_loading", "Fetching the policy from the publisher's page …"},
     {"policy_failed", "The policy page cannot be fetched, so it cannot be shown or accepted. Check the connection; Esc closes."},
     {"policy_changed", "The text changed since {}. The text below is the live one."},
     {"ask_stop_title", "Stop the server?"},
