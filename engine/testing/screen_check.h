@@ -342,7 +342,14 @@ inline std::string line_diff(const std::string& want, const std::string& got) {
     return out;
 }
 
-inline Findings check_snapshot(const fs::path& dir, const std::string& rel, const std::string& text, bool update) {
+// The port of a test server is a different one each run: the snapshot keeps the word, not the number
+inline std::string without_ports(const std::string& text) {
+    static const std::regex port("127\\.0\\.0\\.1:[0-9]{5}");  // a test server takes a port of the ephemeral range
+    return std::regex_replace(text, port, "127.0.0.1:PORT");
+}
+
+inline Findings check_snapshot(const fs::path& dir, const std::string& rel, const std::string& screen, bool update) {
+    const std::string text = without_ports(screen);
     const fs::path file = dir / rel;
     if (update) {
         fs::create_directories(file.parent_path());
