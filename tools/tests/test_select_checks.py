@@ -77,6 +77,11 @@ def test_only_a_readme_needs_only_the_gates(fake_graph):
     assert not data["unit_tests"] and not data["python_tests"] and not data["bit_exact"]
 
 
+def test_a_rebuilder_key_needs_only_the_gates(fake_graph):
+    data = plan("release/rebuilders/homelab.pub")
+    assert (data["class"], data["goldens"], data["recipes"]) == ("C0", [], ["R0"])
+
+
 def test_a_docs_change_needs_no_build(monkeypatch):
     def broken(build):
         raise sg.GraphError("no build")
