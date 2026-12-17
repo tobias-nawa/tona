@@ -228,8 +228,8 @@ computed from the log since the last `vX.Y.Z` tag.
 
 1. **Prepare.** `main` green, `BENCHMARKS.md` current. `scripts/release-next.py` reads `git log <last tag>..HEAD` (PR
    titles, `tools/gates/pr_title.py`), applies SemVer (header of the script, versioning section of `CHANGELOG.md`) and
-   prints the version, a draft section and the `git tag` line; `--write` puts the draft below `## [Unreleased]`. Choose
-   `seq` (last published plus one). Edit the notes in `CHANGELOG.md` (`## [X.Y.Z] - YYYY-MM-DD`, empty `[Unreleased]`
+   prints the version, a draft section and the `git tag` line; `--write` puts the draft below `## [Unreleased]`.
+   Edit the notes in `CHANGELOG.md` (`## [X.Y.Z] - YYYY-MM-DD`, empty `[Unreleased]`
    above): short lines on what users get, what breaks, security fixes with CVE. The first release names the key IDs
    (first line of `release/main.pub`, `release/backup.pub`). Notes are fixed once the tag is pushed
    (`scripts/release-build.sh` copies them into the signed manifest; no section, no build: `scripts/release_notes.py`).
@@ -244,8 +244,9 @@ computed from the log since the last `vX.Y.Z` tag.
 5. **Test.** Install the draft into a scratch `~/.local/share/tona`, start `tona-server`, run `scripts/golden.sh compare`.
    On a Mac: `macos-arm64-tona`, `tona start`, one request (Metal library found, no Homebrew path left). On Windows (clean
    user, no CUDA Toolkit): `windows-x86_64-tona.exe`, setup, `tona start`, one request, `tona status`.
-6. **Sign and publish:** `scripts/release-sign.sh vX.Y.Z --seq N --yubikey` (`--expires-days D` default 180, `--severity
-   security`, or `--pubkey release/backup.pub` with the backup YubiKey). It checks attestations, hashes and `seq`,
+6. **Sign and publish:** `scripts/release-sign.sh vX.Y.Z --yubikey` (`seq` is the newest published one plus one, or 1;
+   `--seq N` sets it, `--expires-days D` default 180, `--severity security`, or `--pubkey release/backup.pub` with the
+   backup YubiKey). It checks attestations, hashes and `seq`,
    writes `manifest.json`, signs on the YubiKey 5 PIV Ed25519 key (`slot 9c`, PIN + two hardware touches via
    `scripts/release_sign_yubikey.py`), verifies against the key compiled into `tona` with `minisign -V -H`, uploads,
    asks again, publishes and verifies the published files.

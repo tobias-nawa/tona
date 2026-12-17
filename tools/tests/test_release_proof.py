@@ -272,11 +272,8 @@ def test_sign_refuses_sbom_missing_from_sha256sums(proof_env) -> None:
     assert "SHA256SUMS does not list exactly the assets" in r.stderr
 
 
-def test_sign_ignores_mobile_releases_when_checking_prev_seq(proof_env) -> None:
-    assert verify(proof_env).returncode == 0
-    gh_path = Path(proof_env["env"]["PATH"].split(":")[0]) / "gh"
-    gh_path.write_text(
-        """#!/bin/sh
+# Stands in for gh with published releases: mobile ones first, then v0.0.1 with seq 5
+FAKE_GH_PUBLISHED = """#!/bin/sh
 case "$1 $2" in
 "release download")
     tag=$3
@@ -302,30 +299,31 @@ case "$1 $2" in
 esac
 echo "unexpected gh call: $*" >&2
 exit 1
-""",
-        encoding="utf-8",
-    )
+"""
+
+
+def sign_after_published(p: dict, *seq_args: str) -> subprocess.CompletedProcess:
+    assert verify(p).returncode == 0
+    gh_path = Path(p["env"]["PATH"].split(":")[0]) / "gh"
+    gh_path.write_text(FAKE_GH_PUBLISHED, encoding="utf-8")
     gh_path.chmod(0o755)
-    dl = proof_env["tmp"] / "dl-mobile"
+    dl = p["tmp"] / "dl-published"
     dl.mkdir()
-    r = run(
-        [
-            "bash",
-            str(proof_env["repo"] / "scripts/release-sign.sh"),
-            TAG,
-            "--seq",
-            "5",
-            "--dir",
-            str(dl),
-            "--pubkey",
-            str(proof_env["repo"] / "release/main.pub"),
-        ],
-        proof_env["env"],
-        cwd=proof_env["repo"],
-    )
+    script = str(p["repo"] / "scripts/release-sign.sh")
+    cmd = ["bash", script, TAG, *seq_args, "--dir", str(dl), "--pubkey", str(p["repo"] / "release/main.pub")]
+    return run(cmd, p["env"], cwd=p["repo"])
+
+
+def test_sign_ignores_mobile_releases_when_checking_prev_seq(proof_env) -> None:
+    r = sign_after_published(proof_env, "--seq", "5")
     assert r.returncode != 0
     assert "seq 5 is not greater than the published seq 5" in r.stderr
     assert "mobile release" not in r.stderr
+
+
+def test_sign_without_seq_takes_the_published_seq_plus_one(proof_env) -> None:
+    r = sign_after_published(proof_env)
+    assert "seq 6 > 5" in r.stdout, r.stdout + r.stderr
 
 
 @pytest.mark.parametrize(
