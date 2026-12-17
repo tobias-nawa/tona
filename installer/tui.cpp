@@ -152,14 +152,14 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"↑↓", "row"}, {"←→", "choice"}, {"", "type a number"}, {"Esc", "back"}, {"?", "help"}},
         {{"↑↓", "choose"}, {"Enter", "go on"}, {"b", "report"}, {"?", "help"}, {"q", "quit"}},
         {{"↑↓", "choose"}, {"Enter", "take"}, {"p", "check again"}, {"Esc", "back"}, {"?", "help"}},
-        {{"↑↓", "scroll"}, {"y/Enter", "accept"}, {"n/Esc", "decline"}, {"r", "retry"}},
+        {{"Enter", "accept and install"}, {"Esc", "back"}},
         {{"↑↓", "choose"}, {"Enter", "run"}, {"l", "log"}, {"?", "help"}},
         {{"Enter", "continue"}, {"?", "help"}, {"q", "quit"}},
         {{"Enter", "continue"}, {"Space", "toggle"}, {"↑↓←→/Tab", "move"}, {"q", "quit"}},
         {{"↑↓", "move"}, {"Space", "toggle"}, {"/", "search"}, {"s", "sort"}, {"i", "details"}, {"Esc", "done"}},
         {{"", "type to search"}, {"↑↓", "choose"}, {"Enter", "keep"}, {"Esc", "clear"}},
         {{"↑↓", "row"}, {"←→/Space", "change"}, {"e", "more"}, {"Esc", "back"}},
-        {{"Enter", "install & start"}, {"Space", "toggle"}, {"o", "options"}, {"Esc", "back"}},
+        {{"Enter", "install & start"}, {"Space", "tick"}, {"↑↓", "move"}, {"o", "options"}, {"Esc", "back"}},
         {{"l", "log"}, {"Ctrl+C", "ends after the step; a download resumes where it left off"}},
         {{"Enter", "finish"}, {"k", "key"}, {"l", "log"}},
         {{"↑↓", "choose"}, {"Space", "on/off"}, {"Enter", "apply"}},
@@ -235,6 +235,8 @@ std::string Wizard::step1_signature() const {
 
 Settings Wizard::selected_settings() const {
     Settings next = apply_selection(s(), st_.selection);
+    // With offer data, no tick means no model (0 GB, 0 models); the module's default stays only without offer data
+    if (st_.selection.models.empty() && !offer::model_cards().empty()) next.model.clear(), next.models.clear();
     const bool valid_custom = s().drafter == "none" || !drafter_entry_id(s().drafter, next.model).empty();
     if (drafter_custom_ && next.model == s().model && valid_custom) next.drafter = s().drafter;
     return next;
@@ -251,7 +253,10 @@ void Wizard::sync_step2_models(bool force) {
     if (!force && sig == step1_sig_ && !recs_.empty()) return;
     const bool first_with_explicit = step1_sig_.empty() && (opts_.names_something() || st_.had_conf);
     step1_sig_ = sig;
-    recs_ = recommend_for_setup(st_.selection, st_.match.budget);
+    // A recording needs a model whatever was chosen on page 1: the audio table is always there with one model ticked
+    Selection with_audio = st_.selection;
+    if (!contains(with_audio.tasks, "transcription")) with_audio.tasks.emplace_back("transcription");
+    recs_ = recommend_for_setup(with_audio, st_.match.budget);
     if (!first_with_explicit) {
         st_.selection.models.clear();
         for (const SetupRec& r : recs_)

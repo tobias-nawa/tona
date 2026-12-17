@@ -137,25 +137,6 @@ double spoken_score_pct(std::string_view text, std::string_view lang_id) {
     return general;
 }
 
-int card_strong_count(const offer::ModelCard& c) {
-    int n = 0;
-    for (const offer::LanguageVerdict& v : c.languages)
-        if (v.level == offer::Level::Strong) ++n;
-    return n;
-}
-
-double card_overall_coding_pct(const offer::ModelCard& c) {
-    double sum = 0.0;
-    int count = 0;
-    for (const offer::LanguageVerdict& v : c.languages) {
-        if (v.basis != offer::Basis::Measured) continue;
-        int p = 0, t = 0;
-        double pct = 0.0;
-        if (parse_ratio(v.detail, p, t, pct)) sum += pct, ++count;
-    }
-    return count > 0 ? sum / static_cast<double>(count) : -1.0;
-}
-
 // Breadth of multilingual support derived neutrally from offer.json strengths/weaknesses:
 // broad multilingual models outrank narrow regional (e.g. 2-language) models on unbenchmarked world languages.
 int card_spoken_breadth(const offer::ModelCard& c) {
@@ -173,21 +154,6 @@ int card_spoken_breadth(const offer::ModelCard& c) {
         if (low.contains("multilingual") || low.contains("more languages")) ++count;
     }
     return count;
-}
-
-bool compare_in_top_band(const setup_detail::ReqScore& a, const setup_detail::ReqScore& b,
-                         const setup_detail::BandAnchor& anchor) {
-    using namespace setup_detail;
-    const bool la = a.contention <= anchor.min_contention + kContentionTieEps + 1e-9;
-    const bool lb = b.contention <= anchor.min_contention + kContentionTieEps + 1e-9;
-    if (la != lb) return la;
-    if (!la && std::abs(a.contention - b.contention) > 1e-6) return a.contention < b.contention;
-    if (std::abs(a.decode_tps - b.decode_tps) > 1e-6) return a.decode_tps > b.decode_tps;
-    if (std::abs(a.fallback_pct - b.fallback_pct) > 1e-6) return a.fallback_pct > b.fallback_pct;
-    const double pa = effective_pct(a), pb = effective_pct(b);
-    if (std::abs(pa - pb) > 1e-6) return pa > pb;
-    if (std::abs(a.contention - b.contention) > 1e-6) return a.contention < b.contention;
-    return a.size_bytes < b.size_bytes;
 }
 
 }  // namespace
@@ -238,84 +204,97 @@ double card_decode_tps(const offer::ModelCard& c) {
     return (r && r->decode_tps) ? *r->decode_tps : 0.0;
 }
 
-ReqScore coding_score(const offer::ModelCard& c, const std::string& lang_id, const HwBudget& budget) {
-    ReqScore s;
-    s.overall_strong = card_strong_count(c);
-    s.fallback_pct = card_overall_coding_pct(c);
-    s.fit_rank = static_cast<int>(model_fit(c, budget));
-    s.contention = model_contention(c, budget);
-    s.decode_tps = card_decode_tps(c);
-    s.size_bytes = c.size_bytes;
-    if (const offer::LanguageVerdict* v = c.verdict(lang_id)) {
-        s.is_strong = v->level == offer::Level::Strong;
-        s.is_weak = v->level == offer::Level::Weak;
-        s.has_weak = s.is_weak;
-        s.measured = v->basis == offer::Basis::Measured;
-        if (s.measured) parse_ratio(v->detail, s.passed, s.total, s.pct);
-    }
-    return s;
+double task_speed(const offer::ModelCard& c, const std::string& task) {
+    if (task != "transcription") return card_decode_tps(c);
+    // Speech models store the real-time factor as their prefill rate (audio seconds per second)
+    const offer::Rate* r = c.rate_at(0);
+    return (r && r->prefill_tps) ? *r->prefill_tps : 0.0;
 }
 
-ReqScore knowledge_score(const offer::ModelCard& c, const std::string& lang_id, const HwBudget& budget) {
-    ReqScore s;
-    s.overall_strong = card_spoken_breadth(c);
-    s.fallback_pct = measured_knowledge_pct(c);
-    s.fit_rank = static_cast<int>(model_fit(c, budget));
-    s.contention = model_contention(c, budget);
-    s.decode_tps = card_decode_tps(c);
-    s.size_bytes = c.size_bytes;
-    for (const offer::Remark& w : c.weaknesses)
-        if (remark_weak_for_spoken(w, lang_id)) s.is_weak = true, s.has_weak = true;
+double speed_weight(const std::string& task) {
+    if (task == "coding") return kCodingSpeedWeight;
+    if (task == "knowledge") return kKnowledgeSpeedWeight;
+    return kTranscriptionSpeedWeight;
+}
+
+std::string english_label(const std::string& id) {
+    const std::string name = spoken_english_name(id);
+    return name.empty() ? upper_ascii(id) : name;
+}
+
+namespace {
+
+double smoothed_error(int fails, int n) { return (static_cast<double>(fails) + 1.0) / (static_cast<double>(n) + 2.0); }
+
+std::vector<LangResult> coding_results(const offer::ModelCard& c) {
+    std::vector<LangResult> out;
+    for (const offer::Language& l : offer::languages()) {
+        const offer::LanguageVerdict* v = c.verdict(l.id);
+        int passed = 0, total = 0;
+        double pct = 0.0;
+        if (!v || v->basis != offer::Basis::Measured || !parse_ratio(v->detail, passed, total, pct)) continue;
+        out.push_back({l.id, l.label, static_cast<int>(std::lround(pct)), smoothed_error(total - passed, total)});
+    }
+    return out;
+}
+
+std::vector<LangResult> knowledge_results(const offer::ModelCard& c) {
+    std::vector<LangResult> out;
+    for (const KnowledgeLanguage& kl : knowledge_languages()) {
+        double best = -1.0;
+        for (const offer::Remark& r : c.strengths)
+            if (r.basis == offer::Basis::Measured && remark_mentions_spoken(r.text, kl.id))
+                best = std::max(best, spoken_score_pct(r.text, kl.id));
+        if (best < 0.0) continue;
+        const int fails = static_cast<int>(std::lround((100.0 - best) / 100.0 * kKnowledgeItemsPerLanguage));
+        out.push_back({kl.id, english_label(kl.id), static_cast<int>(std::lround(best)),
+                       smoothed_error(fails, kKnowledgeItemsPerLanguage)});
+    }
+    return out;
+}
+
+// "2.56% DE / 3.54% EN FLEURS WER": the word error rate of a language is the percent right before its code
+double wer_of(std::string_view text, const std::string& code) {
+    const std::string tag = "% " + code;
+    for (size_t at = text.find(tag); at != std::string_view::npos; at = text.find(tag, at + 1)) {
+        const size_t end = at + tag.size();
+        if (end < text.size() && std::isalnum(static_cast<unsigned char>(text[end]))) continue;
+        size_t start = at;
+        while (start > 0 && (std::isdigit(static_cast<unsigned char>(text[start - 1])) || text[start - 1] == '.'))
+            --start;
+        if (start < at) return std::strtod(std::string(text.substr(start, at - start)).c_str(), nullptr);
+    }
+    return -1.0;
+}
+
+std::vector<LangResult> transcription_results(const offer::ModelCard& c) {
+    std::vector<LangResult> out;
     for (const offer::Remark& r : c.strengths) {
-        if (!remark_mentions_spoken(r.brief, lang_id) && !remark_mentions_spoken(r.text, lang_id)) continue;
-        s.is_strong = true;
-        if (r.basis == offer::Basis::Measured) s.measured = true;
-        const double pct = spoken_score_pct(r.text, lang_id);
-        if (pct > s.pct) s.pct = pct;
+        if (r.basis != offer::Basis::Measured || !r.text.contains("WER")) continue;
+        for (const KnowledgeLanguage& kl : knowledge_languages()) {
+            const double wer = wer_of(r.text, upper_ascii(kl.id));
+            if (wer < 0.0) continue;
+            out.push_back({kl.id, english_label(kl.id), static_cast<int>(std::lround(100.0 - wer)), wer / 100.0});
+        }
     }
-    return s;
+    return out;
 }
 
-// Primary quality tier: direct verdict (!is_weak, is_strong, measured, !has_weak);
-// unmeasured Open rows fall back to overall domain evidence so measured multilingual models beat unmeasured ones.
-int quality_tier(const ReqScore& s) {
-    const int direct = (s.is_weak ? 0 : 8) + (s.is_strong ? 4 : 0) + (s.measured ? 2 : 0) + (s.has_weak ? 0 : 1);
-    if (s.is_strong || s.measured || s.is_weak) return direct * 4 + 3;
-    return direct * 4 + (s.fallback_pct >= 0.0 ? 2 : 0) + (s.overall_strong > 0 ? 1 : 0);
+}  // namespace
+
+std::vector<LangResult> language_results(const offer::ModelCard& c, const std::string& task) {
+    if (task == "coding") return coding_results(c);
+    if (task == "knowledge") return knowledge_results(c);
+    return transcription_results(c);
 }
 
-double effective_pct(const ReqScore& s) {
-    if (s.pct >= 0.0) return s.pct;
-    return (s.is_strong || s.measured || s.is_weak) ? -1.0 : s.fallback_pct;
+bool weak_in_language(const offer::ModelCard& c, const std::string& id) {
+    return std::any_of(c.weaknesses.begin(), c.weaknesses.end(),
+                       [&](const offer::Remark& w) { return remark_weak_for_spoken(w, id); });
 }
 
-bool in_top_band(const ReqScore& s, const BandAnchor& anchor) {
-    if (quality_tier(s) != anchor.best_tier) return false;
-    return anchor.best_pct < 0.0 || effective_pct(s) >= anchor.best_pct - kStatTiePct - 1e-6;
-}
-
-BandAnchor compute_band_anchor(const std::vector<ReqScore>& scores) {
-    BandAnchor a;
-    for (const ReqScore& s : scores) a.best_tier = std::max(a.best_tier, quality_tier(s));
-    for (const ReqScore& s : scores)
-        if (quality_tier(s) == a.best_tier) a.best_pct = std::max(a.best_pct, effective_pct(s));
-    for (const ReqScore& s : scores)
-        if (in_top_band(s, a)) a.min_contention = std::min(a.min_contention, s.contention);
-    return a;
-}
-
-bool compare_band_score(const ReqScore& a, const ReqScore& b, const BandAnchor& anchor) {
-    const int ta = quality_tier(a), tb = quality_tier(b);
-    if (ta != tb) return ta > tb;
-    const bool ba = in_top_band(a, anchor), bb = in_top_band(b, anchor);
-    if (ba != bb) return ba;
-    if (ba) return compare_in_top_band(a, b, anchor);
-    const double pa = effective_pct(a), pb = effective_pct(b);
-    if (std::abs(pa - pb) > 1e-6) return pa > pb;
-    if (std::abs(a.contention - b.contention) > 1e-6) return a.contention < b.contention;
-    if (std::abs(a.decode_tps - b.decode_tps) > 1e-6) return a.decode_tps > b.decode_tps;
-    if (std::abs(a.fallback_pct - b.fallback_pct) > 1e-6) return a.fallback_pct > b.fallback_pct;
-    return a.size_bytes < b.size_bytes;
+bool is_speaker_label_model(const offer::ModelCard& c) {
+    return contains(c.tasks, "transcription") && transcription_results(c).empty();
 }
 
 }  // namespace setup_detail

@@ -441,40 +441,40 @@
       "modeldb": "ornith-1.5-35b-a3b",
       "languages": {
         "python": {
-          "level": "weak",
+          "level": "strong",
           "basis": "measured",
-          "detail": "5 of 18 exercises within 4 attempts",
-          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+          "detail": "12 of 18 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         },
         "typescript": {
           "level": "strong",
           "basis": "measured",
-          "detail": "7 of 10 exercises within 4 attempts",
-          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+          "detail": "8 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         },
         "javascript": {
-          "level": "weak",
+          "level": "strong",
           "basis": "measured",
-          "detail": "8 of 20 exercises within 4 attempts",
-          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+          "detail": "13 of 20 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         },
         "rust": {
-          "level": "weak",
+          "level": "strong",
           "basis": "measured",
-          "detail": "5 of 10 exercises within 4 attempts",
-          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+          "detail": "8 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         },
         "csharp": {
           "level": "strong",
           "basis": "measured",
-          "detail": "8 of 10 exercises within 4 attempts",
-          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+          "detail": "10 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         },
         "go": {
-          "level": "weak",
+          "level": "strong",
           "basis": "measured",
-          "detail": "2 of 10 exercises within 4 attempts",
-          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+          "detail": "7 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         },
         "java": {
           "level": "open",
@@ -603,40 +603,40 @@
       "modeldb": "qwen4-35b-a3b",
       "languages": {
         "python": {
-          "level": "weak",
+          "level": "strong",
           "basis": "measured",
-          "detail": "7 of 18 exercises within 4 attempts",
-          "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+          "detail": "12 of 18 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         },
         "typescript": {
           "level": "strong",
           "basis": "measured",
           "detail": "8 of 10 exercises within 4 attempts",
-          "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+          "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         },
         "javascript": {
-          "level": "weak",
+          "level": "strong",
           "basis": "measured",
-          "detail": "7 of 20 exercises within 4 attempts",
-          "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+          "detail": "15 of 20 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         },
         "rust": {
           "level": "strong",
           "basis": "measured",
-          "detail": "6 of 10 exercises within 4 attempts",
-          "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+          "detail": "8 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         },
         "csharp": {
           "level": "strong",
           "basis": "measured",
-          "detail": "9 of 10 exercises within 4 attempts",
-          "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+          "detail": "10 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         },
         "go": {
-          "level": "weak",
+          "level": "strong",
           "basis": "measured",
-          "detail": "5 of 10 exercises within 4 attempts",
-          "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+          "detail": "6 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         },
         "java": {
           "level": "open",

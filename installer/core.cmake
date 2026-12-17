@@ -37,7 +37,7 @@ foreach(f sys hw speed disk pkgs plan config steps context_plan report catalog m
          autostart desktop/launcher flow space room describe step_text cli_args cli_plan start port progress shell_path preflight)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/${f}.cpp)
 endforeach()
-foreach(f chips score recommend rank)
+foreach(f chips score recommend)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/setup/${f}.cpp)
 endforeach()
 foreach(f release_base)

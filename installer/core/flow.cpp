@@ -146,6 +146,14 @@ offer::Level level_of(const std::string& model, const std::string& language) {
     return v ? v->level : offer::Level::Open;
 }
 
+// The recommended model of the audio table among those that fit; the first fitting one when none is
+std::string recommended_transcription(const Selection& sel, const std::vector<std::string>& fitting,
+                                      const HwBudget& budget) {
+    for (const RankedModel& m : rank_task("transcription", sel.knowledge_languages, budget, offer::model_cards()).rows)
+        if (m.recommended && contains(fitting, m.card->id)) return m.card->id;
+    return fitting.front();
+}
+
 }  // namespace
 
 bool contains(const std::vector<std::string>& v, const std::string& id) {
@@ -192,10 +200,6 @@ int compare_task_quality(const std::string& task, const offer::ModelCard& a, con
 bool better_for_task(const std::string& task, const std::string& hw_class, const HwBudget& budget,
                      const offer::ModelCard& a, const offer::ModelCard& b) {
     if (const int q = compare_task_quality(task, a, b); q != 0) return q < 0;
-    if (task == "transcription") {
-        const std::string pref = recommend_audio_model({}, budget);
-        if ((a.id == pref) != (b.id == pref)) return a.id == pref;
-    }
     const bool pa = is_primary_offer_for(task, hw_class, a.id), pb = is_primary_offer_for(task, hw_class, b.id);
     if (pa != pb) return pa;
     const int fa = static_cast<int>(model_fit(a, budget)), fb = static_cast<int>(model_fit(b, budget));
@@ -237,11 +241,8 @@ bool toggle_task(Selection& sel, const std::string& task, const HwBudget& budget
     flip(sel.tasks, task);
     if (!on) {
         if (const std::vector<std::string> models = fitting_models(task, budget); !models.empty()) {
-            std::string pick = models.front();
-            if (task == "transcription") {
-                const std::string audio = recommend_audio_model(sel.knowledge_languages, budget);
-                if (contains(models, audio)) pick = audio;
-            }
+            const std::string pick =
+                task == "transcription" ? recommended_transcription(sel, models, budget) : models.front();
             if (!contains(sel.models, pick)) sel.models.push_back(pick);
         }
     } else {

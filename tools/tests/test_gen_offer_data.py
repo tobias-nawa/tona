@@ -59,7 +59,7 @@ def test_use_policy_of_a_card_is_emitted_as_name_link_hash_and_day():
     model_id = next(iter(offer["models"]))
     card = json.loads(json.dumps(offer["models"][model_id]))
     languages = [lang["id"] for lang in offer["languages"]]
-    plain = gen.card(model_id, card, 1, languages)
+    plain = gen.card(model_id, card, 1, languages, "Test maker", [])
     assert '"https://example.org/p"' not in plain
     card["license"]["use_policy"] = {
         "name": "Policy",
@@ -67,5 +67,5 @@ def test_use_policy_of_a_card_is_emitted_as_name_link_hash_and_day():
         "sha256": "ab" * 32,
         "read": "2026-11-30",
     }
-    out = gen.card(model_id, card, 1, languages)
+    out = gen.card(model_id, card, 1, languages, "Test maker", [])
     assert '"Policy", "https://example.org/p"' in out and ('"' + "ab" * 32 + '", "2026-11-30"') in out
