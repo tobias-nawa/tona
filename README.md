@@ -97,15 +97,15 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | Model | Size | Strengths |
 |---|---|---|
 | Inkling 2 Mini | 11.9 GB | Top coding (64/78 across 6 languages), agent tool calls, math, and 5-language chat (88.0% DE/EN/FR/ES/IT); runs from 8 GB VRAM |
-| Ornith 1.5 35B-A3B | 21.7 GB | Multilingual knowledge and web search (90.0% DE/EN/FR/ES/IT, 97.0% web search), 58/78 coding with thinking on, fastest decode; runs from 8 GB VRAM |
+| Ornith 1.5 35B | 21.7 GB | Multilingual knowledge and web search (90.0% DE/EN/FR/ES/IT, 97.0% web search), 58/78 coding with thinking on, fastest decode; runs from 8 GB VRAM |
 | Qwen4 35B-A3B | 34.9 GB | Highest 5-language knowledge (90.2% DE/EN/FR/ES/IT, 87.7% closed-book), 59/78 coding with thinking on, 1M context, Apache-2.0; runs from 8 GB VRAM + 64 GB RAM (12–32 GB GPUs + 32 GB RAM, 32 GB Macs) |
-| Qwen Coder | 62.5 GB | Large coding model for 64 GB RAM PCs (C# 10/10, Python 13/18, JavaScript 12/20); direct answers, runs from 8 GB VRAM + 64 GB RAM |
+| Qwen3.8 Flash Next Coder | 62.5 GB | Large coding model for 64 GB RAM PCs (C# 10/10, Python 13/18, JavaScript 12/20); direct answers, runs from 8 GB VRAM + 64 GB RAM |
 | Ministral 3 14B Instruct | 8.2 GB | Compact multilingual assistant (83.5% DE/EN/FR/ES/IT, 100.0% web search); fits 12 GB VRAM and 16 GB Macs |
 | Nemotron 3.5 Bolt 74B | 23.0 GB | Multilingual knowledge (88.4% DE/EN/FR/ES/IT, #1 Italian 90.9%, #1 EU history) and instruction following (96.0%); runs from 8 GB VRAM |
 | Bienenelfe 1.1 (`IQ2_XS`) | 21.3 GB | Apache-2.0 German and English assistant (84.2% DE/EN/FR/ES/IT, 99.0% web search); runs from 8 GB VRAM + 64 GB RAM (12–32 GB GPUs + 32 GB RAM, 32 GB Macs) |
-| Parakeet Ultra (`Q8_0`) | 0.7 GB | Default fast speech-to-text on < 24 GB RAM and across 25 European languages (3.99% DE / 4.50% EN WER, 57x real-time on CPU, CC-BY-4.0) |
+| Moondream Parakeet Ultra (`Q8_0`) | 0.7 GB | Default fast speech-to-text on < 24 GB RAM and across 25 European languages (3.99% DE / 4.50% EN WER, 57x real-time on CPU, CC-BY-4.0) |
 | Cohere Transcribe 2.0 (`Q8_0`) | 2.4 GB | Default multilingual speech-to-text on >= 24 GB RAM across 14 languages (2.56% DE / 3.54% EN WER, 18x real-time on CPU, Apache-2.0) |
-| Nemotron-3-Diarization (`Q8_0`) | 109 MB | Speaker diarization for audio transcripts (`tona transcribe --diarize`, 174.2x real-time on CPU, 0.22 GB peak RSS, OpenMDW-1.1) |
+| Nemotron 3 Diarization (`Q8_0`) | 109 MB | Speaker diarization for audio transcripts (`tona transcribe --diarize`, 174.2x real-time on CPU, 0.22 GB peak RSS, OpenMDW-1.1) |
 | Granite Docling V2 (500M / 2B) | - | Local document OCR and layout extraction (`tona ocr` and desktop app scanned-page OCR, DocLang XML and OTSL tables, Apache-2.0) |
 
 *Models download from Hugging Face under their own licenses. `-`: not pinned as a downloadable GGUF yet (upstream V2 weights are safetensors-only; load a local unified `granite_docling` GGUF).*
@@ -117,9 +117,9 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | Model | RTX 4060 Ti (8 GB) | RTX 4070 Ti (12 GB) | RX 9060 XT (16 GB) | RTX 5080 (16 GB) | RTX 4090 (24 GB) | RTX 5090 (32 GB) | Apple M1 Max (32 GB) |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Inkling 2 Mini | 14 | 60 | 74 | 134 | 160 | 191 | 27 |
-| Ornith 1.5 35B-A3B | 59 | 164 | 126 | 265 | 391 | 494 | 63 |
+| Ornith 1.5 35B | 59 | 164 | 126 | 265 | 391 | 494 | 63 |
 | Qwen4 35B-A3B | 46 | 124 | 95 | 197 | 266 | 313 | 50 |
-| Qwen Coder | 13 | 40 | 95 | 97 | 183 | 304 | 10 |
+| Qwen3.8 Flash Next Coder | 13 | 40 | 95 | 97 | 183 | 304 | 10 |
 | Ministral 3 14B Instruct | - | 55 | 34 | 96 | 100 | 155 | 28 |
 | Nemotron 3.5 Bolt 74B | 18 | 78 | 90 | 219 | 333 | 425 | 32 |
 | Bienenelfe 1.1 (`IQ2_XS`) | 75 | 116 | 82 | 136 | 310 | 197 | 42 |
@@ -129,9 +129,9 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | Model | RTX 4060 Ti (8 GB) | RTX 4070 Ti (12 GB) | RX 9060 XT (16 GB) | RTX 5080 (16 GB) | RTX 4090 (24 GB) | RTX 5090 (32 GB) | Apple M1 Max (32 GB) |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Inkling 2 Mini | 93 | 932 | 2,466 | 4,250 | 6,551 | 7,894 | 305 |
-| Ornith 1.5 35B-A3B | 801 | 2,069 | 5,085 | 4,242 | 11,200 | 13,382 | 617 |
+| Ornith 1.5 35B | 801 | 2,069 | 5,085 | 4,242 | 11,200 | 13,382 | 617 |
 | Qwen4 35B-A3B | 785 | 2,356 | 4,229 | 1,334 | 6,517 | 7,835 | 422 |
-| Qwen Coder | 441 | 1,244 | 2,435 | 457 | 2,198 | 4,202 | 173 |
+| Qwen3.8 Flash Next Coder | 441 | 1,244 | 2,435 | 457 | 2,198 | 4,202 | 173 |
 | Ministral 3 14B Instruct | - | 2,691 | 2,490 | 3,977 | 6,088 | 8,421 | 176 |
 | Nemotron 3.5 Bolt 74B | 660 | 1,555 | 2,394 | 2,921 | 5,820 | 6,335 | 214 |
 | Bienenelfe 1.1 (`IQ2_XS`) | 1,060 | 2,103 | 3,770 | 2,138 | 4,867 | 5,376 | 300 |
@@ -144,10 +144,10 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 |---|---:|---:|---:|---:|---:|---:|---:|---|
 | Inkling 2 Mini | 32/32 | 16/18 | 13/20 | 9/10 | 9/10 | 8/10 | 9/10 | Reasoning on (default) |
 | Qwen4 35B-A3B | 32/32 | 12/18 | 15/20 | 8/10 | 8/10 | 6/10 | 10/10 | Thinking on (`--thinking on`) |
-| Ornith 1.5 35B-A3B | 32/32 | 12/18 | 13/20 | 8/10 | 8/10 | 7/10 | 10/10 | Thinking on (`--thinking on`) |
-| Qwen Coder | 32/32 | 13/18 | 12/20 | 7/10 | 0/10 | 5/10 | 10/10 | Direct answers (skip Rust) |
+| Ornith 1.5 35B | 32/32 | 12/18 | 13/20 | 8/10 | 8/10 | 7/10 | 10/10 | Thinking on (`--thinking on`) |
+| Qwen3.8 Flash Next Coder | 32/32 | 13/18 | 12/20 | 7/10 | 0/10 | 5/10 | 10/10 | Direct answers (skip Rust) |
 | Qwen4 35B-A3B | 32/32 | 7/18 | 7/20 | 8/10 | 6/10 | 5/10 | 9/10 | Direct answers (default) |
-| Ornith 1.5 35B-A3B | 32/32 | 5/18 | 8/20 | 7/10 | 5/10 | 2/10 | 8/10 | Direct answers (fastest turns) |
+| Ornith 1.5 35B | 32/32 | 5/18 | 8/20 | 7/10 | 5/10 | 2/10 | 8/10 | Direct answers (fastest turns) |
 
 *Reports: [Inkling/Coder/Ornith](research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md) · [Qwen4 direct](research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md) · [Qwen4 & Ornith thinking on](research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md).*
 
@@ -156,7 +156,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | Model | Size | Overall (550) | Knowledge (300) | Math (100) | Web search (100) | Instruction (50) | DE / EN / FR / ES / IT |
 |---|---:|---:|---:|---:|---:|---:|---|
 | Qwen4 35B-A3B | 34.9 GB | 90.2% | 87.7% | 91.0% | 94.0% | 96.0% | 91.8 / 88.2 / 91.8 / 90.0 / 89.1% |
-| Ornith 1.5 35B-A3B | 21.7 GB | 90.0% | 87.0% | 91.0% | 97.0% | 92.0% | 91.8 / 92.7 / 88.2 / 91.8 / 85.5% |
+| Ornith 1.5 35B | 21.7 GB | 90.0% | 87.0% | 91.0% | 97.0% | 92.0% | 91.8 / 92.7 / 88.2 / 91.8 / 85.5% |
 | Nemotron 3.5 Bolt 74B | 23.0 GB | 88.4% | 84.7% | 93.0% | 91.0% | 96.0% | 83.6 / 88.2 / 89.1 / 90.0 / 90.9% |
 | Inkling 2 Mini | 11.9 GB | 88.0% | 81.0% | 93.0% | 99.0% | 98.0% | 87.3 / 86.4 / 88.2 / 90.0 / 88.2% |
 | Bienenelfe 1.1 (`IQ2_XS`) | 21.3 GB | 84.2% | 76.0% | 92.0% | 99.0% | 88.0% | 87.3 / 89.1 / 80.9 / 83.6 / 80.0% |
@@ -168,9 +168,9 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 
 | Model | Size | DE WER | EN WER | CPU speed DE / EN (8 threads) | Peak RSS |
 |---|---:|---:|---:|---:|---:|
-| Parakeet Ultra (`Q8_0`) | 740 MB | 3.99% | 4.50% | 57.0x / 57.8x RT | 1.41 GB |
+| Moondream Parakeet Ultra (`Q8_0`) | 740 MB | 3.99% | 4.50% | 57.0x / 57.8x RT | 1.41 GB |
 | Cohere Transcribe 2.0 (`Q8_0`) | 2.35 GB | 2.56% | 3.54% | 17.7x / 18.8x RT | 2.69 GB |
-| Nemotron-3-Diarization (`Q8_0`) | 109 MB | - | - | 174.2x RT | 0.22 GB |
+| Nemotron 3 Diarization (`Q8_0`) | 109 MB | - | - | 174.2x RT | 0.22 GB |
 
 *Report: [audio benchmarks](research/measurements/2026-12-08-audio-phase2-wer-xrt.md).*
 

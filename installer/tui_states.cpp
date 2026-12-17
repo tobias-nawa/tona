@@ -14,6 +14,12 @@
 
 using namespace ftxui;
 
+namespace {
+// The longest display name of the offer ("Qwen3.8 Flash Next Coder", 24 columns) and a space
+constexpr int kStep2NameW = 25;
+constexpr int kStep2SpeedW = 11;  // "needs 96 GB" is the longest text of the column
+}  // namespace
+
 namespace tona::install {
 
 namespace {
@@ -140,11 +146,11 @@ Element Wizard::step2_row(const SetupRec& rec, bool here, int role_w) const {
     const bool unfit = c && model_fit(*c, st_.match.budget) == list::Fit::TooLarge;
     const bool on = !unfit && contains(st_.selection.models, rec.model_id);
     const std::string box = unfit ? " — " : ui::box(on);
-    const std::string size_str = pad_left(size_text(static_cast<double>(model_bytes(rec.model_id))), 8) + "  ";
+    const std::string size_str = pad_left(size_text(static_cast<double>(model_bytes(rec.model_id))), 8) + " ";
     const std::string spd = pad_left(
         unfit ? needs_gb_short(c->size_gb(), st_.match.budget.one_memory) : approx_decode(model_estimate(rec.model_id)),
-        13);
-    const std::string head = ui::cursor(here) + box + " " + ui::pad(name, 16);
+        kStep2SpeedW);
+    const std::string head = ui::cursor(here) + box + " " + ui::pad(name, kStep2NameW);
     const std::string role = ui::pad(rec.reason, role_w);
     Element row = here    ? ui::plain(head + role + size_str + spd)
                   : unfit ? ui::dim(head + role + size_str + spd)
@@ -177,7 +183,7 @@ Element Wizard::review_body() {
     if (installing_) return finishing() ? finish_body() : step_rows();
     const std::vector<SetupRec> rows = step2_rows();
     Elements l = {ui::spread("Recommended", "Estimated for this machine", cols_)};
-    const int role_w = std::max(20, cols_ - 6 - 16 - 10 - 13);
+    const int role_w = std::max(20, cols_ - 6 - kStep2NameW - 9 - kStep2SpeedW);
     bool drew_more = false;
     for (size_t i = 0; i < rows.size(); i++) {
         if (!rows[i].preselected && !drew_more) {

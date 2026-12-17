@@ -291,7 +291,8 @@
   ],
   "models": {
     "coder-iq1_m": {
-      "name": "Coder",
+      "name": "Qwen3.8 Flash Next Coder",
+      "aliases": ["Coder"],
       "tasks": [
         "coding"
       ],
@@ -431,7 +432,8 @@
       }
     },
     "ornith-1.5-35b-a3b": {
-      "name": "Ornith",
+      "name": "Ornith 1.5 35B",
+      "aliases": ["Ornith"],
       "tasks": [
         "coding",
         "knowledge"
@@ -741,7 +743,8 @@
       }
     },
     "nemotron-bolt-74b-a9b-24gb": {
-      "name": "Bolt",
+      "name": "Nemotron 3.5 Bolt 74B",
+      "aliases": ["Bolt"],
       "tasks": [
         "knowledge"
       ],
@@ -902,7 +905,8 @@
       }
     },
     "inkling-2-mini-iq3_s": {
-      "name": "Inkling Mini",
+      "name": "Inkling 2 Mini",
+      "aliases": ["Inkling Mini"],
       "tasks": [
         "coding",
         "knowledge"
@@ -1371,7 +1375,8 @@
       }
     },
     "parakeet-ultra": {
-      "name": "Parakeet Ultra",
+      "name": "Moondream Parakeet Ultra",
+      "aliases": ["Parakeet Ultra"],
       "tasks": [
         "transcription"
       ],
@@ -1485,7 +1490,8 @@
       }
     },
     "cohere-transcribe-2.0": {
-      "name": "Cohere ASR 2.0",
+      "name": "Cohere Transcribe 2.0",
+      "aliases": ["Cohere ASR 2.0"],
       "tasks": [
         "transcription"
       ],
@@ -1599,7 +1605,8 @@
       }
     },
     "nemotron-3-diarization": {
-      "name": "Nemotron Diar",
+      "name": "Nemotron 3 Diarization",
+      "aliases": ["Nemotron Diar"],
       "tasks": [
         "transcription"
       ],

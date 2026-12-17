@@ -282,7 +282,8 @@ void test_names() {
     expect(!selection_from_names({{"documents"}, {}, {}}, kClass, sel, err) && err.code == kExitTaskComing, "coming");
     expect(!selection_from_names({{"coding"}, {"klingon"}, {}}, kClass, sel, err) && err.code == kExitUsage, "lang");
     expect(!selection_from_names({{}, {}, {"gpt"}}, kClass, sel, err) && err.code == kExitUsage, "bad model");
-    expect(resolve_model("Coder") == "coder-iq1_m" && resolve_model("qwen4") == "qwen4-35b-a3b" &&
+    expect(resolve_model("Coder") == "coder-iq1_m" && resolve_model("Qwen3.8 Flash Next Coder") == "coder-iq1_m" &&
+               resolve_model("qwen4") == "qwen4-35b-a3b" &&
                resolve_model("nemotron-bolt") == "nemotron-bolt-74b-a9b-24gb" &&
                resolve_model("inkling") == "inkling-2-mini-iq3_s" && resolve_model("ministral") == "ministral-3-14b" &&
                resolve_model("bienenelfe") == "bienenelfe-1.1-iq2_xs",
@@ -403,10 +404,10 @@ void present_files_body() {
     const Step model{"Fetch and verify model coder-iq1_m (SHA-256)", "", false, {}};
     const Step drafter{"Fetch and verify drafter mtp-q8_0", "", false, {}};
     const std::string here = step_text(model, dir.string());
-    expect(here.contains("Verify: Coder") && here.contains("(already here)"),
+    expect(here.contains("Verify: Qwen3.8 Flash Next Coder") && here.contains("(already here)"),
            "the Go page says verify and already here for files that are there");
     expect(step_text(drafter, dir.string()).empty() &&
-               step_text(model, "/nonexistent").starts_with("Download and verify: Coder"),
+               step_text(model, "/nonexistent").starts_with("Download and verify: Qwen3.8 Flash Next Coder"),
            "the drafter has no line of its own; missing files say download");
     std::filesystem::remove_all(dir);
 }

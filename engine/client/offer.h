@@ -26,11 +26,12 @@ struct Task {
 };
 
 struct ModelCard {
-    std::string id;                  // catalog id; empty for a model that is not built in yet
-    std::string name;                // display name ("Coder", "Ornith")
-    bool coming = false;             // "Bald in Tona": announced, not built in
-    std::string note;                // coming: what is known
-    std::vector<std::string> tasks;  // task ids
+    std::string id;                    // catalog id; empty for a model that is not built in yet
+    std::string name;                  // display name with family and version ("Qwen3.8 Flash Next Coder")
+    std::vector<std::string> aliases;  // older short names ("Coder") that still select the model when typed
+    bool coming = false;               // "Bald in Tona": announced, not built in
+    std::string note;                  // coming: what is known
+    std::vector<std::string> tasks;    // task ids
     std::vector<std::string> recommended_for,
         alternative_for;              // task ids this model is the pick or the alternative for
     std::vector<std::string> strong;  // languages it is good at (labels of the offer data)

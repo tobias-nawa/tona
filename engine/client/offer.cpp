@@ -19,7 +19,7 @@ const ModelCard* Offer::find(const std::string& id) const {
 
 const ModelCard* Offer::find_by_name(const std::string& name) const {
     for (const ModelCard& c : cards)
-        if (c.name == name) return &c;
+        if (c.name == name || std::find(c.aliases.begin(), c.aliases.end(), name) != c.aliases.end()) return &c;
     return nullptr;
 }
 
@@ -45,7 +45,7 @@ std::vector<std::string> tasks_of(const offer::ModelCard& m) {
 
 ModelCard card_from(const offer::ModelCard& m) {
     ModelCard c;
-    c.id = m.id, c.name = m.name, c.size_gb = m.size_gb(), c.tasks = tasks_of(m);
+    c.id = m.id, c.name = m.name, c.aliases = m.aliases, c.size_gb = m.size_gb(), c.tasks = tasks_of(m);
     for (const offer::Offer& o : offer::offers()) {
         auto& list = o.recommended == m.id ? c.recommended_for : c.alternative_for;
         if ((o.recommended == m.id || o.alternative == m.id) &&

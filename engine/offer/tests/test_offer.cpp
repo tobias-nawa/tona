@@ -96,13 +96,14 @@ void test_v1_cards() {
 
 void test_audio_cards() {
     const ModelCard* parakeet = model_card("parakeet-ultra");
-    expect(parakeet && parakeet->listed && parakeet->name == "Parakeet Ultra" && parakeet->size_bytes == 740363168ULL,
+    expect(parakeet && parakeet->listed && parakeet->name == "Moondream Parakeet Ultra" &&
+               parakeet->size_bytes == 740363168ULL,
            "Parakeet Ultra card and size");
     const ModelCard* cohere = model_card("cohere-transcribe-2.0");
-    expect(cohere && cohere->listed && cohere->name == "Cohere ASR 2.0" && cohere->size_bytes == 2352361856ULL,
+    expect(cohere && cohere->listed && cohere->name == "Cohere Transcribe 2.0" && cohere->size_bytes == 2352361856ULL,
            "Cohere ASR 2.0 card and size");
     const ModelCard* diar = model_card("nemotron-3-diarization");
-    expect(diar && diar->listed && diar->name == "Nemotron Diar" && diar->size_bytes == 108664384ULL,
+    expect(diar && diar->listed && diar->name == "Nemotron 3 Diarization" && diar->size_bytes == 108664384ULL,
            "Nemotron-3-Diarization card and size");
 }
 
@@ -120,7 +121,12 @@ void test_cards() {
     const ModelCard* mini = model_card("inkling-2-mini-iq3_s");
     expect(coder && ornith && bolt && mini, "cards of all coding/knowledge models");
     if (!coder || !ornith || !bolt || !mini) return;
-    expect(coder->name == "Coder" && ornith->name == "Ornith" && bolt->name == "Bolt", "display names");
+    expect(coder->name == "Qwen3.8 Flash Next Coder" && ornith->name == "Ornith 1.5 35B" &&
+               bolt->name == "Nemotron 3.5 Bolt 74B",
+           "display names");
+    expect(coder->answers_to("coder") && bolt->answers_to("bolt") && mini->answers_to("inkling mini") &&
+               !coder->answers_to("qwen4"),
+           "old short names stay accepted");
     expect(coder->size_bytes == 29608446496ULL + 28800138432ULL, "Coder size is the sum of its two shards");
     expect(ornith->size_bytes == 21713463040ULL, "Ornith size");
     expect(bolt->size_bytes == 22018326528ULL, "Bolt size");

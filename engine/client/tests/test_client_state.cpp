@@ -452,7 +452,7 @@ static void test_offer_from_data() {
     const Offer o = build_offer(nullptr);
     const ModelCard* coder = o.find("coder-iq1_m");
     const ModelCard* ornith = o.find("ornith-1.5-35b-a3b");
-    EXPECT(coder && ornith && coder->name == "Coder" && ornith->name == "Ornith");
+    EXPECT(coder && ornith && coder->name == "Qwen3.8 Flash Next Coder" && ornith->name == "Ornith 1.5 35B");
     if (!coder || !ornith) return;  // EXPECT records and goes on; the checks below dereference both
     EXPECT(coder->decode_tok_s == 95.1 && coder->speed_context == 16000 && coder->speed_basis == Basis::Measured);
     test_card_rates_are_the_models_own(o);

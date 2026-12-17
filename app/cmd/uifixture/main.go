@@ -266,7 +266,7 @@ func fakeTona(dir, ctlPort string) (*enginectl.Controller, *modelctl.Controller,
 		"  if [ \"$2\" = \"--json\" ]; then\n" +
 		"    st=$(cat '" + stateFile + "' 2>/dev/null || echo installed)\n" +
 		"    if [ \"$st\" = \"missing\" ]; then\n" +
-		"      printf '[{\"id\":\"coder-iq1_m\",\"name\":\"Coder\",\"state\":\"to_download\",\"size_gb\":41.2,\"tasks\":[\"coding\"],\"decode_tok_s\":55,\"decode_tok_s_high\":72,\"speed_basis\":\"measured\"}]\\n'\n" +
+		"      printf '[{\"id\":\"coder-iq1_m\",\"name\":\"Qwen3.8 Flash Next Coder\",\"state\":\"to_download\",\"size_gb\":41.2,\"tasks\":[\"coding\"],\"decode_tok_s\":55,\"decode_tok_s_high\":72,\"speed_basis\":\"measured\"}]\\n'\n" +
 		"    else\n" +
 		"      act=$(cat '" + activeFile + "' 2>/dev/null || echo ornith-35b)\n" +
 		"      if [ \"$act\" = \"coder-iq1_m\" ]; then os=installed; cs=loaded; else os=loaded; cs=installed; fi\n" +

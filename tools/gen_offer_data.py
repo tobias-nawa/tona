@@ -89,7 +89,8 @@ def card(model_id: str, c: dict, size: int, languages: list[str]) -> str:
         f"          {text(lic['name'])}, {lit(lic['url'])}, {text(lic.get('licence_note'))},\n"
         f"          {lit(lic['text_url'])}, {lit(policy.get('name', ''))}, {lit(policy.get('url', ''))},\n"
         f"          {lit(policy.get('sha256', ''))}, {lit(policy.get('read', ''))}}}, {flag(c.get('listed', True))},\n"
-        f"         {lst([lit(t) for t in c.get('tasks', [])])}}}"
+        f"         {lst([lit(t) for t in c.get('tasks', [])])},\n"
+        f"         {lst([lit(a) for a in c.get('aliases', [])])}}}"
     )
 
 

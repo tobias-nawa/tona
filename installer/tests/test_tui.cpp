@@ -111,13 +111,13 @@ void test_step2_page(const std::string& step2) {
                           "Recommended",
                           "Estimated for this machine",
                           "── More models",
-                          "[x] Inkling Mini",
+                          "[x] Inkling 2 Mini",
                           "[x] Ornith",
-                          "[ ] Coder",
+                          "[ ] Qwen3.8 Flash Next Coder",
                           "[ ] Qwen4 35B",
                           "[ ] Bienenelfe 1.1",
                           "[ ] Ministral 3 14B",
-                          "[ ] Bolt",
+                          "[ ] Nemotron 3.5 Bolt 74B",
                           "tok/s write",
                           "tok/s read",
                           "Download: ",
@@ -196,11 +196,11 @@ void test_step2_detail_line_and_no_color() {
     auto w = wizard_on_step2();
     const std::string first = w->screen_text();
     EXPECT(line_count(first) == 24 && lines_fit(first, 80));
-    EXPECT(first.contains("Inkling Mini · ~") && first.contains("tok/s write") && first.contains("tok/s read") &&
+    EXPECT(first.contains("Inkling 2 Mini · ~") && first.contains("tok/s write") && first.contains("tok/s read") &&
            first.contains("Apache-2.0"));
     w->press(Event::ArrowDown);  // move focus to Ornith
     const std::string second = w->screen_text();
-    EXPECT(second.contains("Ornith · ~") && second.contains("tok/s write") && second.contains("tok/s read") &&
+    EXPECT(second.contains("Ornith 1.5 35B · ~") && second.contains("tok/s write") && second.contains("tok/s read") &&
            second.contains("MIT"));
 
     // NO_COLOR: no color in any cell, cursor row uses reverse video, text identical
@@ -270,7 +270,7 @@ void test_mac_machine() {
     const std::string machine = page(dump, "Hardware");
     EXPECT(machine.contains("Apple M1 Max") && !machine.contains("Apple Apple"));
     EXPECT(machine.contains("Your class") && machine.contains("Mac, 64 GB") && !machine.contains("none of Tona's"));
-    EXPECT(dump.contains("Ornith") && dump.contains("Bolt"));
+    EXPECT(dump.contains("Ornith") && dump.contains("Nemotron 3.5 Bolt 74B"));
     const std::string options = page(dump, "Options (o)");
     EXPECT(options.contains("Start at login") && options.contains("Unload when idle"));
     const std::string advanced = page(dump, "Options (e)");
@@ -355,7 +355,8 @@ void test_low_disk_shows_all_models_and_warns() {
     const std::string step2 = page(dump, "2 Recommended");
     EXPECT(!step1.contains("free"));
     // Low disk space never filters or hides models; Step 2 shows all 7 models plus an inline space warning
-    for (const char* m : {"Inkling Mini", "Ornith", "Coder", "Qwen4 35B", "Bienenelfe 1.1", "Ministral 3 14B", "Bolt"})
+    for (const char* m : {"Inkling 2 Mini", "Ornith 1.5 35B", "Qwen3.8 Flash Next Coder", "Qwen4 35B", "Bienenelfe 1.1",
+                          "Ministral 3 14B", "Nemotron 3.5 Bolt 74B"})
         EXPECT(step2.contains(m));
     EXPECT(step2.contains("10.0 GB free") && step2.contains("more free disk space"));
 }

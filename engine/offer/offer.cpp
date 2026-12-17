@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MIT
 #include "offer/offer.h"
 
+#include <algorithm>
+#include <cctype>
+
 namespace tona::offer {
 
 std::string basis_word(Basis b) {
@@ -13,6 +16,15 @@ const LanguageVerdict* ModelCard::verdict(const std::string& language) const {
     for (const auto& v : languages)
         if (v.language == language) return &v;
     return nullptr;
+}
+
+bool ModelCard::answers_to(const std::string& typed_lower) const {
+    const auto same = [&](const std::string& s) {
+        return std::ranges::equal(s, typed_lower, [](char a, char b) {
+            return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+        });
+    };
+    return same(name) || std::ranges::any_of(aliases, same);
 }
 
 const Rate* ModelCard::rate_at(uint32_t context_tokens) const {

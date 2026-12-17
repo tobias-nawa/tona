@@ -58,12 +58,12 @@ void test_two_step_navigation_and_overlays() {
     SEE(s, "Recommended");
     SEE(s, "── More models");
     SEE(s, "[x] Ornith");
-    SEE(s, "[ ] Inkling Mini");
+    SEE(s, "[ ] Inkling 2 Mini");
     SEE(s, "[ ] Qwen4 35B");
     SEE(s, "[ ] Bienenelfe 1.1");
     SEE(s, "[ ] Ministral 3 14B");
-    SEE(s, "[ ] Bolt");
-    SEE(s, "[ ] Coder");
+    SEE(s, "[ ] Nemotron 3.5 Bolt 74B");
+    SEE(s, "[ ] Qwen3.8 Flash Next Coder");
     SEE(s, "tok/s write");
     SEE(s, "tok/s read");
     SEE(s, "Download: 21.7 GB (1 model)");
@@ -97,7 +97,7 @@ void test_coding_chip_selection_updates_step2() {
     SEE(s, "[ ] None");
     s.keys("enter");
     SEE(s, "2 / 2");
-    SEE(s, "[x] Inkling Mini");
+    SEE(s, "[x] Inkling 2 Mini");
     SEE(s, "[x] Ornith");
     SEE(s, "Download: 33.6 GB (2 models)");
 
@@ -107,7 +107,7 @@ void test_coding_chip_selection_updates_step2() {
     SEE(s, "[x] None");
     s.keys("enter");
     SEE(s, "Download: 21.7 GB (1 model)");
-    SEE(s, "[ ] Inkling Mini");
+    SEE(s, "[ ] Inkling 2 Mini");
 }
 
 void test_hardware_warning_shows_machine_page() {
@@ -134,7 +134,7 @@ void test_spoken_language_required() {
 void test_all_models_moves_toggles_and_details() {
     Session s(amd_pc());
     s.keys("down space enter");  // select Python -> Step 2 with all 7 models inline
-    SEE(s, "[x] Inkling Mini");
+    SEE(s, "[x] Inkling 2 Mini");
     SEE(s, "[x] Ornith");
     SEE(s, "── More models");
     SEE(s, "Qwen4 35B");

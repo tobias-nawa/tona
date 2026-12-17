@@ -98,7 +98,7 @@ struct License {
 
 struct ModelCard {
     std::string id;                          // catalog id (toolchain/models.toml)
-    std::string name;                        // display name: "Coder", "Ornith", "Bolt"
+    std::string name;                        // display name with family and version: "Qwen3.8 Flash Next Coder"
     std::string modeldb;                     // record in data/modeldb/models/
     uint64_t size_bytes = 0;                 // sum of the pinned files
     std::vector<LanguageVerdict> languages;  // one per entry of languages(), in that order
@@ -107,11 +107,14 @@ struct ModelCard {
     License license;
     bool listed =
         true;  // false: not shown in the lists and not picked by name; the card still names licence and policy
-    std::vector<std::string> tasks;  // available tasks this model serves for continuous hardware-fit selection
+    std::vector<std::string> tasks;    // available tasks this model serves for continuous hardware-fit selection
+    std::vector<std::string> aliases;  // older short names ("Coder") that still select the model when typed
 
     const LanguageVerdict* verdict(const std::string& language) const;
     // The rate measured at the largest context not above `context_tokens`; the smallest one if all are above.
     const Rate* rate_at(uint32_t context_tokens) const;
+    // True when `typed_lower` (already lower case) is the display name or an alias of this card, ignoring case.
+    bool answers_to(const std::string& typed_lower) const;
     double size_gb() const { return static_cast<double>(size_bytes) / 1e9; }
 };
 

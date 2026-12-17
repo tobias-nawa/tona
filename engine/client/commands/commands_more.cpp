@@ -69,10 +69,16 @@ int try_live_use(const Env& env, Services& svc, const std::string& id, Io& io) {
 
 }  // namespace
 
+namespace {
+bool matches_alias(const ModelCard& c, const std::string& want) {
+    return std::any_of(c.aliases.begin(), c.aliases.end(), [&](const std::string& a) { return lower(a) == want; });
+}
+}  // namespace
+
 std::string resolve_model(const Offer& offer, const std::string& typed) {
     const std::string want = lower(typed);
     for (const ModelCard& c : offer.cards)
-        if (!c.coming && (lower(c.id) == want || lower(c.name) == want)) return c.id;
+        if (!c.coming && (lower(c.id) == want || lower(c.name) == want || matches_alias(c, want))) return c.id;
     return {};
 }
 

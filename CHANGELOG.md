@@ -30,6 +30,12 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
+### Changed
+
+- Setup, the app and `tona` show each model's real name with family and version (for example Qwen3.8 Flash Next Coder
+  instead of Coder); the old short names still work in commands.
+- The setup model list shows the same short reason format for every row.
+
 ## [1.0.0-rc.3] - 2026-12-17
 
 Third release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.3`). 1.0.0-rc.2 was built but not published,
