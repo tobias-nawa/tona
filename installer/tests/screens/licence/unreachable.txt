@@ -37,4 +37,4 @@ A publisher's terms could not be fetched. Check your connection and press r to r
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter accept and install  Esc back
+r retry  Esc/n back  ? help

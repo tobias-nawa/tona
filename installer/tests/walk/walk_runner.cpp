@@ -10,8 +10,10 @@
 #include <thread>
 
 #include "core/config.h"
+#include "core/describe.h"
 #include "core/model_fetch.h"
 #include "core/progress.h"
+#include "offer/offer.h"
 #include "tests/walk/walk_world.h"
 #include "update/layout.h"
 
@@ -191,7 +193,7 @@ int Rig::run_step(const in::Step& st, const in::LineFn& out) {
     }
     const std::string id = model_id_of(st);
     if (id.empty()) {
-        out("(test) " + st.title);
+        out("(test) " + in::step_text(st));
         return 0;
     }
     if (is_model_fault(net_) && (fault_model_.empty() || fault_model_ == id)) {
@@ -201,7 +203,8 @@ int Rig::run_step(const in::Step& st, const in::LineFn& out) {
         const int call = model_calls_++;
         return cached_step(key, out, [&](const in::LineFn& line) { return fetch_small(id, line, call); });
     }
-    out("fetching " + id);
+    const offer::ModelCard* card = offer::model_card(id);
+    out("fetching " + (card ? card->name : id));
     in::report_progress(progress_);
     if (hold_) gate_->wait();
     return 0;

@@ -2,7 +2,7 @@ Setting up Tona                                                                 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Nothing installed: manifest download failed (http://127.0.0.1:PORT/releases/latest/download/manifest.json): server
 answered HTTP 404
-Step failed (status 1): (minisign signature, then SHA-256 of every file; installs versions/<v> and current)
+Step failed (status 1).
 
 
 
@@ -37,4 +37,4 @@ Step failed (status 1): (minisign signature, then SHA-256 of every file; install
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter finish  k key  l log
+Enter/q quit  l log  ? help

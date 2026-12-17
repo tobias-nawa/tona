@@ -36,7 +36,11 @@ std::vector<Screen> model_screens() {
     v.push_back(after("models/second-ticked", pc_16gb, "enter down space"));
     v.push_back(after("models/help", pc_16gb, "enter ?"));
     v.push_back(after("models/details", pc_16gb, "enter i"));
-    v.back().scores = true;  // the strengths of a model quote its test results ("58/78")
+    v.back().scores = true;   // the strengths of a model quote its test results ("58/78")
+    v.back().scrolls = true;  // more lines than a small terminal has rows: the arrows scroll
+    v.push_back(after("models/details-scrolled", pc_16gb, "enter i down down down down"));
+    v.back().scores = true;
+    v.back().scrolls = true;
     v.push_back(after("models/options", pc_16gb, "enter o"));
     v.push_back(after("models/options-help", pc_16gb, "enter o ?"));
     v.push_back(after("models/advanced", pc_16gb, "enter e"));

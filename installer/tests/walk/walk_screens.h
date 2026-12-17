@@ -30,6 +30,7 @@ struct Screen {
     std::vector<std::string> what;  // error screens: texts that must be on the screen
     std::vector<std::string> self;  // phrases that would point at this very screen
     bool scores = false;            // the text of the offer data has "58/78" in it: not a score of the screen
+    bool scrolls = false;           // the page has more lines than the screen and scrolls
     bool probe_keys = true;         // false: the keys were probed on a screen with the same footer
 };
 

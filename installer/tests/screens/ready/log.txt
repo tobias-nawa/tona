@@ -8,28 +8,28 @@ installed version 1.0.0 as ~/root/current
 (test) Command tona in ~/.local/bin
 (test) API key
 (test) Settings for the command tona
-fetching ornith-1.5-35b-a3b
-fetching cohere-transcribe-2.0
-(test) Expert profile ornith-1.5-35b-a3b
-(test) Write the service (no autostart: start it with tona start)
+fetching Ornith 1.5 35B
+fetching Cohere Transcribe 2.0
+(test) Expert profile: Ornith 1.5 35B
+(test) Write the service (no autostart: tona start)
 (test) Desktop app launcher (tona)
 
-✓ Server http://127.0.0.1:PORT · Model ornith-1.5-35b-a3b
 
-What next
-tona                    open the control center
-tona status             see the state, also over SSH
-tona api                OpenAI & Anthropic endpoints + API key
-Code with an agent against Tona
-tona claude ~/project   Claude Code (not installed)
-tona opencode ~/project OpenCode (not installed)
-tona junie ~/project    Junie (not installed)
-tona pi ~/project       Pi (not installed)
-No coding agent found. Install one first: docs/use/client.md#coding-agents
 
-✓ added to PATH in ~/.zshrc, open a new terminal
-OpenAI API  http://127.0.0.1:PORT/v1   Anthropic  http://127.0.0.1:PORT
-API key     (saved in ~/.config/tona/api-key)   [k] reveal
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -37,4 +37,4 @@ API key     (saved in ~/.config/tona/api-key)   [k] reveal
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter finish  k key  l log
+Enter finish  l back

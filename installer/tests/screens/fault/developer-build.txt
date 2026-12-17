@@ -5,8 +5,7 @@ Setting up Tona                                                                 
    installed, so it cannot install a signed release. Run `just install`
    first and then `tona setup`, or download tona-install from the release
    page.
-   Step failed (status 1): (minisign signature, then SHA-256 of every file;
-   installs versions/<v> and current)
+   Step failed (status 1).
 ·  Command tona in ~/.local/bin
 ·  API key
 ·  Settings for the command tona
@@ -36,5 +35,6 @@ Stopped, see the log (l). After fixing it, run tona setup again.
 
 
 
+
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter finish  k key  l log
+Enter/q quit  l log  ? help

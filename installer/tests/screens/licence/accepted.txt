@@ -1,25 +1,25 @@
-Setting up Tona                                                                                             step 1 of 12
+Tona is installed                                                                                      all 12 steps done
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-✗  Download, verify and install the signed release
-   release 1.0.0 (sequence 7), 0 MB, signature and manifest verified
-   Nothing installed: install root is open to others; run:
-   chmod 700 ~/root
-   Step failed (status 1): (minisign signature, then SHA-256 of every file;
-   installs versions/<v> and current)
-·  Command tona in ~/.local/bin
-·  API key
-·  Settings for the command tona
-·  Download and verify: Ornith 1.5 35B · 21.7 GB
-·  Download and verify: Inkling 2 Mini · 11.9 GB
-·  Download and verify: Cohere Transcribe 2.0 · 2.4 GB
-·  Expert profile: Ornith 1.5 35B
-·  Expert profile: Inkling 2 Mini
-·  Expert profile: Cohere Transcribe 2.0
-·  Write the service (no autostart: tona start)
-·  Desktop app launcher (tona)
-──────────────────────────────────────────────────────────────────────────────
-Total   ░░░░░░░░░░░░░░░░░░░░░░░░ 0 %  0.0 GB of 36.0 GB
-Stopped, see the log (l). After fixing it, run tona setup again.
+Last two things
+
+▸ [x] Add ~/.local/bin to PATH in ~/.zshrc
+      adds a marked block; tona uninstall removes it
+
+  [x] Check for updates once a day
+      only checks and tells you; nothing installs without your ok
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -37,4 +37,4 @@ Stopped, see the log (l). After fixing it, run tona setup again.
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter finish  k key  l log
+↑↓ choose  Space on/off  Enter apply

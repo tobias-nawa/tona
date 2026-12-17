@@ -2,33 +2,33 @@ Set up tona                                                                     
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Here we go
 Download failed
-Failed: Ornith-1.5-35B-Q4_K_M.gguf: size or SHA-256 does not match the pinned…
+release 1.0.0 (sequence 7), 0 MB, signature and manifest verified
+downloaded 0 of 0 MB
+downloaded 0 of 0 MB
+downloaded 0 of 0 MB
+installed version 1.0.0 as ~/root/current
+(test) Command tona in ~/.local/bin
+(test) API key
+(test) Settings for the command tona
+licence: text stored in ~/root/models/ornith-1.5-35b-a3b/TONA-LICENCE.txt
+fetching Ornith 1.5 35B (0.0 GB)
+Ornith 1.5 35B: 0.0 GB / 0.0 GB
+Ornith 1.5 35B: 0.0 GB / 0.0 GB
+verifying SHA-256 of Ornith 1.5 35B
+Failed: Ornith 1.5 35B: size or SHA-256 does not match the pinned revision (the partial file was removed)
+Step failed (status 1).
 What is there stays and is verified.
-
-✓  Download, verify and install the signed release
-✓  Command tona in ~/.local/bin
-✓  API key
-✓  Settings for the command tona
-✗  Download and verify: Ornith 1.5 35B · 21.7 GB
-   Ornith-1.5-35B-Q4_K_M.gguf: 0.0 GB / 0.0 GB
-   verifying SHA-256 of Ornith-1.5-35B-Q4_K_M.gguf ...
-   Failed: Ornith-1.5-35B-Q4_K_M.gguf: size or SHA-256 does not match the
-   pinned revision (the partial file was removed)
-   Step failed (status 1): (download of 21.7 GB at revision
-   12393612fd4f730ff5aadc23e9b8f9648aa49ceb, resumable)
-·  Download and verify: Cohere Transcribe 2.0 · 2.4 GB
-·  Expert profile: Ornith 1.5 35B
-·  Expert profile: Cohere Transcribe 2.0
-·  Write the service (no autostart: tona start)
-·  Desktop app launcher (tona)
-──────────────────────────────────────────────────────────────────────────────
-Total   ░░░░░░░░░░░░░░░░░░░░░░░░ 0 %  0.0 GB of 24.1 GB
-Stopped, see the log (l). After fixing it, run tona setup again.
 
 What you can do
 ▸ Resume
   Quit; the next tona setup goes on
 Same from a shell: tona setup --models <name> --yes
+
+
+
+
+
+
 
 
 

@@ -8,7 +8,7 @@ installed version 1.0.0 as ~/root/current
 (test) Command tona in ~/.local/bin
 (test) API key
 (test) Settings for the command tona
-fetching ornith-1.5-35b-a3b
+fetching Ornith 1.5 35B
 
 
 

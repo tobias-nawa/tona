@@ -1,7 +1,7 @@
 Tona is ready
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-✓ Server http://127.0.0.1:PORT · Model ornith-1.5-35b-a3b
+✓ Server http://127.0.0.1:PORT · Model Ornith 1.5 35B
 
 What next
 tona                    open the control center

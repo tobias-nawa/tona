@@ -3,6 +3,7 @@
 // The key checks of the screen walker of `tona setup`: every key the footer shows acts on that screen, and every key
 // that acts is listed (footer, help page, or the page itself: "[k] reveal", "key b", "(l)").
 #include <algorithm>
+#include <cctype>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -41,7 +42,12 @@ std::vector<Event> keys_of_label(const std::string& label) {
     for (const auto& [name, keys] : named)
         if (label == name) return keys;
     if (label == "↑↓←→") return keys_of_parts("↑↓/←→");
-    if (label.size() == 1 && label[0] >= 0x20) return {Event::Character(label[0])};
+    if (label.size() == 1 && label[0] >= 0x20) {
+        // a letter in a footer stands for both cases: nobody has to look at Caps Lock to accept or go back
+        const char up = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
+        return up == label[0] ? std::vector<Event>{Event::Character(label[0])}
+                              : std::vector<Event>{Event::Character(label[0]), Event::Character(up)};
+    }
     if (label.size() > 1 && label.contains('/')) return keys_of_parts(label);
     return {};  // text ("type a number"), Ctrl+C: a signal, not a key of a page
 }

@@ -1,0 +1,40 @@
+Set up tona                                                                                            tona setup  2 / 2
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Ornith 1.5 35B · 21.7 GB
+
+Decode 105–150 tok/s at 16K
+Prefill 3500–5850 tok/s
+Range ±15 %
+Inputs: GPU memory 315 GB/s · Experts in GPU memory 11 GB · RAM 72 GB/s · RAM
+for experts 24 GB · Drive 2.6 GB/s · GPU compute units 32
+Anchor: measured on RX 9060 XT 16 GB, Ryzen 9 9950X, 64 GB DDR5-6000
+
+Licence: MIT
+Text: https://github.com/ornith-ai/Ornith-1
+Python: 12 of 18 exercises within 4 attempts [measured]
+TypeScript: 8 of 10 exercises within 4 attempts [measured]
+JavaScript: 13 of 20 exercises within 4 attempts [measured]
+Rust: 8 of 10 exercises within 4 attempts [measured]
+C#: 10 of 10 exercises within 4 attempts [measured]
+Go: 7 of 10 exercises within 4 attempts [measured]
+Strong: 90.0% across DE/EN/FR/ES/IT multilingual suite (91.8% DE, 92.7% EN,
+88.2% FR, 91.8% ES, 85.5% IT), 87.0% knowledge, 97.0% web search [measured]
+Strong: fastest decode across all GPUs (59 tok/s RTX 4060 Ti 8 GB, 164 tok/s
+RTX 4070 Ti, 126 tok/s RX 9060 XT, 391 tok/s RTX 4090, 494 tok/s RTX 5090, 63
+tok/s M1 Max) and 32/32 tool calls [measured]
+Strong: 58/78 (74.4%) coding with --thinking on (32/78 first-try pass; C#
+10/10, TS 8/10, Rust 8/10, Go 7/10, Py 12/18, JS 13/20) [measured]
+Weak: 44.9% overall on the 6-language coding suite with thinking off (35/78: Go
+2/10, Python 5/18); --thinking on reaches 58/78 at ~4x token cost [measured]
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Esc back  ? help

@@ -71,6 +71,15 @@ void check_cut_with_room(const sc::Frame& f, sc::Findings& out) {
     }
 }
 
+// The page needs more rows than the terminal gives it: its last lines (often the choices) are not on the screen
+void check_content_fits(Rig& rig, const Screen& screen, Size size, sc::Findings& out) {
+    rig.wizard().set_size(size.w, size.h);
+    const int need = rig.wizard().body_rows();
+    if (!screen.scrolls && need > size.h - 4)
+        out.push_back(screen.path + " " + std::to_string(size.w) + "x" + std::to_string(size.h) + ": the page needs " +
+                      std::to_string(need) + " rows and has " + std::to_string(size.h - 4) + ": the bottom is cut");
+}
+
 void check_frame(const sc::Frame& f, const Screen& screen, sc::Findings& out) {
     const auto add = [&out](const sc::Findings& found) { out.insert(out.end(), found.begin(), found.end()); };
     add(sc::check_fits(f, true));
@@ -118,6 +127,7 @@ sc::Findings walk_screen(const Screen& screen, World& world, const fs::path& sna
         const sc::Frame bare = frame_of(*rig, screen.path, size, false);
         if (const char* dump = std::getenv("TONA_WALK_DUMP"); dump && screen.path == dump)
             std::cout << "=== " << screen.path << " " << size.w << "x" << size.h << " ===\n" << sc::plain_text(colored);
+        check_content_fits(*rig, screen, size, out);
         check_frame(colored, screen, out);
         check_frame(bare, screen, out);
         add(sc::check_same_words(colored, bare));

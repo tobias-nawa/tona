@@ -55,7 +55,7 @@ std::vector<Screen> fault_screens() {
     v.push_back(failing("fault/no-network", Net::Down, {"127.0.0.1"}));
     v.push_back(failing("fault/slow-network", Net::Slow, {"manifest.json"}));
     v.push_back(failing("fault/bad-signature", Net::BadSignature, {"signature"}));
-    v.push_back(failing("fault/wrong-hash", Net::WrongAsset, {"SHA-256"}));
+    v.push_back(failing("fault/wrong-hash", Net::WrongAsset, {"does not match"}));
     v.push_back(failing("fault/developer-build", Net::DevBuild, {"developer build"}));
     v.push_back(failing("fault/model-wrong-bytes", Net::ModelBytes, {"SHA-256"}));
     v.push_back(failing("fault/model-wrong-bytes-log", Net::ModelBytes, {"SHA-256"}, "l"));

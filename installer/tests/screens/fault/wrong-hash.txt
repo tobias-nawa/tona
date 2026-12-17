@@ -4,8 +4,7 @@ Setting up Tona                                                                 
    release 1.0.0 (sequence 7), 0 MB, signature and manifest verified
    downloaded 0 of 0 MB
    Nothing installed: tona-server: hash does not match the manifest
-   Step failed (status 1): (minisign signature, then SHA-256 of every file;
-   installs versions/<v> and current)
+   Step failed (status 1).
 ·  Command tona in ~/.local/bin
 ·  API key
 ·  Settings for the command tona
@@ -36,5 +35,6 @@ Stopped, see the log (l). After fixing it, run tona setup again.
 
 
 
+
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter finish  k key  l log
+Enter/q quit  l log  ? help

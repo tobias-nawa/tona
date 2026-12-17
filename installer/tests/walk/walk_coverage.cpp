@@ -33,9 +33,9 @@ const char* policy_text(in::PolicyLoad s) {
         case in::PolicyLoad::Idle:
             return "";  // not on screen: the page opens with the fetch already running
         case in::PolicyLoad::Loading:
-            return "Checking the terms of the publishers";
+            return "Fetching the terms of the publishers now.";
         case in::PolicyLoad::Ready:
-            return "Enter accept and install";
+            return "Enter/y accept and install";
         case in::PolicyLoad::Failed:
             return "could not be fetched";
     }
