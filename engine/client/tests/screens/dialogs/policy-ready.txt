@@ -8,15 +8,17 @@
     │  the model: Tona is not a party to it.                           │                                                
     │  If you open Tona's API to other people, you are responsible     │                                                
     │  for passing the policy on to them.                              │                                                
-    │  Known limitations of the model:                                 │                                                
-    │  - weaker at Python                                              │                                                
-    │  - weaker at JavaScript                                          │                                                
-    │  - weaker at Go                                                  │                                                
     │                                                                  │                                                
     │  You may use the model for lawful purposes only. Do not use it   │                                                
     │  to harm others. The publisher may change these terms. Read the  │                                                
+    │  full text on the publisher's page before you go on.
+
+Section    │                                                
+    │  2. Prohibited uses include generating malware, harassment, and  │                                                
+    │  disinformation. Section 3. The publisher provides the model as  │                                                
+    │  it is, without warranty of any kind.                            │                                                
     │                                                                  │                                                
-    │   lines 1 to 14 of 18                                            │                                                
+    │   lines 1 to 14 of 14                                            │                                                
     │ Enter accept   Esc decline                                       │                                                
     └──────────────────────────────────────────────────────────────────┘                                                
                                                                                  │                                      
@@ -37,4 +39,4 @@
                                                                                                                         
                                                                                                                         
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- ↑↓ row  Space page  Enter accept  Esc decline                                                                          
+ Enter accept  Esc decline                                                                                              

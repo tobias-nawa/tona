@@ -4,6 +4,7 @@
    Project      ~/projects/sensor-daemon                                                                                
                 found: Rust 81%, Shell 12%                                                                              
    Model        Qwen3.8 Flash Next Coder (loaded)                                                                       
+                Suggestion: Ornith 1.5 35B suits Rust better. key w                                                     
  ▸ Tools        [ ] lean (6 tools, no MCP)                                                                              
    Thinking     ( ) short   (•) medium   ( ) long                                                                       
                                                                                                                         
@@ -16,7 +17,6 @@
                                                                                                                         
  Started recently                                                                                                       
    pi        ~/api-core                   Ornith     17 min ago                                                         
-                                                                                                                        
                                                                                                                         
                                                                                                                         
                                                                                                                         

@@ -8,15 +8,17 @@
     │  the model: Tona is not a party to it.                           │                                                
     │  If you open Tona's API to other people, you are responsible     │                                                
     │  for passing the policy on to them.                              │                                                
-    │  Known limitations of the model:                                 │                                                
-    │  - weaker at Python                                              │                                                
-    │  - weaker at JavaScript                                          │                                                
-    │  - weaker at Go                                                  │                                                
     │                                                                  │                                                
     │  The text changed since . The text below is the live one.        │                                                
     │                                                                  │                                                
+    │  You may use the model for lawful purposes only. Do not use it   │                                                
+    │  to harm others. The publisher may change these terms. Read the  │                                                
+    │  full text on the publisher's page before you go on.
+
+Section    │                                                
+    │  2. Prohibited uses include generating malware, harassment, and  │                                                
     │                                                                  │                                                
-    │   lines 1 to 14 of 20                                            │                                                
+    │   lines 1 to 14 of 16                                            │                                                
     │ Enter accept   Esc decline                                       │                                                
     └──────────────────────────────────────────────────────────────────┘                                                
                                                                                  │                                      
