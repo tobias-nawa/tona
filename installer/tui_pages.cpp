@@ -27,6 +27,14 @@ Element machine_row(const std::string& label, const std::string& value, const st
     return hbox({ui::plain(ui::pad(label, 16) + ui::pad(value, 46)), ok ? ui::good(" " + mark) : ui::bad(" " + mark)});
 }
 
+// "Models" and a list that wraps under its own text, not under the label: a long list is never cut at the edge
+Elements labeled_rows(const std::string& label, const std::string& text) {
+    Elements rows;
+    const std::vector<std::string> lines = ui::wrap_lines(text, 78 - 16);
+    for (size_t i = 0; i < lines.size(); i++) rows.push_back(ui::plain(ui::pad(i == 0 ? label : "", 16) + lines[i]));
+    return rows;
+}
+
 const Gpu* shown_gpu(const Hardware& h, const Module* module) {
     if (module)
         if (const Gpu* picked = module->pick(h)) return picked;
@@ -130,7 +138,7 @@ Element Wizard::support_row() const {
     const Element badge = sup.level == SupportLevel::Supported      ? ui::good(sup.label)
                           : sup.level == SupportLevel::NotSupported ? ui::bad(sup.label)
                                                                     : ui::warn(sup.label);
-    const int max_detail = std::max(0, 78 - 16 - static_cast<int>(sup.label.size()) - 3);
+    const int max_detail = std::max(0, cols_ - 2 - 16 - static_cast<int>(sup.label.size()) - 3);
     return hbox({ui::plain(ui::pad("Support", 16)), badge, ui::dim(" · " + ui::fit(sup.detail, max_detail))});
 }
 
@@ -161,16 +169,18 @@ Element Wizard::machine_body() {
     if (const offer::HwClass* c = offer::find_hw_class(st_.match.cls)) {
         l.push_back(
             hbox({ui::plain(ui::pad("Your class", 16)), ui::title(class_title(*c, st_.match.exact, h.os == "macos"))}));
-        l.push_back(ui::plain(ui::pad("Models", 16) + model_names_of(st_.match.budget)));
+        for (Element& r : labeled_rows("Models", model_names_of(st_.match.budget))) l.push_back(std::move(r));
     } else if (st_.match.no_gpu) {
         l.push_back(hbox({ui::plain(ui::pad("Your class", 16)), ui::title("none, no GPU with a known memory size")}));
     } else if (const std::string names = model_names_of(st_.match.budget); !names.empty()) {
-        l.push_back(ui::plain(ui::pad("Models", 16) + names));
+        for (Element& r : labeled_rows("Models", names)) l.push_back(std::move(r));
     }
     l.push_back(ui::blank());
     for (Element& r : preflight_rows()) l.push_back(std::move(r));
+    // a note wraps under its mark: the cause and the way out are at its end
     for (const Note& n : st_.module ? st_.module->check(h, s()) : std::vector<Note>{})
-        l.push_back(n.warn ? ui::bad(ui::fit("! " + n.text, 78)) : ui::warn(ui::fit("· " + n.text, 78)));
+        for (const std::string& line : ui::wrap_lines((n.warn ? "! " : "· ") + n.text, std::max(60, cols_ - 2)))
+            l.push_back(n.warn ? ui::bad(line) : ui::warn(line));
     return vbox(l);
 }
 

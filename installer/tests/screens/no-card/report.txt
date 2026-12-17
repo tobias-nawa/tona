@@ -1,7 +1,7 @@
 Set up tona                                                                                            tona setup  1 / 2
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Your machine
-Support         not supported · No tested GPU backend matches this machine ye…
+Support         not supported · No tested GPU backend matches this machine yet.
 Graphics card   NVIDIA GeForce GTX 1060 · 6 GB                 not supported
 Processor       AMD Ryzen 9 9950X · 16 cores                   ok
 Memory          60 GB                                          ok

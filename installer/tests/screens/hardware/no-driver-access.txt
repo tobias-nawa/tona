@@ -8,7 +8,10 @@ Memory          60 GB                                          ok
 Free disk       500.0 GB under ~/root/models                   ok
 Screen          uses 1.6 GB, tona leaves it room               ok
 Your class      PC, 16 GB VRAM, 64 GB RAM
-Models          Inkling 2 Mini, Ornith 1.5 35B, Qwen4 35B, Qwen3.8 Flash Next Coder, Nemotron 3.5 Bolt 74B, Bienenelfe 1
+Models          Inkling 2 Mini, Ornith 1.5 35B, Qwen4 35B, Qwen3.8 Flash Next
+                Coder, Nemotron 3.5 Bolt 74B, Bienenelfe 1.1, Ministral 3 14B,
+                Cohere Transcribe 2.0, Nemotron 3 Diarization, Moondream
+                Parakeet Ultra
 
 Preflight
 ✓ GPU & driver  AMD gfx1200 (supported)
@@ -17,9 +20,6 @@ Preflight
 ✗ GPU access    /dev/kfd not readable (join render group)
 ✓ Local port    port 8662 free
 ! no access to /dev/kfd: add the user to the group render
-
-
-
 
 
 
