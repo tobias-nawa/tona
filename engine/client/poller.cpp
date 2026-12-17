@@ -85,10 +85,10 @@ private:
                     return;
                 }
                 sh_.status = std::move(parsed);
-            } catch (const std::exception& e) {
+            } catch (const std::exception&) {
                 sh_.up = false;
                 sh_.status = json::object();
-                sh_.error = sanitize_terminal_text(e.what());
+                sh_.error = "status response is not valid JSON";  // not the parser's message: nobody can act on it
             }
         } else {
             sh_.error =
