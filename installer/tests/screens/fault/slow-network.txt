@@ -1,0 +1,40 @@
+Setting up Tona                                                                                             step 1 of 10
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+✗  Download, verify and install the signed release
+   Nothing installed: manifest download failed
+   (http://127.0.0.1:PORT/releases/latest/download/manifest.json): request
+   failed: Failed to read connection
+   Step failed (status 1): (minisign signature, then SHA-256 of every file;
+   installs versions/<v> and current)
+·  Command tona in ~/.local/bin
+·  API key
+·  Settings for the command tona
+·  Download and verify: Ornith 1.5 35B · 21.7 GB
+·  Download and verify: Cohere Transcribe 2.0 · 2.4 GB
+·  Expert profile: Ornith 1.5 35B
+·  Expert profile: Cohere Transcribe 2.0
+·  Write the service (no autostart: tona start)
+·  Desktop app launcher (tona)
+──────────────────────────────────────────────────────────────────────────────
+Total   ░░░░░░░░░░░░░░░░░░░░░░░░ 0 %  0.0 GB of 24.1 GB
+Stopped, see the log (l). After fixing it, run tona setup again.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Enter finish  k key  l log

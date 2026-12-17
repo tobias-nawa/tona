@@ -33,10 +33,28 @@ inline std::string strip_sgr(const std::string& line) {
     return std::regex_replace(line, sgr, "");
 }
 
-// Columns of a plain line: one per UTF-8 character (every glyph the UIs draw is narrow)
+// East Asian wide characters take two cells of a terminal
+inline bool is_wide(unsigned cp) {
+    struct Range {
+        unsigned from, to;
+    };
+    static constexpr Range kWide[] = {{0x1100, 0x115f}, {0x2e80, 0xa4cf}, {0xac00, 0xd7a3}, {0xf900, 0xfaff},
+                                      {0xfe30, 0xfe6f}, {0xff00, 0xff60}, {0xffe0, 0xffe6}};
+    return std::ranges::any_of(kWide, [cp](const Range& r) { return cp >= r.from && cp <= r.to; });
+}
+
+// Columns of a plain line: one per UTF-8 character, two for the wide ones (the language names of the setup wizard:
+// 日本語, 中文, 한국어)
 inline int columns(const std::string& plain) {
     int n = 0;
-    for (const unsigned char c : plain) n += (c & 0xc0) != 0x80;
+    for (size_t i = 0; i < plain.size();) {
+        const unsigned char c = static_cast<unsigned char>(plain[i]);
+        const size_t len = c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
+        unsigned cp = len == 1 ? c : c & (0xffu >> (len + 1));
+        for (size_t k = 1; k < len && i + k < plain.size(); k++) cp = (cp << 6) | (plain[i + k] & 0x3fu);
+        n += is_wide(cp) ? 2 : 1;
+        i += len;
+    }
     return n;
 }
 

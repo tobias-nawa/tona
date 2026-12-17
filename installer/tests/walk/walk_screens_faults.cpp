@@ -1,0 +1,77 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// What goes wrong: the release page and the model hub misbehave, a download breaks and goes on, an old config, an
+// install that was there before, a developer build. Each ends on a screen that names what failed and one next action.
+#include "tests/walk/walk_screens.h"
+
+namespace tona::walk {
+
+namespace {
+
+// The wizard installs against a server that does `net` and the run ends
+Screen failing(const std::string& path, Net net, const std::vector<std::string>& what, const std::string& keys = "") {
+    return {path,
+            [=](World& w) {
+                auto rig = std::make_unique<Rig>(w, pc_16gb(), net);
+                rig->keys("enter enter");
+                rig->finish();
+                if (!keys.empty()) rig->keys(keys).finish();
+                return rig;
+            },
+            keys != "?", what};
+}
+
+// An old tona.conf: limits of 0 GB, as an earlier test run wrote them
+constexpr const char* kOldConf =
+    "TONA_PORT=8662\nTONA_RAM_GB='0'\nTONA_VRAM_GB='0'\nTONA_CTX=65536\nTONA_SEQS=1\nTONA_PRIORITY=balanced\n";
+
+Screen with_conf(const std::string& path, const std::string& keys) {
+    return {path, [=](World& w) {
+                auto rig = std::make_unique<Rig>(w, pc_16gb(), Net::Ok, kOldConf);
+                rig->keys(keys);
+                return rig;
+            }};
+}
+
+Screen existing(const std::string& path, bool dev, const std::string& keys) {
+    return {path, [=](World& w) {
+                auto rig = std::make_unique<Rig>(w, pc_16gb());
+                if (dev)
+                    rig->dev_install();
+                else
+                    rig->preinstall();
+                rig->keys(keys);
+                rig->finish();
+                return rig;
+            }};
+}
+
+}  // namespace
+
+std::vector<Screen> fault_screens() {
+    std::vector<Screen> v;
+    v.push_back(failing("fault/release-404", Net::NotFound, {"404", "manifest.json"}));
+    v.push_back(failing("fault/release-404-log", Net::NotFound, {"404", "manifest.json"}, "l"));
+    v.push_back(failing("fault/no-network", Net::Down, {"127.0.0.1"}));
+    v.push_back(failing("fault/slow-network", Net::Slow, {"manifest.json"}));
+    v.push_back(failing("fault/bad-signature", Net::BadSignature, {"signature"}));
+    v.push_back(failing("fault/wrong-hash", Net::WrongAsset, {"SHA-256"}));
+    v.push_back(failing("fault/developer-build", Net::DevBuild, {"developer build"}));
+    v.push_back(failing("fault/model-wrong-bytes", Net::ModelBytes, {"SHA-256"}));
+    v.push_back(failing("fault/model-wrong-bytes-log", Net::ModelBytes, {"SHA-256"}, "l"));
+    v.push_back(failing("fault/model-disk-full", Net::ModelUnwritable, {"cannot write"}));
+    v.push_back(failing("fault/model-gated", Net::ModelGated, {"huggingface"}));
+    v.push_back(failing("fault/model-interrupted", Net::ModelCut, {"interrupted"}));
+    v.push_back(failing("fault/model-interrupted-help", Net::ModelCut, {"interrupted"}, "?"));
+    v.push_back(failing("fault/model-resumed", Net::ModelCut, {}, "enter"));
+    v.push_back(with_conf("old-config/models", "enter"));
+    v.push_back(with_conf("old-config/options", "enter o"));
+    v.push_back(with_conf("old-config/advanced", "enter e"));
+    v.push_back(with_conf("old-config/welcome", ""));
+    v.push_back(existing("second-run/models", false, "enter"));
+    v.push_back(existing("second-run/done", false, "enter enter"));
+    v.push_back(existing("dev-install/done", true, "enter enter"));
+    return v;
+}
+
+}  // namespace tona::walk

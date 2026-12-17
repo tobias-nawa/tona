@@ -96,6 +96,9 @@ public:
         return ui::render_text(frame(body(), keys_element()), cols_, rows_);
     }
     void set_size(int cols, int rows) { cols_ = cols, rows_ = rows; }
+    // Where the user is: the page, and the overlay or state on it (the tests name every one)
+    Page page() const { return page_; }
+    View view() const { return view_; }
     void set_interactive(bool on) { interactive_ = on; }
     ftxui::Screen screen_image() { return ui::render_screen(frame(body(), keys_element()), cols_, rows_); }
     // The all-models picker shows these models instead of the offer data (tests with many models)

@@ -1,0 +1,40 @@
+Set up tona                                                                                            tona setup  2 / 2
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Help
+
+↑↓←→ / Tab    move between choices
+Space         toggle a choice on or off
+Enter         continue or install & start
+o  e          options / advanced engine tuning
+i             model details
+Esc ⌫         back, leave a field
+?  q          this help / quit
+
+Words
+token          word piece, about ¾ of a word
+write (decode) how fast the answer appears
+read (prefill) how fast tona reads your prompt
+speed          estimate for this machine: docs/use/installer.md#speed-estimate
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Esc back

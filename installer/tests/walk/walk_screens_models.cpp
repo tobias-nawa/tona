@@ -1,0 +1,51 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// The model page (Step 2) and what hangs off it: details, options, advanced settings, the drive that is too small, the
+// licence page.
+#include "tests/walk/walk_screens.h"
+
+namespace tona::walk {
+
+namespace {
+
+in::Hardware pc_tight_disk() {
+    in::Hardware h = pc_16gb();
+    h.disk_free = static_cast<int64_t>(30e9);
+    return h;
+}
+
+in::Hardware pc_full_disk() {
+    in::Hardware h = pc_16gb();
+    h.disk_free = static_cast<int64_t>(2e9);
+    return h;
+}
+
+}  // namespace
+
+std::vector<Screen> model_screens() {
+    std::vector<Screen> v;
+    v.push_back(after("models/default", pc_16gb, "enter"));
+    v.push_back(after("models/small-pc", pc_small, "enter"));
+    v.push_back(after("models/nvidia", pc_nvidia, "enter"));
+    v.push_back(after("models/mac", mac, "enter"));
+    v.push_back(after("models/scrolled", pc_16gb, "enter down down down down down down down down down down down"));
+    v.push_back(after("models/german-french", pc_16gb, "right space right space enter"));
+    v.push_back(after("models/coding", pc_16gb, "down space enter"));
+    v.push_back(after("models/coding-detail", pc_16gb, "down space enter down down"));
+    v.push_back(after("models/detail-line", pc_16gb, "enter down"));
+    v.push_back(after("models/second-ticked", pc_16gb, "enter down space"));
+    v.push_back(after("models/help", pc_16gb, "enter ?"));
+    v.push_back(after("models/details", pc_16gb, "enter i"));
+    v.back().scores = true;  // the strengths of a model quote its test results ("58/78")
+    v.push_back(after("models/options", pc_16gb, "enter o"));
+    v.push_back(after("models/options-help", pc_16gb, "enter o ?"));
+    v.push_back(after("models/advanced", pc_16gb, "enter e"));
+    v.push_back(after("models/advanced-from-options", pc_16gb, "enter o e"));
+    v.push_back(after("models/short-of-space", pc_tight_disk, "enter down down space"));
+    v.push_back(after("space/not-enough", pc_tight_disk, "enter down down space enter"));
+    v.push_back(after("space/nothing-fits", pc_full_disk, "enter enter"));
+    v.push_back(after("space/help", pc_tight_disk, "enter down down space enter ?"));
+    return v;
+}
+
+}  // namespace tona::walk

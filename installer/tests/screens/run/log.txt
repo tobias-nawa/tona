@@ -1,0 +1,40 @@
+Setting up Tona                                                                                             step 5 of 10
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+release 1.0.0 (sequence 7), 0 MB, signature and manifest verified
+downloaded 0 of 0 MB
+downloaded 0 of 0 MB
+downloaded 0 of 0 MB
+installed version 1.0.0 as ~/root/current
+(test) Command tona in ~/.local/bin
+(test) API key
+(test) Settings for the command tona
+fetching ornith-1.5-35b-a3b
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+l log  Ctrl+C ends after the step; a download resumes where it left off

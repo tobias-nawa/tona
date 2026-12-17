@@ -1,0 +1,40 @@
+Tona is installed                                                                                      all 10 steps done
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Last two things
+
+▸ [x] Add ~/.local/bin to PATH in ~/.zshrc
+      adds a marked block; tona uninstall removes it
+
+  [x] Check for updates once a day
+      only checks and tells you; nothing installs without your ok
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+↑↓ choose  Space on/off  Enter apply

@@ -1,0 +1,40 @@
+Set up tona                                                                                            tona setup  2 / 2
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Your models
+Not enough space:
+to download 45.4 GB, free 30.0 GB.
+A buffer for conversations on the SSD comes on top: 5.0 GB.
+
+What you can do
+▸ Download only: Ornith 1.5 35B, Cohere Transcribe 2.0, later: Bienenelfe 1.1
+  Download only: Bienenelfe 1.1, Cohere Transcribe 2.0, later: Ornith 1.5 35B
+
+Nothing is downloaded before it fits.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+↑↓ choose  Enter take  p check again  Esc back  ? help

@@ -1,0 +1,40 @@
+Set up tona                                                                                            tona setup  1 / 2
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Your machine
+Support         not supported · No tested GPU backend matches this machine ye…
+Graphics card   NVIDIA GeForce GTX 1060 · 6 GB                 not supported
+Processor       AMD Ryzen 9 9950X · 16 cores                   ok
+Memory          60 GB                                          ok
+Free disk       500.0 GB under ~/root/models                   ok
+Tona has no backend for this graphics card yet.
+Report for developers
+System:
+CPU:     AMD Ryzen 9 9950X (16 cores, 0 threads, AVX-512)
+RAM:
+64.0 GB (50.0 GB free), reads 72 GB/s
+GPU:     NVIDIA GeForce GTX 1060 [0000]
+sm61, VRAM 6.4 GB (0.0 GB used)
+Space:   500.0 GB free under work/
+Backend:
+none for this hardware
+
+
+What you can do now
+▸ Quit, nothing is installed
+Supported: AMD RX 7700/7800 XT / 9060 XT / 9070 / R9700, NVIDIA RTX 30/40/50, Apple silicon.
+tona changed nothing. Report for developers: key b (docs/backends/README.md)
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+↑↓ choose  Enter go on  b report  ? help  q quit
