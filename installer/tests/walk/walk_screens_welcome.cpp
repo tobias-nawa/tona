@@ -71,6 +71,7 @@ std::vector<Screen> welcome_screens() {
     v.push_back(low_disk);
     v.push_back(after("no-card/page", pc_old_card, ""));
     v.push_back(after("no-card/report", pc_old_card, "b"));
+    v.back().self = {"key b"};  // the report page does not send the reader to the key that opened it
     v.push_back(after("no-card/help", pc_old_card, "?"));
     return v;
 }

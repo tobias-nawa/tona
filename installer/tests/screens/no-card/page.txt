@@ -16,7 +16,8 @@ Preflight
 
 What you can do now
 ▸ Quit, nothing is installed
-Supported: AMD RX 7700/7800 XT / 9060 XT / 9070 / R9700, NVIDIA RTX 30/40/50, Apple silicon.
+Supported: AMD Radeon RX 7700 XT, 7800 XT, 9060 XT, 9070, R9700; NVIDIA RTX 30,
+40 and 50 series; Apple silicon.
 tona changed nothing. Report for developers: key b (docs/backends/README.md)
 
 
@@ -35,6 +36,5 @@ tona changed nothing. Report for developers: key b (docs/backends/README.md)
 
 
 
-
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-↑↓ choose  Enter go on  b report  ? help  q quit
+b report  ? help  Enter/q quit

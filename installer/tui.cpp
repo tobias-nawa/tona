@@ -150,7 +150,7 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"Esc", "back"}},
         {{"Esc", "back"}, {"?", "help"}},
         {{"↑↓", "row"}, {"←→", "choice"}, {"", "type a number"}, {"Esc", "back"}, {"?", "help"}},
-        {{"↑↓", "choose"}, {"Enter", "go on"}, {"b", "report"}, {"?", "help"}, {"q", "quit"}},
+        {{"b", "report"}, {"?", "help"}, {"Enter/q", "quit"}},
         {{"↑↓", "choose"}, {"Enter", "take"}, {"p", "check again"}, {"Esc", "back"}, {"?", "help"}},
         {{"Enter", "accept and install"}, {"Esc", "back"}},
         {{"↑↓", "choose"}, {"Enter", "run"}, {"l", "log"}, {"?", "help"}},
