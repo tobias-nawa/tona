@@ -25,6 +25,7 @@
     {"k_search", "search"},
     {"k_sort", "sort"},
     {"k_type_search", "type to search"},
+    {"k_type_folder", "type the folder"},
     {"k_keep", "keep"},
     {"k_clear", "clear"},
     {"k_continue", "continue"},
