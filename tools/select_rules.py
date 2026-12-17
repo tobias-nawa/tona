@@ -52,7 +52,8 @@ TRIGGER_PREFIXES = ("toolchain/",)
 APP_PREFIXES = ("app/",)
 # CMake files are compared by tools/select_cmake.py
 APP_FILES = {"toolchain/go.toml", "scripts/go.sh", "toolchain/pdfium.toml", "scripts/pdfium.sh"}
-DOC_PREFIXES = ("docs/", "research/", "release/licenses/", ".github/")
+# release/rebuilders/ holds keys of rebuilders, which only release-sign.sh reads; no build uses them
+DOC_PREFIXES = ("docs/", "research/", "release/licenses/", "release/rebuilders/", ".github/")
 DOC_FILES = {"LICENSE", ".gitignore"}
 CONFIG_FILES = {
     ".pre-commit-config.yaml", "ruff.toml", "pyproject.toml", ".clang-format", ".clang-tidy", ".clangd", "justfile",
