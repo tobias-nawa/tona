@@ -57,7 +57,9 @@ void load_release_state(const Target& t, bool had_conf, Settings& s) {
     const update::Layout layout{t.root};
     std::error_code ec;
     if (!fs::exists(layout.state(), ec) || ec) return;
-    if (const update::StateResult state = update::load_state(layout); state.ok)
+    // Only an answer is kept. The state of an install whose Finish page was never applied says "off" by default, and
+    // that is no choice: the box starts ticked, as on a first run
+    if (const update::StateResult state = update::load_state(layout); state.ok && state.state.checks_chosen)
         s.update_checks = state.state.checks_enabled;
 }
 

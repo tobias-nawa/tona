@@ -54,7 +54,7 @@ void Wizard::build_finish() {
 }
 
 Element Wizard::finish_body() {
-    Elements l = {ui::title("Last two things"), ui::blank()};
+    Elements l = {ui::title(finish_.size() == 1 ? "One last thing" : "Last two things"), ui::blank()};
     for (size_t i = 0; i < finish_.size(); i++) {
         if (i > 0) l.push_back(ui::blank());
         const bool here = static_cast<int>(i) == cursor_;

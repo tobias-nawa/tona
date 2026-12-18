@@ -436,10 +436,10 @@ void test_update_checks_step(const fs::path& dir) {
     EXPECT(tona::update::save_state(layout, seeded).empty());
     EXPECT(run_step(true) == 0);
     tona::update::StateResult st = tona::update::load_state(layout);
-    EXPECT(st.ok && st.state.checks_enabled && st.state.seq == 7);
+    EXPECT(st.ok && st.state.checks_enabled && st.state.checks_chosen && st.state.seq == 7);
     EXPECT(run_step(false) == 0);
     st = tona::update::load_state(layout);
-    EXPECT(st.ok && !st.state.checks_enabled && st.state.seq == 7);
+    EXPECT(st.ok && !st.state.checks_enabled && st.state.checks_chosen && st.state.seq == 7);
 }
 
 // macOS: a LaunchAgent step instead of the systemd unit, nothing that calls systemctl and no start script
