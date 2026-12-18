@@ -421,6 +421,8 @@ function newChat() {
   view.notice("");
   router.selectTab("chats");
   screen("chat", "chats");
+  // After screen(): the composer measures its height here. Needed when already in a new chat (no switch).
+  view.attach.clear();
   $("input").focus();
 }
 

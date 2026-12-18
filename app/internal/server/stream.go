@@ -332,6 +332,12 @@ func (s *api) handleSendError(w http.ResponseWriter, r *http.Request, c chats.Ch
 		return
 	}
 	w.Header().Del("Content-Type")
+	var he *engine.HTTPError
+	if errors.Is(err, engine.ErrNotRunning) || (errors.As(err, &he) && he.Loading()) {
+		// Nothing reached the model: the browser puts the text back into the input, so a stored copy would turn the
+		// send after Start into a duplicate.
+		_ = s.cfg.Chats.DropLast(c.ID, "user")
+	}
 	var ce *engine.CodingActiveError
 	if errors.As(err, &ce) {
 		_ = s.cfg.Chats.DropLast(c.ID, "user")

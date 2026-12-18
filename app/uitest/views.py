@@ -15,6 +15,7 @@ from chart_views import CHARTS
 from citations_views import CITATIONS
 from clock_views import CLOCK
 from compact_views import COMPACT
+from composer_views import COMPOSER
 from devices_views import DEVICES
 from documents_views import DOCUMENTS
 from dropzone_views import DROPZONE
@@ -463,6 +464,7 @@ ALL = [
     *THINKING,
     *KNOWLEDGE,
     *UX_POLISH,
+    *COMPOSER,
     *DROPZONE,
     *BATCH_JOBS,
     *SCOPE_UPDATES,

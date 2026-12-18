@@ -83,8 +83,8 @@ func TestEngineDown(t *testing.T) {
 		t.Errorf("engine down: %d %v", res.Code, body)
 	}
 	got, _ := f.store.Get(c.ID)
-	if len(got.Messages) != 1 || got.Messages[0].Role != "user" {
-		t.Errorf("the user's message must stay: %+v", got.Messages)
+	if len(got.Messages) != 0 {
+		t.Errorf("nothing reached the model, the browser keeps the text in its input: %+v", got.Messages)
 	}
 	st := f.do(t, f.api(http.MethodGet, "/api/engine", ""))
 	if !strings.Contains(st.Body.String(), `"running":false`) {

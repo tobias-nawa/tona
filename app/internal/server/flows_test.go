@@ -288,7 +288,7 @@ func engineState(t *testing.T, f *fixture) map[string]any {
 	return s
 }
 
-// The banner over a start: the engine is down and the message is kept, Start runs the fixed program, the model loads, the
+// The banner over a start: the engine is down and the message goes back to the input, Start runs the fixed program, the model loads, the
 // engine answers, and the same question goes through.
 func TestEngineBannerFromDownToAnswer(t *testing.T) {
 	se := newSwitchEngine(t)
@@ -302,8 +302,8 @@ func TestEngineBannerFromDownToAnswer(t *testing.T) {
 	if res.Code != http.StatusServiceUnavailable || !strings.Contains(res.Body.String(), `"engine_down"`) {
 		t.Fatalf("the question while down: %d %s", res.Code, res.Body)
 	}
-	if got, _ := f.store.Get(c.ID); len(got.Messages) != 1 {
-		t.Errorf("the message stays: %+v", got.Messages)
+	if got, _ := f.store.Get(c.ID); len(got.Messages) != 0 {
+		t.Errorf("the unanswered message is not stored (the browser keeps it in the input): %+v", got.Messages)
 	}
 	noteCall(t, f, http.MethodPost, "/api/engine/start", `{}`, http.StatusAccepted)
 	se.loading.Store(true)

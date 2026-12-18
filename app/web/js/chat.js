@@ -125,7 +125,8 @@ export class ChatView {
   grow() {
     $("compose").classList.toggle("has-text", this.input.value !== "" || this.attach.hasItems());
     this.input.style.height = "auto";
-    this.input.style.height = `${this.input.scrollHeight}px`;
+    // scrollHeight is 0 while another view hides the chat: keep "auto" so the input does not collapse
+    if (this.input.scrollHeight > 0) this.input.style.height = `${this.input.scrollHeight}px`;
   }
 
   saveToNotes(content, opts = {}) {
@@ -186,6 +187,7 @@ export class ChatView {
       if (!preserveQueue && !creating) this.queue.clear();
       this.recovery.hide();
       this.lastUserAttachments = [];
+      if (!creating) this.attach.switchChat(this.activeChatId, nextId);
       this.activeChatId = nextId;
     }
     this.chatTitle = chat ? chat.title : t("nav.new_chat", null, "New chat");
@@ -483,7 +485,8 @@ export class ChatView {
     }
     if (err.code === "engine_down" || err.code === "engine_loading") {
       this.cb.engineDown();
-      this.notice(err.message, "engine");
+      this.dropUnsentUserNode(state);
+      this.restoreUnsent(state.promptContent, state.promptAttachments, {});
       return;
     }
     if (!state.started && !state.text && !state.reasoning && !PERSISTED_SEND_ERRORS.has(err?.code)) {
