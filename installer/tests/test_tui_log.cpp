@@ -44,6 +44,9 @@ void test_stop_advice() {
     const std::string net = in::stop_advice(true, "request failed: Could not establish connection");
     EXPECT(net.contains("Nothing was installed") && net.contains("Check the network") && !net.contains("report"));
     EXPECT(!net.contains("tona setup"));
+    // A release that is not there or a developer build is no network problem: the step itself says what it is
+    const std::string other = in::stop_advice(true, "manifest download failed: server answered HTTP 404");
+    EXPECT(other.contains("Nothing was installed") && other.contains("step below") && !other.contains("network"));
 }
 
 void test_model_of_step_title() {

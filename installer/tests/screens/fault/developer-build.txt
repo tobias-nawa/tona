@@ -1,6 +1,7 @@
 Setting up Tona                                                                                             step 1 of 12
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Nothing was installed. Check the network and run the install command again.
+Nothing was installed. The step below says why; then run the install command
+again.
 ✗  Download, verify and install the signed release
    Nothing installed: This tona setup is a developer build and is not
    installed, so it cannot install a signed release. Run `just install`
@@ -18,7 +19,6 @@ Nothing was installed. Check the network and run the install command again.
 ·  Expert profile: Nemotron 3 Diarization
 ·  Write the service (no autostart: tona start)
 ·  Desktop app launcher (tona)
-
 
 
 

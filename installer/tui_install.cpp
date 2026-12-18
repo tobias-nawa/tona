@@ -115,7 +115,10 @@ std::string stop_advice(bool release_step_failed, const std::string& error) {
     if (mismatch)
         return "Nothing was installed: the download did not match (log: l). Run the install command again; if it "
                "repeats, report it at https://github.com/tobias-nawa/tona/issues";
-    return "Nothing was installed. Check the network and run the install command again.";
+    // "request failed" is the client's word for a connection that did not come about (no network, name, timeout)
+    if (error.contains("request failed"))
+        return "Nothing was installed. Check the network and run the install command again.";
+    return "Nothing was installed. The step below says why; then run the install command again.";
 }
 
 std::string model_of_step_title(const std::string& title) {
