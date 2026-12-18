@@ -34,6 +34,8 @@ struct Facts {
     bool server_binary_exists = false;
     bool toolchain_needed = false, toolchain_exists = false;
     bool model_present = false, drafter_present = false;
+    // files of the model are there but do not check out (a cut download, a damaged file): not "missing"
+    bool model_damaged = false, drafter_damaged = false;
     bool profile_needed = false, profile_exists = false;
     // no service manager on this platform: the server is a process of the user (macOS, Windows)
     bool background = false;
