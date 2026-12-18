@@ -12,6 +12,7 @@
 
 #include "gguf/gguf.h"
 #include "models/binder.h"
+#include "models/model_base.h"
 #include "models/model_registry.h"
 #include "models/nemotron_h/dflash.h"
 #include "models/nemotron_h/ref/lilicorr.h"
@@ -127,6 +128,54 @@ void test_mask_token_validation(const tona::test::TempDir& dir, const tona::Mode
     ok.mask_id = static_cast<uint32_t>(VOCAB - 1);
     EXPECT(tona::ref::DFlash(tona::Gguf(write_draft(dir, "m_last.gguf", ok)), base).mask_token() ==
            static_cast<int32_t>(VOCAB - 1));
+}
+
+// `in` as a model that visits its layers more than once: a drafter may tap `taps` states, more than it has layers
+class LoopedTarget final : public tona::ModelBase {
+public:
+    LoopedTarget(const tona::ModelBase& in, const std::string& path, uint32_t taps)
+        : tona::ModelBase(in.arch(), path), in_(in), taps_(taps) {
+        set_dims(in.dims());
+    }
+    tona::WeightPlan plan() const override { return in_.plan(); }
+    tona::T embedding_table() const override { return in_.embedding_table(); }
+    tona::T lm_head() const override { return in_.lm_head(); }
+    tona::ChatFamily chat_family() const override { return in_.chat_family(); }
+    tona::MtpSource mtp_source() const override { return in_.mtp_source(); }
+    uint32_t drafter_taps() const override { return taps_; }
+    void fingerprint(tona::Hasher& h) const override { in_.fingerprint(h); }
+    std::string describe() const override { return in_.describe(); }
+
+private:
+    const tona::ModelBase& in_;
+    uint32_t taps_;
+};
+
+// The bound of target_layers is what the model says a drafter may tap, not its number of physical layers: the DSpark
+// drafter of Inkling 2 Mini (24 layers, 48 visits) taps 5 23 41 48
+void test_target_layers_follow_the_taps_of_the_model(const tona::test::TempDir& dir, const tona::ModelBase& base,
+                                                     const std::string& base_path) {
+    const LoopedTarget looped(base, base_path, 5);  // 2 layers, taps 0 to 4
+    // In range: the load goes on to the next check (block_count), so the taps were accepted
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] {
+            tona::ref::DFlash(
+                tona::Gguf(write_meta_draft(dir, "taps_ok.gguf", {.block_count = 0, .target_layers = {0, 4}})), looped);
+        },
+        "block_count"));
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] {
+            tona::ref::DFlash(
+                tona::Gguf(write_meta_draft(dir, "taps_hi.gguf", {.block_count = 0, .target_layers = {0, 5}})), looped);
+        },
+        "target_layers"));
+    // The same file on the model without a loop: refused, 4 is past its 2 layers
+    EXPECT(throws_msg<std::runtime_error>(
+        [&] {
+            tona::ref::DFlash(
+                tona::Gguf(write_meta_draft(dir, "taps_flat.gguf", {.block_count = 0, .target_layers = {0, 4}})), base);
+        },
+        "target_layers"));
 }
 
 void test_target_layers_and_block_count(const tona::test::TempDir& dir, const tona::ModelBase& base) {
@@ -300,9 +349,11 @@ void test_hparam_overflow_and_odd_head_dim(const tona::test::TempDir& dir, const
 int main() {
     return tona::test::run("dflash_bounds", [] {
         const tona::test::TempDir dir("dflash_bounds");
-        const auto base = tona::load_model(write_tiny_bolt(dir, "bolt.gguf"));
+        const std::string base_path = write_tiny_bolt(dir, "bolt.gguf");
+        const auto base = tona::load_model(base_path);
         test_mask_token_validation(dir, *base);
         test_target_layers_and_block_count(dir, *base);
+        test_target_layers_follow_the_taps_of_the_model(dir, *base, base_path);
         test_selector_top_k_and_runtime_bounds(dir, *base);
         test_lilicorr_layer_bounds_and_overflow(dir, *base);
         test_hparam_overflow_and_odd_head_dim(dir, *base);

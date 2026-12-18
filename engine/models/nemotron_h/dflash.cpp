@@ -140,7 +140,7 @@ void DFlash::check_target_shapes(uint64_t raw_mask) {
     if (!target_.embedding_table() || !target_.lm_head() || d_ != (int64_t)target_.dims().d_model)
         throw std::runtime_error("DFlash: shapes do not match the target model");
     mask_token_ =
-        validate_target_indices(target_layers_, target_.dims().n_layer, raw_mask, target_.embedding_table()->dims[1]);
+        validate_target_indices(target_layers_, target_.drafter_taps(), raw_mask, target_.embedding_table()->dims[1]);
     if (n_head_ <= 0 || n_kv_ <= 0 || n_head_ % n_kv_ != 0 || hd_ <= 0 || hd_ % 2 != 0 || block_size_ < 2)
         throw std::runtime_error("DFlash: invalid attention heads, head dim, or block_size");
     if (!is_dspark_ && (block_kernel_ != 2 || group_ <= 0 || d_ % group_ != 0))

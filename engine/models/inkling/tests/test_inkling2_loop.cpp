@@ -250,6 +250,13 @@ void test_refusals(const tona::test::TempDir& dir) {
     EXPECT(throws([&] { tona::load_model(write_model(dir, "once.gguf", tiny_tensors(), once)); }));
 }
 
+// A drafter of a looped model taps visits, not physical layers: the published DSpark drafter of Inkling 2 Mini (24
+// layers, 48 visits) has target_layers 5 23 41 48, where 48 is the state after the output norm
+void test_drafter_taps(const tona::test::TempDir& dir) {
+    const auto base = tona::load_model(write_model(dir, "ok.gguf", tiny_tensors()));
+    EXPECT(base->dims().n_layer == LAYERS && base->drafter_taps() == 11);  // 10 visits and the final state
+}
+
 void test_loop_bounds(const tona::test::TempDir& dir) {
     // Overflowing and out-of-range loop.count values must be rejected before n_visits() wraps uint32_t.
     for (uint32_t bad_count : {65u, 0x80000001u, 0xFFFFFFFFu}) {
@@ -355,6 +362,7 @@ int main() {
         test_plan(dir);
         test_refusals(dir);
         test_loop_bounds(dir);
+        test_drafter_taps(dir);
         test_oracle(dir);
     });
 }
