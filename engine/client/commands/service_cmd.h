@@ -21,7 +21,8 @@ namespace tona::client {
 // the header of the model right after (engine/apps/tona_server.cpp: bind, HTTP thread, load_now), so a start that is
 // going to fail on a missing or broken file, a busy port or a missing model ends within about a second. Four seconds
 // also cover a slow disk and the unit start of the service manager; a model that loads for minutes is no reason to
-// hold the command: the progress is `tona status`.
+// hold the command: the progress is `tona status`. A start whose model loads longer than this returns after the
+// wait with "the model is loading".
 inline constexpr std::chrono::milliseconds kStartWatchWait{4000};
 inline constexpr std::chrono::milliseconds kStartWatchStep{100};
 

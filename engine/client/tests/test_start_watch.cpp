@@ -88,6 +88,21 @@ void test_start_with_a_load_error_is_failed() {
            !has(rig.out.str(), "started on port"));
 }
 
+// The server answers "loading" first and reports its load error two questions later: the start failed. A first
+// answer alone must not end the watch, because a file that cannot be read fails right after the server listens
+void test_start_that_fails_while_loading_is_failed() {
+    Rig rig("start-watch-fails-loading");
+    const Env env = rig.unit_env();
+    static int asked;
+    asked = 0;
+    start_watch().status = [](const Env&) {
+        return answer(++asked < 3 ? R"({"ready": false, "state": "loading"})"
+                                  : R"({"error": "file ends in the middle of the header"})");
+    };
+    EXPECT(rig.run(env, "start") == 1 && has(rig.out.str(), "the server did not start\n"));
+    EXPECT(has(rig.out.str(), "file ends in the middle of the header") && !has(rig.out.str(), "started on port"));
+}
+
 // The server answers: loaded, the plain line; loading, the line says so
 void test_start_that_answers_is_reported_as_started() {
     Rig rig("start-watch-answers");
@@ -121,6 +136,7 @@ int main() {
         test_start_with_a_load_error_is_failed();
         test_start_that_answers_is_reported_as_started();
         test_start_that_does_not_answer_yet_is_loading();
+        test_start_that_fails_while_loading_is_failed();
     });
 }
 #else

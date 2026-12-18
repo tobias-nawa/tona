@@ -101,17 +101,19 @@ struct StartResult {
     std::string why;      // the error line of a failed start, when there is one
 };
 
-// Waits for the first sign of the start: the server answers (good) or its process is gone or reports its load error
-// (failed), at most `wait`; a process that lives on without an answer counts as good, its progress is `tona status`
+// Watches the start for at most `wait`: over at once when the model is loaded (good) or the server reports its load
+// error or its process is gone (failed). A server that answers "loading" is watched to the end of the wait, because
+// a file that cannot be read fails in that time; one that still loads or lives then counts as good, its progress is
+// `tona status`
 StartResult watch_start(const Env& env) {
     for (auto waited = std::chrono::milliseconds(0);; waited += g_watch.step) {
         const ServerView v = ask_status(env);
-        if (v.up) {
-            if (v.error.empty()) return {false, !v.ready && !v.unloaded, {}};
+        if (v.up && !v.error.empty()) {
             const std::string logged = last_start_error(env);
             return {true, false, logged.empty() ? v.error : logged};
         }
-        if (server_ended(env)) {
+        if (v.up && (v.ready || v.unloaded)) return {false, false, {}};
+        if (!v.up && server_ended(env)) {
             std::string why = last_start_error(env);
             if (why.empty() && env.background()) why = last_log_line(env.server_log());
             return {true, false, why};
