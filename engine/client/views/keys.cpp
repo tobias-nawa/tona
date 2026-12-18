@@ -229,6 +229,7 @@ Action handle_close(UiState& s, Key key) {
     if (key.code == KeyCode::Down) s.modal_cursor = std::min((int)options.size() - 1, s.modal_cursor + 1);
     if (key.code == KeyCode::Esc || key.code == KeyCode::Backspace) return close_choice(s, 2);
     if (key.code == KeyCode::Enter) return close_choice(s, options[(size_t)s.modal_cursor]);
+    if (key.code == KeyCode::Char && key.ch == 'q') return close_choice(s, 0);
     if (key.code == KeyCode::Char && key.ch == 's') return close_choice(s, 1);
     if (key.code == KeyCode::Char && key.ch == ' ') s.remember_choice = !s.remember_choice;
     return {};
