@@ -138,3 +138,12 @@ func TestEngineControlOffAndBusyAndFailure(t *testing.T) {
 		t.Errorf("failed start: %v", j)
 	}
 }
+
+func TestEngineStateForPairedDevicesCarriesOnlyRunning(t *testing.T) {
+	f := newFixtureControl(t, "http://127.0.0.1:1", "", nil)
+	st := noteCall(t, f, "GET", "/api/engine/state", "", http.StatusOK)
+	inner, _ := st["status"].(map[string]any)
+	if st["control"] != false || inner["running"] != false || st["url"] != nil || len(inner) != 2 {
+		t.Errorf("state: %v", st)
+	}
+}

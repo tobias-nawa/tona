@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"slices"
 	"strings"
 	"sync"
@@ -177,7 +178,8 @@ func (r *Runner) loop(ctx context.Context, env *Env, meta *turnMeta, emit Emit) 
 				_ = r.History.DropLast() // the request never reached the model: no unanswered turn stays
 				return err
 			}
-			emit("error", map[string]string{"error": "engine_error", "message": "The engine did not answer: " + err.Error()})
+			log.Printf("engine did not answer: %v", err)
+			emit("error", map[string]string{"error": "engine_error", "message": "The engine did not answer."})
 			return nil
 		}
 		msg, err := collect(ctx, stream, emit)
@@ -249,7 +251,8 @@ func (r *Runner) finish(msg Msg, meta *turnMeta, emit Emit, err error) error {
 		}
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
-		emit("error", map[string]string{"error": "engine_error", "message": "The engine stopped: " + err.Error()})
+		log.Printf("engine stopped: %v", err)
+		emit("error", map[string]string{"error": "engine_error", "message": "The engine stopped."})
 	}
 	emit("done", map[string]any{"task": meta.task, "changes": changes, "stopped": msg.Stopped})
 	return nil

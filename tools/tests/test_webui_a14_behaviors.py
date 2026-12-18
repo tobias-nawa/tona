@@ -117,7 +117,7 @@ fetchHandler = async (url, init) => {
       status: 200,
       body: sseBody([
         ["start", { id: "c1", title: "T" }],
-        ["error", { error: "engine_error", message: "Backend crashed" }],
+        ["error", { error: "backend_error", message: "Backend crashed" }],
       ]),
     };
   }

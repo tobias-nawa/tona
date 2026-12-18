@@ -64,8 +64,15 @@ def test_failed_answer_has_one_final_state(env) -> None:
         page.wait_for_selector("#chat-list li", state="attached", timeout=15000)
         page.fill("#input", "first question")
         page.click("#send")
-        wait_until(lambda: "network error" in page.inner_text("#notice"), "the failure is shown")
+        wait_until(lambda: page.locator(".msg-note").count() == 1, "the failure is shown")
         page.wait_for_timeout(2500)  # the partial answer is reloaded from the server
+        line = page.inner_text(".msg-note")
+        expect(
+            line == "The connection to Tona was lost. Reload this page when Tona is back.",
+            f"one plain line for a lost connection: {line!r}",
+        )
+        expect("network error" not in page.inner_text("body"), "no raw error text on the page")
+        expect(page.locator("#notice").is_hidden(), "no second box above the chat")
         status = page.inner_text("#status")
         expect(status != "Answer complete.", f"a failed answer is not announced as complete: {status!r}")
         expect(page.locator(".msg .cut").count() == 0, "no second end marker next to the failure notice")
@@ -105,8 +112,47 @@ def test_german_interface_translates_default_title_and_image_sentence(env) -> No
         ctx.close()
 
 
+def test_answer_cut_by_engine_stop_has_one_plain_line(env) -> None:
+    env.fx.engine("slow")
+    page = env.open()
+    page.fill("#input", "First slow question")
+    page.click("#send")
+    wait_until(lambda: "Answer" in page.inner_text("#messages"), "the answer has started")
+    env.fx.engine("down")  # closes the engine's connection in the middle of the answer
+    wait_until(lambda: page.locator(".msg-note").count() == 1, "the cut is shown once")
+    wait_until(lambda: page.locator("#engine-start").is_visible(), "the engine banner offers Start")
+    page.wait_for_timeout(2500)  # the partial answer is reloaded from the server
+    line = page.inner_text(".msg-note")
+    expect(line == "The answer stopped because the engine stopped.", f"one plain line: {line!r}")
+    body = page.inner_text("body")
+    expect("EOF" not in body and "reading the engine" not in body, "no raw error text on the page")
+    expect(page.locator(".msg-note").count() == 1, "still one line after the reload")
+    expect(page.locator("#notice").is_hidden(), "no second box above the chat")
+    expect(
+        page.locator("#messages button:has-text('Start')").count() == 0,
+        "no second Start button next to the answer",
+    )
+    expect(page.locator("#engine-start").is_visible(), "the banner is the one place with Start")
+
+
+def test_stopped_after_a_start_shows_start_within_seconds(env) -> None:
+    env.fx.engine("down")
+    page = env.open()
+    page.wait_for_selector("#engine-start", state="visible", timeout=15000)
+    page.click("#engine-start")
+    wait_until(lambda: page.locator("#engine-banner").is_hidden(), "the engine is ready after Start", 20)
+    env.fx.engine("down")  # `tona stop` from a terminal, well inside 60 s of the start
+    wait_until(lambda: page.locator("#engine-start").is_visible(), "Start shows without waiting a minute", 9)
+    text = page.inner_text("#engine-banner-text")
+    expect("Starting" not in text, f"the banner does not claim a start: {text!r}")
+    if not env.phone:
+        expect(page.get_attribute("#rail-status", "data-state") == "stopped", "the rail says Stopped")
+
+
 ANSWER_STATE = [
     test_failed_answer_has_one_final_state,
     test_image_without_vision_says_what_to_do,
     test_german_interface_translates_default_title_and_image_sentence,
+    test_answer_cut_by_engine_stop_has_one_plain_line,
+    test_stopped_after_a_start_shows_start_within_seconds,
 ]

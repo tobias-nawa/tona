@@ -287,7 +287,7 @@ function wireBusEvents() {
     const el = $("canvas-toggle-count");
     if (el) el.textContent = n > 0 ? String(n) : "";
   });
-  router.on("engine:refresh", () => !pairedDevice && engine.refresh());
+  router.on("engine:refresh", () => engine.refresh());
   router.on("engine:ready", () => {
     if (view.noticeKind === "engine") view.notice("");
     models.refresh();
@@ -453,7 +453,7 @@ async function start() {
     initI18n(),
     api.devicesInfo().catch(() => null),
   ]);
-  pairedDevice = Boolean(devInfo?.paired_device);
+  engine.paired = pairedDevice = Boolean(devInfo?.paired_device);
   // CSS hides every [data-desktop-only] control for a paired device; those controls call desktop-only routes (403).
   if (pairedDevice) document.documentElement.dataset.paired = "true";
   registerRoutes();
@@ -492,7 +492,7 @@ async function start() {
     scheduled.start();
     updateBanner.check();
   } else {
-    models.refresh();
+    engine.refresh(); models.refresh();
   }
   todos.refreshCount();
 }

@@ -4300,6 +4300,15 @@
         <target>Die Tona-Engine läuft nicht.</target>
       </segment>
     </unit>
+    <unit id="engine.banner_not_running_paired">
+      <notes>
+        <note category="context">Banner message on a paired phone or tablet when the engine on the host computer is offline. The device cannot start it.</note>
+      </notes>
+      <segment>
+        <source>The Tona engine on your computer is not running.</source>
+        <target>Die Tona-Engine auf deinem Computer läuft nicht.</target>
+      </segment>
+    </unit>
     <unit id="engine.banner_loading">
       <notes>
         <note category="context">Banner message while the engine loads its model.</note>
@@ -7403,6 +7412,24 @@
       <segment>
         <source>Answer failed.</source>
         <target>Antwort fehlgeschlagen.</target>
+      </segment>
+    </unit>
+    <unit id="chat.cut_engine_stopped">
+      <notes>
+        <note category="context">Line under an answer that ended early because the engine stopped. The Start button is in the engine banner above the chat.</note>
+      </notes>
+      <segment>
+        <source>The answer stopped because the engine stopped.</source>
+        <target>Die Antwort wurde abgebrochen, weil die Engine gestoppt wurde.</target>
+      </segment>
+    </unit>
+    <unit id="chat.cut_connection_lost">
+      <notes>
+        <note category="context">Line under an answer that ended early because the browser lost the connection to the Tona app.</note>
+      </notes>
+      <segment>
+        <source>The connection to Tona was lost. Reload this page when Tona is back.</source>
+        <target>Die Verbindung zu Tona ist abgebrochen. Lade die Seite neu, sobald Tona wieder läuft.</target>
       </segment>
     </unit>
     <unit id="chat.no_vision">

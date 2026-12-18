@@ -238,6 +238,38 @@ def _paired_walk(env, routes, label: str, size: tuple[int, int]) -> None:
         lan_fx.close()
 
 
+def test_paired_device_shows_a_stopped_engine(env) -> None:
+    """A paired device cannot start the engine, but it says plainly that the engine on the computer is not running."""
+    if env.phone:
+        return
+    for label, size in SIZES.items():
+        lan_fx = Fixture(fixture_binary(), extra_args=["-lan-test"])
+        try:
+            pair_ctx, pair_url = _pair(env, lan_fx, size)
+            lan_fx.engine("down")
+            page = pair_ctx.new_page()
+            page.goto(pair_url)
+            page.wait_for_selector("#app:not([hidden])", timeout=WAIT)
+            page.wait_for_selector("#engine-banner:not([hidden])", timeout=WAIT)
+            text = page.inner_text("#engine-banner-text")
+            expect(text == "The Tona engine on your computer is not running.", f"{label}: plain banner: {text!r}")
+            expect(page.locator("#engine-start").is_hidden(), f"{label}: no Start button on a paired device")
+            expect("tona start" not in page.inner_text("body"), f"{label}: no terminal command")
+            page.fill("#input", "hello there")
+            page.click("#send")
+            wait_until(
+                lambda p=page: p.locator("#send").is_enabled() and not p.locator("#stop").is_visible(),
+                "settled",
+            )
+            page.wait_for_timeout(500)
+            expect(page.input_value("#input") == "hello there", f"{label}: the text stays in the input")
+            expect(page.locator("#engine-banner").is_visible(), f"{label}: the banner still says it")
+            expect(page.locator("#notice").is_hidden(), f"{label}: no second box")
+            pair_ctx.close()
+        finally:
+            lan_fx.close()
+
+
 def test_desktop_route_parser_reads_go_registrations() -> None:
     """The parser sees plain, concatenated, and stream registrations, and honors the scoped overrides."""
     routes = desktop_only_routes()
@@ -252,4 +284,4 @@ def _parser_test(env) -> None:
     test_desktop_route_parser_reads_go_registrations()
 
 
-PAIRED = [test_paired_browser_calls_no_desktop_only_route, _parser_test]
+PAIRED = [test_paired_browser_calls_no_desktop_only_route, test_paired_device_shows_a_stopped_engine, _parser_test]

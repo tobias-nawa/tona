@@ -304,7 +304,8 @@ func (s *api) streamPlain(ctx context.Context, msgs []engine.Message, emit func(
 		if err != nil {
 			stopped = true
 			if !errors.Is(err, context.Canceled) {
-				emit("error", map[string]string{"error": "engine_error", "message": "The engine stopped: " + err.Error()})
+				log.Printf("engine stream: %v", err)
+				emit("error", map[string]string{"error": "engine_error", "message": "The engine stopped."})
 			}
 			break
 		}
@@ -384,7 +385,7 @@ func engineError(w http.ResponseWriter, err error) {
 			"The engine refused the key. Check the key file (tona-app --help, --engine-key-file).")
 	default:
 		log.Printf("engine: %v", err)
-		writeError(w, http.StatusBadGateway, "engine_error", "The engine did not answer: "+err.Error())
+		writeError(w, http.StatusBadGateway, "engine_error", "The engine did not answer.")
 	}
 }
 

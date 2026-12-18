@@ -5,11 +5,12 @@
 import { api, canvasApi, notesApi, send } from "./api.js";
 import { saveChatNote, sendChatToCanvas, userActions, welcomeScreen } from "./chat-actions.js";
 import { CompactRecovery, compactDivider } from "./chat-compact.js";
+import { markFailedEnd, showFailure } from "./chat-cut.js";
 import { refusedByEngine } from "./chat-refusal.js";
 import { autoSummarizeAndRetry } from "./chat-summarize.js";
 import { MessageQueue } from "./chat-queue.js";
 import { scopeHandlers, scopeIdentity } from "./chat-scope.js";
-import { answerOutcomeKey, dropEndMarker, messageNode, noteNameFrom, ranLine } from "./chat-render.js";
+import { answerOutcomeKey, messageNode, noteNameFrom, ranLine } from "./chat-render.js";
 import { ComposerAttachments, uploadPendingAttachments } from "./composer-attach.js";
 import { onLocaleChange, t } from "./i18n.js";
 import { displayTitle } from "./list.js";
@@ -341,7 +342,7 @@ export class ChatView {
     if (!state.keepCard && this.activeChatId === id) {
       if (state.doneMessage && state.answer.li.isConnected) this.replaceFinishedAnswer(state);
       else if (state.text || state.reasoning || state.hasTool) await this.cb.reload(id);
-      if (state.errored) dropEndMarker(this.list);
+      markFailedEnd(this.list, state);
       if (!state.doneMessage && state.controller.signal.aborted) this.reloadAfterStop(id);
     }
     await this.afterStream(id, sendNow, manualStop, state.keepCard, state.errored);
@@ -408,8 +409,7 @@ export class ChatView {
     } else if (name === "model_missing" && data?.model) {
       this.showModelCard(state, data.model, data.task || "");
     } else if (name === "error") {
-      state.errored = true;
-      this.notice(data.message);
+      showFailure(this, state, data);
     }
   }
 
@@ -492,6 +492,6 @@ export class ChatView {
       this.dropUnsentUserNode(state);
       this.restoreIfEmpty(state.promptContent, state.promptAttachments);
     }
-    this.notice(err.message);
+    showFailure(this, state, err);
   }
 }
