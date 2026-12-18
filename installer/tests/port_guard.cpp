@@ -13,7 +13,10 @@ namespace {
 std::atomic<int> g_calls{0};
 
 // Runs before main in every test executable that CMakeLists.txt adds this file to
-const bool g_installed = (use_test_port_probe(), true);
+struct Installer {
+    Installer() noexcept { use_test_port_probe(); }
+};
+const Installer g_installed;
 
 }  // namespace
 
