@@ -9,10 +9,12 @@
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
 
+#include <cerrno>
 #include <string>
 
 #include "base/io/httplib_include.h"
@@ -53,6 +55,36 @@ bool probe_tona_http(int port) {
     return r && r->status == 200 && is_tona_status_response(r->body);
 }
 
+#ifndef _WIN32
+// True when something accepts a connection on 127.0.0.1:port. A refusal (nothing listens) is false; a connect that
+// neither succeeds nor is refused within the timeout (full backlog, filter) counts as a listener.
+bool listener_accepts(int port) {
+#ifdef SOCK_CLOEXEC
+    const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+#else  // macOS has no SOCK_CLOEXEC; the flag follows at once (an agent launched in between keeps the socket)
+    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (fd >= 0) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
+#endif
+    if (fd < 0) return false;  // cannot tell: do not claim a conflict
+    ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET, addr.sin_port = htons(static_cast<uint16_t>(port));
+    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    bool accepts = false;
+    if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0) {
+        accepts = true;
+    } else if (errno == EINPROGRESS) {
+        pollfd p{fd, POLLOUT, 0};
+        int err = 0;
+        socklen_t len = sizeof err;
+        const int ready = ::poll(&p, 1, 300);
+        accepts = ready == 0 || (ready > 0 && ::getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err == 0);
+    }
+    ::close(fd);
+    return accepts;
+}
+#endif
+
 }  // namespace
 
 void set_port_probe(std::function<PortState(int)> probe) { probe_override() = std::move(probe); }
@@ -60,27 +92,23 @@ void set_port_probe(std::function<PortState(int)> probe) { probe_override() = st
 PortState probe_port(int port) {
     if (probe_override()) return probe_override()(port);
     if (probe_tona_http(port)) return PortState::Ours;
+    // A bind test calls the closed connections of a server that just stopped (TIME_WAIT) "another program". With
+    // SO_REUSEADDR the bind would pass them, but on macOS and the BSDs that flag also lets a bind to 127.0.0.1 succeed
+    // beside a listener on all addresses, a real conflict. A connect answers the question itself on both: a listener
+    // accepts, a port without one refuses at once. Windows keeps the bind test: SO_REUSEADDR lets a bind succeed over
+    // a live listener there, and the false "busy" has not been seen on it.
 #if defined(_WIN32)
     const SOCKET fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (fd == INVALID_SOCKET) return PortState::Free;  // cannot tell: do not claim a conflict
-#elif defined(SOCK_CLOEXEC)
-    const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (fd < 0) return PortState::Free;  // cannot tell: do not claim a conflict
-#else  // macOS has no SOCK_CLOEXEC; the flag follows at once (an agent launched in between keeps the socket)
-    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (fd >= 0) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-    if (fd < 0) return PortState::Free;  // cannot tell: do not claim a conflict
-#endif
     sockaddr_in addr{};
     addr.sin_family = AF_INET, addr.sin_port = htons(static_cast<uint16_t>(port));
     inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
     const bool bound = ::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0;
-#ifdef _WIN32
     ::closesocket(fd);
-#else
-    ::close(fd);
-#endif
     return bound ? PortState::Free : PortState::Busy;
+#else
+    return listener_accepts(port) ? PortState::Busy : PortState::Free;
+#endif
 }
 
 PortState probe_port(int port, const std::string& /*api_key*/) { return probe_port(port); }

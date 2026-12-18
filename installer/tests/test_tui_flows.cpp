@@ -56,7 +56,7 @@ void test_two_step_navigation_and_overlays() {
     // in each, and nothing the user did not choose
     s.keys("enter");
     SEE(s, "2 / 2");
-    SEE(s, "You chose  Knowledge: English");
+    SEE(s, "You chose  Spoken: English");
     SEE(s, "[x] Ornith 1.5 35B   ");
     SEE(s, "Recommended");
     SEE(s, "[ ] Inkling 2 Mini");
