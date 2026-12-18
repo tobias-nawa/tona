@@ -153,6 +153,7 @@ struct UiState {
     std::vector<double> rates;          // decode rate per poll, newest last
     std::vector<std::string> projects;  // project names seen, for the per-project view of Start
     std::vector<std::string> log;
+    std::string log_source;  // where the log comes from ("" = unknown); the title of the log view names it
     std::vector<install::ModelInfo> catalog;
     std::vector<LanguageShare> languages;  // of the project of the Agents page
     std::vector<LaunchEntry> launches;
@@ -192,6 +193,10 @@ struct UiState {
     bool restarting = false;    // the job restarts the server (restart, switching the model): it is down on purpose
     bool local = true;          // false when watching a remote server (--url http://<remote>)
 };
+
+// The error the last start ended with, from the "Last start" check; "" when there is none. With one, the port is not
+// the problem: the down page offers no other port then.
+std::string last_start_error(const UiState& s);
 
 // Formatted API key line value for Agents and Settings pages (masked unless show_api_key is true)
 std::string api_key_display(const UiState& s);
