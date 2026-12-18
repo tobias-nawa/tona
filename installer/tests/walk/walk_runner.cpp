@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <format>
 #include <fstream>
+#include <stdexcept>
 #include <thread>
 
 #include "core/config.h"
@@ -118,6 +119,8 @@ void Rig::settle() {
         const std::string text = wizard_->screen_text();
         const bool waiting = text.contains("downloading") || text.contains("verifying SHA-256");
         if (hold_ ? waiting : !text.contains("Setting up Tona")) return;
+        // a held run never stops on its own: a stop is a broken test world, reported at once with the screen
+        if (hold_ && text.contains("Stopped, see the log")) throw std::runtime_error("the held run stopped:\n" + text);
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 }

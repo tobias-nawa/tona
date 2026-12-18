@@ -19,10 +19,16 @@ namespace {
 
 constexpr const char* kManifest = "/releases/latest/download/manifest.json";
 
-// A manifest that names the files of `platform` (the walker runs on every OS; the wizard asks for its own platform)
+// A manifest that names the files of `platform` (the walker runs on every OS; the wizard asks for its own platform).
+// The host's files and those of `platform` swap places: on a macOS host the "other platform" file of make_release is
+// a Linux one, and renaming only the host's files would give Linux two bin/tona-server entries.
 tona::test::FakeRelease for_platform(tona::test::FakeRelease r, const std::string& platform) {
+    const std::string host(update::kPlatform);
     for (nlohmann::json& f : r.manifest["files"])
-        if (f["platform"] == std::string(update::kPlatform)) f["platform"] = platform;
+        if (f["platform"] == host)
+            f["platform"] = platform;
+        else if (f["platform"] == platform)
+            f["platform"] = host;
     r.manifest["runtime_locks"] = {{platform, r.manifest["runtime_locks"][std::string(update::kPlatform)]}};
     r.sign(tona::test::main_key());
     return r;
