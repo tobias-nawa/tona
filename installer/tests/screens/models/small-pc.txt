@@ -1,6 +1,6 @@
 Set up tona                                                                                            tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-You chose  Knowledge: English
+You chose  Spoken: English
 
       Knowledge                                                        Download                Speed
 ▸ [x] Inkling 2 Mini                                      Recommended   11.9 GB             ~9 tok/s

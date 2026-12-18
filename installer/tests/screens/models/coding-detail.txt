@@ -1,6 +1,6 @@
 Set up tona                                                                                            tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-You chose  Coding: Python  ·  Knowledge: English
+You chose  Spoken: English  ·  Coding: Python
 
       Coding                                                           Download                Speed
   [x] Inkling 2 Mini                                      Recommended   11.9 GB            ~74 tok/s

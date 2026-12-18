@@ -38,7 +38,7 @@ bool lines_fit(const std::string& s, int cols) {
 void test_two_winners() {
     Session s(tt::amd_pc());
     s.keys("down space down space enter");
-    SEE(s, "You chose  Coding: Python, C#  ·  Knowledge: English");
+    SEE(s, "You chose  Spoken: English  ·  Coding: Python, C#");
     const std::string screen = s.screen();
     const size_t coding = screen.find("Coding  ");
     const size_t knowledge = screen.find("Knowledge  ", coding);
