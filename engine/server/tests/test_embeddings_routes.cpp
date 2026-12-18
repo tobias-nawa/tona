@@ -59,6 +59,43 @@ std::vector<uint8_t> decode_b64(const std::string& s) {
     return out;
 }
 
+// The 401 of the gate has the shape of the route's API family: OpenAI clients read error.message and error.code
+void test_wrong_key_error_follows_the_api_family() {
+    EmbedServer srv;
+    srv.ctx.opt.api_key = "test-embed-secret-key";
+    srv.start();
+    httplib::Client cli("127.0.0.1", srv.port);
+    auto r_unauth = cli.Post("/v1/embeddings", R"({"input":"hi"})", "application/json");
+    EXPECT(r_unauth && r_unauth->status == 401);
+    const json openai_401 = json::parse(r_unauth ? r_unauth->body : "", nullptr, false);
+    EXPECT(openai_401.is_object() && !openai_401.contains("type"));
+    EXPECT(openai_401.value("/error/code"_json_pointer, "") == "invalid_api_key");
+    EXPECT(openai_401.value("/error/type"_json_pointer, "") == "invalid_request_error");
+    EXPECT(openai_401.value("/error/message"_json_pointer, "").find("tona api") != std::string::npos);
+    const httplib::Headers wrong = {{"Authorization", "Bearer wrong-key-of-the-same-size"}};
+    for (const char* path : {"/v1/chat/completions", "/v1/audio/transcriptions"}) {
+        auto r = cli.Post(path, wrong, "{}", "application/json");
+        EXPECT(r && r->status == 401);
+        EXPECT(r && json::parse(r->body, nullptr, false).value("/error/code"_json_pointer, "") == "invalid_api_key");
+    }
+    auto r_models_401 = cli.Get("/v1/models", wrong);
+    EXPECT(r_models_401 && r_models_401->status == 401);
+    EXPECT(r_models_401 &&
+           json::parse(r_models_401->body, nullptr, false).value("/error/code"_json_pointer, "") == "invalid_api_key");
+    // Anthropic clients keep their shape: on their own routes, and on the shared /v1/models by their version header
+    const auto is_anthropic_401 = [](const httplib::Result& r) {
+        if (!r || r->status != 401) return false;
+        const json body = json::parse(r->body, nullptr, false);
+        return body.value("type", "") == "error" &&
+               body.value("/error/type"_json_pointer, "") == "authentication_error";
+    };
+    EXPECT(is_anthropic_401(cli.Post("/v1/messages", wrong, "{}", "application/json")));
+    EXPECT(is_anthropic_401(cli.Post("/v1/messages/count_tokens", wrong, "{}", "application/json")));
+    EXPECT(is_anthropic_401(
+        cli.Get("/v1/models", httplib::Headers{{"x-api-key", "wrong"}, {"anthropic-version", "2023-06-01"}})));
+    EXPECT(is_anthropic_401(cli.Post("/admin/load", wrong, "{}", "application/json")));
+}
+
 void test_embeddings_happy_path_and_errors() {
     tona::test::TempDir dir("embeddings_routes");
     const std::string path = tona::test::embed::write_tiny_qwen3_embed(dir);
@@ -214,6 +251,7 @@ void test_health_omits_coding_project_on_unauth_non_loopback() {
 
 int main() {
     return tona::test::run("embeddings_routes", [] {
+        test_wrong_key_error_follows_the_api_family();
         test_embeddings_happy_path_and_errors();
         test_embeddings_lifecycle_and_pool();
         test_health_omits_coding_project_on_unauth_non_loopback();
