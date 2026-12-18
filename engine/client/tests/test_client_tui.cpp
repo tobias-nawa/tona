@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Windows console key event translation and remote-URL TUI key/view guards.
+// Windows console key event translation, remote-URL TUI key/view guards and the key column of the Close dialog.
 #include "client/app.h"
 #include "client/tests/client_testkit.h"
 #include "client/tests/client_viewkit.h"
@@ -177,6 +177,27 @@ void test_remote_views() {
     EXPECT(api_key_display(s) == "abcd...wxyz  [v] show");
 }
 
+// Enter runs the highlighted row of the Close dialog: it is printed there and nowhere else, wherever the cursor is
+void test_close_dialog_keys() {
+    UiState s = running_state();
+    s.server.running.clear();  // nobody talks to the server: "Stop the server too" comes first
+    s.modal = Modal::Close;
+    for (int cursor = 0; cursor < 3; cursor++) {
+        s.modal_cursor = cursor;
+        int row = 0;
+        for (const std::string& line : render(s)) {
+            const std::string text = plain(Lines{line});
+            if (!has(text, "Stop the server too") && !has(text, "Close the center only") && !has(text, "Cancel "))
+                continue;
+            EXPECT(has(text, "Enter") == (row == cursor) && has(text, "▸") == (row == cursor));
+            row++;
+        }
+        EXPECT(row == 3);
+    }
+    s.modal_cursor = 0;  // q closes the center only, whichever row is highlighted
+    EXPECT(handle_key(s, ch('q')).kind == ActionKind::Quit && s.modal == Modal::None);
+}
+
 #ifndef _WIN32
 void test_read_posix_input() {
     int fds[2] = {-1, -1};
@@ -220,6 +241,7 @@ int main(int argc, char** argv) {
         test_local_start_keys();
         test_remote_quit_and_keys();
         test_remote_views();
+        test_close_dialog_keys();
 #ifndef _WIN32
         test_read_posix_input();
 #endif
