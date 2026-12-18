@@ -4,7 +4,7 @@ Help
 
 ↑↓←→ / Tab    move between choices
 Space         toggle a choice on or off
-Enter         continue or install & start
+Enter         continue or install
 o  e          options / advanced engine tuning
 i             model details
 Esc ⌫         back, leave a field

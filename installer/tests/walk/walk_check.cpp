@@ -133,6 +133,7 @@ sc::Findings walk_screen(const Screen& screen, World& world, const fs::path& sna
         add(sc::check_same_words(colored, bare));
         add(sc::check_no_avoidable_cut(colored, wide));
         add(sc::check_no_hard_cut(colored, wide));
+        add(sc::check_no_lost_bracket(colored, wide));
         if (size.w == kSnapshotSize.w && size.h == kSnapshotSize.h) {
             reached = {rig->wizard().page(), rig->wizard().view(), sc::plain_text(colored)};
             add(sc::check_snapshot(snapshots, screen.path + ".txt", snapshot_text(colored, rig->home().string()),
