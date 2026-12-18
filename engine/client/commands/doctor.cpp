@@ -33,17 +33,6 @@ std::string unit_state() {
     return install::trim(r.out);
 }
 
-// The error the last start ended with. The background server writes its log to a file; under a systemd unit the
-// journal holds it (the same split as the log view). The match takes the lines of the server alone: after a failed
-// start the service manager adds its own lines about the unit, and `-u` would end with those.
-std::string last_start_error(const Env& env) {
-    if (env.background()) return last_error_of_file(env.server_log());
-    if (!install::which("journalctl")) return {};
-    const install::RunResult r =
-        install::run("journalctl --user _SYSTEMD_USER_UNIT=tona-server.service -n 5 -o cat --no-pager 2>/dev/null");
-    return last_error_line(log_lines(r.out, 1));
-}
-
 }  // namespace
 
 bool toolchain_needed(bool release, const install::Module* module) {

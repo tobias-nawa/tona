@@ -6,13 +6,33 @@
 // comes.
 #pragma once
 
+#include <chrono>
+#include <functional>
 #include <iosfwd>
 #include <string>
 #include <vector>
 
 #include "client/env.h"
+#include "client/views/server_view.h"
 
 namespace tona::client {
+
+// How `tona start` finds out whether the start worked. The server listens a moment after its process begins and reads
+// the header of the model right after (engine/apps/tona_server.cpp: bind, HTTP thread, load_now), so a start that is
+// going to fail on a missing or broken file, a busy port or a missing model ends within about a second. Four seconds
+// also cover a slow disk and the unit start of the service manager; a model that loads for minutes is no reason to
+// hold the command: the progress is `tona status`. A start whose model loads longer than this returns after the
+// wait with "the model is loading".
+inline constexpr std::chrono::milliseconds kStartWatchWait{4000};
+inline constexpr std::chrono::milliseconds kStartWatchStep{100};
+
+// What the watch asks; tests replace the members (an empty function is the real question)
+struct StartWatch {
+    std::function<ServerView(const Env&)> status;  // GET /status of the server
+    std::function<bool(const Env&)> ended;         // the server process (macOS, Windows, no systemd) or unit is gone
+    std::chrono::milliseconds wait = kStartWatchWait, step = kStartWatchStep;
+};
+StartWatch& start_watch();
 
 // True for the words this module runs
 bool is_service_command(const std::string& word);

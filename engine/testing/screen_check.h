@@ -311,7 +311,35 @@ inline Findings check_no_lost_bracket(const Frame& f, const Frame& wide) {
         if (start != std::string::npos && start > 0) start = row.find_last_of(' ', start - 1);
         const std::string tail = row.substr(start == std::string::npos ? 0 : start + 1);
         if (all.contains(tail + ")")) out.push_back(where(f, i) + ": closing bracket cut off after \"" + tail + "\"");
+// The rows of a choice list: the lines after the line that says `header`, up to the next empty line, each without its
+// leading spaces and marker (the cursor "▸ ")
+inline std::vector<std::string> choice_rows(const Frame& f, const std::string& header) {
+    std::vector<std::string> out;
+    bool in_list = false;
+    for (std::string row : plain_lines(f)) {
+        const size_t first = row.find_first_not_of(' ');
+        row = first == std::string::npos ? std::string() : row.substr(first);
+        if (row.starts_with("▸")) row = row.substr(std::string("▸").size()), row.erase(0, row.find_first_not_of(' '));
+        row.erase(row.find_last_not_of(' ') + 1);
+        if (!in_list)
+            in_list = row == header;
+        else if (row.empty())
+            break;
+        else
+            out.push_back(row);
     }
+    return out;
+}
+
+// A screen that offers choices on a big terminal (the rows after `header`) offers all of them on a small one: the
+// choices come before the text around them, so a long message cannot push them off the screen
+inline Findings check_choices_kept(const Frame& f, const Frame& wide, const std::string& header) {
+    Findings out;
+    const std::vector<std::string> want = choice_rows(wide, header), have = choice_rows(f, header);
+    for (const std::string& row : want)
+        if (std::ranges::find(have, row) == have.end())
+            out.push_back(f.name + " " + std::to_string(f.w) + "x" + std::to_string(f.h) + ": the choice \"" + row +
+                          "\" is not on the screen");
     return out;
 }
 
