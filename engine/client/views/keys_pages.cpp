@@ -29,20 +29,17 @@ bool leaves_log(Key key) { return is_char(key, 'l') || key.code == KeyCode::Esc;
 
 // Start
 
-// Server down: three ways forward (design: start on a free port, try again, read the log)
+// Server down: start (or try again), another port when the configured one is taken, read the log
 bool start_server_down(UiState& s, Key key, Action& out) {
     if (!s.local || restarting(s)) return false;  // a planned restart shows no options: no key picks one
     if (s.show_log) return leaves_log(key) ? (out = act(ActionKind::ToggleLog), true) : false;  // only l and Esc act
     if (is_char(key, 's')) return out = act(ActionKind::StartServer), true;  // the Stop dialog promises "Start: key s"
-    // After a failed start the free port is not offered (view_server_down shows the same two rows)
-    const bool failed = !last_start_error(s).empty();
-    const int count = failed ? 2 : 3;
-    if (is_move(key)) return move_cursor(s.start_cursor, key, count), true;
+    // The rows are the ones view_server_down shows; the first starts on the configured port
+    const std::vector<ActionKind> rows = down_actions(s);
+    if (is_move(key)) return move_cursor(s.start_cursor, key, (int)rows.size()), true;
     if (is_char(key, 'l')) return out = act(ActionKind::ToggleLog), true;
     if (key.code != KeyCode::Enter) return false;
-    static const ActionKind kinds[] = {ActionKind::StartOnFreePort, ActionKind::StartServer, ActionKind::ToggleLog};
-    static const ActionKind failed_kinds[] = {ActionKind::StartServer, ActionKind::ToggleLog};
-    out = act(failed ? failed_kinds[std::clamp(s.start_cursor, 0, 1)] : kinds[std::clamp(s.start_cursor, 0, 2)]);
+    out = act(rows[(size_t)std::clamp(s.start_cursor, 0, (int)rows.size() - 1)]);
     return true;
 }
 

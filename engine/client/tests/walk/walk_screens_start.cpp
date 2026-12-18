@@ -133,6 +133,16 @@ UiState deep_failed_start(const World& w) {
     return s;
 }
 
+// Another program holds the configured port; 8663 is the next one nobody holds
+UiState busy_port(const World& w) {
+    UiState s = w.down("connection refused");
+    for (Check& c : s.checks)
+        if (c.name == "port")
+            c = {"port", false, "8662 busy", "another program holds port 8662: tona config set port 8663"};
+    s.free_port = 8663;
+    return s;
+}
+
 // A failed start with the message of a real model file, at the sizes where the choices must stay on the screen
 std::vector<Screen> failed_start_screens() {
     return {
@@ -153,6 +163,32 @@ std::vector<Screen> failed_start_screens() {
              log.log = {"Tona (tona-server) on http://127.0.0.1:8662 (loading ...)", kLongFailure};
              return log;
          }},
+    };
+}
+
+// The down page with another program on the port, and after a server that was not stopped
+std::vector<Screen> down_port_screens() {
+    return {
+        {"start/down-port-busy",
+         [](const World& w) { return busy_port(w); },
+         true,
+         {"8662 busy", "instead (changes tona.conf)"}},
+        {"start/down-failed-start-port-busy",
+         [](const World& w) {
+             UiState s = busy_port(w);
+             s.checks.push_back({"last_start", false, "Error: cannot listen on 127.0.0.1:8662", "read the log"});
+             return s;
+         },
+         true,
+         {"The last start failed: cannot listen on 127.0.0.1:8662", "Try again", "instead (changes tona.conf)"}},
+        {"start/down-ended",
+         [](const World& w) {
+             UiState s = w.down("connection refused");
+             s.ended_without_stop = true;
+             return s;
+         },
+         true,
+         {"The server ended without a stop"}},
     };
 }
 
@@ -238,7 +274,7 @@ std::vector<Screen> start_screens() {
              return s;
          }},
     };
-    for (auto part : {running_screens(), update_screens(), down_screens(), failed_start_screens()})
+    for (auto part : {running_screens(), update_screens(), down_screens(), down_port_screens(), failed_start_screens()})
         for (Screen& screen : part) out.push_back(std::move(screen));
     return out;
 }
