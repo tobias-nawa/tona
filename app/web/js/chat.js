@@ -5,12 +5,14 @@
 import { api, canvasApi, notesApi, send } from "./api.js";
 import { saveChatNote, sendChatToCanvas, userActions, welcomeScreen } from "./chat-actions.js";
 import { CompactRecovery, compactDivider } from "./chat-compact.js";
+import { refusedByEngine } from "./chat-refusal.js";
 import { autoSummarizeAndRetry } from "./chat-summarize.js";
 import { MessageQueue } from "./chat-queue.js";
 import { scopeHandlers, scopeIdentity } from "./chat-scope.js";
-import { messageNode, noteNameFrom, ranLine } from "./chat-render.js";
+import { answerOutcomeKey, dropEndMarker, messageNode, noteNameFrom, ranLine } from "./chat-render.js";
 import { ComposerAttachments, uploadPendingAttachments } from "./composer-attach.js";
 import { onLocaleChange, t } from "./i18n.js";
+import { displayTitle } from "./list.js";
 import { buildModelCard } from "./model-card.js";
 import { isPaired } from "./paired.js";
 import { buildWebApprovalCard, decorateAutoRanLine } from "./web-approval.js";
@@ -125,7 +127,8 @@ export class ChatView {
   grow() {
     $("compose").classList.toggle("has-text", this.input.value !== "" || this.attach.hasItems());
     this.input.style.height = "auto";
-    this.input.style.height = `${this.input.scrollHeight}px`;
+    // scrollHeight is 0 while another view hides the chat: keep "auto" so the input does not collapse
+    if (this.input.scrollHeight > 0) this.input.style.height = `${this.input.scrollHeight}px`;
   }
 
   saveToNotes(content, opts = {}) {
@@ -186,9 +189,10 @@ export class ChatView {
       if (!preserveQueue && !creating) this.queue.clear();
       this.recovery.hide();
       this.lastUserAttachments = [];
+      if (!creating) this.attach.switchChat(this.activeChatId, nextId);
       this.activeChatId = nextId;
     }
-    this.chatTitle = chat ? chat.title : t("nav.new_chat", null, "New chat");
+    this.chatTitle = chat ? displayTitle(chat.title) : t("nav.new_chat", null, "New chat");
     $("chat-title").textContent = this.chatTitle;
     $("rename").disabled = !chat;
     $("delete").disabled = !chat;
@@ -327,7 +331,8 @@ export class ChatView {
     const statusEl = $("status");
     if (statusEl) {
       statusEl.textContent = "";
-      requestAnimationFrame(() => { statusEl.textContent = t("chat.answer_complete"); });
+      const outcome = answerOutcomeKey(state, manualStop);
+      if (outcome) requestAnimationFrame(() => { statusEl.textContent = t(outcome); });
     }
     if (state.autoSummarize && this.activeChatId === id) {
       await autoSummarizeAndRetry(this, state.autoSummarize);
@@ -336,6 +341,7 @@ export class ChatView {
     if (!state.keepCard && this.activeChatId === id) {
       if (state.doneMessage && state.answer.li.isConnected) this.replaceFinishedAnswer(state);
       else if (state.text || state.reasoning || state.hasTool) await this.cb.reload(id);
+      if (state.errored) dropEndMarker(this.list);
       if (!state.doneMessage && state.controller.signal.aborted) this.reloadAfterStop(id);
     }
     await this.afterStream(id, sendNow, manualStop, state.keepCard, state.errored);
@@ -481,11 +487,7 @@ export class ChatView {
       this.showModelCard(state, err.data.model, err.data.task || "");
       return;
     }
-    if (err.code === "engine_down" || err.code === "engine_loading") {
-      this.cb.engineDown();
-      this.notice(err.message, "engine");
-      return;
-    }
+    if (refusedByEngine(this, state, err)) return;
     if (!state.started && !state.text && !state.reasoning && !PERSISTED_SEND_ERRORS.has(err?.code)) {
       this.dropUnsentUserNode(state);
       this.restoreIfEmpty(state.promptContent, state.promptAttachments);

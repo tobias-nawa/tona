@@ -266,12 +266,12 @@ def test_ux_notes_tree_overflow_search_padding_and_canvas_clear(env) -> None:
             ),
         )
 
-    page.route("**/api/models", _models_readonly)
+    page.route("**/api/models*", _models_readonly)
     page.reload(wait_until="domcontentloaded")
     page.wait_for_selector("#model-name", state="attached", timeout=15000)
     wait_until(lambda: page.inner_text("#model-name") == "Ornith 1.5 35B", "read-only composer shows model name")
     expect(page.locator("#model-btn").is_disabled(), "model button stays disabled when control=false")
-    page.unroute("**/api/models", _models_readonly)
+    page.unroute("**/api/models*", _models_readonly)
 
     expect(not console_errors, f"console/page errors: {console_errors}")
 

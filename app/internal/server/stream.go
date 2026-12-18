@@ -332,6 +332,12 @@ func (s *api) handleSendError(w http.ResponseWriter, r *http.Request, c chats.Ch
 		return
 	}
 	w.Header().Del("Content-Type")
+	var he *engine.HTTPError
+	if errors.Is(err, engine.ErrNotRunning) || (errors.As(err, &he) && he.Loading()) {
+		// Nothing reached the model: the browser puts the text back into the input, so a stored copy would turn the
+		// send after Start into a duplicate.
+		_ = s.cfg.Chats.DropLast(c.ID, "user")
+	}
 	var ce *engine.CodingActiveError
 	if errors.As(err, &ce) {
 		_ = s.cfg.Chats.DropLast(c.ID, "user")
@@ -371,6 +377,8 @@ func engineError(w http.ResponseWriter, err error) {
 	case errors.As(err, &he) && he.Loading():
 		writeError(w, http.StatusServiceUnavailable, "engine_loading",
 			"The engine is still loading its model. Send again in a minute.")
+	case errors.As(err, &he) && he.NoVision():
+		writeError(w, http.StatusBadRequest, "no_vision", "This model cannot read images.")
 	case errors.As(err, &he) && he.Status == http.StatusUnauthorized:
 		writeError(w, http.StatusBadGateway, "engine_key",
 			"The engine refused the key. Check the key file (tona-app --help, --engine-key-file).")
