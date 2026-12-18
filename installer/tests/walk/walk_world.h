@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 // What the screen walker of `tona setup` runs on: servers that answer like the release page and the model hub (and
 // misbehave on request), machines to run the wizard on, and one run of the wizard in a sandbox home. Nothing here
-// touches the home, the services or the ports of the machine the test runs on.
+// touches the home or the services of the machine the test runs on, and the port probe is the one of
+// tests/port_guard.h (every port free), so the ports of the machine do not change a page.
 #pragma once
 
 #include <atomic>
