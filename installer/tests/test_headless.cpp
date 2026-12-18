@@ -44,6 +44,10 @@ Run make_run(const TempDir& dir, int64_t free) {
 // What the run prints to its error stream
 std::string stderr_of(Run& r, bool dry, int& code) {
     std::FILE* f = std::tmpfile();
+    if (!f) {  // no temporary file: the caller's expectations on the text fail
+        code = -1;
+        return {};
+    }
     code = in::run_headless_plan(r.o, r.t, r.st, r.plan, dry, f);
     std::string out;
     std::fseek(f, 0, SEEK_SET);
