@@ -173,7 +173,7 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"Enter/q", "quit"}, {"l", "log"}, {"?", "help"}},
         {{"Enter", "finish"}, {"l", "back"}},
         {{"↑↓", "scroll"}, {"Esc", "back"}, {"?", "help"}},
-        {{"↑↓", "choose"}, {"Space", "on/off"}, {"Enter", "apply"}},
+        {{"↑↓", "choose"}, {"Space", "on/off"}, {"Enter/q/Esc", "apply"}},
         {{"r", "retry"}, {"Esc/n", "back"}, {"?", "help"}},
         {{"Esc/n", "back"}, {"?", "help"}},
     };
@@ -330,6 +330,8 @@ bool Wizard::key_common(const Event& e) {
         return true;
     }
     if (e == Event::Character('q')) {
+        // On the last question page q means Enter: leaving there must not drop the rows the user ticked
+        if (finishing()) return key_finish(Event::Return);
         if (installing_ && !finished_) {
             message_ =
                 "Still running. Ctrl+C ends after the current step; what is loaded stays and the next run goes on.";
