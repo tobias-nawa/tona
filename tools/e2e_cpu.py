@@ -165,6 +165,14 @@ def newest_stable(releases: Path) -> str | None:
     return max(stable)[1] if stable else None
 
 
+def listed(folder: Path, name: str) -> str | None:
+    """`name` as the listing of `folder` spells it, None if absent: a Location header then holds only names read
+    from disk, never request text (CodeQL HTTP response splitting)."""
+    if not folder.is_dir():
+        return None
+    return next((entry.name for entry in folder.iterdir() if entry.name == name), None)
+
+
 def redirect_target(web: Path, path: str) -> str | None:
     """Where a request below /rel goes, like GitHub: /rel/latest/download/<file> to the newest stable release (none:
     404), /rel/download/v<version>/<file> to a second address (objects.githubusercontent.com). None: no redirect."""
@@ -172,9 +180,13 @@ def redirect_target(web: Path, path: str) -> str | None:
     parts = path.strip("/").split("/")
     if parts[:3] == ["rel", "latest", "download"] and len(parts) == 4:
         newest = newest_stable(releases)
-        return f"/rel/download/v{newest}/{parts[3]}" if newest else ""
-    if parts[:2] == ["rel", "download"] and len(parts) == 4 and (releases / parts[2] / parts[3]).is_file():
-        return f"/objects/{parts[2]}/{parts[3]}"
+        file = listed(releases / f"v{newest}", parts[3]) if newest else None
+        return f"/rel/download/v{newest}/{file}" if file else ""
+    if parts[:2] == ["rel", "download"] and len(parts) == 4:
+        tag = listed(releases, parts[2])
+        file = listed(releases / tag, parts[3]) if tag else None
+        if file and (releases / tag / file).is_file():
+            return f"/objects/{tag}/{file}"
     return None
 
 
