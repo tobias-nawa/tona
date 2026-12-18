@@ -328,6 +328,10 @@ inline Findings check_no_lost_bracket(const Frame& f, const Frame& wide) {
         if (start != std::string::npos && start > 0) start = row.find_last_of(' ', start - 1);
         const std::string tail = row.substr(start == std::string::npos ? 0 : start + 1);
         if (all.contains(tail + ")")) out.push_back(where(f, i) + ": closing bracket cut off after \"" + tail + "\"");
+    }
+    return out;
+}
+
 // The rows of a choice list: the lines after the line that says `header`, up to the next empty line, each without its
 // leading spaces and marker (the cursor "▸ ")
 inline std::vector<std::string> choice_rows(const Frame& f, const std::string& header) {
