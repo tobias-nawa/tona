@@ -20,11 +20,22 @@ std::string option_row(const UiState& s, int index, const std::string& text, con
     return "   " + text + (note.empty() ? "" : "    " + dim(note));
 }
 
-std::string check_row(const Check& c) {
+// One line when the finding and its fix fit; else the finding, and the fix on a line below (a fix cut off is no fix)
+Lines check_rows(const UiState& s, const Check& c) {
     const std::string state = c.ok ? paint_ok(tr("check_ok")) : paint_warn(tr("check_warn"));
-    std::string row = "   " + cell(tr("check_" + c.name), 16) + " " + top::fit(state, 6) + c.detail;
-    if (!c.ok && !c.fix.empty()) row += "  " + dim("→ " + c.fix);
-    return row;
+    const std::string head = "   " + cell(tr("check_" + c.name), 16) + " " + top::fit(state, 6);
+    const int room = s.width - 1 - top::width(head);
+    const std::string fix = !c.ok && !c.fix.empty() ? "→ " + c.fix : "";
+    if (fix.empty() || top::width(c.detail) + 2 + top::width(fix) <= room)
+        return {head + (c.detail.size() <= (size_t)room ? c.detail : cell(c.detail, room)) +
+                (fix.empty() ? "" : "  " + dim(fix))};
+    Lines out;
+    const std::string indent((size_t)top::width(head), ' ');
+    const Lines detail = wrap_lines(c.detail, room);
+    out.push_back(head + detail.front());
+    for (size_t i = 1; i < detail.size(); i++) out.push_back(indent + detail[i]);
+    for (const std::string& l : wrap_lines(fix, room)) out.push_back(indent + dim(l));
+    return out;
 }
 
 const ModelCard* recommended_card(const UiState& s) {
@@ -33,10 +44,16 @@ const ModelCard* recommended_card(const UiState& s) {
     return nullptr;
 }
 
+bool shares_task(const ModelCard& a, const ModelCard& b) {
+    return std::ranges::any_of(a.tasks,
+                               [&](const std::string& t) { return std::ranges::find(b.tasks, t) != b.tasks.end(); });
+}
+
+// The smallest model for the same work: a speech model is not a quicker way to the coding model
 const ModelCard* smaller_card(const UiState& s, const ModelCard& than) {
     const ModelCard* best = nullptr;
     for (const ModelCard& c : s.offer.cards)
-        if (!c.coming && c.id != than.id && c.size_gb > 0 && c.size_gb < than.size_gb &&
+        if (!c.coming && c.id != than.id && shares_task(c, than) && c.size_gb > 0 && c.size_gb < than.size_gb &&
             (!best || c.size_gb < best->size_gb))
             best = &c;
     return best;
@@ -48,15 +65,18 @@ Lines view_server_down(const UiState& s, int rows) {
     Lines out;
     // A planned restart is not a failure: no list of checks and no options, only what is going on
     if (restarting(s)) return {" " + paint_info(tr("down_restarting"))};
-    out.push_back(" " +
-                  paint_bad(s.server.error.empty() ? tr("down_title") : fill(tr("down_title_why"), s.server.error)));
+    // The address says which server: the one of the settings or the one of --url. Long addresses wrap.
+    const std::string title = s.server.error.empty() ? fill(tr("down_title"), s.api_url)
+                                                     : fill(tr("down_title_why"), s.api_url, s.server.error);
+    for (const std::string& l : wrap_lines(title, s.width - 3)) out.push_back(" " + paint_bad(l));
     if (!s.local) {
         out.emplace_back("");
         out.push_back(" " + dim(tr("msg_remote_readonly")));
         return out;
     }
     out.push_back(section_row(tr("down_found")));
-    for (const Check& c : s.checks) out.push_back(check_row(c));
+    for (const Check& c : s.checks)
+        for (std::string& l : check_rows(s, c)) out.push_back(std::move(l));
     if (s.checks.empty()) out.push_back("   " + dim(tr("down_checking")));
     if (s.show_log) {
         out.push_back(section_row(tr("sec_log")));
@@ -103,13 +123,17 @@ Lines view_help(const UiState& s, int) {
     const auto row = [&](const std::string& key, const std::string& text, const std::string& note = "") {
         out.push_back("   " + bold(top::fit(key, 8)) + cell(text, 28) + (note.empty() ? "" : dim(note)));
     };
-    const auto row2 = [&](const std::string& k1, const std::string& t1, const std::string& k2, const std::string& t2) {
-        out.push_back("   " + bold(top::fit(k1, 8)) + cell(t1, 24) + bold(top::fit(k2, 8)) + t2);
+    const auto row2 = [&](const std::string& k1, const std::string& t1, const std::string& k2, const std::string& t2,
+                          int left_width = 24) {
+        out.push_back("   " + bold(top::fit(k1, 8)) + cell(t1, left_width) + bold(top::fit(k2, 8)) + t2);
     };
+    const std::string asks = " " + tr("help_asks_short");
     if (s.tab == Tab::Start) {
-        row("a", tr("k_agent")), row("w", tr("k_switch"), tr("help_asks")),
-            row("u", tr("help_update"), tr("help_asks"));
-        row("r", tr("help_restart"), tr("help_asks")), row2("p", tr("help_project"), "l", tr("k_log"));
+        row2("a", tr("k_agent"), "p", tr("help_project"), 28);
+        row2("w", tr("k_switch") + asks, "l", tr("k_log"), 28);
+        row2("u", tr("help_update") + asks, "c", tr("help_checks"), 28);
+        row2("r", tr("help_restart") + asks, "R", tr("help_rollback"), 28);
+        row2("x", tr("help_stop") + asks, "s", tr("help_start"), 28);
     } else if (s.tab == Tab::Models) {
         row("Enter", tr("k_switch_to"), tr("help_asks")), row("d", tr("k_download")),
             row("x", tr("k_remove"), tr("help_asks"));
@@ -118,8 +142,10 @@ Lines view_help(const UiState& s, int) {
         row("Tab", tr("k_field")), row("←→ Space", tr("k_pick")), row("w", tr("k_take_suggestion")),
             row("Enter", tr("k_start"));
     } else {
-        row("↑↓", tr("k_row")), row("←→", tr("k_change")), row("Tab", tr("k_group")), row("s", tr("k_save")),
-            row("z", tr("k_recommended"));
+        row2("↑↓", tr("k_row"), "←→", tr("k_change"), 28);
+        row2("Tab", tr("k_group"), "s", tr("k_save"), 28);
+        row2("z", tr("k_recommended"), "r", tr("help_restart") + asks, 28);
+        row("w", tr("k_switch"));
     }
     out.push_back(section_row(tr("help_everywhere")));
     // Two entries per row so that the page fits 80 x 24

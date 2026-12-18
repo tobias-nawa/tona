@@ -1,0 +1,40 @@
+Tona is ready
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+release 1.0.0 (sequence 7), 0 MB, signature and manifest verified
+downloaded 0 of 0 MB
+downloaded 0 of 0 MB
+downloaded 0 of 0 MB
+installed version 1.0.0 as ~/root/current
+(test) Command tona in ~/.local/bin
+(test) API key
+(test) Settings for the command tona
+fetching Ornith 1.5 35B
+fetching Cohere Transcribe 2.0
+(test) Expert profile: Ornith 1.5 35B
+(test) Write the service (no autostart: tona start)
+(test) Desktop app launcher (tona)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Enter finish  l back

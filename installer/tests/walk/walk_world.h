@@ -1,0 +1,171 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// What the screen walker of `tona setup` runs on: servers that answer like the release page and the model hub (and
+// misbehave on request), machines to run the wizard on, and one run of the wizard in a sandbox home. Nothing here
+// touches the home, the services or the ports of the machine the test runs on.
+#pragma once
+
+#include <atomic>
+#include <condition_variable>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "core/release_steps.h"
+#include "tests/tui_driver.h"
+#include "update/tests/update_testkit.h"
+
+namespace tona::walk {
+
+namespace in = tona::install;
+namespace tt = tona::test::tui;
+
+// The page of the publishers' terms and its text as the policy hash sees it
+inline constexpr const char* kTermsText = "Use this model responsibly and follow local laws.";
+inline constexpr const char* kTermsPage =
+    "<html><body><main><p>Use this model responsibly and follow local laws.</p></main></body></html>";
+
+// What the network does for the release and the model download
+enum class Net {
+    Ok,               // the release installs, the models are not fetched (the step reports and succeeds)
+    NotFound,         // the release page answers 404
+    Down,             // nothing listens on the address
+    Slow,             // the server answers after the read timeout
+    BadSignature,     // the manifest is signed with a key this build does not trust
+    WrongAsset,       // a file of the release has the right size and other bytes
+    ModelBytes,       // the model file has other bytes than the catalog says
+    ModelCut,         // the model download breaks half way; a second try gets all of it
+    ModelUnwritable,  // the folder of the model cannot be written (what a full disk looks like)
+    ModelGated,       // the hub asks for the user's own acceptance (401)
+    DevBuild,         // this build of setup has no release to install (a checkout)
+};
+
+// What the publishers' terms of a model do: the offer data has no use policy today, so the walker sets one
+enum class Terms { None, Reachable, Slow, Unreachable };
+
+// Opens and closes: a step waits on it so that a screen of "running" stays what it is
+class Gate {
+public:
+    void release() {
+        std::lock_guard lk(mu_);
+        open_ = true;
+        cv_.notify_all();
+    }
+    void wait() {
+        std::unique_lock lk(mu_);
+        cv_.wait(lk, [this] { return open_; });
+    }
+
+private:
+    std::mutex mu_;
+    std::condition_variable cv_;
+    bool open_ = false;
+};
+
+// The servers: one for the release page, one for the model hub, one for the publishers' terms
+class World {
+public:
+    explicit World(std::string shims);
+    ~World();
+    World(const World&) = delete;
+    World& operator=(const World&) = delete;
+    std::atomic<Terms> terms_mode{Terms::None};
+    int width = 120, height = 40;  // the size every rig starts with
+    // The routes for `net` (every rig sets its own before it runs a step)
+    void serve(const tona::test::FakeRelease& r, Net net);
+    in::ReleaseSources sources(Net net, const std::filesystem::path& root, const std::string& platform);
+    const tona::test::FakeRelease& release() const { return release_; }
+    tona::test::TestServer& models() { return models_; }
+    tona::test::TestServer& terms() { return terms_; }
+    // A model entry as small as a test file, named like the real one
+    in::CatalogEntry small_entry(const std::string& id) const;
+    static std::string small_body() { return std::string(4096, 'm'); }
+    std::string model_path(const in::CatalogEntry& e) const;
+    // The result of a step that went to a server, kept so that a screen reached again does not wait for the server
+    // again
+    struct Outcome {
+        int status = 0;
+        std::vector<std::string> lines;
+    };
+    std::map<std::string, Outcome>& cache() { return cache_; }
+    std::string terms_url() const;
+
+private:
+    tona::test::TestServer releases_, models_, terms_;
+    tona::test::FakeRelease release_;
+    std::string shims_;
+    std::map<std::string, Outcome> cache_;
+};
+
+inline bool is_model_fault(Net n) {
+    return n == Net::ModelBytes || n == Net::ModelCut || n == Net::ModelUnwritable || n == Net::ModelGated;
+}
+
+// The folder of one rig (home and install root). Its path has the same length on every run, so a path that wraps on a
+// screen wraps in the same place everywhere; one rig at a time uses it.
+class Sandbox {
+public:
+    Sandbox();
+    ~Sandbox();
+    Sandbox(const Sandbox&) = delete;
+    Sandbox& operator=(const Sandbox&) = delete;
+    const std::filesystem::path& path() const { return path_; }
+
+private:
+    std::filesystem::path path_;
+};
+
+// One run of the wizard: its own folder (home, install root), its machine and the way its steps behave
+class Rig {
+public:
+    // `conf`: the text of an existing tona.conf the wizard starts from (an install that was there before)
+    Rig(World& world, in::Hardware h, Net net = Net::Ok, const std::string& conf = "");
+    ~Rig();
+    Rig(const Rig&) = delete;
+    Rig& operator=(const Rig&) = delete;
+
+    Rig& keys(const std::string& k) {
+        for (const ftxui::Event& e : tt::parse_keys(k)) wizard_->press(e);
+        return *this;
+    }
+    in::Wizard& wizard() { return *wizard_; }
+    const std::filesystem::path& home() const { return dir_.path(); }
+    std::string root() const { return (dir_.path() / "root").string(); }
+    std::string screen() { return wizard_->screen_text(); }
+    // The installation thread has run all it will: the steps are over, or the running one waits on the gate
+    void settle();
+    // Lets the waiting step go on and waits for the installation thread
+    void finish();
+    // The model step reports this progress and then waits (hold) instead of ending
+    void hold_at(in::Phase phase, uint64_t done, uint64_t total) { progress_ = {phase, done, total}, hold_ = true; }
+    // The terms of the publishers (the offer data names none, so the walker supplies them)
+    void terms(Terms t);
+    // An install that was there before: the signed release (or a developer build from a checkout) is in place
+    void preinstall();
+    void dev_install() const;
+
+private:
+    int run_step(const in::Step& st, const in::LineFn& out);
+    int fetch_small(const std::string& id, const in::LineFn& out, int call);
+    std::string update_platform() const;
+    int cached_step(const std::string& key, const in::LineFn& out, const std::function<int(const in::LineFn&)>& run);
+
+    World& world_;
+    in::Hardware hw_;
+    Net net_;
+    Sandbox dir_;
+    std::unique_ptr<in::Wizard> wizard_;
+    std::shared_ptr<Gate> gate_ = std::make_shared<Gate>();
+    in::Progress progress_{in::Phase::Download, 12'300'000'000, 21'700'000'000};
+    std::string fault_model_;
+    bool hold_ = false;
+    int model_calls_ = 0;
+};
+
+using Reach = std::function<std::unique_ptr<Rig>(World&)>;
+
+}  // namespace tona::walk

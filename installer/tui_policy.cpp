@@ -13,6 +13,8 @@
 #include "offer/offer.h"
 #include "tui.h"
 #include "tui_widgets.h"
+#include "update/fsutil.h"
+#include "update/layout.h"
 
 using namespace ftxui;
 
@@ -99,6 +101,7 @@ void Wizard::finish_policy_fetch() {
         policy_.drift[i] = l.ok && !policy_.policies[i].sha256.empty() && l.sha256 != policy_.policies[i].sha256;
     }
     policy_.state = all_ok ? PolicyLoad::Ready : PolicyLoad::Failed;
+    policy_.fetches++;
 }
 
 // The rows of the page: every chosen model with its licence, and the extra terms with their link beneath
@@ -125,13 +128,20 @@ Element Wizard::policy_body() {
     l.push_back(ui::plain("The weights come from the publishers. Their terms bind you directly."));
     l.push_back(ui::plain("If you open Tona's API to others, pass the terms on."));
     PolicyLoad state = PolicyLoad::Idle;
+    int fetches = 0;
     {
         std::lock_guard lk(log_mu_);
         state = policy_.state;
+        fetches = policy_.fetches;
     }
-    if (state == PolicyLoad::Loading) l.push_back(ui::dim("Checking the terms of the publishers..."));
-    if (state == PolicyLoad::Failed)
-        l.push_back(ui::bad("A publisher's terms could not be fetched. Check your connection and press r to retry."));
+    if (state == PolicyLoad::Loading) l.push_back(ui::dim("Fetching the terms of the publishers now."));
+    if (state == PolicyLoad::Failed) {
+        const std::string again = fetches > 1 ? std::format(" (tried {} times)", fetches) : "";
+        for (const std::string& w : ui::wrap_lines(
+                 "A publisher's terms could not be fetched" + again + ". Check your connection and press r to retry.",
+                 std::max(40, cols_ - 2)))
+            l.push_back(ui::bad(w));
+    }
     if (!message_.empty()) l.push_back(ui::warn(message_));
     return vbox(std::move(l));
 }
@@ -145,6 +155,13 @@ void Wizard::accept_policies() {
         std::lock_guard lk(log_mu_);
         if (policy_.state != PolicyLoad::Ready) return;
         queue = policy_.queue, policies = policy_.policies, live = policy_.live;
+    }
+    // The record creates the folders of the model: the install root must exist as the owner's alone first, or the
+    // install that follows refuses it ("install root is open to others")
+    try {
+        update::ensure_private_root(update::Layout{target_.root});
+    } catch (const std::exception& ex) {
+        return void(message_ = ex.what());
     }
     for (size_t i = 0; i < queue.size(); ++i) {
         const CatalogEntry* entry = find_entry(queue[i]);

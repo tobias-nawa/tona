@@ -243,20 +243,11 @@ void Center::refresh_slow() {
 }
 
 void Center::refresh_update() {
-    UpdateInfo& u = ui_.update;
-    u = {};
-    if (!updater_) return;
-    const update::UpdateView v = updater_->view();
-    u.switching = v.phase == update::UpdateView::Phase::Switching;
-    u.enabled = v.enabled, u.checks_on = v.checks_on, u.available = v.available, u.security = v.security;
-    u.checking = v.phase == update::UpdateView::Phase::Checking;
-    u.downloading = v.phase == update::UpdateView::Phase::Downloading;
-    u.fraction = v.download_bytes ? (double)v.done_bytes / (double)v.download_bytes : 0;
-    u.version = top::sanitize_terminal_text(v.version);
-    u.message = top::sanitize_terminal_text(v.message);
-    u.failed = v.failed;
-    u.changelog = top::sanitize_terminal_text(v.changelog);
-    u.download_mb = (double)v.download_bytes / 1e6;
+    if (!updater_) {
+        ui_.update = {};
+        return;
+    }
+    ui_.update = update_info_of(updater_->view());
 }
 
 void Center::refresh_loaded() {

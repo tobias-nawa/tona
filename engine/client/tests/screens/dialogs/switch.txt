@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ Filter: all tasks · any language · fits this PC   f filter  t language  m size                                         
+ / search              sort recommended ▼                               3 of 11  │                                      
+      ┌─ Switch to Ornith 1.5 35B? ──────────────────────────────────────┐                                              
+      │                                                                  │                                              
+      │ These conversations are running and are cut:                     │                                              
+      │   pi         api-core         writing now                        │                                              
+      │   opencode   shop             reads in                           │                                              
+      │                                                                  │                                              
+      │ The server restarts and loads the model (1 to 3 minutes). Esc    │                                              
+      │ cancels the load.                                                │                                              
+      │                                                                  │                                              
+      │ Enter do it   Esc cancel                                         │                                              
+      └──────────────────────────────────────────────────────────────────┘                                              
+   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   22.0 GB       know     │ Size       21.7 GB                   
+   Documents and images     ████░ open                –                 docs     │ License    MIT                       
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                                                        
+ Enter switches to Ornith 1.5 35B. Tona asks first, 2 conversations are running.                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ Enter do it  Esc cancel                                                                                                

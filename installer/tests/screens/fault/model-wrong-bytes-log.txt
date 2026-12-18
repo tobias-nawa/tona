@@ -1,0 +1,40 @@
+Set up tona                                                                                            tona setup  2 / 2
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Here we go
+Download failed
+release 1.0.0 (sequence 7), 0 MB, signature and manifest verified
+downloaded 0 of 0 MB
+downloaded 0 of 0 MB
+downloaded 0 of 0 MB
+installed version 1.0.0 as ~/root/current
+(test) Command tona in ~/.local/bin
+(test) API key
+(test) Settings for the command tona
+licence: text stored in ~/root/models/ornith-1.5-35b-a3b/TONA-LICENCE.txt
+fetching Ornith 1.5 35B (0.0 GB)
+Ornith 1.5 35B: 0.0 GB / 0.0 GB
+Ornith 1.5 35B: 0.0 GB / 0.0 GB
+verifying SHA-256 of Ornith 1.5 35B
+Failed: Ornith 1.5 35B: size or SHA-256 does not match the pinned revision (the partial file was removed)
+Step failed (status 1).
+What is there stays and is verified.
+
+What you can do
+▸ Resume
+  Quit; the next tona setup goes on
+Same from a shell: tona setup --models <name> --yes
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+↑↓ choose  Enter run  l log  ? help

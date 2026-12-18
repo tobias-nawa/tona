@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ Active                                                                                                   avg 116 tok/s 
+   pi         api-core      writing   116 tok/s                                                                         
+      ┌─ Stop the server? ───────────────────────────────────────────────┐                                              
+      │                                                                  │                                              
+      │ These conversations are running and are cut:                     │                                              
+      │   pi         api-core         writing now                        │                                              
+      │   opencode   shop             reads in                           │                                              
+      │                                                                  │                                              
+      │ Frees graphics and main memory. Start: key s.                    │                                              
+      │                                                                  │                                              
+      │ Enter do it   Esc cancel                                         │                                              
+      └──────────────────────────────────────────────────────────────────┘                                              
+   18:02      pi            shop        612 tokens · 121 tok/s                                                          
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ Enter do it  Esc cancel                                                                                                

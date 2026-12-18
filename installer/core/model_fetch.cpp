@@ -23,6 +23,7 @@
 #include "core/progress.h"
 #include "core/space.h"
 #include "nlohmann/json.hpp"
+#include "offer/offer.h"
 
 namespace fs = std::filesystem;
 
@@ -37,6 +38,7 @@ constexpr const char* kGatedMark = "gated:";        // download_rest -> fetch_fi
 
 // Bytes of the whole model per phase, for the progress of the screen: `base` is what earlier files already contributed
 struct Totals {
+    std::string label;  // the file in the log and in errors: the model name, not a file name on disk
     uint64_t dl_base = 0, dl_total = 0, vf_base = 0, vf_total = 0;
 };
 
@@ -75,7 +77,7 @@ bool verify_and_mark(const fs::path& file, const fs::path& marked, const ModelFi
     std::error_code ec;
     const fs::path resolved = fs::canonical(file, ec);
     if (ec || fs::file_size(resolved, ec) != want.size) return false;
-    out("  verifying SHA-256 of " + want.name() + " ...");
+    out("  verifying SHA-256 of " + tot.label);
     const auto step = [&](uint64_t n) { report_progress({Phase::Verify, tot.vf_base + n, tot.vf_total}); };
     if (sha256_of_file(resolved, step) != want.sha256) return false;
     tot.vf_base += want.size;
@@ -129,7 +131,7 @@ std::string download_rest(const ModelSource& src, const std::string& url, const 
             const int pct = static_cast<int>((have + so_far) * 50 / f.size);  // a line per 2 %
             if (pct == shown) return;
             shown = pct;
-            out(std::format("  {}: {} / {}", f.name(), size_text(static_cast<double>(have + so_far)),
+            out(std::format("  {}: {} / {}", tot.label, size_text(static_cast<double>(have + so_far)),
                             size_text(static_cast<double>(f.size))));
         });
     file.flush();
@@ -146,6 +148,15 @@ std::string download_rest(const ModelSource& src, const std::string& url, const 
     return write_ok && !file.fail() ? "" : "cannot write " + part.string();
 }
 
+// What the lines of the log and the errors call a file: the model by its name, not the file on disk
+std::string file_label(const CatalogEntry& e, const ModelFile& f) {
+    const offer::ModelCard* card = offer::model_card(e.id);
+    std::string name = card ? card->name : e.title;
+    if (e.files.size() < 2) return name;
+    const auto at = std::ranges::find_if(e.files, [&](const ModelFile& x) { return x.name() == f.name(); });
+    return std::format("{} (file {} of {})", name, (at - e.files.begin()) + 1, e.files.size());
+}
+
 std::string fetch_file(const CatalogEntry& e, const ModelFile& f, const fs::path& dir, const ModelSource& src,
                        const LineFn& out, Totals& tot) {
     const fs::path dest = dir / f.name();
@@ -155,7 +166,7 @@ std::string fetch_file(const CatalogEntry& e, const ModelFile& f, const fs::path
     std::string err;
     for (int attempt = 1; attempt <= src.attempts; attempt++) {
         const bool has_part = part_file_size(part) > 0;
-        out(std::format("fetching {} ({}){}", f.name(), size_text(static_cast<double>(f.size)),
+        out(std::format("fetching {} ({}){}", tot.label, size_text(static_cast<double>(f.size)),
                         attempt > 1 ? (has_part ? ", resuming" : ", retrying from start") : ""));
         err = download_rest(src, url, part, f, out, tot);
         if (err.empty()) break;
@@ -165,17 +176,17 @@ std::string fetch_file(const CatalogEntry& e, const ModelFile& f, const fs::path
         out("  interrupted: " + err);
         if (src.fetch.cancel && src.fetch.cancel->load()) break;  // asked to stop: no further attempt
     }
-    if (!err.empty()) return f.name() + ": " + err;
+    if (!err.empty()) return tot.label + ": " + err;
     std::error_code ec;
     tot.dl_base += f.size;
     if (!verify_and_mark(part, part, f, out, tot)) {
         fs::remove(part, ec);
-        return f.name() + ": size or SHA-256 does not match the pinned revision (the partial file was removed)";
+        return tot.label + ": size or SHA-256 does not match the pinned revision (the partial file was removed)";
     }
     fs::rename(part, dest, ec);
-    if (ec) return f.name() + ": " + ec.message();
+    if (ec) return tot.label + ": " + ec.message();
     fs::rename(mark_of(part), mark_of(dest), ec);  // the mark was made for the .part name; same file, same bytes
-    return ec ? f.name() + ": " + ec.message() : "";
+    return ec ? tot.label + ": " + ec.message() : "";
 }
 
 std::string link_file(const ModelFile& f, const fs::path& src, const fs::path& dest, const LineFn& out, Totals& tot) {
@@ -194,7 +205,7 @@ std::string link_file(const ModelFile& f, const fs::path& src, const fs::path& d
     fs::create_symlink(real, dest, ec);
 #endif
     if (ec) return dest.string() + ": " + ec.message();
-    out("linked  " + f.name() + " -> " + real.string());
+    out("linked  " + tot.label + " -> " + real.string());
     return "";
 }
 
@@ -299,9 +310,10 @@ std::string fetch_model(const CatalogEntry& e, const std::string& models_dir, co
     Totals tot = totals_of(e, dir, from_dir);
     for (const ModelFile& f : e.files) {
         const fs::path dest = dir / f.name();
+        tot.label = file_label(e, f);
         if (file_marked_verified(dest, f) ||
             (fs::exists(dest, ec) && !ec && verify_and_mark(dest, dest, f, out, tot))) {
-            out("ok      " + f.name());
+            out("ok      " + tot.label);
             continue;
         }
         // an existing download may carry the name on disk or the name in its repository

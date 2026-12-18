@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+   Memory, priority │ API key            [x] on                                                                         
+   Conversations    │ Server port        ◀ 8662 ▶                                                                       
+ ▸ Access           │    Agents read the port from here.                                                                
+   Start, updates   │                                                                                                   
+   Power            │                                                                                                   
+   More (experts)   │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                    │                                                                                                   
+                                                                                                                        
+ API key: abcd...wxyz  [v] show                                                                                         
+ saved  Applies after a restart. Now: key r, asks first.                                                                
+ Command: tona config set port 8662                                                                                     
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ ↑↓ row  ←→ change  Tab group  s save  z recommended  ? help                                                            

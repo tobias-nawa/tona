@@ -174,7 +174,8 @@ void test_states() {
     expect_fits(lines, 80, 24);
     std::string t = plain(lines);
     EXPECT(has(t, "● not running"));
-    EXPECT(has(t, "The server cannot be reached (connection refused).") && has(t, "What Tona found out"));
+    EXPECT(has(t, "The server at http://127.0.0.1:8662 cannot be reached (connection refused).") &&
+           has(t, "What Tona found out"));
     EXPECT(has(t, "warn") && has(t, "→ tona config set port 8663") && has(t, "Start on a free port (8663)"));
     EXPECT(has(t, "tona doctor"));
     dump("server-down", lines);
@@ -302,10 +303,10 @@ void test_update_dialog_release_notes() {
     EXPECT(has(t, "### Added") && has(t, "`tona`, the control centre"));
     // The long first item is wrapped, not cut at the border: its last words are on screen
     EXPECT(has(t, "per task and downloads it."));
-    EXPECT(has(t, "..."));  // the rows beyond the eighth are marked as left out
+    EXPECT(has(t, "…"));  // the rows beyond the eighth are marked as left out
     EXPECT(!has(t, "Fifth change"));
     s.update.changelog = "Short note.";
-    EXPECT(!has(plain(render(s)), "..."));
+    EXPECT(!has(plain(render(s)), "…"));
     dump("update-notes", lines);
 }
 

@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                                           ● load failed 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ Load failed: not enough memory for the model                                                                           
+ Try a smaller model (key 2) or read the log (key l).                                                                   
+                                                                                                                        
+ Memory                                                                                               priority balanced 
+   VRAM       ██████████████████░░    15.1 / 17 GB                                                                      
+   RAM        ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░    tona 0 · other 49 · free 15 GB                                                    
+   Slots      ░░░░░░░░░░░░░░░░░░░░    0 / 1 active                                                                      
+                                                                                                                        
+ Recent                                                                                                                 
+   no request yet                                                                                                       
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ a agent  w switch model  u update  r restart  q close  ? help                                                          

@@ -53,6 +53,10 @@ std::string header_line(const UiState& s) {
 }
 
 KeyHints start_hints(const UiState& s) {
+    // A planned restart shows no options, and with the log open only l acts: a key in the footer must act
+    if (!s.server.up && restarting(s)) return {{"q", tr("k_close")}, {"?", tr("k_help")}};
+    if (!s.server.up && s.local && s.show_log && !nothing_installed(s))
+        return {{"l", tr("k_back")}, {"q", tr("k_close")}, {"?", tr("k_help")}};
     if (nothing_installed(s))
         return {{"↑↓", tr("k_choose")}, {"Enter", tr("k_continue")}, {"q", tr("k_close")}, {"?", tr("k_help")}};
     if (!s.server.up) {
@@ -68,22 +72,55 @@ KeyHints start_hints(const UiState& s) {
             {"r", tr("k_restart")}, {"q", tr("k_close")},  {"?", tr("k_help")}};
 }
 
+// The arrows move the cursor of the group only when the group has a second row
+// A search that finds nothing leaves no row to choose
+bool list_has_cursor(const UiState& s) {
+    install::list::ListState state = s.list;
+    const std::vector<ModelRow> rows = model_rows(s);
+    return install::list::layout(model_list_input(s, rows), state, models_list_width(s), models_list_rows(s)).current;
+}
+
+KeyHints settings_hints(const UiState& s) {
+    KeyHints hints;
+    if (group_rows(s.settings.group).size() > 1) hints.emplace_back("↑↓", tr("k_row"));
+    for (const auto& h : KeyHints{{"←→", tr("k_change")},
+                                  {"Tab", tr("k_group")},
+                                  {"s", tr("k_save")},
+                                  {"z", tr("k_recommended")},
+                                  {"?", tr("k_help")}})
+        hints.push_back(h);
+    return hints;
+}
+
+// ←→ chooses on the agent, the tools and the effort; the project field takes text; the model field has no choice
+KeyHints agents_hints(const UiState& s) {
+    const int field = s.agents.field;
+    if (field == AgentForm::Project) return {{"", tr("k_type_folder")}, {"Tab", tr("k_field")}, {"Esc", tr("k_back")}};
+    KeyHints hints{{"Tab", tr("k_field")}};
+    if (field != AgentForm::Model) hints.emplace_back("←→", tr("k_pick"));
+    for (const auto& h :
+         KeyHints{{"w", tr("k_take_suggestion")}, {"Enter", tr("k_start")}, {"Esc", tr("k_back")}, {"?", tr("k_help")}})
+        hints.push_back(h);
+    return hints;
+}
+
 KeyHints page_hints(const UiState& s) {
     switch (s.tab) {
         case Tab::Start:
             return start_hints(s);
         case Tab::Models:
-            if (s.list.typing)
-                return {
-                    {"", tr("k_type_search")}, {"↑↓", tr("k_choose")}, {"Enter", tr("k_keep")}, {"Esc", tr("k_clear")}};
+            if (s.list.typing) {
+                KeyHints hints{{"", tr("k_type_search")}};
+                if (list_has_cursor(s)) hints.emplace_back("↑↓", tr("k_choose"));
+                hints.emplace_back("Enter", tr("k_keep")), hints.emplace_back("Esc", tr("k_clear"));
+                return hints;
+            }
             return {{"↑↓", tr("k_move")},  {"Enter", tr("k_switch_to")}, {"d", tr("k_download")}, {"x", tr("k_remove")},
                     {"f", tr("k_filter")}, {"/", tr("k_search")},        {"s", tr("k_sort")},     {"?", tr("k_help")}};
         case Tab::Agents:
-            return {{"Tab", tr("k_field")},   {"←→", tr("k_pick")},  {"w", tr("k_take_suggestion")},
-                    {"Enter", tr("k_start")}, {"Esc", tr("k_back")}, {"?", tr("k_help")}};
+            return agents_hints(s);
         case Tab::Settings:
-            return {{"↑↓", tr("k_row")}, {"←→", tr("k_change")},     {"Tab", tr("k_group")},
-                    {"s", tr("k_save")}, {"z", tr("k_recommended")}, {"?", tr("k_help")}};
+            return settings_hints(s);
     }
     return {};
 }
@@ -91,8 +128,15 @@ KeyHints page_hints(const UiState& s) {
 KeyHints footer_hints(const UiState& s) {
     if (s.modal == Modal::Help) return {{"Esc", tr("k_back")}};
     if (s.modal == Modal::Confirm) return {{"Enter", tr("k_do")}, {"Esc", tr("k_cancel")}};
-    if (s.modal == Modal::Policy)
-        return {{"↑↓", tr("k_row")}, {"Space", tr("k_page")}, {"Enter", tr("k_accept")}, {"Esc", tr("k_decline")}};
+    if (s.modal == Modal::Policy) {
+        KeyHints hints;  // only what acts: the text scrolls while there is more of it, accepts when it is here
+        const int last = std::max(0, (int)policy_lines(s).size() - kPolicyRows);
+        if (last > 0) hints.emplace_back("↑↓", tr("k_row"));
+        if (s.policy_scroll < last) hints.emplace_back("Space", tr("k_page"));
+        if (s.policy.state == PolicyView::State::Ready) hints.emplace_back("Enter", tr("k_accept"));
+        hints.emplace_back("Esc", tr("k_decline"));
+        return hints;
+    }
     if (s.modal == Modal::Close)
         return {{"↑↓", tr("k_choose")}, {"Enter", tr("k_run")}, {"s", tr("k_stop_server")}, {"Esc", tr("k_cancel")}};
     return page_hints(s);

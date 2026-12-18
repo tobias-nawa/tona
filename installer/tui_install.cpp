@@ -13,6 +13,7 @@
 #include "core/shell_path.h"
 #include "core/sys.h"
 #include "core/win/user_path.h"
+#include "offer/offer.h"
 #include "tui.h"
 #include "tui_widgets.h"
 
@@ -130,7 +131,9 @@ void Wizard::run_install_steps() {
             dl_base_ += dl_step_total_, dl_step_total_ = 0;
         }
         if (result_ != 0) {
-            log_line(std::format("Step failed (status {}): {}", result_.load(), plan_[i].cmd));
+            // a step that ran inside the installer has a description of what it does, not a command to repeat
+            log_line(plan_[i].action ? std::format("Step failed (status {}).", result_.load())
+                                     : std::format("Step failed (status {}): {}", result_.load(), plan_[i].cmd));
             fetch_failed_ = plan_[i].title.starts_with("Fetch and verify");
         }
     }
@@ -249,7 +252,10 @@ Elements Wizard::finish_rows() {
     }
     l.push_back(ui::blank());
     const std::string base_url = std::format("http://{}:{}", s().network ? "0.0.0.0" : "127.0.0.1", s().port);
-    l.push_back(hbox({ui::good("✓ "), ui::plain(std::format("Server {} · Model {}", base_url, s().model))}));
+    l.push_back(hbox(
+        {ui::good("✓ "),
+         ui::plain(std::format("Server {} · Model {}", base_url,
+                               (offer::model_card(s().model) ? offer::model_card(s().model)->name : s().model)))}));
     l.push_back(ui::blank());
     l.push_back(ui::title("What next"));
     const std::string bin = target_.bin_dir.empty() ? home() + "/.local/bin" : target_.bin_dir;
@@ -284,8 +290,6 @@ std::pair<std::string, std::string> Wizard::run_header() const {
     return {"Setting up Tona", std::format("step {} of {}", std::min(done + 1, shown), shown)};
 }
 
-namespace {
-
 // The last `rows` rows of the log, each entry wrapped to `width` (cut nowhere, a long line takes more rows)
 std::vector<std::string> log_tail(const std::deque<std::string>& log, int width, int rows) {
     std::vector<std::string> wrapped;
@@ -297,6 +301,8 @@ std::vector<std::string> log_tail(const std::deque<std::string>& log, int width,
     if (static_cast<int>(wrapped.size()) > rows) wrapped.erase(wrapped.begin(), wrapped.end() - rows);
     return wrapped;
 }
+
+namespace {
 
 void append(Elements& to, Elements rows) {
     for (Element& r : rows) to.push_back(std::move(r));
@@ -317,7 +323,7 @@ Element Wizard::step_rows() {
     if (show_log_)
         for (const std::string& row : log_tail(log_, std::max(ui::kWidth - 1, cols_ - 1), std::max(16, rows_ - 5)))
             l.push_back(ui::dim(row));
-    if (!failed) append(l, finish_rows());
+    if (!failed && !show_log_) append(l, finish_rows());  // the log view is the log: what comes next is behind l
     if (!message_.empty()) l.push_back(ui::warn(message_));
     return vbox(l);
 }

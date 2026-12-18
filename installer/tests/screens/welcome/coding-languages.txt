@@ -1,0 +1,40 @@
+tona setup                                                                                                         1 / 2
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Set up tona
+✓ AMD gfx1200 (16 GB VRAM) · 60 GB RAM
+
+Spoken languages
+  [x] English   [ ] Deutsch   [ ] Français   [ ] Español   [ ] Italiano   + More
+
+Coding languages (optional)
+  [x] Python     ▸ [x] JS / TS      [ ] Rust         [ ] Go
+  [ ] C#           [ ] None
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Enter continue  Space toggle  ↑↓←→/Tab move  q quit

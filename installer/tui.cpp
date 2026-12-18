@@ -142,17 +142,22 @@ enum KeyLine {
     kReviewReady,
     kReviewRunning,
     kReviewDone,
-    kFinish
+    kReviewStopped,
+    kReviewLog,
+    kDetailsLong,
+    kFinish,
+    kPolicyFailed,
+    kPolicyLoading
 };
 
 const std::vector<ui::KeyHint>& hints_for(int k) {
     static const std::vector<ui::KeyHint> kTable[] = {
-        {{"Esc", "back"}},
+        {{"Esc/?", "back"}},
         {{"Esc", "back"}, {"?", "help"}},
         {{"↑↓", "row"}, {"←→", "choice"}, {"", "type a number"}, {"Esc", "back"}, {"?", "help"}},
-        {{"↑↓", "choose"}, {"Enter", "go on"}, {"b", "report"}, {"?", "help"}, {"q", "quit"}},
+        {{"b", "report"}, {"?", "help"}, {"Enter/q", "quit"}},
         {{"↑↓", "choose"}, {"Enter", "take"}, {"p", "check again"}, {"Esc", "back"}, {"?", "help"}},
-        {{"Enter", "accept and install"}, {"Esc", "back"}},
+        {{"Enter/y", "accept and install"}, {"Esc/n", "back"}, {"?", "help"}},
         {{"↑↓", "choose"}, {"Enter", "run"}, {"l", "log"}, {"?", "help"}},
         {{"Enter", "continue"}, {"?", "help"}, {"q", "quit"}},
         {{"Enter", "continue"}, {"Space", "toggle"}, {"↑↓←→/Tab", "move"}, {"q", "quit"}},
@@ -162,7 +167,12 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"Enter", "install & start"}, {"Space", "tick"}, {"↑↓", "move"}, {"o", "options"}, {"Esc", "back"}},
         {{"l", "log"}, {"Ctrl+C", "ends after the step; a download resumes where it left off"}},
         {{"Enter", "finish"}, {"k", "key"}, {"l", "log"}},
+        {{"Enter/q", "quit"}, {"l", "log"}, {"?", "help"}},
+        {{"Enter", "finish"}, {"l", "back"}},
+        {{"↑↓", "scroll"}, {"Esc", "back"}, {"?", "help"}},
         {{"↑↓", "choose"}, {"Space", "on/off"}, {"Enter", "apply"}},
+        {{"r", "retry"}, {"Esc/n", "back"}, {"?", "help"}},
+        {{"Esc/n", "back"}, {"?", "help"}},
     };
     return kTable[k];
 }
@@ -178,7 +188,19 @@ int Wizard::page_keys() const {
         case Page::Review:
             break;
     }
-    return !installing_ ? kReviewReady : finishing_now() ? kFinish : finished_ ? kReviewDone : kReviewRunning;
+    if (!installing_) return kReviewReady;
+    if (finishing_now()) return kFinish;
+    if (!finished_) return kReviewRunning;
+    if (result_ != 0) return kReviewStopped;
+    return show_log_ ? kReviewLog : kReviewDone;
+}
+
+// The licence page offers what acts in its state: accept when the terms are in, retry when they could not be fetched
+int Wizard::policy_keys() const {
+    std::lock_guard lk(log_mu_);
+    return policy_.state == PolicyLoad::Failed    ? kPolicyFailed
+           : policy_.state == PolicyLoad::Loading ? kPolicyLoading
+                                                  : kPolicy;
 }
 
 Element Wizard::keys_element() {
@@ -191,7 +213,7 @@ Element Wizard::keys_element() {
             k = kHelp;
             break;
         case View::Details:
-            k = kDetails;
+            k = details_overflow() > 0 ? kDetailsLong : kDetails;
             break;
         case View::Advanced:
             k = kAdvanced;
@@ -203,7 +225,7 @@ Element Wizard::keys_element() {
             k = kNoSpace;
             break;
         case View::Policy:
-            k = kPolicy;
+            k = policy_keys();
             break;
         case View::Failed:
             k = kFailed;
@@ -329,7 +351,9 @@ bool Wizard::on_view_event(const Event& e) {
         case View::Failed:
             return key_failed(e);
         case View::Details:
-            if (ui::is_back(e) || e == Event::Character('i')) view_ = before_details_;
+            if (ui::is_back(e) || e == Event::Character('i')) view_ = before_details_, details_top_ = 0;
+            if (ui::is_up(e)) details_top_ = std::max(0, details_top_ - 1);
+            if (ui::is_down(e)) details_top_ = std::min(details_overflow(), details_top_ + 1);
             return true;
         case View::Help:
         case View::Pages:

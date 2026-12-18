@@ -1,0 +1,215 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// One run of the wizard and its steps: the signed release and the model download of a fault run the real code against
+// the servers of the world; every other step only reports (the real ones would write services and links of a machine).
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <format>
+#include <fstream>
+#include <stdexcept>
+#include <thread>
+
+#include "core/config.h"
+#include "core/describe.h"
+#include "core/model_fetch.h"
+#include "core/progress.h"
+#include "offer/offer.h"
+#include "tests/walk/walk_world.h"
+#include "update/layout.h"
+
+namespace tona::walk {
+
+namespace fs = std::filesystem;
+using tona::test::Route;
+
+namespace {
+
+std::atomic<int> g_sandboxes{0};
+
+bool is_release(const in::Step& st) { return st.title.starts_with("Fetch the signed release"); }
+
+// "Fetch and verify <id> (SHA-256)": the id; empty for the drafter steps and every other step
+std::string model_id_of(const in::Step& st) {
+    const std::string head = "Fetch and verify ";
+    if (!st.title.starts_with(head) || st.title.starts_with(head + "drafter")) return "";
+    const size_t end = st.title.find(" (SHA-256)");
+    return end == std::string::npos ? "" : st.title.substr(head.size(), end - head.size());
+}
+
+// The folder of a rig and the port of a server differ from run to run: a kept answer holds a placeholder for them
+std::string replace_all(std::string text, const std::string& from, const std::string& to) {
+    for (size_t at = text.find(from); !from.empty() && at != std::string::npos; at = text.find(from, at + to.size()))
+        text.replace(at, from.size(), to);
+    return text;
+}
+
+constexpr const char* kRoot = "\x01";
+
+}  // namespace
+
+Sandbox::Sandbox() {
+    if (g_sandboxes++ != 0) {
+        std::fputs("two rigs at once: they share one folder\n", stderr);
+        std::abort();
+    }
+    const fs::path base = fs::exists("/tmp") ? fs::path("/tmp") : fs::temp_directory_path();
+    path_ = base / std::format("tw{:04x}", static_cast<unsigned>(tona::test::pid()) & 0xffffu);
+    std::error_code ec;
+    fs::remove_all(path_, ec);
+    fs::create_directories(path_);
+    fs::permissions(path_, fs::perms::owner_all);  // the install root must not be open to others
+}
+
+Sandbox::~Sandbox() {
+    std::error_code ec;
+    fs::remove_all(path_, ec);
+    g_sandboxes--;
+}
+
+Rig::Rig(World& w, in::Hardware h, Net n, const std::string& conf) : world_(w), hw_(h), net_(n) {
+    // Every file the steps write (settings, key, services, links) goes below this folder, the wizard reads it
+    tona::test::set_home(dir_.path());
+    w.terms_mode = Terms::None;
+    in::Start st;
+    st.h = std::move(h);
+    st.module = in::find_module(st.h);
+    st.match = in::match_hw_class(st.h);
+    if (st.module) st.recommended = st.module->recommend(st.h);
+    st.selection = in::default_selection(st.match.budget);
+    st.settings = in::apply_selection(st.recommended, st.selection);
+    in::Target target = in::release_target(root());
+    if (!conf.empty()) {
+        fs::create_directories(fs::path(target.conf_file).parent_path());
+        std::ofstream(target.conf_file) << conf;
+        st.settings = in::load(target.conf_file, st.recommended);
+        st.had_conf = true;
+        st.selection = in::selection_from_settings(st.settings, st.match.budget);
+        st.settings = in::apply_selection(st.settings, st.selection);
+    }
+    wizard_ = std::make_unique<in::Wizard>(std::move(st), in::Options{}, std::move(target));
+    in::PathEnv env;
+    env.home = dir_.path().string(), env.shell = "/bin/zsh", env.path = "/usr/bin";
+    wizard_->set_path_env(env);
+    wizard_->set_size(w.width, w.height);
+    in::ModelSource terms_source;
+    terms_source.base = "http://127.0.0.1:" + std::to_string(w.terms().port());
+    terms_source.fetch.allow_http_loopback = true;
+    terms_source.fetch.connect_seconds = 3, terms_source.fetch.read_seconds = 5, terms_source.attempts = 1;
+    wizard_->set_policy_model_source(terms_source);
+    wizard_->set_step_runner(
+        [this](const in::Step& st, const std::string&, const in::LineFn& out) { return run_step(st, out); });
+}
+
+Rig::~Rig() {
+    gate_->release();
+    wizard_->wait_installed();
+}
+
+void Rig::terms(Terms t) {
+    world_.terms_mode = t;
+    Route page(kTermsPage);
+    if (t == Terms::Slow) page.delay_ms = 1500;  // the page is on its way while the screen is looked at
+    world_.terms().set("/terms", page);
+}
+
+void Rig::settle() {
+    // The steps end or wait on the gate: both leave the screen as it stays. The wizard has no signal for it.
+    for (int i = 0; i < 2000; i++) {
+        const std::string text = wizard_->screen_text();
+        const bool waiting = text.contains("downloading") || text.contains("verifying SHA-256");
+        if (hold_ ? waiting : !text.contains("Setting up Tona")) return;
+        // a held run never stops on its own: a stop is a broken test world, reported at once with the screen
+        if (hold_ && text.contains("Stopped, see the log")) throw std::runtime_error("the held run stopped:\n" + text);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
+
+void Rig::finish() {
+    gate_->release();
+    wizard_->wait_installed();
+}
+
+std::string Rig::update_platform() const { return in::release_platform(hw_, wizard_->settings()); }
+
+void Rig::preinstall() {
+    const in::Target t = in::release_target(root());
+    const std::vector<in::Step> real =
+        in::plan_release_steps(hw_, wizard_->settings(), t, world_.sources(Net::Ok, root(), update_platform()));
+    real.front().action([](const std::string&) {});
+}
+
+void Rig::dev_install() const {
+    fs::create_directories(fs::path(root()) / "versions/dev/bin");
+    std::error_code ec;
+    fs::create_symlink("versions/dev", fs::path(root()) / "current", ec);
+}
+
+int Rig::cached_step(const std::string& key, const in::LineFn& out, const std::function<int(const in::LineFn&)>& run) {
+    const std::string dir = dir_.path().string();
+    if (const auto it = world_.cache().find(key); it != world_.cache().end()) {
+        for (const std::string& l : it->second.lines) out(replace_all(l, kRoot, dir));
+        return it->second.status;
+    }
+    World::Outcome got;
+    got.status = run([&](const std::string& l) {
+        got.lines.push_back(replace_all(l, dir, kRoot));
+        out(l);
+    });
+    world_.cache()[key] = got;
+    return got.status;
+}
+
+int Rig::fetch_small(const std::string& id, const in::LineFn& out, int call) {
+    const in::CatalogEntry e = world_.small_entry(id);
+    const std::string body = World::small_body();
+    Route route(body);
+    if (net_ == Net::ModelBytes) route = Route(std::string(body.size(), 'x'));
+    if (net_ == Net::ModelCut && call == 0) route.cut_after = body.size() / 2;
+    if (net_ == Net::ModelGated) route.status = 401;
+    world_.models().set(world_.model_path(e), route);
+    const fs::path models = fs::path(root()) / "models";
+    if (net_ == Net::ModelUnwritable) {
+        // the part file is a folder: nothing can be written to it, as on a full drive
+        std::error_code ec;
+        fs::create_directories(models / e.id / (e.files[0].name() + ".part"), ec);
+    }
+    in::ModelSource ms = world_.sources(Net::Ok, root(), update_platform()).models;
+    const std::string err = in::fetch_model(e, models.string(), ms, "", out);
+    if (!err.empty()) out("Failed: " + err);
+    return err.empty() ? 0 : 1;
+}
+
+int Rig::run_step(const in::Step& st, const in::LineFn& out) {
+    if (is_release(st)) {
+        const Net release_net = is_model_fault(net_) ? Net::Ok : net_;
+        const in::Target t = in::release_target(root());
+        const in::ReleaseSources src = release_net == Net::DevBuild
+                                           ? in::ReleaseSources{}
+                                           : world_.sources(release_net, root(), update_platform());
+        const auto run = [&](const in::LineFn& line) {
+            return in::plan_release_steps(hw_, wizard_->settings(), t, src).front().action(line);
+        };
+        if (release_net == Net::Ok) return run(out);
+        return cached_step("release|" + std::to_string(static_cast<int>(release_net)), out, run);
+    }
+    const std::string id = model_id_of(st);
+    if (id.empty()) {
+        out("(test) " + in::step_text(st));
+        return 0;
+    }
+    if (is_model_fault(net_) && (fault_model_.empty() || fault_model_ == id)) {
+        fault_model_ = id;
+        const std::string key =
+            "model|" + std::to_string(static_cast<int>(net_)) + "|" + id + "|" + std::to_string(model_calls_);
+        const int call = model_calls_++;
+        return cached_step(key, out, [&](const in::LineFn& line) { return fetch_small(id, line, call); });
+    }
+    const offer::ModelCard* card = offer::model_card(id);
+    out("fetching " + (card ? card->name : id));
+    in::report_progress(progress_);
+    if (hold_) gate_->wait();
+    return 0;
+}
+
+}  // namespace tona::walk

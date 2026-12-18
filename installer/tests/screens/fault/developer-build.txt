@@ -1,0 +1,40 @@
+Setting up Tona                                                                                             step 1 of 10
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Stopped, see the log (l). After fixing it, run tona setup again.
+✗  Download, verify and install the signed release
+   Nothing installed: This tona setup is a developer build and is not
+   installed, so it cannot install a signed release. Run `just install`
+   first and then `tona setup`, or download tona-install from the release
+   page.
+   Step failed (status 1).
+·  Command tona in ~/.local/bin
+·  API key
+·  Settings for the command tona
+·  Download and verify: Ornith 1.5 35B · 21.7 GB
+·  Download and verify: Cohere Transcribe 2.0 · 2.4 GB
+·  Expert profile: Ornith 1.5 35B
+·  Expert profile: Cohere Transcribe 2.0
+·  Write the service (no autostart: tona start)
+·  Desktop app launcher (tona)
+──────────────────────────────────────────────────────────────────────────────
+Total   ░░░░░░░░░░░░░░░░░░░░░░░░ 0 %  0.0 GB of 24.1 GB
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Enter/q quit  l log  ? help

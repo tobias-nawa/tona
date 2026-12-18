@@ -1,0 +1,40 @@
+tona setup                                                                                                         1 / 2
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Set up tona
+✓ Apple M1 Max · 60 GB unified
+
+Spoken languages
+▸ [x] English   [ ] Deutsch   [ ] Français   [ ] Español   [ ] Italiano   + More
+
+Coding languages (optional)
+  [ ] Python       [ ] JS / TS      [ ] Rust         [ ] Go
+  [ ] C#           [x] None
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Enter continue  Space toggle  ↑↓←→/Tab move  q quit

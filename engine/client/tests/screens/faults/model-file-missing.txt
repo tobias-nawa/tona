@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                                           ● not running 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ The server at http://127.0.0.1:8662 cannot be reached.                                                                 
+ What Tona found out                                                                                                    
+   Programs         ok    ~/.local/share/tona/current/bin/tona-server                                                   
+   Models           warn  Qwen3.8 Flash Next Coder missing, drafter ok  → tona models (then d on the model)             
+   Key              ok    ~/.config/tona/api-key                                                                        
+   Port             ok    8662 free                                                                                     
+   Service          ok    inactive                                                                                      
+   Main memory      ok    limit 48 of 64 GB                                                                             
+   Graphics memory  ok    limit 14 of 16.0 GB                                                                           
+ What you can do                                                                                                        
+ ▸ Start on a free port (8663) and move the agents                                                                      
+   Try port 8662 again                                                                                                  
+   Read the log                                                                                                         
+                                                                                                                        
+ Running agents get no answer while the server is missing.                                                              
+ Over SSH: tona doctor · tona start                                                                                     
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ ↑↓ choose  Enter run  l log  q close  ? help                                                                           

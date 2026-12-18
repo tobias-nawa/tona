@@ -16,6 +16,10 @@ namespace {
 
 namespace li = install::list;
 
+// The list library clips a line at the width it gets and does not mark the cut: it gets a width nothing reaches and
+// line_string cuts with an ellipsis
+constexpr int kUncut = 1000;
+
 std::string filter_line(const UiState& s) {
     const std::vector<std::string> languages = filter_languages(s);
     std::string task = tr("filter_all_tasks");
@@ -29,12 +33,32 @@ std::string filter_line(const UiState& s) {
     const char* fits_key = "filter_fits";
 #endif
     const std::string fits = s.filter.fits_only ? tr(fits_key) : tr("filter_all_sizes");
-    return " " + tr("filter_title") + " " + bold(task + " · " + language + " · " + fits) + "   " +
-           dim("f " + tr("k_filter") + "  t " + tr("k_language") + "  m " + tr("k_fits"));
+    const std::string head = " " + tr("filter_title") + " " + bold(task + " · " + language + " · " + fits) + "   ";
+    const std::string keys = dim("f " + tr("k_filter") + "  t " + tr("k_language") + "  m " + tr("k_fits"));
+    // The longest filter does not leave room for the words on 80 columns: the three keys alone then
+    return top::width(head + keys) < s.width ? head + keys : head + dim("f t m");
+}
+
+// A line cut to `width` columns: the cell that does not fit ends in "…", never in the middle of a word without a mark
+li::Line cut_line(li::Line line, int width) {
+    int used = 0;
+    for (size_t i = 0; i < line.cells.size(); i++) {
+        li::Cell& c = line.cells[i];
+        const int w = li::text_width(c.text);
+        if (used + w <= width) {
+            used += w;
+            continue;
+        }
+        c.text = cell(c.text, std::max(1, width - used));
+        line.cells.resize(i + 1);
+        break;
+    }
+    return line;
 }
 
 // A line of the list as a string of `width` columns: the cells in their roles, the cursor row as one selected bar
-std::string line_string(const li::Line& line, int width) {
+std::string line_string(const li::Line& uncut, int width) {
+    const li::Line line = cut_line(uncut, width);
     std::string text = li::text_of(line);
     text += std::string(static_cast<size_t>(std::max(0, width - li::text_width(text))), ' ');
     if (line.cursor) return paint_selected(text, width);
@@ -49,11 +73,15 @@ std::string action_line(const UiState& s, const ModelRow* row) {
     if (!s.switching_to.empty()) {
         const ModelCard* to = s.offer.find(s.switching_to);
         const ModelCard* from = s.offer.find(s.switching_from);
-        return " " +
-               fill(tr("switching_progress"), to ? to->name : s.switching_to,
-                    std::format("{:.0f}", 100 * s.server.load_fraction())) +
-               " " + meter(s.server.load_fraction(), 16) + "   " +
-               dim(fill(tr("switching_cancel"), from ? from->name : s.switching_from));
+        const std::string head = " " + fill(tr("switching_progress"), to ? to->name : s.switching_to,
+                                            std::format("{:.0f}", 100 * s.server.load_fraction()));
+        const std::string tail = fill(tr("switching_cancel"), from ? from->name : s.switching_from);
+        // The bar goes first when the line is too long: the words say the same
+        for (const int bar : {16, 8, 0}) {
+            const std::string line = head + (bar ? " " + meter(s.server.load_fraction(), bar) : "") + "   " + dim(tail);
+            if (top::width(line) <= s.width) return line;
+        }
+        return head + "   " + dim(cell(tail, std::max(8, s.width - top::width(head) - 3)));
     }
     if (!s.local || !row || row->section != ModelRow::Section::Installed || row->loaded) return "";
     const int n = (int)running_conversations(s).size();
@@ -90,7 +118,7 @@ Lines view_models(const UiState& s, int rows_available) {
     if (s.width < kModelsPaneFrom) {
         out.push_back(rule_line(s.width));
         if (v.current) {
-            for (const li::Line& l : li::detail_strip(*v.current, s.width)) out.push_back(line_string(l, s.width));
+            for (const li::Line& l : li::detail_strip(*v.current, kUncut)) out.push_back(line_string(l, s.width));
         } else {
             out.emplace_back();
             out.emplace_back();

@@ -68,7 +68,7 @@ std::string effect_for(const UiState& s) {
 }
 
 // The release notes: control characters replaced (the text is drawn into a terminal), each line wrapped to the dialog
-// width (box_lines would cut it), at most `max_rows` rows; "..." marks what is left out
+// width (box_lines would cut it), at most `max_rows` rows; "…" marks what is left out
 Lines changelog_lines(const std::string& text, size_t max_rows) {
     Lines rows;
     bool cut = false;
@@ -91,7 +91,7 @@ Lines changelog_lines(const std::string& text, size_t max_rows) {
             line += static_cast<unsigned char>(c) < 0x20 ? ' ' : c;
     }
     if (!line.empty()) flush();
-    if (cut) rows.emplace_back("  ...");
+    if (cut) rows.emplace_back("  …");
     return rows;
 }
 
@@ -105,7 +105,7 @@ Lines licence_dialog_lines(const UiState& s) {
     if (!c || c->license_name.empty()) return out;
     const auto add = [&](const char* label, const std::string& text) {
         if (text.empty()) return;
-        const Lines w = wrap_lines(text, kDialogInner - 14);
+        const Lines w = wrap_lines(text, kDialogInner - 15);  // 2 indent, 11 label, 1 border
         for (size_t i = 0; i < w.size(); i++) out.push_back("  " + cell(i ? "" : tr(label), 11) + w[i]);
     };
     add("ask_licence", c->license_name);

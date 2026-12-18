@@ -7,8 +7,12 @@
 
 #include "client/views/term.h"
 #include "client/views/ui.h"
+#include "update/updater.h"
 
 namespace tona::client {
+
+// What the Start page shows of the updater (the text is made safe for the terminal)
+UpdateInfo update_info_of(const update::UpdateView& view);
 
 // Copies status, rates, projects and log from the poller's state into `ui` (under its lock).
 // The rate series follows ui.project_view (0: all projects added up).

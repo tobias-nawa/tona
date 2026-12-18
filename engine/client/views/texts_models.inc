@@ -84,6 +84,7 @@
     {"val_balanced", "balanced"},
     {"val_tona", "Tona"},
     {"val_auto", "auto (full speed)"},
+    {"val_unset", "not set"},
     {"val_on", "on"},
     {"val_off", "off"},
     {"val_ask", "ask"},

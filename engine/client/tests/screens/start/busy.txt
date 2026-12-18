@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ Active                                                                                                   avg 116 tok/s 
+   pi         api-core      writing   116 tok/s                                                                         
+   opencode   shop          reading   42% · 2,897 tok/s                                                                 
+   junie      docs          waiting                                                                                     
+                                                                                                                        
+ Memory                                                                                               priority balanced 
+   VRAM       ██████████████████░░    14.2 / 16 GB                                                                      
+   RAM        ███████▒▒▒▒░░░░░░░░░    tona 22 · other 14 · free 28 GB                                                   
+   Slots      ██████████░░░░░░░░░░    2 / 4 active                                                                      
+                                                                                                                        
+ Recent                                                                                                                 
+   18:22      claude        api-core  1,840 tokens · 114 tok/s                                                          
+   18:02      pi            shop        612 tokens · 121 tok/s                                                          
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ a agent  w switch model  u update  r restart  q close  ? help                                                          

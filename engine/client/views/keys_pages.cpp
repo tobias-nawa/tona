@@ -27,7 +27,8 @@ bool is_move(Key key) {
 
 // Server down: three ways forward (design: start on a free port, try again, read the log)
 bool start_server_down(UiState& s, Key key, Action& out) {
-    if (!s.local) return false;
+    if (!s.local || restarting(s)) return false;  // a planned restart shows no options: no key picks one
+    if (s.show_log) return is_char(key, 'l') ? (out = act(ActionKind::ToggleLog), true) : false;  // only l acts here
     if (is_move(key)) return move_cursor(s.start_cursor, key, 3), true;
     if (is_char(key, 'l')) return out = act(ActionKind::ToggleLog), true;
     if (key.code != KeyCode::Enter) return false;
@@ -157,8 +158,11 @@ bool handle_models(UiState& s, Key key, Action& out) {
         switch (key.ch) {
             case 'd':
                 // the confirmation shows the licence before anything is fetched
-                if (row && row->section == ModelRow::Section::ToDownload)
+                if (!row) return true;
+                if (row->section == ModelRow::Section::ToDownload)
                     out = ask_for(s, Ask::Download, row->card->id);
+                else
+                    s.message = tr(row->section == ModelRow::Section::Coming ? "msg_coming" : "msg_on_disk");
                 return true;
             case 'x':
                 if (row && row->section == ModelRow::Section::Installed && !row->loaded)

@@ -19,3 +19,6 @@ licenses/** linguist-vendored
 LICENSES/** linguist-vendored
 data/** linguist-vendored
 research/** linguist-documentation
+# Screen snapshots are compared byte for byte; core.autocrlf on Windows must not add CR.
+engine/client/tests/screens/** text eol=lf
+installer/tests/screens/** text eol=lf

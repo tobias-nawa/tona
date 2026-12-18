@@ -24,6 +24,8 @@ std::string value_label(const std::string& choice) {
 
 std::string value_text(const Config& c, const SettingSpec& spec) {
     const std::string value = get_value(c, spec.key);
+    // An old config can hold 0 where the limit has a floor: "0 GB" reads as a limit of nothing. The arrows still work.
+    if (spec.kind == Kind::Number && to_double(value) < spec.min) return "◀ " + tr("val_unset") + " ▶";
     if (spec.kind == Kind::Number) return "◀ " + value + (spec.unit.empty() ? "" : " " + spec.unit) + " ▶";
     if (spec.kind == Kind::Toggle)
         return std::string(value == "on" ? "[x] " : "[ ] ") + tr("val_" + std::string(value == "on" ? "on" : "off"));

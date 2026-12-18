@@ -179,6 +179,26 @@ target_link_libraries(test_tui_pick PRIVATE tona_setup)
 target_include_directories(test_tui_pick PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine)
 target_compile_options(test_tui_pick PRIVATE ${TONA_WARN_FLAGS})
 add_test(NAME tui_pick COMMAND test_tui_pick)
+# The screen walker: every page, overlay and state of the wizard at three sizes, with and without color, against a fake
+# release server and model hub, in a sandbox home (tests/walk/); snapshots of each screen in tests/screens/
+# POSIX only: the file modes and the snapshots of the screens are of Linux and macOS
+if(NOT WIN32)
+    add_executable(test_tui_policy_root tests/test_tui_policy_root.cpp)
+    target_link_libraries(test_tui_policy_root PRIVATE tona_setup)
+    target_include_directories(test_tui_policy_root PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine)
+    target_compile_options(test_tui_policy_root PRIVATE ${TONA_WARN_FLAGS})
+    add_test(NAME tui_policy_root COMMAND test_tui_policy_root)
+    add_executable(test_screen_walk tests/test_screen_walk.cpp
+        tests/walk/walk_world.cpp tests/walk/walk_runner.cpp tests/walk/walk_check.cpp tests/walk/walk_keys.cpp
+        tests/walk/walk_coverage.cpp tests/walk/walk_screens.cpp tests/walk/walk_screens_welcome.cpp tests/walk/walk_screens_models.cpp
+        tests/walk/walk_screens_run.cpp tests/walk/walk_screens_faults.cpp)
+    target_link_libraries(test_screen_walk PRIVATE tona_setup)
+    target_include_directories(test_screen_walk PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_options(test_screen_walk PRIVATE ${TONA_WARN_FLAGS})
+    add_test(NAME screen_walk COMMAND test_screen_walk ${CMAKE_CURRENT_SOURCE_DIR}/../engine/cmake/test-shims ${CMAKE_CURRENT_SOURCE_DIR}/tests/screens)
+    set_tests_properties(screen_walk PROPERTIES TIMEOUT 600 LABELS unit)
+    set_tests_properties(tui_policy_root PROPERTIES LABELS unit)
+endif()
 # The same wizard in a real terminal: tests/test_tui_pty.py runs it in a pseudo-terminal (Linux and macOS)
 add_executable(tui_main tests/tui_main.cpp)
 target_link_libraries(tui_main PRIVATE tona_setup)

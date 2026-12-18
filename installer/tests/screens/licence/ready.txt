@@ -1,0 +1,40 @@
+Set up tona                                                                                            tona setup  2 / 2
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Licenses
+
+Ornith 1.5 35B                MIT
+Inkling 2 Mini                Apache-2.0 + Model Acceptable Use Policy
+    http://127.0.0.1:PORT/terms
+Cohere Transcribe 2.0         Apache-2.0
+
+The weights come from the publishers. Their terms bind you directly.
+If you open Tona's API to others, pass the terms on.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Enter/y accept and install  Esc/n back  ? help

@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+    ┌─ Acceptable Use Policy for Qwen4 35B ────────────────────────────┐                                                
+    │                                                                  │                                                
+    │  Acceptable Use Policy: https://example.com/policy               │                                                
+    │  The weights come from the publisher via Hugging Face. Tona      │                                                
+    │  does not host them.                                             │                                                
+    │  This policy binds you directly, as the publisher's terms for    │                                                
+    │  the model: Tona is not a party to it.                           │                                                
+    │  If you open Tona's API to other people, you are responsible     │                                                
+    │  for passing the policy on to them.                              │                                                
+    │                                                                  │                                                
+    │  The policy page cannot be fetched, so it cannot be shown or     │                                                
+    │  accepted. Check the connection; Esc closes.                     │                                                
+    │                                                                  │                                                
+    │                                                                  │                                                
+    │                                                                  │                                                
+    │                                                                  │                                                
+    │                                                                  │                                                
+    │   lines 1 to 10 of 10                                            │                                                
+    │ Enter accept   Esc decline                                       │                                                
+    └──────────────────────────────────────────────────────────────────┘                                                
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                 │                                      
+                                                                                                                        
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ Esc decline                                                                                                            
