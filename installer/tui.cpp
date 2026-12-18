@@ -7,8 +7,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <format>
+#include <mutex>
+#include <thread>
 #include <utility>
 
 #include "core/catalog.h"
@@ -244,6 +247,7 @@ void Wizard::sync_view() {
 
 Element Wizard::render() {
     sync_view();
+    refresh_free_disk();
     const Dimensions d = Terminal::Size();
     if (d.dimx < ui::kWidth || d.dimy < ui::kHeight) return too_small(d.dimx, d.dimy);
     cols_ = d.dimx, rows_ = d.dimy;
@@ -366,6 +370,7 @@ bool Wizard::on_view_event(const Event& e) {
 
 bool Wizard::on_event(const Event& e) {
     sync_view();
+    if (e == Event::Custom) return true;  // a wake-up of the screen (progress, the free space), not a key
     const Dimensions d = Terminal::Size();
     if (d.dimx < ui::kWidth || d.dimy < ui::kHeight) return e == Event::Character('q') ? (leave(), true) : true;
     if (editing_) return view_ == View::Advanced ? key_advanced(e) : key_options(e);
@@ -388,7 +393,23 @@ int Wizard::run() {
     interactive_ = true;
     auto ui_component =
         Renderer([this] { return render(); }) | CatchEvent([this](const Event& e) { return on_event(e); });
+    if (!disk_probe_) disk_probe_ = [this] { return free_disk_bytes(models_dir_of(target_)); };
+    // Wakes the screen for a new reading of the free space, and only while a page shows too little of it
+    std::mutex mu;
+    std::condition_variable wake;
+    bool done = false;
+    std::thread ticker([&] {
+        std::unique_lock lk(mu);
+        while (!wake.wait_for(lk, disk_every_, [&] { return done; }))
+            if (disk_watch_) screen_.PostEvent(Event::Custom);
+    });
     screen_.Loop(ui_component);
+    {
+        const std::lock_guard lk(mu);
+        done = true;
+    }
+    wake.notify_one();
+    ticker.join();
     if (worker_.joinable()) worker_.join();
     return result_;
 }

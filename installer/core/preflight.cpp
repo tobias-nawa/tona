@@ -98,13 +98,15 @@ SupportNotice hardware_support(const Hardware& h, const Module* module, const Hw
     return {SupportLevel::Untested, "untested", "This hardware backend is untested."};
 }
 
+bool enough_disk(const Hardware& h) { return h.disk_free >= kMinDiskBytes; }
+
 std::vector<PreflightItem> preflight_checks(const PreflightInput& in) {
     if (!in.hw) return {};
     const Hardware& h = *in.hw;
     const SupportNotice sup = hardware_support(h, in.module, in.match);
     const double ram_gb = nominal_ram_gb(h);
     const bool ram_ok = ram_gb >= kMinRamGb;
-    const bool disk_ok = h.disk_free >= kMinDiskBytes;
+    const bool disk_ok = enough_disk(h);
     return {
         gpu_item(h, in.module, sup),
         {"Memory", ram_ok ? std::format("{:.0f} GB RAM", ram_gb) : std::format("{:.0f} GB RAM (16 GB+ needed)", ram_gb),

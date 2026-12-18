@@ -10,6 +10,7 @@
 #include "core/context_plan.h"
 #include "core/describe.h"
 #include "core/licence.h"
+#include "core/preflight.h"
 #include "tui.h"
 #include "tui_widgets.h"
 
@@ -161,10 +162,41 @@ void Wizard::check_space() {
     view_ = View::NoSpace, cursor_ = 0;
 }
 
+int64_t Wizard::read_free_disk() const { return disk_probe_ ? disk_probe_() : free_disk_bytes(models_dir_of(target_)); }
+
 void Wizard::recheck_space() {
-    st_.h.disk_free = detect(models_dir_of(target_)).disk_free;
+    if (const int64_t free = read_free_disk(); free >= 0) st_.h.disk_free = free;
     view_ = View::Pages;
     check_space();
+}
+
+// Too little space is on the screen: the check of the machine page, "Need ... more" under the models, or the page of
+// its own. Not during the run, whose own downloads change the number.
+bool Wizard::disk_short() const {
+    if (installing_) return false;
+    if (view_ == View::NoSpace) return true;
+    if (view_ != View::Pages) return false;
+    return page_ == Page::Machine ? !enough_disk(st_.h) : page_ == Page::Review && pick_short_of_space();
+}
+
+// The free space is read once at the start. While a page says there is too little, it is read again every few seconds,
+// so space the user frees shows without a restart. With enough space nothing is read and nothing wakes the screen.
+void Wizard::refresh_free_disk() {
+    disk_watch_ = disk_short();
+    const auto now = std::chrono::steady_clock::now();
+    if (!disk_watch_ || !disk_probe_ || now - disk_read_at_ < disk_every_) return;
+    disk_read_at_ = now;
+    const int64_t free = disk_probe_();
+    if (free < 0 || free == st_.h.disk_free) return;
+    st_.h.disk_free = free;
+    if (view_ == View::NoSpace) {
+        // back on the page when it fits now, else the choices for the new number with the cursor where it was
+        const int at = cursor_;
+        view_ = View::Pages, cursor_ = 0;
+        check_space();
+        if (view_ == View::NoSpace) cursor_ = std::clamp(at, 0, std::max(0, static_cast<int>(space_opts_.size()) - 1));
+    }
+    disk_watch_ = disk_short();
 }
 
 void Wizard::apply_space_option(size_t i) {
