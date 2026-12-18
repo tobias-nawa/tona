@@ -14,7 +14,7 @@ Setting up Tona                                                                 
 ·  Desktop app launcher (tona)
 ──────────────────────────────────────────────────────────────────────────────
 Total   ████████████░░░░░░░░░░░░ 50 %  12.3 GB of 24.2 GB
-Still running. Ctrl+C ends after the current step; what is loaded stays and the next run goes on.
+Still running. Ctrl+C stops now; finished downloads stay, the next run goes on.
 
 
 
@@ -37,4 +37,4 @@ Still running. Ctrl+C ends after the current step; what is loaded stays and the 
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-l log  Ctrl+C ends after the step; a download resumes where it left off
+l log  Ctrl+C stops now; finished downloads stay, the next run goes on

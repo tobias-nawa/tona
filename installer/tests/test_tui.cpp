@@ -118,7 +118,7 @@ void test_running_page(const std::string& run) {
     EXPECT(run.contains("▸  Download and verify: Ornith"));
     EXPECT(std::regex_search(run, std::regex("downloading +[█▒░]+ [0-9]+ %")));
     EXPECT(std::regex_search(run, std::regex("\nTotal +[█▒░]+ 70 %  74\\.8 GB of 106\\.3 GB  .* left\n")));
-    EXPECT(run.contains("Ctrl+C ends after the step; a download resumes where it left off"));
+    EXPECT(run.contains("Ctrl+C stops now; finished downloads stay, the next run goes on"));
 }
 
 void test_options_page(const std::string& options, const std::string& advanced) {

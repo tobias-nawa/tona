@@ -37,4 +37,4 @@ fetching Ornith 1.5 35B
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-l log  Ctrl+C ends after the step; a download resumes where it left off
+l log  Ctrl+C stops now; finished downloads stay, the next run goes on

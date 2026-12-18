@@ -113,6 +113,29 @@ void Wizard::reset_progress() {
     for (RateMeter& m : meters_) m.reset();
 }
 
+std::string stop_advice(bool release_step_failed, const std::string& error) {
+    if (!release_step_failed) return "Stopped, see the log (l). After fixing it, run tona setup again.";
+    // A signature or hash that does not match is not something the user can fix; a retry fetches the files again
+    const bool mismatch = error.contains("signature check failed") || error.contains("does not match");
+    if (mismatch)
+        return "Nothing was installed: the download did not match (log: l). Run the install command again; if it "
+               "repeats, report it at https://github.com/tobias-nawa/tona/issues";
+    // "request failed" is the client's word for a connection that did not come about (no network, name, timeout)
+    if (error.contains("request failed"))
+        return "Nothing was installed. Check the network and run the install command again.";
+    return "Nothing was installed. The step below says why; then run the install command again.";
+}
+
+std::string model_of_step_title(const std::string& title) {
+    const std::string head = "Fetch and verify ";
+    const std::string tail = " (SHA-256)";
+    if (!title.starts_with(head) || title.starts_with(head + "drafter")) return "";
+    std::string id = title.substr(head.size());
+    if (id.starts_with("model ")) id.erase(0, 6);
+    if (id.ends_with(tail)) id.resize(id.size() - tail.size());
+    return id;
+}
+
 void Wizard::run_install_steps() {
     set_progress_sink([this](const Progress& p) { on_progress(p); });
     for (size_t i = 0; i < plan_.size() && result_ == 0; i++) {
@@ -204,6 +227,11 @@ Elements Wizard::step_row(size_t i) {
     return l;
 }
 
+// A stop before anything was loaded shows no bar: "0 %" says nothing, and the rows are needed for the advice
+bool Wizard::total_wanted(bool done, bool failed) const {
+    return !done && !show_log_ && installing_ && !(failed && dl_base_ == 0);
+}
+
 // A rule and one bar over everything to download (not the hash passes): percent, bytes, time left. Nothing to
 // download, nothing to show. Called with log_mu_ held.
 Element Wizard::total_rows() {
@@ -246,6 +274,20 @@ void append_what_next_line(Elements& l, const std::string& line) {
 
 }  // namespace
 
+// The advice under a stopped installation. Called with log_mu_ held.
+Elements Wizard::stop_rows() {
+    Elements l;
+    if (show_log_) return l;
+    size_t failed = state_.size();
+    for (size_t i = 0; i < state_.size() && failed == state_.size(); i++)
+        if (state_[i] == StepState::Failed) failed = i;
+    std::string said;
+    for (const std::string& row : log_) said += row + "\n";
+    for (const std::string& w : ui::wrap_lines(stop_advice(target_.release && failed == 0, said), ui::kWidth))
+        l.push_back(ui::bad(w));
+    return l;
+}
+
 // What follows when the steps are over: the next commands, or why it stopped
 // The first line of the last page. The server runs only when the steps started it ("Start at login", which also
 // starts it now)
@@ -260,8 +302,7 @@ Elements Wizard::finish_rows() {
     if (!finished_) return l;
     if (result_ != 0) {
         // the log view is the log: it does not point at itself
-        if (!show_log_) l.push_back(ui::bad("Stopped, see the log (l). After fixing it, run tona setup again."));
-        return l;
+        return stop_rows();
     }
     l.push_back(ui::blank());
     const std::string base_url = std::format("http://{}:{}", s().network ? "0.0.0.0" : "127.0.0.1", s().port);
@@ -331,7 +372,7 @@ Element Wizard::step_rows() {
     const bool failed = finished_ && result_ != 0;
     if (failed) append(l, finish_rows());
     for (size_t i = 0; i < (show_log_ || done ? 0 : plan_.size()); i++) append(l, step_row(i));
-    if (!done && !show_log_ && installing_) l.push_back(total_rows());
+    if (total_wanted(done, failed)) l.push_back(total_rows());
     if (show_log_)
         for (const std::string& row : log_tail(log_, std::max(ui::kWidth - 1, cols_ - 1), std::max(16, rows_ - 5)))
             l.push_back(ui::dim(row));

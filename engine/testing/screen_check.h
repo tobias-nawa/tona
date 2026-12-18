@@ -125,18 +125,20 @@ inline Findings check_same_words(const Frame& with_color, const Frame& bare) {
 }
 
 // The text of the frame without the words of a path: a folder on disk is named by its id, and that is a real path to
-// show. A path that wraps goes on in the first word of the next row.
+// show. A path that wraps goes on in the first word of the next row. The word after `--models` is the id a user types
+// in a shell command; the command only works with that spelling.
 inline std::string without_paths(const Frame& f) {
     std::string out;
     bool carry = false;
     for (const std::string& row : plain_lines(f)) {
         std::string kept;
         size_t i = 0;
-        bool first = true, last_in_path = false;
+        bool first = true, last_in_path = false, after_models = false;
         while (i < row.size()) {
             const size_t end = std::min(row.find(' ', i), row.size());
             const std::string word = row.substr(i, end - i);
-            const bool path = word.contains('/') || word.contains('\\') || (first && carry);
+            const bool path = word.contains('/') || word.contains('\\') || (first && carry) || after_models;
+            after_models = word == "--models";
             if (!path) kept += word + " ";
             last_in_path = path && end == row.size();
             first = word.empty() ? first : false;
