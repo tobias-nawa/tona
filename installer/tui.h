@@ -191,6 +191,8 @@ private:
     std::string pick_speed_text(const PickRow& r) const;
     int pick_window(int focus_line, int total, int rows);
     void pick_toggle(const PickRow& r);
+    void tick_audio_defaults();
+    bool audio_text_ticked() const;
     bool key_pick(const ftxui::Event& e);
     bool mouse_pick(const ftxui::Event& e);
     ftxui::Element help_body();

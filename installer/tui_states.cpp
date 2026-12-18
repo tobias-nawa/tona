@@ -140,7 +140,10 @@ Element Wizard::no_space_body() {
                   ui::title("What you can do")};
     for (size_t i = 0; i < space_opts_.size(); i++) {
         const bool here = static_cast<int>(i) == cursor_;
-        l.push_back(ui::highlight(ui::plain(ui::cursor(here) + ui::fit(space_opts_[i].label, 76)), here));
+        // Wrapped, not cut: what comes "later" is at the end of the line
+        const std::vector<std::string> lines = ui::wrap_lines(space_opts_[i].label, std::max(20, cols_ - 4));
+        for (size_t k = 0; k < lines.size(); k++)
+            l.push_back(ui::highlight(ui::plain((k == 0 ? ui::cursor(here) : "  ") + lines[k]), here));
         if (!space_opts_[i].note.empty()) l.push_back(ui::dim("    " + space_opts_[i].note));
     }
     if (space_opts_.empty()) l.push_back(ui::warn("None of it fits. Free some space, then p."));

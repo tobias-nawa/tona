@@ -8,7 +8,7 @@ You chose  Knowledge: English
       Audio to text                                                    Download   1 h of audio takes
   [x] Cohere Transcribe 2.0                               Recommended    2.4 GB             ~3.5 min
   [ ] Moondream Parakeet Ultra                                           0.7 GB               ~1 min
-  [ ] Speaker labels (Nemotron 3 Diarization)                            0.1 GB
+  [x] Speaker labels (Nemotron 3 Diarization)                            0.1 GB
 
 
 
@@ -35,6 +35,6 @@ Tona knowledge test: English 86% · German 87% · French 88% · Spanish 90% · I
 
 
 
-Download: 14.3 GB (2 models)  ·  60.0 GB free
+Download: 14.4 GB (3 models)  ·  60.0 GB free
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Enter install & start  Space tick  ↑↓ move  o options  Esc back
