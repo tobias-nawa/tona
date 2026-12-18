@@ -215,9 +215,9 @@ void test_down_page_footer_lists_start_and_log() {
 // A pid file whose process is gone: ended without a stop; the page says so first
 void test_down_page_names_an_end_without_a_stop() {
     UiState s = down_state("");
-    EXPECT(!has(plain(render(s)), "ended without a stop"));
+    EXPECT(!has(plain(render(s)), "ended later without a stop"));
     s.ended_without_stop = true;
-    EXPECT(has(plain(render(s)), "The server ended without a stop"));
+    EXPECT(has(plain(render(s)), "The server ended later without a stop"));
 }
 
 void test_pid_file_without_process_is_an_end_without_a_stop() {

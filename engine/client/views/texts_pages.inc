@@ -44,7 +44,7 @@
     {"down_found", "What Tona found out"},
     {"down_checking", "checking …"},
     {"down_options", "What you can do"},
-    {"down_ended", "The server ended without a stop: its process is gone."},
+    {"down_ended", "The server ended later without a stop: its process is gone. The log may say why (key l)."},
     {"down_free_port", "Start on port {} instead (changes tona.conf)"},
     {"down_free_port_hint", "Port {} is taken by another program. Port {} goes into tona.conf."},
     {"down_free_port_hint_2", "Agents started here follow. Agents and tools on the old port must use {}."},

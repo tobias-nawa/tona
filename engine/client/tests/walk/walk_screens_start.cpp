@@ -188,7 +188,7 @@ std::vector<Screen> down_port_screens() {
              return s;
          },
          true,
-         {"The server ended without a stop"}},
+         {"The server ended later without a stop"}},
     };
 }
 
