@@ -102,6 +102,16 @@ void test_failed_reading_keeps_the_number() {
     EXPECT(d.asked > 0);
 }
 
+// The wizard asks the probe of the tests (every port free), never the machine: with a Tona server on 8662 the first
+// page would be the Machine page. The counter shows that the question went through the override.
+void test_wizard_asks_the_test_probe_not_the_machine() {
+    const int before = tona::test::port_probe_calls();
+    Session s(pc_with(500e9));
+    EXPECT(!s.screen().empty());
+    EXPECT(tona::test::port_probe_calls() > before);
+    NOT_SEE(s, "in use");
+}
+
 }  // namespace
 
 int main() {
@@ -112,6 +122,7 @@ int main() {
         test_no_space_page_follows_the_disk();
         test_waits_between_two_readings();
         test_failed_reading_keeps_the_number();
+        test_wizard_asks_the_test_probe_not_the_machine();
         return 0;
     });
 }
