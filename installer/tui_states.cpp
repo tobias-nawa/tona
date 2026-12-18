@@ -91,7 +91,8 @@ Element Wizard::help_body() {
                  ui::plain("token          word piece, about ¾ of a word"),
                  ui::plain("write (decode) how fast the answer appears"),
                  ui::plain("read (prefill) how fast tona reads your prompt"),
-                 ui::plain("speed          estimate for this machine: docs/use/installer.md#speed-estimate")});
+                 ui::plain("speed          estimate for this machine, explained in:"),
+                 ui::plain("               " + ui::docs_link("docs/use/installer.md#speed-estimate"))});
 }
 
 Element Wizard::no_gpu_body() {

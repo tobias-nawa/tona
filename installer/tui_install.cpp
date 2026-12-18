@@ -47,11 +47,13 @@ std::vector<std::string> installed_agents() {
 }
 
 std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hint,
-                                         const std::vector<std::string>& installed, bool has_tona_app) {
+                                         const std::vector<std::string>& installed, bool has_tona_app, bool server_up) {
     std::vector<std::string> out;
     const auto row = [&](const std::string& cmd, const std::string& what) {
         out.emplace_back(ui::pad(cmd, kCommandWidth) + what);
     };
+    // Without "Start at login" nothing has started the server: say how, before anything that needs it
+    if (!server_up) row("tona start", "start the server (the agent commands start it themselves)");
     if (has_tona_app) row("tona app", "open the local chat and notes app");
     row("tona", "open the control center");
     row("tona status", "see the state, also over SSH");
@@ -63,7 +65,10 @@ std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hi
         any = any || have;
         row(std::string("tona ") + a.program + " ~/project", std::string(a.product) + (have ? "" : " (not installed)"));
     }
-    if (!any) out.emplace_back("No coding agent found. Install one first: docs/use/client.md#coding-agents");
+    if (!any) {
+        out.emplace_back("No coding agent found. Install one first:");
+        out.emplace_back(ui::docs_link("docs/use/client.md#coding-agents"));
+    }
     if (!path_hint.empty()) out.emplace_back();
     out.insert(out.end(), path_hint.begin(), path_hint.end());
     return out;
@@ -242,6 +247,14 @@ void append_what_next_line(Elements& l, const std::string& line) {
 }  // namespace
 
 // What follows when the steps are over: the next commands, or why it stopped
+// The first line of the last page. The server runs only when the steps started it ("Start at login", which also
+// starts it now)
+static Element ready_headline(const Settings& s, const std::string& base_url, bool server_up) {
+    const std::string model = offer::model_card(s.model) ? offer::model_card(s.model)->name : s.model;
+    return hbox({ui::good("✓ "), ui::plain(server_up ? std::format("Server {} · Model {}", base_url, model)
+                                                     : std::format("Model {} · server not started yet", model))});
+}
+
 Elements Wizard::finish_rows() {
     Elements l;
     if (!finished_) return l;
@@ -252,10 +265,8 @@ Elements Wizard::finish_rows() {
     }
     l.push_back(ui::blank());
     const std::string base_url = std::format("http://{}:{}", s().network ? "0.0.0.0" : "127.0.0.1", s().port);
-    l.push_back(hbox(
-        {ui::good("✓ "),
-         ui::plain(std::format("Server {} · Model {}", base_url,
-                               (offer::model_card(s().model) ? offer::model_card(s().model)->name : s().model)))}));
+    const bool server_up = s().service && s().unit;
+    l.push_back(ready_headline(s(), base_url, server_up));
     l.push_back(ui::blank());
     l.push_back(ui::title("What next"));
     const std::string bin = target_.bin_dir.empty() ? home() + "/.local/bin" : target_.bin_dir;
@@ -268,7 +279,8 @@ Elements Wizard::finish_rows() {
                         : std::filesystem::path(target_.repo) / "work" / "build" / "app" / app_name;
     std::error_code ec;
     const bool app_found = !target_.dir().empty() && std::filesystem::is_regular_file(app_path, ec);
-    for (const std::string& line : what_next_lines(hint, installed_agents(), app_found)) append_what_next_line(l, line);
+    for (const std::string& line : what_next_lines(hint, installed_agents(), app_found, server_up))
+        append_what_next_line(l, line);
     l.push_back(ui::dim(std::format("OpenAI API  {}/v1   Anthropic  {}", base_url, base_url)));
     if (s().api_key || s().network) l.push_back(api_key_ready_row(show_api_key_));
     return l;

@@ -1,9 +1,10 @@
 Tona is ready
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-✓ Server http://127.0.0.1:PORT · Model Ornith 1.5 35B
+✓ Model Ornith 1.5 35B · server not started yet
 
 What next
+tona start              start the server (the agent commands start it themselves)
 tona                    open the control center
 tona status             see the state, also over SSH
 tona api                OpenAI & Anthropic endpoints + API key
@@ -12,13 +13,12 @@ tona claude ~/project   Claude Code (not installed)
 tona opencode ~/project OpenCode (not installed)
 tona junie ~/project    Junie (not installed)
 tona pi ~/project       Pi (not installed)
-No coding agent found. Install one first: docs/use/client.md#coding-agents
+No coding agent found. Install one first:
+https://github.com/tobias-nawa/tona/blob/main/docs/use/client.md#coding-agents
 
 ✓ added to PATH in ~/.zshrc, open a new terminal
 OpenAI API  http://127.0.0.1:PORT/v1   Anthropic  http://127.0.0.1:PORT
 API key     (saved in ~/.config/tona/api-key)   [k] reveal
-
-
 
 
 

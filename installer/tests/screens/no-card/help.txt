@@ -14,8 +14,8 @@ Words
 token          word piece, about ¾ of a word
 write (decode) how fast the answer appears
 read (prefill) how fast tona reads your prompt
-speed          estimate for this machine: docs/use/installer.md#speed-estimate
-
+speed          estimate for this machine, explained in:
+               https://github.com/tobias-nawa/tona/blob/main/docs/use/installer.md#speed-estimate
 
 
 
