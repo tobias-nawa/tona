@@ -90,7 +90,7 @@ int run_screenless(const std::vector<std::string>& args, const Env& env) {
 // screenshots and `just tona` give them do so only with --start.
 int run_center(const std::vector<std::string>& args, const Env& env, bool autostart) {
     CenterOptions opts;
-    opts.url = env.url();
+    opts.url = following_running_server(env).url();  // a server that still runs on the port before a saved change
     opts.autostart = autostart;
     for (size_t i = 0; i < args.size(); i++) {
         if (args[i] == "--url" && i + 1 < args.size())

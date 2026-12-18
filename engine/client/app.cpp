@@ -336,7 +336,7 @@ bool Center::apply_local_server(const Action& a) {
             do_start(true);
             break;
         case ActionKind::RestartServer:
-            background(tr("job_restart"), [this] { return control_->restart(); }, true);
+            do_restart();
             break;
         case ActionKind::StopServer:
             background(tr("job_stop"), [this] { return control_->stop(); });

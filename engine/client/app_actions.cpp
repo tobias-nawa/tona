@@ -129,6 +129,32 @@ void Center::do_start(bool free_port) {
     });
 }
 
+// The restart applies the saved settings. A saved port change moves the server: this centre then starts again on the
+// new port (as after "Start on a free port"), so the poller, the checks and the agents all follow it.
+void Center::do_restart() {
+    background(
+        tr("job_restart"),
+        [this] {
+            std::string err = control_->restart();
+            if (!err.empty()) return err;
+            const int saved_port = load_settings(env_).port;
+            post([this, saved_port](UiState& ui) {
+                if (ui.settings.saved == SettingsForm::Saved::Saved && !ui.settings.dirty)
+                    ui.settings.saved = SettingsForm::Saved::Applied;
+                if (!local_ || saved_port == port_.load()) return;
+                port_.store(saved_port);
+                const char* tab = ui.tab == Tab::Models     ? "models"
+                                  : ui.tab == Tab::Agents   ? "agents"
+                                  : ui.tab == Tab::Settings ? "settings"
+                                                            : "start";
+                exec_.argv = {install::self_exe(), "--url", current_env().url(), "--tab", tab};
+                request_quit();
+            });
+            return std::string();
+        },
+        true);
+}
+
 void Center::do_update_key(const std::string& key) {
     ui_.message = top::update_key(updater_.get(), key == "r" ? 'r' : key[0], confirm_);
 }
@@ -159,18 +185,22 @@ void Center::do_recommendation() {
         ui_.message = tr("msg_no_recommendation");
         return;
     }
-    const install::Settings rec = m->recommend(h);
+    // The loaded model sits in the graphics memory the scan counts as used; the proposal is for the next start
+    const double own_vram = ui_.server.up && ui_.server.ready ? ui_.server.mem.tona_gpu : 0;
+    const Recommendation rec = recommend_settings(h, *m, ui_.config.s, own_vram);
     install::Settings& s = ui_.config.s;
-    s.ram_gb = rec.ram_gb, s.vram_gb = rec.vram_gb, s.seqs = rec.seqs, s.ctx = rec.ctx, s.ctx_auto = rec.ctx_auto,
-    s.oea = rec.oea;
+    s.ram_gb = rec.settings.ram_gb, s.vram_gb = rec.settings.vram_gb, s.seqs = rec.settings.seqs;
+    s.ctx = rec.settings.ctx, s.ctx_auto = rec.settings.ctx_auto, s.oea = rec.settings.oea;
     ui_.settings.dirty = true;
-    ui_.message = tr("msg_recommendation_set");
+    ui_.message = rec.vram_kept ? fill(tr("msg_recommendation_vram"), fdec(s.vram_gb), fdec(rec.vram_free_gb),
+                                       fdec(rec.vram_min_gb, 0))
+                                : tr("msg_recommendation_set");
 }
 
 void Center::do_save() {
     const std::string err = save_config(env_, ui_.config);
     ui_.message = err.empty() ? tr("msg_saved") : err;
-    if (err.empty()) ui_.settings.dirty = false;
+    if (err.empty()) ui_.settings.dirty = false, ui_.settings.saved = SettingsForm::Saved::Saved;
 }
 
 void Center::do_project_changed() { ui_.languages = detect_languages(expand_home(ui_.agents.project)); }

@@ -11,6 +11,8 @@
 
 #include "client/env.h"
 #include "core/config.h"
+#include "core/hw.h"
+#include "core/module.h"
 #include "core/plan.h"
 
 namespace tona::client {
@@ -47,6 +49,22 @@ struct Config {
 // A resolver for this machine: detects the hardware once, on the first call, and uses its backend module
 std::function<void(install::Settings&)> local_resolver(const Env& env, std::string initial_use = {},
                                                        std::string initial_priority = {});
+
+// What the Settings page proposes with key z. `settings` holds the values to fill in; graphics memory is left as it was
+// (vram_kept) when the card has less free than the field accepts.
+struct Recommendation {
+    install::Settings settings;
+    bool vram_kept = false;
+    double vram_free_gb = 0;  // what the card has free for the next start, when vram_kept
+    double vram_min_gb = 0;
+};
+
+// The module's proposal as setup makes it for the same machine state, with two corrections for a running server:
+// - own_vram_bytes (graphics memory Tona's loaded model holds) does not count as used, because a restart frees it;
+// - main memory follows the chosen use and priority (room_plan), then the context is planned for that memory.
+// A graphics memory below the field's minimum is never proposed: the current value stays.
+Recommendation recommend_settings(const install::Hardware& hw, const install::Module& module,
+                                  const install::Settings& current, double own_vram_bytes);
 
 Config load_config(const Env& env);
 // Writes the settings changed since the load (installer code for Settings, the extras as lines) into the file as it is
