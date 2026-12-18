@@ -221,6 +221,23 @@ inline Findings check_error_screen(const Frame& f, const std::vector<std::string
     return out;
 }
 
+// A page with a movable cursor shows which row the cursor is on in characters, not only in color or inverse video:
+// the same page with the cursor on two different rows differs in the rows of the list. `row_from` to `row_to` (rows)
+// and the first `cols` columns are the list; the counter, the detail pane and the hint line move with the cursor and
+// do not count. The text is compared without color sequences, so the check holds with color and under NO_COLOR.
+inline Findings check_cursor_visible(const Frame& a, const Frame& b, int row_from, int row_to, int cols) {
+    const std::vector<std::string> x = plain_lines(a), y = plain_lines(b);
+    for (int i = row_from; i < row_to; i++) {
+        const size_t r = static_cast<size_t>(i);
+        const std::string left = r < x.size() ? slice_columns(x[r], 0, cols) : "";
+        const std::string right = r < y.size() ? slice_columns(y[r], 0, cols) : "";
+        if (left != right) return {};
+    }
+    return {a.name + " " + std::to_string(a.w) + "x" + std::to_string(a.h) + (a.color ? "" : " NO_COLOR") +
+            ": the cursor moved to another row (" + b.name + ") and the list rows did not change: no character " +
+            "marks the cursor row"};
+}
+
 inline int trailing_blanks(const std::string& plain) {
     const size_t last = plain.find_last_not_of(' ');
     return columns(plain) - (last == std::string::npos ? 0 : columns(plain.substr(0, last + 1)));

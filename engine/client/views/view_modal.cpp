@@ -43,10 +43,21 @@ std::string title_for(const UiState& s) {
     return "";
 }
 
+// What the target needs, in the words of its row and detail pane: the size, and where it sits on this machine
+std::string switch_memory_line(const UiState& s) {
+    const ModelCard* c = s.offer.find(s.ask_arg);
+    if (!c || c->size_gb <= 0) return "";
+    const install::list::Fit fit = model_fit(s, *c);
+    const std::string where = fit == install::list::Fit::TooLarge
+                                  ? fill(tr("ask_switch_toolarge"), model_needs_text(s, *c))
+                                  : install::list::fit_words(fit);
+    return fill(tr("ask_switch_memory"), fdec(c->size_gb), where);
+}
+
 std::string effect_for(const UiState& s) {
     switch (s.ask) {
         case Ask::SwitchModel:
-            return tr("ask_switch_effect");
+            return s.loaded_id.empty() ? tr("ask_switch_effect_none") : fill(tr("ask_switch_effect"), loaded_name(s));
         case Ask::Restart:
             return tr("ask_restart_effect");
         case Ask::Update:
@@ -95,6 +106,13 @@ Lines changelog_lines(const std::string& text, size_t max_rows) {
     return rows;
 }
 
+// The figures of the Start page: with its own graphics memory both, on shared memory (Apple silicon) the one figure
+// the model holds there (view_start.cpp, memory_rows)
+std::string close_memory_line(const Memory& m) {
+    if (m.unified) return fill(tr("close_memory_unified"), fnum(m.tona_gpu / 1e9));
+    return fill(tr("close_memory"), fnum(m.vram_used / 1e9), fnum(m.ram_tona / 1e9));
+}
+
 bool affects_conversations(Ask ask) { return ask != Ask::Remove && ask != Ask::Download && ask != Ask::None; }
 
 // Licence name, link and the one line of a condition, before the download starts. Enter on this dialog is the user's
@@ -134,6 +152,9 @@ Lines dialog_confirm(const UiState& s) {
         for (std::string& l : changelog_lines(s.update.changelog, 8)) body.push_back(std::move(l));
     }
     for (std::string& l : wrap_lines(effect_for(s), kDialogInner - 2)) body.push_back(std::move(l));
+    if (s.ask == Ask::SwitchModel) {
+        for (std::string& l : wrap_lines(switch_memory_line(s), kDialogInner - 2)) body.push_back(std::move(l));
+    }
     if (s.ask == Ask::Download) {
         body.emplace_back("");
         for (std::string& l : licence_dialog_lines(s)) body.push_back(std::move(l));
@@ -188,11 +209,9 @@ Lines dialog_policy(const UiState& s) {
 }
 
 Lines dialog_close(const UiState& s) {
-    const Memory& m = s.server.mem;
     const std::vector<int> options = close_options(s);
     const int n = (int)running_conversations(s).size();
-    Lines body{"", tr("close_explain"), tr("close_explain2"),
-               fill(tr("close_memory"), fnum(m.vram_used / 1e9), fnum(m.ram_tona / 1e9)), ""};
+    Lines body{"", tr("close_explain"), tr("close_explain2"), close_memory_line(s.server.mem), ""};
     for (size_t i = 0; i < options.size(); i++) {
         const bool on = (int)i == s.modal_cursor;
         static const char* text[] = {"close_keep", "close_stop", "close_cancel"};

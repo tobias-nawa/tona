@@ -8,13 +8,13 @@
       │   pi         api-core         writing now                        │                                              
       │   opencode   shop             reads in                           │                                              
       │                                                                  │                                              
-      │ The server restarts and loads the model (1 to 3 minutes). Esc    │                                              
-      │ cancels the load.                                                │                                              
+      │ The server restarts and loads the model; the Models page shows   │                                              
+      │ the progress. Esc during the load goes back to Qwen3.8 Flash     │                                              
+      │ Next Coder and loads it again.                                   │                                              
+      │ 21.7 GB; experts stream from RAM.                                │                                              
       │                                                                  │                                              
       │ Enter do it   Esc cancel                                         │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
-   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   22.0 GB       know     │ Size       21.7 GB                   
-   Documents and images     ████░ open                –                 docs     │ License    MIT                       
                                                                                  │                                      
                                                                                  │                                      
                                                                                  │                                      

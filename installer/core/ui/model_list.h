@@ -67,7 +67,8 @@ struct ListInput {
     std::string machine;  // "16 GB VRAM, 64 GB RAM": the detail pane says what "fits" refers to
     bool boxes = true;    // a [x] column for the models the user switches on; false where nothing is switched
     bool calm = false;    // 1-list calm layout: Quality before Speed and Size, hairline separator after recommended
-    std::string status_col = "Task";  // header for the last column in calm mode ("Task" or "Status")
+    std::string status_col = "Task";    // header for the last column in calm mode ("Task" or "Status")
+    std::string speed_col = "This PC";  // header of the speed column in calm mode ("This Mac" on a Mac)
 };
 
 // What survives between two frames
@@ -93,6 +94,9 @@ struct Input {
 // alone. A model of the offer runs on its class by definition (`offered`): it is never "too large". Unknown memory
 // (ram_gb <= 0) is "experts in RAM".
 Fit fit_for(double size_gb, double ram_gb, double vram_gb, bool one_memory, bool offered);
+
+// How a model sits on the machine in the words of the detail pane ("all in graphics memory")
+const char* fit_words(Fit f);
 
 Rank rank_of(const Item& m, const std::vector<Purpose>& purposes);
 bool for_chosen_purpose(const Item& m, const std::vector<Purpose>& purposes);

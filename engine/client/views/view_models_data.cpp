@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <format>
 
 #include "client/views/format.h"
 #include "client/views/text.h"
@@ -39,8 +40,11 @@ std::string speed_sentence(const ModelCard& c) {
     return fill(tr("card_speed_value"), fdec(c.decode_tok_s), fctx(c.speed_context)) + unusual;
 }
 
-std::string state_word(const ModelRow& r) {
+// The target of a switch says "loading N%" as the Start page does, not "active" or "installed"
+std::string state_word(const UiState& s, const ModelRow& r) {
     if (r.section == ModelRow::Section::Coming) return "";
+    if (!s.switching_to.empty() && r.card->id == s.switching_to)
+        return tr("status_loading") + " " + std::format("{:.0f}%", 100 * s.server.load_fraction());
     if (r.loaded) return "running";
     return r.section == ModelRow::Section::Installed ? "installed" : "download";
 }
@@ -178,11 +182,10 @@ li::Item item_of(const UiState& s, const ModelRow& r, size_t index) {
     m.status = c.coming ? li::Status::Coming : li::Status::Offered;
     m.size_gb = c.size_gb, m.speed = (c.decode_tok_s + c.decode_tok_s_hi) / (c.decode_tok_s_hi > 0 ? 2 : 1);
     m.speed_text = rate_text(c);
-    m.fit = c.coming ? li::Fit::Vram
-                     : li::fit_for(c.size_gb, s.ram_total_gb, s.vram_total_gb, s.offer.fits_by_class, false);
+    m.fit = model_fit(s, c);
     if (m.fit == li::Fit::TooLarge) m.unfit_text = needs_gb_text(c.size_gb, s.offer.fits_by_class);
     fill_quality(m, c, knowledge_filter_active(s));
-    m.added = static_cast<int>(index), m.state = state_word(r);
+    m.added = static_cast<int>(index), m.state = state_word(s, r);
     m.license = c.license.empty() ? "" : c.license + (c.license_checked ? "" : ", " + tr("card_license_unchecked"));
     fill_details(m, c);
     return m;
@@ -190,11 +193,16 @@ li::Item item_of(const UiState& s, const ModelRow& r, size_t index) {
 
 }  // namespace
 
+std::string model_needs_text(const UiState& s, const ModelCard& c) {
+    return needs_gb_text(c.size_gb, s.offer.fits_by_class);
+}
+
 li::ListInput model_list_input(const UiState& s, const std::vector<ModelRow>& rows) {
     li::ListInput in;
     in.boxes = false;
     in.calm = true;
     in.status_col = "Status";
+    if (s.offer.fits_by_class) in.speed_col = "This Mac";
     for (size_t i = 0; i < s.offer.tasks.size(); i++) {
         const Task& t = s.offer.tasks[i];
         in.purposes.push_back({t.id, t.label, "", s.filter.task == 0 || s.filter.task == i + 1});
