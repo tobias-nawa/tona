@@ -92,11 +92,11 @@ void set_port_probe(std::function<PortState(int)> probe) { probe_override() = st
 PortState probe_port(int port) {
     if (probe_override()) return probe_override()(port);
     if (probe_tona_http(port)) return PortState::Ours;
-    // Why: a bind test reports TIME_WAIT leftovers of a stopped server as "another program holds the port". Linux would
-    // need SO_REUSEADDR; on macOS/BSD that flag also lets a specific-address bind succeed next to a wildcard listener,
-    // which would turn a real conflict into Free. A connect to 127.0.0.1 gives the right answer on both: a listener
-    // (wildcard or loopback) accepts, a port with only TIME_WAIT sockets refuses at once. Windows keeps the bind test:
-    // there TIME_WAIT does not block bind, and SO_REUSEADDR would let the probe bind over a live listener.
+    // A bind test calls the closed connections of a server that just stopped (TIME_WAIT) "another program". With
+    // SO_REUSEADDR the bind would pass them, but on macOS and the BSDs that flag also lets a bind to 127.0.0.1 succeed
+    // beside a listener on all addresses, a real conflict. A connect answers the question itself on both: a listener
+    // accepts, a port without one refuses at once. Windows keeps the bind test: SO_REUSEADDR lets a bind succeed over
+    // a live listener there, and the false "busy" has not been seen on it.
 #if defined(_WIN32)
     const SOCKET fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (fd == INVALID_SOCKET) return PortState::Free;  // cannot tell: do not claim a conflict
