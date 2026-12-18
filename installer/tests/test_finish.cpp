@@ -53,6 +53,7 @@ std::unique_ptr<in::Wizard> finished(const fs::path& home, bool release, const s
     in::PathEnv env;
     env.home = home.string(), env.shell = "/bin/zsh", env.path = path_env;
     w->set_path_env(env);
+    w->set_agents({});  // not the agents of the machine the test runs on
     w->stage_finished();
     return w;
 }
@@ -242,12 +243,19 @@ void test_windows_long_path_hint_wraps() {
     in::PathEnv env;
     env.home = home.string(), env.path = "/usr/bin";
     w->set_path_env(env);
-    w->stage_finished();
-    w->press(Event::Character(' '));
-    w->press(Event::Return);
-    const std::string screen = w->screen_text();
-    EXPECT(unwrapped(screen).contains("isnotinyourPATH."));
-    EXPECT(unwrapped(screen).contains("EnvironmentVariables") && !screen.contains("fish_add_path"));
+    // The fullest last page: with no agent (two lines) and with all four (four rows), the hint and the two
+    // addresses under it stay inside the 24 rows
+    for (const std::vector<std::string>& agents :
+         {std::vector<std::string>{}, std::vector<std::string>{"claude", "opencode", "junie", "pi"}}) {
+        w->set_agents(agents);
+        w->stage_finished();
+        w->press(Event::Character(' '));
+        w->press(Event::Return);
+        const std::string screen = w->screen_text();
+        EXPECT(unwrapped(screen).contains("isnotinyourPATH."));
+        EXPECT(unwrapped(screen).contains("EnvironmentVariables") && !screen.contains("fish_add_path"));
+        EXPECT(screen.contains("OpenAI API") && screen.contains("Enter finish"));
+    }
 }
 
 void write_fake_repo(const fs::path& dir, bool with_justfile = true) {
