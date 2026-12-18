@@ -33,6 +33,7 @@ struct Settings {
     // What the user chose on the pages (flow.h). `model` stays the one the server starts with; `models` are all that
     // are downloaded (empty: only `model`).
     std::vector<std::string> models, languages, knowledge_languages;
+    bool languages_known = false;       // the file named the coding languages (TONA_LANGS): none is the answer "None"
     std::string use = "desktop";        // "desktop": the user works on this PC, "server": only for Tona (room.h)
     std::string priority = "balanced";  // "work", "balanced", "tona": who has priority in a shortage (room.h)
     int ctx = 262144;                   // context per agent; with ctx_auto the module's plan (TONA_CTX)

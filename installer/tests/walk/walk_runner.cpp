@@ -67,7 +67,8 @@ Sandbox::~Sandbox() {
     g_sandboxes--;
 }
 
-Rig::Rig(World& w, in::Hardware h, Net n, const std::string& conf) : world_(w), hw_(h), net_(n) {
+Rig::Rig(World& w, in::Hardware h, Net n, const std::string& conf, const std::string& unfinished)
+    : world_(w), hw_(h), net_(n) {
     // Every file the steps write (settings, key, services, links) goes below this folder, the wizard reads it
     tona::test::set_home(dir_.path());
     w.terms_mode = Terms::None;
@@ -79,13 +80,18 @@ Rig::Rig(World& w, in::Hardware h, Net n, const std::string& conf) : world_(w), 
     st.selection = in::default_selection(st.match.budget);
     st.settings = in::apply_selection(st.recommended, st.selection);
     in::Target target = in::release_target(root());
-    if (!conf.empty()) {
-        fs::create_directories(fs::path(target.conf_file).parent_path());
-        std::ofstream(target.conf_file) << conf;
-        st.settings = in::load(target.conf_file, st.recommended);
-        st.had_conf = true;
-        st.selection = in::selection_from_settings(st.settings, st.match.budget);
-        st.settings = in::apply_selection(st.settings, st.selection);
+    if (!conf.empty() || !unfinished.empty()) {
+        // The same start as `tona setup` makes from the files of the target
+        if (!conf.empty()) {
+            fs::create_directories(fs::path(target.conf_file).parent_path());
+            std::ofstream(target.conf_file) << conf;
+        }
+        if (!unfinished.empty()) {
+            fs::create_directories(fs::path(in::unfinished_path(target)).parent_path());
+            std::ofstream(in::unfinished_path(target)) << unfinished;
+        }
+        in::FlowError err;
+        tona::test::check(in::start_from_files(st, target, in::Options{}, true, err), __FILE__, __LINE__, "start");
     }
     wizard_ = std::make_unique<in::Wizard>(std::move(st), in::Options{}, std::move(target));
     in::PathEnv env;

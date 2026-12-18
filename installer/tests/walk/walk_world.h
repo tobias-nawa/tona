@@ -124,7 +124,9 @@ private:
 class Rig {
 public:
     // `conf`: the text of an existing tona.conf the wizard starts from (an install that was there before)
-    Rig(World& world, in::Hardware h, Net net = Net::Ok, const std::string& conf = "");
+    // `unfinished`: the text of the file an interrupted setup left (its choices, in the format of tona.conf)
+    Rig(World& world, in::Hardware h, Net net = Net::Ok, const std::string& conf = "",
+        const std::string& unfinished = "");
     ~Rig();
     Rig(const Rig&) = delete;
     Rig& operator=(const Rig&) = delete;

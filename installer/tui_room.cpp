@@ -128,7 +128,8 @@ std::vector<OptRow> option_rows_order() {
             OptRow::IdleUnload, OptRow::Access,  OptRow::Port, OptRow::ApiKey};
 }
 
-std::string option_help(OptRow row) {
+// `key`: the API key is on (it is always on with Network / LAN)
+std::string option_help(OptRow row, bool key, bool network) {
     switch (row) {
         case OptRow::Agents:
             return "Each agent gets its own context; idle sessions park in RAM or SSD automatically.";
@@ -149,7 +150,9 @@ std::string option_help(OptRow row) {
         case OptRow::ApiKey:
             break;
     }
-    return "Local API key saved in ~/.config/tona/api-key. Required when Network / LAN is enabled.";
+    if (!key) return "No key: every program on this PC can use the API. Network / LAN needs a key.";
+    if (network) return "Required for Network / LAN. The key is saved in ~/.config/tona/api-key.";
+    return "Programs need the key saved in ~/.config/tona/api-key. Network / LAN requires it.";
 }
 
 PortState cached_port_state(int port) {
@@ -214,10 +217,14 @@ Element Wizard::options_body() {
                        ui::plain(radios({"This PC (127.0.0.1)", "Network / LAN (0.0.0.0)"}, s().network ? 1 : 0))));
     l.push_back(
         row_el(OptRow::Port, "Port", editing_ ? ui::plain(edit_ + "_") : port_value_el(s().port, is_at(OptRow::Port))));
-    const std::string key_note = s().network ? "required for LAN" : "saved in ~/.config/tona/api-key";
-    l.push_back(row_el(OptRow::ApiKey, "API key", toggle_val(OptRow::ApiKey, s().api_key || s().network, key_note)));
+    const bool key = s().api_key || s().network;
+    const std::string key_note = !key          ? "none, this PC only"
+                                 : s().network ? "required for LAN"
+                                               : "saved in ~/.config/tona/api-key";
+    l.push_back(row_el(OptRow::ApiKey, "API key", toggle_val(OptRow::ApiKey, key, key_note)));
     l.push_back(ui::blank());
-    l.push_back(ui::dim(option_help(rows[static_cast<size_t>(cursor_)])));
+    for (Element& e : ui::wrap(option_help(rows[static_cast<size_t>(cursor_)], key, s().network), 80))
+        l.push_back(std::move(e));
     l.push_back(ui::dim("Press e for more engine tuning (RAM, VRAM, drafter, effort)."));
     if (!message_.empty()) l.push_back(ui::warn(message_));
     return vbox(l);
