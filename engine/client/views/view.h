@@ -44,6 +44,8 @@ Lines dialog_close(const UiState& s);
 using KeyHints = std::vector<std::pair<std::string, std::string>>;  // key, text (already translated)
 std::string hint_row(const KeyHints& hints);
 std::string section_row(const std::string& title);
+// "Log (<where it is read from>)"
+std::string log_title(const UiState& s);
 // True on classic Windows conhost.exe / PowerShell Blue (#012456), where blue selection bars blend into the background,
 // or when NO_COLOR is set. The parameterized overload is pure for deterministic cross-platform tests.
 bool use_inverted_selection(bool is_windows, const char* wt_session, const char* term_program,

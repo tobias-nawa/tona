@@ -7,6 +7,7 @@
 
 #include "base/io/httplib_include.h"
 #include "client/control.h"
+#include "client/server_log.h"
 #include "client/views/text.h"
 #include "core/catalog.h"
 #include "core/hw.h"
@@ -30,6 +31,17 @@ std::string unit_state() {
     if (!install::which("systemctl")) return {};
     const install::RunResult r = install::run("systemctl --user is-active tona-server 2>/dev/null");
     return install::trim(r.out);
+}
+
+// The error the last start ended with. The background server writes its log to a file; under a systemd unit the
+// journal holds it (the same split as the log view). The match takes the lines of the server alone: after a failed
+// start the service manager adds its own lines about the unit, and `-u` would end with those.
+std::string last_start_error(const Env& env) {
+    if (env.background()) return last_error_of_file(env.server_log());
+    if (!install::which("journalctl")) return {};
+    const install::RunResult r =
+        install::run("journalctl --user _SYSTEMD_USER_UNIT=tona-server.service -n 5 -o cat --no-pager 2>/dev/null");
+    return last_error_line(log_lines(r.out, 1));
 }
 
 }  // namespace
@@ -69,6 +81,8 @@ Facts gather_facts(const Env& env, const install::Settings& s) {
     f.profile_exists = fs::exists(f.profile_path);
     f.port = s.port, f.port_state = probe_port(s.port);
     f.unit_state = unit_state();
+    // A server that answers has started: an old error line at the end of a quiet log is not its state
+    if (f.port_state != PortState::Ours) f.last_error = last_start_error(env);
     apply_hw_facts(h, f);
     f.ram_limit_gb = s.ram_gb, f.vram_limit_gb = s.vram_gb;
     f.key_path = resolve_local_api_key_file(env);
@@ -116,6 +130,8 @@ std::vector<Check> state_checks(const Facts& f) {
     const char* unit_fallback = f.background ? "background process" : f.windows ? "no service manager" : "no systemd";
     out.push_back(check("unit", f.unit_state != "failed", f.unit_state.empty() ? unit_fallback : f.unit_state,
                         "systemctl --user reset-failed tona-server; journalctl --user -u tona-server -n 30"));
+    out.push_back(check("last_start", f.last_error.empty(), f.last_error.empty() ? "no error in the log" : f.last_error,
+                        "read the log (key l in tona), then tona start"));
     const bool ram_ok = f.ram_limit_gb <= 0 || f.ram_total_gb <= 0 || f.ram_limit_gb <= f.ram_total_gb - 4;
     out.push_back(check("ram", ram_ok, std::format("limit {:g} of {:.0f} GB", f.ram_limit_gb, f.ram_total_gb),
                         std::format("leave 4 GB for the system: tona config set ram_gb {:.0f}", f.ram_total_gb - 4)));

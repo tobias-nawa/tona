@@ -44,7 +44,7 @@ void test_confirmation_keys() {
     EXPECT(has(rig.key('c'), "Press c again to turn update checks on"));
     EXPECT(!rig.updater->view().checks_on);
     // Another key in between disarms the first
-    EXPECT(has(rig.key('r'), "Press r again"));
+    EXPECT(has(rig.key('r'), "Press R again"));
     EXPECT(has(rig.key('c'), "Press c again"));
     EXPECT(rig.key('c').empty());
     EXPECT(rig.updater->view().checks_on);
@@ -52,12 +52,12 @@ void test_confirmation_keys() {
     EXPECT(has(rig.key('c'), "turn update checks off"));
     EXPECT(rig.key('c').empty());
     EXPECT(!rig.updater->view().checks_on);
-    EXPECT(has(rig.key('r'), "Press r again"));
+    EXPECT(has(rig.key('r'), "Press R again"));
 }
 
 void test_rollback_key_acts_after_confirmation() {
     Rig rig("top-rollback", true);
-    EXPECT(has(rig.key('r'), "Press r again"));
+    EXPECT(has(rig.key('r'), "Press R again"));
     EXPECT(rig.key('r').empty());  // second press starts the roll back; there is no previous version to go to
     for (int i = 0; i < 300 && rig.updater->view().phase != UpdateView::Phase::Idle; i++)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));

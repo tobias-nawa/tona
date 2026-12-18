@@ -23,6 +23,7 @@
 
 #include "client/commands/doctor.h"
 #include "client/history.h"
+#include "client/server_log.h"
 #include "client/views/format.h"
 #include "client/views/screen.h"
 #include "client/views/term.h"
@@ -274,6 +275,7 @@ void Center::tick() {
     refresh_update();
     refresh_loaded();
     ui_.show_log = show_log_;
+    ui_.log_source = log_source(env_);
 }
 
 void Center::draw() {
@@ -450,6 +452,7 @@ int Center::run() {
     top::PollerConfig cfg{opts_.url, opts_.autostart, local_, &quit_, &show_log_, [this] { start_pending_ = true; }};
     // Send the local API key to loopback targets or when TONA_API_KEY_FILE was set explicitly for a remote URL.
     cfg.api_key = load_api_key_for_url(env_, opts_.url);
+    if (env_.background()) cfg.log_file = env_.server_log();
     std::thread poller([&] { top::poll_status(sh_, cfg); });
     slow_ = std::thread([this] { refresh_slow(); });
     top::term_setup();

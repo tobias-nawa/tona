@@ -8,8 +8,8 @@
    │ If it keeps running, agents can keep using Tona.                       │                                           
    │ It then holds memory: now 15 GB graphics and 35 GB main memory.        │                                           
    │                                                                        │                                           
-   │ ▸ Stop the server too, memory is freed                s                │                                           
-   │   Close the center only, the server keeps running     Enter            │                                           
+   │ ▸ Stop the server too, memory is freed                Enter            │                                           
+   │   Close the center only, the server keeps running     q                │                                           
    │   Cancel                                              Esc              │                                           
    │                                                                        │                                           
    │ [ ] Remember my choice and do not ask again  (Space)                   │                                           

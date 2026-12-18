@@ -90,6 +90,8 @@ public:
 
     // For the tests: the machine's PATH and profiles, the state after the steps, a key, the screen as text
     void set_path_env(PathEnv e) { path_env_ = std::move(e); }
+    // The coding agents the last page lists as installed; without it the page looks them up on PATH
+    void set_agents(std::vector<std::string> a) { agents_ = std::move(a); }
     void stage_finished();
     void stage_failed(const std::string& message);  // the last step failed and said `message`
     bool press(const ftxui::Event& e) { return on_event(e); }
@@ -318,6 +320,7 @@ private:
     ftxui::ScreenInteractive screen_ = ftxui::ScreenInteractive::Fullscreen();
     RateMeter meters_[2];  // one per phase: the download rate survives a hash pass in between
     PathEnv path_env_ = current_path_env();
+    std::optional<std::vector<std::string>> agents_;
     Target target_;
     Options opts_;
     Start st_;

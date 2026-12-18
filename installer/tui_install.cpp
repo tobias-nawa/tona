@@ -26,6 +26,7 @@ namespace {
 // Columns of "What next": the command, then what it does
 constexpr int kCommandWidth = 24;
 constexpr const char* kAgentsTitle = "Code with an agent against Tona";
+constexpr std::string_view kNotInstalled = "Not installed: ";
 
 // The agents `tona <agent>` starts (engine/client/agents/agent.cpp): program name and product name
 struct AgentName {
@@ -59,15 +60,19 @@ std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hi
     row("tona status", "see the state, also over SSH");
     row("tona api", "OpenAI & Anthropic endpoints + API key");
     out.emplace_back(kAgentsTitle);
-    bool any = false;
+    // One row per agent that is there; the others share one line, so the page fits 24 rows with a path hint under it
+    std::string missing;
     for (const AgentName& a : kAgents) {
-        const bool have = std::find(installed.begin(), installed.end(), a.program) != installed.end();
-        any = any || have;
-        row(std::string("tona ") + a.program + " ~/project", std::string(a.product) + (have ? "" : " (not installed)"));
+        if (std::find(installed.begin(), installed.end(), a.program) != installed.end())
+            row(std::string("tona ") + a.program + " ~/project", a.product);
+        else
+            missing += (missing.empty() ? "" : ", ") + std::string(a.product);
     }
-    if (!any) {
-        out.emplace_back("No coding agent found. Install one first:");
+    if (installed.empty()) {
+        out.emplace_back("No coding agent found (" + missing + "). Install one first:");
         out.emplace_back(ui::docs_link("docs/use/client.md#coding-agents"));
+    } else if (!missing.empty()) {
+        out.emplace_back(std::string(kNotInstalled) + missing);
     }
     if (!path_hint.empty()) out.emplace_back();
     out.insert(out.end(), path_hint.begin(), path_hint.end());
@@ -265,7 +270,7 @@ Element api_key_ready_row(bool reveal) {
 }
 
 void append_what_next_line(Elements& l, const std::string& line) {
-    if (line == kAgentsTitle || line.contains("(not installed)") || line.starts_with("No coding agent"))
+    if (line == kAgentsTitle || line.starts_with(kNotInstalled) || line.starts_with("No coding agent"))
         l.push_back(ui::dim(line));
     else if (line.starts_with("✓"))
         l.push_back(hbox({ui::good("✓"), ui::plain(line.substr(3))}));
@@ -325,7 +330,7 @@ Elements Wizard::finish_rows() {
                         : std::filesystem::path(target_.repo) / "work" / "build" / "app" / app_name;
     std::error_code ec;
     const bool app_found = !target_.dir().empty() && std::filesystem::is_regular_file(app_path, ec);
-    for (const std::string& line : what_next_lines(hint, installed_agents(), app_found, server_up))
+    for (const std::string& line : what_next_lines(hint, agents_ ? *agents_ : installed_agents(), app_found, server_up))
         append_what_next_line(l, line);
     l.push_back(ui::dim(std::format("OpenAI API  {}/v1   Anthropic  {}", base_url, base_url)));
     if (s().api_key || s().network) l.push_back(api_key_ready_row(show_api_key_));
