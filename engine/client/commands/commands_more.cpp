@@ -196,7 +196,9 @@ int run_api(std::vector<std::string> args, const Env& env, Services& /*svc*/, Io
     const bool show_key = take_flag(args, "--show-key");
     if (!args.empty()) return *io.err << usage_text(), kExitUsage;
     const install::Settings s = load_settings(env);
-    const std::string base = env.url();
+    // The server of before a saved port change keeps its port until the restart: its address is the one that answers
+    const Env running = following_running_server(env);
+    const std::string base = running.url();
     const std::string openai = base + "/v1";
     const std::string model = s.model.empty() ? "default" : s.model;
     const std::string key_file = resolve_local_api_key_file(env);
@@ -211,8 +213,9 @@ int run_api(std::vector<std::string> args, const Env& env, Services& /*svc*/, Io
         return kExitOk;
     }
     *io.out << "OpenAI endpoint:    " << openai << "\n"
-            << "Anthropic endpoint: " << base << "\n"
-            << "Model:              " << model << "\n"
+            << "Anthropic endpoint: " << base << "\n";
+    if (running.port != env.port) *io.out << fill(tr("cmd_port_saved"), std::to_string(env.port)) << "\n";
+    *io.out << "Model:              " << model << "\n"
             << "API key file:       " << (api_key_enabled ? key_file : "off") << "\n"
             << "API key:            " << format_api_key_line(api_key_enabled, raw_key, show_key) << "\n"
             << "\n"

@@ -129,6 +129,19 @@ void Center::do_start(bool free_port) {
     });
 }
 
+// This centre watches one address: when the server runs on another port, it starts again there (as after "Start on
+// a free port"), so the poller, the checks and the agents all follow it. UI thread only.
+void Center::follow_port(const UiState& ui, int port) {
+    if (!local_ || port == port_.load()) return;
+    port_.store(port);
+    const char* tab = ui.tab == Tab::Models     ? "models"
+                      : ui.tab == Tab::Agents   ? "agents"
+                      : ui.tab == Tab::Settings ? "settings"
+                                                : "start";
+    exec_.argv = {install::self_exe(), "--url", current_env().url(), "--tab", tab};
+    request_quit();
+}
+
 // The restart applies the saved settings. A saved port change moves the server: this centre then starts again on the
 // new port (as after "Start on a free port"), so the poller, the checks and the agents all follow it.
 void Center::do_restart() {
@@ -141,14 +154,7 @@ void Center::do_restart() {
             post([this, saved_port](UiState& ui) {
                 if (ui.settings.saved == SettingsForm::Saved::Saved && !ui.settings.dirty)
                     ui.settings.saved = SettingsForm::Saved::Applied;
-                if (!local_ || saved_port == port_.load()) return;
-                port_.store(saved_port);
-                const char* tab = ui.tab == Tab::Models     ? "models"
-                                  : ui.tab == Tab::Agents   ? "agents"
-                                  : ui.tab == Tab::Settings ? "settings"
-                                                            : "start";
-                exec_.argv = {install::self_exe(), "--url", current_env().url(), "--tab", tab};
-                request_quit();
+                follow_port(ui, saved_port);
             });
             return std::string();
         },

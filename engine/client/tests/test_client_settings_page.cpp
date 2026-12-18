@@ -40,6 +40,8 @@ struct CenterProbe {
     static const std::vector<std::string>& argv(const Center& c) { return c.exec_.argv; }
     static bool quit(const Center& c) { return c.quit_; }
     static Env env(const Center& c) { return c.current_env(); }
+    static void set_server_down(Center& c) { c.server_down_ = 1; }
+    static void refresh_slow(Center& c) { c.refresh_slow(), c.drain_posted(); }
 };
 
 }  // namespace tona::client
@@ -199,6 +201,23 @@ void test_center_follows_a_saved_port_after_the_restart() {
            argv[3] == "--tab" && argv[4] == "settings");
 }
 
+// The port changed on the command line and `tona restart` moved the server: the open centre finds it there
+void test_center_follows_a_server_moved_from_the_command_line() {
+    TempDir dir("settings-cli-moved");
+    const Env env = checkout_on(dir, kOldPort);
+    Config cfg = load_config(env);
+    EXPECT(set_value(cfg, "port", std::to_string(kNewPort)).empty() && save_config(env, cfg).empty());
+    Center c(env, local_opts(), std::make_unique<FakeControl>());
+    CenterProbe::ui(c).tab = Tab::Models;
+    in::set_port_probe([](int q) { return q == kNewPort ? in::PortState::Ours : in::PortState::Free; });
+    CenterProbe::set_server_down(c);
+    CenterProbe::refresh_slow(c);
+    in::set_port_probe({});
+    const std::vector<std::string>& argv = CenterProbe::argv(c);
+    EXPECT(CenterProbe::quit(c) && CenterProbe::env(c).port == kNewPort);
+    EXPECT(argv.size() == 5 && argv[2] == "http://127.0.0.1:" + std::to_string(kNewPort) && argv[4] == "models");
+}
+
 // The server of before the change answers on the old port; the saved port is free
 struct OldServer {
     httplib::Server svr;
@@ -238,6 +257,11 @@ void test_port_change_while_the_server_runs() {
     out.str("");
     EXPECT(run_command({"status"}, next, svc2, io) == kExitOk);
     EXPECT(has(out.str(), "running") && has(out.str(), ":" + std::to_string(old.port)) &&
+           has(out.str(), "Saved port " + std::to_string(old.port + 1)));
+    // tona api: the endpoints of the server that answers, and the saved port named
+    out.str("");
+    EXPECT(run_command({"api"}, next, svc2, io) == kExitOk);
+    EXPECT(has(out.str(), "http://127.0.0.1:" + std::to_string(old.port) + "/v1") &&
            has(out.str(), "Saved port " + std::to_string(old.port + 1)));
     // doctor: the port line warns and names the restart (the pure checks, the machine is not probed)
     Facts f;
@@ -282,6 +306,7 @@ int main(int argc, char** argv) {
         test_status_line_only_after_a_save();
         test_center_saved_and_applied_states();
         test_center_follows_a_saved_port_after_the_restart();
+        test_center_follows_a_server_moved_from_the_command_line();
         test_port_change_while_the_server_runs();
         test_stale_port_note_is_dropped();
     });
