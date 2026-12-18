@@ -18,6 +18,7 @@
 #include <thread>
 
 #include "base/io/httplib_include.h"
+#include "client/commands/help.h"
 #include "client/tests/client_testkit.h"
 #include "core/catalog.h"
 #include "core/hw.h"
@@ -224,6 +225,35 @@ void test_usage_and_unknown_commands() {
     for (const char* gone : {"install-service", "start-server", "--foreground"}) EXPECT(!has(help.out, gone));
 }
 
+// Every word of the table answers --help and -h through the program itself: exit 0, its usage, nothing started
+void test_every_subcommand_answers_help() {
+    Rig rig("main-help");
+    for (const std::string& word : tona::client::command_names())
+        for (const char* flag : {"--help", "-h"}) {
+            const Result r = rig.run(word + " " + flag);
+            EXPECT(r.code == 0 && !r.out.empty() && r.err.empty());
+            if (word != "setup") EXPECT(r.out == tona::client::command_usage(word));
+        }
+    EXPECT(rig.calls().empty());
+    const Result bad = rig.run("status --bogus");
+    EXPECT(bad.code == 2 && has(bad.err, "tona status: unexpected argument '--bogus'") &&
+           has(bad.err, "usage: tona status"));
+}
+
+// A path that is no folder stops before the server or the agent starts
+void test_a_path_that_is_no_folder_is_an_error() {
+    Rig rig("main-badpath");
+    const std::string missing = (rig.dir.path() / "nowhere").string();
+    const Result gone = rig.run("claude " + missing);
+    EXPECT(gone.code == 2 && has(gone.err, "tona claude: no such folder: " + missing) &&
+           has(gone.err, "usage: tona claude"));
+    const fs::path file = rig.dir.path() / "notes.txt";
+    std::ofstream(file) << "x";
+    const Result is_file = rig.run("claude " + file.string());
+    EXPECT(is_file.code == 2 && has(is_file.err, file.string() + " is a file, give the project folder"));
+    EXPECT(rig.calls().empty() && gone.out.empty());
+}
+
 void test_without_a_terminal_the_centre_prints_the_status() {
     Rig rig("main-status");
     for (const char* args : {"", "top --tab models", "--url http://127.0.0.1:8677 --tab start --start", "status"}) {
@@ -240,11 +270,12 @@ void test_without_a_terminal_the_centre_prints_the_status() {
 void test_an_agent_and_the_service_commands() {
     Rig rig("main-agent");
     StubServer stub;
-    fs::create_directories(rig.dir.path() / "my project");
-    const Result run = rig.run("claude '" + (rig.dir.path() / "my project").string() + "' -p hi");
+    // The test splits its command line at spaces, so the folder has none
+    fs::create_directories(rig.dir.path() / "myproject");
+    const Result run = rig.run("claude " + (rig.dir.path() / "myproject").string() + " -p hi");
     EXPECT(run.code == 0);
     EXPECT(has(rig.calls(), "claude --permission-mode acceptEdits"));
-    EXPECT(has(rig.calls(), (rig.dir.path() / "my project").string()));  // the folder it ran in
+    EXPECT(has(rig.calls(), (rig.dir.path() / "myproject").string()));  // the folder it ran in
     EXPECT(fs::exists(rig.dir.path() / "state/tona/agent-hint.md"));  // the release keeps its state in the user's home
 
 #ifdef __APPLE__
@@ -451,6 +482,8 @@ int main(int argc, char** argv) {
     return run("tona_main", [] {
         test_usage_and_unknown_commands();
         test_app_command();
+        test_every_subcommand_answers_help();
+        test_a_path_that_is_no_folder_is_an_error();
         test_without_a_terminal_the_centre_prints_the_status();
         test_custom_install_dir_without_env();
 #ifndef _WIN32

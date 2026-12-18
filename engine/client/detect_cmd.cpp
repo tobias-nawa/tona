@@ -12,6 +12,7 @@
 #include <memory>
 #include <set>
 
+#include "client/commands/help.h"
 #include "gguf/gguf.h"
 #include "gguf/tokenizer.h"
 #include "nlohmann/json.hpp"
@@ -208,10 +209,7 @@ bool read_detect_stream(std::istream& in, size_t max_bytes, std::string& out, st
 int run_detect(const Env& env, const std::vector<std::string>& args, Io& io) {
     Options o;
     std::string err;
-    if (!parse(args, o, err))
-        return *io.err << "tona detect: " << err
-                       << "\nusage: tona detect [--model FILE.gguf] [--first N] [--json] <file|->...\n",
-               kExitUsage;
+    if (!parse(args, o, err)) return usage_error(*io.err, "detect", err);
     std::string warn;
     const std::vector<Vocab> vocabs = load_vocabs(o.models.empty() ? installed_models(env.models_dir) : o.models, warn);
     if (vocabs.empty())

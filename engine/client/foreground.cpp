@@ -96,7 +96,7 @@ bool has_installed_audio_model(const std::string& models_dir) {
 // The refusal of the use policy of the model the settings name, empty when it may start
 std::string policy_error(const std::string& model, const std::string& models_dir) {
     const install::CatalogEntry* e = model.empty() ? nullptr : install::find_entry(model);
-    return e ? install::policy_start_gate(*e, install::use_policy_of(*e), models_dir) : std::string();
+    return e ? install::start_gate(*e, install::use_policy_of(*e), models_dir) : std::string();
 }
 
 }  // namespace

@@ -19,6 +19,7 @@ int run_completions(const std::vector<std::string>& args, Io& io);
 int run_transcribe(const std::vector<std::string>& args, const Env& env, Io& io);
 int run_ocr(const std::vector<std::string>& args, const Env& env, Io& io);
 int run_cache(std::vector<std::string> args, Io& io);
+int run_log(const std::vector<std::string>& args, const Env& env, Io& io);
 
 // Model id from what the user typed: the id itself or the display name, any case ("" if no model matches)
 std::string resolve_model(const Offer& offer, const std::string& typed);

@@ -7,6 +7,7 @@
 
 #include "client/commands/commands.h"
 #include "client/commands/commands_internal.h"
+#include "client/commands/help.h"
 #include "client/views/format.h"
 #include "client/views/text.h"
 #include "client/views/ui.h"
@@ -85,7 +86,7 @@ std::string resolve_model(const Offer& offer, const std::string& typed) {
 
 int run_use(std::vector<std::string> args, const Env& env, Services& svc, Io& io) {
     const bool yes = take_flag(args, "--yes"), no_restart = take_flag(args, "--no-restart");
-    if (args.size() != 1) return *io.err << usage_text(), kExitUsage;
+    if (args.size() != 1) return usage_error(*io.err, "use", "expected one model");
     const std::string id = resolve_model(svc.offer(), args[0]);
     if (id.empty()) return *io.err << fill(tr("use_unknown"), args[0]) << "\n", kExitUsage;
     if (install::is_audio_model(id)) {
@@ -122,7 +123,7 @@ void note_running_port(const Env& env, int new_port, Io& io) {
 
 int set_config(std::vector<std::string> args, const Env& env, Services& svc, Io& io) {
     const bool yes = take_flag(args, "--yes"), no_restart = take_flag(args, "--no-restart");
-    if (args.size() != 3) return *io.err << usage_text(), kExitUsage;
+    if (args.size() != 3) return usage_error(*io.err, "config", "expected: set <key> <value>");
     Config c = load_config(env);
     if (svc.resolve) c.resolve = svc.resolve;
     if (const std::string err = set_value(c, args[1], args[2]); !err.empty())
@@ -154,12 +155,13 @@ int run_config(std::vector<std::string> args, const Env& env, Services& svc, Io&
         if (!find_setting(args[1])) return *io.err << "tona config: unknown key '" << args[1] << "'\n", kExitUsage;
         return *io.out << get_value(c, args[1]) << "\n", kExitOk;
     }
-    return *io.err << usage_text(), kExitUsage;
+    return usage_error(*io.err, "config",
+                       args.empty() ? "expected list, get or set" : "unknown form '" + args[0] + "'");
 }
 
 int run_doctor(std::vector<std::string> args, const Env& env, Services& svc, Io& io) {
     const bool as_json = take_flag(args, "--json");
-    if (!args.empty()) return *io.err << usage_text(), kExitUsage;
+    if (!args.empty()) return usage_error(*io.err, "doctor", "unexpected argument '" + args[0] + "'");
     const std::vector<Check> checks = svc.doctor(load_settings(env));
     json out = json::array();
     bool warn = false;
@@ -194,7 +196,7 @@ std::string format_api_key_line(bool enabled, const std::string& raw_key, bool s
 int run_api(std::vector<std::string> args, const Env& env, Services& /*svc*/, Io& io) {
     const bool as_json = take_flag(args, "--json");
     const bool show_key = take_flag(args, "--show-key");
-    if (!args.empty()) return *io.err << usage_text(), kExitUsage;
+    if (!args.empty()) return usage_error(*io.err, "api", "unexpected argument '" + args[0] + "'");
     const install::Settings s = load_settings(env);
     // The server of before a saved port change keeps its port until the restart: its address is the one that answers
     const Env running = following_running_server(env);

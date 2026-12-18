@@ -43,6 +43,9 @@ int run_service_command(const Env& env, const std::string& action, std::ostream&
 // The command line of `tona start|stop|restart [args]`: `--help` or `-h` prints the usage on `out` and returns 0, any
 // other argument prints an error and the usage on `err` and returns 2; in both cases nothing is started or stopped.
 // Without arguments it runs the action (run_service_command).
+// The usage of start, stop and restart: what the command accepts, with its one line of what it does
+std::string service_usage(const std::string& action);
+
 int run_service_args(const Env& env, const std::string& action, const std::vector<std::string>& args, std::ostream& out,
                      std::ostream& err);
 

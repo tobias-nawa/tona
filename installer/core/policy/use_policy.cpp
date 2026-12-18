@@ -262,6 +262,18 @@ std::string policy_start_gate(const CatalogEntry& e, const UsePolicy& p, const s
     return e.id + ": the use policy (" + p.url + ") is not accepted in its current form. Run: tona accept " + e.id;
 }
 
+std::string start_gate(const CatalogEntry& e, const UsePolicy& p, const std::string& models_dir) {
+    if (p.url.empty()) return "";
+    const fs::path dir = model_dir(models_dir, e);
+    std::error_code ec;
+    for (const ModelFile& f : e.files) {
+        if (fs::is_regular_file(dir / f.name(), ec)) continue;
+        return (e.title.empty() ? e.id : e.title) + ": the model files are missing (" + dir.string() +
+               "). Run tona setup, or choose another model with tona use <id>.";
+    }
+    return policy_start_gate(e, p, models_dir);
+}
+
 std::vector<std::string> policy_notice(const UsePolicy& p, const std::vector<std::string>& limitations) {
     std::vector<std::string> lines = {
         p.name + ": " + p.url,

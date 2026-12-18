@@ -7,6 +7,7 @@
 
 #include "client/commands/commands.h"
 #include "client/commands/commands_internal.h"
+#include "client/commands/help.h"
 
 namespace tona::client {
 
@@ -20,7 +21,7 @@ _tona_completions() {
     prev="${COMP_WORDS[COMP_CWORD-1]}"
     cmd="${COMP_WORDS[1]}"
 
-    local commands="top app setup start stop restart status api models licence accept use config doctor detect transcribe ocr cache backup claude opencode junie pi update autostart uninstall completions help"
+    local commands="top app setup start stop restart status api models licence accept use config doctor log detect transcribe ocr cache backup claude opencode junie pi update autostart uninstall completions help"
 
     if [[ ${COMP_CWORD} -eq 1 ]]; then
         COMPREPLY=( $(compgen -W "${commands} --help --version" -- "${cur}") )
@@ -39,6 +40,9 @@ _tona_completions() {
             ;;
         status|doctor)
             COMPREPLY=( $(compgen -W "--json" -- "${cur}") )
+            ;;
+        log)
+            COMPREPLY=( $(compgen -W "-n" -- "${cur}") )
             ;;
         api)
             COMPREPLY=( $(compgen -W "--show-key --json" -- "${cur}") )
@@ -106,6 +110,7 @@ _tona() {
         'use:switch the active model'
         'config:read or update settings'
         'doctor:check GPU drivers, permissions and setup'
+        'log:print the last lines of the server log'
         'detect:check whether text carries the Tona mark'
         'transcribe:transcribe audio to text locally'
         'ocr:run local OCR on an image or PDF'
@@ -132,6 +137,7 @@ _tona() {
         app) _arguments '--browser[open in the web browser]' '--no-open[do not open a window or browser]' '--server-only[headless server with QR code]' '--lan[listen on LAN for phone access]' '--host[bind IP address]:ip:' '--tls-cert[TLS certificate PEM]:file:_files' '--tls-key[TLS key PEM]:file:_files' '--public-url[reverse-proxy URL]:url:' '--qr[print Unicode QR code]' '1:action:(url)' ;;
         setup) _arguments '--yes[accept defaults]' '--models[model ids]:models:' '--print[print plan]' '--json[JSON output]' '--dry-run[no changes]' '--help[show help]' ;;
         status|doctor) _arguments '--json[JSON output]' ;;
+        log) _arguments '-n[number of lines]:lines:' ;;
         api) _arguments '--show-key[reveal API key]' '--json[JSON output]' ;;
         models) _arguments '1:subcommand:(get)' '--task[filter by task]:task:' '--yes[skip confirmation]' '--json[JSON output]' ;;
         use) _arguments '--yes[skip confirmation]' '--no-restart[do not restart server]' ;;
@@ -170,6 +176,8 @@ complete -c tona -n "__fish_use_subcommand" -a accept -d 'Review and accept a mo
 complete -c tona -n "__fish_use_subcommand" -a use -d 'Switch the active model'
 complete -c tona -n "__fish_use_subcommand" -a config -d 'Read or update settings'
 complete -c tona -n "__fish_use_subcommand" -a doctor -d 'Check GPU drivers, permissions and setup'
+complete -c tona -n "__fish_use_subcommand" -a log -d 'Print the last lines of the server log'
+complete -c tona -n "__fish_seen_subcommand_from log" -s n -d 'Number of lines'
 complete -c tona -n "__fish_use_subcommand" -a detect -d 'Check whether text carries the Tona mark'
 complete -c tona -n "__fish_use_subcommand" -a transcribe -d 'Transcribe audio to text locally'
 complete -c tona -n "__fish_use_subcommand" -a ocr -d 'Run local OCR on an image or PDF'
@@ -225,7 +233,7 @@ Register-ArgumentCompleter -Native -CommandName tona -ScriptBlock {
     $elements = $commandAst.CommandElements
     $commands = @(
         'top', 'app', 'setup', 'start', 'stop', 'restart', 'status', 'api',
-        'models', 'licence', 'accept', 'use', 'config', 'doctor', 'detect', 'transcribe', 'ocr', 'cache', 'backup',
+        'models', 'licence', 'accept', 'use', 'config', 'doctor', 'log', 'detect', 'transcribe', 'ocr', 'cache', 'backup',
         'claude', 'opencode', 'junie', 'pi', 'update', 'autostart',
         'uninstall', 'completions', 'help', '--version', '--help'
     )
@@ -239,6 +247,7 @@ Register-ArgumentCompleter -Native -CommandName tona -ScriptBlock {
             'setup'       { @('--yes', '--models', '--print', '--json', '--dry-run', '--help') }
             'status'      { @('--json') }
             'doctor'      { @('--json') }
+            'log'         { @('-n') }
             'api'         { @('--show-key', '--json') }
             'models'      { @('get', '--task', '--yes', '--json') }
             'use'         { @('--yes', '--no-restart') }
@@ -273,13 +282,12 @@ const char* script_for(const std::string& shell) {
 
 int run_completions(const std::vector<std::string>& args, Io& io) {
     if (args.size() != 1) {
-        *io.err << "usage: tona completions bash|zsh|fish|powershell\n";
-        return kExitUsage;
+        return usage_error(*io.err, "completions", "expected one shell");
     }
     const char* script = script_for(args[0]);
     if (!script) {
-        *io.err << "tona completions: unknown shell '" << args[0] << "' (expected: bash, zsh, fish, powershell)\n";
-        return kExitUsage;
+        return usage_error(*io.err, "completions",
+                           "unknown shell '" + args[0] + "' (expected: bash, zsh, fish, powershell)");
     }
     *io.out << script;
     return kExitOk;

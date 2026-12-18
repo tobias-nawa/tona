@@ -196,6 +196,10 @@ void test_policy_stops_start_and_switch() {
     tona::install::Settings settings = load_settings(env);
     settings.model = id;
     EXPECT(save_settings(env, settings).empty());
+    const tona::install::CatalogEntry* entry = tona::install::find_entry(id);  // the gate wants the files there
+    const std::filesystem::path mdir = tona::install::model_dir(env.models_dir, *entry);
+    std::filesystem::create_directories(mdir);
+    for (const tona::install::ModelFile& f : entry->files) std::ofstream(mdir / f.name()) << "x";
     const std::string started = system_control(env)->start();
     EXPECT(has(started, "tona accept " + id));
     EXPECT(has(prepare_switch(env, {info(id, "model.gguf", true)}, id), "tona accept " + id));

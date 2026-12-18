@@ -8,6 +8,7 @@
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
 #include "client/commands/commands_internal.h"
+#include "client/commands/help.h"
 #include "client/commands/licence_app.h"
 #include "client/commands/update_notice.h"
 #include "client/detect_cmd.h"
@@ -48,8 +49,8 @@ ServerView fetch_server_view(const std::string& url, const std::string& api_key)
 
 bool is_command(const std::string& word) {
     static constexpr const char* kWords[] = {
-        "status", "api",        "models", "licence", "license",     "accept", "use",    "config", "doctor",
-        "detect", "transcribe", "ocr",    "cache",   "completions", "help",   "--help", "-h",
+        "status", "api",        "models", "licence", "license",     "accept", "use",  "config", "doctor",
+        "detect", "transcribe", "ocr",    "cache",   "completions", "log",    "help", "--help", "-h",
     };
     return std::any_of(std::begin(kWords), std::end(kWords), [&](const char* w) { return word == w; });
 }
@@ -88,6 +89,7 @@ std::string usage_text() {
            "  tona config get|set <key> [value] [--yes] [--no-restart] | tona config list\n"
            "                               setting agents or context restarts the server like use\n"
            "  tona doctor [--json]         checks with the fix for each line; exit 5 when one is not ok\n"
+           "  tona log [-n LINES]          the last lines of the server log (default 40)\n"
            "  tona detect [--model FILE] [--first N] [--json] <file|->...\n"
            "                               does a text carry the Tona mark? score, tokens, false-positive rate, "
            "verdict\n"
@@ -109,6 +111,8 @@ std::string usage_text() {
            "  tona completions bash|zsh|fish|powershell\n"
            "                               print shell tab-completion script to stdout\n"
            "  tona --version               version, platform, backend\n"
+           "\n"
+           "tona <command> --help prints the options of one command\n"
            "\n"
            "exit codes: 0 ok, 1 failed, 2 usage, 3 server down (status), 4 a question and no terminal to ask on (use, "
            "update, uninstall), 5 doctor warnings\n";
@@ -173,7 +177,7 @@ std::string memory_line(const Memory& m) {
 
 int cmd_status(std::vector<std::string> args, const Env& env, Services& svc, Io& io) {
     const bool as_json = has_flag(args, "--json");
-    if (!args.empty()) return *io.err << usage_text(), kExitUsage;
+    if (!args.empty()) return usage_error(*io.err, "status", "unexpected argument '" + args[0] + "'");
     const ServerView v = svc.status();
     const Env shown = following_running_server(env);  // the server of before a saved port change keeps its port
     const std::string id = model_id_of_file(svc.catalog(), v.model_file);
@@ -240,7 +244,7 @@ int cmd_models(std::vector<std::string> args, const Env& env, Services& svc, Io&
     if (!args.empty() && args[0] == "get") return run_models_get({args.begin() + 1, args.end()}, env, svc, io);
     const bool as_json = has_flag(args, "--json");
     const std::string task = take_option(args, "--task");
-    if (!args.empty()) return *io.err << usage_text(), kExitUsage;
+    if (!args.empty()) return usage_error(*io.err, "models", "unexpected argument '" + args[0] + "'");
     UiState s;
     s.offer = svc.offer(), s.catalog = svc.catalog();
     s.filter.fits_only = false;  // the list shows everything; the screen filters by fit
@@ -265,7 +269,7 @@ std::string model_id_arg(const Offer& offer, const std::string& arg) {
 int cmd_licence(const std::vector<std::string>& args, const Env& env, Services& svc, Io& io) {
     if (args.empty() || (args.size() == 1 && (args[0] == "--app" || args[0] == "tona")))
         return *io.out << app_licence_text(env), kExitOk;
-    if (args.size() != 1) return *io.err << usage_text(), kExitUsage;
+    if (args.size() != 1) return usage_error(*io.err, "licence", "expected one model");
     const install::CatalogEntry* e = install::find_entry(model_id_arg(svc.offer(), args[0]));
     if (!e) return *io.err << "tona: unknown model '" << args[0] << "' (tona models lists them)\n", kExitUsage;
     *io.out << top::sanitize_terminal_lines(install::licence_text(env.models_dir, *e));  // text of the model repo
@@ -277,7 +281,7 @@ int cmd_licence(const std::vector<std::string>& args, const Env& env, Services& 
 
 // tona accept: the use policy of a model, shown in full and recorded on a "yes"; without a terminal nothing is accepted
 int cmd_accept(const std::vector<std::string>& args, const Env& env, Services& svc, Io& io) {
-    if (args.size() != 1) return *io.err << usage_text(), kExitUsage;
+    if (args.size() != 1) return usage_error(*io.err, "accept", "expected one model");
     const std::string id = model_id_arg(svc.offer(), args[0]);
     const install::CatalogEntry* e = install::find_entry(id);
     if (!e) return *io.err << "tona: unknown model '" << args[0] << "' (tona models lists them)\n", kExitUsage;
@@ -304,6 +308,7 @@ int dispatch_more(const std::string& word, const std::vector<std::string>& rest,
     if (word == "ocr") return run_ocr(rest, env, io);
     if (word == "cache") return run_cache(rest, io);
     if (word == "completions") return run_completions(rest, io);
+    if (word == "log") return run_log(rest, env, io);
     *io.err << "tona: unknown command '" << word << "'\n" << usage_text();
     return kExitUsage;
 }
@@ -313,6 +318,7 @@ int dispatch_more(const std::string& word, const std::vector<std::string>& rest,
 int run_command(const std::vector<std::string>& args, const Env& env, Services& svc, Io& io) {
     if (args.empty() || args[0] == "help" || args[0] == "--help" || args[0] == "-h")
         return *io.out << usage_text(), args.empty() ? kExitUsage : kExitOk;
+    if (answer_help(args, *io.out)) return kExitOk;  // before any parser: help never acts
     const std::string& word = args[0];
     const std::vector<std::string> rest(args.begin() + 1, args.end());
     int rc = kExitUsage;

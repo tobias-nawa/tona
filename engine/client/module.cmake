@@ -27,7 +27,7 @@ set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_claude.cpp
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_opencode.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_junie.cpp
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_pi.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_server.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/agents/agent_launch.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/service_cmd.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/agents/agent_launch.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_folder.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/service_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/foreground.cpp ${CMAKE_CURRENT_LIST_DIR}/background.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/update_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/update_notice.cpp
@@ -40,6 +40,8 @@ set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT
     ${CMAKE_CURRENT_LIST_DIR}/commands/ocr_doclang.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/ocr_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/cache_cmd.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/commands/help.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/commands/log_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/detect_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/window/window.cpp)
 if(APPLE)
@@ -104,6 +106,7 @@ tona_unit_test(client_api SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_ap
 tona_unit_test(client_completions SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_completions.cpp LIBS tona_client)
 tona_unit_test(client_transcribe SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_transcribe.cpp LIBS tona_client)
 tona_unit_test(client_ocr SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_ocr.cpp LIBS tona_client)
+tona_unit_test(client_help SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_help.cpp LIBS tona_client)
 tona_unit_test(client_cache SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_cache.cpp LIBS tona_client)
 tona_unit_test(live_switch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_live_switch.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
