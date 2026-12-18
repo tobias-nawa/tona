@@ -4,7 +4,9 @@ package server
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -204,5 +206,25 @@ func TestStreamPlainClipsReasoningAndContentToBudget(t *testing.T) {
 	}
 	if ans.Content != content || len(ans.Content)+len(ans.Reasoning) > chats.MaxContent {
 		t.Fatalf("unexpected stored sizes: content=%d reasoning=%d limit=%d", len(ans.Content), len(ans.Reasoning), chats.MaxContent)
+	}
+}
+
+func TestImageForModelWithoutVisionHasItsOwnCode(t *testing.T) {
+	eng := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			_, _ = io.WriteString(w, `{"status":"ok","n_ctx":4096}`)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":{"message":"this model cannot read images: it has no vision tower loaded"}}`)
+	}))
+	defer eng.Close()
+	f := newFixture(t, eng.URL, "")
+	c := createChat(t, f)
+	res := f.do(t, f.api(http.MethodPost, "/api/chats/"+c.ID+"/messages", `{"content":"what is this?"}`))
+	var body map[string]string
+	_ = json.Unmarshal(res.Body.Bytes(), &body)
+	if res.Code != http.StatusBadRequest || body["error"] != "no_vision" || strings.Contains(body["message"], "tower") {
+		t.Errorf("no vision: %d %v", res.Code, body)
 	}
 }

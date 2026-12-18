@@ -377,6 +377,8 @@ func engineError(w http.ResponseWriter, err error) {
 	case errors.As(err, &he) && he.Loading():
 		writeError(w, http.StatusServiceUnavailable, "engine_loading",
 			"The engine is still loading its model. Send again in a minute.")
+	case errors.As(err, &he) && he.NoVision():
+		writeError(w, http.StatusBadRequest, "no_vision", "This model cannot read images.")
 	case errors.As(err, &he) && he.Status == http.StatusUnauthorized:
 		writeError(w, http.StatusBadGateway, "engine_key",
 			"The engine refused the key. Check the key file (tona-app --help, --engine-key-file).")

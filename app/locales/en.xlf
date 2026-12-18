@@ -6575,6 +6575,22 @@
         <source>Answer complete.</source>
       </segment>
     </unit>
+    <unit id="chat.answer_failed">
+      <notes>
+        <note category="context">Screen-reader status announcement when an assistant reply ended with an error.</note>
+      </notes>
+      <segment>
+        <source>Answer failed.</source>
+      </segment>
+    </unit>
+    <unit id="chat.no_vision">
+      <notes>
+        <note category="context">Line shown under a message with an image when the loaded model cannot read images.</note>
+      </notes>
+      <segment>
+        <source>This model cannot read images. Remove the image, or choose a model that can read images.</source>
+      </segment>
+    </unit>
     <unit id="chat.scope_changed">
       <notes>
         <note category="context">Notice after the chat changed on another device or by compaction while the user changed a message's private or shared setting; nothing was changed and the chat was reloaded.</note>

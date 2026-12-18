@@ -5,6 +5,7 @@ a fresh fixture (same seeded chats and pages) and one browser page; `phone` says
 
 from __future__ import annotations
 
+from answer_state_views import ANSWER_STATE
 from audio_views import AUDIO
 from audit_suites import AUDIT_SUITES
 from backup_views import BACKUP
@@ -467,6 +468,7 @@ ALL = [
     *UX_POLISH,
     *COMPOSER,
     *PICKER,
+    *ANSWER_STATE,
     *DROPZONE,
     *BATCH_JOBS,
     *SCOPE_UPDATES,
