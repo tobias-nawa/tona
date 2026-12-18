@@ -78,6 +78,8 @@ endif()
 # Inkling-2-Mini's file: the tokenizer against ids from the model's own tokenizer.json (gguf/tests/tokenizer_vs_hf.py)
 set(TONA_INKLING_MODEL ${PROJECT_SOURCE_DIR}/../work/models/inkling-2-mini/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf
     CACHE FILEPATH "Inkling-2-Mini GGUF for tests")
+set(TONA_INKLING_DRAFTER ${PROJECT_SOURCE_DIR}/../work/models/draft/dspark-Inkling-2-Mini-Q8_0.gguf
+    CACHE FILEPATH "DSpark drafter of Inkling-2-Mini for tests")
 if(EXISTS ${TONA_INKLING_MODEL})
     add_executable(test_inkling_tokens ${PROJECT_SOURCE_DIR}/gguf/tests/test_inkling_tokens.cpp)
     target_include_directories(test_inkling_tokens PRIVATE ${PROJECT_SOURCE_DIR})

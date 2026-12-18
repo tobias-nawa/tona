@@ -332,6 +332,12 @@ if(EXISTS ${TONA_INKLING_MODEL})
         add_test(NAME gpu_inkling_api COMMAND ${TONA_SYS_PYTHON} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/api_inkling.py
                  $<TARGET_FILE:tona-server> ${TONA_INKLING_MODEL})
         set_tests_properties(gpu_inkling_api PROPERTIES LABELS "gpu;model" TIMEOUT 900)
+        # The start the setup installs: with the DSpark drafter. A model that loads alone can still refuse its drafter
+        if(EXISTS ${TONA_INKLING_DRAFTER})
+            add_test(NAME gpu_inkling_api_dspark COMMAND ${TONA_SYS_PYTHON} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/api_inkling.py
+                     $<TARGET_FILE:tona-server> ${TONA_INKLING_MODEL} ${TONA_INKLING_DRAFTER})
+            set_tests_properties(gpu_inkling_api_dspark PROPERTIES LABELS "gpu;model" TIMEOUT 900)
+        endif()
     endif()
 endif()
 
