@@ -6,6 +6,7 @@
 
 #include "client/tests/walk/walk_screens.h"
 #include "client/views/text.h"
+#include "core/catalog.h"
 
 namespace tona::walk {
 
@@ -36,6 +37,28 @@ UiState models(const World& w, const std::string& keys = "") {
 UiState models_at(const World& w, Section section, const std::string& keys = "") {
     UiState s = models(w);
     goto_section(s, section);
+    press(s, keys);
+    return s;
+}
+
+// A Mac with 32 GB: the offer of its class, one memory for CPU and GPU (the working set of the GPU is about 3/4 of it)
+UiState mac(const World& w, const std::string& keys = "") {
+    UiState s = w.running();
+    s.offer.fits_by_class = true, s.ram_total_gb = 32, s.vram_total_gb = 24;
+    press(s, "2");
+    press(s, keys);
+    return s;
+}
+
+// The cursor on the first audio model of the offer, which is on the disk
+UiState audio(const World& w, const std::string& keys = "") {
+    UiState s = models(w);
+    for (const ModelCard& c : s.offer.cards)
+        if (install::is_audio_model(c.id)) {
+            for (install::ModelInfo& m : s.catalog) m.present = m.present || m.id == c.id;
+            s.list.cursor_id = c.id;
+            break;
+        }
     press(s, keys);
     return s;
 }
@@ -89,10 +112,17 @@ std::vector<Screen> models_screens() {
         {"models/search-open", [](const World& w) { return models(w, "/"); }},
         {"models/search-text", [](const World& w) { return models(w, "/qwen"); }},
         {"models/search-none", [](const World& w) { return models(w, "/zzzzqq"); }},
+        {"models/search-none-enter",
+         [](const World& w) { return models(w, std::string("/zzzzqq") + kEnter + kEnter); }},
         {"models/search-kept", [](const World& w) { return models(w, std::string("/qwen") + kEnter); }},
         {"models/on-disk", [](const World& w) { return models_at(w, Section::Installed); }},
         {"models/to-download", [](const World& w) { return models_at(w, Section::ToDownload); }},
         {"models/coming", [](const World& w) { return models_at(w, Section::Coming); }},
+        {"models/audio", [](const World& w) { return audio(w); }},
+        {"models/message-audio", [](const World& w) { return audio(w, kEnter); }},
+        {"models/mac-list", [](const World& w) { return mac(w); }},
+        {"models/mac-list-second", [](const World& w) { return mac(w, kDown); }},
+        {"models/mac-all-sizes", [](const World& w) { return mac(w, "m"); }},
         {"models/message-loaded", [](const World& w) { return models(w, kEnter); }},
         {"models/message-download-first", [](const World& w) { return models_at(w, Section::ToDownload, kEnter); }},
         {"models/message-coming", [](const World& w) { return models_at(w, Section::Coming, kEnter); }},

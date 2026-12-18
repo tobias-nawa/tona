@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ Active                                                                                                   avg 116 tok/s 
+   pi         api-core      writing   116 tok/s                                                                         
+   ┌─ Close the center ─────────────────────────────────────────────────────┐                                           
+   │                                                                        │                                           
+   │ The server is a program of its own in the background.                  │                                           
+   │ If it keeps running, agents can keep using Tona.                       │                                           
+   │ It then holds memory: now 15 GB of the memory CPU and GPU share.       │                                           
+   │                                                                        │                                           
+   │ ▸ Close the center only, the server keeps running     Enter            │                                           
+   │   Stop the server too, memory is freed                s                │                                           
+   │     2 running conversations are cut                                    │                                           
+   │   Cancel                                              Esc              │                                           
+   │                                                                        │                                           
+   │ [ ] Remember my choice and do not ask again  (Space)                   │                                           
+   │     change under Settings › Start, updates                             │                                           
+   └────────────────────────────────────────────────────────────────────────┘                                           
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ ↑↓ choose  Enter run  s stop server  Esc cancel                                                                        

@@ -174,17 +174,21 @@ struct Entry {
     int count = 0;
 };
 
+// The state column of a list without boxes holds "loading 100%" while a model loads
+constexpr int kLoadingStatusWidth = 11;
+
 int calm_name_width(int inner) { return std::clamp(inner - 53, 16, 25); }
 
 Line calm_col_header(const ListInput& in, int inner) {
     const int nw = calm_name_width(inner);
     const std::string prefix = in.boxes ? "     " : "   ";
+    const int status_w = in.boxes ? 9 : kLoadingStatusWidth;
     Line line;
     line.cells = {{prefix + pad("Model", nw), Role::Dim},
                   {pad("Quality", 14), Role::Dim},
-                  {pad_left("This PC", 13) + "  ", Role::Dim},
+                  {pad_left(in.speed_col, 13) + "  ", Role::Dim},
                   {pad_left("Size", 8) + "  ", Role::Dim},
-                  {pad_left(in.status_col, 9), Role::Dim}};
+                  {pad_left(in.status_col, status_w), Role::Dim}};
     clip(line, inner);
     return line;
 }
@@ -207,13 +211,13 @@ void push_quality_cells(Line& line, const Item& m, bool unfit) {
     line.cells.push_back({pad(q, 8), unfit ? Role::Dim : Role::Plain});
 }
 
-Cell calm_prefix_cell(const Item& m, const ListInput& in, bool unfit) {
+Cell calm_prefix_cell(const Item& m, const ListInput& in, bool unfit, bool cursor) {
     if (in.boxes) {
         const std::string box = unfit ? "  —  " : (m.marked ? " [x] " : " [ ] ");
         return {box, (!unfit && m.marked) ? Role::Accent : Role::Dim};
     }
-    const bool active = m.state == "running";
-    return {active ? " ▸ " : "   ", active ? Role::Accent : Role::Plain};
+    // The cursor has a mark of its own, so it shows without color; the model that runs says "active" in its state
+    return {cursor ? " ▸ " : "   ", cursor ? Role::Accent : Role::Plain};
 }
 
 Cell calm_tail_cell(const Item& m, const ListInput& in) {
@@ -221,7 +225,7 @@ Cell calm_tail_cell(const Item& m, const ListInput& in) {
     const std::string tail = active                                                   ? "active"
                              : !in.boxes && !m.state.empty() && m.state != "download" ? m.state
                                                                                       : briefs(m, in.purposes);
-    return {pad_left(tail, 9), active ? Role::Accent : Role::Dim};
+    return {pad_left(tail, in.boxes ? 9 : kLoadingStatusWidth), active ? Role::Accent : Role::Dim};
 }
 
 Line calm_item_line(const Item& m, const ListInput& in, bool cursor, int inner) {
@@ -229,7 +233,7 @@ Line calm_item_line(const Item& m, const ListInput& in, bool cursor, int inner) 
     const Role base = unfit ? Role::Dim : Role::Plain;
     Line line;
     line.cursor = cursor;
-    line.cells.push_back(calm_prefix_cell(m, in, unfit));
+    line.cells.push_back(calm_prefix_cell(m, in, unfit, cursor));
     line.cells.push_back({pad(m.name, calm_name_width(inner)), cursor ? Role::Title : base});
     push_quality_cells(line, m, unfit);
     const std::string pc = unfit && !m.unfit_text.empty() ? m.unfit_text : m.speed_text.empty() ? "–" : m.speed_text;
@@ -403,6 +407,8 @@ void fact_lines(std::vector<Line>& out, const std::string& label, const Cell& va
 }
 
 }  // namespace
+
+const char* fit_words(Fit f) { return fit_text(f).long_text; }
 
 std::vector<Line> detail(const Item& m, const ListInput& in, int width) {
     const FitText f = fit_text(m.fit);

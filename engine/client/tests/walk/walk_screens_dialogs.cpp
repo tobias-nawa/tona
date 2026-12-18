@@ -77,11 +77,33 @@ std::vector<Screen> dialog_screens() {
         {"dialogs/close", [](const World& w) { return on_tab(w, "q"); }},
         {"dialogs/close-stop-selected", [](const World& w) { return on_tab(w, "q", kDown); }},
         {"dialogs/close-remember", [](const World& w) { return on_tab(w, "q", " "); }},
+        {"dialogs/close-mac",
+         [](const World& w) {
+             UiState s = on_tab(w, "q");
+             s.server.mem.unified = true, s.server.mem.tona_gpu = 15e9;
+             return s;
+         }},
         {"dialogs/close-idle", [](const World& w) { return on_tab(w, "q", "", "status-idle.json"); }},
         {"dialogs/switch", [](const World& w) { return model_dialog(w, w.other_id, kEnter); }},
         {"dialogs/switch-idle",
          [](const World& w) {
              UiState s = on_tab(w, "2", "", "status-idle.json");
+             goto_model(s, w.other_id);
+             press(s, kEnter);
+             return s;
+         }},
+        {"dialogs/switch-mac",
+         [](const World& w) {
+             UiState s = on_tab(w, "2");
+             s.offer.fits_by_class = true, s.ram_total_gb = 32, s.vram_total_gb = 24;
+             goto_model(s, w.other_id);
+             press(s, kEnter);
+             return s;
+         }},
+        {"dialogs/switch-nothing-loaded",
+         [](const World& w) {
+             UiState s = on_tab(w, "2", "", "status-idle.json");
+             s.loaded_id.clear();
              goto_model(s, w.other_id);
              press(s, kEnter);
              return s;
