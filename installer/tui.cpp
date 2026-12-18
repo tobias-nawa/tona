@@ -150,7 +150,8 @@ enum KeyLine {
     kDetailsLong,
     kFinish,
     kPolicyFailed,
-    kPolicyLoading
+    kPolicyLoading,
+    kReviewDoneNoKey  // no API key row on the page, so no [k]
 };
 
 const std::vector<ui::KeyHint>& hints_for(int k) {
@@ -167,7 +168,7 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"↑↓", "move"}, {"Space", "toggle"}, {"/", "search"}, {"s", "sort"}, {"i", "details"}, {"Esc", "done"}},
         {{"", "type to search"}, {"↑↓", "choose"}, {"Enter", "keep"}, {"Esc", "clear"}},
         {{"↑↓", "row"}, {"←→/Space", "change"}, {"e", "more"}, {"Esc", "back"}},
-        {{"Enter", "install & start"}, {"Space", "tick"}, {"↑↓", "move"}, {"o", "options"}, {"Esc", "back"}},
+        {{"Enter", "install"}, {"Space", "tick"}, {"↑↓", "move"}, {"o", "options"}, {"Esc", "back"}},
         {{"l", "log"}, {"Ctrl+C", "stops now; finished downloads stay, the next run goes on"}},
         {{"Enter", "finish"}, {"k", "key"}, {"l", "log"}},
         {{"Enter/q", "quit"}, {"l", "log"}, {"?", "help"}},
@@ -176,6 +177,7 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"↑↓", "choose"}, {"Space", "on/off"}, {"Enter/q/Esc", "apply"}},
         {{"r", "retry"}, {"Esc/n", "back"}, {"?", "help"}},
         {{"Esc/n", "back"}, {"?", "help"}},
+        {{"Enter", "finish"}, {"l", "log"}},
     };
     return kTable[k];
 }
@@ -195,7 +197,8 @@ int Wizard::page_keys() const {
     if (finishing_now()) return kFinish;
     if (!finished_) return kReviewRunning;
     if (result_ != 0) return kReviewStopped;
-    return show_log_ ? kReviewLog : kReviewDone;
+    if (show_log_) return kReviewLog;
+    return s().api_key || s().network ? kReviewDone : kReviewDoneNoKey;
 }
 
 // The licence page offers what acts in its state: accept when the terms are in, retry when they could not be fetched
@@ -300,7 +303,7 @@ void Wizard::enter_page(Page p) {
     if (p == Page::Review) {
         sync_step2_models(false);
         options_changed();
-        plan_ = plan_steps(st_.h, s(), target_);
+        make_plan();
     }
 }
 

@@ -16,6 +16,7 @@
 #include "core/start.h"
 #include "core/sys.h"
 #include "core/unit.h"
+#include "port_guard.h"
 #include "testing/test_support.h"
 #include "update/config.h"
 #include "update/fsutil.h"
@@ -86,7 +87,7 @@ void test_make_start_port_autoselect() {
     o.conf = conf.string();
     EXPECT(in::make_start(o, t, false, st, err) && st.had_conf && st.settings.port == 8664);
 
-    in::set_port_probe({});
+    tona::test::use_test_port_probe();
 }
 
 void test_models_dir_and_conf_persistence() {

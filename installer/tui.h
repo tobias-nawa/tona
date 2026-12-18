@@ -252,7 +252,8 @@ private:
     void log_line(const std::string& line);  // one entry per line of `line`
     void on_progress(const Progress& p);
     void reset_progress();
-    std::string step_label(const Step& st) const;
+    std::string step_label(size_t i) const { return labels_[i]; }
+    void make_plan();  // sets plan_ and labels_ together
     ftxui::Element step_rows();
     ftxui::Elements step_row(size_t i);
     ftxui::Elements step_detail(StepState st);
@@ -301,8 +302,10 @@ private:
     std::vector<FinishRow> finish_;
     std::vector<std::string> finish_errors_;  // what a failed Finish task said; the page stays until Enter succeeds
     std::vector<Step> plan_;                  // the steps, computed when install starts
-    std::vector<StepState> state_;            // guarded by log_mu_
-    std::vector<std::string> step_out_;       // what the running step said (guarded by log_mu_): shown if it fails
+    // step_text of each step, fixed when the plan is made (the disk changes during the run)
+    std::vector<std::string> labels_;
+    std::vector<StepState> state_;       // guarded by log_mu_
+    std::vector<std::string> step_out_;  // what the running step said (guarded by log_mu_): shown if it fails
     Progress progress_;
     std::string edit_;
     std::string message_;  // one line below the page: why Enter did nothing

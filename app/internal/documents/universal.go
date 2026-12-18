@@ -22,6 +22,11 @@ type AudioTranscriber interface {
 	TranscribeAudio(ctx context.Context, filename, mime string, data []byte) (string, error)
 }
 
+// languageTranscriber is implemented by transcribers that also report the language the engine detected.
+type languageTranscriber interface {
+	TranscribeAudioLanguage(ctx context.Context, filename, mime string, data []byte) (text, language string, err error)
+}
+
 // ModelTranscriber calls tona-server's OpenAI-compatible POST /v1/audio/transcriptions endpoint.
 type ModelTranscriber struct {
 	Client *engine.Client
@@ -29,8 +34,15 @@ type ModelTranscriber struct {
 
 // TranscribeAudio submits audio bytes to /v1/audio/transcriptions and formats the transcript cleanly.
 func (m *ModelTranscriber) TranscribeAudio(ctx context.Context, filename, mime string, data []byte) (string, error) {
+	text, _, err := m.TranscribeAudioLanguage(ctx, filename, mime, data)
+	return text, err
+}
+
+// TranscribeAudioLanguage is TranscribeAudio plus the language code from the transcription result (empty if the
+// speech model reports none).
+func (m *ModelTranscriber) TranscribeAudioLanguage(ctx context.Context, filename, mime string, data []byte) (string, string, error) {
 	if m == nil || m.Client == nil {
-		return "", engine.ErrAudioUnavailable
+		return "", "", engine.ErrAudioUnavailable
 	}
 	res, err := m.Client.Transcribe(ctx, engine.TranscribeRequest{
 		Filename:       filename,
@@ -39,9 +51,13 @@ func (m *ModelTranscriber) TranscribeAudio(ctx context.Context, filename, mime s
 		ResponseFormat: "verbose_json",
 	})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return formatAudioTranscript(filename, res), nil
+	lang := ""
+	if res != nil {
+		lang = strings.TrimSpace(res.Language)
+	}
+	return formatAudioTranscript(filename, res), lang, nil
 }
 
 func formatAudioTranscript(filename string, res *engine.Transcript) string {
@@ -53,8 +69,16 @@ func formatAudioTranscript(filename string, res *engine.Transcript) string {
 	if title != "" {
 		fmt.Fprintf(&sb, "# Transcript: %s\n", title)
 	}
-	if res.Language != "" || res.Duration > 0 {
-		fmt.Fprintf(&sb, "Language: %s | Duration: %.1fs\n", res.Language, res.Duration)
+	// An empty "Language:" label would render as a blank row in the preview.
+	var info []string
+	if res.Language != "" {
+		info = append(info, "Language: "+res.Language)
+	}
+	if res.Duration > 0 {
+		info = append(info, fmt.Sprintf("Duration: %.1fs", res.Duration))
+	}
+	if len(info) > 0 {
+		sb.WriteString(strings.Join(info, " | ") + "\n")
 	}
 	sb.WriteByte('\n')
 	if len(res.Segments) > 0 {
@@ -147,7 +171,13 @@ func (s *Store) transcribeAudioPages(ctx context.Context, origName string, data 
 	if s.Transcriber == nil {
 		return nil, nil, errors.New("Audio transcription engine is offline or unavailable. Start Tona with a speech model and click Try again.")
 	}
-	txt, err := s.Transcriber.TranscribeAudio(ctx, origName, extract.MimeOf(origName), data)
+	var txt, lang string
+	var err error
+	if lt, ok := s.Transcriber.(languageTranscriber); ok {
+		txt, lang, err = lt.TranscribeAudioLanguage(ctx, origName, extract.MimeOf(origName), data)
+	} else {
+		txt, err = s.Transcriber.TranscribeAudio(ctx, origName, extract.MimeOf(origName), data)
+	}
 	if err != nil {
 		if errors.Is(err, engine.ErrNotRunning) || errors.Is(err, engine.ErrAudioUnavailable) {
 			return nil, nil, errors.New("Audio transcription engine is offline or unavailable. Start Tona with a speech model and click Try again.")
@@ -160,6 +190,9 @@ func (s *Store) transcribeAudioPages(ctx context.Context, origName string, data 
 	meta := &extract.StructuredMeta{
 		Title: firstTitle(origName, txt),
 		Tags:  []string{"audio", "transcript"},
+	}
+	if lang != "" {
+		meta.Structured = map[string]any{"language": lang}
 	}
 	return parseclient.PagesFromPlainText(txt), meta, nil
 }

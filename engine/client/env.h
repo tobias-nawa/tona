@@ -66,6 +66,13 @@ struct Env {
     static Env for_release(const std::string& root);
 };
 
+// A saved port change does not reach a server that runs: it keeps the port it started on until the next restart.
+// `tona config set port` writes that old port into the state folder; whoever looks for the server (status, doctor, the
+// centre) asks following_running_server, which returns `env` with that port when a Tona server still answers there
+// and `env` itself otherwise (a stale note is dropped).
+void remember_running_port(const Env& env, int port);
+Env following_running_server(const Env& env);
+
 // Settings of the installation as the installer reads them (one parser: installer/core/config.h)
 install::Settings load_settings(const Env& env);
 // Writes all of Settings (a checkout keeps work/tona.conf in the installer's format, a release

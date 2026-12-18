@@ -687,6 +687,14 @@
         <source>No model</source>
       </segment>
     </unit>
+    <unit id="chat.choose_model">
+      <notes>
+        <note category="context">Label shown in the composer model selector while the engine is stopped and the app does not know which model the configuration names.</note>
+      </notes>
+      <segment>
+        <source>Choose a model</source>
+      </segment>
+    </unit>
     <unit id="chat.switching_model">
       <notes>
         <note category="context">Label shown in the composer model selector while switching models.</note>
@@ -3815,6 +3823,14 @@
         <source>The Tona engine is not running.</source>
       </segment>
     </unit>
+    <unit id="engine.banner_not_running_paired">
+      <notes>
+        <note category="context">Banner message on a paired phone or tablet when the engine on the host computer is offline. The device cannot start it.</note>
+      </notes>
+      <segment>
+        <source>The Tona engine on your computer is not running.</source>
+      </segment>
+    </unit>
     <unit id="engine.banner_loading">
       <notes>
         <note category="context">Banner message while the engine loads its model.</note>
@@ -6565,6 +6581,38 @@
       </notes>
       <segment>
         <source>Answer complete.</source>
+      </segment>
+    </unit>
+    <unit id="chat.answer_failed">
+      <notes>
+        <note category="context">Screen-reader status announcement when an assistant reply ended with an error.</note>
+      </notes>
+      <segment>
+        <source>Answer failed.</source>
+      </segment>
+    </unit>
+    <unit id="chat.cut_engine_stopped">
+      <notes>
+        <note category="context">Line under an answer that ended early because the engine stopped. The Start button is in the engine banner above the chat.</note>
+      </notes>
+      <segment>
+        <source>The answer stopped because the engine stopped.</source>
+      </segment>
+    </unit>
+    <unit id="chat.cut_connection_lost">
+      <notes>
+        <note category="context">Line under an answer that ended early because the browser lost the connection to the Tona app.</note>
+      </notes>
+      <segment>
+        <source>The connection to Tona was lost. Reload this page when Tona is back.</source>
+      </segment>
+    </unit>
+    <unit id="chat.no_vision">
+      <notes>
+        <note category="context">Line shown under a message with an image when the loaded model cannot read images.</note>
+      </notes>
+      <segment>
+        <source>This model cannot read images. Remove the image, or choose a model that can read images.</source>
       </segment>
     </unit>
     <unit id="chat.scope_changed">

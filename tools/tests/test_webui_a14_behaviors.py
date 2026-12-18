@@ -117,7 +117,7 @@ fetchHandler = async (url, init) => {
       status: 200,
       body: sseBody([
         ["start", { id: "c1", title: "T" }],
-        ["error", { error: "engine_error", message: "Backend crashed" }],
+        ["error", { error: "backend_error", message: "Backend crashed" }],
       ]),
     };
   }
@@ -132,7 +132,7 @@ assert.deepEqual(sentContents, ["first"], "SSE error must not auto-drain queued 
 assert.equal(view.queue.hasItems(), true, "queued message stays in queue after SSE error");
 assert.equal(globalThis.document.getElementById("notice").textContent, "Backend crashed");
 
-// 3b. HTTP engine_down error does not auto-drain queued message and preserves engine notice.
+// 3b. HTTP engine_down error does not auto-drain queued message; the engine banner, not a notice, says how to start.
 sentContents.length = 0;
 view.queue.clear();
 const httpGate = deferred();
@@ -151,7 +151,7 @@ httpGate.resolve();
 await pDown;
 assert.deepEqual(sentContents, ["second"], "HTTP error must not auto-drain queued message");
 assert.equal(view.queue.hasItems(), true, "queued message stays in queue after HTTP error");
-assert.equal(globalThis.document.getElementById("notice").textContent, "Engine offline");
+assert.equal(globalThis.document.getElementById("notice").textContent, "");
 
 // 3c. Normal stream completion still drains the queue.
 sentContents.length = 0;

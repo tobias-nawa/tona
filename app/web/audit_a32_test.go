@@ -22,7 +22,7 @@ func TestAuditA32WebUIPairedAndConflictSnippets(t *testing.T) {
 		{file: "js/canvas-edit.js", snippets: []string{`if (err?.status !== 409) throw err;`, `return permanent ? "permanent"`}},
 		{file: "js/canvas-clock-fmt.js", snippets: []string{`if (res === "permanent")`}},
 		{file: "js/chat.js", snippets: []string{
-			"this.dropUnsentUserNode(state);\n      this.restoreIfEmpty(state.promptContent, state.promptAttachments);\n    }\n    this.notice(err.message);",
+			"this.dropUnsentUserNode(state);\n      this.restoreIfEmpty(state.promptContent, state.promptAttachments);\n    }\n    showFailure(this, state, err);",
 		}},
 		{file: "js/audio-transcript.js", snippets: []string{`if (err?.status !== 409) throw err;`}},
 		{file: "shell.css", snippets: []string{`:root[data-paired="true"] [data-desktop-only]`}},

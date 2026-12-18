@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
@@ -232,6 +233,17 @@ func isGenericDocTitle(title string) bool {
 	default:
 		return false
 	}
+}
+
+// usableFilingText reports whether a model-written title, folder, or summary is a name or sentence. A bare number,
+// punctuation only, or a placeholder such as "null" is a degenerate answer and must never be stored.
+func usableFilingText(s string) bool {
+	t := strings.ToLower(strings.TrimSpace(s))
+	switch t {
+	case "null", "none", "n/a", "na", "nan", "undefined", "unknown", "nil":
+		return false
+	}
+	return strings.IndexFunc(t, unicode.IsLetter) >= 0
 }
 
 func firstMarkdownH1(text string) string {

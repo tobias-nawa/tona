@@ -33,7 +33,7 @@
                     │                                                                                                   
                                                                                                                         
  API key: abcd...wxyz  [v] show                                                                                         
- saved  Applies after a restart. Now: key r, asks first.                                                                
+ Applies after a restart. Now: key r, asks first.                                                                       
  Command: tona config set priority balanced                                                                             
                                                                                                                         
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 

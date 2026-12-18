@@ -290,3 +290,15 @@ func TestModelListControlOffIncludesActiveEngineModel(t *testing.T) {
 		}
 	})
 }
+
+func TestChatModelsDropsSpeechModels(t *testing.T) {
+	list := []modelctl.Model{
+		{ID: "ornith", Tasks: []string{"coding", "knowledge"}},
+		{ID: "cohere-transcribe-2.0", Tasks: []string{"transcription"}},
+		{ID: "unknown"},
+	}
+	got := chatModels(list)
+	if len(got) != 2 || got[0].ID != "ornith" || got[1].ID != "unknown" {
+		t.Errorf("chat models: %+v", got)
+	}
+}

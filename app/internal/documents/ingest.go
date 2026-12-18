@@ -338,17 +338,17 @@ func applyModelResponse(d *Document, resp ExtractResponse, fullText string, raw 
 	if docType := cleanExtractedValue(resp.DocType); docType != "" {
 		d.DocType = docType
 	}
-	if title := cleanExtractedValue(resp.Title); !isGenericDocTitle(title) {
+	if title := cleanExtractedValue(resp.Title); !isGenericDocTitle(title) && usableFilingText(title) {
 		d.Title = title
 	} else {
 		d.Title = fallbackDocTitle(d.OrigName, fullText)
 	}
-	if resp.Folder != "" {
+	if usableFilingText(resp.Folder) {
 		if clean, err := SanitizeFolderPath(resp.Folder); err == nil && clean != "" {
 			d.Folder = clean
 		}
 	}
-	if resp.Summary != "" {
+	if usableFilingText(resp.Summary) {
 		d.Summary = trimSummary(resp.Summary)
 	}
 	if resp.Tags != nil {

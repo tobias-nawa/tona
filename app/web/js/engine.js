@@ -7,9 +7,11 @@ import { onLocaleChange, t } from "./i18n.js";
 import { choose } from "./notes-dialogs.js";
 
 const $ = (id) => document.getElementById(id);
-const SLOW_MS = 15000;
+const SLOW_MS = 5000; // how soon a stopped engine shows Start
 const FAST_MS = 2000;
-const SETTLE_MS = 60000; // a service that was started may need this long to answer
+// A service that was started may need this long to answer. The wait ends earlier as soon as the engine has answered
+// once after that start: from then on a missing engine has stopped, and the banner says so with Start.
+const SETTLE_MS = 60000;
 
 const STATUS_KEYS = {
   stopped: "engine.status_stopped",
@@ -42,26 +44,28 @@ function engineState(s) {
   return base;
 }
 
-// busy: a job runs, or a start finished a moment ago and the engine does not answer yet.
-function busy(status, job) {
+// busy: a job runs, or a start finished a moment ago and the engine has not answered yet (settled: it did).
+function busy(status, job, settled) {
   if (!job) {
     return false;
   }
   if (job.state === "running") {
     return true;
   }
-  return job.state === "ok" && job.action === "start" && !status.running && Date.now() - Date.parse(job.finished) < SETTLE_MS;
+  return job.state === "ok" && job.action === "start" && !settled && !status.running && Date.now() - Date.parse(job.finished) < SETTLE_MS;
 }
 
 // describe returns the banner text for a state, or "" when the engine is ready.
-function describe(status, job) {
-  if (busy(status, job)) {
+function describe(status, job, settled, paired = false) {
+  if (busy(status, job, settled)) {
     return job.action === "stop" ? t("engine.banner_stopping", null, "Stopping the engine...") : t("engine.banner_starting", null, "Starting the engine...");
   }
   if (!status.running) {
     return job && job.state === "failed"
       ? t("engine.banner_failed", { action: job.action }, `The engine did not ${job.action}.`)
-      : t("engine.banner_not_running", null, "The Tona engine is not running.");
+      : paired
+        ? t("engine.banner_not_running_paired", null, "The Tona engine on your computer is not running.")
+        : t("engine.banner_not_running", null, "The Tona engine is not running.");
   }
   return status.loading ? t("engine.banner_loading", null, "The engine is loading its model.") : "";
 }
@@ -81,7 +85,9 @@ export class EngineControl {
     this.seenStatus = false;
     this.wasReady = false;
     this.lastModel = "";
+    this.answeredFor = ""; // the job (by its start time) after which the engine has answered
     this.desktopOnly = false;
+    this.paired = false; // a paired device sees the engine state but cannot start or stop the engine
     $("engine-start").addEventListener("click", () => this.begin(api.engineStart));
     $("engine-start-settings").addEventListener("click", () => this.begin(api.engineStart));
     $("engine-stop").addEventListener("click", () => this.askStop());
@@ -213,11 +219,13 @@ export class EngineControl {
     }
     let fast = false;
     try {
-      const data = await api.status();
+      const data = this.paired ? await api.engineState() : await api.status();
       const { url, status, control, job } = data;
-      this.applyScheduler(data, status);
-      $("engine-url").textContent = url;
-      $("engine-state").textContent = engineState(status);
+      if (!this.paired) {
+        this.applyScheduler(data, status);
+        $("engine-url").textContent = url;
+        $("engine-state").textContent = engineState(status);
+      }
       fast = this.paint(status, control, job) || this.codingWaiting > 0;
     } catch (err) {
       if (err?.status === 403 || err?.code === "desktop_only") {
@@ -242,14 +250,26 @@ export class EngineControl {
     }
   }
 
+  // hasAnswered: the engine answered once since the last start or stop job began, so a missing engine has stopped.
+  hasAnswered(status, job) {
+    if (status.running && job) this.answeredFor = job.started;
+    return Boolean(job) && this.answeredFor === job.started;
+  }
+
+  // bannerExtras: how to start when this app cannot (not on a paired device), and the log of a failed start or stop.
+  bannerExtras(down, control, job) {
+    const hint = down && !control && !this.paired ? ` ${t("engine.banner_start_hint", null, "Start it with: tona start")}` : "";
+    const failed = down && job && job.state === "failed";
+    return { hint, log: failed ? [job.output, job.log].filter(Boolean).join("\n\n") : "" };
+  }
+
   // paint shows the state and returns whether to ask again soon.
   paint(status, control, job) {
-    const running = busy(status, job);
-    const text = describe(status, job);
+    const settled = this.hasAnswered(status, job);
+    const running = busy(status, job, settled);
+    const text = describe(status, job, settled, this.paired);
     const down = !status.running && !running;
-    const hint = down && !control ? ` ${t("engine.banner_start_hint", null, "Start it with: tona start")}` : "";
-    const failed = down && job && job.state === "failed";
-    const log = failed ? [job.output, job.log].filter(Boolean).join("\n\n") : "";
+    const { hint, log } = this.bannerExtras(down, control, job);
     this.show(text && text + hint, down && control, log);
     this.seenStatus = true;
     this.engineDown = down;

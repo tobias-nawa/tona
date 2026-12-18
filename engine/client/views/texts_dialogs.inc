@@ -60,4 +60,6 @@
     {"use_done_live", "Switched to {} live (no server restart)."},
     {"use_done_restart", "Switched to {}, the server restarts."},
     {"use_done_saved", "{} is set and applies at the next server start."},
+    {"config_port_kept", "The running server keeps port {} until tona restart."},
+    {"cmd_port_saved", "Saved port {}: applies after tona restart."},
     {"config_applies", "applies after a server restart"},

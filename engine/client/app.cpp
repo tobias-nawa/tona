@@ -228,6 +228,12 @@ void Center::refresh_slow() {
         std::vector<Check> checks;
         int free_port = 0;
         if (down && local_) {
+            // The port was changed and the server restarted elsewhere (tona config set port, tona restart): follow it
+            if (const int saved = load_settings(snap).port;
+                saved != snap.port && probe_port(saved) == PortState::Ours) {
+                post([this, saved](UiState& ui) { follow_port(ui, saved); });
+                return;
+            }
             checks = run_checks(gather_facts(snap, load_settings(snap)));
             for (int p = snap.port + 1; p < snap.port + 20 && !free_port; p++)
                 if (probe_port(p) == PortState::Free) free_port = p;
@@ -336,7 +342,7 @@ bool Center::apply_local_server(const Action& a) {
             do_start(true);
             break;
         case ActionKind::RestartServer:
-            background(tr("job_restart"), [this] { return control_->restart(); }, true);
+            do_restart();
             break;
         case ActionKind::StopServer:
             background(tr("job_stop"), [this] { return control_->stop(); });
