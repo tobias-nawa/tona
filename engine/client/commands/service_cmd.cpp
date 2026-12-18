@@ -13,6 +13,7 @@
 #include "base/env.h"
 #include "client/background.h"
 #include "client/commands/commands.h"
+#include "client/server_log.h"
 #include "client/views/term.h"
 #include "core/autostart.h"
 #include "core/catalog.h"
@@ -76,6 +77,69 @@ std::string start_policy_error(const Env& env) {
     return install::policy_start_gate(*e, install::use_policy_of(*e), models_dir);
 }
 
+StartWatch g_watch;
+
+ServerView ask_status(const Env& env) {
+    if (g_watch.status) return g_watch.status(env);
+    return fetch_server_view(env.url(), load_local_api_key(env));
+}
+
+// The process (background server) or the unit (service manager) is gone; a custom start command has neither to ask
+bool server_ended(const Env& env) {
+    if (g_watch.ended) return g_watch.ended(env);
+    if (tona::env::text("TONA_START_CMD")) return false;
+    if (env.background()) return !server_process_alive(env);
+    if (!install::which("systemctl")) return false;
+    // Type=simple: the unit is active while the server runs; "activating" is the wait before the automatic restart
+    const std::string state = install::trim(install::run("systemctl --user is-active tona-server 2>/dev/null").out);
+    return !state.empty() && state != "active";
+}
+
+struct StartResult {
+    bool failed = false;
+    bool loading = true;  // the server is up or alive, the model is not loaded yet
+    std::string why;      // the error line of a failed start, when there is one
+};
+
+// Watches the start for at most `wait`: over at once when the model is loaded (good) or the server reports its load
+// error or its process is gone (failed). A server that answers "loading" is watched to the end of the wait, because
+// a file that cannot be read fails in that time; one that still loads or lives then counts as good, its progress is
+// `tona status`
+StartResult watch_start(const Env& env) {
+    for (auto waited = std::chrono::milliseconds(0);; waited += g_watch.step) {
+        const ServerView v = ask_status(env);
+        if (v.up && !v.error.empty()) {
+            const std::string logged = last_start_error(env);
+            return {true, false, logged.empty() ? v.error : logged};
+        }
+        if (v.up && (v.ready || v.unloaded)) return {false, false, {}};
+        if (!v.up && server_ended(env)) {
+            std::string why = last_start_error(env);
+            if (why.empty() && env.background()) why = last_log_line(env.server_log());
+            return {true, false, why};
+        }
+        if (waited >= g_watch.wait) return {};
+        std::this_thread::sleep_for(g_watch.step);
+    }
+}
+
+// The line after a start command that went well: only what is known
+int report_start(const Env& env, std::ostream& out) {
+    const StartResult r = watch_start(env);
+    const std::string log =
+        env.background() ? install::native_path(env.server_log()) : std::string("journalctl --user -u tona-server -f");
+    if (r.failed) {
+        out << "the server did not start\n";
+        if (!r.why.empty()) out << r.why << "\n";
+        out << "log: " << log << "\n";
+        return 1;
+    }
+    out << "started on port " << env.port;
+    if (r.loading) out << "; the model is loading (progress: tona status, log: " << log << ")";
+    out << "\n";
+    return 0;
+}
+
 // On macOS the start command itself says "already running" when the pid file names a live server; "started" after it
 // would claim a start that did not happen
 int start_release(const Env& env, std::ostream& out) {
@@ -103,11 +167,7 @@ int start_release(const Env& env, std::ostream& out) {
         if (const std::string why = last_log_line(env.server_log()); !why.empty()) out << why << "\n";
         return 1;
     }
-    out << "started on port " << env.port << " (progress: tona, log: "
-        << (env.background() ? install::native_path(env.server_log())
-                             : std::string("journalctl --user -u tona-server -f"))
-        << ")\n";
-    return 0;
+    return report_start(env, out);
 }
 
 // Runs the stop command; `idle` is set when it said that nothing was running
@@ -132,7 +192,7 @@ int run_release(const Env& env, const std::string& action, std::ostream& out) {
     if (action == "restart" && !env.background()) {
         if (const std::string err = start_policy_error(env); !err.empty()) return out << err << "\n", 1;
         if (const std::string err = env.refresh_unit(); !err.empty()) return out << err << "\n", 1;
-        return relay(env.restart_command(), out);
+        return relay(env.restart_command(), out) != 0 ? 1 : report_start(env, out);
     }
     if (action == "stop") {
         bool idle = false;
@@ -147,6 +207,8 @@ int run_release(const Env& env, const std::string& action, std::ostream& out) {
 }
 
 }  // namespace
+
+StartWatch& start_watch() { return g_watch; }
 
 bool is_service_command(const std::string& word) { return word == "start" || word == "stop" || word == "restart"; }
 

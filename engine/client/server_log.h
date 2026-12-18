@@ -33,6 +33,15 @@ std::string last_error_line(const std::vector<std::string>& lines);
 // last_error_line of the file's tail
 std::string last_error_of_file(const std::string& path);
 
+// The error line as one short row of the Start page: the leading "Error: " or "Error while loading: " is dropped, an
+// absolute path (Unix or Windows with a drive letter, spaces allowed up to the next ": ") is replaced by "…/" and its
+// file name, and what is longer than `max_width` columns ends in an ellipsis. The log view and
+// `tona doctor` keep the whole line.
+std::string shorten_error(std::string_view line, int max_width);
+
+// The last error of the last start of the server: from the log file, or from the journal under a systemd unit
+std::string last_start_error(const Env& env);
+
 // True when the error text is about too little memory, the one failure where a smaller model helps
 bool is_memory_error(std::string_view error);
 

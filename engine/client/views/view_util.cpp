@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include "client/views/format.h"
 #include "client/views/term.h"
 #include "client/views/text.h"
 #include "client/views/view.h"
@@ -102,7 +103,56 @@ std::string hint_row(const KeyHints& hints) {
 std::string section_row(const std::string& title) { return " " + bold(title); }
 
 std::string log_title(const UiState& s) {
-    return s.log_source.empty() ? tr("sec_log") : fill(tr("sec_log_of"), s.log_source);
+    if (s.log_source.empty()) return tr("sec_log");
+    std::string title = fill(tr("sec_log_of"), s.log_source);
+    // A long path would wrap the title: the file name says which log it is
+    if (top::width(title) > s.width - 2) {
+        const size_t sep = s.log_source.find_last_of("/\\");
+        title = fill(tr("sec_log_of"), sep == std::string::npos ? s.log_source : s.log_source.substr(sep + 1));
+    }
+    return top::width(title) > s.width - 2 ? cell(title, s.width - 2) : title;
+}
+
+namespace {
+
+// A word wider than the line (a path) keeps its start and its end around an ellipsis: both say something, and the
+// terminal does not cut it in the middle of a word without a mark
+std::string squeeze_words(const std::string& line, int w) {
+    std::string out;
+    for (size_t pos = 0; pos <= line.size();) {
+        const size_t space = line.find(' ', pos);
+        const std::string word = line.substr(pos, space == std::string::npos ? std::string::npos : space - pos);
+        if (top::width(word) > w && w > 3) {
+            const int tail = (w - 1) / 2;
+            size_t from = word.size();
+            for (int n = 0; n < tail && from > 0; n++)
+                for (from--; from > 0 && ((unsigned char)word[from] & 0xc0) == 0x80;) from--;  // whole characters
+            out += top::fit(word, w - 1 - tail) + "…" + word.substr(from);
+        } else {
+            out += word;
+        }
+        if (space == std::string::npos) break;
+        out += ' ';
+        pos = space + 1;
+    }
+    return out;
+}
+
+}  // namespace
+
+Lines log_tail_rows(const std::vector<std::string>& log, int room, int w) {
+    Lines out;
+    for (size_t i = log.size(); i-- > 0 && (int)out.size() < room;) {
+        Lines rows = wrap_lines(squeeze_words(log[i], w), w);
+        // A line that does not fit whole is shown only when it is the newest: its end says what went wrong
+        if ((int)(out.size() + rows.size()) > room) {
+            if (!out.empty()) break;
+            rows.erase(rows.begin(), rows.end() - std::min<ptrdiff_t>((ptrdiff_t)rows.size(), room));
+        }
+        for (std::string& r : rows) r = "   " + dim(r);
+        out.insert(out.begin(), rows.begin(), rows.end());
+    }
+    return out;
 }
 
 namespace {

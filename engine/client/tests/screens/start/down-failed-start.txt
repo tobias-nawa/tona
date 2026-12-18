@@ -1,11 +1,11 @@
  tona   1 Start  2 Models  3 Agents  4 Settings                                                           ● not running 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  The server at http://127.0.0.1:8662 cannot be reached (connection refused).                                            
- The last start failed: Error: DFlash: target_layers entry out of range                                                 
+ The last start failed: DFlash: target_layers entry out of range                                                        
  What Tona found out                                                                                                    
    Programs         ok    tona-server found                                                                             
    Port             warn  8662 is not answering  → run: tona start                                                      
-   Last start       warn  Error: DFlash: target_layers entry out of range  → read the log                               
+   Last start       warn  DFlash: target_layers entry out of range  → read the log                                      
  What you can do                                                                                                        
  ▸ Try again                                                                                                            
    Read the log                                                                                                         

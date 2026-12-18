@@ -24,7 +24,74 @@ std::string lower(std::string_view s) {
     return out;
 }
 
+bool is_drive_path(std::string_view s, size_t i) {
+    return i + 2 < s.size() && std::isalpha((unsigned char)s[i]) && s[i + 1] == ':' &&
+           (s[i + 2] == '\\' || s[i + 2] == '/');
+}
+
+bool starts_path(std::string_view s, size_t i) {
+    const bool start = i == 0 || std::string_view(" \t'\"(").contains(s[i - 1]);
+    if (!start) return false;
+    return (s[i] == '/' && i + 1 < s.size() && s[i + 1] != ' ') || is_drive_path(s, i);
+}
+
+// The end of the path that starts at `i`: the next ": " (the message follows), the closing quote or bracket, or the end
+size_t path_end(std::string_view s, size_t i) {
+    const char quote = i > 0 && (s[i - 1] == '\'' || s[i - 1] == '"') ? s[i - 1] : (i > 0 && s[i - 1] == '(' ? ')' : 0);
+    for (size_t j = i + 1; j < s.size(); j++) {
+        if (s[j] == ':' && j + 1 < s.size() && s[j + 1] == ' ') return j;
+        if (quote && s[j] == quote) return j;
+    }
+    return s.size();
+}
+
+// "…/m.gguf" for "/home/u/.local/share/tona/models/m.gguf": the file name says which file it is, the ellipsis and the
+// separator keep it a path (the screen walker takes a word with a separator for a path and a bare model file name for
+// an internal name, which a person should not have to read). A path in the root folder, or one that ends in a
+// separator, stays whole.
+std::string name_of_path(std::string_view path) {
+    const size_t last = path.find_last_of("/\\");
+    if (last == std::string_view::npos || last + 1 == path.size() || last == 0 || (last == 2 && is_drive_path(path, 0)))
+        return std::string(path);
+    return "…" + std::string(path.substr(last));
+}
+
+std::string shorten_paths(std::string_view s) {
+    std::string out;
+    for (size_t i = 0; i < s.size();) {
+        if (!starts_path(s, i)) {
+            out += s[i++];
+            continue;
+        }
+        const size_t end = path_end(s, i);
+        const std::string_view path = s.substr(i, end - i);
+        out += name_of_path(path);
+        i = end;
+    }
+    return out;
+}
+
 }  // namespace
+
+std::string shorten_error(std::string_view line, int max_width) {
+    std::string text = install::trim(std::string(line));
+    for (const std::string_view prefix : {"Error while loading:", "Error:"})
+        if (text.starts_with(prefix)) {
+            text = install::trim(text.substr(prefix.size()));
+            break;
+        }
+    text = shorten_paths(text);
+    if (max_width > 1 && top::width(text) > max_width) text = top::fit(text, max_width - 1) + "…";
+    return text;
+}
+
+std::string last_start_error(const Env& env) {
+    if (env.background()) return last_error_of_file(env.server_log());
+    if (!install::which("journalctl")) return {};
+    const install::RunResult r =
+        install::run("journalctl --user _SYSTEMD_USER_UNIT=tona-server.service -n 5 -o cat --no-pager 2>/dev/null");
+    return last_error_line(log_lines(r.out, 1));
+}
 
 std::string log_source(const Env& env) {
     return env.background() ? install::native_path(env.server_log()) : "journalctl --user -u tona-server";

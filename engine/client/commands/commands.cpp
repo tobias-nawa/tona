@@ -138,9 +138,10 @@ json conversation_json(const Conversation& c) {
 
 std::string state_word(const ServerView& v) {
     if (!v.up) return "down";
+    // A load that failed leaves no model behind: the server answers "unloaded" for the seconds until it ends
+    if (!v.error.empty()) return "failed";
     if (v.unloaded) return "unloaded";
     if (v.loading()) return "loading";
-    if (!v.error.empty()) return "failed";
     return "running";
 }
 
@@ -190,7 +191,8 @@ int cmd_status(std::vector<std::string> args, const Env& env, Services& svc, Io&
             *io.out << memory_line(v.mem);
         }
     }
-    return v.up ? kExitOk : kExitServerDown;
+    // A failed load ends the server a few seconds later: for a script it is as unusable as one that is down
+    return v.up && v.error.empty() ? kExitOk : kExitServerDown;
 }
 
 std::string model_state(const ModelRow& r) {
