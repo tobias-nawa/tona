@@ -46,6 +46,30 @@ Screen existing(const std::string& path, bool dev, const std::string& keys) {
             }};
 }
 
+std::string downs(int n) {
+    std::string keys;
+    for (int i = 0; i < n; i++) keys += " down";
+    return keys;
+}
+
+// A second run: an earlier setup chose these models (settings of its tona.conf) and they are on disk
+Screen second_run(const std::string& path, const std::string& keys, const std::string& after = "") {
+    return {path, [=](World& w) {
+                const std::vector<std::string> ids = {"ornith-1.5-35b-a3b", "cohere-transcribe-2.0",
+                                                      "nemotron-3-diarization"};
+                auto rig =
+                    std::make_unique<Rig>(w, pc_16gb(), Net::Ok,
+                                          "TONA_PORT=8662\nTONA_MODELS='ornith-1.5-35b-a3b,cohere-transcribe-2.0,"
+                                          "nemotron-3-diarization'\n");
+                rig->preinstall();  // first: it makes the install root, which only its owner may open
+                rig->models_on_disk(ids);
+                rig->keys(keys);
+                rig->finish();
+                if (!after.empty()) rig->keys(after);
+                return rig;
+            }};
+}
+
 }  // namespace
 
 std::vector<Screen> fault_screens() {
@@ -70,6 +94,8 @@ std::vector<Screen> fault_screens() {
     v.push_back(with_conf("old-config/welcome", ""));
     v.push_back(existing("second-run/models", false, "enter"));
     v.push_back(existing("second-run/done", false, "enter enter"));
+    v.push_back(second_run("second-run/models-on-disk", "enter"));
+    v.push_back(second_run("second-run/done-kept", "enter" + downs(12) + " space enter enter", "enter"));
     v.push_back(existing("dev-install/done", true, "enter enter"));
     return v;
 }

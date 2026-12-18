@@ -129,6 +129,25 @@ uint64_t model_bytes(const std::string& id) {
     return entry_bytes(id) + (d == "none" ? 0 : entry_bytes(drafter_entry_id(d, id)));
 }
 
+std::vector<KeptModel> kept_models(const Settings& s, const std::string& models_dir) {
+    std::vector<KeptModel> out;
+    if (models_dir.empty()) return out;
+    const std::vector<std::string> chosen = models_of(s);
+    for (const offer::ModelCard& c : offer::model_cards()) {
+        if (!find_entry(c.id) || std::find(chosen.begin(), chosen.end(), c.id) != chosen.end()) continue;
+        // complete only: the control center removes what it lists as installed, a half download is not one
+        const LoadSplit n = model_split(c.id, models_dir);
+        if (n.here > 0 && n.download == 0) out.push_back({c.id, c.name, n.here});
+    }
+    return out;
+}
+
+std::string kept_line(const KeptModel& k) {
+    // 78 columns for a name of 24 glyphs: one row on the last page of the wizard, which has no room to spare at 80x24
+    return std::format("Kept, not chosen: {} ({}). Remove: tona, 2, then x.", k.name,
+                       size_text(static_cast<double>(k.bytes)));
+}
+
 std::string load_text(const LoadSplit& n) {
     std::string t = size_text(static_cast<double>(n.download));
     if (n.here) t += std::format(" ({} already here, verified on install)", size_text(static_cast<double>(n.here)));

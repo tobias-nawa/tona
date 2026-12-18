@@ -148,6 +148,8 @@ public:
     // An install that was there before: the signed release (or a developer build from a checkout) is in place
     void preinstall();
     void dev_install() const;
+    // The files of these models are in the models folder with their sizes (sparse): a second run finds them on disk
+    void models_on_disk(const std::vector<std::string>& ids) const;
 
 private:
     int run_step(const in::Step& st, const in::LineFn& out);

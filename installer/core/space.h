@@ -40,6 +40,16 @@ LoadSplit model_split(const std::string& id, const std::string& models_dir);
 std::string load_text(const LoadSplit& n);
 double seconds_to_load(uint64_t bytes, double mbit_per_s = kAssumedMbit);
 
+// A model that is complete on disk and no longer chosen. Setup never deletes it: it only says that the files stay.
+struct KeptModel {
+    std::string id, name;
+    uint64_t bytes = 0;  // on disk, with its drafter
+};
+std::vector<KeptModel> kept_models(const Settings& s, const std::string& models_dir);
+// One sentence: the name, the size, and the keys that remove the files (the control center `tona`, key 2 for the Models
+// page, then x on the model)
+std::string kept_line(const KeptModel& k);
+
 // Decimal GB with one decimal ("62.5 GB", "1.2 TB"): the only size format of pages, plan and messages
 std::string size_text(double bytes);
 // "≈ 1 h 40 min", "≈ 25 min", "< 1 min"

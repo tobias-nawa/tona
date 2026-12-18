@@ -3,11 +3,14 @@
 // Commands without a screen (see main.cpp for which options lead here)
 #pragma once
 
+#include <cstdio>
 #include <string>
 
 #include "core/cli_args.h"
+#include "core/cli_plan.h"
 #include "core/model_fetch.h"
 #include "core/policy/use_policy.h"
+#include "core/start.h"
 #include "core/steps.h"
 
 namespace tona::install {
@@ -20,5 +23,8 @@ std::string ensure_headless_policies(const Settings& s, const std::string& model
 
 // Prints the plan (text, or JSON with --json); with dry = false also runs it. Returns an exit code (core/exit_codes.h).
 int run_headless(const Options& o, const Target& t, bool dry);
+// The part of it after the plan is made (the tests give a plan of their own): prints the plan, the reason and the
+// abort line to `err`, and runs the steps. Returns the exit code.
+int run_headless_plan(const Options& o, const Target& t, const Start& st, PlanDoc& plan, bool dry, std::FILE* err);
 
 }  // namespace tona::install

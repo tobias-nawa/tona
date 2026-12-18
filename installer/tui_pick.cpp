@@ -143,7 +143,10 @@ Element Wizard::pick_header(const std::string& task, int name_w, int speed_w) co
 Element Wizard::pick_row(const PickRow& r, bool here, int name_w, int speed_w) const {
     const bool on = contains(st_.selection.models, r.card->id);
     const std::string head = ui::cursor(here) + ui::box(on) + " ";
-    const std::string size = right(size_text(static_cast<double>(model_bytes(r.card->id))), kSizeW - 1) + " ";
+    // What still downloads, as the total under the table counts it: a model that is on disk says so
+    const LoadSplit split = model_split(r.card->id, models_dir_of(target_));
+    const std::string left = split.download == 0 && split.here > 0 ? "on disk" : size_text(double(split.download));
+    const std::string size = right(left, kSizeW - 1) + " ";
     Elements cells = {ui::plain(head)};
     if (!r.ranked) {
         // One cell over the name and the "Recommended" column
