@@ -31,6 +31,17 @@ Screen finished(const std::string& path, const std::string& after_keys) {
             }};
 }
 
+// The steps ran to the end on a config without an API key: the last page has no key row and no [k] in its footer
+Screen finished_without_key(const std::string& path, const std::string& after_keys) {
+    return {path, [=](World& w) {
+                auto rig = std::make_unique<Rig>(w, pc_16gb(), Net::Ok, "TONA_PORT=8662\nTONA_API_KEY_FILE=none\n");
+                rig->keys("enter enter");
+                rig->finish();
+                if (!after_keys.empty()) rig->keys(after_keys);
+                return rig;
+            }};
+}
+
 Screen licence(const std::string& path, Terms terms, const std::string& keys, bool install_runs = false,
                bool interactive = false) {
     return {path, [=](World& w) {
@@ -66,6 +77,7 @@ std::vector<Screen> run_screens() {
     v.push_back(finished("finish/help", "?"));
     v.push_back(finished("ready/page", "enter"));
     v.push_back(finished("ready/key", "enter k"));
+    v.push_back(finished_without_key("ready/no-key", "enter"));
     v.push_back(finished("ready/log", "enter l"));
     return v;
 }
