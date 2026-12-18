@@ -50,6 +50,8 @@ void wait_for_server_gone(const Env& env) {
 
 }  // namespace
 
+bool server_process_alive(const Env& env) { return live_pid(env) != 0; }
+
 bool is_our_process_name(const std::string& name) {
     return name == "tona" || name == "tona.exe" || name == "tona-server" || name == "tona-server.exe";
 }

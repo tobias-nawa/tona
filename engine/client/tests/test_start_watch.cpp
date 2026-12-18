@@ -1,0 +1,128 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// What `tona start` and `tona restart` say after the start command ran: the watch for the first sign of the server
+// (it answers, or its process or unit is gone, or the wait is over). The answers of the server are the test's.
+#ifndef _WIN32
+#include <unistd.h>
+
+#include <cstdlib>
+
+#include "base/json_safe.h"
+#include "client/commands/service_cmd.h"
+#include "client/tests/client_testkit.h"
+
+using namespace tona::client;
+using namespace tona::test;
+namespace fs = std::filesystem;
+
+namespace {
+
+struct Rig {
+    TempDir dir;
+    QuickStartWatch watch;
+    std::string old_path;
+    std::ostringstream out;
+
+    explicit Rig(const std::string& name) : dir(name) {
+        const fs::path bin = dir.path() / "fakebin";
+        fs::create_directories(bin);
+        std::ofstream(bin / "systemctl") << "#!/bin/sh\nexit 0\n";
+        fs::permissions(bin / "systemctl", fs::perms::owner_all);
+        old_path = std::getenv("PATH");
+        ::setenv("PATH", (bin.string() + ":" + old_path).c_str(), 1);
+        ::unsetenv("TONA_START_CMD");
+        ::setenv("HOME", dir.path().c_str(), 1);
+    }
+    ~Rig() { ::setenv("PATH", old_path.c_str(), 1); }
+    Rig(const Rig&) = delete;
+    Rig& operator=(const Rig&) = delete;
+
+    int run(const Env& env, const std::string& action) { return run_service_command(env, action, out); }
+    fs::path root() const { return dir.path() / "root"; }
+
+    // The Linux release with a systemd unit (a fake systemctl answers)
+    Env unit_env() const {
+        Env env = Env::for_release(root().string());
+        env.macos = false, env.no_systemd = false;
+        return env;
+    }
+    // The background server of macOS (a pid file and a log file); `tona_script` is the program it runs
+    Env background_env(const std::string& tona_script) const {
+        Env env = Env::for_release(root().string());
+        env.macos = true, env.no_systemd = true;
+        env.state_dir = (dir.path() / "state").string();
+        fs::create_directories(root() / "current/bin"), fs::create_directories(env.state_dir);
+        std::ofstream(root() / "current/bin/tona") << tona_script;
+        fs::permissions(root() / "current/bin/tona", fs::perms::owner_all);
+        return env;
+    }
+};
+
+ServerView answer(const char* state_json) { return parse_status(tona::safe_json_parse(state_json), true, ""); }
+
+// The server process ends during the start: the failure text has the error line of the log, the exit code is 1
+void test_start_that_ends_is_reported_as_failed() {
+    Rig rig("start-watch-ended");
+    const Env env =
+        rig.background_env("#!/bin/sh\necho $$ > " + (rig.dir.path() / "state/server.pid").string() +
+                           "\necho 'Error: /home/u/models/m.gguf: file ends in the middle of the header'\nexit 1\n");
+    start_watch().ended = nullptr;  // the real question: is the process of the pid file alive
+    start_watch().wait = std::chrono::milliseconds(3000);
+    EXPECT(rig.run(env, "start") == 1);
+    const std::string text = rig.out.str();
+    EXPECT(
+        has(text, "the server did not start\nError: /home/u/models/m.gguf: file ends in the middle of the header\n"));
+    EXPECT(has(text, "log: " + env.server_log()) && !has(text, "started on port"));
+}
+
+// The server answers with its load error before it ends (it lingers a few seconds so that tona can read it)
+void test_start_with_a_load_error_is_failed() {
+    Rig rig("start-watch-load-error");
+    const Env env = rig.background_env("#!/bin/sh\necho $$ > " + (rig.dir.path() / "state/server.pid").string() + "\n");
+    std::ofstream(env.server_log()) << "Error: file ends in the middle of the header\n";
+    start_watch().status = [](const Env&) {
+        return parse_status(tona::safe_json_parse(R"({"error": "file ends in the middle of the header"})"), true, "");
+    };
+    EXPECT(rig.run(env, "start") == 1 && has(rig.out.str(), "the server did not start\n"));
+    EXPECT(has(rig.out.str(), "Error: file ends in the middle of the header") &&
+           !has(rig.out.str(), "started on port"));
+}
+
+// The server answers: loaded, the plain line; loading, the line says so
+void test_start_that_answers_is_reported_as_started() {
+    Rig rig("start-watch-answers");
+    const Env env = rig.unit_env();
+    start_watch().status = [](const Env&) { return answer(R"({"ready": true, "state": "loaded"})"); };
+    EXPECT(rig.run(env, "start") == 0 && has(rig.out.str(), "started on port 8662\n"));
+    EXPECT(!has(rig.out.str(), "loading"));
+    rig.out.str("");
+    start_watch().status = [](const Env&) { return answer(R"({"ready": false, "state": "loading"})"); };
+    EXPECT(rig.run(env, "start") == 0 && has(rig.out.str(), "started on port 8662; the model is loading"));
+    rig.out.str("");
+    EXPECT(rig.run(env, "restart") == 0 && has(rig.out.str(), "started on port 8662; the model is loading"));
+}
+
+// Alive and not answering when the wait is over: good, the model loads; the wait is bounded, not the model's load time
+void test_start_that_does_not_answer_yet_is_loading() {
+    Rig rig("start-watch-silent");
+    const Env env = rig.unit_env();
+    int asked = 0;
+    start_watch().status = [&asked](const Env&) { return ++asked, parse_status({}, false, ""); };
+    start_watch().wait = std::chrono::milliseconds(50), start_watch().step = std::chrono::milliseconds(10);
+    EXPECT(rig.run(env, "start") == 0 && has(rig.out.str(), "started on port 8662; the model is loading (progress"));
+    EXPECT(asked >= 3 && asked <= 8);  // asked every step until the wait was over
+}
+
+}  // namespace
+
+int main() {
+    return run("start_watch", [] {
+        test_start_that_ends_is_reported_as_failed();
+        test_start_with_a_load_error_is_failed();
+        test_start_that_answers_is_reported_as_started();
+        test_start_that_does_not_answer_yet_is_loading();
+    });
+}
+#else
+int main() { return 0; }
+#endif

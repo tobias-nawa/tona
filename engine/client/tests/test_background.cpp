@@ -31,6 +31,7 @@ const char* g_fake_server = nullptr;
 
 struct Rig {
     TempDir dir{"background"};
+    QuickStartWatch watch;
     Env env;
     std::ostringstream out;
 

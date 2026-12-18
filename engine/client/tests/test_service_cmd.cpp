@@ -7,7 +7,6 @@
 #else
 #include <unistd.h>
 #endif
-
 #include <cstdlib>
 
 #include "client/commands/manage_cmd.h"
@@ -32,6 +31,7 @@ struct Rig {
     fs::path bin, log;
     std::string old_path;
     std::ostringstream out, err;
+    QuickStartWatch watch;
 
     explicit Rig(const std::string& name) : dir(name) {
         bin = dir.path() / "fakebin", log = dir.path() / "calls.log";
@@ -70,7 +70,7 @@ void test_release_starts_and_stops_the_unit() {
     EXPECT(rig.run(env, "start") == 0);
     EXPECT(has(rig.calls(), "systemctl --user start tona-server"));
     EXPECT(has(rig.out.str(), "output of systemctl"));  // what the command prints is relayed
-    EXPECT(has(rig.out.str(), "started on port 8662 (progress: tona, log: journalctl --user -u tona-server -f)"));
+    EXPECT(has(rig.out.str(), "started on port 8662; the model is loading (progress: tona status, log: journalctl"));
     EXPECT(rig.run(env, "stop") == 0);
     EXPECT(has(rig.calls(), "systemctl --user stop tona-server") && has(rig.out.str(), "stopped\n"));
 }
@@ -129,7 +129,7 @@ void test_macos_runs_the_foreground_start() {
         << rig.log << "\necho $$ > " << env.server_pid() << "\nexec tona-server 30\n";
     fs::permissions(root / "current/bin/tona", fs::perms::owner_all);
     EXPECT(rig.run(env, "start") == 0);
-    EXPECT(has(rig.out.str(), "started on port 8662 (progress: tona, log: " + env.server_log() + ")"));
+    EXPECT(has(rig.out.str(), "the model is loading (progress: tona status, log: " + env.server_log() + ")"));
     EXPECT(!has(rig.calls(), "systemctl"));
     for (int i = 0; i < 100 && !fs::exists(env.server_pid()); ++i) ::usleep(50000);  // it runs in the background
     EXPECT(fs::exists(env.server_pid()));  // written by the started program itself, as the real one does
