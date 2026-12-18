@@ -146,7 +146,7 @@ void Updater::run_check() {
     view_.failed = out.kind == CheckOutcome::Kind::Failed;
     view_.available = out.kind == CheckOutcome::Kind::Available;
     if (view_.failed) view_.message = "update check: " + out.error;
-    if (out.kind == CheckOutcome::Kind::UpToDate) view_.message = "Up to date";
+    if (out.kind == CheckOutcome::Kind::UpToDate) view_.message = out.note.empty() ? "Up to date" : out.note;
     if (view_.available) {
         available_ = out.release;
         view_.version = available_.manifest.version;
