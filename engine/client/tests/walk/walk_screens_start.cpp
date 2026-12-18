@@ -13,6 +13,7 @@ using namespace tona::client;
 void apply_toggle_log(UiState& s, const Action& a) {
     if (a.kind != ActionKind::ToggleLog) return;
     s.show_log = !s.show_log;
+    s.log_source = "journalctl --user -u tona-server";
     s.log = {"Dec 17 09:02:11 tona-server: model loaded in 93 s",
              "Dec 17 09:02:12 tona-server: listening on 127.0.0.1:8662",
              "Dec 17 09:14:40 tona-server: request 1 done, 612 tokens"};
@@ -64,6 +65,10 @@ std::vector<Screen> running_screens() {
              return s;
          }},
         {"start/loading", [](const World& w) { return loading(w); }},
+        {"start/load-failed-other",
+         [](const World& w) { return loading(w, "DFlash: target_layers entry out of range"); },
+         true,
+         {"Read the log (key l)."}},
         {"start/load-failed",
          [](const World& w) { return loading(w, "not enough memory for the model"); },
          true,
@@ -96,6 +101,13 @@ std::vector<Screen> update_screens() {
     };
 }
 
+// The server ended with an error while it loaded the model: the log of its last start says so
+UiState failed_start(const World& w) {
+    UiState s = w.down("connection refused");
+    s.checks.push_back({"last_start", false, "Error: DFlash: target_layers entry out of range", "read the log"});
+    return s;
+}
+
 std::vector<Screen> down_screens() {
     return {
         {"start/down",
@@ -107,6 +119,19 @@ std::vector<Screen> down_screens() {
              UiState s = w.down("");
              s.checks.clear();
              return s;
+         }},
+        {"start/down-failed-start",
+         [](const World& w) { return failed_start(w); },
+         true,
+         {"The last start failed: Error: DFlash: target_layers entry out of range", "Try again"}},
+        {"start/down-failed-start-log",
+         [](const World& w) {
+             UiState s = failed_start(w);
+             press(s, kDown);
+             UiState log = with_log(s);
+             log.log_source = "~/.local/state/tona/server.log";
+             log.log = {"loading model", "Error: DFlash: target_layers entry out of range"};
+             return log;
          }},
         {"start/down-retry",
          [](const World& w) {

@@ -181,6 +181,12 @@ std::vector<const SettingSpec*> group_rows(size_t group) {
     return rows;
 }
 
+std::string last_start_error(const UiState& s) {
+    for (const Check& c : s.checks)
+        if (c.name == "last_start" && !c.ok) return c.detail;
+    return {};
+}
+
 std::vector<int> close_options(const UiState& s) {
     // Without a running conversation nothing is lost by stopping: that choice comes first
     return running_conversations(s).empty() ? std::vector<int>{1, 0, 2} : std::vector<int>{0, 1, 2};

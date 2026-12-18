@@ -59,6 +59,19 @@ const ModelCard* smaller_card(const UiState& s, const ModelCard& than) {
     return best;
 }
 
+// Three ways forward; after a failed start the port is not the problem, so two: try again, read the log
+void down_options(const UiState& s, Lines& out) {
+    const int port = s.config.s.port;
+    if (!last_start_error(s).empty()) {
+        out.push_back(option_row(s, 0, tr("down_try_again")));
+        out.push_back(option_row(s, 1, tr("down_log")));
+        return;
+    }
+    out.push_back(option_row(s, 0, fill(tr("down_free_port"), std::to_string(s.free_port ? s.free_port : port + 1))));
+    out.push_back(option_row(s, 1, fill(tr("down_retry"), std::to_string(port))));
+    out.push_back(option_row(s, 2, tr("down_log")));
+}
+
 }  // namespace
 
 Lines view_server_down(const UiState& s, int rows) {
@@ -74,22 +87,22 @@ Lines view_server_down(const UiState& s, int rows) {
         out.push_back(" " + dim(tr("msg_remote_readonly")));
         return out;
     }
+    if (const std::string why = last_start_error(s); !why.empty())
+        for (const std::string& l : wrap_lines(fill(tr("down_last_error"), why), s.width - 3))
+            out.push_back(" " + paint_bad(l));
     out.push_back(section_row(tr("down_found")));
     for (const Check& c : s.checks)
         for (std::string& l : check_rows(s, c)) out.push_back(std::move(l));
     if (s.checks.empty()) out.push_back("   " + dim(tr("down_checking")));
     if (s.show_log) {
-        out.push_back(section_row(tr("sec_log")));
+        out.push_back(section_row(log_title(s)));
         const int room = rows - (int)out.size();
         for (int i = std::max(0, (int)s.log.size() - room); i < (int)s.log.size(); i++)
             out.push_back("   " + dim(s.log[(size_t)i]));
         return out;
     }
     out.push_back(section_row(tr("down_options")));
-    const int port = s.config.s.port;
-    out.push_back(option_row(s, 0, fill(tr("down_free_port"), std::to_string(s.free_port ? s.free_port : port + 1))));
-    out.push_back(option_row(s, 1, fill(tr("down_retry"), std::to_string(port))));
-    out.push_back(option_row(s, 2, tr("down_log")));
+    down_options(s, out);
     out.emplace_back("");
     out.push_back(" " + dim(tr("down_waiting")));
     out.push_back(" " + dim(tr("down_ssh")));
