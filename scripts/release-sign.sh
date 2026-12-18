@@ -4,7 +4,7 @@
 # Maintainer only, on the maintainer's machine: check a draft release, sign its manifest with minisign and publish.
 # The CI never has the signing key; this script is the only place where a release becomes installable.
 #
-#   scripts/release-sign.sh vX.Y.Z [--seq N] [--expires-days 180] [--yubikey | --key FILE] [--pubkey FILE]
+#   scripts/release-sign.sh vX.Y.Z [--seq N] [--expires-days 180] [--key FILE | --yubikey] [--pubkey FILE]
 #                           [--severity normal|security] [--yes] [--dir DIR] [--keys-h FILE]
 #                           [--local DIR [--prev-seq N] [--no-builtin-check]] [--rebuild-record FILE]
 #
@@ -20,7 +20,9 @@
 #   7. manifest and signature are uploaded to the draft, then the release is published (asks first)
 #   8. the published files are downloaded again and the signature is checked once more
 #
-# --key     secret key file (default: minisign's own default, ~/.minisign/minisign.key)
+# A release is signed on the YubiKey (PIV slot 9c, scripts/release_sign_yubikey.py) unless --key names a key file.
+# --key     secret key file in place of the YubiKey (key replacement, dry runs)
+# --yubikey sign on the YubiKey: the default without --local, and with --local in place of minisign's default key
 # --pubkey  public key file for step 6 (default: release/main.pub); use release/backup.pub with the backup key
 # --keys-h  header with the compiled-in keys for step 6 (default: engine/update/keys.h); for a key replacement signed with
 #           the old backup key, pass the keys.h of the previous release (git show vPREV:engine/update/keys.h)
@@ -63,6 +65,9 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ "$yubikey" = 0 ] || [ -z "$key" ] || die "--yubikey and --key are mutually exclusive"
+# A key file signs a release only on request (--key): the release key is on the YubiKey, and a missing default key
+# file of minisign would show only at the signing step, after every check has run.
+[ -n "$key" ] || [ -n "$local_dir" ] || yubikey=1
 [ -z "$seq" ] || [[ $seq =~ ^[1-9][0-9]*$ ]] || die "--seq must be a positive integer"
 [ -z "$prev_seq" ] || [[ $prev_seq =~ ^[0-9]+$ ]] || die "--prev-seq must be a non-negative integer"
 [[ $expires_days =~ ^[1-9][0-9]*$ ]] || die "--expires-days must be a positive integer"
@@ -185,8 +190,10 @@ reseal_args=(--dir . --manifest "$draft" --output manifest.json --seq "$seq" --e
 [ -z "$severity" ] || reseal_args+=(--severity "$severity")
 "${manifest_tool[@]}" reseal "${reseal_args[@]}"
 if [ "$yubikey" = 1 ]; then
+    echo "signing on the YubiKey (PIV slot 9c)"
     python3 "$here/release_sign_yubikey.py" sign --pubkey "$pubkey" -m manifest.json -t "$trusted"
 else
+    echo "signing with the key file ${key:-(the default of minisign)}"
     minisign -S "${sign_args[@]}" -m manifest.json -t "$trusted"
 fi
 

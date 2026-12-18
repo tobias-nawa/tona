@@ -326,6 +326,55 @@ def test_sign_without_seq_takes_the_published_seq_plus_one(proof_env) -> None:
     assert "seq 6 > 5" in r.stdout, r.stdout + r.stderr
 
 
+# Stand in for the two signers: each one says that it was asked to sign, and signs nothing
+FAKE_YUBIKEY_SIGNER = """import sys
+
+sys.exit("FAKE-YUBIKEY-SIGNER " + " ".join(sys.argv[1:]))
+"""
+FAKE_MINISIGN_SIGNER = """#!/bin/sh
+echo "FAKE-MINISIGN-SIGNER $*" >&2
+exit 1
+"""
+
+
+def with_fake_signers(p: dict) -> dict:
+    """The signers are fakes and the draft holds a complete manifest, so that step 5 gets as far as signing."""
+    create = ["python3", str(ROOT / "scripts/release_manifest.py"), "create", "--dir", str(p["draft"])]
+    create += ["--output", str(p["draft"] / "manifest.json"), "--version", "0.0.1", "--seq", "1"]
+    create += ["--expires-days", "180", "--source-date-epoch", "1793836800", "--commit", p["commit"]]
+    create += ["--changelog", "Release 0.0.1", "--file", "tona-server:bin/tona-server:0755:linux-x86_64"]
+    subprocess.run(create, check=True)
+    (p["repo"] / "scripts/release_sign_yubikey.py").write_text(FAKE_YUBIKEY_SIGNER, encoding="utf-8")
+    minisign = Path(p["env"]["PATH"].split(":")[0]) / "minisign"
+    minisign.write_text(FAKE_MINISIGN_SIGNER, encoding="utf-8")
+    return p
+
+
+def test_sign_uses_the_yubikey_for_a_release_by_default(proof_env) -> None:
+    r = sign_after_published(with_fake_signers(proof_env))
+    assert r.returncode != 0
+    assert "signing on the YubiKey" in r.stdout, r.stdout + r.stderr
+    assert "FAKE-YUBIKEY-SIGNER sign --pubkey" in r.stderr
+    assert "FAKE-MINISIGN-SIGNER" not in r.stderr
+
+
+def test_sign_uses_a_key_file_only_when_one_is_named(proof_env) -> None:
+    key = proof_env["tmp"] / "test.key"
+    key.write_text("not a key\n", encoding="utf-8")
+    key.chmod(0o600)
+    r = sign_after_published(with_fake_signers(proof_env), "--key", str(key))
+    assert r.returncode != 0
+    assert f"FAKE-MINISIGN-SIGNER -S -s {key} -m manifest.json" in r.stderr, r.stdout + r.stderr
+    assert "FAKE-YUBIKEY-SIGNER" not in r.stderr
+
+
+def test_sign_refuses_the_yubikey_together_with_a_key_file(proof_env) -> None:
+    r = sign_after_published(with_fake_signers(proof_env), "--yubikey", "--key", "any.key")
+    assert r.returncode != 0
+    assert "--yubikey and --key are mutually exclusive" in r.stderr
+    assert "FAKE-" not in r.stderr
+
+
 @pytest.mark.parametrize(
     ("tag", "ok"),
     [
