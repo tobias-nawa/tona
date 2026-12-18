@@ -59,3 +59,13 @@ def test_main_runs_on_git_repo(repo, capsys):
     subprocess.run(["git", "add", "docs/Note.md", "docs/note.md"], cwd=repo, check=True)
     assert case_collisions.main() == 1
     assert "docs/Note.md vs docs/note.md" in capsys.readouterr().err
+
+
+def test_a_tracked_symlink_fails_and_a_file_passes():
+    lines = [
+        "100755 3f2a1b 0\tengine/cmake/test-shims/systemctl",
+        "120000 9c8d7e 0\tengine/cmake/test-shims/launchctl",
+    ]
+    assert case_collisions.find_symlinks(lines) == [
+        "symlink: engine/cmake/test-shims/launchctl (copy the target instead)"
+    ]

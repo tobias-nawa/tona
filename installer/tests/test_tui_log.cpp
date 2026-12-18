@@ -19,7 +19,7 @@ constexpr std::string_view kLong =
 void test_log_view_text() {
     Session s(amd_pc());
     s.wizard().set_step_runner([](const in::Step& st, const std::string&, const in::LineFn& l) {
-        if (!st.title.starts_with("Command ") && !st.title.starts_with("Write")) return 0;
+        if (st.title != "Settings for the command tona") return 0;  // a step of every platform (release_steps.cpp)
         l(std::string(kLong));
         return 1;
     });

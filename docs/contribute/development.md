@@ -190,7 +190,7 @@ Most gates are [pre-commit](https://pre-commit.com) hooks (`.pre-commit-config.y
 | Conflict markers | no unresolved git merge conflict markers in tracked text files | `tools/gates/conflict_markers.py` | the repository |
 | Layers | every `#include "..."` and `#include <...>` of `engine/` follows `engine/layers.toml`; models stay isolated | `tools/gates/layers.py` | the repository |
 | Directory size | at most 60 files per directory in `engine/` and `installer/` | `tools/gates/dir_size.py` | the repository |
-| Case collisions | no case-insensitive path collisions (macOS APFS, Windows NTFS) | `tools/gates/case_collisions.py` | the repository |
+| Case collisions | no case-insensitive path collisions (macOS APFS, Windows NTFS), no tracked symlinks | `tools/gates/case_collisions.py` | the repository |
 | Comments | `TODO(#n)` only, no banner comments, no commented-out code | `tools/gates/comments.py` | the repository |
 | SPDX headers | Copyright and `SPDX-License-Identifier: MIT` on first-party sources | `tools/gates/spdx.py` | the repository |
 | English | no German text outside the allow list | `tools/gates/english.py` | the repository |

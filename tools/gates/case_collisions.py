@@ -1,11 +1,13 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Case-collision gate: no two tracked paths may differ only by ASCII letter case.
+"""Portable-path gate: no two tracked paths may differ only by ASCII letter case, and no tracked path is a symlink.
 
 Usage: case_collisions.py   (reads git ls-files; no arguments)
 
 macOS (APFS) and Windows (NTFS) default to case-insensitive filesystems. Two tracked files or directories whose names
-differ only by ASCII case (for example LICENSES/ and licenses/) corrupt checkouts on those platforms.
+differ only by ASCII case (for example LICENSES/ and licenses/) corrupt checkouts on those platforms. Windows checkouts
+and `git archive | tar -x` on Windows runners cannot create symlinks without developer mode, so the source archive fails
+to unpack; a tracked symlink must be a copy of its target instead.
 """
 
 import string
@@ -39,6 +41,20 @@ def find_collisions(paths: list[str]) -> list[str]:
     return sorted(problems)
 
 
+def find_symlinks(stage_lines: list[str]) -> list[str]:
+    """Reports for every `git ls-files -s` line whose mode is 120000 (a symlink)."""
+    return [
+        f"symlink: {line.split(chr(9), 1)[1]} (copy the target instead)"
+        for line in stage_lines
+        if line.startswith("120000 ")
+    ]
+
+
+def staged_entries(root: str) -> list[str]:
+    out = subprocess.run(["git", "ls-files", "-s", "-z"], capture_output=True, text=True, check=True, cwd=root)
+    return [p for p in out.stdout.split("\0") if p]
+
+
 def tracked_paths(root: str) -> list[str]:
     out = subprocess.run(["git", "ls-files", "-z"], capture_output=True, text=True, check=True, cwd=root)
     return [p for p in out.stdout.split("\0") if p]
@@ -47,12 +63,12 @@ def tracked_paths(root: str) -> list[str]:
 def main() -> int:
     root = repo_root()
     paths = tracked_paths(str(root))
-    problems = find_collisions(paths)
+    problems = find_collisions(paths) + find_symlinks(staged_entries(str(root)))
     return report(
         "case-collisions",
         problems,
         len(paths),
-        "Rename one of the colliding paths so macOS APFS and Windows NTFS checkouts stay clean.",
+        "Rename colliding paths and replace each symlink by a copy, so macOS and Windows checkouts stay clean.",
     )
 
 

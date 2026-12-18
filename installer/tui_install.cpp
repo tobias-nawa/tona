@@ -290,6 +290,8 @@ std::pair<std::string, std::string> Wizard::run_header() const {
     return {"Setting up Tona", std::format("step {} of {}", std::min(done + 1, shown), shown)};
 }
 
+namespace {
+
 // The last `rows` rows of the log, each entry wrapped to `width` (cut nowhere, a long line takes more rows)
 std::vector<std::string> log_tail(const std::deque<std::string>& log, int width, int rows) {
     std::vector<std::string> wrapped;
@@ -302,19 +304,26 @@ std::vector<std::string> log_tail(const std::deque<std::string>& log, int width,
     return wrapped;
 }
 
+void append(Elements& to, Elements rows) {
+    for (Element& r : rows) to.push_back(std::move(r));
+}
+
+}  // namespace
+
 Element Wizard::step_rows() {
     std::lock_guard lk(log_mu_);
     Elements l;
     // after a good run the steps give way to the last page: it needs the room
     const bool done = finished_ && result_ == 0;
-    for (size_t i = 0; i < (show_log_ || done ? 0 : plan_.size()); i++)
-        for (Element& r : step_row(i)) l.push_back(std::move(r));
+    // after a failed run the next action comes first: a long error under a step must not push it off the screen
+    const bool failed = finished_ && result_ != 0;
+    if (failed) append(l, finish_rows());
+    for (size_t i = 0; i < (show_log_ || done ? 0 : plan_.size()); i++) append(l, step_row(i));
     if (!done && !show_log_ && installing_) l.push_back(total_rows());
     if (show_log_)
         for (const std::string& row : log_tail(log_, std::max(ui::kWidth - 1, cols_ - 1), std::max(16, rows_ - 5)))
             l.push_back(ui::dim(row));
-    if (!show_log_)  // the log view is the log: the page of what comes next is behind l
-        for (Element& r : finish_rows()) l.push_back(std::move(r));
+    if (!failed && !show_log_) append(l, finish_rows());  // the log view is the log: what comes next is behind l
     if (!message_.empty()) l.push_back(ui::warn(message_));
     return vbox(l);
 }
