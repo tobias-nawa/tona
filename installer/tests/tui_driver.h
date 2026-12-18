@@ -15,6 +15,7 @@
 
 #include "core/flow.h"
 #include "core/module.h"
+#include "port_guard.h"
 #include "testing/test_support.h"
 #include "tui.h"
 

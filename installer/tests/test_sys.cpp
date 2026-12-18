@@ -20,6 +20,7 @@
 #include "base/io/httplib_include.h"
 #include "core/port.h"
 #include "core/sys.h"
+#include "port_guard.h"
 #include "testing/test_support.h"
 
 namespace fs = std::filesystem;
@@ -346,6 +347,7 @@ void test_format_cmd_detached_cmdline() {
 int main() {
     return tona::test::guard("sys", [&] {
         return run("sys", [&] {
+            use_real_port_probe();  // these tests open their own listeners on ephemeral ports
 #ifndef _WIN32
             test_spawn_detached_env_and_stdio();
             test_spawn_detached_when_stdin_closed();

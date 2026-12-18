@@ -31,6 +31,7 @@
 #include "core/room.h"
 #include "core/space.h"
 #include "core/unit.h"
+#include "port_guard.h"
 
 using namespace tona::install;
 
@@ -195,7 +196,7 @@ void test_port_and_updates() {
     set_port_probe([](int p) { return p == 8662 ? PortState::Busy : p == 8664 ? PortState::Ours : PortState::Free; });
     expect(next_free_port(8662) == 8663, "a taken port proposes the next free one");
     expect(next_free_port(8664) == 8664, "a port of our own server is free");
-    set_port_probe({});
+    tona::test::use_test_port_probe();
     Options o;
     std::string err;
     const char* ok[] = {"setup", "--port", "9100"};
