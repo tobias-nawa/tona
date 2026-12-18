@@ -338,6 +338,10 @@ void test_probe_port_time_wait_is_free() {
     const int lfd = open_listener(port);
     if (lfd < 0) return;  // platform cannot create the state: skip
     const int cfd = loopback_socket();
+    if (cfd < 0) {
+        ::close(lfd);
+        return;
+    }
     const sockaddr_in a = loopback_addr(port);
     const bool connected = ::connect(cfd, reinterpret_cast<const sockaddr*>(&a), sizeof a) == 0;
     const int sfd = connected ? ::accept(lfd, nullptr, nullptr) : -1;
