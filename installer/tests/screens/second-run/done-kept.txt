@@ -5,7 +5,7 @@ Tona is ready
 Kept, not chosen: Nemotron 3 Diarization (0.1 GB). Remove: tona, 2, then x.
 
 What next
-tona start              start the server (the agent commands start it themselves)
+tona start              start the server (agents start it themselves)
 tona                    open the control center
 tona status             see the state, also over SSH
 tona api                OpenAI & Anthropic endpoints + API key
