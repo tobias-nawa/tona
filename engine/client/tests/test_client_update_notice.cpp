@@ -115,6 +115,16 @@ void test_state_json_round_trip() {
     EXPECT(legacy.ok && legacy.state.seq == 4 && legacy.state.checks_enabled);
     EXPECT(legacy.state.available_version.empty() && legacy.state.available_checked_at == 0);
 
+    // checks_chosen: absent in older files (no answer yet), written only when true, a boolean or the file is refused
+    EXPECT(!legacy.state.checks_chosen);
+    EXPECT(tona::update::save_state(layout, {.seq = 4, .checks_enabled = false, .checks_chosen = true}).empty());
+    const auto chosen = tona::update::load_state(layout);
+    EXPECT(chosen.ok && chosen.state.checks_chosen && !chosen.state.checks_enabled);
+    {
+        std::ofstream(layout.state()) << R"({"seq":4,"checks":true,"checks_chosen":1})";
+    }
+    EXPECT(!tona::update::load_state(layout).ok);
+
     // Malformed available_version or unknown keys are rejected
     {
         std::ofstream(layout.state()) << R"({"seq":4,"checks":true,"available_version":"../evil"})";

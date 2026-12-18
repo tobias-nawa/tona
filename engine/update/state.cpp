@@ -33,11 +33,15 @@ StateResult bad(const std::string& why) {
 }
 
 bool is_allowed_state_key(const std::string& key) {
-    return key == "seq" || key == "checks" || key == "platform" || key == "available_version" ||
-           key == "available_checked_at";
+    return key == "seq" || key == "checks" || key == "checks_chosen" || key == "platform" ||
+           key == "available_version" || key == "available_checked_at";
 }
 
 bool parse_optional_fields(const nlohmann::json& j, State& out, std::string& why) {
+    if (j.contains("checks_chosen")) {
+        if (!j["checks_chosen"].is_boolean()) return why = "unexpected content", false;
+        out.checks_chosen = j["checks_chosen"].get<bool>();
+    }
     if (j.contains("platform")) {
         if (!j["platform"].is_string()) return why = "unexpected content", false;
         const std::string plat = j["platform"].get<std::string>();
@@ -185,6 +189,7 @@ StateResult load_state(const Layout& layout) {
 std::string save_state(const Layout& layout, const State& state) {
     try {
         nlohmann::json j = {{"seq", state.seq}, {"checks", state.checks_enabled}};
+        if (state.checks_chosen) j["checks_chosen"] = true;
         if (!state.platform.empty()) j["platform"] = state.platform;
         if (!state.available_version.empty()) j["available_version"] = state.available_version;
         if (state.available_checked_at > 0) j["available_checked_at"] = state.available_checked_at;

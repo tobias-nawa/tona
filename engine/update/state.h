@@ -16,6 +16,9 @@ struct State {
     std::string platform = {};    // installed release platform (e.g. linux-x86_64-cuda); empty in older state.json
     std::string available_version = {};  // cached verified newer release version; empty when up to date
     uint64_t available_checked_at = 0;   // UTC unix seconds when available_version was recorded; 0 if unset
+    // The user answered the question (setup's Finish page, --updates, key c of tona). False: checks_enabled is only the
+    // default, so a setup may ask again with its own default
+    bool checks_chosen = false;
 };
 
 struct StateResult {

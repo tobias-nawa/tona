@@ -185,8 +185,8 @@ void test_hidden_rows() {
     // on PATH already: only the update row
     auto on = finished(home, true, "/usr/bin:" + (home / ".local/bin").string());
     std::string screen = on->screen_text();
-    EXPECT(screen.contains("Last two things") && !screen.contains("to PATH in") &&
-           screen.contains("Check for updates"));
+    EXPECT(screen.contains("One last thing") && !screen.contains("Last two things") && !screen.contains("to PATH in") &&
+           screen.contains("[x] Check for updates"));
     // not a release: only the PATH row
     auto checkout = finished(home, false, "/usr/bin");
     screen = checkout->screen_text();
@@ -194,7 +194,7 @@ void test_hidden_rows() {
     // neither row: no Finish screen, What next at once
     auto none = finished(home, false, "/usr/bin:" + (home / ".local/bin").string());
     screen = none->screen_text();
-    EXPECT(!screen.contains("Last two things") && screen.contains("What next"));
+    EXPECT(!screen.contains("Last two things") && !screen.contains("One last thing") && screen.contains("What next"));
 }
 
 // A long Windows bin_dir (no ~ shortening) wraps across lines on What next instead of clipping at column 80

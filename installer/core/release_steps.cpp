@@ -262,7 +262,7 @@ Step update_checks_step(const Settings& s, const Target& t) {
             [on = on, layout = update::Layout{t.root}](const LineFn& out) {
                 update::StateResult st = update::load_state(layout);
                 if (!st.ok) return out("Failed: " + st.error), 1;
-                st.state.checks_enabled = on;
+                st.state.checks_enabled = on, st.state.checks_chosen = true;
                 std::string err;
                 try {
                     update::ensure_private_root(layout);
