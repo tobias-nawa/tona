@@ -451,7 +451,7 @@ void test_macos_plan(const fs::path& dir) {
     bool login = false, links = false;
     for (const in::Step& step : steps) {
         EXPECT(!step.cmd.contains("systemctl") && !step.title.contains("start script"));
-        login = login || step.title.contains("autostart");
+        login = login || step.title.contains("at every login");
         links = links || step.title.starts_with("Command ");  // the PATH hint is on the last page
     }
     EXPECT(login && links);

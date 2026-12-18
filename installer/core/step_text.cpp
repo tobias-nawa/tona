@@ -34,7 +34,7 @@ constexpr Text TEXTS[] = {
     {"Write the service and enable autostart", "Write the service and start it at login"},
     {"Write the service (no autostart", "Write the service (no autostart: tona start)"},
     {"Start the server at every login", "Start the server at every login (and now)"},
-    {"No autostart: start the server", "No autostart (tona start)"},
+    {"Start reminders at every login", "Reminders in the background, from every login (tona-agent)"},
     {"Update checks: on", "Update checks: on, once a day"},
     {"Update checks: off", "Update checks: off"},
     {"Fetch the signed release", "Download, verify and install the signed release"},

@@ -214,6 +214,29 @@ void test_step_texts(const Module& m, const std::string& repo) {
     }
 }
 
+// A release plan lists only steps that do something: no profile line for a model that ships none, and the step that
+// starts tona-agent at login says so
+void test_release_plan_lists_only_real_steps(const Module& m) {
+    Settings s = m.recommend(ref_pc(66));
+    s.service = false, s.models = {"inkling-2-mini-iq3_s", "cohere-transcribe-2.0", "nemotron-3-diarization"};
+    Target mac = release_target("/nonexistent/tona");
+    mac.macos = true;
+    std::string all;
+    for (const Step& st : plan_steps(ref_pc(66), s, mac)) {
+        all += step_text(st) + "\n";
+        expect(!st.done || !st.title.starts_with("Expert profile"), "no profile step that is done before it starts");
+    }
+    expect(!all.contains("Expert profile"), "no profile line for models without a profile");
+    expect(!all.contains("No autostart"), "no step that only says what does not happen");
+    expect(all.contains("Reminders in the background, from every login (tona-agent)"),
+           "the step that starts tona-agent at login names it");
+    s.models = {"ornith-1.5-35b-a3b", "cohere-transcribe-2.0"};
+    all.clear();
+    for (const Step& st : plan_steps(ref_pc(66), s, mac)) all += step_text(st) + "\n";
+    expect(all.contains("Expert profile: Ornith 1.5 35B") && !all.contains("Expert profile: Cohere"),
+           "a profile line only for the model that ships one");
+}
+
 void test_config(const Module& m, const std::string& repo) {
     Settings c = m.recommend(ref_pc(66));
     c.model = CODER, c.ram_gb = 26.5, c.oea = false, c.drafter = "dflash", c.port = 9000,
@@ -441,6 +464,7 @@ int main(int argc, char** argv) {
         test_estimate_without_card(*m);
         test_drive(*m);
         test_step_texts(*m, repo);
+        test_release_plan_lists_only_real_steps(*m);
         test_config(*m, repo);
         test_config_single_quote_round_trip(*m);
         test_config_rejects_non_finite_and_garbage();
