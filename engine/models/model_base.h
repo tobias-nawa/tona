@@ -119,6 +119,9 @@ public:
     virtual MtpSource mtp_source() const = 0;
     // The drafter files this model accepts; by default none (it runs one token per pass)
     virtual DrafterSupport drafters() const { return {}; }
+    // The hidden states a drafter may read: dflash.target_layers holds indices in [0, drafter_taps()). One per layer,
+    // unless the model visits its layers more than once
+    virtual uint32_t drafter_taps() const { return dims_.n_layer; }
     // Adds what besides the tensor directory changes the tokens or the states of this model (prompt-cache key)
     virtual void fingerprint(Hasher& h) const = 0;
     // One line for /status

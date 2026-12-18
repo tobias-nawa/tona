@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: MIT
 """Inkling-2-Mini through the real tona-server: two chat requests over the OpenAI route, greedy.
 
-Usage: api_inkling.py TONA_SERVER MODEL.gguf
+Usage: api_inkling.py TONA_SERVER MODEL.gguf [DRAFTER.gguf]
 
 Starts the server on a free port (never 8662) with a small context, waits for /health, asks a question with a known
-answer and a second one that must give text, and stops the server by its PID. Needs the GPU and the model.
+answer and a second one that must give text, and stops the server by its PID. Needs the GPU and the model. With
+DRAFTER.gguf the server starts as the setup starts it: with the DSpark drafter (--dflash).
 """
 
 import json
@@ -56,11 +57,12 @@ def wait_ready(server: subprocess.Popen, port: int) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4):
         print(__doc__)
         return 2
     port = free_port()
-    server = subprocess.Popen([sys.argv[1], sys.argv[2], "--port", str(port), "--ctx", "4096"])
+    drafter = ["--dflash", sys.argv[3]] if len(sys.argv) == 4 else []
+    server = subprocess.Popen([sys.argv[1], sys.argv[2], *drafter, "--port", str(port), "--ctx", "4096"])
     try:
         wait_ready(server, port)
         first = chat(port, "What is 2+2? Answer in one short sentence.")["choices"][0]["message"]["content"]

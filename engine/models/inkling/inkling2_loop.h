@@ -135,6 +135,8 @@ public:
     ChatFamily chat_family() const override { return ChatFamily::Inkling; }
     MtpSource mtp_source() const override { return MtpSource::None; }
     DrafterSupport drafters() const override { return {true, false}; }
+    // One state per visit, and the state after the output norm at index n_visits (the last tap of DSpark)
+    uint32_t drafter_taps() const override { return hp_.n_visits() + 1; }
     void fingerprint(Hasher& h) const override;
     std::string describe() const override;
 
