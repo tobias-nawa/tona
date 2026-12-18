@@ -125,7 +125,7 @@ Elements Wizard::machine_rows() {
     l.push_back(machine_row("Memory", std::format("{:.0f} GB", nominal_ram_gb(h)), "ok", true));
     l.push_back(machine_row(
         "Free disk", size_text(static_cast<double>(h.disk_free)) + " under " + ui::short_path(models_dir_of(target_)),
-        "ok", h.disk_free > 0));
+        enough_disk(h) ? "ok" : "low", enough_disk(h)));
     if (g && g->vram_used > 300'000'000)
         l.push_back(machine_row(
             "Screen", std::format("uses {:.1f} GB, tona leaves it room", static_cast<double>(g->vram_used) / 1e9), "ok",

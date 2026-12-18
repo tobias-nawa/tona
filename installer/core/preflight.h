@@ -45,6 +45,9 @@ std::vector<PreflightItem> preflight_checks(const PreflightInput& in);
 // Live readiness checklist for `tona setup` (probes local port).
 std::vector<PreflightItem> preflight_checks(const Hardware& h, const Module* module, const HwMatch& match, int port);
 
+// True when the free space is what the checklist asks for; the machine page marks its row with the same rule.
+bool enough_disk(const Hardware& h);
+
 // True when every preflight item passed (used to auto-skip the Machine stop screen).
 bool preflight_all_ok(const std::vector<PreflightItem>& items);
 

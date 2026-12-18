@@ -48,6 +48,10 @@ double measure_ram_gbs(int threads);
 // repo: root of the engine repository (for the free space under work/)
 Hardware detect(const std::string& repo);
 
+// Free bytes where detect(repo) reads them: one file system call, so the setup can ask again while it waits.
+// -1 if the file system does not answer.
+int64_t free_disk_bytes(const std::string& repo);
+
 #ifdef __APPLE__
 void detect_macos(Hardware& h);  // everything but the drive (hw_macos.cpp)
 #endif
