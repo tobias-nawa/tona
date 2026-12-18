@@ -287,6 +287,8 @@ void Wizard::sync_step2_models(bool force) {
         sync_selection_settings();
         resolve_context(st_.module, s());
     }
+    // Only models named on the command line are taken as they are; the settings of an earlier setup are not
+    if (!first_with_explicit || opts_.named.models.empty()) tick_audio_defaults();
 }
 
 void Wizard::enter_page(Page p) {

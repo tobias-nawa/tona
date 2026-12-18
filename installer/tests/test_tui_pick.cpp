@@ -3,12 +3,15 @@
 // The model page of `tona setup` (Step 2): two winners for two languages, a red language with its mark, one tick across
 // tables, no score on screen, 80 and 160 columns, NO_COLOR, mouse and keys.
 #include <algorithm>
+#include <memory>
 #include <regex>
 #include <string>
+#include <vector>
 
 #include "tests/tui_driver.h"
 
 namespace tt = tona::test::tui;
+namespace in = tona::install;
 using namespace tona::test;
 using tt::Session;
 
@@ -102,9 +105,17 @@ void test_no_score_and_speaker_row() {
     EXPECT(screen.contains("Speaker labels (Nemotron 3 Diarization)"));
     s.keys("down down down down down down down down down down down down down down down");  // to the speaker row
     SEE(s, "Nemotron 3 Diarization · NVIDIA · OpenMDW-1.1");
+    SEE(s, "[x] Speaker labels");  // ticked from the start, with the model for the text
+    s.keys("space");
+    SEE(s, "[ ] Speaker labels");
     s.keys("space");
     SEE(s, "[x] Speaker labels");
-    s.keys("space");
+    // Without a model for the text there is nothing to label: the tick goes with it and does not come back alone
+    s.keys("up up space");
+    SEE(s, "[ ] Cohere Transcribe 2.0");
+    SEE(s, "[ ] Speaker labels");
+    s.keys("down down space");
+    SEE(s, "Speaker labels need a model for audio to text.");
     SEE(s, "[ ] Speaker labels");
 }
 
@@ -152,6 +163,39 @@ void test_mouse_and_keys() {
     EXPECT(s.screen().contains("[ ] Qwen4 35B"));
 }
 
+// The wizard over the settings of an earlier setup that chose `models`; `named` are the models of the command line
+std::unique_ptr<in::Wizard> second_run(const TempDir& dir, std::vector<std::string> models, bool named) {
+    in::Start st;
+    st.h = tt::amd_pc();
+    st.module = in::find_module(st.h);
+    st.match = in::match_hw_class(st.h);
+    st.recommended = st.module->recommend(st.h);
+    st.selection = in::default_selection(st.match.budget);
+    st.selection.models = models;
+    st.settings = in::apply_selection(st.recommended, st.selection);
+    st.had_conf = true;
+    in::Options o;
+    if (named) o.named.models = std::move(models);
+    return std::make_unique<in::Wizard>(std::move(st), o, in::release_target((dir.path() / "root").string()));
+}
+
+// Settings of an earlier setup without audio models still start with both ticked; models named on the command line are
+// taken as they are
+void test_audio_ticked_over_earlier_settings() {
+    const TempDir dir("tui-pick-second-run");
+    const auto step2 = [](in::Wizard& w) {
+        w.set_size(80, 40);
+        for (int i = 0; i < 3 && !w.screen_text().contains("You chose"); i++) w.press(ftxui::Event::Return);
+        return w.screen_text();
+    };
+    const std::string earlier = step2(*second_run(dir, {"inkling-2-mini-iq3_s"}, false));
+    EXPECT(earlier.contains("[x] Inkling 2 Mini") && earlier.contains("[x] Cohere Transcribe 2.0") &&
+           earlier.contains("[x] Speaker labels"));
+    const std::string named = step2(*second_run(dir, {"inkling-2-mini-iq3_s"}, true));
+    EXPECT(named.contains("[x] Inkling 2 Mini") && named.contains("[ ] Cohere Transcribe 2.0") &&
+           named.contains("[ ] Speaker labels"));
+}
+
 }  // namespace
 
 int main() {
@@ -160,6 +204,7 @@ int main() {
         test_red_language_has_a_mark();
         test_one_tick_across_tables();
         test_no_score_and_speaker_row();
+        test_audio_ticked_over_earlier_settings();
         test_widths();
         test_mouse_and_keys();
         return 0;

@@ -15,9 +15,9 @@ You chose  Knowledge: English
   [ ] Qwen4 35B                                                         34.9 GB            ~95 tok/s
   [ ] Ministral 3 14B                                                    8.2 GB            ~34 tok/s
       Audio to text                                                    Download   1 h of audio takes
-  [ ] Cohere Transcribe 2.0                               Recommended    2.4 GB             ~3.5 min
+  [x] Cohere Transcribe 2.0                               Recommended    2.4 GB             ~3.5 min
   [ ] Moondream Parakeet Ultra                                           0.7 GB               ~1 min
-  [ ] Speaker labels (Nemotron 3 Diarization)                            0.1 GB
+  [x] Speaker labels (Nemotron 3 Diarization)                            0.1 GB
 
 
 
@@ -35,6 +35,6 @@ Tona coding test: Python 89% · TypeScript 90% · JavaScript 65% · Rust 90% · 
 
 
 
-Download: 11.9 GB (1 model)  ·  500.0 GB free
+Download: 14.4 GB (3 models)  ·  500.0 GB free
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Enter install & start  Space tick  ↑↓ move  o options  Esc back

@@ -1,4 +1,4 @@
-Setting up Tona                                                                                             step 5 of 10
+Setting up Tona                                                                                             step 5 of 12
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ✓  Download, verify and install the signed release
 ✓  Command tona in ~/.local/bin
@@ -8,15 +8,15 @@ Setting up Tona                                                                 
    downloading       █████████████████░░░░░░░░░░░░░ 56 %
    12.3 GB of 21.7 GB
 ·  Download and verify: Cohere Transcribe 2.0 · 2.4 GB
+·  Download and verify: Nemotron 3 Diarization · 0.1 GB
 ·  Expert profile: Ornith 1.5 35B
 ·  Expert profile: Cohere Transcribe 2.0
+·  Expert profile: Nemotron 3 Diarization
 ·  Write the service (no autostart: tona start)
 ·  Desktop app launcher (tona)
 ──────────────────────────────────────────────────────────────────────────────
-Total   ████████████░░░░░░░░░░░░ 51 %  12.3 GB of 24.1 GB
+Total   ████████████░░░░░░░░░░░░ 50 %  12.3 GB of 24.2 GB
 Still running. Ctrl+C ends after the current step; what is loaded stays and the next run goes on.
-
-
 
 
 
