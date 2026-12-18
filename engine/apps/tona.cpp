@@ -177,7 +177,9 @@ int run_default(const std::vector<std::string>& args, const Env& env) {
 // with a row in client/commands/help.cpp, which holds its usage; tests/test_client_help.cpp walks that table.
 int answer_early(const std::vector<std::string>& args, const std::string& word) {
     if (answer_help(args, std::cout)) return 0;
-    if (word.empty() || word == "help" || word.starts_with('-') || !command_usage(word).empty()) return -1;
+    // "--url ..." opens the control center; a single-dash word is no option of tona and no agent either
+    if (word.empty() || word == "help" || word == "-h" || word.starts_with("--") || !command_usage(word).empty())
+        return -1;
     std::cerr << "tona: unknown command '" << word << "'. Commands: tona";
     for (const std::string& name : command_names()) std::cerr << " | tona " << name;
     std::cerr << " | tona --version\ntona <command> --help prints the options of one command\n";

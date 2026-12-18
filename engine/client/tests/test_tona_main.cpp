@@ -3,210 +3,12 @@
 // The program itself, as a user runs it: the built `tona` copied into a release layout in a temporary directory,
 // started with its own HOME, PATH and install folder, against a stub server on port 8677 (the test port of this work;
 // the server on 8662 is never touched). stdin and stdout are no terminal, so the control centre falls back to its text.
-#ifdef _WIN32
-#include <windows.h>
-#include <winsock2.h>
-#else
-#include <fcntl.h>
-#include <spawn.h>
-#include <sys/wait.h>
-#endif
-
-#include <cstdlib>
-#include <iterator>
-#include <sstream>
-#include <thread>
-
-#include "base/io/httplib_include.h"
-#include "client/commands/help.h"
-#include "client/tests/client_testkit.h"
-#include "core/catalog.h"
-#include "core/hw.h"
-#include "core/module.h"
-#include "core/release_steps.h"
-#include "update/fsutil.h"
-#include "update/manifest.h"
+#include "client/tests/tona_main_rig.h"
 
 using namespace tona::test;
-namespace fs = std::filesystem;
+using namespace tona::test::main_rig;
 
 namespace {
-
-constexpr int kPort = 8677;
-std::string g_tona;  // the built program, first argument of this test
-
-class StubServer {
-public:
-    StubServer() {
-        svr_.Get("/status", [](const httplib::Request&, httplib::Response& res) {
-            res.set_content(R"({"ready": true, "engine": {"state": "idle"}})", "application/json");
-        });
-        svr_.Get("/health", [](const httplib::Request&, httplib::Response& res) {
-            res.set_content(R"({"n_ctx": 131072})", "application/json");
-        });
-        thread_ = std::thread([this] { svr_.listen("127.0.0.1", kPort); });
-        svr_.wait_until_ready();
-    }
-    ~StubServer() {
-        svr_.stop();
-        if (thread_.joinable()) thread_.join();
-    }
-    StubServer(const StubServer&) = delete;
-    StubServer& operator=(const StubServer&) = delete;
-
-private:
-    httplib::Server svr_;
-    std::thread thread_;
-};
-
-struct Result {
-    int code = -1;
-    std::string out, err;
-};
-
-struct Rig {
-    TempDir dir;
-    fs::path root, program, bin;
-
-    explicit Rig(const std::string& name) : dir(name) {
-        root = dir.path() / "share/tona", bin = dir.path() / "fakebin";
-        const fs::path versioned = root / "versions/0.0.1/bin";
-        fs::create_directories(versioned), fs::create_directories(bin), fs::create_directories(dir.path() / "home");
-#ifdef _WIN32
-        program = versioned / "tona.exe";
-        fs::copy_file(g_tona, program);
-        tona::update::set_symlink_atomic("versions/0.0.1", (root / "current").string());
-#else
-        fs::copy_file(g_tona, versioned / "tona");
-        program = versioned / "tona";
-        fs::create_directory_symlink("versions/0.0.1", root / "current");
-        for (const char* name_ : {"claude", "systemctl", "launchctl"}) {
-            std::ofstream(bin / name_) << "#!/bin/sh\necho \"" << name_ << " $*\" >> " << dir.path() / "calls.log"
-                                       << "\npwd -P >> " << dir.path() / "calls.log" << "\nexit 0\n";
-            fs::permissions(bin / name_, fs::perms::owner_all);
-        }
-#endif
-    }
-    std::string calls() const { return read_text((dir.path() / "calls.log").string()); }
-
-    Result run(const std::string& args, const fs::path& exe = {}, const fs::path& install = {}, bool with_dbus = false,
-               bool with_install_env = true) const {
-        const fs::path target = exe.empty() ? program : exe;
-        const fs::path root_dir = install.empty() ? root : install;
-#ifdef _WIN32
-        (void)with_dbus;
-        return run_win32(args, target, root_dir, with_install_env);
-#else
-        return run_posix(args, target, root_dir, with_dbus, with_install_env);
-#endif
-    }
-
-#ifdef _WIN32
-    Result run_win32(const std::string& args, const fs::path& target, const fs::path& root_dir,
-                     bool with_install_env = true) const {
-        const fs::path out = dir.path() / "stdout", err = dir.path() / "stderr";
-        SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
-        HANDLE nul_h = CreateFileA("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING,
-                                   FILE_ATTRIBUTE_NORMAL, nullptr);
-        HANDLE out_h = CreateFileA(out.string().c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS,
-                                   FILE_ATTRIBUTE_NORMAL, nullptr);
-        HANDLE err_h = CreateFileA(err.string().c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS,
-                                   FILE_ATTRIBUTE_NORMAL, nullptr);
-        STARTUPINFOA si{};
-        si.cb = sizeof si;
-        si.dwFlags = STARTF_USESTDHANDLES;
-        si.hStdInput = nul_h, si.hStdOutput = out_h, si.hStdError = err_h;
-        std::string cmd = "\"" + target.string() + "\"" + (args.empty() ? "" : " " + args);
-        const char* sysroot = std::getenv("SystemRoot");
-        const char* cur_path = std::getenv("PATH");
-        std::vector<std::string> env_lines = {
-            "HOME=" + (dir.path() / "home").string(),
-            "LOCALAPPDATA=" + (dir.path() / "home/AppData/Local").string(),
-            "PATH=" + bin.string() + (cur_path ? std::string(";") + cur_path : ""),
-            "XDG_STATE_HOME=" + (dir.path() / "state").string(),
-            "TONA_PORT=" + std::to_string(kPort),
-            "TONA_APP_NO_WINDOW=1",
-            std::string("SystemRoot=") + (sysroot ? sysroot : "C:\\Windows"),
-        };
-        if (with_install_env) env_lines.push_back("TONA_INSTALL_DIR=" + root_dir.string());
-        std::vector<char> env_block;
-        for (const std::string& line : env_lines) {
-            env_block.insert(env_block.end(), line.begin(), line.end());
-            env_block.push_back('\0');
-        }
-        env_block.push_back('\0');
-        PROCESS_INFORMATION pi{};
-        int code = -1;
-        if (CreateProcessA(target.string().c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
-                           env_block.data(), nullptr, &si, &pi)) {
-            WaitForSingleObject(pi.hProcess, 30000);
-            DWORD ec = 1;
-            GetExitCodeProcess(pi.hProcess, &ec);
-            code = static_cast<int>(ec);
-            CloseHandle(pi.hThread), CloseHandle(pi.hProcess);
-        }
-        for (HANDLE h : {nul_h, out_h, err_h})
-            if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
-        auto strip_cr = [](std::string s) {
-            std::erase(s, '\r');
-            return s;
-        };
-        return {code, strip_cr(read_text(out.string())), strip_cr(read_text(err.string()))};
-    }
-#else
-    Result run_posix(const std::string& args, const fs::path& target, const fs::path& root_dir, bool with_dbus = false,
-                     bool with_install_env = true) const {
-        const fs::path out = dir.path() / "stdout", err = dir.path() / "stderr";
-        // posix_spawn, not system(): no shell parses the arguments, and the child gets exactly this environment
-        std::vector<std::string> argv = {"env",
-                                         "-i",
-                                         "HOME=" + (dir.path() / "home").string(),
-                                         "PATH=" + bin.string() + ":/usr/bin:/bin",
-                                         "XDG_STATE_HOME=" + (dir.path() / "state").string(),
-                                         "TONA_PORT=" + std::to_string(kPort),
-                                         "TONA_APP_NO_WINDOW=1"};
-        if (with_install_env) argv.push_back("TONA_INSTALL_DIR=" + root_dir.string());
-        if (with_dbus) argv.emplace_back("DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null");
-        argv.push_back(target.string());
-        std::istringstream words(args);
-        argv.insert(argv.end(), std::istream_iterator<std::string>(words), std::istream_iterator<std::string>());
-        std::vector<char*> raw;
-        raw.reserve(argv.size() + 1);
-        for (std::string& a : argv) raw.push_back(a.data());
-        raw.push_back(nullptr);
-        posix_spawn_file_actions_t actions;
-        posix_spawn_file_actions_init(&actions);
-        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
-        posix_spawn_file_actions_addopen(&actions, 1, out.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
-        posix_spawn_file_actions_addopen(&actions, 2, err.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
-        char* no_env[] = {nullptr};
-        pid_t pid = 0;
-        int status = -1;
-        if (posix_spawn(&pid, "/usr/bin/env", &actions, nullptr, raw.data(), no_env) == 0) waitpid(pid, &status, 0);
-        posix_spawn_file_actions_destroy(&actions);
-        return {WIFEXITED(status) ? WEXITSTATUS(status) : -1, read_text(out.string()), read_text(err.string())};
-    }
-#endif
-};
-
-#ifndef _WIN32
-// What `tona start --foreground` needs to get as far as the server: tona.conf, the model file the settings name and a
-// stand-in tona-server whose script is `body`. Returns the model file.
-fs::path install_server(const Rig& rig, const std::string& body, in::Settings settings = {}) {
-    settings.model = "coder-iq1_m", settings.drafter = "none", settings.port = kPort, settings.api_key = false;
-    const in::CatalogEntry* model = in::find_entry(settings.model);
-    if (!model) return {};
-    const fs::path file = in::model_dir((rig.root / "models").string(), *model) / model->files[0].name();
-    fs::create_directories(file.parent_path());
-    std::ofstream(file) << "x";
-    fs::create_directories(config_dir_of(rig.dir.path() / "home"));
-    std::ofstream(config_dir_of(rig.dir.path() / "home") / "tona.conf") << in::render_release_conf(settings);
-    const fs::path server = rig.root / "versions/0.0.1/bin/tona-server";
-    std::ofstream(server) << "#!/bin/sh\n" << body;
-    fs::permissions(server, fs::perms::owner_all);
-    return file;
-}
-#endif
 
 void test_usage_and_unknown_commands() {
     Rig rig("main-usage");
@@ -223,35 +25,6 @@ void test_usage_and_unknown_commands() {
     EXPECT(help.code == 0 && has(help.out, "tona app") && has(help.out, "tona setup") &&
            has(help.out, "tona uninstall"));
     for (const char* gone : {"install-service", "start-server", "--foreground"}) EXPECT(!has(help.out, gone));
-}
-
-// Every word of the table answers --help and -h through the program itself: exit 0, its usage, nothing started
-void test_every_subcommand_answers_help() {
-    Rig rig("main-help");
-    for (const std::string& word : tona::client::command_names())
-        for (const char* flag : {"--help", "-h"}) {
-            const Result r = rig.run(word + " " + flag);
-            EXPECT(r.code == 0 && !r.out.empty() && r.err.empty());
-            if (word != "setup") EXPECT(r.out == tona::client::command_usage(word));
-        }
-    EXPECT(rig.calls().empty());
-    const Result bad = rig.run("status --bogus");
-    EXPECT(bad.code == 2 && has(bad.err, "tona status: unexpected argument '--bogus'") &&
-           has(bad.err, "usage: tona status"));
-}
-
-// A path that is no folder stops before the server or the agent starts
-void test_a_path_that_is_no_folder_is_an_error() {
-    Rig rig("main-badpath");
-    const std::string missing = (rig.dir.path() / "nowhere").string();
-    const Result gone = rig.run("claude " + missing);
-    EXPECT(gone.code == 2 && has(gone.err, "tona claude: no such folder: " + missing) &&
-           has(gone.err, "usage: tona claude"));
-    const fs::path file = rig.dir.path() / "notes.txt";
-    std::ofstream(file) << "x";
-    const Result is_file = rig.run("claude " + file.string());
-    EXPECT(is_file.code == 2 && has(is_file.err, file.string() + " is a file, give the project folder"));
-    EXPECT(rig.calls().empty() && gone.out.empty());
 }
 
 void test_without_a_terminal_the_centre_prints_the_status() {
@@ -482,8 +255,6 @@ int main(int argc, char** argv) {
     return run("tona_main", [] {
         test_usage_and_unknown_commands();
         test_app_command();
-        test_every_subcommand_answers_help();
-        test_a_path_that_is_no_folder_is_an_error();
         test_without_a_terminal_the_centre_prints_the_status();
         test_custom_install_dir_without_env();
 #ifndef _WIN32

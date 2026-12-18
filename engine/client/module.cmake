@@ -79,6 +79,11 @@ tona_unit_test(update_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_update_cm
 tona_unit_test(tona_main SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_tona_main.cpp LIBS tona_client ARGS
     $<TARGET_FILE:tona>)
 add_dependencies(test_tona_main tona)
+tona_unit_test(tona_main_help SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_tona_main_help.cpp LIBS tona_client ARGS
+    $<TARGET_FILE:tona>)
+add_dependencies(test_tona_main_help tona)
+# Both start a stub server on the same test port
+set_tests_properties(tona_main tona_main_help PROPERTIES RESOURCE_LOCK tona_main_port)
 tona_unit_test(client_text SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_text.cpp LIBS tona_client)
 tona_unit_test(client_state SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_state.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
