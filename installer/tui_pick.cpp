@@ -282,8 +282,38 @@ Element Wizard::pick_body() {
     return vbox(std::move(out));
 }
 
+// A model of the audio table is ticked: the speaker-label model alone writes no text
+bool Wizard::audio_text_ticked() const {
+    const offer::ModelCard* speaker = speaker_label_model();
+    return std::ranges::any_of(st_.selection.models, [&](const std::string& id) {
+        return is_audio_model(id) && !(speaker && id == speaker->id);
+    });
+}
+
+// A recording needs a model for the text, and its speakers are named only with the speaker-label model: both are ticked
+// when the model page is filled, also over the settings of an earlier setup that had neither. The rows stay toggles.
+void Wizard::tick_audio_defaults() {
+    const offer::ModelCard* speaker = speaker_label_model();
+    if (!audio_text_ticked())
+        for (const SetupRec& r : recs_)
+            if (is_audio_model(r.model_id) && toggle_model(st_.selection, r.model_id, st_.match.budget)) break;
+    const bool room = speaker && model_fit(*speaker, st_.match.budget) != list::Fit::TooLarge;
+    if (room && !contains(st_.selection.models, speaker->id) && audio_text_ticked())
+        toggle_model(st_.selection, speaker->id, st_.match.budget);
+    sync_selection_settings();
+    resolve_context(st_.module, s());
+}
+
 void Wizard::pick_toggle(const PickRow& r) {
+    const offer::ModelCard* speaker = speaker_label_model();
+    const auto labels_ticked = [&] { return speaker && contains(st_.selection.models, speaker->id); };
+    if (speaker && r.card->id == speaker->id && !labels_ticked() && !audio_text_ticked()) {
+        message_ = "Speaker labels need a model for audio to text.";
+        return;
+    }
     if (toggle_model(st_.selection, r.card->id, st_.match.budget)) {
+        // Without a model for the text there is nothing to label
+        if (labels_ticked() && !audio_text_ticked()) toggle_model(st_.selection, speaker->id, st_.match.budget);
         message_.clear(), sync_selection_settings(), resolve_context(st_.module, s());
         return;
     }
