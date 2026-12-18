@@ -66,6 +66,12 @@ void test_sink() {
     EXPECT(n == 5);
 }
 
+// Nothing started the server: the first row says how
+void test_what_next_server_down() {
+    const std::vector<std::string> down = in::what_next_lines({}, {"claude", "pi"}, false, false);
+    EXPECT(down.size() == 9 && down[0].starts_with("tona start ") && down[1].starts_with("tona "));
+}
+
 void test_what_next() {
     const std::vector<std::string> plain = in::what_next_lines({}, {"claude", "pi"});
     EXPECT(plain.size() == 8);
@@ -76,7 +82,8 @@ void test_what_next() {
     const std::vector<std::string> with_app = in::what_next_lines({}, {"claude", "pi"}, true);
     EXPECT(with_app.size() == 9 && with_app[0].starts_with("tona app "));
     const std::vector<std::string> none = in::what_next_lines({}, {});
-    EXPECT(none.size() == 9 && none[8].contains("docs/use/client.md"));
+    // a release user has no checkout: the documentation is a link
+    EXPECT(none.size() == 10 && none[9].starts_with("https://") && none[9].contains("docs/use/client.md"));
     // every description starts in the same column
     for (size_t i : {0, 1, 2, 4, 5, 6, 7}) EXPECT(plain[i].size() > 24 && plain[i][23] == ' ' && plain[i][24] != ' ');
     const std::vector<std::string> hint = in::path_hint("/home/u/.local/bin", "/usr/bin");
@@ -105,6 +112,7 @@ int main() {
         test_rate_and_eta();
         test_sink();
         test_what_next();
+        test_what_next_server_down();
         return 0;
     });
 }
