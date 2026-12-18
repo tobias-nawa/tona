@@ -77,6 +77,7 @@ private:
     void do_accept_policy(const std::string& id);
     std::vector<std::string> accepted_policies() const;
     void do_start(bool free_port);
+    void do_restart();
     void do_update_key(const std::string& key);
     void do_launch_agent();
     void do_recommendation();

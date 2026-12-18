@@ -12,6 +12,7 @@
 #include "core/context_plan.h"
 #include "core/module.h"
 #include "core/policy/use_policy.h"
+#include "core/port.h"
 #include "core/sys.h"
 
 using namespace tona::client;
@@ -46,7 +47,10 @@ struct Rig {
     std::string question;
     std::function<void(nlohmann::json&)> edit_status = [](nlohmann::json&) {};  // a variant of the fixture
 
+    // `config set port` looks whether a server runs on the current port: no real port is probed here
+    ~Rig() { tona::install::set_port_probe({}); }
     explicit Rig(const std::string& name) : dir(name) {
+        tona::install::set_port_probe([](int) { return tona::install::PortState::Free; });
         fs::create_directories(dir.path() / "work");
         env = Env::for_checkout(dir.path().string());
         svc.control = &control;

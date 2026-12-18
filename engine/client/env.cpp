@@ -14,6 +14,7 @@
 
 #include "base/env.h"
 #include "core/config.h"
+#include "core/port.h"
 #include "core/release_steps.h"
 #include "core/sys.h"
 #include "core/unit.h"
@@ -168,6 +169,26 @@ Env Env::detect_for(const std::string& exe) {
 }
 
 Env Env::detect() { return detect_for(install::self_exe()); }
+
+void remember_running_port(const Env& env, int port) {
+    std::error_code ec;
+    fs::create_directories(env.state_dir, ec);
+    std::ofstream(env.state_dir + "/running-port", std::ios::trunc) << port << "\n";
+}
+
+Env following_running_server(const Env& env) {
+    const std::string file = env.state_dir + "/running-port";
+    int port = 0;
+    if (!(std::ifstream(file) >> port) || port < 1 || port > 65535 || port == env.port) return env;
+    if (install::probe_port(port) != install::PortState::Ours) {
+        std::error_code ec;
+        fs::remove(file, ec);
+        return env;
+    }
+    Env running = env;
+    running.port = port;
+    return running;
+}
 
 std::string Env::url() const { return std::format("http://127.0.0.1:{}", port); }
 

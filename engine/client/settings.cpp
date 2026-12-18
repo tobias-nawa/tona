@@ -109,6 +109,29 @@ std::function<void(install::Settings&)> local_resolver(const Env& env, std::stri
     };
 }
 
+Recommendation recommend_settings(const install::Hardware& hw, const install::Module& module,
+                                  const install::Settings& current, double own_vram_bytes) {
+    install::Hardware free_hw = hw;
+    if (const install::Gpu* picked = module.pick(hw))
+        for (install::Gpu& g : free_hw.gpus)
+            if (&g - free_hw.gpus.data() == picked - hw.gpus.data())
+                g.vram_used = std::max<int64_t>(0, g.vram_used - static_cast<int64_t>(own_vram_bytes));
+    Recommendation r;
+    r.settings = module.recommend(free_hw);
+    install::Settings& s = r.settings;
+    if (hw.ram_total > 0) {
+        const bool server = current.use == "server";
+        const install::Priority p = install::priority_from_id(current.priority);
+        install::apply_room(s, install::room_plan(hw, server, p, s.vram_gb), server, p);
+        install::resolve_context(&module, s);
+    }
+    if (const SettingSpec* spec = find_setting("vram_gb"); spec && s.vram_gb > 0 && s.vram_gb < spec->min) {
+        r.vram_kept = true, r.vram_free_gb = s.vram_gb, r.vram_min_gb = spec->min;
+        s.vram_gb = current.vram_gb;
+    }
+    return r;
+}
+
 Config load_config(const Env& env) {
     Config c;
     c.s = load_settings(env);

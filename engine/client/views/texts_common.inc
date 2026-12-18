@@ -71,6 +71,8 @@
     {"msg_no_folder", "No such folder: {}"},
     {"msg_no_recommendation", "No recommendation for this hardware."},
     {"msg_recommendation_set", "Recommendation filled in. Key s saves."},
+    {"msg_recommendation_vram",
+     "Filled in. Graphics memory stays {} GB: only {} GB are free, the minimum is {} GB. Key s saves."},
     {"msg_coming", "This model is not built into Tona yet."},
     {"msg_already_loaded", "This model is running already."},
     {"msg_download_first", "Download it first: key d."},
