@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "update/release.h"
 
+#include "update/activate.h"
 #include "update/state.h"
 
 namespace tona::update {
@@ -41,6 +42,13 @@ CheckOutcome check_for_update(const UpdateEnv& env) {
     const std::string sig_url = env.base.signature_url(), manifest_url = env.base.manifest_url();
     const FetchResult sig_r = fetch_text(env.fetch, {sig_url, kMaxSignatureBytes, 0, 30}, sig);
     if (!sig_r.ok) {
+        // "latest" names no release until the first stable one is published, so an installed release candidate gets a
+        // 404 there. That is no failure. A stable install came from "latest": there a 404 stays an error.
+        if (sig_r.status == 404 && linked_version(env.layout, "current").contains("-rc.")) {
+            out.kind = CheckOutcome::Kind::UpToDate;
+            out.note = "No stable release yet";
+            return out;
+        }
         out.error = "signature download failed (" + sig_url + "): " + sig_r.error;
         return out;
     }
