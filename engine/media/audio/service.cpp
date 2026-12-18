@@ -470,7 +470,10 @@ AudioResult<TranscriptionResult> AudioService::transcribe_bytes(std::string_view
             res.error = std::move(backend.error);
             return res;
         }
-        asr = backend.value->transcribe(pcm.value, req);
+        // Speaker labels are merged word by word: without word times a recording is one segment with one speaker
+        TranscribeRequest asr_req = req;
+        asr_req.word_timestamps = req.word_timestamps || req.diarize;
+        asr = backend.value->transcribe(pcm.value, asr_req);
     }
     if (!asr.ok()) {
         res.error = std::move(asr.error);

@@ -61,7 +61,7 @@ public:
     size_t last_samples = 0;
 
     AudioResult<TranscriptionResult> transcribe(const std::vector<float>& pcm16k,
-                                                const TranscribeRequest& /*req*/) override {
+                                                const TranscribeRequest& req) override {
         last_samples = pcm16k.size();
         AudioResult<TranscriptionResult> r;
         if (fail_asr) {
@@ -70,7 +70,8 @@ public:
         }
         r.value.text = "Hello world";
         r.value.language = "en";
-        r.value.words = {{"Hello", 0, 400, ""}, {"world", 500, 900, ""}};
+        // As the models do: word times only when the request asks for them
+        if (req.word_timestamps) r.value.words = {{"Hello", 0, 400, ""}, {"world", 500, 900, ""}};
         return r;
     }
 
