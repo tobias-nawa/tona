@@ -197,20 +197,20 @@ Step unit_step(const Settings& s, const Target& t) {
 }
 
 // Windows: no service manager. With "At login" a value of the Run key starts `tona start` at every login
-// (autostart.h); without it an entry of an earlier installation is removed.
+// (autostart.h); without it an entry of an earlier installation is removed. Both start tona-agent at every login.
 Step run_key_step(const Settings& s, const Target& t) {
     const std::string title =
-        s.service ? "Start the server at every login (and now)" : "No autostart: start the server with tona start";
+        s.service ? "Start the server at every login (and now)" : "Start reminders at every login (tona-agent)";
     return {title, "(HKCU Run key Tona)", false, [s = s, t = t](const LineFn& out) {
                 return install_login_autostart(false, t.root, s.service, s.service, out);
             }};
 }
 
 // macOS: no systemd. With "At login" a LaunchAgent runs `tona start --foreground` at every login (autostart.h);
-// without it an agent of an earlier installation is removed.
+// without it an agent of an earlier installation is removed. Both start tona-agent at every login.
 Step login_agent_step(const Settings& s, const Target& t) {
     const std::string title =
-        s.service ? "Start the server at every login (and now)" : "No autostart: start the server with tona start";
+        s.service ? "Start the server at every login (and now)" : "Start reminders at every login (tona-agent)";
     return {title, "(" + launch_agent_path() + ")", false,
             [s = s, t = t](const LineFn& out) { return install_login_autostart(true, t.root, s.service, true, out); }};
 }
@@ -480,7 +480,8 @@ std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const
             st.push_back(model_step(t, s, did, src));
         }
     }
-    for (const std::string& id : models_of(s)) st.push_back(profile_step(t, id));
+    for (const std::string& id : models_of(s))
+        if (find_profile(id)) st.push_back(profile_step(t, id));  // no step for a model that ships no profile
     if (s.unit) st.push_back(t.windows ? run_key_step(s, t) : t.macos ? login_agent_step(s, t) : unit_step(s, t));
     st.push_back(desktop_launcher_step(t));
     return st;
