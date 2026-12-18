@@ -255,6 +255,11 @@ void test_stale_port_note_is_dropped() {
     remember_running_port(env, kOldPort);
     EXPECT(following_running_server(env).port == kNewPort);
     EXPECT(!fs::exists(env.state_dir + "/running-port"));
+    // After the restart a server answers on the saved port: the note is old, whatever answers on the old port
+    in::set_port_probe([](int) { return in::PortState::Ours; });
+    remember_running_port(env, kOldPort);
+    EXPECT(following_running_server(env).port == kNewPort);
+    EXPECT(!fs::exists(env.state_dir + "/running-port"));
     in::set_port_probe({});
     // No server answers on the old port: the first command after the save says nothing about a running server
     FakeControl control;
