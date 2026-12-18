@@ -81,6 +81,26 @@ void test_not_a_release_installation() {
     EXPECT(rig.server.hits("/releases/latest/download/manifest.json") == 0);
 }
 
+// "latest" names no release while only release candidates exist: for an installed candidate the 404 is no failure,
+// for a stable install it is
+void test_no_stable_release_yet() {
+    const auto check = [](const std::string& installed) {
+        Rig rig("updater-no-stable-" + installed);
+        auto u = rig.make();
+        u->set_checks(true);  // creates the private install root
+        std::filesystem::create_directories(rig.env.layout.root / "versions" / installed);
+        std::filesystem::create_directory_symlink("versions/" + installed, rig.env.layout.current());
+        u->tick();
+        EXPECT(wait_until([&] { return rig.server.hits("/releases/latest/download/manifest.json.minisig") > 0; }));
+        EXPECT(wait_until([&] { return idle(*u) && u->view().message != "Update checks are on"; }));
+        return u->view();
+    };
+    const up::UpdateView candidate = check("1.0.0-rc.4");
+    EXPECT(!candidate.failed && !candidate.available && candidate.message == "No stable release yet");
+    const up::UpdateView stable = check("1.0.0");
+    EXPECT(stable.failed && stable.message.contains("signature download failed"));
+}
+
 void test_enable_check_install() {
     Rig rig("updater-flow");
     FakeRelease r = make_release("0.3.0", 3);
@@ -418,6 +438,7 @@ int main() {
         test_checks_are_off_by_default();
         test_not_a_release_installation();
         test_enable_check_install();
+        test_no_stable_release_yet();
         test_failures_are_reported();
         test_install_failure_leaves_current();
         test_roll_back_key();
