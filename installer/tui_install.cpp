@@ -290,8 +290,6 @@ std::pair<std::string, std::string> Wizard::run_header() const {
     return {"Setting up Tona", std::format("step {} of {}", std::min(done + 1, shown), shown)};
 }
 
-namespace {
-
 // The last `rows` rows of the log, each entry wrapped to `width` (cut nowhere, a long line takes more rows)
 std::vector<std::string> log_tail(const std::deque<std::string>& log, int width, int rows) {
     std::vector<std::string> wrapped;
@@ -303,6 +301,8 @@ std::vector<std::string> log_tail(const std::deque<std::string>& log, int width,
     if (static_cast<int>(wrapped.size()) > rows) wrapped.erase(wrapped.begin(), wrapped.end() - rows);
     return wrapped;
 }
+
+namespace {
 
 void append(Elements& to, Elements rows) {
     for (Element& r : rows) to.push_back(std::move(r));

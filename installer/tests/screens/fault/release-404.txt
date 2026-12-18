@@ -1,5 +1,6 @@
 Setting up Tona                                                                                             step 1 of 10
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Stopped, see the log (l). After fixing it, run tona setup again.
 ✗  Download, verify and install the signed release
    Nothing installed: manifest download failed
    (http://127.0.0.1:PORT/releases/latest/download/manifest.json): server
@@ -16,7 +17,6 @@ Setting up Tona                                                                 
 ·  Desktop app launcher (tona)
 ──────────────────────────────────────────────────────────────────────────────
 Total   ░░░░░░░░░░░░░░░░░░░░░░░░ 0 %  0.0 GB of 24.1 GB
-Stopped, see the log (l). After fixing it, run tona setup again.
 
 
 
