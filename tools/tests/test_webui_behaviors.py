@@ -270,14 +270,14 @@ fetchHandler = async () => ({
 await view.sendContent("bad");
 assert.equal(view.messageCount, 2, "pre-persist HTTP 400 must not drift messageCount");
 
-// 1d. Server-persisted engine_down & model_missing keep user node and increment messageCount (+1 each)
+// 1d. engine_down stores no turn (the message goes back into the input); model_missing keeps the stored turn (+1)
 fetchHandler = async () => ({
   ok: false,
   status: 503,
   json: async () => ({ error: "engine_down", message: "Engine down" }),
 });
 await view.sendContent("kept-down");
-assert.equal(view.messageCount, 3, "engine_down keeps persisted user turn on server (+1)");
+assert.equal(view.messageCount, 2, "engine_down stores nothing on the server");
 
 fetchHandler = async () => ({
   ok: false,
@@ -285,7 +285,7 @@ fetchHandler = async () => ({
   json: async () => ({ error: "model_missing", message: "Missing model", model: { id: "m1", name: "M1" } }),
 });
 await view.sendContent("kept-missing");
-assert.equal(view.messageCount, 4, "model_missing keeps persisted user turn on server (+1)");
+assert.equal(view.messageCount, 3, "model_missing keeps persisted user turn on server (+1)");
 
 // 1e. Cross-chat finishStream must not decrement the newly shown chat's messageCount
 let rejectPending;
