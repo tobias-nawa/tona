@@ -444,13 +444,22 @@ void populate_server_models(int port, AgentContext& c) {
     if (c.n_ctx == 0 && active->n_ctx > 0) c.n_ctx = active->n_ctx;
 }
 
+// -1: go on; help must not load a model
+int precheck(const std::string& agent, const std::vector<std::string>& rest, LaunchIo& io) {
+    const bool help = !rest.empty() && (rest[0] == "--help" || rest[0] == "-h");
+    if (is_agent(agent) && help) return *io.out << agent_usage(agent), 0;
+    if (is_agent(agent) && install::which(agent)) return -1;
+    const std::string docs = std::string("\nSupported agents and their installation: ") + kAgentDocs + "\n";
+    return *io.err << "tona: " << agent << " is not installed" << docs, 1;
+}
+
 }  // namespace
 
 int run_agent(const Env& env, Control& control, const std::vector<std::string>& args, LaunchIo& io,
               const LaunchOptions& options) {
     const std::string agent = args.empty() ? "" : args[0];
     std::vector<std::string> rest(args.size() > 1 ? args.begin() + 1 : args.end(), args.end());
-    if (!is_agent(agent) || !install::which(agent)) return *io.err << "tona: " << agent << " is not installed\n", 1;
+    if (const int rc = precheck(agent, rest, io); rc >= 0) return rc;
     // The first argument may be the project folder (the control centre starts agents this way); the agent runs in it
     // and X-Tona-Project names it. Other arguments go to the agent as they are.
     std::error_code ec;

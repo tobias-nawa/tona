@@ -8,6 +8,7 @@
 
 #include <iosfwd>
 #include <string>
+#include <vector>
 
 #include "client/env.h"
 
@@ -18,6 +19,12 @@ bool is_service_command(const std::string& word);
 
 // Runs `action` (start, stop or restart); returns an exit code (0 ok, 1 failed)
 int run_service_command(const Env& env, const std::string& action, std::ostream& out);
+
+// The command line of `tona start|stop|restart [args]`: `--help` or `-h` prints the usage on `out` and returns 0, any
+// other argument prints an error and the usage on `err` and returns 2; in both cases nothing is started or stopped.
+// Without arguments it runs the action (run_service_command).
+int run_service_args(const Env& env, const std::string& action, const std::vector<std::string>& args, std::ostream& out,
+                     std::ostream& err);
 
 // `tona autostart on|off|status` (release installation): the start of the server at login (core/autostart.h). Exit
 // code 0 ok, 1 failed, 2 wrong argument or a checkout.

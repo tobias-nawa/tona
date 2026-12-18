@@ -145,7 +145,7 @@ int dispatch_lifecycle(const std::string& word, const std::vector<std::string>& 
     if (word == "start" && !rest.empty() && rest[0] == "--detach") return start_background(env, std::cout);
     if (word == "stop" && !rest.empty() && rest[0] == "--detach") return stop_background(env, std::cout);
     if (word == "autostart") return run_autostart_command(env, rest.empty() ? "" : rest[0], std::cout, std::cerr);
-    return run_service_command(env, word, std::cout);
+    return run_service_args(env, word, rest, std::cout, std::cerr);
 }
 
 int run_lifecycle(const std::string& word, const std::vector<std::string>& args, const Env& env) {

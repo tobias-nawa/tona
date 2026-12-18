@@ -70,6 +70,13 @@ bool write_temp_private(const fs::path& tmp, const std::string& content) {
 
 }  // namespace
 
+std::string agent_usage(const std::string& agent) {
+    return "usage: tona " + agent + " [folder] [" + agent + " options]\nRuns " + agent +
+           " in the folder (default: here) against the local server, starting the server first if none runs.\n"
+           "Options after the folder go to " +
+           agent + " as they are.\n";
+}
+
 bool is_agent(const std::string& word) {
     return word == "claude" || word == "opencode" || word == "junie" || word == "pi";
 }
