@@ -1,6 +1,6 @@
 Setting up Tona                                                                                             step 1 of 12
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Stopped, see the log (l). After fixing it, run tona setup again.
+Nothing was installed. Check the network and run the install command again.
 ✗  Download, verify and install the signed release
    Nothing installed: This tona setup is a developer build and is not
    installed, so it cannot install a signed release. Run `just install`
@@ -18,8 +18,8 @@ Stopped, see the log (l). After fixing it, run tona setup again.
 ·  Expert profile: Nemotron 3 Diarization
 ·  Write the service (no autostart: tona start)
 ·  Desktop app launcher (tona)
-──────────────────────────────────────────────────────────────────────────────
-Total   ░░░░░░░░░░░░░░░░░░░░░░░░ 0 %  0.0 GB of 24.2 GB
+
+
 
 
 

@@ -250,7 +250,7 @@ void test_cancel() {
         s.keys("esc");
         SEE(s, "Setting up Tona");
         s.keys("q");
-        SEE(s, "Still running. Ctrl+C ends after the current step");
+        SEE(s, "Still running. Ctrl+C stops now; finished downloads stay");
         EXPECT(!s.wizard().done());
         go.set_value();
         s.wizard().wait_installed();

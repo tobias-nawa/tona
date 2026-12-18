@@ -47,6 +47,14 @@ std::vector<std::string> installed_agents();
 // The last `rows` rows of the log, each entry wrapped to `width` (cut nowhere, a long line takes more rows)
 std::vector<std::string> log_tail(const std::deque<std::string>& log, int width, int rows);
 
+// The line under a stopped installation. `release_step_failed`: the failed step is the install of the signed release
+// (the first step of a release plan), so nothing is installed and there is no `tona` to run. `error` is what that step
+// said. After a later step the program is installed and `tona setup` goes on.
+std::string stop_advice(bool release_step_failed, const std::string& error);
+// The model name for `tona setup --models` from the title of a download step; empty for any other step and for a
+// drafter (it follows its model)
+std::string model_of_step_title(const std::string& title);
+
 // What the screen shows besides the 2 main pages
 enum class View { Pages, Options, Details, Advanced, Help, NoGpu, NoSpace, Policy, Failed };
 
@@ -246,6 +254,9 @@ private:
     ftxui::Elements step_row(size_t i);
     ftxui::Elements step_detail(StepState st);
     ftxui::Elements finish_rows();
+    ftxui::Elements stop_rows();
+    bool total_wanted(bool done, bool failed) const;
+    std::string failed_models();
     ftxui::Element total_rows();                             // rule and the bar over all downloads, while the steps run
     std::pair<std::string, std::string> run_header() const;  // the header line while the steps run and after them
 

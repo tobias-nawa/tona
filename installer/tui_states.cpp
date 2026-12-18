@@ -223,6 +223,19 @@ bool Wizard::key_no_space(const Event& e) {
     return true;
 }
 
+// The names for `tona setup --models` of the downloads that failed (the model of the setup when none is named)
+std::string Wizard::failed_models() {
+    std::string names;
+    {
+        std::lock_guard lk(log_mu_);
+        for (size_t i = 0; i < plan_.size() && i < state_.size(); i++) {
+            const std::string id = state_[i] == StepState::Failed ? model_of_step_title(plan_[i].title) : "";
+            if (!id.empty()) names += (names.empty() ? "" : ",") + id;
+        }
+    }
+    return names.empty() ? s().model : names;
+}
+
 // The failed step of the plan and what it said; nothing else of the run: the page must leave room for its choices
 Element Wizard::failed_body() {
     Elements l = {ui::title("Here we go"), ui::bad("Download failed")};
@@ -244,7 +257,7 @@ Element Wizard::failed_body() {
     l.push_back(ui::title("What you can do"));
     const char* const en[] = {"Resume", "Quit; the next tona setup goes on"};
     for (int i = 0; i < 2; i++) l.push_back(ui::highlight(ui::plain(ui::cursor(i == cursor_) + en[i]), i == cursor_));
-    l.push_back(ui::dim("Same from a shell: tona setup --models <name> --yes"));
+    l.push_back(ui::dim("Same from a shell: tona setup --models " + failed_models() + " --yes"));
     return vbox(l);
 }
 
