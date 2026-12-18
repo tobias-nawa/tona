@@ -13,6 +13,7 @@ export const api = {
   signOut: () => json("DELETE", "/api/session"),
   engine: () => json("GET", "/api/engine"),
   status: () => json("GET", "/api/status"),
+  engineState: () => json("GET", "/api/engine/state"),
   engineStart: () => json("POST", "/api/engine/start", {}),
   engineStop: () => json("POST", "/api/engine/stop", { confirm: true }),
   engineYield: () => json("POST", "/api/engine/yield", {}),

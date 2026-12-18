@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 
@@ -90,7 +91,8 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 			if step == 0 {
 				return answer, err
 			}
-			emit("error", map[string]string{"error": "engine_error", "message": "The engine did not answer: " + err.Error()})
+			log.Printf("engine did not answer: %v", err)
+			emit("error", map[string]string{"error": "engine_error", "message": "The engine did not answer."})
 			answer.Stopped = true
 			break
 		}
@@ -101,7 +103,8 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 		reasoning.WriteString(msg.Reasoning)
 		answer.Stopped = msg.Stopped
 		if err != nil && !errors.Is(err, context.Canceled) {
-			emit("error", map[string]string{"error": "engine_error", "message": "The engine stopped: " + err.Error()})
+			log.Printf("engine stopped: %v", err)
+			emit("error", map[string]string{"error": "engine_error", "message": "The engine stopped."})
 		}
 		if err != nil || len(msg.Calls) == 0 || msg.Stopped {
 			break
