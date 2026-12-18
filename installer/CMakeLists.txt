@@ -168,6 +168,12 @@ target_link_libraries(test_tui_flows PRIVATE tona_setup)
 target_include_directories(test_tui_flows PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine)
 target_compile_options(test_tui_flows PRIVATE ${TONA_WARN_FLAGS})
 add_test(NAME tui_flows COMMAND test_tui_flows)
+# `tona setup` without a screen: the reason of an abort, the models that are no longer chosen
+add_executable(test_headless tests/test_headless.cpp)
+target_link_libraries(test_headless PRIVATE tona_setup)
+target_include_directories(test_headless PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine)
+target_compile_options(test_headless PRIVATE ${TONA_WARN_FLAGS})
+add_test(NAME headless COMMAND test_headless)
 # The free space in the wizard: read again only while a page says there is too little of it
 add_executable(test_tui_disk tests/test_tui_disk.cpp)
 target_link_libraries(test_tui_disk PRIVATE tona_setup)

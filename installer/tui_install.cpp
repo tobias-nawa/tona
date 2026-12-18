@@ -11,6 +11,7 @@
 #include "core/describe.h"
 #include "core/release_steps.h"
 #include "core/shell_path.h"
+#include "core/space.h"
 #include "core/sys.h"
 #include "core/win/user_path.h"
 #include "offer/offer.h"
@@ -272,6 +273,12 @@ void append_what_next_line(Elements& l, const std::string& line) {
         for (const std::string& w : ui::wrap_lines(line, 78)) l.push_back(ui::plain(w));
 }
 
+// Setup deletes nothing: a model that is no longer chosen keeps its files, and the page says so
+void append_kept_lines(Elements& l, const std::vector<KeptModel>& kept) {
+    for (const KeptModel& k : kept)
+        for (const std::string& w : ui::wrap_lines(kept_line(k), 78)) l.push_back(ui::dim(w));
+}
+
 }  // namespace
 
 // The advice under a stopped installation. Called with log_mu_ held.
@@ -308,6 +315,7 @@ Elements Wizard::finish_rows() {
     const std::string base_url = std::format("http://{}:{}", s().network ? "0.0.0.0" : "127.0.0.1", s().port);
     const bool server_up = s().service && s().unit;
     l.push_back(ready_headline(s(), base_url, server_up));
+    append_kept_lines(l, kept_models(s(), models_dir_of(target_)));
     l.push_back(ui::blank());
     l.push_back(ui::title("What next"));
     const std::string bin = target_.bin_dir.empty() ? home() + "/.local/bin" : target_.bin_dir;

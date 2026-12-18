@@ -99,6 +99,37 @@ int plan_exit_code(const PlanDoc& p) {
     return has_error_note(p.notes) ? kExitFailed : kExitOk;
 }
 
+std::string plan_abort_reason(const PlanDoc& p, bool release) {
+    switch (plan_exit_code(p)) {
+        case kExitNoHardware:
+            return "No backend runs on this hardware, so there is nothing to install.\n";
+        case kExitMissingTools: {
+            std::string names;
+            for (const Package& k : p.packages)
+                if (k.required && (!k.found || !k.problem.empty())) names += (names.empty() ? "" : ", ") + k.id;
+            return "Required programs are missing: " + names + ". Install them (see Packages above), then run again.\n";
+        }
+        case kExitNoSpace: {
+            const std::string how = release ? "Install fewer models with --models, or put the models on another drive "
+                                              "with --models-dir DIR."
+                                            : "Install fewer models with --models, or free up space.";
+            return std::format(
+                "Not enough space in {}: to download {}, free {}. A buffer for conversations on the SSD comes on top: "
+                "{}.\n{}\n",
+                p.models_dir, size_text(static_cast<double>(p.to_load)), size_text(static_cast<double>(p.free_bytes)),
+                size_text(static_cast<double>(kBufferBytes)), how);
+        }
+        case kExitFailed: {
+            std::string out;
+            for (const Note& n : p.notes)
+                if (n.warn) out += "ERROR: " + n.text + "\n";
+            return out;
+        }
+        default:
+            return "";
+    }
+}
+
 std::string plan_text(const PlanDoc& p) {
     const Settings& s = p.settings;
     std::string t = hardware_text(p.hw, p.module) + class_line(p);
@@ -121,6 +152,7 @@ std::string plan_text(const PlanDoc& p) {
                      size_text(static_cast<double>(p.free_bytes)), size_text(static_cast<double>(kBufferBytes)));
     for (const DownloadLicence& d : licences_to_download(s, p.models_dir))
         for (const std::string& line : licence_lines(d.info)) t += "  " + d.models + " " + line + "\n";
+    for (const KeptModel& k : kept_models(s, p.models_dir)) t += kept_line(k) + "\n";
     if (p.module) {
         const RoomPlan r = room_plan(p.hw, s.use == "server", priority_from_id(s.priority), s.vram_gb);
         t += std::format(
@@ -162,6 +194,10 @@ std::string plan_json(const PlanDoc& p) {
         models.push_back(m);
     }
     j["models"] = models;
+    json kept = json::array();
+    for (const KeptModel& k : kept_models(s, p.models_dir))
+        kept.push_back({{"id", k.id}, {"size_bytes", k.bytes}, {"remove", "tona, key 2 (Models), select it, key x"}});
+    j["kept_models"] = kept;
     j["drafter"] = s.drafter == "none" ? json() : json(drafter_entry_id(s.drafter, s.model));
     j["download"] = {{"bytes", p.to_load},
                      {"here_bytes", p.here},

@@ -19,6 +19,12 @@ Press `o` on step 2 to adjust parallel agents, context per agent, RAM room prior
 
 **Keys:** Enter continue or install & start, arrows or `Tab` move, Space toggle, `o` options, `i` model details, `e` advanced engine tuning, Esc or Backspace back, `?` help, `q` quit (not while a step runs), `p` recheck free space, `l` log. Below 80 x 24 only a "too small" notice shows. `NO_COLOR` switches colors off; classic Windows PowerShell (`conhost.exe` without `WT_SESSION` or `TERM_PROGRAM`) uses reverse-video highlights so selections stay readable on a blue background.
 
+**Second run.** A model whose files are already in the models folder shows `on disk` in the Download column instead of a
+size, and the total under the table counts only what is still missing. A model you leave unticked (or leave out of
+`--models`) is dropped from `TONA_MODELS`, but its files stay: setup never deletes a model. The last page, the plan
+(`--dry-run`, `--print`, and the start of `--yes`) and the `kept_models` field of the JSON plan name each such model with
+its size on disk. To remove the files, open `tona`, press `2` for Models, select the model and press `x`.
+
 A language without measurement says "still open". Download time assumes 100 Mbit/s. Speeds are ranges:
 [speed estimate](#speed-estimate).
 
@@ -155,19 +161,19 @@ guided setup pre-filled (terminal) or is a usage error (no terminal).
 | Code | Meaning |
 |---|---|
 | 0 | done; with a plan option: the plan can run |
-| 1 | a step failed, or the plan has errors |
+| 1 | a step failed, or the plan has errors (each `ERROR:` line is repeated above the abort line) |
 | 2 | usage error; no terminal and nothing to do |
 | 3 | no backend for this hardware |
-| 4 | not enough free space |
+| 4 | not enough free space; the abort line is preceded by the folder, what is to download, what is free, and the way out: fewer models with `--models`, another drive with `--models-dir` |
 | 5 | a download failed (the next run resumes) |
 | 6 | a named task is not available yet |
-| 7 | a required program is missing |
+| 7 | a required program is missing (the line above the abort names it) |
 
 ### The JSON plan
 
 Schema 1: `hardware` (`class`, `class_exact`, `ram_bytes`, `disk_free_bytes`, `backend`), `tasks`, `languages`, `models`
 (`id`, `role` `primary` or `additional`, `size_bytes`, `present`, `speed`: `"unknown"` or `decode` and `prefill` with
-`low`, `high` (tok/s), `context_tokens`, `width`, `anchor`, `unknown_inputs`), `drafter`, `download` (`bytes`, `seconds`, `assumed_mbit_per_s`), `space` (`free_bytes`, `buffer_bytes`, `fits`),
+`low`, `high` (tok/s), `context_tokens`, `width`, `anchor`, `unknown_inputs`), `kept_models` (`id`, `size_bytes`, `remove`: models on disk that are no longer chosen; their files stay), `drafter`, `download` (`bytes`, `seconds`, `assumed_mbit_per_s`), `space` (`free_bytes`, `buffer_bytes`, `fits`),
 `room`, `notes`, `packages_ok`, `steps`, `exit_code` (what the same run would return).
 
 ## Configuration

@@ -139,6 +139,10 @@ void Rig::preinstall() {
     real.front().action([](const std::string&) {});
 }
 
+void Rig::models_on_disk(const std::vector<std::string>& ids) const {
+    for (const std::string& id : ids) tt::put_model_files(in::models_dir_of(in::release_target(root())), id);
+}
+
 void Rig::dev_install() const {
     fs::create_directories(fs::path(root()) / "versions/dev/bin");
     std::error_code ec;

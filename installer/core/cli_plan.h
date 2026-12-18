@@ -39,6 +39,10 @@ PlanDoc make_plan(const Hardware& h, const Module* m, const Selection& sel, cons
 // 0 when the plan can run, else the ExitCode that says why not (exit_codes.h)
 int plan_exit_code(const PlanDoc& p);
 
+// What a run that stops on the exit code of `p` prints before "Aborted": the reason in the words of the pages, with
+// what the user can do. Empty when the plan can run. `release`: the models folder can be moved with --models-dir.
+std::string plan_abort_reason(const PlanDoc& p, bool release);
+
 // The plan as text for a terminal or a log
 std::string plan_text(const PlanDoc& p);
 // The plan as one JSON document (schema in docs/use/installer.md)
