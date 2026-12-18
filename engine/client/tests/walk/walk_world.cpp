@@ -93,8 +93,7 @@ UiState World::empty() const {
 UiState World::down(const std::string& why) const {
     UiState s = seed;
     s.server = parse_status({}, false, why);
-    s.checks = {{"binaries", true, "tona-server found", ""},
-                {"port", false, "8662 is not answering", "run: tona start"}};
+    s.checks = {{"binaries", true, "tona-server found", ""}, {"port", true, "8662 free", ""}};
     return s;
 }
 

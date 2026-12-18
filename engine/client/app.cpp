@@ -22,6 +22,7 @@
 #include <filesystem>
 
 #include "client/commands/doctor.h"
+#include "client/down_findings.h"
 #include "client/history.h"
 #include "client/server_log.h"
 #include "client/views/format.h"
@@ -225,18 +226,13 @@ void Center::refresh_slow() {
         const Env snap = current_env();
         const std::vector<install::ModelInfo> catalog = installed_catalog(snap);
         const bool down = server_down_ > 0;
-        std::vector<Check> checks;
-        int free_port = 0;
-        if (down && local_) {
-            checks = run_checks(gather_facts(snap, load_settings(snap)));
-            for (int p = snap.port + 1; p < snap.port + 20 && !free_port; p++)
-                if (probe_port(p) == PortState::Free) free_port = p;
-        }
+        const DownFindings found = down && local_ ? find_down(snap) : DownFindings{};
         const std::vector<std::string> accepted = accepted_policies();
-        post([catalog, checks, free_port, accepted](UiState& ui) {
+        post([catalog, found, accepted](UiState& ui) {
             ui.catalog = catalog, ui.offer = build_offer();
+            ui.ended_without_stop = found.ended_without_stop, ui.has_log = found.has_log;
             for (ModelCard& c : ui.offer.cards) c.policy_accepted = std::ranges::find(accepted, c.id) != accepted.end();
-            if (!checks.empty()) ui.checks = checks, ui.free_port = free_port;
+            if (!found.checks.empty()) ui.checks = found.checks, ui.free_port = found.free_port;
         });
         std::unique_lock lk(slow_mu_);
         slow_cv_.wait_for(lk, kSlowEvery, [this] { return quit_.load(); });

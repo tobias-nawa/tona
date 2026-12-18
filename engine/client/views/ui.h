@@ -192,11 +192,20 @@ struct UiState {
     bool show_api_key = false;  // toggled with [k] on Agents and Settings pages
     bool restarting = false;    // the job restarts the server (restart, switching the model): it is down on purpose
     bool local = true;          // false when watching a remote server (--url http://<remote>)
+    bool ended_without_stop = false;  // background server: the pid file is there, its process is gone
+    bool has_log = true;              // false when the log file of the background server is missing or empty
 };
 
 // The error the last start ended with, from the "Last start" check; "" when there is none. With one, the port is not
 // the problem: the down page offers no other port then.
 std::string last_start_error(const UiState& s);
+
+// True when the "Port" check found another program on the configured port (the same finding as `tona doctor`)
+bool port_busy(const UiState& s);
+
+// The rows of the "What you can do" list of the down page, top to bottom. The first row starts the server on the
+// configured port; the row for another port is there only when that port is taken and a free one is known.
+std::vector<ActionKind> down_actions(const UiState& s);
 
 // Formatted API key line value for Agents and Settings pages (masked unless show_api_key is true)
 std::string api_key_display(const UiState& s);
