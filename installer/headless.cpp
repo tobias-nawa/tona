@@ -147,6 +147,28 @@ void print_headless_done(const Settings& s, const Target& t, const PathEnv& env)
 
 }  // namespace
 
+int run_headless_plan(const Options& o, const Target& t, const Start& st, PlanDoc& plan, bool dry, std::FILE* err) {
+    const PathEnv env = current_path_env();
+    if (st.module) {
+        plan.steps = plan_steps(st.h, st.settings, t);
+        for (Step& f : finish_steps(st.settings, t, env)) plan.steps.push_back(std::move(f));
+    }
+    const int code = plan_exit_code(plan);
+    std::fputs((o.json ? plan_json(plan) : plan_text(plan)).c_str(), stdout);
+    // the last lines are what the user reads: the reason stands right above "Aborted", and under a dry run too (its
+    // exit code is the same, and a script that reads only stderr needs it)
+    if (code != kExitOk) std::fprintf(err, "\n%s", plan_abort_reason(plan, t.release).c_str());
+    if (dry) return code;
+    if (code != kExitOk) {
+        std::fprintf(err, "Aborted: fix the errors above first, then run again.\n");
+        return code;
+    }
+    if (!check_headless_policies(st.settings, t)) return kExitFailed;
+    const int r = run_steps(plan.steps, t.dir());
+    if (r == kExitOk) print_headless_done(st.settings, t, env);
+    return r;
+}
+
 int run_headless(const Options& o, const Target& t, bool dry) {
     Start st;
     FlowError err;
@@ -155,22 +177,7 @@ int run_headless(const Options& o, const Target& t, bool dry) {
         return err.code;
     }
     PlanDoc plan = make_plan(st.h, st.module, st.selection, st.settings, t.release, models_dir_of(t));
-    const PathEnv env = current_path_env();
-    if (st.module) {
-        plan.steps = plan_steps(st.h, st.settings, t);
-        for (Step& f : finish_steps(st.settings, t, env)) plan.steps.push_back(std::move(f));
-    }
-    const int code = plan_exit_code(plan);
-    std::fputs((o.json ? plan_json(plan) : plan_text(plan)).c_str(), stdout);
-    if (dry) return code;
-    if (code != kExitOk) {
-        std::fprintf(stderr, "\nAborted: fix the errors above first, then run again.\n");
-        return code;
-    }
-    if (!check_headless_policies(st.settings, t)) return kExitFailed;
-    const int r = run_steps(plan.steps, t.dir());
-    if (r == kExitOk) print_headless_done(st.settings, t, env);
-    return r;
+    return run_headless_plan(o, t, st, plan, dry, stderr);
 }
 
 }  // namespace tona::install

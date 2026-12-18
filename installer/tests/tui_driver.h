@@ -6,6 +6,7 @@
 #pragma once
 
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -13,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/catalog.h"
 #include "core/flow.h"
 #include "core/module.h"
 #include "port_guard.h"
@@ -35,6 +37,22 @@ inline in::Hardware amd_pc(const std::string& os = "linux") {
     g.vram_total = static_cast<int64_t>(17.1e9), g.vram_used = static_cast<int64_t>(1.6e9);
     h.gpus = {g};
     return h;
+}
+
+// The files of a model and of its drafter in `models_dir`, with the pinned sizes: a second run sees the model as on
+// disk. Sparse on Linux and macOS, so a 20 GB model takes no space; on Windows use small models only.
+inline void put_model_files(const std::string& models_dir, const std::string& id) {
+    const std::string drafter = in::drafter_entry_id(in::default_drafter(id), id);
+    for (const std::string& entry : {id, drafter}) {
+        const in::CatalogEntry* e = entry.empty() ? nullptr : in::find_entry(entry);
+        if (!e) continue;
+        const std::filesystem::path dir = in::model_dir(models_dir, *e);
+        std::filesystem::create_directories(dir);
+        for (const in::ModelFile& f : e->files) {
+            std::ofstream(dir / f.name()).close();
+            std::filesystem::resize_file(dir / f.name(), f.size);
+        }
+    }
 }
 
 inline in::Hardware mac_pc() {
