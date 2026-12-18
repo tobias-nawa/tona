@@ -65,14 +65,16 @@ export class ModelSwitcher {
   async refresh() {
     this.loaded = true;
     try {
-      const { models = [], control = true } = await modelsApi.list();
+      const { models = [], control = true } = await modelsApi.list(true);
       this.control = control !== false;
       this.models = models.filter((m) => m.state === "loaded" || m.state === "installed");
     } catch {
       this.control = false;
       this.models = [];
     }
-    this.active = this.models.find((m) => m.state === "loaded") || this.models[0] || null;
+    // Without a loaded model (engine stopped) the app does not know which one the configuration names: show no
+    // model as selected instead of the first one in the list.
+    this.active = this.models.find((m) => m.state === "loaded") || null;
     this.paint();
   }
 
@@ -81,6 +83,18 @@ export class ModelSwitcher {
       this.label.textContent = t("chat.switching_model", null, "Switching...");
       this.btn.disabled = true;
       this.btn.classList.remove("has-models");
+      return;
+    }
+    if (!this.active && this.models.length > 0) {
+      this.label.textContent = t("chat.choose_model", null, "Choose a model");
+      const canSwitch = this.control;
+      this.btn.disabled = !canSwitch;
+      this.btn.classList.toggle("has-models", canSwitch);
+      if (canSwitch) {
+        this.renderMenu();
+      } else {
+        this.close();
+      }
       return;
     }
     if (!this.active) {

@@ -43,13 +43,29 @@ func (s *api) modelList(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if r.URL.Query().Get("fresh") == "1" {
+		// Which model is loaded changes when the engine starts or stops; a list cached before shows the old state.
+		s.cfg.Models.InvalidateCache()
+	}
 	list, err := s.cfg.Models.List(r.Context())
 	if err != nil {
 		log.Printf("models: %v", err)
 		writeError(w, http.StatusBadGateway, "models", "tona could not list the models.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"control": true, "models": list, "job": s.cfg.Models.Job()})
+	writeJSON(w, http.StatusOK, map[string]any{"control": true, "models": chatModels(list), "job": s.cfg.Models.Job()})
+}
+
+// chatModels keeps the rows the composer can chat with. The same list serves the install cards, which need every row
+// (modelRecommend reads the controller directly), so only this response is filtered.
+func chatModels(list []modelctl.Model) []modelctl.Model {
+	out := make([]modelctl.Model, 0, len(list))
+	for _, m := range list {
+		if m.Chat() {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 func (s *api) engineLoadedModels(ctx context.Context) []modelctl.Model {

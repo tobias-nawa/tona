@@ -687,6 +687,14 @@
         <source>No model</source>
       </segment>
     </unit>
+    <unit id="chat.choose_model">
+      <notes>
+        <note category="context">Label shown in the composer model selector while the engine is stopped and the app does not know which model the configuration names.</note>
+      </notes>
+      <segment>
+        <source>Choose a model</source>
+      </segment>
+    </unit>
     <unit id="chat.switching_model">
       <notes>
         <note category="context">Label shown in the composer model selector while switching models.</note>

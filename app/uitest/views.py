@@ -25,6 +25,7 @@ from i18n_audit import I18N_AUDIT
 from i18n_views import I18N
 from knowledge_views import KNOWLEDGE
 from live_views import LIVE
+from model_picker_views import PICKER
 from paired_static import STATIC
 from paired_views import PAIRED
 from scheduled_jobs_views import SCHEDULED_JOBS
@@ -465,6 +466,7 @@ ALL = [
     *KNOWLEDGE,
     *UX_POLISH,
     *COMPOSER,
+    *PICKER,
     *DROPZONE,
     *BATCH_JOBS,
     *SCOPE_UPDATES,
