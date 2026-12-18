@@ -5,11 +5,13 @@
 #include <unistd.h>
 #endif
 
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -196,12 +198,17 @@ void test_native_lan_qr_forwarding_and_host_routing() {
     std::string seen_url;
     AppRuntime rt;
     rt.display = window::DisplayEnv{.is_linux = true, .has_display = true};
+    const fs::path stdout_log = dir.path() / "stdout.log";
     rt.open_window = [&](const window::Spec& spec, std::string&) {
         seen_url = spec.url;
+        // A closed window ends tona-app. The window stays open until the lines after "Sign in:" are forwarded, at
+        // most 5 s: closing at once would end the script before it prints them on a slow machine.
+        for (int i = 0; i < 500 && !has(read_text(stdout_log.string()), "Single-use pairing link"); i++)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
         return window::Result::Closed;
     };
     std::ostringstream err;
-    StdoutCapture cap(dir.path() / "stdout.log");
+    StdoutCapture cap(stdout_log);
     EXPECT(run_app_command_with(env, {"--lan", "--qr"}, err, self_exe, rt) == 0);
     const std::string out = cap.finish();
     EXPECT(seen_url == "http://127.0.0.1:8668/#token=mastersecret");
