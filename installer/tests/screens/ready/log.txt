@@ -10,10 +10,10 @@ installed version 1.0.0 as ~/root/current
 (test) Settings for the command tona
 fetching Ornith 1.5 35B
 fetching Cohere Transcribe 2.0
+fetching Nemotron 3 Diarization
 (test) Expert profile: Ornith 1.5 35B
 (test) Write the service (no autostart: tona start)
 (test) Desktop app launcher (tona)
-
 
 
 

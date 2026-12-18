@@ -9,7 +9,7 @@ When your hardware is ready, setup opens directly on step 1 with a one-line hard
 | Step | What it asks | Pre-filled |
 |---|---|---|
 | 1. Languages & Coding | spoken languages (`English`, `Deutsch`, `Français`, `Español`, `Italiano`, plus `+ More` for global languages) and optional coding languages (`Python`, `JS / TS`, `Rust`, `Go`, `C#`, `None`; only languages with a Tona coding test) | English plus OS locale, `None` for coding |
-| 2. Recommended | one table per chosen task (coding, knowledge) and one for audio to text, each with the models that fit the machine: tick, name, `Recommended`, download size, speed; speaker labels as a row under the audio table; the focused model's maker, license and Tona test result per language below | for each chosen language the model with the best score |
+| 2. Recommended | one table per chosen task (coding, knowledge) and one for audio to text, each with the models that fit the machine: tick, name, `Recommended`, download size, speed; speaker labels as a row under the audio table, ticked from the start together with the recommended audio model; the focused model's maker, license and Tona test result per language below | for each chosen language the model with the best score |
 
 ![Guided two-step setup](../images/installer-setup.png)
 
