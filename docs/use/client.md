@@ -6,7 +6,7 @@
 
 | Page | Key | What it does |
 |---|---|---|
-| Start | `1` | one row per conversation (`writes` = decode rate, `reads in` = prefill rate), graphics and memory, last requests, hints; load phases; if the server is down, what `tona doctor` found |
+| Start | `1` | one row per conversation (`writes` = decode rate, `reads in` = prefill rate), graphics and memory, last requests, hints; load phases; if the server is down, what `tona doctor` found, including the error the last start ended with (read from the server log), and the keys `s` and `l` (log; `Esc` closes it). The log is the file `server.log` in the state folder where the server runs as a background process (macOS, Windows, Linux without a systemd unit), else the journal of the unit |
 | Models | `2` | available models with state (running, installed, download), filters `f` `t` `m`, `/` search, `s` sort, detail lines (pane from 110 columns). `Enter` switches (asks), `d` downloads, `x` removes (asks) |
 | Agents | `3` | agent, project folder, languages found, loaded model and a suggestion if another installed model suits the languages better, tools, thinking effort. `Enter` runs the command shown |
 | Settings | `4` | edit memory, context, port, and agent settings; `s` saves to `tona.conf`, `z` fills in the setup recommendations |
@@ -62,7 +62,7 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | `tona use <model> [--yes] [--no-restart]` | switch the active model live via `POST /admin/switch` and persist it in settings; falls back to restart when context or agents change or live switch is unavailable (with running conversations it asks or needs `--yes`) |
 | `tona config get <key>`, `set <key> <value>`, `list` | the settings table; values are checked |
 | `tona config set agents <1-4>`, `set context <auto\|32K\|64K\|128K\|256K>` | restart the server like `use` (`--yes`, `--no-restart`) |
-| `tona doctor [--json]` | one line per check, `ok` or `warn` with the fix: programs, toolchain, model files, expert profile, key, port, service, RAM and VRAM limits |
+| `tona doctor [--json]` | one line per check, `ok` or `warn` with the fix: programs, toolchain, model files, expert profile, key, port, service, last start (the error the server log ends with), RAM and VRAM limits |
 | `tona detect [--model FILE] [--first N] [--json] <file\|->...` | check whether a text carries the Tona mark and print score, token count, false-positive rate, and verdict ([text-mark.md](text-mark.md)) |
 | `tona transcribe <file\|-> [--model ID] [--language CODE] [--format text\|json\|verbose_json\|srt\|vtt] [--diarize] [--max-speakers N] [--out FILE]` | send an audio file to `POST /v1/audio/transcriptions` on the local server and print or save the transcript (built-in WAV, MP3, FLAC, OGG Vorbis, and OGG Opus on all platforms, plus native M4A/AAC/MP4 on macOS and Windows; `--diarize` adds speaker labels: `text` prints one `[SPEAKER_00] ...` line per turn, `json` gains a `segments` list with `speaker`, `start`, `end`, `text`, and `srt`, `vtt`, `verbose_json` carry the speaker per segment) |
 | `tona ocr <file> [--format markdown\|text\|json\|doclang] [--out FILE] [--model ID]` | run local OCR on an image (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.tif`, `.tiff`) or PDF (rendered via bundled PDFium in `tona-parse`) against the local server's vision endpoint and convert DocLang/OTSL output to Markdown, plain text, JSON, or raw DocLang |

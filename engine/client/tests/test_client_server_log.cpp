@@ -1,0 +1,226 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// The log of the background server: the last error line of a file, the source of the log view on each kind of install,
+// the down page after a failed start, and the advice after "Load failed". No terminal, no server.
+#include <atomic>
+#include <chrono>
+#include <fstream>
+#include <thread>
+
+#include "client/commands/doctor.h"
+#include "client/server_log.h"
+#include "client/tests/client_testkit.h"
+#include "client/tests/client_viewkit.h"
+#include "client/views/term.h"
+#include "core/sys.h"
+
+using namespace tona::client;
+using namespace tona::test;
+namespace top = tona::top;
+
+namespace {
+
+std::string g_data;
+
+void write_file(const std::filesystem::path& p, const std::string& text) { std::ofstream(p, std::ios::binary) << text; }
+
+void test_last_error_of_file() {
+    TempDir dir("server-log");
+    const std::string log = (dir.path() / "server.log").string();
+    EXPECT(last_error_of_file(log).empty());  // missing file
+    write_file(log, "");
+    EXPECT(last_error_of_file(log).empty());  // empty file
+    write_file(log, "listening on 127.0.0.1:8662\nloading model\nError: DFlash: target_layers entry out of range\n");
+    EXPECT(last_error_of_file(log) == "Error: DFlash: target_layers entry out of range");
+    write_file(log, "Error: cannot listen on 127.0.0.1:8662\n\n  \n");  // blank lines after it do not hide it
+    EXPECT(last_error_of_file(log) == "Error: cannot listen on 127.0.0.1:8662");
+    write_file(log, "Error: no model configured\nlistening on 127.0.0.1:8662\n");  // the log went on: no failed start
+    EXPECT(last_error_of_file(log).empty());
+    write_file(log, "Error while loading: out of memory");  // the agent start prints this form, here without newline
+    EXPECT(last_error_of_file(log) == "Error while loading: out of memory");
+    write_file(log, "\x1b[31mError: red\x1b[0m\x07\n");  // terminal codes are cleaned
+    EXPECT(last_error_of_file(log) == "Error: red");
+}
+
+void test_long_log_keeps_the_tail() {
+    TempDir dir("server-log-long");
+    const std::string log = (dir.path() / "server.log").string();
+    std::string text;
+    for (int i = 0; i < 30000; i++) text += "request " + std::to_string(i) + " done, 612 tokens\n";
+    text += "Error: DFlash: target_layers entry out of range\n";
+    EXPECT(text.size() > size_t{655360});
+    write_file(log, text);
+    EXPECT(last_error_of_file(log) == "Error: DFlash: target_layers entry out of range");
+    const std::vector<std::string> lines = read_log_file(log);
+    EXPECT(lines.size() == kLogViewLines && lines.back().starts_with("Error: DFlash"));
+    EXPECT(lines.front().starts_with("request "));  // never half a line from the cut of the tail
+    EXPECT(lines.front().ends_with("done, 612 tokens"));
+    write_file(log, std::string(size_t{307200}, 'x') + "\nError: late\n");  // one huge line before the error
+    EXPECT(last_error_of_file(log) == "Error: late");
+}
+
+void test_memory_errors() {
+    EXPECT(is_memory_error("not enough memory for the model"));
+    EXPECT(is_memory_error("CUDA cudaMalloc: out of memory"));
+    EXPECT(is_memory_error("the VRAM cannot hold the dense weights"));
+    EXPECT(!is_memory_error("DFlash: target_layers entry out of range"));
+    EXPECT(!is_memory_error("no model file"));
+    EXPECT(!is_memory_error(""));
+}
+
+Env background_env(const std::string& root) {
+    Env env;
+    env.release = true, env.no_systemd = true, env.root = root, env.state_dir = root + "/state";
+    std::filesystem::create_directories(env.state_dir);
+    return env;
+}
+
+// macOS and Windows set Env::macos / Env::windows; Env::background() is the one question all three answer, so a Linux
+// install without a systemd unit takes the same path as a Mac
+void test_log_source_follows_the_unit() {
+    TempDir dir("server-log-source");
+    Env env = background_env(dir.path().string());
+    EXPECT(log_source(env) == tona::install::native_path(env.server_log()));
+    Env mac = env;
+    mac.no_systemd = false, mac.macos = true;
+    EXPECT(log_source(mac) == tona::install::native_path(mac.server_log()));
+    Env unit = env;
+    unit.no_systemd = false;
+    EXPECT(log_source(unit) == "journalctl --user -u tona-server");
+}
+
+// The poller of the log view reads the file when it is given one, whatever the platform
+void test_poller_reads_the_log_file() {
+    TempDir dir("server-log-poller");
+    const Env env = background_env(dir.path().string());
+    write_file(env.server_log(), "loading model\nError: DFlash: target_layers entry out of range\n");
+    top::Shared sh;
+    std::atomic<bool> quit{false}, show_log{true};
+    top::PollerConfig cfg{"http://127.0.0.1:1", false, true, &quit, &show_log, [] {}};
+    cfg.log_file = env.server_log();
+    std::thread poller([&] { top::poll_status(sh, cfg); });
+    std::vector<std::string> lines;
+    for (int i = 0; i < 40 && lines.empty(); i++) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        std::lock_guard lk(sh.mu);
+        lines = sh.log;
+    }
+    quit = true;
+    poller.join();
+    EXPECT(lines.size() == 2 && lines[1] == "Error: DFlash: target_layers entry out of range");
+}
+
+void test_doctor_names_the_last_start() {
+    TempDir dir("server-log-doctor");
+    const Env env = background_env(dir.path().string());
+    tona::install::Settings s;
+    s.model = "coder-iq1_m", s.port = 1;
+    auto last_start = [&] {
+        for (const Check& c : run_checks(gather_facts(env, s)))
+            if (c.name == "last_start") return c;
+        return Check{"missing", false, "", ""};
+    };
+    Check c = last_start();  // no log yet
+    EXPECT(c.name == "last_start" && c.ok && c.fix.empty());
+    write_file(env.server_log(), "Error: DFlash: target_layers entry out of range\n");
+    c = last_start();
+    EXPECT(!c.ok && c.detail == "Error: DFlash: target_layers entry out of range" && !c.fix.empty());
+    write_file(env.server_log(), "listening on 127.0.0.1:8662\n");
+    EXPECT(last_start().ok);
+    // A server that answers has started: the old error at the end of a quiet log is not reported
+    write_file(env.server_log(), "Error: DFlash: target_layers entry out of range\n");
+    tona::install::set_port_probe([](int) { return tona::install::PortState::Ours; });
+    EXPECT(last_start().ok);
+    tona::install::set_port_probe({});
+    EXPECT(!last_start().ok);
+}
+
+UiState down_state(const std::string& error_line) {
+    UiState s = test_state("status-decode.json", g_data);
+    s.server = parse_status({}, false, "connection refused");
+    s.checks = {{"binaries", true, "tona-server found", ""},
+                {"last_start", error_line.empty(), error_line.empty() ? "no error in the log" : error_line, "x"}};
+    s.free_port = 8663;
+    return s;
+}
+
+void test_down_page_names_the_failure() {
+    const std::string why = "Error: DFlash: target_layers entry out of range";
+    const std::string failed = plain(render(down_state(why)));
+    const size_t title = failed.find("cannot be reached"), cause = failed.find("The last start failed: " + why);
+    EXPECT(title != std::string::npos && cause != std::string::npos && title < cause);
+    EXPECT(cause < failed.find("What Tona found out"));
+    EXPECT(has(failed, "Try again") && has(failed, "Read the log"));
+    EXPECT(!has(failed, "Start on a free port"));  // no port choices
+    EXPECT(!has(failed, "Try port"));
+    const std::string plain_down = plain(render(down_state("")));
+    EXPECT(!has(plain_down, "The last start failed") && has(plain_down, "Start on a free port (8663)"));
+    EXPECT(has(plain_down, "Try port 8662 again") && has(plain_down, "Read the log"));
+}
+
+Action press(UiState& s, KeyCode code, char ch = 0) { return handle_key(s, Key{code, ch}); }
+
+// The rows are the keys: Enter on the first row tries again, on the second reads the log; Esc leaves the log
+void test_down_page_keys_after_a_failure() {
+    UiState s = down_state("Error: x");
+    EXPECT(press(s, KeyCode::Enter).kind == ActionKind::StartServer);
+    press(s, KeyCode::Down), press(s, KeyCode::Down), press(s, KeyCode::Down);  // stops at the second row
+    EXPECT(press(s, KeyCode::Enter).kind == ActionKind::ToggleLog);
+    s.show_log = true;
+    EXPECT(press(s, KeyCode::Esc).kind == ActionKind::ToggleLog);
+    EXPECT(press(s, KeyCode::Char, 'l').kind == ActionKind::ToggleLog);
+    UiState keys = down_state("Error: x");
+    EXPECT(press(keys, KeyCode::Char, 's').kind == ActionKind::StartServer);  // same as the "Try again" row
+    keys.restarting = true;
+    EXPECT(press(keys, KeyCode::Char, 's').kind == ActionKind::None);  // a planned restart takes no key
+    keys.restarting = false, keys.local = false;
+    EXPECT(press(keys, KeyCode::Char, 's').kind != ActionKind::StartServer);
+    UiState plain_down = down_state("");
+    EXPECT(press(plain_down, KeyCode::Enter).kind == ActionKind::StartOnFreePort);
+    plain_down.show_log = true;
+    EXPECT(press(plain_down, KeyCode::Esc).kind == ActionKind::ToggleLog);
+    UiState running = test_state("status-decode.json", g_data);
+    running.show_log = true;
+    EXPECT(press(running, KeyCode::Esc).kind == ActionKind::ToggleLog);
+}
+
+void test_log_title_names_the_source() {
+    UiState s = down_state("");
+    s.show_log = true, s.log = {"a line"};
+    EXPECT(!has(plain(render(s)), "server.log"));
+    s.log_source = "~/.local/state/tona/server.log";
+    EXPECT(has(plain(render(s)), "Log (~/.local/state/tona/server.log)"));
+}
+
+void test_advice_after_load_failed() {
+    auto page = [&](const std::string& error) {
+        UiState s = test_state("status-loading.json", g_data);
+        nlohmann::json d = nlohmann::json::parse(read_text(g_data + "/status-loading.json"));
+        d["error"] = error;
+        s.server = parse_status(d, true, "");
+        return plain(render(s));
+    };
+    const std::string memory = page("not enough memory for the model");
+    EXPECT(has(memory, "Load failed: not enough memory") && has(memory, "Try a smaller model (key 2)"));
+    const std::string other = page("DFlash: target_layers entry out of range");
+    EXPECT(has(other, "Load failed: DFlash: target_layers entry out of range"));
+    EXPECT(has(other, "Read the log (key l).") && !has(other, "smaller model"));
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    return run("client_server_log", [argc, argv] {
+        g_data = argc > 1 ? argv[1] : ".";
+        test_last_error_of_file();
+        test_long_log_keeps_the_tail();
+        test_memory_errors();
+        test_log_source_follows_the_unit();
+        test_poller_reads_the_log_file();
+        test_doctor_names_the_last_start();
+        test_down_page_names_the_failure();
+        test_down_page_keys_after_a_failure();
+        test_log_title_names_the_source();
+        test_advice_after_load_failed();
+    });
+}
