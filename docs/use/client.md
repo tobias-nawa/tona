@@ -9,7 +9,7 @@
 | Start | `1` | one row per conversation (`writes` = decode rate, `reads in` = prefill rate), graphics and memory, last requests, hints; load phases; if the server is down, what `tona doctor` found, including the error the last start ended with (read from the server log), and the keys `s` and `l` (log; `Esc` closes it). The log is the file `server.log` in the state folder where the server runs as a background process (macOS, Windows, Linux without a systemd unit), else the journal of the unit |
 | Models | `2` | available models with state (running, installed, download), filters `f` `t` `m`, `/` search, `s` sort, detail lines (pane from 110 columns). `Enter` switches (asks), `d` downloads, `x` removes (asks) |
 | Agents | `3` | agent, project folder, languages found, loaded model and a suggestion if another installed model suits the languages better, tools, thinking effort. `Enter` runs the command shown |
-| Settings | `4` | edit memory, context, port, and agent settings; `s` saves to `tona.conf`, `z` fills in the setup recommendations |
+| Settings | `4` | edit memory, context, port, and agent settings; `s` saves to `tona.conf`, `z` fills in the setup recommendations for this machine (memory by the chosen use and priority; graphics memory counts the loaded model as free; a free card below the 4 GB minimum leaves the field as it is and the status line says so); the line under the fields says `saved` after a save and `applied` once a restart (`r`) has carried it out |
 
 Keys: `Enter` main action, `↑↓` or `j k` move, `←→` change a value, `Space` on/off, `Esc` or `⌫` back, `Tab` between form
 fields, `1`-`4` pages, `?` help, `q` close (asks whether the server stops too, unless saved under Settings), `w` switch
@@ -61,6 +61,7 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | `tona models [--task ID] [--json]` | the offer with its state: `loaded`, `installed`, `to_download`, `coming` (a task without a model is one `coming` row, exit 0; `--json` has `status` and `coming_note`) |
 | `tona use <model> [--yes] [--no-restart]` | switch the active model live via `POST /admin/switch` and persist it in settings; falls back to restart when context or agents change or live switch is unavailable (with running conversations it asks or needs `--yes`) |
 | `tona config get <key>`, `set <key> <value>`, `list` | the settings table; values are checked |
+| `tona config set port <n>` | saves the port; a running server keeps its old port until `tona restart`, and the command says so. `tona status`, `tona doctor` and `tona` find that server on the old port until then; after `r` on the Settings page the center opens again on the new port |
 | `tona config set agents <1-4>`, `set context <auto\|32K\|64K\|128K\|256K>` | restart the server like `use` (`--yes`, `--no-restart`) |
 | `tona doctor [--json]` | one line per check, `ok` or `warn` with the fix: programs, toolchain, model files, expert profile, key, port, service, last start (the error the server log ends with), RAM and VRAM limits |
 | `tona detect [--model FILE] [--first N] [--json] <file\|->...` | check whether a text carries the Tona mark and print score, token count, false-positive rate, and verdict ([text-mark.md](text-mark.md)) |

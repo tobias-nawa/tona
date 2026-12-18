@@ -33,7 +33,7 @@
                     │                                                                                                   
                                                                                                                         
  API key: abcd11112222wxyz  [v] hide                                                                                    
- saved  Applies after a restart. Now: key r, asks first.                                                                
+ Applies after a restart. Now: key r, asks first.                                                                       
  Command: tona config set use desktop                                                                                   
                                                                                                                         
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 

@@ -93,6 +93,8 @@ tona_unit_test(client_release_env SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_c
 tona_unit_test(client_update_notice SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_update_notice.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(client_center SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_center.cpp LIBS tona_client)
+tona_unit_test(client_settings_page SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_settings_page.cpp
+               LIBS tona_client ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(client_save SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_save.cpp LIBS tona_client)
 tona_unit_test(client_stub SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_stub.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)

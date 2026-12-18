@@ -50,6 +50,16 @@ Lines right_pane(const UiState& s, const std::vector<const SettingSpec*>& rows) 
     return out;
 }
 
+// "saved" only after a save in this session, "applied" once a restart has carried it out; before that the page says
+// what a change needs
+std::string settings_status(const SettingsForm& f) {
+    using Saved = SettingsForm::Saved;
+    if (f.dirty) return " " + paint_warn(tr("set_unsaved")) + "  " + dim(tr("set_applies"));
+    if (f.saved == Saved::Saved) return " " + dim(tr("set_saved")) + "  " + dim(tr("set_applies"));
+    if (f.saved == Saved::Applied) return " " + dim(tr("set_applied"));
+    return " " + dim(tr("set_applies"));
+}
+
 }  // namespace
 
 Lines view_settings(const UiState& s, int rows_available) {
@@ -70,8 +80,7 @@ Lines view_settings(const UiState& s, int rows_available) {
     }
     out.emplace_back("");
     out.push_back(" " + dim("API key: ") + api_key_display(s));
-    out.push_back(" " + (s.settings.dirty ? paint_warn(tr("set_unsaved")) : dim(tr("set_saved"))) + "  " +
-                  dim(tr("set_applies")));
+    out.push_back(settings_status(s.settings));
     const size_t row = std::min(s.settings.row, rows.empty() ? 0 : rows.size() - 1);
     if (!rows.empty()) {
         const SettingSpec& spec = *rows[row];

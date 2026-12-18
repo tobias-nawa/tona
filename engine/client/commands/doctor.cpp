@@ -80,9 +80,10 @@ Facts gather_facts(const Env& env, const install::Settings& s) {
                                                       : env.repo + "/work/profile/" + s.model + ".bin");
     f.profile_exists = fs::exists(f.profile_path);
     f.port = s.port, f.port_state = probe_port(s.port);
+    if (const int running = following_running_server(env).port; running != env.port) f.running_port = running;
     f.unit_state = unit_state();
     // A server that answers has started: an old error line at the end of a quiet log is not its state
-    if (f.port_state != PortState::Ours) f.last_error = last_start_error(env);
+    if (f.port_state != PortState::Ours && f.running_port == 0) f.last_error = last_start_error(env);
     apply_hw_facts(h, f);
     f.ram_limit_gb = s.ram_gb, f.vram_limit_gb = s.vram_gb;
     f.key_path = resolve_local_api_key_file(env);
@@ -125,8 +126,13 @@ std::vector<Check> state_checks(const Facts& f) {
     const char* port_word = f.port_state == PortState::Free   ? "free"
                             : f.port_state == PortState::Ours ? "ours"
                                                               : "busy";
-    out.push_back(check("port", f.port_state != PortState::Busy, std::format("{} {}", f.port, port_word),
-                        std::format("another program holds port {}: tona config set port {}", f.port, f.port + 1)));
+    if (f.running_port > 0) {
+        out.push_back(check("port", false, std::format("{} saved, the server still runs on {}", f.port, f.running_port),
+                            "tona restart"));
+    } else {
+        out.push_back(check("port", f.port_state != PortState::Busy, std::format("{} {}", f.port, port_word),
+                            std::format("another program holds port {}: tona config set port {}", f.port, f.port + 1)));
+    }
     const char* unit_fallback = f.background ? "background process" : f.windows ? "no service manager" : "no systemd";
     out.push_back(check("unit", f.unit_state != "failed", f.unit_state.empty() ? unit_fallback : f.unit_state,
                         "systemctl --user reset-failed tona-server; journalctl --user -u tona-server -n 30"));

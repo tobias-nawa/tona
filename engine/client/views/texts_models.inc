@@ -111,6 +111,7 @@
     {"sethelp_drafter", "Drafts tokens ahead, which makes writing faster."},
     {"sethelp_cache", "SSD space for stored conversation states."},
     {"set_saved", "saved"},
+    {"set_applied", "applied"},
     {"set_unsaved", "not saved (key s)"},
     {"set_applies", "Applies after a restart. Now: key r, asks first."},
     {"set_command", "Command:"},
