@@ -23,17 +23,25 @@ bool is_move(Key key) {
     return key.code == KeyCode::Up || key.code == KeyCode::Down || is_char(key, 'j') || is_char(key, 'k');
 }
 
+// The log view closes with the key that opened it, and with Esc
+bool leaves_log(Key key) { return is_char(key, 'l') || key.code == KeyCode::Esc; }
+
 // Start
 
 // Server down: three ways forward (design: start on a free port, try again, read the log)
 bool start_server_down(UiState& s, Key key, Action& out) {
     if (!s.local || restarting(s)) return false;  // a planned restart shows no options: no key picks one
-    if (s.show_log) return is_char(key, 'l') ? (out = act(ActionKind::ToggleLog), true) : false;  // only l acts here
-    if (is_move(key)) return move_cursor(s.start_cursor, key, 3), true;
+    if (s.show_log) return leaves_log(key) ? (out = act(ActionKind::ToggleLog), true) : false;  // only l and Esc act
+    if (is_char(key, 's')) return out = act(ActionKind::StartServer), true;  // the Stop dialog promises "Start: key s"
+    // After a failed start the free port is not offered (view_server_down shows the same two rows)
+    const bool failed = !last_start_error(s).empty();
+    const int count = failed ? 2 : 3;
+    if (is_move(key)) return move_cursor(s.start_cursor, key, count), true;
     if (is_char(key, 'l')) return out = act(ActionKind::ToggleLog), true;
     if (key.code != KeyCode::Enter) return false;
     static const ActionKind kinds[] = {ActionKind::StartOnFreePort, ActionKind::StartServer, ActionKind::ToggleLog};
-    out = act(kinds[std::clamp(s.start_cursor, 0, 2)]);
+    static const ActionKind failed_kinds[] = {ActionKind::StartServer, ActionKind::ToggleLog};
+    out = act(failed ? failed_kinds[std::clamp(s.start_cursor, 0, 1)] : kinds[std::clamp(s.start_cursor, 0, 2)]);
     return true;
 }
 
@@ -61,6 +69,7 @@ bool start_local_key(UiState& s, char ch, Action& out) {
 }
 
 bool start_running(UiState& s, Key key, Action& out) {
+    if (s.show_log && key.code == KeyCode::Esc) return out = act(ActionKind::ToggleLog), true;
     if (key.code != KeyCode::Char) return false;
     if (is_local_start_key(key.ch)) {
         if (!s.local) return s.message = tr("msg_remote_readonly"), true;

@@ -1,6 +1,6 @@
 Set up tona                                                                                            tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-You chose  Knowledge: English, German, French
+You chose  Spoken: English, German, French
 
       Knowledge                                                        Download                Speed
 ▸ [x] Ornith 1.5 35B                                      Recommended   21.7 GB           ~126 tok/s

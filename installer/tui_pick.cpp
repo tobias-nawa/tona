@@ -120,8 +120,9 @@ std::vector<Seg> pick_chose_line(const Selection& sel) {
         if (out.size() > 1) out.push_back({"  ·  ", Role::Dim});
         out.push_back({title + ": " + join(names), Role::Plain});
     };
+    // The words and the order of the first page: the user ticked spoken and coding languages, not model sections
+    if (contains(sel.tasks, "knowledge") || sel.tasks.empty()) add("Spoken", "knowledge", sel.knowledge_languages);
     if (contains(sel.tasks, "coding")) add("Coding", "coding", sel.languages);
-    if (contains(sel.tasks, "knowledge") || sel.tasks.empty()) add("Knowledge", "knowledge", sel.knowledge_languages);
     return out;
 }
 

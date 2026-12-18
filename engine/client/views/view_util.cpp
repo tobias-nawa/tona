@@ -4,6 +4,7 @@
 #include <cstdlib>
 
 #include "client/views/term.h"
+#include "client/views/text.h"
 #include "client/views/view.h"
 
 namespace tona::client {
@@ -99,6 +100,10 @@ std::string hint_row(const KeyHints& hints) {
 }
 
 std::string section_row(const std::string& title) { return " " + bold(title); }
+
+std::string log_title(const UiState& s) {
+    return s.log_source.empty() ? tr("sec_log") : fill(tr("sec_log_of"), s.log_source);
+}
 
 namespace {
 

@@ -22,7 +22,7 @@ What is there stays and is verified.
 What you can do
 ▸ Resume
   Quit; the next tona setup goes on
-Same from a shell: tona setup --models <name> --yes
+Same from a shell: tona setup --models ornith-1.5-35b-a3b --yes
 
 
 

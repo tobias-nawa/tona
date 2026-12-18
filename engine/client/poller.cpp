@@ -11,6 +11,7 @@
 
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
+#include "client/server_log.h"
 #include "client/views/term.h"
 
 namespace tona::top {
@@ -141,20 +142,23 @@ private:
         return sample;
     }
 
-    void refresh_log() {
+    // The file where the server runs as a background process, the journal where a systemd unit runs it
+    std::vector<std::string> read_log() const {
+        if (!cfg_.log_file.empty()) return client::read_log_file(cfg_.log_file);
 #if defined(__linux__)
-        if (!*cfg_.show_log) return;
         std::string all;
         tona::top::run("journalctl --user -u tona-server -n 60 -o cat --no-pager", &all);
-        std::vector<std::string> lines;
-        for (size_t a = 0, b; a < all.size(); a = b + 1) {
-            b = all.find('\n', a);
-            if (b == std::string::npos) b = all.size();
-            if (b > a) lines.push_back(sanitize_terminal_text(std::string_view(all).substr(a, b - a)));
-        }
+        return client::log_lines(all, client::kLogViewLines);
+#else
+        return {};
+#endif
+    }
+
+    void refresh_log() {
+        if (!*cfg_.show_log) return;
+        std::vector<std::string> lines = read_log();
         std::lock_guard lk(sh_.mu);
         sh_.log = std::move(lines);
-#endif
     }
 
     Shared& sh_;
