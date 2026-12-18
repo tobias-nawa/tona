@@ -109,6 +109,36 @@ void test_rows_toggle_and_apply() {
     unset_env("TONA_USER_PATH_FILE");
 }
 
+// q and Esc on the page do what Enter does: the ticked rows are applied and What next follows
+void leave_finish_with(const Event& key, bool path_on) {
+    TempDir dir("finish-leave");
+    const fs::path& home = dir.path();
+    const fs::path user_path = home / "user-path.txt";
+    set_env("TONA_USER_PATH_FILE", user_path.string().c_str());
+    auto w = finished(home, true, "/usr/bin");
+    if (!path_on) w->press(Event::Character(' '));
+    w->press(key);
+    const std::string screen = w->screen_text();
+    EXPECT(screen.contains("What next") && !screen.contains("Last two things"));
+#ifdef _WIN32
+    EXPECT(fs::exists(user_path) == path_on);
+#else
+    EXPECT(fs::exists(home / ".zshrc") == path_on);
+    if (path_on) EXPECT(slurp(home / ".zshrc").contains("# >>> tona >>>"));
+#endif
+    EXPECT(slurp(home / "root/state.json").contains("\"checks\":true"));
+    unset_env("TONA_USER_PATH_FILE");
+}
+
+void test_q_and_esc_apply_the_ticked_rows() {
+    leave_finish_with(Event::Character('q'), true);
+    leave_finish_with(Event::Escape, true);
+    leave_finish_with(Event::Character('q'), false);
+    TempDir dir("finish-footer");
+    auto w = finished(dir.path(), true, "/usr/bin");
+    EXPECT(w->screen_text().contains("Enter/q/Esc apply"));
+}
+
 void test_unticked_path_writes_nothing_and_shows_the_hint() {
     TempDir dir("finish-no");
     // a long home (macOS temp folders are): the lines still fit the 80 columns
@@ -318,6 +348,7 @@ int main() {
     test_failed_finish_task_shows_its_cause();
     return run("finish", [] {
         test_rows_toggle_and_apply();
+        test_q_and_esc_apply_the_ticked_rows();
         test_unticked_path_writes_nothing_and_shows_the_hint();
         test_windows_long_path_hint_wraps();
         test_failed_step_shows_the_whole_error();

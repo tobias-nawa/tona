@@ -77,7 +77,7 @@ bool Wizard::key_finish(const Event& e) {
     if (ui::is_down(e) && cursor_ + 1 < n) return ++cursor_, true;
     if (ui::is_up(e) && cursor_ > 0) return --cursor_, true;
     if (ui::is_space(e) && cursor_ < n) return finish_[cursor_].on = !finish_[cursor_].on, true;
-    if (e == Event::Return) return apply_finish(), true;
+    if (e == Event::Return || e == Event::Escape) return apply_finish(), true;
     return true;
 }
 

@@ -37,4 +37,4 @@ Last two things
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-↑↓ choose  Space on/off  Enter apply
+↑↓ choose  Space on/off  Enter/q/Esc apply
