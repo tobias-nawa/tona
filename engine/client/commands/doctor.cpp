@@ -34,11 +34,13 @@ std::string unit_state() {
 }
 
 // The error the last start ended with. The background server writes its log to a file; under a systemd unit the
-// journal holds it (the same split as the log view).
+// journal holds it (the same split as the log view). The match takes the lines of the server alone: after a failed
+// start the service manager adds its own lines about the unit, and `-u` would end with those.
 std::string last_start_error(const Env& env) {
     if (env.background()) return last_error_of_file(env.server_log());
     if (!install::which("journalctl")) return {};
-    const install::RunResult r = install::run("journalctl --user -u tona-server -n 5 -o cat --no-pager 2>/dev/null");
+    const install::RunResult r =
+        install::run("journalctl --user _SYSTEMD_USER_UNIT=tona-server.service -n 5 -o cat --no-pager 2>/dev/null");
     return last_error_line(log_lines(r.out, 1));
 }
 
@@ -79,7 +81,8 @@ Facts gather_facts(const Env& env, const install::Settings& s) {
     f.profile_exists = fs::exists(f.profile_path);
     f.port = s.port, f.port_state = probe_port(s.port);
     f.unit_state = unit_state();
-    f.last_error = last_start_error(env);
+    // A server that answers has started: an old error line at the end of a quiet log is not its state
+    if (f.port_state != PortState::Ours) f.last_error = last_start_error(env);
     apply_hw_facts(h, f);
     f.ram_limit_gb = s.ram_gb, f.vram_limit_gb = s.vram_gb;
     f.key_path = resolve_local_api_key_file(env);

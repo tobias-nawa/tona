@@ -127,6 +127,12 @@ void test_doctor_names_the_last_start() {
     EXPECT(!c.ok && c.detail == "Error: DFlash: target_layers entry out of range" && !c.fix.empty());
     write_file(env.server_log(), "listening on 127.0.0.1:8662\n");
     EXPECT(last_start().ok);
+    // A server that answers has started: the old error at the end of a quiet log is not reported
+    write_file(env.server_log(), "Error: DFlash: target_layers entry out of range\n");
+    tona::install::set_port_probe([](int) { return tona::install::PortState::Ours; });
+    EXPECT(last_start().ok);
+    tona::install::set_port_probe({});
+    EXPECT(!last_start().ok);
 }
 
 UiState down_state(const std::string& error_line) {
