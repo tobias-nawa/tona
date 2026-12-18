@@ -53,6 +53,11 @@ Fourth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.4`). It
 - Setup and `tona` screens: every key in the footer works, help lists every key, nothing is cut mid-word at 80
   columns, errors name the failed step and what to do next, and no screen shows internal model ids or file names.
 
+### Fixed
+
+- `tona setup` installs the release it was built from. It no longer stops with "HTTP 404" while only release candidates
+  exist. A failed download names the address, and the log (`l`) wraps long lines instead of cutting them.
+
 ## [1.0.0-rc.3] - 2026-12-17
 
 Third release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.3`). 1.0.0-rc.2 was built but not published,

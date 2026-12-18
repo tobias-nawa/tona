@@ -1,0 +1,8 @@
+#!/bin/sh
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
+# Stands in for systemctl, launchctl and loginctl in tests (engine/cmake/test_home.cmake): a test must never reach the
+# service manager of the person who runs it. Every call is logged below the test home and fails, as on a CI machine
+# without a user session.
+printf '%s %s\n' "${0##*/}" "$*" >>"${HOME:-/nonexistent}/service-calls.log" 2>/dev/null
+exit 1

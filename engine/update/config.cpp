@@ -89,7 +89,7 @@ std::optional<UpdateBase> parse_base(std::string_view text) {
     if (!url || text.contains('?') || text.ends_with('/')) return std::nullopt;
     const bool loopback = url->scheme == "http" && url->host == "127.0.0.1" && text.starts_with("http://127.0.0.1:");
     if (url->scheme != "https" && !loopback) return std::nullopt;
-    return UpdateBase{std::string(text), loopback};
+    return UpdateBase{std::string(text), loopback, {}};
 }
 
 std::optional<UpdateBase> resolve_base(std::string& error) {
