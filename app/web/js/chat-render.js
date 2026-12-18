@@ -22,6 +22,28 @@ export function el(tag, cls, text) {
   return node;
 }
 
+// answerOutcomeKey names the one final state of an answer for the screen-reader status: stopped, failed, or complete.
+export function answerOutcomeKey(state, manualStop) {
+  if (manualStop) return "chat.stopped_early";
+  if (state.errored) return "chat.answer_failed";
+  return state.keepCard ? "" : "chat.answer_complete";
+}
+
+// dropEndMarker removes "Stopped before the end." from the last answer. After a broken connection the server stores
+// the partial answer as stopped; the error notice already says what happened, so the answer keeps no second marker.
+export function dropEndMarker(list) {
+  list.querySelector("li.msg.assistant:last-of-type .cut")?.remove();
+}
+
+// noteAfterMessage puts a line right after the message it is about; false when that message is not on screen.
+export function noteAfterMessage(node, text) {
+  if (!node?.isConnected) return false;
+  const note = el("li", "msg-note notice", text);
+  note.setAttribute("role", "alert");
+  node.after(note);
+  return true;
+}
+
 export function thinkingBlock(text, open = false, label = t("chat.thought")) {
   const box = el("details", "thinking");
   box.open = open;

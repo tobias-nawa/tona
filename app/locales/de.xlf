@@ -772,6 +772,15 @@
         <target>Kein Modell</target>
       </segment>
     </unit>
+    <unit id="chat.choose_model">
+      <notes>
+        <note category="context">Label shown in the composer model selector while the engine is stopped and the app does not know which model the configuration names.</note>
+      </notes>
+      <segment>
+        <source>Choose a model</source>
+        <target>Modell wählen</target>
+      </segment>
+    </unit>
     <unit id="chat.switching_model">
       <notes>
         <note category="context">Label shown in the composer model selector while switching models.</note>
@@ -7385,6 +7394,24 @@
       <segment>
         <source>Answer complete.</source>
         <target>Antwort fertig.</target>
+      </segment>
+    </unit>
+    <unit id="chat.answer_failed">
+      <notes>
+        <note category="context">Screen-reader status announcement when an assistant reply ended with an error.</note>
+      </notes>
+      <segment>
+        <source>Answer failed.</source>
+        <target>Antwort fehlgeschlagen.</target>
+      </segment>
+    </unit>
+    <unit id="chat.no_vision">
+      <notes>
+        <note category="context">Line shown under a message with an image when the loaded model cannot read images.</note>
+      </notes>
+      <segment>
+        <source>This model cannot read images. Remove the image, or choose a model that can read images.</source>
+        <target>Dieses Modell kann keine Bilder lesen. Entferne das Bild oder wähle ein Modell, das Bilder lesen kann.</target>
       </segment>
     </unit>
     <unit id="chat.scope_changed">

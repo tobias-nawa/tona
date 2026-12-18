@@ -5,6 +5,7 @@ a fresh fixture (same seeded chats and pages) and one browser page; `phone` says
 
 from __future__ import annotations
 
+from answer_state_views import ANSWER_STATE
 from audio_views import AUDIO
 from audit_suites import AUDIT_SUITES
 from backup_views import BACKUP
@@ -15,6 +16,7 @@ from chart_views import CHARTS
 from citations_views import CITATIONS
 from clock_views import CLOCK
 from compact_views import COMPACT
+from composer_views import COMPOSER
 from devices_views import DEVICES
 from documents_views import DOCUMENTS
 from dropzone_views import DROPZONE
@@ -24,6 +26,7 @@ from i18n_audit import I18N_AUDIT
 from i18n_views import I18N
 from knowledge_views import KNOWLEDGE
 from live_views import LIVE
+from model_picker_views import PICKER
 from paired_static import STATIC
 from paired_views import PAIRED
 from scheduled_jobs_views import SCHEDULED_JOBS
@@ -463,6 +466,9 @@ ALL = [
     *THINKING,
     *KNOWLEDGE,
     *UX_POLISH,
+    *COMPOSER,
+    *PICKER,
+    *ANSWER_STATE,
     *DROPZONE,
     *BATCH_JOBS,
     *SCOPE_UPDATES,

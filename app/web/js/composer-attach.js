@@ -259,6 +259,7 @@ export class ComposerAttachments {
     this.onError = onError;
     this.onAudioFile = onAudioFile;
     this.items = [];
+    this.parked = new Map(); // chat id -> files added but not sent, kept while another chat is open
     this.chips = $("attach-chips");
     this.compose = $("compose");
     this.input = $("attach-input");
@@ -330,6 +331,19 @@ export class ComposerAttachments {
     this.items = [];
     this.render();
     return out;
+  }
+
+  // switchChat parks the files under the chat they were added in and brings back those of the chat shown next; a new
+  // chat (id null) starts clean. Untouched when there is nothing to move: take() redraws the composer, and measuring
+  // its height while another view hides the chat would collapse the input.
+  switchChat(fromId, toId) {
+    if (this.hasItems()) {
+      const left = this.take();
+      if (fromId !== null) this.parked.set(fromId, left);
+    }
+    const back = toId === null ? [] : this.parked.get(toId) || [];
+    this.parked.delete(toId);
+    this.restore(back);
   }
 
   clear() {

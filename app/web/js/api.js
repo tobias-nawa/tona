@@ -87,7 +87,8 @@ export const scheduledApi = {
 
 // Model offer and two-step licence-first download (#245, #244).
 export const modelsApi = {
-  list: () => json("GET", "/api/models"),
+  // fresh: skip the server's short cache, for the moment the engine changed state
+  list: (fresh = false) => json("GET", fresh ? "/api/models?fresh=1" : "/api/models"),
   recommend: (task = "") => json("GET", task ? `/api/models/recommend?${q({ task })}` : "/api/models/recommend"),
   job: () => json("GET", "/api/models/install"),
   preview: (id) => json("POST", "/api/models/install", { id, confirm: false }),
