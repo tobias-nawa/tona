@@ -200,6 +200,12 @@ void Center::background(const std::string& what, std::function<std::string()> wo
             if (!err.empty()) ui.message = top::sanitize_terminal_text(what + ": " + err);
         });
         busy_ = false;
+        post([this](UiState&) {
+            if (!after_job_) return;
+            const std::function<void()> next = std::move(after_job_);
+            after_job_ = nullptr;
+            next();
+        });
     });
 }
 

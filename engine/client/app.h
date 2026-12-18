@@ -96,6 +96,7 @@ private:
     std::mutex post_mu_;
     std::vector<std::function<void(UiState&)>> posted_;
     std::atomic<bool> busy_{false};
+    std::function<void()> after_job_;  // UI thread only: runs once the running background job has ended
     std::atomic<bool> start_pending_{false};
     std::atomic<int> server_down_{0};
     std::mutex slow_mu_;
