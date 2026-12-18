@@ -286,6 +286,23 @@ void test_checkout_service_direct_argv_with_metacharacters() {
     reset_log();
     EXPECT(ctrl->start().empty() && read_text(args_log.string()) == want_prefix + "start\n");
 
+    // Help and an unknown argument never reach `just`
+    for (const char* action : {"start", "stop", "restart"}) {
+        reset_log();
+        std::ostringstream o, e;
+        EXPECT(run_service_args(env, action, {"--help"}, o, e) == 0 &&
+               has(o.str(), std::string("usage: tona ") + action));
+        EXPECT(run_service_args(env, action, {"-h"}, o, e) == 0 && e.str().empty());
+        EXPECT(run_service_args(env, action, {"xyz"}, o, e) == 2 && has(e.str(), "unexpected argument 'xyz'") &&
+               has(e.str(), "usage: tona "));
+        EXPECT(!fs::exists(args_log));
+    }
+    {
+        std::ostringstream o, e;
+        EXPECT(run_service_args(env, "stop", {}, o, e) == 0 && has(o.str(), "just-ok"));
+        EXPECT(read_text(args_log.string()) == want_prefix + "stop\n");
+    }
+
     const ScopedEnvVar custom_start("TONA_START_CMD", "echo custom-override");
     out.str("");
     EXPECT(run_service_command(env, "start", out) == 0 && has(out.str(), "custom-override"));

@@ -65,6 +65,13 @@ std::string pi_command(const AgentContext& c, const std::vector<std::string>& us
 
 // "claude", "opencode", "junie" or "pi"
 bool is_agent(const std::string& word);
+
+// Where the supported agents and their installation are described
+inline constexpr const char* kAgentDocs =
+    "https://github.com/tobias-nawa/tona/blob/main/docs/use/client.md#coding-agents";
+
+// The text of `tona <agent> --help`
+std::string agent_usage(const std::string& agent);
 // The command of the agent called `agent` (error text for an unknown name)
 std::string agent_command(const std::string& agent, const AgentContext& c, const std::vector<std::string>& user_args,
                           AgentCommand& out);

@@ -355,6 +355,13 @@ void test_no_terminal_means_stop() {
     EXPECT(rig.run({"claude"}) == 0 && rig.control.stops == 1);
 }
 
+// Asking for help neither starts the server nor runs the agent
+void test_agent_help_does_not_start_the_server() {
+    Rig rig("launch-help");
+    EXPECT(rig.run({"claude", "--help"}) == 0 && rig.run({"claude", "-h"}) == 0);
+    EXPECT(has(rig.out.str(), "usage: tona claude [folder]") && rig.control.starts == 0 && rig.err.str().empty());
+}
+
 void test_agent_not_installed_and_server_that_never_comes_up() {
     Rig rig("launch-errors");
 #ifdef _WIN32
@@ -364,6 +371,7 @@ void test_agent_not_installed_and_server_that_never_comes_up() {
 #endif
     set_env("PATH", rig.bin.string().c_str());  // nothing else: pi is not found
     EXPECT(rig.run({"pi"}) == 1 && has(rig.err.str(), "tona: pi is not installed") && rig.control.starts == 0);
+    EXPECT(has(rig.err.str(), "https://github.com/tobias-nawa/tona/blob/main/docs/use/client.md#coding-agents"));
 
     // The start worked as far as the command goes, but no server answers (the unit failed or is slow)
     struct SilentControl : FakeControl {
@@ -485,6 +493,7 @@ int main(int argc, char** argv) {
         test_loading_progress_is_shown_until_the_model_is_ready();
         test_error_while_loading_stops_the_launch();
         test_a_failing_stop_is_reported_and_a_broken_agent_gives_127();
+        test_agent_help_does_not_start_the_server();
         test_agent_not_installed_and_server_that_never_comes_up();
     });
 }
