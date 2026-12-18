@@ -43,7 +43,7 @@ holds the loaded model in GPU memory and RAM until you run `tona stop`). Each ag
 Claude Code compacts from 128K (`TONA_COMPACT`) and starts with `acceptEdits` (`TONA_MODE`); `TONA_TOOLS=lean` gives a
 faster first answer ([environment.md](environment.md#the-tona-command)). Claude Code's claude.ai connectors do not load
 against a local server; local MCP servers do. Port: `TONA_PORT=9000 tona`. The key comes from `TONA_API_KEY_FILE`
-(default `~/.config/tona/api-key`). A missing agent is an error (`tona: claude is not installed`, exit 1).
+(default `~/.config/tona/api-key`). A missing agent is an error (`tona: claude is not installed`, exit 1). `tona <agent> --help` prints the usage without starting the server; `tona start|stop|restart --help` prints the usage and does nothing, and any other argument after them is a usage error (exit 2).
 
 ## Commands without a screen
 
