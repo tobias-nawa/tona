@@ -16,6 +16,11 @@
 
 namespace tona::install::ui {
 
+// A page of the documentation as a link a release user can open: there is no checkout to look into
+inline std::string docs_link(const std::string& path) {
+    return "https://github.com/tobias-nawa/tona/blob/main/" + path;
+}
+
 constexpr int kWidth = 80, kHeight = 24;
 // Rows of the content area: the frame takes title, two rules and the key line
 constexpr int kBody = 20;

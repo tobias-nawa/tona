@@ -40,7 +40,8 @@ namespace tona::install {
 // The lines of the final page "What next" in fixed columns: one row per agent (a missing one says "(not installed)"),
 // then the PATH hint (empty when the command is on PATH)
 std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hint,
-                                         const std::vector<std::string>& installed, bool has_tona_app = false);
+                                         const std::vector<std::string>& installed, bool has_tona_app = false,
+                                         bool server_up = true);
 // The agent programs (claude, opencode, junie, pi) found on PATH
 std::vector<std::string> installed_agents();
 
