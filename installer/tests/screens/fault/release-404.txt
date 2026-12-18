@@ -1,6 +1,7 @@
 Setting up Tona                                                                                             step 1 of 10
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Stopped, see the log (l). After fixing it, run tona setup again.
+Nothing was installed. The step below says why; then run the install command
+again.
 ✗  Download, verify and install the signed release
    Nothing installed: manifest download failed
    (http://127.0.0.1:PORT/releases/latest/download/manifest.json): server
@@ -15,8 +16,7 @@ Stopped, see the log (l). After fixing it, run tona setup again.
 ·  Expert profile: Ornith 1.5 35B
 ·  Write the service (no autostart: tona start)
 ·  Desktop app launcher (tona)
-──────────────────────────────────────────────────────────────────────────────
-Total   ░░░░░░░░░░░░░░░░░░░░░░░░ 0 %  0.0 GB of 24.2 GB
+
 
 
 
