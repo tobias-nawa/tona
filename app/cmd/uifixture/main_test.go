@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/tobias-nawa/tona/app/internal/documents"
 )
 
 func TestParsePort(t *testing.T) {
@@ -132,5 +134,30 @@ func TestStartFixtureEphemeral(t *testing.T) {
 		if ctlResp.StatusCode != http.StatusOK {
 			t.Fatalf("POST control state=%s status = %d, want 200", state, ctlResp.StatusCode)
 		}
+	}
+}
+
+// TestTodosBadgeIgnoresWallClock pins the rail badge (open todos due today or overdue) the browser baselines show.
+func TestTodosBadgeIgnoresWallClock(t *testing.T) {
+	dir := t.TempDir()
+	docs, err := documents.Open(filepath.Join(dir, "documents"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = docs.Close() })
+	if err := seedDocuments(docs); err != nil {
+		t.Fatal(err)
+	}
+	st, err := seedTodos(dir, nil, docs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	res, err := st.List("today", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Counts.Today != 3 {
+		t.Fatalf("badge = %d, want 3", res.Counts.Today)
 	}
 }

@@ -14,6 +14,7 @@ import (
 func (s *api) engineRoutes(r RouteRegistrar) {
 	r.HandleDesktop("GET /api/engine", s.engineStatus)
 	r.HandleDesktop("GET /api/status", s.engineStatus)
+	r.HandleScoped("GET /api/engine/state", s.engineState)
 	r.HandleDesktop("POST /api/engine/start", s.engineStart)
 	r.HandleDesktop("POST /api/engine/stop", s.engineStop)
 	r.HandleDesktop("POST /api/engine/yield", s.engineYield)
@@ -42,6 +43,16 @@ func (s *api) engineStatus(w http.ResponseWriter, r *http.Request) {
 		out["job"] = c.Job()
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// engineState tells a paired device whether the engine on the computer runs. It carries no URL, model, or control
+// data: the device only needs to say "not running" in the chat.
+func (s *api) engineState(w http.ResponseWriter, r *http.Request) {
+	st := s.cfg.Engine.StatusInfo(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  map[string]any{"running": st.Running, "loading": st.Loading},
+		"control": false,
+	})
 }
 
 // engineYield hands GPU ownership back to a waiting coding agent via POST /admin/yield (#67).

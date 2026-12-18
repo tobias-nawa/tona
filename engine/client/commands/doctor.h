@@ -28,6 +28,7 @@ struct Facts {
     std::string key_path;    // where the key file is, as the user reads it
     std::string last_error;  // the log ends in this "Error ..." line: the last start failed; "" otherwise
     int port = tona::kDefaultPort;
+    int running_port = 0;  // a server that still runs on the port from before a saved port change; 0: none
     PortState port_state = PortState::Free;
     bool release = false;
     bool server_binary_exists = false;

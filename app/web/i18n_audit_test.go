@@ -4,6 +4,7 @@ package web
 
 import (
 	"io/fs"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -287,4 +288,25 @@ func popHTMLFrame(stack []htmlFrame, tag string) []htmlFrame {
 		}
 	}
 	return stack
+}
+
+// The server stores "New chat" as the title of a chat nobody named. list.js swaps exactly that text for the translated
+// label, so the two must not drift apart (#1416).
+func TestI18nStoredDefaultChatTitleIsTranslatedByTheList(t *testing.T) {
+	store, err := os.ReadFile("../internal/chats/store.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`DefaultTitle\s*=\s*"([^"]+)"`).FindSubmatch(store)
+	if m == nil {
+		t.Fatal("chats.DefaultTitle not found")
+	}
+	list, err := fs.ReadFile(Files, "js/list.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `STORED_DEFAULT_TITLE = "` + string(m[1]) + `"`
+	if !strings.Contains(string(list), want) {
+		t.Errorf("js/list.js must contain %s so the sidebar shows the default title in the interface language", want)
+	}
 }

@@ -11,6 +11,7 @@
 #include "client/views/text.h"
 #include "client/views/ui.h"
 #include "core/catalog.h"
+#include "core/port.h"
 
 namespace tona::client {
 
@@ -110,6 +111,15 @@ namespace {
 // Agents and context change what the server starts with: setting them restarts it, as `tona use` does
 bool restarts_server(const std::string& key) { return key == "agents" || key == "context"; }
 
+// A new port does not move a server that runs: it keeps its port until the restart. Say so, and note the port so that
+// `tona status` and `tona doctor` still find that server.
+void note_running_port(const Env& env, int new_port, Io& io) {
+    const int running = following_running_server(env).port;
+    if (running == new_port || install::probe_port(running) != install::PortState::Ours) return;
+    remember_running_port(env, running);
+    *io.out << fill(tr("config_port_kept"), std::to_string(running)) << "\n";
+}
+
 int set_config(std::vector<std::string> args, const Env& env, Services& svc, Io& io) {
     const bool yes = take_flag(args, "--yes"), no_restart = take_flag(args, "--no-restart");
     if (args.size() != 3) return *io.err << usage_text(), kExitUsage;
@@ -121,8 +131,11 @@ int set_config(std::vector<std::string> args, const Env& env, Services& svc, Io&
     if (v.up && !may_restart(v, yes, io)) return *io.err << tr("use_cancelled") << "\n", kExitNeedsConfirm;
     if (const std::string err = save_config(env, c); !err.empty())
         return *io.err << "tona config: " << err << "\n", kExitFailed;
-    if (!v.up)
-        return *io.out << args[1] << "=" << get_value(c, args[1]) << "  (" << tr("config_applies") << ")\n", kExitOk;
+    if (!v.up) {
+        *io.out << args[1] << "=" << get_value(c, args[1]) << "  (" << tr("config_applies") << ")\n";
+        if (args[1] == "port") note_running_port(env, c.s.port, io);
+        return kExitOk;
+    }
     if (const std::string err = svc.control->restart(); !err.empty())
         return *io.err << "tona config: " << err << "\n", kExitFailed;
     return *io.out << fill(tr("config_done_restart"), args[1], get_value(c, args[1])) << "\n", kExitOk;
@@ -183,7 +196,9 @@ int run_api(std::vector<std::string> args, const Env& env, Services& /*svc*/, Io
     const bool show_key = take_flag(args, "--show-key");
     if (!args.empty()) return *io.err << usage_text(), kExitUsage;
     const install::Settings s = load_settings(env);
-    const std::string base = env.url();
+    // The server of before a saved port change keeps its port until the restart: its address is the one that answers
+    const Env running = following_running_server(env);
+    const std::string base = running.url();
     const std::string openai = base + "/v1";
     const std::string model = s.model.empty() ? "default" : s.model;
     const std::string key_file = resolve_local_api_key_file(env);
@@ -198,8 +213,9 @@ int run_api(std::vector<std::string> args, const Env& env, Services& /*svc*/, Io
         return kExitOk;
     }
     *io.out << "OpenAI endpoint:    " << openai << "\n"
-            << "Anthropic endpoint: " << base << "\n"
-            << "Model:              " << model << "\n"
+            << "Anthropic endpoint: " << base << "\n";
+    if (running.port != env.port) *io.out << fill(tr("cmd_port_saved"), std::to_string(env.port)) << "\n";
+    *io.out << "Model:              " << model << "\n"
             << "API key file:       " << (api_key_enabled ? key_file : "off") << "\n"
             << "API key:            " << format_api_key_line(api_key_enabled, raw_key, show_key) << "\n"
             << "\n"
@@ -210,7 +226,7 @@ int run_api(std::vector<std::string> args, const Env& env, Services& /*svc*/, Io
 Services system_services(const Env& env, Control& control) {
     Services svc;
     svc.control = &control;
-    svc.status = [env] { return fetch_server_view(env.url(), load_local_api_key(env)); };
+    svc.status = [env] { return fetch_server_view(following_running_server(env).url(), load_local_api_key(env)); };
     svc.catalog = [env] { return installed_catalog(env); };
     svc.offer = [] { return build_offer(); };
     svc.doctor = [env](const install::Settings& s) { return run_checks(gather_facts(env, s)); };

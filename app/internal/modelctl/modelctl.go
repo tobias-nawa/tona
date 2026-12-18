@@ -71,6 +71,21 @@ type Model struct {
 	Strong         []string `json:"strong,omitempty"`
 }
 
+// Chat reports whether the model answers chat messages. The catalog names what a model is for (`tasks`); a model whose
+// tasks are all speech tasks has no chat template and must not be offered in the composer. A row without tasks is
+// unknown and stays.
+func (m Model) Chat() bool {
+	if len(m.Tasks) == 0 {
+		return true
+	}
+	for _, t := range m.Tasks {
+		if t != "transcription" {
+			return true
+		}
+	}
+	return false
+}
+
 // Licence is what tona reports before a download.
 type Licence struct {
 	Name      string `json:"name"`

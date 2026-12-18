@@ -179,6 +179,11 @@ target_link_libraries(test_tui_log PRIVATE tona_setup)
 target_include_directories(test_tui_log PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine)
 target_compile_options(test_tui_log PRIVATE ${TONA_WARN_FLAGS})
 add_test(NAME tui_log COMMAND test_tui_log)
+add_executable(test_tui_labels tests/test_tui_labels.cpp)
+target_link_libraries(test_tui_labels PRIVATE tona_setup)
+target_include_directories(test_tui_labels PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine)
+target_compile_options(test_tui_labels PRIVATE ${TONA_WARN_FLAGS})
+add_test(NAME tui_labels COMMAND test_tui_labels)
 # The model page (Step 2): tables per task, winners per language, red languages, one tick per model, widths, mouse
 add_executable(test_tui_pick tests/test_tui_pick.cpp)
 target_link_libraries(test_tui_pick PRIVATE tona_setup)
@@ -249,6 +254,18 @@ target_include_directories(test_agent_autostart PRIVATE ${CMAKE_CURRENT_SOURCE_D
 target_compile_options(test_agent_autostart PRIVATE ${TONA_WARN_FLAGS})
 add_test(NAME agent_autostart COMMAND test_agent_autostart)
 set_tests_properties(speed offer offer_catalog desktop_launcher flow setup_recommend audio_recommend preflight model_list progress tui tui_flows tui_disk finish unit wsl sys model_fetch agent_autostart PROPERTIES LABELS unit)
+
+# Every test program that links the installer code gets the same port probe (tests/port_guard.h): none reads the state
+# of the ports of the machine it runs on. A new test is covered without a line of its own.
+get_directory_property(_tona_targets BUILDSYSTEM_TARGETS)
+foreach(_t IN LISTS _tona_targets)
+    get_target_property(_type ${_t} TYPE)
+    get_target_property(_libs ${_t} LINK_LIBRARIES)
+    # test programs only (test_*, and tui_main of the pty test): a product program must keep the real probe
+    if(_type STREQUAL "EXECUTABLE" AND _t MATCHES "^(test_|tui_main$)" AND _libs MATCHES "tona_install_core|tona_setup")
+        target_sources(${_t} PRIVATE tests/port_guard.cpp)
+    endif()
+endforeach()
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/../engine/cmake/test_home.cmake)
 tona_sandbox_tests(${CMAKE_CURRENT_SOURCE_DIR})

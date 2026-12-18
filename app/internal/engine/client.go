@@ -51,6 +51,12 @@ func (e *HTTPError) ContextTooLong() bool {
 		strings.Contains(msg, "maximum context length")
 }
 
+// NoVision reports whether the engine refused the prompt because the loaded model has no vision tower and the prompt
+// carries an image (engine/server/prompt_images.cpp).
+func (e *HTTPError) NoVision() bool {
+	return e.Status == http.StatusBadRequest && strings.Contains(strings.ToLower(e.Message), "cannot read images")
+}
+
 // Unwrap lets callers match typed engine errors such as ErrContextTooLong with errors.Is.
 func (e *HTTPError) Unwrap() error {
 	if e.ContextTooLong() {

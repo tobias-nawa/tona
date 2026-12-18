@@ -197,7 +197,12 @@ std::vector<Screen> settings_screens() {
     out.emplace_back("settings/changed", [](const World& w) { return settings(w, 0, kRight); });
     out.emplace_back("settings/saved", [](const World& w) {
         UiState s = settings(w, 0, kRight);
-        s.settings.dirty = false, s.message = tr("msg_saved");
+        s.settings.dirty = false, s.settings.saved = SettingsForm::Saved::Saved, s.message = tr("msg_saved");
+        return s;
+    });
+    out.emplace_back("settings/applied", [](const World& w) {  // the restart has carried the saved change out
+        UiState s = settings(w, 0, kRight);
+        s.settings.dirty = false, s.settings.saved = SettingsForm::Saved::Applied;
         return s;
     });
     out.emplace_back("settings/old-config",  // limits of 0 from a config that predates them

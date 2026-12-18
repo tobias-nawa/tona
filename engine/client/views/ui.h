@@ -117,6 +117,9 @@ struct SettingsForm {
     size_t group = 0;
     size_t row = 0;
     bool dirty = false;  // changed and not written yet
+    // What this session did with the file: nothing, saved (the server still runs the old values), or saved and applied
+    // by a restart. The page says "saved" only for the middle state.
+    enum class Saved { Not, Saved, Applied } saved = Saved::Not;
 };
 
 // What the updater reports, in the terms the Start page needs (engine/update/updater.h has the full view)

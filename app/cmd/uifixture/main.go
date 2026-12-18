@@ -84,6 +84,8 @@ func (e *fakeEngine) set(state string) error {
 			streamSlow(w, r)
 		} else if state == "overflow" || state == "overflow-hard" {
 			streamOverflow(w, r, state == "overflow-hard")
+		} else if handleNoVisionChat(w, r) {
+			return
 		} else if handleUXPolishChat(w, r) {
 			return
 		} else if handleCitationsChat(w, r) {
@@ -238,7 +240,13 @@ func controlServer(o controlOpts) *http.Server {
 			}
 			return
 		}
-		if err := o.eng.set(r.URL.Query().Get("state")); err != nil {
+		state := r.URL.Query().Get("state")
+		if err := o.eng.set(state); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		// The fake `tona models` reads it: a stopped engine has no loaded model, as the real program reports.
+		if err := os.WriteFile(filepath.Join(filepath.Dir(o.stateFile), "engine-state"), []byte(state), 0o600); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	})}
@@ -254,6 +262,7 @@ func fakeTona(dir, ctlPort string) (*enginectl.Controller, *modelctl.Controller,
 	if err := os.WriteFile(activeFile, []byte("ornith-35b"), 0o600); err != nil {
 		return nil, nil, "", err
 	}
+	engineFile := filepath.Join(dir, "engine-state")
 	set := "curl -s -m 5 -X POST 'http://127.0.0.1:" + ctlPort + "/engine?state="
 	script := "#!/bin/sh\n" +
 		"case \"$1\" in\n" +
@@ -270,7 +279,8 @@ func fakeTona(dir, ctlPort string) (*enginectl.Controller, *modelctl.Controller,
 		"    else\n" +
 		"      act=$(cat '" + activeFile + "' 2>/dev/null || echo ornith-35b)\n" +
 		"      if [ \"$act\" = \"coder-iq1_m\" ]; then os=installed; cs=loaded; else os=loaded; cs=installed; fi\n" +
-		"      printf '[{\"id\":\"ornith-35b\",\"name\":\"Ornith 1.5 35B\",\"state\":\"%s\",\"size_gb\":21.7,\"tasks\":[\"coding\",\"vision\"],\"decode_tok_s\":114,\"speed_basis\":\"measured\"},{\"id\":\"coder-iq1_m\",\"name\":\"Coder\",\"state\":\"%s\",\"size_gb\":41.2,\"tasks\":[\"coding\"],\"decode_tok_s\":55,\"decode_tok_s_high\":72,\"speed_basis\":\"measured\"}]\\n' \"$os\" \"$cs\"\n" +
+		"      if [ \"$(cat '" + engineFile + "' 2>/dev/null)\" = \"down\" ]; then os=installed; cs=installed; fi\n" +
+		"      printf '[{\"id\":\"ornith-35b\",\"name\":\"Ornith 1.5 35B\",\"state\":\"%s\",\"size_gb\":21.7,\"tasks\":[\"coding\",\"vision\"],\"decode_tok_s\":114,\"speed_basis\":\"measured\"},{\"id\":\"coder-iq1_m\",\"name\":\"Coder\",\"state\":\"%s\",\"size_gb\":41.2,\"tasks\":[\"coding\"],\"decode_tok_s\":55,\"decode_tok_s_high\":72,\"speed_basis\":\"measured\"},{\"id\":\"cohere-transcribe-2.0\",\"name\":\"Cohere Transcribe 2.0\",\"state\":\"installed\",\"size_gb\":2.4,\"tasks\":[\"transcription\"]},{\"id\":\"nemotron-3-diarization\",\"name\":\"Nemotron 3 Diarization\",\"state\":\"installed\",\"size_gb\":0.1,\"tasks\":[\"transcription\"]}]\\n' \"$os\" \"$cs\"\n" +
 		"    fi\n" +
 		"  elif [ \"$2\" = \"get\" ]; then\n" +
 		"    case \"$*\" in\n" +

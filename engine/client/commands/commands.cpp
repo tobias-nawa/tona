@@ -174,11 +174,13 @@ int cmd_status(std::vector<std::string> args, const Env& env, Services& svc, Io&
     const bool as_json = has_flag(args, "--json");
     if (!args.empty()) return *io.err << usage_text(), kExitUsage;
     const ServerView v = svc.status();
+    const Env shown = following_running_server(env);  // the server of before a saved port change keeps its port
     const std::string id = model_id_of_file(svc.catalog(), v.model_file);
     if (as_json) {
-        *io.out << status_json(env, v, id).dump(2) << "\n";
+        *io.out << status_json(shown, v, id).dump(2) << "\n";
     } else {
-        *io.out << tr("cmd_server") << ": " << tr("cmd_state_" + state_word(v)) << " (" << env.url() << ")\n";
+        *io.out << tr("cmd_server") << ": " << tr("cmd_state_" + state_word(v)) << " (" << shown.url() << ")\n";
+        if (shown.port != env.port) *io.out << fill(tr("cmd_port_saved"), std::to_string(env.port)) << "\n";
         if (!v.error.empty()) *io.out << tr("cmd_error") << ": " << v.error << "\n";
         if (v.up && !v.model_file.empty()) *io.out << tr("cmd_model") << ": " << model_stem(v.model_file) << "\n";
         if (v.loading()) *io.out << tr("cmd_loading") << ": " << fnum(100 * v.load_fraction()) << "%\n";
