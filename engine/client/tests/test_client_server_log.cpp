@@ -9,6 +9,7 @@
 
 #include "client/background.h"
 #include "client/commands/doctor.h"
+#include "client/down_findings.h"
 #include "client/server_log.h"
 #include "client/tests/client_testkit.h"
 #include "client/tests/client_viewkit.h"
@@ -230,6 +231,19 @@ void test_pid_file_without_process_is_an_end_without_a_stop() {
     EXPECT(!server_ended_without_stop(env));  // a systemd unit keeps no pid file; its state is the "Service" check
 }
 
+// A start that failed after its first seconds leaves the pid file too: the failure line explains it, not "ended
+// without a stop"
+void test_a_failed_start_is_no_end_without_a_stop() {
+    TempDir dir("failed-not-ended");
+    const Env env = background_env(dir.path().string());
+    tona::install::set_port_probe([](int) { return tona::install::PortState::Free; });
+    write_file(env.server_pid(), "999999999\n");
+    EXPECT(find_down(env).ended_without_stop);
+    write_file(env.server_log(), "loading model\nError: tensor blk.0 lies outside the file\n");
+    EXPECT(!find_down(env).ended_without_stop);
+    tona::install::set_port_probe({});
+}
+
 void test_shorten_error() {
     EXPECT(shorten_error("Error: DFlash: target_layers entry out of range", 80) ==
            "DFlash: target_layers entry out of range");
@@ -366,6 +380,7 @@ int main(int argc, char** argv) {
         test_down_page_footer_lists_start_and_log();
         test_down_page_names_an_end_without_a_stop();
         test_pid_file_without_process_is_an_end_without_a_stop();
+        test_a_failed_start_is_no_end_without_a_stop();
         test_log_title_names_the_source();
         test_advice_after_load_failed();
     });
