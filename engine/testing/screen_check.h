@@ -294,6 +294,25 @@ inline Findings check_no_hard_cut(const Frame& f, const Frame& wide) {
     return out;
 }
 
+// A row that runs to the last column with an open "(" and no ")": on the wide screen the same words are followed by
+// ")", so the terminal cut the closing bracket off (check_no_hard_cut only sees cuts inside a word).
+inline Findings check_no_lost_bracket(const Frame& f, const Frame& wide) {
+    Findings out;
+    const std::vector<std::string> rows = plain_lines(f);
+    const std::string all = plain_text(wide);
+    for (size_t i = 0; i < rows.size(); i++) {
+        const std::string& row = rows[i];
+        if (columns(row) != f.w || row.empty() ||
+            std::count(row.begin(), row.end(), '(') <= std::count(row.begin(), row.end(), ')'))
+            continue;
+        size_t start = row.find_last_of(' ');
+        if (start != std::string::npos && start > 0) start = row.find_last_of(' ', start - 1);
+        const std::string tail = row.substr(start == std::string::npos ? 0 : start + 1);
+        if (all.contains(tail + ")")) out.push_back(where(f, i) + ": closing bracket cut off after \"" + tail + "\"");
+    }
+    return out;
+}
+
 // The key labels of a footer line: pieces are separated by two spaces, each is "<key> <text>"
 struct FooterPiece {
     std::string key, text;

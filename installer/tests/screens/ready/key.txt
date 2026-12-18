@@ -4,7 +4,7 @@ Tona is ready
 ✓ Model Ornith 1.5 35B · server not started yet
 
 What next
-tona start              start the server (the agent commands start it themselves)
+tona start              start the server (agents start it themselves)
 tona                    open the control center
 tona status             see the state, also over SSH
 tona api                OpenAI & Anthropic endpoints + API key

@@ -37,4 +37,4 @@ Speaker 1, Speaker 2 in the text
 
 Download: 24.2 GB (3 models)  ·  500.0 GB free
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter install & start  Space tick  ↑↓ move  o options  Esc back
+Enter install  Space tick  ↑↓ move  o options  Esc back

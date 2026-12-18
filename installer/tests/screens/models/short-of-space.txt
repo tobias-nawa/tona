@@ -37,4 +37,4 @@ Tona knowledge test: English 89% · German 87% · French 81% · Spanish 84% · I
 Download: 45.5 GB (4 models)  ·  30.0 GB free
 Need 20.5 GB more free disk space: free up space or untick a model
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter install & start  Space tick  ↑↓ move  o options  Esc back
+Enter install  Space tick  ↑↓ move  o options  Esc back

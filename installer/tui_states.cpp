@@ -29,7 +29,7 @@ Elements Wizard::plan_rows() const {
     Elements l;
     size_t number = 0;
     for (size_t i = 0; i < plan_.size(); i++) {
-        const std::string label = step_label(plan_[i]);
+        const std::string label = step_label(i);
         if (label.empty()) continue;
         const std::string text = label + (plan_[i].done && !label.contains("already here") ? " (done)" : "");
         number++;
@@ -86,7 +86,7 @@ bool Wizard::key_review(const Event& e) {
 Element Wizard::help_body() {
     const auto k = [](const char* key, const std::string& what) { return ui::plain(ui::pad(key, 14) + what); };
     return vbox({ui::title("Help"), ui::blank(), k("↑↓←→ / Tab", "move between choices"),
-                 k("Space", "toggle a choice on or off"), k("Enter", "continue or install & start"),
+                 k("Space", "toggle a choice on or off"), k("Enter", "continue or install"),
                  k("o  e", "options / advanced engine tuning"), k("i", "model details"),
                  k("Esc ⌫", "back, leave a field"), k("?  q", "this help / quit"), ui::blank(), ui::title("Words"),
                  ui::plain("token          word piece, about ¾ of a word"),

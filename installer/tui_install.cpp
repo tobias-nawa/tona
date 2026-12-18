@@ -53,7 +53,7 @@ std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hi
         out.emplace_back(ui::pad(cmd, kCommandWidth) + what);
     };
     // Without "Start at login" nothing has started the server: say how, before anything that needs it
-    if (!server_up) row("tona start", "start the server (the agent commands start it themselves)");
+    if (!server_up) row("tona start", "start the server (agents start it themselves)");
     if (has_tona_app) row("tona app", "open the local chat and notes app");
     row("tona", "open the control center");
     row("tona status", "see the state, also over SSH");
@@ -74,7 +74,12 @@ std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hi
     return out;
 }
 
-std::string Wizard::step_label(const Step& st) const { return step_text(st, models_dir_of(target_)); }
+// The labels are read from the disk once: a model the install just fetched must not turn into "already here"
+void Wizard::make_plan() {
+    plan_ = plan_steps(st_.h, s(), target_);
+    labels_.clear();
+    for (const Step& st : plan_) labels_.push_back(step_text(st, models_dir_of(target_)));
+}
 
 void Wizard::log_line(const std::string& line) {
     {
@@ -147,7 +152,7 @@ void Wizard::run_install_steps() {
 }
 
 void Wizard::start_install() {
-    plan_ = plan_steps(st_.h, s(), target_);
+    make_plan();
     {
         std::lock_guard lk(log_mu_);
         state_.assign(plan_.size(), StepState::Waiting);
@@ -180,7 +185,7 @@ Elements Wizard::step_detail(StepState st) {
 
 Elements Wizard::step_row(size_t i) {
     Elements l;
-    if (step_label(plan_[i]).empty()) return l;  // the drafter is part of its model
+    if (step_label(i).empty()) return l;  // the drafter is part of its model
     const StepState st = state_[i];
     // a character as well as a colour: NO_COLOR keeps the state readable
     const char* mark = st == StepState::Done      ? "✓"
@@ -188,7 +193,7 @@ Elements Wizard::step_row(size_t i) {
                        : st == StepState::Failed  ? "✗"
                                                   : "·";
     constexpr int kMark = 3;
-    const std::vector<std::string> text = ui::wrap_lines(step_label(plan_[i]), 72);
+    const std::vector<std::string> text = ui::wrap_lines(step_label(i), 72);
     for (size_t k = 0; k < text.size(); k++) {
         const std::string prefix = ui::pad(k == 0 ? mark : "", kMark);
         if (st == StepState::Done)
@@ -292,7 +297,7 @@ std::pair<std::string, std::string> Wizard::run_header() const {
     {
         std::lock_guard lk(log_mu_);
         for (size_t i = 0; i < plan_.size(); i++) {
-            if (step_label(plan_[i]).empty()) continue;
+            if (step_label(i).empty()) continue;
             shown++;
             if (state_[i] == StepState::Done) done++;
         }

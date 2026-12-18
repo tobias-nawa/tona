@@ -101,7 +101,7 @@ void Wizard::apply_finish() {
 }
 
 void Wizard::stage_finished() {
-    plan_ = plan_steps(st_.h, s(), target_);
+    make_plan();
     {
         std::lock_guard lk(log_mu_);
         state_.assign(plan_.size(), StepState::Done);
