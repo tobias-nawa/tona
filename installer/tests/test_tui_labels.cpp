@@ -9,13 +9,14 @@
 #include <string>
 #include <thread>
 
+#include "core/catalog.h"
+#include "tests/tui_driver.h"
+
+// After the project headers: windows.h defines `far` and `near` as macros, which are member names there
 #ifdef _WIN32
 #include <windows.h>
 #include <winioctl.h>
 #endif
-
-#include "core/catalog.h"
-#include "tests/tui_driver.h"
 
 using namespace tona::test;
 using namespace tona::test::tui;
