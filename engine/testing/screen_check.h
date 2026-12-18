@@ -342,6 +342,14 @@ inline std::string line_diff(const std::string& want, const std::string& got) {
     return out;
 }
 
+// The snapshots are the Linux screens. macOS and Windows show their own names and paths ("this Mac", the log file), so
+// there every screen gets all checks above but no snapshot comparison.
+#if defined(__linux__)
+inline constexpr bool kCompareSnapshots = true;
+#else
+inline constexpr bool kCompareSnapshots = false;
+#endif
+
 // The port of a test server is a different one each run: the snapshot keeps the word, not the number
 inline std::string without_ports(const std::string& text) {
     static const std::regex port(R"(127\.0\.0\.1:[0-9]{5})");  // a test server takes a port of the ephemeral range
@@ -356,6 +364,7 @@ inline Findings check_snapshot(const fs::path& dir, const std::string& rel, cons
         std::ofstream(file, std::ios::binary) << text;
         return {};
     }
+    if (!kCompareSnapshots) return {};
     if (!fs::exists(file)) return {rel + ": no snapshot yet (run the test with TONA_UPDATE_SCREENS=1 to write it)"};
     const std::string want = read_file(file);
     if (want == text) return {};

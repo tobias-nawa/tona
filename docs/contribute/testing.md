@@ -70,6 +70,26 @@ Per area and job: the table at the top of `.github/workflows/tests.yml`. Locally
 - tona-app UI without a browser: `app/internal/server/flows_test.go` serves the real UI files with the real handler and a fake engine (`just test`). It checks that every file the page names is served, every element the scripts look up is in the page, every route the scripts call exists, and runs the flows sign in/out, chat to delete with search, and the engine banner from down to an answer. A new view or route that a script uses is covered by the first three tests as it is; a new flow gets a test there.
 - Python: `tools/tests/test_*.py`; scripts with a hyphen are imported with `load_script` (conftest.py).
 
+## Install test in a clean container: `scripts/test-install-container.sh`
+
+Tests `just install` like a new user: a throw-away rootless podman container (Ubuntu 26.04 LTS, pinned by digest) with an
+empty home. The binaries are built outside (a CPU build with a test key in `work/container/build/engine`) and mounted
+read-only. Steps, each PASS or FAIL: install with `scripts/install-local.sh`, `ldd` finds no missing library,
+`tona setup --dry-run --json` and `--print` give the same hardware and recommendation as the host (sandbox `HOME`), `tona
+setup --yes` installs a signed local release and the mini model without internet, the server answers one chat request.
+The container is removed at the end. The first run builds the engine (about 8 minutes at `-j 2`); later runs take about
+20 seconds.
+
+```sh
+scripts/test-install-container.sh --cpu                          # default: backend cpu, no GPU device
+scripts/test-install-container.sh --gpu --yes-gpu [--vendor nvidia]  # uses the GPU; builds the GPU engine first
+```
+
+Ubuntu 26.04 ships a libstdc++ older than GCC 16 of the build machine (`GLIBCXX_3.4.36` missing), so the script copies
+the build machine's `libstdc++.so.6` into the container (`LD_LIBRARY_PATH`); `TONA_CONTAINER_HOST_STDCXX=0` shows the
+failure. Ubuntu 24.04 cannot run these binaries at all (glibc 2.43). NVIDIA (`--device nvidia.com/gpu=all`, CDI) and the
+ROCm runtime in the container are not tested.
+
 ## UI tests
 
 The wizard of `tona setup` is tested by keys, as a person uses it. Both run in CI on Linux, macOS and Windows (the

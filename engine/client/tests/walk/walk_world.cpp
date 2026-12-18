@@ -3,6 +3,8 @@
 #include "client/tests/walk/walk_world.h"
 
 #include <algorithm>
+#include <fstream>
+#include <sstream>
 #include <utility>
 
 #include "client/control.h"
