@@ -110,7 +110,7 @@ void Updater::set_checks(bool on) {
         });
         return;
     }
-    st.state.checks_enabled = on;
+    st.state.checks_enabled = on, st.state.checks_chosen = true;
     if (!on) {
         st.state.available_version.clear();
         st.state.available_checked_at = 0;

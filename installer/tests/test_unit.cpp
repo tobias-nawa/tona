@@ -377,10 +377,14 @@ void test_make_start_preserves_autostart_and_update_checks() {
     // Fresh install (no state.json): update_checks defaults to on
     EXPECT(in::make_start(o, t, false, st, err) && st.settings.update_checks);
 
-    // Existing state.json with checks_enabled = false is preserved unless --updates overrides it
+    // A state.json that says "off" only by default (the Finish page was never applied) is no answer: still on
     tona::update::State saved;
     saved.seq = 4;
     saved.checks_enabled = false;
+    EXPECT(tona::update::save_state(layout, saved).empty());
+    EXPECT(in::make_start(o, t, false, st, err) && st.settings.update_checks);
+    // An answer "off" is preserved unless --updates overrides it
+    saved.checks_chosen = true;
     EXPECT(tona::update::save_state(layout, saved).empty());
     EXPECT(in::make_start(o, t, false, st, err) && !st.settings.update_checks);
     o.updates = "on";

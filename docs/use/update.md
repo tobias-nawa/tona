@@ -107,7 +107,7 @@ an update never writes it.
   current, previous                links to a version; the unit runs current/bin/tona start --foreground
   models/, profiles/, prompt-cache/  written by tona setup; not touched by updates
   staging/                         emptied at the start and end of every update
-  state.json                       highest accepted sequence number, whether checks are on
+  state.json                       highest accepted sequence number, whether checks are on and whether you answered
 ```
 
 Variables: [environment.md](environment.md#updater). Developer tests and fuzzers: [testing.md](../contribute/testing.md).
