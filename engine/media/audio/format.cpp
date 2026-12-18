@@ -39,6 +39,36 @@ std::vector<Segment> effective_segments(const TranscriptionResult& result) {
     return {single};
 }
 
+bool has_speakers(const TranscriptionResult& result) {
+    return std::any_of(result.segments.begin(), result.segments.end(),
+                       [](const Segment& s) { return !s.speaker.empty(); });
+}
+
+// One line per speaker turn, same label style as srt. Plain text stays as is when no speaker is known.
+std::string format_text(const TranscriptionResult& result) {
+    if (!has_speakers(result)) return result.text + "\n";
+    std::string out;
+    for (const Segment& s : result.segments) {
+        if (!s.speaker.empty()) out += "[" + s.speaker + "] ";
+        out += s.text + "\n";
+    }
+    return out;
+}
+
+// json keeps the OpenAI shape ({"text"}) and gains a compact segments list only when speakers are known.
+json format_json(const TranscriptionResult& result) {
+    json out = {{"text", result.text}};
+    if (!has_speakers(result)) return out;
+    json segs = json::array();
+    for (const Segment& s : result.segments) {
+        json entry = {
+            {"speaker", s.speaker}, {"start", ms_to_sec(s.start_ms)}, {"end", ms_to_sec(s.end_ms)}, {"text", s.text}};
+        segs.push_back(std::move(entry));
+    }
+    out["segments"] = std::move(segs);
+    return out;
+}
+
 std::string format_srt(const TranscriptionResult& result) {
     const std::vector<Segment> segs = effective_segments(result);
     std::string out;
@@ -107,14 +137,14 @@ std::optional<ResponseFormat> parse_response_format(std::string_view value) {
 
 FormattedOutput format_transcription(const TranscriptionResult& result, ResponseFormat format, bool include_words,
                                      bool include_segments) {
-    if (format == ResponseFormat::Text) return {result.text + "\n", "text/plain; charset=utf-8"};
+    if (format == ResponseFormat::Text) return {format_text(result), "text/plain; charset=utf-8"};
     if (format == ResponseFormat::Srt) return {format_srt(result), "application/x-subrip; charset=utf-8"};
     if (format == ResponseFormat::Vtt) return {format_vtt(result), "text/vtt; charset=utf-8"};
     if (format == ResponseFormat::VerboseJson) {
         const json j = format_verbose_json(result, include_words, include_segments);
         return {j.dump(-1, ' ', false, json::error_handler_t::replace), "application/json"};
     }
-    const json j = {{"text", result.text}};
+    const json j = format_json(result);
     return {j.dump(-1, ' ', false, json::error_handler_t::replace), "application/json"};
 }
 
