@@ -221,6 +221,18 @@ void cancel_lookback(ServerContext& ctx) {
 
 bool is_openai_json_path(const std::string& path) { return path == "/v1/chat/completions" || path == "/v1/embeddings"; }
 
+// The error has the shape of the route's API family, so each client finds the message where its API puts it.
+// /v1/models is in both families: Anthropic clients send the anthropic-version header.
+json auth_error(const httplib::Request& req) {
+    const bool openai = req.path == "/v1/models" ? !req.has_header("anthropic-version")
+                                                 : is_openai_json_path(req.path) || req.path.starts_with("/v1/audio/");
+    if (!openai) return anthropic_error("authentication_error", "invalid x-api-key");
+    return {{"error",
+             {{"message", "Incorrect API key provided. `tona api` prints the key of this server."},
+              {"type", "invalid_request_error"},
+              {"code", "invalid_api_key"}}}};
+}
+
 bool exceeds_json_content_length(const ServerContext& ctx, const httplib::Request& req) {
     if (req.path == "/v1/audio/transcriptions") return false;
     if (!req.has_header("Content-Length")) return false;
@@ -346,11 +358,7 @@ void register_gate(ServerContext& ctx) {
     ctx.svr.set_pre_routing_handler([&ctx](const httplib::Request& req, httplib::Response& res) {
         if (!browser_guard(ctx, req, res)) return httplib::Server::HandlerResponse::Handled;
         if (!authorized(ctx, req)) {
-            res.status = 401;
-            res.set_content(json({{"type", "error"},
-                                  {"error", {{"type", "authentication_error"}, {"message", "invalid x-api-key"}}}})
-                                .dump(-1, ' ', false, json::error_handler_t::replace),
-                            "application/json");
+            send_error(res, 401, auth_error(req));
             return httplib::Server::HandlerResponse::Handled;
         }
         if (has_unexpected_body(req)) {
