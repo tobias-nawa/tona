@@ -49,7 +49,7 @@ void test_cpu_backend(const fs::path& dir) {
     s.unit = true;
     bool unit = false;
     for (const in::Step& step : in::plan_release_steps(h, s, t, in::ReleaseSources{}))
-        unit = unit || step.title.contains("service") || step.title.contains("autostart");  // the Mac: a login agent
+        unit = unit || step.title.contains("service") || step.title.contains("at every login");  // the Mac: an agent
     EXPECT(unit);
 }
 

@@ -456,7 +456,7 @@ void test_macos_plan(const fs::path& dir) {
     }
     EXPECT(login && links);
     for (const in::Step& step : steps)
-        if (step.title.contains("autostart")) EXPECT(step.action([](const std::string&) {}) == 0);
+        if (step.title.contains("at every login")) EXPECT(step.action([](const std::string&) {}) == 0);
     EXPECT(!fs::exists(fs::path(t.root) / "start-server.sh"));
 }
 
