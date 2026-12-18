@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: MIT
 // Unit tests for detached process spawning (installer/core/sys.h): env overrides, stdio redirection, and closed fd 0.
 #ifndef _WIN32
+#include <arpa/inet.h>
 #include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -304,6 +307,56 @@ void test_probe_port_rejects_deep_and_oversized_json() {
     t.join();
 }
 
+#ifndef _WIN32
+int loopback_socket() { return ::socket(AF_INET, SOCK_STREAM, 0); }
+
+sockaddr_in loopback_addr(int port) {
+    sockaddr_in a{};
+    a.sin_family = AF_INET, a.sin_port = htons(static_cast<uint16_t>(port));
+    inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+    return a;
+}
+
+// Listener on an ephemeral loopback port; returns the fd and sets port (-1 when the platform refuses).
+int open_listener(int& port) {
+    const int fd = loopback_socket();
+    if (fd < 0) return -1;
+    sockaddr_in a = loopback_addr(0);
+    socklen_t len = sizeof a;
+    if (::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || ::listen(fd, 4) != 0 ||
+        ::getsockname(fd, reinterpret_cast<sockaddr*>(&a), &len) != 0) {
+        ::close(fd);
+        return -1;
+    }
+    port = ntohs(a.sin_port);
+    return fd;
+}
+
+// A port whose server closed first leaves TIME_WAIT sockets behind; with no listener it is Free (#1388).
+void test_probe_port_time_wait_is_free() {
+    int port = 0;
+    const int lfd = open_listener(port);
+    if (lfd < 0) return;  // platform cannot create the state: skip
+    const int cfd = loopback_socket();
+    const sockaddr_in a = loopback_addr(port);
+    const bool connected = ::connect(cfd, reinterpret_cast<const sockaddr*>(&a), sizeof a) == 0;
+    const int sfd = connected ? ::accept(lfd, nullptr, nullptr) : -1;
+    if (sfd >= 0) ::close(sfd);  // the side that closes first enters TIME_WAIT
+    ::close(cfd);
+    ::close(lfd);
+    if (sfd >= 0) EXPECT(in::probe_port(port) == in::PortState::Free);
+}
+
+// A listener that is not Tona (accepts, never answers) is Busy.
+void test_probe_port_plain_listener_is_busy() {
+    int port = 0;
+    const int lfd = open_listener(port);
+    if (lfd < 0) return;
+    EXPECT(in::probe_port(port) == in::PortState::Busy);
+    ::close(lfd);
+}
+#endif
+
 void test_format_cmd_detached_cmdline() {
     const std::string script =
         R"(ping -n 4 127.0.0.1 >NUL & rmdir /s /q "C:\Users\Jane Doe\AppData\Local\tona\versions" & rmdir "C:\Users\Jane Doe\AppData\Local\tona")";
@@ -356,6 +409,10 @@ int main() {
             test_probe_port_authenticated();
             test_probe_port_health_and_foreign();
             test_probe_port_rejects_deep_and_oversized_json();
+#ifndef _WIN32
+            test_probe_port_time_wait_is_free();
+            test_probe_port_plain_listener_is_busy();
+#endif
             test_format_cmd_detached_cmdline();
         });
     });
