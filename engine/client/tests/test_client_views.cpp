@@ -176,7 +176,7 @@ void test_states() {
     EXPECT(has(t, "● not running"));
     EXPECT(has(t, "The server at http://127.0.0.1:8662 cannot be reached (connection refused).") &&
            has(t, "What Tona found out"));
-    EXPECT(has(t, "warn") && has(t, "→ tona config set port 8663") && has(t, "Start on a free port (8663)"));
+    EXPECT(has(t, "warn") && has(t, "→ tona config set port 8663") && has(t, "Start on port 8663 instead"));
     EXPECT(has(t, "tona doctor"));
     dump("server-down", lines);
     // A planned restart (restart, switching the model, the update) says so instead of "cannot be reached"
