@@ -334,6 +334,10 @@ uint32_t start_fake_program(const fs::path& exe) {
     if (!sleep_exe) return 0;
     fs::create_directories(exe.parent_path());
     fs::copy_file(*sleep_exe, exe, fs::copy_options::overwrite_existing);
+#ifdef __APPLE__
+    // Newer macOS kills a copy of a system binary at exec (SIGKILL, code signature); an ad-hoc signature lets it run
+    tona::install::run("codesign -f -s - '" + exe.string() + "' 2>/dev/null");
+#endif
     const uint32_t pid = tona::install::spawn_detached({exe.string(), "300"}, {}, "/dev/null");
     const fs::path want = fs::canonical(exe);
     for (int i = 0; pid != 0 && i < 500; i++) {  // 5 s, far above an exec even under coverage instrumentation
