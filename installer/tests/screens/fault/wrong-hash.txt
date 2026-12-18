@@ -1,4 +1,4 @@
-Setting up Tona                                                                                             step 1 of 12
+Setting up Tona                                                                                             step 1 of 10
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Stopped, see the log (l). After fixing it, run tona setup again.
 ✗  Download, verify and install the signed release
@@ -13,12 +13,12 @@ Stopped, see the log (l). After fixing it, run tona setup again.
 ·  Download and verify: Cohere Transcribe 2.0 · 2.4 GB
 ·  Download and verify: Nemotron 3 Diarization · 0.1 GB
 ·  Expert profile: Ornith 1.5 35B
-·  Expert profile: Cohere Transcribe 2.0
-·  Expert profile: Nemotron 3 Diarization
 ·  Write the service (no autostart: tona start)
 ·  Desktop app launcher (tona)
 ──────────────────────────────────────────────────────────────────────────────
 Total   ░░░░░░░░░░░░░░░░░░░░░░░░ 0 %  0.0 GB of 24.2 GB
+
+
 
 
 
