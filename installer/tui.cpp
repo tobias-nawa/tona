@@ -169,7 +169,7 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"", "type to search"}, {"↑↓", "choose"}, {"Enter", "keep"}, {"Esc", "clear"}},
         {{"↑↓", "row"}, {"←→/Space", "change"}, {"e", "more"}, {"Esc", "back"}},
         {{"Enter", "install"}, {"Space", "tick"}, {"↑↓", "move"}, {"o", "options"}, {"Esc", "back"}},
-        {{"l", "log"}, {"Ctrl+C", "ends after the step; a download resumes where it left off"}},
+        {{"l", "log"}, {"Ctrl+C", "stops now; finished downloads stay, the next run goes on"}},
         {{"Enter", "finish"}, {"k", "key"}, {"l", "log"}},
         {{"Enter/q", "quit"}, {"l", "log"}, {"?", "help"}},
         {{"Enter", "finish"}, {"l", "back"}},
@@ -336,8 +336,7 @@ bool Wizard::key_common(const Event& e) {
         // On the last question page q means Enter: leaving there must not drop the rows the user ticked
         if (finishing()) return key_finish(Event::Return);
         if (installing_ && !finished_) {
-            message_ =
-                "Still running. Ctrl+C ends after the current step; what is loaded stays and the next run goes on.";
+            message_ = "Still running. Ctrl+C stops now; finished downloads stay, the next run goes on.";
             return true;
         }
         leave();

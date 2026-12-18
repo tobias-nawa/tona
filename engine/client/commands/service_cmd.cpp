@@ -12,6 +12,7 @@
 
 #include "base/env.h"
 #include "client/background.h"
+#include "client/commands/commands.h"
 #include "client/views/term.h"
 #include "core/autostart.h"
 #include "core/catalog.h"
@@ -192,6 +193,20 @@ std::string layout_error(const Env& env) {
     if (!fs::exists(fs::path(env.root) / "current", ec))
         return "no version is installed in " + install::native_path(env.root) + "; run tona setup";
     return {};
+}
+
+int run_service_args(const Env& env, const std::string& action, const std::vector<std::string>& args, std::ostream& out,
+                     std::ostream& err) {
+    if (args.empty()) return run_service_command(env, action, out);
+    // The usage names only what the command accepts; `start --foreground` is the server itself (the unit runs it)
+    const std::string usage = "usage: tona " + action + (action == "start" ? " [--foreground]" : "") + "\n" +
+                              (action == "start"  ? "Starts the server in the background.\n"
+                               : action == "stop" ? "Stops the server and frees its memory.\n"
+                                                  : "Stops the server and starts it again.\n");
+    if (args.size() == 1 && (args[0] == "--help" || args[0] == "-h")) return out << usage, kExitOk;
+    err << "tona: unexpected argument '" << top::sanitize_terminal_text(args[0]) << "' for tona " << action << "\n"
+        << usage;
+    return kExitUsage;
 }
 
 int run_service_command(const Env& env, const std::string& action, std::ostream& out) {
