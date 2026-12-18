@@ -366,7 +366,7 @@ std::string update_key(tona::update::Updater* updater, char key, KeyConfirm& con
                        : "Press c again to turn update checks on (contacts GitHub, nothing else leaves this machine)";
         updater->set_checks(!v.checks_on);
     } else if (key == 'r') {
-        if (!confirmed(key, confirm)) return "Press r again to go back to the previous version (restarts the server)";
+        if (!confirmed(key, confirm)) return "Press R again to go back to the previous version (restarts the server)";
         updater->roll_back();
     } else if (v.available) {
         updater->install();
