@@ -55,36 +55,33 @@ World::~World() { in::set_policy_source({}); }
 
 std::string World::terms_url() const { return "http://127.0.0.1:" + std::to_string(terms_.port()) + "/terms"; }
 
-void World::serve(Net net) {
-    releases_.serve_latest(release_);
+// The release as the wizard of `platform` sees it, with the fault of `net`: every fault rests on the manifest that
+// names this platform, so on any host it hits the step it is meant for
+void World::serve(const tona::test::FakeRelease& r, Net net) {
+    releases_.serve_latest(r);
     if (net == Net::NotFound) {
         Route gone;
         gone.status = 404;
         releases_.set(kManifest, gone);
     } else if (net == Net::Slow) {
-        Route late(release_.manifest_text);
+        Route late(r.manifest_text);
         late.delay_ms = 2500;
         releases_.set(kManifest, late);
     } else if (net == Net::BadSignature) {
-        tona::test::FakeRelease other = release_;
+        tona::test::FakeRelease other = r;
         other.sign(tona::test::other_key());
         releases_.set(std::string(kManifest) + ".minisig", Route(other.signature));
     } else if (net == Net::WrongAsset) {
-        for (const auto& [asset, content] : release_.assets) {
+        for (const auto& [asset, content] : r.assets) {
             std::string bytes = content;
             bytes[0] = bytes[0] == 'z' ? 'y' : 'z';
-            releases_.set("/releases/download/v" + release_.version + "/" + asset, Route(bytes));
+            releases_.set("/releases/download/v" + r.version + "/" + asset, Route(bytes));
         }
     }
 }
 
 in::ReleaseSources World::sources(Net net, const fs::path& root, const std::string& platform) {
-    serve(net);
-    const tona::test::FakeRelease r = for_platform(release_, platform);
-    if (net == Net::Ok) {
-        releases_.set(kManifest, Route(r.manifest_text));
-        releases_.set(std::string(kManifest) + ".minisig", Route(r.signature));
-    }
+    serve(for_platform(release_, platform), net);
     in::ReleaseSources src;
     src.update = tona::test::make_env(releases_, root.parent_path());
     src.update->layout.root = root;
