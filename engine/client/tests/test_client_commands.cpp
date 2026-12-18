@@ -94,6 +94,19 @@ void test_status_unified_memory() {
     EXPECT(r.run({"status"}) == kExitOk && !has(r.out.str(), "memory") && !has(r.out.str(), "-0"));
 }
 
+// The seconds between a failed load and the end of the server: it answers "unloaded" with the load error
+void test_status_after_a_failed_load() {
+    Rig r("cmd-status-failed");
+    r.edit_status = [](nlohmann::json& j) {
+        j["ready"] = false, j["state"] = "unloaded", j["error"] = "tensor blk.0 lies outside the file";
+    };
+    EXPECT(r.run({"status"}) == kExitServerDown);
+    EXPECT(has(r.out.str(), "Server: load failed") && has(r.out.str(), "lies outside the file") &&
+           !has(r.out.str(), "idle"));
+    EXPECT(r.run({"status", "--json"}) == kExitServerDown);
+    EXPECT(nlohmann::json::parse(r.out.str())["server"]["state"] == "failed");
+}
+
 void test_status() {
     Rig r("cmd-status");
     EXPECT(r.run({"status"}) == kExitOk);
@@ -442,6 +455,7 @@ int main(int argc, char** argv) {
     return run("client_commands", [] {
         test_doctor_windows_facts();
         test_status();
+        test_status_after_a_failed_load();
         test_status_unified_memory();
         test_models();
         test_coming_tasks();
