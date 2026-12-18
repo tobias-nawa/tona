@@ -40,11 +40,23 @@ void test_json_and_text() {
     const TranscriptionResult r = sample_result();
     const auto jf = format_transcription(r, ResponseFormat::Json);
     EXPECT(jf.content_type == "application/json");
-    EXPECT(json::parse(jf.body)["text"] == r.text);
+    const json jj = json::parse(jf.body);
+    EXPECT(jj["text"] == r.text);
+    EXPECT(jj["segments"].size() == 2);
+    EXPECT(jj["segments"][1]["speaker"] == "SPEAKER_01");
+    EXPECT(jj["segments"][1]["start"] == 3660.0);
+    EXPECT(jj["segments"][1]["end"] == 3661.25);
+    EXPECT(jj["segments"][1]["text"] == "Second turn.");
 
     const auto tf = format_transcription(r, ResponseFormat::Text);
     EXPECT(tf.content_type == "text/plain; charset=utf-8");
-    EXPECT(tf.body == "Hello world. Second turn.\n");
+    EXPECT(tf.body == "[SPEAKER_00] Hello world.\n[SPEAKER_01] Second turn.\n");
+
+    // Without speaker labels both formats are unchanged.
+    TranscriptionResult plain = r;
+    for (Segment& s : plain.segments) s.speaker.clear();
+    EXPECT(format_transcription(plain, ResponseFormat::Text).body == "Hello world. Second turn.\n");
+    EXPECT(format_transcription(plain, ResponseFormat::Json).body == "{\"text\":\"Hello world. Second turn.\"}");
 }
 
 void test_verbose_json() {

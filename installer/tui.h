@@ -289,8 +289,8 @@ private:
     std::vector<FinishRow> finish_;
     std::vector<std::string> finish_errors_;  // what a failed Finish task said; the page stays until Enter succeeds
     std::vector<Step> plan_;                  // the steps, computed when install starts
-    std::vector<std::string>
-        labels_;  // step_text of each step, fixed when the plan is made (the disk changes during the run)
+    // step_text of each step, fixed when the plan is made (the disk changes during the run)
+    std::vector<std::string> labels_;
     std::vector<StepState> state_;       // guarded by log_mu_
     std::vector<std::string> step_out_;  // what the running step said (guarded by log_mu_): shown if it fails
     Progress progress_;
