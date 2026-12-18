@@ -23,7 +23,7 @@ set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT
     ${CMAKE_CURRENT_LIST_DIR}/commands/commands_more.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/models_get.cpp ${CMAKE_CURRENT_LIST_DIR}/feed.cpp
     ${CMAKE_CURRENT_LIST_DIR}/app.cpp
     ${CMAKE_CURRENT_LIST_DIR}/app_actions.cpp ${CMAKE_CURRENT_LIST_DIR}/views/term.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/poller.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/poller.cpp ${CMAKE_CURRENT_LIST_DIR}/server_log.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent.cpp
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_claude.cpp
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_opencode.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_junie.cpp
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_pi.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_server.cpp
@@ -80,6 +80,8 @@ tona_unit_test(client_text SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_t
 tona_unit_test(client_state SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_state.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(client_views SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_views.cpp LIBS tona_client
+               ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
+tona_unit_test(client_server_log SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_server_log.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(client_tui SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_tui.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)

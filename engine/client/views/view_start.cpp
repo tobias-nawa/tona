@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <format>
 
+#include "client/server_log.h"
 #include "client/views/format.h"
 #include "client/views/term.h"
 #include "client/views/text.h"
@@ -137,7 +138,7 @@ void recent_rows(const UiState& s, Lines& out) {
 }
 
 void log_rows(const UiState& s, Lines& out, int room) {
-    out.push_back(section_row(tr("sec_log")));
+    out.push_back(section_row(log_title(s)));
     const int n = (int)s.log.size(), first = std::max(0, n - std::max(room - 1, 1));
     for (int i = first; i < n; i++) out.push_back("   " + dim(s.log[(size_t)i]));
     if (s.log.empty()) out.push_back("   " + dim(tr("log_none")));
@@ -172,7 +173,9 @@ Lines view_start(const UiState& s, int rows) {
         loading_rows(s, out);
     else if (!s.server.error.empty()) {
         out.push_back(" " + paint_bad(fill(tr("load_failed"), s.server.error)));
-        if (!s.show_log) out.push_back(" " + tr("load_failed_next"));  // not in the log, which it points at
+        // Not in the log, which it points at. A smaller model helps only against too little memory.
+        if (!s.show_log)
+            out.push_back(" " + tr(is_memory_error(s.server.error) ? "load_failed_next" : "load_failed_log"));
     } else
         active_rows(s, out);
     out.emplace_back();

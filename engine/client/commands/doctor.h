@@ -26,6 +26,7 @@ struct Facts {
     std::string profile_path;
     std::string unit_state;  // "active", "inactive", "failed", "" (no systemd)
     std::string key_path;    // where the key file is, as the user reads it
+    std::string last_error;  // the log ends in this "Error ..." line: the last start failed; "" otherwise
     int port = tona::kDefaultPort;
     PortState port_state = PortState::Free;
     bool release = false;

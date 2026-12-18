@@ -92,6 +92,9 @@ struct PollerConfig {
     // rate does not depend on how long a sleep of 250 ms takes on a loaded machine
     std::function<double()> now{};
     std::string api_key{};
+    // The file the background server writes its log to (macOS, Windows, Linux without a systemd unit); empty: the
+    // journal of the systemd user unit
+    std::string log_file{};
 };
 void poll_status(Shared& sh, const PollerConfig& cfg);
 

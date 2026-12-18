@@ -25,16 +25,12 @@
     {"sec_recent", "Recent"},
     {"recent_written", "{} tokens written"},
     {"recent_none", "no request yet"},
-#if defined(_WIN32)
-    {"sec_log", "Log (%LOCALAPPDATA%\\tona\\state\\server.log)"},
-#elif defined(__APPLE__)
-    {"sec_log", "Log (~/.local/state/tona/server.log)"},
-#else
-    {"sec_log", "Log (journalctl --user -u tona-server)"},
-#endif
+    {"sec_log", "Log"},
+    {"sec_log_of", "Log ({})"},
     {"log_none", "no log"},
     {"load_failed", "Load failed: {}"},
     {"load_failed_next", "Try a smaller model (key 2) or read the log (key l)."},
+    {"load_failed_log", "Read the log (key l)."},
     {"update_loading", "Downloading update {}: {}%"},
     {"update_ready", "Update {} ready, signed. Key u, asks first."},
     {"update_ready_security", "Security update {} ready, signed. Key u, asks first."},
@@ -43,6 +39,8 @@
     {"down_restarting", "Restarting the server. This page returns when it answers."},
     {"down_title", "The server at {} cannot be reached."},
     {"down_title_why", "The server at {} cannot be reached ({})."},
+    {"down_last_error", "The last start failed: {}"},
+    {"down_try_again", "Try again"},
     {"down_found", "What Tona found out"},
     {"down_checking", "checking …"},
     {"down_options", "What you can do"},
@@ -60,6 +58,7 @@
     {"check_key", "Key"},
     {"check_port", "Port"},
     {"check_unit", "Service"},
+    {"check_last_start", "Last start"},
     {"check_ram", "Main memory"},
     {"check_vram", "Graphics memory"},
     {"empty_welcome", "Welcome to Tona."},
