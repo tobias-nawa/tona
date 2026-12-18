@@ -137,7 +137,8 @@ void detect_gpus(Hardware& h) {
 
 #endif
 
-void detect_storage(Hardware& h, const std::string& repo) {
+// The folder whose file system holds the models of `repo`
+fs::path storage_folder(const std::string& repo) {
     std::error_code ec;
     const fs::path work = fs::path(repo) / "work";
     fs::path where = fs::exists(work, ec) ? work : fs::path(repo);
@@ -151,14 +152,22 @@ void detect_storage(Hardware& h, const std::string& repo) {
         ec.clear();
         where = where.parent_path();
     }
-    ec.clear();
-    const fs::space_info sp = fs::space(where, ec);
-    if (!ec) h.disk_free = static_cast<int64_t>(sp.available);
-    h.disk = detect_disk(where.string());
+    return where;
+}
+
+void detect_storage(Hardware& h, const std::string& repo) {
+    if (const int64_t free = free_disk_bytes(repo); free >= 0) h.disk_free = free;
+    h.disk = detect_disk(storage_folder(repo).string());
     h.disk_path = repo;
 }
 
 }  // namespace
+
+int64_t free_disk_bytes(const std::string& repo) {
+    std::error_code ec;
+    const fs::space_info sp = fs::space(storage_folder(repo), ec);
+    return ec ? -1 : static_cast<int64_t>(sp.available);
+}
 
 Hardware detect(const std::string& repo) {
     Hardware h;

@@ -87,6 +87,12 @@ public:
     // Replaces what runs a step (the tests: no download, no install); the default is run_step
     using StepRunner = std::function<int(const Step&, const std::string&, const LineFn&)>;
     void set_step_runner(StepRunner r) { runner_ = std::move(r); }
+    // The reading of the free space while a page says there is too little of it (refresh_free_disk), and the wait
+    // between two readings. run() sets the real one; tests give their own and no wait.
+    using DiskProbe = std::function<int64_t()>;
+    void set_free_disk_probe(DiskProbe probe, std::chrono::milliseconds every) {
+        disk_probe_ = std::move(probe), disk_every_ = every;
+    }
     // Replaces the HTTP source used to fetch model use policies (tests with a loopback server)
     void set_policy_model_source(ModelSource src) { policy_source_ = std::move(src); }
     // Waits for the installation thread (the tests); the state after it is the one the user would see
@@ -96,6 +102,7 @@ public:
     bool done() const { return exited_; }  // the user left: q, Esc on the last stop, Enter after the run
     std::string screen_text() {
         sync_view();  // the installation thread cannot change the view itself
+        refresh_free_disk();
         return ui::render_text(frame(body(), keys_element()), cols_, rows_);
     }
     void set_size(int cols, int rows) { cols_ = cols, rows_ = rows; }
@@ -202,6 +209,9 @@ private:
     void sync_step2_models(bool force);
     void check_space();
     void recheck_space();
+    bool disk_short() const;
+    int64_t read_free_disk() const;
+    void refresh_free_disk();
     void apply_space_option(size_t i);
 
     // navigation and events (tui.cpp)
@@ -316,12 +326,16 @@ private:
     bool finish_built_ = false, finish_applied_ = false;
     bool installing_ = false;
     std::atomic<bool> finished_ = false;
-    bool has_progress_ = false;    // a step reports numbers (guarded by log_mu_)
-    bool exited_ = false;          // screen_.Exit() was asked (a screen that never ran cannot say so)
-    bool interactive_ = false;     // true only when running on an interactive TTY (Wizard::run)
-    bool more_languages_ = false;  // "+ More" expanded on Step 1 spoken languages
-    bool ram_custom_ = false;      // user edited RAM limit in Advanced or loaded a custom value from tona.conf
-    bool drafter_custom_ = false;  // user edited drafter in Advanced or loaded a custom value from tona.conf
+    bool has_progress_ = false;  // a step reports numbers (guarded by log_mu_)
+    bool exited_ = false;        // screen_.Exit() was asked (a screen that never ran cannot say so)
+    bool interactive_ = false;   // true only when running on an interactive TTY (Wizard::run)
+    DiskProbe disk_probe_;
+    std::chrono::milliseconds disk_every_{5000};  // a person who frees space sees it within a few seconds
+    std::chrono::steady_clock::time_point disk_read_at_ = std::chrono::steady_clock::now();
+    std::atomic<bool> disk_watch_ = false;  // a page shows too little space: run() wakes the screen for a reading
+    bool more_languages_ = false;           // "+ More" expanded on Step 1 spoken languages
+    bool ram_custom_ = false;               // user edited RAM limit in Advanced or loaded a custom value from tona.conf
+    bool drafter_custom_ = false;           // user edited drafter in Advanced or loaded a custom value from tona.conf
 
     Settings& s() { return st_.settings; }
     const Settings& s() const { return st_.settings; }
