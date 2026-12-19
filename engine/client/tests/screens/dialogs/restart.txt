@@ -8,11 +8,11 @@
       │   pi         api-core         writing now                        │                                              
       │   opencode   shop             reads in                           │                                              
       │                                                                  │                                              
-      │ The server restarts and loads the model again (1 to 3 minutes).  │                                              
+      │ The server restarts and loads the model again; the Start page    │                                              
+      │ shows the progress.                                              │                                              
       │                                                                  │                                              
       │ Enter do it   Esc cancel                                         │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
-   18:02      pi            shop        612 tokens · 121 tok/s                                                          
                                                                                                                         
                                                                                                                         
                                                                                                                         

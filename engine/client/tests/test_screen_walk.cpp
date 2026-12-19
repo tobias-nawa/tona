@@ -86,6 +86,41 @@ UiState walk_screen(const Screen& screen, const World& world, const std::filesys
     return s;
 }
 
+// Two screens of the same page with the cursor on different rows, and where the list is on them. The list rows must
+// differ, with color and without (check_cursor_visible): the walk finds the pages whose cursor only shows in color.
+struct CursorPair {
+    const char *first, *second;
+    bool models;  // the list is the rows of the Models page and its columns; else the page between header and footer
+};
+constexpr CursorPair kCursorPairs[] = {
+    {"models/list", "models/list-second", true},      {"models/mac-list", "models/mac-list-second", true},
+    {"agents/claude", "agents/project-field", false}, {"settings/group-1", "settings/group-1-row-2", false},
+    {"start/down", "start/down-retry", false},        {"dialogs/close", "dialogs/close-stop-selected", false},
+};
+
+void check_cursor_pairs(const std::vector<Screen>& screens, const std::vector<UiState>& reached) {
+    const auto find = [&](const std::string& path) -> size_t {
+        for (size_t i = 0; i < screens.size(); i++)
+            if (screens[i].path == path) return i;
+        add({"cursor check: no screen \"" + path + "\""});
+        return screens.size();
+    };
+    for (const CursorPair& pair : kCursorPairs) {
+        const size_t a = find(pair.first), b = find(pair.second);
+        if (a == screens.size() || b == screens.size()) continue;
+        for (const Size size : kSizes) {
+            UiState s = reached[a];
+            s.width = size.w, s.height = size.h;
+            const int from = pair.models ? 4 : 2;
+            const int to = pair.models ? from + models_list_rows(s) + 1 : size.h - 2;
+            const int cols = pair.models ? models_list_width(s) - 2 : size.w;
+            for (const bool color : {true, false})
+                add(sc::check_cursor_visible(frame_of(screens[a], reached[a], size, color),
+                                             frame_of(screens[b], reached[b], size, color), from, to, cols));
+        }
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -106,6 +141,7 @@ int main(int argc, char** argv) {
             reached.push_back(walk_screen(screen, world, snapshots, update));
         }
         add(check_screen_list(screens, reached));
+        check_cursor_pairs(screens, reached);
         add(sc::stale_snapshots(snapshots, paths, update));
         for (const std::string& f : g_findings) std::cerr << f << "\n";
         EXPECT(g_findings.empty());

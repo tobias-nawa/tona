@@ -5,11 +5,11 @@
       ┌─ Restart the server? ────────────────────────────────────────────┐                                              
       │                                                                  │                                              
       │ No conversation is running.                                      │                                              
-      │ The server restarts and loads the model again (1 to 3 minutes).  │                                              
+      │ The server restarts and loads the model again; the Start page    │                                              
+      │ shows the progress.                                              │                                              
       │                                                                  │                                              
       │ Enter do it   Esc cancel                                         │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
-   no request yet                                                                                                       
                                                                                                                         
                                                                                                                         
                                                                                                                         

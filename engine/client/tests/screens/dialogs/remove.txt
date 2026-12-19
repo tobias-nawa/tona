@@ -8,13 +8,13 @@
       │                                                                  │                                              
       │ Enter do it   Esc cancel                                         │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
-   Moondream Parakeet Ultra ████░ open                –   0.74 GB      audio     │ Still open Java, C++, PHP,           
- ▸ Qwen3.8 Flash Next Coder ███░░ 58%          95 tok/s   58.4 GB     active     │            Dart/Flutter, Shell/Bash  
-   Bienenelfe 1.1           ████░ 84%          82 tok/s   21.3 GB       know     │ Speed      writes ≈ 126.3 tokens/s   
-   Ministral 3 14B          ████░ 84%          34 tok/s   8.24 GB       know     │            at 16K context            
-   Nemotron 3 Diarization   ████░ open                –   0.11 GB      audio     │ Fit        ✓ experts stream from RAM 
-   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   22.0 GB       know     │ Size       21.7 GB                   
-   Documents and images     ████░ open                –                 docs     │ License    MIT                       
+   Moondream Parakeet Ultra ████░ open                –   0.74 GB        audio   │ Still open Java, C++, PHP,           
+   Qwen3.8 Flash Next Coder ███░░ 58%          95 tok/s   58.4 GB       active   │            Dart/Flutter, Shell/Bash  
+   Bienenelfe 1.1           ████░ 84%          82 tok/s   21.3 GB         know   │ Speed      writes ≈ 126.3 tokens/s   
+   Ministral 3 14B          ████░ 84%          34 tok/s   8.24 GB         know   │            at 16K context            
+   Nemotron 3 Diarization   ████░ open                –   0.11 GB        audio   │ Fit        ✓ experts stream from RAM 
+   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   22.0 GB         know   │ Size       21.7 GB                   
+   Documents and images     ████░ open                –                   docs   │ License    MIT                       
                                                                                  │                                      
                                                                                  │                                      
                                                                                  │                                      
