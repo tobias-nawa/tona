@@ -16,6 +16,7 @@
 #include "client/settings.h"
 #include "client/tests/client_testkit.h"
 #include "client/tests/client_viewkit.h"
+#include "client/views/text.h"
 #include "core/module.h"
 #include "core/port.h"
 #include "core/room.h"
@@ -181,6 +182,22 @@ void test_center_saved_and_applied_states() {
     EXPECT(CenterProbe::argv(c).empty());  // the port did not change: the centre stays
 }
 
+// Key z with values that already are the recommendation: nothing to save, the page does not say "not saved"
+void test_recommendation_twice_leaves_nothing_to_save() {
+    TempDir dir("settings-z-twice");
+    Center c(checkout_on(dir, kOldPort), local_opts(), std::make_unique<FakeControl>());
+    UiState& ui = CenterProbe::ui(c);
+    // A known card, so the test runs the same on a machine without one (CI)
+    in::set_hardware_probe([](const std::string&) { return machine("AMD", "gfx1200", 0.8); });
+    CenterProbe::apply(c, {ActionKind::ApplyRecommendation, ""});
+    EXPECT(ui.settings.dirty && ui.message != tr("msg_no_recommendation"));
+    CenterProbe::apply(c, {ActionKind::SaveConfig, ""});
+    CenterProbe::apply(c, {ActionKind::ApplyRecommendation, ""});
+    in::set_hardware_probe({});
+    EXPECT(!ui.settings.dirty);
+    EXPECT(ui.message == tr("msg_recommendation_same"));
+}
+
 void test_center_follows_a_saved_port_after_the_restart() {
     TempDir dir("settings-port");
     Center c(checkout_on(dir, kOldPort), local_opts(), std::make_unique<FakeControl>());
@@ -319,6 +336,7 @@ int main(int argc, char** argv) {
         test_recommendation_follows_use_and_priority();
         test_status_line_only_after_a_save();
         test_center_saved_and_applied_states();
+        test_recommendation_twice_leaves_nothing_to_save();
         test_center_follows_a_saved_port_after_the_restart();
         test_center_follows_a_server_moved_from_the_command_line();
         test_center_follows_a_saved_port_while_down();

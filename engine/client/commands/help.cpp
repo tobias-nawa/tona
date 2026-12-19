@@ -180,6 +180,10 @@ const std::vector<std::string>& command_names() {
 }
 
 bool answer_help(const std::vector<std::string>& args, std::ostream& out) {
+    if (args.size() == 2 && args[0] == "help") {  // "tona help start" is "tona start --help"
+        const std::string usage = command_usage(args[1]);
+        return !usage.empty() && (out << usage, true);
+    }
     if (args.size() < 2 || is_agent(args[0]) || args[0] == "setup") return false;
     if (std::none_of(args.begin() + 1, args.end(), is_help_flag)) return false;
     const std::string usage = command_usage(args[0]);
