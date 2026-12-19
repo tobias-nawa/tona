@@ -40,6 +40,12 @@ void Center::do_switch(const std::string& id) {
         ui_.message = tr("msg_already_loaded");
         return;
     }
+    if (busy_ && cancel) {  // the load of the new model still runs: go back once it has ended
+        after_job_ = [this, id = id] { do_switch(id); };
+        const ModelCard* back = ui_.offer.find(id);
+        ui_.message = fill(tr("msg_switch_back_queued"), back ? back->name : id);
+        return;
+    }
     if (busy_) {  // another job runs: start nothing and leave the state as it is
         ui_.message = tr("msg_busy");
         return;

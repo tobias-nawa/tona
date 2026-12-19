@@ -67,6 +67,7 @@
     {"job_stop", "Stopping server"},
     {"job_switch", "Switching model"},
     {"msg_busy", "Something else is running already."},
+    {"msg_switch_back_queued", "{} loads again as soon as this load has ended."},
     {"msg_saved", "Saved. Applies after the next server restart."},
     {"msg_no_folder", "No such folder: {}"},
     {"msg_no_recommendation", "No recommendation for this hardware."},

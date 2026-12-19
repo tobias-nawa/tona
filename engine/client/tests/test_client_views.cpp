@@ -128,7 +128,7 @@ void test_models_page() {
     EXPECT(has(t, "Enter switches to Ornith. Tona asks first, 2 conversations are running."));
     s.switching_from = "coder-iq1_m", s.switching_to = "ornith-1.5-35b-a3b";
     s.server = parse_status(nlohmann::json::parse(read_text(g_data + "/status-loading.json")), true, "");
-    EXPECT(has(plain(render(s)), "Ornith is loading, 80%") && has(plain(render(s)), "Esc cancels, Coder stays"));
+    EXPECT(has(plain(render(s)), "Ornith is loading, 80%") && has(plain(render(s)), "Esc goes back to Coder"));
     dump("models", lines);
 }
 

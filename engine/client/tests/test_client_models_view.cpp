@@ -103,6 +103,119 @@ void test_models_unified_too_large() {
         EXPECT(has(t, need));
 }
 
+// Three installed models, the first one loaded, and an audio model on the disk
+UiState with_audio() {
+    UiState s = state("status-decode.json");
+    s.tab = Tab::Models, s.filter.fits_only = false, s.width = 120, s.height = 40;
+    s.offer.tasks = {{"coding", "Coding", false}};
+    s.offer.cards = {card("m-a", "Alpha", 10, {"Rust"}), card("m-b", "Beta", 12, {"Go"}),
+                     card("nemotron-3-diarization", "Diarizer", 0.1, {})};
+    s.catalog = {info("m-a", "a.gguf", true), info("m-b", "b.gguf", true),
+                 info("nemotron-3-diarization", "d.gguf", true)};
+    s.loaded_id = "m-a", s.server.model_file = "a.gguf";
+    s.list.cursor_id = "nemotron-3-diarization";
+    return s;
+}
+
+// An audio model has no switch: Enter opens no dialog, the hint line says what it is used for, and the other keys of
+// its row (remove here) still work
+void test_audio_model_has_no_switch() {
+    UiState s = with_audio();
+    EXPECT(has(plain(render(s)), "Audio models are used via tona transcribe and the app, not switched to."));
+    EXPECT(!has(plain(render(s)), "Enter switches to") && !has(plain(render(s)), "Enter switch"));
+    const Action a = handle_key(s, {KeyCode::Enter, 0});
+    EXPECT(a.kind == ActionKind::None && s.modal == Modal::None && s.message.empty());
+    handle_key(s, {KeyCode::Char, 'x'});
+    EXPECT(s.modal == Modal::Confirm && s.ask == Ask::Remove && s.ask_arg == "nemotron-3-diarization");
+    s.modal = Modal::None, s.ask = Ask::None;
+    s.list.cursor_id = "m-b";  // a text model on the same page still switches
+    handle_key(s, {KeyCode::Enter, 0});
+    EXPECT(s.modal == Modal::Confirm && s.ask == Ask::SwitchModel);
+}
+
+// A search without a match leaves no row: Enter, d and x act on nothing and the footer lists no row key
+void test_no_match_acts_on_nothing() {
+    UiState s = with_audio();
+    s.list.cursor_id = "m-b";
+    for (const char c : std::string("/zzzzqq")) handle_key(s, {KeyCode::Char, c});
+    handle_key(s, {KeyCode::Enter, 0});  // keeps the search
+    EXPECT(has(plain(render(s)), "0 of 0") && has(plain(render(s)), "No model matches"));
+    for (const Key k : {Key{KeyCode::Enter, 0}, Key{KeyCode::Char, 'd'}, Key{KeyCode::Char, 'x'}}) {
+        const Action a = handle_key(s, k);
+        EXPECT(a.kind == ActionKind::None && s.modal == Modal::None);
+    }
+    const std::string footer = plain(render(s));
+    EXPECT(!has(footer, "Enter switch") && !has(footer, "x remove") && has(footer, "/ search"));
+}
+
+// The cursor row has a mark of its own (with color and without); the model that runs says "active" in the state column
+void test_cursor_mark_without_color() {
+    UiState s = with_audio();
+    s.list.cursor_id = "m-b";
+    const std::string t = frame_text(render(s), false);
+    EXPECT(has(t, "▸ Beta") && !has(t, "▸ Alpha") && has(t, "active"));
+    EXPECT(has(plain(render(s)), "▸ Beta"));
+}
+
+// "fits this Mac" lists nothing the row calls "needs N GB", and the column says "This Mac"
+void test_mac_filter_and_header() {
+    UiState s = with_audio();
+    s.offer.fits_by_class = true, s.ram_total_gb = 32, s.vram_total_gb = 24, s.filter.fits_only = true;
+    s.offer.cards.push_back(card("m-big", "Big", 58, {"Rust"}));
+    s.catalog.push_back(info("m-big", "big.gguf", true));
+    std::string t = plain(render(s));
+    EXPECT(has(t, "fits this Mac") && has(t, "This Mac") && !has(t, "This PC") && !has(t, "Big") && !has(t, "needs"));
+    s.filter.fits_only = false;
+    t = plain(render(s));
+    EXPECT(has(t, "Big") && has(t, "needs 96 GB"));
+    s.offer.fits_by_class = false, s.ram_total_gb = 16, s.vram_total_gb = 8, s.filter.fits_only = true;
+    EXPECT(has(plain(render(s)), "This PC") && !has(plain(render(s)), "Big"));
+}
+
+// The target of a switch says "loading N%" like the Start page, not "active" or "installed"
+void test_target_row_says_loading() {
+    UiState s = with_audio();
+    s.switching_from = "m-a", s.switching_to = "m-b";
+    s.server = parse_status(nlohmann::json::parse(read_text(g_data + "/status-loading.json")), true, "");
+    s.server.model_file = "a.gguf";
+    const std::string t = plain(render(s));
+    EXPECT(has(t, "loading 80%") && has(t, "Esc goes back to Alpha, which loads again"));
+    EXPECT(!has(t, "Esc cancels"));
+    // what the hint promises is what Esc does: a switch back to the old model
+    const Action back = handle_key(s, {KeyCode::Esc, 0});
+    EXPECT(back.kind == ActionKind::SwitchModel && back.arg == "m-a");
+    s.switching_from.clear();  // nothing was loaded before: there is nothing to go back to, and the hint says nothing
+    EXPECT(!has(plain(render(s)), "goes back to"));
+}
+
+// The switch dialog says what the code does (the server restarts, Esc goes back and loads the old model again), names
+// no duration, and shows the figures the page has for the target: its size and where it sits on this machine
+void test_switch_dialog_text() {
+    UiState s = with_audio();
+    s.ask_arg = "m-b", s.modal = Modal::Confirm, s.ask = Ask::SwitchModel;
+    std::string t = plain(render(s));
+    EXPECT(has(t, "Switch to Beta?") && has(t, "The server restarts and loads the model"));
+    EXPECT(has(t, "goes back to Alpha") && has(t, "12.0 GB; all in graphics memory."));
+    EXPECT(!has(t, "minutes") && !has(t, "Esc cancels the load"));
+    s.loaded_id.clear();
+    EXPECT(!has(plain(render(s)), "goes back to"));
+    s.offer.cards.push_back(card("m-big", "Big", 90, {"Rust"}));
+    s.ask_arg = "m-big";
+    EXPECT(has(plain(render(s)), "90.0 GB; needs 64 GB, more than this machine has"));
+}
+
+// The close dialog counts what the Start page counts: both figures with graphics memory of its own, the one figure of
+// the shared memory on a Mac (the page says "tona 15" there)
+void test_close_dialog_memory() {
+    UiState s = state("status-decode.json");
+    s.modal = Modal::Close;
+    s.server.mem.vram_used = 12e9, s.server.mem.ram_tona = 22e9, s.server.mem.tona_gpu = 15e9;
+    EXPECT(has(plain(render(s)), "now 12 GB graphics and 22 GB main memory"));
+    s.server.mem.unified = true, s.server.mem.vram_used = 0, s.server.mem.ram_tona = 0;
+    const std::string t = plain(render(s));
+    EXPECT(has(t, "now 15 GB of the memory CPU and GPU share") && !has(t, "now 0 GB"));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -112,5 +225,12 @@ int main(int argc, char** argv) {
         test_models_page_wide();
         test_models_no_color();
         test_models_unified_too_large();
+        test_audio_model_has_no_switch();
+        test_no_match_acts_on_nothing();
+        test_cursor_mark_without_color();
+        test_mac_filter_and_header();
+        test_target_row_says_loading();
+        test_switch_dialog_text();
+        test_close_dialog_memory();
     });
 }

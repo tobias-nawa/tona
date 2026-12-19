@@ -5,6 +5,7 @@
 
 #include "client/views/keys_internal.h"
 #include "client/views/text.h"
+#include "core/catalog.h"
 
 namespace tona::client {
 
@@ -96,6 +97,8 @@ bool models_enter(UiState& s, const ModelRow& row, Action& out) {
         s.message = tr("msg_already_loaded");
     else if (row.section == ModelRow::Section::ToDownload)
         s.message = tr("msg_download_first");
+    else if (install::is_audio_model(c.id))
+        return true;  // the hint line says what the model is used for; there is nothing to switch to
     else if (!s.local)
         s.message = tr("msg_remote_readonly");
     else

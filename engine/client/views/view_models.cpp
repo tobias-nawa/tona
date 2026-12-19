@@ -9,6 +9,7 @@
 #include "client/views/term.h"
 #include "client/views/text.h"
 #include "client/views/view.h"
+#include "core/catalog.h"
 
 namespace tona::client {
 
@@ -27,11 +28,7 @@ std::string filter_line(const UiState& s) {
     const std::string language = s.filter.language > 0 && s.filter.language < languages.size()
                                      ? languages[s.filter.language]
                                      : tr("filter_any_language");
-#ifdef __APPLE__
-    const char* fits_key = "filter_fits_mac";
-#else
-    const char* fits_key = "filter_fits";
-#endif
+    const char* fits_key = s.offer.fits_by_class ? "filter_fits_mac" : "filter_fits";
     const std::string fits = s.filter.fits_only ? tr(fits_key) : tr("filter_all_sizes");
     const std::string head = " " + tr("filter_title") + " " + bold(task + " · " + language + " · " + fits) + "   ";
     const std::string keys = dim("f " + tr("k_filter") + "  t " + tr("k_language") + "  m " + tr("k_fits"));
@@ -75,7 +72,9 @@ std::string action_line(const UiState& s, const ModelRow* row) {
         const ModelCard* from = s.offer.find(s.switching_from);
         const std::string head = " " + fill(tr("switching_progress"), to ? to->name : s.switching_to,
                                             std::format("{:.0f}", 100 * s.server.load_fraction()));
-        const std::string tail = fill(tr("switching_cancel"), from ? from->name : s.switching_from);
+        // Esc is only the way back when there is a model to go back to
+        const std::string tail =
+            s.switching_from.empty() ? "" : fill(tr("switching_cancel"), from ? from->name : s.switching_from);
         // The bar goes first when the line is too long: the words say the same
         for (const int bar : {16, 8, 0}) {
             const std::string line = head + (bar ? " " + meter(s.server.load_fraction(), bar) : "") + "   " + dim(tail);
@@ -84,6 +83,7 @@ std::string action_line(const UiState& s, const ModelRow* row) {
         return head + "   " + dim(cell(tail, std::max(8, s.width - top::width(head) - 3)));
     }
     if (!s.local || !row || row->section != ModelRow::Section::Installed || row->loaded) return "";
+    if (install::is_audio_model(row->card->id)) return " " + tr("enter_audio");
     const int n = (int)running_conversations(s).size();
     return " " + (n > 0 ? fill(tr("enter_switch_asks"), row->card->name, fnum(n))
                         : fill(tr("enter_switch"), row->card->name));

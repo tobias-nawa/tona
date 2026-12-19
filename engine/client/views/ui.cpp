@@ -40,13 +40,16 @@ bool passes_filter(const UiState& s, const ModelCard& c, const std::vector<std::
     if (!c.coming && s.filter.language > 0 && s.filter.language < languages.size() &&
         !card_strong_in(c, languages[s.filter.language]))
         return false;
-    // Rule of thumb, not a measurement: Tona keeps the experts in RAM and the rest in graphics memory, so the file may
-    // be larger than either; RAM plus graphics memory minus 8 GB for the system has to hold it
-    const bool fits = s.offer.fits_by_class || s.ram_total_gb <= 0 || c.size_gb <= s.ram_total_gb + s.vram_total_gb - 8;
-    return c.coming || !s.filter.fits_only || fits;
+    return c.coming || !s.filter.fits_only || model_fit(s, c) != install::list::Fit::TooLarge;
 }
 
 }  // namespace
+
+// Rule of thumb, not a measurement (install::list::fit_for): the filter must not list what the row calls too large
+install::list::Fit model_fit(const UiState& s, const ModelCard& c) {
+    return c.coming ? install::list::Fit::Vram
+                    : install::list::fit_for(c.size_gb, s.ram_total_gb, s.vram_total_gb, s.offer.fits_by_class, false);
+}
 
 std::vector<ModelRow> model_rows(const UiState& s) {
     const std::vector<std::string> languages = filter_languages(s);
@@ -70,9 +73,10 @@ std::vector<ModelRow> model_rows(const UiState& s) {
 const ModelRow* selected_model(const UiState& s, const std::vector<ModelRow>& rows) {
     if (rows.empty()) return nullptr;
     const install::list::ListInput in = model_list_input(s, rows);
-    for (size_t i = 0; i < rows.size(); i++)
-        if (in.items[i].id == s.list.cursor_id) return &rows[i];
+    // Only a row the search shows can be under the cursor: a search without a match leaves no row for a key to act on
     const std::vector<int> shown = install::list::order(in, s.list);
+    for (const int i : shown)
+        if (in.items[(size_t)i].id == s.list.cursor_id) return &rows[(size_t)i];
     return shown.empty() ? nullptr : &rows[(size_t)shown.front()];
 }
 

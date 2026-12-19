@@ -8,6 +8,7 @@
 #include "client/views/format.h"
 #include "client/views/term.h"
 #include "client/views/text.h"
+#include "core/catalog.h"
 
 namespace tona::client {
 
@@ -79,6 +80,21 @@ bool list_has_cursor(const UiState& s) {
     return install::list::layout(model_list_input(s, rows), state, models_list_width(s), models_list_rows(s)).current;
 }
 
+// The keys of the Models page: those of a row only where the cursor is on one (no match, no row key), and no switch
+// for an audio model (it is not the main model)
+KeyHints models_hints(const UiState& s) {
+    const std::vector<ModelRow> rows = model_rows(s);
+    const ModelRow* row = list_has_cursor(s) ? selected_model(s, rows) : nullptr;
+    KeyHints hints;
+    if (row) hints.emplace_back("↑↓", tr("k_move"));
+    if (row && !install::is_audio_model(row->card->id)) hints.emplace_back("Enter", tr("k_switch_to"));
+    if (row) hints.emplace_back("d", tr("k_download")), hints.emplace_back("x", tr("k_remove"));
+    for (const auto& h :
+         KeyHints{{"f", tr("k_filter")}, {"/", tr("k_search")}, {"s", tr("k_sort")}, {"?", tr("k_help")}})
+        hints.push_back(h);
+    return hints;
+}
+
 KeyHints settings_hints(const UiState& s) {
     KeyHints hints;
     if (group_rows(s.settings.group).size() > 1) hints.emplace_back("↑↓", tr("k_row"));
@@ -114,8 +130,7 @@ KeyHints page_hints(const UiState& s) {
                 hints.emplace_back("Enter", tr("k_keep")), hints.emplace_back("Esc", tr("k_clear"));
                 return hints;
             }
-            return {{"↑↓", tr("k_move")},  {"Enter", tr("k_switch_to")}, {"d", tr("k_download")}, {"x", tr("k_remove")},
-                    {"f", tr("k_filter")}, {"/", tr("k_search")},        {"s", tr("k_sort")},     {"?", tr("k_help")}};
+            return models_hints(s);
         case Tab::Agents:
             return agents_hints(s);
         case Tab::Settings:

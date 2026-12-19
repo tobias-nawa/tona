@@ -226,6 +226,11 @@ int models_list_rows(const UiState& s);
 std::vector<std::string> model_extra_lines(const ModelCard& c);
 // The card of the cursor row, or nullptr
 const ModelRow* selected_model(const UiState& s, const std::vector<ModelRow>& rows);
+// How the model sits on this machine: the one answer the row ("needs 96 GB"), the filter "fits this PC" and the switch
+// dialog all use
+install::list::Fit model_fit(const UiState& s, const ModelCard& c);
+// "needs 96 GB": the memory of the next size up that holds a model that is too large for this machine
+std::string model_needs_text(const UiState& s, const ModelCard& c);
 // Names of the tasks and languages the filter cycles through
 std::vector<std::string> filter_languages(const UiState& s);
 // A better installed model for the languages of the project than the loaded one, or nullptr (suggestion only)
