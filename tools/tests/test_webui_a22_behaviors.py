@@ -157,7 +157,6 @@ assert.ok(allText(el("doc-chat-thread")).includes("Current tariff is 0.31 EUR/kW
 assert.equal(el("doc-chat-input").disabled, false);
 assert.equal(el("doc-chat-stop").hidden, true);
 assert.equal(el("doc-chat-send").hidden, false);
-assert.equal(dc.threads.get("doc-1").contextSent, true);
 
 // 2. schedule_approval renders inline card, resolves on Decline, and finishes stream cleanly.
 el("doc-chat-input").value = "Remind me to pay it";
@@ -236,7 +235,6 @@ assert.ok(allText(el("doc-chat-thread")).includes("chat.stopped_early"), "abort 
 assert.equal(el("doc-chat-input").disabled, false);
 assert.equal(el("doc-chat-stop").hidden, true);
 assert.equal(el("doc-chat-send").hidden, false);
-assert.equal(dc.threads.get("doc-a").contextSent, false);
 
 // 2. Stop button mid-stream preserves partial text.
 el("doc-chat-input").value = "Stream partial";

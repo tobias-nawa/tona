@@ -333,14 +333,14 @@ console.log("OK");
 
 DOC_CHAT_CONTEXT_RETRY_TEST = r"""
 let mode = "create-fail";
-const sentPrompts = [];
+const sent = [];
 globalThis.fetch = async (url, init) => {
   const s = String(url);
   if (s === "/api/chats" && init?.method === "POST") {
     return mode === "create-fail" ? errJson(500, "chat create fail") : okJson({ id: "doc-chat-1" });
   }
   if (s.includes("/messages")) {
-    sentPrompts.push(JSON.parse(init.body).content);
+    sent.push(JSON.parse(init.body));
     if (mode === "http-fail") return errJson(503, "engine down");
     if (mode === "sse-error") {
       return { ok: true, status: 200, body: sseBody([["error", { message: "stream failed" }]]) };
@@ -357,32 +357,32 @@ const doc = {
 };
 const dc = new DocumentsChat({ getDoc: () => doc, openChat: () => {}, onNotice: () => {} });
 
+// The message is the question; the document travels as a text attachment named after it, on every turn (the server
+// keeps text attachments only on the current message), so a retry after any failure and a follow-up both carry it
+const carries = (body, question) =>
+  body.content === question &&
+  body.attachments?.length === 1 &&
+  body.attachments[0].kind === "text" &&
+  body.attachments[0].name === "Invoice 42" &&
+  body.attachments[0].text.includes('Document: "Invoice 42"') &&
+  body.attachments[0].text.includes("Amount due: 42 EUR");
+
 el("doc-chat-input").value = "What is the amount?";
 await dc.submit();
-assert.equal(dc.threads.get("doc-42").contextSent, false);
+assert.equal(sent.length, 0);
 
-mode = "http-fail";
-el("doc-chat-input").value = "Retry amount?";
-await dc.submit();
-assert.ok(sentPrompts[0].includes('Document: "Invoice 42"'));
-assert.ok(sentPrompts[0].includes("Amount due: 42 EUR"));
-assert.equal(dc.threads.get("doc-42").contextSent, false);
-
-mode = "sse-error";
-el("doc-chat-input").value = "Retry after 503?";
-await dc.submit();
-assert.ok(sentPrompts[1].includes('Document: "Invoice 42"'));
-assert.equal(dc.threads.get("doc-42").contextSent, false);
-
-mode = "ok";
-el("doc-chat-input").value = "Retry after SSE error?";
-await dc.submit();
-assert.ok(sentPrompts[2].includes('Document: "Invoice 42"'));
-assert.equal(dc.threads.get("doc-42").contextSent, true);
-
-el("doc-chat-input").value = "When is it due?";
-await dc.submit();
-assert.equal(sentPrompts[3], "When is it due?");
+const steps = [
+  ["http-fail", "Retry amount?"],
+  ["sse-error", "Retry after 503?"],
+  ["ok", "Retry after SSE error?"],
+  ["ok", "When is it due?"],
+];
+for (const [m, q] of steps) {
+  mode = m;
+  el("doc-chat-input").value = q;
+  await dc.submit();
+  assert.ok(carries(sent.at(-1), q), `turn "${q}" carries the document: ${JSON.stringify(sent.at(-1))}`);
+}
 console.log("OK");
 """
 
