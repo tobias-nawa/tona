@@ -30,6 +30,17 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
+## [1.0.0-rc.6] - 2026-12-19
+
+Sixth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.6`). 1.0.0-rc.5 was built but not published;
+this candidate contains everything listed under 1.0.0-rc.5 and earlier, plus this change:
+
+### Changed
+
+- Lookback keeps the summaries and the ledger of a session without an age limit, so a coding session resumed after
+  months continues with them. The cache stays within 20 MB (the least recently written sessions go first), and
+  `tona cache clear` deletes it.
+
 ## [1.0.0-rc.5] - 2026-12-19
 
 Fifth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.5`). It contains everything listed under
