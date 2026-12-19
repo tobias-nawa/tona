@@ -336,6 +336,7 @@ uint32_t run_copy(const fs::path& exe) {
         std::error_code ec;
         const std::string runs = tona::install::process_path(pid);
         if (!runs.empty() && fs::equivalent(runs, want, ec)) return pid;
+        if (!tona::install::process_alive(pid)) return pid;  // killed at exec: the caller sees it at once
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     return pid;
