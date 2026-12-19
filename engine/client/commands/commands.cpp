@@ -316,9 +316,9 @@ int dispatch_more(const std::string& word, const std::vector<std::string>& rest,
 }  // namespace
 
 int run_command(const std::vector<std::string>& args, const Env& env, Services& svc, Io& io) {
+    if (answer_help(args, *io.out)) return kExitOk;  // before any parser: help never acts
     if (args.empty() || args[0] == "help" || args[0] == "--help" || args[0] == "-h")
         return *io.out << usage_text(), args.empty() ? kExitUsage : kExitOk;
-    if (answer_help(args, *io.out)) return kExitOk;  // before any parser: help never acts
     const std::string& word = args[0];
     const std::vector<std::string> rest(args.begin() + 1, args.end());
     int rc = kExitUsage;

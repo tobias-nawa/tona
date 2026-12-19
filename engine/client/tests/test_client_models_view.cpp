@@ -216,6 +216,21 @@ void test_close_dialog_memory() {
     EXPECT(has(t, "now 15 GB of the memory CPU and GPU share") && !has(t, "now 0 GB"));
 }
 
+// A failed switch at 80 x 24: the reason comes last in the message and stays on the screen (a second row), the screen
+// keeps its height
+void test_long_message_keeps_its_reason() {
+    UiState s = many_models();
+    s.width = 80, s.height = 24;
+    s.message =
+        "Switching model: the drafter dspark-inkling-2-mini-q8_0 of inkling-2-mini-iq3_s is not installed: "
+        "download it first";
+    const Lines screen = render(s);
+    EXPECT(screen.size() == 24);
+    EXPECT(has(plain(screen), "download it first"));
+    s.message = "Model loaded.";
+    EXPECT(render(s).size() == 24 && has(plain(render(s)), "Model loaded."));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -232,5 +247,6 @@ int main(int argc, char** argv) {
         test_target_row_says_loading();
         test_switch_dialog_text();
         test_close_dialog_memory();
+        test_long_message_keeps_its_reason();
     });
 }
