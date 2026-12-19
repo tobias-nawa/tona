@@ -8,7 +8,9 @@
 #include <filesystem>
 #include <format>
 
+#include "core/config.h"
 #include "core/describe.h"
+#include "core/port.h"
 #include "core/release_steps.h"
 #include "core/shell_path.h"
 #include "core/space.h"
@@ -309,13 +311,42 @@ Elements Wizard::stop_rows() {
     return l;
 }
 
-// What follows when the steps are over: the next commands, or why it stopped
-// The first line of the last page. The server runs only when the steps started it ("Start at login", which also
-// starts it now)
+// The first line of the last page. The server runs when the steps started it ("Start at login", which also starts it
+// now) or when it ran before this setup
 static Element ready_headline(const Settings& s, const std::string& base_url, bool server_up) {
     const std::string model = offer::model_card(s.model) ? offer::model_card(s.model)->name : s.model;
     return hbox({ui::good("✓ "), ui::plain(server_up ? std::format("Server {} · Model {}", base_url, model)
                                                      : std::format("Model {} · server not started yet", model))});
+}
+
+// A server of this install answers on the port its settings file names: setup cannot tell more than that, so it says
+// nothing about a server it did not find
+void Wizard::probe_running_server() {
+    const std::string conf = target_.release ? target_.conf_file : conf_path(target_.repo);
+    std::error_code ec;
+    if (!st_.had_conf || conf.empty() || !std::filesystem::exists(conf, ec)) return;
+    const Settings was = load(conf, st_.settings);
+    if (probe_port(was.port) == PortState::Ours) running_ = was;
+}
+
+// The headline of the last page and, over a server that ran before, what it keeps until a restart. A server of an
+// earlier run keeps the settings it started with, on its old port.
+Elements Wizard::server_rows(std::string& url, bool& up) {
+    const std::string host = s().network ? "0.0.0.0" : "127.0.0.1";
+    const bool started = s().service && s().unit;
+    const Settings* before = running_ && !started ? &*running_ : nullptr;
+    url = std::format("http://{}:{}", host, before ? before->port : s().port);
+    up = started || before;
+    Elements l = {ready_headline(before ? *before : s(), url, up)};  // the model it names is the one that runs now
+    const std::vector<std::string> changed =
+        before ? server_changes(*before, s(), target_.repo) : std::vector<std::string>{};
+    if (changed.empty()) return l;
+    std::string names;
+    for (const std::string& c : changed) names += (names.empty() ? "" : ", ") + c;
+    for (const std::string& w : ui::wrap_lines(
+             "The running server keeps its settings (changed: " + names + "). Restart to apply them: tona restart", 78))
+        l.push_back(ui::warn(w));
+    return l;
 }
 
 Elements Wizard::finish_rows() {
@@ -326,9 +357,9 @@ Elements Wizard::finish_rows() {
         return stop_rows();
     }
     l.push_back(ui::blank());
-    const std::string base_url = std::format("http://{}:{}", s().network ? "0.0.0.0" : "127.0.0.1", s().port);
-    const bool server_up = s().service && s().unit;
-    l.push_back(ready_headline(s(), base_url, server_up));
+    std::string shown_url;
+    bool server_up = false;
+    for (Element& r : server_rows(shown_url, server_up)) l.push_back(std::move(r));
     append_kept_lines(l, kept_models(s(), models_dir_of(target_)));
     l.push_back(ui::blank());
     l.push_back(ui::title("What next"));
@@ -344,7 +375,7 @@ Elements Wizard::finish_rows() {
     const bool app_found = !target_.dir().empty() && std::filesystem::is_regular_file(app_path, ec);
     for (const std::string& line : what_next_lines(hint, agents_ ? *agents_ : installed_agents(), app_found, server_up))
         append_what_next_line(l, line);
-    l.push_back(ui::dim(std::format("OpenAI API  {}/v1   Anthropic  {}", base_url, base_url)));
+    l.push_back(ui::dim(std::format("OpenAI API  {}/v1   Anthropic  {}", shown_url, shown_url)));
     if (s().api_key || s().network) l.push_back(api_key_ready_row(show_api_key_));
     return l;
 }

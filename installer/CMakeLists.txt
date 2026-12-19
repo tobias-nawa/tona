@@ -175,6 +175,12 @@ target_include_directories(test_headless PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../
 target_compile_options(test_headless PRIVATE ${TONA_WARN_FLAGS})
 add_test(NAME headless COMMAND test_headless)
 # The free space in the wizard: read again only while a page says there is too little of it
+add_executable(test_tui_running tests/test_tui_running.cpp)
+target_link_libraries(test_tui_running PRIVATE tona_setup)
+target_include_directories(test_tui_running PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine)
+target_compile_options(test_tui_running PRIVATE ${TONA_WARN_FLAGS})
+add_test(NAME tui_running COMMAND test_tui_running)
+
 add_executable(test_tui_disk tests/test_tui_disk.cpp)
 target_link_libraries(test_tui_disk PRIVATE tona_setup)
 target_include_directories(test_tui_disk PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine)
@@ -264,7 +270,7 @@ target_link_libraries(test_agent_autostart PRIVATE tona_install_core)
 target_include_directories(test_agent_autostart PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine)
 target_compile_options(test_agent_autostart PRIVATE ${TONA_WARN_FLAGS})
 add_test(NAME agent_autostart COMMAND test_agent_autostart)
-set_tests_properties(speed offer offer_catalog desktop_launcher flow setup_recommend audio_recommend preflight model_list progress tui tui_flows tui_disk finish unit wsl sys model_fetch agent_autostart PROPERTIES LABELS unit)
+set_tests_properties(speed offer offer_catalog desktop_launcher flow setup_recommend audio_recommend preflight model_list progress tui tui_flows tui_running tui_disk finish unit wsl sys model_fetch agent_autostart PROPERTIES LABELS unit)
 
 # Every test program that links the installer code gets the same port probe (tests/port_guard.h): none reads the state
 # of the ports of the machine it runs on. A new test is covered without a line of its own.

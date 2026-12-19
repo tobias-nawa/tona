@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 // What goes wrong: the release page and the model hub misbehave, a download breaks and goes on, an old config, an
 // install that was there before, a developer build. Each ends on a screen that names what failed and one next action.
+#include "core/port.h"
+#include "tests/port_guard.h"
 #include "tests/walk/walk_screens.h"
 
 namespace tona::walk {
@@ -87,6 +89,23 @@ Screen after_full_run(const std::string& path, const std::string& keys) {
             }};
 }
 
+// A second run while the server of the first runs: it answers on the port of the file, and the plan of the run gives
+// another context than the file
+Screen after_run_with_server(const std::string& path, const std::string& keys) {
+    return {path, [=](World& w) {
+                in::set_port_probe([](int port) { return port == 8662 ? in::PortState::Ours : in::PortState::Free; });
+                auto rig = std::make_unique<Rig>(w, pc_16gb(), Net::Ok,
+                                                 std::string(kChosenConf) + "TONA_CTX=65536\nTONA_CTX_AUTO=1\n");
+                tona::test::use_test_port_probe();
+                rig->preinstall();
+                rig->models_on_disk({"ornith-1.5-35b-a3b", "cohere-transcribe-2.0"});
+                rig->keys(keys);
+                rig->finish();
+                rig->keys("enter");  // the Finish page
+                return rig;
+            }};
+}
+
 // A second run after a setup that stopped before it wrote tona.conf: only its marker is there
 Screen after_stopped_run(const std::string& path, const std::string& keys) {
     return {path, [=](World& w) {
@@ -125,6 +144,7 @@ std::vector<Screen> fault_screens() {
     v.push_back(second_run("second-run/done-kept", "enter" + downs(12) + " space enter enter", "enter"));
     v.push_back(after_full_run("second-run/choices-welcome", ""));
     v.push_back(after_full_run("second-run/choices-models", "enter"));
+    v.push_back(after_run_with_server("second-run/server-running", "enter enter"));
     v.push_back(after_stopped_run("second-run/stopped-welcome", ""));
     v.push_back(after_stopped_run("second-run/stopped-models", "enter"));
     v.push_back(existing("dev-install/done", true, "enter enter"));

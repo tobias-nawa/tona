@@ -61,23 +61,33 @@ std::vector<std::string> model_limitations(const std::string& id) {
 // The exit code of a step that failed: a download has its own, so a script can retry only that
 int failed_code(const Step& st) { return st.title.starts_with("Fetch and verify") ? kExitDownload : kExitFailed; }
 
-// Runs the steps one by one; stops at the first failure.
-int run_steps(const std::vector<Step>& st, const std::string& repo) {
+}  // namespace
+
+// Runs the steps one by one; stops at the first failure. The failure line names the reason the step gave (its last
+// line of output, as the screen does) and falls back to the command or description when it said nothing.
+int run_steps(const std::vector<Step>& st, const std::string& repo, std::FILE* err) {
     for (size_t i = 0; i < st.size(); i++) {
         if (st[i].done) continue;
         std::printf("\n== %zu/%zu %s\n", i + 1, st.size(), st[i].title.c_str());
         std::fflush(stdout);
-        const int r = run_step(st[i], repo, [](const std::string& l) {
+        std::string last;
+        const int r = run_step(st[i], repo, [&last](const std::string& l) {
             std::printf("%s\n", l.c_str());
             std::fflush(stdout);
+            const std::string text = l.substr(0, l.find_last_not_of(" \t\r\n") + 1);
+            if (text.empty()) return;
+            const size_t nl = text.find_last_of('\n');
+            last = nl == std::string::npos ? text : text.substr(nl + 1);
         });
         if (r != 0) {
-            std::fprintf(stderr, "Step failed (status %d): %s\n", r, st[i].cmd.c_str());
+            std::fprintf(err, "Step failed (status %d): %s\n", r, (last.empty() ? st[i].cmd : last).c_str());
             return failed_code(st[i]);
         }
     }
     return kExitOk;
 }
+
+namespace {
 
 std::string done_text(bool release, bool macos, bool has_app) {
     const std::string app = has_app ? "Chat app: tona app, " : "";

@@ -39,6 +39,15 @@ Tona sizes models continuously to your actual GPU VRAM and system RAM instead of
 
 **How the pick is made.** For every chosen language, setup scores each model that fits the machine as `Q x S^w x R`: `Q` is the smallest error share of any model in that language divided by the model's own (coding: unsolved exercises, knowledge: wrong answers, both smoothed as `(fails + 1) / (n + 2)`; audio: word error rate), `S` the speed on this machine divided by the fastest model's speed, raised to `w` (coding 0.5, knowledge 0.25, audio 0.1: how much waiting matters), and `R = 1 / (1 + contention)` the room the model leaves on the machine. The model with the best score in a language is recommended and ticked. Different winners are all recommended; a model that wins several languages appears once. The score is not shown. In the detail line the languages you chose are green; one where the model makes at least four times the smoothed errors of the best model is red and carries a `✗`. A chosen language without a test does not take part. Both speech-to-text models stay selectable via `--models`, `tona models get`, and `tona transcribe --model`.
 
+### Second run over a running server
+
+When a Tona server answers on the port of the saved `tona.conf`, the last page names it ("Server http://127.0.0.1:8662 ·
+Model ...") instead of "server not started yet". A running server keeps the settings it started with: when setup changed
+one of the settings the server reads (model, context, port, limits, ...), the page names them and shows `tona restart`.
+When setup cannot reach a server, the page keeps "server not started yet" and `tona start`. On the hardware page the
+`Screen` row shows the free graphics memory and says `low` instead of `ok` next to a VRAM limit the model cannot start with.
+Without a screen, a failed step prints its last line of output after `Step failed (status N):`.
+
 ### Finish
 
 After the steps, the Finish screen lists what changes outside Tona's folders. Both boxes are ticked, Space switches,

@@ -25,6 +25,7 @@
 #include <string_view>
 #include <thread>
 #include <type_traits>
+#include <utility>
 
 #include "core/catalog.h"
 #include "core/flow.h"
@@ -312,6 +313,40 @@ Settings load(const std::string& path, Settings s) {
     read_number(v, "TONA_PROMPT_CACHE_GB", s.prompt_cache_gb);
     read_choices(v, s);
     return s;
+}
+
+std::vector<std::string> server_changes(const Settings& running, const Settings& now, const std::string& repo) {
+    // The keys the server reads at its start (the others, such as the languages, only steer setup), in the words the
+    // person sees; two keys of one setting name it once
+    static const std::pair<const char*, const char*> kRead[] = {
+        {"TONA_MODEL_ID", "model"},
+        {"TONA_DRAFTER", "drafter"},
+        {"TONA_MODELS", "models"},
+        {"TONA_CTX", "context"},
+        {"TONA_CTX_AUTO", "context"},
+        {"TONA_SEQS", "parallel agents"},
+        {"TONA_PORT", "port"},
+        {"TONA_NETWORK", "network access"},
+        {"TONA_API_KEY_FILE", "API key"},
+        {"TONA_VRAM_GB", "VRAM limit"},
+        {"TONA_RAM_GB", "RAM limit"},
+        {"TONA_PROMPT_CACHE_GB", "prompt cache"},
+        {"TONA_BACKEND", "backend"},
+        {"TONA_EFFORT", "thinking effort"},
+        {"TONA_ROLE_EFFORT", "thinking effort"},
+        {"TONA_OEA_K0", "shared experts"},
+        {"TONA_CLOCK_HOLD", "GPU clock"},
+        {"TONA_IDLE_UNLOAD_S", "idle unload"},
+        {"TONA_MODELS_DIR", "models folder"},
+        {"TONA_CACHE_DIR", "cache folder"},
+    };
+    const Values before = parse(render(running, repo)), after = parse(render(now, repo));
+    const auto value = [](const Values& v, const char* k) { return v.contains(k) ? v.at(k) : std::string(); };
+    std::vector<std::string> names;
+    for (const auto& [key, name] : kRead)
+        if (value(before, key) != value(after, key) && std::find(names.begin(), names.end(), name) == names.end())
+            names.emplace_back(name);
+    return names;
 }
 
 bool save(const Settings& s, const std::string& repo) {
