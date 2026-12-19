@@ -15,8 +15,10 @@
 #include <utility>
 
 #include "core/catalog.h"
+#include "core/config.h"
 #include "core/context_plan.h"
 #include "core/pkgs.h"
+#include "core/port.h"
 #include "core/preflight.h"
 #include "ftxui/screen/terminal.hpp"
 #include "tui_widgets.h"
@@ -44,6 +46,7 @@ Wizard::Wizard(Start start, Options opts, Target target)
         if (st_.selection.knowledge_languages.empty()) st_.selection.knowledge_languages = {"en"};
         sync_selection_settings();
     }
+    probe_running_server();
     if (!st_.module) {
         view_ = View::NoGpu;
     } else {

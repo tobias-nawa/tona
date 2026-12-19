@@ -6,7 +6,7 @@ Graphics card   AMD gfx1200 · 16 GB                            ok
 Processor       AMD Ryzen 9 9950X · 16 cores                   ok
 Memory          60 GB                                          ok
 Free disk       500.0 GB under ~/root/models                   ok
-Screen          uses 1.6 GB, tona leaves it room               ok
+Screen          uses 1.6 GB, 15.5 GB free now                  ok
 Your class      PC, 16 GB VRAM, 64 GB RAM
 Models          Inkling 2 Mini, Ornith 1.5 35B, Qwen4 35B, Qwen3.8 Flash Next
                 Coder, Nemotron 3.5 Bolt 74B, Bienenelfe 1.1, Ministral 3 14B,

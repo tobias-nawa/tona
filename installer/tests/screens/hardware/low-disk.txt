@@ -6,7 +6,7 @@ Graphics card   AMD gfx1200 · 8 GB                             ok
 Processor       AMD Ryzen 9 9950X · 16 cores                   ok
 Memory          16 GB                                          ok
 Free disk       12.0 GB under ~/root/models                    low
-Screen          uses 1.6 GB, tona leaves it room               ok
+Screen          uses 1.6 GB, 7.0 GB free now                   ok
 Models          Inkling 2 Mini, Ministral 3 14B, Nemotron 3 Diarization,
                 Moondream Parakeet Ultra, Cohere Transcribe 2.0
 

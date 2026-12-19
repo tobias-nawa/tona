@@ -127,10 +127,17 @@ Elements Wizard::machine_rows() {
     l.push_back(machine_row(
         "Free disk", size_text(static_cast<double>(h.disk_free)) + " under " + ui::short_path(models_dir_of(target_)),
         enough_disk(h) ? "ok" : "low", enough_disk(h)));
-    if (g && g->vram_used > 300'000'000)
+    if (g && g->vram_used > 300'000'000) {
+        // "Room" is the card's free memory now; a VRAM limit the model cannot start with is not "ok" beside it
+        bool too_small = false;
+        for (const Note& n : st_.module ? st_.module->check(h, s()) : std::vector<Note>{})
+            too_small |= n.warn && n.text.starts_with("VRAM limit");
+        const double free_gb = static_cast<double>(std::max<int64_t>(0, g->vram_total - g->vram_used)) / 1e9;
         l.push_back(machine_row(
-            "Screen", std::format("uses {:.1f} GB, tona leaves it room", static_cast<double>(g->vram_used) / 1e9), "ok",
-            true));
+            "Screen",
+            std::format("uses {:.1f} GB, {:.1f} GB free now", static_cast<double>(g->vram_used) / 1e9, free_gb),
+            too_small ? "low" : "ok", !too_small));
+    }
     return l;
 }
 

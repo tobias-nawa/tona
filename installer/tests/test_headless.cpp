@@ -151,6 +151,33 @@ void test_kept_models() {
     EXPECT(in::kept_models(r.st.settings, "").empty());
 }
 
+// A step that fails names its reason (the last line it said) in the failure line, not the description of the step
+void test_step_failure_names_reason() {
+    in::Step st;
+    st.title = "Fetch and verify the model";
+    st.cmd = "(download of 21.7 GB, resumable)";
+    st.action = [](const in::LineFn& out) {
+        out("Fetching 21.7 GB");
+        out("Cannot write /models/x: no space left on device\n\n");
+        return 1;
+    };
+    std::FILE* f = std::tmpfile();
+    EXPECT(f != nullptr);
+    if (!f) return;
+    EXPECT(in::run_steps({st}, "", f) == in::kExitDownload);
+    in::Step quiet = st;
+    quiet.action = [](const in::LineFn&) { return 1; };
+    EXPECT(in::run_steps({quiet}, "", f) == in::kExitDownload);
+    std::string out;
+    std::fseek(f, 0, SEEK_SET);
+    char buf[512];
+    for (size_t n = 0; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) out.append(buf, n);
+    std::fclose(f);
+    EXPECT(out.contains("Step failed (status 1): Cannot write /models/x: no space left on device\n"));
+    EXPECT(
+        out.contains("Step failed (status 1): (download of 21.7 GB, resumable)\n"));  // nothing said: the description
+}
+
 }  // namespace
 
 int main() {
@@ -159,6 +186,7 @@ int main() {
         test_no_backend();
         test_missing_tools_and_plan_errors();
         test_kept_models();
+        test_step_failure_names_reason();
         return 0;
     });
 }

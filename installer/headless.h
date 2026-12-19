@@ -21,6 +21,9 @@ namespace tona::install {
 std::string ensure_headless_policies(const Settings& s, const std::string& models_dir, const ModelSource& src,
                                      const AcceptIo& io);
 
+// Runs the steps in order and stops at the first failure; the failure line (to `err`) names the reason the step gave.
+int run_steps(const std::vector<Step>& st, const std::string& repo, std::FILE* err = stderr);
+
 // Prints the plan (text, or JSON with --json); with dry = false also runs it. Returns an exit code (core/exit_codes.h).
 int run_headless(const Options& o, const Target& t, bool dry);
 // The part of it after the plan is made (the tests give a plan of their own): prints the plan, the reason and the

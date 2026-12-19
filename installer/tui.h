@@ -258,6 +258,8 @@ private:
     ftxui::Elements step_row(size_t i);
     ftxui::Elements step_detail(StepState st);
     ftxui::Elements finish_rows();
+    void probe_running_server();
+    ftxui::Elements server_rows(std::string& url, bool& up);
     ftxui::Elements stop_rows();
     bool total_wanted(bool done, bool failed) const;
     std::string failed_models();
@@ -324,6 +326,9 @@ private:
     Target target_;
     Options opts_;
     Start st_;
+    // The settings file a Tona server was started from, when one answers on its port now (a second setup over a
+    // running install); what setup changes since then applies at its next restart
+    std::optional<Settings> running_;
     Page page_ = Page::Tasks;
     View view_ = View::Pages;
     View before_help_ = View::Pages;
