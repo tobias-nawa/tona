@@ -191,6 +191,17 @@ std::string last_start_error(const UiState& s) {
     return {};
 }
 
+bool port_busy(const UiState& s) {
+    return std::ranges::any_of(s.checks, [](const Check& c) { return c.name == "port" && !c.ok; });
+}
+
+std::vector<ActionKind> down_actions(const UiState& s) {
+    std::vector<ActionKind> rows{ActionKind::StartServer};
+    if (port_busy(s) && s.free_port > 0) rows.push_back(ActionKind::StartOnFreePort);
+    rows.push_back(ActionKind::ToggleLog);
+    return rows;
+}
+
 std::vector<int> close_options(const UiState& s) {
     // Without a running conversation nothing is lost by stopping: that choice comes first
     return running_conversations(s).empty() ? std::vector<int>{1, 0, 2} : std::vector<int>{0, 1, 2};

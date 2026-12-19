@@ -348,6 +348,10 @@ void test_doctor_checks_pure() {
         EXPECT(c.ok == c.fix.empty());  // every warning names its fix, an ok line names none
     }
     EXPECT(bad == 5);  // binaries, models, port, unit, ram
+    // A drafter whose files are there but do not check out is incomplete, not missing; the fix is the same download
+    f.drafter_damaged = true;
+    for (const Check& c : run_checks(f))
+        if (c.name == "models") EXPECT(has(c.detail, "drafter incomplete") && !has(c.detail, "missing") && !c.ok);
 }
 
 // The ROCm toolchain check belongs to the HIP backend; paths print with one separator

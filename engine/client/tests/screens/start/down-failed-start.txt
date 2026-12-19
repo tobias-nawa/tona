@@ -4,7 +4,7 @@
  The last start failed: DFlash: target_layers entry out of range                                                        
  What Tona found out                                                                                                    
    Programs         ok    tona-server found                                                                             
-   Port             warn  8662 is not answering  → run: tona start                                                      
+   Port             ok    8662 free                                                                                     
    Last start       warn  DFlash: target_layers entry out of range  → read the log                                      
  What you can do                                                                                                        
  ▸ Try again                                                                                                            
@@ -37,4 +37,4 @@
                                                                                                                         
                                                                                                                         
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- ↑↓ choose  Enter run  l log  q close  ? help                                                                           
+ ↑↓ choose  Enter run  s start  l log  q close  ? help                                                                  

@@ -27,6 +27,16 @@ bool present(const std::vector<install::ModelInfo>& cat, const std::string& id) 
     return id.empty();
 }
 
+// Files of a model that is not complete: its folder holds something, but the sizes or the marks do not check out
+bool partly_there(const Env& env, const std::string& id) {
+    if (id.empty()) return false;
+    const install::Target t = env.target();
+    const install::CatalogEntry* e = t.release ? install::find_entry(id) : nullptr;
+    const fs::path dir = e ? install::model_dir(t.models_dir, *e) : fs::path(env.repo) / "work/models" / id;
+    std::error_code ec;
+    return fs::is_directory(dir, ec) && !fs::is_empty(dir, ec);
+}
+
 std::string unit_state() {
     if (!install::which("systemctl")) return {};
     const install::RunResult r = install::run("systemctl --user is-active tona-server 2>/dev/null");
@@ -63,6 +73,8 @@ Facts gather_facts(const Env& env, const install::Settings& s) {
     const std::vector<install::ModelInfo> cat = installed_catalog(env);
     f.model_id = s.model, f.drafter_id = install::drafter_entry_id(s.drafter, s.model);
     f.model_present = present(cat, f.model_id), f.drafter_present = present(cat, f.drafter_id);
+    f.model_damaged = !f.model_present && partly_there(env, f.model_id);
+    f.drafter_damaged = !f.drafter_present && partly_there(env, f.drafter_id);
     f.profile_needed = env.release ? (install::find_profile(s.model) != nullptr)
                                    : fs::exists(fs::path(env.repo) / "toolchain/profiles" / (s.model + ".bin"));
     f.profile_path = install::native_path(env.release ? env.root + "/profiles/" + s.model + ".bin"
@@ -100,9 +112,12 @@ std::vector<Check> file_checks(const Facts& f) {
     std::vector<Check> out;
     out.push_back(check("binaries", f.server_binary_exists, f.server_binary, f.release ? "tona setup" : "just build"));
     if (f.toolchain_needed) out.push_back(check("toolchain", f.toolchain_exists, f.toolchain_path, "scripts/setup.sh"));
+    const auto state = [](bool present, bool damaged) {
+        return present ? " ok" : damaged ? " incomplete" : " missing";
+    };
     std::string models = f.model_id.empty() ? (f.model_present ? "ok" : "missing")
-                                            : model_label(f.model_id) + (f.model_present ? " ok" : " missing");
-    if (!f.drafter_id.empty()) models += std::string(", drafter") + (f.drafter_present ? " ok" : " missing");
+                                            : model_label(f.model_id) + state(f.model_present, f.model_damaged);
+    if (!f.drafter_id.empty()) models += std::string(", drafter") + state(f.drafter_present, f.drafter_damaged);
     out.push_back(check("models", f.model_present && f.drafter_present, models, "tona models (then d on the model)"));
     if (f.profile_needed) out.push_back(check("profile", f.profile_exists, f.profile_path, "tona setup"));
     out.push_back(check("key", !f.key_needed || f.key_exists, f.key_needed ? f.key_path : "no key set",
