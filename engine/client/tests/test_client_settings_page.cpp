@@ -187,11 +187,15 @@ void test_recommendation_twice_leaves_nothing_to_save() {
     TempDir dir("settings-z-twice");
     Center c(checkout_on(dir, kOldPort), local_opts(), std::make_unique<FakeControl>());
     UiState& ui = CenterProbe::ui(c);
+    // A known card, so the test runs the same on a machine without one (CI)
+    in::set_hardware_probe([](const std::string&) { return machine("AMD", "gfx1200", 0.8); });
     CenterProbe::apply(c, {ActionKind::ApplyRecommendation, ""});
+    EXPECT(ui.settings.dirty && ui.message != tr("msg_no_recommendation"));
     CenterProbe::apply(c, {ActionKind::SaveConfig, ""});
     CenterProbe::apply(c, {ActionKind::ApplyRecommendation, ""});
+    in::set_hardware_probe({});
     EXPECT(!ui.settings.dirty);
-    EXPECT(ui.message == tr("msg_recommendation_same") || ui.message == tr("msg_no_recommendation"));
+    EXPECT(ui.message == tr("msg_recommendation_same"));
 }
 
 void test_center_follows_a_saved_port_after_the_restart() {
