@@ -28,10 +28,10 @@ constexpr const char* kFirstRun =
 
 // The wizard as `tona setup` starts it on a target with `conf` (and the marker of an unfinished run) in place
 struct Run {
-    explicit Run(const std::string& name, const std::string& conf, const std::string& marker = "")
+    explicit Run(const std::string& name, const std::string& conf, const std::string& marker = "",
+                 const in::Hardware& h = amd_pc())
         : dir(name), target(in::release_target((dir.path() / "root").string())) {
         set_home(dir.path());
-        in::Hardware h = amd_pc();
         st.h = h;
         st.module = in::find_module(h);
         st.match = in::match_hw_class(h);
@@ -186,6 +186,27 @@ void test_a_vram_limit_from_a_busy_card_gives_way() {
     EXPECT(lower.st.settings.vram_gb == 8);
 }
 
+// A Mac with 32 GB unified memory (GPU working set 78%)
+in::Hardware mac32() {
+    in::Hardware h;
+    h.os = "macos", h.cpu = "Apple M1 Max", h.cpu_vendor = "Apple";
+    h.ram_total = 32LL << 30, h.disk_free = static_cast<int64_t>(500e9);
+    in::Gpu g;
+    g.vendor = "Apple", g.name = "Apple M1 Max", g.arch = "apple-m1-max", g.vram_total = h.ram_total / 100 * 78;
+    h.gpus = {g};
+    return h;
+}
+
+// The Metal server reads no VRAM limit: a value in the file (from a PC or by hand) gives way to the working set, low or
+// high, so the estimates are the ones of the machine
+void test_a_mac_keeps_no_vram_limit() {
+    for (const char* v : {"0.4", "8", "99"}) {
+        Run r(std::string("second-mac-vram-") + v, std::string(kFirstRun) + "TONA_VRAM_GB=" + v + "\n", "", mac32());
+        EXPECT(!r.st.module->limits().vram_limit);
+        EXPECT(r.st.settings.vram_gb == r.st.recommended.vram_gb && r.st.recommended.vram_gb > 20);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -199,5 +220,6 @@ int main() {
         test_the_marker_lives_while_the_run_is_open();
         test_the_options_page_says_only_what_is_true();
         test_a_vram_limit_from_a_busy_card_gives_way();
+        test_a_mac_keeps_no_vram_limit();
     });
 }

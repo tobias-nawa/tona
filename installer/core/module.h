@@ -24,6 +24,9 @@ struct Limits {
     int max_agents = kMaxAgents;
     std::vector<int> contexts;  // the sizes on offer; empty: the usual steps (context_steps())
     bool auto_context = true;   // "auto" exists: the backend has a plan for it (auto_context)
+    // The server reads TONA_VRAM_GB. False on unified memory (Mac): the GPU working set is the limit, the pages offer
+    // no field for it and setup keeps the recommendation
+    bool vram_limit = true;
 };
 
 class Module {
