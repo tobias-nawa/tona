@@ -177,11 +177,13 @@ void test_drafter_needs_its_file() {
 
 #endif
 
-// Two writers of tona.conf: every key of every writer is there afterwards, and no temporary file stays
+// Two writers of tona.conf: every key of every writer is there afterwards, and no temporary file stays. The lock
+// waits about 10 s before a writer goes on without it; 90 writes took 15 s on a Windows runner, so a writer could
+// outwait it. 6 x 5 writes stay far inside the wait.
 void test_concurrent_writers_keep_every_key() {
     TempDir dir("save-lock");
     const std::string conf = (dir.path() / "tona.conf").string();
-    constexpr int kThreads = 6, kRounds = 15;
+    constexpr int kThreads = 6, kRounds = 5;
     std::vector<std::thread> ts;
     std::atomic<int> failed{0};
     ts.reserve(kThreads);
