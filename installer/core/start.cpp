@@ -148,7 +148,13 @@ int blocking(const std::vector<Note>& notes) {
 // with, and the file brings it back on every later run. Such a limit gives way to what is free now; a limit the model
 // starts with stays (the user may have set it lower on purpose).
 void refresh_vram_limit(Start& st) {
-    if (!st.had_conf || !st.module || st.settings.vram_gb >= st.recommended.vram_gb) return;
+    if (!st.had_conf || !st.module) return;
+    // Unified memory: the server reads no VRAM limit, so a value from the file only skewed the estimates
+    if (!st.module->limits().vram_limit) {
+        st.settings.vram_gb = st.recommended.vram_gb;
+        return;
+    }
+    if (st.settings.vram_gb >= st.recommended.vram_gb) return;
     Settings now = st.settings;
     now.vram_gb = st.recommended.vram_gb;
     if (blocking(st.module->check(st.h, now)) < blocking(st.module->check(st.h, st.settings)))

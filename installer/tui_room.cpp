@@ -303,7 +303,7 @@ std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool& ram_custom
     const std::vector<std::string> drafters = drafter_choices(s.model);
     const bool has_drafter = drafters.size() > 1;
     const std::vector<int> ctx = context_options(s, lim);
-    return {
+    std::vector<AdvRow> rows = {
         {"Parallel agents",
          lim.max_agents == 1 ? "This backend is measured with one agent."
                              : "Every agent has its own context; idle agents park in RAM/SSD automatically.",
@@ -341,6 +341,9 @@ std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool& ram_custom
          [&s](int d) { cycle(s.effort, efforts, d); },
          {}},
     };
+    // Unified memory has no VRAM limit of its own (Limits::vram_limit)
+    if (!lim.vram_limit) std::erase_if(rows, [](const AdvRow& r) { return r.label == "VRAM limit of the engine"; });
+    return rows;
 }
 
 std::vector<AdvRow> option_rows(Settings& s, bool windows) {

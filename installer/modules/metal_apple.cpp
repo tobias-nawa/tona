@@ -158,8 +158,8 @@ public:
     }
 
     // Stepped dynamic KV starts at 16K per slot and grows geometrically on demand, so multi-agent and longer contexts
-    // no longer reserve full max_ctx upfront; "auto" has no Mac plan yet.
-    Limits limits() const override { return {kMaxAgents, {}, false}; }
+    // no longer reserve full max_ctx upfront; "auto" has no Mac plan yet. The Metal server reads no VRAM limit.
+    Limits limits() const override { return {kMaxAgents, {}, false, false}; }
 
     // The offer data's rates are the reference PC's. The Mac's own measurements, scaled to this chip, are these; a
     // model without one has no estimate.
