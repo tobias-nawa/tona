@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -47,6 +48,9 @@ double measure_ram_gbs(int threads);
 
 // repo: root of the engine repository (for the free space under work/)
 Hardware detect(const std::string& repo);
+
+// For tests: replaces detect() (an empty function restores the real scan), so a test runs on a known machine
+void set_hardware_probe(std::function<Hardware(const std::string&)> probe);
 
 // Free bytes where detect(repo) reads them: one file system call, so the setup can ask again while it waits.
 // -1 if the file system does not answer.

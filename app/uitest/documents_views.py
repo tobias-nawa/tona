@@ -126,6 +126,13 @@ def _check_attention_reorg_and_chat(env, page) -> None:
     page.wait_for_selector("#doc-chat-thread .doc-chat-continue", timeout=WAIT)
     page.click("#doc-chat-thread .doc-chat-continue")
     wait_until(lambda: page.get_attribute("#app", "data-section") == "chats", "Continue in Chat opens Chat view")
+    # The chat shows the question and the document's title, not the internal field dump (#1455).
+    page.wait_for_selector(".user-bubble", timeout=WAIT)
+    bubble = page.locator(".user-bubble").first.inner_text()
+    expect("What is the due date?" in bubble, f"the user's question is shown: {bubble!r}")
+    expect("Electricity Invoice March 2025" in bubble, f"the document's title is referenced: {bubble!r}")
+    for internal in ("(id: ", "Excerpt:", "Question:", "Folder:"):
+        expect(internal not in bubble, f"{internal!r} stays out of the visible message: {bubble!r}")
 
 
 def test_documents(env) -> None:

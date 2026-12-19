@@ -31,7 +31,7 @@ func TestBadModelFilingAnswersFallBackToTheFileName(t *testing.T) {
 	for _, bad := range []string{"0", "", "...", "null"} {
 		st := mustOpen(t)
 		st.Extractor = &fakeExtractor{resp: ExtractResponse{DocType: "Other", Title: bad, Folder: bad, Summary: bad}}
-		doc, err := st.Ingest(context.Background(), "board-notes.txt", []byte("Quarterly board notes for the garden project.\n"), nil)
+		doc, err := st.Ingest(context.Background(), "board-notes.txt", []byte("Quarterly board notes.\n"), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,7 +50,7 @@ func TestBadModelFilingAnswersFallBackToTheFileName(t *testing.T) {
 func TestGoodModelFilingAnswersAreKept(t *testing.T) {
 	st := mustOpen(t)
 	st.Extractor = &fakeExtractor{resp: ExtractResponse{DocType: "Other", Title: "Board notes Q4", Folder: "Projects/Garden", Summary: "Notes of the board."}}
-	doc, err := st.Ingest(context.Background(), "x.txt", []byte("Quarterly board notes.\n"), nil)
+	doc, err := st.Ingest(context.Background(), "x.txt", []byte("Quarterly board notes for the garden project.\n"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

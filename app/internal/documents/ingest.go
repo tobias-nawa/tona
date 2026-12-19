@@ -299,7 +299,7 @@ func (s *Store) applyExtraction(ctx context.Context, d *Document, fullText strin
 			FilingPreferences: st.FilingPreferences,
 		}); err == nil {
 			source = "model"
-			applyModelResponse(d, resp, fullText, &raw)
+			applyModelResponse(d, resp, fullText, knownFolders, &raw)
 		}
 	}
 	if !d.IsLocal() {
@@ -334,7 +334,7 @@ func (s *Store) applyExtraction(ctx context.Context, d *Document, fullText strin
 	finalizeUncertain(s, d, fullText, &uncert, excludeDupID)
 }
 
-func applyModelResponse(d *Document, resp ExtractResponse, fullText string, raw *map[string]string) {
+func applyModelResponse(d *Document, resp ExtractResponse, fullText string, knownFolders []string, raw *map[string]string) {
 	if docType := cleanExtractedValue(resp.DocType); docType != "" {
 		d.DocType = docType
 	}
@@ -344,7 +344,7 @@ func applyModelResponse(d *Document, resp ExtractResponse, fullText string, raw 
 		d.Title = fallbackDocTitle(d.OrigName, fullText)
 	}
 	if usableFilingText(resp.Folder) {
-		if clean, err := SanitizeFolderPath(resp.Folder); err == nil && clean != "" {
+		if clean, err := SanitizeFolderPath(resp.Folder); err == nil && clean != "" && folderGrounded(clean, resp, fullText, knownFolders) {
 			d.Folder = clean
 		}
 	}

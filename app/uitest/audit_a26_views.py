@@ -81,7 +81,8 @@ DOC_CHAT_RECOVERY_MOCK_JS = """() => {
     if (match) {
       const chatId = decodeURIComponent(match[1]);
       const body = JSON.parse(init.body || "{}");
-      window.__docPostsA26.push({ chatId, content: body.content || "" });
+      const context = (body.attachments || []).map((a) => a.text || "").join("\\n");
+      window.__docPostsA26.push({ chatId, content: body.content || "", context });
       if (window.__failNext404ChatA26 && chatId === window.__failNext404ChatA26) {
         window.__failNext404ChatA26 = "";
         return new Response(
@@ -350,7 +351,7 @@ def test_audit_a26_doc_chat_deleted_chat_recovery(env) -> None:
     wait_until(lambda: page.locator("#doc-chat-input").is_enabled(), "second turn finished")
     second_post = page.evaluate("() => window.__docPostsA26[1]")
     expect(second_post["chatId"] != first_chat, f"new chat created after delete: {second_post}")
-    expect("Document:" in second_post["content"], "document context re-sent on new chat after delete")
+    expect("Document:" in second_post["context"], "document context re-sent on new chat after delete")
 
     # Simulate external deletion (HTTP 404 on POST /messages): retries once with a fresh chat and context.
     page.evaluate("(id) => { window.__failNext404ChatA26 = id; }", second_post["chatId"])
@@ -360,7 +361,7 @@ def test_audit_a26_doc_chat_deleted_chat_recovery(env) -> None:
     wait_until(lambda: page.locator("#doc-chat-input").is_enabled(), "retry turn finished")
     retry_post = page.evaluate("() => window.__docPostsA26[3]")
     expect(retry_post["chatId"] != second_post["chatId"], f"404 retry created fresh chat: {retry_post}")
-    expect("Document:" in retry_post["content"], "404 retry included document context")
+    expect("Document:" in retry_post["context"], "404 retry included document context")
     expect(f"Reply from {retry_post['chatId']}" in page.inner_text("#doc-chat-thread"), "retry answer rendered")
 
     page.evaluate("() => { window.fetch = window.__origFetchA26Docs; }")

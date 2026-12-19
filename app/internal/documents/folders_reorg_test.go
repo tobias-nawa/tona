@@ -183,7 +183,7 @@ func TestManualAutoFilesAndSummaryAndScopeLeakGuard(t *testing.T) {
 	}}
 	st.Extractor = fe
 
-	manual, err := st.Ingest(ctx, "helios-9-manual.txt", []byte("# Helios-9 Manual\nAmbient range -10 C to +45 C.\n"), nil)
+	manual, err := st.Ingest(ctx, "helios-9-manual.txt", []byte("# Helios-9 Manual\nWorkshop use. Ambient range -10 C to +45 C.\n"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
