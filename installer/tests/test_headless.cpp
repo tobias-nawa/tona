@@ -218,7 +218,7 @@ void test_failed_step_keeps_settings() {
     EXPECT(in::run_steps(steps, "", sink) != in::kExitOk);
     EXPECT(!fs::exists(conf));  // first install: no file, the next run starts fresh
     const std::string before = "TONA_MODELS_DIR='/old/models'\nTONA_MODELS='old'\n";
-    std::ofstream(conf) << before;
+    std::ofstream(conf, std::ios::binary) << before;  // binary: Windows would write \r\n and the bytes would differ
     steps = blocked_models_steps(dir, s, conf);
     EXPECT(in::run_steps(steps, "", sink) != in::kExitOk);
     EXPECT(read_file_text(conf) == before);
