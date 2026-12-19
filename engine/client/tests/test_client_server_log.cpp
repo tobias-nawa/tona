@@ -239,8 +239,10 @@ void test_a_failed_start_is_no_end_without_a_stop() {
     tona::install::set_port_probe([](int) { return tona::install::PortState::Free; });
     write_file(env.server_pid(), "999999999\n");
     EXPECT(find_down(env).ended_without_stop);
+    EXPECT(crashed_after_start(env));  // the message line when the centre opens and starts the server again
     write_file(env.server_log(), "loading model\nError: tensor blk.0 lies outside the file\n");
     EXPECT(!find_down(env).ended_without_stop);
+    EXPECT(!crashed_after_start(env));
     tona::install::set_port_probe({});
 }
 

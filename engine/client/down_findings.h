@@ -18,6 +18,10 @@ struct DownFindings {
     bool has_log = true;  // false when the log file of the background server is missing or empty
 };
 
+// The server ended without a stop after a start that went well: a crash. A start that failed also leaves the pid file;
+// its failure line in the log says what happened, so that is no crash.
+bool crashed_after_start(const Env& env);
+
 // Slow (runs the checks, probes ports): called from the slow refresh of the centre, not from the drawing thread
 DownFindings find_down(const Env& env);
 
