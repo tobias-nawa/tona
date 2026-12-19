@@ -1,7 +1,7 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Playwright tests for #1414: files in the composer belong to their chat, and a message sent to a stopped engine stays
-in the input."""
+"""Playwright tests for #1414 and #1443: files and unsent text in the composer belong to their chat, and a message sent
+to a stopped engine stays in the input."""
 
 from __future__ import annotations
 
@@ -43,6 +43,21 @@ def test_attachments_stay_in_their_chat(env) -> None:
     expect(_chips(page) == ["report.txt"], f"the chat it was added in still has it: {_chips(page)}")
 
 
+def test_unsent_text_stays_in_its_chat(env) -> None:
+    page = env.open()
+    _open_chat(env, page, "Rust lifetimes")
+    page.fill("#input", "draft A")
+    _new_chat(env, page)
+    expect(page.input_value("#input") == "", f"a new chat starts empty: {page.input_value('#input')!r}")
+    page.fill("#input", "draft B")
+    _open_chat(env, page, "Rust lifetimes")
+    expect(page.input_value("#input") == "draft A", f"the chat gets its own draft back: {page.input_value('#input')!r}")
+    _open_chat(env, page, "Garden plan")
+    expect(page.input_value("#input") == "", f"another chat does not get a draft: {page.input_value('#input')!r}")
+    _new_chat(env, page)
+    expect(page.input_value("#input") == "draft B", f"the new chat keeps its text: {page.input_value('#input')!r}")
+
+
 def test_new_chat_drops_files_added_in_a_new_chat(env) -> None:
     page = env.open()
     _new_chat(env, page)
@@ -68,6 +83,7 @@ def test_stopped_engine_keeps_the_message(env) -> None:
 
 COMPOSER = [
     test_attachments_stay_in_their_chat,
+    test_unsent_text_stays_in_its_chat,
     test_new_chat_drops_files_added_in_a_new_chat,
     test_stopped_engine_keeps_the_message,
 ]
