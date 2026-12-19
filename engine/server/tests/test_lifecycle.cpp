@@ -426,12 +426,13 @@ void test_swapped_out_idle_exit_does_not_spin() {
     check(lc.drain_and_unload(), "drain_and_unload unloads slot");
     check(loads == 1 && unloads == 1 && lc.state() == ModelState::Unloaded, "slot unloaded after swap out");
 
+    // A spinning thread uses the whole 200 ms; an idle one at most a few scheduler ticks (15.6 ms on Windows)
     const double cpu0 = process_cpu_ms();
-    std::this_thread::sleep_for(Ms(80));
+    std::this_thread::sleep_for(Ms(200));
     const double cpu_ms = process_cpu_ms() - cpu0;
 
     check(exits == 0 && lc.state() == ModelState::Unloaded, "swapped-out slot does not trigger idle_exit");
-    check(cpu_ms < 20.0, "swapped-out slot does not busy-spin past idle_exit");
+    check(cpu_ms < 100.0, "swapped-out slot does not busy-spin past idle_exit");
 }
 
 }  // namespace

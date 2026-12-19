@@ -24,6 +24,11 @@ namespace {
 
 using Ms = std::chrono::milliseconds;
 
+// A spinning thread uses the whole window; an idle one at most a few scheduler ticks (15.6 ms on Windows), so half the
+// window separates the two on every platform
+constexpr Ms kSpinWindow{200};
+constexpr double kSpinLimitMs = 0.5 * kSpinWindow.count();
+
 double cpu_time_ms() {
 #if defined(_WIN32)
     FILETIME create{}, exit_t{}, kernel{}, user{};
@@ -106,12 +111,12 @@ void test_grace_window_blocks_while_primary_loaded(int& fails) {
     ModelLifecycle& secondary = g.add(secondary_cfg);
 
     const double cpu0 = cpu_time_ms();
-    std::this_thread::sleep_for(Ms(160));
+    std::this_thread::sleep_for(kSpinWindow);
     const double cpu_ms = cpu_time_ms() - cpu0;
 
     check(fails, g.exits == 0 && primary.state() == ModelState::Loaded && secondary.state() == ModelState::Unloaded,
           "multi-slot grace: unloaded secondary does not exit while primary is loaded");
-    check(fails, cpu_ms < 20.0, "multi-slot grace: deferred secondary does not busy-spin");
+    check(fails, cpu_ms < kSpinLimitMs, "multi-slot grace: deferred secondary does not busy-spin");
 
     const auto unload_at = ModelLifecycle::Clock::now();
     check(fails, primary.request_unload(), "multi-slot grace: primary unloads");
@@ -134,12 +139,12 @@ void test_zero_idle_exit_waits_for_all_slots(int& fails) {
 
     check(fails, s1.request_unload(), "multi-slot zero: slot 1 unloads");
     const double cpu0 = cpu_time_ms();
-    std::this_thread::sleep_for(Ms(60));
+    std::this_thread::sleep_for(kSpinWindow);
     const double cpu_ms = cpu_time_ms() - cpu0;
 
     check(fails, g.exits == 0 && s2.state() == ModelState::Loaded,
           "multi-slot zero: slot 1 unload does not exit while slot 2 is loaded");
-    check(fails, cpu_ms < 20.0, "multi-slot zero: deferred slot 1 does not busy-spin");
+    check(fails, cpu_ms < kSpinLimitMs, "multi-slot zero: deferred slot 1 does not busy-spin");
 
     check(fails, s2.request_unload(), "multi-slot zero: slot 2 unloads");
     check(fails, wait_for([&] { return g.exits == 1; }, Ms(500)),
