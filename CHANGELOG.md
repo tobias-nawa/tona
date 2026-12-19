@@ -30,6 +30,38 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
+## [1.0.0-rc.5] - 2026-12-19
+
+Fifth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.5`). It contains everything listed under
+1.0.0-rc.4 and earlier, plus these changes:
+
+### Changed
+
+- Setup ticks audio to text and speaker labels from the start, and keeps the update check ticked until you turn it off.
+- A second setup starts from the choices of the first and says when the last one did not finish. When a step fails,
+  the settings stay as they were.
+- On a Mac, setup keeps no graphics memory limit, because the server reads none there.
+
+### Fixed
+
+- Setup: a port counts as free when nothing listens on it; the free space is read again while a page says there is
+  too little; the last page fits 24 rows, says whether the server runs, and says that a running server keeps its
+  settings until `tona restart`. Ctrl+C, q and Esc do what the footer says.
+- Setup says why a headless run stops, names the models it keeps, and gives advice that fits the failed step.
+- `tona` starts on the configured port first, follows a port changed while the server is down, and names why a start
+  failed in `tona status` and `tona start`. Every command has its own help (`tona help <command>`), and `--help` or an
+  unknown argument never starts or stops anything.
+- `tona`: the Models and Settings pages and their dialogs say what happens, propose values that can be saved, and Esc
+  during a model switch says that the old model loads again.
+- App: an unsent text stays with its chat, the model menu lists chat models only, each answer ends in one final state,
+  and the banner follows the engine. With thinking off, no "Thought for" line and no empty canvas step appear.
+- App documents: a document is filed under a folder that its text or your folders support, never under a number or an
+  empty name; the sender comes from the document's own text; a question about a document shows only the question.
+- Server: speaker labels show in the text format of a transcription, with word times; a wrong key on the OpenAI routes
+  gets an OpenAI-shaped error.
+- A model with a draft helper starts again; it stopped with "DFlash: target_layers entry out of range".
+- `tona update` on a release candidate reports no error when there is no stable release yet.
+
 ## [1.0.0-rc.4] - 2026-12-18
 
 Fourth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.4`). It contains everything listed under
