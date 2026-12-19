@@ -89,8 +89,8 @@ void test_status_unified_memory() {
         j["config"]["vram_gb"] = 21.97;
     };
     EXPECT(r.run({"status"}) == kExitOk);
-    EXPECT(has(r.out.str(), "Memory shared by CPU and GPU: Tona 22.0 of 34 GB"));
-    EXPECT(!has(r.out.str(), "Graphics memory"));
+    EXPECT(has(r.out.str(), "Memory shared by CPU and GPU: Tona 22.0 of 34 GB") &&
+           !has(r.out.str(), "Graphics memory"));
     EXPECT(r.run({"status", "--json"}) == kExitOk);
     const nlohmann::json j = nlohmann::json::parse(r.out.str());
     EXPECT(j["memory_bytes"]["unified"] == true && j["memory_bytes"]["tona_gpu"] == 21.97e9);
@@ -117,12 +117,12 @@ void test_status_after_a_failed_start() {
     Rig r("cmd-status-start-failed");
     r.server_up = false;
     r.svc.start_error = [] { return std::string("Error: cannot listen on 127.0.0.1:8662"); };
-    EXPECT(r.run({"status"}) == kExitServerDown);
-    EXPECT(has(r.out.str(), "Server: start failed") && has(r.out.str(), "Error: cannot listen on 127.0.0.1:8662"));
+    EXPECT(r.run({"status"}) == kExitServerDown && has(r.out.str(), "Server: start failed"));
+    EXPECT(has(r.out.str(), "Error: cannot listen on 127.0.0.1:8662"));
     EXPECT(r.run({"status", "--json"}) == kExitServerDown);
     const nlohmann::json j = nlohmann::json::parse(r.out.str());
     EXPECT(j["server"]["state"] == "failed" && j["server"]["error"] == "cannot listen on 127.0.0.1:8662");
-    r.svc.start_error = [] { return std::string(); };
+    r.svc.start_error = [] { return std::string(); };  // a clean stop: no reason, no "failed"
     EXPECT(r.run({"status"}) == kExitServerDown && has(r.out.str(), "not running") &&
            !has(r.out.str(), "start failed"));
 }
@@ -163,8 +163,7 @@ void test_coming_tasks() {
     {
         Rig r("cmd-coming");
         r.svc.offer = [] { return build_offer(nullptr); };
-        EXPECT(r.run({"models", "--task", "documents"}) == kExitOk);
-        EXPECT(has(r.out.str(), "coming"));
+        EXPECT(r.run({"models", "--task", "documents"}) == kExitOk && has(r.out.str(), "coming"));
         EXPECT(r.run({"models", "--task", "documents", "--json"}) == kExitOk);
         const nlohmann::json j = nlohmann::json::parse(r.out.str());
         EXPECT(j.size() == 1 && j[0]["status"] == "coming" && j[0]["state"] == "coming" &&
@@ -277,8 +276,7 @@ void test_config_agents_and_context() {
     EXPECT(s.ctx_auto && s.ctx == 131072 && s.seqs == 2);  // 256K for two would leave the experts unpinned at 38 GB
     EXPECT(r.run({"config", "set", "agents", "1"}) == kExitOk);
     s = tona::install::load(r.env.conf, {});
-    EXPECT(s.ctx_auto && s.ctx == 262144 && s.seqs == 1);
-    EXPECT(has(read_text(r.env.conf), "TONA_CTX_AUTO='1'"));
+    EXPECT(s.ctx_auto && s.ctx == 262144 && s.seqs == 1 && has(read_text(r.env.conf), "TONA_CTX_AUTO='1'"));
     EXPECT(r.run({"config", "set", "context", "64K"}) == kExitOk && r.run({"config", "set", "agents", "4"}) == kExitOk);
     s = tona::install::load(r.env.conf, {});
     EXPECT(!s.ctx_auto && s.ctx == 65536 && s.seqs == 4);  // a size stays whatever the agents are
