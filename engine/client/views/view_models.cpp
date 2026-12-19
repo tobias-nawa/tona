@@ -65,23 +65,29 @@ std::string line_string(const li::Line& uncut, int width) {
     return out + std::string(static_cast<size_t>(std::max(0, width - used)), ' ');
 }
 
-// The last line: what Enter does, or the load progress of a switch
-std::string action_line(const UiState& s, const ModelRow* row) {
-    if (!s.switching_to.empty()) {
-        const ModelCard* to = s.offer.find(s.switching_to);
-        const ModelCard* from = s.offer.find(s.switching_from);
-        const std::string head = " " + fill(tr("switching_progress"), to ? to->name : s.switching_to,
-                                            std::format("{:.0f}", 100 * s.server.load_fraction()));
-        // Esc is only the way back when there is a model to go back to
-        const std::string tail =
-            s.switching_from.empty() ? "" : fill(tr("switching_cancel"), from ? from->name : s.switching_from);
-        // The bar goes first when the line is too long: the words say the same
+// The load progress of a switch on one line: the bar goes first when the line is too long, then the long form of the
+// hint (the words say the same)
+std::string switching_line(const UiState& s) {
+    const ModelCard* to = s.offer.find(s.switching_to);
+    const ModelCard* from = s.offer.find(s.switching_from);
+    const std::string head = " " + fill(tr("switching_progress"), to ? to->name : s.switching_to,
+                                        std::format("{:.0f}", 100 * s.server.load_fraction()));
+    // Esc is only the way back when there is a model to go back to
+    const std::string back = from ? from->name : s.switching_from;
+    const bool has_back = !s.switching_from.empty();
+    const std::string tails[] = {has_back ? fill(tr("switching_cancel"), back) : "",
+                                 has_back ? fill(tr("switching_cancel_short"), back) : ""};
+    for (const std::string& tail : tails)
         for (const int bar : {16, 8, 0}) {
             const std::string line = head + (bar ? " " + meter(s.server.load_fraction(), bar) : "") + "   " + dim(tail);
             if (top::width(line) <= s.width) return line;
         }
-        return head + "   " + dim(cell(tail, std::max(8, s.width - top::width(head) - 3)));
-    }
+    return head + "   " + dim(cell(tails[1], std::max(8, s.width - top::width(head) - 3)));
+}
+
+// The last line: what Enter does, or the load progress of a switch
+std::string action_line(const UiState& s, const ModelRow* row) {
+    if (!s.switching_to.empty()) return switching_line(s);
     if (!s.local || !row || row->section != ModelRow::Section::Installed || row->loaded) return "";
     if (install::is_audio_model(row->card->id)) return " " + tr("enter_audio");
     const int n = (int)running_conversations(s).size();

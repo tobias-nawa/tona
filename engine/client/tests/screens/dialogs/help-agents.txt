@@ -3,7 +3,7 @@
  Help · page Agents                                                                                                     
  On this page                                                                                                           
    Tab     field                                                                                                        
-   ←→ Spacechoose                                                                                                       
+   ←→      choose (Space too)                                                                                           
    w       take suggestion                                                                                              
    Enter   start                                                                                                        
  Everywhere                                                                                                             

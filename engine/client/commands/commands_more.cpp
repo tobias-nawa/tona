@@ -8,6 +8,7 @@
 #include "client/commands/commands.h"
 #include "client/commands/commands_internal.h"
 #include "client/commands/help.h"
+#include "client/server_log.h"
 #include "client/views/format.h"
 #include "client/views/text.h"
 #include "client/views/ui.h"
@@ -128,12 +129,14 @@ int set_config(std::vector<std::string> args, const Env& env, Services& svc, Io&
     if (svc.resolve) c.resolve = svc.resolve;
     if (const std::string err = set_value(c, args[1], args[2]); !err.empty())
         return *io.err << "tona config: " << err << "\n", kExitUsage;
-    const ServerView v = restarts_server(args[1]) && !no_restart ? svc.status() : ServerView{};
+    const bool asked = restarts_server(args[1]) && !no_restart;
+    const ServerView v = asked ? svc.status() : ServerView{};
     if (v.up && !may_restart(v, yes, io)) return *io.err << tr("use_cancelled") << "\n", kExitNeedsConfirm;
     if (const std::string err = save_config(env, c); !err.empty())
         return *io.err << "tona config: " << err << "\n", kExitFailed;
     if (!v.up) {
-        *io.out << args[1] << "=" << get_value(c, args[1]) << "  (" << tr("config_applies") << ")\n";
+        *io.out << args[1] << "=" << get_value(c, args[1]) << "  ("
+                << tr(asked ? "config_applies_next_start" : "config_applies") << ")\n";
         if (args[1] == "port") note_running_port(env, c.s.port, io);
         return kExitOk;
     }
@@ -231,6 +234,7 @@ Services system_services(const Env& env, Control& control) {
     svc.status = [env] { return fetch_server_view(following_running_server(env).url(), load_local_api_key(env)); };
     svc.catalog = [env] { return installed_catalog(env); };
     svc.offer = [] { return build_offer(); };
+    svc.start_error = [env] { return last_start_error(env); };
     svc.doctor = [env](const install::Settings& s) { return run_checks(gather_facts(env, s)); };
     svc.live_switch = [env](const std::string& id) { return live_switch_model(env, id); };
     return svc;

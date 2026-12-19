@@ -52,9 +52,13 @@ void Center::do_switch(const std::string& id) {
         ui_.message = tr("msg_busy");
         return;
     }
-    if (cancel)
-        ui_.switching_from.clear(), ui_.switching_to.clear();
-    else
+    // The way back is a load of the old model like any other: the page says so until it is loaded, and Esc has no
+    // second way back from it. The server answers "restarting" meanwhile, which says nothing about which model comes
+    if (cancel) {
+        ui_.switching_from.clear(), ui_.switching_to = id;
+        const ModelCard* back = ui_.offer.find(id);
+        ui_.message = fill(tr("msg_switch_back"), back ? back->name : id);
+    } else
         ui_.switching_from = ui_.loaded_id, ui_.switching_to = id;
     background(
         tr("job_switch"),
