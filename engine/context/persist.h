@@ -1,8 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Lightweight 0600 disk cache for Lookback v2 (#74). Stores ONLY compact Hash(section) -> SectionSummary + Ledger
-// state (~40-60 KB/session), NEVER raw conversation transcripts, with 0700 dir / 0600 file permissions, 14-day TTL,
-// and 20 MiB total LRU cap.
+// state (~40-60 KB/session), NEVER raw conversation transcripts, with 0700 dir / 0600 file permissions, no
+// age limit (a coding session resumed after months keeps its summaries) and a 20 MiB total LRU cap.
 #pragma once
 
 #include <cstddef>
@@ -19,7 +19,7 @@ namespace tona::context {
 struct PersistConfig {
     bool enabled = true;
     std::filesystem::path dir;                          // empty -> default tona::base::lookback_cache_dir()
-    int64_t max_age_s = int64_t{14} * 24 * 3600;        // 14-day TTL
+    int64_t max_age_s = 0;                              // 0: no age limit, only the size cap evicts
     size_t max_total_bytes = size_t{20} * 1024 * 1024;  // 20 MiB total LRU cap
 };
 
