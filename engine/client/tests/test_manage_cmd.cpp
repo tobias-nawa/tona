@@ -327,17 +327,9 @@ void test_uninstall_keeps_models_stored_in_the_install_root() {
 }
 
 #ifndef _WIN32
-// A copy of `sleep` under the given program name: a process that tona-app would look like to `pgrep -x`. Returns once
-// the child runs the copy: spawn_detached returns after fork, and until execve the child still has the test's name.
-uint32_t start_fake_program(const fs::path& exe) {
-    const auto sleep_exe = tona::install::which("sleep");
-    if (!sleep_exe) return 0;
-    fs::create_directories(exe.parent_path());
-    fs::copy_file(*sleep_exe, exe, fs::copy_options::overwrite_existing);
-#ifdef __APPLE__
-    // Newer macOS kills a copy of a system binary at exec (SIGKILL, code signature); an ad-hoc signature lets it run
-    tona::install::run("codesign -f -s - '" + exe.string() + "' 2>/dev/null");
-#endif
+// Runs the copy and returns once the child runs it: spawn_detached returns after fork, and until execve the child still
+// has the test's name
+uint32_t run_copy(const fs::path& exe) {
     const uint32_t pid = tona::install::spawn_detached({exe.string(), "300"}, {}, "/dev/null");
     const fs::path want = fs::canonical(exe);
     for (int i = 0; pid != 0 && i < 500; i++) {  // 5 s, far above an exec even under coverage instrumentation
@@ -346,6 +338,24 @@ uint32_t start_fake_program(const fs::path& exe) {
         if (!runs.empty() && fs::equivalent(runs, want, ec)) return pid;
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
+    return pid;
+}
+
+// A copy of `sleep` under the given program name: a process that tona-app would look like to `pgrep -x`
+uint32_t start_fake_program(const fs::path& exe) {
+    const auto sleep_exe = tona::install::which("sleep");
+    if (!sleep_exe) return 0;
+    fs::create_directories(exe.parent_path());
+    fs::copy_file(*sleep_exe, exe, fs::copy_options::overwrite_existing);
+    uint32_t pid = run_copy(exe);
+#ifdef __APPLE__
+    // macOS 27 kills a copy of a system binary at exec (SIGKILL, code signature); an ad-hoc signature lets it run.
+    // Only then: on older macOS the plain copy runs, and the signed one did not
+    if (pid != 0 && !tona::install::process_alive(pid)) {
+        tona::install::run("codesign -f -s - '" + exe.string() + "' 2>/dev/null");
+        pid = run_copy(exe);
+    }
+#endif
     return pid;
 }
 
