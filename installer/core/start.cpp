@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "core/start.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <utility>
 
@@ -137,6 +138,25 @@ void clear_unfinished(const Target& t) {
     if (!path.empty()) fs::remove(path, ec);
 }
 
+namespace {
+
+int blocking(const std::vector<Note>& notes) {
+    return (int)std::ranges::count_if(notes, [](const Note& n) { return n.warn; });
+}
+
+// The VRAM limit is what the card had free when setup ran: a run on a busy card wrote a limit the model cannot start
+// with, and the file brings it back on every later run. Such a limit gives way to what is free now; a limit the model
+// starts with stays (the user may have set it lower on purpose).
+void refresh_vram_limit(Start& st) {
+    if (!st.had_conf || !st.module || st.settings.vram_gb >= st.recommended.vram_gb) return;
+    Settings now = st.settings;
+    now.vram_gb = st.recommended.vram_gb;
+    if (blocking(st.module->check(st.h, now)) < blocking(st.module->check(st.h, st.settings)))
+        st.settings.vram_gb = now.vram_gb;
+}
+
+}  // namespace
+
 bool start_from_files(Start& st, const Target& t, const Options& o, bool interactive, FlowError& err) {
     st.settings = with_conf(st.recommended, t, o, st);
     // An older file may not name models at all: then the first-run defaults still apply
@@ -144,6 +164,7 @@ bool start_from_files(Start& st, const Target& t, const Options& o, bool interac
     reconcile_backend(o, st);
     if (!choose(o, st, interactive, st.selection, err)) return false;
     apply_start_selection(o, st);
+    refresh_vram_limit(st);
     return true;
 }
 

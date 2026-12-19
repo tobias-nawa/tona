@@ -177,6 +177,15 @@ void test_the_options_page_says_only_what_is_true() {
     }
 }
 
+// A first run on a busy card wrote a VRAM limit the model cannot start with: a later run takes what is free now. A
+// limit the model starts with stays, also when it is below what is free.
+void test_a_vram_limit_from_a_busy_card_gives_way() {
+    Run busy("second-vram-busy", std::string(kFirstRun) + "TONA_VRAM_GB=0.4\n");
+    EXPECT(busy.st.settings.vram_gb == busy.st.recommended.vram_gb && busy.st.recommended.vram_gb > 10);
+    Run lower("second-vram-lower", std::string(kFirstRun) + "TONA_VRAM_GB=8\n");
+    EXPECT(lower.st.settings.vram_gb == 8);
+}
+
 }  // namespace
 
 int main() {
@@ -189,5 +198,6 @@ int main() {
         test_an_unfinished_run_is_said_and_taken_up();
         test_the_marker_lives_while_the_run_is_open();
         test_the_options_page_says_only_what_is_true();
+        test_a_vram_limit_from_a_busy_card_gives_way();
     });
 }
