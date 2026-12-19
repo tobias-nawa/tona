@@ -229,6 +229,7 @@ bool settings_change(UiState& s, int direction) {
     if (rows.empty()) return true;
     const SettingSpec& spec = *rows[std::min(s.settings.row, rows.size() - 1)];
     const std::string value = step_value(s.config, spec, direction);
+    if (value == get_value(s.config, spec.key)) return true;  // at the end of its range: nothing changed
     if (const std::string err = set_value(s.config, spec.key, value); !err.empty())
         s.message = err;
     else

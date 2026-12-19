@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 // What the centre does when a key asks for something: each action runs in a background thread when it can take long, so
 // the screen keeps drawing
+#include <algorithm>
+#include <array>
 #include <filesystem>
 
 #include "client/app.h"
@@ -208,9 +210,17 @@ void Center::do_recommendation() {
     // The loaded model sits in the graphics memory the scan counts as used; the proposal is for the next start
     const double own_vram = ui_.server.up && ui_.server.ready ? ui_.server.mem.tona_gpu : 0;
     const Recommendation rec = recommend_settings(h, *m, ui_.config.s, own_vram);
+    const Config before = ui_.config;
     install::Settings& s = ui_.config.s;
     s.ram_gb = rec.settings.ram_gb, s.vram_gb = rec.settings.vram_gb, s.seqs = rec.settings.seqs;
     s.ctx = rec.settings.ctx, s.ctx_auto = rec.settings.ctx_auto, s.oea = rec.settings.oea;
+    // Compared as the page shows them and the file holds them (26.8, not 26.81): equal values leave nothing to save
+    if (std::ranges::all_of(std::array{"ram_gb", "vram_gb", "agents", "context", "oea"},
+                            [&](const char* k) { return get_value(before, k) == get_value(ui_.config, k); })) {
+        ui_.config = before;
+        ui_.message = tr("msg_recommendation_same");
+        return;
+    }
     ui_.settings.dirty = true;
     ui_.message = rec.vram_kept ? fill(tr("msg_recommendation_vram"), fdec(s.vram_gb), fdec(rec.vram_free_gb),
                                        fdec(rec.vram_min_gb, 0))

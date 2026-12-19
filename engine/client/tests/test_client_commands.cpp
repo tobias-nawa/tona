@@ -7,6 +7,7 @@
 #include <sstream>
 
 #include "client/commands/commands.h"
+#include "client/commands/help.h"
 #include "client/tests/client_testkit.h"
 #include "core/config.h"
 #include "core/context_plan.h"
@@ -327,6 +328,7 @@ void test_doctor_and_dispatch() {
     r.svc.doctor = [](const tona::install::Settings&) { return std::vector<Check>{{"binaries", true, "x", ""}}; };
     EXPECT(r.run({"doctor"}) == kExitOk);
     EXPECT(r.run({"help"}) == kExitOk && has(r.out.str(), "exit codes: 0 ok"));
+    EXPECT(r.run({"help", "start"}) == kExitOk && r.out.str() == command_usage("start"));  // as tona start --help
     EXPECT(r.run({}) == kExitUsage);
     EXPECT(r.run({"frobnicate"}) == kExitUsage && has(r.err.str(), "unknown command 'frobnicate'"));
     EXPECT(is_command("status") && is_command("doctor") && !is_command("claude") && !is_command("--url"));

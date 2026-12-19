@@ -11,6 +11,7 @@
 #include <set>
 #include <sstream>
 #include <thread>
+#include <utility>
 
 #include "core/hw/hw_amd.h"
 #include "core/hw/hw_nvidia.h"
@@ -169,7 +170,17 @@ int64_t free_disk_bytes(const std::string& repo) {
     return ec ? -1 : static_cast<int64_t>(sp.available);
 }
 
+namespace {
+std::function<Hardware(const std::string&)>& hardware_override() {
+    static std::function<Hardware(const std::string&)> f;
+    return f;
+}
+}  // namespace
+
+void set_hardware_probe(std::function<Hardware(const std::string&)> probe) { hardware_override() = std::move(probe); }
+
 Hardware detect(const std::string& repo) {
+    if (hardware_override()) return hardware_override()(repo);
     Hardware h;
 #if defined(_WIN32)
     detect_win32(h);
