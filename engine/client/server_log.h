@@ -22,6 +22,10 @@ inline constexpr size_t kLogViewLines = 60;
 // The last `max_lines` non-empty lines of a text, each cleaned of terminal control codes
 std::vector<std::string> log_lines(std::string_view text, size_t max_lines);
 
+// The last `max_lines` lines of the log of the server, from log_source(): the file (at most its last 64 KiB), or the
+// journal of the unit. Empty when there is none.
+std::vector<std::string> read_server_log(const Env& env, size_t max_lines);
+
 // The last `max_lines` lines of the file; only its tail is read, a long-running server's log can be large. Empty when
 // the file is missing or empty.
 std::vector<std::string> read_log_file(const std::string& path, size_t max_lines = kLogViewLines);

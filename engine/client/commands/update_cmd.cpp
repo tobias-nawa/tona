@@ -8,6 +8,8 @@
 #include <sstream>
 #include <thread>
 
+#include "client/commands/help.h"
+
 namespace tona::client {
 
 namespace {
@@ -89,7 +91,7 @@ int run_update(update::Updater& u, const std::vector<std::string>& args, Io& io,
         else if (a == "--rollback")
             rollback = true;
         else
-            return *io.err << "usage: tona update [--check] [--yes] [--rollback]\n", kExitUsage;
+            return usage_error(*io.err, "update", "unexpected argument '" + a + "'");
     }
     if (!u.view().enabled) {
         *io.err << "tona: updates are for a release installation; a checkout updates with git pull and just build\n";

@@ -31,6 +31,7 @@
 #include "client/background.h"
 #include "client/commands/app_cmd.h"
 #include "client/commands/commands.h"
+#include "client/commands/help.h"
 #include "client/commands/manage_cmd.h"
 #include "client/commands/service_cmd.h"
 #include "client/commands/update_cmd.h"
@@ -51,7 +52,9 @@ constexpr const char* kUsage =
     "       tona setup | status | api | models | licence | accept | use | config | doctor | detect | transcribe |\n"
     "                ocr | cache ... (tona help)\n"
     "       tona claude|opencode|junie|pi [folder] [agent options]\n"
-    "       tona start | stop | restart | update | autostart on|off|status | uninstall | completions | --version\n";
+    "       tona start | stop | restart | update | autostart on|off|status | uninstall | completions | --version\n"
+    "       tona log [-n LINES]\n"
+    "       tona <command> --help for the options of one command\n";
 
 bool has_terminal() {
 #ifdef _WIN32
@@ -170,11 +173,25 @@ int run_default(const std::vector<std::string>& args, const Env& env) {
     return run_center(args.empty() ? args : std::vector<std::string>(args.begin() + 1, args.end()), env, true);
 }
 
+// `tona <word> --help` and a word that is no subcommand, before any parser runs; -1: go on. A word is a subcommand only
+// with a row in client/commands/help.cpp, which holds its usage; tests/test_client_help.cpp walks that table.
+int answer_early(const std::vector<std::string>& args, const std::string& word) {
+    if (answer_help(args, std::cout)) return 0;
+    // "--url ..." opens the control center; a single-dash word is no option of tona and no agent either
+    if (word.empty() || word == "help" || word == "-h" || word.starts_with("--") || !command_usage(word).empty())
+        return -1;
+    std::cerr << "tona: unknown command '" << word << "'. Commands: tona";
+    for (const std::string& name : command_names()) std::cerr << " | tona " << name;
+    std::cerr << " | tona --version\ntona <command> --help prints the options of one command\n";
+    return 2;
+}
+
 int run_app(int argc, char** argv) {
     const Env env = Env::detect();
     const std::vector<std::string> args(argv + 1, argv + argc);
     const std::string word = args.empty() ? "" : args[0];
     if (word == "--version") return std::fputs(version_line(tona::install::self_exe()).c_str(), stdout), 0;
+    if (const int rc = answer_early(args, word); rc >= 0) return rc;
     if (word == "setup") return tona::install::run_setup(std::vector<std::string>(args.begin() + 1, args.end()));
     if (word == "app") {
         const int rc = run_app_command(env, std::vector<std::string>(args.begin() + 1, args.end()), std::cerr);
@@ -185,18 +202,6 @@ int run_app(int argc, char** argv) {
     if (is_command(word)) return run_screenless(args, env);
     if (word.empty() || word == "top") return run_default(args, env);
     if (word.starts_with("--")) return run_center(args, env, false);
-    if (!is_agent(word) && !is_lifecycle(word)) {
-        std::cerr
-            << "tona: unknown command '" << word
-            << "'. Commands: tona | tona app | tona backup | tona setup | tona status | tona api | tona models | tona "
-               "licence | tona accept | "
-            << "tona use | tona config | tona doctor | tona detect | tona transcribe | tona ocr | tona cache | tona "
-               "claude | tona opencode | tona junie | "
-               "tona pi | tona "
-            << "start | tona stop | tona restart | tona update | tona autostart | tona uninstall | "
-            << "tona completions | tona --version\n";
-        return 2;
-    }
     if (const std::string err = layout_error(env); !err.empty()) return std::cerr << "tona: " << err << "\n", 1;
     if (is_lifecycle(word)) return run_lifecycle(word, args, env);
     return run_agent_command(args, env);

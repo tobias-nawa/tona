@@ -86,6 +86,12 @@ std::string accepted_hash(const CatalogEntry& e, const UsePolicy& p, const std::
 // stored (TONA-POLICY-ACCEPTED.json, last_seen_sha256). "" when the server may start.
 std::string policy_start_gate(const CatalogEntry& e, const UsePolicy& p, const std::string& models_dir);
 
+// What may keep a model from starting, for every caller that starts a server: the model's files first, because the
+// acceptance record lives in the model folder and a missing folder would read as "not accepted". A model with a use
+// policy whose files are not there gets the missing-files text; one with its files gets policy_start_gate. A model
+// without a policy gets "" (the server reports its own load error).
+std::string start_gate(const CatalogEntry& e, const UsePolicy& p, const std::string& models_dir);
+
 // "" when the download may start (no policy, or accepted and unchanged); else the text that says why not and what
 // to do. Called by fetch_model before the first byte of the model.
 std::string policy_gate(const CatalogEntry& e, const UsePolicy& p, const std::string& models_dir,

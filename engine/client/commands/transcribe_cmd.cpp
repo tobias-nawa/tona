@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 #include "client/commands/transcribe_cmd.h"
 
+#include "client/commands/help.h"
+
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
@@ -43,10 +45,6 @@ struct TranscribeOptions {
     bool diarize = false;
     int max_speakers = 0;
 };
-
-constexpr const char* kTranscribeUsage =
-    "usage: tona transcribe <file|-> [--model ID] [--language CODE] "
-    "[--format text|json|verbose_json|srt|vtt] [--diarize] [--max-speakers N] [--out FILE] [--url URL]\n";
 
 bool valid_format(const std::string& f) {
     return f == "text" || f == "json" || f == "verbose_json" || f == "srt" || f == "vtt";
@@ -190,12 +188,8 @@ int run_transcribe(const std::vector<std::string>& args, const Env& env, Io& io)
     TranscribeOptions o;
     std::string err;
     if (!parse_args(args, o, err)) {
-        if (err == "help") {
-            *io.out << kTranscribeUsage;
-            return kExitOk;
-        }
-        *io.err << "tona transcribe: " << err << "\n" << kTranscribeUsage;
-        return kExitUsage;
+        if (err == "help") return *io.out << command_usage("transcribe"), kExitOk;
+        return usage_error(*io.err, "transcribe", err);
     }
     std::string audio_bytes, filename;
     if (!read_audio_input(o.file, audio_bytes, filename, err)) {

@@ -126,7 +126,7 @@ std::vector<Check> state_checks(const Facts& f) {
     out.push_back(check("unit", f.unit_state != "failed", f.unit_state.empty() ? unit_fallback : f.unit_state,
                         "systemctl --user reset-failed tona-server; journalctl --user -u tona-server -n 30"));
     out.push_back(check("last_start", f.last_error.empty(), f.last_error.empty() ? "no error in the log" : f.last_error,
-                        "read the log (key l in tona), then tona start"));
+                        "read the log (tona log, or key l in tona), then tona start"));
     const bool ram_ok = f.ram_limit_gb <= 0 || f.ram_total_gb <= 0 || f.ram_limit_gb <= f.ram_total_gb - 4;
     out.push_back(check("ram", ram_ok, std::format("limit {:g} of {:.0f} GB", f.ram_limit_gb, f.ram_total_gb),
                         std::format("leave 4 GB for the system: tona config set ram_gb {:.0f}", f.ram_total_gb - 4)));

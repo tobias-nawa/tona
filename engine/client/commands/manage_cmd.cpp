@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "client/agents/agent_server.h"
+#include "client/commands/help.h"
 #include "core/autostart.h"
 #include "core/catalog.h"
 #include "core/desktop/launcher.h"
@@ -394,7 +395,7 @@ void print_uninstall_summary(const Env& env, const fs::path& root, bool models, 
 int run_uninstall(const Env& env, Control& control, const std::vector<std::string>& args_in, Io& io) {
     std::vector<std::string> args = args_in;
     const bool yes = take_flag(args, "--yes"), with_models = take_flag(args, "--models");
-    if (!args.empty()) return *io.err << "usage: tona uninstall [--yes] [--models]\n", kExitUsage;
+    if (!args.empty()) return usage_error(*io.err, "uninstall", "unexpected argument '" + args[0] + "'");
     const fs::path root = env.root;
     if (!env.config_error.empty()) *io.err << "tona: warning: " << env.config_error << "\n";
     if (!env.release) return *io.err << "tona: uninstall is for a release installation\n", kExitFailed;
