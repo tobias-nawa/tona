@@ -258,7 +258,11 @@ def _canvas_widget_tools() -> list[dict[str, Any]]:
         "rows": _arr(_STR_ARR, '2D array of cell strings, e.g. [["A","1"]] (max 200 rows).'),
     }
     return [
-        _tool("list_canvas", "List canvas widgets (id, type, title).", _obj({})),
+        _tool(
+            "list_canvas",
+            "List widgets already on the canvas. Use only for existing widgets or when asked what is on the canvas.",
+            _obj({}),
+        ),
         _tool(
             "add_text_widget",
             "Add a Markdown text widget to the canvas.",

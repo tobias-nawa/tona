@@ -58,6 +58,12 @@ func WithReasoningEffortContext(ctx context.Context, effort string) context.Cont
 	return context.WithValue(ctx, effortCtxKey{}, effort)
 }
 
+// ThinkingOff reports whether the turn in ctx asked for no thinking. Some models (Inkling) read the effort as a level
+// in the prompt and may still open a thinking block, so the caller drops that text instead of showing "Thought for".
+func ThinkingOff(ctx context.Context) bool {
+	return reasoningEffortFromContext(ctx) == EffortNone
+}
+
 func reasoningEffortFromContext(ctx context.Context) string {
 	v, _ := ctx.Value(effortCtxKey{}).(string)
 	return v

@@ -211,6 +211,7 @@ func (r *Runner) loop(ctx context.Context, env *Env, meta *turnMeta, emit Emit) 
 func collect(ctx context.Context, s *engine.Stream, emit Emit) (Msg, error) {
 	var text, reasoning strings.Builder
 	msg := Msg{Role: "assistant"}
+	off := engine.ThinkingOff(ctx)
 	var err error
 	for {
 		var d engine.Delta
@@ -221,6 +222,9 @@ func collect(ctx context.Context, s *engine.Stream, emit Emit) (Msg, error) {
 		if text.Len()+reasoning.Len() > maxContent {
 			msg.Stopped = true
 			break
+		}
+		if off {
+			d.Reasoning = ""
 		}
 		text.WriteString(d.Text)
 		reasoning.WriteString(d.Reasoning)

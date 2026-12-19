@@ -29,7 +29,7 @@ const (
 // Result is what one call gives back: Text for the model, Summary for the page.
 type Result struct {
 	Text           string
-	Summary        string
+	Summary        string // the step line; empty for a read that found nothing, which shows no step
 	Failed         bool
 	Changed        bool
 	AutoApproved   bool
