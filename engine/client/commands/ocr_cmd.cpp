@@ -17,6 +17,7 @@
 #include "base/env.h"
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
+#include "client/commands/help.h"
 #include "client/commands/ocr_doclang.h"
 #include "client/commands/ocr_parse_proc.h"
 #include "client/views/term.h"
@@ -38,9 +39,6 @@ constexpr int kPdfRenderMaxDim = 1600;  // matches parseclient::DefaultRenderDim
 constexpr int kMaxPdfPages = 2000;
 // Exact Granite Docling V2 page-to-DocLang instruction (app/internal/documents/ocr.go).
 constexpr const char* kGraniteDoclingPrompt = "Convert this page to docling.";
-
-constexpr const char* kOcrUsage =
-    "usage: tona ocr <file> [--format markdown|text|json|doclang] [--out FILE] [--model ID] [--url URL]\n";
 
 struct OcrOptions {
     std::string file;
@@ -402,9 +400,8 @@ int run_ocr(const std::vector<std::string>& args, const Env& env, Io& io) {
     OcrOptions o;
     std::string err;
     if (!parse_args(args, o, err)) {
-        if (err == "help") return *io.out << kOcrUsage, kExitOk;
-        *io.err << "tona ocr: " << err << "\n" << kOcrUsage;
-        return kExitUsage;
+        if (err == "help") return *io.out << command_usage("ocr"), kExitOk;
+        return usage_error(*io.err, "ocr", err);
     }
     const std::string mime = ocr_mime_for_path(o.file);
     if (mime.empty()) {

@@ -280,12 +280,16 @@ void test_plan_foreground_audio_only_and_policy_gate() {
     // Configured LLM with unaccepted use policy is blocked in plan_foreground and tona start/restart
     const tona::install::CatalogEntry* coder = tona::install::find_entry("coder-iq1_m");
     EXPECT(coder != nullptr);
-    const fs::path coder_file = tona::install::model_dir(rel.models_dir, *coder) / coder->files[0].name();
-    fs::create_directories(coder_file.parent_path());
-    std::ofstream(coder_file) << "x";
     tona::install::Settings llm_s;
     llm_s.model = "coder-iq1_m";
     EXPECT(save_settings(rel, llm_s).empty());
+    // The acceptance record lives in the model folder: with the files gone the start says so, not "not accepted"
+    std::ostringstream gone_out;
+    EXPECT(run_service_command(rel, "start", gone_out) == 1 && gone_out.str().contains("the model files are missing"));
+    EXPECT(!gone_out.str().contains("not accepted") && plan_foreground(rel).error.contains("tona setup"));
+    const fs::path coder_dir = tona::install::model_dir(rel.models_dir, *coder);
+    fs::create_directories(coder_dir);
+    for (const tona::install::ModelFile& f : coder->files) std::ofstream(coder_dir / f.name()) << "x";
 
     const ForegroundPlan p_blocked = plan_foreground(rel);
     EXPECT(!p_blocked.error.empty() && p_blocked.error.contains("not accepted"));

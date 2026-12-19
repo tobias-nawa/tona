@@ -97,6 +97,14 @@ std::string log_source(const Env& env) {
     return env.background() ? install::native_path(env.server_log()) : "journalctl --user -u tona-server";
 }
 
+std::vector<std::string> read_server_log(const Env& env, size_t max_lines) {
+    if (env.background()) return read_log_file(env.server_log(), max_lines);
+    if (!install::which("journalctl")) return {};
+    const install::RunResult r = install::run("journalctl --user -u tona-server -n " + std::to_string(max_lines) +
+                                              " -o cat --no-pager 2>/dev/null");
+    return log_lines(r.out, max_lines);
+}
+
 std::vector<std::string> log_lines(std::string_view text, size_t max_lines) {
     std::vector<std::string> lines;
     for (size_t a = 0, b; a < text.size(); a = b + 1) {

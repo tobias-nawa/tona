@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "client/agents/agent.h"
+#include "client/agents/agent_folder.h"
 #include "client/control.h"
 #include "client/env.h"
 

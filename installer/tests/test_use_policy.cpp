@@ -228,6 +228,36 @@ void test_wrong_typed_policy_record_does_not_throw(const fs::path& dir) {
     EXPECT(has(in::policy_start_gate(e, p, models.string()), "not accepted"));
 }
 
+// The record lives in the model folder: with the files gone the start says so, not "not accepted"
+void test_start_gate_names_missing_files_first(const fs::path& dir) {
+    in::CatalogEntry e = entry();
+    e.title = "Mini";
+    in::ModelFile f;
+    f.path = "mini.gguf";
+    e.files.push_back(f);
+    const in::UsePolicy p{"P", "http://x/p", "", "d"};
+    const std::string models = (dir / "gate").string();
+
+    const std::string missing = in::start_gate(e, p, models);  // no folder
+    EXPECT(has(missing, "Mini: the model files are missing (") && has(missing, "mini"));
+    EXPECT(has(missing, "Run tona setup, or choose another model with tona use <id>."));
+    EXPECT(!has(missing, "not accepted"));
+
+    fs::create_directories(fs::path(models) / "mini");  // the folder alone is no model
+    EXPECT(has(in::start_gate(e, p, models), "the model files are missing"));
+
+    std::ofstream(fs::path(models) / "mini" / "mini.gguf") << "x";
+    EXPECT(has(in::start_gate(e, p, models), "not accepted"));  // files there, no record: the policy text
+    EXPECT(!has(in::start_gate(e, p, models), "missing"));
+
+    const std::string hash(64, 'a');
+    std::ofstream(fs::path(models) / "mini" / in::kPolicyFile)
+        << nlohmann::json{{"policy_url", p.url}, {"policy_sha256", hash}, {"last_seen_sha256", hash}}.dump();
+    EXPECT(in::start_gate(e, p, models).empty());  // files and record
+
+    EXPECT(in::start_gate(e, {}, (dir / "gate-none").string()).empty());  // no policy: nothing to gate
+}
+
 }  // namespace
 
 int main() {
@@ -241,5 +271,6 @@ int main() {
         test_offline(dir.path());
         test_start_gate_without_network(dir.path());
         test_wrong_typed_policy_record_does_not_throw(dir.path());
+        test_start_gate_names_missing_files_first(dir.path());
     });
 }

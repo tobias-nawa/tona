@@ -446,8 +446,8 @@ void populate_server_models(int port, AgentContext& c) {
 
 // -1: go on; help must not load a model
 int precheck(const std::string& agent, const std::vector<std::string>& rest, LaunchIo& io) {
-    const bool help = !rest.empty() && (rest[0] == "--help" || rest[0] == "-h");
-    if (is_agent(agent) && help) return *io.out << agent_usage(agent), 0;
+    if (is_agent(agent) && !rest.empty())
+        if (const int rc = first_argument(agent, rest[0], *io.out, *io.err); rc >= 0) return rc;
     if (is_agent(agent) && install::which(agent)) return -1;
     const std::string docs = std::string("\nSupported agents and their installation: ") + kAgentDocs + "\n";
     return *io.err << "tona: " << agent << " is not installed" << docs, 1;

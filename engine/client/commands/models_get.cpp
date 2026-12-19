@@ -6,6 +6,7 @@
 
 #include "client/commands/commands.h"
 #include "client/commands/commands_internal.h"
+#include "client/commands/help.h"
 #include "client/views/format.h"
 #include "client/views/text.h"
 #include "client/views/ui.h"
@@ -68,7 +69,7 @@ bool confirmed(const ModelCard& c, bool yes, bool as_json, Io& io) {
 
 int run_models_get(std::vector<std::string> args, const Env& env, Services& svc, Io& io) {
     const bool yes = take_flag(args, "--yes"), as_json = take_flag(args, "--json");
-    if (args.size() != 1) return *io.err << usage_text(), kExitUsage;
+    if (args.size() != 1) return usage_error(*io.err, "models", "get expects one model");
     const Offer offer = svc.offer();
     const std::string id = resolve_model(offer, args[0]);
     if (id.empty()) return *io.err << fill(tr("use_unknown"), args[0]) << "\n", kExitUsage;

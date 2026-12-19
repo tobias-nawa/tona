@@ -9,6 +9,7 @@
 
 #include "base/lookback_paths.h"
 #include "client/commands/commands_internal.h"
+#include "client/commands/help.h"
 #include "third_party/nlohmann/json.hpp"
 
 namespace tona::client {
@@ -71,8 +72,7 @@ CacheStats clear_cache_dir(const fs::path& dir) {
 int run_cache(std::vector<std::string> args, Io& io) {
     const bool as_json = take_flag(args, "--json");
     if (args.size() != 1 || (args[0] != "clear" && args[0] != "status")) {
-        *io.err << "usage: tona cache clear|status [--json]\n";
-        return kExitUsage;
+        return usage_error(*io.err, "cache", "expected clear or status");
     }
     const fs::path dir = tona::base::lookback_cache_dir();
     if (args[0] == "status") {

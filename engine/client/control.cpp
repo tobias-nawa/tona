@@ -140,7 +140,7 @@ private:
     // (no network on the way to a start; a check at the last download or accept stored what it saw)
     std::string policy_gate() const {
         const install::CatalogEntry* e = install::find_entry(load_settings(env_).model);
-        return e ? install::policy_start_gate(*e, install::use_policy_of(*e), env_.models_dir) : "";
+        return e ? install::start_gate(*e, install::use_policy_of(*e), env_.models_dir) : "";
     }
 
     std::string shell(const std::string& cmd, const char* what) const {
